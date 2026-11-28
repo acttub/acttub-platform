@@ -2,7 +2,8 @@
  * 코칭 촬영 화면에 띄울 대본. 「내 대본으로 찍기」·대본 만들기 「지금 찍을래요」가 카메라를 열기 직전에 넣고,
  * 촬영 화면이 처음 그릴 때 꺼내며 비운다 — 다른 길로 연 카메라에 지난 대본이 남지 않는다.
  */
-export type RecordScriptLine = { kind: 'dialogue' | 'direction' | 'scene'; speaker: string | null; text: string; mine: boolean };
+/** lang 은 대사의 말(서버가 단 ISO 639-1, SOMA-751) — 촬영 프롬프터 「말하면 넘기기」가 그 말로 알아듣는다. */
+export type RecordScriptLine = { kind: 'dialogue' | 'direction' | 'scene'; speaker: string | null; text: string; mine: boolean; lang?: string | null };
 /** scriptId·role 은 연습 탭 「촬영하기」(장면 촬영)만 싣는다 — 찍은 장면을 그 대본의 단계(lib/practice/scene-takes)에 남긴다. */
 export type RecordScript = { title: string; lines: RecordScriptLine[]; scriptId?: string; role?: string | null };
 
@@ -24,7 +25,7 @@ export function recordScriptFromDetail(
   detail: {
     title: string;
     characters: readonly { id: string; name: string }[];
-    lines: readonly { kind: 'dialogue' | 'direction' | 'scene'; character_id: string | null; text: string }[];
+    lines: readonly { kind: 'dialogue' | 'direction' | 'scene'; character_id: string | null; text: string; lang?: string | null }[];
   },
   myNames: readonly string[],
 ): RecordScript {
@@ -33,7 +34,8 @@ export function recordScriptFromDetail(
     title: detail.title,
     lines: detail.lines.map((line) => {
       const speaker = line.character_id ? (names.get(line.character_id) ?? null) : null;
-      return { kind: line.kind, speaker, text: line.text, mine: speaker !== null && myNames.includes(speaker) };
+      const base = { kind: line.kind, speaker, text: line.text, mine: speaker !== null && myNames.includes(speaker) };
+      return line.lang ? { ...base, lang: line.lang } : base;
     }),
   };
 }

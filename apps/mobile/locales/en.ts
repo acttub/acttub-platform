@@ -1556,6 +1556,9 @@ const en: DeepStringShape<typeof ko> = {
     promptSize_normal: 'medium',
     promptSize_large: 'large',
     promptTapHint: 'Tap the screen for your next line',
+    promptVoiceOn: 'Speak to advance · On',
+    promptVoiceOff: 'Speak to advance · Off',
+    promptVoiceFail: 'Speaking to advance doesn’t work on this device. Tap the screen to move on',
   },
   sceneTake: {
     title: 'Scene take',

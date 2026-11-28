@@ -85,3 +85,22 @@ export async function savePromptSize(size: PromptSize, store: Storage | null = s
     // 못 남겨도 이번 촬영에는 그대로다.
   }
 }
+
+/** 「말하면 넘기기」 스위치. 기본은 꺼짐 — 녹화와 음성 인식이 마이크를 함께 쓰는 기능이라 고른 사람만 켠다. */
+export const PROMPT_VOICE_KEY = 'acttub.promptVoice';
+
+export async function loadPromptVoice(store: Storage | null = storage()): Promise<boolean> {
+  try {
+    return (await store?.getItem(PROMPT_VOICE_KEY)) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export async function savePromptVoice(on: boolean, store: Storage | null = storage()): Promise<void> {
+  try {
+    await store?.setItem(PROMPT_VOICE_KEY, on ? 'on' : 'off');
+  } catch {
+    // 못 남겨도 이번 촬영에는 그대로다.
+  }
+}

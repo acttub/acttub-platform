@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { AppState, Linking } from 'react-native';
+import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
+import { AppState, Linking, Platform } from 'react-native';
 
 import RecordVideoScreen from '@/app/record-video';
 import { keepDeviceFile } from '@/lib/account-files';
@@ -77,6 +78,22 @@ jest.mock('@/lib/practice/scene-prompt', () => ({
   ...jest.requireActual('@/lib/practice/scene-prompt'),
   loadPromptSize: jest.fn(async () => 'normal'),
   savePromptSize: jest.fn(async () => undefined),
+  loadPromptVoice: jest.fn(async () => false),
+  savePromptVoice: jest.fn(async () => undefined),
+}));
+type SpeechHandler = (event?: unknown) => void;
+const mockSpeechHandlers: Record<string, SpeechHandler> = {};
+jest.mock('expo-speech-recognition', () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: jest.fn(() => true),
+    getPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+    requestPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+    start: jest.fn(),
+    abort: jest.fn(),
+  },
+  useSpeechRecognitionEvent: (name: string, handler: SpeechHandler) => {
+    mockSpeechHandlers[name] = handler;
+  },
 }));
 
 const launchPicker = ImagePicker.launchImageLibraryAsync as jest.Mock;
@@ -1075,5 +1092,144 @@ describe('장면 촬영(연습 탭 「촬영하기」) — 대본 보기 프롬�
     await recordAndStop();
     await waitFor(() => expect(mockRouter.back).toHaveBeenCalled());
     expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  describe('말하면 넘기기', () => {
+    const recognizer = jest.mocked(ExpoSpeechRecognitionModule);
+    const { loadPromptVoice, savePromptVoice } = jest.requireMock('@/lib/practice/scene-prompt') as { loadPromptVoice: jest.Mock; savePromptVoice: jest.Mock };
+    const FAIL = '이 기기에서는 말로 넘기기가 안 돼요. 화면을 눌러 넘겨 주세요';
+    const emit = (name: string, event?: unknown) => act(async () => mockSpeechHandlers[name]?.(event));
+    const said = (transcript: string, isFinal = false) => emit('result', { isFinal, results: [{ transcript, confidence: 1, segments: [] }] });
+    const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+    const openWithVoice = async () => {
+      loadPromptVoice.mockResolvedValueOnce(true);
+      await openScene();
+      expect(await screen.findByLabelText('말하면 넘기기 · 켬')).toBeOnTheScreen();
+    };
+
+    beforeEach(() => {
+      recognizer.start.mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    test('기본은 꺼짐 — 녹화해도 인식기를 켜지 않는다', async () => {
+      await openScene();
+      expect(await screen.findByLabelText('말하면 넘기기 · 끔')).toBeOnTheScreen();
+      await startRecording();
+      expect(recognizer.start).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('record-voice-progress', { includeHiddenElements: true })).not.toBeOnTheScreen();
+    });
+
+    test('켜면 기기에 남기고, 녹화가 시작된 뒤에만 듣고 녹화를 멈추면 곧바로 멈춘다', async () => {
+      await openScene();
+      await fireEvent.press(await screen.findByLabelText('말하면 넘기기 · 끔'));
+      expect(await screen.findByLabelText('말하면 넘기기 · 켬')).toBeOnTheScreen();
+      expect(savePromptVoice).toHaveBeenLastCalledWith(true);
+      expect(recognizer.start).not.toHaveBeenCalled();
+
+      await startRecording();
+      expect(recognizer.start).toHaveBeenCalledTimes(1);
+      expect(recognizer.start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          continuous: true,
+          interimResults: true,
+          iosCategory: { category: 'playAndRecord', categoryOptions: ['defaultToSpeaker', 'mixWithOthers'], mode: 'videoRecording' },
+        }),
+      );
+      expect(recognizer.start.mock.calls[0][0]).not.toHaveProperty('recordingOptions');
+      expect(screen.getByTestId('record-voice-progress', { includeHiddenElements: true })).toBeOnTheScreen();
+
+      await stopRecording();
+      expect(recognizer.abort).toHaveBeenCalled();
+    });
+
+    test('줄의 말(lang)이 있으면 그 말로 알아듣는다', async () => {
+      loadPromptVoice.mockResolvedValueOnce(true);
+      mockParams = { mode: 'scene', from: 'card' };
+      setRecordScript({ ...SCENE, lines: [{ kind: 'dialogue', speaker: '햄릿', text: 'To be or not to be', mine: true, lang: 'en' }] });
+      await render(<RecordVideoScreen />);
+      await screen.findByLabelText('말하면 넘기기 · 켬');
+      await startRecording();
+      expect(recognizer.start).toHaveBeenCalledWith(expect.objectContaining({ lang: 'en-US' }));
+    });
+
+    test('지금 대사를 기준만큼 말하고 조용하면 다음 내 대사로 넘긴다 — 모자라면 기다린다', async () => {
+      await openWithVoice();
+      jest.useFakeTimers();
+      await startRecording();
+
+      await said('사느냐');
+      await wait(5000);
+      expect(screen.getByText('햄릿 · 내 대사 1/2')).toBeOnTheScreen();
+
+      await said('사느냐 죽느냐');
+      await wait(1000);
+      // 새 글이 오면 처음부터 다시 잰다.
+      await said('사느냐 죽느냐.', true);
+      await wait(1000);
+      expect(screen.getByText('햄릿 · 내 대사 1/2')).toBeOnTheScreen();
+      await wait(1000);
+      expect(screen.getByText('햄릿 · 내 대사 2/2')).toBeOnTheScreen();
+      expect(logged('scene_prompt_next')).toEqual([{ how: 'voice' }]);
+
+      // 다음 줄은 그 줄부터 다시 센다 — 앞 줄 글로 넘어가지 않는다.
+      await said('사느냐 죽느냐. 그것이');
+      await wait(3000);
+      expect(screen.getByText('그것이 문제로다.')).toBeOnTheScreen();
+      expect(logged('scene_prompt_next')).toEqual([{ how: 'voice' }]);
+    });
+
+    test('인식기 시작이 실패하면 끄고 한 줄 알리며, 화면 누르기는 그대로 넘긴다', async () => {
+      await openWithVoice();
+      recognizer.start.mockImplementation(() => {
+        throw new Error('busy');
+      });
+      await startRecording();
+      expect(await screen.findByText(FAIL)).toBeOnTheScreen();
+      expect(screen.getByLabelText('말하면 넘기기 · 끔')).toBeOnTheScreen();
+      expect(savePromptVoice).toHaveBeenLastCalledWith(false);
+      expect(logged('scene_prompt_voice_off')).toEqual([expect.objectContaining({ code: 'start_failed' })]);
+
+      expect(await swipe(0)).toEqual({ onTouch: true, onMove: false });
+      expect(screen.getByText('햄릿 · 내 대사 2/2')).toBeOnTheScreen();
+      expect(mockCamera.stopRecording).not.toHaveBeenCalled();
+    });
+
+    test('말 없음은 다시 듣고, 그 밖의 오류는 끄고 알린다', async () => {
+      await openWithVoice();
+      await startRecording();
+      await emit('error', { error: 'no-speech' });
+      await emit('end');
+      expect(recognizer.start).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(FAIL)).not.toBeOnTheScreen();
+
+      await emit('error', { error: 'audio-capture', message: 'busy' });
+      expect(await screen.findByText(FAIL)).toBeOnTheScreen();
+      expect(recognizer.abort).toHaveBeenCalled();
+      expect(screen.getByLabelText('말하면 넘기기 · 끔')).toBeOnTheScreen();
+    });
+
+    test('안드로이드에서 녹화 중 8초 동안 결과가 하나도 없으면 끄고 알린다 — 녹화는 계속된다', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      await openWithVoice();
+      jest.useFakeTimers();
+      await startRecording();
+      await wait(7900);
+      expect(screen.queryByText(FAIL)).not.toBeOnTheScreen();
+      await wait(200);
+      expect(screen.getByText(FAIL)).toBeOnTheScreen();
+      expect(logged('scene_prompt_voice_off')).toEqual([expect.objectContaining({ code: 'no_result', platform: 'android' })]);
+      expect(screen.getByLabelText('촬영 종료')).toBeOnTheScreen();
+    });
+
+    test('인식기를 쓸 수 없는 기기면 켜지지 않고 알린다', async () => {
+      recognizer.isRecognitionAvailable.mockReturnValueOnce(false);
+      await openScene();
+      await fireEvent.press(await screen.findByLabelText('말하면 넘기기 · 끔'));
+      expect(await screen.findByText(FAIL)).toBeOnTheScreen();
+      expect(screen.getByLabelText('말하면 넘기기 · 끔')).toBeOnTheScreen();
+    });
   });
 });

@@ -43,7 +43,7 @@ import { RECORDING_MAX_MS, contentTypeFor, nextAttemptNo, transcriptFields } fro
 import { enqueueLineRecording, onRecordingQueueChange, pendingRecordingUploads, retryRecordingUploads } from '@/lib/reading/recording-runner';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { buildStartBody, roleLabel, turnRoles } from '@/lib/reading/session-plan';
-import { isWordless, saidEnough, spokenCoverage } from '@/lib/reading/line-coverage';
+import { isWordless, saidEnough, spokenCoverage, stableAdvanceDelay } from '@/lib/reading/line-coverage';
 import { tooSoonAfterLineChange } from '@/lib/reading/next-tap-guard';
 import { logAdvance } from '@/lib/reading/advance-log';
 import { diffWords } from '@/lib/reading/word-diff';
@@ -1210,9 +1210,9 @@ export default function ReadingPlay() {
     /** 새 글이 올 때마다 처음부터 잰다. 기준에 못 미치거나 꺼져 있으면(0) 걸지 않는다. */
     const armStable = () => {
       clearStable();
-      const ms = getAppConfig().reading.stableAdvanceMs;
-      if (ms <= 0 || session.advance !== 'silence' || !sttActive.current || turnClosing.current) return;
-      if (!saidEnough(turnText, saidRef.current)) return;
+      if (session.advance !== 'silence' || !sttActive.current || turnClosing.current) return;
+      const ms = stableAdvanceDelay(turnText, saidRef.current);
+      if (ms === null) return;
       stableTimer = setTimeout(() => {
         stableTimer = null;
         // 말 끝·늦은 넘김이 먼저 넘겼거나(turnClosing) 시트를 연 동안 이미 미뤄 뒀으면 두 번 넘기지 않는다.

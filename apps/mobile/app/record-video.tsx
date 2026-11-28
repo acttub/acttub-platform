@@ -11,6 +11,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDialog } from '@/components/app-dialog';
 import { RecordAlbumButton } from '@/components/record-album-button';
 import { RecordModeSlider } from '@/components/record-mode-slider';
+import { Toast } from '@/components/ui/toast';
+import { preparePromptVoice, usePromptVoice } from '@/hooks/use-prompt-voice';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
@@ -22,7 +24,18 @@ import { useAuth } from '@/lib/auth';
 import { CHALLENGE_FUNNEL_EVENTS, permissionResultParams, videoSourceParams } from '@/lib/challenge/funnel';
 import { translate as t } from '@/lib/i18n';
 import { setRecordScript, takeRecordScript, type RecordScriptLine } from '@/lib/practice/record-script';
-import { clampPrompt, directionText, loadPromptSize, nextPromptSize, promptView, savePromptSize, type PromptSize } from '@/lib/practice/scene-prompt';
+import {
+  clampPrompt,
+  directionText,
+  loadPromptSize,
+  loadPromptVoice,
+  nextPromptSize,
+  promptView,
+  savePromptSize,
+  savePromptVoice,
+  type PromptSize,
+} from '@/lib/practice/scene-prompt';
+import { lineLanguage, speechLocaleFor } from '@/lib/reading/line-language';
 import { recordSceneTake } from '@/lib/practice/scene-takes';
 import { RECORD_MODES, SCENE_RECORD_MODES, recordModeAfterSwipe, type RecordMode } from '@/lib/record-modes';
 import { saveRecordingToLibrary } from '@/lib/library/library-runner';
@@ -133,10 +146,16 @@ export default function RecordVideoScreen() {
   const [promptAt, setPromptAt] = useState(0);
   const [fullScript, setFullScript] = useState(false);
   const [promptSize, setPromptSize] = useState<PromptSize>('normal');
+  // 「말하면 넘기기」(기본 꺼짐, 기기에 기억) — 켜 두면 녹화 중에만 인식기가 듣는다(hooks/use-prompt-voice).
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState(false);
   useEffect(() => {
     let live = true;
     void loadPromptSize().then((size) => {
       if (live) setPromptSize(size);
+    });
+    void loadPromptVoice().then((on) => {
+      if (live) setVoiceOn(on);
     });
     return () => {
       live = false;
@@ -147,7 +166,7 @@ export default function RecordVideoScreen() {
   const promptShift = useSharedValue(0);
   const promptAnim = useAnimatedStyle(() => ({ opacity: 1 - Math.abs(promptShift.value) / 24, transform: [{ translateY: promptShift.value }] }));
   const movePrompt = useCallback(
-    (delta: 1 | -1, how: 'tap' | 'button') => {
+    (delta: 1 | -1, how: 'voice' | 'tap' | 'button') => {
       if (!prompt || prompt.total === 0) return;
       const next = clampPrompt(prompt.no - 1 + delta, prompt.total);
       if (next === prompt.no - 1) return;
@@ -162,6 +181,31 @@ export default function RecordVideoScreen() {
     const next = nextPromptSize(promptSize);
     setPromptSize(next);
     void savePromptSize(next);
+  };
+  useEffect(() => {
+    if (!voiceNotice) return;
+    const timer = setTimeout(() => setVoiceNotice(false), 3500);
+    return () => clearTimeout(timer);
+  }, [voiceNotice]);
+  /** 인식이 안 되는 기기 — 스위치를 끄고(기억도) 한 줄 알린다. 누르기·버튼 넘기기는 그대로다. */
+  const voiceFailed = useCallback(() => {
+    setVoiceOn(false);
+    void savePromptVoice(false);
+    setVoiceNotice(true);
+  }, []);
+  // 켤 때 인식기를 쓸 수 있는지·권한을 녹화 전에 확인한다 — 녹화 중에는 OS 팝업을 띄우지 않는다.
+  const toggleVoice = async () => {
+    if (voiceOn) {
+      setVoiceOn(false);
+      void savePromptVoice(false);
+      return;
+    }
+    if (!(await preparePromptVoice())) {
+      voiceFailed();
+      return;
+    }
+    setVoiceOn(true);
+    void savePromptVoice(true);
   };
   // 종료 처리가 겹쳐 두 번 도는 것을 막는다(자동 정지 + 사용자 정지).
   const finishedRef = useRef(false);
@@ -323,6 +367,17 @@ export default function RecordVideoScreen() {
       }),
     [changeMode, mode, modeLine, movePrompt, promptTapping, recording, showModeLine],
   );
+  // 말하면 넘기기 — 녹화가 시작된 뒤에만 듣고, 녹화가 끝나면(recording 이 거짓) 곧바로 멈춘다. 지금 내 대사로 대조하고
+  // 그 줄의 말로 알아듣는다(리딩과 같은 speechLocaleFor).
+  const voiceLine = prompt?.current ?? null;
+  const voiceActive = recording && voiceOn && !!voiceLine && (prompt?.total ?? 0) > 0;
+  const voiceProgress = usePromptVoice({
+    active: voiceActive,
+    target: voiceLine?.text ?? null,
+    locale: speechLocaleFor(voiceLine ? lineLanguage(voiceLine) : null),
+    onAdvance: () => movePrompt(1, 'voice'),
+    onFail: voiceFailed,
+  });
   const goNext = useCallback(() => {
     if (isChallenge) {
       leavingRef.current = true;
@@ -620,6 +675,12 @@ export default function RecordVideoScreen() {
               <Animated.View style={[styles.promptBody, promptAnim]}>
                 {prompt.prev && <PromptSideLine line={prompt.prev} />}
                 <Text style={[styles.promptNow, PROMPT_NOW_SIZE[promptSize]]}>{prompt.current.text}</Text>
+                {voiceActive && (
+                  // 받아쓴 글은 보이지 않고 얼마나 말했는지만 — 넘김 기준(advanceCoverage)에 닿으면 꽉 찬다.
+                  <View style={styles.voiceTrack} testID="record-voice-progress" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <View style={[styles.voiceFill, { width: `${Math.round(Math.min(1, voiceProgress / getAppConfig().reading.advanceCoverage) * 100)}%` }]} />
+                  </View>
+                )}
                 {prompt.next && <PromptSideLine line={prompt.next} />}
               </Animated.View>
             </View>
@@ -661,6 +722,15 @@ export default function RecordVideoScreen() {
                   a11yLabel={t('record.promptSizeA11y', { size: t(`record.promptSize_${promptSize}`) })}
                   phLabel="record_prompt_size"
                   onPress={changePromptSize}
+                />
+              )}
+              {!fullScript && (
+                // 녹화 중에는 끄기만 받는다 — 켜기는 녹화 전에 권한을 확인한다.
+                <PromptButton
+                  label={t(voiceOn ? 'record.promptVoiceOn' : 'record.promptVoiceOff')}
+                  phLabel="record_prompt_voice"
+                  disabled={recording && !voiceOn}
+                  onPress={() => void toggleVoice()}
                 />
               )}
             </View>
@@ -706,6 +776,7 @@ export default function RecordVideoScreen() {
           )}
         </View>
       </View>
+      {voiceNotice && <Toast icon="info" message={t('record.promptVoiceFail')} bottom={insets.bottom + 180} />}
       {dialog}
     </View>
   );
@@ -818,6 +889,8 @@ const styles = StyleSheet.create({
   promptBar: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space[2], paddingHorizontal: space[3] },
   promptBtn: { height: 32, paddingHorizontal: space[3], borderRadius: radius.full, backgroundColor: palette.scrim, alignItems: 'center', justifyContent: 'center' },
   promptBtnOff: { opacity: 0.4 },
+  voiceTrack: { height: 2, borderRadius: radius.full, backgroundColor: palette.scrim, overflow: 'hidden' },
+  voiceFill: { height: 2, backgroundColor: palette.blueSoft },
   promptBtnText: { ...type.captionBold, color: palette.onAccent },
   bottomGroup: { gap: space[4], paddingBottom: space[3] },
   controls: {

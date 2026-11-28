@@ -1553,6 +1553,9 @@ const ko = {
     promptSize_normal: '보통',
     promptSize_large: '크게',
     promptTapHint: '화면을 누르면 다음 대사로 넘어가요',
+    promptVoiceOn: '말하면 넘기기 · 켬',
+    promptVoiceOff: '말하면 넘기기 · 끔',
+    promptVoiceFail: '이 기기에서는 말로 넘기기가 안 돼요. 화면을 눌러 넘겨 주세요',
   },
   sceneTake: {
     title: '장면 촬영',
