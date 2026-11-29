@@ -76,6 +76,8 @@
 묻는 선택 문서라 발행한 날 기존 회원에게 재동의 팝업으로 한 번 나온다. 제공받는 곳이 정해지면 그 이름을 적은 새 판을 올려 다시
 묻는다. 이 제공의 근거로 이용약관 v3에 제6조 제4항을 더했고, 불리한 변경이라 v3은 `reconsentFrom` `2026-12-28T00:00:00+09:00`부터
 기존 회원에게 다시 묻는다(30일 전 공지).
+이용약관 v4(웹 연 구독, [billing.subscription 「개정: 웹 연 구독」](../billing/subscription.md#개정-웹-연-구독-soma-1068))는 v3 을 이어 같은
+`reconsentFrom`(2026-12-28 0시 KST)을 쓴다. 기존 회원은 그날 v4 하나로 한 번만 다시 묻고, v4 때문에 팝업이 더 뜨지 않는다.
 cloud_voice와 script_split은 가입·게이트에서 묻지 않는다. 개인정보 수집·이용 동의 v9부터 두 처리가 그 동의에 들어 있어(SOMA-726)
 서버는 v9 이상 동의자를 두 기능의 동의자로 본다. cloud_voice는 v9 이전 동의자에게 그 기능을 쓸 때 묻고([reading.cloud-voice](../reading/cloud-voice.md)),
 script_split은 앱·웹 어디서도 따로 묻지 않는다 — 지금 필수인 개인정보 수집·이용 동의가 v9 이상이라 묻는 팝업이 뜰 일이 없다(10-27, [reading.script](../reading/script.md#규칙제약)
