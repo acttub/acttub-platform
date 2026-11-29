@@ -22,10 +22,11 @@
 ## 전면 칸 (SOMA-1085)
 화면 전체를 덮는 AdMob 전면 광고 자리다. 앱이 화면에 들어올 때 서버에 칸을 묻고, NETWORK 면 AdMob 전면 광고를 불러와 띄운다.
 - 칸: `analyzing_wait_full`(코칭 영상 분석을 기다리기 시작할 때, 예시 영상 제외), `script_parse_full`(리딩 대본 나누기를 시작할 때),
-  `reading_done_full`(리딩을 끝내고 결과로 넘어갈 때, 튜토리얼 제외 — 별점 묻기는 광고를 닫은 뒤).
+  `reading_done_full`(리딩을 끝내고 결과로 넘어갈 때, 튜토리얼 제외 — 별점 묻기는 광고를 닫은 뒤),
+  `coaching_done_full`(코칭을 마치고 「오늘 코칭 끝」으로 넘어갈 때, 첫 코칭 제외 — 1.2.0).
 - 서버는 이 칸에 NETWORK 아니면 NONE 만 준다(직접·자체 광고 없음). 첫 연습 전·Pro 는 NONE 이고, 연습 중 배너 A/B 비율은 따르지 않는다.
 - **켜기**: 다른 칸과 달리 `ad_slot_switches` 에 `enabled=true` 줄을 넣어야 켜진다. 줄이 없으면 꺼짐이다.
-  예: `INSERT INTO ad_slot_switches(slot_key, enabled) VALUES ('analyzing_wait_full', true), ('script_parse_full', true), ('reading_done_full', true);`
+  예: `INSERT INTO ad_slot_switches(slot_key, enabled) VALUES ('analyzing_wait_full', true), ('script_parse_full', true), ('reading_done_full', true), ('coaching_done_full', true);`
 - 앱: 같은 사람에게 3분에 한 번까지(앱을 켜 둔 동안), 화면에 들어올 때 첫 사용자였으면 띄우지 않는다, AdMob 초기화 전이거나 4초 안에 못 불러오면
   광고 없이 지나간다(그 뒤에 불러와져도 띄우지 않는다). 나이별 요청 설정(청소년 비맞춤)은 배너와 같다.
 - 광고 단위: dev·개발 빌드는 Google 테스트 전면 단위, 운영 빌드는 `PRODUCTION_INTERSTITIAL_UNITS` — 비어 있으면 운영 빌드는 띄우지 않는다.
@@ -85,3 +86,9 @@ ops.acttub.com 「광고 관리」 가 부른다. 지우기는 없고 끄는 것
 | `POST /v2/admin/ad-images` | `{size, width, height, content_type, size_bytes}` | 10분 PUT 주소 + 키 `ads/<규격>/<uuid>.<확장자>` | 415 형식, 413 2MB 초과, 422 크기(규격 또는 2~4배) |
 
 이미지 값은 업로드 키(`ads/<규격 폴더>/…`, 칸 규격 폴더와 맞아야 한다) 또는 http(s) 주소다. 크기는 올리는 쪽이 읽어 알린 값을 믿는다(서명 업로드라 서버는 파일을 열어 보지 못한다).
+
+## 목록 사이 네이티브 광고 (1.2.0)
+- 자리: 커뮤니티 게시판 글 목록(`community_list_native`), 챌린지 탭 「배우들이 연 챌린지」(`challenges_list_native`), 오디션 목록(`auditions_list_native`). 글·카드 8개마다 1개, 한 화면 최대 5개.
+- 서버 칸이 아니다. 앱이 `billingMe` 로 무료가 확인된 사람에게만 띄운다(Pro·구독 상태 모름·첫 사용자는 숨김). 불러오기 전·실패는 자리를 그리지 않는다.
+- 광고 단위: dev·개발 빌드는 Google 테스트 네이티브 단위, 운영은 AdMob 「목록 네이티브 광고」(`PRODUCTION_NATIVE_UNITS`).
+- 이벤트: `ad_native_loaded`, `ad_native_failed`, `ad_native_click` (+ `slot`).

@@ -41,7 +41,9 @@ public enum AdSlot {
     /** 리딩 대본 나누기를 시작할 때 전면 광고. */
     SCRIPT_PARSE_FULL("script_parse_full", AdSize.MEDIUM_RECTANGLE, Phase.PRACTICE, true),
     /** 리딩을 끝내고 결과로 넘어갈 때 전면 광고. */
-    READING_DONE_FULL("reading_done_full", AdSize.MEDIUM_RECTANGLE, Phase.PRACTICE, true);
+    READING_DONE_FULL("reading_done_full", AdSize.MEDIUM_RECTANGLE, Phase.PRACTICE, true),
+    /** 코칭을 마치고 「오늘 코칭 끝」으로 넘어갈 때 전면 광고. */
+    COACHING_DONE_FULL("coaching_done_full", AdSize.MEDIUM_RECTANGLE, Phase.PRACTICE, true);
 
     public enum Phase { BROWSE, PRACTICE }
 

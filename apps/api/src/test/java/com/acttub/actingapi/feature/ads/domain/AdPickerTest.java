@@ -50,6 +50,8 @@ class AdPickerTest {
         assertThat(AdPicker.pick(AdSlot.READING_DONE_FULL, viewer(true, true, true), both, DAY).kind()).isEqualTo(AdPicker.Kind.NONE);
         assertThat(AdSlot.of("reading_done_full")).contains(AdSlot.READING_DONE_FULL);
         assertThat(AdSlot.READING_DONE_FULL.fullScreen()).isTrue();
+        assertThat(AdSlot.of("coaching_done_full")).contains(AdSlot.COACHING_DONE_FULL);
+        assertThat(AdSlot.COACHING_DONE_FULL.fullScreen()).isTrue();
         assertThat(AdSlot.ANALYZING_WAIT.fullScreen()).isFalse();
     }
 
