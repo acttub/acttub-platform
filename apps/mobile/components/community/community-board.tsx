@@ -6,6 +6,7 @@ import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View
 
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
+import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
 import { Button } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { DefaultAvatar } from '@/components/ui/default-avatar';
@@ -18,6 +19,7 @@ import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skel
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
+import { nativeAdOrdinalAfter } from '@/lib/ads';
 import { api } from '@/lib/api';
 import {
   avatarSeed,
@@ -68,6 +70,7 @@ export function CommunityBoard({
   const [loadingMore, setLoadingMore] = useState(false);
   /** 지금 보이는 분류. 받는 중에 분류를 바꾸면 늦게 온 옛 결과를 버린다. */
   const shown = useRef('');
+  const nativeAds = useNativeListAds('community_list_native');
 
   useEffect(() => {
     logEvent('community_board_open');
@@ -204,7 +207,16 @@ export function CommunityBoard({
         data={posts ?? []}
         keyExtractor={(p) => p.id}
         ListHeaderComponent={header}
-        renderItem={({ item, index }) => <PostRow post={item} first={index === 0} onPress={() => openPost(item)} />}
+        renderItem={({ item, index }) => {
+          const adOrdinal = nativeAdOrdinalAfter(index);
+          return (
+            <>
+              <PostRow post={item} first={index === 0} onPress={() => openPost(item)} />
+              {/* 목록 사이 네이티브 광고(11/29) — 글 8개마다 하나, 글 줄과 같은 여백·구분선. */}
+              {adOrdinal !== null && <NativeListAd ads={nativeAds} ordinal={adOrdinal} style={[styles.row, styles.rowDivider]} />}
+            </>
+          );
+        }}
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.more}>

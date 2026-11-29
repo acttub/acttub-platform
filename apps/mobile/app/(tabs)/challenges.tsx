@@ -2,13 +2,14 @@ import Feather from '@expo/vector-icons/Feather';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdSlot } from '@/components/ad-slot';
 import { ChallengeOthersRow } from '@/components/challenge-others-row';
+import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
 import { MASCOT } from '@/components/ui/mascot';
 import { LoadingText } from '@/components/ui/loading-text';
 import { PrimaryButton } from '@/components/ui/buttons';
@@ -26,6 +27,7 @@ import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useFirstTimeUser } from '@/hooks/use-first-time-user';
+import { nativeAdOrdinalAfter } from '@/lib/ads';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import {
@@ -110,6 +112,7 @@ export default function ChallengesScreen() {
   const floatingAddBottom = useTabFloatingAddBottom();
   const router = useRouter();
   const firstTime = useFirstTimeUser();
+  const nativeAds = useNativeListAds('challenges_list_native');
   // 예전 주소 `?section=board`(게시판)로 오면 커뮤니티 탭으로 넘긴다 — 게시판은 독립 탭이 됐다(SOMA-1121).
   const { section: sectionParam } = useLocalSearchParams<{ section?: string }>();
   useEffect(() => {
@@ -480,9 +483,16 @@ export default function ChallengesScreen() {
                 <Text style={styles.sectionTitle} accessibilityRole="header">{t('challenges.sectionActors')}</Text>
               </View>
               {listStatus}
-              {actors.map((challenge) => (
-                <Card key={challenge.id} challenge={challenge} onOpen={() => tapCard(challenge)} />
-              ))}
+              {actors.map((challenge, index) => {
+                const adOrdinal = nativeAdOrdinalAfter(index);
+                return (
+                  <Fragment key={challenge.id}>
+                    <Card challenge={challenge} onOpen={() => tapCard(challenge)} />
+                    {/* 목록 사이 네이티브 광고(11/29) — 카드 8개마다 하나, 카드와 같은 테두리·여백. */}
+                    {adOrdinal !== null && <NativeListAd ads={nativeAds} ordinal={adOrdinal} style={styles.row} />}
+                  </Fragment>
+                );
+              })}
               {moreButton}
               {challenges !== null && actors.length === 0 && !error && <InlineEmpty title={t('challenges.emptyActors')} />}
             </Rise>

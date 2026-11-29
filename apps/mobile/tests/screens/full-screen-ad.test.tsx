@@ -258,6 +258,34 @@ describe('useFullScreenAd', () => {
     expect(mockAds).toHaveLength(1);
   });
 
+  test('코칭 끝(coaching_done_full, 11/29) — 첫 코칭·Pro(서버 NONE)는 띄우지 않고, 3분이 지나면 띄우고 그 안에는 다시 띄우지 않는다', async () => {
+    const realNow = Date.now;
+    let offset = 0;
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    try {
+      const firstCoaching = await setUp('first');
+      jest.mocked(api.getAdSlot).mockResolvedValue(pick('NETWORK') as never);
+      setFirstTimeState('practiced');
+      await act(async () => expect(await firstCoaching('coaching_done_full')).toBe('skipped'));
+
+      const show = await setUp('practiced');
+      jest.mocked(api.getAdSlot).mockResolvedValue(pick('NONE') as never);
+      await act(async () => expect(await show('coaching_done_full')).toBe('skipped'));
+      expect(mockAds).toHaveLength(0);
+
+      // 앞 시험에서 띄운 전면 광고와의 간격을 넘긴다
+      offset = 3 * 60_000 + 1;
+      jest.mocked(api.getAdSlot).mockResolvedValue(pick('NETWORK') as never);
+      await act(async () => expect(await show('coaching_done_full')).toBe('shown'));
+      expect(api.getAdSlot).toHaveBeenLastCalledWith('coaching_done_full');
+      offset += 60_000;
+      await act(async () => expect(await show('coaching_done_full')).toBe('skipped'));
+      expect(mockAds).toHaveLength(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   test('화면에 들어올 때 첫 사용자였으면 띄우지 않는다', async () => {
     const show = await setUp('first');
     jest.mocked(api.getAdSlot).mockResolvedValue(pick('NETWORK') as never);

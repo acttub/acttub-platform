@@ -150,8 +150,8 @@ import {
   interstitialUnitFor,
 } from '../lib/ads.ts';
 
-test('전면 칸은 세 곳이고 서버 키와 같다', () => {
-  for (const slot of ['analyzing_wait_full', 'script_parse_full', 'reading_done_full']) {
+test('전면 칸은 네 곳이고 AD_SLOTS 에도 있다(코칭 끝 coaching_done_full 포함)', () => {
+  for (const slot of ['analyzing_wait_full', 'script_parse_full', 'reading_done_full', 'coaching_done_full']) {
     assert.ok(slot in AD_SLOTS, slot);
   }
 });
@@ -184,4 +184,54 @@ test('전면 광고 비맞춤 여부는 마지막으로 건 나이별 요청 설
   assert.equal(nonPersonalizedAdsOnly(), false);
   await setAdRequestConfig(adRequestConfigFor(null, '2026-11-22'));
   assert.equal(nonPersonalizedAdsOnly(), true);
+});
+
+// ── 목록 네이티브 광고(11/29) ─────────────────────────────
+
+import {
+  NATIVE_LIST_EVERY,
+  NATIVE_LIST_MAX_ADS,
+  PRODUCTION_NATIVE_UNITS,
+  TEST_NATIVE_UNIT,
+  nativeAdOrdinalAfter,
+  nativeListAllowed,
+  nativeUnitFor,
+} from '../lib/ads.ts';
+
+test('네이티브 광고 단위 — dev·개발 빌드는 Google 테스트 네이티브 단위, 운영 빌드는 「목록 네이티브 광고」 단위', () => {
+  assert.equal(nativeUnitFor('android', 'https://dev.acttub.com'), TEST_NATIVE_UNIT.android);
+  assert.equal(nativeUnitFor('ios', undefined), TEST_NATIVE_UNIT.ios);
+  assert.equal(nativeUnitFor('android', 'https://acttub.com'), 'ca-app-pub-9577213564323927/6923445965');
+  assert.equal(nativeUnitFor('ios', 'https://acttub.com'), 'ca-app-pub-9577213564323927/7310458774');
+  const saved = { ...PRODUCTION_NATIVE_UNITS };
+  try {
+    PRODUCTION_NATIVE_UNITS.ios = '';
+    assert.equal(nativeUnitFor('ios', 'https://acttub.com'), null);
+  } finally {
+    Object.assign(PRODUCTION_NATIVE_UNITS, saved);
+  }
+});
+
+test('글 8개마다 그 뒤에 광고 하나 — 순번은 0부터, 상한을 넘으면 끼우지 않는다', () => {
+  assert.equal(NATIVE_LIST_EVERY, 8);
+  const spots = [];
+  for (let i = 0; i < 64; i += 1) {
+    const ordinal = nativeAdOrdinalAfter(i);
+    if (ordinal !== null) spots.push([i, ordinal]);
+  }
+  assert.deepEqual(spots, [[7, 0], [15, 1], [23, 2], [31, 3], [39, 4]]);
+  assert.equal(spots.length, NATIVE_LIST_MAX_ADS);
+  assert.equal(nativeAdOrdinalAfter(0), null);
+  assert.equal(nativeAdOrdinalAfter(-1), null);
+  assert.equal(nativeAdOrdinalAfter(1.5), null);
+  assert.equal(nativeAdOrdinalAfter(2, 3, 1), 0);
+  assert.equal(nativeAdOrdinalAfter(5, 3, 1), null);
+});
+
+test('목록 광고는 무료로 확인된, 첫 사용자가 아닌 사람에게만', () => {
+  assert.equal(nativeListAllowed({ firstTime: 'practiced', billing: 'free' }), true);
+  assert.equal(nativeListAllowed({ firstTime: 'unknown', billing: 'free' }), true);
+  assert.equal(nativeListAllowed({ firstTime: 'first', billing: 'free' }), false);
+  assert.equal(nativeListAllowed({ firstTime: 'practiced', billing: 'pro' }), false);
+  assert.equal(nativeListAllowed({ firstTime: 'practiced', billing: 'unknown' }), false);
 });
