@@ -476,7 +476,12 @@ export default function ChallengesScreen() {
                 <Card key={challenge.id} challenge={challenge} onOpen={() => tapCard(challenge)} />
               ))}
               {/* SOMA-1188 9-2 — 구역이 비면 「지난 챌린지」 길은 두고 한 줄로 알린다(배우들이 연 챌린지 빈 줄과 같은 부품). */}
-              {challenges !== null && official.length === 0 && !lastWeek && !error && <InlineEmpty title={t('challenges.emptyOfficial')} />}
+              {challenges !== null && official.length === 0 && !lastWeek && !error && (
+                <View style={styles.officialEmpty}>
+                  <Feather name="calendar" size={14} color={palette.textMeta} />
+                  <Text style={styles.officialEmptyText}>{t('challenges.emptyOfficial')}</Text>
+                </View>
+              )}
             </Rise>
 
             {/* ③ 배우들이 연 챌린지 — 연 사람·참여 수·남은 날. */}
@@ -688,6 +693,9 @@ function Card({
 }
 
 const styles = StyleSheet.create({
+  // SOMA-1188 9-2 — 공식 챌린지가 없을 때의 회색 한 줄(시안 C안: 달력 아이콘 + 왼쪽 정렬)
+  officialEmpty: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingVertical: space[3], paddingHorizontal: space[4], borderRadius: radius.md, backgroundColor: palette.bgSubtle },
+  officialEmptyText: { ...type.caption, color: palette.textMeta, flexShrink: 1 },
   flex: { flex: 1, minWidth: 0 },
   flush: { paddingHorizontal: 0 },
   pressed: { opacity: 0.7 },
