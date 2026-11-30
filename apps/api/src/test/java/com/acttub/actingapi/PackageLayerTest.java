@@ -81,6 +81,8 @@ class PackageLayerTest {
             Map.entry("challenge", FOUR_LAYERS),
             // 배우 게시판(SOMA-873). 0.1.0 에서 내렸다가 되살렸다.
             Map.entry("community", FOUR_LAYERS),
+            // 배우끼리 1:1 메시지(SOMA-1039). 한도·길이·이름 표시가 domain 에 산다. 표는 JPA 로 읽고 쓴다.
+            Map.entry("message", FOUR_LAYERS),
             // 영상 보관함(SOMA-546). 한도·형식·객체 키가 domain 에 산다.
             Map.entry("video", FOUR_LAYERS),
             // 입시 요강에는 Domain Model 도 Schema Entity 도 없다. 요강은 우리가 쓰는 데이터가
@@ -118,7 +120,10 @@ class PackageLayerTest {
             // 앱 설정(SOMA-939). 운영 값 묶음과 칸 검사만 있어 저장소·규칙 층이 없다 — 파일을 읽어 내려준다.
             Map.entry("appconfig", Set.of("app", "adapter")),
             // 스토어를 보고 최소 앱 판을 올린다(SOMA-1150). 판 비교·올리기 규칙이 domain 에 살고 표는 Schema Entity 와 JPQL 로 쓴다.
-            Map.entry("appversion", FOUR_LAYERS));
+            Map.entry("appversion", FOUR_LAYERS),
+            // 친구 초대(SOMA-865). 코드 모양·넣기 규칙은 app 의 서비스가 갖고, 지급은 행 잠금과 조건부 갱신이라 저장소가 한
+            // 트랜잭션으로 한다. 남의 표(계정·리딩·노트·Pro 기간)는 주인의 Port 로만 닿는다.
+            Map.entry("invite", Set.of("app", "adapter", "schema")));
 
     /**
      * {@code domain}이 알아서는 안 되는 것들. docs/ARCHITECTURE.md의 <b>Domain Model</b>은 "프레임워크를

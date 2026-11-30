@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
+import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { Chip } from '@/components/ui/chip';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
@@ -24,6 +25,7 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { nativeAdOrdinalAfter } from '@/lib/ads';
 import { api } from '@/lib/api';
 import { readAuditionMarks, writeAuditionMarks } from '@/lib/audition-marks';
 import {
@@ -87,6 +89,17 @@ export default function AuditionsScreen() {
     [items, filters, today, starred],
   );
   const sections = useMemo(() => auditionSections(visible, today), [visible, today]);
+  // 목록 사이 네이티브 광고(11/29) — 마감 구역을 넘어 카드 전체 순서로 8개마다 하나. 구역마다 앞 구역까지의 카드 수.
+  const nativeAds = useNativeListAds('auditions_list_native');
+  const sectionStart = useMemo(() => {
+    const start = new Map<string, number>();
+    let count = 0;
+    for (const section of sections) {
+      start.set(section.bucket, count);
+      count += section.data.length;
+    }
+    return start;
+  }, [sections]);
   const dirty =
     filters.group !== 'all' || filters.week || filters.paid || filters.starred || filters.query !== '';
 
@@ -203,16 +216,22 @@ export default function AuditionsScreen() {
                 })}
               </Text>
             )}
-            renderItem={({ item }) => (
-              <AuditionCard
-                posting={item}
-                today={today}
-                starred={starred.has(item.id)}
-                seen={seen.has(item.id)}
-                onOpen={() => open(item)}
-                onStar={() => toggleStar(item.id)}
-              />
-            )}
+            renderItem={({ item, index, section }) => {
+              const adOrdinal = nativeAdOrdinalAfter((sectionStart.get(section.bucket) ?? 0) + index);
+              return (
+                <>
+                  <AuditionCard
+                    posting={item}
+                    today={today}
+                    starred={starred.has(item.id)}
+                    seen={seen.has(item.id)}
+                    onOpen={() => open(item)}
+                    onStar={() => toggleStar(item.id)}
+                  />
+                  {adOrdinal !== null && <NativeListAd ads={nativeAds} ordinal={adOrdinal} style={styles.card} />}
+                </>
+              );
+            }}
             ListEmptyComponent={
               // 조건으로 걸러 비었으면 마스코트와 함께 「초기화」를 알린다(pen NQ33xk). 그 밖의 빈 목록은 한 줄 안내다.
               filtered ? (

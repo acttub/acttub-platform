@@ -500,6 +500,8 @@ function RootNavigator() {
           // 헤더는 여기 한 곳에서 숨긴다 — 화면이 따로 바꾸면 iOS에서 다시 그릴 때마다 뒤집혀 깜빡였다.
           options={{ title: t('record.screenTitle'), presentation: 'fullScreenModal', headerShown: false }}
         />
+        {/* 장면 촬영 결과(연습 탭 「촬영하기」) — 화면 안에 자체 헤더가 있다. */}
+        <Stack.Screen name="scene-take" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="analyzing" options={{ title: t('stack.analyzing') }} />
         <Stack.Screen name="coach" options={{ title: t('stack.coach') }} />
         {/* 의견 보내기(SOMA-953)는 화면 안에 자체 헤더가 있다. */}
@@ -520,6 +522,9 @@ function RootNavigator() {
         {/* 배우 게시판(SOMA-873) — 머리는 화면이 NavHeader 로 그린다. */}
         <Stack.Screen name="community-post" options={{ headerShown: false }} />
         <Stack.Screen name="community-new" options={{ headerShown: false }} />
+        {/* 배우끼리 1:1 메시지(SOMA-1039) — 머리는 화면이 NavHeader 로 그린다. */}
+        <Stack.Screen name="messages/index" options={{ headerShown: false }} />
+        <Stack.Screen name="messages/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="reading/new" options={{ title: t('reading.titleNew') }} />
         <Stack.Screen name="reading/detail" options={{ title: t('reading.titleDetail') }} />
         <Stack.Screen name="reading/session" options={{ title: '' }} />

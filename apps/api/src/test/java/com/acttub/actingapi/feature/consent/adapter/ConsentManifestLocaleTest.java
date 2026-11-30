@@ -113,8 +113,8 @@ class ConsentManifestLocaleTest {
     }
 
     @Test
-    @DisplayName("이용약관 v3는 2026-12-28 0시(KST)에 재동의를 시작하고(불리한 변경이라 30일 전 공지), reconsentFrom 은 오프셋이 있는 ISO-8601 이다")
-    void termsV3TakesEffectAtDecemberTwentyEighthMidnightKst() throws Exception {
+    @DisplayName("이용약관 v4는 v3이 정한 2026-12-28 0시(KST)에 재동의를 시작하고(v3 제6조 제4항이 불리한 변경이라 30일 전 공지, v4의 웹 연 구독으로 팝업을 하나 더 띄우지 않는다), reconsentFrom 은 오프셋이 있는 ISO-8601 이다")
+    void termsV4TakesEffectAtDecemberTwentyEighthMidnightKst() throws Exception {
         java.time.Instant expected = java.time.Instant.parse("2026-12-27T15:00:00Z");
         for (Entry entry : manifest()) {
             if (entry.reconsentFrom() != null) {
@@ -123,7 +123,7 @@ class ConsentManifestLocaleTest {
             }
         }
         assertThat(manifest())
-                .filteredOn(entry -> entry.edition().equals("terms:v3"))
+                .filteredOn(entry -> entry.edition().equals("terms:v4"))
                 .isNotEmpty()
                 .allSatisfy(entry -> assertThat(entry.reconsentFrom()).as(entry.file()).isNotNull());
     }

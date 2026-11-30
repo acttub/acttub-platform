@@ -52,30 +52,25 @@ test('첫 사용자 상태는 한 곳에 두고 바뀌면 구독자에게 알린
   assert.equal(calls, 2);
 });
 
-test('홈은 첫 사용자 화면과 탭바 숨김을 같은 판단 하나로 정하고, 홈을 떠나도 지우지 않는다', () => {
-  const home = read('app/(tabs)/index.tsx');
-  assert.match(home, /const firstTime = firstTimeStateFrom\(/);
-  assert.match(home, /const firstUser = firstTime === 'first'/);
-  assert.match(home, /setFirstTimeState\(firstTime\)/);
-  assert.doesNotMatch(home, /setHomeTabBarHidden/);
+test('홈이 첫 사용자를 한 판단으로 정해 적는다', () => {
+  const records = read('app/(tabs)/index.tsx');
+  assert.match(records, /const firstTime = firstTimeStateFrom\(/);
+  assert.match(records, /setFirstTimeState\(firstTime\)/);
 });
 
-test('첫 사용자 판단은 홈의 isFirstUser 를 그대로 쓴다', () => {
+test('첫 사용자 판단은 isFirstUser 를 그대로 쓴다', () => {
   assert.match(read('lib/practice/first-time.ts'), /isFirstUser\(/);
 });
 
-test('탭 레이아웃은 첫 사용자면 모든 탭에서 탭바를 숨긴다', () => {
+test('첫 사용자도 탭바를 숨기지 않는다(SOMA-1120부터)', () => {
   const layout = read('app/(tabs)/_layout.tsx');
-  // 홈이 첫 사용자 뼈대를 그리는 동안에도 숨긴다(lib/skeleton-hint) — 판단은 lib/practice/first-time 한 곳.
-  assert.match(layout, /const tabBarHidden = useFirstTimeTabBarHidden\(\);/);
-  assert.match(layout, /tabBarStyle: tabBarHidden \? TAB_BAR_HIDDEN : tabBarStyle/);
+  assert.doesNotMatch(layout, /TAB_BAR_HIDDEN|tabBarHidden/);
+  assert.match(layout, /tabBarStyle,\n/);
 });
 
-test('탭바가 숨는 동안 코칭·대본 첫 화면에서 설정으로 갈 수 있다 — 로그아웃·탈퇴가 막히면 안 된다', () => {
-  const coaching = read('app/(tabs)/coaching.tsx');
-  assert.match(coaching, /phLabel="coaching_first_settings"/);
-  assert.match(coaching, /router\.push\('\/settings'\)/);
-  const reading = read('app/(tabs)/reading.tsx');
+test('첫 사용자는 코칭·대본 첫 화면에서도 설정으로 갈 수 있다 — 로그아웃·탈퇴가 막히면 안 된다', () => {
+  // 연습 탭은 한 페이지(components/practice/reading-pane)라 머리의 설정 길도 한 곳이다 — 코칭 구역은 머리를 갖지 않는다.
+  const reading = read('components/practice/reading-pane.tsx');
   assert.match(reading, /phLabel="reading_first_settings"/);
   assert.match(reading, /router\.push\('\/settings'\)/);
 });

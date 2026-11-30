@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AppState, StyleSheet } from 'react-native';
 
-import ReadingList from '@/app/(tabs)/reading';
+import ReadingList from '@/components/practice/reading-pane';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
 import { addSplitJob, readSplitJobs } from '@/lib/reading/split-jobs';
@@ -22,7 +22,9 @@ jest.mock('expo-router', () => {
   };
 });
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
-jest.mock('@/lib/api', () => ({ api: { getScriptImport: jest.fn() } }));
+jest.mock('@/lib/api', () => ({ api: { getScriptImport: jest.fn(), listPracticeGroups: jest.fn(() => new Promise(() => undefined)) } }));
+jest.mock('@/components/practice/coaching-pane', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/hooks/scene-coaching', () => ({ startSceneCoaching: jest.fn() }));
 jest.mock('@/lib/reading/store', () => ({
   listScripts: jest.fn(),
   deleteScript: jest.fn(),
@@ -42,6 +44,8 @@ jest.mock('@/hooks/use-cloud-voice', () => ({
   useCloudVoice: () => ({ status: null, enabled: false, busy: false, enable: jest.fn(), disable: jest.fn(), refresh: jest.fn(async () => null), consentSheet: null }),
 }));
 jest.mock('@/components/ad-slot', () => ({ AdSlot: () => null }));
+// 머리 알림 종(SOMA-1120)이 읽는 안 읽은 알림 수.
+jest.mock('@/hooks/use-unread-notifications', () => ({ useUnreadNotifications: () => ({ count: 0, badge: null }) }));
 
 const script: ScriptCard = {
   id: 's1',

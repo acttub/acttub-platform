@@ -28,7 +28,7 @@ public enum AccountErasureStep {
     PRACTICE_FEEDBACK,
     /** 노트 평가의 한 줄. */
     NOTE_RATINGS,
-    /** 앞서 지운 연습의 무료 횟수 표시와 보관하던 영상. */
+    /** 앞서 지운 연습의 무료 횟수 표시와 보관하던 영상, 보상형 광고로 받은 코칭 1회의 기록. */
     DELETED_PRACTICES,
     /** 주최한 챌린지, 참여작(영상을 남기지 않을 때 모자이크본·공유 프레임 객체도), 차단, 저장, 알림, AI 리포트. */
     CHALLENGE,
@@ -40,6 +40,8 @@ public enum AccountErasureStep {
     SIGNUP_ATTRIBUTION,
     /** 구독 끝내기, Pro 지급, 열린 결제창. */
     BILLING,
+    /** 내 초대 코드와 내가 넣은 초대 기록, 내가 초대한 기록의 초대한 사람(SOMA-865). */
+    INVITES,
     /** 가입 직후 답한 유입 경로. */
     DISCOVERY_ANSWER,
     /** 신원을 해시로 바꾸고 제공자 해제를 장부에 올린다. 게스트 신원은 지운다. */

@@ -1,11 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
+import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
 import { Button } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { DefaultAvatar } from '@/components/ui/default-avatar';
@@ -18,6 +19,7 @@ import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skel
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
+import { nativeAdOrdinalAfter } from '@/lib/ads';
 import { api } from '@/lib/api';
 import {
   avatarSeed,
@@ -44,15 +46,18 @@ import { translate as t } from '@/lib/i18n';
  * 한 줄로 알린다. 네 상태: 불러오는 중 Skeleton 행, 비었음 액티 96 + title2 + 「첫 글 쓰기」, 실패 InlineError, 채움.
  * 당겨서 새로고침, 끝에서 이어 받기.
  * `onSeen` 은 첫 쪽을 받을 때마다 가장 최근 글 시각을 알린다(「게시판」 빨간 점 끄기).
+ * `top` 은 공지 위, 목록과 함께 스크롤되는 맨 위 칸이다(커뮤니티 탭의 「오디션·입시」 입구, SOMA-1121).
  */
 export function CommunityBoard({
   bottomSpace,
   onWrite,
   onSeen,
+  top,
 }: {
   bottomSpace: number;
   onWrite: () => void;
   onSeen: (latestCreatedAt: string | null) => void;
+  top?: ReactNode;
 }) {
   const router = useRouter();
   const { alert, dialog } = useAppDialog();
@@ -65,6 +70,7 @@ export function CommunityBoard({
   const [loadingMore, setLoadingMore] = useState(false);
   /** 지금 보이는 분류. 받는 중에 분류를 바꾸면 늦게 온 옛 결과를 버린다. */
   const shown = useRef('');
+  const nativeAds = useNativeListAds('community_list_native');
 
   useEffect(() => {
     logEvent('community_board_open');
@@ -148,6 +154,7 @@ export function CommunityBoard({
 
   const header = (
     <View style={styles.head}>
+      {top}
       <Pressable
         style={({ pressed }) => [styles.notice, pressed && styles.pressed]}
         onPress={showRules}
@@ -200,7 +207,16 @@ export function CommunityBoard({
         data={posts ?? []}
         keyExtractor={(p) => p.id}
         ListHeaderComponent={header}
-        renderItem={({ item, index }) => <PostRow post={item} first={index === 0} onPress={() => openPost(item)} />}
+        renderItem={({ item, index }) => {
+          const adOrdinal = nativeAdOrdinalAfter(index);
+          return (
+            <>
+              <PostRow post={item} first={index === 0} onPress={() => openPost(item)} />
+              {/* 목록 사이 네이티브 광고(11/29) — 글 8개마다 하나, 글 줄과 같은 여백·구분선. */}
+              {adOrdinal !== null && <NativeListAd ads={nativeAds} ordinal={adOrdinal} style={[styles.row, styles.rowDivider]} />}
+            </>
+          );
+        }}
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.more}>
