@@ -161,6 +161,9 @@ describe('다음 할 일 카드', () => {
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-shot');
     expect(within(next).getByText('찍은 영상을 코치에게 보여 줄 차례예요')).toBeOnTheScreen();
+    // 위 단계 칸은 지금 차례(③ 코칭 받기)만 칠한다(SOMA-1188 2-1).
+    expect(screen.getByLabelText('3단계 코칭 받기, 영상 또는 말로')).toBeSelected();
+    expect(screen.getByLabelText('2단계 촬영하기, 대본 보며 찍기')).not.toBeSelected();
     await fireEvent.press(next);
     expect(startSceneCoaching).toHaveBeenCalledWith(mockRouter, null, { id: 's1', title: '옥상 장면', roles: ['민지'] }, mockTakes.s1);
     expect(logged('practice_next_tap')).toEqual([{ action: 'coach' }]);
@@ -173,7 +176,9 @@ describe('다음 할 일 카드', () => {
     (loadIntoCurrent as jest.Mock).mockResolvedValue({ id: 's1' });
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-coached');
-    expect(await within(next).findByText('코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.')).toBeOnTheScreen();
+    // 제목은 다른 상태처럼 문장, 대본 이름과 코치 메모는 보조 줄(SOMA-1188 2-2).
+    expect(await within(next).findByText('옥상 장면 · 민지\n코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.')).toBeOnTheScreen();
+    expect(within(next).getByText('메모대로 다시 읽어 볼 차례예요')).toBeOnTheScreen();
     expect(within(next).getByText('메모대로 다시 읽기')).toBeOnTheScreen();
     expect(screen.getByTestId('practice-row-status-s1')).toHaveTextContent('코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.');
     await fireEvent.press(next);
@@ -184,6 +189,7 @@ describe('다음 할 일 카드', () => {
     mockTakes = { s1: { coachedAt: T + 2000 } };
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-coached');
+    expect(within(next).getByText('다시 읽어 볼 차례예요')).toBeOnTheScreen();
     expect(within(next).getByText('다시 읽기')).toBeOnTheScreen();
     expect(within(next).queryByText(/코치 메모/)).not.toBeOnTheScreen();
   });

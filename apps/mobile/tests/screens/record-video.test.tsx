@@ -202,9 +202,12 @@ test('코칭 촬영에 넘긴 대본이 있으면 카드로 띄우고, 숨김·�
   expect(screen.getByText('대본 · 네가 좋아하는 케이크')).toBeOnTheScreen();
   expect(screen.getByText('카페 앞 골목, 저녁')).toBeOnTheScreen();
   expect(screen.getByText(/이 딸기케이크 주려고 잠깐 들른 거야\./)).toBeOnTheScreen();
-  await fireEvent.press(screen.getByLabelText('대사 숨김'));
+  // 대본 켜기·끄기는 글자 붙은 알약이다(SOMA-1188 6-3).
+  expect(screen.getByText('대본 숨기기')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByLabelText('대본 숨기기'));
   expect(screen.queryByText('대본 · 네가 좋아하는 케이크')).not.toBeOnTheScreen();
-  await fireEvent.press(screen.getByLabelText('대사 보기'));
+  expect(screen.getByText('대본 보기')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByLabelText('대본 보기'));
   expect(screen.getByText('대본 · 네가 좋아하는 케이크')).toBeOnTheScreen();
   await fireEvent.press(screen.getByLabelText('한 줄씩'));
   expect(screen.getByText('지훈 · 내 대사 1/1')).toBeOnTheScreen();
@@ -1060,7 +1063,7 @@ describe('장면 촬영(연습 탭 「촬영하기」) — 대본 보기 프롬�
     expect(savePromptSize).toHaveBeenLastCalledWith('small');
     expect(screen.getByLabelText('글자 크기 바꾸기, 지금 작게')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByLabelText('대사 숨김'));
+    await fireEvent.press(screen.getByLabelText('대본 숨기기'));
     expect(screen.queryByTestId('record-prompter')).not.toBeOnTheScreen();
     expect(screen.queryByLabelText('다음 ›')).not.toBeOnTheScreen();
   });

@@ -70,7 +70,12 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="practice"
-        options={{ ...tab('practice'), lazy: !warm.has('practice'), tabBarIcon: tabIcon('book-outline', t('tabs.practice'), { target: practiceTarget }) }}
+        options={{
+          ...tab('practice'),
+          lazy: !warm.has('practice'),
+          // SOMA-1188 1-4 — 책 아이콘 대신 디자이너가 준 슬레이트 그림. 홈처럼 tintColor 로 선택·비선택 색을 입힌다.
+          tabBarIcon: tabIcon(require('@/assets/images/tab-practice.png'), t('tabs.practice'), { target: practiceTarget }),
+        }}
       />
       <Tabs.Screen
         name="challenges"

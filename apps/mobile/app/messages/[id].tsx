@@ -39,6 +39,7 @@ import {
   type PendingMessage,
 } from '@/lib/messages';
 import { newRequestId } from '@/lib/request-id';
+import { sentAtLabel } from '@/lib/time-label';
 
 type Failure = 'gone' | 'error' | 'blocked' | 'limit' | 'member_only';
 
@@ -366,6 +367,8 @@ function BubbleRow({
   const body = item.kind === 'pending' ? item.pending.body : item.message.body;
   const sending = item.kind === 'pending' && item.pending.status === 'sending';
   const failedItem = item.kind === 'pending' && item.pending.status === 'failed' ? item.pending : null;
+  // 보낸 시각(SOMA-1188 12-2) — 서버에 저장된 말풍선만. 보내는 중·못 보낸 말풍선은 시각 대신 상태를 보인다.
+  const sentAt = item.kind === 'sent' ? sentAtLabel(item.message.created_at) : '';
   return (
     <Animated.View
       entering={animate ? FadeInDown.duration(motion.standard).easing(easing.enter) : undefined}
@@ -373,10 +376,13 @@ function BubbleRow({
       testID={item.kind === 'pending' ? `dm-pending-${item.pending.status}` : `dm-message-${item.key}`}>
       {!mine ? <PartnerAvatar uri={partnerPhoto} seed={partnerId} size={28} /> : null}
       <View style={[styles.column, mine && styles.columnMine]}>
-        <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs, sending && styles.sending]}>
-          <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]} selectable>
-            {body}
-          </Text>
+        <View style={[styles.bubbleLine, mine && styles.bubbleLineMine]}>
+          <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs, sending && styles.sending]}>
+            <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]} selectable>
+              {body}
+            </Text>
+          </View>
+          {sentAt ? <Text style={styles.sentAt}>{sentAt}</Text> : null}
         </View>
         {failedItem ? (
           <Pressable
@@ -416,7 +422,11 @@ const styles = StyleSheet.create({
   rowTheirs: { justifyContent: 'flex-start' },
   column: { maxWidth: '78%', gap: space[1] },
   columnMine: { alignItems: 'flex-end' },
-  bubble: { paddingHorizontal: space[3], paddingVertical: space[2], borderRadius: radius.lg },
+  // 말풍선과 보낸 시각 — 시각은 말풍선 바깥 아래쪽(내 말풍선은 왼쪽, 상대는 오른쪽).
+  bubbleLine: { flexDirection: 'row', alignItems: 'flex-end', gap: space[1.5] },
+  bubbleLineMine: { flexDirection: 'row-reverse' },
+  sentAt: { ...type.micro, color: palette.textMeta, flexShrink: 0 },
+  bubble: { flexShrink: 1, paddingHorizontal: space[3], paddingVertical: space[2], borderRadius: radius.lg },
   bubbleMine: { backgroundColor: palette.blue },
   bubbleTheirs: { backgroundColor: palette.bgSoft },
   sending: { opacity: 0.5 },

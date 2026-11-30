@@ -91,6 +91,8 @@ const ROW_GO: Record<PracticeStep, string> = {
   shot: 'practiceTab.rowGoCoach',
   coached: 'practiceTab.rowGoAgain',
 };
+/** 대본 단계 → 위 단계 칸 중 지금 차례인 칸. */
+const STEP_NOW: Record<PracticeStep, PracticeStepKey> = { reading: 'read', read: 'shoot', shot: 'coach', coached: 'read' };
 /** 「다음 할 일」 카드 — 마지막으로 다룬 대본 하나와 그 단계. 리딩 중이면 진행 중 회차, 리딩 끝이면 끝낸 회차 수를 함께 든다. */
 type NextCard = { script: ScriptCard; step: PracticeStep; session: SessionCard | null; readCount: number };
 
@@ -442,7 +444,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
       </View>
 
       {/* 단계 칸 셋 — 고정 칸이라 받기 전에도 그대로 그린다. */}
-      <PracticeSteps onPress={tapStep} />
+      {/* SOMA-1188 2-1 — 「다음 할 일」 카드의 차례 칸만 파랗게 칠한다(코칭 받음 → 다시 읽을 차례라 ①). 카드가 없으면 칠하지 않는다. */}
+      <PracticeSteps onPress={tapStep} current={resume && !showEntry ? STEP_NOW[resume.step] : null} />
 
       {/* 고품질 목소리 띠 — 대본이 있어도 머리 아래에 둔다(10/25 사용자 결정, 기본 켜짐). */}
       {!showEntry && !entrySkeleton && voiceBar}
@@ -583,7 +586,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                       <Feather name="file-text" size={20} color={palette.blue} />
                     </View>
                     <View style={styles.rowBody}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>{s.title}</Text>
+                      <Text style={styles.rowTitle} numberOfLines={2}>{s.title}</Text>
                       <Text style={styles.rowMeta} numberOfLines={1}>
                         {myCharactersLabel(s)} · {t('reading.dialogueCount', { count: s.dialogue_count })}
                       </Text>
@@ -693,8 +696,9 @@ function nextCardCopy(card: NextCard, scriptRole: string, memo: string | null): 
     case 'coached':
       return {
         chip: t('practiceTab.chipCoached'),
-        title: scriptRole,
-        hint: memo ? t('practiceTab.memo', { text: memo }) : null,
+        // SOMA-1188 2-2 — 다른 상태처럼 제목은 문장, 대본 이름과 코치 메모는 보조 줄로 내린다.
+        title: t(memo ? 'practiceTab.headCoachedMemo' : 'practiceTab.headCoached'),
+        hint: memo ? `${scriptRole}\n${t('practiceTab.memo', { text: memo })}` : scriptRole,
         go: t(memo ? 'practiceTab.goAgainMemo' : 'practiceTab.goAgain'),
       };
   }
@@ -864,7 +868,8 @@ const styles = StyleSheet.create({
   rowBody: { flex: 1, minWidth: 0, gap: space[1] },
   rowTitle: { ...type.body1Bold, color: palette.text },
   rowMeta: { ...type.caption, color: palette.textMeta },
-  rowStatus: { ...type.captionBold, color: palette.blueDeep },
+  // SOMA-1188 3-1 — 상태 글은 회색, 누를 수 있는 오른쪽 버튼만 파랑.
+  rowStatus: { ...type.captionBold, color: palette.textMeta },
   // Button/Text — 줄 오른쪽 「다음 할 일」 글자 버튼(알약 바탕 없음).
   rowGo: { height: 32, paddingHorizontal: space[1], alignItems: 'center', justifyContent: 'center' },
   rowGoText: { ...type.body2Bold, color: palette.blueDeep },

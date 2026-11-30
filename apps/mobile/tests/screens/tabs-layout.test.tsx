@@ -126,7 +126,8 @@ test('탭을 누르면 tab_select { tab } 을 새 탭 이름(home|practice|chall
 test('iOS 는 활성·비활성 모두 윤곽 아이콘이고 탭 이름 글자는 어느 탭에도 쓰지 않는다(SOMA-838)', async () => {
   await render(<TabLayout />);
 
-  expect(screen.getByText('아이콘 book-outline')).toBeOnTheScreen();
+  // 연습 탭은 책 아이콘 대신 슬레이트 그림이다(SOMA-1188 1-4).
+  expect(screen.queryByText('아이콘 book-outline')).not.toBeOnTheScreen();
   expect(screen.getByText('아이콘 users')).toBeOnTheScreen();
   expect(screen.getByText('아이콘 trophy-outline')).toBeOnTheScreen();
   for (const name of TAB_NAMES) expect(screen.queryByText(name)).not.toBeOnTheScreen();

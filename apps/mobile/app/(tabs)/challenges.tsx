@@ -475,6 +475,8 @@ export default function ChallengesScreen() {
               {official.map((challenge) => (
                 <Card key={challenge.id} challenge={challenge} onOpen={() => tapCard(challenge)} />
               ))}
+              {/* SOMA-1188 9-2 — 구역이 비면 「지난 챌린지」 길은 두고 한 줄로 알린다(배우들이 연 챌린지 빈 줄과 같은 부품). */}
+              {challenges !== null && official.length === 0 && !lastWeek && !error && <InlineEmpty title={t('challenges.emptyOfficial')} />}
             </Rise>
 
             {/* ③ 배우들이 연 챌린지 — 연 사람·참여 수·남은 날. */}

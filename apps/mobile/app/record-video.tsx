@@ -639,13 +639,25 @@ export default function RecordVideoScreen() {
                 </Text>
               </View>
             )}
-            {cover ? (
+            {cover === 'script' ? (
+              // SOMA-1188 6-3 — 대본(프롬프터)은 눈 아이콘만으로는 뜻을 모른다. 글자를 붙인 알약(시간 알약과 같은 반투명 바탕)으로 둔다.
+              <Pressable
+                style={styles.coverPill}
+                onPress={toggleCover}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={t(coverHidden ? 'record.showScript' : 'record.hideScript')}
+                ph-label="record_toggle_script">
+                <Feather name={coverHidden ? 'eye' : 'eye-off'} size={16} color={palette.onAccent} />
+                <Text style={styles.coverPillText}>{t(coverHidden ? 'record.showScript' : 'record.hideScript')}</Text>
+              </Pressable>
+            ) : cover ? (
               <Pressable
                 style={styles.roundBtn}
                 onPress={toggleCover}
                 accessibilityRole="button"
                 accessibilityLabel={t(coverHidden ? 'record.showLine' : 'record.hideLine')}
-                ph-label={cover === 'script' ? 'record_toggle_script' : 'record_toggle_line'}>
+                ph-label="record_toggle_line">
                 <Feather name={coverHidden ? 'eye-off' : 'eye'} size={22} color={palette.onAccent} />
               </Pressable>
             ) : (
@@ -852,6 +864,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  coverPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[1],
+    height: 32,
+    paddingHorizontal: space[3],
+    borderRadius: radius.full,
+    backgroundColor: palette.scrim,
+  },
+  coverPillText: { ...type.captionBold, color: palette.onAccent },
   timerPill: {
     flexDirection: 'row',
     alignItems: 'center',
