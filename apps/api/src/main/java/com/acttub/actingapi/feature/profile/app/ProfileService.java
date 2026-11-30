@@ -44,7 +44,7 @@ public class ProfileService implements ProfileGate {
 
     private final ProfileRepository profiles;
     private final ProfilePhotoStorage photos;
-    private final AccountCleanup cleanup;
+    private final AccountCleanupLedger cleanup;
     private final Clock clock;
     private final AirbridgeAttributionClient airbridge;
     private final PendingConsentDocuments consents;
@@ -53,7 +53,7 @@ public class ProfileService implements ProfileGate {
     public ProfileService(
             ProfileRepository profiles,
             ProfilePhotoStorage photos,
-            AccountCleanup cleanup,
+            AccountCleanupLedger cleanup,
             Clock clock,
             AirbridgeAttributionClient airbridge,
             PendingConsentDocuments consents,
@@ -117,11 +117,11 @@ public class ProfileService implements ProfileGate {
             if (before.profileComplete()) {
                 throw new ApiException(422, "under_14");
             }
-            // 연습이 있는 0.1.0 이전 회원은 탈퇴와 같은 절차로 닫히고, 보관 동의와 무관하게 영상을
-            // 파기한다. 객체 삭제와 제공자 해제는 탈퇴와 같이 트랜잭션 밖에서 시도한다.
-            ProfileRepository.Closed closed = profiles.closeUnderage(userId, clock.instant(), today());
-            if (closed != null) {
-                cleanup.attempt(closed.cleanupOperationIds());
+            // 탈퇴와 같은 순서로 닫아 제공자 해제(애플 토큰 폐기)와 객체 삭제를 정리 장부에 올리고, 끝에 계정 행을
+            // 지운다(SOMA-1166). 장부의 일은 탈퇴와 같이 트랜잭션 밖에서 시도한다.
+            List<UUID> cleanups = profiles.closeUnderage(userId, clock.instant(), today());
+            if (cleanups != null) {
+                cleanup.attempt(cleanups);
             }
             throw new ApiException(422, "under_14_account_closed");
         }
@@ -211,7 +211,7 @@ public class ProfileService implements ProfileGate {
 
     /**
      * 탈퇴. 파기와 상태 전환은 한 트랜잭션이고, 객체 삭제와 제공자 해제는 그 <b>뒤에</b> 시도한다 —
-     * 바깥 호출이 실패해도 탈퇴는 끝났고, 실패한 것은 장부가 다시 시도한다 — 제공자 해제는 7일까지, 객체 삭제는 성공할 때까지 ({@link AccountCleanup}).
+     * 바깥 호출이 실패해도 탈퇴는 끝났고, 실패한 것은 장부가 다시 시도한다 — 제공자 해제는 7일까지, 객체 삭제는 성공할 때까지 ({@link AccountCleanupLedger}).
      *
      * <p>이미 탈퇴한 계정이 다시 와도 같은 결과다. 최초 탈퇴 시각을 돌려주고 파기만 다시 돈다 —
      * 탈퇴 도중 앱이 죽어 다시 누른 경우를 위해서다.
@@ -219,7 +219,7 @@ public class ProfileService implements ProfileGate {
      * @return 최초 탈퇴 시각
      */
     public Instant withdraw(UUID userId) {
-        ProfileRepository.Withdrawn withdrawn = profiles.withdraw(userId, false, clock.instant(), today());
+        ProfileRepository.Withdrawn withdrawn = profiles.withdraw(userId, clock.instant(), today());
         if (withdrawn == null) {
             throw userNotFound();
         }

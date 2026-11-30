@@ -12,7 +12,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 보상형 광고로 받은 코칭 1회의 장부(SOMA-1067, V103 {@code coaching_rewards}). 세기·확인·넣기({@code on conflict do nothing})는
+ * 보상형 광고로 받은 코칭 1회의 장부(SOMA-1067, V106 {@code coaching_rewards}). 세기·확인·넣기({@code on conflict do nothing})는
  * HQL 이다. 무료 코칭 회차 세기만 회차 시작의 한도 세기와 같은 native 문장({@link PostgresPracticeRepository})을 함께 쓴다.
  *
  * <p>지급은 <b>계정 행</b>을 잡고 한다({@link AccountRowLock}) — 회차 시작의 한도 세기({@link PostgresPracticeRepository})가 같은

@@ -23,7 +23,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 친구 초대 장부(V104, SOMA-865). 자기 표 둘({@code invite_codes}·{@code invite_redemptions})은 HQL 이 기본이고, PostgreSQL 의미가
+ * 친구 초대 장부(V107, SOMA-865). 자기 표 둘({@code invite_codes}·{@code invite_redemptions})은 HQL 이 기본이고, PostgreSQL 의미가
  * 필요한 문장(코드 붙이기의 {@code ON CONFLICT … RETURNING}, 지급 시각 채우기의 {@code UPDATE … RETURNING})만 native 다
  * (CONTRACT §5-2). 코드 넣기의 {@code on conflict do nothing} 은 HQL 이다.
  *

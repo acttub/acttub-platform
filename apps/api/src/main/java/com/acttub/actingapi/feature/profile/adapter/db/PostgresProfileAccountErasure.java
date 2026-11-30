@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 import com.acttub.actingapi.feature.auth.app.AccountErasure;
 import com.acttub.actingapi.feature.auth.app.AccountErasureStep;
 import com.acttub.actingapi.feature.auth.app.ClosingAccount;
+import com.acttub.actingapi.feature.profile.app.AccountCleanupLedger;
 import com.acttub.actingapi.feature.profile.domain.AgeBand;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -25,9 +26,9 @@ import org.springframework.stereotype.Repository;
 class PostgresProfileAccountErasure implements AccountErasure {
 
     private final EntityManager entityManager;
-    private final PostgresObjectCleanupLedger cleanups;
+    private final AccountCleanupLedger cleanups;
 
-    PostgresProfileAccountErasure(EntityManager entityManager, PostgresObjectCleanupLedger cleanups) {
+    PostgresProfileAccountErasure(EntityManager entityManager, AccountCleanupLedger cleanups) {
         this.entityManager = entityManager;
         this.cleanups = cleanups;
     }
@@ -48,19 +49,6 @@ class PostgresProfileAccountErasure implements AccountErasure {
             default -> throw new IllegalArgumentException("not a profile step: " + step);
         }
         return List.of();
-    }
-
-    /**
-     * 프로필과 유입 기록은 계정 행과 함께 지워진다({@code ON DELETE CASCADE}). 정리 장부에 남은 일은 계정 행을 가리킨 채
-     * 끝까지 가야 하므로 자료로 센다.
-     */
-    @Override
-    public boolean hasRecords(UUID userId) {
-        return !entityManager.createQuery("select o.id from AccountCleanupOperationEntity o where o.userId = :userId", UUID.class)
-                .setParameter("userId", userId)
-                .setMaxResults(1)
-                .getResultList()
-                .isEmpty();
     }
 
     private void eraseSignupAttribution(UUID userId) {

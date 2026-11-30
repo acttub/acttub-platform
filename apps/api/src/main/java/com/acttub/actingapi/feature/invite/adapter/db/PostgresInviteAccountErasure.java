@@ -48,10 +48,4 @@ class PostgresInviteAccountErasure implements AccountErasure {
                 .executeUpdate();
         return List.of();
     }
-
-    /** 두 표의 외래 키는 계정 행과 함께 지워지거나({@code ON DELETE CASCADE}) 비워진다({@code SET NULL}). */
-    @Override
-    public boolean hasRecords(UUID userId) {
-        return false;
-    }
 }

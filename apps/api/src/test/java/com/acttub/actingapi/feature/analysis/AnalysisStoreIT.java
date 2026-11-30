@@ -28,6 +28,7 @@ import com.acttub.actingapi.feature.analysis.app.AnalysisResult;
 import com.acttub.actingapi.feature.analysis.app.PracticeAnalysisStore;
 import com.acttub.actingapi.integration.observation.ObservationItem;
 import com.acttub.actingapi.integration.observation.ObservationPack;
+import com.acttub.actingapi.integration.observation.SpeechAnalysis;
 import com.acttub.actingapi.integration.observation.SpeechFacts;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import org.assertj.core.api.SoftAssertions;
@@ -222,7 +223,7 @@ class AnalysisStoreIT {
                 "model-a", now)))
                 .containsExactly(
                         "select ai_jobs for update of p",
-                        "select ai_jobs for update",
+                        "select ai_jobs for update of aje1_0",
                         "insert analyses on conflict",
                         "insert video_transcripts on conflict",
                         "update practices",
@@ -232,7 +233,7 @@ class AnalysisStoreIT {
         soft.assertThat(statementsOf(() -> store.complete(pending, lease, new AnalysisResult(pack(List.of()), false, 9_000),
                 "model-a", now)))
                 .as("작업이 이미 닫혔으면 기록을 넣지 않는다")
-                .containsExactly("select ai_jobs for update of p", "select ai_jobs for update");
+                .containsExactly("select ai_jobs for update of p", "select ai_jobs for update of aje1_0");
 
         UUID gone = user("active");
         UUID goneVideo = video(gone);
@@ -244,7 +245,8 @@ class AnalysisStoreIT {
         soft.assertThat(statementsOf(() -> store.complete(goneJob, goneLease, new AnalysisResult(pack(List.of()), false, 9_000),
                 "model-a", now)))
                 .as("탈퇴가 먼저면 작업만 닫는다")
-                .containsExactly("select ai_jobs for update of p", "select ai_jobs for update", "select ai_jobs", "update ai_jobs");
+                .containsExactly("select ai_jobs for update of p", "select ai_jobs for update of aje1_0", "select ai_jobs",
+                        "update ai_jobs");
 
         UUID failing = pendingJob(owner, practice(owner, video(owner)));
         UUID failingLease = UUID.randomUUID();
@@ -314,9 +316,9 @@ class AnalysisStoreIT {
                 "문 앞에서 돌아선다",
                 "0:00 에 돌아선다",
                 SpeechFacts.calculate("지금 놓치면 끝이야", List.of(
-                        new SpeechFacts.Word("지금", 0, .3),
-                        new SpeechFacts.Word("놓치면", .3, .6),
-                        new SpeechFacts.Word("끝이야", .6, 1.2))),
+                        new SpeechAnalysis.Word("지금", 0, .3),
+                        new SpeechAnalysis.Word("놓치면", .3, .6),
+                        new SpeechAnalysis.Word("끝이야", .6, 1.2))),
                 List.of(new ObservationItem(0, 1200, "호흡이 얕다", "지금 놓치면 끝이야", "호흡", 0.8)),
                 uncertainties);
     }

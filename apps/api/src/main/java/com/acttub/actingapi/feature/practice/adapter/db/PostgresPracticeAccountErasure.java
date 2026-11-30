@@ -40,7 +40,7 @@ class PostgresPracticeAccountErasure implements AccountErasure {
     public List<UUID> erase(AccountErasureStep step, ClosingAccount account) {
         if (step == AccountErasureStep.DELETED_PRACTICES) {
             deletedVideos.forgetMarksOf(account.userId());
-            // 보상형 광고로 받은 코칭 1회(SOMA-1067, V103)의 기록도 행째 지운다 — 그날 한도를 세는 데만 쓰는 값이다.
+            // 보상형 광고로 받은 코칭 1회(SOMA-1067, V106)의 기록도 행째 지운다 — 그날 한도를 세는 데만 쓰는 값이다.
             entityManager.createQuery("delete from CoachingRewardEntity r where r.userId = :userId")
                     .setParameter("userId", account.userId())
                     .executeUpdate();
@@ -57,19 +57,5 @@ class PostgresPracticeAccountErasure implements AccountErasure {
                 .setParameter("userId", account.userId())
                 .executeUpdate();
         return List.of();
-    }
-
-    /** 회차와 옛 연습의 행은 계정 행을 가리킨 채 남는다(외래 키에 ON DELETE 가 없다). */
-    @Override
-    public boolean hasRecords(UUID userId) {
-        return !entityManager.createQuery("select p.id from PracticeEntity p where p.userId = :userId", UUID.class)
-                .setParameter("userId", userId)
-                .setMaxResults(1)
-                .getResultList()
-                .isEmpty()
-                || !entityManager.createNativeQuery("SELECT 1 FROM practice_sessions WHERE user_id=:userId LIMIT 1")
-                        .setParameter("userId", userId)
-                        .getResultList()
-                        .isEmpty();
     }
 }

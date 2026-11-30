@@ -9,7 +9,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
 /**
- * 두 사람 사이의 1:1 대화 한 줄(V105). 먼저 보낸 쪽이 {@code starter} 다. 읽은 시각과 푸시 시각은 참여자마다 칸이 따로 있다.
+ * 두 사람 사이의 1:1 대화 한 줄(V108). 먼저 보낸 쪽이 {@code starter} 다. 읽은 시각과 푸시 시각은 참여자마다 칸이 따로 있다.
  */
 @Entity
 @Table(name = "direct_conversations")

@@ -8,7 +8,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
-/** 대화 안의 메시지 한 줄(V105). 글자만이고 {@code (sender_user_id, request_id)} 가 재전송의 열쇠다. */
+/** 대화 안의 메시지 한 줄(V108). 글자만이고 {@code (sender_user_id, request_id)} 가 재전송의 열쇠다. */
 @Entity
 @Table(name = "direct_messages")
 public class DirectMessageEntity extends AppGeneratedUuidEntity {

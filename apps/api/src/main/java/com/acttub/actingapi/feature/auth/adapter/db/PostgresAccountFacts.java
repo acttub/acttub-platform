@@ -31,6 +31,16 @@ class PostgresAccountFacts implements AccountFacts {
     }
 
     @Override
+    public boolean active(UUID userId) {
+        return !entityManager.createQuery(
+                        "select u.id from UserEntity u where u.id = :userId and u.status = :active", UUID.class)
+                .setParameter("userId", userId)
+                .setParameter("active", UserStatus.ACTIVE)
+                .getResultList()
+                .isEmpty();
+    }
+
+    @Override
     public Optional<String> email(UUID userId) {
         return entityManager.createQuery(
                         "select u.email from UserEntity u where u.id = :userId and u.email is not null", String.class)

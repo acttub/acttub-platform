@@ -9,7 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * {@code invite_codes}(V104, SOMA-865) — 회원 한 명에 초대 코드 하나. 처음 내 코드를 열 때 서버가 만든다.
+ * {@code invite_codes}(V107, SOMA-865) — 회원 한 명에 초대 코드 하나. 처음 내 코드를 열 때 서버가 만든다.
  *
  * <p>붙이기는 native {@code INSERT … ON CONFLICT DO NOTHING RETURNING}(CONTRACT §5-2)이고, 읽기와 탈퇴 파기는 HQL 이다.
  */

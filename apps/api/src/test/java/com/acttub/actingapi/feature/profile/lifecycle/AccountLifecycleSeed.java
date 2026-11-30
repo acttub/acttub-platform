@@ -103,8 +103,8 @@ final class AccountLifecycleSeed {
     }
 
     /**
-     * 「자료가 없는」 계정이 가질 수 있는 것만 심는다: 계정 행과 함께 지워지는 표({@code ON DELETE CASCADE}), 동의·토큰·신원,
-     * 그리고 외래 키 없이 사용자를 가리키는 표다. 만 14세 미만 닫기가 계정 행을 지우는 갈래를 본다.
+     * 연습·리딩·챌린지·게시판 자료가 없는 계정이 가질 수 있는 것만 심는다: 계정 행에 매달린 표({@code ON DELETE CASCADE}),
+     * 동의·토큰·신원, 그리고 외래 키 없이 사용자를 가리키는 표다. 가입 중에 만 14세 미만으로 닫히는 흔한 계정의 모양이다.
      */
     UUID light(String who, Identity identity, String retention) {
         UUID user = id(who);
@@ -463,7 +463,7 @@ final class AccountLifecycleSeed {
                 VALUES (?,?,?,?,?,true)
                 ON CONFLICT (invitee_id) DO NOTHING
                 """, user, counterpart, "code-" + other, at(Duration.ofDays(-30)), at(Duration.ofDays(-29)));
-        // 1:1 메시지(V105): 상대의 글에서 연 대화와 보낸 메시지 하나. 반대 방향의 cross 가 상대가 연 대화를 따로 만든다.
+        // 1:1 메시지(V108): 상대의 글에서 연 대화와 보낸 메시지 하나. 반대 방향의 cross 가 상대가 연 대화를 따로 만든다.
         UUID conversation = id(pair + "/메시지 대화");
         jdbc.update("""
                 INSERT INTO direct_conversations(id,starter_user_id,recipient_user_id,origin_post_id,starter_read_at,last_message_at,created_at)
