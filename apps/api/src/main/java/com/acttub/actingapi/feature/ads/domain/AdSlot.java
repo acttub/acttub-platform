@@ -11,6 +11,10 @@ import java.util.Optional;
  * <p>전면 칸({@code fullScreen}, SOMA-1085)은 앱이 화면 전체를 덮는 AdMob 전면 광고를 띄우는 자리다. 학원·우리 앱 광고는 붙이지 않고
  * NETWORK 아니면 NONE 이며, 규격(size)은 쓰지 않는다. 다른 칸과 달리 {@code ad_slot_switches} 에 enabled=true 줄을 넣어야 켜지고,
  * 연습 중 배너 A/B 비율({@code ADS_PRACTICE_SLOT_PERCENT})은 따르지 않는다. 첫 연습 전·Pro 는 다른 칸처럼 NONE 이다.
+ *
+ * <p>팝업 칸({@code popup}, SOMA-1191)은 앱이 홈 탭에 들어올 때 화면 가운데 팝업으로 직접 광고를 띄우는 자리다. 직접 광고만 붙이고
+ * DIRECT 아니면 NONE 이다(우리 앱 광고·AdMob 없음). 전면 칸처럼 {@code ad_slot_switches} 에 enabled=true 줄을 넣어야 켜지고,
+ * 한 사람에게 한국 날짜로 하루 한 번까지 나간다(그날 이 칸 노출이 있으면 NONE).
  */
 public enum AdSlot {
     AUDITIONS_TOP("auditions_top", AdSize.LARGE_BANNER, Phase.BROWSE),
@@ -43,7 +47,9 @@ public enum AdSlot {
     /** 리딩을 끝내고 결과로 넘어갈 때 전면 광고. */
     READING_DONE_FULL("reading_done_full", AdSize.MEDIUM_RECTANGLE, Phase.PRACTICE, true),
     /** 코칭을 마치고 「오늘 코칭 끝」으로 넘어갈 때 전면 광고. */
-    COACHING_DONE_FULL("coaching_done_full", AdSize.MEDIUM_RECTANGLE, Phase.PRACTICE, true);
+    COACHING_DONE_FULL("coaching_done_full", AdSize.MEDIUM_RECTANGLE, Phase.PRACTICE, true),
+    /** 홈 탭에 들어올 때 가운데 팝업 직접 광고. */
+    HOME_POPUP("home_popup", AdSize.POPUP, Phase.BROWSE, false, true);
 
     public enum Phase { BROWSE, PRACTICE }
 
@@ -51,16 +57,22 @@ public enum AdSlot {
     private final AdSize size;
     private final Phase phase;
     private final boolean fullScreen;
+    private final boolean popup;
 
     AdSlot(String key, AdSize size, Phase phase) {
         this(key, size, phase, false);
     }
 
     AdSlot(String key, AdSize size, Phase phase, boolean fullScreen) {
+        this(key, size, phase, fullScreen, false);
+    }
+
+    AdSlot(String key, AdSize size, Phase phase, boolean fullScreen, boolean popup) {
         this.key = key;
         this.size = size;
         this.phase = phase;
         this.fullScreen = fullScreen;
+        this.popup = popup;
     }
 
     public String key() {
@@ -78,6 +90,16 @@ public enum AdSlot {
     /** 앱이 AdMob 전면 광고를 띄우는 칸인가. */
     public boolean fullScreen() {
         return fullScreen;
+    }
+
+    /** 앱이 가운데 팝업으로 직접 광고만 띄우는 칸인가. */
+    public boolean popup() {
+        return popup;
+    }
+
+    /** ad_slot_switches 에 enabled=true 줄이 있어야 켜지는 칸인가(전면·팝업). */
+    public boolean offUnlessSwitchedOn() {
+        return fullScreen || popup;
     }
 
     public static Optional<AdSlot> of(String key) {

@@ -10,8 +10,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
 /**
- * {@code ad_events}(V66) — 직접·자체 광고의 노출과 클릭 한 건. 노출은 한 사람·광고·한국 날짜에 한 번이다(부분 유니크 인덱스
- * {@code uq_ad_events_impression}). 쓰기는 HQL insert 뿐이다.
+ * {@code ad_events}(V66) — 직접·자체 광고의 노출과 클릭 한 건. 노출은 한 사람·광고·한국 날짜에 한 번이고, 홈 팝업 칸은
+ * 나머지 칸과 따로 한 번이다(V109 의 부분 유니크 인덱스 {@code uq_ad_events_impression_other}·{@code _popup}). 쓰기는 HQL insert 뿐이다.
  */
 @Entity
 @Table(name = "ad_events")

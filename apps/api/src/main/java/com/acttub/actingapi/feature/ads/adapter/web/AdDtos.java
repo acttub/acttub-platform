@@ -22,7 +22,7 @@ final class AdDtos {
             String kind,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String slot,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
-                    allowableValues = {"LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE"}) String size,
+                    allowableValues = {"LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE", "POPUP"}) String size,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int width,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int height,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) AdCreative ad,

@@ -3,6 +3,7 @@ import { BackHandler, Linking, Platform, ToastAndroid } from 'react-native';
 
 import HomeScreen from '@/app/(tabs)/index';
 import { AnnouncementPoster } from '@/components/announcement-poster';
+import { HomePopupAd } from '@/components/home-popup-ad';
 import { SpotlightHost } from '@/components/spotlight-guide';
 import { localDate } from '@/lib/admissions';
 import { kstDate } from '@/lib/auditions';
@@ -101,6 +102,8 @@ jest.mock('@/lib/streak-celebration', () => ({
   writeLastSeenStreak: jest.fn(async () => undefined),
 }));
 jest.mock('@/components/announcement-poster', () => ({ AnnouncementPoster: jest.fn(() => null) }));
+// 홈 팝업 광고(SOMA-1191)는 자기 테스트(home-popup-ad)가 본다. 여기서는 홈이 넘기는 값만 본다 — 포스터처럼 목으로 바꾼다.
+jest.mock('@/components/home-popup-ad', () => ({ HomePopupAd: jest.fn(() => null) }));
 
 const listPracticeGroups = api.listPracticeGroups as jest.Mock;
 const listReadingScripts = api.listReadingScripts as jest.Mock;
@@ -115,6 +118,7 @@ const practiced = () => {
   (api.listMyChallengeEntries as jest.Mock).mockResolvedValue({ entries: [{ id: 'e-old', created_at: isoDaysAgo(3) }], next_cursor: null });
 };
 const posterProps = () => (AnnouncementPoster as unknown as jest.Mock).mock.calls.at(-1)[0];
+const popupAdProps = () => (HomePopupAd as unknown as jest.Mock).mock.calls.at(-1)[0];
 
 const DAY = 24 * 60 * 60 * 1000;
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * DAY).toISOString();
@@ -842,6 +846,33 @@ describe('첫 안내', () => {
     await render(<HomeScreen />);
     await screen.findByText('뭐부터 해 볼까요?');
     expect(posterProps().loggedIn).toBe(false);
+  });
+
+  test('공지 포스터가 띄울 것이 없다고 정하면 홈 팝업 광고에 알리고, 광고가 떠 있는 동안은 포스터를 막는다 (SOMA-1191)', async () => {
+    practiced();
+    await render(<HomeScreen />);
+    await waitFor(() => expect(posterProps().blocked).toBe(false));
+    expect(popupAdProps().posterDecision).toBe('pending');
+    expect(popupAdProps().blocked).toBe(false);
+
+    await act(async () => posterProps().onDecided(false));
+    expect(popupAdProps().posterDecision).toBe('none');
+    await act(async () => popupAdProps().onOpenChange(true));
+    expect(posterProps().blocked).toBe(true);
+    await act(async () => popupAdProps().onOpenChange(false));
+    expect(posterProps().blocked).toBe(false);
+
+    // 한 번 포스터를 띄웠으면 그 뒤 없다고 정해져도 「띄웠다」로 남는다
+    await act(async () => posterProps().onDecided(true));
+    await act(async () => posterProps().onDecided(false));
+    expect(popupAdProps().posterDecision).toBe('shown');
+  });
+
+  test('로그인하지 않았으면 홈 팝업 광고를 묻지 않는다 (SOMA-1191)', async () => {
+    mockAuth.user = null;
+    await render(<HomeScreen />);
+    await screen.findByText('뭐부터 해 볼까요?');
+    expect(popupAdProps().blocked).toBe(true);
   });
 });
 

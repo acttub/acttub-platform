@@ -62,6 +62,38 @@ class AdPickerTest {
         assertThat(AdSlot.ANALYZING_WAIT.fullScreen()).isFalse();
     }
 
+    private static Ad popup(int share, String image) {
+        return new Ad(UUID.randomUUID(), Ad.DIRECT, List.of("home_popup"), "all", 0, "극예술연구회",
+                null, null, "l.png", "b.png", "m.png", "https://example.com", null, share, Set.of(), image);
+    }
+
+    @Test
+    @DisplayName("팝업 칸은 직접 광고만 — 비율에서 지거나 팝업 이미지가 없으면 우리 앱·AdMob 으로 넘어가지 않고 NONE (SOMA-1191)")
+    void popupSlotIsDirectOnly() {
+        Ad ad = popup(30, "p.png");
+        Ad ours = house("home_popup", "all", "Pro", "/pro");
+        var won = AdPicker.pick(AdSlot.HOME_POPUP, viewer(true, false, false), List.of(ad, ours), DAY, () -> 10);
+        assertThat(won.kind()).isEqualTo(AdPicker.Kind.DIRECT);
+        assertThat(won.ad()).isEqualTo(ad);
+        assertThat(won.ad().imageFor(AdSlot.HOME_POPUP.size())).isEqualTo("p.png");
+        var lost = AdPicker.pick(AdSlot.HOME_POPUP, viewer(true, false, false), List.of(ad, ours), DAY, () -> 90);
+        assertThat(lost.kind()).isEqualTo(AdPicker.Kind.NONE);
+        assertThat(lost.fallback()).isNull();
+        assertThat(AdPicker.pick(AdSlot.HOME_POPUP, viewer(true, false, false), List.of(ours), DAY, () -> 0).kind())
+                .isEqualTo(AdPicker.Kind.NONE);
+        // 배너 규격 이미지만 있고 팝업 이미지가 없는 직접 광고는 후보가 아니다
+        assertThat(AdPicker.pick(AdSlot.HOME_POPUP, viewer(true, false, false), List.of(popup(100, null)), DAY).kind())
+                .isEqualTo(AdPicker.Kind.NONE);
+        assertThat(AdPicker.pick(AdSlot.HOME_POPUP, viewer(true, true, false), List.of(ad), DAY, () -> 0).kind())
+                .isEqualTo(AdPicker.Kind.NONE);
+        assertThat(AdPicker.pick(AdSlot.HOME_POPUP, viewer(false, false, false), List.of(ad), DAY, () -> 0).kind())
+                .isEqualTo(AdPicker.Kind.NONE);
+        assertThat(AdSlot.of("home_popup")).contains(AdSlot.HOME_POPUP);
+        assertThat(AdSlot.HOME_POPUP.popup()).isTrue();
+        assertThat(AdSlot.HOME_POPUP.fullScreen()).isFalse();
+        assertThat(AdSlot.HOME_TOP.popup()).isFalse();
+    }
+
     @Test
     @DisplayName("첫 연습 전이면 어떤 칸이든 NONE")
     void noneBeforeFirstPractice() {

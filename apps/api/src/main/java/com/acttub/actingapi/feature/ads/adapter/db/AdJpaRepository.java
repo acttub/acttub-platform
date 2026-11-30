@@ -64,16 +64,16 @@ interface AdJpaRepository extends Repository<AdEntity, UUID> {
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             insert into AdEntity (id, kind, status, slots, audience, priority, advertiserName, headline, body,
-                                  imageLargeBanner, imageBanner, imageMediumRectangle, linkUrl, appPath, sharePercent,
-                                  startsAt, endsAt, createdAt, updatedAt)
+                                  imageLargeBanner, imageBanner, imageMediumRectangle, imagePopup, linkUrl, appPath,
+                                  sharePercent, startsAt, endsAt, createdAt, updatedAt)
             values (:id, :kind, :status, :slots, :audience, :priority, :advertiserName, :headline, :body,
-                    :imageLargeBanner, :imageBanner, :imageMediumRectangle, :linkUrl, :appPath, :sharePercent,
-                    :startsAt, :endsAt, :now, :now)
+                    :imageLargeBanner, :imageBanner, :imageMediumRectangle, :imagePopup, :linkUrl, :appPath,
+                    :sharePercent, :startsAt, :endsAt, :now, :now)
             """)
     int insert(UUID id, String kind, String status, String[] slots, String audience, int priority,
             String advertiserName, String headline, String body, String imageLargeBanner, String imageBanner,
-            String imageMediumRectangle, String linkUrl, String appPath, int sharePercent, Instant startsAt,
-            Instant endsAt, Instant now);
+            String imageMediumRectangle, String imagePopup, String linkUrl, String appPath, int sharePercent,
+            Instant startsAt, Instant endsAt, Instant now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
@@ -81,19 +81,20 @@ interface AdJpaRepository extends Repository<AdEntity, UUID> {
             set a.kind = :kind, a.status = :status, a.slots = :slots, a.audience = :audience, a.priority = :priority,
                 a.advertiserName = :advertiserName, a.headline = :headline, a.body = :body,
                 a.imageLargeBanner = :imageLargeBanner, a.imageBanner = :imageBanner,
-                a.imageMediumRectangle = :imageMediumRectangle, a.linkUrl = :linkUrl, a.appPath = :appPath,
-                a.sharePercent = :sharePercent, a.startsAt = :startsAt, a.endsAt = :endsAt, a.updatedAt = :now
+                a.imageMediumRectangle = :imageMediumRectangle, a.imagePopup = :imagePopup, a.linkUrl = :linkUrl,
+                a.appPath = :appPath, a.sharePercent = :sharePercent, a.startsAt = :startsAt, a.endsAt = :endsAt,
+                a.updatedAt = :now
             where a.id = :id
             """)
     int update(UUID id, String kind, String status, String[] slots, String audience, int priority,
             String advertiserName, String headline, String body, String imageLargeBanner, String imageBanner,
-            String imageMediumRectangle, String linkUrl, String appPath, int sharePercent, Instant startsAt,
-            Instant endsAt, Instant now);
+            String imageMediumRectangle, String imagePopup, String linkUrl, String appPath, int sharePercent,
+            Instant startsAt, Instant endsAt, Instant now);
 
     /**
-     * 노출은 한 사람·광고·날짜에 한 번이다. native 는 대상을 부분 유니크 인덱스({@code (ad_id,user_id,day) WHERE
-     * event='impression'})로 적었는데 HQL 의 conflict 대상에는 WHERE 가 없어 대상 없는 {@code ON CONFLICT DO NOTHING} 으로
-     * 쓴다. 이 표의 다른 유니크는 앱이 새로 만든 id 의 기본 키뿐이라 0행이 되는 경우가 같다. 함께 남기는 다른 트랜잭션이 있으면
+     * 노출은 한 사람·광고·날짜에 한 번이고, 팝업 칸과 나머지 칸이 따로 센다(V109 의 부분 유니크 인덱스
+     * {@code uq_ad_events_impression_popup}·{@code uq_ad_events_impression_other}, SOMA-1191). HQL 의 conflict 대상에는
+     * WHERE 가 없어 대상 없는 {@code ON CONFLICT DO NOTHING} 으로 쓰고, 그래서 두 인덱스 어느 쪽 충돌에도 0행이 된다. 이 표의 다른 유니크는 앱이 새로 만든 id 의 기본 키뿐이라 0행이 되는 경우가 같다. 함께 남기는 다른 트랜잭션이 있으면
      * 그 커밋을 기다렸다가 판정한다.
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
@@ -121,4 +122,10 @@ interface AdJpaRepository extends Repository<AdEntity, UUID> {
             order by e.day
             """)
     List<DayRow> dailyEvents(UUID adId, LocalDate from, LocalDate to);
+
+    @Query("""
+            select case when count(e) > 0 then true else false end from AdEventEntity e
+            where e.userId = :userId and e.slot = :slot and e.event = 'impression' and e.day = :day
+            """)
+    boolean impressedOn(UUID userId, String slot, LocalDate day);
 }

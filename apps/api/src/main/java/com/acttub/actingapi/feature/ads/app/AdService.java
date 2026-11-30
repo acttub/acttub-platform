@@ -45,8 +45,8 @@ public class AdService {
     }
 
     public AdPicker.Pick pick(UUID userId, AdSlot slot) {
-        // 전면 칸은 스위치 줄을 켜 둬야 나간다(SOMA-1085) — 운영에서 앱이 먼저 나가도 줄을 넣기 전까지는 NONE
-        boolean off = slot.fullScreen() ? !switches.switchedOn(slot.key()) : switches.off(slot.key());
+        // 전면·팝업 칸은 스위치 줄을 켜 둬야 나간다(SOMA-1085·SOMA-1191) — 운영에서 앱이 먼저 나가도 줄을 넣기 전까지는 NONE
+        boolean off = slot.offUnlessSwitchedOn() ? !switches.switchedOn(slot.key()) : switches.off(slot.key());
         if (!settings.enabled() || off) {
             return new AdPicker.Pick(AdPicker.Kind.NONE, slot, null);
         }
@@ -55,6 +55,10 @@ public class AdService {
             return new AdPicker.Pick(AdPicker.Kind.NONE, slot, null);
         }
         Instant now = clock.instant();
+        // 팝업 칸은 한 사람에게 한국 날짜 하루 한 번이다(SOMA-1191) — 오늘 이 칸 노출이 남아 있으면 NONE
+        if (slot.popup() && repository.impressedOn(userId, slot.key(), today(now))) {
+            return new AdPicker.Pick(AdPicker.Kind.NONE, slot, null);
+        }
         if (overFrequency(userId, now)) {
             return new AdPicker.Pick(AdPicker.Kind.NONE, slot, null);
         }

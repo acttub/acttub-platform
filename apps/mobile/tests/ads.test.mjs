@@ -235,3 +235,31 @@ test('목록 광고는 무료로 확인된, 첫 사용자가 아닌 사람에게
   assert.equal(nativeListAllowed({ firstTime: 'practiced', billing: 'pro' }), false);
   assert.equal(nativeListAllowed({ firstTime: 'practiced', billing: 'unknown' }), false);
 });
+
+import {
+  AD_SIZES,
+  claimHomePopupRequest,
+  notePosterShown,
+  posterShownInThisLaunch,
+  resetHomePopupForTest,
+} from '../lib/ads.ts';
+
+test('홈 팝업 칸은 세로형 POPUP 규격이고 서버 키와 같다', () => {
+  assert.equal(AD_SLOTS.home_popup.size, 'POPUP');
+  assert.deepEqual(AD_SIZES.POPUP, { width: 300, height: 400 });
+});
+
+test('홈 팝업 광고는 앱 실행 한 번에 한 번만 묻는다', () => {
+  resetHomePopupForTest();
+  assert.equal(claimHomePopupRequest(), true);
+  assert.equal(claimHomePopupRequest(), false);
+});
+
+test('공지 포스터가 이번 실행에서 떴으면 홈 팝업 광고를 묻지 않는다', () => {
+  resetHomePopupForTest();
+  assert.equal(posterShownInThisLaunch(), false);
+  notePosterShown();
+  assert.equal(posterShownInThisLaunch(), true);
+  assert.equal(claimHomePopupRequest(), false);
+  resetHomePopupForTest();
+});

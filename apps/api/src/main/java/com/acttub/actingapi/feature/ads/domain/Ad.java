@@ -23,10 +23,19 @@ public record Ad(
         String linkUrl,
         String appPath,
         int sharePercent,
-        Set<UUID> excludedUserIds) {
+        Set<UUID> excludedUserIds,
+        String imagePopup) {
 
     public static final String DIRECT = "direct";
     public static final String HOUSE = "house";
+
+    /** 팝업 이미지(SOMA-1191)가 없는 광고. */
+    public Ad(UUID id, String kind, List<String> slots, String audience, int priority, String advertiserName,
+            String headline, String body, String imageLargeBanner, String imageBanner, String imageMediumRectangle,
+            String linkUrl, String appPath, int sharePercent, Set<UUID> excludedUserIds) {
+        this(id, kind, slots, audience, priority, advertiserName, headline, body, imageLargeBanner, imageBanner,
+                imageMediumRectangle, linkUrl, appPath, sharePercent, excludedUserIds, null);
+    }
 
     public Ad {
         slots = slots == null ? List.of() : List.copyOf(slots);
@@ -44,6 +53,7 @@ public record Ad(
             case LARGE_BANNER -> imageLargeBanner;
             case BANNER -> imageBanner;
             case MEDIUM_RECTANGLE -> imageMediumRectangle;
+            case POPUP -> imagePopup;
         };
         return blank(url) ? null : url;
     }

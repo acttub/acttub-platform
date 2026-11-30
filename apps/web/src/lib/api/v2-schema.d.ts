@@ -7085,7 +7085,7 @@ export interface components {
              * Size
              * @enum {string}
              */
-            size: "LARGE_BANNER" | "BANNER" | "MEDIUM_RECTANGLE";
+            size: "LARGE_BANNER" | "BANNER" | "MEDIUM_RECTANGLE" | "POPUP";
             /** Width */
             width: number;
             /** Height */

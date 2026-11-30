@@ -23,7 +23,8 @@ public record AdDraft(
         String appPath,
         Instant startsAt,
         Instant endsAt,
-        int sharePercent) {
+        int sharePercent,
+        String imagePopup) {
 
     /** 노출 비율 상한(%). 이 비율이면 그 칸을 다 쓴다. */
     public static final int SHARE_PERCENT_MAX = 100;
@@ -33,6 +34,15 @@ public record AdDraft(
     /** 만들 때 비율을 안 보냈을 때의 값 — 직접 광고는 칸을 다 쓰고(100), 우리 앱 광고는 AdMob 과 반씩(50). */
     public static int defaultSharePercent(String kind) {
         return Ad.DIRECT.equals(kind) ? SHARE_PERCENT_MAX : DEFAULT_SHARE_PERCENT;
+    }
+
+    /** 팝업 이미지(SOMA-1191)가 없는 값. */
+    public AdDraft(String kind, String status, List<String> slots, String audience, int priority,
+            String advertiserName, String headline, String body, String imageLargeBanner, String imageBanner,
+            String imageMediumRectangle, String linkUrl, String appPath, Instant startsAt, Instant endsAt,
+            int sharePercent) {
+        this(kind, status, slots, audience, priority, advertiserName, headline, body, imageLargeBanner, imageBanner,
+                imageMediumRectangle, linkUrl, appPath, startsAt, endsAt, sharePercent, null);
     }
 
     public AdDraft {

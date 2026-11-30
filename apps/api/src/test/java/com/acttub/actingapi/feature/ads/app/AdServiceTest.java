@@ -80,6 +80,92 @@ class AdServiceTest {
         public void recordClick(UUID adId, UUID userId, String slotKey, LocalDate day, Instant now) {
             events.add("click:" + slotKey + ":" + day);
         }
+
+        @Override
+        public boolean impressedOn(UUID userId, String slotKey, LocalDate day) {
+            return events.contains("impression:" + slotKey + ":" + day);
+        }
+    }
+
+    private static Ad popup(int sharePercent) {
+        return new Ad(UUID.randomUUID(), Ad.DIRECT, List.of("home_popup"), "all", 0, "극예술연구회",
+                null, null, null, null, null, "https://example.com", null, sharePercent, Set.of(), "p.png");
+    }
+
+    private static final AdSlotSwitches POPUP_ON = new AdSlotSwitches() {
+        @Override public boolean off(String slotKey) { return false; }
+        @Override public boolean switchedOn(String slotKey) { return "home_popup".equals(slotKey); }
+    };
+
+    @Test
+    @DisplayName("팝업 칸은 스위치 줄을 넣어야 켜지고, 켜지면 직접 광고만 준다 (SOMA-1191)")
+    void popupSlotIsOffUntilSwitchedOn() {
+        FakeRepository repo = new FakeRepository();
+        repo.ads.add(popup(100));
+        var settings = new AdService.Settings(true, 100);
+        AdSlotSwitches noRow = new AdSlotSwitches() {
+            @Override public boolean off(String slotKey) { return false; }
+            @Override public boolean switchedOn(String slotKey) { return false; }
+        };
+        assertThat(new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, noRow, AdFrequency.UNLIMITED, CLOCK)
+                .pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.NONE);
+        assertThat(new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, POPUP_ON, AdFrequency.UNLIMITED, CLOCK)
+                .pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.DIRECT);
+    }
+
+    @Test
+    @DisplayName("팝업 칸은 직접 광고가 없으면 AdMob·우리 앱 광고로 채우지 않고 NONE (SOMA-1191)")
+    void popupWithoutDirectIsNone() {
+        FakeRepository repo = new FakeRepository();
+        repo.ads.add(new Ad(UUID.randomUUID(), Ad.HOUSE, List.of("home_popup"), "all", 0, null, "Pro", null, null,
+                null, null, null, "/pro", 100, Set.of(), "p.png"));
+        var service = new AdService(repo, ProStatusReader.ALWAYS_FREE, new AdService.Settings(true, 100), POPUP_ON,
+                AdFrequency.UNLIMITED, CLOCK);
+        assertThat(service.pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.NONE);
+    }
+
+    @Test
+    @DisplayName("팝업 칸은 한국 날짜로 하루 한 번 — 오늘 이 칸 노출이 있으면 NONE, 다음 날은 다시 준다 (SOMA-1191)")
+    void popupOncePerSeoulDay() {
+        FakeRepository repo = new FakeRepository();
+        Ad ad = popup(100);
+        repo.ads.add(ad);
+        var settings = new AdService.Settings(true, 100);
+        var service = new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, POPUP_ON, AdFrequency.UNLIMITED, CLOCK);
+        assertThat(service.pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.DIRECT);
+        // 노출을 남기기 전에는 다시 물어도 준다 — 하루 한 번은 노출 기준이다
+        assertThat(service.pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.DIRECT);
+        service.record(USER, ad.id(), AdSlot.HOME_POPUP, AdService.Event.IMPRESSION);
+        assertThat(service.pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.NONE);
+        // 다른 칸의 노출은 세지 않는다
+        repo.events.clear();
+        repo.events.add("impression:home_top:2026-10-27");
+        assertThat(service.pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.DIRECT);
+        // 한국 날짜가 바뀌면(10/28 00:30) 다시 준다
+        repo.events.clear();
+        repo.events.add("impression:home_popup:2026-10-27");
+        Clock nextDay = Clock.fixed(Instant.parse("2026-10-27T15:30:00Z"), ZoneOffset.UTC);
+        assertThat(new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, POPUP_ON, AdFrequency.UNLIMITED, nextDay)
+                .pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.DIRECT);
+    }
+
+    @Test
+    @DisplayName("팝업 칸도 Pro·첫 연습 전·보이지 않을 계정이면 NONE (SOMA-1191)")
+    void popupFollowsProFirstTimeAndExcluded() {
+        FakeRepository repo = new FakeRepository();
+        repo.ads.add(popup(100));
+        var settings = new AdService.Settings(true, 100);
+        assertThat(new AdService(repo, userId -> true, settings, POPUP_ON, AdFrequency.UNLIMITED, CLOCK)
+                .pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.NONE);
+        repo.practiced = false;
+        assertThat(new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, POPUP_ON, AdFrequency.UNLIMITED, CLOCK)
+                .pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.NONE);
+        repo.practiced = true;
+        repo.ads.clear();
+        repo.ads.add(new Ad(UUID.randomUUID(), Ad.DIRECT, List.of("home_popup"), "all", 0, "극예술연구회", null, null,
+                null, null, null, "https://example.com", null, 100, Set.of(USER), "p.png"));
+        assertThat(new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, POPUP_ON, AdFrequency.UNLIMITED, CLOCK)
+                .pick(USER, AdSlot.HOME_POPUP).kind()).isEqualTo(AdPicker.Kind.NONE);
     }
 
     private static Ad direct() {

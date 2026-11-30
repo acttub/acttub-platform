@@ -71,6 +71,11 @@ class PostgresAdRepository implements AdRepository {
     }
 
     @Override
+    public boolean impressedOn(UUID userId, String slotKey, LocalDate day) {
+        return ads.impressedOn(userId, slotKey, day);
+    }
+
+    @Override
     public boolean recordImpression(UUID adId, UUID userId, String slotKey, LocalDate day, Instant now) {
         Integer inserted = transaction.execute(tx ->
                 ads.insertImpression(UUID.randomUUID(), adId, userId, slotKey, day, now));
@@ -97,8 +102,8 @@ class PostgresAdRepository implements AdRepository {
         UUID id = UUID.randomUUID();
         transaction.executeWithoutResult(tx -> ads.insert(id, draft.kind(), draft.status(), slots(draft),
                 draft.audience(), draft.priority(), draft.advertiserName(), draft.headline(), draft.body(),
-                draft.imageLargeBanner(), draft.imageBanner(), draft.imageMediumRectangle(), draft.linkUrl(),
-                draft.appPath(), draft.sharePercent(), draft.startsAt(), draft.endsAt(), now));
+                draft.imageLargeBanner(), draft.imageBanner(), draft.imageMediumRectangle(), draft.imagePopup(),
+                draft.linkUrl(), draft.appPath(), draft.sharePercent(), draft.startsAt(), draft.endsAt(), now));
         return findStored(id).orElseThrow();
     }
 
@@ -106,8 +111,8 @@ class PostgresAdRepository implements AdRepository {
     public Optional<AdStats.Stored> update(UUID adId, AdDraft draft, Instant now) {
         Integer changed = transaction.execute(tx -> ads.update(adId, draft.kind(), draft.status(), slots(draft),
                 draft.audience(), draft.priority(), draft.advertiserName(), draft.headline(), draft.body(),
-                draft.imageLargeBanner(), draft.imageBanner(), draft.imageMediumRectangle(), draft.linkUrl(),
-                draft.appPath(), draft.sharePercent(), draft.startsAt(), draft.endsAt(), now));
+                draft.imageLargeBanner(), draft.imageBanner(), draft.imageMediumRectangle(), draft.imagePopup(),
+                draft.linkUrl(), draft.appPath(), draft.sharePercent(), draft.startsAt(), draft.endsAt(), now));
         return changed != null && changed > 0 ? findStored(adId) : Optional.empty();
     }
 
@@ -127,7 +132,7 @@ class PostgresAdRepository implements AdRepository {
         AdDraft draft = new AdDraft(ad.getKind(), ad.getStatus(), List.of(ad.getSlots()), ad.getAudience(),
                 ad.getPriority(), ad.getAdvertiserName(), ad.getHeadline(), ad.getBody(), ad.getImageLargeBanner(),
                 ad.getImageBanner(), ad.getImageMediumRectangle(), ad.getLinkUrl(), ad.getAppPath(), ad.getStartsAt(),
-                ad.getEndsAt(), ad.getSharePercent());
+                ad.getEndsAt(), ad.getSharePercent(), ad.getImagePopup());
         return new AdStats.Stored(ad.getId(), draft, ad.getCreatedAt(), ad.getUpdatedAt(), row.impressions(),
                 row.clicks(), excludedUserIds(ad).size());
     }
@@ -136,7 +141,7 @@ class PostgresAdRepository implements AdRepository {
         return new Ad(row.getId(), row.getKind(), List.of(row.getSlots()), row.getAudience(), row.getPriority(),
                 row.getAdvertiserName(), row.getHeadline(), row.getBody(), row.getImageLargeBanner(),
                 row.getImageBanner(), row.getImageMediumRectangle(), row.getLinkUrl(), row.getAppPath(),
-                row.getSharePercent(), excludedUserIds(row));
+                row.getSharePercent(), excludedUserIds(row), row.getImagePopup());
     }
 
     /** 운영자가 SQL 로 넣는 값이라 같은 id 가 두 번 있거나 NULL 원소가 있어도 읽기가 실패하지 않게 거른다. */

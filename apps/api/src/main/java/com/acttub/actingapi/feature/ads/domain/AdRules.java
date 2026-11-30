@@ -18,7 +18,7 @@ public final class AdRules {
     public static final int PRIORITY_MAX = 1000;
 
     private static final Pattern OBJECT_KEY = Pattern.compile(
-            "ads/(large_banner|banner|medium_rectangle)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(?:png|jpg|webp)");
+            "ads/(large_banner|banner|medium_rectangle|popup)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(?:png|jpg|webp)");
 
     private AdRules() {
     }
@@ -106,7 +106,7 @@ public final class AdRules {
             return violation("app_path", "app_path must start with /", draft.appPath());
         }
         boolean anyImage = draft.imageLargeBanner() != null || draft.imageBanner() != null
-                || draft.imageMediumRectangle() != null;
+                || draft.imageMediumRectangle() != null || draft.imagePopup() != null;
         if (!anyImage && Ad.blank(draft.headline())) {
             return violation("headline", "house ad needs an image or a headline", draft.headline());
         }
@@ -134,6 +134,7 @@ public final class AdRules {
             case LARGE_BANNER -> draft.imageLargeBanner();
             case BANNER -> draft.imageBanner();
             case MEDIUM_RECTANGLE -> draft.imageMediumRectangle();
+            case POPUP -> draft.imagePopup();
         };
         return Ad.blank(value) ? null : value;
     }
