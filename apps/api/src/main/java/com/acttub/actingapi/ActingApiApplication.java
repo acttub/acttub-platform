@@ -36,6 +36,7 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
     "com.acttub.actingapi.feature.transfer.schema",
     "com.acttub.actingapi.feature.support.schema",
     "com.acttub.actingapi.feature.audition.schema",
+    "com.acttub.actingapi.feature.appversion.schema",
     "com.acttub.actingapi.feature.blog.schema",
     "com.acttub.actingapi.feature.billing.schema",
     "com.acttub.actingapi.feature.poster.schema",
