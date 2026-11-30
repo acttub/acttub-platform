@@ -43,6 +43,20 @@ class AdRulesTest {
         assertThat(AdRules.check(direct(List.of("nope"), KEY, "https://example.com")).orElseThrow().field()).isEqualTo("slots");
     }
 
+    private static AdDraft popup(String image) {
+        return new AdDraft(Ad.DIRECT, "active", List.of("home_popup"), "all", 0, "극예술연구회", null, null, null, null,
+                null, "https://example.com", null, null, null, 100, image);
+    }
+
+    @Test
+    @DisplayName("home_popup 에 붙인 직접 광고는 POPUP(300x400) 이미지가 있어야 하고 popup 폴더 키만 받는다 (SOMA-1191)")
+    void popupNeedsPopupImage() {
+        assertThat(AdRules.check(popup("ads/popup/0b1c2d3e-0000-4000-8000-00000000abcd.png"))).isEmpty();
+        assertThat(AdRules.check(popup("https://cdn.example.com/p.png"))).isEmpty();
+        assertThat(AdRules.check(popup(null)).orElseThrow().field()).isEqualTo("image_popup");
+        assertThat(AdRules.check(popup(KEY)).orElseThrow().field()).isEqualTo("image_popup");
+    }
+
     @Test
     @DisplayName("자체 광고는 /로 시작하는 앱 경로와 이미지나 문구, 기간은 끝이 시작 뒤")
     void houseAndPeriod() {

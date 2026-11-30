@@ -152,6 +152,42 @@ class AdEndpointIT {
     }
 
     @Test
+    @DisplayName("팝업 칸은 스위치 줄이 있어야 켜지고 직접 광고만 준다 — 오늘 노출을 남기면 그날은 NONE (SOMA-1191)")
+    void homePopup() throws Exception {
+        UUID direct = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO ads(id,kind,slots,audience,advertiser_name,image_banner,image_popup,link_url,share_percent)
+                VALUES (?,'direct','{home_popup}','all','극예술연구회','https://cdn/banner.png','https://cdn/popup.png',
+                        'https://example.com',100)
+                """, direct);
+        finishReading();
+        try {
+            assertThat(LenientJson.asText(json(get("/v2/ads").param("slot", "home_popup"), 200).path("kind"))).isEqualTo("NONE");
+            jdbc.update("INSERT INTO ad_slot_switches(slot_key, enabled) VALUES ('home_popup', true)");
+            var pick = json(get("/v2/ads").param("slot", "home_popup"), 200);
+            assertThat(LenientJson.asText(pick.path("kind"))).isEqualTo("DIRECT");
+            assertThat(LenientJson.asText(pick.path("size"))).isEqualTo("POPUP");
+            assertThat(LenientJson.asInt(pick.path("width"))).isEqualTo(300);
+            assertThat(LenientJson.asInt(pick.path("height"))).isEqualTo(400);
+            assertThat(LenientJson.asText(pick.path("ad").path("image_url"))).isEqualTo("https://cdn/popup.png");
+
+            json(post("/v2/ads/" + direct + "/events").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"slot\":\"home_popup\",\"event\":\"impression\"}"), 204);
+            assertThat(LenientJson.asText(json(get("/v2/ads").param("slot", "home_popup"), 200).path("kind"))).isEqualTo("NONE");
+            // 어제 노출은 세지 않는다
+            jdbc.update("UPDATE ad_events SET day = day - 1 WHERE slot='home_popup'");
+            assertThat(LenientJson.asText(json(get("/v2/ads").param("slot", "home_popup"), 200).path("kind"))).isEqualTo("DIRECT");
+
+            // 직접 광고가 없으면 우리 앱 광고가 있어도 NONE
+            jdbc.update("UPDATE ads SET status='paused' WHERE id=?", direct);
+            insertAd("house", "{home_popup}", "all", null, "/pro");
+            assertThat(LenientJson.asText(json(get("/v2/ads").param("slot", "home_popup"), 200).path("kind"))).isEqualTo("NONE");
+        } finally {
+            jdbc.update("DELETE FROM ad_slot_switches WHERE slot_key='home_popup'");
+        }
+    }
+
+    @Test
     @DisplayName("노출은 하루 한 번, 클릭은 누를 때마다 남는다. 없는 광고 404, 모르는 칸·사건 422")
     void events() throws Exception {
         UUID ad = insertAd("direct", "{home_top}", "all", "https://cdn/b.png", null);

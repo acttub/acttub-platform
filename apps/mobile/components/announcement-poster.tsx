@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { notePosterShown } from '@/lib/ads';
 import { disposeAudioPlayer } from '@/lib/audio-dispose';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
 import { afterHomeReady } from '@/lib/launch-splash';
@@ -43,8 +44,16 @@ const AUDIO: Record<PosterAudioAsset, number> = {
  * 홈 진입 때 띄우는 공지 포스터(app.poster). 무엇을 띄울지는 서버가 정하고(GET /v2/app/posters), 빈도·다시 보지 않기·
  * 대상은 기기 상태로 여기서 판정한다. 요청이 실패하거나 띄울 것이 없으면 아무것도 띄우지 않는다.
  */
-export function AnnouncementPoster({ loggedIn, blocked = false, onboardingJustFinished = false }: { loggedIn: boolean; blocked?: boolean; onboardingJustFinished?: boolean }) {
+export function AnnouncementPoster({ loggedIn, blocked = false, onboardingJustFinished = false, onDecided }: {
+  loggedIn: boolean;
+  blocked?: boolean;
+  onboardingJustFinished?: boolean;
+  /** 이번에 포스터를 띄웠는지(true), 띄울 것이 없는지(false, 받기 실패 포함) 정해질 때 알린다 — 홈 팝업 광고(SOMA-1191)가 겹치지 않게 쓴다. */
+  onDecided?: (shown: boolean) => void;
+}) {
   const insets = useSafeAreaInsets();
+  const decidedRef = useRef(onDecided);
+  decidedRef.current = onDecided;
   const cloud = useCloudVoice({ deferUntilHomeReady: true });
   const [posters, setPosters] = useState<Poster[] | null>(null);
   const [poster, setPoster] = useState<Poster | null>(null);
@@ -76,8 +85,13 @@ export function AnnouncementPoster({ loggedIn, blocked = false, onboardingJustFi
     // 홈 첫 화면에 필요한 기록을 다 받은 뒤에 묻는다(lib/launch-splash afterHomeReady).
     afterHomeReady()
       .then(() => (cancelled ? null : api.getPosters({ platform: Platform.OS === 'ios' ? 'ios' : 'android', locale: currentLanguage(), app_version: APP_VERSION })))
-      .then((response) => { if (response && !cancelled) { decided.current = false; setPosters(response.posters); } })
-      .catch(() => undefined);
+      .then((response) => {
+        if (!response || cancelled) return;
+        decided.current = false;
+        setPosters(response.posters);
+        if (response.posters.length === 0) decidedRef.current?.(false);
+      })
+      .catch(() => { if (!cancelled) decidedRef.current?.(false); });
     return () => { cancelled = true; };
   }, [loggedIn, focused, entry]);
 
@@ -96,7 +110,9 @@ export function AnnouncementPoster({ loggedIn, blocked = false, onboardingJustFi
         today,
         cloudVoice: status ? { available: status.available, enabled: cloud.enabled, consent: status.consent } : null,
       });
-      if (!picked) return;
+      if (!picked) { decidedRef.current?.(false); return; }
+      notePosterShown();
+      decidedRef.current?.(true);
       seen.current.add(picked.slug);
       setPoster(picked);
       setVisible(true);

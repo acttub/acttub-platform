@@ -18,6 +18,7 @@ const ko = {
   },
   common: {
     adLabel: '광고',
+    adDetails: '자세히 보기',
     confirm: '확인',
     cancel: '취소',
     delete: '삭제',

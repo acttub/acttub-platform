@@ -142,8 +142,8 @@ class AdAdminController {
 
     @Operation(summary = "Create Ad Image Upload", operationId = "create_ad_image_v2_admin_ad_images_post",
             tags = "admin", description = """
-                    광고 이미지를 올릴 10분짜리 PUT 주소와 객체 키. size(LARGE_BANNER 320x100·BANNER 320x50·MEDIUM_RECTANGLE 300x250)
-                    와 읽어 둔 width·height 를 보낸다(규격 또는 2~4배, 아니면 422). 같은 Content-Type 과 size_bytes 로 PUT 한
+                    광고 이미지를 올릴 10분짜리 PUT 주소와 객체 키. size(LARGE_BANNER 320x100·BANNER 320x50·MEDIUM_RECTANGLE 300x250·
+                    POPUP 300x400)와 읽어 둔 width·height 를 보낸다(규격 또는 2~4배, 아니면 422). 같은 Content-Type 과 size_bytes 로 PUT 한
                     뒤 key 를 그 규격 image_* 에 넣는다. PNG·JPEG·WebP 만(아니면 415), 2MB 까지(넘으면 413).""")
     @ApiResponse(responseCode = "200", description = "Successful Response",
             content = @Content(schema = @Schema(implementation = ImageUpload.class)))
@@ -157,7 +157,7 @@ class AdAdminController {
             size = AdSize.valueOf(body.size());
         } catch (IllegalArgumentException unknown) {
             throw ApiValidationException.valueError(List.<Object>of("body", "size"),
-                    "Value error, size must be LARGE_BANNER, BANNER or MEDIUM_RECTANGLE", body.size());
+                    "Value error, size must be LARGE_BANNER, BANNER, MEDIUM_RECTANGLE or POPUP", body.size());
         }
         AdAdminService.ImageUpload upload = ads.beginImageUpload(size, body.width(), body.height(), body.contentType(),
                 body.sizeBytes());

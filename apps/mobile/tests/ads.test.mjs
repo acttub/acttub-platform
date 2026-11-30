@@ -147,3 +147,31 @@ test('전면 광고 비맞춤 여부는 마지막으로 건 나이별 요청 설
   await setAdRequestConfig(adRequestConfigFor(null, '2026-11-22'));
   assert.equal(nonPersonalizedAdsOnly(), true);
 });
+
+import {
+  AD_SIZES,
+  claimHomePopupRequest,
+  notePosterShown,
+  posterShownInThisLaunch,
+  resetHomePopupForTest,
+} from '../lib/ads.ts';
+
+test('홈 팝업 칸은 세로형 POPUP 규격이고 서버 키와 같다', () => {
+  assert.equal(AD_SLOTS.home_popup.size, 'POPUP');
+  assert.deepEqual(AD_SIZES.POPUP, { width: 300, height: 400 });
+});
+
+test('홈 팝업 광고는 앱 실행 한 번에 한 번만 묻는다', () => {
+  resetHomePopupForTest();
+  assert.equal(claimHomePopupRequest(), true);
+  assert.equal(claimHomePopupRequest(), false);
+});
+
+test('공지 포스터가 이번 실행에서 떴으면 홈 팝업 광고를 묻지 않는다', () => {
+  resetHomePopupForTest();
+  assert.equal(posterShownInThisLaunch(), false);
+  notePosterShown();
+  assert.equal(posterShownInThisLaunch(), true);
+  assert.equal(claimHomePopupRequest(), false);
+  resetHomePopupForTest();
+});

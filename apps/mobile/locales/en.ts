@@ -26,6 +26,7 @@ const en: DeepStringShape<typeof ko> = {
   },
   common: {
     adLabel: 'Ad',
+    adDetails: 'Learn more',
     confirm: 'OK',
     cancel: 'Cancel',
     delete: 'Delete',

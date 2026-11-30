@@ -42,4 +42,7 @@ public interface AdRepository {
     boolean recordImpression(UUID adId, UUID userId, String slotKey, LocalDate day, Instant now);
 
     void recordClick(UUID adId, UUID userId, String slotKey, LocalDate day, Instant now);
+
+    /** 이 사람이 그 한국 날짜에 이 칸에서 광고(어느 것이든) 노출을 남겼는가 — 팝업 칸의 하루 한 번(SOMA-1191). */
+    boolean impressedOn(UUID userId, String slotKey, LocalDate day);
 }

@@ -14825,7 +14825,7 @@
           },
           "size" : {
             "type" : "string",
-            "enum" : [ "LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE" ],
+            "enum" : [ "LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE", "POPUP" ],
             "title" : "Size"
           },
           "width" : {

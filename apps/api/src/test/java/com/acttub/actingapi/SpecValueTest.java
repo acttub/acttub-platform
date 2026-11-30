@@ -359,6 +359,7 @@ class SpecValueTest {
                 text(APP + "ads.md", "LARGE_BANNER (\\d+x\\d+)", size(AdSize.LARGE_BANNER)),
                 text(APP + "ads.md", "BANNER (\\d+x\\d+), MEDIUM", size(AdSize.BANNER)),
                 text(APP + "ads.md", "MEDIUM_RECTANGLE (\\d+x\\d+)", size(AdSize.MEDIUM_RECTANGLE)),
+                text(APP + "ads.md", "POPUP (\\d+x\\d+)", size(AdSize.POPUP)),
                 list(APP + "ads.md", "`([a-z_]+_full)`",
                         Arrays.stream(AdSlot.values()).filter(AdSlot::fullScreen).map(AdSlot::key).toList()),
                 list(APP + "ads.md", "`status`\\(([a-z·]+)\\)", AdRules.STATUSES),

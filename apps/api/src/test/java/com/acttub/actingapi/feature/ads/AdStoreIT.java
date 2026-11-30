@@ -358,6 +358,38 @@ class AdStoreIT {
     }
 
     @Test
+    @DisplayName("impressedOn 은 그 사람·칸·날짜의 노출만 본다 — 클릭·다른 칸·다른 날·다른 사람은 세지 않는다 (SOMA-1191)")
+    void impressedOnSeesOnlyThatPersonSlotAndDay() {
+        ad(id(1), "direct", "active", "{home_popup,home_top}", 0, null, null, now);
+        ad(id(2), "direct", "active", "{home_top}", 0, null, null, now);
+        ads.recordClick(id(1), user, "home_popup", today, now);
+        ads.recordImpression(id(2), user, "home_top", today, now);
+        ads.recordImpression(id(1), other, "home_popup", today, now);
+        ads.recordImpression(id(1), user, "home_popup", today.minusDays(1), now);
+        assertThat(ads.impressedOn(user, "home_popup", today)).isFalse();
+
+        ads.recordImpression(id(1), user, "home_popup", today, now);
+        assertThat(ads.impressedOn(user, "home_popup", today)).isTrue();
+        assertThat(ads.impressedOn(user, "home_popup", today.plusDays(1))).isFalse();
+    }
+
+    @Test
+    @DisplayName("같은 광고가 오늘 배너 칸에서 먼저 노출됐어도 팝업 칸 노출은 자기 줄을 남긴다 — 배너 줄은 그대로고 팝업·배너 모두 하루 한 줄 (SOMA-1191)")
+    void popupImpressionKeepsItsOwnRow() {
+        ad(id(1), "direct", "active", "{home_popup,home_top,home_bottom}", 0, null, null, now);
+        assertThat(ads.recordImpression(id(1), user, "home_top", today, now)).isTrue();
+        assertThat(ads.impressedOn(user, "home_popup", today)).isFalse();
+
+        assertThat(ads.recordImpression(id(1), user, "home_popup", today, now.plusSeconds(5))).isTrue();
+        assertThat(ads.impressedOn(user, "home_popup", today)).isTrue();
+        assertThat(ads.recordImpression(id(1), user, "home_popup", today, now.plusSeconds(7))).isFalse();
+        // 배너 칸끼리는 전처럼 광고·사람·날짜에 한 줄이다
+        assertThat(ads.recordImpression(id(1), user, "home_bottom", today, now.plusSeconds(9))).isFalse();
+        assertThat(jdbc.queryForList("SELECT slot FROM ad_events WHERE ad_id=? AND event='impression' ORDER BY slot",
+                String.class, id(1))).containsExactly("home_popup", "home_top");
+    }
+
+    @Test
     @DisplayName("recordClick 은 누를 때마다 한 줄을 넣는다")
     void recordClickInsertsEachTime() {
         ad(id(1), "direct", "active", "{home_top}", 0, null, null, now);

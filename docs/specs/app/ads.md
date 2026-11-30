@@ -2,7 +2,7 @@
 
 [공통 규칙](../common.md) · [영역 개요](README.md)
 
-- 도입: SOMA-876 (게시판 칸 키는 SOMA-873 용으로 예약), 전면 칸 SOMA-1085
+- 도입: SOMA-876 (게시판 칸 키는 SOMA-873 용으로 예약), 전면 칸 SOMA-1085, 홈 팝업 칸 SOMA-1191
 - 화면: 둘러보기 화면 위쪽 칸, 연습 중 기다리는 화면의 칸 (앱 안 광고 상세 화면은 없다 — 상세는 광고주 쪽 페이지)
 - 테이블: ads, ad_events
 
@@ -35,6 +35,18 @@
 - 건너뛰기 5초는 AdMob 설정으로 정한다: 앱 설정 「높은 참여도 광고」 끔(켜면 최대 12초), 계정 설정 「전면 광고의 건너뛸 수 없는 동영상」 끔
   (켜 두면 최대 30초 광고가 올 수 있다). 앱은 건너뛰기 시간을 정하지 못한다.
 
+## 홈 팝업 칸 (SOMA-1191)
+앱을 열고 홈 탭에 들어올 때 화면 가운데 팝업으로 직접 광고(DIRECT, 예: 연극 공연)를 띄우는 자리다. 칸 키는 `home_popup`, 규격은 POPUP(세로형)이다.
+- 서버는 이 칸에 DIRECT 아니면 NONE 만 준다. 직접 광고가 없거나 노출 비율(`share_percent`)에서 지면 우리 앱 광고·AdMob 으로 넘어가지 않는다.
+  첫 연습 전·Pro·보이지 않을 계정(`excluded_user_ids`)은 다른 칸과 같고, 빈도 상한(`ad_settings`)도 함께 적용된다.
+- **켜기**: 전면 칸처럼 `ad_slot_switches` 에 `enabled=true` 줄을 넣어야 켜진다. 줄이 없으면 꺼짐이다.
+  예: `INSERT INTO ad_slot_switches(slot_key, enabled) VALUES ('home_popup', true);`
+- **하루 한 번**: 한 사람이 그 한국 날짜에 이 칸 노출(`ad_events` impression)을 남겼으면 그날은 NONE 이다. 노출을 남기기 전에 다시 물으면 또 준다.
+- 직접 광고를 이 칸에 붙이려면 `image_popup`(POPUP 규격, 업로드 폴더 `ads/popup/`)이 있어야 한다.
+- 앱: 앱 실행 한 번에 홈 탭에서 최대 한 번만 묻는다. 그 실행에서 공지 포스터가 떴거나 뜰 예정이면 묻지 않는다(두 팝업이 겹치지 않는다).
+  DIRECT 면 가운데 팝업(이미지·「광고」 표시·닫기·자세히 보기)을 띄우고 노출을 남긴다. 이미지나 자세히 보기를 누르면 클릭을 남기고 `link_url` 을 앱 밖 브라우저로 연다.
+  불러오기 실패·NONE 이면 아무것도 띄우지 않는다.
+
 ## 광고 콘텐츠 등급(AdMob)
 앱은 프로필 생년월일의 만 나이로 AdMob 요청 설정을 고른다(`adRequestConfigFor`). 만 19세 이상은 `maxAdContentRating` T 이고 그 밖의 설정은 기본이다.
 만 19세 미만은 G + `tagForUnderAgeOfConsent` + 비맞춤 광고(`requestNonPersonalizedAdsOnly`)이며, 만 13세 미만이면 `tagForChildDirectedTreatment` 도 켠다.
@@ -43,7 +55,7 @@
 ## 칸과 규격
 칸 키와 규격, 칸이 둘러보기(BROWSE)·연습 중(PRACTICE)·전면 가운데 어디인지는 서버 `AdSlot`
 (`apps/api/src/main/java/com/acttub/actingapi/feature/ads/domain/AdSlot.java`)이 정본이다. 앱의 칸 목록은
-`apps/mobile/lib/ads.ts`에 있다. 규격 크기는 LARGE_BANNER 320x100, BANNER 320x50, MEDIUM_RECTANGLE 300x250이다(`AdSize`).
+`apps/mobile/lib/ads.ts`에 있다. 규격 크기는 LARGE_BANNER 320x100, BANNER 320x50, MEDIUM_RECTANGLE 300x250, POPUP 300x400이다(`AdSize`). POPUP 은 홈 팝업 칸 전용이고 AdMob 규격이 아니다.
 전면 칸은 응답 size 가 MEDIUM_RECTANGLE 로 오지만 쓰지 않는다.
 
 ## 입력·출력
@@ -53,7 +65,8 @@
 | `POST /v2/ads/{ad_id}/events` | `{slot, event: impression\|click}` | 204 | 404 `ad_not_found`, 422 |
 
 ## 기록
-DIRECT·HOUSE 의 노출은 한 사람·광고·한국 날짜에 한 번, 클릭은 누를 때마다 `ad_events` 에 남는다. NETWORK 의 노출·클릭은 AdMob 보고서가 센다.
+DIRECT·HOUSE 의 노출은 한 사람·광고·한국 날짜에 한 번, 클릭은 누를 때마다 `ad_events` 에 남는다. 홈 팝업 칸은 나머지 칸과
+따로 센다: 같은 광고가 그날 다른 칸에서 먼저 노출됐어도 팝업 칸 노출은 자기 줄을 하나 더 남긴다(하루 한 번 판정이 그 줄을 본다). 그래서 그런 날 그 광고의 노출 수는 2다. NETWORK 의 노출·클릭은 AdMob 보고서가 센다.
 
 ## 등록·운영 (운영 토큰 Bearer, `/v2/admin`)
 ops.acttub.com 「광고 관리」 가 부른다. 지우기는 없고 끄는 것은 `status`(active·paused·ended)다.
@@ -61,7 +74,7 @@ ops.acttub.com 「광고 관리」 가 부른다. 지우기는 없고 끄는 것
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
 | `GET /v2/admin/ads` | - | 모든 광고 + 만든 뒤 지금까지 노출·클릭 합계 | 401 |
-| `POST /v2/admin/ads` | 광고 값(kind·status·slots·audience·priority·advertiser_name·headline·body·image_large_banner·image_banner·image_medium_rectangle·link_url·app_path·starts_at·ends_at) | 201 광고 | 422(direct: advertiser_name·http(s) link_url·붙인 칸마다 그 칸 규격 이미지, house: `/` app_path + 이미지 또는 headline) |
+| `POST /v2/admin/ads` | 광고 값(kind·status·slots·audience·priority·advertiser_name·headline·body·image_large_banner·image_banner·image_medium_rectangle·image_popup·link_url·app_path·starts_at·ends_at) | 201 광고 | 422(direct: advertiser_name·http(s) link_url·붙인 칸마다 그 칸 규격 이미지, house: `/` app_path + 이미지 또는 headline) |
 | `PATCH /v2/admin/ads/{id}` | 바꿀 칸만(null 은 비움) | 광고 | 404 `ad_not_found`, 422 |
 | `GET /v2/admin/ads/{id}/stats?from=&to=` | 한국 날짜(포함), 기본 오늘까지 30일, 최대 366일 | 날짜별 노출·클릭 + 기간 합계(기록 없는 날 0) | 404, 422 |
 | `POST /v2/admin/ad-images` | `{size, width, height, content_type, size_bytes}` | 10분 PUT 주소 + 키 `ads/<규격>/<uuid>.<확장자>` | 415 형식, 413 2MB 초과, 422 크기(규격 또는 2~4배) |

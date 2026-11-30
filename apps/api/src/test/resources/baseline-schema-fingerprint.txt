@@ -66,6 +66,7 @@ COLUMN ads.id ord=1 type=uuid len=- null=NO default=-
 COLUMN ads.image_banner ord=11 type=text len=- null=YES default=-
 COLUMN ads.image_large_banner ord=10 type=text len=- null=YES default=-
 COLUMN ads.image_medium_rectangle ord=12 type=text len=- null=YES default=-
+COLUMN ads.image_popup ord=21 type=text len=- null=YES default=-
 COLUMN ads.kind ord=2 type=text len=- null=NO default=-
 COLUMN ads.link_url ord=13 type=text len=- null=YES default=-
 COLUMN ads.priority ord=6 type=int4 len=- null=NO default=0
@@ -2169,6 +2170,7 @@ INDEX CREATE INDEX idx_user_identities_user ON public.user_identities USING btre
 INDEX CREATE INDEX idx_videos_user_created ON public.videos USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX ix_actor_journals_user ON public.actor_journals USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX ix_ad_events_ad_day ON public.ad_events USING btree (ad_id, event, day)
+INDEX CREATE INDEX ix_ad_events_user_slot_day ON public.ad_events USING btree (user_id, slot, day) WHERE (event = 'impression'::text)
 INDEX CREATE INDEX ix_ad_serves_user_served ON public.ad_serves USING btree (user_id, served_at)
 INDEX CREATE INDEX ix_ads_kind_status ON public.ads USING btree (kind, status)
 INDEX CREATE INDEX ix_billing_checkouts_user ON public.billing_checkouts USING btree (user_id, created_at DESC)
@@ -2291,7 +2293,8 @@ INDEX CREATE UNIQUE INDEX upload_intents_pkey ON public.upload_intents USING btr
 INDEX CREATE UNIQUE INDEX uq_actor_journals_practice ON public.actor_journals USING btree (practice_id)
 INDEX CREATE UNIQUE INDEX uq_actor_memories_user_field_scene ON public.actor_memories USING btree (user_id, field, scene_root_id) NULLS NOT DISTINCT
 INDEX CREATE UNIQUE INDEX uq_actor_memory_user_field ON public.actor_memory_entries USING btree (user_id, field)
-INDEX CREATE UNIQUE INDEX uq_ad_events_impression ON public.ad_events USING btree (ad_id, user_id, day) WHERE (event = 'impression'::text)
+INDEX CREATE UNIQUE INDEX uq_ad_events_impression_other ON public.ad_events USING btree (ad_id, user_id, day) WHERE ((event = 'impression'::text) AND (slot <> 'home_popup'::text))
+INDEX CREATE UNIQUE INDEX uq_ad_events_impression_popup ON public.ad_events USING btree (ad_id, user_id, day) WHERE ((event = 'impression'::text) AND (slot = 'home_popup'::text))
 INDEX CREATE UNIQUE INDEX uq_ai_jobs_user_request ON public.ai_jobs USING btree (user_id, request_id)
 INDEX CREATE UNIQUE INDEX uq_analyses_practice ON public.analyses USING btree (practice_id)
 INDEX CREATE UNIQUE INDEX uq_app_posters_slug_locale ON public.app_posters USING btree (slug, COALESCE(locale, ''::text))

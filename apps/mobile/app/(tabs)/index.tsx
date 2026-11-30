@@ -41,6 +41,7 @@ import { DEFAULT_SEC_PER_LINE, displayProgress, hasReachedEnd, remainingMinutes,
 import { SpotlightGuide, type SpotlightStep } from '@/components/spotlight-guide';
 import { StreakCelebrationScreen } from '@/components/streak-celebration-screen';
 import { AnnouncementPoster } from '@/components/announcement-poster';
+import { HomePopupAd } from '@/components/home-popup-ad';
 import { HomeHeroActy } from '@/components/home-hero-acty';
 import { HomeUploadCard } from '@/components/home-upload-card';
 import { HomePlanBadge } from '@/components/home-plan-badge';
@@ -169,6 +170,9 @@ export default function HomeScreen() {
   const [guideShownThisVisit, setGuideShownThisVisit] = useState(false);
   const [introChecked, setIntroChecked] = useState(false);
   const [onboardingJustFinished, setOnboardingJustFinished] = useState(false);
+  // 홈 팝업 광고(SOMA-1191) — 공지 포스터가 띄울 것이 없다고 정해진 뒤에만 묻고, 광고가 떠 있는 동안은 포스터를 막는다.
+  const [posterDecision, setPosterDecision] = useState<'pending' | 'shown' | 'none'>('pending');
+  const [adPopupOpen, setAdPopupOpen] = useState(false);
   const startTarget = useSpotlightTarget(TARGET.homeStart);
   // 첫 사용자 홈에서 고른 카드 — 고르기 전엔 아래 버튼이 「하나를 골라 주세요」로 막혀 있다.
   // 첫 항목(코칭)을 미리 골라 둔다(UX 가이드 5절 — 첫 사용자 홈 포함, 10/23). 다른 것을 누르면 바뀌고 「다음」으로 넘어간다.
@@ -848,6 +852,8 @@ export default function HomeScreen() {
   // 불꽃 축하가 먼저, 「첫 연습 끝!」 안내는 그다음 — 축하를 따져 보기 전·축하 중에는 안내를 띄우지 않는다(11/2 QA).
   const guideVisible =
     guideOpen && overlaysReady && loaded && !firstUser && practiced && !skipsHomeGuide(practices.length) && streakCheckedFor === streak && celebrateStreak === null;
+  // 홈 위에 다른 겹침(동의·소개·안내·축하)이 떠 있거나 뜰 차례인가 — 공지 포스터와 홈 팝업 광고가 함께 따른다.
+  const overlaysBlocked = !overlaysReady || !introChecked || !guideChecked || guideOpen || guideShownThisVisit || celebrateStreak !== null;
   return (
     <SafeAreaView style={[styles.safe, (loaded ? !firstUser : skeletonHints.home === 'returning') && styles.safeHero]} edges={['top']}>
       {celebrateStreak !== null && overlaysReady && !guideVisible && (
@@ -1042,8 +1048,14 @@ export default function HomeScreen() {
       />
       <AnnouncementPoster
         loggedIn={!!user}
-        blocked={!overlaysReady || !introChecked || !guideChecked || guideOpen || guideShownThisVisit || celebrateStreak !== null}
+        blocked={overlaysBlocked || adPopupOpen}
         onboardingJustFinished={onboardingJustFinished}
+        onDecided={(shown) => setPosterDecision((previous) => (previous === 'shown' || shown ? 'shown' : 'none'))}
+      />
+      <HomePopupAd
+        posterDecision={posterDecision}
+        blocked={!user || overlaysBlocked || onboardingJustFinished}
+        onOpenChange={setAdPopupOpen}
       />
     </SafeAreaView>
   );

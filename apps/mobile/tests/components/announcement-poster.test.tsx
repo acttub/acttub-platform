@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { AppState, Linking, Platform, Text } from 'react-native';
 
 import { AnnouncementPoster } from '@/components/announcement-poster';
+import { posterShownInThisLaunch, resetHomePopupForTest } from '@/lib/ads';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { markHomeReady, resetHomeReadyForTest } from '@/lib/launch-splash';
@@ -501,4 +502,43 @@ test('백그라운드에서 활성화되면 서버를 다시 조회하고 every 
   await act(() => { change('background'); change('active'); });
   expect(await screen.findByText('이번 주 챌린지')).toBeOnTheScreen();
   expect(getPosters).toHaveBeenCalledTimes(2);
+});
+
+describe('홈 팝업 광고와 겹치지 않게 결정을 알린다 (SOMA-1191)', () => {
+  beforeEach(() => resetHomePopupForTest());
+
+  test('포스터를 띄우면 true 를 알리고 이번 실행에 포스터가 떴다고 적는다', async () => {
+    getPosters.mockResolvedValue({ posters: [poster()] });
+    const onDecided = jest.fn();
+    await render(<AnnouncementPoster loggedIn onDecided={onDecided} />);
+    expect(await screen.findByText('이번 주 챌린지')).toBeOnTheScreen();
+    expect(onDecided).toHaveBeenCalledWith(true);
+    expect(onDecided).not.toHaveBeenCalledWith(false);
+    expect(posterShownInThisLaunch()).toBe(true);
+  });
+
+  test('띄울 포스터가 없거나 받기에 실패하면 false 를 알린다', async () => {
+    getPosters.mockResolvedValue({ posters: [] });
+    const empty = jest.fn();
+    const view = await render(<AnnouncementPoster loggedIn onDecided={empty} />);
+    await waitFor(() => expect(empty).toHaveBeenCalledWith(false));
+    await view.unmount();
+
+    getPosters.mockRejectedValue(new Error('offline'));
+    const failed = jest.fn();
+    await render(<AnnouncementPoster loggedIn onDecided={failed} />);
+    await waitFor(() => expect(failed).toHaveBeenCalledWith(false));
+    expect(posterShownInThisLaunch()).toBe(false);
+  });
+
+  test('오늘 이미 본 포스터뿐이라 고를 것이 없으면 false 를 알린다', async () => {
+    await AsyncStorage.setItem('acttub.posters', JSON.stringify({
+      'challenge-week': { revision: 2, lastShownDay: TODAY, shownOnce: true, dismissedForever: false },
+    }));
+    getPosters.mockResolvedValue({ posters: [poster()] });
+    const onDecided = jest.fn();
+    await render(<AnnouncementPoster loggedIn onDecided={onDecided} />);
+    await waitFor(() => expect(onDecided).toHaveBeenCalledWith(false));
+    expect(screen.queryByText('이번 주 챌린지')).not.toBeOnTheScreen();
+  });
 });

@@ -28,6 +28,7 @@ import java.util.function.IntSupplier;
  * 칸을 열 때마다 난수 0~99 를 뽑아 비율보다 작으면 우리 광고다. 직접 광고도 비율만큼 먼저 나가고(100% 면 늘), 남은 몫이 우리 앱 → AdMob 순서다.
  * 비율에서 져 AdMob 으로 간 경우에는 그 우리 앱 광고를 {@code fallback} 으로 함께 준다 — 앱은 AdMob 이 안 채워지면
  * 칸을 접지 않고 이것을 그린다(SOMA-1030). 비율 0% 인 광고는 fallback 으로도 쓰지 않는다.
+ * 팝업 칸(SOMA-1191)은 직접 광고만 띄운다. 직접 광고가 없거나 비율에서 지면 우리 앱 광고·AdMob 으로 넘어가지 않고 NONE 이다.
  */
 public final class AdPicker {
 
@@ -94,6 +95,9 @@ public final class AdPicker {
             }
             int rest = drawn - chosen.sharePercent();
             roll = () -> rest;
+        }
+        if (slot.popup()) {
+            return Pick.none(slot);
         }
         List<Ad> house = candidates.stream()
                 .filter(ad -> Ad.HOUSE.equals(ad.kind()) && ad.targets(slot) && !ad.excludes(viewer.userId())

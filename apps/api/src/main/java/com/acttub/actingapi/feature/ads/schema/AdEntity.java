@@ -54,6 +54,10 @@ public class AdEntity extends AppGeneratedUuidEntity {
     @Column(name = "image_medium_rectangle")
     private String imageMediumRectangle;
 
+    /** 홈 팝업 칸의 세로형 이미지(V109, SOMA-1191). */
+    @Column(name = "image_popup")
+    private String imagePopup;
+
     @Column(name = "link_url")
     private String linkUrl;
 
@@ -151,6 +155,10 @@ public class AdEntity extends AppGeneratedUuidEntity {
 
     public String getImageMediumRectangle() {
         return imageMediumRectangle;
+    }
+
+    public String getImagePopup() {
+        return imagePopup;
     }
 
     public String getLinkUrl() {

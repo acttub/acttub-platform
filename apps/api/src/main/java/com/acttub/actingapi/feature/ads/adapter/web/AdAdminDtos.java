@@ -37,6 +37,8 @@ final class AdAdminDtos {
             String imageLargeBanner,
             String imageBanner,
             String imageMediumRectangle,
+            @Schema(description = "홈 팝업 칸(home_popup)의 세로형 이미지(POPUP 300x400). direct 를 home_popup 에 붙이면 있어야 한다.")
+            String imagePopup,
             String linkUrl,
             String appPath,
             Instant startsAt,
@@ -45,13 +47,13 @@ final class AdAdminDtos {
         AdDraft toDraft() {
             return new AdDraft(kind, status, slots, audience, priority == null ? 0 : priority, advertiserName,
                     headline, body, imageLargeBanner, imageBanner, imageMediumRectangle, linkUrl, appPath, startsAt, endsAt,
-                    sharePercent != null ? sharePercent : AdDraft.defaultSharePercent(kind));
+                    sharePercent != null ? sharePercent : AdDraft.defaultSharePercent(kind), imagePopup);
         }
 
         static AdFields of(AdDraft d) {
             return new AdFields(d.kind(), d.status(), d.slots(), d.audience(), d.priority(), d.sharePercent(),
                     d.advertiserName(), d.headline(), d.body(), d.imageLargeBanner(), d.imageBanner(), d.imageMediumRectangle(),
-                    d.linkUrl(), d.appPath(), d.startsAt(), d.endsAt());
+                    d.imagePopup(), d.linkUrl(), d.appPath(), d.startsAt(), d.endsAt());
         }
     }
 
@@ -80,6 +82,8 @@ final class AdAdminDtos {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String imageLargeBannerUrl,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String imageBannerUrl,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String imageMediumRectangleUrl,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String imagePopup,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String imagePopupUrl,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String linkUrl,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String appPath,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) Instant startsAt,
@@ -96,7 +100,7 @@ final class AdAdminDtos {
             return new AdminAd(stored.id(), d.kind(), d.status(), d.slots(), d.audience(), d.priority(),
                     d.sharePercent(), d.advertiserName(), d.headline(), d.body(), d.imageLargeBanner(), d.imageBanner(),
                     d.imageMediumRectangle(), viewUrl.apply(d.imageLargeBanner()), viewUrl.apply(d.imageBanner()),
-                    viewUrl.apply(d.imageMediumRectangle()), d.linkUrl(), d.appPath(), d.startsAt(), d.endsAt(),
+                    viewUrl.apply(d.imageMediumRectangle()), d.imagePopup(), viewUrl.apply(d.imagePopup()), d.linkUrl(), d.appPath(), d.startsAt(), d.endsAt(),
                     stored.createdAt(), stored.updatedAt(), stored.impressions(), stored.clicks(),
                     stored.excludedUserCount());
         }
@@ -128,8 +132,8 @@ final class AdAdminDtos {
     @Schema(name = "AdminAdImageRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     record ImageRequest(
-            @NotNull @Schema(allowableValues = {"LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE"},
-                    description = "칸 규격: 320x100·320x50·300x250") String size,
+            @NotNull @Schema(allowableValues = {"LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE", "POPUP"},
+                    description = "칸 규격: 320x100·320x50·300x250·300x400(홈 팝업)") String size,
             @NotNull @PositiveOrZero @Schema(description = "읽어 둔 이미지 가로(px) — 규격 또는 2~4배여야 한다") Integer width,
             @NotNull @PositiveOrZero @Schema(description = "읽어 둔 이미지 세로(px)") Integer height,
             @NotNull @Schema(allowableValues = {"image/png", "image/jpeg", "image/webp"}) String contentType,

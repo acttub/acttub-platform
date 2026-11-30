@@ -8,7 +8,7 @@
 import { isProductionApiUrl } from './api-env.ts';
 import { fullYearsOn } from './profile-form.ts';
 
-export type AdSize = 'LARGE_BANNER' | 'BANNER' | 'MEDIUM_RECTANGLE';
+export type AdSize = 'LARGE_BANNER' | 'BANNER' | 'MEDIUM_RECTANGLE' | 'POPUP';
 export type AdKind = 'DIRECT' | 'HOUSE' | 'NETWORK' | 'NONE';
 /** 둘러보기(무료·Pro 모두), 연습 중(무료만, 서버 A/B), 게시판(SOMA-873, 아직 화면 없음). */
 export type AdPhase = 'browse' | 'practice' | 'community';
@@ -17,6 +17,8 @@ export const AD_SIZES: Record<AdSize, { width: number; height: number }> = {
   LARGE_BANNER: { width: 320, height: 100 },
   BANNER: { width: 320, height: 50 },
   MEDIUM_RECTANGLE: { width: 300, height: 250 },
+  // 홈 팝업 칸(SOMA-1191)의 세로형 직접 광고 이미지. AdMob 규격이 아니다.
+  POPUP: { width: 300, height: 400 },
 };
 
 /** 서버 AdSlot 과 같은 키. 규격이 서버와 다르면 서버 응답의 size 를 따른다. */
@@ -47,6 +49,8 @@ export const AD_SLOTS = {
   analyzing_wait_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
   script_parse_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
   reading_done_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
+  // 홈 팝업 칸(SOMA-1191) — 홈 탭에 들어올 때 가운데 팝업으로 직접 광고만 띄운다. 서버는 DIRECT 아니면 NONE 만 준다.
+  home_popup: { size: 'POPUP', phase: 'browse' },
 } as const satisfies Record<string, { size: AdSize; phase: AdPhase }>;
 
 export type AdSlotKey = keyof typeof AD_SLOTS;
@@ -204,6 +208,35 @@ export function fullScreenAllowed(input: {
  */
 export function shouldRequestSlot(firstTime: 'unknown' | 'first' | 'practiced'): boolean {
   return firstTime !== 'first';
+}
+
+/**
+ * 홈 팝업 광고(SOMA-1191)는 앱 실행 한 번에 한 번만 묻고, 공지 포스터가 이번 실행에서 떴으면 묻지도 띄우지도 않는다 —
+ * 두 팝업이 겹치지 않게. 모듈 상태라 앱을 다시 켜면 처음으로 돌아간다.
+ */
+let homePopupRequested = false;
+let posterShownThisLaunch = false;
+
+/** 공지 포스터를 띄웠다. 이번 실행에서는 홈 팝업 광고를 띄우지 않는다. */
+export function notePosterShown(): void {
+  posterShownThisLaunch = true;
+}
+
+export function posterShownInThisLaunch(): boolean {
+  return posterShownThisLaunch;
+}
+
+/** 홈 팝업 광고를 지금 물어도 되면 true 를 돌려주고 「물었다」로 적는다. 이미 물었거나 포스터가 떴으면 false. */
+export function claimHomePopupRequest(): boolean {
+  if (homePopupRequested || posterShownThisLaunch) return false;
+  homePopupRequested = true;
+  return true;
+}
+
+/** 테스트용 — 앱을 새로 켠 상태로 돌린다. */
+export function resetHomePopupForTest(): void {
+  homePopupRequested = false;
+  posterShownThisLaunch = false;
 }
 
 /** 앱 밖에서 열 수 있는 http(s) 주소인가. */
