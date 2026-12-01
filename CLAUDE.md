@@ -88,3 +88,7 @@
 | dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
 | 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
 | 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |
+| 서버가 기본값 없이 읽는 환경 변수는 `deploy/home/.env.example`에 적는다 | `EnvExampleTest`(CI `api` 잡) |
+| 코드가 내는 오류 코드·상태 값과 스펙의 한도 숫자는 스펙과 같게 둔다 | `SpecErrorCodeTest`, `SpecValueTest`, `ValueCheckCatalogIT`(CI `api` 잡) |
+| 동의 문서의 새 버전은 번역본과 함께 낸다 | `ConsentManifestLocaleTest`(CI `api` 잡) |
+| 웹 계측 이벤트·속성을 바꾸면 `apps/web/ANALYTICS.md` §3 표도 고친다 | `apps/web/tests/analytics-posthog.test.mjs`(CI `web` 잡) |
