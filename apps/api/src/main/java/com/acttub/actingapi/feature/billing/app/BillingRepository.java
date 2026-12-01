@@ -5,6 +5,9 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.StoreState;
+
 /**
  * 구독·카드 등록 창·결제 기록의 저장(SOMA-818). 구현은 {@code adapter.db} 의 native SQL 이다.
  *
@@ -124,17 +127,6 @@ public interface BillingRepository {
     boolean expireStore(UUID userId, Instant now);
 
     enum StoreSave { SAVED, BLOCKED }
-
-    /** @param storeTransactionId 스토어의 최근 거래 ID(기록용, 유일하지 않다) */
-    record StoreState(
-            String provider,
-            String productId,
-            String storeTransactionId,
-            BillingRules.Status status,
-            Instant periodStart,
-            Instant periodEnd,
-            Instant canceledAt) {
-    }
 
     record Subscription(
             UUID id,

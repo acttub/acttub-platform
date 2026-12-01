@@ -8,8 +8,9 @@ import java.util.UUID;
 
 import com.acttub.actingapi.feature.billing.app.BillingRepository.Payment;
 import com.acttub.actingapi.feature.billing.app.BillingRepository.Subscription;
-import com.acttub.actingapi.feature.billing.app.BillingRules.Status;
 import com.acttub.actingapi.feature.billing.app.SubscriptionService.Charge;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

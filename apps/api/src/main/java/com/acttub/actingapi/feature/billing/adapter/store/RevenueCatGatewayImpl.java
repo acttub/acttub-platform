@@ -16,7 +16,7 @@ import java.util.Optional;
 
 import com.acttub.actingapi.feature.billing.app.StoreGateways.RevenueCatGateway;
 import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreException;
-import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreSubscription;
+import com.acttub.actingapi.feature.billing.domain.StoreSubscription;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;

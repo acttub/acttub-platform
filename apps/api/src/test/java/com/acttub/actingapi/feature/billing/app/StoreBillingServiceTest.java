@@ -10,12 +10,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.billing.app.BillingRepository.StoreState;
-import com.acttub.actingapi.feature.billing.app.BillingRules.Status;
 import com.acttub.actingapi.feature.billing.app.StoreBillingService.NotificationResult;
 import com.acttub.actingapi.feature.billing.app.StoreGateways.RevenueCatGateway;
 import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreException;
-import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreSubscription;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules.Status;
+import com.acttub.actingapi.feature.billing.domain.StoreSubscription;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -206,17 +206,6 @@ class StoreBillingServiceTest {
     }
 
     @Test
-    @DisplayName("스토어 상품은 월·연 둘만 받고, 장부 금액은 월 3,900원·연 32,500원이다")
-    void storeProductsAndAmounts() {
-        assertThat(BillingRules.storeProduct("acttub_pro_monthly")).isTrue();
-        assertThat(BillingRules.storeProduct("acttub_pro_yearly")).isTrue();
-        assertThat(BillingRules.storeProduct("acttub_pro_weekly")).isFalse();
-        assertThat(BillingRules.storeProduct(null)).isFalse();
-        assertThat(BillingRules.storeAmount("acttub_pro_monthly")).isEqualTo(3900L);
-        assertThat(BillingRules.storeAmount("acttub_pro_yearly")).isEqualTo(32500L);
-    }
-
-    @Test
     @DisplayName("스토어 구독은 서버에서 해지·재시도할 수 없다(스토어에서 해지)")
     void storeSubscriptionIsNotServerCancelable() {
         owns(user, active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
@@ -226,10 +215,6 @@ class StoreBillingServiceTest {
     }
 
     // ── 상태 매핑 ──────────────────────────────────────────────────
-
-    StoreState map(StoreSubscription sub) {
-        return StoreBillingService.storeState(sub, T0, false).orElseThrow();
-    }
 
     static StoreSubscription sandbox(StoreSubscription s) {
         return new StoreSubscription(s.store(), s.productId(), s.purchaseDate(), s.expiresDate(), s.gracePeriodExpiresDate(),
@@ -247,52 +232,6 @@ class StoreBillingServiceTest {
         // 운영 설정으로 다시 읽으면 샌드박스 줄은 끝낸다.
         assertThat(service.sync(user, false).pro()).isFalse();
         assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.EXPIRED);
-    }
-
-    @Test
-    @DisplayName("상태 매핑: 기간 안 active, 자동 갱신 끔 canceled(끈 시각 기록), 환불 expired, 기간 지남 expired")
-    void mapsLifecycle() {
-        StoreSubscription base = active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(10)));
-        assertThat(map(base).status()).isEqualTo(Status.ACTIVE);
-        assertThat(map(base).provider()).isEqualTo("apple");
-        assertThat(map(base).storeTransactionId()).isEqualTo("tx-1");
-
-        Instant off = T0.minus(Duration.ofHours(2));
-        StoreState canceled = map(with(base, null, off, null, null));
-        assertThat(canceled.status()).isEqualTo(Status.CANCELED);
-        assertThat(canceled.canceledAt()).isEqualTo(off);
-        assertThat(canceled.periodEnd()).isEqualTo(T0.plus(Duration.ofDays(10)));
-
-        // 이번 기간 시작 뒤에 알아챈 환불은 기간이 남아 있어도 끝이다.
-        assertThat(map(with(base, null, null, null, T0.minus(Duration.ofHours(1)))).status()).isEqualTo(Status.EXPIRED);
-        // 지난 기간의 환불(이번 기간 시작 전)은 지금 구독에 영향이 없다.
-        assertThat(map(with(base, null, null, null, T0.minus(Duration.ofDays(40)))).status()).isEqualTo(Status.ACTIVE);
-
-        StoreSubscription over = active("play_store", "acttub_pro_monthly", T0.minus(Duration.ofHours(1)));
-        assertThat(map(over).status()).isEqualTo(Status.EXPIRED);
-        assertThat(map(over).provider()).isEqualTo("google");
-        assertThat(map(active("app_store", "acttub_pro_monthly", null)).status()).isEqualTo(Status.EXPIRED);
-    }
-
-    @Test
-    @DisplayName("결제 문제(billing issue): 기간 안이면 active, 유예 안이면 active(유예 끝까지), 유예도 끝나면 past_due(Pro 아님)")
-    void mapsBillingIssues() {
-        Instant issue = T0.minus(Duration.ofDays(1));
-        StoreSubscription inPeriod = with(active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(2))), null, null, issue, null);
-        assertThat(map(inPeriod).status()).isEqualTo(Status.ACTIVE);
-
-        Instant graceEnd = T0.plus(Duration.ofDays(3));
-        StoreSubscription inGrace = with(active("play_store", "acttub_pro_monthly", T0.minus(Duration.ofDays(1))), graceEnd, null, issue,
-                null);
-        StoreState grace = map(inGrace);
-        assertThat(grace.status()).isEqualTo(Status.ACTIVE);
-        assertThat(grace.periodEnd()).isEqualTo(graceEnd);
-
-        StoreSubscription retrying = with(active("app_store", "acttub_pro_monthly", T0.minus(Duration.ofDays(1))),
-                T0.minus(Duration.ofHours(1)), null, issue, null);
-        StoreState pastDue = map(retrying);
-        assertThat(pastDue.status()).isEqualTo(Status.PAST_DUE);
-        assertThat(BillingRules.pro(pastDue.status(), pastDue.periodEnd(), T0, pastDue.provider())).isFalse();
     }
 
     @Test

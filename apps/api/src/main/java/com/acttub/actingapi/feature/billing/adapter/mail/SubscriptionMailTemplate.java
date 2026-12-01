@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 import com.acttub.actingapi.feature.billing.app.BillingMailer.PaidMail;
-import com.acttub.actingapi.feature.billing.app.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
 
 /**
  * 웹 Pro 구독 메일 본문(SOMA-961). 2026-11-01 사용자가 고른 시안(구독 시작 메일)을 메일 클라이언트에서 깨지지 않게 표와 인라인

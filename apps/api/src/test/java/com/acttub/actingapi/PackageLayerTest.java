@@ -112,8 +112,8 @@ class PackageLayerTest {
             // 오디션 공고 모아보기(SOMA-564). 열림·마감 표시·연락처 모양·정렬 규칙이 domain 에 산다. 쓰기가 전부
             // ON CONFLICT upsert 와 조건 삭제라 Schema Entity 없이 native SQL 로만 읽고 쓴다(EntityMappingIT 의 대기 목록).
             Map.entry("audition", Set.of("domain", "app", "adapter", "schema")),
-            // 앱 Pro 정기결제(SOMA-818)와 PG 심사 전용 테스트 결제(SOMA-620). 구독과 카드 등록 창의 상태가 넘어가는 길이 domain 에
-            // 산다(SOMA-1184).
+            // 앱 Pro 정기결제(SOMA-818)와 PG 심사 전용 테스트 결제(SOMA-620). 구독과 카드 등록 창의 상태가 넘어가는 길(SOMA-1184),
+            // 요금제·Pro 권한·스토어 구독을 우리 상태로 옮기는 규칙(SOMA-1200)이 domain 에 산다.
             Map.entry("billing", FOUR_LAYERS),
             // 앱 광고 칸(SOMA-876). 칸 목록·고르는 순서·A/B 배정이 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1172).
             Map.entry("ads", FOUR_LAYERS),
