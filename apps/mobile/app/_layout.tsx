@@ -58,6 +58,7 @@ import { ReconsentPopup } from '@/components/reconsent-popup';
 import { openPushTarget, type PushOpenRouter } from '@/lib/push-open-nav';
 import { SpotlightHost } from '@/components/spotlight-guide';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { consentGate as consentRequestGate } from '@/lib/consent-gate';
 import {
   configureNotificationHandling,
   flushPendingPushTokenDeletions,
@@ -115,6 +116,7 @@ function RootNavigator() {
     status,
     user,
     consentEntry,
+    consentBlocked,
     profile,
     signup,
     updateRequired,
@@ -149,7 +151,9 @@ function RootNavigator() {
   useEffect(() => {
     syncPostHog(consentEntry.status);
   }, [consentEntry.status]);
-  // 재동의 팝업은 결정이 필요하거나 판정을 못 읽었을 때 열리고, 통과하거나 로그아웃하면 닫힌다.
+  // 재동의 팝업은 결정이 필요하거나 판정을 못 읽었을 때 홈에서 열리고, 통과하거나 로그아웃하면 닫힌다. 다른 화면에서는
+  // 홈에 올 때까지 미룬다 — 묻기 시작부터 막기 시작까지는 서버가 요청을 통과시킨다. 그 화면의 요청이 동의 때문에 막히면
+  // (consentBlocked) 홈으로 옮기지 않고 그 자리에서 연다(SOMA-1194).
   // 다시 읽는 중(checking)에는 그대로 둔다 — 팝업 안에서 다시 읽는 동안 스피너로 남고,
   // 앱을 처음 켤 때의 판정 대기에는 열리지 않는다.
   const reconsentEligible = status === 'signedIn' && !updateRequired && !signupPending;
@@ -160,8 +164,14 @@ function RootNavigator() {
   const [reconsentOpen, setReconsentOpen] = useState(false);
   useEffect(() => {
     if (!reconsentEligible || consentEntry.status === 'allowed') setReconsentOpen(false);
-    else if (consentEntry.status !== 'checking') setReconsentOpen(true);
-  }, [reconsentEligible, consentEntry.status]);
+    else if (consentEntry.status !== 'checking') setReconsentOpen(pathname === '/' || consentBlocked);
+  }, [reconsentEligible, consentEntry.status, pathname, consentBlocked]);
+  // 팝업이 떠 있는 동안 동의 게이트에 막힐 요청을 붙잡았다가 동의하는 순간 보낸다(SOMA-1155, 여는 것은 lib/auth.tsx).
+  // 팝업이 없고 막힌 요청도 없으면 연다 — 팝업을 띄운 채 링크로 다른 화면에 가도 그 화면의 요청이 멈추지 않는다.
+  useEffect(() => {
+    if (reconsentOpen && consentEntry.status === 'decision_required') consentRequestGate.close();
+    else if (!reconsentOpen && !consentBlocked) consentRequestGate.open();
+  }, [reconsentOpen, consentEntry.status, consentBlocked]);
   const completedBootstrapRef = useRef<{
     sessionKey: string;
     route: Href;
@@ -328,7 +338,7 @@ function RootNavigator() {
     }
     if (bootstrap.stage === 'consent-gate') {
       completedBootstrapRef.current = null;
-      // 재동의 팝업은 지금 화면 위에 뜬다. 로그인 직후(로그인·가입 화면)일 때만 홈을 깐다.
+      // 다른 화면에서 홈으로 옮기지 않는다(재동의 팝업은 홈에 오거나 요청이 막히면 뜬다). 로그인 직후(로그인·가입 화면)일 때만 홈을 깐다.
       if (bootstrap.route && (inLogin || inConsent)) router.replace(bootstrap.route as Href);
       return;
     }
