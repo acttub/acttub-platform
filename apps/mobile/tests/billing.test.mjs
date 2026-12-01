@@ -33,7 +33,8 @@ test('billing: 404 billing_unavailable 이면 결제 기능이 닫힌 것으로 
 });
 
 test('billing: 날짜·금액 표시', () => {
-  assert.equal(monthDay('2026-11-22T16:00:00Z'), '11월 23일');
+  assert.equal(monthDay('2026-11-22T16:00:00Z', Date.parse('2026-11-01T00:00:00Z')), '11월 23일');
+  assert.equal(monthDay('2027-12-01T03:00:00Z', Date.parse('2026-12-01T03:00:00Z')), '2027년 12월 1일');
   assert.equal(monthDay(null), null);
   assert.equal(monthDay('nope'), null);
   assert.equal(won(3900), '3,900원');

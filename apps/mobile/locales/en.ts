@@ -806,6 +806,7 @@ const en: DeepStringShape<typeof ko> = {
     pastDueTitle: 'Payment failed',
     nextBilling: 'Next payment {{date}}',
     monthDay: '{{month}}/{{day}}',
+    yearMonthDay: '{{month}}/{{day}}/{{year}}',
     won: '₩{{amount}}',
     explore: 'See Pro',
     coachingLimitTitle: 'You used all 3 free coaching sessions today',
