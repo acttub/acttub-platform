@@ -315,6 +315,8 @@ class SpecValueTest {
                         dbValues(AccountCleanupKind.values())),
                 number(ACCOUNT + "consent.md", "개인정보 수집·이용 동의 v(\\d+)부터", privacyCoversReading),
                 number(ACCOUNT + "consent.md", "v(\\d+) 이상 동의자", privacyCoversReading),
+                number(ACCOUNT + "consent.md", "묻기 시작부터 3주\\((\\d+)일\\)",
+                        days((Duration) constant("feature.consent.app.ConsentService", "GATE_AFTER_ASKING"))),
                 number("apps/api/CONTRACT.md", "개인정보 수집·이용 동의 v(\\d+) 이상에 동의했으면", privacyCoversReading),
                 number("apps/api/CONTRACT.md", "개인정보 v(\\d+) 이상에 동의하지 않은 게스트", privacyCoversReading),
 
