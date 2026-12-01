@@ -528,7 +528,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                   <Text style={styles.resumeEyebrow}>{card.chip}</Text>
                 </View>
                 <Text style={styles.resumeTitle} accessibilityLabel={card.title}>{keepWords(card.title)}</Text>
-                {card.hint ? <Text style={styles.resumeHint} numberOfLines={3}>{card.hint}</Text> : null}
+                {card.hint ? <Text style={styles.resumeHint} numberOfLines={3} accessibilityLabel={card.hint}>{keepWords(card.hint)}</Text> : null}
                 <View style={styles.resumeBtn}>
                   <Text style={styles.resumeBtnText}>{cardBusy ? t('loadingText.preparing') : card.go}</Text>
                   {!cardBusy && <Feather name="arrow-right" size={18} color={heroCard.ctaBlue} />}
