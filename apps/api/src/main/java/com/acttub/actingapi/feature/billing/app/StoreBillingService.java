@@ -8,12 +8,12 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.billing.app.BillingRepository.StoreSave;
-import com.acttub.actingapi.feature.billing.app.BillingRepository.StoreState;
 import com.acttub.actingapi.feature.billing.app.BillingRepository.Subscription;
-import com.acttub.actingapi.feature.billing.app.BillingRules.Status;
 import com.acttub.actingapi.feature.billing.app.StoreGateways.RevenueCatGateway;
 import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreException;
-import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreSubscription;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules.Status;
+import com.acttub.actingapi.feature.billing.domain.StoreState;
 import com.acttub.actingapi.platform.web.ApiException;
 import tools.jackson.databind.JsonNode;
 import org.slf4j.Logger;
@@ -167,7 +167,7 @@ public class StoreBillingService {
 
     /** RevenueCat 의 현재 상태를 이 사람의 구독 줄에 쓴다. 같은 상태를 여러 번 써도 결과가 같다. */
     Outcome apply(UUID userId, Instant now) {
-        Optional<StoreState> state = revenueCat.entitlement(userId.toString()).flatMap(sub -> storeState(sub, now, allowSandbox));
+        Optional<StoreState> state = revenueCat.entitlement(userId.toString()).flatMap(sub -> StoreState.of(sub, now, allowSandbox));
         Optional<Subscription> existing = repository.find(userId);
         boolean webActive = existing.isPresent() && existing.get().toss() && existing.get().status() != Status.EXPIRED;
         if (state.isEmpty()) {
@@ -193,53 +193,5 @@ public class StoreBillingService {
             return nextPro && existing.isPresent() ? Outcome.BLOCKED : Outcome.UNCHANGED;
         }
         return Outcome.APPLIED;
-    }
-
-    /**
-     * RevenueCat 구독 값을 우리 상태로 옮긴다(순수 함수). 우리 상품이 아니거나 App Store·Play 가 아닌 출처(프로모션·웹 등)이거나,
-     * 샌드박스를 받지 않는데 샌드박스 구매면 비어 있다(운영 서버가 테스트 결제로 Pro 를 열지 않게).
-     *
-     * <ul>
-     *   <li>환불(이번 기간 시작 뒤에 알아챈 refunded_at) → expired</li>
-     *   <li>기간 안: 자동 갱신 끔 → canceled(기간 끝까지 Pro), 아니면 active(결제 문제가 있어도 기간 안이면 active)</li>
-     *   <li>기간 지남: 결제 유예 안 → active(유예 끝까지), 결제 문제(billing issue) → past_due(Pro 아님), 그 밖 → expired</li>
-     * </ul>
-     */
-    static Optional<StoreState> storeState(StoreSubscription sub, Instant now, boolean allowSandbox) {
-        String provider = provider(sub.store());
-        if (provider == null || !BillingRules.storeProduct(sub.productId()) || (sub.sandbox() && !allowSandbox)) {
-            return Optional.empty();
-        }
-        Instant end = sub.expiresDate();
-        boolean refunded = sub.refundedAt() != null
-                && (sub.purchaseDate() == null || !sub.refundedAt().isBefore(sub.purchaseDate()));
-        Status status;
-        if (refunded || end == null) {
-            status = Status.EXPIRED;
-        } else if (end.isAfter(now)) {
-            status = sub.unsubscribeDetectedAt() != null ? Status.CANCELED : Status.ACTIVE;
-        } else if (sub.gracePeriodExpiresDate() != null && sub.gracePeriodExpiresDate().isAfter(now)) {
-            status = Status.ACTIVE;
-            end = sub.gracePeriodExpiresDate();
-        } else if (sub.billingIssuesDetectedAt() != null) {
-            status = Status.PAST_DUE;
-        } else {
-            status = Status.EXPIRED;
-        }
-        Instant canceledAt = status == Status.CANCELED ? sub.unsubscribeDetectedAt() : null;
-        return Optional.of(new StoreState(provider, sub.productId(), sub.storeTransactionId(), status, sub.purchaseDate(), end,
-                canceledAt));
-    }
-
-    /** RevenueCat store → 우리 출처. App Store·Mac App Store 는 apple, Play 는 google, 나머지는 받지 않는다. */
-    static String provider(String store) {
-        if (store == null) {
-            return null;
-        }
-        return switch (store.toLowerCase(java.util.Locale.ROOT)) {
-            case "app_store", "mac_app_store" -> BillingRules.PROVIDER_APPLE;
-            case "play_store" -> BillingRules.PROVIDER_GOOGLE;
-            default -> null;
-        };
     }
 }

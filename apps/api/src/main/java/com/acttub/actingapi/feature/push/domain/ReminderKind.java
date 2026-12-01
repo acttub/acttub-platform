@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.push.app;
+package com.acttub.actingapi.feature.push.domain;
 
 /** 연습 알림의 종류. {@link #wire()} 가 푸시 data 의 {@code kind} 값이다. */
 public enum ReminderKind {

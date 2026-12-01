@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 
 import com.acttub.actingapi.feature.admin.app.AdminService;
 import com.acttub.actingapi.feature.billing.app.BillingAdminReader;
-import com.acttub.actingapi.feature.billing.app.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
 import com.acttub.actingapi.platform.web.ApiException;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;

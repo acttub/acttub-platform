@@ -2,7 +2,7 @@ package com.acttub.actingapi.feature.billing.adapter.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.acttub.actingapi.feature.billing.app.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
 import com.acttub.actingapi.feature.billing.app.SubscriptionService.CheckoutPage;
 import com.acttub.actingapi.feature.billing.app.SubscriptionService.Result;
 import org.junit.jupiter.api.Test;

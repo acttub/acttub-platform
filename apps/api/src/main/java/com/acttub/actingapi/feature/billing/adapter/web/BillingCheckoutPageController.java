@@ -4,7 +4,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
-import com.acttub.actingapi.feature.billing.app.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
 import com.acttub.actingapi.feature.billing.app.SubscriptionService;
 import com.acttub.actingapi.feature.billing.app.SubscriptionService.CheckoutPage;
 import com.acttub.actingapi.feature.billing.app.SubscriptionService.Result;

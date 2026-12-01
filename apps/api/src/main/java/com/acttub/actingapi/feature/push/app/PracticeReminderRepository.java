@@ -7,6 +7,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.acttub.actingapi.feature.push.domain.ReminderContent;
+import com.acttub.actingapi.feature.push.domain.ReminderCopy;
+import com.acttub.actingapi.feature.push.domain.ReminderKind;
+
 /** 개인화 연습 알림이 읽고 쓰는 저장소 포트. 구현은 {@code adapter/db} 의 네이티브 SQL이다. */
 public interface PracticeReminderRepository {
 

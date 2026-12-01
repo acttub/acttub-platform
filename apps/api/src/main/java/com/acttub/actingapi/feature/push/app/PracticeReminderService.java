@@ -9,6 +9,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import com.acttub.actingapi.feature.push.app.PracticeReminderRepository.Candidate;
+import com.acttub.actingapi.feature.push.domain.PracticeReminderPolicy;
+import com.acttub.actingapi.feature.push.domain.ReminderContent;
+import com.acttub.actingapi.feature.push.domain.ReminderCopy;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import org.springframework.beans.factory.annotation.Value;
@@ -120,7 +123,7 @@ public class PracticeReminderService {
             if (target.korean() == c.targets().getFirst().korean()) copy = primary;
             else if (target.korean()) copy = korean != null ? korean : (korean = compose.apply(true));
             else copy = other != null ? other : (other = compose.apply(false));
-            out.add(copy.messageTo(target.token()));
+            out.add(new PushMessage(target.token(), copy.title(), copy.body(), copy.data()));
         }
     }
 }

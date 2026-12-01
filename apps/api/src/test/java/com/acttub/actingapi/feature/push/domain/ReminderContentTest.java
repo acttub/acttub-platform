@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.push.app;
+package com.acttub.actingapi.feature.push.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,10 +10,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
-import com.acttub.actingapi.feature.push.app.ReminderContent.Homework;
-import com.acttub.actingapi.feature.push.app.ReminderContent.PracticeInput;
-import com.acttub.actingapi.feature.push.app.ReminderContent.Resume;
-import com.acttub.actingapi.feature.push.app.ReminderTemplates.Template;
+import com.acttub.actingapi.feature.push.domain.ReminderContent.Homework;
+import com.acttub.actingapi.feature.push.domain.ReminderContent.PracticeInput;
+import com.acttub.actingapi.feature.push.domain.ReminderContent.Resume;
+import com.acttub.actingapi.feature.push.domain.ReminderTemplates.Template;
 import org.junit.jupiter.api.Test;
 
 /** 알림 종류를 고르는 순서, 문구 돌려쓰기, 문구 목록 자체의 점검 (account.notification). */

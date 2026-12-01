@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.billing.app;
+package com.acttub.actingapi.feature.billing.domain;
 
 import java.time.Duration;
 import java.time.Instant;

@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.push.app;
+package com.acttub.actingapi.feature.push.domain;
 
 import java.time.Duration;
 import java.time.Instant;

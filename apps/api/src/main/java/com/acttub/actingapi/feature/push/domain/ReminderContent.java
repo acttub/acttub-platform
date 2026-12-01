@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.push.app;
+package com.acttub.actingapi.feature.push.domain;
 
 import java.time.LocalDate;
 import java.util.Comparator;
@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.zip.CRC32;
 
-import com.acttub.actingapi.feature.push.app.ReminderTemplates.Template;
+import com.acttub.actingapi.feature.push.domain.ReminderTemplates.Template;
 
 /**
  * 어떤 알림을 어떤 문구로 보낼지 고르는 순수 로직. 모델을 부르지 않는다.

@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.push.app;
+package com.acttub.actingapi.feature.push.domain;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -34,6 +34,4 @@ public record ReminderCopy(ReminderKind kind, int skippedDays, String templateId
     public ReminderCopy asHoldout() {
         return new ReminderCopy(kind, skippedDays, HOLDOUT_PREFIX + templateId, title, body, conversationId, practiceId, videoId, scriptId);
     }
-
-    public PushMessage messageTo(String token) { return new PushMessage(token, title, body, data()); }
 }
