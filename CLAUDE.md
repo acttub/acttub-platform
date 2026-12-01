@@ -87,3 +87,4 @@
 | CI 잡을 더하거나 지우면 PR 템플릿의 검증 목록도 고친다 | `python3 .github/scripts/doc-refs.py` |
 | dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
 | 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
+| 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |
