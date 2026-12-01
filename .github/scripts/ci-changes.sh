@@ -30,8 +30,9 @@ while IFS= read -r f; do
   case "$f" in
     .github/workflows/ci.yml|.github/scripts/ci-changes.sh|.github/actions/*) api=true; monitoring=true; restore=true ;;
     # ReadingExampleEnglishDraftTest 가 앱의 예시 대본을, ValueCheckCatalogIT 가 기능 스펙의 「상태」 표를,
-    # TableOwnerTest 가 구조 문서의 「테이블 주인」 표를, EnvExampleTest 가 서버 .env 견본과 compose 를 읽는다.
-    apps/api/*|apps/mobile/lib/reading/sample.ts|docs/specs/*|docs/ARCHITECTURE.md|deploy/home/.env.example|deploy/home/compose.yml) api=true ;;
+    # TableOwnerTest 가 구조 문서의 「테이블 주인」 표를, EnvExampleTest 가 서버 .env 견본과 compose 를,
+    # ScheduledSwitchDocTest 가 배포 문서의 복구 스위치 표를 읽는다.
+    apps/api/*|apps/mobile/lib/reading/sample.ts|docs/specs/*|docs/ARCHITECTURE.md|docs/deploy/DEPLOY-HOME.md|deploy/home/.env.example|deploy/home/compose.yml) api=true ;;
   esac
   case "$f" in
     deploy/monitoring/*|deploy/home/compose.yml|deploy/home/deploy.sh) monitoring=true ;;
@@ -39,19 +40,16 @@ while IFS= read -r f; do
   case "$f" in
     deploy/home/*|apps/api/src/main/resources/db/migration/*|apps/api/src/test/resources/schema-fingerprint.sql) restore=true ;;
   esac
-  # 어느 잡도 읽지 않는 문서·에이전트 설정. 세 .md 는 루트에 있는 것만이다.
+  # 판정에 걸린 단계가 읽지 않는 문서·에이전트 설정. 세 .md 는 루트에 있는 것만이다. 문서 참조 검사(doc-refs.py)는
+  # web 잡에서 판정과 상관없이 돈다.
   case "$f" in
     docs/*|.claude/*|.codex/*|.mcp.json|CLAUDE.md|AGENTS.md|README.md) continue ;;
   esac
   case "$f" in
-    # apps/web/tests/practice-http-contract.test.mjs 가 읽는다.
-    apps/api/spec/*) web=true ;;
     # apps/web/src/features/admissions 가 빌드 때 notices.json 을 읽는다.
     apps/api/src/main/resources/admissions/*) web=true ;;
     # apps/web/tests/app-store-links.test.mjs 가 읽는다.
     apps/mobile/app.json|apps/mobile/eas.json) web=true ;;
-    # apps/web/tests/practice-contract-regression.test.mjs 가 금지 문구를 찾으려고 읽는다.
-    apps/mobile/app/upload.tsx|apps/mobile/app/coach.tsx) web=true ;;
     apps/api/*|apps/mobile/*|deploy/*) ;;
     *) web=true ;;
   esac

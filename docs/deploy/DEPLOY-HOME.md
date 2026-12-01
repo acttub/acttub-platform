@@ -250,7 +250,7 @@ sha256sum restore.dump   # 위 값과 같아야 한다
    읽을 수 있다면 변경 전에 별도 덤프를 보존한다. 서로 다른 시점의 DB는 행 수만으로 같다고 판정하지 않는다.
 2. 공개 유입을 차단하고 진행 중인 요청·작업이 끝났는지 확인한다. `.env`에 아래 스위치를 모두 `false`로 두고
    `api`를 재생성해 적용한다. 옛 시점의 DB로 돌면 실제 사용자에게 바깥 영향을 주거나 데이터를 바꾸는 예약 작업들이다.
-   기본값이 꺼짐인 스위치도 `.env`나 배포가 켤 수 있으므로 모두 적는다.
+   기본값이 꺼짐인 스위치도 `.env`나 배포가 켤 수 있어 표에 있다. 표는 `ScheduledSwitchDocTest`가 예약 작업의 스위치와 견준다.
    복원 중에는 `backup`도 중지한다. `restore-db.sh`는 API를 다시 올리므로 유입 차단과 이 조건을 먼저 갖춘다.
 
    | 스위치 | 끄는 작업 |
@@ -269,6 +269,7 @@ sha256sum restore.dump   # 위 값과 같아야 한다
    | `PRON_REPORT_ENABLED` | 리딩 발음 보고서(채점 서비스 호출) |
    | `CHALLENGE_SETTLEMENT_ENABLED` | 챌린지 마감 집계·보관 기간 정리(DB만 바꾸지만 복원 검증 중 데이터가 바뀐다) |
    | `AUDITION_ENABLED` | 오디션 공고 수집(바깥 출처에 요청, 공고 행 갱신·삭제) |
+   | `MIN_VERSION_AUTO_RAISE` | 스토어에 나간 새 앱 버전을 보고 최소 앱 버전 올리기(DB 값 변경, Slack 알림) |
 
    스위치가 없는 예약 작업 가운데 Airbridge 유입 조회(`AirbridgeLookupScheduler`)도 DB를 바꾼다. `.env`의
    `AIRBRIDGE_API_TOKEN`을 비우면 서지 않는다.

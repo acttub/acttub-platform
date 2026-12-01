@@ -38,6 +38,10 @@ jobs:
         with:
           fetch-depth: 2
 
+      # 문서의 링크·앵커·「절」이 살아 있는지 본다. 문서만 바뀐 PR 에서도 돌도록 판정과 상관없이 돈다.
+      - name: 문서 참조
+        run: python3 .github/scripts/doc-refs.py
+
       - name: 변경 범위 판정
         id: changes
         env:
@@ -176,6 +180,7 @@ jobs:
         if: steps.changes.outputs.smoke == 'true'
         run: |
           .github/scripts/ci-changes-test.sh
+          .github/scripts/doc-refs-test.sh
           deploy/guard-test.sh
           deploy/home/deploy-test.sh
 

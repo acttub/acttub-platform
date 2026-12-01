@@ -71,3 +71,24 @@
 - 커밋 메시지에는 이슈 키를 넣지 않습니다. 브랜치·PR 제목과 Squash merge 커밋 제목의 키는 [PR과 Jira](docs/BRANCHING-STRATEGY.md#pr과-jira)가 정합니다.
 - API 계약을 깨면 타입 뒤에 `!`를 붙이고 `BREAKING CHANGE:` footer에 호환 배포 순서를
   기록합니다.
+
+## 규칙과 검사
+
+되풀이된 실수는 문장 대신 검사로 막습니다. 아래 검사가 실패하면 출력이 고칠 곳과 쓸 것을 가리킵니다. 로컬 명령은 CI와
+같습니다. 고쳐 준 실수가 표에 있는데 다시 나왔으면 더 높은 단계(구조 → 타입 → 린트·검사 → 테스트)로 막고 그 줄을
+고칩니다. 표에 없는 실수면 막는 검사와 함께 줄을 더합니다. 검사의 예외는 그 줄에 까닭과 만료일을 적습니다.
+
+| 규칙 | 막는 검사 |
+|---|---|
+| 파일·제목을 지우거나 옮기면 그것을 가리키는 문서의 링크·앵커·「절」도 고친다 | `python3 .github/scripts/doc-refs.py`(CI `web` 잡 「문서 참조」) |
+| 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
+| 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
+| 웹 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`) |
+| CI 잡을 더하거나 지우면 PR 템플릿의 검증 목록도 고친다 | `python3 .github/scripts/doc-refs.py` |
+| dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
+| 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
+| 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |
+| 서버가 기본값 없이 읽는 환경 변수는 `deploy/home/.env.example`에 적는다 | `EnvExampleTest`(CI `api` 잡) |
+| 코드가 내는 오류 코드·상태 값과 스펙의 한도 숫자는 스펙과 같게 둔다 | `SpecErrorCodeTest`, `SpecValueTest`, `ValueCheckCatalogIT`(CI `api` 잡) |
+| 동의 문서의 새 버전은 번역본과 함께 낸다 | `ConsentManifestLocaleTest`(CI `api` 잡) |
+| 웹 계측 이벤트·속성을 바꾸면 `apps/web/ANALYTICS.md` §3 표도 고친다 | `apps/web/tests/analytics-posthog.test.mjs`(CI `web` 잡) |

@@ -105,13 +105,13 @@ check "api mobile" pull_request dev apps/mobile/lib/reading/sample.ts
 check "api" pull_request dev docs/specs/account/consent.md
 # TableOwnerTest 가 구조 문서의 「테이블 주인」 표를 읽는다.
 check "api" pull_request dev docs/ARCHITECTURE.md
+# ScheduledSwitchDocTest 가 배포 문서의 복구 스위치 표를 읽는다.
+check "api" pull_request dev docs/deploy/DEPLOY-HOME.md
 # web·mobile 테스트·빌드가 읽는 다른 앱의 파일.
-check "api mobile smoke web" pull_request dev apps/api/spec/openapi.json
+check "api mobile smoke" pull_request dev apps/api/spec/openapi.json
 check "api smoke web" pull_request dev apps/api/src/main/resources/admissions/notices.json
 check "mobile web" pull_request dev apps/mobile/app.json
 check "mobile web" pull_request dev apps/mobile/eas.json
-check "mobile web" pull_request dev apps/mobile/app/upload.tsx
-check "mobile web" pull_request dev apps/mobile/app/coach.tsx
 check "mobile" pull_request dev apps/mobile/app/other.tsx
 # 옮긴 파일은 옛 경로도 센다. 앱 밖으로 옮겨도 그 앱에서 파일이 빠진 것이다.
 check "api smoke" pull_request dev "apps/api/src/main/java/A.java=>docs/A.java"
