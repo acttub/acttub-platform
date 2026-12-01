@@ -49,7 +49,7 @@ services:
     image: ${API_IMAGE}
     entrypoint: [node, /review/app.cjs]
     volumes: ['./app.cjs:/review/app.cjs:ro']
-    env_file: [.env, release.env]
+    env_file: [.env]
     environment: {ROLE: api}
     networks: [default]
     healthcheck:
@@ -91,7 +91,7 @@ networks:
 def main() -> None:
     base = sys.argv[1]
     project = "rollout-test-" + uuid.uuid4().hex[:10]
-    image, bad_web = project + ":same-sha", project + ":bad-web"
+    image, bad_web = project + ":same-tag", project + ":bad-web"
     with tempfile.TemporaryDirectory(prefix=project) as directory:
         work = Path(directory)
 
@@ -103,14 +103,15 @@ def main() -> None:
 
         def deploy(web: str = image) -> subprocess.Popen[str]:
             return subprocess.Popen(
-                [str(ROOT / "deploy/home/deploy.sh"), "0123456789abcdef", image, web],
+                [str(ROOT / "deploy/home/deploy.sh"), image, web],
                 cwd=work, stdout=log, stderr=subprocess.STDOUT,
                 env={**os.environ, "DEPLOY_PULL_POLICY": "missing", "DEPLOY_WAIT_SECONDS": "30"},
                 text=True,
             )
 
         def build(marker: str) -> None:
-            (work / "Dockerfile").write_text(f"FROM {base}\nENV REVIEW_MARKER={marker}\n")
+            # 실제 api 이미지처럼 구운 커밋을 담는다(apps/api/Dockerfile). deploy.sh 는 /health 를 이 값과 대조한다.
+            (work / "Dockerfile").write_text(f"FROM {base}\nENV RENDER_GIT_COMMIT=0123456789abcdef REVIEW_MARKER={marker}\n")
             run("docker", "build", "--network=none", "-t", image, str(work))
 
         def get(path: str) -> str:
@@ -122,7 +123,7 @@ def main() -> None:
         (work / "compose.yml").write_text(COMPOSE)
         env = "COMPOSE_PROJECT_NAME=" + project + "\n"
         (work / ".env").write_text(env)
-        (work / "release.env").write_text(f"API_IMAGE={image}\nWEB_IMAGE={image}\nRENDER_GIT_COMMIT=0123456789abcdef\n")
+        (work / "release.env").write_text(f"API_IMAGE={image}\nWEB_IMAGE={image}\n")
         active_deploy = None
         client = None
         with (work / "deploy.log").open("w+") as log:
@@ -169,7 +170,7 @@ def main() -> None:
                 print(json.dumps({"rollback_response": response, "after_rollback": rollback_health,
                                   "rebuilt_api": rebuilt_health, "rebuilt_web": rebuilt_web,
                                   "running_images": actual, "desired_image": desired}, ensure_ascii=False))
-                assert "commit(fffffff)이 배포한 sha(0123456)와 다르다" in rollback_log, "commit 불일치가 아닌 다른 이유로 실패했다"
+                assert "commit(fffffff)이 api 이미지의 커밋(0123456)과 다르다" in rollback_log, "commit 불일치가 아닌 다른 이유로 실패했다"
                 assert "proxy 를 옛 컨테이너로 되돌렸다" in rollback_log, "proxy 를 옛 컨테이너로 되돌렸다는 기록이 없다"
                 assert response == {"status": 200, "body": "completed fffffff"}, "새 판이 받았던 요청을 롤백이 끊었다"
                 assert after_rollback == before, "롤백 후 기존 컨테이너가 보존되지 않았다"

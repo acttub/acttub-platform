@@ -549,7 +549,8 @@ validation 422 와 `GET /v2/blog/posts/{slug}` 의 404 뿐이다. 실제 오류�
 | `403 consent_required` | `pending_consents` — 로그인 응답과 같은 `ConsentDocument` 모양, 전문 포함 | 앱이 그 목록으로 동의 화면을 그린다 |
 | `409 account_exists_with_different_provider` | `providers` — 기존 계정의 제공자 이름 | "이미 OO로 가입한 이메일이에요" |
 
-셋째를 더하기 전에 이 표부터 고친다.
+셋째를 더하기 전에 이 표부터 고친다. 홈서버를 끄는 동안 앞단의 점검 Worker가 내는 503 `maintenance`도 `message`·`until`을
+싣지만 API가 내는 오류가 아니라 이 표에 없다([common 「점검」](../../docs/specs/common.md#점검)).
 
 **422 는 두 모양이다.** 본문의 모양이 틀린 것(필수 키 빠짐·타입·값 목록 밖·길이 상한)은 `detail` 이
 **배열**이고, 규칙에 걸린 것은 다른 오류와 같이 **코드 문자열 하나**다. 선례는 `request_fingerprint_mismatch` 다. 어떤 규칙
