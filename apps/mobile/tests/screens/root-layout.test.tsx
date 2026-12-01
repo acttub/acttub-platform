@@ -17,6 +17,7 @@ import { logEvent, logScreenView } from '@/lib/analytics';
 import { postHog, syncPostHog } from '@/lib/posthog';
 import { pendingAnalysisStore } from '@/lib/analysis-storage';
 import { useAuth } from '@/lib/auth';
+import { consentGate } from '@/lib/consent-gate';
 import RootLayout from '@/app/_layout';
 import { markHomeReady, resetHomeReadyForTest } from '@/lib/launch-splash';
 
@@ -24,6 +25,7 @@ type AuthState = {
   status: 'loading' | 'signedIn' | 'signedOut';
   user: { id: string } | null;
   consentEntry: { status: string };
+  consentBlocked: boolean;
   profile: { status: string };
   signup: object | null;
   updateRequired: boolean;
@@ -105,6 +107,7 @@ const signedIn = (overrides: Partial<AuthState> = {}): AuthState => ({
   status: 'signedIn',
   user: { id: 'u1' },
   consentEntry: { status: 'allowed' },
+  consentBlocked: false,
   profile: { status: 'complete' },
   signup: null,
   updateRequired: false,
@@ -129,6 +132,7 @@ beforeEach(() => {
   mockNav.pathname = '/';
   mockNav.params = {};
   mockRouter.canDismiss.mockReturnValue(false);
+  consentGate.open();
   auth = signedIn();
   (useAuth as jest.Mock).mockImplementation(() => auth);
   loadForOwner.mockResolvedValue(null);
@@ -303,6 +307,66 @@ describe('게이트', () => {
     expect(screen.getByText('재동의 팝업')).toBeOnTheScreen();
     await update({ consentEntry: { status: 'allowed' } }, view);
     expect(screen.queryByText('재동의 팝업')).not.toBeOnTheScreen();
+  });
+
+  test('재동의가 필요해도 다른 탭에서는 팝업을 미루고 요청을 붙잡지 않다가, 홈에 오면 띄우고 붙잡는다', async () => {
+    mockNav.segments = ['(tabs)', 'practice'];
+    mockNav.pathname = '/practice';
+    auth = signedIn({ consentEntry: { status: 'decision_required' } });
+    const view = await renderLayout();
+    expect(screen.queryByText('재동의 팝업')).not.toBeOnTheScreen();
+    expect(consentGate.isClosed()).toBe(false);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+
+    mockNav.segments = ['(tabs)'];
+    mockNav.pathname = '/';
+    await update({}, view);
+    expect(screen.getByText('재동의 팝업')).toBeOnTheScreen();
+    expect(consentGate.isClosed()).toBe(true);
+  });
+
+  test('다른 화면에서 요청이 동의 때문에 막히면 홈으로 옮기지 않고 그 자리에서 띄운다', async () => {
+    mockNav.segments = ['coach'];
+    mockNav.pathname = '/coach';
+    auth = signedIn({ consentEntry: { status: 'decision_required' } });
+    const view = await renderLayout();
+    expect(screen.queryByText('재동의 팝업')).not.toBeOnTheScreen();
+
+    consentGate.close(); // lib/auth.tsx 가 403 을 받은 그 자리에서 닫는다.
+    await update({ consentBlocked: true }, view);
+    expect(screen.getByText('재동의 팝업')).toBeOnTheScreen();
+    expect(consentGate.isClosed()).toBe(true);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  test('막힌 요청이 판정을 다시 읽게 해도 읽는 동안 붙잡은 요청을 놓지 않는다', async () => {
+    mockNav.segments = ['coach'];
+    mockNav.pathname = '/coach';
+    const view = await renderLayout();
+    consentGate.close();
+    await update({ consentBlocked: true, consentEntry: { status: 'checking' } }, view);
+    expect(screen.queryByText('재동의 팝업')).not.toBeOnTheScreen();
+    expect(consentGate.isClosed()).toBe(true);
+  });
+
+  test('팝업을 띄운 채 링크로 다른 화면에 가면 팝업을 접고 붙잡았던 요청을 놓아준다', async () => {
+    auth = signedIn({ consentEntry: { status: 'decision_required' } });
+    const view = await renderLayout();
+    expect(consentGate.isClosed()).toBe(true);
+
+    mockNav.segments = ['invite'];
+    mockNav.pathname = '/invite';
+    await update({}, view);
+    expect(screen.queryByText('재동의 팝업')).not.toBeOnTheScreen();
+    expect(consentGate.isClosed()).toBe(false);
+  });
+
+  test('팝업에서 동의를 저장하고 다시 읽는 동안 붙잡은 요청을 놓지 않는다', async () => {
+    auth = signedIn({ consentEntry: { status: 'decision_required' } });
+    const view = await renderLayout();
+    await update({ consentEntry: { status: 'checking' } }, view);
+    expect(screen.getByText('재동의 팝업')).toBeOnTheScreen();
+    expect(consentGate.isClosed()).toBe(true);
   });
 
   test('동의 판정을 읽는 중에는 팝업도 이동도 없다', async () => {

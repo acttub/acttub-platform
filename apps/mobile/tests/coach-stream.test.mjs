@@ -88,7 +88,8 @@ test('streamFailureAction: 구버전·재시도 대상만 일반 호출로 돌�
   for (const status of [404, 405, 501, 429]) assert.equal(streamFailureAction({ status }), 'fallback');
   assert.equal(streamFailureAction({ status: 409, code: 'request is still processing' }), 'fallback');
   assert.equal(streamFailureAction({ status: 0, name: 'NetworkError' }), 'fallback');
-  for (const [status, code] of [[409, 'conversation_conflict'], [409, 'conversation_closed'], [409, 'analysis_not_ready'], [422, 'request_fingerprint_mismatch'], [502, 'coach_response_unavailable'], [401, 'unauthorized']]) {
+  assert.equal(streamFailureAction({ status: 403, code: 'consent_required' }), 'fallback');
+  for (const [status, code] of [[409, 'conversation_conflict'], [409, 'conversation_closed'], [409, 'analysis_not_ready'], [422, 'request_fingerprint_mismatch'], [502, 'coach_response_unavailable'], [401, 'unauthorized'], [403, 'profile_required']]) {
     assert.equal(streamFailureAction({ status, code }), 'throw', `${status} ${code}`);
   }
 });

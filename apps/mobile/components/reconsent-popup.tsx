@@ -49,7 +49,8 @@ function requiredFirst(documents: ConsentEntryDocument[]): ConsentEntryDocument[
 }
 
 /**
- * 재동의 팝업 — 이미 있는 계정에 새 판 문서가 나왔을 때 홈(또는 쓰던 화면) 위에 뜬다.
+ * 재동의 팝업 — 이미 있는 계정에 새 버전 문서가 나왔을 때 홈에서 뜬다. 다른 화면에서는 홈에 올 때까지 미루고,
+ * 그 화면의 요청이 동의 때문에 막히면 그 자리에서 뜬다(app/_layout).
  *
  * 미결정 문서가 있으면 서버가 보호 API를 403 consent_required로 막아 뒤 화면은 데이터를 못
  * 불러온다. 그래서 닫기·뒤로 가기·탈퇴 링크 없이 결정해야만 사라진다(출구 없음은 결정이다).
