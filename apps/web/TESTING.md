@@ -7,9 +7,6 @@
 - 테스트는 `tests/*.test.mjs`에서 Node test runner로 실행합니다.
 - TypeScript·TSX 소스를 직접 불러오는 테스트는 `tests/ts-module-loader.mjs`를 등록합니다. 이
   로더가 TS 변환, 확장자 없는 상대 import, `@/` 별칭을 처리합니다.
-- 실제 동작을 실행할 수 있으면 소스 문자열을 `readFileSync`와 정규식으로 맞추는 테스트를
-  새로 만들지 않습니다. 그런 테스트는 멀리 떨어진 심볼을 우연히 이어 붙이고 리팩터링에
-  행동과 무관하게 깨집니다.
 
 ## React 훅
 
