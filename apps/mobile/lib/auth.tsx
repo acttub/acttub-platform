@@ -114,6 +114,11 @@ type AuthContextValue = {
   status: AuthStatus;
   user: AuthUser | null;
   consentEntry: ConsentEntryState;
+  /**
+   * 요청이 403 consent_required 로 실제로 막혔다. 막힌 요청은 동의를 기다리므로 재동의 팝업을 홈이 아니어도 그 자리에서
+   * 띄운다(app/_layout). 판정이 allowed 가 되거나 세션이 바뀌면 풀린다.
+   */
+  consentBlocked: boolean;
   profile: ProfileState;
   /** 처음 온 신원이 동의 화면에서 들고 있는 가입 토큰과 문서. 계정은 아직 없다. */
   signup: PendingSignup | null;
@@ -178,6 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     entry: null,
     error: null,
   });
+  const [consentBlocked, setConsentBlocked] = useState(false);
   const [profile, setProfile] = useState<ProfileState>(PROFILE_CHECKING);
   const [signup, setSignup] = useState<PendingSignup | null>(null);
   const [updateRequired, setUpdateRequired] = useState(false);
@@ -190,6 +196,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const consentLoadGeneration = useRef(0);
   const profileLoadGeneration = useRef(0);
 
+  /** 붙잡은 요청을 보내고 「막혔다」를 푼다. 둘은 언제나 함께 바뀐다. */
+  const openConsentGate = useCallback(() => {
+    consentGate.open();
+    setConsentBlocked(false);
+  }, []);
+
   const loadConsentEntry = useCallback(
     async ({ refresh = false }: { refresh?: boolean } = {}): Promise<ConsentEntryResponse> => {
       const generation = ++consentLoadGeneration.current;
@@ -199,9 +211,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? await consentEntrySession.refresh()
           : await consentEntrySession.readOnce();
         if (generation === consentLoadGeneration.current) {
-          // 동의가 필요하면 게이트에 막힐 요청을 붙잡고, allowed 가 되는 순간 붙잡은 요청을 바로 보낸다(SOMA-1155).
-          if (entry.entry_status === 'allowed') consentGate.open();
-          else consentGate.close();
+          // allowed 가 되는 순간 붙잡은 요청을 바로 보낸다(SOMA-1155). '동의 필요'라고 닫지는 않는다 — 묻기 시작부터 막기
+          // 시작까지는 서버가 요청을 통과시킨다. 닫는 것은 팝업이 떠 있을 때(app/_layout)와 요청이 막혔을 때다(SOMA-1194).
+          if (entry.entry_status === 'allowed') openConsentGate();
           setConsentEntry({
             status: entry.entry_status,
             entry,
@@ -216,16 +228,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw error;
       }
     },
-    [consentEntrySession],
+    [consentEntrySession, openConsentGate],
   );
 
   const resetConsentEntry = useCallback(() => {
     consentLoadGeneration.current += 1;
     consentEntrySession.clear();
     // 붙잡혀 있던 요청은 세션이 바뀌었으므로 풀려나자마자 session_changed 로 끝난다.
-    consentGate.open();
+    openConsentGate();
     setConsentEntry({ status: 'checking', entry: null, error: null });
-  }, [consentEntrySession]);
+  }, [consentEntrySession, openConsentGate]);
 
   const applyMe = useCallback((me: MeResponse) => {
     profileLoadGeneration.current += 1;
@@ -295,9 +307,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setStatus('signedOut');
     });
+    // 막힌 요청은 동의를 기다렸다 한 번 다시 간다(lib/api-request). 같은 틱에 기다릴 수 있게 게이트를 먼저 닫는다(SOMA-1194).
     // 403 에 실린 미결정 목록은 요약이다. 화면은 판정 전체(entry)를 다시 읽어 그린다. 이미 읽는 중이거나 '동의 필요'로
     // 알고 있으면 다시 읽지 않는다 — 한꺼번에 막힌 요청마다 판정을 다시 읽어 한 실행에 다섯 번씩 나갔다(SOMA-1155).
     const unsubConsent = onConsentRequired(() => {
+      consentGate.close();
+      setConsentBlocked(true);
       if (!consentEntrySession.shouldRecheckOnRejection()) return;
       void loadConsentEntry({ refresh: true }).catch(() => undefined);
     });
@@ -371,19 +386,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (gatePassed && user?.id) void flushLibraryUploads(user.id).catch(() => undefined);
   }, [gatePassed, user?.id]);
 
+  // 배경에서 돌아오면 동의 현황을 조용히 다시 읽는다 — 앱을 켜 둔 채 새 버전을 묻기 시작한 시각을 넘긴 회원에게도 묻는다
+  // (SOMA-1194). 'checking' 을 거치지 않고 판정이 바뀔 때만 반영한다. 거치면 게이트 세대·복구(app/_layout)와 게이트 통과
+  // 효과(알림 동기화·업로드 비우기 등)가 돌아올 때마다 다시 돈다. 실패하면 아무것도 바꾸지 않는다. 다만 그사이 요청이 막혀
+  // 게이트가 닫혔는데 allowed 로 알아 팝업도 없으면 붙잡힌 요청이 풀릴 길이 없으니, 보이는 길로 다시 읽어 팝업을 띄운다.
+  const consentStatusRef = useRef(consentEntry.status);
+  consentStatusRef.current = consentEntry.status;
+  const recheckConsentEntryQuietly = useCallback(async () => {
+    const generation = consentLoadGeneration.current;
+    try {
+      const entry = await consentEntrySession.refresh();
+      if (generation !== consentLoadGeneration.current) return;
+      if (entry.entry_status === 'allowed') openConsentGate();
+      setConsentEntry((current) =>
+        current.status === entry.entry_status ? current : { status: entry.entry_status, entry, error: null },
+      );
+    } catch {
+      if (
+        generation === consentLoadGeneration.current &&
+        consentGate.isClosed() &&
+        consentStatusRef.current === 'allowed'
+      ) {
+        void loadConsentEntry({ refresh: true }).catch(() => undefined);
+      }
+    }
+  }, [consentEntrySession, loadConsentEntry, openConsentGate]);
+
   // "앱을 열 때"는 새로 켤 때만이 아니다. 배경에서 돌아올 때도 밀린 토큰 삭제를 다시 보내고,
   // 게이트를 통과한 계정이면 알림 설정·토큰 등록을 다시 맞춘다. 다른 기기에서
   // 푸시 토글 둘을 껐다 켜면 이 폰의 토큰도 지워져 있다. 너무 잦지 않게 최소 간격을 둔다
-  // (notification-sync).
+  // (notification-sync). 동의 현황은 알림 센터를 내렸다 올린 것(inactive → active)으로는 다시 읽지 않는다.
   const gatePassedRef = useRef(gatePassed);
   gatePassedRef.current = gatePassed;
+  const signedInRef = useRef(status === 'signedIn');
+  signedInRef.current = status === 'signedIn';
   useEffect(() => {
+    let previous = AppState.currentState;
     const subscription = AppState.addEventListener('change', (next) => {
+      const fromBackground = previous === 'background';
+      previous = next;
       if (next !== 'active') return;
       void syncNotificationsOnForeground(gatePassedRef.current).catch(() => undefined);
+      if (fromBackground && signedInRef.current && consentStatusRef.current !== 'checking') {
+        void recheckConsentEntryQuietly();
+      }
     });
     return () => subscription.remove();
-  }, []);
+  }, [recheckConsentEntryQuietly]);
 
   const finishLogin = useCallback(
     async (pair: TokenPair, provider: LoginProvider, providerName: string | null) => {
@@ -547,6 +596,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status,
       user,
       consentEntry,
+      consentBlocked,
       profile,
       signup,
       updateRequired,
@@ -568,6 +618,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status,
       user,
       consentEntry,
+      consentBlocked,
       profile,
       signup,
       updateRequired,
