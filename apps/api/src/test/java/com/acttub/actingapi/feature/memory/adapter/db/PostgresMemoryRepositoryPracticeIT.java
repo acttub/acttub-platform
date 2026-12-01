@@ -2,26 +2,37 @@ package com.acttub.actingapi.feature.memory.adapter.db;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.coach.app.PriorContext;
+import com.acttub.actingapi.platform.observability.FailureKind;
+import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 0.1.0 이어하기의 장면 이력 — 같은 묶음 앞 회차의 노트를 차수별 한 줄로 싣는다 (practice.resume). 노트가 없는 회차,
- * 제목 없는 노트, 제목만 있는 옛 카드는 줄을 만들지 않는다.
+ * 제목 없는 노트, 제목만 있는 옛 카드는 줄을 만들지 않는다. 옛 형식 노트(옛 카드)는 원문에서 줄과 "해 보기로 했지만 아직
+ * 안 해본 것"을 꺼낸다.
  */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
+@Import(RecordingFailureReporter.Fixture.class)
 class PostgresMemoryRepositoryPracticeIT {
+
+    private static final UUID OPERATION = UUID.fromString("99999999-8888-7777-6666-555555555555");
 
     @Autowired
     PostgresMemoryRepository repository;
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    RecordingFailureReporter failureReporter;
 
     private UUID member;
     private UUID root;
@@ -61,6 +72,55 @@ class PostgresMemoryRepositoryPracticeIT {
 
         assertThat(context.sceneHistory()).isEmpty();
         assertThat(context.earlierConversation()).isNull();
+    }
+
+    @Test
+    void legacyCardPendingTakesIncludeUntestedTrainingAndSkipBlankDirections() {
+        UUID first = round(1);
+        note(first, "legacy", null, null, """
+                {"report_type":"analysis","title":"카드",
+                 "next_take":{"direction":"  ","tested":false},
+                 "actor_training":[{"title":" 호흡 훈련 ","tested":false},{"title":"이미 함","tested":true},
+                                   {"title":7,"tested":false},"문자열"]}
+                """);
+        UUID current = round(2);
+
+        assertThat(repository.priorForPractice(member, current, null).pendingTakes()).containsExactly("호흡 훈련");
+    }
+
+    @Test
+    void testedNextTakeIsNotAddedToTheSceneHistoryLine() {
+        UUID first = round(1);
+        jdbc.update("UPDATE practices SET created_at=? WHERE id=?",
+                OffsetDateTime.of(2026, 8, 15, 3, 0, 0, 0, ZoneOffset.UTC), first);
+        note(first, "legacy", null, null, """
+                {"report_type":"analysis","title":"해 본 방향","next_take":{"direction":"이미 해 봄","tested":true}}
+                """);
+        UUID current = round(2);
+
+        PriorContext context = repository.priorForPractice(member, current, null);
+
+        assertThat(context.sceneHistory()).containsExactly("1차(8/15): 해 본 방향");
+        assertThat(context.pendingTakes()).isEmpty();
+    }
+
+    @Test
+    void aStoredNonObjectLegacyCardIsSkippedAndReported() {
+        UUID first = round(1);
+        note(first, "legacy", null, null, "[]");
+        UUID current = round(2);
+        int reportsBefore = failureReporter.reports().size();
+
+        PriorContext context = repository.priorForPractice(member, current, OPERATION);
+
+        assertThat(context.sceneHistory()).isEmpty();
+        assertThat(context.pendingTakes()).isEmpty();
+        assertThat(failureReporter.reports().subList(reportsBefore, failureReporter.reports().size()))
+                .allSatisfy(report -> assertThat(report.kind()).isEqualTo(FailureKind.UNEXPECTED))
+                .extracting(report -> report.context())
+                .containsExactly(
+                        "PostgresMemoryRepository.sceneHistoryParse operation_id=" + OPERATION,
+                        "PostgresMemoryRepository.pendingTakesParse operation_id=" + OPERATION);
     }
 
     /** 앞 회차는 닫혀 있어야 다음 회차가 열린다 — 이번 회차를 열기 전에 묶음의 열린 회차를 닫는다. */

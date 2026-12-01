@@ -240,7 +240,7 @@ videos: 8행 → 8행
 BEGIN
   delete refresh_tokens
 COMMIT
-  select users, user_identities, refresh_tokens, upload_intents, practice_sessions, scripts, reading_sessions, reading_recordings, line_memorization
+  select users, user_identities, refresh_tokens, upload_intents, scripts, reading_sessions, reading_recordings, line_memorization
 BEGIN
   select users for update
   select upload_intents, videos

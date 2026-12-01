@@ -21,6 +21,7 @@ import {
   commitRefreshedTokens,
   emitAccountDeactivated,
   emitConsentRequired,
+  emitMaintenance,
   emitProfileRequired,
   emitUpdateRequired,
   getAccessToken,
@@ -175,6 +176,7 @@ const requestClient = createApiRequestClient({
   emitProfileRequired,
   emitAccountDeactivated,
   emitUpdateRequired,
+  emitMaintenance,
 });
 
 // ─── 도메인 타입 ────────────────────────────────────────────────────────────

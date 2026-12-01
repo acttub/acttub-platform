@@ -150,7 +150,7 @@ class AccountErasureRollbackIT {
         "READING", "VIDEO_FILES", "AI_JOBS", "ACTOR_JOURNALS", "PRACTICE_FEEDBACK", "NOTE_RATINGS",
         "DELETED_PRACTICES", "CHALLENGE", "COMMUNITY_IMAGES", "READING_VOICE_USAGE", "SIGNUP_ATTRIBUTION", "BILLING",
         "INVITES", "DISCOVERY_ANSWER", "IDENTITIES", "BILLING_CUSTOMER", "EMAIL", "PROFILE", "PORTFOLIO", "TRANSFER_CODES",
-        "SESSIONS", "PUSH", "LEGACY_PRACTICES", "LEGACY_OPERATIONS"
+        "SESSIONS", "PUSH", "LEGACY_OPERATIONS"
     })
     @DisplayName("구현 하나가 예외를 던지면 탈퇴 전체가 되돌아간다: 계정은 활성 그대로이고 어느 표도 달라지지 않는다")
     void aFailingOwnerRollsTheWholeWithdrawalBack(AccountErasureStep failing) throws Exception {
@@ -186,7 +186,7 @@ class AccountErasureRollbackIT {
             case INVITES -> inviteErasure;
             case PRACTICE_FEEDBACK -> feedbackErasure;
             case AI_JOBS, LEGACY_OPERATIONS -> operationErasure;
-            case DELETED_PRACTICES, LEGACY_PRACTICES -> practiceErasure;
+            case DELETED_PRACTICES -> practiceErasure;
             case READING, READING_VOICE_USAGE -> readingErasure;
             case CHALLENGE -> challengeErasure;
             case ACTOR_JOURNALS, NOTE_RATINGS -> coachErasure;

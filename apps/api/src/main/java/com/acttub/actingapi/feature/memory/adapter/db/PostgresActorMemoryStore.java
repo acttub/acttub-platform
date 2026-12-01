@@ -32,7 +32,6 @@ import com.acttub.actingapi.feature.practice.app.PracticeOwners;
 import com.acttub.actingapi.feature.video.app.VideoTranscripts;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.persistence.NativeTuples;
-import com.acttub.actingapi.platform.schema.ActorMemoryField;
 import com.acttub.actingapi.platform.schema.AiJobKind;
 import com.acttub.actingapi.platform.web.Hashing;
 import tools.jackson.databind.JsonNode;
@@ -51,8 +50,8 @@ import tools.jackson.databind.json.JsonMapper;
  * (practices·coach_*·analyses·video_transcripts·users·ai_jobs)를 함께 보거나 쓰는 문장은 native 로 남았다(apps/api/CONTRACT.md
  * §5-9, {@code native-sql-files.txt} 의 남김 줄).
  *
- * <p>옛 표({@code actor_memory_entries})는 호환 읽기와 이관·탈퇴 때만 함께 다룬다. <b>이관의 주인 바꾸기는 여기
- * 있다</b> — 이관은 두 표를 함께 다뤄야 해서 그 앎을 0.1.0 저장소 한 곳에 둔다.
+ * <p>0.1.0 전의 옛 기억 네 칸은 V109 가 새 표에 장면 없는 행으로 옮겼다. 옛 표({@code actor_memory_entries})는 더 읽지
+ * 않는다. <b>이관의 주인 바꾸기도 여기 있다</b>.
  *
  * <p>기억 세대는 {@code users} 행에 있다. 삭제와 이관 선택이 올리고, 갱신 작업은 예약 시점의 세대를 들고
  * 있다가 완료 때 다르면 아무것도 쓰지 않는다(practice.memory 「규칙·제약」).
@@ -70,16 +69,6 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
                          WHEN 'habits' THEN 4 WHEN 'avoid' THEN 5 WHEN 'tone' THEN 6
                          WHEN 'speech_self' THEN 7 WHEN 'speech_actual' THEN 8 ELSE 9 END
             """;
-
-    /**
-     * 옛 표({@code actor_memory_entries})에서 호환 읽기로 내보내는 칸 — 0.1.0 이전 기억 네 칸이다. 성별·나이는 프로필의 것이라
-     * 기억으로 읽지 않는다(practice README 「현행 → 0.1.0」).
-     */
-    private static final String LEGACY_FIELDS = "('goal','blockage','speech_self','speech_actual')";
-
-    /** {@link #LEGACY_FIELDS} 의 JPQL 매개변수. */
-    private static final List<ActorMemoryField> LEGACY = List.of(
-            ActorMemoryField.GOAL, ActorMemoryField.BLOCKAGE, ActorMemoryField.SPEECH_SELF, ActorMemoryField.SPEECH_ACTUAL);
 
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
@@ -111,9 +100,6 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
     /**
      * 출처 연습이 <b>숨겨졌으면 링크만 없다</b> — 값과 작성자는 그대로다(practice.memory 규칙). 묶음 속성은
      * 첫 회차 행에 있으므로 {@code root_id} 를 따라가 본다.
-     *
-     * <p><b>새 표에 없는 칸은 옛 표를 읽는다(호환 읽기).</b> 0.1.0 전의 기억 가운데 새 표로 옮기지 않은 칸은 옛 표에만
-     * 있다 — 새 표만 보면 화면도 코치도 그 기억을 잃는다. 옛 회차는 새 {@code practices} 에 없으므로 출처 링크는 없다.
      */
     @Override
     public List<ActorMemory> list(UUID userId) {
@@ -122,35 +108,22 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
         return NativeTuples.list(entityManager.createNativeQuery("""
                 SELECT m.field,m.value,m.written_by,m.updated_at,m.source_practice_id
                 FROM (
-                    SELECT DISTINCT ON (u.field) u.*
-                    FROM (
-                        SELECT n.field,n.value,n.written_by,n.updated_at,
-                               CASE WHEN root.hidden_at IS NULL THEN n.source_practice_id END AS source_practice_id
-                        FROM actor_memories n
-                        LEFT JOIN practices p ON p.id=n.source_practice_id
-                        LEFT JOIN practices root ON root.id=p.root_id
-                        WHERE n.user_id=:userId
-                        UNION ALL
-                        SELECT o.field,o.value,o.written_by,o.updated_at,CAST(NULL AS uuid) AS source_practice_id
-                        FROM actor_memory_entries o
-                        WHERE o.user_id=:userId
-                          AND o.field IN %s
-                          AND NOT EXISTS (SELECT 1 FROM actor_memories n
-                                          WHERE n.user_id=o.user_id AND n.field=o.field)
-                    ) u
-                    ORDER BY u.field,(u.written_by='actor') DESC,u.updated_at DESC
+                    SELECT DISTINCT ON (n.field) n.field,n.value,n.written_by,n.updated_at,
+                           CASE WHEN root.hidden_at IS NULL THEN n.source_practice_id END AS source_practice_id
+                    FROM actor_memories n
+                    LEFT JOIN practices p ON p.id=n.source_practice_id
+                    LEFT JOIN practices root ON root.id=p.root_id
+                    WHERE n.user_id=:userId
+                    ORDER BY n.field,(n.written_by='actor') DESC,n.updated_at DESC
                 ) m
                 ORDER BY %s
-                """.formatted(LEGACY_FIELDS, FIELD_ORDER), Tuple.class)
+                """.formatted(FIELD_ORDER), Tuple.class)
                 .setParameter("userId", userId)).stream()
                 .map(PostgresActorMemoryStore::memory)
                 .toList();
     }
 
-    /**
-     * 이 회차의 코치가 읽는 칸 (SOMA-795). 고르는 규칙은 {@link MemoryScope} 에 있다 — 여기는 행과 이 회차의 장면만 읽는다.
-     * 옛 표의 칸은 장면 없는 행이다.
-     */
+    /** 이 회차의 코치가 읽는 칸 (SOMA-795). 고르는 규칙은 {@link MemoryScope} 에 있다 — 여기는 행과 이 회차의 장면만 읽는다. */
     @Override
     public Map<String, String> forPractice(UUID userId, UUID practiceId) {
         UUID sceneRoot = practiceId == null ? null : practiceOwners.groupOf(userId, practiceId);
@@ -158,7 +131,7 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
     }
 
     private List<MemoryScope.Row> scopedRows(UUID userId) {
-        return memories.scopedRows(userId, LEGACY).stream()
+        return memories.scopedRows(userId).stream()
                 .map(row -> new MemoryScope.Row(
                         row.getField(), row.getValue(), "actor".equals(row.getWrittenBy()), row.getSceneRootId()))
                 .toList();
@@ -223,33 +196,26 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
             } else {
                 memories.deleteField(userId, field);
             }
-            // 호환 읽기로 보이던 옛 칸도 지운다 — 남기면 지운 기억이 다시 나타난다. 옛 네 칸이 아닌 칸이면 지울 것이 없다.
-            memories.deleteLegacyFields(userId, field == null
-                    ? LEGACY
-                    : LEGACY.stream().filter(legacy -> legacy.dbValue().equals(field)).toList());
             bumpEpoch(userId);
         });
     }
 
     // --- 이관 ---------------------------------------------------------------
 
-    /** 옛 표와 새 표를 함께 본다 — 어느 쪽에라도 있으면 "기억이 있다"다. */
     @Override
     public boolean hasMemory(UUID userId) {
-        return memories.countBoth(userId) > 0;
+        return memories.count(userId) > 0;
     }
 
     /** 트랜잭션을 열지 않는다 — 부르는 쪽(이관)의 것에 참여한다. */
     @Override
     public void discard(UUID userId) {
         memories.deleteAll(userId);
-        memories.deleteAllLegacy(userId);
     }
 
     @Override
     public void reassign(UUID from, UUID to) {
         memories.reassign(from, to);
-        memories.reassignLegacy(from, to);
     }
 
     @Override
@@ -590,10 +556,7 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
         return jobs.failExpired("memory_update", now).size();
     }
 
-    /**
-     * 배우가 손댄 칸은 건너뛴다 — {@code WHERE} 가 0행을 내고 그것이 "쓰지 않았다"다. 새 표에 아직 없고 옛 표에 배우가 적은
-     * 칸(호환 읽기로 보이는 칸)도 배우 것이므로 덮지 않는다.
-     */
+    /** 배우가 손댄 칸은 건너뛴다 — {@code WHERE} 가 0행을 내고 그것이 "쓰지 않았다"다. */
     private boolean writeAsAgent(UUID userId, String field, String value, UUID practiceId, Instant now) {
         // 장면 단위 칸은 그 회차의 장면(root_id)에 쓴다(SOMA-795). 배우가 그 장면의 행을 고쳤으면 0행이고 그것이 "쓰지 않았다"다.
         return !NativeTuples.list(entityManager.createNativeQuery("""
@@ -603,12 +566,8 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
                        CASE WHEN CAST(:scoped AS boolean)
                             THEN (SELECT p.root_id FROM practices p WHERE p.id=:practiceId) END,
                        :now,:now
-                WHERE NOT EXISTS (SELECT 1 FROM actor_memory_entries o
-                                  WHERE o.user_id=:userId AND o.field=:field AND o.written_by='actor'
-                                    AND NOT EXISTS (SELECT 1 FROM actor_memories n
-                                                    WHERE n.user_id=o.user_id AND n.field=o.field))
-                  -- 배우가 장면 없이 쓴 장면 칸은 배우가 그 칸 전체를 맡은 것이다(예전의 칸 단위 보호 그대로).
-                  AND NOT (CAST(:scoped AS boolean)
+                -- 배우가 장면 없이 쓴 장면 칸은 배우가 그 칸 전체를 맡은 것이다(예전의 칸 단위 보호 그대로).
+                WHERE NOT (CAST(:scoped AS boolean)
                            AND EXISTS (SELECT 1 FROM actor_memories a
                                        WHERE a.user_id=:userId AND a.field=:field AND a.scene_root_id IS NULL
                                          AND a.written_by='actor'))

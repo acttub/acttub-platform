@@ -231,9 +231,6 @@ practice_reports: 2행 → 2행
 practice_sessions: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
-  ~ <본인/옛 연습>
-      status: 'analyzing' → 'failed'
-      updated_at: <DB 시각> → <now>
 practices: 6행 → 6행
   user_id=본인: 3 → 3
   user_id=남: 3 → 3
@@ -467,7 +464,6 @@ BEGIN
   delete practice_reminder_sends
   delete push_opens
   delete push_tokens
-  update practice_sessions
   update external_operations
   select users
 COMMIT

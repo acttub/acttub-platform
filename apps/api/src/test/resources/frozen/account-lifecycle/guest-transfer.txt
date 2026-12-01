@@ -17,13 +17,10 @@ actor_memories: 6행 → 4행
       user_id: <게스트> → <회원>
   ~ <게스트/기억/장면>
       user_id: <게스트> → <회원>
-actor_memory_entries: 3행 → 2행
-  user_id=게스트: 1 → 0
+actor_memory_entries: 3행 → 3행
+  user_id=게스트: 1 → 1
   user_id=회원: 1 → 1
   user_id=남: 1 → 1
-  - <회원/옛 기억>
-  ~ <게스트/옛 기억>
-      user_id: <게스트> → <회원>
 ad_events: 3행 → 3행
   user_id=게스트: 1 → 1
   user_id=회원: 1 → 1
@@ -233,11 +230,9 @@ practice_reminder_sends: 3행 → 2행
   - <게스트>, 1998-11-19, 'practice'
 practice_reports: 3행 → 3행
 practice_sessions: 3행 → 3행
-  user_id=게스트: 1 → 0
-  user_id=회원: 1 → 2
+  user_id=게스트: 1 → 1
+  user_id=회원: 1 → 1
   user_id=남: 1 → 1
-  ~ <게스트/옛 연습>
-      user_id: <게스트> → <회원>
 practices: 9행 → 9행
   user_id=게스트: 3 → 0
   user_id=회원: 3 → 6
@@ -400,17 +395,14 @@ BEGIN
   update upload_intents
   update upload_intents
   update videos
-  update practice_sessions
   update practices
   update external_operations
   update ai_jobs
-  select actor_memories, actor_memory_entries
-  select actor_memories, actor_memory_entries
+  select actor_memories
+  select actor_memories
   update users
   delete actor_memories
-  delete actor_memory_entries
   update actor_memories
-  update actor_memory_entries
   select users for update
   update scripts
   update reading_sessions

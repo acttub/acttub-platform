@@ -37,7 +37,6 @@ import com.acttub.actingapi.feature.memory.schema.ActorMemoryEntity;
 import com.acttub.actingapi.feature.practice.schema.PracticeEntity;
 import com.acttub.actingapi.feature.consent.schema.ConsentDocumentEntity;
 import com.acttub.actingapi.feature.consent.schema.UserConsentEntity;
-import com.acttub.actingapi.feature.memory.schema.ActorMemoryEntryEntity;
 import com.acttub.actingapi.feature.message.schema.DirectConversationEntity;
 import com.acttub.actingapi.feature.message.schema.DirectMessageEntity;
 import com.acttub.actingapi.feature.poster.schema.AppPosterEntity;
@@ -115,13 +114,13 @@ class EntityMappingIT {
     EntityManager entityManager;
 
     /**
-     * 매핑을 은퇴시키고 DB 에는 남긴 테이블 (apps/api/CONTRACT.md §5-1). 옛 연습 흐름의 다섯과
-     * 예약 장부({@code upload_intents})다. 옛 연습 다섯은 게스트 이관·탈퇴·호환 읽기가, 예약 장부는 보관함 저장소가
-     * native SQL 로만 읽고 쓴다.
+     * 매핑을 은퇴시키고 DB 에는 남긴 테이블 (apps/api/CONTRACT.md §5-1). 옛 연습 흐름의 다섯과 옛 기억 표, 예약
+     * 장부({@code upload_intents})다. 옛 연습 다섯과 옛 기억 표는 코드가 더 읽지 않고(V109 가 남은 자료를 옮겼다) 다음
+     * 릴리스에서 지운다. 예약 장부는 보관함 저장소가 native SQL 로만 읽고 쓴다.
      */
     private static final Set<String> RETIRED_TABLES = Set.of(
             "practice_sessions", "coach_sessions", "coach_turns", "coaching_handoffs",
-            "practice_reports", "upload_intents");
+            "practice_reports", "actor_memory_entries", "upload_intents");
 
     /**
      * 테이블이 먼저 서고 코드가 뒤에 서는 것들 (SOMA-546 연습 0.1.0, V14). 스키마는 넓히기로 한 번에 들어가고
@@ -137,14 +136,14 @@ class EntityMappingIT {
             "push_opens");
 
     @Test
-    @DisplayName("JPA metamodel은 관계 매핑 없이 정확히 91개 활성 엔티티를 포함한다")
+    @DisplayName("JPA metamodel은 관계 매핑 없이 정확히 90개 활성 엔티티를 포함한다")
     void mapsExactlyThirtyEightActiveEntities() {
         Set<Class<?>> entities = entityManager.getMetamodel().getEntities().stream()
                 .map(jakarta.persistence.metamodel.Type::getJavaType)
                 .collect(java.util.stream.Collectors.toSet());
-        // 게시판 일곱(SOMA-873)이 돌아와 47개였고, 저녁 고정 알림 장부의 매핑을 내려 46개, 웹 문의·오디션 공고를 매핑해 48개, 블로그 글·앱 공지 포스터를 매핑해 50개, 리딩 회차 평가를 매핑해 51개, 분석 기록을 매핑해 52개, 대본 원본 파일·나누기 요청·예시 대본을 매핑해 55개, 게시판 글 사진을 매핑해 56개, 영상 받아쓰기 묶음을 매핑해 57개, 리딩의 같이 만들기·발음 보고서·다시 받아쓰기를 매핑해 60개, 배우 기억을 매핑해 61개, 연습 회차를 매핑해 62개, 결제 표 넷을 매핑해 66개, 코치 대화와 턴을 매핑해 68개, 조회수 사건·좋아요순의 굳힌 순서를 매핑해 70개, 연습 노트를 매핑해 71개, 노트 평가를 매핑해 72개, 배우 일지를 매핑해 73개, 광고 표 다섯을 매핑해 78개, 이탈 설문을 매핑해 79개, 작업 장부를 매핑해 80개, 연습 삭제의 두 장부를 매핑해 82개, 가입 유입 출처·Airbridge 기기 ID·유입 경로 답을 매핑해 85개, 스토어를 보고 올리는 최소 앱 판(SOMA-1150)을 매핑해 86개, 보상형 광고로 받은 코칭 1회를 매핑해 87개, 친구 초대 표 둘을 매핑해 89개, 1:1 메시지의 대화·메시지를 매핑해 91개다.
-        assertThat(entities).hasSize(91);
-        assertThat(entities).contains(ActorMemoryEntryEntity.class, PushTokenEntity.class);
+        // 게시판 일곱(SOMA-873)이 돌아와 47개였고, 저녁 고정 알림 장부의 매핑을 내려 46개, 웹 문의·오디션 공고를 매핑해 48개, 블로그 글·앱 공지 포스터를 매핑해 50개, 리딩 회차 평가를 매핑해 51개, 분석 기록을 매핑해 52개, 대본 원본 파일·나누기 요청·예시 대본을 매핑해 55개, 게시판 글 사진을 매핑해 56개, 영상 받아쓰기 묶음을 매핑해 57개, 리딩의 같이 만들기·발음 보고서·다시 받아쓰기를 매핑해 60개, 배우 기억을 매핑해 61개, 연습 회차를 매핑해 62개, 결제 표 넷을 매핑해 66개, 코치 대화와 턴을 매핑해 68개, 조회수 사건·좋아요순의 굳힌 순서를 매핑해 70개, 연습 노트를 매핑해 71개, 노트 평가를 매핑해 72개, 배우 일지를 매핑해 73개, 광고 표 다섯을 매핑해 78개, 이탈 설문을 매핑해 79개, 작업 장부를 매핑해 80개, 연습 삭제의 두 장부를 매핑해 82개, 가입 유입 출처·Airbridge 기기 ID·유입 경로 답을 매핑해 85개, 스토어를 보고 올리는 최소 앱 판(SOMA-1150)을 매핑해 86개, 보상형 광고로 받은 코칭 1회를 매핑해 87개, 친구 초대 표 둘을 매핑해 89개, 1:1 메시지의 대화·메시지를 매핑해 91개였고, 옛 기억 표의 매핑을 내려 90개다.
+        assertThat(entities).hasSize(90);
+        assertThat(entities).contains(PushTokenEntity.class);
         assertThat(entities).allMatch(type -> type.getSimpleName().endsWith("Entity"));
         assertThat(entities).allMatch(type -> java.util.Arrays.stream(type.getDeclaredFields())
                 .noneMatch(field -> java.util.Arrays.stream(field.getAnnotations())
@@ -154,8 +153,8 @@ class EntityMappingIT {
                 .filter(field -> field.getType().equals(tools.jackson.databind.JsonNode.class))
                 .count();
         // 리딩 회차의 line_results(V13)·line_said(V32), 챌린지 AI 리포트의 result(V20), 분석 기록의 record(V14), 영상 받아쓰기
-        // 묶음의 segments(V14), 연습 회차의 tags(V14)가 여기 든다.
-        assertThat(jsonNodes).isEqualTo(10);
+        // 묶음의 segments(V14), 연습 회차의 tags(V14)·옛 연습의 앞선 대화(V109)가 여기 든다.
+        assertThat(jsonNodes).isEqualTo(11);
     }
 
     @Test
@@ -267,33 +266,6 @@ class EntityMappingIT {
 
     @Test
     @Transactional
-    @DisplayName("actor_memory_entries: 앱 생성 UUID·text converter·server default를 함께 보존한다")
-    void actorMemoryRoundTrip() {
-        UUID userId = UUID.randomUUID();
-        entityManager.persist(new UserEntity(userId, "memory@example.test", UserStatus.ACTIVE));
-
-        UUID id = UUID.randomUUID();
-        entityManager.persist(new ActorMemoryEntryEntity(
-                id, userId, ActorMemoryField.GOAL, "오디션 합격",
-                ActorMemoryAuthor.ACTOR, null));
-        entityManager.flush();
-        entityManager.clear();
-
-        ActorMemoryEntryEntity loaded = entityManager.find(ActorMemoryEntryEntity.class, id);
-        assertThat(loaded.getUserId()).isEqualTo(userId);
-        assertThat(loaded.getField()).isEqualTo(ActorMemoryField.GOAL);
-        assertThat(loaded.getWrittenBy()).isEqualTo(ActorMemoryAuthor.ACTOR);
-        assertThat(loaded.getValue()).isEqualTo("오디션 합격");
-        assertThat(loaded.getCreatedAt()).isNotNull();
-        assertThat(loaded.getUpdatedAt()).isNotNull();
-        assertThat(jdbc.queryForMap(
-                "SELECT field, written_by FROM actor_memory_entries WHERE id = ?", id))
-                .containsEntry("field", "goal")
-                .containsEntry("written_by", "actor");
-    }
-
-    @Test
-    @Transactional
     @DisplayName("Persistable 구현 덕분에 신규 INSERT 앞에 SELECT 가 붙지 않는다 (apps/api/CONTRACT.md §5-3-2)")
     void newEntityDoesNotSelectBeforeInsert() {
         RecordingInspector.STATEMENTS.clear();
@@ -331,8 +303,6 @@ class EntityMappingIT {
                 java.time.Instant.now(),java.time.Instant.now().plusSeconds(60)));
         save(ConsentDocumentEntity.class,new ConsentDocumentEntity(documentId,ConsentType.TERMS,"v-"+userId,"t","b",true));
         save(UserConsentEntity.class,new UserConsentEntity(UUID.randomUUID(),userId,documentId,ConsentAction.GRANTED,java.time.Instant.now()));
-        save(ActorMemoryEntryEntity.class,new ActorMemoryEntryEntity(UUID.randomUUID(),userId,
-                ActorMemoryField.GOAL,"목표",ActorMemoryAuthor.ACTOR,null));
         save(ActorMemoryEntity.class,new ActorMemoryEntity(UUID.randomUUID(),userId,"wants","원하는 것","actor"));
         save(PracticeEntity.class,new PracticeEntity(UUID.randomUUID(),userId,"conversing","three_layers_v1","분석","캐릭터 분석",
                 java.time.Instant.now()));
@@ -456,7 +426,7 @@ class EntityMappingIT {
 
         List<String> statements=List.copyOf(RecordingInspector.STATEMENTS);
         assertThat(statements.stream().filter(sql->sql.startsWith("insert into "))
-                .map(sql->sql.substring("insert into ".length()).split(" ")[0]).distinct()).hasSize(54);
+                .map(sql->sql.substring("insert into ".length()).split(" ")[0]).distinct()).hasSize(53);
         assertThat(statements).noneMatch(sql->sql.stripLeading().toLowerCase().startsWith("select"));
         assertThat(jdbc.queryForObject("SELECT intent_impact FROM anomalies WHERE summary_id=?",String.class,summaryId)).isEqualTo("반전");
     }

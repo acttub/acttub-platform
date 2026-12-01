@@ -94,6 +94,12 @@ const en: DeepStringShape<typeof ko> = {
     manual: 'Please find Acttub in the store and update it.',
     openFail: 'Couldn’t open the store. Please find Acttub in the store yourself.',
   },
+  maintenance: {
+    title: 'We’re doing some maintenance',
+    body: 'We’re working on the server to make Acttub more stable. Your practice records are safe.',
+    until: 'Expected to finish by {{time}}',
+    retry: 'Check again',
+  },
   recordMode: {
     ai: 'AI coaching',
     challenge: 'Today’s line',

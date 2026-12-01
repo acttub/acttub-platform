@@ -118,21 +118,18 @@ class PushTokenLifecycleIT {
     }
 
     private UUID insertPracticeSession(UUID userId) {
-        UUID intentId = jdbc.queryForObject("""
-                INSERT INTO upload_intents
-                    (user_id, object_key, mime_type, status, storage_provider,
-                     size_bytes, expires_at)
-                VALUES (?, 'push-it/' || gen_random_uuid(), 'video/mp4',
-                        'finalized', 's3', 1024, now() + interval '1 hour')
+        UUID video = jdbc.queryForObject("""
+                INSERT INTO videos (id, user_id, object_key, content_type, byte_size, duration_ms)
+                VALUES (gen_random_uuid(), ?, 'push-it/' || gen_random_uuid(), 'video/mp4', 1024, 1000)
                 RETURNING id
                 """, UUID.class, userId);
-        return jdbc.queryForObject("""
-                INSERT INTO practice_sessions
-                    (user_id, upload_intent_id, status, situation, character_context, goal,
-                     blockage_kind, sub_branch)
-                VALUES (?, ?, 'analyzing', '상황', '인물', '목표', '그 외', '그 외')
-                RETURNING id
-                """, UUID.class, userId, intentId);
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO practices
+                    (id, user_id, video_id, root_id, ordinal, stage, experience_version, blockage_kind, sub_branch)
+                VALUES (?, ?, ?, ?, 1, 'analyzing', 'three_layers_v1', '그 외', '그 외')
+                """, id, userId, video, id);
+        return id;
     }
 
     private int countTokens(UUID userId) {

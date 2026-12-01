@@ -183,6 +183,7 @@ jobs:
           .github/scripts/doc-refs-test.sh
           deploy/guard-test.sh
           deploy/home/deploy-test.sh
+          node --test deploy/maintenance/maintenance.test.mjs
 
       # docker build 의 --cache-to/--cache-from type=gha 가 쓸 러너 토큰(ACTIONS_RUNTIME_TOKEN·ACTIONS_RESULTS_URL)을
       # 셸 스텝에 내놓는다. 이 토큰은 원래 action 에만 보인다(SOMA-1076).

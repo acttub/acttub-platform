@@ -68,8 +68,9 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
 
     @Override
     public List<SessionRow> sessions(int limit, List<String> excludeEmails, List<UUID> ids) {
-        // 0.1.0 대화(coach_conversations)와 아직 옮겨지지 않은 옛 코치 세션을 함께 본다. 이관은 같은 id 로
-        // 옮기므로 새 표에 있는 옛 행은 뺀다(SOMA-566). 영상은 0.1.0 이 videos, 옛 행이 확정된 업로드다.
+        // 0.1.0 대화(coach_conversations)와 옛 연습의 앞선 대화(practices.previous_conversations, V109)를 함께 본다.
+        // 영상은 0.1.0 이 지워지지 않은 videos, 앞선 대화는 예전처럼 파기 여부를 보지 않는다(옛 행은 확정된 업로드였고 옮길 때
+        // 같은 열쇠의 videos 행이 됐다).
         StringBuilder sql = new StringBuilder("""
                 SELECT
                     coach.id,
@@ -101,24 +102,20 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                      AND video.purged_at IS NULL
                     UNION ALL
                     SELECT
-                        legacy.id,
-                        legacy.created_at,
-                        legacy.status::text,
-                        legacy.close_reason::text,
+                        CAST(earlier ->> 'id' AS uuid),
+                        CAST(earlier ->> 'created_at' AS timestamptz),
+                        earlier ->> 'status',
+                        earlier ->> 'close_reason',
                         practice.situation,
                         practice.character_context,
                         practice.goal,
-                        upload.object_key,
+                        video.object_key,
                         practice.user_id,
                         CAST(NULL AS text) AS coach_flow
-                    FROM coach_sessions AS legacy
-                    LEFT JOIN practice_sessions AS practice
-                      ON practice.id = legacy.practice_session_id
-                    LEFT JOIN upload_intents AS upload
-                      ON upload.id = practice.upload_intent_id
-                     AND upload.status = 'finalized'
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM coach_conversations AS moved WHERE moved.id = legacy.id)
+                    FROM practices AS practice
+                    CROSS JOIN LATERAL jsonb_array_elements(practice.previous_conversations) AS earlier
+                    LEFT JOIN videos AS video
+                      ON video.id = practice.video_id
                 ) AS coach
                 """);
         if (!excludeEmails.isEmpty()) {
@@ -204,7 +201,7 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
         }
         // 자문위원 판정은 코치 성격 배정(PostgresCoachPersonas)과 같은 이메일 해시다. 이메일 원문은 저장소에
         // 두지 않으므로 DB 에서 같은 방식(소문자·앞뒤 공백 제거 → UTF-8 → SHA-256)으로 해싱해 대조한다.
-        // 영상은 세션 목록과 같은 규칙으로 고른다: 새 대화는 지워지지 않은 videos, 옛 행은 확정된 업로드.
+        // 영상은 세션 목록과 같은 규칙으로 고른다: 새 대화는 지워지지 않은 videos, 앞선 대화는 파기 여부를 보지 않는다.
         List<String> hashes = advisorEmailHashes.stream().sorted().toList();
         String sql = """
                 SELECT
@@ -241,25 +238,21 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                      AND video.purged_at IS NULL
                     UNION ALL
                     SELECT
-                        legacy.id,
-                        legacy.created_at,
-                        legacy.status::text,
-                        legacy.close_reason::text,
+                        CAST(earlier ->> 'id' AS uuid),
+                        CAST(earlier ->> 'created_at' AS timestamptz),
+                        earlier ->> 'status',
+                        earlier ->> 'close_reason',
                         practice.situation,
                         practice.character_context,
                         practice.goal,
                         CAST(NULL AS text) AS persona,
                         CAST(NULL AS text) AS coach_flow,
-                        upload.object_key,
+                        video.object_key,
                         practice.user_id
-                    FROM coach_sessions AS legacy
-                    JOIN practice_sessions AS practice
-                      ON practice.id = legacy.practice_session_id
-                    LEFT JOIN upload_intents AS upload
-                      ON upload.id = practice.upload_intent_id
-                     AND upload.status = 'finalized'
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM coach_conversations AS moved WHERE moved.id = legacy.id)
+                    FROM practices AS practice
+                    CROSS JOIN LATERAL jsonb_array_elements(practice.previous_conversations) AS earlier
+                    LEFT JOIN videos AS video
+                      ON video.id = practice.video_id
                 ) AS coach
                 JOIN users AS app_user
                   ON app_user.id = coach.user_id
@@ -308,11 +301,12 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                 FROM coach_messages
                 WHERE conversation_id IN (:coachSessionIds)
                 UNION ALL
-                SELECT session_id, turn_index, role::text, text
-                FROM coach_turns
-                WHERE session_id IN (:coachSessionIds)
-                  AND NOT EXISTS (
-                      SELECT 1 FROM coach_conversations AS moved WHERE moved.id = coach_turns.session_id)
+                SELECT CAST(earlier ->> 'id' AS uuid), CAST(turn ->> 'turn_index' AS integer), turn ->> 'role',
+                       turn ->> 'text'
+                FROM practices AS practice
+                CROSS JOIN LATERAL jsonb_array_elements(practice.previous_conversations) AS earlier
+                CROSS JOIN LATERAL jsonb_array_elements(earlier -> 'messages') AS turn
+                WHERE CAST(earlier ->> 'id' AS uuid) IN (:coachSessionIds)
                 ORDER BY session_id, turn_index
                 """, Tuple.class)
                 .setParameter("coachSessionIds", coachSessionIds))) {
@@ -673,7 +667,7 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
     }
 
     /**
-     * ops-core {@code upload_only_rows} 와 같은 판정(finalized · 연습 세션/연습/챌린지 미연결 · 미파기)을 통과한
+     * ops-core {@code upload_only_rows} 와 같은 판정(finalized · 연습/챌린지 미연결 · 미파기)을 통과한
      * 업로드 한 벌의 영상 키. 살아 있는 {@code videos} 행이 있어야 한다 — 옛 업로드처럼 영상 행이 없으면
      * 파기 여부를 알 수 없으므로 재생하지 않는다.
      */
@@ -694,9 +688,6 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                    OR (upload.video_id IS NULL AND video.object_key=upload.object_key))
                 WHERE upload.id=:uploadIntentId
                   AND upload.status='finalized'
-                  AND NOT EXISTS (
-                    SELECT 1 FROM practice_sessions AS legacy WHERE legacy.upload_intent_id=upload.id
-                  )
                   AND NOT EXISTS (
                     SELECT 1 FROM videos AS candidate
                     WHERE ((upload.video_id IS NOT NULL AND candidate.id=upload.video_id)
