@@ -33,3 +33,20 @@ check_failure INPUT_ENV=staging
 check_success INPUT_REBUILD=true
 grep -qx 'web_image=ghcr.io/acttub/acttub-platform/web:prod-0123456789abcdef0123456789abcdef01234567' "$WORK/output"
 echo '✔ workflow guard: main/ref·환경 검증 통과'
+
+# env-parity.sh: 환경마다 다른 값은 윗줄의 까닭·만료일이 있어야 통과한다.
+"$ROOT/deploy/env-parity.sh" > /dev/null
+parity() {
+  printf '      %s\n' "$@" > "$WORK/deploy.yml"
+  ENV_PARITY_TODAY=2026-12-01 "$ROOT/deploy/env-parity.sh" "$WORK/deploy.yml" > "$WORK/log" 2>&1
+}
+if parity "X_ENABLED: \${{ needs.guard.outputs.environment == 'dev' && 'true' || 'false' }}"; then
+  echo "env-parity 가 까닭 없는 환경별 값을 허용했다"; exit 1
+fi
+parity "# 환경마다 다른 값(만료 2026-12-01): 시험" "X: \${{ needs.guard.outputs.environment == 'dev' && '1' || '2' }}" \
+  || { cat "$WORK/log"; exit 1; }
+if parity "# 환경마다 다른 값(만료 2026-11-30): 시험" "X: \${{ needs.guard.outputs.environment == 'dev' && '1' || '2' }}"; then
+  echo "env-parity 가 만료된 예외를 허용했다"; exit 1
+fi
+parity "if: \${{ needs.guard.outputs.environment == 'prod' }}" || { cat "$WORK/log"; exit 1; }
+echo '✔ env-parity: 환경마다 다른 값 검사 통과'
