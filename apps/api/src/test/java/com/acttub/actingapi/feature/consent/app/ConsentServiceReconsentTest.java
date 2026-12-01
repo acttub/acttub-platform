@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -20,9 +21,15 @@ import com.acttub.actingapi.feature.consent.domain.CurrentConsent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 새 판은 발행 즉시 현재 판이고, 기존 회원 재동의만 reconsentFrom 까지 미룬다. */
+/**
+ * 새 판은 발행 즉시 현재 판이고, 기존 회원에게는 reconsentFrom(없으면 발행 시각)부터 묻고 그 3주 뒤부터 게이트가
+ * 막는다.
+ */
 class ConsentServiceReconsentTest {
     private static final Instant FROM = Instant.parse("2026-10-31T15:00:00Z");
+    /** 묻기 시작한 뒤 3주. */
+    private static final Instant GATE_FROM = FROM.plus(Duration.ofDays(21));
+    private static final Instant PUBLISHED = Instant.parse("2026-10-27T00:00:00Z");
     private static final Instant DECIDED = Instant.parse("2026-09-01T00:00:00Z");
     private static final UUID USER = UUID.randomUUID();
 
@@ -37,7 +44,7 @@ class ConsentServiceReconsentTest {
     private final List<CurrentConsent> current = new ArrayList<>();
 
     private static ConsentDocument doc(String type, String version, boolean required) {
-        return new ConsentDocument(UUID.randomUUID(), type, version, type, "body", required, Instant.parse("2026-10-27T00:00:00Z"));
+        return new ConsentDocument(UUID.randomUUID(), type, version, type, "body", required, PUBLISHED);
     }
 
     /** 저장소의 본문 없는 목록. 판정에 쓰는 칸은 본문이 있는 목록과 같다. */
@@ -79,6 +86,7 @@ class ConsentServiceReconsentTest {
 
         assertThat(entry.status()).isEqualTo(ConsentEntry.Status.ALLOWED);
         assertThat(service.pendingDocuments(USER)).isEmpty();
+        assertThat(service.undecidedFor(USER)).isEmpty();
         assertThat(entry.documents()).singleElement().satisfies(decision -> {
             assertThat(decision.document()).as("옛 판을 본문까지 올린다").isEqualTo(termsV1);
             assertThat(decision.currentDecision()).isNotNull();
@@ -86,16 +94,66 @@ class ConsentServiceReconsentTest {
     }
 
     @Test
-    @DisplayName("재동의 시각이 되면 같은 회원에게 v2 재동의가 뜨고, 그 목록에는 본문이 실린다")
-    void existingMemberIsAskedFromTheReconsentTime() {
+    @DisplayName("묻기 시작한 뒤 3주 동안: 동의 현황·/pending·로그인은 v2를 묻고, 동의 확인은 v1 결정으로 통과시킨다")
+    void forThreeWeeksAfterAskingTheEntryAsksButTheGatePasses() {
         decided(termsV1);
 
+        for (Instant now : List.of(FROM, GATE_FROM.minusSeconds(1))) {
+            ConsentService service = service(now);
+
+            ConsentEntry entry = service.entryFor(USER, false);
+            assertThat(entry.status()).as("%s", now).isEqualTo(ConsentEntry.Status.DECISION_REQUIRED);
+            assertThat(entry.undecidedDocuments())
+                    .extracting(ConsentEntry.DocumentDecision::document)
+                    .containsExactly(termsV2);
+            assertThat(service.pendingDocuments(USER)).containsExactly(termsV2);
+            assertThat(service.pendingFor(USER)).extracting(pending -> pending.id()).containsExactly(termsV2.id());
+            assertThat(service.undecidedFor(USER)).as("%s", now).isEmpty();
+            assertThat(service.undecidedAmong(USER, java.util.Set.of("terms"))).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("묻기 시작한 뒤 3주가 되면 동의 확인도 v2로 판정해 막고, 그 목록에는 본문이 실린다")
+    void threeWeeksAfterAskingTheGateAsksForTheNewVersion() {
+        decided(termsV1);
+
+        ConsentService service = service(GATE_FROM);
+
+        assertThat(service.undecidedFor(USER)).singleElement().satisfies(document -> {
+            assertThat(document.id()).isEqualTo(termsV2.id());
+            assertThat(document.body()).isEqualTo("body");
+        });
+        assertThat(service.undecidedAmong(USER, java.util.Set.of("terms")))
+                .extracting(document -> document.id()).containsExactly(termsV2.id());
+    }
+
+    @Test
+    @DisplayName("reconsentFrom 이 없는 새 판은 발행 시각부터 묻고, 발행 3주 뒤부터 막는다")
+    void withoutReconsentFromItAsksFromPublishingAndGatesThreeWeeksLater() {
+        ConsentDocument retentionV3 = doc("retention", "v3", false);
+        decided(retentionV1, "declined", DECIDED);
+        Instant gate = PUBLISHED.plus(Duration.ofDays(21));
+
+        ConsentService justPublished = service(PUBLISHED, retentionV3);
+        assertThat(justPublished.entryFor(USER, false).status()).isEqualTo(ConsentEntry.Status.DECISION_REQUIRED);
+        assertThat(justPublished.pendingDocuments(USER)).containsExactly(retentionV3);
+        assertThat(justPublished.undecidedFor(USER)).isEmpty();
+
+        ConsentService almost = service(gate.minusSeconds(1), retentionV3);
+        assertThat(almost.undecidedFor(USER)).isEmpty();
+
+        ConsentService gated = service(gate, retentionV3);
+        assertThat(gated.undecidedFor(USER)).extracting(document -> document.id()).containsExactly(retentionV3.id());
+    }
+
+    @Test
+    @DisplayName("그 종류에 결정이 없는 사람(새 가입 등)은 3주를 기다리지 않고 현재 판 v2를 묻고 막는다")
+    void aPersonWithNoDecisionIsAskedAndGatedImmediately() {
         ConsentService service = service(FROM);
 
-        assertThat(service.entryFor(USER, false).status()).isEqualTo(ConsentEntry.Status.DECISION_REQUIRED);
         assertThat(service.pendingDocuments(USER)).containsExactly(termsV2);
-        assertThat(service.undecidedFor(USER)).singleElement()
-                .satisfies(document -> assertThat(document.body()).isEqualTo("body"));
+        assertThat(service.undecidedFor(USER)).extracting(document -> document.id()).containsExactly(termsV2.id());
     }
 
     @Test

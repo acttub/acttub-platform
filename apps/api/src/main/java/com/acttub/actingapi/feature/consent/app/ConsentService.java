@@ -1,6 +1,7 @@
 package com.acttub.actingapi.feature.consent.app;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,6 +36,12 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class ConsentService implements PendingConsentGate, PendingConsentDocuments {
+    /**
+     * 기존 회원에게 새 판을 묻기 시작한 뒤 게이트가 막을 때까지의 시간. 운영 DB 에서 한 달 안에 돌아오는 회원의 약
+     * 95% 가 3주 안에 돌아왔다(SOMA-1194). dev·운영이 같도록 설정으로 빼지 않는다.
+     */
+    private static final Duration GATE_AFTER_ASKING = Duration.ofDays(21);
+
     private final ConsentRepository consents;
     private final ConsentNoticeSource notices;
     private final Clock clock;
@@ -58,30 +65,32 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
         return notices.notices();
     }
 
-    /** 현재 판 가운데 이 사람이 아직 결정하지 않은 문서. 선택 문서도 센다. */
+    /** 현재 판 가운데 이 사람에게 결정을 묻는 문서. 선택 문서도 센다. 재동의는 묻기 시작한 시각부터 센다. */
     public List<ConsentDocument> pendingDocuments(UUID userId) {
         return pendingDocuments(userId, false);
     }
 
     /** 게스트에게는 선택 문서를 묻지 않는다 — 선택 문서는 회원에게만 묻는다. */
     public List<ConsentDocument> pendingDocuments(UUID userId, boolean guest) {
-        return undecided(userId, guest, type -> true);
+        return undecided(userId, guest, type -> true, this::askingFrom);
     }
 
     /**
-     * 미결정 문서 가운데 종류가 {@code types} 에 드는 것. 게이트가 요청마다 부르는 자리다.
+     * 미결정 문서 가운데 종류가 {@code types} 에 드는 것. 게이트가 요청마다 부르는 자리이고 묻는 쪽({@code /pending},
+     * 로그인)도 같이 쓴다. 재동의를 언제부터 셀지는 {@code deferUntil} 이 정한다.
      *
      * <p>통과는 본문 없이 판정한다. 미결정이 남을 때만 본문까지 읽어 같은 판정을 다시 한다 — 그때의 응답(403
      * {@code pending_consents}, 로그인, {@code /pending})에는 본문이 실린다. 두 번째 판정도 같은 결정 기록으로 하므로
      * 그 사이에 새 판이 발행되면 새 판으로 답한다.
      */
-    private List<ConsentDocument> undecided(UUID userId, boolean guest, Predicate<String> types) {
+    private List<ConsentDocument> undecided(
+            UUID userId, boolean guest, Predicate<String> types, Function<ConsentDocument, Instant> deferUntil) {
         List<ConsentDocument> latest = consents.listLatestDocumentsWithoutBody();
         List<CurrentConsent> current = consents.currentConsentsOf(userId);
-        if (undecided(latest, current, guest, types).isEmpty()) {
+        if (undecided(latest, current, guest, types, deferUntil).isEmpty()) {
             return List.of();
         }
-        return undecided(consents.listLatestDocuments(), current, guest, types);
+        return undecided(consents.listLatestDocuments(), current, guest, types, deferUntil);
     }
 
     /**
@@ -89,9 +98,13 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
      * 판이라 미결정에 나올 일이 없다 — 그래서 여기서는 옛 판을 읽지 않는다.
      */
     private List<ConsentDocument> undecided(
-            List<ConsentDocument> latest, List<CurrentConsent> current, boolean guest, Predicate<String> types) {
+            List<ConsentDocument> latest,
+            List<CurrentConsent> current,
+            boolean guest,
+            Predicate<String> types,
+            Function<ConsentDocument, Instant> deferUntil) {
         List<ConsentDocument> documents = askedOf(latest, guest);
-        Set<UUID> deferred = deferredReconsents(documents, current).keySet();
+        Set<UUID> deferred = deferredReconsents(documents, current, deferUntil).keySet();
         return ConsentEntry.evaluate(
                         documents.stream().filter(document -> !deferred.contains(document.id())).toList(),
                         events(current))
@@ -107,12 +120,13 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
      * <p>게스트의 현황에는 필수 문서만 있다. 웹은 이 목록의 {@code privacy} 행의 결정 하나로 계측을 켠다 —
      * 그 값은 <b>현재 판</b>에 대한 결정이다.
      *
-     * <p>재동의를 미룬 종류는 새 판 대신 그 회원이 결정한 옛 판을 본문까지 올린다. 그 판만 따로 읽는다.
+     * <p>묻기 시작한 시각 전에는 재동의를 미룬 종류에 새 판 대신 그 회원이 결정한 옛 판을 본문까지 올린다. 그 판만
+     * 따로 읽는다. 묻기 시작하면 새 판이 미결정으로 올라, 막는 시각 전이라 게이트가 통과시켜도 앱이 결정을 묻는다.
      */
     public ConsentEntry entryFor(UUID userId, boolean guest) {
         List<ConsentDocument> documents = askedOf(consents.listLatestDocuments(), guest);
         List<CurrentConsent> current = consents.currentConsentsOf(userId);
-        Map<UUID, UUID> deferred = deferredReconsents(documents, current);
+        Map<UUID, UUID> deferred = deferredReconsents(documents, current, this::askingFrom);
         return ConsentEntry.evaluate(
                 documents.stream()
                         .map(document -> deferred.containsKey(document.id())
@@ -131,19 +145,21 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
     }
 
     /**
-     * 재동의 시작 시각({@code reconsentFrom}) 전에는, 그 종류에 이미 동의(결정)한 회원에게 새 판 대신
-     * <b>그 회원이 결정한 가장 최근 판</b>을 현황에 올린다 — 재동의를 묻지 않고 동의 상태 화면에도 옛 판의
-     * 결정이 그대로 보인다. 그 종류에 결정이 없는 사람(새 가입 전 등)과 새 판에 이미 결정한 사람은 그대로다.
-     * 시각이 지나면 이 치환이 저절로 사라져 기존 흐름대로 재동의가 뜬다.
+     * {@code deferUntil} 이 정한 시각 전에는, 그 종류에 이미 동의(결정)한 회원에게 새 판 대신 <b>그 회원이 결정한
+     * 가장 최근 판</b>으로 판정한다. 묻는 쪽(현황·{@code /pending}·로그인)은 {@link #askingFrom}을, 게이트는
+     * {@link #gatingFrom}을 넘긴다 — 그래서 그 사이에는 결정을 묻되 막지 않는다. 그 종류에 결정이 없는 사람(새 가입 전
+     * 등)과 새 판에 이미 결정한 사람은 그대로다. 시각이 지나면 이 치환이 저절로 사라진다.
      *
      * @return 미룬 현재 판의 id → 그 회원이 결정한 가장 최근 판의 id
      */
-    private Map<UUID, UUID> deferredReconsents(List<ConsentDocument> documents, List<CurrentConsent> current) {
+    private Map<UUID, UUID> deferredReconsents(
+            List<ConsentDocument> documents,
+            List<CurrentConsent> current,
+            Function<ConsentDocument, Instant> deferUntil) {
         Instant now = clock.instant();
         Map<UUID, UUID> deferred = new HashMap<>();
         for (ConsentDocument document : documents) {
-            Instant from = schedule.reconsentFrom(document.type(), document.version());
-            if (from == null || !now.isBefore(from)
+            if (!now.isBefore(deferUntil.apply(document))
                     || current.stream().anyMatch(consent -> consent.event().documentId().equals(document.id()))) {
                 continue;
             }
@@ -163,14 +179,26 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
         return deferred;
     }
 
+    /** 기존 회원에게 새 판을 묻기 시작하는 시각. manifest 의 {@code reconsentFrom}, 없으면 발행 시각이다. */
+    private Instant askingFrom(ConsentDocument document) {
+        Instant from = schedule.reconsentFrom(document.type(), document.version());
+        return from != null ? from : document.publishedAt();
+    }
+
+    /** 게이트가 새 판으로 막기 시작하는 시각. 묻기 시작한 뒤 {@link #GATE_AFTER_ASKING} 이다. */
+    private Instant gatingFrom(ConsentDocument document) {
+        return askingFrom(document).plus(GATE_AFTER_ASKING);
+    }
+
+    /** 게이트는 막기 시작하는 시각까지 옛 판으로 판정한다. */
     @Override
     public List<Document> undecidedFor(UUID userId) {
-        return gateDocuments(pendingDocuments(userId));
+        return gateDocuments(undecided(userId, false, type -> true, this::gatingFrom));
     }
 
     @Override
     public List<Document> undecidedAmong(UUID userId, Set<String> documentTypes) {
-        return gateDocuments(undecided(userId, false, documentTypes::contains));
+        return gateDocuments(undecided(userId, false, documentTypes::contains, this::gatingFrom));
     }
 
     private static List<Document> gateDocuments(List<ConsentDocument> documents) {
