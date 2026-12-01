@@ -112,7 +112,7 @@ class AccountNotificationIT {
     void accountNotification_analysisDoneToggleFiltersTheTargets() throws Exception {
         register(bearer, "ExponentPushToken[phone]");
         register(bearer, "ExponentPushToken[tablet]");
-        UUID session = practice(member);
+        UUID session = practiceRound(member);
         assertThat(tokens.analysisDoneTargets(session))
                 .as("폰 두 대에 로그인했으면 둘 다 받는다")
                 .extracting(PushTarget::token)
@@ -323,20 +323,6 @@ class AccountNotificationIT {
                 UUID.randomUUID(), id, "g-" + id);
         AccountFixtures.passGate(jdbc, id);
         return id;
-    }
-
-    private UUID practice(UUID owner) {
-        UUID upload = UUID.randomUUID();
-        UUID session = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at,finalized_at)
-                VALUES (?,?,'finalized','s3',?,'video/mp4',100,now() + interval '1 hour',now())
-                """, upload, owner, "videos/" + upload + ".mp4");
-        jdbc.update("""
-                INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,blockage_kind,sub_branch,goal)
-                VALUES (?,?,?,'analyzing','상황','인물','분석','캐릭터 분석','목표')
-                """, session, owner, upload);
-        return session;
     }
 
     private UUID practiceRound(UUID owner) {

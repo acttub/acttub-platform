@@ -62,8 +62,8 @@ class ConversationRepositoryIT {
     private static final String CONVERSATION_LOCK = "select coach_conversations for update";
     private static final String MESSAGES = "select coach_messages";
     // 코치가 답을 만들 때 읽는 다른 기능의 것(배우 기억·지난 노트·프로필). 코치 저장소의 문장이 아니다.
-    private static final String MEMORY = "select actor_memories,actor_memory_entries";
-    private static final String PRIOR_NOTES = "select coach_conversations,coach_notes,practice_reports,practice_sessions,practices";
+    private static final String MEMORY = "select actor_memories";
+    private static final String PRIOR_NOTES = "select coach_conversations,coach_notes,jsonb_array_elements,practices";
     private static final String PROFILE = "select user_identities,user_profile_directions,user_profiles,users";
 
     @Autowired

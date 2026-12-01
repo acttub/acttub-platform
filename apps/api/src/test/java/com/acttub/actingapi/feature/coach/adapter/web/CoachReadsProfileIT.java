@@ -410,21 +410,16 @@ class CoachReadsProfileIT {
     }
 
     @Test
-    @DisplayName("practice.resume: 대화가 여럿이던 옛 연습에서 옛 표에 남은 노트도 다음 회차의 참고 맥락에 남는다")
+    @DisplayName("practice.resume: 대화가 여럿이던 옛 연습에서 앞선 대화에 남은 노트도 다음 회차의 참고 맥락에 남는다")
     void practiceResume_keepsAnOlderNoteWhenTheLatestMigratedConversationHasNone() throws Exception {
-        UUID previous = fixtures.insertPractice(user).id();
-        UUID summary = fixtures.insertSummary(previous);
-        var stamp = CoachStorageFixtures.NOW.atOffset(java.time.ZoneOffset.UTC);
-        UUID early = UUID.randomUUID();
-        fixtures.insertCoachSession(early, previous, summary, "closed", stamp, List.of());
-        UUID handoff = fixtures.insertHandoff(early, previous, stamp);
-        jdbc.update("""
-                INSERT INTO practice_reports(id,practice_session_id,report_type,report_json,source_handoff_id)
-                VALUES (?,?,'analysis',CAST(? AS jsonb),?)
-                """, UUID.randomUUID(), previous, REPORT_BODY, handoff);
-        fixtures.insertCoachSession(UUID.randomUUID(), previous, summary, "closed", stamp.plusMinutes(1), List.of());
-        com.acttub.actingapi.support.MovedLegacyPractice.move(jdbc, previous);
-        com.acttub.actingapi.support.MovedLegacyPractice.moveLatestConversation(jdbc, previous);
+        UUID previous = com.acttub.actingapi.support.MovedLegacyPractice.practice(jdbc, user, "videos/previous.mp4");
+        com.acttub.actingapi.support.MovedLegacyPractice.earlierConversation(jdbc, previous, """
+                {"id":"%s","summary_id":null,"status":"closed","close_reason":null,"state_revision":0,
+                 "created_at":"2026-08-15T00:00:00+00:00","messages":[],
+                 "note":{"id":"%s","report_type":"analysis","source_revision":0,"created_at":"2026-08-15T00:10:00+00:00",
+                         "report":%s}}
+                """.formatted(UUID.randomUUID(), UUID.randomUUID(), REPORT_BODY));
+        com.acttub.actingapi.support.MovedLegacyPractice.latestConversation(jdbc, previous, "2026-08-15 00:20:00+00");
         JsonNode visibleNote = successful(get("/v2/practices/{id}/note", previous).header("Authorization", bearer()));
         assertThat(LenientJson.asText(visibleNote.at("/report/title"))).isEqualTo("생성된 리포트");
         UUID current = analyzedPractice();

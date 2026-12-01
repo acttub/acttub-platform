@@ -1,0 +1,877 @@
+{
+  "http" : {
+    "practice 20000000-0000-0000-0000-000000000001" : {
+      "status" : 200,
+      "previous_conversations" : [ {
+        "id" : "30000000-0000-0000-0000-000000000012",
+        "status" : "closed",
+        "created_at" : "2026-08-10T02:00:00.000000Z"
+      }, {
+        "id" : "30000000-0000-0000-0000-000000000011",
+        "status" : "closed",
+        "created_at" : "2026-08-10T01:10:00.000000Z"
+      } ]
+    },
+    "practice 20000000-0000-0000-0000-000000000002" : {
+      "status" : 200,
+      "previous_conversations" : [ {
+        "id" : "30000000-0000-0000-0000-000000000021",
+        "status" : "closed",
+        "created_at" : "2026-08-20T01:10:00.000000Z"
+      } ]
+    },
+    "practice 20000000-0000-0000-0000-000000000003" : {
+      "status" : 200,
+      "previous_conversations" : [ ]
+    },
+    "practice 20000000-0000-0000-0000-00000000000a" : {
+      "status" : 404
+    },
+    "conversation 30000000-0000-0000-0000-000000000011" : {
+      "status" : 200,
+      "body" : {
+        "id" : "30000000-0000-0000-0000-000000000011",
+        "practice_id" : "20000000-0000-0000-0000-000000000001",
+        "status" : "closed",
+        "close_reason" : "gap_stated",
+        "revision" : 2,
+        "coach_reply_count" : 1,
+        "reply_limit" : 24,
+        "messages" : [ {
+          "turn_index" : 0,
+          "role" : "coach",
+          "text" : "첫 질문",
+          "created_at" : "2026-08-10T01:11:00.000000Z"
+        }, {
+          "turn_index" : 1,
+          "role" : "actor",
+          "text" : "첫 대답",
+          "created_at" : "2026-08-10T01:12:00.000000Z"
+        } ],
+        "created_at" : "2026-08-10T01:10:00.000000Z",
+        "purpose" : null,
+        "answer_examples" : [ ]
+      }
+    },
+    "conversation 30000000-0000-0000-0000-000000000012" : {
+      "status" : 200,
+      "body" : {
+        "id" : "30000000-0000-0000-0000-000000000012",
+        "practice_id" : "20000000-0000-0000-0000-000000000001",
+        "status" : "closed",
+        "close_reason" : null,
+        "revision" : 4,
+        "coach_reply_count" : 1,
+        "reply_limit" : 24,
+        "messages" : [ {
+          "turn_index" : 0,
+          "role" : "coach",
+          "text" : "둘째 질문",
+          "created_at" : "2026-08-10T02:01:00.000000Z"
+        } ],
+        "created_at" : "2026-08-10T02:00:00.000000Z",
+        "purpose" : null,
+        "answer_examples" : [ ]
+      }
+    },
+    "conversation 30000000-0000-0000-0000-000000000013" : {
+      "status" : 200,
+      "body" : {
+        "id" : "30000000-0000-0000-0000-000000000013",
+        "practice_id" : "20000000-0000-0000-0000-000000000001",
+        "status" : "closed",
+        "close_reason" : "user_ended",
+        "revision" : 3,
+        "coach_reply_count" : 1,
+        "reply_limit" : 24,
+        "messages" : [ {
+          "turn_index" : 0,
+          "role" : "coach",
+          "text" : "셋째 질문",
+          "created_at" : "2026-08-10T03:01:00.000000Z"
+        }, {
+          "turn_index" : 1,
+          "role" : "actor",
+          "text" : "셋째 대답",
+          "created_at" : "2026-08-10T03:02:00.000000Z"
+        } ],
+        "created_at" : "2026-08-10T03:00:00.000000Z",
+        "purpose" : null,
+        "answer_examples" : [ ]
+      }
+    },
+    "conversation 30000000-0000-0000-0000-000000000021" : {
+      "status" : 200,
+      "body" : {
+        "id" : "30000000-0000-0000-0000-000000000021",
+        "practice_id" : "20000000-0000-0000-0000-000000000002",
+        "status" : "closed",
+        "close_reason" : "turn_budget",
+        "revision" : 1,
+        "coach_reply_count" : 1,
+        "reply_limit" : 24,
+        "messages" : [ {
+          "turn_index" : 0,
+          "role" : "coach",
+          "text" : "앞선 질문",
+          "created_at" : "2026-08-20T01:11:00.000000Z"
+        } ],
+        "created_at" : "2026-08-20T01:10:00.000000Z",
+        "purpose" : null,
+        "answer_examples" : [ ]
+      }
+    },
+    "conversation 30000000-0000-0000-0000-000000000022" : {
+      "status" : 200,
+      "body" : {
+        "id" : "30000000-0000-0000-0000-000000000022",
+        "practice_id" : "20000000-0000-0000-0000-000000000002",
+        "status" : "closed",
+        "close_reason" : "user_ended",
+        "revision" : 2,
+        "coach_reply_count" : 1,
+        "reply_limit" : 24,
+        "messages" : [ {
+          "turn_index" : 0,
+          "role" : "coach",
+          "text" : "나중 질문",
+          "created_at" : "2026-08-20T02:01:00.000000Z"
+        }, {
+          "turn_index" : 1,
+          "role" : "actor",
+          "text" : "나중 대답",
+          "created_at" : "2026-08-20T02:02:00.000000Z"
+        } ],
+        "created_at" : "2026-08-20T02:00:00.000000Z",
+        "purpose" : null,
+        "answer_examples" : [ ]
+      }
+    },
+    "conversation 30000000-0000-0000-0000-0000000000a1" : {
+      "status" : 404,
+      "body" : {
+        "detail" : "conversation_not_found"
+      }
+    },
+    "note 20000000-0000-0000-0000-000000000001" : {
+      "status" : 200,
+      "body" : {
+        "id" : "70000000-0000-0000-0000-000000000013",
+        "conversation_id" : "30000000-0000-0000-0000-000000000012",
+        "format" : "v2",
+        "kind" : "action",
+        "title" : "새 형식 노트",
+        "summary_quotes" : [ ],
+        "next_take" : null,
+        "actor_words" : [ ],
+        "corrections" : [ ],
+        "tags" : [ ],
+        "fallback" : false,
+        "source_revision" : 5,
+        "report" : {
+          "schema_version" : "acttub.public_practice_note.v1",
+          "report_type" : "practice_note",
+          "title" : "새 형식 노트",
+          "note_id" : null,
+          "revision" : null,
+          "mode" : "action",
+          "end_reason" : null,
+          "record_ref" : null,
+          "lifecycle" : null,
+          "summary" : "",
+          "reading" : "",
+          "direction" : {
+            "text" : "",
+            "origin" : ""
+          },
+          "focus" : {
+            "label" : "손끝의 긴장",
+            "start_ms" : null,
+            "end_ms" : null,
+            "quote" : null
+          },
+          "practice" : {
+            "proposal_id" : "p1",
+            "selection" : "selected",
+            "instruction" : "손을 쥐고 다시",
+            "comparison" : "",
+            "keep" : ""
+          },
+          "attempts" : [ {
+            "attempt_id" : "",
+            "proposal_id" : "p1",
+            "execution" : "not_tried",
+            "instruction" : "",
+            "result" : {
+              "direction" : "",
+              "statement" : "",
+              "basis" : "actor_report"
+            }
+          } ],
+          "open_points" : [ ],
+          "evidence" : [ ]
+        },
+        "created_at" : "2026-08-10T02:20:00.000000Z",
+        "my_rating" : null,
+        "line_notes" : [ ]
+      }
+    },
+    "note 20000000-0000-0000-0000-000000000002" : {
+      "status" : 200,
+      "body" : {
+        "id" : "70000000-0000-0000-0000-000000000022",
+        "conversation_id" : "30000000-0000-0000-0000-000000000022",
+        "format" : "legacy",
+        "kind" : "analysis",
+        "title" : "옮긴 노트",
+        "summary_quotes" : [ ],
+        "next_take" : null,
+        "actor_words" : [ ],
+        "corrections" : [ ],
+        "tags" : [ ],
+        "fallback" : false,
+        "source_revision" : 2,
+        "report" : {
+          "title" : "옮긴 노트",
+          "next_take" : {
+            "tested" : true,
+            "direction" : "이미 해 봄"
+          }
+        },
+        "created_at" : "2026-08-20T02:10:00.000000Z",
+        "my_rating" : null,
+        "line_notes" : [ ]
+      }
+    },
+    "note 20000000-0000-0000-0000-000000000003" : {
+      "status" : 404,
+      "body" : {
+        "detail" : "note_not_found"
+      }
+    },
+    "note 20000000-0000-0000-0000-00000000000a" : {
+      "status" : 404,
+      "body" : {
+        "detail" : "note_not_found"
+      }
+    },
+    "practice days" : {
+      "status" : 200,
+      "body" : {
+        "days" : [ "2026-08-10", "2026-08-20" ]
+      }
+    },
+    "memory" : {
+      "status" : 200,
+      "body" : {
+        "items" : [ {
+          "field" : "goal",
+          "value" : "장면 목표(옛)",
+          "written_by_actor" : false,
+          "source_practice_id" : null,
+          "updated_at" : "2026-08-11T00:00:00.000000Z"
+        }, {
+          "field" : "blockage",
+          "value" : "새 막힘",
+          "written_by_actor" : false,
+          "source_practice_id" : null,
+          "updated_at" : "2026-09-02T00:00:00.000000Z"
+        }, {
+          "field" : "speech_self",
+          "value" : "말이 빨라진다고 느낀다",
+          "written_by_actor" : true,
+          "source_practice_id" : null,
+          "updated_at" : "2026-08-12T00:00:00.000000Z"
+        } ]
+      }
+    }
+  },
+  "ports" : {
+    "coach prior context of the third round" : {
+      "memory" : {
+        "blockage" : "새 막힘",
+        "speech_self" : "말이 빨라진다고 느낀다"
+      },
+      "earlierConversation" : "코치: 나중 질문\n배우: 나중 대답",
+      "fromSamePractice" : false,
+      "pendingTakes" : [ ],
+      "sceneHistory" : [ "1차: 손끝의 긴장 — 제안: 손을 쥐고 다시", "2차(8/20): 옮긴 노트" ],
+      "empty" : false
+    },
+    "memory for the third round" : {
+      "blockage" : "새 막힘",
+      "speech_self" : "말이 빨라진다고 느낀다"
+    },
+    "memory without a round" : {
+      "blockage" : "새 막힘",
+      "speech_self" : "말이 빨라진다고 느낀다"
+    },
+    "member has memory" : true,
+    "other has memory" : false,
+    "idle guests" : [ "10000000-0000-0000-0000-000000000003" ],
+    "analysis done targets" : [ {
+      "token" : "ExponentPushToken[legacy-member]",
+      "locale" : "ko"
+    } ],
+    "admin sessions" : [ {
+      "coachSessionId" : "30000000-0000-0000-0000-000000000022",
+      "createdAt" : "2026-08-20T02:00:00Z",
+      "status" : "closed",
+      "closeReason" : "user_ended",
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "나중 질문"
+      }, {
+        "turn_index" : 1,
+        "role" : "actor",
+        "text" : "나중 대답"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000002.mp4",
+      "coachFlow" : null
+    }, {
+      "coachSessionId" : "30000000-0000-0000-0000-000000000021",
+      "createdAt" : "2026-08-20T01:10:00Z",
+      "status" : "closed",
+      "closeReason" : "turn_budget",
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "앞선 질문"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000002.mp4",
+      "coachFlow" : null
+    }, {
+      "coachSessionId" : "30000000-0000-0000-0000-0000000000a2",
+      "createdAt" : "2026-08-15T02:00:00Z",
+      "status" : "closed",
+      "closeReason" : "exhausted",
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "남의 나중 질문"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-00000000000a.mp4",
+      "coachFlow" : null
+    }, {
+      "coachSessionId" : "30000000-0000-0000-0000-0000000000a1",
+      "createdAt" : "2026-08-15T01:10:00Z",
+      "status" : "closed",
+      "closeReason" : "limit",
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "남의 질문"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-00000000000a.mp4",
+      "coachFlow" : null
+    }, {
+      "coachSessionId" : "30000000-0000-0000-0000-000000000013",
+      "createdAt" : "2026-08-10T03:00:00Z",
+      "status" : "closed",
+      "closeReason" : "user_ended",
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "셋째 질문"
+      }, {
+        "turn_index" : 1,
+        "role" : "actor",
+        "text" : "셋째 대답"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000001.mp4",
+      "coachFlow" : null
+    }, {
+      "coachSessionId" : "30000000-0000-0000-0000-000000000012",
+      "createdAt" : "2026-08-10T02:00:00Z",
+      "status" : "open",
+      "closeReason" : null,
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "둘째 질문"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000001.mp4",
+      "coachFlow" : null
+    }, {
+      "coachSessionId" : "30000000-0000-0000-0000-000000000011",
+      "createdAt" : "2026-08-10T01:10:00Z",
+      "status" : "closed",
+      "closeReason" : "gap_stated",
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "첫 질문"
+      }, {
+        "turn_index" : 1,
+        "role" : "actor",
+        "text" : "첫 대답"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000001.mp4",
+      "coachFlow" : null
+    } ],
+    "admin sessions by id" : [ {
+      "coachSessionId" : "30000000-0000-0000-0000-000000000022",
+      "createdAt" : "2026-08-20T02:00:00Z",
+      "status" : "closed",
+      "closeReason" : "user_ended",
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "나중 질문"
+      }, {
+        "turn_index" : 1,
+        "role" : "actor",
+        "text" : "나중 대답"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000002.mp4",
+      "coachFlow" : null
+    }, {
+      "coachSessionId" : "30000000-0000-0000-0000-000000000011",
+      "createdAt" : "2026-08-10T01:10:00Z",
+      "status" : "closed",
+      "closeReason" : "gap_stated",
+      "situation" : "과거 상황",
+      "characterContext" : "과거 인물",
+      "goal" : "과거 목표",
+      "turns" : [ {
+        "turn_index" : 0,
+        "role" : "ai",
+        "text" : "첫 질문"
+      }, {
+        "turn_index" : 1,
+        "role" : "actor",
+        "text" : "첫 대답"
+      } ],
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000001.mp4",
+      "coachFlow" : null
+    } ],
+    "admin advisor sessions" : [ {
+      "session" : {
+        "coach_session_id" : "30000000-0000-0000-0000-000000000022",
+        "created_at" : "2026-08-20T02:00:00Z",
+        "actor" : "0deef49b",
+        "advisor_hash" : "b4ffbd549ab24f274634671d143e4bb509f77670e82a6abe3bcd0f3b40232a9c",
+        "persona" : null,
+        "status" : "closed",
+        "close_reason" : "user_ended",
+        "situation" : "과거 상황",
+        "character_context" : "과거 인물",
+        "goal" : "과거 목표",
+        "turns" : [ {
+          "turn_index" : 0,
+          "role" : "ai",
+          "text" : "나중 질문"
+        }, {
+          "turn_index" : 1,
+          "role" : "actor",
+          "text" : "나중 대답"
+        } ],
+        "video_url" : null,
+        "coach_flow" : null
+      },
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000002.mp4"
+    }, {
+      "session" : {
+        "coach_session_id" : "30000000-0000-0000-0000-000000000021",
+        "created_at" : "2026-08-20T01:10:00Z",
+        "actor" : "0deef49b",
+        "advisor_hash" : "b4ffbd549ab24f274634671d143e4bb509f77670e82a6abe3bcd0f3b40232a9c",
+        "persona" : null,
+        "status" : "closed",
+        "close_reason" : "turn_budget",
+        "situation" : "과거 상황",
+        "character_context" : "과거 인물",
+        "goal" : "과거 목표",
+        "turns" : [ {
+          "turn_index" : 0,
+          "role" : "ai",
+          "text" : "앞선 질문"
+        } ],
+        "video_url" : null,
+        "coach_flow" : null
+      },
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000002.mp4"
+    }, {
+      "session" : {
+        "coach_session_id" : "30000000-0000-0000-0000-000000000013",
+        "created_at" : "2026-08-10T03:00:00Z",
+        "actor" : "0deef49b",
+        "advisor_hash" : "b4ffbd549ab24f274634671d143e4bb509f77670e82a6abe3bcd0f3b40232a9c",
+        "persona" : null,
+        "status" : "closed",
+        "close_reason" : "user_ended",
+        "situation" : "과거 상황",
+        "character_context" : "과거 인물",
+        "goal" : "과거 목표",
+        "turns" : [ {
+          "turn_index" : 0,
+          "role" : "ai",
+          "text" : "셋째 질문"
+        }, {
+          "turn_index" : 1,
+          "role" : "actor",
+          "text" : "셋째 대답"
+        } ],
+        "video_url" : null,
+        "coach_flow" : null
+      },
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000001.mp4"
+    }, {
+      "session" : {
+        "coach_session_id" : "30000000-0000-0000-0000-000000000012",
+        "created_at" : "2026-08-10T02:00:00Z",
+        "actor" : "0deef49b",
+        "advisor_hash" : "b4ffbd549ab24f274634671d143e4bb509f77670e82a6abe3bcd0f3b40232a9c",
+        "persona" : null,
+        "status" : "open",
+        "close_reason" : null,
+        "situation" : "과거 상황",
+        "character_context" : "과거 인물",
+        "goal" : "과거 목표",
+        "turns" : [ {
+          "turn_index" : 0,
+          "role" : "ai",
+          "text" : "둘째 질문"
+        } ],
+        "video_url" : null,
+        "coach_flow" : null
+      },
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000001.mp4"
+    }, {
+      "session" : {
+        "coach_session_id" : "30000000-0000-0000-0000-000000000011",
+        "created_at" : "2026-08-10T01:10:00Z",
+        "actor" : "0deef49b",
+        "advisor_hash" : "b4ffbd549ab24f274634671d143e4bb509f77670e82a6abe3bcd0f3b40232a9c",
+        "persona" : null,
+        "status" : "closed",
+        "close_reason" : "gap_stated",
+        "situation" : "과거 상황",
+        "character_context" : "과거 인물",
+        "goal" : "과거 목표",
+        "turns" : [ {
+          "turn_index" : 0,
+          "role" : "ai",
+          "text" : "첫 질문"
+        }, {
+          "turn_index" : 1,
+          "role" : "actor",
+          "text" : "첫 대답"
+        } ],
+        "video_url" : null,
+        "coach_flow" : null
+      },
+      "objectKey" : "legacy/20000000-0000-0000-0000-000000000001.mp4"
+    } ],
+    "admin upload-only video of a legacy practice" : "(없음)",
+    "ops core" : {
+      "metrics" : [ {
+        "label" : "가입자",
+        "h24" : 0,
+        "h24_real" : 0,
+        "d7" : 0,
+        "d7_real" : 0,
+        "total" : 3,
+        "total_real" : 3
+      }, {
+        "label" : "연습 세션",
+        "h24" : 0,
+        "h24_real" : 0,
+        "d7" : 0,
+        "d7_real" : 0,
+        "total" : 5,
+        "total_real" : 5
+      }, {
+        "label" : "코치 대화",
+        "h24" : 0,
+        "h24_real" : 0,
+        "d7" : 0,
+        "d7_real" : 0,
+        "total" : 7,
+        "total_real" : 7
+      }, {
+        "label" : "코치 발화",
+        "h24" : 0,
+        "h24_real" : 0,
+        "d7" : 0,
+        "d7_real" : 0,
+        "total" : 10,
+        "total_real" : 10
+      }, {
+        "label" : "분석 요약",
+        "h24" : 0,
+        "h24_real" : 0,
+        "d7" : 0,
+        "d7_real" : 0,
+        "total" : 1,
+        "total_real" : 1
+      } ],
+      "funnels" : {
+        "all" : [ {
+          "step" : "가입",
+          "users" : 3,
+          "users_real" : 3
+        }, {
+          "step" : "업로드 확정",
+          "users" : 3,
+          "users_real" : 3
+        }, {
+          "step" : "연습 세션",
+          "users" : 3,
+          "users_real" : 3
+        }, {
+          "step" : "분석 완료",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "코치 대화",
+          "users" : 2,
+          "users_real" : 2
+        }, {
+          "step" : "대화 마무리",
+          "users" : 2,
+          "users_real" : 2
+        }, {
+          "step" : "놓친 생각 말함",
+          "users" : 1,
+          "users_real" : 1
+        } ],
+        "d7" : [ {
+          "step" : "가입",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "업로드 확정",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "연습 세션",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "분석 완료",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "코치 대화",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "대화 마무리",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "놓친 생각 말함",
+          "users" : 0,
+          "users_real" : 0
+        } ],
+        "h24" : [ {
+          "step" : "가입",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "업로드 확정",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "연습 세션",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "분석 완료",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "코치 대화",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "대화 마무리",
+          "users" : 0,
+          "users_real" : 0
+        }, {
+          "step" : "놓친 생각 말함",
+          "users" : 0,
+          "users_real" : 0
+        } ]
+      },
+      "gap_stated" : {
+        "h24" : 0,
+        "d7" : 0,
+        "all" : 1
+      },
+      "close_reasons" : [ {
+        "reason" : "user_ended",
+        "count" : 2
+      }, {
+        "reason" : "gap_stated",
+        "count" : 1
+      }, {
+        "reason" : "exhausted",
+        "count" : 1
+      } ],
+      "turns" : {
+        "sessions" : 7,
+        "avg" : 1.4,
+        "max" : 2,
+        "deep" : 0
+      },
+      "returning" : {
+        "with_session" : 3,
+        "twice" : 1,
+        "thrice" : 1
+      },
+      "session_actors" : [ {
+        "coach_session_id" : "30000000-0000-0000-0000-000000000022",
+        "actor" : "배우 0deef49b",
+        "nth" : 3,
+        "total" : 3,
+        "device" : "기기 미상",
+        "signup_hour" : "2026-07-25T10:00:00+09:00"
+      }, {
+        "coach_session_id" : "30000000-0000-0000-0000-0000000000a2",
+        "actor" : "배우 164a4e79",
+        "nth" : 1,
+        "total" : 1,
+        "device" : "기기 미상",
+        "signup_hour" : "2026-07-26T10:00:00+09:00"
+      }, {
+        "coach_session_id" : "30000000-0000-0000-0000-000000000013",
+        "actor" : "배우 0deef49b",
+        "nth" : 2,
+        "total" : 3,
+        "device" : "기기 미상",
+        "signup_hour" : "2026-07-25T10:00:00+09:00"
+      }, {
+        "coach_session_id" : "30000000-0000-0000-0000-000000000011",
+        "actor" : "배우 0deef49b",
+        "nth" : 1,
+        "total" : 3,
+        "device" : "기기 미상",
+        "signup_hour" : "2026-07-25T10:00:00+09:00"
+      } ],
+      "sessions" : [ {
+        "practice_session_id" : "20000000-0000-0000-0000-000000000003",
+        "created_at" : "2026-09-01T10:00:00+09:00",
+        "actor" : "배우 0deef49b",
+        "nth" : 3,
+        "total" : 3,
+        "is_team" : false,
+        "platform" : "웹",
+        "device" : "기록 없음",
+        "signup_at" : "2026-07-25T10:00:00+09:00",
+        "status" : "conversing",
+        "blockage_kind" : "표현",
+        "continued" : true,
+        "has_summary" : false,
+        "coach_session_id" : null,
+        "coach_status" : null,
+        "close_reason" : null,
+        "turns_actor" : 0,
+        "turns_ai" : 0
+      }, {
+        "practice_session_id" : "20000000-0000-0000-0000-000000000002",
+        "created_at" : "2026-08-20T10:00:00+09:00",
+        "actor" : "배우 0deef49b",
+        "nth" : 2,
+        "total" : 3,
+        "is_team" : false,
+        "platform" : "웹",
+        "device" : "기록 없음",
+        "signup_at" : "2026-07-25T10:00:00+09:00",
+        "status" : "closed",
+        "blockage_kind" : "분석",
+        "continued" : true,
+        "has_summary" : false,
+        "coach_session_id" : "30000000-0000-0000-0000-000000000022",
+        "coach_status" : "closed",
+        "close_reason" : "user_ended",
+        "turns_actor" : 1,
+        "turns_ai" : 1
+      }, {
+        "practice_session_id" : "20000000-0000-0000-0000-00000000000a",
+        "created_at" : "2026-08-15T10:00:00+09:00",
+        "actor" : "배우 164a4e79",
+        "nth" : 1,
+        "total" : 1,
+        "is_team" : false,
+        "platform" : "웹",
+        "device" : "기록 없음",
+        "signup_at" : "2026-07-26T10:00:00+09:00",
+        "status" : "closed",
+        "blockage_kind" : "분석",
+        "continued" : false,
+        "has_summary" : false,
+        "coach_session_id" : "30000000-0000-0000-0000-0000000000a2",
+        "coach_status" : "closed",
+        "close_reason" : "exhausted",
+        "turns_actor" : 0,
+        "turns_ai" : 1
+      }, {
+        "practice_session_id" : "20000000-0000-0000-0000-000000000001",
+        "created_at" : "2026-08-10T10:00:00+09:00",
+        "actor" : "배우 0deef49b",
+        "nth" : 1,
+        "total" : 3,
+        "is_team" : false,
+        "platform" : "웹",
+        "device" : "기록 없음",
+        "signup_at" : "2026-07-25T10:00:00+09:00",
+        "status" : "closed",
+        "blockage_kind" : "분석",
+        "continued" : false,
+        "has_summary" : true,
+        "coach_session_id" : "30000000-0000-0000-0000-000000000013",
+        "coach_status" : "closed",
+        "close_reason" : "user_ended",
+        "turns_actor" : 1,
+        "turns_ai" : 1
+      }, {
+        "practice_session_id" : "20000000-0000-0000-0000-00000000000b",
+        "created_at" : "2026-08-02T10:05:00+09:00",
+        "actor" : "배우 855e0fda",
+        "nth" : 1,
+        "total" : 1,
+        "is_team" : false,
+        "platform" : "웹",
+        "device" : "기록 없음",
+        "signup_at" : "2026-08-01T10:00:00+09:00",
+        "status" : "closed",
+        "blockage_kind" : "분석",
+        "continued" : false,
+        "has_summary" : false,
+        "coach_session_id" : null,
+        "coach_status" : null,
+        "close_reason" : null,
+        "turns_actor" : 0,
+        "turns_ai" : 0
+      } ],
+      "upload_only_rows" : [ ]
+    }
+  }
+}

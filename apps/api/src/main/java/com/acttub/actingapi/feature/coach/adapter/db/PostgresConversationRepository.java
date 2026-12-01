@@ -347,7 +347,8 @@ class PostgresConversationRepository implements ConversationRepository {
 
     /**
      * 새 표에 노트가 없는 회차의 옛 노트를 <b>새 봉투에 담아</b> 낸다 (specs/practice 「0.1.0 스키마 전환」). 옛 자료를
-     * 옮길 때 노트는 새 표로 간 대화(가장 최근 하나)의 것만 따라갔고, 그보다 앞선 대화의 노트는 옛 표에 남았다.
+     * 옮길 때 노트는 새 표로 간 대화(가장 최근 하나)의 것만 따라갔고, 그보다 앞선 대화의 노트는 회차 행의 앞선 대화
+     * ({@code practices.previous_conversations}, V109)에 대화마다 가장 최근 것 하나가 있다. 그 가운데 가장 최근 것을 낸다.
      *
      * <p>기존 갈래는 {@code legacy} 형식에 옛 종류(analysis·expression)를 그대로 두고, 신형 노트만 {@code v2}
      * 다 — 이름만 바꾸지 않는다. 원문은 {@code report} 로 그대로 나가 옛 공개 필드를 읽던 화면이 그대로 쓴다.
@@ -355,14 +356,16 @@ class PostgresConversationRepository implements ConversationRepository {
      */
     private NoteView legacyNote(UUID userId, UUID practiceId) {
         List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT r.id,h.coach_session_id AS conversation_id,r.report_type,r.report_json::text AS report,
-                       COALESCE(h.state_revision,0) AS source_revision,r.created_at
-                FROM practice_reports r
-                JOIN coaching_handoffs h ON h.id=r.source_handoff_id
-                JOIN practice_sessions ps ON ps.id=r.practice_session_id
-                WHERE r.practice_session_id=:practiceId
-                  AND ps.user_id=:userId
-                ORDER BY r.created_at DESC,r.id DESC
+                SELECT CAST(e->'note'->>'id' AS uuid) AS id,CAST(e->>'id' AS uuid) AS conversation_id,
+                       e->'note'->>'report_type' AS report_type,CAST(e->'note'->'report' AS text) AS report,
+                       CAST(e->'note'->>'source_revision' AS bigint) AS source_revision,
+                       CAST(e->'note'->>'created_at' AS timestamptz) AS created_at
+                FROM practices p
+                CROSS JOIN LATERAL jsonb_array_elements(p.previous_conversations) e
+                WHERE p.id=:practiceId
+                  AND p.user_id=:userId
+                  AND jsonb_typeof(e->'note')='object'
+                ORDER BY created_at DESC,id DESC
                 LIMIT 1
                 """, Tuple.class)
                 .setParameter("practiceId", practiceId)
@@ -481,43 +484,45 @@ class PostgresConversationRepository implements ConversationRepository {
     }
 
     /**
-     * 옛 표에 남은 대화 (specs/practice 「0.1.0 스키마 전환」). <b>한 연습에 대화가 여럿인 옛 자료</b>의 "이전 대화" 가 이
-     * 경로로 열린다 — 최근 하나로 자르지 않는다(practice.coach).
+     * 옛 연습의 앞선 대화 ({@code practices.previous_conversations}, V109, specs/practice 「0.1.0 스키마 전환」). <b>한 연습에
+     * 대화가 여럿인 옛 자료</b>의 "이전 대화" 가 이 경로로 열린다 — 최근 하나로 자르지 않는다(practice.coach).
      *
-     * <p>종료 사유는 옛 어휘를 그대로 낸다. 새 표로 옮긴 대화는 새 어휘를 쓰지만, 여기서 읽는 것은 옛 표에
-     * 남은 행이고 그 행의 값을 고쳐 보이지 않는다. 다만 상태는 늘 closed 로 낸다 — 답·이어 하기는 새 표만 보므로
-     * 옛 표의 열린 대화에는 이어 말할 수 없다(practice README 「호환 읽기」).
+     * <p>종료 사유는 옛 어휘를 그대로 낸다. 새 표로 옮긴 대화는 새 어휘를 쓰지만, 앞선 대화는 옛 값 그대로 옮겼고
+     * 그 값을 고쳐 보이지 않는다. 다만 상태는 늘 closed 로 낸다 — 답·이어 하기는 대화 표만 보므로 앞선 대화에는
+     * 이어 말할 수 없다(practice README 「호환 읽기」).
      */
     private ConversationView legacyConversation(UUID userId, UUID conversationId) {
+        // 턴이 없는 대화도 한 줄은 나온다(LEFT JOIN). 그 줄의 턴 칸은 비어 있다.
         List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT cs.id,cs.practice_session_id,
-                       cs.close_reason::text AS close_reason,cs.state_revision,cs.created_at,ps.experience_version
-                FROM coach_sessions cs
-                JOIN practice_sessions ps ON ps.id=cs.practice_session_id
-                WHERE cs.id=:conversationId
-                  AND ps.user_id=:userId
+                SELECT CAST(e->>'id' AS uuid) AS id,p.id AS practice_id,e->>'close_reason' AS close_reason,
+                       CAST(e->>'state_revision' AS bigint) AS state_revision,
+                       CAST(e->>'created_at' AS timestamptz) AS created_at,p.experience_version,
+                       CAST(m->>'turn_index' AS integer) AS turn_index,m->>'role' AS role,m->>'text' AS text,
+                       CAST(m->>'created_at' AS timestamptz) AS turn_created_at
+                FROM practices p
+                CROSS JOIN LATERAL jsonb_array_elements(p.previous_conversations) e
+                LEFT JOIN LATERAL jsonb_array_elements(e->'messages') m ON true
+                WHERE p.user_id=:userId
+                  AND e->>'id'=:conversationId
+                ORDER BY turn_index
                 """, Tuple.class)
-                .setParameter("conversationId", conversationId)
+                .setParameter("conversationId", conversationId.toString())
                 .setParameter("userId", userId));
         if (rows.isEmpty()) {
             return null;
         }
         Tuple row = rows.getFirst();
-        List<Turn> turns = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT turn_index,role::text AS role,text,created_at FROM coach_turns
-                WHERE session_id=:conversationId
-                ORDER BY turn_index
-                """, Tuple.class)
-                .setParameter("conversationId", conversationId)).stream()
+        List<Turn> turns = rows.stream()
+                .filter(turn -> turn.get("turn_index") != null)
                 .map(turn -> new Turn(
                         turn.get("turn_index", Integer.class),
                         "ai".equals(turn.get("role", String.class)) ? "coach" : turn.get("role", String.class),
                         turn.get("text", String.class),
-                        turn.get("created_at", Instant.class)))
+                        turn.get("turn_created_at", Instant.class)))
                 .toList();
         return new ConversationView(
                 row.get("id", UUID.class),
-                row.get("practice_session_id", UUID.class),
+                row.get("practice_id", UUID.class),
                 "closed",
                 row.get("close_reason", String.class),
                 row.get("experience_version", String.class),

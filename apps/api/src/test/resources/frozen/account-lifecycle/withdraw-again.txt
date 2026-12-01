@@ -270,7 +270,6 @@ BEGIN
   delete practice_reminder_sends
   delete push_opens
   delete push_tokens
-  update practice_sessions
   update external_operations
   select users
 COMMIT

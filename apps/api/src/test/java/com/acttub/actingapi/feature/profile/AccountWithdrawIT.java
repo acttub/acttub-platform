@@ -437,8 +437,6 @@ class AccountWithdrawIT {
                 .containsEntry("status", "failed")
                 .containsEntry("error_code", "account_deactivated")
                 .containsEntry("lease_token", null);
-        assertThat(jdbc.queryForObject("SELECT status FROM practice_sessions WHERE id=?", String.class, session))
-                .isEqualTo("failed");
     }
 
     @Test

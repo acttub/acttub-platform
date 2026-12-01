@@ -73,26 +73,26 @@ public class PostgresMemoryRepository implements CoachMemory {
         List<Tuple> rounds = NativeTuples.list(entityManager.createNativeQuery("""
                 SELECT member.ordinal,member.created_at,c.id AS conversation_id,
                        CASE WHEN n.id IS NOT NULL THEN n.format
-                            WHEN old.id IS NOT NULL THEN
-                                CASE WHEN old.report_type='practice_note' THEN 'v2' ELSE 'legacy' END END AS format,
+                            WHEN old.note IS NOT NULL THEN
+                                CASE WHEN old.note->>'report_type'='practice_note' THEN 'v2' ELSE 'legacy' END END AS format,
                        CASE WHEN n.id IS NOT NULL THEN n.title
-                            WHEN old.report_type='practice_note' THEN old.report_json->'focus'->>'label'
-                            ELSE old.report_json->>'title' END AS title,
+                            WHEN old.note->>'report_type'='practice_note' THEN old.note->'report'->'focus'->>'label'
+                            ELSE old.note->'report'->>'title' END AS title,
                        CASE WHEN n.id IS NOT NULL THEN n.next_take
-                            ELSE old.report_json->'practice'->'instruction'->>'text' END AS next_take,
-                       CAST(CASE WHEN n.id IS NOT NULL THEN n.legacy_report ELSE old.report_json END AS text) AS report,
+                            ELSE old.note->'report'->'practice'->'instruction'->>'text' END AS next_take,
+                       CAST(CASE WHEN n.id IS NOT NULL THEN n.legacy_report ELSE old.note->'report' END AS text) AS report,
                        CAST(c.state AS text) AS state
                 FROM practices current
                 JOIN practices member ON member.root_id=current.root_id AND member.ordinal<current.ordinal
                 JOIN coach_conversations c ON c.practice_id=member.id AND c.status='closed'
                 LEFT JOIN coach_notes n ON n.conversation_id=c.id
-                -- 전환이 최신 대화만 옮겨도 앞선 대화의 노트는 옛 표에 보존되어 있다.
-                -- 새 노트가 없을 때만, 같은 소유자의 같은 회차 노트를 읽는다.
+                -- 전환이 최신 대화만 옮겨도 앞선 대화의 노트는 회차 행의 앞선 대화(V109)에 있다.
+                -- 새 노트가 없을 때만 그 가운데 가장 최근 것을 읽는다.
                 LEFT JOIN LATERAL (
-                    SELECT r.id,r.report_type,r.report_json FROM practice_reports r
-                    JOIN practice_sessions p ON p.id=r.practice_session_id
-                    WHERE p.id=member.id AND p.user_id=:userId AND n.id IS NULL
-                    ORDER BY r.created_at DESC,r.id DESC LIMIT 1
+                    SELECT e->'note' AS note FROM jsonb_array_elements(member.previous_conversations) e
+                    WHERE n.id IS NULL AND jsonb_typeof(e->'note')='object'
+                    ORDER BY CAST(e->'note'->>'created_at' AS timestamptz) DESC,CAST(e->'note'->>'id' AS uuid) DESC
+                    LIMIT 1
                 ) old ON true
                 WHERE current.id=:practiceId AND current.user_id=:userId AND member.user_id=:userId
                 ORDER BY member.ordinal
@@ -179,144 +179,6 @@ public class PostgresMemoryRepository implements CoachMemory {
     /** 발췌 한 턴의 길이 상한. 프롬프트 쪽 전체 상한(1,200자)을 발췌가 다 먹지 않게 한다. */
     private static final int EXCERPT_TURN_CHARS = 120;
 
-    /**
-     * 이어지는 연습의 지난 대화와, 거기서 아직 안 해본 것.
-     *
-     * <p><b>어디까지가 "지난" 인가</b> — 같은 연습을 다시 연 경우와, 끝난 연습에서 이어서
-     * 시작해 한 묶음이 된 경우 둘뿐이다. 그 밖의 연습은 장면도 인물도 다르므로 아무리
-     * 최근이어도 남이다(SOMA-525).
-     *
-     * <p>지난 대화는 요약 칸이 아니라 <b>저장된 턴에서 발췌</b>한다. 요약 칸
-     * ({@code conversation_summary})은 채우는 코드가 없어 늘 빈 값이었고, 그래서
-     * "같은 연습 다시 열기"가 사실상 빈 껍데기였다 — dev 실측으로 닫힌 대화 5건
-     * 전부 요약이 비어 있었다. 턴 원문은 이미 남아 있으므로 모델 호출 없이 진짜
-     * 재료를 쓸 수 있고, 요약과 달리 지어낼 여지도 없다.
-     */
-    public PriorPracticeContext priorContext(UUID userId, UUID practiceSessionId) {
-        return priorContext(userId, practiceSessionId, null);
-    }
-
-    PriorPracticeContext priorContext(
-            UUID userId, UUID practiceSessionId, UUID operationId) {
-        List<UUID> closed = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT coach.id
-                FROM coach_sessions coach
-                JOIN practice_sessions practice ON practice.id=coach.practice_session_id
-                WHERE coach.practice_session_id=:practiceSessionId
-                  AND coach.status='closed'
-                  AND practice.user_id=:userId
-                ORDER BY coach.created_at DESC
-                LIMIT 1
-                """, Tuple.class)
-                .setParameter("practiceSessionId", practiceSessionId)
-                .setParameter("userId", userId)).stream()
-                .map(row -> row.get("id", UUID.class))
-                .toList();
-        boolean samePractice = !closed.isEmpty();
-        if (closed.isEmpty()) {
-            // 배우가 끝난 연습의 카드에서 "이어서 새 연습" 을 눌러 시작했다면 그 연습의
-            // 대화를 싣는다. 소유·숨김을 다시 확인한다 — 만들 때도 걸러지지만, 그 뒤에
-            // 숨겨진 연습의 대화가 되살아나는 길을 여기서도 막는다.
-            closed = NativeTuples.list(entityManager.createNativeQuery("""
-                    SELECT coach.id
-                    FROM practice_sessions current
-                    JOIN practice_sessions member
-                        ON member.id=current.continued_from
-                        OR member.continued_from=current.continued_from
-                    JOIN coach_sessions coach ON coach.practice_session_id=member.id
-                    WHERE current.id=:practiceSessionId
-                      AND member.user_id=:userId
-                      AND member.hidden_at IS NULL
-                      AND member.id <> current.id
-                      AND coach.status='closed'
-                    ORDER BY coach.created_at DESC
-                    LIMIT 1
-                    """, Tuple.class)
-                    .setParameter("practiceSessionId", practiceSessionId)
-                    .setParameter("userId", userId)).stream()
-                    .map(row -> row.get("id", UUID.class))
-                    .toList();
-        }
-        // 여기서 더 찾지 않는다. 두 갈래 모두 비었다면 아무 연결 없이 새로 시작한 연습이고,
-        // 그 대화에 지난 이야기를 실을 근거가 없다 — SOMA-359 는 이 자리에서 배우의 가장
-        // 최근 닫힌 대화를 대신 실었는데, 장면도 인물도 다른 연습의 이야기가 섞여 코치가
-        // 첫 응답부터 상관없는 것을 물었다(SOMA-525).
-        String excerpt = closed.isEmpty() ? null : conversationExcerpt(closed.getFirst());
-        // 가장 최근에 나온 카드. 지난 대화와 같은 울타리 안에서 찾는다 — 이번 연습과 그
-        // 연습이 속한 이어하기 묶음. 이번 연습 것도 포함한다: 같은 연습을 다시 열었다면
-        // 그때 만든 카드가 바로 "지난번에 해보기로 한 것" 이다.
-        List<String> report = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT card.report_json::text AS report_json
-                FROM practice_sessions current
-                JOIN practice_sessions member
-                    ON member.id=current.id
-                    OR member.id=current.continued_from
-                    OR member.continued_from=current.continued_from
-                JOIN practice_reports card ON card.practice_session_id=member.id
-                WHERE current.id=:practiceSessionId
-                  AND member.user_id=:userId
-                  AND member.hidden_at IS NULL
-                ORDER BY card.created_at DESC
-                LIMIT 1
-                """, Tuple.class)
-                .setParameter("practiceSessionId", practiceSessionId)
-                .setParameter("userId", userId)).stream()
-                .map(row -> row.get("report_json", String.class))
-                .toList();
-        return new PriorPracticeContext(
-                excerpt,
-                samePractice,
-                pendingTakes(report.isEmpty() ? null : report.getFirst(), operationId),
-                sceneHistory(userId, practiceSessionId, operationId));
-    }
-
-    /**
-     * 이어한 묶음(부모+자식들)에서 차수별 카드 한 줄 요약 (SOMA-418).
-     *
-     * <p>직전 대화 6턴만으로는 3~4차째에 처음 찾은 것을 잃는다. 카드는 그 연습의 요약을
-     * 모델이 이미 정리해 둔 것이므로, 새 호출 없이 제목과 "아직 안 해본 것" 만 줄 세운다.
-     * 카드가 없는 차수(차단 노트 포함)는 조용히 건너뛴다 — 빈 줄이 남으면 모델이 지어낸다.
-     */
-    private List<String> sceneHistory(
-            UUID userId, UUID practiceSessionId, UUID operationId) {
-        record Round(OffsetDateTime createdAt, String cardJson) {
-        }
-        List<Round> rounds = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT member.created_at, card.report_json::text AS card
-                FROM practice_sessions current
-                JOIN practice_sessions member
-                    ON member.id=current.continued_from
-                    OR member.continued_from=current.continued_from
-                LEFT JOIN LATERAL (
-                    SELECT report_json FROM practice_reports report
-                    WHERE report.practice_session_id=member.id
-                    ORDER BY report.created_at DESC LIMIT 1
-                ) card ON TRUE
-                WHERE current.id=:practiceSessionId
-                  AND member.user_id=:userId
-                  AND member.hidden_at IS NULL
-                  AND member.id <> current.id
-                ORDER BY member.created_at
-                """, Tuple.class)
-                .setParameter("practiceSessionId", practiceSessionId)
-                .setParameter("userId", userId)).stream()
-                .map(row -> new Round(
-                        row.get("created_at", Instant.class).atOffset(ZoneOffset.UTC),
-                        row.get("card", String.class)))
-                .toList();
-        List<String> lines = new ArrayList<>();
-        for (Round round : rounds) {
-            // 차수 번호는 살아남은 줄 기준으로 센다 — 카드 없는 차수를 건너뛰며 번호에
-            // 구멍을 내면 코치가 없는 차수를 지어내 채운다.
-            String line = historyLine(
-                    lines.size() + 1, round.createdAt(), round.cardJson(), operationId);
-            if (line != null) {
-                lines.add(line);
-            }
-        }
-        return List.copyOf(lines);
-    }
-
     /** 차수 하나를 "N차(M/d): 제목 — 다음: …" 한 줄로. 카드 모양이 달라져도 터지지 않는다. */
     private String historyLine(
             int ordinal,
@@ -331,8 +193,7 @@ public class PostgresMemoryRepository implements CoachMemory {
         if (card == null) {
             return null;
         }
-        boolean practiceNote = "acttub.practice_note.v1".equals(LenientJson.asText(card.path("schema_version")));
-        String title = practiceNote ? LenientJson.asText(card.path("copy").path("title"), "") : LenientJson.asText(card.path("title"), "");
+        String title = LenientJson.asText(card.path("title"), "");
         if (title.isBlank()) {
             return null;
         }
@@ -344,11 +205,6 @@ public class PostgresMemoryRepository implements CoachMemory {
                     .append(seoul.getDayOfMonth()).append(')');
         }
         line.append(": ").append(title);
-        if (practiceNote && card.path("practice").isObject()) {
-            line.append(" — ").append("selected".equals(LenientJson.asText(card.path("practice").path("selection"))) ? "선택한 연습: " : "제안: ")
-                    .append(LenientJson.asText(card.path("practice").path("instruction").path("text")));
-            return line.toString();
-        }
         JsonNode nextTake = card.path("next_take");
         if (nextTake.isObject() && nextTake.path("tested").isBoolean()
                 && !LenientJson.asBoolean(nextTake.path("tested"))
@@ -356,27 +212,6 @@ public class PostgresMemoryRepository implements CoachMemory {
             line.append(" — 다음: ").append(LenientJson.asText(nextTake.path("direction")));
         }
         return line.toString();
-    }
-
-    /**
-     * 닫힌 대화의 마지막 턴들을 "배우:/코치:" 줄로 발췌한다.
-     *
-     * <p>마지막 {@value #EXCERPT_TURNS}턴만 쓴다 — 대화의 끝이 그 연습에서 도달한
-     * 지점이다. 턴 하나가 길면 {@value #EXCERPT_TURN_CHARS}자에서 자른다.
-     */
-    private String conversationExcerpt(UUID coachSessionId) {
-        List<String> lines = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT role, text FROM (
-                    SELECT turn.role, turn.text, turn.turn_index
-                    FROM coach_turns turn
-                    WHERE turn.session_id=:coachSessionId
-                    ORDER BY turn.turn_index DESC
-                    LIMIT %d
-                ) latest ORDER BY latest.turn_index
-                """.formatted(EXCERPT_TURNS), Tuple.class)
-                .setParameter("coachSessionId", coachSessionId)).stream()
-                .map(PostgresMemoryRepository::excerptLine).toList();
-        return lines.isEmpty() ? null : String.join("\n", lines);
     }
 
     /**
@@ -393,16 +228,6 @@ public class PostgresMemoryRepository implements CoachMemory {
                 reportJson, "PostgresMemoryRepository.pendingTakesParse", operationId);
         if (root == null) {
             return List.of();
-        }
-        if ("acttub.practice_note.v1".equals(LenientJson.asText(root.path("schema_version")))) {
-            JsonNode practice = root.path("practice");
-            if (!"selected".equals(LenientJson.asText(practice.path("selection")))) return List.of();
-            JsonNode latest = null;
-            for (JsonNode attempt : root.path("attempts")) {
-                if (attempt.path("proposal_id").equals(practice.path("proposal_id"))) latest = attempt;
-            }
-            return latest != null && "not_tried".equals(LenientJson.asText(latest.path("execution")))
-                    ? List.of(LenientJson.asText(practice.path("instruction").path("text"))) : List.of();
         }
         List<String> takes = new ArrayList<>();
         JsonNode nextTake = root.get("next_take");
@@ -456,11 +281,5 @@ public class PostgresMemoryRepository implements CoachMemory {
                 takes.add(stripped);
             }
         }
-    }
-
-    /** 셋 다 비어 있을 수 있다 — 첫 연습이 그렇다. */
-    public record PriorPracticeContext(
-            String earlierConversation, boolean fromSamePractice, List<String> pendingTakes,
-            List<String> sceneHistory) {
     }
 }
