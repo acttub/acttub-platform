@@ -92,3 +92,4 @@
 | 코드가 내는 오류 코드·상태 값과 스펙의 한도 숫자는 스펙과 같게 둔다 | `SpecErrorCodeTest`, `SpecValueTest`, `ValueCheckCatalogIT`(CI `api` 잡) |
 | 동의 문서의 새 버전은 번역본과 함께 낸다 | `ConsentManifestLocaleTest`(CI `api` 잡) |
 | 웹 계측 이벤트·속성을 바꾸면 `apps/web/ANALYTICS.md` §3 표도 고친다 | `apps/web/tests/analytics-posthog.test.mjs`(CI `web` 잡) |
+| 웹·백업 Dockerfile이 새 경로를 `COPY`하면 `deploy/image-tag.sh`의 표에 넣는다. 이미지 이름이 그 입력의 지문이라 빠지면 바뀐 코드가 옛 이미지로 나간다 | `deploy/guard-test.sh`(CI `smoke` 잡 「Deploy guard tests」) |

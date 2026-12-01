@@ -17,7 +17,7 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
  *
  * <p>{@link HealthAndBootIT} 는 이 필드를 <b>미설정 경로에서만</b> 본다 —
  * {@code commit == "unknown"}. 그런데 배포가 넣는 것은 40자 SHA 이므로
- * ({@code deploy/home/deploy.sh} 의 {@code release.env})
+ * ({@code apps/api/Dockerfile} 이 빌드 인자 {@code GIT_COMMIT} 으로 굽는 환경변수)
  * 자르기가 도는 경로는 어느 테스트도 지나지 않았다. 변수 이름이 갈려도 그쪽은 초록으로
  * 남는다 — 미설정과 이름 오타가 같은 답({@code "unknown"})을 내기 때문이다.
  *
