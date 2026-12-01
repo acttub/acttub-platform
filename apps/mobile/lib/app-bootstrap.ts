@@ -2,6 +2,7 @@ import type { PendingAnalysisHandle } from './pending-analysis.ts';
 
 export type BootstrapRoute =
   | '/update-required'
+  | '/maintenance'
   | '/login'
   | '/consent'
   | '/profile-name'
@@ -34,6 +35,7 @@ export function resolveAnalyzingBootstrapRoute(
 
 export type BootstrapStage =
   | 'update-gate'
+  | 'maintenance-gate'
   | 'auth-gate'
   | 'signup-gate'
   | 'consent-gate'
@@ -53,6 +55,8 @@ export type ProfileGateStatus = 'checking' | 'error' | 'required' | 'complete';
 export type BootstrapStepInput = {
   /** 426을 받았다. 이 빌드로는 더 쓸 수 없어 다른 모든 판정보다 먼저다. */
   updateRequired?: boolean;
+  /** 점검 Worker 가 503 maintenance 로 답했다. 풀릴 때까지 다른 판정보다 먼저다(업데이트 다음). */
+  maintenance?: boolean;
   authStatus: 'loading' | 'signedIn' | 'signedOut';
   /** 처음 온 신원이 가입 토큰을 들고 동의 화면에 있다. 계정은 아직 없다. */
   signupPending?: boolean;
@@ -83,7 +87,7 @@ export function recoveryStatusForConsentGate(
     : 'loading';
 }
 
-/** update → auth → consent → profile → owner별 pending recovery 순서로만 done에 도달한다. */
+/** update → maintenance → auth → consent → profile → owner별 pending recovery 순서로만 done에 도달한다. */
 /**
  * 루트 게이트가 "이미 보낸 세션인가"를 가르는 키. 키가 없으면 게이트는 기다린다(아무 데도 보내지 않는다).
  * 로그인했지만 사용자를 아직 못 읽었거나 앱이 켜지는 중이면 키가 없다.
@@ -100,6 +104,9 @@ export function bootstrapSessionKey(
 export function resolveBootstrapStep(input: BootstrapStepInput): BootstrapStep {
   if (input.updateRequired) {
     return { stage: 'update-gate', route: '/update-required' };
+  }
+  if (input.maintenance) {
+    return { stage: 'maintenance-gate', route: '/maintenance' };
   }
   if (input.authStatus === 'loading') {
     return { stage: 'auth-gate', route: null };

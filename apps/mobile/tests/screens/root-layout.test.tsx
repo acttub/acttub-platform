@@ -29,6 +29,7 @@ type AuthState = {
   profile: { status: string };
   signup: object | null;
   updateRequired: boolean;
+  maintenance: { message: string | null; until: string | null } | null;
 };
 
 const mockRouter = { replace: jest.fn(), push: jest.fn(), dismissAll: jest.fn(), canDismiss: jest.fn() };
@@ -111,6 +112,7 @@ const signedIn = (overrides: Partial<AuthState> = {}): AuthState => ({
   profile: { status: 'complete' },
   signup: null,
   updateRequired: false,
+  maintenance: null,
   ...overrides,
 });
 
@@ -258,6 +260,44 @@ describe('게이트', () => {
     mockRouter.replace.mockClear();
     await update({}, view);
     expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  test('점검 중이면 재동의 팝업 없이 점검 화면으로 보내고, 풀리면 홈부터 다시 연다', async () => {
+    const notice = { message: null, until: null };
+    auth = signedIn({ consentEntry: { status: 'error' }, profile: { status: 'error' }, maintenance: notice });
+    const view = await renderLayout();
+
+    expect(mockRouter.replace).toHaveBeenCalledWith('/maintenance');
+    expect(SplashScreen.hideAsync).toHaveBeenCalled();
+    expect(screen.queryByText('재동의 팝업')).not.toBeOnTheScreen();
+
+    mockNav.segments = ['maintenance'];
+    mockRouter.replace.mockClear();
+    await update({}, view);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+
+    // 풀린 뒤 동의·프로필을 다시 읽는 동안은 점검 화면에 둔다.
+    await update({ maintenance: null, consentEntry: { status: 'checking' }, profile: { status: 'checking' } }, view);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    await update({ consentEntry: { status: 'allowed' }, profile: { status: 'complete' } }, view);
+    expect(mockRouter.replace).toHaveBeenCalledWith('/(tabs)');
+  });
+
+  test('로그아웃한 사람의 점검이 풀리면 로그인으로 보낸다', async () => {
+    auth = signedIn({ status: 'signedOut', user: null, maintenance: { message: null, until: null } });
+    mockNav.segments = ['maintenance'];
+    const view = await renderLayout();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+
+    await update({ maintenance: null }, view);
+    expect(mockRouter.replace).toHaveBeenCalledWith('/login');
+  });
+
+  test('업데이트와 점검이 겹치면 업데이트 안내가 먼저다', async () => {
+    auth = signedIn({ updateRequired: true, maintenance: { message: null, until: null } });
+    await renderLayout();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/update-required');
+    expect(mockRouter.replace).not.toHaveBeenCalledWith('/maintenance');
   });
 
   test('로그아웃 상태면 쌓인 화면을 닫고 로그인으로 보낸다', async () => {

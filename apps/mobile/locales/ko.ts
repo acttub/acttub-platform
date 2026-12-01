@@ -87,6 +87,12 @@ const ko = {
     manual: '스토어에서 Acttub을 찾아 업데이트해 주세요.',
     openFail: '스토어를 열지 못했어요. 스토어에서 Acttub을 직접 찾아 주세요.',
   },
+  maintenance: {
+    title: '지금은 점검 중이에요',
+    body: '더 안정적인 Acttub을 위해 서버를 손보고 있어요. 연습 기록은 그대로 남아 있어요.',
+    until: '{{time}}까지 예정이에요',
+    retry: '다시 확인하기',
+  },
   recordMode: {
     ai: 'AI 코칭',
     challenge: '오늘의 대사',
