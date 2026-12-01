@@ -1577,7 +1577,7 @@ const en: DeepStringShape<typeof ko> = {
     stepRead: 'Learn lines',
     stepReadSub: 'Script reading',
     stepShoot: 'Film',
-    stepShootSub: 'Film with the script',
+    stepShootSub: 'Script on screen',
     stepCoach: 'Get coached',
     stepCoachSub: 'By video or voice',
     stepA11y: 'Step {{no}} {{title}}, {{sub}}',
