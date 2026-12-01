@@ -126,6 +126,8 @@ const CONFLICT_MESSAGES: Record<string, string> = {
 };
 /** 변환(webm → m4a)이 실패했다. 행·객체는 없고 기기가 같은 요청 id 로 다시 시도한다. */
 const AUDIO_CONVERSION_MESSAGE = "녹음을 저장하는 중이에요. 잠시 뒤 다시 시도해요.";
+/** 점검 Worker(deploy/maintenance)가 답했다. 이미 열린 화면의 요청이다 — 페이지를 다시 열면 점검 페이지가 보인다. */
+const MAINTENANCE_MESSAGE = "지금은 점검 중이에요. 잠시 뒤 다시 시도해 주세요.";
 /** 끝난 회차(completed)에 진행 저장을 보냈다. 새 회차를 시작해야 한다. */
 const SESSION_CLOSED_MESSAGE = "이미 끝난 회차예요. 상세에서 새로운 연습을 시작해 주세요.";
 
@@ -165,6 +167,7 @@ export function errorMessage(cause: unknown, fallback: string): string {
     if (cause.status === 409 && cause.code === "session_closed") return SESSION_CLOSED_MESSAGE;
     if (cause.status === 409 && cause.code in CONFLICT_MESSAGES) return CONFLICT_MESSAGES[cause.code];
     if (cause.status === 503 && cause.code === "audio_conversion_failed") return AUDIO_CONVERSION_MESSAGE;
+    if (cause.status === 503 && cause.code === "maintenance") return MAINTENANCE_MESSAGE;
     if (cause.status === 429) {
       return cause.code === GUEST_DAILY_ANALYSIS_LIMIT
         ? "오늘은 세 번까지 분석할 수 있어요. 앱으로 옮기면 계속할 수 있어요."
