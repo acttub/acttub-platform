@@ -39,19 +39,16 @@ while IFS= read -r f; do
   case "$f" in
     deploy/home/*|apps/api/src/main/resources/db/migration/*|apps/api/src/test/resources/schema-fingerprint.sql) restore=true ;;
   esac
-  # 어느 잡도 읽지 않는 문서·에이전트 설정. 세 .md 는 루트에 있는 것만이다.
+  # 판정에 걸린 단계가 읽지 않는 문서·에이전트 설정. 세 .md 는 루트에 있는 것만이다. 문서 참조 검사(doc-refs.py)는
+  # web 잡에서 판정과 상관없이 돈다.
   case "$f" in
     docs/*|.claude/*|.codex/*|.mcp.json|CLAUDE.md|AGENTS.md|README.md) continue ;;
   esac
   case "$f" in
-    # apps/web/tests/practice-http-contract.test.mjs 가 읽는다.
-    apps/api/spec/*) web=true ;;
     # apps/web/src/features/admissions 가 빌드 때 notices.json 을 읽는다.
     apps/api/src/main/resources/admissions/*) web=true ;;
     # apps/web/tests/app-store-links.test.mjs 가 읽는다.
     apps/mobile/app.json|apps/mobile/eas.json) web=true ;;
-    # apps/web/tests/practice-contract-regression.test.mjs 가 금지 문구를 찾으려고 읽는다.
-    apps/mobile/app/upload.tsx|apps/mobile/app/coach.tsx) web=true ;;
     apps/api/*|apps/mobile/*|deploy/*) ;;
     *) web=true ;;
   esac
