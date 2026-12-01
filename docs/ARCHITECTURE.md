@@ -37,7 +37,7 @@ docs/                     PRD·ARCHITECTURE·ADR·BRANCHING-STRATEGY, specs/(기
 ### api 층 규칙
 
 기능(`feature/<이름>`)마다 넣을 것이 실재하는 층만 둔다. 어느 기능이 어느 층을 갖는지와 아래 규칙은
-ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유와 경위는 [ADR-016~020](ADR.md)에 있다.
+ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유와 경위는 [ADR-016~020](ADR.md)과 [ADR-041](ADR.md)에 있다.
 
 | 층 | 두는 것 | 모르는 것 |
 |---|---|---|
@@ -53,8 +53,8 @@ ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유�
 - 기능 여럿이 **도메인** 하나를 이룬다. 기능 → 도메인 표는 [`DomainBoundaryTest`](../apps/api/src/test/java/com/acttub/actingapi/DomainBoundaryTest.java)의 `DOMAINS`에 있고 여기에 옮겨 적지 않는다.
   표는 아래 도메인부터 적고, 도메인은 표에서 자기보다 앞의 도메인만 쓴다. 그래서 도메인 사이 화살표는 한 방향이고 돌아오지 않는다.
   앞의 도메인이 뒤의 도메인에 무언가를 시켜야 하면 앞의 도메인이 자기 `app`에 Port를 두고 뒤의 도메인이 구현한다. 뒤의 도메인은
-  앞의 도메인의 `app`을 바로 본다. 새 기능은 표의 한 도메인에 넣는다. 아직 표를 거스르는 파일은 같은 테스트의 `EXEMPTIONS`에
-  까닭·만료일과 함께 있다. 화살표는 소스의 import로 센다. 상수 하나만 읽어도 화살표다.
+  앞의 도메인의 `app`을 바로 본다. 새 기능은 표의 한 도메인에 넣는다. 표를 거스르는 파일을 잠시 두어야 하면 같은 테스트의 `EXEMPTIONS`에
+  까닭·만료일과 함께 적는다. 화살표는 소스의 import로 센다. 상수 하나만 읽어도 화살표다.
 - `platform`(배관)과 `integration`(외부 연동)은 어느 기능이든 쓸 수 있고, 배관이 기능의 Port를 구현하기도 한다.
 - Port 구현은 제공하는 쪽에 두고 구현 기술을 이름 앞에 단다(`PostgresPracticeRepository`). `Impl` 접미사는
   쓰지 않는다. Port 시그니처에 제공자 패키지의 타입이 보이면 아직 안 끊긴 것이다.
