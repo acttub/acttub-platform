@@ -29,6 +29,7 @@ jest.mock('@/lib/api', () => ({
   api: {
     consentEntry: jest.fn(),
     me: jest.fn(),
+    authProviders: jest.fn(),
     login: jest.fn(),
     signup: jest.fn(),
     consentDocuments: jest.fn(),
@@ -45,6 +46,7 @@ jest.mock('@/lib/token-store', () => {
     consent: new Set(),
     profile: new Set(),
     update: new Set(),
+    maintenance: new Set(),
     deactivated: new Set(),
     user: new Set(),
   };
@@ -77,6 +79,7 @@ jest.mock('@/lib/token-store', () => {
     onConsentRequired: subscribe(listeners.consent),
     onProfileRequired: subscribe(listeners.profile),
     onUpdateRequired: subscribe(listeners.update),
+    onMaintenance: subscribe(listeners.maintenance),
     onAccountDeactivated: subscribe(listeners.deactivated),
     onStoredUserChanged: subscribe(listeners.user),
   };
@@ -140,6 +143,7 @@ function Probe() {
       <Text>{`profile:${auth.profile.status}:${auth.profile.me?.id ?? '-'}`}</Text>
       <Text>{`signup:${auth.signup ? `${auth.signup.provider}/${auth.signup.documents.map(d => d.id).join(',')}` : '-'}`}</Text>
       <Text>{`update:${auth.updateRequired}`}</Text>
+      <Text>{`maintenance:${auth.maintenance ? JSON.stringify(auth.maintenance) : '-'}`}</Text>
       <Text>{`notice:${auth.loginNotice ? JSON.stringify(auth.loginNotice) : '-'}`}</Text>
     </>
   );
@@ -218,6 +222,33 @@ test('동의 판정·프로필 읽기가 실패하면 오류 상태로 남는다
 
   seen('consent:error');
   seen('profile:error:-');
+});
+
+test('점검이 풀릴 때까지 안내를 들고 있다가, 풀리면 점검 동안 못 읽은 동의·프로필을 다시 읽는다', async () => {
+  Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+  const down = new ApiError(503, '불안정', 'maintenance');
+  apiMock.consentEntry.mockRejectedValue(down);
+  apiMock.me.mockRejectedValue(down);
+  await show();
+  const notice = { message: '옮기는 중', until: '2026-12-02T03:00+09:00' };
+  await act(async () => { for (const fn of listeners.maintenance) fn(notice); });
+  seen(`maintenance:${JSON.stringify(notice)}`);
+  seen('consent:error');
+
+  // 아직 점검이면 그대로 두고 다시 읽지 않는다.
+  apiMock.authProviders.mockRejectedValueOnce(down);
+  await act(async () => { await auth.recheckMaintenance(); });
+  seen(`maintenance:${JSON.stringify(notice)}`);
+  expect(apiMock.consentEntry).toHaveBeenCalledTimes(1);
+
+  apiMock.authProviders.mockResolvedValueOnce({ providers: [] });
+  apiMock.consentEntry.mockResolvedValue(allowedEntry);
+  apiMock.me.mockResolvedValue(completeMe);
+  await act(async () => { await auth.recheckMaintenance(); });
+  await flush();
+  seen('maintenance:-');
+  seen('consent:allowed');
+  seen('profile:complete:member-1');
 });
 
 test('이미 있는 계정으로 로그인하면 토큰을 저장하고 로그인 상태가 된다', async () => {

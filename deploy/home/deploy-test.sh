@@ -21,7 +21,12 @@ create() {  # <서비스> <해시> <health>
 case "$1" in
   image)
     case "$2" in
-      inspect) echo "${TEST_IMAGE_ID:-image-v1}" ;;
+      # -f 의 형식으로 무엇을 묻는지 가른다 — 이미지 ID, 또는 이미지에 구운 환경(커밋).
+      inspect)
+        case "$4" in
+          *Config.Env*) printf 'PATH=/usr/bin\n%s\n' "${TEST_IMAGE_ENV-RENDER_GIT_COMMIT=0123456789abcdef}" ;;
+          *) echo "${TEST_IMAGE_ID:-image-v1}" ;;
+        esac ;;
       ls) [ "${TEST_IMAGE_LS_FAILURE:-false}" != true ] && printf '%s\n' ${TEST_IMAGES:-} ;;
       rm) echo "image rm $3" >> "$TEST_CALLS"; [ "$3" != "${TEST_IMAGE_IN_USE:-}" ] ;;
       *) exit 2 ;;
@@ -49,7 +54,13 @@ case "${1:-}" in
     [ "${TEST_CONFIG_FAILURE:-false}" != true ] || exit 1
     # --hash 는 proxy 의 라벨 비교에만, 서비스 하나의 config 출력은 api·web 의 지문(deploy.sh 가 cksum)에 쓰인다.
     if [ "${2:-}" = --hash ]; then echo "$3 ${TEST_PROXY_HASH:-p1}"; exit; fi
-    if [ "${2:-}" != --no-env-resolution ]; then printf 'services:\n  %s:\n    test: %s\n' "$2" "${TEST_HASH:-h1}"; exit; fi
+    if [ "${2:-}" != --no-env-resolution ]; then
+      # 실제 compose 처럼 depends_on 의 서비스 블록도 함께 낸다(web 은 api 에 기댄다). 지문은 그 서비스 자신의 블록만 센다.
+      printf 'services:\n  api:\n    test: %s\n' "${TEST_HASH:-h1}"
+      [ "$2" != web ] || printf '  web:\n    test: %s\n' "${TEST_WEB_HASH:-${TEST_HASH:-h1}}"
+      printf 'networks:\n  default:\n    name: proj_default\n'
+      exit
+    fi
     printf 'api\nweb\ndb\nproxy\ncloudflared\n'
     [ "${TEST_BACKUP_ACTIVE:-false}" != true ] || echo backup
     [ "${TEST_PRON_ACTIVE:-false}" != true ] || echo pron ;;
@@ -108,7 +119,7 @@ printf '# test\n' > "$WORK/proxy/nginx.conf"
 printf 'COMPOSE_PROFILES=edge\n' > "$WORK/.env"
 run_deploy() {
   (cd "$WORK" && env PATH="$WORK/bin:$PATH" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" \
-    SHA=0123456789abcdef API_IMAGE=example/api:0123456 WEB_IMAGE=example/web:0123456 \
+    API_IMAGE=example/api:0123456 WEB_IMAGE=example/web:0123456 \
     BACKUP_IMAGE= PRON_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_THREE_LAYERS_ENABLED= DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED= DEPLOY_PRACTICE_REMINDER_ENABLED= DEPLOY_CPU_SHARES= "$@" \
     "$ROOT/deploy/home/deploy.sh") > "$WORK/log" 2>&1
 }
@@ -118,7 +129,6 @@ failure() { if run_deploy "$@"; then cat "$WORK/log"; echo "deploy.sh 가 잘못
 containers() { (cd "$WORK/state" && for f in *; do [ -f "$f" ] && [ "$(sed -n 1p "$f")" = "$1" ] && printf '%s ' "$f"; done; true); }
 active() { sed -n "s/^map [$]host [$]$1_upstream { default \([^: ;]*\):.*/\1/p" "$WORK/proxy/active.conf"; }
 
-failure SHA=not-a-sha
 failure API_IMAGE=$'example/api:tag\nADMIN_OPS_TOKEN=oops'
 failure WEB_IMAGE='example/web:tag with spaces'
 failure DEPLOY_WAIT_SECONDS=0
@@ -133,7 +143,7 @@ printf 'previous-release\n' > "$WORK/release.env"
 failure TEST_BACKUP_ACTIVE=true
 grep -qx previous-release "$WORK/release.env"
 failure TEST_PRON_ACTIVE=true
-grep -q 'pron 프로필에는 5번째 인자 또는 PRON_IMAGE 가 필요하다' "$WORK/log"
+grep -q 'pron 프로필에는 4번째 인자 또는 PRON_IMAGE 가 필요하다' "$WORK/log"
 grep -qx previous-release "$WORK/release.env"
 failure TEST_PRON_ACTIVE=true PRON_IMAGE='example/pron:tag with spaces'
 failure TEST_CONFIG_FAILURE=true
@@ -143,12 +153,24 @@ failure TEST_PULL_FAILURE=true
 grep -qx previous-release "$WORK/release.env"
 failure TEST_UP_FAILURE=true
 grep -qx previous-release "$WORK/release.env"
+# 커밋은 인자가 아니라 api 이미지에서 읽는다. 구운 커밋이 없는 이미지는 컨테이너를 만들기 전에 멈추고 release.env 를 되돌린다.
+: > "$WORK/calls"
+failure TEST_IMAGE_ENV=
+grep -q 'api 이미지에 구워진 커밋(RENDER_GIT_COMMIT)이 없다' "$WORK/log"
+grep -qx previous-release "$WORK/release.env"
+! grep -q '^up -d --no-deps.* api$' "$WORK/calls" || exit 1
+# 이전 사용법(deploy.sh <sha> <api> <web>)처럼 커밋을 첫 인자로 주면 이미지로 읽지 않고 멈춘다.
+failure API_IMAGE=0123456789abcdef
+grep -q '커밋 sha 는 받지 않는다' "$WORK/log"
 [ -z "$(containers api)" ] || exit 1
 # 첫 배포: 옛 판이 없으니 바로 만들고, proxy 를 새로 띄운다(reload 할 것이 없다).
 : > "$WORK/calls"
 success
 grep -qx 'pull --policy missing api web' "$WORK/calls"
 ! grep -q '^BACKUP_IMAGE=' "$WORK/release.env" || exit 1
+# 배포마다 바뀌는 커밋은 release.env 에 쓰지 않는다 — api 이미지가 담는다.
+! grep -q -e '^RENDER_GIT_COMMIT=' -e '^SENTRY_RELEASE=' "$WORK/release.env" || exit 1
+grep -q '✔ 배포 완료 — .* commit 0123456$' "$WORK/log"
 [ ! -e "$WORK/release.env.prev" ] || exit 1
 [ "$(active api)" = proj-api-1 ]
 [ "$(active web)" = proj-web-2 ]
@@ -300,10 +322,18 @@ success TEST_HASH=h4 TEST_IMAGE_ID=image-v2
 before_api="$(containers api)" before_web="$(containers web)"
 success TEST_HASH=h4 TEST_IMAGE_ID=image-v2
 [ "$(containers api)" = "$before_api" ] && [ "$(containers web)" = "$before_web" ]
+# web 만 바뀌면 api 는 그대로다 — config web 의 출력에 web 이 기대는 api 블록이 함께 나와도 web 자신의 블록만 센다.
+success TEST_HASH=h4 TEST_WEB_HASH=w1 TEST_IMAGE_ID=image-v2
+[ "$(containers api)" = "$before_api" ] && [ "$(containers web)" != "$before_web" ]
+before_web="$(containers web)"
+# api 만 바뀌면 web 은 그대로다. api 가 새 이미지면 /health 는 그 이미지에 구운 커밋을 답하고, 대조도 그 커밋으로 한다.
+success TEST_HASH=h6 TEST_WEB_HASH=w1 TEST_IMAGE_ID=image-v2 TEST_IMAGE_ENV=RENDER_GIT_COMMIT=89abcdef01234567 TEST_COMMIT=89abcde
+[ "$(containers api)" != "$before_api" ] && [ "$(containers web)" = "$before_web" ]
+grep -q '기대 89abcde' "$WORK/log"
 # drain 상태를 읽지 못한 롤백은 새 판을 삭제하거나 릴리스 설정을 덮어 되돌리지 않는다.
 failure TEST_HASH=h5 TEST_IMAGE_ID=image-v2 TEST_COMMIT=fffffff TEST_DRAIN_FAILURE=true
 grep -q '새 컨테이너를 남긴다' "$WORK/log"
 [ "$(containers api | wc -w | tr -d ' ')" = 2 ]
 [ "$(containers web | wc -w | tr -d ' ')" = 2 ]
 [ -f "$WORK/release.env.prev" ]
-echo '✔ deploy.sh: 입력 거부·backup·pron 프로필·첫 배포·멱등·옆에 띄워 넘기기·넘기기 전후 실패의 되돌리기·스위치 대조·옛 이미지 정리 검증 통과'
+echo '✔ deploy.sh: 입력 거부·이미지의 커밋·backup·pron 프로필·첫 배포·멱등·바뀐 서비스만 옆에 띄워 넘기기·넘기기 전후 실패의 되돌리기·스위치 대조·옛 이미지 정리 검증 통과'
