@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.push.app;
+package com.acttub.actingapi.feature.transfer.app;
 
 import java.util.UUID;
 

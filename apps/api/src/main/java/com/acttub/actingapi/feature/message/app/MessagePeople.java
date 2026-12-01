@@ -3,8 +3,8 @@ package com.acttub.actingapi.feature.message.app;
 import java.util.UUID;
 
 /**
- * 메시지가 읽는 사람의 공개 정보 — 이름·사진과 계정 상태. 이름과 사진은 profile 의 것이고 profile 이 이 Port 를 구현한다
- * ({@code profile → message.app}, ADR-040). 메시지 저장소는 {@code users}·{@code user_profiles} 를 읽지 않는다.
+ * 메시지가 읽는 사람의 공개 정보 — 이름·사진과 계정 상태. 이름과 사진은 profile 의 것이고, 메시지의 어댑터가 profile 의 읽기 창구를
+ * 불러 구현한다(화살표는 챌린지·커뮤니티 → 계정). 메시지 저장소는 {@code users}·{@code user_profiles} 를 읽지 않는다.
  */
 public interface MessagePeople {
 

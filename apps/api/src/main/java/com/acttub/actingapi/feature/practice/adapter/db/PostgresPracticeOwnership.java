@@ -2,7 +2,7 @@ package com.acttub.actingapi.feature.practice.adapter.db;
 
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.practice.app.PracticeOwnership;
+import com.acttub.actingapi.feature.transfer.app.PracticeOwnership;
 import org.springframework.stereotype.Repository;
 
 /** 게스트의 연습을 회원에게 넘긴다. 옛 연습도 회차 행으로 옮겨 있어 회차만 옮기면 된다. */

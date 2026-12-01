@@ -8,7 +8,7 @@ import java.util.UUID;
 import com.acttub.actingapi.feature.auth.app.AccountErasure;
 import com.acttub.actingapi.feature.auth.app.AccountErasureStep;
 import com.acttub.actingapi.feature.auth.app.ClosingAccount;
-import com.acttub.actingapi.feature.challenge.app.EntryMediaPurge;
+import com.acttub.actingapi.feature.profile.app.EntryMediaPurge;
 import com.acttub.actingapi.platform.schema.ChallengeEntryStatus;
 import com.acttub.actingapi.platform.schema.ChallengeEntryVisibility;
 import jakarta.persistence.EntityManager;

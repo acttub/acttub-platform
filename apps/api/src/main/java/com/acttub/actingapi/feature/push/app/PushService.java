@@ -6,7 +6,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.analysis.app.AnalysisCompletionListener;
-import com.acttub.actingapi.feature.invite.app.InviteRewardListener;
 import com.acttub.actingapi.feature.reading.app.PronunciationReportListener;
 import com.acttub.actingapi.feature.reading.app.ScriptSplitListener;
 import com.acttub.actingapi.platform.observability.FailureContext;
