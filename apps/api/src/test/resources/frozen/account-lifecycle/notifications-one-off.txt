@@ -245,7 +245,7 @@ videos: 8행 → 8행
 == 문장 ==
   select user_identities, users
   select consent_documents
-  select user_consents
+  select user_consents, consent_documents
   select user_identities, user_profile_directions, users, user_profiles
 BEGIN
   select users for update

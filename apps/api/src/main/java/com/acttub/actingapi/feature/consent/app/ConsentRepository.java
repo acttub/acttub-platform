@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.feature.consent.domain.ConsentDocument;
 import com.acttub.actingapi.feature.consent.domain.ConsentEvent;
+import com.acttub.actingapi.feature.consent.domain.CurrentConsent;
 
 /**
  * consent 가 저장소에 요구하는 것 — 문서와 이력.
@@ -23,11 +24,17 @@ public interface ConsentRepository {
      */
     List<ConsentDocument> listLatestDocuments();
 
+    /**
+     * {@link #listLatestDocuments} 와 같되 본문을 읽지 않는다 — {@code body} 가 {@code null} 이다. 동의 확인이
+     * 통과를 판정하는 데만 쓰고 응답에 싣지 않는다.
+     */
+    List<ConsentDocument> listLatestDocumentsWithoutBody();
+
     /** 없으면 {@code null}. */
     ConsentDocument findDocument(UUID documentId);
 
-    /** 문서마다 이 사람의 <b>마지막</b> 행위 한 줄씩. */
-    List<ConsentEvent> currentConsentsOf(UUID userId);
+    /** 문서마다 이 사람의 <b>마지막</b> 행위 한 줄씩. 그 판의 종류와 필수 여부를 함께 읽는다. */
+    List<CurrentConsent> currentConsentsOf(UUID userId);
 
     ConsentEvent record(UUID userId, UUID documentId, String action, Instant occurredAt);
 

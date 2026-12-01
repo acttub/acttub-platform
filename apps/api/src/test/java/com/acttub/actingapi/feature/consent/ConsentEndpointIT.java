@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.JwtService;
+import com.acttub.actingapi.feature.consent.app.ConsentRepository;
+import com.acttub.actingapi.feature.consent.app.ConsentService;
+import com.acttub.actingapi.feature.consent.domain.ConsentDocument;
+import com.acttub.actingapi.feature.consent.domain.ConsentEntry;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -65,6 +69,9 @@ class ConsentEndpointIT {
 
     @Autowired
     MutableClock clock;
+
+    @Autowired
+    ConsentRepository repository;
 
     @BeforeEach
     void setUp() {
@@ -382,6 +389,59 @@ class ConsentEndpointIT {
                 "SELECT count(*) FROM user_consents WHERE user_id=?", Integer.class, USER_ID))
                 .as("동의의 증빙은 탈퇴해도 남는다")
                 .isEqualTo(1);
+    }
+
+    /**
+     * 테스트 설정은 manifest 의 재동의 일정을 끈다(판 이름이 실제 일정과 겹친다). 그래서 미루는 판정을 실제
+     * Postgres 로 보려고 일정만 바꾼 서비스를 같은 저장소 위에 세운다.
+     */
+    @Test
+    void accountConsent_beforeTheReconsentTimeTheDecidedOldVersionStandsInAndTheGateStillPasses() {
+        insertConsent(id(301), OLD_TERMS, "granted", DECIDED);
+        insertConsent(id(302), PRIVACY, "granted", DECIDED);
+        insertConsent(id(303), AI_ANALYSIS, "granted", DECIDED);
+        insertConsent(id(304), RETENTION, "declined", DECIDED);
+        Instant from = clock.instant().plusSeconds(60);
+        ConsentService service = new ConsentService(
+                repository, List::of, clock, (type, version) -> "terms".equals(type) && "v2".equals(version) ? from : null);
+
+        assertThat(repository.currentConsentsOf(USER_ID))
+                .as("동의 기록과 함께 그 판의 종류·필수 여부를 읽는다")
+                .extracting(consent -> consent.event().documentId(), consent -> consent.documentType(),
+                        consent -> consent.documentRequired())
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(OLD_TERMS, "terms", true),
+                        org.assertj.core.groups.Tuple.tuple(PRIVACY, "privacy", true),
+                        org.assertj.core.groups.Tuple.tuple(AI_ANALYSIS, "ai_analysis", true),
+                        org.assertj.core.groups.Tuple.tuple(RETENTION, "retention", false));
+        assertThat(service.pendingDocuments(USER_ID)).isEmpty();
+        ConsentEntry entry = service.entryFor(USER_ID, false);
+        assertThat(entry.status()).isEqualTo(ConsentEntry.Status.ALLOWED);
+        assertThat(entry.documents().getFirst()).satisfies(terms -> {
+            assertThat(terms.document().id()).isEqualTo(OLD_TERMS);
+            assertThat(terms.document().title()).isEqualTo("옛 약관");
+            assertThat(terms.document().body()).as("설정 화면에는 옛 판을 본문까지 보인다").isEqualTo("옛 약관 본문");
+            assertThat(terms.currentDecision().action()).isEqualTo("granted");
+        });
+
+        clock.set(from);
+
+        assertThat(service.undecidedFor(USER_ID)).singleElement().satisfies(pending -> {
+            assertThat(pending.id()).isEqualTo(TERMS);
+            assertThat(pending.body()).isEqualTo("서비스 이용약관 본문");
+        });
+    }
+
+    @Test
+    void accountConsent_theBodilessListIsTheCurrentListWithoutBodies() {
+        List<ConsentDocument> full = repository.listLatestDocuments();
+
+        assertThat(repository.listLatestDocumentsWithoutBody())
+                .containsExactlyElementsOf(full.stream()
+                        .map(document -> new ConsentDocument(document.id(), document.type(), document.version(),
+                                document.title(), null, document.required(), document.publishedAt()))
+                        .toList());
+        assertThat(full).extracting(ConsentDocument::body).doesNotContainNull();
     }
 
     /**
