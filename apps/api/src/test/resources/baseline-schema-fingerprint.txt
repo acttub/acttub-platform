@@ -630,6 +630,7 @@ COLUMN practices.id ord=1 type=uuid len=- null=NO default=-
 COLUMN practices.language ord=27 type=text len=- null=YES default=-
 COLUMN practices.legacy_hidden_at ord=21 type=timestamptz len=- null=YES default=-
 COLUMN practices.ordinal ord=5 type=int4 len=- null=NO default=-
+COLUMN practices.previous_conversations ord=28 type=jsonb len=- null=YES default=-
 COLUMN practices.reading_session_id ord=26 type=uuid len=- null=YES default=-
 COLUMN practices.request_fingerprint ord=10 type=bpchar len=64 null=YES default=-
 COLUMN practices.request_id ord=9 type=uuid len=- null=YES default=-
@@ -1772,6 +1773,7 @@ CONSTRAINT practices ck_practices_blockage_branch CHECK ((((blockage_kind = '분
 CONSTRAINT practices ck_practices_close_reason CHECK ((close_reason = ANY (ARRAY['analysis_failed'::text, 'cancelled'::text, 'conversation_closed'::text])))
 CONSTRAINT practices ck_practices_experience_version CHECK ((experience_version = ANY (ARRAY['legacy'::text, 'three_layers_v1'::text])))
 CONSTRAINT practices ck_practices_ordinal CHECK ((ordinal >= 1))
+CONSTRAINT practices ck_practices_previous_conversations CHECK (((previous_conversations IS NULL) OR (jsonb_typeof(previous_conversations) = 'array'::text)))
 CONSTRAINT practices ck_practices_session_purpose CHECK ((session_purpose = ANY (ARRAY['evaluate'::text, 'stuck'::text, 'character'::text, 'concern'::text, 'reading'::text])))
 CONSTRAINT practices ck_practices_stage CHECK ((stage = ANY (ARRAY['analyzing'::text, 'conversing'::text, 'closed'::text])))
 CONSTRAINT practices practices_blockage_kind_not_null NOT NULL blockage_kind

@@ -229,8 +229,6 @@ class PostgresProfileRepository
                                   WHERE refresh_tokens.user_id=users.id),users.created_at),
                         COALESCE((SELECT max(created_at) FROM upload_intents
                                   WHERE upload_intents.user_id=users.id),users.created_at),
-                        COALESCE((SELECT max(created_at) FROM practice_sessions
-                                  WHERE practice_sessions.user_id=users.id),users.created_at),
                         COALESCE((SELECT max(created_at) FROM scripts
                                   WHERE scripts.user_id=users.id),users.created_at),
                         COALESCE((SELECT max(updated_at) FROM reading_sessions

@@ -412,7 +412,7 @@ class PracticeRepositoryIT {
         assertThat(statementsOf(() -> practices.status(actor, id))).containsExactly(FIND);
         assertThat(statementsOf(() -> practices.groups(actor, null, now))).as("목록 — 요청이 많은 경로").containsExactly(FIND);
         assertThat(statementsOf(() -> practices.practiceDays(actor))).containsExactly(
-                "select challenge_entries,coach_conversations,coach_notes,practice_reports,practice_sessions,practices,reading_sessions");
+                "select challenge_entries,coach_conversations,coach_notes,jsonb_array_elements,practices,reading_sessions");
         assertThat(statementsOf(() -> practices.retryAnalysis(actor, id, UUID.randomUUID(), FINGERPRINT, null, now)))
                 .containsExactly("select ai_jobs,practices", practices1, "select practices for update", practices1, practices1,
                         practices1, "update practices", "insert ai_jobs", FIND);
@@ -429,7 +429,7 @@ class PracticeRepositoryIT {
         assertThat(statementsOf(() -> inTransaction(() -> {
             ownership.reassign(actor, guest);
             return null;
-        }))).containsExactly("update practice_sessions", "update practices");
+        }))).containsExactly("update practices");
     }
 
     // ---- 도움 ----

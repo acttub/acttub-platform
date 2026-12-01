@@ -6,13 +6,10 @@ feature/admin/adapter/db/PostgresAdminMetricsRepository.java challenge_entries
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java challenges
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java coach_conversations
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java coach_messages
-feature/admin/adapter/db/PostgresAdminMetricsRepository.java coach_sessions
-feature/admin/adapter/db/PostgresAdminMetricsRepository.java coach_turns
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java entry_comments
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java entry_likes
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java note_ratings
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java practice_feedback
-feature/admin/adapter/db/PostgresAdminMetricsRepository.java practice_sessions
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java practices
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java reading_recordings
 feature/admin/adapter/db/PostgresAdminMetricsRepository.java reading_session_ratings
@@ -66,11 +63,6 @@ feature/coach/adapter/db/PostgresCoachVideoSource.java practices
 feature/coach/adapter/db/PostgresCoachVideoSource.java upload_intents
 feature/coach/adapter/db/PostgresCoachVideoSource.java videos
 feature/coach/adapter/db/PostgresConversationRepository.java analyses
-feature/coach/adapter/db/PostgresConversationRepository.java coach_sessions
-feature/coach/adapter/db/PostgresConversationRepository.java coach_turns
-feature/coach/adapter/db/PostgresConversationRepository.java coaching_handoffs
-feature/coach/adapter/db/PostgresConversationRepository.java practice_reports
-feature/coach/adapter/db/PostgresConversationRepository.java practice_sessions
 feature/coach/adapter/db/PostgresConversationRepository.java practices
 feature/coach/adapter/db/PostgresConversationRepository.java videos
 feature/coach/adapter/db/PostgresJournalRepository.java practices
@@ -92,10 +84,6 @@ feature/memory/adapter/db/PostgresActorMemoryStore.java users
 feature/memory/adapter/db/PostgresMemoryRepository.java coach_conversations
 feature/memory/adapter/db/PostgresMemoryRepository.java coach_messages
 feature/memory/adapter/db/PostgresMemoryRepository.java coach_notes
-feature/memory/adapter/db/PostgresMemoryRepository.java coach_sessions
-feature/memory/adapter/db/PostgresMemoryRepository.java coach_turns
-feature/memory/adapter/db/PostgresMemoryRepository.java practice_reports
-feature/memory/adapter/db/PostgresMemoryRepository.java practice_sessions
 feature/memory/adapter/db/PostgresMemoryRepository.java practices
 feature/practice/adapter/db/DeletedPracticeVideoPurge.java consent_documents
 feature/practice/adapter/db/DeletedPracticeVideoPurge.java user_consents
@@ -112,7 +100,6 @@ feature/practice/adapter/db/PostgresPracticeRepository.java videos
 feature/practice/adapter/db/PostgresPracticeStageTransitions.java ai_jobs
 feature/practice/adapter/db/PostgresPracticeStageTransitions.java coach_conversations
 feature/profile/adapter/db/PostgresProfileRepository.java line_memorization
-feature/profile/adapter/db/PostgresProfileRepository.java practice_sessions
 feature/profile/adapter/db/PostgresProfileRepository.java reading_recordings
 feature/profile/adapter/db/PostgresProfileRepository.java reading_sessions
 feature/profile/adapter/db/PostgresProfileRepository.java refresh_tokens
@@ -134,7 +121,6 @@ feature/push/adapter/db/PostgresPracticeReminderRepository.java user_profiles
 feature/push/adapter/db/PostgresPracticeReminderRepository.java users
 feature/push/adapter/db/PostgresPracticeReminderRepository.java videos
 feature/push/adapter/db/PostgresPushOpenRepository.java users
-feature/push/adapter/db/PostgresPushTokenRepository.java practice_sessions
 feature/push/adapter/db/PostgresPushTokenRepository.java practices
 feature/push/adapter/db/PostgresPushTokenRepository.java user_profiles
 feature/reading/adapter/db/PostgresRetranscribeRepository.java users
@@ -158,8 +144,6 @@ resources/admin/ops-core.sql challenges
 resources/admin/ops-core.sql coach_conversations
 resources/admin/ops-core.sql coach_messages
 resources/admin/ops-core.sql coach_notes
-resources/admin/ops-core.sql coach_sessions
-resources/admin/ops-core.sql coach_turns
 resources/admin/ops-core.sql community_comments
 resources/admin/ops-core.sql community_post_likes
 resources/admin/ops-core.sql community_posts
@@ -177,7 +161,6 @@ resources/admin/ops-core.sql note_ratings
 resources/admin/ops-core.sql portfolios
 resources/admin/ops-core.sql practice_feedback
 resources/admin/ops-core.sql practice_migration_entries
-resources/admin/ops-core.sql practice_sessions
 resources/admin/ops-core.sql practices
 resources/admin/ops-core.sql reading_recordings
 resources/admin/ops-core.sql reading_sessions

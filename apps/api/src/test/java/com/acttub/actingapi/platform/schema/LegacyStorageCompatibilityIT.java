@@ -108,8 +108,13 @@ class LegacyStorageCompatibilityIT {
         if (removeRetiredStorage) {
             // 배포 마이그레이션이 아니다. 이 테스트만의 DB에서 코드 의존이 끊겼음을 반증한다. 여기서 지우는 구조는
             // 코드가 읽고 쓰지 않으며, 다음 릴리스의 DROP 마이그레이션이 운영에서도 지운다(apps/api/CONTRACT.md §5-1).
-            // 지금은 지울 은퇴 구조가 없다(V96~V99 가 모두 지웠다). 다음 은퇴 대상은 여기에 더한다(CONTRACT §5-1).
+            // 옛 연습 흐름의 다섯 표와 옛 기억 표(SOMA-1197). 요약·받아쓰기·옛 작업 장부가 옛 연습을 가리키던 외래 키는
+            // CASCADE 가 함께 뗀다 — 그 표들은 남는다.
             // 게시판 표 일곱은 은퇴 저장소가 아니다 — SOMA-873 이 코드를 되살려 지우면 부팅이 막힌다.
+            jdbc.execute("""
+                    DROP TABLE practice_reports, coaching_handoffs, coach_turns, coach_sessions, actor_memory_entries,
+                               practice_sessions CASCADE
+                    """);
         }
 
         try (var context = new SpringApplicationBuilder(ActingApiApplication.class).run(

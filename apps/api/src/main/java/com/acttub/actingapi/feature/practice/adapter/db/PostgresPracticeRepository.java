@@ -43,8 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>회차와 작업은 한 트랜잭션이다 — 도중에 실패하면 둘 다 없다.
  *
  * <p>{@code practices} 한 표만 쓰는 문장은 {@link PracticeJpaRepository} 의 JPQL·HQL 이다. 회차를 화면에 싣는 조회와 다른 기능의
- * 표(videos·analyses·coach_*·ai_jobs·users·external_operations·reading_sessions·challenge_entries,
- * 옛 practice_sessions·practice_reports)를 함께 보거나 쓰는 문장은 native 로 남았다(apps/api/CONTRACT.md §5-9,
+ * 표(videos·analyses·coach_*·ai_jobs·users·external_operations·reading_sessions·challenge_entries)를 함께 보거나 쓰는
+ * 문장은 native 로 남았다(apps/api/CONTRACT.md §5-9,
  * {@code native-sql-files.txt} 의 남김 줄).
  */
 @Repository
@@ -308,10 +308,12 @@ class PostgresPracticeRepository implements PracticeRepository {
                     JOIN coach_notes n ON n.conversation_id=c.id
                     WHERE p.user_id=:userId
                     UNION ALL
-                    SELECT ps.created_at
-                    FROM practice_sessions ps
-                    WHERE ps.user_id=:userId
-                      AND EXISTS (SELECT 1 FROM practice_reports r WHERE r.practice_session_id=ps.id)
+                    -- 옛 연습의 앞선 대화에만 노트가 있던 회차(V109).
+                    SELECT p.created_at
+                    FROM practices p
+                    WHERE p.user_id=:userId
+                      AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.previous_conversations) e
+                                  WHERE jsonb_typeof(e->'note')='object')
                     UNION ALL
                     SELECT started_at FROM reading_sessions WHERE user_id=:userId AND status='completed'
                     UNION ALL
