@@ -2,45 +2,71 @@ package com.acttub.actingapi.feature.consent.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.consent.domain.ConsentDocument;
 import com.acttub.actingapi.feature.consent.domain.ConsentEntry;
 import com.acttub.actingapi.feature.consent.domain.ConsentEvent;
+import com.acttub.actingapi.feature.consent.domain.CurrentConsent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /** 새 판은 발행 즉시 현재 판이고, 기존 회원 재동의만 reconsentFrom 까지 미룬다. */
 class ConsentServiceReconsentTest {
     private static final Instant FROM = Instant.parse("2026-10-31T15:00:00Z");
+    private static final Instant DECIDED = Instant.parse("2026-09-01T00:00:00Z");
     private static final UUID USER = UUID.randomUUID();
 
-    private final ConsentDocument termsV1 = doc("terms", "v1");
-    private final ConsentDocument termsV2 = doc("terms", "v2");
+    private final ConsentDocument termsV0 = doc("terms", "v0", true);
+    private final ConsentDocument termsV1 = doc("terms", "v1", true);
+    private final ConsentDocument termsV2 = doc("terms", "v2", true);
+    private final ConsentDocument retentionV1 = doc("retention", "v1", false);
+    private final ConsentDocument retentionV2 = doc("retention", "v2", false);
     private final ConsentRepository repository = mock(ConsentRepository.class);
     private final ReconsentSchedule schedule =
-            (type, version) -> "terms".equals(type) && "v2".equals(version) ? FROM : null;
+            (type, version) -> "v2".equals(version) ? FROM : null;
+    private final List<CurrentConsent> current = new ArrayList<>();
 
-    private static ConsentDocument doc(String type, String version) {
-        return new ConsentDocument(UUID.randomUUID(), type, version, type, "body", true, Instant.parse("2026-10-27T00:00:00Z"));
+    private static ConsentDocument doc(String type, String version, boolean required) {
+        return new ConsentDocument(UUID.randomUUID(), type, version, type, "body", required, Instant.parse("2026-10-27T00:00:00Z"));
     }
 
-    private ConsentService service(Instant now) {
-        when(repository.listLatestDocuments()).thenReturn(List.of(termsV2));
-        when(repository.findDocument(termsV1.id())).thenReturn(termsV1);
-        when(repository.findDocument(termsV2.id())).thenReturn(termsV2);
+    /** 저장소의 본문 없는 목록. 판정에 쓰는 칸은 본문이 있는 목록과 같다. */
+    private static ConsentDocument withoutBody(ConsentDocument document) {
+        return new ConsentDocument(document.id(), document.type(), document.version(), document.title(), null,
+                document.required(), document.publishedAt());
+    }
+
+    private ConsentService service(Instant now, ConsentDocument... latest) {
+        List<ConsentDocument> documents = latest.length == 0 ? List.of(termsV2) : List.of(latest);
+        when(repository.listLatestDocuments()).thenReturn(documents);
+        when(repository.listLatestDocumentsWithoutBody())
+                .thenReturn(documents.stream().map(ConsentServiceReconsentTest::withoutBody).toList());
+        when(repository.currentConsentsOf(USER)).thenReturn(current);
+        for (ConsentDocument document : List.of(termsV0, termsV1, termsV2, retentionV1, retentionV2)) {
+            when(repository.findDocument(document.id())).thenReturn(document);
+        }
         return new ConsentService(repository, List::of, Clock.fixed(now, ZoneOffset.UTC), schedule);
     }
 
     private void decided(ConsentDocument document) {
-        when(repository.currentConsentsOf(USER)).thenReturn(List.of(
-                new ConsentEvent(UUID.randomUUID(), USER, document.id(), "granted", Instant.parse("2026-09-01T00:00:00Z"))));
+        decided(document, "granted", DECIDED);
+    }
+
+    private void decided(ConsentDocument document, String action, Instant at) {
+        current.add(new CurrentConsent(
+                new ConsentEvent(UUID.randomUUID(), USER, document.id(), action, at),
+                document.type(),
+                document.required()));
     }
 
     @Test
@@ -54,32 +80,30 @@ class ConsentServiceReconsentTest {
         assertThat(entry.status()).isEqualTo(ConsentEntry.Status.ALLOWED);
         assertThat(service.pendingDocuments(USER)).isEmpty();
         assertThat(entry.documents()).singleElement().satisfies(decision -> {
-            assertThat(decision.document().version()).isEqualTo("v1");
+            assertThat(decision.document()).as("옛 판을 본문까지 올린다").isEqualTo(termsV1);
             assertThat(decision.currentDecision()).isNotNull();
         });
     }
 
     @Test
-    @DisplayName("재동의 시각이 되면 같은 회원에게 v2 재동의가 뜬다")
+    @DisplayName("재동의 시각이 되면 같은 회원에게 v2 재동의가 뜨고, 그 목록에는 본문이 실린다")
     void existingMemberIsAskedFromTheReconsentTime() {
         decided(termsV1);
 
         ConsentService service = service(FROM);
 
         assertThat(service.entryFor(USER, false).status()).isEqualTo(ConsentEntry.Status.DECISION_REQUIRED);
-        assertThat(service.pendingDocuments(USER)).singleElement()
-                .satisfies(document -> assertThat(document.version()).isEqualTo("v2"));
+        assertThat(service.pendingDocuments(USER)).containsExactly(termsV2);
+        assertThat(service.undecidedFor(USER)).singleElement()
+                .satisfies(document -> assertThat(document.body()).isEqualTo("body"));
     }
 
     @Test
     @DisplayName("재동의 시각 전에도 아직 약관에 결정이 없는 사람에게는 현재 판 v2를 묻는다")
     void aPersonWithNoDecisionIsAskedForTheCurrentVersionImmediately() {
-        when(repository.currentConsentsOf(USER)).thenReturn(List.of());
-
         ConsentService service = service(FROM.minusSeconds(1));
 
-        assertThat(service.pendingDocuments(USER)).singleElement()
-                .satisfies(document -> assertThat(document.version()).isEqualTo("v2"));
+        assertThat(service.pendingDocuments(USER)).containsExactly(termsV2);
     }
 
     @Test
@@ -92,5 +116,82 @@ class ConsentServiceReconsentTest {
         assertThat(service.entryFor(USER, false).documents()).singleElement()
                 .satisfies(decision -> assertThat(decision.document().version()).isEqualTo("v2"));
         assertThat(service.pendingDocuments(USER)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("옛 판을 여럿 결정했으면 가장 나중에 결정한 판이 보인다")
+    void theLatestDecidedOldVersionStandsIn() {
+        decided(termsV1, "granted", DECIDED);
+        decided(termsV0, "granted", DECIDED.plusSeconds(60));
+
+        ConsentService service = service(FROM.minusSeconds(1));
+
+        assertThat(service.entryFor(USER, false).documents()).singleElement()
+                .satisfies(decision -> assertThat(decision.document()).isEqualTo(termsV0));
+        assertThat(service.pendingDocuments(USER)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("옛 필수 판의 거절은 결정이 아니라 미루지 않는다. 옛 선택 판의 거절은 결정이라 미룬다")
+    void onlyDecisionsOfTheOldVersionDefer() {
+        decided(termsV1, "declined", DECIDED);
+        decided(retentionV1, "declined", DECIDED);
+
+        ConsentService service = service(FROM.minusSeconds(1), termsV2, retentionV2);
+
+        assertThat(service.pendingDocuments(USER)).containsExactly(termsV2);
+        assertThat(service.entryFor(USER, false).documents())
+                .extracting(ConsentEntry.DocumentDecision::document)
+                .containsExactly(termsV2, retentionV1);
+    }
+
+    @Test
+    @DisplayName("게스트는 필수 문서만 보고, 재동의를 미루는 규칙은 같다")
+    void guestsSeeOnlyRequiredDocumentsWithTheSameDeferral() {
+        decided(termsV1);
+
+        ConsentService service = service(FROM.minusSeconds(1), termsV2, retentionV2);
+
+        assertThat(service.pendingDocuments(USER, true)).isEmpty();
+        assertThat(service.entryFor(USER, true).documents())
+                .extracting(ConsentEntry.DocumentDecision::document)
+                .containsExactly(termsV1);
+        assertThat(service.undecidedAmong(USER, java.util.Set.of("terms"))).isEmpty();
+        assertThat(service.undecidedAmong(USER, java.util.Set.of("retention")))
+                .extracting(document -> document.id())
+                .containsExactly(retentionV2.id());
+    }
+
+    @Test
+    @DisplayName("동의 확인은 동의 기록이 몇 개든 기록 한 번, 본문 없는 문서 목록 한 번만 읽는다")
+    void theGateReadsTheSameNumberOfTimesWhateverTheHistory() {
+        decided(termsV1);
+        for (int i = 0; i < 12; i++) {
+            decided(doc("retention", "v0-" + i, false), "declined", DECIDED.plusSeconds(i));
+        }
+        ConsentService service = service(FROM.minusSeconds(1), termsV2, retentionV2);
+
+        assertThat(service.undecidedFor(USER)).isEmpty();
+
+        verify(repository).currentConsentsOf(USER);
+        verify(repository).listLatestDocumentsWithoutBody();
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("동의 상태 화면은 기록 수와 상관없이 미룬 종류의 옛 판 하나만 더 읽는다")
+    void theEntryReadsOnlyTheStandInVersion() {
+        decided(termsV1);
+        for (int i = 0; i < 12; i++) {
+            decided(doc("privacy", "v0-" + i, true), "granted", DECIDED.plusSeconds(i));
+        }
+        ConsentService service = service(FROM.minusSeconds(1));
+
+        service.entryFor(USER, false);
+
+        verify(repository).listLatestDocuments();
+        verify(repository).currentConsentsOf(USER);
+        verify(repository).findDocument(termsV1.id());
+        verifyNoMoreInteractions(repository);
     }
 }

@@ -3,12 +3,14 @@ package com.acttub.actingapi.feature.consent.app;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import com.acttub.actingapi.feature.auth.app.AcceptedConsent;
@@ -19,6 +21,7 @@ import com.acttub.actingapi.feature.consent.domain.ConsentDocument;
 import com.acttub.actingapi.feature.consent.domain.ConsentEntry;
 import com.acttub.actingapi.feature.consent.domain.ConsentEvent;
 import com.acttub.actingapi.feature.consent.domain.ConsentNotice;
+import com.acttub.actingapi.feature.consent.domain.CurrentConsent;
 import com.acttub.actingapi.platform.security.PendingConsentGate;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.springframework.stereotype.Service;
@@ -62,8 +65,39 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
 
     /** 게스트에게는 선택 문서를 묻지 않는다 — 선택 문서는 회원에게만 묻는다. */
     public List<ConsentDocument> pendingDocuments(UUID userId, boolean guest) {
-        return entryFor(userId, guest).undecidedDocuments().stream()
+        return undecided(userId, guest, type -> true);
+    }
+
+    /**
+     * 미결정 문서 가운데 종류가 {@code types} 에 드는 것. 게이트가 요청마다 부르는 자리다.
+     *
+     * <p>통과는 본문 없이 판정한다. 미결정이 남을 때만 본문까지 읽어 같은 판정을 다시 한다 — 그때의 응답(403
+     * {@code pending_consents}, 로그인, {@code /pending})에는 본문이 실린다. 두 번째 판정도 같은 결정 기록으로 하므로
+     * 그 사이에 새 판이 발행되면 새 판으로 답한다.
+     */
+    private List<ConsentDocument> undecided(UUID userId, boolean guest, Predicate<String> types) {
+        List<ConsentDocument> latest = consents.listLatestDocumentsWithoutBody();
+        List<CurrentConsent> current = consents.currentConsentsOf(userId);
+        if (undecided(latest, current, guest, types).isEmpty()) {
+            return List.of();
+        }
+        return undecided(consents.listLatestDocuments(), current, guest, types);
+    }
+
+    /**
+     * 재동의를 미룬 문서는 뺀다. 현황에서는 그 자리에 회원이 결정한 옛 판이 오는데({@link #entryFor}), 결정한
+     * 판이라 미결정에 나올 일이 없다 — 그래서 여기서는 옛 판을 읽지 않는다.
+     */
+    private List<ConsentDocument> undecided(
+            List<ConsentDocument> latest, List<CurrentConsent> current, boolean guest, Predicate<String> types) {
+        List<ConsentDocument> documents = askedOf(latest, guest);
+        Set<UUID> deferred = deferredReconsents(documents, current).keySet();
+        return ConsentEntry.evaluate(
+                        documents.stream().filter(document -> !deferred.contains(document.id())).toList(),
+                        events(current))
+                .undecidedDocuments().stream()
                 .map(ConsentEntry.DocumentDecision::document)
+                .filter(document -> types.test(document.type()))
                 .toList();
     }
 
@@ -72,13 +106,28 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
      *
      * <p>게스트의 현황에는 필수 문서만 있다. 웹은 이 목록의 {@code privacy} 행의 결정 하나로 계측을 켠다 —
      * 그 값은 <b>현재 판</b>에 대한 결정이다.
+     *
+     * <p>재동의를 미룬 종류는 새 판 대신 그 회원이 결정한 옛 판을 본문까지 올린다. 그 판만 따로 읽는다.
      */
     public ConsentEntry entryFor(UUID userId, boolean guest) {
-        List<ConsentDocument> documents = consents.listLatestDocuments();
-        List<ConsentEvent> events = consents.currentConsentsOf(userId);
+        List<ConsentDocument> documents = askedOf(consents.listLatestDocuments(), guest);
+        List<CurrentConsent> current = consents.currentConsentsOf(userId);
+        Map<UUID, UUID> deferred = deferredReconsents(documents, current);
         return ConsentEntry.evaluate(
-                deferReconsent(guest ? documents.stream().filter(ConsentDocument::required).toList() : documents, events),
-                events);
+                documents.stream()
+                        .map(document -> deferred.containsKey(document.id())
+                                ? consents.findDocument(deferred.get(document.id()))
+                                : document)
+                        .toList(),
+                events(current));
+    }
+
+    private static List<ConsentDocument> askedOf(List<ConsentDocument> latest, boolean guest) {
+        return guest ? latest.stream().filter(ConsentDocument::required).toList() : latest;
+    }
+
+    private static List<ConsentEvent> events(List<CurrentConsent> current) {
+        return current.stream().map(CurrentConsent::event).toList();
     }
 
     /**
@@ -86,39 +135,46 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
      * <b>그 회원이 결정한 가장 최근 판</b>을 현황에 올린다 — 재동의를 묻지 않고 동의 상태 화면에도 옛 판의
      * 결정이 그대로 보인다. 그 종류에 결정이 없는 사람(새 가입 전 등)과 새 판에 이미 결정한 사람은 그대로다.
      * 시각이 지나면 이 치환이 저절로 사라져 기존 흐름대로 재동의가 뜬다.
+     *
+     * @return 미룬 현재 판의 id → 그 회원이 결정한 가장 최근 판의 id
      */
-    private List<ConsentDocument> deferReconsent(List<ConsentDocument> documents, List<ConsentEvent> events) {
+    private Map<UUID, UUID> deferredReconsents(List<ConsentDocument> documents, List<CurrentConsent> current) {
         Instant now = clock.instant();
-        Map<UUID, ConsentDocument> known = new java.util.HashMap<>();
-        List<ConsentDocument> result = new ArrayList<>();
+        Map<UUID, UUID> deferred = new HashMap<>();
         for (ConsentDocument document : documents) {
             Instant from = schedule.reconsentFrom(document.type(), document.version());
             if (from == null || !now.isBefore(from)
-                    || events.stream().anyMatch(event -> event.documentId().equals(document.id()))) {
-                result.add(document);
+                    || current.stream().anyMatch(consent -> consent.event().documentId().equals(document.id()))) {
                 continue;
             }
-            ConsentDocument previous = null;
-            Instant previousAt = null;
-            for (ConsentEvent event : events) {
-                ConsentDocument other = known.computeIfAbsent(event.documentId(), consents::findDocument);
-                if (other == null || !other.type().equals(document.type()) || other.id().equals(document.id())
-                        || !other.decidedBy(event.action())) {
+            ConsentEvent previous = null;
+            for (CurrentConsent consent : current) {
+                if (!consent.documentType().equals(document.type()) || !consent.decided()) {
                     continue;
                 }
-                if (previousAt == null || event.occurredAt().isAfter(previousAt)) {
-                    previous = other;
-                    previousAt = event.occurredAt();
+                if (previous == null || consent.event().occurredAt().isAfter(previous.occurredAt())) {
+                    previous = consent.event();
                 }
             }
-            result.add(previous != null ? previous : document);
+            if (previous != null) {
+                deferred.put(document.id(), previous.documentId());
+            }
         }
-        return result;
+        return deferred;
     }
 
     @Override
     public List<Document> undecidedFor(UUID userId) {
-        return pendingDocuments(userId).stream()
+        return gateDocuments(pendingDocuments(userId));
+    }
+
+    @Override
+    public List<Document> undecidedAmong(UUID userId, Set<String> documentTypes) {
+        return gateDocuments(undecided(userId, false, documentTypes::contains));
+    }
+
+    private static List<Document> gateDocuments(List<ConsentDocument> documents) {
+        return documents.stream()
                 .map(document -> new Document(
                         document.id(),
                         document.type(),
@@ -127,13 +183,6 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
                         document.body(),
                         document.required(),
                         document.publishedAt()))
-                .toList();
-    }
-
-    @Override
-    public List<Document> undecidedAmong(UUID userId, Set<String> documentTypes) {
-        return undecidedFor(userId).stream()
-                .filter(document -> documentTypes.contains(document.type()))
                 .toList();
     }
 
@@ -201,6 +250,7 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
             consents.confirmAge(userId, clock.instant());
         }
         ConsentEvent last = consents.currentConsentsOf(userId).stream()
+                .map(CurrentConsent::event)
                 .filter(consent -> consent.documentId().equals(document.id()))
                 .findFirst()
                 .orElse(null);

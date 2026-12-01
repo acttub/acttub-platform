@@ -13,6 +13,7 @@ import com.acttub.actingapi.feature.consent.app.ConsentRepository;
 import com.acttub.actingapi.feature.consent.domain.ConsentDocument;
 import com.acttub.actingapi.feature.consent.domain.ConsentEvent;
 import com.acttub.actingapi.feature.consent.domain.ConsentLocale;
+import com.acttub.actingapi.feature.consent.domain.CurrentConsent;
 import com.acttub.actingapi.feature.consent.schema.ConsentDocumentEntity;
 import com.acttub.actingapi.feature.consent.schema.UserConsentEntity;
 import com.acttub.actingapi.platform.schema.ConsentAction;
@@ -76,6 +77,17 @@ class PostgresConsentRepository implements ConsentRepository {
      */
     @Override
     public List<ConsentDocument> listLatestDocuments() {
+        return latestDocuments("d.body");
+    }
+
+    /** 같은 질의에서 본문 칸만 비운다. 판·필수 여부·순서가 {@link #listLatestDocuments} 와 같아야 판정이 같다. */
+    @Override
+    public List<ConsentDocument> listLatestDocumentsWithoutBody() {
+        return latestDocuments("NULL::text AS body");
+    }
+
+    /** @param body {@code picked} 가 고르는 본문 칸. 이 클래스 안의 상수 두 가지 가운데 하나다 */
+    private List<ConsentDocument> latestDocuments(String body) {
         return list(entityManager.createNativeQuery("""
                 WITH canonical AS (
                     SELECT DISTINCT ON(consent_documents.type)
@@ -88,7 +100,7 @@ class PostgresConsentRepository implements ConsentRepository {
                              consent_documents.id DESC),
                 picked AS (
                     SELECT DISTINCT ON(d.type)
-                           c.id,d.type,d.version,d.title,d.body,d.required,d.published_at
+                           c.id,d.type,d.version,d.title,%s,d.required,d.published_at
                     FROM consent_documents d
                     JOIN canonical c ON c.type = d.type AND c.version = d.version
                     WHERE d.locale IN (:locale, 'ko')
@@ -104,7 +116,7 @@ class PostgresConsentRepository implements ConsentRepository {
                              WHEN 'cloud_voice' THEN 6
                              WHEN 'script_split' THEN 7
                          END
-                """, Tuple.class)
+                """.formatted(body), Tuple.class)
                 .setParameter("locale", requestLocale())).stream()
                 .map(PostgresConsentRepository::document)
                 .toList();
@@ -122,17 +134,23 @@ class PostgresConsentRepository implements ConsentRepository {
                 .orElse(null);
     }
 
+    /** 판의 종류·필수 여부는 같은 질의로 읽는다. 행위마다 문서를 다시 읽으면 동의 기록 수만큼 질의가 는다. */
     @Override
-    public List<ConsentEvent> currentConsentsOf(UUID userId) {
+    public List<CurrentConsent> currentConsentsOf(UUID userId) {
         return list(entityManager.createNativeQuery("""
-                SELECT DISTINCT ON(document_id)
-                       id,user_id,document_id,action,occurred_at
-                FROM user_consents
-                WHERE user_id=:userId
-                ORDER BY document_id,occurred_at DESC,id DESC
+                SELECT DISTINCT ON(c.document_id)
+                       c.id,c.user_id,c.document_id,c.action,c.occurred_at,
+                       d.type AS document_type,d.required AS document_required
+                FROM user_consents c
+                JOIN consent_documents d ON d.id = c.document_id
+                WHERE c.user_id=:userId
+                ORDER BY c.document_id,c.occurred_at DESC,c.id DESC
                 """, Tuple.class)
                 .setParameter("userId", userId)).stream()
-                .map(PostgresConsentRepository::consent)
+                .map(row -> new CurrentConsent(
+                        consent(row),
+                        type(row.get("document_type", String.class)),
+                        row.get("document_required", Boolean.class)))
                 .toList();
     }
 

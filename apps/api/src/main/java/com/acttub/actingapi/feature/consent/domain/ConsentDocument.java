@@ -28,6 +28,10 @@ public record ConsentDocument(
      * 없고, 0.1.0 이전에 남은 필수 문서의 거절 기록은 미결정과 같게 다룬다.
      */
     public boolean decidedBy(String lastAction) {
+        return decides(required, lastAction);
+    }
+
+    static boolean decides(boolean required, String lastAction) {
         return "granted".equals(lastAction) || (!required && "declined".equals(lastAction));
     }
 
