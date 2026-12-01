@@ -469,6 +469,33 @@ class ConsentEndpointIT {
                 });
     }
 
+    /**
+     * 처음 나온 종류(옛 판이 없다): 그 전에 가입한 회원에게는 발행 시각부터 묻고, 3주 동안은 게이트가 그 문서로 막지 않는다.
+     */
+    @Test
+    void accountConsent_aNewTypeIsAskedButNotGatedForThreeWeeksForEarlierMembers() {
+        grantRequired();
+        insertConsent(id(304), RETENTION, "declined", DECIDED);
+        UUID dataSharing = id(207);
+        insertDocument(dataSharing, "data_sharing", "v1", "영상 데이터 제3자 제공", false,
+                OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        ConsentService service = new ConsentService(repository, List::of, clock, (type, version) -> null);
+        AccessGate gate = gateOver(service);
+
+        assertThat(service.entryFor(USER_ID, false).undecidedDocuments())
+                .extracting(decision -> decision.document().id())
+                .containsExactly(dataSharing);
+        assertThat(gate.consentedUser(null).id()).as("3주 전이라 게이트는 통과한다").isEqualTo(USER_ID);
+
+        clock.set(clock.instant().plus(java.time.Duration.ofDays(21)));
+
+        assertThatThrownBy(() -> gate.consentedUser(null))
+                .isInstanceOfSatisfying(ApiException.class, blocked -> {
+                    assertThat(blocked.status()).isEqualTo(403);
+                    assertThat(blocked).hasMessage("consent_required");
+                });
+    }
+
     /** 이 테스트의 현재 판인 약관 v2에만 묻기 시작하는 시각을 둔 일정. */
     private static ReconsentSchedule termsV2Schedule(Instant reconsentFrom) {
         return (type, version) -> "terms".equals(type) && "v2".equals(version) ? reconsentFrom : null;

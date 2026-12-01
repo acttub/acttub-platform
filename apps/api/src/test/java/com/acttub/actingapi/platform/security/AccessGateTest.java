@@ -44,7 +44,7 @@ class AccessGateTest {
                 }
 
                 @Override
-                public List<Document> undecidedAmong(UUID userId, java.util.Set<String> documentTypes) {
+                public List<Document> undecidedAmong(UUID userId, boolean guest, java.util.Set<String> documentTypes) {
                     return undecided.get().stream()
                             .filter(document -> documentTypes.contains(document.type()))
                             .toList();

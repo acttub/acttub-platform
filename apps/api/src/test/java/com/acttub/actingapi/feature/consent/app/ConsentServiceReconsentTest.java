@@ -109,7 +109,7 @@ class ConsentServiceReconsentTest {
             assertThat(service.pendingDocuments(USER)).containsExactly(termsV2);
             assertThat(service.pendingFor(USER)).extracting(pending -> pending.id()).containsExactly(termsV2.id());
             assertThat(service.undecidedFor(USER)).as("%s", now).isEmpty();
-            assertThat(service.undecidedAmong(USER, java.util.Set.of("terms"))).isEmpty();
+            assertThat(service.undecidedAmong(USER, false, java.util.Set.of("terms"))).isEmpty();
         }
     }
 
@@ -124,7 +124,7 @@ class ConsentServiceReconsentTest {
             assertThat(document.id()).isEqualTo(termsV2.id());
             assertThat(document.body()).isEqualTo("body");
         });
-        assertThat(service.undecidedAmong(USER, java.util.Set.of("terms")))
+        assertThat(service.undecidedAmong(USER, false, java.util.Set.of("terms")))
                 .extracting(document -> document.id()).containsExactly(termsV2.id());
     }
 
@@ -145,6 +145,81 @@ class ConsentServiceReconsentTest {
 
         ConsentService gated = service(gate, retentionV3);
         assertThat(gated.undecidedFor(USER)).extracting(document -> document.id()).containsExactly(retentionV3.id());
+    }
+
+    @Test
+    @DisplayName("처음 나온 종류(reconsentFrom 없음)는 그 전에 가입한 회원에게 발행 시각부터 묻고, 발행 3주 뒤부터 막는다")
+    void aNewTypeIsAskedFromPublishingAndGatedThreeWeeksLaterForEarlierMembers() {
+        ConsentDocument dataSharingV1 = doc("data_sharing", "v1", false);
+        decided(termsV2, "granted", DECIDED);
+
+        ConsentService justPublished = service(PUBLISHED, termsV2, dataSharingV1);
+        ConsentEntry entry = justPublished.entryFor(USER, false);
+        assertThat(entry.status()).isEqualTo(ConsentEntry.Status.DECISION_REQUIRED);
+        assertThat(entry.undecidedDocuments())
+                .extracting(ConsentEntry.DocumentDecision::document)
+                .containsExactly(dataSharingV1);
+        assertThat(justPublished.pendingDocuments(USER)).containsExactly(dataSharingV1);
+        assertThat(justPublished.pendingFor(USER)).extracting(pending -> pending.id()).containsExactly(dataSharingV1.id());
+        assertThat(justPublished.undecidedFor(USER)).isEmpty();
+
+        Instant gate = PUBLISHED.plus(Duration.ofDays(21));
+        assertThat(service(gate.minusSeconds(1), termsV2, dataSharingV1).undecidedFor(USER)).isEmpty();
+        assertThat(service(gate, termsV2, dataSharingV1).undecidedFor(USER))
+                .extracting(document -> document.id())
+                .containsExactly(dataSharingV1.id());
+    }
+
+    @Test
+    @DisplayName("처음 나온 종류에 reconsentFrom 이 있으면 그 전에 가입한 회원에게 그 전에는 보이지도 묻지도 않고, 그때부터 묻고 3주 뒤 막는다")
+    void aNewTypeWithReconsentFromIsHiddenUntilThenForEarlierMembers() {
+        ConsentDocument dataSharingV2 = doc("data_sharing", "v2", false);
+        decided(termsV2, "granted", DECIDED);
+
+        ConsentService before = service(FROM.minusSeconds(1), termsV2, dataSharingV2);
+        ConsentEntry entry = before.entryFor(USER, false);
+        assertThat(entry.status()).isEqualTo(ConsentEntry.Status.ALLOWED);
+        assertThat(entry.documents()).extracting(ConsentEntry.DocumentDecision::document).containsExactly(termsV2);
+        assertThat(before.pendingDocuments(USER)).isEmpty();
+        assertThat(before.undecidedFor(USER)).isEmpty();
+
+        ConsentService asking = service(FROM, termsV2, dataSharingV2);
+        assertThat(asking.pendingDocuments(USER)).containsExactly(dataSharingV2);
+        assertThat(asking.undecidedFor(USER)).isEmpty();
+
+        assertThat(service(GATE_FROM, termsV2, dataSharingV2).undecidedFor(USER))
+                .extracting(document -> document.id())
+                .containsExactly(dataSharingV2.id());
+    }
+
+    @Test
+    @DisplayName("처음 나온 종류를 묻기 시작한 뒤 가입한 회원에게 그 결정이 빠져 있으면 3주를 기다리지 않고 바로 막는다")
+    void aMemberWhoSignedUpAfterAskingIsNotDeferred() {
+        ConsentDocument dataSharingV1 = doc("data_sharing", "v1", false);
+        decided(termsV2, "granted", PUBLISHED.plusSeconds(60));
+
+        ConsentService service = service(PUBLISHED.plusSeconds(120), termsV2, dataSharingV1);
+
+        assertThat(service.undecidedFor(USER)).extracting(document -> document.id()).containsExactly(dataSharingV1.id());
+    }
+
+    @Test
+    @DisplayName("게스트에게는 처음 나온 종류를 미루지 않는다 — 기능을 처음 쓸 때 그 기능의 문서를 결정한다(account.guest)")
+    void guestsAreNotDeferredForANewType() {
+        ConsentDocument aiAnalysisV1 = doc("ai_analysis", "v1", true);
+        decided(termsV2, "granted", DECIDED);
+
+        ConsentService service = service(PUBLISHED, termsV2, aiAnalysisV1);
+
+        assertThat(service.undecidedAmong(USER, true, java.util.Set.of("ai_analysis")))
+                .extracting(document -> document.id())
+                .containsExactly(aiAnalysisV1.id());
+        assertThat(service.entryFor(USER, true).undecidedDocuments())
+                .extracting(ConsentEntry.DocumentDecision::document)
+                .containsExactly(aiAnalysisV1);
+        assertThat(service.undecidedAmong(USER, false, java.util.Set.of("ai_analysis")))
+                .as("같은 기록의 회원이면 3주를 미룬다")
+                .isEmpty();
     }
 
     @Test
@@ -214,10 +289,7 @@ class ConsentServiceReconsentTest {
         assertThat(service.entryFor(USER, true).documents())
                 .extracting(ConsentEntry.DocumentDecision::document)
                 .containsExactly(termsV1);
-        assertThat(service.undecidedAmong(USER, java.util.Set.of("terms"))).isEmpty();
-        assertThat(service.undecidedAmong(USER, java.util.Set.of("retention")))
-                .extracting(document -> document.id())
-                .containsExactly(retentionV2.id());
+        assertThat(service.undecidedAmong(USER, true, java.util.Set.of("terms"))).isEmpty();
     }
 
     @Test

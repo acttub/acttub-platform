@@ -99,7 +99,7 @@ public class AccessGate {
      */
     public AuthenticatedUser privacyConsentedUser(HttpServletRequest request) {
         AuthenticatedUser user = rateLimitedUser(request);
-        List<PendingConsentGate.Document> missing = consents.undecidedAmong(user.id(), Set.of("privacy"));
+        List<PendingConsentGate.Document> missing = consents.undecidedAmong(user.id(), user.guest(), Set.of("privacy"));
         if (!missing.isEmpty()) {
             throw new ApiException(403, "consent_required").with("pending_consents", missing);
         }
@@ -151,7 +151,7 @@ public class AccessGate {
             throw new ApiException(403, "member_only");
         }
         List<PendingConsentGate.Document> missing =
-                consents.undecidedAmong(guest.id(), feature.requiredDocumentTypes());
+                consents.undecidedAmong(guest.id(), true, feature.requiredDocumentTypes());
         if (!missing.isEmpty()) {
             throw new ApiException(403, "consent_required").with("pending_consents", missing);
         }
