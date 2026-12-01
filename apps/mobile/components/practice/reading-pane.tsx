@@ -48,6 +48,7 @@ import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { lastRead, rememberRead } from '@/lib/last-reads';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent } from '@/lib/reading/store';
 import { openResume } from '@/lib/reading/resume-open';
+import { keepWords } from '@/lib/text/keep-words';
 import type { ScriptCard, ScriptListResponse, SessionCard } from '@/lib/reading/types';
 import { isKorean, translate as t } from '@/lib/i18n';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
@@ -521,7 +522,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                 <View style={styles.resumeChip}>
                   <Text style={styles.resumeEyebrow}>{card.chip}</Text>
                 </View>
-                <Text style={styles.resumeTitle}>{card.title}</Text>
+                <Text style={styles.resumeTitle} accessibilityLabel={card.title}>{keepWords(card.title)}</Text>
                 {card.hint ? <Text style={styles.resumeHint} numberOfLines={3}>{card.hint}</Text> : null}
                 <View style={styles.resumeBtn}>
                   <Text style={styles.resumeBtnText}>{cardBusy ? t('loadingText.preparing') : card.go}</Text>
