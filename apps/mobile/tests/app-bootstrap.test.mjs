@@ -269,3 +269,24 @@ test('로그인 화면에 둘러보기 버튼이 없고 인증 상태에 guest �
   assert.doesNotMatch(login, /continueAsGuest|login\.guest/);
   assert.doesNotMatch(auth, /'guest'|continueAsGuest|leaveGuest/);
 });
+
+test('점검 중이면 업데이트 다음, 인증보다 먼저 점검 화면이다', () => {
+  const base = {
+    authStatus: 'signedIn',
+    userId: 'user-1',
+    consentEntryStatus: 'error',
+    profileStatus: 'error',
+    recoveryStatus: 'ready',
+    recoveryOwner: 'user-1',
+    pending: null,
+  };
+  assert.deepEqual(resolveBootstrapStep({ ...base, maintenance: true }), { stage: 'maintenance-gate', route: '/maintenance' });
+  assert.deepEqual(resolveBootstrapStep({ ...base, authStatus: 'loading', userId: null, maintenance: true }), {
+    stage: 'maintenance-gate',
+    route: '/maintenance',
+  });
+  assert.deepEqual(resolveBootstrapStep({ ...base, maintenance: true, updateRequired: true }), {
+    stage: 'update-gate',
+    route: '/update-required',
+  });
+});

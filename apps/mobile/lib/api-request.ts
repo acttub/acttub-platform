@@ -91,6 +91,7 @@ export type ApiRequestDependencies = {
   emitProfileRequired: () => void;
   emitAccountDeactivated: () => void;
   emitUpdateRequired: () => void;
+  emitMaintenance: (notice: MaintenanceNotice) => void;
   clock?: RequestClock;
   random?: () => number;
 };
@@ -237,6 +238,19 @@ function siblingList(error: unknown, key: string): unknown[] {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return [];
   const value = (body as Record<string, unknown>)[key];
   return Array.isArray(value) ? value : [];
+}
+
+/** 점검 Worker(deploy/maintenance/worker.mjs)가 낸 503 maintenance 의 안내. 운영자가 켤 때 넘긴 값이라 없을 수 있다. */
+export type MaintenanceNotice = { message: string | null; until: string | null };
+
+/** 503 maintenance 면 그 안내, 아니면 null. 다른 503(서버가 낸 것)은 점검이 아니다. */
+export function maintenanceNoticeOf(status: number, body: unknown): MaintenanceNotice | null {
+  if (status !== 503 || errorDetail(body) !== 'maintenance') return null;
+  const { message, until } = body as { message?: unknown; until?: unknown };
+  return {
+    message: typeof message === 'string' && message ? message : null,
+    until: typeof until === 'string' && until ? until : null,
+  };
 }
 
 /** 403 consent_required에 함께 실린 미결정 문서 목록. 없으면 빈 목록. */
@@ -402,6 +416,12 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     return headers;
   }
 
+  /** 어느 요청이든 503 maintenance 면 점검 화면으로 막는다(app/_layout). */
+  function emitMaintenanceOf(status: number, payload: unknown): void {
+    const notice = maintenanceNoticeOf(status, payload);
+    if (notice) dependencies.emitMaintenance(notice);
+  }
+
   /** 403 은 코드로 갈린다 — 동의와 프로필은 채우면 풀리고, 탈퇴는 풀 수 없어 내보내야 한다. */
   function emitForbiddenSideEffects(error: ApiError): void {
     if (error.status !== 403) return;
@@ -448,6 +468,7 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
       const payload = await readPayload(response);
       // 로그인·갱신을 포함해 어느 요청이든 426이면 이 빌드로는 더 쓸 수 없다.
       if (response.status === 426) dependencies.emitUpdateRequired();
+      emitMaintenanceOf(response.status, payload);
       return { response, payload };
     } finally {
       composed.cleanup();
@@ -781,6 +802,7 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
           throw new ApiError(501, 'stream_unsupported', 'stream_unsupported');
         }
         const payload = await readPayload(response);
+        emitMaintenanceOf(response.status, payload);
         if (
           response.status === 401 &&
           options.auth !== false &&
