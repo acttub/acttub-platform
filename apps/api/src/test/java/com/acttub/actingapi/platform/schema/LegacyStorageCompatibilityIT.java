@@ -121,6 +121,9 @@ class LegacyStorageCompatibilityIT {
                 "--spring.datasource.url=" + url,
                 "--spring.datasource.username=" + username,
                 "--spring.datasource.password=" + password,
+                // ops-core 는 시각을 DB 연결의 시간대로 적는다. 운영 DB 와 같은 KST 로 고정한다 — 테스트 JVM 의 시간대(CI 는 UTC)를 따르면
+                // 같은 순간이 다른 글자로 적혀 기준과 어긋난다.
+                "--spring.datasource.hikari.connection-init-sql=SET TIME ZONE 'Asia/Seoul'",
                 "--JWT_SECRET=test-secret", "--server.port=0",
                 "--ANALYSIS_WORKER_ENABLED=false",
                 "--GEMINI_API_KEY=test-not-a-real-key")) {
