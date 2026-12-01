@@ -10,9 +10,6 @@ actor_memories: 4행 → 3행
   user_id=본인: 2 → 1
   user_id=남: 2 → 2
   - <본인/기억/장면>
-actor_memory_entries: 2행 → 2행
-  user_id=본인: 1 → 1
-  user_id=남: 1 → 1
 ad_events: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
@@ -61,9 +58,6 @@ challenges: 3행 → 3행
 coach_conversations: 2행 → 2행
 coach_messages: 2행 → 2행
 coach_notes: 2행 → 2행
-coach_sessions: 2행 → 2행
-coach_turns: 2행 → 2행
-coaching_handoffs: 2행 → 2행
 coaching_rewards: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
@@ -183,14 +177,10 @@ practice_feedback: 2행 → 2행
 practice_reminder_sends: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
-practice_reports: 2행 → 2행
-practice_sessions: 2행 → 2행
-  user_id=본인: 1 → 1
-  user_id=남: 1 → 1
-practices: 6행 → 6행
+practices: 8행 → 8행
   user_id=지운 연습 보관 계정: 0 → 2
-  user_id=본인: 3 → 1
-  user_id=남: 3 → 3
+  user_id=본인: 4 → 2
+  user_id=남: 4 → 4
   ~ <본인/연습/묶음/1회차>
       favorite: true → false
       updated_at: <DB 시각> → <now>

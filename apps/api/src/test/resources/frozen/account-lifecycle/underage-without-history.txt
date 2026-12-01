@@ -12,8 +12,6 @@ actor_journals: 1행 → 1행
   user_id=남: 1 → 1
 actor_memories: 2행 → 2행
   user_id=남: 2 → 2
-actor_memory_entries: 1행 → 1행
-  user_id=남: 1 → 1
 ad_events: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -50,9 +48,6 @@ challenges: 2행 → 2행
 coach_conversations: 1행 → 1행
 coach_messages: 1행 → 1행
 coach_notes: 1행 → 1행
-coach_sessions: 1행 → 1행
-coach_turns: 1행 → 1행
-coaching_handoffs: 1행 → 1행
 coaching_rewards: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -110,11 +105,8 @@ practice_reminder_sends: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인>, 1998-11-19, 'practice'
-practice_reports: 1행 → 1행
-practice_sessions: 1행 → 1행
-  user_id=남: 1 → 1
-practices: 3행 → 3행
-  user_id=남: 3 → 3
+practices: 4행 → 4행
+  user_id=남: 4 → 4
 push_opens: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1

@@ -28,8 +28,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
  * specs/practice 「0.1.0 스키마 전환」 — <b>옛 연습의 앞선 대화를 읽는 경로</b>를 HTTP 로 본다.
  *
  * <p>옛 연습은 모두 새 표로 옮겼다. 옮길 때 대화는 가장 최근 하나만 대화 표로 갔고, 그보다 앞선 대화와 그 노트는 회차 행의
- * 앞선 대화(V109)에 있다. 조회 API 가 그것을 <b>같은 응답 모양</b>으로 내는지, 옮긴 값을 고치지 않는지, 그리고 새 표에 없는
- * 연습은 더 읽지 않는지가 여기서 보는 전부다.
+ * 앞선 대화(V109)에 있다. 조회 API 가 그것을 <b>같은 응답 모양</b>으로 내는지와 옮긴 값을 고치지 않는지가 여기서 보는 전부다.
  */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
 @AutoConfigureMockMvc
@@ -51,23 +50,6 @@ class PracticeCompatibilityIT {
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
         member = member();
         bearer = "Bearer " + jwt.issueAccessToken(member).value();
-    }
-
-    @Test
-    @DisplayName("practice.library: 새 표에 없는 옛 연습은 읽지 않는다 — 상세·상태·노트는 404 이고 묶음 목록에 없다. "
-            + "옛 테이블은 그대로다")
-    void practiceLibrary_doesNotReadAPracticeThatIsOnlyInTheOldTables() throws Exception {
-        UUID practice = session(intent("videos/a.mp4"), null, "analyzed");
-        summary(practice, "[{\"what\":\"호흡이 얕다\"}]", "[]");
-
-        json(get("/v2/practices/{id}", practice), 404);
-        json(get("/v2/practices/{id}/status", practice), 404);
-        json(get("/v2/practices/{id}/analysis", practice), 404);
-        json(get("/v2/practices/{id}/note", practice), 404);
-        assertThat(json(get("/v2/practices"), 200).path("groups")).isEmpty();
-
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM practices", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM practice_sessions", Integer.class)).isEqualTo(1);
     }
 
     @Test
@@ -159,33 +141,6 @@ class PracticeCompatibilityIT {
                 UUID.randomUUID(), id, "g-" + id);
         AccountFixtures.passGate(jdbc, id);
         return id;
-    }
-
-    private UUID intent(String objectKey) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,
-                                           size_bytes,duration_ms,expires_at,finalized_at)
-                VALUES (?,?,'finalized','s3',?,'video/mp4',1000,12000,now() + interval '1 hour',now())
-                """, id, member, objectKey);
-        return id;
-    }
-
-    private UUID session(UUID intentId, UUID continuedFrom, String status) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,
-                                              blockage_kind,sub_branch,goal,continued_from)
-                VALUES (?,?,?,?,'문 앞에서 돌아선다','연인','표현','감정','망설임을 보여 주기',?)
-                """, id, member, intentId, status, continuedFrom);
-        return id;
-    }
-
-    private void summary(UUID sessionId, String observations, String uncertainties) {
-        jdbc.update("""
-                INSERT INTO summaries(id,session_id,model,raw,observations_json,uncertainties_json)
-                VALUES (?,?,'gpt','null'::jsonb,?::jsonb,?::jsonb)
-                """, UUID.randomUUID(), sessionId, observations, uncertainties);
     }
 
     private JsonNode json(MockHttpServletRequestBuilder request, int status) throws Exception {

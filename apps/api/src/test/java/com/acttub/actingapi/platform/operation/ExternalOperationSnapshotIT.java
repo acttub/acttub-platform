@@ -49,7 +49,7 @@ class ExternalOperationSnapshotIT {
     @Test
     void previousApplicationSqlInvalidatesStaleTimes() {
         UUID user = insertUser();
-        UUID session = insertSession(user, insertFinalizedUpload(user), "analyzing", NOW);
+        UUID session = UUID.randomUUID();
         UUID pending = insertOperation(user, session, "analyze", "pending", NOW.minusSeconds(500));
         UUID running = insertOperation(user, session, "analyze", "running", NOW.minusSeconds(500));
         jdbc.update("""
@@ -113,57 +113,6 @@ class ExternalOperationSnapshotIT {
                 INSERT INTO users (id, email, status)
                 VALUES (?, ?, 'active')
                 """, id, id + "@example.test");
-        return id;
-    }
-
-    private UUID insertFinalizedUpload(UUID userId) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO upload_intents (
-                    id,
-                    user_id,
-                    status,
-                    storage_provider,
-                    object_key,
-                    mime_type,
-                    size_bytes,
-                    expires_at
-                )
-                VALUES (?, ?, 'finalized', 's3', ?, 'video/mp4', 1, ?)
-                """,
-                id,
-                userId,
-                "uploads/" + id + ".mp4",
-                NOW.plusSeconds(3600).atOffset(ZoneOffset.UTC));
-        return id;
-    }
-
-    private UUID insertSession(
-            UUID userId,
-            UUID uploadId,
-            String status,
-            Instant updatedAt) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO practice_sessions (
-                    id,
-                    user_id,
-                    upload_intent_id,
-                    status,
-                    situation,
-                    character_context,
-                    blockage_kind,
-                    sub_branch,
-                    goal,
-                    updated_at
-                )
-                VALUES (?, ?, ?, ?, '상황', '인물', '분석', '캐릭터 분석', '목표', ?)
-                """,
-                id,
-                userId,
-                uploadId,
-                status,
-                updatedAt.atOffset(ZoneOffset.UTC));
         return id;
     }
 
