@@ -11,6 +11,7 @@ import {
   groupCounts,
   groupOf,
   hasPay,
+  payText,
   isNewPosting,
   kstDate,
   matchesAuditionQuery,
@@ -191,4 +192,11 @@ test('auditions: normalize — items가 없거나 null이면 빈 목록', () => 
     items: [],
     collected_at: '2026-10-08T07:00:00+09:00',
   });
+});
+
+test('출연료 글에 글자·숫자가 없으면(수집 때 남은 부호) 보이지 않고 「출연료 명시」로도 세지 않는다', () => {
+  assert.equal(payText({ pay_text: '.' }), null);
+  assert.equal(payText({ pay_text: ' - ' }), null);
+  assert.equal(payText({ pay_text: '회당 30만원' }), '회당 30만원');
+  assert.equal(hasPay(posting({ pay_text: '.' })), false);
 });
