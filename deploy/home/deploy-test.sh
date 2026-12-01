@@ -64,7 +64,11 @@ case "${1:-}" in
     printf 'api\nweb\ndb\nproxy\ncloudflared\n'
     [ "${TEST_BACKUP_ACTIVE:-false}" != true ] || echo backup
     [ "${TEST_PRON_ACTIVE:-false}" != true ] || echo pron ;;
-  pull) call "$*"; [ "${TEST_PULL_FAILURE:-false}" != true ] ;;
+  # TEST_PULL_FAILURE 번째까지의 pull 은 실패한다(GHCR 시간 초과). run_deploy 가 배포마다 횟수를 0 으로 돌린다.
+  pull)
+    call "$*"
+    n=$(( $(cat "$S/.pull" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$S/.pull"
+    [ "$n" -gt "${TEST_PULL_FAILURE:-0}" ] ;;
   up)
     call "$*"
     svc="${!#}"
@@ -118,9 +122,10 @@ printf 'services: {}\n' > "$WORK/compose.yml"
 printf '# test\n' > "$WORK/proxy/nginx.conf"
 printf 'COMPOSE_PROFILES=edge\n' > "$WORK/.env"
 run_deploy() {
+  rm -f "$WORK/state/.pull"
   (cd "$WORK" && env PATH="$WORK/bin:$PATH" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" \
     API_IMAGE=example/api:0123456 WEB_IMAGE=example/web:0123456 \
-    BACKUP_IMAGE= PRON_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_THREE_LAYERS_ENABLED= DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED= DEPLOY_PRACTICE_REMINDER_ENABLED= DEPLOY_CPU_SHARES= "$@" \
+    BACKUP_IMAGE= PRON_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_THREE_LAYERS_ENABLED= DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED= DEPLOY_PRACTICE_REMINDER_ENABLED= DEPLOY_CPU_SHARES= "$@" \
     "$ROOT/deploy/home/deploy.sh") > "$WORK/log" 2>&1
 }
 success() { run_deploy "$@" || { cat "$WORK/log"; exit 1; }; }
@@ -134,6 +139,7 @@ failure WEB_IMAGE='example/web:tag with spaces'
 failure DEPLOY_WAIT_SECONDS=0
 failure DEPLOY_WAIT_SECONDS=oops
 failure DEPLOY_PULL_POLICY=never
+failure DEPLOY_PULL_RETRY_SECONDS=oops
 failure DEPLOY_THREE_LAYERS_ENABLED=invalid
 failure DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=invalid
 failure DEPLOY_PRACTICE_REMINDER_ENABLED=invalid
@@ -148,9 +154,13 @@ grep -qx previous-release "$WORK/release.env"
 failure TEST_PRON_ACTIVE=true PRON_IMAGE='example/pron:tag with spaces'
 failure TEST_CONFIG_FAILURE=true
 grep -qx previous-release "$WORK/release.env"
-# 컨테이너를 만들기 전의 실패도 release.env 를 직전 것으로 되돌린다.
-failure TEST_PULL_FAILURE=true
+# 컨테이너를 만들기 전의 실패도 release.env 를 직전 것으로 되돌린다. pull 은 세 번까지 시도한 뒤 멈춘다.
+: > "$WORK/calls"
+failure TEST_PULL_FAILURE=3
+[ "$(grep -c '^pull ' "$WORK/calls")" = 3 ]
+grep -q '이미지를 3번 받지 못했다' "$WORK/log"
 grep -qx previous-release "$WORK/release.env"
+! grep -q '^up ' "$WORK/calls" || exit 1
 failure TEST_UP_FAILURE=true
 grep -qx previous-release "$WORK/release.env"
 # 커밋은 인자가 아니라 api 이미지에서 읽는다. 구운 커밋이 없는 이미지는 컨테이너를 만들기 전에 멈추고 release.env 를 되돌린다.
@@ -185,6 +195,13 @@ success
 ! grep -q -- '--scale' "$WORK/calls" || exit 1
 ! grep -q '^stop ' "$WORK/calls" || exit 1
 grep -q 'nginx -c /etc/nginx/acttub/nginx.conf -s reload' "$WORK/calls"
+# 처음 pull 이 GHCR 시간 초과로 실패해도 다시 받아 배포를 이어 간다.
+: > "$WORK/calls"
+success TEST_PULL_FAILURE=1
+[ "$(grep -c '^pull ' "$WORK/calls")" = 2 ]
+grep -q '다시 받는다 (2/3번째 시도)' "$WORK/log"
+grep -q '✔ 배포 완료' "$WORK/log"
+[ "$(containers api)" = "api1 " ]
 # 설정이 바뀌면 옆에 띄우고 → 넘기고 → 옛 worker 가 처리 중인 요청을 끝낸 뒤 → 옛 것을 내린다.
 : > "$WORK/calls"
 rm -f "$WORK/state/.sh"
@@ -336,4 +353,4 @@ grep -q '새 컨테이너를 남긴다' "$WORK/log"
 [ "$(containers api | wc -w | tr -d ' ')" = 2 ]
 [ "$(containers web | wc -w | tr -d ' ')" = 2 ]
 [ -f "$WORK/release.env.prev" ]
-echo '✔ deploy.sh: 입력 거부·이미지의 커밋·backup·pron 프로필·첫 배포·멱등·바뀐 서비스만 옆에 띄워 넘기기·넘기기 전후 실패의 되돌리기·스위치 대조·옛 이미지 정리 검증 통과'
+echo '✔ deploy.sh: 입력 거부·이미지 받기 재시도·이미지의 커밋·backup·pron 프로필·첫 배포·멱등·바뀐 서비스만 옆에 띄워 넘기기·넘기기 전후 실패의 되돌리기·스위치 대조·옛 이미지 정리 검증 통과'
