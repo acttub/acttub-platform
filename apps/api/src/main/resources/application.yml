@@ -10,9 +10,10 @@ spring:
     hikari:
       pool-name: acting-api-pool
       # 기본값 10 이면 디스크 확정이 잠깐 멈출 때 녹음 올리기의 COMMIT 이 연결을 다 쥐어, 관계없는 요청까지
-      # 연결을 기다린다. dev 에서 10 과 30 을 번갈아 재어 정했다(SOMA-1113). DB 의 max_connections 는 100 이고
-      # 배포 중에는 API 가 잠깐 둘이라 최대 60 이다.
-      maximum-pool-size: 30
+      # 연결을 기다린다(SOMA-1113 에서 30). 250 은 여유를 두려는 결정이다(SOMA-1190). dev 에서 30 과 250 을
+      # 번갈아 쟀을 때 빠르기는 같았고 DB 메모리만 늘었다. 배포 중에는 API 가 잠깐 둘이라 500 개를 쓰므로
+      # DB 의 max_connections 는 600 이다(deploy/home/compose.yml 의 db).
+      maximum-pool-size: 250
   flyway:
     enabled: true
     locations: classpath:db/migration

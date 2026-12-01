@@ -201,6 +201,9 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    # API 연결 상한 250(application.yml)이 배포 중 둘이라 500 이고, 백업·모니터링·관리 접속 몫으로 100 을 더 둔다.
+    # 바꾸면 db 가 다시 만들어져 몇 초 끊긴다(deploy.sh 3단계).
+    command: ["postgres", "-c", "max_connections=600"]
     environment:
       # 기본값은 위 api 의 DATABASE_URL 과 짝이다.
       POSTGRES_USER: ${POSTGRES_USER:-acttub}
@@ -220,10 +223,11 @@ services:
       start_period: 10s
     # 박스에서 가장 마지막에 죽어야 한다(위 api 의 oom_score_adj 참고).
     oom_score_adj: -800
+    # API 연결 250 개가 늘 열려 있으면 DB 가 0.55GB 안팎을 쓴다(SOMA-1190 dev 측정). 512m 이면 넘으므로 dev 도 운영과 같게 둔다.
     deploy:
       resources:
         limits:
-          memory: ${DB_MEM_LIMIT:-512m}
+          memory: ${DB_MEM_LIMIT:-1536m}
     logging: *logging
 
   web:
