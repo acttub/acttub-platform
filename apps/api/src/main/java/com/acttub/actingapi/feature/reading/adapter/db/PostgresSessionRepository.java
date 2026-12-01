@@ -307,11 +307,11 @@ class PostgresSessionRepository implements SessionRepository {
     private Range lines(UUID scriptId, UUID startLineId, UUID endLineId) {
         List<ScriptLineJpaRepository.Reading> lines = scriptLines.reading(scriptId, startLineId, endLineId);
         ReadingLayout layout = ReadingLayout.of(lines.stream()
-                .map(line -> new ReadingLayout.Line(line.getId(), line.getKind().dbValue(), line.getHeading()))
+                .map(line -> new ReadingLayout.Line(line.id(), line.kind().dbValue(), line.heading()))
                 .toList());
         List<DifferentLine.Dialogue> dialogues = lines.stream()
-                .filter(line -> line.getSpoken() != null)
-                .map(line -> new DifferentLine.Dialogue(line.getId(), layout.dialogueNo(line.getId()), line.getSpoken()))
+                .filter(line -> line.spoken() != null)
+                .map(line -> new DifferentLine.Dialogue(line.id(), layout.dialogueNo(line.id()), line.spoken()))
                 .toList();
         return new Range(layout, dialogues);
     }
