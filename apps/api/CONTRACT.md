@@ -371,8 +371,11 @@ PK 는 `AppGeneratedUuidEntity` 를 잇고 `allActiveAppGeneratedIdsUsePersistOn
   로 쓰면 null 도 그대로 된다. `CASE WHEN :flag THEN …` 의 boolean 매개변수는 HQL 이 술어로 받지 않아 `case when :flag = true then …`
   으로 쓴다(`revision + case …` 같은 열 증감은 한 문장 그대로다). `LIMIT :n` 은 Spring Data `Limit` 으로 넘기고 `fetch first ? rows only` 로 나간다. native 의
   `now()` 는 HQL `instant` 로 쓴다. `current_timestamp` 로 나가 같은 트랜잭션 시작 시각이 된다(`PortfolioRepositoryIT`).
-- 읽기: 칸 몇 개만 읽는 조회는 `select … as 이름` 과 Spring Data 인터페이스 프로젝션으로 받는다(배열 칸도 `UUID[]` 그대로
-  온다, `ReadingSessionJpaRepository.Range`). jsonb 를 글로 읽던 `CAST(칸 AS text)` 는 `@JdbcTypeCode(SqlTypes.JSON)` 을 붙인
+- 읽기: 칸 몇 개만 읽는 조회는 `select new <저장소>$<record>(…)` 로 record(클래스 기반 DTO)에 받는다
+  (`ScriptLineJpaRepository.Reading`). Spring Data 인터페이스 프로젝션은 칸을 읽을 때마다 프록시를 거쳐 CPU 를 쓴다. 대본 310줄의
+  회차 상세에서 호출 하나의 CPU 가 record 의 약 4배였다(SOMA-1195). 배열 칸도 생성자에 `UUID[]` 그대로 온다. 이름만 아는
+  함수(`regexp_replace` 등)는 형이 `Object` 라 생성자를 못 찾으니 `cast(… as String)` 으로 감싼다(`cast(… as varchar)` 로
+  나간다). jsonb 를 글로 읽던 `CAST(칸 AS text)` 는 `@JdbcTypeCode(SqlTypes.JSON)` 을 붙인
   `String` 칸으로 같은 글이 온다(SQL NULL 은 `null`, JSON null 은 글자 `null`, `ReadingExampleEntity`). 서브쿼리의 `ORDER BY …
   LIMIT 1` 은 HQL `order by … limit 1` 로 쓰고 `fetch first 1 rows only` 로 나간다.
 - 잠금: `@Lock(LockModeType.PESSIMISTIC_WRITE)` 나 `find(…, PESSIMISTIC_WRITE)`. §5-2 의 방언 덕에 `for update of <별칭>` 으로
