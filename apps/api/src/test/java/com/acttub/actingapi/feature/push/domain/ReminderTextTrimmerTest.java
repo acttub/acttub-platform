@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.push.app;
+package com.acttub.actingapi.feature.push.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

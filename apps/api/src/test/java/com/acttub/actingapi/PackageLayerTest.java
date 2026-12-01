@@ -102,9 +102,8 @@ class PackageLayerTest {
             Map.entry("feedback", Set.of("app", "adapter", "schema")),
             // 웹 문의하기(SOMA-834). 값 규칙은 app 의 상수 묶음이고 새 표는 native SQL 로 읽고 쓴다(Schema Entity 없음).
             Map.entry("support", Set.of("app", "adapter", "schema")),
-            // 푸시 토큰에는 행위 규칙이 없다 — 등록은 upsert, 해제는 delete, 발송은 위탁이라
-            // domain 에 넣을 것을 지어내야 하는 형태다(ADR-017, admissions 와 같은 판별).
-            Map.entry("push", Set.of("app", "adapter", "schema")),
+            // 푸시. 연습 알림을 언제·어떤 문구로 보낼지가 domain 에 산다(SOMA-1200). 토큰 등록·해제와 발송은 app·adapter 다.
+            Map.entry("push", FOUR_LAYERS),
             // 앱 공지 포스터(SOMA-599). 값 규칙·앱 버전 비교·고르기가 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1157).
             Map.entry("poster", FOUR_LAYERS),
             // 웹 블로그(SOMA-834 2차). 값 규칙·읽는 시간 계산이 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1157).
