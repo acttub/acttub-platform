@@ -176,6 +176,18 @@ test('정한 시간 쉬고 넘기기·쉬는 시간·읽는 속도: 고른 값�
   expect(logEvent).toHaveBeenCalledWith('reading_advance_mode', { mode: 'timed' });
 });
 
+test('정한 시간 쉬고 넘기기에서 쉬는 시간이 범위 밖이면 시작 버튼이 막힌다(1.2.0 QA 12/1)', async () => {
+  const server = await show();
+  await fireEvent.press(screen.getByText('민재'));
+  await fireEvent.press(screen.getByRole('radio', { name: '정한 시간 쉬고 넘기기' }));
+  await fireEvent.changeText(screen.getByLabelText('쉬는 시간'), '0');
+  expect(startButton(5)).toBeDisabled();
+  await fireEvent.press(startButton(5));
+  expect(server.startSession).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText('쉬는 시간'), '1');
+  expect(startButton(5)).toBeEnabled();
+});
+
 test('시작하기 전에 대본의 첫 리딩 고품질 목소리 동의를 먼저 확인한다(SOMA-917)', async () => {
   const server = await show();
   await fireEvent.press(screen.getByText('민재'));
