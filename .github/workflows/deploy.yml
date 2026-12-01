@@ -170,6 +170,7 @@ jobs:
           NEXT_PUBLIC_BILLING_WEB_ENABLED: 'true'
           # 웹 연 구독 선택(SOMA-1068). 토스 승인됨(11/9), 약관 v3 공지·시행 후 운영을 켠다. 그때까지 dev 만 켠다.
           # 켜도 서버 BILLING_WEB_YEARLY_ENABLED 가 꺼져 있으면 연 구독 결제 창은 열리지 않는다.
+          # 환경마다 다른 값(만료 2027-01-31): 약관 v3 시행 전까지 운영 화면에 연 구독을 내지 않는다. 시행 뒤 둘 다 'true'로 맞춘다.
           NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || 'false' }}
         run: |
           set -euo pipefail
@@ -331,10 +332,12 @@ jobs:
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
           # 새 연습(입력과 무관)을 새 코치(Gemini 직접 영상 코칭)에 연결한다(docs/deploy/DEPLOY-HOME.md §3).
           THREE_LAYERS_ENABLED: 'true'
+          # 환경마다 다른 값(만료 2027-06-30): dev 는 시험하느라 게스트 하루 분석 한도를 끈다(#363 의 기존 예외).
           GUEST_DAILY_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}
           # 개인화 연습 알림(SOMA-720). dev·운영 모두 켠다. 끄면 연습 알림을 보내지 않는다. 끄려면 'false'로 바꿔 배포한다.
           PRACTICE_REMINDER_ENABLED: 'true'
           # dev·운영이 한 박스를 나눠 쓴다. CPU 가 모자랄 때 dev 몫을 1/4로 낮춰 운영 코칭이 먼저 쓴다(10/27). 운영은 비워 기본 1024.
+          # 환경마다 다른 값(만료 2027-06-30): 동작이 아니라 컨테이너의 CPU 몫이다.
           CPU_SHARES: ${{ needs.guard.outputs.environment == 'dev' && '256' || '' }}
         run: |
           set -euo pipefail
