@@ -1273,7 +1273,7 @@ const en: DeepStringShape<typeof ko> = {
     marketingDeclined: 'Opted out',
     // SOMA-748 consent screen redesign
     reconsentRequiredHint: 'Review what changed, then tap \'Agree and continue\'.',
-    reconsentHint: 'The terms and consent documents have changed for Pro subscriptions starting in November.',
+    reconsentHint: 'The terms and consent documents have changed.',
     headerTitle: 'Terms',
     heading: 'Acttub needs your consent',
   },
