@@ -4,6 +4,7 @@ import PracticePage from '@/components/practice/reading-pane';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
 import { startSceneCoaching } from '@/hooks/scene-coaching';
 import { logEvent } from '@/lib/analytics';
+import { rememberRead, resetLastReads } from '@/lib/last-reads';
 import { api } from '@/lib/api';
 import { hasSeenReadingTutorial, hasSeenSpotlight } from '@/lib/guide-state';
 import { takeRecordScript } from '@/lib/practice/record-script';
@@ -260,4 +261,16 @@ test('최근 코칭 구역 — 내 대본 아래에 메모 카드·다른 방법
   expect(at(screen.getByText('업로드한 대본'))).toBeLessThan(at(screen.getByText('최근 코칭')));
   await fireEvent.press(screen.getByRole('button', { name: '지난 코칭 다시 보기' }));
   expect(mockRouter.push).toHaveBeenLastCalledWith('/history');
+});
+
+describe('앱을 켤 때 미리 받아 둔 이어 읽기 카드', () => {
+  afterEach(() => resetLastReads());
+
+  test('단계가 없는 예전 모양 카드가 남아 있어도 멈추지 않고, 목록을 받은 뒤 카드를 다시 고른다 (1.2.0 QA 12/1)', async () => {
+    // 홈이 받아 둔 목록이 있으면 탭은 첫 화면부터 카드를 그린다 — 실제 앱에서 멈춘 경로.
+    rememberRead('readingScripts', { scripts: [rooftop, cafe], total_count: 2, in_progress_count: 0 });
+    rememberRead('readingResume', { script: rooftop, session: { id: 'r9', status: 'in_progress', progress: { done: 1, total: 3 } } });
+    await render(<PracticePage />);
+    expect(await screen.findByTestId('practice-next-read')).toBeOnTheScreen();
+  });
 });

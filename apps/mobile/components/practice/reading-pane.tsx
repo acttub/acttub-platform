@@ -127,7 +127,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const [editing, setEditing] = useState<ScriptCard | null>(null);
   /** 「다음 할 일」 카드(예전 「이전에 하던 데부터」 카드와 같은 모양) — 마지막으로 다룬 대본의 다음 단계. */
   // 지난번 카드를 먼저 보인다 — 목록을 받고 회차까지 받은 뒤에 카드가 끼어들어 목록이 밀렸다(11/3 폰 QA).
-  const [resume, setResumeState] = useState<NextCard | null>(() => lastRead<NextCard | null>('readingResume') ?? null);
+  const [resume, setResumeState] = useState<NextCard | null>(() => asNextCard(lastRead<unknown>('readingResume')));
   const setResume = useCallback((next: NextCard | null) => {
     rememberRead('readingResume', next);
     setResumeState(next);
@@ -670,6 +670,15 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
 }
 
 /** 「다음 할 일」 카드의 알약·제목·보조 줄·버튼 글 — 리딩 중은 예전 「이어서 읽기」 카드 그대로다. */
+const NEXT_STEPS: readonly PracticeStep[] = ['reading', 'read', 'shot', 'coached'];
+
+/** 남아 있던 카드가 지금 모양(단계 포함)일 때만 쓴다. 모양이 다르면 카드 없이 시작하고 목록을 받은 뒤 다시 고른다. */
+function asNextCard(value: unknown): NextCard | null {
+  const card = value as Partial<NextCard> | null | undefined;
+  if (!card || !card.script || !NEXT_STEPS.includes(card.step as PracticeStep)) return null;
+  return { script: card.script, step: card.step as PracticeStep, session: card.session ?? null, readCount: card.readCount ?? 0 };
+}
+
 function nextCardCopy(card: NextCard, scriptRole: string, memo: string | null): { chip: string; title: string; hint: string | null; go: string } {
   switch (card.step) {
     case 'reading':
