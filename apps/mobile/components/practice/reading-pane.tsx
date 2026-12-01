@@ -49,6 +49,8 @@ import { lastRead, rememberRead } from '@/lib/last-reads';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent } from '@/lib/reading/store';
 import { openResume } from '@/lib/reading/resume-open';
 import { keepWords } from '@/lib/text/keep-words';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import { easing, motion } from '@/constants/motion';
 import type { ScriptCard, ScriptListResponse, SessionCard } from '@/lib/reading/types';
 import { isKorean, translate as t } from '@/lib/i18n';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
@@ -109,6 +111,7 @@ type NextCard = { script: ScriptCard; step: PracticeStep; session: SessionCard |
  * `focusCoaching`(주소 /practice?mode=coaching)이면 코칭 구역으로 한 번 내려 준다.
  */
 export default function ReadingList({ focusCoaching = false }: { focusCoaching?: boolean } = {}) {
+  const reduceMotion = useReducedMotion();
   const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const firstTime = useFirstTimeUser();
@@ -507,6 +510,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
             const card = nextCardCopy(resume, scriptRole, memo);
             return (
               // 카드 전체를 누른다 — 카드 안에 따로 버튼을 두지 않는다(UX 가이드 5절, 10/23).
+              // 단계·대본이 바뀌면 카드가 새로 들어온다 — 글만 툭 바뀌지 않게 살짝 나타난다(1.2.0 QA).
+              <Animated.View key={`${resume.script.id}:${resume.step}`} entering={reduceMotion ? undefined : FadeIn.duration(motion.standard).easing(easing.enter)}>
               <Pressable
                 style={({ pressed }) => [styles.resumeCard, pressed && styles.pressed]}
                 onPress={() => void runNext(resume.script, resume.step, 'card', resume.session)}
@@ -529,6 +534,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                   {!cardBusy && <Feather name="arrow-right" size={18} color={heroCard.ctaBlue} />}
                 </View>
               </Pressable>
+              </Animated.View>
             );
           })()}
 
