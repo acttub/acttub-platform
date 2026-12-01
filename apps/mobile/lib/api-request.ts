@@ -72,8 +72,8 @@ export type ApiRequestDependencies = {
   getLanguage?: () => string;
   waitForCredentialReady: () => Promise<void>;
   /**
-   * 동의 판정이 '동의 필요'인 동안 동의 게이트에 막힐 인증 요청을 붙잡는다(lib/consent-gate.ts). 기다릴 약속을
-   * 주면 그동안 보내지 않고, null 이면 바로 보낸다. 없으면 붙잡지 않는다.
+   * 재동의 팝업이 떠 있거나 요청이 동의 때문에 막힌 동안 동의 게이트에 막힐 인증 요청을 붙잡는다(lib/consent-gate.ts).
+   * 기다릴 약속을 주면 그동안 보내지 않고, null 이면 바로 보낸다. 없으면 붙잡지 않는다.
    */
   waitForConsentGate?: (method: string, path: string) => Promise<void> | null;
   getAccessToken: () => string | null;
@@ -370,7 +370,6 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     }
   }
 
-  /** 동의 게이트가 닫혀 있으면 열릴 때까지 기다린다. 기다렸으면 true — 그사이 세션이 바뀌었는지 호출한 쪽이 본다. */
   /**
    * 동의 게이트가 닫혀 있어 붙잡을 때만 Promise 를 돌려준다. 열려 있으면 null 이라 호출부가 await 없이
    * 그대로 지나간다 — 이미 동의한 사용자의 요청 순서·타이밍이 전과 똑같다(SOMA-1155).
@@ -576,6 +575,7 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     options: ApiRequestOptions = {},
     retried = false,
     originalAuthSessionEpoch?: number,
+    consentRetried = false,
   ): Promise<T> {
     throwIfCancelled(options.signal);
     const auth = options.auth !== false;
@@ -612,13 +612,22 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
       }
       if (refresh.kind === 'session_changed') throw sessionChangedError();
       assertSameAuthSession(authSessionEpoch!);
-      return request<T>(path, init, options, true, authSessionEpoch!);
+      return requestOnce<T>(path, init, options, true, authSessionEpoch!, consentRetried);
     }
 
     if (!response.ok) {
       const error = toApiError(response.status, payload);
       emitForbiddenSideEffects(error);
-      throw error;
+      // 동의 때문에 막혔으면 lib/auth.tsx 가 알림을 받는 즉시 게이트를 닫고 그 자리에 재동의 팝업을 띄운다. 동의해 게이트가
+      // 열리면 같은 요청을 한 번만 다시 보낸다 — 또 막히면 던진다. 게이트가 열려 있으면 기다릴 것이 없어 그대로 던진다(SOMA-1194).
+      const consentWait =
+        error.code === 'consent_required' && authSessionEpoch !== null && !consentRetried
+          ? waitForConsentGate(init.method ?? 'GET', path, options.signal)
+          : null;
+      if (!consentWait) throw error;
+      await consentWait;
+      assertSameAuthSession(authSessionEpoch!);
+      return requestOnce<T>(path, init, options, retried, authSessionEpoch!, true);
     }
     return payload as T;
   }
