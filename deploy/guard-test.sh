@@ -79,7 +79,7 @@ expect "" CLAUDE.md docs .github/workflows/deploy.yml .github/actions apps/mobil
   apps/api/src/test apps/api/scripts apps/api/spec apps/api/CLAUDE.md apps/api/CONTRACT.md \
   apps/web/tests apps/web/CLAUDE.md apps/web/ANALYTICS.md deploy/home/backup/tests
 expect api apps/api/src/main/java apps/api/src/main/resources/application.yml apps/api/build.gradle.kts \
-  apps/api/settings.gradle.kts apps/api/gradle/wrapper/gradle-wrapper.properties apps/api/gradlew apps/api/Dockerfile
+  apps/api/modules/account/src/main/java apps/api/modules/account/build.gradle.kts apps/api/settings.gradle.kts apps/api/gradle/wrapper/gradle-wrapper.properties apps/api/gradlew apps/api/Dockerfile
 expect "api web" apps/api/src/main/resources/admissions/notices.json
 expect web apps/web/src apps/web/public apps/web/package.json apps/web/next.config.ts package.json pnpm-lock.yaml \
   pnpm-workspace.yaml .dockerignore

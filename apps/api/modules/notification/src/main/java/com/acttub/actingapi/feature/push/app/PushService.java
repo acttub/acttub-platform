@@ -23,7 +23,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class PushService
-        implements AnalysisCompletionListener, ScriptSplitListener, PronunciationReportListener, InviteRewardListener {
+        implements AnalysisCompletionListener, ScriptSplitListener, PronunciationReportListener, InviteRewardListener,
+        DirectMessageListener {
 
     /** 아는 플랫폼만 받는다. 밖의 값은 등록을 조용히 거르지 않고 요청 검증(web)이 막는다. */
     public static final Set<String> PLATFORMS = Set.of("ios", "android");
@@ -184,6 +185,7 @@ public class PushService
      * 새 1:1 메시지를 받는 사람의 단말 전부에 보낸다(SOMA-1039). 같은 대화는 1분에 한 번만 오도록 부르는 쪽(message)이 거른다.
      * 잠금 화면에 보이므로 본문은 싣지 않고 보낸 사람 이름만 적는다. 다른 알림과 같이 어떤 실패도 밖으로 내보내지 않는다.
      */
+    @Override
     public void onDirectMessage(UUID recipientId, UUID conversationId, String senderName) {
         try {
             List<PushTarget> targets = tokens.directMessageTargets(recipientId);
