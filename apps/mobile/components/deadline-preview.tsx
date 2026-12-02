@@ -37,7 +37,8 @@ export function DeadlinePreview() {
   const [admissions, setAdmissions] = useState<AdmissionsResponse | null>(null);
   const sections = homeDeadlineSections(profile.me?.profile, kstDate());
   const korean = isKorean();
-  const wantsAuditions = korean && sections.auditions;
+  // 오디션 공고는 뺐다(12/2 사용자 「커뮤니티에 오디션 마감 임박 제거하고 오디션은 제거해」). 입시생의 연기 입시 구역만 남는다.
+  const wantsAuditions = false && korean && sections.auditions;
   const wantsAdmissions = korean && sections.admissions;
 
   // 오디션 공고는 하루 두 번 바뀐다 — 탭을 만들 때 한 번만 읽고, 앱을 켤 때 필요한 기록을 다 받은 뒤에 부른다(lib/launch-splash).

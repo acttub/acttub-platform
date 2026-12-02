@@ -2148,6 +2148,7 @@ const en: DeepStringShape<typeof ko> = {
     imageCountA11y: '{{count}} photos',
   },
   communityPost: {
+    sendMessage: 'Send a message',
     headerTitle: 'Board',
     menuA11y: 'Post menu',
     commentMenuA11y: 'Comment menu',
@@ -2184,6 +2185,8 @@ const en: DeepStringShape<typeof ko> = {
   },
   // Actor-to-actor direct messages (SOMA-1039)
   messages: {
+    inboxA11y: 'Messages',
+    inboxUnreadA11y: 'Messages, unread',
     title: 'Messages',
     emptyTitle: 'No messages yet',
     emptyBody: 'Tap an author’s name on a board post or comment to send them a message.',

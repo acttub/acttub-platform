@@ -2146,6 +2146,7 @@ const ko = {
     imageCountA11y: '사진 {{count}}장',
   },
   communityPost: {
+    sendMessage: '메시지 보내기',
     headerTitle: '게시판',
     menuA11y: '글 메뉴',
     commentMenuA11y: '댓글 메뉴',
@@ -2182,6 +2183,8 @@ const ko = {
   },
   // 배우끼리 1:1 메시지(SOMA-1039)
   messages: {
+    inboxA11y: '메시지함',
+    inboxUnreadA11y: '메시지함, 안 읽은 메시지 있음',
     title: '메시지',
     emptyTitle: '아직 주고받은 메시지가 없어요',
     emptyBody: '게시판 글이나 댓글에서 작성자 이름을 누르면 메시지를 보낼 수 있어요.',
