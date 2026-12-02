@@ -43,7 +43,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * 사용자가 업데이트 화면에 갇힌다.
  *
  * <p><b>스토어를 보고 서버가 올린 최소 판</b>(SOMA-1150) — {@code MIN_VERSION_AUTO_RAISE=true} 면 {@link RaisedMinimums}
- * ({@code feature/appversion})가 스토어에 마이너 이상 새 판이 나간 플랫폼의 최소 판을 올린다. 환경변수 값과 그 값 중
+ * ({@code content/appversion})가 스토어에 마이너 이상 새 판이 나간 플랫폼의 최소 판을 올린다. 환경변수 값과 그 값 중
  * <b>높은 쪽</b>으로 막는다. 꺼져 있으면 환경변수 값만 쓴다.
  */
 @Component

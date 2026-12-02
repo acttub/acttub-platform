@@ -6,10 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 
 import com.acttub.actingapi.support.ProductionClasses;
-import com.acttub.actingapi.feature.auth.app.AccountErasure;
-import com.acttub.actingapi.feature.auth.app.DeletedPracticeAccount;
-import com.acttub.actingapi.feature.practice.app.PracticeGroupErasurePart;
-import com.acttub.actingapi.feature.video.app.PracticeGroupVideos;
+import com.acttub.actingapi.account.auth.app.AccountErasure;
+import com.acttub.actingapi.account.auth.app.DeletedPracticeAccount;
+import com.acttub.actingapi.coaching.practice.app.PracticeGroupErasurePart;
+import com.acttub.actingapi.library.video.app.PracticeGroupVideos;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

@@ -30,34 +30,34 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import com.acttub.actingapi.feature.ads.domain.AdRules;
-import com.acttub.actingapi.feature.ads.domain.AdSize;
-import com.acttub.actingapi.feature.ads.domain.AdSlot;
-import com.acttub.actingapi.feature.audition.domain.AuditionRules;
-import com.acttub.actingapi.feature.billing.app.PgReviewResult;
-import com.acttub.actingapi.feature.billing.app.PgReviewService;
-import com.acttub.actingapi.feature.billing.app.PgReviewSessions;
-import com.acttub.actingapi.feature.challenge.domain.ChallengeReportRules;
-import com.acttub.actingapi.feature.challenge.domain.ChallengeRules;
-import com.acttub.actingapi.feature.coach.app.ConversationService;
-import com.acttub.actingapi.feature.community.app.CommunityImageService;
-import com.acttub.actingapi.feature.portfolio.domain.CreditRules;
-import com.acttub.actingapi.feature.practice.domain.PracticeRules;
-import com.acttub.actingapi.feature.reading.app.ScriptPlan;
-import com.acttub.actingapi.feature.reading.domain.CocreateRules;
-import com.acttub.actingapi.feature.reading.domain.LineMatch;
-import com.acttub.actingapi.feature.reading.domain.ReadingVoiceMaterial;
-import com.acttub.actingapi.feature.reading.domain.RecordingRules;
-import com.acttub.actingapi.feature.reading.domain.ScriptFileRules;
-import com.acttub.actingapi.feature.reading.domain.ScriptRules;
-import com.acttub.actingapi.feature.reading.domain.ScriptSplitRules;
-import com.acttub.actingapi.feature.support.app.SupportInquiryRules;
-import com.acttub.actingapi.feature.video.domain.VideoRules;
+import com.acttub.actingapi.content.ads.domain.AdRules;
+import com.acttub.actingapi.content.ads.domain.AdSize;
+import com.acttub.actingapi.content.ads.domain.AdSlot;
+import com.acttub.actingapi.content.audition.domain.AuditionRules;
+import com.acttub.actingapi.billing.billing.app.PgReviewResult;
+import com.acttub.actingapi.billing.billing.app.PgReviewService;
+import com.acttub.actingapi.billing.billing.app.PgReviewSessions;
+import com.acttub.actingapi.community.challenge.domain.ChallengeReportRules;
+import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
+import com.acttub.actingapi.coaching.coach.app.ConversationService;
+import com.acttub.actingapi.community.community.app.CommunityImageService;
+import com.acttub.actingapi.account.portfolio.domain.CreditRules;
+import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
+import com.acttub.actingapi.reading.reading.app.ScriptPlan;
+import com.acttub.actingapi.reading.reading.domain.CocreateRules;
+import com.acttub.actingapi.reading.reading.domain.LineMatch;
+import com.acttub.actingapi.reading.reading.domain.ReadingVoiceMaterial;
+import com.acttub.actingapi.reading.reading.domain.RecordingRules;
+import com.acttub.actingapi.reading.reading.domain.ScriptFileRules;
+import com.acttub.actingapi.reading.reading.domain.ScriptRules;
+import com.acttub.actingapi.reading.reading.domain.ScriptSplitRules;
+import com.acttub.actingapi.content.support.app.SupportInquiryRules;
+import com.acttub.actingapi.library.video.domain.VideoRules;
 import com.acttub.actingapi.platform.schema.AccountCleanupKind;
 import com.acttub.actingapi.platform.schema.PgEnum;
 import com.acttub.actingapi.platform.schema.PortfolioCreditKind;
 import com.acttub.actingapi.platform.security.AccessGate;
-import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
+import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
 
 /**
  * 스펙이 글로 적은 한도 숫자·값 목록이 코드의 값과 같다. 값을 쓰는 것은 코드이고 스펙은 그 값을 사람이 읽는 말로 옮긴다.
@@ -159,9 +159,9 @@ class SpecValueTest {
         long videoMinutes = exact(VideoRules.DURATION_MAX_MS, 60_000);
         long videoMib = exact(VideoRules.FILE_MAX_BYTES, MIB);
         long intentMinutes = minutes(VideoRules.INTENT_TTL);
-        long boostGap = longConstant("feature.challenge.adapter.db.UnseenEntryBoost", "GAP");
+        long boostGap = longConstant("community.challenge.adapter.db.UnseenEntryBoost", "GAP");
         long boostSlots = Long.parseLong(property("CHALLENGE_UNSEEN_BOOST_SLOTS"));
-        long privacyCoversReading = longConstant("feature.consent.adapter.db.PostgresReadingConsents",
+        long privacyCoversReading = longConstant("account.consent.adapter.db.PostgresReadingConsents",
                 "PRIVACY_COVERS_READING_FROM");
         String community = "docs/specs/community/README.md";
         return List.of(
@@ -200,11 +200,11 @@ class SpecValueTest {
                 number(PRACTICE + "coach.md", "(\\d+)자 답: 200", actorText),
                 number(PRACTICE + "coach.md", "200\\. (\\d+)자: 422", actorText + 1),
                 number(PRACTICE + "coach.md", "영상이 (\\d+)초 미만이면\\(`DirectVideoPracticeLoop.MIN_ACTING_MS`",
-                        exact(longConstant("feature.coach.app.DirectVideoPracticeLoop", "MIN_ACTING_MS"), 1000)),
+                        exact(longConstant("coaching.coach.app.DirectVideoPracticeLoop", "MIN_ACTING_MS"), 1000)),
 
                 // practice.record — 영상 형식·길이·크기·총량, 올릴 자리 시한, 정리 주기
                 list(PRACTICE + "record.md", "`content_type`\\(([^)]+)\\)",
-                        (Set<?>) constant("feature.video.domain.VideoRules", "ALLOWED")),
+                        (Set<?>) constant("library.video.domain.VideoRules", "ALLOWED")),
                 number(PRACTICE + "record.md", "형식은 MP4·MOV, 길이 (\\d+)분", videoMinutes),
                 number(PRACTICE + "record.md", "\\((\\d+)분까지 올릴 수 있어요\\)", videoMinutes),
                 number(PRACTICE + "record.md", "(\\d+)분을 넘음", videoMinutes),
@@ -311,19 +311,19 @@ class SpecValueTest {
                 number(ACCOUNT + "portfolio.md", "사진은 (\\d+)장까지", CreditRules.PHOTO_MAX),
                 number(ACCOUNT + "portfolio.md", "최대 (\\d+)장, 순서 있음", CreditRules.PHOTO_MAX),
                 number(ACCOUNT + "portfolio.md", "주소를 받고 (\\d+)분 안에",
-                        minutes((Duration) constant("feature.portfolio.app.PortfolioService", "PHOTO_UPLOAD_TTL"))),
+                        minutes((Duration) constant("account.portfolio.app.PortfolioService", "PHOTO_UPLOAD_TTL"))),
                 list(ACCOUNT + "withdraw.md", "`ck_account_cleanup_operations_kind`의 ([a-z_· ]+)\\)",
                         dbValues(AccountCleanupKind.values())),
                 number(ACCOUNT + "consent.md", "개인정보 수집·이용 동의 v(\\d+)부터", privacyCoversReading),
                 number(ACCOUNT + "consent.md", "v(\\d+) 이상 동의자", privacyCoversReading),
                 number(ACCOUNT + "consent.md", "묻기 시작부터 3주\\((\\d+)일\\)",
-                        days((Duration) constant("feature.consent.app.ConsentService", "GATE_AFTER_ASKING"))),
+                        days((Duration) constant("account.consent.app.ConsentService", "GATE_AFTER_ASKING"))),
                 number("apps/api/CONTRACT.md", "개인정보 수집·이용 동의 v(\\d+) 이상에 동의했으면", privacyCoversReading),
                 number("apps/api/CONTRACT.md", "개인정보 v(\\d+) 이상에 동의하지 않은 게스트", privacyCoversReading),
 
                 // challenge.browse·ai-report·report
                 number(CHALLENGE + "browse.md", "대사 목록 응답: visible이고 삭제하지 않은 챌린지만 (\\d+)개씩",
-                        longConstant("feature.challenge.adapter.db.PostgresChallengeBrowse", "PAGE_SIZE")),
+                        longConstant("community.challenge.adapter.db.PostgresChallengeBrowse", "PAGE_SIZE")),
                 number(CHALLENGE + "browse.md", "참여작 목록은 (\\d+)개씩", ChallengeRules.ENTRY_PAGE),
                 number(CHALLENGE + "browse.md", "처음 조회한 순서를 (\\d+)분 고정", minutes(ChallengeRules.RANKING_HOLD)),
                 number(CHALLENGE + "browse.md", "(\\d+)분이 지난 커서", minutes(ChallengeRules.RANKING_HOLD)),
@@ -356,7 +356,7 @@ class SpecValueTest {
                 number(CHALLENGE + "report.md", "하루 (\\d+)건까지", ChallengeRules.DAILY_REPORTS),
                 number(CHALLENGE + "report.md", "하루 (\\d+)번째: 429", ChallengeRules.DAILY_REPORTS + 1),
                 number(CHALLENGE + "report.md", "접수순 (\\d+)개씩",
-                        longConstant("feature.challenge.adapter.db.PostgresEntryReportRepository", "PAGE")),
+                        longConstant("community.challenge.adapter.db.PostgresEntryReportRepository", "PAGE")),
 
                 // app.ads·audition·support-inquiry
                 text(APP + "ads.md", "LARGE_BANNER (\\d+x\\d+)", size(AdSize.LARGE_BANNER)),
@@ -379,7 +379,7 @@ class SpecValueTest {
                 number(APP + "support-inquiry.md", "새것부터 (\\d+)건", SupportInquiryRules.MINE_LIMIT),
                 number(APP + "support-inquiry.md", "`summary`\\(본문 앞 (\\d+)자", SupportInquiryRules.SUMMARY_CHARS),
                 number(APP + "support-inquiry.md", "본문 앞 (\\d+)자·문의 id",
-                        longConstant("feature.support.adapter.slack.SlackSupportInquiryNotifier", "BODY_PREVIEW_CHARS")),
+                        longConstant("content.support.adapter.slack.SlackSupportInquiryNotifier", "BODY_PREVIEW_CHARS")),
 
                 // billing.pg-review·subscription
                 number(BILLING + "pg-review.md", "월 ([\\d,]+)원\\(VAT", PgReviewResult.AMOUNT),
@@ -407,10 +407,10 @@ class SpecValueTest {
                 number(community, "글 사진은 (\\S+) 장까지", CommunityImageService.MAX_IMAGES_PER_POST),
                 number(community, "(\\d+)장 이상은 400", CommunityImageService.MAX_IMAGES_PER_POST + 1),
                 number(community, "한 사람이 (\\d+)장까지",
-                        longConstant("feature.community.app.CommunityImageService", "PENDING_LIMIT")),
+                        longConstant("community.community.app.CommunityImageService", "PENDING_LIMIT")),
                 number(community, "`url`은 (\\d+)시간짜리 서명 주소", exact(CommunityImageService.VIEW_SECONDS, 3600)),
                 number(community, "서로 다른 (\\S+) 사람의 처리 전",
-                        longConstant("feature.community.adapter.db.PostgresCommunityRepository", "AUTO_HIDE_REPORTERS")));
+                        longConstant("community.community.adapter.db.PostgresCommunityRepository", "AUTO_HIDE_REPORTERS")));
     }
 
     @Test
@@ -498,7 +498,7 @@ class SpecValueTest {
     @Test
     @DisplayName("리딩 README 의 이관·삭제·탈퇴 표가 사람에 매달린 리딩 테이블을 모두 적는다")
     void readingLifecycleTableListsEveryOwnedTableThatHangsOnAPerson() throws IOException {
-        Set<String> owned = ownedTables("feature/reading");
+        Set<String> owned = ownedTables("reading/reading");
         Map<String, Set<String>> references = foreignKeys();
         Set<String> hanging = new TreeSet<>(Set.of("users"));
         boolean grew = true;
