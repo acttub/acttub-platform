@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import { useEffect, type ReactNode, type Ref } from 'react';
 import { ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,7 +44,14 @@ export function DoneScreen({
   // 축하할 완료(액티가 기뻐하는 끝 화면)가 처음 뜰 때 짧은 효과음을 한 번 낸다(11/2 우영).
   const celebrate = mascotMotion === 'celebrate';
   useEffect(() => {
-    if (celebrate) playSoundEffect('complete');
+    if (!celebrate) return;
+    playSoundEffect('complete');
+    // 소리를 꺼 둔 사람도 끝난 걸 손으로 느끼게 가벼운 성공 진동을 한 번 준다(1.2.0 QA). 미지원 기기는 조용히 넘어간다.
+    try {
+      void Promise.resolve(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)).catch(() => {});
+    } catch {
+      // 햅틱 모듈 없음
+    }
   }, [celebrate]);
 
   const insets = useSafeAreaInsets();

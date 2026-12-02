@@ -48,6 +48,9 @@ import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { lastRead, rememberRead } from '@/lib/last-reads';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent } from '@/lib/reading/store';
 import { openResume } from '@/lib/reading/resume-open';
+import { keepWords } from '@/lib/text/keep-words';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import { easing, motion } from '@/constants/motion';
 import type { ScriptCard, ScriptListResponse, SessionCard } from '@/lib/reading/types';
 import { isKorean, translate as t } from '@/lib/i18n';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
@@ -108,6 +111,7 @@ type NextCard = { script: ScriptCard; step: PracticeStep; session: SessionCard |
  * `focusCoaching`(주소 /practice?mode=coaching)이면 코칭 구역으로 한 번 내려 준다.
  */
 export default function ReadingList({ focusCoaching = false }: { focusCoaching?: boolean } = {}) {
+  const reduceMotion = useReducedMotion();
   const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const firstTime = useFirstTimeUser();
@@ -127,7 +131,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const [editing, setEditing] = useState<ScriptCard | null>(null);
   /** 「다음 할 일」 카드(예전 「이전에 하던 데부터」 카드와 같은 모양) — 마지막으로 다룬 대본의 다음 단계. */
   // 지난번 카드를 먼저 보인다 — 목록을 받고 회차까지 받은 뒤에 카드가 끼어들어 목록이 밀렸다(11/3 폰 QA).
-  const [resume, setResumeState] = useState<NextCard | null>(() => lastRead<NextCard | null>('readingResume') ?? null);
+  const [resume, setResumeState] = useState<NextCard | null>(() => asNextCard(lastRead<unknown>('readingResume')));
   const setResume = useCallback((next: NextCard | null) => {
     rememberRead('readingResume', next);
     setResumeState(next);
@@ -506,6 +510,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
             const card = nextCardCopy(resume, scriptRole, memo);
             return (
               // 카드 전체를 누른다 — 카드 안에 따로 버튼을 두지 않는다(UX 가이드 5절, 10/23).
+              // 단계·대본이 바뀌면 카드가 새로 들어온다 — 글만 툭 바뀌지 않게 살짝 나타난다(1.2.0 QA).
+              <Animated.View key={`${resume.script.id}:${resume.step}`} entering={reduceMotion ? undefined : FadeIn.duration(motion.standard).easing(easing.enter)}>
               <Pressable
                 style={({ pressed }) => [styles.resumeCard, pressed && styles.pressed]}
                 onPress={() => void runNext(resume.script, resume.step, 'card', resume.session)}
@@ -521,13 +527,14 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                 <View style={styles.resumeChip}>
                   <Text style={styles.resumeEyebrow}>{card.chip}</Text>
                 </View>
-                <Text style={styles.resumeTitle}>{card.title}</Text>
-                {card.hint ? <Text style={styles.resumeHint} numberOfLines={3}>{card.hint}</Text> : null}
+                <Text style={styles.resumeTitle} accessibilityLabel={card.title}>{keepWords(card.title)}</Text>
+                {card.hint ? <Text style={styles.resumeHint} numberOfLines={3} accessibilityLabel={card.hint}>{keepWords(card.hint)}</Text> : null}
                 <View style={styles.resumeBtn}>
                   <Text style={styles.resumeBtnText}>{cardBusy ? t('loadingText.preparing') : card.go}</Text>
                   {!cardBusy && <Feather name="arrow-right" size={18} color={heroCard.ctaBlue} />}
                 </View>
               </Pressable>
+              </Animated.View>
             );
           })()}
 
@@ -670,6 +677,15 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
 }
 
 /** 「다음 할 일」 카드의 알약·제목·보조 줄·버튼 글 — 리딩 중은 예전 「이어서 읽기」 카드 그대로다. */
+const NEXT_STEPS: readonly PracticeStep[] = ['reading', 'read', 'shot', 'coached'];
+
+/** 남아 있던 카드가 지금 모양(단계 포함)일 때만 쓴다. 모양이 다르면 카드 없이 시작하고 목록을 받은 뒤 다시 고른다. */
+function asNextCard(value: unknown): NextCard | null {
+  const card = value as Partial<NextCard> | null | undefined;
+  if (!card || !card.script || !NEXT_STEPS.includes(card.step as PracticeStep)) return null;
+  return { script: card.script, step: card.step as PracticeStep, session: card.session ?? null, readCount: card.readCount ?? 0 };
+}
+
 function nextCardCopy(card: NextCard, scriptRole: string, memo: string | null): { chip: string; title: string; hint: string | null; go: string } {
   switch (card.step) {
     case 'reading':

@@ -809,6 +809,7 @@ const ko = {
     pastDueTitle: '결제하지 못했어요',
     nextBilling: '다음 결제 {{date}}',
     monthDay: '{{month}}월 {{day}}일',
+    yearMonthDay: '{{year}}년 {{month}}월 {{day}}일',
     won: '{{amount}}원',
     explore: 'Pro 알아보기',
     coachingLimitTitle: '오늘 무료 코칭 3회를 다 썼어요',
