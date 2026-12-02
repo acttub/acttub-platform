@@ -6,9 +6,9 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.ExitSurveyAsk;
-import com.acttub.actingapi.feature.feedback.app.ExitSurveyOwnership;
 import com.acttub.actingapi.feature.feedback.app.ExitSurveyStore;
 import com.acttub.actingapi.feature.practice.app.PracticeOwners;
+import com.acttub.actingapi.feature.transfer.app.ExitSurveyOwnership;
 import com.acttub.actingapi.platform.persistence.NativeTuples;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;

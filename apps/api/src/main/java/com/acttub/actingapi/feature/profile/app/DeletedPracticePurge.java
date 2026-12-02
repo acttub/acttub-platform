@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.practice.app;
+package com.acttub.actingapi.feature.profile.app;
 
 import java.time.Instant;
 import java.util.List;
