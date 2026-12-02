@@ -148,6 +148,28 @@ jobs:
         if: steps.changes.outputs.api == 'true'
         run: ./gradlew test jacocoTestReport --no-daemon
 
+      # SOMA-1214 확인용 임시 단계. PR 머지 전에 되돌린다.
+      - name: ffmpeg 테스트 건너뜀 확인 (임시)
+        if: always() && steps.changes.outputs.api == 'true'
+        run: |
+          python3 - <<'PY'
+          import glob, pathlib, re, xml.etree.ElementTree as ET
+          users = {p.stem for p in pathlib.Path("src/test/java").rglob("*.java")
+                   if re.search(r"ffmpeg|ffprobe", p.read_text(), re.I)}
+          total = skipped = 0
+          for f in sorted(glob.glob("build/test-results/test/TEST-*.xml")):
+              s = ET.parse(f).getroot()
+              cls = s.get("name").rsplit(".", 1)[-1].split("$")[0]
+              if cls not in users:
+                  continue
+              total += int(s.get("tests")); skipped += int(s.get("skipped"))
+              print(f"{s.get('name')}: tests={s.get('tests')} skipped={s.get('skipped')} failures={s.get('failures')} errors={s.get('errors')} time={s.get('time')}")
+              for tc in s.findall("testcase"):
+                  if tc.find("skipped") is not None:
+                      print("  SKIPPED", tc.get("name"))
+          print(f"ffmpeg 쓰는 테스트 클래스 {len(users)}개, 실행 {total}, 건너뜀 {skipped}")
+          PY
+
       - uses: actions/upload-artifact@v4
         if: steps.changes.outputs.api == 'true'
         with:
