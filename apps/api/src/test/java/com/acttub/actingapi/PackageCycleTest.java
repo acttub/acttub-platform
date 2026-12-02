@@ -56,6 +56,12 @@ class PackageCycleTest {
     private static final List<String> BUNDLES = List.of("feature", "platform", "integration");
 
     /**
+     * 묶음이 아닌 최상위 패키지. 모든 기능을 알아야 해서 실행 모듈에 두는 클래스가 산다(ADR-042). 패키지 하나가 조각 하나다.
+     * {@code openapi}는 문서 전체를 다듬으며 리포트·연습 DTO 를 직접 참조한다.
+     */
+    private static final List<String> PROGRAM_PACKAGES = List.of("openapi");
+
+    /**
      * 재편이 끝난 도메인이 갖는 층 이름(ADR-017). {@link #everyBundleIsInTheList}가 <b>묶음과
      * 도메인을 가르는 데</b> 쓴다 — 최상위 패키지가 층이 아닌 하위 패키지를 거느리면 그것은
      * 도메인이 아니라 묶음이다.
@@ -171,8 +177,8 @@ class PackageCycleTest {
      * <b>네 층 규칙도 도메인 간 규칙도 받지 않는다.</b> 가상의 실패 모드가 아니다 — 7단계가
      * {@code security}·{@code oidc}·{@code ledger}를 8단계까지 루트에 임시로 두었다.
      *
-     * <p>재편이 끝난 지금 루트 직속은 스캔 기점 {@code ActingApiApplication} 하나뿐이고, 최상위
-     * 패키지는 묶음 셋이 전부다. <b>넷째가 생기면 그것이 어느 묶음인지부터 정해야 한다.</b>
+     * <p>루트 직속은 스캔 기점 {@code ActingApiApplication} 하나뿐이고, 최상위 패키지는 묶음 셋과
+     * {@link #PROGRAM_PACKAGES}가 전부다. <b>새 최상위 패키지가 생기면 그것이 어느 묶음인지부터 정해야 한다.</b>
      */
     @Test
     void nothingLivesOutsideTheBundles() {
@@ -182,9 +188,11 @@ class PackageCycleTest {
                 .map(name -> name.substring(ROOT.length() + 1).split("\\.")[0])
                 .collect(Collectors.toCollection(TreeSet::new));
 
+        Set<String> known = new TreeSet<>(BUNDLES);
+        known.addAll(PROGRAM_PACKAGES);
         assertThat(topLevel)
                 .as("묶음 밖 최상위 패키지가 있다 — 그것은 어느 구조 규칙도 받지 않는다")
-                .isEqualTo(new TreeSet<>(BUNDLES));
+                .isEqualTo(known);
     }
 
     @Test

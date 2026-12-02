@@ -1,4 +1,4 @@
-package com.acttub.actingapi.platform.config;
+package com.acttub.actingapi.openapi;
 
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;

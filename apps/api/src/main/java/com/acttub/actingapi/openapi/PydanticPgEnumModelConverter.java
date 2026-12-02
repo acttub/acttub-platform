@@ -1,4 +1,4 @@
-package com.acttub.actingapi.platform.config;
+package com.acttub.actingapi.openapi;
 
 import java.util.Arrays;
 import java.util.Iterator;
