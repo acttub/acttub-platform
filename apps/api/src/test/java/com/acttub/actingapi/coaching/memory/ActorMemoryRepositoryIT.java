@@ -9,7 +9,6 @@ import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,7 +24,7 @@ import java.util.regex.Pattern;
 
 import com.acttub.actingapi.coaching.memory.adapter.db.PostgresActorMemoryStore;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,21 +47,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.coaching.memory.ActorMemoryRepositoryIT$Recorder"
+    SqlRecorder.PROPERTY
 })
 class ActorMemoryRepositoryIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     @Value("${spring.datasource.url}")
     private String databaseUrl;
@@ -81,7 +68,7 @@ class ActorMemoryRepositoryIT {
     @BeforeEach
     void setUp() {
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 포트 메서드마다 결과 ----
@@ -307,10 +294,10 @@ class ActorMemoryRepositoryIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(ActorMemoryRepositoryIT::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(ActorMemoryRepositoryIT::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

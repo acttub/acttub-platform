@@ -62,11 +62,11 @@ import com.acttub.actingapi.library.video.schema.VideoTranscriptEntity;
 import com.acttub.actingapi.reading.reading.schema.ScriptLineEntity;
 import com.acttub.actingapi.account.transfer.schema.GuestTransferCodeEntity;
 import com.acttub.actingapi.content.support.schema.SupportInquiryEntity;
+import com.acttub.actingapi.support.SqlRecorder;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Table;
 import org.hibernate.SessionFactory;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -90,21 +90,8 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>{@code Persistable} 덕분에 신규 저장에 <b>SELECT 가 앞서지 않는다</b> (apps/api/CONTRACT.md §5-3-2)</li>
  * </ul>
  */
-@SpringBootTest(properties = {"spring.jpa.properties.hibernate.session_factory.statement_inspector="
-        + "com.acttub.actingapi.platform.schema.EntityMappingIT$RecordingInspector", "JWT_SECRET=test-secret"})
+@SpringBootTest(properties = {"JWT_SECRET=test-secret", SqlRecorder.PROPERTY})
 class EntityMappingIT {
-
-    /** 실행된 SQL 을 모은다. "INSERT 앞에 SELECT 가 없다"를 주장하려면 실제 SQL 을 봐야 한다. */
-    public static class RecordingInspector implements StatementInspector {
-        static final List<String> STATEMENTS = java.util.Collections.synchronizedList(
-                new java.util.ArrayList<>());
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.add(sql);
-            return sql;
-        }
-    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -265,7 +252,7 @@ class EntityMappingIT {
     @Transactional
     @DisplayName("Persistable 구현 덕분에 신규 INSERT 앞에 SELECT 가 붙지 않는다 (apps/api/CONTRACT.md §5-3-2)")
     void newEntityDoesNotSelectBeforeInsert() {
-        RecordingInspector.STATEMENTS.clear();
+        SqlRecorder.STATEMENTS.get().clear();
 
         UUID id = UUID.randomUUID();
         // Spring Data 의 save() 경로를 흉내낸다: isNew()==true 면 persist, 아니면 merge.
@@ -274,7 +261,7 @@ class EntityMappingIT {
         entityManager.persist(entity);
         entityManager.flush();
 
-        List<String> statements = List.copyOf(RecordingInspector.STATEMENTS);
+        List<String> statements = List.copyOf(SqlRecorder.STATEMENTS.get());
         assertThat(statements).anyMatch(sql -> sql.startsWith("insert into users"));
         assertThat(statements)
                 .as("신규 저장에 SELECT 가 섞이면 merge() 경로로 샌 것이다: " + statements)
@@ -288,7 +275,7 @@ class EntityMappingIT {
     @Transactional
     @DisplayName("앱 생성 UUID 활성 엔티티 20종의 실제 Spring Data save()가 INSERT 전 SELECT를 내지 않는다")
     void allActiveAppGeneratedIdsUsePersistOnSave() {
-        RecordingInspector.STATEMENTS.clear();
+        SqlRecorder.STATEMENTS.get().clear();
         UUID userId=UUID.randomUUID(), documentId=UUID.randomUUID();
         UUID practiceId=UUID.randomUUID(), summaryId=UUID.randomUUID();
         var object=JsonNodeFactory.instance.objectNode().put("k","v");
@@ -419,7 +406,7 @@ class EntityMappingIT {
                 "e".repeat(64),java.time.Instant.now()));
         entityManager.flush();
 
-        List<String> statements=List.copyOf(RecordingInspector.STATEMENTS);
+        List<String> statements=List.copyOf(SqlRecorder.STATEMENTS.get());
         assertThat(statements.stream().filter(sql->sql.startsWith("insert into "))
                 .map(sql->sql.substring("insert into ".length()).split(" ")[0]).distinct()).hasSize(53);
         assertThat(statements).noneMatch(sql->sql.stripLeading().toLowerCase().startsWith("select"));

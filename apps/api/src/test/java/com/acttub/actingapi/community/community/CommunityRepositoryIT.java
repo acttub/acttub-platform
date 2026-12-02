@@ -38,7 +38,7 @@ import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.community.community.domain.PostImage;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -63,24 +63,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "ACCOUNT_CLEANUP_ENABLED=false",
-    "ACCOUNT_HOUSEKEEPING_ENABLED=false",
-    "COMMUNITY_IMAGE_SWEEP_ENABLED=false",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.community.community.CommunityRepositoryIT$Recorder"
+    SqlRecorder.PROPERTY
 })
 class CommunityRepositoryIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -107,7 +92,7 @@ class CommunityRepositoryIT {
     @BeforeEach
     void setUp() {
         jdbc.execute("TRUNCATE TABLE users, account_cleanup_operations RESTART IDENTITY CASCADE");
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 포트 메서드마다 결과 ----
@@ -972,10 +957,10 @@ class CommunityRepositoryIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(CommunityRepositoryIT::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(CommunityRepositoryIT::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

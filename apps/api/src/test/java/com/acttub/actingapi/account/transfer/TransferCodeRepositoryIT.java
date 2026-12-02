@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,7 +22,7 @@ import com.acttub.actingapi.account.transfer.app.TransferCodeRepository;
 import com.acttub.actingapi.account.transfer.app.TransferCodeRepository.LiveCode;
 import com.acttub.actingapi.platform.security.TransferredGuests;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,21 +41,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.account.transfer.TransferCodeRepositoryIT$Recorder"
+    SqlRecorder.PROPERTY
 })
 class TransferCodeRepositoryIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 잠금 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     @Value("${spring.datasource.url}")
     private String databaseUrl;
@@ -75,7 +62,7 @@ class TransferCodeRepositoryIT {
     @BeforeEach
     void setUp() {
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     @Test
@@ -226,10 +213,10 @@ class TransferCodeRepositoryIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = List.copyOf(Recorder.STATEMENTS.get());
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = List.copyOf(SqlRecorder.STATEMENTS.get());
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

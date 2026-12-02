@@ -11,7 +11,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +28,7 @@ import com.acttub.actingapi.content.audition.app.AuditionService;
 import com.acttub.actingapi.content.audition.domain.AuditionPosting;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,22 +55,10 @@ import org.springframework.transaction.support.TransactionTemplate;
     "AUDITION_SOURCES=otr,emk",
     "AUDITION_COLLECT_CRON=-",
     "AUDITION_COLLECT_STARTUP_DELAY_MS=3600000",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.content.audition.AuditionRepositoryIT$Recorder"
+    SqlRecorder.PROPERTY
 })
 @Import({MutableClock.Fixture.class, AuditionEndpointIT.Fixture.class})
 class AuditionRepositoryIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     /** 2026-10-08 09:00 KST. */
     private static final Instant NOW = Instant.parse("2026-10-08T00:00:00Z");
@@ -103,7 +90,7 @@ class AuditionRepositoryIT {
         jdbc.execute("TRUNCATE TABLE audition_postings RESTART IDENTITY");
         sources.postings.clear();
         clock.set(NOW);
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     @Test
@@ -358,10 +345,10 @@ class AuditionRepositoryIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = List.copyOf(Recorder.STATEMENTS.get());
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = List.copyOf(SqlRecorder.STATEMENTS.get());
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

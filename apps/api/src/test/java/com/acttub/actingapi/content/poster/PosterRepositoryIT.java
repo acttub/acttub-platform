@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -30,7 +29,7 @@ import com.acttub.actingapi.content.poster.app.PosterRepository;
 import com.acttub.actingapi.content.poster.domain.Poster;
 import com.acttub.actingapi.content.poster.domain.PosterDraft;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,7 +40,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -62,24 +60,10 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
     "ADMIN_OPS_TOKEN=admin-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.content.poster.PosterRepositoryIT$Recorder"
+    SqlRecorder.PROPERTY
 })
 @AutoConfigureMockMvc
-// 이 클래스만 쓰는 설정이라 끝나면 닫는다(BlogEndpointIT 와 같은 까닭).
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class PosterRepositoryIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     private static final String ADMIN = "Bearer admin-secret";
 
@@ -106,7 +90,7 @@ class PosterRepositoryIT {
     @BeforeEach
     void setUp() {
         jdbc.execute("TRUNCATE TABLE app_posters");
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 포트 메서드마다 결과 ----
@@ -473,10 +457,10 @@ class PosterRepositoryIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(PosterRepositoryIT::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(PosterRepositoryIT::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

@@ -351,7 +351,8 @@ Hibernate native query는 위 문장을 `Tuple.class`로 실행하고 `row.get("
 2. 잠금 세기. 바깥 연결이 그 행을 `FOR KEY SHARE` 로 먼저 잡고 잠그는 메서드를 부른다. `FOR UPDATE` 는 그 뒤에서
    기다리고, 기다리는 문장이 `pg_stat_activity` 에 남는다.
 3. 경합. 같은 행을 다투는 두 요청, 유일성이 걸린 동시 INSERT 처럼 승자를 DB 가 정하는 자리.
-4. 포트 메서드마다 나가는 문장의 수와 종류. `StatementInspector` 로 잡는다. 조건부 갱신이 읽고 쓰는 두 문장으로 풀리면
+4. 포트 메서드마다 나가는 문장의 수와 종류. 테스트 공용 기록기 `support.SqlRecorder` 로 잡는다. 클래스마다 기록기를 따로
+   두면 Spring 테스트 컨텍스트가 그만큼 새로 뜬다. 조건부 갱신이 읽고 쓰는 두 문장으로 풀리면
    여기서 드러난다. 문장이 많으면 "종류 표 [잠금]" 으로 줄여 견주면 별칭·열 목록 차이에 흔들리지 않는다
    (`PortfolioRepositoryIT`). UPDATE 의 잠금 세기는 PostgreSQL 이 고친 칸으로 정한다. 부분·표현식이 아닌 유니크 인덱스의 칸
    값을 바꾸면 `FOR UPDATE`, 그 밖에는 `FOR NO KEY UPDATE` 다(`BlogRepositoryIT`·`PosterRepositoryIT`).

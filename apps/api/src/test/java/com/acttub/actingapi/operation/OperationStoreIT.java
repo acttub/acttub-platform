@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
@@ -33,8 +32,8 @@ import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
 import com.acttub.actingapi.platform.observability.DatabaseHealthIndicator;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.PostgresContainerSupport;
+import com.acttub.actingapi.support.SqlRecorder;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,7 +43,6 @@ import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -60,23 +58,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.operation.OperationStoreIT$Recorder"
+    SqlRecorder.PROPERTY
 })
-// 이 클래스만 쓰는 설정이라 끝나면 닫는다(PosterRepositoryIT 와 같은 까닭).
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class OperationStoreIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드와 예약 작업의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     private static final Duration LEASE = Duration.ofMinutes(10);
 
@@ -122,7 +106,7 @@ class OperationStoreIT {
         jdbc.execute("TRUNCATE TABLE users CASCADE");
         user = user();
         other = user();
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 선점(claimNext) ----
@@ -529,10 +513,10 @@ class OperationStoreIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(OperationStoreIT::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(OperationStoreIT::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

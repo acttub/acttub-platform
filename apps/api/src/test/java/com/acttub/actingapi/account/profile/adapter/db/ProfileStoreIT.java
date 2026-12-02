@@ -11,7 +11,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
@@ -32,7 +31,7 @@ import com.acttub.actingapi.account.profile.domain.NotificationSettings;
 import com.acttub.actingapi.account.profile.domain.Profile;
 import com.acttub.actingapi.account.profile.domain.SignupAttribution;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,7 +40,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -56,23 +54,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.account.profile.adapter.db.ProfileStoreIT$Recorder"
+    SqlRecorder.PROPERTY
 })
-// 이 클래스만 쓰는 설정이라 끝나면 닫는다(PracticeDeletionStoreIT 와 같은 까닭).
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ProfileStoreIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     private static final String DEVICE = "11111111-2222-3333-4444-555555555555";
     private static final String OTHER_DEVICE = "66666666-7777-8888-9999-000000000000";
@@ -104,7 +88,7 @@ class ProfileStoreIT {
         jdbc.execute("TRUNCATE TABLE users CASCADE");
         user = user("active");
         other = user("active");
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- Airbridge 재조회 장부(PostgresAirbridgeLookupStore) ----
@@ -413,10 +397,10 @@ class ProfileStoreIT {
     }
 
     private List<String> statementsOf(Runnable call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.run();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(ProfileStoreIT::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(ProfileStoreIT::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 
