@@ -10,6 +10,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 /** 목적별 코칭(SOMA-719): 단계표, 버튼 판정, 숨은 칸 걷기, 화면 값. 모델을 부르지 않는다. */
 class PurposeLoopTest {
@@ -55,29 +56,6 @@ class PurposeLoopTest {
         assertThat(PurposeLoop.answersAfterWrap(asked)).isTrue();
         assertThat(PurposeLoop.firstPrompt(PurposeLoop.Purpose.READING)).contains("[리딩 녹음으로 하는 코칭]")
                 .doesNotContain("[영상 없이 말로 하는 코칭]");
-    }
-
-    /** 10/27 dev 실제 녹음: 두 문장짜리 대사의 앞 문장과 여는 따옴표가 빠진 다음 테이크를 대본 줄 그대로 되살린다. */
-    @Test void aReadingTakeIsRestoredToTheWholeScriptLine() {
-        String material = "[리딩 녹음]\n[소리 안 줄별 시간]\n- 녹음 1: 0:00~0:03 \"안녕.\"\n"
-                + "- 녹음 2: 0:04~0:09 \"그래서 더 말하기 싫었어. 네가 그걸 아니까.\"\n[서버가 잰 소리]\n";
-        assertThat(PurposeLoop.readingTake("네가 그걸 아니까.\"에서 윤서가 걱정하지 않게 달래며 말해 봐도 좋아요", material))
-                .isEqualTo("\"그래서 더 말하기 싫었어. 네가 그걸 아니까.\"에서 윤서가 걱정하지 않게 달래며 말해 봐도 좋아요");
-        assertThat(PurposeLoop.readingTake("“그래서 더\n말하기 싫었어. 네가 그걸 아니까.”에서 달래기", material))
-                .isEqualTo("\"그래서 더 말하기 싫었어. 네가 그걸 아니까.\"에서 달래기");
-        assertThat(PurposeLoop.readingTake("상대를 보며 말해 봐도 좋아요", material)).as("대본 줄과 안 겹치면 그대로")
-                .isEqualTo("상대를 보며 말해 봐도 좋아요");
-    }
-
-    /** 10/27 dev 합성 음성 시험: 정리 끝에 해요체가 아닌 다음 테이크 메모가 붙어 보였다. */
-    @Test void aReadingWrapDropsAPlainMemoTail() {
-        assertThat(PurposeLoop.withoutPlainTail("\"괜찮아, 진짜 괜찮다니까\"에서 웃으며 보내 봐요.\n영상으로 찍으면 더 깊게 코칭할 수 있어요.\n"
-                + "\"나 혼자서도 잘 지내\"까지 웃으며 보내 주기."))
-                .isEqualTo("\"괜찮아, 진짜 괜찮다니까\"에서 웃으며 보내 봐요.\n영상으로 찍으면 더 깊게 코칭할 수 있어요.");
-        assertThat(PurposeLoop.withoutPlainTail("영상으로 찍어 볼래요?")).isEqualTo("영상으로 찍어 볼래요?");
-        assertThat(PurposeLoop.withoutPlainTail("웃으며 보내 주기.")).as("다 떼면 그대로").isEqualTo("웃으며 보내 주기.");
-        assertThat(PurposeLoop.withoutPlainTail("\"가지 마\"에서 붙잡아 봐도 좋아요.\n영상으로 올리면 더 깊게 볼게요.")).as("그대로")
-                .isEqualTo("\"가지 마\"에서 붙잡아 봐도 좋아요.\n영상으로 올리면 더 깊게 볼게요.");
     }
 
     @Test void evaluateGoesFromTheCardToFixingTogether() {
@@ -225,7 +203,7 @@ class PurposeLoopTest {
         assertThat(out.choices().getFirst().at()).isEqualTo(12);
         assertThat(LenientJson.asText(out.scene().path("character"))).isEqualTo("헬레네");
         assertThat(LenientJson.asText(out.scene().path("partner"))).as("모르는 칸은 빈 문자열").isEmpty();
-        assertThat(DirectVideoPracticeLoop.parse(raw).message()).isEqualTo("\"취소해\"에선 화내는 사람처럼 들려요. 그때 상대한테 뭘 하고 싶었어요?");
+        assertThat(CoachReplyText.parse(raw).message()).isEqualTo("\"취소해\"에선 화내는 사람처럼 들려요. 그때 상대한테 뭘 하고 싶었어요?");
     }
 
     @Test void aStrayJamoStuckToTheEndOfAChoiceIsDropped() {
@@ -443,18 +421,6 @@ class PurposeLoopTest {
         assertThat(take.path(PurposeLoop.STATE_KEY).has("card")).as("인물 정리는 결과 카드를 만들지 않는다").isFalse();
     }
 
-    @Test void quotesTheActorNeverWroteAreDropped() {
-        String actor = "\"어여쁘다는 말은 취소해\" 이 대사요";
-        assertThat(PurposeLoop.withoutUngroundedQuotes("\"취소해\"에서 따져 봐도 좋아요.", actor))
-                .isEqualTo("\"취소해\"에서 따져 봐도 좋아요.");
-        assertThat(PurposeLoop.withoutUngroundedQuotes("지안은 숨기는 사람이에요. \"고마워요\"에서 눌러 말해 봐도 좋아요.", actor))
-                .isEqualTo("지안은 숨기는 사람이에요.");
-        assertThat(PurposeLoop.withoutUngroundedQuotes("\"고마워요\"에서 눌러 말해 봐도 좋아요.", actor))
-                .as("근거 없는 대사만 있으면 그 말을 다시 노출하지 않는다").isEqualTo("이 부분은 말해 준 내용만으로는 판단하기 어려워요.");
-        assertThat(PurposeLoop.withoutUngroundedQuotes("", actor)).isEmpty();
-        assertThat(PurposeLoop.withoutUngroundedQuotes("따옴표 없는 말이에요.", null)).isEqualTo("따옴표 없는 말이에요.");
-    }
-
     @Test void talkAnswersQuestionsAfterTheWrapInsteadOfWrappingAgain() {
         // 10/25 운영 afedbad8: 정리 뒤 "예시로 읽어줄 수 있어?"(방법 요청)에 정리를 한 번 더 하고 닫았다.
         var wrapped = state("{\"step\":3,\"questions\":2}");
@@ -500,23 +466,10 @@ class PurposeLoopTest {
         assertThat(PurposeLoop.loop(early).path("choices").size()).isEqualTo(2);
     }
 
-    @Test void talkDropsSentencesThatPromiseAResult() {
-        // 10/27 dev 재생 원문.
-        String reply = "직접 소리 내어 읽어 주긴 어렵지만, 팁은 줄 수 있어요.\n\"남편 이야기는 얼마든지 받습니다\"를 마치 엄청난 비밀을 허락해 주듯 장난스럽게 던져 보세요.\n꽁트의 재미가 훨씬 더 잘 느껴질 거예요.";
-        assertThat(PurposeLoop.withoutPromises(reply)).isEqualTo(
-                "직접 소리 내어 읽어 주긴 어렵지만, 팁은 줄 수 있어요.\n\"남편 이야기는 얼마든지 받습니다\"를 마치 엄청난 비밀을 허락해 주듯 장난스럽게 던져 보세요.");
-        assertThat(PurposeLoop.withoutPromises("이렇게 해 봐요. 훨씬 자연스러워질 거예요! 어때요?")).isEqualTo("이렇게 해 봐요. 어때요?");
-        assertThat(PurposeLoop.withoutPromises("훨씬 나아질 거예요.")).as("한 문장뿐이면 둔다").isEqualTo("훨씬 나아질 거예요.");
-        assertThat(PurposeLoop.promises("그 장면에서 해 볼 거예요?")).as("물음은 둔다").isFalse();
-        assertThat(PurposeLoop.promises("\"내가 갈 거예요.\"")).as("따옴표 대사는 둔다").isFalse();
-        assertThat(PurposeLoop.promises("상대가 웃는 거예요.")).as("ㄹ 받침이 아니면 둔다").isFalse();
-        assertThat(PurposeLoop.promises("상대에게 더 잘 들릴 거예요.")).isTrue();
-    }
-
     @Test void talkAnswerAfterTheWrapLosesItsTrailingQuestion() {
         // 10/27 폰 재생 원문: 정리 뒤 답이 새 질문으로 끝났다.
         String reply = "긴 대사는 이유를 쪼개서 상대에게 하나씩 던지듯 해 보세요.\n지금 설득해야 하는 가장 큰 이유가 무엇인지부터 골라 볼까요?";
-        assertThat(DirectVideoPracticeLoop.withoutQuestions(reply)).isEqualTo("긴 대사는 이유를 쪼개서 상대에게 하나씩 던지듯 해 보세요.");
+        assertThat(CoachReplyText.withoutQuestions(reply)).isEqualTo("긴 대사는 이유를 쪼개서 상대에게 하나씩 던지듯 해 보세요.");
         var turn = PurposeLoop.decide(PurposeLoop.Purpose.TALK_STUCK, state("{\"step\":3,\"questions\":2}"), "긴 대사는 어떻게 해요", null, ANSWERED, 4);
         assertThat(PurposeLoop.answersAfterWrap(turn)).isTrue();
     }

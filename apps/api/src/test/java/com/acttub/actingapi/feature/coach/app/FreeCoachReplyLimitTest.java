@@ -180,18 +180,6 @@ class FreeCoachReplyLimitTest {
         assertThat(PracticeLoopRouter.closesNext(PracticeLoopRouterTest.code(Kind.QUESTION), atLimit)).isFalse();
     }
 
-    @Test
-    @DisplayName("무료 마지막 응답의 인정 말은 앞선 코치 말에서 이미 썼을 때만 뗀다")
-    void theFreeLastReplyDropsAnAgreementOnlyWhenItWasAlreadyUsed() {
-        String reply = "맞아요, 그거예요.\n\"오라이\"를 짧게 끊고 한 템포 쉬어 보세요.";
-        assertThat(DirectVideoPracticeLoop.withoutRepeatedAgreement(reply, List.of("첫 질문", "맞아요, 그거예요.\n쉬는 곳을 만들어 봐도 좋아요.")))
-                .isEqualTo("\"오라이\"를 짧게 끊고 한 템포 쉬어 보세요.");
-        assertThat(DirectVideoPracticeLoop.withoutRepeatedAgreement(reply, List.of("첫 질문", "쉬는 곳을 만들어 봐도 좋아요.")))
-                .as("앞에 없던 인정 말이면 그대로").isEqualTo(reply);
-        assertThat(DirectVideoPracticeLoop.withoutRepeatedAgreement("다음 테이크에서 확인해 봐요.", List.of("맞아요, 그거예요.")))
-                .isEqualTo("다음 테이크에서 확인해 봐요.");
-    }
-
     // ---- 목적별 코칭(PurposeLoop) ----
 
     static ObjectNode purposeState(String json) {

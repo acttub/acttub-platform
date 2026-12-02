@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 /**
  * 목적별 코칭(SOMA-719). 앱이 코칭을 시작할 때 고른 세션 목적(평가 받기·막힌 곳 풀기·인물 이해하기)마다 대화 단계와
@@ -318,48 +319,6 @@ public final class PurposeLoop {
         return turn != null && turn.purpose().conversational() && WRAP.equals(turn.step()) && ANSWER.equals(turn.doing());
     }
 
-    private static final Pattern SENTENCE = Pattern.compile("[^.!?\\n]+[.!?~]*");
-
-    /**
-     * 결과를 장담하는 문장("꽁트의 재미가 훨씬 더 잘 느껴질 거예요.")을 뗀다. 영상 없이 말로 하는 회차 규칙(talk/mode)이 금지하는데
-     * 모델이 정리 뒤 답 끝에 붙였다(10/27 dev 재생). 물음은 두고, 문장이 하나뿐이거나 모두 장담이면 그대로 둔다.
-     */
-    static String withoutPromises(String text) {
-        if (text == null || text.isBlank()) return text;
-        Matcher m = SENTENCE.matcher(text);
-        var kept = new StringBuilder();
-        int last = 0;
-        int total = 0;
-        int dropped = 0;
-        while (m.find()) {
-            String sentence = m.group();
-            if (sentence.isBlank()) continue;
-            total++;
-            String gap = text.substring(last, m.start());
-            last = m.end();
-            if (promises(sentence)) {
-                dropped++;
-                continue;
-            }
-            kept.append(gap).append(sentence);
-        }
-        kept.append(text.substring(last));
-        if (dropped == 0 || dropped == total) return text;
-        return kept.toString().replaceAll("\\n{3,}", "\n\n").strip();
-    }
-
-    /** "~ㄹ 거예요."로 끝나는 평서문(앞 글자에 ㄹ 받침). 물음과 따옴표로 끝나는 대사는 아니다. */
-    static boolean promises(String sentence) {
-        String s = sentence.strip();
-        if (s.endsWith("?")) return false;
-        s = s.replaceAll("[.!~]+$", "");
-        if (!s.endsWith("거예요")) return false;
-        String before = s.substring(0, s.length() - 3).stripTrailing();
-        if (before.isEmpty()) return false;
-        char c = before.charAt(before.length() - 1);
-        return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 == 8;
-    }
-
     /** 정리 뒤 배우 말이 코치에게 묻는 말인가(물음·평가 요청·방법 요청, 또는 물음표·"어떻게 해요"). */
     static boolean asksAfterWrap(PracticeLoopRouter.Kind kind, String actorText) {
         return kind == PracticeLoopRouter.Kind.QUESTION || kind == PracticeLoopRouter.Kind.EVALUATION
@@ -414,37 +373,16 @@ public final class PurposeLoop {
         if (actorText == null) return false;
         if (QUOTED_BY_ACTOR.matcher(actorText).find()) return true;
         if (lines == null || !lines.isArray()) return false;
-        String said = compact(actorText);
+        String said = CoachReplyText.compact(actorText);
         for (JsonNode line : lines) {
-            String text = compact(LenientJson.asText(line.path("text"), ""));
+            String text = CoachReplyText.compact(LenientJson.asText(line.path("text"), ""));
             // 받아 적은 대사와 배우가 쓴 말이 조금 달라도("좀 가르쳐 줘" / "가르쳐 줘 비결이 뭐야") 네 글자 이상 겹치면 짚은 것이다.
-            if (text.length() >= 2 && (said.contains(text) || commonRun(text, said) >= Math.min(4, text.length()))) return true;
+            if (text.length() >= 2 && (said.contains(text) || CoachReplyText.longestCommon(text, said) >= Math.min(4, text.length()))) return true;
         }
         return false;
     }
 
-    /** 두 글에 함께 있는 가장 긴 연속 글자 수. */
-    static int commonRun(String a, String b) {
-        int best = 0;
-        int[] prev = new int[b.length() + 1];
-        for (int i = 1; i <= a.length(); i++) {
-            int[] cur = new int[b.length() + 1];
-            for (int j = 1; j <= b.length(); j++) {
-                if (a.charAt(i - 1) == b.charAt(j - 1)) {
-                    cur[j] = prev[j - 1] + 1;
-                    if (cur[j] > best) best = cur[j];
-                }
-            }
-            prev = cur;
-        }
-        return best;
-    }
-
     private static final Pattern QUOTED_BY_ACTOR = Pattern.compile("[\"“'‘「『][^\"”'’」』]{2,}[\"”'’」』]");
-
-    private static String compact(String text) {
-        return text.replaceAll("[\\s\"“”「」『』'‘’.,!?~…·]", "");
-    }
 
     private static int filledCells(JsonNode loop) {
         return loop.path("character_card").path("cells").size();
@@ -782,7 +720,7 @@ public final class PurposeLoop {
             int at = -1;
             for (int i = turns.size() - 1; i >= 0 && at < 0; i--) {
                 var turn = turns.get(i);
-                if ("actor".equals(turn.role()) && turn.text() != null && compact(turn.text()).contains(compact(quote[1]))) at = i;
+                if ("actor".equals(turn.role()) && turn.text() != null && CoachReplyText.compact(turn.text()).contains(CoachReplyText.compact(quote[1]))) at = i;
             }
             for (int i = turns.size() - 1; i >= 0 && at < 0; i--) if ("ai".equals(turns.get(i).role())) at = i;
             quotes.addObject().put("quote", quote[0]).put("kind", "actor")
@@ -894,33 +832,6 @@ public final class PurposeLoop {
         return turnPrompt() + talkMode(purpose);
     }
 
-    private static final Pattern QUOTE = Pattern.compile("[\"“”「『]([^\"“”」』]{1,60})[\"“”」』]");
-    private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?。])\\s+|\\n+");
-
-    /**
-     * 배우가 이 대화에서 적지 않은 말을 큰따옴표로 따온 문장을 뗀다(SOMA-745, 영상 없이 말로). 영상도 받아 적은 대사도 없으니
-     * 그 따옴표는 모델이 작품 기억이나 짐작으로 지어낸 대사다. 띄어쓰기는 보지 않는다. 전부 근거 밖이면 판단할 수 없다고 알린다.
-     */
-    static String withoutUngroundedQuotes(String shown, String actorWords) {
-        if (shown == null || shown.isBlank()) return shown;
-        String said = actorWords == null ? "" : actorWords.replaceAll("\\s+", "");
-        var kept = new ArrayList<String>();
-        boolean dropped = false;
-        for (String sentence : SENTENCE_END.split(shown.strip())) {
-            if (sentence.isBlank()) continue;
-            Matcher quote = QUOTE.matcher(sentence);
-            boolean grounded = true;
-            while (quote.find()) {
-                String inner = quote.group(1).replaceAll("\\s+", "");
-                if (!inner.isEmpty() && !said.contains(inner)) grounded = false;
-            }
-            if (grounded) kept.add(sentence.strip());
-            else dropped = true;
-        }
-        if (!dropped) return shown;
-        return kept.isEmpty() ? "이 부분은 말해 준 내용만으로는 판단하기 어려워요." : String.join("\n", kept);
-    }
-
     /** 말로 하는 회차의 모델 입력 맨 앞 한 줄(SOMA-745). 저장하지 않는다. */
     static String talkOpening(Purpose purpose) {
         return "(영상 없이 말로 코칭을 시작했어요. 고른 목적: " + label(purpose) + ")";
@@ -1009,47 +920,5 @@ public final class PurposeLoop {
     static boolean keepsWholeOpening(Purpose purpose) {
         // 리딩 녹음(SOMA-791)의 첫 답은 들린 것 한 문장과 질문 한 문장이다. 질문 줄만 남기면 들린 것이 사라진다(10/27 dev 실제 녹음).
         return purpose == Purpose.EVALUATE || purpose == Purpose.READING;
-    }
-
-    private static final Pattern READING_LINE = Pattern.compile("(?m)^- 녹음 \\d+: \\S+ \"(.+)\"$");
-    private static final Pattern TAKE_ACTION = Pattern.compile("[\"”」]\\s*에서\\s*(.+)$", Pattern.DOTALL);
-
-    /**
-     * 리딩 녹음 코칭(SOMA-791) 정리의 다음 테이크를 {@code "대본 그 줄 그대로"에서 해 볼 것} 으로 바로잡는다. 앱은 따옴표 안을 촬영 화면에
-     * 띄운다. 10/27 dev 실제 녹음: 모델이 두 문장짜리 대사를 줄을 나눠 써서, 행동 문장만 뽑으니 여는 따옴표와 앞 문장이 빠졌다.
-     * 내 대사 줄(재료 글의 줄별 시간 목록) 가운데 다음 테이크와 가장 길게 겹치는 줄을 고른다. 못 고르면 그대로 둔다.
-     */
-    static String readingTake(String take, String material) {
-        if (take == null || take.isBlank() || material == null) return take;
-        String flat = take.replaceAll("\\s+", " ").strip();
-        String bare = compact(flat);
-        String best = null;
-        int bestOverlap = 0;
-        Matcher line = READING_LINE.matcher(material);
-        while (line.find()) {
-            String text = line.group(1).strip();
-            int overlap = commonRun(compact(text), bare);
-            if (overlap > bestOverlap) {
-                best = text;
-                bestOverlap = overlap;
-            }
-        }
-        if (best == null || bestOverlap < Math.min(6, compact(best).length())) return take;
-        Matcher action = TAKE_ACTION.matcher(flat);
-        String rest = action.find() ? action.group(1).strip() : "";
-        return rest.isEmpty() ? "\"" + best + "\"" : "\"" + best + "\"에서 " + rest;
-    }
-
-    private static final Pattern POLITE_END = Pattern.compile("요[.!?~…]*[\"”」』]?$");
-
-    /**
-     * 리딩 녹음 코칭(SOMA-791) 정리 끝에 붙은 해요체가 아닌 문장을 뗀다. 10/27 dev 합성 음성 시험: 두 문장 정리 뒤에
-     * "\"나 혼자서도 잘 지내\"까지 웃으며 보내 주기." 같은 다음 테이크 메모가 배우에게 보였다. 다 떼면 원래 말을 둔다.
-     */
-    static String withoutPlainTail(String shown) {
-        if (shown == null || shown.isBlank()) return shown;
-        var lines = new ArrayList<>(shown.strip().lines().map(String::strip).filter(line -> !line.isEmpty()).toList());
-        while (lines.size() > 1 && !POLITE_END.matcher(lines.getLast()).find()) lines.removeLast();
-        return lines.size() == shown.strip().lines().filter(line -> !line.isBlank()).count() ? shown : String.join("\n", lines);
     }
 }

@@ -11,6 +11,7 @@ import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Kind;
 import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Tally;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 /** 연습 루프 둘째 응답부터의 분기는 코드가 정한다. 마무리 응답은 없고, 끝낼 때는 코치 AI 없이 닫는다. */
 class PracticeLoopRouterTest {
@@ -127,20 +128,6 @@ class PracticeLoopRouterTest {
         assertThat(PracticeLoopRouter.parse("{\"signals\":[\"not_yet\"]}").kind()).isEqualTo(Kind.SHORT);
         assertThat(PracticeLoopRouter.parse("{\"signals\":[\"answered\",\"method\"]}").respond()).isEqualTo("method");
         assertThat(route(c.kind(), at(2, 2, "비추기", null))).isEqualTo(PracticeLoopRouter.GAP);
-    }
-
-    @Test void aThinkingNoteWithoutItsOpeningTagIsStillHidden() {
-        var parsed = DirectVideoPracticeLoop.parse("이번 목표: 정리\n글자 수: 맞아요, 그거예요. (20자)\n</생각>\n\n<다음 테이크>눈을 보며 말하기</다음 테이크>\n맞아요, 그거예요.\n눈을 보며 말해 봐도 좋아요.");
-        assertThat(parsed.message()).isEqualTo("맞아요, 그거예요.\n눈을 보며 말해 봐도 좋아요.");
-    }
-
-    @Test void theFirstReplyKeepsOnlyItsQuestionAndAnUnearnedAgreementIsDropped() {
-        assertThat(DirectVideoPracticeLoop.onlyFirstQuestion("어머, 비프 연기군요. 도전적인 작품이죠.\n\n이 장면에서 아버지는 어디서 듣고 있었어요?"))
-                .isEqualTo("이 장면에서 아버지는 어디서 듣고 있었어요?");
-        assertThat(DirectVideoPracticeLoop.onlyFirstQuestion("이 장면에서 뭘 얻어 내고 싶었어요?")).isEqualTo("이 장면에서 뭘 얻어 내고 싶었어요?");
-        assertThat(DirectVideoPracticeLoop.withoutAgreement("맞아요, 그거예요.\n처음부터 끝까지 엄마를 보며 따져 봐도 좋아요."))
-                .isEqualTo("처음부터 끝까지 엄마를 보며 따져 봐도 좋아요.");
-        assertThat(DirectVideoPracticeLoop.withoutAgreement("맞아요.")).isEqualTo("맞아요.");
     }
 
     @Test void ordinaryAnswersWalkTheFiveSteps() {
@@ -320,7 +307,7 @@ class PracticeLoopRouterTest {
         String status = PracticeLoopRouter.status("화면·음성", "확인됨", classified, before(6, "이어보기", Kind.ANSWER, 3, 0, 0), PracticeLoopRouter.END, null, List.of(), "", false, null);
         assertThat(PracticeLoopRouter.statusField(status, "할 일")).isEqualTo("끝");
         assertThat(PracticeLoopRouter.statusField(status, "배우의 말")).isEqualTo("자기 한 줄");
-        assertThat(DirectVideoPracticeLoop.finished(new DirectVideoPracticeLoop.Parsed("", status, "x"))).isTrue();
+        assertThat(DirectVideoPracticeLoop.finished(new CoachReplyText.Parsed("", status, "x"))).isTrue();
     }
 
     @Test void aWantSaidInsteadOfAnActionIsKeptAndProposedNotAskedAsAChoice() {

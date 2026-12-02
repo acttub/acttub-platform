@@ -19,6 +19,7 @@ import com.acttub.actingapi.support.RecordingFailureReporter;
 import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 class DirectVideoCoachTest {
     final DirectVideoModel model = mock(DirectVideoModel.class);
@@ -871,29 +872,19 @@ class DirectVideoCoachTest {
         assertThat(telemetry.calls().getLast().metadata()).containsEntry("timestamp_stripped", "true");
     }
 
-    @Test void timestampDetectionLeavesDurationsAndQuotedLinesAlone() {
-        assertThat(DirectVideoPracticeLoop.hasTimestamp("0:23에서 고개를 돌려요")).isTrue();
-        assertThat(DirectVideoPracticeLoop.hasTimestamp("12초에 목소리가 커져요")).isTrue();
-        assertThat(DirectVideoPracticeLoop.hasTimestamp("At 1:05 you look away")).isTrue();
-        assertThat(DirectVideoPracticeLoop.hasTimestamp("2초 정도 쉬어 봐도 좋아요")).isFalse();
-        assertThat(DirectVideoPracticeLoop.hasTimestamp("\"13개였어요\"에서 말이 빨라져요")).isFalse();
-        assertThat(DirectVideoPracticeLoop.stripTimestamps("0:03부터 0:46까지 시선이 아래로 가요.")).isEqualTo("시선이 아래로 가요.");
-        assertThat(DirectVideoPracticeLoop.stripTimestamps("At 1:05 you look away.")).isEqualTo("you look away.");
-    }
-
     @Test void unrelatedModelOutputIsNeverShownAndIsRewrittenOnce() {
         // 2026-10-09 운영: 생각이 한도까지 차 웹페이지 HTML·게임 코드가 나왔고, 줄이기가 그걸 한국어 한 줄로 만들어 보냈다.
-        assertThat(DirectVideoPracticeLoop.looksBroken("</article>\n<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0\"><title>I can't access my Google account</title>", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("using System;\nnamespace SinkingTheShip.Player\n{ public class PlayerInputHandler", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("ㅇㄴㄴㅇㄴㄴㅇㄴㄴㅇㄴㄴ", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("A group discussion of the play Mamma Mia! Join the Center", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("아, 그럼 그 장면에선 선생님한테 뭘 하려고 했어요?", null)).isFalse();
-        assertThat(DirectVideoPracticeLoop.looksBroken("\"Who knows\"에서 고개가 내려가요. 그때 상대한테 뭘 받고 싶었어요?", null)).isFalse();
-        assertThat(DirectVideoPracticeLoop.looksBroken("Then what did you want from her in that scene?", java.util.Locale.ENGLISH)).isFalse();
-        assertThat(DirectVideoPracticeLoop.looksBroken("", null)).isFalse();
-        assertThat(DirectVideoPracticeLoop.looksBroken("\u200B", null)).as("보이지 않는 글자만").isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken(" \u200B \u200B \u200B ", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("뭘 받고 싶었어요?\u200B", null)).isFalse();
+        assertThat(CoachReplyText.looksBroken("</article>\n<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0\"><title>I can't access my Google account</title>", null)).isTrue();
+        assertThat(CoachReplyText.looksBroken("using System;\nnamespace SinkingTheShip.Player\n{ public class PlayerInputHandler", null)).isTrue();
+        assertThat(CoachReplyText.looksBroken("ㅇㄴㄴㅇㄴㄴㅇㄴㄴㅇㄴㄴ", null)).isTrue();
+        assertThat(CoachReplyText.looksBroken("A group discussion of the play Mamma Mia! Join the Center", null)).isTrue();
+        assertThat(CoachReplyText.looksBroken("아, 그럼 그 장면에선 선생님한테 뭘 하려고 했어요?", null)).isFalse();
+        assertThat(CoachReplyText.looksBroken("\"Who knows\"에서 고개가 내려가요. 그때 상대한테 뭘 받고 싶었어요?", null)).isFalse();
+        assertThat(CoachReplyText.looksBroken("Then what did you want from her in that scene?", java.util.Locale.ENGLISH)).isFalse();
+        assertThat(CoachReplyText.looksBroken("", null)).isFalse();
+        assertThat(CoachReplyText.looksBroken("\u200B", null)).as("보이지 않는 글자만").isTrue();
+        assertThat(CoachReplyText.looksBroken(" \u200B \u200B \u200B ", null)).isTrue();
+        assertThat(CoachReplyText.looksBroken("뭘 받고 싶었어요?\u200B", null)).isFalse();
 
         var loopEngine = practiceLoopEngine();
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
@@ -908,34 +899,6 @@ class DirectVideoCoachTest {
         assertThat(prompts.getAllValues().get(2)).contains("[다시 쓰기]", "상관없는 글");
         assertThat(telemetry.calls().getLast().metadata()).containsEntry("broken_retry", "true");
         verify(model, never()).replyLight(isNull(), anyList(), anyString());
-    }
-
-    @Test void lastWordsAndStageQuestionsAreTrimmedFromLiveSessions() {
-        // 정리·정리 뒤 답: 질문 문장을 뗀다(운영 10/10 03:10, 10/9 18:26, 10/10 08:01, 10/10 21:51, 10/9 18:32).
-        assertThat(DirectVideoPracticeLoop.withoutQuestions("맞아요. 청중을 설득해 봐도 좋아요. \"돈이 최고의야\"에서 누가 끄덕이나 봐요.\n시선이 구체적이라 보였어요. 설득하려고 상대를 한 명씩 붙잡는다면 어떤 행동을 해 볼래요?"))
-                .isEqualTo("맞아요.\n청중을 설득해 봐도 좋아요.\n\"돈이 최고의야\"에서 누가 끄덕이나 봐요.\n시선이 구체적이라 보였어요.");
-        assertThat(DirectVideoPracticeLoop.withoutQuestions("선생님 반응을 살피는 거예요.\n\"맥베스는 비극이죠\" 할 때 뭘 확인하고 싶을까요?"))
-                .isEqualTo("선생님 반응을 살피는 거예요.");
-        assertThat(DirectVideoPracticeLoop.withoutQuestions("조금 어색해요, 상대 반응을 안 봐서요. 그렇게 하면 상대가 미안해할까요?"))
-                .isEqualTo("조금 어색해요, 상대 반응을 안 봐서요.");
-        assertThat(DirectVideoPracticeLoop.withoutQuestions("아쉬운 건 내 울분에만 빠진 거예요. 상대가 헤어지자는 말을 뱉게 하려면 어떤 태도로 대해볼까요?"))
-                .isEqualTo("아쉬운 건 내 울분에만 빠진 거예요.");
-        assertThat(DirectVideoPracticeLoop.withoutQuestions("시선은 자유롭지만 선생님 눈을 꼭 봐야 해요.\n오버하기 말고 선생님을 꼬시는 다른 방법은요?"))
-                .isEqualTo("시선은 자유롭지만 선생님 눈을 꼭 봐야 해요.");
-        assertThat(DirectVideoPracticeLoop.withoutQuestions("그때 뭘 받고 싶었어요?")).as("다 떼어지면 그대로").isEqualTo("그때 뭘 받고 싶었어요?");
-        // 대사 속 물음표에서는 나누지 않는다.
-        assertThat(DirectVideoPracticeLoop.withoutQuestions("\"당신은 누구세요?\"부터 로미오를 보며 말해 봐도 좋아요."))
-                .isEqualTo("\"당신은 누구세요?\"부터 로미오를 보며 말해 봐도 좋아요.");
-        // 단계 말에 질문이 둘이면 첫 질문까지만(10/10 20:10, 10/9 19:14).
-        assertThat(DirectVideoPracticeLoop.firstQuestionOnly("어렵네요. 그럼 상대의 관심을 끌어내려면 장면 내내 뭘 해 볼래요? 또는 따지기, 달래기 중 고른다면요?"))
-                .isEqualTo("어렵네요.\n그럼 상대의 관심을 끌어내려면 장면 내내 뭘 해 볼래요?");
-        assertThat(DirectVideoPracticeLoop.firstQuestionOnly("네.\n상대를 어떻게 만들고 싶어요?\n장면 내내 뭘 해 볼래요?")).isEqualTo("네.\n상대를 어떻게 만들고 싶어요?");
-        assertThat(DirectVideoPracticeLoop.firstQuestionOnly("엄마가 꿈을 인정했을까요, 부담을 느꼈을까요?")).isEqualTo("엄마가 꿈을 인정했을까요, 부담을 느꼈을까요?");
-        // 배우 말 따라 하기(10/10 07:53).
-        assertThat(DirectVideoPracticeLoop.withoutEcho("아니요, 자책하며 고개를 떨구는 것 같아요. 주희의 무엇을 보며 말해 볼래요?",
-                "아니요 난 왜이럴까 자책하며 고개를 떨구는 것 같아요")).isEqualTo("주희의 무엇을 보며 말해 볼래요?");
-        assertThat(DirectVideoPracticeLoop.withoutEcho("네. 상대를 위로하려면, 장면 내내 상대한테 뭘 해 볼래요?", "위로해주고싶어"))
-                .isEqualTo("네. 상대를 위로하려면, 장면 내내 상대한테 뭘 해 볼래요?");
     }
 
     @Test void afterTheWrapUpADisagreementIsAcceptedWithoutAQuestionAndTheNextMessageCloses() throws Exception {
@@ -1068,12 +1031,12 @@ class DirectVideoCoachTest {
 
     @Test void aWrapUpWithoutTheHiddenNextTakeLineKeepsTheActionTheCoachSaid() {
         // 2026-10-11 3.8 Flash 재현: 정리 14번 중 3번 숨은 <다음 테이크> 줄이 없었다. 노트에 첫 설계의 다음 테이크가 남으면 코치 말과 어긋난다.
-        assertThat(DirectVideoPracticeLoop.actionLine("맞아요, 그거예요.\n처음부터 끝까지 허미어한테 쏘아붙이며 따져 봐도 좋아요.\n특히 \"비결이 뭐야\"에서요."))
+        assertThat(CoachReplyText.actionLine("맞아요, 그거예요.\n처음부터 끝까지 허미어한테 쏘아붙이며 따져 봐도 좋아요.\n특히 \"비결이 뭐야\"에서요."))
                 .isEqualTo("처음부터 끝까지 허미어한테 쏘아붙이며 따져 봐도 좋아요");
-        assertThat(DirectVideoPracticeLoop.actionLine("표현보다 아바마마가 흔들리는지 살피며 매달려 봐도 좋아요. 다음 테이크에서 확인해 봐요."))
+        assertThat(CoachReplyText.actionLine("표현보다 아바마마가 흔들리는지 살피며 매달려 봐도 좋아요. 다음 테이크에서 확인해 봐요."))
                 .isEqualTo("표현보다 아바마마가 흔들리는지 살피며 매달려 봐도 좋아요");
-        assertThat(DirectVideoPracticeLoop.actionLine("상대를 안 살피면 혼잣말처럼 보여요. 다음 테이크에서 확인해 봐요.")).isEmpty();
-        assertThat(DirectVideoPracticeLoop.actionLine("그럼 장면 내내 상대한테 뭘 해 볼래요?")).isEmpty();
+        assertThat(CoachReplyText.actionLine("상대를 안 살피면 혼잣말처럼 보여요. 다음 테이크에서 확인해 봐요.")).isEmpty();
+        assertThat(CoachReplyText.actionLine("그럼 장면 내내 상대한테 뭘 해 볼래요?")).isEmpty();
 
         var loopEngine = practiceLoopEngine();
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(OPENING,
@@ -1275,7 +1238,7 @@ class DirectVideoCoachTest {
         when(model.replyLight(isNull(), anyList(), anyString())).thenReturn("\"다 뒤져 있더라\"에서 목소리가 잦아들어요.\n위를 본 건 습관인가요?");
         var first = loopEngine.start(session(), UUID.randomUUID());
         var second = loopEngine.reply(first.session(), "붙잡길 바랐던 것 같아요", UUID.randomUUID());
-        assertThat(DirectVideoPracticeLoop.displayLength(longReply)).isGreaterThan(DirectVideoPrompts.LONG_REPLY);
+        assertThat(CoachReplyText.displayLength(longReply)).isGreaterThan(DirectVideoPrompts.LONG_REPLY);
         assertThat(second.reply().message()).isEqualTo("\"다 뒤져 있더라\"에서 목소리가 잦아들어요.\n위를 본 건 습관인가요?");
         assertThat(second.session().turns()).extracting(CoachTurnSnapshot::text).noneMatch(text -> text.contains("생각"));
         var shortenCalls = org.mockito.ArgumentCaptor.forClass(List.class);
@@ -1283,22 +1246,22 @@ class DirectVideoCoachTest {
         verify(model, times(1)).replyLight(isNull(), shortenCalls.capture(), eq(DirectVideoPrompts.practiceLoopShorten(null)));
         assertThat(shortenCalls.getAllValues().get(0)).containsExactly(new DirectVideoModel.Message("user", longReply));
         assertThat(telemetry.calls().getLast().metadata()).containsEntry("shorten_calls", "1");
-        assertThat(DirectVideoPracticeLoop.parse("<생각>\n배우가 한 말: x\n글자 수: 30\n괜찮아요. 왜요?").message())
+        assertThat(CoachReplyText.parse("<생각>\n배우가 한 말: x\n글자 수: 30\n괜찮아요. 왜요?").message())
                 .as("닫는 태그를 빠뜨려도 메모 줄은 걷어낸다").isEqualTo("괜찮아요. 왜요?");
     }
 
     @Test void englishThinkingTagsAreKeptOffTheActorsScreen() {
         // 2026-10-11 00:59 운영: 모델이 <생각> 대신 <thought>를 썼고, 여는 태그만 붙은 답이 배우 화면에 그대로 나갔다.
-        assertThat(DirectVideoPracticeLoop.parse("<thought>\n네. 그럼 상대의 뻔뻔함을 깨부수려면 장면 내내 상대한테 무엇을 해 볼래요?").message())
+        assertThat(CoachReplyText.parse("<thought>\n네. 그럼 상대의 뻔뻔함을 깨부수려면 장면 내내 상대한테 무엇을 해 볼래요?").message())
                 .isEqualTo("네. 그럼 상대의 뻔뻔함을 깨부수려면 장면 내내 상대한테 무엇을 해 볼래요?");
-        assertThat(DirectVideoPracticeLoop.parse("<thought>\n배우가 한 말: 증오를 표출하는 것\n이번 목표: 2단계.\n"
+        assertThat(CoachReplyText.parse("<thought>\n배우가 한 말: 증오를 표출하는 것\n이번 목표: 2단계.\n"
                 + "끝 질문: 그러면 상대가 움찔했을까요?\n</thought>\"나도 사람이에요\"라며 가슴을 쳐요. 상대가 움찔했을까요?").message())
                 .isEqualTo("\"나도 사람이에요\"라며 가슴을 쳐요. 상대가 움찔했을까요?");
-        assertThat(DirectVideoPracticeLoop.parse("<think>메모</think>\n뭘 받고 싶었어요?").message()).isEqualTo("뭘 받고 싶었어요?");
-        assertThat(DirectVideoPracticeLoop.parse("메모만 남음\n</Thought>\n뭘 받고 싶었어요?").message()).isEqualTo("뭘 받고 싶었어요?");
-        assertThat(DirectVideoPracticeLoop.parse("<thought>\n배우가 한 말: x\n</thought>").message()).as("메모만 쓴 답은 빈 답 다시 쓰기로 간다").isEmpty();
-        assertThat(DirectVideoPracticeLoop.looksBroken("<answer>뭘 받고 싶었어요?", null)).as("걷어내지 못한 태그가 남으면 다시 쓴다").isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("상대를 볼 때 <거리>가 멀어요?", null)).isFalse();
+        assertThat(CoachReplyText.parse("<think>메모</think>\n뭘 받고 싶었어요?").message()).isEqualTo("뭘 받고 싶었어요?");
+        assertThat(CoachReplyText.parse("메모만 남음\n</Thought>\n뭘 받고 싶었어요?").message()).isEqualTo("뭘 받고 싶었어요?");
+        assertThat(CoachReplyText.parse("<thought>\n배우가 한 말: x\n</thought>").message()).as("메모만 쓴 답은 빈 답 다시 쓰기로 간다").isEmpty();
+        assertThat(CoachReplyText.looksBroken("<answer>뭘 받고 싶었어요?", null)).as("걷어내지 못한 태그가 남으면 다시 쓴다").isTrue();
+        assertThat(CoachReplyText.looksBroken("상대를 볼 때 <거리>가 멀어요?", null)).isFalse();
 
         var loopEngine = practiceLoopEngine();
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
@@ -1319,11 +1282,11 @@ class DirectVideoCoachTest {
     }
 
     @Test void practiceLoopParsingToleratesMissingTags() {
-        var plain = DirectVideoPracticeLoop.parse("태그 없이 온 답이에요.");
+        var plain = CoachReplyText.parse("태그 없이 온 답이에요.");
         assertThat(plain.message()).isEqualTo("태그 없이 온 답이에요.");
         assertThat(plain.status()).isEmpty();
         assertThat(DirectVideoPracticeLoop.finished(plain)).isFalse();
-        var unclosed = DirectVideoPracticeLoop.parse("<설계>\n인물: x\n</설계>\n<코치>\n닫는 태그가 없어요.");
+        var unclosed = CoachReplyText.parse("<설계>\n인물: x\n</설계>\n<코치>\n닫는 태그가 없어요.");
         assertThat(unclosed.message()).isEqualTo("닫는 태그가 없어요.");
         assertThat(unclosed.design()).isEqualTo("인물: x");
     }
@@ -1355,19 +1318,19 @@ class DirectVideoCoachTest {
     }
 
     @Test void practiceLoopReadsTheActionWhereverItSitsAndDropsStrayJamo() {
-        var closing = DirectVideoPracticeLoop.parse("<상태>마무리2 · 응답 6번째</상태>\n한 줄을 적어 둘게요.");
+        var closing = CoachReplyText.parse("<상태>마무리2 · 응답 6번째</상태>\n한 줄을 적어 둘게요.");
         assertThat(DirectVideoPracticeLoop.finished(closing)).isTrue();
-        assertThat(DirectVideoPracticeLoop.finished(DirectVideoPracticeLoop.parse(
+        assertThat(DirectVideoPracticeLoop.finished(CoachReplyText.parse(
                 "<상태>끝 · 응답 3번째</상태>\n오늘은 여기까지 해요."))).isTrue();
-        assertThat(DirectVideoPracticeLoop.finished(DirectVideoPracticeLoop.parse(
+        assertThat(DirectVideoPracticeLoop.finished(CoachReplyText.parse(
                 "<상태>파고들기 · 응답 2번째</상태>\n속으로 어땠어요?"))).isFalse();
-        var stray = DirectVideoPracticeLoop.parse("<상태>파고들기 · 응답 2번째</상태>\n그랬군요.ㄴ\n속으로는 어땠어요?ㄴ ");
+        var stray = CoachReplyText.parse("<상태>파고들기 · 응답 2번째</상태>\n그랬군요.ㄴ\n속으로는 어땠어요?ㄴ ");
         assertThat(stray.message()).isEqualTo("그랬군요.\n속으로는 어땠어요?");
-        assertThat(DirectVideoPracticeLoop.parse("ㅋㅋ\n그랬군요").message()).isEqualTo("ㅋㅋ\n그랬군요");
+        assertThat(CoachReplyText.parse("ㅋㅋ\n그랬군요").message()).isEqualTo("ㅋㅋ\n그랬군요");
     }
 
     @Test void practiceLoopReadsTheActionFromTheMultiLineStatus() {
-        var closing = DirectVideoPracticeLoop.parse("""
+        var closing = CoachReplyText.parse("""
                 <상태>
                 배우의 말: 자기 한 줄
                 지금까지: 같은 버릇 질문 3번 · 짚어주기 1번 · 응답 6번째
@@ -1378,10 +1341,10 @@ class DirectVideoCoachTest {
                 그대로 적어 둘게요.""");
         assertThat(DirectVideoPracticeLoop.finished(closing)).isTrue();
         assertThat(closing.message()).isEqualTo("그대로 적어 둘게요.");
-        assertThat(DirectVideoPracticeLoop.finished(DirectVideoPracticeLoop.parse(
+        assertThat(DirectVideoPracticeLoop.finished(CoachReplyText.parse(
                 "<상태>\n배우의 말: 그만\n할 일: [끝]\n물을 것: 없음\n</상태>\n오늘은 여기까지 해요."))).isTrue();
         // 지금까지 줄의 "짚어주기 1번"이나 배우의 말이 아니라 할 일 줄만 본다.
-        assertThat(DirectVideoPracticeLoop.finished(DirectVideoPracticeLoop.parse("""
+        assertThat(DirectVideoPracticeLoop.finished(CoachReplyText.parse("""
                 <상태>
                 배우의 말: 반박
                 지금까지: 같은 버릇 질문 3번 · 짚어주기 0번 · 응답 5번째

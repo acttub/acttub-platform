@@ -15,6 +15,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 /** 연습 루프의 글 다듬기·언어 판단·숨은 상태 칸·노트 재료. */
 class DirectVideoPracticeLoopTest {
@@ -33,34 +34,6 @@ class DirectVideoPracticeLoopTest {
         return state;
     }
 
-    @Test void textTrimmingKeepsTheOriginalWhenNothingWouldRemain() {
-        assertThat(DirectVideoPracticeLoop.onlyFirstQuestion("말끝이 길어요.\n다음에 봐요.")).isEqualTo("말끝이 길어요.\n다음에 봐요.");
-        assertThat(DirectVideoPracticeLoop.withoutQuestions("왜요? 정말요?")).isEqualTo("왜요? 정말요?");
-        assertThat(DirectVideoPracticeLoop.firstQuestionOnly("말끝이 길어요. 왜요?")).isEqualTo("말끝이 길어요. 왜요?");
-        assertThat(DirectVideoPracticeLoop.withoutEcho("한 문장뿐이에요.", "한 문장뿐이에요")).isEqualTo("한 문장뿐이에요.");
-        assertThat(DirectVideoPracticeLoop.withoutEcho("가. 나.", null)).isEqualTo("가. 나.");
-        assertThat(DirectVideoPracticeLoop.withoutEcho("붙잡고 싶었는데 애원하긴 싫었군요. 말끝을 봐요.", "붙잡고 싶었는데 애원하긴 싫었어"))
-                .isEqualTo("말끝을 봐요.");
-        assertThat(DirectVideoPracticeLoop.parse(null)).isEqualTo(new DirectVideoPracticeLoop.Parsed("", "", ""));
-        assertThat(DirectVideoPracticeLoop.displayLength(null)).isZero();
-        assertThat(DirectVideoPracticeLoop.hasTimestamp(null)).isFalse();
-        assertThat(DirectVideoPracticeLoop.nextTake(null)).isEmpty();
-        assertThat(DirectVideoPracticeLoop.designNextTake(null)).isEmpty();
-    }
-
-    @Test void brokenOutputIsRecognisedButOrdinaryWordsAreNot() {
-        assertThat(DirectVideoPracticeLoop.looksBroken(null, null)).isFalse();
-        assertThat(DirectVideoPracticeLoop.looksBroken("  ", null)).isFalse();
-        assertThat(DirectVideoPracticeLoop.looksBroken("​​", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("<div>안녕</div>", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("좋아요 <answer>", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("This is plain English text", Locale.ENGLISH)).isFalse();
-        assertThat(DirectVideoPracticeLoop.looksBroken("This is plain English 텍스트", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("말끝이 ㅋㅋㅋㅋㅋㅋ", null)).isTrue();
-        assertThat(DirectVideoPracticeLoop.looksBroken("123 456", null)).isFalse();
-        assertThat(DirectVideoPracticeLoop.looksBroken("말끝이 길게 남아요.", Locale.KOREAN)).isFalse();
-    }
-
     @Test void fixedMessagesFollowTheReplyLanguage() {
         assertThat(DirectVideoPracticeLoop.brokenRetryNote(Locale.ENGLISH)).startsWith("[Rewrite]\nYour last answer was unrelated text.");
         assertThat(DirectVideoPracticeLoop.emptyRetryNote(Locale.ENGLISH)).startsWith("[Rewrite]\nYour last answer had no words");
@@ -72,14 +45,6 @@ class DirectVideoPracticeLoopTest {
         assertThat(DirectVideoPracticeLoop.brokenRetryNote(Locale.KOREAN)).startsWith("[다시 쓰기]");
     }
 
-    @Test void theActionSentenceIsPickedFromTheWrapUp() {
-        assertThat(DirectVideoPracticeLoop.actionLine(null)).isEmpty();
-        assertThat(DirectVideoPracticeLoop.actionLine(" ")).isEmpty();
-        assertThat(DirectVideoPracticeLoop.actionLine("특히 끝을 봐요. 다음 테이크에서 확인해 봐요.\n상대 눈을 보며 말해 봐도 좋아요."))
-                .isEqualTo("상대 눈을 보며 말해 봐도 좋아요");
-        assertThat(DirectVideoPracticeLoop.actionLine("잘했어요.")).isEmpty();
-    }
-
     @Test void theActorsLanguageComesFromTheirWordsOrExplicitRequests() {
         assertThat(DirectVideoPracticeLoop.actorLanguage(null, "Please answer in English")).isEqualTo(Locale.ENGLISH);
         assertThat(DirectVideoPracticeLoop.actorLanguage(null, "please answer in korean")).isNull();
@@ -89,7 +54,7 @@ class DirectVideoPracticeLoopTest {
         assertThat(DirectVideoPracticeLoop.actorLanguage(english, "")).isEqualTo(Locale.ENGLISH);
         CoachSessionSnapshot dotted = session(null, ".", "그 외", "그 외", "", "질문", "ok");
         assertThat(DirectVideoPracticeLoop.actorLanguage(dotted, null)).isNull();
-        assertThat(DirectVideoPracticeLoop.languageOf("ok fine")).isEqualTo(Locale.ROOT);
+        assertThat(CoachReplyText.languageOf("ok fine")).isEqualTo(Locale.ROOT);
     }
 
     @Test void markersAreStoredOnceUnderTheLoopKey() {
@@ -153,17 +118,17 @@ class DirectVideoPracticeLoopTest {
 
     @Test void theDesignIsKeptFromTheFirstReplyOnly() {
         ObjectNode state = StructuredJson.MAPPER.createObjectNode();
-        DirectVideoPracticeLoop.remember(state, new DirectVideoPracticeLoop.Parsed("버릇: 말끝", "", "첫 말"));
-        DirectVideoPracticeLoop.remember(state, new DirectVideoPracticeLoop.Parsed("버릇: 다른 것", "할 일: 파고들기", "둘째 말"));
+        DirectVideoPracticeLoop.remember(state, new CoachReplyText.Parsed("버릇: 말끝", "", "첫 말"));
+        DirectVideoPracticeLoop.remember(state, new CoachReplyText.Parsed("버릇: 다른 것", "할 일: 파고들기", "둘째 말"));
         assertThat(LenientJson.asText(state.path(DirectVideoPracticeLoop.STATE_KEY).path("design"))).isEqualTo("버릇: 말끝");
         assertThat(state.path(DirectVideoPracticeLoop.STATE_KEY).path("statuses").toString()).isEqualTo("[\"\",\"할 일: 파고들기\"]");
     }
 
     @Test void finishingIsReadFromEitherStatusShape() {
-        assertThat(DirectVideoPracticeLoop.finished(new DirectVideoPracticeLoop.Parsed("", "순간2 · 마무리2 · 응답 6번째", ""))).isTrue();
-        assertThat(DirectVideoPracticeLoop.finished(new DirectVideoPracticeLoop.Parsed("", "할 일: 끝", ""))).isTrue();
-        assertThat(DirectVideoPracticeLoop.finished(new DirectVideoPracticeLoop.Parsed("", "할 일: 파고들기", ""))).isFalse();
-        assertThat(DirectVideoPracticeLoop.finished(new DirectVideoPracticeLoop.Parsed("", "순간1 · 파고들기", ""))).isFalse();
+        assertThat(DirectVideoPracticeLoop.finished(new CoachReplyText.Parsed("", "순간2 · 마무리2 · 응답 6번째", ""))).isTrue();
+        assertThat(DirectVideoPracticeLoop.finished(new CoachReplyText.Parsed("", "할 일: 끝", ""))).isTrue();
+        assertThat(DirectVideoPracticeLoop.finished(new CoachReplyText.Parsed("", "할 일: 파고들기", ""))).isFalse();
+        assertThat(DirectVideoPracticeLoop.finished(new CoachReplyText.Parsed("", "순간1 · 파고들기", ""))).isFalse();
         assertThat(PracticeLoopRouter.action("응답 2번째 · 파고들기")).isEqualTo("파고들기");
         assertThat(PracticeLoopRouter.action("응답 2번째 · 누적 3")).isEmpty();
     }
@@ -218,41 +183,41 @@ class DirectVideoPracticeLoopTest {
 
     @org.junit.jupiter.api.Test void hidesNextTakeLineWhoseClosingBracketIsMissing() {
         String raw = "<다음 테이크>담담하게 말해 봐도 좋아요.</다음 테이크\n\n사실에 짓눌리지 않고 덤덤하게 말해 봐도 좋아요.";
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.parse(raw).message())
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.parse(raw).message())
                 .isEqualTo("사실에 짓눌리지 않고 덤덤하게 말해 봐도 좋아요.");
     }
 
     @org.junit.jupiter.api.Test void findsMetaphorsUnlessTheActorUsedTheWordFirst() {
         var a = org.assertj.core.api.Assertions.class;
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.metaphors("\"과학의 역할이야\"에서 말이 또렷하게 꽂혀요.", ""))
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.metaphors("\"과학의 역할이야\"에서 말이 또렷하게 꽂혀요.", ""))
                 .containsExactly("꽂혀");
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.metaphors("위로가 상대에게 닿지 않고 튕겨 나갈 거예요.", "")).containsExactly("튕겨");
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.metaphors("목소리는 깊게 눌러주는 무게감이 있어요.", "")).containsExactly("무게");
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.metaphors("사실의 무게에 짓눌리지 않고 말해 봐도 좋아요.", "무게를 견디는것도 없어")).isEmpty();
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.metaphors("\"가지 마\"에서 목소리가 커져요. 그때 상대한테 뭘 하려고 했어요?", "")).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.metaphors("위로가 상대에게 닿지 않고 튕겨 나갈 거예요.", "")).containsExactly("튕겨");
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.metaphors("목소리는 깊게 눌러주는 무게감이 있어요.", "")).containsExactly("무게");
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.metaphors("사실의 무게에 짓눌리지 않고 말해 봐도 좋아요.", "무게를 견디는것도 없어")).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.metaphors("\"가지 마\"에서 목소리가 커져요. 그때 상대한테 뭘 하려고 했어요?", "")).isEmpty();
     }
 
     @org.junit.jupiter.api.Test void findsRepeatedFeedbackLines() {
         String before = "\"생활이 진실하게\"에서 들뜬 모습은 또렷해요. 아쉬운 건 \"아빤 꿈을 크게\"부터 상대가 아니라 계속 허공만 보며 말하는 거예요. 다음엔 상대가 내 말을 믿는지 보면서 들려줘 봐도 좋아요.";
         String again = "미안해요, 제가 놓쳤어요.\n\"생활이 진실하게\"에서 들뜬 모습은 또렷해요. 아쉬운 건 \"아빤 꿈을 크게\"부터 상대가 아니라 계속 허공만 보며 말하는 거예요.";
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedLines(again, java.util.List.of(before))).hasSize(2);
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedLines("\"불러줄게\"에서 상대를 챙기는 흐름은 또렷해요. 아쉬운 건 끝에서 혼자 신나게 끝내는 거예요.",
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedLines(again, java.util.List.of(before))).hasSize(2);
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedLines("\"불러줄게\"에서 상대를 챙기는 흐름은 또렷해요. 아쉬운 건 끝에서 혼자 신나게 끝내는 거예요.",
                 java.util.List.of(before))).isEmpty();
     }
 
     @org.junit.jupiter.api.Test void findsARepeatedQuestion() {
         var earlier = java.util.List.of("아, 그럼 그 장면에서 기록관에게 메데이아로서 하려던 건 뭐였어요?");
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedQuestion(
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedQuestion(
                 "아, 그럼 그 장면에서 기록관에게 메데이아로서 하려던 건 뭐였어요?", earlier)).isNotEmpty();
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedQuestion(
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedQuestion(
                 "\"40%는 좀\"과 사과할 때 태도가 비슷해서요.\n선배한테서 결국 뭘 얻어내고 싶었어요?",
                 java.util.List.of("\"죄송합니다\" 할 때도 대사에 집중했어요.\n이 장면에서 선배한테 결국 뭘 얻어내고 싶었어요?"))).isNotEmpty();
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedQuestion(
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedQuestion(
                 "그걸 위해 장면 내내 기록관한테 뭘 해 볼래요?", earlier)).isEmpty();
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedQuestion("질문 없는 말이에요.", earlier)).isEmpty();
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedQuestion("아, 그럼 이 장면에선 스스로에게 무엇을 하려고 했어요?",
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedQuestion("질문 없는 말이에요.", earlier)).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedQuestion("아, 그럼 이 장면에선 스스로에게 무엇을 하려고 했어요?",
                 java.util.List.of("아, 그럼 그 장면에서 인물은 스스로 무엇을 하려고 했어요?"))).isNotEmpty();
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedQuestion("상대가 어떤 표정을 짓길 원했어요?",
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedQuestion("상대가 어떤 표정을 짓길 원했어요?",
                 java.util.List.of("상대가 어떻게 반응하길 바랐어요?"))).isEmpty();
     }
 
@@ -266,7 +231,7 @@ class DirectVideoPracticeLoopTest {
                 "네. 상대의 눈빛이나 표정 중 무엇이 변하는 걸 봐야 내 마음이 전해졌다고 느낄까요?",
                 "상대의 눈빛이 흔들리는 걸 보고 싶어요, 확신에 차길 바라요?",
                 "상대의 눈에 확신이 생기는지 끝까지 살피며 말하는 걸로 봤어요. 맞아요?");
-        org.assertj.core.api.Assertions.assertThat(DirectVideoPracticeLoop.repeatedQuestion(early.replace("\"", ""), earlier))
+        org.assertj.core.api.Assertions.assertThat(CoachReplyText.repeatedQuestion(early.replace("\"", ""), earlier))
                 .isEqualTo("그때 살짝 당황한 상대를 보고 있었나요?");
     }
 
@@ -287,19 +252,6 @@ class DirectVideoPracticeLoopTest {
     @Test void advisorTasksDropTheTrailingHowAbout() {
         assertThat(DirectVideoPrompts.withoutHowAbout("하나씩 따져 봐도 좋을 것 같아요. 어때요?\")")).isEqualTo("하나씩 따져 봐도 좋을 것 같아요.\")");
         assertThat(DirectVideoPrompts.withoutHowAbout(DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.PROPOSE, null))).doesNotContain("어때요?");
-    }
-
-    @Test void unclosedThinkingTagLineIsDropped() {
-        // 2026-10-22 운영: 배우 화면 맨 앞에 "<thought"가 그대로 나갔다(닫는 꺾쇠 없음, 10/14부터 8번).
-        assertThat(DirectVideoPracticeLoop.parse("<thought\n화를 누르니까 더 집중됐군요.\n찍을 때도 그렇게 느꼈어요?").message())
-                .isEqualTo("화를 누르니까 더 집중됐군요.\n찍을 때도 그렇게 느꼈어요?");
-        assertThat(DirectVideoPracticeLoop.parse("  <think \n네. 그럼 장면 내내 뭘 해 볼래요?").message())
-                .isEqualTo("네. 그럼 장면 내내 뭘 해 볼래요?");
-        assertThat(DirectVideoPracticeLoop.parse("<생각\n아, 그럼 뭘 하려고 했어요?").message()).isEqualTo("아, 그럼 뭘 하려고 했어요?");
-        // 대사 속 꺾쇠나 다른 낱말은 건드리지 않는다.
-        assertThat(DirectVideoPracticeLoop.parse("\"<thoughtful>\"이 아니라 \"그만해\"에서요.").message())
-                .isEqualTo("\"<thoughtful>\"이 아니라 \"그만해\"에서요.");
-        assertThat(DirectVideoPracticeLoop.parse("thought 라는 말은 안 써요?").message()).isEqualTo("thought 라는 말은 안 써요?");
     }
 
     @Test void talkNotesUseTheWrapTakeAndNeverSuggestNone() {
