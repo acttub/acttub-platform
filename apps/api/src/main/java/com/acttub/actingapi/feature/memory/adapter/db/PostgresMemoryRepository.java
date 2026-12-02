@@ -30,9 +30,6 @@ import com.acttub.actingapi.platform.json.LenientJson;
 /**
  * 코치가 대화를 시작할 때 읽는 지난 연습의 맥락(지난 대화 발췌, 장면 이력, 해 보기로 한 것). 기억 칸은
  * {@link ActorMemoryStore} 에서 읽는다.
- *
- * <p>옛 기억 표({@code actor_memory_entries})를 읽고 쓰던 메서드는 그 표에 쓰던 옛 기억 갱신 워커·화면 경로와 함께
- * 지웠다(SOMA-1140).
  */
 @Repository
 public class PostgresMemoryRepository implements CoachMemory {

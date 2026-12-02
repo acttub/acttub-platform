@@ -5,8 +5,7 @@ import jakarta.persistence.Converter;
 /**
  * {@code actor_memories.field} 의 값 — 배우 기억의 네 항목 (practice.memory).
  *
- * <p>성별·나이는 여기 없다 — 프로필로 옮겼다(account.profile). 옛 {@link ActorMemoryField} 는 그 둘을 포함한
- * 여섯이고 옛 테이블이 계속 쓴다.
+ * <p>성별·나이는 여기 없다 — 프로필로 옮겼다(account.profile).
  *
  * <p>값 이름은 DB CHECK 값이자 API 값이다. 한쪽만 고치면 {@code ValueCheckCatalogIT} 가 잡는다.
  */

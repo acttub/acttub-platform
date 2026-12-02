@@ -137,15 +137,12 @@ class ActorMemoryRepositoryIT {
     }
 
     @Test
-    @DisplayName("hasMemory: 기억 표에 행이 있으면 참이다 — 옮기지 않은 옛 표의 성별·나이는 세지 않는다(화면에 보이지 않던 기억이다)")
-    void hasMemoryCountsTheMemoryTableOnly() {
-        UUID onlyLegacyGender = member();
+    @DisplayName("hasMemory: 기억 표에 행이 있으면 참이다")
+    void hasMemoryCountsTheMemoryTable() {
         UUID onlyNew = member();
         UUID none = member();
-        legacy(onlyLegacyGender, "gender", "남성", "actor");
         memory(onlyNew, "wants", "원하는 것", "actor", null, now);
 
-        assertThat(store.hasMemory(onlyLegacyGender)).isFalse();
         assertThat(store.hasMemory(onlyNew)).isTrue();
         assertThat(store.hasMemory(none)).isFalse();
         assertThat(store.hasMemory(UUID.randomUUID())).isFalse();
@@ -342,11 +339,6 @@ class ActorMemoryRepositoryIT {
                 INSERT INTO actor_memories(id,user_id,field,value,written_by,scene_root_id,created_at,updated_at)
                 VALUES (?,?,?,?,?,?,?,?)
                 """, UUID.randomUUID(), owner, field, value, writtenBy, sceneRoot, utc(updatedAt), utc(updatedAt));
-    }
-
-    private void legacy(UUID owner, String field, String value, String writtenBy) {
-        jdbc.update("INSERT INTO actor_memory_entries(user_id,field,value,written_by) VALUES (?,?,?,?)",
-                owner, field, value, writtenBy);
     }
 
     /** 그 사람의 행이 가진 칸, 이름 순. */
