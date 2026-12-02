@@ -49,9 +49,9 @@ import tools.jackson.databind.node.ObjectNode;
  * 옛 연습 흐름의 자료가 지금 코드에서 <b>같은 응답</b>으로 보이는지를 기동·HTTP·실제 PostgreSQL 경계에서 검증한다.
  *
  * <p>옛 연습은 운영에서 새 표로 옮겼고(2026-11-27), 그때 새 표에 들어가지 않은 자료(앞선 대화와 그 노트, 새 표에 같은 칸이
- * 없던 옛 기억 칸)가 남았다. 이 시험은 그 모양을 마지막 옛 스키마(V108)에 심고 남은 마이그레이션을 올린 뒤, 배우가 보는
- * 응답과 운영 지표가 기준 파일({@code frozen/legacy-practice-leftovers.json})과 같은지 본다. 기준 파일은 옛 표를 읽던 코드가
- * 떴다(SOMA-1197 첫 커밋).
+ * 없던 옛 기억 칸)가 남았다. 이 시험은 그 모양을 마지막 옛 스키마(V108)에 심고 남은 마이그레이션(옮기는 V109, 옛 표를 지우는
+ * V110)을 올린 뒤, 배우가 보는 응답과 운영 지표가 기준 파일({@code frozen/legacy-practice-leftovers.json})과 같은지 본다. 기준
+ * 파일은 옛 표를 읽던 코드가 떴다(SOMA-1197 첫 커밋).
  *
  * <p>{@code removeRetiredStorage} 가 참이면 코드가 더는 읽지 않는 옛 구조를 이 시험의 DB 에서만 지우고 같은 기준과 견준다
  * (apps/api/CONTRACT.md §5-1). 운영에서 지우는 것은 다음 릴리스의 DROP 마이그레이션이다.
@@ -108,13 +108,8 @@ class LegacyStorageCompatibilityIT {
         if (removeRetiredStorage) {
             // 배포 마이그레이션이 아니다. 이 테스트만의 DB에서 코드 의존이 끊겼음을 반증한다. 여기서 지우는 구조는
             // 코드가 읽고 쓰지 않으며, 다음 릴리스의 DROP 마이그레이션이 운영에서도 지운다(apps/api/CONTRACT.md §5-1).
-            // 옛 연습 흐름의 다섯 표와 옛 기억 표(SOMA-1197). 요약·받아쓰기·옛 작업 장부가 옛 연습을 가리키던 외래 키는
-            // CASCADE 가 함께 뗀다 — 그 표들은 남는다.
+            // 지금은 지울 은퇴 구조가 없다(옛 연습 흐름의 다섯 표와 옛 기억 표는 V110 이 지웠다). 다음 은퇴 대상은 여기에 더한다.
             // 게시판 표 일곱은 은퇴 저장소가 아니다 — SOMA-873 이 코드를 되살려 지우면 부팅이 막힌다.
-            jdbc.execute("""
-                    DROP TABLE practice_reports, coaching_handoffs, coach_turns, coach_sessions, actor_memory_entries,
-                               practice_sessions CASCADE
-                    """);
         }
 
         try (var context = new SpringApplicationBuilder(ActingApiApplication.class).run(

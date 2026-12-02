@@ -237,7 +237,8 @@ final class AccountLifecycleSeed {
                 """, id(who + "/기다리는 정리"), user, secrets.encrypt("[\"" + key(who, "profile/replaced.jpg") + "\"]"),
                 at(Duration.ofDays(1)), at(Duration.ofDays(7)));
 
-        // 옛 연습 흐름(0.1.0 이전)
+        // 옛 연습 흐름(0.1.0 이전)에서 남은 표. 옛 연습은 같은 id 의 회차로 옮겨졌고(대화·리포트·기억 표는 V110 이 지웠다),
+        // 요약·받아쓰기는 그 회차를, 작업 장부는 외래 키 없이 그 id 를 가리킨다.
         UUID finalizedUpload = id(who + "/옛 올리기/확정");
         jdbc.update("""
                 INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at,finalized_at)
@@ -249,9 +250,10 @@ final class AccountLifecycleSeed {
                 """, id(who + "/옛 올리기/미확정"), user, key(who, "uploads/pending.mp4"), at(Duration.ofHours(1)));
         UUID session = id(who + "/옛 연습");
         jdbc.update("""
-                INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,blockage_kind,sub_branch,goal)
-                VALUES (?,?,?,'analyzing','상황','인물','분석','캐릭터 분석','목표')
-                """, session, user, finalizedUpload);
+                INSERT INTO practices(id,user_id,root_id,ordinal,stage,close_reason,experience_version,situation,
+                                      character_context,goal,blockage_kind,sub_branch)
+                VALUES (?,?,?,1,'closed','conversation_closed','legacy','상황','인물','목표','분석','캐릭터 분석')
+                """, session, user, session);
         jdbc.update("INSERT INTO transcripts(id,session_id,ord,text) VALUES (?,?,0,'받아쓴 말')", id(who + "/옛 연습/받아쓰기"), session);
         UUID summary = id(who + "/옛 연습/요약");
         jdbc.update("INSERT INTO summaries(id,session_id,model,raw) VALUES (?,?,'test-model','{}'::jsonb)", summary, session);
@@ -260,15 +262,6 @@ final class AccountLifecycleSeed {
                                       impact_on_intent,intent_impact,severity,severity_reason)
                 VALUES (?,0,'00:01','00:02','표정','무엇','왜','원인','영향','약화','mid','까닭')
                 """, summary);
-        UUID coachSession = id(who + "/옛 연습/코치 대화");
-        jdbc.update("INSERT INTO coach_sessions(id,summary_id,practice_session_id) VALUES (?,?,?)", coachSession, summary, session);
-        jdbc.update("INSERT INTO coach_turns(session_id,turn_index,role,text) VALUES (?,0,'ai','첫 질문')", coachSession);
-        UUID handoff = id(who + "/옛 연습/넘김");
-        jdbc.update("INSERT INTO coaching_handoffs(id,coach_session_id,practice_session_id) VALUES (?,?,?)", handoff, coachSession, session);
-        jdbc.update("""
-                INSERT INTO practice_reports(id,practice_session_id,report_type,report_json,source_handoff_id)
-                VALUES (?,?,'analysis','{}'::jsonb,?)
-                """, id(who + "/옛 연습/리포트"), session, handoff);
         jdbc.update("""
                 INSERT INTO external_operations(id,session_id,user_id,request_id,kind,status,request_fingerprint,
                                                 lease_token,lease_expires_at,monitoring_lease_token)
@@ -279,10 +272,6 @@ final class AccountLifecycleSeed {
                 INSERT INTO external_operations(id,session_id,user_id,request_id,kind,status,request_fingerprint,response_payload)
                 VALUES (?,?,?,?,'report','succeeded',?,'{"ok":true}'::jsonb)
                 """, id(who + "/옛 작업/끝남"), session, user, id(who + "/옛 작업/끝남/요청"), hash(who + "/옛 작업/끝남"));
-        jdbc.update("""
-                INSERT INTO actor_memory_entries(id,user_id,field,value,written_by,source_practice_session_id)
-                VALUES (?,?,'goal','옛 기억','actor',?)
-                """, id(who + "/옛 기억"), user, session);
 
         // 보관함 영상. 1번은 지울 묶음만 쓰고, 2번은 파일이 이미 파기됐고, 3번은 다른 묶음과 챌린지 참여작이 쓴다.
         UUID groupVideo = video(who, user, "1", null);

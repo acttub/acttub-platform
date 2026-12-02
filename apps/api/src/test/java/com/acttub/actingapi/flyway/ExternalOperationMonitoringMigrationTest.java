@@ -21,6 +21,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 class ExternalOperationMonitoringMigrationTest {
 
+    /** 옛 연습 흐름의 표를 지우기(V110) 직전 판. */
+    private static final String BEFORE_DROP = "109";
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void deployedThreeLayerV5AcceptsMonitoringWithoutChangingHistoryOrExistingRows(boolean baselined)
@@ -69,15 +72,30 @@ class ExternalOperationMonitoringMigrationTest {
                 "practice_reports", "external_operations");
         List<String> before = tables.stream().map(table -> originalRow(jdbc, table)).toList();
 
-        var result = flywayFor(url).migrate();
+        // 옛 연습 흐름의 표는 V110 이 지운다. 그 앞까지 올려 옛 행이 그대로인지 본다.
+        var result = Flyway.configure().configuration(flywayFor(url).getConfiguration()).target(BEFORE_DROP).load().migrate();
 
-        assertThat(result.migrationsExecuted).isEqualTo(committedCount() - 5);
+        assertThat(result.migrationsExecuted).isEqualTo(Integer.parseInt(BEFORE_DROP) - 5);
         assertThat(result.migrations.getFirst().version).isEqualTo("6");
         assertThat(jdbc.queryForList(
                 "SELECT version || '|' || type || '|' || coalesce(checksum::text, 'null') "
                         + "FROM flyway_schema_history WHERE version::int <= 5 ORDER BY installed_rank", String.class))
                 .containsExactlyElementsOf(history);
         assertThat(tables.stream().map(table -> originalRow(jdbc, table)).toList()).containsExactlyElementsOf(before);
+        // 운영이 2026-11-27 에 한 옛 연습 옮기기의 모양 — 회차와 가장 최근 대화가 같은 id 로 새 표에 있다. V110 은 이것이 없으면
+        // 지우지 않고 멈춘다.
+        jdbc.update("""
+                INSERT INTO practices(id,user_id,root_id,ordinal,stage,close_reason,experience_version,situation,
+                                      character_context,goal,blockage_kind,sub_branch,created_at,updated_at)
+                SELECT id,user_id,id,1,'closed','conversation_closed',experience_version,situation,character_context,goal,
+                       blockage_kind,sub_branch,created_at,updated_at
+                FROM practice_sessions
+                """);
+        jdbc.update("""
+                INSERT INTO coach_conversations(id,practice_id,start_request_id,status,close_reason,created_at,updated_at)
+                SELECT id,practice_session_id,id,status,'user_ended',created_at,updated_at FROM coach_sessions
+                """);
+        assertThat(flywayFor(url).migrate().migrationsExecuted).isEqualTo(committedCount() - Integer.parseInt(BEFORE_DROP));
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM external_operations WHERE id=?
                     AND last_failure_classification IS NULL AND waiting_since IS NULL

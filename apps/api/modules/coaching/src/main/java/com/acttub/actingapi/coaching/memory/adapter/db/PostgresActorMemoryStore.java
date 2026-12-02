@@ -50,8 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
  * (practices·coach_*·analyses·video_transcripts·users·ai_jobs)를 함께 보거나 쓰는 문장은 native 로 남았다(apps/api/CONTRACT.md
  * §5-9, {@code native-sql-files.txt} 의 남김 줄).
  *
- * <p>0.1.0 전의 옛 기억 네 칸은 V109 가 새 표에 장면 없는 행으로 옮겼다. 옛 표({@code actor_memory_entries})는 더 읽지
- * 않는다. <b>이관의 주인 바꾸기도 여기 있다</b>.
+ * <p>0.1.0 전의 옛 기억 네 칸은 V109 가 장면 없는 행으로 옮겼다. <b>이관의 주인 바꾸기도 여기 있다</b>.
  *
  * <p>기억 세대는 {@code users} 행에 있다. 삭제와 이관 선택이 올리고, 갱신 작업은 예약 시점의 세대를 들고
  * 있다가 완료 때 다르면 아무것도 쓰지 않는다(practice.memory 「규칙·제약」).

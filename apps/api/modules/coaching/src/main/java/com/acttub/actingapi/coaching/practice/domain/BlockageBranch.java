@@ -10,7 +10,7 @@ import java.util.Set;
  * <p>목록과 조합이 두 곳에 흩어져 있었다 — 컨트롤러가 개별 값의 허용 여부를, 빈 검증
  * 애노테이션이 둘의 조합을 각각 들고 있었다. 같은 규칙이므로 한 곳에 모은다.
  *
- * <p>조합은 {@code ck_practice_sessions_blockage_branch} CHECK 제약과 같은 내용이다. DB 가 거부할
+ * <p>조합은 {@code ck_practices_blockage_branch} CHECK 제약과 같은 내용이다. DB 가 거부할
  * 값을 애플리케이션이 먼저 걸러 422 로 답한다.
  */
 public final class BlockageBranch {

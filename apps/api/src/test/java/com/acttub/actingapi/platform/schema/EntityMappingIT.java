@@ -114,13 +114,10 @@ class EntityMappingIT {
     EntityManager entityManager;
 
     /**
-     * 매핑을 은퇴시키고 DB 에는 남긴 테이블 (apps/api/CONTRACT.md §5-1). 옛 연습 흐름의 다섯과 옛 기억 표, 예약
-     * 장부({@code upload_intents})다. 옛 연습 다섯과 옛 기억 표는 코드가 더 읽지 않고(V109 가 남은 자료를 옮겼다) 다음
-     * 릴리스에서 지운다. 예약 장부는 보관함 저장소가 native SQL 로만 읽고 쓴다.
+     * 매핑을 은퇴시키고 DB 에는 남긴 테이블 (apps/api/CONTRACT.md §5-1). 예약 장부({@code upload_intents})는 보관함 저장소가
+     * native SQL 로만 읽고 쓴다.
      */
-    private static final Set<String> RETIRED_TABLES = Set.of(
-            "practice_sessions", "coach_sessions", "coach_turns", "coaching_handoffs",
-            "practice_reports", "actor_memory_entries", "upload_intents");
+    private static final Set<String> RETIRED_TABLES = Set.of("upload_intents");
 
     /**
      * 테이블이 먼저 서고 코드가 뒤에 서는 것들 (SOMA-546 연습 0.1.0, V14). 스키마는 넓히기로 한 번에 들어가고
@@ -293,7 +290,7 @@ class EntityMappingIT {
     void allActiveAppGeneratedIdsUsePersistOnSave() {
         RecordingInspector.STATEMENTS.clear();
         UUID userId=UUID.randomUUID(), documentId=UUID.randomUUID();
-        UUID uploadId=UUID.randomUUID(), practiceId=UUID.randomUUID(), summaryId=UUID.randomUUID();
+        UUID practiceId=UUID.randomUUID(), summaryId=UUID.randomUUID();
         var object=JsonNodeFactory.instance.objectNode().put("k","v");
         var array=JsonNodeFactory.instance.arrayNode().add("v");
 
@@ -304,11 +301,9 @@ class EntityMappingIT {
         save(ConsentDocumentEntity.class,new ConsentDocumentEntity(documentId,ConsentType.TERMS,"v-"+userId,"t","b",true));
         save(UserConsentEntity.class,new UserConsentEntity(UUID.randomUUID(),userId,documentId,ConsentAction.GRANTED,java.time.Instant.now()));
         save(ActorMemoryEntity.class,new ActorMemoryEntity(UUID.randomUUID(),userId,"wants","원하는 것","actor"));
-        save(PracticeEntity.class,new PracticeEntity(UUID.randomUUID(),userId,"conversing","three_layers_v1","분석","캐릭터 분석",
+        save(PracticeEntity.class,new PracticeEntity(practiceId,userId,"conversing","three_layers_v1","분석","캐릭터 분석",
                 java.time.Instant.now()));
         entityManager.flush();
-        jdbc.update("INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at) VALUES (?,?,'pending','s3',?,'video/mp4',1,now())",uploadId,userId,"key-"+userId);
-        insertLegacyPractice(practiceId,userId,uploadId);
         save(TranscriptEntity.class,new TranscriptEntity(UUID.randomUUID(),practiceId,0,"text"));
         save(SummaryEntity.class,new SummaryEntity(summaryId,practiceId,"model",object,array,array));
         entityManager.flush();
@@ -435,12 +430,12 @@ class EntityMappingIT {
     @Transactional
     @DisplayName("JsonNode는 객체·배열·SQL NULL·JSON null을 실제 jsonb 왕복에서 구분한다")
     void jsonbPreservesFourCases() {
-        UUID user=UUID.randomUUID(),sqlNullUpload=UUID.randomUUID(),jsonNullUpload=UUID.randomUUID();
+        UUID user=UUID.randomUUID();
         UUID sqlNullPractice=UUID.randomUUID(),jsonNullPractice=UUID.randomUUID();
-        entityManager.persist(new UserEntity(user,"json-"+user+"@example.test",UserStatus.ACTIVE)); entityManager.flush();
-        jdbc.update("INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at) VALUES (?,?, 'pending','s3',?,'video/mp4',1,now()), (?,?, 'pending','s3',?,'video/mp4',1,now())",sqlNullUpload,user,"json-sql-null-"+user,jsonNullUpload,user,"json-null-"+user);
-        insertLegacyPractice(sqlNullPractice,user,sqlNullUpload);
-        insertLegacyPractice(jsonNullPractice,user,jsonNullUpload);
+        entityManager.persist(new UserEntity(user,"json-"+user+"@example.test",UserStatus.ACTIVE));
+        entityManager.persist(new PracticeEntity(jsonNullPractice,user,"conversing","legacy","분석","캐릭터 분석",
+                java.time.Instant.now()));
+        entityManager.flush();
         UUID sqlNull=UUID.randomUUID(),jsonNull=UUID.randomUUID();
         ExternalOperationEntity first = new ExternalOperationEntity(sqlNull, sqlNullPractice, user,
                 UUID.randomUUID(), OperationKind.ANALYZE, OperationStatus.PENDING, "a".repeat(64));
@@ -468,15 +463,6 @@ class EntityMappingIT {
                 .isEqualTo(JsonNodeFactory.instance.objectNode().put("scene_summary", "장면"));
         assertThat(entityManager.find(SummaryEntity.class, summaryId).getObservationsJson())
                 .isEqualTo(JsonNodeFactory.instance.arrayNode().add("관찰"));
-    }
-
-    /** 옛 연습은 매핑이 없다 — 그 행에 매달리는 활성 엔티티를 위해 SQL 로 심는다. */
-    private void insertLegacyPractice(UUID id, UUID userId, UUID uploadId) {
-        jdbc.update("""
-                INSERT INTO practice_sessions (id,user_id,upload_intent_id,status,situation,character_context,goal,
-                    blockage_kind,sub_branch)
-                VALUES (?,?,?,'analyzing','s','c','g','분석','캐릭터 분석')
-                """, id, userId, uploadId);
     }
 
     private <T> T save(Class<T> type,T entity){

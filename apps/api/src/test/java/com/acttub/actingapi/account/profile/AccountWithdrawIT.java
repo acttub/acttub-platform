@@ -142,7 +142,7 @@ class AccountWithdrawIT {
                 member.id());
         jdbc.update("INSERT INTO push_tokens(user_id,token,platform) VALUES (?,'ExponentPushToken[w]','ios')",
                 member.id());
-        jdbc.update("INSERT INTO actor_memory_entries(id,user_id,field,value,written_by) VALUES (?,?,'goal','입시 합격','actor')",
+        jdbc.update("INSERT INTO actor_memories(id,user_id,field,value,written_by) VALUES (?,?,'goal','입시 합격','actor')",
                 UUID.randomUUID(), member.id());
         jdbc.update("INSERT INTO portfolios(user_id,intro,share_enabled,share_slug) VALUES (?,'소개',true,'slug-1')",
                 member.id());
@@ -190,7 +190,7 @@ class AccountWithdrawIT {
         assertThat(count("portfolios")).isZero();
         assertThat(count("portfolio_credits")).isZero();
         assertThat(count("portfolio_photos")).isZero();
-        assertThat(count("actor_memory_entries")).as("배우 기억은 사람과 끊겨 남는다").isEqualTo(1);
+        assertThat(count("actor_memories")).as("배우 기억은 사람과 끊겨 남는다").isEqualTo(1);
 
         // 탈퇴한 사람의 프로필 속성: 이름·사진·소개는 없고 성별·연령대·방향·경력·목표만 남아 있다.
         Map<String, Object> profile = jdbc.queryForMap("SELECT * FROM user_profiles WHERE user_id=?", member.id());
@@ -270,8 +270,8 @@ class AccountWithdrawIT {
                 .andReturn().getResponse();
         assertThat(list.getStatus()).isEqualTo(200);
         assertThat(mapper.readTree(list.getContentAsString()).path("groups")).isEmpty();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM practice_sessions WHERE user_id=?", Integer.class, old.id()))
-                .as("옛 연습은 옛 계정에 끊겨 남는다").isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM practices WHERE user_id=?", Integer.class, old.id()))
+                .as("연습은 옛 계정에 끊겨 남는다").isEqualTo(1);
     }
 
     @Test
@@ -481,7 +481,7 @@ class AccountWithdrawIT {
         assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id=?", String.class, guest))
                 .isEqualTo("deactivated");
         assertThat(storage.objects).doesNotContainKey("videos/guest.mp4");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM practice_sessions WHERE user_id=?", Integer.class, guest))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM practices WHERE user_id=?", Integer.class, guest))
                 .as("연습 행은 남는다").isEqualTo(1);
     }
 
@@ -696,7 +696,7 @@ class AccountWithdrawIT {
         return id;
     }
 
-    /** 영상을 올려 만든 연습 하나. 객체는 가짜 저장소에 둔다. */
+    /** 옛 올리기로 만든 연습 하나(올리기 장부에만 영상 열쇠가 있다). 객체는 가짜 저장소에 둔다. */
     private UUID practiceWithVideo(UUID userId, String objectKey, String status) {
         UUID upload = UUID.randomUUID();
         UUID session = UUID.randomUUID();
@@ -704,10 +704,13 @@ class AccountWithdrawIT {
                 INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at,finalized_at)
                 VALUES (?,?,'finalized','s3',?,'video/mp4',100,now() + interval '1 hour',now())
                 """, upload, userId, objectKey);
+        boolean analyzing = "analyzing".equals(status);
         jdbc.update("""
-                INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,blockage_kind,sub_branch,goal)
-                VALUES (?,?,?,?,'상황','인물','분석','캐릭터 분석','목표')
-                """, session, userId, upload, status);
+                INSERT INTO practices(id,user_id,root_id,ordinal,stage,close_reason,experience_version,situation,
+                                      character_context,goal,blockage_kind,sub_branch)
+                VALUES (?,?,?,1,?,?,'legacy','상황','인물','목표','분석','캐릭터 분석')
+                """, session, userId, session, analyzing ? "analyzing" : "closed",
+                analyzing ? null : "conversation_closed");
         storage.put(objectKey);
         return session;
     }

@@ -6,9 +6,8 @@ import java.util.UUID;
 /**
  * 0.1.0 배우 기억의 저장소 — {@code actor_memories} 와 {@code users.memory_epoch} (practice.memory, ADR-017).
  *
- * <p>옛 표({@code actor_memory_entries}, 여섯 칸)가 아니라 0.1.0 표를 본다. 배우 쪽 경로만 여기를
- * 지나고, 워커가 쓰는 길은 {@link ActorMemoryUpdates} 다 — 지나는 규칙이 다르다(배우 것을 덮지 않는다,
- * 예약한 세대와 다르면 아무것도 쓰지 않는다).
+ * <p>배우 쪽 경로만 여기를 지나고, 워커가 쓰는 길은 {@link ActorMemoryUpdates} 다 — 지나는 규칙이 다르다(배우 것을
+ * 덮지 않는다, 예약한 세대와 다르면 아무것도 쓰지 않는다).
  *
  * <p><b>기억 세대(memory_epoch)가 늦은 갱신을 막는다.</b> 삭제와 이관 선택이 세대를 올리고, 갱신 작업은 예약
  * 시점의 세대를 들고 있다가 완료 때 다르면 반영하지 않는다 — 지운 기억이 되살아나거나 버린 쪽의 작업이 덮지

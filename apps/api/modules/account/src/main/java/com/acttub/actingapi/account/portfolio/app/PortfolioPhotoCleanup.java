@@ -13,7 +13,7 @@ import java.util.UUID;
  * 7일 동안 다시 시도하고 실패마다 보고한다(apps/api/CONTRACT.md §6-8).
  *
  * <p>선언은 쓰는 쪽(여기)에 있고 구현은 장부의 주인인 배관({@code operation})이 한다 (ADR-017). 간선은
- * {@code platform.operation → portfolio.app} 한 방향이다.
+ * {@code operation → portfolio.app} 한 방향이다.
  */
 public interface PortfolioPhotoCleanup {
 

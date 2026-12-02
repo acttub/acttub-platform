@@ -5,8 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
+import com.acttub.actingapi.support.ProductionClasses;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -100,9 +99,7 @@ class ClientAddressTest {
                 .orShould().callMethod(HttpServletRequest.class, "getRemoteAddr")
                 .because("방문자 주소는 platform/security/ClientAddress 하나가 구한다")
                 .allowEmptyShould(false)
-                .check(new ClassFileImporter()
-                        .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                        .importPackages("com.acttub.actingapi"));
+                .check(ProductionClasses.get());
     }
 
     private static HttpServletRequest request(String peer, String... forwardedFor) {

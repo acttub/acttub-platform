@@ -117,7 +117,7 @@ class AccountHousekeepingIT {
         assertThat(storage.objects).doesNotContainKey("videos/idle.mp4");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM user_identities WHERE user_id=?", Integer.class, idle))
                 .as("게스트 신원은 해시 없이 행째 지운다").isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM practice_sessions WHERE user_id=?", Integer.class, idle))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM practices WHERE user_id=?", Integer.class, idle))
                 .as("연습 행은 사람과 끊겨 남는다").isEqualTo(1);
         assertThat(status(recentlyBack)).as("사흘 전에 토큰을 갱신한 게스트").isEqualTo("active");
         assertThat(status(young)).isEqualTo("active");
@@ -195,7 +195,7 @@ class AccountHousekeepingIT {
                 .isZero();
         assertThat(storage.objects).doesNotContainKey("videos/kept-three-years.mp4");
         assertThat(status(longGone)).as("users 행은 남는다").isEqualTo("deactivated");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM practice_sessions WHERE user_id=?", Integer.class, longGone))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM practices WHERE user_id=?", Integer.class, longGone))
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM user_identities WHERE user_id=?", Integer.class, stillKept))
                 .isEqualTo(1);
@@ -297,10 +297,12 @@ class AccountHousekeepingIT {
                 INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,created_at,expires_at,finalized_at)
                 VALUES (?,?,'finalized','s3',?,'video/mp4',100,?,?,?)
                 """, upload, owner, objectKey, at(createdAt), at(createdAt.plusSeconds(3600)), at(createdAt));
+        UUID practice = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,blockage_kind,sub_branch,goal,created_at)
-                VALUES (?,?,?,'analyzed','상황','인물','분석','캐릭터 분석','목표',?)
-                """, UUID.randomUUID(), owner, upload, at(createdAt));
+                INSERT INTO practices(id,user_id,root_id,ordinal,stage,close_reason,experience_version,situation,
+                                      character_context,goal,blockage_kind,sub_branch,created_at,updated_at)
+                VALUES (?,?,?,1,'closed','conversation_closed','legacy','상황','인물','목표','분석','캐릭터 분석',?,?)
+                """, practice, owner, practice, at(createdAt), at(createdAt));
         storage.objects.put(objectKey, 100L);
     }
 

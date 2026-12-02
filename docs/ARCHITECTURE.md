@@ -112,10 +112,10 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 | `account/portfolio` | `portfolios`, `portfolio_credits`, `portfolio_photos` |
 | `notification/push` | `push_tokens`, `push_opens`, `practice_reminder_sends` |
 | `library/video` | `videos`, `video_transcripts`, `upload_intents` |
-| `coaching/practice` | `practices`, `practice_sessions`, `coach_sessions`, `coach_turns`, `coaching_handoffs`, `practice_reports`, `practice_deletion_marks`, `deleted_practice_videos`, `practice_migration_entries`, `coaching_rewards` |
+| `coaching/practice` | `practices`, `practice_deletion_marks`, `deleted_practice_videos`, `practice_migration_entries`, `coaching_rewards` |
 | `coaching/analysis` | `analyses`, `summaries`, `transcripts`, `anomalies` |
 | `coaching/coach` | `coach_conversations`, `coach_messages`, `coach_notes`, `note_ratings`, `actor_journals` |
-| `coaching/memory` | `actor_memories`, `actor_memory_entries` |
+| `coaching/memory` | `actor_memories` |
 | `coaching/feedback` | `practice_feedback` |
 | `reading/reading` | `scripts`, `script_lines`, `script_characters`, `script_imports`, `script_uploads`, `script_cocreations`, `reading_sessions`, `reading_recordings`, `reading_session_ratings`, `reading_recording_retranscripts`, `reading_pronunciation_reports`, `reading_voice_cache`, `reading_voice_usage`, `reading_examples`, `line_memorization` |
 | `community/challenge` | `challenges`, `challenge_entries`, `entry_likes`, `entry_comments`, `entry_reports`, `entry_saves`, `entry_ai_reports`, `entry_view_events`, `entry_ranking_snapshots`, `notifications`, `notification_pushes`, `user_blocks` |

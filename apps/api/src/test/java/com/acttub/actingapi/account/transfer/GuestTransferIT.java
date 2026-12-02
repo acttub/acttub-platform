@@ -821,10 +821,7 @@ class GuestTransferIT {
                 .isEqualTo(mapper.readTree("{\"detail\":\"transfer_code_not_found\"}"));
     }
 
-    /**
-     * 옮긴 옛 연습 — 같은 id 의 회차와 그 영상·올리기. 옛 작업 장부의 외래 키가 아직 옛 연습 행을 가리켜 그 행도 둔다(옛 표를
-     * 지우는 마이그레이션이 그 외래 키를 뗀다). 이관은 회차의 주인을 바꾸고 옛 행은 보지 않는다.
-     */
+    /** 옮긴 옛 연습 — 같은 id 의 회차와 그 영상·올리기. */
     private UUID practice(UUID owner) {
         UUID upload = UUID.randomUUID();
         UUID video = UUID.randomUUID();
@@ -838,10 +835,6 @@ class GuestTransferIT {
                                            finalized_at,video_id)
                 VALUES (?,?,'finalized','s3',?,'video/mp4',100,now() + interval '1 hour',now(),?)
                 """, upload, owner, "videos/" + upload + ".mp4", video);
-        jdbc.update("""
-                INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,blockage_kind,sub_branch,goal)
-                VALUES (?,?,?,'analyzed','상황','인물','분석','캐릭터 분석','목표')
-                """, session, owner, upload);
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,close_reason,experience_version,
                                       situation,character_context,goal,blockage_kind,sub_branch)

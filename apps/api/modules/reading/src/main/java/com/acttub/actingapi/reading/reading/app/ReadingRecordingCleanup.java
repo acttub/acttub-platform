@@ -13,7 +13,7 @@ import java.util.UUID;
  * 않는다(specs/reading 「리딩 자료의 이관·삭제·탈퇴」).
  *
  * <p>선언은 쓰는 쪽(여기)에 있고 구현은 장부의 주인인 배관({@code operation})이 한다 (ADR-017,
- * {@code portfolio/app/PortfolioPhotoCleanup} 과 같은 형태). 간선은 {@code platform.operation → reading.app} 한 방향이다.
+ * {@code portfolio/app/PortfolioPhotoCleanup} 과 같은 형태). 간선은 {@code operation → reading.app} 한 방향이다.
  */
 public interface ReadingRecordingCleanup {
 

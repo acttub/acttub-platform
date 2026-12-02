@@ -620,22 +620,11 @@ class OperationStoreIT {
     }
 
     private UUID operation(UUID userId, String kind, String status, Instant createdAt) {
-        UUID upload = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at)
-                VALUES (?,?,'finalized','s3',?,'video/mp4',1,now())
-                """, upload, userId, "uploads/" + upload + ".mp4");
-        UUID session = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,blockage_kind,
-                                              sub_branch,goal)
-                VALUES (?,?,?,'analyzing','상황','인물','분석','캐릭터 분석','목표')
-                """, session, userId, upload);
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO external_operations(id,session_id,user_id,request_id,kind,status,request_fingerprint,created_at)
                 VALUES (?,?,?,?,?,?,?,?)
-                """, id, session, userId, UUID.randomUUID(), kind, status, "a".repeat(64), timestamp(createdAt));
+                """, id, UUID.randomUUID(), userId, UUID.randomUUID(), kind, status, "a".repeat(64), timestamp(createdAt));
         return id;
     }
 
