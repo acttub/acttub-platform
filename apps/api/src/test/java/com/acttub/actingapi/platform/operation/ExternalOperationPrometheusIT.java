@@ -22,7 +22,7 @@ class ExternalOperationPrometheusIT {
         try (var app = new SpringApplicationBuilder(ActingApiApplication.class)
                 .properties("DATABASE_URL=" + url, "JWT_SECRET=test-secret")
                 .run("--server.port=0", "--management.server.port=0", "--MONITORING_TOKEN=operation-test",
-                        "--ANALYSIS_WORKER_ENABLED=false")) {
+                        "--ANALYSIS_WORKER_ENABLED=false", "--EXTERNAL_OPERATION_SNAPSHOT_MS=25")) {
             int port = app.getEnvironment().getRequiredProperty("local.management.port", Integer.class);
             try (HttpClient client = HttpClient.newHttpClient()) {
                 var response = client.send(HttpRequest.newBuilder(
@@ -53,9 +53,8 @@ class ExternalOperationPrometheusIT {
                 };
                 await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(snapshotTime.call()).isPositive());
                 double first = snapshotTime.call();
-                // Internal DB refresh has a five-second delay plus a two-second query budget.
-                // It is independent of the external Prometheus scrape interval (30 seconds).
-                await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(snapshotTime.call()).isGreaterThan(first));
+                // 표본은 수집 요청과 따로 자기 주기로 다시 읽힌다. 테스트는 주기를 운영 기본값(5초) 대신 25ms 로 두어 다음 갱신을 곧 본다.
+                await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(snapshotTime.call()).isGreaterThan(first));
             }
         }
     }
