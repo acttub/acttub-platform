@@ -3,7 +3,7 @@ package com.acttub.actingapi.feature.poster.adapter.storage;
 import java.util.Optional;
 
 import com.acttub.actingapi.feature.poster.app.PosterImages;
-import com.acttub.actingapi.integration.storage.NoCredentialsError;
+import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;

@@ -13,7 +13,7 @@ public interface RecordingStorage {
     /**
      * 스토리지가 설정돼 있지 않으면 즉시 던진다.
      *
-     * @throws com.acttub.actingapi.integration.storage.NoCredentialsError 설정돼 있지 않을 때
+     * @throws com.acttub.actingapi.platform.web.NoCredentialsError 설정돼 있지 않을 때
      */
     void requireConfigured();
 

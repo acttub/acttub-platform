@@ -1,4 +1,4 @@
-package com.acttub.actingapi.platform.config;
+package com.acttub.actingapi.openapi;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;

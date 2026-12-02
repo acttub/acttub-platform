@@ -8,7 +8,7 @@ import java.nio.file.Path;
  */
 public interface ScriptFileStorage {
 
-    /** @throws com.acttub.actingapi.integration.storage.NoCredentialsError 설정돼 있지 않을 때(503) */
+    /** @throws com.acttub.actingapi.platform.web.NoCredentialsError 설정돼 있지 않을 때(503) */
     void requireConfigured();
 
     String presignUpload(String objectKey, String contentType, long byteSize, int expiresInSeconds);

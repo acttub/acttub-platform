@@ -1,4 +1,4 @@
-package com.acttub.actingapi.platform.config;
+package com.acttub.actingapi.openapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

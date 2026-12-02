@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 import com.acttub.actingapi.feature.reading.app.ScriptFileStorage;
-import com.acttub.actingapi.integration.storage.NoCredentialsError;
+import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
 import org.springframework.stereotype.Component;
