@@ -427,7 +427,7 @@ public final class PurposeLoop {
                 var turn = turns.get(i);
                 if ("actor".equals(turn.role()) && turn.text() != null && CoachReplyText.compact(turn.text()).contains(CoachReplyText.compact(quote[1]))) at = i;
             }
-            for (int i = turns.size() - 1; i >= 0 && at < 0; i--) if ("ai".equals(turns.get(i).role())) at = i;
+            for (int i = turns.size() - 1; i >= 0 && at < 0; i--) if (turns.get(i).byCoach()) at = i;
             quotes.addObject().put("quote", quote[0]).put("kind", "actor")
                     .put("source_ref", CoachTurns.turnId(session, Math.max(at, 0)));
         }

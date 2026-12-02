@@ -467,14 +467,14 @@ public class ConversationService {
         return java.util.stream.IntStream.range(0, stored.size())
                 .mapToObj(index -> new ConversationRepository.Turn(
                         index,
-                        "ai".equals(stored.get(index).role()) ? "coach" : stored.get(index).role(),
+                        stored.get(index).byCoach() ? "coach" : stored.get(index).role(),
                         stored.get(index).text(),
                         null))
                 .toList();
     }
 
     private static int coachReplies(CoachSessionSnapshot session) {
-        return (int) session.turns().stream().filter(turn -> "ai".equals(turn.role())).count();
+        return (int) session.turns().stream().filter(turn -> turn.byCoach()).count();
     }
 
     /**

@@ -109,7 +109,7 @@ public class LineNoteWriter implements AutoCloseable {
         List<String> lines = state == null ? List.of() : ContinuedTake.linesFromState(state.toString());
         StringBuilder conversation = new StringBuilder();
         for (CoachTurnSnapshot turn : session.turns()) {
-            conversation.append("ai".equals(turn.role()) ? "코치: " : "배우: ").append(turn.text()).append('\n');
+            conversation.append(turn.byCoach() ? "코치: " : "배우: ").append(turn.text()).append('\n');
         }
         return template
                 .replace("{{title}}", note.title() == null ? "" : note.title())

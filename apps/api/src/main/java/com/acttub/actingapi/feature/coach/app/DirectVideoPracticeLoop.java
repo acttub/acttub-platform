@@ -89,7 +89,7 @@ final class DirectVideoPracticeLoop {
         if (actorText != null) candidates.add(actorText);
         if (session != null) {
             List<CoachTurnSnapshot> turns = session.turns();
-            for (int i = turns.size() - 1; i >= 0; i--) if (!"ai".equals(turns.get(i).role())) candidates.add(turns.get(i).text());
+            for (int i = turns.size() - 1; i >= 0; i--) if (!turns.get(i).byCoach()) candidates.add(turns.get(i).text());
         }
         for (String text : candidates) {
             if (text == null || text.isBlank() || com.acttub.actingapi.feature.coach.domain.ClosingIntent.isClosing(text)) continue;
@@ -112,7 +112,7 @@ final class DirectVideoPracticeLoop {
         if (actorText != null) candidates.add(actorText);
         if (session != null) {
             List<CoachTurnSnapshot> turns = session.turns();
-            for (int i = turns.size() - 1; i >= 0; i--) if (!"ai".equals(turns.get(i).role())) candidates.add(turns.get(i).text());
+            for (int i = turns.size() - 1; i >= 0; i--) if (!turns.get(i).byCoach()) candidates.add(turns.get(i).text());
             candidates.add(String.join(" ", java.util.stream.Stream.of(session.situation(), session.characterContext(),
                     session.goal(), session.blockageDetail()).filter(v -> v != null && !blank(v)).toList()));
         }
@@ -238,7 +238,7 @@ final class DirectVideoPracticeLoop {
         var history = new ArrayList<DirectVideoModel.Message>();
         int coachIndex = 0;
         for (CoachTurnSnapshot turn : turns) {
-            if (!"ai".equals(turn.role())) {
+            if (!turn.byCoach()) {
                 history.add(new DirectVideoModel.Message("user", turn.text()));
                 continue;
             }
@@ -399,7 +399,7 @@ final class DirectVideoPracticeLoop {
         int coachIndex = 0;
         for (int i = 0; i < turns.size(); i++) {
             CoachTurnSnapshot turn = turns.get(i);
-            if ("ai".equals(turn.role())) {
+            if (turn.byCoach()) {
                 lastAction = PracticeLoopRouter.action(LenientJson.asText(statuses.path(coachIndex++), ""));
                 continue;
             }

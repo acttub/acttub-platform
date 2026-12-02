@@ -304,7 +304,7 @@ public final class DirectVideoCoach {
 
         /** 배우가 이 대화에서 쓴 말(지난 답들과 이번 말). 따옴표 대사와 비유가 배우 말인지 견줄 때 쓴다. */
         String actorWords() {
-            return session.turns().stream().filter(turn -> !"ai".equals(turn.role())).map(turn -> turn.text())
+            return session.turns().stream().filter(turn -> !turn.byCoach()).map(turn -> turn.text())
                     .collect(java.util.stream.Collectors.joining("\n")) + "\n" + (actorText == null ? "" : actorText);
         }
 
@@ -341,7 +341,7 @@ public final class DirectVideoCoach {
         // 무료 상한(SOMA-1131)이 걸리면 그 상한을 채우는 응답에서 닫는다(배우 답 7번 = 코치 응답 8번째).
         int freeCap = session.turns().isEmpty() || actorText == null ? 0 : CoachFreeReplies.coachReplyCap(freeReplies, session.userId());
         ReplyBudget budget = ReplyBudget.threeLayers(freeCap);
-        boolean turnBudget = budget.closesAfter((int) session.turns().stream().filter(t -> "ai".equals(t.role())).count());
+        boolean turnBudget = budget.closesAfter((int) session.turns().stream().filter(t -> t.byCoach()).count());
         // 둘째 응답부터: 배우의 말을 따로 분류하고 할 일·횟수·피할 것을 코드가 정한다(PracticeLoopRouter).
         Branch branch = loop && purpose == null && !session.turns().isEmpty() && actorText != null
                 ? branch(session, actorText, operationId, coaching, alreadyArm, evidence, budget) : null;
@@ -578,7 +578,7 @@ public final class DirectVideoCoach {
         var history = new ArrayList<DirectVideoModel.Message>();
         if (!loop) {
             session.turns().forEach(turn -> history.add(new DirectVideoModel.Message(
-                    "ai".equals(turn.role()) ? "model" : "user", turn.text())));
+                    turn.byCoach() ? "model" : "user", turn.text())));
             if (actorText != null) history.add(new DirectVideoModel.Message("user", actorText));
         }
         ObjectNode state = nextState(session);
@@ -954,7 +954,7 @@ public final class DirectVideoCoach {
         int polished = 0;
         if (loop && !cut) {
             String actorWords = plan.actorWords();
-            java.util.List<String> earlier = session.turns().stream().filter(t -> "ai".equals(t.role())).map(t -> t.text()).toList();
+            java.util.List<String> earlier = session.turns().stream().filter(t -> t.byCoach()).map(t -> t.text()).toList();
             java.util.List<String> figures = CoachReplyText.metaphors(shown, actorWords);
             String repeated = CoachReplyText.repeatedQuestion(shown, earlier);
             java.util.List<String> said = CoachReplyText.repeatedLines(shown, earlier);
@@ -989,7 +989,7 @@ public final class DirectVideoCoach {
         // 대화가 이 말로 닫히므로 질문 문장도 뗀다 — 2026-11-24 dev: 질문하지 말라는 지시에도 「…마음인가요?」를 남겼다.
         if (branch != null && !streaming && branch.before().freeLast()) {
             shown = CoachReplyText.withoutRepeatedAgreement(shown,
-                    session.turns().stream().filter(t -> "ai".equals(t.role())).map(t -> t.text()).toList());
+                    session.turns().stream().filter(t -> t.byCoach()).map(t -> t.text()).toList());
             shown = CoachReplyText.withoutQuestions(shown);
         }
         return new Shown(parsed, purposeOut, purposeTake, shown, cut, timeStripped, polished, shortened);
@@ -1437,7 +1437,7 @@ public final class DirectVideoCoach {
     private PurposeRouter.Turn purposeTurn(CoachSessionSnapshot session, PurposeRouter.Purpose purpose, String actorText,
             boolean actorFinished, UUID operationId, ReplyBudget budget) {
         if (actorFinished) return PurposeRouter.ended(purpose, PurposeLoop.history(session.coachingState()));
-        int replies = (int) session.turns().stream().filter(t -> "ai".equals(t.role())).count();
+        int replies = (int) session.turns().stream().filter(t -> t.byCoach()).count();
         String pressed = PurposeLoop.pressed(session.coachingState(), actorText);
         PracticeLoopRouter.Classified classified = pressed == null ? classify(session, actorText, operationId) : null;
         return PurposeRouter.decide(purpose, PurposeLoop.history(session.coachingState()), actorText, pressed, classified, replies, budget);
@@ -1447,7 +1447,7 @@ public final class DirectVideoCoach {
             String alreadyArm, boolean evidence, ReplyBudget budget) {
         var loopState = session.coachingState() == null ? null : session.coachingState().path(DirectVideoPracticeLoop.STATE_KEY);
         LoopHistory history = DirectVideoPracticeLoop.history(loopState);
-        int coachTurns = (int) session.turns().stream().filter(t -> "ai".equals(t.role())).count();
+        int coachTurns = (int) session.turns().stream().filter(t -> t.byCoach()).count();
         var before = PracticeLoopRouter.before(history, coachTurns, budget);
         var classified = PracticeLoopRouter.unsureAfterWrap(
                 PracticeLoopRouter.forRouting(classify(session, actorText, operationId), before), before, actorText);
@@ -1474,7 +1474,7 @@ public final class DirectVideoCoach {
     /** 바로 앞 코치 말. 없으면 빈 문자열. */
     private static String lastCoachText(CoachSessionSnapshot session) {
         var turns = session.turns();
-        for (int i = turns.size() - 1; i >= 0; i--) if ("ai".equals(turns.get(i).role())) return turns.get(i).text();
+        for (int i = turns.size() - 1; i >= 0; i--) if (turns.get(i).byCoach()) return turns.get(i).text();
         return "";
     }
 
@@ -1629,7 +1629,7 @@ public final class DirectVideoCoach {
     }
 
     private static java.util.List<String> withTries(java.util.List<String> materials, String doing, int stayed, CoachSessionSnapshot session) {
-        var coach = session.turns().stream().filter(t -> "ai".equals(t.role())).map(t -> t.text().replaceAll("\\s+", " ")).toList();
+        var coach = session.turns().stream().filter(t -> t.byCoach()).map(t -> t.text().replaceAll("\\s+", " ")).toList();
         var lines = new java.util.ArrayList<>(materials);
         // 단계를 넘기든 머물든, 앞에서 한 질문을 같은 뜻으로 다시 묻지 않게 최근 질문을 준다(2026-10-21 재생: 같은 질문 두 번 연달아).
         var asked = coach.stream().skip(Math.max(0, coach.size() - 3)).map(CoachReplyText::lastQuestion).filter(q -> !q.isEmpty()).toList();
@@ -1725,7 +1725,7 @@ public final class DirectVideoCoach {
         var transcript = new ArrayList<DirectVideoModel.Message>();
         // 이 세션의 대화 전체를 준다. 첫 비추기부터 봐야 정정·반박·선택 설명을 가릴 수 있다(상한 24턴이라 길지 않다).
         for (var turn : session.turns()) {
-            transcript.add(new DirectVideoModel.Message("ai".equals(turn.role()) ? "model" : "user", turn.text()));
+            transcript.add(new DirectVideoModel.Message(turn.byCoach() ? "model" : "user", turn.text()));
         }
         transcript.add(new DirectVideoModel.Message("user", actorText));
         // 켜면 마지막 몇 개 메시지만 보낸다(이번 배우 말 포함).

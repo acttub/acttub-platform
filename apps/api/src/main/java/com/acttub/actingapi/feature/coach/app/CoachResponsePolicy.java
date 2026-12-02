@@ -64,7 +64,7 @@ final class CoachResponsePolicy {
             if (!"continue".equals(reply.status())) failures.add("첫 질문에 대한 답을 받기 전에 대화를 완료하지 않는다.");
         }
         if (CoachHelpIntent.isHelpOnly(actorText)) {
-            String previous = session.turns().stream().filter(turn -> "ai".equals(turn.role()))
+            String previous = session.turns().stream().filter(turn -> turn.byCoach())
                     .reduce((first, second) -> second).map(CoachTurnSnapshot::text).orElse("");
             if (!previous.isBlank() && normalize(previous).equals(normalize(reply.message()))) {
                 failures.add("도움 요청에 직전 응답을 반복했다. 설명과 구체적인 예시로 바꾼다.");

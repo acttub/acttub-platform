@@ -378,7 +378,7 @@ public final class CoachPrompt {
      */
     static int turnNumber(CoachSessionSnapshot session) {
         return (int) session.turns().stream()
-                .filter(turn -> "ai".equals(turn.role()))
+                .filter(turn -> turn.byCoach())
                 .count() + 1;
     }
 
