@@ -14,6 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.acttub.actingapi.feature.push.domain.PracticeReminderPolicy;
+import com.acttub.actingapi.feature.push.domain.ReminderContent;
+import com.acttub.actingapi.feature.push.domain.ReminderCopy;
+import com.acttub.actingapi.feature.push.domain.ReminderKind;
+import com.acttub.actingapi.feature.push.domain.ReminderTemplates;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
 
@@ -100,6 +105,7 @@ class PracticeReminderServiceTest {
             @Override public List<PushTarget> analysisDoneTargets(UUID sessionId) { return List.of(); }
             @Override public List<PushTarget> scriptSplitTargets(UUID userId) { return List.of(); }
             @Override public List<PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion) { return List.of(); }
+            @Override public List<PushTarget> directMessageTargets(UUID userId) { return List.of(); }
         };
     }
 
@@ -112,6 +118,7 @@ class PracticeReminderServiceTest {
             @Override public List<PushTarget> analysisDoneTargets(UUID sessionId) { return List.of(); }
             @Override public List<PushTarget> scriptSplitTargets(UUID userId) { return List.of(); }
             @Override public List<PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion) { return List.of(); }
+            @Override public List<PushTarget> directMessageTargets(UUID userId) { return List.of(); }
         };
         new PracticeReminderService(repo, tokens, sender, failures, clock, "0.1.2", holdoutPercent).sendDue();
     }

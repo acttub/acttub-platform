@@ -28,8 +28,8 @@ import com.acttub.actingapi.feature.practice.app.PracticeRepository.NewPractice;
 import com.acttub.actingapi.feature.practice.app.PracticeRepository.Quota;
 import com.acttub.actingapi.feature.practice.app.PracticeRepository.StartOutcome;
 import com.acttub.actingapi.feature.practice.app.PracticeRepository.Started;
-import com.acttub.actingapi.feature.practice.app.PracticeOwnership;
 import com.acttub.actingapi.feature.practice.app.PracticeViews.GroupView;
+import com.acttub.actingapi.feature.transfer.app.PracticeOwnership;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
@@ -412,7 +412,7 @@ class PracticeRepositoryIT {
         assertThat(statementsOf(() -> practices.status(actor, id))).containsExactly(FIND);
         assertThat(statementsOf(() -> practices.groups(actor, null, now))).as("목록 — 요청이 많은 경로").containsExactly(FIND);
         assertThat(statementsOf(() -> practices.practiceDays(actor))).containsExactly(
-                "select challenge_entries,coach_conversations,coach_notes,practice_reports,practice_sessions,practices,reading_sessions");
+                "select challenge_entries,coach_conversations,coach_notes,jsonb_array_elements,practices,reading_sessions");
         assertThat(statementsOf(() -> practices.retryAnalysis(actor, id, UUID.randomUUID(), FINGERPRINT, null, now)))
                 .containsExactly("select ai_jobs,practices", practices1, "select practices for update", practices1, practices1,
                         practices1, "update practices", "insert ai_jobs", FIND);
@@ -423,11 +423,13 @@ class PracticeRepositoryIT {
                 .containsExactly(practices1, practices1, "select practices for update", practices1, "select videos for update",
                         practices1, "insert practices", "insert ai_jobs", FIND);
         assertThat(statementsOf(() -> practices.updateGroup(actor, id, true, true, "제목", now)))
-                .containsExactly("select practices for update", "update practices", FIND, "select coach_conversations,practices");
+                .as("묶음 속성은 노트가 생긴 회차 수(practiced_count, SOMA-810)와 함께 읽는다")
+                .containsExactly("select practices for update", "update practices", FIND,
+                        "select coach_conversations,coach_notes,practices");
         assertThat(statementsOf(() -> inTransaction(() -> {
             ownership.reassign(actor, guest);
             return null;
-        }))).containsExactly("update practice_sessions", "update practices");
+        }))).containsExactly("update practices");
     }
 
     // ---- 도움 ----

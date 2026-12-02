@@ -25,8 +25,8 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.acttub.actingapi.feature.transfer.app.VideoOwnership;
 import com.acttub.actingapi.feature.video.app.VideoObjectCleanup;
-import com.acttub.actingapi.feature.video.app.VideoOwnership;
 import com.acttub.actingapi.feature.video.app.VideoRepository;
 import com.acttub.actingapi.feature.video.app.VideoRepository.CompleteOutcome;
 import com.acttub.actingapi.feature.video.app.VideoRepository.Completed;

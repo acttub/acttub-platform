@@ -36,6 +36,7 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
     "com.acttub.actingapi.feature.transfer.schema",
     "com.acttub.actingapi.feature.support.schema",
     "com.acttub.actingapi.feature.audition.schema",
+    "com.acttub.actingapi.feature.appversion.schema",
     "com.acttub.actingapi.feature.blog.schema",
     "com.acttub.actingapi.feature.billing.schema",
     "com.acttub.actingapi.feature.poster.schema",
@@ -43,6 +44,8 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
     "com.acttub.actingapi.feature.challenge.schema",
     "com.acttub.actingapi.feature.ads.schema",
     "com.acttub.actingapi.feature.feedback.schema",
+    "com.acttub.actingapi.feature.invite.schema",
+    "com.acttub.actingapi.feature.message.schema",
     "com.acttub.actingapi.platform.operation.schema"
 })
 public class ActingApiApplication {

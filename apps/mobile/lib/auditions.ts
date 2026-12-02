@@ -145,9 +145,16 @@ export function matchesAuditionQuery(posting: AuditionPosting, query: string): b
   return words.every((word) => hay.includes(word));
 }
 
+/** 보여 줄 출연료 글. 글자·숫자가 하나도 없으면(「.」「-」처럼 수집 때 남은 부호) 없는 것으로 본다(1.2.0 QA 12/1). */
+export function payText(posting: Pick<AuditionPosting, 'pay_text'>): string | null {
+  const text = posting.pay_text?.trim();
+  if (!text || !/[\p{L}\p{N}]/u.test(text)) return null;
+  return text;
+}
+
 /** 출연료가 적혀 있는지. 「협의」는 금액이 아니다. */
 export function hasPay(posting: AuditionPosting): boolean {
-  const text = posting.pay_text?.trim();
+  const text = payText(posting);
   if (!text) return false;
   return !text.startsWith('협의');
 }

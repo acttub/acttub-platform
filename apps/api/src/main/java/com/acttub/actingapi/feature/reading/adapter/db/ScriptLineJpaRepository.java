@@ -132,51 +132,32 @@ interface ScriptLineJpaRepository extends Repository<ScriptLineEntity, UUID> {
     int deleteOfScript(UUID scriptId);
 
     /** 줄의 모든 내용. */
-    interface Content {
-        UUID getId();
-
-        int getOrdinal();
-
-        ScriptLineKind getKind();
-
-        UUID getCharacterId();
-
-        String getText();
-
-        String getLang();
-
-        String getSpeech();
+    record Content(UUID id, int ordinal, ScriptLineKind kind, UUID characterId, String text, String lang, String speech) {
     }
 
     @Query("""
-            select l.id as id, l.ordinal as ordinal, l.kind as kind, l.characterId as characterId, l.text as text,
-                   l.lang as lang, l.speech as speech
+            select new com.acttub.actingapi.feature.reading.adapter.db.ScriptLineJpaRepository$Content(
+                       l.id, l.ordinal, l.kind, l.characterId, l.text, l.lang, l.speech)
             from ScriptLineEntity l where l.scriptId = :scriptId order by l.ordinal
             """)
     List<Content> content(UUID scriptId);
 
     /** 줄의 종류, 장면 머리의 글, 구간 안 대사 줄의 소리 낼 글. */
-    interface Reading {
-        UUID getId();
-
-        ScriptLineKind getKind();
-
-        String getHeading();
-
-        String getSpoken();
+    record Reading(UUID id, ScriptLineKind kind, String heading, String spoken) {
     }
 
     /**
      * 대본 줄을 한 번 읽어 표시값(장면 이름)과 구간 대사를 함께 낸다. 글은 장면 머리와 구간 안 대사만 읽는다. 구간이
-     * 없으면({@code null}) 구간 대사도 없다.
+     * 없으면({@code null}) 구간 대사도 없다. Hibernate 는 {@code regexp_replace} 의 형을 몰라 글로 바꿔야 {@link Reading}
+     * 생성자를 찾는다({@code cast(… as varchar)} 로 나간다).
      */
     @Query("""
-            select l.id as id, l.kind as kind,
-                   case when l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.SCENE then l.text end as heading,
+            select new com.acttub.actingapi.feature.reading.adapter.db.ScriptLineJpaRepository$Reading(l.id, l.kind,
+                   case when l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.SCENE then l.text end,
                    case when l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE
                          and l.ordinal between (select s.ordinal from ScriptLineEntity s where s.id = :startLineId)
                                            and (select e.ordinal from ScriptLineEntity e where e.id = :endLineId)
-                        then coalesce(regexp_replace(l.speech, '⟦[a-z][a-z]⟧', ' ', 'g'), l.text) end as spoken
+                        then coalesce(cast(regexp_replace(l.speech, '⟦[a-z][a-z]⟧', ' ', 'g') as String), l.text) end)
             from ScriptLineEntity l
             where l.scriptId = :scriptId
             order by l.ordinal

@@ -7,7 +7,7 @@ import java.util.Random;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 앱 {@code apps/mobile/tests/reading-match.test.mjs} 의 입력·기대값을 그대로 옮겼다. */
+/** 앱 테스트 {@code reading-match.test.mjs}(#514 에서 지움)의 입력·기대값을 그대로 옮겼다. */
 class LineMatchTest {
 
     @Test

@@ -1,6 +1,7 @@
 package com.acttub.actingapi.feature.consent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,6 +13,17 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.JwtService;
+import com.acttub.actingapi.feature.consent.app.ConsentRepository;
+import com.acttub.actingapi.feature.consent.app.ConsentService;
+import com.acttub.actingapi.feature.consent.app.ReconsentSchedule;
+import com.acttub.actingapi.feature.consent.domain.ConsentDocument;
+import com.acttub.actingapi.feature.consent.domain.ConsentEntry;
+import com.acttub.actingapi.platform.schema.UserStatus;
+import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AuthenticatedUser;
+import com.acttub.actingapi.platform.security.CurrentUserService;
+import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
+import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -65,6 +77,9 @@ class ConsentEndpointIT {
 
     @Autowired
     MutableClock clock;
+
+    @Autowired
+    ConsentRepository repository;
 
     @BeforeEach
     void setUp() {
@@ -382,6 +397,135 @@ class ConsentEndpointIT {
                 "SELECT count(*) FROM user_consents WHERE user_id=?", Integer.class, USER_ID))
                 .as("동의의 증빙은 탈퇴해도 남는다")
                 .isEqualTo(1);
+    }
+
+    /**
+     * 테스트 설정은 manifest 의 재동의 일정을 끈다(판 이름이 실제 일정과 겹친다). 그래서 미루는 판정을 실제
+     * Postgres 로 보려고 일정만 바꾼 서비스를 같은 저장소 위에 세운다.
+     */
+    @Test
+    void accountConsent_beforeTheReconsentTimeTheDecidedOldVersionStandsInAndTheGateStillPasses() {
+        insertConsent(id(301), OLD_TERMS, "granted", DECIDED);
+        insertConsent(id(302), PRIVACY, "granted", DECIDED);
+        insertConsent(id(303), AI_ANALYSIS, "granted", DECIDED);
+        insertConsent(id(304), RETENTION, "declined", DECIDED);
+        Instant from = clock.instant().plusSeconds(60);
+        ConsentService service = new ConsentService(repository, List::of, clock, termsV2Schedule(from));
+
+        assertThat(repository.currentConsentsOf(USER_ID))
+                .as("동의 기록과 함께 그 판의 종류·필수 여부를 읽는다")
+                .extracting(consent -> consent.event().documentId(), consent -> consent.documentType(),
+                        consent -> consent.documentRequired())
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(OLD_TERMS, "terms", true),
+                        org.assertj.core.groups.Tuple.tuple(PRIVACY, "privacy", true),
+                        org.assertj.core.groups.Tuple.tuple(AI_ANALYSIS, "ai_analysis", true),
+                        org.assertj.core.groups.Tuple.tuple(RETENTION, "retention", false));
+        assertThat(service.pendingDocuments(USER_ID)).isEmpty();
+        ConsentEntry entry = service.entryFor(USER_ID, false);
+        assertThat(entry.status()).isEqualTo(ConsentEntry.Status.ALLOWED);
+        assertThat(entry.documents().getFirst()).satisfies(terms -> {
+            assertThat(terms.document().id()).isEqualTo(OLD_TERMS);
+            assertThat(terms.document().title()).isEqualTo("옛 약관");
+            assertThat(terms.document().body()).as("설정 화면에는 옛 판을 본문까지 보인다").isEqualTo("옛 약관 본문");
+            assertThat(terms.currentDecision().action()).isEqualTo("granted");
+        });
+
+        clock.set(from.plus(java.time.Duration.ofDays(21)));
+
+        assertThat(service.undecidedFor(USER_ID)).singleElement().satisfies(pending -> {
+            assertThat(pending.id()).isEqualTo(TERMS);
+            assertThat(pending.body()).isEqualTo("서비스 이용약관 본문");
+        });
+    }
+
+    /** 묻기 시작한 뒤 3주 동안 동의 현황은 새 판을 묻고, 게이트는 옛 판 결정으로 통과시킨다. 3주가 되면 막는다. */
+    @Test
+    void accountConsent_forThreeWeeksAfterAskingTheEntryAsksButTheGatePasses() {
+        insertConsent(id(301), OLD_TERMS, "granted", DECIDED);
+        insertConsent(id(302), PRIVACY, "granted", DECIDED);
+        insertConsent(id(303), AI_ANALYSIS, "granted", DECIDED);
+        insertConsent(id(304), RETENTION, "declined", DECIDED);
+        Instant askFrom = clock.instant();
+        ConsentService service = new ConsentService(repository, List::of, clock, termsV2Schedule(askFrom));
+        AccessGate gate = gateOver(service);
+
+        ConsentEntry entry = service.entryFor(USER_ID, false);
+        assertThat(entry.status()).isEqualTo(ConsentEntry.Status.DECISION_REQUIRED);
+        assertThat(entry.undecidedDocuments())
+                .extracting(decision -> decision.document().id())
+                .containsExactly(TERMS);
+        assertThat(service.pendingDocuments(USER_ID)).extracting(ConsentDocument::id).containsExactly(TERMS);
+        assertThat(gate.consentedUser(null).id()).as("3주 전이라 게이트는 통과한다").isEqualTo(USER_ID);
+        clock.set(askFrom.plus(java.time.Duration.ofDays(21)).minusSeconds(1));
+        assertThat(gate.consentedUser(null).id()).isEqualTo(USER_ID);
+
+        clock.set(askFrom.plus(java.time.Duration.ofDays(21)));
+
+        assertThatThrownBy(() -> gate.consentedUser(null))
+                .isInstanceOfSatisfying(ApiException.class, blocked -> {
+                    assertThat(blocked.status()).isEqualTo(403);
+                    assertThat(blocked).hasMessage("consent_required");
+                });
+    }
+
+    /**
+     * 처음 나온 종류(옛 판이 없다): 그 전에 가입한 회원에게는 발행 시각부터 묻고, 3주 동안은 게이트가 그 문서로 막지 않는다.
+     */
+    @Test
+    void accountConsent_aNewTypeIsAskedButNotGatedForThreeWeeksForEarlierMembers() {
+        grantRequired();
+        insertConsent(id(304), RETENTION, "declined", DECIDED);
+        UUID dataSharing = id(207);
+        insertDocument(dataSharing, "data_sharing", "v1", "영상 데이터 제3자 제공", false,
+                OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        ConsentService service = new ConsentService(repository, List::of, clock, (type, version) -> null);
+        AccessGate gate = gateOver(service);
+
+        assertThat(service.entryFor(USER_ID, false).undecidedDocuments())
+                .extracting(decision -> decision.document().id())
+                .containsExactly(dataSharing);
+        assertThat(gate.consentedUser(null).id()).as("3주 전이라 게이트는 통과한다").isEqualTo(USER_ID);
+
+        clock.set(clock.instant().plus(java.time.Duration.ofDays(21)));
+
+        assertThatThrownBy(() -> gate.consentedUser(null))
+                .isInstanceOfSatisfying(ApiException.class, blocked -> {
+                    assertThat(blocked.status()).isEqualTo(403);
+                    assertThat(blocked).hasMessage("consent_required");
+                });
+    }
+
+    /** 이 테스트의 현재 판인 약관 v2에만 묻기 시작하는 시각을 둔 일정. */
+    private static ReconsentSchedule termsV2Schedule(Instant reconsentFrom) {
+        return (type, version) -> "terms".equals(type) && "v2".equals(version) ? reconsentFrom : null;
+    }
+
+    /** 이 테스트의 회원을 요청 주체로 두고 주어진 동의 판정으로 막는 게이트. 프로필은 찼다고 본다. */
+    private static AccessGate gateOver(ConsentService service) {
+        AuthenticatedUser member = new AuthenticatedUser(USER_ID, null, UserStatus.ACTIVE);
+        return new AccessGate(
+                new CurrentUserService(null, null, null) {
+                    @Override
+                    public AuthenticatedUser require(jakarta.servlet.http.HttpServletRequest request) {
+                        return member;
+                    }
+                },
+                new FixedWindowRateLimiter(() -> 1L),
+                service,
+                ignored -> true);
+    }
+
+    @Test
+    void accountConsent_theBodilessListIsTheCurrentListWithoutBodies() {
+        List<ConsentDocument> full = repository.listLatestDocuments();
+
+        assertThat(repository.listLatestDocumentsWithoutBody())
+                .containsExactlyElementsOf(full.stream()
+                        .map(document -> new ConsentDocument(document.id(), document.type(), document.version(),
+                                document.title(), null, document.required(), document.publishedAt()))
+                        .toList());
+        assertThat(full).extracting(ConsentDocument::body).doesNotContainNull();
     }
 
     /**

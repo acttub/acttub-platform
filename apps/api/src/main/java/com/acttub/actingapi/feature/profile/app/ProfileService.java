@@ -16,6 +16,7 @@ import com.acttub.actingapi.feature.profile.domain.DiscoveryAnswer;
 import com.acttub.actingapi.feature.profile.domain.KoreanAge;
 import com.acttub.actingapi.feature.profile.domain.NotificationSettings;
 import com.acttub.actingapi.feature.profile.domain.Profile;
+import com.acttub.actingapi.feature.profile.domain.ProfileLabels;
 import com.acttub.actingapi.feature.profile.domain.SignupAttribution;
 import com.acttub.actingapi.integration.airbridge.AirbridgeAttributionClient;
 import com.acttub.actingapi.integration.storage.PhotoUploadType;
@@ -71,6 +72,22 @@ public class ProfileService implements ProfileGate {
         return view(require(profiles.find(userId)));
     }
 
+    /**
+     * 남의 공개 정보. 1:1 메시지가 읽는다. 공개하는 것은 이름과 사진뿐이고, 계정 상태(활성·회원)는 보낼 수 있는지 가르는 데만
+     * 쓴다. 계정이 없으면 {@code null} 이다.
+     */
+    public PublicPerson publicPersonOf(UUID userId) {
+        Account account = profiles.find(userId);
+        if (account == null) {
+            return null;
+        }
+        return new PublicPerson(
+                account.profile() == null ? null : account.profile().name(),
+                view(account).photoUrl(),
+                "active".equals(account.status()),
+                "member".equals(account.accountType()));
+    }
+
     @Override
     public boolean completeFor(UUID userId) {
         Account account = profiles.find(userId);
@@ -88,6 +105,25 @@ public class ProfileService implements ProfileGate {
         }
         return new CompleteProfile(
                 account.profile(), KoreanAge.on(account.profile().birthDate(), today()));
+    }
+
+    /**
+     * 코치와 노트가 모델에 넘기는 프로필. {@link #completeProfileOf} 와 같은 것을 표시말로 바꾸고 생년월일 대신 만 나이만 낸다.
+     * 프로필이 없거나 하나라도 비어 있으면 {@code null} 이다.
+     */
+    public LabeledProfile labeledProfileOf(UUID userId) {
+        CompleteProfile complete = completeProfileOf(userId);
+        if (complete == null) {
+            return null;
+        }
+        Profile profile = complete.profile();
+        return new LabeledProfile(
+                profile.name(),
+                ProfileLabels.gender(profile.gender()),
+                complete.age(),
+                ProfileLabels.directions(profile.directions()),
+                ProfileLabels.experience(profile.experience()),
+                ProfileLabels.goal(profile.goal()));
     }
 
     /** 한국 시간의 오늘. 만 나이와 생년월일 검사가 같은 날짜를 본다. */
@@ -328,5 +364,19 @@ public class ProfileService implements ProfileGate {
 
     /** 완성된 프로필과 그것을 읽은 날의 만 나이. */
     public record CompleteProfile(Profile profile, int age) {
+    }
+
+    /** 다른 도메인이 읽는 완성된 프로필. 값은 전부 표시말이다. */
+    public record LabeledProfile(
+            String name, String gender, int age, List<String> directions, String experience, String goal) {
+    }
+
+    /**
+     * @param name 공개 이름(없으면 {@code null}). 탈퇴했으면 파기돼 {@code null} 이다
+     * @param photoUrl 프로필 사진을 볼 짧은 주소. 사진이 없거나 스토리지가 없으면 {@code null}
+     * @param active 계정이 활성인가(탈퇴하면 거짓)
+     * @param member 게스트가 아닌 회원인가
+     */
+    public record PublicPerson(String name, String photoUrl, boolean active, boolean member) {
     }
 }

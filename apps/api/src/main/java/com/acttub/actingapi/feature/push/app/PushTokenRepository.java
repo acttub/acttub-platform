@@ -38,4 +38,18 @@ public interface PushTokenRepository {
      * 그보다 옛 앱은 알림을 눌러도 보고서 화면으로 가지 못한다. 판을 모르는 토큰도 뺀다.
      */
     List<PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion);
+
+    /**
+     * 친구 초대 보상(Pro 1개월)을 알릴 단말(SOMA-865). 새 토글을 만들지 않고 대본 나누기와 같은 단말·토글(분석 완료 알림)을 따른다 —
+     * 꺼 두었으면 빈 목록이다.
+     */
+    default List<PushTarget> inviteRewardTargets(UUID userId) {
+        return scriptSplitTargets(userId);
+    }
+
+    /**
+     * 새 1:1 메시지를 알릴 단말(SOMA-1039) — 그 회원의 토큰 전부. 메시지만 따로 끄는 토글은 아직 없어 토글로 거르지 않는다
+     * (토글 셋을 다 끈 회원은 토큰이 없어 받지 않는다).
+     */
+    List<PushTarget> directMessageTargets(UUID userId);
 }

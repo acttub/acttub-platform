@@ -57,12 +57,14 @@ test('첫 리딩 안내: 상대 차례 → 내 차례 → 말한 뒤 다음 → 
 });
 
 test('대본 탭: 대본이 없으면 리딩 입구(올리기 줄), 있으면 이어 읽기 카드 — 같이 만들기(서버 없음)는 숨긴다', () => {
-  const tab = src('app/(tabs)/reading.tsx');
+  const tab = src('components/practice/reading-pane.tsx');
   // 「새 대본」은 고르기 창 없이 바로 내 대본 올리기로 간다(10/25).
   assert.match(tab, /onPress=\{\(\) => router\.push\('\/reading\/new'\)\}/);
-  assert.match(tab, /resumeCandidate\(/);
+  // 「다음 할 일」 카드는 마지막으로 다룬 대본을 고른다(lib/practice/scene-takes).
+  assert.match(tab, /lastHandledScript\(/);
   assert.doesNotMatch(tab, /entryCreate|대본 같이 만들기/);
-  assert.match(tab, /target=\{newTarget\}/, '스포트라이트 자리는 그대로');
+  // 스포트라이트(대본이 없을 때만 뜬다)는 입구의 「내 대본 올리기」 카드를 비춘다.
+  assert.match(tab, /ref=\{c\.key === 'upload' \? newTarget\.ref : undefined\}/, '스포트라이트 자리는 그대로');
 });
 
 test('대본 넣기: 파일·글 붙여넣기·대본 같이 만들기 셋 중 고르고, 예시 대본 링크는 없다(10/25)', () => {

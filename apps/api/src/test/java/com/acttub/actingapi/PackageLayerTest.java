@@ -62,9 +62,9 @@ class PackageLayerTest {
             // 옛 연습 흐름의 Schema Entity 를 걷어낸 뒤(SOMA-589) 연습·코치는 옛 표를 native SQL 로만 읽는다. 0.1.0 회차
             // (practices)는 JPA 로 옮기며 매핑을 새로 세웠다(SOMA-1159). 리포트는 저장소도 함께 내려 app 의 노트 조립·공개
             // 투영과 domain 규칙만 남았다. 코치는 0.1.0 대화(coach_conversations·coach_messages)를 JPA 로 옮기며 매핑을 새로
-            // 세웠다(SOMA-1168).
+            // 세웠다(SOMA-1168). 리포트의 adapter 는 프로필을 읽는 Port 의 구현 하나다(SOMA-1199).
             Map.entry("practice", FOUR_LAYERS),
-            Map.entry("report", Set.of("domain", "app")),
+            Map.entry("report", Set.of("domain", "app", "adapter")),
             Map.entry("coach", FOUR_LAYERS),
             // 분석의 Domain Model 은 받아쓴 대사를 문장으로 자르던 `TranscriptSegments` 하나였고,
             // 받아쓰기를 걷어내면서(SOMA-490) 그 규칙이 함께 사라졌다. 관찰은 영상을 보는 모델이
@@ -81,6 +81,8 @@ class PackageLayerTest {
             Map.entry("challenge", FOUR_LAYERS),
             // 배우 게시판(SOMA-873). 0.1.0 에서 내렸다가 되살렸다.
             Map.entry("community", FOUR_LAYERS),
+            // 배우끼리 1:1 메시지(SOMA-1039). 한도·길이·이름 표시가 domain 에 산다. 표는 JPA 로 읽고 쓴다.
+            Map.entry("message", FOUR_LAYERS),
             // 영상 보관함(SOMA-546). 한도·형식·객체 키가 domain 에 산다.
             Map.entry("video", FOUR_LAYERS),
             // 입시 요강에는 Domain Model 도 Schema Entity 도 없다. 요강은 우리가 쓰는 데이터가
@@ -100,9 +102,8 @@ class PackageLayerTest {
             Map.entry("feedback", Set.of("app", "adapter", "schema")),
             // 웹 문의하기(SOMA-834). 값 규칙은 app 의 상수 묶음이고 새 표는 native SQL 로 읽고 쓴다(Schema Entity 없음).
             Map.entry("support", Set.of("app", "adapter", "schema")),
-            // 푸시 토큰에는 행위 규칙이 없다 — 등록은 upsert, 해제는 delete, 발송은 위탁이라
-            // domain 에 넣을 것을 지어내야 하는 형태다(ADR-017, admissions 와 같은 판별).
-            Map.entry("push", Set.of("app", "adapter", "schema")),
+            // 푸시. 연습 알림을 언제·어떤 문구로 보낼지가 domain 에 산다(SOMA-1200). 토큰 등록·해제와 발송은 app·adapter 다.
+            Map.entry("push", FOUR_LAYERS),
             // 앱 공지 포스터(SOMA-599). 값 규칙·앱 버전 비교·고르기가 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1157).
             Map.entry("poster", FOUR_LAYERS),
             // 웹 블로그(SOMA-834 2차). 값 규칙·읽는 시간 계산이 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1157).
@@ -110,13 +111,18 @@ class PackageLayerTest {
             // 오디션 공고 모아보기(SOMA-564). 열림·마감 표시·연락처 모양·정렬 규칙이 domain 에 산다. 쓰기가 전부
             // ON CONFLICT upsert 와 조건 삭제라 Schema Entity 없이 native SQL 로만 읽고 쓴다(EntityMappingIT 의 대기 목록).
             Map.entry("audition", Set.of("domain", "app", "adapter", "schema")),
-            // 앱 Pro 정기결제(SOMA-818)와 PG 심사 전용 테스트 결제(SOMA-620). 구독과 카드 등록 창의 상태가 넘어가는 길이 domain 에
-            // 산다(SOMA-1184).
+            // 앱 Pro 정기결제(SOMA-818)와 PG 심사 전용 테스트 결제(SOMA-620). 구독과 카드 등록 창의 상태가 넘어가는 길(SOMA-1184),
+            // 요금제·Pro 권한·스토어 구독을 우리 상태로 옮기는 규칙(SOMA-1200)이 domain 에 산다.
             Map.entry("billing", FOUR_LAYERS),
             // 앱 광고 칸(SOMA-876). 칸 목록·고르는 순서·A/B 배정이 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1172).
             Map.entry("ads", FOUR_LAYERS),
             // 앱 설정(SOMA-939). 운영 값 묶음과 칸 검사만 있어 저장소·규칙 층이 없다 — 파일을 읽어 내려준다.
-            Map.entry("appconfig", Set.of("app", "adapter")));
+            Map.entry("appconfig", Set.of("app", "adapter")),
+            // 스토어를 보고 최소 앱 판을 올린다(SOMA-1150). 판 비교·올리기 규칙이 domain 에 살고 표는 Schema Entity 와 JPQL 로 쓴다.
+            Map.entry("appversion", FOUR_LAYERS),
+            // 친구 초대(SOMA-865). 코드 모양·넣기 규칙은 app 의 서비스가 갖고, 지급은 행 잠금과 조건부 갱신이라 저장소가 한
+            // 트랜잭션으로 한다. 남의 표(계정·리딩·노트·Pro 기간)는 주인의 Port 로만 닿는다.
+            Map.entry("invite", Set.of("app", "adapter", "schema")));
 
     /**
      * {@code domain}이 알아서는 안 되는 것들. docs/ARCHITECTURE.md의 <b>Domain Model</b>은 "프레임워크를

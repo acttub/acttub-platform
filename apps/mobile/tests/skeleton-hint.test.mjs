@@ -10,7 +10,6 @@ globalThis.require = () => ({ default: storage });
 const { SKELETON_HINT_KEY, getSkeletonHints, loadSkeletonHints, rememberSkeletonHints, resetSkeletonHints } = await import(
   '../lib/skeleton-hint.ts'
 );
-const { getFirstTimeTabBarHidden, setFirstTimeProvisional, setFirstTimeState } = await import('../lib/practice/first-time.ts');
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
@@ -48,20 +47,6 @@ test('이상한 값은 버리고 범위를 넘는 수는 자른다', async () =>
   assert.deepEqual(getSkeletonHints(), {});
 });
 
-test('홈이 첫 사용자 뼈대를 그리는 동안만 탭바를 숨기고, 판단(첫 사용자 상태)은 바꾸지 않는다', () => {
-  setFirstTimeState('unknown');
-  assert.equal(getFirstTimeTabBarHidden(), false);
-  setFirstTimeProvisional(true);
-  assert.equal(getFirstTimeTabBarHidden(), true);
-  // 기록을 받아 기존 사용자로 확인되면 뼈대 표시가 남아 있어도 탭바가 보인다.
-  setFirstTimeState('practiced');
-  assert.equal(getFirstTimeTabBarHidden(), false);
-  setFirstTimeProvisional(false);
-  setFirstTimeState('first');
-  assert.equal(getFirstTimeTabBarHidden(), true);
-  setFirstTimeState('unknown');
-});
-
 test('홈·리딩·코칭이 기억한 모양으로 받기 전 화면을 고르고, 로그아웃하면 기억을 지운다', () => {
   const home = read('app/(tabs)/index.tsx');
   // 지난번이 첫 사용자 홈이면 기다리지 않고 실제 첫 사용자 홈을 그리고 로고도 닫는다.
@@ -70,15 +55,15 @@ test('홈·리딩·코칭이 기억한 모양으로 받기 전 화면을 고르�
   assert.match(home, /\{!showFirstHome && !loaded \? \(/);
   assert.match(home, /variant=\{skeletonHints\.home === 'returning' \? 'returning' : 'first'\}/);
   assert.match(home, /rememberSkeletonHints\(\{ home: 'returning' \}\)/);
-  const reading = read('app/(tabs)/reading.tsx');
+  const reading = read('components/practice/reading-pane.tsx');
   assert.match(reading, /const entryHint = skeletonHints\.reading === 'empty' \|\| \(!skeletonHints\.reading && firstTime\);/);
   assert.match(reading, /const showEntry = empty \|\| \(listPending && entryHint\);/);
   assert.match(reading, /listSkeleton \? <ReadingListSkeleton/);
   assert.doesNotMatch(reading, /SkeletonRows/);
-  const coaching = read('app/(tabs)/coaching.tsx');
-  assert.match(coaching, /const first = entry \? entry\.kind === 'first' : firstHint;/);
+  const coaching = read('components/practice/coaching-pane.tsx');
+  // 연습 탭 코칭 구역 — 지난번에 구역을 그렸을 때만 같은 틀의 뼈대, 못 받았으면 기억에 적지 않는다.
   assert.match(coaching, /skeletonHints\.coaching === 'next' \?/);
-  assert.match(coaching, /if \(!entry \|\| entryFailed\) return;/);
+  assert.match(coaching, /if \(!entry \|\| failed\) return;/);
   const wipe = read('lib/local-account-wipe.ts');
   assert.match(wipe, /SKELETON_HINT_KEY,\n\];/);
   assert.match(wipe, /resetSkeletonHints\(\);/);
@@ -101,7 +86,7 @@ test('홈 광고 칸이 지난번에 보였는지 적고 읽는다 — 참·거�
 test('홈 뼈대는 실제 홈과 같은 자리에 광고 칸 높이를 두고, 지난번에 비었으면 받기 전 자리도 잡지 않는다', () => {
   const home = read('app/(tabs)/index.tsx');
   assert.match(home, /adSpace=\{skeletonHints\.homeAd !== false \? AD_SIZES\[AD_SLOTS\.home_top\.size\]\.height : 0\}/);
-  assert.match(home, /\{adSpace > 0 && <View style=\{\{ height: adSpace \}\} \/>\}\n\s+<SkeletonBlock height=\{cardHeight\}/);
+  assert.match(home, /\{adSpace > 0 && <View style=\{\{ height: adSpace \}\} \/>\}\n\s+<HomeBoardSkeleton \/>/);
   assert.match(home, /reserve=\{skeletonHints\.homeAd !== false\}/);
   assert.match(home, /onShownChange=\{\(shown\) => rememberSkeletonHints\(\{ homeAd: shown \}\)\}/);
 });

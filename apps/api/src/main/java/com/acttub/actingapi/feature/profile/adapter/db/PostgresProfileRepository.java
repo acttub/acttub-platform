@@ -15,18 +15,18 @@ import java.util.UUID;
 import com.acttub.actingapi.feature.auth.app.AccountErasureSequence;
 import com.acttub.actingapi.feature.auth.app.AccountRowLock;
 import com.acttub.actingapi.feature.auth.app.RetentionPurge;
-import com.acttub.actingapi.feature.challenge.app.EntryMediaPurge;
 import com.acttub.actingapi.feature.profile.app.AccountCleanupLedger; import com.acttub.actingapi.feature.profile.app.DiscoveryAnswerOwnership;
+import com.acttub.actingapi.feature.profile.app.EntryMediaPurge;
 import com.acttub.actingapi.feature.profile.app.ProfileRepository;
+import com.acttub.actingapi.feature.profile.app.PushTokenRevocation;
+import com.acttub.actingapi.feature.profile.app.RetainedRecordings;
 import com.acttub.actingapi.feature.profile.app.SignupAttributionOwnership;
-import com.acttub.actingapi.feature.push.app.PushTokenRevocation;
+import com.acttub.actingapi.feature.profile.app.VideoRetention;
 import com.acttub.actingapi.feature.profile.domain.Account;
 import com.acttub.actingapi.feature.profile.domain.DiscoveryAnswer;
 import com.acttub.actingapi.feature.profile.domain.NotificationSettings;
 import com.acttub.actingapi.feature.profile.domain.Profile;
 import com.acttub.actingapi.feature.profile.domain.SignupAttribution;
-import com.acttub.actingapi.feature.reading.app.RetainedRecordings;
-import com.acttub.actingapi.feature.video.app.VideoRetention;
 import com.acttub.actingapi.platform.schema.ActingDirection;
 import com.acttub.actingapi.platform.schema.ActingExperience;
 import com.acttub.actingapi.platform.schema.ActingGoal;
@@ -229,8 +229,6 @@ class PostgresProfileRepository
                                   WHERE refresh_tokens.user_id=users.id),users.created_at),
                         COALESCE((SELECT max(created_at) FROM upload_intents
                                   WHERE upload_intents.user_id=users.id),users.created_at),
-                        COALESCE((SELECT max(created_at) FROM practice_sessions
-                                  WHERE practice_sessions.user_id=users.id),users.created_at),
                         COALESCE((SELECT max(created_at) FROM scripts
                                   WHERE scripts.user_id=users.id),users.created_at),
                         COALESCE((SELECT max(updated_at) FROM reading_sessions

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.acttub.actingapi.integration.storage.NoCredentialsError;
 import com.acttub.actingapi.platform.observability.FailureContext;
@@ -21,7 +22,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
-import tools.jackson.databind.introspect.BeanPropertyDefinition;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -51,6 +51,8 @@ public class ApiErrorAdvice {
 
     private final ObjectMapper mapper;
     private final FailureReporter failureReporter;
+    /** 타입마다 한 번만 만든다. Jackson 3 의 매퍼는 만든 뒤 설정이 바뀌지 않아 같은 타입의 목록도 바뀌지 않는다. */
+    private final Map<JavaType, List<Property>> propertiesByType = new ConcurrentHashMap<>();
 
     public ApiErrorAdvice(ObjectMapper mapper, FailureReporter failureReporter) {
         this.mapper = mapper;
@@ -361,9 +363,9 @@ public class ApiErrorAdvice {
         for (DatabindException.Reference reference : references) {
             if (reference.getPropertyName() != null) {
                 JavaType owner = referenceType(reference, current);
-                BeanPropertyDefinition property = property(owner, reference.getPropertyName());
-                loc.add(property == null ? reference.getPropertyName() : property.getName());
-                current = property == null ? current : property.getPrimaryType();
+                Property property = property(owner, reference.getPropertyName());
+                loc.add(property == null ? reference.getPropertyName() : property.name());
+                current = property == null ? current : property.type();
             } else if (reference.getIndex() >= 0) {
                 loc.add(reference.getIndex());
                 if (current != null && current.getContentType() != null) {
@@ -389,39 +391,49 @@ public class ApiErrorAdvice {
                 continue;
             }
             String field = (String) segment;
-            List<BeanPropertyDefinition> properties = properties(current);
-            BeanPropertyDefinition property = properties.stream()
-                    .filter(candidate -> candidate.getInternalName().equals(field)
-                            || candidate.getName().equals(field))
+            List<Property> properties = properties(current);
+            Property property = properties.stream()
+                    .filter(candidate -> candidate.internalName().equals(field)
+                            || candidate.name().equals(field))
                     .findFirst()
                     .orElse(null);
-            loc.add(property == null ? field : property.getName());
+            loc.add(property == null ? field : property.name());
             order.add(property == null ? UNKNOWN_ORDER : properties.indexOf(property));
-            current = property == null ? current : property.getPrimaryType();
+            current = property == null ? current : property.type();
         }
         return new ResolvedPath(List.copyOf(loc), List.copyOf(order));
     }
 
-    private BeanPropertyDefinition property(JavaType owner, String name) {
+    private Property property(JavaType owner, String name) {
         return properties(owner).stream()
-                .filter(candidate -> candidate.getInternalName().equals(name)
-                        || candidate.getName().equals(name))
+                .filter(candidate -> candidate.internalName().equals(name)
+                        || candidate.name().equals(name))
                 .findFirst()
                 .orElse(null);
     }
 
-    private List<BeanPropertyDefinition> properties(JavaType type) {
+    /**
+     * 요청 본문의 속성 하나.
+     *
+     * @param name 요청에 적히는 이름
+     * @param internalName 자바 쪽 이름(record 칸 이름)
+     * @param type 값의 형
+     */
+    record Property(String name, String internalName, JavaType type) {
+    }
+
+    /** 요청 본문을 읽을 때 매퍼가 보는 속성 목록(이름 규칙·주석 반영), 선언 순서. 배열·맵·기본형은 빈 목록. */
+    List<Property> properties(JavaType type) {
         if (type == null || type.isPrimitive() || type.isCollectionLikeType() || type.isMapLikeType()) {
             return List.of();
         }
-        return deserializationProperties(mapper, type);
-    }
-
-    /** 요청 본문을 읽을 때 매퍼가 보는 속성 목록(이름 규칙·주석 반영). */
-    static List<BeanPropertyDefinition> deserializationProperties(ObjectMapper mapper, JavaType type) {
-        var introspector = mapper.deserializationConfig().classIntrospectorInstance();
-        return introspector.introspectForDeserialization(type, introspector.introspectClassAnnotations(type))
-                .findProperties();
+        return propertiesByType.computeIfAbsent(type, owner -> {
+            var introspector = mapper.deserializationConfig().classIntrospectorInstance();
+            return introspector.introspectForDeserialization(owner, introspector.introspectClassAnnotations(owner))
+                    .findProperties().stream()
+                    .map(property -> new Property(property.getName(), property.getInternalName(), property.getPrimaryType()))
+                    .toList();
+        });
     }
 
     private JavaType referenceType(DatabindException.Reference reference, JavaType fallback) {

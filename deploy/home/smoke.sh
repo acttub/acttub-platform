@@ -14,13 +14,14 @@
 # Flyway(빈 Postgres 에서 V1 부터)·배포 스크립트의 대기·대조 논리가 함께 걸린다.
 #
 # 무엇을 판정하나 (SOMA-489 조각 01·02·03·06 수락 조건) — 번호는 아래 본문의 절 번호와 같다
-#   1. apps/api 의 jar 로 API 이미지가 빌드되고 ffmpeg·ffprobe·curl·tesseract(한국어) 가 안에 있으며 non-root 로 돈다
+#   1. apps/api 의 jar 로 API 이미지가 빌드되고(구운 커밋을 담는다) ffmpeg·ffprobe·curl·tesseract(한국어) 가 안에 있으며
+#      non-root 로 돈다
 #   2. 저장소 루트를 컨텍스트로 웹 이미지가 build-arg(사이트 URL·Sentry·PostHog·커밋)를 받아 빌드되고,
 #      안에는 standalone·.next/static·public 만 있다 — 소스 트리·.env 가 없고 prebuild 산출물(ort wasm·
 #      Pretendard)이 들어 있으며 non-root 로 돈다
 #   3. 임시 디렉토리에 compose.yml·proxy/nginx.conf 사본과 테스트용 .env 를 둔다(서버의 프로젝트 디렉토리 흉내)
-#   4. deploy.sh 가 release.env 를 쓰고 → pull → up → healthy 대기 → proxy 경유 /health 의 commit 대조까지
-#      초록으로 끝난다(빈 볼륨. Flyway 는 api 기동의 일부). 도는 서비스는 api·db·proxy·web 뿐이고
+#   4. deploy.sh 가 release.env 를 쓰고 → pull → up → healthy 대기 → proxy 경유 /health 의 commit(api 이미지가 구워진 커밋)
+#      대조까지 초록으로 끝난다(빈 볼륨. Flyway 는 api 기동의 일부). 도는 서비스는 api·db·proxy·web 뿐이고
 #      호스트 포트를 publish 하지 않는다
 #   5. api 컨테이너 안에서 curl /health → 200, "status":"ok", services 목록, commit == 커밋 앞 7자
 #   6. web 컨테이너 안에서 GET / → 200(사이트 URL 이 HTML 에 새겨짐), GET /health → 200 이고 본문이 api 의
@@ -28,13 +29,15 @@
 #      proxy 경유(터널이 보는 길) /health 도 같다. web 안의 api, edge 망의 web 이 proxy 하나로만 풀린다(망 별칭)
 #   7. Flyway 로그에 V1 부터 db/migration 의 최대 번호까지 적용됐다
 #   8. 필수 env 하나가 빠지면 compose 가 컨테이너를 만들기 전에 이름을 찍고 거부한다
-#   9. 같은 sha 로 deploy.sh 를 다시 돌리면 초록이고 컨테이너가 하나도 바뀌지 않는다(멱등 — 두 번 해도 결과가 같다)
+#   9. 같은 이미지로 deploy.sh 를 다시 돌리면 초록이고 컨테이너가 하나도 바뀌지 않는다(멱등 — 두 번 해도 결과가 같다).
+#      web 이미지만 바꾸면 web 만 새 컨테이너이고 api 는 그대로다
 #  10. restore-db.sh 왕복 — 지금 DB 를 pg_dump -Fc 로 뜬 뒤 바꾸고 복원하면 덤프 시점으로 돌아온다(행 수·manifest 일치,
 #      Flyway "up to date", 컨테이너 재생성 없음). 깨진 덤프·행 수 불일치는 exit≠0 이고 원래 DB 가 그대로다
 #      (백업 복구와 DB 옮기기가 같은 스크립트를 쓴다)
-#  11. 무중단 재배포(SOMA-700) — 터널 자리에서 부하를 건 채 다른 sha 로 배포하면 실패한 요청이 0 이고, 옛 판과 새 판이
+#  11. 무중단 재배포(SOMA-700) — 터널 자리에서 부하를 건 채 다른 커밋의 이미지로 배포하면 실패한 요청이 0 이고, 옛 판과 새 판이
 #      둘 다 응답했으며, 끝나면 api·web 이 새 컨테이너 하나씩이고 proxy 는 그대로다. 새 api 의 Flyway 는 up to date
-#  12. 새 판이 healthy 가 못 되면(대기 시간 초과) exit≠0 이고 컨테이너·release.env·응답 commit 이 그대로다
+#  12. 새 판이 healthy 가 못 되면(대기 시간 초과) exit≠0 이고 컨테이너·release.env·응답 commit 이 그대로다. api 만 바뀐
+#      배포는 web 을 새로 띄우지 않는다
 #      (나머지 빨강은 deploy-test.sh 가 가짜 docker 로 반증한다)
 #  13. 격리된 모형 앱과 실제 nginx로 commit 불일치 되돌리기·롤백 중 30초 요청·같은 태그 재빌드·재실행 무변경을 검증한다
 #   cloudflared(edge)·backup(backup) 프로필은 테스트용 .env 에 COMPOSE_PROFILES 가 없어 빠진다.
@@ -96,7 +99,7 @@ cleanup() {
   step "정리 (down -v, 이미지 삭제)"
   docker rm -f "$PROJECT-load" >/dev/null 2>&1 || true
   docker compose -p "$PROJECT" down -v --remove-orphans >/dev/null 2>&1 || true
-  docker image rm -f "$IMAGE" "$WEB_IMAGE" "$IMAGE-next" "$WEB_IMAGE-next" >/dev/null 2>&1 || true
+  docker image rm -f "$IMAGE" "$WEB_IMAGE" "$IMAGE-next" "$WEB_IMAGE-next" "$IMAGE-third" "$WEB_IMAGE-alt" >/dev/null 2>&1 || true
   rm -rf "$WORK"
   return $status
 }
@@ -117,6 +120,9 @@ build_image() {
   fi
 }
 
+# 이미지에 굽는 커밋. deploy.sh 는 /health 의 commit 을 api 이미지에 구운 이 값과 대조한다.
+COMMIT="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123456789abcdef01234567)"
+
 # ── 1. jar → API 이미지 ────────────────────────────────────────────────────────
 step "jar 빌드 (apps/api ./gradlew bootJar)"
 # 러너에 데몬을 남기지 않도록 CI 에서만 --no-daemon.
@@ -132,7 +138,7 @@ case "${SMOKE_BUILD_CACHE:-}" in
   read) api_cache=(--cache-from type=gha,scope=acttub-api) ;;
   write) api_cache=(--cache-from type=gha,scope=acttub-api --cache-to type=gha,mode=max,ignore-error=true,scope=acttub-api) ;;
 esac
-build_image "$IMAGE" ${api_cache[@]+"${api_cache[@]}"} "$API_DIR"
+build_image "$IMAGE" ${api_cache[@]+"${api_cache[@]}"} --build-arg GIT_COMMIT="$COMMIT" "$API_DIR"
 
 step "이미지 안에 ffmpeg·ffprobe·curl·tesseract(한국어) 가 있고 non-root 로 돈다"
 # ENTRYPOINT 가 java 라 --entrypoint 로 바꿔 부른다. 첫 줄만 보여 준다(head 는 pipefail 과 충돌).
@@ -158,9 +164,6 @@ assert_non_root() {
 assert_non_root "$IMAGE"
 
 # ── 2. 웹 이미지 (컨텍스트 = 저장소 루트, 워크스페이스 lockfile 때문) ───────────
-# 커밋은 아래 deploy.sh 에 넘기는 sha 와 같은 값이어야 /health 대조가 성립하므로 여기서 먼저 정한다.
-COMMIT="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123456789abcdef01234567)"
-
 step "웹 이미지 빌드 → $WEB_IMAGE (컨텍스트 $ROOT, build-arg 는 테스트 값)"
 # build-arg 를 받아 빌드가 통과하는지를 본다. 값이 번들까지 갔는지는 아래 6 단계에서 사이트 URL 하나로
 # 확인한다(랜딩 HTML 의 canonical·og:url 에 새겨진다). 호스트는 전부 .invalid — DSN 으로 에러가 나도
@@ -229,22 +232,25 @@ AWS_SECRET_ACCESS_KEY=smoke-secret-key
 TUNNEL_TOKEN=smoke-tunnel-token-unused
 ENV
 
-# deploy <sha> [deploy.sh env...] — 서버에서 부르는 그대로. 이미지는 로컬 태그라 pull 정책만 missing.
-deploy() {
-  local sha="$1"; shift
-  deploy_images "$sha" "$IMAGE" "$WEB_IMAGE" "$@"
-}
-# deploy_images <sha> <api 이미지> <web 이미지> [deploy.sh env...] — 11 단계부터 태그를 바꿔 web 도 새 판으로 만든다.
+# deploy [deploy.sh env...] — 서버에서 부르는 그대로. 이미지는 로컬 태그라 pull 정책만 missing.
+deploy() { deploy_images "$IMAGE" "$WEB_IMAGE" "$@"; }
+# deploy_images <api 이미지> <web 이미지> [deploy.sh env...] — 9 단계부터 이미지를 바꿔 바뀐 서비스만 새로 띄운다.
 deploy_images() {
-  local sha="$1" api="$2" web="$3"; shift 3
-  (cd "$WORK" && env DEPLOY_PULL_POLICY=missing "$@" "$HOME_DIR/deploy.sh" "$sha" "$api" "$web")
+  local api="$1" web="$2"; shift 2
+  (cd "$WORK" && env DEPLOY_PULL_POLICY=missing "$@" "$HOME_DIR/deploy.sh" "$api" "$web")
+}
+# api_image_with_commit <태그> <커밋> — 같은 jar 에 다른 커밋을 구운 api 이미지. 다른 커밋의 배포를 흉내 낸다(11·12 단계).
+api_image_with_commit() {
+  build_image "$1" - <<< "FROM $IMAGE
+ENV RENDER_GIT_COMMIT=$2 SENTRY_RELEASE=$2"
 }
 
 # ── 4. deploy.sh 로 첫 배포 (빈 볼륨) ──────────────────────────────────────────
-step "deploy.sh $COMMIT (빈 볼륨) → release.env·pull·up·healthy 대기·commit 대조"
-deploy "$COMMIT" || fail "deploy.sh 가 첫 배포에서 실패했다"
+step "deploy.sh (빈 볼륨, api 이미지의 커밋 ${COMMIT:0:7}) → release.env·pull·up·healthy 대기·commit 대조"
+deploy || fail "deploy.sh 가 첫 배포에서 실패했다"
 [ -f "$WORK/release.env" ] || fail "deploy.sh 가 release.env 를 쓰지 않았다"
-grep -q "^RENDER_GIT_COMMIT=$COMMIT\$" "$WORK/release.env" || fail "release.env 의 RENDER_GIT_COMMIT 이 $COMMIT 이 아니다"
+# 커밋은 release.env 가 아니라 api 이미지가 담는다 — 배포마다 바뀌는 값이 api 설정에 들어가면 바뀐 것이 없어도 다시 띄운다.
+! grep -q -e '^RENDER_GIT_COMMIT=' -e '^SENTRY_RELEASE=' "$WORK/release.env" || fail "release.env 에 커밋이 들어갔다"
 grep -q "^API_IMAGE=$IMAGE\$" "$WORK/release.env" || fail "release.env 의 API_IMAGE 가 $IMAGE 가 아니다"
 grep -q "^WEB_IMAGE=$WEB_IMAGE\$" "$WORK/release.env" || fail "release.env 의 WEB_IMAGE 가 $WEB_IMAGE 가 아니다"
 compose ps
@@ -403,13 +409,23 @@ fi
 grep -q 'ADMIN_OPS_TOKEN' <<< "$out" || fail "거부 메시지에 ADMIN_OPS_TOKEN 이 없다: $out"
 printf '  %s\n' "${out%%$'\n'*}"
 
-# ── 9. 같은 sha 재실행 → 초록·무변경 (멱등) ────────────────────────────────────
-step "deploy.sh $COMMIT 재실행 → 초록이고 컨테이너 ID 가 그대로다"
+# ── 9. 같은 이미지 재실행 → 초록·무변경 (멱등), web 만 바꾸면 web 만 ──────────────
+step "같은 이미지로 deploy.sh 재실행 → 초록이고 컨테이너 ID 가 그대로다"
 ids_before="$(compose ps -q | sort | tr '\n' ' ')"
-deploy "$COMMIT" || fail "같은 sha 재실행이 실패했다"
+deploy || fail "같은 이미지 재실행이 실패했다"
 ids_after="$(compose ps -q | sort | tr '\n' ' ')"
-[ "$ids_before" = "$ids_after" ] || fail "같은 sha 인데 컨테이너가 바뀌었다: $ids_before → $ids_after"
+[ "$ids_before" = "$ids_after" ] || fail "같은 이미지인데 컨테이너가 바뀌었다: $ids_before → $ids_after"
 echo "  컨테이너 $(printf '%s' "$ids_after" | wc -w | tr -d ' ')개 그대로"
+
+# 웹 이미지 이름이 api 의 설정에 들어가지 않는다(compose.yml 의 api env_file 에 release.env 가 없다).
+step "web 이미지만 바꾼 배포 → web 만 새 컨테이너이고 api·db·proxy 는 그대로다"
+docker tag "$WEB_IMAGE" "$WEB_IMAGE-alt"
+api_before="$(compose ps -q api)" web_before="$(compose ps -q web)" others_before="$(compose ps -q db proxy | sort)"
+deploy_images "$IMAGE" "$WEB_IMAGE-alt" || fail "web 만 바꾼 배포가 실패했다"
+[ "$(compose ps -q api)" = "$api_before" ] || fail "web 만 바꿨는데 api 컨테이너가 바뀌었다"
+[ "$(compose ps -q web)" != "$web_before" ] || fail "web 이미지를 바꿨는데 web 컨테이너가 그대로다"
+[ "$(compose ps -q db proxy | sort)" = "$others_before" ] || fail "web 만 바꿨는데 db·proxy 가 바뀌었다"
+echo "  api $(compose ps -q api | cut -c1-12) 그대로 · web 새 컨테이너"
 
 # ── 10. restore-db.sh 왕복 — 덤프 → DB 변경 → 복원 → 덤프 시점으로 돌아오고 Flyway 는 "up to date" ─────────
 # 백업 복구와 DB 옮기기가 같은 스크립트를 쓴다. 반증하는 것: 실패하면(깨진 덤프·행 수 불일치) 원래 DB 가
@@ -472,14 +488,14 @@ else
 fi
 
 # ── 11. 무중단 재배포 (SOMA-700) ───────────────────────────────────────────────
-# 터널 자리(edge 망의 web = proxy)에서 keep-alive 부하를 건 채 다른 sha 로 배포한다. 이미지는 같고 태그만 바꿔 api·web 둘 다
-# 새 판이 된다. 실패한 요청이 하나도 없어야 하고, 옛 판·새 판이 둘 다 응답했어야(전환이 부하 한가운데서 일어남) 한다.
+# 터널 자리(edge 망의 web = proxy)에서 keep-alive 부하를 건 채 다른 커밋을 구운 api 이미지와 태그만 바꾼 web 이미지로 배포한다.
+# api·web 둘 다 새 판이 된다. 실패한 요청이 하나도 없어야 하고, 옛 판·새 판이 둘 다 응답했어야(전환이 부하 한가운데서 일어남) 한다.
 # 부하는 초당 수십 건으로 둔다. proxy 는 요청마다 연결을 새로 맺어(keepalive_timeout 0) 요청 하나가 연결 넷을 만들고, 닫힌
 # 연결은 커널 연결 추적표에 120초 남는다 — 초당 수백 건이면 표(Docker Desktop 65,536)가 차 DNS 패킷까지 버려진다(실측).
 # 기존 방식(제자리 재생성)의 끊김은 이 부하로도 수천 건으로 드러난다.
 NEXT_COMMIT="$(printf '%s' "$COMMIT" | tr '0-9a-f' '1-9a-f0')"
 IMAGE_NEXT="$IMAGE-next" WEB_IMAGE_NEXT="$WEB_IMAGE-next"
-docker tag "$IMAGE" "$IMAGE_NEXT"
+api_image_with_commit "$IMAGE_NEXT" "$NEXT_COMMIT"
 docker tag "$WEB_IMAGE" "$WEB_IMAGE_NEXT"
 LOAD_JS="$(cat <<'JS'
 const http = require("node:http");
@@ -514,11 +530,11 @@ Promise.all(Array.from({ length: 4 }, loop)).then(() => {
 });
 JS
 )"
-step "deploy.sh ${NEXT_COMMIT:0:7} (다른 sha·태그) — 터널 자리 부하 중 옆에 띄워 넘기기: 실패 0, 옛·새 판 모두 응답"
+step "deploy.sh (다른 커밋 ${NEXT_COMMIT:0:7} 의 api·다른 web 태그) — 터널 자리 부하 중 옆에 띄워 넘기기: 실패 0, 옛·새 판 모두 응답"
 api_before="$(compose ps -q api)" web_before="$(compose ps -q web)" proxy_before="$(compose ps -q proxy)"
 docker run -d --name "$PROJECT-load" --network "${PROJECT}_edge" --entrypoint node "$WEB_IMAGE" -e "$LOAD_JS" >/dev/null
 sleep 2
-deploy_images "$NEXT_COMMIT" "$IMAGE_NEXT" "$WEB_IMAGE_NEXT" || fail "다른 sha 재배포가 실패했다"
+deploy_images "$IMAGE_NEXT" "$WEB_IMAGE_NEXT" || fail "다른 커밋의 이미지로 재배포가 실패했다"
 docker stop -t 30 "$PROJECT-load" >/dev/null
 load="$(docker logs "$PROJECT-load" 2>&1)"
 docker rm -f "$PROJECT-load" >/dev/null
@@ -547,13 +563,16 @@ printf '%s\n' "$logs" | grep -E 'Current version of schema|is up to date' | tail
 # ── 12. 새 판이 healthy 가 못 되면 옛 판을 그대로 둔다 ──────────────────────────
 # 대기 상한을 api 기동보다 짧게 줘 크래시루프·느린 기동을 흉내 낸다.
 THIRD_COMMIT="$(printf '%s' "$COMMIT" | tr '0-9a-f' '2-9a-f01')"
-step "deploy.sh ${THIRD_COMMIT:0:7} + DEPLOY_WAIT_SECONDS=5 — 새 api 가 healthy 가 못 되면 exit≠0, 옛 판이 그대로"
+api_image_with_commit "$IMAGE-third" "$THIRD_COMMIT"
+step "deploy.sh (커밋 ${THIRD_COMMIT:0:7} 의 api 만 바꿈) + DEPLOY_WAIT_SECONDS=5 — 새 api 가 healthy 가 못 되면 exit≠0, 옛 판이 그대로"
 ids_before="$(compose ps -aq | sort | tr '\n' ' ')"
 cp "$WORK/release.env" "$WORK/release.env.before"
-if out="$(deploy_images "$THIRD_COMMIT" "$IMAGE_NEXT" "$WEB_IMAGE_NEXT" DEPLOY_WAIT_SECONDS=5 2>&1)"; then
+if out="$(deploy_images "$IMAGE-third" "$WEB_IMAGE_NEXT" DEPLOY_WAIT_SECONDS=5 2>&1)"; then
   printf '%s\n' "$out"; fail "새 api 가 5초 안에 healthy 일 수 없는데 deploy.sh 가 초록으로 끝났다"
 fi
 grep -q '✗.*healthy 가 되지 않았다' <<< "$out" || { printf '%s\n' "$out"; fail "healthy 시간 초과가 아닌 다른 이유로 실패했다"; }
+# config web 의 출력에는 web 이 기대는 api 블록도 나온다. web 자신의 블록만 세므로 api 만 바뀐 배포는 web 을 새로 띄우지 않는다.
+grep -q '^  web 그대로' <<< "$out" || { printf '%s\n' "$out"; fail "api 만 바꿨는데 web 을 새로 띄웠다"; }
 [ "$(compose ps -aq | sort | tr '\n' ' ')" = "$ids_before" ] || fail "실패한 배포가 컨테이너를 바꿨다(새 컨테이너가 남았거나 옛 것이 사라짐)"
 cmp -s "$WORK/release.env.before" "$WORK/release.env" || fail "실패한 배포가 release.env 를 되돌리지 않았다"
 [ "$(proxy_commit)" = "${NEXT_COMMIT:0:7}" ] || fail "실패한 배포 뒤 옛 판(${NEXT_COMMIT:0:7})이 응답하지 않는다"
@@ -563,4 +582,4 @@ printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
 step "commit 불일치 되돌리기·롤백 중 긴 요청·같은 태그 재빌드 (격리 모형 앱 + 실제 nginx)"
 python3 "$HOME_DIR/rollout-test.py" "$WEB_IMAGE"
 
-printf '\n✔ 스모크 통과 — api·web 이미지·deploy.sh(첫 배포·멱등 재실행·부하 중 무중단 재배포·healthy 실패와 commit 불일치의 되돌리기·롤백 중 긴 요청)·restore-db.sh 왕복(SMOKE_RESTORE=%s)·compose(web+api+db+proxy, 망 별칭)·Flyway v1→v%s·proxy 경유 /health commit %s→%s\n' "${SMOKE_RESTORE:-true}" "$latest" "${COMMIT:0:7}" "${NEXT_COMMIT:0:7}"
+printf '\n✔ 스모크 통과 — api·web 이미지·deploy.sh(첫 배포·멱등 재실행·부하 중 무중단 재배포·healthy 실패와 commit 불일치의 되돌리기·롤백 중 긴 요청)·restore-db.sh 왕복(SMOKE_RESTORE=%s)·compose(web+api+db+proxy, 망 별칭)·Flyway v1→v%s·proxy 경유 /health commit(api 이미지의 커밋) %s→%s\n' "${SMOKE_RESTORE:-true}" "$latest" "${COMMIT:0:7}" "${NEXT_COMMIT:0:7}"

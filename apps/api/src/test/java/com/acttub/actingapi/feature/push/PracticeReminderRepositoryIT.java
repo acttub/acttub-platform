@@ -13,15 +13,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import com.acttub.actingapi.feature.push.app.PracticeReminderPolicy;
+import com.acttub.actingapi.feature.push.domain.PracticeReminderPolicy;
 import com.acttub.actingapi.feature.push.app.PracticeReminderRepository;
 import com.acttub.actingapi.feature.push.app.PracticeReminderRepository.Candidate;
 import com.acttub.actingapi.feature.push.app.PracticeReminderService;
 import com.acttub.actingapi.feature.push.app.PushMessage;
 import com.acttub.actingapi.feature.push.app.PushTokenRepository;
-import com.acttub.actingapi.feature.push.app.ReminderContent;
-import com.acttub.actingapi.feature.push.app.ReminderCopy;
-import com.acttub.actingapi.feature.push.app.ReminderKind;
+import com.acttub.actingapi.feature.push.domain.ReminderContent;
+import com.acttub.actingapi.feature.push.domain.ReminderCopy;
+import com.acttub.actingapi.feature.push.domain.ReminderKind;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -373,6 +373,9 @@ class PracticeReminderRepositoryIT {
             @Override public List<com.acttub.actingapi.feature.push.app.PushTarget> analysisDoneTargets(UUID sessionId) { return List.of(); }
             @Override public List<com.acttub.actingapi.feature.push.app.PushTarget> scriptSplitTargets(UUID userId) { return List.of(); }
             @Override public List<com.acttub.actingapi.feature.push.app.PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion) {
+                return List.of();
+            }
+            @Override public List<com.acttub.actingapi.feature.push.app.PushTarget> directMessageTargets(UUID userId) {
                 return List.of();
             }
         };

@@ -39,7 +39,7 @@ test('리딩: 홈이 받아 둔 대본 목록으로 이어 읽을 회차 하나�
   const api = fakeApi({ sessions: { a: [session] } });
   await prefetchReadingResume(api);
   assert.deepEqual(api.calls, ['sessions:a'], '대본 목록은 다시 받지 않는다');
-  assert.deepEqual(lastRead('readingResume'), { script: s, session });
+  assert.deepEqual(lastRead('readingResume'), { script: s, step: 'reading', session, readCount: 0 });
 });
 
 test('리딩: 이어 읽을 대본이 없으면 카드 없음으로 남기고 회차를 받지 않는다', async () => {

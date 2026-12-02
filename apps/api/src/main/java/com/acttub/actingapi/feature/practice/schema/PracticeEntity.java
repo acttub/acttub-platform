@@ -101,6 +101,11 @@ public class PracticeEntity extends AppGeneratedUuidEntity {
     @Column(name = "language")
     String language;
 
+    /** 옛 연습의 앞선 대화(V109). 옮길 때 한 번 채웠고 코드는 쓰지 않는다 — 읽기는 native 조회다. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "previous_conversations", insertable = false, updatable = false, columnDefinition = "jsonb")
+    JsonNode previousConversations;
+
     protected PracticeEntity() {
     }
 

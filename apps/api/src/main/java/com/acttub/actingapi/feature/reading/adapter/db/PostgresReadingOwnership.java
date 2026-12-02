@@ -3,7 +3,7 @@ package com.acttub.actingapi.feature.reading.adapter.db;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.AccountRowLock;
-import com.acttub.actingapi.feature.reading.app.ReadingOwnership;
+import com.acttub.actingapi.feature.transfer.app.ReadingOwnership;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 

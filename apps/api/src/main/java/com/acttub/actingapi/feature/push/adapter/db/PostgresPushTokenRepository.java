@@ -6,10 +6,10 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.AccountRowLock;
+import com.acttub.actingapi.feature.profile.app.PushTokenRevocation;
 import com.acttub.actingapi.feature.push.app.AppVersion;
-import com.acttub.actingapi.feature.push.app.PushTokenRepository;
-import com.acttub.actingapi.feature.push.app.PushTokenRevocation;
 import com.acttub.actingapi.feature.push.app.PushTarget;
+import com.acttub.actingapi.feature.push.app.PushTokenRepository;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
@@ -104,10 +104,7 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
     /**
      * ⚠ 토글은 프로필의 것이다({@code user_profiles}). 보내기 직전에 읽어 거르는 일이라 같은 질의에서
      * 읽는다 — 다른 feature 의 Schema Entity 를 import 하지 않도록 native SQL 로 둔다. 프로필 행이 없으면
-     * 기본값(켜짐)으로 본다.
-     *
-     * <p>분석 워커가 둘이라 받는 id 도 둘 중 하나다 — 0.1.0 회차({@code practices}, practice.analyze)와 옛 세션
-     * ({@code practice_sessions}). 옛 표만 보면 0.1.0 회차의 완료 알림이 한 통도 나가지 않는다(SOMA-844).
+     * 기본값(켜짐)으로 본다. 받는 id 는 회차({@code practices}, practice.analyze)다 — 옛 세션을 분석하던 워커는 지웠다.
      */
     @Override
     public List<PushTarget> analysisDoneTargets(UUID sessionId) {
@@ -115,9 +112,7 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
                 SELECT push.token, push.locale
                 FROM push_tokens push
                 LEFT JOIN user_profiles profile ON profile.user_id=push.user_id
-                WHERE push.user_id IN (SELECT user_id FROM practices WHERE id=:sessionId
-                                       UNION ALL
-                                       SELECT user_id FROM practice_sessions WHERE id=:sessionId)
+                WHERE push.user_id IN (SELECT user_id FROM practices WHERE id=:sessionId)
                   AND COALESCE(profile.notify_analysis_done,true)
                 ORDER BY push.created_at
                 """, Tuple.class)
@@ -159,5 +154,17 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
                         row.get("token", String.class),
                         row.get("locale", String.class)))
                 .toList();
+    }
+
+    @Override
+    public List<PushTarget> directMessageTargets(UUID userId) {
+        return entityManager.createQuery("""
+                        select new com.acttub.actingapi.feature.push.app.PushTarget(push.token, push.locale)
+                        from PushTokenEntity push
+                        where push.userId = :userId
+                        order by push.createdAt
+                        """, PushTarget.class)
+                .setParameter("userId", userId)
+                .getResultList();
     }
 }

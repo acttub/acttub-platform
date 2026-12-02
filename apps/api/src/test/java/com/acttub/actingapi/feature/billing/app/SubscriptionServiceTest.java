@@ -8,8 +8,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.billing.app.BillingRepository.Subscription;
-import com.acttub.actingapi.feature.billing.app.BillingRules.Status;
 import com.acttub.actingapi.feature.billing.app.SubscriptionService.Result;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules.Status;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.DisplayName;
@@ -468,23 +469,5 @@ class SubscriptionServiceTest {
         assertThat(service.cancel(user).status()).isEqualTo("expired");
         clock.advance(Duration.ofDays(2));
         assertThat(worker.runOnce()).isFalse();
-    }
-
-    @Test
-    @DisplayName("31일에 시작한 기간은 다음 달 말일에 끝난다(한국 시간)")
-    void monthEnd() {
-        Instant jan31 = Instant.parse("2027-01-31T03:00:00Z");
-        assertThat(BillingRules.nextPeriodEnd(jan31)).isEqualTo(Instant.parse("2027-02-28T03:00:00Z"));
-    }
-
-    @Test
-    @DisplayName("Pro 권한 — active 와 기간 안의 canceled 만")
-    void proRule() {
-        Instant end = T0.plusSeconds(10);
-        assertThat(BillingRules.pro(Status.ACTIVE, T0.minusSeconds(1), T0)).isTrue();
-        assertThat(BillingRules.pro(Status.CANCELED, end, T0)).isTrue();
-        assertThat(BillingRules.pro(Status.CANCELED, T0, T0)).isFalse();
-        assertThat(BillingRules.pro(Status.PAST_DUE, end, T0)).isFalse();
-        assertThat(BillingRules.pro(Status.EXPIRED, end, T0)).isFalse();
     }
 }

@@ -203,7 +203,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 
 `practice_blockage_submitted`는 도움 갈래를 실제로 고른 사람만 세며, 자동으로 채우는 `그 외` 기본값은 포함하지 않는다. 업로드는 준비 화면의 시작 버튼을 누른 뒤 바로 시작하고, 실패는 같은 진행 자리에서 안내한다.
 
-`error_code`는 회차 응답의 `job.failure_reason`을 웹이 옮긴 값([practice-view.ts](src/features/practice/practice-view.ts)의 `toErrorCode`, 값 목록은 `posthog.ts`의 `AnalysisErrorCode`)을 그대로 싣는다. 지금 화면은 이 값을 전혀 쓰지 않는다.
+`error_code`는 회차 응답의 `job.failure_reason`을 웹이 옮긴 값(값 목록은 `posthog.ts`의 `AnalysisErrorCode`)을 그대로 싣는다. 지금 화면은 이 값을 전혀 쓰지 않는다.
 
 `reason_code`는 HTTP status 숫자 또는 `network`·`aborted` 같은 고정 문자열만. **에러 메시지 원문을 넣지 않는다** — 서버 메시지에 무엇이 실려 올지 보장할 수 없다.
 

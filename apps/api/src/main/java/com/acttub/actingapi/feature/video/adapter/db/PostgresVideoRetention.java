@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.acttub.actingapi.feature.profile.app.VideoRetention;
 import com.acttub.actingapi.feature.video.app.VideoObjectCleanup;
-import com.acttub.actingapi.feature.video.app.VideoRetention;
 import com.acttub.actingapi.platform.persistence.NativeTuples;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;

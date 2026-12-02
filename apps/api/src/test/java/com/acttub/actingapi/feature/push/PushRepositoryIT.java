@@ -24,14 +24,14 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.feature.push.app.PracticeReminderPolicy;
+import com.acttub.actingapi.feature.push.domain.PracticeReminderPolicy;
 import com.acttub.actingapi.feature.push.app.PracticeReminderRepository;
 import com.acttub.actingapi.feature.push.app.PracticeReminderRepository.Candidate;
 import com.acttub.actingapi.feature.push.app.PushOpenRepository;
 import com.acttub.actingapi.feature.push.app.PushTarget;
 import com.acttub.actingapi.feature.push.app.PushTokenRepository;
-import com.acttub.actingapi.feature.push.app.ReminderCopy;
-import com.acttub.actingapi.feature.push.app.ReminderKind;
+import com.acttub.actingapi.feature.push.domain.ReminderCopy;
+import com.acttub.actingapi.feature.push.domain.ReminderKind;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;

@@ -21,6 +21,7 @@ import {
   commitRefreshedTokens,
   emitAccountDeactivated,
   emitConsentRequired,
+  emitMaintenance,
   emitProfileRequired,
   emitUpdateRequired,
   getAccessToken,
@@ -75,11 +76,13 @@ import type {
   CommunityImageIntent,
   CommunityPost,
   CommunityReportBody,
+  CommunityReportReason,
   LikeResponse,
   PostListResponse,
   PostUpdateBody,
   PostWriteBody,
 } from '@/lib/community';
+import type { DirectConversation, DirectConversationList, DirectMessage, DirectMessageList } from '@/lib/messages';
 import type { ReadingExampleListResponse, ReadingExampleStart } from '@/lib/reading/examples';
 import type { ExampleAudioResponse } from '@/lib/reading/example-audio';
 import type { ReadingRating, ReadingRatingBody } from '@/lib/reading/session-rating';
@@ -138,6 +141,7 @@ import type { AdSlotPick } from '@/lib/ads';
 import { currentLanguage, translate } from './i18n.ts';
 
 import type { BillingMe } from '@/lib/billing';
+import type { InviteMe } from '@/lib/invite';
 export { ApiError } from '@/lib/api-request';
 import type { DiscoveryPayload } from '@/lib/discovery';
 import type { AirbridgeDevicePayload } from '@/lib/airbridge-device';
@@ -172,6 +176,7 @@ const requestClient = createApiRequestClient({
   emitProfileRequired,
   emitAccountDeactivated,
   emitUpdateRequired,
+  emitMaintenance,
 });
 
 // ─── 도메인 타입 ────────────────────────────────────────────────────────────
@@ -457,6 +462,16 @@ export const api = {
     return request(`/v2/ads?${new URLSearchParams({ slot }).toString()}`, {}, { auth: true, timeoutMs: 8_000 });
   },
 
+  /** 무료 코칭 한도 뒤 「광고 보고 1회 더」를 지금 보일까(SOMA-1067). 서버 스위치가 꺼져 있거나 대상이 아니면 false. */
+  coachingRewardStatus(): Promise<{ available: boolean }> {
+    return request('/v2/coaching-rewards', {}, { auth: true, timeoutMs: 8_000 });
+  },
+
+  /** 광고를 띄울 때 만든 요청 id 로 서버가 1회를 더했는가(SOMA-1067). */
+  coachingRewardGranted(requestId: string): Promise<{ granted: boolean }> {
+    return request(`/v2/coaching-rewards/requests/${encodeURIComponent(requestId)}`, {}, { auth: true, timeoutMs: 5_000 });
+  },
+
   /** 직접·자체 광고 노출(한 사람·광고·하루 1회는 서버가 거른다)·클릭 기록. */
   recordAdEvent(adId: string, slot: string, event: 'impression' | 'click'): Promise<void> {
     return request<void>(`/v2/ads/${encodeURIComponent(adId)}/events`, jsonInit({ slot, event }), { timeoutMs: 8_000 });
@@ -473,6 +488,16 @@ export const api = {
    */
   syncStorePurchases(): Promise<BillingMe> {
     return request('/v2/billing/store/sync', jsonInit({}), { auth: true, timeoutMs: 20_000 });
+  },
+
+  // 친구 초대(SOMA-865) --------------------------------------------------------
+  /** 내 초대 코드와 코드 넣기 가능 여부. 서버가 기능을 닫아 두었으면 404 invite_unavailable — 앱은 초대 칸을 숨긴다. */
+  inviteMe(): Promise<InviteMe> {
+    return request('/v2/invite/me', {}, { auth: true, timeoutMs: 10_000 });
+  },
+  /** 받은 초대 코드 넣기. 거절은 404 invite_code_not_found, 409 own_invite_code·invite_already_redeemed·invite_window_closed. */
+  redeemInviteCode(code: string): Promise<InviteMe> {
+    return request('/v2/invite/redeem', jsonInit({ code }), { auth: true, timeoutMs: 10_000 });
   },
 
 
@@ -1601,10 +1626,12 @@ export const api = {
   },
 
   /** 글 목록 — 최신순 커서. `category` 가 비면 전체다. 차단한 사람의 글은 서버가 뺀다. */
-  communityPosts(params: { category?: string; cursor?: string | null } = {}): Promise<PostListResponse> {
+  communityPosts(params: { category?: string; cursor?: string | null; limit?: number } = {}): Promise<PostListResponse> {
     const query = new URLSearchParams();
     if (params.category) query.set('category', params.category);
     if (params.cursor) query.set('cursor', params.cursor);
+    // 비우면 서버 기본 쪽 크기(20). 홈은 인기 글을 고르려고 조금 더 받는다(lib/home-board).
+    if (params.limit) query.set('limit', String(params.limit));
     const qs = query.toString();
     return request<PostListResponse>(`/v2/community/posts${qs ? `?${qs}` : ''}`, {}, { timeoutMs: 20_000 });
   },
@@ -1678,6 +1705,61 @@ export const api = {
   /** 게시판 차단 — 그 사람의 글·댓글이 내 목록에서 빠진다. */
   blockCommunityUser(userId: string): Promise<void> {
     return request<void>('/v2/community/blocks', jsonInit({ user_id: userId }), { timeoutMs: 15_000 });
+  },
+
+  // 배우끼리 1:1 메시지(SOMA-1039, /v2/messages) ------------------------------------------
+  /**
+   * 대화를 연다. 두 사람의 대화가 이미 있으면 그 대화(200), 새 대화는 201 이다. 자기 자신 400, 없는 상대 404, 보이지 않는 글
+   * 404 post_not_found, 차단 403 message_blocked, 하루 21번째 429 daily_conversation_limit.
+   */
+  startDirectConversation(body: { user_id: string; post_id?: string }): Promise<DirectConversation> {
+    return request<DirectConversation>('/v2/messages/conversations', jsonInit(body), { timeoutMs: 20_000 });
+  },
+
+  /** 메시지가 있는 내 대화, 최근 것부터. */
+  listConversations(cursor?: string | null): Promise<DirectConversationList> {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    return request<DirectConversationList>(`/v2/messages/conversations${query}`, {}, { timeoutMs: 20_000 });
+  },
+
+  /** 대화방 머리 — 상대, 시작 글, 보낼 수 있는지. 참여자가 아니면 404. */
+  conversation(conversationId: string): Promise<DirectConversation> {
+    return request<DirectConversation>(`/v2/messages/conversations/${encodeURIComponent(conversationId)}`, {}, { timeoutMs: 20_000 });
+  },
+
+  /** 대화의 메시지, 최근 것부터. `cursor` 로 더 옛 것을 읽는다. */
+  listMessages(conversationId: string, cursor?: string | null): Promise<DirectMessageList> {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    return request<DirectMessageList>(`/v2/messages/conversations/${encodeURIComponent(conversationId)}/messages${query}`, {}, {
+      timeoutMs: 20_000,
+    });
+  },
+
+  /** 보낸다. 같은 요청 id 의 재전송은 같은 메시지다(다시 보내기도 처음 id 를 쓴다). 하루 301번째는 429. */
+  sendMessage(conversationId: string, body: { request_id: string; body: string }): Promise<DirectMessage> {
+    return postIdempotent<DirectMessage>(`/v2/messages/conversations/${encodeURIComponent(conversationId)}/messages`, body, {
+      requestId: body.request_id,
+      timeoutMs: 20_000,
+    });
+  },
+
+  /** 지금까지 온 메시지를 읽은 것으로 둔다. */
+  markConversationRead(conversationId: string): Promise<void> {
+    return request<void>(`/v2/messages/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'POST' }, {
+      timeoutMs: 15_000,
+    });
+  },
+
+  /** 대화(상대) 신고. 같은 대화를 다시 신고하면 409. */
+  reportConversation(conversationId: string, body: { reason: CommunityReportReason; detail?: string }): Promise<void> {
+    return request<void>(`/v2/messages/conversations/${encodeURIComponent(conversationId)}/reports`, jsonInit(body), {
+      timeoutMs: 20_000,
+    });
+  },
+
+  /** 프로필 「메시지」 배지 — 상대가 보냈고 아직 읽지 않은 메시지 수. */
+  unreadMessageCount(): Promise<{ unread_count: number }> {
+    return request<{ unread_count: number }>('/v2/messages/unread-count', {}, { timeoutMs: 15_000 });
   },
 
   // 알림함(challenge.notification) -------------------------------------------------

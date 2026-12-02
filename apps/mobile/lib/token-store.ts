@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { createAuthCredentialStore } from '@/lib/auth-credentials';
 import type { AuthUser, ConsentDocument } from '@/lib/api';
+import type { MaintenanceNotice } from '@/lib/api-request';
 import {
   createCredentialMutationQueue,
   type CredentialExpectation,
@@ -29,6 +30,7 @@ const consentRequiredListeners = new Set<ConsentListener>();
 const profileRequiredListeners = new Set<Listener>();
 const accountDeactivatedListeners = new Set<Listener>();
 const updateRequiredListeners = new Set<Listener>();
+const maintenanceListeners = new Set<(notice: MaintenanceNotice) => void>();
 
 /** 토큰이 비워졌을 때(로그아웃·세션 만료) 호출된다. 구독 해제 함수를 반환. */
 export function onTokensCleared(fn: Listener): () => void {
@@ -56,6 +58,12 @@ export function onUpdateRequired(fn: Listener): () => void {
   return () => updateRequiredListeners.delete(fn);
 }
 
+/** 점검 Worker가 503 maintenance 로 답했을 때 호출된다. 구독 해제 함수를 반환. */
+export function onMaintenance(fn: (notice: MaintenanceNotice) => void): () => void {
+  maintenanceListeners.add(fn);
+  return () => maintenanceListeners.delete(fn);
+}
+
 /** refresh가 legacy principal을 교정했을 때 인증 컨텍스트에 새 user를 알린다. */
 export function onStoredUserChanged(fn: UserListener): () => void {
   return credentialMutationQueue.onStoredUserChanged(fn);
@@ -71,6 +79,10 @@ export function emitProfileRequired(): void {
 
 export function emitUpdateRequired(): void {
   for (const fn of updateRequiredListeners) fn();
+}
+
+export function emitMaintenance(notice: MaintenanceNotice): void {
+  for (const fn of maintenanceListeners) fn(notice);
 }
 
 /**

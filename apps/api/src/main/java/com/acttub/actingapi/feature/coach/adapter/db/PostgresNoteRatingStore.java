@@ -6,8 +6,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.AccountRowLock;
-import com.acttub.actingapi.feature.coach.app.NoteRatingOwnership;
 import com.acttub.actingapi.feature.coach.app.NoteRatingStore;
+import com.acttub.actingapi.feature.transfer.app.NoteRatingOwnership;
 import com.acttub.actingapi.platform.persistence.NativeTuples;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;

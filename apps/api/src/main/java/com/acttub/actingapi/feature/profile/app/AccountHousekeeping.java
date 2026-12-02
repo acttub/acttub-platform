@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.StaleRefreshTokens;
-import com.acttub.actingapi.feature.practice.app.DeletedPracticePurge;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import org.springframework.stereotype.Service;

@@ -47,6 +47,7 @@ export const AD_SLOTS = {
   analyzing_wait_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
   script_parse_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
   reading_done_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
+  coaching_done_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
 } as const satisfies Record<string, { size: AdSize; phase: AdPhase }>;
 
 export type AdSlotKey = keyof typeof AD_SLOTS;
@@ -156,7 +157,7 @@ export function bannerUnitFor(
 }
 
 /** 전면 칸(SOMA-1085). 서버는 이 칸에 NETWORK(AdMob 전면) 아니면 NONE 만 준다. */
-export const FULL_SCREEN_SLOTS = ['analyzing_wait_full', 'script_parse_full', 'reading_done_full'] as const;
+export const FULL_SCREEN_SLOTS = ['analyzing_wait_full', 'script_parse_full', 'reading_done_full', 'coaching_done_full'] as const;
 export type FullScreenSlotKey = (typeof FULL_SCREEN_SLOTS)[number];
 
 /** Google 공식 테스트 전면 광고 단위. 개발·dev 빌드는 늘 이것만 쓴다. */
@@ -178,6 +179,103 @@ export const PRODUCTION_INTERSTITIAL_UNITS: { android: string; ios: string } = {
 export function interstitialUnitFor(platform: 'ios' | 'android', apiUrl: string | undefined): string | null {
   if (!isProductionApiUrl(apiUrl)) return TEST_INTERSTITIAL_UNIT[platform];
   return PRODUCTION_INTERSTITIAL_UNITS[platform] || null;
+}
+
+/** Google 공식 테스트 보상형 광고 단위(SOMA-1067). 개발·dev 빌드는 늘 이것만 쓴다. */
+export const TEST_REWARDED_UNIT = {
+  android: 'ca-app-pub-3940256099942544/5224354917',
+  ios: 'ca-app-pub-3940256099942544/1712485313',
+} as const;
+
+/**
+ * 운영 AdMob 보상형 광고 단위(무료 코칭 1회 더, SOMA-1067). 2026-11-28 AdMob 콘솔에서 만들었다(이름 「코칭 1회 더 보상형」,
+ * 리워드 「코칭」 1). 서버 측 확인 URL(`https://acttub.com/v2/coaching-rewards/ssv`)은 그 API 가 운영에 올라간 뒤 콘솔에서
+ * 연결한다 — 연결 전에는 시청해도 서버가 횟수를 주지 않는다. 비우면 운영 빌드는 버튼을 보이지 않는다.
+ */
+export const PRODUCTION_REWARDED_UNITS: { android: string; ios: string } = {
+  android: 'ca-app-pub-9577213564323927/9500328217',
+  ios: 'ca-app-pub-9577213564323927/5577074271',
+};
+
+/** 보상형 광고 단위. 운영 API 를 보는 빌드만 실제 단위(없으면 null — 버튼을 숨긴다), 나머지는 Google 테스트 단위다. */
+export function rewardedUnitFor(platform: 'ios' | 'android', apiUrl: string | undefined): string | null {
+  if (!isProductionApiUrl(apiUrl)) return TEST_REWARDED_UNIT[platform];
+  return PRODUCTION_REWARDED_UNITS[platform] || null;
+}
+
+/** 광고를 다 본 뒤 서버 지급을 묻는 간격(ms). 합이 약 10초다 — AdMob 콜백은 보통 몇 초 안에 온다. */
+export const REWARD_CONFIRM_DELAYS_MS = [1000, 1500, 2000, 2500, 3000] as const;
+
+/**
+ * 서버가 지급을 확인할 때까지 간격마다 묻는다. 확인되면 true, 끝까지 안 되면 false. 묻기 하나가 실패(네트워크)해도 다음 간격에 다시 묻는다.
+ * wait 는 테스트가 시간을 건너뛰게 넘긴다.
+ */
+export async function confirmReward(
+  check: () => Promise<boolean>,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  delays: readonly number[] = REWARD_CONFIRM_DELAYS_MS,
+): Promise<boolean> {
+  for (const delay of delays) {
+    await wait(delay);
+    if (await check().catch(() => false)) return true;
+  }
+  return false;
+}
+
+/**
+ * 목록 사이 네이티브 광고(11/29) — 게시판 글 목록·배우들이 연 챌린지·오디션 목록에 글·카드 8개마다 하나. 서버 칸이 아니라
+ * 앱이 Pro·첫 사용자 여부로 거른다. 이름은 이벤트의 slot 값으로만 쓴다.
+ */
+export const NATIVE_LIST_SLOTS = ['community_list_native', 'challenges_list_native', 'auditions_list_native'] as const;
+export type NativeListSlot = (typeof NATIVE_LIST_SLOTS)[number];
+
+/** 글·카드 몇 개마다 광고 하나. */
+export const NATIVE_LIST_EVERY = 8;
+/** 한 화면에서 불러 둘 네이티브 광고 수의 상한 — 끝없이 이어 받는 목록에서 광고 객체가 쌓이지 않게. */
+export const NATIVE_LIST_MAX_ADS = 5;
+
+/** Google 공식 테스트 네이티브 광고 단위. 개발·dev 빌드는 늘 이것만 쓴다. */
+export const TEST_NATIVE_UNIT = {
+  android: 'ca-app-pub-3940256099942544/2247696110',
+  ios: 'ca-app-pub-3940256099942544/3986624511',
+} as const;
+
+/** 운영 AdMob 네이티브 광고 단위(콘솔 이름 「목록 네이티브 광고」). 공개값이다. */
+export const PRODUCTION_NATIVE_UNITS: { android: string; ios: string } = {
+  android: 'ca-app-pub-9577213564323927/6923445965',
+  ios: 'ca-app-pub-9577213564323927/7310458774',
+};
+
+/** 네이티브 광고 단위. 운영 API 를 보는 빌드만 실제 단위(없으면 null — 띄우지 않는다), 나머지는 Google 테스트 단위다. */
+export function nativeUnitFor(platform: 'ios' | 'android', apiUrl: string | undefined): string | null {
+  if (!isProductionApiUrl(apiUrl)) return TEST_NATIVE_UNIT[platform];
+  return PRODUCTION_NATIVE_UNITS[platform] || null;
+}
+
+/**
+ * index 번째(0부터, 목록 전체 순서) 글 뒤에 끼울 광고의 순번(0부터). 8번째·16번째… 글 뒤에 끼운다.
+ * 끼울 자리가 아니거나 상한을 넘으면 null.
+ */
+export function nativeAdOrdinalAfter(
+  index: number,
+  every: number = NATIVE_LIST_EVERY,
+  max: number = NATIVE_LIST_MAX_ADS,
+): number | null {
+  if (!Number.isInteger(index) || index < 0 || every < 1) return null;
+  if ((index + 1) % every !== 0) return null;
+  const ordinal = (index + 1) / every - 1;
+  return ordinal < max ? ordinal : null;
+}
+
+/**
+ * 목록 네이티브 광고를 불러올지. 첫 사용자(첫 연습 전)로 확인됐으면 비우고, 무료로 확인된 사람에게만 불러온다.
+ * Pro 이거나 구독 상태를 아직 모르면(못 받았으면) 두지 않는다. 결제 기능이 닫혀 있으면(404) 부르는 쪽이 무료로 넘긴다.
+ */
+export function nativeListAllowed(input: {
+  firstTime: 'unknown' | 'first' | 'practiced';
+  billing: 'free' | 'pro' | 'unknown';
+}): boolean {
+  return input.firstTime !== 'first' && input.billing === 'free';
 }
 
 /** 같은 사람에게 전면 광고는 3분에 한 번까지(11/19 수익 모델 확정). */

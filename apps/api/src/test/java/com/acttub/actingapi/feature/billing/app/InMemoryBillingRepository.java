@@ -10,7 +10,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.billing.app.BillingRules.Status;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules.Status;
+import com.acttub.actingapi.feature.billing.domain.StoreState;
 
 /** 단위 테스트용 장부. 저장소 SQL 의 조건부 갱신을 같은 조건으로 흉내 낸다. */
 class InMemoryBillingRepository implements BillingRepository {

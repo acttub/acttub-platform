@@ -12,11 +12,9 @@ import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
-import tools.jackson.databind.JavaType;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.introspect.BeanPropertyDefinition;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.stereotype.Component;
@@ -186,10 +184,9 @@ final class RequestBodyTreeValidator {
     }
 
     private String wireName(Class<?> bodyType, RecordComponent component) {
-        JavaType javaType = mapper.constructType(bodyType);
-        return ApiErrorAdvice.deserializationProperties(mapper, javaType).stream()
-                .filter(property -> property.getInternalName().equals(component.getName()))
-                .map(BeanPropertyDefinition::getName)
+        return errors.properties(mapper.constructType(bodyType)).stream()
+                .filter(property -> property.internalName().equals(component.getName()))
+                .map(ApiErrorAdvice.Property::name)
                 .findFirst()
                 .orElse(component.getName());
     }

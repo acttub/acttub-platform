@@ -2,18 +2,15 @@ package com.acttub.actingapi.feature.practice.adapter.db;
 
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.practice.app.PracticeOwnership;
-import jakarta.persistence.EntityManager;
+import com.acttub.actingapi.feature.transfer.app.PracticeOwnership;
 import org.springframework.stereotype.Repository;
 
-/** 게스트의 연습을 회원에게 넘긴다. 옛 {@code practice_sessions} 와 0.1.0 회차를 함께 옮긴다. */
+/** 게스트의 연습을 회원에게 넘긴다. 옛 연습도 회차 행으로 옮겨 있어 회차만 옮기면 된다. */
 @Repository
 class PostgresPracticeOwnership implements PracticeOwnership {
-    private final EntityManager entityManager;
     private final PracticeJpaRepository practices;
 
-    PostgresPracticeOwnership(EntityManager entityManager, PracticeJpaRepository practices) {
-        this.entityManager = entityManager;
+    PostgresPracticeOwnership(PracticeJpaRepository practices) {
         this.practices = practices;
     }
 
@@ -26,12 +23,6 @@ class PostgresPracticeOwnership implements PracticeOwnership {
      */
     @Override
     public void reassign(UUID from, UUID to) {
-        // 옛 표에 남은 자료(이전 대화·옛 노트)의 주인은 practice_sessions 로 확인한다. 그래서 두 표를 함께 옮긴다 —
-        // 이관은 한 트랜잭션이다(specs/practice 「이관·삭제·탈퇴」).
-        entityManager.createNativeQuery("UPDATE practice_sessions SET user_id = :to WHERE user_id = :from")
-                .setParameter("to", to)
-                .setParameter("from", from)
-                .executeUpdate();
         practices.reassign(from, to);
     }
 }

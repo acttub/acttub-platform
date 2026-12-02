@@ -87,6 +87,10 @@ coach_turns: 2행 → 1행
   - 1
 coaching_handoffs: 2행 → 1행
   - <본인/옛 연습/넘김>
+coaching_rewards: 2행 → 1행
+  user_id=본인: 1 → 0
+  user_id=남: 1 → 1
+  - 'reward-본인'
 community_anonymous_aliases: 2행 → 0행
   user_id=본인: 1 → 0
   user_id=남: 1 → 0
@@ -126,6 +130,18 @@ deleted_practice_videos: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인/지운 연습의 영상>
+direct_conversations: 2행 → 0행
+  recipient_user_id=본인: 1 → 0
+  recipient_user_id=남: 1 → 0
+  starter_user_id=본인: 1 → 0
+  starter_user_id=남: 1 → 0
+  - <남→본인/메시지 대화>
+  - <본인→남/메시지 대화>
+direct_messages: 2행 → 0행
+  sender_user_id=본인: 1 → 0
+  sender_user_id=남: 1 → 0
+  - <남→본인/메시지>
+  - <본인→남/메시지>
 entry_ai_reports: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -167,6 +183,18 @@ guest_transfer_codes: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인/이전 코드/살아 있음>
+invite_codes: 2행 → 1행
+  user_id=본인: 1 → 0
+  user_id=남: 1 → 1
+  - <본인>
+invite_redemptions: 2행 → 1행
+  invitee_id=본인: 1 → 0
+  invitee_id=남: 1 → 1
+  inviter_id=본인: 1 → 0
+  inviter_id=남: 1 → 0
+  - <본인>
+  ~ <남>
+      inviter_id: <본인> → NULL
 line_memorization: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -357,7 +385,7 @@ videos: 8행 → 5행
 == 문장 ==
   select user_identities, users
   select consent_documents
-  select user_consents
+  select user_consents, consent_documents
   select user_identities, user_profile_directions, users, user_profiles
 BEGIN
   select users for update
@@ -386,6 +414,7 @@ BEGIN
   update practice_feedback
   update note_ratings
   delete practice_deletion_marks
+  delete coaching_rewards
   select deleted_practice_videos, videos for update
   delete video_transcripts
   update videos
@@ -408,6 +437,9 @@ BEGIN
   update billing_subscriptions
   delete billing_pro_grants
   update billing_checkouts
+  delete invite_codes
+  delete invite_redemptions
+  update invite_redemptions
   delete user_discovery_answers
   select user_identities for update
   update user_identities
@@ -431,7 +463,6 @@ BEGIN
   delete practice_reminder_sends
   delete push_opens
   delete push_tokens
-  update practice_sessions
   update external_operations
   select users
   delete support_inquiries

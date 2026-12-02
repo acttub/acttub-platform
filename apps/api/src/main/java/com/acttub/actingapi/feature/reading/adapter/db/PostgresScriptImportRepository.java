@@ -225,8 +225,8 @@ class PostgresScriptImportRepository implements ScriptImportRepository {
         }
         List<ScriptDraft.Line> draftLines = new java.util.ArrayList<>();
         for (var l : lines) {
-            draftLines.add(new ScriptDraft.Line(l.getOrdinal(), l.getKind().dbValue(),
-                    l.getCharacterId() == null ? null : index.get(l.getCharacterId()), l.getText(), l.getLang(), l.getSpeech()));
+            draftLines.add(new ScriptDraft.Line(l.ordinal(), l.kind().dbValue(),
+                    l.characterId() == null ? null : index.get(l.characterId()), l.text(), l.lang(), l.speech()));
         }
         return new ScriptDraft(title, submission.rawText(), submission.source(), names, draftLines, traits, members, unnamed);
     }

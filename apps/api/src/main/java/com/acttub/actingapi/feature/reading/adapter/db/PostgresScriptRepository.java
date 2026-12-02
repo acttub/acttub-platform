@@ -469,16 +469,16 @@ class PostgresScriptRepository implements ScriptRepository {
         List<LineView> lines = new ArrayList<>();
         int dialogueNo = 0;
         for (ScriptLineJpaRepository.Content row : lineRows.content(scriptId)) {
-            boolean dialogue = row.getKind() == ScriptLineKind.DIALOGUE;
+            boolean dialogue = row.kind() == ScriptLineKind.DIALOGUE;
             lines.add(new LineView(
-                    row.getId(),
-                    row.getOrdinal(),
-                    row.getKind().dbValue(),
-                    row.getCharacterId(),
-                    row.getText(),
+                    row.id(),
+                    row.ordinal(),
+                    row.kind().dbValue(),
+                    row.characterId(),
+                    row.text(),
                     dialogue ? ++dialogueNo : null,
-                    row.getLang(),
-                    row.getSpeech()));
+                    row.lang(),
+                    row.speech()));
         }
         return lines;
     }
