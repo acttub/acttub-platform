@@ -36,13 +36,13 @@
 
 ### 부팅 때 걸러지는 것
 
-[`ClasspathAdmissionsCatalog`](../../java/com/acttub/actingapi/feature/admissions/adapter/resource/ClasspathAdmissionsCatalog.java)가
+[`ClasspathAdmissionsCatalog`](../../../../modules/content/src/main/java/com/acttub/actingapi/feature/admissions/adapter/resource/ClasspathAdmissionsCatalog.java)가
 기동 때 파일을 읽으며 검사한다. 걸리면 서버가 뜨지 않으므로 배포 전에 드러난다. 검사 항목과 허용되는
 값 목록(실기 종목 `category` 등)은 그 클래스가 정본이다.
 
 ## 칸의 뜻
 
-JSON의 모양은 [`Admissions`](../../java/com/acttub/actingapi/feature/admissions/app/Admissions.java) 레코드가 정본이다.
+JSON의 모양은 [`Admissions`](../../../../modules/content/src/main/java/com/acttub/actingapi/feature/admissions/app/Admissions.java) 레코드가 정본이다.
 레코드에 설명이 없는 칸의 뜻은 이렇다.
 
 - `universities[].admission_url`: 공식 입학처 주소. 실제로 200을 주는지 확인하고 넣는다.

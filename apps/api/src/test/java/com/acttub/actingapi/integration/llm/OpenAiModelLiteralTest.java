@@ -8,12 +8,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
+import com.acttub.actingapi.support.MainSources;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.util.JavacTask;
@@ -23,16 +23,13 @@ import org.junit.jupiter.api.Test;
 /** OpenAI 글 모델 이름은 {@link OpenAiModels} 에만 둔다. 주석의 지난 측정 기록은 잡지 않도록 컴파일러로 문자열 값만 읽는다. */
 class OpenAiModelLiteralTest {
     private static final Pattern MODEL = Pattern.compile("gpt-[0-9]");
-    private static final Path MAIN = Path.of("src/main/java");
 
     @Test
     void onlyOpenAiModelsNamesAModel() throws IOException {
-        try (Stream<Path> files = Files.walk(MAIN)) {
-            List<Path> sources = files.filter(path -> path.toString().endsWith(".java"))
-                    .filter(path -> !path.endsWith("OpenAiModels.java")).toList();
-            assertThat(sources).isNotEmpty();
-            assertThat(literalsNamingAModel(sources)).isEmpty();
-        }
+        List<Path> sources = MainSources.javaFiles().values().stream()
+                .filter(path -> !path.endsWith("OpenAiModels.java")).toList();
+        assertThat(sources).isNotEmpty();
+        assertThat(literalsNamingAModel(sources)).isEmpty();
     }
 
     @Test

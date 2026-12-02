@@ -16,7 +16,7 @@ import com.acttub.actingapi.feature.message.app.MessageRepository.Sent;
 import com.acttub.actingapi.feature.message.app.MessageRepository.Started;
 import com.acttub.actingapi.feature.message.app.MessageRepository.Summary;
 import com.acttub.actingapi.feature.message.domain.MessageRules;
-import com.acttub.actingapi.feature.push.app.PushService;
+import com.acttub.actingapi.feature.push.app.DirectMessageListener;
 import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
@@ -31,7 +31,7 @@ import org.springframework.stereotype.Service;
  * 저장소가 한 트랜잭션 안에서 한다. 이름·사진은 profile 이({@link MessagePeople}), 시작 글의 제목과 신고 기록은 게시판이,
  * 차단은 챌린지와 함께 쓰는 {@code user_blocks} 가 맡는다.
  *
- * <p>푸시는 저장소가 커밋한 뒤에 보낸다. 실패해도 보내기는 그대로다({@link PushService} 가 밖으로 던지지 않는다).
+ * <p>푸시는 저장소가 커밋한 뒤에 보낸다. 실패해도 보내기는 그대로다({@link DirectMessageListener} 구현이 밖으로 던지지 않는다).
  */
 @Service
 public class MessageService {
@@ -43,12 +43,12 @@ public class MessageService {
     private final MessagePeople people;
     private final CommunityService community;
     private final UserBlocking blocking;
-    private final PushService push;
+    private final DirectMessageListener push;
     private final CanonicalJson canonical;
     private final Clock clock;
 
     public MessageService(MessageRepository messages, MessagePeople people, CommunityService community,
-            UserBlocking blocking, PushService push, CanonicalJson canonical, Clock clock) {
+            UserBlocking blocking, DirectMessageListener push, CanonicalJson canonical, Clock clock) {
         this.messages = messages;
         this.people = people;
         this.community = community;
