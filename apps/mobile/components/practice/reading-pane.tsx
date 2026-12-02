@@ -522,11 +522,11 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                 accessibilityHint={resume.script.title}
                 ph-label="reading_resume_card"
                 testID={`practice-next-${resume.step}`}>
-                {/* 12/2 사용자 「너무 크게 화면을 잡아먹어, 세로 1/2」 — 한 줄 카드로 줄였다. 왼쪽 글(지금 단계 · 할 일 · 대본), 오른쪽 작은 흰 알약 버튼. */}
+                {/* 12/2 사용자 「너무 크게 화면을 잡아먹어, 세로 1/2」 — 한 줄 카드로 줄였다. 왼쪽 글(할 일 · 「대본 - 배역」), 오른쪽 작은 흰 알약 버튼.
+                    단계 알약(「대사 익히는 중」)과 리딩 중의 「「이어서 읽기」를 누르면…」 안내는 제목·버튼과 겹쳐 뺐다(12/2 「쓸데없는 텍스트」). */}
                 <View style={styles.resumeTexts}>
-                  <Text style={styles.resumeEyebrow} numberOfLines={1}>{card.chip}</Text>
                   <Text style={styles.resumeTitle} numberOfLines={2} accessibilityLabel={card.title}>{keepWords(card.title)}</Text>
-                  {card.hint ? <Text style={styles.resumeHint} numberOfLines={1} accessibilityLabel={card.hint}>{card.hint.split('\n')[0]}</Text> : null}
+                  {card.hint && resume.step !== 'reading' ? <Text style={styles.resumeHint} numberOfLines={1} accessibilityLabel={card.hint}>{card.hint.split('\n')[0]}</Text> : null}
                 </View>
                 <View style={styles.resumeBtn}>
                   <Text style={styles.resumeBtnText} numberOfLines={1}>{cardBusy ? t('loadingText.preparing') : card.go}</Text>

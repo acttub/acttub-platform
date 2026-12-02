@@ -551,7 +551,6 @@ function WeekHero({
   /** 이미 참여했는가(나만 보기 포함) — 버튼을 「한 번 더 찍기」로 둔다. */
   entered?: boolean;
 }) {
-  const meta = [challenge.work, challenge.character].filter(Boolean).join(' · ');
   return (
     // 10/29 시안 — 진한 파랑 카드, 노란 번개가 든 남색 알약, 오른쪽 아래 슬레이트 든 액티, 아래 흰 알약 [나도 이 대사 연기하기].
     // 카드 어디를 눌러도(액티·여백 포함) 상세로 간다 — 예전엔 왼쪽 글자 묶음(68%)만 눌렸다. 흰 알약은 안쪽 Pressable 이라 따로 눌린다.
@@ -570,18 +569,16 @@ function WeekHero({
             {`${challenge.origin === 'team' ? t('challenges.weekLabel') : t('challenges.featuredLabel')} · ${dDayLabel(challenge)}`}
           </Text>
         </View>
-        <Text style={styles.weekLine} numberOfLines={3}>
-          “{challenge.line}”
-        </Text>
-        {!!meta && (
-          <Text style={styles.heroMeta} numberOfLines={1}>
-            {meta}
+        {/* 대사가 대사처럼 보이게 말풍선 안에 둔다. 작품·배역 줄은 뺐고, 아래는 「참여작 총 N개」 한 줄(12/2 사용자 피드백). */}
+        <View style={styles.weekBubble}>
+          <Text style={styles.weekLine} numberOfLines={3}>
+            “{challenge.line}”
           </Text>
-        )}
+        </View>
         <View style={styles.statRow}>
-          <Avatars participants={challenge.participants} border={heroCard.bg} />
+          {challenge.entry_count > 0 && <Avatars participants={challenge.participants} border={heroCard.bg} />}
           <Text style={styles.heroStat} numberOfLines={1}>
-            {t('challenges.entryCount', { count: challenge.entry_count })} · {t('challenges.likeSum', { count: challenge.like_sum })}
+            {t('challenges.entryTotal', { count: challenge.entry_count })}
           </Text>
         </View>
       </View>
@@ -749,6 +746,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[3],
     paddingVertical: space[1.5],
   },
+  weekBubble: { alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: heroCard.chipLight, borderRadius: radius.lg, borderTopLeftRadius: radius.xs, paddingHorizontal: space[3], paddingVertical: space[2] },
   weekLine: { ...type.title2, color: palette.onAccent },
   names: { ...type.caption, color: palette.textMeta, flexShrink: 1 },
   likes: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
