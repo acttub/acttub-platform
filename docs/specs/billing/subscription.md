@@ -200,7 +200,7 @@ Pro 가 아닌 사람에 한해 RevenueCat SDK 를 그 사람으로 열고(SDK �
 
 - 스위치: 서버 `BILLING_WEB_YEARLY_ENABLED`(기본 false, `BILLING_WEB_ENABLED` 가 열려 있어야 의미가 있다), 웹 빌드
   `NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED`(기본 false, `NEXT_PUBLIC_BILLING_WEB_ENABLED` 처럼 Dockerfile build-arg·deploy.yml 로 넣는다).
-  환경별 값은 서버 스위치는 서버 `.env`, 웹 빌드 스위치는 `.github/workflows/deploy.yml`이 정한다(웹 빌드 스위치는 dev만 켠다).
+  환경별 값은 서버 스위치는 서버 `.env`, 웹 빌드 스위치는 `.github/workflows/deploy.yml`이 정한다(웹 빌드 스위치는 dev·운영 모두 켠다).
 - 요금제: `monthly` 3,900원·주문명 「ACTTUB Pro 월 구독」·기간 1개월, `yearly` 32,500원·「ACTTUB Pro 연 구독」·기간 결제일부터 1년(한국 시간 같은 날,
   2월 29일 → 다음 해 2월 28일).
 - 결제 창: `POST /v2/billing/checkout` 의 `plan`(생략하면 monthly). 모르는 값은 422 `invalid_plan`, 서버 스위치가 꺼져 있는데 `yearly` 면 목적과
