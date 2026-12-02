@@ -8,8 +8,8 @@ import java.sql.SQLException;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
-import com.acttub.actingapi.feature.analysis.app.ObjectETagMismatchError;
-import com.acttub.actingapi.feature.report.app.ReportParseError;
+import com.acttub.actingapi.coaching.analysis.app.ObjectETagMismatchError;
+import com.acttub.actingapi.coaching.report.app.ReportParseError;
 import com.acttub.actingapi.integration.llm.OpenAiConnectionException;
 import com.acttub.actingapi.integration.observation.FileActiveTimeout;
 import com.acttub.actingapi.integration.observation.SummaryParseError;

@@ -11,7 +11,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.coach.adapter.db.CoachStorageFixtures;
+import com.acttub.actingapi.coaching.coach.adapter.db.CoachStorageFixtures;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SchemaFingerprint;
 import org.flywaydb.core.Flyway;

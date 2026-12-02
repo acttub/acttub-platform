@@ -28,7 +28,7 @@
 
 정본은 둘이다. 파일로 덮을 수 있는 칸의 기본값은 서버 `apps/api/src/main/resources/app-config/defaults.json`이고, 파일로 못 바꾸는
 `reading.monologue_pass`·`challenge.entry_max_seconds`·`challenge.durations_days`는 그 파일에 없이
-`apps/api/modules/content/src/main/java/com/acttub/actingapi/feature/appconfig/adapter/AppConfigConfiguration.java`의 `RULES`가 정한다.
+`apps/api/modules/content/src/main/java/com/acttub/actingapi/content/appconfig/adapter/AppConfigConfiguration.java`의 `RULES`가 정한다.
 
 ## 운영 — 값 바꾸기
 1. 서버에 JSON 파일을 둔다(예: `/svc/acttub/<env>/app-config.json`). 바꿀 칸만 적으면 된다 — 나머지는 기본값이다.

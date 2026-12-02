@@ -7,12 +7,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import com.acttub.actingapi.feature.report.app.PublicReport.AnalysisReport;
-import com.acttub.actingapi.feature.report.app.PublicReport.ExpressionReport;
-import com.acttub.actingapi.feature.report.app.PublicReport.PublicPracticeNote;
-import com.acttub.actingapi.feature.report.app.PublicReport.BlockedReport;
-import com.acttub.actingapi.feature.practice.adapter.web.PracticeSessionDtos.ObservationPackResponse;
-import com.acttub.actingapi.feature.practice.adapter.web.PracticeSessionDtos.VideoRecordSummaryResponse;
+import com.acttub.actingapi.coaching.report.app.PublicReport.AnalysisReport;
+import com.acttub.actingapi.coaching.report.app.PublicReport.ExpressionReport;
+import com.acttub.actingapi.coaching.report.app.PublicReport.PublicPracticeNote;
+import com.acttub.actingapi.coaching.report.app.PublicReport.BlockedReport;
+import com.acttub.actingapi.coaching.practice.adapter.web.PracticeSessionDtos.ObservationPackResponse;
+import com.acttub.actingapi.coaching.practice.adapter.web.PracticeSessionDtos.VideoRecordSummaryResponse;
 import io.swagger.v3.core.converter.ModelConverter;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.jackson.ModelResolver;

@@ -28,7 +28,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  *
  * <p><b>한정이 풀렸다</b>(SOMA-397 13단계). 재편이 도는 동안 이 검사의 대상은 이미 옮긴 도메인
  * 으로 한정돼 있었다 — 아직 네 층으로 서지 않은 도메인이 빨간불을 내면 중간 상태와 싸우게
- * 되기 때문이다. 이제 {@code feature} 아래가 전부 재편됐으므로 <b>표에 없는 도메인이 있으면
+ * 되기 때문이다. 이제 기능이 전부 재편됐으므로 <b>표에 없는 도메인이 있으면
  * 그것이 실패다</b>({@link #everyFeatureIsInTheTable}). 종전에는 목록에서 빠진 도메인이 아무
  * 검사 없이 통과했고, 그 대가는 재편 기간에만 유효한 것이었다.
  *
@@ -38,8 +38,13 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 class PackageLayerTest {
 
-    /** 비즈니스 묶음. {@link #everyFeatureIsInTheTable}이 이 아래를 훑어 표와 대조한다. */
-    private static final String FEATURE_ROOT = "com.acttub.actingapi.feature";
+    private static final String ROOT = "com.acttub.actingapi";
+
+    /**
+     * 도메인 모듈이 아닌 최상위 패키지. 나머지 최상위 패키지가 도메인 모듈이고, 그 아래 첫 마디가 기능이다
+     * ({@code com.acttub.actingapi.<모듈>.<기능>}, ADR-042). {@link #everyFeatureIsInTheTable}이 기능을 훑어 표와 대조한다.
+     */
+    private static final Set<String> NOT_DOMAIN_MODULES = Set.of("platform", "integration", "openapi", "operation");
 
     /** 층 이름 전부. 목록에 <b>없는</b> 층이 생겼는지 보는 데도 쓴다. */
     private static final List<String> LAYERS = List.of("domain", "app", "adapter", "schema");
@@ -47,7 +52,7 @@ class PackageLayerTest {
     private static final Set<String> FOUR_LAYERS = Set.copyOf(LAYERS);
 
     /**
-     * 도메인과 <b>그 도메인이 실제로 가진 층</b>. {@code feature} 아래 전부가 여기 있어야 한다
+     * 도메인과 <b>그 도메인이 실제로 가진 층</b>. 도메인 모듈 아래 기능 전부가 여기 있어야 한다
      * ({@link #everyFeatureIsInTheTable}).
      *
      * <p><b>층까지 적는 이유</b> — 도메인이 넷을 다 갖는다는 보장이 없다(ADR-020). 값이 층 이름
@@ -291,8 +296,8 @@ class PackageLayerTest {
      *
      * <p>배관과 외부 연동을 보는 것은 금지 대상이 아니다({@code auth/app/AuthService}가
      * {@code integration/oidc}를 직접 부른다). 반대로 배관이 도메인 포트를 구현하는 것도 여기서
-     * 안 본다 — {@code that()}이 {@code feature} 안으로 대상을 좁히기 때문이고, 그 형태는
-     * {@code platform/security}·{@code platform/operation}이 이미 쓰고 있다.
+     * 안 본다 — {@code that()}이 기능 패키지 안으로 대상을 좁히기 때문이고, 그 형태는
+     * {@code platform/security}·{@code operation}이 이미 쓰고 있다.
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("features")
@@ -325,7 +330,7 @@ class PackageLayerTest {
     @Test
     void everyFeatureIsInTheTable() {
         assertThat(childrenByFeature().keySet())
-                .as("feature 아래 도메인과 층 표가 어긋난다 — 표에 없는 도메인은 검사 밖에 남는다")
+                .as("도메인 모듈 아래 기능과 층 표가 어긋난다 — 표에 없는 기능은 검사 밖에 남는다")
                 .isEqualTo(new TreeSet<>(FEATURE_LAYERS.keySet()));
     }
 
@@ -334,10 +339,10 @@ class PackageLayerTest {
      *
      * <p>⚠ <b>이 검사는 13단계에 새로 필요해졌다.</b> 종전에는 도메인이 최상위에 있어
      * {@link PackageCycleTest#everyBundleIsInTheList}가 같은 것을 봤다 — "층이 아닌 하위 패키지를
-     * 거느린 최상위" 를 걸러내면서 도메인의 자식도 함께 검사했다. 그런데 {@code feature}가
-     * {@code BUNDLES}에 들어가면서 그 검사가 이 묶음을 통째로 건너뛴다.
+     * 거느린 최상위" 를 걸러내면서 도메인의 자식도 함께 검사했다. 그런데 도메인 모듈이
+     * {@code BUNDLES}에 들어가면서 그 검사가 이 묶음들을 통째로 건너뛴다.
      *
-     * <p>🔥 <b>그러면 {@code feature/practice/util} 같은 패키지를 아무도 못 본다</b> —
+     * <p>🔥 <b>그러면 {@code coaching/practice/util} 같은 패키지를 아무도 못 본다</b> —
      * {@link #everyFeatureIsInTheTable}은 첫 마디만 보고, {@link #everyRuleActuallyHasSomethingToCheck}는
      * {@link #LAYERS} 넷만 순회하며, {@link #layersPointOneWay}는 {@code consideringOnlyDependenciesInLayers()}
      * 라 선언 안 된 패키지를 무시한다. 실제로 만들어 넷 다 초록인 것을 확인했다.
@@ -353,17 +358,39 @@ class PackageLayerTest {
     private static Map<String, Set<String>> childrenByFeature() {
         Map<String, Set<String>> children = new TreeMap<>();
         for (JavaClass javaClass : CLASSES) {
-            String packageName = javaClass.getPackageName();
-            if (!packageName.startsWith(FEATURE_ROOT + ".")) {
+            String[] parts = featureParts(javaClass.getPackageName());
+            if (parts == null) {
                 continue;
             }
-            String[] parts = packageName.substring(FEATURE_ROOT.length() + 1).split("\\.");
-            Set<String> layers = children.computeIfAbsent(parts[0], key -> new TreeSet<>());
-            if (parts.length >= 2) {
-                layers.add(parts[1]);
+            Set<String> layers = children.computeIfAbsent(parts[1], key -> new TreeSet<>());
+            if (parts.length >= 3) {
+                layers.add(parts[2]);
             }
         }
         return children;
+    }
+
+    /** 기능 → 그 기능의 패키지({@code com.acttub.actingapi.<모듈>.<기능>}). 두 모듈에 같은 이름의 기능이 있으면 실패한다. */
+    private static Map<String, String> featurePackages() {
+        Map<String, String> packages = new TreeMap<>();
+        for (JavaClass javaClass : CLASSES) {
+            String[] parts = featureParts(javaClass.getPackageName());
+            if (parts != null && parts.length >= 2) {
+                String own = ROOT + "." + parts[0] + "." + parts[1];
+                String other = packages.put(parts[1], own);
+                assertThat(other).as("기능 %s 가 두 모듈에 있다", parts[1]).isIn(null, own);
+            }
+        }
+        return packages;
+    }
+
+    /** 도메인 모듈 아래 패키지면 {@code [모듈, 기능, 층, ...]}, 아니면 null. */
+    private static String[] featureParts(String packageName) {
+        if (!packageName.startsWith(ROOT + ".")) {
+            return null;
+        }
+        String[] parts = packageName.substring(ROOT.length() + 1).split("\\.");
+        return parts.length >= 2 && !NOT_DOMAIN_MODULES.contains(parts[0]) ? parts : null;
     }
 
     /**
@@ -413,10 +440,12 @@ class PackageLayerTest {
      * 않아서일 뿐이라 — 실제로 겹치게 만들어 빨간불을 확인했다.
      *
      * <p>{@link #layerOf}가 상대형인 것과는 반대다. 그쪽은 도메인이 어디로 이사해도 성립해야
-     * 하는 패턴이고, 이쪽은 <b>{@code feature} 아래인지</b>가 규칙의 뜻 자체다.
+     * 하는 패턴이고, 이쪽은 <b>그 기능의 패키지 아래인지</b>가 규칙의 뜻 자체다.
      */
     private static String featureOf(String feature) {
-        return "%s.%s..".formatted(FEATURE_ROOT, feature);
+        String own = featurePackages().get(feature);
+        assertThat(own).as("기능 %s 의 패키지를 못 찾았다", feature).isNotNull();
+        return own + "..";
     }
 
     private static String layerOf(String feature, String layer) {
