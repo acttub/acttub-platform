@@ -221,5 +221,9 @@ flowchart LR
 
 ## 보호 규칙
 
+- `dev`·`main`: ruleset `Require pull requests and checks (dev, main)` 하나가 삭제와 force push를 막고, PR과
+  CI 필수 검사를 요구합니다. 잡 이름을 바꿀 때는 `.github/workflows/ci.yml` 머리 주석을 따릅니다.
+- `main`: ruleset `Require merge commits for main (release)`이 merge 방식을 merge commit 하나로 좁힙니다. 두
+  ruleset이 같은 브랜치에 걸리면 GitHub은 둘 다 허용하는 방식만 남깁니다.
 - `main` 대상 PR: 운영 영향과 롤백 계획을 리뷰한 뒤 merge
 - 운영 태그: 이동하거나 재사용하지 않음
