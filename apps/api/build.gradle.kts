@@ -17,7 +17,7 @@ plugins {
 
 /*
  * apps/api 는 모듈(modules 아래)과 이 실행 모듈로 나뉜다(ADR-042). 모듈 목록과 순서는 settings.gradle.kts, 모듈이 쓰는 모듈은
- * 각 모듈의 build.gradle.kts 에 있다. 이 프로젝트는 메인 클래스, 모든 도메인을 아는 클래스(openapi, platform/operation),
+ * 각 모듈의 build.gradle.kts 에 있다. 이 프로젝트는 메인 클래스, 모든 도메인을 아는 클래스(openapi, operation),
  * 리소스, 시험을 갖고 jar 하나를 만든다.
  */
 allprojects {

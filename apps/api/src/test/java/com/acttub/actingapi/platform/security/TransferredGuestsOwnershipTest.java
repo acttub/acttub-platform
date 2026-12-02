@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 
-import com.acttub.actingapi.feature.auth.app.AuthRepository;
+import com.acttub.actingapi.account.auth.app.AuthRepository;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -24,7 +24,7 @@ class TransferredGuestsOwnershipTest {
                 .importPackages("com.acttub.actingapi");
 
         classes().that().implement(TransferredGuests.class)
-                .should().resideInAPackage("com.acttub.actingapi.feature.transfer.adapter..")
+                .should().resideInAPackage("com.acttub.actingapi.account.transfer.adapter..")
                 .check(production);
         assertThat(methodNames(AuthenticatedUsers.class)).containsExactly("find");
         assertThat(methodNames(AuthRepository.class)).doesNotContain("transferredGuest");

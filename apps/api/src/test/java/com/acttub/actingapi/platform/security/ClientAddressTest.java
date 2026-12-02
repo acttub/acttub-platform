@@ -92,16 +92,17 @@ class ClientAddressTest {
     }
 
     @Test
-    @DisplayName("account.guest: IP 를 구하는 자리는 하나다 — feature 는 연결한 상대의 주소를 직접 읽지 않는다")
+    @DisplayName("account.guest: IP 를 구하는 자리는 하나다 — 기능은 연결한 상대의 주소를 직접 읽지 않는다")
     void featuresNeverReadThePeerAddressThemselves() {
-        noClasses().that().resideInAPackage("com.acttub.actingapi.feature..")
+        // 배관(이 검사가 지키는 ClientAddress 가 산다)과 외부 연동 말고 전부. 기능은 도메인 모듈 패키지 아래에 있다(ADR-042).
+        noClasses().that().resideOutsideOfPackages("com.acttub.actingapi.platform..", "com.acttub.actingapi.integration..")
                 .should().callMethod(jakarta.servlet.ServletRequest.class, "getRemoteAddr")
                 .orShould().callMethod(HttpServletRequest.class, "getRemoteAddr")
                 .because("방문자 주소는 platform/security/ClientAddress 하나가 구한다")
                 .allowEmptyShould(false)
                 .check(new ClassFileImporter()
                         .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                        .importPackages("com.acttub.actingapi.feature"));
+                        .importPackages("com.acttub.actingapi"));
     }
 
     private static HttpServletRequest request(String peer, String... forwardedFor) {

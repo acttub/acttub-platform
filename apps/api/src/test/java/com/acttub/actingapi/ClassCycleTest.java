@@ -31,8 +31,8 @@ import org.junit.jupiter.api.Test;
 /**
  * main 소스의 모든 패키지에서, 한 패키지 안의 클래스끼리 서로를 돌아 참조하지 않음을 강제한다(SOMA-1016·SOMA-1183).
  *
- * <p>{@link PackageCycleTest}는 패키지 사이만 본다. {@code feature/coach/app}은 클래스 스무 개가 한 묶음으로 서로를 참조하고
- * 있었고, {@code feature/reading/domain}·{@code integration/observation}·{@code feature/ads/domain}에도 두세 개씩 묶인 곳이
+ * <p>{@link PackageCycleTest}는 패키지 사이만 본다. {@code coaching/coach/app}은 클래스 스무 개가 한 묶음으로 서로를 참조하고
+ * 있었고, {@code reading/reading/domain}·{@code integration/observation}·{@code content/ads/domain}에도 두세 개씩 묶인 곳이
  * 있었다. 묶음을 푼 뒤에 막는 것이 없으면 아래 클래스가 위 클래스의 상수 하나를 읽는 것만으로 다시 묶인다. 광고 도메인의 묶음은
  * SonarQube 목록에도 없던 상수 하나였다.
  *

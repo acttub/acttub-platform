@@ -78,5 +78,5 @@ PG(토스페이먼츠) 심사 담당자가 월 3,900원(VAT 포함) 구독 결�
 실제 결제, 구독 권한 부여, 자동 갱신 스케줄러, 환불, 일반 사용자 노출, 빌링키 영속 저장, 영수증·세금계산서, 실제 앱 계정과의 연동.
 
 ## 열린 질문
-- 이 경로를 걷을지. 실제 웹 결제는 [billing.subscription](subscription.md)이 맡는다. 걷으면 심사 경로 코드(`feature/billing`의 `PgReview*`),
+- 이 경로를 걷을지. 실제 웹 결제는 [billing.subscription](subscription.md)이 맡는다. 걷으면 심사 경로 코드(`billing/billing`의 `PgReview*`),
   이 파일, 배포 문서의 PG 심사 설정을 함께 지운다.

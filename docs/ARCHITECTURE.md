@@ -15,10 +15,10 @@ apps/
 │       └── lib/          공용 계층 — api/v2(백엔드 클라이언트)·react(useResource)·auth·analytics …
 ├── api/                  Spring Boot 백엔드, dev·운영 공용 (Gradle, 모듈은 아래 「api 층 규칙」)
 │   ├── modules/<모듈>/src/main/java/com/acttub/actingapi/
-│   │   ├── feature/      비즈니스 기능 — 기능마다 필요한 층만, 도메인 모듈마다 그 도메인의 기능
+│   │   ├── <모듈>/       도메인 모듈의 비즈니스 기능 — 기능마다 필요한 층만(account/auth, coaching/coach …)
 │   │   ├── platform/     배관(platform 모듈) — security·persistence·ledger·migration·observability …
 │   │   └── integration/  외부 연동(integration 모듈) — llm(OpenAI)·observation(Gemini)·storage(Cloudflare R2, S3 API)·media(ffmpeg)·oidc …
-│   └── src/              실행 모듈 — 메인 클래스, 모든 도메인을 아는 클래스(openapi·platform/operation), 리소스, 시험
+│   └── src/              실행 모듈 — 메인 클래스, 모든 도메인을 아는 클래스(openapi·operation), 리소스, 시험
 ├── mobile/               Expo 앱 (npm/EAS, 워크스페이스 밖)
 │   ├── app/              expo-router 라우트
 │   ├── components/
@@ -37,7 +37,7 @@ docs/                     PRD·ARCHITECTURE·ADR·BRANCHING-STRATEGY, specs/(기
 
 ### api 층 규칙
 
-기능(`feature/<이름>`)마다 넣을 것이 실재하는 층만 둔다. 어느 기능이 어느 층을 갖는지와 아래 규칙은
+기능(도메인 모듈 아래 `<모듈>/<이름>`)마다 넣을 것이 실재하는 층만 둔다. 어느 기능이 어느 층을 갖는지와 아래 규칙은
 ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유와 경위는 [ADR-016~020](ADR.md)과 [ADR-041](ADR.md)에 있다.
 
 | 층 | 두는 것 | 모르는 것 |
@@ -59,7 +59,7 @@ ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유�
 - 모듈은 자기 `build.gradle.kts`에 적은 모듈의 클래스만 보므로, 적지 않은 모듈을 쓰면 컴파일이 실패한다. 상수 하나만 읽어도
   마찬가지다. 순서를 지키는지, 적은 모듈을 실제로 쓰는지, 패키지 하나가 한 모듈에만 있는지는 `DomainBoundaryTest`가 본다.
 - `platform`(배관)과 `integration`(외부 연동)도 모듈이다. 배관은 다른 모듈을 쓰지 않고, 외부 연동은 배관만 쓰며, 도메인 모듈은 둘 다
-  쓸 수 있다. 모든 도메인을 알아야 하는 클래스(여러 도메인의 Port를 구현하는 `platform/operation`, 문서 전체를 다듬는
+  쓸 수 있다. 모든 도메인을 알아야 하는 클래스(여러 도메인의 Port를 구현하는 `operation`, 문서 전체를 다듬는
   `openapi`)는 실행 모듈에 둔다.
 - Port 구현은 제공하는 쪽에 두고 구현 기술을 이름 앞에 단다(`PostgresPracticeRepository`). `Impl` 접미사는
   쓰지 않는다. Port 시그니처에 제공자 패키지의 타입이 보이면 아직 안 끊긴 것이다.
@@ -71,7 +71,7 @@ ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유�
 
 ### 테이블 주인
 
-DB 테이블마다 주인이 하나다. 주인은 `feature/<이름>`이거나 `platform/<이름>`이다. 주인만 그 테이블을 SQL·JPQL·Schema
+DB 테이블마다 주인이 하나다. 주인은 기능(`<모듈>/<이름>`)이거나 배관의 조각(`platform/<이름>`)이거나 실행 모듈의 `operation`이다. 주인만 그 테이블을 SQL·JPQL·Schema
 Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙대로 주인의 `app` 층을 본다.
 
 `TableOwnerTest`가 아래 표를 읽어 main 소스(`apps/api/src/main`과 `apps/api/modules/<모듈>/src/main`)의 SQL 문자열·JPQL·`@Table`과 대조한다. 테이블을 새로 만들면 이 표에도
@@ -87,7 +87,7 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 전용 목록으로 옮긴다. 읽기 전용 목록에 새로 생기는 줄은 이렇게 내려온 줄뿐이다. 무엇을 쓰기로 세는지(잠금, 변수로 붙이는 표
 이름)와 두 목록의 상한은 `TableOwnerTest`에 있다. 어긋난 곳을 고쳤으면 그 줄과 테스트의 상한을 함께 줄인다.
 
-한 계정의 자료를 여러 기능의 테이블에서 고치는 일(탈퇴, 만 14세 미만 계정 닫기)은 각 기능이 `feature/auth/app`의
+한 계정의 자료를 여러 기능의 테이블에서 고치는 일(탈퇴, 만 14세 미만 계정 닫기)은 각 기능이 `account/auth/app`의
 `AccountErasure`를 구현해 자기 테이블을 고친다. 계정을 닫는 순서는 `AccountErasureSequence`와 `AccountErasureStep`에만 있다.
 구현은 트랜잭션을 열지 않는다(`AccountErasureStructureTest`, `AccountErasureRollbackIT`). 테이블마다의 결과와 문장의 순서는
 `AccountLifecycleFreezeIT`가 기준 파일(`apps/api/src/test/resources/frozen/account-lifecycle/`)로 고정한다. 테이블을 새로 만들어
@@ -95,7 +95,7 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 그래서 `users`에서 외래 키로 닿는 표의 외래 키는 `ON DELETE CASCADE`나(계정 행보다 오래 남아야 하면) `SET NULL`로 만든다.
 외래 키 없이 사람을 가리키는 칸은 주인의 `AccountErasure#eraseWithAccountRow`가 지운다. 빠지면 같은 테스트가 실패한다.
 
-연습 삭제(묶음 하나를 여러 기능의 테이블에서 고치는 일)도 같다. 순서는 `feature/practice/app`의 `PracticeGroupErasureSequence`와
+연습 삭제(묶음 하나를 여러 기능의 테이블에서 고치는 일)도 같다. 순서는 `coaching/practice/app`의 `PracticeGroupErasureSequence`와
 `PracticeGroupErasureStep`에만 있고, 각 기능이 `PracticeGroupErasurePart`를 구현해 자기 테이블을 고친다. 영상은 video의
 `PracticeGroupVideos`, 보관 계정은 auth의 `DeletedPracticeAccount`가 맡는다. 지키는 테스트는 위와 같다.
 
@@ -105,31 +105,31 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 
 | 주인 | 테이블 |
 |---|---|
-| `feature/auth` | `users`, `user_identities`, `refresh_tokens`, `user_active_days` |
-| `feature/profile` | `user_profiles`, `user_profile_directions`, `user_signup_attributions`, `user_discovery_answers`, `user_airbridge_device_lookups` |
-| `feature/consent` | `consent_documents`, `user_consents` |
-| `feature/transfer` | `guest_transfer_codes` |
-| `feature/portfolio` | `portfolios`, `portfolio_credits`, `portfolio_photos` |
-| `feature/push` | `push_tokens`, `push_opens`, `practice_reminder_sends` |
-| `feature/video` | `videos`, `video_transcripts`, `upload_intents` |
-| `feature/practice` | `practices`, `practice_sessions`, `coach_sessions`, `coach_turns`, `coaching_handoffs`, `practice_reports`, `practice_deletion_marks`, `deleted_practice_videos`, `practice_migration_entries`, `coaching_rewards` |
-| `feature/analysis` | `analyses`, `summaries`, `transcripts`, `anomalies` |
-| `feature/coach` | `coach_conversations`, `coach_messages`, `coach_notes`, `note_ratings`, `actor_journals` |
-| `feature/memory` | `actor_memories`, `actor_memory_entries` |
-| `feature/feedback` | `practice_feedback` |
-| `feature/reading` | `scripts`, `script_lines`, `script_characters`, `script_imports`, `script_uploads`, `script_cocreations`, `reading_sessions`, `reading_recordings`, `reading_session_ratings`, `reading_recording_retranscripts`, `reading_pronunciation_reports`, `reading_voice_cache`, `reading_voice_usage`, `reading_examples`, `line_memorization` |
-| `feature/challenge` | `challenges`, `challenge_entries`, `entry_likes`, `entry_comments`, `entry_reports`, `entry_saves`, `entry_ai_reports`, `entry_view_events`, `entry_ranking_snapshots`, `notifications`, `notification_pushes`, `user_blocks` |
-| `feature/community` | `community_posts`, `community_comments`, `community_post_likes`, `community_post_images`, `community_anonymous_aliases`, `community_reports`, `community_blocks`, `community_categories` |
-| `feature/message` | `direct_conversations`, `direct_messages` |
-| `feature/billing` | `billing_subscriptions`, `billing_checkouts`, `billing_payments`, `billing_pro_grants` |
-| `feature/invite` | `invite_codes`, `invite_redemptions` |
-| `feature/ads` | `ads`, `ad_events`, `ad_serves`, `ad_settings`, `ad_slot_switches` |
-| `feature/poster` | `app_posters` |
-| `feature/audition` | `audition_postings` |
-| `feature/blog` | `blog_posts` |
-| `feature/support` | `support_inquiries` |
-| `feature/appversion` | `app_min_versions` |
-| `platform/operation` | `ai_jobs`, `external_operations`, `account_cleanup_operations` |
+| `account/auth` | `users`, `user_identities`, `refresh_tokens`, `user_active_days` |
+| `account/profile` | `user_profiles`, `user_profile_directions`, `user_signup_attributions`, `user_discovery_answers`, `user_airbridge_device_lookups` |
+| `account/consent` | `consent_documents`, `user_consents` |
+| `account/transfer` | `guest_transfer_codes` |
+| `account/portfolio` | `portfolios`, `portfolio_credits`, `portfolio_photos` |
+| `notification/push` | `push_tokens`, `push_opens`, `practice_reminder_sends` |
+| `library/video` | `videos`, `video_transcripts`, `upload_intents` |
+| `coaching/practice` | `practices`, `practice_sessions`, `coach_sessions`, `coach_turns`, `coaching_handoffs`, `practice_reports`, `practice_deletion_marks`, `deleted_practice_videos`, `practice_migration_entries`, `coaching_rewards` |
+| `coaching/analysis` | `analyses`, `summaries`, `transcripts`, `anomalies` |
+| `coaching/coach` | `coach_conversations`, `coach_messages`, `coach_notes`, `note_ratings`, `actor_journals` |
+| `coaching/memory` | `actor_memories`, `actor_memory_entries` |
+| `coaching/feedback` | `practice_feedback` |
+| `reading/reading` | `scripts`, `script_lines`, `script_characters`, `script_imports`, `script_uploads`, `script_cocreations`, `reading_sessions`, `reading_recordings`, `reading_session_ratings`, `reading_recording_retranscripts`, `reading_pronunciation_reports`, `reading_voice_cache`, `reading_voice_usage`, `reading_examples`, `line_memorization` |
+| `community/challenge` | `challenges`, `challenge_entries`, `entry_likes`, `entry_comments`, `entry_reports`, `entry_saves`, `entry_ai_reports`, `entry_view_events`, `entry_ranking_snapshots`, `notifications`, `notification_pushes`, `user_blocks` |
+| `community/community` | `community_posts`, `community_comments`, `community_post_likes`, `community_post_images`, `community_anonymous_aliases`, `community_reports`, `community_blocks`, `community_categories` |
+| `community/message` | `direct_conversations`, `direct_messages` |
+| `billing/billing` | `billing_subscriptions`, `billing_checkouts`, `billing_payments`, `billing_pro_grants` |
+| `billing/invite` | `invite_codes`, `invite_redemptions` |
+| `content/ads` | `ads`, `ad_events`, `ad_serves`, `ad_settings`, `ad_slot_switches` |
+| `content/poster` | `app_posters` |
+| `content/audition` | `audition_postings` |
+| `content/blog` | `blog_posts` |
+| `content/support` | `support_inquiries` |
+| `content/appversion` | `app_min_versions` |
+| `operation` | `ai_jobs`, `external_operations`, `account_cleanup_operations` |
 
 ### 연습 화면의 전환
 
@@ -180,7 +180,7 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 
 | 용어 | 뜻 | 피할 말 |
 |---|---|---|
-| 기능 | `apps/api`의 `feature/<이름>` 패키지 하나. 층(`domain`·`app`·`adapter`·`schema`)을 거느린다. | 도메인(패키지 하나를 가리킬 때) |
+| 기능 | `apps/api`의 `com.acttub.actingapi.<모듈>.<이름>` 패키지 하나. 층(`domain`·`app`·`adapter`·`schema`)을 거느린다. | 도메인(패키지 하나를 가리킬 때) |
 | 도메인 | 기능 여럿을 묶은 단위. 도메인마다 Gradle 모듈이고, 도메인 사이 화살표는 한 방향이다(「api 층 규칙」). | 바운디드 컨텍스트, 서비스 |
 | Domain Model | 비즈니스 규칙과 그 규칙이 다루는 값을 담은 객체. 프레임워크(스프링·JPA·Jackson)를 모르므로 스프링 컨텍스트나 DB 없이 세울 수 있다. 저장 형태(Schema Entity·SQL 행)나 전송 형태(요청·응답 DTO)와 별개이고, 그 사이의 변환은 어댑터가 한다. | 엔티티, 도메인 객체(수식 없이), VO |
 | Port | 한 기능이 바깥에 요구하는 것을 **쓰는 쪽**이 선언한 인터페이스. 쓰는 쪽이 배관일 수도 있다 — 요청 게이트가 사용자 조회를 요구하면 배관이 Port를 선언하고 기능이 구현한다. 이름 규칙은 「api 층 규칙」. | 인터페이스(수식 없이), 추상화, DAO |
