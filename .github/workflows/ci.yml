@@ -142,6 +142,12 @@ jobs:
           ~/ffmpeg/ffmpeg -version
           ~/ffmpeg/ffprobe -version
 
+      # Test 단계 시간은 러너 CPU에 따라 515~923초로 퍼집니다(SOMA-1215). 실행끼리 견줄 수 있게 CPU를 남깁니다.
+      - name: 러너 CPU
+        if: steps.changes.outputs.api == 'true'
+        run: |
+          echo "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//') · $(nproc)코어"
+
       # Testcontainers가 postgres:18-alpine을 띄웁니다(홈서버 PostgreSQL과 같은 메이저).
       # 러너에 Docker가 기본 탑재돼 있고, DOCKER_API_VERSION은 build.gradle.kts가 채웁니다.
       - name: Test
