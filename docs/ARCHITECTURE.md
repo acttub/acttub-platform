@@ -13,11 +13,12 @@ apps/
 │       ├── app/          라우트
 │       ├── features/     화면 단위 기능 (workspace·practice·reading·library …)
 │       └── lib/          공용 계층 — api/v2(백엔드 클라이언트)·react(useResource)·auth·analytics …
-├── api/                  Spring Boot 백엔드, dev·운영 공용 (Gradle)
-│   └── src/main/java/com/acttub/actingapi/
-│       ├── feature/      비즈니스 도메인 — 도메인마다 필요한 층만(아래 「api 층 규칙」)
-│       ├── platform/     배관 — security·persistence·ledger·migration·observability …
-│       └── integration/  외부 연동 — llm(OpenAI)·observation(Gemini)·storage(Cloudflare R2, S3 API)·media(ffmpeg)·oidc …
+├── api/                  Spring Boot 백엔드, dev·운영 공용 (Gradle, 모듈은 아래 「api 층 규칙」)
+│   ├── modules/<모듈>/src/main/java/com/acttub/actingapi/
+│   │   ├── feature/      비즈니스 기능 — 기능마다 필요한 층만, 도메인 모듈마다 그 도메인의 기능
+│   │   ├── platform/     배관(platform 모듈) — security·persistence·ledger·migration·observability …
+│   │   └── integration/  외부 연동(integration 모듈) — llm(OpenAI)·observation(Gemini)·storage(Cloudflare R2, S3 API)·media(ffmpeg)·oidc …
+│   └── src/              실행 모듈 — 메인 클래스, 모든 도메인을 아는 클래스(openapi·platform/operation), 리소스, 시험
 ├── mobile/               Expo 앱 (npm/EAS, 워크스페이스 밖)
 │   ├── app/              expo-router 라우트
 │   ├── components/
@@ -31,13 +32,13 @@ docs/                     PRD·ARCHITECTURE·ADR·BRANCHING-STRATEGY, specs/(기
 ## 패턴
 
 - **web** — Next.js가 화면을 내고 API는 프록시만 한다 → [apps/web/CLAUDE.md](../apps/web/CLAUDE.md) 「서버 경계」.
-- **api** — 도메인별 헥사고날 구조다 → 아래 「api 층 규칙」.
+- **api** — 기능별 헥사고날 구조이고, 기능을 묶은 도메인 사이 화살표는 한 방향이다 → 아래 「api 층 규칙」.
 - **mobile** — expo-router 파일 라우팅이다 → [apps/mobile/CLAUDE.md](../apps/mobile/CLAUDE.md).
 
 ### api 층 규칙
 
-도메인(`feature/<이름>`)마다 넣을 것이 실재하는 층만 둔다. 어느 도메인이 어느 층을 갖는지와 아래 규칙은
-ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유와 경위는 [ADR-016~020](ADR.md)에 있다.
+기능(`feature/<이름>`)마다 넣을 것이 실재하는 층만 둔다. 어느 기능이 어느 층을 갖는지와 아래 규칙은
+ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유와 경위는 [ADR-016~020](ADR.md)과 [ADR-041](ADR.md)에 있다.
 
 | 층 | 두는 것 | 모르는 것 |
 |---|---|---|
@@ -47,24 +48,33 @@ ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유�
 | `schema` | Schema Entity | — |
 
 - 방향은 `adapter → app → domain` 한 방향이고, `schema`는 자기 feature의 `adapter`만 쓴다.
-- 도메인끼리는 **상대의 `app` 층만** 본다. 쓰는 쪽이 필요한 것을 자기 `app`에 Port로 선언하는 것이 기본이다.
-  두 도메인이 서로를 소비하면 양쪽 다 Port를 선언할 수 없어 한 방향으로 상대 `app`을 직접 보고, 상대가 알아야
-  하는 타입(교환 record·공개 스키마)을 `app`에 둔다. 이 간선의 폭이 늘면 두 도메인을 합쳐야 한다는 신호다.
-- `platform`(배관)과 `integration`(외부 연동)은 어느 도메인이든 쓸 수 있고, 배관이 도메인의 Port를 구현하기도 한다.
+- 기능끼리는 **상대의 `app` 층만** 본다. 쓰는 쪽이 필요한 것을 자기 `app`에 Port로 선언하는 것이 기본이다.
+  두 기능이 서로를 소비하면 양쪽 다 Port를 선언할 수 없어 한 방향으로 상대 `app`을 직접 보고, 상대가 알아야
+  하는 타입(교환 record·공개 스키마)을 `app`에 둔다. 이 간선의 폭이 늘면 두 기능을 합쳐야 한다는 신호다.
+- 기능 여럿이 **도메인** 하나를 이루고, 도메인마다 Gradle 모듈(`apps/api/modules/<모듈>`)이다([ADR-042](ADR.md)). 기능의 도메인은
+  그 기능 폴더가 든 모듈이다. 모듈 순서는 [`settings.gradle.kts`](../apps/api/settings.gradle.kts), 모듈이 쓰는 모듈은 각 모듈의
+  `build.gradle.kts`에 있고 여기에 옮겨 적지 않는다. 순서는 아래 모듈부터 적고, 모듈은 순서에서 자기보다 앞의 모듈만 쓴다. 그래서
+  도메인 사이 화살표는 한 방향이고 돌아오지 않는다. 앞의 도메인이 뒤의 도메인에 무언가를 시켜야 하면 앞의 도메인이 자기 `app`에
+  Port를 두고 뒤의 도메인이 구현한다. 뒤의 도메인은 앞의 도메인의 `app`을 바로 본다. 새 기능은 도메인 모듈 하나에 넣는다.
+- 모듈은 자기 `build.gradle.kts`에 적은 모듈의 클래스만 보므로, 적지 않은 모듈을 쓰면 컴파일이 실패한다. 상수 하나만 읽어도
+  마찬가지다. 순서를 지키는지, 적은 모듈을 실제로 쓰는지, 패키지 하나가 한 모듈에만 있는지는 `DomainBoundaryTest`가 본다.
+- `platform`(배관)과 `integration`(외부 연동)도 모듈이다. 배관은 다른 모듈을 쓰지 않고, 외부 연동은 배관만 쓰며, 도메인 모듈은 둘 다
+  쓸 수 있다. 모든 도메인을 알아야 하는 클래스(여러 도메인의 Port를 구현하는 `platform/operation`, 문서 전체를 다듬는
+  `openapi`)는 실행 모듈에 둔다.
 - Port 구현은 제공하는 쪽에 두고 구현 기술을 이름 앞에 단다(`PostgresPracticeRepository`). `Impl` 접미사는
   쓰지 않는다. Port 시그니처에 제공자 패키지의 타입이 보이면 아직 안 끊긴 것이다.
-- Port 하나는 한 쪽만 구현한다. Port 안의 질문들이 서로 다른 도메인의 데이터를 물으면 답하는 쪽의 소유를 따라 Port를 나눈다
+- Port 하나는 한 쪽만 구현한다. Port 안의 질문들이 서로 다른 기능의 데이터를 물으면 답하는 쪽의 소유를 따라 Port를 나눈다
   (예: 사용자 조회와 동의 여부를 가른 `PendingConsentGate`).
-- `apps/api`는 Gradle 모듈 하나다. 패키지 사이 순환은 모듈 경계가 아니라 `PackageCycleTest`가 막고, 공유 타입을 위한
+- 모듈 사이 순환은 Gradle이 막고, 한 모듈 안의 패키지 사이 순환은 `PackageCycleTest`가 막는다. 공유 타입을 위한
   커널 패키지를 따로 만들지 않고 각자 제 역할의 패키지에 둔다. 한 패키지 안의 클래스 순환은
-  `ClassCycleTest`가 모든 패키지에서 막는다.
+  `ClassCycleTest`가 모든 패키지에서 막는다. 배포물은 실행 모듈이 만드는 jar 하나다.
 
 ### 테이블 주인
 
 DB 테이블마다 주인이 하나다. 주인은 `feature/<이름>`이거나 `platform/<이름>`이다. 주인만 그 테이블을 SQL·JPQL·Schema
-Entity로 읽고 쓴다. 다른 도메인이 그 데이터를 쓰려면 위 규칙대로 주인의 `app` 층을 본다.
+Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙대로 주인의 `app` 층을 본다.
 
-`TableOwnerTest`가 아래 표를 읽어 `apps/api/src/main`의 SQL 문자열·JPQL·`@Table`과 대조한다. 테이블을 새로 만들면 이 표에도
+`TableOwnerTest`가 아래 표를 읽어 main 소스(`apps/api/src/main`과 `apps/api/modules/<모듈>/src/main`)의 SQL 문자열·JPQL·`@Table`과 대조한다. 테이블을 새로 만들면 이 표에도
 주인을 적는다. 지금 어긋난 곳은 `apps/api/src/test/resources/`의 두 목록에 있고, 줄 하나는 (파일, 테이블) 하나다.
 
 - `table-owner-write-exceptions.txt`: 주인이 아닌 기능이 그 테이블에 **쓰는** 곳. 쓰기는 주인만 한다([ADR-040](ADR.md)). 이 목록은
@@ -102,10 +112,10 @@ Entity로 읽고 쓴다. 다른 도메인이 그 데이터를 쓰려면 위 규�
 | `feature/portfolio` | `portfolios`, `portfolio_credits`, `portfolio_photos` |
 | `feature/push` | `push_tokens`, `push_opens`, `practice_reminder_sends` |
 | `feature/video` | `videos`, `video_transcripts`, `upload_intents` |
-| `feature/practice` | `practices`, `practice_sessions`, `coach_sessions`, `coach_turns`, `coaching_handoffs`, `practice_reports`, `practice_deletion_marks`, `deleted_practice_videos`, `practice_migration_entries`, `coaching_rewards` |
+| `feature/practice` | `practices`, `practice_deletion_marks`, `deleted_practice_videos`, `practice_migration_entries`, `coaching_rewards` |
 | `feature/analysis` | `analyses`, `summaries`, `transcripts`, `anomalies` |
 | `feature/coach` | `coach_conversations`, `coach_messages`, `coach_notes`, `note_ratings`, `actor_journals` |
-| `feature/memory` | `actor_memories`, `actor_memory_entries` |
+| `feature/memory` | `actor_memories` |
 | `feature/feedback` | `practice_feedback` |
 | `feature/reading` | `scripts`, `script_lines`, `script_characters`, `script_imports`, `script_uploads`, `script_cocreations`, `reading_sessions`, `reading_recordings`, `reading_session_ratings`, `reading_recording_retranscripts`, `reading_pronunciation_reports`, `reading_voice_cache`, `reading_voice_usage`, `reading_examples`, `line_memorization` |
 | `feature/challenge` | `challenges`, `challenge_entries`, `entry_likes`, `entry_comments`, `entry_reports`, `entry_saves`, `entry_ai_reports`, `entry_view_events`, `entry_ranking_snapshots`, `notifications`, `notification_pushes`, `user_blocks` |
@@ -170,8 +180,10 @@ Entity로 읽고 쓴다. 다른 도메인이 그 데이터를 쓰려면 위 규�
 
 | 용어 | 뜻 | 피할 말 |
 |---|---|---|
+| 기능 | `apps/api`의 `feature/<이름>` 패키지 하나. 층(`domain`·`app`·`adapter`·`schema`)을 거느린다. | 도메인(패키지 하나를 가리킬 때) |
+| 도메인 | 기능 여럿을 묶은 단위. 도메인마다 Gradle 모듈이고, 도메인 사이 화살표는 한 방향이다(「api 층 규칙」). | 바운디드 컨텍스트, 서비스 |
 | Domain Model | 비즈니스 규칙과 그 규칙이 다루는 값을 담은 객체. 프레임워크(스프링·JPA·Jackson)를 모르므로 스프링 컨텍스트나 DB 없이 세울 수 있다. 저장 형태(Schema Entity·SQL 행)나 전송 형태(요청·응답 DTO)와 별개이고, 그 사이의 변환은 어댑터가 한다. | 엔티티, 도메인 객체(수식 없이), VO |
-| Port | 한 도메인이 바깥에 요구하는 것을 **쓰는 쪽**이 선언한 인터페이스. 쓰는 쪽이 배관일 수도 있다 — 요청 게이트가 사용자 조회를 요구하면 배관이 Port를 선언하고 도메인이 구현한다. 이름 규칙은 「api 층 규칙」. | 인터페이스(수식 없이), 추상화, DAO |
+| Port | 한 기능이 바깥에 요구하는 것을 **쓰는 쪽**이 선언한 인터페이스. 쓰는 쪽이 배관일 수도 있다 — 요청 게이트가 사용자 조회를 요구하면 배관이 Port를 선언하고 기능이 구현한다. 이름 규칙은 「api 층 규칙」. | 인터페이스(수식 없이), 추상화, DAO |
 | Schema Entity | 테이블 모양을 그대로 나타내는 JPA 영속 객체. 런타임 읽기·쓰기와 스키마 검증에 함께 쓴다. 코드가 JPA로 읽고 쓰지 않는 테이블은 스키마 검증만을 위해 매핑하지 않는다. 은퇴 목록과 관계 매핑 규칙은 [CONTRACT](../apps/api/CONTRACT.md) §5-1. | 도메인 모델, 엔티티(수식 없이) |
 | External Operation | 외부 호출(LLM·파일 저장소·영상 분석)을 수반해 한 트랜잭션 안에서 끝낼 수 없는 처리. 저장은 종류에 따라 AI Job 또는 정리 장부(`account_cleanup_operations`)다. | 작업, 잡, 태스크, job |
 | AI Job | 뒤에서 도는 AI 요청 하나. `ai_jobs` 큐의 한 행이고 종류는 `AiJobKind`다. 코치 대화는 동기 요청이라 여기 속하지 않는다. 한국어로는 "AI 작업"이다. | 잡, 태스크, 백그라운드 작업(수식 없이) |

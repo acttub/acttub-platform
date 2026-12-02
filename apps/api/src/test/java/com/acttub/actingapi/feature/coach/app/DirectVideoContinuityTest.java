@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 class DirectVideoContinuityTest {
     private static CoachSessionSnapshot session(String written, PriorContext prior) {

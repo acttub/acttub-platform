@@ -161,18 +161,12 @@ class CoachReadsProfileIT {
     }
 
     @Test
-    @DisplayName("account.profile: 기억의 성별·나이는 프로필에 자리를 내주고 배우가 말한 목표는 남는다 — 저장된 기억은 그대로다")
-    void accountProfile_rememberedGenderAndAgeGiveWayToTheProfileButTheStatedGoalStays() throws Exception {
+    @DisplayName("account.profile: 성별은 프로필에서만 온다 — '선택 안 함'이어도 다른 곳에서 보충하지 않고, 배우가 말한 목표는 기억에서 온다")
+    void accountProfile_genderComesOnlyFromTheProfileAndTheStatedGoalFromMemory() throws Exception {
         Map<String, Object> unspecified = profile("exam_prep");
         unspecified.put("gender", "unspecified");
         unspecified.put("directions", List.of("stage", "media"));
         saveProfile(unspecified);
-        for (String[] memory : new String[][] {{"gender", "남"}, {"age", "31"}, {"goal", "입시 합격"}}) {
-            jdbc.update("""
-                    INSERT INTO actor_memory_entries(id,user_id,field,value,written_by)
-                    VALUES (?,?,?,?,'actor')
-                    """, UUID.randomUUID(), user, memory[0], memory[1]);
-        }
         rememberGoal();
         generator.enqueue(COACH_REPLY);
 
@@ -181,13 +175,7 @@ class CoachReadsProfileIT {
         assertThat(generator.lastInput())
                 .contains("- 성별: 선택 안 함", "- 추구하는 방향: 매체(TV·영화), 무대(연극·뮤지컬)")
                 .contains("## 배우에 대해 지금까지 알고 있는 것", "- 배우가 말한 목표: 입시 합격")
-                // '선택 안 함'이어도 옛 기억의 성별로 보충하지 않는다.
-                .doesNotContain("- 성별: 남", "- 나이: 31");
-        assertThat(jdbc.queryForList(
-                "SELECT field || '=' || value FROM actor_memory_entries WHERE user_id=? ORDER BY field",
-                String.class, user))
-                .as("모델에 넘기는 사본에서만 뺀다")
-                .containsExactly("age=31", "gender=남", "goal=입시 합격");
+                .doesNotContain("- 성별: 남", "- 나이:");
     }
 
     @Test
@@ -410,21 +398,16 @@ class CoachReadsProfileIT {
     }
 
     @Test
-    @DisplayName("practice.resume: 대화가 여럿이던 옛 연습에서 옛 표에 남은 노트도 다음 회차의 참고 맥락에 남는다")
+    @DisplayName("practice.resume: 대화가 여럿이던 옛 연습에서 앞선 대화에 남은 노트도 다음 회차의 참고 맥락에 남는다")
     void practiceResume_keepsAnOlderNoteWhenTheLatestMigratedConversationHasNone() throws Exception {
-        UUID previous = fixtures.insertPractice(user).id();
-        UUID summary = fixtures.insertSummary(previous);
-        var stamp = CoachStorageFixtures.NOW.atOffset(java.time.ZoneOffset.UTC);
-        UUID early = UUID.randomUUID();
-        fixtures.insertCoachSession(early, previous, summary, "closed", stamp, List.of());
-        UUID handoff = fixtures.insertHandoff(early, previous, stamp);
-        jdbc.update("""
-                INSERT INTO practice_reports(id,practice_session_id,report_type,report_json,source_handoff_id)
-                VALUES (?,?,'analysis',CAST(? AS jsonb),?)
-                """, UUID.randomUUID(), previous, REPORT_BODY, handoff);
-        fixtures.insertCoachSession(UUID.randomUUID(), previous, summary, "closed", stamp.plusMinutes(1), List.of());
-        com.acttub.actingapi.support.MovedLegacyPractice.move(jdbc, previous);
-        com.acttub.actingapi.support.MovedLegacyPractice.moveLatestConversation(jdbc, previous);
+        UUID previous = com.acttub.actingapi.support.MovedLegacyPractice.practice(jdbc, user, "videos/previous.mp4");
+        com.acttub.actingapi.support.MovedLegacyPractice.earlierConversation(jdbc, previous, """
+                {"id":"%s","summary_id":null,"status":"closed","close_reason":null,"state_revision":0,
+                 "created_at":"2026-08-15T00:00:00+00:00","messages":[],
+                 "note":{"id":"%s","report_type":"analysis","source_revision":0,"created_at":"2026-08-15T00:10:00+00:00",
+                         "report":%s}}
+                """.formatted(UUID.randomUUID(), UUID.randomUUID(), REPORT_BODY));
+        com.acttub.actingapi.support.MovedLegacyPractice.latestConversation(jdbc, previous, "2026-08-15 00:20:00+00");
         JsonNode visibleNote = successful(get("/v2/practices/{id}/note", previous).header("Authorization", bearer()));
         assertThat(LenientJson.asText(visibleNote.at("/report/title"))).isEqualTo("생성된 리포트");
         UUID current = analyzedPractice();

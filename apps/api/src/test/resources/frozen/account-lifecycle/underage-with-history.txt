@@ -25,10 +25,6 @@ actor_memories: 4행 → 2행
   user_id=남: 2 → 2
   - <본인/기억/목표>
   - <본인/기억/장면>
-actor_memory_entries: 2행 → 1행
-  user_id=본인: 1 → 0
-  user_id=남: 1 → 1
-  - <본인/옛 기억>
 ad_events: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -81,12 +77,6 @@ coach_messages: 2행 → 1행
   - <본인/코치 대화/말>
 coach_notes: 2행 → 1행
   - <본인/코치 노트>
-coach_sessions: 2행 → 1행
-  - <본인/옛 연습/코치 대화>
-coach_turns: 2행 → 1행
-  - 1
-coaching_handoffs: 2행 → 1행
-  - <본인/옛 연습/넘김>
 coaching_rewards: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -240,18 +230,13 @@ practice_reminder_sends: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인>, 1998-11-19, 'practice'
-practice_reports: 2행 → 1행
-  - <본인/옛 연습/리포트>
-practice_sessions: 2행 → 1행
-  user_id=본인: 1 → 0
-  user_id=남: 1 → 1
-  - <본인/옛 연습>
-practices: 6행 → 3행
-  user_id=본인: 3 → 0
-  user_id=남: 3 → 3
+practices: 8행 → 4행
+  user_id=본인: 4 → 0
+  user_id=남: 4 → 4
   - <본인/연습/리딩에서 온 연습>
   - <본인/연습/묶음/1회차>
   - <본인/연습/묶음/2회차>
+  - <본인/옛 연습>
 push_opens: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -463,7 +448,6 @@ BEGIN
   delete practice_reminder_sends
   delete push_opens
   delete push_tokens
-  update practice_sessions
   update external_operations
   select users
   delete support_inquiries

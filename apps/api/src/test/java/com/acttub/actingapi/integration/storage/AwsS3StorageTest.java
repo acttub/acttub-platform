@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Paths;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -40,9 +40,7 @@ class AwsS3StorageTest {
     @Test
     @DisplayName("다운로드에 덮어쓰기 불가능한 Path 오버로드를 쓰지 않는다")
     void downloadNeverUsesTheNonOverwritingPathOverload() throws IOException {
-        String source = Files.readString(
-                Paths.get("src", "main", "java", "com", "acttub", "actingapi",
-                        "integration", "storage", "AwsS3Storage.java"));
+        String source = Files.readString(MainSources.appFiles().get("integration/storage/AwsS3Storage.java"));
 
         assertThat(source)
                 .describedAs("getObject(request, destination) 은 대상이 있으면 실패한다")

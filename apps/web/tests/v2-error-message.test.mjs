@@ -217,6 +217,18 @@ test("서버가 일부러 한국어 안내 문장으로 주는 detail(426 강제
   assert.equal(errorMessage(failure, FALLBACK), notice);
 });
 
+test("점검 Worker 의 503 maintenance 는 점검 문구다", async () => {
+  startGuest();
+  globalThis.fetch = async () =>
+    jsonResponse({ detail: "maintenance", message: "서버를 손보고 있어요.", until: null }, 503);
+
+  const failure = await caught(apiFetch("/v2/practices"));
+
+  assert.equal(failure.status, 503);
+  assert.equal(errorMessage(failure, FALLBACK), "지금은 점검 중이에요. 잠시 뒤 다시 시도해 주세요.");
+  assert.equal(errorMessage(toApiError(503, { detail: "internal_server_error" }), FALLBACK), FALLBACK);
+});
+
 test("서버 오류가 아닌 것은 한글 문구면 그대로, 아니면 부르는 자리의 문구다", () => {
   assert.equal(
     errorMessage(new Error("영상 길이를 읽지 못했어요."), FALLBACK),

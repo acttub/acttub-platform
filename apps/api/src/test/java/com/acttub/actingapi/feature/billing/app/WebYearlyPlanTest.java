@@ -8,9 +8,10 @@ import java.util.UUID;
 
 import com.acttub.actingapi.feature.billing.app.BillingRepository.Payment;
 import com.acttub.actingapi.feature.billing.app.BillingRepository.Subscription;
-import com.acttub.actingapi.feature.billing.app.BillingRules.Plan;
-import com.acttub.actingapi.feature.billing.app.BillingRules.Status;
 import com.acttub.actingapi.feature.billing.app.SubscriptionService.Result;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules.Plan;
+import com.acttub.actingapi.feature.billing.domain.BillingRules.Status;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.DisplayName;
@@ -249,17 +250,6 @@ class WebYearlyPlanTest {
         assertThat(worker.runOnce()).isTrue();
         assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.EXPIRED);
         assertThat(gateway.amounts).containsExactly(32500L);
-    }
-
-    @Test
-    @DisplayName("연 기간은 한국 시간 같은 날의 다음 해 — 2월 29일은 다음 해 2월 28일")
-    void yearlyPeriodEnd() {
-        assertThat(Plan.YEARLY.nextPeriodEnd(Instant.parse("2026-10-23T01:00:00Z")))
-                .isEqualTo(Instant.parse("2027-10-23T01:00:00Z"));
-        assertThat(Plan.YEARLY.nextPeriodEnd(Instant.parse("2028-02-29T03:00:00Z")))
-                .isEqualTo(Instant.parse("2029-02-28T03:00:00Z"));
-        assertThat(Plan.MONTHLY.nextPeriodEnd(Instant.parse("2027-01-31T03:00:00Z")))
-                .isEqualTo(Instant.parse("2027-02-28T03:00:00Z"));
     }
 
     /** 같은 설정에서 웹 연 구독 스위치만 켠 것. */

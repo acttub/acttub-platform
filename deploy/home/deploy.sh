@@ -3,24 +3,26 @@
 # 거기에 compose.yml·proxy/nginx.conf 와 사람이 채운 .env 가 있고, 이 스크립트가 release.env·proxy/active.conf 를 쓴다.
 #
 #   cd /svc/acttub/dev
-#   ./deploy.sh <sha> <api 이미지> <web 이미지> [backup 이미지] [pron 이미지]
-#   예) ./deploy.sh 3f2a9c1e… ghcr.io/acttub/acttub-platform/api:3f2a9c1e… ghcr.io/acttub/acttub-platform/web:dev-3f2a9c1e…
-#   값은 환경변수 SHA·API_IMAGE·WEB_IMAGE·BACKUP_IMAGE·PRON_IMAGE 로 줘도 된다(인자가 우선) — 워크플로가 ssh 로 넘길 때 어느 쪽이든 되게.
-#   sha 는 7~40자 16진수.
+#   ./deploy.sh <api 이미지> <web 이미지> [backup 이미지] [pron 이미지]
+#   예) ./deploy.sh ghcr.io/acttub/acttub-platform/api:67eb9740… ghcr.io/acttub/acttub-platform/web:dev-f02ac47c…
+#   값은 환경변수 API_IMAGE·WEB_IMAGE·BACKUP_IMAGE·PRON_IMAGE 로 줘도 된다(인자가 우선) — 워크플로가 ssh 로 넘길 때 어느 쪽이든 되게.
+#   태그는 커밋이 아니라 이미지에 들어가는 입력의 지문이다(deploy/image-tag.sh). 그래서 커밋은 인자로 받지 않고 api 이미지에서
+#   읽는다 — apps/api/Dockerfile 이 구운 커밋을 RENDER_GIT_COMMIT·SENTRY_RELEASE 로 담는다.
 #
 # 하는 일 — 어느 단계든 실패하면 exit≠0 이다. 새 판으로 넘어간 것을 확인하기 전의 실패는 새 컨테이너를 지우고
 # release.env 를 되돌린다 — 옛 판이 계속 응답한다. 롤백의 전환·요청 마무리를 확인하지 못하면 새 판도 남긴다.
-#   1. 입력과 compose 를 점검한 뒤 release.env 를 새로 쓴다: API_IMAGE·WEB_IMAGE·BACKUP_IMAGE(선택)·PRON_IMAGE(선택)·
-#      RENDER_GIT_COMMIT·SENTRY_RELEASE. release.env 를 뒤에 읽으므로 .env 에 같은 이름이 있으면 release.env 가 이긴다.
-#      사람이 관리하는 .env 는 읽기만 한다. 어느 프로필을 띄울지(cloudflared=edge·backup·pron)도 .env 의
+#   1. 입력과 compose 를 점검한 뒤 release.env 를 새로 쓴다: API_IMAGE·WEB_IMAGE·BACKUP_IMAGE(선택)·PRON_IMAGE(선택)·기능 스위치.
+#      compose 치환은 release.env 를 뒤에 읽으므로 .env 에 같은 이름이 있으면 release.env 가 이긴다. 컨테이너 환경(env_file)으로는
+#      넣지 않는다 — 웹 이미지 이름이 api 의 설정이 되면 웹만 바뀐 배포가 api 를 다시 띄운다. 사람이 관리하는 .env 는 읽기만 한다. 어느 프로필을 띄울지(cloudflared=edge·backup·pron)도 .env 의
 #      COMPOSE_PROFILES 가 정하고 이 스크립트는 그대로 따른다.
-#   2. docker compose pull        DEPLOY_PULL_POLICY=always(기본)|missing — 로컬 태그로 스모크할 때 missing
+#   2. docker compose pull        DEPLOY_PULL_POLICY=always(기본)|missing — 로컬 태그로 스모크할 때 missing. api 이미지가 구워진 커밋을 읽는다.
+#      실패하면 DEPLOY_PULL_RETRY_SECONDS(기본 15)초 뒤 다시 받아 세 번까지 시도한다 — GHCR 의 일시적 시간 초과로 배포가 멈추지 않게.
 #   3. db 를 띄운다. api·web 은 맨손 compose up 으로 건드리지 않는다 — Compose 는 옛 컨테이너를 먼저 내리고 새 것을 띄운다.
 #   4. 설정이나 이미지 ID가 바뀐 api·web 만 새 컨테이너를 옛 것 옆에 띄우고(--scale 2 --no-recreate) healthy 를 기다린다.
 #      DEPLOY_WAIT_SECONDS(기본 180) 안에 healthy 가 아니면 실패. 크래시루프는 여기서 시간 초과로 걸린다.
 #   5. proxy/active.conf 를 새 컨테이너로 쓰고 proxy(nginx)를 reload 한다 — web·api 가 한 번에 넘어간다.
-#   6. proxy 안에서 GET /health(proxy → web → proxy → api 전체 길)의 commit 이 sha 앞 7자와 같은지 본다. 다르면 proxy 를
-#      옛 컨테이너로 되돌리고 실패.
+#   6. proxy 안에서 GET /health(proxy → web → proxy → api 전체 길)의 commit 이 api 이미지가 구워진 커밋 앞 7자와 같은지 본다.
+#      다르면 proxy 를 옛 컨테이너로 되돌리고 실패. api 가 그대로인 배포도 같은 이미지의 커밋을 답하므로 같은 대조가 성립한다.
 #   7. 터널(cloudflared, edge 프로필)을 맞춘다. 평소에는 바뀔 것이 없다.
 #   8. 옛 nginx worker 가 처리 중이던 요청을 다 끝내면(최대 DRAIN_SECONDS) 옛 api·web 을 멈추고 지운다.
 #   9. backup·pron 프로필을 맞추고 compose 에서 빠진 서비스의 컨테이너를 지운다(--remove-orphans). 채점 서비스(pron)는
@@ -28,22 +30,23 @@
 #  10. 기능 스위치가 api 컨테이너에 실제로 들어갔는지 대조한다.
 #  11. 컨테이너가 쓰지 않는 옛 릴리스 이미지를 지운다. 이 단계의 실패는 배포를 실패시키지 않는다.
 #
-# 같은 sha·설정·이미지로 다시 돌리면 아무것도 다시 만들지 않는다(멱등). .env 만 고쳤을 때도 같은 sha 로
-# 다시 돌리면 바뀐 서비스만 같은 길로 갈아 끼운다 — 맨손 compose up 으로 적용하면 그 서비스는 끊긴다.
-# 롤백은 이전 sha·이미지로 같은 명령을 다시 부르는 것이다. 11단계가 지운 이미지는 2단계가 GHCR 에서 다시 받는다.
+# 같은 설정·이미지로 다시 돌리면 아무것도 다시 만들지 않는다(멱등). 입력이 같은 커밋은 이미지 이름도 같아서 문서·테스트만 바뀐
+# 배포는 컨테이너를 그대로 둔다. .env 만 고쳤을 때도 같은 이미지로 다시 돌리면 바뀐 서비스만 같은 길로 갈아 끼운다 — 맨손
+# compose up 으로 적용하면 그 서비스는 끊긴다.
+# 롤백은 이전 이미지로 같은 명령을 다시 부르는 것이다. 11단계가 지운 이미지는 2단계가 GHCR 에서 다시 받는다.
 #
 # compose 는 반드시 --env-file .env --env-file release.env 로 부른다 — 파일 안 ${API_IMAGE} 치환은
 # --env-file 로 읽은 값만 보고, env_file: 은 컨테이너 환경만 넣는다(compose.yml 머리 주석). 맨손
 # `docker compose up` 은 그래서 API_IMAGE 없음으로 거부된다.
 set -euo pipefail
 
-SHA="${1:-${SHA:-}}"
-API_IMAGE="${2:-${API_IMAGE:-}}"
-WEB_IMAGE="${3:-${WEB_IMAGE:-}}"
-BACKUP_IMAGE="${4:-${BACKUP_IMAGE:-}}"
-PRON_IMAGE="${5:-${PRON_IMAGE:-}}"
+API_IMAGE="${1:-${API_IMAGE:-}}"
+WEB_IMAGE="${2:-${WEB_IMAGE:-}}"
+BACKUP_IMAGE="${3:-${BACKUP_IMAGE:-}}"
+PRON_IMAGE="${4:-${PRON_IMAGE:-}}"
 PULL_POLICY="${DEPLOY_PULL_POLICY:-always}"
 WAIT_SECONDS="${DEPLOY_WAIT_SECONDS:-180}"
+PULL_RETRY_SECONDS="${DEPLOY_PULL_RETRY_SECONDS:-15}"
 THREE_LAYERS_ENABLED="${DEPLOY_THREE_LAYERS_ENABLED:-}"
 GUEST_DAILY_LIMIT_ENABLED="${DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED:-}"
 PRACTICE_REMINDER_ENABLED="${DEPLOY_PRACTICE_REMINDER_ENABLED:-}"
@@ -56,10 +59,11 @@ ACTIVE=proxy/active.conf
 step() { printf '▶ %s\n' "$*"; }
 fail() { printf '✗ %s\n' "$*" >&2; exit 1; }
 
-[ "$#" -le 5 ] || fail "인자는 sha·api·web·backup(선택)·pron(선택) 다섯까지 받는다"
-[[ "$SHA" =~ ^[0-9a-f]{7,40}$ ]] || fail "sha 가 7~40자 16진수가 아니다: '$SHA' (사용법: deploy.sh <sha> <api 이미지> <web 이미지>)"
-[ -n "$API_IMAGE" ] || fail "API 이미지가 없다 — 2번째 인자 또는 API_IMAGE"
-[ -n "$WEB_IMAGE" ] || fail "web 이미지가 없다 — 3번째 인자 또는 WEB_IMAGE"
+[ "$#" -le 4 ] || fail "인자는 api·web·backup(선택)·pron(선택) 넷까지 받는다 (사용법: deploy.sh <api 이미지> <web 이미지>)"
+[ -n "$API_IMAGE" ] || fail "API 이미지가 없다 — 1번째 인자 또는 API_IMAGE"
+[ -n "$WEB_IMAGE" ] || fail "web 이미지가 없다 — 2번째 인자 또는 WEB_IMAGE"
+[[ "$API_IMAGE" == *:* && "$WEB_IMAGE" == *:* ]] \
+  || fail "이미지는 <저장소>:<태그> 로 준다 — 커밋 sha 는 받지 않는다 (사용법: deploy.sh <api 이미지> <web 이미지>)"
 # 이미지 이름은 release.env 값으로 쓴다. 공백·개행·쉘 치환을 거부해 다른 설정이 주입되지 않게 한다.
 for image in "$API_IMAGE" "$WEB_IMAGE" "${BACKUP_IMAGE:-unused}" "${PRON_IMAGE:-unused}"; do
   [[ "$image" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$ ]] || fail "이미지 이름에 허용하지 않는 문자가 있다"
@@ -70,6 +74,7 @@ case "$THREE_LAYERS_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_THREE_LAYERS_E
 case "$PRACTICE_REMINDER_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_PRACTICE_REMINDER_ENABLED 는 true 또는 false" ;; esac
 [ -z "$CPU_SHARES" ] || [[ "$CPU_SHARES" =~ ^[1-9][0-9]{0,5}$ ]] || fail "DEPLOY_CPU_SHARES 는 양의 정수: '$CPU_SHARES'"
 [[ "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || fail "DEPLOY_WAIT_SECONDS 는 양의 초 단위 정수: '$WAIT_SECONDS'"
+[[ "$PULL_RETRY_SECONDS" =~ ^[0-9]+$ ]] || fail "DEPLOY_PULL_RETRY_SECONDS 는 0 이상의 초 단위 정수: '$PULL_RETRY_SECONDS'"
 [ -f compose.yml ] || fail "compose.yml 이 없다 — 프로젝트 디렉토리(/svc/acttub/<env>)에서 실행한다: $PWD"
 [ -f proxy/nginx.conf ] || fail "proxy/nginx.conf 가 없다 — 워크플로가 compose.yml 과 함께 보낸다: $PWD"
 [ -f .env ] || fail ".env 가 없다 — 사람이 채우는 파일이다(deploy/home/.env.example): $PWD"
@@ -85,9 +90,17 @@ name_of() { local n; n="$(docker inspect -f '{{.Name}}' "$1")" && printf '%s\n' 
 hash_of() { docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$1"; }
 # compose 가 지금 설정으로 만들 컨테이너의 해시 — 도는 컨테이너의 라벨과 같으면 바뀐 것이 없다. proxy 에만 쓴다(아래).
 want_hash() { local out; out="$(compose config --hash "$1")" && printf '%s\n' "${out##* }"; }
-# api·web 의 지문 — 서비스 하나의 config 출력(env_file 에서 읽은 environment 포함)의 cksum. config --hash 를 쓰지 않는다:
-# Compose 2.38 의 config --hash 는 env_file 의 내용이 바뀌어도 그대로라 .env·release.env 만 바뀐 배포를 놓쳤다(SOMA-700 시험).
-fingerprint() { local out; out="$(compose config "$1" | cksum)" && set -- $out && printf '%s-%s\n' "$1" "$2"; }
+# api·web 의 지문 — config 출력에서 그 서비스 자신의 블록(env_file 에서 읽은 environment 포함)만 떼어 낸 cksum. config --hash 를
+# 쓰지 않는다: Compose 2.38 의 config --hash 는 env_file 의 내용이 바뀌어도 그대로라 .env 만 바뀐 배포를 놓쳤다(SOMA-700 시험).
+# config <서비스> 는 depends_on 의 서비스 블록도 함께 낸다(web 은 api, api 는 db). 통째로 세면 api 이미지만 바뀐 배포가 web 도
+# 다시 띄운다. 블록은 「  <서비스>:」 줄부터 들여쓰기가 4칸 미만인 다음 줄 앞까지다.
+fingerprint() {
+  local out sum size
+  out="$(compose config "$1" | awk -v svc="  $1:" '$0 == svc { on = 1; print; next } !/^    / { on = 0 } on')" && [ -n "$out" ] \
+    && read -r sum size _ < <(cksum <<< "$out") && printf '%s-%s\n' "$sum" "$size"
+}
+# 이미지가 구워진 커밋(apps/api/Dockerfile 의 RENDER_GIT_COMMIT). /health 의 commit 은 그 앞 7자다.
+image_commit() { docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n 's/^RENDER_GIT_COMMIT=//p'; }
 # proxy 가 지금 넘겨주는 컨테이너 이름(web|api)과 그 컨테이너를 만든 설정의 지문. active.conf 가 없으면 빈 값.
 active_name() { [ ! -f "$ACTIVE" ] || sed -n "s/^map [$]host [$]$1_upstream { default \([^: ;]*\):.*/\1/p" "$ACTIVE"; }
 active_hash() { [ ! -f "$ACTIVE" ] || sed -n "s/^# config-hash $1 \([^ ]*\)$/\1/p" "$ACTIVE"; }
@@ -177,17 +190,14 @@ grep -q '^COMPOSE_PROFILES=.' .env \
 
 # ── 1. release.env ─────────────────────────────────────────────────────────────
 # 임시 파일에 쓰고 mv 로 바꾼다 — 도중에 죽어도 반쯤 쓰인 release.env 가 남지 않는다.
-# RENDER_GIT_COMMIT 은 /health 의 commit(HealthController, 앞 7자), SENTRY_RELEASE 는 Sentry 릴리스 태그.
-# 이름이 RENDER_* 인 것은 기존 앱 설정과의 호환성을 유지하기 위해서다.
-step "release.env 쓰기 — commit ${SHA:0:7}, api $API_IMAGE, web $WEB_IMAGE"
+# 커밋을 쓰지 않는다 — 배포마다 바뀌는 값이 api 의 설정에 들어가면 바뀐 것이 없어도 api 를 다시 띄운다. 커밋은 이미지에 있다.
+step "release.env 쓰기 — api $API_IMAGE, web $WEB_IMAGE"
 release_tmp="$(mktemp ./release.env.XXXXXX)"
 RELEASE_FILE="$release_tmp"
 cat > "$RELEASE_FILE" <<EOF
-# deploy.sh 가 배포마다 새로 쓴다 — 손으로 고치지 않는다. 컨테이너 환경(env_file)과 compose 치환(--env-file) 둘 다 읽는다.
+# deploy.sh 가 배포마다 새로 쓴다 — 손으로 고치지 않는다. compose 치환(--env-file)이 읽는다.
 API_IMAGE=$API_IMAGE
 WEB_IMAGE=$WEB_IMAGE
-RENDER_GIT_COMMIT=$SHA
-SENTRY_RELEASE=$SHA
 EOF
 [ -z "$BACKUP_IMAGE" ] || printf 'BACKUP_IMAGE=%s\n' "$BACKUP_IMAGE" >> "$RELEASE_FILE"
 [ -z "$PRON_IMAGE" ] || printf 'PRON_IMAGE=%s\n' "$PRON_IMAGE" >> "$RELEASE_FILE"
@@ -201,11 +211,11 @@ services="$(compose config --no-env-resolution --services)" || fail "compose 설
 grep -qx proxy <<< "$services" || fail "compose.yml 에 proxy 서비스가 없다 — deploy.sh 와 compose.yml 은 같은 커밋의 것이어야 한다"
 release_services=(api web)
 if grep -qx backup <<< "$services"; then
-  [ -n "$BACKUP_IMAGE" ] || fail "backup 프로필에는 4번째 인자 또는 BACKUP_IMAGE 가 필요하다"
+  [ -n "$BACKUP_IMAGE" ] || fail "backup 프로필에는 3번째 인자 또는 BACKUP_IMAGE 가 필요하다"
   release_services+=(backup)
 fi
 if grep -qx pron <<< "$services"; then
-  [ -n "$PRON_IMAGE" ] || fail "pron 프로필에는 5번째 인자 또는 PRON_IMAGE 가 필요하다"
+  [ -n "$PRON_IMAGE" ] || fail "pron 프로필에는 4번째 인자 또는 PRON_IMAGE 가 필요하다"
   release_services+=(pron)
 fi
 tunnel=false backup_service="" pron_service=""
@@ -223,9 +233,20 @@ RELEASE_FILE=release.env
 # always 로 당기면 상류 태그가 움직인 날 앱 배포에 그 컨테이너의 재생성이 섞인다. 없을 때는 아래 up 이 받는다(up 의 기본
 # pull 정책이 missing). 그것들을 올리는 것은 compose.yml 의 태그를 바꾸는 별개의 일이고, 그 배포는 그 컨테이너를 다시 만든다.
 phase=rolling
+# 태그가 입력 지문이라 바뀌지 않은 서비스도 always 면 GHCR 에 매니페스트를 묻는다. 그 물음 하나가 시간 초과로 실패해도
+# 배포가 멈췄다(2026-12-02 dev, web 매니페스트) — 그래서 다시 받는다.
 step "이미지 확보 (compose pull --policy $PULL_POLICY ${release_services[*]})"
-compose pull --policy "$PULL_POLICY" "${release_services[@]}" \
-  || fail "이미지를 받지 못했다 — 태그가 GHCR 에 있는지, missing 정책이면 로컬에 있는지 본다"
+pull_tries=3
+for try in $(seq 1 "$pull_tries"); do
+  compose pull --policy "$PULL_POLICY" "${release_services[@]}" && break
+  [ "$try" -lt "$pull_tries" ] \
+    || fail "이미지를 ${pull_tries}번 받지 못했다 — 태그가 GHCR 에 있는지, missing 정책이면 로컬에 있는지 본다"
+  echo "⚠ 이미지 받기 실패 — ${PULL_RETRY_SECONDS}초 뒤 다시 받는다 ($((try + 1))/${pull_tries}번째 시도)" >&2
+  sleep "$PULL_RETRY_SECONDS"
+done
+commit="$(image_commit "$API_IMAGE")" || fail "api 이미지의 설정을 읽지 못했다: $API_IMAGE"
+[[ "$commit" =~ ^[0-9a-f]{7,40}$ ]] \
+  || fail "api 이미지에 구워진 커밋(RENDER_GIT_COMMIT)이 없다: '$commit' — apps/api/Dockerfile 의 GIT_COMMIT 으로 구운 이미지인지 본다"
 
 # ── 3. db ──────────────────────────────────────────────────────────────────────
 step "db (compose up -d --no-deps --wait db, 최대 ${WAIT_SECONDS}초)"
@@ -307,7 +328,7 @@ if [ -n "$proxy_id" ] && [ "$(state_of "$proxy_id")" = healthy ] && [ "$(hash_of
   nginx_cmd -t -q || fail "proxy 설정 검사(nginx -t)가 실패했다"
   nginx_cmd -s reload || fail "proxy reload 가 실패했다"
   # reload 는 신호만 보내고 돌아온다. 손님을 받는 worker 가 모두 새 것이 된 뒤에 대조한다 — 그 전에 물으면 옛 worker 가 옛 판의
-  # 답으로 대조를 통과시킬 수 있다(같은 sha 로 .env 만 바꿔 다시 배포할 때 실제로 그랬다, SOMA-700 smoke).
+  # 답으로 대조를 통과시킬 수 있다(같은 이미지로 .env 만 바꿔 다시 배포할 때 실제로 그랬다, SOMA-700 smoke).
   wait_reloaded || fail "proxy 의 옛 worker 가 10초 안에 손님 받기를 멈추지 않았다"
 else
   # 처음이거나 proxy 의 이미지·설정이 바뀌었다 — 다시 만드는 동안은 끊긴다.
@@ -317,17 +338,17 @@ fi
 # ── 6. /health 의 commit 대조 (proxy 경유) ──────────────────────────────────────
 # 호스트 포트를 publish 하지 않으므로 proxy 컨테이너 안에서 부른다. proxy → web(rewrites) → proxy → api 라 터널이 보는 길과
 # 같다. reload 는 신호만 보내고 돌아오므로 새 worker 가 받을 때까지 잠깐 다시 묻는다.
-step "proxy 경유 GET /health 의 commit 대조 (기대 ${SHA:0:7})"
+step "proxy 경유 GET /health 의 commit 대조 (기대 ${commit:0:7} — api 이미지가 구워진 커밋)"
 got="" body=""
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   body="$(compose exec -T proxy wget -q -O - http://127.0.0.1:3000/health 2>/dev/null)" || body=""
   got="$(sed -n 's/.*"commit":"\([^"]*\)".*/\1/p' <<< "$body")"
-  [ "$got" != "${SHA:0:7}" ] || break
+  [ "$got" != "${commit:0:7}" ] || break
   sleep 0.5
 done
 echo "  ${body:-응답 없음}"
-[ "$got" = "${SHA:0:7}" ] \
-  || fail "proxy 경유 /health 의 commit(${got:-없음})이 배포한 sha(${SHA:0:7})와 다르다 — 옛 판으로 되돌린다. 아래 새 컨테이너 로그를 본다"
+[ "$got" = "${commit:0:7}" ] \
+  || fail "proxy 경유 /health 의 commit(${got:-없음})이 api 이미지의 커밋(${commit:0:7})과 다르다 — 옛 판으로 되돌린다. 아래 새 컨테이너 로그를 본다"
 phase=committed
 rm -f release.env.prev
 
@@ -379,8 +400,8 @@ if [ -n "$PRACTICE_REMINDER_ENABLED" ]; then
 fi
 
 # ── 11. 옛 릴리스 이미지 정리 ──────────────────────────────────────────────────
-# 배포마다 sha 태그 이미지가 남아 디스크를 채운다. 이번 이미지와 같은 저장소에서 릴리스 태그(<sha>·<env>-<sha>, 채점 서비스는
-# apps/pron 트리 해시)만 지우고, smoke.sh 의 로컬 태그(옆 실행이 쓰는 중일 수 있다)는 건드리지 않는다. -f 없는 rm 은 컨테이너가 쓰는
+# 입력이 바뀐 배포마다 옛 태그 이미지가 남아 디스크를 채운다. 이번 이미지와 같은 저장소에서 릴리스 태그(입력 지문 <40자>, 웹은
+# <env>-<40자>, 채점 서비스는 apps/pron 트리 해시, 이전 방식의 커밋 sha 도 같은 모양이다)만 지우고, smoke.sh 의 로컬 태그(옆 실행이 쓰는 중일 수 있다)는 건드리지 않는다. -f 없는 rm 은 컨테이너가 쓰는
 # 이미지를 거부하므로 같은 데몬의 다른 환경이 띄운 이미지는 남는다. 다른 환경이 pull 한 뒤 up 전에 지워져도
 # up 이 없는 이미지를 다시 받는다.
 step "옛 릴리스 이미지 정리"
@@ -392,4 +413,4 @@ for image in "$API_IMAGE" "$WEB_IMAGE" ${BACKUP_IMAGE:+"$BACKUP_IMAGE"} ${PRON_I
   done || true
 done
 
-printf '✔ 배포 완료 — %s commit %s\n' "$(basename "$PWD")" "${SHA:0:7}"
+printf '✔ 배포 완료 — %s commit %s\n' "$(basename "$PWD")" "${commit:0:7}"

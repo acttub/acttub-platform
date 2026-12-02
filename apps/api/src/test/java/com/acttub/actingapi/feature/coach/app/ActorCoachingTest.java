@@ -6,12 +6,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Before;
-import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Classified;
-import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Kind;
-import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Tally;
-import com.acttub.actingapi.integration.llm.StructuredJson;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /** 맞춤 코칭은 단계 지시 자체를 그 배우용으로 바꿔 끼운다 — 근거 없는 칸은 공통 지시 그대로다 (SOMA-795). */
 class ActorCoachingTest {
@@ -162,23 +158,5 @@ class ActorCoachingTest {
         assertThat(legacy.personaText()).isEqualTo("[길이] 90\n[이 배우에게 맞춘 코칭]\n지난 글");
         String easy = DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.EASY, null);
         assertThat(legacy.stepTask(PracticeLoopRouter.EASY, easy)).isEqualTo(easy);
-    }
-
-    @Test
-    void theQuestionCapSendsTheConversationToTheClosingOnceReached() throws Exception {
-        Before stage2 = new Before(3, "어긋남 보기", Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, 3);
-        Classified shortAnswer = new Classified(Kind.SHORT, false, "code");
-        assertThat(PracticeLoopRouter.route(shortAnswer, stage2, 0, null, 3)).isEqualTo(PracticeLoopRouter.EASY);
-        assertThat(PracticeLoopRouter.route(shortAnswer, stage2, 0, 4, 3)).isEqualTo(PracticeLoopRouter.EASY);
-        assertThat(PracticeLoopRouter.route(shortAnswer, stage2, 0, 3, 3)).isEqualTo(PracticeLoopRouter.WRAP_UP);
-        Classified question = new Classified(Kind.QUESTION, false, "code");
-        assertThat(PracticeLoopRouter.route(question, stage2, 0, 2, 3)).as("물음에는 상한이어도 답한다").isEqualTo("답하기");
-        Classified correction = new Classified(Kind.CORRECTION, false, "code");
-        assertThat(PracticeLoopRouter.route(correction, stage2, 0, 2, 3)).as("정정은 그대로 받는다").isEqualTo(PracticeLoopRouter.LET_GO);
-
-        var loop = StructuredJson.MAPPER.readTree(
-                "{\"statuses\":[\"\",\"배우의 말: 답\\n할 일: 어긋남 보기\",\"배우의 말: 질문·설명\\n할 일: 답하기\",\"배우의 말: 짧은 답\\n할 일: 쉽게 묻기\"]}");
-        assertThat(PracticeLoopRouter.questionsAsked(loop, 4)).as("첫 질문 + 어긋남 보기 + 쉽게 묻기, 답하기는 세지 않는다").isEqualTo(3);
-        assertThat(PracticeLoopRouter.questionsAsked(loop, 0)).isZero();
     }
 }

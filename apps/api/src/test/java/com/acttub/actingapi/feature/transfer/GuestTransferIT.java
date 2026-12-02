@@ -108,9 +108,6 @@ class GuestTransferIT {
         UUID operation = operation(guest.id(), session, "report", "succeeded");
         UUID member = member();
         UUID own = practice(member);
-        // 옛 연습은 새 표로 옮겨져 있다 — 목록은 새 표만 읽고, 이관은 두 표의 주인을 함께 바꾼다.
-        com.acttub.actingapi.support.MovedLegacyPractice.move(jdbc, session);
-        com.acttub.actingapi.support.MovedLegacyPractice.move(jdbc, own);
         jdbc.update("""
                 INSERT INTO user_signup_attributions
                     (user_id,source,platform,channel,medium,recorded_at)
@@ -137,7 +134,7 @@ class GuestTransferIT {
 
         assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
         assertThat(mapper.readTree(response.getContentAsString())).isEqualTo(mapper.readTree("{\"transferred\":true}"));
-        assertThat(owner("practice_sessions", session)).isEqualTo(member);
+        assertThat(owner("practices", session)).isEqualTo(member);
         assertThat(owner("external_operations", operation)).isEqualTo(member);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM upload_intents WHERE user_id=?", Integer.class, guest.id()))
                 .isZero();
@@ -304,9 +301,9 @@ class GuestTransferIT {
     @DisplayName("account.guest: 기억 선택이 필요한 409 와 맞은 코드는 틀린 시도의 자리를 되돌려 준다 — 409 여섯 번 뒤에도 옮길 수 있다")
     void accountGuest_conflictsAndCorrectCodesGiveTheirSlotBack() throws Exception {
         UUID member = member();
-        memory(member, "goal", "회원의 목표");
+        actorMemory(member, "goal", "회원의 목표");
         Guest guest = guest();
-        memory(guest.id(), "goal", "게스트의 목표");
+        actorMemory(guest.id(), "goal", "게스트의 목표");
         String code = issueCode(guest).path("code").stringValue(null);
 
         for (int attempt = 0; attempt < 6; attempt++) {
@@ -388,11 +385,10 @@ class GuestTransferIT {
     @DisplayName("account.guest: 기억이 있는 회원에 기억이 있는 게스트를 옮기면 409 — 아무것도 옮겨지지 않고 같은 코드를 다시 쓸 수 있다. 웹 것을 고르면 회원의 옛 기억이 지워지고 게스트 기억이 회원 것이 된다")
     void accountGuest_memoryChoiceGuestReplacesTheMembersMemory() throws Exception {
         UUID member = member();
-        memory(member, "goal", "회원의 목표");
+        actorMemory(member, "goal", "회원의 목표");
         Guest guest = guest();
         UUID session = practice(guest.id());
-        memory(guest.id(), "goal", "게스트의 목표");
-        memory(guest.id(), "gender", "여");
+        actorMemory(guest.id(), "goal", "게스트의 목표");
         String code = issueCode(guest).path("code").stringValue(null);
 
         var undecided = transfer(member, code, null);
@@ -400,7 +396,7 @@ class GuestTransferIT {
         assertThat(undecided.getStatus()).isEqualTo(409);
         assertThat(mapper.readTree(undecided.getContentAsString()))
                 .isEqualTo(mapper.readTree("{\"detail\":\"memory_choice_required\"}"));
-        assertThat(owner("practice_sessions", session)).as("아무것도 옮기지 않았다").isEqualTo(guest.id());
+        assertThat(owner("practices", session)).as("아무것도 옮기지 않았다").isEqualTo(guest.id());
         assertThat(jdbc.queryForObject("SELECT used_at FROM guest_transfer_codes", java.sql.Timestamp.class))
                 .as("409 는 코드를 소진하지 않는다").isNull();
         assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id=?", String.class, guest.id()))
@@ -409,34 +405,34 @@ class GuestTransferIT {
         assertThat(transfer(member, code, "guest").getStatus()).isEqualTo(200);
 
         assertThat(jdbc.queryForList(
-                "SELECT field || '=' || value FROM actor_memory_entries WHERE user_id=? ORDER BY field",
-                String.class, member)).containsExactly("gender=여", "goal=게스트의 목표");
+                "SELECT field || '=' || value FROM actor_memories WHERE user_id=? ORDER BY field",
+                String.class, member)).containsExactly("goal=게스트의 목표");
         assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM actor_memory_entries WHERE user_id=?", Integer.class, guest.id())).isZero();
-        assertThat(owner("practice_sessions", session)).isEqualTo(member);
+                "SELECT count(*) FROM actor_memories WHERE user_id=?", Integer.class, guest.id())).isZero();
+        assertThat(owner("practices", session)).isEqualTo(member);
     }
 
     @Test
     @DisplayName("account.guest: 회원 것을 고르면 게스트 기억은 버려진다. 회원에게 기억이 없으면 묻지 않고 게스트의 기억을 옮긴다")
     void accountGuest_memoryChoiceMemberDiscardsTheGuestsMemory() throws Exception {
         UUID member = member();
-        memory(member, "goal", "회원의 목표");
+        actorMemory(member, "goal", "회원의 목표");
         Guest guest = guest();
-        memory(guest.id(), "goal", "게스트의 목표");
+        actorMemory(guest.id(), "goal", "게스트의 목표");
 
         assertThat(transfer(member, issueCode(guest).path("code").stringValue(null), "member").getStatus()).isEqualTo(200);
 
-        assertThat(jdbc.queryForList("SELECT value FROM actor_memory_entries", String.class))
+        assertThat(jdbc.queryForList("SELECT value FROM actor_memories", String.class))
                 .containsExactly("회원의 목표");
 
         UUID blank = member();
         Guest second = guest();
-        memory(second.id(), "goal", "두 번째 게스트의 목표");
+        actorMemory(second.id(), "goal", "두 번째 게스트의 목표");
 
         assertThat(transfer(blank, issueCode(second).path("code").stringValue(null), null).getStatus()).isEqualTo(200);
 
         assertThat(jdbc.queryForList(
-                "SELECT value FROM actor_memory_entries WHERE user_id=?", String.class, blank))
+                "SELECT value FROM actor_memories WHERE user_id=?", String.class, blank))
                 .containsExactly("두 번째 게스트의 목표");
     }
 
@@ -499,7 +495,7 @@ class GuestTransferIT {
         Guest guest = guest();
         UUID session = practice(guest.id());
         UUID operation = operation(guest.id(), session, "report", "succeeded");
-        memory(guest.id(), "goal", "게스트의 목표");
+        actorMemory(guest.id(), "goal", "게스트의 목표");
         String code = issueCode(guest).path("code").stringValue(null);
         // 올린 영상·연습·기억의 주인을 바꾼 뒤, 작업 장부에서 DB 가 거절한다.
         jdbc.execute("""
@@ -520,11 +516,11 @@ class GuestTransferIT {
         assertThat(failed.getStatus()).isEqualTo(500);
         assertThat(mapper.readTree(failed.getContentAsString()))
                 .isEqualTo(mapper.readTree("{\"detail\":\"internal_server_error\"}"));
-        assertThat(owner("practice_sessions", session)).isEqualTo(guest.id());
+        assertThat(owner("practices", session)).isEqualTo(guest.id());
         assertThat(owner("external_operations", operation)).isEqualTo(guest.id());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM upload_intents WHERE user_id=?", Integer.class, guest.id()))
                 .isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM actor_memory_entries WHERE user_id=?", Integer.class, guest.id()))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM actor_memories WHERE user_id=?", Integer.class, guest.id()))
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id=?", String.class, guest.id()))
                 .isEqualTo("active");
@@ -533,7 +529,7 @@ class GuestTransferIT {
         jdbc.execute("DROP TRIGGER fail_operation_transfer ON external_operations");
 
         assertThat(transfer(member, code, null).getStatus()).isEqualTo(200);
-        assertThat(owner("practice_sessions", session)).isEqualTo(member);
+        assertThat(owner("practices", session)).isEqualTo(member);
         assertThat(owner("external_operations", operation)).isEqualTo(member);
     }
 
@@ -560,7 +556,7 @@ class GuestTransferIT {
             List<Integer> statuses = List.of(racing.get(0).get(), racing.get(1).get());
 
             assertThat(statuses).containsExactlyInAnyOrder(200, 404);
-            assertThat(members).contains(owner("practice_sessions", session));
+            assertThat(members).contains(owner("practices", session));
             assertThat(jdbc.queryForObject("SELECT count(*) FROM guest_transfer_codes WHERE used_at IS NOT NULL",
                     Integer.class)).isEqualTo(1);
         } finally {
@@ -575,15 +571,13 @@ class GuestTransferIT {
         pushTokens.register(member, "ExponentPushToken[member-phone]", "ios", null);
         Guest first = guest();
         UUID analyzing = practice(first.id());
-        jdbc.update("UPDATE practice_sessions SET status='analyzing' WHERE id=?", analyzing);
+        jdbc.update("UPDATE practices SET stage='analyzing',close_reason=NULL WHERE id=?", analyzing);
         UUID running = operation(first.id(), analyzing, "analyze", "running");
         UUID lease = UUID.randomUUID();
         jdbc.update("UPDATE external_operations SET lease_token=?,lease_expires_at=now() + interval '5 minutes' WHERE id=?",
                 lease, running);
         Guest second = guest();
         UUID finished = practice(second.id());
-        com.acttub.actingapi.support.MovedLegacyPractice.move(jdbc, analyzing);
-        com.acttub.actingapi.support.MovedLegacyPractice.move(jdbc, finished);
 
         assertThat(transfer(member, issueCode(first).path("code").stringValue(null), null).getStatus()).isEqualTo(200);
         assertThat(transfer(member, issueCode(second).path("code").stringValue(null), null).getStatus()).isEqualTo(200);
@@ -827,17 +821,25 @@ class GuestTransferIT {
                 .isEqualTo(mapper.readTree("{\"detail\":\"transfer_code_not_found\"}"));
     }
 
+    /** 옮긴 옛 연습 — 같은 id 의 회차와 그 영상·올리기. */
     private UUID practice(UUID owner) {
         UUID upload = UUID.randomUUID();
+        UUID video = UUID.randomUUID();
         UUID session = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at,finalized_at)
-                VALUES (?,?,'finalized','s3',?,'video/mp4',100,now() + interval '1 hour',now())
-                """, upload, owner, "videos/" + upload + ".mp4");
+                INSERT INTO videos(id,user_id,object_key,content_type,byte_size,duration_ms)
+                VALUES (?,?,?,'video/mp4',100,1000)
+                """, video, owner, "videos/" + upload + ".mp4");
         jdbc.update("""
-                INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,blockage_kind,sub_branch,goal)
-                VALUES (?,?,?,'analyzed','상황','인물','분석','캐릭터 분석','목표')
-                """, session, owner, upload);
+                INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at,
+                                           finalized_at,video_id)
+                VALUES (?,?,'finalized','s3',?,'video/mp4',100,now() + interval '1 hour',now(),?)
+                """, upload, owner, "videos/" + upload + ".mp4", video);
+        jdbc.update("""
+                INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,close_reason,experience_version,
+                                      situation,character_context,goal,blockage_kind,sub_branch)
+                VALUES (?,?,?,?,1,'closed','conversation_closed','legacy','상황','인물','목표','분석','캐릭터 분석')
+                """, session, owner, video, session);
         return session;
     }
 
@@ -848,11 +850,6 @@ class GuestTransferIT {
                 VALUES (?,?,?,?,?,?,?)
                 """, id, session, owner, UUID.randomUUID(), kind, status, "a".repeat(64));
         return id;
-    }
-
-    private void memory(UUID owner, String field, String value) {
-        jdbc.update("INSERT INTO actor_memory_entries(id,user_id,field,value,written_by) VALUES (?,?,?,?,'actor')",
-                UUID.randomUUID(), owner, field, value);
     }
 
     /** 묶음 목록을 회차 id 로 편다 — 옛 묶음도 새 묶음도 같은 모양으로 온다(specs/practice ②). */

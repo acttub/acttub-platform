@@ -213,27 +213,6 @@ public final class CoachStorageFixtures {
         return operationId;
     }
 
-    public UUID insertHandoff(
-            UUID coachSessionId,
-            UUID practiceSessionId,
-            OffsetDateTime createdAt) {
-        UUID handoffId = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO coaching_handoffs (
-                    id,
-                    coach_session_id,
-                    practice_session_id,
-                    created_at
-                )
-                VALUES (?, ?, ?, ?)
-                """,
-                handoffId,
-                coachSessionId,
-                practiceSessionId,
-                createdAt);
-        return handoffId;
-    }
-
     public CoachSessionSnapshot newSnapshot(
             UUID sessionId,
             Practice practice,

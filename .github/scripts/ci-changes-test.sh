@@ -72,6 +72,7 @@ check "$ALL" pull_request dev .github/actions/setup-java-gradle/action.yml
 
 # 앱 하나만 바꾸면 그 앱의 잡과(이미지를 굽는 앱이면) smoke 만 돈다.
 check "api smoke" pull_request dev apps/api/src/main/java/A.java
+check "api smoke" pull_request dev apps/api/modules/account/src/main/java/A.java
 check "smoke web" pull_request dev apps/web/src/a.ts
 check "mobile" pull_request dev apps/mobile/lib/a.ts
 check "api smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.kts

@@ -95,8 +95,8 @@ spring:
 # (Sentry.initConfigurations 가 빈 DSN 을 받으면 close() 하고 끝낸다) 로컬·테스트는 기본으로
 # 조용하다. 이 가드가 없으면 테스트가 이벤트를 밖으로 쏜다.
 #
-# 릴리스는 커밋 SHA 다. deploy/home/deploy.sh 가 release.env 를 쓰고
-# Compose 가 API 컨테이너의 환경변수로 주입한다.
+# 릴리스는 이 이미지를 구운 커밋 SHA 다. apps/api/Dockerfile 이 빌드 인자 GIT_COMMIT 을
+# 환경변수 SENTRY_RELEASE 로 굽는다.
 sentry:
   dsn: ${SENTRY_DSN:}
   environment: ${SENTRY_ENVIRONMENT:local}

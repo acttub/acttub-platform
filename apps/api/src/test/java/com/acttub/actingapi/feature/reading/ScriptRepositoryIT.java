@@ -156,6 +156,7 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
         recording(owner, done, first, 1, "reading/a.m4a");
         recording(owner, open, first, 1, "reading/b.m4a");
         recording(owner, open, last, 1, "reading/c.m4a");
+        jdbc.update("UPDATE script_lines SET lang='en', speech='⟦en⟧Hi⟦ko⟧왔구나' WHERE id=?", second);
 
         ScriptView view = scripts.find(owner, script);
 
@@ -170,7 +171,7 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
         assertThat(view.lines()).containsExactly(
                 new LineView(scene, 1, "scene", null, "호숫가", null, null, null),
                 new LineView(first, 2, "dialogue", nina, "안녕하세요", 1, null, null),
-                new LineView(second, 3, "dialogue", kostya, "왔구나", 2, null, null),
+                new LineView(second, 3, "dialogue", kostya, "왔구나", 2, "en", "⟦en⟧Hi⟦ko⟧왔구나"),
                 new LineView(together, 4, "dialogue", chorus, "함께 말해요", 3, null, null),
                 new LineView(last, 5, "dialogue", nina, "잘 가요", 4, null, null));
         assertThat(view.scenes()).singleElement().satisfies(found -> {

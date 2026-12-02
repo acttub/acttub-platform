@@ -9,6 +9,7 @@ on:
     paths:
       - apps/api/build.gradle.kts
       - apps/api/settings.gradle.kts
+      - apps/api/modules/*/build.gradle.kts
       - apps/api/gradle/**
       - .github/workflows/gradle-dependency-submission.yml
       - .github/actions/setup-java-gradle/**

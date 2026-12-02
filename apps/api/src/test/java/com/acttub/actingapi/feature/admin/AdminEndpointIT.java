@@ -101,12 +101,7 @@ class AdminEndpointIT {
         realFinalCoach = insertCoach(realFinal, NOW.minusMinutes(30));
         realPendingCoach = insertCoach(realPending, NOW.minusMinutes(20));
         UUID teamCoach = insertCoach(team, NOW.minusMinutes(10));
-        jdbc.update("""
-                UPDATE coach_sessions
-                SET status='closed',
-                    close_reason='gap_stated'
-                WHERE id=?
-                """, realFinalCoach);
+        closeCoach(realFinalCoach, "gap_stated");
         insertTurn(realFinalCoach, 0, "actor", "첫 질문");
         insertTurn(realPendingCoach, 0, "ai", "두 번째 답변");
         insertTurn(teamCoach, 0, "actor", "팀 대화");
@@ -197,7 +192,8 @@ class AdminEndpointIT {
 
     @Test
     void noVisibleSessionsReturnsAnEmptyListWithoutATurnQuery() throws Exception {
-        jdbc.update("DELETE FROM coach_sessions WHERE id IN (?, ?)", realFinalCoach, realPendingCoach);
+        deleteCoach(realFinalCoach);
+        deleteCoach(realPendingCoach);
 
         RecordingInspector.STATEMENTS.get().clear();
         assertThat(authorized("/v2/admin/sessions", 200)).isEqualTo(mapper.readTree("""
@@ -845,11 +841,6 @@ class AdminEndpointIT {
         jdbc.update("UPDATE upload_intents SET video_id=? WHERE id=?", linkedVideo, linked);
         insertPractice1(UUID.randomUUID(), REAL_USER, linkedVideo, "closed", "conversation_closed",
                 "three_layers_v1", NOW.minusMinutes(21));
-        // 404: 구형 연습 세션에 쓰임
-        UUID legacy = insertUploadIntent(
-                REAL_USER, "uo-legacy-play.mp4", "finalized", NOW.minusMinutes(20), NOW.minusMinutes(19), null, 1000);
-        insertVideo(REAL_USER, "uo-legacy-play.mp4", NOW.minusMinutes(19));
-        insertLegacyPracticeSession(REAL_USER, legacy, NOW.minusMinutes(18));
         // 404: 파기된 영상
         UUID purged = insertUploadIntent(
                 REAL_USER, "uo-purged-play.mp4", "finalized", NOW.minusMinutes(17), NOW.minusMinutes(16), null, 1000);
@@ -874,7 +865,7 @@ class AdminEndpointIT {
         assertThat(authorized("/v2/admin/upload-only-videos/" + byKey + "/playback", 200))
                 .isEqualTo(mapper.readTree("{\"playback_url\":\"admin:uo-by-key.mp4:600\",\"expires_in\":600}"));
 
-        for (UUID hidden : List.of(UUID.randomUUID(), pending, linked, legacy, purged, noVideo, team)) {
+        for (UUID hidden : List.of(UUID.randomUUID(), pending, linked, purged, noVideo, team)) {
             assertThat(authorized("/v2/admin/upload-only-videos/" + hidden + "/playback", 404))
                     .isEqualTo(mapper.readTree("{\"detail\":\"upload_video_not_found\"}"));
         }
@@ -1229,19 +1220,19 @@ class AdminEndpointIT {
     }
 
     /**
-     * 0.1.0 은 연습을 practices · coach_conversations · coach_messages · analyses 에 쓴다(SOMA-566). ops 코어와
-     * 세션 목록은 새 표 전부와 아직 옮겨지지 않은 옛 행을 함께 읽는다. 이관은 같은 id 로 옮기므로 옮겨진
-     * 옛 행(여기서는 realFinal)은 한 번만 센다.
+     * 0.1.0 은 연습을 practices · coach_conversations · coach_messages · analyses 에 쓴다(SOMA-566). 옛 연습은 같은 id 로
+     * 회차가 됐고 대화는 가장 최근 하나만 대화 표로 갔다. 그보다 앞선 대화는 회차 행의 앞선 대화(V109)에 있다(setUp 의
+     * 대화들). ops 코어와 세션 목록은 둘을 함께 읽고 대화마다 한 번씩 센다. 회차의 코칭 기록은 회차마다 한 행이고 가장 최근
+     * 대화를 싣는다.
      */
     @Test
-    void opsCoreAndSessionsReadThePractice1TablesWithoutDoubleCountingMigratedRows() throws Exception {
-        UUID migratedPractice = jdbc.queryForObject(
-                "SELECT practice_session_id FROM coach_sessions WHERE id=?", UUID.class, realFinalCoach);
-        UUID migratedVideo = insertVideo(REAL_USER, "real-v.mp4", NOW.minusMinutes(30));
-        insertPractice1(migratedPractice, REAL_USER, migratedVideo, "closed", "conversation_closed",
-                "legacy", NOW.minusMinutes(30));
-        insertConversation(realFinalCoach, migratedPractice, "closed", "exhausted", NOW.minusMinutes(30));
-        insertMessage(realFinalCoach, 0, "actor", "첫 질문");
+    void opsCoreAndSessionsReadConversationsAndEarlierConversationsOnceEach() throws Exception {
+        UUID movedPractice = jdbc.queryForObject("""
+                SELECT p.id FROM practices p, jsonb_array_elements(p.previous_conversations) e WHERE e->>'id'=?
+                """, UUID.class, realFinalCoach.toString());
+        UUID movedLatest = UUID.randomUUID();
+        insertConversation(movedLatest, movedPractice, "closed", "exhausted", NOW.minusMinutes(29));
+        insertMessage(movedLatest, 0, "actor", "옮긴 대화의 질문");
 
         UUID newVideo = insertVideo(REAL_USER, "new.mp4", NOW.minusMinutes(5));
         UUID newPractice = UUID.randomUUID();
@@ -1260,7 +1251,10 @@ class AdminEndpointIT {
         assertThat(practices.path("label").stringValue(null)).isEqualTo("연습 세션");
         assertThat(LenientJson.intValue(practices.path("total"))).isEqualTo(4);
         assertThat(LenientJson.intValue(practices.path("total_real"))).isEqualTo(3);
-        assertThat(LenientJson.intValue(core.path("metrics").get(2).path("total"))).isEqualTo(4);
+        JsonNode conversations = core.path("metrics").get(2);
+        assertThat(conversations.path("label").stringValue(null)).isEqualTo("코치 대화");
+        assertThat(LenientJson.intValue(conversations.path("total")))
+                .as("앞선 대화 셋(팀 포함) + 대화 표의 둘").isEqualTo(5);
 
         JsonNode sessions = core.path("sessions");
         assertThat(sessions).hasSize(4);
@@ -1273,34 +1267,39 @@ class AdminEndpointIT {
         assertThat(LenientJson.intValue(newest.path("nth"))).isEqualTo(3);
         assertThat(LenientJson.intValue(newest.path("turns_actor"))).isEqualTo(1);
         assertThat(LenientJson.intValue(newest.path("turns_ai"))).isEqualTo(1);
-        JsonNode migrated = sessions.get(3);
-        assertThat(migrated.path("practice_session_id").stringValue(null)).isEqualTo(migratedPractice.toString());
-        assertThat(migrated.path("coach_status").stringValue(null)).isEqualTo("closed");
-        assertThat(LenientJson.intValue(migrated.path("turns_actor"))).isEqualTo(1);
+        JsonNode moved = sessions.get(3);
+        assertThat(moved.path("practice_session_id").stringValue(null)).isEqualTo(movedPractice.toString());
+        assertThat(moved.path("coach_session_id").stringValue(null))
+                .as("회차의 가장 최근 대화는 대화 표로 간 것이다").isEqualTo(movedLatest.toString());
+        assertThat(moved.path("close_reason").stringValue(null)).isEqualTo("exhausted");
+        assertThat(LenientJson.intValue(moved.path("turns_actor"))).isEqualTo(1);
 
         JsonNode list = authorized("/v2/admin/sessions", 200).path("sessions");
-        assertThat(list).hasSize(3);
-        assertThat(list.get(0).path("coach_session_id").stringValue(null)).isEqualTo(newConversation.toString());
+        List<String> listed = new ArrayList<>();
+        list.forEach(session -> listed.add(session.path("coach_session_id").stringValue(null)));
+        assertThat(listed).as("팀을 뺀 대화 넷, 최신순").containsExactly(
+                newConversation.toString(), realPendingCoach.toString(), movedLatest.toString(), realFinalCoach.toString());
         assertThat(list.get(0).path("video_url").stringValue(null)).isEqualTo("admin:new.mp4:3600");
         assertThat(list.get(0).path("turns")).isEqualTo(mapper.readTree("""
                 [{"turn_index":0,"role":"ai","text":"0.1.0 질문"},
                  {"turn_index":1,"role":"actor","text":"0.1.0 답"}]
                 """));
-        JsonNode moved = list.get(2);
-        assertThat(moved.path("coach_session_id").stringValue(null)).isEqualTo(realFinalCoach.toString());
-        assertThat(moved.path("video_url").stringValue(null)).isEqualTo("admin:real-v.mp4:3600");
-        assertThat(moved.path("turns")).hasSize(1);
+        JsonNode earlier = list.get(3);
+        assertThat(earlier.path("status").stringValue(null)).isEqualTo("closed");
+        assertThat(earlier.path("close_reason").stringValue(null)).as("앞선 대화는 옛 종료 사유 그대로다").isEqualTo("gap_stated");
+        assertThat(earlier.path("video_url").stringValue(null)).isEqualTo("admin:real.mp4:3600");
+        assertThat(earlier.path("turns")).hasSize(1);
 
         JsonNode activities = core.path("activity_rows");
         assertThat(activities).hasSize(3);
-        String migratedActivityId = "coaching:" + migratedPractice;
-        int migratedRows = 0;
+        String movedActivityId = "coaching:" + movedPractice;
+        int movedRows = 0;
         for (JsonNode activity : activities) {
-            if (activity.path("activity_id").stringValue(null).equals(migratedActivityId)) {
-                migratedRows++;
+            if (activity.path("activity_id").stringValue(null).equals(movedActivityId)) {
+                movedRows++;
             }
         }
-        assertThat(migratedRows).isEqualTo(1);
+        assertThat(movedRows).isEqualTo(1);
     }
 
     @Test
@@ -1498,7 +1497,7 @@ class AdminEndpointIT {
 
     @Test
     void opsCoreActivityRowsAreAnEmptyArrayWhenThereAreNoActivities() throws Exception {
-        jdbc.execute("TRUNCATE TABLE practices, practice_sessions, reading_sessions, challenge_entries CASCADE");
+        jdbc.execute("TRUNCATE TABLE practices, reading_sessions, challenge_entries CASCADE");
 
         JsonNode activities = authorized("/v2/admin/ops-core", 200).path("activity_rows");
         assertThat(activities).isEqualTo(mapper.readTree("[]"));
@@ -1506,7 +1505,7 @@ class AdminEndpointIT {
 
     /**
      * 업로드 완료 · 연습 미시작 원장(upload_only_rows). 진짜 미연결 업로드만 남고, pending·expired·미래
-     * finalized·신형 연결(practices.video_id)·구형 직접 연결(practice_sessions.upload_intent_id)·이관 연결
+     * finalized·신형 연결(practices.video_id, 옛 연습의 올리기도 옮길 때 이렇게 이어졌다)·이관 연결
      * (object_key 로 다시 찾은 videos 가 practices 에 쓰임)·챌린지 연결(status<>'deleted')·파기된 영상은 범위별로
      * 제외한다. 마지막으로 삭제된 챌린지 참여작은 알려진 사각지대(앱 코드가 삭제 시 video_id 를 NULL 로
      * 되돌려 DB 어디에도 이력이 남지 않는다)를 그대로 보여준다 — 이 테스트가 그 한계를 명시적으로 못박는다.
@@ -1536,11 +1535,6 @@ class AdminEndpointIT {
         jdbc.update("UPDATE upload_intents SET video_id=? WHERE id=?", linkedVideo, linkedUpload);
         insertPractice1(UUID.randomUUID(), uploaderId, linkedVideo, "closed", "conversation_closed",
                 "three_layers_v1", NOW.minusMinutes(26));
-
-        // 제외: 구형 직접 연결 (practice_sessions.upload_intent_id = ui.id, video_id 없음)
-        UUID legacyUpload = insertUploadIntent(
-                uploaderId, "legacy.mp4", "finalized", NOW.minusMinutes(25), NOW.minusMinutes(24), null, 2000);
-        insertLegacyPracticeSession(uploaderId, legacyUpload, NOW.minusMinutes(23));
 
         // 제외: 이관 연결 (ui.video_id 는 NULL 이지만 같은 object_key 의 videos 가 practices 에 쓰임)
         UUID migratedUpload = insertUploadIntent(
@@ -1595,7 +1589,7 @@ class AdminEndpointIT {
         assertThat(ids).contains(exposedUpload.toString(), deletedChallengeUpload.toString());
         assertThat(ids).doesNotContain(
                 pendingUpload.toString(), expiredUpload.toString(), futureUpload.toString(),
-                linkedUpload.toString(), legacyUpload.toString(), migratedUpload.toString(),
+                linkedUpload.toString(), migratedUpload.toString(),
                 challengeUpload.toString(), purgedUpload.toString());
         assertThat(rows.toString()).doesNotContain("uploader@example.com", uploaderId.toString());
 
@@ -1676,8 +1670,8 @@ class AdminEndpointIT {
     }
 
     /**
-     * setUp() 이 만든 finalized 업로드(REAL_USER·TEAM_USER) 는 이미 practice_sessions.upload_intent_id
-     * 로 연결돼 있어 기본값은 빈 배열이다.
+     * setUp() 이 만든 finalized 업로드(REAL_USER·TEAM_USER) 는 옮긴 옛 연습의 영상으로 회차에 연결돼 있어
+     * 기본값은 빈 배열이다.
      */
     @Test
     void opsCoreUploadOnlyRowsAreAnEmptyArrayWhenAllFinalizedUploadsAreConnected() throws Exception {
@@ -1762,7 +1756,7 @@ class AdminEndpointIT {
         return id;
     }
 
-    /** upload_only_rows 전용: practice_sessions 를 함께 만들지 않는 독립 upload_intents 행. */
+    /** upload_only_rows 전용: 회차를 함께 만들지 않는 독립 upload_intents 행. */
     private UUID insertUploadIntent(
             UUID userId, String objectKey, String status, OffsetDateTime createdAt,
             OffsetDateTime finalizedAt, UUID videoId, Integer durationMs) {
@@ -1773,18 +1767,6 @@ class AdminEndpointIT {
                     duration_ms,expires_at,created_at,finalized_at,video_id
                 ) VALUES (?, ?, ?, 's3', ?, 'video/mp4', 1, ?, ?, ?, ?, ?)
                 """, id, userId, status, objectKey, durationMs, createdAt.plusDays(1), createdAt, finalizedAt, videoId);
-        return id;
-    }
-
-    /** 옛 연습(practice_sessions) 이 영상 테이블을 거치지 않고 업로드를 직접 가리키는 경로. */
-    private UUID insertLegacyPracticeSession(UUID userId, UUID uploadIntentId, OffsetDateTime createdAt) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO practice_sessions (
-                    id,user_id,upload_intent_id,status,situation,character_context,goal,
-                    blockage_kind,sub_branch,created_at,updated_at
-                ) VALUES (?, ?, ?, 'analyzed', '상황', '배우', '목표', '분석', '캐릭터 분석', ?, ?)
-                """, id, userId, uploadIntentId, createdAt, createdAt);
         return id;
     }
 
@@ -2243,44 +2225,90 @@ class AdminEndpointIT {
                 """, id, email, createdAt, createdAt);
     }
 
+    /**
+     * 옮긴 옛 연습 — 같은 id 의 회차 행과 그 올리기(2026-11-27 옮기기 뒤의 모양). 확정된 올리기면 같은 열쇠의 보관함 영상이
+     * 회차와 올리기에 붙어 있고, 확정되지 않았으면 영상이 없다. 대화는 {@link #insertCoach} 가 회차의 앞선 대화로 붙인다.
+     */
     private UUID insertPractice(
             UUID userId,
             String objectKey,
             String uploadStatus,
             OffsetDateTime createdAt) {
-        UUID uploadId = UUID.randomUUID();
+        UUID videoId = null;
+        if ("finalized".equals(uploadStatus)) {
+            videoId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO videos (id,user_id,object_key,content_type,byte_size,duration_ms,created_at,updated_at)
+                    VALUES (?, ?, ?, 'video/mp4', 1, 0, ?, ?)
+                    """, videoId, userId, objectKey, createdAt, createdAt);
+        }
         jdbc.update("""
                 INSERT INTO upload_intents (
                     id,user_id,status,storage_provider,object_key,mime_type,size_bytes,
-                    expires_at,created_at
-                ) VALUES (?, ?, ?, 's3', ?, 'video/mp4', 1, ?, ?)
-                """, uploadId, userId, uploadStatus, objectKey, createdAt.plusDays(1), createdAt);
+                    expires_at,created_at,video_id
+                ) VALUES (?, ?, ?, 's3', ?, 'video/mp4', 1, ?, ?, ?)
+                """, UUID.randomUUID(), userId, uploadStatus, objectKey, createdAt.plusDays(1), createdAt, videoId);
         UUID practiceId = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO practice_sessions (
-                    id,user_id,upload_intent_id,status,situation,character_context,goal,
-                    blockage_kind,sub_branch,created_at,updated_at
-                ) VALUES (?, ?, ?, 'analyzed', '상황', '배우', '목표',
+                INSERT INTO practices (
+                    id,user_id,video_id,root_id,ordinal,stage,close_reason,experience_version,situation,
+                    character_context,goal,blockage_kind,sub_branch,created_at,updated_at
+                ) VALUES (?, ?, ?, ?, 1, 'closed', 'conversation_closed', 'legacy', '상황', '배우', '목표',
                     '분석', '캐릭터 분석', ?, ?)
-                """, practiceId, userId, uploadId, createdAt, createdAt);
+                """, practiceId, userId, videoId, practiceId, createdAt, createdAt);
+        // 옛 연습의 분석도 옮겨졌다 — ops 코어가 이 회차를 analyzed 로 센다.
+        jdbc.update("""
+                INSERT INTO analyses (id,practice_id,format,status,model,record,created_at,completed_at)
+                VALUES (?, ?, 'legacy', 'ready', 'legacy-model', '{}'::jsonb, ?, ?)
+                """, UUID.randomUUID(), practiceId, createdAt, createdAt);
         return practiceId;
     }
 
+    /** 옛 대화 — 회차 행의 앞선 대화(V109)에 옛 값 그대로(열림, 종료 사유 없음) 붙인다. */
     private UUID insertCoach(UUID practiceId, OffsetDateTime createdAt) {
         UUID coachId = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO coach_sessions (
-                    id,practice_session_id,status,created_at,updated_at
-                ) VALUES (?, ?, 'open', ?, ?)
-                """, coachId, practiceId, createdAt, createdAt);
+                UPDATE practices
+                SET previous_conversations = COALESCE(previous_conversations, '[]'::jsonb) || jsonb_build_array(
+                        jsonb_build_object('id', CAST(? AS uuid), 'summary_id', NULL, 'status', 'open',
+                                           'close_reason', NULL, 'state_revision', 0,
+                                           'created_at', CAST(? AS timestamptz), 'messages', '[]'::jsonb, 'note', NULL))
+                WHERE id=?
+                """, coachId, createdAt, practiceId);
         return coachId;
     }
 
     private void insertTurn(UUID coachId, int index, String role, String text) {
+        changeCoach(coachId, """
+                e || jsonb_build_object('messages', e->'messages' || jsonb_build_array(jsonb_build_object(
+                    'turn_index', CAST(? AS integer), 'role', CAST(? AS text), 'text', CAST(? AS text),
+                    'created_at', CAST(? AS timestamptz))))""", index, role, text, NOW);
+    }
+
+    private void closeCoach(UUID coachId, String closeReason) {
+        changeCoach(coachId, "e || jsonb_build_object('status', 'closed', 'close_reason', CAST(? AS text))", closeReason);
+    }
+
+    /** 앞선 대화 하나를 {@code expression}(그 대화가 {@code e})으로 바꾼다. 결과가 SQL NULL 이면 그 대화를 뺀다. */
+    private void changeCoach(UUID coachId, String expression, Object... values) {
+        Object[] parameters = new Object[values.length + 2];
+        parameters[0] = coachId.toString();
+        System.arraycopy(values, 0, parameters, 1, values.length);
+        parameters[values.length + 1] = coachId.toString();
         jdbc.update("""
-                INSERT INTO coach_turns (session_id,turn_index,role,text,created_at)
-                VALUES (?, ?, ?, ?, ?)
-                """, coachId, index, role, text, NOW);
+                UPDATE practices p
+                SET previous_conversations = (
+                    SELECT COALESCE(jsonb_agg(changed.e ORDER BY changed.ord), '[]'::jsonb)
+                    FROM (SELECT CASE WHEN x.e->>'id' = ? THEN (SELECT %s FROM (SELECT x.e AS e) self) ELSE x.e END AS e,
+                                 x.ord
+                          FROM jsonb_array_elements(p.previous_conversations) WITH ORDINALITY AS x(e, ord)) changed
+                    WHERE changed.e IS NOT NULL)
+                WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(p.previous_conversations) e WHERE e->>'id' = ?)
+                """.formatted(expression), parameters);
+    }
+
+    private void deleteCoach(UUID coachId) {
+        changeCoach(coachId, "CAST(NULL AS jsonb)");
     }
 
     @TestConfiguration

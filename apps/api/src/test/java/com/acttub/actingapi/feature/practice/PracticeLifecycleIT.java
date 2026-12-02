@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.acttub.actingapi.feature.auth.app.JwtService;
 import com.acttub.actingapi.feature.practice.domain.PracticeRules;
-import com.acttub.actingapi.feature.practice.app.DeletedPracticePurge;
+import com.acttub.actingapi.feature.profile.app.DeletedPracticePurge;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
 import com.acttub.actingapi.support.AccountFixtures;

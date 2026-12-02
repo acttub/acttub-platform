@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreException;
-import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreSubscription;
+import com.acttub.actingapi.feature.billing.domain.StoreSubscription;
 import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;

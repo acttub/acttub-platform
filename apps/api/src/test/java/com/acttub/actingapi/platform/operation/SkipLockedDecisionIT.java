@@ -30,17 +30,8 @@ class SkipLockedDecisionIT {
 
         try (Connection setup = connect(url)) {
             UUID user = UUID.randomUUID();
-            UUID upload = UUID.randomUUID();
             UUID session = UUID.randomUUID();
             execute(setup, "INSERT INTO users(id,status) VALUES (?,'active')", user);
-            execute(setup, """
-                    INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at)
-                    VALUES (?,?,'pending','s3','k','video/mp4',1,now())
-                    """, upload, user);
-            execute(setup, """
-                    INSERT INTO practice_sessions(id,user_id,upload_intent_id,status,situation,character_context,blockage_kind,sub_branch,goal)
-                    VALUES (?,?,?,'analyzing','s','c','분석','캐릭터 분석','g')
-                    """, session, user, upload);
             for (int index = 0; index < 2; index++) {
                 execute(setup, """
                         INSERT INTO external_operations(id,session_id,user_id,request_id,kind,status,request_fingerprint,created_at)

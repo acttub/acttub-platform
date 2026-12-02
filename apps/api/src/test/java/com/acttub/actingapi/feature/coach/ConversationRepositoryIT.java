@@ -41,6 +41,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /**
  * 코치 대화 저장소(시작·답·대화 읽기·이어하기)가 내는 결과·잠금·경합·문장을 실제 PostgreSQL 에서 고정한다. 저장소를 네이티브 SQL
@@ -62,8 +63,8 @@ class ConversationRepositoryIT {
     private static final String CONVERSATION_LOCK = "select coach_conversations for update";
     private static final String MESSAGES = "select coach_messages";
     // 코치가 답을 만들 때 읽는 다른 기능의 것(배우 기억·지난 노트·프로필). 코치 저장소의 문장이 아니다.
-    private static final String MEMORY = "select actor_memories,actor_memory_entries";
-    private static final String PRIOR_NOTES = "select coach_conversations,coach_notes,practice_reports,practice_sessions,practices";
+    private static final String MEMORY = "select actor_memories";
+    private static final String PRIOR_NOTES = "select coach_conversations,coach_notes,jsonb_array_elements,practices";
     private static final String PROFILE = "select user_identities,user_profile_directions,user_profiles,users";
 
     @Autowired
@@ -301,7 +302,7 @@ class ConversationRepositoryIT {
         assertThat(json(get("/v2/coach/conversations/{id}", id), member).path("reply_limit").asInt())
                 .isEqualTo(ConversationService.LEGACY_REPLY_LIMIT);
         assertThat(json(get("/v2/coach/conversations/{id}", proModern), pro).path("reply_limit").asInt())
-                .isEqualTo(ConversationService.THREE_LAYERS_REPLY_LIMIT);
+                .isEqualTo(ReplyBudget.THREE_LAYERS);
     }
 
     @Test
