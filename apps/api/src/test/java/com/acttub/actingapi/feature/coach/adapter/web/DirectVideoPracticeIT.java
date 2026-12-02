@@ -194,16 +194,16 @@ class DirectVideoPracticeIT {
         verify(model, times(2)).delete(file);
     }
 
-    @Test void migratedPracticeNeverFallsBackToPurgedOrForeignLegacyUpload() {
-        var legacy = fixtures.insertPractice(user);
-        assertThat(videos.find(user, legacy.id())).as("대화는 practices 만 가리킨다 — 옛 업로드로 가지 않는다").isNull();
-        practice(legacy.id());
-        var video = videos.find(user, legacy.id());
+    @Test void practiceVideoComesOnlyFromTheRoundAndNeverFromAPurgedOrForeignVideo() {
+        UUID legacy = UUID.randomUUID();
+        assertThat(videos.find(user, legacy)).as("대화는 practices 만 가리킨다").isNull();
+        practice(legacy);
+        var video = videos.find(user, legacy);
         assertThat(video.objectKey()).startsWith("videos/");
         assertThat(video.etag()).isEqualTo("etag");
-        assertThat(videos.find(UUID.randomUUID(), legacy.id())).isNull();
-        jdbc.update("UPDATE videos SET purged_at=now() WHERE id=(SELECT video_id FROM practices WHERE id=?)", legacy.id());
-        assertThat(videos.find(user, legacy.id())).isNull();
+        assertThat(videos.find(UUID.randomUUID(), legacy)).isNull();
+        jdbc.update("UPDATE videos SET purged_at=now() WHERE id=(SELECT video_id FROM practices WHERE id=?)", legacy);
+        assertThat(videos.find(user, legacy)).isNull();
     }
 
     private UUID practice(UUID id) {
