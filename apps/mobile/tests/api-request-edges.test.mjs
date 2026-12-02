@@ -95,6 +95,7 @@ function makeClient({ fetchImpl, streamFetchImpl, auth = session(), clock, extra
     emitProfileRequired: () => {},
     emitAccountDeactivated: () => {},
     emitUpdateRequired: () => {},
+    emitMaintenance: () => {},
     clock,
     random: () => 0,
     ...auth.deps,
@@ -388,6 +389,36 @@ test('스트림이 426 이면 업데이트 안내를 알리고 같은 오류를 
   assert.equal(error.code, 'update_required');
   assert.equal(updateRequired, 1);
   assert.equal(calls.length, 0);
+});
+
+test('503 maintenance 면 점검 안내를 알리고 maintenance 오류를 던진다', async () => {
+  const notices = [];
+  const body = { detail: 'maintenance', message: '서버를 옮기고 있어요.', until: '2026-12-02T03:00+09:00' };
+  const { client } = makeClient({ fetchImpl: () => json(body, 503), extra: { emitMaintenance: n => notices.push(n) } });
+  const error = await client.request('/v2/me').catch(e => e);
+  assert.equal(error.status, 503);
+  assert.equal(error.code, 'maintenance');
+  assert.deepEqual(notices, [{ message: '서버를 옮기고 있어요.', until: '2026-12-02T03:00+09:00' }]);
+});
+
+test('문구·시각이 없거나 글자가 아니면 null 로 알리고, 다른 503 은 점검이 아니다', async () => {
+  const notices = [];
+  const responses = [json({ detail: 'maintenance', message: '', until: 3 }, 503), json({ detail: 'overloaded' }, 503), json({ detail: 'maintenance' }, 500)];
+  const { client } = makeClient({ fetchImpl: n => responses[n - 1], extra: { emitMaintenance: n => notices.push(n) } });
+  for (let i = 0; i < responses.length; i += 1) await client.request('/v2/me').catch(() => undefined);
+  assert.deepEqual(notices, [{ message: null, until: null }]);
+});
+
+test('스트림이 503 maintenance 여도 점검 안내를 알린다', async () => {
+  const notices = [];
+  const { client } = makeClient({
+    fetchImpl: () => json({}),
+    streamFetchImpl: () => json({ detail: 'maintenance', message: null, until: null }, 503),
+    extra: { emitMaintenance: n => notices.push(n) },
+  });
+  const error = await runStream(client).catch(e => e);
+  assert.equal(error.code, 'maintenance');
+  assert.deepEqual(notices, [{ message: null, until: null }]);
 });
 
 test('스트림이 끊겼을 때 전체 마감이 이미 지났으면 일반 호출 없이 timeout', async () => {

@@ -2,13 +2,16 @@
 #
 # 실행 위치: /svc/acttub/<env>/{compose.yml,deploy.sh,.env,release.env}
 #   .env         사람이 관리(권한 600). 시크릿·프로젝트명·리소스 상한. 배포는 건드리지 않는다.
-#   release.env  배포 스크립트가 매번 새로 쓴다. API_IMAGE·WEB_IMAGE·RENDER_GIT_COMMIT·SENTRY_RELEASE.
+#   release.env  배포 스크립트가 매번 새로 쓴다. API_IMAGE·WEB_IMAGE 같은 이미지 이름과 기능 스위치. 커밋은 api 이미지가
+#                담는다(apps/api/Dockerfile 의 RENDER_GIT_COMMIT·SENTRY_RELEASE).
 #
 # ⚠ env 는 두 경로로 들어간다. (1) 이 파일 안의 ${...} 치환은 compose 가 --env-file 로 읽은
 # 값만 본다(기본은 프로젝트 디렉토리의 .env 하나). release.env 의 API_IMAGE 가 image: 에
 # 들어가려면 둘 다 넘겨야 한다:
 #     docker compose --env-file .env --env-file release.env up -d
-# (2) 컨테이너 환경은 아래 env_file 이 넣는다. 배포 스크립트·smoke.sh 가 이 규칙을 지킨다.
+# (2) 컨테이너 환경은 아래 env_file(.env)과 environment 가 넣는다. release.env 는 env_file 로 넣지 않는다 — 웹 이미지 이름이
+# api 의 설정이 되면 웹만 바뀐 배포가 api 를 다시 띄운다. release.env 의 값이 컨테이너에 필요하면 environment 에서 치환한다.
+# 배포 스크립트·smoke.sh 가 이 규칙을 지킨다.
 #
 # 호스트 포트를 publish 하지 않는다 — 서버의 8080 은 다른 서비스(acttub-rag)가 쓰고, 노출은
 # cloudflared → proxy → web 길뿐이다. 확인은 컨테이너 안에서 curl(api)·node fetch(web)·wget(proxy).
@@ -37,7 +40,6 @@ services:
         condition: service_healthy
     env_file:
       - .env
-      - release.env
     # 필수 값은 여기서 한 번 더 요구한다(${VAR:?}). 빠지면 컨테이너를 만들기 전에 compose 가
     # 이름을 찍고 멈춘다 — 앱은 ADMIN_OPS_TOKEN 이 없으면 admin 기능만 조용히 빼고 뜨고,
     # S3 자격증명이 없어도 뜬 뒤 업로드만 503 이라 앱의 기동 실패에 기댈 수 없다.

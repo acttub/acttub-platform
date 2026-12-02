@@ -11,6 +11,7 @@ import java.util.UUID;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /** 영상 직접 코치 프롬프트 조각: 한국어 Locale 은 기본(null)과 같은 글을, 그 밖의 말은 그 말의 글을 고른다. */
 class DirectVideoPromptsLanguageTest {

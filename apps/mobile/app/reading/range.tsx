@@ -606,7 +606,8 @@ export default function ReadingRange() {
             </Pressable>
           </View>
         )}
-        <PrimaryButton label={mainLabel} onPress={() => void onStart()} disabled={gate !== 'ready' || busy} />
+        {/* 쉬는 시간이 범위 밖이면 칸만 빨갛고 이전 값으로 시작되던 것을 막는다(1.2.0 QA 12/1, QA 체크리스트 4번). */}
+        <PrimaryButton label={mainLabel} onPress={() => void onStart()} disabled={gate !== 'ready' || busy || (handsFree && pauseInvalid)} />
       </CtaBar>
       {dialog}
       {consentSheet}

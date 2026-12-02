@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.feature.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 class DirectVideoDialogueEvidenceTest {
     private final DirectVideoModel.Video silent = new DirectVideoModel.Video("files/test", "gemini://test", "video/mp4", false);
@@ -95,7 +96,7 @@ class DirectVideoDialogueEvidenceTest {
 
     @Test void unconfirmedSpeechIsHiddenFromTheActorAndReplayedIntoLaterHistory() {
         var state = CoachingStateReducer.empty();
-        var first = DirectVideoPracticeLoop.parse("""
+        var first = CoachReplyText.parse("""
                 <설계>
                 영상: 연기
                 대사 확인: 확인 안 됨
@@ -109,7 +110,7 @@ class DirectVideoDialogueEvidenceTest {
                 </코치>
                 """);
         DirectVideoPracticeLoop.remember(state, first);
-        var second = DirectVideoPracticeLoop.parse("""
+        var second = CoachReplyText.parse("""
                 <상태>
                 대사 확인: 확인 안 됨
                 할 일: 짚어주기

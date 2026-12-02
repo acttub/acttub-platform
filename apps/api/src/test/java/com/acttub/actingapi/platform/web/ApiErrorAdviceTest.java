@@ -2,6 +2,7 @@ package com.acttub.actingapi.platform.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -14,12 +15,19 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.platform.observability.SentryFailureReporter;
+import com.acttub.actingapi.platform.web.ApiErrorAdvice.Property;
 import com.acttub.actingapi.support.RecordingFailureReporter;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.json.JsonMapper;
 import io.sentry.IScopes;
 import io.sentry.ScopeCallback;
 import org.junit.jupiter.api.Test;
@@ -42,6 +50,35 @@ class ApiErrorAdviceTest {
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new FailureController())
             .setControllerAdvice(new ApiErrorAdvice(JSON, reporter))
             .build();
+
+    record Progress(@JsonProperty("progress_seq") Long progressSeq, @JsonProperty("line_results") List<LineInput> lineResults,
+                    Boolean complete) {
+    }
+
+    record LineInput(@JsonProperty("line_id") UUID lineId, String saidText) {
+    }
+
+    @Test
+    void propertiesKeepEachTypesWireNamesAndTypesAcrossRepeatedCalls() {
+        ApiErrorAdvice advice = new ApiErrorAdvice(JSON, reporter);
+        JavaType progress = JSON.constructType(Progress.class);
+        JavaType line = JSON.constructType(LineInput.class);
+
+        for (int round = 0; round < 2; round++) {
+            assertThat(advice.properties(progress)).extracting(Property::name, Property::internalName).containsExactly(
+                    tuple("progress_seq", "progressSeq"), tuple("line_results", "lineResults"), tuple("complete", "complete"));
+            assertThat(advice.properties(progress).get(1).type().getContentType()).isEqualTo(line);
+            assertThat(advice.properties(line)).extracting(Property::name, Property::internalName).containsExactly(
+                    tuple("line_id", "lineId"), tuple("saidText", "saidText"));
+        }
+        assertThat(advice.properties(JSON.constructType(List.class))).isEmpty();
+
+        ApiErrorAdvice snakeCase = new ApiErrorAdvice(
+                JsonMapper.builder().propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE).build(), reporter);
+        assertThat(snakeCase.properties(line)).as("매퍼마다 그 매퍼의 이름 규칙을 따른다").extracting(Property::name)
+                .containsExactly("line_id", "said_text");
+        assertThat(advice.properties(line)).extracting(Property::name).containsExactly("line_id", "saidText");
+    }
 
     @Test
     void unhandledRuntimeExceptionUsesTheErrorContractAndIsReportedOnce() throws Exception {

@@ -21,9 +21,12 @@ import com.acttub.actingapi.feature.reading.app.SessionRepository.StartOutcome;
 import com.acttub.actingapi.feature.reading.app.SessionViews.ProgressView;
 import com.acttub.actingapi.feature.reading.app.SessionViews.SessionCardView;
 import com.acttub.actingapi.feature.reading.app.SessionViews.SessionDetailView;
+import com.acttub.actingapi.feature.reading.domain.DifferentLine;
 import com.acttub.actingapi.feature.reading.domain.LineReport;
 import com.acttub.actingapi.feature.reading.domain.LineResult;
+import com.acttub.actingapi.feature.reading.domain.ReadingLayout.RangeName;
 import com.acttub.actingapi.feature.reading.domain.SessionPlan;
+import com.acttub.actingapi.feature.reading.domain.WordDiff.Word;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -179,6 +182,31 @@ class SessionRepositoryIT extends ReadingRepositoryFixture {
                 .containsExactly(1, 1);
         assertThat(sessions.find(member(), session)).isNull();
         assertThat(sessions.find(owner, UUID.randomUUID())).isNull();
+    }
+
+    @Test
+    @DisplayName("find·list·saveProgress: 장면 머리의 글이 구간 이름에 든다. 구간 안 대사는 읽을 글(말 표시는 빈칸)이 있으면 그것을, 없으면 원문을 다르게 말한 대사의 어절로 낸다. 구간 밖 대사는 결과를 받지 않는다")
+    void findReadsSceneTitlesAndSpokenTextOfTheRange() {
+        line(script, 6, "scene", null, "숲");
+        UUID beyond = line(script, 7, "dialogue", nina, "다음 장면");
+        jdbc.update("UPDATE script_lines SET lang='en', speech='⟦en⟧Hi⟦ko⟧왔구나' WHERE id=?", second);
+        UUID session = sessions.start(owner, script, UUID.randomUUID(), plan(List.of(nina, kostya), first, last), now).sessionId();
+
+        assertThat(sessions.saveProgress(owner, session, new ProgressChange(1, null, 5,
+                List.of(new LineReport.Reported(first, "unmatched", 1), new LineReport.Reported(second, "unmatched", 1)), false),
+                now).outcome()).isEqualTo(ProgressOutcome.APPLIED);
+        SessionDetailView detail = sessions.find(owner, session);
+
+        assertThat(detail.card().rangeName()).isEqualTo(new RangeName("scene", 1, "호숫가", 1, 4));
+        assertThat(sessions.list(owner, script)).extracting(SessionCardView::rangeName)
+                .containsExactly(new RangeName("scene", 1, "호숫가", 1, 4));
+        assertThat(detail.differentLines()).extracting(DifferentLine::lineId, DifferentLine::dialogueNo, DifferentLine::words)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(first, 1, List.of(new Word("안녕하세요", false))),
+                        org.assertj.core.groups.Tuple.tuple(second, 2, List.of(new Word("Hi", false), new Word("왔구나", false))));
+        assertThat(sessions.saveProgress(owner, session, new ProgressChange(2, null, 6,
+                List.of(new LineReport.Reported(beyond, "unmatched", 1)), false), now).outcome())
+                .isEqualTo(ProgressOutcome.INVALID_LINE);
     }
 
     @Test

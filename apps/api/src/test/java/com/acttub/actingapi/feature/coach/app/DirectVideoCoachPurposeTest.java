@@ -27,6 +27,7 @@ import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /** 목적별 코칭(SOMA-719)이 실제 턴에서 타는 길: 첫 답의 버튼·대사, 버튼 누르기, 정리에서 닫기, 평가 결과 카드. */
 class DirectVideoCoachPurposeTest {

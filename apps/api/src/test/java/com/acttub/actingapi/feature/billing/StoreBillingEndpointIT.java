@@ -16,7 +16,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.JwtService;
 import com.acttub.actingapi.feature.billing.app.StoreGateways.RevenueCatGateway;
-import com.acttub.actingapi.feature.billing.app.StoreGateways.StoreSubscription;
+import com.acttub.actingapi.feature.billing.domain.StoreSubscription;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;

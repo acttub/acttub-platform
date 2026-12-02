@@ -38,6 +38,7 @@ import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /** 영상 직접 코치의 갈래: 이어서 찍은 회차, 영상 처리 대기·재사용, 비교 모델 대체, 줄이기, 마지막 말, 배정 실패. */
 class DirectVideoCoachPathsTest {

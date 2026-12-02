@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.StaleRefreshTokens;
-import com.acttub.actingapi.feature.practice.app.DeletedPracticePurge;
+import com.acttub.actingapi.feature.profile.app.DeletedPracticePurge;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

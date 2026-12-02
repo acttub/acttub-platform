@@ -36,7 +36,7 @@ export function PracticeSteps({ onPress, current = null }: { onPress: (step: Pra
             ph-label={`practice_step_${step.key}`}>
             <Image source={step.art} style={MASCOT_SIZE.xs} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
             <Text style={[styles.title, step.key === current && styles.titleNow]} numberOfLines={1}>{`${step.no} ${t(step.title)}`}</Text>
-            <Text style={styles.sub} numberOfLines={1}>{t(step.sub)}</Text>
+            <Text style={styles.sub} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{t(step.sub)}</Text>
           </Pressable>
         </Fragment>
       ))}

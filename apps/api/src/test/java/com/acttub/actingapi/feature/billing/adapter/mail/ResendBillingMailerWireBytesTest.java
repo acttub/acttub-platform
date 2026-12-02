@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.acttub.actingapi.feature.billing.app.BillingMailer.PaidMail;
-import com.acttub.actingapi.feature.billing.app.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
 import com.acttub.actingapi.platform.http.RestClients;
 import com.acttub.actingapi.support.FrozenValue;
 import org.junit.jupiter.api.DisplayName;

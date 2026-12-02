@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 class VisibleCoachTextTest {
     private static List<String> feed(boolean opening, String raw, int size) {
@@ -77,7 +78,7 @@ class VisibleCoachTextTest {
         for (int size : new int[] {1, 5, 200}) {
             String shown = streamed("<th-thought>" + ANSWER, size);
             assertThat(shown).as("조각 %d", size).isEqualTo("[끊김]");
-            assertThat(DirectVideoPracticeLoop.looksBroken(DirectVideoPracticeLoop.parse("<th-thought>" + ANSWER).message(), null)).isTrue();
+            assertThat(CoachReplyText.looksBroken(CoachReplyText.parse("<th-thought>" + ANSWER).message(), null)).isTrue();
         }
     }
 
@@ -85,19 +86,19 @@ class VisibleCoachTextTest {
         for (int size : new int[] {1, 5, 200}) {
             assertThat(streamed("<추가>\n" + ANSWER, size)).as("조각 %d", size).isEqualTo("[끊김]");
         }
-        assertThat(DirectVideoPracticeLoop.looksBroken(DirectVideoPracticeLoop.parse("<추가>\n" + ANSWER).message(), null)).isTrue();
+        assertThat(CoachReplyText.looksBroken(CoachReplyText.parse("<추가>\n" + ANSWER).message(), null)).isTrue();
     }
 
     @Test void aKoreanTagInTheMiddleOfAnAnswerIsNotTreatedAsBroken() {
         String quoted = "지문 <웃음> 뒤에 목소리가 낮아졌어요. 그때 무엇을 하려 했어요?";
         assertThat(streamed(quoted, 3)).isEqualTo(quoted);
-        assertThat(DirectVideoPracticeLoop.looksBroken(quoted, null)).isFalse();
+        assertThat(CoachReplyText.looksBroken(quoted, null)).isFalse();
     }
 
     @Test void aMemoOpenedWithKoreanAndClosedWithEnglishHidesTheMemoAndShowsTheAnswer() {
         String raw = "<생각>\n배우가 한 말: 밝은 모습\n이번 목표: 하려던 것\n</thought>" + ANSWER;
         for (int size : new int[] {1, 5, 200}) assertThat(streamed(raw, size)).as("조각 %d", size).isEqualTo(ANSWER);
-        assertThat(DirectVideoPracticeLoop.parse(raw).message()).isEqualTo(ANSWER);
+        assertThat(CoachReplyText.parse(raw).message()).isEqualTo(ANSWER);
     }
 
     @Test void unclosedThinkingTagLineIsNotStreamed() {
