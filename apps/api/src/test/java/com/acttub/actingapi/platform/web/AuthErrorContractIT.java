@@ -6,7 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.integration.oidc.ProviderConfigurationError;
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.support.RecordingFailureReporter;

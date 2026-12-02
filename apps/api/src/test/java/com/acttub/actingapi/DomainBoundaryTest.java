@@ -38,7 +38,8 @@ import org.junit.jupiter.api.Test;
  *   <li>모듈은 순서에서 자기보다 앞의 모듈만 쓴다. Gradle 은 모듈 사이 순환만 막고 순서는 모른다.</li>
  *   <li>모듈이 적은 모듈은 실제로 쓰인다. 쓰지 않게 된 줄은 지운다.</li>
  *   <li>패키지 하나는 한 모듈에만 있다. 같은 패키지를 두 jar 에 나눠도 실행은 되지만, 그러면 어느 모듈의 것인지가 흐려진다.</li>
- *   <li>기능 패키지는 도메인 모듈에만 있다. 실행 모듈은 모든 모듈을 쓰므로 그곳의 기능은 아무 경계에도 걸리지 않는다.</li>
+ *   <li>모듈의 패키지는 그 모듈 이름 아래({@code com.acttub.actingapi.<모듈>})에 있다. 실행 모듈은 모든 모듈을 쓰므로 그곳에
+ *   기능이 있으면 아무 경계에도 걸리지 않는다.</li>
  * </ul>
  *
  * <p>한 모듈 안의 기능끼리와 층은 {@link PackageLayerTest}, 순환은 {@link PackageCycleTest}가 본다.
@@ -46,11 +47,6 @@ import org.junit.jupiter.api.Test;
 class DomainBoundaryTest {
 
     private static final String ROOT_PACKAGE = "com.acttub.actingapi";
-
-    private static final String FEATURE_PACKAGE = ROOT_PACKAGE + ".feature.";
-
-    /** 기능이 아닌 모듈. 나머지 모듈이 도메인이다. */
-    private static final Set<String> PLUMBING = Set.of("platform", "integration");
 
     /** 실행 모듈({@code apps/api} 자신). */
     private static final String PROGRAM = "";
@@ -95,14 +91,16 @@ class DomainBoundaryTest {
     }
 
     @Test
-    void featuresLiveOnlyInDomainModules() {
+    void packagesLiveUnderTheirModuleName() throws IOException {
+        List<String> modules = modules();
         Set<String> misplaced = new TreeSet<>();
         packages().forEach((pkg, module) -> {
-            if (pkg.startsWith(FEATURE_PACKAGE) && (module.equals(PROGRAM) || PLUMBING.contains(module))) {
+            String top = pkg.equals(ROOT_PACKAGE) ? "" : pkg.substring(ROOT_PACKAGE.length() + 1).split("\\.")[0];
+            if (module.equals(PROGRAM) ? modules.contains(top) : !top.equals(module)) {
                 misplaced.add(pkg + " (" + (module.isEmpty() ? "실행 모듈" : module) + ")");
             }
         });
-        assertThat(misplaced).as("기능 패키지는 도메인 모듈(modules 아래 도메인 폴더)에 둔다").isEmpty();
+        assertThat(misplaced).as("패키지는 그것이 든 모듈의 이름 아래에 둔다. 실행 모듈에는 모듈 이름의 패키지를 두지 않는다").isEmpty();
         assertThat(packages().values()).as("모듈을 못 찾았다. 경로가 빗나갔다").contains("account", "billing");
     }
 
@@ -110,11 +108,11 @@ class DomainBoundaryTest {
     @Test
     void readsImportsAndFullNamesButNotComments() throws IOException {
         Map<String, Set<String>> names = referencedNames(Map.of("A.java", """
-                package com.acttub.actingapi.feature.billing;
-                import com.acttub.actingapi.feature.admin.app.AdminService;
-                import static com.acttub.actingapi.feature.ads.app.AdRules.LIMIT;
-                /** {@link com.acttub.actingapi.feature.poster.app.Poster} */
-                class A { Object b = com.acttub.actingapi.feature.blog.app.Blog.class; String c = "com.acttub.actingapi.feature.support"; }
+                package com.acttub.actingapi.billing.billing;
+                import com.acttub.actingapi.content.admin.app.AdminService;
+                import static com.acttub.actingapi.content.ads.app.AdRules.LIMIT;
+                /** {@link com.acttub.actingapi.content.poster.app.Poster} */
+                class A { Object b = com.acttub.actingapi.content.blog.app.Blog.class; String c = "com.acttub.actingapi.content.support"; }
                 """));
 
         assertThat(names.get("A.java")).anyMatch(name -> name.contains(".admin.")).anyMatch(name -> name.contains(".ads."))
