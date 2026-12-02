@@ -4,7 +4,7 @@ package com.acttub.actingapi.feature.blog.app;
 public interface BlogImages {
 
     /**
-     * @throws com.acttub.actingapi.integration.storage.NoCredentialsError 스토리지가 설정돼 있지 않을 때
+     * @throws com.acttub.actingapi.platform.web.NoCredentialsError 스토리지가 설정돼 있지 않을 때
      */
     void upload(String objectKey, String contentType, byte[] content);
 

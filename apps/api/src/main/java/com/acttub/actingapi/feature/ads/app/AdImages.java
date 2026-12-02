@@ -3,7 +3,7 @@ package com.acttub.actingapi.feature.ads.app;
 /** 광고 이미지가 오브젝트 스토리지에 요구하는 것 — 운영자가 올릴 자리와 앱이 볼 한시적 주소. */
 public interface AdImages {
 
-    /** @throws com.acttub.actingapi.integration.storage.NoCredentialsError 스토리지가 설정돼 있지 않을 때 */
+    /** @throws com.acttub.actingapi.platform.web.NoCredentialsError 스토리지가 설정돼 있지 않을 때 */
     String presignUpload(String objectKey, String contentType, long sizeBytes, int expiresInSeconds);
 
     /** 만들 수 없으면 {@code null}. */

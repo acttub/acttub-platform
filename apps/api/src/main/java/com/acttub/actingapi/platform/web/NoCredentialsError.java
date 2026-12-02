@@ -1,2 +1,2 @@
-package com.acttub.actingapi.integration.storage;
+package com.acttub.actingapi.platform.web;
 public class NoCredentialsError extends RuntimeException {public NoCredentialsError(String message){super(message);}}
