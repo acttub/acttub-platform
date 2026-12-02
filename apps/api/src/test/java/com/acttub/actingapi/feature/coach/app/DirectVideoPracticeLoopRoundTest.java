@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /** 연습 루프 노트 재료의 경계: 아니라고 한 말의 주제, 한 줄을 청한 자리의 요청, 버릇 없이 다음 테이크만 있는 설계. */
 class DirectVideoPracticeLoopRoundTest {

@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.coach.app;
+package com.acttub.actingapi.feature.coach.domain;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -7,9 +7,6 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import tools.jackson.databind.JsonNode;
-import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
-import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
  * 연습 루프 둘째 응답부터의 분기. 배우의 말 종류를 받아 이번 응답의 할 일을 <b>코드가</b> 정한다.
@@ -21,7 +18,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
  * <p>정한 결과는 예전과 같은 모양의 상태 칸({@code 배우의 말:}·{@code 할 일:}·{@code 피할 것:} …)으로 남긴다.
  * 노트·세션.md·유저.md 가 이 칸을 읽는다. 예전 대화(모델이 쓴 상태 칸)도 같은 칸이라 그대로 이어진다.
  */
-final class PracticeLoopRouter {
+public final class PracticeLoopRouter {
     private PracticeLoopRouter() {}
 
     // ---- 할 일 이름 ----
@@ -30,67 +27,67 @@ final class PracticeLoopRouter {
     // 글자를 바꾸면 저장된 대화와 지표가 어긋난다.
 
     /** 단계별 질문. 질의응답으로 좁혀 가서 고칠 방법을 배우 입에서 먼저 나오게 한다. */
-    static final String WANT = "원하는 것 묻기";
-    static final String GAP = "어긋남 보기";
-    static final String FIND = "스스로 찾기";
+    public static final String WANT = "원하는 것 묻기";
+    public static final String GAP = "어긋남 보기";
+    public static final String FIND = "스스로 찾기";
     /** 짧은 답이 왔을 때, 다음 단계의 답을 코치가 하나 짐작해 이유와 함께 내밀고 맞는지 묻는다(SOMA-795 공통 수정 전에는 둘 중 고르기). */
-    static final String EASY = "쉽게 묻기";
+    public static final String EASY = "쉽게 묻기";
     /** 배우가 단계 질문을 다르게 알아들었을 때. 같은 단계를 다른 말로 다시 묻는다. */
-    static final String REASK = "다시 묻기";
+    public static final String REASK = "다시 묻기";
     /** 같은 단계에 머문 짧은 답에 코치가 답을 하나 제안한다. */
-    static final String PROPOSE = "답 제안하기";
+    public static final String PROPOSE = "답 제안하기";
     /** 배우의 판단 요청·반박에 영상에서 본 것으로 판단을 준다. */
-    static final String POINT_OUT = "짚어주기";
+    public static final String POINT_OUT = "짚어주기";
     /** 반박을 받고 그 버릇 주제를 내려놓은 뒤 소리가 아닌 쪽의 장점을 짚는다. */
-    static final String POINT_OUT_OTHER = "짚어주기(다른 쪽)";
+    public static final String POINT_OUT_OTHER = "짚어주기(다른 쪽)";
     /** 배우가 물은 것에 답한다. */
-    static final String ANSWER = "답하기";
+    public static final String ANSWER = "답하기";
     /** 정정을 받고 그 주제를 접은 뒤 배우가 그 장면에서 하려던 것을 묻는다. */
-    static final String LET_GO = "내려놓기";
+    public static final String LET_GO = "내려놓기";
     /** SOMA-855 실험 쪽: 배우가 이미 그렇게 했다고 하면, 의도를 다시 묻지 않고 그 대사에서 실제로 한 것을 한 번 묻는다. */
-    static final String ASK_DONE = "한 일 묻기";
+    public static final String ASK_DONE = "한 일 묻기";
     /** 대화를 마칠 때 배우의 말을 다음 테이크 행동 하나로 이어 주는 마지막 응답. 그다음 배우 말에서 닫는다. */
-    static final String WRAP_UP = "정리하기";
+    public static final String WRAP_UP = "정리하기";
     /**
      * SOMA-855 실험 쪽: 한 일을 들은 다음의 정리. 이미 했다고 한 제안은 빼고 다른 행동 하나를 준다.
      * 이름이 "정리하기"로 시작해 정리와 같은 규칙(숨은 다음 테이크 줄, 질문 없음, 다음 말에서 닫기)을 따른다.
      */
-    static final String WRAP_DONE = WRAP_UP + "(다르게)";
+    public static final String WRAP_DONE = WRAP_UP + "(다르게)";
     /**
      * 코치 AI를 부르지 않고 대화를 닫는 할 일. 마무리 말 없이 닫고 앱은 바로 노트로 넘어간다. 예전의 마무리1(한 줄 청하기)·
      * 마무리2(정리 인사)·끝은 모두 이것이다 — 대화가 끝나면 앱이 바로 노트(3층)로 넘어가 마지막 코치 말이 거의 보이지 않는다.
      */
-    static final String END = "끝";
+    public static final String END = "끝";
     /** 첫 응답(버릇을 비춘다). 첫 응답의 상태 칸은 비어 있어 이 이름으로 읽는다. */
     static final String SHOW = "비추기";
 
     // 예전 대화(모델이 상태 칸을 직접 쓰던 때)의 상태 칸에만 남은 할 일. 라우터는 내지 않고 저장된 칸을 다시 읽을 때만 쓴다.
     // 「파고들기(쉬운)」처럼 뒤에 괄호가 붙은 이름도 있어 대개 앞부분으로 견준다.
-    static final String OLD_PROBE = "파고들기";
+    public static final String OLD_PROBE = "파고들기";
     static final String OLD_CONNECT = "이어보기";
     static final String OLD_GIVE_METHOD = "방법 주기";
     /** 마무리1·마무리2를 함께 가리키는 앞부분. */
     static final String OLD_CLOSING = "마무리";
     /** 배우에게 자기에 대한 한 줄을 청한 응답. */
-    static final String OLD_ASK_LINE = "마무리1";
+    public static final String OLD_ASK_LINE = "마무리1";
     /** 정리 인사를 하고 대화를 닫은 응답. */
-    static final String OLD_CLOSE = "마무리2";
+    public static final String OLD_CLOSE = "마무리2";
 
     /** 배우의 말 종류. {@code label}은 상태 칸과 노트가 읽는 한국어 이름이다. */
-    enum Kind {
+    public enum Kind {
         STOP("그만"), SELF_LINE("자기 한 줄"), CORRECTION("정정"),
         PUSHBACK("반박"), METHOD("방법 요청"), EVALUATION("평가 요청"),
         MISSED("질문 오해"), CHOICE("선택 설명"), INSIGHT("스스로 알아챔"), SHORT("짧은 답"),
         QUESTION("질문·설명"), ANSWER("답");
 
-        final String label;
+        public final String label;
 
         Kind(String label) {
             this.label = label;
         }
 
         /** 상태 칸의 이름으로 찾는다. 긴 이름부터 본다 — "답"이 다른 이름을 먼저 잡지 않게. 없으면 {@code null}. */
-        static Kind ofLabel(String label) {
+        public static Kind ofLabel(String label) {
             if (label == null || label.isBlank()) return null;
             return Arrays.stream(values()).sorted((a, b) -> b.label.length() - a.label.length())
                     .filter(kind -> label.startsWith(kind.label)).findFirst().orElse(null);
@@ -113,7 +110,7 @@ final class PracticeLoopRouter {
     // (2026-10-20~21 운영: "어떤부분이 그렇게 보였을까", "왜 제가 한대로 하면 안되는건가요?"에 근거 없이 제안만 했다).
     static final List<String> RESPOND = List.of("why", "correction", "pushback", "method", "evaluation", "question");
     /** 근거를 묻는 말. 종류는 물음이고 {@code respond}에 이 값이 남아 재료에서 근거부터 답하게 한다. */
-    static final String WHY = "why";
+    public static final String WHY = "why";
     static final String STOP_SIGNAL = "stop";
     static final String DECIDED_SIGNAL = "decided";
     static final String ACK_SIGNAL = "ack";
@@ -125,7 +122,7 @@ final class PracticeLoopRouter {
      * 같은 처방(다그치다가 달래기)을 말만 바꿔 냈다. 정정으로만 분류돼 내려놓기(의도 다시 묻기)로 갔다.
      */
     static final String ALREADY_SIGNAL = "already";
-    static final List<String> SIGNALS;
+    public static final List<String> SIGNALS;
     static {
         var ids = new ArrayList<String>(STEP);
         ids.addAll(RESPOND);
@@ -142,7 +139,7 @@ final class PracticeLoopRouter {
      * 분류 결과. {@code kind}는 코드가 분기에 쓰는 종류, {@code respond}는 단계 질문에 답하면서 함께 물은 것
      * (question / evaluation / method, 없으면 빈 문자열). {@code by}는 model / fallback.
      */
-    record Classified(Kind kind, boolean keep, String by, String respond, boolean decided, boolean ack, boolean want, boolean lineFix,
+    public record Classified(Kind kind, boolean keep, String by, String respond, boolean decided, boolean ack, boolean want, boolean lineFix,
             boolean already) {
         Classified(Kind kind, boolean keep, String by, String respond, boolean decided, boolean ack, boolean want, boolean lineFix) {
             this(kind, keep, by, respond, decided, ack, want, lineFix, false);
@@ -152,16 +149,16 @@ final class PracticeLoopRouter {
             this(kind, keep, by, respond, decided, ack, false, false);
         }
 
-        Classified(Kind kind, boolean keep, String by) {
+        public Classified(Kind kind, boolean keep, String by) {
             this(kind, keep, by, "");
         }
 
         /** 스스로 찾기 판단이 없는 분류(버튼·예전 상태 칸·분류 실패)는 예전처럼 답이면 행동을 정한 것으로 본다. */
-        Classified(Kind kind, boolean keep, String by, String respond) {
+        public Classified(Kind kind, boolean keep, String by, String respond) {
             this(kind, keep, by, respond, true, false);
         }
 
-        boolean alsoAsked() {
+        public boolean alsoAsked() {
             return !respond.isEmpty();
         }
 
@@ -177,12 +174,12 @@ final class PracticeLoopRouter {
     }
 
     /**
-     * 분류 호출의 응답 {@code {"signals":[...]}}을 읽어 종류로 바꾼다. 형식이 틀리면 예외.
+     * 분류 호출이 고른 신호({@code signals}의 값들)를 종류로 바꾼다. 모르는 신호가 있거나 비었으면 예외.
      * 그만 → 정정·반박 → (답했으면) 답 + 함께 물은 것 → 엇나감 → (답 안 했으면) 물음·평가·방법 → 짧은 답 순서다.
+     *
+     * @param signals 신호 값. 글이 아닌 값은 빈 문자열로 넘긴다
      */
-    static Classified parse(String output) {
-        var root = com.acttub.actingapi.integration.llm.StructuredJson.parse(output);
-        if (!root.isObject() || !root.path("signals").isArray()) throw new IllegalArgumentException("invalid practice loop classification");
+    public static Classified classify(List<String> signals) {
         String step = null;
         String respond = null;
         boolean stop = false;
@@ -191,8 +188,7 @@ final class PracticeLoopRouter {
         boolean want = false;
         boolean lineFix = false;
         boolean already = false;
-        for (JsonNode value : root.path("signals")) {
-            String id = value.isString() ? LenientJson.asText(value) : "";
+        for (String id : signals) {
             if (!SIGNALS.contains(id)) throw new IllegalArgumentException("unknown practice loop classification");
             if (STOP_SIGNAL.equals(id)) stop = true;
             else if (DECIDED_SIGNAL.equals(id)) decided = true;
@@ -221,7 +217,7 @@ final class PracticeLoopRouter {
     }
 
     /** 정리한 뒤의 말은 단계가 없으니, 함께 물은 게 있으면 그 물음으로 본다(답해 주고 다음 말에서 닫는다). 정리 뒤 답한 다음 말도 같다. */
-    static Classified forRouting(Classified c, Before b) {
+    public static Classified forRouting(Classified c, Before b) {
         if (WHY.equals(c.respond())) return c; // 이미 물음이다. 근거 표시를 지우지 않는다
         if (!(b.lastDoing().startsWith(WRAP_UP) || b.closeNext()) || !c.alsoAsked()) return c;
         Kind asked = switch (c.respond()) {
@@ -238,14 +234,14 @@ final class PracticeLoopRouter {
      * 2026-10-31~11-01 운영(14f8348d, 9e1f84ed): 정리 뒤 「잘 모르겠어요」에 "오늘은 여기까지 해요"로 닫혔고,
      * 배우는 닫힌 뒤에도 "표정 변화를 어떻게 해야할지 잘 모르겠어요"라고 다시 물었다.
      */
-    static Classified unsureAfterWrap(Classified c, Before b, String actorText) {
+    public static Classified unsureAfterWrap(Classified c, Before b, String actorText) {
         if (c.kind() != Kind.SHORT || b.closeNext() || !b.lastDoing().startsWith(WRAP_UP)) return c;
         if (!com.acttub.actingapi.feature.coach.domain.CoachHelpIntent.isUnsure(actorText == null ? "" : actorText)) return c;
         return new Classified(Kind.METHOD, c.keep(), "code").with(c.want(), c.lineFix()).withAlready(c.already());
     }
 
     /** 지금까지 코치가 한 일의 횟수. */
-    record Tally(int habitQuestions, int pointOuts, int methods) {
+    public record Tally(int habitQuestions, int pointOuts, int methods) {
         Tally after(String doing) {
             if (doing.startsWith(SHOW) || doing.startsWith(OLD_PROBE) || doing.startsWith(OLD_CONNECT)) {
                 return new Tally(habitQuestions + 1, pointOuts, methods);
@@ -271,7 +267,7 @@ final class PracticeLoopRouter {
      * @param budget 이 대화의 응답 상한. 무료 상한(SOMA-1131)이 걸리면 기본 상한보다 작다
      * @param wrapped 이 대화에서 코치가 한 번이라도 정리(정리하기 계열)를 했는지. 무료 상한 마지막 응답이 정리를 되풀이하지 않게 본다
      */
-    record Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
+    public record Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
             boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage, ReplyBudget budget, boolean wrapped) {
         /** 정리 이력이 따로 없으면 직전 할 일과 다음에 닫기 표시로 짐작한다(정리 뒤에만 다음에 닫기가 붙는다). */
         Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
@@ -280,12 +276,12 @@ final class PracticeLoopRouter {
                     closeNext || (lastDoing != null && lastDoing.startsWith(WRAP_UP)));
         }
 
-        Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
+        public Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
                 boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage) {
             this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, stage, ReplyBudget.threeLayers(0));
         }
 
-        Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
+        public Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
                 boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext) {
             this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, 1);
         }
@@ -299,16 +295,16 @@ final class PracticeLoopRouter {
         }
 
         /** 이번 응답이 무료 상한을 채우는 마지막 응답인가(서버가 이 응답에서 닫는다). */
-        boolean freeLast() {
+        public boolean freeLast() {
             return freeCapped() && budget.filledBy(reply);
         }
     }
 
     /** 대화를 다시 열 때 연습 루프 상태에 적는 표시: 그때까지의 코치 응답 수. */
-    static final String RESUMED_AT = "resumed_at";
+    public static final String RESUMED_AT = "resumed_at";
 
-    static Before before(JsonNode loop, int coachTurns) {
-        return before(loop, coachTurns, ReplyBudget.threeLayers(0));
+    public static Before before(LoopHistory history, int coachTurns) {
+        return before(history, coachTurns, ReplyBudget.threeLayers(0));
     }
 
     // ---- 상태 칸 읽기 ----
@@ -318,7 +314,7 @@ final class PracticeLoopRouter {
      * 한 줄 상태("파고들기 · 응답 2번째")에는 이 줄이 없으므로 호출하는 쪽이 기존 해석으로 돌아간다.
      * 첫 응답의 설계 칸도 같은 꼴이라 이것으로 읽는다.
      */
-    static String statusField(String status, String key) {
+    public static String statusField(String status, String key) {
         if (status == null || status.isBlank()) return "";
         Matcher line = Pattern.compile("(?m)^\\s*" + Pattern.quote(key) + "\\s*:\\s*(.*?)\\s*$").matcher(status);
         if (!line.find()) return "";
@@ -326,7 +322,7 @@ final class PracticeLoopRouter {
     }
 
     /** 상태 줄에서 이번 응답이 한 일. 첫 턴(상태 없음)은 비추기다. */
-    static String action(String status) {
+    public static String action(String status) {
         if (status.isBlank()) return SHOW;
         String doing = statusField(status, "할 일");
         if (!doing.isEmpty()) return doing;
@@ -341,13 +337,12 @@ final class PracticeLoopRouter {
     private static final Pattern VAGUE = Pattern.compile("(?:잘\\s*)?(?:모르겠(?:어|어요|다|음)?|몰라(?:요)?|ㅇㅇ|ㅇㅋ|네|넵|응|아 네)[.!?~\\s]*");
 
     /** 「모르겠어요」「네」처럼 내용 없는 짧은 답인가. */
-    static boolean isVague(String text) {
+    public static boolean isVague(String text) {
         return VAGUE.matcher(text).matches();
     }
 
     /** @param budget 이 대화의 응답 상한(무료 상한을 씌운 값) */
-    static Before before(JsonNode loop, int coachTurns, ReplyBudget budget) {
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
+    public static Before before(LoopHistory history, int coachTurns, ReplyBudget budget) {
         Tally tally = new Tally(0, 0, 0);
         String lastDoing = SHOW;
         Kind lastKind = null;
@@ -360,14 +355,14 @@ final class PracticeLoopRouter {
         // 첫 응답이 버릇을 보여 주고(1) 원하는 것을 묻는다(2). 그래서 첫 답은 2단계 질문의 답이다.
         int stage = coachTurns >= 1 ? 2 : 1;
         for (int i = 0; i < coachTurns; i++) {
-            String status = statuses == null || !statuses.isArray() ? "" : LenientJson.asText(statuses.path(i), "");
+            String status = history.status(i);
             String doing = action(status);
             tally = tally.after(doing);
             lastDoing = doing;
             if (doing.startsWith(WRAP_UP)) wrapped = true;
             // 대화 이어하기(SOMA-782): 닫힌 대화를 다시 연 직후 첫 배우 말은 "정리한 다음 말"처럼 다룬다 — 이어 묻는 말에는 답하고,
             // 짧은 맞장구면 다시 닫는다. 그러지 않으면 마지막 할 일이 끝·마무리라 첫 말에 곧바로 닫힌다.
-            if (i == coachTurns - 1 && loop != null && LenientJson.asInt(loop.path(RESUMED_AT), -1) == coachTurns
+            if (i == coachTurns - 1 && history.resumedAt() == coachTurns
                     && (doing.startsWith(END) || doing.startsWith(OLD_CLOSING))) {
                 lastDoing = WRAP_UP;
             }
@@ -396,14 +391,13 @@ final class PracticeLoopRouter {
     private static boolean answeredStep(Kind kind) {
         return kind == Kind.ANSWER || kind == Kind.CHOICE || kind == Kind.INSIGHT || kind == Kind.SELF_LINE;
     }
-    static final java.util.Set<String> STAYS = java.util.Set.of(REASK, EASY, PROPOSE, ANSWER, POINT_OUT, POINT_OUT_OTHER, LET_GO, ASK_DONE);
+    public static final java.util.Set<String> STAYS = java.util.Set.of(REASK, EASY, PROPOSE, ANSWER, POINT_OUT, POINT_OUT_OTHER, LET_GO, ASK_DONE);
 
     /** 지금 단계에서 연달아 머문 코치 응답 수. 단계를 넘긴 응답(첫 응답, 보여 주기, 스스로 찾기, 정리)에서 0으로 돌아간다. */
-    static int stayed(JsonNode loop, int coachTurns) {
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
+    public static int stayed(LoopHistory history, int coachTurns) {
         int stayed = 0;
         for (int i = 1; i < coachTurns; i++) {
-            String status = statuses == null || !statuses.isArray() ? "" : LenientJson.asText(statuses.path(i), "");
+            String status = history.status(i);
             stayed = STAYS.contains(action(status)) ? stayed + 1 : 0;
         }
         return stayed;
@@ -418,10 +412,29 @@ final class PracticeLoopRouter {
      *
      * @param asked 지금까지 코치가 물은 수(첫 질문 포함, {@link #questionsAsked})
      */
-    static String route(Classified c, Before b, int stayed, Integer maxQuestions, int asked) {
+    public static String route(Classified c, Before b, int stayed, Integer maxQuestions, int asked) {
         String doing = route(c, b, stayed);
         if (maxQuestions == null || asked < maxQuestions || !ASKING.contains(doing)) return doing;
         return WRAP_UP;
+    }
+
+    /**
+     * 분류 뒤 이번 응답의 할 일. 할 일 표에 맞춤 코칭의 질문 수 상한과 두 비교의 실험 쪽을 더한다.
+     * <ul>
+     *   <li>SOMA-955 실험 쪽({@code evidence}): 2단계 이하에서 방법을 물으면 질문(어긋남 보기)으로 돌리지 않고 방법부터 답한다.
+     *       2026-10-30 운영 36908d1e: "붙잡는게 어떤 식으루요??"에 "상대가 대답하고 싶었을까요?"로 되물어 배우가 같은 걸 다시 물었다.</li>
+     *   <li>SOMA-855 실험 쪽({@code alreadyOn}): 배우가 이미 그렇게 했다고 하면 의도를 다시 묻지 않고 한 일을 묻고, 그다음 다른 행동으로
+     *       정리한다({@link #routeAlready}).</li>
+     * </ul>
+     *
+     * @param maxQuestions 맞춤 코칭의 정리 전 질문 수 상한(SOMA-795). 없으면 {@code null}
+     */
+    public static String doing(Classified c, Before b, LoopHistory history, int coachTurns, Integer maxQuestions, boolean evidence,
+            boolean alreadyOn) {
+        String doing = route(c, b, stayed(history, coachTurns), maxQuestions, questionsAsked(history, coachTurns));
+        if (evidence && c.kind() == Kind.METHOD && GAP.equals(doing)) doing = ANSWER;
+        if (alreadyOn) doing = routeAlready(c, b, doing, askedDone(history, coachTurns), lastWasDone(history, coachTurns));
+        return doing;
     }
 
     /**
@@ -445,22 +458,20 @@ final class PracticeLoopRouter {
     }
 
     /** 바로 앞 상태 칸에 이미 한 것이 남았는지. */
-    static boolean lastWasDone(JsonNode loop, int coachTurns) {
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
-        if (statuses == null || !statuses.isArray() || coachTurns <= 0) return false;
-        return !statusField(LenientJson.asText(statuses.path(coachTurns - 1), ""), DONE_FIELD).isBlank();
+    static boolean lastWasDone(LoopHistory history, int coachTurns) {
+        if (coachTurns <= 0) return false;
+        return !statusField(history.status(coachTurns - 1), DONE_FIELD).isBlank();
     }
 
     /** 배우가 이미 했다고 한 제안을 남기는 상태 칸(SOMA-855). 이 대화가 끝날 때까지 다시 제안하지 않는다. */
-    static final String DONE_FIELD = "이미 한 것";
+    public static final String DONE_FIELD = "이미 한 것";
 
     /**
      * 배우가 "이미 그렇게 했다"고 한 바로 앞 제안. 직전 상태의 다음 테이크가 있으면 그것, 없으면 직전 코치 말이다(80자까지).
      */
-    static String lastProposal(JsonNode loop, int coachTurns, String lastCoachText) {
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
-        if (statuses != null && statuses.isArray() && coachTurns > 0) {
-            String take = statusField(LenientJson.asText(statuses.path(coachTurns - 1), ""), "다음 테이크");
+    public static String lastProposal(LoopHistory history, int coachTurns, String lastCoachText) {
+        if (coachTurns > 0) {
+            String take = statusField(history.status(coachTurns - 1), "다음 테이크");
             if (!take.isBlank() && !take.startsWith("없음")) return clip(take);
         }
         return clip(lastCoachText == null ? "" : lastCoachText);
@@ -472,11 +483,10 @@ final class PracticeLoopRouter {
     }
 
     /** 이 대화에서 배우가 이미 했다고 한 제안들(앞 상태 칸의 {@link #DONE_FIELD}). */
-    static List<String> doneProposals(JsonNode loop, int coachTurns) {
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
+    public static List<String> doneProposals(LoopHistory history, int coachTurns) {
         var done = new LinkedHashSet<String>();
         for (int i = 0; i < coachTurns; i++) {
-            String status = statuses == null || !statuses.isArray() ? "" : LenientJson.asText(statuses.path(i), "");
+            String status = history.status(i);
             String value = statusField(status, DONE_FIELD);
             if (!value.isBlank()) done.add(value.strip());
         }
@@ -484,7 +494,7 @@ final class PracticeLoopRouter {
     }
 
     /** 재료에 "배우가 이미 했다고 한 것" 줄을 더한다. 없으면 그대로. */
-    static List<String> withDone(List<String> materials, List<String> earlier, String now) {
+    public static List<String> withDone(List<String> materials, List<String> earlier, String now) {
         var done = new LinkedHashSet<>(earlier);
         if (now != null && !now.isBlank()) done.add(now.strip());
         if (done.isEmpty()) return materials;
@@ -494,22 +504,20 @@ final class PracticeLoopRouter {
     }
 
     /** 이 대화에서 한 일 묻기를 한 적이 있는지(SOMA-855). */
-    static boolean askedDone(JsonNode loop, int coachTurns) {
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
+    static boolean askedDone(LoopHistory history, int coachTurns) {
         for (int i = 0; i < coachTurns; i++) {
-            String status = statuses == null || !statuses.isArray() ? "" : LenientJson.asText(statuses.path(i), "");
+            String status = history.status(i);
             if (ASK_DONE.equals(action(status))) return true;
         }
         return false;
     }
 
     /** 지금까지 코치가 물은 수. 첫 응답(첫 질문)과 그 뒤 묻는 할 일({@link #ASKING})을 센다. */
-    static int questionsAsked(JsonNode loop, int coachTurns) {
+    static int questionsAsked(LoopHistory history, int coachTurns) {
         if (coachTurns <= 0) return 0;
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
         int asked = 1;
         for (int i = 1; i < coachTurns; i++) {
-            String status = statuses == null || !statuses.isArray() ? "" : LenientJson.asText(statuses.path(i), "");
+            String status = history.status(i);
             if (ASKING.contains(action(status))) asked++;
         }
         return asked;
@@ -524,7 +532,7 @@ final class PracticeLoopRouter {
      * <p>{@code stayed} 는 이 단계에서 이미 머문 횟수다. 같은 단계에서 같은 방식으로 다시 묻지 않게, 횟수에 따라 묻는 법을
      * 바꾼다: 엇나감은 바꿔 묻기 → 쉽게 묻기(코치 짐작 하나) → 코치가 답을 제안, 모름·짧은 답은 쉽게 묻기 → 코치가 답을 제안.
      */
-    static String route(Classified c, Before b, int stayed) {
+    public static String route(Classified c, Before b, int stayed) {
         Kind kind = c.kind();
         if (kind == Kind.STOP) return END;
         // 상한을 채우는 응답. 무료 상한(SOMA-1131)이면 코치 AI가 받아 주고 다음 연습 때 볼 한 가지로 정리하며 닫는다.
@@ -596,7 +604,7 @@ final class PracticeLoopRouter {
     }
 
     /** 이번 응답 뒤의 단계. 단계 질문을 했으면 그 단계로, 아니면 그대로. */
-    static int stageAfter(String doing, Before b) {
+    public static int stageAfter(String doing, Before b) {
         return switch (doing) {
             case WANT -> Math.max(b.stage(), 2);
             case GAP -> Math.max(b.stage(), 3);
@@ -607,7 +615,7 @@ final class PracticeLoopRouter {
     }
 
     /** 쉽게 묻기에서 이번에 알아낼 것. 다음 단계의 목표다. */
-    static String easyGoal(Before b) {
+    public static String easyGoal(Before b) {
         // 짧게만 답한 그 단계 질문을 쉽게 다시 묻는다.
         return switch (Math.max(2, Math.min(4, b.stage()))) {
             case 2 -> "그 버릇이 나온 대사에서 인물이 상대에게서 무엇을 얻고 싶었는지";
@@ -617,7 +625,7 @@ final class PracticeLoopRouter {
     }
 
     /** 단계 이름과 이번 목표. [이번 응답]의 "지금 단계"에 실린다. */
-    static String stageLine(String doing, Before b) {
+    public static String stageLine(String doing, Before b) {
         int target = switch (doing) {
             case WANT -> 2;
             case GAP -> 3;
@@ -640,23 +648,22 @@ final class PracticeLoopRouter {
     static final java.util.Map<Integer, String> ANSWER_FIELDS = java.util.Map.of(2, "첫 답", 3, "알아챈 것", 4, "찾은 대안");
 
     /** 이번 배우 말이 직전 단계 질문의 답이면 그 칸 이름. 짧은 답·물음·정정·반박·그만은 답으로 치지 않는다. */
-    static String answerField(Kind kind, Before b) {
+    public static String answerField(Kind kind, Before b) {
         boolean answered = kind == Kind.ANSWER || kind == Kind.CHOICE || kind == Kind.INSIGHT || kind == Kind.SELF_LINE;
         return answered ? ANSWER_FIELDS.get(b.stage()) : null;
     }
 
     /** 4단계 답은 행동을 정했을 때만 "찾은 대안"으로 남긴다 — 고민·질문을 대안으로 저장하면 정리가 근거 없이 "맞아요"를 붙인다. */
-    static String answerField(Classified c, Before b) {
+    public static String answerField(Classified c, Before b) {
         if (b.stage() >= 4 && !c.decided()) return null;
         return answerField(c.kind(), b);
     }
 
     /** 지금까지 저장된 단계 답(가장 최근 것). */
-    static java.util.Map<String, String> answers(JsonNode loop, int coachTurns) {
+    public static java.util.Map<String, String> answers(LoopHistory history, int coachTurns) {
         var found = new java.util.LinkedHashMap<String, String>();
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
         for (int i = 0; i < coachTurns; i++) {
-            String status = statuses == null || !statuses.isArray() ? "" : LenientJson.asText(statuses.path(i), "");
+            String status = history.status(i);
             for (String field : ANSWER_FIELDS.values()) {
                 String value = statusField(status, field);
                 if (!value.isEmpty()) found.put(field, value);
@@ -671,11 +678,10 @@ final class PracticeLoopRouter {
     static final String LINE_FIX_FIELD = "대사 정정";
 
     /** 지금까지 배우가 가장 나중에 말한 바람. 없으면 빈 문자열. */
-    static String latestWant(JsonNode loop, int coachTurns) {
+    public static String latestWant(LoopHistory history, int coachTurns) {
         String found = "";
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
         for (int i = 0; i < coachTurns; i++) {
-            String status = statuses == null || !statuses.isArray() ? "" : LenientJson.asText(statuses.path(i), "");
+            String status = history.status(i);
             String value = statusField(status, WANT_FIELD);
             if (!value.isEmpty()) found = value;
         }
@@ -683,17 +689,21 @@ final class PracticeLoopRouter {
     }
 
     /** 배우가 이 대화에서 코치가 짚은 대사를 바로잡은 적이 있는지. */
-    static boolean lineFixed(JsonNode loop, int coachTurns) {
-        JsonNode statuses = loop == null ? null : loop.path("statuses");
+    public static boolean lineFixed(LoopHistory history, int coachTurns) {
         for (int i = 0; i < coachTurns; i++) {
-            String status = statuses == null || !statuses.isArray() ? "" : LenientJson.asText(statuses.path(i), "");
+            String status = history.status(i);
             if (statusField(status, LINE_FIX_FIELD).startsWith("예")) return true;
         }
         return false;
     }
 
+    /** 이번 할 일 뒤 다음 배우 말에서 닫는가. 한 일 묻기(SOMA-855)는 그 답을 들어야 하므로 닫지 않는다. */
+    public static boolean closesNext(Classified c, Before b, String doing) {
+        return closesNext(c, b) && !ASK_DONE.equals(doing);
+    }
+
     /** 정리한 뒤 배우가 물었으면 이번엔 답하고, 다음 배우 말에서 닫는다. 그 말에서 또 물었으면 또 답하고 그다음에 닫는다. */
-    static boolean closesNext(Classified c, Before b) {
+    public static boolean closesNext(Classified c, Before b) {
         if (c.kind() == Kind.STOP) return false;
         // 무료 상한 마지막 응답(SOMA-1131)이 이미 정리한 대화면 정리 뒤 마지막 말과 같다 — 같은 지시(질문 없음, 앞선 제안 되풀이 없음)를 붙인다.
         if (b.budget().filledBy(b.reply())) return b.freeLast() && b.wrapped();
@@ -727,7 +737,7 @@ final class PracticeLoopRouter {
     // 배우가 직접 쓴 말처럼 분류 AI가 판단한다(예시 요청은 물음, 나중에 연습은 방법 요청).
 
     /** 이번 응답 뒤의 피할 것. 정정·반박이면 지금 버릇을 더한다. */
-    static List<String> avoidAfter(Before b, Kind kind, String habit) {
+    public static List<String> avoidAfter(Before b, Kind kind, String habit) {
         var avoid = new LinkedHashSet<>(b.avoid());
         if ((kind == Kind.CORRECTION || kind == Kind.PUSHBACK) && habit != null && !habit.isBlank()) avoid.add(habit.strip());
         return List.copyOf(avoid);
@@ -741,7 +751,7 @@ final class PracticeLoopRouter {
      * @param stage 지금 단계 줄({@link #stageLine}). 없으면 싣지 않는다
      * @param materials 이번 응답의 재료 줄(처음 짚은 버릇, 버릇이 가리는 것, 배우가 단계마다 한 말, 방금 한 말)
      */
-    static String instruction(java.util.Locale language, String doing, List<String> avoid, String observed,
+    public static String instruction(java.util.Locale language, String doing, List<String> avoid, String observed,
             String dialogue, String task, String stage, List<String> materials) {
         boolean korean = language == null || "ko".equals(language.getLanguage());
         var lines = new ArrayList<String>();
@@ -767,7 +777,7 @@ final class PracticeLoopRouter {
      * 이번 응답의 상태 칸. 모델이 쓰던 것과 같은 칸 이름이다 — 노트·기억이 그대로 읽는다.
      * {@code 분류:} 줄은 이 분류를 누가 했는지(code/model/fallback) 남긴다.
      */
-    static String status(String observed, String dialogue, Classified classified, Before b, String doing,
+    public static String status(String observed, String dialogue, Classified classified, Before b, String doing,
             String goal, List<String> avoid, String nextTake, boolean closeNext, String actorText) {
         Tally after = b.tally().after(doing);
         var lines = new ArrayList<String>();

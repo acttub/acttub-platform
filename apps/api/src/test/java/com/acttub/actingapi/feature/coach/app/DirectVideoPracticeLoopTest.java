@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.coach.domain.CoachTurnSnapshot;
+import com.acttub.actingapi.feature.coach.domain.LoopHistory;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import tools.jackson.databind.JsonNode;
@@ -16,6 +17,8 @@ import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
+import com.acttub.actingapi.feature.coach.domain.PurposeRouter;
 
 /** 연습 루프의 글 다듬기·언어 판단·숨은 상태 칸·노트 재료. */
 class DirectVideoPracticeLoopTest {
@@ -304,11 +307,11 @@ class DirectVideoPracticeLoopTest {
                 "목적: stuck\n배우의 말: 답\n단계: wrap\n할 일: 정리하기\n다음 테이크: 뜸을 들이며 분위기를 띄우기");
         ObjectNode answers = state.putObject(PurposeLoop.STATE_KEY).putObject("answers");
         answers.put("reason", "끝에서 힘이 빠져요");
-        answers.put("line", PurposeLoop.DONT_KNOW);
+        answers.put("line", PurposeRouter.DONT_KNOW);
         answers.put("method", "몰라요");
         answers.put("wrap", "다음엔 뭐 해요?");
         CoachSessionSnapshot session = session(state, "", "그 외", "그 외", "",
-                "어떻게 막혔어요?", "끝에서 힘이 빠져요", "어느 대사요?", PurposeLoop.DONT_KNOW, "방법은요?", "몰라요", "정리");
+                "어떻게 막혔어요?", "끝에서 힘이 빠져요", "어느 대사요?", PurposeRouter.DONT_KNOW, "방법은요?", "몰라요", "정리");
         var quotes = DirectVideoPracticeLoop.note(session, 4).summaryQuotes();
         assertThat(quotes).hasSize(1);
         assertThat(LenientJson.asText(quotes.get(0).path("quote"))).isEqualTo("끝에서 힘이 빠져요");
@@ -321,5 +324,21 @@ class DirectVideoPracticeLoopTest {
         ObjectNode state = state(stuckDesign, "", "목적: stuck\n배우의 말: 답\n단계: wrap\n할 일: 정리하기\n다음 테이크: 뜸 들이기");
         state.putObject(PurposeLoop.STATE_KEY).put("purpose", "stuck");
         assertThat(DirectVideoPracticeLoop.note(session(state, "", "그 외", "그 외", "", "첫 말", "톤"), 2).summaryQuotes()).isEmpty();
+    }
+
+    @Test void theLoopHistoryIsReadOnceFromTheStateWithBlanksForMissingOrNonTextStatuses() throws Exception {
+        assertThat(DirectVideoPracticeLoop.history(null)).isEqualTo(LoopHistory.EMPTY);
+        var missing = DirectVideoPracticeLoop.history(StructuredJson.MAPPER.createObjectNode().path(DirectVideoPracticeLoop.STATE_KEY));
+        assertThat(missing.statuses()).isEmpty();
+        assertThat(missing.resumedAt()).isEqualTo(-1);
+        assertThat(DirectVideoPracticeLoop.history(StructuredJson.MAPPER.readTree("{\"statuses\":\"할 일: 찾기\"}")).statuses())
+                .as("배열이 아니면 상태 칸이 없다").isEmpty();
+        var loop = StructuredJson.MAPPER.readTree("{\"statuses\":[\"\",\"할 일: 찾기\",{\"할 일\":\"정리하기\"}],\"resumed_at\":\"2\"}");
+        var history = DirectVideoPracticeLoop.history(loop);
+        assertThat(history.statuses()).containsExactly("", "할 일: 찾기", "");
+        assertThat(history.status(1)).isEqualTo("할 일: 찾기");
+        assertThat(history.status(3)).as("없는 차례는 빈 칸").isEmpty();
+        assertThat(history.status(-1)).isEmpty();
+        assertThat(history.resumedAt()).isEqualTo(2);
     }
 }

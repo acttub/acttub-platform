@@ -6,13 +6,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.LoopHistory;
 import com.acttub.actingapi.feature.coach.domain.CoachTurnSnapshot;
+import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /**
  * 연습 루프 프롬프트({@code practice-loop.txt})의 숨은 칸을 다룬다.
@@ -23,6 +26,24 @@ import com.acttub.actingapi.platform.json.LenientJson;
  */
 final class DirectVideoPracticeLoop {
     static final String STATE_KEY = "practice_loop";
+
+    /** 연습 루프 상태 칸({@link #STATE_KEY} 아래)을 한 번 읽는다. 상태가 없으면 빈 흐름이다. */
+    static LoopHistory history(JsonNode loop) {
+        if (loop == null) return LoopHistory.EMPTY;
+        JsonNode statuses = loop.path("statuses");
+        var read = new ArrayList<String>();
+        if (statuses.isArray()) for (JsonNode status : statuses) read.add(LenientJson.asText(status, ""));
+        return new LoopHistory(read, LenientJson.asInt(loop.path(PracticeLoopRouter.RESUMED_AT), -1));
+    }
+
+    /** 분류 호출의 응답 {@code {"signals":[...]}}을 읽어 종류로 바꾼다({@link PracticeLoopRouter#classify}). 형식이 틀리면 예외. */
+    static PracticeLoopRouter.Classified classified(String output) {
+        var root = StructuredJson.parse(output);
+        if (!root.isObject() || !root.path("signals").isArray()) throw new IllegalArgumentException("invalid practice loop classification");
+        var signals = new ArrayList<String>();
+        for (JsonNode value : root.path("signals")) signals.add(value.isString() ? LenientJson.asText(value) : "");
+        return PracticeLoopRouter.classify(signals);
+    }
 
     private DirectVideoPracticeLoop() { }
 

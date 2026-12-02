@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 class DirectVideoCoachTest {
     final DirectVideoModel model = mock(DirectVideoModel.class);
@@ -930,7 +931,7 @@ class DirectVideoCoachTest {
         assertThat(DirectVideoPracticeLoop.closingNextTake(answered.session().coachingState().path("practice_loop").path("statuses")))
                 .isEqualTo("고집대로 밀어붙이며 따져 봐도 좋아요");
         assertThat(answered.session().coachingState().path("practice_loop").path("statuses").toString()).contains("다음에 닫기: 예");
-        var next = PracticeLoopRouter.before(answered.session().coachingState().path("practice_loop"), 3);
+        var next = PracticeLoopRouter.before(DirectVideoPracticeLoop.history(answered.session().coachingState().path("practice_loop")), 3);
         assertThat(PracticeLoopRouterTest.route(PracticeLoopRouter.Kind.ANSWER, next)).as("다음 말에서 닫는다").isEqualTo(PracticeLoopRouter.END);
         assertThat(ConversationService.displayLimit(answered.session(), 3)).isEqualTo(4);
     }

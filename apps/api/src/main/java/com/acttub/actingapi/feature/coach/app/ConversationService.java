@@ -22,6 +22,7 @@ import com.acttub.actingapi.platform.web.Hashing;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /**
  * 0.1.0 회차의 코치 대화 (practice.coach, practice.note).

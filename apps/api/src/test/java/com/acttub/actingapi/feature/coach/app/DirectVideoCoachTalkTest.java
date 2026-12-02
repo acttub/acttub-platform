@@ -21,6 +21,7 @@ import com.acttub.actingapi.support.RecordingFailureReporter;
 import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import com.acttub.actingapi.feature.coach.domain.PurposeRouter;
 
 /** 영상 없이 말로 하는 코칭(SOMA-745)이 실제 턴에서 타는 길: 영상 없이 모델 부르기, 목적별 첫 질문, 단계, 지어낸 대사 떼기. */
 class DirectVideoCoachTalkTest {
@@ -56,7 +57,7 @@ class DirectVideoCoachTalkTest {
     static CoachSessionSnapshot fresh(String purpose) {
         return new CoachSessionSnapshot(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 StructuredJson.MAPPER.createObjectNode(), "", "", "", 0, "그 외", "그 외", null, "open", "", List.of(),
-                PriorContext.EMPTY, "legacy", 0, null, null, PurposeLoop.TALK_PREFIX + purpose).withCoachingState("three_layers_v1", 0, null, "open", "");
+                PriorContext.EMPTY, "legacy", 0, null, null, PurposeRouter.TALK_PREFIX + purpose).withCoachingState("three_layers_v1", 0, null, "open", "");
     }
 
     @SuppressWarnings("unchecked")
@@ -78,7 +79,7 @@ class DirectVideoCoachTalkTest {
         assertThat(history.getValue()).as("모델은 빈 대화를 받지 않는다 — 시작 한 줄이 맨 앞에 있다").hasSize(1);
         assertThat(history.getValue().getFirst().role()).isEqualTo("user");
         assertThat(history.getValue().getFirst().text()).contains("영상 없이", "고민 상담");
-        var view = PurposeLoop.view(PurposeLoop.TALK_PREFIX + "concern", result.session().coachingState());
+        var view = PurposeLoop.view(PurposeRouter.TALK_PREFIX + "concern", result.session().coachingState());
         assertThat(view.purpose()).isEqualTo("concern");
         assertThat(view.step()).isEqualTo("concern");
         assertThat(view.choices()).extracting(PurposeView.Choice::label)
@@ -110,7 +111,7 @@ class DirectVideoCoachTalkTest {
         verify(model, org.mockito.Mockito.times(2)).reply(isNull(), anyList(), prompts.capture());
         assertThat(prompts.getValue()).contains("[영상 없이 말로 하는 코칭]", "[고민 상담의 길 · 영상 없이]",
                 "할 일: 무엇이 필요한지 묻기", "배우가 「어떤 고민인지」 질문에 한 답: 오디션만 가면 너무 긴장해요");
-        assertThat(PurposeLoop.view(PurposeLoop.TALK_PREFIX + "concern", result.session().coachingState()).step()).isEqualTo("need");
+        assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "concern", result.session().coachingState()).step()).isEqualTo("need");
         verifyNoInteractions(videos, storage);
     }
 

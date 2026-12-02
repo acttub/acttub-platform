@@ -8,6 +8,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /** Only tasks selected by application routing are sent to the coach. */
 final class DirectVideoPrompts {

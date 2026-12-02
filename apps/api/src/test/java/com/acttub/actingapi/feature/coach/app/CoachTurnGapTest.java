@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.PurposeRouter;
 
 /**
  * 코칭 한 차례에서 지금 동작을 잡는 시험이 없던 곳(SOMA-1092 16번 조사의 「빈 곳」, SOMA-1133 묶음). 코드를 나누기 전에 지금 동작을 적어 둔다.
@@ -22,7 +23,7 @@ class CoachTurnGapTest {
         rig.model.says(CoachTurnGoldenTest.TALK_OPENING,
                 "\"사랑해\"라고 해 봐요. 그러면 훨씬 잘 느껴질 거예요. 어떤 방법이 좋을까요?\n<보기>\n- 끝을 짧게 끊기\n</보기>");
         rig.model.classifies(CoachTurnGoldenTest.signals("answered"));
-        var opened = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeLoop.TALK_PREFIX + "stuck"), null).session();
+        var opened = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "stuck"), null).session();
         var result = rig.turn(opened, "감정이 안 따라와요");
         rig.close();
         assertThat(result.reply().message()).isEqualTo("어떤 방법이 좋을까요?");
@@ -67,16 +68,16 @@ class CoachTurnGapTest {
 
     @Test void aResumedPurposeConversationCountsRepliesFromTheResume() {
         var answered = PurposeLoopTest.ANSWERED;
-        var purpose = PurposeLoop.Purpose.STUCK;
+        var purpose = PurposeRouter.Purpose.STUCK;
         // 다시 열지 않은 대화: 코치 응답 8개 뒤의 답은 상한을 채우는 정리다.
-        var closedAtCap = PurposeLoop.decide(purpose, PurposeLoopTest.state("{\"step\":0}"), "막혔어요", null, answered, 8);
+        var closedAtCap = PurposeRouter.decide(purpose, PurposeLoop.history(PurposeLoopTest.state("{\"step\":0}")), "막혔어요", null, answered, 8);
         assertThat(closedAtCap.doing()).isEqualTo("wrap");
         // 응답 8개에서 다시 열었으면 그때부터 센다 — 다음 단계로 간다.
-        var resumed = PurposeLoop.decide(purpose, PurposeLoopTest.state("{\"step\":0,\"resumed_at\":8}"), "막혔어요", null, answered, 8);
+        var resumed = PurposeRouter.decide(purpose, PurposeLoop.history(PurposeLoopTest.state("{\"step\":0,\"resumed_at\":8}")), "막혔어요", null, answered, 8);
         assertThat(resumed.doing()).isEqualTo("line");
         assertThat(resumed.step()).isEqualTo("line");
         // 다시 연 뒤에도 응답이 8개 더 쌓이면 정리다.
-        var resumedCap = PurposeLoop.decide(purpose, PurposeLoopTest.state("{\"step\":0,\"resumed_at\":1}"), "막혔어요", null, answered, 9);
+        var resumedCap = PurposeRouter.decide(purpose, PurposeLoop.history(PurposeLoopTest.state("{\"step\":0,\"resumed_at\":1}")), "막혔어요", null, answered, 9);
         assertThat(resumedCap.doing()).isEqualTo("wrap");
         assertThat(PurposeLoop.resumedAt(PurposeLoopTest.state("{\"resumed_at\":3}").path(PurposeLoop.STATE_KEY))).isEqualTo(3);
         assertThat(PurposeLoop.resumedAt(PurposeLoopTest.state("{}").path(PurposeLoop.STATE_KEY))).isEqualTo(-1);

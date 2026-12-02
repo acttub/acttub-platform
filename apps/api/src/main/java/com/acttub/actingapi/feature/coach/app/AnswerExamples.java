@@ -6,6 +6,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.PurposeRouter;
 
 /**
  * 목적 없이 시작한 질문 대화(연습 루프)의 예시 답. 코치가 질문으로 끝나는 말을 하면 그 아래에 배우가 누를 수 있는 답 1~2개를
@@ -72,7 +73,7 @@ public final class AnswerExamples {
 
     /** 저장된 상태에서 지금 보일 예시 답. 목적별 코칭이거나 없으면 빈 목록이다. */
     public static List<String> from(String sessionPurpose, JsonNode state) {
-        if (PurposeLoop.Purpose.of(sessionPurpose) != null || state == null) return List.of();
+        if (PurposeRouter.Purpose.of(sessionPurpose) != null || state == null) return List.of();
         var labels = new ArrayList<String>();
         for (JsonNode item : state.path(STATE_KEY)) {
             String label = LenientJson.asText(item, "").strip();
