@@ -24,6 +24,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -79,7 +80,6 @@ class SpecValueTest {
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. 파일 경로는 저장소 루트에서 센다. */
     private static final Path ROOT = Path.of("../..");
 
-    private static final Path JAVA_ROOT = Path.of("src/main/java");
 
     private static final Path RESOURCES = Path.of("src/main/resources");
 
@@ -635,12 +635,12 @@ class SpecValueTest {
     }
 
     /**
-     * 설정 키의 기본값({@code ${KEY:기본값}}). {@code src/main/java} 와 {@code application*.yml} 에서 찾고, 쓰는 곳마다 기본값이
+     * 설정 키의 기본값({@code ${KEY:기본값}}). main 자바 소스와 {@code application*.yml} 에서 찾고, 쓰는 곳마다 기본값이
      * 같아야 한다.
      */
     private static String property(String key) {
         Set<String> defaults = new TreeSet<>();
-        try (Stream<Path> files = Stream.concat(Files.walk(JAVA_ROOT), Files.list(RESOURCES))) {
+        try (Stream<Path> files = Stream.concat(MainSources.javaFiles().values().stream(), Files.list(RESOURCES))) {
             for (Path file : files.filter(path -> path.toString().endsWith(".java")
                     || path.getFileName().toString().matches("application.*\\.ya?ml")).toList()) {
                 Matcher matcher = PLACEHOLDER.matcher(Files.readString(file, StandardCharsets.UTF_8));

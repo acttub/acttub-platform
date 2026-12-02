@@ -14,8 +14,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,7 +30,6 @@ class ScheduledSwitchDocTest {
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */
     private static final Path DOC = Path.of("../../docs/deploy/DEPLOY-HOME.md");
 
-    private static final Path JAVA_ROOT = Path.of("src/main/java/com/acttub/actingapi");
 
     private static final Path EXCEPTIONS = Path.of("src/test/resources/scheduled-switch-exceptions.txt");
 
@@ -106,23 +105,21 @@ class ScheduledSwitchDocTest {
     /** 단순 클래스 이름 → {@code @ConditionalOnProperty} 이름. 주석의 {@code @Scheduled} 는 세지 않는다. */
     private static Map<String, Set<String>> scheduledClasses() throws IOException {
         Map<String, Set<String>> classes = new TreeMap<>();
-        try (Stream<Path> files = Files.walk(JAVA_ROOT)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
-                String source = Files.readString(file, StandardCharsets.UTF_8);
-                if (!SCHEDULED.matcher(source).find()) {
-                    continue;
-                }
-                Set<String> switches = new TreeSet<>();
-                Matcher condition = CONDITION.matcher(source);
-                while (condition.find()) {
-                    Matcher name = NAME.matcher(condition.group(1));
-                    while (name.find()) {
-                        switches.add(name.group(1));
-                    }
-                }
-                String fileName = file.getFileName().toString();
-                classes.put(fileName.substring(0, fileName.length() - ".java".length()), switches);
+        for (Path file : MainSources.appFiles().values()) {
+            String source = Files.readString(file, StandardCharsets.UTF_8);
+            if (!SCHEDULED.matcher(source).find()) {
+                continue;
             }
+            Set<String> switches = new TreeSet<>();
+            Matcher condition = CONDITION.matcher(source);
+            while (condition.find()) {
+                Matcher name = NAME.matcher(condition.group(1));
+                while (name.find()) {
+                    switches.add(name.group(1));
+                }
+            }
+            String fileName = file.getFileName().toString();
+            classes.put(fileName.substring(0, fileName.length() - ".java".length()), switches);
         }
         return classes;
     }

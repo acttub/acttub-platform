@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -57,7 +58,6 @@ class TableOwnerTest {
 
     private static final Path READ_ONLY = Path.of("src/test/resources/table-owner-read-only.txt");
 
-    private static final Path JAVA_ROOT = Path.of("src/main/java/com/acttub/actingapi");
 
     private static final Path RESOURCES = Path.of("src/main/resources");
 
@@ -99,7 +99,7 @@ class TableOwnerTest {
                 .as("docs/ARCHITECTURE.md 「테이블 주인」의 테이블 = DB 의 테이블(baseline-schema-fingerprint.txt)")
                 .isEqualTo(tables());
         for (String owner : new TreeSet<>(owners.values())) {
-            assertThat(JAVA_ROOT.resolve(owner)).as("주인 %s 패키지가 있다", owner).isDirectory();
+            assertThat(MainSources.hasPackage(owner)).as("주인 %s 패키지가 있다", owner).isTrue();
         }
     }
 
@@ -271,17 +271,15 @@ class TableOwnerTest {
     /** 파일 → 그 파일이 건드리는 테이블. 파일은 {@code src/main/java/com/acttub/actingapi} 또는 {@code src/main} 아래 경로다. */
     private static Map<String, Touched> references() throws IOException {
         Set<String> tables = tables();
-        Map<Path, String> code = new TreeMap<>();
-        try (Stream<Path> files = Files.walk(JAVA_ROOT)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
-                code.put(file, Files.readString(file, StandardCharsets.UTF_8));
-            }
+        Map<String, String> code = new TreeMap<>();
+        for (Map.Entry<String, Path> file : MainSources.appFiles().entrySet()) {
+            code.put(file.getKey(), Files.readString(file.getValue(), StandardCharsets.UTF_8));
         }
         Map<String, String> entities = new TreeMap<>();
         code.forEach((file, text) -> {
             Matcher table = TABLE_ANNOTATION.matcher(text);
             if (text.contains("@Entity") && table.find()) {
-                entities.put(file.getFileName().toString().replace(".java", ""), table.group(1));
+                entities.put(Path.of(file).getFileName().toString().replace(".java", ""), table.group(1));
             }
         });
 
@@ -305,7 +303,7 @@ class TableOwnerTest {
                 }
             }
             if (!found.isEmpty()) {
-                references.put(JAVA_ROOT.relativize(file).toString(), new Touched(found, written));
+                references.put(file, new Touched(found, written));
             }
         });
         try (Stream<Path> files = Files.walk(RESOURCES)) {
@@ -345,7 +343,7 @@ class TableOwnerTest {
     private static String moduleOf(String file) {
         String[] parts = file.split("/");
         String module = parts[0].equals("resources") ? "feature/" + parts[1] : parts[0] + "/" + parts[1];
-        assertThat(JAVA_ROOT.resolve(module)).as("%s 의 기능 %s 패키지가 있다", file, module).isDirectory();
+        assertThat(MainSources.hasPackage(module)).as("%s 의 기능 %s 패키지가 있다", file, module).isTrue();
         return module;
     }
 
