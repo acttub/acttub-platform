@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import tools.jackson.databind.node.ObjectNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 /** 원본의 오디오 부재는 모델 판단으로 뒤집지 않는다. 잘못된 대사는 저장 전에 거절한다. */
 final class DirectVideoDialogueEvidence {
@@ -30,7 +31,7 @@ final class DirectVideoDialogueEvidence {
 
     static void requireGrounded(DirectVideoModel.Video video, String reply, String actorWrittenText) {
         if (video == null || !Boolean.FALSE.equals(video.hasAudioTrack())) return;
-        var parsed = DirectVideoPracticeLoop.parse(reply);
+        var parsed = CoachReplyText.parse(reply);
         for (String hidden : new String[] {parsed.design(), parsed.status()}) {
             String source = normalized(field(hidden, "관찰 근거"));
             if (source.startsWith("음성만") || source.startsWith("화면·음성")) {
@@ -50,7 +51,7 @@ final class DirectVideoDialogueEvidence {
         requireGroundedQuotes(parsed.design(), actorWrittenText, true);
         requireGroundedQuotes(parsed.status(), actorWrittenText, true);
         // 목적별 코칭의 버튼·카드도 배우 화면에 나간다(SOMA-719).
-        var purposeBlocks = DirectVideoPracticeLoop.PURPOSE_BLOCK.matcher(reply == null ? "" : reply);
+        var purposeBlocks = CoachReplyText.PURPOSE_BLOCK.matcher(reply == null ? "" : reply);
         while (purposeBlocks.find()) requireGroundedQuotes(purposeBlocks.group(), actorWrittenText, true);
     }
 

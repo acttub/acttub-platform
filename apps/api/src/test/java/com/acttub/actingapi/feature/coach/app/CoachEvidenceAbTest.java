@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /** 근거·방법 비교(SOMA-955): 계정 배정, 상태 저장, 실험 쪽 파일 고르기. */
 class CoachEvidenceAbTest {

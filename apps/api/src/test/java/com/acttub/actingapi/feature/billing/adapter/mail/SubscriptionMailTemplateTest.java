@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 
 import com.acttub.actingapi.feature.billing.app.BillingMailer.PaidMail;
-import com.acttub.actingapi.feature.billing.app.BillingRules.Plan;
+import com.acttub.actingapi.feature.billing.domain.BillingRules.Plan;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

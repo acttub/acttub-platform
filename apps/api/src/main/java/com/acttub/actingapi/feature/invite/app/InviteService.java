@@ -14,6 +14,7 @@ import com.acttub.actingapi.feature.coach.app.ConversationClosedListener;
 import com.acttub.actingapi.feature.invite.app.InviteRepository.Practice;
 import com.acttub.actingapi.feature.invite.app.InviteRepository.Reward;
 import com.acttub.actingapi.feature.invite.app.InviteRepository.State;
+import com.acttub.actingapi.feature.push.app.InviteRewardListener;
 import com.acttub.actingapi.feature.reading.app.ReadingCompletionListener;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;

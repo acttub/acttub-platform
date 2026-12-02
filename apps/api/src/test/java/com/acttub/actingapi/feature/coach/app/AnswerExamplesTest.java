@@ -8,6 +8,7 @@ import java.util.List;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 /** 질문 대화의 예시 답: 숨은 <보기> 꺼내기, 질문이 아닐 때 비우기, 상태 저장·읽기, 배우에게 보일 말에서 빠지기. */
 class AnswerExamplesTest {
@@ -47,13 +48,13 @@ class AnswerExamplesTest {
 
     @Test
     void 배우에게_보일_말에서는_보기_칸이_빠진다() {
-        assertThat(DirectVideoPracticeLoop.parse(REPLY).message()).isEqualTo("상대는 어디서 어떤 얼굴로 듣고 있었어요?");
+        assertThat(CoachReplyText.parse(REPLY).message()).isEqualTo("상대는 어디서 어떤 얼굴로 듣고 있었어요?");
     }
 
     @Test
     void 첫_응답_형식에서도_보기_칸이_빠진다() {
         String opening = "<코치>\n이 장면에서 상대는 어디 있었어요?\n</코치>\n<설계>\n영상: 혼자 말함\n</설계>\n<보기>\n멀리 있었어요\n</보기>";
-        var parsed = DirectVideoPracticeLoop.parse(opening);
+        var parsed = CoachReplyText.parse(opening);
         assertThat(parsed.message()).isEqualTo("이 장면에서 상대는 어디 있었어요?");
         assertThat(AnswerExamples.forReply(opening, parsed.message())).containsExactly("멀리 있었어요");
     }

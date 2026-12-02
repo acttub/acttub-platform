@@ -6,10 +6,10 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.AccountRowLock;
+import com.acttub.actingapi.feature.profile.app.PushTokenRevocation;
 import com.acttub.actingapi.feature.push.app.AppVersion;
-import com.acttub.actingapi.feature.push.app.PushTokenRepository;
-import com.acttub.actingapi.feature.push.app.PushTokenRevocation;
 import com.acttub.actingapi.feature.push.app.PushTarget;
+import com.acttub.actingapi.feature.push.app.PushTokenRepository;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;

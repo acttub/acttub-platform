@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.challenge.app.EntryMediaPurge;
+import com.acttub.actingapi.feature.profile.app.EntryMediaPurge;
 import com.acttub.actingapi.feature.video.app.VideoObjectCleanup;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;

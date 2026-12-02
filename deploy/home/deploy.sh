@@ -16,6 +16,7 @@
 #      넣지 않는다 — 웹 이미지 이름이 api 의 설정이 되면 웹만 바뀐 배포가 api 를 다시 띄운다. 사람이 관리하는 .env 는 읽기만 한다. 어느 프로필을 띄울지(cloudflared=edge·backup·pron)도 .env 의
 #      COMPOSE_PROFILES 가 정하고 이 스크립트는 그대로 따른다.
 #   2. docker compose pull        DEPLOY_PULL_POLICY=always(기본)|missing — 로컬 태그로 스모크할 때 missing. api 이미지가 구워진 커밋을 읽는다.
+#      실패하면 DEPLOY_PULL_RETRY_SECONDS(기본 15)초 뒤 다시 받아 세 번까지 시도한다 — GHCR 의 일시적 시간 초과로 배포가 멈추지 않게.
 #   3. db 를 띄운다. api·web 은 맨손 compose up 으로 건드리지 않는다 — Compose 는 옛 컨테이너를 먼저 내리고 새 것을 띄운다.
 #   4. 설정이나 이미지 ID가 바뀐 api·web 만 새 컨테이너를 옛 것 옆에 띄우고(--scale 2 --no-recreate) healthy 를 기다린다.
 #      DEPLOY_WAIT_SECONDS(기본 180) 안에 healthy 가 아니면 실패. 크래시루프는 여기서 시간 초과로 걸린다.
@@ -45,6 +46,7 @@ BACKUP_IMAGE="${3:-${BACKUP_IMAGE:-}}"
 PRON_IMAGE="${4:-${PRON_IMAGE:-}}"
 PULL_POLICY="${DEPLOY_PULL_POLICY:-always}"
 WAIT_SECONDS="${DEPLOY_WAIT_SECONDS:-180}"
+PULL_RETRY_SECONDS="${DEPLOY_PULL_RETRY_SECONDS:-15}"
 THREE_LAYERS_ENABLED="${DEPLOY_THREE_LAYERS_ENABLED:-}"
 GUEST_DAILY_LIMIT_ENABLED="${DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED:-}"
 PRACTICE_REMINDER_ENABLED="${DEPLOY_PRACTICE_REMINDER_ENABLED:-}"
@@ -72,6 +74,7 @@ case "$THREE_LAYERS_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_THREE_LAYERS_E
 case "$PRACTICE_REMINDER_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_PRACTICE_REMINDER_ENABLED 는 true 또는 false" ;; esac
 [ -z "$CPU_SHARES" ] || [[ "$CPU_SHARES" =~ ^[1-9][0-9]{0,5}$ ]] || fail "DEPLOY_CPU_SHARES 는 양의 정수: '$CPU_SHARES'"
 [[ "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || fail "DEPLOY_WAIT_SECONDS 는 양의 초 단위 정수: '$WAIT_SECONDS'"
+[[ "$PULL_RETRY_SECONDS" =~ ^[0-9]+$ ]] || fail "DEPLOY_PULL_RETRY_SECONDS 는 0 이상의 초 단위 정수: '$PULL_RETRY_SECONDS'"
 [ -f compose.yml ] || fail "compose.yml 이 없다 — 프로젝트 디렉토리(/svc/acttub/<env>)에서 실행한다: $PWD"
 [ -f proxy/nginx.conf ] || fail "proxy/nginx.conf 가 없다 — 워크플로가 compose.yml 과 함께 보낸다: $PWD"
 [ -f .env ] || fail ".env 가 없다 — 사람이 채우는 파일이다(deploy/home/.env.example): $PWD"
@@ -230,9 +233,17 @@ RELEASE_FILE=release.env
 # always 로 당기면 상류 태그가 움직인 날 앱 배포에 그 컨테이너의 재생성이 섞인다. 없을 때는 아래 up 이 받는다(up 의 기본
 # pull 정책이 missing). 그것들을 올리는 것은 compose.yml 의 태그를 바꾸는 별개의 일이고, 그 배포는 그 컨테이너를 다시 만든다.
 phase=rolling
+# 태그가 입력 지문이라 바뀌지 않은 서비스도 always 면 GHCR 에 매니페스트를 묻는다. 그 물음 하나가 시간 초과로 실패해도
+# 배포가 멈췄다(2026-12-02 dev, web 매니페스트) — 그래서 다시 받는다.
 step "이미지 확보 (compose pull --policy $PULL_POLICY ${release_services[*]})"
-compose pull --policy "$PULL_POLICY" "${release_services[@]}" \
-  || fail "이미지를 받지 못했다 — 태그가 GHCR 에 있는지, missing 정책이면 로컬에 있는지 본다"
+pull_tries=3
+for try in $(seq 1 "$pull_tries"); do
+  compose pull --policy "$PULL_POLICY" "${release_services[@]}" && break
+  [ "$try" -lt "$pull_tries" ] \
+    || fail "이미지를 ${pull_tries}번 받지 못했다 — 태그가 GHCR 에 있는지, missing 정책이면 로컬에 있는지 본다"
+  echo "⚠ 이미지 받기 실패 — ${PULL_RETRY_SECONDS}초 뒤 다시 받는다 ($((try + 1))/${pull_tries}번째 시도)" >&2
+  sleep "$PULL_RETRY_SECONDS"
+done
 commit="$(image_commit "$API_IMAGE")" || fail "api 이미지의 설정을 읽지 못했다: $API_IMAGE"
 [[ "$commit" =~ ^[0-9a-f]{7,40}$ ]] \
   || fail "api 이미지에 구워진 커밋(RENDER_GIT_COMMIT)이 없다: '$commit' — apps/api/Dockerfile 의 GIT_COMMIT 으로 구운 이미지인지 본다"

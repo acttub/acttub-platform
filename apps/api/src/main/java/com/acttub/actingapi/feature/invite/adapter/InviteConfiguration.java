@@ -4,9 +4,9 @@ import java.time.Clock;
 import java.time.Duration;
 
 import com.acttub.actingapi.feature.invite.app.InviteRepository;
-import com.acttub.actingapi.feature.invite.app.InviteRewardListener;
 import com.acttub.actingapi.feature.invite.app.InviteService;
 import com.acttub.actingapi.feature.invite.app.InviteSettings;
+import com.acttub.actingapi.feature.push.app.InviteRewardListener;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

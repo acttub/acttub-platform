@@ -8,13 +8,6 @@ import org.junit.jupiter.api.Test;
 
 /** 2026-10-31 운영: 영어 판정 답이 글자 그대로 되풀이되고, [상대]가 화면에 보였다. */
 class EnglishCoachRepeatTest {
-    @Test void placeholdersBecomeWords() {
-        assertThat(DirectVideoPracticeLoop.withoutPlaceholders("이 장면에서 [상대]는 어디서 어떤 얼굴로 듣고 있었어요?"))
-                .isEqualTo("이 장면에서 상대는 어디서 어떤 얼굴로 듣고 있었어요?");
-        assertThat(DirectVideoPracticeLoop.withoutPlaceholders("[인물]은 [상대]한테서 뭘 얻고 싶었어요?"))
-                .isEqualTo("이 인물은 상대한테서 뭘 얻고 싶었어요?");
-        assertThat(DirectVideoPracticeLoop.withoutPlaceholders("\"[웃음]\" 뒤에요")).isEqualTo("\"[웃음]\" 뒤에요");
-    }
 
     @Test void streamingNeverShowsAHalfWrittenPlaceholder() {
         String raw = "<코치>이 장면에서 [상대]는 어디서 어떤 얼굴로 듣고 있었어요?</코치>";

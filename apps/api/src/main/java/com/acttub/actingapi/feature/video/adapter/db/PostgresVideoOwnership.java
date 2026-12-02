@@ -2,7 +2,7 @@ package com.acttub.actingapi.feature.video.adapter.db;
 
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.video.app.VideoOwnership;
+import com.acttub.actingapi.feature.transfer.app.VideoOwnership;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 

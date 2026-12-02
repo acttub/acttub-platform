@@ -214,8 +214,8 @@ function SessionRow({ card, last, onOpen, onDelete }: { card: SessionCard; last:
     >
       <Pressable style={[styles.row, !last && styles.rowDivider]} onPress={onOpen}>
         <View style={styles.rowLeft}>
-          <Text style={styles.rowOrdinal}>{t('reading.sessionOrdinal', { n: card.ordinal })}</Text>
-          <Text style={styles.rowSub}>{relativeDay(card.started_at, Date.now())}</Text>
+          <Text style={styles.rowOrdinal} numberOfLines={1}>{t('reading.sessionOrdinal', { n: card.ordinal })}</Text>
+          <Text style={styles.rowSub} numberOfLines={1}>{relativeDay(card.started_at, Date.now())}</Text>
         </View>
         <View style={styles.rowBody}>
           <Text style={styles.rowRange} numberOfLines={1}>{rangeTitle(card.range_name, t)}</Text>
@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.bg,
   },
   rowDivider: { borderBottomColor: palette.border, borderBottomWidth: 1 },
-  rowLeft: { width: 56, gap: space[1] },
+  rowLeft: { minWidth: 56, flexShrink: 0, gap: space[1] },
   rowOrdinal: { ...type.body2Bold, color: palette.text },
   rowBody: { flex: 1, gap: space[1] },
   rowRange: { ...type.body2Bold, color: palette.text },

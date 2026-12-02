@@ -4,6 +4,7 @@ import PracticePage from '@/components/practice/reading-pane';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
 import { startSceneCoaching } from '@/hooks/scene-coaching';
 import { logEvent } from '@/lib/analytics';
+import { rememberRead, resetLastReads } from '@/lib/last-reads';
 import { api } from '@/lib/api';
 import { hasSeenReadingTutorial, hasSeenSpotlight } from '@/lib/guide-state';
 import { takeRecordScript } from '@/lib/practice/record-script';
@@ -147,8 +148,8 @@ describe('다음 할 일 카드', () => {
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-read');
     expect(within(next).getByText('리딩 2번 했어요')).toBeOnTheScreen();
-    expect(within(next).getByText('이제 이 장면을 찍어 볼 차례예요')).toBeOnTheScreen();
-    expect(within(next).getByText('옥상 장면 · 민지')).toBeOnTheScreen();
+    expect(within(next).getByLabelText('이제 이 장면을 찍어 볼 차례예요')).toBeOnTheScreen();
+    expect(within(next).getByLabelText('옥상 장면 · 민지')).toBeOnTheScreen();
 
     await fireEvent.press(next);
     await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/record-video', params: { mode: 'scene', from: 'card' } }));
@@ -160,7 +161,7 @@ describe('다음 할 일 카드', () => {
     mockTakes = { s1: { takenAt: T + 1000, pendingId: 'pend1' } };
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-shot');
-    expect(within(next).getByText('찍은 영상을 코치에게 보여 줄 차례예요')).toBeOnTheScreen();
+    expect(within(next).getByLabelText('찍은 영상을 코치에게 보여 줄 차례예요')).toBeOnTheScreen();
     // 위 단계 칸은 지금 차례(③ 코칭 받기)만 칠한다(SOMA-1188 2-1).
     expect(screen.getByLabelText('3단계 코칭 받기, 영상 또는 말로')).toBeSelected();
     expect(screen.getByLabelText('2단계 촬영하기, 대본 보며 찍기')).not.toBeSelected();
@@ -177,8 +178,8 @@ describe('다음 할 일 카드', () => {
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-coached');
     // 제목은 다른 상태처럼 문장, 대본 이름과 코치 메모는 보조 줄(SOMA-1188 2-2).
-    expect(await within(next).findByText('옥상 장면 · 민지\n코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.')).toBeOnTheScreen();
-    expect(within(next).getByText('메모대로 다시 읽어 볼 차례예요')).toBeOnTheScreen();
+    expect(await within(next).findByLabelText('옥상 장면 · 민지\n코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.')).toBeOnTheScreen();
+    expect(within(next).getByLabelText('메모대로 다시 읽어 볼 차례예요')).toBeOnTheScreen();
     expect(within(next).getByText('메모대로 다시 읽기')).toBeOnTheScreen();
     expect(screen.getByTestId('practice-row-status-s1')).toHaveTextContent('코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.');
     await fireEvent.press(next);
@@ -189,7 +190,7 @@ describe('다음 할 일 카드', () => {
     mockTakes = { s1: { coachedAt: T + 2000 } };
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-coached');
-    expect(within(next).getByText('다시 읽어 볼 차례예요')).toBeOnTheScreen();
+    expect(within(next).getByLabelText('다시 읽어 볼 차례예요')).toBeOnTheScreen();
     expect(within(next).getByText('다시 읽기')).toBeOnTheScreen();
     expect(within(next).queryByText(/코치 메모/)).not.toBeOnTheScreen();
   });
@@ -200,7 +201,7 @@ describe('다음 할 일 카드', () => {
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-reading');
     expect(within(next).getByText('대사 익히는 중')).toBeOnTheScreen();
-    expect(within(next).getByText('옥상 장면 · 민지\n대사 3/9개에서 멈췄어요')).toBeOnTheScreen();
+    expect(within(next).getByLabelText('옥상 장면 · 민지\n대사 3/9개에서 멈췄어요')).toBeOnTheScreen();
     expect(within(next).getByText('이어서 읽기')).toBeOnTheScreen();
   });
 
@@ -260,4 +261,16 @@ test('최근 코칭 구역 — 내 대본 아래에 메모 카드·다른 방법
   expect(at(screen.getByText('업로드한 대본'))).toBeLessThan(at(screen.getByText('최근 코칭')));
   await fireEvent.press(screen.getByRole('button', { name: '지난 코칭 다시 보기' }));
   expect(mockRouter.push).toHaveBeenLastCalledWith('/history');
+});
+
+describe('앱을 켤 때 미리 받아 둔 이어 읽기 카드', () => {
+  afterEach(() => resetLastReads());
+
+  test('단계가 없는 예전 모양 카드가 남아 있어도 멈추지 않고, 목록을 받은 뒤 카드를 다시 고른다 (1.2.0 QA 12/1)', async () => {
+    // 홈이 받아 둔 목록이 있으면 탭은 첫 화면부터 카드를 그린다 — 실제 앱에서 멈춘 경로.
+    rememberRead('readingScripts', { scripts: [rooftop, cafe], total_count: 2, in_progress_count: 0 });
+    rememberRead('readingResume', { script: rooftop, session: { id: 'r9', status: 'in_progress', progress: { done: 1, total: 3 } } });
+    await render(<PracticePage />);
+    expect(await screen.findByTestId('practice-next-read')).toBeOnTheScreen();
+  });
 });

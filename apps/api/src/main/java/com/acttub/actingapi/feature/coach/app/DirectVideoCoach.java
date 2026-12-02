@@ -23,6 +23,11 @@ import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.LoopHistory;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
+import com.acttub.actingapi.feature.coach.domain.PurposeRouter;
 
 /** Gemini transport for the existing durable coach API; no layer-one model; response routing is a separate text call. */
 public final class DirectVideoCoach {
@@ -264,10 +269,10 @@ public final class DirectVideoCoach {
      * @param purposeTurn 목적별 코칭 둘째 응답부터 서버가 정한 이번 응답
      * @param language 답할 말({@link DirectVideoPracticeLoop#replyLanguage}). 한국어면 {@code null} 일 수 있다
      */
-    private record Plan(CoachSessionSnapshot session, String actorText, UUID operationId, PurposeLoop.Purpose purpose,
+    private record Plan(CoachSessionSnapshot session, String actorText, UUID operationId, PurposeRouter.Purpose purpose,
             boolean talk, boolean listen, boolean loop, String persona, String profile, ActorCoaching coaching, String arm,
             String alreadyArm, String evidenceArm, DirectVideoModel speaker, boolean actorFinished, boolean turnBudget,
-            Branch branch, PurposeLoop.Turn purposeTurn, java.util.Locale language) {
+            Branch branch, PurposeRouter.Turn purposeTurn, java.util.Locale language) {
 
         /** 이 대화의 첫 응답인지. */
         boolean first() {
@@ -299,7 +304,7 @@ public final class DirectVideoCoach {
 
         /** 배우가 이 대화에서 쓴 말(지난 답들과 이번 말). 따옴표 대사와 비유가 배우 말인지 견줄 때 쓴다. */
         String actorWords() {
-            return session.turns().stream().filter(turn -> !"ai".equals(turn.role())).map(turn -> turn.text())
+            return session.turns().stream().filter(turn -> !turn.byCoach()).map(turn -> turn.text())
                     .collect(java.util.stream.Collectors.joining("\n")) + "\n" + (actorText == null ? "" : actorText);
         }
 
@@ -312,7 +317,7 @@ public final class DirectVideoCoach {
     private Plan plan(CoachSessionSnapshot session, String actorText, UUID operationId) {
         java.util.Objects.requireNonNull(session, "coach session");
         // 영상 없이 말로 하는 회차(SOMA-745): 영상을 찾거나 올리지 않고 목적별 코칭을 영상 없는 모드로 탄다.
-        PurposeLoop.Purpose selectedPurpose = PurposeLoop.of(session);
+        PurposeRouter.Purpose selectedPurpose = PurposeLoop.of(session);
         boolean talk = selectedPurpose != null && selectedPurpose.talk();
         // 리딩 녹음으로 시작한 회차(SOMA-791): 영상 대신 리딩 녹음을 이은 소리를 올리고 대본을 함께 보인다.
         boolean listen = selectedPurpose != null && selectedPurpose.listen();
@@ -320,7 +325,7 @@ public final class DirectVideoCoach {
         // 시작한 옛 대화(2026-09-24 전)만 분류·과제 조립 경로로 이어 간다.
         boolean loop = DirectVideoPracticeLoop.applies(session);
         // 목적별 코칭(SOMA-719): 앱이 목적을 골라 시작한 회차. 지금 흐름의 실험(모델·흐름 A/B, 자문위원 성격)과 섞지 않는다.
-        PurposeLoop.Purpose purpose = loop ? selectedPurpose : null;
+        PurposeRouter.Purpose purpose = loop ? selectedPurpose : null;
         String persona = loop && purpose == null ? persona(session, operationId) : "";
         // 맞춤 코칭(SOMA-795)은 자문위원 파일이 없는 배우에게만 붙는다. 글은 대화 상태가 아니라 지금의 기억에서 읽는다.
         String profile = DirectVideoPrompts.ACTOR_PROFILE.equals(persona) ? session.priorForModel().coachingProfile() : null;
@@ -335,14 +340,14 @@ public final class DirectVideoCoach {
         // 이번 응답이 응답 상한을 채우면 강제 종료한다.
         // 무료 상한(SOMA-1131)이 걸리면 그 상한을 채우는 응답에서 닫는다(배우 답 7번 = 코치 응답 8번째).
         int freeCap = session.turns().isEmpty() || actorText == null ? 0 : CoachFreeReplies.coachReplyCap(freeReplies, session.userId());
-        int lastReply = CoachFreeReplies.within(PracticeLoopRouter.LAST_REPLY, freeCap);
-        boolean turnBudget = session.turns().stream().filter(t -> "ai".equals(t.role())).count() >= lastReply - 1;
+        ReplyBudget budget = ReplyBudget.threeLayers(freeCap);
+        boolean turnBudget = budget.closesAfter((int) session.turns().stream().filter(t -> t.byCoach()).count());
         // 둘째 응답부터: 배우의 말을 따로 분류하고 할 일·횟수·피할 것을 코드가 정한다(PracticeLoopRouter).
         Branch branch = loop && purpose == null && !session.turns().isEmpty() && actorText != null
-                ? branch(session, actorText, operationId, coaching, alreadyArm, evidence, lastReply) : null;
+                ? branch(session, actorText, operationId, coaching, alreadyArm, evidence, budget) : null;
         // 목적별 코칭의 둘째 응답부터: 버튼을 눌렀으면 분류 없이, 직접 썼으면 분류해서 코드가 단계를 정한다.
-        PurposeLoop.Turn purposeTurn = purpose != null && !session.turns().isEmpty() && actorText != null
-                ? purposeTurn(session, purpose, actorText, actorFinished, operationId, freeCap) : null;
+        PurposeRouter.Turn purposeTurn = purpose != null && !session.turns().isEmpty() && actorText != null
+                ? purposeTurn(session, purpose, actorText, actorFinished, operationId, budget) : null;
         return new Plan(session, actorText, operationId, purpose, talk, listen, loop, persona, profile, coaching, arm, alreadyArm,
                 evidenceArm, speaker, actorFinished, turnBudget, branch, purposeTurn,
                 DirectVideoPracticeLoop.replyLanguage(session, actorText));
@@ -358,7 +363,7 @@ public final class DirectVideoCoach {
             String closing = fixedClosing(plan.language(), plan.talk(), plan.listen());
             videoCache.forget(session.practiceSessionId());
             ObjectNode state = nextState(session);
-            DirectVideoPracticeLoop.remember(state, new DirectVideoPracticeLoop.Parsed("", PurposeLoop.status(plan.purposeTurn(), ""), closing));
+            DirectVideoPracticeLoop.remember(state, new CoachReplyText.Parsed("", PurposeLoop.status(plan.purposeTurn(), ""), closing));
             PurposeLoop.remember(state, plan.purposeTurn(), PurposeLoop.extract(""));
             return CoachTurns.result(session, plan.actorText(), closing, state, "actor_finished");
         }
@@ -368,10 +373,10 @@ public final class DirectVideoCoach {
             String closing = fixedClosing(plan.language(), plan.talk(), plan.listen());
             videoCache.forget(session.practiceSessionId());
             ObjectNode state = nextState(session);
-            DirectVideoPracticeLoop.remember(state, new DirectVideoPracticeLoop.Parsed("", branch.status(), closing));
+            DirectVideoPracticeLoop.remember(state, new CoachReplyText.Parsed("", branch.status(), closing));
             // 닫힌 사유: 배우가 그만 → user_ended, 응답 상한 → limit, 그 밖(물을 것을 다 물음) → exhausted.
             boolean stopped = plan.actorFinished() || branch.classified().kind() == PracticeLoopRouter.Kind.STOP;
-            boolean ceiling = plan.turnBudget() || branch.before().reply() >= branch.before().last() - 1;
+            boolean ceiling = plan.turnBudget() || branch.before().budget().wrapsAt(branch.before().reply());
             return CoachTurns.result(session, plan.actorText(), closing, state,
                     stopped ? "actor_finished" : ceiling ? "turn_budget" : "interrupted");
         }
@@ -567,13 +572,13 @@ public final class DirectVideoCoach {
         CoachSessionSnapshot session = plan.session();
         String actorText = plan.actorText();
         boolean loop = plan.loop();
-        PurposeLoop.Purpose purpose = plan.purpose();
+        PurposeRouter.Purpose purpose = plan.purpose();
         String persona = plan.persona();
         String written = plan.written();
         var history = new ArrayList<DirectVideoModel.Message>();
         if (!loop) {
             session.turns().forEach(turn -> history.add(new DirectVideoModel.Message(
-                    "ai".equals(turn.role()) ? "model" : "user", turn.text())));
+                    turn.byCoach() ? "model" : "user", turn.text())));
             if (actorText != null) history.add(new DirectVideoModel.Message("user", actorText));
         }
         ObjectNode state = nextState(session);
@@ -598,7 +603,7 @@ public final class DirectVideoCoach {
         String continuationBlock = null;
         PriorContext continuationPrior = null;
         java.util.concurrent.CompletableFuture<String> heardFuture = null;
-        PurposeLoop.Turn purposeTurn = plan.purposeTurn();
+        PurposeRouter.Turn purposeTurn = plan.purposeTurn();
         Branch branch = plan.branch();
         if (purposeTurn != null) {
             trace.route = "purpose:" + (purpose.talk() ? "talk:" : "") + purpose.id + ":" + purposeTurn.doing();
@@ -762,7 +767,7 @@ public final class DirectVideoCoach {
         // 연습 루프에서 배우에게 보일 말이 비었으면(빈 응답, 숨은 메모만 쓴 응답) 한 번 다시 쓰게 한다.
         boolean emptyRetry = false;
         boolean lightRetry = false;
-        if (loop && (message == null || DirectVideoPracticeLoop.parse(message).message().isBlank())) {
+        if (loop && (message == null || CoachReplyText.parse(message).message().isBlank())) {
             emptyRetry = true;
             ExternalOperationExecution.externalCall("model");
             String retryPrompt = prompt + "\n\n" + DirectVideoPracticeLoop.emptyRetryNote(replyLanguage);
@@ -772,7 +777,7 @@ public final class DirectVideoCoach {
             // 2026-10-21 재생: 빈 답 두 번 중 하나는 영어 생각 메모만 쓰다 한도에 닿았고, 하나는 빈 글만 냈다. 같은 지시를 일반 호출로 보내면 답이 나왔다.
             // 앱은 한 요청을 60초까지 기다린다. 이미 40초를 넘겼으면 더 쓰지 않고 실패로 돌린다(배우가 다시 보내면 된다).
             boolean timeLeft = Duration.between(trace.started, Instant.now()).compareTo(LIGHT_RETRY_BUDGET) < 0;
-            if (timeLeft && (message == null || DirectVideoPracticeLoop.parse(message).message().isBlank())) {
+            if (timeLeft && (message == null || CoachReplyText.parse(message).message().isBlank())) {
                 lightRetry = true;
                 ExternalOperationExecution.externalCall("model");
                 message = lightOrNull(speaker, uploaded, history, retryPrompt, replyTrace);
@@ -782,25 +787,25 @@ public final class DirectVideoCoach {
         // 다시 써도 깨졌으면 빈 답과 같이 실패로 돌린다 — 엉뚱한 말을 보내느니 다시 보내게 하는 편이 낫다.
         // 스트리밍도 같다: 보일 글이 깨지면 VisibleCoachText 가 그 자리에서 끊고(streamOrNull 이 깨진 글을 돌려준다) 여기서 다시 쓴다.
         boolean brokenRetry = false;
-        if (loop && message != null && DirectVideoPracticeLoop.looksBroken(DirectVideoPracticeLoop.parse(message).message(), replyLanguage)) {
+        if (loop && message != null && CoachReplyText.looksBroken(CoachReplyText.parse(message).message(), replyLanguage)) {
             brokenRetry = true;
             ExternalOperationExecution.externalCall("model");
             String brokenPrompt = prompt + "\n\n" + DirectVideoPracticeLoop.brokenRetryNote(replyLanguage);
             message = streaming ? streamOrNull(speaker, uploaded, history, brokenPrompt, visible, replyTrace)
                     : replyOrNull(speaker, uploaded, history, brokenPrompt, loop, replyTrace);
-            if (message != null && DirectVideoPracticeLoop.looksBroken(DirectVideoPracticeLoop.parse(message).message(), replyLanguage)) {
+            if (message != null && CoachReplyText.looksBroken(CoachReplyText.parse(message).message(), replyLanguage)) {
                 message = null;
             }
         }
         // 비교 모델이 다시 써도 비거나 깨졌으면 기본 모델로 한 번 더 쓴다(SOMA-657). 3.8은 같은 입력에서 빈 답이 몰려 나왔다.
         // 배우에게 오류 화면을 보이느니 몇 초 더 기다리게 하는 편이 낫다.
         boolean modelFallback = false;
-        if (loop && speaker != model && (message == null || DirectVideoPracticeLoop.parse(message).message().isBlank())) {
+        if (loop && speaker != model && (message == null || CoachReplyText.parse(message).message().isBlank())) {
             modelFallback = true;
             ExternalOperationExecution.externalCall("model");
             message = streaming ? streamOrNull(model, uploaded, history, prompt, visible, replyTrace)
                     : replyOrNull(model, uploaded, history, prompt, loop, replyTrace);
-            if (message != null && DirectVideoPracticeLoop.looksBroken(DirectVideoPracticeLoop.parse(message).message(), replyLanguage)) {
+            if (message != null && CoachReplyText.looksBroken(CoachReplyText.parse(message).message(), replyLanguage)) {
                 message = null;
             }
         }
@@ -810,8 +815,8 @@ public final class DirectVideoCoach {
             String continued = ContinuedTake.sameScene(built.continuationPrior().previousLines(), heard)
                     ? awaitSide(continuedFuture, SIDE_WAIT_SECONDS) : null;
             if (continuedFuture != null && continued == null) continuedFuture.cancel(true);
-            if (continued != null && !DirectVideoPracticeLoop.parse(continued).message().isBlank()
-                    && !DirectVideoPracticeLoop.looksBroken(DirectVideoPracticeLoop.parse(continued).message(), replyLanguage)) {
+            if (continued != null && !CoachReplyText.parse(continued).message().isBlank()
+                    && !CoachReplyText.looksBroken(CoachReplyText.parse(continued).message(), replyLanguage)) {
                 message = continued;
                 prompt = continuedPrompt;
                 trace.input = loggedInput(prompt, history, session);
@@ -822,13 +827,13 @@ public final class DirectVideoCoach {
         DirectVideoDialogueEvidence.requireGrounded(uploaded, message, written);
         // 영상 시간("0:23", "0:03부터 0:46까지")으로 구간을 가리키면 한 번 다시 쓰게 한다. 배우는 시간으로 장면을 떠올리지 못한다.
         boolean timeRetry = false;
-        if (loop && !streaming && DirectVideoPracticeLoop.hasTimestamp(DirectVideoPracticeLoop.parse(message).message())) {
+        if (loop && !streaming && CoachReplyText.hasTimestamp(CoachReplyText.parse(message).message())) {
             timeRetry = true;
             ExternalOperationExecution.externalCall("model");
             // 다시 쓴 답이 비거나 한도에 걸려 끊기면 처음 답을 쓰고 시간만 걷어낸다.
             String again = replyOrNull(speaker, uploaded, history, prompt + "\n\n"
                     + DirectVideoPracticeLoop.timestampRetryNote(replyLanguage), loop, replyTrace);
-            if (again != null && !again.isBlank() && !DirectVideoPracticeLoop.parse(again).message().isBlank()) {
+            if (again != null && !again.isBlank() && !CoachReplyText.parse(again).message().isBlank()) {
                 try {
                     DirectVideoDialogueEvidence.requireGrounded(uploaded, again, written);
                     message = again;
@@ -851,7 +856,7 @@ public final class DirectVideoCoach {
      * @param text 배우에게 보일 말
      * @param cut 첫 응답에서 모델이 연기 영상이 아니라고 봐 끊었는지
      */
-    private record Shown(DirectVideoPracticeLoop.Parsed parsed, PurposeLoop.Output purposeOut, String purposeTake, String text,
+    private record Shown(CoachReplyText.Parsed parsed, PurposeLoop.Output purposeOut, String purposeTake, String text,
             boolean cut, boolean timeStripped, int polished, int shortened) { }
 
     private Shown show(Plan plan, Media media, Prompt built, Written written, TurnTrace trace) {
@@ -859,73 +864,73 @@ public final class DirectVideoCoach {
         String actorText = plan.actorText();
         boolean loop = plan.loop();
         boolean streaming = written.streaming();
-        PurposeLoop.Purpose purpose = plan.purpose();
-        PurposeLoop.Turn purposeTurn = plan.purposeTurn();
+        PurposeRouter.Purpose purpose = plan.purpose();
+        PurposeRouter.Turn purposeTurn = plan.purposeTurn();
         Branch branch = plan.branch();
         String message = written.message();
         DirectVideoModel.Video uploaded = media.uploaded;
         String writtenWords = plan.written();
         // 숨은 칸은 연습 루프에서만 읽는다. 옛 대화(연습 루프 아님)는 본문을 그대로 쓰므로 나눈 결과를 읽지 않는다.
-        var parsed = DirectVideoPracticeLoop.parse(message);
+        var parsed = CoachReplyText.parse(message);
         PurposeLoop.Output purposeOut = purpose != null ? PurposeLoop.extract(message) : null;
         String purposeTake = "";
         if (purposeTurn != null) {
             // 상태 칸은 서버가 쓴다. 정리의 행동 한 줄은 노트의 다음 촬영이 된다(숨은 줄을 빠뜨렸으면 정리 말의 행동 문장).
-            String take = purposeTurn.wrap() ? DirectVideoPracticeLoop.nextTake(message) : "";
-            if (purposeTurn.wrap() && take.isBlank()) take = DirectVideoPracticeLoop.actionLine(parsed.message());
-            if (plan.listen() && purposeTurn.wrap()) take = PurposeLoop.readingTake(take, media.reading.material());
+            String take = purposeTurn.wrap() ? CoachReplyText.nextTake(message) : "";
+            if (purposeTurn.wrap() && take.isBlank()) take = CoachReplyText.actionLine(parsed.message());
+            if (plan.listen() && purposeTurn.wrap()) take = CoachReplyText.readingTake(take, media.reading.material());
             purposeTake = take;
             String status = PurposeLoop.status(purposeTurn, take);
             DirectVideoDialogueEvidence.requireGrounded(uploaded, "<상태>\n" + status + "\n</상태>", writtenWords);
-            parsed = new DirectVideoPracticeLoop.Parsed("", status, parsed.message());
+            parsed = new CoachReplyText.Parsed("", status, parsed.message());
         }
         if (branch != null) {
             // 숨은 칸은 모델이 아니라 서버가 쓴다. 모델이 따라 쓴 태그는 parse 가 이미 걷어냈다.
             // 정리의 행동, 또는 정리 뒤 배우 해석을 받아 준 답의 행동을 노트의 다음 촬영으로 남긴다(뒤의 것이 앞의 것을 덮고, 숨은 줄이 없으면 앞의 것이 남는다).
             // 숨은 다음 테이크 줄을 빠뜨렸으면 배우에게 한 정리 말의 행동 문장을 쓴다(SOMA-657). 노트가 코치 말과 어긋나지 않게 한다.
-            String take = DirectVideoPracticeLoop.nextTake(message);
-            if (take.isBlank()) take = DirectVideoPracticeLoop.actionLine(parsed.message());
+            String take = CoachReplyText.nextTake(message);
+            if (take.isBlank()) take = CoachReplyText.actionLine(parsed.message());
             String status = branch.status(PracticeLoopRouter.WRAP_UP.equals(branch.doing()) ? take
                     : branch.acceptsReading() ? READING_LEAD.matcher(take).replaceFirst("") : "");
             DirectVideoDialogueEvidence.requireGrounded(uploaded, "<상태>\n" + status + "\n</상태>", writtenWords);
-            parsed = new DirectVideoPracticeLoop.Parsed("", status, parsed.message());
+            parsed = new CoachReplyText.Parsed("", status, parsed.message());
         }
         // 배우에게는 코치 본문만 저장한다. 숨은 칸(<설계>·<상태>)은 차례 처리 8에서 상태에 둔다.
         // 첫 질문 모양의 자리표시([상대]·[인물])를 모델이 그대로 두면 배우 화면에 괄호째 보인다(10/31 15:14 운영).
-        String shown = DirectVideoPracticeLoop.withoutPlaceholders(loop ? parsed.message() : message.strip());
+        String shown = CoachReplyText.withoutPlaceholders(loop ? parsed.message() : message.strip());
         // 첫 응답에서 모델이 연기 영상이 아니라고 분류했으면 그 코치 문장은 버리고 끊는다.
         boolean cut = loop && plan.video() && session.turns().isEmpty() && DirectVideoPracticeLoop.notActing(parsed);
         if (cut) shown = DirectVideoPracticeLoop.notActingMessage(plan.language());
         // 첫 응답은 질문 한 문장이다. 앞에 붙인 인사·작품 설명 같은 군말은 걷어낸다.
         if (loop && !cut && !streaming && session.turns().isEmpty()
                 && (purpose == null || !PurposeLoop.keepsWholeOpening(purpose))) {
-            shown = DirectVideoPracticeLoop.onlyFirstQuestion(shown);
+            shown = CoachReplyText.onlyFirstQuestion(shown);
         }
         if (branch != null && !streaming) {
             boolean last = branch.doing().startsWith(PracticeLoopRouter.WRAP_UP) || branch.closeNext();
             // 정리와 정리 뒤 답은 질문하지 않는다. 질문 문장은 떼고, 다 떼면 원래 말을 둔다.
             // 그 밖의 말은 질문이 둘 이상이면 첫 질문까지만 남긴다.
-            shown = last ? DirectVideoPracticeLoop.withoutQuestions(shown) : DirectVideoPracticeLoop.firstQuestionOnly(shown);
+            shown = last ? CoachReplyText.withoutQuestions(shown) : CoachReplyText.firstQuestionOnly(shown);
             // 배우가 방금 한 말을 첫 문장에서 그대로 되풀이하면 뗀다.
-            shown = DirectVideoPracticeLoop.withoutEcho(shown, actorText);
+            shown = CoachReplyText.withoutEcho(shown, actorText);
         }
         if (purposeTurn != null && !streaming) {
-            shown = purposeTurn.wrap() || PurposeLoop.asksNothing(purpose) ? DirectVideoPracticeLoop.withoutQuestions(shown)
-                    : DirectVideoPracticeLoop.firstQuestionOnly(shown);
-            shown = DirectVideoPracticeLoop.withoutEcho(shown, actorText);
+            shown = purposeTurn.wrap() || PurposeLoop.asksNothing(purpose) ? CoachReplyText.withoutQuestions(shown)
+                    : CoachReplyText.firstQuestionOnly(shown);
+            shown = CoachReplyText.withoutEcho(shown, actorText);
         }
         // 배우가 대안을 말하지 않았는데 정리를 "맞아요, 그거예요"로 시작하면 그 인정 말을 뗀다.
         if (branch != null && !streaming && PracticeLoopRouter.WRAP_UP.equals(branch.doing()) && !branch.actorFoundAlternative()) {
-            shown = DirectVideoPracticeLoop.withoutAgreement(shown);
+            shown = CoachReplyText.withoutAgreement(shown);
         }
         // 배우가 반박·정정·질문·요청을 했는데 "맞아요"로 시작하면 엉뚱한 동의가 된다. 그 말을 뗀다.
         // 2026-10-20 21:34 운영: "저게 답변이야?"에 "맞아요. ~ 또렷하게 꽂혀요."로 답했다.
         if (branch != null && !streaming && !agreeable(branch.classified().kind())) {
-            shown = DirectVideoPracticeLoop.withoutAgreement(shown);
+            shown = CoachReplyText.withoutAgreement(shown);
         }
         boolean timeStripped = false;
-        if (loop && !streaming && DirectVideoPracticeLoop.hasTimestamp(shown)) {
-            shown = DirectVideoPracticeLoop.stripTimestamps(shown);
+        if (loop && !streaming && CoachReplyText.hasTimestamp(shown)) {
+            shown = CoachReplyText.stripTimestamps(shown);
             timeStripped = true;
         }
         if (shown.isBlank()) throw new IllegalStateException("empty video coaching reply");
@@ -935,24 +940,24 @@ public final class DirectVideoCoach {
         // 말로 하는 회차(SOMA-745)는 배우가 적지 않은 대사를 따온 문장을 뗀다. 영상도 대본도 없으니 그 따옴표는 지어낸 것이다.
         if (plan.listen()) {
             // 리딩 녹음: 따옴표 안 대사는 대본이나 배우가 적은 말에 있어야 한다. 결과 장담 문장도 뗀다(reading/mode 규칙).
-            shown = PurposeLoop.withoutUngroundedQuotes(shown, media.reading.material() + "\n" + plan.actorWords());
-            shown = PurposeLoop.withoutPromises(shown);
-            if (purposeTurn != null && purposeTurn.wrap()) shown = PurposeLoop.withoutPlainTail(shown);
+            shown = CoachReplyText.withoutUngroundedQuotes(shown, media.reading.material() + "\n" + plan.actorWords());
+            shown = CoachReplyText.withoutPromises(shown);
+            if (purposeTurn != null && purposeTurn.wrap()) shown = CoachReplyText.withoutPlainTail(shown);
         }
         if (plan.talk()) {
-            shown = PurposeLoop.withoutUngroundedQuotes(shown, plan.actorWords());
+            shown = CoachReplyText.withoutUngroundedQuotes(shown, plan.actorWords());
             // 결과를 장담하는 문장도 뗀다(talk/mode 규칙). 스트리밍도 다 쓴 뒤 저장한 말이 화면을 덮는다.
-            shown = PurposeLoop.withoutPromises(shown);
+            shown = CoachReplyText.withoutPromises(shown);
             // 정리 뒤 답은 묻지 않는다 — 지시에도 모델이 "~골라 볼까요?"를 붙였다(10/27 폰 재생). 물음 문장을 뗀다(남는 게 없으면 그대로).
-            if (PurposeLoop.answersAfterWrap(purposeTurn)) shown = DirectVideoPracticeLoop.withoutQuestions(shown);
+            if (PurposeRouter.answersAfterWrap(purposeTurn)) shown = CoachReplyText.withoutQuestions(shown);
         }
         int polished = 0;
         if (loop && !cut) {
             String actorWords = plan.actorWords();
-            java.util.List<String> earlier = session.turns().stream().filter(t -> "ai".equals(t.role())).map(t -> t.text()).toList();
-            java.util.List<String> figures = DirectVideoPracticeLoop.metaphors(shown, actorWords);
-            String repeated = DirectVideoPracticeLoop.repeatedQuestion(shown, earlier);
-            java.util.List<String> said = DirectVideoPracticeLoop.repeatedLines(shown, earlier);
+            java.util.List<String> earlier = session.turns().stream().filter(t -> t.byCoach()).map(t -> t.text()).toList();
+            java.util.List<String> figures = CoachReplyText.metaphors(shown, actorWords);
+            String repeated = CoachReplyText.repeatedQuestion(shown, earlier);
+            java.util.List<String> said = CoachReplyText.repeatedLines(shown, earlier);
             if (!figures.isEmpty() || !repeated.isEmpty() || !said.isEmpty()) {
                 String better = polish(shown, figures, repeated, said, earlier, actorWords, plan.language(), uploaded, writtenWords,
                         plan.operationId(), trace.reply);
@@ -961,10 +966,10 @@ public final class DirectVideoCoach {
                     // 다듬기가 질문을 하나 더 붙이기도 한다(재생). 정리와 정리 뒤 답은 질문 없이, 그 밖은 첫 질문까지만 남긴다.
                     boolean closing = branch != null && (PracticeLoopRouter.WRAP_UP.equals(branch.doing()) || branch.closeNext())
                             && !PracticeLoopRouter.LET_GO.equals(branch.doing());
-                    shown = closing ? DirectVideoPracticeLoop.withoutQuestions(better) : DirectVideoPracticeLoop.firstQuestionOnly(better);
+                    shown = closing ? CoachReplyText.withoutQuestions(better) : CoachReplyText.firstQuestionOnly(better);
                 }
-                else if (!repeated.isEmpty() && !DirectVideoPracticeLoop.repeatedQuestion(shown, earlier).isEmpty()) {
-                    shown = DirectVideoPracticeLoop.withoutQuestions(shown);
+                else if (!repeated.isEmpty() && !CoachReplyText.repeatedQuestion(shown, earlier).isEmpty()) {
+                    shown = CoachReplyText.withoutQuestions(shown);
                 }
             }
         }
@@ -972,7 +977,7 @@ public final class DirectVideoCoach {
         int limit = replyLimit(plan);
         int shortened = 0;
         trace.repliedNanos = System.nanoTime();
-        while (loop && !cut && !streaming && shortened < 2 && DirectVideoPracticeLoop.displayLength(shown) > limit) {
+        while (loop && !cut && !streaming && shortened < 2 && CoachReplyText.displayLength(shown) > limit) {
             String shorter = shorten(shown, plan.language(), plan.persona(), plan.profile(), uploaded, writtenWords,
                     plan.operationId(), trace.reply);
             shortened++;
@@ -983,9 +988,9 @@ public final class DirectVideoCoach {
         // 2026-11-24 dev: 정리에서 쓴 「맞아요, 그거예요.」로 마지막 말을 또 시작했다.
         // 대화가 이 말로 닫히므로 질문 문장도 뗀다 — 2026-11-24 dev: 질문하지 말라는 지시에도 「…마음인가요?」를 남겼다.
         if (branch != null && !streaming && branch.before().freeLast()) {
-            shown = DirectVideoPracticeLoop.withoutRepeatedAgreement(shown,
-                    session.turns().stream().filter(t -> "ai".equals(t.role())).map(t -> t.text()).toList());
-            shown = DirectVideoPracticeLoop.withoutQuestions(shown);
+            shown = CoachReplyText.withoutRepeatedAgreement(shown,
+                    session.turns().stream().filter(t -> t.byCoach()).map(t -> t.text()).toList());
+            shown = CoachReplyText.withoutQuestions(shown);
         }
         return new Shown(parsed, purposeOut, purposeTake, shown, cut, timeStripped, polished, shortened);
     }
@@ -996,7 +1001,7 @@ public final class DirectVideoCoach {
      */
     private static int replyLimit(Plan plan) {
         Branch branch = plan.branch();
-        PurposeLoop.Purpose purpose = plan.purpose();
+        PurposeRouter.Purpose purpose = plan.purpose();
         int replyLimit = plan.loop() ? DirectVideoPrompts.personaReplyLimit(plan.persona(), plan.language(), plan.profile())
                 : DirectVideoPrompts.LONG_REPLY;
         // 자문위원 프롬프트의 사람별 상한(SOMA-622)과 함께 쓸 때는 둘 중 큰 쪽을 쓴다.
@@ -1104,8 +1109,8 @@ public final class DirectVideoCoach {
     private static CoachResult finish(Plan plan, Prompt built, Written written, Shown shown) {
         ObjectNode state = built.state();
         boolean loop = plan.loop();
-        PurposeLoop.Purpose purpose = plan.purpose();
-        PurposeLoop.Turn purposeTurn = plan.purposeTurn();
+        PurposeRouter.Purpose purpose = plan.purpose();
+        PurposeRouter.Turn purposeTurn = plan.purposeTurn();
         boolean cut = shown.cut();
         if (loop) DirectVideoPracticeLoop.remember(state, shown.parsed());
         if (purpose != null && !cut) {
@@ -1429,42 +1434,37 @@ public final class DirectVideoCoach {
     }
 
     /** 목적별 코칭의 이번 응답(SOMA-719). 버튼을 그대로 눌렀으면 분류 AI를 부르지 않는다. */
-    private PurposeLoop.Turn purposeTurn(CoachSessionSnapshot session, PurposeLoop.Purpose purpose, String actorText,
-            boolean actorFinished, UUID operationId, int freeCap) {
-        if (actorFinished) return PurposeLoop.ended(purpose, session.coachingState());
-        int replies = (int) session.turns().stream().filter(t -> "ai".equals(t.role())).count();
+    private PurposeRouter.Turn purposeTurn(CoachSessionSnapshot session, PurposeRouter.Purpose purpose, String actorText,
+            boolean actorFinished, UUID operationId, ReplyBudget budget) {
+        if (actorFinished) return PurposeRouter.ended(purpose, PurposeLoop.history(session.coachingState()));
+        int replies = (int) session.turns().stream().filter(t -> t.byCoach()).count();
         String pressed = PurposeLoop.pressed(session.coachingState(), actorText);
         PracticeLoopRouter.Classified classified = pressed == null ? classify(session, actorText, operationId) : null;
-        return PurposeLoop.decide(purpose, session.coachingState(), actorText, pressed, classified, replies, freeCap);
+        return PurposeRouter.decide(purpose, PurposeLoop.history(session.coachingState()), actorText, pressed, classified, replies, budget);
     }
 
     private Branch branch(CoachSessionSnapshot session, String actorText, UUID operationId, ActorCoaching coaching,
-            String alreadyArm, boolean evidence, int lastReply) {
+            String alreadyArm, boolean evidence, ReplyBudget budget) {
         var loopState = session.coachingState() == null ? null : session.coachingState().path(DirectVideoPracticeLoop.STATE_KEY);
-        int coachTurns = (int) session.turns().stream().filter(t -> "ai".equals(t.role())).count();
-        var before = PracticeLoopRouter.before(loopState, coachTurns, lastReply);
+        LoopHistory history = DirectVideoPracticeLoop.history(loopState);
+        int coachTurns = (int) session.turns().stream().filter(t -> t.byCoach()).count();
+        var before = PracticeLoopRouter.before(history, coachTurns, budget);
         var classified = PracticeLoopRouter.unsureAfterWrap(
                 PracticeLoopRouter.forRouting(classify(session, actorText, operationId), before), before, actorText);
         String design = loopState == null ? "" : LenientJson.asText(loopState.path("design"), "");
-        int stayed = PracticeLoopRouter.stayed(loopState, coachTurns);
-        String doing = PracticeLoopRouter.route(classified, before, stayed,
-                coaching == null ? null : coaching.maxQuestions(), PracticeLoopRouter.questionsAsked(loopState, coachTurns));
-        // SOMA-955 실험 쪽: 2단계 이하에서 방법을 물으면 질문(어긋남 보기)으로 돌리지 않고 방법부터 답한다.
-        // 2026-10-30 운영 36908d1e: "붙잡는게 어떤 식으루요??"에 "상대가 대답하고 싶었을까요?"로 되물어 배우가 같은 걸 다시 물었다.
-        if (evidence && classified.kind() == PracticeLoopRouter.Kind.METHOD && PracticeLoopRouter.GAP.equals(doing)) doing = PracticeLoopRouter.ANSWER;
-        // SOMA-855 실험 쪽: 배우가 이미 그렇게 했다고 하면 의도를 다시 묻지 않고 한 일을 묻고, 그다음 다른 행동으로 정리한다.
+        int stayed = PracticeLoopRouter.stayed(history, coachTurns);
         boolean alreadyOn = ALREADY_ON.equals(alreadyArm);
-        if (alreadyOn) doing = PracticeLoopRouter.routeAlready(classified, before, doing, PracticeLoopRouter.askedDone(loopState, coachTurns),
-                PracticeLoopRouter.lastWasDone(loopState, coachTurns));
-        String done = alreadyOn && classified.already() ? PracticeLoopRouter.lastProposal(loopState, coachTurns, lastCoachText(session)) : "";
+        String doing = PracticeLoopRouter.doing(classified, before, history, coachTurns,
+                coaching == null ? null : coaching.maxQuestions(), evidence, alreadyOn);
+        String done = alreadyOn && classified.already() ? PracticeLoopRouter.lastProposal(history, coachTurns, lastCoachText(session)) : "";
         var avoid = PracticeLoopRouter.avoidAfter(before, classified.kind(), DirectVideoPracticeLoop.habit(design));
         String goal = DirectVideoPracticeLoop.goal(loopState == null ? null : loopState.path("statuses"), design);
-        var materials = withTries(withContinuity(materials(design, PracticeLoopRouter.answers(loopState, coachTurns), classified, before, actorText, doing,
-                PracticeLoopRouter.latestWant(loopState, coachTurns), PracticeLoopRouter.lineFixed(loopState, coachTurns), evidence),
+        var materials = withTries(withContinuity(materials(design, PracticeLoopRouter.answers(history, coachTurns), classified, before, actorText, doing,
+                PracticeLoopRouter.latestWant(history, coachTurns), PracticeLoopRouter.lineFixed(history, coachTurns), evidence),
                 session, design, doing),
                 doing, stayed, session);
-        if (alreadyOn) materials = PracticeLoopRouter.withDone(materials, PracticeLoopRouter.doneProposals(loopState, coachTurns), done);
-        boolean closeNext = PracticeLoopRouter.closesNext(classified, before) && !PracticeLoopRouter.ASK_DONE.equals(doing);
+        if (alreadyOn) materials = PracticeLoopRouter.withDone(materials, PracticeLoopRouter.doneProposals(history, coachTurns), done);
+        boolean closeNext = PracticeLoopRouter.closesNext(classified, before, doing);
         return new Branch(classified, before, doing, goal, avoid, PracticeLoopRouter.statusField(design, "관찰 근거"),
                 PracticeLoopRouter.statusField(design, "대사 확인"), closeNext,
                 actorText, materials,
@@ -1474,7 +1474,7 @@ public final class DirectVideoCoach {
     /** 바로 앞 코치 말. 없으면 빈 문자열. */
     private static String lastCoachText(CoachSessionSnapshot session) {
         var turns = session.turns();
-        for (int i = turns.size() - 1; i >= 0; i--) if ("ai".equals(turns.get(i).role())) return turns.get(i).text();
+        for (int i = turns.size() - 1; i >= 0; i--) if (turns.get(i).byCoach()) return turns.get(i).text();
         return "";
     }
 
@@ -1485,7 +1485,7 @@ public final class DirectVideoCoach {
     private String polish(String text, java.util.List<String> figures, String repeated, java.util.List<String> said,
             java.util.List<String> earlier, String actorWords,
             java.util.Locale language, DirectVideoModel.Video video, String written, UUID operationId, ReplyTrace turn) {
-        if (DirectVideoPracticeLoop.looksBroken(text, language)) return null;
+        if (CoachReplyText.looksBroken(text, language)) return null;
         var notes = new StringBuilder();
         if (!figures.isEmpty()) notes.append("\n- 고칠 비유: ").append(String.join(", ", figures));
         if (!said.isEmpty()) notes.append("\n- 바로 앞에서 이미 한 말(그대로 되풀이하지 않는다): ").append(String.join(" / ", said));
@@ -1501,12 +1501,12 @@ public final class DirectVideoCoach {
             String raw = turn.sibling(false).run(() -> model.replyLight(null, java.util.List.of(new DirectVideoModel.Message("user", text)),
                     DirectVideoPrompts.practiceLoopPolish(language) + notes));
             if (raw == null || raw.isBlank()) return null;
-            String better = DirectVideoPracticeLoop.parse(raw).message();
-            if (DirectVideoPracticeLoop.hasTimestamp(better)) better = DirectVideoPracticeLoop.stripTimestamps(better);
-            if (better.isBlank() || DirectVideoPracticeLoop.looksBroken(better, language)) return null;
-            if (!DirectVideoPracticeLoop.metaphors(better, actorWords).isEmpty()) return null;
-            if (!DirectVideoPracticeLoop.repeatedQuestion(better, earlier).isEmpty()) return null;
-            if (!DirectVideoPracticeLoop.repeatedLines(better, earlier).isEmpty()) return null;
+            String better = CoachReplyText.parse(raw).message();
+            if (CoachReplyText.hasTimestamp(better)) better = CoachReplyText.stripTimestamps(better);
+            if (better.isBlank() || CoachReplyText.looksBroken(better, language)) return null;
+            if (!CoachReplyText.metaphors(better, actorWords).isEmpty()) return null;
+            if (!CoachReplyText.repeatedQuestion(better, earlier).isEmpty()) return null;
+            if (!CoachReplyText.repeatedLines(better, earlier).isEmpty()) return null;
             DirectVideoDialogueEvidence.requireGrounded(video, better, written);
             return better;
         } catch (IllegalStateException | IllegalArgumentException rejected) {
@@ -1524,17 +1524,17 @@ public final class DirectVideoCoach {
      */
     private String shorten(String text, java.util.Locale language, String persona, String profile, DirectVideoModel.Video video, String written, UUID operationId, ReplyTrace turn) {
         // 코치 말로 보이지 않는 글은 줄이지 않는다. 줄이면 엉뚱한 글이 그럴듯한 한국어 한 줄이 되어 버린다.
-        if (DirectVideoPracticeLoop.looksBroken(text, language)) return null;
+        if (CoachReplyText.looksBroken(text, language)) return null;
         try {
             ExternalOperationExecution.externalCall("model");
             // 줄이기는 생각을 거의 하지 않게 부른다(SOMA-780, 10/21 실측 6.0초 → 1.3초).
             String raw = turn.sibling(false).run(() -> model.replyLight(null, java.util.List.of(new DirectVideoModel.Message("user", text)),
                     DirectVideoPrompts.practiceLoopShorten(language) + DirectVideoPrompts.personaShortenNote(persona, language, profile)));
             if (raw == null || raw.isBlank()) return null;
-            String shorter = DirectVideoPracticeLoop.parse(raw).message();
-            if (DirectVideoPracticeLoop.hasTimestamp(shorter)) shorter = DirectVideoPracticeLoop.stripTimestamps(shorter);
-            if (shorter.isBlank() || DirectVideoPracticeLoop.displayLength(shorter) >= DirectVideoPracticeLoop.displayLength(text)) return null;
-            if (DirectVideoPracticeLoop.looksBroken(shorter, language)) return null;
+            String shorter = CoachReplyText.parse(raw).message();
+            if (CoachReplyText.hasTimestamp(shorter)) shorter = CoachReplyText.stripTimestamps(shorter);
+            if (shorter.isBlank() || CoachReplyText.displayLength(shorter) >= CoachReplyText.displayLength(text)) return null;
+            if (CoachReplyText.looksBroken(shorter, language)) return null;
             DirectVideoDialogueEvidence.requireGrounded(video, shorter, written);
             return shorter;
         } catch (IllegalStateException | IllegalArgumentException rejected) {
@@ -1629,10 +1629,10 @@ public final class DirectVideoCoach {
     }
 
     private static java.util.List<String> withTries(java.util.List<String> materials, String doing, int stayed, CoachSessionSnapshot session) {
-        var coach = session.turns().stream().filter(t -> "ai".equals(t.role())).map(t -> t.text().replaceAll("\\s+", " ")).toList();
+        var coach = session.turns().stream().filter(t -> t.byCoach()).map(t -> t.text().replaceAll("\\s+", " ")).toList();
         var lines = new java.util.ArrayList<>(materials);
         // 단계를 넘기든 머물든, 앞에서 한 질문을 같은 뜻으로 다시 묻지 않게 최근 질문을 준다(2026-10-21 재생: 같은 질문 두 번 연달아).
-        var asked = coach.stream().skip(Math.max(0, coach.size() - 3)).map(DirectVideoPracticeLoop::lastQuestion).filter(q -> !q.isEmpty()).toList();
+        var asked = coach.stream().skip(Math.max(0, coach.size() - 3)).map(CoachReplyText::lastQuestion).filter(q -> !q.isEmpty()).toList();
         if (!asked.isEmpty()) lines.add("코치가 앞에서 이미 한 질문(같은 뜻으로 다시 묻지 않는다. 같은 걸 알아야 하면 다른 쪽에서 묻거나 질문 없이 끝낸다): " + String.join(" / ", asked));
         if (!PracticeLoopRouter.STAYS.contains(doing)) return lines;
         lines.add("이 단계에서 이번이 " + (stayed + 2) + "번째 응답이다. 앞의 코치 말은 배우에게 통하지 않았다. 같은 말, 같은 모양으로 다시 묻지 않는다");
@@ -1725,7 +1725,7 @@ public final class DirectVideoCoach {
         var transcript = new ArrayList<DirectVideoModel.Message>();
         // 이 세션의 대화 전체를 준다. 첫 비추기부터 봐야 정정·반박·선택 설명을 가릴 수 있다(상한 24턴이라 길지 않다).
         for (var turn : session.turns()) {
-            transcript.add(new DirectVideoModel.Message("ai".equals(turn.role()) ? "model" : "user", turn.text()));
+            transcript.add(new DirectVideoModel.Message(turn.byCoach() ? "model" : "user", turn.text()));
         }
         transcript.add(new DirectVideoModel.Message("user", actorText));
         // 켜면 마지막 몇 개 메시지만 보낸다(이번 배우 말 포함).
@@ -1741,7 +1741,7 @@ public final class DirectVideoCoach {
         try {
             output = usage.run(() -> classifyModel.classify(java.util.List.copyOf(transcript), DirectVideoPrompts.practiceLoopClassifier(),
                     PracticeLoopRouter.SIGNALS));
-            return PracticeLoopRouter.parse(output);
+            return DirectVideoPracticeLoop.classified(output);
         } catch (RuntimeException failure) {
             error = failure.getClass().getSimpleName();
             if (Thread.currentThread().isInterrupted()) throw failure;

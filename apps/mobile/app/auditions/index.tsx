@@ -37,6 +37,7 @@ import {
   groupCounts,
   isNewPosting,
   kstDate,
+  payText,
   shortDate,
   type AuditionFilters,
   type AuditionPosting,
@@ -292,7 +293,7 @@ function AuditionCard({
 }) {
   const posted = shortDate(posting.posted_on);
   const meta = [
-    posting.pay_text ? t('auditions.pay', { pay: posting.pay_text }) : null,
+    payText(posting) ? t('auditions.pay', { pay: payText(posting) }) : null,
     posted ? t('auditions.postedOn', { date: posted }) : null,
   ]
     .filter(Boolean)

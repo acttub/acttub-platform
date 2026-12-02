@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * 기능 패키지({@code feature/<기능>})를 도메인 여덟으로 묶고, 도메인 사이 화살표가 한 방향인지 본다
- * (docs/ARCHITECTURE.md 「api 층 규칙」).
+ * (docs/ARCHITECTURE.md 「api 층 규칙」, ADR-041).
  *
  * <p>{@link #DOMAINS} 가 기능 → 도메인 표의 정본이다. 문서는 이 표를 옮겨 적지 않고 여기를 가리킨다. 도메인은 표에서 자기보다
  * <b>앞에</b> 있는 도메인만 쓴다. 그래서 화살표가 돌아오지 않고, 도메인마다 Gradle 모듈로 떼어 낼 수 있는 모양이 유지된다.
@@ -70,35 +70,15 @@ class DomainBoundaryTest {
                     List.of("poster", "ads", "blog", "audition", "admissions", "appconfig", "appversion", "support", "admin"),
                     Set.of("계정", "챌린지·커뮤니티")),
             // 친구 초대는 보상으로 Pro 기간을 준다. 그래서 결제와 같은 도메인이다.
-            new Domain("결제·권한", List.of("billing", "invite"), Set.of("계정", "연습 코칭", "대본 리딩", "운영 콘텐츠")));
+            new Domain("결제·권한", List.of("billing", "invite"),
+                    Set.of("계정", "연습 코칭", "대본 리딩", "알림", "운영 콘텐츠")));
 
     /** 표를 아직 거스르는 파일과 그 파일이 쓰는 도메인. 만료일이 지나면 {@link #exemptionsAreStillNeeded} 가 실패한다. */
     private record Exemption(String file, Set<String> domains, LocalDate expires, String reason) {
     }
 
-    private static final LocalDate EXPIRES = LocalDate.of(2027, 1, 31);
-
-    private static final List<Exemption> EXEMPTIONS = List.of(
-            new Exemption("feature/profile/adapter/db/PostgresProfileRepository.java",
-                    Set.of("영상 보관함", "대본 리딩", "알림", "챌린지·커뮤니티"), EXPIRES,
-                    "탈퇴 3년 뒤 파기와 알림 끄기가 각 주인이 선언한 Port 를 부른다. Port 선언을 계정 쪽으로 옮긴다"),
-            new Exemption("feature/profile/app/AccountHousekeeping.java", Set.of("연습 코칭"), EXPIRES,
-                    "매일 도는 계정 정리가 연습이 선언한 Port 를 부른다. Port 선언을 계정 쪽으로 옮긴다"),
-            new Exemption("feature/profile/adapter/reader/CoachProfileReader.java", Set.of("연습 코칭"), EXPIRES,
-                    "프로필이 코치의 Port 를 구현한다. 코치가 프로필의 app 을 읽게 뒤집는다"),
-            new Exemption("feature/profile/adapter/reader/ReportProfileReader.java", Set.of("연습 코칭"), EXPIRES,
-                    "프로필이 노트의 Port 를 구현한다. 노트가 프로필의 app 을 읽게 뒤집는다"),
-            new Exemption("feature/profile/adapter/reader/MessagePeopleReader.java", Set.of("챌린지·커뮤니티"), EXPIRES,
-                    "프로필이 메시지의 Port 를 구현한다. 메시지가 프로필의 app 을 읽게 뒤집는다"),
-            new Exemption("feature/transfer/app/GuestTransferService.java",
-                    Set.of("영상 보관함", "연습 코칭", "대본 리딩", "알림"), EXPIRES,
-                    "게스트 이관이 각 주인이 선언한 주인 바꾸기 Port 를 부른다. Port 선언을 계정 쪽으로 옮긴다"),
-            new Exemption("feature/transfer/adapter/GuestTransferConfiguration.java",
-                    Set.of("영상 보관함", "연습 코칭", "대본 리딩", "알림"), EXPIRES,
-                    "GuestTransferService 와 같다"),
-            new Exemption("feature/push/app/PushService.java", Set.of("결제·권한"), EXPIRES,
-                    "푸시가 초대 보상 알림 Port 를 구현해 알림 → 결제·권한 → 운영 콘텐츠 → 챌린지·커뮤니티 → 알림으로 돈다. "
-                            + "초대가 푸시의 app 을 부르게 뒤집는다"));
+    /** 비었다. 줄을 더하기 전에 화살표를 고칠 수 있는지 먼저 본다. */
+    private static final List<Exemption> EXEMPTIONS = List.of();
 
     @Test
     void everyFeatureIsInOneDomain() throws IOException {

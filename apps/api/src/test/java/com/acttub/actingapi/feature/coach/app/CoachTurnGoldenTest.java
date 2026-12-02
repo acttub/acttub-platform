@@ -19,6 +19,8 @@ import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
+import com.acttub.actingapi.feature.coach.domain.PurposeRouter;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /**
  * 코칭 한 차례의 동작 고정 기록(SOMA-1133). 갈래마다 대화를 실제로 몇 차례 돌려 {@link CoachTurnGoldenRig} 가 적은 글을
@@ -677,8 +679,8 @@ class CoachTurnGoldenTest {
                 다음 테이크: "취소해"에서 붙잡듯 말해 봐도 좋아요
                 </카드>""");
         var s = rig.turn(CoachTurnGoldenRig.fresh("", 8000, null, "evaluate"), null).session();
-        s = rig.turn(s, PurposeLoop.ANOTHER).session();
-        s = rig.turn(s, PurposeLoop.FIX_TOGETHER).session();
+        s = rig.turn(s, PurposeRouter.ANOTHER).session();
+        s = rig.turn(s, PurposeRouter.FIX_TOGETHER).session();
         rig.turn(s, "0:12 상대를 붙잡듯 말하기");
     }
 
@@ -725,7 +727,7 @@ class CoachTurnGoldenTest {
                 "<다음 테이크>\"가지 마\"를 붙잡듯 말해 봐도 좋아요</다음 테이크>\n\"가지 마\"를 붙잡듯 말해 봐도 좋아요. \"사랑해\"라고 덧붙여도 좋아요. 그러면 훨씬 잘 느껴질 거예요.",
                 "\"사랑해\"라고 읽어 보면 돼요. 소리 내어 읽으면 입에 붙어요. 그러면 훨씬 자연스러워질 거예요. 다시 해 볼까요?");
         rig.model.classifies(signals("answered"), signals("not_yet", "method"), signals("not_yet", "question"));
-        var s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeLoop.TALK_PREFIX + "stuck"), null).session();
+        var s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "stuck"), null).session();
         var opened = s;
         s = rig.turn(s, "\"가지 마\"가 입에 안 붙어요").session();
         s = rig.turn(s, "그래서 어떻게 해요?").session();
@@ -747,7 +749,7 @@ class CoachTurnGoldenTest {
                 "화를 참는 사람이군요. 그 전에 무슨 일이 있었어요?\n<인물 카드>\n누구: 화를 참는 사람 (내 말)\n</인물 카드>",
                 "붙잡히고 싶은 마음도 있을 수 있어요. 그래서 참는 게 더 아파 보여요.\n<인물 카드>\n누구: 화를 참는 사람 (내 말)\n직전 상황: 헤어지자는 말을 들었다 (내 말)\n바라는 것: 붙잡히기 (같이 찾음)\n</인물 카드>\n<다음 테이크>참는 말끝에 붙잡고 싶은 마음을 남겨 봐도 좋아요</다음 테이크>");
         rig.model.classifies(signals("answered"), signals("answered"));
-        var s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeLoop.TALK_PREFIX + "character"), null).session();
+        var s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "character"), null).session();
         s = rig.turn(s, "화를 참는 사람이요").session();
         rig.turn(s, "헤어지자는 말을 들었어요");
         rig.section("고민 상담(말로)");
@@ -756,7 +758,7 @@ class CoachTurnGoldenTest {
                 "오디션이 걱정되는군요. 뭐가 있으면 덜 걱정될까요?",
                 "<다음 테이크>오디션 대본 한 장면을 매일 소리 내어 읽어 봐도 좋아요</다음 테이크>\n매일 한 장면을 소리 내어 읽어 봐도 좋아요.");
         rig.model.classifies(signals("answered"));
-        s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeLoop.TALK_PREFIX + "concern"), null).session();
+        s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "concern"), null).session();
         s = rig.turn(s, "오디션이 걱정돼요").session();
         rig.turn(s, "연습할 시간이 있으면요");
     }

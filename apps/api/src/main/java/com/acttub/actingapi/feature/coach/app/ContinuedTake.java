@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -109,7 +110,7 @@ public final class ContinuedTake {
             String value = normalized(line);
             if (value.length() >= MIN_LINE && previousAll.contains(value)) return true;
         }
-        return longestCommon(previousAll, heardAll) >= MIN_COMMON;
+        return CoachReplyText.longestCommon(previousAll, heardAll) >= MIN_COMMON;
     }
 
     /** 셀프테이프 인사·자기소개 줄과 짧은 줄을 뺀 장면 대사. */
@@ -128,21 +129,5 @@ public final class ContinuedTake {
 
     static String normalized(String text) {
         return NOT_TEXT.matcher(Normalizer.normalize(text == null ? "" : text, Normalizer.Form.NFC).toLowerCase()).replaceAll("");
-    }
-
-    private static int longestCommon(String a, String b) {
-        int best = 0;
-        int[] previous = new int[b.length() + 1];
-        for (int i = 1; i <= a.length(); i++) {
-            int[] current = new int[b.length() + 1];
-            for (int j = 1; j <= b.length(); j++) {
-                if (a.charAt(i - 1) == b.charAt(j - 1)) {
-                    current[j] = previous[j - 1] + 1;
-                    best = Math.max(best, current[j]);
-                }
-            }
-            previous = current;
-        }
-        return best;
     }
 }

@@ -17,9 +17,9 @@ import java.util.regex.Pattern;
 import com.acttub.actingapi.feature.push.app.AppVersion;
 import com.acttub.actingapi.feature.push.app.PracticeReminderRepository;
 import com.acttub.actingapi.feature.push.app.PushTarget;
-import com.acttub.actingapi.feature.push.app.ReminderContent;
-import com.acttub.actingapi.feature.push.app.ReminderCopy;
-import com.acttub.actingapi.feature.push.app.ReminderTextTrimmer;
+import com.acttub.actingapi.feature.push.domain.ReminderContent;
+import com.acttub.actingapi.feature.push.domain.ReminderCopy;
+import com.acttub.actingapi.feature.push.domain.ReminderTextTrimmer;
 import com.acttub.actingapi.feature.push.schema.PushTokenEntity;
 import com.acttub.actingapi.feature.reading.app.RecentScriptTexts;
 import jakarta.persistence.EntityManager;
@@ -166,7 +166,7 @@ class PostgresPracticeReminderRepository implements PracticeReminderRepository {
                     ) x
                     """, Tuple.class)
                     .setParameter("userId", userId)
-                    .setParameter("since", since.atStartOfDay(com.acttub.actingapi.feature.push.app.PracticeReminderPolicy.SEOUL)
+                    .setParameter("since", since.atStartOfDay(com.acttub.actingapi.feature.push.domain.PracticeReminderPolicy.SEOUL)
                             .toInstant().atOffset(ZoneOffset.UTC)));
             Set<LocalDate> days = new HashSet<>();
             for (Tuple row : rows) days.add(LocalDate.parse(row.get("day", String.class)));

@@ -22,6 +22,7 @@ import { isAdMobReady, loadBannerModule, subscribeAdMobReady } from '@/lib/ads-n
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { kstDate } from '@/lib/auditions';
+import { adsOffFor, subscribeAdsOff } from '@/lib/ads-off';
 import { useAuth } from '@/lib/auth';
 import { isKorean, translate as t } from '@/lib/i18n';
 import { getFirstTimeState, subscribeFirstTimeState } from '@/lib/practice/first-time';
@@ -89,7 +90,8 @@ export const NETWORK_FILL_TIMEOUT_MS = 6000;
 
 export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, anchored = false, reserve = true, onShownChange }: Props) {
   const router = useRouter();
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
+  const adsOffUser = useSyncExternalStore(subscribeAdsOff, adsOffFor, adsOffFor);
   const firstTime = useSyncExternalStore(subscribeFirstTimeState, getFirstTimeState, getFirstTimeState);
   const [pick, setPick] = useState<AdSlotPick | null>(() => lastPick.get(slot) ?? null);
   const [loaded, setLoaded] = useState(() => lastPick.has(slot));
@@ -172,6 +174,8 @@ export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, a
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown]);
   if (!request) return null;
+  // 방금 Pro 가 됐으면 이미 받은 광고도 그리지 않는다.
+  if (adsOffUser && adsOffUser === user?.id) return null;
 
   const size = pick?.size ?? AD_SLOTS[slot].size;
   const spec = AD_SIZES[size];

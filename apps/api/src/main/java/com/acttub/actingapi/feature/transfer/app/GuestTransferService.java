@@ -14,15 +14,8 @@ import javax.crypto.spec.SecretKeySpec;
 
 import com.acttub.actingapi.feature.auth.app.GuestAccounts;
 import com.acttub.actingapi.feature.auth.app.TransferredGuestActiveDays;
-import com.acttub.actingapi.feature.coach.app.NoteRatingOwnership;
-import com.acttub.actingapi.feature.feedback.app.ExitSurveyOwnership;
-import com.acttub.actingapi.feature.memory.app.MemoryOwnership;
-import com.acttub.actingapi.feature.practice.app.PracticeOwnership;
 import com.acttub.actingapi.feature.profile.app.DiscoveryAnswerOwnership;
 import com.acttub.actingapi.feature.profile.app.SignupAttributionOwnership;
-import com.acttub.actingapi.feature.push.app.PushRecords;
-import com.acttub.actingapi.feature.reading.app.ReadingOwnership;
-import com.acttub.actingapi.feature.video.app.VideoOwnership;
 import com.acttub.actingapi.platform.ledger.OperationOwnership;
 import com.acttub.actingapi.platform.web.ApiException;
 
@@ -30,8 +23,8 @@ import com.acttub.actingapi.platform.web.ApiException;
  * 웹 게스트의 자료를 앱 회원에게 옮긴다 (account.guest, ADR-028).
  *
  * <p><b>복사가 아니라 주인 바꾸기다.</b> 자료 행의 {@code user_id} 만 회원으로 바꾸므로 영상·분석·대화·
- * 노트가 그대로 따라간다. 행의 주인은 각 도메인이라 이관은 그것을 직접 고치지 않고 도메인마다의 "주인
- * 바꾸기" 포트를 부른다 — 간선은 이관 → 각 도메인 한 방향이다.
+ * 노트가 그대로 따라간다. 행의 주인은 각 기능이라 이관은 그것을 직접 고치지 않고 기능마다의 "주인
+ * 바꾸기" Port 를 부른다. Port 는 이 패키지에 선언하고 각 주인이 구현한다 — 화살표는 각 도메인 → 계정 한 방향이다.
  *
  * <p><b>옮기기는 한 트랜잭션이다.</b> 도중에 실패하면 어느 행의 주인도 바뀌지 않고 코드는 살아 있다.
  * 끝나면 게스트 계정을 닫는다: 상태를 {@code deactivated} 로, 신원 행은 지우고, 리프레시 토큰은 폐기하되

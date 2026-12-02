@@ -10,7 +10,8 @@ import java.util.UUID;
 
 import com.acttub.actingapi.feature.auth.app.AccountRowLock;
 import com.acttub.actingapi.feature.billing.app.BillingRepository;
-import com.acttub.actingapi.feature.billing.app.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.BillingRules;
+import com.acttub.actingapi.feature.billing.domain.StoreState;
 import com.acttub.actingapi.feature.billing.schema.BillingCheckoutEntity;
 import com.acttub.actingapi.feature.billing.schema.BillingPaymentEntity;
 import com.acttub.actingapi.feature.billing.schema.BillingSubscriptionEntity;

@@ -41,10 +41,15 @@ export function billingClosed(error: unknown): boolean {
 
 
 /** 「11월 23일」 — 한국 시간 날짜. 비면 null. */
-export function monthDay(iso: string | null | undefined): string | null {
+export function monthDay(iso: string | null | undefined, now: number = Date.now()): string | null {
   if (!iso) return null;
   const at = new Date(Date.parse(iso) + KST_OFFSET_MS);
   if (Number.isNaN(at.getTime())) return null;
+  const year = at.getUTCFullYear();
+  // 올해가 아니면 연도까지 — 연 구독의 다음 결제(내년 오늘)가 「12월 1일」처럼 오늘로 읽히지 않게(1.2.0 QA 12/1).
+  if (year !== new Date(now + KST_OFFSET_MS).getUTCFullYear()) {
+    return t('pro.yearMonthDay', { year, month: at.getUTCMonth() + 1, day: at.getUTCDate() });
+  }
   return t('pro.monthDay', { month: at.getUTCMonth() + 1, day: at.getUTCDate() });
 }
 
