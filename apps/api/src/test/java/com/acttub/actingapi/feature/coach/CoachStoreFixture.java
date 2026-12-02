@@ -8,7 +8,6 @@ import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
@@ -24,7 +23,7 @@ import java.util.regex.Pattern;
 
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -38,17 +37,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** {@link CoachStoreTest} 들이 함께 쓰는 도구 — 보낸 문장과 연 트랜잭션 세기, 경합 세우기, 바탕 행 넣기. */
 @TestConfiguration(proxyBeanMethods = false)
 public class CoachStoreFixture {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     /** 이 스레드가 새로 연 트랜잭션을 센다(이미 열린 것에 참여한 것은 세지 않는다). */
     static class Transactions implements TransactionExecutionListener {
@@ -131,11 +119,11 @@ public class CoachStoreFixture {
 
         void reset() {
             jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
-            Recorder.STATEMENTS.get().clear();
+            SqlRecorder.STATEMENTS.get().clear();
         }
 
         Sent sent(Call call) {
-            Recorder.STATEMENTS.get().clear();
+            SqlRecorder.STATEMENTS.get().clear();
             Transactions.BEGUN.get()[0] = 0;
             try {
                 call.run();
@@ -143,8 +131,8 @@ public class CoachStoreFixture {
                 throw new IllegalStateException(failure);
             }
             Sent sent = new Sent(Transactions.BEGUN.get()[0],
-                    Recorder.STATEMENTS.get().stream().map(CoachStoreFixture::label).toList());
-            Recorder.STATEMENTS.get().clear();
+                    SqlRecorder.STATEMENTS.get().stream().map(CoachStoreFixture::label).toList());
+            SqlRecorder.STATEMENTS.get().clear();
             return sent;
         }
 

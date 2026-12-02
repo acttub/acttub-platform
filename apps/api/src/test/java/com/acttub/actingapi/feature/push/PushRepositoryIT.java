@@ -10,7 +10,6 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,7 +32,7 @@ import com.acttub.actingapi.feature.push.app.PushTokenRepository;
 import com.acttub.actingapi.feature.push.domain.ReminderCopy;
 import com.acttub.actingapi.feature.push.domain.ReminderKind;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,7 +40,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -59,23 +57,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.feature.push.PushRepositoryIT$Recorder"
+    SqlRecorder.PROPERTY
 })
-// 이 클래스만 쓰는 설정(StatementInspector)이라 끝나면 닫는다.
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class PushRepositoryIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     private static final LocalDate TODAY = LocalDate.of(2026, 10, 21);
     private static final Instant WINDOW = TODAY.minusDays(7).atStartOfDay(PracticeReminderPolicy.SEOUL).toInstant();
@@ -100,7 +84,7 @@ class PushRepositoryIT {
 
     @BeforeEach
     void setUp() {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 보낼 자리 선점 ----
@@ -444,10 +428,10 @@ class PushRepositoryIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(PushRepositoryIT::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(PushRepositoryIT::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

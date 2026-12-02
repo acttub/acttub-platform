@@ -8,7 +8,6 @@ import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -21,7 +20,7 @@ import java.util.regex.Pattern;
 import com.acttub.actingapi.feature.challenge.app.EntryMedia;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -37,17 +36,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class ChallengeStoreFixture {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     /** 재생 주소는 키를 그대로 붙인다 — 어떤 키로 주소를 만들었는지 결과에서 보인다. */
     @Bean
@@ -77,7 +65,7 @@ public class ChallengeStoreFixture {
 
     void reset() {
         jdbc.execute("TRUNCATE TABLE users, challenges, ai_jobs, account_cleanup_operations RESTART IDENTITY CASCADE");
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 행 만들기 ----
@@ -199,29 +187,29 @@ public class ChallengeStoreFixture {
 
     /** {@code call} 이 이 스레드에서 보낸 문장(줄인 꼴). */
     List<String> statementsOf(Runnable call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.run();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(ChallengeStoreFixture::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(ChallengeStoreFixture::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 
     /** {@code call} 의 결과를 돌려주고, 그동안 이 스레드에서 보낸 문장(줄인 꼴)을 {@code check} 에 넘긴다. */
     <T> T statementsAndResult(Supplier<T> call, java.util.function.Consumer<List<String>> check) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         T result = call.get();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(ChallengeStoreFixture::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(ChallengeStoreFixture::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         check.accept(sent);
         return result;
     }
 
     /** {@code call} 이 이 스레드에서 보낸 문장(글자 그대로, 공백만 하나로). */
     List<String> rawStatementsOf(Runnable call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.run();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(sql -> sql.strip().replaceAll("\\s+", " ")).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(sql -> sql.strip().replaceAll("\\s+", " ")).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

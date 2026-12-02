@@ -6,6 +6,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 import com.acttub.actingapi.support.RecordingFailureReporter;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -31,8 +32,7 @@ import org.springframework.context.annotation.Import;
     "BILLING_TOSS_SECRET_KEY=test_sk_fakefakefake1234",
     "BILLING_RENEWAL_POLL_MS=3600000",
     "BILLING_RENEWAL_INITIAL_DELAY_MS=3600000",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.feature.coach.CoachStoreFixture$Recorder"
+    SqlRecorder.PROPERTY
 })
 @AutoConfigureMockMvc
 @Import({CoachStoreFixture.class, RecordingFailureReporter.Fixture.class, CoachConversationIT.Fixture.class})

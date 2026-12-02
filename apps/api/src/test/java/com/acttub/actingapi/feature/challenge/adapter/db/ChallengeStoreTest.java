@@ -1,5 +1,6 @@
 package com.acttub.actingapi.feature.challenge.adapter.db;
 
+import com.acttub.actingapi.support.SqlRecorder;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -16,8 +17,7 @@ import org.springframework.context.annotation.Import;
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.feature.challenge.adapter.db.ChallengeStoreFixture$Recorder"
+    SqlRecorder.PROPERTY
 })
 @Import(ChallengeStoreFixture.class)
 @interface ChallengeStoreTest {

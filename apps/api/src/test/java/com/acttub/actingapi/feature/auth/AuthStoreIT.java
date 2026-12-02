@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -28,8 +27,8 @@ import com.acttub.actingapi.platform.schema.UserStatus;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.AuthenticatedUsers;
 import com.acttub.actingapi.support.AccountFixtures;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.assertj.core.api.SoftAssertions;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,24 +57,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.feature.auth.AuthStoreIT$Recorder"
+    SqlRecorder.PROPERTY
 })
 @AutoConfigureMockMvc
-// 이 클래스만 쓰는 설정(StatementInspector)이라 끝나면 닫는다.
+// SQL 기록기와 MockMvc 를 함께 쓰는 클래스가 이것뿐이라 끝나면 닫는다.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class AuthStoreIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. MockMvc 요청은 같은 스레드에서 돈다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -103,7 +90,7 @@ class AuthStoreIT {
     @BeforeEach
     void setUp() {
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 인증 확인 ----
@@ -441,10 +428,10 @@ class AuthStoreIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(AuthStoreIT::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(AuthStoreIT::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

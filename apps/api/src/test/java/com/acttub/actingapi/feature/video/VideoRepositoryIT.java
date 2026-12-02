@@ -38,8 +38,8 @@ import com.acttub.actingapi.feature.video.app.VideoRepository.ReserveOutcome;
 import com.acttub.actingapi.feature.video.app.VideoStorage;
 import com.acttub.actingapi.feature.video.app.VideoViews.VideoView;
 import com.acttub.actingapi.support.PostgresContainerSupport;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.assertj.core.api.SoftAssertions;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -70,25 +70,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "VIDEO_POSTER_ENABLED=false",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.feature.video.VideoRepositoryIT$Recorder"
+    SqlRecorder.PROPERTY
 })
 @Import(VideoRepositoryIT.Fixture.class)
-// 이 클래스만 쓰는 설정(StatementInspector, 장부 가짜)이라 끝나면 닫는다.
+// 이 클래스만 쓰는 설정(장부 가짜)이라 끝나면 닫는다.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class VideoRepositoryIT {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     /** 장부에 올린 요청을 적어 둔다. */
     static final class RecordingCleanup implements VideoObjectCleanup {
@@ -144,7 +131,7 @@ class VideoRepositoryIT {
         jdbc.execute("DROP TRIGGER IF EXISTS hold_video_insert ON videos");
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
         cleanup.scheduled.clear();
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 확정과 총량 ----
@@ -601,10 +588,10 @@ class VideoRepositoryIT {
     }
 
     private List<String> statementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = Recorder.STATEMENTS.get().stream().map(VideoRepositoryIT::label).toList();
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = SqlRecorder.STATEMENTS.get().stream().map(VideoRepositoryIT::label).toList();
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

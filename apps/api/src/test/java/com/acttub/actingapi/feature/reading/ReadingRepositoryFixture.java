@@ -8,7 +8,6 @@ import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -20,7 +19,7 @@ import java.util.regex.Pattern;
 
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.PostgresContainerSupport;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
+import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,21 +35,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.feature.reading.ReadingRepositoryFixture$Recorder"
+    SqlRecorder.PROPERTY
 })
 abstract class ReadingRepositoryFixture {
-
-    /** 이 스레드가 보낸 SQL 을 모은다. 경합 쪽 스레드의 문장은 섞이지 않는다. */
-    public static class Recorder implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
 
     @Value("${spring.datasource.url}")
     private String databaseUrl;
@@ -69,7 +56,7 @@ abstract class ReadingRepositoryFixture {
     @BeforeEach
     void resetDatabase() {
         jdbc.execute("TRUNCATE TABLE users, account_cleanup_operations RESTART IDENTITY CASCADE");
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
     }
 
     // ---- 문장 ----
@@ -148,10 +135,10 @@ abstract class ReadingRepositoryFixture {
 
     /** {@code call} 이 이 스레드에서 보낸 문장 그대로. */
     List<String> rawStatementsOf(Supplier<?> call) {
-        Recorder.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         call.get();
-        List<String> sent = List.copyOf(Recorder.STATEMENTS.get());
-        Recorder.STATEMENTS.get().clear();
+        List<String> sent = List.copyOf(SqlRecorder.STATEMENTS.get());
+        SqlRecorder.STATEMENTS.get().clear();
         return sent;
     }
 

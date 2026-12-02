@@ -22,7 +22,6 @@ import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +35,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.support.SqlRecorder;
 
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
@@ -43,23 +43,11 @@ import com.acttub.actingapi.platform.json.LenientJson;
     "ADMIN_OPS_EXCLUDE_EMAILS=team@acttub.com",
     // 저장소의 진짜 자문위원 목록 대신 advisor@example.com 하나만 든 시험 목록을 쓴다.
     "ADMIN_ADVISORS_RESOURCE=/admin/test-advisors.txt",
-    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
-            + "com.acttub.actingapi.feature.admin.AdminEndpointIT$RecordingInspector"
+    SqlRecorder.PROPERTY
 })
 @AutoConfigureMockMvc
 @Import(AdminEndpointIT.StorageFixture.class)
 class AdminEndpointIT {
-    public static class RecordingInspector implements StatementInspector {
-        private static final ThreadLocal<List<String>> STATEMENTS =
-                ThreadLocal.withInitial(ArrayList::new);
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.get().add(sql);
-            return sql;
-        }
-    }
-
     private static final UUID REAL_USER =
             UUID.fromString("00000000-0000-4000-8000-000000000601");
     private static final UUID TEAM_USER =
@@ -83,7 +71,7 @@ class AdminEndpointIT {
 
     @AfterEach
     void clearStatements() {
-        RecordingInspector.STATEMENTS.remove();
+        SqlRecorder.STATEMENTS.remove();
     }
 
     @BeforeEach
@@ -164,7 +152,7 @@ class AdminEndpointIT {
             }
         }
 
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         JsonNode response = authorized("/v2/admin/sessions?limit=50", 200);
         assertThat(response.path("sessions")).hasSize(50);
         List<String> actualIds = new ArrayList<>();
@@ -181,13 +169,13 @@ class AdminEndpointIT {
             assertThat(session.path("turns")).isEqualTo(expectedTurns);
         }
         assertThat(actualIds).containsExactlyElementsOf(expectedIds);
-        assertThat(RecordingInspector.STATEMENTS.get()).hasSizeLessThanOrEqualTo(2);
+        assertThat(SqlRecorder.STATEMENTS.get()).hasSizeLessThanOrEqualTo(2);
 
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         JsonNode limited = authorized("/v2/admin/sessions?limit=1", 200);
         assertThat(limited.path("sessions")).hasSize(1);
         assertThat(limited.path("sessions").get(0)).isEqualTo(response.path("sessions").get(0));
-        assertThat(RecordingInspector.STATEMENTS.get()).hasSizeLessThanOrEqualTo(2);
+        assertThat(SqlRecorder.STATEMENTS.get()).hasSizeLessThanOrEqualTo(2);
     }
 
     @Test
@@ -195,11 +183,11 @@ class AdminEndpointIT {
         deleteCoach(realFinalCoach);
         deleteCoach(realPendingCoach);
 
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         assertThat(authorized("/v2/admin/sessions", 200)).isEqualTo(mapper.readTree("""
                 {"sessions":[],"playback_expires_in_sec":3600}
                 """));
-        assertThat(RecordingInspector.STATEMENTS.get()).hasSize(1);
+        assertThat(SqlRecorder.STATEMENTS.get()).hasSize(1);
     }
 
     /**
@@ -318,10 +306,10 @@ class AdminEndpointIT {
 
     @Test
     void feedbackRequiresAdminTokenBeforeValidationOrDatabaseAccess() throws Exception {
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         JsonNode response = json(mvc.perform(get("/v2/admin/feedback?limit=nope&include_team=nope")), 401);
         assertThat(response).isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
-        assertThat(RecordingInspector.STATEMENTS.get()).isEmpty();
+        assertThat(SqlRecorder.STATEMENTS.get()).isEmpty();
     }
 
     @Test
@@ -507,13 +495,13 @@ class AdminEndpointIT {
 
     @Test
     void challengeVideoRoutesRequireAdminTokenBeforeQueryValidationOrDatabaseAccess() throws Exception {
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         assertThat(json(mvc.perform(get("/v2/admin/challenge-videos?limit=nope&visibility=nope")), 401))
                 .isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
         assertThat(json(mvc.perform(get("/v2/admin/challenge-videos/{id}/playback", UUID.randomUUID())
                 .param("exclude_actors", "nothex12")), 401))
                 .isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
-        assertThat(RecordingInspector.STATEMENTS.get()).isEmpty();
+        assertThat(SqlRecorder.STATEMENTS.get()).isEmpty();
     }
 
     @Test
@@ -592,10 +580,10 @@ class AdminEndpointIT {
 
     @Test
     void challengeListShowsLiveChallengesWithTeamFlagAndPseudonymousHost() throws Exception {
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         assertThat(json(mvc.perform(get("/v2/admin/challenges?limit=nope")), 401))
                 .isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
-        assertThat(RecordingInspector.STATEMENTS.get()).isEmpty();
+        assertThat(SqlRecorder.STATEMENTS.get()).isEmpty();
 
         UUID team = UUID.randomUUID();
         jdbc.update("""
@@ -688,10 +676,10 @@ class AdminEndpointIT {
 
     @Test
     void challengeCommentsListLiveCommentsWithTeamFlagsAndPseudonyms() throws Exception {
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         assertThat(json(mvc.perform(get("/v2/admin/challenge-comments")), 401))
                 .isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
-        assertThat(RecordingInspector.STATEMENTS.get()).isEmpty();
+        assertThat(SqlRecorder.STATEMENTS.get()).isEmpty();
 
         UUID challenge = insertChallenge("member", null);
         UUID deletedChallenge = insertChallenge("member", NOW.minusMinutes(1));
@@ -811,11 +799,11 @@ class AdminEndpointIT {
 
     @Test
     void uploadOnlyPlaybackSignsOnlyUnlinkedLiveUploadsAndHidesEverythingElse() throws Exception {
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         assertThat(json(mvc.perform(get("/v2/admin/upload-only-videos/{id}/playback", UUID.randomUUID())
                 .param("exclude_actors", "nothex12")), 401))
                 .isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
-        assertThat(RecordingInspector.STATEMENTS.get()).isEmpty();
+        assertThat(SqlRecorder.STATEMENTS.get()).isEmpty();
 
         // 재생: 미연결 finalized 업로드(video_id 로 연결된 신형)
         UUID playable = insertUploadIntent(
@@ -878,7 +866,7 @@ class AdminEndpointIT {
 
     @Test
     void readingRoutesRequireAdminTokenBeforeQueryValidationOrDatabaseAccess() throws Exception {
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         var unauthorized = mvc.perform(get("/v2/admin/reading-sessions?limit=nope&status=nope"))
                 .andReturn().getResponse();
         assertThat(unauthorized.getStatus()).isEqualTo(401);
@@ -891,7 +879,7 @@ class AdminEndpointIT {
         assertThat(json(mvc.perform(get("/v2/admin/reading-recordings/{id}/playback", UUID.randomUUID())
                 .param("exclude_actors", "nothex12")), 401))
                 .isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
-        assertThat(RecordingInspector.STATEMENTS.get()).isEmpty();
+        assertThat(SqlRecorder.STATEMENTS.get()).isEmpty();
     }
 
     @Test
@@ -2200,10 +2188,10 @@ class AdminEndpointIT {
         if (authorization != null) {
             request.header("Authorization", authorization);
         }
-        RecordingInspector.STATEMENTS.get().clear();
+        SqlRecorder.STATEMENTS.get().clear();
         JsonNode response = json(mvc.perform(request), 401);
         assertThat(response).isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
-        assertThat(RecordingInspector.STATEMENTS.get()).isEmpty();
+        assertThat(SqlRecorder.STATEMENTS.get()).isEmpty();
     }
 
     private JsonNode authorized(String path, int status) throws Exception {
