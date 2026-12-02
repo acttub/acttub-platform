@@ -124,6 +124,8 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
     // 설정(@Import·properties)이 다른 클래스마다 Spring 컨텍스트가 새로 떠서 한 줄로 돌면 느리다(SOMA-552).
     // fork 마다 JVM 이 따로라 PostgresContainerSupport 의 컨테이너도 fork 마다 따로 뜬다.
+    // 3·4 로 올려도 CI(4코어)에서 빨라지지 않았다. 2 에서 이미 CPU 를 85% 넘게 쓰고, 늘린 fork 마다 컨텍스트가
+    // 다시 떠서 일의 합이 늘었다. 4 는 메모리 16GB 중 14.6GB 를 썼다(SOMA-1215, 값마다 5번 잼, 2026-12-02).
     maxParallelForks = 2
     systemProperty("file.encoding", "UTF-8")
     // ValueCheckCatalogIT 가 기능 스펙의 「상태」 표를 읽는다. 스펙만 고쳐도 테스트가 다시 돌게 입력으로 둔다.
