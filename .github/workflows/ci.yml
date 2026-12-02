@@ -181,6 +181,7 @@ jobs:
         run: |
           .github/scripts/ci-changes-test.sh
           .github/scripts/doc-refs-test.sh
+          .github/scripts/jira-status-test.sh
           deploy/guard-test.sh
           deploy/home/deploy-test.sh
           node --test deploy/maintenance/maintenance.test.mjs
