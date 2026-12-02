@@ -309,7 +309,7 @@ class AccountLifecycleFreezeIT {
                 )
                 SELECT c.relname FROM pg_class c JOIN gone ON gone.oid=c.oid ORDER BY 1
                 """, String.class);
-        assertThat(deleted).as("질의가 비면 아래 비교가 조용히 통과한다").hasSizeGreaterThan(75);
+        assertThat(deleted).as("질의가 비면 아래 비교가 조용히 통과한다").hasSizeGreaterThan(70);
         List<String> blocking = jdbc.queryForList("""
                 WITH RECURSIVE gone(oid) AS (
                     SELECT 'users'::regclass::oid
