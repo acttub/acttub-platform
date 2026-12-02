@@ -1,6 +1,7 @@
 package com.acttub.actingapi.feature.coach.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -351,5 +352,108 @@ class FreeCoachReplyLimitTest {
         when(conversations.reopen(eq(conversation), eq(2L), any(), any())).thenReturn(new Saved(3, "open", null, 3));
         service(FREE).resume(user, conversation, null);
         verify(conversations).reopen(eq(conversation), eq(2L), any(), any());
+    }
+
+    // ---- 자리마다 경계값(SOMA-1201) ----
+    // 상한을 쓰는 셈이 자리마다 다르다(지금까지 응답 수 ≥ 상한 − 1, 응답 번호 ≥ 상한 − 1, ≥ 상한 − 2, 목적별 9). 자리마다 경계 양쪽을 본다.
+
+    @Test
+    @DisplayName("대화를 다시 읽을 때의 상한: 무료 상한은 배우 답 + 1이고, 기본 상한(24)보다 작을 때만 줄인다")
+    void theReadLimitIsLoweredOnlyBelowTheStandardLimit() {
+        assertThat(service(userId -> 1).replyLimit(user, "three_layers_v1")).isEqualTo(2);
+        assertThat(service(userId -> 22).replyLimit(user, "three_layers_v1")).isEqualTo(23);
+        assertThat(service(userId -> 23).replyLimit(user, "three_layers_v1")).isEqualTo(24);
+        assertThat(service(userId -> 24).replyLimit(user, "three_layers_v1")).isEqualTo(24);
+    }
+
+    @Test
+    @DisplayName("연습 루프 라우터: 무료 상한은 24보다 작을 때만 걸리고, 상한 − 1번째에 정리, 상한 번째에 닫는다")
+    void theRouterWrapsOneBeforeTheLimitAndClosesAtIt() throws Exception {
+        var loop = StructuredJson.MAPPER.readTree("{\"statuses\":[\"\"]}");
+        assertThat(PracticeLoopRouter.before(loop, 0, 23).freeCapped()).isTrue();
+        assertThat(PracticeLoopRouter.before(loop, 0, 24).freeCapped()).isFalse();
+        assertThat(free(FREE_CAP - 1, PracticeLoopRouter.GAP, 3).freeLast()).isFalse();
+        assertThat(free(FREE_CAP, PracticeLoopRouter.GAP, 3).freeLast()).isTrue();
+        assertThat(pro(24, PracticeLoopRouter.GAP, 3).freeLast()).as("Pro 는 상한에서도 무료 마지막 응답이 아니다").isFalse();
+
+        assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, pro(22, PracticeLoopRouter.GAP, 3))).isEqualTo(PracticeLoopRouter.FIND);
+        assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, pro(23, PracticeLoopRouter.GAP, 3))).isEqualTo(PracticeLoopRouter.WRAP_UP);
+        assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, pro(24, PracticeLoopRouter.GAP, 3))).isEqualTo(PracticeLoopRouter.END);
+
+        var already = new PracticeLoopRouter.Classified(Kind.CORRECTION, false, "model").withAlready(true);
+        assertThat(PracticeLoopRouter.routeAlready(already, pro(22, PracticeLoopRouter.FIND, 4), "답하기", false, false))
+                .isEqualTo(PracticeLoopRouter.ASK_DONE);
+        assertThat(PracticeLoopRouter.routeAlready(already, pro(23, PracticeLoopRouter.FIND, 4), "답하기", false, false))
+                .isEqualTo(PracticeLoopRouter.WRAP_DONE);
+        assertThat(PracticeLoopRouter.routeAlready(already, free(FREE_CAP - 2, PracticeLoopRouter.FIND, 4), "답하기", false, false))
+                .isEqualTo(PracticeLoopRouter.ASK_DONE);
+        assertThat(PracticeLoopRouter.routeAlready(already, free(FREE_CAP - 1, PracticeLoopRouter.FIND, 4), "답하기", false, false))
+                .isEqualTo(PracticeLoopRouter.WRAP_DONE);
+        assertThat(PracticeLoopRouter.routeAlready(already, free(FREE_CAP, PracticeLoopRouter.FIND, 4), "답하기", false, false))
+                .as("무료 상한에서는 대조 쪽 할 일 그대로").isEqualTo("답하기");
+    }
+
+    @Test
+    @DisplayName("목적별 코칭: 응답 8번 뒤(9번째)에 정리하고, 무료 상한은 9보다 작을 때만 처음부터 세며, 기본 상한은 다시 연 시점부터 센다")
+    void thePurposeLoopWrapsAtNineOrAtAFreeCapBelowIt() {
+        var plain = purposeState("{\"step\":0}");
+        assertThat(purposeWraps(plain, 7, 0)).isFalse();
+        assertThat(purposeWraps(plain, 8, 0)).isTrue();
+        assertThat(purposeWraps(plain, 6, FREE_CAP)).isFalse();
+        assertThat(purposeWraps(plain, 7, FREE_CAP)).isTrue();
+        assertThat(purposeWraps(plain, 7, 9)).as("무료 상한이 9면 기본 상한과 같다").isFalse();
+        assertThat(purposeWraps(plain, 8, 9)).isTrue();
+        var resumed = purposeState("{\"step\":0,\"resumed_at\":5}");
+        assertThat(purposeWraps(resumed, 12, 0)).isFalse();
+        assertThat(purposeWraps(resumed, 13, 0)).isTrue();
+        assertThat(purposeWraps(resumed, 6, FREE_CAP)).isFalse();
+        assertThat(purposeWraps(resumed, 7, FREE_CAP)).isTrue();
+        assertThat(purposeWraps(resumed, 8, 9)).as("무료 상한이 9면 기본 상한처럼 다시 연 시점부터 센다").isFalse();
+    }
+
+    static boolean purposeWraps(ObjectNode state, int replies, int freeCap) {
+        return PurposeLoop.decide(PurposeLoop.Purpose.STUCK, state, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, replies, freeCap).wrap();
+    }
+
+    @Test
+    @DisplayName("이어하기: 상한까지 두 번이 안 남으면 막는다 — Pro 는 응답 22번부터, 무료는 6번부터. Pro 는 상한 사유로 닫혀도 연다")
+    void resumingIsBlockedTwoRepliesBeforeTheLimit() {
+        when(conversations.reopen(eq(conversation), eq(2L), any(), any())).thenReturn(new Saved(3, "open", null, 3));
+        assertResumable(CoachFreeReplies.NONE, loop("closed", "exhausted", 21));
+        assertResumeBlocked(CoachFreeReplies.NONE, loop("closed", "exhausted", 22));
+        assertResumable(FREE, loop("closed", "exhausted", 5));
+        assertResumeBlocked(FREE, loop("closed", "exhausted", 6));
+        assertResumable(CoachFreeReplies.NONE, loop("closed", "limit", 3));
+        assertResumeBlocked(FREE, loop("closed", "limit", 3));
+    }
+
+    void assertResumable(CoachFreeReplies free, CoachSessionSnapshot closed) {
+        stored(closed);
+        assertThatCode(() -> service(free).resume(user, conversation, null)).doesNotThrowAnyException();
+    }
+
+    void assertResumeBlocked(CoachFreeReplies free, CoachSessionSnapshot closed) {
+        stored(closed);
+        assertThatThrownBy(() -> service(free).resume(user, conversation, null)).hasMessage("conversation_limit_reached");
+    }
+
+    @Test
+    @DisplayName("화면 상한: 목적별은 9 + 다시 연 시점(상한 안에서), 정리 뒤 연습 루프는 코치 응답 수 + 1(상한 안에서)")
+    void theDisplayedLimitAtEachKindOfConversation() {
+        assertThat(ConversationService.displayLimit(session("open", "", "three_layers_v1", "stuck", purposeState("{\"step\":0}"), 3), 3, 0))
+                .isEqualTo(9);
+        var resumedAt3 = session("open", "", "three_layers_v1", "stuck", purposeState("{\"step\":0,\"resumed_at\":3}"), 3);
+        assertThat(ConversationService.displayLimit(resumedAt3, 3, 0)).isEqualTo(12);
+        assertThat(ConversationService.displayLimit(resumedAt3, 3, FREE_CAP)).isEqualTo(FREE_CAP);
+        var resumedAt20 = session("open", "", "three_layers_v1", "stuck", purposeState("{\"step\":0,\"resumed_at\":20}"), 3);
+        assertThat(ConversationService.displayLimit(resumedAt20, 3, 0)).as("상한 24를 넘지 않는다").isEqualTo(24);
+
+        ObjectNode closingState = StructuredJson.MAPPER.createObjectNode();
+        closingState.putObject(DirectVideoPracticeLoop.STATE_KEY).putArray("statuses").add("다음에 닫기: 예");
+        assertThat(ConversationService.displayLimit(session("open", "", "three_layers_v1", null, closingState, 22), 22, 0)).isEqualTo(23);
+        assertThat(ConversationService.displayLimit(session("open", "", "three_layers_v1", null, closingState, 23), 23, 0)).isEqualTo(24);
+        assertThat(ConversationService.displayLimit(session("open", "", "three_layers_v1", null, closingState, 24), 24, 0)).isEqualTo(24);
+        assertThat(ConversationService.displayLimit(session("open", "", "three_layers_v1", null, closingState, 7), 7, FREE_CAP)).isEqualTo(FREE_CAP);
+        assertThat(ConversationService.displayLimit(session("open", "", "three_layers_v1", null, closingState, 8), 8, FREE_CAP)).isEqualTo(FREE_CAP);
     }
 }

@@ -1812,4 +1812,48 @@ class DirectVideoCoachTest {
         verify(model).reply(eq(file), anyList(), prompts.capture());
         assertThat(prompts.getValue()).doesNotContain("## 1층 관찰").doesNotContain("## 1층 관찰 대기");
     }
+
+    // ---- 응답 상한 자리마다 경계값(SOMA-1201) ----
+
+    @Test void theReplyBeforeTheTurnBudgetStaysOpenAndTheLastOneCloses() {
+        for (int existing : List.of(22, 23)) {
+            var turns = new ArrayList<CoachTurnSnapshot>();
+            for (int i = 0; i < existing; i++) turns.add(new CoachTurnSnapshot("ai", "이전 코칭 " + i));
+            var result = engine.reply(session().withTurns(turns), "알겠어", UUID.randomUUID());
+            assertThat(result.session().closeReason()).as("기존 코치 응답 %d번 뒤", existing)
+                    .isEqualTo(existing == 22 ? "" : "turn_budget");
+        }
+    }
+
+    /** 코치 응답 {@code coachReplies}번(시작 포함) 뒤, 정리하고 한 번 받아 준(다음에 닫기) 연습 루프 대화. 다음 말이 물음이 아니면 코치 AI 없이 닫힌다. */
+    CoachSessionSnapshot answeredAfterWrapUp(int coachReplies) {
+        var turns = new ArrayList<CoachTurnSnapshot>();
+        turns.add(new CoachTurnSnapshot("ai", "첫 질문"));
+        for (int i = 1; i < coachReplies; i++) {
+            turns.add(new CoachTurnSnapshot("actor", "배우 답 " + i));
+            turns.add(new CoachTurnSnapshot("ai", "이전 코칭 " + i));
+        }
+        var loopState = CoachingStateReducer.empty();
+        var statuses = loopState.putObject("practice_loop").put("design", "버릇: 말이 빠른 편이에요").putArray("statuses");
+        statuses.add("");
+        for (int i = 1; i < coachReplies - 2; i++) statuses.add("할 일: " + PracticeLoopRouter.FIND);
+        statuses.add("할 일: " + PracticeLoopRouter.WRAP_UP + "\n단계: 4");
+        statuses.add("할 일: 답하기\n다음에 닫기: 예");
+        return session().withTurns(turns).withCoachingState("three_layers_v1", 0, loopState, "open", "");
+    }
+
+    String closeReasonWithoutTheModel(CoachFreeReplies free, int coachReplies) {
+        when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
+        var result = freeLoopEngine(free).reply(answeredAfterWrapUp(coachReplies), "붙잡고 싶었던 것 같아요", UUID.randomUUID());
+        assertThat(result.reply().message()).isEqualTo(DirectVideoCoach.fixedClosing(null, false));
+        return result.session().closeReason();
+    }
+
+    @Test void aClosingWithoutTheModelIsTheLimitFromTheReplyBeforeTheLast() {
+        assertThat(closeReasonWithoutTheModel(CoachFreeReplies.NONE, 21)).as("Pro 22번째 응답").isEqualTo("interrupted");
+        assertThat(closeReasonWithoutTheModel(CoachFreeReplies.NONE, 22)).as("Pro 23번째 응답(상한 24 − 1)").isEqualTo("turn_budget");
+        assertThat(closeReasonWithoutTheModel(userId -> 7, 5)).as("무료 6번째 응답").isEqualTo("interrupted");
+        assertThat(closeReasonWithoutTheModel(userId -> 7, 6)).as("무료 7번째 응답(상한 8 − 1)").isEqualTo("turn_budget");
+        verify(model, never()).reply(any(), anyList(), anyString());
+    }
 }
