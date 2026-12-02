@@ -155,6 +155,14 @@ jobs:
           retention-days: 1
           path: apps/api/build/reports/jacoco/test/jacocoTestReport.xml
 
+      # 성공한 실행에서도 클래스·메서드별 시간과 Spring 기동 로그를 볼 수 있게 JUnit XML 을 남깁니다(SOMA-1215).
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.changes.outputs.api == 'true'
+        with:
+          name: api-test-results
+          retention-days: 3
+          path: apps/api/build/test-results/test/*.xml
+
       - name: Upload test report
         if: failure()
         uses: actions/upload-artifact@v4
