@@ -6,9 +6,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,13 +32,15 @@ import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
- * {@link LlmTelemetry} 의 Langfuse 구현. 자체 호스팅한 관측 서버로 보낸다.
+ * {@link LlmTelemetry} 의 Langfuse 구현. 바깥 수탁사인 Langfuse Cloud 로 보내고, 28일이 지난 기록은
+ * {@link LangfuseRetentionScheduler} 가 이 클래스로 지운다.
  *
  * <p><b>왜 SDK 를 안 쓰나</b> — Langfuse 에는 추적을 보내는 Java SDK 가 없고, 공식 경로가
  * OpenTelemetry 로 {@code /api/public/otel/v1/traces} 에 보내는 것이다. 그런데 우리 호출
@@ -166,6 +172,82 @@ public class LangfuseTelemetry implements LlmTelemetry {
             // 예외 메시지에는 인증값·응답 본문·주소가 섞일 수 있어 종류만 남긴다.
             LOG.warn("LLM 관측 전송 실패 ({}): {}", path, failure.getClass().getSimpleName());
         }
+    }
+
+    // --- 보관 기간 (SOMA-1160) ------------------------------------------------
+
+    /** 지우기 API 가 한 요청에 받는 기록 수의 최대. 무료 요금제는 지우기 요청이 하루 50번이라 한 회차에 한 번만 보낸다. */
+    static final int DELETE_LIMIT = 1_000;
+
+    /** 관찰 목록 한 쪽의 최대 크기. */
+    private static final int OBSERVATION_PAGE = 1_000;
+
+    /** 한 회차에 읽는 쪽 수 상한. 읽기 API 는 분당 30번이다. 하루 관찰은 천 건 안팎이라 한두 쪽이면 된다. */
+    static final int MAX_OBSERVATION_PAGES = 10;
+
+    /**
+     * {@code cutoff} 전에 시작한 관찰이 있는 기록을 지우고, 지우라고 보낸 기록 수를 낸다. 꺼져 있으면 아무것도 하지 않는다.
+     *
+     * <p>지울 기록 id 는 Langfuse 의 관찰 목록(v2)에서 얻는다. 우리 DB 로 만들지 않는 까닭은 기록 id 가 연습 세션·나누기 작업처럼
+     * 여러 표의 id 이고, 탈퇴나 연습 삭제로 그 행이 지워지면 id 를 다시 얻을 수 없어서다. 무엇이 남아 있는지는 Langfuse 만 안다.
+     * v4 공개 API 에는 기록 목록이 없어 관찰을 읽어 기록 id 를 모은다. 기록을 지우면 그 아래 관찰·점수도 함께 지워진다(비동기, 보통 15분 안).
+     *
+     * <p>환경으로 거르지 않는다. dev·운영이 한 프로젝트라 어느 서버든 하나만 돌아도 보관 기간이 지켜진다. 두 서버가 같은 기록을 지워도
+     * 결과는 같다.
+     *
+     * @throws RuntimeException 읽기나 지우기가 실패하면. 다음 회차가 남은 것을 다시 읽어 지운다.
+     */
+    public int deleteTracesStartedBefore(Instant cutoff) {
+        if (!enabled) {
+            return 0;
+        }
+        Set<String> traceIds = new LinkedHashSet<>();
+        String cursor = null;
+        for (int page = 0; page < MAX_OBSERVATION_PAGES && traceIds.size() < DELETE_LIMIT; page++) {
+            JsonNode body = observationsStartedBefore(cutoff, cursor);
+            body.path("data").forEach(observation -> {
+                JsonNode traceId = observation.path("traceId");
+                if (traceId.isString() && !traceId.stringValue().isEmpty()) {
+                    traceIds.add(traceId.stringValue());
+                }
+            });
+            JsonNode next = body.path("meta").path("cursor");
+            cursor = next.isString() && !next.stringValue().isEmpty() ? next.stringValue() : null;
+            if (cursor == null) {
+                break;
+            }
+        }
+        List<String> batch = traceIds.stream().limit(DELETE_LIMIT).toList();
+        if (cursor != null || traceIds.size() > DELETE_LIMIT) {
+            LOG.warn("지울 Langfuse 기록이 한 회차 상한보다 많다. {}건만 지우고 나머지는 다음 회차에 지운다", batch.size());
+        }
+        if (batch.isEmpty()) {
+            return 0;
+        }
+        ObjectNode request = mapper.createObjectNode();
+        batch.forEach(request.putArray("traceIds")::add);
+        client.method(HttpMethod.DELETE)
+                .uri(URI.create(host + "/api/public/traces"))
+                .header("Authorization", authorization)
+                .header("Content-Type", "application/json")
+                .body(mapper.writeValueAsString(request))
+                .retrieve()
+                .toBodilessEntity();
+        LOG.info("{} 전에 시작한 Langfuse 기록 {}건을 지우라고 보냈다", cutoff, batch.size());
+        return batch.size();
+    }
+
+    /** 관찰의 id·기록 id 만 읽는다({@code fields=core}). 입력·출력은 받지 않는다. */
+    private JsonNode observationsStartedBefore(Instant cutoff, String cursor) {
+        String query = "?fields=core&limit=" + OBSERVATION_PAGE
+                + "&toStartTime=" + encodePathSegment(cutoff.toString())
+                + (cursor == null ? "" : "&cursor=" + encodePathSegment(cursor));
+        String body = client.get()
+                .uri(URI.create(host + "/api/public/v2/observations" + query))
+                .header("Authorization", authorization)
+                .retrieve()
+                .body(String.class);
+        return body == null ? mapper.missingNode() : mapper.readTree(body);
     }
 
     // --- 프롬프트 버전 (SOMA-585) --------------------------------------------
@@ -418,8 +500,8 @@ public class LangfuseTelemetry implements LlmTelemetry {
     /**
      * HTTP/1.1 로 고정한다. JDK 의 기본값은 HTTP/2 라서 {@code http://} 주소에는 업그레이드
      * 헤더(h2c)를 붙이는데, Langfuse 웹(Next.js)은 그것을 받으면 응답 없이 연결을 닫는다 —
-     * 로그에는 "header parser received no bytes" 로만 남는다. 같은 호스트 안에서 평문으로
-     * 부르는 자리라 HTTP/2 로 얻을 것도 없다.
+     * 로그에는 "header parser received no bytes" 로만 남는다(2026-09-13 홈서버 Langfuse). Cloud 의
+     * {@code https://} 주소에서는 이 문제가 없지만 기록 몇 건을 보내는 데 HTTP/2 로 얻을 것도 없어 그대로 둔다.
      */
     static java.net.http.HttpClient httpClient() {
         return java.net.http.HttpClient.newBuilder()

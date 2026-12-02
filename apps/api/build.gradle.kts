@@ -17,7 +17,7 @@ plugins {
 
 /*
  * apps/api 는 모듈(modules 아래)과 이 실행 모듈로 나뉜다(ADR-042). 모듈 목록과 순서는 settings.gradle.kts, 모듈이 쓰는 모듈은
- * 각 모듈의 build.gradle.kts 에 있다. 이 프로젝트는 메인 클래스, 모든 도메인을 아는 클래스(openapi, platform/operation),
+ * 각 모듈의 build.gradle.kts 에 있다. 이 프로젝트는 메인 클래스, 모든 도메인을 아는 클래스(openapi, operation),
  * 리소스, 시험을 갖고 jar 하나를 만든다.
  */
 allprojects {
@@ -111,6 +111,9 @@ tasks.withType<Test>().configureEach {
     // 로컬 .env 를 테스트가 읽지 못하게 막는다(DotenvEnvironmentPostProcessor). 이 가드가
     // 없으면 실 API 키가 흘러들어, 스텁을 쓰는 줄 알았던 테스트가 진짜 호출을 하게 된다.
     systemProperty("acttub.dotenv.enabled", "false")
+    // Langfuse 설정은 프로세스 환경에서만 읽는다(LangfuseTelemetry). 셸에 키가 있어도 테스트가 진짜 Langfuse 에 보내거나
+    // 기록을 지우지 않게 주소를 비운다(BackgroundSchedulesIT 가 지우기 작업을 매초 돌린다).
+    environment("LANGFUSE_HOST", "")
 
     // testcontainers 가 쓰는 docker-java 는 기본 Docker API 버전이 1.32 인데,
     // 최신 Docker Engine 은 그 버전을 400 으로 거부한다("Could not find a valid Docker environment"

@@ -15,7 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.feature.challenge.app.ChallengeRepository;
+import com.acttub.actingapi.community.challenge.app.ChallengeRepository;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.dialect.Dialect;

@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 
 import com.acttub.actingapi.ActingApiApplication;
-import com.acttub.actingapi.feature.auth.app.JwtService;
-import com.acttub.actingapi.feature.coach.adapter.db.CoachStorageFixtures;
+import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.coaching.coach.adapter.db.CoachStorageFixtures;
 import com.acttub.actingapi.integration.llm.GeneratedText;
 import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.integration.llm.TokenUsage;
