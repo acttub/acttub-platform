@@ -1,4 +1,4 @@
-package com.acttub.actingapi.feature.coach.app;
+package com.acttub.actingapi.feature.coach.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
  * 그대로 쓰인다. 저장된 대화와 어긋나지 않게 글자를 묶어 둔다 — 바꾸려면 저장된 대화를 어떻게 읽을지부터 정해야 한다.
  */
 class CoachTaskNamesTest {
+
     @Test void practiceLoopTaskNamesAreTheStoredText() {
         assertThat(List.of(PracticeLoopRouter.WANT, PracticeLoopRouter.GAP, PracticeLoopRouter.FIND, PracticeLoopRouter.EASY,
                 PracticeLoopRouter.REASK, PracticeLoopRouter.PROPOSE, PracticeLoopRouter.POINT_OUT, PracticeLoopRouter.POINT_OUT_OTHER,
@@ -27,13 +28,13 @@ class CoachTaskNamesTest {
     }
 
     @Test void purposeStepAndTaskNamesAreTheStoredText() {
-        assertThat(List.of(PurposeLoop.CARD, PurposeLoop.METHOD, PurposeLoop.REASON, PurposeLoop.LINE, PurposeLoop.SEEN,
-                PurposeLoop.VIEW, PurposeLoop.CELL, PurposeLoop.CONCERN_STEP, PurposeLoop.NEED, PurposeLoop.HEAR, PurposeLoop.TRY,
-                PurposeLoop.WRAP, PurposeLoop.INTENT))
+        assertThat(List.of(PurposeRouter.CARD, PurposeRouter.METHOD, PurposeRouter.REASON, PurposeRouter.LINE, PurposeRouter.SEEN,
+                PurposeRouter.VIEW, PurposeRouter.CELL, PurposeRouter.CONCERN_STEP, PurposeRouter.NEED, PurposeRouter.HEAR, PurposeRouter.TRY,
+                PurposeRouter.WRAP, PurposeRouter.INTENT))
                 .containsExactly("card", "method", "reason", "line", "seen", "view", "cell", "concern", "need", "hear", "try", "wrap",
                         "intent");
-        assertThat(List.of(PurposeLoop.END, PurposeLoop.ANSWER, PurposeLoop.ACCEPT, PurposeLoop.EASY, PurposeLoop.PROPOSE,
-                PurposeLoop.ANOTHER_CARD))
+        assertThat(List.of(PurposeRouter.END, PurposeRouter.ANSWER, PurposeRouter.ACCEPT, PurposeRouter.EASY, PurposeRouter.PROPOSE,
+                PurposeRouter.ANOTHER_CARD))
                 .containsExactly("end", "answer", "accept", "easy", "propose", "another");
     }
 }

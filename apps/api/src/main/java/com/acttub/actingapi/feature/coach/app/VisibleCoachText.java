@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
 
 /**
  * 모델이 쓰는 원문 조각에서 배우에게 보일 부분만 골라 흘려보낸다(코칭 스트리밍).
@@ -65,7 +66,7 @@ final class VisibleCoachText {
         if (piece == null || piece.isEmpty()) return;
         raw.append(piece);
         String visible = visible(raw.toString(), opening);
-        if (DirectVideoPracticeLoop.looksBrokenSoFar(visible, language)) throw new Broken(visible);
+        if (CoachReplyText.looksBrokenSoFar(visible, language)) throw new Broken(visible);
         visible = holdTrailingJamo(visible);
         if (visible.length() > sent.length() && visible.startsWith(sent)) {
             out.accept(visible.substring(sent.length()));
@@ -88,7 +89,7 @@ final class VisibleCoachText {
         if (opening) {
             int design = text.indexOf("</설계>");
             // 연기 아님으로 분류한 첫 응답은 서버가 고정 문구로 끊는다. 모델의 <코치> 말("없음")은 보이지 않는다.
-            if (design >= 0 && DirectVideoPracticeLoop.notActing(DirectVideoPracticeLoop.parse(text.substring(0, design + 5)))) return "";
+            if (design >= 0 && DirectVideoPracticeLoop.notActing(CoachReplyText.parse(text.substring(0, design + 5)))) return "";
         }
         int coach = text.indexOf(COACH_OPEN);
         if (coach >= 0) {
@@ -114,7 +115,7 @@ final class VisibleCoachText {
         text = holdMemoHead(text);
         text = STRAY_TAG.matcher(text).replaceAll("");
         // 자리표시([상대]·[인물])는 말로 바꿔 보낸다. 끝에 덜 쓴 "[상"·"[인물"은 다음 조각까지 잡아 둔다.
-        text = DirectVideoPracticeLoop.withoutPlaceholders(text);
+        text = CoachReplyText.withoutPlaceholders(text);
         int bracket = text.lastIndexOf('[');
         if (bracket >= 0 && text.indexOf(']', bracket) < 0) {
             String tail = text.substring(bracket + 1);

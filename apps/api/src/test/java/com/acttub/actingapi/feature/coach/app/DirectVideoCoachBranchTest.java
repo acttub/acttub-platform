@@ -26,6 +26,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /** 연습 루프 둘째 응답부터의 갈래: 깨진 답, 시간 표기 다시 쓰기, 쉽게 묻기·답 제안의 재료, 흐름 B, 스트리밍의 기본 모델 대체. */
 class DirectVideoCoachBranchTest {

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import com.acttub.actingapi.platform.json.LenientJson;
 import tools.jackson.databind.json.JsonMapper;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /**
  * 일반 배우의 맞춤 코칭 설정 (SOMA-795).

@@ -11,6 +11,7 @@ import com.acttub.actingapi.feature.coach.app.ConversationRepository.NoteView;
 import com.acttub.actingapi.feature.coach.app.ConversationRepository.Replay;
 import com.acttub.actingapi.feature.coach.app.ConversationRepository.Saved;
 import com.acttub.actingapi.feature.coach.domain.CoachTurnSnapshot;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.schema.ExperienceVersion;
@@ -21,6 +22,7 @@ import com.acttub.actingapi.platform.web.Hashing;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /**
  * 0.1.0 회차의 코치 대화 (practice.coach, practice.note).
@@ -42,7 +44,6 @@ public class ConversationService {
 
     /** 코치 응답 수의 상한 — 시작 응답을 포함한다(§7-1, §8-5). 값은 그 상한으로 대화를 닫는 쪽이 갖는다. */
     public static final int LEGACY_REPLY_LIMIT = CoachPrompt.TURN_BUDGET;
-    public static final int THREE_LAYERS_REPLY_LIMIT = PracticeLoopRouter.LAST_REPLY;
 
     /** 무료 상한(SOMA-1131)으로 닫힌 마지막 코치 말 끝에 서버가 붙이는 한 줄. 모델이 쓰지 않는다. */
     static final String FREE_LIMIT_NOTE = "무료 코칭은 여기까지예요. Pro는 끝까지 이어서 코칭받을 수 있어요.";
@@ -191,7 +192,7 @@ public class ConversationService {
     public int replyLimit(UUID userId, String experienceVersion) {
         int limit = replyLimit(experienceVersion);
         if (!ExperienceVersion.THREE_LAYERS_V1.dbValue().equals(experienceVersion)) return limit;
-        return CoachFreeReplies.within(limit, CoachFreeReplies.coachReplyCap(freeReplies, userId));
+        return new ReplyBudget(limit, CoachFreeReplies.coachReplyCap(freeReplies, userId)).last();
     }
 
     /** Test-only: 다른 시작을 기다리는 시간을 줄여 본다. */
@@ -273,7 +274,7 @@ public class ConversationService {
                     replayed.revision(),
                     replayed.coachMessage(),
                     (int) originalTurns.stream().filter(turn -> "coach".equals(turn.role())).count(),
-                    CoachFreeReplies.within(replyLimit(loaded.session()), freeCap(loaded.session())),
+                    new ReplyBudget(replyLimit(loaded.session()), freeCap(loaded.session())).last(),
                     originalTurns,
                     "closed".equals(replayed.status()) ? conversations.note(userId, loaded.practiceId()) : null,
                     PurposeLoop.view(loaded.session().sessionPurpose(), loaded.session().coachingState()),
@@ -358,8 +359,7 @@ public class ConversationService {
         int replies = coachReplies(session);
         int freeCap = freeCap(session);
         // 무료 상한(SOMA-1131)으로 닫힌 대화는 이어 가지 않는다. 상한에 가까운 대화도 같다.
-        if (replies >= CoachFreeReplies.within(THREE_LAYERS_REPLY_LIMIT, freeCap) - 2
-                || freeCap > 0 && "limit".equals(session.closeReason())) {
+        if (ReplyBudget.threeLayers(freeCap).blocksResume(replies, "limit".equals(session.closeReason()))) {
             throw new ApiException(409, "conversation_limit_reached");
         }
         ObjectNode state = session.coachingState() instanceof ObjectNode object
@@ -467,14 +467,14 @@ public class ConversationService {
         return java.util.stream.IntStream.range(0, stored.size())
                 .mapToObj(index -> new ConversationRepository.Turn(
                         index,
-                        "ai".equals(stored.get(index).role()) ? "coach" : stored.get(index).role(),
+                        stored.get(index).byCoach() ? "coach" : stored.get(index).role(),
                         stored.get(index).text(),
                         null))
                 .toList();
     }
 
     private static int coachReplies(CoachSessionSnapshot session) {
-        return (int) session.turns().stream().filter(turn -> "ai".equals(turn.role())).count();
+        return (int) session.turns().stream().filter(turn -> turn.byCoach()).count();
     }
 
     /**
@@ -487,19 +487,19 @@ public class ConversationService {
 
     /** @param freeCap 무료 코치 응답 상한(시작 응답 포함, SOMA-1131). 없으면 0 */
     static int displayLimit(CoachSessionSnapshot session, int coachReplies, int freeCap) {
-        int limit = CoachFreeReplies.within(replyLimit(session), freeCap);
+        ReplyBudget budget = new ReplyBudget(replyLimit(session), freeCap);
         // 목적별 코칭은 상한을 채우는 응답이 정리이고 그 응답에서 닫힌다.
         if (PurposeLoop.of(session) != null) {
             int resumed = session == null ? -1 : PurposeLoop.resumedAt(PurposeLoop.loop(session.coachingState()));
-            return Math.min(limit, PurposeLoop.REPLY_CAP + Math.max(0, resumed));
+            return budget.purposeShown(resumed);
         }
-        if (session == null || !"open".equals(session.status()) || session.coachingState() == null) return limit;
+        if (session == null || !"open".equals(session.status()) || session.coachingState() == null) return budget.last();
         var statuses = session.coachingState().path(DirectVideoPracticeLoop.STATE_KEY).path("statuses");
-        if (!statuses.isArray() || statuses.isEmpty()) return limit;
+        if (!statuses.isArray() || statuses.isEmpty()) return budget.last();
         String last = LenientJson.asText(statuses.get(statuses.size() - 1), "");
         boolean closesNext = PracticeLoopRouter.action(last).startsWith(PracticeLoopRouter.WRAP_UP)
                 || PracticeLoopRouter.statusField(last, "다음에 닫기").startsWith("예");
-        return closesNext ? Math.min(limit, coachReplies + 1) : limit;
+        return closesNext ? budget.closingShown(coachReplies) : budget.last();
     }
 
     private static int replyLimit(CoachSessionSnapshot session) {
@@ -508,7 +508,7 @@ public class ConversationService {
 
     public static int replyLimit(String experienceVersion) {
         return ExperienceVersion.THREE_LAYERS_V1.dbValue().equals(experienceVersion)
-                ? THREE_LAYERS_REPLY_LIMIT : LEGACY_REPLY_LIMIT;
+                ? ReplyBudget.THREE_LAYERS : LEGACY_REPLY_LIMIT;
     }
 
     /** 상한에 닿아 끝났는지, 배우가 마쳤는지. 엔진이 사유를 주지 않으면 소진으로 본다. */

@@ -5,6 +5,7 @@ import java.util.List;
 import com.acttub.actingapi.feature.coach.domain.CoachTurnSnapshot;
 import tools.jackson.databind.JsonNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.PracticeLoopRouter;
 
 /**
  * 같은 묶음의 지난 회차를 다음 회차 코치에게 넘기는 한 줄(세션.md, SOMA-602).

@@ -27,6 +27,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /** practice.coach: 시작·답·재전송·충돌·종료 사유를 저장소와 엔진 사이에서 어떻게 다루는지. */
 class ConversationServiceTest {
@@ -145,17 +146,17 @@ class ConversationServiceTest {
         closingState.putObject(DirectVideoPracticeLoop.STATE_KEY).putArray("statuses").add("다음에 닫기: 예");
         assertThat(ConversationService.displayLimit(session("open", "three_layers_v1", closingState), 5)).isEqualTo(6);
         assertThat(ConversationService.displayLimit(session("closed", "three_layers_v1", closingState), 5))
-                .isEqualTo(ConversationService.THREE_LAYERS_REPLY_LIMIT);
+                .isEqualTo(ReplyBudget.THREE_LAYERS);
         assertThat(ConversationService.displayLimit(session("open", "three_layers_v1", null), 5))
-                .isEqualTo(ConversationService.THREE_LAYERS_REPLY_LIMIT);
+                .isEqualTo(ReplyBudget.THREE_LAYERS);
         ObjectNode noStatuses = StructuredJson.MAPPER.createObjectNode();
         noStatuses.putObject(DirectVideoPracticeLoop.STATE_KEY).putArray("statuses");
         assertThat(ConversationService.displayLimit(session("open", "three_layers_v1", noStatuses), 5))
-                .isEqualTo(ConversationService.THREE_LAYERS_REPLY_LIMIT);
+                .isEqualTo(ReplyBudget.THREE_LAYERS);
         ObjectNode continuing = StructuredJson.MAPPER.createObjectNode();
         continuing.putObject(DirectVideoPracticeLoop.STATE_KEY).putArray("statuses").add("다음에 닫기: 아니오");
         assertThat(ConversationService.displayLimit(session("open", "three_layers_v1", continuing), 5))
-                .isEqualTo(ConversationService.THREE_LAYERS_REPLY_LIMIT);
+                .isEqualTo(ReplyBudget.THREE_LAYERS);
     }
 
     @Test void anAnswerWithCharactersOutsideTheAllowedRangeIsRejected() {
@@ -379,7 +380,7 @@ class ConversationServiceTest {
                 .hasMessage("conversation_conflict");
         closedConversation("legacy", null, "첫", "답", "정리");
         assertThatThrownBy(() -> service(listener).resume(user, conversation, null)).hasMessage("conversation_not_resumable");
-        String[] many = new String[ConversationService.THREE_LAYERS_REPLY_LIMIT * 2];
+        String[] many = new String[ReplyBudget.THREE_LAYERS * 2];
         java.util.Arrays.fill(many, "말");
         closedConversation("three_layers_v1", loopState("비추기"), many);
         assertThatThrownBy(() -> service(listener).resume(user, conversation, null)).hasMessage("conversation_limit_reached");
