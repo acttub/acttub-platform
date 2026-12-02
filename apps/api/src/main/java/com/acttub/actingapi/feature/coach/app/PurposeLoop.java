@@ -11,6 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /**
  * 목적별 코칭(SOMA-719). 앱이 코칭을 시작할 때 고른 세션 목적(평가 받기·막힌 곳 풀기·인물 이해하기)마다 대화 단계와
@@ -74,8 +75,6 @@ public final class PurposeLoop {
 
     /** 한 단계에서 머문(물음에 답하기·정정 받기·쉽게 다시 묻기) 응답이 이만큼 쌓이면 다음 단계로 넘긴다. */
     static final int MAX_STAYS = 2;
-    /** 목적 대화의 코치 응답 상한(시작 응답 포함). 상한을 채우는 응답은 정리다. */
-    static final int REPLY_CAP = 9;
     /** 인물 카드에서 빈 칸을 묻는 응답의 최대 수. */
     static final int MAX_CELLS = 3;
     /** 막힌 곳·인물에서 코치가 묻는 응답의 최대 수(시작 질문 포함). 넘으면 코치가 방향을 정해 주며 정리한다(10/20 사용자 결정). */
@@ -229,16 +228,14 @@ public final class PurposeLoop {
      */
     static Turn decide(Purpose purpose, JsonNode state, String actorText, String pressed,
             PracticeLoopRouter.Classified classified, int replies) {
-        return decide(purpose, state, actorText, pressed, classified, replies, 0);
+        return decide(purpose, state, actorText, pressed, classified, replies, ReplyBudget.threeLayers(0));
     }
 
     /**
-     * @param freeCap 무료 코칭의 코치 응답 상한(시작 응답 포함, SOMA-1131). 없으면 0. 다시 연 대화도 처음부터 센다 — 무료 한 번의
-     *                답 수를 넘기지 않는다
+     * @param budget 이 대화의 응답 상한. 무료 코칭(SOMA-1131)이면 무료 상한이 걸린다
      */
     static Turn decide(Purpose purpose, JsonNode state, String actorText, String pressed,
-            PracticeLoopRouter.Classified classified, int replies, int freeCap) {
-        boolean freeWrap = freeCap > 0 && freeCap < REPLY_CAP && replies >= freeCap - 1;
+            PracticeLoopRouter.Classified classified, int replies, ReplyBudget budget) {
         ObjectNode loop = loop(state);
         int index = index(purpose, loop);
         String current = purpose.steps.get(index);
@@ -254,10 +251,9 @@ public final class PurposeLoop {
                     case ANSWER, SELF_LINE, CHOICE, INSIGHT -> true;
                     default -> false;
                 };
-        // 대화 이어하기(SOMA-782): 다시 연 뒤에는 그때부터 센다 — 상한이 이어 가는 말마다 곧바로 정리를 만들지 않게 한다.
-        if (resumedAt(loop) >= 0) replies = Math.max(0, replies - resumedAt(loop));
-        // 상한을 채우는 응답은 무엇을 말했든 정리다.
-        if (freeWrap || replies >= REPLY_CAP - 1) {
+        // 상한을 채우는 응답은 무엇을 말했든 정리다. 다시 연 대화(SOMA-782)는 그때부터 센다 — 상한이 이어 가는 말마다 곧바로
+        // 정리를 만들지 않게 한다.
+        if (budget.purposeWraps(replies, resumedAt(loop))) {
             return Turn.moving(purpose, WRAP, label, chip, answerLike ? current : null);
         }
         // 영상 없이 말로: 정리한 뒤 이어 간 대화에서 배우가 물으면 정리를 다시 하지 않고 물음에만 답한다. 대화는 열어 둔다.
@@ -297,7 +293,7 @@ public final class PurposeLoop {
         // 답하면서 함께 물은 것이 있으면(왜요? 그래서 어떻게 해요?) 단계 일을 하기 전에 먼저 답하게 한다.
         boolean answering = ANSWER.equals(turn.doing()) || turn.end();
         // 질문 상한: 막힌 곳·인물은 코치가 두 번 물었으면 더 묻지 않고 정해 준다. 배우가 물은 것은 정리 첫 문장에서 답한다.
-        // 영상 없이 말로는 배우가 물은 말이면 상한이어도 정리로 덮지 않고 답한다 — 영상이 없어 배우 물음이 코칭의 재료다. 응답 상한(REPLY_CAP)은 그대로 정리한다.
+        // 영상 없이 말로는 배우가 물은 말이면 상한이어도 정리로 덮지 않고 답한다 — 영상이 없어 배우 물음이 코칭의 재료다. 응답 상한(ReplyBudget.PURPOSE)은 그대로 정리한다.
         boolean talkAnswer = purpose.conversational() && ANSWER.equals(turn.doing());
         if (purpose != Purpose.EVALUATE && !turn.wrap() && !turn.end() && !talkAnswer && LenientJson.asInt(loop.path("questions"), 0) >= MAX_QUESTIONS) {
             turn = Turn.directing(purpose, label, false, turn.answeredStep(), dontKnow);

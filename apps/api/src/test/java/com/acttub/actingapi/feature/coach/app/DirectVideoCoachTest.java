@@ -20,6 +20,7 @@ import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 class DirectVideoCoachTest {
     final DirectVideoModel model = mock(DirectVideoModel.class);
@@ -235,7 +236,7 @@ class DirectVideoCoachTest {
 
     @Test void sixteenthReplyClosesAtExistingTurnBudget() {
         var turns = new ArrayList<CoachTurnSnapshot>();
-        for (int i = 0; i < ConversationService.THREE_LAYERS_REPLY_LIMIT - 1; i++) turns.add(new CoachTurnSnapshot("ai", "이전 코칭 " + i));
+        for (int i = 0; i < ReplyBudget.THREE_LAYERS - 1; i++) turns.add(new CoachTurnSnapshot("ai", "이전 코칭 " + i));
         var result = engine.reply(session().withTurns(turns), "알겠어", UUID.randomUUID());
         assertThat(result.session().closeReason()).isEqualTo("turn_budget");
         assertThat(result.reply().status()).isEqualTo("complete");
@@ -260,9 +261,9 @@ class DirectVideoCoachTest {
                         "2문장: 인물이 그런 건지");
         // 상한 직전의 마무리는 이제 코드가 정한다.
         var tally = new PracticeLoopRouter.Tally(2, 0, 0);
-        var fifteenth = new PracticeLoopRouter.Before(ConversationService.THREE_LAYERS_REPLY_LIMIT - 1, "이어보기", PracticeLoopRouter.Kind.ANSWER, tally, List.of(), false, false, false, false);
-        var sixteenth = new PracticeLoopRouter.Before(ConversationService.THREE_LAYERS_REPLY_LIMIT, "이어보기", PracticeLoopRouter.Kind.ANSWER, tally, List.of(), false, false, false, false);
-        assertThat(ConversationService.THREE_LAYERS_REPLY_LIMIT).as("상한은 24번째").isEqualTo(24);
+        var fifteenth = new PracticeLoopRouter.Before(ReplyBudget.THREE_LAYERS - 1, "이어보기", PracticeLoopRouter.Kind.ANSWER, tally, List.of(), false, false, false, false);
+        var sixteenth = new PracticeLoopRouter.Before(ReplyBudget.THREE_LAYERS, "이어보기", PracticeLoopRouter.Kind.ANSWER, tally, List.of(), false, false, false, false);
+        assertThat(ReplyBudget.THREE_LAYERS).as("상한은 24번째").isEqualTo(24);
         assertThat(PracticeLoopRouterTest.route(PracticeLoopRouter.Kind.ANSWER, fifteenth)).as("상한 직전은 정리하고 상한에서 닫는다")
                 .isEqualTo(PracticeLoopRouter.WRAP_UP);
         assertThat(PracticeLoopRouterTest.route(PracticeLoopRouter.Kind.ANSWER, sixteenth)).isEqualTo(PracticeLoopRouter.END);
@@ -271,7 +272,7 @@ class DirectVideoCoachTest {
     @Test void practiceLoopStillClosesAtTheServerTurnBudgetEvenWhenTheModelKeepsGoing() {
         var loopEngine = practiceLoopEngine();
         var turns = new ArrayList<CoachTurnSnapshot>();
-        for (int i = 0; i < ConversationService.THREE_LAYERS_REPLY_LIMIT - 1; i++) turns.add(new CoachTurnSnapshot("ai", "이전 코칭 " + i));
+        for (int i = 0; i < ReplyBudget.THREE_LAYERS - 1; i++) turns.add(new CoachTurnSnapshot("ai", "이전 코칭 " + i));
         // 종료 handoff도 검증하므로 실제 세션처럼 context와 source_catalog를 포함한다.
         var loopState = CoachingStateReducer.empty();
         loopState.putObject("practice_loop").put("design", "버릇: 말이 빠른 편이에요");

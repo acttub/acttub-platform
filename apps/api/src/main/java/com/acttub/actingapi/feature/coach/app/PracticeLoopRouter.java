@@ -8,6 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import tools.jackson.databind.JsonNode;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
@@ -267,21 +268,21 @@ final class PracticeLoopRouter {
      * @param keep 배우가 그 버릇을 지키고 싶다고 했는지
      * @param closeNext 예전 판의 "다음에 닫기" 표시. 있으면 이번 말에서 정리한다
      * @param stage 지금까지 물은 단계(1 보여 주기 · 2 원하는 것 · 3 어긋남 · 4 스스로 찾기)
-     * @param last 이 대화의 응답 상한. 보통 {@link #LAST_REPLY}이고 무료 상한(SOMA-1131)이 걸리면 그보다 작다
+     * @param budget 이 대화의 응답 상한. 무료 상한(SOMA-1131)이 걸리면 기본 상한보다 작다
      * @param wrapped 이 대화에서 코치가 한 번이라도 정리(정리하기 계열)를 했는지. 무료 상한 마지막 응답이 정리를 되풀이하지 않게 본다
      */
     record Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
-            boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage, int last, boolean wrapped) {
+            boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage, ReplyBudget budget, boolean wrapped) {
         /** 정리 이력이 따로 없으면 직전 할 일과 다음에 닫기 표시로 짐작한다(정리 뒤에만 다음에 닫기가 붙는다). */
         Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
-                boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage, int last) {
-            this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, stage, last,
+                boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage, ReplyBudget budget) {
+            this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, stage, budget,
                     closeNext || (lastDoing != null && lastDoing.startsWith(WRAP_UP)));
         }
 
         Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
                 boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage) {
-            this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, stage, LAST_REPLY);
+            this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, stage, ReplyBudget.threeLayers(0));
         }
 
         Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
@@ -294,12 +295,12 @@ final class PracticeLoopRouter {
          * 한 가지로 정리하며 닫는다(서버가 그 응답에서 대화를 닫는다).
          */
         boolean freeCapped() {
-            return last < LAST_REPLY;
+            return budget.freeCapped();
         }
 
         /** 이번 응답이 무료 상한을 채우는 마지막 응답인가(서버가 이 응답에서 닫는다). */
         boolean freeLast() {
-            return freeCapped() && reply >= last;
+            return freeCapped() && budget.filledBy(reply);
         }
     }
 
@@ -307,7 +308,7 @@ final class PracticeLoopRouter {
     static final String RESUMED_AT = "resumed_at";
 
     static Before before(JsonNode loop, int coachTurns) {
-        return before(loop, coachTurns, LAST_REPLY);
+        return before(loop, coachTurns, ReplyBudget.threeLayers(0));
     }
 
     // ---- 상태 칸 읽기 ----
@@ -344,8 +345,8 @@ final class PracticeLoopRouter {
         return VAGUE.matcher(text).matches();
     }
 
-    /** @param last 이 대화의 응답 상한({@link CoachFreeReplies#within}으로 무료 상한을 씌운 값) */
-    static Before before(JsonNode loop, int coachTurns, int last) {
+    /** @param budget 이 대화의 응답 상한(무료 상한을 씌운 값) */
+    static Before before(JsonNode loop, int coachTurns, ReplyBudget budget) {
         JsonNode statuses = loop == null ? null : loop.path("statuses");
         Tally tally = new Tally(0, 0, 0);
         String lastDoing = SHOW;
@@ -387,12 +388,9 @@ final class PracticeLoopRouter {
                 for (String part : avoided.split("\\s*[,·/]\\s*")) if (!part.isBlank()) avoid.add(part.strip());
             }
         }
-        return new Before(coachTurns + 1, lastDoing, lastKind, tally, List.copyOf(avoid), dropped, choice, keep, closeNext, stage, last,
+        return new Before(coachTurns + 1, lastDoing, lastKind, tally, List.copyOf(avoid), dropped, choice, keep, closeNext, stage, budget,
                 wrapped || closeNext || lastDoing.startsWith(WRAP_UP));
     }
-
-    /** 응답 상한(시작 응답 포함). 서비스가 화면에 내는 상한도 이 값이다. */
-    static final int LAST_REPLY = 24;
 
     /** 단계 질문에 답한 말(정리 뒤 다시 정리할 재료가 되는 말). */
     private static boolean answeredStep(Kind kind) {
@@ -438,10 +436,10 @@ final class PracticeLoopRouter {
      */
     static String routeAlready(Classified c, Before b, String doing, boolean doneAsked, boolean lastWasDone) {
         if (c.kind() == Kind.STOP) return END;
-        if (b.reply() >= b.last()) return b.freeCapped() ? doing : END;
+        if (b.budget().filledBy(b.reply())) return b.freeCapped() ? doing : END;
         if (b.lastDoing().startsWith(ASK_DONE)) return WRAP_DONE;
         if (!c.already()) return doing;
-        if (!doneAsked) return b.reply() >= b.last() - 1 ? WRAP_DONE : ASK_DONE;
+        if (!doneAsked) return b.budget().wrapsAt(b.reply()) ? WRAP_DONE : ASK_DONE;
         if (lastWasDone && b.closeNext()) return END;
         return LET_GO.equals(doing) || ASK_DONE.equals(doing) ? ANSWER : doing;
     }
@@ -533,7 +531,7 @@ final class PracticeLoopRouter {
         // 이미 정리했으면 정리를 되풀이하지 않고 정리 뒤 마지막 한마디로 받아 준다(closesNext가 마지막 말 지시를 붙인다).
         // 2026-11-24 dev: 정리 → 답하기 → 상한에서 정리가 또 돌아 「맞아요, 그거예요.」와 같은 제안이 되풀이됐다.
         // 마지막 말이라 배우 해석을 되묻는 내려놓기 대신 답하기다.
-        if (b.reply() >= b.last()) {
+        if (b.budget().filledBy(b.reply())) {
             if (!b.freeCapped()) return END;
             if (!b.wrapped()) return WRAP_UP;
             String answer = answerTo(c, b);
@@ -548,7 +546,7 @@ final class PracticeLoopRouter {
         // 정리한 다음 말: 맞장구·짧은 말이면 닫는다. 그 밖(다른 해석, 덧붙인 생각, 물음, 반박)은 한 번 받아 주고 그다음 말에서 닫는다(closesNext).
         if (b.lastDoing().startsWith(WRAP_UP)) return endsAfterWrap(c) ? END : answerTo(c, b);
         if (b.lastDoing().startsWith(OLD_CLOSING) || b.lastDoing().startsWith(END)) return END;
-        if (b.reply() >= b.last() - 1) return WRAP_UP;
+        if (b.budget().wrapsAt(b.reply())) return WRAP_UP;
         // 코치가 답을 제안했으면, 배우가 받든(네) 다르게 답하든 다음 단계로 간다. 물음·정정은 먼저 받는다.
         if (b.lastDoing().startsWith(PROPOSE) && kind != Kind.CORRECTION && kind != Kind.PUSHBACK && kind != Kind.METHOD
                 && kind != Kind.QUESTION && kind != Kind.EVALUATION) return next(b.stage());
@@ -698,7 +696,7 @@ final class PracticeLoopRouter {
     static boolean closesNext(Classified c, Before b) {
         if (c.kind() == Kind.STOP) return false;
         // 무료 상한 마지막 응답(SOMA-1131)이 이미 정리한 대화면 정리 뒤 마지막 말과 같다 — 같은 지시(질문 없음, 앞선 제안 되풀이 없음)를 붙인다.
-        if (b.reply() >= b.last()) return b.freeLast() && b.wrapped();
+        if (b.budget().filledBy(b.reply())) return b.freeLast() && b.wrapped();
         if (b.closeNext()) return asksAgain(c);
         return b.lastDoing().startsWith(WRAP_UP) && !endsAfterWrap(c);
     }

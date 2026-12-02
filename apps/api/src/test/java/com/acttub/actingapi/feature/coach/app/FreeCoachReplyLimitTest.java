@@ -31,6 +31,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /**
  * 무료 코칭은 배우 답 7번까지(SOMA-1131). 배우 답 7번 = 코치 응답 8번째(시작 응답 포함)에서 닫힌다. 6번째 답부터 정리하고,
@@ -54,15 +55,15 @@ class FreeCoachReplyLimitTest {
         assertThat(CoachFreeReplies.coachReplyCap(CoachFreeReplies.NONE, user)).isZero();
         assertThat(CoachFreeReplies.coachReplyCap(userId -> { throw new IllegalStateException("billing down"); }, user))
                 .as("판정이 깨지면 상한을 걸지 않는다").isZero();
-        assertThat(CoachFreeReplies.within(ConversationService.THREE_LAYERS_REPLY_LIMIT, FREE_CAP)).isEqualTo(FREE_CAP);
-        assertThat(CoachFreeReplies.within(ConversationService.THREE_LAYERS_REPLY_LIMIT, 0)).isEqualTo(24);
-        assertThat(CoachFreeReplies.within(ConversationService.THREE_LAYERS_REPLY_LIMIT, 40)).as("기본 상한보다 크면 기본 상한").isEqualTo(24);
+        assertThat(ReplyBudget.threeLayers(FREE_CAP).last()).isEqualTo(FREE_CAP);
+        assertThat(ReplyBudget.threeLayers(0).last()).isEqualTo(24);
+        assertThat(ReplyBudget.threeLayers(40).last()).as("기본 상한보다 크면 기본 상한").isEqualTo(24);
     }
 
     // ---- 연습 루프(PracticeLoopRouter) ----
 
     static Before free(int reply, String lastDoing, int stage) {
-        return new Before(reply, lastDoing, Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, stage, FREE_CAP);
+        return new Before(reply, lastDoing, Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, stage, ReplyBudget.threeLayers(FREE_CAP));
     }
 
     static Before pro(int reply, String lastDoing, int stage) {
@@ -73,7 +74,7 @@ class FreeCoachReplyLimitTest {
     @DisplayName("무료 6번째 답(코치 응답 7번째)부터는 물음이 와도 새 질문 없이 정리한다")
     void theSixthFreeAnswerWrapsUp() throws Exception {
         var loop = StructuredJson.MAPPER.readTree("{\"statuses\":[\"\"]}");
-        Before sixth = PracticeLoopRouter.before(loop, 6, FREE_CAP);
+        Before sixth = PracticeLoopRouter.before(loop, 6, ReplyBudget.threeLayers(FREE_CAP));
         assertThat(sixth.reply()).as("배우 6번째 답에 대한 응답은 코치 응답 7번째").isEqualTo(7);
         assertThat(sixth.freeCapped()).isTrue();
         assertThat(PracticeLoopRouter.before(loop, 6).freeCapped()).as("기본은 상한 24").isFalse();
@@ -98,7 +99,7 @@ class FreeCoachReplyLimitTest {
                 .as("상한 응답 뒤에 받아 줄 차례는 없다").isFalse();
         assertThat(PracticeLoopRouter.routeAlready(PracticeLoopRouterTest.code(Kind.ANSWER), seventh, PracticeLoopRouter.WRAP_UP, false, false))
                 .isEqualTo(PracticeLoopRouter.WRAP_UP);
-        Before proAtLimit = pro(PracticeLoopRouter.LAST_REPLY, PracticeLoopRouter.WRAP_UP, 4);
+        Before proAtLimit = pro(ReplyBudget.THREE_LAYERS, PracticeLoopRouter.WRAP_UP, 4);
         assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, proAtLimit)).as("Pro 상한(24)은 지금처럼 코치 AI 없이 닫는다")
                 .isEqualTo(PracticeLoopRouter.END);
         assertThat(PracticeLoopRouter.routeAlready(PracticeLoopRouterTest.code(Kind.ANSWER), proAtLimit, "답하기", false, false))
@@ -122,7 +123,7 @@ class FreeCoachReplyLimitTest {
     @DisplayName("정리 → 답하기 → 무료 상한(11/24 dev 재현): 마지막 응답은 정리를 되풀이하지 않고 마지막 한마디로 받아 준다")
     void afterAWrapUpAndAnAnswerTheFreeLastReplyDoesNotWrapAgain() throws Exception {
         JsonNode loop = sevenStatuses("할 일: 정리하기\n단계: 4", "할 일: 답하기\n다음에 닫기: 예");
-        Before last = PracticeLoopRouter.before(loop, 7, FREE_CAP);
+        Before last = PracticeLoopRouter.before(loop, 7, ReplyBudget.threeLayers(FREE_CAP));
         assertThat(last.reply()).isEqualTo(FREE_CAP);
         assertThat(last.lastDoing()).isEqualTo("답하기");
         assertThat(last.wrapped()).as("정리 뒤 답하기가 끼어 있어도 이력에서 정리를 본다").isTrue();
@@ -143,10 +144,10 @@ class FreeCoachReplyLimitTest {
     @Test
     @DisplayName("직전에 정리했거나, 정리 뒤 다음에 닫기 표시 없이 답했어도 무료 마지막 응답은 정리하지 않는다")
     void anyEarlierWrapUpKeepsTheFreeLastReplyFromWrappingAgain() throws Exception {
-        Before justWrapped = PracticeLoopRouter.before(sevenStatuses("할 일: 답하기", "할 일: 정리하기\n단계: 4"), 7, FREE_CAP);
+        Before justWrapped = PracticeLoopRouter.before(sevenStatuses("할 일: 답하기", "할 일: 정리하기\n단계: 4"), 7, ReplyBudget.threeLayers(FREE_CAP));
         assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, justWrapped)).isEqualTo("답하기");
         assertThat(PracticeLoopRouter.closesNext(PracticeLoopRouterTest.code(Kind.ANSWER), justWrapped)).isTrue();
-        Before answeredAfter = PracticeLoopRouter.before(sevenStatuses("할 일: 정리하기\n단계: 4", "할 일: 답하기"), 7, FREE_CAP);
+        Before answeredAfter = PracticeLoopRouter.before(sevenStatuses("할 일: 정리하기\n단계: 4", "할 일: 답하기"), 7, ReplyBudget.threeLayers(FREE_CAP));
         assertThat(answeredAfter.lastDoing()).isEqualTo("답하기");
         assertThat(answeredAfter.closeNext()).isFalse();
         assertThat(answeredAfter.wrapped()).as("lastDoing·다음에 닫기만으로는 모른다 — 이력에서 본다").isTrue();
@@ -157,7 +158,7 @@ class FreeCoachReplyLimitTest {
     @Test
     @DisplayName("정리를 아직 안 한 채 무료 상한에 닿으면 정리(WRAP_UP)로 한 번 닫는다")
     void withoutAnEarlierWrapUpTheFreeLastReplyWrapsUpOnce() throws Exception {
-        Before last = PracticeLoopRouter.before(sevenStatuses("할 일: " + PracticeLoopRouter.FIND, "할 일: 답하기"), 7, FREE_CAP);
+        Before last = PracticeLoopRouter.before(sevenStatuses("할 일: " + PracticeLoopRouter.FIND, "할 일: 답하기"), 7, ReplyBudget.threeLayers(FREE_CAP));
         assertThat(last.wrapped()).isFalse();
         assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, last)).isEqualTo(PracticeLoopRouter.WRAP_UP);
         assertThat(PracticeLoopRouterTest.route(Kind.QUESTION, last)).isEqualTo(PracticeLoopRouter.WRAP_UP);
@@ -175,8 +176,8 @@ class FreeCoachReplyLimitTest {
         assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, eighth)).as("정리 뒤 받아 준 다음 묻지 않은 말은 닫는다").isEqualTo(PracticeLoopRouter.END);
         assertThat(PracticeLoopRouterTest.route(Kind.QUESTION, eighth)).isEqualTo("답하기");
         assertThat(PracticeLoopRouter.closesNext(PracticeLoopRouterTest.code(Kind.QUESTION), eighth)).isTrue();
-        Before atLimit = PracticeLoopRouter.before(loop, PracticeLoopRouter.LAST_REPLY - 1);
-        assertThat(atLimit.reply()).isEqualTo(PracticeLoopRouter.LAST_REPLY);
+        Before atLimit = PracticeLoopRouter.before(loop, ReplyBudget.THREE_LAYERS - 1);
+        assertThat(atLimit.reply()).isEqualTo(ReplyBudget.THREE_LAYERS);
         assertThat(PracticeLoopRouterTest.route(Kind.QUESTION, atLimit)).isEqualTo(PracticeLoopRouter.END);
         assertThat(PracticeLoopRouter.closesNext(PracticeLoopRouterTest.code(Kind.QUESTION), atLimit)).isFalse();
     }
@@ -193,15 +194,15 @@ class FreeCoachReplyLimitTest {
         var reason = purposeState("{\"step\":0}");
         var plain = PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 7);
         assertThat(plain.wrap()).as("기본 상한(9) 전에는 정리하지 않는다").isFalse();
-        assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 7, FREE_CAP).wrap())
+        assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 7, ReplyBudget.threeLayers(FREE_CAP)).wrap())
                 .isTrue();
-        var sixth = PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 6, FREE_CAP);
+        var sixth = PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 6, ReplyBudget.threeLayers(FREE_CAP));
         var sixthPlain = PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 6);
         assertThat(sixth.wrap()).isEqualTo(sixthPlain.wrap());
         assertThat(sixth.doing()).as("상한 전에는 무료도 같은 단계").isEqualTo(sixthPlain.doing());
-        assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "그만", null, PurposeLoopTest.kind(Kind.STOP), 7, FREE_CAP).end())
+        assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "그만", null, PurposeLoopTest.kind(Kind.STOP), 7, ReplyBudget.threeLayers(FREE_CAP)).end())
                 .as("그만은 정리가 아니라 바로 끝").isTrue();
-        assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 7, 0).wrap())
+        assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, reason, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 7, ReplyBudget.threeLayers(0)).wrap())
                 .as("상한 꺼짐은 지금 그대로").isFalse();
     }
 
@@ -211,7 +212,7 @@ class FreeCoachReplyLimitTest {
         var resumed = purposeState("{\"step\":0,\"resumed_at\":5}");
         assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, resumed, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 7).wrap())
                 .isFalse();
-        assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, resumed, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 7, FREE_CAP).wrap())
+        assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, resumed, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, 7, ReplyBudget.threeLayers(FREE_CAP)).wrap())
                 .isTrue();
     }
 
@@ -267,7 +268,7 @@ class FreeCoachReplyLimitTest {
                 .as("정리 뒤 예고는 그대로").isEqualTo(4);
         CoachSessionSnapshot purpose = session("open", "", "three_layers_v1", "stuck", null, 3);
         assertThat(ConversationService.displayLimit(purpose, 3, FREE_CAP)).isEqualTo(FREE_CAP);
-        assertThat(ConversationService.displayLimit(purpose, 3, 0)).as("목적별 Pro 는 9").isEqualTo(PurposeLoop.REPLY_CAP);
+        assertThat(ConversationService.displayLimit(purpose, 3, 0)).as("목적별 Pro 는 9").isEqualTo(ReplyBudget.PURPOSE);
     }
 
     @Test
@@ -370,8 +371,8 @@ class FreeCoachReplyLimitTest {
     @DisplayName("연습 루프 라우터: 무료 상한은 24보다 작을 때만 걸리고, 상한 − 1번째에 정리, 상한 번째에 닫는다")
     void theRouterWrapsOneBeforeTheLimitAndClosesAtIt() throws Exception {
         var loop = StructuredJson.MAPPER.readTree("{\"statuses\":[\"\"]}");
-        assertThat(PracticeLoopRouter.before(loop, 0, 23).freeCapped()).isTrue();
-        assertThat(PracticeLoopRouter.before(loop, 0, 24).freeCapped()).isFalse();
+        assertThat(PracticeLoopRouter.before(loop, 0, ReplyBudget.threeLayers(23)).freeCapped()).isTrue();
+        assertThat(PracticeLoopRouter.before(loop, 0, ReplyBudget.threeLayers(24)).freeCapped()).isFalse();
         assertThat(free(FREE_CAP - 1, PracticeLoopRouter.GAP, 3).freeLast()).isFalse();
         assertThat(free(FREE_CAP, PracticeLoopRouter.GAP, 3).freeLast()).isTrue();
         assertThat(pro(24, PracticeLoopRouter.GAP, 3).freeLast()).as("Pro 는 상한에서도 무료 마지막 응답이 아니다").isFalse();
@@ -412,7 +413,7 @@ class FreeCoachReplyLimitTest {
     }
 
     static boolean purposeWraps(ObjectNode state, int replies, int freeCap) {
-        return PurposeLoop.decide(PurposeLoop.Purpose.STUCK, state, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, replies, freeCap).wrap();
+        return PurposeLoop.decide(PurposeLoop.Purpose.STUCK, state, "감정이 안 따라와요", null, PurposeLoopTest.ANSWERED, replies, ReplyBudget.threeLayers(freeCap)).wrap();
     }
 
     @Test

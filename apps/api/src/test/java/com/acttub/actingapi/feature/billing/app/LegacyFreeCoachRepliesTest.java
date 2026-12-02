@@ -17,6 +17,7 @@ import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /**
  * 무료 코칭 답 상한(SOMA-1131)도 무료 한도 판정({@link SubscriptionService#freeLimited})을 그대로 따른다 — 10월까지 가입한 회원은
@@ -43,7 +44,7 @@ class LegacyFreeCoachRepliesTest {
     @DisplayName("10월 가입 회원은 12/1 전까지 24, 12/1 00:00(KST)부터 8 — 11월 가입 회원은 바로 8")
     void octoberMembersKeepTheFullConversationUntilDecember() {
         clock.set(Instant.parse("2026-11-30T14:59:59Z"));
-        assertThat(conversations.replyLimit(octoberUser, "three_layers_v1")).isEqualTo(ConversationService.THREE_LAYERS_REPLY_LIMIT);
+        assertThat(conversations.replyLimit(octoberUser, "three_layers_v1")).isEqualTo(ReplyBudget.THREE_LAYERS);
         assertThat(conversations.replyLimit(novemberUser, "three_layers_v1")).isEqualTo(8);
         clock.set(Instant.parse("2026-11-30T15:00:00Z"));
         assertThat(conversations.replyLimit(octoberUser, "three_layers_v1")).isEqualTo(8);
@@ -54,6 +55,6 @@ class LegacyFreeCoachRepliesTest {
     void proKeepsTheFullConversation() {
         repository.grant(novemberUser, Instant.parse("2026-11-01T00:00:00Z"), Instant.parse("2026-12-31T00:00:00Z"));
         assertThat(CoachFreeReplies.coachReplyCap(userId -> subscriptions.freeLimited(userId) ? 7 : 0, novemberUser)).isZero();
-        assertThat(conversations.replyLimit(novemberUser, "three_layers_v1")).isEqualTo(ConversationService.THREE_LAYERS_REPLY_LIMIT);
+        assertThat(conversations.replyLimit(novemberUser, "three_layers_v1")).isEqualTo(ReplyBudget.THREE_LAYERS);
     }
 }

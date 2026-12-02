@@ -11,6 +11,7 @@ import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /** 목적별 코칭(SOMA-719): 단계표, 버튼 판정, 숨은 칸 걷기, 화면 값. 모델을 부르지 않는다. */
 class PurposeLoopTest {
@@ -170,7 +171,7 @@ class PurposeLoopTest {
     @Test void theReplyCapForcesTheWrap() {
         var intent = state("{\"step\":1}");
         var turn = PurposeLoop.decide(PurposeLoop.Purpose.EVALUATE, intent, "왜요?", null, kind(PracticeLoopRouter.Kind.QUESTION),
-                PurposeLoop.REPLY_CAP - 1);
+                ReplyBudget.PURPOSE - 1);
         assertThat(turn.wrap()).isTrue();
         assertThat(PurposeLoop.status(turn, "붙잡듯 말해 봐도 좋아요")).contains("할 일: " + PracticeLoopRouter.WRAP_UP, "다음 테이크: 붙잡듯 말해 봐도 좋아요");
     }
@@ -437,7 +438,7 @@ class PurposeLoopTest {
         assertThat(PurposeLoop.decide(PurposeLoop.Purpose.TALK_STUCK, wrapped, "해 볼게요", null, ANSWERED, 3).wrap()).isTrue();
         // 응답 상한은 그대로 정리한다.
         assertThat(PurposeLoop.decide(PurposeLoop.Purpose.TALK_STUCK, wrapped, "왜요?", null,
-                kind(PracticeLoopRouter.Kind.QUESTION), PurposeLoop.REPLY_CAP - 1).wrap()).isTrue();
+                kind(PracticeLoopRouter.Kind.QUESTION), ReplyBudget.PURPOSE - 1).wrap()).isTrue();
         // 영상 코칭은 바꾸지 않는다.
         var videoWrapped = state("{\"step\":4,\"questions\":2}");
         assertThat(PurposeLoop.decide(PurposeLoop.Purpose.STUCK, videoWrapped, "예시로 보여줄 수 있어?", null,

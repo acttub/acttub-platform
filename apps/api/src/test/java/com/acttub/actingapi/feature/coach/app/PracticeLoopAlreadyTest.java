@@ -11,6 +11,7 @@ import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Kind;
 import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Tally;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /**
  * SOMA-855: 배우가 "이미 그렇게 했다"고 하면 실험 쪽은 의도를 다시 묻지 않고 한 일을 한 번 묻고, 그다음 다른 행동으로 정리한다.
@@ -80,7 +81,7 @@ class PracticeLoopAlreadyTest {
     }
 
     @Test void nearTheReplyLimitItWrapsRightAway() {
-        var b = at(4, PracticeLoopRouter.LAST_REPLY - 1, PracticeLoopRouter.WRAP_UP, Kind.ANSWER, false);
+        var b = at(4, ReplyBudget.THREE_LAYERS - 1, PracticeLoopRouter.WRAP_UP, Kind.ANSWER, false);
         var c = new Classified(Kind.CORRECTION, false, "model").withAlready(true);
         assertThat(PracticeLoopRouter.routeAlready(c, b, PracticeLoopRouter.WRAP_UP, false, false)).isEqualTo(PracticeLoopRouter.WRAP_DONE);
     }

@@ -12,6 +12,7 @@ import com.acttub.actingapi.feature.coach.app.PracticeLoopRouter.Tally;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /** 연습 루프 둘째 응답부터의 분기는 코드가 정한다. 마무리 응답은 없고, 끝낼 때는 코치 AI 없이 닫는다. */
 class PracticeLoopRouterTest {
@@ -115,7 +116,7 @@ class PracticeLoopRouterTest {
         assertThat(PracticeLoopRouter.closesNext(code(Kind.ANSWER), answered)).isFalse();
         assertThat(PracticeLoopRouter.closesNext(code(Kind.STOP), answered)).isFalse();
         assertThat(route(Kind.STOP, answered)).as("그만은 바로 닫는다").isEqualTo(PracticeLoopRouter.END);
-        var atLimit = new Before(PracticeLoopRouter.LAST_REPLY, "답하기", Kind.QUESTION, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
+        var atLimit = new Before(ReplyBudget.THREE_LAYERS, "답하기", Kind.QUESTION, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
         assertThat(route(Kind.QUESTION, atLimit)).as("상한에서는 물어도 닫는다").isEqualTo(PracticeLoopRouter.END);
     }
 
@@ -212,7 +213,7 @@ class PracticeLoopRouterTest {
         assertThat(route(Kind.INSIGHT, at(4, 5, PracticeLoopRouter.FIND, Kind.ANSWER))).isEqualTo(PracticeLoopRouter.WRAP_UP);
         assertThat(route(Kind.SELF_LINE, at(3, 4, PracticeLoopRouter.GAP, Kind.ANSWER))).isEqualTo(PracticeLoopRouter.FIND);
         assertThat(route(Kind.STOP, at(2, 3, PracticeLoopRouter.WANT, Kind.ANSWER))).isEqualTo(PracticeLoopRouter.END);
-        int last = PracticeLoopRouter.LAST_REPLY;
+        int last = ReplyBudget.THREE_LAYERS;
         assertThat(route(Kind.QUESTION, at(2, last - 1, "답하기", Kind.QUESTION))).as("상한 직전은 정리").isEqualTo(PracticeLoopRouter.WRAP_UP);
         assertThat(route(Kind.QUESTION, at(2, last, PracticeLoopRouter.WRAP_UP, Kind.QUESTION))).isEqualTo(PracticeLoopRouter.END);
         assertThat(route(Kind.ANSWER, at(2, 6, "마무리1", Kind.ANSWER))).as("예전 마무리 뒤").isEqualTo(PracticeLoopRouter.END);

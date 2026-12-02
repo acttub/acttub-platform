@@ -24,6 +24,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.feature.coach.domain.CoachReplyText;
+import com.acttub.actingapi.feature.coach.domain.ReplyBudget;
 
 /** Gemini transport for the existing durable coach API; no layer-one model; response routing is a separate text call. */
 public final class DirectVideoCoach {
@@ -336,14 +337,14 @@ public final class DirectVideoCoach {
         // 이번 응답이 응답 상한을 채우면 강제 종료한다.
         // 무료 상한(SOMA-1131)이 걸리면 그 상한을 채우는 응답에서 닫는다(배우 답 7번 = 코치 응답 8번째).
         int freeCap = session.turns().isEmpty() || actorText == null ? 0 : CoachFreeReplies.coachReplyCap(freeReplies, session.userId());
-        int lastReply = CoachFreeReplies.within(PracticeLoopRouter.LAST_REPLY, freeCap);
-        boolean turnBudget = session.turns().stream().filter(t -> "ai".equals(t.role())).count() >= lastReply - 1;
+        ReplyBudget budget = ReplyBudget.threeLayers(freeCap);
+        boolean turnBudget = budget.closesAfter((int) session.turns().stream().filter(t -> "ai".equals(t.role())).count());
         // 둘째 응답부터: 배우의 말을 따로 분류하고 할 일·횟수·피할 것을 코드가 정한다(PracticeLoopRouter).
         Branch branch = loop && purpose == null && !session.turns().isEmpty() && actorText != null
-                ? branch(session, actorText, operationId, coaching, alreadyArm, evidence, lastReply) : null;
+                ? branch(session, actorText, operationId, coaching, alreadyArm, evidence, budget) : null;
         // 목적별 코칭의 둘째 응답부터: 버튼을 눌렀으면 분류 없이, 직접 썼으면 분류해서 코드가 단계를 정한다.
         PurposeLoop.Turn purposeTurn = purpose != null && !session.turns().isEmpty() && actorText != null
-                ? purposeTurn(session, purpose, actorText, actorFinished, operationId, freeCap) : null;
+                ? purposeTurn(session, purpose, actorText, actorFinished, operationId, budget) : null;
         return new Plan(session, actorText, operationId, purpose, talk, listen, loop, persona, profile, coaching, arm, alreadyArm,
                 evidenceArm, speaker, actorFinished, turnBudget, branch, purposeTurn,
                 DirectVideoPracticeLoop.replyLanguage(session, actorText));
@@ -372,7 +373,7 @@ public final class DirectVideoCoach {
             DirectVideoPracticeLoop.remember(state, new CoachReplyText.Parsed("", branch.status(), closing));
             // 닫힌 사유: 배우가 그만 → user_ended, 응답 상한 → limit, 그 밖(물을 것을 다 물음) → exhausted.
             boolean stopped = plan.actorFinished() || branch.classified().kind() == PracticeLoopRouter.Kind.STOP;
-            boolean ceiling = plan.turnBudget() || branch.before().reply() >= branch.before().last() - 1;
+            boolean ceiling = plan.turnBudget() || branch.before().budget().wrapsAt(branch.before().reply());
             return CoachTurns.result(session, plan.actorText(), closing, state,
                     stopped ? "actor_finished" : ceiling ? "turn_budget" : "interrupted");
         }
@@ -1431,19 +1432,19 @@ public final class DirectVideoCoach {
 
     /** 목적별 코칭의 이번 응답(SOMA-719). 버튼을 그대로 눌렀으면 분류 AI를 부르지 않는다. */
     private PurposeLoop.Turn purposeTurn(CoachSessionSnapshot session, PurposeLoop.Purpose purpose, String actorText,
-            boolean actorFinished, UUID operationId, int freeCap) {
+            boolean actorFinished, UUID operationId, ReplyBudget budget) {
         if (actorFinished) return PurposeLoop.ended(purpose, session.coachingState());
         int replies = (int) session.turns().stream().filter(t -> "ai".equals(t.role())).count();
         String pressed = PurposeLoop.pressed(session.coachingState(), actorText);
         PracticeLoopRouter.Classified classified = pressed == null ? classify(session, actorText, operationId) : null;
-        return PurposeLoop.decide(purpose, session.coachingState(), actorText, pressed, classified, replies, freeCap);
+        return PurposeLoop.decide(purpose, session.coachingState(), actorText, pressed, classified, replies, budget);
     }
 
     private Branch branch(CoachSessionSnapshot session, String actorText, UUID operationId, ActorCoaching coaching,
-            String alreadyArm, boolean evidence, int lastReply) {
+            String alreadyArm, boolean evidence, ReplyBudget budget) {
         var loopState = session.coachingState() == null ? null : session.coachingState().path(DirectVideoPracticeLoop.STATE_KEY);
         int coachTurns = (int) session.turns().stream().filter(t -> "ai".equals(t.role())).count();
-        var before = PracticeLoopRouter.before(loopState, coachTurns, lastReply);
+        var before = PracticeLoopRouter.before(loopState, coachTurns, budget);
         var classified = PracticeLoopRouter.unsureAfterWrap(
                 PracticeLoopRouter.forRouting(classify(session, actorText, operationId), before), before, actorText);
         String design = loopState == null ? "" : LenientJson.asText(loopState.path("design"), "");
