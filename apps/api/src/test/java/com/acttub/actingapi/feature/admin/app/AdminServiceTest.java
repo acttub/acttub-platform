@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.acttub.actingapi.integration.storage.NoCredentialsError;
+import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.junit.jupiter.api.Test;
 

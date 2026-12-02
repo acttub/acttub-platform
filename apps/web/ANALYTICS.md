@@ -228,7 +228,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 
 `report_type`의 `blocked`는 대화를 시작했지만 노트를 만들 근거가 부족한 경우다.
 판정은
-[ReportEngine](../api/src/main/java/com/acttub/actingapi/feature/report/app/ReportEngine.java)의
+[ReportEngine](../api/modules/coaching/src/main/java/com/acttub/actingapi/feature/report/app/ReportEngine.java)의
 `buildReportInput`이 모델 입력을 만들지 못할 때(`generateReport`가 `blockedReport`를 낼 때)다.
 
 `practice_dialogue_turn_failed`는 `workspace-app.tsx:send`의 답장 실패 catch에서 발생한다.
@@ -237,7 +237,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 `ended_by`: `coach`(모델이 complete) \| `actor_closing`(배우의 종료 표현).
 
 `actor_closing`은 프론트의 `workspace-app.tsx:isActorClosing`이 추정한다. 응답에 종료 사유가
-없어 백엔드 [ClosingIntent](../api/src/main/java/com/acttub/actingapi/feature/coach/domain/ClosingIntent.java)의
+없어 백엔드 [ClosingIntent](../api/modules/coaching/src/main/java/com/acttub/actingapi/feature/coach/domain/ClosingIntent.java)의
 `isClosing`과 별도로 판정하므로, 백엔드 규칙이 바뀌면 둘을 대조한다. `ended_by`는 참고값이며,
 `turn_count`·`report_type`은 서버 응답에서 직접 온다.
 

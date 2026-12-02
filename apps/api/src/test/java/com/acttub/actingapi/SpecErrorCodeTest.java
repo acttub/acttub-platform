@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -37,7 +38,6 @@ class SpecErrorCodeTest {
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */
     private static final Path SPECS = Path.of("../../docs/specs");
 
-    private static final Path JAVA_ROOT = Path.of("src/main/java");
 
     private static final Path EXCEPTIONS = Path.of("src/test/resources/spec-error-code-exceptions.txt");
 
@@ -148,8 +148,8 @@ class SpecErrorCodeTest {
     /** 「상태 코드」 → 그 오류를 내는 파일. 주석 안의 예시는 세지 않는다. */
     private static Map<String, Set<String>> sites() {
         Map<String, Set<String>> sites = new TreeMap<>();
-        try (Stream<Path> files = Files.walk(JAVA_ROOT)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+        try {
+            for (Path file : MainSources.javaFiles().values()) {
                 String source = Files.readString(file, StandardCharsets.UTF_8);
                 source = LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(source).replaceAll("")).replaceAll("");
                 Matcher site = SITE.matcher(source);

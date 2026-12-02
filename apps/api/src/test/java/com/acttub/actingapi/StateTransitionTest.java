@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import com.acttub.actingapi.feature.auth.domain.UserStatusTransition;
 import com.acttub.actingapi.feature.billing.domain.CheckoutStatusTransition;
 import com.acttub.actingapi.feature.billing.domain.SubscriptionStatusTransition;
@@ -38,7 +39,6 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 class StateTransitionTest {
 
-    private static final Path JAVA_ROOT = Path.of("src/main/java/com/acttub/actingapi");
 
     /** 표의 한 줄. {@code from} 은 SQL 이 조건으로 걸 때만 견준다. {@code reason} 이 없으면 사유를 적지 않거나 비운다. */
     record Allowed(String name, String from, String to, String reason) {
@@ -159,9 +159,9 @@ class StateTransitionTest {
         Pattern reason = state.reasonColumns().isEmpty() ? null : Pattern.compile("(?:^|[ ,])(?:\\w+\\.)?(?:"
                 + String.join("|", state.reasonColumns()).toLowerCase(Locale.ROOT) + ") ?= ?(?:'(\\w+)'|null)");
         List<Found> found = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(JAVA_ROOT)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".java")).sorted().toList()) {
-                for (String literal : TableOwnerTest.literals(Files.readString(file))) {
+        try {
+            for (Map.Entry<String, Path> source : MainSources.appFiles().entrySet()) {
+                for (String literal : TableOwnerTest.literals(Files.readString(source.getValue()))) {
                     String sql = literal.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
                     Matcher synced = upsert.matcher(sql);
                     boolean sync = synced.find();
@@ -173,7 +173,7 @@ class StateTransitionTest {
                     if (!to.find()) {
                         continue;
                     }
-                    String path = JAVA_ROOT.relativize(file).toString();
+                    String path = source.getKey();
                     if (sync) {
                         found.add(new Found(path, null, ANY, null, sql));
                         continue;

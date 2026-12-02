@@ -64,7 +64,7 @@
 
 ## 칸과 규격
 칸 키와 규격, 칸이 둘러보기(BROWSE)·연습 중(PRACTICE)·전면 가운데 어디인지는 서버 `AdSlot`
-(`apps/api/src/main/java/com/acttub/actingapi/feature/ads/domain/AdSlot.java`)이 정본이다. 앱의 칸 목록은
+(`apps/api/modules/content/src/main/java/com/acttub/actingapi/feature/ads/domain/AdSlot.java`)이 정본이다. 앱의 칸 목록은
 `apps/mobile/lib/ads.ts`에 있다. 규격 크기는 LARGE_BANNER 320x100, BANNER 320x50, MEDIUM_RECTANGLE 300x250이다(`AdSize`).
 전면 칸은 응답 size 가 MEDIUM_RECTANGLE 로 오지만 쓰지 않는다.
 

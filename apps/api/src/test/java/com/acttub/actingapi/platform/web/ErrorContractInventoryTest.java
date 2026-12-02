@@ -11,8 +11,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -47,7 +47,6 @@ import org.junit.jupiter.api.Test;
  */
 class ErrorContractInventoryTest {
 
-    private static final Path SOURCE_ROOT = Path.of("src/main/java");
     private static final String PACKAGE_PREFIX = "com.acttub.actingapi.";
 
     /** 예외를 거치지 않고 응답을 직접 만드는 유일한 자리. */
@@ -897,29 +896,25 @@ class ErrorContractInventoryTest {
     /** 소스 전체를 훑어 {@code 소유 클래스|상태|detail} → 횟수를 만든다. */
     private static Map<String, Integer> scanSourceTree() {
         Map<String, Integer> found = new LinkedHashMap<>();
-        try (Stream<Path> files = Files.walk(SOURCE_ROOT)) {
-            files.filter(path -> path.toString().endsWith(".java")).sorted().forEach(path -> {
-                String owner = SOURCE_ROOT.relativize(path).toString()
-                        .replace(".java", "")
-                        .replace(java.io.File.separatorChar, '.')
-                        .replace(PACKAGE_PREFIX, "");
-                String text = read(path);
-                if (!API_EXCEPTION.equals(owner)) {
-                    for (String site : scan(text)) {
-                        found.merge(owner + "|" + site, 1, Integer::sum);
-                    }
+        MainSources.javaFiles().forEach((relative, path) -> {
+            String owner = relative
+                    .replace(".java", "")
+                    .replace(java.io.File.separatorChar, '.')
+                    .replace(PACKAGE_PREFIX, "");
+            String text = read(path);
+            if (!API_EXCEPTION.equals(owner)) {
+                for (String site : scan(text)) {
+                    found.merge(owner + "|" + site, 1, Integer::sum);
                 }
-                // advice 는 예외를 거치지 않고 응답을 직접 만든다. 마커를 파일 하나로 한정하는
-                // 이유는 `body(` 가 흔한 이름이라 다른 곳에서 오탐이 되기 때문이다.
-                if (ADVICE.equals(owner)) {
-                    for (String site : scan(text, "return body")) {
-                        found.merge(owner + "|" + site, 1, Integer::sum);
-                    }
+            }
+            // advice 는 예외를 거치지 않고 응답을 직접 만든다. 마커를 파일 하나로 한정하는
+            // 이유는 `body(` 가 흔한 이름이라 다른 곳에서 오탐이 되기 때문이다.
+            if (ADVICE.equals(owner)) {
+                for (String site : scan(text, "return body")) {
+                    found.merge(owner + "|" + site, 1, Integer::sum);
                 }
-            });
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
+            }
+        });
         return found;
     }
 

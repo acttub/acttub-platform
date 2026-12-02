@@ -5,13 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -31,22 +31,21 @@ class TransactionBoundaryTest {
     @Test
     @DisplayName("트랜잭션을 여는 클래스는 외부 호출 타입을 참조하지 않는다")
     void transactionOwnersNeverReferenceExternalCalls() throws IOException {
-        Path root = Paths.get("src", "main", "java");
         List<String> offenders = new ArrayList<>();
-
-        try (Stream<Path> paths = Files.walk(root)) {
-            for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
-                String source = Files.readString(path);
-                if (!source.contains("TransactionTemplate")) {
-                    continue;
-                }
-                Matcher external = EXTERNAL_CALL.matcher(source);
-                if (external.find()) {
-                    offenders.add(root.relativize(path) + " → " + external.group());
-                }
+        int owners = 0;
+        for (Map.Entry<String, Path> file : MainSources.javaFiles().entrySet()) {
+            String source = Files.readString(file.getValue());
+            if (!source.contains("TransactionTemplate")) {
+                continue;
+            }
+            owners++;
+            Matcher external = EXTERNAL_CALL.matcher(source);
+            if (external.find()) {
+                offenders.add(file.getKey() + " → " + external.group());
             }
         }
 
+        assertThat(owners).describedAs("트랜잭션을 여는 클래스를 거의 못 찾았다. 경로가 빗나갔다").isGreaterThan(10);
         assertThat(offenders)
                 .describedAs("트랜잭션 안에서 외부 호출을 기다리면 커넥션이 점유된다")
                 .isEmpty();
