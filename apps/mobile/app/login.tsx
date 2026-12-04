@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppDialog } from '@/components/app-dialog';
 import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
 import { api } from '@/lib/api';
+import { logEvent } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
@@ -88,6 +89,7 @@ export default function LoginScreen() {
       setFailed(false);
       clearLoginNotice();
       setBusy(provider);
+      logEvent('login_start', { provider });
       try {
         await signInWith(provider);
       } catch (err) {
