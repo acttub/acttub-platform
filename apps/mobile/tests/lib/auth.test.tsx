@@ -284,7 +284,7 @@ test('토큰 저장이 다른 로그인에 밀리면 로그인 상태로 바꾸�
 
   seen('status:signedOut');
   expect(lastProviderStore.remember).not.toHaveBeenCalled();
-  expect(logEvent).toHaveBeenCalledWith('login_result', { provider: 'kakao', result: 'cancel' });
+  expect(logEvent).toHaveBeenCalledWith('login_result', { provider: 'kakao', result: 'superseded', new_identity: false });
 });
 
 test('제공자 로그인을 취소하면 서버에 보내지 않는다', async () => {
