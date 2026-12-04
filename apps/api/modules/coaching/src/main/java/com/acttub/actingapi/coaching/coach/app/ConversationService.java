@@ -511,7 +511,11 @@ public class ConversationService {
                 ? ReplyBudget.THREE_LAYERS : LEGACY_REPLY_LIMIT;
     }
 
-    /** 상한에 닿아 끝났는지, 배우가 마쳤는지. 엔진이 사유를 주지 않으면 소진으로 본다. */
+    /**
+     * 엔진의 내부 종료 사유를 저장값으로 바꾼다. interrupted는 입력 거절·목적별 정리·질문 소진을 함께 뜻한다.
+     * 사유가 없으면 예전처럼 정상 완료(exhausted)로 본다 — legacy 엔진은 handoff에 end_reason을 넣지 않는다.
+     * 사유가 왔는데 모르는 값일 때만 unknown이다.
+     */
     private static String closeReason(CoachResult result) {
         JsonNode handoff = result.reply().handoff();
         String reason = handoff == null ? null : LenientJson.asText(handoff.path("end_reason"), null);
@@ -519,8 +523,11 @@ public class ConversationService {
         return switch (reason == null ? "" : reason) {
             case "actor_finished" -> "user_ended";
             case "turn_budget" -> "limit";
-            case "exhausted", "limit", "user_ended", "system_failure" -> reason;
-            default -> "exhausted";
+            case "interrupted" -> DirectVideoPracticeLoop.wasCut(result.session().coachingState()) ? "input_rejected"
+                    : PurposeLoop.of(result.session()) != null ? "purpose_closed" : "exhausted";
+            case "", "exhausted" -> "exhausted";
+            case "limit", "user_ended", "system_failure", "purpose_closed", "input_rejected", "unknown" -> reason;
+            default -> "unknown";
         };
     }
 

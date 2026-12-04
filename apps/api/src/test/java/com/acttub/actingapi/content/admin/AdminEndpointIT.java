@@ -139,6 +139,24 @@ class AdminEndpointIT {
     }
 
     @Test
+    void newCloseReasonsRemainDistinctInSessionListsAndOpsAggregates() throws Exception {
+        List<String> reasons = List.of("purpose_closed", "input_rejected", "unknown");
+        for (String reason : reasons) {
+            UUID practice = UUID.randomUUID();
+            insertPractice1(practice, REAL_USER, null, "closed", "conversation_closed", "three_layers_v1", NOW);
+            insertConversation(UUID.randomUUID(), practice, "closed", reason, NOW);
+        }
+        JsonNode sessions = authorized("/v2/admin/sessions", 200).path("sessions");
+        JsonNode core = authorized("/v2/admin/ops-core", 200);
+        for (String reason : reasons) {
+            assertThat(sessions).filteredOn(row -> reason.equals(row.path("close_reason").stringValue(null))).hasSize(1);
+            assertThat(core.path("sessions")).filteredOn(row -> reason.equals(row.path("close_reason").stringValue(null))).hasSize(1);
+            assertThat(core.path("close_reasons")).filteredOn(row -> reason.equals(row.path("reason").stringValue(null)))
+                    .singleElement().satisfies(row -> assertThat(LenientJson.intValue(row.path("count"))).isEqualTo(1));
+        }
+    }
+
+    @Test
     void maximumSessionListKeepsOrderedTurnsAndEmptySessionsWithinTwoQueries() throws Exception {
         List<String> expectedIds = new ArrayList<>();
         for (int index = 0; index < 50; index++) {

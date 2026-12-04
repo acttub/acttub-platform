@@ -210,6 +210,9 @@ public final class CoachingProfileWriter {
         return switch (reason) {
             case "user_ended" -> "배우가 끝냄";
             case "exhausted" -> "코치가 정리하고 끝냄";
+            case "purpose_closed" -> "코칭 목적에 맞게 정리하고 끝냄";
+            case "input_rejected" -> "코칭할 수 없는 입력이라 끝냄";
+            case "unknown" -> "종료 사유를 알 수 없음";
             default -> reason;
         };
     }
