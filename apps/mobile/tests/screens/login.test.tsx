@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import LoginScreen from '@/app/login';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { logEvent } from '@/lib/analytics';
 import { recordHandledError } from '@/lib/crashlytics';
 import { lastProviderStore } from '@/lib/last-provider';
 import { supportedProviders } from '@/lib/provider-sdk';
@@ -10,6 +11,7 @@ import { supportedProviders } from '@/lib/provider-sdk';
 jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
 jest.mock('@/lib/api', () => ({ api: { authProviders: jest.fn() } }));
 jest.mock('@/lib/auth', () => ({ useAuth: jest.fn() }));
+jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/crashlytics', () => ({ recordHandledError: jest.fn() }));
 jest.mock('@/lib/last-provider', () => ({ lastProviderStore: { read: jest.fn() } }));
 jest.mock('@/lib/provider-sdk', () => ({ supportedProviders: jest.fn() }));
@@ -39,6 +41,7 @@ test('서버가 켜고 이 빌드가 지원하는 제공자 버튼만 그린다'
   expect(screen.getByRole('button', { name: /Apple로 로그인/ })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: /카카오로 계속하기/ })).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: /네이버로 계속하기/ })).not.toBeOnTheScreen();
+  expect(logEvent).not.toHaveBeenCalled();
   
 });
 
@@ -57,6 +60,8 @@ test('버튼을 누르면 그 제공자로 로그인하고 그동안 다른 버�
   await fireEvent.press(await screen.findByRole('button', { name: /Google로 계속하기/ }));
 
   expect(signInWith).toHaveBeenCalledWith('google');
+  expect(logEvent).toHaveBeenCalledTimes(1);
+  expect(logEvent).toHaveBeenCalledWith('login_start', { provider: 'google' });
   expect(clearLoginNotice).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: /카카오로 계속하기/ })).toBeDisabled();
 
@@ -74,6 +79,7 @@ test('로그인이 실패하면 한 문장만 보이고 원인은 크래시 리�
 
   expect(await screen.findByText('로그인에 실패했어요. 다시 시도해 주세요.')).toBeOnTheScreen();
   expect(recordHandledError).toHaveBeenCalledWith(err);
+  expect(logEvent).toHaveBeenCalledWith('login_start', { provider: 'kakao' });
   expect(authProviders).toHaveBeenCalledTimes(1);
 });
 
@@ -126,6 +132,8 @@ describe('이미 다른 방식으로 가입한 이메일', () => {
     await fireEvent.press(labels[labels.length - 1]);
 
     expect(signInWith).toHaveBeenCalledWith('google');
+    expect(logEvent).toHaveBeenCalledTimes(1);
+    expect(logEvent).toHaveBeenCalledWith('login_start', { provider: 'google' });
   });
 
   test('닫으면 로그인하지 않는다', async () => {
