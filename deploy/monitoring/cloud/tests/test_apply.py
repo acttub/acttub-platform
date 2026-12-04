@@ -252,6 +252,17 @@ class ApplyTest(unittest.TestCase):
         rules = self.server.state["groups"]["acttub-monitoring"]["rules"]
         self.assertEqual({r["notification_settings"]["receiver"] for r in rules}, {"acttub-monitoring-slack"})
 
+    def test_contact_removed_after_apply_is_reported_and_fails_apply_even_with_nothing_else_to_change(self):
+        self.run_cli("apply")
+        self.server.state["contacts"] = [c for c in self.server.state["contacts"] if c["name"] != "acttub-monitoring-slack-dev"]
+        output = self.run_cli("diff")
+        self.assertEqual(self.changes(output)["contacts_missing"], ["acttub-monitoring-slack-dev"])
+        self.assertIn("No changes.", output)
+        writes = len(self.server.state["writes"])
+        with self.assertRaisesRegex(RuntimeError, "acttub-monitoring-slack-dev"):
+            self.run_cli("apply")
+        self.assertEqual(len(self.server.state["writes"]), writes)
+
     def test_owned_dashboard_in_another_folder_stops_before_any_write(self):
         self.server.state["dashboards"]["acttub-service"] = {"dashboard": {"uid": "acttub-service", "id": 1, "version": 1}, "meta": {"folderUid": "someone-else"}}
         with self.assertRaisesRegex(RuntimeError, "outside"):

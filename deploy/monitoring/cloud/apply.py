@@ -291,12 +291,12 @@ def main(argv=None):
     cloud = read_cloud(g)
     changes, desired = plan(c, cloud)
     print(json.dumps(changes, ensure_ascii=False, indent=1))
+    if args.action == "apply" and changes["contacts_missing"]:
+        raise RuntimeError("missing contact point " + ", ".join(changes["contacts_missing"]) + " (one-time setup, see MONITORING-CLOUD.md)")
     if empty(changes):
         print("No changes.")
         return
     if args.action == "apply":
-        if changes["contacts_missing"]:
-            raise RuntimeError("missing contact point " + ", ".join(changes["contacts_missing"]) + " (one-time setup, see MONITORING-CLOUD.md)")
         # Refuse if Cloud moved between the read above and now (someone else applying or editing).
         if plan(c, read_cloud(g))[0] != changes:
             raise RuntimeError("Cloud changed while planning; run again")
