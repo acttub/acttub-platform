@@ -7,5 +7,7 @@ compatibility_date = "2026-09-01"
 binding = "ALERTS"
 id = "671d673922e14541843ae50a59425b0f"
 
+# 채널 ID는 채널이 생긴 뒤 넣는다. 빈 값으로 배포하면 Slack이 channel_not_found로 거절해 알림이 사라진다.
 [vars]
-SLACK_CHANNEL = "C0BPEVDHJFL" # #sentry
+SLACK_CHANNEL_PROD = "" # #운영-장애(옛 #서비스-장애). 운영과 환경을 모르는 알림
+SLACK_CHANNEL_DEV = "" # #개발-점검. dev 알림

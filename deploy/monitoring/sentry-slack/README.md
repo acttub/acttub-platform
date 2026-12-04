@@ -2,14 +2,14 @@
 
 Sentry 무료(Developer) 플랜은 Slack 연동을 막는다("Requires Team Plan or above", 2026-08-22 체험 종료 뒤).
 무료 플랜에서도 알림 규칙 액션으로 쓸 수 있는 internal integration `acttub-slack-relay`가 이 Cloudflare Worker로 알림을 보내고,
-Worker가 Slack 앱 `acttub-monitoring` 봇(`chat.postMessage`)으로 `#sentry`에 올린다. 홈서버가 멈춰도 다운 알림이 와야 하므로 홈서버가 아니라 Cloudflare에서 돈다.
+Worker가 Slack 앱 `acttub-monitoring` 봇(`chat.postMessage`)으로 올린다. 이벤트의 `environment`가 `dev`면 `#개발-점검`, 그 밖(운영, 환경 없음)은 `#운영-장애`다. 홈서버가 멈춰도 다운 알림이 와야 하므로 홈서버가 아니라 Cloudflare에서 돈다.
 Webhooks (Legacy)는 새 Alerts 화면의 액션 선택지에 없어 쓰지 않는다.
 
 - 메시지 첫 줄의 `[운영 · 계속 남]`에서 앞은 Sentry 이벤트의 `environment`, 뒤는 알림 규칙 이름에서 환경 단어를 뺀 것(무슨 일인지)이다. 제목·위치·Sentry 링크만 보내고 이벤트 본문은 보내지 않는다.
 - 요청은 URL 경로(`/<RELAY_TOKEN>`)와 `Sentry-Hook-Signature`(integration client secret의 HMAC)가 모두 맞아야 받는다.
 - 알림 규칙 액션(`Sentry-Hook-Resource: event_alert`)만 Slack에 넘긴다.
 - 운영·dev 알림은 KV `ALERTS`에 이슈 ID·환경·규칙 이름·시각·Slack 메시지 위치(channel·ts)만 14일 남긴다. [자동 수정](../sentry-autofix/README.md)이 `GET /<RELAY_TOKEN>/alerts`로 가져가 그 알림에 결과 이모지와 스레드 답글을 단다.
-- 봇 토큰 권한은 `chat:write`·`reactions:write`이고, 봇을 `#sentry`에 초대해야 한다. 채널 ID는 `wrangler.toml`의 `SLACK_CHANNEL`.
+- 봇 토큰 권한은 `chat:write`·`reactions:write`이고, 봇을 `#운영-장애`와 `#개발-점검`에 초대해야 한다. 채널 ID는 `wrangler.toml`의 `SLACK_CHANNEL_PROD`·`SLACK_CHANNEL_DEV`이고, Slack에서 채널 이름을 눌러 나오는 정보 창 맨 아래에 있다. `#운영-장애`는 옛 `#서비스-장애`의 이름만 바꾼 채널이라 ID가 같다. `SLACK_CHANNEL_PROD`는 [자동 수정](../sentry-autofix/README.md)의 `OPS_CHANNEL`과 같게 둔다(`poll.test.mjs`가 확인한다).
 
 ## 배포
 
@@ -48,5 +48,5 @@ Sentry 설정 위치:
 
   우리 코드는 `captureException`(기본 레벨 error)으로만 보내 새 이슈가 모두 high priority라 priority 조건은 두지 않는다.
 
-확인은 규칙 편집 화면의 "Send Test Notification"이 `#sentry`에 오는지로 한다.
+확인은 운영 규칙 편집 화면의 "Send Test Notification"이 Slack에 오는지로 한다. 테스트 이벤트의 환경이 `dev`가 아니면 `#운영-장애`에 온다. dev 갈래는 다음 dev 알림이 `#개발-점검`에 오는지로 본다.
 토큰이나 client secret을 바꾸면 `secret put` 뒤 integration의 Webhook URL을 함께 바꾼다.
