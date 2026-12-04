@@ -135,8 +135,22 @@ class ConversationServiceTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"  ", "unexpected_reason"})
-    void unknownOrMissingEndReasonsRemainDistinguishable(String reason) {
+    @ValueSource(strings = {"  "})
+    void missingEndReasonStaysANormalCompletionForTheLegacyEngine(String reason) {
+        CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
+        openConversation(open);
+        ObjectNode handoff = reason == null ? null : StructuredJson.MAPPER.createObjectNode().put("end_reason", reason);
+        when(coach.reply(any(), anyString(), eq(conversation))).thenReturn(result(open, "정리할게요.", "complete", handoff));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+                .thenReturn(new Saved(3, "closed", "exhausted", 2));
+        service(listener).reply(user, conversation, UUID.randomUUID(), "정리해줘", 2L);
+        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq("exhausted"), any());
+        verify(listener).onConversationClosed(user, practice);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unexpected_reason"})
+    void unrecognizedEndReasonsRemainDistinguishable(String reason) {
         CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
         openConversation(open);
         ObjectNode handoff = reason == null ? null : StructuredJson.MAPPER.createObjectNode().put("end_reason", reason);

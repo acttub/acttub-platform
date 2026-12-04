@@ -42,11 +42,11 @@ coach_conversations.close_reason — 닫힌 사유. 열린 대화는 NULL이다.
 | limit | 코치 응답 수 상한으로 종료 |
 | user_ended | 배우가 명시적으로 그만하겠다고 해서 종료 |
 | system_failure | 종료 응답 생성 실패로 종료 |
-| unknown | 엔진이 종료 사유를 주지 않았거나 알려지지 않은 사유를 보냄 |
+| unknown | 엔진이 알려지지 않은 종료 사유를 보냄. 사유가 아예 없으면(legacy 엔진) exhausted로 저장한다 |
 
 - 내부 handoff의 `interrupted`는 저장 경계에서 입력 거절 표시가 있으면 `input_rejected`, 그 밖의 목적별 정리면
   `purpose_closed`, 질문 대화 완료면 `exhausted`로 나눈다. `actor_finished`·`turn_budget`은 각각 기존대로
-  `user_ended`·`limit`이다. 알 수 없는 사유를 정상 완료로 집계하지 않도록 `unknown`으로 저장한다.
+  `user_ended`·`limit`이다. 사유가 없으면 예전처럼 `exhausted`이고, 모르는 사유가 오면 정상 완료로 집계하지 않도록 `unknown`으로 저장한다.
 - 뒤로 가기·앱 종료는 대화를 닫지 않는다. 무응답 감지·시간 정책·새 종료 API는 추가하지 않는다.
 
 ## 규칙·제약
