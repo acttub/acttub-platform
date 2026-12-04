@@ -141,6 +141,15 @@ class CoachReplyTextTest {
         assertThat(CoachReplyText.parse("thought 라는 말은 안 써요?").message()).isEqualTo("thought 라는 말은 안 써요?");
     }
 
+    /** 유니코드 대소문자로는 「ı」「İ」가 i, 켈빈 기호(U+212A)가 k와 같다. */
+    @Test void thinkingTagsWithUnicodeCaseFormsAreHidden() {
+        assertThat(CoachReplyText.parse("<thınk>배우가 한 말: 네\n</thınk>\n좋아요. 그럼 뭘 해 볼래요?").message())
+                .isEqualTo("좋아요. 그럼 뭘 해 볼래요?");
+        assertThat(CoachReplyText.parse("<THİNK>좋아요.").message()).isEqualTo("좋아요.");
+        assertThat(CoachReplyText.parse("<thin\u212A>\n배우가 한 말: 네\n좋아요.").message()).isEqualTo("좋아요.");
+        assertThat(CoachReplyText.parse("<THOUGHT>메모</THOUGHT>\n좋아요.").message()).as("ASCII 대문자는 전과 같다").isEqualTo("좋아요.");
+    }
+
     @Test void timestampDetectionLeavesDurationsAndQuotedLinesAlone() {
         assertThat(CoachReplyText.hasTimestamp("0:23에서 고개를 돌려요")).isTrue();
         assertThat(CoachReplyText.hasTimestamp("12초에 목소리가 커져요")).isTrue();

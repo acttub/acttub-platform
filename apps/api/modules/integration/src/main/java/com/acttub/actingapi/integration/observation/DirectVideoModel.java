@@ -34,7 +34,7 @@ public interface DirectVideoModel {
     String TURN_HEADER = "[이번 답 지시]";
     /** 기록(Langfuse 입력)용: 경계 표시를 머리말로 바꾼다. 표시가 없으면 그대로다. */
     static String readable(String instruction) {
-        return instruction == null ? null : instruction.replace(TURN_BOUNDARY, "\n\n" + TURN_HEADER + "\n");
+        return instruction.replace(TURN_BOUNDARY, "\n\n" + TURN_HEADER + "\n");
     }
     /** No provider call. Older/test implementations can leave both facts unknown. */
     default InputInspection inspect(Path path) { return new InputInspection(null, null); }

@@ -318,7 +318,7 @@ public final class PracticeLoopRouter {
         if (status == null || status.isBlank()) return "";
         Matcher line = Pattern.compile("(?m)^\\s*" + Pattern.quote(key) + "\\s*:\\s*(.*?)\\s*$").matcher(status);
         if (!line.find()) return "";
-        return line.group(1).replaceAll("^\\[|\\]$", "").strip();
+        return line.group(1).replaceAll("(?:^\\[)|(?:\\]$)", "").strip();
     }
 
     /** 상태 줄에서 이번 응답이 한 일. 첫 턴(상태 없음)은 비추기다. */

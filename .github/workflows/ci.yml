@@ -2,6 +2,8 @@
 # 이 잡들을 ruleset 의 required status check 로 넣어야 초록불이어야만 머지가 됩니다.
 # check 의 context 는 잡 id 가 아니라 `name:` 전체라, 잡 이름을 바꾸면 ruleset
 # "Require pull requests and checks (dev, main)" 의 필수 검사 목록도 고칩니다.
+# dev 로 가는 PR 은 ruleset "Require SonarCloud Code Analysis (dev)" 가 검사 "SonarCloud Code Analysis" 도 요구합니다.
+# 이 검사는 아래 sonar 잡의 분석이 끝나면 SonarQube Cloud 앱이 답니다. main 으로 가는 PR 은 요구하지 않습니다.
 name: CI
 
 on:
@@ -364,7 +366,9 @@ jobs:
 
   # 세 잡의 커버리지 리포트를 모아 SonarQube Cloud 로 한 번에 보냅니다(SOMA-702). 설정은 sonar-project.properties.
   # dev 대시보드는 매일 schedule 실행이 갱신합니다(CI 가 dev push 에는 돌지 않습니다).
-  # required check 가 아니라 ruleset 과 무관합니다. 토큰이 없으면(fork PR 포함) 스캔을 건너뜁니다.
+  # 이 잡은 필수 검사가 아니지만, 이 잡이 올린 분석으로 앱이 다는 "SonarCloud Code Analysis" 는 dev PR 의 필수 검사입니다.
+  # 토큰이 없으면(fork PR 포함) 스캔을 건너뛰고 그 검사가 생기지 않아, dev PR 은 관리자 우회로만 머지됩니다.
+  # 매일 schedule 실행은 품질 게이트 결과를 기다려 실패면 잡도 실패하고, nightly_notify 가 알립니다.
   sonar:
     name: sonar (SonarQube Cloud)
     needs: [web, api, mobile]
@@ -413,12 +417,14 @@ jobs:
 
       - uses: SonarSource/sonarqube-scan-action@v8
         if: env.SONAR_TOKEN != ''
+        with:
+          args: ${{ github.event_name == 'schedule' && '-Dsonar.qualitygate.wait=true' || '' }}
 
   # 매일 schedule 실행이 실패하면 #배포알림 으로 보냅니다. PR 실행은 PR 화면이 알리므로 건너뜁니다.
   # required check 가 아니고 PR 에서는 skipped 라 ruleset 과 무관합니다.
   nightly_notify:
     name: 매일 전체 검증 실패 통지
-    needs: [web, api, smoke, smoke_monitoring, smoke_restore, mobile]
+    needs: [web, api, smoke, smoke_monitoring, smoke_restore, mobile, sonar]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     steps:
@@ -426,7 +432,7 @@ jobs:
         env:
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }}
+          RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }} sonar=${{ needs.sonar.result }}
         run: |
           set -euo pipefail
           if [ -z "$WEBHOOK" ]; then
