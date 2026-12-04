@@ -24,6 +24,8 @@ const TOOLS = [
 ].join(",");
 
 export const DAILY_RULE = "운영 계속 남";
+// 메시지 위치가 없는 알림의 결과와 역병합 알림을 올리는 #운영-장애 채널 ID. sentry-slack/wrangler.toml의 SLACK_CHANNEL_PROD와 같다.
+export const OPS_CHANNEL = "";
 
 // 환경별 작업 기준과 PR 대상. prompt.md의 같은 이름 자리에 들어간다.
 export const TARGET = {
@@ -116,7 +118,7 @@ async function sentry(path, params = {}) {
 }
 
 async function slack(text) {
-  await fetch(secret("sentry-slack-webhook"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+  await slackApi("chat.postMessage", { channel: OPS_CHANNEL, text });
 }
 
 async function slackApi(method, body) {
@@ -131,7 +133,7 @@ async function slackApi(method, body) {
 
 export const EMOJI = { running: "hourglass_flowing_sand", pr: "white_check_mark", open: "link", skip: "fast_forward", fail: "x" };
 
-// 알림 메시지에 결과 이모지를 달고 스레드에 답한다. 메시지 위치가 없는 옛 알림은 채널에 따로 올린다.
+// 알림 메시지에 결과 이모지를 달고 그 채널의 스레드에 답한다. 메시지 위치가 없는 알림은 운영 채널에 따로 올린다.
 async function report(alert, verdict, text) {
   if (!alert.ts) return text && slack(text);
   const at = { channel: alert.channel, timestamp: alert.ts };

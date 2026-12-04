@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DAILY_RULE, PROMPT, merged, pick, renderPrompt, summarize, takeLock, verdictOf } from "./poll.mjs";
+import { DAILY_RULE, OPS_CHANNEL, PROMPT, merged, pick, renderPrompt, summarize, takeLock, verdictOf } from "./poll.mjs";
 
 const alert = (issueId, at, rule = "운영 처음 남") => ({ issueId, at, rule });
 const at = (iso) => ({ at: Date.parse(iso) });
@@ -136,4 +136,9 @@ test("pid 없는 옛 잠금은 실행 한도보다 오래됐을 때만 푼다", 
   utimesSync(lock, old, old);
   assert.equal(takeLock(lock), true);
   assert.equal(existsSync(join(lock, "pid")), true);
+});
+
+test("[자동 수정] 글을 올리는 운영 채널은 Slack 중계의 운영 채널과 같다", () => {
+  const toml = readFileSync(new URL("../sentry-slack/wrangler.toml", import.meta.url), "utf8");
+  assert.equal(OPS_CHANNEL, toml.match(/^SLACK_CHANNEL_PROD = "([^"]*)"/m)?.[1]);
 });
