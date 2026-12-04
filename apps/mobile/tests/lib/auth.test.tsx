@@ -344,7 +344,7 @@ describe('처음 온 신원의 가입', () => {
     seen('signup:apple/terms,mkt');
     seen('status:signedOut');
     expect(logEvent).toHaveBeenCalledTimes(1);
-    expect(logEvent).toHaveBeenCalledWith('login_result', { provider: 'apple', result: 'success' });
+    expect(logEvent).toHaveBeenCalledWith('login_result', { provider: 'apple', result: 'success', new_identity: true });
     expect(apiMock.login).toHaveBeenCalledWith({ provider: 'apple', id_token: 'id', authorization_code: 'code' });
 
     apiMock.signup.mockResolvedValue({ access_token: 'a2', refresh_token: 'r2', user: USER });
@@ -441,7 +441,7 @@ describe('처음 온 신원의 가입', () => {
       await auth.submitSignup(new Map([['terms', 'granted']])).catch(() => undefined);
     });
     expect((logEvent as jest.Mock).mock.calls).toEqual([
-      ['login_result', { provider: 'apple', result: 'success' }],
+      ['login_result', { provider: 'apple', result: 'success', new_identity: true }],
       ['signup_failed', { provider: 'apple', error_code: code }],
     ]);
   });
@@ -906,7 +906,7 @@ describe('로그인 결과 계측', () => {
     await show();
     await act(() => auth.signInWith(provider));
     expect((logEvent as jest.Mock).mock.calls).toEqual([
-      ['login_result', { provider, result: 'success' }],
+      ['login_result', { provider, result: 'success', new_identity: false }],
     ]);
   });
 

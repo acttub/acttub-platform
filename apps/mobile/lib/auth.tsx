@@ -514,13 +514,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (outcome.kind === 'signed_in') {
           const committed = await finishLogin(outcome.pair, provider, credential.displayName ?? null);
-          logEvent('login_result', { provider, result: committed ? 'success' : 'cancel' });
+          // committed=false는 사용자 취소가 아니라 동시에 일어난 로그인·로그아웃이 토큰 세대를 바꾼 경우다.
+          logEvent('login_result', { provider, result: committed ? 'success' : 'superseded', new_identity: false });
           return;
         }
         // 처음 온 신원. 서버에는 아직 아무 행도 없고 앱은 가입 토큰만 들고 동의 화면으로 간다.
         setLoginNotice(null);
         setSignup(outcome.signup);
-        logEvent('login_result', { provider, result: 'success' });
+        logEvent('login_result', { provider, result: 'success', new_identity: true });
       } catch (cause) {
         logEvent('login_result', { provider, result: 'failure', error_code: authErrorCode(cause) });
         const conflict = emailConflictNotice(cause);
