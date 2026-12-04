@@ -8,7 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** 최소 판을 올렸다고 Slack 「#문의-신고」에 올린다. 어느 서버인지 {@code SITE_URL} 로 붙인다. */
+/** 최소 판을 올렸다고 Slack 「#사용자-문의」에 올린다. 어느 서버인지 {@code SITE_URL} 로 붙인다. */
 @Component
 @ConditionalOnProperty(name = "MIN_VERSION_AUTO_RAISE", havingValue = "true")
 class SlackMinimumRaiseNotifier implements MinimumRaiseNotifier {

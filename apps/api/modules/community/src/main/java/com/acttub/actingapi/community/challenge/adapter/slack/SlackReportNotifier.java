@@ -6,7 +6,7 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /**
- * 앱 안 신고(참여작·댓글·챌린지)를 Slack 「#문의-신고」에 올린다(SOMA-1042). 신고자는 싣지 않고, 대상 글은 앞
+ * 앱 안 신고(참여작·댓글·챌린지)를 Slack 「#사용자-문의」에 올린다(SOMA-1042). 신고자는 싣지 않고, 대상 글은 앞
  * {@value #TEXT_PREVIEW_CHARS}자, 신고 메모는 앞 {@value #NOTE_PREVIEW_CHARS}자만 싣는다.
  */
 @Component
