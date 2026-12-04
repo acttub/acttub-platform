@@ -394,7 +394,7 @@ jobs:
       - name: Compile api
         if: env.SONAR_TOKEN != ''
         working-directory: apps/api
-        run: ./gradlew classes sonarLibraries --no-daemon
+        run: ./gradlew classes testClasses sonarLibraries --no-daemon
 
       # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
       - uses: actions/download-artifact@v4

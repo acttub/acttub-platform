@@ -150,14 +150,16 @@ tasks.named<JacocoReport>("jacocoTestReport") {
     classDirectories.setFrom(mains.map { main -> main.output.classesDirs.asFileTree.matching { exclude("**/schema/**") } })
 }
 
-// Sonar 가 Java 의 타입을 풀 외부 jar 를 build/sonar 에 모은다(sonar-project.properties 의 sonar.java.libraries).
-// 모듈의 implementation 의존성은 이 프로젝트의 compileClasspath 에 없어서, 실행 jar 에 실리는 runtimeClasspath 를 쓴다.
-// 한 그래프로 풀리므로 같은 라이브러리는 한 판만 들어간다. 모듈의 클래스는 jar 가 아니라 sonar.java.binaries 가 가리킨다.
+// Sonar 가 Java 의 타입을 풀 외부 jar 를 build/sonar 에 모은다(sonar-project.properties 의 sonar.java.libraries·test.libraries).
+// 운영 코드: 모듈의 implementation 의존성은 이 프로젝트의 compileClasspath 에 없어서, 실행 jar 에 실리는 runtimeClasspath 를 쓴다.
+// 시험: 시험은 모두 이 프로젝트에 있으므로 testCompileClasspath 를 쓴다.
+// 각각 한 그래프로 풀리므로 같은 라이브러리는 한 판만 들어간다. 모듈의 클래스는 jar 가 아니라 클래스 폴더를 Sonar 설정이 가리킨다.
 tasks.register<Sync>("sonarLibraries") {
     fun externalJars(configuration: String) = configurations[configuration].incoming
         .artifactView { componentFilter { it !is ProjectComponentIdentifier } }.files
     into(layout.buildDirectory.dir("sonar"))
     into("main") { from(externalJars("runtimeClasspath")) }
+    into("test") { from(externalJars("testCompileClasspath")) }
 }
 
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
