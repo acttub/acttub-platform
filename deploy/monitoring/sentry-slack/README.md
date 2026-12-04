@@ -9,7 +9,7 @@ Webhooks (Legacy)는 새 Alerts 화면의 액션 선택지에 없어 쓰지 않�
 - 요청은 URL 경로(`/<RELAY_TOKEN>`)와 `Sentry-Hook-Signature`(integration client secret의 HMAC)가 모두 맞아야 받는다.
 - 알림 규칙 액션(`Sentry-Hook-Resource: event_alert`)만 Slack에 넘긴다.
 - 운영·dev 알림은 KV `ALERTS`에 이슈 ID·환경·규칙 이름·시각·Slack 메시지 위치(channel·ts)만 14일 남긴다. [자동 수정](../sentry-autofix/README.md)이 `GET /<RELAY_TOKEN>/alerts`로 가져가 그 알림에 결과 이모지와 스레드 답글을 단다.
-- 봇 토큰 권한은 `chat:write`·`reactions:write`이고, 봇을 `#운영-장애`와 `#개발-점검`에 초대해야 한다. 채널 ID는 `wrangler.toml`의 `SLACK_CHANNEL_PROD`·`SLACK_CHANNEL_DEV`이고, Slack에서 채널 이름을 눌러 나오는 정보 창 맨 아래에 있다. `#운영-장애`는 옛 `#서비스-장애`의 이름만 바꾼 채널이라 ID가 같다. `SLACK_CHANNEL_PROD`는 [자동 수정](../sentry-autofix/README.md)의 `OPS_CHANNEL`과 같게 둔다(`poll.test.mjs`가 확인한다).
+- 봇 토큰 권한은 `chat:write`·`reactions:write`이고, 봇을 `#운영-장애`와 `#개발-점검`에 초대해야 한다. 채널 ID는 `wrangler.toml`의 `SLACK_CHANNEL_PROD`·`SLACK_CHANNEL_DEV`이고, Slack에서 채널 이름을 눌러 나오는 정보 창 맨 아래에 있다. `SLACK_CHANNEL_PROD`는 [자동 수정](../sentry-autofix/README.md)의 `OPS_CHANNEL`과 같게 둔다(`poll.test.mjs`가 확인한다).
 
 ## 배포
 

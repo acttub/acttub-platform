@@ -25,7 +25,7 @@ const TOOLS = [
 
 export const DAILY_RULE = "운영 계속 남";
 // 메시지 위치가 없는 알림의 결과와 역병합 알림을 올리는 #운영-장애 채널 ID. sentry-slack/wrangler.toml의 SLACK_CHANNEL_PROD와 같다.
-export const OPS_CHANNEL = "";
+export const OPS_CHANNEL = "C0C1L16P32Q";
 
 // 환경별 작업 기준과 PR 대상. prompt.md의 같은 이름 자리에 들어간다.
 export const TARGET = {
