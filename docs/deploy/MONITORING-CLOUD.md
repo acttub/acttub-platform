@@ -16,11 +16,11 @@
 - `acttub-monitoring` 폴더와 동명 규칙 그룹(그룹 전체를 `rules.json` 기준으로 교체하므로 UI에서 이 그룹에 추가한 규칙은 사라진다)
 - `acttub-service`/`acttub-operations`/`acttub-infrastructure` 대시보드
 - `acttub-health-<환경>` 외부 점검. `health_origins`에서 뺀 환경의 점검은 `checks_unmanaged`로 보고만 하고 지우지 않는다
-- `acttub-slack` 알림 템플릿(`slack.tmpl`). 수신점은 webhook을 담고 있어 쓰지 않는다. 수신점이 이 템플릿을 부르지 않으면 `contact_unwired`로 보고만 한다
+- `acttub-slack` 알림 템플릿(`slack.tmpl`). 수신점은 webhook을 담고 있어 쓰지 않는다. 규칙이 쓰는 수신점이 없으면 `contacts_missing`으로 보고하고 `apply`는 쓰기 전에 멈춘다. 수신점이 이 템플릿을 부르지 않으면 `contact_unwired`로 보고만 한다
 
 규칙의 `unit`(`%`·`초`·`건`·`회`·`개`, 0/1 신호는 빈 값)으로 Slack의 관측값 표기(반올림·단위)와 `기준` 문구를 만든다. `condition`이 `<제목>: 관측값 …` 형태면 제목·기준과 겹치므로 본문에서 빼고, 설명이 담긴 문장일 때만 `조건`으로 보인다.
 
-`acttub-local-prometheus` 데이터 소스(PDC), `acttub-monitoring-slack` 수신점, Synthetic Monitoring 초기화는 **처음 한 번 사람이 만든다**(아래 절). `apply.py`는 이들이 있는지만 확인하고 없으면 쓰기 전에 멈춘다. 전체 `notification_policy`는 만들지 않는다. [전체 정책 트리는 하나의 리소스](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/)여서 다른 정책을 덮을 수 있기 때문이다. 각 규칙의 `notification_settings`로 전용 Slack 수신점에 직접 연결한다.
+`acttub-local-prometheus` 데이터 소스(PDC), Slack 수신점 `acttub-monitoring-slack`·`acttub-monitoring-slack-dev`, Synthetic Monitoring 초기화는 **처음 한 번 사람이 만든다**(아래 절). `apply.py`는 이들이 있는지만 확인하고 없으면 쓰기 전에 멈춘다. 전체 `notification_policy`는 만들지 않는다. [전체 정책 트리는 하나의 리소스](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/)여서 다른 정책을 덮을 수 있기 때문이다. 각 규칙의 `notification_settings`로 환경별 Slack 수신점에 직접 연결한다(`apply.py`의 `RECEIVER`). dev 규칙은 `acttub-monitoring-slack-dev`(#개발-점검)로, prod 규칙과 두 환경이 함께 쓰는 shared 규칙(호스트·수집·데이터 소스·토큰)은 `acttub-monitoring-slack`(#운영-장애)으로 간다.
 
 직접 통지의 `group_by`는 `alertname`·`grafana_folder`에 `environment`·`site`·`datasource`를 더한다. **서로 다른 규칙을 하나의 알림으로 합치는 구성은 아니다.** 공유 exporter·호스트·데이터 소스 문제는 원인별 공유 규칙으로 만들고, 수집 장애가 개별 서비스 규칙을 정상으로 바꾸지 않게 한다.
 `group_wait=10s`, `group_interval=1m`, `repeat_interval=1h`이며 복구 메시지를 보낸다.
@@ -36,7 +36,7 @@
 3. `apply.py`용 stack 서비스 계정 토큰을 **만료 기한을 두고** 만든다. 폴더·대시보드·알림 규칙·알림 템플릿 쓰기와 데이터 소스 조회가 필요하다(2026-09-14부터 `acttub-setup` 서비스 계정을 쓴다). Synthetic Monitoring은 stack의 SM 데이터 소스 프록시로 호출하므로 별도 SM 토큰은 없다.
 4. Synthetic Monitoring을 초기화하고 **공개 probe ID 한 개**와 수집 중인 **Cloud Metrics 데이터 소스 UID**를 `cloud.json`에 적는다(현재 probe 13 Seoul, `grafanacloud-prom`).
 5. PDC network를 만들고 [공식 PDC 절차](https://grafana.com/docs/grafana-cloud/observe-and-act/connect-externally-hosted/private-data-source-connect/configure-pdc/)대로 agent를 준비한다. 대상은 `prometheus:9090`만 허용한다. Cloud에 Prometheus 데이터 소스를 uid `acttub-local-prometheus`, URL `http://prometheus:9090`, 해당 PDC network, 기본 데이터 소스 아님으로 만든다. 수집 구성은 [홈서버 배포 문서](DEPLOY-HOME.md)와 `deploy/monitoring` 절차를 따른다.
-6. Slack incoming webhook을 **#서비스-장애**에 연결하고, 이름 `acttub-monitoring-slack`인 Slack 수신점을 만든다. 제목은 `{{ template "acttub.slack.title" . }}`, 본문은 `{{ template "acttub.slack.text" . }}`, 복구 메시지 켬. 템플릿 내용은 `apply.py`가 올린다. 실제 대상 채널은 webhook이 정한다.
+6. Slack 앱 `acttub-monitoring`의 Incoming Webhooks에서 **#운영-장애**와 **#개발-점검** webhook을 하나씩 만든다. Grafana의 Alerting > Contact points에서 통합이 Slack인 수신점을 webhook마다 하나씩 만든다. #운영-장애는 이름 `acttub-monitoring-slack`, #개발-점검은 `acttub-monitoring-slack-dev`다. 둘 다 제목은 `{{ template "acttub.slack.title" . }}`, 본문은 `{{ template "acttub.slack.text" . }}`, 복구 메시지 켬. 템플릿 내용은 `apply.py`가 올린다. 실제 대상 채널은 webhook이 정한다. #운영-장애는 옛 #서비스-장애의 이름만 바꾼 채널이라 `acttub-monitoring-slack`의 webhook이 그대로 따라간다.
 7. 로그를 보내려면 stack의 Loki URL·User를 확인하고 `logs:write`만 가진 access policy 토큰을 만료 기한을 두고 만든다. 홈서버에 넣는 순서는 [수집 구성 「dev에 처음 켜는 순서」](../../deploy/monitoring/README.md#dev에-처음-켜는-순서)다.
 
 토큰은 레포 밖 권한 `0600` 파일이나 비밀 관리 도구에서 환경변수로 공급한다. 셸의 `set -x`, 명령행 인수, 스크린샷, PR·로그에 토큰을 남기지 않는다. PDC signing token·환경별 수집 토큰은 홈서버 측에만 둔다.
@@ -146,7 +146,7 @@ Slack 메시지의 일시 중지 링크는 Grafana의 공식 `.SilenceURL`을 �
 | 비용/보관 | 실제 Free 플랜·활성 사용자 3명·해당 월 SM 누적 사용량, 선택한 환경의 계획량과 남은 여유, Cloud·로컬 보관 기간 구분. 추가 위치/주소 없음 |
 | PDC | network ID 일치, 연결 agent 확인, Cloud에서 local `up` 조회 성공. PDC가 prometheus:9090 외 DB/다른 호스트에 연결할 수 없음 |
 | 외부 health | 선택한 환경의 공개 health 정상 200+본문, 제어된 dev/격리 대상의 500·200+비정상본문·timeout·복구. 실제 외부 위치 한 개 |
-| 통지 배선 | #서비스-장애에 최초 알림이 도착하고 환경/대상/조건/관측값/시각/대시보드/절차 링크가 올바름. webhook 채널을 실제 수신으로 확인 |
+| 통지 배선 | prod·shared 알림은 #운영-장애, dev 알림은 #개발-점검에 최초 알림이 도착하고 환경/대상/조건/관측값/시각/대시보드/절차 링크가 올바름. webhook 채널을 실제 수신으로 확인 |
 | 시간 | 공개 연속 실패 시작~Slack 최초 수신 ≤5분. 다른 규칙은 조건/지속 시간 충족 후 ≤2분. 실제 수신 시각을 기록 |
 | 반복/해제 | 동일 장애 첫 통지 후 `repeat_interval`마다 재알림, 정상 관측 뒤 해제, 해제 뒤 재발은 새 최초 통지. 실패 사건 해제를 실행 성공으로 표시하지 않음 |
 | 데이터 단절 | 격리 환경 PDC/Prometheus Error/NoData 경고. 개별 서비스 직전 상태 유지, 거짓 복구 없음. 필수 대상/지표/집계 갱신을 각각 끊고 정상 관측 재개로 복구 |
