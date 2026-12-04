@@ -448,20 +448,15 @@ describe('대사 더 보기', () => {
 });
 
 describe('첫 챌린지 전(C1.16·C1.18)', () => {
-  test('이번 주 대사 하나와 고르기 두 줄만 보이고, 고르기 전에는 다음으로 갈 수 없다', async () => {
+  test('이번 주 대사 하나와 고르기 두 줄만 보이고, 첫 줄이 미리 골라져 있다(UX 가이드 5절, 10/28)', async () => {
     await AsyncStorage.removeItem('acttub.challenge.firstEntryDone');
     listChallenges.mockResolvedValue(page([card()], { featured: today() }));
     await render(<ChallengesScreen />);
     expect(await screen.findByText('같은 대사를 다른 배우는 어떻게 하는지 확인해 봐요.')).toBeOnTheScreen();
     expect(screen.queryByText('“나는 아직 여기 있어”')).not.toBeOnTheScreen();
-    expect(screen.queryAllByRole('radio', { selected: true })).toHaveLength(0);
-    expect(screen.getByRole('button', { name: '다음' })).toBeDisabled();
-    await fireEvent.press(screen.getByRole('button', { name: '다음' }));
-    expect(mockRouter.push).not.toHaveBeenCalled();
-    expect(logged('challenge_first_pick')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: '다음' })).toBeEnabled();
     await fireEvent.press(screen.getByRole('radio', { name: '나도 이 대사 연기하기' }));
     expect(screen.getByRole('radio', { name: '나도 이 대사 연기하기' })).toBeSelected();
-    expect(screen.getByRole('button', { name: '다음' })).toBeEnabled();
     await fireEvent.press(screen.getByRole('button', { name: '다음' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith(expect.objectContaining({ pathname: '/record-video' }));
   });
