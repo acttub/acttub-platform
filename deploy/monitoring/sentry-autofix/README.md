@@ -40,5 +40,5 @@ node ~/acttub-autofix/bin/poll.mjs --dry-run   # 고를 이슈만 출력
 Hermes 예약 작업은 `~/.hermes/scripts/launchd/acttub-sentry-autofix.sh`로 `node ~/acttub-autofix/bin/poll.mjs`를 돌린다. 이 스크립트가 `PATH`(`node`·`claude`·`gh`·`git`)와 `JAVA_HOME`(`./gradlew`)을 맞춘다.
 `poll.mjs`·`prompt.md`를 고치면 `bin/`에 다시 복사한다. 멈출 때는 `hermes cron pause <작업 ID>`(ID는 `hermes cron list`).
 
-옛 `#sentry` webhook 지우기: 봇으로 바꾸기 전의 `poll.mjs`는 `[자동 수정]` 글을 `~/.config/acttub/sentry-slack-webhook`(`#sentry` webhook)으로 올렸다. 봇으로 올리는 `poll.mjs`를 `bin/`에 복사한 뒤 그 파일을 지우고(`rm ~/.config/acttub/sentry-slack-webhook`, 같은 파일을 둔 다른 기기도), Slack 앱 `acttub-monitoring`의 Incoming Webhooks에서 `#sentry` webhook을 지운다.
+옛 `#sentry` webhook 지우기: 봇으로 바꾸기 전의 `poll.mjs`는 `[자동 수정]` 글을 `~/.config/acttub/sentry-slack-webhook`(`#sentry` webhook)으로 올렸다. `OPS_CHANNEL`에 `#운영-장애` 채널 ID를 넣은 `poll.mjs`를 `bin/`에 복사한 뒤 그 파일을 지우고(`rm ~/.config/acttub/sentry-slack-webhook`, 같은 파일을 둔 다른 기기도), Slack 앱 `acttub-monitoring`의 Incoming Webhooks에서 `#sentry` webhook을 지운다.
 테스트는 `node --test deploy/monitoring/sentry-autofix/poll.test.mjs`.

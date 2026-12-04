@@ -138,6 +138,32 @@ test("pid 없는 옛 잠금은 실행 한도보다 오래됐을 때만 푼다", 
   assert.equal(existsSync(join(lock, "pid")), true);
 });
 
+test("메시지 위치가 있는 알림은 그 채널 스레드에, 없는 알림은 봇으로 운영 채널에 결과를 올린다", async () => {
+  // poll.mjs는 불러올 때 HOME으로 비밀 폴더를 정하므로, 봇 토큰만 둔 임시 HOME에서 따로 불러온다(옛 webhook 파일은 없다).
+  const home = mkdtempSync(join(tmpdir(), "autofix-home-"));
+  mkdirSync(join(home, ".config/acttub"), { recursive: true });
+  writeFileSync(join(home, ".config/acttub/sentry-slack-bot-token"), "xoxb-test\n");
+  const [realHome, realFetch] = [process.env.HOME, globalThis.fetch];
+  const calls = [];
+  try {
+    process.env.HOME = home;
+    const { report } = await import(`./poll.mjs?home=${encodeURIComponent(home)}`);
+    globalThis.fetch = async (url, init) => (calls.push({ url, auth: init.headers.authorization, body: JSON.parse(init.body) }), Response.json({ ok: true }));
+    await report({ issueId: "1", channel: "C_DEV", ts: "1.2" }, "pr", "결과");
+    await report({ issueId: "2" }, "fail", "결과");
+  } finally {
+    process.env.HOME = realHome;
+    globalThis.fetch = realFetch;
+  }
+  assert.deepEqual(calls.map((c) => [c.url.split("/").pop(), c.body.channel, c.body.thread_ts]), [
+    ["reactions.remove", "C_DEV", undefined],
+    ["reactions.add", "C_DEV", undefined],
+    ["chat.postMessage", "C_DEV", "1.2"],
+    ["chat.postMessage", OPS_CHANNEL, undefined],
+  ]);
+  assert.ok(calls.every((c) => c.auth === "Bearer xoxb-test"));
+});
+
 test("[자동 수정] 글을 올리는 운영 채널은 Slack 중계의 운영 채널과 같다", () => {
   const toml = readFileSync(new URL("../sentry-slack/wrangler.toml", import.meta.url), "utf8");
   assert.equal(OPS_CHANNEL, toml.match(/^SLACK_CHANNEL_PROD = "([^"]*)"/m)?.[1]);

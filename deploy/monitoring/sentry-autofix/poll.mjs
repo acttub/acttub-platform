@@ -134,7 +134,7 @@ async function slackApi(method, body) {
 export const EMOJI = { running: "hourglass_flowing_sand", pr: "white_check_mark", open: "link", skip: "fast_forward", fail: "x" };
 
 // 알림 메시지에 결과 이모지를 달고 그 채널의 스레드에 답한다. 메시지 위치가 없는 알림은 운영 채널에 따로 올린다.
-async function report(alert, verdict, text) {
+export async function report(alert, verdict, text) {
   if (!alert.ts) return text && slack(text);
   const at = { channel: alert.channel, timestamp: alert.ts };
   if (verdict !== "running") await slackApi("reactions.remove", { ...at, name: EMOJI.running });
