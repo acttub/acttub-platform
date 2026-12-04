@@ -17,7 +17,7 @@ import {
   type MeResponse,
   type TokenPair,
 } from '@/lib/api';
-import type { MaintenanceNotice } from '@/lib/api-request';
+import { ApiError, type MaintenanceNotice } from '@/lib/api-request';
 import type { ProfileGateStatus } from '@/lib/app-bootstrap';
 import { runLegacyScriptMigrationOnce } from '@/lib/reading/legacy-migration-runner';
 import { flushPracticeFeedback } from '@/lib/exit-review';
@@ -65,7 +65,7 @@ import {
 } from '@/lib/profile-form';
 import { disconnectProviders, providerAdapter, signOutProviders } from '@/lib/provider-sdk';
 import { identifySignupAttributionAccount } from '@/lib/signup-attribution-runtime';
-import { setAnalyticsUserId } from '@/lib/analytics';
+import { logEvent, setAnalyticsUserId } from '@/lib/analytics';
 import { setFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { translate as t } from '@/lib/i18n';
 import { maintenanceLifted } from '@/lib/maintenance';
@@ -96,6 +96,29 @@ import {
  */
 
 type AuthStatus = 'loading' | 'signedIn' | 'signedOut';
+
+// 인증 오류 본문·메시지에는 신원이나 자격 값이 섞일 수 있다. 알려진 코드만 계측에 보낸다.
+const AUTH_ERROR_CODES = new Set([
+  'unsupported_provider', 'invalid_provider_token', 'account_exists_with_different_provider',
+  'authorization_code_required', 'provider_unavailable', 'provider_not_configured',
+  'invalid_signup_token', 'consent_document_not_found', 'consent_document_outdated',
+  'consent_decisions_incomplete', 'required_consent_cannot_be_declined', 'age_confirmation_required',
+  'network_error', 'timeout', 'cancelled', 'validation_failed', 'rate_limited', 'maintenance',
+  'IN_PROGRESS', 'PLAY_SERVICES_NOT_AVAILABLE', 'NETWORK_ERROR', 'DEVELOPER_ERROR',
+  'ERR_REQUEST_FAILED', 'ERR_REQUEST_NOT_HANDLED', 'ERR_REQUEST_UNKNOWN',
+  '7', '10', '12500',
+]);
+
+function authErrorCode(error: unknown): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+  if ((typeof code === 'string' || typeof code === 'number') && AUTH_ERROR_CODES.has(String(code))) {
+    return String(code);
+  }
+  if (error instanceof ApiError && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599) {
+    return `http_${error.status}`;
+  }
+  return 'unknown_error';
+}
 
 export type ConsentEntryState =
   | { status: 'checking'; entry: null; error: null }
@@ -459,7 +482,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pair.refresh_token,
         pair.user,
       );
-      if (!committed) return;
+      if (!committed) return false;
       // 제공자가 준 이름은 저장하지 않는다. 프로필 화면의 이름 칸을 미리 채우는 데만 쓴다.
       setProviderNameHint(providerName);
       void lastProviderStore.remember(provider);
@@ -470,35 +493,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStatus('signedIn');
       void loadConsentEntry().catch(() => undefined);
       void reloadProfile();
+      return true;
     },
     [loadConsentEntry, reloadProfile, resetConsentEntry],
   );
 
   const signInWith = useCallback(
     async (provider: LoginProvider) => {
-      const credential = await providerAdapter(provider).signIn();
-      if (!credential) return; // 사용자가 취소
-      let response: unknown;
       try {
-        response = await api.login(loginRequestBody(credential));
+        const credential = await providerAdapter(provider).signIn();
+        if (!credential) {
+          logEvent('login_result', { provider, result: 'cancel' });
+          return;
+        }
+        const response = await api.login(loginRequestBody(credential));
+        const outcome = resolveLoginOutcome(response, {
+          provider,
+          displayName: credential.displayName ?? null,
+          now: Date.now(),
+        });
+        if (outcome.kind === 'signed_in') {
+          const committed = await finishLogin(outcome.pair, provider, credential.displayName ?? null);
+          // committed=false는 사용자 취소가 아니라 동시에 일어난 로그인·로그아웃이 토큰 세대를 바꾼 경우다.
+          logEvent('login_result', { provider, result: committed ? 'success' : 'superseded', new_identity: false });
+          return;
+        }
+        // 처음 온 신원. 서버에는 아직 아무 행도 없고 앱은 가입 토큰만 들고 동의 화면으로 간다.
+        setLoginNotice(null);
+        setSignup(outcome.signup);
+        logEvent('login_result', { provider, result: 'success', new_identity: true });
       } catch (cause) {
+        logEvent('login_result', { provider, result: 'failure', error_code: authErrorCode(cause) });
         const conflict = emailConflictNotice(cause);
         if (!conflict) throw cause;
         setLoginNotice(conflict);
-        return;
       }
-      const outcome = resolveLoginOutcome(response, {
-        provider,
-        displayName: credential.displayName ?? null,
-        now: Date.now(),
-      });
-      if (outcome.kind === 'signed_in') {
-        await finishLogin(outcome.pair, provider, credential.displayName ?? null);
-        return;
-      }
-      // 처음 온 신원. 서버에는 아직 아무 행도 없고 앱은 가입 토큰만 들고 동의 화면으로 간다.
-      setLoginNotice(null);
-      setSignup(outcome.signup);
     },
     [finishLogin],
   );
@@ -514,6 +543,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (choices: ReadonlyMap<string, ConsentChoice>): Promise<boolean> => {
       if (!signup) return false;
       if (isSignupExpired(signup, Date.now())) {
+        logEvent('signup_failed', { provider: signup.provider, error_code: 'invalid_signup_token' });
         cancelSignup();
         return false;
       }
@@ -524,11 +554,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           buildSignupDecisions(signup.documents, choices),
         );
       } catch (cause) {
+        logEvent('signup_failed', { provider: signup.provider, error_code: authErrorCode(cause) });
         if (signupFailureAction(cause) !== 'restart_login') throw cause;
         // 가입 토큰 만료는 안내 없이, 이메일 겹침은 팝업과 함께 로그인 버튼부터 다시 시작한다.
         cancelSignup(emailConflictNotice(cause) ?? undefined);
         return false;
       }
+      // 가입 API가 통과한 순간 계정이 생긴다. 뒤의 기기 토큰 저장·프로필 입력과 구분한다.
+      logEvent('signup_complete', { provider: signup.provider });
       await finishLogin(pair, signup.provider, signup.displayName);
       // 방금 만든 계정은 기록이 없다 — 서버 답을 기다리지 않고 홈·리딩·코칭을 첫 사용자 모양으로 바로 그린다.
       // 전에는 기억이 비어 있으면 기록을 다 받은 뒤에야 「뭐부터 해 볼까요?」가 떠 늦게 보였다(11/2 폰 QA).

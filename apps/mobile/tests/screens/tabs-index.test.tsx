@@ -245,14 +245,16 @@ describe('첫 사용자', () => {
     expect(screen.queryByText('이번 주 대사를 연기해요')).not.toBeOnTheScreen();
     await waitFor(() => expect(writeLastSeenStreak).toHaveBeenCalledWith(0));
 
-    // 첫 항목(코칭)을 미리 골라 둔다(UX 가이드 5절, 10/28). 누르기 전엔 넘어가지 않는다.
-    expect(screen.getByRole('radio', { name: '연기 코칭을 받아볼래요?', selected: true })).toBeOnTheScreen();
+    expect(screen.queryAllByRole('radio', { selected: true })).toHaveLength(0);
+    expect(screen.getByRole('button', { name: '다음' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: '다음' }));
     expect(mockRouter.push).not.toHaveBeenCalled();
 
     // 누르면 바로 가지 않고 골라 둔다.
     await fireEvent.press(screen.getByRole('radio', { name: '대본 리딩을 받아볼래요?' }));
     expect(mockRouter.push).not.toHaveBeenCalled();
     expect(screen.getByRole('radio', { name: '대본 리딩을 받아볼래요?', selected: true })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: '다음' })).toBeEnabled();
     await fireEvent.press(screen.getByRole('button', { name: '다음' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/practice?mode=reading');
   });

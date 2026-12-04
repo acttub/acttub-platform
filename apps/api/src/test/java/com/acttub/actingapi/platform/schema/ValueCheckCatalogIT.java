@@ -51,11 +51,8 @@ class ValueCheckCatalogIT {
 
     static {
         BY_CONSTRAINT.put("ck_account_cleanup_operations_kind", AccountCleanupKind.class);
-        BY_CONSTRAINT.put("ck_actor_memory_entries_field", ActorMemoryField.class);
-        BY_CONSTRAINT.put("ck_actor_memory_entries_written_by", ActorMemoryAuthor.class);
         BY_CONSTRAINT.put("ck_anomalies_intent_impact", IntentImpact.class);
         BY_CONSTRAINT.put("ck_anomalies_severity", Severity.class);
-        BY_CONSTRAINT.put("ck_coach_sessions_close_reason", CloseReason.class);
         // 커뮤니티는 코드를 내리고 테이블을 남겼다(0.1.0). 되살릴 때 값이 어긋나 있지 않게 계속 본다.
         BY_CONSTRAINT.put("ck_community_comments_status", ContentStatus.class);
         BY_CONSTRAINT.put("ck_community_posts_status", ContentStatus.class);
@@ -99,7 +96,6 @@ class ValueCheckCatalogIT {
         BY_CONSTRAINT.put("ck_ai_jobs_kind", AiJobKind.class);
         BY_CONSTRAINT.put("ck_ai_jobs_status", OperationStatus.class);
         BY_CONSTRAINT.put("ck_portfolio_credits_kind", PortfolioCreditKind.class);
-        BY_CONSTRAINT.put("ck_practice_sessions_status", PracticeStatus.class);
         BY_CONSTRAINT.put("ck_user_consents_action", ConsentAction.class);
         BY_CONSTRAINT.put("ck_user_identities_provider", IdentityProvider.class);
         BY_CONSTRAINT.put("ck_user_profile_directions_direction", ActingDirection.class);
@@ -126,14 +122,10 @@ class ValueCheckCatalogIT {
     /**
      * 값 CHECK 이지만 대응하는 Java enum 이 <b>없는</b> 것들. 여기 적힌 것만 표 밖에 있을 수 있다.
      *
-     * <p>아래 넷은 enum 을 쓴 적이 없이 처음부터 text + CHECK 였다. 넘김의 갈래 CHECK
-     * ({@code ck_coaching_handoffs_branch_kind})는 V99 가 칸과 함께 지웠다.
+     * <p>옛 작업 장부의 실패 분류는 enum 을 쓴 적이 없이 처음부터 text + CHECK 였다.
      */
     private static final Set<String> WITHOUT_JAVA_ENUM = Set.of(
             "ck_external_operations_last_failure_classification",
-            "ck_practice_reports_report_type",
-            "ck_practice_sessions_blockage_branch",
-            "ck_practice_sessions_experience_version",
             // 막힘의 큰 갈래와 세부는 <b>조합</b> 검사라 값 목록 하나로 떨어지지 않는다(V14 는 옛 것과 같은 조합이다).
             "ck_practices_blockage_branch",
             // 코칭 세션 목적(SOMA-719)은 저장소 SQL 과 PracticeRules.SESSION_PURPOSES 만 쓴다(JPA 매핑이 없다).
@@ -152,8 +144,6 @@ class ValueCheckCatalogIT {
             // 행동자가 있는 알림은 좋아요·댓글뿐이라는 조합 검사다(값 목록 하나가 아니다).
             "ck_notifications_actor",
             // 코치 대화 상태·말한 쪽은 저장소 SQL 만 쓴다. 옛 JPA 매핑과 함께 enum 을 지웠다(SOMA-589).
-            "ck_coach_sessions_status",
-            "ck_coach_turns_role",
             "ck_coach_conversations_status",
             "ck_coach_messages_role",
             // 예약 장부의 상태는 보관함 저장소 SQL 만 쓴다. JPA 매핑과 함께 enum 을 지웠다(SOMA-589).

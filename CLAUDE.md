@@ -74,6 +74,10 @@
 
 ## 규칙과 검사
 
+- PR 리뷰에서 실제 에이전트 실수로 확인·수용한 지적만 해당 수정 PR에서 발생 조건·예방 행동·검증과 리뷰 근거를 연결해 남깁니다.
+- 앱별 교훈은 해당 앱의 `CLAUDE.md`에, 여러 앱의 공통 교훈만 루트에 두며 같은 원인의 기존 규칙을 보완하고 상세는 정본에 둡니다.
+- 교훈 변경도 팀 리뷰를 거쳐 반영하며, 예시 규칙을 지어 넣지 않고 루트 `CLAUDE.md`는 빈 줄을 포함해 200줄 이하로 유지합니다.
+
 되풀이된 실수는 문장 대신 검사로 막습니다. 아래 검사가 실패하면 출력이 고칠 곳과 쓸 것을 가리킵니다. 로컬 명령은 CI와
 같습니다. 고쳐 준 실수가 표에 있는데 다시 나왔으면 더 높은 단계(구조 → 타입 → 린트·검사 → 테스트)로 막고 그 줄을
 고칩니다. 표에 없는 실수면 막는 검사와 함께 줄을 더합니다. 검사의 예외는 그 줄에 까닭과 만료일을 적습니다.
@@ -82,7 +86,7 @@
 |---|---|
 | 파일·제목을 지우거나 옮기면 그것을 가리키는 문서의 링크·앵커·「절」도 고친다 | `python3 .github/scripts/doc-refs.py`(CI `web` 잡 「문서 참조」) |
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
-| api 기능은 도메인 표의 한 도메인에 넣고, 도메인은 표에서 앞의 도메인만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | `DomainBoundaryTest`(CI `api` 잡) |
+| api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | 웹 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`) |
 | CI 잡을 더하거나 지우면 PR 템플릿의 검증 목록도 고친다 | `python3 .github/scripts/doc-refs.py` |

@@ -8,65 +8,65 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import tools.jackson.databind.node.JsonNodeFactory;
-import com.acttub.actingapi.feature.ads.schema.AdEntity;
-import com.acttub.actingapi.feature.ads.schema.AdEventEntity;
-import com.acttub.actingapi.feature.ads.schema.AdServeEntity;
-import com.acttub.actingapi.feature.feedback.schema.PracticeFeedbackEntity;
-import com.acttub.actingapi.platform.operation.schema.AiJobEntity;
-import com.acttub.actingapi.platform.operation.schema.ExternalOperationEntity;
-import com.acttub.actingapi.feature.practice.schema.PracticeDeletionMarkEntity;
-import com.acttub.actingapi.feature.analysis.schema.AnalysisEntity;
-import com.acttub.actingapi.feature.billing.schema.BillingCheckoutEntity;
-import com.acttub.actingapi.feature.billing.schema.BillingPaymentEntity;
-import com.acttub.actingapi.feature.billing.schema.BillingProGrantEntity;
-import com.acttub.actingapi.feature.billing.schema.BillingSubscriptionEntity;
-import com.acttub.actingapi.feature.analysis.schema.AnomalyEntity;
-import com.acttub.actingapi.feature.analysis.schema.SummaryEntity;
-import com.acttub.actingapi.feature.analysis.schema.TranscriptEntity;
-import com.acttub.actingapi.feature.auth.schema.UserEntity;
-import com.acttub.actingapi.feature.auth.schema.UserIdentityEntity;
-import com.acttub.actingapi.feature.auth.schema.RefreshTokenEntity;
-import com.acttub.actingapi.feature.blog.schema.BlogPostEntity;
-import com.acttub.actingapi.feature.community.schema.CommunityPostImageEntity;
-import com.acttub.actingapi.feature.coach.schema.CoachConversationEntity;
-import com.acttub.actingapi.feature.coach.schema.CoachMessageEntity;
-import com.acttub.actingapi.feature.coach.schema.CoachNoteEntity;
-import com.acttub.actingapi.feature.coach.schema.NoteRatingEntity;
-import com.acttub.actingapi.feature.coach.schema.ActorJournalEntity;
-import com.acttub.actingapi.feature.memory.schema.ActorMemoryEntity;
-import com.acttub.actingapi.feature.practice.schema.PracticeEntity;
-import com.acttub.actingapi.feature.consent.schema.ConsentDocumentEntity;
-import com.acttub.actingapi.feature.consent.schema.UserConsentEntity;
-import com.acttub.actingapi.feature.message.schema.DirectConversationEntity;
-import com.acttub.actingapi.feature.message.schema.DirectMessageEntity;
-import com.acttub.actingapi.feature.poster.schema.AppPosterEntity;
-import com.acttub.actingapi.feature.portfolio.schema.PortfolioCreditEntity;
-import com.acttub.actingapi.feature.portfolio.schema.PortfolioEntity;
-import com.acttub.actingapi.feature.portfolio.schema.PortfolioPhotoEntity;
-import com.acttub.actingapi.feature.profile.schema.UserProfileDirectionEntity;
-import com.acttub.actingapi.feature.profile.schema.UserProfileEntity;
-import com.acttub.actingapi.feature.push.schema.PushTokenEntity;
-import com.acttub.actingapi.platform.operation.schema.AccountCleanupOperationEntity;
-import com.acttub.actingapi.feature.reading.schema.LineMemorizationEntity;
-import com.acttub.actingapi.feature.reading.schema.ReadingPronunciationReportEntity;
-import com.acttub.actingapi.feature.reading.schema.ReadingRecordingEntity;
-import com.acttub.actingapi.feature.reading.schema.ReadingSessionEntity;
-import com.acttub.actingapi.feature.reading.schema.ReadingSessionRatingEntity;
-import com.acttub.actingapi.feature.reading.schema.ScriptCharacterEntity;
-import com.acttub.actingapi.feature.reading.schema.ScriptCocreationEntity;
-import com.acttub.actingapi.feature.reading.schema.ScriptEntity;
-import com.acttub.actingapi.feature.reading.schema.ScriptImportEntity;
-import com.acttub.actingapi.feature.reading.schema.ScriptUploadEntity;
-import com.acttub.actingapi.feature.video.schema.VideoEntity;
-import com.acttub.actingapi.feature.video.schema.VideoTranscriptEntity;
-import com.acttub.actingapi.feature.reading.schema.ScriptLineEntity;
-import com.acttub.actingapi.feature.transfer.schema.GuestTransferCodeEntity;
-import com.acttub.actingapi.feature.support.schema.SupportInquiryEntity;
+import com.acttub.actingapi.content.ads.schema.AdEntity;
+import com.acttub.actingapi.content.ads.schema.AdEventEntity;
+import com.acttub.actingapi.content.ads.schema.AdServeEntity;
+import com.acttub.actingapi.coaching.feedback.schema.PracticeFeedbackEntity;
+import com.acttub.actingapi.operation.schema.AiJobEntity;
+import com.acttub.actingapi.operation.schema.ExternalOperationEntity;
+import com.acttub.actingapi.coaching.practice.schema.PracticeDeletionMarkEntity;
+import com.acttub.actingapi.coaching.analysis.schema.AnalysisEntity;
+import com.acttub.actingapi.billing.billing.schema.BillingCheckoutEntity;
+import com.acttub.actingapi.billing.billing.schema.BillingPaymentEntity;
+import com.acttub.actingapi.billing.billing.schema.BillingProGrantEntity;
+import com.acttub.actingapi.billing.billing.schema.BillingSubscriptionEntity;
+import com.acttub.actingapi.coaching.analysis.schema.AnomalyEntity;
+import com.acttub.actingapi.coaching.analysis.schema.SummaryEntity;
+import com.acttub.actingapi.coaching.analysis.schema.TranscriptEntity;
+import com.acttub.actingapi.account.auth.schema.UserEntity;
+import com.acttub.actingapi.account.auth.schema.UserIdentityEntity;
+import com.acttub.actingapi.account.auth.schema.RefreshTokenEntity;
+import com.acttub.actingapi.content.blog.schema.BlogPostEntity;
+import com.acttub.actingapi.community.community.schema.CommunityPostImageEntity;
+import com.acttub.actingapi.coaching.coach.schema.CoachConversationEntity;
+import com.acttub.actingapi.coaching.coach.schema.CoachMessageEntity;
+import com.acttub.actingapi.coaching.coach.schema.CoachNoteEntity;
+import com.acttub.actingapi.coaching.coach.schema.NoteRatingEntity;
+import com.acttub.actingapi.coaching.coach.schema.ActorJournalEntity;
+import com.acttub.actingapi.coaching.memory.schema.ActorMemoryEntity;
+import com.acttub.actingapi.coaching.practice.schema.PracticeEntity;
+import com.acttub.actingapi.account.consent.schema.ConsentDocumentEntity;
+import com.acttub.actingapi.account.consent.schema.UserConsentEntity;
+import com.acttub.actingapi.community.message.schema.DirectConversationEntity;
+import com.acttub.actingapi.community.message.schema.DirectMessageEntity;
+import com.acttub.actingapi.content.poster.schema.AppPosterEntity;
+import com.acttub.actingapi.account.portfolio.schema.PortfolioCreditEntity;
+import com.acttub.actingapi.account.portfolio.schema.PortfolioEntity;
+import com.acttub.actingapi.account.portfolio.schema.PortfolioPhotoEntity;
+import com.acttub.actingapi.account.profile.schema.UserProfileDirectionEntity;
+import com.acttub.actingapi.account.profile.schema.UserProfileEntity;
+import com.acttub.actingapi.notification.push.schema.PushTokenEntity;
+import com.acttub.actingapi.operation.schema.AccountCleanupOperationEntity;
+import com.acttub.actingapi.reading.reading.schema.LineMemorizationEntity;
+import com.acttub.actingapi.reading.reading.schema.ReadingPronunciationReportEntity;
+import com.acttub.actingapi.reading.reading.schema.ReadingRecordingEntity;
+import com.acttub.actingapi.reading.reading.schema.ReadingSessionEntity;
+import com.acttub.actingapi.reading.reading.schema.ReadingSessionRatingEntity;
+import com.acttub.actingapi.reading.reading.schema.ScriptCharacterEntity;
+import com.acttub.actingapi.reading.reading.schema.ScriptCocreationEntity;
+import com.acttub.actingapi.reading.reading.schema.ScriptEntity;
+import com.acttub.actingapi.reading.reading.schema.ScriptImportEntity;
+import com.acttub.actingapi.reading.reading.schema.ScriptUploadEntity;
+import com.acttub.actingapi.library.video.schema.VideoEntity;
+import com.acttub.actingapi.library.video.schema.VideoTranscriptEntity;
+import com.acttub.actingapi.reading.reading.schema.ScriptLineEntity;
+import com.acttub.actingapi.account.transfer.schema.GuestTransferCodeEntity;
+import com.acttub.actingapi.content.support.schema.SupportInquiryEntity;
+import com.acttub.actingapi.support.SqlRecorder;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Table;
 import org.hibernate.SessionFactory;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -90,21 +90,8 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>{@code Persistable} 덕분에 신규 저장에 <b>SELECT 가 앞서지 않는다</b> (apps/api/CONTRACT.md §5-3-2)</li>
  * </ul>
  */
-@SpringBootTest(properties = {"spring.jpa.properties.hibernate.session_factory.statement_inspector="
-        + "com.acttub.actingapi.platform.schema.EntityMappingIT$RecordingInspector", "JWT_SECRET=test-secret"})
+@SpringBootTest(properties = {"JWT_SECRET=test-secret", SqlRecorder.PROPERTY})
 class EntityMappingIT {
-
-    /** 실행된 SQL 을 모은다. "INSERT 앞에 SELECT 가 없다"를 주장하려면 실제 SQL 을 봐야 한다. */
-    public static class RecordingInspector implements StatementInspector {
-        static final List<String> STATEMENTS = java.util.Collections.synchronizedList(
-                new java.util.ArrayList<>());
-
-        @Override
-        public String inspect(String sql) {
-            STATEMENTS.add(sql);
-            return sql;
-        }
-    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -114,13 +101,10 @@ class EntityMappingIT {
     EntityManager entityManager;
 
     /**
-     * 매핑을 은퇴시키고 DB 에는 남긴 테이블 (apps/api/CONTRACT.md §5-1). 옛 연습 흐름의 다섯과 옛 기억 표, 예약
-     * 장부({@code upload_intents})다. 옛 연습 다섯과 옛 기억 표는 코드가 더 읽지 않고(V109 가 남은 자료를 옮겼다) 다음
-     * 릴리스에서 지운다. 예약 장부는 보관함 저장소가 native SQL 로만 읽고 쓴다.
+     * 매핑을 은퇴시키고 DB 에는 남긴 테이블 (apps/api/CONTRACT.md §5-1). 예약 장부({@code upload_intents})는 보관함 저장소가
+     * native SQL 로만 읽고 쓴다.
      */
-    private static final Set<String> RETIRED_TABLES = Set.of(
-            "practice_sessions", "coach_sessions", "coach_turns", "coaching_handoffs",
-            "practice_reports", "actor_memory_entries", "upload_intents");
+    private static final Set<String> RETIRED_TABLES = Set.of("upload_intents");
 
     /**
      * 테이블이 먼저 서고 코드가 뒤에 서는 것들 (SOMA-546 연습 0.1.0, V14). 스키마는 넓히기로 한 번에 들어가고
@@ -268,7 +252,7 @@ class EntityMappingIT {
     @Transactional
     @DisplayName("Persistable 구현 덕분에 신규 INSERT 앞에 SELECT 가 붙지 않는다 (apps/api/CONTRACT.md §5-3-2)")
     void newEntityDoesNotSelectBeforeInsert() {
-        RecordingInspector.STATEMENTS.clear();
+        SqlRecorder.STATEMENTS.get().clear();
 
         UUID id = UUID.randomUUID();
         // Spring Data 의 save() 경로를 흉내낸다: isNew()==true 면 persist, 아니면 merge.
@@ -277,7 +261,7 @@ class EntityMappingIT {
         entityManager.persist(entity);
         entityManager.flush();
 
-        List<String> statements = List.copyOf(RecordingInspector.STATEMENTS);
+        List<String> statements = List.copyOf(SqlRecorder.STATEMENTS.get());
         assertThat(statements).anyMatch(sql -> sql.startsWith("insert into users"));
         assertThat(statements)
                 .as("신규 저장에 SELECT 가 섞이면 merge() 경로로 샌 것이다: " + statements)
@@ -291,9 +275,9 @@ class EntityMappingIT {
     @Transactional
     @DisplayName("앱 생성 UUID 활성 엔티티 20종의 실제 Spring Data save()가 INSERT 전 SELECT를 내지 않는다")
     void allActiveAppGeneratedIdsUsePersistOnSave() {
-        RecordingInspector.STATEMENTS.clear();
+        SqlRecorder.STATEMENTS.get().clear();
         UUID userId=UUID.randomUUID(), documentId=UUID.randomUUID();
-        UUID uploadId=UUID.randomUUID(), practiceId=UUID.randomUUID(), summaryId=UUID.randomUUID();
+        UUID practiceId=UUID.randomUUID(), summaryId=UUID.randomUUID();
         var object=JsonNodeFactory.instance.objectNode().put("k","v");
         var array=JsonNodeFactory.instance.arrayNode().add("v");
 
@@ -304,11 +288,9 @@ class EntityMappingIT {
         save(ConsentDocumentEntity.class,new ConsentDocumentEntity(documentId,ConsentType.TERMS,"v-"+userId,"t","b",true));
         save(UserConsentEntity.class,new UserConsentEntity(UUID.randomUUID(),userId,documentId,ConsentAction.GRANTED,java.time.Instant.now()));
         save(ActorMemoryEntity.class,new ActorMemoryEntity(UUID.randomUUID(),userId,"wants","원하는 것","actor"));
-        save(PracticeEntity.class,new PracticeEntity(UUID.randomUUID(),userId,"conversing","three_layers_v1","분석","캐릭터 분석",
+        save(PracticeEntity.class,new PracticeEntity(practiceId,userId,"conversing","three_layers_v1","분석","캐릭터 분석",
                 java.time.Instant.now()));
         entityManager.flush();
-        jdbc.update("INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at) VALUES (?,?,'pending','s3',?,'video/mp4',1,now())",uploadId,userId,"key-"+userId);
-        insertLegacyPractice(practiceId,userId,uploadId);
         save(TranscriptEntity.class,new TranscriptEntity(UUID.randomUUID(),practiceId,0,"text"));
         save(SummaryEntity.class,new SummaryEntity(summaryId,practiceId,"model",object,array,array));
         entityManager.flush();
@@ -424,7 +406,7 @@ class EntityMappingIT {
                 "e".repeat(64),java.time.Instant.now()));
         entityManager.flush();
 
-        List<String> statements=List.copyOf(RecordingInspector.STATEMENTS);
+        List<String> statements=List.copyOf(SqlRecorder.STATEMENTS.get());
         assertThat(statements.stream().filter(sql->sql.startsWith("insert into "))
                 .map(sql->sql.substring("insert into ".length()).split(" ")[0]).distinct()).hasSize(53);
         assertThat(statements).noneMatch(sql->sql.stripLeading().toLowerCase().startsWith("select"));
@@ -435,18 +417,18 @@ class EntityMappingIT {
     @Transactional
     @DisplayName("JsonNode는 객체·배열·SQL NULL·JSON null을 실제 jsonb 왕복에서 구분한다")
     void jsonbPreservesFourCases() {
-        UUID user=UUID.randomUUID(),sqlNullUpload=UUID.randomUUID(),jsonNullUpload=UUID.randomUUID();
+        UUID user=UUID.randomUUID();
         UUID sqlNullPractice=UUID.randomUUID(),jsonNullPractice=UUID.randomUUID();
-        entityManager.persist(new UserEntity(user,"json-"+user+"@example.test",UserStatus.ACTIVE)); entityManager.flush();
-        jdbc.update("INSERT INTO upload_intents(id,user_id,status,storage_provider,object_key,mime_type,size_bytes,expires_at) VALUES (?,?, 'pending','s3',?,'video/mp4',1,now()), (?,?, 'pending','s3',?,'video/mp4',1,now())",sqlNullUpload,user,"json-sql-null-"+user,jsonNullUpload,user,"json-null-"+user);
-        insertLegacyPractice(sqlNullPractice,user,sqlNullUpload);
-        insertLegacyPractice(jsonNullPractice,user,jsonNullUpload);
+        entityManager.persist(new UserEntity(user,"json-"+user+"@example.test",UserStatus.ACTIVE));
+        entityManager.persist(new PracticeEntity(jsonNullPractice,user,"conversing","legacy","분석","캐릭터 분석",
+                java.time.Instant.now()));
+        entityManager.flush();
         UUID sqlNull=UUID.randomUUID(),jsonNull=UUID.randomUUID();
         ExternalOperationEntity first = new ExternalOperationEntity(sqlNull, sqlNullPractice, user,
                 UUID.randomUUID(), OperationKind.ANALYZE, OperationStatus.PENDING, "a".repeat(64));
         ExternalOperationEntity second = new ExternalOperationEntity(jsonNull, jsonNullPractice, user,
                 UUID.randomUUID(), OperationKind.ANALYZE, OperationStatus.PENDING, "b".repeat(64));
-        // 이 매핑은 표의 주인(platform/operation) 안에 있어 칸을 이 패키지에서 바로 읽고 쓰지 못한다.
+        // 이 매핑은 표의 주인(operation) 안에 있어 칸을 이 패키지에서 바로 읽고 쓰지 못한다.
         ReflectionTestUtils.setField(second, "responsePayload", JsonNodeFactory.instance.nullNode());
         entityManager.persist(first);
         entityManager.persist(second);
@@ -468,15 +450,6 @@ class EntityMappingIT {
                 .isEqualTo(JsonNodeFactory.instance.objectNode().put("scene_summary", "장면"));
         assertThat(entityManager.find(SummaryEntity.class, summaryId).getObservationsJson())
                 .isEqualTo(JsonNodeFactory.instance.arrayNode().add("관찰"));
-    }
-
-    /** 옛 연습은 매핑이 없다 — 그 행에 매달리는 활성 엔티티를 위해 SQL 로 심는다. */
-    private void insertLegacyPractice(UUID id, UUID userId, UUID uploadId) {
-        jdbc.update("""
-                INSERT INTO practice_sessions (id,user_id,upload_intent_id,status,situation,character_context,goal,
-                    blockage_kind,sub_branch)
-                VALUES (?,?,?,'analyzing','s','c','g','분석','캐릭터 분석')
-                """, id, userId, uploadId);
     }
 
     private <T> T save(Class<T> type,T entity){

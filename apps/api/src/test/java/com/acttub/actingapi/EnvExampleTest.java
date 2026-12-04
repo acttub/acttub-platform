@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
@@ -46,7 +47,6 @@ class EnvExampleTest {
 
     private static final Path EXCEPTIONS = Path.of("src/test/resources/env-example-exceptions.txt");
 
-    private static final Path JAVA_ROOT = Path.of("src/main/java/com/acttub/actingapi");
 
     private static final Path RESOURCES = Path.of("src/main/resources");
 
@@ -152,17 +152,14 @@ class EnvExampleTest {
     private static ApiReads apiReads() throws IOException {
         Map<String, Kind> reads = new TreeMap<>();
         Map<String, Set<String>> files = new TreeMap<>();
-        List<Path> sources;
-        try (Stream<Path> java = Files.walk(JAVA_ROOT); Stream<Path> resources = Files.list(RESOURCES)) {
-            sources = Stream.concat(
-                            java.filter(path -> path.toString().endsWith(".java")),
-                            resources.filter(path -> path.getFileName().toString().matches("application.*\\.ya?ml")))
-                    .sorted()
-                    .toList();
+        Map<String, Path> sources = new TreeMap<>(MainSources.appFiles());
+        try (Stream<Path> resources = Files.list(RESOURCES)) {
+            resources.filter(path -> path.getFileName().toString().matches("application.*\\.ya?ml"))
+                    .forEach(path -> sources.put(path.getFileName().toString(), path));
         }
-        for (Path source : sources) {
-            String text = Files.readString(source, StandardCharsets.UTF_8);
-            String file = (source.startsWith(JAVA_ROOT) ? JAVA_ROOT.relativize(source) : source.getFileName()).toString();
+        for (Map.Entry<String, Path> entry : sources.entrySet()) {
+            String text = Files.readString(entry.getValue(), StandardCharsets.UTF_8);
+            String file = entry.getKey();
             Map<String, Kind> found = new TreeMap<>();
             Matcher placeholder = PLACEHOLDER.matcher(text);
             while (placeholder.find()) {

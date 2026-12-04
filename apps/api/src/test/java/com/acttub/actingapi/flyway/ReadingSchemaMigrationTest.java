@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.reading.domain.ScriptText;
+import com.acttub.actingapi.reading.reading.domain.ScriptText;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
