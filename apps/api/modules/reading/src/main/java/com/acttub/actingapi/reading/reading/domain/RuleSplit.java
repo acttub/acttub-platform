@@ -834,7 +834,7 @@ public final class RuleSplit {
      * 여기서 소개가 끝난다.
      */
     private static final Pattern SETTING_HEAD = Pattern.compile(
-            "(?iu)[\\[<〈《【(（■□○●◆◇▶▷#*·•\\-\\s]*+(?:(?:무대|때|곳|장소|시간|시대|배경)(?:\\s*+[\\]>〉》】)）:：,，]|\\s*+$)|m\\s*+\\d|no\\.?\\s*+\\d"
+            "(?iu)[\\[<〈《【(（■□○●◆◇▶▷#*·•\\-\\s]*+(?:(?:무대|때|곳|장소|시간|시대|배경)\\s*+(?:[\\]>〉》】)）:：,，]|$)|m\\s*+\\d|no\\.?\\s*+\\d"
                     + "|prologue|epilogue|opening|오프닝|서막).*|[(（].*[)）]\\s*+");
 
     /**

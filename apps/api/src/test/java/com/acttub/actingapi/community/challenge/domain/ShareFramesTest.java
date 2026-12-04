@@ -134,6 +134,11 @@ class ShareFramesTest {
         for (String line : lines) assertThat(TEN.applyAsDouble(line)).isLessThanOrEqualTo(30);
     }
 
+    @Test void wrapDropsAWholeEmojiToMakeRoomForTheEllipsis() {
+        ToDoubleFunction<String> utf16 = text -> text.length() * 10.0;
+        assertThat(ShareFrames.wrap("가😀 나", 30, 1, utf16, "…")).containsExactly("가…");
+    }
+
     @Test void quotedLinesWrapTheLineInQuotesWithinTheInnerWidth() {
         List<String> shortLine = ShareFrames.quotedLines("괜찮아", TEN);
         assertThat(shortLine).containsExactly("“괜찮아”");

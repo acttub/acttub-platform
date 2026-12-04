@@ -513,6 +513,28 @@ class RuleSplitTest {
     }
 
     @Test
+    void aSettingHeadAloneOnItsLineEndsTheCastSection() {
+        RuleSplit.Result result = full("""
+                [등장인물]
+                지우 (17세)
+                늘 무언가를 그리고 있다. 말수가 적다.
+                하린 (17세)
+                지우의 단짝이다.
+
+                무대
+
+                텅 빈 미술실. 지우가 혼자 그림을 그린다.
+
+                지우: 왔어?
+                하린: 응, 늦었지.
+                지우: 괜찮아.""");
+
+        assertThat(label(result, 5)).isEqualTo("CAST");
+        assertThat(label(result, 7)).isEqualTo("DIRECTION");
+        assertThat(label(result, 9)).isEqualTo("DIRECTION");
+    }
+
+    @Test
     void hangulNamePeriodHeadsAreSpeakers() {
         RuleSplit.Result result = full("민수. 어디 가?\n영희. 시장에.\n민수. 같이 가.\n영희. 그래.\n민수. 좋아.\n영희. 빨리 와.");
 

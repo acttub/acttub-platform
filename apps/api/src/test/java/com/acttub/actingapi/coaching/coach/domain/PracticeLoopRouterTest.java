@@ -14,6 +14,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** 연습 루프 둘째 응답부터의 분기는 코드가 정한다. 마무리 응답은 없고, 끝낼 때는 코치 AI 없이 닫는다. */
 class PracticeLoopRouterTest {
 
+    @Test void statusFieldStripsTheLeadingAndTrailingBracketSeparately() {
+        assertThat(PracticeLoopRouter.statusField("할 일: [파고들기]", "할 일")).isEqualTo("파고들기");
+        assertThat(PracticeLoopRouter.statusField("할 일: [파고들기", "할 일")).isEqualTo("파고들기");
+        assertThat(PracticeLoopRouter.statusField("할 일: 파고들기]", "할 일")).isEqualTo("파고들기");
+        assertThat(PracticeLoopRouter.statusField("할 일: [가] 또는 [나]", "할 일")).as("가운데 괄호는 그대로").isEqualTo("가] 또는 [나");
+    }
+
     /** 분류 AI 없이 코드가 고른 분류로 할 일 표를 탄다. */
     static String route(Kind kind, Before b) {
         return route(kind, b, 0);

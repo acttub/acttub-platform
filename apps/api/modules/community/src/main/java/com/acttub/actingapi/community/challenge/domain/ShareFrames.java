@@ -226,7 +226,7 @@ public final class ShareFrames {
         var kept = new ArrayList<>(lines.subList(0, maxLines));
         String last = kept.get(maxLines - 1);
         while (!last.isEmpty() && width.applyAsDouble(last.strip() + ellipsis) > maxWidth) {
-            last = last.substring(0, last.offsetByCodePoints(last.length(), -1));
+            last = last.substring(0, last.length() - Character.charCount(last.codePointBefore(last.length())));
         }
         kept.set(maxLines - 1, last.strip() + ellipsis);
         return kept;
