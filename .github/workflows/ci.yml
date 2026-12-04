@@ -206,6 +206,7 @@ jobs:
         if: steps.changes.outputs.smoke == 'true'
         run: |
           .github/scripts/ci-changes-test.sh
+          .github/scripts/dev-merge-digest-test.sh
           .github/scripts/doc-refs-test.sh
           .github/scripts/jira-status-test.sh
           deploy/guard-test.sh
@@ -430,13 +431,13 @@ jobs:
     steps:
       - name: Slack 통지
         env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }} sonar=${{ needs.sonar.result }}
         run: |
           set -euo pipefail
           if [ -z "$WEBHOOK" ]; then
-            echo "SLACK_WEBHOOK_DEPLOY 미설정 — 통지를 건너뜁니다."
+            echo "SLACK_WEBHOOK_DEV_CHECK 미설정 — 통지를 건너뜁니다."
             exit 0
           fi
           text=":rotating_light: *dev 매일 전체 검증 실패* — ${RESULTS}"$'\n'"<${RUN_URL}|실행 로그> · \`${GITHUB_SHA:0:7}\`"
