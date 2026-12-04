@@ -4,7 +4,7 @@
 The repository files are the source of truth. Writes are uid-keyed upserts of the owned objects only:
 the `acttub-monitoring` rule group, the three `acttub-*` dashboards, the `acttub-health-<env>`
 Synthetic Monitoring checks and the `acttub-slack` notification template. Nothing outside them is changed
-or deleted. The Slack contact point (it holds the webhook), the PDC datasource and the Synthetic Monitoring
+or deleted. The Slack contact points (they hold the webhooks), the PDC datasource and the Synthetic Monitoring
 datasource are one-time setup (docs) and only checked.
 """
 import argparse
@@ -19,7 +19,10 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parent
-FOLDER, GROUP, LOCAL_UID, CONTACT = "acttub-monitoring", "acttub-monitoring", "acttub-local-prometheus", "acttub-monitoring-slack"
+FOLDER, GROUP, LOCAL_UID = "acttub-monitoring", "acttub-monitoring", "acttub-local-prometheus"
+# Contact point per rule environment. Each webhook decides the Slack channel: dev goes to the dev channel,
+# prod and shared (host, collection, datasource, token) go to the production channel.
+RECEIVER = {"dev": "acttub-monitoring-slack-dev", "prod": "acttub-monitoring-slack", "shared": "acttub-monitoring-slack"}
 TEMPLATE = "acttub-slack"
 # The contact point's title/text must call these, so slack.tmpl edits reach Slack with `apply` alone.
 TEMPLATE_CALLS = ('{{ template "acttub.slack.title" . }}', '{{ template "acttub.slack.text" . }}')
@@ -117,7 +120,7 @@ def render_group(c):
                      "model": {"refId": "B", "type": "math", "expression": f"$A {d['op']} {number(d['threshold'])}"}},
                 ],
                 # Rule-level routing: the whole notification policy tree is never written.
-                "notification_settings": {"receiver": CONTACT, "group_by": ["grafana_folder", "alertname", "environment", "site", "datasource"],
+                "notification_settings": {"receiver": RECEIVER[env], "group_by": ["grafana_folder", "alertname", "environment", "site", "datasource"],
                                           "group_wait": "10s", "group_interval": "1m", "repeat_interval": "1h"},
             })
     return {"title": GROUP, "folderUid": FOLDER, "interval": 60, "rules": rules}
@@ -181,15 +184,12 @@ def read_cloud(g):
     """Everything apply may touch or depends on. Raises before any write if one-time setup is missing."""
     if g.call("GET", "/api/datasources/uid/" + LOCAL_UID, optional=True) is None:
         raise RuntimeError("missing PDC datasource " + LOCAL_UID + " (one-time setup, see MONITORING-CLOUD.md)")
-    contact = next((p for p in g.call("GET", "/api/v1/provisioning/contact-points") if p["name"] == CONTACT), None)
-    if contact is None:
-        raise RuntimeError("missing contact point " + CONTACT + " (one-time setup, see MONITORING-CLOUD.md)")
     sm = next((d for d in g.call("GET", "/api/datasources") if d["type"] == "synthetic-monitoring-datasource"), None)
     if sm is None:
         raise RuntimeError("Synthetic Monitoring is not initialised on this stack")
     sm_path = f"/api/datasources/proxy/uid/{sm['uid']}/sm"
     return {
-        "contact": contact,
+        "contacts": {p["name"]: p for p in g.call("GET", "/api/v1/provisioning/contact-points") if p["name"] in RECEIVER.values()},
         "template": g.call("GET", "/api/v1/provisioning/templates/" + TEMPLATE, optional=True),
         "folder": g.call("GET", "/api/folders/" + FOLDER, optional=True),
         "group": g.call("GET", f"/api/v1/provisioning/folder/{FOLDER}/rule-groups/{GROUP}", optional=True),
@@ -224,6 +224,7 @@ def plan(c, cloud):
         if current and current["meta"].get("folderUid") != FOLDER:
             raise RuntimeError(uid + " exists outside the " + FOLDER + " folder")
     have = {r["uid"]: r for r in (cloud["group"] or {}).get("rules", [])}
+    receivers = sorted({r["notification_settings"]["receiver"] for r in group["rules"]})
     changes = {
         "folder": cloud["folder"] is None,
         "rules_added": sorted(wanted - set(have)),
@@ -236,14 +237,17 @@ def plan(c, cloud):
         # Checks for environments dropped from the config are reported, never deleted by this tool.
         "checks_unmanaged": sorted(x["job"] for x in cloud["checks"] if x["job"].startswith("acttub-health-") and x["job"] not in checks),
         "template": (cloud["template"] or {}).get("template") != template,
-        # The contact point holds the webhook, so it is reported for a one-time UI edit, never written.
-        "contact_unwired": [(cloud["contact"].get("settings") or {}).get(k) for k in ("title", "text")] != list(TEMPLATE_CALLS),
+        # Contact points hold the webhooks, so they are reported for a one-time UI edit, never written.
+        # A missing one stops apply before any write; diff still shows everything else.
+        "contacts_missing": [n for n in receivers if n not in cloud["contacts"]],
+        "contact_unwired": [n for n in receivers if n in cloud["contacts"]
+                            and [(cloud["contacts"][n].get("settings") or {}).get(k) for k in ("title", "text")] != list(TEMPLATE_CALLS)],
     }
     return changes, {"group": group, "dashboards": dashboards, "checks": checks, "template": template}
 
 
 def empty(changes):
-    return not any(v for k, v in changes.items() if k not in ("checks_unmanaged", "contact_unwired"))
+    return not any(v for k, v in changes.items() if k not in ("checks_unmanaged", "contacts_missing", "contact_unwired"))
 
 
 def apply(g, cloud, changes, desired, backup_dir):
@@ -287,6 +291,8 @@ def main(argv=None):
     cloud = read_cloud(g)
     changes, desired = plan(c, cloud)
     print(json.dumps(changes, ensure_ascii=False, indent=1))
+    if args.action == "apply" and changes["contacts_missing"]:
+        raise RuntimeError("missing contact point " + ", ".join(changes["contacts_missing"]) + " (one-time setup, see MONITORING-CLOUD.md)")
     if empty(changes):
         print("No changes.")
         return
