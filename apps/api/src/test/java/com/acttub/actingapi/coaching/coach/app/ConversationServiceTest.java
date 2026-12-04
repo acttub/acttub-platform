@@ -26,6 +26,10 @@ import com.acttub.actingapi.support.RecordingFailureReporter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
 
@@ -129,16 +133,34 @@ class ConversationServiceTest {
         assertThat(turn.replyLimit()).isEqualTo(ConversationService.LEGACY_REPLY_LIMIT);
     }
 
-    @Test void unknownOrMissingEndReasonsCountAsExhausted() {
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"  ", "unexpected_reason"})
+    void unknownOrMissingEndReasonsRemainDistinguishable(String reason) {
         CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
         openConversation(open);
-        ObjectNode handoff = StructuredJson.MAPPER.createObjectNode().put("end_reason", "  ");
+        ObjectNode handoff = reason == null ? null : StructuredJson.MAPPER.createObjectNode().put("end_reason", reason);
         when(coach.reply(any(), anyString(), eq(conversation))).thenReturn(result(open, "정리할게요.", "complete", handoff));
         when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
-                .thenReturn(new Saved(3, "closed", "exhausted", 2));
+                .thenReturn(new Saved(3, "closed", "unknown", 2));
         service(listener).reply(user, conversation, UUID.randomUUID(), "정리해줘", 2L);
-        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq("exhausted"), any());
+        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq("unknown"), any());
         verify(listener).onConversationClosed(user, practice);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"actor_finished,user_ended", "turn_budget,limit", "exhausted,exhausted", "limit,limit",
+            "user_ended,user_ended", "system_failure,system_failure", "purpose_closed,purpose_closed",
+            "input_rejected,input_rejected", "unknown,unknown"})
+    void knownEndReasonsKeepTheirStorageMeaning(String reason, String stored) {
+        CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
+        openConversation(open);
+        ObjectNode handoff = StructuredJson.MAPPER.createObjectNode().put("end_reason", reason);
+        when(coach.reply(any(), anyString(), eq(conversation))).thenReturn(result(open, "정리할게요.", "complete", handoff));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+                .thenReturn(new Saved(3, "closed", stored, 2));
+        service(listener).reply(user, conversation, UUID.randomUUID(), "정리해줘", 2L);
+        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq(stored), any());
     }
 
     @Test void theDisplayedLimitDropsToTheNextReplyOnlyWhileAnOpenLoopIsAboutToClose() {

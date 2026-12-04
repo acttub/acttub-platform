@@ -131,6 +131,17 @@ class CoachingProfileWriterTest {
                 .doesNotContain("비밀 장면 내용"));
     }
 
+    @Test
+    void newCloseReasonsHaveDistinctLabelsInTheProfilePrompt() {
+        var conversations = List.of("purpose_closed", "input_rejected", "unknown").stream()
+                .map(reason -> new ProfileMaterial.Conversation("2026-12-04", reason, 2,
+                        List.of(new ProfileMaterial.Turn("actor", "알겠어요")), "helpful", null, List.of()))
+                .toList();
+        respond(GOOD, material(conversations, List.of()));
+        assertThat(calls).singleElement().satisfies(prompt -> assertThat(prompt)
+                .contains("코칭 목적에 맞게 정리하고 끝냄", "코칭할 수 없는 입력이라 끝냄", "종료 사유를 알 수 없음"));
+    }
+
     private static java.util.Optional<String> check(String line) {
         return CoachingProfileWriter.problem(line, java.util.Set.of());
     }
@@ -169,4 +180,3 @@ class CoachingProfileWriterTest {
         assertThat(coaching.summary()).endsWith("라고 되물었다.").doesNotContain("확인하며 마음을");
     }
 }
-

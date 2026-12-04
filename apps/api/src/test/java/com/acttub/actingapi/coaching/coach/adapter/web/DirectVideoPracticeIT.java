@@ -82,11 +82,13 @@ class DirectVideoPracticeIT {
 
     @Test void rejectedOpeningClosesStoredConversationAndPracticeWithoutANote() throws Exception {
         UUID practice = practice(UUID.randomUUID());
+        // 목적이 있어도 입력 거절을 목적별 정리로 세지 않는다.
+        jdbc.update("UPDATE practices SET session_purpose='stuck' WHERE id=?", practice);
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(
                 "<설계>영상: 연기 아님: 검은 화면</설계><코치>지어낸 코칭</코치>");
         JsonNode opened = postJson("/v2/coach/start", Map.of("practice_id", practice, "request_id", UUID.randomUUID()));
         assertThat(LenientJson.asText(opened.at("/conversation/status"))).isEqualTo("closed");
-        assertThat(LenientJson.asText(opened.at("/conversation/close_reason"))).isEqualTo("exhausted");
+        assertStoredCloseReason(opened, "input_rejected");
         assertThat(LenientJson.asLong(opened.at("/conversation/revision"))).isEqualTo(1);
         assertThat(LenientJson.asText(opened.path("message"))).contains("연기 장면", "다시 올려").doesNotContain("지어낸");
         assertThat(opened.path("note").isNull()).isTrue();
@@ -108,6 +110,7 @@ class DirectVideoPracticeIT {
         jdbc.update("UPDATE videos SET duration_ms=1300 WHERE id=(SELECT video_id FROM practices WHERE id=?)", practice);
         JsonNode opened = postJson("/v2/coach/start", Map.of("practice_id", practice, "request_id", UUID.randomUUID()));
         assertThat(LenientJson.asText(opened.at("/conversation/status"))).isEqualTo("closed");
+        assertStoredCloseReason(opened, "input_rejected");
         assertThat(opened.path("note").isNull()).isTrue();
         verifyNoInteractions(model, text);
     }
@@ -118,6 +121,7 @@ class DirectVideoPracticeIT {
         UUID request = UUID.randomUUID();
         JsonNode opened = postJson("/v2/coach/start", Map.of("practice_id", practice, "request_id", request));
         assertThat(LenientJson.asText(opened.at("/conversation/status"))).isEqualTo("closed");
+        assertStoredCloseReason(opened, "input_rejected");
         assertThat(LenientJson.asLong(opened.at("/conversation/revision"))).isEqualTo(1);
         assertThat(LenientJson.asText(opened.path("message"))).contains("소리를 들을 수 없어요", "다시 올려").doesNotContain("연기 장면");
         assertThat(opened.path("note").isNull()).isTrue();
@@ -204,6 +208,45 @@ class DirectVideoPracticeIT {
         assertThat(videos.find(UUID.randomUUID(), legacy)).isNull();
         jdbc.update("UPDATE videos SET purged_at=now() WHERE id=(SELECT video_id FROM practices WHERE id=?)", legacy);
         assertThat(videos.find(user, legacy)).isNull();
+    }
+
+    @Test void finishingTheQuestionLoopStillStoresExhaustedAndReplaysIt() throws Exception {
+        UUID practice = practice(UUID.randomUUID());
+        JsonNode opened = postJson("/v2/coach/start", Map.of("practice_id", practice, "request_id", UUID.randomUUID()));
+        UUID conversation = UUID.fromString(LenientJson.asText(opened.at("/conversation/id")));
+        jdbc.update("UPDATE coach_conversations SET state=jsonb_set(state,'{practice_loop,statuses}',CAST(? AS jsonb)) WHERE id=?",
+                "[\"할 일: 정리하기\"]", conversation);
+        when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\",\"ack\"]}");
+        Map<String, Object> reply = Map.of("conversation_id", conversation, "request_id", UUID.randomUUID(), "text", "네 알겠어요");
+        JsonNode closed = postJson("/v2/coach/reply", reply);
+        assertStoredCloseReason(closed, "exhausted");
+        assertStoredCloseReason(postJson("/v2/coach/reply", reply), "exhausted");
+    }
+
+    @Test void wrappingForTheCoachingPurposeStoresPurposeClosedAndReplaysIt() throws Exception {
+        UUID practice = practice(UUID.randomUUID());
+        jdbc.update("UPDATE practices SET session_purpose='stuck' WHERE id=?", practice);
+        JsonNode opened = postJson("/v2/coach/start", Map.of("practice_id", practice, "request_id", UUID.randomUUID()));
+        UUID conversation = UUID.fromString(LenientJson.asText(opened.at("/conversation/id")));
+        jdbc.update("UPDATE coach_conversations SET state=jsonb_set(state,'{purpose_loop,step}','3'::jsonb) WHERE id=?", conversation);
+        when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
+        when(model.reply(eq(file), anyList(), anyString())).thenReturn("상대를 붙잡듯 말해 봐도 좋아요.\n<다음 테이크>붙잡듯 말하기</다음 테이크>");
+        Map<String, Object> reply = Map.of("conversation_id", conversation, "request_id", UUID.randomUUID(), "text", "붙잡듯 말하기");
+        JsonNode closed = postJson("/v2/coach/reply", reply);
+        assertStoredCloseReason(closed, "purpose_closed");
+        assertStoredCloseReason(postJson("/v2/coach/reply", reply), "purpose_closed");
+    }
+
+    private void assertStoredCloseReason(JsonNode result, String expected) throws Exception {
+        UUID conversation = UUID.fromString(LenientJson.asText(result.at("/conversation/id")));
+        assertThat(LenientJson.asText(result.at("/conversation/status"))).isEqualTo("closed");
+        assertThat(LenientJson.asText(result.at("/conversation/close_reason"))).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT close_reason FROM coach_conversations WHERE id=?", String.class, conversation))
+                .isEqualTo(expected);
+        var response = mvc.perform(get("/v2/coach/conversations/{id}", conversation).header("Authorization", bearer))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(LenientJson.asText(json.readTree(response.getContentAsString()).path("close_reason"))).isEqualTo(expected);
     }
 
     private UUID practice(UUID id) {
