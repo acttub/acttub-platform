@@ -223,6 +223,10 @@ flowchart LR
 
 - `dev`·`main`: ruleset `Require pull requests and checks (dev, main)` 하나가 삭제와 force push를 막고, PR과
   CI 필수 검사를 요구합니다. 잡 이름을 바꿀 때는 `.github/workflows/ci.yml` 머리 주석을 따릅니다.
+- `dev`: ruleset `Require SonarCloud Code Analysis (dev)`가 SonarQube Cloud 품질 게이트 검사 `SonarCloud Code Analysis`도
+  요구합니다. `main`(릴리스·hotfix)은 요구하지 않습니다. 저장소 관리자는 Sonar 장애 때 PR 화면에서 이 규칙을 우회해 머지할 수 있습니다.
+- Sonar가 잘못 막으면 이슈를 SonarQube Cloud 화면에서 Accept나 False positive로 넘깁니다. 그 권한(Administer Issues)은 Sonar 조직
+  `acttub` 멤버에게만 있습니다(지금은 황인성). 커버리지·중복 조건은 넘길 수 없어 테스트를 더하거나 중복을 없앱니다.
 - `main`: ruleset `Require merge commits for main (release)`이 merge 방식을 merge commit 하나로 좁힙니다. 두
   ruleset이 같은 브랜치에 걸리면 GitHub은 둘 다 허용하는 방식만 남깁니다.
 - `main` 대상 PR: 운영 영향과 롤백 계획을 리뷰한 뒤 merge
