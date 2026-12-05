@@ -416,10 +416,14 @@ jobs:
           done
           find coverage-reports -type f
 
+      # jdkHome 이 없으면 Sonar 는 스캐너가 싣고 온 JRE 로 JDK 타입을 풉니다. 거기에는 api 시험이 쓰는
+      # com.sun.source(jdk.compiler 모듈)가 없어서, 위에서 컴파일에 쓴 JDK 25 를 넘깁니다.
       - uses: SonarSource/sonarqube-scan-action@v8
         if: env.SONAR_TOKEN != ''
         with:
-          args: ${{ github.event_name == 'schedule' && '-Dsonar.qualitygate.wait=true' || '' }}
+          args: >-
+            -Dsonar.java.jdkHome=${{ env.JAVA_HOME }}
+            ${{ github.event_name == 'schedule' && '-Dsonar.qualitygate.wait=true' || '' }}
 
   # 매일 schedule 실행이 실패하면 #배포알림 으로 보냅니다. PR 실행은 PR 화면이 알리므로 건너뜁니다.
   # required check 가 아니고 PR 에서는 skipped 라 ruleset 과 무관합니다.
