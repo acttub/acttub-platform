@@ -396,6 +396,45 @@ jobs:
         working-directory: apps/api
         run: ./gradlew classes testClasses sonarLibraries --no-daemon
 
+      # JS·TS 분석도 web·mobile 의존성이 깔려 있어야 tsconfig 의 extends 와 라이브러리 타입을 풀고,
+      # 타입에 기대는 규칙(처리 안 한 Promise 등)을 돌립니다. web·mobile 잡과 같은 lockfile 로 설치합니다.
+      - uses: pnpm/action-setup@v6
+        if: env.SONAR_TOKEN != ''
+        with:
+          version: 11.1.2
+
+      - uses: actions/setup-node@v7
+        if: env.SONAR_TOKEN != ''
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install web
+        if: env.SONAR_TOKEN != ''
+        run: pnpm install --frozen-lockfile
+
+      # mobile 의 npm ci 는 내려받기 캐시가 있어도 1분 가까이 걸려 node_modules 를 통째로 캐시합니다.
+      # lockfile 이나 patch-package 의 patches 가 바뀌면 키가 달라져 새로 설치합니다.
+      - name: mobile node_modules 캐시
+        id: mobile-modules
+        if: env.SONAR_TOKEN != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/mobile/node_modules
+          key: mobile-node-modules-${{ runner.os }}-${{ hashFiles('apps/mobile/package-lock.json', 'apps/mobile/patches/**') }}
+
+      - uses: actions/setup-node@v7
+        if: env.SONAR_TOKEN != '' && steps.mobile-modules.outputs.cache-hit != 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Install mobile
+        if: env.SONAR_TOKEN != '' && steps.mobile-modules.outputs.cache-hit != 'true'
+        working-directory: apps/mobile
+        run: npm ci
+
       # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
       - uses: actions/download-artifact@v4
         if: env.SONAR_TOKEN != ''
