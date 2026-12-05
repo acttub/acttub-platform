@@ -72,8 +72,7 @@ class PostgresRetranscribeRepository implements RetranscribeRepository {
 
     @Override
     public long transcribedSince(Instant since) {
-        Long count = transaction.execute(status -> queue.transcribedSince(since));
-        return count == null ? 0 : count;
+        return transaction.execute(status -> queue.transcribedSince(since));
     }
 
     @Override

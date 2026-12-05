@@ -490,7 +490,7 @@ public class ConversationService {
         ReplyBudget budget = new ReplyBudget(replyLimit(session), freeCap);
         // 목적별 코칭은 상한을 채우는 응답이 정리이고 그 응답에서 닫힌다.
         if (PurposeLoop.of(session) != null) {
-            int resumed = session == null ? -1 : PurposeLoop.resumedAt(PurposeLoop.loop(session.coachingState()));
+            int resumed = PurposeLoop.resumedAt(PurposeLoop.loop(session.coachingState()));
             return budget.purposeShown(resumed);
         }
         if (session == null || !"open".equals(session.status()) || session.coachingState() == null) return budget.last();
