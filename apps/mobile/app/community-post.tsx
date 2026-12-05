@@ -251,6 +251,13 @@ export default function CommunityPostScreen() {
           { label: t('common.delete'), destructive: true, onPress: () => void confirmDelete(target) },
         ]
       : [
+          // 에브리타임 쪽지처럼 글·댓글 메뉴에서 바로 메시지를 보낸다(12/2 사용자 「1대1 DM 왜 없지?」 — 이름 누르기만으로는 몰랐다).
+          ...(() => {
+            const item = target.type === 'post' ? post : comments.find((c) => c.id === target.id);
+            return item && messageTarget(item)
+              ? [{ label: t('communityPost.sendMessage'), onPress: () => openMessage(item, target.type === 'post' ? 'post' : 'comment') }]
+              : [];
+          })(),
           { label: t('communityPost.report'), onPress: () => setReportTarget(target) },
           ...(target.authorId ? [{ label: t('communityPost.blockAuthor'), onPress: () => void doBlock(target) }] : []),
         ];

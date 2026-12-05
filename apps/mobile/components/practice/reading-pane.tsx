@@ -522,16 +522,15 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                 accessibilityHint={resume.script.title}
                 ph-label="reading_resume_card"
                 testID={`practice-next-${resume.step}`}>
-                {/* 10/29 시안 — 진한 파랑 카드, 위 흰 반투명 알약, 오른쪽 아래 책 위의 액티, 아래 흰 알약 [다음 할 일 →]. 글·버튼만 단계에 맞게 바뀐다. */}
-                <Image source={HERO_ACTY} style={styles.resumeActy} resizeMode="contain" accessibilityElementsHidden />
-                <View style={styles.resumeChip}>
-                  <Text style={styles.resumeEyebrow}>{card.chip}</Text>
+                {/* 12/2 사용자 「너무 크게 화면을 잡아먹어, 세로 1/2」 — 한 줄 카드로 줄였다. 왼쪽 글(할 일 · 「대본 - 배역」), 오른쪽 작은 흰 알약 버튼.
+                    단계 알약(「대사 익히는 중」)과 리딩 중의 「「이어서 읽기」를 누르면…」 안내는 제목·버튼과 겹쳐 뺐다(12/2 「쓸데없는 텍스트」). */}
+                <View style={styles.resumeTexts}>
+                  <Text style={styles.resumeTitle} numberOfLines={2} accessibilityLabel={card.title}>{keepWords(card.title)}</Text>
+                  {card.hint && resume.step !== 'reading' ? <Text style={styles.resumeHint} numberOfLines={1} accessibilityLabel={card.hint}>{card.hint.split('\n')[0]}</Text> : null}
                 </View>
-                <Text style={styles.resumeTitle} accessibilityLabel={card.title}>{keepWords(card.title)}</Text>
-                {card.hint ? <Text style={styles.resumeHint} numberOfLines={3} accessibilityLabel={card.hint}>{keepWords(card.hint)}</Text> : null}
                 <View style={styles.resumeBtn}>
-                  <Text style={styles.resumeBtnText}>{cardBusy ? t('loadingText.preparing') : card.go}</Text>
-                  {!cardBusy && <Feather name="arrow-right" size={18} color={heroCard.ctaBlue} />}
+                  <Text style={styles.resumeBtnText} numberOfLines={1}>{cardBusy ? t('loadingText.preparing') : card.go}</Text>
+                  {!cardBusy && <Feather name="arrow-right" size={16} color={heroCard.ctaBlue} />}
                 </View>
               </Pressable>
               </Animated.View>
@@ -855,24 +854,13 @@ const styles = StyleSheet.create({
   onMediaSub: { color: palette.onMediaSub },
   entryGo: { width: 32, height: 32, borderRadius: radius.full, backgroundColor: palette.bg, alignItems: 'center', justifyContent: 'center' },
   entryGoPlain: { borderWidth: 1, borderColor: palette.border },
-  resumeCard: { backgroundColor: heroCard.bg, borderRadius: radius.xl, padding: space[5], gap: space[2], overflow: 'hidden' },
-  resumeActy: { position: 'absolute', right: -space[2], bottom: -space[1], width: 150, height: 160 },
-  resumeChip: { alignSelf: 'flex-start', backgroundColor: heroCard.chipLight, borderRadius: radius.full, paddingHorizontal: space[3], paddingVertical: space[1] },
-  resumeEyebrow: { ...type.captionBold, color: palette.onAccent },
-  resumeTitle: { ...type.title2, color: palette.onAccent, maxWidth: '70%', marginTop: space[1] },
-  resumeHint: { ...type.body2, color: palette.onMediaSub, maxWidth: '58%' },
-  resumeBtn: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[2],
-    marginTop: space[3],
-    height: 48,
-    paddingHorizontal: space[6],
-    borderRadius: radius.full,
-    backgroundColor: palette.bg,
-  },
-  resumeBtnText: { ...type.body1Bold, color: heroCard.ctaBlue },
+  resumeCard: { flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: heroCard.bg, borderRadius: radius.xl, paddingVertical: space[3], paddingHorizontal: space[4], overflow: 'hidden' },
+  resumeTexts: { flex: 1, minWidth: 0, gap: 2 },
+  resumeEyebrow: { ...type.captionBold, color: palette.onMediaSub },
+  resumeTitle: { ...type.headline, color: palette.onAccent },
+  resumeHint: { ...type.caption, color: palette.onMediaSub },
+  resumeBtn: { flexDirection: 'row', alignItems: 'center', gap: space[1], height: 36, paddingHorizontal: space[3], borderRadius: radius.full, backgroundColor: palette.bg },
+  resumeBtnText: { ...type.body2Bold, color: heroCard.ctaBlue },
   pressed: { opacity: 0.85 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space[2] },
   sectionTitle: { ...type.headline, color: palette.text },

@@ -524,6 +524,7 @@ const en: DeepStringShape<typeof ko> = {
     loadFail: 'Couldn\'t load the entries',
   },
   challenges: {
+    entryTotal: '{{count}} entries in total',
     shareA11y: 'Share this challenge',
     feedEnd: 'That was the last entry.',
     tabPopular: 'Popular',
@@ -1597,7 +1598,7 @@ const en: DeepStringShape<typeof ko> = {
     headShot: 'Time to show your take to the coach',
     headCoachedMemo: 'Time to read it again with the note',
     headCoached: 'Time to read it again',
-    scriptRole: '{{title}} · {{roles}}',
+    scriptRole: '{{title}} - {{roles}}',
     memo: 'Coach note: {{text}}',
     goShoot: 'Film this scene',
     goCoach: 'Show the coach',
@@ -2095,7 +2096,7 @@ const en: DeepStringShape<typeof ko> = {
     entryMake: 'Make a script',
     entryMakeSub: 'Pick an emotion and situation and AI writes it',
     resumeEyebrow: 'Pick up where you left off',
-    resumeHeadline: '{{title}} · {{roles}}\nStopped at line {{done}}/{{total}}',
+    resumeHeadline: '{{title}} - {{roles}}\nStopped at line {{done}}/{{total}}',
     resumeHint: 'Tap “Keep reading” to start from where you stopped.',
     resumeGo: 'Keep reading',
     uploadedTitle: 'Uploaded scripts',
@@ -2158,6 +2159,7 @@ const en: DeepStringShape<typeof ko> = {
     imageCountA11y: '{{count}} photos',
   },
   communityPost: {
+    sendMessage: 'Send a message',
     headerTitle: 'Board',
     menuA11y: 'Post menu',
     commentMenuA11y: 'Comment menu',
@@ -2194,6 +2196,8 @@ const en: DeepStringShape<typeof ko> = {
   },
   // Actor-to-actor direct messages (SOMA-1039)
   messages: {
+    inboxA11y: 'Messages',
+    inboxUnreadA11y: 'Messages, unread',
     title: 'Messages',
     emptyTitle: 'No messages yet',
     emptyBody: 'Tap an author’s name on a board post or comment to send them a message.',

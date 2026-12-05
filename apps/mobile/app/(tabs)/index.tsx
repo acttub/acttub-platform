@@ -28,7 +28,7 @@ import { rememberPracticeDays, serverPracticeDayRecords, sessionPracticeDays, su
 import { countedPractices, type CountedPractice } from '@/lib/practice/counted';
 import { skipsHomeGuide } from '@/lib/returning-account';
 import { hasSeenSpotlight, hasSeenTutorial, markSpotlightSeen, markTutorialSeen } from '@/lib/guide-state';
-import { kstDate, urgentAuditions, type AuditionPostingList } from '@/lib/auditions';
+import { kstDate } from '@/lib/auditions';
 import { upcomingNotices, type AdmissionsResponse } from '@/lib/admissions';
 import { isKorean, translate as t, translateList } from '@/lib/i18n';
 import { firstTimeStateFrom, setFirstTimeState, shouldRememberGraduation, subscribeFirstTimeState } from '@/lib/practice/first-time';
@@ -48,7 +48,7 @@ import { homePlan, settingsTarget } from '@/lib/billing';
 import { useWaitingUpload } from '@/hooks/use-waiting-upload';
 import { useAuth } from '@/lib/auth';
 import { homeDeadlineSections } from '@/lib/home-sections';
-import { afterHomeReady, markHomeReady } from '@/lib/launch-splash';
+import { markHomeReady } from '@/lib/launch-splash';
 import { INSTAGRAM_HANDLE, INSTAGRAM_PROFILE_URL, SUPPORT_EMAIL } from '@/lib/contact-channels';
 import { readHomeSnapshot, writeHomeSnapshot } from '@/lib/home-snapshot';
 import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
@@ -154,7 +154,6 @@ export default function HomeScreen() {
   const [graduated, setGraduated] = useState<boolean | null>(null);
   // 주 기능 판단용 — 센 연습(코칭·리딩·챌린지) 목록.
   const [practices, setPractices] = useState<CountedPractice[]>([]);
-  const [auditions, setAuditions] = useState<AuditionPostingList | null>(null);
   const [admissions, setAdmissions] = useState<AdmissionsResponse | null>(null);
   const [celebrateStreak, setCelebrateStreak] = useState<number | null>(null);
   // 불꽃 축하를 따져 본 연속일 — 따지기 전에는 「첫 연습 끝!」 안내를 띄우지 않는다(11/2 QA: 안내가 먼저 떠 축하가 다음 방문으로 밀렸다).
@@ -413,25 +412,7 @@ export default function HomeScreen() {
     };
   }, [snapshotOwner]);
 
-  useEffect(() => {
-    // 한국어를 안 쓰는 사람에겐 보여줄 자리가 없으니 받아오지도 않는다 (SOMA-544).
-    if (!isKorean()) return;
-    let cancelled = false;
-    // 오디션 공고는 한국 공고뿐이고(app.audition) 하루 두 번 바뀐다 — 입시와 같이 홈을 열 때 한 번만 읽는다.
-    // 홈 첫 화면에 필요한 기록을 다 받은 뒤에 부른다(lib/launch-splash afterHomeReady).
-    afterHomeReady()
-      .then(() => (cancelled ? null : api.auditions()))
-      .then((data) => {
-        if (data === null) return;
-        if (!cancelled) setAuditions(data);
-      })
-      .catch(() => {
-        if (!cancelled) setAuditions(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // 오디션 공고는 홈·커뮤니티에서 뺐다(12/2 사용자 「오디션은 제거해」) — 받아오지도 않는다.
 
   // 연기 입시 일정 — 입시생에게만 보이는 구역이라 입시생일 때만 읽는다(SOMA-654). 실패하면 구역만 빠진다.
   const wantsAdmissions = isKorean() && homeDeadlineSections(profile.me?.profile, kstDate()).admissions;
@@ -596,15 +577,6 @@ export default function HomeScreen() {
         .join(' · '),
     }));
     if (rows.length > 0) deadlineBlocks.push({ key: 'admissions', title: t('home.admissionsTitle'), a11y: t('home.admissionsA11y'), route: '/admissions', rows });
-  }
-  if (sections.auditions && auditions) {
-    const rows = urgentAuditions(auditions.items, todayKst, 2).map(({ posting, days }) => ({
-      id: posting.id,
-      days,
-      title: posting.title,
-      sub: posting.source_name,
-    }));
-    if (rows.length > 0) deadlineBlocks.push({ key: 'auditions', title: t('home.auditionsTitle'), a11y: t('home.auditionsA11y'), route: '/auditions', rows });
   }
 
 

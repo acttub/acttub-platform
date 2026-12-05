@@ -622,19 +622,13 @@ describe('마감 임박과 이번 주 연습', () => {
   const coachingGroup = (at: string) =>
     group({ title: '카페 장면', last_practiced_at: at, practices: [round('p1', at, true)] });
 
-  test('오디션 마감 임박 구역은 가까운 마감 두 줄을 D-day와 함께 보이고, 지난 공고는 빼며, 누르면 오디션 모아보기로 간다', async () => {
+  test('오디션 마감 임박 구역은 보이지 않고 공고를 받지도 않는다(12/2 오디션 제거)', async () => {
     practiced();
     await render(<HomeScreen />);
-    expect(await screen.findByText('오디션 마감 임박')).toBeOnTheScreen();
-    await waitFor(() => expect(screen.getByText('광고 모델')).toBeOnTheScreen());
-    expect(screen.getByText('D-DAY')).toBeOnTheScreen();
-    expect(screen.getByText('단편영화 주연')).toBeOnTheScreen();
-    expect(screen.getByText('D-3')).toBeOnTheScreen();
-    expect(screen.queryByText('지난 공고')).not.toBeOnTheScreen();
-    // 입시생이 아니면 연기 입시 구역은 없다.
-    expect(screen.queryByText('연기 입시')).not.toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('광고 모델'));
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/auditions');
+    expect(await screen.findByText('게시판')).toBeOnTheScreen();
+    expect(screen.queryByText('오디션 마감 임박')).not.toBeOnTheScreen();
+    expect(screen.queryByText('광고 모델')).not.toBeOnTheScreen();
+    expect(api.auditions).not.toHaveBeenCalled();
   });
 
   test('만 19세 이하 입시생은 연기 입시 구역만 보고, 누르면 입시 일정으로 간다', async () => {

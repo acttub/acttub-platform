@@ -120,9 +120,9 @@ test('이어 읽을 회차가 있으면 pen R1.3처럼 「이전에 하던 데�
   (listSessions as jest.Mock).mockResolvedValue([{ id: 'r1', status: 'in_progress', progress: { done: 8, total: 15 } }]);
   await render(<ReadingList />);
 
-  expect(await screen.findByTestId('practice-next-reading')).toHaveTextContent(/^대사 익히는 중/);
-  expect(screen.getByLabelText('옥상 장면 · 민지\n대사 8/15개에서 멈췄어요')).toBeOnTheScreen();
-  expect(screen.getByLabelText('「이어서 읽기」를 누르면 멈춘 대목부터 읽어요.')).toBeOnTheScreen();
+  expect(await screen.findByTestId('practice-next-reading')).not.toHaveTextContent(/대사 익히는 중/);
+  expect(screen.getByLabelText('옥상 장면 - 민지\n대사 8/15개에서 멈췄어요')).toBeOnTheScreen();
+  expect(screen.queryByLabelText('「이어서 읽기」를 누르면 멈춘 대목부터 읽어요.')).not.toBeOnTheScreen();
   // 카드 버튼 하나와 그 대본 줄의 글자 버튼 하나.
   expect(screen.getAllByText('이어서 읽기')).toHaveLength(2);
   expect(screen.queryByText('한 번 더 하기')).not.toBeOnTheScreen();

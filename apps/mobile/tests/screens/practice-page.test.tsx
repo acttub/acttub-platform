@@ -147,9 +147,10 @@ describe('다음 할 일 카드', () => {
     });
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-read');
-    expect(within(next).getByText('리딩 2번 했어요')).toBeOnTheScreen();
+    // 단계 알약은 제목과 겹쳐 뺐다(12/2).
+    expect(within(next).queryByText('리딩 2번 했어요')).not.toBeOnTheScreen();
     expect(within(next).getByLabelText('이제 이 장면을 찍어 볼 차례예요')).toBeOnTheScreen();
-    expect(within(next).getByLabelText('옥상 장면 · 민지')).toBeOnTheScreen();
+    expect(within(next).getByLabelText('옥상 장면 - 민지')).toBeOnTheScreen();
 
     await fireEvent.press(next);
     await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/record-video', params: { mode: 'scene', from: 'card' } }));
@@ -178,7 +179,7 @@ describe('다음 할 일 카드', () => {
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-coached');
     // 제목은 다른 상태처럼 문장, 대본 이름과 코치 메모는 보조 줄(SOMA-1188 2-2).
-    expect(await within(next).findByLabelText('옥상 장면 · 민지\n코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.')).toBeOnTheScreen();
+    expect(await within(next).findByLabelText('옥상 장면 - 민지\n코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.')).toBeOnTheScreen();
     expect(within(next).getByLabelText('메모대로 다시 읽어 볼 차례예요')).toBeOnTheScreen();
     expect(within(next).getByText('메모대로 다시 읽기')).toBeOnTheScreen();
     expect(screen.getByTestId('practice-row-status-s1')).toHaveTextContent('코치 메모: 다음엔 숨을 한 번 쉬고 말해 봐요.');
@@ -195,13 +196,13 @@ describe('다음 할 일 카드', () => {
     expect(within(next).queryByText(/코치 메모/)).not.toBeOnTheScreen();
   });
 
-  test('리딩 중이면 지금과 같은 「이어서 읽기」 카드 — 알약만 「대사 익히는 중」', async () => {
+  test('리딩 중이면 「대본 - 배역 / 대사 K/N개에서 멈췄어요」와 「이어서 읽기」만 — 단계 알약·안내 줄은 없다(12/2)', async () => {
     (listScripts as jest.Mock).mockResolvedValue({ scripts: [card({ status: 'reading' })], total_count: 1, in_progress_count: 1 });
     (listSessions as jest.Mock).mockResolvedValue([{ id: 'r1', status: 'in_progress', progress: { done: 3, total: 9 } }]);
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-reading');
-    expect(within(next).getByText('대사 익히는 중')).toBeOnTheScreen();
-    expect(within(next).getByLabelText('옥상 장면 · 민지\n대사 3/9개에서 멈췄어요')).toBeOnTheScreen();
+    expect(within(next).queryByText('대사 익히는 중')).not.toBeOnTheScreen();
+    expect(within(next).getByLabelText('옥상 장면 - 민지\n대사 3/9개에서 멈췄어요')).toBeOnTheScreen();
     expect(within(next).getByText('이어서 읽기')).toBeOnTheScreen();
   });
 

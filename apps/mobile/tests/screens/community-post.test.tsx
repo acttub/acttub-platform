@@ -98,13 +98,13 @@ test('이름이 없으면 배우로 보여준다', async () => {
   expect(screen.getByText('첫 댓글을 남겨 보세요.')).toBeOnTheScreen();
 });
 
-test('남의 글 ⋯ 메뉴는 신고하기·이 사람 차단하기이고, 차단은 확인 뒤 목록으로 돌아간다', async () => {
+test('남의 글 ⋯ 메뉴는 메시지 보내기·신고하기·이 사람 차단하기이고, 차단은 확인 뒤 목록으로 돌아간다', async () => {
   communityPost.mockResolvedValue(post());
   (api.blockCommunityUser as jest.Mock).mockResolvedValue(undefined);
   await render(<CommunityPostScreen />);
   await fireEvent.press(await screen.findByRole('button', { name: '글 메뉴' }));
 
-  expect(menuLabels()).toEqual(['신고하기', '이 사람 차단하기']);
+  expect(menuLabels()).toEqual(['메시지 보내기', '신고하기', '이 사람 차단하기']);
   await fireEvent.press(screen.getByRole('button', { name: '이 사람 차단하기' }));
   expect(await screen.findByText('이 사람을 차단할까요?')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '차단하기' }));
@@ -242,7 +242,7 @@ test('남의 댓글을 기타 사유와 설명으로 신고하고, 이미 신고
   (api.reportCommunityContent as jest.Mock).mockRejectedValue(Object.assign(new Error('dup'), { status: 409 }));
   await render(<CommunityPostScreen />);
   await fireEvent.press((await screen.findAllByRole('button', { name: '댓글 메뉴' }))[0]);
-  expect(menuLabels()).toEqual(['신고하기', '이 사람 차단하기']);
+  expect(menuLabels()).toEqual(['메시지 보내기', '신고하기', '이 사람 차단하기']);
   await fireEvent.press(screen.getByRole('button', { name: '신고하기' }));
 
   expect(await screen.findByText('이 댓글을 신고할까요?')).toBeOnTheScreen();
@@ -328,4 +328,12 @@ test('게스트(403 member_only)는 회원 전용 안내와 목록으로 버튼�
   expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '목록으로' }));
   expect(mockRouter.back).toHaveBeenCalled();
+});
+
+test('남의 글 메뉴의 「메시지 보내기」는 그 작성자와의 1:1 메시지를 연다(12/2 에타 쪽지처럼)', async () => {
+  communityPost.mockResolvedValue(post());
+  await render(<CommunityPostScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: '글 메뉴' }));
+  await fireEvent.press(screen.getByRole('button', { name: '메시지 보내기' }));
+  expect(mockRouter.push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/messages/[id]', params: expect.objectContaining({ id: 'new', from: 'post' }) }));
 });

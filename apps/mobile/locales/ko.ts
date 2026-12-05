@@ -520,6 +520,7 @@ const ko = {
     loadFail: '참여작을 불러오지 못했어요',
   },
   challenges: {
+    entryTotal: '참여작 총 {{count}}개',
     shareA11y: '이 챌린지 공유하기',
     feedEnd: '마지막 참여작이에요.',
     tabPopular: '인기',
@@ -1594,7 +1595,7 @@ const ko = {
     headShot: '찍은 영상을 코치에게 보여 줄 차례예요',
     headCoachedMemo: '메모대로 다시 읽어 볼 차례예요',
     headCoached: '다시 읽어 볼 차례예요',
-    scriptRole: '{{title}} · {{roles}}',
+    scriptRole: '{{title}} - {{roles}}',
     memo: '코치 메모: {{text}}',
     goShoot: '이 장면 찍기',
     goCoach: '코치에게 보여 주기',
@@ -2093,7 +2094,7 @@ const ko = {
     entryMake: '대본 만들기',
     entryMakeSub: '감정·상황만 고르면 AI가 대본을 만들어 줘요',
     resumeEyebrow: '이전에 하던 대본부터',
-    resumeHeadline: '{{title}} · {{roles}}\n대사 {{done}}/{{total}}개에서 멈췄어요',
+    resumeHeadline: '{{title}} - {{roles}}\n대사 {{done}}/{{total}}개에서 멈췄어요',
     resumeHint: '「이어서 읽기」를 누르면 멈춘 대목부터 읽어요.',
     resumeGo: '이어서 읽기',
     uploadedTitle: '업로드한 대본',
@@ -2156,6 +2157,7 @@ const ko = {
     imageCountA11y: '사진 {{count}}장',
   },
   communityPost: {
+    sendMessage: '메시지 보내기',
     headerTitle: '게시판',
     menuA11y: '글 메뉴',
     commentMenuA11y: '댓글 메뉴',
@@ -2192,6 +2194,8 @@ const ko = {
   },
   // 배우끼리 1:1 메시지(SOMA-1039)
   messages: {
+    inboxA11y: '메시지함',
+    inboxUnreadA11y: '메시지함, 안 읽은 메시지 있음',
     title: '메시지',
     emptyTitle: '아직 주고받은 메시지가 없어요',
     emptyBody: '게시판 글이나 댓글에서 작성자 이름을 누르면 메시지를 보낼 수 있어요.',
