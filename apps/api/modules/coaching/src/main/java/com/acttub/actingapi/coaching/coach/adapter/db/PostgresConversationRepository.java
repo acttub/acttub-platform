@@ -375,18 +375,20 @@ class PostgresConversationRepository implements ConversationRepository {
         }
         Tuple row = rows.getFirst();
         JsonNode report = json(row.get("report", String.class));
+        // 원문이 없거나 읽히지 않는 옛 노트도 연다. 칸은 비고 원문은 null 로 나간다.
+        JsonNode body = report == null ? JSON.missingNode() : report;
         boolean modern = "practice_note".equals(row.get("report_type", String.class));
-        String mode = LenientJson.asText(report.path("mode"), "record_only");
+        String mode = LenientJson.asText(body.path("mode"), "record_only");
         return new NoteView(
                 row.get("id", UUID.class),
                 row.get("conversation_id", UUID.class),
                 modern ? "v2" : "legacy",
                 modern ? mode : row.get("report_type", String.class),
                 modern
-                        ? ("record_only".equals(mode) ? null : plain(report.path("copy").path("title")))
-                        : plain(report.path("title")),
+                        ? ("record_only".equals(mode) ? null : plain(body.path("copy").path("title")))
+                        : plain(body.path("title")),
                 JSON.createArrayNode(),
-                modern ? plain(report.path("practice").path("instruction")) : null,
+                modern ? plain(body.path("practice").path("instruction")) : null,
                 JSON.createArrayNode(),
                 JSON.createArrayNode(),
                 JSON.createArrayNode(),

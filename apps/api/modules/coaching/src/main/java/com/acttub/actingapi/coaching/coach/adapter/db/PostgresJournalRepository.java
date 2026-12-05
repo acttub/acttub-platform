@@ -90,8 +90,7 @@ class PostgresJournalRepository implements JournalRepository {
 
     /** 쓰기 한 문장을 제 트랜잭션에서 돌린다(부르는 쪽이 열어 둔 것이 있으면 거기에 참여한다). */
     private int changed(IntSupplier write) {
-        Integer changed = transaction.execute(tx -> write.getAsInt());
-        return changed == null ? 0 : changed;
+        return transaction.execute(tx -> write.getAsInt());
     }
 
     private static Row first(List<Tuple> rows) {

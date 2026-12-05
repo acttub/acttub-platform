@@ -78,6 +78,28 @@ class PracticeCompatibilityIT {
     }
 
     @Test
+    @DisplayName("practice.note: 앞선 대화의 노트에 원문(report)이 없어도 노트는 열린다 — 제목은 비고 나머지 칸은 그대로다")
+    void practiceNote_anEarlierNoteWithoutReportStillOpens() throws Exception {
+        UUID practice = MovedLegacyPractice.practice(jdbc, member, "videos/note.mp4");
+        UUID older = UUID.randomUUID();
+        MovedLegacyPractice.earlierConversation(jdbc, practice, """
+                {"id":"%s","summary_id":null,"status":"closed","close_reason":null,"state_revision":3,
+                 "created_at":"2026-09-01T00:00:00+00:00","messages":[],
+                 "note":{"id":"%s","report_type":"expression","source_revision":3,"created_at":"2026-09-01T00:10:00+00:00"}}
+                """.formatted(older, UUID.randomUUID()));
+        MovedLegacyPractice.latestConversation(jdbc, practice, "2026-09-10 00:00:00+00");
+
+        JsonNode note = json(get("/v2/practices/{id}/note", practice), 200);
+
+        assertThat(note.path("format").stringValue(null)).isEqualTo("legacy");
+        assertThat(note.path("kind").stringValue(null)).isEqualTo("expression");
+        assertThat(note.path("title").isNull()).isTrue();
+        assertThat(note.path("conversation_id").stringValue(null)).isEqualTo(older.toString());
+        assertThat(LenientJson.intValue(note.path("source_revision"))).isEqualTo(3);
+        assertThat(note.path("report").isNull()).isTrue();
+    }
+
+    @Test
     @DisplayName("practice.coach: 옛 자료의 복수 대화 회차 조회 — 대화 표로 간 가장 최근 하나가 대화이고 나머지는 "
             + "이전 대화 목록으로 온다. 이전 대화도 대화 조회로 열린다")
     void practiceCoach_readsTheOlderConversationsOfOneLegacyPractice() throws Exception {
