@@ -59,11 +59,8 @@ export function StreakCelebrationScreen({
     playSoundEffect('flame');
     const timer = setTimeout(() => {
       setShown(streak);
-      try {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch {
-        // 햅틱 미지원 기기는 조용히 넘어간다.
-      }
+      // 햅틱 미지원 기기는 조용히 넘어간다. notificationAsync 는 던지지 않고 거절한다.
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }, COUNT_AT);
     return () => clearTimeout(timer);
   }, [fill, flame, streak]);
