@@ -240,8 +240,8 @@ class CocreateRulesTest {
         assertThat(CocreateRules.lengthRules(1, 1, true)).contains("about 840 characters", "630-1050", "12 monologue lines")
                 .doesNotContainPattern("[가-힣]");
         assertThat(CocreateRules.charactersSchema(2, true)).contains("\"Name\"", "\"mine\":true", "\"mine\":false");
-        assertThat(CocreateRules.ENDINGS).allMatch(slot -> !slot.text(true).isBlank() && !slot.text(true).matches(".*[가-힣].*"));
-        assertThat(CocreateRules.PROPS).allMatch(slot -> !slot.text(true).isBlank() && !slot.text(true).matches(".*[가-힣].*"));
+        assertThat(CocreateRules.ENDINGS).allSatisfy(slot -> assertThat(slot.text(true)).isNotBlank().doesNotContainPattern("[가-힣]"));
+        assertThat(CocreateRules.PROPS).allSatisfy(slot -> assertThat(slot.text(true)).isNotBlank().doesNotContainPattern("[가-힣]"));
     }
 
     private static CocreatedScript copy(CocreatedScript base, List<CocreatedScript.Line> lines) {
