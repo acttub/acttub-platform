@@ -387,14 +387,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Java 분석은 컴파일된 클래스가 있어야 돕니다. api 테스트를 건너뛴 PR 에서도 스캔하려고 여기서 컴파일합니다.
+      # Java 분석은 컴파일된 클래스와 그 클래스가 쓰는 jar 가 있어야 타입을 풉니다. api 테스트를 건너뛴 PR 에서도 스캔하려고 여기서 컴파일합니다.
       - uses: ./.github/actions/setup-java-gradle
         if: env.SONAR_TOKEN != ''
 
       - name: Compile api
         if: env.SONAR_TOKEN != ''
         working-directory: apps/api
-        run: ./gradlew classes --no-daemon
+        run: ./gradlew classes testClasses sonarLibraries --no-daemon
 
       # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
       - uses: actions/download-artifact@v4
@@ -416,10 +416,14 @@ jobs:
           done
           find coverage-reports -type f
 
+      # jdkHome 이 없으면 Sonar 는 스캐너가 싣고 온 JRE 로 JDK 타입을 풉니다. 거기에는 api 시험이 쓰는
+      # com.sun.source(jdk.compiler 모듈)가 없어서, 위에서 컴파일에 쓴 JDK 25 를 넘깁니다.
       - uses: SonarSource/sonarqube-scan-action@v8
         if: env.SONAR_TOKEN != ''
         with:
-          args: ${{ github.event_name == 'schedule' && '-Dsonar.qualitygate.wait=true' || '' }}
+          args: >-
+            -Dsonar.java.jdkHome=${{ env.JAVA_HOME }}
+            ${{ github.event_name == 'schedule' && '-Dsonar.qualitygate.wait=true' || '' }}
 
   # 매일 schedule 실행이 실패하면 #배포알림 으로 보냅니다. PR 실행은 PR 화면이 알리므로 건너뜁니다.
   # required check 가 아니고 PR 에서는 skipped 라 ruleset 과 무관합니다.
