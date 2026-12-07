@@ -120,7 +120,10 @@ def main():
                          api, "/host/proc/1/mountinfo"])
         mounts = [line.split()[4] for line in mountinfo.splitlines()]
         data_mount = max((path for path in mounts if docker_root == path or docker_root.startswith(path.rstrip("/") + "/")), key=len)
-        cfg = {"project": monitor, "retention_size": "1GB", "data_mountpoint": data_mount, "pdc_cluster": "test", "grafana_id": "1",
+        # CI runners have no NVMe node to rely on. The exporter still serves /metrics (without device
+        # series) when smartctl cannot read the node, so the scrape and isolation are still exercised.
+        cfg = {"project": monitor, "retention_size": "1GB", "data_mountpoint": data_mount, "smart_device": "/dev/null",
+               "pdc_cluster": "test", "grafana_id": "1",
                "environments": {"dev": {"project": projects["dev"], "backup_bucket": "test-backups", "database": "acttub"}}}
         (work / "config.json").write_text(json.dumps(cfg))
         secrets = work / "secrets"
@@ -150,6 +153,7 @@ def main():
         assert query('node_cpu_seconds_total{environment="shared",mode="idle"}'), "host CPU metrics missing"
         assert value('count(node_filesystem_avail_bytes{environment="shared",mountpoint=' + json.dumps(data_mount) + '} > 0)', 1), "data filesystem metric missing"
         assert query('node_disk_write_time_seconds_total{environment="shared"}'), "host disk write metric missing"
+        wait_for(lambda: value('up{job="smartctl",environment="shared"}', 1), "SMART collector was not scraped")
         # Each job has its own first scrape. API/exporter readiness does not
         # imply that Prometheus has scraped itself yet; verify requires it too.
         wait_for(lambda: value('up{job="prometheus",environment="shared"}', 1), "Prometheus self-scrape was not ready")

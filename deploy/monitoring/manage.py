@@ -50,6 +50,10 @@ def read_config(path: Path, new_release: bool = False) -> dict:
         require(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", config.get(key, "")), "invalid " + key)
     require(re.fullmatch(r"[0-9]+", config.get("grafana_id", "")), "grafana_id must be numeric")
     require(re.fullmatch(r"/[a-zA-Z0-9/_.-]*", config.get("data_mountpoint", "")), "invalid data_mountpoint")
+    # Required for new releases only; releases rendered before the SMART collector have none.
+    smart_device = config.get("smart_device")
+    require((smart_device is None and not new_release) or re.fullmatch(r"/dev/[a-z][a-z0-9]*", str(smart_device)),
+            "smart_device must be the host NVMe device node, e.g. /dev/nvme0")
     envs = config.get("environments")
     require(isinstance(envs, dict) and bool(envs) and set(envs) <= {"dev", "prod"},
             "environments must be a nonempty object containing only dev and/or prod")
@@ -150,6 +154,7 @@ def render(args, release: Path) -> None:
                   "GRAFANA_ID": config["grafana_id"], "DATA_MOUNTPOINT_REGEX": "^" + re.escape(config["data_mountpoint"]) + "$"}
     if logs:
         env_values["JOURNAL_GID"] = str(config["logs"]["journal_gid"])
+    env_values["SMART_DEVICE"] = config["smart_device"]
     write_file(release / "compose.env", "\n".join(key + "='" + value + "'" for key, value in env_values.items()) + "\n")
     jobs = []
     db_config = {}
@@ -167,8 +172,8 @@ def render(args, release: Path) -> None:
         backup_config[environment] = {"state_dir": "/state/" + environment,
                                       "target": "s3://" + env["backup_bucket"] + "/" + environment + "/:" + env["database"]}
     for job, target in [("db-health", "db-health:9101"), ("backup", "backup-exporter:9101"),
-                        ("node", "node:9100"), ("prometheus", "localhost:9090")]:
-        labels = {"environment": "shared"} if job in ("node", "prometheus") else {}
+                        ("node", "node:9100"), ("smartctl", "smartctl:9633"), ("prometheus", "localhost:9090")]:
+        labels = {"environment": "shared"} if job in ("node", "smartctl", "prometheus") else {}
         jobs.append({"job_name": job, "static_configs": [{"targets": [target], "labels": labels}]})
     write_json(release / "prometheus/prometheus.json", {"global": {"scrape_interval": "30s", "scrape_timeout": "10s"}, "scrape_configs": jobs})
     write_json(release / "db/config.json", db_config)
@@ -186,7 +191,7 @@ def compose(release: Path, *arguments: str) -> list:
 def run(command: list, purpose: str, timeout: int = 120) -> str:
     # Parent shell variables must not override the release's Compose interpolation.
     blocked = {"MONITOR_PROJECT", "RELEASE_DIR", "RETENTION_SIZE", "PDC_CLUSTER", "GRAFANA_ID",
-               "DATA_MOUNTPOINT_REGEX", "DEV_PROJECT", "PROD_PROJECT", "JOURNAL_GID"}
+               "DATA_MOUNTPOINT_REGEX", "DEV_PROJECT", "PROD_PROJECT", "JOURNAL_GID", "SMART_DEVICE"}
     environment = {k: v for k, v in os.environ.items() if k not in blocked and not k.startswith("COMPOSE_")}
     result = subprocess.run(command, capture_output=True, text=True, env=environment, timeout=timeout)
     require(result.returncode == 0, purpose + " failed (command output withheld)")
@@ -206,6 +211,9 @@ def validate(release: Path) -> dict:
     layout = alloy_layout(cfg["logs"]) if logs else {}
     if logs:
         topology.update({"alloy": {"logs", "docker-api"}, "socket-proxy": {"docker-api"}})
+    smart_device = cfg.get("smart_device")
+    if smart_device:
+        topology["smartctl"] = {"collectors"}
     require(set(model["services"]) == set(topology), "unexpected monitoring services")
     for name, networks in topology.items():
         service = model["services"][name]
@@ -214,6 +222,12 @@ def validate(release: Path) -> dict:
         require("@sha256:" in service["image"], "images must have immutable digests")
         require(service.get("read_only") and service.get("cap_drop") == ["ALL"] and not service.get("privileged"),
                 "container privilege restriction is missing")
+        # Only the SMART collector gets capabilities and a device: the one configured NVMe node.
+        smart = name == "smartctl"
+        require(sorted(service.get("cap_add") or []) == (["SYS_ADMIN", "SYS_RAWIO"] if smart else []),
+                "only smartctl may add capabilities, and only SYS_ADMIN/SYS_RAWIO")
+        require([(d["source"], d["target"]) for d in service.get("devices") or []] ==
+                ([(smart_device, smart_device)] if smart else []), "only smartctl may map a device: the configured NVMe node")
         require(not service.get("environment") and not service.get("env_file"), "unexpected container environment")
         for volume in service.get("volumes", []):
             socket = (name == "socket-proxy" and volume["type"] == "bind" and volume["source"] == "/var/run/docker.sock"
@@ -262,6 +276,10 @@ def validate(release: Path) -> dict:
                 model["networks"][network]["name"] == cfg["project"] + "_" + network,
                 "monitor networks must be owned by this project")
     require(model["volumes"]["metrics"]["name"] == cfg["project"] + "_metrics", "metrics volume must remain stable")
+    if smart_device:
+        smart = model["services"]["smartctl"]
+        require(smart.get("user") == "0:0" and smart["command"] == ["--smartctl.device=" + smart_device, "--web.listen-address=:9633"]
+                and not smart.get("volumes") and smart.get("mem_limit"), "smartctl must read only the configured device, without scanning or mounts")
     prom = model["services"]["prometheus"]
     require("--storage.tsdb.retention.time=30d" in prom["command"] and
             "--storage.tsdb.retention.size=" + cfg["retention_size"] in prom["command"], "retention contract missing")
@@ -306,11 +324,13 @@ def apply(args, release: Path) -> None:
         old = current.read_text().strip()
         old_cfg = read_config(args.state_dir / "releases" / old / "config.json")
         require(old_cfg["project"] == model["name"], "cannot change project/metrics volume during apply or rollback")
-    for environment in read_config(release / "config.json")["environments"]:
+    config = read_config(release / "config.json")
+    for environment in config["environments"]:
         run(["docker", "network", "inspect", model["networks"][environment + "_scrape"]["name"]], "app-owned scrape network preflight")
         run(["docker", "volume", "inspect", model["volumes"][environment + "_backup_state"]["name"]], "read-only backup state volume preflight")
     # --without-pdc also skips alloy: neither connects to Cloud.
-    services = ["prometheus", "node", "db-health", "backup-exporter"] if args.without_pdc else []
+    collectors = ["prometheus", "node", "db-health", "backup-exporter", *(["smartctl"] if "smart_device" in config else [])]
+    services = collectors if args.without_pdc else []
     # Orphan removal stops alloy when "logs" is removed or an older release is rolled back.
     run(compose(release, "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "120", *services),
         "monitoring apply", timeout=180)
@@ -335,7 +355,8 @@ def verify(release: Path) -> None:
     targets = query(release, "up")["result"]
     observed = {(item["metric"]["job"], item["metric"].get("environment", "")): float(item["value"][1]) for item in targets}
     expected = {("api", env) for env in environments} | {
-        ("db-health", ""), ("backup", ""), ("node", "shared"), ("prometheus", "shared")}
+        ("db-health", ""), ("backup", ""), ("node", "shared"), ("prometheus", "shared")} | (
+        {("smartctl", "shared")} if "smart_device" in config else set())
     require(all(observed.get(target) == 1 for target in expected), "required scrape target missing or down")
     for expression in ("acttub_db_probe_success", "acttub_backup_state_read_success", "acttub_backup_target_match"):
         values = query(release, expression)["result"]

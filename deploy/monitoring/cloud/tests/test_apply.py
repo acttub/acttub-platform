@@ -28,11 +28,11 @@ def config(**origins):
 
 
 class RenderTest(unittest.TestCase):
-    def test_two_environments_render_48_rules_three_dashboards_two_checks_with_prod_landing(self):
+    def test_two_environments_render_54_rules_three_dashboards_two_checks_with_prod_landing(self):
         c = config()
         rules = apply.render_group(c)["rules"]
-        self.assertEqual(len(rules), 48)
-        self.assertEqual(len({r["uid"] for r in rules}), 48)
+        self.assertEqual(len(rules), 54)
+        self.assertEqual(len({r["uid"] for r in rules}), 54)
         dashboards = apply.render_dashboards(c)
         self.assertEqual(sorted(dashboards), ["acttub-infrastructure", "acttub-operations", "acttub-service"])
         for d in dashboards.values():
@@ -46,7 +46,7 @@ class RenderTest(unittest.TestCase):
         for env, other in (("dev", "prod"), ("prod", "dev")):
             c = config(**{env: "https://" + env + ".example.test"})
             rules = apply.render_group(c)["rules"]
-            self.assertEqual(len(rules), 30)
+            self.assertEqual(len(rules), 36)
             self.assertTrue(all(r["labels"]["environment"] in (env, "shared") for r in rules))
             self.assertEqual(sorted(apply.render_checks(c)), ["acttub-health-" + env])
             if env == "dev":
@@ -79,7 +79,10 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(flag["criterion"], "2분 지속")
         self.assertNotIn("observed_value", flag)
         self.assertEqual(backup["criterion"], "26시간 초과")
-        self.assertEqual({d["unit"] for d in json.loads((ROOT / "rules.json").read_text())} - {"", "%", "초", "건", "회", "개"}, set())
+        cpu, media = rules["acttub-cpu-temperature-shared"], rules["acttub-ssd-media-errors-shared"]
+        self.assertEqual((cpu["criterion"], cpu["observed_value"]), ("90°C 이상, 5분 지속", '{{ printf "%.0f" $values.A.Value }}°C'))
+        self.assertEqual(media["criterion"], "1건 이상")
+        self.assertEqual({d["unit"] for d in json.loads((ROOT / "rules.json").read_text())} - {"", "%", "°C", "초", "건", "회", "개"}, set())
 
     def test_health_check_accepts_only_the_real_health_contract(self):
         pattern = apply.render_checks(config())["acttub-health-prod"]["settings"]["http"]["failIfBodyNotMatchesRegexp"][0]
@@ -203,7 +206,7 @@ class ApplyTest(unittest.TestCase):
         foreign = copy.deepcopy((self.server.state["dashboards"]["foreign"], self.server.state["checks"]["other"]))
         self.run_cli("apply")
         s = self.server.state
-        self.assertEqual(len(s["groups"]["acttub-monitoring"]["rules"]), 48)
+        self.assertEqual(len(s["groups"]["acttub-monitoring"]["rules"]), 54)
         self.assertEqual(sorted(k for k in s["dashboards"] if k != "foreign"), ["acttub-infrastructure", "acttub-operations", "acttub-service"])
         self.assertEqual(sorted(k for k in s["checks"] if k != "other"), ["acttub-health-dev", "acttub-health-prod"])
         self.assertEqual((s["dashboards"]["foreign"], s["checks"]["other"]), foreign)
@@ -243,7 +246,7 @@ class ApplyTest(unittest.TestCase):
         self.server.state["contacts"] = [c for c in self.server.state["contacts"] if c["name"] != "acttub-monitoring-slack-dev"]
         changes = self.changes(self.run_cli("diff"))
         self.assertEqual(changes["contacts_missing"], ["acttub-monitoring-slack-dev"])
-        self.assertEqual(len(changes["rules_added"]), 48)
+        self.assertEqual(len(changes["rules_added"]), 54)
         with self.assertRaisesRegex(RuntimeError, "acttub-monitoring-slack-dev"):
             self.run_cli("apply")
         self.assertEqual(self.server.state["writes"], [])
