@@ -65,6 +65,7 @@ def number(n):
 OP_WORDS = {">=": "이상", ">": "초과", "<": "미만", "<=": "이하"}
 # How Slack shows the observed value per rules.json `unit`. Rules without a unit are 0/1 flags: the title says it all.
 OBSERVED = {"%": '{{ printf "%.1f" $values.A.Value }}%', "초": "{{ humanizeDuration $values.A.Value }}",
+            "°C": '{{ printf "%.0f" $values.A.Value }}°C',
             **{u: '{{ printf "%.0f" $values.A.Value }}' + u for u in ("건", "회", "개")}}
 
 

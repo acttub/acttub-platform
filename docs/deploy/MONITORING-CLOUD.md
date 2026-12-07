@@ -116,6 +116,8 @@ API 요청량은 HTTP 재요청·폴링·멱등 응답 재사용도 포함한다
 호스트 CPU·메모리·디스크는 공유 값 한 번만 집계한다. 디스크 `mountpoint`는 실제 데이터가 저장되는 호스트 경로와 대조한다.
 CPU·가용 메모리·디스크 여유는 `cpu`·`memory`·`disk` 규칙이, 디스크가 거의 찼을 때는 `disk-critical`이 지속 시간 없이 경고한다. JVM·GC·Hikari 연결 풀은 환경별로 본다.
 디스크 쓰기 한 건당 시간과 대기열은 장치별로 본다. 부하 시험 중 DB COMMIT이 멈추면 WAL fsync가 디스크 쓰기에 묶였는지 이 패널과 Hikari 대기 연결을 같은 시간대로 맞춰 본다. 알림 규칙은 없다.
+CPU 패키지 온도는 `cpu-temperature`, SSD Composite 온도는 `ssd-temperature`가 경고한다. 코어별 온도와 NVMe 개별 센서는 화면에서만 본다. 두 온도 지표가 없어지면 `host-metric`이 누락으로 경고한다.
+SSD SMART는 수명 사용률(`ssd-wear`), 장치가 정한 임계값 아래로 내려간 예비 공간(`ssd-spare`), 최근 1시간 안에 늘어난 미디어 오류(`ssd-media-errors`)가 경고다. 오류 기록 수는 지원하지 않는 명령도 쌓이므로 화면에서만 본다. 비정상 종료 횟수는 exporter가 내보내지 않아 전원 켜짐 횟수로 대신 본다([수집 구성 「지표 계약」](../../deploy/monitoring/README.md#지표-계약)). SMART를 읽지 못하면 `collect-smartctl`이 경고한다.
 DB는 인증된 내부 probe 실패가 지속될 때 경고한다(`db`). 공개 health만 정상이라고 DB 정상으로 판단하지 않는다([CONTRACT §6-4](../../apps/api/CONTRACT.md#6-4-관리용-모니터링-경로)).
 백업은 마지막 성공 뒤 경과(`backup-age`, 기준은 [DEPLOY-HOME §5](DEPLOY-HOME.md#5-자동-백업과-복원-검증)) 또는 미해결 실패 지속(`backup-failure`)이 경고다. 상태 읽기 실패·누락·파손·목적지 불일치는 별도 경고로 보고 마지막 성공 값으로 숨기지 않는다. exporter 단절 때 백업 복구를 보내지 않는다.
 백업 복구 여부는 상태 파일뿐 아니라 기존 [복원 검증 절차](DEPLOY-HOME.md#5-자동-백업과-복원-검증)로 확인한다. 알림을 끄려고 성공 시각을 수동 갱신하지 않는다.
@@ -153,4 +155,4 @@ Slack 메시지의 일시 중지 링크는 Grafana의 공식 `.SilenceURL`을 �
 | 경계값 | HTTP 저트래픽/무표본, Expected Rejection, 새 실패 1건/미분류, 분석 대기·경과, inflight, 호스트·DB·백업의 `rules.json` 경계. 운영 데이터를 인위 변경하지 않음 |
 | Silence | 종료 날짜/시각·일치 labels·영향받는 규칙을 확인. 기간 내 미전송, 종료 후 조건이 남으면 재통지 |
 | 재적용/복구 | 실제 `diff` 검토, `apply` 뒤 `diff`가 변경 없음, 기존 타인 설정 보존, `.backups/`와 직전 커밋으로 복구 가능 |
-| 호스트 지표 | 실제 홈서버에서 node의 CPU·`MemAvailable`·데이터 filesystem·디스크 쓰기 값을 `/proc/stat`·`/proc/meminfo`·`df`·`/proc/diskstats`와 대조. 30일 예상 저장량과 여유 공간 확인 |
+| 호스트 지표 | 실제 홈서버에서 node의 CPU·`MemAvailable`·데이터 filesystem·디스크 쓰기 값을 `/proc/stat`·`/proc/meminfo`·`df`·`/proc/diskstats`와 대조. 온도는 `/sys/class/hwmon/*/temp*_input`, SMART는 호스트 `smartctl -a /dev/nvme0`과 대조. 30일 예상 저장량과 여유 공간 확인 |

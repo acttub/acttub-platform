@@ -101,7 +101,7 @@ class ComposeContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             cfg = {
-                "project": "monitor-contract", "retention_size": "1GB", "data_mountpoint": "/",
+                "project": "monitor-contract", "retention_size": "1GB", "data_mountpoint": "/", "smart_device": "/dev/nvme0",
                 "pdc_cluster": "test", "grafana_id": "1",
                 "environments": {env: {"project": f"test-{env}", "backup_bucket": "test-backups", "database": "acttub"}
                                  for env in ("dev", "prod")},

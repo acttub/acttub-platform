@@ -64,6 +64,8 @@ services:
       - --collector.meminfo
       - --collector.diskstats
       - --collector.filesystem
+      # CPU (coretemp) and NVMe (Composite, Sensor N) temperatures from /sys/class/hwmon.
+      - --collector.hwmon
       - --collector.filesystem.mount-points-include=${DATA_MOUNTPOINT_REGEX:?}
       - --web.listen-address=:9100
     volumes:
@@ -74,6 +76,22 @@ services:
       - /:/host/root:ro
     networks: [collectors]
     mem_limit: 128m
+    cpus: 0.25
+
+  smartctl:
+    <<: *security
+    image: prometheuscommunity/smartctl-exporter:v0.15.0@sha256:a76e08dbf5db4781fefd1ed81c65ad46ae8d2849dae6b6d3acebcde2fc4e59d6
+    # The NVMe SMART log needs the admin passthrough ioctl on a root-owned 0600
+    # device node: root owner plus SYS_ADMIN/SYS_RAWIO only. Never privileged and
+    # never the whole /dev. The image's own user (nobody) cannot open the device.
+    user: "0:0"
+    cap_add: [SYS_ADMIN, SYS_RAWIO]
+    devices: ["${SMART_DEVICE:?}:${SMART_DEVICE:?}"]
+    command:
+      - --smartctl.device=${SMART_DEVICE:?}
+      - --web.listen-address=:9633
+    networks: [collectors]
+    mem_limit: 64m
     cpus: 0.25
 
   db-health:
