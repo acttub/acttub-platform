@@ -11,10 +11,9 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
+import com.acttub.actingapi.support.ProductionClasses;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.library.dependencies.SliceAssignment;
 import com.tngtech.archunit.library.dependencies.SliceIdentifier;
 import org.junit.jupiter.api.Test;
@@ -41,7 +40,7 @@ import org.junit.jupiter.api.Test;
  * 도메인을 참조하는 것만으로 {@code platform ↔ 도메인} 순환이 잡히는데, 도메인은 반대로
  * {@code platform/ledger}의 교환 타입을 쓰기 때문이다. 둘 다 설계상 의도된 간선이라 금지할
  * 것이 아니다. (이 판단을 끌어냈던 예시 {@code platform/harness}는 `SOMA-403` 4단계에서
- * 사라졌지만, 같은 형태는 {@code platform/security}·{@code platform/operation}이 그대로 갖는다.) 금지 대상은 <b>feature끼리의 직접 import</b>이고, 그 규칙은
+ * 사라졌지만, 같은 형태는 {@code platform/security}·{@code operation}이 그대로 갖는다.) 금지 대상은 <b>기능끼리의 직접 import</b>이고, 그 규칙은
  * 한정이 풀리는 SOMA-397 13단계에 {@link PackageLayerTest}로 들어온다.
  */
 class PackageCycleTest {
@@ -49,11 +48,17 @@ class PackageCycleTest {
     private static final String ROOT = "com.acttub.actingapi";
 
     /**
-     * 접두어를 한 겹 벗길 묶음. 셋이 전부이고 최상위에 다른 것은 없다(SOMA-397 13단계).
-     * 도메인은 {@code feature} 아래 한 겹 들어가 있으므로, 벗기면 재편 전과 같은 단위
-     * ({@code practice}·{@code coach})로 갈린다.
+     * 접두어를 한 겹 벗길 묶음. 배관·외부 연동과 도메인 모듈이다(ADR-042, 모듈 목록은 {@code settings.gradle.kts}).
+     * 기능은 도메인 모듈 아래 한 겹 들어가 있으므로, 벗기면 재편 전과 같은 단위({@code practice}·{@code coach})로 갈린다.
      */
-    private static final List<String> BUNDLES = List.of("feature", "platform", "integration");
+    private static final List<String> BUNDLES = List.of("platform", "integration", "account", "library", "coaching",
+            "reading", "notification", "community", "content", "billing");
+
+    /**
+     * 묶음이 아닌 최상위 패키지. 모든 기능을 알아야 해서 실행 모듈에 두는 클래스가 산다(ADR-042). 패키지 하나가 조각 하나다.
+     * {@code openapi}는 문서 전체를 다듬으며 리포트·연습 DTO 를 직접 참조하고, {@code operation}은 여러 도메인의 Port 를 구현한다.
+     */
+    private static final List<String> PROGRAM_PACKAGES = List.of("openapi", "operation");
 
     /**
      * 재편이 끝난 도메인이 갖는 층 이름(ADR-017). {@link #everyBundleIsInTheList}가 <b>묶음과
@@ -97,9 +102,7 @@ class PackageCycleTest {
         return Optional.of(parts[0] + "." + parts[1]);
     }
 
-    private static final JavaClasses CLASSES = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages(ROOT);
+    private static final JavaClasses CLASSES = ProductionClasses.get();
 
     @Test
     void packagesAreFreeOfCycles() {
@@ -133,10 +136,11 @@ class PackageCycleTest {
                 .as("묶음 목록이 비면 아래 루프가 아무것도 검사하지 않는다")
                 .isNotEmpty();
 
+        // 기능 하나뿐인 도메인 모듈(영상 보관함·대본 리딩·알림)은 조각도 하나다. 안 갈리면 조각이 묶음 이름 자체가 된다.
         for (String bundle : BUNDLES) {
             assertThat(units.stream().filter(unit -> unit.startsWith(bundle + ".")).toList())
                     .as("%s 묶음이 조각으로 안 갈렸다 — 할당이 빗나갔거나 이사가 덜 끝났다", bundle)
-                    .hasSizeGreaterThan(1);
+                    .isNotEmpty();
         }
     }
 
@@ -151,10 +155,10 @@ class PackageCycleTest {
      * <p>가르는 기준은 <b>하위 패키지 이름</b>이다. 층이 아닌 것을 거느린 최상위는 묶음이다
      * ({@code platform.web}·{@code integration.oidc}).
      *
-     * <p>⚠ <b>{@code feature}가 목록에 들어가면서 이 검사는 도메인의 자식을 더는 보지 않는다.</b>
+     * <p>⚠ <b>도메인 모듈이 목록에 들어가면서 이 검사는 기능의 자식을 더는 보지 않는다.</b>
      * 재편 전에는 도메인이 최상위였으므로 {@code practice}의 자식이 층인지도 여기서 함께 걸렸는데,
      * 지금은 묶음이라 통째로 건너뛴다. 그 몫은 {@code PackageLayerTest.everyFeatureSubpackageIsALayer}
-     * 가 받는다 — 안 옮겼으면 {@code feature/practice/util} 같은 패키지를 아무도 못 본다.
+     * 가 받는다 — 안 옮겼으면 {@code coaching/practice/util} 같은 패키지를 아무도 못 본다.
      *
      * <p>🔎 <b>13단계 {@code feature} 이사가 정확히 이 자리에 걸렸다 — 실측했다.</b>
      * {@code platform/config} 처럼 도메인으로 <i>들어가는</i> 간선만 갖고 도메인이 그것을
@@ -167,12 +171,12 @@ class PackageCycleTest {
      *
      * <p>⚠ 위 {@link #everyBundleIsInTheList}는 <b>층이 아닌 자식을 거느린</b> 최상위만 걸러낸다.
      * 그래서 루트에 도메인을 하나 만들면({@code com.acttub.actingapi.newthing.app}) 자식이 층
-     * 이름이라 통과하고, {@code PackageLayerTest}는 {@code feature} 아래만 훑으므로 그 도메인은
+     * 이름이라 통과하고, {@code PackageLayerTest}는 도메인 모듈 아래만 훑으므로 그 도메인은
      * <b>네 층 규칙도 도메인 간 규칙도 받지 않는다.</b> 가상의 실패 모드가 아니다 — 7단계가
      * {@code security}·{@code oidc}·{@code ledger}를 8단계까지 루트에 임시로 두었다.
      *
-     * <p>재편이 끝난 지금 루트 직속은 스캔 기점 {@code ActingApiApplication} 하나뿐이고, 최상위
-     * 패키지는 묶음 셋이 전부다. <b>넷째가 생기면 그것이 어느 묶음인지부터 정해야 한다.</b>
+     * <p>루트 직속은 스캔 기점 {@code ActingApiApplication} 하나뿐이고, 최상위 패키지는 {@link #BUNDLES}와
+     * {@link #PROGRAM_PACKAGES}가 전부다. <b>새 최상위 패키지가 생기면 그것이 어느 묶음인지부터 정해야 한다.</b>
      */
     @Test
     void nothingLivesOutsideTheBundles() {
@@ -182,9 +186,11 @@ class PackageCycleTest {
                 .map(name -> name.substring(ROOT.length() + 1).split("\\.")[0])
                 .collect(Collectors.toCollection(TreeSet::new));
 
+        Set<String> known = new TreeSet<>(BUNDLES);
+        known.addAll(PROGRAM_PACKAGES);
         assertThat(topLevel)
                 .as("묶음 밖 최상위 패키지가 있다 — 그것은 어느 구조 규칙도 받지 않는다")
-                .isEqualTo(new TreeSet<>(BUNDLES));
+                .isEqualTo(known);
     }
 
     @Test

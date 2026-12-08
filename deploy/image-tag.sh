@@ -17,7 +17,7 @@ fail() { echo "::error::$*" >&2; exit 1; }
 image="${1:-}"
 [ "$#" -eq 0 ] || shift
 case "$image" in
-  # 컨텍스트는 jar 하나다(apps/api/.dockerignore). jar 는 src/main 과 빌드 파일로 만든다(툴체인도 build.gradle.kts 가 정한다).
+  # 컨텍스트는 jar 하나다(apps/api/.dockerignore). jar 는 src/main·modules 와 빌드 파일로 만든다(툴체인도 build.gradle.kts 가 정한다).
   # 테스트·부하 시험 스크립트·OpenAPI 사본(spec/)·문서는 jar 에 들어가지 않는다. jar 가 apps/api 밖의 파일을 읽게 하면
   # (processResources 등) 그 경로를 여기 더한다 — COPY 가 아니라서 deploy/guard-test.sh 가 잡지 못한다.
   api) paths=(apps/api) skip='^apps/api/(src/test/|scripts/|spec/|[^/]*\.md |gradlew\.bat |\.gitignore )' ;;

@@ -5,13 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 
-import com.acttub.actingapi.feature.auth.app.AccountErasure;
-import com.acttub.actingapi.feature.auth.app.DeletedPracticeAccount;
-import com.acttub.actingapi.feature.practice.app.PracticeGroupErasurePart;
-import com.acttub.actingapi.feature.video.app.PracticeGroupVideos;
+import com.acttub.actingapi.support.ProductionClasses;
+import com.acttub.actingapi.account.auth.app.AccountErasure;
+import com.acttub.actingapi.account.auth.app.DeletedPracticeAccount;
+import com.acttub.actingapi.coaching.practice.app.PracticeGroupErasurePart;
+import com.acttub.actingapi.library.video.app.PracticeGroupVideos;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -23,9 +22,7 @@ import org.junit.jupiter.api.Test;
  */
 class AccountErasureStructureTest {
 
-    private static final JavaClasses CLASSES = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("com.acttub.actingapi");
+    private static final JavaClasses CLASSES = ProductionClasses.get();
 
     @Test
     @DisplayName("AccountErasure 구현은 Spring 의 트랜잭션 타입(TransactionTemplate, @Transactional 등)에 기대지 않는다")

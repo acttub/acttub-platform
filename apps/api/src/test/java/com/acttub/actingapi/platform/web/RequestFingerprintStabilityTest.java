@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.acttub.actingapi.feature.challenge.app.ChallengeRepository;
+import com.acttub.actingapi.community.challenge.app.ChallengeRepository;
 import com.acttub.actingapi.platform.config.JacksonConfig;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;

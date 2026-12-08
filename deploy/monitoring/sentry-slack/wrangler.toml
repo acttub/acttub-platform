@@ -8,4 +8,5 @@ binding = "ALERTS"
 id = "671d673922e14541843ae50a59425b0f"
 
 [vars]
-SLACK_CHANNEL = "C0BPEVDHJFL" # #sentry
+SLACK_CHANNEL_PROD = "C0C1L16P32Q" # #운영-장애. 운영과 환경을 모르는 알림
+SLACK_CHANNEL_DEV = "C0CQE3K2ZS4" # #개발-점검. dev 알림

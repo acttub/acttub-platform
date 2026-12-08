@@ -67,10 +67,9 @@ test('첫 연속일이면 0에서 1로 바뀌고 첫 불꽃 문구를 함께 보
   expect(screen.getByText('1')).toBeOnTheScreen();
 });
 
-test('햅틱을 못 울리는 기기에서도 숫자는 오늘 값으로 바뀐다', async () => {
-  notify.mockImplementationOnce(() => {
-    throw new Error('haptics unavailable');
-  });
+test('햅틱을 못 울리는 기기에서도 숫자는 오늘 값으로 바뀌고 거절이 새지 않는다', async () => {
+  // expo-haptics 의 notificationAsync 는 async 함수라 못 울리면 던지지 않고 거절한다. 거절이 새면 jest 가 이 시험을 실패시킨다.
+  notify.mockImplementationOnce(() => Promise.reject(new Error('haptics unavailable')));
   await render(<StreakCelebrationScreen streak={3} dots={dots} onDone={jest.fn()} />);
 
   await act(async () => {

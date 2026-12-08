@@ -1,0 +1,40 @@
+# Jira 상태 전환: 브랜치를 올리면 진행 중, PR을 열면 검토 중, 머지하면 완료로 옮깁니다(SOMA-1213).
+# 예전에는 Jira 자동화 흐름 셋이 하던 일인데, Free 플랜의 자동화 한도(월 200단계)를 매달 초에 다 써서 여기로 옮겼습니다.
+# 판정 규칙은 .github/scripts/jira-status.sh 머리말에 있습니다. PR 게이트가 아니라 ruleset 의 required check 에 넣지 않습니다.
+# Secrets: JIRA_EMAIL, JIRA_API_TOKEN(이 계정 이름으로 상태가 바뀝니다).
+name: Jira 상태
+
+on:
+  create:
+  pull_request:
+    types: [opened, reopened, ready_for_review, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jira-status-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Jira 상태 옮기기
+    if: github.event_name == 'pull_request' || github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+      - name: 상태 옮기기
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          REF: ${{ github.event.ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          JIRA_BASE_URL: https://hiws99.atlassian.net
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: .github/scripts/jira-status.sh

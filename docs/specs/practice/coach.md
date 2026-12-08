@@ -25,12 +25,29 @@ coach_conversations.status — 회차의 코치 대화.
 | 상태 | 들어오는 전이(조건) | 일으키는 기능 |
 |---|---|---|
 | open | 회차 stage가 conversing일 때 시작 | practice.coach |
-| closed | 코치가 마무리하거나 응답 상한·"그만"·종료 생성 실패로 닫힘. close_reason은 신형에서 "그만"이면 user_ended, 응답 상한이면 limit, 종료 생성 실패면 system_failure, 그 밖의 마무리면 exhausted다. 기존 갈래(legacy)는 사유를 가리지 않고 exhausted다. 옛 대화의 gap_stated는 옮길 때 exhausted로 바꾼다 | practice.coach |
+| closed | 코치가 마무리하거나 입력 거절·응답 상한·"그만"·종료 생성 실패로 닫힘. close_reason은 아래 표대로 저장한다. 옛 대화의 gap_stated는 옮길 때 exhausted로 바꿨으며 기존 행은 다시 분류하지 않는다 | practice.coach |
 | open | closed에서 다시 열기(`…/continue`, SOMA-782). 신형 회차이고, 연기 영상이 아니라서 끊긴 대화가 아니고, 코치 응답이 22개 미만이고, 같은 묶음에 닫히지 않은 다른 회차가 없을 때 | practice.coach |
 
 - 불변 조건: 회차당 대화 하나(`uq_coach_conversations_practice`). 저장 때 state_revision이 읽은 값과 다르면 쓰지 않는다(409
   conversation_conflict). 다시 열면 회차도 conversing으로 돌아간다([practice.start](start.md#상태)). 그 밖의 다시 코칭은 새 회차다.
 - 끝 상태: closed. 닫히면 회차가 closed/conversation_closed가 되고(정본: [practice.start](start.md#상태)) 노트를 한 번 만든다(practice.note).
+
+coach_conversations.close_reason — 닫힌 사유. 열린 대화는 NULL이다.
+
+| 값 | 뜻 |
+|---|---|
+| exhausted | 질문 대화에서 더 물을 것이 없어 정상 완료 |
+| purpose_closed | 목적별 코칭이 목적에 맞게 정리하고 완료 |
+| input_rejected | 비연기·너무 짧은 영상·빈 입력·들을 수 없는 소리 등 코칭할 수 없는 입력을 거절하고 종료 |
+| limit | 코치 응답 수 상한으로 종료 |
+| user_ended | 배우가 명시적으로 그만하겠다고 해서 종료 |
+| system_failure | 종료 응답 생성 실패로 종료 |
+| unknown | 엔진이 알려지지 않은 종료 사유를 보냄. 사유가 아예 없으면(legacy 엔진) exhausted로 저장한다 |
+
+- 내부 handoff의 `interrupted`는 저장 경계에서 입력 거절 표시가 있으면 `input_rejected`, 그 밖의 목적별 정리면
+  `purpose_closed`, 질문 대화 완료면 `exhausted`로 나눈다. `actor_finished`·`turn_budget`은 각각 기존대로
+  `user_ended`·`limit`이다. 사유가 없으면 예전처럼 `exhausted`이고, 모르는 사유가 오면 정상 완료로 집계하지 않도록 `unknown`으로 저장한다.
+- 뒤로 가기·앱 종료는 대화를 닫지 않는다. 무응답 감지·시간 정책·새 종료 API는 추가하지 않는다.
 
 ## 규칙·제약
 - 대화는 회차와 1:1이고 메시지(coach_messages)는 쌓이기만 한다. 고치거나 지우지 않는다.
@@ -374,7 +391,7 @@ legacy 연습은 기존 모델 경로를 유지한다.
 | stuck 막힌 곳 풀기 | reason 어떻게 막혔는지 → line 어느 대사인지 → seen 그곳에서 본 것 → method 방법 고르기 → wrap 막힌 곳 정리 | 〃 |
 | character 인물 이해하기 | view 어떤 사람으로 봤는지 → cell 인물 카드 채우기(빈 칸 최대 3번) → wrap 인물 카드 정리 | 〃 |
 
-- 단계는 코드가 정한다(`PurposeLoop`). 배우가 직전 답의 버튼을 그대로 누르면 분류 AI를 부르지 않고 다음 단계로 간다. 직접 쓴 말은
+- 단계는 코드가 정한다(`PurposeRouter`). 배우가 직전 답의 버튼을 그대로 누르면 분류 AI를 부르지 않고 다음 단계로 간다. 직접 쓴 말은
   지금 분류 AI로 나눠 물음(답하기)·정정(받기)·짧은 답·모르겠다(쉽게 다시 묻기 → 코치 생각 내놓기)·방법 요청(방법 고르기로)·그만(닫기)을
   가른다. 한 단계에서 두 번 머물면 다음 단계로 넘긴다.
 - 평가 받기는 코치가 묻지 않는다(답 먼저, 질문 문장은 서버가 뗀다). 막힌 곳 풀기·인물 이해하기는 코치 질문이 시작 질문을 포함해 두 번까지이고, 그다음은 코치가 영상에서 본 것으로 방향을 정해 주는 정리다.
@@ -432,4 +449,3 @@ legacy 연습은 기존 모델 경로를 유지한다.
 코치 말 뒤에 `<보기>`·`<카드>`·`<인물 카드>`·`<장면>`·`<다음 테이크>`를 쓴다. 서버가 걷어 상태 `purpose_loop` 에 두고, 저장·스트리밍
 코치 말에서는 뗀다. 소리 없는 영상이면 이 칸의 따옴표 대사도 근거 검사를 받는다. `<보기>`는 `</보기>` 없이 다른 칸이 이어져도
 그 칸의 첫 `<`에서 끊고, 버튼 글자의 이모지·기호는 지운다(문장 부호는 남긴다, SOMA-1050). 프롬프트: `coaching/direct-video/purpose/`.
-

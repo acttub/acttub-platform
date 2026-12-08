@@ -170,8 +170,8 @@ export default function HomeScreen() {
   const [onboardingJustFinished, setOnboardingJustFinished] = useState(false);
   const startTarget = useSpotlightTarget(TARGET.homeStart);
   // 첫 사용자 홈에서 고른 카드 — 고르기 전엔 아래 버튼이 「하나를 골라 주세요」로 막혀 있다.
-  // 첫 항목(코칭)을 미리 골라 둔다(UX 가이드 5절 — 첫 사용자 홈 포함, 10/23). 다른 것을 누르면 바뀌고 「다음」으로 넘어간다.
-  const [firstPick, setFirstPick] = useState<FirstPick | null>('coaching');
+  // 미리 고르지 않는다(SOMA-1218). 기본값 코칭으로 영상 없이 넘어갔다가 업로드에서 막히는 사람이 많았다(12/4 PostHog 7일 24명).
+  const [firstPick, setFirstPick] = useState<FirstPick | null>(null);
   const tabBarSpace = useTabBarSpace();
   const firstName = profile.me?.profile?.name?.trim() ?? '';
   // 졸업 표시(SOMA-827)는 계정별이라 내 계정을 알고 나서 읽는다. 앱을 막 켰을 때 계정보다 먼저 읽으면 「아니」로 굳었다.

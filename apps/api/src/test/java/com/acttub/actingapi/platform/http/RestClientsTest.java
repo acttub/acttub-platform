@@ -17,8 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import com.sun.net.httpserver.HttpServer;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
+import com.acttub.actingapi.support.ProductionClasses;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,7 +111,6 @@ class RestClientsTest {
         noClasses().that().doNotHaveFullyQualifiedName(RestClients.class.getName())
                 .should().callMethodWhere(target(owner(type(RestClient.class))).and(target(nameMatching("builder|create"))))
                 .because("RestClient.builder()·create() 는 Jackson 3 기본값으로 JSON 을 써서 다른 JSON 경로와 규칙이 갈린다")
-                .check(new ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                        .importPackages("com.acttub.actingapi"));
+                .check(ProductionClasses.get());
     }
 }

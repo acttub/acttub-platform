@@ -4,8 +4,9 @@ import { AppState, Text } from 'react-native';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { setAnalyticsUserId } from '@/lib/analytics';
+import { logEvent, setAnalyticsUserId } from '@/lib/analytics';
 import { consentGate } from '@/lib/consent-gate';
+import type { LoginProvider } from '@/lib/login-flow';
 import { flushPracticeFeedback } from '@/lib/exit-review';
 import { lastProviderStore } from '@/lib/last-provider';
 import { flushLibraryUploads } from '@/lib/library/library-runner';
@@ -98,7 +99,7 @@ jest.mock('@/lib/provider-sdk', () => ({
   disconnectProviders: jest.fn(async () => undefined),
 }));
 jest.mock('@/lib/signup-attribution-runtime', () => ({ identifySignupAttributionAccount: jest.fn() }));
-jest.mock('@/lib/analytics', () => ({ setAnalyticsUserId: jest.fn(async () => undefined) }));
+jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn(), setAnalyticsUserId: jest.fn(async () => undefined) }));
 jest.mock('@/lib/profile', () => ({
   saveUserName: jest.fn(async () => undefined),
   setProviderNameHint: jest.fn(),
@@ -283,6 +284,7 @@ test('토큰 저장이 다른 로그인에 밀리면 로그인 상태로 바꾸�
 
   seen('status:signedOut');
   expect(lastProviderStore.remember).not.toHaveBeenCalled();
+  expect(logEvent).toHaveBeenCalledWith('login_result', { provider: 'kakao', result: 'superseded', new_identity: false });
 });
 
 test('제공자 로그인을 취소하면 서버에 보내지 않는다', async () => {
@@ -341,6 +343,8 @@ describe('처음 온 신원의 가입', () => {
     await startSignup();
     seen('signup:apple/terms,mkt');
     seen('status:signedOut');
+    expect(logEvent).toHaveBeenCalledTimes(1);
+    expect(logEvent).toHaveBeenCalledWith('login_result', { provider: 'apple', result: 'success', new_identity: true });
     expect(apiMock.login).toHaveBeenCalledWith({ provider: 'apple', id_token: 'id', authorization_code: 'code' });
 
     apiMock.signup.mockResolvedValue({ access_token: 'a2', refresh_token: 'r2', user: USER });
@@ -351,6 +355,8 @@ describe('처음 온 신원의 가입', () => {
     await flush();
 
     expect(created).toBe(true);
+    expect(logEvent).toHaveBeenCalledTimes(2);
+    expect(logEvent).toHaveBeenLastCalledWith('signup_complete', { provider: 'apple' });
     expect(apiMock.signup).toHaveBeenCalledWith('signup-token', [
       { document_id: 'terms', action: 'granted' },
       { document_id: 'mkt', action: 'declined' },
@@ -379,6 +385,7 @@ describe('처음 온 신원의 가입', () => {
 
     expect(created).toBe(false);
     expect(apiMock.signup).not.toHaveBeenCalled();
+    expect(logEvent).toHaveBeenLastCalledWith('signup_failed', { provider: 'apple', error_code: 'invalid_signup_token' });
     expect(setProviderNameHint).toHaveBeenLastCalledWith(null);
     seen('signup:-');
     seen('notice:-');
@@ -418,6 +425,25 @@ describe('처음 온 신원의 가입', () => {
 
     await expect(act(() => auth.submitSignup(new Map([['terms', 'granted']])))).rejects.toThrow('server down');
     seen('signup:apple/terms,mkt');
+  });
+
+  test.each([
+    [401, 'invalid_signup_token'],
+    [409, 'account_exists_with_different_provider'],
+    [409, 'consent_document_outdated'],
+    [404, 'consent_document_not_found'],
+    [422, 'consent_decisions_incomplete'],
+    [0, 'network_error'],
+  ])('가입 실패 %s/%s는 코드만 한 번 기록하고 완료를 기록하지 않는다', async (status: number, code: string) => {
+    await startSignup();
+    apiMock.signup.mockRejectedValue(new ApiError(status, 'private response with token', code));
+    await act(async () => {
+      await auth.submitSignup(new Map([['terms', 'granted']])).catch(() => undefined);
+    });
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider: 'apple', result: 'success', new_identity: true }],
+      ['signup_failed', { provider: 'apple', error_code: code }],
+    ]);
   });
 
   test('동의 화면에서 나가면 가입 정보를 버리고 받은 안내를 남긴다', async () => {
@@ -862,4 +888,67 @@ test('화면이 내려간 뒤 끝난 토큰 읽기는 상태를 바꾸지 않는
 test('AuthProvider 밖에서 useAuth를 부르면 알려 준다', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   await expect(render(<Probe />)).rejects.toThrow('useAuth must be used within AuthProvider');
+});
+
+describe('로그인 결과 계측', () => {
+  test.each(['google', 'apple', 'kakao', 'naver'] as const)('%s 성공은 신원·토큰 없이 한 번 기록한다', async (provider: LoginProvider) => {
+    (providerAdapter as jest.Mock).mockReturnValue({
+      signIn: async () => ({
+        provider,
+        idToken: 'private-token',
+        displayName: 'private-name',
+        authorizationCode: 'private-code',
+        codeVerifier: 'private-verifier',
+        redirectUri: 'https://example.com/callback',
+      }),
+    });
+    apiMock.login.mockResolvedValue({ result: 'signed_in', access_token: 'a', refresh_token: 'r', user: USER });
+    await show();
+    await act(() => auth.signInWith(provider));
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider, result: 'success', new_identity: false }],
+    ]);
+  });
+
+  test.each(['google', 'apple', 'kakao', 'naver'] as const)('%s 취소는 실패와 구분한다', async (provider: LoginProvider) => {
+    (providerAdapter as jest.Mock).mockReturnValue({ signIn: async () => null });
+    await show();
+    await act(() => auth.signInWith(provider));
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider, result: 'cancel' }],
+    ]);
+    expect(apiMock.login).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [new ApiError(409, 'private email', 'account_exists_with_different_provider'), 'account_exists_with_different_provider'],
+    [new ApiError(401, 'private token', 'invalid_provider_token'), 'invalid_provider_token'],
+    [new ApiError(500, 'private body'), 'http_500'],
+    [new ApiError(0, 'private url', 'network_error'), 'network_error'],
+    [new ApiError(0, 'private timeout', 'timeout'), 'timeout'],
+  ])('서버 로그인 실패는 알려진 코드나 HTTP 상태만 기록한다', async (error: ApiError, code: string) => {
+    (providerAdapter as jest.Mock).mockReturnValue({ signIn: async () => ({ provider: 'google', idToken: 'id' }) });
+    apiMock.login.mockRejectedValue(error);
+    await show();
+    await act(async () => { await auth.signInWith('google').catch(() => undefined); });
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider: 'google', result: 'failure', error_code: code }],
+    ]);
+  });
+
+  test.each([
+    ['NETWORK_ERROR', 'NETWORK_ERROR'],
+    ['private_token_123', 'unknown_error'],
+    ['person@example.com', 'unknown_error'],
+    [undefined, 'unknown_error'],
+  ])('SDK 실패의 미등록 코드·메시지는 보내지 않는다: %s', async (code: string | undefined, expected: string) => {
+    const error = Object.assign(new Error('private message'), { code });
+    (providerAdapter as jest.Mock).mockReturnValue({ signIn: async () => { throw error; } });
+    await show();
+    await expect(act(() => auth.signInWith('google'))).rejects.toThrow(error);
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider: 'google', result: 'failure', error_code: expected }],
+    ]);
+    expect(apiMock.login).not.toHaveBeenCalled();
+  });
 });

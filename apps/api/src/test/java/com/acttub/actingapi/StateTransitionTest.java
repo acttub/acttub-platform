@@ -16,10 +16,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import com.acttub.actingapi.feature.auth.domain.UserStatusTransition;
-import com.acttub.actingapi.feature.billing.domain.CheckoutStatusTransition;
-import com.acttub.actingapi.feature.billing.domain.SubscriptionStatusTransition;
-import com.acttub.actingapi.feature.practice.domain.PracticeStageTransition;
+import com.acttub.actingapi.support.MainSources;
+import com.acttub.actingapi.account.auth.domain.UserStatusTransition;
+import com.acttub.actingapi.billing.billing.domain.CheckoutStatusTransition;
+import com.acttub.actingapi.billing.billing.domain.SubscriptionStatusTransition;
+import com.acttub.actingapi.coaching.practice.domain.PracticeStageTransition;
 import com.acttub.actingapi.platform.ledger.AiJobStatusTransition;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,7 +39,6 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 class StateTransitionTest {
 
-    private static final Path JAVA_ROOT = Path.of("src/main/java/com/acttub/actingapi");
 
     /** 표의 한 줄. {@code from} 은 SQL 이 조건으로 걸 때만 견준다. {@code reason} 이 없으면 사유를 적지 않거나 비운다. */
     record Allowed(String name, String from, String to, String reason) {
@@ -75,28 +75,28 @@ class StateTransitionTest {
         return Stream.of(
                 new StateColumn(
                         "practices", "PracticeEntity", "stage", List.of("close_reason", "closeReason"), Map.of(),
-                        "feature/practice/adapter/db/PostgresPracticeStageTransitions.java", List.of(),
+                        "coaching/practice/adapter/db/PostgresPracticeStageTransitions.java", List.of(),
                         Arrays.stream(PracticeStageTransition.values())
                                 .map(transition -> new Allowed(
                                         transition.name(), transition.from(), transition.to(), transition.closeReason()))
                                 .toList()),
                 new StateColumn(
                         "ai_jobs", "AiJobEntity", "status", List.of(), Map.of(),
-                        "platform/operation/PostgresAiJobLedger.java", List.of(),
+                        "operation/PostgresAiJobLedger.java", List.of(),
                         Arrays.stream(AiJobStatusTransition.values())
                                 .map(transition -> new Allowed(transition.name(), transition.from(), transition.to(), null))
                                 .toList()),
                 new StateColumn(
                         "users", "UserEntity", "status", List.of(), Map.of("deactivated", List.of("deactivated")),
-                        "feature/auth/adapter/db/PostgresAccountDeactivation.java", List.of(),
+                        "account/auth/adapter/db/PostgresAccountDeactivation.java", List.of(),
                         Arrays.stream(UserStatusTransition.values())
                                 .map(transition -> new Allowed(transition.name(), transition.from(), transition.to(), null))
                                 .toList()),
                 new StateColumn(
                         "billing_subscriptions", "BillingSubscriptionEntity", "status", List.of(), Map.of(),
-                        "feature/billing/adapter/db/PostgresBillingStatusTransitions.java",
+                        "billing/billing/adapter/db/PostgresBillingStatusTransitions.java",
                         // 스토어 구독의 upsert. 활성 계정인지 보려고 users 를 함께 읽는 한 문장이라 그 조회가 있는 저장소에 남는다.
-                        List.of("feature/billing/adapter/db/PostgresBillingRepository.java"),
+                        List.of("billing/billing/adapter/db/PostgresBillingRepository.java"),
                         Arrays.stream(SubscriptionStatusTransition.values())
                                 .map(transition -> new Allowed(transition.name(), transition.from(), transition.to(), null))
                                 .toList()),
@@ -104,7 +104,7 @@ class StateTransitionTest {
                         "billing_checkouts", "BillingCheckoutEntity", "status", List.of(),
                         // 콜백의 결과를 적는 닫기 한 문장(finishCheckout).
                         Map.of("status", List.of("done", "failed", "unknown", "canceled")),
-                        "feature/billing/adapter/db/PostgresBillingStatusTransitions.java", List.of(),
+                        "billing/billing/adapter/db/PostgresBillingStatusTransitions.java", List.of(),
                         Arrays.stream(CheckoutStatusTransition.values())
                                 .map(transition -> new Allowed(transition.name(), transition.from(), transition.to(), null))
                                 .toList()));
@@ -159,9 +159,9 @@ class StateTransitionTest {
         Pattern reason = state.reasonColumns().isEmpty() ? null : Pattern.compile("(?:^|[ ,])(?:\\w+\\.)?(?:"
                 + String.join("|", state.reasonColumns()).toLowerCase(Locale.ROOT) + ") ?= ?(?:'(\\w+)'|null)");
         List<Found> found = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(JAVA_ROOT)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".java")).sorted().toList()) {
-                for (String literal : TableOwnerTest.literals(Files.readString(file))) {
+        try {
+            for (Map.Entry<String, Path> source : MainSources.appFiles().entrySet()) {
+                for (String literal : TableOwnerTest.literals(Files.readString(source.getValue()))) {
                     String sql = literal.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
                     Matcher synced = upsert.matcher(sql);
                     boolean sync = synced.find();
@@ -173,7 +173,7 @@ class StateTransitionTest {
                     if (!to.find()) {
                         continue;
                     }
-                    String path = JAVA_ROOT.relativize(file).toString();
+                    String path = source.getKey();
                     if (sync) {
                         found.add(new Found(path, null, ANY, null, sql));
                         continue;

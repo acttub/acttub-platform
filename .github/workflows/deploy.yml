@@ -430,9 +430,11 @@ jobs:
     steps:
       - name: Slack 통지
         env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
-          # guard가 실패하면 output이 비므로 표시용 기본값을 둡니다.
-          ENVIRONMENT: ${{ needs.guard.outputs.environment || 'dev' }}
+          # 운영은 #운영-배포, dev(실패만)는 #개발-점검으로 보냅니다. 웹훅은 아래 셸에서 ENVIRONMENT로 고릅니다.
+          WEBHOOK_PROD: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
+          WEBHOOK_DEV: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
+          # guard가 실패하면 output이 비므로 concurrency와 같은 규칙으로 정합니다. 운영 실패가 dev 채널로 가지 않게 합니다.
+          ENVIRONMENT: ${{ needs.guard.outputs.environment || inputs.environment || (github.ref_name == 'main' && 'prod' || 'dev') }}
           GUARD: ${{ needs.guard.result }}
           BUILD_API: ${{ needs.build_api.result }}
           BUILD_WEB: ${{ needs.build_web.result }}
@@ -443,9 +445,14 @@ jobs:
         run: |
           set -euo pipefail
 
+          if [ "$ENVIRONMENT" = "prod" ]; then
+            webhook="$WEBHOOK_PROD"; secret=SLACK_WEBHOOK_DEPLOY
+          else
+            webhook="$WEBHOOK_DEV"; secret=SLACK_WEBHOOK_DEV_CHECK
+          fi
           # 시크릿이 없는 포크·초기 상태에서도 워크플로가 깨지지 않게 조용히 넘어갑니다.
-          if [ -z "${WEBHOOK}" ]; then
-            echo "SLACK_WEBHOOK_DEPLOY 미설정 — 통지를 건너뜁니다."
+          if [ -z "$webhook" ]; then
+            echo "$secret 미설정 — 통지를 건너뜁니다."
             exit 0
           fi
 
@@ -480,4 +487,4 @@ jobs:
           # 브랜치명·커밋에 따옴표가 섞여도 깨지지 않도록 payload 는 jq 로 만듭니다.
           jq -n --arg t "$text" --arg c "$color" \
             '{attachments:[{color:$c, text:$t, mrkdwn_in:["text"]}]}' \
-            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
+            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$webhook"
