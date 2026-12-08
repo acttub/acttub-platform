@@ -9,54 +9,33 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { upcomingNotices, type AdmissionsResponse } from '@/lib/admissions';
 import { api } from '@/lib/api';
-import { kstDate, urgentAuditions, type AuditionPostingList } from '@/lib/auditions';
+import { kstDate } from '@/lib/auditions';
 import { useAuth } from '@/lib/auth';
 import { homeDeadlineSections } from '@/lib/home-sections';
 import { isKorean, translate as t } from '@/lib/i18n';
-import { afterHomeReady } from '@/lib/launch-splash';
 
 type DeadlineBlock = {
-  key: 'admissions' | 'auditions';
+  key: 'admissions';
   title: string;
   a11y: string;
-  route: '/admissions' | '/auditions';
+  route: '/admissions';
   rows: { id: string; days: number; title: string; sub: string }[];
 };
 
 /**
- * 「오디션·입시」 입구(SOMA-1121 — 예전 홈의 마감 임박 구역, pen P1.1·P1.3). 커뮤니티 탭 맨 위에 둔다.
- * 입시생(만 19세 이하)은 입시만, 만 20세 이상 입시생은 둘 다, 나머지는 오디션만 본다(homeDeadlineSections, SOMA-654).
- * 구역마다 가까운 마감 몇 줄과 「전체 보기」 → 오디션 모아보기·입시 일정. 공고가 없거나 못 받으면 구역째 그리지 않는다.
+ * 연기 입시 입구(SOMA-1121 — 예전 홈의 마감 임박 구역, pen P1.1·P1.3). 커뮤니티 탭 맨 위에 둔다.
+ * 입시생에게 가까운 마감 세 줄과 「전체 보기」 → 입시 일정을 보인다(homeDeadlineSections, SOMA-654).
+ * 오디션 공고는 12/2 결정대로 받거나 그리지 않는다. 입시 공고가 없거나 못 받으면 구역째 그리지 않는다.
  * 한국어를 안 쓰는 사람에겐 보여 줄 공고가 없으니 받아 오지도 않는다(SOMA-544). 처음 보일 때 살짝 떠오른다(동작 줄이기면 없이).
  */
 export function DeadlinePreview() {
   const router = useRouter();
   const { profile } = useAuth();
   const reduceMotion = useReducedMotion();
-  const [auditions, setAuditions] = useState<AuditionPostingList | null>(null);
   const [admissions, setAdmissions] = useState<AdmissionsResponse | null>(null);
   const sections = homeDeadlineSections(profile.me?.profile, kstDate());
   const korean = isKorean();
-  // 오디션 공고는 뺐다(12/2 사용자 「커뮤니티에 오디션 마감 임박 제거하고 오디션은 제거해」). 입시생의 연기 입시 구역만 남는다.
-  const wantsAuditions = false && korean && sections.auditions;
   const wantsAdmissions = korean && sections.admissions;
-
-  // 오디션 공고는 하루 두 번 바뀐다 — 탭을 만들 때 한 번만 읽고, 앱을 켤 때 필요한 기록을 다 받은 뒤에 부른다(lib/launch-splash).
-  useEffect(() => {
-    if (!wantsAuditions) return;
-    let cancelled = false;
-    afterHomeReady()
-      .then(() => (cancelled ? null : api.auditions()))
-      .then((data) => {
-        if (data !== null && !cancelled) setAuditions(data);
-      })
-      .catch(() => {
-        if (!cancelled) setAuditions(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [wantsAuditions]);
 
   // 연기 입시 일정 — 입시생일 때만 읽는다(SOMA-654). 실패하면 구역만 빠진다.
   useEffect(() => {
@@ -76,11 +55,9 @@ export function DeadlinePreview() {
   }, [wantsAdmissions]);
 
   const today = kstDate();
-  // 한 구역만 보이면 세 줄, 둘 다면 두 줄씩.
-  const perBlock = wantsAuditions && wantsAdmissions ? 2 : 3;
   const blocks: DeadlineBlock[] = [];
   if (wantsAdmissions && admissions) {
-    const rows = upcomingNotices(admissions, today, perBlock).map(({ university, notice, remaining }) => ({
+    const rows = upcomingNotices(admissions, today, 3).map(({ university, notice, remaining }) => ({
       id: notice.id,
       days: remaining.days,
       title: university.name,
@@ -89,15 +66,6 @@ export function DeadlinePreview() {
         .join(' · '),
     }));
     if (rows.length > 0) blocks.push({ key: 'admissions', title: t('home.admissionsTitle'), a11y: t('home.admissionsA11y'), route: '/admissions', rows });
-  }
-  if (wantsAuditions && auditions) {
-    const rows = urgentAuditions(auditions.items, today, perBlock).map(({ posting, days }) => ({
-      id: posting.id,
-      days,
-      title: posting.title,
-      sub: posting.source_name,
-    }));
-    if (rows.length > 0) blocks.push({ key: 'auditions', title: t('home.auditionsTitle'), a11y: t('home.auditionsA11y'), route: '/auditions', rows });
   }
   if (blocks.length === 0) return null;
 
