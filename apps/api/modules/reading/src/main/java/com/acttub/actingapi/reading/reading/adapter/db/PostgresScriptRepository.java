@@ -154,6 +154,7 @@ class PostgresScriptRepository implements ScriptRepository {
                 scriptId,
                 row.getTitle(),
                 row.getSource().dbValue(),
+                row.getVoiceTone(),
                 characters(scriptId),
                 lines,
                 ReadingLayout.of(lines.stream()
@@ -189,7 +190,7 @@ class PostgresScriptRepository implements ScriptRepository {
     }
 
     @Override
-    public UpdateOutcome update(UUID userId, UUID scriptId, String title, List<CharacterPatch> characters) {
+    public UpdateOutcome update(UUID userId, UUID scriptId, String title, List<CharacterPatch> characters, String voiceTone) {
         return transaction.execute(status -> {
             lockActive(userId);
             if (scriptRows.lockOwned(scriptId, userId).isEmpty()) {
@@ -215,6 +216,9 @@ class PostgresScriptRepository implements ScriptRepository {
             entityManager.createNativeQuery("SET CONSTRAINTS uq_script_characters_script_name DEFERRED").executeUpdate();
             for (CharacterPatch patch : characters) {
                 characterRows.patch(patch.id(), scriptId, patch.name(), patch.voicePresetSet(), patch.voicePreset());
+            }
+            if (voiceTone != null) {
+                scriptRows.retone(scriptId, voiceTone);
             }
             scriptRows.retitle(scriptId, title);
             return UpdateOutcome.UPDATED;

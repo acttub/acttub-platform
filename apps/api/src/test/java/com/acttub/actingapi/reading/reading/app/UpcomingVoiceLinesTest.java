@@ -48,7 +48,12 @@ class UpcomingVoiceLinesTest {
         var next = UpcomingVoiceLines.pick(characters, lines, List.of(me), null, null, "하나", "M1", 3);
 
         // 내 줄·지문·나를 포함한 묶음 배역 줄은 앱도 읽지 않는다.
-        assertThat(next).containsExactly(new Line("둘", "M1"), new Line("셋", "F1"), new Line("넷", "M1"));
+        // 줄 id 도 함께 실어 말투 태그를 그 줄로 찾는다(SOMA-1231).
+        assertThat(next).containsExactly(at(3, "둘", "M1"), at(4, "셋", "F1"), at(6, "넷", "M1"));
+    }
+
+    private Line at(int index, String text, String preset) {
+        return new Line(text, preset, lines.get(index).id());
     }
 
     @Test
@@ -62,7 +67,7 @@ class UpcomingVoiceLinesTest {
 
         var all = UpcomingVoiceLines.allOf(characters, lines, List.of(me), start.id(), end.id());
 
-        assertThat(all).containsExactly(new Line("둘", "F1"), new Line("셋", "M1"));
+        assertThat(all).containsExactly(at(2, "둘", "F1"), at(4, "셋", "M1"));
     }
 
     @Test
@@ -88,7 +93,7 @@ class UpcomingVoiceLinesTest {
         LineView end = line("dialogue", jiho, "둘", null);
         line("dialogue", jiho, "범위 밖", null);
         var next = UpcomingVoiceLines.pick(characters, lines, List.of(me), lines.get(0).id(), end.id(), "하나", "M1", 3);
-        assertThat(next).containsExactly(new Line("둘", "M1"));
+        assertThat(next).containsExactly(at(1, "둘", "M1"));
     }
 
     @Test
@@ -105,7 +110,7 @@ class UpcomingVoiceLinesTest {
         line("dialogue", jiho, "(웃으며) \"정말?\"", null);
         line("dialogue", jiho, "그래 (작게)", null);
         var next = UpcomingVoiceLines.pick(characters, lines, List.of(me), null, null, "정말?", "M1", 3);
-        assertThat(next).containsExactly(new Line("그래", "M1"));
+        assertThat(next).containsExactly(at(1, "그래", "M1"));
     }
 
     @Test
@@ -114,7 +119,7 @@ class UpcomingVoiceLinesTest {
         line("dialogue", jiho, "Hello 반가워", "\u27E6en\u27E7Hello \u27E6ko\u27E7반가워");
         line("dialogue", jiho, "둘", null);
         var next = UpcomingVoiceLines.pick(characters, lines, List.of(me), null, null, "하나", "M1", 3);
-        assertThat(next).containsExactly(new Line("둘", "M1"));
+        assertThat(next).containsExactly(at(2, "둘", "M1"));
     }
 
     // ── SOMA-1000: 요청한 줄이 지금 읽는 줄에서 상대 대사 몇 줄 앞인지 ──

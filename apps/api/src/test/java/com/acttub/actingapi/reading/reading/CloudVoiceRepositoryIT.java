@@ -95,17 +95,16 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("findCache·allCached: 저장된 해시면 객체 키와 함께 낸다. allCached 는 모두 있을 때만 true 이고 빈 목록은 false, 겹친 해시는 하나로 센다")
+    @DisplayName("findCache·cachedAmong: 저장된 해시면 객체 키와 함께 낸다. cachedAmong 은 저장된 것만 하나씩 내고 빈 목록은 빈 집합이다")
     void cacheLookups() {
         voices.recordSuccess(owner, DAY, entry("a"), "model", "Kore", 10, now);
         voices.recordSuccess(owner, DAY, entry("b"), "model", "Kore", 10, now);
 
         assertThat(voices.findCache(hash("a"))).isEqualTo(new CacheEntry(hash("a"), "reading-voice/" + hash("a") + ".wav"));
         assertThat(voices.findCache(hash("z"))).isNull();
-        assertThat(voices.allCached(List.of())).isFalse();
-        assertThat(voices.allCached(List.of(hash("a"), hash("b")))).isTrue();
-        assertThat(voices.allCached(List.of(hash("a"), hash("a"), hash("b")))).isTrue();
-        assertThat(voices.allCached(List.of(hash("a"), hash("z")))).isFalse();
+        assertThat(voices.cachedAmong(List.of())).isEmpty();
+        assertThat(voices.cachedAmong(List.of(hash("a"), hash("a"), hash("b")))).containsExactlyInAnyOrder(hash("a"), hash("b"));
+        assertThat(voices.cachedAmong(List.of(hash("a"), hash("z")))).containsExactly(hash("a"));
     }
 
     @Test
@@ -202,7 +201,7 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
         assertThat(statementsOf(() -> voices.firstReadingSession(owner, UUID.randomUUID()))).containsExactly("select (표 없음)");
         assertThat(statementsOf(() -> voices.firstReadingScript(owner, script))).containsExactly("select (표 없음)");
         assertThat(statementsOf(() -> voices.findCache(hash("a")))).containsExactly(cache);
-        assertThat(statementsOf(() -> voices.allCached(List.of(hash("a"))))).containsExactly("count reading_voice_cache");
+        assertThat(statementsOf(() -> voices.cachedAmong(List.of(hash("a"))))).containsExactly(cache);
         assertThat(statementsOf(() -> voices.recordSuccess(owner, DAY, entry("a"), "model", "Kore", 10, now)))
                 .containsExactly(record);
         assertThat(statementsOf(() -> voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", 10, now, 9)))

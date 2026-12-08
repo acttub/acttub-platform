@@ -695,6 +695,11 @@ COLUMN reading_voice_cache.created_at ord=5 type=timestamptz len=- null=NO defau
 COLUMN reading_voice_cache.hash ord=1 type=text len=- null=NO default=-
 COLUMN reading_voice_cache.model ord=2 type=text len=- null=NO default=-
 COLUMN reading_voice_cache.voice ord=3 type=text len=- null=NO default=-
+COLUMN reading_voice_tags.created_at ord=5 type=timestamptz len=- null=NO default=-
+COLUMN reading_voice_tags.line_id ord=1 type=uuid len=- null=NO default=-
+COLUMN reading_voice_tags.model ord=4 type=text len=- null=NO default=-
+COLUMN reading_voice_tags.tag ord=3 type=text len=- null=NO default=-
+COLUMN reading_voice_tags.text_hash ord=2 type=bpchar len=64 null=NO default=-
 COLUMN reading_voice_usage.day ord=2 type=date len=- null=NO default=-
 COLUMN reading_voice_usage.lines ord=3 type=int4 len=- null=NO default=-
 COLUMN reading_voice_usage.user_id ord=1 type=uuid len=- null=NO default=-
@@ -778,6 +783,7 @@ COLUMN scripts.source ord=5 type=text len=- null=NO default=-
 COLUMN scripts.title ord=3 type=text len=- null=NO default=-
 COLUMN scripts.updated_at ord=9 type=timestamptz len=- null=NO default=now()
 COLUMN scripts.user_id ord=2 type=uuid len=- null=NO default=-
+COLUMN scripts.voice_tone ord=11 type=text len=- null=NO default='neutral'::text
 COLUMN summaries.created_at ord=6 type=timestamptz len=- null=NO default=now()
 COLUMN summaries.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN summaries.model ord=3 type=text len=- null=NO default=-
@@ -1783,6 +1789,14 @@ CONSTRAINT reading_voice_cache reading_voice_cache_hash_not_null NOT NULL hash
 CONSTRAINT reading_voice_cache reading_voice_cache_model_not_null NOT NULL model
 CONSTRAINT reading_voice_cache reading_voice_cache_pkey PRIMARY KEY (hash)
 CONSTRAINT reading_voice_cache reading_voice_cache_voice_not_null NOT NULL voice
+CONSTRAINT reading_voice_tags reading_voice_tags_created_at_not_null NOT NULL created_at
+CONSTRAINT reading_voice_tags reading_voice_tags_line_id_fkey FOREIGN KEY (line_id) REFERENCES script_lines(id) ON DELETE CASCADE
+CONSTRAINT reading_voice_tags reading_voice_tags_line_id_not_null NOT NULL line_id
+CONSTRAINT reading_voice_tags reading_voice_tags_model_not_null NOT NULL model
+CONSTRAINT reading_voice_tags reading_voice_tags_pkey PRIMARY KEY (line_id)
+CONSTRAINT reading_voice_tags reading_voice_tags_tag_check CHECK (((char_length(tag) >= 1) AND (char_length(tag) <= 80)))
+CONSTRAINT reading_voice_tags reading_voice_tags_tag_not_null NOT NULL tag
+CONSTRAINT reading_voice_tags reading_voice_tags_text_hash_not_null NOT NULL text_hash
 CONSTRAINT reading_voice_usage reading_voice_usage_day_not_null NOT NULL day
 CONSTRAINT reading_voice_usage reading_voice_usage_lines_check CHECK ((lines >= 0))
 CONSTRAINT reading_voice_usage reading_voice_usage_lines_not_null NOT NULL lines
@@ -1872,6 +1886,7 @@ CONSTRAINT script_uploads script_uploads_user_id_fkey FOREIGN KEY (user_id) REFE
 CONSTRAINT script_uploads script_uploads_user_id_not_null NOT NULL user_id
 CONSTRAINT script_uploads uq_script_uploads_object_key UNIQUE (object_key)
 CONSTRAINT scripts ck_scripts_source CHECK ((source = ANY (ARRAY['file'::text, 'paste'::text, 'typed'::text, 'sample'::text])))
+CONSTRAINT scripts ck_scripts_voice_tone CHECK ((voice_tone = ANY (ARRAY['neutral'::text, 'scene'::text])))
 CONSTRAINT scripts scripts_created_at_not_null NOT NULL created_at
 CONSTRAINT scripts scripts_id_not_null NOT NULL id
 CONSTRAINT scripts scripts_pkey PRIMARY KEY (id)
@@ -1882,6 +1897,7 @@ CONSTRAINT scripts scripts_title_not_null NOT NULL title
 CONSTRAINT scripts scripts_updated_at_not_null NOT NULL updated_at
 CONSTRAINT scripts scripts_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT scripts scripts_user_id_not_null NOT NULL user_id
+CONSTRAINT scripts scripts_voice_tone_not_null NOT NULL voice_tone
 CONSTRAINT scripts uq_scripts_user_request UNIQUE (user_id, request_id)
 CONSTRAINT summaries summaries_created_at_not_null NOT NULL created_at
 CONSTRAINT summaries summaries_id_not_null NOT NULL id
@@ -2211,6 +2227,7 @@ INDEX CREATE UNIQUE INDEX reading_recordings_pkey ON public.reading_recordings U
 INDEX CREATE UNIQUE INDEX reading_session_ratings_pkey ON public.reading_session_ratings USING btree (id)
 INDEX CREATE UNIQUE INDEX reading_sessions_pkey ON public.reading_sessions USING btree (id)
 INDEX CREATE UNIQUE INDEX reading_voice_cache_pkey ON public.reading_voice_cache USING btree (hash)
+INDEX CREATE UNIQUE INDEX reading_voice_tags_pkey ON public.reading_voice_tags USING btree (line_id)
 INDEX CREATE UNIQUE INDEX reading_voice_usage_pkey ON public.reading_voice_usage USING btree (user_id, day)
 INDEX CREATE UNIQUE INDEX refresh_tokens_pkey ON public.refresh_tokens USING btree (id)
 INDEX CREATE UNIQUE INDEX refresh_tokens_token_hash_key ON public.refresh_tokens USING btree (token_hash)
@@ -2381,6 +2398,7 @@ TABLE reading_recordings
 TABLE reading_session_ratings
 TABLE reading_sessions
 TABLE reading_voice_cache
+TABLE reading_voice_tags
 TABLE reading_voice_usage
 TABLE refresh_tokens
 TABLE script_characters

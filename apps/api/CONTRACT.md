@@ -1093,7 +1093,16 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - Pro 성공 차감은 계정별 advisory transaction lock 안에서 월 합계를 재검사한다. 외부 합성·업로드는 트랜잭션 밖이다.
 - 캐시 키는 `sha256(model + "\n" + geminiVoice + "\n" + text)` 이고 객체 키는 `reading-voice/{hash}.wav` 다. 캐시 적중은
   합성과 사용량 증가 없이 성공하고, 새 합성 성공만 일 사용량을 1 올린다(`PostgresCloudVoiceRepository`).
-- 모델 호출에는 대사 원문 하나와 고른 prebuilt voice만 싣는다(`CloudVoiceService`).
+  말투 태그가 붙은 줄(SOMA-1231)의 키는 같은 문자열 끝에 형식 표지와 `tone:<말투>`·`tag:<태그>` 를 더한 것이라 옛 키와 겹치지 않는다
+  (`CloudVoiceService.hash(model, voice, text, direction)`). 길이 안전장치의 다시 만들기·태그 없이 만들기도 요청한 키로 저장하고 한 번만 센다.
+- 모델 호출에는 `[태그] 대사` 한 줄과 고른 prebuilt voice만 싣는다(`CloudVoiceService`, 태그 규칙은 `VoiceDirection`). 요청에
+  `line_id` 가 없거나 내 줄이 아니면 태그 없이 대사 원문 하나다. 「장면에 맞게」 대본의 태그는 `SceneVoiceDirections` 가 지문·앞뒤 줄을
+  텍스트 모델(`OpenAiTextGenerators.scriptSplit()`)에 보내 만들고, 대본마다 진행 중인 묻기는 서버 안에서 하나다.
+- `SynthesizeRequest.line_id` 는 선택 문자열이다. 모르는 형식은 없는 것으로 본다. 옛 서버는 모르는 키를 거절하므로 서버를 먼저 배포한다.
+- V112 는 `scripts.voice_tone`(text NOT NULL DEFAULT `'neutral'`, CHECK neutral·scene)과 `reading_voice_tags(line_id PK → script_lines
+  ON DELETE CASCADE, text_hash, tag, model, created_at)` 를 더한다. 태그는 줄을 지우면 함께 지워지고 사용자와 직접 연결하지 않는다.
+  저장은 `ReadingVoiceTagJpaRepository#upsert` 의 HQL `on conflict (lineId) do update` 를 줄마다 따로 부른다. 모델을 기다리는 사이
+  지워진 줄은 외래 키 위반이라 그 줄만 건너뛴다(`PostgresVoiceTagRepository#save`).
 - V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 는 사용자와 연결하지 않는다.
   `reading_voice_usage(user_id, day, lines, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresReadingAccountErasure`).
 

@@ -98,6 +98,14 @@ public class ScriptService {
      * {@code invalid_characters} 다. 배역 id 와 줄의 연결, 목소리, 지문은 그대로다.
      */
     public ScriptView update(UUID userId, UUID scriptId, String title, List<CharacterPatch> characters) {
+        return update(userId, scriptId, title, characters, null);
+    }
+
+    /**
+     * @param voiceTone 고품질 목소리의 상대역 말투 {@code neutral}·{@code scene}(SOMA-1231). {@code null} 이면 그대로 둔다. 값 목록은
+     *        요청 계층이 이미 걸렀다
+     */
+    public ScriptView update(UUID userId, UUID scriptId, String title, List<CharacterPatch> characters, String voiceTone) {
         InputCharset.requireNoStacking(title);
         characters.forEach(patch -> InputCharset.requireNoStacking(patch.name()));
         List<CharacterPatch> normalized = new ArrayList<>();
@@ -112,7 +120,7 @@ public class ScriptService {
             normalized.add(new CharacterPatch(patch.id(), name, patch.voicePresetSet(), patch.voicePreset()));
         }
         UpdateOutcome outcome = activeOnly(() -> scripts.update(
-                userId, scriptId, title == null ? null : title.strip(), normalized));
+                userId, scriptId, title == null ? null : title.strip(), normalized, voiceTone));
         if (outcome == null) {
             throw notFound();
         }

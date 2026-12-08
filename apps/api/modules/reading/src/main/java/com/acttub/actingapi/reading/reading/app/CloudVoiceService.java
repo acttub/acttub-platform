@@ -19,10 +19,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository.CacheEntry;
+import com.acttub.actingapi.reading.reading.app.VoiceDirections.Direction;
+import com.acttub.actingapi.reading.reading.domain.VoiceDirection;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.Hashing;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class CloudVoiceService {
+    private static final Logger LOG = LoggerFactory.getLogger(CloudVoiceService.class);
     public static final int EXPIRES_IN_SECONDS = 600;
     /** 한 요청의 한도. 화면의 한 줄(한 배역의 연속 대사)이 길 수 있어 나눠 만든다(SOMA-792). */
     public static final int MAX_CHARS = 5_000;
@@ -48,6 +53,8 @@ public final class CloudVoiceService {
     private final VoicePlan plan;
     private final UpcomingVoiceLines upcoming;
     private final Executor background;
+    /** 줄의 말투·태그(SOMA-1231). 앱이 줄 id 를 보낼 때만 쓴다. */
+    private final VoiceDirections directions;
     /**
      * 지금 만들고 있는 음성(캐시 열쇠 → 결과). 같은 줄을 앱과 미리 만들기가 동시에 요청해도 Gemini 는 한 번만 부른다(SOMA-949).
      * 서버 한 대 안에서만 막는다 — 배포 중 두 대가 겹치는 잠깐은 같은 줄을 두 번 만들 수 있다.
@@ -81,10 +88,18 @@ public final class CloudVoiceService {
     public CloudVoiceService(CloudVoiceRepository repository, CloudVoiceStorage storage,
             VoiceSynthesizer synthesizer, CloudVoiceSettings settings, Clock clock, VoicePlan plan,
             UpcomingVoiceLines upcoming, Executor background) {
+        this(repository, storage, synthesizer, settings, clock, plan, upcoming, background, null);
+    }
+
+    /** @param directions 줄의 말투·태그(SOMA-1231). {@code null} 이면 태그를 붙이지 않는다 */
+    public CloudVoiceService(CloudVoiceRepository repository, CloudVoiceStorage storage,
+            VoiceSynthesizer synthesizer, CloudVoiceSettings settings, Clock clock, VoicePlan plan,
+            UpcomingVoiceLines upcoming, Executor background, VoiceDirections directions) {
         this.repository = repository; this.storage = storage; this.synthesizer = synthesizer;
         this.settings = settings; this.clock = clock; this.plan = plan == null ? VoicePlan.NONE : plan;
         this.upcoming = upcoming == null ? UpcomingVoiceLines.NONE : upcoming;
         this.background = background == null ? Executors.newVirtualThreadPerTaskExecutor() : background;
+        this.directions = directions == null ? VoiceDirections.NONE : directions;
     }
 
     /**
@@ -111,6 +126,14 @@ public final class CloudVoiceService {
     }
 
     public Result synthesize(UUID userId, String rawText, String preset, UUID sessionId) {
+        return synthesize(userId, rawText, preset, sessionId, null);
+    }
+
+    /**
+     * @param lineId 대본의 줄(SOMA-1231). 있으면 그 대본의 말투로 대사 앞에 태그를 붙여 만든다. 없거나 내 줄이 아니면 태그 없이
+     *        예전과 똑같다(옛 앱)
+     */
+    public Result synthesize(UUID userId, String rawText, String preset, UUID sessionId, UUID lineId) {
         String text = rawText == null ? "" : rawText.trim();
         String voice = preset == null ? null : VOICES.get(preset);
         if (text.isEmpty() || text.length() > MAX_CHARS || voice == null) throw new ApiException(400, "invalid_voice_request");
@@ -120,16 +143,23 @@ public final class CloudVoiceService {
         boolean replayOnly = access == Access.PRO_ONLY && sessionId != null;
         if (!access.available() && !replayOnly) throw unavailable(null);
         if (!"granted".equals(repository.consent(userId))) throw new ApiException(403, "cloud_voice_consent_required");
-        String hash = hash(settings.model(), voice, text);
-        CacheEntry cached = repository.findCache(hash);
         if (replayOnly) {
-            if (cached == null) throw unavailable(null);
-            try {
-                return result(cached.objectKey(), true);
-            } catch (RuntimeException error) {
-                throw unavailable(error);
+            // 태그를 붙인 저장본이 없으면 태그 없이 만든 저장본(옛 앱)도 준다. 태그를 새로 묻지 않는다.
+            for (String candidate : candidates(text, voice, known(userId, lineId))) {
+                CacheEntry cached = repository.findCache(candidate);
+                if (cached == null) continue;
+                try {
+                    return result(cached.objectKey(), true);
+                } catch (RuntimeException error) {
+                    throw unavailable(error);
+                }
             }
+            throw unavailable(null);
         }
+        Direction direction = direct(userId, lineId);
+        String tag = direction == null ? null : direction.tag();
+        String hash = hash(settings.model(), voice, text, direction);
+        CacheEntry cached = repository.findCache(hash);
         // 지금 읽는 줄보다 너무 앞선 줄은 읽는 사람이 다가올 때까지 만들지 않는다(SOMA-1000). 기다린 사이 다른 요청이 만들었을 수 있다.
         if (cached == null && !making.containsKey(hash) && waitForReader(userId, sessionId, text, preset)) {
             cached = repository.findCache(hash);
@@ -150,13 +180,38 @@ public final class CloudVoiceService {
                 String over = overCap(userId, sessionId, pro);
                 if ("cloud_voice_monthly_limit".equals(over)) throw new ApiException(429, "cloud_voice_monthly_limit");
                 if (over != null) throw new ApiException(429, "cloud_voice_daily_limit");
-                Made made = make(userId, hash, text, voice, pro);
+                Made made = make(userId, hash, text, voice, tag, pro);
                 result = result(made.entry().objectKey(), !made.mine());
             }
         }
         markVoiced(sessionId);
-        prepareNext(userId, sessionId, text, preset);
+        prepareNext(userId, sessionId, text, preset, lineId != null);
         return result;
+    }
+
+    /** 줄의 말투·태그. 모르면(줄 id 없음·남의 줄·읽기 실패) {@code null} — 태그 없이 만든다. */
+    private Direction direct(UUID userId, UUID lineId) {
+        if (lineId == null) return null;
+        try {
+            return directions.direct(userId, lineId);
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private Direction known(UUID userId, UUID lineId) {
+        if (lineId == null) return null;
+        try {
+            return directions.known(userId, lineId);
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    /** 이미 만든 음성을 찾을 열쇠 — 말투·태그를 붙인 것 먼저, 그다음 태그 없는 것(옛 앱이 만든 것). */
+    private List<String> candidates(String text, String voice, Direction direction) {
+        String plain = hash(settings.model(), voice, text);
+        return direction == null ? List.of(plain) : List.of(hash(settings.model(), voice, text, direction), plain);
     }
 
     /**
@@ -183,7 +238,7 @@ public final class CloudVoiceService {
     private record Made(CacheEntry entry, boolean mine) {}
 
     /** 이 줄을 만든다. 같은 줄을 누가 이미 만들고 있으면 새로 만들지 않고 그 결과를 기다린다. */
-    private Made make(UUID userId, String hash, String text, String voice, boolean pro) {
+    private Made make(UUID userId, String hash, String text, String voice, String tag, boolean pro) {
         CompletableFuture<CacheEntry> mine = new CompletableFuture<>();
         CompletableFuture<CacheEntry> other = making.putIfAbsent(hash, mine);
         if (other != null) return new Made(await(other), false);
@@ -191,7 +246,7 @@ public final class CloudVoiceService {
         try {
             boolean recorded;
             try {
-                byte[] wav = synthesizeChunks(text, voice);
+                byte[] wav = synthesizeChunks(text, voice, tag);
                 storage.upload(entry.objectKey(), wav);
                 LocalDate today = LocalDate.now(clock.withZone(SEOUL));
                 // Pro는 월 한도 안에서만 기록한다 — 동시에 들어온 요청이 한도를 넘기지 않게 DB가 가른다(SOMA-949).
@@ -278,7 +333,7 @@ public final class CloudVoiceService {
      * 차례로 요청해서 상대 대사가 이어지거나 빨리 넘기면 준비가 늦었다 — 서버가 앞서 만들어 두면 다음 요청은 저장본을 바로 받는다.
      * 응답을 늦추지 않고, 실패해도 아무 영향이 없다(그 줄은 앱이 요청할 때 평소처럼 만든다). 사용 조건·하루 한도는 앱 요청과 같다.
      */
-    private void prepareNext(UUID userId, UUID sessionId, String text, String preset) {
+    private void prepareNext(UUID userId, UUID sessionId, String text, String preset, boolean toned) {
         if (sessionId == null || upcoming == UpcomingVoiceLines.NONE) return;
         try {
             background.execute(() -> {
@@ -290,7 +345,7 @@ public final class CloudVoiceService {
                         if (ahead != null) next = next.subList(0, Math.max(0, Math.min(next.size(), MAX_AHEAD_LINES - ahead)));
                     }
                     if (next.isEmpty() || !access(userId, null, sessionId, plan.pro(userId)).available()) return;
-                    for (UpcomingVoiceLines.Line line : next) background.execute(() -> prepare(userId, sessionId, line));
+                    for (UpcomingVoiceLines.Line line : next) background.execute(() -> prepare(userId, sessionId, line, toned));
                 } catch (RuntimeException ignored) {
                     // 미리 만들기는 덤이다 — 앱 요청이 평소처럼 만든다.
                 }
@@ -300,26 +355,28 @@ public final class CloudVoiceService {
         }
     }
 
-    private void prepare(UUID userId, UUID sessionId, UpcomingVoiceLines.Line line) {
+    /** @param toned 앱이 줄 id 를 보냈다(SOMA-1231) — 앱이 다음에 요청할 열쇠와 같도록 그 줄의 태그를 붙여 만든다 */
+    private void prepare(UUID userId, UUID sessionId, UpcomingVoiceLines.Line line, boolean toned) {
         try {
             String text = line.text() == null ? "" : line.text().trim();
             String voice = line.preset() == null ? null : VOICES.get(line.preset());
             if (text.isEmpty() || text.length() > MAX_CHARS || voice == null) return;
-            String hash = hash(settings.model(), voice, text);
+            Direction direction = toned ? direct(userId, line.lineId()) : null;
+            String hash = hash(settings.model(), voice, text, direction);
             if (making.containsKey(hash) || repository.findCache(hash) != null) return;
             boolean pro = plan.pro(userId);
             if (overCap(userId, sessionId, pro) != null) return;
-            make(userId, hash, text, voice, pro);
+            make(userId, hash, text, voice, direction == null ? null : direction.tag(), pro);
         } catch (RuntimeException ignored) {
             // 실패한 줄은 앱이 요청할 때 다시 만든다.
         }
     }
 
     /** 긴 줄은 문장 단위로 나눠 동시에 만들고 하나의 WAV로 잇는다. 사용량은 화면의 줄 하나로 센다. */
-    private byte[] synthesizeChunks(String text, String voice) {
+    private byte[] synthesizeChunks(String text, String voice, String tag) {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<byte[]>> parts = chunks(text).stream()
-                    .map(part -> pool.submit(() -> synthesizer.synthesizePcm(part, voice))).toList();
+                    .map(part -> pool.submit(() -> speak(part, voice, tag))).toList();
             List<byte[]> audio = new ArrayList<>();
             for (Future<byte[]> part : parts) audio.add(part.get());
             return WavPcm.join(audio);
@@ -329,6 +386,26 @@ public final class CloudVoiceService {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(error);
         }
+    }
+
+    /** 태그를 붙여 만든 소리가 글보다 너무 길면 같은 태그로 다시 만드는 횟수. 그래도 길면 태그 없이 만든다. */
+    static final int TAG_RETRIES = 1;
+
+    /**
+     * 조각 하나를 만든다(SOMA-1231). 태그가 있으면 대사 앞에 붙이고, 만든 소리가 {@link VoiceDirection#tooLong} 이면(태그를 소리로
+     * 읽었을 수 있다) {@link #TAG_RETRIES}번 다시, 그래도 길면 태그 없이 만든다. 받아쓰기로 확인하지 않는다(지연·비용).
+     */
+    private byte[] speak(String part, String voice, String tag) {
+        if (tag == null) return synthesizer.synthesizePcm(part, voice);
+        for (int attempt = 0; attempt <= TAG_RETRIES; attempt++) {
+            byte[] audio = synthesizer.synthesizePcm(VoiceDirection.prompt(tag, part), voice);
+            double seconds = WavPcm.seconds(audio);
+            if (!VoiceDirection.tooLong(part, seconds)) return audio;
+            // 글은 남기지 않는다 — 기준(VoiceDirection)을 고칠 때 볼 길이만.
+            LOG.info("cloud voice tagged audio too long: chars={} seconds={} max={} attempt={}",
+                    part.length(), String.format("%.2f", seconds), String.format("%.2f", VoiceDirection.maxSeconds(part)), attempt + 1);
+        }
+        return synthesizer.synthesizePcm(part, voice);
     }
 
     /** {@link #CHUNK_CHARS} 이하로 자른다. 문장 끝, 없으면 쉼표, 띄어쓰기 순으로 자를 곳을 찾고 그래도 없으면 한도에서 자른다. */
@@ -371,18 +448,24 @@ public final class CloudVoiceService {
     /** 무료 재연습으로 열 때의 이유 값(SOMA-1056). */
     static final String REPLAY = "replay";
 
-    /** 회차 상대 대사가 지금 목소리로 전부 저장돼 있으면 그 줄 수, 아니면 0. */
+    /**
+     * 회차 상대 대사가 지금 목소리로 전부 저장돼 있으면 그 줄 수, 아니면 0. 줄마다 말투·태그를 붙인 저장본이나 태그 없는 저장본(옛 앱)
+     * 가운데 하나만 있으면 된다(SOMA-1231).
+     */
     private int replayableLines(UUID userId, UUID sessionId) {
         try {
             List<UpcomingVoiceLines.Line> lines = upcoming.all(userId, sessionId);
             if (lines == null || lines.isEmpty()) return 0;
-            List<String> hashes = new ArrayList<>(lines.size());
+            List<UUID> ids = lines.stream().map(UpcomingVoiceLines.Line::lineId).filter(java.util.Objects::nonNull).distinct().toList();
+            Map<UUID, Direction> known = ids.isEmpty() ? Map.of() : directions.knownAll(userId, ids);
+            List<List<String>> perLine = new ArrayList<>(lines.size());
             for (UpcomingVoiceLines.Line line : lines) {
                 String voice = VOICES.get(line.preset());
                 if (voice == null) return 0;
-                hashes.add(hash(settings.model(), voice, line.text().trim()));
+                perLine.add(candidates(line.text().trim(), voice, line.lineId() == null ? null : known.get(line.lineId())));
             }
-            return repository.allCached(hashes) ? lines.size() : 0;
+            java.util.Set<String> cached = repository.cachedAmong(perLine.stream().flatMap(List::stream).distinct().toList());
+            return perLine.stream().allMatch(keys -> keys.stream().anyMatch(cached::contains)) ? lines.size() : 0;
         } catch (RuntimeException error) {
             return 0;
         }
@@ -415,6 +498,17 @@ public final class CloudVoiceService {
      */
     static String hash(String model, String voice, String text) {
         return Hashing.sha256Hex(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT);
+    }
+
+    /**
+     * 말투를 붙여 만든 음성의 캐시 키(SOMA-1231). 말투와 실제로 붙인 태그를 넣어 말투마다 음성이 섞이지 않게 한다. 말투가 없으면
+     * {@link #hash(String, String, String)} 그대로라 옛 앱의 저장본을 그대로 쓴다. 길이 안전장치가 태그를 떼고 만든 소리도 이 키로
+     * 둔다 — 다음 요청이 같은 줄을 다시 만들지 않게.
+     */
+    static String hash(String model, String voice, String text, Direction direction) {
+        if (direction == null) return hash(model, voice, text);
+        return Hashing.sha256Hex(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT
+                + "\ntone:" + direction.tone() + "\ntag:" + direction.tag());
     }
 
     /** dailyLimit/dailyUsed는 구버전 호환 필드다. Pro에게는 한국 달력 월의 한도·사용량을 담는다. */

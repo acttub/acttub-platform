@@ -38,6 +38,13 @@ public final class WavPcm {
         throw new IllegalStateException("synthesized WAV has no data chunk");
     }
 
+    /** 합성 결과의 재생 길이(초). 16bit mono 로 본다 — 모델이 주는 꼴이다. */
+    public static double seconds(byte[] audio) {
+        byte[] wav = wrap(audio);
+        int rate = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN).getInt(24);
+        return rate <= 0 ? 0 : (wav.length - 44) / (rate * 2.0);
+    }
+
     /** 나눠 만든 조각들을 {@link #wrap}해 소리 부분만 차례로 이은 WAV 한 벌. 조각의 샘플레이트가 다르면 잇지 않는다. */
     public static byte[] join(List<byte[]> audios) {
         List<byte[]> wavs = audios.stream().map(WavPcm::wrap).toList();

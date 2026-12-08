@@ -236,6 +236,43 @@ test('고품질 목소리를 쓰는 중이면 앱에 넣은 샘플로 미리 듣
   expect(engine.preview).not.toHaveBeenCalled();
 });
 
+test('상대역 말투(SOMA-1231)는 기기 목소리로 읽을 때 보이지 않는다', async () => {
+  await show();
+
+  await waitFor(() => expect(api.getCloudVoiceStatus).toHaveBeenCalled());
+  expect(screen.queryByText('상대역 말투')).not.toBeOnTheScreen();
+  expect(screen.queryByText('장면에 맞게')).not.toBeOnTheScreen();
+});
+
+test('고품질 목소리면 상대역 말투를 고르고, 저장하면 목소리와 함께 보낸다(SOMA-1231)', async () => {
+  await AsyncStorage.setItem('acttub.cloudVoice', 'on');
+  jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: true, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0 });
+  const server = await show();
+
+  expect(await screen.findByText('상대역 말투')).toBeOnTheScreen();
+  expect(screen.getByRole('radio', { name: '담담하게' })).toBeSelected();
+  await fireEvent.press(screen.getByRole('radio', { name: '장면에 맞게' }));
+  expect(screen.getByRole('radio', { name: '장면에 맞게' })).toBeSelected();
+  await fireEvent.press(screen.getByText('10대'));
+  await fireEvent.press(screen.getByText('50대'));
+
+  await fireEvent.press(screen.getByText('저장'));
+  await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
+  expect(server.patch).toHaveBeenCalledWith('s1', { characters: [{ id: 'c1', voice_preset: 'M5' }], voice_tone: 'scene' });
+});
+
+test('상대역 말투를 대본에 있던 값으로 되돌리면 보내지 않는다', async () => {
+  await AsyncStorage.setItem('acttub.cloudVoice', 'on');
+  jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: true, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0 });
+  const server = await show();
+
+  await fireEvent.press(await screen.findByRole('radio', { name: '장면에 맞게' }));
+  await fireEvent.press(screen.getByRole('radio', { name: '담담하게' }));
+  await fireEvent.press(screen.getByText('저장'));
+  expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  expect(server.patch).not.toHaveBeenCalled();
+});
+
 test('앞 미리 듣기를 기다리는 사이 다른 배역을 누르면 앞 것은 틀지 않는다', async () => {
   let readyFirst: () => void = () => undefined;
   jest.mocked(engine.ensureReady).mockImplementationOnce(() => new Promise<void>((resolve) => (readyFirst = resolve)));

@@ -48,6 +48,10 @@ public class ScriptEntity extends AppGeneratedUuidEntity {
     @Column(name = "request_fingerprint", nullable = false, columnDefinition = "char(64)")
     private String requestFingerprint;
 
+    /** 고품질 목소리의 상대역 말투 {@code neutral}·{@code scene}(SOMA-1231). 만들 때는 DB 기본값(neutral)이고 PATCH 로만 바꾼다. */
+    @Column(name = "voice_tone", nullable = false, insertable = false)
+    private String voiceTone;
+
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
 

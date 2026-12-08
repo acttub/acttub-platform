@@ -87,6 +87,7 @@ function fakeServer() {
       const next = {
         ...d,
         title: body.title ?? d.title,
+        ...(body.voice_tone ? { voice_tone: body.voice_tone } : {}),
         characters: d.characters.map((c) => {
           const change = (body.characters ?? []).find((x) => x.id === c.id);
           return change?.name !== undefined ? { ...c, name: change.name } : c;
@@ -188,6 +189,18 @@ test('reading.script: 제목·배역 이름 수정은 제목과 배역(id·이�
   assert.equal(getCurrent()?.title, '옥상', '현재 대본에도 반영된다');
   assert.deepEqual(getCurrent()?.roles, ['윤서', '태오(형)']);
   assert.equal(getCurrent()?.lines[2].role, '태오(형)', '줄의 배역 연결은 그대로고 이름만 바뀐다');
+});
+
+test('reading.cloud-voice: 상대역 말투는 없으면 담담하게이고, 고르면 voice_tone 만 보낸다(SOMA-1231)', async () => {
+  const { state, transport, seed } = fakeServer();
+  configureScriptTransport(transport);
+  const saved = await loadIntoCurrent(seed().id);
+  assert.equal(saved.voiceTone, 'neutral', '옛 서버처럼 말투를 주지 않으면 담담하게다');
+
+  await updateScriptMeta(saved.id, { voiceTone: 'scene' });
+
+  assert.deepEqual(state.calls.find(([kind]) => kind === 'patch')[2], { voice_tone: 'scene' });
+  assert.equal(getCurrent()?.voiceTone, 'scene');
 });
 
 test('reading.script: 대본을 지우면 서버에 삭제를 보내고 현재 대본을 비운다', async () => {

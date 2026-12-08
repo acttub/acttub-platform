@@ -73,10 +73,10 @@ class PostgresCloudVoiceRepository implements CloudVoiceRepository {
     }
 
     @Override
-    public boolean allCached(java.util.Collection<String> hashes) {
+    public java.util.Set<String> cachedAmong(java.util.Collection<String> hashes) {
         var distinct = java.util.Set.copyOf(hashes);
-        if (distinct.isEmpty()) return false;
-        return cache.countIn(distinct) == distinct.size();
+        if (distinct.isEmpty()) return java.util.Set.of();
+        return java.util.Set.copyOf(cache.findIn(distinct));
     }
 
     @Override

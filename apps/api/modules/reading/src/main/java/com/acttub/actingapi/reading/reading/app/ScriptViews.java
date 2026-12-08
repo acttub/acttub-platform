@@ -21,11 +21,13 @@ public final class ScriptViews {
      * @param recordingCount 모든 회차의 녹음 수
      * @param openSessionId 가장 최근에 시작한 진행 중 회차의 id. 없으면 {@code null}
      * @param lastSession 마지막 회차. 회차가 없으면 {@code null}
+     * @param voiceTone 고품질 목소리의 상대역 말투 {@code neutral}·{@code scene}(SOMA-1231)
      */
     public record ScriptView(
             UUID id,
             String title,
             String source,
+            String voiceTone,
             List<CharacterView> characters,
             List<LineView> lines,
             List<Scene> scenes,

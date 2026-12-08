@@ -395,12 +395,30 @@ export default function ReadingPlay() {
   const voiceByName = useMemo(() => new Map((script?.characters ?? []).map((c) => [c.name, c.voice] as const)), [script]);
   const presetFor = useCallback((role: string) => voiceByName.get(role) ?? 'F1', [voiceByName]);
 
+  /**
+   * 고품질 목소리 요청에 실을 줄 id(SOMA-1231). 큐는 글과 목소리만 알아서 「목소리 + 글」로 줄을 찾는다. 서버가 그 줄의 대본 말투를 붙인다.
+   * 같은 목소리의 같은 글이 여러 줄이면 앞 줄의 id 다 — 같은 소리를 두 번 만들지 않는다.
+   */
+  const speechLines = useRef(new Map<string, string>());
   const primeSpeech = useCallback((from: number) => {
     if (!script || !config) return null;
+    const lineIds = new Map<string, string>();
+    config.lines.forEach((line, i) => {
+      if (line.type !== 'dialogue' || !config.lineIds[i]) return;
+      for (const part of speechParts(line)) {
+        const speech = `${presetFor(line.role)}\n${speakableText(part.text).trim()}`;
+        if (!lineIds.has(speech)) lineIds.set(speech, config.lineIds[i]);
+      }
+    });
+    speechLines.current = lineIds;
+    const tone = script.voiceTone ?? 'neutral';
     if (!speechQueue.current) speechQueue.current = tts.createQueueFor(script.id, {
       cloud: engineRef.current === 'cloud',
       // 서버가 이 회차가 무료 첫 리딩인지 가리도록 회차 번호를 함께 보낸다(SOMA-917).
-      synthesizeCloud: (text, scriptId, preset, lang) => synthesizeCloudSpeech(text, scriptId, preset, lang, session?.id),
+      synthesizeCloud: (text, scriptId, preset, lang) => {
+        const lineId = speechLines.current.get(`${preset}\n${text.trim()}`);
+        return synthesizeCloudSpeech(text, scriptId, preset, lang, session?.id, lineId ? { lineId, tone } : undefined);
+      },
     });
     const partners = config.lines.slice(from, config.endIndex + 1)
       .filter((line): line is DialogueLine => line.type === 'dialogue' && !config.myRoles.includes(line.role));

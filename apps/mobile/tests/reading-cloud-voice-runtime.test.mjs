@@ -14,7 +14,10 @@ const fakes = {
       static async downloadFileAsync(url, file) { s.downloads.push([url, file.uri]); s.files.add(file.uri); return file; }
     }`,
   '@/lib/api': `const s = globalThis.__cloudRuntimeTest;
-    export const api = { async synthesizeCloudVoice(text, preset) { s.asked.push([text, preset]); return { audio_url: 'https://cdn.test/' + preset + '.mp3' }; } };`,
+    export const api = { async synthesizeCloudVoice(text, preset, sessionId, lineId) {
+      s.asked.push(lineId ? [text, preset, lineId] : [text, preset]);
+      return { audio_url: 'https://cdn.test/' + preset + '.mp3' };
+    } };`,
 };
 registerHooks({
   resolve(specifier, context, next) {
@@ -44,4 +47,15 @@ test('서버가 만든 음성을 대본 캐시에 받아 두고, 같은 문장·
   const other = await synthesizeCloudSpeech('가지 마', 's1', 'M1');
   assert.notEqual(other, first);
   assert.equal(s.asked.length, 2);
+});
+
+test('상대역 말투(SOMA-1231): 줄 id 를 보내고, 말투마다 따로 받아 두며 말투 없는 옛 파일과 섞지 않는다', async () => {
+  const plain = await synthesizeCloudSpeech('가지 마', 's1', 'F2');
+  const neutral = await synthesizeCloudSpeech('가지 마', 's1', 'F2', undefined, 'r1', { lineId: 'l1', tone: 'neutral' });
+  const scene = await synthesizeCloudSpeech('가지 마', 's1', 'F2', undefined, 'r1', { lineId: 'l1', tone: 'scene' });
+
+  assert.equal(new Set([plain, neutral, scene]).size, 3);
+  assert.deepEqual(s.asked, [['가지 마', 'F2'], ['가지 마', 'F2', 'l1'], ['가지 마', 'F2', 'l1']]);
+  assert.equal(await synthesizeCloudSpeech('가지 마', 's1', 'F2', undefined, 'r1', { lineId: 'l1', tone: 'scene' }), scene);
+  assert.equal(s.asked.length, 3);
 });

@@ -19,8 +19,16 @@ import com.acttub.actingapi.reading.reading.app.ScriptViews.LineView;
  * 나를 포함한 묶음 배역도 아닌 줄, 목소리는 그 배역의 {@code voice}, 글은 {@link VoiceText#spoken}. 찾지 못하면 빈 목록이다.
  */
 public interface UpcomingVoiceLines {
-    /** 앱이 요청할 모양 그대로의 한 줄. */
-    record Line(String text, String preset) {}
+    /**
+     * 앱이 요청할 모양 그대로의 한 줄.
+     *
+     * @param lineId 대본의 줄 — 말투 태그를 그 줄로 찾는다(SOMA-1231). 모르면 {@code null}
+     */
+    record Line(String text, String preset, UUID lineId) {
+        public Line(String text, String preset) {
+            this(text, preset, null);
+        }
+    }
 
     List<Line> after(UUID userId, UUID sessionId, String text, String preset, int count);
 
@@ -82,7 +90,7 @@ public interface UpcomingVoiceLines {
         if (who == null || mine.contains(who.id()) || who.memberIds().stream().anyMatch(mine::contains)) return null;
         String spoken = VoiceText.spoken(line.text(), line.speech());
         if (spoken == null || spoken.isEmpty() || who.voice() == null) return null;
-        return new Line(spoken, who.voice());
+        return new Line(spoken, who.voice(), line.id());
     }
 
     /**
@@ -125,7 +133,7 @@ public interface UpcomingVoiceLines {
             if (who == null || mine.contains(who.id()) || who.memberIds().stream().anyMatch(mine::contains)) continue;
             String spoken = VoiceText.spoken(line.text(), line.speech());
             if (spoken == null || who.voice() == null) return null;
-            if (!spoken.isEmpty()) all.add(new Line(spoken, who.voice()));
+            if (!spoken.isEmpty()) all.add(new Line(spoken, who.voice(), line.id()));
         }
         return all;
     }

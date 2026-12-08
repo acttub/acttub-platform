@@ -142,8 +142,8 @@ class ScriptController {
     @Operation(
             summary = "Update Script",
             description = """
-                    제목과 배역의 이름·목소리만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 같은
-                    대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 "자동"이다.""",
+                    제목과 배역의 이름·목소리, 상대역 말투만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 같은
+                    대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 "자동"이다. voice_tone 은 없거나 null 이면 그대로다.""",
             operationId = "update_script_v2_reading_scripts__script_id__patch",
             tags = "v2-reading",
             security = @SecurityRequirement(name = "HTTPBearer"))
@@ -172,7 +172,8 @@ class ScriptController {
                         patch.getId(), patch.getName(), patch.isVoicePresetSet(), patch.getVoicePreset()));
             }
         }
-        return script(scripts.update(user.id(), scriptId, body.title(), patches));
+        return script(scripts.update(user.id(), scriptId, body.title(), patches,
+                body.voiceTone() == null ? null : body.voiceTone().name()));
     }
 
     @Operation(
@@ -365,6 +366,7 @@ class ScriptController {
                 view.id(),
                 view.title(),
                 view.source(),
+                view.voiceTone(),
                 view.characters().stream().map(character -> new CharacterResponse(
                         character.id(), character.name(), character.order(), character.voicePreset(),
                         character.voice(), character.gender(), character.ageBand(), character.dialogueCount(), character.memberIds(),

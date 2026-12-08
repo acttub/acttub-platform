@@ -53,7 +53,12 @@ public interface ScriptRepository {
      * @return 고친 뒤의 이름 충돌 같은 규칙 위반이면 그 이유, 없으면 {@link UpdateOutcome#UPDATED}. 없는 대본이면
      *         {@code null}
      */
-    UpdateOutcome update(UUID userId, UUID scriptId, String title, List<CharacterPatch> characters);
+    default UpdateOutcome update(UUID userId, UUID scriptId, String title, List<CharacterPatch> characters) {
+        return update(userId, scriptId, title, characters, null);
+    }
+
+    /** @param voiceTone 상대역 말투(SOMA-1231). {@code null} 이면 그대로 둔다. 값은 서비스가 이미 걸렀다 */
+    UpdateOutcome update(UUID userId, UUID scriptId, String title, List<CharacterPatch> characters, String voiceTone);
 
     /**
      * @param name {@code null} 이면 그대로 둔다. 앞뒤 공백은 이미 정리돼 있다

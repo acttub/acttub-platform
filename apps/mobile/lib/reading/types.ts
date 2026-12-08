@@ -167,7 +167,12 @@ export type ScriptDetail = {
   last_session: ScriptLastSession | null;
   created_at: string;
   updated_at: string;
+  /** 상대역 말투(SOMA-1231). 고품질 목소리에만 쓴다. 옛 서버는 보내지 않는다(담담하게로 본다). */
+  voice_tone?: VoiceTone;
 };
+
+/** 상대역 말투: 담담하게(기본)·장면에 맞게. */
+export type VoiceTone = 'neutral' | 'scene';
 
 /** PATCH /v2/reading/scripts/{id}/lines/{line_id} 본문(SOMA-669). 보낸 항목만 바뀐다. 줄 id 는 그대로다. */
 export type PatchScriptLineBody = {
@@ -183,10 +188,11 @@ export type SplitScriptLineBody = { first_text: string; second_text: string };
 /** POST /v2/reading/scripts/{id}/lines/{line_id}/insert-after 본문(SOMA-816). 대사면 character_id 가 있고 지문·장면이면 없다. */
 export type InsertScriptLineBody = { kind: LineKind; character_id?: string; text: string };
 
-/** PATCH /v2/reading/scripts/{id}. 제목과 배역 이름·목소리만 고친다. 줄은 PatchScriptLineBody 로 고친다. */
+/** PATCH /v2/reading/scripts/{id}. 제목과 배역 이름·목소리, 상대역 말투만 고친다. 줄은 PatchScriptLineBody 로 고친다. */
 export type PatchScriptBody = {
   title?: string;
   characters?: { id: string; name?: string; voice_preset?: string | null }[];
+  voice_tone?: VoiceTone;
 };
 
 export type MemorizationStatus = 'memorized' | 'not_yet';

@@ -17,11 +17,11 @@ public interface CloudVoiceRepository {
     boolean firstReadingScript(UUID userId, UUID scriptId);
     CacheEntry findCache(String hash);
 
-    /** 모두 저장돼 있는지(SOMA-1056). 빈 목록은 {@code false}. */
-    default boolean allCached(java.util.Collection<String> hashes) {
-        if (hashes.isEmpty()) return false;
-        for (String hash : hashes) if (findCache(hash) == null) return false;
-        return true;
+    /** 주어진 해시 가운데 저장돼 있는 것(SOMA-1056·1231). 무료 재연습을 열지 볼 때 쓴다. */
+    default java.util.Set<String> cachedAmong(java.util.Collection<String> hashes) {
+        java.util.Set<String> cached = new java.util.HashSet<>();
+        for (String hash : hashes) if (findCache(hash) != null) cached.add(hash);
+        return cached;
     }
     /** 계정별 월 한도를 같은 계정의 기록과 직렬화해 검사한다. 캐시가 이미 있으면 차감 없이 성공한다. */
     boolean recordSuccessWithinMonthlyCap(UUID userId, LocalDate day, CacheEntry entry, String model, String voice, int byteSize, Instant now, int cap);

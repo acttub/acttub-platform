@@ -8,6 +8,7 @@ import { radius, space, type } from '@/constants/tokens';
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { AnchoredMenu, MENU_ITEM_HEIGHT, MENU_PAD, MenuItem, pt, type MenuAnchor } from '@/components/ui/anchored-menu';
 import { PrimaryButton } from '@/components/ui/buttons';
+import { Chip } from '@/components/ui/chip';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { useAppDialog } from '@/components/app-dialog';
 import { api } from '@/lib/api';
@@ -30,7 +31,7 @@ import {
   type VoiceGender,
   type VoicePreset,
 } from '@/lib/reading/voices';
-import type { ScriptCharacter } from '@/lib/reading/types';
+import type { ScriptCharacter, VoiceTone } from '@/lib/reading/types';
 import { translate as t } from '@/lib/i18n';
 
 /**
@@ -41,6 +42,7 @@ import { translate as t } from '@/lib/i18n';
 const NO_CHARACTERS: ScriptCharacter[] = [];
 const genderOf = (voice: VoicePreset | undefined, known?: 'm' | 'f' | null): VoiceGender => (voice ? genderOfVoice(voice) : known ?? 'f');
 const MENU_LABEL_HEIGHT = 32;
+const TONES: VoiceTone[] = ['neutral', 'scene'];
 
 export default function ReadingRoles() {
   const router = useRouter();
@@ -68,6 +70,19 @@ export default function ReadingRoles() {
       .then(([enabled, status]) => shouldUseCloudVoice({ enabled, status }))
       .catch(() => false),
   );
+  /** 상대역 말투(SOMA-1231)는 고품질 목소리에만 있다 — 그 목소리로 읽을 사람에게만 보인다. */
+  const [showTone, setShowTone] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void cloudVoice.then((on) => {
+      if (live) setShowTone(on);
+    });
+    return () => {
+      live = false;
+    };
+  }, [cloudVoice]);
+  /** 이 화면에서 고른 말투. null 이면 대본에 있는 값 그대로다. */
+  const [tone, setTone] = useState<VoiceTone | null>(null);
 
   // 상대역 목소리를 미리 준비한다 — 받아 둔 모델은 메모리에 올리고(첫 미리 듣기·실행 화면이 기다리지 않게), 없으면 Wi-Fi 에서만 받는다. 화면을 막지 않고 실패도 알리지 않는다.
   // 예시에서 온 대본(sample)은 미리 만든 음성으로 읽을 수 있어 받지 않는다(example-audio). 서버 답을 기다리면 받기와 엇갈려 입력 경로로 정한다.
@@ -100,6 +115,8 @@ export default function ReadingRoles() {
   const assigned = useMemo(() => shownVoices(characters, chosen), [characters, chosen]);
 
   if (!script) return <ReadingNoScript />;
+  const savedTone: VoiceTone = script.voiceTone ?? 'neutral';
+  const shownTone: VoiceTone = tone ?? savedTone;
 
   const stopPreview = () => {
     previewRun.current += 1;
@@ -173,10 +190,14 @@ export default function ReadingRoles() {
     stopPreview();
     setPreviewing(null);
     const changes = voiceChanges(characters, chosen);
-    if (changes.length > 0) {
+    const toneChange = showTone && tone && tone !== savedTone ? tone : undefined;
+    if (changes.length > 0 || toneChange) {
       setSaving(true);
       try {
-        await updateScriptMeta(script.id, { characters: changes });
+        await updateScriptMeta(script.id, {
+          ...(changes.length > 0 ? { characters: changes } : {}),
+          ...(toneChange ? { voiceTone: toneChange } : {}),
+        });
       } catch {
         savingRef.current = false;
         void alert({ title: t('reading.voiceSaveFailedTitle'), message: t('reading.voiceSaveFailed') });
@@ -291,6 +312,25 @@ export default function ReadingRoles() {
             );
           })}
         </View>
+
+        {showTone && (
+          <View style={styles.toneRow}>
+            <Text style={styles.section}>{t('reading.voiceToneLabel')}</Text>
+            <View style={styles.toneChoices} accessibilityRole="radiogroup">
+              {TONES.map((value) => (
+                <Chip
+                  key={value}
+                  label={t(value === 'scene' ? 'reading.voiceToneScene' : 'reading.voiceToneNeutral')}
+                  role="radio"
+                  size="sm"
+                  selected={shownTone === value}
+                  onPress={() => setTone(value)}
+                  phLabel={`reading_voice_tone_${value}`}
+                />
+              ))}
+            </View>
+          </View>
+        )}
       </ScrollView>
 
       <CtaBar>
@@ -350,4 +390,6 @@ const styles = StyleSheet.create({
   playOn: { backgroundColor: palette.blue },
   pressed: { opacity: 0.7 },
   menuLabel: { ...type.caption, color: palette.textMeta, height: MENU_LABEL_HEIGHT, paddingHorizontal: space[4], paddingTop: space[2] },
+  toneRow: { gap: space[3] },
+  toneChoices: { flexDirection: 'row', gap: space[2] },
 });

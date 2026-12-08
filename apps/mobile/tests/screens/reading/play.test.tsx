@@ -19,6 +19,7 @@ import { missingModelBytes, removeDownloadedAssets } from '@/lib/reading/tts/ass
 import { hasDeviceVoice, speakWithDevice } from '@/lib/reading/tts/device-voice';
 import { NEXT_TAP_GUARD_MS, setNextTapGuardMs } from '@/lib/reading/next-tap-guard';
 import * as tts from '@/lib/reading/tts/engine';
+import { synthesizeCloudSpeech } from '@/lib/reading/cloud-voice-runtime';
 import { VoicePrepareError } from '@/lib/reading/tts/voice-errors';
 import { exampleLineUri, loadExampleAudio, prefetchExampleLines } from '@/lib/reading/example-audio-runtime';
 import type { SessionDetail } from '@/lib/reading/types';
@@ -818,6 +819,23 @@ test('고품질 목소리를 켰고 쓸 수 있으면 서버 음성으로 읽고
   expect(speakWithDevice).toHaveBeenCalledWith('응, 늦어서 미안해.', 'F1', { locale: 'ko-KR' });
   expect(await screen.findByText(ME)).toBeOnTheScreen();
   expect(tts.ensureReady).not.toHaveBeenCalled();
+});
+
+test('고품질 목소리 요청에 그 대사의 줄 id 와 대본의 말투를 싣는다(SOMA-1231)', async () => {
+  await AsyncStorage.setItem('acttub.cloudVoice', 'on');
+  jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: true, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0 });
+  queue.take.mockResolvedValue(null);
+  await startPlay(PARTNER_FIRST);
+  await waitFor(() => expect(tts.createQueueFor).toHaveBeenCalled());
+
+  const { synthesizeCloud } = jest.mocked(tts.createQueueFor).mock.calls[0][1] as {
+    synthesizeCloud: (text: string, scriptId: string, preset: string, lang?: string) => Promise<string>;
+  };
+  await synthesizeCloud('응, 늦어서 미안해.', 's1', 'F1', 'ko');
+  expect(jest.mocked(synthesizeCloudSpeech).mock.calls.at(-1)?.[5]).toEqual({ lineId: 'l4', tone: 'neutral' });
+  // 대본에 없는 글(목소리가 다른 줄)은 줄 id 없이 예전처럼 요청한다.
+  await synthesizeCloud('응, 늦어서 미안해.', 's1', 'M3', 'ko');
+  expect(jest.mocked(synthesizeCloudSpeech).mock.calls.at(-1)?.[5]).toBeUndefined();
 });
 
 test('무료 배우의 두 번째 리딩부터 Pro 안내 한 줄을 보이고 분석 이벤트를 남긴다(SOMA-917)', async () => {

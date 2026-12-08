@@ -47,6 +47,8 @@ interface ScriptJpaRepository extends Repository<ScriptEntity, UUID> {
 
         ScriptSource getSource();
 
+        String getVoiceTone();
+
         Instant getCreatedAt();
 
         Instant getUpdatedAt();
@@ -72,7 +74,7 @@ interface ScriptJpaRepository extends Repository<ScriptEntity, UUID> {
     }
 
     @Query("""
-            select s.title as title, s.source as source, s.createdAt as createdAt, s.updatedAt as updatedAt,
+            select s.title as title, s.source as source, s.voiceTone as voiceTone, s.createdAt as createdAt, s.updatedAt as updatedAt,
                    (select count(*) from ReadingRecordingEntity r
                     join ReadingSessionEntity rs on rs.id = r.readingSessionId
                     where rs.scriptId = s.id) as recordingCount,
@@ -224,6 +226,11 @@ interface ScriptJpaRepository extends Repository<ScriptEntity, UUID> {
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update ScriptEntity s set s.title = coalesce(:title, s.title), s.updatedAt = instant where s.id = :scriptId")
     int retitle(UUID scriptId, String title);
+
+    /** 말투가 {@code null} 이면 그대로 둔다(SOMA-1231). 고친 시각은 {@link #retitle} 이 올린다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update ScriptEntity s set s.voiceTone = coalesce(:tone, s.voiceTone) where s.id = :scriptId")
+    int retone(UUID scriptId, String tone);
 
     /** 고친 시각을 DB 의 지금으로 올린다 — 다시 쓰기가 고친 대본을 이것으로 알아본다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

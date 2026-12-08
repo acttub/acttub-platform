@@ -51,6 +51,7 @@ import com.acttub.actingapi.reading.reading.domain.RecordingRules;
 import com.acttub.actingapi.reading.reading.domain.ScriptFileRules;
 import com.acttub.actingapi.reading.reading.domain.ScriptRules;
 import com.acttub.actingapi.reading.reading.domain.ScriptSplitRules;
+import com.acttub.actingapi.reading.reading.domain.VoiceDirection;
 import com.acttub.actingapi.content.support.app.SupportInquiryRules;
 import com.acttub.actingapi.library.video.domain.VideoRules;
 import com.acttub.actingapi.platform.schema.AccountCleanupKind;
@@ -290,6 +291,11 @@ class SpecValueTest {
                 number(READING + "cloud-voice.md", "서비스 전체 월 ([\\d,]+)줄",
                         Long.parseLong(property("READING_VOICE_MONTHLY_LINE_CAP"))),
                 number(READING + "cloud-voice.md", "기존 일 (\\d+)줄", Long.parseLong(property("READING_VOICE_DAILY_LINE_CAP"))),
+                number(READING + "cloud-voice.md", "영어 (\\d+)낱말 이하", VoiceDirection.TAG_MAX_WORDS),
+                number(READING + "cloud-voice.md", "한국어 초당 (\\d+)자", (long) VoiceDirection.KOREAN_CHARS_PER_SECOND),
+                number(READING + "cloud-voice.md", "그 밖은 초당 (\\d+)자", (long) VoiceDirection.ENGLISH_CHARS_PER_SECOND),
+                number(READING + "cloud-voice.md", "기대 길이 × ([\\d.]+)", VoiceDirection.SLACK_RATIO),
+                number(READING + "cloud-voice.md", "\\+ ([\\d.]+)초보다 길면", VoiceDirection.SLACK_SECONDS),
                 number(READING + "cocreate.md", "배역 수 1~(\\d+)", CocreateRules.MAX_CHARACTERS),
                 list(READING + "cocreate.md", "분량 ([\\d·]+)분", CocreateRules.LENGTHS),
                 number(READING + "cocreate.md", "성공한 수정만 무료 (\\d+)회", CocreateRules.FREE_REVISIONS),

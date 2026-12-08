@@ -523,8 +523,13 @@ export const api = {
     return request(`/v2/reading/voice/status${suffix ? `?${suffix}` : ''}`, {}, { auth: true, timeoutMs: 10_000 });
   },
 
-  synthesizeCloudVoice(text: string, voice: CloudVoicePreset, sessionId?: string): Promise<CloudVoiceResponse> {
-    return request('/v2/reading/voice', jsonInit({ text: text.trim(), voice, ...(sessionId ? { session_id: sessionId } : {}) }), { auth: true, timeoutMs: 30_000 });
+  /** lineId 는 그 대사의 줄(SOMA-1231) — 서버가 대본의 상대역 말투를 붙인다. 없으면 말투 없이 예전과 같다. */
+  synthesizeCloudVoice(text: string, voice: CloudVoicePreset, sessionId?: string, lineId?: string): Promise<CloudVoiceResponse> {
+    return request(
+      '/v2/reading/voice',
+      jsonInit({ text: text.trim(), voice, ...(sessionId ? { session_id: sessionId } : {}), ...(lineId ? { line_id: lineId } : {}) }),
+      { auth: true, timeoutMs: 30_000 },
+    );
   },
 
   // 내 계정 ---------------------------------------------------------------------

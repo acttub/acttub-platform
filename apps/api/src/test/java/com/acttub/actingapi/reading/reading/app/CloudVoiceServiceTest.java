@@ -703,6 +703,156 @@ class CloudVoiceServiceTest {
         assertThat(asked).containsExactly("하나", "둘");
     }
 
+    // ── SOMA-1231: 상대역 말투 — 줄 id 를 보내면 대본의 말투 태그를 붙이고, 너무 길면 다시 만든다 ──
+
+    private static final String NEUTRAL = "[" + com.acttub.actingapi.reading.reading.domain.VoiceDirection.NEUTRAL_TAG + "] ";
+
+    private static VoiceDirections directionsOf(Map<UUID, VoiceDirections.Direction> lines) {
+        return new VoiceDirections() {
+            @Override public Direction direct(UUID userId, UUID lineId) { return lines.get(lineId); }
+            @Override public Direction known(UUID userId, UUID lineId) { return lines.get(lineId); }
+        };
+    }
+
+    private CloudVoiceService toned(VoiceDirections directions, VoiceSynthesizer voice, UpcomingVoiceLines upcoming) {
+        return new CloudVoiceService(repository, storage, voice, settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
+                VoicePlan.NONE, upcoming, Runnable::run, directions);
+    }
+
+    /** 24kHz 16bit mono PCM 으로 {@code seconds} 초. */
+    private static byte[] pcm(double seconds) {
+        return new byte[(int) (seconds * 48_000)];
+    }
+
+    @Test
+    void oldAppWithoutLineIdKeepsThePlainTextAndCacheKey() {
+        repository.consent = "granted";
+        UUID line = UUID.randomUUID();
+        var service = toned(directionsOf(Map.of(line, new VoiceDirections.Direction("scene", "warm, teasing"))), synthesizer,
+                UpcomingVoiceLines.NONE);
+        service.synthesize(USER, "하나", "F1", null);
+        assertThat(asked).containsExactly("하나");
+        assertThat(repository.rows).containsOnlyKeys(CloudVoiceService.hash("tts-model", "Kore", "하나"));
+    }
+
+    @Test
+    void neutralToneAddsItsTagUnderItsOwnCacheKey() {
+        repository.consent = "granted";
+        saved("하나", "F1");
+        UUID line = UUID.randomUUID();
+        var neutral = new VoiceDirections.Direction("neutral", com.acttub.actingapi.reading.reading.domain.VoiceDirection.NEUTRAL_TAG);
+        var service = toned(directionsOf(Map.of(line, neutral)), synthesizer, UpcomingVoiceLines.NONE);
+
+        // 태그 없이 만든 옛 저장본이 있어도 말투를 붙인 음성은 따로 만든다.
+        assertThat(service.synthesize(USER, "하나", "F1", null, line).cached()).isFalse();
+        assertThat(asked).containsExactly(NEUTRAL + "하나");
+        assertThat(repository.rows).containsKey(CloudVoiceService.hash("tts-model", "Kore", "하나", neutral));
+        assertThat(service.synthesize(USER, "하나", "F1", null, line).cached()).isTrue();
+        assertThat(calls).hasValue(1);
+        assertThat(repository.increments).isEqualTo(1);
+    }
+
+    @Test
+    void eachToneAndTagHasItsOwnAudio() {
+        var neutral = new VoiceDirections.Direction("neutral", com.acttub.actingapi.reading.reading.domain.VoiceDirection.NEUTRAL_TAG);
+        var sceneFallback = new VoiceDirections.Direction("scene", com.acttub.actingapi.reading.reading.domain.VoiceDirection.NEUTRAL_TAG);
+        var scene = new VoiceDirections.Direction("scene", "warm, teasing");
+        var keys = java.util.Set.of(CloudVoiceService.hash("m", "Kore", "하나"), CloudVoiceService.hash("m", "Kore", "하나", neutral),
+                CloudVoiceService.hash("m", "Kore", "하나", sceneFallback), CloudVoiceService.hash("m", "Kore", "하나", scene));
+        assertThat(keys).hasSize(4);
+        assertThat(CloudVoiceService.hash("m", "Kore", "하나", null)).isEqualTo(CloudVoiceService.hash("m", "Kore", "하나"));
+    }
+
+    @Test
+    void tooLongTaggedAudioIsRemadeOnceThenMadeWithoutTheTag() {
+        repository.consent = "granted";
+        UUID line = UUID.randomUUID();
+        var scene = new VoiceDirections.Direction("scene", "warm, teasing");
+        // 태그를 붙이면 늘 태그까지 읽은 듯 길게 나온다.
+        VoiceSynthesizer readsTheTag = (text, voice) -> {
+            calls.incrementAndGet();
+            asked.add(text);
+            return pcm(text.startsWith("[") ? 4.0 : 0.8);
+        };
+        var service = toned(directionsOf(Map.of(line, scene)), readsTheTag, UpcomingVoiceLines.NONE);
+
+        assertThat(service.synthesize(USER, "하나", "F1", null, line).cached()).isFalse();
+        assertThat(asked).containsExactly("[warm, teasing] 하나", "[warm, teasing] 하나", "하나");
+        // 다시 만든 것은 사용량에 세지 않고, 저장은 요청한 말투·태그의 열쇠로 한다 — 다음 요청이 다시 만들지 않게.
+        assertThat(repository.increments).isEqualTo(1);
+        assertThat(repository.rows).containsOnlyKeys(CloudVoiceService.hash("tts-model", "Kore", "하나", scene));
+        assertThat(service.synthesize(USER, "하나", "F1", null, line).cached()).isTrue();
+        assertThat(calls).hasValue(3);
+    }
+
+    @Test
+    void secondTryWithinTheExpectedLengthIsKept() {
+        repository.consent = "granted";
+        UUID line = UUID.randomUUID();
+        AtomicInteger tries = new AtomicInteger();
+        VoiceSynthesizer onceTooLong = (text, voice) -> {
+            asked.add(text);
+            return pcm(tries.getAndIncrement() == 0 ? 4.0 : 1.0);
+        };
+        var service = toned(directionsOf(Map.of(line, new VoiceDirections.Direction("scene", "quiet, a little hurt"))), onceTooLong,
+                UpcomingVoiceLines.NONE);
+        service.synthesize(USER, "하나", "F1", null, line);
+        assertThat(asked).containsExactly("[quiet, a little hurt] 하나", "[quiet, a little hurt] 하나");
+        assertThat(repository.increments).isEqualTo(1);
+    }
+
+    @Test
+    void unknownLineOrFailingLookupMakesThePlainLine() {
+        repository.consent = "granted";
+        var failing = new VoiceDirections() {
+            @Override public Direction direct(UUID userId, UUID lineId) { throw new IllegalStateException("db down"); }
+            @Override public Direction known(UUID userId, UUID lineId) { throw new IllegalStateException("db down"); }
+        };
+        toned(directionsOf(Map.of()), synthesizer, UpcomingVoiceLines.NONE).synthesize(USER, "하나", "F1", null, UUID.randomUUID());
+        toned(failing, synthesizer, UpcomingVoiceLines.NONE).synthesize(USER, "둘", "F1", null, UUID.randomUUID());
+        assertThat(asked).containsExactly("하나", "둘");
+    }
+
+    @Test
+    void lookaheadUsesTheSameTagsAsTheAppWillAskFor() {
+        repository.consent = "granted";
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        var scene = new VoiceDirections.Direction("scene", "firm, annoyed");
+        var directions = directionsOf(Map.of(first, scene, second, new VoiceDirections.Direction("scene", "warm, teasing")));
+        UpcomingVoiceLines upcoming = (u, s, text, preset, count) -> List.of(new UpcomingVoiceLines.Line("둘", "M1", second));
+        toned(directions, synthesizer, upcoming).synthesize(USER, "하나", "F1", UUID.randomUUID(), first);
+        assertThat(asked).containsExactly("[firm, annoyed] 하나", "[warm, teasing] 둘");
+
+        // 줄 id 를 보내지 않는 옛 앱이면 미리 만들기도 태그 없이 만든다.
+        asked.clear();
+        toned(directions, synthesizer, upcoming).synthesize(USER, "셋", "F1", UUID.randomUUID());
+        assertThat(asked).containsExactly("셋", "둘");
+    }
+
+    @Test
+    void replayTakesTaggedOrOldPlainAudio() {
+        repository.consent = "granted";
+        repository.daily = 300;
+        UUID plainLine = UUID.randomUUID();
+        UUID taggedLine = UUID.randomUUID();
+        var scene = new VoiceDirections.Direction("scene", "warm, teasing");
+        saved("하나", "M1");
+        String tagged = CloudVoiceService.hash("tts-model", "Kore", "둘", scene);
+        repository.rows.put(tagged, new CloudVoiceRepository.CacheEntry(tagged, "reading-voice/" + tagged + ".wav"));
+        CloudVoiceSettings ended = new CloudVoiceSettings("tts-model", "key", OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
+        var service = new CloudVoiceService(repository, storage, synthesizer, ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
+                userId -> false, sessionLines(List.of(new UpcomingVoiceLines.Line("하나", "M1", plainLine),
+                        new UpcomingVoiceLines.Line("둘", "F1", taggedLine))), Runnable::run,
+                directionsOf(Map.of(plainLine, scene, taggedLine, scene)));
+        UUID again = UUID.randomUUID();
+
+        assertThat(service.status(USER, null, again).reason()).isEqualTo("replay");
+        assertThat(service.synthesize(USER, "하나", "M1", again, plainLine).audioUrl()).contains(CloudVoiceService.hash("tts-model", "Charon", "하나"));
+        assertThat(service.synthesize(USER, "둘", "F1", again, taggedLine).audioUrl()).contains(tagged);
+        assertThat(calls).hasValue(0);
+    }
+
     private void assertDetail(CloudVoiceService target, int status, String detail) {
         assertThatThrownBy(() -> target.synthesize(USER, "hello", "F1", null))
                 .isInstanceOfSatisfying(ApiException.class, error -> {

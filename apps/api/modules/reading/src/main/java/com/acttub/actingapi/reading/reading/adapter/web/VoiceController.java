@@ -38,11 +38,11 @@ class VoiceController {
     @PostMapping
     SynthesizeResponse synthesize(@RequestBody(required = false) SynthesizeRequest body, HttpServletRequest request) {
         var result = voices.synthesize(member(request).id(), body == null ? null : body.text(), body == null ? null : body.voice(),
-                body == null ? null : uuid(body.sessionId()));
+                body == null ? null : uuid(body.sessionId()), body == null ? null : uuid(body.lineId()));
         return new SynthesizeResponse(result.audioUrl(), result.cached(), result.expiresIn());
     }
 
-    /** 모르는 값은 없는 것과 같다 — 무료 첫 리딩으로 보지 않을 뿐 요청을 막지 않는다. */
+    /** 모르는 값은 없는 것과 같다 — 무료 첫 리딩으로 보지 않거나(회차) 말투를 붙이지 않을 뿐(줄) 요청을 막지 않는다. */
     private static UUID uuid(String value) {
         if (value == null || value.isBlank()) return null;
         try { return UUID.fromString(value.trim()); } catch (IllegalArgumentException error) { return null; }

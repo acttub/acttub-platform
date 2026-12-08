@@ -34,6 +34,7 @@ import type {
   SessionCard,
   SessionDetail,
   StartSessionBody,
+  VoiceTone,
 } from './types.ts';
 
 export type MaskMode = 'none' | 'mine' | 'all';
@@ -63,6 +64,8 @@ export interface SavedScript extends DevicePrefs {
   recordingCount: number;
   /** 마지막 회차(그 대본에서 가장 늦게 시작한 회차). 배역 화면의 기본 선택이 이것이다. */
   lastSession: ScriptLastSession | null;
+  /** 상대역 말투(SOMA-1231). 없으면(서버가 주지 않음) 담담하게다. */
+  voiceTone?: VoiceTone;
 }
 
 /** 옛 대본 저장소 키. 탈퇴(local-account-wipe)가 녹음 파일을 찾을 때 읽는다. */
@@ -197,6 +200,7 @@ export function toSavedScript(detail: ScriptDetail, prefs: Partial<DevicePrefs> 
     dialogueCount: screenLines.filter((l) => l.type === 'dialogue').length,
     recordingCount: detail.recording_count,
     lastSession: detail.last_session ?? null,
+    voiceTone: detail.voice_tone === 'scene' ? 'scene' : 'neutral',
   };
 }
 
@@ -275,15 +279,16 @@ export async function updateCurrent(patch: Partial<SavedScript>): Promise<void> 
 }
 
 /**
- * 제목·배역 이름·목소리만 고친다(R00.3 · reading.cast). 줄·배역 id 는 그대로다. voice_preset 은 키가 있을
+ * 제목·배역 이름·목소리·상대역 말투만 고친다(R00.3 · reading.cast). 줄·배역 id 는 그대로다. voice_preset 은 키가 있을
  * 때만 바뀐다 — null 이면 "자동"으로 돌아간다.
  */
 export async function updateScriptMeta(
   id: string,
-  patch: { title?: string; characters?: { id: string; name?: string; voice_preset?: string | null }[] },
+  patch: { title?: string; characters?: { id: string; name?: string; voice_preset?: string | null }[]; voiceTone?: VoiceTone },
 ): Promise<ScriptDetail> {
   const body: PatchScriptBody = {};
   if (patch.title !== undefined) body.title = patch.title;
+  if (patch.voiceTone !== undefined) body.voice_tone = patch.voiceTone;
   if (patch.characters) {
     body.characters = patch.characters.map((c) => {
       const entry: { id: string; name?: string; voice_preset?: string | null } = { id: c.id };

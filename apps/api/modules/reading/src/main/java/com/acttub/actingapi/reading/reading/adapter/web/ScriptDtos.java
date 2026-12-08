@@ -61,6 +61,13 @@ final class ScriptDtos {
         scene
     }
 
+    /** 고품질 목소리의 상대역 말투(SOMA-1231). 값 이름은 DB CHECK 값이자 API 값이다({@code VoiceDirection.TONES}). */
+    @Schema(name = "ReadingVoiceTone")
+    enum VoiceToneInput {
+        neutral,
+        scene
+    }
+
     /**
      * 줄 하나의 종류·배역·글을 고친다(SOMA-669). 보낸 항목만 바꾼다. 대사가 아니게 바꾸면 배역은 저절로 빠지고,
      * 대사로 바꾸면 {@code character_id} 가 있어야 한다(원래 대사였으면 빼도 된다).
@@ -87,11 +94,13 @@ final class ScriptDtos {
             @NotNull @Schema(maxLength = 5000) String text) {
     }
 
-    /** 제목과 배역의 이름·목소리만 고친다. 보낸 항목만 바꾸고 줄은 받지 않는다. */
+    /** 제목과 배역의 이름·목소리, 상대역 말투만 고친다. 보낸 항목만 바꾸고 줄은 받지 않는다. */
     @Schema(name = "ReadingScriptPatch", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record PatchRequest(
             @Schema(nullable = true, maxLength = 200) String title,
-            List<@NotNull @Valid CharacterPatchInput> characters) {
+            List<@NotNull @Valid CharacterPatchInput> characters,
+            @Schema(nullable = true, description = "고품질 목소리의 상대역 말투(neutral 담담하게·scene 장면에 맞게). 없거나 null 이면 그대로다")
+            @JsonProperty("voice_tone") VoiceToneInput voiceTone) {
     }
 
     /**
@@ -152,6 +161,9 @@ final class ScriptDtos {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID id,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String title,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, implementation = ScriptSource.class) String source,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"neutral", "scene"},
+                    description = "고품질 목소리의 상대역 말투 — neutral 담담하게(기본)·scene 장면에 맞게(reading.cloud-voice)")
+            String voiceTone,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<CharacterResponse> characters,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<LineResponse> lines,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED,

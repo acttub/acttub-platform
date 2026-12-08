@@ -46,7 +46,7 @@ class SessionUpcomingVoiceLinesTest {
                 new LineView(UUID.randomUUID(), 3, "dialogue", partner, "둘", 3, null, null)));
         when(scripts.find(user, script)).thenReturn(view);
 
-        assertThat(upcoming.after(user, session, "하나", "M1", 3)).containsExactly(new Line("둘", "M1"));
+        assertThat(upcoming.after(user, session, "하나", "M1", 3)).containsExactly(new Line("둘", "M1", view.lines().get(2).id()));
     }
 
     @Test
@@ -105,6 +105,7 @@ class SessionUpcomingVoiceLinesTest {
                 new LineView(UUID.randomUUID(), 2, "dialogue", me, "내 줄", 2, null, null),
                 new LineView(UUID.randomUUID(), 3, "dialogue", partner, "둘", 3, null, null)));
         when(scripts.find(user, script)).thenReturn(view);
-        assertThat(upcoming.all(user, session)).containsExactly(new Line("하나", "M1"), new Line("둘", "M1"));
+        assertThat(upcoming.all(user, session)).containsExactly(
+                new Line("하나", "M1", view.lines().get(0).id()), new Line("둘", "M1", view.lines().get(2).id()));
     }
 }

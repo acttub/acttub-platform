@@ -43,6 +43,8 @@ import com.acttub.actingapi.reading.reading.app.SessionService;
 import com.acttub.actingapi.reading.reading.app.VoiceModelService;
 import com.acttub.actingapi.reading.reading.app.VoiceModelStorage;
 import com.acttub.actingapi.reading.reading.app.VoiceSynthesizer;
+import com.acttub.actingapi.reading.reading.app.SceneVoiceDirections;
+import com.acttub.actingapi.reading.reading.app.VoiceTagRepository;
 import com.acttub.actingapi.reading.reading.domain.ScriptFileRules;
 import com.acttub.actingapi.reading.reading.domain.ScriptSplitMode;
 import com.acttub.actingapi.reading.reading.domain.ScriptSplitRules;
@@ -98,10 +100,11 @@ class ReadingConfiguration {
     @Bean
     CloudVoiceService cloudVoiceService(CloudVoiceRepository repository, CloudVoiceStorage storage,
             VoiceSynthesizer synthesizer, CloudVoiceSettings settings, Clock clock, ObjectProvider<VoicePlan> plan,
-            SessionRepository sessions, ScriptRepository scripts) {
-        // 회차의 다음 상대 대사를 미리 만든다(SOMA-949).
+            SessionRepository sessions, ScriptRepository scripts, VoiceTagRepository tags, OpenAiTextGenerators generators) {
+        // 회차의 다음 상대 대사를 미리 만든다(SOMA-949). 상대역 말투의 장면 태그는 대본 나누기와 같은 키·모델로 묻는다(SOMA-1231).
         return new CloudVoiceService(repository, storage, synthesizer, settings, clock,
-                plan.getIfAvailable(() -> VoicePlan.NONE), new SessionUpcomingVoiceLines(sessions, scripts), null);
+                plan.getIfAvailable(() -> VoicePlan.NONE), new SessionUpcomingVoiceLines(sessions, scripts), null,
+                new SceneVoiceDirections(tags, scripts, generators.scriptSplit(), clock));
     }
 
     @Bean

@@ -17,6 +17,7 @@ import com.acttub.actingapi.reading.reading.app.CloudVoiceStorage;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository;
 import com.acttub.actingapi.reading.reading.app.VoiceModelStorage;
 import com.acttub.actingapi.reading.reading.app.VoiceSynthesizer;
+import com.acttub.actingapi.reading.reading.app.VoiceTagRepository;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -46,8 +47,11 @@ class CloudVoiceIT {
     @Autowired JwtService jwt;
     @Autowired ObjectMapper mapper;
     @Autowired CloudVoiceRepository voices;
+    @Autowired VoiceTagRepository tags;
     String bearer;
     UUID user;
+    /** 가짜 합성기가 받은 글(SOMA-1231 — 말투 태그가 붙었는지 본다). */
+    static final List<String> PROMPTS = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -68,6 +72,99 @@ class CloudVoiceIT {
                 VALUES (?,?,now() - interval '1 day',now() + interval '30 days','test')
                 """, UUID.randomUUID(), user);
         bearer = "Bearer " + jwt.issueAccessToken(user).value();
+        PROMPTS.clear();
+    }
+
+    // ── SOMA-1231: 상대역 말투 ──
+
+    /** 배역 하나와 그 대사 한 줄의 대본. 줄 id 를 준다. */
+    private UUID scriptWithDialogue(UUID owner, UUID script, String text) {
+        UUID character = UUID.randomUUID();
+        UUID line = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO scripts(id,user_id,title,raw_text,raw_hash,source,request_id,request_fingerprint)
+                VALUES (?,?,'대본','원문',repeat('0',64),'paste',?,?)
+                """, script, owner, UUID.randomUUID(), "f".repeat(64));
+        jdbc.update("INSERT INTO script_characters(id,script_id,name,sort_order) VALUES (?,?,'지호',0)", character, script);
+        jdbc.update("INSERT INTO script_lines(id,script_id,ordinal,kind,character_id,text) VALUES (?,?,1,'dialogue',?,?)",
+                line, script, character, text);
+        return line;
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse patchScript(UUID script, String body) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/v2/reading/scripts/" + script)
+                .header("Authorization", bearer).contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body))
+                .andReturn().getResponse();
+    }
+
+    @Test
+    void reading_cloudVoice_scriptToneIsNeutralUntilPatched() throws Exception {
+        UUID script = UUID.randomUUID();
+        scriptWithDialogue(user, script, "가지 마.");
+        var shown = mvc.perform(get("/v2/reading/scripts/" + script).header("Authorization", bearer)).andReturn().getResponse();
+        assertThat(mapper.readTree(shown.getContentAsString()).path("voice_tone").stringValue(null)).isEqualTo("neutral");
+
+        var scene = patchScript(script, "{\"voice_tone\":\"scene\"}");
+        assertThat(scene.getStatus()).isEqualTo(200);
+        assertThat(mapper.readTree(scene.getContentAsString()).path("voice_tone").stringValue(null)).isEqualTo("scene");
+        // 키가 없거나 null 이면 그대로다.
+        var kept = patchScript(script, "{\"title\":\"새 제목\",\"voice_tone\":null}");
+        assertThat(mapper.readTree(kept.getContentAsString()).path("voice_tone").stringValue(null)).isEqualTo("scene");
+        assertThat(patchScript(script, "{\"voice_tone\":\"loud\"}").getStatus()).isEqualTo(422);
+        assertThat(jdbc.queryForObject("SELECT voice_tone FROM scripts WHERE id=?", String.class, script)).isEqualTo("scene");
+    }
+
+    @Test
+    void reading_cloudVoice_toneTagsAreKeptPerLineAndOnlyForMyLines() {
+        UUID script = UUID.randomUUID();
+        UUID line = scriptWithDialogue(user, script, "가지 마.");
+        jdbc.update("UPDATE scripts SET voice_tone='scene' WHERE id=?", script);
+        Instant now = Instant.parse("2026-12-08T00:00:00Z");
+
+        assertThat(tags.lineTones(user, List.of(line)).get(line))
+                .isEqualTo(new VoiceTagRepository.LineTone(script, "scene", "가지 마.", null, null));
+        tags.save(java.util.Map.of(line, new VoiceTagRepository.StoredTag("a".repeat(64), "quiet, pleading")), "m1", now);
+        tags.save(java.util.Map.of(line, new VoiceTagRepository.StoredTag("b".repeat(64), "cold, firm")), "m2", now);
+        assertThat(tags.lineTones(user, List.of(line)).get(line).stored())
+                .isEqualTo(new VoiceTagRepository.StoredTag("b".repeat(64), "cold, firm"));
+        assertThat(jdbc.queryForObject("SELECT model FROM reading_voice_tags WHERE line_id=?", String.class, line)).isEqualTo("m2");
+
+        // 남의 줄은 보이지 않는다. 그사이 지워진 줄의 태그는 넣지 않고 나머지는 넣는다.
+        UUID other = UUID.randomUUID();
+        jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", other);
+        assertThat(tags.lineTones(other, List.of(line))).isEmpty();
+        UUID second = scriptWithDialogue(user, UUID.randomUUID(), "놔.");
+        var batch = new java.util.LinkedHashMap<UUID, VoiceTagRepository.StoredTag>();
+        batch.put(UUID.randomUUID(), new VoiceTagRepository.StoredTag("c".repeat(64), "warm"));
+        batch.put(second, new VoiceTagRepository.StoredTag("d".repeat(64), "flat"));
+        tags.save(batch, "m3", now);
+        assertThat(tags.tags(List.of(second))).containsOnlyKeys(second);
+        // 줄을 지우면 태그도 지워진다.
+        jdbc.update("DELETE FROM script_lines WHERE id=?", line);
+        assertThat(tags.tags(List.of(line))).isEmpty();
+    }
+
+    @Test
+    void reading_cloudVoice_lineIdAddsTheScriptToneTagAndOldRequestsStayPlain() throws Exception {
+        UUID line = scriptWithDialogue(user, UUID.randomUUID(), "가지 마.");
+
+        var toned = synthesize("{\"text\":\"가지 마.\",\"voice\":\"F1\",\"line_id\":\"" + line + "\"}");
+        assertThat(toned.getStatus()).isEqualTo(200);
+        assertThat(PROMPTS).containsExactly("[calm, even, neutral tone] 가지 마.");
+        // 줄 id 가 없는 옛 앱은 태그 없이, 말투 음성과 섞이지 않게 따로 만든다.
+        assertThat(synthesize("{\"text\":\"가지 마.\",\"voice\":\"F1\"}").getStatus()).isEqualTo(200);
+        assertThat(PROMPTS).containsExactly("[calm, even, neutral tone] 가지 마.", "가지 마.");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reading_voice_cache", Long.class)).isEqualTo(2L);
+
+        // 남의 줄·모르는 값은 없는 것과 같다 — 태그 없는 저장본을 준다.
+        UUID other = UUID.randomUUID();
+        jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", other);
+        UUID othersLine = scriptWithDialogue(other, UUID.randomUUID(), "가지 마.");
+        for (String id : List.of(othersLine.toString(), "not-a-uuid")) {
+            var plain = synthesize("{\"text\":\"가지 마.\",\"voice\":\"F1\",\"line_id\":\"" + id + "\"}");
+            assertThat(mapper.readTree(plain.getContentAsString()).path("cached").booleanValue(false)).isTrue();
+        }
+        assertThat(PROMPTS).hasSize(2);
     }
 
     @Test
@@ -191,12 +288,12 @@ class CloudVoiceIT {
     }
 
     @Test
-    void reading_cloudVoice_allCachedNeedsEverySavedLine() {
+    void reading_cloudVoice_cachedAmongGivesOnlySavedLines() {
         jdbc.update("INSERT INTO reading_voice_cache(hash,model,voice,byte_size,created_at) VALUES ('h1','m','Kore',4,now()),('h2','m','Kore',4,now())");
-        // SOMA-1056: 재연습 회차는 상대 대사가 전부 저장돼 있어야 연다. 같은 줄이 여러 번 나와도 한 번으로 센다.
-        assertThat(voices.allCached(List.of("h1", "h2", "h1"))).isTrue();
-        assertThat(voices.allCached(List.of("h1", "missing"))).isFalse();
-        assertThat(voices.allCached(List.of())).isFalse();
+        // SOMA-1056: 재연습 회차는 상대 대사가 전부 저장돼 있어야 연다 — 서비스가 줄마다 저장된 열쇠가 있는지 본다.
+        assertThat(voices.cachedAmong(List.of("h1", "h2", "h1"))).containsExactlyInAnyOrder("h1", "h2");
+        assertThat(voices.cachedAmong(List.of("h1", "missing"))).containsExactly("h1");
+        assertThat(voices.cachedAmong(List.of())).isEmpty();
     }
 
     @Test
@@ -324,7 +421,12 @@ class CloudVoiceIT {
                 public String downloadUrl(String key, int expiresInSeconds) { return "https://example.test/" + key; }
             };
         }
-        @Bean @Primary VoiceSynthesizer fakeVoiceSynthesizer() { return (text, voice) -> new byte[] {1, 2}; }
+        @Bean @Primary VoiceSynthesizer fakeVoiceSynthesizer() {
+            return (text, voice) -> {
+                PROMPTS.add(text);
+                return new byte[] {1, 2};
+            };
+        }
         @Bean @Primary CloudVoiceStorage fakeCloudVoiceStorage() {
             return new CloudVoiceStorage() {
                 public boolean configured() { return true; }
