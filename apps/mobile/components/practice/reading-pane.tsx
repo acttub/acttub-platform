@@ -47,7 +47,6 @@ import { resumeSessionOf } from '@/lib/reading/redesign-748';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { lastRead, rememberRead } from '@/lib/last-reads';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent } from '@/lib/reading/store';
-import { openResume } from '@/lib/reading/resume-open';
 import { keepWords } from '@/lib/text/keep-words';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { easing, motion } from '@/constants/motion';
@@ -344,23 +343,18 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     else if (choice === 'make') router.push({ pathname: '/script-cocreate', params: { mode: 'reading' } });
   };
 
-  /** 진행 중 회차로 이어 읽는다. 회차를 모르면(줄에서 누름) 받아 둔 회차 → 서버 순으로 찾고, 없으면 대본 상세를 연다. */
-  const continueReading = async (script: ScriptCard, known: SessionCard | null) => {
+  /** 리딩 중인 대본의 카드·줄 버튼은 그 대본의 시작 화면(구간·배역 고르기)을 연다. 멈춘 줄로 바로 들어가면 절반이 15초 안에
+   *  나갔고(1.1.x 「이어서 읽기」, 12/8 PostHog 30일), 시작 화면을 거친 리딩은 16%만 그랬다. 시작 화면은 마지막 구간을 기본으로 골라 둔다. */
+  const openStart = async (script: ScriptCard) => {
     if (resuming) return;
     setResuming(true);
     try {
-      const cached = lastRead<{ sessions: SessionCard[] }>(`readingSessions:${script.id}`)?.sessions;
-      const session = known ?? resumeSessionOf(cached ?? (await listSessions(script.id).catch(() => [])));
-      if (!session) {
-        await open(script);
-        return;
-      }
-      const where = await openResume(script.id, session.id);
-      if (where !== 'play') {
+      const opened = await loadIntoCurrent(script.id);
+      if (!opened) {
         void load(q);
         return;
       }
-      router.push('/reading/play');
+      router.push('/reading/range');
     } finally {
       setResuming(false);
     }
@@ -369,7 +363,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   /** 대본의 「다음 할 일」 — 이어서 읽기 / 이 장면 찍기 / 코칭 받기(찍은 영상으로) / 다시 읽기(대본 상세). */
   const runNext = async (script: ScriptCard, step: PracticeStep, from: 'card' | 'row', session: SessionCard | null = null) => {
     logEvent('practice_next_tap', { action: ACTION_OF[step] });
-    if (step === 'reading') return continueReading(script, session);
+    if (step === 'reading') return openStart(script);
     if (step === 'coached') return open(script);
     if (step === 'shot') {
       return startSceneCoaching(router, currentFirstUseOwner(), { id: script.id, title: script.title, roles: script.my_character_names }, takes[script.id]);
@@ -394,6 +388,11 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const memoTakes = useNextTakes([memoPracticeId]);
   const memo = memoPracticeId ? (memoTakes[memoPracticeId] ?? null) : null;
   const cardBusy = resuming || (!!resume && sceneStart.opening === resume.script.id);
+  // 카드가 보인 횟수 — 누른 비율(practice_next_tap ÷ 이것)을 재려고 남긴다(12/8, 예전엔 보인 횟수가 없어 비율을 못 냈다).
+  const shownKey = resume && !searching && !showEntry ? `${resume.script.id}:${resume.step}` : null;
+  useEffect(() => {
+    if (shownKey) logEvent('practice_card_shown', { action: ACTION_OF[shownKey.split(':')[1] as PracticeStep] });
+  }, [shownKey]);
 
   const voiceBar = (
     cloudVoice.status?.available ? (
@@ -507,6 +506,40 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         <>
           {resume && !searching && (() => {
             const scriptRole = t('practiceTab.scriptRole', { title: resume.script.title, roles: myCharactersLabel(resume.script) });
+            if (resume.step === 'reading') {
+              // 리딩 중 카드(12/8 사용자 「너무 두껍고 뭐 하는 버튼인지 모르겠다」) — 얇은 한 줄: 재생 동그라미 · 「대본 · 배역」과 진도 막대 · 「연습하기」.
+              // 누르면 시작 화면으로 간다(openStart). 상세의 「연습하기」 버튼과 같은 말·같은 아이콘이다.
+              const done = resume.session?.progress?.done ?? 0;
+              const total = resume.session?.progress?.total ?? 0;
+              const ratio = total > 0 ? Math.min(1, done / total) : 0;
+              return (
+                <Animated.View key={`${resume.script.id}:reading`} entering={reduceMotion ? undefined : FadeIn.duration(motion.standard).easing(easing.enter)}>
+                  <Pressable
+                    style={({ pressed }) => [styles.startCard, pressed && styles.pressed]}
+                    onPress={() => void runNext(resume.script, 'reading', 'card', resume.session)}
+                    disabled={cardBusy}
+                    accessibilityRole="button"
+                    accessibilityState={{ busy: cardBusy, disabled: cardBusy }}
+                    accessibilityLabel={cardBusy ? t('loadingText.preparing') : t('practiceTab.startA11y', { title: scriptRole, done, total })}
+                    ph-label="reading_resume_card"
+                    testID="practice-next-reading">
+                    <View style={styles.startPlay}>
+                      <Feather name="play" size={18} color={palette.onAccent} />
+                    </View>
+                    <View style={styles.resumeTexts}>
+                      <Text style={styles.startTitle} numberOfLines={1}>{scriptRole}</Text>
+                      <View style={styles.startProgressRow}>
+                        <View style={styles.startTrack}>
+                          <View style={[styles.startFill, { width: `${Math.round(ratio * 100)}%` }]} />
+                        </View>
+                        <Text style={styles.startCount}>{t('practiceTab.startProgress', { done, total })}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.startGo}>{cardBusy ? t('loadingText.preparing') : t('reading.practice')}</Text>
+                  </Pressable>
+                </Animated.View>
+              );
+            }
             const card = nextCardCopy(resume, scriptRole, memo);
             return (
               // 카드 전체를 누른다 — 카드 안에 따로 버튼을 두지 않는다(UX 가이드 5절, 10/23).
@@ -526,7 +559,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                     단계 알약(「대사 익히는 중」)과 리딩 중의 「「이어서 읽기」를 누르면…」 안내는 제목·버튼과 겹쳐 뺐다(12/2 「쓸데없는 텍스트」). */}
                 <View style={styles.resumeTexts}>
                   <Text style={styles.resumeTitle} numberOfLines={2} accessibilityLabel={card.title}>{keepWords(card.title)}</Text>
-                  {card.hint && resume.step !== 'reading' ? <Text style={styles.resumeHint} numberOfLines={1} accessibilityLabel={card.hint}>{card.hint.split('\n')[0]}</Text> : null}
+                  {card.hint ? <Text style={styles.resumeHint} numberOfLines={1} accessibilityLabel={card.hint}>{card.hint.split('\n')[0]}</Text> : null}
                 </View>
                 <View style={styles.resumeBtn}>
                   <Text style={styles.resumeBtnText} numberOfLines={1}>{cardBusy ? t('loadingText.preparing') : card.go}</Text>
@@ -856,6 +889,14 @@ const styles = StyleSheet.create({
   entryGoPlain: { borderWidth: 1, borderColor: palette.border },
   resumeCard: { flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: heroCard.bg, borderRadius: radius.xl, paddingVertical: space[3], paddingHorizontal: space[4], overflow: 'hidden' },
   resumeTexts: { flex: 1, minWidth: 0, gap: 2 },
+  startCard: { flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: palette.bgSoft, borderRadius: radius.xl, paddingVertical: space[3], paddingHorizontal: space[4] },
+  startPlay: { width: 40, height: 40, borderRadius: radius.full, backgroundColor: palette.blue, alignItems: 'center', justifyContent: 'center', paddingLeft: 2 },
+  startTitle: { ...type.body2Bold, color: palette.text },
+  startProgressRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginTop: 6 },
+  startTrack: { flex: 1, height: 4, borderRadius: radius.full, backgroundColor: palette.border, overflow: 'hidden' },
+  startFill: { height: 4, borderRadius: radius.full, backgroundColor: palette.blue },
+  startCount: { ...type.caption, color: palette.textMeta },
+  startGo: { ...type.body2Bold, color: palette.blue },
   resumeEyebrow: { ...type.captionBold, color: palette.onMediaSub },
   resumeTitle: { ...type.headline, color: palette.onAccent },
   resumeHint: { ...type.caption, color: palette.onMediaSub },

@@ -116,16 +116,17 @@ test('대본 카드마다 배역·대사 수·상태를 보여 준다', async ()
   expect(screen.getByRole('header', { name: '연습' })).toBeOnTheScreen();
 });
 
-test('이어 읽을 회차가 있으면 pen R1.3처럼 「이전에 하던 데부터 · K/N줄에서 멈췄어요」 카드와 「이어서 읽기」를 보인다', async () => {
+test('이어 읽을 회차가 있으면 얇은 카드에 「대본 - 배역」·진도 K/N·「연습하기」를 보인다(12/8)', async () => {
   (listSessions as jest.Mock).mockResolvedValue([{ id: 'r1', status: 'in_progress', progress: { done: 8, total: 15 } }]);
   await render(<ReadingList />);
 
-  expect(await screen.findByTestId('practice-next-reading')).not.toHaveTextContent(/대사 익히는 중/);
-  expect(screen.getByLabelText('옥상 장면 - 민지\n대사 8/15개에서 멈췄어요')).toBeOnTheScreen();
-  expect(screen.queryByLabelText('「이어서 읽기」를 누르면 멈춘 대목부터 읽어요.')).not.toBeOnTheScreen();
-  // 카드 버튼 하나와 그 대본 줄의 글자 버튼 하나.
-  expect(screen.getAllByText('이어서 읽기')).toHaveLength(2);
-  expect(screen.queryByText('한 번 더 하기')).not.toBeOnTheScreen();
+  const next = await screen.findByTestId('practice-next-reading');
+  expect(next).not.toHaveTextContent(/대사 익히는 중/);
+  expect(screen.getByText('8/15')).toBeOnTheScreen();
+  expect(screen.queryByText(/멈췄어요/)).not.toBeOnTheScreen();
+  // 카드의 「연습하기」와 그 대본 줄의 글자 버튼 하나.
+  expect(screen.getAllByText('연습하기')).toHaveLength(2);
+  expect(screen.queryByText('이어서 읽기')).not.toBeOnTheScreen();
 });
 
 test('순서는 이어 하기 → 새 대본 → 지난 기록(업로드한 대본)이고, 이어 할 회차가 없으면 새 대본이 맨 위다(SOMA-1123)', async () => {

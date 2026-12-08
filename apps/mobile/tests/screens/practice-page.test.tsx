@@ -196,14 +196,22 @@ describe('다음 할 일 카드', () => {
     expect(within(next).queryByText(/코치 메모/)).not.toBeOnTheScreen();
   });
 
-  test('리딩 중이면 「대본 - 배역 / 대사 K/N개에서 멈췄어요」와 「이어서 읽기」만 — 단계 알약·안내 줄은 없다(12/2)', async () => {
+  test('리딩 중이면 얇은 카드 — 「대본 - 배역」·진도 K/N·「연습하기」, 누르면 시작 화면(구간·배역 고르기)으로 간다(12/8)', async () => {
     (listScripts as jest.Mock).mockResolvedValue({ scripts: [card({ status: 'reading' })], total_count: 1, in_progress_count: 1 });
     (listSessions as jest.Mock).mockResolvedValue([{ id: 'r1', status: 'in_progress', progress: { done: 3, total: 9 } }]);
     await render(<PracticePage />);
     const next = await screen.findByTestId('practice-next-reading');
     expect(within(next).queryByText('대사 익히는 중')).not.toBeOnTheScreen();
-    expect(within(next).getByLabelText('옥상 장면 - 민지\n대사 3/9개에서 멈췄어요')).toBeOnTheScreen();
-    expect(within(next).getByText('이어서 읽기')).toBeOnTheScreen();
+    expect(within(next).queryByText(/멈췄어요/)).not.toBeOnTheScreen();
+    expect(within(next).getByText('옥상 장면 - 민지')).toBeOnTheScreen();
+    expect(within(next).getByText('3/9')).toBeOnTheScreen();
+    expect(within(next).getByText('연습하기')).toBeOnTheScreen();
+    expect(next).toHaveProp('accessibilityLabel', '옥상 장면 - 민지 연습하기, 대사 3/9');
+    expect(logged('practice_card_shown').at(-1)).toEqual({ action: 'read' });
+    (loadIntoCurrent as jest.Mock).mockResolvedValue(true);
+    await fireEvent.press(next);
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/reading/range'));
+    expect(mockRouter.push).not.toHaveBeenCalledWith('/reading/play');
   });
 
   test('첫 사용자(대본 없음)는 카드 없이 지금 리딩 첫 화면의 입구 그대로', async () => {
