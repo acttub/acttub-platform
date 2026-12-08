@@ -83,3 +83,29 @@ test('react-native Switch 는 BlueSwitch 만 직접 쓴다', () => {
     '스위치는 components/ui/list-rows.tsx 의 BlueSwitch 를 쓰세요.',
   );
 });
+
+test('DESIGN.md 값이 palette·tokens·motion 과 같다', () => {
+  const design = read('DESIGN.md');
+  const kebab = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  const block = (src, name) => src.match(new RegExp(`export const ${name} = \\{([^}]*)\\}`))[1];
+  const pairs = (body) => [...body.matchAll(/([\w.]+|'[\d.]+'|[\d.]+):\s*(\d+)/g)].map(([, k, v]) => [k.replace(/'/g, ''), v]);
+  const expected = [];
+
+  for (const [, name, hex] of read('constants/palette.ts').matchAll(/^\s*(\w+): '(#[0-9A-Fa-f]+)'/gm)) {
+    expected.push(`${kebab(name)}: "${hex}"`);
+  }
+  const tokens = read('constants/tokens.ts');
+  for (const [, name, size, line, weight] of tokens.matchAll(
+    /^\s*(\w+): \{ fontSize: (\d+), lineHeight: (\d+), fontWeight: '(\d+)' \}/gm,
+  )) {
+    expected.push(`${name}: { fontSize: ${size}px, lineHeight: ${line}px, fontWeight: ${weight} }`);
+  }
+  const px = (name) => pairs(block(tokens, name)).map(([k, v]) => `${k}: ${v}px`).join(', ');
+  expected.push(`rounded: { ${px('radius')} }`, `spacing: { ${px('space')} }`);
+  const ms = pairs(block(read('constants/motion.ts'), 'motion')).map(([k, v]) => `${k}: ${v}ms`).join(', ');
+  expected.push(`motion: { ${ms} }`);
+
+  assert.ok(expected.length >= 39, `읽은 값이 너무 적습니다(${expected.length}). 정규식을 확인하세요.`);
+  const missing = expected.filter((line) => !design.includes(line));
+  assert.deepEqual(missing, [], 'constants 값이 바뀌면 DESIGN.md 앞부분도 같이 고치세요.');
+});
