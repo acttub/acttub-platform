@@ -147,6 +147,7 @@ reading_session_ratings: 1행 → 1행
   user_id=남: 1 → 1
 reading_sessions: 1행 → 1행
   user_id=남: 1 → 1
+reading_voice_tags: 1행 → 1행
 reading_voice_usage: 1행 → 1행
   user_id=남: 1 → 1
 refresh_tokens: 4행 → 4행

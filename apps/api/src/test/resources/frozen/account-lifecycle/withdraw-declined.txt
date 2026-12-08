@@ -252,6 +252,8 @@ reading_sessions: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인/리딩 회차>
+reading_voice_tags: 2행 → 1행
+  - <본인/대본/줄/대사>
 reading_voice_usage: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1

@@ -315,6 +315,8 @@ final class AccountLifecycleSeed {
                 id(who + "/리딩 발음 리포트"), reading, user);
         jdbc.update("INSERT INTO line_memorization(id,user_id,line_id,status) VALUES (?,?,?,'memorized')",
                 id(who + "/암기 상태"), user, line);
+        jdbc.update("INSERT INTO reading_voice_tags(line_id,text_hash,tag,model,created_at) VALUES (?,?,'calm','tag-model',?)",
+                line, hash(who + "/대본/줄/대사/말투"), at(Duration.ZERO));
         UUID scriptUpload = id(who + "/대본 원본 파일");
         jdbc.update("""
                 INSERT INTO script_uploads(id,user_id,object_key,byte_size,raw_text,script_id,expires_at,file_name)

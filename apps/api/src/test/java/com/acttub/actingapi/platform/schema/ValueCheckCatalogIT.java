@@ -16,6 +16,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.acttub.actingapi.reading.reading.domain.VoiceDirection;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -173,7 +174,10 @@ class ValueCheckCatalogIT {
             // 블로그 글(V80)의 값 목록은 domain 의 BlogRules 상수가 들고 저장소 native SQL 만 쓴다.
             "ck_blog_posts_category",
             "ck_blog_posts_app_cta",
-            "ck_blog_posts_status");
+            "ck_blog_posts_status",
+            // 대본의 상대역 말투(V112, SOMA-1231)는 domain 의 VoiceDirection.TONES 상수가 들고 저장소가 문자열로 읽고 쓴다
+            // (같은 값인지는 아래 voiceToneCheckMatchesVoiceDirectionTones 가 본다).
+            "ck_scripts_voice_tone");
 
     /**
      * 스펙의 상태 표 하나. {@code file} 은 {@code docs/specs} 아래 경로, {@code table} 은 그 파일 「## 상태」 절 안에서 몇 번째
@@ -248,6 +252,14 @@ class ValueCheckCatalogIT {
         assertThat(valueChecks().keySet())
                 .as("값 CHECK 를 더했으면 BY_CONSTRAINT 나 WITHOUT_JAVA_ENUM 에도 적으세요")
                 .isSubsetOf(union(BY_CONSTRAINT.keySet(), WITHOUT_JAVA_ENUM));
+    }
+
+    @Test
+    @DisplayName("대본 말투 CHECK 가 VoiceDirection.TONES 와 같은 값 목록을 갖는다")
+    void voiceToneCheckMatchesVoiceDirectionTones() {
+        assertThat(valueChecks().get("ck_scripts_voice_tone"))
+                .as("ck_scripts_voice_tone ↔ VoiceDirection.TONES — 한쪽만 고치면 운영에서만 터진다")
+                .containsExactlyElementsOf(VoiceDirection.TONES);
     }
 
     @Test

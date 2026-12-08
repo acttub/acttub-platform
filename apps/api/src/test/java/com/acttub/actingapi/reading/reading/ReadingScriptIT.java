@@ -134,9 +134,10 @@ class ReadingScriptIT {
                 .containsEntry("source", "paste").containsEntry("request_id", requestId).containsEntry("fp", 64);
 
         assertThat(saved.propertyNames().iterator()).toIterable().containsExactlyInAnyOrder(
-                "id", "title", "source", "characters", "lines", "scenes", "recording_count", "open_session_id",
+                "id", "title", "source", "voice_tone", "characters", "lines", "scenes", "recording_count", "open_session_id",
                 "last_session", "created_at", "updated_at");
         assertThat(saved.path("title").stringValue(null)).isEqualTo("갈매기");
+        assertThat(saved.path("voice_tone").stringValue(null)).as("SOMA-1231: 새 대본의 말투는 DB 기본값 neutral 이다").isEqualTo("neutral");
         assertThat(LenientJson.intValue(saved.path("recording_count"))).isZero();
         assertThat(saved.path("open_session_id").isNull()).isTrue();
         assertThat(saved.path("last_session").isNull()).isTrue();

@@ -124,6 +124,7 @@ reading_session_ratings: 1행 → 1행
   user_id=남: 1 → 1
 reading_sessions: 1행 → 1행
   user_id=남: 1 → 1
+reading_voice_tags: 1행 → 1행
 reading_voice_usage: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1

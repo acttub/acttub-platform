@@ -4527,7 +4527,7 @@
       "patch" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Update Script",
-        "description" : "제목과 배역의 이름·목소리만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 같은\n대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 \"자동\"이다.",
+        "description" : "제목과 배역의 이름·목소리, 상대역 말투만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 같은\n대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 \"자동\"이다. voice_tone 은 없거나 null 이면 그대로다.",
         "operationId" : "update_script_v2_reading_scripts__script_id__patch",
         "parameters" : [ {
           "name" : "script_id",
@@ -8524,6 +8524,10 @@
           "session_id" : {
             "type" : "string",
             "title" : "Session Id"
+          },
+          "line_id" : {
+            "type" : "string",
+            "title" : "Line Id"
           }
         },
         "title" : "SynthesizeRequest"
@@ -8827,6 +8831,12 @@
           "source" : {
             "$ref" : "#/components/schemas/ScriptSource"
           },
+          "voice_tone" : {
+            "type" : "string",
+            "description" : "고품질 목소리의 상대역 말투 — neutral 담담하게(기본)·scene 장면에 맞게(reading.cloud-voice)",
+            "enum" : [ "neutral", "scene" ],
+            "title" : "Voice Tone"
+          },
           "characters" : {
             "type" : "array",
             "items" : {
@@ -8881,7 +8891,7 @@
             "title" : "Updated At"
           }
         },
-        "required" : [ "characters", "created_at", "id", "last_session", "lines", "open_session_id", "recording_count", "scenes", "source", "title", "updated_at" ],
+        "required" : [ "characters", "created_at", "id", "last_session", "lines", "open_session_id", "recording_count", "scenes", "source", "title", "updated_at", "voice_tone" ],
         "title" : "ReadingScript"
       },
       "ReadingScriptCharacter" : {
@@ -12829,9 +12839,22 @@
               "$ref" : "#/components/schemas/ReadingScriptCharacterPatch"
             },
             "title" : "Characters"
+          },
+          "voice_tone" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ReadingVoiceTone",
+              "description" : "고품질 목소리의 상대역 말투(neutral 담담하게·scene 장면에 맞게). 없거나 null 이면 그대로다"
+            }, {
+              "type" : "null"
+            } ]
           }
         },
         "title" : "ReadingScriptPatch"
+      },
+      "ReadingVoiceTone" : {
+        "type" : "string",
+        "enum" : [ "neutral", "scene" ],
+        "title" : "ReadingVoiceTone"
       },
       "ReadingScriptLinePatch" : {
         "type" : "object",
