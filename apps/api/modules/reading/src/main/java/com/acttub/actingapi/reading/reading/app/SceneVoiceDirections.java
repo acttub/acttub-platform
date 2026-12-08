@@ -47,7 +47,7 @@ public final class SceneVoiceDirections implements VoiceDirections {
     /** 다른 요청이 같은 대본을 묻고 있을 때 기다리는 최대 시간. */
     static final long WAIT_MILLIS = 15_000;
     private static final GenerationOptions OPTIONS = new GenerationOptions(OpenAiModels.CHAT, "low", 2_000, null, null, CALL_TIMEOUT);
-    private static final Pattern ANSWER = Pattern.compile("^\\s*\\[?(\\d{1,4})\\]?\\s*[:.)\\-]\\s*(.+?)\\s*$");
+    private static final Pattern ANSWER = Pattern.compile("^\\s*\\[?(\\d{1,4})\\]?\\s*[:.)\\-]\\s*(\\S.*)$");
 
     static final String INSTRUCTIONS = """
             You write short delivery tags for a text-to-speech voice that reads the partner's lines while an actor rehearses a script.

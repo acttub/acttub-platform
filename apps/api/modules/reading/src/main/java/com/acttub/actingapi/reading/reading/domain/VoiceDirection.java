@@ -38,7 +38,7 @@ public final class VoiceDirection {
     public static final double SLACK_SECONDS = 1.0;
 
     private static final Pattern HANGUL = Pattern.compile("[가-힣ㄱ-ㅎㅏ-ㅣ]");
-    private static final Pattern WRAPPING = Pattern.compile("^[\\s\\[(\"'“‘]+|[\\s\\])\"'”’.]+$");
+    private static final Pattern WRAPPING = Pattern.compile("(?:^[\\s\\[(\"'“‘]+)|(?:[\\s\\])\"'”’.]+$)");
     private static final Pattern ALLOWED = Pattern.compile("[a-z][a-z ,'-]*");
     private static final Pattern WORD_BREAKS = Pattern.compile("[\\s,]+");
 
