@@ -509,7 +509,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
             </View>
           )}
 
-          <AdSlot slot="reading_tab_top" />
+          <AdSlot slot="reading_tab_top" plainBand />
 
           {list && (
             <View style={styles.sectionHead}>

@@ -73,6 +73,8 @@ type Props = {
    * 학원·우리 앱 이미지는 모서리 없이 규격 비율로 꽉 채운다. 받기 전 자리는 높이 50.
    */
   anchored?: boolean;
+  /** AdMob 배너 양옆 띠를 연한 회색 대신 화면 바탕색으로(연습 탭, 12/8). */
+  plainBand?: boolean;
 };
 
 /**
@@ -88,7 +90,7 @@ type Props = {
 /** AdMob 배너가 이 시간 안에 안 채워지면 칸을 접는다. */
 export const NETWORK_FILL_TIMEOUT_MS = 6000;
 
-export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, anchored = false, reserve = true, onShownChange }: Props) {
+export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, anchored = false, reserve = true, onShownChange, plainBand = false }: Props) {
   const router = useRouter();
   const { profile, user } = useAuth();
   const adsOffUser = useSyncExternalStore(subscribeAdsOff, adsOffFor, adsOffFor);
@@ -206,7 +208,7 @@ export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, a
     const bannerSize = BannerAdSize[size];
     return (
       <FullBleed on={bleed}>
-        <View style={[bleed ? [styles.box, styles.band, { height: spec.height }] : box, styles.network, style]} ph-no-capture>
+        <View style={[bleed ? [styles.box, plainBand ? styles.bandPlain : styles.band, { height: spec.height }] : box, styles.network, style]} ph-no-capture>
           {/* AdMob 초기화가 끝나기 전이나 화면이 아직 안 보였으면 띄만 깔아 자리를 지킨다. */}
           {adMobReady && seen && (
             <BannerAd
@@ -303,8 +305,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   flush: { borderRadius: 0 },
-  // 12/8 사용자 「연한 띠 쓰지 말고 우리 배경색」 — 규격 배너 양옆은 화면 바탕과 같은 색이다.
-  band: { backgroundColor: palette.bg },
+  band: { backgroundColor: palette.bgSoft },
+  // 연습 탭(12/8 사용자 「연한 띠 쓰지 말고 우리 배경색」) — 규격 배너 양옆을 화면 바탕과 같은 색으로 둔다. 다른 화면은 연한 띠 그대로.
+  bandPlain: { backgroundColor: palette.bg },
   creative: {
     borderRadius: AD_RADIUS,
     overflow: 'hidden',
