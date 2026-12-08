@@ -303,7 +303,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   flush: { borderRadius: 0 },
-  band: { backgroundColor: palette.bgSoft },
+  // 12/8 사용자 「연한 띠 쓰지 말고 우리 배경색」 — 규격 배너 양옆은 화면 바탕과 같은 색이다.
+  band: { backgroundColor: palette.bg },
   creative: {
     borderRadius: AD_RADIUS,
     overflow: 'hidden',
