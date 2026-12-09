@@ -1789,6 +1789,7 @@ const en: DeepStringShape<typeof ko> = {
     monologueFinish: 'Finish',
     monologueNextChunk: 'Next lines',
     monologueDoneTitle: 'You read it to the end',
+    monologueNoneHeardTitle: "We couldn't hear your voice",
     monologueMissed: 'You skipped {{count}} of {{total}} sentences.\nTry again from a skipped sentence?',
     monologueAllRead: 'You read all {{total}} sentences.',
     monologueStatusRead: 'Read',

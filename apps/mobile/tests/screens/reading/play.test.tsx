@@ -2395,6 +2395,17 @@ test('독백 끝내기는 받아쓴 글을 녹음 전사로 올린다(#853)', as
   );
 });
 
+test('SOMA-1235: 독백 끝내기 — 한 문장도 못 받아쓰면 제목이 「목소리가 잘 안 들렸어요」다', async () => {
+  await startMonologue();
+  mockStt.finish.mockResolvedValueOnce('');
+
+  await fireEvent.press(screen.getByText('끝내기'));
+
+  expect(await screen.findByText('목소리가 잘 안 들렸어요')).toBeOnTheScreen();
+  expect(screen.queryByText('끝까지 읽었어요')).not.toBeOnTheScreen();
+  expect(screen.getByText('4문장 중 4문장을 빠뜨렸어요.\n빠진 문장부터 다시 해 볼까요?')).toBeOnTheScreen();
+});
+
 test('SOMA-597: 끝내기 — 끝난 뒤 문장별로 맞춰 빠뜨린 문장만 표시하고, 여기부터 다시는 그 문장부터 새 회차를 연다', async () => {
   const server = await startMonologue();
   mockStt.finish.mockResolvedValueOnce('그래서 더 말하기 싫었어 네가 그걸 아니까 그래서 더 아팠어');
