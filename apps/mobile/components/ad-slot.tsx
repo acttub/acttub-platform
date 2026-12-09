@@ -297,8 +297,10 @@ function FullBleed({ on = true, children }: { on?: boolean; children: ReactNode 
 }
 
 const styles = StyleSheet.create({
+  // width 100% 에 바깥 여백(marginHorizontal)이 더해지면 부모보다 넓어져 오른쪽이 잘린다(12/9 폰 QA, 분석 대기 300×250).
+  // stretch 는 여백을 뺀 폭을 채운다.
   box: {
-    width: '100%',
+    alignSelf: 'stretch',
   },
   network: {
     alignItems: 'center',

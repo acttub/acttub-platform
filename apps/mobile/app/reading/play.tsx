@@ -2107,10 +2107,12 @@ export default function ReadingPlay() {
     if (monologue) {
       const compared = sttMode?.kind === 'stt' && !!monoResult;
       const total = monoResult?.rows.length ?? 0;
+      // 한 문장도 못 받아썼으면 축하 대신 소리를 못 들었다고 말한다(SOMA-1235, 12/9 폰 QA).
+      const noneHeard = compared && total > 0 && monoResult!.missed === total;
       const statusLabel = { read: t('reading.monologueStatusRead'), missed: t('reading.monologueStatusMissed'), different: t('reading.monologueStatusDifferent') };
       return (
         <>
-          <DoneScreen mascot={MASCOT_IMG[donePose]} title={t('reading.monologueDoneTitle')} onHome={goHome} homeDisabled={doneLocked} mascotTop scrollRef={doneScrollRef} footer={<>{reportRow}{readAgainButton}</>}>
+          <DoneScreen mascot={MASCOT_IMG[noneHeard ? NOT_COUNTED_POSE : donePose]} mascotMotion={noneHeard ? 'none' : undefined} title={t(noneHeard ? 'reading.monologueNoneHeardTitle' : 'reading.monologueDoneTitle')} onHome={goHome} homeDisabled={doneLocked} mascotTop scrollRef={doneScrollRef} footer={<>{reportRow}{readAgainButton}</>}>
             <View style={styles.doneBody}>
               <View style={styles.doneHead}>
                 {compared && (
