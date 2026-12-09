@@ -1035,6 +1035,8 @@ const en: DeepStringShape<typeof ko> = {
     sourceRecord: 'Record now',
     sourceRecordSub: 'Not recorded yet (portrait, waist up)',
     sourceGallerySub: 'You shot it with your phone camera',
+    sourceTalk: 'Talk, no video',
+    sourceTalkSub: 'Stuck spots, a character, or worries',
     // After a video is picked (same video step)
     readyBubble: 'We’ll ask about this video',
   },

@@ -1032,6 +1032,8 @@ const ko = {
     sourceRecord: '지금 찍기',
     sourceRecordSub: '아직 안 찍었으면 (세로로, 허리 위까지)',
     sourceGallerySub: '휴대폰 카메라로 찍어 뒀으면',
+    sourceTalk: '영상 없이 말로',
+    sourceTalkSub: '막힌 곳·인물·고민을 말로 물어봐요',
     // 영상을 고른 뒤(같은 영상 단계)
     readyBubble: '이 영상으로 질문을 받을게요',
   },
