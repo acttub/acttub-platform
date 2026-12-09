@@ -7,6 +7,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.security.SignatureException;
 import java.security.spec.X509EncodedKeySpec;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,7 +32,8 @@ import tools.jackson.databind.ObjectMapper;
  * AdMob 보상형 광고의 서버 측 확인(SSV) 서명 검사(SOMA-1067).
  *
  * <p>AdMob 은 콜백 주소에 쿼리를 붙여 GET 으로 부르고, 마지막 두 칸이 {@code signature} 와 {@code key_id} 다. 서명한 내용은
- * <b>받은 그대로의(URL 인코딩된) 쿼리 문자열에서 {@code &signature=} 앞까지</b>이고, 서명은 ECDSA(SHA-256)의 DER 값을 web-safe
+ * <b>쿼리 문자열에서 {@code &signature=} 앞까지를 % 디코딩한 것</b>이고(Google Tink 의 {@code URI#getQuery} 와 같다. 12/9 실제 AdMob
+ * 확인 요청의 {@code reward_item=%EC%BD%94%EC%B9%AD} 는 디코딩한 "코칭" 에만 서명이 맞았다), 서명은 ECDSA(SHA-256)의 DER 값을 web-safe
  * base64 로 적은 것이다. 공개키는 Google 이 {@value #KEYS_URL} 에 {@code {"keys":[{"keyId":…,"pem":…,"base64":…}]}} 로 낸다.
  *
  * <p>키는 받은 뒤 {@link #KEY_TTL} 동안 기억한다. 모르는 {@code key_id} 가 오면(키 교체) 다시 받되 {@link #REFETCH_GAP} 에 한 번까지만
@@ -95,11 +97,33 @@ public class AdMobRewardVerifier {
         }
         try {
             Signature verifier = Signature.getInstance("SHA256withECDSA");
-            verifier.initVerify(key);
-            verifier.update(content.getBytes(StandardCharsets.UTF_8));
-            return verifier.verify(der);
+            String decoded = percentDecoded(content);
+            if (decoded != null && verifies(verifier, key, decoded, der)) {
+                return true;
+            }
+            // 인코딩할 글자가 없으면 둘이 같다. 받은 그대로에 맞는 서명도 받아 둔다.
+            return !content.equals(decoded) && verifies(verifier, key, content, der);
         } catch (GeneralSecurityException invalid) {
             return false;
+        }
+    }
+
+    private static boolean verifies(Signature verifier, PublicKey key, String content, byte[] der) throws GeneralSecurityException {
+        verifier.initVerify(key);
+        verifier.update(content.getBytes(StandardCharsets.UTF_8));
+        try {
+            return verifier.verify(der);
+        } catch (SignatureException malformed) {
+            return false;
+        }
+    }
+
+    /** % 인코딩만 푼다. {@code +} 는 그대로 둔다({@code URI#getQuery} 와 같이). 깨진 % 인코딩이면 null. */
+    static String percentDecoded(String content) {
+        try {
+            return URLDecoder.decode(content.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformed) {
+            return null;
         }
     }
 

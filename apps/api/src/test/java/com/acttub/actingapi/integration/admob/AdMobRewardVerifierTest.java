@@ -91,6 +91,30 @@ class AdMobRewardVerifierTest {
         assertThat(verifier.verify(valid)).as("다시 받기가 실패해도 갖고 있던 키로").isTrue();
     }
 
+    /** 12/9 AdMob 콘솔 「URL 확인」이 dev 로 보낸 실제 요청과 그때의 Google 공개키(key_id 3335741209). */
+    static final String ADMOB_CHECK_QUERY = "ad_network=5450213213286189855&ad_unit=1234567890&reward_amount=1"
+            + "&reward_item=%EC%BD%94%EC%B9%AD&timestamp=1796803658469&transaction_id=123456789"
+            + "&signature=MEQCIFUQtK_RyJ__iJzcTS-lW5PLI_u5HuN4mbG1c_ODXfqOAiATTnM8kVemH64jwFIAmPS1hK4ScjUuC2PDRvc0d9LUrQ&key_id=3335741209";
+    static final String GOOGLE_KEY_3335741209 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+nzvoGqvDeB9+SzE6igTl7TyK4JBbglwir9oTcQta8NuG26ZpZFxt+F2NDk7asTE6/2Yc8i1ATcGIqtuS5hv0Q==";
+
+    @Test
+    @DisplayName("실제 AdMob 요청은 % 디코딩한 내용에 서명돼 있다(인코딩된 그대로 검사하면 403 이었다)")
+    void acceptsTheRealAdMobCheckRequest() {
+        AdMobRewardVerifier real = new AdMobRewardVerifier(
+                () -> "{\"keys\":[{\"keyId\":3335741209,\"base64\":\"" + GOOGLE_KEY_3335741209 + "\"}]}", clock);
+        assertThat(real.verify(ADMOB_CHECK_QUERY)).isTrue();
+        assertThat(real.verify(ADMOB_CHECK_QUERY.replace("reward_amount=1", "reward_amount=2"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("인코딩할 글자가 있는 값도 디코딩한 내용에 한 서명을 받는다. + 는 공백으로 바꾸지 않는다")
+    void acceptsSignatureOverDecodedContent() {
+        String encoded = CONTENT.replace("reward_item=coaching", "reward_item=%EC%BD%94%EC%B9%AD+1");
+        String decoded = CONTENT.replace("reward_item=coaching", "reward_item=코칭+1");
+        assertThat(verifier.verify(encoded + "&signature=" + sign(decoded, pair) + "&key_id=" + KEY_ID)).isTrue();
+        assertThat(verifier.verify(encoded + "&signature=" + sign(decoded.replace("+", " "), pair) + "&key_id=" + KEY_ID)).isFalse();
+    }
+
     @Test
     @DisplayName("쿼리 값은 URL 디코딩해 읽는다")
     void paramsAreDecoded() {
