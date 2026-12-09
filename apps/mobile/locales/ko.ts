@@ -2366,6 +2366,18 @@ const ko = {
     sceneAsk: '어떤 장면을 찍을까요?',
     sceneGuide: '하나 고르면 대본을 보며 바로 찍어요.',
     sceneOpenFail: '대본을 열지 못했어요',
+    noScript: '대본 없이 찍기',
+    noScriptSub: '카메라만 바로 열어요',
+  },
+  sceneRole: {
+    title: '배역 고르기',
+    ask: '누구를 연기할까요?',
+    guide: '여러 명 골라도 돼요.',
+    lines: '대사 {{count}}개',
+    shoot: '촬영하기',
+    failTitle: '대본을 열지 못했어요',
+    emptyTitle: '고를 배역이 없어요',
+    emptySub: '이 대본엔 대사가 있는 인물이 없어요. 대본 없이 찍을 수 있어요.',
   },
   scriptCocreate: {
     anyEmotion: '잘 모르겠어요',
