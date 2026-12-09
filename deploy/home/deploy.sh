@@ -52,6 +52,9 @@ GUEST_DAILY_LIMIT_ENABLED="${DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED:-}"
 PRACTICE_REMINDER_ENABLED="${DEPLOY_PRACTICE_REMINDER_ENABLED:-}"
 # 친구 초대(SOMA-865). 비우면 .env 의 INVITE_ENABLED 를 그대로 따른다.
 INVITE_ENABLED_SWITCH="${DEPLOY_INVITE_ENABLED:-}"
+# 무료 코칭 하루 한도와 보상형 광고(SOMA-1067). 비우면 .env 의 값을 그대로 따른다.
+FREE_LIMITS_SWITCH="${DEPLOY_FREE_LIMITS_ENABLED:-}"
+REWARDED_AD_SWITCH="${DEPLOY_REWARDED_AD_ENABLED:-}"
 # CPU 가 모자랄 때의 몫(compose 의 *_CPU_SHARES). dev 는 낮춰 운영 코칭이 먼저 쓰게 한다. 비우면 compose 기본(1024).
 CPU_SHARES="${DEPLOY_CPU_SHARES:-}"
 # 옛 nginx worker 를 기다리는 상한. proxy/nginx.conf 의 worker_shutdown_timeout(120s)에 여유를 더한다.
@@ -75,6 +78,8 @@ case "$GUEST_DAILY_LIMIT_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_GUEST_DAI
 case "$THREE_LAYERS_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_THREE_LAYERS_ENABLED 는 true 또는 false" ;; esac
 case "$PRACTICE_REMINDER_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_PRACTICE_REMINDER_ENABLED 는 true 또는 false" ;; esac
 case "$INVITE_ENABLED_SWITCH" in ''|true|false) ;; *) fail "DEPLOY_INVITE_ENABLED 는 true 또는 false" ;; esac
+case "$FREE_LIMITS_SWITCH" in ''|true|false) ;; *) fail "DEPLOY_FREE_LIMITS_ENABLED 는 true 또는 false" ;; esac
+case "$REWARDED_AD_SWITCH" in ''|true|false) ;; *) fail "DEPLOY_REWARDED_AD_ENABLED 는 true 또는 false" ;; esac
 [ -z "$CPU_SHARES" ] || [[ "$CPU_SHARES" =~ ^[1-9][0-9]{0,5}$ ]] || fail "DEPLOY_CPU_SHARES 는 양의 정수: '$CPU_SHARES'"
 [[ "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || fail "DEPLOY_WAIT_SECONDS 는 양의 초 단위 정수: '$WAIT_SECONDS'"
 [[ "$PULL_RETRY_SECONDS" =~ ^[0-9]+$ ]] || fail "DEPLOY_PULL_RETRY_SECONDS 는 0 이상의 초 단위 정수: '$PULL_RETRY_SECONDS'"
@@ -210,6 +215,8 @@ EOF
 [ -z "$PRACTICE_REMINDER_ENABLED" ] || printf 'ACTTUB_PRACTICE_REMINDER_ENABLED=%s\n' "$PRACTICE_REMINDER_ENABLED" >> "$RELEASE_FILE"
 # compose 는 release.env 를 .env 뒤에 읽으므로 같은 이름의 INVITE_ENABLED 를 덮는다.
 [ -z "$INVITE_ENABLED_SWITCH" ] || printf 'INVITE_ENABLED=%s\n' "$INVITE_ENABLED_SWITCH" >> "$RELEASE_FILE"
+[ -z "$FREE_LIMITS_SWITCH" ] || printf 'BILLING_FREE_LIMITS_ENABLED=%s\n' "$FREE_LIMITS_SWITCH" >> "$RELEASE_FILE"
+[ -z "$REWARDED_AD_SWITCH" ] || printf 'COACHING_REWARDED_AD_ENABLED=%s\n' "$REWARDED_AD_SWITCH" >> "$RELEASE_FILE"
 [ -z "$CPU_SHARES" ] || printf 'API_CPU_SHARES=%s\nWEB_CPU_SHARES=%s\nPRON_CPU_SHARES=%s\n' "$CPU_SHARES" "$CPU_SHARES" "$CPU_SHARES" >> "$RELEASE_FILE"
 # --no-env-resolution 은 첫 배포의 아직 없는 release.env 를 읽지 않고 치환과 활성 프로필만 검증한다.
 services="$(compose config --no-env-resolution --services)" || fail "compose 설정 검증에 실패했다"
@@ -410,6 +417,22 @@ if [ -n "$INVITE_ENABLED_SWITCH" ]; then
   [ "$actual_invite" = "$INVITE_ENABLED_SWITCH" ] \
     || fail "친구 초대 설정이 반영되지 않았다 (기대 $INVITE_ENABLED_SWITCH)"
   step "친구 초대 확인: $actual_invite"
+fi
+
+if [ -n "$FREE_LIMITS_SWITCH" ]; then
+  actual_free_limits="$(compose exec -T api printenv BILLING_FREE_LIMITS_ENABLED)" \
+    || fail "무료 한도 설정을 읽지 못했다"
+  [ "$actual_free_limits" = "$FREE_LIMITS_SWITCH" ] \
+    || fail "무료 한도 설정이 반영되지 않았다 (기대 $FREE_LIMITS_SWITCH)"
+  step "무료 한도 확인: $actual_free_limits"
+fi
+
+if [ -n "$REWARDED_AD_SWITCH" ]; then
+  actual_rewarded="$(compose exec -T api printenv COACHING_REWARDED_AD_ENABLED)" \
+    || fail "보상형 광고 설정을 읽지 못했다"
+  [ "$actual_rewarded" = "$REWARDED_AD_SWITCH" ] \
+    || fail "보상형 광고 설정이 반영되지 않았다 (기대 $REWARDED_AD_SWITCH)"
+  step "보상형 광고 확인: $actual_rewarded"
 fi
 
 # ── 11. 옛 릴리스 이미지 정리 ──────────────────────────────────────────────────

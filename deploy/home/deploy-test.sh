@@ -92,6 +92,10 @@ case "${1:-}" in
     if [ "$svc" = api ]; then
       if [ "${2:-}" = ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED ]; then
         printf '%s\n' "${TEST_GUEST_DAILY_LIMIT:-${DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED:-true}}"
+      elif [ "${2:-}" = BILLING_FREE_LIMITS_ENABLED ]; then
+        printf '%s\n' "${TEST_FREE_LIMITS:-${DEPLOY_FREE_LIMITS_ENABLED:-false}}"
+      elif [ "${2:-}" = COACHING_REWARDED_AD_ENABLED ]; then
+        printf '%s\n' "${TEST_REWARDED_AD:-${DEPLOY_REWARDED_AD_ENABLED:-false}}"
       elif [ "${2:-}" = INVITE_ENABLED ]; then
         printf '%s\n' "${TEST_INVITE:-${DEPLOY_INVITE_ENABLED:-false}}"
       elif [ "${2:-}" = PRACTICE_REMINDER_ENABLED ]; then
@@ -127,7 +131,7 @@ run_deploy() {
   rm -f "$WORK/state/.pull"
   (cd "$WORK" && env PATH="$WORK/bin:$PATH" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" \
     API_IMAGE=example/api:0123456 WEB_IMAGE=example/web:0123456 \
-    BACKUP_IMAGE= PRON_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_THREE_LAYERS_ENABLED= DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED= DEPLOY_PRACTICE_REMINDER_ENABLED= DEPLOY_INVITE_ENABLED= DEPLOY_CPU_SHARES= "$@" \
+    BACKUP_IMAGE= PRON_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_THREE_LAYERS_ENABLED= DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED= DEPLOY_PRACTICE_REMINDER_ENABLED= DEPLOY_INVITE_ENABLED= DEPLOY_FREE_LIMITS_ENABLED= DEPLOY_REWARDED_AD_ENABLED= DEPLOY_CPU_SHARES= "$@" \
     "$ROOT/deploy/home/deploy.sh") > "$WORK/log" 2>&1
 }
 success() { run_deploy "$@" || { cat "$WORK/log"; exit 1; }; }
@@ -146,6 +150,8 @@ failure DEPLOY_THREE_LAYERS_ENABLED=invalid
 failure DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=invalid
 failure DEPLOY_PRACTICE_REMINDER_ENABLED=invalid
 failure DEPLOY_INVITE_ENABLED=invalid
+failure DEPLOY_FREE_LIMITS_ENABLED=invalid
+failure DEPLOY_REWARDED_AD_ENABLED=invalid
 failure DEPLOY_CPU_SHARES=oops
 failure DEPLOY_CPU_SHARES=0
 printf 'previous-release\n' > "$WORK/release.env"
@@ -333,6 +339,15 @@ grep -qx 'INVITE_ENABLED=true' "$WORK/release.env"
 failure TEST_HASH=h4 DEPLOY_INVITE_ENABLED=true TEST_INVITE=false
 success TEST_HASH=h4
 ! grep -q '^INVITE_ENABLED=' "$WORK/release.env" || exit 1
+# 무료 한도·보상형 광고 스위치(SOMA-1067): 친구 초대와 같다.
+success TEST_HASH=h4 DEPLOY_FREE_LIMITS_ENABLED=true DEPLOY_REWARDED_AD_ENABLED=true
+grep -qx 'BILLING_FREE_LIMITS_ENABLED=true' "$WORK/release.env"
+grep -qx 'COACHING_REWARDED_AD_ENABLED=true' "$WORK/release.env"
+failure TEST_HASH=h4 DEPLOY_FREE_LIMITS_ENABLED=true TEST_FREE_LIMITS=false
+failure TEST_HASH=h4 DEPLOY_REWARDED_AD_ENABLED=true TEST_REWARDED_AD=false
+success TEST_HASH=h4
+! grep -q '^BILLING_FREE_LIMITS_ENABLED=' "$WORK/release.env" || exit 1
+! grep -q '^COACHING_REWARDED_AD_ENABLED=' "$WORK/release.env" || exit 1
 # ls 가 다른 저장소를 섞어 돌려줘도 이번 이미지의 저장소에 있는 릴리스 태그만 지우고, 쓰는 중인 이미지의 거부는 무시한다.
 : > "$WORK/calls"
 success TEST_HASH=h4 TEST_IMAGES='example/api:0123456 example/api:aaaaaaa example/api:soma489-smoke-1 example/web:0123456 example/web:dev-bbbbbbb other/api:ccccccc example/api:ddddddd' \
