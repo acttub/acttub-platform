@@ -183,13 +183,13 @@ describe('대본 줄의 다음 할 일', () => {
     expect(logged('practice_next_tap')).toEqual([{ action: 'coach' }]);
   });
 
-  test('줄의 「이 장면 찍기」는 배역을 모르면 대본 상세로 보내 배역부터 고르게 한다', async () => {
+  test('줄의 「이 장면 찍기」는 배역을 모르면 리딩 대신 배역 고르기 화면으로 보낸다', async () => {
     (listScripts as jest.Mock).mockResolvedValue({ scripts: [card({ my_character_names: [] })], total_count: 1, in_progress_count: 0 });
-    (loadIntoCurrent as jest.Mock).mockResolvedValue({ id: 's1' });
     await render(<PracticePage />);
     await screen.findByTestId('practice-row-status-s1');
     await fireEvent.press(screen.getByRole('button', { name: '이 장면 찍기' }));
-    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/reading/detail'));
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/scene-role', params: { scriptId: 's1', from: 'row' } }));
+    expect(loadIntoCurrent).not.toHaveBeenCalled();
     expect(getScriptDetail).not.toHaveBeenCalled();
     expect(logged('practice_next_tap')).toEqual([{ action: 'shoot' }]);
   });

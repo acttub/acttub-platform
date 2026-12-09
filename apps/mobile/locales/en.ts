@@ -2366,6 +2366,18 @@ const en: DeepStringShape<typeof ko> = {
     sceneAsk: 'Which scene will you film?',
     sceneGuide: 'Pick one and film right away with the script on screen.',
     sceneOpenFail: "Couldn't open the script",
+    noScript: 'Film without a script',
+    noScriptSub: 'Just open the camera',
+  },
+  sceneRole: {
+    title: 'Pick your role',
+    ask: 'Who will you play?',
+    guide: 'You can pick more than one.',
+    lines: '{{count}} lines',
+    shoot: 'Film',
+    failTitle: "Couldn't open the script",
+    emptyTitle: 'No roles to pick',
+    emptySub: 'This script has no characters with lines. You can film without a script.',
   },
   scriptCocreate: {
     anyEmotion: 'Not sure',

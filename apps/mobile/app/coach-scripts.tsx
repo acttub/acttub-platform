@@ -28,8 +28,11 @@ import type { ScriptCard } from '@/lib/reading/types';
  * 누르면, 리딩 끝 → 코칭과 같이 대본 제목·내 배역을 새 연습 장면 칸에 채워 카메라로 간다.
  *
  * purpose=scene 은 연습 탭 단계 칸 ② 「촬영하기」 — 제목·문구만 「찍을 대본 고르기」로 바꾸고, 「다음」은 대본을 보며 찍는
- * 장면 촬영(app/record-video mode=scene)을 연다(hooks/use-scene-start).
+ * 장면 촬영(app/record-video mode=scene)을 연다(hooks/use-scene-start). 목록 맨 위 「대본 없이 찍기」는 대본 없이 셔터 아래
+ * 용도 줄이 보이는 촬영을 연다(SOMA-1236). 대본이 하나도 없을 때도 같은 길을 둔다.
  */
+const NO_SCRIPT = 'no-script';
+
 export default function CoachScriptsScreen() {
   const router = useRouter();
   const scene = useLocalSearchParams<{ purpose?: string }>().purpose === 'scene';
@@ -68,8 +71,18 @@ export default function CoachScriptsScreen() {
     };
   }, [attempt]);
 
+  // 대본 없이 찍기 — 하단 탭 촬영과 같이 셔터 아래 용도 줄을 보이고 AI 코칭을 먼저 고른 채 연다. 찍고 AI 코칭으로 가면
+  // 새 연습 준비가 지난번에 남은 이어하기 맥락을 붙잡지 않게 비운다.
+  const shootWithoutScript = (from: 'list' | 'empty') => {
+    setRecordScript(null);
+    setContinueOrigin(null);
+    logEvent('scene_start_no_script', { from });
+    router.push({ pathname: '/record-video', params: { mode: 'ai', picker: '1' } });
+  };
+
   // 고른 대본의 줄을 받아 촬영 화면 대본 카드와 장면 칸(제목·첫 장면·내 배역)을 채운다. 줄을 못 받으면 제목·배역만 채우고 간다.
   const record = async () => {
+    if (scene && picked === NO_SCRIPT) return shootWithoutScript('list');
     const script = scripts?.find((s) => s.id === picked);
     if (!script || opening) return;
     if (scene) {
@@ -118,11 +131,23 @@ export default function CoachScriptsScreen() {
           title={t('coachScripts.emptyTitle')}
           body={t('coachScripts.emptySub')}
           primary={{ label: t('coachScripts.make'), onPress: () => router.replace('/script-cocreate') }}
+          secondary={scene ? { label: t('coachScripts.noScript'), phLabel: 'coach_scripts_no_script', onPress: () => shootWithoutScript('empty') } : undefined}
         />
       ) : (
         <View style={styles.flex}>
           <ScrollView contentContainerStyle={styles.body}>
             <MascotBubble title={t(scene ? 'coachScripts.sceneAsk' : 'coachScripts.ask')} guide={t(scene ? 'coachScripts.sceneGuide' : 'coachScripts.guide')} />
+            {scene && (
+              <ChoiceCard
+                title={t('coachScripts.noScript')}
+                sub={t('coachScripts.noScriptSub')}
+                icon="video"
+                tint="plain"
+                selected={picked === NO_SCRIPT}
+                phLabel="coach_scripts_no_script"
+                onPress={() => setPicked(NO_SCRIPT)}
+              />
+            )}
             {scripts.map((script) => (
               <ChoiceCard
                 key={script.id}
