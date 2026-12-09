@@ -52,7 +52,11 @@ class GuestGateTest {
                 }
 
                 @Override
-                public List<Document> undecidedAmong(UUID userId, Set<String> documentTypes) {
+                public List<Document> undecidedAmong(UUID userId, boolean guest, Set<String> documentTypes) {
+                    // 회원으로 물으면 처음 나온 종류를 3주 미룰 수 있다. 게이트가 게스트를 게스트로 물어야 아래 테스트가 막힌다.
+                    if (!guest) {
+                        return List.of();
+                    }
                     return undecided.get().stream()
                             .filter(document -> documentTypes.contains(document.type()))
                             .toList();

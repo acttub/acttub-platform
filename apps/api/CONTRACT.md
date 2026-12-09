@@ -62,27 +62,20 @@ NOT NULL 을 `pg_constraint` 로 물질화하는 등 카탈로그가 달라, 다
 
 ### 5-1. 운영 DB 접근은 JPA 로 일원화한다
 
-외부 seam은 기존 `app` Port이고, Postgres Adapter가 그 Port를 계속 구현한다. Adapter 내부에서
-단순 CRUD·조회는 Spring Data repository·JPQL·projection으로, PostgreSQL 의미가 필요한 연산은
-§5-2의 `EntityManager` native SQL로 구현한다. 서비스·Domain Model은 Spring Data interface,
+외부 seam은 기존 `app` Port이고, Postgres Adapter가 그 Port를 계속 구현한다. Adapter 내부는
+Spring Data repository·JPQL·HQL·projection으로 구현하고, HQL로 같은 문장을 낼 수 없는 연산만
+`EntityManager` native SQL로 둔다(§5-2). 지금은 native SQL이 대부분이고 기능 영역마다 옮기는 중이다. 옮기는 법과
+native가 남은 자리의 목록은 §5-9에 있다. 서비스·Domain Model은 Spring Data interface,
 Schema Entity, JPA 타입을 알지 않는다.
 
 Schema Entity는 Java 코드가 JPA로 읽고 쓰는 테이블을 매핑한다. 저장소가 아직 native SQL로만 읽고 쓰는 테이블의 매핑(예:
 `ReadingSessionEntity`)은 그 테이블을 JPA로 옮길 때까지 둔다(2026-11-24 결정). 그때까지 이 매핑은 `ddl-auto: validate`로
-기동 때 스키마를 검증하고, 옮길 때 출발점이 된다. `actor_memory_entries`·`push_tokens`도
+기동 때 스키마를 검증하고, 옮길 때 출발점이 된다. `push_tokens`도
 `ddl-auto: validate` 대상이다. 명시적으로 은퇴한 매핑은 아래 목록으로 한정하며,
 `EntityMappingIT`가 나머지 테이블·컬럼의 매핑과 검증 대상의 비공허성을 확인한다.
 
-- 구형 `reports`: 옛 연습 노트는 `practice_reports`, 0.1.0 노트는 `coach_notes`가 갖는다. 지운다(아래 문단).
-- 옛 연습 흐름의 여섯 테이블(`practice_sessions`·`coach_sessions`·`coach_turns`·`coaching_handoffs`·
-  `handoff_confirmations`·`practice_reports`): 매핑을 내렸다. 여러 저장소가 native SQL로만 읽고 쓰므로(읽고 쓰는 곳은
-  `git grep -l -w practice_sessions src/main/java`처럼 표 이름으로 찾는다) 테이블과 값 CHECK는 그대로 둔다.
-  `handoff_confirmations` 는 읽는 코드가 없다.
 - `upload_intents`(예약 장부): 옛 올리기 저장소(`feature/upload`)를 내렸다. 여러 저장소가 native SQL로만 읽고 쓰므로(읽고
-  쓰는 곳은 `git grep -l -w upload_intents src/main/java`) 테이블과 값 CHECK는 그대로 둔다.
-- `summaries.observation`·`summary`·`intent_alignment`·`key_moment`·`key_dimension`:
-  현재 분석 저장자와 관찰 소비자는 사용하지 않는다. 지운다(아래 문단).
-- `users.role`: 현재 관리자 인증은 별도 운영 토큰이며 사용자 역할 컬럼을 사용하지 않는다. 지운다(아래 문단).
+  쓰는 곳은 `git grep -l -w upload_intents -- src/main/java modules`) 테이블과 값 CHECK는 그대로 둔다.
 - `users.nickname`: 이름은 `user_profiles.name`이 정본이다. V9가 옛 값을 복사했고 Schema Entity는
   이 컬럼을 매핑하지 않는다. 다만 native SQL 세 곳이 이 값을 읽는다. `PostgresBillingRepository`는 프로필 이름이
   없을 때 대신 읽는다. `PostgresJournalRepository`는 배역 이름이 배우의 닉네임과 같으면 배역을 비우려고 읽는다.
@@ -92,10 +85,22 @@ Schema Entity는 Java 코드가 JPA로 읽고 쓰는 테이블을 매핑한다. 
   릴리스 다음에 `DROP COLUMN` 한다. 읽기나 쓰기가 남아 있는 동안 `LegacyStorageCompatibilityIT`의 제거
   대상에는 넣지 않는다.
 
-구형 `reports`, `summaries`의 다섯 칸, `users.role`, 그리고 매핑 없이 남은 `practice_sessions.subtext`와
-`ads`의 옛 칸(`academy_registration_no`·`course_name`·`tuition`)은 값을 보관하지 않고 지운다. 코드는 이것들을 읽고
-쓰지 않으며, `LegacyStorageCompatibilityIT`가 이것들을 지운 격리 테스트 DB에서 기동과 현재 기능을 검증한다. DROP
-마이그레이션은 이 상태가 운영에 나간 다음 릴리스에 넣는다([DB와 배포 안전성](../../docs/BRANCHING-STRATEGY.md#db와-배포-안전성)).
+구형 `reports`, `summaries`의 다섯 칸, `users.role`, `practice_sessions.subtext`, `ads`의 옛 칸(`academy_registration_no`·`course_name`·`tuition`),
+`videos`의 크기 두 칸, `evening_reminder_sends`, `handoff_confirmations`, `coaching_handoffs.branch_kind`·`handoff_json`,
+`coach_sessions.conversation_summary`는 코드가 읽고 쓰지 않게 된 릴리스 다음에 V96~V99가 지웠다. 지우기 전 운영 값은 R2
+`acttub-db-backups` 버킷의 `archive/2026-11-25-dropped-tables/`에 CSV로 남겼다(`users.role`은 값별 행 수만, 값이 없던
+`videos`의 크기 두 칸과 `coach_sessions.conversation_summary`는 빼고). 조회 방법은 그 폴더의 `README.md`에 있고, 이 폴더는
+30일 자동 삭제 규칙 밖이다.
+
+옛 연습 흐름의 다섯 표(`practice_sessions`·`coach_sessions`·`coach_turns`·`coaching_handoffs`·`practice_reports`)와 옛 기억 표
+(`actor_memory_entries`)는 화면이 보이던 남은 자료를 V109가 옮기고(§6-15 「데이터 전환」) 코드가 읽지 않게 된 릴리스 다음에 V110이
+지웠다. V110은 옮기지 않은 옛 연습·옛 대화·옛 기억 칸이 남아 있으면 지우지 않고 멈춘다. 요약·받아쓰기·옛 작업 장부(`summaries`·
+`transcripts`·`external_operations`)는 남고 옛 연습을 가리키던 외래 키만 떨어졌다(옛 연습은 같은 id 로 `practices` 에 있다). 지우기 전
+운영 값은 같은 버킷의 `archive/soma-1197-dropped-legacy-practice/`에 표마다 CSV로 남겼다.
+
+다음 은퇴 대상도 같은 순서를 따른다: 코드를 걷어내고 `LegacyStorageCompatibilityIT`가 그 구조를 지운
+격리 테스트 DB에서 기동과 현재 기능을 검증한 뒤, 그 상태가 운영에 나간 다음 릴리스에 DROP 마이그레이션을 넣는다
+([DB와 배포 안전성](../../docs/BRANCHING-STRATEGY.md#db와-배포-안전성)).
 
 목록의 나머지 DB 구조와 과거 값은 그대로 보존한다. 물리 축소는 호환 코드의 dev·운영 배포와
 실제 데이터·외부 소비·백업/복원 확인 후 별도 릴리스에서 진행한다. 동결 마이그레이션과
@@ -117,14 +122,18 @@ repository만 Schema Entity를 사용할 수 있고, app·domain과 다른 featu
 허용한다. 그때는 명시적 fetch 계획과 쿼리 수 회귀 검사가 필요하다. 양방향 관계, JPA cascade,
 orphan removal은 금지하고 DB FK와 `ON DELETE CASCADE`를 유지한다.
 
-### 5-2. PostgreSQL 의미가 필요한 연산은 custom native SQL 로 남긴다
+### 5-2. PostgreSQL 의미가 필요한 연산은 한 문장 그대로 지킨다
 
 `UPDATE/INSERT … RETURNING`, `ON CONFLICT`, `DISTINCT ON`, 특정 행 잠금, 컬럼식 증감,
 JSON 연산, 상관 서브쿼리 조건부 갱신은 Spring Data `save()`나 조회 후 쓰기로 풀지 않는다.
+HQL 한 문장이 같은 SQL 을 내면 HQL 로 쓰고, 내지 못하면 custom native SQL 로 둔다(§5-9).
 
 - `@Modifying` 은 rowcount 만 반환하므로 **RETURNING 계열을 대체할 수 없다.**
 - `save()` 는 upsert가 아니며, 조회 후 쓰기는 **동시성 winner 판정을 깨뜨린다.**
 - `ON CONFLICT DO UPDATE` 와 `DO NOTHING` 은 의미가 다르므로 기존 문장과 판정을 그대로 옮긴다.
+- JPA 로 거는 쓰기 잠금(`PESSIMISTIC_WRITE`)은 네이티브 SQL 처럼 `FOR UPDATE` 로 나간다. Hibernate 7.4 의 PostgreSQL 방언은
+  `FOR NO KEY UPDATE` 를 내서 FK 로 그 행을 가리키는 자식 행 INSERT 를 막지 않으므로, `platform/persistence/ForUpdatePostgreSQLDialect`
+  가 바꾼다(`application.yml` 의 `hibernate.dialect`). `PessimisticWriteLockIT` 가 실제로 나가는 문장과 막는 범위를 지킨다.
 - 반환 행은 data-modifying CTE(`WITH changed AS (… RETURNING …) SELECT …`)와
   `EntityManager.createNativeQuery(sql, Tuple.class)`의 **별칭 기반 `Tuple`**로 매핑한다.
   0행·1행·복합 행, DB 생성 UUID, transaction rollback, 행 잠금은
@@ -137,8 +146,8 @@ JSON 연산, 상관 서브쿼리 조건부 갱신은 Spring Data `save()`나 조
 ### 5-3. 엔티티 매핑 함정
 
 1. **값 목록은 text 컬럼 + CHECK 다** (SOMA-462). 네이티브 Postgres enum 열아홉을 걷어낸 이유는
-   [ADR-023](../../docs/ADR.md)이다. 예외로 Schema Entity 없이 native SQL 만 쓰는 결제(V64)·광고(V66) 표는 CHECK 없이
-   앱 코드(`BillingRules`·`AdRules`)와 저장소 SQL 이 값을 지킨다.
+   [ADR-023](../../docs/ADR.md)이다. 예외로 결제(V64)·광고(V66) 표는 CHECK 없이 앱 코드(`BillingRules`·`AdRules`)와 저장소
+   문장이 값을 지킨다. 두 표 모두 Schema Entity 가 값을 문자열로 매핑한다.
 
    **`@Enumerated(EnumType.STRING)` 은 여전히 금지다.** 이유가 바뀌었을 뿐이다 — 그것은
    Java enum **상수 이름**을 저장하는데, DB 값은 소문자이고 `IntentImpact` 는 **한글**
@@ -151,8 +160,8 @@ JSON 연산, 상관 서브쿼리 조건부 갱신은 Spring Data `save()`나 조
    모르는 값을 읽을 때 예외를 던지는 `PgEnumConverter#convertToEntityAttribute`.
 2. **앱이 만드는 PK 는 UUID 다**(`AppGeneratedUuidEntity`). 그 밖의 PK 모양: `push_tokens.id`는 DB default가 생성하고,
    회원당 하나인 `user_profiles`·`portfolios` 는 PK 가 `user_id` 로 **FK 겸 PK** 다. 날짜가 붙는 장부(`user_active_days`·
-   `evening_reminder_sends`·`practice_reminder_sends`·`reading_voice_usage`)는 `@IdClass` 복합 키, `reading_voice_cache` 는 해시,
-   `anomalies` 는 BIGSERIAL(5번)이다. 엔티티 없이 native SQL 만 쓰는 `audition_postings` 도 bigint identity 다(§6-26).
+   `practice_reminder_sends`·`reading_voice_usage`)는 `@IdClass` 복합 키, `reading_voice_cache` 는 해시,
+   `anomalies` 는 BIGSERIAL(5번)이다. `audition_postings` 도 bigint identity 다(§6-26).
    Spring Data `save()` 는 `@Id` 가 non-null 이면 `merge()` 를 호출해 불필요한 SELECT 가
    붙는다. → 앱 생성 PK 는 `Persistable<UUID>` 구현(`AppGeneratedUuidEntity`), 그리고
    **INSERT 전 SELECT 가 없음을 검증**한다
@@ -162,23 +171,22 @@ JSON 연산, 상관 서브쿼리 조건부 갱신은 Spring Data `save()`나 조
 3. **`server_default` vs 앱 측 default 이원화.** JPA 에는 "앱 측 default" 개념이 없다. 필드
    초기화값을 주면 항상 INSERT 에 실려 `server_default` 가 발동하지 않는다. 컬럼별로 판정한다.
    활성 매핑의 `summaries.observations_json`/`.uncertainties_json`은 DB 기본값이 있고
-   null 로 두면 NOT NULL 위반이다. 매핑을 내린 `coach_sessions.conversation_summary`(`''`)의 DB 기본값도
-   그대로 보존한다.
-4. **활성 JSONB 매핑** — `summaries.raw`/`.observations_json`/`.uncertainties_json`,
+   null 로 두면 NOT NULL 위반이다.
+4. **활성 JSONB 매핑** — `summaries.raw`/`.observations_json`/`.uncertainties_json`, `analyses.record`,
    `external_operations.response_payload`(NULL 허용).
    **JSON null(`'null'::jsonb`)과 SQL NULL 을 구분한다.** External Operation 신규 행의 아직 없는
    응답은 SQL NULL이고, claim·release·fail·resume·sweep가 이전 응답을 비우는 값은 Python
    SQLAlchemy JSONB `None`과 같은 JSON null이다. 완료 응답은 JSON 객체다.
-5. **BIGSERIAL PK** — 활성 매핑에서는 `Anomaly.id` 하나다. `IDENTITY` 전략은 JDBC 배치 INSERT 를
-   막는다.
+5. **DB 가 매기는 bigint PK** — 활성 매핑에서는 `Anomaly.id`(BIGSERIAL)와 `AuditionPostingEntity.id`(identity)다.
+   `IDENTITY` 전략은 JDBC 배치 INSERT 를 막는다. 공고는 HQL upsert 로만 넣고 그 문장은 id 를 싣지 않는다.
 6. **부분 인덱스와 CHECK 제약**은 Hibernate 가 만들 수도 검증할 수도 없다. Flyway 가 DDL 을
    소유해야 하는 결정적 이유다.
    **개수도 목록도 문서에 박지 않는다** — `FlywayBaselineTest` 가 커밋된 fingerprint
    (`baseline-schema-fingerprint.txt`)에서 세어 따라간다. 지금 무엇이 걸려 있는지는 거기서
    본다: `grep -o 'ck_[a-z_]*' src/test/resources/baseline-schema-fingerprint.txt | sort -u`.
-   ⚠ **픽스처를 쓰기 전에 그 표를 본다.** `ck_practice_sessions_blockage_branch` 는
-   `blockage_kind`×`sub_branch` 조합을 묶고, `actor_memory_entries` 에는 값의 공백·길이·
-   대상 조합을 묶는 제약이 걸려 있다 — **임의의 값을 넣으면 INSERT 가 거부된다.**
+   ⚠ **픽스처를 쓰기 전에 그 표를 본다.** `ck_practices_blockage_branch` 는
+   `blockage_kind`×`sub_branch` 조합을 묶고, `actor_memories` 에는 값의 공백·길이·
+   칸 조합을 묶는 제약이 걸려 있다 — **임의의 값을 넣으면 INSERT 가 거부된다.**
 7. **`community_reports.target_id` 는 의도적으로 FK 가 없다** — 글과 댓글 양쪽을 가리킨다.
    (`CommunityReportEntity` 가 매핑한다 — SOMA-873 에서 게시판과 함께 되살렸다.)
 
@@ -251,19 +259,13 @@ JDBC URL·username·password 로 변환한다 — `platform/config/DatabaseUrl` 
 | timeout / parse 오류 / unsupported media | **즉시 `FAILED`** |
 | S3·ETag·기타 미분류 오류 | **`PENDING` 재큐** → 3회 소비 후 sweep 이 `FAILED` |
 
-최대 시도 횟수는 3 이다. 구현은 `platform/operation/ExternalOperationClaimer` 와
-`feature/analysis/app/AnalysisWorker`, 실 DB 검증은 `ExternalOperationIT` 다.
+최대 시도 횟수는 3 이다. 이 계약은 `ai_jobs` 장부도 같다 — 구현은 `operation/PostgresAiJobLedger` 와
+`coaching/analysis/app/AnalysisWorker`, 실 DB 검증은 `AiJobLedgerIT` 다. 이 계약을 처음 지키던 옛 `external_operations`
+선점(`ExternalOperationClaimer`)과 그 검증(`ExternalOperationIT`)은 옛 큐 워커와 함께 지웠다(SOMA-1140).
 
-모니터링 메타데이터는 이 상태 전이 계약을 바꾸지 않는 nullable 확장이다. 마지막 실패 분류는
-`expected`·`external`·`unexpected`만 저장하며, 기존 행처럼 분류를 알 수 없으면 NULL을 유지한다.
-실패·재큐와 같은 트랜잭션에서 기록하고 재시도 소진까지 보존한다. 미분류를 새로운 도메인 실패
-종류나 Expected Rejection으로 바꾸지 않는다. 이전 앱으로 복구할 때 추가 컬럼을 삭제하지 않는다.
-
-실행 횟수와 종료 사건의 관측은 성공한 상태 전이의 커밋을 기준으로 한다. Lease 상실·중복 완료·
-롤백은 종료 횟수를 늘리지 않고, 도입 전에 끝난 실패를 재시작이나 집계 조회로 소급 통지하지 않는다.
-실패한 External Operation이 나중에 재개되면 새로운 종료 사건이 생길 수 있으므로 고유 접수 건수와
-종료 사건 수를 같은 값으로 취급하지 않는다. 실행·대기 시각을 확인할 수 없는 행에서는 영상 길이나
-기존 `updated_at` 차이로 처리 시간을 만들어내지 않는다.
+옛 표의 모니터링 메타데이터 컬럼(`waiting_since`·`execution_started_at`·`monitoring_*`·실패 분류)은 그대로 둔다. 지금은
+아무도 쓰지 않고, 상태 표본 게이지(`ExternalOperationMetrics`)만 읽는다. 실행 횟수·종료 사건 카운터는 옛 큐 워커와 함께
+지웠다. 이전 앱으로 복구할 때 추가 컬럼을 삭제하지 않는다.
 
 ### 5-8. 네이티브 SQL 작성 규칙 (실측)
 
@@ -304,7 +306,7 @@ ORDER BY CASE latest.type WHEN 'terms' THEN 1 WHEN 'privacy' THEN 2 WHEN 'ai_ana
 컬럼이 enum 이던 시절에는 **선언 순서**가 정렬 순서였고, 그 순서에 뜻이 실려 있었다.
 text 가 되면서 사전순으로 갈리므로, 순서가 화면에 보이는 두 곳은 `CASE` 로 옛 순서를
 고정했다 — 동의 문서 목록(`PostgresConsentRepository#listLatestDocuments`)과 배우 기억
-항목(`PostgresMemoryRepository#list`). **어긋나도 예외가 나지 않는다** — 순서만 조용히 바뀐다.
+항목(`PostgresActorMemoryStore#list`). **어긋나도 예외가 나지 않는다** — 순서만 조용히 바뀐다.
 
 ⚠ `DISTINCT ON` 이 붙은 질의는 `ORDER BY` 선행 표현식이 자기와 같기를 요구한다. 안쪽에
 `CASE` 를 넣으면 `SELECT DISTINCT ON expressions must match initial ORDER BY expressions` 로
@@ -326,6 +328,158 @@ Hibernate native query는 위 문장을 `Tuple.class`로 실행하고 `row.get("
 `Object[]`는 쓰지 않는다. native bulk 앞의 pending 변경은 `flush`, 뒤의 managed entity는
 `clear`·재조회한다
 (`src/test/java/com/acttub/actingapi/platform/schema/EntityManagerNativeSqlIT:explicitFlushAndClearPreserveNativeMutationOrderingAndVisibility`).
+
+### 5-9. native SQL 을 JPA 로 옮기는 법
+
+기능 영역(`<모듈>/<이름>`) 하나씩 옮긴다. 옮기는 PR 은 그 영역의 저장소만 고치고 스키마·FK·마이그레이션·API 응답은 바꾸지 않는다.
+첫 사례는 `account/transfer` 다(`PostgresTransferCodeRepository`·`GuestTransferCodeJpaRepository`). 매핑을 새로 만든 사례는
+`content/support`(UUID PK, `RETURNING` 나누기)·`content/audition`(identity PK, `ON CONFLICT … DO UPDATE`)·`content/blog`
+(`INSERT … ON CONFLICT DO NOTHING RETURNING` 나누기)·`content/poster`(`text[]` 칸)이다. native 를
+남긴 첫 사례는 `account/portfolio`(다른 기능의 `users` 행 잠금)이고, `DELETE … RETURNING` 을 잠가 읽기와 id 로 지우기로 나눈
+첫 사례이기도 하다. `community/community` 는 다른 기능의 표를 조인하는 조회(글·댓글 목록과 하나 읽기)를 native 로 남기고 자기 표만
+쓰는 문장을 옮긴 사례다(`CommunityRepositoryIT`). `coaching/memory` 는 문장 대부분이 다른 기능의 표를 함께 봐서 자기 표 둘만
+쓰는 문장(칸 읽기·지우기·이관)만 옮겼다(`ActorMemoryRepositoryIT`). `coaching/practice` 는 `practices` 한 표만 쓰는 문장을 옮기고
+회차를 화면에 싣는 조회와 작업·영상·사용자를 쓰는 문장을 남겼다(`PracticeRepositoryIT`). `coaching/coach` 는 대화·턴·노트·평가·일지의
+자기 표만 쓰는 문장을 옮기고 회차·영상·분석·사용자를 함께 보는 문장과 옛 표를 읽는 문장을 남겼다. 요청이 많은 경로(코치 시작·답·
+대화 읽기)는 요청 하나가 보내는 문장과 새로 여는 트랜잭션의 수까지 고정한 사례다(`ConversationRepositoryIT`).
+
+**옮기기 전에 지금 동작을 테스트로 고정한다.** 고정 테스트는 native 구현에서 먼저 통과시키고, 옮긴 뒤 고치지 않고 그대로
+통과해야 한다. 이미 있는 통합 테스트가 덮는 것은 다시 만들지 않는다. 문장마다 실제 PostgreSQL 에서 다음을 본다
+(예: `TransferCodeRepositoryIT`).
+
+1. 같은 입력에 같은 결과. 경계값(시한과 같은 시각, 없는 id, 0행)과 시각의 정밀도를 넣는다.
+2. 잠금 세기. 바깥 연결이 그 행을 `FOR KEY SHARE` 로 먼저 잡고 잠그는 메서드를 부른다. `FOR UPDATE` 는 그 뒤에서
+   기다리고, 기다리는 문장이 `pg_stat_activity` 에 남는다.
+3. 경합. 같은 행을 다투는 두 요청, 유일성이 걸린 동시 INSERT 처럼 승자를 DB 가 정하는 자리.
+4. 포트 메서드마다 나가는 문장의 수와 종류. 테스트 공용 기록기 `support.SqlRecorder` 로 잡는다. 클래스마다 기록기를 따로
+   두면 Spring 테스트 컨텍스트가 그만큼 새로 뜬다. 조건부 갱신이 읽고 쓰는 두 문장으로 풀리면
+   여기서 드러난다. 문장이 많으면 "종류 표 [잠금]" 으로 줄여 견주면 별칭·열 목록 차이에 흔들리지 않는다
+   (`PortfolioRepositoryIT`). UPDATE 의 잠금 세기는 PostgreSQL 이 고친 칸으로 정한다. 부분·표현식이 아닌 유니크 인덱스의 칸
+   값을 바꾸면 `FOR UPDATE`, 그 밖에는 `FOR NO KEY UPDATE` 다(`BlogRepositoryIT`·`PosterRepositoryIT`).
+   포트가 영향 행 수를 내지 않으면 같은 트랜잭션 안에서 `pg_stat_xact_user_tables` 의 넣은·고친·지운
+   행 수를 부르기 앞뒤로 읽어 차이를 본다. 그 뷰에는 그 연결이 아직 내보내지 않은 앞 트랜잭션의 수도 섞여 있다
+   (`AuditionRepositoryIT`). 요청이 많은 경로는 요청 하나(MockMvc)가 보내는 문장과 새로 여는 트랜잭션의 수도 고정한다. 트랜잭션은
+   테스트 설정에 `TransactionExecutionListener` 빈을 두면 Spring Boot 가 트랜잭션 관리자에 붙이므로, `afterBegin` 에서
+   `isNewTransaction()` 인 것을 스레드별로 센다(`CoachStoreFixture`).
+5. 설정(properties·`@Import`)이 다른 `@SpringBootTest` 마다 Spring 컨텍스트가 하나씩 더 떠 테스트 JVM 힙을 차지한다. 한 영역의 고정
+   테스트는 설정을 한 곳에 두어 컨텍스트 하나를 함께 쓴다(`@ChallengeStoreTest`, `@CoachStoreTest`).
+
+**매핑을 새로 만들 때**: 엔티티를 `<모듈>/<이름>/schema` 에 두고, `ActingApiApplication` 의 `@EntityScan` 목록과
+`PackageLayerTest` 의 층 목록에 더하고, `EntityMappingIT` 의 대기 목록에서 빼고 엔티티 수를 올린 뒤 옮긴다. 앱이 만드는 UUID
+PK 는 `AppGeneratedUuidEntity` 를 잇고 `allActiveAppGeneratedIdsUsePersistOnSave` 에 더한다. DB 가 매기는 identity PK 는
+`@GeneratedValue(strategy = IDENTITY)` 이고 HQL insert 가 id 를 빼고 낸다. `text[]` 칸은 `String[]` 에
+`@JdbcTypeCode(SqlTypes.ARRAY)`·`columnDefinition = "text[]"` 로 매핑하고 원소 순서를 지킨다(`AppPosterEntity`).
+
+**모양마다 옮기는 법**
+
+- 매개변수: 시각은 `Instant` 를 그대로 넘긴다. §5-8 ② 의 `OffsetDateTime` 변환은 native 에만 필요하다. 나노초는 native 와
+  같게 마이크로초로 반올림된다. native 의 `CAST(:x AS text) IS NULL OR x = CAST(:x AS text)` 는 JPQL `:x is null or c.x = :x`
+  로 쓰면 null 도 그대로 된다. `CASE WHEN :flag THEN …` 의 boolean 매개변수는 HQL 이 술어로 받지 않아 `case when :flag = true then …`
+  으로 쓴다(`revision + case …` 같은 열 증감은 한 문장 그대로다). `LIMIT :n` 은 Spring Data `Limit` 으로 넘기고 `fetch first ? rows only` 로 나간다. native 의
+  `now()` 는 HQL `instant` 로 쓴다. `current_timestamp` 로 나가 같은 트랜잭션 시작 시각이 된다(`PortfolioRepositoryIT`).
+- 읽기: 칸 몇 개만 읽는 조회는 `select new <저장소>$<record>(…)` 로 record(클래스 기반 DTO)에 받는다
+  (`ScriptLineJpaRepository.Reading`). Spring Data 인터페이스 프로젝션은 칸을 읽을 때마다 프록시를 거쳐 CPU 를 쓴다. 대본 310줄의
+  회차 상세에서 호출 하나의 CPU 가 record 의 약 4배였다(SOMA-1195). 배열 칸도 생성자에 `UUID[]` 그대로 온다. 이름만 아는
+  함수(`regexp_replace` 등)는 형이 `Object` 라 생성자를 못 찾으니 `cast(… as String)` 으로 감싼다(`cast(… as varchar)` 로
+  나간다). jsonb 를 글로 읽던 `CAST(칸 AS text)` 는 `@JdbcTypeCode(SqlTypes.JSON)` 을 붙인
+  `String` 칸으로 같은 글이 온다(SQL NULL 은 `null`, JSON null 은 글자 `null`, `ReadingExampleEntity`). 서브쿼리의 `ORDER BY …
+  LIMIT 1` 은 HQL `order by … limit 1` 로 쓰고 `fetch first 1 rows only` 로 나간다.
+- 잠금: `@Lock(LockModeType.PESSIMISTIC_WRITE)` 나 `find(…, PESSIMISTIC_WRITE)`. §5-2 의 방언 덕에 `for update of <별칭>` 으로
+  나간다. 잠그는 조회에는 잠글 표 하나만 둔다. 조인이 있으면 Hibernate 가 잠금 절을 빼거나(left join) select 절에 칸이 나온
+  표를 잠근다(inner join. 대본과 줄을 조인해 줄의 칸만 고르면 `for update of <줄 별칭>` 이다). 그래서 한 표를 잠그면서
+  조인한 다른 표의 칸을 읽는 문장(`… JOIN … FOR UPDATE OF s`)은 HQL 로 같게 나오지 않는다. 그 칸을 select 절 서브쿼리로
+  읽으면 잠금 절 생성이 `AssertionError` 다(Hibernate 7.4.15). where 절 서브쿼리는 된다. 이런 문장은 native 로 둔다
+  (`PostgresMemorizationRepository#set`). FK 로 늘 맞는 조인이 잠그는 조회에 붙어 있고 그 칸을 쓰지 않으면 조인을 빼고 자기
+  표만 잠근다(`PostgresCommunityRepository#deleteComment` 는 작성자 이름을 읽던 `users`·`user_profiles` 조인을 뺐다). 다른
+  기능의 표를 잠그는 문장은 §5-1 의 주인 규칙에 따라 그 기능의 Port 를 부르거나 native 로 둔다.
+  Port 가 없어 native 로 두면 목록에 `남김:` 줄을 쓰고, `table-owner-read-only.txt` 의 그 줄은 남는다
+  (`PostgresPortfolioRepository#lockOrCreate` 의 `users` 행 잠금).
+- 배열: native 의 `:x = ANY(칸)` 은 HQL 에 없다(`any(…)` 는 `bool_or` 집계로 풀린다). `array_contains(칸, :x)` 는 매개변수를
+  `varchar` 배열로 감싸 `text[] @> varchar[]` 연산자가 없다고 실패한다. `array_position(칸, :x) > 0` 이 같은 행을 고른다. 칸에
+  NULL 원소가 없을 때만 같다(`PostgresPosterRepository#live`).
+- `UNION ALL`: HQL 에 있다. 정렬이 합친 전체에 걸려야 하면 하위 조회로 감싼다 — 감싸지 않은 `… union all … order by` 는
+  정렬을 마지막 갈래의 괄호 안에 넣어 낸다. 갈래 안의 `cast(null as UUID)` 는 Hibernate 7.4 가 해석하지 못하므로
+  (`NoSuchElementException`) 맨 `null` 을 쓴다(SQL 에서 앞 갈래의 형을 따른다). converter 로 매핑한 칸을 문자열 칸과 견줄 때는
+  `cast(칸 as String)` 이 `cast(… as varchar)` 로 나간다(`ActorMemoryJpaRepository#scopedRows`). 빈 목록을 받은 `in :목록` 은
+  `1=0` 으로 나가 0행이고 문장은 그대로 나간다. FROM 없는 `select (하위 조회) + (하위 조회)` 도 된다.
+- 넣는 값의 하위 조회·null 매개변수: HQL `insert … values (…, coalesce(:x, (select … from 같은엔티티 r where r.id = :root)), …)` 는
+  그대로 나간다(`PracticeJpaRepository#insert`). native 의 `CAST(:x AS uuid)`·`CAST(:x AS text)` 는 HQL 이 칸 형을 알아 필요 없다.
+  `CASE WHEN CAST(:b AS boolean) IS NULL … WHEN CAST(:b AS boolean) …` 는 `case when :b is null … when :b = true …` 로 쓰고
+  매개변수가 두 번 묶인다. `bpchar` 칸은 `@JdbcTypeCode(SqlTypes.CHAR)` 와 `columnDefinition = "char(n)"` 을 함께 준다.
+- 조건부 UPDATE·DELETE: `@Modifying @Query` JPQL 한 문장으로 옮기고 영향 행 수를 그대로 쓴다. 같은 표의 다른 행을 보는
+  `NOT EXISTS` 상관 서브쿼리도 HQL UPDATE 안에 그대로 나간다. 엔티티를 읽고 고쳐 저장하거나
+  Spring Data `deleteBy…` 로 바꾸지 않는다. 읽고 쓰는 두 문장이 되면 경합에서 뜻이 달라진다. `@Modifying` 에는
+  `flushAutomatically = true, clearAutomatically = true` 를 붙인다(§5-4 ④).
+- `ON CONFLICT`: HQL `insert … values … on conflict [대상] do nothing | do update set … = excluded.…` 는 원본과 같은 꼴로
+  나간다. `on conflict on constraint <이름>` 도 그대로 나간다. 대상 없는 `on conflict do nothing` 도 그대로 나가서 부분·표현식 유니크 인덱스 어느 쪽과 겹쳐도 0행이다. `do update set`
+  의 오른쪽에 엔티티 칸 이름을 그대로 쓰면 이미 있는 행의 값이다(`case when status = excluded.status then updatedAt else
+  excluded.updatedAt end`, `LineMemorizationJpaRepository#upsert`). 엔티티에서
+  `insertable = false` 인 칸도 HQL insert 로 값을 넣는다. `insert … select … on conflict do update` 는 Hibernate 가 풀지 못한다.
+- `RETURNING`·데이터를 바꾸는 CTE: HQL 에 없다. UPDATE 는 JPQL UPDATE 뒤 같은 트랜잭션에서 다시 읽는다(고친 행은 이
+  트랜잭션이 잡고 있다). 영향 행 수가 0 이면 다시 읽지 않는다. 문장이 하나 는다(`PostgresSupportInquiryStore#setStatus`,
+  두 운영자 경합은 `SupportInquiryStoreIT`). `INSERT … ON CONFLICT DO NOTHING RETURNING`(데이터를 바꾸는 CTE 로 감싼 꼴 포함)도
+  같다. 앱이 정한 id 로 HQL insert 를 하고 영향 행 수가 1 이면 같은 트랜잭션에서 그 id 로 다시 읽는다(`PostgresBlogRepository`).
+  같은 키를 함께 넣는 경합(뒤의 것이 앞의 커밋을 기다렸다가 0행)과, 함께 같은 값으로 고치는 경합(`NOT EXISTS` 는 둘 다 지나고 뒤의
+  것이 유니크 위반)은 전후 같다(`BlogRepositoryIT`·`PosterRepositoryIT`). 고치는 경합의 유니크 위반은 저장소가 그 제약 이름으로
+  알아보고 0행과 같게 돌려준다(`platform/persistence/UniqueViolation`). DELETE … RETURNING 을 "키를 읽고 같은 조건으로 지우기"로 나누지 않는다. 사이에 들어온 행을 키
+  없이 지운다. 잠가 읽은 행을 id 로 지우거나 native 로 둔다. 잠가 읽기는 읽은 행을 다른 트랜잭션의 지우기·고치기에서 지킬 뿐이라,
+  조건에 맞는 행이 새로 들어올 수 있으면 그것을 따로 막아야 한다. `PostgresPortfolioRepository#beginPhoto` 는 앞서 잡은 부모
+  행(`portfolios`)의 `FOR UPDATE` 가 자식 INSERT 의 FK 잠금을 막아서 이 꼴로 옮겼다(`PortfolioRepositoryIT` 가 기다리는 INSERT 로
+  보인다). 주기 작업의 치우기처럼 읽은 뒤에 조건에 든 행을 다음 차례가 다시 고르는 곳은 따로 막지 않는다
+  (`PostgresCommunityImageRepository#sweepUnattached`). 읽은 행이 없으면 지우지 않고, 있으면 문장이 하나 는다. 남길 id 목록을
+  `not in :목록` 으로 거를 때 목록이 비면 거르지 않는 조회를 따로 부른다(`PostgresCommunityRepository#replaceImages`).
+- 한 문장으로 두는 집계 조회: `LEFT JOIN LATERAL (… ORDER BY … LIMIT 1)` 은 HQL `left join lateral (… order by … limit 1) 별칭`,
+  `string_agg(x, 구분자 ORDER BY y)` 는 `listagg(x, :sep) within group (order by y)`, `count(*) FILTER (WHERE …)`·`count(DISTINCT x)`·
+  `ILIKE … ESCAPE`·select 절의 `exists (…)` 는 그대로 쓴다. 서브쿼리가 고르는 칸과 조인 유도 표의 칸에는 `as 이름` 을 붙인다
+  (`ScriptJpaRepository#overview`·`#cards`, `ReadingSessionJpaRepository` 의 카드 조회). 요청이 많은 경로의 조회는 이렇게 옮겨
+  문장 수를 그대로 둔다 — 행마다 저장소 메서드를 부르는 꼴로 풀지 않는다.
+- `UPDATE … FROM 다른 표` 는 where 절 서브쿼리로 쓴다(`ScriptUploadJpaRepository#linkToScript`). `DELETE … USING` 은 `in (서브쿼리)`
+  로 쓴다(`LineMemorizationJpaRepository#deleteOfScript`).
+- HQL 에 없어 native 로 두는 문장: `SET LOCAL …`·`SET CONSTRAINTS …`, 조인한 표 가운데 하나만 잠그는 `FOR UPDATE OF 별칭`,
+  `DISTINCT ON`, 두 표를 한 문장으로 고치는 CTE, 새 행이 들어오는 것을 잠금으로 막지 못하는 자리의 `DELETE … RETURNING`
+  (`PostgresScriptRepository#delete`).
+- 작업을 집는 문장(`UPDATE … WHERE id = (SELECT … ORDER BY … LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING …`): 잠가 읽기와 임대
+  적기 두 문장으로 나눈다. 잠가 읽기는 `@Lock(PESSIMISTIC_WRITE)` 에 `@QueryHints(@QueryHint(name =
+  "jakarta.persistence.lock.timeout", value = "-2"))` 와 `Limit.of(1)` 을 주면 `… fetch first ? rows only for update of <별칭>
+  skip locked` 로 나간다. 잠근 행은 트랜잭션이 끝날 때까지 다른 워커가 건너뛰므로 읽은 값(시도 수)에서 계산한 값이 방금 쓴
+  값이다. 집을 것이 있을 때 문장이 하나 늘고 없을 때는 같다(`PostgresPronunciationReportRepository#claimNext`, 선점과 두 워커
+  경합은 `PronunciationReportRepositoryIT`).
+- 배열 칸: 칸에 값이 들었는지 보는 `x = ANY(배열 칸)` 은 HQL 에 없다. `array_contains(배열 칸, x)` 로 쓰면 `배열 칸@>array[x]`
+  로 나가고 고르는 행이 같다(x 가 NULL 이면 둘 다 고르지 않는다). 두 배열이 겹치는지 보는 `&&` 는 `array_overlaps` 로 그대로
+  나간다(`ReadingRecordingJpaRepository#myLineText`). `text[]` 칸에 문자열 매개변수를 견줄 때는 `array_position` 을 쓴다
+  (`AppPosterJpaRepository`).
+  그 칸에 `array_contains` 를 쓰면 `text[] @> varchar[]` 연산자가 없어 실패한다. `array_position` 은 값이 없을 때 NULL 이
+  아니라 0 을 돌려준다(`coalesce(array_position(…),0)`). 그래서 "아직 없으면" 은 `= 0` 으로 쓴다. `array_append(칸, x)` 는
+  `칸||?` 로 나간다(`ChallengeEntryJpaRepository#appendShareFrameKey`, `EntryShareFrameStoreIT`).
+- 권고 잠금 `SELECT 1 FROM pg_advisory_xact_lock(…)`: FROM 절의 함수는 HQL 이 받지 않는다. `select pg_advisory_xact_lock(…)` 로
+  쓰면 같은 잠금이다(`ReadingVoiceCacheJpaRepository#lockUntilCommit`). FROM 없는 `select exists (…) and not exists (…)` 와 행 값
+  비교 `(a, b) < (c, d)` 는 그대로 나간다.
+- JSON 을 만들고 고치는 연산: Hibernate 의 JSON 함수는 tech preview 라 앱 설정에서 꺼져 있다. native 로 둔다. 값 하나를 통째로
+  넣는 것(`CAST(:x AS jsonb)`)은 JSON 칸에 `JsonNode` 매개변수를 넘기는 HQL 로 같다. Java `null` 은 SQL NULL 이 되므로 JSON
+  null 을 넣던 자리는 `JsonNodeFactory.instance.nullNode()` 를 넘긴다(`PostgresPracticeAnalysisStore#complete`, `AnalysisStoreIT`). 칸을 `String` 으로
+  매핑했으면 글 매개변수를 그대로 넘긴다(`ReadingPronunciationReportJpaRepository#complete`). 이때 JSON null 은 글자 `null` 을 넘기면
+  된다(`CoachNoteJpaRepository#insert`, `CoachNoteRepositoryIT` 가 `jsonb_typeof` 로 본다). `on conflict … do update set 칸 = '[]'` 처럼
+  JSON 칸에 글 리터럴을 대입하는 것도 그대로 나간다.
+- 읽기 잠금: `@Lock(PESSIMISTIC_READ)` 는 `for share of <별칭>` 으로 나간다(`ChallengeEntryJpaRepository#lockForRead`). 잠금
+  절은 스칼라 투영(`select new …`)에도 붙고, 건너뛰는 잠금도 같다(`ChallengeEntryJpaRepository#lockExhaustedModeration`,
+  잡힌 행을 건너뛰는 것은 `EntryModerationStoreIT`).
+- 값 목록 칸(변환기가 붙은 enum): 조건에 `e.status <> DELETED` 처럼 상수 이름을 따옴표 없이 쓰면 `status<>'deleted'` 글자로
+  나간다. `case … then <상수>` 처럼 형을 짐작할 수 없는 자리에는 매개변수로 넘긴다.
+- 있는지 확인: Spring Data `existsBy…` 는 `select <id> … fetch first ? rows only` 로 나가 native 의 `SELECT 1 … LIMIT 1` 과
+  고르는 칸이 다르다. 요청이 많은 경로에서는 `@Query("select 1 from …")` 에 `Limit.of(1)` 을 넘겨 같은 꼴로 낸다
+  (`NotificationJpaRepository#anyInGroup`).
+- 같은 트랜잭션에 그 표를 고치는 native SQL 이 남아 있으면 엔티티가 아니라 값(스칼라 투영)으로 읽는다. 영속성 컨텍스트에 둔
+  엔티티는 native 가 고친 뒤 낡은 값을 돌려준다(§5-4 ④, `ChallengeEntryJpaRepository`).
+- `UPDATE … FROM (창 함수 서브쿼리)`: HQL 에 `update … from` 이 없다. 상관 서브쿼리로 쓰면 행마다 창 함수를 다시 계산하는
+  다른 문장이 되므로 native 로 둔다(`ChallengeSettlement#confirm` 의 순위 매기기).
+
+**native 로 남기는 기준**: HQL 로 쓸 수 없거나, HQL 로 쓰면 나가는 SQL 의 모양·잠금 세기·문장 수·경합 결과가 달라지고 고정
+테스트가 그 차이를 받아들이지 못할 때. 남길 때는 옮겨 본 결과(무엇이 달라졌는지)를 PR 에 적는다. §5-1 에서 매핑을 내린 표(옛 연습
+흐름의 다섯 표, `upload_intents`)를 쓰는 문장도 남긴다 — 옮기려고 매핑을 되살리지 않는다(`PostgresVideoRepository` 의 예약 장부).
+
+**native 가 남은 자리의 목록**은 `src/test/resources/native-sql-files.txt` 하나다. `NativeSqlInventoryTest` 가 코드와
+대조한다. 파일마다 자리 수를 적고, 까닭이 없는 줄은 아직 옮기지 않은 자리라 그 합은 줄기만 한다. 옮기지 않기로 한 자리는
+`남김:` 과 까닭을 붙인 줄로 둔다. 영역을 옮기면 그 줄을 빼고 테스트의 상한을 내린다.
 
 ## 6. 계약 보존 체크리스트
 
@@ -396,7 +550,8 @@ validation 422 와 `GET /v2/blog/posts/{slug}` 의 404 뿐이다. 실제 오류�
 | `403 consent_required` | `pending_consents` — 로그인 응답과 같은 `ConsentDocument` 모양, 전문 포함 | 앱이 그 목록으로 동의 화면을 그린다 |
 | `409 account_exists_with_different_provider` | `providers` — 기존 계정의 제공자 이름 | "이미 OO로 가입한 이메일이에요" |
 
-셋째를 더하기 전에 이 표부터 고친다.
+셋째를 더하기 전에 이 표부터 고친다. 홈서버를 끄는 동안 앞단의 점검 Worker가 내는 503 `maintenance`도 `message`·`until`을
+싣지만 API가 내는 오류가 아니라 이 표에 없다([common 「점검」](../../docs/specs/common.md#점검)).
 
 **422 는 두 모양이다.** 본문의 모양이 틀린 것(필수 키 빠짐·타입·값 목록 밖·길이 상한)은 `detail` 이
 **배열**이고, 규칙에 걸린 것은 다른 오류와 같이 **코드 문자열 하나**다. 선례는 `request_fingerprint_mismatch` 다. 어떤 규칙
@@ -437,7 +592,7 @@ Unexpected Failure 로 가른다. `SentryFailureReporter` 는 보고 자리와 �
 0.1.0 에서 더한 요청 바디(리딩의 등록·수정 포함)는 전부 닫혀 있다.
 
 **전역 `fail-on-unknown-properties: true` + 허용할 DTO 에만
-`@JsonIgnoreProperties(ignoreUnknown = true)`.** 지금 허용하는 DTO 는 `git grep -n 'ignoreUnknown = true' src/main/java` 로 찾는다.
+`@JsonIgnoreProperties(ignoreUnknown = true)`.** 지금 허용하는 DTO 는 `git grep -n 'ignoreUnknown = true' -- src/main/java modules` 로 찾는다.
 
 **반대 방향(전역 허용 + DTO 별 거부)은 Jackson 이 표현하지 못한다** — 실제로 시도해 실패했다.
 `ignoreUnknown = false` 는 "거부하라" 가 아니라 **"전역 설정을 따르라"** 는 뜻이라 기본값과 다를
@@ -477,7 +632,13 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
 > 제품 규칙의 정본: [common.md](../../docs/specs/common.md) 「게이트와 보호 기능」·「클라이언트 판과 강제 업데이트」(판정 순서, 게이트 밖 경로 표, 426 문장, `account_deactivated` 의 예외), [account.consent](../../docs/specs/account/consent.md)·[account.profile](../../docs/specs/account/profile.md)(동의·프로필 게이트가 세는 것)
 
 - **426** 은 `platform/security/ClientVersionFilter` 가 토큰 검증보다 먼저 낸다. 헤더를 보지 않는 경로는
-  `ClientVersionFilter#shouldNotFilter` 한 곳에 있다.
+  `ClientVersionFilter#shouldNotFilter` 한 곳에 있다. 경로 템플릿을 붙이는 `RoutePatternFilter` 는 이 필터보다 앞이라
+  426 요청도 지표 `uri`·로그 `route` 에 부른 경로가 남는다.
+- **버전 헤더를 로그·지표에 싣는 값**은 `platform/observability/ClientLabel` 이 줄인다 — `app`·`web` 에 숫자 마디 버전이
+  붙은 꼴만 그대로, 그 밖은 `other`, 없으면 `none`. 받은 글자를 그대로 싣지 않는다. 요청 로그의 `client` 칸은 이 값이다.
+  이 꼴만으로는 값 종류가 묶이지 않으므로(수조 가지, 헤더는 로그인 없이 누구나 보낸다) `acttub.http.requests.by.client`
+  지표는 `HttpRequestMetrics` 가 프로세스마다 처음 본 값을 `CLIENT_LIMIT` 가지까지만 제 이름으로 세고, 그 뒤의 새 값은
+  `other` 로 센다(§6-4 의 범위가 정해진 label).
 - **회원 게이트**는 `platform/security/ConsentGateInterceptor` 의 경로 목록(`OUTSIDE_THE_GATE`·`GUEST_ONLY`·
   `CONSENT_ONLY`)과 `AccessGate` 다. common.md 의 표와 이 목록은 같이 바꾼다. 회원과 웹 게스트(§6-9)는 같은
   `AccessGate#gatedUser` 가 주체를 보고 가른다.
@@ -498,7 +659,7 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   `code`, 푸시 토큰의 `token` 이다. 이 표시가 하나라도 붙은 요청 본문의 422 배열은: 빠진 칸의 `input`(본문 전체가
   실리는 자리)에 **선언된 칸 가운데 자격 값이 아닌 것만** 싣고(이름을 잘못 쓴 `idToken` 같은 모르는 키도 뺀다),
   자격 칸 자체와 모르는 키의 `input` 은 `"[redacted]"` 다(`RequestBodyTreeValidator`, `CredentialInputContractIT`).
-- **가입 토큰**(`feature/auth/app/SignupTokens`)은 JWE `dir`+`A256GCM` 이다. 키는 `JWT_SECRET` 에서 용도를 못박아
+- **가입 토큰**(`account/auth/app/SignupTokens`)은 JWE `dir`+`A256GCM` 이다. 키는 `JWT_SECRET` 에서 용도를 못박아
   뽑는다.
 - `POST /v2/auth/signup` 은 계정·신원·동의 행을 **한 트랜잭션**에서 만든다. 결정의 확인이 먼저라 빠진 것이 있으면
   어떤 행도 생기지 않는다.
@@ -515,7 +676,7 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
 - **켜 둔 제공자**(`integration/oidc/ProviderRegistry`): `AUTH_ENABLED_PROVIDERS`(기본 `google,apple`). 언제 켜는지는
   [account.login](../../docs/specs/account/login.md#규칙제약).
 - 카카오의 이메일 검증은 사용자 정보 API(어드민 키, `target_id` = `sub`)로 묻는다. 네이버의 `@naver.com` 판정은
-  `feature/auth/domain/NaverEmail` 이다.
+  `account/auth/domain/NaverEmail` 이다.
 - **네이버는 서버가 코드를 교환한다**(SOMA-528 결정 I-5): `POST https://nid.naver.com/oauth2/token` 에
   client secret 과 함께 보내 받은 `id_token` 을 JWKS(`https://nid.naver.com/oauth2/jwks`, 발급자
   `https://nid.naver.com`, `aud` = 우리 Client ID)로 검증한다. 함께 받은 refresh token 은 암호화해
@@ -542,19 +703,26 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
 
 > 제품 규칙의 정본: [account.withdraw](../../docs/specs/account/withdraw.md)(응답, 파기·가명처리·남기는 것, 보관 동의, 제공자 해제, 신원 해시의 쓰임), [common.md](../../docs/specs/common.md) 「탈퇴·삭제」
 
-- **한 트랜잭션**(`PostgresProfileRepository#withdraw`)에서 파기와 상태 전환을 한다. 무엇을 지우고 남기는지는
+- **한 트랜잭션**(`PostgresProfileRepository#withdraw` 가 연다)에서 파기와 상태 전환을 한다. 순서는
+  `account/auth/app` 의 `AccountErasureSequence#close` 와 `AccountErasureStep` 에만 있고, 테이블은 주인 기능이
+  `AccountErasure` 를 구현해 고친다(ADR-040). 구현은 트랜잭션을 열지 않는다. 구현은 주인 기능의 `adapter/db` 에 있고
+  (`Postgres…AccountErasure`, 계정 행은 `PostgresAccountDeactivation`). 객체 삭제는 주인마다 자기 자리에서 행을 지우거나
+  키를 비우기 전에 키를 읽어 정리 장부에 올린다(주인마다 장부 한 행). 요청이 내는
+  문장의 순서와 테이블마다의 결과는 `AccountLifecycleFreezeIT` 의 기준 파일이 고정하고, 구현 하나가 실패하면 전부 되돌아가는
+  것은 `AccountErasureRollbackIT` 가 본다. 무엇을 지우고 남기는지는
   [account.withdraw](../../docs/specs/account/withdraw.md#규칙제약)와 영역 표(연습·리딩·챌린지)가 정본이다. 구현만의 것:
-  `users.nickname=NULL`(I-3 예외), 진행 중 `external_operations`·`ai_jobs` 의 lease 떼기(분석 중이던 연습도 `failed`,
-  0.1.0 작업은 결과 본문도 비운다), 0.1.0 영상의 `purged_at`, `practice_feedback` 의 시트 재전송 예약(`sheet_seq`),
-  챌린지 자료 정리(`PostgresProfileRepository#eraseChallenge` — 밀린 마감 집계를 먼저 한다(`ChallengeWithdrawal#settleBeforeWithdrawal`), §6-20).
+  `users.nickname=NULL`(I-3 예외), 진행 중 `external_operations`·`ai_jobs` 의 lease 떼기(0.1.0 작업은 결과 본문도
+  비운다), 0.1.0 영상의 `purged_at`, `practice_feedback` 의 시트 재전송 예약(`sheet_seq`),
+  챌린지 자료 정리(`PostgresChallengeAccountErasure` — 밀린 마감 집계를 먼저 한다(`PendingSettlement`, 구현 `PostgresChallengeWithdrawal`), §6-20).
 - **신원 행은 지우지 않는다.** `uid_hash` 만 남긴다(`ck_user_identities_uid_or_hash`). 값은 `platform/security/AccountSecrets#identityHash`
   가 만들고(조회 후보는 `#identityHashCandidates`), 운영 셸로 같은 값을 내는 계산은
   [RETENTION-REVOCATION 2단계](../../docs/deploy/RETENTION-REVOCATION.md#2-옛-계정을-해시로-찾는다--본인-확인)에 있다. 둘이 같음을
   `AccountSecretsTest` 가 고정한다.
-- **영상 객체**는 옛 예약 장부(`upload_intents`)와 0.1.0 보관함(`videos`)의 키를 함께 모은다 — 보관함 영상의
+- **영상 객체**는 옛 예약 장부(`upload_intents`)와 0.1.0 보관함(`videos`)의 키를 함께 모은다(`VideoRetention`, 구현
+  `PostgresVideoRetention`. 탈퇴 3년 뒤의 파기도 이것을 부른다) — 보관함 영상의
   **포스터**(`videos.poster_key`, V23)도 함께다. 포스터 워커는 붙일 때 같은 `users` 행을 잡으므로 탈퇴가 키를 모은 뒤에
-  붙는 포스터는 없다([practice.library](../../docs/specs/practice/library.md)). 남길지는 [account.withdraw](../../docs/specs/account/withdraw.md#규칙제약)가 정하고 `PostgresProfileRepository#retentionGranted` 가 판정한다.
-- **리딩 자료는 같은 트랜잭션에서 행째 지운다**(`PostgresProfileRepository#eraseReading`, §6-14). 회차 평가
+  붙는 포스터는 없다([practice.library](../../docs/specs/practice/library.md)). 남길지는 [account.withdraw](../../docs/specs/account/withdraw.md#규칙제약)가 정하고 `MediaRetention#granted`(구현은 `account/consent` 의 `PostgresMediaRetention`)가 판정한다.
+- **리딩 자료는 같은 트랜잭션에서 행째 지운다**(`PostgresReadingAccountErasure`, §6-14). 회차 평가
   (`reading_session_ratings`)도 회차와 함께 행째 지운다 — 노트 평가처럼 한 줄만 비우고 남기지 않는다. 보관 동의가
   있으면 녹음 행을 남기고 `reading_session_id`·`line_id` 를 NULL 로 비운 채 `user_id` 를 유지해 3년 파기가 지우고,
   없으면 행(음성과 **전사**)을 지우고 객체 키를 장부(`reading_recording_delete`)에 올린다. 지우기 전에 그
@@ -563,10 +731,12 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
 - **탈퇴와 겹친 쓰기**: 게이트의 계정 상태 확인은 요청의 앞머리에서 끝나므로, 회원 자료를 쓰는 트랜잭션
   (프로필 저장·알림 토글·프로필 사진·포트폴리오·푸시 토큰 등록)은 **탈퇴가 잡는 것과 같은 `users` 행을
   `FOR UPDATE` 로 잡고 활성인지 다시 본다**(`PostgresProfileRepository#lockActive`,
-  `PostgresPortfolioRepository#lockOrCreate`, `PostgresPushTokenRepository#register`). 탈퇴는 `users` 행을 남기므로
+  `PostgresPortfolioRepository#lockOrCreate`, `PostgresPushTokenRepository#register`). 잠그는 문장은 한 곳에 있다:
+  `account/auth/app` 의 `AccountRowLock`(구현 `PostgresAccountDeactivation`, 계정을 닫는 쪽과 같은 문장)을 각 기능이 부른다.
+  탈퇴한 계정의 행도 잠근 뒤 활성이 아님을 본다. 탈퇴는 `users` 행을 남기므로
   FK 는 뒤늦은 쓰기를 막지 못한다 — 이 확인이 없으면 파기한 이름·생년월일이 다시 차고 지운 포트폴리오 행이
   되살아난다. 쓰기가 먼저면 탈퇴가 그 뒤에 파기하고, 탈퇴가 먼저면 쓰지 않는다(응답은 [common.md 「탈퇴와 겹친 쓰기」](../../docs/specs/common.md#탈퇴와-겹친-쓰기)).
-- **바깥 호출은 트랜잭션 밖이다**(`feature/profile/app/AccountCleanup`). 탈퇴 트랜잭션은 해제에 쓸 값을
+- **바깥 호출은 트랜잭션 밖이다**(`operation/AccountCleanup`). 탈퇴 트랜잭션은 해제에 쓸 값을
   **파기 전에** `account_cleanup_operations`(V11)로 옮겨 두기만 한다 — `object_delete`(객체 키 목록),
   `apple_revoke`(애플 토큰), `kakao_unlink`(회원번호), `naver_revoke`(refresh token), 그리고 `reading_recording_delete`
   (리딩 녹음 객체 키 목록, V13·§6-14 — 실행은 `object_delete` 와 같다), `revenuecat_delete`(app_user_id = 회원 id, V65 —
@@ -598,6 +768,12 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   [RETENTION-REVOCATION.md](../../docs/deploy/RETENTION-REVOCATION.md) 이고, 그 문서의 셸 계산과 서버의 해시가 같은
   값임을 `AccountSecretsTest` 가 고정한다.
 - 탈퇴 3년 뒤의 파기(해시 행, 보관하던 영상)는 매일 도는 일이다(§6-12).
+- **만 14세 미만 계정 닫기**(가입 게이트, [account.profile](../../docs/specs/account/profile.md#규칙제약))는 같은 트랜잭션에서
+  `AccountErasureSequence#closeUnderage` 가 탈퇴 순서를 보관 동의와 무관하게 돌고, 각 주인의 `eraseWithAccountRow`(외래 키
+  없이 그 계정을 가리키는 행, 지금은 `support_inquiries`) 뒤에 `users` 행을 지운다. 나머지 행은 외래 키가 지운다 —
+  `users` 에서 외래 키로 닿는 표는 모두 `ON DELETE CASCADE` 이고(V104), 남아야 하는 행만 `SET NULL` 이다
+  (`challenges.host_user_id`, 정리 장부의 `user_id`). 장부는 계정 id 없이 남아 커밋 뒤에 실행된다. 막는 외래 키가 생기면
+  `AccountLifecycleFreezeIT#nothingBlocksDeletingTheAccountRow` 가 실패한다.
 
 ### 6-9. 웹 게스트와 이관
 
@@ -622,7 +798,7 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
 - **옮기기의 틀린 시도 한도**는 **자리를 먼저 잡고 평가한다**(`FixedWindowRateLimiter#reserve`): 평가 중인 시도도
   자리를 차지하므로 겹쳐 보낸 추측 스무 개가 같은 수를 보고 함께 평가되지 못한다. 세지 않는 시도는 자리를 되돌려
   준다(무엇을 세는지는 [account.guest 「예외」](../../docs/specs/account/guest.md#예외)).
-- **한 트랜잭션**(`feature/transfer/app/GuestTransferService`): 코드 행을 `FOR UPDATE` 로 잡고(같은 코드를 든
+- **한 트랜잭션**(`account/transfer/app/GuestTransferService`): 코드 행을 `FOR UPDATE` 로 잡고(같은 코드를 든
   두 요청 가운데 하나만 받는다), 올린 영상·연습·작업 장부·배우 기억과 리딩 자료(대본·회차·녹음·암기 상태)의
   `user_id` 를 회원으로 바꾸고, 게스트를
   닫는다(`deactivated`, **신원 행 삭제**, 리프레시 폐기 — **행은 남긴다**), 코드를 쓴 것으로 적는다. 진행 중 작업은
@@ -630,7 +806,7 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   - **순서는 올린 영상 → 연습 → 작업 장부 → 기억 → 리딩이다.** 앞의 셋은 새 연습을 만드는 쪽과 같은 방향이라(올린
     영상 행을 먼저 잡는다) 겹쳐 만들어진 연습과 작업을 놓치지 않는다. 기억을 작업 장부 **뒤**에 보는 것은 기억
     갱신 워커 때문이다 — 워커는 완료 트랜잭션에서 작업 행을 잡고 **그 행의 지금 주인**에게 기억을 쓴다
-    (`MemoryUpdateQueue#complete` 가 주인을 넘긴다. 모델을 기다리기 전에 읽어 둔 자료의 주인을 믿지 않는다).
+    (모델을 기다리기 전에 읽어 둔 자료의 주인을 믿지 않는다).
     이관이 작업 행을 잡은 뒤에 기억을 보면 저장 중이던 갱신이 끝난 뒤의 기억을 보고, 그 뒤의 갱신은 회원에게
     간다. 기억을 먼저 보면 닫힌 게스트에게 기억이 다시 생긴다.
   - 리딩은 맨 뒤다(`reading/app/ReadingOwnership`, §6-14). 옮기기 전에 **게스트의 `users` 행을 `FOR UPDATE` 로
@@ -655,10 +831,11 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   본문과 토큰은 싣지 않는다). receipt 는 읽지 않는다.
 - **개인화 연습 알림**(`PracticeReminderScheduler` → `PracticeReminderService#sendDue`, V47, SOMA-720): `PRACTICE_REMINDER_ENABLED=true` 일 때만 선다.
   토큰 등록 때 `X-Acttub-Client` 의 앱 버전을 `push_tokens.app_version` 에 남기고(`ClientAppVersion`), 버전을 모르거나
-  `EVENING_REMINDER_MIN_APP_VERSION`(기본 0.1.2)보다 낮은 토큰에는 보내지 않는다. 옛 저녁 8시 고정 알림(V25 `evening_reminder_sends`)의
-  코드는 지웠고 표와 검증용 매핑(`EveningReminderSendEntity`)만 남았다. 후보·연속 일수·이어 하기·숙제·올려 둔 영상(`pending_video`, data `video_id`)·넣어 둔 예시 아닌 대본(`unread_script`, data `script_id`)·종류별 7일 발송 횟수는 읽기 전용 네이티브 SQL이고(`PostgresPracticeReminderRepository`),
-  보낼 자리는 `practice_reminder_sends(user_id, day, slot)` 를 data-modifying CTE 로 먼저 선점해(§5-8 ④) 겹쳐 돌아도 한 번만 보낸다. 모델을 부르지 않는다.
-  탈퇴·게스트 파기는 이 표를 직접 지운다(`PostgresProfileRepository`). 시각·연속 일수·문구 선택은 `PracticeReminderPolicy`·`ReminderContent`·`ReminderTemplates` 순수 코드다.
+  `EVENING_REMINDER_MIN_APP_VERSION`(기본 0.1.2)보다 낮은 토큰에는 보내지 않는다. 옛 저녁 8시 고정 알림(V25)은
+  코드와 보내기 장부를 모두 지웠다(V98). 후보·연속 일수·이어 하기·숙제·올려 둔 영상(`pending_video`, data `video_id`)·넣어 둔 예시 아닌 대본(`unread_script`, data `script_id`)은 다른 기능의 표를 읽는 읽기 전용 네이티브 SQL이고(`PostgresPracticeReminderRepository`),
+  종류별 7일 발송 횟수·최근 문구·후보의 단말은 자기 표만 읽어 Spring Data·HQL 이다. 보낼 자리는 `practice_reminder_sends(user_id, day, slot)` 를 HQL `insert … on conflict do nothing` 한 문장으로 먼저 선점하고
+  영향 행 수가 1 인 쪽만 보내서 겹쳐 돌아도 한 번만 보낸다(`PushRepositoryIT`). 모델을 부르지 않는다.
+  탈퇴·게스트 파기와 게스트 이전은 이 표의 행을 push 가 지운다(`PostgresPushAccountErasure`·`PostgresPushRecords`). 시각·연속 일수·문구 선택은 `PracticeReminderPolicy`·`ReminderContent`·`ReminderTemplates` 순수 코드다.
 
 ### 6-11. 포트폴리오
 
@@ -676,7 +853,7 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
 
 > 제품 규칙의 정본: 보관 기간과 대상은 [account.login](../../docs/specs/account/login.md#상태)(리프레시 토큰 30일), [account.guest](../../docs/specs/account/guest.md)(게스트 30일, 이관 코드 30일), [account.withdraw](../../docs/specs/account/withdraw.md)(탈퇴 3년, 해제 재시도), [practice.feedback](../../docs/specs/practice/feedback.md)(설문 연락처 90일, 시트 전송)
 
-`feature/profile/app/AccountHousekeeping#runDaily` — 한국 시간 새벽 4시 30분(`ACCOUNT_HOUSEKEEPING_CRON`).
+`account/profile/app/AccountHousekeeping#runDaily` — 한국 시간 새벽 4시 30분(`ACCOUNT_HOUSEKEEPING_CRON`).
 설정이 없으면 켜져 있고 `ACCOUNT_HOUSEKEEPING_ENABLED=false` 로 끈다. **전부 멱등**이고 한 가지가 실패해도
 나머지는 돈다(실패는 `AccountHousekeeping.<일 이름>` 으로 보고).
 
@@ -688,7 +865,7 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
 | 해제 재시도 | `AccountCleanup#runDue`(5분마다도 돈다, §6-8) |
 | 이관 코드 | ⚠ 쓰인 코드는 `guest_transferred` 의 표식이라 그 게스트의 리프레시 토큰이 살 수 있는 30일 동안은 지우면 안 된다(§6-9) |
 
-`feature/feedback/app/ExitSurveySync#runDaily` — **이탈 설문의 매일 도는 일은 따로다**(`EXIT_SURVEY_SYNC_ENABLED`,
+`coaching/feedback/app/ExitSurveySync#runDaily` — **이탈 설문의 매일 도는 일은 따로다**(`EXIT_SURVEY_SYNC_ENABLED`,
 기본 하루). 시트가 죽어 있는 동안 계정 정리까지 멈추면 안 되기 때문이다. 순서는 **연락처 파기 → 시트 전송**이다 —
 먼저 비워야 그날 안에 시트의 연락처까지 사라진다.
 
@@ -748,7 +925,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - 검색은 `%`·`_`·`\` 를 풀어(`escapeLike`) `ILIKE … ESCAPE '\'` 로 찾는다(`PostgresScriptRepository`). 찾는 칸은 reading.script.
 - **삭제**: 줄·회차·녹음·암기 행은 `PostgresScriptRepository#delete` 가 한 트랜잭션에서 지운다. 녹음 객체의 삭제는 행을
   지운 트랜잭션이 정리 장부(`reading_recording_delete`)에 올리고 커밋 뒤에 시도한다(`reading/app/
-  ReadingRecordingCleanup`, 구현은 `profile` 의 `PostgresObjectCleanupLedger`).
+  ReadingRecordingCleanup`, 구현은 `operation` 의 `PostgresObjectCleanupLedger`).
 
 **리딩 회차 (SOMA-546 RA2)**
 
@@ -773,7 +950,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
     PostgresSessionRatingStore`). 대본 삭제가 대본 행을, 회차 삭제가 회차 행을 잡고 평가를 회차보다 먼저 지우므로 겹쳐도
     지워진 회차에 평가가 남지 않는다(FK 에 `ON DELETE` 가 없어 남으면 회차 삭제가 깨진다).
   - **삭제**: 회차 삭제(`PostgresSessionRepository#delete`)·대본 삭제(`PostgresScriptRepository#delete`)·탈퇴
-    (`PostgresProfileRepository#eraseReading`)가 회차보다 먼저 행째 지운다. 노트 평가와 달리 사람과 끊어 남기지 않는다 — 매달린
+    (`PostgresReadingAccountErasure`)가 회차보다 먼저 행째 지운다. 노트 평가와 달리 사람과 끊어 남기지 않는다 — 매달린
     회차가 남지 않기 때문이다. **이관**은 `PostgresReadingOwnership` 이 다른 리딩 표와 함께 주인만 바꾼다.
   - 회차 조회·시작 응답의 `my_rating` 은 `SessionController` 가 평가를 한 번 더 읽어 싣는다. 실 DB 검증은 `ReadingSessionRatingIT` 다.
 
@@ -821,7 +998,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 **생애 — 이관·삭제·탈퇴·파기 (SOMA-546 RA5)**
 
 - 코드의 자리: 이관은 `reading/app/ReadingOwnership.reassign`(§6-9), 대본 삭제는 `PostgresScriptRepository#delete`,
-  탈퇴·미이관 게스트 30일 파기는 `PostgresProfileRepository#eraseReading` 하나(§6-8), 3년 파기는 영상과 같은
+  탈퇴·미이관 게스트 30일 파기는 `PostgresReadingAccountErasure` 하나(§6-8), 3년 파기는 영상과 같은
   `purgeRetained`(`users.retention_purged_at`)다.
 - **쓰기가 잠그는 행**: 대본 등록·수정은 `users` 행, 회차 시작·암기 갱신은 대본 행, 진행 저장·녹음 저장은 회차 행,
   탈퇴는 `users` 와 그 사람의 대본·회차 행을 잡는다. 이관·탈퇴·삭제가 리딩 행을 잠근 뒤 진행하므로 둘이 겹쳐도
@@ -867,12 +1044,13 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   이 표를 모른다.
 - 요청 플래그 `allow_duplicate`·`skip_script_check` 는 지문에 든다. 플래그의 뜻과 요청 모양(제목 길이, 보이는 글자가 없는 `raw_text`)은
   reading.script 가 정본이다.
-- 동의 판정 SQL 은 `PostgresScriptImportRepository#splitDecision` 한 곳이다 — 개인정보 수집·이용 동의 v9 이상에 동의했으면
-  (`privacyCoversReading`, SOMA-726) 동의로 보고, 아니면 현재 판 `script_split` 문서의 마지막 결정을 본다. 고품질 목소리도
-  `privacyCoversReading` 을 쓴다. 예시 대본과 같은 글은 모델을 부르지 않으므로 동의를 보지 않고 바로 저장한다(게스트도).
+- 동의 판정은 consent 의 `ReadingConsents`(구현 `PostgresReadingConsents`)가 답한다 — 개인정보 수집·이용 동의 v9 이상에 동의했으면
+  (SOMA-726) 동의로 보고, 아니면 현재 `script_split` 문서의 마지막 결정을 본다. 고품질 목소리도 같은 Port 에 묻는다. 대본 올리기가
+  자기 문장 안에서 행마다 읽는 같은 판정(`PostgresScriptImportRepository#splitDecision`·`#latestSplitDecision`)은 리딩에 남아 있고,
+  둘이 같은 답을 내는지는 `ScriptUploadConsentParityIT` 가 본다. 예시 대본과 같은 글은 모델을 부르지 않으므로 동의를 보지 않고 바로 저장한다(게스트도).
   `ConsentDocument.askedAtEntry` 가 `script_split` 을 제외해 진입 게이트에 나오지 않는다. 게스트는 선택 문서를 결정할 수 없어
   (`ConsentService`, 403 `member_only`) 개인정보 v9 이상에 동의하지 않은 게스트의 나누기는 403 `script_split_consent_required` 다.
-- 탈퇴는 `PostgresProfileRepository#eraseReading` 이 `script_imports` 를 행째 지우고 진행 중 작업은 §6-15 의 `ai_jobs` 취소가 닫는다.
+- 탈퇴는 `PostgresReadingAccountErasure` 이 `script_imports` 를 행째 지우고 진행 중 작업은 §6-15 의 `ai_jobs` 취소가 닫는다.
   `LlmStep.SCRIPT_SPLIT`·`SCRIPT_SPACING`·`SCRIPT_LANGUAGE`(SOMA-751)·`SCRIPT_CAST`(SOMA-937)·`SCRIPT_REVIEW`·`SCRIPT_SAME_SPEAKER`(SOMA-1019) 기록의 묶는 열쇠(`practiceSessionId` 자리)는 작업 id 다.
 - 검증은 `ReadingImportIT`(HTTP·Postgres·장부, 모델만 가짜)와 `reading/domain/*Test`(순수 규칙), `ReadingSchemaMigrationTest`(V33) 다.
   실제 모델은 `ScriptSplitLiveTest`(`ACTTUB_SPLIT_LIVE_TEST=1` + `OPENAI_API_KEY` 가 있을 때만, 가짜 묶음 `src/test/resources/script-split/`)가
@@ -891,7 +1069,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   재전송·같은 글 판정이 글 길과 같다. `allow_duplicate` 이고 연결한 요청(`script_imports.upload_id`·`script_id` 가 같은 행의
   `request_id`)의 재전송이 아니면 422 `script_upload_used` 다. `script_imports.upload_id`(V34)를 함께 적고, 대본을
   만드는 두 자리(예시 대본의 접수, 워커의 완료)가 같은 트랜잭션에서 `script_uploads.script_id` 를 채우고 뽑은 글(`raw_text`)을 비운다(`linkUpload`).
-- 삭제: 대본 삭제(`PostgresScriptRepository#delete`)와 탈퇴(`PostgresProfileRepository#eraseReading`)가 행을 지우며 객체 키를 같은
+- 삭제: 대본 삭제(`PostgresScriptRepository#delete`)와 탈퇴(`PostgresReadingAccountErasure`)가 행을 지우며 객체 키를 같은
   트랜잭션에서 장부 종류 `object_delete` 로 올리고 `next_attempt_at` 은 지운 행의 `expires_at` 최댓값이다(`reading/app/ScriptFileCleanup`,
   영상과 같은 이유 — 서명 주소가 살아 있는 동안 지우면 다시 올린 객체가 장부 밖에 남는다). 미연결 정리는 `kept_until` 이 빈 행은 `created_at`
   하루 전 것을, 찬 행은 `kept_until` 이 지났거나 판과 상관없이 가장 최근 `script_split` 결정이 granted 가 아닌 것
@@ -900,8 +1078,8 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - 실패 원본(V39): 읽기의 `Unreadable` 과 원본 탓인 나누기 실패(워커가 `keepFile` 로 가른다 — `KEPT_SPLIT_FAILURES` 와 모델 호출
   실패, 지문 불일치·한도는 빠진다)가 `recordFailure` 로 `failure` 를 적고, 같은
   문장에서 현재 판 결정이 granted 면 `kept_until` 을 채운다(`ck_script_uploads_kept_failure`: 시한은 이유가 있어야 한다). 나누기 실패는
-  `PostgresScriptImportRepository#fail` 의 트랜잭션 안이다. 현재 판 결정의 SQL 은 `PostgresScriptImportRepository#splitDecision` 한 곳이고
-  나누기 접수 게이트(`consent`)도 그것을 쓴다. `saveText` 는 두 칸을 비운다.
+  `PostgresScriptImportRepository#fail` 의 트랜잭션 안이다. 현재 문서 결정의 SQL 식은 `PostgresScriptImportRepository#splitDecision` 이고
+  나누기 접수 게이트(`consent`)는 같은 규칙을 consent 의 `ReadingConsents` 에 묻는다. `saveText` 는 두 칸을 비운다.
 - 읽기는 프로세스 전체 세마포어 둘(10초 기다림, 못 얻으면 429 `script_upload_busy`)을 잡고 가상 스레드에서 받기·뽑기를 하며 45초를
   넘으면 끊고(interrupt, 뽑기는 읽을 때마다 끊김을 본다) 422 `script_file_unreadable` 이다. 자리는 일이 실제로 끝날 때 돌려준다.
 - 뽑기의 자원 상한: 표 칸까지 센 글자 수가 한도의 두 배를 넘으면 멈추고, zip 안 XML 은 풀린 200MB, hwp 는 hwplib 에 넘기기 전에
@@ -917,7 +1095,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   합성과 사용량 증가 없이 성공하고, 새 합성 성공만 일 사용량을 1 올린다(`PostgresCloudVoiceRepository`).
 - 모델 호출에는 대사 원문 하나와 고른 prebuilt voice만 싣는다(`CloudVoiceService`).
 - V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 는 사용자와 연결하지 않는다.
-  `reading_voice_usage(user_id, day, lines, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresProfileRepository`).
+  `reading_voice_usage(user_id, day, lines, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresReadingAccountErasure`).
 
 ### 6-15. 연습 0.1.0 — 스키마(V14)와 영상 보관함 (SOMA-546)
 
@@ -928,8 +1106,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   컬럼 셋(`request_id`·`request_fingerprint`·`video_id`), `users` 에 `exit_survey_asked_at`·`memory_epoch`. **옛
   테이블은 건드리지 않는다** — `practice_sessions`·`transcripts`·`summaries`·`anomalies`·`coach_sessions`·
   `coach_turns`·`coaching_handoffs`·`practice_reports`·`actor_memory_entries`·`external_operations` 는 V14 뒤에도
-  구조가 그대로다. 옛 표에 새 회차를 만드는 Java 경로는 지웠다. 다만 옛 큐 워커(§5-7)는 옛 분석을 `summaries`에
-  쓰고 옛 표의 상태를 고치며, 탈퇴도 옛 표의 상태를 고친다. 옛 기억 갱신 워커는 `actor_memory_entries`에 쓴다.
+  구조가 그대로였다. 그 가운데 옛 연습 흐름의 다섯 표와 옛 기억 표는 V110 이 지웠다(§5-1).
   전환의 순서와 옛 테이블을 지우는 때는
   specs/practice 「0.1.0 스키마 전환」이 정본이다.
   - 값 목록은 text + CHECK 이고 Java enum 은 `platform/schema` 에 있다. 옛 테이블의 값 목록은 그대로 두고
@@ -938,7 +1115,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   - **부분 유일 인덱스 둘**: `uq_practices_open_root`(묶음당 closed 아닌 회차 하나 — 409 `practice_in_progress` 가
     여기서 나온다)와 `uq_upload_intents_user_request`(옛 행의 NULL 요청 id 들이 서로 부딪히지 않는다).
   - Schema Entity 없이 native SQL 만 쓰는 표는 `EntityMappingIT.AWAITING_MAPPING` 에 적는다. V14 의 새 표 아홉도 거기 있다.
-- **보관함**(`/v2/videos/**`, `feature/video`)
+- **보관함**(`/v2/videos/**`, `library/video`)
   - 예약 장부(`upload_intents`)가 요청 id·지문·객체 키·시한·확정 `video_id` 를 들고 있어 마무리 재전송이 같은 영상을
     돌려준다.
   - **총량 검사와 확정은 `users` 행을 `FOR UPDATE` 로 잡은 한 트랜잭션**이다 — 한도 직전에 겹쳐 온 확정 둘 가운데
@@ -947,12 +1124,15 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   - 시한이 지난 마무리는 예약을 `expired` 로 닫으며 **미확정 객체의 삭제를 같은 트랜잭션에서 장부**(`object_delete`)에
     올린다.
   - 마무리 없이 시한이 지난 예약은 `video/adapter/sched/UploadIntentSweepScheduler` 가 60초마다(`UPLOAD_INTENT_SWEEP_INTERVAL_MS`)
-    200개씩 `FOR UPDATE SKIP LOCKED` 로 잡아 같은 방식으로 닫는다. 옛 분석 워커의 정리(`PostgresAnalysisStore.sweepExpiredUploads`)가
-    같은 일을 겸하므로 옛 큐 워커를 지울 때까지 함께 돈다. 스위치는 포스터와 같이 `ANALYSIS_WORKER_ENABLED` 와
+    200개씩 `FOR UPDATE SKIP LOCKED` 로 잡아 같은 방식으로 닫는다. 같은 일을 겸하던 옛 분석 워커의 정리는 SOMA-1140 에서
+    지웠다. 스위치는 포스터와 같이 `ANALYSIS_WORKER_ENABLED` 와
     `UPLOAD_INTENT_SWEEP_ENABLED`(테스트는 후자를 전역으로 끈다)다.
   - 목록의 커서는 저장 시각과 id 다.
   - 삭제는 참조 확인과 삭제를 **영상 행을 잠근 채** 한다(회차 시작과 겹쳐도 하나만 성공한다). 지운 영상과 포스터
     객체는 장부로 간다. 파일만 파기해도 `poster_key` 는 `object_key` 처럼 행에 남지만 객체는 없다.
+  - 파일만 파기도 **영상 행을 잡은 뒤** 공개 참여작(`challenge_entries.visibility='public'`)을 본다. 참여와 공개 전환이 같은
+    영상 행을 `FOR UPDATE` 로 잡고 파기 여부를 보므로(§6-17) 둘 중 먼저 잡은 쪽만 성공한다. 잠그기 전에 보면 그 사이 공개된
+    참여작의 영상이 파기된다(`VideoRepositoryIT.purgeFileWaitsForAnEntryThatIsBeingPublished`).
   - **포스터**(`videos.poster_key`·`poster_attempts`, V23, SOMA-562): `video/app/VideoPosterWorker` 가 뒤에서
     `poster_key` 가 빈 영상을 하나씩 집는다. 스케줄러(`adapter/sched/VideoPosterScheduler`)는 10초마다
     (`VIDEO_POSTER_POLL_INTERVAL_MS`) 자기 스레드 하나에서 일감이 없을 때까지 비운다.
@@ -975,7 +1155,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
     `CHALLENGE_MOSAIC_ENABLED`(테스트는 후자를 전역으로 끈다).
   - **이관**은 `video/app/VideoOwnership` 이 `videos` 와 **예약 장부**를 함께 옮긴다(§6-9의 순서에서 올린 영상 바로
     뒤다). 예약을 두고 가면 옛 게스트의 대기 업로드가 마무리될 자리를 잃는다.
-- **회차**(`/v2/practices/**`, `feature/practice` 의 0.1.0 코드)
+- **회차**(`/v2/practices/**`, `coaching/practice` 의 0.1.0 코드)
   - 시작은 **회차 하나와 분석 작업 하나를 한 트랜잭션**에서 만든다.
   - **잠그는 순서가 규칙을 세운다**: 시작은 **영상 행**(보관함의 삭제·파기와 같은 행)을 잡고, 이어하기·재시도는
     **묶음의 첫 행**을 잡으며, 게스트의 하루 한도는 **사용자 행**을 잡고 센다(`PostgresPracticeRepository#overQuota`,
@@ -991,20 +1171,23 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   - **세션 목적**(`PracticeCreateRequest.session_purpose`, SOMA-719)은 `evaluate`·`stuck`·`character` 중 하나이고, 첫 행의
     `practices.session_purpose`(V46, NULL 허용 + CHECK)에 회차와 같은 INSERT 로 들어간다. 다른 값·공백은 422 배열(`@Pattern`)이다.
     이어하기는 목적을 받지 않고 새 행에 묶음 첫 행의 목적을 COALESCE 로 물려준다. 지문에는 목적이 있을 때만 붙인다(제목과 같은 까닭).
-    목적이 NULL 인 회차(옛 앱)는 코치가 지금 연습 루프 그대로다. 목적이 있으면 코치는 `feature/coach/app/PurposeLoop` 의 목적별
+    목적이 NULL 인 회차(옛 앱)는 코치가 지금 연습 루프 그대로다. 목적이 있으면 코치는 `coaching/coach/domain/PurposeRouter` 의 목적별
     단계표를 타고, 대화 응답 `CoachConversation.purpose` 에 답 버튼·AI가 본 장면·받아 적은 대사·결과 카드·인물 카드를 싣는다
     ([practice.coach 「목적별 코칭」](../../docs/specs/practice/coach.md#목적별-코칭-soma-719)).
   - **회차의 포스터**(`Practice.poster_url`, SOMA-671): 회차 SELECT 가 `videos` 를 LEFT JOIN 해 `purged_at IS NULL` 인 영상의
-    `poster_key` 만 읽는다(옛 표 호환 읽기도 같은 규칙). 서명은 `practice/app/PracticePosters` 포트 →
+    `poster_key` 만 읽는다. 서명은 `practice/app/PracticePosters` 포트 →
     `adapter/storage/ObjectStoragePracticePosters` 이고 보관함과 같은 10분(`PracticeRules.POSTER_URL_TTL_SECONDS`)이다.
     서비스가 응답 직전에 채우므로 목록도 회차마다 쿼리를 더하지 않는다(서명은 바깥 호출이 아니다). 스토리지가 없는 기동은 null.
-- **`ai_jobs` 장부**(`platform/ledger/AiJobLedger`, `platform/operation/PostgresAiJobLedger`): 상태와 lease 의 뜻은
+- **`ai_jobs` 장부**(`platform/ledger/AiJobLedger`, `operation/PostgresAiJobLedger`): 상태와 lease 의 뜻은
   [공통 규칙 「공통 상태」](../../docs/specs/common.md#공통-상태)가 정본이다. 종류는 `platform/schema/AiJobKind`.
   선점(`claimNext`)은 `pending` 과 lease 가 지난 `running` 을 `FOR UPDATE SKIP LOCKED` 로 집는다 — 네 종류의 워커가 모두
   `reclaimExpired=true` 로 부른다(SOMA-1105). 집은 워커가 죽어도 작업이 running 으로 남지 않는다. 시도 수는 선점마다 오르고
   `release` 는 `attempt_count` 를 되돌리지 않는다. 3회 뒤 `sweepMaxAttempts` 가 닫고, 시도를 다 쓴 채 lease 가 지난 `running` 은
   각 기능의 정리가 `failExpired` 로 닫는다. `failure_reason` 에는 CHECK 가 없다(분류가 열린 목록이다).
-- **분석 결과**(`analyses`, `feature/analysis`): 워커는 **한 클래스**(`AnalysisWorker`)이고 원장마다 저장소·빈이
+  이 표에 쓰는 것은 이 장부뿐이다. 다른 기능은 작업을 넣을 때 `enqueue`(기억 갱신은 활성 계정에만 넣고 기억 세대를 적는
+  `enqueueForActiveAccount`), 대상을 지우거나 취소할 때 `cancel` 을 부른다. 셋 다 부르는 쪽의 트랜잭션에 참여해, 작업과 그 대상이
+  함께 생기거나 함께 없다(`AiJobLedgerIT`). 탈퇴와 연습 삭제의 닫기는 §6-8·§6-15 의 자리가 한다.
+- **분석 결과**(`analyses`, `coaching/analysis`): 워커는 **한 클래스**(`AnalysisWorker`)이고 원장마다 저장소·빈이
   하나다 — 옛 `AnalysisStore`(={`external_operations`} + `summaries`)와 0.1.0 `PracticeAnalysisStore`
   (={`ai_jobs`} + `analyses`·`video_transcripts`). 영상을 내려받고 검증값을 견주고 실패를 분류하고 lease 를 다루는
   규칙이 한 벌이어야 하기 때문이다. 스케줄러는 등록된 워커를 모두 돌린다.
@@ -1012,7 +1195,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
     트랜잭션이 통째로 되돌아간다.
   - 기록의 불변은 `ON CONFLICT DO NOTHING` 이 지킨다. 받아쓰기의 영상당 하나는 `uq_video_transcripts_video` 다.
   - 예약 장부에 **검증값이 없는 영상은 견주지 않는다** — 없는 것을 불일치로 보면 그 회차가 재큐만 되풀이하다 실패한다.
-- **코치 대화**(`/v2/coach/**`, `feature/coach` 의 0.1.0 코드)
+- **코치 대화**(`/v2/coach/**`, `coaching/coach` 의 0.1.0 코드)
   - 코치의 행동 규칙은 `CoachEngine`·`CoachPrompt` 가 그대로 갖고 있고(제품 규칙은 [practice.coach](../../docs/specs/practice/coach.md), 구현은 §7·§8), 새 저장소는 엔진이 쓰는
     `CoachSessionSnapshot` 을 `practices`·`analyses`·`videos`·`coach_*` 에서 만들어 건넨다.
   - 답장의 **바깥 호출(LLM)은 트랜잭션 밖**이고 저장할 때 대화 행을 잠가 `state_revision` 을 다시 본다(§5-4).
@@ -1023,11 +1206,11 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
     덮어쓰이므로 지문 칸을 따로 두지 않고 저장된 값과 견준다.
   - 쓰기는 탈퇴와 같은 `users` 행을 `FOR UPDATE` 로 잡고 활성인지 다시 본다(§6-8). 구현은 `coach/app/NoteRatingService`·
     `coach/adapter/db/PostgresNoteRatingStore`, 실 DB 검증은 `NoteRatingIT` 다.
-  - **이관**은 `NoteRatingOwnership`(설문 다음), **탈퇴**는 `PostgresProfileRepository#erasePractice` 다.
+  - **이관**은 `NoteRatingOwnership`(설문 다음), **탈퇴**는 `PostgresCoachAccountErasure`(자리 `NOTE_RATINGS`)다.
 - **배우 기억**(`actor_memories`) — 갱신 예약은 `coach/app/ConversationClosedListener` → `memory` 이고 요청 id 를
   회차에서 만든다. 워커는 분석과 같은 추출기·같은 재시도 규칙이며 저장은 한 트랜잭션에서 지금의 주인에게 하고 계정
   상태와 세대(`ai_jobs.memory_epoch`)를 다시 본다.
-- **이탈 설문**(`practice_feedback`) — 선점은 `UPDATE users … WHERE exit_survey_asked_at IS NULL` 한 문장이다. 시트
+- **이탈 설문**(`practice_feedback`) — 선점은 `UPDATE users … WHERE exit_survey_asked_at IS NULL` 한 문장이다(계정 행의 칸이라 `auth` 의 `ExitSurveyAsk` 가 고친다. 나이 확인은 `AgeConfirmation`, 기억 세대는 `MemoryEpoch`. 구현 `PostgresAccountRowMarks`). 시트
   구현이 아직 없다. 자리 지킴이(`adapter/sheet/LoggingExitSurveySheet`)는 **보낸 척하지 않고 실패로 남긴다** — 성공을
   돌려주면 그 설문이 재전송 대상에서 빠져 시트가 붙는 날 영영 복제되지 않는다.
 - **운영 조회**(`GET /v2/admin/ops-core` 의 `activity_rows`·`signup_rows`·`features.challenges`·`upload_only_rows`,
@@ -1036,54 +1219,51 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   - ops-core 는 `admin/ops-core.sql` 한 질의가 만든다. 가명은 `md5(user_id)` 앞 8자리이고 팀은 공통 `team`(운영 이메일과
     `exclude_actors`)이다. 코칭 기록은 0.1.0 이관 전후 같은 id 를 한 번만 읽는 `ps_all` 을 재사용한다.
   - `upload_only_rows` 는 `status='finalized'` 인 업로드만 읽고 미래 완료 시각은 뺀다. 신형은 `video_id`, 구형 이관은 같은 소유자의
-    `object_key` 로 영상 후보를 찾고, 후보 중 하나라도 연습·챌린지에 연결되거나 `purged_at` 이 있으면 뺀다. 옛
-    `practice_sessions.upload_intent_id` 연결도 따로 뺀다. 영상 키는 유일하지 않으므로 첫 후보만 보고 판정하지 않는다.
+    `object_key` 로 영상 후보를 찾고, 후보 중 하나라도 연습·챌린지에 연결되거나 `purged_at` 이 있으면 뺀다. 옛 연습의 올리기는
+    옮길 때 `video_id` 가 채워졌고 그 영상이 회차에 연결돼 있어 같은 규칙으로 빠진다. 영상 키는 유일하지 않으므로 첫 후보만 보고
+    판정하지 않는다.
   - 운영 피드백 조회의 연락처·원본 user id·이메일은 projection 과 DTO 에 없다. 팀 판정은 `ADMIN_OPS_EXCLUDE_EMAILS` 와
     `exclude_actors`(ops-core 와 같은 검증)다.
   - 자문단 대화의 자문위원 판정은 코치 성격 배정과 같은 `coaching/direct-video/personas/advisors.txt`(이메일 SHA-256, 소문자·앞뒤
     공백 제거)를 DB 에서 같은 방식으로 해싱해 대조한다.
   - 실 DB 검증은 `AdminEndpointIT` 다.
 - **연습 자료의 이관·삭제·탈퇴** — 제품 규칙은 specs/practice 의 처리표다.
-  - **이관**은 `user_id` 가 있는 행을 한 트랜잭션에서 옮긴다: 예약 장부 → `videos` → `practice_sessions`·`practices`
+  - **이관**은 `user_id` 가 있는 행을 한 트랜잭션에서 옮긴다: 예약 장부 → `videos` → `practices`
     → `external_operations`·`ai_jobs` → 배우 기억 → 리딩 → 설문 → 노트 평가 순이다(§6-9의 잠금 순서에 이어진다). 분석·대화·노트·
     받아쓰기는 그 행에 매달려 따라간다.
   - **대화 중 탈퇴**: 코치 응답의 저장은 대화 행과 함께 `users.status` 를 본다(분석의 완료가 같은 자리에서 같은 확인을 한다).
-- **데이터 전환**(`POST /v2/admin/practice-migration`, `platform/migration`) — 옛 표의 자료를 0.1.0 표로 옮기는
-  <b>재실행 가능한 명령</b>이다. Flyway 가 아니라 애플리케이션 명령인 것은 전환이 배포를 멈추면 안 되고 되돌릴
-  수도 없기 때문이다(specs/practice 「0.1.0 스키마 전환」 ③).
-  - **단계는 순서대로 끝까지 돈다**: 영상 → 회차 → 받아쓰기 → 관찰 기록 → 대화 → 메시지 → 노트 → 기억 →
-    작업 장부. 뒤 단계가 앞 단계가 만든 행을 가리키므로 한 단계를 남김없이 끝낸 뒤에 다음으로 간다. 한 묶음
-    (기본 200)이 한 트랜잭션이고 **고르기와 옮기기가 그 안에 함께** 있다.
-  - **멱등은 대응표가 만든다**(`practice_migration_entries`, V15). 한 번 고른 원본은 다시 고르지 않고
-    ({@code (source_table, source_id)} 유일), 옮기기는 언제나 다시 돌 수 있다(`NOT EXISTS`·`ON CONFLICT DO
-    NOTHING`). 몇 번을 돌려도 행 수도 대응표도 그대로다.
-  - **옮기지 않는 것은 사유와 함께 적힌다**: 가지 쳐 차수가 겹치는 묶음(`branching_chain`), 닫히지 않은 회차가
-    둘 이상인 묶음(`multiple_open_practices`), 확정되지 않은 업로드를 가리키는 묶음(`video_missing`), 한 연습의
-    옛 대화 가운데 최신이 아닌 것(`superseded_conversation`), 같은 영상의 두 번째 전사(`transcript_conflict`).
-    **임의로 닫거나 지우지 않는다** — 그 자료는 호환 읽기 경로가 옛 표에서 그대로 보여 준다.
-  - **옛 표에 쓰는 자리는 `upload_intents.video_id` 하나다** — V14 가 예약 장부에 더해 둔 칸이고 옛 서버는 그것을
-    모른다. 그 밖의 옛 표는 읽기만 한다.
-  - **작업 장부는 끝난 `analyze`·`memory_update`만 `ai_jobs`로 옮긴다.** 진행 중인 AI 작업은 고르지 않는다. 옛 워커가
-    끝내야 하고 두 큐에서 같은 작업이 동시에 돌면 안 된다 — 끝나면 다음 실행이 집어 간다. `coach_start`·`coach_reply`·
-    `report` 장부 행은 옮기지 않고 옛 표에 남는다. 옮긴 작업의 `memory_epoch` 는 NULL 이다(옛 예약에는 세대가 없고,
-    NULL 은 "세대를 견주지 않는다" 는 뜻이다).
-  - **이름을 바꾸지 않는다**: 기존 갈래 노트는 `legacy` 형식에 옛 종류(analysis·expression) 그대로이고, 신형 노트만
+- **데이터 전환** — 옛 표의 자료를 0.1.0 표로 옮기는 일은 끝났다. 운영은 2026-11-27 에 옛 연습을 모두 같은 id·같은 주인으로
+  옮겼고 dev 에는 옛 연습이 없었다. 옮기는 명령(`platform/migration`, `POST /v2/admin/practice-migration`)과 새 표에 없는
+  연습을 옛 표에서 읽던 자리는 지웠다(git 이력에 있다).
+  - **대응표는 남는다**(`practice_migration_entries`, V15, 주인 `coaching/practice`). 고른 원본 하나에 한 줄이고
+    (`(source_table, source_id)` 유일), 옮긴 것은 `target_id` 를, 옮기지 않은 것은 `skip_reason` 을 적었다. 쓰는 코드는 없고
+    관리자 지표(`admin/ops-core.sql`)가 옮겨진 옛 요약·작업을 두 번 세지 않으려고 읽는다.
+  - **옮기지 않은 원본은 `skip_reason` 과 함께 적혀 있다.** 임의로 닫거나 지우지 않았고, 옛 연습 흐름의 표에 있던 것은 V110 이
+    지우기 전에 R2 에 남겼다(§5-1). 사유의 뜻:
+    한 연습의 옛 대화 가운데 최신이 아닌 것(`superseded_conversation`), 새 표에 이미 값이 있던 배우 기억(`memory_exists`),
+    같은 영상의 두 번째 전사(`transcript_conflict`), 한 연습의 두 번째 요약(`analysis_conflict`), 한 대화의 두 번째 노트
+    (`superseded_note`). 최신이 아닌 대화에 딸린 노트는 고르지도 않아 대응표에 줄이 없다.
+  - **작업 장부는 끝난 `analyze`·`memory_update`만 `ai_jobs`로 옮겼다.** `coach_start`·`coach_reply`·`report` 장부 행은 옛
+    표에 남는다. 옮긴 작업의 `memory_epoch` 는 NULL 이다(옛 예약에는 세대가 없고, NULL 은 "세대를 견주지 않는다" 는 뜻이다).
+  - **이름을 바꾸지 않았다**: 기존 갈래 노트는 `legacy` 형식에 옛 종류(analysis·expression) 그대로이고, 신형 노트만
     `v2`다. 관찰 기록도 신형 기록만 `video_record_v1`이고 구형은 `legacy` 형식에 원문 그대로다. 대화의 종료 사유만
-    새 어휘로 옮긴다(`actor_finished`→`user_ended`, `turn_budget`→`limit`, `interrupted`·`gap_stated`→`exhausted`). 옛 대화에는
-    시작 요청 id 가 없어 **세션 id 를 그대로** 쓰고, 옛 턴의 요청 id 는 비운다.
-  - **새 표로 옮기지 않는 옛 자료**: `anomalies`·`coaching_handoffs`·`handoff_confirmations`는 새 표가 없어 옛 표에
-    남는다. 배우 기억의 성별·나이는 옮기지 않는다(프로필의 것이고, 자유 입력 나이로 생년월일을 추정하지 않는다).
-    새 표 `practice_feedback`에는 옛 시트 자료를 옮기지 않는다.
-- **호환 읽기 경로**(행동은 specs/practice 「0.1.0 스키마 전환」)
-  - `GET /v2/practices/{id}`·`/status`·`GET /v2/practices` 는 `practice/adapter/db/PostgresLegacyPracticeReader`
-    로 간다. 차수는 `continued_from` 체인을 그때그때 펴서 만들고 **전환 명령과 같은 규칙**이라 옮기기 전후의
-    응답이 같다.
-  - `GET /v2/practices/{id}/note` 는 `practice_reports` 를 새 봉투에 담아 낸다. `GET /v2/coach/conversations/{id}`
-    는 `coach_sessions`·`coach_turns` 를 읽는다. `GET /v2/practices/{id}/analysis` 도 새 분석이 없으면 소유권을
-    확인하는 옛 분석 읽기로 이어진다.
-  - 회차 상세의 `previous_conversations` 가 **옮긴 뒤에도 채워지는** 것은 전환이 최신 대화 하나만 옮기고 나머지를 옛
-    표에 남기기 때문이다.
-  - 호환 읽기는 **옛 표를 고치거나 지우지 않는다.**
+    새 어휘로 옮겼다(`actor_finished`→`user_ended`, `turn_budget`→`limit`, `interrupted`·`gap_stated`→`exhausted`). 옛 대화에는
+    시작 요청 id 가 없어 **세션 id 를 그대로** 썼고, 옛 턴의 요청 id 는 비어 있다.
+  - **새 표가 없어 옮기지 않은 옛 자료**: `anomalies`는 옛 표에 남는다. `coaching_handoffs`와 배우 기억의 성별·나이는 옮기지
+    않고 V110 이 지웠다(성별·나이는 프로필의 것이고, 자유 입력 나이로 생년월일을 추정하지 않는다. 값은 R2 에 있다). 새 표
+    `practice_feedback`에는 옛 시트 자료가 없다.
+  - **화면이 보이던 남은 자료는 V109가 옮겼다(SOMA-1197).** 최신이 아닌 대화(`superseded_conversation`)는 턴과 그 대화의 가장
+    최근 리포트(`note`)와 함께 회차 행의 `practices.previous_conversations`(jsonb 배열, 최근 것부터)에 담았다. 상태·종료 사유는
+    옛 값 그대로이고 요약 id(`summary_id`)는 관리자 지표가 주인을 찾는 데 쓴다. 새 표에 같은 칸이 없던 옛 기억 네
+    칸(goal·blockage·speech_self·speech_actual)은 `actor_memories` 의 장면 없는 행(출처 연습 없음)으로 넣었다. 한 대화의 두 번째
+    노트(`superseded_note`)와 `memory_exists` 기억은 화면에 보이지 않던 것이라 옮기지 않았다. 대응표는 이 옮기기를 적지 않는다.
+- **옛 연습의 앞선 대화를 읽는 경로**(행동은 specs/practice 「0.1.0 스키마 전환」)
+  - 회차 상세의 `previous_conversations` 는 `practice/adapter/db/PostgresPreviousConversations` 가 회차 행의 배열에서
+    읽는다. `GET /v2/coach/conversations/{id}` 는 대화 표에 없는 대화를 그 배열에서 찾는다.
+  - `GET /v2/practices/{id}/note` 는 노트 표에 노트가 없는 회차면 앞선 대화의 노트 가운데 가장 최근 것을 새 봉투에 담아 낸다.
+  - 이 경로들은 배열을 고치지 않는다. 주인 확인은 회차의 `user_id` 다. 옮기기 전후 응답이 같은지는
+    `LegacyStorageCompatibilityIT` 가 V108 에 심은 옛 자료를 V109·V110 으로 올려 확인한다(기준 파일
+    `frozen/legacy-practice-leftovers.json`).
 - **되돌리기**(specs/practice 「0.1.0 스키마 전환」, BRANCHING-STRATEGY 「DB와 배포 안전성」) — 내리기 마이그레이션은
   없다. 대신 **더하기만 한다**: V14·V15 는 새 표와, 예약 장부의 NULL 허용 컬럼 셋, `users` 의 둘만 더했고 옛 표의
   모양은 한 칸도 바뀌지 않았다(`flyway/PracticeRollbackCompatibilityTest` 가 V13 과 최신의 fingerprint 를 옛 표만
@@ -1112,6 +1292,14 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   반응(`EntryLocks`)과 목록 조회가 부른다. 매시 일은 `CHALLENGE_SETTLEMENT_ENABLED`). likes 정렬의 첫 조회는
   전체 순서와 순위를 `entry_ranking_snapshots`에 굳히고 커서는 그 위치다.
 - 조회 사건은 `entry_view_events`에 조회수 증가와 한 트랜잭션으로 남긴다.
+- 공유 프레임(SOMA-1156, `EntryShareFrameService`): 영상 합성은 `entryShareFrameExecutor`(스레드 하나, 줄 8)가 하고 ffmpeg 는
+  `FfmpegLock` 차례다. 만드는 중·실패는 프로세스 메모리에만 있어 재시작하면 다음 요청이 다시 만든다(인스턴스끼리 공유하지 않는다).
+  만든 키는 `challenge_entries.share_frame_keys`(V96, text[])에 붙인다 — 붙이기는 모자이크본처럼 사람 → 참여작 → 영상을 잠그고,
+  그 사이 지웠거나 원본 고르기(모자이크)가 바뀌었거나 파기·탈퇴했으면 붙이지 않고 장부로 보낸다. 정리는 참여작 삭제·모자이크 변경
+  (`PostgresEntryRepository`), 파일 파기(`PostgresVideoRepository.purgeFile`), 탈퇴와 탈퇴 3년 뒤의 파기(`EntryMediaPurge`, 구현 `PostgresEntryMediaPurge`)가 모자이크본과
+  같은 자리에서 한다. 미리보기 한 장면은 요청 안에서 저장소 주소의 앞부분만 읽고 락을 잡지 않는다. 얼굴 가림을 켰는데 모자이크본이
+  아직 없으면 `EntryShareFrameService`가 읽은 값으로 422 `mosaic_not_ready`를 내고 원본에 씌우지 않는다(「없음」 미리보기는 예외). 읽은 뒤
+  모자이크가 바뀌면 붙이기의 원본 고르기 검사가 장부로 보낸다.
 - 공유 조회(`GET /v2/public/entries/{id}`)의 IP별 한도는 웹 서버가 받은 `X-Forwarded-For`를 그대로 넘긴 값으로 센다(§6-13).
 
 ### 6-18. 챌린지 반응·차단·신고 (0.1.0)
@@ -1119,7 +1307,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 > 제품 규칙의 정본: [challenge.react](../../docs/specs/challenge/react.md)(좋아요·저장·댓글, 저장 목록), [challenge.block](../../docs/specs/challenge/block.md)(차단), [challenge.report](../../docs/specs/challenge/report.md)(신고·운영 판정·`target_version`·`target_text`)
 
 - 반응·신고의 잠금 순서는 사람(`users`, id 순 — 행동하는 사람은 쓰기, 작성자는 읽기) → 챌린지(마감 뒤 첫 변경이면 마감 집계)
-  → 참여작이다(`EntryLocks`). 참여작 수정·삭제도 사용자 → 챌린지 → 참여작 순서라 서로 기다려도 원을 만들지 않는다. 행동하는
+  → 참여작이다(`EntryLocks`. 사람 행의 잠금은 auth 의 `AccountRowLock` 이 내준다: 쓰기 `lockActive`·`lockRow`, 읽기 `lockShared`). 참여작 수정·삭제도 사용자 → 챌린지 → 참여작 순서라 서로 기다려도 원을 만들지 않는다. 행동하는
   사람이 활성이 아니면 여기서 403 이다. **차단 행은 잠그지 않는다** — 차단 켜기가 두 사람의 `users` 행을 같은 순서로 잠그므로
   반응과 차단이 겹치면 먼저 잡은 쪽이 끝난 뒤 다른 쪽이 조건을 다시 본다. 신고 저장과 숨김은 대상 행을 잠근 한 트랜잭션이고,
   운영 판정도 대상 행을 잠그고 한다. 챌린지 신고는 챌린지 행을 잠근 채 처리 전 신고의 서로 다른 신고자 수를 세어 임계값
@@ -1160,7 +1348,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - 발송(`CHALLENGE_NOTIFICATION_PUSH_ENABLED`)은 커밋 뒤 따로 돈다. 때가 된 묶음을 잠그고 `notification_pushes`의
   `(group_key, stage first·summary)`를 한 번만 선점해 첫 푸시와 요약 푸시를 하나씩 보낸다.
 - 탈퇴는 계정을 비활성으로 바꾸기 전에 이 사람의 참여작이 있는 챌린지의 밀린 마감 집계를 먼저 한다
-  (`ChallengeWithdrawal`). 진행 중 리포트 생성은 탈퇴의 `ai_jobs` 정리(`failed`/`account_deactivated`, §6-8)가 닫는다.
+  (`auth/app/PendingSettlement`, 구현 `PostgresChallengeWithdrawal`). 진행 중 리포트 생성은 탈퇴의 `ai_jobs` 정리(`failed`/`account_deactivated`, §6-8)가 닫는다.
 
 ### 6-21. 운영용 챌린지 영상 목록·재생
 
@@ -1205,8 +1393,8 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   가입한 계정인지 확실히 증명할 신호가 없으므로, 기존 회원의 과거 가입 출처를 웹 재방문 UTM으로 추정 연결하지
   않는다. 회원에게 이미 있던 Airbridge 등 기존 출처는 그대로다.
 - 쓰기는 회원 자료 쓰기와 같이 `users` 행을 잡고 활성인지 본다(`PostgresProfileRepository#lockActive`) — 탈퇴가
-  먼저면 쓰지 않고 403 `account_deactivated` 다. 탈퇴는 이 행을 지운다(§6-8). 만 14세 미만 종료로 계정 행을
-  지우면 CASCADE 가 함께 지운다.
+  먼저면 쓰지 않고 403 `account_deactivated` 다. 탈퇴는 이 행을 지운다(§6-8). 만 14세 미만 계정 닫기는 계정
+  행을 지우고 외래 키(CASCADE)가 함께 지운다.
 - 탈퇴와 게스트 이관은 해당 행을 즉시 지운다. 매일 도는 `AccountHousekeeping`은 기록 시각이 한국 시간 달력 기준
   14개월보다 오래된 `web_utm` 행만 지운다. Airbridge 행의 보존 규칙은 바꾸지 않는다. 만료 뒤 기존 계정에 새 UTM을
   다시 붙이지 않는 경계는 웹의 신규 guest userId와 세션 결합이며, 서버가 생성 시각으로 신규 여부를 추정하지 않는다.
@@ -1216,7 +1404,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 
 > 제품 규칙의 정본: [app.poster](../../docs/specs/app/poster.md)(고르는 규칙, 빈도·다시 보지 않기·대상). 운영자 curl 사용법은 팀 위키 `guides/app-poster-admin`에 있다.
 
-- 표는 `app_posters`(V29)다. Schema Entity 없이 `feature/poster/adapter/db/PostgresPosterRepository` 의 native SQL
+- 표는 `app_posters`(V29)다. Schema Entity 없이 `content/poster/adapter/db/PostgresPosterRepository` 의 native SQL
   로만 읽고 쓴다(행이 적고 `platforms` 가 `text[]` 라서다, §5-1·`EntityMappingIT` 의 대기 목록). 값 목록(`frequency`·
   `audience`·`cta_action`)은 Java enum 없이 `PosterRules` 상수와 CHECK 가 같은 선을 긋는다(`ValueCheckCatalogIT` 의
   `WITHOUT_JAVA_ENUM`).
@@ -1247,9 +1435,9 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 
 > 제품 규칙의 정본: [app.audition](../../docs/specs/app/audition.md)(열림·삭제 규칙, 저장 칸, 출처와 켜는 설정), 출처 등급은 ADR-034
 
-- 표는 `audition_postings`(V36)다. Schema Entity 없이 `feature/audition/adapter/db/PostgresAuditionRepository` 의 native
-  SQL 로만 읽고 쓴다 — 쓰기가 전부 `ON CONFLICT (source, source_ref) DO UPDATE` upsert 와 조건 삭제라서다(§5-1·§5-2,
-  `EntityMappingIT` 의 대기 목록). PK 는 `bigint` identity 이고 바깥에 나가지 않는다(공개 id 는 `<source>-<source_ref>`).
+- 표는 `audition_postings`(V36)이고 `AuditionPostingEntity` 가 매핑한다. `content/audition/adapter/db/PostgresAuditionRepository`
+  가 HQL 로 읽고 쓴다 — 쓰기는 `ON CONFLICT (source, source_ref) DO UPDATE` upsert 와 조건 삭제다(§5-2·§5-9).
+  PK 는 `bigint` identity 이고 바깥에 나가지 않는다(공개 id 는 `<source>-<source_ref>`). HQL upsert 는 id 를 싣지 않는다.
   출처·분야 값 목록은 Java enum 없이 `AuditionRules` 의 `SOURCES`·`CATEGORIES` 와 CHECK 가 같은 선을 긋는다
   (`ValueCheckCatalogIT` 의 `WITHOUT_JAVA_ENUM`, 같은 선인지는 `AuditionSchemaMigrationTest`).
 - upsert 는 칸을 새 값으로 덮고 `last_seen_at` 만 그 시각으로 둔다. `first_seen_at` 은 처음 그대로다. `collected_at` 은 따로
@@ -1317,9 +1505,10 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 
 - 행동 계약은 [billing.subscription](../../docs/specs/billing/subscription.md)이 정본이고 `SubscriptionServiceTest`(상태 전이·멱등·해지
   후 기간 유지·재시도)가 지킨다. 플래그(`BILLING_APP_ENABLED`, 기본 false) 뒤의 기능이라 OpenAPI 에 싣지 않는다(`@Hidden`).
-- 표 넷(V64)은 native SQL 만 쓴다(Schema Entity 없음, CHECK 없음 — 값은 `BillingRules` 와 저장소 SQL 이 지킨다). 상태 쓰기는 모두
-  조건부 UPDATE 한 문장이라 사용자의 해지와 스케줄러의 결제가 겹쳐도 서로 덮지 않는다. `billing_payments.order_id` UNIQUE 가
-  멱등의 바닥이다(INSERT … ON CONFLICT DO NOTHING 뒤 승인).
+- 표 넷(V64)은 Schema Entity 로 매핑하고 대부분 JPQL·HQL 로 읽고 쓴다(CHECK 없음 — 값은 `BillingRules` 와 저장소 문장이
+  지킨다). 상태 쓰기는 모두 조건부 UPDATE 한 문장이라 사용자의 해지와 스케줄러의 결제가 겹쳐도 서로 덮지 않는다
+  (`BillingRepositoryIT`). `billing_payments.order_id` UNIQUE 가 멱등의 바닥이다(INSERT … ON CONFLICT DO NOTHING 뒤 승인).
+  갱신·확인할 행을 `SKIP LOCKED` 로 집는 점유 둘과 스토어 구독 upsert 는 native SQL 이다(§5-9 목록).
 - 토스 호출은 트랜잭션 밖이다(§5-4). 빌링키는 `AccountSecrets` 암호문이고 로그·예외·응답에 싣지 않는다.
 - 무료 한도는 `practice.app.CoachingPlan`·`reading.app.ScriptPlan` Port 를 결제 adapter(`BillingPlanLimits`)가 구현한다. 오류
   `429 free_daily_coaching_limit`·`403 free_script_limit` 은 한도 플래그가 꺼져 있으면 나가지 않는다.
@@ -1336,22 +1525,26 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   첫 결제 직전 `choosePlan` 이 expired 토스 줄에만 plan·amount 를 적는 조건부 UPDATE 다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
   의 `plan` 은 더하기만 하는 필드이고(`@Hidden`, OpenAPI 변화 없음), 새 오류 `422 invalid_plan`·`422 plan_unavailable` 은 `WebYearlyPlanTest` 가 지킨다.
   서버 스위치 `BILLING_WEB_YEARLY_ENABLED`(기본 false).
+- 보상형 광고 1회 더(SOMA-1067): 행동은 [app.ads 「보상형 광고」](../../docs/specs/app/ads.md#보상형-광고-soma-1067)가 정본이다. 스위치
+  `COACHING_REWARDED_AD_ENABLED`(기본 false) 뒤라 `@Hidden` 이다. V106 `coaching_rewards` 는 `CoachingRewardEntity` 가 매핑한다. 세기·확인·탈퇴 파기는 HQL 이고
+  넣기만 `ON CONFLICT DO NOTHING` 이라 native 다. `transaction_id` PK 와 `(user_id, request_id)` UNIQUE 가 멱등의 바닥이다. 지급은 회차 시작의
+  한도 세기와 같은 계정 행을 `AccountRowLock#lockActive` 로 잡고 하루 상한을 센다(`PostgresCoachingRewardRepository`). 활성이 아닌 계정에는 주지 않는다. 한도는 `practice.app.CoachingBonus` 로 무료 한도에 더하고, 꺼져 있으면 0 이라 DB 를 읽지 않는다.
+  AdMob 콜백 `GET /v2/coaching-rewards/ssv` 는 ClientVersionFilter·AccessTokenFilter·ConsentGateInterceptor 밖이고
+  (`CoachingRewardGateExemptionTest`), 서명 검사는 `integration/admob/AdMobRewardVerifier` 다. 탈퇴는 행을 지운다.
 
 ## 7. 보존 규칙 — 되돌리면 안 되는 결정
 
 1. **좋아요 카운트는 재집계다.** 증감 방식이 "두 번 눌리면 2 증가" 하던 버그 때문에 의도적으로
    선택됐다. 성능 명목으로 증감으로 되돌리면 버그가 부활한다. (1·2는 게시판의 규칙이다 —
-   `feature/community/adapter/db/PostgresCommunityRepository`(SOMA-873 에서 되살렸다)와 챌린지의 좋아요·댓글
+   `community/community/adapter/db/PostgresCommunityRepository`(SOMA-873 에서 되살렸다)와 챌린지의 좋아요·댓글
    집계가 같은 규칙을 지킨다.)
 2. **댓글 수 증감은 원자적이어야 한다.** `post.setCommentCount(get()+1)` 형태로 옮기면 lost
    update 가 새로 생긴다. 벌크 UPDATE 로 분리한다.
 3. **상관 서브쿼리에서 앵커 테이블을 명시한다.** 명시하지 않으면 같은 테이블이 FROM 에 두 번
    들어가 Postgres 가 거부한다. 실제로 한 번 사고가 났던 자리다.
-4. **옛 `external_operations` 선점(`ExternalOperationClaimer`)에는 `SKIP LOCKED` 가 없다.** 경합 시 블로킹 대기 →
-   조건 재평가 실패 → 폴링 재시도 구조다. 정확하지만 처리량이 낮다. 바꾸려면 두 방식을 **구분하는 테스트**를 먼저
-   세운다 — 기존 테스트는 구분하지 못한다. 뒤에 생긴 큐는 `FOR UPDATE SKIP LOCKED` 로 집는다
-   (`PostgresAiJobLedger`, `PostgresAccountCleanupRepository`, `PostgresVideoRepository` 의 만료 예약 정리·포스터,
-   `PostgresNotificationRepository`).
+4. **큐는 `FOR UPDATE SKIP LOCKED` 로 집는다**(`PostgresAiJobLedger`, `PostgresAccountCleanupRepository`,
+   `PostgresVideoRepository` 의 만료 예약 정리·포스터, `PostgresNotificationRepository`). `SKIP LOCKED` 없이 블로킹 대기 뒤
+   조건을 다시 보던 옛 `external_operations` 선점은 SOMA-1140 에서 지웠다.
 
 ### 7-1. 코칭 응답과 종료 (2026-09-10)
 

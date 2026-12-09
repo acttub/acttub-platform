@@ -71,6 +71,11 @@ export type ApiRequestDependencies = {
    */
   getLanguage?: () => string;
   waitForCredentialReady: () => Promise<void>;
+  /**
+   * 재동의 팝업이 떠 있거나 요청이 동의 때문에 막힌 동안 동의 게이트에 막힐 인증 요청을 붙잡는다(lib/consent-gate.ts).
+   * 기다릴 약속을 주면 그동안 보내지 않고, null 이면 바로 보낸다. 없으면 붙잡지 않는다.
+   */
+  waitForConsentGate?: (method: string, path: string) => Promise<void> | null;
   getAccessToken: () => string | null;
   getRefreshToken: () => string | null;
   getAuthSessionEpoch: () => number;
@@ -86,6 +91,7 @@ export type ApiRequestDependencies = {
   emitProfileRequired: () => void;
   emitAccountDeactivated: () => void;
   emitUpdateRequired: () => void;
+  emitMaintenance: (notice: MaintenanceNotice) => void;
   clock?: RequestClock;
   random?: () => number;
 };
@@ -234,6 +240,19 @@ function siblingList(error: unknown, key: string): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** 점검 Worker(deploy/maintenance/worker.mjs)가 낸 503 maintenance 의 안내. 운영자가 켤 때 넘긴 값이라 없을 수 있다. */
+export type MaintenanceNotice = { message: string | null; until: string | null };
+
+/** 503 maintenance 면 그 안내, 아니면 null. 다른 503(서버가 낸 것)은 점검이 아니다. */
+export function maintenanceNoticeOf(status: number, body: unknown): MaintenanceNotice | null {
+  if (status !== 503 || errorDetail(body) !== 'maintenance') return null;
+  const { message, until } = body as { message?: unknown; until?: unknown };
+  return {
+    message: typeof message === 'string' && message ? message : null,
+    until: typeof until === 'string' && until ? until : null,
+  };
+}
+
 /** 403 consent_required에 함께 실린 미결정 문서 목록. 없으면 빈 목록. */
 export function pendingConsentsOf(error: unknown): unknown[] {
   return siblingList(error, 'pending_consents');
@@ -365,6 +384,20 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     }
   }
 
+  /**
+   * 동의 게이트가 닫혀 있어 붙잡을 때만 Promise 를 돌려준다. 열려 있으면 null 이라 호출부가 await 없이
+   * 그대로 지나간다 — 이미 동의한 사용자의 요청 순서·타이밍이 전과 똑같다(SOMA-1155).
+   */
+  function waitForConsentGate(
+    method: string,
+    path: string,
+    signal: AbortSignal | undefined,
+  ): Promise<void> | null {
+    const pending = dependencies.waitForConsentGate?.(method.toUpperCase(), path);
+    if (!pending) return null;
+    return waitForShared(pending, signal).then(() => throwIfCancelled(signal));
+  }
+
   function supersededRefreshResult(expectedEpoch: number): RefreshResult {
     return dependencies.getAuthSessionEpoch() === expectedEpoch
       ? { kind: 'refreshed' }
@@ -381,6 +414,12 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
       if (token) headers.set('Authorization', `Bearer ${token}`);
     }
     return headers;
+  }
+
+  /** 어느 요청이든 503 maintenance 면 점검 화면으로 막는다(app/_layout). */
+  function emitMaintenanceOf(status: number, payload: unknown): void {
+    const notice = maintenanceNoticeOf(status, payload);
+    if (notice) dependencies.emitMaintenance(notice);
   }
 
   /** 403 은 코드로 갈린다 — 동의와 프로필은 채우면 풀리고, 탈퇴는 풀 수 없어 내보내야 한다. */
@@ -429,6 +468,7 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
       const payload = await readPayload(response);
       // 로그인·갱신을 포함해 어느 요청이든 426이면 이 빌드로는 더 쓸 수 없다.
       if (response.status === 426) dependencies.emitUpdateRequired();
+      emitMaintenanceOf(response.status, payload);
       return { response, payload };
     } finally {
       composed.cleanup();
@@ -556,6 +596,7 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     options: ApiRequestOptions = {},
     retried = false,
     originalAuthSessionEpoch?: number,
+    consentRetried = false,
   ): Promise<T> {
     throwIfCancelled(options.signal);
     const auth = options.auth !== false;
@@ -566,7 +607,15 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     const authSessionEpoch = auth
       ? originalAuthSessionEpoch ?? dependencies.getAuthSessionEpoch()
       : null;
-    if (authSessionEpoch !== null) assertSameAuthSession(authSessionEpoch);
+    if (authSessionEpoch !== null) {
+      assertSameAuthSession(authSessionEpoch);
+      // 기다리는 사이 로그아웃·계정 전환이 있었으면 보내지 않고 세션 변경으로 끝낸다.
+      const consentWait = waitForConsentGate(init.method ?? 'GET', path, options.signal);
+      if (consentWait) {
+        await consentWait;
+        assertSameAuthSession(authSessionEpoch);
+      }
+    }
     const failedAccess = auth ? dependencies.getAccessToken() : null;
     const { response, payload } = await fetchParsed(path, init, options);
     throwIfCancelled(options.signal);
@@ -584,13 +633,22 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
       }
       if (refresh.kind === 'session_changed') throw sessionChangedError();
       assertSameAuthSession(authSessionEpoch!);
-      return request<T>(path, init, options, true, authSessionEpoch!);
+      return requestOnce<T>(path, init, options, true, authSessionEpoch!, consentRetried);
     }
 
     if (!response.ok) {
       const error = toApiError(response.status, payload);
       emitForbiddenSideEffects(error);
-      throw error;
+      // 동의 때문에 막혔으면 lib/auth.tsx 가 알림을 받는 즉시 게이트를 닫고 그 자리에 재동의 팝업을 띄운다. 동의해 게이트가
+      // 열리면 같은 요청을 한 번만 다시 보낸다 — 또 막히면 던진다. 게이트가 열려 있으면 기다릴 것이 없어 그대로 던진다(SOMA-1194).
+      const consentWait =
+        error.code === 'consent_required' && authSessionEpoch !== null && !consentRetried
+          ? waitForConsentGate(init.method ?? 'GET', path, options.signal)
+          : null;
+      if (!consentWait) throw error;
+      await consentWait;
+      assertSameAuthSession(authSessionEpoch!);
+      return requestOnce<T>(path, init, options, retried, authSessionEpoch!, true);
     }
     return payload as T;
   }
@@ -606,6 +664,13 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     }
     const authSessionEpoch =
       options.auth === false ? undefined : dependencies.getAuthSessionEpoch();
+    // 마감 시각을 재기 전에 기다린다. 동의를 기다린 시간이 재시도 마감을 깎지 않게 한다.
+    const consentWait =
+      authSessionEpoch === undefined ? null : waitForConsentGate('POST', path, options.signal);
+    if (consentWait) {
+      await consentWait;
+      assertSameAuthSession(authSessionEpoch!);
+    }
     const requestId = options.requestId ?? newRequestId();
     const serializedBody =
       body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
@@ -737,6 +802,7 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
           throw new ApiError(501, 'stream_unsupported', 'stream_unsupported');
         }
         const payload = await readPayload(response);
+        emitMaintenanceOf(response.status, payload);
         if (
           response.status === 401 &&
           options.auth !== false &&
@@ -786,6 +852,15 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     body: unknown,
     options: PostIdempotentStreamOptions = {},
   ): Promise<T> {
+    // 마감 시각을 재기 전에 동의를 기다린다(postIdempotent 와 같은 이유). 열리면 아래에서 세션을 다시 확인한다.
+    if (options.auth !== false) {
+      const epochBeforeGate = dependencies.getAuthSessionEpoch();
+      const consentWait = waitForConsentGate('POST', streamPath, options.signal);
+      if (consentWait) {
+        await consentWait;
+        assertSameAuthSession(epochBeforeGate);
+      }
+    }
     const requestId = options.requestId ?? newRequestId();
     const deadline = clock.now() + (options.deadlineMs ?? 120_000);
     const fallback = () => {

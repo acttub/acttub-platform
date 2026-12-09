@@ -32,7 +32,7 @@ export function SiteHeader({ current = "home" }: { current?: NavKey }) {
   return (
     <header className="sticky top-0 z-30 border-b border-[#edf0f3] bg-white">
       <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-10 px-5 sm:h-[72px] sm:px-8">
-        <SiteLink href="/?intro=1" aria-label="ACTTUB 홈" className={`shrink-0 rounded ${FOCUS}`}>
+        <SiteLink href="/" aria-label="ACTTUB 홈" className={`shrink-0 rounded ${FOCUS}`}>
           <Image src={wordmark} alt="Acttub" priority className="h-6 w-auto sm:h-7" />
         </SiteLink>
         <nav aria-label="주요 메뉴" className="hidden items-center gap-7 text-[15px] font-semibold text-[#4e5968] lg:flex">
@@ -108,9 +108,9 @@ const FOOTER_GROUPS = [
   {
     title: "서비스",
     links: [
-      { href: "/?intro=1#reading", label: "대본 리딩" },
-      { href: "/?intro=1#coaching", label: "연기 코칭" },
-      { href: "/?intro=1#challenge", label: "챌린지" },
+      { href: "/#reading", label: "대본 리딩" },
+      { href: "/#coaching", label: "연기 코칭" },
+      { href: "/#challenge", label: "챌린지" },
       { href: "/admissions", label: "입시·오디션 정보" },
     ],
   },
@@ -178,9 +178,18 @@ export function SiteFooter({ showBadges = true }: { showBadges?: boolean }) {
 }
 
 /** 상단 메뉴 + 본문 + 바닥을 세로로 쌓는 껍데기. 입시·오디션처럼 앱 탭 없이 공개 사이트 메뉴를 쓰는 화면이 쓴다. */
-export function SiteLayout({ children }: { children: React.ReactNode }) {
+export function SiteLayout({
+  children,
+  stickyBottomSpace = false,
+}: {
+  children: React.ReactNode;
+  /** 모바일에서 화면 아래 고정 버튼(높이 72px + 안전 영역)이 푸터를 가리지 않게 맨 아래 여백을 둔다. */
+  stickyBottomSpace?: boolean;
+}) {
   return (
-    <div className="flex min-h-dvh flex-col bg-[#f8fbff]">
+    <div
+      className={`flex min-h-dvh flex-col bg-[#f8fbff] ${stickyBottomSpace ? "pb-[calc(72px+env(safe-area-inset-bottom))] sm:pb-0" : ""}`}
+    >
       <SiteHeader current="home" />
       <div className="min-w-0 flex-1">{children}</div>
       <SiteFooter showBadges={false} />

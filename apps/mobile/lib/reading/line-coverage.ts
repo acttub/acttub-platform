@@ -52,3 +52,13 @@ export function spokenCoverage(target: string, said: string): number {
 export function saidEnough(target: string, said: string): boolean {
   return spokenCoverage(target, said) >= getAppConfig().reading.advanceCoverage;
 }
+
+/**
+ * 글이 기준을 넘긴 채 새 글이 없으면 넘기기까지 기다릴 시간(11/27). 기준에 못 미치거나 설정이 꺼져 있으면(0) null — 걸지 않는다.
+ * 새 글이 올 때마다 다시 부르고 처음부터 잰다. 리딩(app/reading/play)과 촬영 프롬프터(hooks/use-prompt-voice)가 같이 쓴다.
+ */
+export function stableAdvanceDelay(target: string, said: string): number | null {
+  const ms = getAppConfig().reading.stableAdvanceMs;
+  if (ms <= 0 || !saidEnough(target, said)) return null;
+  return ms;
+}

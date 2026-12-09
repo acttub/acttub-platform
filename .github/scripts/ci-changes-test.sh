@@ -72,6 +72,7 @@ check "$ALL" pull_request dev .github/actions/setup-java-gradle/action.yml
 
 # 앱 하나만 바꾸면 그 앱의 잡과(이미지를 굽는 앱이면) smoke 만 돈다.
 check "api smoke" pull_request dev apps/api/src/main/java/A.java
+check "api smoke" pull_request dev apps/api/modules/account/src/main/java/A.java
 check "smoke web" pull_request dev apps/web/src/a.ts
 check "mobile" pull_request dev apps/mobile/lib/a.ts
 check "api smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.kts
@@ -85,7 +86,8 @@ check "smoke web" pull_request dev apps/web/CLAUDE.md
 check "" pull_request dev
 
 check "monitoring" pull_request dev deploy/monitoring/alloy/config.alloy
-check "monitoring restore smoke" pull_request dev deploy/home/compose.yml
+check "api monitoring restore smoke" pull_request dev deploy/home/compose.yml
+check "api restore smoke" pull_request dev deploy/home/.env.example
 check "monitoring restore smoke" pull_request dev deploy/home/deploy.sh
 check "restore smoke" pull_request dev deploy/home/backup/run.sh
 check "smoke" pull_request dev deploy/guard.sh
@@ -104,13 +106,13 @@ check "api mobile" pull_request dev apps/mobile/lib/reading/sample.ts
 check "api" pull_request dev docs/specs/account/consent.md
 # TableOwnerTest 가 구조 문서의 「테이블 주인」 표를 읽는다.
 check "api" pull_request dev docs/ARCHITECTURE.md
+# ScheduledSwitchDocTest 가 배포 문서의 복구 스위치 표를 읽는다.
+check "api" pull_request dev docs/deploy/DEPLOY-HOME.md
 # web·mobile 테스트·빌드가 읽는 다른 앱의 파일.
-check "api mobile smoke web" pull_request dev apps/api/spec/openapi.json
+check "api mobile smoke" pull_request dev apps/api/spec/openapi.json
 check "api smoke web" pull_request dev apps/api/src/main/resources/admissions/notices.json
 check "mobile web" pull_request dev apps/mobile/app.json
 check "mobile web" pull_request dev apps/mobile/eas.json
-check "mobile web" pull_request dev apps/mobile/app/upload.tsx
-check "mobile web" pull_request dev apps/mobile/app/coach.tsx
 check "mobile" pull_request dev apps/mobile/app/other.tsx
 # 옮긴 파일은 옛 경로도 센다. 앱 밖으로 옮겨도 그 앱에서 파일이 빠진 것이다.
 check "api smoke" pull_request dev "apps/api/src/main/java/A.java=>docs/A.java"

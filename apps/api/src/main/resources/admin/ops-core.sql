@@ -51,11 +51,10 @@ team AS (
 ),
 -- ── 0.1.0 전환 (SOMA-566) ─────────────────────────────────────────────
 -- 0.1.0 부터 연습은 practices · analyses · coach_conversations · coach_messages · ai_jobs 에 쌓인다.
--- 옛 테이블(practice_sessions · summaries · coach_sessions · coach_turns · external_operations)은 남아 있고,
--- 이관 명령(POST /v2/admin/practice-migration)이 옛 행을 <b>같은 id 로</b> 새 테이블에 옮긴다
--- (practices.id = practice_sessions.id, coach_conversations.id = coach_sessions.id). 그래서
--- "새 테이블 전부 + 새 테이블에 아직 없는 옛 행"은 이관 전·중·후 어느 때에도 한 번씩만 센다.
--- 요약·작업은 새 id 로 옮겨지므로 이관 대응표(practice_migration_entries)로 옮겨진 옛 행을 뺀다.
+-- 옛 연습은 모두 <b>같은 id 로</b> practices 에 옮겼고(2026-11-27), 회차마다 대화는 가장 최근 하나만
+-- coach_conversations 에 갔다. 그보다 앞선 대화와 그 턴은 회차 행의 previous_conversations(V109)에 있다.
+-- 그래서 "새 테이블 전부 + 앞선 대화"를 한 번씩만 센다. 앞선 대화의 주인은 예전처럼 요약(summaries)이 붙은 회차로 찾는다.
+-- 요약·작업은 새 id 로 옮겼으므로 대응표(practice_migration_entries)로 옮겨진 옛 행을 뺀다.
 --
 -- 옛 행의 모양은 이 파일의 이전 쿼리가 쓰던 그대로다 — 0.1.0 이전 숫자는 바뀌지 않는다.
 ps_all AS (
@@ -66,11 +65,6 @@ ps_all AS (
          p.blockage_kind,
          p.ordinal > 1 AS continued
   FROM practices p
-  UNION ALL
-  SELECT ps.id, ps.user_id, ps.created_at, ps.status::text, ps.blockage_kind,
-         ps.continued_from IS NOT NULL
-  FROM practice_sessions ps
-  WHERE NOT EXISTS (SELECT 1 FROM practices p WHERE p.id = ps.id)
 ),
 analysis_all AS (
   SELECT a.id, a.practice_id AS session_id, a.created_at, a.model, false AS was_compressed
@@ -81,25 +75,27 @@ analysis_all AS (
   WHERE NOT EXISTS (SELECT 1 FROM practice_migration_entries e
                     WHERE e.source_table = 'summaries' AND e.source_id = s.id AND e.target_id IS NOT NULL)
 ),
--- 코치 대화 전부(요약 여부와 무관). 옛 행의 주인은 예전처럼 summaries → practice_sessions 로 찾는다.
+-- 코치 대화 전부(요약 여부와 무관). 앞선 대화의 주인은 예전처럼 요약(summaries)의 회차로 찾는다.
 conv_all AS (
   SELECT c.id, c.practice_id, c.status, c.close_reason, c.created_at, p.user_id
   FROM coach_conversations c
   JOIN practices p ON p.id = c.practice_id
   UNION ALL
-  SELECT cs.id, cs.practice_session_id, cs.status::text, cs.close_reason::text, cs.created_at, ps.user_id
-  FROM coach_sessions cs
-  LEFT JOIN summaries s ON s.id = cs.summary_id
-  LEFT JOIN practice_sessions ps ON ps.id = s.session_id
-  WHERE NOT EXISTS (SELECT 1 FROM coach_conversations c WHERE c.id = cs.id)
+  SELECT CAST(e->>'id' AS uuid), p.id, e->>'status', e->>'close_reason', CAST(e->>'created_at' AS timestamptz),
+         sp.user_id
+  FROM practices p
+  CROSS JOIN LATERAL jsonb_array_elements(p.previous_conversations) e
+  LEFT JOIN summaries s ON s.id = CAST(e->>'summary_id' AS uuid)
+  LEFT JOIN practices sp ON sp.id = s.session_id
 ),
 turn_all AS (
   SELECT m.conversation_id AS session_id, m.role, m.created_at
   FROM coach_messages m
   UNION ALL
-  SELECT t.session_id, t.role::text, t.created_at
-  FROM coach_turns t
-  WHERE NOT EXISTS (SELECT 1 FROM coach_conversations c WHERE c.id = t.session_id)
+  SELECT CAST(e->>'id' AS uuid), t->>'role', CAST(t->>'created_at' AS timestamptz)
+  FROM practices p
+  CROSS JOIN LATERAL jsonb_array_elements(p.previous_conversations) e
+  CROSS JOIN LATERAL jsonb_array_elements(e->'messages') t
 ),
 op_all AS (
   SELECT j.kind, j.status, j.attempt_count, j.created_at, j.target_id AS session_id
@@ -227,7 +223,6 @@ upload_only_rows AS (
   FROM upload_intents ui
   WHERE ui.status = 'finalized'
     AND COALESCE(ui.finalized_at, ui.created_at) <= now()
-    AND NOT EXISTS (SELECT 1 FROM practice_sessions ps2 WHERE ps2.upload_intent_id = ui.id)
     AND NOT EXISTS (
       SELECT 1 FROM videos v
       WHERE ((ui.video_id IS NOT NULL AND v.id = ui.video_id)
@@ -265,18 +260,18 @@ rolled AS (
   LEFT JOIN team t ON t.id = e.user_id
   GROUP BY label, ord
 ),
--- 코치 대화에는 user_id 가 없다. 0.1.0 은 practices 로, 옛 행은 summaries → practice_sessions 를 거쳐야
--- 주인을 안다(옛 행은 예전처럼 요약이 붙은 대화만).
+-- 코치 대화에는 user_id 가 없다. 0.1.0 은 practices 로, 앞선 대화는 요약(summaries)의 회차를 거쳐야
+-- 주인을 안다(앞선 대화는 예전처럼 요약이 붙은 대화만).
 chat AS (
   SELECT c.id, c.status, c.close_reason, c.created_at, p.user_id
   FROM coach_conversations c
   JOIN practices p ON p.id = c.practice_id
   UNION ALL
-  SELECT cs.id, cs.status::text, cs.close_reason::text, cs.created_at, ps.user_id
-  FROM coach_sessions cs
-  JOIN summaries s ON s.id = cs.summary_id
-  JOIN practice_sessions ps ON ps.id = s.session_id
-  WHERE NOT EXISTS (SELECT 1 FROM coach_conversations c WHERE c.id = cs.id)
+  SELECT CAST(e->>'id' AS uuid), e->>'status', e->>'close_reason', CAST(e->>'created_at' AS timestamptz), sp.user_id
+  FROM practices p
+  CROSS JOIN LATERAL jsonb_array_elements(p.previous_conversations) e
+  JOIN summaries s ON s.id = CAST(e->>'summary_id' AS uuid)
+  JOIN practices sp ON sp.id = s.session_id
 ),
 -- 퍼널은 **코호트**다: 그 기간에 가입한 사람들이 어디까지 갔는가.
 -- 기간 안의 '활동'을 세면 옛 사용자의 세션이 섞여 뒷단계가 앞단계보다 커지고

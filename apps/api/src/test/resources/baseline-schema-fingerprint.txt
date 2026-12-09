@@ -7,7 +7,7 @@ COLUMN account_cleanup_operations.last_error ord=8 type=text len=- null=YES defa
 COLUMN account_cleanup_operations.next_attempt_at ord=6 type=timestamptz len=- null=NO default=-
 COLUMN account_cleanup_operations.payload_encrypted ord=4 type=text len=- null=NO default=-
 COLUMN account_cleanup_operations.updated_at ord=10 type=timestamptz len=- null=NO default=now()
-COLUMN account_cleanup_operations.user_id ord=2 type=uuid len=- null=NO default=-
+COLUMN account_cleanup_operations.user_id ord=2 type=uuid len=- null=YES default=-
 COLUMN actor_journals.answers ord=5 type=text len=- null=NO default=-
 COLUMN actor_journals.conversation_id ord=4 type=uuid len=- null=YES default=-
 COLUMN actor_journals.created_at ord=10 type=timestamptz len=- null=NO default=now()
@@ -28,14 +28,6 @@ COLUMN actor_memories.updated_at ord=8 type=timestamptz len=- null=NO default=no
 COLUMN actor_memories.user_id ord=2 type=uuid len=- null=NO default=-
 COLUMN actor_memories.value ord=4 type=text len=- null=NO default=-
 COLUMN actor_memories.written_by ord=5 type=text len=- null=NO default=-
-COLUMN actor_memory_entries.created_at ord=7 type=timestamptz len=- null=NO default=now()
-COLUMN actor_memory_entries.field ord=3 type=text len=- null=NO default=-
-COLUMN actor_memory_entries.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
-COLUMN actor_memory_entries.source_practice_session_id ord=6 type=uuid len=- null=YES default=-
-COLUMN actor_memory_entries.updated_at ord=8 type=timestamptz len=- null=NO default=now()
-COLUMN actor_memory_entries.user_id ord=2 type=uuid len=- null=NO default=-
-COLUMN actor_memory_entries.value ord=4 type=text len=- null=NO default=-
-COLUMN actor_memory_entries.written_by ord=5 type=text len=- null=NO default=-
 COLUMN ad_events.ad_id ord=2 type=uuid len=- null=NO default=-
 COLUMN ad_events.created_at ord=7 type=timestamptz len=- null=NO default=now()
 COLUMN ad_events.day ord=6 type=date len=- null=NO default=-
@@ -54,28 +46,26 @@ COLUMN ad_settings.window_minutes ord=2 type=int4 len=- null=NO default=10
 COLUMN ad_slot_switches.enabled ord=2 type=bool len=- null=NO default=true
 COLUMN ad_slot_switches.slot_key ord=1 type=text len=- null=NO default=-
 COLUMN ad_slot_switches.updated_at ord=3 type=timestamptz len=- null=NO default=now()
-COLUMN ads.academy_registration_no ord=8 type=text len=- null=YES default=-
 COLUMN ads.advertiser_name ord=7 type=text len=- null=YES default=-
-COLUMN ads.app_path ord=17 type=text len=- null=YES default=-
+COLUMN ads.app_path ord=14 type=text len=- null=YES default=-
 COLUMN ads.audience ord=5 type=text len=- null=NO default='all'::text
-COLUMN ads.body ord=12 type=text len=- null=YES default=-
-COLUMN ads.course_name ord=9 type=text len=- null=YES default=-
-COLUMN ads.created_at ord=20 type=timestamptz len=- null=NO default=now()
-COLUMN ads.ends_at ord=19 type=timestamptz len=- null=YES default=-
-COLUMN ads.headline ord=11 type=text len=- null=YES default=-
+COLUMN ads.body ord=9 type=text len=- null=YES default=-
+COLUMN ads.created_at ord=17 type=timestamptz len=- null=NO default=now()
+COLUMN ads.ends_at ord=16 type=timestamptz len=- null=YES default=-
+COLUMN ads.excluded_user_ids ord=20 type=_uuid len=- null=NO default='{}'::uuid[]
+COLUMN ads.headline ord=8 type=text len=- null=YES default=-
 COLUMN ads.id ord=1 type=uuid len=- null=NO default=-
-COLUMN ads.image_banner ord=14 type=text len=- null=YES default=-
-COLUMN ads.image_large_banner ord=13 type=text len=- null=YES default=-
-COLUMN ads.image_medium_rectangle ord=15 type=text len=- null=YES default=-
+COLUMN ads.image_banner ord=11 type=text len=- null=YES default=-
+COLUMN ads.image_large_banner ord=10 type=text len=- null=YES default=-
+COLUMN ads.image_medium_rectangle ord=12 type=text len=- null=YES default=-
 COLUMN ads.kind ord=2 type=text len=- null=NO default=-
-COLUMN ads.link_url ord=16 type=text len=- null=YES default=-
+COLUMN ads.link_url ord=13 type=text len=- null=YES default=-
 COLUMN ads.priority ord=6 type=int4 len=- null=NO default=0
-COLUMN ads.share_percent ord=22 type=int4 len=- null=NO default=50
+COLUMN ads.share_percent ord=19 type=int4 len=- null=NO default=50
 COLUMN ads.slots ord=4 type=_text len=- null=NO default='{}'::text[]
-COLUMN ads.starts_at ord=18 type=timestamptz len=- null=YES default=-
+COLUMN ads.starts_at ord=15 type=timestamptz len=- null=YES default=-
 COLUMN ads.status ord=3 type=text len=- null=NO default='active'::text
-COLUMN ads.tuition ord=10 type=text len=- null=YES default=-
-COLUMN ads.updated_at ord=21 type=timestamptz len=- null=NO default=now()
+COLUMN ads.updated_at ord=18 type=timestamptz len=- null=NO default=now()
 COLUMN ai_jobs.attempt_count ord=8 type=int4 len=- null=NO default=0
 COLUMN ai_jobs.created_at ord=14 type=timestamptz len=- null=NO default=now()
 COLUMN ai_jobs.failure_reason ord=11 type=text len=- null=YES default=-
@@ -114,6 +104,12 @@ COLUMN anomalies.start_ts ord=4 type=text len=- null=NO default=-
 COLUMN anomalies.summary_id ord=2 type=uuid len=- null=NO default=-
 COLUMN anomalies.what ord=7 type=text len=- null=NO default=-
 COLUMN anomalies.why_odd ord=8 type=text len=- null=NO default=-
+COLUMN app_min_versions.minimum ord=2 type=text len=- null=YES default=-
+COLUMN app_min_versions.platform ord=1 type=text len=- null=NO default=-
+COLUMN app_min_versions.raised_at ord=5 type=timestamptz len=- null=YES default=-
+COLUMN app_min_versions.store_live_since ord=4 type=timestamptz len=- null=YES default=-
+COLUMN app_min_versions.store_version ord=3 type=text len=- null=YES default=-
+COLUMN app_min_versions.updated_at ord=6 type=timestamptz len=- null=NO default=now()
 COLUMN app_posters.active ord=4 type=bool len=- null=NO default=false
 COLUMN app_posters.audience ord=12 type=text len=- null=NO default='all'::text
 COLUMN app_posters.audio ord=18 type=text len=- null=YES default=-
@@ -240,6 +236,7 @@ COLUMN challenge_entries.mosaic_status ord=20 type=text len=- null=YES default=-
 COLUMN challenge_entries.published_at ord=7 type=timestamptz len=- null=YES default=-
 COLUMN challenge_entries.request_fingerprint ord=15 type=bpchar len=64 null=NO default=-
 COLUMN challenge_entries.request_id ord=14 type=uuid len=- null=NO default=-
+COLUMN challenge_entries.share_frame_keys ord=29 type=_text len=- null=NO default='{}'::text[]
 COLUMN challenge_entries.status ord=9 type=text len=- null=NO default='visible'::text
 COLUMN challenge_entries.updated_at ord=17 type=timestamptz len=- null=NO default=now()
 COLUMN challenge_entries.user_id ord=3 type=uuid len=- null=NO default=-
@@ -296,29 +293,10 @@ COLUMN coach_notes.source_revision ord=12 type=int4 len=- null=NO default=-
 COLUMN coach_notes.summary_quotes ord=6 type=jsonb len=- null=NO default='[]'::jsonb
 COLUMN coach_notes.tags ord=10 type=jsonb len=- null=NO default='[]'::jsonb
 COLUMN coach_notes.title ord=5 type=text len=- null=YES default=-
-COLUMN coach_sessions.close_reason ord=4 type=text len=- null=YES default=-
-COLUMN coach_sessions.coaching_state_json ord=9 type=jsonb len=- null=YES default=-
-COLUMN coach_sessions.conversation_summary ord=8 type=text len=- null=NO default=''::text
-COLUMN coach_sessions.created_at ord=5 type=timestamptz len=- null=NO default=now()
-COLUMN coach_sessions.id ord=1 type=uuid len=- null=NO default=-
-COLUMN coach_sessions.practice_session_id ord=7 type=uuid len=- null=NO default=-
-COLUMN coach_sessions.state_revision ord=10 type=int8 len=- null=NO default=0
-COLUMN coach_sessions.status ord=3 type=text len=- null=NO default='open'::text
-COLUMN coach_sessions.summary_id ord=2 type=uuid len=- null=YES default=-
-COLUMN coach_sessions.updated_at ord=6 type=timestamptz len=- null=NO default=now()
-COLUMN coach_turns.created_at ord=6 type=timestamptz len=- null=NO default=now()
-COLUMN coach_turns.id ord=1 type=int8 len=- null=NO default=nextval('coach_turns_id_seq'::regclass)
-COLUMN coach_turns.role ord=4 type=text len=- null=NO default=-
-COLUMN coach_turns.session_id ord=2 type=uuid len=- null=NO default=-
-COLUMN coach_turns.text ord=5 type=text len=- null=NO default=-
-COLUMN coach_turns.turn_index ord=3 type=int4 len=- null=NO default=-
-COLUMN coaching_handoffs.branch_kind ord=4 type=text len=- null=NO default=-
-COLUMN coaching_handoffs.coach_session_id ord=2 type=uuid len=- null=NO default=-
-COLUMN coaching_handoffs.created_at ord=6 type=timestamptz len=- null=NO default=now()
-COLUMN coaching_handoffs.handoff_json ord=5 type=jsonb len=- null=NO default=-
-COLUMN coaching_handoffs.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
-COLUMN coaching_handoffs.practice_session_id ord=3 type=uuid len=- null=NO default=-
-COLUMN coaching_handoffs.state_revision ord=7 type=int8 len=- null=YES default=-
+COLUMN coaching_rewards.created_at ord=4 type=timestamptz len=- null=NO default=now()
+COLUMN coaching_rewards.request_id ord=3 type=uuid len=- null=NO default=-
+COLUMN coaching_rewards.transaction_id ord=1 type=text len=- null=NO default=-
+COLUMN coaching_rewards.user_id ord=2 type=uuid len=- null=NO default=-
 COLUMN community_anonymous_aliases.created_at ord=5 type=timestamptz len=- null=NO default=now()
 COLUMN community_anonymous_aliases.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN community_anonymous_aliases.ordinal ord=4 type=int4 len=- null=NO default=-
@@ -388,6 +366,23 @@ COLUMN consent_documents.version ord=3 type=text len=- null=NO default=-
 COLUMN deleted_practice_videos.deleted_at ord=3 type=timestamptz len=- null=NO default=-
 COLUMN deleted_practice_videos.user_id ord=2 type=uuid len=- null=NO default=-
 COLUMN deleted_practice_videos.video_id ord=1 type=uuid len=- null=NO default=-
+COLUMN direct_conversations.created_at ord=10 type=timestamptz len=- null=NO default=-
+COLUMN direct_conversations.id ord=1 type=uuid len=- null=NO default=-
+COLUMN direct_conversations.last_message_at ord=9 type=timestamptz len=- null=YES default=-
+COLUMN direct_conversations.origin_post_id ord=4 type=uuid len=- null=YES default=-
+COLUMN direct_conversations.recipient_pushed_at ord=8 type=timestamptz len=- null=YES default=-
+COLUMN direct_conversations.recipient_read_at ord=6 type=timestamptz len=- null=YES default=-
+COLUMN direct_conversations.recipient_user_id ord=3 type=uuid len=- null=NO default=-
+COLUMN direct_conversations.starter_pushed_at ord=7 type=timestamptz len=- null=YES default=-
+COLUMN direct_conversations.starter_read_at ord=5 type=timestamptz len=- null=YES default=-
+COLUMN direct_conversations.starter_user_id ord=2 type=uuid len=- null=NO default=-
+COLUMN direct_messages.body ord=4 type=text len=- null=NO default=-
+COLUMN direct_messages.conversation_id ord=2 type=uuid len=- null=NO default=-
+COLUMN direct_messages.created_at ord=7 type=timestamptz len=- null=NO default=-
+COLUMN direct_messages.id ord=1 type=uuid len=- null=NO default=-
+COLUMN direct_messages.request_fingerprint ord=6 type=text len=- null=NO default=-
+COLUMN direct_messages.request_id ord=5 type=uuid len=- null=NO default=-
+COLUMN direct_messages.sender_user_id ord=3 type=uuid len=- null=NO default=-
 COLUMN entry_ai_reports.attempt_count ord=8 type=int4 len=- null=NO default=0
 COLUMN entry_ai_reports.completed_at ord=11 type=timestamptz len=- null=YES default=-
 COLUMN entry_ai_reports.entry_id ord=2 type=uuid len=- null=NO default=-
@@ -445,9 +440,6 @@ COLUMN entry_view_events.created_at ord=4 type=timestamptz len=- null=NO default
 COLUMN entry_view_events.entry_id ord=2 type=uuid len=- null=NO default=-
 COLUMN entry_view_events.event_id ord=1 type=uuid len=- null=NO default=-
 COLUMN entry_view_events.user_id ord=3 type=uuid len=- null=NO default=-
-COLUMN evening_reminder_sends.day ord=2 type=date len=- null=NO default=-
-COLUMN evening_reminder_sends.sent_at ord=3 type=timestamptz len=- null=NO default=now()
-COLUMN evening_reminder_sends.user_id ord=1 type=uuid len=- null=NO default=-
 COLUMN external_operations.attempt_count ord=7 type=int4 len=- null=NO default=0
 COLUMN external_operations.created_at ord=13 type=timestamptz len=- null=NO default=now()
 COLUMN external_operations.error_code ord=11 type=text len=- null=YES default=-
@@ -473,11 +465,15 @@ COLUMN guest_transfer_codes.expires_at ord=5 type=timestamptz len=- null=NO defa
 COLUMN guest_transfer_codes.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN guest_transfer_codes.used_at ord=6 type=timestamptz len=- null=YES default=-
 COLUMN guest_transfer_codes.user_id ord=2 type=uuid len=- null=NO default=-
-COLUMN handoff_confirmations.coaching_handoff_id ord=1 type=uuid len=- null=NO default=-
-COLUMN handoff_confirmations.confirmed ord=2 type=bool len=- null=NO default=false
-COLUMN handoff_confirmations.created_at ord=4 type=timestamptz len=- null=NO default=now()
-COLUMN handoff_confirmations.rebuttal_text ord=3 type=text len=- null=YES default=-
-COLUMN handoff_confirmations.updated_at ord=5 type=timestamptz len=- null=NO default=now()
+COLUMN invite_codes.code ord=2 type=text len=- null=NO default=-
+COLUMN invite_codes.created_at ord=3 type=timestamptz len=- null=NO default=now()
+COLUMN invite_codes.user_id ord=1 type=uuid len=- null=NO default=-
+COLUMN invite_redemptions.code ord=3 type=text len=- null=NO default=-
+COLUMN invite_redemptions.created_at ord=4 type=timestamptz len=- null=NO default=now()
+COLUMN invite_redemptions.invitee_id ord=1 type=uuid len=- null=NO default=-
+COLUMN invite_redemptions.inviter_id ord=2 type=uuid len=- null=YES default=-
+COLUMN invite_redemptions.inviter_rewarded ord=6 type=bool len=- null=NO default=false
+COLUMN invite_redemptions.rewarded_at ord=5 type=timestamptz len=- null=YES default=-
 COLUMN line_memorization.created_at ord=5 type=timestamptz len=- null=NO default=now()
 COLUMN line_memorization.id ord=1 type=uuid len=- null=NO default=-
 COLUMN line_memorization.line_id ord=3 type=uuid len=- null=NO default=-
@@ -571,28 +567,6 @@ COLUMN practice_reminder_sends.skipped_days ord=5 type=int4 len=- null=NO defaul
 COLUMN practice_reminder_sends.slot ord=3 type=text len=- null=NO default=-
 COLUMN practice_reminder_sends.template_id ord=6 type=text len=- null=NO default=-
 COLUMN practice_reminder_sends.user_id ord=1 type=uuid len=- null=NO default=-
-COLUMN practice_reports.created_at ord=6 type=timestamptz len=- null=NO default=now()
-COLUMN practice_reports.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
-COLUMN practice_reports.practice_session_id ord=2 type=uuid len=- null=NO default=-
-COLUMN practice_reports.report_json ord=4 type=jsonb len=- null=NO default=-
-COLUMN practice_reports.report_type ord=3 type=text len=- null=NO default=-
-COLUMN practice_reports.source_handoff_id ord=5 type=uuid len=- null=NO default=-
-COLUMN practice_sessions.blockage_detail ord=13 type=text len=- null=YES default=-
-COLUMN practice_sessions.blockage_kind ord=11 type=text len=- null=NO default=-
-COLUMN practice_sessions.character_context ord=6 type=text len=- null=NO default=-
-COLUMN practice_sessions.continued_from ord=15 type=uuid len=- null=YES default=-
-COLUMN practice_sessions.created_at ord=9 type=timestamptz len=- null=NO default=now()
-COLUMN practice_sessions.experience_version ord=16 type=text len=- null=NO default='legacy'::text
-COLUMN practice_sessions.goal ord=14 type=text len=- null=NO default=-
-COLUMN practice_sessions.hidden_at ord=8 type=timestamptz len=- null=YES default=-
-COLUMN practice_sessions.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
-COLUMN practice_sessions.situation ord=5 type=text len=- null=NO default=-
-COLUMN practice_sessions.status ord=4 type=text len=- null=NO default=-
-COLUMN practice_sessions.sub_branch ord=12 type=text len=- null=NO default=-
-COLUMN practice_sessions.subtext ord=7 type=text len=- null=YES default=-
-COLUMN practice_sessions.updated_at ord=10 type=timestamptz len=- null=NO default=now()
-COLUMN practice_sessions.upload_intent_id ord=3 type=uuid len=- null=NO default=-
-COLUMN practice_sessions.user_id ord=2 type=uuid len=- null=NO default=-
 COLUMN practices.blockage_detail ord=16 type=text len=- null=YES default=-
 COLUMN practices.blockage_kind ord=14 type=text len=- null=NO default=-
 COLUMN practices.character_context ord=12 type=text len=- null=NO default=''::text
@@ -607,6 +581,7 @@ COLUMN practices.id ord=1 type=uuid len=- null=NO default=-
 COLUMN practices.language ord=27 type=text len=- null=YES default=-
 COLUMN practices.legacy_hidden_at ord=21 type=timestamptz len=- null=YES default=-
 COLUMN practices.ordinal ord=5 type=int4 len=- null=NO default=-
+COLUMN practices.previous_conversations ord=28 type=jsonb len=- null=YES default=-
 COLUMN practices.reading_session_id ord=26 type=uuid len=- null=YES default=-
 COLUMN practices.request_fingerprint ord=10 type=bpchar len=64 null=YES default=-
 COLUMN practices.request_id ord=9 type=uuid len=- null=YES default=-
@@ -654,6 +629,8 @@ COLUMN reading_pronunciation_reports.id ord=1 type=uuid len=- null=NO default=ge
 COLUMN reading_pronunciation_reports.lease_token ord=6 type=uuid len=- null=YES default=-
 COLUMN reading_pronunciation_reports.lease_until ord=7 type=timestamptz len=- null=YES default=-
 COLUMN reading_pronunciation_reports.model_version ord=8 type=text len=- null=YES default=-
+COLUMN reading_pronunciation_reports.progress_done ord=13 type=int4 len=- null=YES default=-
+COLUMN reading_pronunciation_reports.progress_total ord=14 type=int4 len=- null=YES default=-
 COLUMN reading_pronunciation_reports.reading_session_id ord=2 type=uuid len=- null=NO default=-
 COLUMN reading_pronunciation_reports.result ord=9 type=jsonb len=- null=YES default=-
 COLUMN reading_pronunciation_reports.status ord=4 type=text len=- null=NO default=-
@@ -729,16 +706,6 @@ COLUMN refresh_tokens.replaced_by_id ord=3 type=uuid len=- null=YES default=-
 COLUMN refresh_tokens.revoked_at ord=8 type=timestamptz len=- null=YES default=-
 COLUMN refresh_tokens.token_hash ord=4 type=bpchar len=64 null=NO default=-
 COLUMN refresh_tokens.user_id ord=2 type=uuid len=- null=NO default=-
-COLUMN reports.biggest_problem ord=4 type=jsonb len=- null=NO default=-
-COLUMN reports.comparison ord=9 type=text len=- null=NO default=''::text
-COLUMN reports.created_at ord=10 type=timestamptz len=- null=NO default=now()
-COLUMN reports.encouragement ord=7 type=text len=- null=NO default=-
-COLUMN reports.evidence ord=5 type=text len=- null=NO default=-
-COLUMN reports.headline ord=3 type=text len=- null=NO default=-
-COLUMN reports.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
-COLUMN reports.next_step ord=8 type=text len=- null=NO default=-
-COLUMN reports.self_discovery ord=6 type=text len=- null=NO default=-
-COLUMN reports.session_id ord=2 type=uuid len=- null=NO default=-
 COLUMN script_characters.age_band ord=9 type=text len=- null=YES default=-
 COLUMN script_characters.created_at ord=6 type=timestamptz len=- null=NO default=now()
 COLUMN script_characters.gender ord=8 type=text len=- null=YES default=-
@@ -811,19 +778,14 @@ COLUMN scripts.source ord=5 type=text len=- null=NO default=-
 COLUMN scripts.title ord=3 type=text len=- null=NO default=-
 COLUMN scripts.updated_at ord=9 type=timestamptz len=- null=NO default=now()
 COLUMN scripts.user_id ord=2 type=uuid len=- null=NO default=-
-COLUMN summaries.created_at ord=11 type=timestamptz len=- null=NO default=now()
+COLUMN summaries.created_at ord=6 type=timestamptz len=- null=NO default=now()
 COLUMN summaries.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
-COLUMN summaries.intent_alignment ord=5 type=text len=- null=YES default=-
-COLUMN summaries.key_dimension ord=7 type=text len=- null=YES default=-
-COLUMN summaries.key_moment ord=6 type=text len=- null=YES default=-
-COLUMN summaries.model ord=8 type=text len=- null=NO default=-
-COLUMN summaries.observation ord=3 type=jsonb len=- null=YES default=-
-COLUMN summaries.observations_json ord=12 type=jsonb len=- null=NO default='[]'::jsonb
-COLUMN summaries.raw ord=10 type=jsonb len=- null=NO default=-
+COLUMN summaries.model ord=3 type=text len=- null=NO default=-
+COLUMN summaries.observations_json ord=7 type=jsonb len=- null=NO default='[]'::jsonb
+COLUMN summaries.raw ord=5 type=jsonb len=- null=NO default=-
 COLUMN summaries.session_id ord=2 type=uuid len=- null=NO default=-
-COLUMN summaries.summary ord=4 type=text len=- null=YES default=-
-COLUMN summaries.uncertainties_json ord=13 type=jsonb len=- null=NO default='[]'::jsonb
-COLUMN summaries.was_compressed ord=9 type=bool len=- null=NO default=false
+COLUMN summaries.uncertainties_json ord=8 type=jsonb len=- null=NO default='[]'::jsonb
+COLUMN summaries.was_compressed ord=4 type=bool len=- null=NO default=false
 COLUMN support_inquiries.body ord=4 type=text len=- null=NO default=-
 COLUMN support_inquiries.category ord=2 type=text len=- null=NO default=-
 COLUMN support_inquiries.client ord=6 type=text len=- null=YES default=-
@@ -918,16 +880,15 @@ COLUMN user_signup_attributions.source ord=2 type=text len=- null=NO default=-
 COLUMN user_signup_attributions.sub_publisher ord=10 type=text len=- null=YES default=-
 COLUMN user_signup_attributions.term ord=9 type=text len=- null=YES default=-
 COLUMN user_signup_attributions.user_id ord=1 type=uuid len=- null=NO default=-
-COLUMN users.age_confirmed_at ord=9 type=timestamptz len=- null=YES default=-
+COLUMN users.age_confirmed_at ord=8 type=timestamptz len=- null=YES default=-
 COLUMN users.created_at ord=4 type=timestamptz len=- null=NO default=now()
 COLUMN users.deactivated_at ord=7 type=timestamptz len=- null=YES default=-
 COLUMN users.email ord=2 type=text len=- null=YES default=-
-COLUMN users.exit_survey_asked_at ord=11 type=timestamptz len=- null=YES default=-
+COLUMN users.exit_survey_asked_at ord=10 type=timestamptz len=- null=YES default=-
 COLUMN users.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
-COLUMN users.memory_epoch ord=12 type=int4 len=- null=NO default=0
+COLUMN users.memory_epoch ord=11 type=int4 len=- null=NO default=0
 COLUMN users.nickname ord=6 type=text len=- null=YES default=-
-COLUMN users.retention_purged_at ord=10 type=timestamptz len=- null=YES default=-
-COLUMN users.role ord=8 type=text len=- null=NO default='user'::text
+COLUMN users.retention_purged_at ord=9 type=timestamptz len=- null=YES default=-
 COLUMN users.status ord=3 type=text len=- null=NO default='active'::text
 COLUMN users.updated_at ord=5 type=timestamptz len=- null=NO default=now()
 COLUMN video_transcripts.completed_at ord=8 type=timestamptz len=- null=YES default=-
@@ -940,18 +901,16 @@ COLUMN video_transcripts.updated_at ord=7 type=timestamptz len=- null=NO default
 COLUMN video_transcripts.video_id ord=2 type=uuid len=- null=NO default=-
 COLUMN videos.byte_size ord=5 type=int8 len=- null=NO default=-
 COLUMN videos.content_type ord=4 type=text len=- null=NO default=-
-COLUMN videos.created_at ord=11 type=timestamptz len=- null=NO default=now()
+COLUMN videos.created_at ord=9 type=timestamptz len=- null=NO default=now()
 COLUMN videos.duration_ms ord=6 type=int4 len=- null=NO default=-
-COLUMN videos.favorite ord=9 type=bool len=- null=NO default=false
-COLUMN videos.height ord=8 type=int4 len=- null=YES default=-
+COLUMN videos.favorite ord=7 type=bool len=- null=NO default=false
 COLUMN videos.id ord=1 type=uuid len=- null=NO default=-
 COLUMN videos.object_key ord=3 type=text len=- null=NO default=-
-COLUMN videos.poster_attempts ord=14 type=int2 len=- null=NO default=0
-COLUMN videos.poster_key ord=13 type=text len=- null=YES default=-
-COLUMN videos.purged_at ord=10 type=timestamptz len=- null=YES default=-
-COLUMN videos.updated_at ord=12 type=timestamptz len=- null=NO default=now()
+COLUMN videos.poster_attempts ord=12 type=int2 len=- null=NO default=0
+COLUMN videos.poster_key ord=11 type=text len=- null=YES default=-
+COLUMN videos.purged_at ord=8 type=timestamptz len=- null=YES default=-
+COLUMN videos.updated_at ord=10 type=timestamptz len=- null=NO default=now()
 COLUMN videos.user_id ord=2 type=uuid len=- null=NO default=-
-COLUMN videos.width ord=7 type=int4 len=- null=YES default=-
 CONSTRAINT account_cleanup_operations account_cleanup_operations_attempt_count_not_null NOT NULL attempt_count
 CONSTRAINT account_cleanup_operations account_cleanup_operations_created_at_not_null NOT NULL created_at
 CONSTRAINT account_cleanup_operations account_cleanup_operations_expires_at_not_null NOT NULL expires_at
@@ -961,8 +920,7 @@ CONSTRAINT account_cleanup_operations account_cleanup_operations_next_attempt_at
 CONSTRAINT account_cleanup_operations account_cleanup_operations_payload_encrypted_not_null NOT NULL payload_encrypted
 CONSTRAINT account_cleanup_operations account_cleanup_operations_pkey PRIMARY KEY (id)
 CONSTRAINT account_cleanup_operations account_cleanup_operations_updated_at_not_null NOT NULL updated_at
-CONSTRAINT account_cleanup_operations account_cleanup_operations_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
-CONSTRAINT account_cleanup_operations account_cleanup_operations_user_id_not_null NOT NULL user_id
+CONSTRAINT account_cleanup_operations account_cleanup_operations_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 CONSTRAINT account_cleanup_operations ck_account_cleanup_operations_kind CHECK ((kind = ANY (ARRAY['object_delete'::text, 'apple_revoke'::text, 'kakao_unlink'::text, 'naver_revoke'::text, 'reading_recording_delete'::text, 'revenuecat_delete'::text])))
 CONSTRAINT actor_journals actor_journals_answers_not_null NOT NULL answers
 CONSTRAINT actor_journals actor_journals_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES coach_conversations(id) ON DELETE SET NULL
@@ -975,16 +933,16 @@ CONSTRAINT actor_journals actor_journals_practice_id_not_null NOT NULL practice_
 CONSTRAINT actor_journals actor_journals_updated_at_not_null NOT NULL updated_at
 CONSTRAINT actor_journals actor_journals_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT actor_journals actor_journals_user_id_not_null NOT NULL user_id
-CONSTRAINT actor_journals ck_actor_journals_draft_status CHECK ((draft_status = ANY (ARRAY['pending'::text, 'ready'::text, 'failed'::text, 'skipped'::text])))
+CONSTRAINT actor_journals ck_actor_journals_draft_status CHECK ((draft_status = ANY (ARRAY['pending'::text, 'ready'::text, 'failed'::text])))
 CONSTRAINT actor_journals uq_actor_journals_practice UNIQUE (practice_id)
 CONSTRAINT actor_memories actor_memories_created_at_not_null NOT NULL created_at
 CONSTRAINT actor_memories actor_memories_field_not_null NOT NULL field
 CONSTRAINT actor_memories actor_memories_id_not_null NOT NULL id
 CONSTRAINT actor_memories actor_memories_pkey PRIMARY KEY (id)
-CONSTRAINT actor_memories actor_memories_scene_root_id_fkey FOREIGN KEY (scene_root_id) REFERENCES practices(id)
-CONSTRAINT actor_memories actor_memories_source_practice_id_fkey FOREIGN KEY (source_practice_id) REFERENCES practices(id)
+CONSTRAINT actor_memories actor_memories_scene_root_id_fkey FOREIGN KEY (scene_root_id) REFERENCES practices(id) ON DELETE CASCADE
+CONSTRAINT actor_memories actor_memories_source_practice_id_fkey FOREIGN KEY (source_practice_id) REFERENCES practices(id) ON DELETE CASCADE
 CONSTRAINT actor_memories actor_memories_updated_at_not_null NOT NULL updated_at
-CONSTRAINT actor_memories actor_memories_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT actor_memories actor_memories_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT actor_memories actor_memories_user_id_not_null NOT NULL user_id
 CONSTRAINT actor_memories actor_memories_value_not_null NOT NULL value
 CONSTRAINT actor_memories actor_memories_written_by_not_null NOT NULL written_by
@@ -994,22 +952,6 @@ CONSTRAINT actor_memories ck_actor_memories_value_length_max CHECK ((char_length
 CONSTRAINT actor_memories ck_actor_memories_value_not_blank CHECK ((btrim(value) <> ''::text))
 CONSTRAINT actor_memories ck_actor_memories_written_by CHECK ((written_by = ANY (ARRAY['actor'::text, 'agent'::text])))
 CONSTRAINT actor_memories uq_actor_memories_user_field_scene UNIQUE NULLS NOT DISTINCT (user_id, field, scene_root_id)
-CONSTRAINT actor_memory_entries actor_memory_entries_created_at_not_null NOT NULL created_at
-CONSTRAINT actor_memory_entries actor_memory_entries_field_not_null NOT NULL field
-CONSTRAINT actor_memory_entries actor_memory_entries_id_not_null NOT NULL id
-CONSTRAINT actor_memory_entries actor_memory_entries_pkey PRIMARY KEY (id)
-CONSTRAINT actor_memory_entries actor_memory_entries_source_practice_session_id_fkey FOREIGN KEY (source_practice_session_id) REFERENCES practice_sessions(id) ON DELETE SET NULL
-CONSTRAINT actor_memory_entries actor_memory_entries_updated_at_not_null NOT NULL updated_at
-CONSTRAINT actor_memory_entries actor_memory_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-CONSTRAINT actor_memory_entries actor_memory_entries_user_id_not_null NOT NULL user_id
-CONSTRAINT actor_memory_entries actor_memory_entries_value_not_null NOT NULL value
-CONSTRAINT actor_memory_entries actor_memory_entries_written_by_not_null NOT NULL written_by
-CONSTRAINT actor_memory_entries ck_actor_memory_demographics_actor_only CHECK (((field <> ALL (ARRAY['gender'::text, 'age'::text])) OR (written_by = 'actor'::text)))
-CONSTRAINT actor_memory_entries ck_actor_memory_entries_field CHECK ((field = ANY (ARRAY['gender'::text, 'age'::text, 'goal'::text, 'blockage'::text, 'speech_self'::text, 'speech_actual'::text])))
-CONSTRAINT actor_memory_entries ck_actor_memory_entries_written_by CHECK ((written_by = ANY (ARRAY['actor'::text, 'agent'::text])))
-CONSTRAINT actor_memory_entries ck_actor_memory_value_length CHECK ((char_length(value) <= 1000))
-CONSTRAINT actor_memory_entries ck_actor_memory_value_not_blank CHECK ((btrim(value) <> ''::text))
-CONSTRAINT actor_memory_entries uq_actor_memory_user_field UNIQUE (user_id, field)
 CONSTRAINT ad_events ad_events_ad_id_fkey FOREIGN KEY (ad_id) REFERENCES ads(id) ON DELETE CASCADE
 CONSTRAINT ad_events ad_events_ad_id_not_null NOT NULL ad_id
 CONSTRAINT ad_events ad_events_created_at_not_null NOT NULL created_at
@@ -1037,6 +979,7 @@ CONSTRAINT ad_slot_switches ad_slot_switches_slot_key_not_null NOT NULL slot_key
 CONSTRAINT ad_slot_switches ad_slot_switches_updated_at_not_null NOT NULL updated_at
 CONSTRAINT ads ads_audience_not_null NOT NULL audience
 CONSTRAINT ads ads_created_at_not_null NOT NULL created_at
+CONSTRAINT ads ads_excluded_user_ids_not_null NOT NULL excluded_user_ids
 CONSTRAINT ads ads_id_not_null NOT NULL id
 CONSTRAINT ads ads_kind_not_null NOT NULL kind
 CONSTRAINT ads ads_pkey PRIMARY KEY (id)
@@ -1055,7 +998,7 @@ CONSTRAINT ai_jobs ai_jobs_request_id_not_null NOT NULL request_id
 CONSTRAINT ai_jobs ai_jobs_status_not_null NOT NULL status
 CONSTRAINT ai_jobs ai_jobs_target_id_not_null NOT NULL target_id
 CONSTRAINT ai_jobs ai_jobs_updated_at_not_null NOT NULL updated_at
-CONSTRAINT ai_jobs ai_jobs_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT ai_jobs ai_jobs_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT ai_jobs ai_jobs_user_id_not_null NOT NULL user_id
 CONSTRAINT ai_jobs ck_ai_jobs_attempt_count CHECK ((attempt_count >= 0))
 CONSTRAINT ai_jobs ck_ai_jobs_kind CHECK ((kind = ANY (ARRAY['analyze'::text, 'memory_update'::text, 'challenge_report'::text, 'script_split'::text])))
@@ -1067,7 +1010,7 @@ CONSTRAINT analyses analyses_format_not_null NOT NULL format
 CONSTRAINT analyses analyses_id_not_null NOT NULL id
 CONSTRAINT analyses analyses_model_not_null NOT NULL model
 CONSTRAINT analyses analyses_pkey PRIMARY KEY (id)
-CONSTRAINT analyses analyses_practice_id_fkey FOREIGN KEY (practice_id) REFERENCES practices(id)
+CONSTRAINT analyses analyses_practice_id_fkey FOREIGN KEY (practice_id) REFERENCES practices(id) ON DELETE CASCADE
 CONSTRAINT analyses analyses_practice_id_not_null NOT NULL practice_id
 CONSTRAINT analyses analyses_record_not_null NOT NULL record
 CONSTRAINT analyses analyses_status_not_null NOT NULL status
@@ -1093,6 +1036,9 @@ CONSTRAINT anomalies anomalies_what_not_null NOT NULL what
 CONSTRAINT anomalies anomalies_why_odd_not_null NOT NULL why_odd
 CONSTRAINT anomalies ck_anomalies_intent_impact CHECK ((intent_impact = ANY (ARRAY['반전'::text, '약화'::text, '국소'::text])))
 CONSTRAINT anomalies ck_anomalies_severity CHECK ((severity = ANY (ARRAY['high'::text, 'mid'::text, 'low'::text])))
+CONSTRAINT app_min_versions app_min_versions_pkey PRIMARY KEY (platform)
+CONSTRAINT app_min_versions app_min_versions_platform_not_null NOT NULL platform
+CONSTRAINT app_min_versions app_min_versions_updated_at_not_null NOT NULL updated_at
 CONSTRAINT app_posters app_posters_active_not_null NOT NULL active
 CONSTRAINT app_posters app_posters_audience_not_null NOT NULL audience
 CONSTRAINT app_posters app_posters_created_at_not_null NOT NULL created_at
@@ -1213,11 +1159,12 @@ CONSTRAINT challenge_entries challenge_entries_mosaic_attempts_not_null NOT NULL
 CONSTRAINT challenge_entries challenge_entries_pkey PRIMARY KEY (id)
 CONSTRAINT challenge_entries challenge_entries_request_fingerprint_not_null NOT NULL request_fingerprint
 CONSTRAINT challenge_entries challenge_entries_request_id_not_null NOT NULL request_id
+CONSTRAINT challenge_entries challenge_entries_share_frame_keys_not_null NOT NULL share_frame_keys
 CONSTRAINT challenge_entries challenge_entries_status_not_null NOT NULL status
 CONSTRAINT challenge_entries challenge_entries_updated_at_not_null NOT NULL updated_at
-CONSTRAINT challenge_entries challenge_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT challenge_entries challenge_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT challenge_entries challenge_entries_user_id_not_null NOT NULL user_id
-CONSTRAINT challenge_entries challenge_entries_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id)
+CONSTRAINT challenge_entries challenge_entries_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
 CONSTRAINT challenge_entries challenge_entries_view_count_not_null NOT NULL view_count
 CONSTRAINT challenge_entries challenge_entries_visibility_not_null NOT NULL visibility
 CONSTRAINT challenge_entries ck_challenge_entries_caption CHECK ((char_length(caption) <= 300))
@@ -1241,7 +1188,7 @@ CONSTRAINT challenge_entries uq_challenge_entries_parent UNIQUE (id, challenge_i
 CONSTRAINT challenge_entries uq_challenge_entries_request UNIQUE (user_id, request_id)
 CONSTRAINT challenges challenges_duration_days_not_null NOT NULL duration_days
 CONSTRAINT challenges challenges_ends_at_not_null NOT NULL ends_at
-CONSTRAINT challenges challenges_host_user_id_fkey FOREIGN KEY (host_user_id) REFERENCES users(id)
+CONSTRAINT challenges challenges_host_user_id_fkey FOREIGN KEY (host_user_id) REFERENCES users(id) ON DELETE SET NULL
 CONSTRAINT challenges challenges_id_not_null NOT NULL id
 CONSTRAINT challenges challenges_line_not_null NOT NULL line
 CONSTRAINT challenges challenges_moderation_not_null NOT NULL moderation
@@ -1263,13 +1210,13 @@ CONSTRAINT challenges ck_challenges_team CHECK (((origin <> 'team'::text) OR (ho
 CONSTRAINT challenges ck_challenges_work_length CHECK (((char_length(work) >= 1) AND (char_length(work) <= 100)))
 CONSTRAINT challenges uq_challenges_featured UNIQUE (featured_on)
 CONSTRAINT challenges uq_challenges_request UNIQUE (host_user_id, request_id)
-CONSTRAINT coach_conversations ck_coach_conversations_close_reason CHECK ((close_reason = ANY (ARRAY['exhausted'::text, 'limit'::text, 'user_ended'::text, 'system_failure'::text])))
+CONSTRAINT coach_conversations ck_coach_conversations_close_reason CHECK ((close_reason = ANY (ARRAY['exhausted'::text, 'limit'::text, 'user_ended'::text, 'system_failure'::text, 'purpose_closed'::text, 'input_rejected'::text, 'unknown'::text])))
 CONSTRAINT coach_conversations ck_coach_conversations_state_revision CHECK ((state_revision >= 0))
 CONSTRAINT coach_conversations ck_coach_conversations_status CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text])))
 CONSTRAINT coach_conversations coach_conversations_created_at_not_null NOT NULL created_at
 CONSTRAINT coach_conversations coach_conversations_id_not_null NOT NULL id
 CONSTRAINT coach_conversations coach_conversations_pkey PRIMARY KEY (id)
-CONSTRAINT coach_conversations coach_conversations_practice_id_fkey FOREIGN KEY (practice_id) REFERENCES practices(id)
+CONSTRAINT coach_conversations coach_conversations_practice_id_fkey FOREIGN KEY (practice_id) REFERENCES practices(id) ON DELETE CASCADE
 CONSTRAINT coach_conversations coach_conversations_practice_id_not_null NOT NULL practice_id
 CONSTRAINT coach_conversations coach_conversations_start_request_id_not_null NOT NULL start_request_id
 CONSTRAINT coach_conversations coach_conversations_state_not_null NOT NULL state
@@ -1279,7 +1226,7 @@ CONSTRAINT coach_conversations coach_conversations_updated_at_not_null NOT NULL 
 CONSTRAINT coach_conversations uq_coach_conversations_practice UNIQUE (practice_id)
 CONSTRAINT coach_messages ck_coach_messages_role CHECK ((role = ANY (ARRAY['ai'::text, 'actor'::text])))
 CONSTRAINT coach_messages ck_coach_messages_turn_index CHECK ((turn_index >= 0))
-CONSTRAINT coach_messages coach_messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES coach_conversations(id)
+CONSTRAINT coach_messages coach_messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES coach_conversations(id) ON DELETE CASCADE
 CONSTRAINT coach_messages coach_messages_conversation_id_not_null NOT NULL conversation_id
 CONSTRAINT coach_messages coach_messages_created_at_not_null NOT NULL created_at
 CONSTRAINT coach_messages coach_messages_id_not_null NOT NULL id
@@ -1293,7 +1240,7 @@ CONSTRAINT coach_notes ck_coach_notes_format CHECK ((format = ANY (ARRAY['legacy
 CONSTRAINT coach_notes ck_coach_notes_kind CHECK ((kind = ANY (ARRAY['analysis'::text, 'expression'::text, 'action'::text, 'observation'::text, 'record_only'::text])))
 CONSTRAINT coach_notes ck_coach_notes_source_revision CHECK ((source_revision >= 0))
 CONSTRAINT coach_notes coach_notes_actor_words_not_null NOT NULL actor_words
-CONSTRAINT coach_notes coach_notes_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES coach_conversations(id)
+CONSTRAINT coach_notes coach_notes_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES coach_conversations(id) ON DELETE CASCADE
 CONSTRAINT coach_notes coach_notes_conversation_id_not_null NOT NULL conversation_id
 CONSTRAINT coach_notes coach_notes_corrections_not_null NOT NULL corrections
 CONSTRAINT coach_notes coach_notes_created_at_not_null NOT NULL created_at
@@ -1307,55 +1254,26 @@ CONSTRAINT coach_notes coach_notes_source_revision_not_null NOT NULL source_revi
 CONSTRAINT coach_notes coach_notes_summary_quotes_not_null NOT NULL summary_quotes
 CONSTRAINT coach_notes coach_notes_tags_not_null NOT NULL tags
 CONSTRAINT coach_notes uq_coach_notes_conversation UNIQUE (conversation_id)
-CONSTRAINT coach_sessions ck_coach_sessions_close_reason CHECK ((close_reason = ANY (ARRAY['gap_stated'::text, 'exhausted'::text, 'limit'::text, 'user_ended'::text, 'actor_finished'::text, 'turn_budget'::text, 'interrupted'::text, 'system_failure'::text])))
-CONSTRAINT coach_sessions ck_coach_sessions_coaching_state_object CHECK (((coaching_state_json IS NULL) OR (jsonb_typeof(coaching_state_json) = 'object'::text)))
-CONSTRAINT coach_sessions ck_coach_sessions_state_revision CHECK ((state_revision >= 0))
-CONSTRAINT coach_sessions ck_coach_sessions_status CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text])))
-CONSTRAINT coach_sessions coach_sessions_conversation_summary_not_null NOT NULL conversation_summary
-CONSTRAINT coach_sessions coach_sessions_created_at_not_null NOT NULL created_at
-CONSTRAINT coach_sessions coach_sessions_id_not_null NOT NULL id
-CONSTRAINT coach_sessions coach_sessions_pkey PRIMARY KEY (id)
-CONSTRAINT coach_sessions coach_sessions_practice_session_id_not_null NOT NULL practice_session_id
-CONSTRAINT coach_sessions coach_sessions_state_revision_not_null NOT NULL state_revision
-CONSTRAINT coach_sessions coach_sessions_status_not_null NOT NULL status
-CONSTRAINT coach_sessions coach_sessions_summary_id_fkey FOREIGN KEY (summary_id) REFERENCES summaries(id)
-CONSTRAINT coach_sessions coach_sessions_updated_at_not_null NOT NULL updated_at
-CONSTRAINT coach_sessions fk_coach_sessions_practice_session_id FOREIGN KEY (practice_session_id) REFERENCES practice_sessions(id) ON DELETE CASCADE
-CONSTRAINT coach_turns ck_coach_turns_role CHECK ((role = ANY (ARRAY['ai'::text, 'actor'::text])))
-CONSTRAINT coach_turns coach_turns_created_at_not_null NOT NULL created_at
-CONSTRAINT coach_turns coach_turns_id_not_null NOT NULL id
-CONSTRAINT coach_turns coach_turns_pkey PRIMARY KEY (id)
-CONSTRAINT coach_turns coach_turns_role_not_null NOT NULL role
-CONSTRAINT coach_turns coach_turns_session_id_fkey FOREIGN KEY (session_id) REFERENCES coach_sessions(id) ON DELETE CASCADE
-CONSTRAINT coach_turns coach_turns_session_id_not_null NOT NULL session_id
-CONSTRAINT coach_turns coach_turns_text_not_null NOT NULL text
-CONSTRAINT coach_turns coach_turns_turn_index_not_null NOT NULL turn_index
-CONSTRAINT coach_turns uq_coach_turns_session_index UNIQUE (session_id, turn_index)
-CONSTRAINT coaching_handoffs ck_coaching_handoffs_branch_kind CHECK ((branch_kind = ANY (ARRAY['analysis'::text, 'expression'::text, 'coaching'::text])))
-CONSTRAINT coaching_handoffs ck_coaching_handoffs_state_revision CHECK (((state_revision IS NULL) OR (state_revision >= 0)))
-CONSTRAINT coaching_handoffs coaching_handoffs_branch_kind_not_null NOT NULL branch_kind
-CONSTRAINT coaching_handoffs coaching_handoffs_coach_session_id_fkey FOREIGN KEY (coach_session_id) REFERENCES coach_sessions(id) ON DELETE CASCADE
-CONSTRAINT coaching_handoffs coaching_handoffs_coach_session_id_not_null NOT NULL coach_session_id
-CONSTRAINT coaching_handoffs coaching_handoffs_created_at_not_null NOT NULL created_at
-CONSTRAINT coaching_handoffs coaching_handoffs_handoff_json_not_null NOT NULL handoff_json
-CONSTRAINT coaching_handoffs coaching_handoffs_id_not_null NOT NULL id
-CONSTRAINT coaching_handoffs coaching_handoffs_pkey PRIMARY KEY (id)
-CONSTRAINT coaching_handoffs coaching_handoffs_practice_session_id_fkey FOREIGN KEY (practice_session_id) REFERENCES practice_sessions(id) ON DELETE CASCADE
-CONSTRAINT coaching_handoffs coaching_handoffs_practice_session_id_not_null NOT NULL practice_session_id
+CONSTRAINT coaching_rewards coaching_rewards_created_at_not_null NOT NULL created_at
+CONSTRAINT coaching_rewards coaching_rewards_pkey PRIMARY KEY (transaction_id)
+CONSTRAINT coaching_rewards coaching_rewards_request_id_not_null NOT NULL request_id
+CONSTRAINT coaching_rewards coaching_rewards_transaction_id_not_null NOT NULL transaction_id
+CONSTRAINT coaching_rewards coaching_rewards_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT coaching_rewards coaching_rewards_user_id_not_null NOT NULL user_id
 CONSTRAINT community_anonymous_aliases community_anonymous_aliases_created_at_not_null NOT NULL created_at
 CONSTRAINT community_anonymous_aliases community_anonymous_aliases_id_not_null NOT NULL id
 CONSTRAINT community_anonymous_aliases community_anonymous_aliases_ordinal_not_null NOT NULL ordinal
 CONSTRAINT community_anonymous_aliases community_anonymous_aliases_pkey PRIMARY KEY (id)
-CONSTRAINT community_anonymous_aliases community_anonymous_aliases_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id)
+CONSTRAINT community_anonymous_aliases community_anonymous_aliases_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT community_anonymous_aliases community_anonymous_aliases_post_id_not_null NOT NULL post_id
-CONSTRAINT community_anonymous_aliases community_anonymous_aliases_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT community_anonymous_aliases community_anonymous_aliases_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_anonymous_aliases community_anonymous_aliases_user_id_not_null NOT NULL user_id
 CONSTRAINT community_anonymous_aliases uq_community_alias_post_ordinal UNIQUE (post_id, ordinal)
 CONSTRAINT community_anonymous_aliases uq_community_alias_post_user UNIQUE (post_id, user_id)
 CONSTRAINT community_blocks ck_community_blocks_not_self CHECK ((blocker_id <> blocked_id))
-CONSTRAINT community_blocks community_blocks_blocked_id_fkey FOREIGN KEY (blocked_id) REFERENCES users(id)
+CONSTRAINT community_blocks community_blocks_blocked_id_fkey FOREIGN KEY (blocked_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_blocks community_blocks_blocked_id_not_null NOT NULL blocked_id
-CONSTRAINT community_blocks community_blocks_blocker_id_fkey FOREIGN KEY (blocker_id) REFERENCES users(id)
+CONSTRAINT community_blocks community_blocks_blocker_id_fkey FOREIGN KEY (blocker_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_blocks community_blocks_blocker_id_not_null NOT NULL blocker_id
 CONSTRAINT community_blocks community_blocks_created_at_not_null NOT NULL created_at
 CONSTRAINT community_blocks community_blocks_id_not_null NOT NULL id
@@ -1371,13 +1289,13 @@ CONSTRAINT community_categories community_categories_slug_not_null NOT NULL slug
 CONSTRAINT community_categories community_categories_sort_order_not_null NOT NULL sort_order
 CONSTRAINT community_comments ck_community_comments_status CHECK ((status = ANY (ARRAY['visible'::text, 'hidden'::text, 'deleted'::text])))
 CONSTRAINT community_comments community_comments_anonymous_not_null NOT NULL anonymous
-CONSTRAINT community_comments community_comments_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id)
+CONSTRAINT community_comments community_comments_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_comments community_comments_author_id_not_null NOT NULL author_id
 CONSTRAINT community_comments community_comments_body_not_null NOT NULL body
 CONSTRAINT community_comments community_comments_created_at_not_null NOT NULL created_at
 CONSTRAINT community_comments community_comments_id_not_null NOT NULL id
 CONSTRAINT community_comments community_comments_pkey PRIMARY KEY (id)
-CONSTRAINT community_comments community_comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id)
+CONSTRAINT community_comments community_comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT community_comments community_comments_post_id_not_null NOT NULL post_id
 CONSTRAINT community_comments community_comments_status_not_null NOT NULL status
 CONSTRAINT community_comments community_comments_updated_at_not_null NOT NULL updated_at
@@ -1390,21 +1308,21 @@ CONSTRAINT community_post_images community_post_images_mime_type_not_null NOT NU
 CONSTRAINT community_post_images community_post_images_object_key_key UNIQUE (object_key)
 CONSTRAINT community_post_images community_post_images_object_key_not_null NOT NULL object_key
 CONSTRAINT community_post_images community_post_images_pkey PRIMARY KEY (id)
-CONSTRAINT community_post_images community_post_images_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id)
+CONSTRAINT community_post_images community_post_images_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT community_post_images community_post_images_size_bytes_not_null NOT NULL size_bytes
-CONSTRAINT community_post_images community_post_images_uploader_id_fkey FOREIGN KEY (uploader_id) REFERENCES users(id)
+CONSTRAINT community_post_images community_post_images_uploader_id_fkey FOREIGN KEY (uploader_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_post_images community_post_images_uploader_id_not_null NOT NULL uploader_id
 CONSTRAINT community_post_likes community_post_likes_created_at_not_null NOT NULL created_at
 CONSTRAINT community_post_likes community_post_likes_id_not_null NOT NULL id
 CONSTRAINT community_post_likes community_post_likes_pkey PRIMARY KEY (id)
-CONSTRAINT community_post_likes community_post_likes_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id)
+CONSTRAINT community_post_likes community_post_likes_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT community_post_likes community_post_likes_post_id_not_null NOT NULL post_id
-CONSTRAINT community_post_likes community_post_likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT community_post_likes community_post_likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_post_likes community_post_likes_user_id_not_null NOT NULL user_id
 CONSTRAINT community_post_likes uq_community_post_likes UNIQUE (post_id, user_id)
 CONSTRAINT community_posts ck_community_posts_status CHECK ((status = ANY (ARRAY['visible'::text, 'hidden'::text, 'deleted'::text])))
 CONSTRAINT community_posts community_posts_anonymous_not_null NOT NULL anonymous
-CONSTRAINT community_posts community_posts_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id)
+CONSTRAINT community_posts community_posts_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_posts community_posts_author_id_not_null NOT NULL author_id
 CONSTRAINT community_posts community_posts_body_not_null NOT NULL body
 CONSTRAINT community_posts community_posts_category_id_fkey FOREIGN KEY (category_id) REFERENCES community_categories(id)
@@ -1420,18 +1338,18 @@ CONSTRAINT community_posts community_posts_updated_at_not_null NOT NULL updated_
 CONSTRAINT community_posts community_posts_view_count_not_null NOT NULL view_count
 CONSTRAINT community_reports ck_community_reports_reason CHECK ((reason = ANY (ARRAY['spam'::text, 'abuse'::text, 'sexual'::text, 'privacy'::text, 'other'::text, 'copyright'::text, 'inappropriate'::text, 'duplicate'::text])))
 CONSTRAINT community_reports ck_community_reports_status CHECK ((status = ANY (ARRAY['pending'::text, 'actioned'::text, 'dismissed'::text])))
-CONSTRAINT community_reports ck_community_reports_target_type CHECK ((target_type = ANY (ARRAY['post'::text, 'comment'::text])))
+CONSTRAINT community_reports ck_community_reports_target_type CHECK ((target_type = ANY (ARRAY['post'::text, 'comment'::text, 'conversation'::text])))
 CONSTRAINT community_reports community_reports_created_at_not_null NOT NULL created_at
 CONSTRAINT community_reports community_reports_id_not_null NOT NULL id
 CONSTRAINT community_reports community_reports_pkey PRIMARY KEY (id)
 CONSTRAINT community_reports community_reports_reason_not_null NOT NULL reason
-CONSTRAINT community_reports community_reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES users(id)
+CONSTRAINT community_reports community_reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_reports community_reports_reporter_id_not_null NOT NULL reporter_id
 CONSTRAINT community_reports community_reports_status_not_null NOT NULL status
 CONSTRAINT community_reports community_reports_target_id_not_null NOT NULL target_id
 CONSTRAINT community_reports community_reports_target_type_not_null NOT NULL target_type
 CONSTRAINT community_reports uq_community_reports_reporter_target UNIQUE (reporter_id, target_type, target_id)
-CONSTRAINT consent_documents ck_consent_documents_type CHECK ((type = ANY (ARRAY['terms'::text, 'privacy'::text, 'ai_analysis'::text, 'retention'::text, 'cloud_voice'::text, 'script_split'::text, 'marketing_email'::text, 'marketing_push'::text])))
+CONSTRAINT consent_documents ck_consent_documents_type CHECK ((type = ANY (ARRAY['terms'::text, 'privacy'::text, 'ai_analysis'::text, 'retention'::text, 'data_sharing'::text, 'cloud_voice'::text, 'script_split'::text, 'marketing_email'::text, 'marketing_push'::text])))
 CONSTRAINT consent_documents consent_documents_body_not_null NOT NULL body
 CONSTRAINT consent_documents consent_documents_id_not_null NOT NULL id
 CONSTRAINT consent_documents consent_documents_locale_not_null NOT NULL locale
@@ -1448,44 +1366,66 @@ CONSTRAINT deleted_practice_videos deleted_practice_videos_user_id_fkey FOREIGN 
 CONSTRAINT deleted_practice_videos deleted_practice_videos_user_id_not_null NOT NULL user_id
 CONSTRAINT deleted_practice_videos deleted_practice_videos_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
 CONSTRAINT deleted_practice_videos deleted_practice_videos_video_id_not_null NOT NULL video_id
+CONSTRAINT direct_conversations ck_direct_conversations_not_self CHECK ((starter_user_id <> recipient_user_id))
+CONSTRAINT direct_conversations direct_conversations_created_at_not_null NOT NULL created_at
+CONSTRAINT direct_conversations direct_conversations_id_not_null NOT NULL id
+CONSTRAINT direct_conversations direct_conversations_origin_post_id_fkey FOREIGN KEY (origin_post_id) REFERENCES community_posts(id) ON DELETE SET NULL
+CONSTRAINT direct_conversations direct_conversations_pkey PRIMARY KEY (id)
+CONSTRAINT direct_conversations direct_conversations_recipient_user_id_fkey FOREIGN KEY (recipient_user_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT direct_conversations direct_conversations_recipient_user_id_not_null NOT NULL recipient_user_id
+CONSTRAINT direct_conversations direct_conversations_starter_user_id_fkey FOREIGN KEY (starter_user_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT direct_conversations direct_conversations_starter_user_id_not_null NOT NULL starter_user_id
+CONSTRAINT direct_conversations uq_direct_conversations_pair UNIQUE (starter_user_id, recipient_user_id)
+CONSTRAINT direct_messages ck_direct_messages_body_length CHECK (((char_length(body) >= 1) AND (char_length(body) <= 1000)))
+CONSTRAINT direct_messages direct_messages_body_not_null NOT NULL body
+CONSTRAINT direct_messages direct_messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES direct_conversations(id) ON DELETE CASCADE
+CONSTRAINT direct_messages direct_messages_conversation_id_not_null NOT NULL conversation_id
+CONSTRAINT direct_messages direct_messages_created_at_not_null NOT NULL created_at
+CONSTRAINT direct_messages direct_messages_id_not_null NOT NULL id
+CONSTRAINT direct_messages direct_messages_pkey PRIMARY KEY (id)
+CONSTRAINT direct_messages direct_messages_request_fingerprint_not_null NOT NULL request_fingerprint
+CONSTRAINT direct_messages direct_messages_request_id_not_null NOT NULL request_id
+CONSTRAINT direct_messages direct_messages_sender_user_id_fkey FOREIGN KEY (sender_user_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT direct_messages direct_messages_sender_user_id_not_null NOT NULL sender_user_id
+CONSTRAINT direct_messages uq_direct_messages_sender_request UNIQUE (sender_user_id, request_id)
 CONSTRAINT entry_ai_reports ck_entry_ai_reports_attempts CHECK (((attempt_count >= 0) AND (attempt_count <= 3)))
 CONSTRAINT entry_ai_reports ck_entry_ai_reports_purged CHECK (((purged_at IS NULL) OR (result IS NULL)))
 CONSTRAINT entry_ai_reports ck_entry_ai_reports_ready CHECK (((status <> 'ready'::text) OR (purged_at IS NOT NULL) OR (result IS NOT NULL)))
 CONSTRAINT entry_ai_reports ck_entry_ai_reports_status CHECK ((status = ANY (ARRAY['pending'::text, 'ready'::text, 'failed'::text])))
 CONSTRAINT entry_ai_reports entry_ai_reports_attempt_count_not_null NOT NULL attempt_count
-CONSTRAINT entry_ai_reports entry_ai_reports_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id)
+CONSTRAINT entry_ai_reports entry_ai_reports_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id) ON DELETE CASCADE
 CONSTRAINT entry_ai_reports entry_ai_reports_entry_id_not_null NOT NULL entry_id
 CONSTRAINT entry_ai_reports entry_ai_reports_format_version_not_null NOT NULL format_version
 CONSTRAINT entry_ai_reports entry_ai_reports_id_not_null NOT NULL id
-CONSTRAINT entry_ai_reports entry_ai_reports_job_id_fkey FOREIGN KEY (job_id) REFERENCES ai_jobs(id)
+CONSTRAINT entry_ai_reports entry_ai_reports_job_id_fkey FOREIGN KEY (job_id) REFERENCES ai_jobs(id) ON DELETE CASCADE
 CONSTRAINT entry_ai_reports entry_ai_reports_job_id_not_null NOT NULL job_id
 CONSTRAINT entry_ai_reports entry_ai_reports_pkey PRIMARY KEY (id)
 CONSTRAINT entry_ai_reports entry_ai_reports_requested_at_not_null NOT NULL requested_at
 CONSTRAINT entry_ai_reports entry_ai_reports_status_not_null NOT NULL status
-CONSTRAINT entry_ai_reports entry_ai_reports_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT entry_ai_reports entry_ai_reports_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT entry_ai_reports entry_ai_reports_user_id_not_null NOT NULL user_id
 CONSTRAINT entry_ai_reports uq_entry_ai_reports_entry UNIQUE (entry_id)
 CONSTRAINT entry_comments ck_entry_comments_body CHECK (((char_length(body) >= 1) AND (char_length(body) <= 500)))
 CONSTRAINT entry_comments ck_entry_comments_deleted CHECK (((deleted_at IS NULL) = (body IS NOT NULL)))
 CONSTRAINT entry_comments ck_entry_comments_status CHECK ((status = ANY (ARRAY['visible'::text, 'hidden'::text])))
 CONSTRAINT entry_comments entry_comments_created_at_not_null NOT NULL created_at
-CONSTRAINT entry_comments entry_comments_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id)
+CONSTRAINT entry_comments entry_comments_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id) ON DELETE CASCADE
 CONSTRAINT entry_comments entry_comments_entry_id_not_null NOT NULL entry_id
 CONSTRAINT entry_comments entry_comments_id_not_null NOT NULL id
 CONSTRAINT entry_comments entry_comments_pkey PRIMARY KEY (id)
 CONSTRAINT entry_comments entry_comments_request_fingerprint_not_null NOT NULL request_fingerprint
 CONSTRAINT entry_comments entry_comments_request_id_not_null NOT NULL request_id
 CONSTRAINT entry_comments entry_comments_status_not_null NOT NULL status
-CONSTRAINT entry_comments entry_comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT entry_comments entry_comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT entry_comments entry_comments_user_id_not_null NOT NULL user_id
 CONSTRAINT entry_comments uq_entry_comments_parent UNIQUE (id, entry_id)
 CONSTRAINT entry_comments uq_entry_comments_request UNIQUE (user_id, request_id)
 CONSTRAINT entry_likes entry_likes_created_at_not_null NOT NULL created_at
-CONSTRAINT entry_likes entry_likes_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id)
+CONSTRAINT entry_likes entry_likes_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id) ON DELETE CASCADE
 CONSTRAINT entry_likes entry_likes_entry_id_not_null NOT NULL entry_id
 CONSTRAINT entry_likes entry_likes_id_not_null NOT NULL id
 CONSTRAINT entry_likes entry_likes_pkey PRIMARY KEY (id)
-CONSTRAINT entry_likes entry_likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT entry_likes entry_likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT entry_likes entry_likes_user_id_not_null NOT NULL user_id
 CONSTRAINT entry_likes uq_entry_likes_actor UNIQUE (entry_id, user_id)
 CONSTRAINT entry_ranking_snapshots ck_entry_ranking_snapshots_basis CHECK ((basis = ANY (ARRAY['live'::text, 'pending'::text, 'final'::text])))
@@ -1498,7 +1438,7 @@ CONSTRAINT entry_ranking_snapshots entry_ranking_snapshots_entry_ids_not_null NO
 CONSTRAINT entry_ranking_snapshots entry_ranking_snapshots_id_not_null NOT NULL id
 CONSTRAINT entry_ranking_snapshots entry_ranking_snapshots_pkey PRIMARY KEY (id)
 CONSTRAINT entry_ranking_snapshots entry_ranking_snapshots_ranks_not_null NOT NULL ranks
-CONSTRAINT entry_ranking_snapshots entry_ranking_snapshots_viewer_id_fkey FOREIGN KEY (viewer_id) REFERENCES users(id)
+CONSTRAINT entry_ranking_snapshots entry_ranking_snapshots_viewer_id_fkey FOREIGN KEY (viewer_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT entry_ranking_snapshots entry_ranking_snapshots_viewer_id_not_null NOT NULL viewer_id
 CONSTRAINT entry_reports ck_entry_reports_note CHECK ((char_length(note) <= 200))
 CONSTRAINT entry_reports ck_entry_reports_reason CHECK ((reason = ANY (ARRAY['copyright'::text, 'inappropriate'::text, 'spam'::text, 'duplicate'::text, 'other'::text])))
@@ -1513,7 +1453,7 @@ CONSTRAINT entry_reports entry_reports_created_at_not_null NOT NULL created_at
 CONSTRAINT entry_reports entry_reports_id_not_null NOT NULL id
 CONSTRAINT entry_reports entry_reports_pkey PRIMARY KEY (id)
 CONSTRAINT entry_reports entry_reports_reason_not_null NOT NULL reason
-CONSTRAINT entry_reports entry_reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES users(id)
+CONSTRAINT entry_reports entry_reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT entry_reports entry_reports_request_fingerprint_not_null NOT NULL request_fingerprint
 CONSTRAINT entry_reports entry_reports_request_id_not_null NOT NULL request_id
 CONSTRAINT entry_reports entry_reports_source_not_null NOT NULL source
@@ -1524,25 +1464,20 @@ CONSTRAINT entry_reports entry_reports_target_version_not_null NOT NULL target_v
 CONSTRAINT entry_reports uq_entry_reports_request UNIQUE (reporter_id, request_id)
 CONSTRAINT entry_reports uq_entry_reports_target UNIQUE (target_type, target_id, reporter_id)
 CONSTRAINT entry_saves entry_saves_created_at_not_null NOT NULL created_at
-CONSTRAINT entry_saves entry_saves_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id)
+CONSTRAINT entry_saves entry_saves_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id) ON DELETE CASCADE
 CONSTRAINT entry_saves entry_saves_entry_id_not_null NOT NULL entry_id
 CONSTRAINT entry_saves entry_saves_id_not_null NOT NULL id
 CONSTRAINT entry_saves entry_saves_pkey PRIMARY KEY (id)
-CONSTRAINT entry_saves entry_saves_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT entry_saves entry_saves_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT entry_saves entry_saves_user_id_not_null NOT NULL user_id
 CONSTRAINT entry_saves uq_entry_saves_actor UNIQUE (entry_id, user_id)
 CONSTRAINT entry_view_events entry_view_events_created_at_not_null NOT NULL created_at
-CONSTRAINT entry_view_events entry_view_events_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id)
+CONSTRAINT entry_view_events entry_view_events_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES challenge_entries(id) ON DELETE CASCADE
 CONSTRAINT entry_view_events entry_view_events_entry_id_not_null NOT NULL entry_id
 CONSTRAINT entry_view_events entry_view_events_event_id_not_null NOT NULL event_id
 CONSTRAINT entry_view_events entry_view_events_pkey PRIMARY KEY (event_id)
-CONSTRAINT entry_view_events entry_view_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT entry_view_events entry_view_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT entry_view_events entry_view_events_user_id_not_null NOT NULL user_id
-CONSTRAINT evening_reminder_sends evening_reminder_sends_day_not_null NOT NULL day
-CONSTRAINT evening_reminder_sends evening_reminder_sends_pkey PRIMARY KEY (user_id, day)
-CONSTRAINT evening_reminder_sends evening_reminder_sends_sent_at_not_null NOT NULL sent_at
-CONSTRAINT evening_reminder_sends evening_reminder_sends_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-CONSTRAINT evening_reminder_sends evening_reminder_sends_user_id_not_null NOT NULL user_id
 CONSTRAINT external_operations ck_external_operations_kind CHECK ((kind = ANY (ARRAY['analyze'::text, 'coach_start'::text, 'coach_reply'::text, 'report'::text, 'memory_update'::text])))
 CONSTRAINT external_operations ck_external_operations_last_failure_classification CHECK ((last_failure_classification = ANY (ARRAY['expected'::text, 'external'::text, 'unexpected'::text])))
 CONSTRAINT external_operations ck_external_operations_status CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'succeeded'::text, 'failed'::text])))
@@ -1553,11 +1488,10 @@ CONSTRAINT external_operations external_operations_kind_not_null NOT NULL kind
 CONSTRAINT external_operations external_operations_pkey PRIMARY KEY (id)
 CONSTRAINT external_operations external_operations_request_fingerprint_not_null NOT NULL request_fingerprint
 CONSTRAINT external_operations external_operations_request_id_not_null NOT NULL request_id
-CONSTRAINT external_operations external_operations_session_id_fkey FOREIGN KEY (session_id) REFERENCES practice_sessions(id)
 CONSTRAINT external_operations external_operations_session_id_not_null NOT NULL session_id
 CONSTRAINT external_operations external_operations_status_not_null NOT NULL status
 CONSTRAINT external_operations external_operations_updated_at_not_null NOT NULL updated_at
-CONSTRAINT external_operations external_operations_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT external_operations external_operations_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT external_operations external_operations_user_id_not_null NOT NULL user_id
 CONSTRAINT external_operations uq_external_operations_user_request UNIQUE (user_id, request_id)
 CONSTRAINT guest_transfer_codes guest_transfer_codes_code_hash_not_null NOT NULL code_hash
@@ -1567,21 +1501,28 @@ CONSTRAINT guest_transfer_codes guest_transfer_codes_id_not_null NOT NULL id
 CONSTRAINT guest_transfer_codes guest_transfer_codes_pkey PRIMARY KEY (id)
 CONSTRAINT guest_transfer_codes guest_transfer_codes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT guest_transfer_codes guest_transfer_codes_user_id_not_null NOT NULL user_id
-CONSTRAINT handoff_confirmations handoff_confirmations_coaching_handoff_id_fkey FOREIGN KEY (coaching_handoff_id) REFERENCES coaching_handoffs(id) ON DELETE CASCADE
-CONSTRAINT handoff_confirmations handoff_confirmations_coaching_handoff_id_not_null NOT NULL coaching_handoff_id
-CONSTRAINT handoff_confirmations handoff_confirmations_confirmed_not_null NOT NULL confirmed
-CONSTRAINT handoff_confirmations handoff_confirmations_created_at_not_null NOT NULL created_at
-CONSTRAINT handoff_confirmations handoff_confirmations_pkey PRIMARY KEY (coaching_handoff_id)
-CONSTRAINT handoff_confirmations handoff_confirmations_updated_at_not_null NOT NULL updated_at
+CONSTRAINT invite_codes invite_codes_code_not_null NOT NULL code
+CONSTRAINT invite_codes invite_codes_created_at_not_null NOT NULL created_at
+CONSTRAINT invite_codes invite_codes_pkey PRIMARY KEY (user_id)
+CONSTRAINT invite_codes invite_codes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT invite_codes invite_codes_user_id_not_null NOT NULL user_id
+CONSTRAINT invite_codes uq_invite_codes_code UNIQUE (code)
+CONSTRAINT invite_redemptions invite_redemptions_code_not_null NOT NULL code
+CONSTRAINT invite_redemptions invite_redemptions_created_at_not_null NOT NULL created_at
+CONSTRAINT invite_redemptions invite_redemptions_invitee_id_fkey FOREIGN KEY (invitee_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT invite_redemptions invite_redemptions_invitee_id_not_null NOT NULL invitee_id
+CONSTRAINT invite_redemptions invite_redemptions_inviter_id_fkey FOREIGN KEY (inviter_id) REFERENCES users(id) ON DELETE SET NULL
+CONSTRAINT invite_redemptions invite_redemptions_inviter_rewarded_not_null NOT NULL inviter_rewarded
+CONSTRAINT invite_redemptions invite_redemptions_pkey PRIMARY KEY (invitee_id)
 CONSTRAINT line_memorization ck_line_memorization_status CHECK ((status = ANY (ARRAY['memorized'::text, 'not_yet'::text])))
 CONSTRAINT line_memorization line_memorization_created_at_not_null NOT NULL created_at
 CONSTRAINT line_memorization line_memorization_id_not_null NOT NULL id
-CONSTRAINT line_memorization line_memorization_line_id_fkey FOREIGN KEY (line_id) REFERENCES script_lines(id)
+CONSTRAINT line_memorization line_memorization_line_id_fkey FOREIGN KEY (line_id) REFERENCES script_lines(id) ON DELETE CASCADE
 CONSTRAINT line_memorization line_memorization_line_id_not_null NOT NULL line_id
 CONSTRAINT line_memorization line_memorization_pkey PRIMARY KEY (id)
 CONSTRAINT line_memorization line_memorization_status_not_null NOT NULL status
 CONSTRAINT line_memorization line_memorization_updated_at_not_null NOT NULL updated_at
-CONSTRAINT line_memorization line_memorization_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT line_memorization line_memorization_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT line_memorization line_memorization_user_id_not_null NOT NULL user_id
 CONSTRAINT line_memorization uq_line_memorization_user_line UNIQUE (user_id, line_id)
 CONSTRAINT note_ratings ck_note_ratings_comment_length CHECK (((char_length(comment) >= 1) AND (char_length(comment) <= 100)))
@@ -1589,15 +1530,15 @@ CONSTRAINT note_ratings ck_note_ratings_comment_not_blank CHECK ((btrim(comment)
 CONSTRAINT note_ratings ck_note_ratings_rating CHECK ((rating = ANY (ARRAY['helpful'::text, 'not_helpful'::text])))
 CONSTRAINT note_ratings note_ratings_created_at_not_null NOT NULL created_at
 CONSTRAINT note_ratings note_ratings_id_not_null NOT NULL id
-CONSTRAINT note_ratings note_ratings_note_id_fkey FOREIGN KEY (note_id) REFERENCES coach_notes(id)
+CONSTRAINT note_ratings note_ratings_note_id_fkey FOREIGN KEY (note_id) REFERENCES coach_notes(id) ON DELETE CASCADE
 CONSTRAINT note_ratings note_ratings_note_id_not_null NOT NULL note_id
 CONSTRAINT note_ratings note_ratings_pkey PRIMARY KEY (id)
-CONSTRAINT note_ratings note_ratings_practice_id_fkey FOREIGN KEY (practice_id) REFERENCES practices(id)
+CONSTRAINT note_ratings note_ratings_practice_id_fkey FOREIGN KEY (practice_id) REFERENCES practices(id) ON DELETE CASCADE
 CONSTRAINT note_ratings note_ratings_practice_id_not_null NOT NULL practice_id
 CONSTRAINT note_ratings note_ratings_rating_not_null NOT NULL rating
 CONSTRAINT note_ratings note_ratings_request_id_not_null NOT NULL request_id
 CONSTRAINT note_ratings note_ratings_updated_at_not_null NOT NULL updated_at
-CONSTRAINT note_ratings note_ratings_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT note_ratings note_ratings_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT note_ratings note_ratings_user_id_not_null NOT NULL user_id
 CONSTRAINT note_ratings uq_note_ratings_note_user UNIQUE (note_id, user_id)
 CONSTRAINT notification_pushes ck_notification_pushes_stage CHECK ((stage = ANY (ARRAY['first'::text, 'summary'::text])))
@@ -1606,7 +1547,7 @@ CONSTRAINT notification_pushes notification_pushes_group_key_not_null NOT NULL g
 CONSTRAINT notification_pushes notification_pushes_id_not_null NOT NULL id
 CONSTRAINT notification_pushes notification_pushes_pkey PRIMARY KEY (id)
 CONSTRAINT notification_pushes notification_pushes_stage_not_null NOT NULL stage
-CONSTRAINT notification_pushes notification_pushes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT notification_pushes notification_pushes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notification_pushes notification_pushes_user_id_not_null NOT NULL user_id
 CONSTRAINT notification_pushes uq_notification_pushes_stage UNIQUE (group_key, stage)
 CONSTRAINT notifications ck_notifications_actor CHECK (((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text])) OR (actor_user_id IS NULL)))
@@ -1615,9 +1556,9 @@ CONSTRAINT notifications ck_notifications_entry CHECK (((kind = 'challenge_ended
 CONSTRAINT notifications ck_notifications_kind CHECK ((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text, 'challenge_ended'::text, 'entry_ai_report_ready'::text])))
 CONSTRAINT notifications ck_notifications_pending CHECK (((push_status <> 'pending'::text) OR (push_after IS NOT NULL)))
 CONSTRAINT notifications ck_notifications_push_status CHECK ((push_status = ANY (ARRAY['pending'::text, 'attempted'::text, 'skipped'::text])))
-CONSTRAINT notifications fk_notifications_comment FOREIGN KEY (comment_id, entry_id) REFERENCES entry_comments(id, entry_id)
-CONSTRAINT notifications fk_notifications_entry FOREIGN KEY (entry_id, challenge_id) REFERENCES challenge_entries(id, challenge_id)
-CONSTRAINT notifications notifications_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id)
+CONSTRAINT notifications fk_notifications_comment FOREIGN KEY (comment_id, entry_id) REFERENCES entry_comments(id, entry_id) ON DELETE CASCADE
+CONSTRAINT notifications fk_notifications_entry FOREIGN KEY (entry_id, challenge_id) REFERENCES challenge_entries(id, challenge_id) ON DELETE CASCADE
+CONSTRAINT notifications notifications_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_challenge_id_fkey FOREIGN KEY (challenge_id) REFERENCES challenges(id)
 CONSTRAINT notifications notifications_challenge_id_not_null NOT NULL challenge_id
 CONSTRAINT notifications notifications_created_at_not_null NOT NULL created_at
@@ -1628,7 +1569,7 @@ CONSTRAINT notifications notifications_id_not_null NOT NULL id
 CONSTRAINT notifications notifications_kind_not_null NOT NULL kind
 CONSTRAINT notifications notifications_pkey PRIMARY KEY (id)
 CONSTRAINT notifications notifications_push_status_not_null NOT NULL push_status
-CONSTRAINT notifications notifications_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT notifications notifications_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_user_id_not_null NOT NULL user_id
 CONSTRAINT notifications uq_notifications_event UNIQUE (user_id, event_key)
 CONSTRAINT portfolio_credits ck_portfolio_credits_kind CHECK ((kind = ANY (ARRAY['film'::text, 'drama'::text, 'play'::text, 'musical'::text, 'ad'::text, 'other'::text])))
@@ -1675,12 +1616,12 @@ CONSTRAINT practice_feedback ck_practice_feedback_trigger CHECK ((trigger = ANY 
 CONSTRAINT practice_feedback practice_feedback_created_at_not_null NOT NULL created_at
 CONSTRAINT practice_feedback practice_feedback_id_not_null NOT NULL id
 CONSTRAINT practice_feedback practice_feedback_pkey PRIMARY KEY (id)
-CONSTRAINT practice_feedback practice_feedback_practice_id_fkey FOREIGN KEY (practice_id) REFERENCES practices(id)
+CONSTRAINT practice_feedback practice_feedback_practice_id_fkey FOREIGN KEY (practice_id) REFERENCES practices(id) ON DELETE CASCADE
 CONSTRAINT practice_feedback practice_feedback_screen_not_null NOT NULL screen
 CONSTRAINT practice_feedback practice_feedback_sheet_seq_not_null NOT NULL sheet_seq
 CONSTRAINT practice_feedback practice_feedback_trigger_not_null NOT NULL trigger
 CONSTRAINT practice_feedback practice_feedback_updated_at_not_null NOT NULL updated_at
-CONSTRAINT practice_feedback practice_feedback_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT practice_feedback practice_feedback_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT practice_feedback practice_feedback_user_id_not_null NOT NULL user_id
 CONSTRAINT practice_feedback uq_practice_feedback_user_request UNIQUE (user_id, request_id)
 CONSTRAINT practice_migration_entries practice_migration_entries_batch_id_not_null NOT NULL batch_id
@@ -1701,40 +1642,11 @@ CONSTRAINT practice_reminder_sends practice_reminder_sends_slot_not_null NOT NUL
 CONSTRAINT practice_reminder_sends practice_reminder_sends_template_id_not_null NOT NULL template_id
 CONSTRAINT practice_reminder_sends practice_reminder_sends_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT practice_reminder_sends practice_reminder_sends_user_id_not_null NOT NULL user_id
-CONSTRAINT practice_reports ck_practice_reports_report_type CHECK ((report_type = ANY (ARRAY['analysis'::text, 'expression'::text, 'practice_note'::text])))
-CONSTRAINT practice_reports practice_reports_created_at_not_null NOT NULL created_at
-CONSTRAINT practice_reports practice_reports_id_not_null NOT NULL id
-CONSTRAINT practice_reports practice_reports_pkey PRIMARY KEY (id)
-CONSTRAINT practice_reports practice_reports_practice_session_id_fkey FOREIGN KEY (practice_session_id) REFERENCES practice_sessions(id) ON DELETE CASCADE
-CONSTRAINT practice_reports practice_reports_practice_session_id_not_null NOT NULL practice_session_id
-CONSTRAINT practice_reports practice_reports_report_json_not_null NOT NULL report_json
-CONSTRAINT practice_reports practice_reports_report_type_not_null NOT NULL report_type
-CONSTRAINT practice_reports practice_reports_source_handoff_id_fkey FOREIGN KEY (source_handoff_id) REFERENCES coaching_handoffs(id) ON DELETE RESTRICT
-CONSTRAINT practice_reports practice_reports_source_handoff_id_not_null NOT NULL source_handoff_id
-CONSTRAINT practice_reports uq_practice_reports_source_handoff UNIQUE (source_handoff_id)
-CONSTRAINT practice_sessions ck_practice_sessions_blockage_branch CHECK ((((blockage_kind = '분석'::text) AND (sub_branch = ANY (ARRAY['캐릭터 분석'::text, '대사 분석'::text, '그 외'::text]))) OR ((blockage_kind = '표현'::text) AND (sub_branch = ANY (ARRAY['감정'::text, '움직임'::text, '화술'::text, '표정'::text, '그 외'::text]))) OR ((blockage_kind = '그 외'::text) AND (sub_branch = '그 외'::text))))
-CONSTRAINT practice_sessions ck_practice_sessions_experience_version CHECK ((experience_version = ANY (ARRAY['legacy'::text, 'three_layers_v1'::text])))
-CONSTRAINT practice_sessions ck_practice_sessions_status CHECK ((status = ANY (ARRAY['analyzing'::text, 'analyzed'::text, 'failed'::text])))
-CONSTRAINT practice_sessions practice_sessions_blockage_kind_not_null NOT NULL blockage_kind
-CONSTRAINT practice_sessions practice_sessions_character_context_not_null NOT NULL character_context
-CONSTRAINT practice_sessions practice_sessions_continued_from_fkey FOREIGN KEY (continued_from) REFERENCES practice_sessions(id) ON DELETE SET NULL
-CONSTRAINT practice_sessions practice_sessions_created_at_not_null NOT NULL created_at
-CONSTRAINT practice_sessions practice_sessions_experience_version_not_null NOT NULL experience_version
-CONSTRAINT practice_sessions practice_sessions_goal_not_null NOT NULL goal
-CONSTRAINT practice_sessions practice_sessions_id_not_null NOT NULL id
-CONSTRAINT practice_sessions practice_sessions_pkey PRIMARY KEY (id)
-CONSTRAINT practice_sessions practice_sessions_situation_not_null NOT NULL situation
-CONSTRAINT practice_sessions practice_sessions_status_not_null NOT NULL status
-CONSTRAINT practice_sessions practice_sessions_sub_branch_not_null NOT NULL sub_branch
-CONSTRAINT practice_sessions practice_sessions_updated_at_not_null NOT NULL updated_at
-CONSTRAINT practice_sessions practice_sessions_upload_intent_id_fkey FOREIGN KEY (upload_intent_id) REFERENCES upload_intents(id)
-CONSTRAINT practice_sessions practice_sessions_upload_intent_id_not_null NOT NULL upload_intent_id
-CONSTRAINT practice_sessions practice_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
-CONSTRAINT practice_sessions practice_sessions_user_id_not_null NOT NULL user_id
 CONSTRAINT practices ck_practices_blockage_branch CHECK ((((blockage_kind = '분석'::text) AND (sub_branch = ANY (ARRAY['캐릭터 분석'::text, '대사 분석'::text, '그 외'::text]))) OR ((blockage_kind = '표현'::text) AND (sub_branch = ANY (ARRAY['감정'::text, '움직임'::text, '화술'::text, '표정'::text, '그 외'::text]))) OR ((blockage_kind = '그 외'::text) AND (sub_branch = '그 외'::text))))
 CONSTRAINT practices ck_practices_close_reason CHECK ((close_reason = ANY (ARRAY['analysis_failed'::text, 'cancelled'::text, 'conversation_closed'::text])))
 CONSTRAINT practices ck_practices_experience_version CHECK ((experience_version = ANY (ARRAY['legacy'::text, 'three_layers_v1'::text])))
 CONSTRAINT practices ck_practices_ordinal CHECK ((ordinal >= 1))
+CONSTRAINT practices ck_practices_previous_conversations CHECK (((previous_conversations IS NULL) OR (jsonb_typeof(previous_conversations) = 'array'::text)))
 CONSTRAINT practices ck_practices_session_purpose CHECK ((session_purpose = ANY (ARRAY['evaluate'::text, 'stuck'::text, 'character'::text, 'concern'::text, 'reading'::text])))
 CONSTRAINT practices ck_practices_stage CHECK ((stage = ANY (ARRAY['analyzing'::text, 'conversing'::text, 'closed'::text])))
 CONSTRAINT practices practices_blockage_kind_not_null NOT NULL blockage_kind
@@ -1748,16 +1660,16 @@ CONSTRAINT practices practices_id_not_null NOT NULL id
 CONSTRAINT practices practices_ordinal_not_null NOT NULL ordinal
 CONSTRAINT practices practices_pkey PRIMARY KEY (id)
 CONSTRAINT practices practices_reading_session_id_fkey FOREIGN KEY (reading_session_id) REFERENCES reading_sessions(id) ON DELETE SET NULL
-CONSTRAINT practices practices_root_id_fkey FOREIGN KEY (root_id) REFERENCES practices(id)
+CONSTRAINT practices practices_root_id_fkey FOREIGN KEY (root_id) REFERENCES practices(id) ON DELETE CASCADE
 CONSTRAINT practices practices_root_id_not_null NOT NULL root_id
 CONSTRAINT practices practices_situation_not_null NOT NULL situation
 CONSTRAINT practices practices_stage_not_null NOT NULL stage
 CONSTRAINT practices practices_sub_branch_not_null NOT NULL sub_branch
 CONSTRAINT practices practices_tags_not_null NOT NULL tags
 CONSTRAINT practices practices_updated_at_not_null NOT NULL updated_at
-CONSTRAINT practices practices_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT practices practices_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT practices practices_user_id_not_null NOT NULL user_id
-CONSTRAINT practices practices_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id)
+CONSTRAINT practices practices_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
 CONSTRAINT practices uq_practices_root_ordinal UNIQUE (root_id, ordinal)
 CONSTRAINT practices uq_practices_user_request UNIQUE (user_id, request_id)
 CONSTRAINT push_opens push_opens_id_not_null NOT NULL id
@@ -1813,14 +1725,14 @@ CONSTRAINT reading_recordings reading_recordings_content_type_not_null NOT NULL 
 CONSTRAINT reading_recordings reading_recordings_created_at_not_null NOT NULL created_at
 CONSTRAINT reading_recordings reading_recordings_duration_ms_not_null NOT NULL duration_ms
 CONSTRAINT reading_recordings reading_recordings_id_not_null NOT NULL id
-CONSTRAINT reading_recordings reading_recordings_line_id_fkey FOREIGN KEY (line_id) REFERENCES script_lines(id)
+CONSTRAINT reading_recordings reading_recordings_line_id_fkey FOREIGN KEY (line_id) REFERENCES script_lines(id) ON DELETE CASCADE
 CONSTRAINT reading_recordings reading_recordings_object_key_not_null NOT NULL object_key
 CONSTRAINT reading_recordings reading_recordings_pkey PRIMARY KEY (id)
-CONSTRAINT reading_recordings reading_recordings_reading_session_id_fkey FOREIGN KEY (reading_session_id) REFERENCES reading_sessions(id)
+CONSTRAINT reading_recordings reading_recordings_reading_session_id_fkey FOREIGN KEY (reading_session_id) REFERENCES reading_sessions(id) ON DELETE CASCADE
 CONSTRAINT reading_recordings reading_recordings_request_id_not_null NOT NULL request_id
 CONSTRAINT reading_recordings reading_recordings_transcript_source_not_null NOT NULL transcript_source
 CONSTRAINT reading_recordings reading_recordings_updated_at_not_null NOT NULL updated_at
-CONSTRAINT reading_recordings reading_recordings_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT reading_recordings reading_recordings_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT reading_recordings reading_recordings_user_id_not_null NOT NULL user_id
 CONSTRAINT reading_recordings uq_reading_recordings_session_line UNIQUE (reading_session_id, line_id)
 CONSTRAINT reading_recordings uq_reading_recordings_user_request UNIQUE (user_id, request_id)
@@ -1832,19 +1744,19 @@ CONSTRAINT reading_session_ratings reading_session_ratings_id_not_null NOT NULL 
 CONSTRAINT reading_session_ratings reading_session_ratings_pkey PRIMARY KEY (id)
 CONSTRAINT reading_session_ratings reading_session_ratings_rating_not_null NOT NULL rating
 CONSTRAINT reading_session_ratings reading_session_ratings_request_id_not_null NOT NULL request_id
-CONSTRAINT reading_session_ratings reading_session_ratings_session_id_fkey FOREIGN KEY (session_id) REFERENCES reading_sessions(id)
+CONSTRAINT reading_session_ratings reading_session_ratings_session_id_fkey FOREIGN KEY (session_id) REFERENCES reading_sessions(id) ON DELETE CASCADE
 CONSTRAINT reading_session_ratings reading_session_ratings_session_id_not_null NOT NULL session_id
 CONSTRAINT reading_session_ratings reading_session_ratings_updated_at_not_null NOT NULL updated_at
-CONSTRAINT reading_session_ratings reading_session_ratings_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT reading_session_ratings reading_session_ratings_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT reading_session_ratings reading_session_ratings_user_id_not_null NOT NULL user_id
 CONSTRAINT reading_session_ratings uq_reading_session_ratings_session_user UNIQUE (session_id, user_id)
 CONSTRAINT reading_sessions ck_reading_sessions_advance CHECK ((advance = ANY (ARRAY['silence'::text, 'manual'::text, 'timed'::text])))
 CONSTRAINT reading_sessions ck_reading_sessions_mode CHECK ((mode = ANY (ARRAY['read'::text, 'quiz'::text])))
 CONSTRAINT reading_sessions ck_reading_sessions_status CHECK ((status = ANY (ARRAY['in_progress'::text, 'completed'::text])))
 CONSTRAINT reading_sessions reading_sessions_advance_not_null NOT NULL advance
-CONSTRAINT reading_sessions reading_sessions_current_line_id_fkey FOREIGN KEY (current_line_id) REFERENCES script_lines(id)
+CONSTRAINT reading_sessions reading_sessions_current_line_id_fkey FOREIGN KEY (current_line_id) REFERENCES script_lines(id) ON DELETE CASCADE
 CONSTRAINT reading_sessions reading_sessions_elapsed_seconds_not_null NOT NULL elapsed_seconds
-CONSTRAINT reading_sessions reading_sessions_end_line_id_fkey FOREIGN KEY (end_line_id) REFERENCES script_lines(id)
+CONSTRAINT reading_sessions reading_sessions_end_line_id_fkey FOREIGN KEY (end_line_id) REFERENCES script_lines(id) ON DELETE CASCADE
 CONSTRAINT reading_sessions reading_sessions_end_line_id_not_null NOT NULL end_line_id
 CONSTRAINT reading_sessions reading_sessions_id_not_null NOT NULL id
 CONSTRAINT reading_sessions reading_sessions_line_results_not_null NOT NULL line_results
@@ -1854,14 +1766,14 @@ CONSTRAINT reading_sessions reading_sessions_my_character_ids_not_null NOT NULL 
 CONSTRAINT reading_sessions reading_sessions_pkey PRIMARY KEY (id)
 CONSTRAINT reading_sessions reading_sessions_progress_seq_not_null NOT NULL progress_seq
 CONSTRAINT reading_sessions reading_sessions_record_not_null NOT NULL record
-CONSTRAINT reading_sessions reading_sessions_script_id_fkey FOREIGN KEY (script_id) REFERENCES scripts(id)
+CONSTRAINT reading_sessions reading_sessions_script_id_fkey FOREIGN KEY (script_id) REFERENCES scripts(id) ON DELETE CASCADE
 CONSTRAINT reading_sessions reading_sessions_script_id_not_null NOT NULL script_id
-CONSTRAINT reading_sessions reading_sessions_start_line_id_fkey FOREIGN KEY (start_line_id) REFERENCES script_lines(id)
+CONSTRAINT reading_sessions reading_sessions_start_line_id_fkey FOREIGN KEY (start_line_id) REFERENCES script_lines(id) ON DELETE CASCADE
 CONSTRAINT reading_sessions reading_sessions_start_line_id_not_null NOT NULL start_line_id
 CONSTRAINT reading_sessions reading_sessions_started_at_not_null NOT NULL started_at
 CONSTRAINT reading_sessions reading_sessions_status_not_null NOT NULL status
 CONSTRAINT reading_sessions reading_sessions_updated_at_not_null NOT NULL updated_at
-CONSTRAINT reading_sessions reading_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT reading_sessions reading_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT reading_sessions reading_sessions_user_id_not_null NOT NULL user_id
 CONSTRAINT reading_sessions uq_reading_sessions_user_request UNIQUE (user_id, request_id)
 CONSTRAINT reading_voice_cache reading_voice_cache_byte_size_check CHECK ((byte_size > 0))
@@ -1881,24 +1793,11 @@ CONSTRAINT refresh_tokens refresh_tokens_expires_at_not_null NOT NULL expires_at
 CONSTRAINT refresh_tokens refresh_tokens_id_not_null NOT NULL id
 CONSTRAINT refresh_tokens refresh_tokens_issued_at_not_null NOT NULL issued_at
 CONSTRAINT refresh_tokens refresh_tokens_pkey PRIMARY KEY (id)
-CONSTRAINT refresh_tokens refresh_tokens_replaced_by_id_fkey FOREIGN KEY (replaced_by_id) REFERENCES refresh_tokens(id)
+CONSTRAINT refresh_tokens refresh_tokens_replaced_by_id_fkey FOREIGN KEY (replaced_by_id) REFERENCES refresh_tokens(id) ON DELETE CASCADE
 CONSTRAINT refresh_tokens refresh_tokens_token_hash_key UNIQUE (token_hash)
 CONSTRAINT refresh_tokens refresh_tokens_token_hash_not_null NOT NULL token_hash
-CONSTRAINT refresh_tokens refresh_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT refresh_tokens refresh_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT refresh_tokens refresh_tokens_user_id_not_null NOT NULL user_id
-CONSTRAINT reports reports_biggest_problem_not_null NOT NULL biggest_problem
-CONSTRAINT reports reports_comparison_not_null NOT NULL comparison
-CONSTRAINT reports reports_created_at_not_null NOT NULL created_at
-CONSTRAINT reports reports_encouragement_not_null NOT NULL encouragement
-CONSTRAINT reports reports_evidence_not_null NOT NULL evidence
-CONSTRAINT reports reports_headline_not_null NOT NULL headline
-CONSTRAINT reports reports_id_not_null NOT NULL id
-CONSTRAINT reports reports_next_step_not_null NOT NULL next_step
-CONSTRAINT reports reports_pkey PRIMARY KEY (id)
-CONSTRAINT reports reports_self_discovery_not_null NOT NULL self_discovery
-CONSTRAINT reports reports_session_id_fkey FOREIGN KEY (session_id) REFERENCES coach_sessions(id)
-CONSTRAINT reports reports_session_id_key UNIQUE (session_id)
-CONSTRAINT reports reports_session_id_not_null NOT NULL session_id
 CONSTRAINT script_characters ck_script_characters_age_band CHECK ((age_band = ANY (ARRAY['child'::text, 'young'::text, 'adult'::text, 'senior'::text])))
 CONSTRAINT script_characters ck_script_characters_gender CHECK ((gender = ANY (ARRAY['m'::text, 'f'::text])))
 CONSTRAINT script_characters ck_script_characters_member_ids CHECK (((member_ids IS NULL) OR (cardinality(member_ids) >= 2)))
@@ -1908,7 +1807,7 @@ CONSTRAINT script_characters script_characters_created_at_not_null NOT NULL crea
 CONSTRAINT script_characters script_characters_id_not_null NOT NULL id
 CONSTRAINT script_characters script_characters_name_not_null NOT NULL name
 CONSTRAINT script_characters script_characters_pkey PRIMARY KEY (id)
-CONSTRAINT script_characters script_characters_script_id_fkey FOREIGN KEY (script_id) REFERENCES scripts(id)
+CONSTRAINT script_characters script_characters_script_id_fkey FOREIGN KEY (script_id) REFERENCES scripts(id) ON DELETE CASCADE
 CONSTRAINT script_characters script_characters_script_id_not_null NOT NULL script_id
 CONSTRAINT script_characters script_characters_sort_order_not_null NOT NULL sort_order
 CONSTRAINT script_characters script_characters_unnamed_not_null NOT NULL unnamed
@@ -1934,7 +1833,7 @@ CONSTRAINT script_imports ck_script_imports_source CHECK ((source = ANY (ARRAY['
 CONSTRAINT script_imports script_imports_created_at_not_null NOT NULL created_at
 CONSTRAINT script_imports script_imports_done_lines_not_null NOT NULL done_lines
 CONSTRAINT script_imports script_imports_id_not_null NOT NULL id
-CONSTRAINT script_imports script_imports_job_id_fkey FOREIGN KEY (job_id) REFERENCES ai_jobs(id)
+CONSTRAINT script_imports script_imports_job_id_fkey FOREIGN KEY (job_id) REFERENCES ai_jobs(id) ON DELETE CASCADE
 CONSTRAINT script_imports script_imports_pkey PRIMARY KEY (id)
 CONSTRAINT script_imports script_imports_progress_percent_not_null NOT NULL progress_percent
 CONSTRAINT script_imports script_imports_raw_hash_not_null NOT NULL raw_hash
@@ -1945,18 +1844,18 @@ CONSTRAINT script_imports script_imports_skip_script_check_not_null NOT NULL ski
 CONSTRAINT script_imports script_imports_source_not_null NOT NULL source
 CONSTRAINT script_imports script_imports_total_lines_not_null NOT NULL total_lines
 CONSTRAINT script_imports script_imports_updated_at_not_null NOT NULL updated_at
-CONSTRAINT script_imports script_imports_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT script_imports script_imports_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT script_imports script_imports_user_id_not_null NOT NULL user_id
 CONSTRAINT script_imports uq_script_imports_user_request UNIQUE (user_id, request_id)
 CONSTRAINT script_lines ck_script_lines_dialogue_has_character CHECK (((kind = 'dialogue'::text) = (character_id IS NOT NULL)))
 CONSTRAINT script_lines ck_script_lines_kind CHECK ((kind = ANY (ARRAY['dialogue'::text, 'direction'::text, 'scene'::text])))
-CONSTRAINT script_lines script_lines_character_id_fkey FOREIGN KEY (character_id) REFERENCES script_characters(id)
+CONSTRAINT script_lines script_lines_character_id_fkey FOREIGN KEY (character_id) REFERENCES script_characters(id) ON DELETE CASCADE
 CONSTRAINT script_lines script_lines_created_at_not_null NOT NULL created_at
 CONSTRAINT script_lines script_lines_id_not_null NOT NULL id
 CONSTRAINT script_lines script_lines_kind_not_null NOT NULL kind
 CONSTRAINT script_lines script_lines_ordinal_not_null NOT NULL ordinal
 CONSTRAINT script_lines script_lines_pkey PRIMARY KEY (id)
-CONSTRAINT script_lines script_lines_script_id_fkey FOREIGN KEY (script_id) REFERENCES scripts(id)
+CONSTRAINT script_lines script_lines_script_id_fkey FOREIGN KEY (script_id) REFERENCES scripts(id) ON DELETE CASCADE
 CONSTRAINT script_lines script_lines_script_id_not_null NOT NULL script_id
 CONSTRAINT script_lines script_lines_text_not_null NOT NULL text
 CONSTRAINT script_lines uq_script_lines_script_ordinal UNIQUE (script_id, ordinal)
@@ -1969,7 +1868,7 @@ CONSTRAINT script_uploads script_uploads_id_not_null NOT NULL id
 CONSTRAINT script_uploads script_uploads_object_key_not_null NOT NULL object_key
 CONSTRAINT script_uploads script_uploads_pkey PRIMARY KEY (id)
 CONSTRAINT script_uploads script_uploads_updated_at_not_null NOT NULL updated_at
-CONSTRAINT script_uploads script_uploads_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT script_uploads script_uploads_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT script_uploads script_uploads_user_id_not_null NOT NULL user_id
 CONSTRAINT script_uploads uq_script_uploads_object_key UNIQUE (object_key)
 CONSTRAINT scripts ck_scripts_source CHECK ((source = ANY (ARRAY['file'::text, 'paste'::text, 'typed'::text, 'sample'::text])))
@@ -1981,7 +1880,7 @@ CONSTRAINT scripts scripts_request_fingerprint_not_null NOT NULL request_fingerp
 CONSTRAINT scripts scripts_source_not_null NOT NULL source
 CONSTRAINT scripts scripts_title_not_null NOT NULL title
 CONSTRAINT scripts scripts_updated_at_not_null NOT NULL updated_at
-CONSTRAINT scripts scripts_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT scripts scripts_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT scripts scripts_user_id_not_null NOT NULL user_id
 CONSTRAINT scripts uq_scripts_user_request UNIQUE (user_id, request_id)
 CONSTRAINT summaries summaries_created_at_not_null NOT NULL created_at
@@ -1990,7 +1889,7 @@ CONSTRAINT summaries summaries_model_not_null NOT NULL model
 CONSTRAINT summaries summaries_observations_json_not_null NOT NULL observations_json
 CONSTRAINT summaries summaries_pkey PRIMARY KEY (id)
 CONSTRAINT summaries summaries_raw_not_null NOT NULL raw
-CONSTRAINT summaries summaries_session_id_fkey FOREIGN KEY (session_id) REFERENCES practice_sessions(id) ON DELETE CASCADE
+CONSTRAINT summaries summaries_session_id_fkey FOREIGN KEY (session_id) REFERENCES practices(id) ON DELETE CASCADE
 CONSTRAINT summaries summaries_session_id_key UNIQUE (session_id)
 CONSTRAINT summaries summaries_session_id_not_null NOT NULL session_id
 CONSTRAINT summaries summaries_uncertainties_json_not_null NOT NULL uncertainties_json
@@ -2007,7 +1906,7 @@ CONSTRAINT support_inquiries support_inquiries_status_not_null NOT NULL status
 CONSTRAINT transcripts transcripts_id_not_null NOT NULL id
 CONSTRAINT transcripts transcripts_ord_not_null NOT NULL ord
 CONSTRAINT transcripts transcripts_pkey PRIMARY KEY (id)
-CONSTRAINT transcripts transcripts_session_id_fkey FOREIGN KEY (session_id) REFERENCES practice_sessions(id) ON DELETE CASCADE
+CONSTRAINT transcripts transcripts_session_id_fkey FOREIGN KEY (session_id) REFERENCES practices(id) ON DELETE CASCADE
 CONSTRAINT transcripts transcripts_session_id_not_null NOT NULL session_id
 CONSTRAINT transcripts transcripts_text_not_null NOT NULL text
 CONSTRAINT transcripts uq_transcripts_session_ord UNIQUE (session_id, ord)
@@ -2022,9 +1921,9 @@ CONSTRAINT upload_intents upload_intents_pkey PRIMARY KEY (id)
 CONSTRAINT upload_intents upload_intents_size_bytes_not_null NOT NULL size_bytes
 CONSTRAINT upload_intents upload_intents_status_not_null NOT NULL status
 CONSTRAINT upload_intents upload_intents_storage_provider_not_null NOT NULL storage_provider
-CONSTRAINT upload_intents upload_intents_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT upload_intents upload_intents_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT upload_intents upload_intents_user_id_not_null NOT NULL user_id
-CONSTRAINT upload_intents upload_intents_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id)
+CONSTRAINT upload_intents upload_intents_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
 CONSTRAINT user_active_days user_active_days_day_not_null NOT NULL day
 CONSTRAINT user_active_days user_active_days_pkey PRIMARY KEY (user_id, day)
 CONSTRAINT user_active_days user_active_days_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -2040,9 +1939,9 @@ CONSTRAINT user_airbridge_device_lookups user_airbridge_device_lookups_user_id_f
 CONSTRAINT user_airbridge_device_lookups user_airbridge_device_lookups_user_id_not_null NOT NULL user_id
 CONSTRAINT user_blocks ck_user_blocks_other CHECK ((blocker_id <> blocked_id))
 CONSTRAINT user_blocks uq_user_blocks_pair UNIQUE (blocker_id, blocked_id)
-CONSTRAINT user_blocks user_blocks_blocked_id_fkey FOREIGN KEY (blocked_id) REFERENCES users(id)
+CONSTRAINT user_blocks user_blocks_blocked_id_fkey FOREIGN KEY (blocked_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT user_blocks user_blocks_blocked_id_not_null NOT NULL blocked_id
-CONSTRAINT user_blocks user_blocks_blocker_id_fkey FOREIGN KEY (blocker_id) REFERENCES users(id)
+CONSTRAINT user_blocks user_blocks_blocker_id_fkey FOREIGN KEY (blocker_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT user_blocks user_blocks_blocker_id_not_null NOT NULL blocker_id
 CONSTRAINT user_blocks user_blocks_created_at_not_null NOT NULL created_at
 CONSTRAINT user_blocks user_blocks_id_not_null NOT NULL id
@@ -2054,7 +1953,7 @@ CONSTRAINT user_consents user_consents_document_id_not_null NOT NULL document_id
 CONSTRAINT user_consents user_consents_id_not_null NOT NULL id
 CONSTRAINT user_consents user_consents_occurred_at_not_null NOT NULL occurred_at
 CONSTRAINT user_consents user_consents_pkey PRIMARY KEY (id)
-CONSTRAINT user_consents user_consents_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT user_consents user_consents_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT user_consents user_consents_user_id_not_null NOT NULL user_id
 CONSTRAINT user_discovery_answers ck_user_discovery_answers_detail CHECK ((detail = ANY (ARRAY['ad'::text, 'official_post'::text, 'other_post'::text, 'unknown'::text])))
 CONSTRAINT user_discovery_answers ck_user_discovery_answers_detail_source CHECK (((detail IS NULL) OR (source = 'instagram'::text)))
@@ -2072,7 +1971,7 @@ CONSTRAINT user_identities user_identities_id_not_null NOT NULL id
 CONSTRAINT user_identities user_identities_last_used_at_not_null NOT NULL last_used_at
 CONSTRAINT user_identities user_identities_pkey PRIMARY KEY (id)
 CONSTRAINT user_identities user_identities_provider_not_null NOT NULL provider
-CONSTRAINT user_identities user_identities_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT user_identities user_identities_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT user_identities user_identities_user_id_not_null NOT NULL user_id
 CONSTRAINT user_profile_directions ck_user_profile_directions_direction CHECK ((direction = ANY (ARRAY['media'::text, 'stage'::text])))
 CONSTRAINT user_profile_directions uq_user_profile_directions_user_direction UNIQUE (user_id, direction)
@@ -2108,14 +2007,12 @@ CONSTRAINT user_signup_attributions user_signup_attributions_recorded_via_not_nu
 CONSTRAINT user_signup_attributions user_signup_attributions_source_not_null NOT NULL source
 CONSTRAINT user_signup_attributions user_signup_attributions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT user_signup_attributions user_signup_attributions_user_id_not_null NOT NULL user_id
-CONSTRAINT users ck_users_role CHECK ((role = ANY (ARRAY['user'::text, 'admin'::text])))
 CONSTRAINT users ck_users_status CHECK ((status = ANY (ARRAY['active'::text, 'deactivated'::text])))
 CONSTRAINT users users_created_at_not_null NOT NULL created_at
 CONSTRAINT users users_email_key UNIQUE (email)
 CONSTRAINT users users_id_not_null NOT NULL id
 CONSTRAINT users users_memory_epoch_not_null NOT NULL memory_epoch
 CONSTRAINT users users_pkey PRIMARY KEY (id)
-CONSTRAINT users users_role_not_null NOT NULL role
 CONSTRAINT users users_status_not_null NOT NULL status
 CONSTRAINT users users_updated_at_not_null NOT NULL updated_at
 CONSTRAINT video_transcripts ck_video_transcripts_status CHECK ((status = ANY (ARRAY['reserved'::text, 'ready'::text, 'failed'::text])))
@@ -2126,7 +2023,7 @@ CONSTRAINT video_transcripts video_transcripts_pkey PRIMARY KEY (id)
 CONSTRAINT video_transcripts video_transcripts_segments_not_null NOT NULL segments
 CONSTRAINT video_transcripts video_transcripts_status_not_null NOT NULL status
 CONSTRAINT video_transcripts video_transcripts_updated_at_not_null NOT NULL updated_at
-CONSTRAINT video_transcripts video_transcripts_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id)
+CONSTRAINT video_transcripts video_transcripts_video_id_fkey FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
 CONSTRAINT video_transcripts video_transcripts_video_id_not_null NOT NULL video_id
 CONSTRAINT videos ck_videos_byte_size CHECK ((byte_size >= 0))
 CONSTRAINT videos ck_videos_duration_ms CHECK ((duration_ms >= 0))
@@ -2140,20 +2037,16 @@ CONSTRAINT videos videos_object_key_not_null NOT NULL object_key
 CONSTRAINT videos videos_pkey PRIMARY KEY (id)
 CONSTRAINT videos videos_poster_attempts_not_null NOT NULL poster_attempts
 CONSTRAINT videos videos_updated_at_not_null NOT NULL updated_at
-CONSTRAINT videos videos_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id)
+CONSTRAINT videos videos_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT videos videos_user_id_not_null NOT NULL user_id
 INDEX CREATE INDEX idx_account_cleanup_operations_due ON public.account_cleanup_operations USING btree (next_attempt_at)
 INDEX CREATE INDEX idx_account_cleanup_operations_user ON public.account_cleanup_operations USING btree (user_id)
-INDEX CREATE INDEX idx_actor_memory_user ON public.actor_memory_entries USING btree (user_id)
 INDEX CREATE INDEX idx_ai_jobs_due ON public.ai_jobs USING btree (status, created_at)
 INDEX CREATE INDEX idx_ai_jobs_target ON public.ai_jobs USING btree (target_id, created_at DESC)
 INDEX CREATE INDEX idx_anomalies_summary ON public.anomalies USING btree (summary_id, sort_order)
 INDEX CREATE INDEX idx_audition_postings_apply_end ON public.audition_postings USING btree (apply_end) WHERE (apply_end IS NOT NULL)
 INDEX CREATE INDEX idx_audition_postings_posted_on_without_end ON public.audition_postings USING btree (posted_on) WHERE (apply_end IS NULL)
 INDEX CREATE INDEX idx_blog_posts_status_published ON public.blog_posts USING btree (status, published_at DESC)
-INDEX CREATE INDEX idx_coach_sessions_practice ON public.coach_sessions USING btree (practice_session_id, created_at)
-INDEX CREATE INDEX idx_coaching_handoffs_practice_created ON public.coaching_handoffs USING btree (practice_session_id, created_at)
-INDEX CREATE INDEX idx_coaching_handoffs_session_created ON public.coaching_handoffs USING btree (coach_session_id, created_at)
 INDEX CREATE INDEX idx_community_alias_post ON public.community_anonymous_aliases USING btree (post_id, ordinal)
 INDEX CREATE INDEX idx_community_blocks_blocker ON public.community_blocks USING btree (blocker_id)
 INDEX CREATE INDEX idx_community_comments_author ON public.community_comments USING btree (author_id)
@@ -2167,6 +2060,9 @@ INDEX CREATE INDEX idx_community_posts_created ON public.community_posts USING b
 INDEX CREATE INDEX idx_community_reports_status_created ON public.community_reports USING btree (status, created_at DESC)
 INDEX CREATE INDEX idx_consent_documents_latest ON public.consent_documents USING btree (type, locale, published_at DESC)
 INDEX CREATE INDEX idx_deleted_practice_videos_user ON public.deleted_practice_videos USING btree (user_id)
+INDEX CREATE INDEX idx_direct_conversations_recipient ON public.direct_conversations USING btree (recipient_user_id)
+INDEX CREATE INDEX idx_direct_messages_conversation_created ON public.direct_messages USING btree (conversation_id, created_at DESC, id DESC)
+INDEX CREATE INDEX idx_direct_messages_sender_created ON public.direct_messages USING btree (sender_user_id, created_at)
 INDEX CREATE INDEX idx_external_operations_claimable ON public.external_operations USING btree (kind, status, created_at)
 INDEX CREATE INDEX idx_external_operations_session ON public.external_operations USING btree (session_id)
 INDEX CREATE INDEX idx_external_operations_status_attempt_lease ON public.external_operations USING btree (status, attempt_count, lease_expires_at)
@@ -2179,11 +2075,6 @@ INDEX CREATE INDEX idx_portfolio_photos_user_order ON public.portfolio_photos US
 INDEX CREATE INDEX idx_practice_deletion_marks_user ON public.practice_deletion_marks USING btree (user_id, practice_created_at)
 INDEX CREATE INDEX idx_practice_feedback_sheet_pending ON public.practice_feedback USING btree (created_at) WHERE (sheet_synced_at IS NULL)
 INDEX CREATE INDEX idx_practice_migration_step ON public.practice_migration_entries USING btree (step, created_at)
-INDEX CREATE INDEX idx_practice_reports_session_created ON public.practice_reports USING btree (practice_session_id, created_at)
-INDEX CREATE INDEX idx_practice_sessions_status_updated ON public.practice_sessions USING btree (status, updated_at)
-INDEX CREATE INDEX idx_practice_sessions_upload_intent ON public.practice_sessions USING btree (upload_intent_id)
-INDEX CREATE INDEX idx_practice_sessions_user ON public.practice_sessions USING btree (user_id)
-INDEX CREATE INDEX idx_practice_sessions_user_visible_created ON public.practice_sessions USING btree (user_id, created_at DESC) WHERE (hidden_at IS NULL)
 INDEX CREATE INDEX idx_practices_root ON public.practices USING btree (root_id, ordinal)
 INDEX CREATE INDEX idx_practices_user_created ON public.practices USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX idx_practices_video ON public.practices USING btree (video_id)
@@ -2199,7 +2090,6 @@ INDEX CREATE INDEX idx_reading_sessions_script_started ON public.reading_session
 INDEX CREATE INDEX idx_reading_sessions_user ON public.reading_sessions USING btree (user_id)
 INDEX CREATE INDEX idx_reading_voice_usage_day ON public.reading_voice_usage USING btree (day)
 INDEX CREATE INDEX idx_refresh_tokens_user_expires ON public.refresh_tokens USING btree (user_id, expires_at)
-INDEX CREATE INDEX idx_reports_created ON public.reports USING btree (created_at DESC)
 INDEX CREATE INDEX idx_script_imports_user_raw_hash ON public.script_imports USING btree (user_id, raw_hash)
 INDEX CREATE INDEX idx_script_lines_character ON public.script_lines USING btree (character_id)
 INDEX CREATE INDEX idx_script_uploads_script ON public.script_uploads USING btree (script_id)
@@ -2207,9 +2097,7 @@ INDEX CREATE INDEX idx_script_uploads_unlinked ON public.script_uploads USING bt
 INDEX CREATE INDEX idx_script_uploads_user ON public.script_uploads USING btree (user_id)
 INDEX CREATE INDEX idx_scripts_user_raw_hash ON public.scripts USING btree (user_id, raw_hash)
 INDEX CREATE INDEX idx_scripts_user_updated ON public.scripts USING btree (user_id, updated_at DESC)
-INDEX CREATE INDEX idx_sessions_summary ON public.coach_sessions USING btree (summary_id)
 INDEX CREATE INDEX idx_support_inquiries_status_created ON public.support_inquiries USING btree (status, created_at DESC)
-INDEX CREATE INDEX idx_turns_session ON public.coach_turns USING btree (session_id, turn_index)
 INDEX CREATE INDEX idx_upload_intents_expiry ON public.upload_intents USING btree (status, expires_at)
 INDEX CREATE INDEX idx_upload_intents_user_created ON public.upload_intents USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX idx_user_airbridge_device_lookups_due ON public.user_airbridge_device_lookups USING btree (next_attempt_at)
@@ -2241,6 +2129,7 @@ INDEX CREATE INDEX ix_entry_reports_queue ON public.entry_reports USING btree (s
 INDEX CREATE INDEX ix_entry_reports_reporter_created ON public.entry_reports USING btree (reporter_id, created_at)
 INDEX CREATE INDEX ix_entry_saves_user ON public.entry_saves USING btree (user_id, created_at DESC, id DESC)
 INDEX CREATE INDEX ix_entry_view_events_created ON public.entry_view_events USING btree (created_at)
+INDEX CREATE INDEX ix_invite_redemptions_inviter ON public.invite_redemptions USING btree (inviter_id, rewarded_at)
 INDEX CREATE INDEX ix_notification_pushes_created ON public.notification_pushes USING btree (created_at)
 INDEX CREATE INDEX ix_notifications_due ON public.notifications USING btree (push_after) WHERE (push_status = 'pending'::text)
 INDEX CREATE INDEX ix_notifications_entry ON public.notifications USING btree (entry_id)
@@ -2251,7 +2140,6 @@ INDEX CREATE INDEX ix_user_blocks_received ON public.user_blocks USING btree (bl
 INDEX CREATE UNIQUE INDEX account_cleanup_operations_pkey ON public.account_cleanup_operations USING btree (id)
 INDEX CREATE UNIQUE INDEX actor_journals_pkey ON public.actor_journals USING btree (id)
 INDEX CREATE UNIQUE INDEX actor_memories_pkey ON public.actor_memories USING btree (id)
-INDEX CREATE UNIQUE INDEX actor_memory_entries_pkey ON public.actor_memory_entries USING btree (id)
 INDEX CREATE UNIQUE INDEX ad_events_pkey ON public.ad_events USING btree (id)
 INDEX CREATE UNIQUE INDEX ad_serves_pkey ON public.ad_serves USING btree (id)
 INDEX CREATE UNIQUE INDEX ad_settings_pkey ON public.ad_settings USING btree (id)
@@ -2260,6 +2148,7 @@ INDEX CREATE UNIQUE INDEX ads_pkey ON public.ads USING btree (id)
 INDEX CREATE UNIQUE INDEX ai_jobs_pkey ON public.ai_jobs USING btree (id)
 INDEX CREATE UNIQUE INDEX analyses_pkey ON public.analyses USING btree (id)
 INDEX CREATE UNIQUE INDEX anomalies_pkey ON public.anomalies USING btree (id)
+INDEX CREATE UNIQUE INDEX app_min_versions_pkey ON public.app_min_versions USING btree (platform)
 INDEX CREATE UNIQUE INDEX app_posters_pkey ON public.app_posters USING btree (id)
 INDEX CREATE UNIQUE INDEX audition_postings_pkey ON public.audition_postings USING btree (id)
 INDEX CREATE UNIQUE INDEX billing_checkouts_pkey ON public.billing_checkouts USING btree (id)
@@ -2272,9 +2161,7 @@ INDEX CREATE UNIQUE INDEX challenges_pkey ON public.challenges USING btree (id)
 INDEX CREATE UNIQUE INDEX coach_conversations_pkey ON public.coach_conversations USING btree (id)
 INDEX CREATE UNIQUE INDEX coach_messages_pkey ON public.coach_messages USING btree (id)
 INDEX CREATE UNIQUE INDEX coach_notes_pkey ON public.coach_notes USING btree (id)
-INDEX CREATE UNIQUE INDEX coach_sessions_pkey ON public.coach_sessions USING btree (id)
-INDEX CREATE UNIQUE INDEX coach_turns_pkey ON public.coach_turns USING btree (id)
-INDEX CREATE UNIQUE INDEX coaching_handoffs_pkey ON public.coaching_handoffs USING btree (id)
+INDEX CREATE UNIQUE INDEX coaching_rewards_pkey ON public.coaching_rewards USING btree (transaction_id)
 INDEX CREATE UNIQUE INDEX community_anonymous_aliases_pkey ON public.community_anonymous_aliases USING btree (id)
 INDEX CREATE UNIQUE INDEX community_blocks_pkey ON public.community_blocks USING btree (id)
 INDEX CREATE UNIQUE INDEX community_categories_pkey ON public.community_categories USING btree (id)
@@ -2287,6 +2174,8 @@ INDEX CREATE UNIQUE INDEX community_posts_pkey ON public.community_posts USING b
 INDEX CREATE UNIQUE INDEX community_reports_pkey ON public.community_reports USING btree (id)
 INDEX CREATE UNIQUE INDEX consent_documents_pkey ON public.consent_documents USING btree (id)
 INDEX CREATE UNIQUE INDEX deleted_practice_videos_pkey ON public.deleted_practice_videos USING btree (video_id)
+INDEX CREATE UNIQUE INDEX direct_conversations_pkey ON public.direct_conversations USING btree (id)
+INDEX CREATE UNIQUE INDEX direct_messages_pkey ON public.direct_messages USING btree (id)
 INDEX CREATE UNIQUE INDEX entry_ai_reports_pkey ON public.entry_ai_reports USING btree (id)
 INDEX CREATE UNIQUE INDEX entry_comments_pkey ON public.entry_comments USING btree (id)
 INDEX CREATE UNIQUE INDEX entry_likes_pkey ON public.entry_likes USING btree (id)
@@ -2294,10 +2183,10 @@ INDEX CREATE UNIQUE INDEX entry_ranking_snapshots_pkey ON public.entry_ranking_s
 INDEX CREATE UNIQUE INDEX entry_reports_pkey ON public.entry_reports USING btree (id)
 INDEX CREATE UNIQUE INDEX entry_saves_pkey ON public.entry_saves USING btree (id)
 INDEX CREATE UNIQUE INDEX entry_view_events_pkey ON public.entry_view_events USING btree (event_id)
-INDEX CREATE UNIQUE INDEX evening_reminder_sends_pkey ON public.evening_reminder_sends USING btree (user_id, day)
 INDEX CREATE UNIQUE INDEX external_operations_pkey ON public.external_operations USING btree (id)
 INDEX CREATE UNIQUE INDEX guest_transfer_codes_pkey ON public.guest_transfer_codes USING btree (id)
-INDEX CREATE UNIQUE INDEX handoff_confirmations_pkey ON public.handoff_confirmations USING btree (coaching_handoff_id)
+INDEX CREATE UNIQUE INDEX invite_codes_pkey ON public.invite_codes USING btree (user_id)
+INDEX CREATE UNIQUE INDEX invite_redemptions_pkey ON public.invite_redemptions USING btree (invitee_id)
 INDEX CREATE UNIQUE INDEX line_memorization_pkey ON public.line_memorization USING btree (id)
 INDEX CREATE UNIQUE INDEX note_ratings_pkey ON public.note_ratings USING btree (id)
 INDEX CREATE UNIQUE INDEX notification_pushes_pkey ON public.notification_pushes USING btree (id)
@@ -2310,8 +2199,6 @@ INDEX CREATE UNIQUE INDEX practice_deletion_marks_pkey ON public.practice_deleti
 INDEX CREATE UNIQUE INDEX practice_feedback_pkey ON public.practice_feedback USING btree (id)
 INDEX CREATE UNIQUE INDEX practice_migration_entries_pkey ON public.practice_migration_entries USING btree (id)
 INDEX CREATE UNIQUE INDEX practice_reminder_sends_pkey ON public.practice_reminder_sends USING btree (user_id, day, slot)
-INDEX CREATE UNIQUE INDEX practice_reports_pkey ON public.practice_reports USING btree (id)
-INDEX CREATE UNIQUE INDEX practice_sessions_pkey ON public.practice_sessions USING btree (id)
 INDEX CREATE UNIQUE INDEX practices_pkey ON public.practices USING btree (id)
 INDEX CREATE UNIQUE INDEX practices_reading_session_uq ON public.practices USING btree (reading_session_id) WHERE (reading_session_id IS NOT NULL)
 INDEX CREATE UNIQUE INDEX push_opens_pkey ON public.push_opens USING btree (id)
@@ -2327,8 +2214,6 @@ INDEX CREATE UNIQUE INDEX reading_voice_cache_pkey ON public.reading_voice_cache
 INDEX CREATE UNIQUE INDEX reading_voice_usage_pkey ON public.reading_voice_usage USING btree (user_id, day)
 INDEX CREATE UNIQUE INDEX refresh_tokens_pkey ON public.refresh_tokens USING btree (id)
 INDEX CREATE UNIQUE INDEX refresh_tokens_token_hash_key ON public.refresh_tokens USING btree (token_hash)
-INDEX CREATE UNIQUE INDEX reports_pkey ON public.reports USING btree (id)
-INDEX CREATE UNIQUE INDEX reports_session_id_key ON public.reports USING btree (session_id)
 INDEX CREATE UNIQUE INDEX script_characters_pkey ON public.script_characters USING btree (id)
 INDEX CREATE UNIQUE INDEX script_cocreations_pkey ON public.script_cocreations USING btree (id)
 INDEX CREATE UNIQUE INDEX script_imports_pkey ON public.script_imports USING btree (id)
@@ -2343,7 +2228,6 @@ INDEX CREATE UNIQUE INDEX upload_intents_object_key_key ON public.upload_intents
 INDEX CREATE UNIQUE INDEX upload_intents_pkey ON public.upload_intents USING btree (id)
 INDEX CREATE UNIQUE INDEX uq_actor_journals_practice ON public.actor_journals USING btree (practice_id)
 INDEX CREATE UNIQUE INDEX uq_actor_memories_user_field_scene ON public.actor_memories USING btree (user_id, field, scene_root_id) NULLS NOT DISTINCT
-INDEX CREATE UNIQUE INDEX uq_actor_memory_user_field ON public.actor_memory_entries USING btree (user_id, field)
 INDEX CREATE UNIQUE INDEX uq_ad_events_impression ON public.ad_events USING btree (ad_id, user_id, day) WHERE (event = 'impression'::text)
 INDEX CREATE UNIQUE INDEX uq_ai_jobs_user_request ON public.ai_jobs USING btree (user_id, request_id)
 INDEX CREATE UNIQUE INDEX uq_analyses_practice ON public.analyses USING btree (practice_id)
@@ -2364,7 +2248,7 @@ INDEX CREATE UNIQUE INDEX uq_coach_conversations_practice ON public.coach_conver
 INDEX CREATE UNIQUE INDEX uq_coach_messages_request ON public.coach_messages USING btree (conversation_id, request_id)
 INDEX CREATE UNIQUE INDEX uq_coach_messages_turn ON public.coach_messages USING btree (conversation_id, turn_index)
 INDEX CREATE UNIQUE INDEX uq_coach_notes_conversation ON public.coach_notes USING btree (conversation_id)
-INDEX CREATE UNIQUE INDEX uq_coach_turns_session_index ON public.coach_turns USING btree (session_id, turn_index)
+INDEX CREATE UNIQUE INDEX uq_coaching_rewards_request ON public.coaching_rewards USING btree (user_id, request_id)
 INDEX CREATE UNIQUE INDEX uq_community_alias_post_ordinal ON public.community_anonymous_aliases USING btree (post_id, ordinal)
 INDEX CREATE UNIQUE INDEX uq_community_alias_post_user ON public.community_anonymous_aliases USING btree (post_id, user_id)
 INDEX CREATE UNIQUE INDEX uq_community_blocks_pair ON public.community_blocks USING btree (blocker_id, blocked_id)
@@ -2372,6 +2256,8 @@ INDEX CREATE UNIQUE INDEX uq_community_post_images_post_order ON public.communit
 INDEX CREATE UNIQUE INDEX uq_community_post_likes ON public.community_post_likes USING btree (post_id, user_id)
 INDEX CREATE UNIQUE INDEX uq_community_reports_reporter_target ON public.community_reports USING btree (reporter_id, target_type, target_id)
 INDEX CREATE UNIQUE INDEX uq_consent_documents_type_version ON public.consent_documents USING btree (type, version, locale)
+INDEX CREATE UNIQUE INDEX uq_direct_conversations_pair ON public.direct_conversations USING btree (starter_user_id, recipient_user_id)
+INDEX CREATE UNIQUE INDEX uq_direct_messages_sender_request ON public.direct_messages USING btree (sender_user_id, request_id)
 INDEX CREATE UNIQUE INDEX uq_entry_ai_reports_entry ON public.entry_ai_reports USING btree (entry_id)
 INDEX CREATE UNIQUE INDEX uq_entry_comments_parent ON public.entry_comments USING btree (id, entry_id)
 INDEX CREATE UNIQUE INDEX uq_entry_comments_request ON public.entry_comments USING btree (user_id, request_id)
@@ -2382,6 +2268,7 @@ INDEX CREATE UNIQUE INDEX uq_entry_saves_actor ON public.entry_saves USING btree
 INDEX CREATE UNIQUE INDEX uq_external_operations_user_request ON public.external_operations USING btree (user_id, request_id)
 INDEX CREATE UNIQUE INDEX uq_guest_transfer_codes_unused_code_hash ON public.guest_transfer_codes USING btree (code_hash) WHERE (used_at IS NULL)
 INDEX CREATE UNIQUE INDEX uq_guest_transfer_codes_unused_user ON public.guest_transfer_codes USING btree (user_id) WHERE (used_at IS NULL)
+INDEX CREATE UNIQUE INDEX uq_invite_codes_code ON public.invite_codes USING btree (code)
 INDEX CREATE UNIQUE INDEX uq_line_memorization_user_line ON public.line_memorization USING btree (user_id, line_id)
 INDEX CREATE UNIQUE INDEX uq_note_ratings_note_user ON public.note_ratings USING btree (note_id, user_id)
 INDEX CREATE UNIQUE INDEX uq_notification_pushes_stage ON public.notification_pushes USING btree (group_key, stage)
@@ -2390,7 +2277,6 @@ INDEX CREATE UNIQUE INDEX uq_portfolios_share_slug ON public.portfolios USING bt
 INDEX CREATE UNIQUE INDEX uq_practice_feedback_user_request ON public.practice_feedback USING btree (user_id, request_id)
 INDEX CREATE UNIQUE INDEX uq_practice_migration_source ON public.practice_migration_entries USING btree (source_table, source_id)
 INDEX CREATE UNIQUE INDEX uq_practice_reminder_resume_conversation ON public.practice_reminder_sends USING btree (conversation_id) WHERE (conversation_id IS NOT NULL)
-INDEX CREATE UNIQUE INDEX uq_practice_reports_source_handoff ON public.practice_reports USING btree (source_handoff_id)
 INDEX CREATE UNIQUE INDEX uq_practices_open_root ON public.practices USING btree (root_id) WHERE (stage <> 'closed'::text)
 INDEX CREATE UNIQUE INDEX uq_practices_root_ordinal ON public.practices USING btree (root_id, ordinal)
 INDEX CREATE UNIQUE INDEX uq_practices_user_request ON public.practices USING btree (user_id, request_id)
@@ -2423,15 +2309,12 @@ INDEX CREATE UNIQUE INDEX user_profiles_pkey ON public.user_profiles USING btree
 INDEX CREATE UNIQUE INDEX user_signup_attributions_pkey ON public.user_signup_attributions USING btree (user_id)
 INDEX CREATE UNIQUE INDEX users_email_key ON public.users USING btree (email)
 INDEX CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)
-INDEX CREATE UNIQUE INDEX ux_coaching_handoffs_session_revision ON public.coaching_handoffs USING btree (coach_session_id, state_revision) WHERE (state_revision IS NOT NULL)
 INDEX CREATE UNIQUE INDEX video_transcripts_pkey ON public.video_transcripts USING btree (id)
 INDEX CREATE UNIQUE INDEX videos_pkey ON public.videos USING btree (id)
 SEQUENCE anomalies_id_seq type=bigint
-SEQUENCE coach_turns_id_seq type=bigint
 TABLE account_cleanup_operations
 TABLE actor_journals
 TABLE actor_memories
-TABLE actor_memory_entries
 TABLE ad_events
 TABLE ad_serves
 TABLE ad_settings
@@ -2440,6 +2323,7 @@ TABLE ads
 TABLE ai_jobs
 TABLE analyses
 TABLE anomalies
+TABLE app_min_versions
 TABLE app_posters
 TABLE audition_postings
 TABLE billing_checkouts
@@ -2452,9 +2336,7 @@ TABLE challenges
 TABLE coach_conversations
 TABLE coach_messages
 TABLE coach_notes
-TABLE coach_sessions
-TABLE coach_turns
-TABLE coaching_handoffs
+TABLE coaching_rewards
 TABLE community_anonymous_aliases
 TABLE community_blocks
 TABLE community_categories
@@ -2465,6 +2347,8 @@ TABLE community_posts
 TABLE community_reports
 TABLE consent_documents
 TABLE deleted_practice_videos
+TABLE direct_conversations
+TABLE direct_messages
 TABLE entry_ai_reports
 TABLE entry_comments
 TABLE entry_likes
@@ -2472,10 +2356,10 @@ TABLE entry_ranking_snapshots
 TABLE entry_reports
 TABLE entry_saves
 TABLE entry_view_events
-TABLE evening_reminder_sends
 TABLE external_operations
 TABLE guest_transfer_codes
-TABLE handoff_confirmations
+TABLE invite_codes
+TABLE invite_redemptions
 TABLE line_memorization
 TABLE note_ratings
 TABLE notification_pushes
@@ -2487,8 +2371,6 @@ TABLE practice_deletion_marks
 TABLE practice_feedback
 TABLE practice_migration_entries
 TABLE practice_reminder_sends
-TABLE practice_reports
-TABLE practice_sessions
 TABLE practices
 TABLE push_opens
 TABLE push_tokens
@@ -2501,7 +2383,6 @@ TABLE reading_sessions
 TABLE reading_voice_cache
 TABLE reading_voice_usage
 TABLE refresh_tokens
-TABLE reports
 TABLE script_characters
 TABLE script_cocreations
 TABLE script_imports

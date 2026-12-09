@@ -1,7 +1,7 @@
 # 홈서버 모니터링 수집
 
 앱 배포 정본은 [DEPLOY-HOME.md](../../docs/deploy/DEPLOY-HOME.md)다. 이 디렉터리는 별도 Compose 프로젝트의
-Prometheus·PDC·호스트·DB health·백업 수집과 앱 로그 전송(Alloy)을 담당한다. Cloud 선언 설정은 [cloud](cloud/)에 있고, 적용·확인
+Prometheus·PDC·호스트(온도·SSD SMART 포함)·DB health·백업 수집과 앱 로그 전송(Alloy)을 담당한다. Cloud 선언 설정은 [cloud](cloud/)에 있고, 적용·확인
 절차는 [MONITORING-CLOUD.md](../../docs/deploy/MONITORING-CLOUD.md)다.
 앱 배포 스크립트와 Actions의 앱 파일 전송에는 이 프로젝트를 넣지 않는다.
 
@@ -63,6 +63,8 @@ Prometheus 관리 변경 API·reload HTTP는 켜지 않으며 어떤 서비스�
    맞춘다. Docker 데이터가 위치한 **마운트 지점**을 `data_mountpoint`로 지정한다.
    그 파일시스템은 node exporter 기동 전에 마운트되어 있어야 한다. 나중에 마운트를 추가·교체하면
    node exporter를 재생성하고 값이 실제 데이터 디스크와 같은지 다시 대조한다.
+   `smart_device`에는 SMART를 읽을 NVMe 장치 노드(홈서버는 `/dev/nvme0`)를 넣는다. 새 릴리스를 렌더할 때 필수다.
+   컨트롤러 장치 노드는 `ls -l /dev/nvme*`에서 문자 장치(`c`)로 보이는 것이다.
 
 실제 Linux 홈서버에서 아래 읽기 전용 명령으로 디스크·가용 메모리를 먼저 확인한다.
 개발 Mac/CI의 Docker VM 값은 운영 홈서버 실측으로 쓰지 않는다.
@@ -219,22 +221,6 @@ DEV 전용으로 복구하면 새 운영 수집은 중단되지만 기존 운영
 6. 하루 뒤 Cloud의 로그 사용량(하루 GB × 31이 50GB 안인지)과 `docker stats`의 Alloy 메모리를 잰다. 괜찮으면
    `environments`에 `prod`를 더해 같은 순서로 적용한다.
 
-### 이미 켠 서버에 호스트 저널 더하기
-
-SOMA-1095 구성(Alloy가 root, `alloy` 볼륨)으로 켠 서버에 이 버전을 반영할 때 사람이 한다.
-
-1. `getent group systemd-journal`의 숫자를 `monitoring.json`의 `logs.journal_gid`에 넣고 새 버전으로 `render` → `check` → `apply`한다.
-2. 위치 볼륨이 `alloy-data`로 바뀌어 Alloy가 컨테이너 로그를 처음부터 다시 읽는다. 같은 시각·같은 줄은 Loki가 한 번만 두지만
-   다시 보낸 양은 그날 사용량에 더해진다.
-3. `docker exec <프로젝트>-alloy-1 id`가 `uid=473`이고 그룹에 위 숫자가 있는지 본다.
-4. Grafana Explore에서 `{environment="shared"}`의 `service` 값이 `kernel`·`docker.service` 둘뿐인지 본다. 대상 밖 단위가 없는지
-   `{environment="shared"} |~ "sshd|CRON|hermes|langfuse"`가 비어 있는지로 확인한다.
-5. 하루 뒤 서버에서 `sudo journalctl -k --since yesterday --until today | wc -c`와
-   `sudo journalctl -u docker.service --since yesterday --until today | wc -c`로 하루 양을 재고 Cloud 사용량 증가와 맞춘다.
-6. 새 Alloy가 잘 돌면 옛 위치 볼륨 `<프로젝트>_alloy`를 `docker volume rm`으로 지운다. 지우면 되돌릴 수 없으므로 4번 확인 뒤에 한다.
-   지우기 전까지는 `rollback`으로 `journal_gid` 없는 이전 릴리스(root Alloy, `alloy` 볼륨)에 돌아갈 수 있다. 지운 뒤 되돌리면
-   그 릴리스의 Alloy는 빈 `alloy` 볼륨으로 시작해 컨테이너 로그를 처음부터 다시 읽는다.
-
 ## 지표 계약
 
 | job | environment | 의미 |
@@ -242,8 +228,21 @@ SOMA-1095 구성(Alloy가 root, `alloy` 볼륨)으로 켠 서버에 이 버전�
 | `api` | dev/prod | 환경별 인증된 API metrics. scrape 설정이 환경 label을 소유 |
 | `db-health` | `up`에는 없음, payload에는 dev/prod | 공유 HTTP exporter가 환경별 관리 DB health를 검사 |
 | `backup` | `up`에는 없음, payload에는 선택한 dev/prod | 공유 exporter가 선택한 환경의 읽기 전용 상태 볼륨을 검사 |
-| `node` | shared | 호스트 CPU·MemAvailable·지정한 데이터 마운트의 filesystem·장치별 디스크 I/O(diskstats) |
+| `node` | shared | 호스트 CPU·MemAvailable·지정한 데이터 마운트의 filesystem·장치별 디스크 I/O(diskstats)·`/sys/class/hwmon` 온도(hwmon) |
+| `smartctl` | shared | `smart_device` 하나의 NVMe SMART(온도·수명 사용률·예비 공간·미디어 오류·오류 기록·위험 경고) |
 | `prometheus` | shared | 수집기 자체 상태와 수집량 |
+
+온도는 node의 `node_hwmon_temp_celsius{chip,sensor}`에 `node_hwmon_sensor_label{chip,sensor,label}`을 `chip`·`sensor`로
+붙여 이름으로 고른다. CPU는 coretemp의 `Package id N`·`Core N`, SSD는 NVMe의 `Composite`(장치가 대표로 내는 값)·`Sensor N`이다.
+센서 번호(`hwmonN`)는 부팅마다 바뀔 수 있어 쓰지 않는다. 팬 센서는 홈서버에 없다.
+SMART는 [smartctl_exporter](https://github.com/prometheus-community/smartctl_exporter/tree/v0.15.0)의 `smartctl_device_*`이고
+`device` label은 `/dev/`를 뗀 이름(`nvme0`)이다. 이 버전은 NVMe의 비정상 종료 횟수(`unsafe_shutdowns`)를 내보내지 않는다.
+장치를 읽지 못해도 exporter는 `up=1`로 응답하고 장치 지표만 빠진다. 그래서 `collect-smartctl` 규칙은 `up`과 함께
+`smartctl_device_percentage_used`가 있는지 본다.
+
+smartctl은 NVMe 관리 명령(ioctl)을 보내야 하고 장치 노드가 root `600`이다. 그래서 `smartctl` 컨테이너만 UID 0으로 돌고
+Linux capabilities 가운데 `SYS_ADMIN`·`SYS_RAWIO` 둘만 더하며, `smart_device` 노드 하나만 받는다. `privileged`와 `/dev` 전체
+마운트는 쓰지 않는다. `validate`가 다른 서비스의 capability 추가·장치 연결과 이 범위를 넘는 설정을 거절한다.
 
 API가 노출한 중복 `environment`는 scrape label로 치환하고 `exported_environment`는 제거한다.
 DB와 백업 exporter의 `up=0`은 수집기 자체 단절이다. DB probe 실패는 HTTP exporter가 살아 있어도

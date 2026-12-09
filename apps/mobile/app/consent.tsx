@@ -16,6 +16,7 @@ import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import type { ConsentDocument } from '@/lib/api';
+import { logEvent } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth';
 import {
   canSubmitConsentDecisions,
@@ -51,6 +52,7 @@ const LINE_LABEL_KEYS: Record<string, string> = {
   privacy: 'consent.rowPrivacy',
   post_withdrawal_retention: 'consent.rowRetention',
   retention: 'consent.rowRetention',
+  data_sharing: 'consent.rowDataSharing',
 };
 
 /**
@@ -151,6 +153,9 @@ export default function ConsentScreen() {
   const proceed = async () => {
     setBusy(true);
     setError(null);
+    logEvent('consent_submit', {
+      optional_consent_granted: documents.some((d) => !d.required && choiceMap.get(d.id) === 'granted'),
+    });
     try {
       const created = await submitSignup(choiceMap);
       // 광고성 정보 수신에 동의했으면 처리 결과를 알린다(정보통신망법 제50조 제7항). 가입이 끝나면 이 화면이

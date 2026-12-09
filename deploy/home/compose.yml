@@ -2,13 +2,16 @@
 #
 # 실행 위치: /svc/acttub/<env>/{compose.yml,deploy.sh,.env,release.env}
 #   .env         사람이 관리(권한 600). 시크릿·프로젝트명·리소스 상한. 배포는 건드리지 않는다.
-#   release.env  배포 스크립트가 매번 새로 쓴다. API_IMAGE·WEB_IMAGE·RENDER_GIT_COMMIT·SENTRY_RELEASE.
+#   release.env  배포 스크립트가 매번 새로 쓴다. API_IMAGE·WEB_IMAGE 같은 이미지 이름과 기능 스위치. 커밋은 api 이미지가
+#                담는다(apps/api/Dockerfile 의 RENDER_GIT_COMMIT·SENTRY_RELEASE).
 #
 # ⚠ env 는 두 경로로 들어간다. (1) 이 파일 안의 ${...} 치환은 compose 가 --env-file 로 읽은
 # 값만 본다(기본은 프로젝트 디렉토리의 .env 하나). release.env 의 API_IMAGE 가 image: 에
 # 들어가려면 둘 다 넘겨야 한다:
 #     docker compose --env-file .env --env-file release.env up -d
-# (2) 컨테이너 환경은 아래 env_file 이 넣는다. 배포 스크립트·smoke.sh 가 이 규칙을 지킨다.
+# (2) 컨테이너 환경은 아래 env_file(.env)과 environment 가 넣는다. release.env 는 env_file 로 넣지 않는다 — 웹 이미지 이름이
+# api 의 설정이 되면 웹만 바뀐 배포가 api 를 다시 띄운다. release.env 의 값이 컨테이너에 필요하면 environment 에서 치환한다.
+# 배포 스크립트·smoke.sh 가 이 규칙을 지킨다.
 #
 # 호스트 포트를 publish 하지 않는다 — 서버의 8080 은 다른 서비스(acttub-rag)가 쓰고, 노출은
 # cloudflared → proxy → web 길뿐이다. 확인은 컨테이너 안에서 curl(api)·node fetch(web)·wget(proxy).
@@ -37,7 +40,6 @@ services:
         condition: service_healthy
     env_file:
       - .env
-      - release.env
     # 필수 값은 여기서 한 번 더 요구한다(${VAR:?}). 빠지면 컨테이너를 만들기 전에 compose 가
     # 이름을 찍고 멈춘다 — 앱은 ADMIN_OPS_TOKEN 이 없으면 admin 기능만 조용히 빼고 뜨고,
     # S3 자격증명이 없어도 뜬 뒤 업로드만 503 이라 앱의 기동 실패에 기댈 수 없다.
@@ -107,6 +109,8 @@ services:
       GEMINI_COACH_CLASSIFY_MODEL: ${GEMINI_COACH_CLASSIFY_MODEL:-gemini-3.1-flash-lite}
       ACTTUB_COACH_CLASSIFY_THINKING: ${ACTTUB_COACH_CLASSIFY_THINKING:-minimal}
       ACTTUB_COACH_CLASSIFY_HISTORY: ${ACTTUB_COACH_CLASSIFY_HISTORY:-4}
+      # 코칭 탭 진행 값(SOMA-810) — 묶음의 practice_count·practice_goal, 회차의 video_duration_ms. 꺼져 있으면 응답이 예전과 같다.
+      ACTTUB_COACHING_TAB_PROGRESS_ENABLED: ${ACTTUB_COACHING_TAB_PROGRESS_ENABLED:-false}
       ACTTUB_COACH_FREE_VIDEO_FIRST_ONLY: ${ACTTUB_COACH_FREE_VIDEO_FIRST_ONLY:-true}
       ACTTUB_COACH_VIDEO_FPS: ${ACTTUB_COACH_VIDEO_FPS:-0.5}
       ACTTUB_COACH_STATIC_RULES_IN_PREFIX: ${ACTTUB_COACH_STATIC_RULES_IN_PREFIX:-true}
@@ -118,8 +122,8 @@ services:
       READING_RETRANSCRIBE_MIN_DURATION_MS: ${READING_RETRANSCRIBE_MIN_DURATION_MS:-1500}
       # PG 심사 전용 테스트 빌링(SOMA-620). dev에서만 명시적으로 켜며 기본은 꺼짐이다.
       # 실제 결제 키는 API가 거부한다. 웹 컨테이너에는 이 값을 전달하지 않는다.
-      # 리딩 발음 보고서(SOMA-606, 실험). dev .env 에서만 켠다 — 기본은 꺼짐이다. 켜면 허용 사용자 목록과 Pro 배우가 받는다(SOMA-967).
-      # 채점 서비스는 아래 pron(프로필 pron)이다. 운영 .env 에는 이 값들과 프로필을 넣지 않는다.
+      # 리딩 발음 보고서(SOMA-606, 실험). 기본은 꺼짐이고 dev·운영 .env 가 켠다. 켜면 허용 사용자 목록과 Pro 배우가 받는다(SOMA-967).
+      # 채점 서비스는 아래 pron(프로필 pron)이다.
       PRON_REPORT_ENABLED: ${PRON_REPORT_ENABLED:-false}
       PRON_REPORT_ALLOWED_USERS: ${PRON_REPORT_ALLOWED_USERS:-}
       PRON_SCORER_URL: ${PRON_SCORER_URL:-}
@@ -137,6 +141,13 @@ services:
       BILLING_FREE_LIMITS_ENABLED: ${BILLING_FREE_LIMITS_ENABLED:-false}
       # 무료 코칭 한 번의 배우 답 상한(SOMA-1131). 무료 한도가 걸리는 회원에게만 쓰고, 0 이하면 끈다.
       COACHING_FREE_REPLY_LIMIT: ${COACHING_FREE_REPLY_LIMIT:-7}
+      # 무료 코칭 한도 뒤 「광고 보고 1회 더」(SOMA-1067). 기본 꺼짐, 하루 상한 1.
+      COACHING_REWARDED_AD_ENABLED: ${COACHING_REWARDED_AD_ENABLED:-false}
+      COACHING_REWARDED_AD_DAILY_LIMIT: ${COACHING_REWARDED_AD_DAILY_LIMIT:-1}
+      # 친구 초대(SOMA-865). 기본 꺼짐. 지급한 Pro 기간은 결제 기능이 열려 있어야 Pro 로 보인다.
+      INVITE_ENABLED: ${INVITE_ENABLED:-false}
+      INVITE_INVITER_MONTHLY_CAP: ${INVITE_INVITER_MONTHLY_CAP:-5}
+      INVITE_REDEEM_WINDOW_DAYS: ${INVITE_REDEEM_WINDOW_DAYS:-7}
       BILLING_PUBLIC_ORIGIN: ${BILLING_PUBLIC_ORIGIN:-}
       BILLING_WEB_RETURN_URL: ${BILLING_WEB_RETURN_URL:-}
       BILLING_TOSS_CLIENT_KEY: ${BILLING_TOSS_CLIENT_KEY:-}
@@ -186,12 +197,15 @@ services:
       resources:
         limits:
           cpus: ${API_CPU_LIMIT:-1.5}
-          memory: ${API_MEM_LIMIT:-1536m}
+          memory: ${API_MEM_LIMIT:-2g}
     logging: *logging
 
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    # API 연결 상한 250(application.yml)이 배포 중 둘이라 500 이고, 백업·모니터링·관리 접속 몫으로 100 을 더 둔다.
+    # 바꾸면 db 가 다시 만들어져 몇 초 끊긴다(deploy.sh 3단계).
+    command: ["postgres", "-c", "max_connections=600"]
     environment:
       # 기본값은 위 api 의 DATABASE_URL 과 짝이다.
       POSTGRES_USER: ${POSTGRES_USER:-acttub}
@@ -211,10 +225,11 @@ services:
       start_period: 10s
     # 박스에서 가장 마지막에 죽어야 한다(위 api 의 oom_score_adj 참고).
     oom_score_adj: -800
+    # API 연결 250 개가 늘 열려 있으면 DB 가 0.55GB 안팎을 쓴다(SOMA-1190 dev 측정). 512m 이면 넘으므로 dev 도 운영과 같게 둔다.
     deploy:
       resources:
         limits:
-          memory: ${DB_MEM_LIMIT:-512m}
+          memory: ${DB_MEM_LIMIT:-1536m}
     logging: *logging
 
   web:
@@ -321,10 +336,10 @@ services:
           memory: 128m
     logging: *logging
 
-  # 리딩 발음 채점 서비스(SOMA-606, apps/pron). 프로필 pron 이라 COMPOSE_PROFILES 에 pron 을 넣은 환경(dev)에서만 뜬다.
-  # 호스트 포트도 터널도 없다 — api 만 default 네트워크에서 http://pron:8000 으로 부른다. 이미지는 아직 배포 워크플로가
-  # 굽지 않는다: apps/pron 을 서버에서 직접 빌드해 PRON_IMAGE 로 태그하고 `compose --profile pron up -d pron` 으로 띄운다.
-  # deploy.sh 는 이 서비스를 만들거나 다시 만들지 않는다(api·web·db·proxy·cloudflared·backup 만 이름으로 올린다).
+  # 리딩 발음 채점 서비스(SOMA-606, apps/pron). 프로필 pron 이라 pron 프로필로 띄운 환경에서만 뜬다(dev·운영 모두 띄워 둔다).
+  # 호스트 포트도 터널도 없다 — api 만 default 네트워크에서 http://pron:8000 으로 부른다. 이미지는 배포 워크플로가 apps/pron
+  # 트리 해시로 굽고(build_pron), deploy.sh 가 release.env 의 PRON_IMAGE 로 고정한 뒤 새 api 가 응답하면 갈아 끼운다(9단계).
+  # 기본값 acttub-pron:local 은 서버에서 손으로 빌드해 띄울 때만 쓴다.
   pron:
     image: ${PRON_IMAGE:-acttub-pron:local}
     profiles: [pron]

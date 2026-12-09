@@ -50,6 +50,9 @@
 
 ops-core
 
+- 코칭의 `close_reason`은 [practice.coach의 종료 사유](../practice/coach.md#상태)를 그대로 낸다.
+  `purpose_closed`·`input_rejected`·`unknown`도 세션 목록과 `close_reasons` 집계에서 각각 유지하며 `exhausted`로 합치지 않는다.
+  기존 행은 재분류하지 않는다. 운영 도구의 라벨도 정상 완료·목적별 정리·입력 거절·분류 불가를 구분한다.
 - **통합 이용 기록**(`activity_rows`): 코칭 세션·대본 리딩 세션·삭제되지 않은 챌린지 참여작의 전체 기록을 한 목록으로 낸다. 기존
   `sessions`·`features`의 뜻은 바꾸지 않는다.
   - 각 행은 `activity_id`(`coaching:`·`reading:`·`challenge:` + 원천 행 id), `feature`, `created_at`, `actor`, `signup_at`,

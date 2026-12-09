@@ -22,13 +22,14 @@
 | `POST /v2/push-opens` | 헤더 `Authorization`(로그인한 회원, 동의·프로필 게이트 밖), `RecordPushOpenRequest`: `kind`(1~40자)·`reminder_kind`(40자 이하)·`template_id`(60자 이하)·`platform`(ios/android), 뒤의 셋은 없어도 된다 | 204. push_opens 에 한 줄 | 게스트 `member_only` 403, 422 배열, 한 회원당 분당 60회 초과 429 |
 | `PushService#onAnalysisComplete` (분석 워커가 분석을 끝낼 때) | 분석 세션 | 분석 완료 토글이 켜진 회원의 토큰 전부에 Expo 푸시 | 실패는 밖으로 내보내지 않고 보고한다. `DeviceNotRegistered` 토큰은 지운다 |
 | `PushService#onScriptSplit` (대본 나누기 워커가 대본을 저장한 뒤, SOMA-960) | 회원·대본 | 분석 완료 토글이 켜진 회원의 토큰 전부에 Expo 푸시(data `kind=script_split_complete`, `script_id`) | 분석 완료와 같다 |
+| `PushService#onInviteRewarded` (친구 초대 보상이 지급된 뒤, SOMA-865) | 회원·역할(초대한 사람/받은 사람) | 분석 완료 토글이 켜진 회원의 토큰 전부에 Expo 푸시(data `kind=invite_reward`) | 분석 완료와 같다. 행동은 [account.invite](invite.md) |
 | 챌린지 알림 발송 | 챌린지 사건 | 챌린지 토글이 켜진 회원에게 푸시 | 정본은 challenge.notification |
+| `PushService#onDirectMessage` (1:1 메시지 보내기 뒤, SOMA-1039) | 받는 사람·대화 | 토큰 전부에 Expo 푸시(data `kind=direct_message`, `conversation_id`). 메시지만 끄는 토글은 없다 | 분석 완료와 같다. 정본은 [community.messages](../community/messages.md) |
 | `PracticeReminderScheduler` (10분마다, `PRACTICE_REMINDER_ENABLED=true`일 때만) | 연습 알림 대상 회원(「개인화 연습 알림」) | 대상 회원의 토큰에 Expo 푸시. 한국 날짜마다 연습 권유와 연속 기록 중 하나만(하루 최대 하나, SOMA-987) | 실패는 보고한다(회원 한 명의 실패가 나머지를 막지 않는다). `DeviceNotRegistered` 토큰은 지운다 |
 
 ## 상태
 없음. 토글은 켬·끔 값이고 push_tokens 행은 있거나 없을 뿐 생애가 없다. 개인화 연습 알림은 회원·한국 날짜·칸(practice·streak)마다
-보낸 기록(practice_reminder_sends) 한 줄을 남기고, 어떤 종류·문구를 보냈는지도 함께 적는다. 옛 저녁 8시 고정 알림의 기록 표
-(evening_reminder_sends)는 남아 있지만 이제 아무도 쓰지 않는다.
+보낸 기록(practice_reminder_sends) 한 줄을 남기고, 어떤 종류·문구를 보냈는지도 함께 적는다.
 
 ## 규칙·제약
 - 푸시 토큰은 폰이 알림 권한을 허용하면 등록한다. 한 사람에 폰 여러 대, 1:N이다. 등록은 보호 기능이라
@@ -39,7 +40,7 @@
   값이고 남이 지워도 피해는 알림을 못 받는 것뿐이다. 삭제 요청은 IP별로 분당 60회까지다.
 - 푸시를 눌러 앱을 연 것은 서버에 한 줄 남긴다(push_opens: 회원, `kind`, 연습 알림이면 `reminder_kind`·`template_id`, 플랫폼, 앱 버전, 연 시각). `kind` 는 푸시 data 의 kind 그대로(evening_reminder·analysis_complete·entry_liked 등)이고 모르면 `unknown` 이다. 보낸 기록(practice_reminder_sends 의 template_id·kind, notifications.kind)과 이어 푸시로 돌아온 사람을 재려는 측정이다. 동의가 남은 회원이 눌러도 남기고, 앱이 꺼져 있다가 푸시로 열린 경우와 로그인보다 먼저 눌린 경우도 로그인 뒤에 보낸다. 앱은 기다리지 않고 실패는 한 번만 다시 보낸다. 탈퇴하면 이 기록도 지운다. 기존 `reminder_open` 분석 이벤트는 그대로다.
 - 토글 셋의 기본값은 모두 켜짐이다. 알림 권한을 허용한 사람은 설정을 건드리지 않아도 바로 받는다.
-- 토큰을 지우는 때: 로그아웃, 탈퇴, 알림 토글 셋을 다 끔, 발송 결과가 "등록되지 않은 기기"일 때.
+- 토큰을 지우는 때: 로그아웃, 탈퇴, 게스트 옮기기([account.guest](guest.md#상태)), 알림 토글 셋을 다 끔, 발송 결과가 "등록되지 않은 기기"일 때.
   잘못된 토큰이 쌓이지 않게 한다. 토글 하나만 꺼져 있으면 토큰은 두고 서버가 보내기 전에 프로필의
   토글을 읽어 거른다. 셋 중 하나를 다시 켜면 앱이 이 폰의 토큰을 다시 등록한다. 토글은 회원 단위라
   셋을 다 끄면 서버가 그 회원의 토큰을 전부 지운다. 다른 기기는 다음에 앱을 열 때 다시 등록한다.

@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.feature.audition.domain.AuditionRules;
+import com.acttub.actingapi.content.audition.domain.AuditionRules;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;

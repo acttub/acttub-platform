@@ -414,7 +414,8 @@ export interface paths {
         /**
          * Purge Video File
          * @description 파일만 파기한다 — 회차·참여작의 기록은 남기고 객체와 받아쓰기를 지운다. 그 영상은 재생 불가로
-         *     표시되고 총량에서 빠진다. 총량이 가득한 계정이 공간을 되찾는 길이다.
+         *     표시되고 총량에서 빠진다. 총량이 가득한 계정이 공간을 되찾는 길이다. 공개 챌린지 참여작이 쓰는 영상이면
+         *     409 video_in_public_entry 이고 아무것도 지우지 않는다 — 참여작을 먼저 비공개로 돌리거나 지운다.
          */
         post: operations["purge_video_file_v2_videos__video_id__purge_file_post"];
         delete?: never;
@@ -1074,6 +1075,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/messages/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Direct Conversations
+         * @description 메시지가 하나라도 있는 내 대화, 마지막 메시지가 최근인 것부터. 깨진 커서 400 invalid_cursor.
+         */
+        get: operations["list_conversations_v2_messages_conversations_get"];
+        put?: never;
+        /**
+         * Start Direct Conversation
+         * @description 게시판 글·댓글의 작성자와 대화를 연다. 방향과 무관하게 두 사람의 대화가 이미 있으면 그 대화를 200 으로 준다(한도를 세지 않는다). 새 대화는 201 이고 하루 20개까지다(429 daily_conversation_limit). 자기 자신 400 cannot_message_self, 없거나 게스트·탈퇴한 상대 404 user_not_found, 보이지 않는 글 404 post_not_found, 어느 쪽이든 차단했으면 403 message_blocked.
+         */
+        post: operations["start_conversation_v2_messages_conversations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/messages/conversations/{conversation_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Direct Conversation
+         * @description 대화(상대)를 신고한다. 게시판 신고와 같은 사유를 받고 운영 채널에 알린다. 같은 대화를 다시 신고하면 409 already_reported. 참여자가 아니면 404 conversation_not_found.
+         */
+        post: operations["report_conversation_v2_messages_conversations__conversation_id__reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/messages/conversations/{conversation_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Direct Conversation Read
+         * @description 지금까지 온 메시지를 읽은 것으로 둔다. 다시 불러도 같다. 참여자가 아니면 404 conversation_not_found.
+         */
+        post: operations["mark_read_v2_messages_conversations__conversation_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/messages/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Direct Messages
+         * @description 대화의 메시지, 최근 것부터. next_cursor 로 더 옛 것을 읽는다. 참여자가 아니면 404 conversation_not_found.
+         */
+        get: operations["list_messages_v2_messages_conversations__conversation_id__messages_get"];
+        put?: never;
+        /**
+         * Send Direct Message
+         * @description 글자만 보낸다(앞뒤 공백을 걷고 1~1000자). 하루 300개(429 daily_message_limit). 같은 request_id·같은 본문은 같은 메시지(200), 다른 본문은 422 request_fingerprint_mismatch. 상대가 탈퇴했으면 403 partner_unavailable, 어느 쪽이든 차단했으면 403 message_blocked. 받는 사람에게 푸시가 간다(같은 대화는 1분에 한 번).
+         */
+        post: operations["send_message_v2_messages_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/me/practice-feedback/claim": {
         parameters: {
             query?: never;
@@ -1206,6 +1295,30 @@ export interface paths {
          * @description 3초 이상 재생된 사건 하나. 같은 event_id 는 한 번만 세고 본인 재생은 세지 않는다. 볼 수 없는 참여작은 404.
          */
         post: operations["record_view_v2_entries__id__views_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/entries/{id}/share-frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Challenge Entry Share Frame
+         * @description 본인 참여작 영상에 공유 프레임(1080×1920)을 씌운다. 만들어 둔 것이 있으면 ready(200)와 받을 주소, 만드는
+         *     중이면 rendering(202)이라 같은 요청을 다시 보낸다. 실패는 failed(200)로 한 번 알리고 다음 요청이 다시 만든다.
+         *     영상은 본인 재생과 같다(모자이크본이 준비됐으면 모자이크본). 남의·삭제된 참여작 404 entry_not_found, 파일
+         *     파기 422 video_not_ready, 얼굴 가림을 켰는데 모자이크본이 아직 없음 422 mosaic_not_ready(원본에 씌우지 않는다),
+         *     저장소 없음 503 storage_not_configured.
+         */
+        post: operations["request_share_frame_v2_entries__id__share_frames_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2285,6 +2398,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/messages/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Unread Direct Messages
+         * @description 내 모든 대화에서 상대가 보냈고 아직 읽지 않은 메시지 수(프로필 탭의 「메시지」 배지).
+         */
+        get: operations["unread_count_v2_messages_unread_count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/messages/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Direct Conversation
+         * @description 대화방 머리(상대, 시작 글, 보낼 수 있는지). 참여자가 아니면 404 conversation_not_found.
+         */
+        get: operations["get_conversation_v2_messages_conversations__conversation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/me": {
         parameters: {
             query?: never;
@@ -2426,6 +2579,28 @@ export interface paths {
         };
         /** List Blocked Users */
         get: operations["list_blocks_v2_me_blocks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/entries/{id}/share-frames/{frame}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Challenge Entry Share Frame Preview
+         * @description 공유 프레임 미리보기 JPEG(폭 540)의 주소. 영상 한 장면에 서버 영상과 같은 틀을 씌운다. frame 은 white·blue·black
+         *     이고 none 은 틀 없이 장면만이다. 오류는 프레임 요청과 같다. 단 none 은 mosaic_not_ready 없이 본인 재생과 같은
+         *     장면을 보인다.
+         */
+        get: operations["get_share_frame_preview_v2_entries__id__share_frames__frame__preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4338,6 +4513,8 @@ export interface components {
             previous_conversations: components["schemas"]["PreviousConversation"][];
             /** Session Purpose */
             session_purpose?: ("evaluate" | "stuck" | "character" | "concern" | "reading") | null;
+            /** Video Duration Ms */
+            video_duration_ms?: number | null;
         };
         /** PracticeJob */
         PracticeJob: {
@@ -4475,6 +4652,110 @@ export interface components {
             year: number;
             kind: components["schemas"]["PortfolioCreditKindInput"];
         };
+        /** StartDirectConversationRequest */
+        StartDirectConversationRequest: {
+            /**
+             * User Id
+             * Format: uuid
+             * @description 대화 상대(게시판 글·댓글의 작성자)
+             */
+            user_id: string;
+            /** Post Id */
+            post_id?: string | null;
+        };
+        /** DirectConversationOriginPost */
+        DirectConversationOriginPost: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /** DirectConversationPartner */
+        DirectConversationPartner: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Name
+             * @description 공개 이름(게시판과 같다, 없으면 "배우"). 탈퇴했으면 "탈퇴한 사용자"
+             */
+            name: string;
+            /** Photo Url */
+            photo_url: string | null;
+            /** Withdrawn */
+            withdrawn: boolean;
+        };
+        /** DirectConversationPayload */
+        DirectConversationPayload: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            partner: components["schemas"]["DirectConversationPartner"];
+            origin_post: components["schemas"]["DirectConversationOriginPost"] | null;
+            /** Can Send */
+            can_send: boolean;
+            /** Unavailable Reason */
+            unavailable_reason: "partner_unavailable" | "message_blocked" | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Last Message At */
+            last_message_at: string | null;
+        };
+        /** DirectConversationReportRequest */
+        DirectConversationReportRequest: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "copyright" | "inappropriate" | "spam" | "duplicate" | "other" | "abuse" | "sexual" | "privacy";
+            /** Detail */
+            detail?: string | null;
+        };
+        /** SendDirectMessageRequest */
+        SendDirectMessageRequest: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Body
+             * @description 앞뒤 공백을 걷고 1~1000자(코드 포인트). 글자만이다
+             */
+            body: string;
+        };
+        /** DirectMessagePayload */
+        DirectMessagePayload: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Body */
+            body: string;
+            /** Mine */
+            mine: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** PracticeFeedbackStatus */
         PracticeFeedbackStatus: {
             /** Asked */
@@ -4550,6 +4831,26 @@ export interface components {
              * Format: uuid
              */
             event_id: string;
+        };
+        /** ChallengeEntryShareFrameRequest */
+        ChallengeEntryShareFrameRequest: {
+            /**
+             * Frame
+             * @enum {string}
+             */
+            frame: "white" | "blue" | "black";
+        };
+        /** ChallengeEntryShareFrameVideo */
+        ChallengeEntryShareFrameVideo: {
+            /**
+             * Status
+             * @description rendering 이면 만드는 중이라 같은 요청을 다시 보낸다. failed 는 한 번만 알리고, 그다음 요청이 다시
+             *     만든다.
+             * @enum {string}
+             */
+            status: "rendering" | "ready" | "failed";
+            /** Video Url */
+            video_url: string | null;
         };
         /** EntryCommentCreateRequest */
         EntryCommentCreateRequest: {
@@ -5410,7 +5711,7 @@ export interface components {
          * ConsentType
          * @enum {string}
          */
-        ConsentType: "terms" | "privacy" | "ai_analysis" | "retention" | "cloud_voice" | "script_split" | "marketing_email" | "marketing_push";
+        ConsentType: "terms" | "privacy" | "ai_analysis" | "retention" | "data_sharing" | "cloud_voice" | "script_split" | "marketing_email" | "marketing_push";
         /** SignedInResponse */
         SignedInResponse: {
             /**
@@ -5647,6 +5948,10 @@ export interface components {
             in_progress_practice_id?: string | null;
             /** Practices */
             practices: components["schemas"]["Practice"][];
+            /** Practice Count */
+            practice_count?: number | null;
+            /** Practice Goal */
+            practice_goal?: number;
         };
         /** PortfolioCreditPatch */
         PortfolioCreditPatch: {
@@ -6086,6 +6391,60 @@ export interface components {
             /** Days */
             days: string[];
         };
+        /** DirectUnreadCountResponse */
+        DirectUnreadCountResponse: {
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** DirectConversationListResponse */
+        DirectConversationListResponse: {
+            /** Conversations */
+            conversations: components["schemas"]["DirectConversationSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** DirectConversationSummary */
+        DirectConversationSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            partner: components["schemas"]["DirectConversationPartner"];
+            last_message: components["schemas"]["DirectLastMessage"] | null;
+            /**
+             * Unread Count
+             * @description 상대가 보냈고 내가 아직 읽지 않은 수
+             */
+            unread_count: number;
+            /** Last Message At */
+            last_message_at: string | null;
+        };
+        /** DirectLastMessage */
+        DirectLastMessage: {
+            /**
+             * Preview
+             * @description 본문 앞 80자
+             */
+            preview: string;
+            /** Mine */
+            mine: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** DirectMessageListResponse */
+        DirectMessageListResponse: {
+            /**
+             * Messages
+             * @description 최근 것부터
+             */
+            messages: components["schemas"]["DirectMessagePayload"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** ChallengeEntry */
         ChallengeEntry: {
             /**
@@ -6254,6 +6613,14 @@ export interface components {
         BlockedUsers: {
             /** Users */
             users: components["schemas"]["BlockedUser"][];
+        };
+        /** ChallengeEntryShareFramePreview */
+        ChallengeEntryShareFramePreview: {
+            /**
+             * Image Url
+             * @description 10분 동안 받을 수 있는 JPEG 주소(폭 540)
+             */
+            image_url: string;
         };
         /** EntryCommentPage */
         EntryCommentPage: {
@@ -6676,6 +7043,8 @@ export interface components {
             monologue_next_at: number;
             /** Monologue Touch Min */
             monologue_touch_min: number;
+            /** Stable Advance Ms */
+            stable_advance_ms: number;
         };
         /**
          * AdCreative
@@ -9073,6 +9442,166 @@ export interface operations {
             };
         };
     };
+    list_conversations_v2_messages_conversations_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectConversationListResponse"];
+                };
+            };
+        };
+    };
+    start_conversation_v2_messages_conversations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartDirectConversationRequest"];
+            };
+        };
+        responses: {
+            /** @description Existing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectConversationPayload"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectConversationPayload"];
+                };
+            };
+        };
+    };
+    report_conversation_v2_messages_conversations__conversation_id__reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectConversationReportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mark_read_v2_messages_conversations__conversation_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_messages_v2_messages_conversations__conversation_id__messages_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectMessageListResponse"];
+                };
+            };
+        };
+    };
+    send_message_v2_messages_conversations__conversation_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendDirectMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectMessagePayload"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectMessagePayload"];
+                };
+            };
+        };
+    };
     claim_practice_feedback_v2_me_practice_feedback_claim_post: {
         parameters: {
             query?: never;
@@ -9260,6 +9789,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    request_share_frame_v2_entries__id__share_frames_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChallengeEntryShareFrameRequest"];
+            };
+        };
+        responses: {
+            /** @description Ready or failed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeEntryShareFrameVideo"];
+                };
+            };
+            /** @description Rendering */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeEntryShareFrameVideo"];
+                };
             };
         };
     };
@@ -11173,6 +11737,48 @@ export interface operations {
             };
         };
     };
+    unread_count_v2_messages_unread_count_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectUnreadCountResponse"];
+                };
+            };
+        };
+    };
+    get_conversation_v2_messages_conversations__conversation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectConversationPayload"];
+                };
+            };
+        };
+    };
     get_me_v2_me_get: {
         parameters: {
             query?: never;
@@ -11354,6 +11960,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BlockedUsers"];
+                };
+            };
+        };
+    };
+    get_share_frame_preview_v2_entries__id__share_frames__frame__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                frame: "white" | "blue" | "black" | "none";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeEntryShareFramePreview"];
                 };
             };
         };

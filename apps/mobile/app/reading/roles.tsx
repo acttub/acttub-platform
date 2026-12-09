@@ -1,6 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 
 import { palette } from '@/constants/palette';
@@ -54,6 +54,9 @@ export default function ReadingRoles() {
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  // 대본 전체·배역 수정에서 이름·말하는 배역을 고치고 돌아오면 현재 대본을 다시 그린다(SOMA-1203).
+  const [, setFocusTick] = useState(0);
+  useFocusEffect(useCallback(() => setFocusTick((n) => n + 1), []));
   /**
    * 미리 듣기 차례 번호. 멈춤·다른 미리 듣기·저장·화면 닫기마다 올린다 — 샘플·모델을 기다리는 동안 멈췄으면
    * 기다림이 끝나도 틀지 않는다(engine.play 는 앞선 stop 을 모른다).
@@ -216,6 +219,16 @@ export default function ReadingRoles() {
           </Pressable>
         </View>
 
+        {/* 배역이 잘못 잡혔을 때 줄마다 고치는 대본 전체로 가는 입구(SOMA-1203). */}
+        <Pressable
+          style={({ pressed }) => [styles.hint, pressed && styles.pressed]}
+          onPress={() => router.push('/reading/full')}
+          accessibilityRole="button"
+          ph-label="reading_roles_fix_hint">
+          <Text style={styles.hintText}>{t('reading.voicesRoleHint')}</Text>
+          <Text style={styles.hintAction}>{t('reading.voicesRoleHintAction')}</Text>
+        </Pressable>
+
         <View style={styles.sectionHead}>
           <Text style={styles.section}>{t('reading.voicesSection')}</Text>
           <Text style={styles.meta}>{t('reading.voicesNote')}</Text>
@@ -261,6 +274,18 @@ export default function ReadingRoles() {
                   ph-label="reading_voice_preview"
                   onPress={() => togglePreview(c.id)}>
                   <Feather name={playing ? 'square' : 'volume-2'} size={18} color={playing ? palette.onAccent : palette.textSub} />
+                </Pressable>
+                <Pressable
+                  hitSlop={8}
+                  onPress={() => {
+                    stopPreview();
+                    setPreviewing(null);
+                    router.push({ pathname: '/reading/role-edit', params: { id: c.id } });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('reading.voicesRoleEditLabel', { name: c.name })}
+                  ph-label="reading_role_edit">
+                  <Text style={styles.edit}>{t('reading.voicesRoleEdit')}</Text>
                 </Pressable>
               </View>
             );
@@ -308,6 +333,10 @@ const styles = StyleSheet.create({
   meta: { ...type.caption, color: palette.textMeta },
   previewing: { ...type.captionBold, color: palette.blueDeep },
   viewAll: { ...type.body2Bold, color: palette.blueDeep },
+  hint: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2], backgroundColor: palette.blueSoft, borderRadius: radius.md, paddingVertical: space[3], paddingHorizontal: 14, marginTop: -space[3] },
+  hintText: { ...type.body2, flexShrink: 1, color: palette.textSub },
+  hintAction: { ...type.body2Bold, color: palette.blueDeep },
+  edit: { ...type.captionBold, color: palette.blueDeep },
   sectionHead: { gap: space[1], marginBottom: -space[3] },
   section: { ...type.headline, color: palette.text },
   list: { gap: space[3] },

@@ -1,0 +1,53 @@
+# pull_request 는 PR merge ref 에 있는 이 파일로 돌고, pull_request_target 은 base(main)에 있는 파일로 돕니다.
+# pull_request_target 이면 이 파일의 변경이 그 변경을 싣는 릴리스 PR 에는 적용되지 않습니다(main 에 없을 때는 아예 안 돕니다).
+name: main PR 알림
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, closed]
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Slack 통지
+    if: >-
+      github.event.action == 'opened'
+      || (github.event.action == 'edited' && github.event.changes.base)
+      || github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Slack 통지
+        env:
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${WEBHOOK}" ]; then
+            echo "SLACK_WEBHOOK_DEPLOY 미설정 — 통지를 건너뜁니다."
+            exit 0
+          fi
+
+          if [ "$MERGED" = true ]; then
+            color="#8250df"
+            head=":large_purple_circle: *main PR 머지* — 운영 배포가 시작됩니다"
+          else
+            color="#1f883d"
+            head=":large_green_circle: *main PR 열림*"
+          fi
+
+          # Slack mrkdwn 은 & < > 를 링크·멘션 문법에 쓰므로 본문에 넣는 값은 이스케이프해야 깨지지 않습니다.
+          jq -n --arg head "$head" --arg color "$color" --arg url "$PR_URL" --arg number "$NUMBER" \
+            --arg title "$TITLE" --arg branch "$HEAD_REF" --arg actor "$GITHUB_ACTOR" '
+            def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+            {attachments: [{color: $color, mrkdwn_in: ["text"],
+              text: "\($head)\n<\($url)|#\($number) \($title | esc)> · `\($branch | esc)` → `main` · \($actor)"}]}' \
+            | curl -sS --fail-with-body -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
+          echo

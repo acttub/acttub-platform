@@ -113,7 +113,7 @@ reading_recording_retranscripts.status — 녹음 하나의 서버 다시 받아
   작으면 보내지 않는다(silent). 그 밖에는 받아쓰기 모델(Gemini)로 보내 받은 글로 transcript를 채우고 matched를 다시 정한다. 하루 호출
   한도(`READING_RETRANSCRIBE_DAILY_LIMIT`)에 닿으면 다음 주기로 미룬다. 시도는 2회, 임대는 300초다. 녹음 객체와 행은 그대로 두고
   내용만 읽는다. 기준값은 `RetranscribeConfiguration`이 정본이다. 녹음 주인이 활성 계정이 아니면(탈퇴 뒤 남은 보관 녹음) 모델에 보내지
-  않고 stale로 닫으며, 받아쓰는 사이에 탈퇴했어도 녹음의 transcript를 채우지 않는다([공통 「모델을 기다린 뒤의 저장」](../common.md)).
+  않고 stale로 닫으며, 받아쓰는 사이에 탈퇴했어도 녹음의 transcript를 채우지 않는다([공통 「저장 직전 재확인」](../common.md#저장-직전-재확인)의 모델을 기다린 뒤의 저장).
   임대를 잃은 워커는 녹음을 고치지 않는다.
 
 ## 예외

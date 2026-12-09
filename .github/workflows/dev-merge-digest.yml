@@ -1,0 +1,27 @@
+# 매일 09:00 KST 에 전날 dev 로 머지된 PR 목록을 #개발-소식에 보냅니다. 머지가 없으면 보내지 않습니다.
+# 규칙은 .github/scripts/dev-merge-digest.sh 머리말에 있습니다. PR 게이트가 아니라 ruleset 의 required check 에 넣지 않습니다.
+name: dev 머지 요약
+
+on:
+  schedule:
+    - cron: "0 0 * * *" # 00:00 UTC = 09:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  digest:
+    name: Slack 통지
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+      - name: 전날 머지 보내기
+        env:
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_NEWS }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/dev-merge-digest.sh

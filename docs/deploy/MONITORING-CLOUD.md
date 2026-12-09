@@ -16,11 +16,11 @@
 - `acttub-monitoring` 폴더와 동명 규칙 그룹(그룹 전체를 `rules.json` 기준으로 교체하므로 UI에서 이 그룹에 추가한 규칙은 사라진다)
 - `acttub-service`/`acttub-operations`/`acttub-infrastructure` 대시보드
 - `acttub-health-<환경>` 외부 점검. `health_origins`에서 뺀 환경의 점검은 `checks_unmanaged`로 보고만 하고 지우지 않는다
-- `acttub-slack` 알림 템플릿(`slack.tmpl`). 수신점은 webhook을 담고 있어 쓰지 않는다. 수신점이 이 템플릿을 부르지 않으면 `contact_unwired`로 보고만 한다
+- `acttub-slack` 알림 템플릿(`slack.tmpl`). 수신점은 webhook을 담고 있어 쓰지 않는다. 규칙이 쓰는 수신점이 없으면 `contacts_missing`으로 보고하고 `apply`는 쓰기 전에 멈춘다. 수신점이 이 템플릿을 부르지 않으면 `contact_unwired`로 보고만 한다
 
 규칙의 `unit`(`%`·`초`·`건`·`회`·`개`, 0/1 신호는 빈 값)으로 Slack의 관측값 표기(반올림·단위)와 `기준` 문구를 만든다. `condition`이 `<제목>: 관측값 …` 형태면 제목·기준과 겹치므로 본문에서 빼고, 설명이 담긴 문장일 때만 `조건`으로 보인다.
 
-`acttub-local-prometheus` 데이터 소스(PDC), `acttub-monitoring-slack` 수신점, Synthetic Monitoring 초기화는 **처음 한 번 사람이 만든다**(아래 절). `apply.py`는 이들이 있는지만 확인하고 없으면 쓰기 전에 멈춘다. 전체 `notification_policy`는 만들지 않는다. [전체 정책 트리는 하나의 리소스](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/)여서 다른 정책을 덮을 수 있기 때문이다. 각 규칙의 `notification_settings`로 전용 Slack 수신점에 직접 연결한다.
+`acttub-local-prometheus` 데이터 소스(PDC), Slack 수신점 `acttub-monitoring-slack`·`acttub-monitoring-slack-dev`, Synthetic Monitoring 초기화는 **처음 한 번 사람이 만든다**(아래 절). `apply.py`는 이들이 있는지만 확인하고 없으면 쓰기 전에 멈춘다. 전체 `notification_policy`는 만들지 않는다. [전체 정책 트리는 하나의 리소스](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/)여서 다른 정책을 덮을 수 있기 때문이다. 각 규칙의 `notification_settings`로 환경별 Slack 수신점에 직접 연결한다(`apply.py`의 `RECEIVER`). dev 규칙은 `acttub-monitoring-slack-dev`(#개발-점검)로, prod 규칙과 두 환경이 함께 쓰는 shared 규칙(호스트·수집·데이터 소스·토큰)은 `acttub-monitoring-slack`(#운영-장애)으로 간다.
 
 직접 통지의 `group_by`는 `alertname`·`grafana_folder`에 `environment`·`site`·`datasource`를 더한다. **서로 다른 규칙을 하나의 알림으로 합치는 구성은 아니다.** 공유 exporter·호스트·데이터 소스 문제는 원인별 공유 규칙으로 만들고, 수집 장애가 개별 서비스 규칙을 정상으로 바꾸지 않게 한다.
 `group_wait=10s`, `group_interval=1m`, `repeat_interval=1h`이며 복구 메시지를 보낸다.
@@ -36,7 +36,7 @@
 3. `apply.py`용 stack 서비스 계정 토큰을 **만료 기한을 두고** 만든다. 폴더·대시보드·알림 규칙·알림 템플릿 쓰기와 데이터 소스 조회가 필요하다(2026-09-14부터 `acttub-setup` 서비스 계정을 쓴다). Synthetic Monitoring은 stack의 SM 데이터 소스 프록시로 호출하므로 별도 SM 토큰은 없다.
 4. Synthetic Monitoring을 초기화하고 **공개 probe ID 한 개**와 수집 중인 **Cloud Metrics 데이터 소스 UID**를 `cloud.json`에 적는다(현재 probe 13 Seoul, `grafanacloud-prom`).
 5. PDC network를 만들고 [공식 PDC 절차](https://grafana.com/docs/grafana-cloud/observe-and-act/connect-externally-hosted/private-data-source-connect/configure-pdc/)대로 agent를 준비한다. 대상은 `prometheus:9090`만 허용한다. Cloud에 Prometheus 데이터 소스를 uid `acttub-local-prometheus`, URL `http://prometheus:9090`, 해당 PDC network, 기본 데이터 소스 아님으로 만든다. 수집 구성은 [홈서버 배포 문서](DEPLOY-HOME.md)와 `deploy/monitoring` 절차를 따른다.
-6. Slack incoming webhook을 **#서비스-장애**에 연결하고, 이름 `acttub-monitoring-slack`인 Slack 수신점을 만든다. 제목은 `{{ template "acttub.slack.title" . }}`, 본문은 `{{ template "acttub.slack.text" . }}`, 복구 메시지 켬. 템플릿 내용은 `apply.py`가 올린다. 실제 대상 채널은 webhook이 정한다.
+6. **#운영-장애** webhook은 Slack 앱 `acttub-monitoring`의 Incoming Webhooks에서 만든다. **#개발-점검** webhook은 GitHub 비밀값 `SLACK_WEBHOOK_DEV_CHECK`와 같은 것(Slack 앱 `acttub-deploy`)을 쓴다. Grafana의 Alerting > Contact points에서 통합이 Slack인 수신점을 webhook마다 하나씩 만든다. #운영-장애는 이름 `acttub-monitoring-slack`, #개발-점검은 `acttub-monitoring-slack-dev`다. 둘 다 제목은 `{{ template "acttub.slack.title" . }}`, 본문은 `{{ template "acttub.slack.text" . }}`, 복구 메시지 켬. 템플릿 내용은 `apply.py`가 올린다. 실제 대상 채널은 webhook이 정한다.
 7. 로그를 보내려면 stack의 Loki URL·User를 확인하고 `logs:write`만 가진 access policy 토큰을 만료 기한을 두고 만든다. 홈서버에 넣는 순서는 [수집 구성 「dev에 처음 켜는 순서」](../../deploy/monitoring/README.md#dev에-처음-켜는-순서)다.
 
 토큰은 레포 밖 권한 `0600` 파일이나 비밀 관리 도구에서 환경변수로 공급한다. 셸의 `set -x`, 명령행 인수, 스크린샷, PR·로그에 토큰을 남기지 않는다. PDC signing token·환경별 수집 토큰은 홈서버 측에만 둔다.
@@ -84,6 +84,7 @@ Cloud 외부 점검의 보관 기간(Free 플랜 14일)은 로컬 Prometheus의 
 
 서비스 전체 화면은 공개 health, 요청량·5xx·평균·p95(응답시간을 빠른 순서로 놓았을 때 95% 지점), 활성 알림, 마지막 갱신 시각을 보여 준다.
 API 요청량은 HTTP 재요청·폴링·멱등 응답 재사용도 포함한다. 일반 API 지연은 실제 `latency_class="ordinary"`만 사용해 health·metrics와 분석·코치·리포트의 장시간 경로를 제외한다.
+클라이언트 버전별 요청 수는 `acttub_http_requests_by_client_total{client,method,uri,status}`다. `client`는 요청 로그의 `client`와 같은 규칙으로 줄인 값(정해진 꼴만, 그 밖은 `other`, 없으면 `none`)이다. 다만 API 프로세스마다 처음 본 값을 상한(`HttpRequestMetrics.CLIENT_LIMIT`)까지만 제 이름으로 세고, 그 뒤의 새 값은 `other`로 센다. 재시작 전까지 `other`에 실제 새 버전이 섞일 수 있으므로 정확한 버전은 요청 로그의 `client` 칸에서 본다. `uri`·`status`는 `http_server_requests`와 같다. 426(업데이트)으로 막힌 요청도 부른 경로로 센다. 어떤 버전이 어떤 경로를 아직 부르는지 볼 때 쓴다(SOMA-1140).
 요청량·5xx 건수/비율·일반 지연의 요청 수 조건은 `acttub_http_requests_total`을 사용한다. API가 `status_class`·`latency_class`의 모든 조합을 0으로 먼저 등록하므로(값은 `HttpRequestMetrics`, 규칙은 [CONTRACT §6-4](../../apps/api/CONTRACT.md#6-4-관리용-모니터링-경로)), 새 라우트/상태의 첫 오류도 다음 수집에서 증가량으로 관측한다. 평균·p95·라우트별 상세는 기존 `http_server_requests_seconds_*`를 사용한다.
 
 - 공개 health 실패: Cloud SM 표본과 공개 URL을 확인한다. DB 연결은 별도 점검한다.
@@ -94,22 +95,20 @@ API 요청량은 HTTP 재요청·폴링·멱등 응답 재사용도 포함한다
 
 수집 실패·대상 누락·표본 갱신 중단은 `collect-*` 규칙이 본다. 표본이 끊기면 Prometheus 조회 범위(5분)가 지난 뒤 없음으로 바뀌어 2분 지속 뒤 울린다. 일정 시간 넘은 낡은 값은 서비스 조건 평가에서 제외한다. 개별 서비스는 Error/No Data에서 직전 상태를 유지한다([데이터 없음·오류 처리](https://grafana.com/docs/grafana/latest/alerting/fundamentals/alert-rule-evaluation/nodata-and-error-states/)). 정상 표본이 돌아오기 전에 복구로 해석하지 않는다.
 정상 수집 중 요청량 0은 무사용이다. p95의 `표본 없음`은 완료 표본이 없다는 뜻이다. 수집 상태가 실패·수집 전이거나 조회 자체가 Error이면 빈 화면을 정상으로 읽지 않는다.
-외부 실패가 조건 건수 아래로 줄어도 최신 점검이 실패이면 쿼리는 No Data를 반환한다. 수집 공백 전의 성공을 복구 근거로 쓰지 않으며, 최신의 신선한 성공 표본이 있어야 실패 조건 해소를 반환한다. 일반 API 지연은 확인된 요청 수가 최소 조건보다 적으면 조건을 해소하지만, 그 이상인데 histogram이 없거나 계산할 수 없으면 No Data를 반환한다. 별도 histogram 누락 규칙은 `+Inf` 버킷까지 확인한다.
+외부 실패가 조건 건수 아래로 줄어도 최신 점검이 실패이면 쿼리는 No Data를 반환한다. 수집 공백 전의 성공을 복구 근거로 쓰지 않으며, 최신의 신선한 성공 표본이 있어야 실패 조건 해소를 반환한다. 일반 API 지연은 확인된 요청 수가 최소 조건보다 적으면 조건을 해소하지만, 그 이상인데 histogram이 없거나 계산할 수 없으면 No Data를 반환한다. 별도 histogram 누락 규칙은 `+Inf` 버킷까지 확인한다. 이 규칙은 API 프로세스가 뜬 지 5분 안에는 울리지 않는다. 새 프로세스는 첫 일반 요청이 끝나기 전까지 histogram 이 없고, 요청 수의 5분 증가량에는 옛 프로세스의 요청이 남기 때문이다(배포·재시작마다 울리던 오탐, SOMA-1096).
 필수 API 지표 규칙은 HTTP 카운터의 모든 조합과 코치 진행 중 경로(`/v2/coach/start`·`reply`와 각각의 `/stream`)의 active count/sum/max를 확인한다. 이 경로 목록은 `HttpMonitoringConfiguration.ACTIVE_POST_ROUTES`와 같아야 한다. 수집 중인 다른 경로나 상태의 지표가 누락을 가리지 않으며 유휴 상태의 0은 정상적인 지표 존재로 취급한다.
 
 ## operations
 
-`kind` 값과 dependency 값은 `ExternalOperationMetrics`가 정한다. coach confirm은 report 원장 종류를 사용한다.
-새 고유 접수(`accepted`)·실행 시도(`attempts`)·실제 외부 호출(`external_calls`)·재큐(`requeues`)·종료 사건(`terminal`)을 구분한다. 실행 시도는 선점 뒤 첫 외부 호출에 들어간 횟수다. 실제 외부 호출은 기존 Port 호출 경계이며 SDK 내부 네트워크 재시도 수는 아니다. 같은 실행 안의 모델 재생성은 외부 호출만 늘리고 고유 접수나 실행 시도는 늘리지 않는다. 세는 기준의 뜻은 [CONTRACT §5-7](../../apps/api/CONTRACT.md#5-7-external_operations-lease-상태-전이--고정-계약)이다.
-멱등 응답 재사용은 새 고유 접수를 늘리지 않는다. HTTP 요청 수에서 고유 접수 수를 빼 재사용 횟수로 계산하지 않는다.
+`kind` 값은 `ExternalOperationMetrics`가 정한다. coach confirm은 report 원장 종류를 사용한다.
+이 화면의 External Operation 지표는 모두 `external_operations` 표를 주기적으로 집계한 gauge다. 현재 상태별 행 수(`current`), 시간 없는 행 수(`unmeasured`), 최장 시간, 집계 성공·시각이 있다.
 
-분석 최초 대기·재시도 대기·실제 실행·최초 접수부터 경과를 구분한다. 시간 없는 이전 행은 `unmeasured`에 표시한다. 이 값이 있으면 시간 gauge의 0을 정상 완료로 읽지 않는다. 영상 길이를 실행시간으로 쓰지 않는다.
+최초 대기·재시도 대기의 최장 시간, running 행의 나이, 최초 접수 후 미완료 경과를 구분한다. 시간 없는 이전 행은 `unmeasured`에 표시한다. 이 값이 있으면 시간 gauge의 0을 정상 완료로 읽지 않는다.
 원장 상태의 내부 집계 간격(`EXTERNAL_OPERATION_SNAPSHOT_MS`)과 Prometheus 수집 간격([수집 구성](../../deploy/monitoring/README.md#구성))이 따로 있다. 규칙 기준은 내부 갱신·수집·규칙 평가·통지 대기가 쌓이는 시간을 고려한 값이며, 실제 Cloud/Slack의 전송 지연은 아래 인수 검증에서 측정한다.
-분석 대기 p95는 `kind="analyze"`만 집계해 빠른 코치·리포트의 선점 대기가 분석의 대기 시간을 희석하지 않는다. 필수 External Operation 지표 규칙은 종류별 접수·시도·재큐·종료, 의존성별 호출, 대기/실행 상태와 미측정 상태, 최장 시간, histogram의 `+Inf` 버킷, 집계 성공/시각의 조합을 확인한다.
+필수 External Operation 지표 규칙(`operation-metric`)은 종류별 대기/실행 상태와 미측정 상태, 최장 시간, 집계 성공/시각의 조합을 확인한다.
 최장 대기는 `dashboards/operations.json`의 임계값부터 화면에서 주의 표시하고, `analysis-wait`(최장 대기)·`analysis-age`(최초 접수 후 미완료)가 Slack 조건이다. 코치는 `acttub_http_active_seconds_max`가 `http-inflight` 기준을 넘는 **진행 중 서버 HTTP 요청**을 본다. 브라우저가 요청을 취소해도 서버 처리는 계속될 수 있고, 프로세스가 끝난 뒤 남은 running 행은 원장 상태·Lease 지표로 본다. count/sum/max는 현재 진행 중 값이므로 `rate()`를 적용하지 않는다. inflight 경로 label은 `route`, 완료 HTTP 경로 label은 `uri`다.
 
-최종 실패는 새 `external|unexpected` 종료 사건으로 경고한다(`terminal`). `expected`는 장애에서 제외하고 `unclassified`는 별도 관측 정보 누락 경고다. **해제는 새 실패 발생 조건이 해소된 뜻이며 해당 External Operation의 성공이 아니다.** 카운터는 관측된 재시작을 `increase()`로 처리하지만 첫 scrape 이전이나 프로세스가 꺼진 수집 공백의 사건을 복구하지 못한다. 과거 원장 행을 새 종료 사건으로 소급 통지하지 않는다.
-종료 사건은 커밋 후 카운터이므로 DB 상태 집계의 성공·시각과 독립적으로 평가한다. API 수집과 해당 종류/분류 카운터가 모두 존재하고 신선해야 평가하며, DB 집계가 멈췄다는 이유로 새 실패 통지를 지연시키지 않는다.
+접수·시도·외부 호출·재큐·종료 사건 카운터와 시간 histogram, 최종 실패 경고 두 개(`terminal`·`unclassified`)는 옛 큐 워커와 함께 지웠다(SOMA-1140). 새 원장 `ai_jobs`에는 아직 이를 대신할 경고가 없다.
 원장 상태/Lease와 Sentry·Langfuse의 같은 환경·기간을 대조하며 재시도·Lease 상태를 모니터링 화면에서 변경하지 않는다. 설정 가능한 조사 링크에는 토큰·사용자 ID·세션·프롬프트·원문을 넣지 않는다.
 
 ## infrastructure
@@ -117,6 +116,8 @@ API 요청량은 HTTP 재요청·폴링·멱등 응답 재사용도 포함한다
 호스트 CPU·메모리·디스크는 공유 값 한 번만 집계한다. 디스크 `mountpoint`는 실제 데이터가 저장되는 호스트 경로와 대조한다.
 CPU·가용 메모리·디스크 여유는 `cpu`·`memory`·`disk` 규칙이, 디스크가 거의 찼을 때는 `disk-critical`이 지속 시간 없이 경고한다. JVM·GC·Hikari 연결 풀은 환경별로 본다.
 디스크 쓰기 한 건당 시간과 대기열은 장치별로 본다. 부하 시험 중 DB COMMIT이 멈추면 WAL fsync가 디스크 쓰기에 묶였는지 이 패널과 Hikari 대기 연결을 같은 시간대로 맞춰 본다. 알림 규칙은 없다.
+CPU 패키지 온도는 `cpu-temperature`, SSD Composite 온도는 `ssd-temperature`가 경고한다. 코어별 온도와 NVMe 개별 센서는 화면에서만 본다. 두 온도 지표가 없어지면 `host-metric`이 누락으로 경고한다.
+SSD SMART는 수명 사용률(`ssd-wear`), 장치가 정한 임계값 아래로 내려간 예비 공간(`ssd-spare`), 최근 1시간 안에 늘어난 미디어 오류(`ssd-media-errors`)가 경고다. 오류 기록 수는 지원하지 않는 명령도 쌓이므로 화면에서만 본다. 비정상 종료 횟수는 exporter가 내보내지 않아 전원 켜짐 횟수로 대신 본다([수집 구성 「지표 계약」](../../deploy/monitoring/README.md#지표-계약)). SMART를 읽지 못하면 `collect-smartctl`이 경고한다.
 DB는 인증된 내부 probe 실패가 지속될 때 경고한다(`db`). 공개 health만 정상이라고 DB 정상으로 판단하지 않는다([CONTRACT §6-4](../../apps/api/CONTRACT.md#6-4-관리용-모니터링-경로)).
 백업은 마지막 성공 뒤 경과(`backup-age`, 기준은 [DEPLOY-HOME §5](DEPLOY-HOME.md#5-자동-백업과-복원-검증)) 또는 미해결 실패 지속(`backup-failure`)이 경고다. 상태 읽기 실패·누락·파손·목적지 불일치는 별도 경고로 보고 마지막 성공 값으로 숨기지 않는다. exporter 단절 때 백업 복구를 보내지 않는다.
 백업 복구 여부는 상태 파일뿐 아니라 기존 [복원 검증 절차](DEPLOY-HOME.md#5-자동-백업과-복원-검증)로 확인한다. 알림을 끄려고 성공 시각을 수동 갱신하지 않는다.
@@ -147,11 +148,11 @@ Slack 메시지의 일시 중지 링크는 Grafana의 공식 `.SilenceURL`을 �
 | 비용/보관 | 실제 Free 플랜·활성 사용자 3명·해당 월 SM 누적 사용량, 선택한 환경의 계획량과 남은 여유, Cloud·로컬 보관 기간 구분. 추가 위치/주소 없음 |
 | PDC | network ID 일치, 연결 agent 확인, Cloud에서 local `up` 조회 성공. PDC가 prometheus:9090 외 DB/다른 호스트에 연결할 수 없음 |
 | 외부 health | 선택한 환경의 공개 health 정상 200+본문, 제어된 dev/격리 대상의 500·200+비정상본문·timeout·복구. 실제 외부 위치 한 개 |
-| 통지 배선 | #서비스-장애에 최초 알림이 도착하고 환경/대상/조건/관측값/시각/대시보드/절차 링크가 올바름. webhook 채널을 실제 수신으로 확인 |
+| 통지 배선 | prod·shared 알림은 #운영-장애, dev 알림은 #개발-점검에 최초 알림이 도착하고 환경/대상/조건/관측값/시각/대시보드/절차 링크가 올바름. webhook 채널을 실제 수신으로 확인 |
 | 시간 | 공개 연속 실패 시작~Slack 최초 수신 ≤5분. 다른 규칙은 조건/지속 시간 충족 후 ≤2분. 실제 수신 시각을 기록 |
 | 반복/해제 | 동일 장애 첫 통지 후 `repeat_interval`마다 재알림, 정상 관측 뒤 해제, 해제 뒤 재발은 새 최초 통지. 실패 사건 해제를 실행 성공으로 표시하지 않음 |
 | 데이터 단절 | 격리 환경 PDC/Prometheus Error/NoData 경고. 개별 서비스 직전 상태 유지, 거짓 복구 없음. 필수 대상/지표/집계 갱신을 각각 끊고 정상 관측 재개로 복구 |
 | 경계값 | HTTP 저트래픽/무표본, Expected Rejection, 새 실패 1건/미분류, 분석 대기·경과, inflight, 호스트·DB·백업의 `rules.json` 경계. 운영 데이터를 인위 변경하지 않음 |
 | Silence | 종료 날짜/시각·일치 labels·영향받는 규칙을 확인. 기간 내 미전송, 종료 후 조건이 남으면 재통지 |
 | 재적용/복구 | 실제 `diff` 검토, `apply` 뒤 `diff`가 변경 없음, 기존 타인 설정 보존, `.backups/`와 직전 커밋으로 복구 가능 |
-| 호스트 지표 | 실제 홈서버에서 node의 CPU·`MemAvailable`·데이터 filesystem·디스크 쓰기 값을 `/proc/stat`·`/proc/meminfo`·`df`·`/proc/diskstats`와 대조. 30일 예상 저장량과 여유 공간 확인 |
+| 호스트 지표 | 실제 홈서버에서 node의 CPU·`MemAvailable`·데이터 filesystem·디스크 쓰기 값을 `/proc/stat`·`/proc/meminfo`·`df`·`/proc/diskstats`와 대조. 온도는 `/sys/class/hwmon/*/temp*_input`, SMART는 호스트 `smartctl -a /dev/nvme0`과 대조. 30일 예상 저장량과 여유 공간 확인 |

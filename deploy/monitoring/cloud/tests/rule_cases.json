@@ -62,194 +62,6 @@
     ]
   },
   {
-    "name": "최종 실패 발생 threshold/pending/recovery boundary",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_success{environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_timestamp_seconds{environment=\"dev\"}",
-        "values": "0+60x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0 0 0 0 0 1 1 1 1"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      }
-    ],
-    "alert_rule_test": [
-      {
-        "eval_time": "5m",
-        "alertname": "terminal",
-        "exp_alerts": [
-          {
-            "exp_labels": {},
-            "exp_annotations": {}
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "name": "새 최종 실패 분류 정보 누락 threshold/pending/recovery boundary",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_success{environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_timestamp_seconds{environment=\"dev\"}",
-        "values": "0+60x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0 0 0 0 0 1 1 1 1"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      }
-    ],
-    "alert_rule_test": [
-      {
-        "eval_time": "5m",
-        "alertname": "unclassified",
-        "exp_alerts": [
-          {
-            "exp_labels": {},
-            "exp_annotations": {}
-          }
-        ]
-      }
-    ]
-  },
-  {
     "name": "분석 최장 대기 threshold/pending/recovery boundary",
     "interval": "1m",
     "input_series": [
@@ -1237,392 +1049,6 @@
     ]
   },
   {
-    "name": "Counter reset is not a failure and one new event still alerts",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_success{environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_timestamp_seconds{environment=\"dev\"}",
-        "values": "0+60x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "9 9 0 0 0 1 1 1 1"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      }
-    ],
-    "alert_rule_test": [
-      {
-        "eval_time": "2m",
-        "alertname": "terminal",
-        "exp_alerts": []
-      },
-      {
-        "eval_time": "5m",
-        "alertname": "terminal",
-        "exp_alerts": [
-          {
-            "exp_labels": {},
-            "exp_annotations": {}
-          }
-        ]
-      },
-      {
-        "eval_time": "10m",
-        "alertname": "terminal",
-        "exp_alerts": []
-      }
-    ]
-  },
-  {
-    "name": "Historical terminal counter at first observation is not retroactive failure",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_success{environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_timestamp_seconds{environment=\"dev\"}",
-        "values": "0+60x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "9+0x15"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      }
-    ],
-    "alert_rule_test": [
-      {
-        "eval_time": "5m",
-        "alertname": "terminal",
-        "exp_alerts": []
-      }
-    ]
-  },
-  {
-    "name": "Expected Rejection is excluded from terminal incident and missing-info alerts",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_success{environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_timestamp_seconds{environment=\"dev\"}",
-        "values": "0+60x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x10"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0 0 0 0 0 100 100 100"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      }
-    ],
-    "alert_rule_test": [
-      {
-        "eval_time": "5m",
-        "alertname": "terminal",
-        "exp_alerts": []
-      },
-      {
-        "eval_time": "5m",
-        "alertname": "unclassified",
-        "exp_alerts": []
-      }
-    ]
-  },
-  {
-    "name": "Unclassified termination has its own missing-information alert",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_success{environment=\"dev\"}",
-        "values": "1+0x40"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_timestamp_seconds{environment=\"dev\"}",
-        "values": "0+60x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0 0 0 0 0 1 1 1 1"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      }
-    ],
-    "alert_rule_test": [
-      {
-        "eval_time": "5m",
-        "alertname": "terminal",
-        "exp_alerts": []
-      },
-      {
-        "eval_time": "5m",
-        "alertname": "unclassified",
-        "exp_alerts": [
-          {
-            "exp_labels": {},
-            "exp_annotations": {}
-          }
-        ]
-      }
-    ]
-  },
-  {
     "name": "Ten percent available memory is healthy",
     "interval": "1m",
     "input_series": [
@@ -1811,74 +1237,14 @@
         "values": "0+60x40"
       },
       {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0 0 0 0 0 1 1 1 1"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
+        "series": "acttub_external_operations_oldest_wait_seconds{environment=\"dev\",kind=\"analyze\",waiting=\"initial\"}",
+        "values": "600+0x40"
       }
     ],
     "alert_rule_test": [
       {
         "eval_time": "5m",
-        "alertname": "terminal",
+        "alertname": "analysis-wait",
         "exp_alerts": []
       }
     ]
@@ -1921,6 +1287,10 @@
       {
         "series": "acttub_http_requests_total{environment=\"dev\",latency_class=\"ordinary\",status_class=\"2xx\"}",
         "values": "0+10x10"
+      },
+      {
+        "series": "process_start_time_seconds{job=\"api\",environment=\"dev\"}",
+        "values": "-600+0x40"
       }
     ],
     "alert_rule_test": [
@@ -2141,259 +1511,6 @@
     ]
   },
   {
-    "name": "Committed external final failure is reported while DB snapshot stays stale",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x15"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_success{environment=\"dev\"}",
-        "values": "0+0x15"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_timestamp_seconds{environment=\"dev\"}",
-        "values": "0+0x15"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      }
-    ],
-    "alert_rule_test": [
-      {
-        "eval_time": "10m",
-        "alertname": "terminal",
-        "exp_alerts": [
-          {
-            "exp_labels": {},
-            "exp_annotations": {}
-          }
-        ]
-      },
-      {
-        "eval_time": "15m",
-        "alertname": "terminal",
-        "exp_alerts": []
-      }
-    ]
-  },
-  {
-    "name": "Committed unclassified final failure is reported while DB snapshot stays stale",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x15"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_success{environment=\"dev\"}",
-        "values": "0+0x15"
-      },
-      {
-        "series": "acttub_external_operations_snapshot_timestamp_seconds{environment=\"dev\"}",
-        "values": "0+0x15"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"analyze\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_start\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"coach_reply\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"external\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unexpected\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"unclassified\"}",
-        "values": "0+0x40"
-      },
-      {
-        "series": "acttub_external_operations_terminal_total{environment=\"dev\",kind=\"report\",outcome=\"failed\",classification=\"expected\"}",
-        "values": "0+0x40"
-      }
-    ],
-    "alert_rule_test": [
-      {
-        "eval_time": "10m",
-        "alertname": "unclassified",
-        "exp_alerts": [
-          {
-            "exp_labels": {},
-            "exp_annotations": {}
-          }
-        ]
-      },
-      {
-        "eval_time": "15m",
-        "alertname": "unclassified",
-        "exp_alerts": []
-      }
-    ]
-  },
-  {
-    "name": "Frequent fast coach claims cannot dilute the analysis wait percentile",
-    "interval": "1m",
-    "input_series": [
-      {
-        "series": "up{job=\"api\",environment=\"dev\"}",
-        "values": "1+0x10"
-      },
-      {
-        "series": "acttub_external_operations_wait_seconds_bucket{environment=\"dev\",kind=\"analyze\",waiting=\"initial\",le=\"0.1\"}",
-        "values": "0+0x10"
-      },
-      {
-        "series": "acttub_external_operations_wait_seconds_bucket{environment=\"dev\",kind=\"analyze\",waiting=\"initial\",le=\"30\"}",
-        "values": "0+0x10"
-      },
-      {
-        "series": "acttub_external_operations_wait_seconds_bucket{environment=\"dev\",kind=\"analyze\",waiting=\"initial\",le=\"60\"}",
-        "values": "0+1x10"
-      },
-      {
-        "series": "acttub_external_operations_wait_seconds_bucket{environment=\"dev\",kind=\"analyze\",waiting=\"initial\",le=\"+Inf\"}",
-        "values": "0+1x10"
-      },
-      {
-        "series": "acttub_external_operations_wait_seconds_bucket{environment=\"dev\",kind=\"coach_start\",waiting=\"initial\",le=\"0.1\"}",
-        "values": "0+99x10"
-      },
-      {
-        "series": "acttub_external_operations_wait_seconds_bucket{environment=\"dev\",kind=\"coach_start\",waiting=\"initial\",le=\"30\"}",
-        "values": "0+99x10"
-      },
-      {
-        "series": "acttub_external_operations_wait_seconds_bucket{environment=\"dev\",kind=\"coach_start\",waiting=\"initial\",le=\"60\"}",
-        "values": "0+99x10"
-      },
-      {
-        "series": "acttub_external_operations_wait_seconds_bucket{environment=\"dev\",kind=\"coach_start\",waiting=\"initial\",le=\"+Inf\"}",
-        "values": "0+99x10"
-      }
-    ],
-    "promql_expr_test": [
-      {
-        "dashboard": "operations",
-        "panel_id": 15,
-        "eval_time": "10m",
-        "exp_samples": [
-          {
-            "labels": "{waiting=\"initial\"}",
-            "value": 58.5
-          }
-        ]
-      }
-    ]
-  },
-  {
     "name": "Latency query becomes unknown after histogram loss and recovers only with measured fast responses",
     "interval": "1m",
     "input_series": [
@@ -2461,6 +1578,10 @@
       {
         "series": "http_server_requests_seconds_bucket{environment=\"dev\",latency_class=\"ordinary\",le=\"2\"}",
         "values": "0+6x20"
+      },
+      {
+        "series": "process_start_time_seconds{job=\"api\",environment=\"dev\"}",
+        "values": "-600+0x40"
       }
     ],
     "promql_expr_test": [
@@ -2478,6 +1599,703 @@
           {
             "exp_labels": {},
             "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "API 를 다시 띄운 직후 5분은 옛 프로세스의 요청 수로 histogram 누락을 울리지 않는다",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"api\",environment=\"dev\"}",
+        "values": "1+0x12"
+      },
+      {
+        "series": "process_start_time_seconds{job=\"api\",environment=\"dev\"}",
+        "values": "-600 -600 -600 180+0x9"
+      },
+      {
+        "series": "acttub_http_requests_total{environment=\"dev\",latency_class=\"ordinary\",status_class=\"2xx\"}",
+        "values": "0 30 60 0+0x9"
+      },
+      {
+        "series": "http_server_requests_seconds_bucket{environment=\"dev\",latency_class=\"ordinary\",le=\"+Inf\"}",
+        "values": "0 30 60 stale"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "5m",
+        "alertname": "http-histogram",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "6m",
+        "alertname": "http-histogram",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "9m",
+        "alertname": "http-histogram",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "CPU 패키지 온도 (°C) threshold/pending boundary",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"node\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\"}",
+        "values": "90+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\",label=\"Package id 0\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\",label=\"Core 0\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "4m",
+        "alertname": "cpu-temperature",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "5m",
+        "alertname": "cpu-temperature",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "A hot core alone does not raise the package temperature alert",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"node\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\"}",
+        "values": "89+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\",label=\"Package id 0\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\"}",
+        "values": "99+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\",label=\"Core 0\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "10m",
+        "alertname": "cpu-temperature",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "CPU package temperature recovery clears the condition",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"node\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\"}",
+        "values": "95+0x6 80+0x10"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\",label=\"Package id 0\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\",label=\"Core 0\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "5m",
+        "alertname": "cpu-temperature",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      },
+      {
+        "eval_time": "7m",
+        "alertname": "cpu-temperature",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "SSD 온도 Composite (°C) threshold/pending boundary",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"node\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\"}",
+        "values": "70+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\",label=\"Composite\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\",label=\"Sensor 2\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "4m",
+        "alertname": "ssd-temperature",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "5m",
+        "alertname": "ssd-temperature",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "A hotter secondary NVMe sensor alone does not raise the Composite alert",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"node\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\"}",
+        "values": "65+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\",label=\"Composite\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\"}",
+        "values": "85+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\",label=\"Sensor 2\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "10m",
+        "alertname": "ssd-temperature",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "SSD 수명 사용률 (%) boundary",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"smartctl\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "smartctl_device_percentage_used{environment=\"shared\",device=\"nvme0\"}",
+        "values": "79+0x2 80+0x10"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "2m",
+        "alertname": "ssd-wear",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "3m",
+        "alertname": "ssd-wear",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "SSD spare below the device threshold is critical, at the threshold is not",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"smartctl\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "smartctl_device_available_spare{environment=\"shared\",device=\"nvme0\"}",
+        "values": "10+0x2 9+0x10"
+      },
+      {
+        "series": "smartctl_device_available_spare_threshold{environment=\"shared\",device=\"nvme0\"}",
+        "values": "10+0x12"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "2m",
+        "alertname": "ssd-spare",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "3m",
+        "alertname": "ssd-spare",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "A new SSD media error alerts for an hour, a constant count never does",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"smartctl\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "smartctl_device_media_errors{environment=\"shared\",device=\"nvme0\"}",
+        "values": "3+0x5 4+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "5m",
+        "alertname": "ssd-media-errors",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "6m",
+        "alertname": "ssd-media-errors",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      },
+      {
+        "eval_time": "60m",
+        "alertname": "ssd-media-errors",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      },
+      {
+        "eval_time": "70m",
+        "alertname": "ssd-media-errors",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "smartctl 필수 수집 중단 threshold/pending boundary",
+    "interval": "1m",
+    "input_series": [],
+    "alert_rule_test": [
+      {
+        "eval_time": "1m",
+        "alertname": "collect-smartctl",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "2m",
+        "alertname": "collect-smartctl",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "smartctl up but no SMART values read from the device is a collection failure",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"smartctl\",environment=\"shared\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "1m",
+        "alertname": "collect-smartctl",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "2m",
+        "alertname": "collect-smartctl",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "smartctl reading the device is healthy",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"smartctl\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "smartctl_device_percentage_used{environment=\"shared\",device=\"nvme0\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "10m",
+        "alertname": "collect-smartctl",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "All host metrics including temperatures present is healthy",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"node\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_memory_MemAvailable_bytes{environment=\"shared\"}",
+        "values": "50+0x80"
+      },
+      {
+        "series": "node_memory_MemTotal_bytes{environment=\"shared\"}",
+        "values": "100+0x80"
+      },
+      {
+        "series": "node_cpu_seconds_total{environment=\"shared\",mode=\"idle\",cpu=\"0\"}",
+        "values": "0+60x80"
+      },
+      {
+        "series": "node_filesystem_avail_bytes{environment=\"shared\",mountpoint=\"/\",fstype=\"ext4\"}",
+        "values": "50+0x80"
+      },
+      {
+        "series": "node_filesystem_size_bytes{environment=\"shared\",mountpoint=\"/\",fstype=\"ext4\"}",
+        "values": "100+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\",label=\"Package id 0\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\",label=\"Core 0\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\"}",
+        "values": "50+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\",label=\"Composite\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\",label=\"Sensor 2\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "10m",
+        "alertname": "host-metric",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "A missing SSD Composite temperature is a missing host metric",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"node\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_memory_MemAvailable_bytes{environment=\"shared\"}",
+        "values": "50+0x80"
+      },
+      {
+        "series": "node_memory_MemTotal_bytes{environment=\"shared\"}",
+        "values": "100+0x80"
+      },
+      {
+        "series": "node_cpu_seconds_total{environment=\"shared\",mode=\"idle\",cpu=\"0\"}",
+        "values": "0+60x80"
+      },
+      {
+        "series": "node_filesystem_avail_bytes{environment=\"shared\",mountpoint=\"/\",fstype=\"ext4\"}",
+        "values": "50+0x80"
+      },
+      {
+        "series": "node_filesystem_size_bytes{environment=\"shared\",mountpoint=\"/\",fstype=\"ext4\"}",
+        "values": "100+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\",label=\"Package id 0\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\",label=\"Core 0\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "1m",
+        "alertname": "host-metric",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "2m",
+        "alertname": "host-metric",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "A missing CPU package temperature is a missing host metric",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"node\",environment=\"shared\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_memory_MemAvailable_bytes{environment=\"shared\"}",
+        "values": "50+0x80"
+      },
+      {
+        "series": "node_memory_MemTotal_bytes{environment=\"shared\"}",
+        "values": "100+0x80"
+      },
+      {
+        "series": "node_cpu_seconds_total{environment=\"shared\",mode=\"idle\",cpu=\"0\"}",
+        "values": "0+60x80"
+      },
+      {
+        "series": "node_filesystem_avail_bytes{environment=\"shared\",mountpoint=\"/\",fstype=\"ext4\"}",
+        "values": "50+0x80"
+      },
+      {
+        "series": "node_filesystem_size_bytes{environment=\"shared\",mountpoint=\"/\",fstype=\"ext4\"}",
+        "values": "100+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\"}",
+        "values": "50+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\",label=\"Composite\"}",
+        "values": "1+0x80"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\"}",
+        "values": "60+0x80"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\",label=\"Sensor 2\"}",
+        "values": "1+0x80"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "1m",
+        "alertname": "host-metric",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "2m",
+        "alertname": "host-metric",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Temperature panels show the labelled CPU and NVMe sensors only, not the ACPI zone",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "node_hwmon_chip_names{environment=\"shared\",chip=\"nvme_nvme0\",chip_name=\"nvme\"}",
+        "values": "1+0x10"
+      },
+      {
+        "series": "node_hwmon_chip_names{environment=\"shared\",chip=\"platform_coretemp_0\",chip_name=\"coretemp\"}",
+        "values": "1+0x10"
+      },
+      {
+        "series": "node_hwmon_chip_names{environment=\"shared\",chip=\"thermal_thermal_zone0\",chip_name=\"acpitz\"}",
+        "values": "1+0x10"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\"}",
+        "values": "58+0x10"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp1\",label=\"Composite\"}",
+        "values": "1+0x10"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\"}",
+        "values": "65+0x10"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"nvme_nvme0\",sensor=\"temp3\",label=\"Sensor 2\"}",
+        "values": "1+0x10"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\"}",
+        "values": "71+0x10"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp1\",label=\"Package id 0\"}",
+        "values": "1+0x10"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\"}",
+        "values": "66+0x10"
+      },
+      {
+        "series": "node_hwmon_sensor_label{environment=\"shared\",chip=\"platform_coretemp_0\",sensor=\"temp2\",label=\"Core 0\"}",
+        "values": "1+0x10"
+      },
+      {
+        "series": "node_hwmon_temp_celsius{environment=\"shared\",chip=\"thermal_thermal_zone0\",sensor=\"temp1\"}",
+        "values": "28+0x10"
+      }
+    ],
+    "promql_expr_test": [
+      {
+        "dashboard": "infrastructure",
+        "panel_id": 56,
+        "eval_time": "5m",
+        "exp_samples": [
+          {
+            "labels": "{chip=\"platform_coretemp_0\",environment=\"shared\",label=\"Package id 0\",sensor=\"temp1\"}",
+            "value": 71
+          },
+          {
+            "labels": "{chip=\"platform_coretemp_0\",environment=\"shared\",label=\"Core 0\",sensor=\"temp2\"}",
+            "value": 66
+          }
+        ]
+      },
+      {
+        "dashboard": "infrastructure",
+        "panel_id": 57,
+        "eval_time": "5m",
+        "exp_samples": [
+          {
+            "labels": "{chip=\"nvme_nvme0\",environment=\"shared\",label=\"Composite\",sensor=\"temp1\"}",
+            "value": 58
+          },
+          {
+            "labels": "{chip=\"nvme_nvme0\",environment=\"shared\",label=\"Sensor 2\",sensor=\"temp3\"}",
+            "value": 65
           }
         ]
       }

@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 
 import ProfileScreen from '@/app/(tabs)/profile';
 import { setFirstTimeState } from '@/lib/practice/first-time';
 import { api } from '@/lib/api';
+import { translate as t } from '@/lib/i18n';
 import { resetLastReads } from '@/lib/last-reads';
 
 type Me = {
@@ -36,6 +37,13 @@ jest.mock('expo-router', () => {
   };
 });
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn() }));
+// 친구 초대 칸(SOMA-865)은 tests/components/invite-card 가 본다. 여기 useFocusEffect 목은 마지막 등록 하나만 기억해 칸을 뺀다.
+jest.mock('@/components/invite-card', () => ({
+  InviteCard: () => {
+    const { View } = require('react-native');
+    return <View testID="profile-invite" />;
+  },
+}));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: mockUser, profile: { me: mockMe } }) }));
 jest.mock('@/lib/api', () => ({
   api: {
@@ -45,6 +53,7 @@ jest.mock('@/lib/api', () => ({
     listReadingSessions: jest.fn(),
     listSavedEntries: jest.fn(),
     getPracticeNote: jest.fn(),
+    unreadMessageCount: jest.fn(),
   },
 }));
 
@@ -104,6 +113,15 @@ beforeEach(() => {
   listSessions.mockResolvedValue({ sessions: [] });
   listSaved.mockResolvedValue({ entries: [] });
   getNote.mockRejectedValue(new Error('no note'));
+  (api.unreadMessageCount as jest.Mock).mockResolvedValue({ unread_count: 0 });
+});
+
+test('「메시지」 줄에 안 읽은 수 배지를 달고, 누르면 메시지 목록으로 간다(SOMA-1039)', async () => {
+  (api.unreadMessageCount as jest.Mock).mockResolvedValue({ unread_count: 4 });
+  await render(<ProfileScreen />);
+  expect(await screen.findByText('4')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByText('메시지'));
+  expect(mockRouter.push).toHaveBeenCalledWith('/messages');
 });
 
 test('서버 프로필의 이름·사진·목표와 경력·소개를 보이고, 이번 달 노트 생긴 코칭 회차·완료한 리딩 회차·올린 참여작 수를 센다', async () => {
@@ -245,7 +263,8 @@ test('설정·편집으로 보내고, 탭을 바꾸면 그 카드와 전체 보�
   await render(<ProfileScreen />);
   await screen.findByText('actor');
 
-  await fireEvent.press(screen.getByRole('button', { name: '설정' }));
+  // 머리 톱니와 맨 아래 설정 줄(SOMA-1123)이 같은 곳으로 간다 — 여기서는 머리 톱니.
+  await fireEvent.press(screen.getAllByRole('button', { name: '설정' })[0]);
   await fireEvent.press(screen.getByText('편집'));
   // 「코치가 기억하는 것」 바로가기는 뺐다(10/25) — 기억은 배우에게 보여 주지 않는다.
   expect(screen.queryByText('코치가 기억하는 것')).not.toBeOnTheScreen();
@@ -275,27 +294,39 @@ test('설정·편집으로 보내고, 탭을 바꾸면 그 카드와 전체 보�
   ]);
 });
 
-describe('첫 사용자라 탭바가 숨으면', () => {
-  afterEach(() => setFirstTimeState('unknown'));
+test('순서는 내 카드 → 이번 달 숫자 → 연습 기록 → 참여작·저장됨 → 메시지 → 친구 초대 → 설정이고, 이번 주 연습 카드는 홈에 있어 두지 않는다', async () => {
+  mockMe = { profile: { name: '하늘' } };
+  await render(<ProfileScreen />);
+  await act(async () => undefined);
 
-  test('머리에 홈으로 돌아가는 꺾쇠를 둔다', async () => {
-    setFirstTimeState('first');
-    await render(<ProfileScreen />);
-    await act(async () => undefined);
+  expect(screen.queryByTestId('home-week')).not.toBeOnTheScreen();
+  const hosts = screen.container.queryAll((node) => typeof node.type === 'string');
+  const at = (el: unknown) => hosts.indexOf(el as (typeof hosts)[number]);
+  const order = [
+    at(screen.getByText('하늘')),
+    at(screen.getByTestId('profile-month')),
+    at(screen.getByRole('tab', { name: '연습 기록' })),
+    at(screen.getByRole('tab', { name: '참여작' })),
+    at(screen.getByRole('tab', { name: '저장됨' })),
+    at(screen.getByText(t('profileTab.messages'))),
+    at(screen.getByTestId('profile-invite')),
+    at(screen.getByTestId('profile-settings-row')),
+  ];
+  expect(order.every((i) => i >= 0)).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
 
-    const back = screen.getByRole('button', { name: '뒤로' });
-    expect(back.props['ph-label']).toBe('profile_back_home');
-    await fireEvent.press(back);
-    expect(mockRouter.navigate).toHaveBeenCalledWith('/');
-  });
+  await fireEvent.press(within(screen.getByTestId('profile-settings-row')).getByRole('button', { name: '설정' }));
+  expect(mockRouter.push).toHaveBeenLastCalledWith('/settings');
+});
 
-  test('탭바가 보이면(연습했거나 아직 모르면) 꺾쇠를 두지 않는다', async () => {
-    setFirstTimeState('practiced');
-    await render(<ProfileScreen />);
-    await act(async () => undefined);
-    expect(screen.queryByRole('button', { name: '뒤로' })).not.toBeOnTheScreen();
+test('머리 오른쪽은 설정뿐이다 — 알림 종은 홈에 있고, 첫 사용자여도 홈으로 가는 꺾쇠는 두지 않는다', async () => {
+  setFirstTimeState('first');
+  await render(<ProfileScreen />);
+  await act(async () => undefined);
 
-    await act(async () => setFirstTimeState('unknown'));
-    expect(screen.queryByRole('button', { name: '뒤로' })).not.toBeOnTheScreen();
-  });
+  expect(screen.queryByRole('button', { name: '뒤로' })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '알림함' })).not.toBeOnTheScreen();
+  const gear = screen.getAllByRole('button', { name: '설정' }).find((b) => b.props['ph-label'] === 'profile_settings');
+  expect(gear).toBeTruthy();
+  setFirstTimeState('unknown');
 });

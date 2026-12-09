@@ -28,11 +28,11 @@ def config(**origins):
 
 
 class RenderTest(unittest.TestCase):
-    def test_two_environments_render_52_rules_three_dashboards_two_checks_with_prod_landing(self):
+    def test_two_environments_render_54_rules_three_dashboards_two_checks_with_prod_landing(self):
         c = config()
         rules = apply.render_group(c)["rules"]
-        self.assertEqual(len(rules), 52)
-        self.assertEqual(len({r["uid"] for r in rules}), 52)
+        self.assertEqual(len(rules), 54)
+        self.assertEqual(len({r["uid"] for r in rules}), 54)
         dashboards = apply.render_dashboards(c)
         self.assertEqual(sorted(dashboards), ["acttub-infrastructure", "acttub-operations", "acttub-service"])
         for d in dashboards.values():
@@ -46,7 +46,7 @@ class RenderTest(unittest.TestCase):
         for env, other in (("dev", "prod"), ("prod", "dev")):
             c = config(**{env: "https://" + env + ".example.test"})
             rules = apply.render_group(c)["rules"]
-            self.assertEqual(len(rules), 32)
+            self.assertEqual(len(rules), 36)
             self.assertTrue(all(r["labels"]["environment"] in (env, "shared") for r in rules))
             self.assertEqual(sorted(apply.render_checks(c)), ["acttub-health-" + env])
             if env == "dev":
@@ -60,8 +60,14 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(r["noDataState"], "Alerting" if special else "KeepLast", r["uid"])
             self.assertEqual(r["execErrState"], "Alerting" if special else "KeepLast", r["uid"])
             n = r["notification_settings"]
-            self.assertEqual((n["receiver"], n["group_wait"], n["group_interval"], n["repeat_interval"]), ("acttub-monitoring-slack", "10s", "1m", "1h"))
+            self.assertEqual((n["group_wait"], n["group_interval"], n["repeat_interval"]), ("10s", "1m", "1h"))
             self.assertTrue({"environment", "site", "datasource"} <= set(n["group_by"]))
+
+    def test_dev_rules_go_to_the_dev_contact_and_prod_and_shared_rules_to_the_production_contact(self):
+        by_env = {}
+        for r in apply.render_group(config())["rules"]:
+            by_env.setdefault(r["labels"]["environment"], set()).add(r["notification_settings"]["receiver"])
+        self.assertEqual(by_env, {"dev": {"acttub-monitoring-slack-dev"}, "prod": {"acttub-monitoring-slack"}, "shared": {"acttub-monitoring-slack"}})
 
     def test_slack_annotations_carry_unit_criterion_and_only_explanatory_conditions(self):
         rules = {r["uid"]: r["annotations"] for r in apply.render_group(config())["rules"]}
@@ -73,7 +79,10 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(flag["criterion"], "2분 지속")
         self.assertNotIn("observed_value", flag)
         self.assertEqual(backup["criterion"], "26시간 초과")
-        self.assertEqual({d["unit"] for d in json.loads((ROOT / "rules.json").read_text())} - {"", "%", "초", "건", "회", "개"}, set())
+        cpu, media = rules["acttub-cpu-temperature-shared"], rules["acttub-ssd-media-errors-shared"]
+        self.assertEqual((cpu["criterion"], cpu["observed_value"]), ("90°C 이상, 5분 지속", '{{ printf "%.0f" $values.A.Value }}°C'))
+        self.assertEqual(media["criterion"], "1건 이상")
+        self.assertEqual({d["unit"] for d in json.loads((ROOT / "rules.json").read_text())} - {"", "%", "°C", "초", "건", "회", "개"}, set())
 
     def test_health_check_accepts_only_the_real_health_contract(self):
         pattern = apply.render_checks(config())["acttub-health-prod"]["settings"]["http"]["failIfBodyNotMatchesRegexp"][0]
@@ -164,7 +173,8 @@ class ApplyTest(unittest.TestCase):
         self.server.state = {
             "datasources": [{"uid": "acttub-local-prometheus", "type": "prometheus"}, {"uid": "sm-ds", "type": "synthetic-monitoring-datasource"}],
             "ds_by_uid": {"acttub-local-prometheus": {"uid": "acttub-local-prometheus"}},
-            "contacts": [{"name": "acttub-monitoring-slack", "uid": "slack"}],
+            "contacts": [{"name": "acttub-monitoring-slack", "uid": "slack"}, {"name": "acttub-monitoring-slack-dev", "uid": "slack-dev"},
+                         {"name": "someone-else", "uid": "other"}],
             "folders": {}, "dashboards": {"foreign": {"dashboard": {"uid": "foreign", "id": 7, "version": 3}, "meta": {"folderUid": "finance"}}},
             "groups": {}, "templates": {}, "checks": {"other": {"job": "other", "id": 99}}, "writes": [],
         }
@@ -196,7 +206,7 @@ class ApplyTest(unittest.TestCase):
         foreign = copy.deepcopy((self.server.state["dashboards"]["foreign"], self.server.state["checks"]["other"]))
         self.run_cli("apply")
         s = self.server.state
-        self.assertEqual(len(s["groups"]["acttub-monitoring"]["rules"]), 52)
+        self.assertEqual(len(s["groups"]["acttub-monitoring"]["rules"]), 54)
         self.assertEqual(sorted(k for k in s["dashboards"] if k != "foreign"), ["acttub-infrastructure", "acttub-operations", "acttub-service"])
         self.assertEqual(sorted(k for k in s["checks"] if k != "other"), ["acttub-health-dev", "acttub-health-prod"])
         self.assertEqual((s["dashboards"]["foreign"], s["checks"]["other"]), foreign)
@@ -212,13 +222,17 @@ class ApplyTest(unittest.TestCase):
         self.run_cli("apply")
         self.assertEqual(self.server.state["dashboards"]["acttub-service"]["dashboard"]["title"], "Acttub · 서비스 전체")
 
+    def changes(self, output):
+        return json.loads(output[:output.index("}") + 1])
+
     def test_contact_point_not_calling_the_template_is_reported_never_written(self):
-        output = self.run_cli("diff")
-        self.assertTrue(json.loads(output[:output.index("}") + 1])["contact_unwired"])
+        self.assertEqual(self.changes(self.run_cli("diff"))["contact_unwired"], ["acttub-monitoring-slack", "acttub-monitoring-slack-dev"])
         self.server.state["contacts"][0]["settings"] = {"title": apply.TEMPLATE_CALLS[0], "text": apply.TEMPLATE_CALLS[1]}
+        self.assertEqual(self.changes(self.run_cli("diff"))["contact_unwired"], ["acttub-monitoring-slack-dev"])
+        self.server.state["contacts"][1]["settings"] = {"title": apply.TEMPLATE_CALLS[0], "text": apply.TEMPLATE_CALLS[1]}
         self.run_cli("apply")
         output = self.run_cli("diff")
-        self.assertFalse(json.loads(output[:output.index("}") + 1])["contact_unwired"])
+        self.assertEqual(self.changes(output)["contact_unwired"], [])
         self.assertIn("No changes.", output)
         self.assertFalse(any("contact-points" in path for _, path in self.server.state["writes"]))
 
@@ -227,6 +241,30 @@ class ApplyTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "contact point"):
             self.run_cli("apply")
         self.assertEqual(self.server.state["writes"], [])
+
+    def test_missing_dev_contact_is_shown_by_diff_and_stops_apply_only_when_dev_rules_need_it(self):
+        self.server.state["contacts"] = [c for c in self.server.state["contacts"] if c["name"] != "acttub-monitoring-slack-dev"]
+        changes = self.changes(self.run_cli("diff"))
+        self.assertEqual(changes["contacts_missing"], ["acttub-monitoring-slack-dev"])
+        self.assertEqual(len(changes["rules_added"]), 54)
+        with self.assertRaisesRegex(RuntimeError, "acttub-monitoring-slack-dev"):
+            self.run_cli("apply")
+        self.assertEqual(self.server.state["writes"], [])
+        self.cfg.write_text(json.dumps(dict(json.loads(self.cfg.read_text()), health_origins={"prod": "https://prod.example.test"})))
+        self.run_cli("apply")
+        rules = self.server.state["groups"]["acttub-monitoring"]["rules"]
+        self.assertEqual({r["notification_settings"]["receiver"] for r in rules}, {"acttub-monitoring-slack"})
+
+    def test_contact_removed_after_apply_is_reported_and_fails_apply_even_with_nothing_else_to_change(self):
+        self.run_cli("apply")
+        self.server.state["contacts"] = [c for c in self.server.state["contacts"] if c["name"] != "acttub-monitoring-slack-dev"]
+        output = self.run_cli("diff")
+        self.assertEqual(self.changes(output)["contacts_missing"], ["acttub-monitoring-slack-dev"])
+        self.assertIn("No changes.", output)
+        writes = len(self.server.state["writes"])
+        with self.assertRaisesRegex(RuntimeError, "acttub-monitoring-slack-dev"):
+            self.run_cli("apply")
+        self.assertEqual(len(self.server.state["writes"]), writes)
 
     def test_owned_dashboard_in_another_folder_stops_before_any_write(self):
         self.server.state["dashboards"]["acttub-service"] = {"dashboard": {"uid": "acttub-service", "id": 1, "version": 1}, "meta": {"folderUid": "someone-else"}}

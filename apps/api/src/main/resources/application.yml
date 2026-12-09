@@ -10,9 +10,10 @@ spring:
     hikari:
       pool-name: acting-api-pool
       # 기본값 10 이면 디스크 확정이 잠깐 멈출 때 녹음 올리기의 COMMIT 이 연결을 다 쥐어, 관계없는 요청까지
-      # 연결을 기다린다. dev 에서 10 과 30 을 번갈아 재어 정했다(SOMA-1113). DB 의 max_connections 는 100 이고
-      # 배포 중에는 API 가 잠깐 둘이라 최대 60 이다.
-      maximum-pool-size: 30
+      # 연결을 기다린다(SOMA-1113 에서 30). 250 은 여유를 두려는 결정이다(SOMA-1190). dev 에서 30 과 250 을
+      # 번갈아 쟀을 때 빠르기는 같았고 DB 메모리만 늘었다. 배포 중에는 API 가 잠깐 둘이라 500 개를 쓰므로
+      # DB 의 max_connections 는 600 이다(deploy/home/compose.yml 의 db).
+      maximum-pool-size: 250
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -26,6 +27,9 @@ spring:
       ddl-auto: validate
     properties:
       hibernate:
+        # JPA 로 거는 쓰기 잠금을 네이티브 SQL 과 같은 FOR UPDATE 로 낸다. Hibernate 7.4 의 PostgreSQL 방언은 FOR NO KEY
+        # UPDATE 를 내고, 그것을 바꾸는 설정 값은 없다(apps/api/CONTRACT.md §5-2). DB 버전은 지정하지 않았을 때처럼 연결에서 읽는다.
+        dialect: com.acttub.actingapi.platform.persistence.ForUpdatePostgreSQLDialect
         jdbc:
           time_zone: UTC
         # Hibernate 7 은 네이티브 쿼리의 date·timestamp 열을 java.time 으로 돌려준다. 저장소 코드가
@@ -91,8 +95,8 @@ spring:
 # (Sentry.initConfigurations 가 빈 DSN 을 받으면 close() 하고 끝낸다) 로컬·테스트는 기본으로
 # 조용하다. 이 가드가 없으면 테스트가 이벤트를 밖으로 쏜다.
 #
-# 릴리스는 커밋 SHA 다. deploy/home/deploy.sh 가 release.env 를 쓰고
-# Compose 가 API 컨테이너의 환경변수로 주입한다.
+# 릴리스는 이 이미지를 구운 커밋 SHA 다. apps/api/Dockerfile 이 빌드 인자 GIT_COMMIT 을
+# 환경변수 SENTRY_RELEASE 로 굽는다.
 sentry:
   dsn: ${SENTRY_DSN:}
   environment: ${SENTRY_ENVIRONMENT:local}

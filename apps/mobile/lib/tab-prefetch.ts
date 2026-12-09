@@ -50,7 +50,9 @@ export async function prefetchReadingResume(api: PrefetchApi): Promise<void> {
   }
   const { sessions } = await api.listReadingSessions(candidate.id);
   const session = resumeSessionOf(sessions);
-  rememberReadIfCurrent('readingResume', session ? { script: candidate, session } : null, askedAt);
+  // 연습 탭의 「다음 할 일」 카드(NextCard)와 같은 모양으로 남긴다 — step 이 없으면 탭이 그리다 멈춘다(1.2.0 QA, 12/1).
+  const readCount = sessions.filter((s) => s.status === 'completed').length;
+  rememberReadIfCurrent('readingResume', session ? { script: candidate, step: 'reading', session, readCount } : null, askedAt);
 }
 
 /** 프로필 「이번 달 연습」 숫자 — 프로필 탭이 세는 것과 같은 재료로 센다. */

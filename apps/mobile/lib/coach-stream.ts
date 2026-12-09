@@ -66,6 +66,7 @@ export async function consumeCoachStream<T>(
 /**
  * 스트림 시도가 실패했을 때 일반 호출로 되돌릴지(fallback) 그대로 던질지(throw).
  * 구버전 서버(404·405·501)·재시도 대상(처리 중 409·429)·연결 실패는 일반 호출이 같은 request_id 로 이어받는다.
+ * 동의 때문에 막힌 403 도 일반 호출로 넘긴다. 일반 호출은 동의를 기다렸다가 보내고, 기다린 시간은 마감에서 빼지 않는다(SOMA-1194).
  */
 export function streamFailureAction(failure: {
   status: number;
@@ -76,5 +77,6 @@ export function streamFailureAction(failure: {
   if (failure.status === 404 || failure.status === 405 || failure.status === 501) return 'fallback';
   if (failure.status === 429) return 'fallback';
   if (failure.status === 409 && failure.code === 'request is still processing') return 'fallback';
+  if (failure.status === 403 && failure.code === 'consent_required') return 'fallback';
   return 'throw';
 }

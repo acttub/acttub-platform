@@ -58,6 +58,7 @@ import { ReconsentPopup } from '@/components/reconsent-popup';
 import { openPushTarget, type PushOpenRouter } from '@/lib/push-open-nav';
 import { SpotlightHost } from '@/components/spotlight-guide';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { consentGate as consentRequestGate } from '@/lib/consent-gate';
 import {
   configureNotificationHandling,
   flushPendingPushTokenDeletions,
@@ -109,16 +110,20 @@ const theme = {
   },
 };
 
-/** (426 업데이트 안내 →) 인증 → 동의 → 프로필 → pending 분석 순서로 최초 화면을 게이트한다. */
+/** (426 업데이트 안내 → 503 점검 →) 인증 → 동의 → 프로필 → pending 분석 순서로 최초 화면을 게이트한다. */
 function RootNavigator() {
   const {
     status,
     user,
     consentEntry,
+    consentBlocked,
     profile,
     signup,
     updateRequired,
+    maintenance,
   } = useAuth();
+  // 업데이트 안내나 점검 화면만 보이는 동안. 그 위에 재동의 팝업을 띄우거나 홈 로딩을 기다리지 않는다.
+  const blocked = updateRequired || maintenance !== null;
   const profileStatus = profile.status;
   // SOMA-876 — 나이에 따라 AdMob 요청 설정을 다시 건다. 로그아웃·프로필 미수신은 청소년 기준이다.
   const adBirthDate = user ? (profile.me?.profile?.birth_date ?? null) : null;
@@ -149,10 +154,12 @@ function RootNavigator() {
   useEffect(() => {
     syncPostHog(consentEntry.status);
   }, [consentEntry.status]);
-  // 재동의 팝업은 결정이 필요하거나 판정을 못 읽었을 때 열리고, 통과하거나 로그아웃하면 닫힌다.
+  // 재동의 팝업은 결정이 필요하거나 판정을 못 읽었을 때 홈에서 열리고, 통과하거나 로그아웃하면 닫힌다. 다른 화면에서는
+  // 홈에 올 때까지 미룬다 — 묻기 시작부터 막기 시작까지는 서버가 요청을 통과시킨다. 그 화면의 요청이 동의 때문에 막히면
+  // (consentBlocked) 홈으로 옮기지 않고 그 자리에서 연다(SOMA-1194).
   // 다시 읽는 중(checking)에는 그대로 둔다 — 팝업 안에서 다시 읽는 동안 스피너로 남고,
   // 앱을 처음 켤 때의 판정 대기에는 열리지 않는다.
-  const reconsentEligible = status === 'signedIn' && !updateRequired && !signupPending;
+  const reconsentEligible = status === 'signedIn' && !blocked && !signupPending;
   // 결제는 됐는데 Pro 가 안 켜진 스토어 구매를 앱을 켜거나 앞으로 가져올 때 다시 확인받는다(SOMA-818 2단계).
   // 프로필을 다 채우기 전에는 묻지 않는다 — 가입 직후 billing/me 가 403 profile_required 를 받아 프로필을 다시 읽으면서
   // 「뭐라고 불러드릴까요」 화면이 로딩으로 바뀌었다 돌아왔다(새로고침처럼 보임, 11/2 폰 QA).
@@ -160,8 +167,14 @@ function RootNavigator() {
   const [reconsentOpen, setReconsentOpen] = useState(false);
   useEffect(() => {
     if (!reconsentEligible || consentEntry.status === 'allowed') setReconsentOpen(false);
-    else if (consentEntry.status !== 'checking') setReconsentOpen(true);
-  }, [reconsentEligible, consentEntry.status]);
+    else if (consentEntry.status !== 'checking') setReconsentOpen(pathname === '/' || consentBlocked);
+  }, [reconsentEligible, consentEntry.status, pathname, consentBlocked]);
+  // 팝업이 떠 있는 동안 동의 게이트에 막힐 요청을 붙잡았다가 동의하는 순간 보낸다(SOMA-1155, 여는 것은 lib/auth.tsx).
+  // 팝업이 없고 막힌 요청도 없으면 연다 — 팝업을 띄운 채 링크로 다른 화면에 가도 그 화면의 요청이 멈추지 않는다.
+  useEffect(() => {
+    if (reconsentOpen && consentEntry.status === 'decision_required') consentRequestGate.close();
+    else if (!reconsentOpen && !consentBlocked) consentRequestGate.open();
+  }, [reconsentOpen, consentEntry.status, consentBlocked]);
   const completedBootstrapRef = useRef<{
     sessionKey: string;
     route: Href;
@@ -283,6 +296,7 @@ function RootNavigator() {
   useEffect(() => {
     const bootstrap = resolveBootstrapStep({
       updateRequired,
+      maintenance: maintenance !== null,
       authStatus: status,
       signupPending,
       userId: user?.id ?? null,
@@ -306,10 +320,17 @@ function RootNavigator() {
     const inConsent = first === 'consent';
     const inProfileName = first === 'profile-name';
     const inUpdateRequired = first === 'update-required';
+    // 점검이 풀리면 로그인·동의·이름 화면처럼 게이트가 다음 화면으로 옮긴다(홈부터 다시).
+    const inMaintenance = first === 'maintenance';
 
     if (bootstrap.stage === 'update-gate') {
       completedBootstrapRef.current = null;
       if (!inUpdateRequired) router.replace('/update-required' as Href);
+      return;
+    }
+    if (bootstrap.stage === 'maintenance-gate') {
+      completedBootstrapRef.current = null;
+      if (!inMaintenance) router.replace('/maintenance' as Href);
       return;
     }
     if (bootstrap.stage === 'auth-gate') {
@@ -328,8 +349,8 @@ function RootNavigator() {
     }
     if (bootstrap.stage === 'consent-gate') {
       completedBootstrapRef.current = null;
-      // 재동의 팝업은 지금 화면 위에 뜬다. 로그인 직후(로그인·가입 화면)일 때만 홈을 깐다.
-      if (bootstrap.route && (inLogin || inConsent)) router.replace(bootstrap.route as Href);
+      // 다른 화면에서 홈으로 옮기지 않는다(재동의 팝업은 홈에 오거나 요청이 막히면 뜬다). 로그인 직후(로그인·가입 화면)일 때만 홈을 깐다.
+      if (bootstrap.route && (inLogin || inConsent || inMaintenance)) router.replace(bootstrap.route as Href);
       return;
     }
     if (bootstrap.stage === 'profile-gate') {
@@ -345,7 +366,7 @@ function RootNavigator() {
 
     const completed = completedBootstrapRef.current;
     if (completed?.sessionKey === sessionKey) {
-      if (inLogin || inConsent || inProfileName) {
+      if (inLogin || inConsent || inProfileName || inMaintenance) {
         router.replace(completed.route);
       }
       return;
@@ -365,7 +386,7 @@ function RootNavigator() {
         router.replace(bootstrap.route as Href);
         return;
       }
-    } else if (inLogin || inConsent || inProfileName) {
+    } else if (inLogin || inConsent || inProfileName || inMaintenance) {
       router.replace(bootstrap.route as Href);
     }
     completedBootstrapRef.current = {
@@ -374,6 +395,7 @@ function RootNavigator() {
     };
   }, [
     updateRequired,
+    maintenance,
     status,
     signupPending,
     user,
@@ -392,7 +414,7 @@ function RootNavigator() {
   // 예전에는 로고가 닫힌 뒤 홈이 데이터를 받는 동안 작은 로딩 표시가 잠깐 보였다.
   const homeReady = useSyncExternalStore(subscribeHomeReady, isHomeReady);
   const signedInHome =
-    !updateRequired &&
+    !blocked &&
     status === 'signedIn' &&
     Boolean(user) &&
     consentEntry.status === 'allowed' &&
@@ -433,7 +455,7 @@ function RootNavigator() {
       consentEntry.status === 'decision_required';
     const profileScreenReady = profileStatus === 'error' || profileStatus === 'required';
     const readyToShow =
-      updateRequired ||
+      blocked ||
       status === 'signedOut' ||
       (status === 'signedIn' &&
         Boolean(user) &&
@@ -448,7 +470,7 @@ function RootNavigator() {
     if (readyToShow && !holdSplashForHome) setLaunchDone(true);
   }, [
     holdSplashForHome,
-    updateRequired,
+    blocked,
     status,
     user,
     consentEntry.status,
@@ -457,7 +479,7 @@ function RootNavigator() {
     recovery.owner,
   ]);
 
-  if (status === 'loading' && !updateRequired) return null;
+  if (status === 'loading' && !blocked) return null;
 
   return (
     <>
@@ -483,6 +505,7 @@ function RootNavigator() {
               }
         }>
         <Stack.Screen name="update-required" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="maintenance" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen name="consent" options={{ headerShown: false }} />
         <Stack.Screen name="profile-name" options={{ headerShown: false }} />
@@ -500,6 +523,8 @@ function RootNavigator() {
           // 헤더는 여기 한 곳에서 숨긴다 — 화면이 따로 바꾸면 iOS에서 다시 그릴 때마다 뒤집혀 깜빡였다.
           options={{ title: t('record.screenTitle'), presentation: 'fullScreenModal', headerShown: false }}
         />
+        {/* 장면 촬영 결과(연습 탭 「촬영하기」) — 화면 안에 자체 헤더가 있다. */}
+        <Stack.Screen name="scene-take" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="analyzing" options={{ title: t('stack.analyzing') }} />
         <Stack.Screen name="coach" options={{ title: t('stack.coach') }} />
         {/* 의견 보내기(SOMA-953)는 화면 안에 자체 헤더가 있다. */}
@@ -520,11 +545,15 @@ function RootNavigator() {
         {/* 배우 게시판(SOMA-873) — 머리는 화면이 NavHeader 로 그린다. */}
         <Stack.Screen name="community-post" options={{ headerShown: false }} />
         <Stack.Screen name="community-new" options={{ headerShown: false }} />
+        {/* 배우끼리 1:1 메시지(SOMA-1039) — 머리는 화면이 NavHeader 로 그린다. */}
+        <Stack.Screen name="messages/index" options={{ headerShown: false }} />
+        <Stack.Screen name="messages/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="reading/new" options={{ title: t('reading.titleNew') }} />
         <Stack.Screen name="reading/detail" options={{ title: t('reading.titleDetail') }} />
         <Stack.Screen name="reading/session" options={{ title: '' }} />
         <Stack.Screen name="reading/full" options={{ title: t('reading.titleFull') }} />
         <Stack.Screen name="reading/roles" options={{ title: t('reading.titleRoles') }} />
+        <Stack.Screen name="reading/role-edit" options={{ title: t('reading.titleRoleEdit') }} />
         <Stack.Screen name="reading/range" options={{ title: t('reading.titleRange') }} />
         <Stack.Screen name="reading/play" options={{ headerShown: false }} />
         <Stack.Screen name="reading/diff" options={{ title: t('reading.diffTitle') }} />

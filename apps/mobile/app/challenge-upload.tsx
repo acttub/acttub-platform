@@ -7,11 +7,12 @@ import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
+import { useCommunityPrompt } from '@/hooks/use-community-prompt';
 import { useEntryShare } from '@/components/entry-share-sheet';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { setPickedVideo } from '@/lib/practice/picked-video';
 import { ChallengeDone } from '@/components/challenge-done';
-import { PrimaryButton } from '@/components/ui/buttons';
+import { PrimaryButton, SecondaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { BlueSwitch } from '@/components/ui/list-rows';
@@ -87,8 +88,20 @@ export default function ChallengeUploadScreen() {
   const [created, setCreated] = useState<{ id: string; visibility: EntryVisibility; faceMosaic: boolean; first: boolean } | null>(null);
   const { alert, dialog } = useAppDialog();
   const entryShare = useEntryShare(params.line ?? '', () => void alert({ title: t('entryShare.title'), message: t('entryShare.none') }));
+  // 완료 화면에서 게시판으로 이어 주기(SOMA-1054) — 작품 대신 그 주 대사 한 줄을 넣는다. 회원이 아니면 줄이 없다.
+  const communityPrompt = useCommunityPrompt('challenge_done', !!created, { line: challenge?.line ?? params.line ?? '' });
   const attemptRef = useRef<RequestAttempt | null>(null);
   const lockRef = useRef(false);
+  /**
+   * 올리는 중에 [올리기]를 눌러 두면 영상이 확정되는 대로 그대로 올린다(11/27 — 올리는 중에 떠난 사람이 많았다).
+   * ref 는 다시 누름을 바로 막고, 화면이 정리되면 내려 떠난 뒤에는 올리지 않는다.
+   */
+  const [queued, setQueued] = useState(false);
+  const queuedRef = useRef(false);
+  const releaseQueue = () => {
+    queuedRef.current = false;
+    setQueued(false);
+  };
 
   // 제출 없이 떠나면 어디까지 왔는지 남긴다(SOMA-698). 마지막 상태를 ref 에 두고 화면이 정리될 때 보낸다.
   const exitRef = useRef({
@@ -97,6 +110,7 @@ export default function ChallengeUploadScreen() {
     uploading: false,
     visibility: null as EntryVisibility | null,
     created: false,
+    queued: false,
   });
   useEffect(() => {
     exitRef.current = {
@@ -105,10 +119,12 @@ export default function ChallengeUploadScreen() {
       uploading: Boolean(pendingId && !videoId),
       visibility,
       created: Boolean(created),
+      queued,
     };
   });
   useEffect(
     () => () => {
+      queuedRef.current = false;
       const last = exitRef.current;
       if (last.created) return;
       logEvent(CHALLENGE_FUNNEL_EVENTS.uploadExit, uploadExitParams({ ...last, now: Date.now() }));
@@ -187,6 +203,20 @@ export default function ChallengeUploadScreen() {
     setVisibility(next);
   };
 
+  // 나만 보기를 고르면 얼굴을 가리고 공개하는 길을 바로 아래에 보여 준다(SOMA-1136).
+  // 비공개 참여작이 절반이고 모자이크는 공개를 고른 뒤에만 보여 거의 쓰이지 않았다.
+  const suggestShown = useRef(false);
+  useEffect(() => {
+    if (visibility !== 'private' || suggestShown.current) return;
+    suggestShown.current = true;
+    logEvent(CHALLENGE_FUNNEL_EVENTS.mosaicSuggestShown, {});
+  }, [visibility]);
+  const acceptMosaicSuggest = () => {
+    logEvent(CHALLENGE_FUNNEL_EVENTS.mosaicSuggestAccepted, {});
+    chooseVisibility('public');
+    setFaceMosaic(true);
+  };
+
   // 찍은 영상은 보관함에 남는다 — 카메라를 다시 열어 새로 찍으면 그 영상으로 올린다.
   const retake = () => {
     if (!challengeId) return;
@@ -200,10 +230,17 @@ export default function ChallengeUploadScreen() {
     if (!challengeId || lockRef.current || submitting) return;
     if (!visibility) return;
     if (!videoId) {
-      // 아직 올리는 중이면 한 번 밀어 보고 안내한다.
+      // 아직 올리는 중이면 기다림으로 바꾸고 한 번 밀어 본다. 확정되면 아래 효과가 이 경로를 다시 부른다.
+      // 밀기가 끝났는데도 확정이 없으면 이번 업로드는 실패한 것이라 안내하고 기다림을 푼다.
+      if (queuedRef.current) return;
+      queuedRef.current = true;
+      setQueued(true);
+      setError(null);
       if (pendingId && user?.id) await flushLibraryUploads(user.id);
+      if (!queuedRef.current) return; // 떠났거나 이미 확정돼 올리기로 넘어갔다
       const confirmed = pendingId ? confirmedVideoFor(pendingId) : null;
       if (!confirmed) {
+        releaseQueue();
         logEvent(CHALLENGE_FUNNEL_EVENTS.uploadFailed, uploadFailedParams('still_uploading'));
         setError(t('challengeUpload.waitingVideo'));
         return;
@@ -233,6 +270,15 @@ export default function ChallengeUploadScreen() {
       setSubmitting(false);
     }
   }, [caption, challengeId, faceMosaic, pendingId, submitting, user?.id, videoId, visibility]);
+
+  // 기다리던 영상이 확정되면 곧바로 같은 올리기 경로로 한 번 보낸다. 그사이 캡션이 길어졌거나 챌린지가 끝났으면 올리지 않고 푼다.
+  const ended = challenge ? isEnded(challenge) : false;
+  useEffect(() => {
+    if (!queued || !videoId || !queuedRef.current) return;
+    releaseQueue();
+    if (!challenge || ended || !canSubmitEntry({ videoId, visibility, caption })) return;
+    void submit();
+  }, [queued, videoId, submit, challenge, ended, visibility, caption]);
 
   // 올리기를 마친 뒤 뒤로 가면 촬영 화면으로 돌아갔다(10/28 폰 확인). 완료 화면에서 뒤로는 챌린지(없으면 홈)로 간다.
   useEffect(() => {
@@ -288,6 +334,24 @@ export default function ChallengeUploadScreen() {
                   },
                 ]
               : []),
+            ...(communityPrompt.visible
+              ? [
+                  {
+                    key: 'partner',
+                    icon: 'users' as const,
+                    title: t('communityPrompt.partner'),
+                    sub: t('communityPrompt.partnerSub'),
+                    onPress: () => communityPrompt.open('partner'),
+                  },
+                  {
+                    key: 'question',
+                    icon: 'help-circle' as const,
+                    title: t('communityPrompt.question'),
+                    sub: t('communityPrompt.questionSub'),
+                    onPress: () => communityPrompt.open('question'),
+                  },
+                ]
+              : []),
           ]}
           onHome={() => router.dismissTo('/')}
         />
@@ -298,8 +362,8 @@ export default function ChallengeUploadScreen() {
   }
 
   const uploading = Boolean(pendingId && !videoId);
-  const ready = canSubmitEntry({ videoId, visibility, caption }) && !uploading;
-  const ended = challenge ? isEnded(challenge) : false;
+  // 올리는 중이어도 공개 범위가 골라져 있으면 누를 수 있다 — 눌러 두면 확정되는 대로 올린다.
+  const ready = canSubmitEntry({ videoId: videoId ?? pendingId, visibility, caption });
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -354,6 +418,14 @@ export default function ChallengeUploadScreen() {
           onPress={() => chooseVisibility('private')}
         />
 
+        {visibility === 'private' && (
+          <View style={styles.suggest}>
+            <Text style={styles.mosaicTitle}>{t('challengeUpload.mosaicSuggestTitle')}</Text>
+            <Text style={styles.optionSub}>{t('challengeUpload.mosaicSuggestSub')}</Text>
+            <SecondaryButton label={t('challengeUpload.mosaicSuggestCta')} onPress={acceptMosaicSuggest} />
+          </View>
+        )}
+
         {/* 공개를 고르면 얼굴 모자이크를 켤 수 있다(SOMA-809). 켜면 다른 사람에게는 얼굴을 가린 사본만 간다. */}
         {visibility === 'public' && (
           <View style={styles.mosaicRow}>
@@ -377,7 +449,7 @@ export default function ChallengeUploadScreen() {
         />
         <Text style={styles.counter}>{t('challengeUpload.captionCounter', { count: [...caption].length, max: CAPTION_MAX })}</Text>
 
-        {uploading && <Text style={styles.hint}>{t('challengeUpload.waitingVideo')}</Text>}
+        {uploading && <Text style={styles.hint}>{t(queued ? 'challengeUpload.queuedHint' : 'challengeUpload.uploadingHint')}</Text>}
         {captionTooLong(caption) && <InlineErrorLine message={t('challengeUpload.errInvalid')} />}
         {ended && <InlineErrorLine message={t('challengeUpload.errClosed')} />}
         {!!error && <InlineErrorLine message={error} />}
@@ -389,8 +461,8 @@ export default function ChallengeUploadScreen() {
           label={t('challengeUpload.submit')}
           onPress={() => void submit()}
           disabled={!ready || ended || !challenge}
-          loading={submitting}
-          loadingLabel={t('challengeUpload.submitting')}
+          loading={submitting || queued}
+          loadingLabel={t(queued ? 'challengeUpload.queued' : 'challengeUpload.submitting')}
         />
       </CtaBar>
       </KeyboardLift>
@@ -420,4 +492,6 @@ const styles = StyleSheet.create({
   optionSub: { ...type.caption, color: palette.textMeta },
   mosaicRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[1] },
   mosaicTitle: { ...type.body1Bold, color: palette.text },
+  // 바로 위 선택된 카드(파란 바탕)와 섞이지 않게 흰 바탕 테두리 칸으로 둔다.
+  suggest: { gap: space[2], padding: space[4], borderRadius: radius.lg, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.bg },
 });
