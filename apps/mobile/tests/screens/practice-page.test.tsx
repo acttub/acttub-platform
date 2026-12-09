@@ -195,12 +195,13 @@ describe('대본 줄의 다음 할 일', () => {
   });
 });
 
-test('최근 코칭 구역 — 내 대본 아래에 메모 카드·다른 방법·최근 코칭과 연습 기록 바로가기', async () => {
+test('최근 코칭 구역 — 내 대본 아래에 메모 카드·최근 코칭과 연습 기록 바로가기', async () => {
   (api.listPracticeGroups as jest.Mock).mockResolvedValue({ groups: [coachedGroup('다른 장면')] });
   await render(<PracticePage />);
   expect(await screen.findByText('최근 코칭')).toBeOnTheScreen();
   expect(screen.getByText('저번 코치 메모')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '다른 방법으로 코칭 받기' })).toBeOnTheScreen();
+  // 「다른 방법으로 코칭 받기」 카드는 12/9에 뺐다.
+  expect(screen.queryByRole('button', { name: '다른 방법으로 코칭 받기' })).not.toBeOnTheScreen();
   const hosts = screen.container.queryAll((node) => typeof node.type === 'string');
   const at = (el: unknown) => hosts.indexOf(el as (typeof hosts)[number]);
   expect(at(screen.getByText('업로드한 대본'))).toBeLessThan(at(screen.getByText('최근 코칭')));

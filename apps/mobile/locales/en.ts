@@ -171,8 +171,6 @@ const en: DeepStringShape<typeof ko> = {
     durationA11y: 'Video length {{d}}',
     linkTalk: 'Talk, no video',
     linkScript: 'Write lines together',
-    otherWaysTile: 'Other ways\nto get coaching',
-    otherWaysSub: 'Talk · My script · Write a line',
     historyLink: 'Details',
     historyLinkA11y: 'Look back at past coaching',
     firstTitle: 'First time with coaching?',

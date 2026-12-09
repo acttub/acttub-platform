@@ -164,8 +164,6 @@ const ko = {
     durationA11y: '영상 길이 {{d}}',
     linkTalk: '영상 없이 말로',
     linkScript: '대사부터 같이 만들기',
-    otherWaysTile: '다른 방법으로\n코칭 받기',
-    otherWaysSub: '말로 · 내 대본 · 대사 만들기',
     historyLink: '상세보기',
     historyLinkA11y: '지난 코칭 다시 보기',
     firstTitle: '코칭이 처음이죠?',
