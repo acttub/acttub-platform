@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.acttub.actingapi.notification.push.app.PushTicketRepository;
@@ -100,7 +101,7 @@ class PostgresPushTicketRepository implements SentPushTickets, PushTicketReposit
                 .createQuery("delete from PushTicketEntity ticket where ticket.sentAt < :sentBefore")
                 .setParameter("sentBefore", sentBefore)
                 .executeUpdate());
-        return forgotten == null ? 0 : forgotten;
+        return Objects.requireNonNullElse(forgotten, 0);
     }
 
     /** 토큰 행을 지우면 그 토큰의 ticket 은 외래 키({@code ON DELETE CASCADE})가 함께 지운다. */
