@@ -196,6 +196,8 @@ flowchart LR
 - 여러 이슈를 묶는 릴리스 브랜치는 Jira 단일 키 규칙의 예외입니다.
 - 이 키로 Jira 상태가 옮겨집니다([`jira-status.yml`](../.github/workflows/jira-status.yml)). 브랜치를 올리면 브랜치 이름의 키가
   진행 중으로, PR을 열면 제목의 키가 검토 중으로, 머지하면 완료로 갑니다. 이미 앞선 상태인 이슈는 뒤로 돌리지 않습니다.
+- `main`으로 가는 PR이 열리거나 머지되면 [`main-pr-slack.yml`](../.github/workflows/main-pr-slack.yml)이 Slack #운영-배포에 알립니다.
+  `dev`에 머지된 PR은 [`dev-merge-digest.yml`](../.github/workflows/dev-merge-digest.yml)이 다음 날 09:00 KST에 #개발-소식으로 모아 보냅니다.
 - Squash merge 커밋의 제목은 PR 제목을 그대로 씁니다(`SOMA-123 <한국어 요약> (#번호)`). 루트 `CLAUDE.md` 「커밋」의
   형식과 "이슈 키를 넣지 않는다"는 브랜치 안의 커밋에 적용합니다.
 - 릴리스 PR 제목은 `release: YYYY-MM-DD <요약>`으로 쓰고, 본문은 릴리스 템플릿
@@ -223,6 +225,10 @@ flowchart LR
 
 - `dev`·`main`: ruleset `Require pull requests and checks (dev, main)` 하나가 삭제와 force push를 막고, PR과
   CI 필수 검사를 요구합니다. 잡 이름을 바꿀 때는 `.github/workflows/ci.yml` 머리 주석을 따릅니다.
+- `dev`: ruleset `Require SonarCloud Code Analysis (dev)`가 SonarQube Cloud 품질 게이트 검사 `SonarCloud Code Analysis`도
+  요구합니다. `main`(릴리스·hotfix)은 요구하지 않습니다. 저장소 관리자는 Sonar 장애 때 PR 화면에서 이 규칙을 우회해 머지할 수 있습니다.
+- Sonar가 잘못 막으면 이슈를 SonarQube Cloud 화면에서 Accept나 False positive로 넘깁니다. 그 권한(Administer Issues)은 Sonar 조직
+  `acttub` 멤버에게만 있습니다(지금은 황인성). 커버리지·중복 조건은 넘길 수 없어 테스트를 더하거나 중복을 없앱니다.
 - `main`: ruleset `Require merge commits for main (release)`이 merge 방식을 merge commit 하나로 좁힙니다. 두
   ruleset이 같은 브랜치에 걸리면 GitHub은 둘 다 허용하는 방식만 남깁니다.
 - `main` 대상 PR: 운영 영향과 롤백 계획을 리뷰한 뒤 merge

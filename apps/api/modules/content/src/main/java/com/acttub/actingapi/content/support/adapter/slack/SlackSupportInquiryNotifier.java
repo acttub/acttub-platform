@@ -6,7 +6,7 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /**
- * 새 문의·신고·의견을 Slack 「#문의-신고」 채널에 올린다. 보내기는 {@link SupportSlackChannel} 이 맡는다(주소가 없으면 아무것도
+ * 새 문의·신고·의견을 Slack 「#사용자-문의」 채널에 올린다. 보내기는 {@link SupportSlackChannel} 이 맡는다(주소가 없으면 아무것도
  * 하지 않고, 실패는 로그만). 메일 주소는 메시지에 싣지 않는다. 본문은 앞 {@value #BODY_PREVIEW_CHARS}자만 싣는다.
  */
 @Component

@@ -2,6 +2,7 @@
   "project": "acttub-monitoring",
   "retention_size": null,
   "data_mountpoint": "/",
+  "smart_device": "/dev/nvme0",
   "pdc_cluster": "SET_FROM_GRAFANA_PDC",
   "grafana_id": "SET_FROM_GRAFANA_STACK",
   "logs": {"loki_url": "SET_FROM_GRAFANA_LOKI_URL", "loki_user": "SET_FROM_GRAFANA_LOKI_USER", "environments": ["dev", "prod"], "journal_gid": "SET_FROM_getent_group_systemd-journal"},

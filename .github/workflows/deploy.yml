@@ -359,13 +359,19 @@ jobs:
           GUEST_DAILY_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}
           # 개인화 연습 알림(SOMA-720). dev·운영 모두 켠다. 끄면 연습 알림을 보내지 않는다. 끄려면 'false'로 바꿔 배포한다.
           PRACTICE_REMINDER_ENABLED: 'true'
+          # 환경마다 다른 값(만료 2027-01-31): 친구 초대(SOMA-865)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따르고, 1.2.0 출시 때 운영 값을 정한다.
+          INVITE_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 무료 코칭 하루 한도(BILLING_FREE_LIMITS_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          FREE_LIMITS_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 「광고 보고 1회 더」(SOMA-1067, COACHING_REWARDED_AD_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          REWARDED_AD_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
           # dev·운영이 한 박스를 나눠 쓴다. CPU 가 모자랄 때 dev 몫을 1/4로 낮춰 운영 코칭이 먼저 쓴다(10/27). 운영은 비워 기본 1024.
           # 환경마다 다른 값(만료 2027-06-30): 동작이 아니라 컨테이너의 CPU 몫이다.
           CPU_SHARES: ${{ needs.guard.outputs.environment == 'dev' && '256' || '' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2029
-          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_THREE_LAYERS_ENABLED='$THREE_LAYERS_ENABLED' DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED='$GUEST_DAILY_LIMIT_ENABLED' DEPLOY_PRACTICE_REMINDER_ENABLED='$PRACTICE_REMINDER_ENABLED' DEPLOY_CPU_SHARES='$CPU_SHARES' ./deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE'"
+          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_THREE_LAYERS_ENABLED='$THREE_LAYERS_ENABLED' DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED='$GUEST_DAILY_LIMIT_ENABLED' DEPLOY_PRACTICE_REMINDER_ENABLED='$PRACTICE_REMINDER_ENABLED' DEPLOY_INVITE_ENABLED='$INVITE_ENABLED' DEPLOY_FREE_LIMITS_ENABLED='$FREE_LIMITS_ENABLED' DEPLOY_REWARDED_AD_ENABLED='$REWARDED_AD_ENABLED' DEPLOY_CPU_SHARES='$CPU_SHARES' ./deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE'"
 
       # 터널을 거쳐 밖에서 봅니다. cloudflared 는 같은 compose 의 edge 프로필에 있고 deploy.sh 의 --wait 가
       # 그 healthy(엣지 연결)까지 기다렸으므로 보통 첫 시도에 맞습니다. 재시도는 DNS·엣지 전파 몫입니다.
@@ -430,9 +436,11 @@ jobs:
     steps:
       - name: Slack 통지
         env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
-          # guard가 실패하면 output이 비므로 표시용 기본값을 둡니다.
-          ENVIRONMENT: ${{ needs.guard.outputs.environment || 'dev' }}
+          # 운영은 #운영-배포, dev(실패만)는 #개발-점검으로 보냅니다. 웹훅은 아래 셸에서 ENVIRONMENT로 고릅니다.
+          WEBHOOK_PROD: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
+          WEBHOOK_DEV: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
+          # guard가 실패하면 output이 비므로 concurrency와 같은 규칙으로 정합니다. 운영 실패가 dev 채널로 가지 않게 합니다.
+          ENVIRONMENT: ${{ needs.guard.outputs.environment || inputs.environment || (github.ref_name == 'main' && 'prod' || 'dev') }}
           GUARD: ${{ needs.guard.result }}
           BUILD_API: ${{ needs.build_api.result }}
           BUILD_WEB: ${{ needs.build_web.result }}
@@ -443,9 +451,14 @@ jobs:
         run: |
           set -euo pipefail
 
+          if [ "$ENVIRONMENT" = "prod" ]; then
+            webhook="$WEBHOOK_PROD"; secret=SLACK_WEBHOOK_DEPLOY
+          else
+            webhook="$WEBHOOK_DEV"; secret=SLACK_WEBHOOK_DEV_CHECK
+          fi
           # 시크릿이 없는 포크·초기 상태에서도 워크플로가 깨지지 않게 조용히 넘어갑니다.
-          if [ -z "${WEBHOOK}" ]; then
-            echo "SLACK_WEBHOOK_DEPLOY 미설정 — 통지를 건너뜁니다."
+          if [ -z "$webhook" ]; then
+            echo "$secret 미설정 — 통지를 건너뜁니다."
             exit 0
           fi
 
@@ -480,4 +493,4 @@ jobs:
           # 브랜치명·커밋에 따옴표가 섞여도 깨지지 않도록 payload 는 jq 로 만듭니다.
           jq -n --arg t "$text" --arg c "$color" \
             '{attachments:[{color:$c, text:$t, mrkdwn_in:["text"]}]}' \
-            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
+            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$webhook"

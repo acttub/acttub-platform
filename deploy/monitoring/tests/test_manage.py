@@ -94,7 +94,7 @@ class ReleaseTest(unittest.TestCase):
                              ["docker", "volume", "inspect", "acttub-" + env + "_backup_state"]]
             self.assertEqual(commands[:-1], expected)
             self.assertEqual(commands[-1], manage.compose(release, "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "120",
-                                                          "prometheus", "node", "db-health", "backup-exporter"))
+                                                          "prometheus", "node", "db-health", "backup-exporter", "smartctl"))
             self.assertEqual((self.state / "current").read_text().strip(), release.name)
         self.assertEqual((self.state / "previous").read_text().strip(), "both")
         next_dev = self.release("next-dev")
@@ -126,7 +126,7 @@ class ReleaseTest(unittest.TestCase):
             release = self.release("verify-" + str(len(selected)), selected)
             targets = [{"metric": {"job": job, "environment": env}, "value": [0, "1"]}
                        for job, env in [("api", env) for env in selected] + [
-                           ("db-health", ""), ("backup", ""), ("node", "shared"), ("prometheus", "shared")]]
+                           ("db-health", ""), ("backup", ""), ("node", "shared"), ("smartctl", "shared"), ("prometheus", "shared")]]
             probes = [{"metric": {"environment": env}, "value": [0, "1"]} for env in ("dev", "prod")]
             responses = {"up": {"result": targets}, **{key: {"result": probes} for key in (
                 "acttub_db_probe_success", "acttub_backup_state_read_success", "acttub_backup_target_match")}}

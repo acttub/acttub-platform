@@ -318,6 +318,16 @@ class SpecValueTest {
                 number(ACCOUNT + "consent.md", "v(\\d+) 이상 동의자", privacyCoversReading),
                 number(ACCOUNT + "consent.md", "묻기 시작부터 3주\\((\\d+)일\\)",
                         days((Duration) constant("account.consent.app.ConsentService", "GATE_AFTER_ASKING"))),
+
+                // account.notification 의 푸시 영수증 확인(SOMA-1238)
+                number(ACCOUNT + "notification.md", "보낸 지 (\\d+)분 지난 ticket",
+                        minutes((Duration) constant("notification.push.app.PushReceiptService", "WAIT"))),
+                number(ACCOUNT + "notification.md", "보낸 지 (\\d+)분이 지나면 영수증을 읽는다",
+                        minutes((Duration) constant("notification.push.app.PushReceiptService", "WAIT"))),
+                number(ACCOUNT + "notification.md", "ticket\\(한 번에 (\\d+)개\\)",
+                        (int) constant("notification.push.app.PushReceiptService", "BATCH")),
+                number(ACCOUNT + "notification.md", "영수증을 (\\d+)시간 뒤에 지우므로",
+                        exact(((Duration) constant("notification.push.app.PushReceiptService", "EXPIRY")).toSeconds(), 60 * 60)),
                 number("apps/api/CONTRACT.md", "개인정보 수집·이용 동의 v(\\d+) 이상에 동의했으면", privacyCoversReading),
                 number("apps/api/CONTRACT.md", "개인정보 v(\\d+) 이상에 동의하지 않은 게스트", privacyCoversReading),
 

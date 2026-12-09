@@ -67,7 +67,8 @@ class ExpoPushSenderWireBytesTest {
         data.put("type", "coach");
         data.put("screen", TRICKY);
         ExpoPushSender sender = new ExpoPushSender(objectMapper,
-                "http://127.0.0.1:" + server.getAddress().getPort() + "/send", new RecordingFailureReporter());
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/send", (com.acttub.actingapi.notification.push.app.SentPushTickets) tickets -> { },
+                new RecordingFailureReporter());
 
         sender.send(List.of(
                 new PushMessage("ExponentPushToken[가짜-1]", TRICKY, "분석이 끝났어요", data),

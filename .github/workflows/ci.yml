@@ -2,6 +2,8 @@
 # 이 잡들을 ruleset 의 required status check 로 넣어야 초록불이어야만 머지가 됩니다.
 # check 의 context 는 잡 id 가 아니라 `name:` 전체라, 잡 이름을 바꾸면 ruleset
 # "Require pull requests and checks (dev, main)" 의 필수 검사 목록도 고칩니다.
+# dev 로 가는 PR 은 ruleset "Require SonarCloud Code Analysis (dev)" 가 검사 "SonarCloud Code Analysis" 도 요구합니다.
+# 이 검사는 아래 sonar 잡의 분석이 끝나면 SonarQube Cloud 앱이 답니다. main 으로 가는 PR 은 요구하지 않습니다.
 name: CI
 
 on:
@@ -204,6 +206,7 @@ jobs:
         if: steps.changes.outputs.smoke == 'true'
         run: |
           .github/scripts/ci-changes-test.sh
+          .github/scripts/dev-merge-digest-test.sh
           .github/scripts/doc-refs-test.sh
           .github/scripts/jira-status-test.sh
           deploy/guard-test.sh
@@ -364,7 +367,9 @@ jobs:
 
   # 세 잡의 커버리지 리포트를 모아 SonarQube Cloud 로 한 번에 보냅니다(SOMA-702). 설정은 sonar-project.properties.
   # dev 대시보드는 매일 schedule 실행이 갱신합니다(CI 가 dev push 에는 돌지 않습니다).
-  # required check 가 아니라 ruleset 과 무관합니다. 토큰이 없으면(fork PR 포함) 스캔을 건너뜁니다.
+  # 이 잡은 필수 검사가 아니지만, 이 잡이 올린 분석으로 앱이 다는 "SonarCloud Code Analysis" 는 dev PR 의 필수 검사입니다.
+  # 토큰이 없으면(fork PR 포함) 스캔을 건너뛰고 그 검사가 생기지 않아, dev PR 은 관리자 우회로만 머지됩니다.
+  # 매일 schedule 실행은 품질 게이트 결과를 기다려 실패면 잡도 실패하고, nightly_notify 가 알립니다.
   sonar:
     name: sonar (SonarQube Cloud)
     needs: [web, api, mobile]
@@ -382,14 +387,53 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Java 분석은 컴파일된 클래스가 있어야 돕니다. api 테스트를 건너뛴 PR 에서도 스캔하려고 여기서 컴파일합니다.
+      # Java 분석은 컴파일된 클래스와 그 클래스가 쓰는 jar 가 있어야 타입을 풉니다. api 테스트를 건너뛴 PR 에서도 스캔하려고 여기서 컴파일합니다.
       - uses: ./.github/actions/setup-java-gradle
         if: env.SONAR_TOKEN != ''
 
       - name: Compile api
         if: env.SONAR_TOKEN != ''
         working-directory: apps/api
-        run: ./gradlew classes --no-daemon
+        run: ./gradlew classes testClasses sonarLibraries --no-daemon
+
+      # JS·TS 분석도 web·mobile 의존성이 깔려 있어야 tsconfig 의 extends 와 라이브러리 타입을 풀고,
+      # 타입에 기대는 규칙(처리 안 한 Promise 등)을 돌립니다. web·mobile 잡과 같은 lockfile 로 설치합니다.
+      - uses: pnpm/action-setup@v6
+        if: env.SONAR_TOKEN != ''
+        with:
+          version: 11.1.2
+
+      - uses: actions/setup-node@v7
+        if: env.SONAR_TOKEN != ''
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install web
+        if: env.SONAR_TOKEN != ''
+        run: pnpm install --frozen-lockfile
+
+      # mobile 의 npm ci 는 내려받기 캐시가 있어도 1분 가까이 걸려 node_modules 를 통째로 캐시합니다.
+      # lockfile 이나 patch-package 의 patches 가 바뀌면 키가 달라져 새로 설치합니다.
+      - name: mobile node_modules 캐시
+        id: mobile-modules
+        if: env.SONAR_TOKEN != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/mobile/node_modules
+          key: mobile-node-modules-${{ runner.os }}-${{ hashFiles('apps/mobile/package-lock.json', 'apps/mobile/patches/**') }}
+
+      - uses: actions/setup-node@v7
+        if: env.SONAR_TOKEN != '' && steps.mobile-modules.outputs.cache-hit != 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Install mobile
+        if: env.SONAR_TOKEN != '' && steps.mobile-modules.outputs.cache-hit != 'true'
+        working-directory: apps/mobile
+        run: npm ci
 
       # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
       - uses: actions/download-artifact@v4
@@ -411,26 +455,32 @@ jobs:
           done
           find coverage-reports -type f
 
+      # jdkHome 이 없으면 Sonar 는 스캐너가 싣고 온 JRE 로 JDK 타입을 풉니다. 거기에는 api 시험이 쓰는
+      # com.sun.source(jdk.compiler 모듈)가 없어서, 위에서 컴파일에 쓴 JDK 25 를 넘깁니다.
       - uses: SonarSource/sonarqube-scan-action@v8
         if: env.SONAR_TOKEN != ''
+        with:
+          args: >-
+            -Dsonar.java.jdkHome=${{ env.JAVA_HOME }}
+            ${{ github.event_name == 'schedule' && '-Dsonar.qualitygate.wait=true' || '' }}
 
   # 매일 schedule 실행이 실패하면 #배포알림 으로 보냅니다. PR 실행은 PR 화면이 알리므로 건너뜁니다.
   # required check 가 아니고 PR 에서는 skipped 라 ruleset 과 무관합니다.
   nightly_notify:
     name: 매일 전체 검증 실패 통지
-    needs: [web, api, smoke, smoke_monitoring, smoke_restore, mobile]
+    needs: [web, api, smoke, smoke_monitoring, smoke_restore, mobile, sonar]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     steps:
       - name: Slack 통지
         env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }}
+          RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }} sonar=${{ needs.sonar.result }}
         run: |
           set -euo pipefail
           if [ -z "$WEBHOOK" ]; then
-            echo "SLACK_WEBHOOK_DEPLOY 미설정 — 통지를 건너뜁니다."
+            echo "SLACK_WEBHOOK_DEV_CHECK 미설정 — 통지를 건너뜁니다."
             exit 0
           fi
           text=":rotating_light: *dev 매일 전체 검증 실패* — ${RESULTS}"$'\n'"<${RUN_URL}|실행 로그> · \`${GITHUB_SHA:0:7}\`"

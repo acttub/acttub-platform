@@ -81,7 +81,7 @@
   `PLAY_SERVICE_ACCOUNT_JSON`)을 본다. 그 판을 처음 본 뒤 `MIN_VERSION_SETTLE_HOURS`(기본 6시간)가 지나면 그 플랫폼의 최소 판을
   스토어 판의 x.y.0 으로 올린다.
   - 마이너 이상이 바뀔 때만 오른다(1.1.x → 1.2.0). 패치(1.2.0 → 1.2.1)는 강제하지 않는다. 플랫폼마다 따로 움직인다.
-  - 내리지 않고, 스토어 판을 모르면(키 없음·응답 이상) 바꾸지 않는다. 올리면 Slack #문의-신고에 알린다.
+  - 내리지 않고, 스토어 판을 모르면(키 없음·응답 이상) 바꾸지 않는다. 올리면 Slack #사용자-문의에 알린다.
   - 처음 켜면 지금 스토어 판의 x.y.0 까지 올라간다(예: App Store 1.1.2 → iOS 1.1.0 미만이 업데이트 화면).
   - 끄기: `MIN_VERSION_AUTO_RAISE` 를 지우고 다시 배포하면 환경변수 값만 쓴다. 급하면 DB 에서
     `UPDATE app_min_versions SET minimum=NULL, updated_at=now() WHERE platform='ios'` — 1분 안에 반영된다.

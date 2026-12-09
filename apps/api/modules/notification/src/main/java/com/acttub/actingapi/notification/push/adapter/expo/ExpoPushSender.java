@@ -14,6 +14,7 @@ import java.util.logging.Logger;
 
 import com.acttub.actingapi.notification.push.app.PushMessage;
 import com.acttub.actingapi.notification.push.app.PushSender;
+import com.acttub.actingapi.notification.push.app.SentPushTickets;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.platform.observability.FailureReporter;
@@ -31,6 +32,8 @@ import tools.jackson.core.JacksonException;
  *
  * <p>실패는 호출 결과에서는 삼키고 운영자에게 보고한다({@link PushSender} 계약). 연결 실패 같은
  * 일시 오류만 짧게 두 번 더 시도하고(백오프), 그래도 실패하면 경고 로그만 남긴다 — 알림은 최선 노력이고, 놓친 알림의 대체 경로(앱을 열면 홈이 이어서 안내)가 이미 있다.
+ *
+ * <p>Expo 가 받아 간 ticket 은 영수증을 읽도록 남긴다({@link SentPushTickets}, SOMA-1238). 남기기의 실패도 발송을 실패시키지 않고 보고만 한다.
  */
 @Component
 class ExpoPushSender implements PushSender {
@@ -47,24 +50,37 @@ class ExpoPushSender implements PushSender {
     private final ObjectMapper json;
     private final URI endpoint;
     private final FailureReporter failureReporter;
+    private final SentPushTickets sentTickets;
 
     @Autowired
     ExpoPushSender(
             ObjectMapper json,
             @Value("${EXPO_PUSH_URL:https://exp.host/--/api/v2/push/send}") String endpoint,
+            SentPushTickets sentTickets,
             FailureReporter failureReporter) {
-        this(json, endpoint, failureReporter, defaultSender());
+        this(json, endpoint, failureReporter, defaultSender(), sentTickets);
+    }
+
+    /** ticket 을 남기지 않는다. 발송만 보는 테스트가 쓴다. */
+    ExpoPushSender(
+            ObjectMapper json,
+            String endpoint,
+            FailureReporter failureReporter,
+            RequestSender sender) {
+        this(json, endpoint, failureReporter, sender, tickets -> { });
     }
 
     ExpoPushSender(
             ObjectMapper json,
             String endpoint,
             FailureReporter failureReporter,
-            RequestSender sender) {
+            RequestSender sender,
+            SentPushTickets sentTickets) {
         this.json = json;
         this.endpoint = URI.create(endpoint);
         this.failureReporter = failureReporter;
         this.sender = sender;
+        this.sentTickets = sentTickets;
     }
 
     @Override
@@ -137,6 +153,8 @@ class ExpoPushSender implements PushSender {
      *
      * <p>읽지 못한 응답과 그 밖의 ticket 오류(너무 큰 메시지, 자격 오류, 한도 초과)는 바깥 의존의 실패다 —
      * 발송은 그대로 끝내되 삼키지 않고 보고한다 (ADR-025). 본문과 토큰은 보고에 싣지 않고 오류의 종류만 싣는다.
+     *
+     * <p>{@code status=ok} 인 ticket 은 id 와 토큰을 남긴다 — 애플·구글이 버린 토큰은 영수증에서야 드러난다(SOMA-1238).
      */
     private List<String> unregisteredDevices(List<PushMessage> messages, String body) {
         JsonNode tickets;
@@ -151,9 +169,15 @@ class ExpoPushSender implements PushSender {
         }
         List<String> unregistered = new ArrayList<>();
         Set<String> otherErrors = new TreeSet<>();
+        List<SentPushTickets.Ticket> accepted = new ArrayList<>();
         for (int index = 0; index < tickets.size() && index < messages.size(); index++) {
             JsonNode ticket = tickets.get(index);
-            if (!"error".equals(LenientJson.asText(ticket.path("status")))) {
+            String status = LenientJson.asText(ticket.path("status"));
+            String id = LenientJson.asText(ticket.path("id"));
+            if ("ok".equals(status) && id != null && !id.isBlank()) {
+                accepted.add(new SentPushTickets.Ticket(id, messages.get(index).to()));
+            }
+            if (!"error".equals(status)) {
                 continue;
             }
             String error = LenientJson.asText(ticket.path("details").path("error"), "unknown");
@@ -166,7 +190,17 @@ class ExpoPushSender implements PushSender {
         if (!otherErrors.isEmpty()) {
             reportTickets("expo push tickets reported errors: " + otherErrors);
         }
+        record(accepted);
         return unregistered;
+    }
+
+    private void record(List<SentPushTickets.Ticket> accepted) {
+        try {
+            sentTickets.record(accepted);
+        } catch (RuntimeException failure) {
+            LOGGER.log(Level.WARNING, "expo push tickets were not recorded", failure);
+            failureReporter.report(failure, new FailureContext("ExpoPushSender.recordTickets"));
+        }
     }
 
     private void reportTickets(String what) {

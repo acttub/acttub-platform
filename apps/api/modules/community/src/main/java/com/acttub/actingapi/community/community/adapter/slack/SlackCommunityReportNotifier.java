@@ -5,7 +5,7 @@ import com.acttub.actingapi.integration.slack.SupportSlackChannel;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
-/** 커뮤니티 글·댓글 신고를 Slack 「#문의-신고」에 올린다(SOMA-1042). 신고자는 싣지 않고, 신고 메모는 앞 {@value #DETAIL_PREVIEW_CHARS}자만. */
+/** 커뮤니티 글·댓글 신고를 Slack 「#사용자-문의」에 올린다(SOMA-1042). 신고자는 싣지 않고, 신고 메모는 앞 {@value #DETAIL_PREVIEW_CHARS}자만. */
 @Component
 public class SlackCommunityReportNotifier implements CommunityReportNotifier {
     static final int DETAIL_PREVIEW_CHARS = 300;

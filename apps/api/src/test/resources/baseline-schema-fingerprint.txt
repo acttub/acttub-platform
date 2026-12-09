@@ -603,6 +603,10 @@ COLUMN push_opens.platform ord=6 type=text len=- null=YES default=-
 COLUMN push_opens.reminder_kind ord=4 type=text len=- null=YES default=-
 COLUMN push_opens.template_id ord=5 type=text len=- null=YES default=-
 COLUMN push_opens.user_id ord=2 type=uuid len=- null=NO default=-
+COLUMN push_tickets.claimed_until ord=4 type=timestamptz len=- null=YES default=-
+COLUMN push_tickets.push_token_id ord=2 type=uuid len=- null=NO default=-
+COLUMN push_tickets.sent_at ord=3 type=timestamptz len=- null=NO default=now()
+COLUMN push_tickets.ticket_id ord=1 type=text len=- null=NO default=-
 COLUMN push_tokens.app_version ord=8 type=text len=- null=YES default=-
 COLUMN push_tokens.created_at ord=5 type=timestamptz len=- null=NO default=now()
 COLUMN push_tokens.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
@@ -1678,6 +1682,11 @@ CONSTRAINT push_opens push_opens_opened_at_not_null NOT NULL opened_at
 CONSTRAINT push_opens push_opens_pkey PRIMARY KEY (id)
 CONSTRAINT push_opens push_opens_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT push_opens push_opens_user_id_not_null NOT NULL user_id
+CONSTRAINT push_tickets push_tickets_pkey PRIMARY KEY (ticket_id)
+CONSTRAINT push_tickets push_tickets_push_token_id_fkey FOREIGN KEY (push_token_id) REFERENCES push_tokens(id) ON DELETE CASCADE
+CONSTRAINT push_tickets push_tickets_push_token_id_not_null NOT NULL push_token_id
+CONSTRAINT push_tickets push_tickets_sent_at_not_null NOT NULL sent_at
+CONSTRAINT push_tickets push_tickets_ticket_id_not_null NOT NULL ticket_id
 CONSTRAINT push_tokens push_tokens_created_at_not_null NOT NULL created_at
 CONSTRAINT push_tokens push_tokens_id_not_null NOT NULL id
 CONSTRAINT push_tokens push_tokens_locale_not_null NOT NULL locale
@@ -2080,6 +2089,8 @@ INDEX CREATE INDEX idx_practices_user_created ON public.practices USING btree (u
 INDEX CREATE INDEX idx_practices_video ON public.practices USING btree (video_id)
 INDEX CREATE INDEX idx_push_opens_opened ON public.push_opens USING btree (opened_at)
 INDEX CREATE INDEX idx_push_opens_user_opened ON public.push_opens USING btree (user_id, opened_at)
+INDEX CREATE INDEX idx_push_tickets_sent ON public.push_tickets USING btree (sent_at)
+INDEX CREATE INDEX idx_push_tickets_token ON public.push_tickets USING btree (push_token_id)
 INDEX CREATE INDEX idx_push_tokens_user ON public.push_tokens USING btree (user_id)
 INDEX CREATE INDEX idx_reading_pronunciation_reports_queue ON public.reading_pronunciation_reports USING btree (status, lease_until) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))
 INDEX CREATE INDEX idx_reading_recording_retranscripts_queue ON public.reading_recording_retranscripts USING btree (status, lease_until) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))
@@ -2202,6 +2213,7 @@ INDEX CREATE UNIQUE INDEX practice_reminder_sends_pkey ON public.practice_remind
 INDEX CREATE UNIQUE INDEX practices_pkey ON public.practices USING btree (id)
 INDEX CREATE UNIQUE INDEX practices_reading_session_uq ON public.practices USING btree (reading_session_id) WHERE (reading_session_id IS NOT NULL)
 INDEX CREATE UNIQUE INDEX push_opens_pkey ON public.push_opens USING btree (id)
+INDEX CREATE UNIQUE INDEX push_tickets_pkey ON public.push_tickets USING btree (ticket_id)
 INDEX CREATE UNIQUE INDEX push_tokens_pkey ON public.push_tokens USING btree (id)
 INDEX CREATE UNIQUE INDEX push_tokens_token_key ON public.push_tokens USING btree (token)
 INDEX CREATE UNIQUE INDEX reading_examples_pkey ON public.reading_examples USING btree (id)
@@ -2373,6 +2385,7 @@ TABLE practice_migration_entries
 TABLE practice_reminder_sends
 TABLE practices
 TABLE push_opens
+TABLE push_tickets
 TABLE push_tokens
 TABLE reading_examples
 TABLE reading_pronunciation_reports

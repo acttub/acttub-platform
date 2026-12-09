@@ -113,8 +113,7 @@ class PostgresScriptCocreateRepository implements ScriptCocreateRepository {
     }
 
     private int update(Supplier<Integer> statement) {
-        Integer changed = transaction.execute(tx -> statement.get());
-        return changed == null ? 0 : changed;
+        return transaction.execute(tx -> statement.get());
     }
 
     private static Row row(ScriptCocreationEntity entity) {

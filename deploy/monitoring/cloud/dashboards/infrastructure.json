@@ -807,13 +807,549 @@
       ]
     },
     {
+      "id": 56,
+      "title": "CPU 온도 (패키지·코어)",
+      "type": "timeseries",
+      "description": "coretemp 센서의 CPU 패키지와 코어별 온도다. 경보(cpu-temperature)는 패키지 온도만 본다.",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "node_hwmon_temp_celsius{environment=\"shared\"} * on(chip, sensor) group_left(label) node_hwmon_sensor_label{environment=\"shared\",label=~\"Package id [0-9]+|Core [0-9]+\"}",
+          "legendFormat": "{{label}}",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "title": "SSD 온도 (NVMe 센서)",
+      "type": "timeseries",
+      "description": "NVMe의 Composite(장치가 대표로 내는 값)와 개별 센서 온도다. 경보(ssd-temperature)는 Composite만 본다.",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 70
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "node_hwmon_temp_celsius{environment=\"shared\"} * on(chip, sensor) group_left(label) node_hwmon_sensor_label{environment=\"shared\",label=~\"Composite|Sensor [0-9]+\"} * on(chip) group_left() node_hwmon_chip_names{environment=\"shared\",chip_name=\"nvme\"}",
+          "legendFormat": "{{chip}} {{label}}",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "title": "SSD 수명 사용률",
+      "type": "stat",
+      "description": "제조사가 정한 쓰기 수명 중 쓴 비율(percentage_used). 100을 넘을 수 있다. 경보는 80% 이상.",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 13,
+          "valueSize": 26
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartctl_device_percentage_used{environment=\"shared\"}",
+          "legendFormat": "{{device}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "title": "SSD 예비 공간",
+      "type": "stat",
+      "description": "남은 예비 블록 비율(available_spare). 장치 임계값(available_spare_threshold) 아래로 내려가면 경보(ssd-spare).",
+      "gridPos": {
+        "x": 4,
+        "y": 27,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 20
+              },
+              {
+                "color": "green",
+                "value": 50
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 13,
+          "valueSize": 26
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartctl_device_available_spare{environment=\"shared\"}",
+          "legendFormat": "{{device}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "title": "SSD 미디어 오류",
+      "type": "stat",
+      "description": "장치가 복구하지 못한 데이터 무결성 오류의 누적 수(media_errors). 늘면 경보(ssd-media-errors).",
+      "gridPos": {
+        "x": 8,
+        "y": 27,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 13,
+          "valueSize": 26
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartctl_device_media_errors{environment=\"shared\"}",
+          "legendFormat": "{{device}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "title": "SSD 오류 기록 수",
+      "type": "stat",
+      "description": "장치 오류 기록(Error Information log)의 누적 항목 수(num_err_log_entries). 지원하지 않는 명령도 기록되므로 경보는 없다.",
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 13,
+          "valueSize": 26
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartctl_device_num_err_log_entries{environment=\"shared\"}",
+          "legendFormat": "{{device}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "title": "SSD 위험 경고",
+      "type": "stat",
+      "description": "NVMe critical warning 비트(0이 정상). 예비 공간 부족·온도·신뢰도 저하·읽기 전용 전환 등을 장치가 직접 알린다.",
+      "gridPos": {
+        "x": 16,
+        "y": 27,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 13,
+          "valueSize": 26
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartctl_device_critical_warning{environment=\"shared\"}",
+          "legendFormat": "{{device}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "title": "SSD 전원 켜짐 횟수",
+      "type": "stat",
+      "description": "전원이 켜진 누적 횟수(power_cycle_count). 비정상 종료 횟수(unsafe_shutdowns)는 smartctl_exporter v0.15.0이 내보내지 않아 대신 본다.",
+      "gridPos": {
+        "x": 20,
+        "y": 27,
+        "w": 4,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 13,
+          "valueSize": 26
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartctl_device_power_cycle_count{environment=\"shared\"}",
+          "legendFormat": "{{device}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
       "id": 91,
       "type": "row",
       "title": "API 프로세스 (Spring Boot)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 32,
         "w": 24,
         "h": 1
       },
@@ -861,7 +1397,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 33,
         "w": 6,
         "h": 3
       },
@@ -954,7 +1490,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 21,
+        "y": 33,
         "w": 5,
         "h": 6
       },
@@ -1050,7 +1586,7 @@
       },
       "gridPos": {
         "x": 11,
-        "y": 21,
+        "y": 33,
         "w": 5,
         "h": 6
       },
@@ -1149,7 +1685,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 21,
+        "y": 33,
         "w": 8,
         "h": 6
       },
@@ -1246,7 +1782,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 39,
         "w": 12,
         "h": 7
       },
@@ -1348,7 +1884,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 27,
+        "y": 39,
         "w": 12,
         "h": 7
       },
@@ -1410,7 +1946,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 34,
+        "y": 46,
         "w": 24,
         "h": 1
       },
@@ -1422,7 +1958,7 @@
           "description": "",
           "gridPos": {
             "x": 6,
-            "y": 35,
+            "y": 47,
             "w": 6,
             "h": 5
           },
@@ -1483,7 +2019,7 @@
           "description": "",
           "gridPos": {
             "x": 12,
-            "y": 35,
+            "y": 47,
             "w": 6,
             "h": 5
           },
@@ -1569,7 +2105,7 @@
           "description": "",
           "gridPos": {
             "x": 18,
-            "y": 35,
+            "y": 47,
             "w": 6,
             "h": 5
           },
@@ -1626,7 +2162,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "up{job=~\"backup|db-health\"} or up{job=~\"node|prometheus\",environment=\"shared\"}",
+              "expr": "up{job=~\"backup|db-health\"} or up{job=~\"node|smartctl|prometheus\",environment=\"shared\"}",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
@@ -1644,7 +2180,7 @@
           "description": "",
           "gridPos": {
             "x": 0,
-            "y": 40,
+            "y": 52,
             "w": 8,
             "h": 7
           },
@@ -1701,7 +2237,7 @@
           "description": "",
           "gridPos": {
             "x": 8,
-            "y": 40,
+            "y": 52,
             "w": 8,
             "h": 7
           },
@@ -1758,7 +2294,7 @@
           "description": "missing/corrupt/target_mismatch/unreadable/no_success/unresolved_failure를 정상값으로 숨기지 않습니다.",
           "gridPos": {
             "x": 0,
-            "y": 47,
+            "y": 59,
             "w": 24,
             "h": 5
           },
@@ -1821,7 +2357,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 47,
         "w": 24,
         "h": 1
       },
@@ -1886,7 +2422,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 36,
+            "y": 48,
             "w": 24,
             "h": 8
           },
@@ -2016,7 +2552,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 44,
+            "y": 56,
             "w": 6,
             "h": 8
           },
@@ -2149,7 +2685,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 52,
+            "y": 64,
             "w": 12,
             "h": 8
           },
@@ -2276,7 +2812,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 60,
+            "y": 72,
             "w": 12,
             "h": 7
           },
@@ -2385,7 +2921,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 67,
+            "y": 79,
             "w": 12,
             "h": 8
           },
@@ -2444,7 +2980,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 48,
         "w": 24,
         "h": 1
       },
@@ -2509,7 +3045,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 37,
+            "y": 49,
             "w": 12,
             "h": 10
           },
@@ -2611,7 +3147,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 37,
+            "y": 49,
             "w": 12,
             "h": 10
           },
@@ -2662,7 +3198,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 49,
         "w": 24,
         "h": 1
       },
@@ -2726,7 +3262,7 @@
           },
           "gridPos": {
             "x": 4,
-            "y": 38,
+            "y": 50,
             "w": 20,
             "h": 8
           },
@@ -2833,7 +3369,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 42,
+            "y": 54,
             "w": 4,
             "h": 4
           },
@@ -2937,7 +3473,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 46,
+            "y": 58,
             "w": 8,
             "h": 6
           },
@@ -3032,7 +3568,7 @@
           },
           "gridPos": {
             "x": 8,
-            "y": 46,
+            "y": 58,
             "w": 8,
             "h": 6
           },
@@ -3127,7 +3663,7 @@
           },
           "gridPos": {
             "x": 16,
-            "y": 46,
+            "y": 58,
             "w": 8,
             "h": 6
           },
@@ -3171,7 +3707,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 50,
         "w": 24,
         "h": 1
       },
@@ -3184,7 +3720,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 51,
         "w": 24,
         "h": 1
       },
@@ -3248,7 +3784,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 40,
+            "y": 52,
             "w": 12,
             "h": 7
           },
@@ -3351,7 +3887,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 47,
+            "y": 59,
             "w": 8,
             "h": 7
           },
@@ -3404,7 +3940,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 52,
         "w": 24,
         "h": 1
       },
@@ -3416,7 +3952,7 @@
           "description": "",
           "gridPos": {
             "x": 0,
-            "y": 41,
+            "y": 53,
             "w": 24,
             "h": 4
           },

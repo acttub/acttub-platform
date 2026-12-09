@@ -3,7 +3,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -110,6 +110,7 @@ function pinFeatured(
 export default function ChallengesScreen() {
   const tabBarSpace = useTabBarSpace();
   const floatingAddBottom = useTabFloatingAddBottom();
+  const { width, height } = useWindowDimensions();
   const router = useRouter();
   const firstTime = useFirstTimeUser();
   const nativeAds = useNativeListAds('challenges_list_native');
@@ -318,6 +319,11 @@ export default function ChallengesScreen() {
 
   // 「지난 챌린지」 — 끝난 챌린지 목록을 같은 화면에서 본다. 머리 꺾쇠로 돌아온다.
   const showingPast = tab === 'ended';
+  // SOMA-1208: SE 크기에서는 스크롤 영역을 버튼 위에서 끝낸다. 내용 여백만 두면 스크롤 중인 카드가 버튼 아래에 깔린다.
+  const listBottomSpace = tabBarSpace + FLOATING_ADD_HEIGHT + space[6];
+  const listBottomInset = width <= 375 && height <= 667 && !showingPast
+    ? floatingAddBottom + FLOATING_ADD_HEIGHT + space[3]
+    : 0;
   const switchList = (next: ChallengeTab) => {
     setTab(next);
     setChallenges(null);
@@ -408,7 +414,11 @@ export default function ChallengesScreen() {
           </CtaBar>
         </>
       ) : (
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: tabBarSpace + FLOATING_ADD_HEIGHT + space[6] }]} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.blue} />}>
+      <ScrollView
+        testID="challenges-list"
+        style={{ marginBottom: listBottomInset }}
+        contentContainerStyle={[styles.body, { paddingBottom: listBottomSpace - listBottomInset }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.blue} />}>
         {showingPast ? (
           // 지난 챌린지 — 끝난 챌린지 목록(서버 종료 탭). 머리 꺾쇠로 세 구역 화면에 돌아간다.
           <>
@@ -706,10 +716,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 56,
-    paddingHorizontal: space.gutter,
+    // 다른 탭 머리(NavHeader/Large)와 같은 높이·여백·글자 — 탭마다 제목 크기가 달랐다(1.2.0 사용자 피드백 12/2).
+    height: 72,
+    paddingHorizontal: space[5],
   },
-  title: { ...type.title2, flex: 1, color: palette.text },
+  title: { ...type.display, flex: 1, color: palette.text },
   headerDivider: { height: 1, backgroundColor: palette.border },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
   iconBtn: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },

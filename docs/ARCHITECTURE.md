@@ -110,7 +110,7 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 | `account/consent` | `consent_documents`, `user_consents` |
 | `account/transfer` | `guest_transfer_codes` |
 | `account/portfolio` | `portfolios`, `portfolio_credits`, `portfolio_photos` |
-| `notification/push` | `push_tokens`, `push_opens`, `practice_reminder_sends` |
+| `notification/push` | `push_tokens`, `push_tickets`, `push_opens`, `practice_reminder_sends` |
 | `library/video` | `videos`, `video_transcripts`, `upload_intents` |
 | `coaching/practice` | `practices`, `practice_deletion_marks`, `deleted_practice_videos`, `practice_migration_entries`, `coaching_rewards` |
 | `coaching/analysis` | `analyses`, `summaries`, `transcripts`, `anomalies` |

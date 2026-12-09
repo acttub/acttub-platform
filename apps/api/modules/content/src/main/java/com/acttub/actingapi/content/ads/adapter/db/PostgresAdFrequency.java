@@ -56,7 +56,6 @@ class PostgresAdFrequency implements AdFrequency {
 
     @Override
     public int purgeBefore(Instant before) {
-        Integer deleted = transaction.execute(status -> frequency.purgeBefore(before));
-        return deleted == null ? 0 : deleted;
+        return transaction.execute(status -> frequency.purgeBefore(before));
     }
 }

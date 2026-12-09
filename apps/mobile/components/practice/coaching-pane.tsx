@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { useEffect, useMemo, type ComponentProps } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { HomeUploadCard } from '@/components/home-upload-card';
@@ -35,8 +35,8 @@ function shortDate(iso: string | null | undefined): string {
  * 연습 탭 한 페이지의 코칭 구역(예전 코칭 탭의 「다음 연습」 화면, pen P13.3·P13.4·P13.5) — 내 대본 목록 아래에 둔다.
  * 묶음 받기는 연습 탭(components/practice/reading-pane)이 맡고 여기는 그리기만 한다.
  *
- * 위에서부터: 영상 올리는 중 카드(있을 때) → 저번 코치 메모 또는 하던 코칭 카드 → 「다른 방법으로 코칭 받기」 → 최근 코칭 몇 줄과
- * 「연습 기록」 바로가기. 「새 영상으로 코칭 받기」 타일은 맨 위 단계 칸 ③과 겹쳐 뺐다.
+ * 위에서부터: 영상 올리는 중 카드(있을 때) → 저번 코치 메모 또는 하던 코칭 카드 → 최근 코칭 몇 줄과
+ * 「연습 기록」 바로가기. 「새 영상으로 코칭 받기」 타일은 맨 위 단계 칸 ③과 겹쳐 뺐고, 「다른 방법으로 코칭 받기」 타일도 뺐다(12/9).
  * 코칭을 한 번도 안 했으면(노트 있는 묶음 없음) 올리는 중 카드만 남는다 — 코칭 시작은 단계 칸 ③이 맡는다.
  *
  * 장면 카드의 진행 점과 최근 코칭 줄의 태그·영상 길이는 서버가 값을 줄 때만 그린다(SOMA-810).
@@ -126,15 +126,6 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
             </View>
           </Pressable>
 
-          <View style={styles.tiles}>
-            <Tile
-              icon="message-circle"
-              title={t('coachingTab.otherWaysTile')}
-              sub={t('coachingTab.otherWaysSub')}
-              phLabel="coaching_other_ways"
-              onPress={() => router.push('/coach-other')}
-            />
-          </View>
 
           <View style={styles.sectionHead}>
             <Text style={styles.sectionTitle}>{t('coachingTab.recentTitle')}</Text>
@@ -186,7 +177,7 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
   );
 }
 
-/** 코칭 구역 뼈대 — 메모 카드·「다른 방법」 타일·최근 코칭 순서와 높이를 실제와 같게 둔다. */
+/** 코칭 구역 뼈대 — 메모 카드·최근 코칭 순서와 높이를 실제와 같게 둔다. */
 function CoachingSkeleton({ rows }: { rows: number }) {
   return (
     <SkeletonGroup>
@@ -203,9 +194,6 @@ function CoachingSkeleton({ rows }: { rows: number }) {
         <View style={styles.memoFooter}>
           <SkeletonLine size={type.body2Bold} width={88} />
         </View>
-      </View>
-      <View style={styles.tiles}>
-        <SkeletonBlock height={125} radius={radius.lg} style={styles.flex} />
       </View>
       <View style={styles.sectionHead}>
         <Text style={styles.sectionTitle}>{t('coachingTab.recentTitle')}</Text>
@@ -226,44 +214,11 @@ function CoachingSkeleton({ rows }: { rows: number }) {
   );
 }
 
-/** 「다른 방법으로 코칭 받기」 타일 — 아이콘 22 + 오른쪽 위 화살표, 제목 16/700, 보조 12.5. */
-function Tile({
-  icon,
-  title,
-  sub,
-  phLabel,
-  onPress,
-}: {
-  icon: ComponentProps<typeof Feather>['name'];
-  title: string;
-  sub: string;
-  phLabel: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={title.replace('\n', ' ')}
-      ph-label={phLabel}
-      style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
-      <View style={styles.tileTop}>
-        <Feather name={icon} size={22} color={palette.text} />
-        <Feather name="arrow-up-right" size={16} color={palette.iconFaint} />
-      </View>
-      <View style={styles.tileText}>
-        <Text style={styles.tileTitle}>{title}</Text>
-        <Text style={styles.tileSub} numberOfLines={1}>{sub}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   section: { marginTop: space[2] },
   flex: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.85 },
-  // 저번 코치 메모 카드(흰 카드 + bg-subtle 인용) → 타일 → 최근 코칭.
+  // 저번 코치 메모 카드(흰 카드 + bg-subtle 인용) → 최근 코칭.
   memo: { gap: space[3], padding: space[4], borderRadius: radius.lg, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.bg },
   memoHead: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   memoAvatar: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
@@ -276,12 +231,6 @@ const styles = StyleSheet.create({
   memoFooter: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
   againBtn: { flexDirection: 'row', alignItems: 'center', gap: space[1.5] },
   againText: { ...type.body2Bold, color: palette.blueDeep },
-  tiles: { flexDirection: 'row', gap: space[2], paddingTop: space[3] },
-  tile: { flex: 1, gap: space[2], padding: space[3], borderRadius: radius.lg, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.bg },
-  tileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  tileText: { gap: space[1] },
-  tileTitle: { ...type.body1Bold, color: palette.text },
-  tileSub: { ...type.micro, color: palette.textMeta },
   // Button/Text — 알약 바탕 없는 보조 글자 버튼.
   historyLink: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
   historyLinkText: { ...type.body2Bold, color: palette.textSub },

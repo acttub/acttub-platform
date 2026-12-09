@@ -14,7 +14,8 @@ import org.springframework.stereotype.Repository;
 /**
  * 계정을 닫을 때 푸시 토큰과 푸시 기록 둘을 지운다 (account.withdraw).
  *
- * <p>연습 알림 보낸 기록(V47)과 푸시를 눌러 연 기록(V72)은 사람과 끊어 남기지 않고 지운다.
+ * <p>연습 알림 보낸 기록(V47)과 푸시를 눌러 연 기록(V72)은 사람과 끊어 남기지 않고 지운다. 영수증을 기다리는 ticket(V112)은
+ * 토큰 행을 외래 키({@code ON DELETE CASCADE})로 가리켜 토큰과 함께 지워진다.
  *
  * <p>트랜잭션을 열지 않는다 — 계정을 닫는 트랜잭션에 참여한다.
  */

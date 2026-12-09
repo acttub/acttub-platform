@@ -28,7 +28,6 @@ import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineError } from '@/components/ui/inline-error';
 import { BlueSwitch } from '@/components/ui/list-rows';
 import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
-import { heroCard } from '@/constants/hero-card';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
@@ -47,10 +46,6 @@ import { resumeSessionOf } from '@/lib/reading/redesign-748';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { lastRead, rememberRead } from '@/lib/last-reads';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent } from '@/lib/reading/store';
-import { openResume } from '@/lib/reading/resume-open';
-import { keepWords } from '@/lib/text/keep-words';
-import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
-import { easing, motion } from '@/constants/motion';
 import type { ScriptCard, ScriptListResponse, SessionCard } from '@/lib/reading/types';
 import { isKorean, translate as t } from '@/lib/i18n';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
@@ -111,7 +106,6 @@ type NextCard = { script: ScriptCard; step: PracticeStep; session: SessionCard |
  * `focusCoaching`(주소 /practice?mode=coaching)이면 코칭 구역으로 한 번 내려 준다.
  */
 export default function ReadingList({ focusCoaching = false }: { focusCoaching?: boolean } = {}) {
-  const reduceMotion = useReducedMotion();
   const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const firstTime = useFirstTimeUser();
@@ -344,23 +338,18 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     else if (choice === 'make') router.push({ pathname: '/script-cocreate', params: { mode: 'reading' } });
   };
 
-  /** 진행 중 회차로 이어 읽는다. 회차를 모르면(줄에서 누름) 받아 둔 회차 → 서버 순으로 찾고, 없으면 대본 상세를 연다. */
-  const continueReading = async (script: ScriptCard, known: SessionCard | null) => {
+  /** 리딩 중인 대본의 카드·줄 버튼은 그 대본의 시작 화면(구간·배역 고르기)을 연다. 멈춘 줄로 바로 들어가면 절반이 15초 안에
+   *  나갔고(1.1.x 「이어서 읽기」, 12/8 PostHog 30일), 시작 화면을 거친 리딩은 16%만 그랬다. 시작 화면은 마지막 구간을 기본으로 골라 둔다. */
+  const openStart = async (script: ScriptCard) => {
     if (resuming) return;
     setResuming(true);
     try {
-      const cached = lastRead<{ sessions: SessionCard[] }>(`readingSessions:${script.id}`)?.sessions;
-      const session = known ?? resumeSessionOf(cached ?? (await listSessions(script.id).catch(() => [])));
-      if (!session) {
-        await open(script);
-        return;
-      }
-      const where = await openResume(script.id, session.id);
-      if (where !== 'play') {
+      const opened = await loadIntoCurrent(script.id);
+      if (!opened) {
         void load(q);
         return;
       }
-      router.push('/reading/play');
+      router.push('/reading/range');
     } finally {
       setResuming(false);
     }
@@ -369,7 +358,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   /** 대본의 「다음 할 일」 — 이어서 읽기 / 이 장면 찍기 / 코칭 받기(찍은 영상으로) / 다시 읽기(대본 상세). */
   const runNext = async (script: ScriptCard, step: PracticeStep, from: 'card' | 'row', session: SessionCard | null = null) => {
     logEvent('practice_next_tap', { action: ACTION_OF[step] });
-    if (step === 'reading') return continueReading(script, session);
+    if (step === 'reading') return openStart(script);
     if (step === 'coached') return open(script);
     if (step === 'shot') {
       return startSceneCoaching(router, currentFirstUseOwner(), { id: script.id, title: script.title, roles: script.my_character_names }, takes[script.id]);
@@ -393,7 +382,6 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const memoPracticeId = memoGroup ? lastNotePracticeId(memoGroup) : null;
   const memoTakes = useNextTakes([memoPracticeId]);
   const memo = memoPracticeId ? (memoTakes[memoPracticeId] ?? null) : null;
-  const cardBusy = resuming || (!!resume && sceneStart.opening === resume.script.id);
 
   const voiceBar = (
     cloudVoice.status?.available ? (
@@ -505,38 +493,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         </View>
       ) : (
         <>
-          {resume && !searching && (() => {
-            const scriptRole = t('practiceTab.scriptRole', { title: resume.script.title, roles: myCharactersLabel(resume.script) });
-            const card = nextCardCopy(resume, scriptRole, memo);
-            return (
-              // 카드 전체를 누른다 — 카드 안에 따로 버튼을 두지 않는다(UX 가이드 5절, 10/23).
-              // 단계·대본이 바뀌면 카드가 새로 들어온다 — 글만 툭 바뀌지 않게 살짝 나타난다(1.2.0 QA).
-              <Animated.View key={`${resume.script.id}:${resume.step}`} entering={reduceMotion ? undefined : FadeIn.duration(motion.standard).easing(easing.enter)}>
-              <Pressable
-                style={({ pressed }) => [styles.resumeCard, pressed && styles.pressed]}
-                onPress={() => void runNext(resume.script, resume.step, 'card', resume.session)}
-                disabled={cardBusy}
-                accessibilityRole="button"
-                accessibilityState={{ busy: cardBusy, disabled: cardBusy }}
-                accessibilityLabel={cardBusy ? t('loadingText.preparing') : card.go}
-                accessibilityHint={resume.script.title}
-                ph-label="reading_resume_card"
-                testID={`practice-next-${resume.step}`}>
-                {/* 10/29 시안 — 진한 파랑 카드, 위 흰 반투명 알약, 오른쪽 아래 책 위의 액티, 아래 흰 알약 [다음 할 일 →]. 글·버튼만 단계에 맞게 바뀐다. */}
-                <Image source={HERO_ACTY} style={styles.resumeActy} resizeMode="contain" accessibilityElementsHidden />
-                <View style={styles.resumeChip}>
-                  <Text style={styles.resumeEyebrow}>{card.chip}</Text>
-                </View>
-                <Text style={styles.resumeTitle} accessibilityLabel={card.title}>{keepWords(card.title)}</Text>
-                {card.hint ? <Text style={styles.resumeHint} numberOfLines={3} accessibilityLabel={card.hint}>{keepWords(card.hint)}</Text> : null}
-                <View style={styles.resumeBtn}>
-                  <Text style={styles.resumeBtnText}>{cardBusy ? t('loadingText.preparing') : card.go}</Text>
-                  {!cardBusy && <Feather name="arrow-right" size={18} color={heroCard.ctaBlue} />}
-                </View>
-              </Pressable>
-              </Animated.View>
-            );
-          })()}
+          {/* 다음 할 일 카드는 뺐다(12/8 사용자 「그냥 없애」). 멈춘 줄로 바로 들어간 리딩 절반이 15초 안에 끝났다(1.1.x PostHog 30일). 할 일은 대본 줄의 글자 버튼이 맡는다. */}
 
           {/* 이어 하기 → 새 대본 → 지난 기록(업로드한 대본) 순서(SOMA-1123). 이어 읽을 회차가 없으면 새 대본이 맨 위다. */}
           {!searching && (
@@ -552,7 +509,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
             </View>
           )}
 
-          <AdSlot slot="reading_tab_top" />
+          <AdSlot slot="reading_tab_top" plainBand />
 
           {list && (
             <View style={styles.sectionHead}>
@@ -684,40 +641,6 @@ function asNextCard(value: unknown): NextCard | null {
   const card = value as Partial<NextCard> | null | undefined;
   if (!card || !card.script || !NEXT_STEPS.includes(card.step as PracticeStep)) return null;
   return { script: card.script, step: card.step as PracticeStep, session: card.session ?? null, readCount: card.readCount ?? 0 };
-}
-
-function nextCardCopy(card: NextCard, scriptRole: string, memo: string | null): { chip: string; title: string; hint: string | null; go: string } {
-  switch (card.step) {
-    case 'reading':
-      return {
-        chip: t('practiceTab.chipReading'),
-        title: t('reading.resumeHeadline', {
-          title: card.script.title,
-          roles: myCharactersLabel(card.script),
-          done: card.session?.progress?.done ?? 0,
-          total: card.session?.progress?.total ?? 0,
-        }),
-        hint: t('reading.resumeHint'),
-        go: t('reading.resumeGo'),
-      };
-    case 'read':
-      return {
-        chip: card.readCount > 0 ? t('practiceTab.chipRead', { count: card.readCount }) : t('practiceTab.chipReadDone'),
-        title: t('practiceTab.headRead'),
-        hint: scriptRole,
-        go: t('practiceTab.goShoot'),
-      };
-    case 'shot':
-      return { chip: t('practiceTab.chipShot'), title: t('practiceTab.headShot'), hint: scriptRole, go: t('practiceTab.goCoach') };
-    case 'coached':
-      return {
-        chip: t('practiceTab.chipCoached'),
-        // SOMA-1188 2-2 — 다른 상태처럼 제목은 문장, 대본 이름과 코치 메모는 보조 줄로 내린다.
-        title: t(memo ? 'practiceTab.headCoachedMemo' : 'practiceTab.headCoached'),
-        hint: memo ? `${scriptRole}\n${t('practiceTab.memo', { text: memo })}` : scriptRole,
-        go: t(memo ? 'practiceTab.goAgainMemo' : 'practiceTab.goAgain'),
-      };
-  }
 }
 
 /** 대본 줄 아래 상태 한 줄. 회차 진행·끝낸 회차 수는 이 기기가 받아 둔 회차가 있을 때만 적는다. */
@@ -855,24 +778,6 @@ const styles = StyleSheet.create({
   onMediaSub: { color: palette.onMediaSub },
   entryGo: { width: 32, height: 32, borderRadius: radius.full, backgroundColor: palette.bg, alignItems: 'center', justifyContent: 'center' },
   entryGoPlain: { borderWidth: 1, borderColor: palette.border },
-  resumeCard: { backgroundColor: heroCard.bg, borderRadius: radius.xl, padding: space[5], gap: space[2], overflow: 'hidden' },
-  resumeActy: { position: 'absolute', right: -space[2], bottom: -space[1], width: 150, height: 160 },
-  resumeChip: { alignSelf: 'flex-start', backgroundColor: heroCard.chipLight, borderRadius: radius.full, paddingHorizontal: space[3], paddingVertical: space[1] },
-  resumeEyebrow: { ...type.captionBold, color: palette.onAccent },
-  resumeTitle: { ...type.title2, color: palette.onAccent, maxWidth: '70%', marginTop: space[1] },
-  resumeHint: { ...type.body2, color: palette.onMediaSub, maxWidth: '58%' },
-  resumeBtn: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[2],
-    marginTop: space[3],
-    height: 48,
-    paddingHorizontal: space[6],
-    borderRadius: radius.full,
-    backgroundColor: palette.bg,
-  },
-  resumeBtnText: { ...type.body1Bold, color: heroCard.ctaBlue },
   pressed: { opacity: 0.85 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space[2] },
   sectionTitle: { ...type.headline, color: palette.text },

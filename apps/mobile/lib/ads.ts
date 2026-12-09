@@ -24,7 +24,7 @@ export const AD_SLOTS = {
   auditions_top: { size: 'LARGE_BANNER', phase: 'browse' },
   admissions_top: { size: 'LARGE_BANNER', phase: 'browse' },
   admission_detail_top: { size: 'LARGE_BANNER', phase: 'browse' },
-  reading_tab_top: { size: 'LARGE_BANNER', phase: 'browse' },
+  reading_tab_top: { size: 'BANNER', phase: 'browse' },
   challenges_tab_top: { size: 'LARGE_BANNER', phase: 'browse' },
   challenge_detail_top: { size: 'LARGE_BANNER', phase: 'browse' },
   archive_top: { size: 'LARGE_BANNER', phase: 'browse' },
