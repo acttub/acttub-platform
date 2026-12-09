@@ -146,7 +146,10 @@ export default function UploadScreen() {
   // usePreventRemove 는 렌더된 값을 보므로 풀린 값이 반영된 다음 틱에 이동한다.
   const [leaving, setLeaving] = useState(false);
   // 영상 단계의 고른 길(기본 없음) — 권리 체크 뒤 「질문 받기」를 누르면 그 길로 간다.
-  const [sourceChoice, setSourceChoice] = useState<'record' | 'gallery' | null>(null);
+  const [sourceChoice, setSourceChoice] = useState<'record' | 'gallery' | 'talk' | null>(null);
+  // 영상 없이 말로(SOMA-1237) — 연습 탭 「다른 방법으로 코칭 받기」를 뺀(12/9) 뒤로 말로 코칭(/talk)은 여기서만 연다.
+  // 다음 테이크(이어하기)는 영상으로 잇는 일이라 두지 않는다.
+  const talkChoice = !plan.continueFrom;
   const [reasonSheet, setReasonSheet] = useState(false);
   const [waitPanel, setWaitPanel] = useState(false);
   // P3.26 올리기 옵션 — 고르면 시작 요청에 싣는다. 고르지 않으면 null(옵션 없이 올린다).
@@ -543,10 +546,17 @@ export default function UploadScreen() {
     noteBlocked();
   };
   // 영상을 고르기 전에는 길(지금 찍기·갤러리)을 고르고 권리를 체크해야 「질문 받기」가 열리고, 누르면 그 길로 간다.
-  const canSubmit = picked ? ready : Boolean(sourceChoice) && agreedRights;
+  // 영상 없이 말로는 올릴 영상이 없어 권리 체크 없이 열리고, 말로 코칭의 목적 화면으로 간다(SOMA-1237).
+  const talkPicked = !picked && sourceChoice === 'talk';
+  const canSubmit = picked ? ready : talkPicked || (Boolean(sourceChoice) && agreedRights);
   const submitPress = () => {
     if (picked) return ready ? void start() : uploading && agreedRights ? setWaitPanel(true) : pressBlocked();
     if (!canSubmit) return pressBlocked();
+    if (talkPicked) {
+      // 영상 없이 나간 것으로 세지 않는다 — 말로 코칭으로 넘어갔다.
+      startedRef.current = true;
+      return leaveThen(() => router.replace('/talk'));
+    }
     if (sourceChoice === 'record') record();
     else void pickFromGallery();
   };
@@ -700,6 +710,17 @@ export default function UploadScreen() {
                   phLabel="upload_source_gallery"
                   onPress={() => setSourceChoice('gallery')}
                 />
+                {talkChoice && (
+                  <ChoiceCard
+                    title={t('upload.sourceTalk')}
+                    sub={t('upload.sourceTalkSub')}
+                    icon="message-circle"
+                    tint="amber"
+                    selected={sourceChoice === 'talk'}
+                    phLabel="upload_source_talk"
+                    onPress={() => setSourceChoice('talk')}
+                  />
+                )}
               </View>
             )}
 
@@ -716,7 +737,8 @@ export default function UploadScreen() {
 
           {/* 영상 단계 맨 아래 — 권리 체크(pen 옛 장면 단계의 체크 모양), 시작 버튼, 무엇이 모자란지(SOMA-778). */}
           <View style={styles.bottom}>
-            <Pressable
+            {/* 영상 없이 말로를 고르면 올릴 영상이 없어 권리 체크를 숨긴다(SOMA-1237). */}
+            {!talkPicked && <Pressable
               style={styles.rightsRow}
               onPress={toggleRights}
               disabled={locked}
@@ -724,7 +746,7 @@ export default function UploadScreen() {
               accessibilityState={{ checked: agreedRights, disabled: locked }}>
               <Checkbox checked={agreedRights} />
               <Text style={styles.rightsText}>{t('upload.rights')}</Text>
-            </Pressable>
+            </Pressable>}
             <Pressable
               style={[styles.submit, uploading || starting ? styles.submitBusy : !canSubmit && styles.submitDisabled]}
               onPress={submitPress}
