@@ -361,8 +361,9 @@ jobs:
           PRACTICE_REMINDER_ENABLED: 'true'
           # 환경마다 다른 값(만료 2027-01-31): 친구 초대(SOMA-865)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따르고, 1.2.0 출시 때 운영 값을 정한다.
           INVITE_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
-          # 같은 이유(만료 2027-01-31): 무료 코칭 하루 한도(BILLING_FREE_LIMITS_ENABLED)와 「광고 보고 1회 더」(SOMA-1067)를 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          # 환경마다 다른 값(만료 2027-01-31): 무료 코칭 하루 한도(BILLING_FREE_LIMITS_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
           FREE_LIMITS_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 「광고 보고 1회 더」(SOMA-1067, COACHING_REWARDED_AD_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
           REWARDED_AD_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
           # dev·운영이 한 박스를 나눠 쓴다. CPU 가 모자랄 때 dev 몫을 1/4로 낮춰 운영 코칭이 먼저 쓴다(10/27). 운영은 비워 기본 1024.
           # 환경마다 다른 값(만료 2027-06-30): 동작이 아니라 컨테이너의 CPU 몫이다.
