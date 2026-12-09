@@ -271,6 +271,7 @@ sha256sum restore.dump   # 위 값과 같아야 한다
    | `BILLING_WEB_ENABLED` | 매월 자동결제(토스 실결제) |
    | `CHALLENGE_NOTIFICATION_PUSH_ENABLED` | 챌린지 알림 푸시 |
    | `CHALLENGE_VIEW_DIGEST_ENABLED` | 챌린지 하루 조회 요약 푸시 |
+   | `PUSH_RECEIPT_CHECK_ENABLED` | 푸시 영수증 확인(Expo 조회, 등록되지 않은 기기의 푸시 토큰 행 삭제) |
    | `PRACTICE_REMINDER_ENABLED` | 개인화 연습 알림 푸시. `.env`로는 끌 수 없다. 배포가 `release.env`에 쓴 `ACTTUB_PRACTICE_REMINDER_ENABLED`가 `.env` 값을 덮으므로 `release.env`의 이 줄을 `false`로 바꾼다 |
    | `EXIT_SURVEY_SYNC_ENABLED` | 이탈 설문의 시트 재전송·연락처 정리 |
    | `COMMUNITY_IMAGE_SWEEP_ENABLED` | 글에 붙지 않은 게시판 사진의 객체 삭제 |

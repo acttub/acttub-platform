@@ -238,6 +238,8 @@ push_opens: 3행 → 2행
   user_id=회원: 1 → 1
   user_id=남: 1 → 1
   - <게스트/푸시 연 기록>
+push_tickets: 3행 → 2행
+  - 'ticket-게스트'
 push_tokens: 3행 → 2행
   user_id=게스트: 1 → 0
   user_id=회원: 1 → 1
