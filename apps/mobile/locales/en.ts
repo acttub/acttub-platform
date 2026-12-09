@@ -2082,6 +2082,18 @@ const en: DeepStringShape<typeof ko> = {
     playbackFailed: 'Couldn’t play it. The list was reloaded.',
     recordingPending: 'Saving {{count}} recordings',
     donePartialNote: 'Lines in this practice’s range.',
+    // Done screen next step and reminder row (SOMA-1234).
+    nextStepSceneTitle: 'Tomorrow, pick up at the next scene',
+    nextStepSceneBody: 'Start from {{scene}}',
+    nextStepContinueBody: 'Continue from where you stopped',
+    nextStepMaskTitle: 'Tomorrow, read with your lines hidden',
+    nextStepMaskBody: 'Say the same scene without looking',
+    nextStepSoloTitle: 'Tomorrow, go solo from the top',
+    nextStepSoloBody: 'Check that the lines have stuck',
+    nextStepNotifyAsk: 'Get practice reminders',
+    nextStepNotifyOn: 'Practice reminders are on',
+    nextStepNotifyOff: 'Notifications are off',
+    nextStepOpenSettings: 'Turn on in Settings',
     lineNo: 'Line {{n}}',
     // Redesign (SOMA-748)
     tabTitle: 'Reading',

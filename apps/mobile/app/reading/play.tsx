@@ -2,7 +2,7 @@ import { AdSlot } from '@/components/ad-slot';
 import { clearReachedEnd, markReachedEnd } from '@/lib/reading/progress-display';
 import Feather from '@expo/vector-icons/Feather';
 import { useNavigation, useRouter } from 'expo-router';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePreventRemove } from '@react-navigation/native';
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -118,6 +118,8 @@ import { CommunityPromptRows } from '@/components/community-prompt-rows';
 import { InviteShareRow } from '@/components/invite-card';
 import { ReadingAfterCard } from '@/components/reading-after-card';
 import { ReadingNoScript } from '@/components/reading/no-script';
+import { ReadingNextStep } from '@/components/reading/next-step';
+import { coversWholeScript, pickNextStep } from '@/lib/reading/next-step';
 import { translate as t } from '@/lib/i18n';
 import { useAppRating } from '@/hooks/use-app-rating';
 import { ReadingRating } from '@/components/reading-rating';
@@ -2027,11 +2029,18 @@ export default function ReadingPlay() {
         loadingLabel={t('loadingText.preparing')}
       />
     );
-    const summary = (line: string) => (
+    const summary = (line: string, extra?: ReactNode) => (
       <View style={styles.doneSummary}>
         <Text style={styles.doneSummaryText}>{line}</Text>
         {pendingUploads > 0 && <Text style={styles.doneMeta}>{t('reading.recordingPending', { count: pendingUploads })}</Text>}
+        {extra}
       </View>
+    );
+    // 「내일 할 것」·알림 행(SOMA-1234) — 센 회차로 끝난 화면의 요약 상자 안에만 넣는다.
+    const nextStep = (
+      <ReadingNextStep
+        step={pickNextStep({ lines: run.lines, lineIds: run.lineIds, scenes: script.scenes, startIndex: run.startIndex, endIndex: run.endIndex, maskMode, t })}
+      />
     );
     const note = (text: string, icon?: 'info' | 'wifi-off') => <InfoBanner body={text} icon={icon} />;
     const rating = completed && <ReadingRating sessionId={session.id} onInputFocus={liftRatingInput} />;
@@ -2084,7 +2093,10 @@ export default function ReadingPlay() {
         <>
           <DoneScreen mascot={MASCOT_IMG[FIRST_DONE_POSE]} mascotMotion={completed ? 'celebrate' : 'none'} title={t(completed && !stoppedEarlyRef.current ? 'reading.firstDoneTitle' : 'reading.firstStopTitle')} scriptName={script.title} onHome={() => void homeAfterFirst()} homeDisabled={doneLocked} footer={readAgainButton}>
             <View style={styles.doneBody}>
-              {summary(t('reading.firstDoneMeta', { roles, total, count: readDialogueCount(run.lines, run.startIndex, run.endIndex) }))}
+              {summary(
+                t('reading.firstDoneMeta', { roles, total, count: readDialogueCount(run.lines, run.startIndex, run.endIndex) }),
+                completed && !stoppedEarlyRef.current ? nextStep : null,
+              )}
               {otherScript}
               {ratingCard}
             </View>
@@ -2120,7 +2132,7 @@ export default function ReadingPlay() {
                 )}
                 <Text style={styles.doneDesc}>{script.title}</Text>
               </View>
-              {summary(`${roles} · ${mmss(run.elapsedMs)}`)}
+              {summary(`${roles} · ${mmss(run.elapsedMs)}`, completed ? nextStep : null)}
               {otherScript}
               {completed && (
                 <>
@@ -2171,7 +2183,7 @@ export default function ReadingPlay() {
       );
     }
     const readCount = readDialogueCount(run.lines, run.startIndex, run.endIndex);
-    const wholeScript = run.startIndex <= run.lines.findIndex((l) => l.type === 'dialogue') && run.endIndex >= run.lines.length - 1;
+    const wholeScript = coversWholeScript(run.lines, run.startIndex, run.endIndex);
     // 전체 듣기·핸즈프리는 말하지 않았으니 비교하지 않는다.
     const listened = listenAll || handsFree;
     const compared = sttMode?.kind === 'stt' && !listened;
@@ -2180,7 +2192,7 @@ export default function ReadingPlay() {
       <>
         <DoneScreen mascot={MASCOT_IMG[donePose]} title={t('reading.completeTitle')} scriptName={script.title} onHome={goHome} homeDisabled={doneLocked} mascotTop scrollRef={doneScrollRef} footer={<>{reportRow}{readAgainButton}</>}>
           <View style={styles.doneBody}>
-            {summary(t('reading.doneLineStats', { roles, count: readCount, time: mmss(run.elapsedMs) }))}
+            {summary(t('reading.doneLineStats', { roles, count: readCount, time: mmss(run.elapsedMs) }), completed ? nextStep : null)}
             {!wholeScript && <Text style={styles.doneMeta}>{t('reading.donePartialNote')}</Text>}
             {otherScript}
             {completed && !listened && <ReadingAfterCard sessionId={session.id} ready={pendingUploads === 0} part="coach" />}
