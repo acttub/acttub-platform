@@ -109,19 +109,20 @@ beforeEach(() => {
 });
 
 describe('단계 칸', () => {
-  test('① 대사 익히기 · ② 촬영하기 · ③ 코칭 받기를 보이고, 누르면 새 대본·찍을 대본 고르기·코칭 시작으로 간다', async () => {
+  test('질문 제목과 대사 익히기 · 촬영하기 · 코칭 받기를 보이고, 누르면 새 대본·찍을 대본 고르기·코칭 시작으로 간다', async () => {
     await render(<PracticePage />);
     await screen.findByText('옥상 장면');
-    expect(screen.getByText('① 대사 익히기')).toBeOnTheScreen();
-    expect(screen.getByText('② 촬영하기')).toBeOnTheScreen();
-    expect(screen.getByText('③ 코칭 받기')).toBeOnTheScreen();
+    expect(screen.getByText('오늘은 어떤 연습을 할까요?')).toBeOnTheScreen();
+    expect(screen.getByText('대사 익히기')).toBeOnTheScreen();
+    expect(screen.getByText('촬영하기')).toBeOnTheScreen();
+    expect(screen.getByText('코칭 받기')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole('button', { name: '1단계 대사 익히기, 대본 리딩' }));
+    await fireEvent.press(screen.getByRole('button', { name: '대사 익히기, 대본을 소리 내 읽어요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/reading/new');
-    await fireEvent.press(screen.getByRole('button', { name: '2단계 촬영하기, 대본 보며 찍기' }));
+    await fireEvent.press(screen.getByRole('button', { name: '촬영하기, 대본 보며 찍어요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
     // 코칭을 한 번도 안 했으면 목적을 묻지 않는 첫 코칭.
-    await fireEvent.press(screen.getByRole('button', { name: '3단계 코칭 받기, 영상 또는 말로' }));
+    await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 영상이나 말로 물어봐요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/upload', params: { first: '1' } });
     expect(logged('practice_step_tap')).toEqual([{ step: 'read' }, { step: 'shoot' }, { step: 'coach' }]);
   });
@@ -130,7 +131,7 @@ describe('단계 칸', () => {
     (api.listPracticeGroups as jest.Mock).mockResolvedValue({ groups: [coachedGroup('다른 장면')] });
     await render(<PracticePage />);
     await screen.findByText('최근 코칭');
-    await fireEvent.press(screen.getByRole('button', { name: '3단계 코칭 받기, 영상 또는 말로' }));
+    await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 영상이나 말로 물어봐요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/upload');
   });
 });
@@ -155,7 +156,7 @@ describe('다음 할 일 카드', () => {
     await render(<PracticePage />);
     expect(await screen.findByText('내 대본 올리기')).toBeOnTheScreen();
     expect(screen.queryByTestId(/^practice-next-/)).not.toBeOnTheScreen();
-    expect(screen.getByText('① 대사 익히기')).toBeOnTheScreen();
+    expect(screen.getByText('대사 익히기')).toBeOnTheScreen();
   });
 });
 
