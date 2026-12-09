@@ -230,6 +230,8 @@ push_opens: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인/푸시 연 기록>
+push_tickets: 2행 → 1행
+  - 'ticket-본인'
 push_tokens: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
