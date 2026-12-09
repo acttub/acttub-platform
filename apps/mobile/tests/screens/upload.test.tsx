@@ -159,6 +159,15 @@ describe('머리 설정 버튼', () => {
 });
 
 describe('영상을 고르기 전', () => {
+  test('막힌 곳 풀기를 고르고 영상 없이 말로를 누르면 막힌 곳 풀기로 바로 말로 코칭을 시작한다(SOMA-1237)', async () => {
+    await render(<UploadScreen />);
+    await toSourceStep('막힌 곳 풀기');
+    await fireEvent.press(screen.getByRole('radio', { name: /영상 없이 말로/ }));
+    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/coach'));
+    expect(api.createPractice).toHaveBeenCalledWith({ request_id: expect.any(String), session_purpose: 'stuck' });
+  });
+
   test('세션 목적부터 묻고, 목적을 고르고 다음을 누르면 영상 고르기로 간다 — 나가면 영상 없이 나갔다고 센다', async () => {
     const view = await render(<UploadScreen />);
 
@@ -237,7 +246,7 @@ describe('영상을 고르기 전', () => {
 });
 
 describe('첫 코칭(코칭 탭 「처음」에서 옴, SOMA-984)', () => {
-  test('영상 없이 말로를 고르면 권리 체크 없이 말로 코칭 화면으로 가고, 영상 없이 나갔다고 세지 않는다(SOMA-1237)', async () => {
+  test('영상 없이 말로를 고르면 권리 체크 없이 목적을 다시 묻지 않고 바로 말로 코칭을 시작한다 — 평가 받기는 고민 상담으로(SOMA-1237)', async () => {
     mockParams = { first: '1' };
     const view = await render(<UploadScreen />);
     expect(screen.getByRole('checkbox')).toBeOnTheScreen();
@@ -245,7 +254,8 @@ describe('첫 코칭(코칭 탭 「처음」에서 옴, SOMA-984)', () => {
     await fireEvent.press(screen.getByRole('radio', { name: /영상 없이 말로/ }));
     expect(screen.queryByRole('checkbox')).not.toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/talk'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/coach'));
+    expect(api.createPractice).toHaveBeenCalledWith({ request_id: expect.any(String), session_purpose: 'concern' });
     await view.unmount();
     expect(logged('practice_upload_exit')).toEqual([]);
   });
