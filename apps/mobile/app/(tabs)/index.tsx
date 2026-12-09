@@ -445,7 +445,6 @@ export default function HomeScreen() {
   const { days } = useMemo(() => buildRecentActivity(shownDays ?? []), [shownDays]);
   // 「이번 주 연습」 원에 쓰는 날마다 횟수 — 연습한 날은 최소 1, 그 날 센 연습(코칭·리딩·챌린지)이 더 많으면 그 수.
   const weekDays = useMemo(() => withPracticeCounts(days, practices), [days, practices]);
-  const weekPracticedDays = weekDays.filter((d) => d.count > 0).length;
   // 연속 연습 일수는 회차 시작 날짜를 한국 시간으로 센다(practice.library).
   const streak = useMemo(() => practiceStreak((shownDays ?? []).map((d) => d.created_at)), [shownDays]);
   // 누적 연습일(SOMA-1003) — 연속이 끊겨도 줄지 않는 숫자. 같은 날 여러 번 해도 하루다.
@@ -620,7 +619,7 @@ export default function HomeScreen() {
       </View>
       {/* 이번 주 연습 — 원이 그날 연습 횟수만큼 차오르는 공용 카드(components/week-practice-card). */}
       <View style={styles.weekWrap}>
-        <WeekPracticeCard days={weekDays} practicedDays={weekPracticedDays} totalDays={totalDays} loading={weekLoading} />
+        <WeekPracticeCard days={weekDays} streak={streak} totalDays={totalDays} loading={weekLoading} />
       </View>
     </View>
   );
