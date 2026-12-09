@@ -524,7 +524,6 @@ const en: DeepStringShape<typeof ko> = {
     loadFail: 'Couldn\'t load the entries',
   },
   challenges: {
-    entryTotal: '{{count}} entries in total',
     shareA11y: 'Share this challenge',
     feedEnd: 'That was the last entry.',
     tabPopular: 'Popular',

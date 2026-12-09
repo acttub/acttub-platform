@@ -520,7 +520,6 @@ const ko = {
     loadFail: '참여작을 불러오지 못했어요',
   },
   challenges: {
-    entryTotal: '참여작 총 {{count}}개',
     shareA11y: '이 챌린지 공유하기',
     feedEnd: '마지막 참여작이에요.',
     tabPopular: '인기',

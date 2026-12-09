@@ -161,9 +161,8 @@ describe('인기 탭 첫 화면', () => {
     // 예시 영상과 「같은 대사, 다른 연기」 머리는 첫 사용자 고르기 화면에만 있다.
     expect(screen.getByText('오늘의 챌린지 · D-3')).toBeOnTheScreen();
     expect(screen.getByText('“오늘은 내가 주인공이야”')).toBeOnTheScreen();
-    // 작품·인물 줄은 뺐고 아래는 「참여작 총 N개」 한 줄이다(12/2 사용자 피드백).
-    expect(screen.queryByText('무대 뒤 · 민재')).not.toBeOnTheScreen();
-    expect(screen.getByText('참여작 총 4개')).toBeOnTheScreen();
+    expect(screen.getByText('무대 뒤 · 민재')).toBeOnTheScreen();
+    expect(screen.getByText('참여작 4 · 좋아요 9')).toBeOnTheScreen();
     expect(screen.queryByText('같은 대사, 다른 연기')).not.toBeOnTheScreen();
     expect(screen.queryByTestId('example-video')).not.toBeOnTheScreen();
     expect(screen.queryByText('아래 버튼을 누르면 바로 찍을 수 있어요.')).not.toBeOnTheScreen();
@@ -214,7 +213,7 @@ describe('오늘의 챌린지', () => {
   test('참여작이 아직 없어도 오늘의 챌린지를 두고 빈 안내는 띄우지 않는다', async () => {
     listChallenges.mockResolvedValue(page([], { featured: today({ entry_count: 0, character: null }) }));
     await render(<ChallengesScreen />);
-    expect(await screen.findByText('참여작 총 0개')).toBeOnTheScreen();
+    expect(await screen.findByText('참여작 0 · 좋아요 9')).toBeOnTheScreen();
     expect(screen.queryByText('진행 중인 챌린지가 아직 없어요')).not.toBeOnTheScreen();
   });
 
