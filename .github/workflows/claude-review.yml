@@ -47,9 +47,11 @@ jobs:
         이 PR 을 리뷰한다. PR 브랜치가 지금 작업 디렉터리에 체크아웃돼 있다.
         1. docs/agents/pr-review.md(리뷰 기준), 루트 CLAUDE.md, 바뀐 앱의 apps/<앱>/CLAUDE.md 를 읽는다.
         2. `gh pr view` 와 `gh pr diff` 로 무엇이 왜 바뀌었는지 본다. 필요하면 주변 코드를 읽는다.
-        3. 기준의 「짚는 것」에 해당하는 문제마다 mcp__github_inline_comment__create_inline_comment(confirmed: true)로
-           그 줄에 댓글을 단다. 어떤 입력·상태에서 무엇이 어떻게 틀리는지와 고칠 방향을 쓴다. 확신이 없는 추측은 쓰지 않는다.
-        4. 마지막에 `gh pr comment` 로 요약 댓글 하나를 단다: 찾은 문제 수와 문제마다 한 줄. 없으면 「이번 변경에서 짚을 문제를 찾지 못했다」.
+        3. 기준의 「짚는 것」을 diff 밖까지 따라가 본다. 바뀐 필드·컬럼·스위치·예약 작업을 읽는 곳은 Grep 으로 찾는다.
+        4. 기준의 「지적하는 법」대로 확인한 문제마다 mcp__github_inline_comment__create_inline_comment(confirmed: true)로
+           그 줄에 댓글을 단다. 어떤 입력·상태에서 어떤 경로로 무엇이 틀리는지 단계별로, 그리고 고칠 방향을 쓴다.
+           줄을 짚지 못하거나 실패 경로를 끝까지 따라가지 못한 추측은 쓰지 않는다.
+        5. 마지막에 `gh pr comment` 로 요약 댓글 하나를 단다: 찾은 문제 수와 문제마다 한 줄. 없으면 「이번 변경에서 짚을 문제를 찾지 못했다」.
         승인이나 변경 요청 리뷰는 제출하지 않는다. 댓글은 한국어로 쓴다.
     steps:
       - uses: actions/checkout@v7
