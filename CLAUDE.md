@@ -47,6 +47,7 @@
   `CLAUDE.md`를 읽습니다. 위키에서 옛 제품 표현이 나오거나 출처끼리 다르면 위키의 `guides/source-priority-rules.md`를
   읽습니다.
 - **트리아지 라벨을 판단**할 때 → [triage-labels.md](docs/agents/triage-labels.md)
+- **PR을 리뷰**할 때 → [pr-review.md](docs/agents/pr-review.md). Claude 자동 리뷰(`.github/workflows/claude-review.yml`)도 이 기준을 읽습니다.
 - **제품 개념의 이름을 짓거나 쓸 때, ADR을 제안·인용·변경하고 되돌리기 어려운 결정**을 다룰 때 →
   [domain.md](docs/agents/domain.md)(용어 표가 있는 곳과 ADR 절차)
 
