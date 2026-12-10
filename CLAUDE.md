@@ -71,6 +71,8 @@
 - 커밋 메시지에는 이슈 키를 넣지 않습니다. 브랜치·PR 제목과 Squash merge 커밋 제목의 키는 [PR과 Jira](docs/BRANCHING-STRATEGY.md#pr과-jira)가 정합니다.
 - API 계약을 깨면 타입 뒤에 `!`를 붙이고 `BREAKING CHANGE:` footer에 호환 배포 순서를
   기록합니다.
+- PR 본문은 [PR 템플릿](.github/pull_request_template.md)의 칸(pstack PR 절차와 같은 Why·What changed·Scope·Tradeoffs·
+  Blast Radius·Verification)을 따르고, 쓸 내용이 없는 칸은 지웁니다.
 
 ## 규칙과 검사
 
@@ -89,7 +91,6 @@
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | 웹 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`) |
-| CI 잡을 더하거나 지우면 PR 템플릿의 검증 목록도 고친다 | `python3 .github/scripts/doc-refs.py` |
 | dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
 | 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
 | 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |

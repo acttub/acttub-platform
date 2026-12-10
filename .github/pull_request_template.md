@@ -2,24 +2,34 @@
 <!-- 릴리스 PR(`dev`·`release/*` → `main`)은 이 템플릿이 아닙니다. 주소에 `?template=release.md`를 붙여 열면
      릴리스 전용 템플릿이 붙습니다. `dev`에서 열 때는 아래 링크를 씁니다.
      https://github.com/acttub/acttub-platform/compare/main...dev?template=release.md -->
+<!-- 승인하는 사람이 1분 안에 읽는 브리핑입니다. 40줄 이하로 쓰고, 쓸 내용이 없는 칸은 제목째 지웁니다.
+     칸과 순서는 pstack 의 PR 여는 절차(poteto-mode playbooks/opening-a-pr.md)와 같습니다. 칸 이름은 영어 그대로,
+     내용은 한국어로 씁니다. pstack 이 칸을 바꾸면 이 파일도 맞춥니다. -->
 
-## 변경 내용
+## Why
 
-<!-- 무엇을 왜 바꿨는지 한두 문단으로. -->
+<!-- 무엇이 문제였나, 누가 무엇을 못 했나. -->
 
-## 검증
+## What changed
 
-<!-- 로컬에서 같은 범위를 돌린 CI 잡에 체크합니다. 잡마다 돌리는 명령과 순서는 .github/workflows/ci.yml 이 정본입니다.
-     해당 없는 줄은 지웁니다. -->
+<!-- 동작 단위로. 파일 나열이 아니라. -->
 
-- [ ] `web` 잡
-- [ ] `api` 잡
-- [ ] `mobile` 잡
-- [ ] `smoke` 잡(배포 스크립트·compose·이미지를 바꿨다면)
-- [ ] `smoke-monitoring` 잡(모니터링을 바꿨다면)
-- [ ] `smoke-restore` 잡(백업·복원을 바꿨다면)
+## Scope
+
+<!-- 이번 PR 에서 하지 않은 것과 후속 작업(Jira 키). -->
+
+## Tradeoffs
+
+<!-- 검토자가 「왜 이렇게 안 했어?」라고 물을 만한, 버린 방법과 이유만. -->
+
+## Blast Radius
+
+<!-- diff 밖에서 영향받는 곳(이 API·필드·컬럼·스위치·예약 작업을 읽는 곳, 아직 업데이트하지 않은 옛 앱 버전)과
+     그런데도 안전한 이유 한 가지. 기준: docs/agents/pr-review.md -->
+
+## Verification
+
+<!-- CI 결과는 PR 화면에 나오므로 적지 않습니다. 실제로 돌려 본 것(dev 배포 뒤 동작, 실기기, 스크린샷)과
+     확인하지 못한 것과 그 이유를 적습니다. -->
+
 - [ ] API 계약을 바꿨다면: apps/api/CONTRACT.md 「계약 변경 절차」의 완료 기준
-
-## 참고
-
-<!-- 리뷰어가 알아야 할 배경, 후속 작업, 의도적으로 남긴 것 등. 없으면 지웁니다. -->
