@@ -21,10 +21,6 @@ permissions:
   issues: write
   id-token: write
 
-concurrency:
-  group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     name: Claude 리뷰
@@ -33,6 +29,11 @@ jobs:
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        contains(github.event.comment.body, '@claude review') &&
        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    # 같은 PR 의 리뷰는 하나만 돈다. 워크플로 단위로 두면 리뷰와 상관없는 댓글(claude[bot] 의 요약 댓글 포함)이 깨운
+    # 실행이 잡을 건너뛰면서도 도는 리뷰를 취소하므로, 잡이 실제로 돌 때만 들어가게 잡에 둔다.
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
