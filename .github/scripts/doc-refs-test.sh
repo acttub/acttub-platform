@@ -61,31 +61,6 @@ check "docs/a.md:1: 없는 절 「연습 화면」: target.md" "링크 글자 �
 check "docs/a.md:2: 없는 파일: gone.md" "참조 정의" '본문 [a][x]
 [x]: gone.md'
 
-# template <기대: 통과|<찍힐 줄>> <설명> <템플릿에 적을 잡 이름들> — ci.yml 의 잡은 web·smoke-restore·sonar 다.
-template() {
-  local want="$1" name="$2" repo out code job; shift 2
-  repo="$(mktemp -d "$WORK/repo.XXXXXX")"
-  git -C "$repo" init -q
-  mkdir -p "$repo/.github/workflows"
-  printf 'on: [pull_request]\njobs:\n  web:\n    name: web (lint)\n  smoke_restore:\n    name: smoke-restore (restore)\n  sonar:\n    name: sonar (cloud)\n' \
-    > "$repo/.github/workflows/ci.yml"
-  for job in "$@"; do printf -- '- [ ] `%s` 잡\n' "$job"; done > "$repo/.github/pull_request_template.md"
-  git -C "$repo" add -A
-  code=0
-  out="$(cd "$repo" && python3 "$SCRIPT" 2>/dev/null)" || code=$?
-  if { [ "$want" = 통과 ] && [ "$code" = 0 ]; } || { [ "$code" = 1 ] && grep -qxF "$want" <<< "$out"; }; then
-    printf 'ok    %s\n' "$name"; return
-  fi
-  printf 'FAIL  %s\n      기대 [%s] 실제 끝 코드 %s, 출력 [%s]\n' "$name" "$want" "$code" "$out"
-  failures=$((failures + 1))
-}
-
-template 통과 "템플릿과 ci.yml 의 잡이 같다(sonar 는 로컬 잡이 아니다)" web smoke-restore
-template ".github/pull_request_template.md: .github/workflows/ci.yml 의 잡이 검증 목록에 없다: smoke-restore" \
-  "새 잡을 템플릿에 안 적었다" web
-template ".github/pull_request_template.md: 검증 목록의 잡이 .github/workflows/ci.yml 에 없다: smoke" \
-  "지운 잡이 템플릿에 남았다" web smoke-restore smoke
-
 if [ "$failures" -gt 0 ]; then
   echo "✘ doc-refs.py 테스트 ${failures}건 실패"
   exit 1

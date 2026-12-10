@@ -44,8 +44,8 @@ disable-model-invocation: true
 7. `gh pr list --state open --head "$branch" --json url,baseRefName,headRefName,title`로 기존 PR을 확인한다.
    같은 head의 PR이 있으면 base가 `dev`이고 제목의 이슈 키가 같은지 확인해 URL을 재사용한다.
    base·키가 다르거나 PR이 여러 개면 중단한다. 열린 PR이 없고 dev 대비 변경이 있을 때만 새 PR을 만든다.
-   제목은 `SOMA-숫자 <한국어 요약>`으로, 본문은 PR 템플릿의 변경 내용·검증·참고를 채운다.
-   실제로 해당 잡의 전체 범위를 수행한 경우만 체크하고 미실행 사유를 적는다.
+   제목은 `SOMA-숫자 <한국어 요약>`으로, 본문은 PR 템플릿의 Why·What changed·Scope·Tradeoffs·Blast Radius·Verification 칸을 채우고 쓸 내용이 없는 칸은 지운다.
+   Verification 에는 CI 결과가 아니라 실제로 돌려 본 것과 확인하지 못한 것, 그 이유를 적는다.
    본문을 임시 파일에 실제 줄바꿈으로 저장하고 검증한 변수로 다음 명령을 실행한다.
 
    ```bash
