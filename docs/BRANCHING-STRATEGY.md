@@ -231,5 +231,7 @@ flowchart LR
   `acttub` 멤버에게만 있습니다(지금은 황인성). 커버리지·중복 조건은 넘길 수 없어 테스트를 더하거나 중복을 없앱니다.
 - `main`: ruleset `Require merge commits for main (release)`이 merge 방식을 merge commit 하나로 좁힙니다. 두
   ruleset이 같은 브랜치에 걸리면 GitHub은 둘 다 허용하는 방식만 남깁니다.
+- 백엔드·인프라(`apps/api/`·`apps/pron/`·`deploy/`·`.github/`·`docs/deploy/`)를 건드린 PR 은 [`.github/CODEOWNERS`](../.github/CODEOWNERS)가
+  황인성에게 리뷰를 자동 요청합니다. 요청일 뿐 머지 조건이 아니라 「코드 주인 승인 필수」는 켜지 않습니다.
 - `main` 대상 PR: 운영 영향과 롤백 계획을 리뷰한 뒤 merge
 - 운영 태그: 이동하거나 재사용하지 않음

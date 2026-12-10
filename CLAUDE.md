@@ -47,6 +47,7 @@
   `CLAUDE.md`를 읽습니다. 위키에서 옛 제품 표현이 나오거나 출처끼리 다르면 위키의 `guides/source-priority-rules.md`를
   읽습니다.
 - **트리아지 라벨을 판단**할 때 → [triage-labels.md](docs/agents/triage-labels.md)
+- **PR을 리뷰**할 때 → [pr-review.md](docs/agents/pr-review.md). Claude 자동 리뷰(`.github/workflows/claude-review.yml`)도 이 기준을 읽습니다.
 - **제품 개념의 이름을 짓거나 쓸 때, ADR을 제안·인용·변경하고 되돌리기 어려운 결정**을 다룰 때 →
   [domain.md](docs/agents/domain.md)(용어 표가 있는 곳과 ADR 절차)
 
@@ -73,6 +74,9 @@
   기록합니다.
 - PR 본문은 [PR 템플릿](.github/pull_request_template.md)의 칸(pstack PR 절차와 같은 Why·What changed·Scope·Tradeoffs·
   Blast Radius·Verification)을 따르고, 쓸 내용이 없는 칸은 지웁니다.
+- 에이전트는 스스로 판단해 PR 을 승인하지 않습니다. 사람 로그인으로 승인하면 사람 승인으로 남기 때문입니다. 사람이 그 PR 이
+  무엇인지 확인하고 승인하라고 직접 말했을 때만 그 PR 번호에 한해 승인하고, 승인 전에 무엇을 왜 바꿨는지·위험한 곳·Claude
+  리뷰 결과를 요약해 보여 줍니다. 규칙셋을 우회하는 머지(`gh pr merge --admin`)는 하지 않습니다.
 
 ## 규칙과 검사
 
