@@ -43,6 +43,10 @@ jobs:
       - name: 문서 참조
         run: python3 .github/scripts/doc-refs.py
 
+      # 에이전트가 사람 이름으로 PR 을 승인하지 못하게 막는 훅(SOMA-1244). .claude/ 만 바뀐 PR 도 돌도록 판정과 상관없이 돈다.
+      - name: 에이전트 훅
+        run: .claude/hooks/block-pr-approve-test.sh
+
       - name: 변경 범위 판정
         id: changes
         env:

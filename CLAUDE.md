@@ -84,6 +84,7 @@
 
 | 규칙 | 막는 검사 |
 |---|---|
+| 에이전트는 PR 을 승인하지 않는다. 사람 로그인으로 승인하면 사람 승인으로 남는다. 의견은 `--comment` 로 남기고 승인은 사람에게 링크를 준다 | `.claude/hooks/block-pr-approve.sh`(PreToolUse 훅, 시험은 CI `web` 잡 「에이전트 훅」) |
 | 파일·제목을 지우거나 옮기면 그것을 가리키는 문서의 링크·앵커·「절」도 고친다 | `python3 .github/scripts/doc-refs.py`(CI `web` 잡 「문서 참조」) |
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
