@@ -71,6 +71,8 @@
 - 커밋 메시지에는 이슈 키를 넣지 않습니다. 브랜치·PR 제목과 Squash merge 커밋 제목의 키는 [PR과 Jira](docs/BRANCHING-STRATEGY.md#pr과-jira)가 정합니다.
 - API 계약을 깨면 타입 뒤에 `!`를 붙이고 `BREAKING CHANGE:` footer에 호환 배포 순서를
   기록합니다.
+- 에이전트는 PR 을 승인하지 않고 규칙셋을 우회해 머지하지도 않습니다(`gh pr merge --admin`). 사람 로그인으로 승인하면
+  사람 승인으로 남습니다. 의견은 `gh pr review --comment` 로 남기고, 승인이 필요하면 사람에게 PR 링크를 줍니다.
 
 ## 규칙과 검사
 
@@ -84,7 +86,6 @@
 
 | 규칙 | 막는 검사 |
 |---|---|
-| 에이전트는 PR 을 승인하지 않는다. 사람 로그인으로 승인하면 사람 승인으로 남는다. 의견은 `--comment` 로 남기고 승인은 사람에게 링크를 준다 | `.claude/hooks/block-pr-approve.sh`(PreToolUse 훅, 시험은 CI `web` 잡 「에이전트 훅」) |
 | 파일·제목을 지우거나 옮기면 그것을 가리키는 문서의 링크·앵커·「절」도 고친다 | `python3 .github/scripts/doc-refs.py`(CI `web` 잡 「문서 참조」) |
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
