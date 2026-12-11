@@ -229,7 +229,9 @@ flowchart LR
   취소되고, 마지막 push 는 push 한 사람이 아닌 사람이 승인해야 합니다. 승인의 목적은 모든 변경을 읽는 것이 아니라
   어떤 PR 인지 사람이 확인하는 것이라, 에이전트에게 요약(무엇을 왜 바꿨는지·위험한 곳·Claude 리뷰 결과)을 시켜
   보고 승인해도 됩니다. 에이전트는 사람이 시킨 PR 만 승인합니다(루트 `CLAUDE.md` 「커밋」).
-- 저장소 admin 은 ruleset 을 우회해 머지할 수 있지만 **우회하지 않습니다**. 승인해 줄 사람이 없으면 기다립니다.
+- 저장소 admin 은 ruleset 을 우회해 머지할 수 있지만 `Require pull requests and checks (dev, main)`(사람 승인·CI 필수 검사)는
+  **우회하지 않습니다**. 승인해 줄 사람이 없으면 기다립니다. 우회는 아래 Sonar 규칙의 장애 때만 사람 관리자가 하고, 에이전트는
+  우회하지 않습니다(루트 `CLAUDE.md` 「커밋」).
 - `dev`: ruleset `Require SonarCloud Code Analysis (dev)`가 SonarQube Cloud 품질 게이트 검사 `SonarCloud Code Analysis`도
   요구합니다. `main`(릴리스·hotfix)은 요구하지 않습니다. 저장소 관리자는 Sonar 장애 때 PR 화면에서 이 규칙을 우회해 머지할 수 있습니다.
 - Sonar가 잘못 막으면 이슈를 SonarQube Cloud 화면에서 Accept나 False positive로 넘깁니다. 그 권한(Administer Issues)은 Sonar 조직
