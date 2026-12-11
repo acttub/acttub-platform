@@ -25,6 +25,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { api } from '@/lib/api';
+import { useFullScreenAd } from '@/lib/full-screen-ad';
 import { translate as t } from '@/lib/i18n';
 import { observedSceneLine } from '@/lib/practice/analysis-summary';
 import {
@@ -150,6 +151,8 @@ function CoachTalk() {
 
   const closed = isClosed(conversation);
 
+  const showFullScreenAd = useFullScreenAd();
+
   const leaveThen = useCallback((go: () => void) => {
     setTimeout(() => {
       try {
@@ -167,7 +170,10 @@ function CoachTalk() {
     const practiceId = practice?.practiceId ?? '';
     const startedAt = practice?.createdAt ?? '';
     leaveThen(() => router.replace({ pathname: '/coaching-done', params: { practiceId, startedAt } }));
-  }, [leaveThen, router, practice?.practiceId, practice?.createdAt]);
+    // 코칭 끝으로 넘어갈 때 전면 광고(리딩 끝 reading_done_full 과 같은 방식) — 첫 사용자 여부는 이 화면에 들어온 때의 값이고,
+    // Pro·칸 꺼짐은 서버가 NONE 으로, 3분 간격과 실패 시 광고 없이 넘어가기는 useFullScreenAd 가 맡는다.
+    void showFullScreenAd('coaching_done_full');
+  }, [leaveThen, router, practice?.practiceId, practice?.createdAt, showFullScreenAd]);
 
   const applyResult = useCallback(
     (result: CoachTurnResult) => {

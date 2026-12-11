@@ -17,6 +17,7 @@ import {
   type MeResponse,
   type TokenPair,
 } from '@/lib/api';
+import { ApiError, type MaintenanceNotice } from '@/lib/api-request';
 import type { ProfileGateStatus } from '@/lib/app-bootstrap';
 import { runLegacyScriptMigrationOnce } from '@/lib/reading/legacy-migration-runner';
 import { flushPracticeFeedback } from '@/lib/exit-review';
@@ -64,9 +65,10 @@ import {
 } from '@/lib/profile-form';
 import { disconnectProviders, providerAdapter, signOutProviders } from '@/lib/provider-sdk';
 import { identifySignupAttributionAccount } from '@/lib/signup-attribution-runtime';
-import { setAnalyticsUserId } from '@/lib/analytics';
+import { logEvent, setAnalyticsUserId } from '@/lib/analytics';
 import { setFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { translate as t } from '@/lib/i18n';
+import { maintenanceLifted } from '@/lib/maintenance';
 import {
   clearTokens,
   getRefreshToken,
@@ -74,6 +76,7 @@ import {
   loadTokens,
   onAccountDeactivated,
   onConsentRequired,
+  onMaintenance,
   onProfileRequired,
   onStoredUserChanged,
   onTokensCleared,
@@ -93,6 +96,29 @@ import {
  */
 
 type AuthStatus = 'loading' | 'signedIn' | 'signedOut';
+
+// 인증 오류 본문·메시지에는 신원이나 자격 값이 섞일 수 있다. 알려진 코드만 계측에 보낸다.
+const AUTH_ERROR_CODES = new Set([
+  'unsupported_provider', 'invalid_provider_token', 'account_exists_with_different_provider',
+  'authorization_code_required', 'provider_unavailable', 'provider_not_configured',
+  'invalid_signup_token', 'consent_document_not_found', 'consent_document_outdated',
+  'consent_decisions_incomplete', 'required_consent_cannot_be_declined', 'age_confirmation_required',
+  'network_error', 'timeout', 'cancelled', 'validation_failed', 'rate_limited', 'maintenance',
+  'IN_PROGRESS', 'PLAY_SERVICES_NOT_AVAILABLE', 'NETWORK_ERROR', 'DEVELOPER_ERROR',
+  'ERR_REQUEST_FAILED', 'ERR_REQUEST_NOT_HANDLED', 'ERR_REQUEST_UNKNOWN',
+  '7', '10', '12500',
+]);
+
+function authErrorCode(error: unknown): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+  if ((typeof code === 'string' || typeof code === 'number') && AUTH_ERROR_CODES.has(String(code))) {
+    return String(code);
+  }
+  if (error instanceof ApiError && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599) {
+    return `http_${error.status}`;
+  }
+  return 'unknown_error';
+}
 
 export type ConsentEntryState =
   | { status: 'checking'; entry: null; error: null }
@@ -114,11 +140,20 @@ type AuthContextValue = {
   status: AuthStatus;
   user: AuthUser | null;
   consentEntry: ConsentEntryState;
+  /**
+   * 요청이 403 consent_required 로 실제로 막혔다. 막힌 요청은 동의를 기다리므로 재동의 팝업을 홈이 아니어도 그 자리에서
+   * 띄운다(app/_layout). 판정이 allowed 가 되거나 세션이 바뀌면 풀린다.
+   */
+  consentBlocked: boolean;
   profile: ProfileState;
   /** 처음 온 신원이 동의 화면에서 들고 있는 가입 토큰과 문서. 계정은 아직 없다. */
   signup: PendingSignup | null;
   /** 서버가 426으로 답했다. 업데이트 안내 화면만 보여 준다. */
   updateRequired: boolean;
+  /** 점검 Worker 가 503 maintenance 로 답했다. 풀릴 때까지 점검 화면만 보여 준다(app/maintenance). */
+  maintenance: MaintenanceNotice | null;
+  /** 점검이 풀렸는지 서버에 묻는다. 풀렸으면 maintenance 를 비우고 점검 동안 못 읽은 동의·프로필을 다시 읽는다. */
+  recheckMaintenance: () => Promise<void>;
   /** 로그인 화면에 띄울 안내. 이메일 겹침 팝업과 만 14세 미만으로 닫힌 계정의 회색 상자. */
   loginNotice: LoginNotice | null;
   clearLoginNotice: () => void;
@@ -178,9 +213,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     entry: null,
     error: null,
   });
+  const [consentBlocked, setConsentBlocked] = useState(false);
   const [profile, setProfile] = useState<ProfileState>(PROFILE_CHECKING);
   const [signup, setSignup] = useState<PendingSignup | null>(null);
   const [updateRequired, setUpdateRequired] = useState(false);
+  const [maintenance, setMaintenance] = useState<MaintenanceNotice | null>(null);
   const [loginNotice, setLoginNotice] = useState<LoginNotice | null>(null);
   const [consentEntrySession] = useState(() =>
     createConsentEntrySession({
@@ -189,6 +226,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const consentLoadGeneration = useRef(0);
   const profileLoadGeneration = useRef(0);
+
+  /** 붙잡은 요청을 보내고 「막혔다」를 푼다. 둘은 언제나 함께 바뀐다. */
+  const openConsentGate = useCallback(() => {
+    consentGate.open();
+    setConsentBlocked(false);
+  }, []);
 
   const loadConsentEntry = useCallback(
     async ({ refresh = false }: { refresh?: boolean } = {}): Promise<ConsentEntryResponse> => {
@@ -199,9 +242,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? await consentEntrySession.refresh()
           : await consentEntrySession.readOnce();
         if (generation === consentLoadGeneration.current) {
-          // 동의가 필요하면 게이트에 막힐 요청을 붙잡고, allowed 가 되는 순간 붙잡은 요청을 바로 보낸다(SOMA-1155).
-          if (entry.entry_status === 'allowed') consentGate.open();
-          else consentGate.close();
+          // allowed 가 되는 순간 붙잡은 요청을 바로 보낸다(SOMA-1155). '동의 필요'라고 닫지는 않는다 — 묻기 시작부터 막기
+          // 시작까지는 서버가 요청을 통과시킨다. 닫는 것은 팝업이 떠 있을 때(app/_layout)와 요청이 막혔을 때다(SOMA-1194).
+          if (entry.entry_status === 'allowed') openConsentGate();
           setConsentEntry({
             status: entry.entry_status,
             entry,
@@ -216,16 +259,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw error;
       }
     },
-    [consentEntrySession],
+    [consentEntrySession, openConsentGate],
   );
 
   const resetConsentEntry = useCallback(() => {
     consentLoadGeneration.current += 1;
     consentEntrySession.clear();
     // 붙잡혀 있던 요청은 세션이 바뀌었으므로 풀려나자마자 session_changed 로 끝난다.
-    consentGate.open();
+    openConsentGate();
     setConsentEntry({ status: 'checking', entry: null, error: null });
-  }, [consentEntrySession]);
+  }, [consentEntrySession, openConsentGate]);
 
   const applyMe = useCallback((me: MeResponse) => {
     profileLoadGeneration.current += 1;
@@ -295,9 +338,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setStatus('signedOut');
     });
+    // 막힌 요청은 동의를 기다렸다 한 번 다시 간다(lib/api-request). 같은 틱에 기다릴 수 있게 게이트를 먼저 닫는다(SOMA-1194).
     // 403 에 실린 미결정 목록은 요약이다. 화면은 판정 전체(entry)를 다시 읽어 그린다. 이미 읽는 중이거나 '동의 필요'로
     // 알고 있으면 다시 읽지 않는다 — 한꺼번에 막힌 요청마다 판정을 다시 읽어 한 실행에 다섯 번씩 나갔다(SOMA-1155).
     const unsubConsent = onConsentRequired(() => {
+      consentGate.close();
+      setConsentBlocked(true);
       if (!consentEntrySession.shouldRecheckOnRejection()) return;
       void loadConsentEntry({ refresh: true }).catch(() => undefined);
     });
@@ -307,6 +353,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void reloadProfile();
     });
     const unsubUpdate = onUpdateRequired(() => setUpdateRequired(true));
+    const unsubMaintenance = onMaintenance(setMaintenance);
     // 다른 기기에서 탈퇴했거나, 탈퇴 후 액세스 토큰이 아직 만료되지 않은 경우.
     // refresh 로 풀 수 없으므로 세션을 끊는다.
     const unsubDeactivated = onAccountDeactivated(() => {
@@ -327,6 +374,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubConsent();
       unsubProfile();
       unsubUpdate();
+      unsubMaintenance();
       unsubDeactivated();
       unsubStoredUser();
     };
@@ -371,19 +419,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (gatePassed && user?.id) void flushLibraryUploads(user.id).catch(() => undefined);
   }, [gatePassed, user?.id]);
 
+  // 배경에서 돌아오면 동의 현황을 조용히 다시 읽는다 — 앱을 켜 둔 채 새 버전을 묻기 시작한 시각을 넘긴 회원에게도 묻는다
+  // (SOMA-1194). 'checking' 을 거치지 않고 판정이 바뀔 때만 반영한다. 거치면 게이트 세대·복구(app/_layout)와 게이트 통과
+  // 효과(알림 동기화·업로드 비우기 등)가 돌아올 때마다 다시 돈다. 실패하면 아무것도 바꾸지 않는다. 다만 그사이 요청이 막혀
+  // 게이트가 닫혔는데 allowed 로 알아 팝업도 없으면 붙잡힌 요청이 풀릴 길이 없으니, 보이는 길로 다시 읽어 팝업을 띄운다.
+  const consentStatusRef = useRef(consentEntry.status);
+  consentStatusRef.current = consentEntry.status;
+  const recheckConsentEntryQuietly = useCallback(async () => {
+    const generation = consentLoadGeneration.current;
+    try {
+      const entry = await consentEntrySession.refresh();
+      if (generation !== consentLoadGeneration.current) return;
+      if (entry.entry_status === 'allowed') openConsentGate();
+      setConsentEntry((current) =>
+        current.status === entry.entry_status ? current : { status: entry.entry_status, entry, error: null },
+      );
+    } catch {
+      if (
+        generation === consentLoadGeneration.current &&
+        consentGate.isClosed() &&
+        consentStatusRef.current === 'allowed'
+      ) {
+        void loadConsentEntry({ refresh: true }).catch(() => undefined);
+      }
+    }
+  }, [consentEntrySession, loadConsentEntry, openConsentGate]);
+
+  // 점검 동안 동의·프로필 읽기가 실패해 있다. 풀린 뒤 그대로 두면 홈에 「불러오지 못했어요」가 뜬다.
+  const recheckMaintenance = useCallback(async () => {
+    if (!(await maintenanceLifted(() => api.authProviders()))) return;
+    setMaintenance(null);
+    if (consentStatusRef.current === 'error') void refreshConsentEntry().catch(() => undefined);
+    else if (profileStatusRef.current === 'error') void reloadProfile();
+  }, [refreshConsentEntry, reloadProfile]);
+
   // "앱을 열 때"는 새로 켤 때만이 아니다. 배경에서 돌아올 때도 밀린 토큰 삭제를 다시 보내고,
   // 게이트를 통과한 계정이면 알림 설정·토큰 등록을 다시 맞춘다. 다른 기기에서
   // 푸시 토글 둘을 껐다 켜면 이 폰의 토큰도 지워져 있다. 너무 잦지 않게 최소 간격을 둔다
-  // (notification-sync).
+  // (notification-sync). 동의 현황은 알림 센터를 내렸다 올린 것(inactive → active)으로는 다시 읽지 않는다.
   const gatePassedRef = useRef(gatePassed);
   gatePassedRef.current = gatePassed;
+  const signedInRef = useRef(status === 'signedIn');
+  signedInRef.current = status === 'signedIn';
   useEffect(() => {
+    let previous = AppState.currentState;
     const subscription = AppState.addEventListener('change', (next) => {
+      const fromBackground = previous === 'background';
+      previous = next;
       if (next !== 'active') return;
       void syncNotificationsOnForeground(gatePassedRef.current).catch(() => undefined);
+      if (fromBackground && signedInRef.current && consentStatusRef.current !== 'checking') {
+        void recheckConsentEntryQuietly();
+      }
     });
     return () => subscription.remove();
-  }, []);
+  }, [recheckConsentEntryQuietly]);
 
   const finishLogin = useCallback(
     async (pair: TokenPair, provider: LoginProvider, providerName: string | null) => {
@@ -392,7 +482,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pair.refresh_token,
         pair.user,
       );
-      if (!committed) return;
+      if (!committed) return false;
       // 제공자가 준 이름은 저장하지 않는다. 프로필 화면의 이름 칸을 미리 채우는 데만 쓴다.
       setProviderNameHint(providerName);
       void lastProviderStore.remember(provider);
@@ -403,35 +493,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStatus('signedIn');
       void loadConsentEntry().catch(() => undefined);
       void reloadProfile();
+      return true;
     },
     [loadConsentEntry, reloadProfile, resetConsentEntry],
   );
 
   const signInWith = useCallback(
     async (provider: LoginProvider) => {
-      const credential = await providerAdapter(provider).signIn();
-      if (!credential) return; // 사용자가 취소
-      let response: unknown;
       try {
-        response = await api.login(loginRequestBody(credential));
+        const credential = await providerAdapter(provider).signIn();
+        if (!credential) {
+          logEvent('login_result', { provider, result: 'cancel' });
+          return;
+        }
+        const response = await api.login(loginRequestBody(credential));
+        const outcome = resolveLoginOutcome(response, {
+          provider,
+          displayName: credential.displayName ?? null,
+          now: Date.now(),
+        });
+        if (outcome.kind === 'signed_in') {
+          const committed = await finishLogin(outcome.pair, provider, credential.displayName ?? null);
+          // committed=false는 사용자 취소가 아니라 동시에 일어난 로그인·로그아웃이 토큰 세대를 바꾼 경우다.
+          logEvent('login_result', { provider, result: committed ? 'success' : 'superseded', new_identity: false });
+          return;
+        }
+        // 처음 온 신원. 서버에는 아직 아무 행도 없고 앱은 가입 토큰만 들고 동의 화면으로 간다.
+        setLoginNotice(null);
+        setSignup(outcome.signup);
+        logEvent('login_result', { provider, result: 'success', new_identity: true });
       } catch (cause) {
+        logEvent('login_result', { provider, result: 'failure', error_code: authErrorCode(cause) });
         const conflict = emailConflictNotice(cause);
         if (!conflict) throw cause;
         setLoginNotice(conflict);
-        return;
       }
-      const outcome = resolveLoginOutcome(response, {
-        provider,
-        displayName: credential.displayName ?? null,
-        now: Date.now(),
-      });
-      if (outcome.kind === 'signed_in') {
-        await finishLogin(outcome.pair, provider, credential.displayName ?? null);
-        return;
-      }
-      // 처음 온 신원. 서버에는 아직 아무 행도 없고 앱은 가입 토큰만 들고 동의 화면으로 간다.
-      setLoginNotice(null);
-      setSignup(outcome.signup);
     },
     [finishLogin],
   );
@@ -447,6 +543,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (choices: ReadonlyMap<string, ConsentChoice>): Promise<boolean> => {
       if (!signup) return false;
       if (isSignupExpired(signup, Date.now())) {
+        logEvent('signup_failed', { provider: signup.provider, error_code: 'invalid_signup_token' });
         cancelSignup();
         return false;
       }
@@ -457,11 +554,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           buildSignupDecisions(signup.documents, choices),
         );
       } catch (cause) {
+        logEvent('signup_failed', { provider: signup.provider, error_code: authErrorCode(cause) });
         if (signupFailureAction(cause) !== 'restart_login') throw cause;
         // 가입 토큰 만료는 안내 없이, 이메일 겹침은 팝업과 함께 로그인 버튼부터 다시 시작한다.
         cancelSignup(emailConflictNotice(cause) ?? undefined);
         return false;
       }
+      // 가입 API가 통과한 순간 계정이 생긴다. 뒤의 기기 토큰 저장·프로필 입력과 구분한다.
+      logEvent('signup_complete', { provider: signup.provider });
       await finishLogin(pair, signup.provider, signup.displayName);
       // 방금 만든 계정은 기록이 없다 — 서버 답을 기다리지 않고 홈·리딩·코칭을 첫 사용자 모양으로 바로 그린다.
       // 전에는 기억이 비어 있으면 기록을 다 받은 뒤에야 「뭐부터 해 볼까요?」가 떠 늦게 보였다(11/2 폰 QA).
@@ -547,9 +647,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status,
       user,
       consentEntry,
+      consentBlocked,
       profile,
       signup,
       updateRequired,
+      maintenance,
+      recheckMaintenance,
       loginNotice,
       clearLoginNotice,
       signInWith,
@@ -568,9 +671,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status,
       user,
       consentEntry,
+      consentBlocked,
       profile,
       signup,
       updateRequired,
+      maintenance,
+      recheckMaintenance,
       loginNotice,
       clearLoginNotice,
       signInWith,

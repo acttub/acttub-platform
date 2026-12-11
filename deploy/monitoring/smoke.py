@@ -73,8 +73,8 @@ def main():
     def mon(*args):
         return ["docker", "compose", "--env-file", str(release / "compose.env"), "-f", str(release / "compose.yml"), *args]
 
-    def deploy(env, sha="0123456789abcdef"):
-        return run(["env", "DEPLOY_PULL_POLICY=missing", str(REPO / "deploy/home/deploy.sh"), sha, api, web], cwd=app_dirs[env])
+    def deploy(env, web_image=web):
+        return run(["env", "DEPLOY_PULL_POLICY=missing", str(REPO / "deploy/home/deploy.sh"), api, web_image], cwd=app_dirs[env])
 
     def prepare_app(env):
         directory = app_dirs[env]
@@ -120,7 +120,10 @@ def main():
                          api, "/host/proc/1/mountinfo"])
         mounts = [line.split()[4] for line in mountinfo.splitlines()]
         data_mount = max((path for path in mounts if docker_root == path or docker_root.startswith(path.rstrip("/") + "/")), key=len)
-        cfg = {"project": monitor, "retention_size": "1GB", "data_mountpoint": data_mount, "pdc_cluster": "test", "grafana_id": "1",
+        # CI runners have no NVMe node to rely on. The exporter still serves /metrics (without device
+        # series) when smartctl cannot read the node, so the scrape and isolation are still exercised.
+        cfg = {"project": monitor, "retention_size": "1GB", "data_mountpoint": data_mount, "smart_device": "/dev/null",
+               "pdc_cluster": "test", "grafana_id": "1",
                "environments": {"dev": {"project": projects["dev"], "backup_bucket": "test-backups", "database": "acttub"}}}
         (work / "config.json").write_text(json.dumps(cfg))
         secrets = work / "secrets"
@@ -150,6 +153,7 @@ def main():
         assert query('node_cpu_seconds_total{environment="shared",mode="idle"}'), "host CPU metrics missing"
         assert value('count(node_filesystem_avail_bytes{environment="shared",mountpoint=' + json.dumps(data_mount) + '} > 0)', 1), "data filesystem metric missing"
         assert query('node_disk_write_time_seconds_total{environment="shared"}'), "host disk write metric missing"
+        wait_for(lambda: value('up{job="smartctl",environment="shared"}', 1), "SMART collector was not scraped")
         # Each job has its own first scrape. API/exporter readiness does not
         # imply that Prometheus has scraped itself yet; verify requires it too.
         wait_for(lambda: value('up{job="prometheus",environment="shared"}', 1), "Prometheus self-scrape was not ready")
@@ -240,7 +244,9 @@ socket.create_connection(('prometheus',9090),timeout=2).close()
 
         run(mon("stop"))
         stopped = run(mon("ps", "-aq")).split()
-        deploy("dev", "fedcba9876543210")
+        # A different web tag makes this a real rollout (same images would leave every app container in place).
+        run(["docker", "tag", web, web + "-next"])
+        deploy("dev", web + "-next")
         assert run(mon("ps", "-aq")).split() == stopped, "app deploy recreated stopped monitoring"
         assert not run(mon("ps", "-q")).strip(), "app deploy started monitoring"
         run(manager + ["--without-pdc", "apply", "v2"])
@@ -274,6 +280,7 @@ socket.create_connection(('prometheus',9090),timeout=2).close()
             if (directory / "release.env").exists():
                 subprocess.run(app(env, "down", "-v", "--remove-orphans"), env=ENV, capture_output=True, timeout=60)
             subprocess.run(["docker", "volume", "rm", projects[env] + "_backup_state"], env=ENV, capture_output=True, timeout=30)
+        subprocess.run(["docker", "image", "rm", web + "-next"], env=ENV, capture_output=True, timeout=30)
         shutil.rmtree(work)
 
 

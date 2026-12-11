@@ -98,13 +98,13 @@ test('이름이 없으면 배우로 보여준다', async () => {
   expect(screen.getByText('첫 댓글을 남겨 보세요.')).toBeOnTheScreen();
 });
 
-test('남의 글 ⋯ 메뉴는 신고하기·이 사람 차단하기이고, 차단은 확인 뒤 목록으로 돌아간다', async () => {
+test('남의 글 ⋯ 메뉴는 메시지 보내기·신고하기·이 사람 차단하기이고, 차단은 확인 뒤 목록으로 돌아간다', async () => {
   communityPost.mockResolvedValue(post());
   (api.blockCommunityUser as jest.Mock).mockResolvedValue(undefined);
   await render(<CommunityPostScreen />);
   await fireEvent.press(await screen.findByRole('button', { name: '글 메뉴' }));
 
-  expect(menuLabels()).toEqual(['신고하기', '이 사람 차단하기']);
+  expect(menuLabels()).toEqual(['메시지 보내기', '신고하기', '이 사람 차단하기']);
   await fireEvent.press(screen.getByRole('button', { name: '이 사람 차단하기' }));
   expect(await screen.findByText('이 사람을 차단할까요?')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '차단하기' }));
@@ -242,7 +242,7 @@ test('남의 댓글을 기타 사유와 설명으로 신고하고, 이미 신고
   (api.reportCommunityContent as jest.Mock).mockRejectedValue(Object.assign(new Error('dup'), { status: 409 }));
   await render(<CommunityPostScreen />);
   await fireEvent.press((await screen.findAllByRole('button', { name: '댓글 메뉴' }))[0]);
-  expect(menuLabels()).toEqual(['신고하기', '이 사람 차단하기']);
+  expect(menuLabels()).toEqual(['메시지 보내기', '신고하기', '이 사람 차단하기']);
   await fireEvent.press(screen.getByRole('button', { name: '신고하기' }));
 
   expect(await screen.findByText('이 댓글을 신고할까요?')).toBeOnTheScreen();
@@ -299,6 +299,28 @@ test('사진은 본문 아래에 차례대로 놓이고, 누르면 전체 화면
   await waitFor(() => expect(screen.queryByTestId('viewer-image')).not.toBeOnTheScreen());
 });
 
+test('글·댓글 작성자 이름을 누르면 그 사람과의 메시지 대화로 간다(시트·팝업 없이), 내 이름은 눌리지 않는다', async () => {
+  communityPost.mockResolvedValue(post());
+  communityComments.mockResolvedValue({
+    comments: [comment(), comment({ id: 'mine', body: '제 댓글', author_name: '나', author: { id: 'me' }, is_mine: true })],
+    next_cursor: null,
+  });
+  await render(<CommunityPostScreen />);
+
+  await fireEvent.press(await screen.findByRole('button', { name: '하늘에게 메시지 보내기' }));
+  expect(mockRouter.push).toHaveBeenLastCalledWith({
+    pathname: '/messages/[id]',
+    params: { id: 'new', userId: 'u-sky', postId: 'p1', from: 'post' },
+  });
+  await fireEvent.press(screen.getByRole('button', { name: '달빛에게 메시지 보내기' }));
+  expect(mockRouter.push).toHaveBeenLastCalledWith({
+    pathname: '/messages/[id]',
+    params: { id: 'new', userId: 'u-moon', postId: 'p1', from: 'comment' },
+  });
+  expect(screen.queryByRole('button', { name: '나에게 메시지 보내기' })).not.toBeOnTheScreen();
+  expect(screen.queryByTestId('anchored-menu')).not.toBeOnTheScreen();
+});
+
 test('게스트(403 member_only)는 회원 전용 안내와 목록으로 버튼을 본다', async () => {
   communityPost.mockRejectedValue(Object.assign(new Error('member'), { status: 403, code: 'member_only' }));
   await render(<CommunityPostScreen />);
@@ -306,4 +328,12 @@ test('게스트(403 member_only)는 회원 전용 안내와 목록으로 버튼�
   expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '목록으로' }));
   expect(mockRouter.back).toHaveBeenCalled();
+});
+
+test('남의 글 메뉴의 「메시지 보내기」는 그 작성자와의 1:1 메시지를 연다(12/2 에타 쪽지처럼)', async () => {
+  communityPost.mockResolvedValue(post());
+  await render(<CommunityPostScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: '글 메뉴' }));
+  await fireEvent.press(screen.getByRole('button', { name: '메시지 보내기' }));
+  expect(mockRouter.push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/messages/[id]', params: expect.objectContaining({ id: 'new', from: 'post' }) }));
 });

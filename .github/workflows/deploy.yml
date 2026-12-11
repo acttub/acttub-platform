@@ -17,7 +17,7 @@ on:
         options: [dev, prod]
         default: dev
       rebuild_images:
-        description: GHCR 에 같은 sha 이미지가 있어도 다시 굽습니다 (홈서버 — GitHub 변수 변경 후 재배포)
+        description: GHCR 에 같은 이름(입력 지문)의 이미지가 있어도 다시 굽습니다 (베이스 이미지 갱신·빌드 명령 변경 뒤)
         type: boolean
         default: false
 
@@ -50,9 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       environment: ${{ steps.env.outputs.environment }}
+      image_prefix: ${{ steps.env.outputs.image_prefix }}
       backup_image: ${{ steps.env.outputs.backup_image }}
       api_image: ${{ steps.env.outputs.api_image }}
-      web_image: ${{ steps.env.outputs.web_image }}
       pron_image: ${{ steps.env.outputs.pron_image }}
     steps:
       - uses: actions/checkout@v7
@@ -66,11 +66,12 @@ jobs:
 
   # ── dev·prod — 홈서버 길: 이미지 넷 → GHCR → Tailscale SSH → compose ──────────────────────
   #
-  # 이미지는 커밋 sha 로 태그합니다. 같은 sha 가 GHCR 에 이미 있으면 굽지 않습니다 — 다시 구우면
-  # jar 의 타임스탬프와 Next 의 빌드 ID 가 달라져 다이제스트가 바뀌고, 서버의 compose 가 같은 코드를
-  # 새 컨테이너로 다시 띄웁니다. 건너뛰어야 "같은 sha 재실행 = 무변경" 이 성립합니다. 웹 설정은
-  # 이미지에 굳어 있어 sha 만으로는 GitHub 변수(vars.*)가 바뀐 것을 모릅니다 — 그때는 수동 실행의
-  # rebuild_images 를 켭니다.
+  # 이미지 이름은 커밋이 아니라 그 이미지에 들어가는 입력의 지문입니다(deploy/image-tag.sh — 파일과, 웹은 굽는 값). 같은 이름이
+  # GHCR 에 이미 있으면 굽지 않습니다 — 다시 구우면 jar 의 타임스탬프와 Next 의 빌드 ID 가 달라져 다이제스트가 바뀌고, 서버의
+  # deploy.sh 가 같은 코드를 새 컨테이너로 다시 띄웁니다. 그래서 문서·테스트·모바일·CI 만 바뀐 머지는 굽지 않고 서버도 아무것도
+  # 다시 띄우지 않으며, 입력이 같은 운영 릴리스는 dev 가 구운 api·backup 이미지를 그대로 씁니다. 이미지는 구워진 커밋을 안에
+  # 담습니다(api 의 /health commit·Sentry 릴리스, 웹의 Sentry 릴리스). 지문에 들지 않는 것(베이스 이미지의 새 패치, 이 파일의
+  # 빌드 명령)을 반영하려면 수동 실행의 rebuild_images 를 켭니다.
   #
   # 이미지는 공개(GHCR public)입니다. 들어가는 값은 public 레포의 빌드 결과와 이미 브라우저에 내려가는
   # 공개값뿐이고, 서버는 로그인 없이 pull 합니다. 러너와 서버가 둘 다 x86_64 라 단일 플랫폼입니다.
@@ -101,6 +102,7 @@ jobs:
 
       # jar 는 러너에서 만들고 Dockerfile 은 COPY 만 합니다(apps/api/Dockerfile 머리 주석). 테스트는
       # PR 의 ci.yml 이 이미 돌렸으므로 여기서 다시 돌리지 않습니다.
+      # GIT_COMMIT 은 지문에 들지 않는다 — 이 이름을 처음 구운 커밋으로 남는다(apps/api/Dockerfile).
       - name: bootJar → docker build → push
         if: ${{ steps.exists.outputs.exists != 'true' }}
         env:
@@ -108,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd apps/api && ./gradlew --no-daemon --console=plain bootJar)
-          docker build --cache-from type=gha,scope=acttub-api -t "$IMAGE" apps/api
+          docker build --cache-from type=gha,scope=acttub-api --build-arg GIT_COMMIT="$GITHUB_SHA" -t "$IMAGE" apps/api
           docker push "$IMAGE"
 
   build_web:
@@ -123,6 +125,8 @@ jobs:
     permissions:
       contents: read
       packages: write # GHCR push. 로그인은 GITHUB_TOKEN 입니다.
+    outputs:
+      image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@v7
 
@@ -142,21 +146,17 @@ jobs:
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY_WEB }}
         run: deploy/consent-gate.sh
 
-      - uses: ./.github/actions/ghcr-image-exists
-        id: exists
-        with:
-          image: ${{ needs.guard.outputs.web_image }}
-          rebuild: ${{ inputs.rebuild_images }}
-
-      # 빌드는 Docker 안에서 돕니다(apps/web/Dockerfile: pnpm install → prebuild → next build) — 러너에
-      # node 가 필요 없습니다. build-arg 는 브라우저에 내려가는 공개값뿐입니다.
+      # 이름은 <환경>-<지문> 이다. 지문은 웹에 들어가는 파일과 아래 굽는 값으로 정한다(deploy/image-tag.sh). 굽는 값은 여기 한
+      # 곳에 적고 빌드 스텝은 이 목록을 그대로 넘긴다 — 지문이 센 값과 이미지에 구운 값이 갈리지 않게. 값이 바뀌면(GitHub 변수 포함)
+      # 이름이 바뀌어 다시 굽는다. build-arg 로 받는 값은 브라우저에 내려가는 공개값뿐입니다.
       #
-      # API_ORIGIN 은 http://api:8080 입니다. 웹이 있는 front 망에서 그 이름은 앞단 proxy 가 받아 지금 판의 api 로
+      # API_ORIGIN 은 http://api:8080 입니다. 웹이 있는 front 망에서 그 이름은 앞단 proxy 가 받아 지금 응답하는 api 로
       # 넘깁니다(deploy/home/compose.yml). 사이트 URL 은 각 환경의 실제 origin 입니다.
-      - name: docker build → push
-        if: ${{ steps.exists.outputs.exists != 'true' }}
+      - name: 이미지 이름 — 들어가는 파일과 굽는 값의 지문
+        id: image
         env:
-          IMAGE: ${{ needs.guard.outputs.web_image }}
+          PREFIX: ${{ needs.guard.outputs.image_prefix }}
+          ENVIRONMENT: ${{ needs.guard.outputs.environment }}
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           # DSN이 비어 있으면 계측이 꺼진 번들이 나가는데, 빌드는 통과하므로 배포가 초록이어도
           # 에러가 안 올라옵니다.
@@ -170,17 +170,40 @@ jobs:
           NEXT_PUBLIC_BILLING_WEB_ENABLED: 'true'
           # 웹 연 구독 선택(SOMA-1068). 토스 승인됨(11/9), 약관 v3 공지·시행 후 운영을 켠다. 그때까지 dev 만 켠다.
           # 켜도 서버 BILLING_WEB_YEARLY_ENABLED 가 꺼져 있으면 연 구독 결제 창은 열리지 않는다.
+          # 환경마다 다른 값(만료 2027-01-31): 약관 v3 시행 전까지 운영 화면에 연 구독을 내지 않는다. 시행 뒤 둘 다 'true'로 맞춘다.
           NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          docker build -f apps/web/Dockerfile \
-            --build-arg API_ORIGIN=http://api:8080 \
-            --build-arg NEXT_PUBLIC_SITE_URL="$NEXT_PUBLIC_SITE_URL" \
-            --build-arg NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN" \
-            --build-arg NEXT_PUBLIC_SENTRY_ENV="$NEXT_PUBLIC_SENTRY_ENV" \
-            --build-arg NEXT_PUBLIC_POSTHOG_KEY="$NEXT_PUBLIC_POSTHOG_KEY" \
-            --build-arg NEXT_PUBLIC_BILLING_WEB_ENABLED="$NEXT_PUBLIC_BILLING_WEB_ENABLED" \
-            --build-arg NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED="$NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED" \
+          build_args=(
+            API_ORIGIN=http://api:8080
+            NEXT_PUBLIC_SITE_URL="$NEXT_PUBLIC_SITE_URL"
+            NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN"
+            NEXT_PUBLIC_SENTRY_ENV="$NEXT_PUBLIC_SENTRY_ENV"
+            NEXT_PUBLIC_POSTHOG_KEY="$NEXT_PUBLIC_POSTHOG_KEY"
+            NEXT_PUBLIC_BILLING_WEB_ENABLED="$NEXT_PUBLIC_BILLING_WEB_ENABLED"
+            NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED="$NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED"
+          )
+          printf '%s\n' "${build_args[@]}" > "$RUNNER_TEMP/web-build-args"
+          tag="$(deploy/image-tag.sh web "${build_args[@]}")"
+          echo "image=$PREFIX/web:$ENVIRONMENT-$tag" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/ghcr-image-exists
+        id: exists
+        with:
+          image: ${{ steps.image.outputs.image }}
+          rebuild: ${{ inputs.rebuild_images }}
+
+      # 빌드는 Docker 안에서 돕니다(apps/web/Dockerfile: pnpm install → prebuild → next build) — 러너에
+      # node 가 필요 없습니다. NEXT_PUBLIC_APP_COMMIT 은 지문에 들지 않는다 — 이 이름을 처음 구운 커밋이 Sentry 릴리스로 남는다.
+      - name: docker build → push
+        if: ${{ steps.exists.outputs.exists != 'true' }}
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          set -euo pipefail
+          build_args=()
+          while IFS= read -r arg; do build_args+=(--build-arg "$arg"); done < "$RUNNER_TEMP/web-build-args"
+          docker build -f apps/web/Dockerfile "${build_args[@]}" \
             --build-arg NEXT_PUBLIC_APP_COMMIT="$GITHUB_SHA" \
             -t "$IMAGE" .
           docker push "$IMAGE"
@@ -211,8 +234,8 @@ jobs:
           docker build -t "$IMAGE" deploy/home/backup
           docker push "$IMAGE"
 
-  # 발음 채점 서비스(apps/pron). 모델까지 담아 수 GB 라 커밋 sha 가 아니라 apps/pron 트리 해시로 태그한다(guard.sh) —
-  # apps/pron 이 그대로면 GHCR 에 이미 있어 굽지 않고, 서버도 같은 이미지라 컨테이너를 그대로 둔다. rebuild_images 는
+  # 발음 채점 서비스(apps/pron). 모델까지 담아 수 GB 다. 다른 이미지처럼 입력으로 태그하되 모양은 처음부터 쓰던 apps/pron 트리
+  # 해시다(deploy/image-tag.sh) — apps/pron 이 그대로면 GHCR 에 이미 있어 굽지 않고, 서버도 같은 이미지라 컨테이너를 그대로 둔다. rebuild_images 는
   # 넘기지 않는다: 웹 설정을 다시 굽는 일이 채점 서비스를 다시 굽고 갈아 끼우게 하지 않는다.
   build_pron:
     name: 이미지 · pron (GHCR)
@@ -271,7 +294,7 @@ jobs:
       - name: 이미지 넷이 로그인 없이 당겨지는지 (GHCR 공개)
         env:
           API_IMAGE: ${{ needs.guard.outputs.api_image }}
-          WEB_IMAGE: ${{ needs.guard.outputs.web_image }}
+          WEB_IMAGE: ${{ needs.build_web.outputs.image }}
           BACKUP_IMAGE: ${{ needs.guard.outputs.backup_image }}
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
         run: |
@@ -320,30 +343,42 @@ jobs:
 
       # release.env 쓰기 → pull → 바뀐 api·web 을 옛 것 옆에 띄워 healthy 대기(최대 180초) → proxy reload 로 넘기기 →
       # proxy 경유 /health 의 commit 대조 → 옛 판이 처리 중인 요청을 끝내면 내리기(deploy.sh 머리말). 어느 단계든 실패하면
-      # exit≠0 이라 이 스텝이 빨강이고, 넘기기 전의 실패는 옛 판을 그대로 둡니다. 같은 sha·설정·이미지면 컨테이너를
-      # 유지합니다. 코드 롤백은 main 의 revert PR 이나 서버에서 이전 이미지로 deploy.sh 를 실행합니다.
+      # exit≠0 이라 이 스텝이 빨강이고, 넘기기 전의 실패는 옛 판을 그대로 둡니다. 같은 설정·이미지면 컨테이너를
+      # 유지합니다. 커밋은 넘기지 않습니다 — 대조할 커밋은 api 이미지에 구워져 있습니다.
+      # 코드 롤백은 main 의 revert PR 이나 서버에서 이전 이미지로 deploy.sh 를 실행합니다.
       - name: deploy.sh
         env:
           API_IMAGE: ${{ needs.guard.outputs.api_image }}
-          WEB_IMAGE: ${{ needs.guard.outputs.web_image }}
+          WEB_IMAGE: ${{ needs.build_web.outputs.image }}
           BACKUP_IMAGE: ${{ needs.guard.outputs.backup_image }}
           # .env 의 COMPOSE_PROFILES 에 pron 이 있는 환경만 쓴다(deploy.sh 9단계). 없으면 release.env 에만 적힌다.
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
           # 새 연습(입력과 무관)을 새 코치(Gemini 직접 영상 코칭)에 연결한다(docs/deploy/DEPLOY-HOME.md §3).
           THREE_LAYERS_ENABLED: 'true'
+          # 환경마다 다른 값(만료 2027-06-30): dev 는 시험하느라 게스트 하루 분석 한도를 끈다(#363 의 기존 예외).
           GUEST_DAILY_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}
           # 개인화 연습 알림(SOMA-720). dev·운영 모두 켠다. 끄면 연습 알림을 보내지 않는다. 끄려면 'false'로 바꿔 배포한다.
           PRACTICE_REMINDER_ENABLED: 'true'
+          # 환경마다 다른 값(만료 2027-01-31): 친구 초대(SOMA-865)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따르고, 1.2.0 출시 때 운영 값을 정한다.
+          INVITE_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 무료 코칭 하루 한도(BILLING_FREE_LIMITS_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          FREE_LIMITS_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 「광고 보고 1회 더」(SOMA-1067, COACHING_REWARDED_AD_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          REWARDED_AD_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
           # dev·운영이 한 박스를 나눠 쓴다. CPU 가 모자랄 때 dev 몫을 1/4로 낮춰 운영 코칭이 먼저 쓴다(10/27). 운영은 비워 기본 1024.
+          # 환경마다 다른 값(만료 2027-06-30): 동작이 아니라 컨테이너의 CPU 몫이다.
           CPU_SHARES: ${{ needs.guard.outputs.environment == 'dev' && '256' || '' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2029
-          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_THREE_LAYERS_ENABLED='$THREE_LAYERS_ENABLED' DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED='$GUEST_DAILY_LIMIT_ENABLED' DEPLOY_PRACTICE_REMINDER_ENABLED='$PRACTICE_REMINDER_ENABLED' DEPLOY_CPU_SHARES='$CPU_SHARES' ./deploy.sh '$GITHUB_SHA' '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE'"
+          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_THREE_LAYERS_ENABLED='$THREE_LAYERS_ENABLED' DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED='$GUEST_DAILY_LIMIT_ENABLED' DEPLOY_PRACTICE_REMINDER_ENABLED='$PRACTICE_REMINDER_ENABLED' DEPLOY_INVITE_ENABLED='$INVITE_ENABLED' DEPLOY_FREE_LIMITS_ENABLED='$FREE_LIMITS_ENABLED' DEPLOY_REWARDED_AD_ENABLED='$REWARDED_AD_ENABLED' DEPLOY_CPU_SHARES='$CPU_SHARES' ./deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE'"
 
       # 터널을 거쳐 밖에서 봅니다. cloudflared 는 같은 compose 의 edge 프로필에 있고 deploy.sh 의 --wait 가
       # 그 healthy(엣지 연결)까지 기다렸으므로 보통 첫 시도에 맞습니다. 재시도는 DNS·엣지 전파 몫입니다.
       # HOME_PUBLIC_URL 은 각 환경의 실제 origin 이다. prod 는 위 build_web 사전 점검에서 필수다.
+      # 기대값은 이 커밋이 아니라 서버 안쪽에서 proxy 를 거쳐 본 /health 의 commit 이다. deploy.sh 6단계가 그 값이 api 이미지에 구운
+      # 커밋임을 이미 대조했고, api 입력이 그대로인 배포는 그 이미지를 처음 구운 커밋을 답한다. GHCR 태그에서 읽지 않는다 — api 태그는
+      # dev·운영이 함께 쓰므로 다른 환경이 그 사이에 같은 이름을 다시 받으면 지금 도는 컨테이너와 어긋난다.
       - name: 공개 URL 의 /health.commit 대조
         env:
           PUBLIC_URL: ${{ vars.HOME_PUBLIC_URL }}
@@ -358,7 +393,13 @@ jobs:
             echo "::warning::dev 환경에 HOME_PUBLIC_URL 변수가 없습니다 — 터널 경유 /health 확인을 건너뜁니다(컨테이너 안 대조는 deploy.sh 가 했습니다)."
             exit 0
           fi
-          expected="${GITHUB_SHA:0:7}"
+          # shellcheck disable=SC2029
+          inside="$(ssh "$SERVER" "cd '$REMOTE_DIR' && docker compose --env-file .env --env-file release.env exec -T proxy wget -q -O - http://127.0.0.1:3000/health")"
+          expected="$(printf '%s' "$inside" | jq -r '.commit // empty')"
+          if [ -z "$expected" ]; then
+            echo "::error::서버 안쪽 proxy 경유 /health 에서 commit 을 읽지 못했습니다: ${inside:0:300}"
+            exit 1
+          fi
           body=""
           for i in $(seq 1 12); do
             # -f 를 쓰지 않습니다 — 상태 코드와 본문 앞부분을 그대로 찍어야 DNS 미해석·Cloudflare 오류 페이지·
@@ -395,9 +436,11 @@ jobs:
     steps:
       - name: Slack 통지
         env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
-          # guard가 실패하면 output이 비므로 표시용 기본값을 둡니다.
-          ENVIRONMENT: ${{ needs.guard.outputs.environment || 'dev' }}
+          # 운영은 #운영-배포, dev(실패만)는 #개발-점검으로 보냅니다. 웹훅은 아래 셸에서 ENVIRONMENT로 고릅니다.
+          WEBHOOK_PROD: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
+          WEBHOOK_DEV: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
+          # guard가 실패하면 output이 비므로 concurrency와 같은 규칙으로 정합니다. 운영 실패가 dev 채널로 가지 않게 합니다.
+          ENVIRONMENT: ${{ needs.guard.outputs.environment || inputs.environment || (github.ref_name == 'main' && 'prod' || 'dev') }}
           GUARD: ${{ needs.guard.result }}
           BUILD_API: ${{ needs.build_api.result }}
           BUILD_WEB: ${{ needs.build_web.result }}
@@ -408,9 +451,14 @@ jobs:
         run: |
           set -euo pipefail
 
+          if [ "$ENVIRONMENT" = "prod" ]; then
+            webhook="$WEBHOOK_PROD"; secret=SLACK_WEBHOOK_DEPLOY
+          else
+            webhook="$WEBHOOK_DEV"; secret=SLACK_WEBHOOK_DEV_CHECK
+          fi
           # 시크릿이 없는 포크·초기 상태에서도 워크플로가 깨지지 않게 조용히 넘어갑니다.
-          if [ -z "${WEBHOOK}" ]; then
-            echo "SLACK_WEBHOOK_DEPLOY 미설정 — 통지를 건너뜁니다."
+          if [ -z "$webhook" ]; then
+            echo "$secret 미설정 — 통지를 건너뜁니다."
             exit 0
           fi
 
@@ -445,4 +493,4 @@ jobs:
           # 브랜치명·커밋에 따옴표가 섞여도 깨지지 않도록 payload 는 jq 로 만듭니다.
           jq -n --arg t "$text" --arg c "$color" \
             '{attachments:[{color:$c, text:$t, mrkdwn_in:["text"]}]}' \
-            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
+            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$webhook"

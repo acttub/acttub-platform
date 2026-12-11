@@ -3,10 +3,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import ConsentScreen from '@/app/consent';
 import type { ConsentDocument } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { logEvent } from '@/lib/analytics';
 import { showMarketingNotice } from '@/lib/marketing-notice';
 
 jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
 jest.mock('@/lib/auth', () => ({ useAuth: jest.fn() }));
+jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/marketing-notice', () => ({ showMarketingNotice: jest.fn() }));
 
 const submitSignup = jest.fn();
@@ -58,6 +60,8 @@ test('줄은 넷이다 — 필수 둘, 선택 둘(탈퇴 후 영상·녹음 보�
   expect(screen.queryByText(/고품질 목소리/)).not.toBeOnTheScreen();
   expect(screen.getByText('모두 동의하기')).toBeOnTheScreen();
   expect(cta()).toBeDisabled();
+  await fireEvent.press(cta());
+  expect(logEvent).not.toHaveBeenCalled();
 });
 
 test('필수 둘에 동의해야 시작할 수 있고, 고른 것만 보낸다(만 14세 확인은 이용약관 줄이 함께 켠다)', async () => {
@@ -73,6 +77,8 @@ test('필수 둘에 동의해야 시작할 수 있고, 고른 것만 보낸다(�
   await fireEvent.press(cta());
 
   expect(decisionsSent()).toEqual({ 'd-terms': 'granted', 'd-privacy': 'granted' });
+  expect(logEvent).toHaveBeenCalledTimes(1);
+  expect(logEvent).toHaveBeenCalledWith('consent_submit', { optional_consent_granted: false });
   expect(alert).not.toHaveBeenCalled();
 });
 
@@ -113,6 +119,8 @@ test('선택 줄 둘은 따로 켜고 끈다 — 탈퇴 후 보관만 켜면 광
   expect(row(/혜택·이벤트 소식/)).not.toBeChecked();
   await fireEvent.press(cta());
   expect(decisionsSent()).toEqual({ 'd-terms': 'granted', 'd-privacy': 'granted', 'd-ret': 'granted' });
+  expect(logEvent).toHaveBeenCalledTimes(1);
+  expect(logEvent).toHaveBeenCalledWith('consent_submit', { optional_consent_granted: true });
 });
 
 test('혜택·이벤트 소식에 동의하고 가입하면 이메일·푸시를 함께 보내고 처리 결과를 다음 화면 위 안내(S5.13)로 보낸다', async () => {

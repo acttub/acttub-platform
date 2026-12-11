@@ -18,7 +18,14 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 });
 const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() };
 let mockParams: Record<string, string> = {};
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams }));
+jest.mock('expo-router', () => {
+  const { useEffect } = require('react');
+  return {
+    useRouter: () => mockRouter,
+    useLocalSearchParams: () => mockParams,
+    useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
+  };
+});
 jest.mock('@/lib/api', () => ({ api: { getCloudVoiceStatus: jest.fn() } }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/reading/tts/engine', () => ({
@@ -68,7 +75,7 @@ test('현재 대본이 없으면 내 대본으로 돌아가는 길을 보여 준
 
   expect(screen.getByText('대본이 없어요')).toBeOnTheScreen();
   await fireEvent.press(screen.getByText('내 대본으로'));
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
 });
 
 test('배역마다 대사 수와 서버가 정한 목소리를 보이고, 전체 보기로 대본을 연다', async () => {
@@ -85,6 +92,16 @@ test('배역마다 대사 수와 서버가 정한 목소리를 보이고, 전체
 
   await fireEvent.press(screen.getByText('전체 보기'));
   expect(mockRouter.push).toHaveBeenCalledWith('/reading/full');
+});
+
+test('배역이 잘못 잡혔으면 안내 줄로 대본 전체를, 배역 줄의 수정으로 그 배역 수정 화면을 연다', async () => {
+  await show();
+
+  await fireEvent.press(screen.getByText('눌러서 수정해요'));
+  expect(mockRouter.push).toHaveBeenCalledWith('/reading/full');
+
+  await fireEvent.press(screen.getByLabelText('서연 배역 수정'));
+  expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/reading/role-edit', params: { id: 'c2' } });
 });
 
 test('목소리 메뉴에서 고르면 그 목소리로 미리 들려주고, 저장하면 바꾼 배역만 서버에 보낸 뒤 돌아간다', async () => {

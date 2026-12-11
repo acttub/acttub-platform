@@ -72,9 +72,7 @@ export function onTargetsChanged(fn: () => void): () => void {
 export const TARGET = {
   /** 홈의 "지금 바로 연습하기" 배너. */
   homeStart: 'home.start',
-  /** 탭바의 코칭 아이콘(예전 가운데 촬영 버튼 자리 이름을 그대로 쓴다). */
-  shoot: 'tabs.shoot',
-  /** 탭바의 대본·챌린지·프로필 아이콘 — 첫 연습 끝 홈 안내(SOMA-748). */
+  /** 탭바의 연습(리딩·코칭)·챌린지·프로필 아이콘 — 첫 연습 끝 홈 안내(SOMA-748). 연습 탭은 예전 리딩 탭 이름표를 그대로 쓴다. */
   tabReading: 'tabs.reading',
   tabChallenge: 'tabs.challenge',
   tabProfile: 'tabs.profile',

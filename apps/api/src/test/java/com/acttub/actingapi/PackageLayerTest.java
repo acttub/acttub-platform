@@ -10,11 +10,10 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.ProductionClasses;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.library.Architectures;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,7 +28,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  *
  * <p><b>한정이 풀렸다</b>(SOMA-397 13단계). 재편이 도는 동안 이 검사의 대상은 이미 옮긴 도메인
  * 으로 한정돼 있었다 — 아직 네 층으로 서지 않은 도메인이 빨간불을 내면 중간 상태와 싸우게
- * 되기 때문이다. 이제 {@code feature} 아래가 전부 재편됐으므로 <b>표에 없는 도메인이 있으면
+ * 되기 때문이다. 이제 기능이 전부 재편됐으므로 <b>표에 없는 도메인이 있으면
  * 그것이 실패다</b>({@link #everyFeatureIsInTheTable}). 종전에는 목록에서 빠진 도메인이 아무
  * 검사 없이 통과했고, 그 대가는 재편 기간에만 유효한 것이었다.
  *
@@ -39,8 +38,13 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 class PackageLayerTest {
 
-    /** 비즈니스 묶음. {@link #everyFeatureIsInTheTable}이 이 아래를 훑어 표와 대조한다. */
-    private static final String FEATURE_ROOT = "com.acttub.actingapi.feature";
+    private static final String ROOT = "com.acttub.actingapi";
+
+    /**
+     * 도메인 모듈이 아닌 최상위 패키지. 나머지 최상위 패키지가 도메인 모듈이고, 그 아래 첫 마디가 기능이다
+     * ({@code com.acttub.actingapi.<모듈>.<기능>}, ADR-042). {@link #everyFeatureIsInTheTable}이 기능을 훑어 표와 대조한다.
+     */
+    private static final Set<String> NOT_DOMAIN_MODULES = Set.of("platform", "integration", "openapi", "operation");
 
     /** 층 이름 전부. 목록에 <b>없는</b> 층이 생겼는지 보는 데도 쓴다. */
     private static final List<String> LAYERS = List.of("domain", "app", "adapter", "schema");
@@ -48,7 +52,7 @@ class PackageLayerTest {
     private static final Set<String> FOUR_LAYERS = Set.copyOf(LAYERS);
 
     /**
-     * 도메인과 <b>그 도메인이 실제로 가진 층</b>. {@code feature} 아래 전부가 여기 있어야 한다
+     * 도메인과 <b>그 도메인이 실제로 가진 층</b>. 도메인 모듈 아래 기능 전부가 여기 있어야 한다
      * ({@link #everyFeatureIsInTheTable}).
      *
      * <p><b>층까지 적는 이유</b> — 도메인이 넷을 다 갖는다는 보장이 없다(ADR-020). 값이 층 이름
@@ -62,9 +66,9 @@ class PackageLayerTest {
             // 옛 연습 흐름의 Schema Entity 를 걷어낸 뒤(SOMA-589) 연습·코치는 옛 표를 native SQL 로만 읽는다. 0.1.0 회차
             // (practices)는 JPA 로 옮기며 매핑을 새로 세웠다(SOMA-1159). 리포트는 저장소도 함께 내려 app 의 노트 조립·공개
             // 투영과 domain 규칙만 남았다. 코치는 0.1.0 대화(coach_conversations·coach_messages)를 JPA 로 옮기며 매핑을 새로
-            // 세웠다(SOMA-1168).
+            // 세웠다(SOMA-1168). 리포트의 adapter 는 프로필을 읽는 Port 의 구현 하나다(SOMA-1199).
             Map.entry("practice", FOUR_LAYERS),
-            Map.entry("report", Set.of("domain", "app")),
+            Map.entry("report", Set.of("domain", "app", "adapter")),
             Map.entry("coach", FOUR_LAYERS),
             // 분석의 Domain Model 은 받아쓴 대사를 문장으로 자르던 `TranscriptSegments` 하나였고,
             // 받아쓰기를 걷어내면서(SOMA-490) 그 규칙이 함께 사라졌다. 관찰은 영상을 보는 모델이
@@ -81,6 +85,8 @@ class PackageLayerTest {
             Map.entry("challenge", FOUR_LAYERS),
             // 배우 게시판(SOMA-873). 0.1.0 에서 내렸다가 되살렸다.
             Map.entry("community", FOUR_LAYERS),
+            // 배우끼리 1:1 메시지(SOMA-1039). 한도·길이·이름 표시가 domain 에 산다. 표는 JPA 로 읽고 쓴다.
+            Map.entry("message", FOUR_LAYERS),
             // 영상 보관함(SOMA-546). 한도·형식·객체 키가 domain 에 산다.
             Map.entry("video", FOUR_LAYERS),
             // 입시 요강에는 Domain Model 도 Schema Entity 도 없다. 요강은 우리가 쓰는 데이터가
@@ -100,9 +106,8 @@ class PackageLayerTest {
             Map.entry("feedback", Set.of("app", "adapter", "schema")),
             // 웹 문의하기(SOMA-834). 값 규칙은 app 의 상수 묶음이고 새 표는 native SQL 로 읽고 쓴다(Schema Entity 없음).
             Map.entry("support", Set.of("app", "adapter", "schema")),
-            // 푸시 토큰에는 행위 규칙이 없다 — 등록은 upsert, 해제는 delete, 발송은 위탁이라
-            // domain 에 넣을 것을 지어내야 하는 형태다(ADR-017, admissions 와 같은 판별).
-            Map.entry("push", Set.of("app", "adapter", "schema")),
+            // 푸시. 연습 알림을 언제·어떤 문구로 보낼지가 domain 에 산다(SOMA-1200). 토큰 등록·해제와 발송은 app·adapter 다.
+            Map.entry("push", FOUR_LAYERS),
             // 앱 공지 포스터(SOMA-599). 값 규칙·앱 버전 비교·고르기가 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1157).
             Map.entry("poster", FOUR_LAYERS),
             // 웹 블로그(SOMA-834 2차). 값 규칙·읽는 시간 계산이 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1157).
@@ -110,12 +115,18 @@ class PackageLayerTest {
             // 오디션 공고 모아보기(SOMA-564). 열림·마감 표시·연락처 모양·정렬 규칙이 domain 에 산다. 쓰기가 전부
             // ON CONFLICT upsert 와 조건 삭제라 Schema Entity 없이 native SQL 로만 읽고 쓴다(EntityMappingIT 의 대기 목록).
             Map.entry("audition", Set.of("domain", "app", "adapter", "schema")),
-            // PG 심사 전용 테스트 결제(SOMA-620). 메모리 세션과 토스 호출뿐이라 DB·Schema Entity·Domain Model 이 없다.
-            Map.entry("billing", Set.of("app", "adapter", "schema")),
+            // 앱 Pro 정기결제(SOMA-818)와 PG 심사 전용 테스트 결제(SOMA-620). 구독과 카드 등록 창의 상태가 넘어가는 길(SOMA-1184),
+            // 요금제·Pro 권한·스토어 구독을 우리 상태로 옮기는 규칙(SOMA-1200)이 domain 에 산다.
+            Map.entry("billing", FOUR_LAYERS),
             // 앱 광고 칸(SOMA-876). 칸 목록·고르는 순서·A/B 배정이 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1172).
             Map.entry("ads", FOUR_LAYERS),
             // 앱 설정(SOMA-939). 운영 값 묶음과 칸 검사만 있어 저장소·규칙 층이 없다 — 파일을 읽어 내려준다.
-            Map.entry("appconfig", Set.of("app", "adapter")));
+            Map.entry("appconfig", Set.of("app", "adapter")),
+            // 스토어를 보고 최소 앱 판을 올린다(SOMA-1150). 판 비교·올리기 규칙이 domain 에 살고 표는 Schema Entity 와 JPQL 로 쓴다.
+            Map.entry("appversion", FOUR_LAYERS),
+            // 친구 초대(SOMA-865). 코드 모양·넣기 규칙은 app 의 서비스가 갖고, 지급은 행 잠금과 조건부 갱신이라 저장소가 한
+            // 트랜잭션으로 한다. 남의 표(계정·리딩·노트·Pro 기간)는 주인의 Port 로만 닿는다.
+            Map.entry("invite", Set.of("app", "adapter", "schema")));
 
     /**
      * {@code domain}이 알아서는 안 되는 것들. docs/ARCHITECTURE.md의 <b>Domain Model</b>은 "프레임워크를
@@ -137,9 +148,7 @@ class PackageLayerTest {
         "jakarta.persistence.."
     };
 
-    private static final JavaClasses CLASSES = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("com.acttub.actingapi");
+    private static final JavaClasses CLASSES = ProductionClasses.get();
 
     static List<String> features() {
         return FEATURE_LAYERS.keySet().stream().sorted().toList();
@@ -287,8 +296,8 @@ class PackageLayerTest {
      *
      * <p>배관과 외부 연동을 보는 것은 금지 대상이 아니다({@code auth/app/AuthService}가
      * {@code integration/oidc}를 직접 부른다). 반대로 배관이 도메인 포트를 구현하는 것도 여기서
-     * 안 본다 — {@code that()}이 {@code feature} 안으로 대상을 좁히기 때문이고, 그 형태는
-     * {@code platform/security}·{@code platform/operation}이 이미 쓰고 있다.
+     * 안 본다 — {@code that()}이 기능 패키지 안으로 대상을 좁히기 때문이고, 그 형태는
+     * {@code platform/security}·{@code operation}이 이미 쓰고 있다.
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("features")
@@ -321,7 +330,7 @@ class PackageLayerTest {
     @Test
     void everyFeatureIsInTheTable() {
         assertThat(childrenByFeature().keySet())
-                .as("feature 아래 도메인과 층 표가 어긋난다 — 표에 없는 도메인은 검사 밖에 남는다")
+                .as("도메인 모듈 아래 기능과 층 표가 어긋난다 — 표에 없는 기능은 검사 밖에 남는다")
                 .isEqualTo(new TreeSet<>(FEATURE_LAYERS.keySet()));
     }
 
@@ -330,10 +339,10 @@ class PackageLayerTest {
      *
      * <p>⚠ <b>이 검사는 13단계에 새로 필요해졌다.</b> 종전에는 도메인이 최상위에 있어
      * {@link PackageCycleTest#everyBundleIsInTheList}가 같은 것을 봤다 — "층이 아닌 하위 패키지를
-     * 거느린 최상위" 를 걸러내면서 도메인의 자식도 함께 검사했다. 그런데 {@code feature}가
-     * {@code BUNDLES}에 들어가면서 그 검사가 이 묶음을 통째로 건너뛴다.
+     * 거느린 최상위" 를 걸러내면서 도메인의 자식도 함께 검사했다. 그런데 도메인 모듈이
+     * {@code BUNDLES}에 들어가면서 그 검사가 이 묶음들을 통째로 건너뛴다.
      *
-     * <p>🔥 <b>그러면 {@code feature/practice/util} 같은 패키지를 아무도 못 본다</b> —
+     * <p>🔥 <b>그러면 {@code coaching/practice/util} 같은 패키지를 아무도 못 본다</b> —
      * {@link #everyFeatureIsInTheTable}은 첫 마디만 보고, {@link #everyRuleActuallyHasSomethingToCheck}는
      * {@link #LAYERS} 넷만 순회하며, {@link #layersPointOneWay}는 {@code consideringOnlyDependenciesInLayers()}
      * 라 선언 안 된 패키지를 무시한다. 실제로 만들어 넷 다 초록인 것을 확인했다.
@@ -349,17 +358,39 @@ class PackageLayerTest {
     private static Map<String, Set<String>> childrenByFeature() {
         Map<String, Set<String>> children = new TreeMap<>();
         for (JavaClass javaClass : CLASSES) {
-            String packageName = javaClass.getPackageName();
-            if (!packageName.startsWith(FEATURE_ROOT + ".")) {
+            String[] parts = featureParts(javaClass.getPackageName());
+            if (parts == null) {
                 continue;
             }
-            String[] parts = packageName.substring(FEATURE_ROOT.length() + 1).split("\\.");
-            Set<String> layers = children.computeIfAbsent(parts[0], key -> new TreeSet<>());
-            if (parts.length >= 2) {
-                layers.add(parts[1]);
+            Set<String> layers = children.computeIfAbsent(parts[1], key -> new TreeSet<>());
+            if (parts.length >= 3) {
+                layers.add(parts[2]);
             }
         }
         return children;
+    }
+
+    /** 기능 → 그 기능의 패키지({@code com.acttub.actingapi.<모듈>.<기능>}). 두 모듈에 같은 이름의 기능이 있으면 실패한다. */
+    private static Map<String, String> featurePackages() {
+        Map<String, String> packages = new TreeMap<>();
+        for (JavaClass javaClass : CLASSES) {
+            String[] parts = featureParts(javaClass.getPackageName());
+            if (parts != null && parts.length >= 2) {
+                String own = ROOT + "." + parts[0] + "." + parts[1];
+                String other = packages.put(parts[1], own);
+                assertThat(other).as("기능 %s 가 두 모듈에 있다", parts[1]).isIn(null, own);
+            }
+        }
+        return packages;
+    }
+
+    /** 도메인 모듈 아래 패키지면 {@code [모듈, 기능, 층, ...]}, 아니면 null. */
+    private static String[] featureParts(String packageName) {
+        if (!packageName.startsWith(ROOT + ".")) {
+            return null;
+        }
+        String[] parts = packageName.substring(ROOT.length() + 1).split("\\.");
+        return parts.length >= 2 && !NOT_DOMAIN_MODULES.contains(parts[0]) ? parts : null;
     }
 
     /**
@@ -409,10 +440,12 @@ class PackageLayerTest {
      * 않아서일 뿐이라 — 실제로 겹치게 만들어 빨간불을 확인했다.
      *
      * <p>{@link #layerOf}가 상대형인 것과는 반대다. 그쪽은 도메인이 어디로 이사해도 성립해야
-     * 하는 패턴이고, 이쪽은 <b>{@code feature} 아래인지</b>가 규칙의 뜻 자체다.
+     * 하는 패턴이고, 이쪽은 <b>그 기능의 패키지 아래인지</b>가 규칙의 뜻 자체다.
      */
     private static String featureOf(String feature) {
-        return "%s.%s..".formatted(FEATURE_ROOT, feature);
+        String own = featurePackages().get(feature);
+        assertThat(own).as("기능 %s 의 패키지를 못 찾았다", feature).isNotNull();
+        return own + "..";
     }
 
     private static String layerOf(String feature, String layer) {

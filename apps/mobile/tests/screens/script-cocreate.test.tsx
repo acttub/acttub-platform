@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import ScriptCocreateScreen from '@/app/script-cocreate';
+import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
 import { setContinueOrigin } from '@/lib/practice/session-state';
@@ -33,6 +34,7 @@ jest.mock('@/lib/api', () => ({
 }));
 jest.mock('@/lib/reading/store', () => ({ loadIntoCurrent: jest.fn(), rememberMyRoles: jest.fn(async () => undefined) }));
 jest.mock('@/lib/practice/session-state', () => ({ setContinueOrigin: jest.fn() }));
+jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 
 const createSampleScript = api.createSampleScript as jest.Mock;
 const reviseSampleScript = api.reviseSampleScript as jest.Mock;
@@ -224,7 +226,7 @@ test('저장한 화면에 대본이 그대로 보이고, 리딩에서 읽어 보
   expect(screen.getByText('잠긴 서랍')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '리딩에서 읽어 보기' }));
   expect(loadIntoCurrent).toHaveBeenCalledWith('script-1');
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
     expect(mockRouter.push).toHaveBeenCalledWith('/reading/detail');
 });
 
@@ -235,6 +237,19 @@ test('확정이 실패하면 결과 화면에 이유를 보인다', async () => 
   await fireEvent.press(screen.getByRole('button', { name: '대본 만들기' }));
   await fireEvent.press(await screen.findByRole('button', { name: '이 대본으로 확정' }));
   expect(await screen.findByText('내 대본이 가득 찼어요. 리딩에서 안 쓰는 대본을 지운 뒤 다시 확정해 주세요.')).toBeOnTheScreen();
+  expect(jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'free_limit_shown')).toEqual([]);
+});
+
+test('확정이 무료 대본 한도에 걸리면 한도 문구를 보이고 free_limit_shown 을 한 번 남긴다(11/27)', async () => {
+  createSampleScript.mockResolvedValue(sample());
+  saveSampleScript.mockRejectedValue(new ApiError(403, 'limit', 'free_script_limit'));
+  await reachDirection();
+  await fireEvent.press(screen.getByRole('button', { name: '대본 만들기' }));
+  await fireEvent.press(await screen.findByRole('button', { name: '이 대본으로 확정' }));
+  expect(await screen.findByText('무료는 대본 3개까지 보관해요')).toBeOnTheScreen();
+  expect(jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'free_limit_shown')).toEqual([
+    ['free_limit_shown', { kind: 'script', from: 'cocreate' }],
+  ]);
 });
 
 test('생성 응답 유실 뒤 같은 입력 재시도는 request_id 유지, 입력 변경은 새 id', async () => {
@@ -283,7 +298,7 @@ test('서버 수정 성공 후 응답 유실은 GET 최신 결과로 복구하�
   expect(createSampleScript).toHaveBeenCalledWith(expect.objectContaining({ character_count: 2 }));
   await fireEvent.press(await screen.findByRole('button', { name: '이 대본으로 확정' }));
   expect(loadIntoCurrent).toHaveBeenCalledWith('reading-1');
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
     expect(mockRouter.push).toHaveBeenCalledWith('/reading/detail');
   expect(setContinueOrigin).not.toHaveBeenCalled();
 });
@@ -385,7 +400,7 @@ test('만드는 중 — 화면을 닫지 말라고 안내하고, 뒤로 가면 �
   expect(mockRouter.dismissTo).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: '뒤로' }));
   await fireEvent.press(await screen.findByRole('button', { name: '나가기' }));
-  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/coaching'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=coaching'));
   expect(mockRouter.back).not.toHaveBeenCalled();
 });
 
@@ -401,5 +416,5 @@ test('만드는 중 — 대본 올리기(리딩)에서 열었으면 안드로이
   expect(preventRemove).toHaveBeenLastCalledWith(true, expect.any(Function));
   await act(async () => preventRemove.mock.calls.at(-1)[1]({ data: { action: { type: 'GO_BACK' } } }));
   await fireEvent.press(await screen.findByRole('button', { name: '나가기' }));
-  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading'));
 });

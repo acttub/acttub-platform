@@ -8,7 +8,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
+import { InviteCard } from '@/components/invite-card';
 import { pt } from '@/components/ui/anchored-menu';
+import { Badge } from '@/components/ui/badge';
+import { SettingsCard } from '@/components/ui/settings-card';
 import { Button, TextButton } from '@/components/ui/buttons';
 import { DefaultAvatar } from '@/components/ui/default-avatar';
 import { InlineEmpty } from '@/components/ui/inline-empty';
@@ -31,6 +34,7 @@ import { formatKoreanDate } from '@/lib/format';
 import { translate as t, translateList } from '@/lib/i18n';
 import { groupPoster, groupRowTarget, groupTitle, lastNotePracticeId, sceneTitle } from '@/lib/practice/groups';
 import type { PracticeGroupDetail } from '@/lib/practice/types';
+import { unreadBadge } from '@/lib/messages';
 import { getUserName } from '@/lib/profile';
 import { EXPERIENCE_VALUES, GOAL_VALUES } from '@/lib/profile-form';
 import { inMonth, monthPracticeCounts, profileTabCards, type MonthPracticeCounts } from '@/lib/profile-month-stats';
@@ -56,6 +60,7 @@ export default function ProfileScreen() {
   const { confirm, alert, sheet, dialog } = useAppDialog();
   const [name, setName] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('practice');
+  const [unreadMessages, setUnreadMessages] = useState(0);
   // 홈이 앱을 켤 때 받은 묶음·참여작이 있으면 그것으로 카드를 바로 그린다. 들어올 때마다 새로 받아 칸만 바꾼다(lib/last-reads).
   // 참여작은 여기서 끝까지 이어 받으므로, 남은 답이 한 장으로 끝날 때만 쓴다.
   const [groups, setGroups] = useState<PracticeGroupDetail[] | null>(
@@ -78,6 +83,11 @@ export default function ProfileScreen() {
 
   useFocusLoad((alive) => {
     void getUserName().then((n) => alive() && setName(n?.trim() || null));
+    // 「메시지」 줄의 안 읽은 수. 못 받으면 배지를 달지 않는다.
+    void api
+      .unreadMessageCount()
+      .then((r) => alive() && setUnreadMessages(r.unread_count))
+      .catch(() => undefined);
     void (async () => {
       const now = new Date();
       // 받는 대로 바로 그린다 — 전에는 셋(리딩은 대본별 회차까지)을 다 받은 뒤에 한꺼번에 그려 프로필이 늦게 떴다(11/2 폰 QA).
@@ -207,15 +217,10 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* 첫 사용자는 탭바가 숨으므로 홈으로 돌아갈 꺾쇠를 단다(탭바 없이는 딥링크로만 온다) — 탭바가 보이면 두지 않는다. */}
+      {/* 머리 오른쪽은 설정. 알림 종은 홈에 있다. */}
       <NavHeader
         large
         title={t('profileTab.title')}
-        left={
-          firstTime ? (
-            <NavIconButton icon="chevron-left" size={26} label={t('common.back')} phLabel="profile_back_home" onPress={() => router.navigate('/')} />
-          ) : null
-        }
         right={<NavIconButton icon="settings" label={t('settings.title')} phLabel="profile_settings" onPress={() => router.push('/settings')} />}
       />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: tabBarSpace + space[5] }]}>
@@ -249,16 +254,17 @@ export default function ProfileScreen() {
           <Button size="sm" variant="secondary" label={t('profileTab.edit')} phLabel="profile_edit" onPress={() => router.push('/profile-edit')} />
         </View>
 
-        <AdSlot slot="profile_top" />
-
         {/* 「코치가 기억하는 것」 바로가기는 뺐다(10/25 결정) — 기억은 코치가 계속 쓰지만 배우에게 화면으로 보여 주지 않는다. */}
-        <View style={styles.month}>
+        <View style={styles.month} testID="profile-month">
           <MonthCell label={t('profileTab.monthLabel')} count={counts?.total ?? null} />
           <MonthCell label={t('profileTab.kindCoaching')} count={counts?.coaching ?? null} />
           <MonthCell label={t('profileTab.kindReading')} count={counts?.reading ?? null} />
           <MonthCell label={t('profileTab.kindChallenge')} count={counts?.challenge ?? null} />
         </View>
 
+        <AdSlot slot="profile_top" />
+
+        {/* 연습 기록 → 참여작·저장 영상(SOMA-1123). 메시지 칸은 그 아래에 둔다(SOMA-1039). */}
         <UnderlineTabs
           tabs={[
             { key: 'practice', label: t('profileTab.tabPractice') },
@@ -327,6 +333,27 @@ export default function ProfileScreen() {
             }))}
           />
         )}
+
+        {/* 1:1 메시지(SOMA-1039) — 줄 하나. 연습 기록·참여작 다음, 친구 초대 앞(SOMA-1123 순서). */}
+        <SettingsCard
+          icon="message-circle"
+          title={t('profileTab.messages')}
+          onPress={() => router.push('/messages')}
+          right={
+            <View style={styles.messagesRight}>
+              {unreadBadge(unreadMessages) ? <Badge label={unreadBadge(unreadMessages)!} /> : null}
+              <Feather name="chevron-right" size={18} color={palette.iconFaint} />
+            </View>
+          }
+        />
+
+        {/* 친구 초대(SOMA-865). 서버가 기능을 닫아 두었으면 그리지 않는다. */}
+        <InviteCard />
+
+        {/* 맨 아래 설정 — 머리 톱니와 같은 곳으로 간다(SOMA-1123 순서의 끝). */}
+        <View testID="profile-settings-row">
+          <Button variant="secondary" size="md" label={t('settings.title')} phLabel="profile_settings_row" onPress={() => router.push('/settings')} />
+        </View>
       </ScrollView>
       {dialog}
     </SafeAreaView>
@@ -502,6 +529,7 @@ const styles = StyleSheet.create({
   chip: { paddingVertical: space[1], paddingHorizontal: space[2], borderRadius: radius.full, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.bg },
   chipText: { ...type.micro, color: palette.textSub },
 
+  messagesRight: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   month: { flexDirection: 'row' },
   monthCell: { flex: 1, alignItems: 'center', gap: space[1] },
   monthLabel: { ...type.caption, color: palette.textSub },

@@ -3,7 +3,16 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { DEFAULT_APP_CONFIG } from '../lib/app-config.ts';
-import { saidEnough, spokenCoverage } from '../lib/reading/line-coverage.ts';
+import { saidEnough, spokenCoverage, stableAdvanceDelay } from '../lib/reading/line-coverage.ts';
+
+test('기준을 넘긴 글만 stableAdvanceMs 뒤 넘김을 건다 — 리딩과 촬영 프롬프터가 같은 규칙을 쓴다', () => {
+  assert.equal(stableAdvanceDelay('가나다라마바사아자차', '가나다라마바사아자'), DEFAULT_APP_CONFIG.reading.stableAdvanceMs);
+  assert.equal(stableAdvanceDelay('가나다라마바사아자차', '가나다라마바사아'), null);
+  const play = readFileSync(new URL('../app/reading/play.tsx', import.meta.url), 'utf8');
+  assert.match(play, /const ms = stableAdvanceDelay\(turnText, saidRef\.current\);/);
+  const voice = readFileSync(new URL('../hooks/use-prompt-voice.ts', import.meta.url), 'utf8');
+  assert.match(voice, /const ms = stableAdvanceDelay\(line, now\);/);
+});
 
 test('SOMA-804: 글자 수는 띄어쓰기·문장부호·괄호 안 지시·낱자모를 빼고 센다', () => {
   assert.equal(DEFAULT_APP_CONFIG.reading.advanceCoverage, 0.9);

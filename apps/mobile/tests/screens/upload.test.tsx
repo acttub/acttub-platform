@@ -237,6 +237,19 @@ describe('영상을 고르기 전', () => {
 });
 
 describe('첫 코칭(코칭 탭 「처음」에서 옴, SOMA-984)', () => {
+  test('영상 없이 말로를 고르면 권리 체크 없이 말로 코칭 화면으로 가고, 영상 없이 나갔다고 세지 않는다(SOMA-1237)', async () => {
+    mockParams = { first: '1' };
+    const view = await render(<UploadScreen />);
+    expect(screen.getByRole('checkbox')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('radio', { name: /영상 없이 말로/ }));
+    expect(screen.queryByRole('checkbox')).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/talk'));
+    await view.unmount();
+    expect(logged('practice_upload_exit')).toEqual([]);
+  });
+
   test('목적을 묻지 않고 영상 고르기부터 열고, 단계 표시가 없다', async () => {
     mockParams = { first: '1' };
     await render(<UploadScreen />);
@@ -636,6 +649,8 @@ describe('다음 테이크', () => {
     expect(screen.getByText('다음 테이크 찍기')).toBeOnTheScreen();
     expect(useVideoPlayer).not.toHaveBeenCalledWith('file:///stale.mp4', expect.any(Function));
     await toSourceStep();
+    // 다음 테이크는 영상으로 잇는 일이라 영상 없이 말로는 두지 않는다(SOMA-1237).
+    expect(screen.queryByRole('radio', { name: /영상 없이 말로/ })).not.toBeOnTheScreen();
   });
 
   test('진행 중 회차는 이어 가는 묶음 안에서만 찾는다', async () => {

@@ -52,6 +52,9 @@ jest.mock('@/lib/api', () => ({
   },
 }));
 jest.mock('@/lib/library/library-runner', () => ({ localCopyFor: jest.fn() }));
+// 코칭 끝 전면 광고(coaching_done_full) — 띄울지 고르기는 full-screen-ad.test.tsx 가 본다.
+const mockShowFullScreenAd = jest.fn(async (_slot: string) => 'skipped');
+jest.mock('@/lib/full-screen-ad', () => ({ useFullScreenAd: () => mockShowFullScreenAd }));
 jest.mock('@/lib/notifications', () => ({
   hideForegroundPush: () => () => undefined,
   onPushReceived: () => () => undefined,
@@ -638,9 +641,12 @@ describe('닫힌 대화', () => {
     expect(labels.slice(-3)).toEqual(['대화 이어 가기', '다음 테이크 찍기', '코칭 마치기']);
     expect(screen.queryByLabelText('보내기')).not.toBeOnTheScreen();
 
+    expect(mockShowFullScreenAd).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByRole('button', { name: '코칭 마치기' }));
     await act(async () => jest.advanceTimersByTime(0));
     expect(mockRouter.replace.mock.calls).toEqual([[{ pathname: '/coaching-done', params: { practiceId: 'p1', startedAt: '' } }]]);
+    // 오늘 코칭 끝으로 넘어갈 때 전면 광고를 한 번 부른다.
+    expect(mockShowFullScreenAd.mock.calls).toEqual([['coaching_done_full']]);
   });
 
   test('닫힌 대화로 다시 들어오면 노트를 읽어 정리 화면으로 넘어간다', async () => {

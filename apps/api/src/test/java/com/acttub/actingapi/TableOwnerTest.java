@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,8 +26,8 @@ import org.junit.jupiter.api.Test;
  * <p>표는 문서에만 있고 이 테스트가 그 문서를 읽는다. 지금 어긋난 곳은 두 목록에 나뉘어 있다(ADR-040).
  *
  * <ul>
- *   <li>쓰기 예외 목록({@code table-owner-write-exceptions.txt}): 주인이 아닌 기능이 그 테이블에 <b>쓰는</b> 곳. 0 이 될 때까지
- *       줄기만 한다({@link #WRITE_EXCEPTION_CEILING}).</li>
+ *   <li>쓰기 예외 목록({@code table-owner-write-exceptions.txt}): 주인이 아닌 기능이 그 테이블에 <b>쓰는</b> 곳. 비었고 줄을 더하지
+ *       않는다({@link #WRITE_EXCEPTION_CEILING}).</li>
  *   <li>읽기 전용 목록({@code table-owner-read-only.txt}): 주인이 아닌 기능이 그 테이블을 <b>읽기만</b> 하는 곳. 줄을 더하지
  *       않는다. 0 으로 줄일 대상은 아니다.</li>
  * </ul>
@@ -57,7 +58,6 @@ class TableOwnerTest {
 
     private static final Path READ_ONLY = Path.of("src/test/resources/table-owner-read-only.txt");
 
-    private static final Path JAVA_ROOT = Path.of("src/main/java/com/acttub/actingapi");
 
     private static final Path RESOURCES = Path.of("src/main/resources");
 
@@ -67,12 +67,16 @@ class TableOwnerTest {
      *
      * <p>늘려야 할 것 같으면 먼저 주인의 {@code app} 층에 Port 를 두거나 주인을 다시 정한다.
      */
-    private static final int EXCEPTION_CEILING = 197;
+    private static final int EXCEPTION_CEILING = 175;
 
-    /** 쓰기 예외 목록의 줄 수. 0 이 될 때까지 줄기만 한다. 줄을 빼거나 읽기 전용 목록으로 옮겼으면 이 수도 같이 내린다. */
-    private static final int WRITE_EXCEPTION_CEILING = 1;
+    /** 쓰기 예외 목록의 줄 수. 0 이 됐다. 늘리지 않는다 — 남의 테이블에 쓰는 문장은 주인의 app 층 Port 로 옮긴다. */
+    private static final int WRITE_EXCEPTION_CEILING = 0;
 
-    private static final Pattern OWNER_ROW = Pattern.compile("^\\| `((?:feature|platform)/[a-z]+)` \\| (.+) \\|$");
+    /** 주인은 {@code <모듈>/<기능>}·{@code platform/<조각>}이거나, 실행 모듈의 최상위 패키지 하나({@code operation})다. */
+    private static final Pattern OWNER_ROW = Pattern.compile("^\\| `([a-z]+(?:/[a-z]+)?)` \\| (.+) \\|$");
+
+    /** 조각이 패키지 하나인 실행 모듈의 최상위 패키지(PackageCycleTest 의 PROGRAM_PACKAGES). */
+    private static final Set<String> PROGRAM_PACKAGES = Set.of("openapi", "operation");
 
     private static final Pattern BACKTICKED = Pattern.compile("`([a-z_0-9]+)`");
 
@@ -99,7 +103,7 @@ class TableOwnerTest {
                 .as("docs/ARCHITECTURE.md 「테이블 주인」의 테이블 = DB 의 테이블(baseline-schema-fingerprint.txt)")
                 .isEqualTo(tables());
         for (String owner : new TreeSet<>(owners.values())) {
-            assertThat(JAVA_ROOT.resolve(owner)).as("주인 %s 패키지가 있다", owner).isDirectory();
+            assertThat(MainSources.hasPackage(owner)).as("주인 %s 패키지가 있다", owner).isTrue();
         }
     }
 
@@ -242,19 +246,19 @@ class TableOwnerTest {
         assertThat(references).as("표를 하나도 못 찾았다 — 읽는 법이 코드와 어긋났다").isNotEmpty();
         // JPQL UPDATE 의 대상 엔티티. 쓰는 문장이라 쓰기로 센다. 표 이름을 변수로 붙이는 SQL("UPDATE " + table)을 쓰던 마지막
         // 자리였고(SOMA-1172 에서 JPQL 로 옮겼다), 그 꼴을 쓰기로 세는 길(DYNAMIC_WRITE)은 새로 생길 때를 위해 둔다.
-        assertThat(references.get("platform/operation/ExternalOperationOwnership.java").all())
+        assertThat(references.get("operation/ExternalOperationOwnership.java").all())
                 .contains("external_operations", "ai_jobs");
-        assertThat(references.get("platform/operation/ExternalOperationOwnership.java").written())
+        assertThat(references.get("operation/ExternalOperationOwnership.java").written())
                 .contains("external_operations", "ai_jobs");
         // FROM a, b
-        assertThat(references.get("feature/memory/adapter/db/PostgresActorMemoryStore.java").all()).contains("users");
+        assertThat(references.get("coaching/memory/adapter/db/PostgresActorMemoryStore.java").all()).contains("users");
         // JPQL 의 엔티티 이름과 Schema Entity 의 @Table. Schema Entity 는 쓰는 길을 열므로 쓰기로 센다.
-        assertThat(references.get("feature/auth/adapter/db/UserJpaRepository.java").all())
+        assertThat(references.get("account/auth/adapter/db/UserJpaRepository.java").all())
                 .contains("users", "user_identities");
-        assertThat(references.get("feature/auth/schema/UserEntity.java").all()).containsExactly("users");
-        assertThat(references.get("feature/auth/schema/UserEntity.java").written()).containsExactly("users");
+        assertThat(references.get("account/auth/schema/UserEntity.java").all()).containsExactly("users");
+        assertThat(references.get("account/auth/schema/UserEntity.java").written()).containsExactly("users");
         // JPQL 로 쓰는 문장과 읽기만 하는 파일
-        assertThat(references.get("feature/auth/adapter/db/PostgresAccountDeactivation.java").written()).containsExactly("users");
+        assertThat(references.get("account/auth/adapter/db/PostgresAccountDeactivation.java").written()).containsExactly("users");
         assertThat(references.get("resources/admin/ops-core.sql").written()).as("운영 지표는 읽기만 한다").isEmpty();
         // resources 의 SQL 파일
         assertThat(references.get("resources/admin/ops-core.sql").all()).contains("users", "summaries");
@@ -271,17 +275,15 @@ class TableOwnerTest {
     /** 파일 → 그 파일이 건드리는 테이블. 파일은 {@code src/main/java/com/acttub/actingapi} 또는 {@code src/main} 아래 경로다. */
     private static Map<String, Touched> references() throws IOException {
         Set<String> tables = tables();
-        Map<Path, String> code = new TreeMap<>();
-        try (Stream<Path> files = Files.walk(JAVA_ROOT)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
-                code.put(file, Files.readString(file, StandardCharsets.UTF_8));
-            }
+        Map<String, String> code = new TreeMap<>();
+        for (Map.Entry<String, Path> file : MainSources.appFiles().entrySet()) {
+            code.put(file.getKey(), Files.readString(file.getValue(), StandardCharsets.UTF_8));
         }
         Map<String, String> entities = new TreeMap<>();
         code.forEach((file, text) -> {
             Matcher table = TABLE_ANNOTATION.matcher(text);
             if (text.contains("@Entity") && table.find()) {
-                entities.put(file.getFileName().toString().replace(".java", ""), table.group(1));
+                entities.put(Path.of(file).getFileName().toString().replace(".java", ""), table.group(1));
             }
         });
 
@@ -305,7 +307,7 @@ class TableOwnerTest {
                 }
             }
             if (!found.isEmpty()) {
-                references.put(JAVA_ROOT.relativize(file).toString(), new Touched(found, written));
+                references.put(file, new Touched(found, written));
             }
         });
         try (Stream<Path> files = Files.walk(RESOURCES)) {
@@ -341,12 +343,27 @@ class TableOwnerTest {
         return new Violations(all, writes);
     }
 
-    /** {@code feature/admin/adapter/db/X.java} → {@code feature/admin}, {@code resources/admin/ops-core.sql} → {@code feature/admin}. */
+    /**
+     * {@code content/admin/adapter/db/X.java} → {@code content/admin}, {@code resources/admin/ops-core.sql} → {@code content/admin},
+     * {@code operation/PostgresAiJobLedger.java} → {@code operation}.
+     */
     private static String moduleOf(String file) {
         String[] parts = file.split("/");
-        String module = parts[0].equals("resources") ? "feature/" + parts[1] : parts[0] + "/" + parts[1];
-        assertThat(JAVA_ROOT.resolve(module)).as("%s 의 기능 %s 패키지가 있다", file, module).isDirectory();
+        String module = parts[0].equals("resources") ? featurePackage(parts[1])
+                : PROGRAM_PACKAGES.contains(parts[0]) ? parts[0]
+                : parts[0] + "/" + parts[1];
+        assertThat(MainSources.hasPackage(module)).as("%s 의 기능 %s 패키지가 있다", file, module).isTrue();
         return module;
+    }
+
+    /** resources 아래 폴더 이름(기능 이름) → 그 기능의 패키지({@code <모듈>/<기능>}). 못 찾으면 위 단언이 실패하는 이름을 낸다. */
+    private static String featurePackage(String feature) {
+        return MainSources.appFiles().keySet().stream()
+                .map(path -> path.split("/"))
+                .filter(parts -> parts.length > 2 && parts[1].equals(feature) && !Set.of("platform", "integration").contains(parts[0]))
+                .map(parts -> parts[0] + "/" + parts[1])
+                .findFirst()
+                .orElse("(기능 없음)/" + feature);
     }
 
     /** SQL 이 표를 고르는 자리에 나오는 테이블. 엔티티 이름(JPQL)은 그 엔티티의 테이블로 바꾼다. */

@@ -14,7 +14,6 @@ const { GUEST_TRANSFERRED_MESSAGE, errorMessage, toApiError } = await import(
   "../src/lib/api/v2/errors.ts"
 );
 const { requestTransferCode } = await import("../src/lib/api/v2/guest-transfer.ts");
-const { postIdempotent } = await import("../src/lib/api/v2/idempotency.ts");
 const { clearTokens, setTokens } = await import("../src/lib/auth/token-store.ts");
 
 const FALLBACK = "코드를 받지 못했어요. 다시 시도해 주세요.";
@@ -129,41 +128,6 @@ test("공용 클라이언트의 요청이 연결에서 끊기면 '~해요' 문�
   }
 });
 
-test("멱등 요청이 기한을 넘기면 화면은 부르는 자리의 문구를 본다 — '멱등…초과했습니다'가 닿지 않는다", async () => {
-  startGuest();
-  // 답하지 않는 서버. 기한이 끊을 때까지 끝나지 않는다.
-  globalThis.fetch = async (_url, options) =>
-    new Promise((_resolve, reject) => {
-      options.signal.addEventListener(
-        "abort",
-        () => reject(options.signal.reason),
-        { once: true },
-      );
-    });
-
-  const failure = await caught(
-    postIdempotent("/v2/example", { scene: "hanging" }, { deadlineMs: 20 }),
-  );
-
-  assert.equal(failure.name, "TimeoutError");
-  const shown = errorMessage(failure, FALLBACK);
-  assert.equal(shown, FALLBACK);
-  assertScreenCopy(shown);
-});
-
-test("취소된 요청이 걸러지지 않고 여기까지 와도 브라우저의 영어 문장을 그리지 않는다", async () => {
-  startGuest();
-  const controller = new AbortController();
-  controller.abort();
-
-  const failure = await caught(
-    postIdempotent("/v2/example", {}, { signal: controller.signal }),
-  );
-
-  assert.equal(failure.name, "AbortError");
-  assert.equal(errorMessage(failure, FALLBACK), FALLBACK);
-});
-
 // --- 서버의 코드 원문 ---
 //
 // 서버의 detail 은 사람이 읽는 말이 아니라 코드다(apps/api 의 ApiException). 문구를 따로 정해 둔
@@ -251,6 +215,18 @@ test("서버가 일부러 한국어 안내 문장으로 주는 detail(426 강제
 
   assert.equal(failure.status, 426);
   assert.equal(errorMessage(failure, FALLBACK), notice);
+});
+
+test("점검 Worker 의 503 maintenance 는 점검 문구다", async () => {
+  startGuest();
+  globalThis.fetch = async () =>
+    jsonResponse({ detail: "maintenance", message: "서버를 손보고 있어요.", until: null }, 503);
+
+  const failure = await caught(apiFetch("/v2/practices"));
+
+  assert.equal(failure.status, 503);
+  assert.equal(errorMessage(failure, FALLBACK), "지금은 점검 중이에요. 잠시 뒤 다시 시도해 주세요.");
+  assert.equal(errorMessage(toApiError(503, { detail: "internal_server_error" }), FALLBACK), FALLBACK);
 });
 
 test("서버 오류가 아닌 것은 한글 문구면 그대로, 아니면 부르는 자리의 문구다", () => {

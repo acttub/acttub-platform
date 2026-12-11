@@ -13,8 +13,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -26,13 +26,11 @@ import org.junit.jupiter.api.Test;
  */
 class NativeSqlInventoryTest {
 
-    /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */
-    private static final Path JAVA_ROOT = Path.of("src/main/java/com/acttub/actingapi");
 
     private static final Path INVENTORY = Path.of("src/test/resources/native-sql-files.txt");
 
     /** 까닭 없이 남은 자리의 합. 영역을 옮겨 줄었으면 이 수도 같이 내린다. 늘리지 않는다. */
-    private static final int PENDING_CEILING = 33;
+    private static final int PENDING_CEILING = 0;
 
     private static final Pattern NATIVE = Pattern.compile("createNativeQuery\\(|nativeQuery\\s*=\\s*true");
 
@@ -90,12 +88,10 @@ class NativeSqlInventoryTest {
 
     private static Map<String, Integer> sitesInCode() throws IOException {
         Map<String, Integer> found = new TreeMap<>();
-        try (Stream<Path> files = Files.walk(JAVA_ROOT)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
-                int sites = sites(Files.readString(file, StandardCharsets.UTF_8));
-                if (sites > 0) {
-                    found.put(JAVA_ROOT.relativize(file).toString(), sites);
-                }
+        for (Map.Entry<String, Path> file : MainSources.appFiles().entrySet()) {
+            int sites = sites(Files.readString(file.getValue(), StandardCharsets.UTF_8));
+            if (sites > 0) {
+                found.put(file.getKey(), sites);
             }
         }
         return found;

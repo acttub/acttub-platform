@@ -4,7 +4,9 @@ import { AppState, Text } from 'react-native';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { setAnalyticsUserId } from '@/lib/analytics';
+import { logEvent, setAnalyticsUserId } from '@/lib/analytics';
+import { consentGate } from '@/lib/consent-gate';
+import type { LoginProvider } from '@/lib/login-flow';
 import { flushPracticeFeedback } from '@/lib/exit-review';
 import { lastProviderStore } from '@/lib/last-provider';
 import { flushLibraryUploads } from '@/lib/library/library-runner';
@@ -28,6 +30,7 @@ jest.mock('@/lib/api', () => ({
   api: {
     consentEntry: jest.fn(),
     me: jest.fn(),
+    authProviders: jest.fn(),
     login: jest.fn(),
     signup: jest.fn(),
     consentDocuments: jest.fn(),
@@ -44,6 +47,7 @@ jest.mock('@/lib/token-store', () => {
     consent: new Set(),
     profile: new Set(),
     update: new Set(),
+    maintenance: new Set(),
     deactivated: new Set(),
     user: new Set(),
   };
@@ -76,6 +80,7 @@ jest.mock('@/lib/token-store', () => {
     onConsentRequired: subscribe(listeners.consent),
     onProfileRequired: subscribe(listeners.profile),
     onUpdateRequired: subscribe(listeners.update),
+    onMaintenance: subscribe(listeners.maintenance),
     onAccountDeactivated: subscribe(listeners.deactivated),
     onStoredUserChanged: subscribe(listeners.user),
   };
@@ -94,7 +99,7 @@ jest.mock('@/lib/provider-sdk', () => ({
   disconnectProviders: jest.fn(async () => undefined),
 }));
 jest.mock('@/lib/signup-attribution-runtime', () => ({ identifySignupAttributionAccount: jest.fn() }));
-jest.mock('@/lib/analytics', () => ({ setAnalyticsUserId: jest.fn(async () => undefined) }));
+jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn(), setAnalyticsUserId: jest.fn(async () => undefined) }));
 jest.mock('@/lib/profile', () => ({
   saveUserName: jest.fn(async () => undefined),
   setProviderNameHint: jest.fn(),
@@ -118,6 +123,7 @@ const apiMock = api as unknown as Record<string, jest.Mock>;
 
 const USER = { id: 'user-1', email: 'a@b.c', status: 'active' as const };
 const allowedEntry = { entry_status: 'allowed', documents: [], pending: [] };
+const decisionRequired = { entry_status: 'decision_required', documents: [], pending: [] };
 const completeMe = {
   id: 'member-1',
   account_type: 'member',
@@ -134,9 +140,11 @@ function Probe() {
       <Text>{`status:${auth.status}`}</Text>
       <Text>{`user:${auth.user?.id ?? '-'}`}</Text>
       <Text>{`consent:${auth.consentEntry.status}`}</Text>
+      <Text>{`blocked:${auth.consentBlocked}`}</Text>
       <Text>{`profile:${auth.profile.status}:${auth.profile.me?.id ?? '-'}`}</Text>
       <Text>{`signup:${auth.signup ? `${auth.signup.provider}/${auth.signup.documents.map(d => d.id).join(',')}` : '-'}`}</Text>
       <Text>{`update:${auth.updateRequired}`}</Text>
+      <Text>{`maintenance:${auth.maintenance ? JSON.stringify(auth.maintenance) : '-'}`}</Text>
       <Text>{`notice:${auth.loginNotice ? JSON.stringify(auth.loginNotice) : '-'}`}</Text>
     </>
   );
@@ -160,6 +168,7 @@ beforeEach(() => {
   apiMock.consentEntry.mockResolvedValue(allowedEntry);
   apiMock.me.mockResolvedValue(completeMe);
   appStateHandler = null;
+  consentGate.open();
   jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, handler: (next: string) => void) => {
     appStateHandler = handler;
     return { remove: () => { appStateHandler = null; } };
@@ -216,6 +225,33 @@ test('동의 판정·프로필 읽기가 실패하면 오류 상태로 남는다
   seen('profile:error:-');
 });
 
+test('점검이 풀릴 때까지 안내를 들고 있다가, 풀리면 점검 동안 못 읽은 동의·프로필을 다시 읽는다', async () => {
+  Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+  const down = new ApiError(503, '불안정', 'maintenance');
+  apiMock.consentEntry.mockRejectedValue(down);
+  apiMock.me.mockRejectedValue(down);
+  await show();
+  const notice = { message: '옮기는 중', until: '2026-12-02T03:00+09:00' };
+  await act(async () => { for (const fn of listeners.maintenance) fn(notice); });
+  seen(`maintenance:${JSON.stringify(notice)}`);
+  seen('consent:error');
+
+  // 아직 점검이면 그대로 두고 다시 읽지 않는다.
+  apiMock.authProviders.mockRejectedValueOnce(down);
+  await act(async () => { await auth.recheckMaintenance(); });
+  seen(`maintenance:${JSON.stringify(notice)}`);
+  expect(apiMock.consentEntry).toHaveBeenCalledTimes(1);
+
+  apiMock.authProviders.mockResolvedValueOnce({ providers: [] });
+  apiMock.consentEntry.mockResolvedValue(allowedEntry);
+  apiMock.me.mockResolvedValue(completeMe);
+  await act(async () => { await auth.recheckMaintenance(); });
+  await flush();
+  seen('maintenance:-');
+  seen('consent:allowed');
+  seen('profile:complete:member-1');
+});
+
 test('이미 있는 계정으로 로그인하면 토큰을 저장하고 로그인 상태가 된다', async () => {
   (providerAdapter as jest.Mock).mockReturnValue({
     signIn: async () => ({ provider: 'google', idToken: 'id-token', displayName: '구글이름' }),
@@ -248,6 +284,7 @@ test('토큰 저장이 다른 로그인에 밀리면 로그인 상태로 바꾸�
 
   seen('status:signedOut');
   expect(lastProviderStore.remember).not.toHaveBeenCalled();
+  expect(logEvent).toHaveBeenCalledWith('login_result', { provider: 'kakao', result: 'superseded', new_identity: false });
 });
 
 test('제공자 로그인을 취소하면 서버에 보내지 않는다', async () => {
@@ -306,6 +343,8 @@ describe('처음 온 신원의 가입', () => {
     await startSignup();
     seen('signup:apple/terms,mkt');
     seen('status:signedOut');
+    expect(logEvent).toHaveBeenCalledTimes(1);
+    expect(logEvent).toHaveBeenCalledWith('login_result', { provider: 'apple', result: 'success', new_identity: true });
     expect(apiMock.login).toHaveBeenCalledWith({ provider: 'apple', id_token: 'id', authorization_code: 'code' });
 
     apiMock.signup.mockResolvedValue({ access_token: 'a2', refresh_token: 'r2', user: USER });
@@ -316,6 +355,8 @@ describe('처음 온 신원의 가입', () => {
     await flush();
 
     expect(created).toBe(true);
+    expect(logEvent).toHaveBeenCalledTimes(2);
+    expect(logEvent).toHaveBeenLastCalledWith('signup_complete', { provider: 'apple' });
     expect(apiMock.signup).toHaveBeenCalledWith('signup-token', [
       { document_id: 'terms', action: 'granted' },
       { document_id: 'mkt', action: 'declined' },
@@ -344,6 +385,7 @@ describe('처음 온 신원의 가입', () => {
 
     expect(created).toBe(false);
     expect(apiMock.signup).not.toHaveBeenCalled();
+    expect(logEvent).toHaveBeenLastCalledWith('signup_failed', { provider: 'apple', error_code: 'invalid_signup_token' });
     expect(setProviderNameHint).toHaveBeenLastCalledWith(null);
     seen('signup:-');
     seen('notice:-');
@@ -383,6 +425,25 @@ describe('처음 온 신원의 가입', () => {
 
     await expect(act(() => auth.submitSignup(new Map([['terms', 'granted']])))).rejects.toThrow('server down');
     seen('signup:apple/terms,mkt');
+  });
+
+  test.each([
+    [401, 'invalid_signup_token'],
+    [409, 'account_exists_with_different_provider'],
+    [409, 'consent_document_outdated'],
+    [404, 'consent_document_not_found'],
+    [422, 'consent_decisions_incomplete'],
+    [0, 'network_error'],
+  ])('가입 실패 %s/%s는 코드만 한 번 기록하고 완료를 기록하지 않는다', async (status: number, code: string) => {
+    await startSignup();
+    apiMock.signup.mockRejectedValue(new ApiError(status, 'private response with token', code));
+    await act(async () => {
+      await auth.submitSignup(new Map([['terms', 'granted']])).catch(() => undefined);
+    });
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider: 'apple', result: 'success', new_identity: true }],
+      ['signup_failed', { provider: 'apple', error_code: code }],
+    ]);
   });
 
   test('동의 화면에서 나가면 가입 정보를 버리고 받은 안내를 남긴다', async () => {
@@ -646,6 +707,166 @@ describe('서버 응답이 보내는 알림', () => {
     expect(syncNotificationsOnForeground).toHaveBeenCalledTimes(1);
     expect(syncNotificationsOnForeground).toHaveBeenCalledWith(true);
   });
+
+  test('요청이 동의 때문에 막히면 그 자리에서 게이트를 닫고, 동의해 allowed 가 되면 연다', async () => {
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    let closedAtOnce = false;
+    await act(async () => {
+      for (const fn of listeners.consent) fn([]);
+      // 막힌 요청이 같은 틱에 기다릴 수 있어야 한다(lib/api-request).
+      closedAtOnce = consentGate.isClosed();
+    });
+    expect(closedAtOnce).toBe(true);
+    await flush();
+    seen('consent:decision_required');
+    seen('blocked:true');
+
+    apiMock.consentEntry.mockResolvedValue(allowedEntry);
+    await act(async () => { await auth.refreshConsentEntry(); });
+    seen('consent:allowed');
+    seen('blocked:false');
+    expect(consentGate.isClosed()).toBe(false);
+  });
+
+  test('이미 「동의 필요」로 알아 다시 읽지 않는 403 도 게이트를 닫고 막혔다고 알린다', async () => {
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    await act(async () => { await auth.refreshConsentEntry(); });
+    expect(consentGate.isClosed()).toBe(false);
+    seen('blocked:false');
+    apiMock.consentEntry.mockClear();
+
+    await act(async () => { for (const fn of listeners.consent) fn([]); });
+    await flush();
+    expect(apiMock.consentEntry).not.toHaveBeenCalled();
+    expect(consentGate.isClosed()).toBe(true);
+    seen('blocked:true');
+  });
+
+  test('세션이 끊기면 막힘을 풀고 게이트를 연다', async () => {
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    await act(async () => { for (const fn of listeners.consent) fn([]); });
+    await flush();
+    seen('blocked:true');
+    await act(async () => { for (const fn of listeners.cleared) fn(); });
+    seen('blocked:false');
+    expect(consentGate.isClosed()).toBe(false);
+  });
+});
+
+describe('배경에서 돌아올 때 동의 현황', () => {
+  const comeBack = () => act(async () => { appStateHandler?.('background'); appStateHandler?.('active'); });
+
+  test('「동의 필요」로 판정돼도 게이트를 닫지 않는다 — 묻는 동안 서버는 요청을 통과시킨다', async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    await show();
+    seen('consent:decision_required');
+    expect(consentGate.isClosed()).toBe(false);
+  });
+
+  test('다시 읽는 동안 「확인 중」으로 바뀌지 않고, 새 버전을 묻기 시작했으면 그때 바뀐다', async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    await show();
+    let resolveRead!: (value: unknown) => void;
+    apiMock.consentEntry.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
+
+    await comeBack();
+    expect(apiMock.consentEntry).toHaveBeenCalledTimes(2);
+    seen('consent:allowed');
+
+    await act(async () => { resolveRead(decisionRequired); });
+    await flush();
+    seen('consent:decision_required');
+    expect(consentGate.isClosed()).toBe(false);
+  });
+
+  test('판정이 그대로면 게이트를 지난 뒤의 일을 다시 하지 않는다', async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    await show();
+    await comeBack();
+    await flush();
+    expect(apiMock.consentEntry).toHaveBeenCalledTimes(2);
+    seen('consent:allowed');
+    expect(flushRecordingUploads).toHaveBeenCalledTimes(1);
+    expect(syncNotificationsAfterGate).toHaveBeenCalledTimes(1);
+  });
+
+  test('다른 곳에서 동의를 마쳤으면 allowed 로 바뀌고 게이트를 연다', async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    await show();
+    await act(async () => { for (const fn of listeners.consent) fn([]); });
+    await flush();
+    expect(consentGate.isClosed()).toBe(true);
+
+    apiMock.consentEntry.mockResolvedValue(allowedEntry);
+    await comeBack();
+    await flush();
+    seen('consent:allowed');
+    seen('blocked:false');
+    expect(consentGate.isClosed()).toBe(false);
+  });
+
+  // 재동의 팝업은 entry 가 바뀌면 고른 체크를 지운다. 팝업을 보다 잠깐 나갔다 와도 체크가 남아야 한다.
+  test('「동의 필요」가 그대로면 판정 값을 바꾸지 않는다', async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    await show();
+    const before = auth.consentEntry;
+    apiMock.consentEntry.mockResolvedValue({ ...decisionRequired });
+    await comeBack();
+    await flush();
+    expect(apiMock.consentEntry).toHaveBeenCalledTimes(2);
+    expect(auth.consentEntry).toBe(before);
+  });
+
+  test('다시 읽기가 실패하면 아무것도 바꾸지 않는다', async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    await show();
+    apiMock.consentEntry.mockRejectedValueOnce(new Error('offline'));
+    await comeBack();
+    await flush();
+    seen('consent:decision_required');
+  });
+
+  test('다시 읽는 사이 요청이 막혔는데 읽기가 실패하면 보이는 길로 다시 읽어 묻는다', async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    await show();
+    let rejectRead!: (error: unknown) => void;
+    apiMock.consentEntry.mockImplementationOnce(() => new Promise((_, reject) => { rejectRead = reject; }));
+    await comeBack();
+    // 읽는 중이라 403 은 다시 읽기를 부르지 않는다(SOMA-1155).
+    await act(async () => { for (const fn of listeners.consent) fn([]); });
+    expect(apiMock.consentEntry).toHaveBeenCalledTimes(2);
+
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    await act(async () => { rejectRead(new Error('offline')); });
+    await flush();
+    expect(apiMock.consentEntry).toHaveBeenCalledTimes(3);
+    seen('consent:decision_required');
+    seen('blocked:true');
+  });
+
+  test('알림 센터를 내렸다 올린 것(inactive → active)으로는 다시 읽지 않는다', async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    await show();
+    await act(async () => { appStateHandler?.('inactive'); appStateHandler?.('active'); });
+    expect(apiMock.consentEntry).toHaveBeenCalledTimes(1);
+  });
+
+  test('로그아웃 상태이거나 판정을 읽는 중이면 다시 읽지 않는다', async () => {
+    await show();
+    await comeBack();
+    expect(apiMock.consentEntry).not.toHaveBeenCalled();
+
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    apiMock.consentEntry.mockImplementation(() => new Promise(() => undefined));
+    await act(async () => { for (const fn of listeners.user) fn(USER); });
+    seen('consent:checking');
+    await comeBack();
+    expect(apiMock.consentEntry).toHaveBeenCalledTimes(1);
+  });
 });
 
 test('화면이 내려간 뒤 끝난 토큰 읽기는 상태를 바꾸지 않는다', async () => {
@@ -667,4 +888,67 @@ test('화면이 내려간 뒤 끝난 토큰 읽기는 상태를 바꾸지 않는
 test('AuthProvider 밖에서 useAuth를 부르면 알려 준다', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   await expect(render(<Probe />)).rejects.toThrow('useAuth must be used within AuthProvider');
+});
+
+describe('로그인 결과 계측', () => {
+  test.each(['google', 'apple', 'kakao', 'naver'] as const)('%s 성공은 신원·토큰 없이 한 번 기록한다', async (provider: LoginProvider) => {
+    (providerAdapter as jest.Mock).mockReturnValue({
+      signIn: async () => ({
+        provider,
+        idToken: 'private-token',
+        displayName: 'private-name',
+        authorizationCode: 'private-code',
+        codeVerifier: 'private-verifier',
+        redirectUri: 'https://example.com/callback',
+      }),
+    });
+    apiMock.login.mockResolvedValue({ result: 'signed_in', access_token: 'a', refresh_token: 'r', user: USER });
+    await show();
+    await act(() => auth.signInWith(provider));
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider, result: 'success', new_identity: false }],
+    ]);
+  });
+
+  test.each(['google', 'apple', 'kakao', 'naver'] as const)('%s 취소는 실패와 구분한다', async (provider: LoginProvider) => {
+    (providerAdapter as jest.Mock).mockReturnValue({ signIn: async () => null });
+    await show();
+    await act(() => auth.signInWith(provider));
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider, result: 'cancel' }],
+    ]);
+    expect(apiMock.login).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [new ApiError(409, 'private email', 'account_exists_with_different_provider'), 'account_exists_with_different_provider'],
+    [new ApiError(401, 'private token', 'invalid_provider_token'), 'invalid_provider_token'],
+    [new ApiError(500, 'private body'), 'http_500'],
+    [new ApiError(0, 'private url', 'network_error'), 'network_error'],
+    [new ApiError(0, 'private timeout', 'timeout'), 'timeout'],
+  ])('서버 로그인 실패는 알려진 코드나 HTTP 상태만 기록한다', async (error: ApiError, code: string) => {
+    (providerAdapter as jest.Mock).mockReturnValue({ signIn: async () => ({ provider: 'google', idToken: 'id' }) });
+    apiMock.login.mockRejectedValue(error);
+    await show();
+    await act(async () => { await auth.signInWith('google').catch(() => undefined); });
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider: 'google', result: 'failure', error_code: code }],
+    ]);
+  });
+
+  test.each([
+    ['NETWORK_ERROR', 'NETWORK_ERROR'],
+    ['private_token_123', 'unknown_error'],
+    ['person@example.com', 'unknown_error'],
+    [undefined, 'unknown_error'],
+  ])('SDK 실패의 미등록 코드·메시지는 보내지 않는다: %s', async (code: string | undefined, expected: string) => {
+    const error = Object.assign(new Error('private message'), { code });
+    (providerAdapter as jest.Mock).mockReturnValue({ signIn: async () => { throw error; } });
+    await show();
+    await expect(act(() => auth.signInWith('google'))).rejects.toThrow(error);
+    expect((logEvent as jest.Mock).mock.calls).toEqual([
+      ['login_result', { provider: 'google', result: 'failure', error_code: expected }],
+    ]);
+    expect(apiMock.login).not.toHaveBeenCalled();
+  });
 });

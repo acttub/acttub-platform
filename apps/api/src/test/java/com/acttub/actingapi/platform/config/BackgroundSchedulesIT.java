@@ -23,8 +23,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 /**
  * 테스트 공통 설정({@code src/test/resources/application.properties})이 끄는 배경 작업을 모두 켜고, 실제 컨텍스트에서 저마다 한 번
  * 돌아 실패 없이 끝나는지 본다. 다른 테스트는 이 작업들을 끄고 워커를 직접 부르므로 스케줄러가 서고 도는 것은 여기서 본다.
+ * 운영 기본값이 꺼짐인 Langfuse 기록 지우기도 켜서 함께 본다(테스트에는 Langfuse 설정이 없어 아무것도 지우지 않는다).
  *
- * <p>운영 기본값은 모두 켜짐이다({@code matchIfMissing = true}). 처음 지연은 0으로, 크론은 매초로 줄인다. 저장소가 있어야 분석 워커가
+ * <p>나머지의 운영 기본값은 켜짐이다({@code matchIfMissing = true}). 처음 지연은 0으로, 크론은 매초로 줄인다. 저장소가 있어야 분석 워커가
  * 서므로 저장소는 가짜를 둔다. 스케줄러는 실패를 잡아 보고만 하므로, 보고가 하나도 없는지까지 본다.
  */
 @SpringBootTest(properties = {
@@ -38,6 +39,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     "EXIT_SURVEY_SYNC_ENABLED=true",
     "SCRIPT_UPLOAD_SWEEP_ENABLED=true",
     "COMMUNITY_IMAGE_SWEEP_ENABLED=true",
+    "PUSH_RECEIPT_CHECK_ENABLED=true",
+    "LANGFUSE_RETENTION_ENABLED=true",
     "SCRIPT_SPLIT_INITIAL_DELAY_MS=0",
     "CHALLENGE_REPORT_INITIAL_DELAY_MS=0",
     "ACCOUNT_CLEANUP_INITIAL_DELAY_MS=0",
@@ -48,7 +51,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     "AD_SERVES_CLEANUP_CRON=* * * * * *",
     "CHALLENGE_VIEW_DIGEST_CRON=* * * * * *",
     "SCRIPT_UPLOAD_SWEEP_CRON=* * * * * *",
-    "COMMUNITY_IMAGE_SWEEP_CRON=* * * * * *"
+    "COMMUNITY_IMAGE_SWEEP_CRON=* * * * * *",
+    "PUSH_RECEIPT_CHECK_CRON=* * * * * *",
+    "LANGFUSE_RETENTION_CRON=* * * * * *"
 })
 @Import(RecordingFailureReporter.Fixture.class)
 class BackgroundSchedulesIT {
@@ -67,7 +72,9 @@ class BackgroundSchedulesIT {
             "EntryViewDigestScheduler.run",
             "ExitSurveySyncScheduler.run",
             "ScriptUploadSweepScheduler.run",
-            "CommunityImageSweepScheduler.run");
+            "CommunityImageSweepScheduler.run",
+            "PushReceiptScheduler.run",
+            "LangfuseRetentionScheduler.run");
 
     @MockitoBean
     ObjectStorage storage;

@@ -1,0 +1,4 @@
+# docs/deploy/DEPLOY-HOME.md §7 스위치 표에 두지 않는 @Scheduled 클래스. ScheduledSwitchDocTest 가 대조한다.
+# 줄 모양은 <클래스> 만료 <YYYY-MM-DD> <까닭>이다. 만료일이 지나면 테스트가 실패하니 다시 보고 표에 적거나 날짜를 미룬다.
+AirbridgeLookupScheduler 만료 2027-06-30 스위치가 아니라 AIRBRIDGE_API_TOKEN 을 비워 끈다. 표 아래 문단이 따로 적는다.
+ExternalOperationMetrics 만료 2027-06-30 외부 작업 장부의 상태 수만 읽어 지표로 낸다. 바깥에 영향을 주거나 데이터를 바꾸지 않는다.

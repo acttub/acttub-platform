@@ -61,5 +61,5 @@ export function relativeDay(iso: string, now: number): string {
   const days = Math.round((startOfDay(now) - startOfDay(at)) / 86_400_000);
   if (days <= 0) return t('reading.today');
   if (days === 1) return t('reading.yesterday');
-  return new Date(at).toLocaleDateString(dateLocale(), { month: 'long', day: 'numeric' });
+  return new Date(at).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' });
 }

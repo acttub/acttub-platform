@@ -119,13 +119,6 @@ class FlywayBaselineTest {
                             + "WHERE n.nspname='public' AND con.contype='c'"))
                     .isEqualTo(expectedChecks);
 
-            // uq_practice_reports_source_handoff — 리포트 멱등 INSERT 의
-            // ON CONFLICT 대상이다 (db/store.py:complete_practice_report_operation).
-            assertThat(scalar(connection,
-                    "SELECT count(*) FROM pg_constraint "
-                            + "WHERE conname='uq_practice_reports_source_handoff'"))
-                    .isEqualTo(1L);
-
             // 한글 값. values_callable 때문에 DB 값이 한글이다 (apps/api/CONTRACT.md §5-3-1).
             // enum 이던 시절에는 타입 라벨이었고, 지금은 CHECK 안의 리터럴이다 (SOMA-462).
             try (Statement st = connection.createStatement();

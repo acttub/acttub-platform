@@ -10,8 +10,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.feature.auth.schema.UserEntity;
-import com.acttub.actingapi.feature.push.schema.PushTokenEntity;
+import com.acttub.actingapi.account.auth.schema.UserEntity;
+import com.acttub.actingapi.notification.push.schema.PushTokenEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Query;

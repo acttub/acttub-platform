@@ -7,7 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.feature.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import tools.jackson.databind.JsonNode;

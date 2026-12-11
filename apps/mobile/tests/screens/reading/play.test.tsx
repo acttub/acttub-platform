@@ -7,6 +7,7 @@ import { hasMicPermission, micPermissionGranted } from '@/hooks/use-reading-mic'
 import { detectSttPolicy } from '@/hooks/use-reading-stt';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { DEFAULT_APP_CONFIG, parseAppConfig, setAppConfig } from '@/lib/app-config';
 import { ApiError } from '@/lib/api-request';
 import { currentNetworkType } from '@/lib/reading/network';
 import { deleteDeviceFile } from '@/lib/account-files';
@@ -42,6 +43,8 @@ jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useNavigation: ()
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn(), useNavigation: () => ({ dispatch: jest.fn() }) }));
 jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseGraduated: jest.fn(async () => undefined), currentFirstUseOwner: () => null }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
+let mockAccountType: 'member' | 'guest' = 'member';
+jest.mock('@/lib/auth', () => ({ useAuth: () => ({ profile: { me: { account_type: mockAccountType } } }) }));
 // 지문 멈춤(SOMA-937)은 기본 0초로 두고 기존 흐름을 본다. 멈춤 자체는 아래 SOMA-937 테스트가 시간을 정해 본다.
 const mockBeatMs = { value: 0 };
 jest.mock('@/lib/reading/direction-beat', () => ({
@@ -50,7 +53,14 @@ jest.mock('@/lib/reading/direction-beat', () => ({
 }));
 jest.mock('@/lib/api', () => ({ api: { getCloudVoiceStatus: jest.fn(), listReadingScripts: jest.fn() } }));
 const mockAskRating = jest.fn(async () => undefined);
-jest.mock('@/hooks/use-app-rating', () => ({ useAppRating: () => ({ after: mockAskRating, element: null }) }));
+jest.mock('@/hooks/use-app-rating', () => ({
+  useAppRating: () => ({ after: mockAskRating, element: null }),
+}));
+const mockSendReadingRating = jest.fn(async (..._args: unknown[]) => 'sent' as const);
+jest.mock('@/lib/reading-rating', () => ({
+  readingRatings: { send: (...args: unknown[]) => mockSendReadingRating(...args) },
+  flushReadingRatings: jest.fn(async () => undefined),
+}));
 
 type Listener = { onEvent: (event: VadEvent) => void; onInterim?: (text: string) => void };
 const mockMic = { start: jest.fn(), stop: jest.fn() };
@@ -195,6 +205,8 @@ beforeEach(async () => {
   jest.mocked(pendingRecordingUploads).mockResolvedValue(0);
 });
 
+afterEach(() => setAppConfig(DEFAULT_APP_CONFIG));
+
 /** 준비가 끝나면 「리딩 시작 전」에 멈춘다 — [시작]을 눌러 첫 줄을 연다(SOMA-772). */
 async function begin() {
   await fireEvent.press(await screen.findByText('시작'));
@@ -239,7 +251,7 @@ test('현재 대본이나 회차가 없으면 내 대본으로 돌아가는 길�
   await render(<ReadingPlay />);
 
   await fireEvent.press(screen.getByText('내 대본으로'));
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
 });
 
 test('회차 구간의 줄이 대본에 없으면 실행하지 않는다', async () => {
@@ -279,7 +291,7 @@ test('상대 대사를 읽고 내 대사에서 기다렸다가 말이 끝나면 
     ['l2', 1, 'file:///turn.m4a', 'audio/mp4'],
     ['l5', 1, 'file:///turn.m4a', 'audio/mp4'],
   ]);
-  expect(mockAskRating).toHaveBeenCalledWith({ kind: 'reading' });
+  await waitFor(() => expect(mockAskRating).toHaveBeenCalledWith({ kind: 'reading' }));
 
   await pressWhenReady('홈으로 가기');
   expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(tabs)');
@@ -370,6 +382,8 @@ test('말 끝에 글이 모자랐어도 늦게 온 마지막 결과가 기준을
 });
 
 test('말 끝에 글이 모자란 채로 다시 말하기 시작하면 늦은 넘김을 버리고 다음 말 끝을 기다린다(SOMA-804)', async () => {
+  // 늦은 넘김만 본다 — 글이 다 찬 채 멈추면 넘기는 보조 넘김(stable_advance_ms)은 끈다.
+  setAppConfig(parseAppConfig({ reading: { stable_advance_ms: 0 } }));
   jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
   mockMic.stop.mockResolvedValue(null);
   await startPlay();
@@ -397,6 +411,111 @@ test('말 끝에 글이 모자란 채로 인식기가 끝나면 침묵을 한 �
   await waitFor(() => expect(mockMic.start).toHaveBeenCalled());
   // 마이크로 넘어간 뒤 아무 소리도 없다 — 그래도 넘어간다
   await waitFor(() => expect(mockStt.finish).toHaveBeenCalledTimes(1), { timeout: 4000 });
+});
+
+/**
+ * 말 끝 없이 글이 다 찬 채 멈추면 넘기는 보조 넘김(11/27, stable_advance_ms 기본 1800ms). 받아쓰기 차례를 연 뒤
+ * 가짜 타이머로 시간을 민다. 넘기기 시작하면 stt.finish 가 곧바로 불리므로 그것으로 넘김을 본다.
+ */
+async function openSttTurn() {
+  jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
+  mockMic.stop.mockResolvedValue(null);
+  await startPlay();
+  await waitFor(() => expect(recognizer).not.toBeNull());
+  const listener = recognizer!;
+  recognizer = null; // 다음 내 차례의 인식기를 새로 받는다
+  return listener;
+}
+
+async function withFakeTimers(body: () => Promise<void>) {
+  jest.useFakeTimers();
+  try {
+    await body();
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
+const tick = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+
+test('글이 90% 넘게 찬 뒤 말 끝 없이 1.8초 동안 새 글이 없으면 넘긴다(11/27)', async () => {
+  const listener = await openSttTurn();
+  await withFakeTimers(async () => {
+    await act(async () => listener.onInterim!(SAID_WHOLE_LINE));
+    await tick(1799);
+    expect(mockStt.finish).not.toHaveBeenCalled();
+    await tick(1);
+    expect(mockStt.finish).toHaveBeenCalledTimes(1);
+  });
+  await waitFor(() => expect(screen.getByText('괜찮아.')).toBeOnTheScreen());
+});
+
+test('글이 90%에 못 미치면 새 글이 없어도 말 끝 없이 넘기지 않는다(11/27)', async () => {
+  const listener = await openSttTurn();
+  await withFakeTimers(async () => {
+    await act(async () => listener.onInterim!('오늘'));
+    await tick(5000);
+  });
+  expect(mockStt.finish).not.toHaveBeenCalled();
+  expect(screen.getByText(ME)).toBeOnTheScreen();
+});
+
+test('1.8초 안에 새 중간 결과가 오면 그때부터 다시 잰다(11/27)', async () => {
+  const listener = await openSttTurn();
+  await withFakeTimers(async () => {
+    await act(async () => listener.onInterim!(SAID_WHOLE_LINE));
+    await tick(1000);
+    await act(async () => listener.onInterim!(`${SAID_WHOLE_LINE}가`));
+    await tick(1000);
+    expect(mockStt.finish).not.toHaveBeenCalled();
+    await tick(800);
+    expect(mockStt.finish).toHaveBeenCalledTimes(1);
+  });
+});
+
+test('글이 찬 뒤 말 시작(speech_start)이 오면 처음부터 다시 재고, 새 글이 계속 오는 동안은 넘기지 않는다(11/27)', async () => {
+  const listener = await openSttTurn();
+  await withFakeTimers(async () => {
+    await act(async () => listener.onInterim!(SAID_WHOLE_LINE));
+    await tick(1500);
+    // 잡음이 「말 시작」으로 잡혀도 말 끝이 안 오는 차례 — 끊지 않고 처음부터 다시 잰다.
+    await act(async () => listener.onEvent('speech_start'));
+    await tick(1500);
+    expect(mockStt.finish).not.toHaveBeenCalled();
+    // 정말 다시 말하는 중이면 새 글이 와서 계속 밀린다.
+    await act(async () => listener.onInterim!(`${SAID_WHOLE_LINE}가`));
+    await tick(1500);
+    await act(async () => listener.onInterim!(`${SAID_WHOLE_LINE}가 나`));
+    await tick(1500);
+    expect(mockStt.finish).not.toHaveBeenCalled();
+    await tick(300);
+    expect(mockStt.finish).toHaveBeenCalledTimes(1);
+  });
+});
+
+test('stable_advance_ms 가 0 이면 글이 다 차도 말 끝 없이 넘기지 않는다(11/27)', async () => {
+  setAppConfig(parseAppConfig({ reading: { stable_advance_ms: 0 } }));
+  const listener = await openSttTurn();
+  await withFakeTimers(async () => {
+    await act(async () => listener.onInterim!(SAID_WHOLE_LINE));
+    await tick(10_000);
+  });
+  expect(mockStt.finish).not.toHaveBeenCalled();
+  expect(screen.getByText(ME)).toBeOnTheScreen();
+});
+
+test('말 끝으로 이미 넘겼으면 보조 넘김 타이머가 두 번 넘기지 않는다(11/27)', async () => {
+  const listener = await openSttTurn();
+  await withFakeTimers(async () => {
+    await act(async () => listener.onInterim!(SAID_WHOLE_LINE));
+    await act(async () => listener.onEvent('speech_end'));
+    expect(mockStt.finish).toHaveBeenCalledTimes(1);
+    // 닫는 동안 늦게 온 중간 결과도 다시 걸지 않는다
+    await act(async () => listener.onInterim!(`${SAID_WHOLE_LINE}가`));
+    await tick(3000);
+    expect(mockStt.finish).toHaveBeenCalledTimes(1);
+  });
+  await waitFor(() => expect(screen.getByText('괜찮아.')).toBeOnTheScreen());
 });
 test('녹음을 남기지 못하는 인식기면 녹음기로 받는다', async () => {
   jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
@@ -954,7 +1073,7 @@ test('목소리를 내려받는 중에 뒤로 가면(안드로이드 뒤로 키)
   const preventRemove = jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock;
   const back = preventRemove.mock.calls.filter(([on]) => on).at(-1)[1];
   await act(async () => back({ data: { action: { type: 'GO_BACK' } } }));
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
   os.restore();
 });
 
@@ -1176,6 +1295,33 @@ test('버튼으로 넘기는 옛 회차에는 자동 넘김 안내가 없고 말
   expect(await screen.findByText('서연')).toBeOnTheScreen();
 });
 
+test('[다음]으로만 넘기기 회차(manual·녹음)는 받아쓰기·녹음을 하되 말 끝·보조 넘김·늦은 넘김으로 넘어가지 않고 [다음]으로만 넘긴다(SOMA-1053)', async () => {
+  jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
+  mockMic.stop.mockResolvedValue(null);
+  await AsyncStorage.removeItem('acttub.reading.autoAdvanceTipHidden');
+  await startPlay({ advance: 'manual', record: true }, undefined, { begin: false });
+  await waitFor(() => expect(recognizer).not.toBeNull());
+  expect(mockStt.start).toHaveBeenCalledWith(expect.anything(), { persist: true, locale: 'ko-KR' });
+  const listener = recognizer!;
+  await withFakeTimers(async () => {
+    // 늦은 넘김의 조건(말 끝에 글이 모자람 → 뒤에 찬 글)과 보조 넘김의 조건(글이 찬 채 조용함)을 모두 만든다.
+    await act(async () => listener.onInterim!('오늘'));
+    await act(async () => listener.onEvent('speech_end'));
+    await act(async () => listener.onInterim!(SAID_WHOLE_LINE));
+    await tick(10_000);
+    await act(async () => listener.onEvent('speech_end'));
+    await tick(10_000);
+  });
+  expect(mockStt.finish).not.toHaveBeenCalled();
+  expect(screen.getByText(ME)).toBeOnTheScreen();
+  expect(screen.queryByText('괜찮아.')).toBeNull();
+
+  mockStt.finish.mockResolvedValueOnce('오늘 왔구나');
+  await fireEvent.press(screen.getByText('다음'));
+  expect(await screen.findByText('서연')).toBeOnTheScreen();
+  await waitFor(() => expect(enqueueLineRecording).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'l2', transcript: '오늘 왔구나' })));
+});
+
 test('대사 보기 줄이 펼쳐진 동안 말이 끝나면 넘김을 미뤘다가, 줄을 접고 침묵이 이어지면 넘긴다', async () => {
   await startPlay();
   await screen.findByText('듣는 중');
@@ -1283,6 +1429,27 @@ test('줄이 막 바뀐 직후 [다음]을 한 번 더 눌러도 새로 시작�
   expect(screen.getByText('서연')).toBeOnTheScreen();
 });
 
+test('내 차례 [다음]은 받아쓰기를 마무리하는 동안 「넘기는 중」으로 보이고 다시 누름을 받지 않는다(11/27 검토)', async () => {
+  jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
+  mockMic.stop.mockResolvedValue(null);
+  let resolveFinish: (text: string) => void = () => undefined;
+  mockStt.finish.mockImplementationOnce(() => new Promise<string>((resolve) => (resolveFinish = resolve)));
+  await startPlay();
+  await waitFor(() => expect(recognizer).not.toBeNull());
+
+  await fireEvent.press(screen.getByText('다음'));
+  expect(await screen.findByText('넘기는 중…')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '다음' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: '다음' }));
+  expect(mockStt.finish).toHaveBeenCalledTimes(1);
+
+  await act(async () => resolveFinish('오늘 왔구나'));
+  expect(await screen.findByText('서연')).toBeOnTheScreen();
+  expect(screen.queryByText('넘기는 중…')).toBeNull();
+  // 받아쓴 글과 녹음은 원래 줄로 남는다
+  await waitFor(() => expect(enqueueLineRecording).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'l2', transcript: '오늘 왔구나' })));
+});
+
 test('너무 커서 못 보낸 녹음은 위쪽에 잠깐 알린다', async () => {
   jest.mocked(enqueueLineRecording).mockResolvedValue({ kind: 'rejected', reason: 'too_large' });
   await startPlay();
@@ -1383,7 +1550,7 @@ test('인식된 말이 없어도 끝까지 가면 완료로 보내고 별점을 
   expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
   expect(screen.queryByText('연습으로 세지 않았어요')).not.toBeOnTheScreen();
   await waitFor(() => expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ complete: true })));
-  expect(mockAskRating).toHaveBeenCalledWith({ kind: 'reading' });
+  await waitFor(() => expect(mockAskRating).toHaveBeenCalledWith({ kind: 'reading' }));
 });
 
 test('음성 인식을 못 쓰는 기기는 인식된 말 없이 끝까지 가도 완료로 보내고 별점을 묻는다(SOMA-773 예외)', async () => {
@@ -1395,7 +1562,7 @@ test('음성 인식을 못 쓰는 기기는 인식된 말 없이 끝까지 가�
   expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
   expect(screen.queryByText('연습으로 세지 않았어요')).not.toBeOnTheScreen();
   await waitFor(() => expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ complete: true })));
-  expect(mockAskRating).toHaveBeenCalledWith({ kind: 'reading' });
+  await waitFor(() => expect(mockAskRating).toHaveBeenCalledWith({ kind: 'reading' }));
 });
 
 test('이어하기 전에 서버가 받은 인식이 있으면 이번에 말이 없어도 완료다', async () => {
@@ -1410,7 +1577,7 @@ test('이어하기 전에 서버가 받은 인식이 있으면 이번에 말이 
   await speechEnds(() => recognizer);
   expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
   await waitFor(() => expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ complete: true })));
-  expect(mockAskRating).toHaveBeenCalledWith({ kind: 'reading' });
+  await waitFor(() => expect(mockAskRating).toHaveBeenCalledWith({ kind: 'reading' }));
 });
 
 test('진행 저장이 끝난 회차라고 거절되면 실행을 닫고 상세로 안내한다', async () => {
@@ -1508,6 +1675,45 @@ test('완료 화면이 뜬 직후에는 다시 연습·완료를 받지 않고, 
   expect(server.startSession).not.toHaveBeenCalled();
   expect(mockRouter.dismissTo).not.toHaveBeenCalledWith('/(tabs)');
   await waitFor(() => expect(screen.getByRole('button', { name: '다시 읽기' })).toBeEnabled(), { timeout: 2000 });
+});
+
+test('완료 화면에 상대역 구하기·물어보기 줄이 있고, 누르면 미리 채운 글쓰기를 연다(SOMA-1054)', async () => {
+  await startPlay({ start_line_id: 'l5', end_line_id: 'l5' });
+  await screen.findByText('듣는 중');
+  await speechEnds();
+
+  expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
+  expect(logEvent).toHaveBeenCalledWith('community_prompt_shown', { from: 'reading_done' });
+  await fireEvent.press(screen.getByRole('button', { name: '이 장면 같이 할 상대역 구하기' }));
+  expect(logEvent).toHaveBeenCalledWith('community_prompt_tap', { from: 'reading_done', kind: 'partner' });
+  expect(mockRouter.push).toHaveBeenLastCalledWith({
+    pathname: '/community-new',
+    params: expect.objectContaining({ category: 'free', from: 'reading_done', kind: 'partner', title: expect.stringMatching(/^\[상대역 구함\] /) }),
+  });
+  const partner = jest.mocked(mockRouter.push).mock.calls.at(-1)?.[0] as { params: { body: string } };
+  expect(partner.params.body).toMatch(/^같이 리딩할 상대역을 구해요\.\n작품: .+\n제 배역: .+\n원하는 방법·시간: $/);
+
+  await fireEvent.press(screen.getByRole('button', { name: '다른 배우한테 물어보기' }));
+  expect(mockRouter.push).toHaveBeenLastCalledWith({
+    pathname: '/community-new',
+    params: expect.objectContaining({ category: 'question', from: 'reading_done', kind: 'question', title: expect.stringMatching(/ 질문$/) }),
+  });
+});
+
+test('게스트는 완료 화면에 게시판으로 이어 주는 줄이 없다(SOMA-1054)', async () => {
+  mockAccountType = 'guest';
+  try {
+    await startPlay({ start_line_id: 'l5', end_line_id: 'l5' });
+    await screen.findByText('듣는 중');
+    await speechEnds();
+
+    expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
+    expect(screen.queryByText('이 장면 같이 할 상대역 구하기')).not.toBeOnTheScreen();
+    expect(screen.queryByText('다른 배우한테 물어보기')).not.toBeOnTheScreen();
+    expect(logEvent).not.toHaveBeenCalledWith('community_prompt_shown', expect.anything());
+  } finally {
+    mockAccountType = 'member';
+  }
 });
 
 test('올리는 중인 녹음이 있으면 완료 화면에 수를 보인다', async () => {
@@ -2173,7 +2379,7 @@ test('독백 결과의 다른 대본으로·홈으로 가기는 이미 있는 �
 
   await waitFor(() => expect(screen.getByRole('button', { name: '홈으로 가기' })).toBeEnabled(), { timeout: 2000 });
   await fireEvent.press(screen.getByText('다른 대본으로'));
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
   await fireEvent.press(screen.getByText('홈으로 가기'));
   expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(tabs)');
   expect(mockRouter.replace).not.toHaveBeenCalledWith('/(tabs)');
@@ -2187,6 +2393,17 @@ test('독백 끝내기는 받아쓴 글을 녹음 전사로 올린다(#853)', as
   expect(jest.mocked(enqueueLineRecording).mock.calls[0][0]).toEqual(
     expect.objectContaining({ transcript: '그래서 더 말하기 싫었어 네가 그걸 아니까' }),
   );
+});
+
+test('SOMA-1235: 독백 끝내기 — 한 문장도 못 받아쓰면 제목이 「목소리가 잘 안 들렸어요」다', async () => {
+  await startMonologue();
+  mockStt.finish.mockResolvedValueOnce('');
+
+  await fireEvent.press(screen.getByText('끝내기'));
+
+  expect(await screen.findByText('목소리가 잘 안 들렸어요')).toBeOnTheScreen();
+  expect(screen.queryByText('끝까지 읽었어요')).not.toBeOnTheScreen();
+  expect(screen.getByText('4문장 중 4문장을 빠뜨렸어요.\n빠진 문장부터 다시 해 볼까요?')).toBeOnTheScreen();
 });
 
 test('SOMA-597: 끝내기 — 끝난 뒤 문장별로 맞춰 빠뜨린 문장만 표시하고, 여기부터 다시는 그 문장부터 새 회차를 연다', async () => {
@@ -2351,7 +2568,7 @@ test('완료 화면은 액티 · 대사 줄 수 줄 아래에 홈으로 가기�
   expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
   await waitFor(() => expect(screen.getByRole('button', { name: '홈으로 가기' })).toBeEnabled(), { timeout: 2000 });
   await fireEvent.press(screen.getByText('다른 대본으로'));
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
   await fireEvent.press(screen.getByText('홈으로 가기'));
   expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(tabs)');
 });

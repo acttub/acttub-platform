@@ -52,6 +52,28 @@ hotfix도 예외가 아닙니다. 긴급 수정을 커밋 하나로 남기고 �
 `main`을 `dev`에 역병합할 때도 squash·rebase를 쓰지 않습니다. 동일한 변경을 다른
 SHA로 복제하면 이후 revert와 충돌 판단이 어려워집니다.
 
+## 주간 릴리스 주기
+
+2026-12-02에 팀(최우영·황인성·류지성)이 정한 주기입니다. 결정 배경과 비용 분담은 팀 위키
+`decisions/team-workflow-weekly-wednesday`에 있습니다.
+
+| 요일 | 하는 일 |
+| --- | --- |
+| 목~화 | 온라인으로 각자 자기 티켓을 작업하고, 다른 사람의 티켓을 검토합니다. 리뷰는 화요일까지 끝냅니다. |
+| 수 | 대면 회의. 꼭 필요한 소통 사항만 논의하고, 티켓을 가볍게 리뷰해 `main`에 머지하고 출시합니다. 다음 스프린트 목표와 티켓을 정합니다. |
+
+- `main` 머지([일반 릴리스](#일반-릴리스))는 수요일에만 합니다. 서버와 앱 모두 수요일에 릴리스합니다.
+- 예외는 급한 [Hotfix](#hotfix)뿐입니다. 요일과 관계없이 필요한 시점에 바로 반영하며, 주로 황인성이 맡습니다.
+- 다른 사람의 PR은 모두가 검토합니다.
+
+| 사람 | 맡는 일 |
+| --- | --- |
+| 최우영 | 사용자 문의·리뷰·사용 행동을 분석해 필요한 작업을 티켓으로 올립니다. 유입 채널, BM·기획·기능 정리, 장애·문의·챌린지 관리를 맡습니다. |
+| 황인성 | 백엔드·인프라 관리, 기능 개발, ops 관리, hotfix를 맡습니다. |
+| 류지성 | 앱·웹 개발과 디자인을 맡습니다. |
+
+최우영이 올린 티켓을 황인성·류지성이 확인해 작업합니다. 목표는 2027-01-01까지 손익분기(BEP) 달성입니다.
+
 ## 일반 릴리스
 
 일반적인 선택입니다. `dev`의 모든 변경을 함께 출시할 수 있을 때 별도
@@ -172,6 +194,10 @@ flowchart LR
 - 작업 및 hotfix 브랜치 이름과 PR 제목에는 `SOMA-123` 형식의 이슈 키를 넣습니다.
   PR 제목은 `SOMA-123 <한국어 요약>`입니다.
 - 여러 이슈를 묶는 릴리스 브랜치는 Jira 단일 키 규칙의 예외입니다.
+- 이 키로 Jira 상태가 옮겨집니다([`jira-status.yml`](../.github/workflows/jira-status.yml)). 브랜치를 올리면 브랜치 이름의 키가
+  진행 중으로, PR을 열면 제목의 키가 검토 중으로, 머지하면 완료로 갑니다. 이미 앞선 상태인 이슈는 뒤로 돌리지 않습니다.
+- `main`으로 가는 PR이 열리거나 머지되면 [`main-pr-slack.yml`](../.github/workflows/main-pr-slack.yml)이 Slack #운영-배포에 알립니다.
+  `dev`에 머지된 PR은 [`dev-merge-digest.yml`](../.github/workflows/dev-merge-digest.yml)이 다음 날 09:00 KST에 #개발-소식으로 모아 보냅니다.
 - Squash merge 커밋의 제목은 PR 제목을 그대로 씁니다(`SOMA-123 <한국어 요약> (#번호)`). 루트 `CLAUDE.md` 「커밋」의
   형식과 "이슈 키를 넣지 않는다"는 브랜치 안의 커밋에 적용합니다.
 - 릴리스 PR 제목은 `release: YYYY-MM-DD <요약>`으로 쓰고, 본문은 릴리스 템플릿
@@ -197,5 +223,15 @@ flowchart LR
 
 ## 보호 규칙
 
+- `dev`·`main`: ruleset `Require pull requests and checks (dev, main)` 하나가 삭제와 force push를 막고, PR과
+  CI 필수 검사를 요구합니다. 잡 이름을 바꿀 때는 `.github/workflows/ci.yml` 머리 주석을 따릅니다.
+- `dev`: ruleset `Require SonarCloud Code Analysis (dev)`가 SonarQube Cloud 품질 게이트 검사 `SonarCloud Code Analysis`도
+  요구합니다. `main`(릴리스·hotfix)은 요구하지 않습니다. 저장소 관리자는 Sonar 장애 때 PR 화면에서 이 규칙을 우회해 머지할 수 있습니다.
+- Sonar가 잘못 막으면 이슈를 SonarQube Cloud 화면에서 Accept나 False positive로 넘깁니다. 그 권한(Administer Issues)은 Sonar 조직
+  `acttub` 멤버에게만 있습니다(지금은 황인성). 커버리지·중복 조건은 넘길 수 없어 테스트를 더하거나 중복을 없앱니다.
+- `main`: ruleset `Require merge commits for main (release)`이 merge 방식을 merge commit 하나로 좁힙니다. 두
+  ruleset이 같은 브랜치에 걸리면 GitHub은 둘 다 허용하는 방식만 남깁니다.
+- 백엔드·인프라(`apps/api/`·`apps/pron/`·`deploy/`·`.github/`·`docs/deploy/`)를 건드린 PR 은 [`.github/CODEOWNERS`](../.github/CODEOWNERS)가
+  황인성에게 리뷰를 자동 요청합니다. 요청일 뿐 머지 조건이 아니라 「코드 주인 승인 필수」는 켜지 않습니다.
 - `main` 대상 PR: 운영 영향과 롤백 계획을 리뷰한 뒤 merge
 - 운영 태그: 이동하거나 재사용하지 않음

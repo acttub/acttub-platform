@@ -136,6 +136,129 @@ test('붙잡힌 요청은 취소 신호로 끝낼 수 있다', async () => {
   assert.deepEqual(sent, []);
 });
 
+const consentRequired = () => jsonResponse({ detail: 'consent_required', pending_consents: [{ type: 'terms' }] }, 403);
+
+/**
+ * 403 consent_required 를 받는 클라이언트. 알림을 받으면 lib/auth.tsx 처럼 그 자리에서 게이트를 닫는다(closeOnConsentRequired).
+ * blocked 번째까지의 보호 요청은 403 이고 그 뒤는 통과한다.
+ */
+function createBlockedClient(gate, { blocked = 1, closeOnConsentRequired = true, epoch = () => 0, stream = false } = {}) {
+  const sent = [];
+  const alerts = [];
+  let protectedCalls = 0;
+  const respond = (url, init) => {
+    const path = new URL(String(url)).pathname;
+    sent.push({ line: `${init?.method ?? 'GET'} ${path}`, requestId: new Headers(init?.headers).get('X-Request-Id') });
+    if (isOutsideConsentGate(init?.method ?? 'GET', path)) return jsonResponse({ ok: true });
+    protectedCalls += 1;
+    return protectedCalls <= blocked ? consentRequired() : jsonResponse({ ok: protectedCalls });
+  };
+  const client = createApiRequestClient({
+    baseUrl: 'https://api.test',
+    fetchImpl: async (url, init) => respond(url, init),
+    streamFetchImpl: stream ? async (url, init) => respond(url, init) : undefined,
+    waitForCredentialReady: async () => {},
+    waitForConsentGate: gate.waitFor,
+    getAccessToken: () => 'access',
+    getRefreshToken: () => 'refresh',
+    getAuthSessionEpoch: epoch,
+    setTokens: async () => 'refreshed',
+    clearTokens: async () => true,
+    emitConsentRequired: (pending) => {
+      alerts.push(pending);
+      if (closeOnConsentRequired) gate.close();
+    },
+    emitProfileRequired: () => {},
+    emitAccountDeactivated: () => {},
+    emitUpdateRequired: () => {},
+  });
+  return { client, sent, alerts };
+}
+
+test('다른 화면의 요청이 동의 때문에 막히면 동의 뒤 같은 요청을 한 번 다시 보낸다', async () => {
+  const gate = createConsentGate();
+  const { client, sent, alerts } = createBlockedClient(gate);
+  let settled = false;
+  const pending = client.request('/v2/practices').finally(() => {
+    settled = true;
+  });
+  await flush();
+
+  assert.equal(alerts.length, 1);
+  assert.equal(settled, false);
+  assert.deepEqual(sent.map((s) => s.line), ['GET /v2/practices']);
+
+  gate.open();
+  assert.deepEqual(await pending, { ok: 2 });
+  assert.deepEqual(sent.map((s) => s.line), ['GET /v2/practices', 'GET /v2/practices']);
+});
+
+test('동의 뒤 다시 보낸 요청도 막히면 더 보내지 않고 던진다', async () => {
+  const gate = createConsentGate();
+  const { client, sent, alerts } = createBlockedClient(gate, { blocked: 2 });
+  let failure = null;
+  const pending = client.request('/v2/practices').catch((error) => {
+    failure = error;
+  });
+  await flush();
+  gate.open();
+  await flush();
+  // 두 번째 403 에 게이트가 다시 닫혀도 또 기다리지 않는다 — 기다리면 여기서 아직 끝나지 않았다.
+  assert.equal(failure?.code, 'consent_required');
+  assert.equal(failure?.status, 403);
+  assert.equal(sent.length, 2);
+  assert.equal(alerts.length, 2);
+  await pending;
+});
+
+test('막혔는데 게이트가 열려 있으면 기다리지 않고 바로 던진다', async () => {
+  const gate = createConsentGate();
+  const { client, sent, alerts } = createBlockedClient(gate, { closeOnConsentRequired: false });
+  await assert.rejects(client.request('/v2/practices'), (error) => error.code === 'consent_required');
+  assert.equal(sent.length, 1);
+  assert.equal(alerts.length, 1);
+});
+
+test('동의를 기다리는 사이 로그아웃하면 다시 보내지 않는다', async () => {
+  const gate = createConsentGate();
+  let epoch = 0;
+  const { client, sent } = createBlockedClient(gate, { epoch: () => epoch });
+  const pending = client.request('/v2/practices');
+  await flush();
+  epoch += 1;
+  gate.open();
+  await assert.rejects(pending, (error) => error.code === 'session_changed');
+  assert.equal(sent.length, 1);
+});
+
+test('멱등 POST 는 동의 뒤 같은 요청 id 로 다시 간다', async () => {
+  const gate = createConsentGate();
+  const { client, sent } = createBlockedClient(gate);
+  const pending = client.postIdempotent('/v2/practices/feedback', { score: 1 }, { requestId: 'rid-1' });
+  await flush();
+  assert.equal(sent.length, 1);
+  gate.open();
+  assert.deepEqual(await pending, { ok: 2 });
+  assert.deepEqual(
+    sent.map((s) => `${s.line} ${s.requestId}`),
+    ['POST /v2/practices/feedback rid-1', 'POST /v2/practices/feedback rid-1'],
+  );
+});
+
+test('스트림이 동의 때문에 막히면 동의 뒤 같은 요청 id 로 일반 호출을 한 번 보낸다', async () => {
+  const gate = createConsentGate();
+  const { client, sent } = createBlockedClient(gate, { stream: true });
+  const pending = client.postIdempotentStream('/v2/coach/reply/stream', '/v2/coach/reply', { text: '답' }, { requestId: 'rid-1' });
+  await flush();
+  assert.equal(sent.length, 1);
+  gate.open();
+  assert.deepEqual(await pending, { ok: 2 });
+  assert.deepEqual(
+    sent.map((s) => `${s.line} ${s.requestId}`),
+    ['POST /v2/coach/reply/stream rid-1', 'POST /v2/coach/reply rid-1'],
+  );
+});
+
 const entryOf = (entry_status) => ({ entry_status, documents: [], undecided_documents: [] });
 
 test('한꺼번에 막힌 403 들은 동의 판정을 다시 읽게 하지 않는다 — 한 실행에 한 번만 읽는다', async () => {

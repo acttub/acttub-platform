@@ -203,7 +203,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 
 `practice_blockage_submitted`는 도움 갈래를 실제로 고른 사람만 세며, 자동으로 채우는 `그 외` 기본값은 포함하지 않는다. 업로드는 준비 화면의 시작 버튼을 누른 뒤 바로 시작하고, 실패는 같은 진행 자리에서 안내한다.
 
-`error_code`는 회차 응답의 `job.failure_reason`을 웹이 옮긴 값([practice-view.ts](src/features/practice/practice-view.ts)의 `toErrorCode`, 값 목록은 `posthog.ts`의 `AnalysisErrorCode`)을 그대로 싣는다. 지금 화면은 이 값을 전혀 쓰지 않는다.
+`error_code`는 회차 응답의 `job.failure_reason`을 웹이 옮긴 값(값 목록은 `posthog.ts`의 `AnalysisErrorCode`)을 그대로 싣는다. 지금 화면은 이 값을 전혀 쓰지 않는다.
 
 `reason_code`는 HTTP status 숫자 또는 `network`·`aborted` 같은 고정 문자열만. **에러 메시지 원문을 넣지 않는다** — 서버 메시지에 무엇이 실려 올지 보장할 수 없다.
 
@@ -228,7 +228,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 
 `report_type`의 `blocked`는 대화를 시작했지만 노트를 만들 근거가 부족한 경우다.
 판정은
-[ReportEngine](../api/src/main/java/com/acttub/actingapi/feature/report/app/ReportEngine.java)의
+[ReportEngine](../api/modules/coaching/src/main/java/com/acttub/actingapi/coaching/report/app/ReportEngine.java)의
 `buildReportInput`이 모델 입력을 만들지 못할 때(`generateReport`가 `blockedReport`를 낼 때)다.
 
 `practice_dialogue_turn_failed`는 `workspace-app.tsx:send`의 답장 실패 catch에서 발생한다.
@@ -237,7 +237,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 `ended_by`: `coach`(모델이 complete) \| `actor_closing`(배우의 종료 표현).
 
 `actor_closing`은 프론트의 `workspace-app.tsx:isActorClosing`이 추정한다. 응답에 종료 사유가
-없어 백엔드 [ClosingIntent](../api/src/main/java/com/acttub/actingapi/feature/coach/domain/ClosingIntent.java)의
+없어 백엔드 [ClosingIntent](../api/modules/coaching/src/main/java/com/acttub/actingapi/coaching/coach/domain/ClosingIntent.java)의
 `isClosing`과 별도로 판정하므로, 백엔드 규칙이 바뀌면 둘을 대조한다. `ended_by`는 참고값이며,
 `turn_count`·`report_type`은 서버 응답에서 직접 온다.
 

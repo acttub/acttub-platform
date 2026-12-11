@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
+import { resetAdsOffForTest, turnOffAdsFor } from '@/lib/ads-off';
 import { api } from '@/lib/api';
 import { setFirstTimeState } from '@/lib/practice/first-time';
 
@@ -41,7 +42,7 @@ jest.mock('@/lib/ads-native', () => ({
 }));
 let mockBirthDate: string | null = null;
 jest.mock('@/lib/auth', () => ({
-  useAuth: () => ({ profile: { me: mockBirthDate ? { profile: { birth_date: mockBirthDate } } : null } }),
+  useAuth: () => ({ user: { id: 'u1' }, profile: { me: mockBirthDate ? { profile: { birth_date: mockBirthDate } } : null } }),
 }));
 jest.mock('@/lib/api', () => ({
   api: { getAdSlot: jest.fn(), recordAdEvent: jest.fn(() => Promise.resolve()) },
@@ -303,4 +304,17 @@ test('숨은 화면에서는 AdMob 배너를 붙이지 않고 채움 시간도 �
   mockFocused = true;
   await view.rerender(<AdSlot slot="home_top" fillTimeoutMs={30} />);
   expect(await screen.findByTestId('admob-banner')).toBeOnTheScreen();
+});
+
+test('방금 Pro 가 된 계정이면 이미 받은 광고도 바로 접는다 (1.2.0 QA 12/1)', async () => {
+  resetAdsOffForTest();
+  getAdSlot.mockResolvedValue({
+    kind: 'DIRECT', slot: 'archive_top', size: 'LARGE_BANNER', width: 320, height: 100,
+    ad: creative({ image_url: 'https://cdn/a.png', advertiser_name: '한빛연기학원', link_url: 'https://example.com/hanbit' }),
+  });
+  await render(<AdSlot slot="archive_top" />);
+  await screen.findByTestId('ad-image');
+  await act(async () => turnOffAdsFor('u1'));
+  expect(screen.queryByTestId('ad-image')).toBeNull();
+  resetAdsOffForTest();
 });

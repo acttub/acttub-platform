@@ -17,9 +17,6 @@ actor_journals: 2행 → 1행
 actor_memories: 4행 → 4행
   user_id=본인: 2 → 2
   user_id=남: 2 → 2
-actor_memory_entries: 2행 → 2행
-  user_id=본인: 1 → 1
-  user_id=남: 1 → 1
 ad_events: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
@@ -79,9 +76,10 @@ challenges: 3행 → 3행
 coach_conversations: 2행 → 2행
 coach_messages: 2행 → 2행
 coach_notes: 2행 → 2행
-coach_sessions: 2행 → 2행
-coach_turns: 2행 → 2행
-coaching_handoffs: 2행 → 2행
+coaching_rewards: 2행 → 1행
+  user_id=본인: 1 → 0
+  user_id=남: 1 → 1
+  - 'reward-본인'
 community_anonymous_aliases: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
@@ -110,6 +108,14 @@ community_reports: 2행 → 2행
 deleted_practice_videos: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
+direct_conversations: 2행 → 2행
+  recipient_user_id=본인: 1 → 1
+  recipient_user_id=남: 1 → 1
+  starter_user_id=본인: 1 → 1
+  starter_user_id=남: 1 → 1
+direct_messages: 2행 → 2행
+  sender_user_id=본인: 1 → 1
+  sender_user_id=남: 1 → 1
 entry_ai_reports: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
@@ -149,6 +155,18 @@ guest_transfer_codes: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인/이전 코드/살아 있음>
+invite_codes: 2행 → 1행
+  user_id=본인: 1 → 0
+  user_id=남: 1 → 1
+  - <본인>
+invite_redemptions: 2행 → 1행
+  invitee_id=본인: 1 → 0
+  invitee_id=남: 1 → 1
+  inviter_id=본인: 1 → 0
+  inviter_id=남: 1 → 0
+  - <본인>
+  ~ <남>
+      inviter_id: <본인> → NULL
 line_memorization: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -198,22 +216,17 @@ practice_reminder_sends: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인>, 1998-11-19, 'practice'
-practice_reports: 2행 → 2행
-practice_sessions: 2행 → 2행
-  user_id=본인: 1 → 1
-  user_id=남: 1 → 1
-  ~ <본인/옛 연습>
-      status: 'analyzing' → 'failed'
-      updated_at: <DB 시각> → <now>
-practices: 6행 → 6행
-  user_id=본인: 3 → 3
-  user_id=남: 3 → 3
+practices: 8행 → 8행
+  user_id=본인: 4 → 4
+  user_id=남: 4 → 4
   ~ <본인/연습/리딩에서 온 연습>
       reading_session_id: <본인/리딩 회차> → NULL
 push_opens: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인/푸시 연 기록>
+push_tickets: 2행 → 1행
+  - 'ticket-본인'
 push_tokens: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -377,6 +390,7 @@ BEGIN
   update practice_feedback
   update note_ratings
   delete practice_deletion_marks
+  delete coaching_rewards
   update challenges
   delete user_blocks
   delete entry_saves
@@ -392,6 +406,9 @@ BEGIN
   update billing_subscriptions
   delete billing_pro_grants
   update billing_checkouts
+  delete invite_codes
+  delete invite_redemptions
+  update invite_redemptions
   delete user_discovery_answers
   select user_identities for update
   update user_identities
@@ -415,7 +432,6 @@ BEGIN
   delete practice_reminder_sends
   delete push_opens
   delete push_tokens
-  update practice_sessions
   update external_operations
   select users
 COMMIT

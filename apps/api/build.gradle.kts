@@ -15,104 +15,71 @@ plugins {
     id("io.spring.dependency-management") version "1.1.7"
 }
 
-group = "com.acttub"
-version = "0.1.0"
+/*
+ * apps/api 는 모듈(modules 아래)과 이 실행 모듈로 나뉜다(ADR-042). 모듈 목록과 순서는 settings.gradle.kts, 모듈이 쓰는 모듈은
+ * 각 모듈의 build.gradle.kts 에 있다. 이 프로젝트는 메인 클래스, 모든 도메인을 아는 클래스(openapi, operation),
+ * 리소스, 시험을 갖고 jar 하나를 만든다.
+ */
+allprojects {
+    group = "com.acttub"
+    version = "0.1.0"
 
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(25)
+    repositories {
+        mavenCentral()
     }
 }
 
-repositories {
-    mavenCentral()
+subprojects {
+    apply(plugin = "java-library")
+    apply(plugin = "io.spring.dependency-management")
+    // 실행 모듈과 같은 Spring Boot 의존성 표를 쓴다. 실행 모듈은 Spring Boot 플러그인이 이 표를 건다.
+    configure<io.spring.gradle.dependencymanagement.dsl.DependencyManagementExtension> {
+        imports { mavenBom(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES) }
+    }
+    // 실행 jar 의 BOOT-INF/lib 에 이 이름으로 실린다.
+    configure<BasePluginExtension> { archivesName = "acting-api-$name" }
 }
 
-/*
- * openpnp OpenCV 는 모든 플랫폼의 네이티브(약 110MB)를 한 jar 에 싣는다. 운영 서버는 x86_64 리눅스 하나라
- * (.github/workflows/deploy.yml) 그 네이티브만 남긴 jar 를 만들어 쓴다 — 리눅스 .so 는 glibc·libstdc++ 밖에 기대지
- * 않아 이미지에 따로 깔 것이 없다. 로컬 맥에서 실제 얼굴 찾기를 돌려 볼 때만 -PopencvAllPlatforms 로 다 남긴다.
- */
-val opencvBundle = configurations.create("opencvBundle") { isTransitive = false }
-val opencvLinuxJar = tasks.register<Jar>("opencvLinuxJar") {
-    val allPlatforms = findProperty("opencvAllPlatforms") != null
-    // 남길 플랫폼이 바뀌면 다시 만든다(제외 목록만으로는 최신 판정이 바뀌지 않았다).
-    inputs.property("opencvAllPlatforms", allPlatforms)
-    // 이름이 갈려야 맥 실행용 jar 가 운영 jar 로 남지 않는다.
-    archiveFileName.set(if (allPlatforms) "opencv-4.9.0-0-all.jar" else "opencv-4.9.0-0-linux-x86_64.jar")
-    destinationDirectory.set(layout.buildDirectory.dir("opencv"))
-    from({ zipTree(opencvBundle.singleFile) }) {
-        if (!allPlatforms) {
-            exclude("nu/pattern/opencv/osx/**", "nu/pattern/opencv/windows/**",
-                "nu/pattern/opencv/linux/ARM*/**", "nu/pattern/opencv/linux/x86_32/**")
+allprojects {
+    pluginManager.withPlugin("java") {
+        configure<JavaPluginExtension> {
+            toolchain {
+                languageVersion = JavaLanguageVersion.of(25)
+            }
         }
-        exclude("META-INF/MANIFEST.MF")
+        tasks.withType<JavaCompile>().configureEach {
+            options.encoding = "UTF-8"
+            options.compilerArgs.add("-parameters")
+        }
+        dependencies {
+            constraints {
+                // shortcut: swagger-core 2.2.30 이상은 spec/openapi.json 을 바꾼다(nullable 을 anyOf 대신 type null 로 내는 등).
+                // springdoc 3.2.0 이 끌고 오는 2.2.55 를 2.8.6 시절의 2.2.29 로 묶어 스펙을 바이트째 그대로 둔다.
+                // 계약 스냅샷을 검토할 때(SOMA-1015) 이 묶음을 풀고 스펙 diff 를 본다.
+                for (module in listOf("swagger-annotations-jakarta", "swagger-core-jakarta", "swagger-models-jakarta")) {
+                    add("implementation", "io.swagger.core.v3:$module") { version { strictly("2.2.29") } }
+                }
+                // google-genai 1.68.0 이 끌고 오는 guava 33.4.0 에 보안 경보가 있다(GHSA-xxph-c9ww-hj94). 고친 판으로 올린다.
+                add("implementation", "com.google.guava:guava:33.7.2-jre")
+            }
+        }
     }
 }
 
 dependencies {
-    implementation("org.springframework.boot:spring-boot-starter-webmvc")
-    implementation("org.springframework.boot:spring-boot-starter-actuator")
-    implementation("io.micrometer:micrometer-registry-prometheus")
-    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
-    implementation("org.springframework.boot:spring-boot-starter-validation")
-    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
-    implementation("org.springframework.boot:spring-boot-starter-flyway")
-    implementation("org.flywaydb:flyway-database-postgresql")
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
-    // shortcut: swagger-core 2.2.30 이상은 spec/openapi.json 을 바꾼다(nullable 을 anyOf 대신 type null 로 내는 등).
-    // springdoc 3.2.0 이 끌고 오는 2.2.55 를 2.8.6 시절의 2.2.29 로 묶어 스펙을 바이트째 그대로 둔다.
-    // 계약 스냅샷을 검토할 때(SOMA-1015) 이 묶음을 풀고 스펙 diff 를 본다.
-    constraints {
-        for (module in listOf("swagger-annotations-jakarta", "swagger-core-jakarta", "swagger-models-jakarta")) {
-            implementation("io.swagger.core.v3:$module") { version { strictly("2.2.29") } }
-        }
+    // 모듈 전부. 실행 jar 에 모두 실린다.
+    for (module in subprojects) {
+        implementation(project(module.path))
     }
-    implementation("com.nimbusds:nimbus-jose-jwt:10.10")
-    implementation(platform("software.amazon.awssdk:bom:2.31.30"))
-    implementation("software.amazon.awssdk:s3")
-    // runtimeOnly 가 아니라 implementation 이다. 제약명 문자열로 유니크 위반을 가르는 코드가
-    // PSQLException.getServerErrorMessage().getConstraint() 를 컴파일 타임에 참조한다 (apps/api/CONTRACT.md §6 #10).
-    implementation("org.postgresql:postgresql")
-
-    implementation("com.google.genai:google-genai:1.68.0")
-    // google-genai 1.68.0 이 끌고 오는 guava 33.4.0 에 보안 경보가 있다(GHSA-xxph-c9ww-hj94). 고친 판으로 올린다.
-    constraints {
-        implementation("com.google.guava:guava:33.7.2-jre")
-    }
-    implementation("com.networknt:json-schema-validator:3.0.9")
-
-    // 대본 원본 파일의 글자 뽑기(reading.script). 둘 다 Apache-2.0. commons-logging 은 spring-jcl 이 같은 API 를 준다.
-    implementation("org.apache.pdfbox:pdfbox:3.0.8") {
-        exclude(group = "commons-logging", module = "commons-logging")
-    }
-    implementation("kr.dogfoot:hwplib:1.1.11")
-
-    // 오디션 공고 목록 페이지의 표 읽기(app.audition). MIT.
-    implementation("org.jsoup:jsoup:1.23.2")
-
-    // 챌린지 공개 참여작의 얼굴 찾기(challenge.entry 얼굴 모자이크). OpenCV FaceDetectorYN(YuNet) 을 쓴다.
-    // OpenCV 는 Apache-2.0, YuNet 모델은 MIT(resources/models/face/LICENSE-yunet.txt). 위 opencvLinuxJar 를 본다.
-    opencvBundle("org.openpnp:opencv:4.9.0-0")
-    implementation(files(opencvLinuxJar))
-
-    // 파이썬 observability.py 대응(M5 §D). starter 가 MVC 예외를 자동으로 잡아 보내고
-    // BeforeSendCallback 빈을 물어 간다. DSN 이 비면 SDK 스스로 꺼지므로 로컬·테스트는 조용하다.
-    implementation("io.sentry:sentry-spring-boot-4-starter:8.65.0")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
-    // 패키지 순환을 CI 에서 빨간불로 잡는다 (ADR-016). 단일 모듈이라 컴파일러가
-    // 방향을 강제하지 못하므로 이 검사가 유일한 관문이다.
+    // 패키지 순환과 층 방향을 CI 에서 빨간불로 잡는다 (ADR-016). 모듈 사이 방향은 컴파일러가 막지만,
+    // 한 모듈 안의 층과 기능 사이는 이 검사가 막는다(ADR-042).
     testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
 
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-}
-
-tasks.withType<JavaCompile>().configureEach {
-    options.encoding = "UTF-8"
-    options.compilerArgs.add("-parameters")
 }
 
 tasks.withType<Test>().configureEach {
@@ -124,17 +91,29 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
     // 설정(@Import·properties)이 다른 클래스마다 Spring 컨텍스트가 새로 떠서 한 줄로 돌면 느리다(SOMA-552).
     // fork 마다 JVM 이 따로라 PostgresContainerSupport 의 컨테이너도 fork 마다 따로 뜬다.
+    // 3·4 로 올려도 CI(4코어)에서 빨라지지 않았다. 2 에서 이미 CPU 를 85% 넘게 쓰고, 늘린 fork 마다 컨텍스트가
+    // 다시 떠서 일의 합이 늘었다. 4 는 메모리 16GB 중 14.6GB 를 썼다(SOMA-1215, 값마다 5번 잼, 2026-12-02).
     maxParallelForks = 2
     systemProperty("file.encoding", "UTF-8")
     // ValueCheckCatalogIT 가 기능 스펙의 「상태」 표를 읽는다. 스펙만 고쳐도 테스트가 다시 돌게 입력으로 둔다.
     inputs.files(fileTree("../../docs/specs")).withPropertyName("featureSpecs").withPathSensitivity(PathSensitivity.RELATIVE)
     // TableOwnerTest 가 구조 문서의 「테이블 주인」 표와 main 소스 파일을 읽는다. 둘만 고쳐도 다시 돌게 입력으로 둔다.
     inputs.file("../../docs/ARCHITECTURE.md").withPropertyName("architecture").withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(fileTree("src/main/java")).withPropertyName("mainSources").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(fileTree("src/main/java"), fileTree("modules") { include("*/src/main/java/**") })
+        .withPropertyName("mainSources").withPathSensitivity(PathSensitivity.RELATIVE)
+    // DomainBoundaryTest 가 모듈 순서와 모듈이 쓰는 모듈을 읽는다.
+    inputs.files("settings.gradle.kts", fileTree("modules") { include("*/build.gradle.kts") })
+        .withPropertyName("moduleBuildFiles").withPathSensitivity(PathSensitivity.RELATIVE)
+    // EnvExampleTest 가 서버 .env 견본과 compose 를 읽는다. 둘만 고쳐도 다시 돌게 입력으로 둔다.
+    inputs.file("../../deploy/home/.env.example").withPropertyName("envExample").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("../../deploy/home/compose.yml").withPropertyName("compose").withPathSensitivity(PathSensitivity.RELATIVE)
 
     // 로컬 .env 를 테스트가 읽지 못하게 막는다(DotenvEnvironmentPostProcessor). 이 가드가
     // 없으면 실 API 키가 흘러들어, 스텁을 쓰는 줄 알았던 테스트가 진짜 호출을 하게 된다.
     systemProperty("acttub.dotenv.enabled", "false")
+    // Langfuse 설정은 프로세스 환경에서만 읽는다(LangfuseTelemetry). 셸에 키가 있어도 테스트가 진짜 Langfuse 에 보내거나
+    // 기록을 지우지 않게 주소를 비운다(BackgroundSchedulesIT 가 지우기 작업을 매초 돌린다).
+    environment("LANGFUSE_HOST", "")
 
     // testcontainers 가 쓰는 docker-java 는 기본 Docker API 버전이 1.32 인데,
     // 최신 Docker Engine 은 그 버전을 400 으로 거부한다("Could not find a valid Docker environment"
@@ -159,13 +138,28 @@ tasks.withType<Test>().configureEach {
 }
 
 // `./gradlew test jacocoTestReport` → build/reports/jacoco/test/ (html, Sonar 가 읽는 xml).
+// 시험은 모두 이 프로젝트에 있으므로 모듈의 클래스도 이 보고서가 함께 센다.
 // schema(JPA 엔티티·JpaConverter)는 JPQL 이 이름으로만 참조해 0% 로 잡히는 선언이라 뺀다.
 tasks.named<JacocoReport>("jacocoTestReport") {
     reports {
         xml.required = true
         html.required = true
     }
-    classDirectories.setFrom(files(classDirectories.files.map { fileTree(it) { exclude("**/schema/**") } }))
+    val mains = listOf(sourceSets.main.get()) + subprojects.map { it.the<SourceSetContainer>()["main"] }
+    sourceDirectories.setFrom(mains.map { it.allJava.sourceDirectories })
+    classDirectories.setFrom(mains.map { main -> main.output.classesDirs.asFileTree.matching { exclude("**/schema/**") } })
+}
+
+// Sonar 가 Java 의 타입을 풀 외부 jar 를 build/sonar 에 모은다(sonar-project.properties 의 sonar.java.libraries·test.libraries).
+// 운영 코드: 모듈의 implementation 의존성은 이 프로젝트의 compileClasspath 에 없어서, 실행 jar 에 실리는 runtimeClasspath 를 쓴다.
+// 시험: 시험은 모두 이 프로젝트에 있으므로 testCompileClasspath 를 쓴다.
+// 각각 한 그래프로 풀리므로 같은 라이브러리는 한 판만 들어간다. 모듈의 클래스는 jar 가 아니라 클래스 폴더를 Sonar 설정이 가리킨다.
+tasks.register<Sync>("sonarLibraries") {
+    fun externalJars(configuration: String) = configurations[configuration].incoming
+        .artifactView { componentFilter { it !is ProjectComponentIdentifier } }.files
+    into(layout.buildDirectory.dir("sonar"))
+    into("main") { from(externalJars("runtimeClasspath")) }
+    into("test") { from(externalJars("testCompileClasspath")) }
 }
 
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {

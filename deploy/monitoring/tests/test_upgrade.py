@@ -79,7 +79,8 @@ class UpgradeTest(unittest.TestCase):
             manage.apply(args, new)
             self.assertEqual((self.state / "current").read_text().strip(), "new")
         healthy = [{"metric": {"job": job, "environment": env}, "value": [0, "1"]}
-                   for job, env in [("api", "dev"), ("db-health", ""), ("backup", ""), ("node", "shared"), ("prometheus", "shared")]]
+                   for job, env in [("api", "dev"), ("db-health", ""), ("backup", ""), ("node", "shared"), ("smartctl", "shared"),
+                                    ("prometheus", "shared")]]
 
         def query(_release, expression):
             if expression == "up":

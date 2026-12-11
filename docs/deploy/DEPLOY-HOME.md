@@ -25,8 +25,12 @@ PostgreSQL → 매일 pg_dump → R2 백업 버킷 / 파일 → 환경별 R2 파
 터널의 서비스 주소 `http://web:3000`과 웹 이미지에 굳은 `http://api:8080`은 그대로 두고 Compose 망 별칭으로 proxy가 그
 이름을 받는다 — cloudflared는 `edge` 망, web은 `front` 망에만 있어 그 망의 `web`·`api`는 proxy 하나다.
 호스트 포트는 공개하지 않는다. OAuth의 운영 도메인은 유지한다.
-API 이미지는 `api:<sha>`, 웹 이미지는 빌드 시점의 공개 설정을 담은 `web:<env>-<sha>`, 백업은 `backup:<sha>`다.
-리딩 발음 채점 서비스는 `pron:<apps/pron 트리 해시>`다. 모델을 담아 수 GB라 `apps/pron`이 바뀐 배포만 새로 굽고 서버가 당긴다.
+이미지 이름은 커밋이 아니라 그 이미지에 들어가는 입력의 지문이다. 이미지마다 무엇이 입력인지는
+[`deploy/image-tag.sh`](../../deploy/image-tag.sh)의 표가 정한다. API는 `api:<지문>`, 웹은 빌드 시점의 공개 설정까지 지문에 넣은
+`web:<env>-<지문>`, 백업은 `backup:<지문>`, 리딩 발음 채점 서비스는 `pron:<apps/pron 트리 해시>`다.
+입력이 그대로인 이미지는 굽지 않고 서버도 그 컨테이너를 그대로 둔다. 그래서 문서·테스트·모바일·CI만 바뀐 머지는 아무것도
+다시 띄우지 않고, 입력이 같은 운영 릴리스는 dev가 구운 api·백업·채점 서비스 이미지를 그대로 쓴다.
+api 이미지는 구운 커밋을 담아 `/health`의 `commit`과 Sentry 릴리스로 낸다. api가 바뀌지 않은 배포는 그 이미지를 처음 구운 커밋을 답한다.
 DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../../apps/api/CONTRACT.md#5-영속-계층-규칙)),
 실제 서버 버전과 이미지 ID는 작업할 때 다시 확인한다.
 
@@ -49,7 +53,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 | 방문자 IP | `CLIENT_IP_TRUSTED_PROXIES`(선택). 보통 비워 둔다. 전제는 [CONTRACT §6-13](../../apps/api/CONTRACT.md#6-13-방문자-ip)이다. 배포 뒤 한 번 확인한다: 한 회선에서 공개 포트폴리오 조회를 분당 한도([account.portfolio](../specs/account/portfolio.md#규칙제약))보다 한 번 더 부르면 마지막이 429이고, 직후 다른 회선에서는 404여야 한다 |
 | 운영 절차 | 보관 동의 철회 요청은 [RETENTION-REVOCATION.md](RETENTION-REVOCATION.md)대로 처리한다 |
 | 로그인 제공자 | `AUTH_ENABLED_PROVIDERS`, 애플 키 셋(`APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`. 없으면 처음 온 애플 신원의 로그인이 503). 카카오·네이버는 검수 승인 뒤에만 켜고, 그때 두 개발자 콘솔에 연결 끊기 콜백 주소를 등록한다(카카오는 POST·기본 어드민 키, [account.login](../specs/account/login.md#규칙제약)) |
-| 외부 서비스 | AI 키(바로 아래 행), 모델 설정, 오디션 공고 수집(`AUDITION_*`, 켜면 바깥 출처에 요청), `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `LANGFUSE_*`(선택. 비우면 LLM 기록만 꺼진다) |
+| 외부 서비스 | AI 키(바로 아래 행), 모델 설정, 오디션 공고 수집(`AUDITION_*`, 켜면 바깥 출처에 요청), `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `LANGFUSE_*`(선택. 비우면 LLM 기록만 꺼진다. `LANGFUSE_RETENTION_ENABLED`는 28일이 지난 기록 지우기이고 기본 꺼짐) |
 | AI 키 | 기능별 전용 키와 공용 키(`GEMINI_API_KEY`·`OPENAI_API_KEY`)의 이름과 쓰임은 `.env.example`을 따른다. Gemini 코칭·TTS·챌린지는 전용 키도 공용 키도 없으면 API 기동이 멈추고(다른 기능의 키로 대신하지 않는다), OpenAI는 호출할 때 실패한다. 값은 서버 `.env` 에만 두고 저장소·로그·문서에 적지 않는다 |
 | 모니터링 | `MONITORING_TOKEN`·`MONITORING_ENVIRONMENT`(선택). 값과 짝은 [수집 구성 「최초 준비」](../../deploy/monitoring/README.md#최초-준비)를 따른다 |
 | 파일 저장소 | Cloudflare R2. `S3_BUCKET`(환경별 파일 버킷), `S3_ENDPOINT`(R2 주소), `AWS_REGION`, `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`(R2 API 토큰. 그 환경의 파일 버킷과 그 환경의 백업 버킷에만 객체 읽기·쓰기 권한이 있다). 값의 모양은 `.env.example`을 따른다. 이름의 S3·AWS는 S3 API의 이름이다. 백업도 같은 주소와 키를 쓴다 |
@@ -60,7 +64,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 
 JWT 서명 키를 유지해야 기존 로그인 세션을 이어받는다. `.env`의 존재나 Compose 기동만으로
 시크릿 이전 완료라고 판정하지 않는다. 값을 로그에 출력하지 않고 필수 키 충족 및 실제 기능으로 확인한다.
-배포는 `.env`를 덮지 않으며, SHA와 이미지 주소를 담은 `release.env`만 갱신한다.
+배포는 `.env`를 덮지 않으며, 이미지 주소와 기능 스위치를 담은 `release.env`만 갱신한다.
 
 ### PG 심사 전용 테스트 결제 (SOMA-620)
 
@@ -82,15 +86,16 @@ JWT 서명 키를 유지해야 기존 로그인 세션을 이어받는다. `.env
 
 GitHub 환경마다 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET` 접속 설정, 공개 웹 빌드 설정,
 `HOME_PUBLIC_URL`을 확인한다. GHCR 패키지는 서버가 읽을 수 있어야 한다.
-웹 공개 설정을 바꾸고 같은 SHA를 배포하면 `rebuild_images=true`로 이미지를 다시 만든다.
-변수만 변경해도 기존 웹 이미지 내부 설정은 바뀌지 않는다. 채점 서비스 이미지는 `rebuild_images`로도 다시 굽지 않는다.
+웹 공개 설정(GitHub 변수)은 웹 이미지 이름에 들어가므로 바꾼 뒤 다시 배포하면 새로 굽는다. 지문에 들지 않는 베이스 이미지의
+새 패치나 `deploy.yml`의 빌드 명령 변경을 반영할 때만 `rebuild_images=true`로 같은 이름을 다시 굽는다. api·백업 이미지 이름은
+dev와 운영이 함께 쓰므로 한 환경에서 다시 구우면 다른 환경도 다음 배포에서 그 이미지로 갈아 끼운다.
+채점 서비스 이미지는 `rebuild_images`로도 다시 굽지 않는다.
 
 ```bash
 gh workflow run deploy.yml --ref main -f environment=prod
 ```
 
-Actions가 이미지 네 개를 빌드·게시한 뒤 서버의 배포·복원 파일을 전송하고 `deploy.sh`를 실행한다. 채점 서비스 이미지는
-GHCR에 같은 트리 해시가 없을 때만 굽는다. 처음 만든 GHCR 백업·채점 서비스 패키지도 서버가 읽을 수 있는지(공개) 확인한다. 복원 도구는 `restore-db.sh`와
+Actions가 GHCR에 같은 이름이 없는 이미지만 빌드·게시한 뒤 서버의 배포·복원 파일을 전송하고 `deploy.sh`를 실행한다. 처음 만든 GHCR 백업·채점 서비스 패키지도 서버가 읽을 수 있는지(공개) 확인한다. 복원 도구는 `restore-db.sh`와
 `db-manifest.sql`·`schema-fingerprint.sql`을 함께 전송한다.
 `deploy.sh`는 바뀐 web·api만 옛 것 옆에 새로 띄워 proxy를 넘기는 무중단 배포를 하고, 실패하면 옛 컨테이너가 계속 응답하게
 되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다.
@@ -98,13 +103,13 @@ GHCR에 같은 트리 해시가 없을 때만 굽는다. 처음 만든 GHCR 백�
 채점 서비스를 바꾼다. 이미지가 같으면 그대로 둔다. 바꾸는 동안(모델을 올리는 수십 초) 채점 요청은 실패한다 — 그 줄은
 「채점 실패」로 빠지고, 보낸 줄이 모두 실패하면 그 시도가 다시 줄 선다. 이미지가 바뀐 배포는 서버가 수 GB를 당기므로 디스크를 먼저 본다.
 `release.env`가 뒤에 읽히므로 `.env`에 `PRON_IMAGE`가 남아 있어도 쓰이지 않는다.
-성공하면 컨테이너가 쓰지 않는 옛 릴리스 이미지(`<sha>`·`<env>-<sha>`·채점 서비스의 트리 해시 태그)를 서버에서 지운다. dev와 운영이 같은 Docker를 쓰므로 한 환경의 배포가 다른 환경의 옛 이미지도 지운다.
+성공하면 컨테이너가 쓰지 않는 옛 릴리스 이미지(`<지문>`·`<env>-<지문>`·채점 서비스의 트리 해시 태그, 이전 방식의 커밋 SHA 태그)를 서버에서 지운다. dev와 운영이 같은 Docker를 쓰므로 한 환경의 배포가 다른 환경의 옛 이미지도 지운다. 컨테이너가 쓰는 이미지는 지우지 않으므로 두 환경이 같은 이름(입력이 같은 api)을 쓸 때도 다른 환경이 쓰는 것은 남는다.
 배포가 겹치는 동안(새 api 기동과 옛 판의 요청 마무리) 옛·새 api가 같은 DB에서 함께 돈다. 그래서 마이그레이션은 직전 운영
 API를 깨지 않아야 한다([DB와 배포 안전성](../BRANCHING-STRATEGY.md#db와-배포-안전성)). proxy·cloudflared·db의 이미지나
 망 설정을 바꾼 배포는 그 컨테이너를 다시 만들어 그동안 끊긴다. `.env`를 고친 뒤 맨손 `docker compose up`으로 적용해도
-바뀐 서비스가 다시 만들어지며 끊긴다 — 같은 SHA로 `deploy.sh`를 다시 실행하면 바뀐 서비스만 같은 길로 갈아 끼운다.
+바뀐 서비스가 다시 만들어지며 끊긴다 — 같은 이미지로 `deploy.sh`를 다시 실행하면 바뀐 서비스만 같은 길로 갈아 끼운다.
 공개 URL 대조까지 성공해야 터널을 통한 배포를 확인한 것이다. `.env`나 전체 Compose 설정을
-로그에 찍지 말고, 필요한 상태·이미지 ID·릴리스 SHA만 기록한다.
+로그에 찍지 말고, 필요한 상태·이미지 이름과 ID·`/health`의 `commit`만 기록한다.
 
 배포는 환경의 전체 스택을 갱신한다. 수동 배포 입력은 `environment`와 `rebuild_images`이며,
 DB 복원이나 DNS 변경은 배포에 포함되지 않는다.
@@ -120,7 +125,7 @@ curl -fsS https://acttub.com/health
 받은 값을 `release.env`에 `ACTTUB_` 이름으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
 `.env`·`compose.yml`·앱의 기본값을 따른다.
 
-환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)).
+환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev에서만 켠다.
 
 ### 로그
 
@@ -140,16 +145,17 @@ Sentry 이벤트에도 `trace_id` 태그를 붙여 로그와 잇는다. 주기 �
 
 ## 4. 코드 배포 복구
 
-DB 스키마와 호환되는 직전 운영 SHA(직전 운영 태그) 및 이미지로 `deploy.sh`를 다시 실행한다. 현재 이미지와
-`release.env`의 SHA를 먼저 기록한다. 넘기기 전에 실패한 배포는 `deploy.sh`가 옛 판을 그대로 남기지만(§3), 넘긴 뒤에
-드러난 문제는 자동으로 되돌리지 않는다. 직전 SHA 재배포도 같은 무중단 길을 탄다.
+DB 스키마와 호환되는 직전 운영 이미지로 `deploy.sh <api 이미지> <web 이미지> <backup 이미지> <pron 이미지>`를 다시 실행한다.
+지금의 `release.env`(이미지 이름)를 먼저 기록한다. 넘기기 전에 실패한 배포는 `deploy.sh`가 옛 판을 그대로 남기지만(§3), 넘긴 뒤에
+드러난 문제는 자동으로 되돌리지 않는다. 직전 이미지 재배포도 같은 무중단 길을 탄다.
 서버에서 지워진 직전 이미지는 `deploy.sh`가 GHCR에서 다시 받는다. 채점 서비스만 되돌릴 때는 기록해 둔 직전
-`PRON_IMAGE`를 5번째 인자로 넣어 같은 SHA의 `deploy.sh`를 다시 실행한다. GHCR에 없는 손 빌드 이미지(`acttub-pron:<sha>`)로
-되돌리면 `DEPLOY_PULL_POLICY=missing`을 함께 준다. proxy가 없던 SHA(SOMA-700 이전)로 되돌리면 옛
-`deploy.sh`가 proxy를 지우고 예전처럼 api·web을 다시 만들어 그동안 끊긴다.
-같은 SHA·설정·이미지로 재배포하면 컨테이너를 유지한다. `rebuild_images=true`로 같은 태그를 다시 빌드하면 새 이미지 ID를
+`PRON_IMAGE`를 4번째 인자로 넣고 나머지는 지금 이미지로 `deploy.sh`를 다시 실행한다. GHCR에 없는 손 빌드 이미지(`acttub-pron:<태그>`)로
+되돌리면 `DEPLOY_PULL_POLICY=missing`을 함께 준다. 이미지 이름을 입력 지문으로 바꾸기 전(SOMA-1196)에 구운 api 이미지는 구운
+커밋을 담지 않아 지금 `deploy.sh`가 대조 전에 멈추고 옛 컨테이너를 그대로 둔다 — 그 앞으로는 revert PR로 되돌린다.
+proxy가 없던 커밋(SOMA-700 이전)으로 되돌리면 옛 `deploy.sh`가 proxy를 지우고 예전처럼 api·web을 다시 만들어 그동안 끊긴다.
+같은 설정·이미지로 재배포하면 컨테이너를 유지한다. `rebuild_images=true`로 같은 태그를 다시 빌드하면 새 이미지 ID를
 대조해 교체한다. 마이그레이션은 앱 기동의 일부라([CONTRACT §5-5](../../apps/api/CONTRACT.md#5-5-flyway-가-스키마를-소유한다))
-직전 SHA 재배포도 Git revert도 이미 적용된 DB 마이그레이션이나 사용자 쓰기를 되돌리지 않는다.
+직전 이미지 재배포도 Git revert도 이미 적용된 DB 마이그레이션이나 사용자 쓰기를 되돌리지 않는다.
 실패한 마이그레이션은 부분 적용도 이력도 남기지 않으므로(`FlywayForwardMigrationTest`) 원인을 고쳐 다시 배포한다.
 §3의 기능 스위치로 켠 경로는 같은 이미지에 그 값을 false로 넘겨 `deploy.sh`를 다시 실행하면 끈다. 다음
 워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)를 끄면 새 연습이 옛 경로로 만들어지고,
@@ -175,7 +181,7 @@ dev·운영 모두 매일 `pg_dump -Fc`를 환경별 R2 백업 버킷에 올리�
 저장소 밖에 있다. 컨테이너는 백업을 지우지 않으므로 이 규칙이 없으면 백업이 계속 쌓인다.
 [account.withdraw](../specs/account/withdraw.md)와 개인정보 처리방침이 이 기간을 인용하므로 바꿀 때 함께 고친다.
 
-백업 이미지는 `backup:<sha>`이며 `release.env`의 `BACKUP_IMAGE`로 고정한다.
+백업 이미지는 `backup:<지문>`이며 `release.env`의 `BACKUP_IMAGE`로 고정한다.
 `.env`에 위 환경의 `BACKUP_S3_BUCKET`과 `BACKUP_S3_PREFIX`를 설정한다. `BACKUP_S3_BUCKET`을 비우면 `compose.yml`의
 기본값 `acttub-db-backups`(운영 버킷)가 들어가므로 dev는 반드시 적는다. 버킷을 바꾸면 모니터링 설정
 (`config.json`의 `environments.<env>.backup_bucket`)도 함께 바꾼다. 다르면 백업 목적지 대조(`acttub_backup_target_match`)가 0이 된다.
@@ -248,9 +254,13 @@ sha256sum restore.dump   # 위 값과 같아야 한다
 
 1. 장애 시각, 마지막 정상 배포 SHA, 마지막 성공 백업 객체와 SHA-256을 기록한다. 현재 DB를
    읽을 수 있다면 변경 전에 별도 덤프를 보존한다. 서로 다른 시점의 DB는 행 수만으로 같다고 판정하지 않는다.
-2. 공개 유입을 차단하고 진행 중인 요청·작업이 끝났는지 확인한다. `.env`에 아래 스위치를 모두 `false`로 두고
+2. 공개 유입을 점검 Worker로 차단한다. 서버를 끄기 1분 전에 맥북에서
+   `node deploy/maintenance/maintenance.mjs on prod --until <끝나는 예정 시각, 예: 2026-12-02T03:00+09:00>`를 실행한다
+   (`--message`로 안내 문구를 바꾼다. 토큰 파일과 권한은 `--help`). 스크립트가 API와 페이지의 응답이 점검으로 바뀐 것을
+   여러 번 확인하고 `점검 켜짐`을 찍으면 넘어간다. 앱·웹이 받는 응답은 [common 「점검」](../specs/common.md#점검)이다.
+   진행 중인 요청·작업이 끝났는지 확인한다. `.env`에 아래 스위치를 모두 `false`로 두고
    `api`를 재생성해 적용한다. 옛 시점의 DB로 돌면 실제 사용자에게 바깥 영향을 주거나 데이터를 바꾸는 예약 작업들이다.
-   기본값이 꺼짐인 스위치도 `.env`나 배포가 켤 수 있으므로 모두 적는다.
+   기본값이 꺼짐인 스위치도 `.env`나 배포가 켤 수 있어 표에 있다. 표는 `ScheduledSwitchDocTest`가 예약 작업의 스위치와 견준다.
    복원 중에는 `backup`도 중지한다. `restore-db.sh`는 API를 다시 올리므로 유입 차단과 이 조건을 먼저 갖춘다.
 
    | 스위치 | 끄는 작업 |
@@ -261,6 +271,7 @@ sha256sum restore.dump   # 위 값과 같아야 한다
    | `BILLING_WEB_ENABLED` | 매월 자동결제(토스 실결제) |
    | `CHALLENGE_NOTIFICATION_PUSH_ENABLED` | 챌린지 알림 푸시 |
    | `CHALLENGE_VIEW_DIGEST_ENABLED` | 챌린지 하루 조회 요약 푸시 |
+   | `PUSH_RECEIPT_CHECK_ENABLED` | 푸시 영수증 확인(Expo 조회, 등록되지 않은 기기의 푸시 토큰 행 삭제) |
    | `PRACTICE_REMINDER_ENABLED` | 개인화 연습 알림 푸시. `.env`로는 끌 수 없다. 배포가 `release.env`에 쓴 `ACTTUB_PRACTICE_REMINDER_ENABLED`가 `.env` 값을 덮으므로 `release.env`의 이 줄을 `false`로 바꾼다 |
    | `EXIT_SURVEY_SYNC_ENABLED` | 이탈 설문의 시트 재전송·연락처 정리 |
    | `COMMUNITY_IMAGE_SWEEP_ENABLED` | 글에 붙지 않은 게시판 사진의 객체 삭제 |
@@ -269,6 +280,8 @@ sha256sum restore.dump   # 위 값과 같아야 한다
    | `PRON_REPORT_ENABLED` | 리딩 발음 보고서(채점 서비스 호출) |
    | `CHALLENGE_SETTLEMENT_ENABLED` | 챌린지 마감 집계·보관 기간 정리(DB만 바꾸지만 복원 검증 중 데이터가 바뀐다) |
    | `AUDITION_ENABLED` | 오디션 공고 수집(바깥 출처에 요청, 공고 행 갱신·삭제) |
+   | `LANGFUSE_RETENTION_ENABLED` | 28일이 지난 Langfuse 기록 지우기(바깥 서비스의 기록 삭제. DB는 읽지 않지만 검증용 스택이 같은 키로 함께 지운다) |
+   | `MIN_VERSION_AUTO_RAISE` | 스토어에 나간 새 앱 버전을 보고 최소 앱 버전 올리기(DB 값 변경, Slack 알림) |
 
    스위치가 없는 예약 작업 가운데 Airbridge 유입 조회(`AirbridgeLookupScheduler`)도 DB를 바꾼다. `.env`의
    `AIRBRIDGE_API_TOKEN`을 비우면 서지 않는다.
@@ -288,7 +301,9 @@ sha256sum restore.dump   # 위 값과 같아야 한다
    새로울 때는 기본적으로 거부한다. 필요한 마이그레이션의 호환성을 격리 복원으로 검증한 경우에만
    `--allow-migrate`를 추가한다. 실패하면 원래 DB로 복구를 시도하며, 원본 복구 실패 시 API를 정지해 둔다.
 5. 스키마·Flyway 이력·데이터와 DB를 읽는 API를 확인한다. 백업을 다시 켜서 실제 R2 업로드가
-   성공했는지 확인하고, 2단계에서 끈 스위치를 되돌려 적용한 뒤 공개 유입을 연다. 새 호스트라면
+   성공했는지 확인하고, 2단계에서 끈 스위치를 되돌려 적용한 뒤
+   `node deploy/maintenance/maintenance.mjs off prod`로 공개 유입을 연다. 스크립트는 `/health`(Worker가 서버로 넘긴다)가
+   정상이어야 route를 떼고, 응답이 서버로 돌아온 것을 여러 번 확인한다. 새 호스트라면
    Cloudflare Tunnel 연결과 Tailscale 배포 경로도 검증한다. 로그인·영상 업로드·분석·코치 응답을
    끝까지 확인하고 백업 시각 이후 손실 또는 별도 복구한 데이터를 기록한다.
 

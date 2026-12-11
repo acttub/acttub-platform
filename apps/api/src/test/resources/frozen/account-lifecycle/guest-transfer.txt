@@ -17,13 +17,6 @@ actor_memories: 6행 → 4행
       user_id: <게스트> → <회원>
   ~ <게스트/기억/장면>
       user_id: <게스트> → <회원>
-actor_memory_entries: 3행 → 2행
-  user_id=게스트: 1 → 0
-  user_id=회원: 1 → 1
-  user_id=남: 1 → 1
-  - <회원/옛 기억>
-  ~ <게스트/옛 기억>
-      user_id: <게스트> → <회원>
 ad_events: 3행 → 3행
   user_id=게스트: 1 → 1
   user_id=회원: 1 → 1
@@ -75,9 +68,10 @@ challenges: 4행 → 4행
 coach_conversations: 3행 → 3행
 coach_messages: 3행 → 3행
 coach_notes: 3행 → 3행
-coach_sessions: 3행 → 3행
-coach_turns: 3행 → 3행
-coaching_handoffs: 3행 → 3행
+coaching_rewards: 3행 → 3행
+  user_id=게스트: 1 → 1
+  user_id=회원: 1 → 1
+  user_id=남: 1 → 1
 community_anonymous_aliases: 4행 → 4행
   user_id=게스트: 1 → 1
   user_id=회원: 1 → 1
@@ -113,6 +107,17 @@ deleted_practice_videos: 3행 → 3행
   user_id=게스트: 1 → 1
   user_id=회원: 1 → 1
   user_id=남: 1 → 1
+direct_conversations: 4행 → 4행
+  recipient_user_id=게스트: 1 → 1
+  recipient_user_id=회원: 1 → 1
+  recipient_user_id=남: 2 → 2
+  starter_user_id=게스트: 1 → 1
+  starter_user_id=회원: 1 → 1
+  starter_user_id=남: 2 → 2
+direct_messages: 4행 → 4행
+  sender_user_id=게스트: 1 → 1
+  sender_user_id=회원: 1 → 1
+  sender_user_id=남: 2 → 2
 entry_ai_reports: 3행 → 3행
   user_id=게스트: 1 → 1
   user_id=회원: 1 → 1
@@ -155,6 +160,16 @@ guest_transfer_codes: 3행 → 3행
   user_id=남: 1 → 1
   ~ <새 id>
       used_at: NULL → <now>
+invite_codes: 3행 → 3행
+  user_id=게스트: 1 → 1
+  user_id=회원: 1 → 1
+  user_id=남: 1 → 1
+invite_redemptions: 3행 → 3행
+  invitee_id=게스트: 1 → 1
+  invitee_id=회원: 1 → 1
+  invitee_id=남: 1 → 1
+  inviter_id=게스트: 1 → 1
+  inviter_id=남: 2 → 2
 line_memorization: 3행 → 3행
   user_id=게스트: 1 → 0
   user_id=회원: 1 → 2
@@ -206,32 +221,30 @@ practice_reminder_sends: 3행 → 2행
   user_id=회원: 1 → 1
   user_id=남: 1 → 1
   - <게스트>, 1998-11-19, 'practice'
-practice_reports: 3행 → 3행
-practice_sessions: 3행 → 3행
-  user_id=게스트: 1 → 0
-  user_id=회원: 1 → 2
-  user_id=남: 1 → 1
-  ~ <게스트/옛 연습>
-      user_id: <게스트> → <회원>
-practices: 9행 → 9행
-  user_id=게스트: 3 → 0
-  user_id=회원: 3 → 6
-  user_id=남: 3 → 3
+practices: 12행 → 12행
+  user_id=게스트: 4 → 0
+  user_id=회원: 4 → 8
+  user_id=남: 4 → 4
   ~ <게스트/연습/리딩에서 온 연습>
       user_id: <게스트> → <회원>
   ~ <게스트/연습/묶음/1회차>
       user_id: <게스트> → <회원>
   ~ <게스트/연습/묶음/2회차>
       user_id: <게스트> → <회원>
+  ~ <게스트/옛 연습>
+      user_id: <게스트> → <회원>
 push_opens: 3행 → 2행
   user_id=게스트: 1 → 0
   user_id=회원: 1 → 1
   user_id=남: 1 → 1
   - <게스트/푸시 연 기록>
-push_tokens: 3행 → 3행
-  user_id=게스트: 1 → 1
+push_tickets: 3행 → 2행
+  - 'ticket-게스트'
+push_tokens: 3행 → 2행
+  user_id=게스트: 1 → 0
   user_id=회원: 1 → 1
   user_id=남: 1 → 1
+  - <게스트/푸시 토큰>
 reading_pronunciation_reports: 3행 → 3행
   user_id=게스트: 1 → 1
   user_id=회원: 1 → 1
@@ -366,7 +379,7 @@ videos: 12행 → 12행
 == 문장 ==
   select user_identities, users
   select consent_documents
-  select user_consents
+  select user_consents, consent_documents
   select user_identities, user_profile_directions, users, user_profiles
 BEGIN
   select guest_transfer_codes for update
@@ -374,17 +387,14 @@ BEGIN
   update upload_intents
   update upload_intents
   update videos
-  update practice_sessions
   update practices
   update external_operations
   update ai_jobs
-  select actor_memories, actor_memory_entries
-  select actor_memories, actor_memory_entries
+  select actor_memories
+  select actor_memories
   update users
   delete actor_memories
-  delete actor_memory_entries
   update actor_memories
-  update actor_memory_entries
   select users for update
   update scripts
   update reading_sessions
@@ -401,6 +411,7 @@ BEGIN
   delete user_active_days
   delete practice_reminder_sends
   delete push_opens
+  delete push_tokens
   delete user_discovery_answers
   update users
   delete user_identities

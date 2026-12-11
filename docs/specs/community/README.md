@@ -5,7 +5,7 @@
 [쓰는 법](../README.md)과 [공통 규칙](../common.md)을 먼저 읽는다.
 
 2026-09-17 계정 요구사항 검토에서 커뮤니티(게시판)를 0.1.0에서 뺐고, SOMA-873에서 서버 API를 되살렸다.
-내리기 전(git `80932a582^`의 `feature/community`)에 있던 경로와 JSON 칸 이름은 차단 목록·차단 풀기·댓글 고치기 세 주소를 빼고
+내리기 전(git `80932a582^`의 `community/community`)에 있던 경로와 JSON 칸 이름은 차단 목록·차단 풀기·댓글 고치기 세 주소를 빼고
 그대로 쓰고(아래 「규칙·제약」), 사진 주소와 그 칸은 되살린 뒤에 더했다. 앱의 탭과 화면 머리 제목은 "게시판"이다.
 
 ## 용어
@@ -17,8 +17,12 @@
 ## 규칙·제약
 
 - 회원 전용이다. 읽기도 로그인이 필요하고 게이트(동의·프로필)를 지나야 한다. 게스트는 403 `member_only`.
-- 분류는 질문(`question`)·오디션 정보(`audition`)·상대역 구함(`partner`)·자유(`free`) 순서다(V86). 옛 입시 Q&A·정보공유
-  행은 id 를 그대로 두고 질문·오디션 정보로 이름만 바꿨다. 옛 글은 바뀐 분류 아래 그대로 보인다.
+- 쓸 수 있는 분류는 자유(`free`)·질문(`question`)·홍보(`promo`) 순서다(V88). 오디션 정보(`audition`) 글은 홍보로,
+  상대역 구함(`partner`) 글은 자유로 옮겼고 두 분류는 꺼 두었다(is_active=false). 그 전 V86에서는 옛 입시 Q&A·정보공유
+  행을 id 그대로 질문·오디션 정보로 이름만 바꿨다.
+- 연습을 마친 화면(리딩 완료·챌린지 참여 완료)에서 「상대역 구하기」는 자유 칸, 「다른 배우한테 물어보기」는 질문 칸으로
+  제목·본문을 미리 채운 글쓰기를 연다(SOMA-1054, 1.2.0). 서버 글쓰기 API는 그대로다. 상대역 글의 연락은 글쓴이 이름의
+  1:1 메시지([community.messages](messages.md))로 한다.
 - 작성자 이름(`author_name`)은 챌린지와 같은 공개 이름(`user_profiles.name`, 없으면 "배우")이다
   ([account.profile](../account/profile.md#규칙제약)). 별도 닉네임은 없다. 탈퇴하면 글·댓글 행은 남기고 작성자는
   [공통 규칙 「탈퇴·삭제」](../common.md#탈퇴삭제)대로 "탈퇴한 사용자"로 보인다. 탈퇴 화면 안내에 이 문장을 다시 넣는다.
@@ -27,14 +31,16 @@
   댓글 쓰기가 422 `community_contact_info`로 거절된다. 판정은 보수적이다 — 평범한 문장이 막히지 않는 쪽을 택하고 전자우편은 보지 않는다.
 - 차단은 사람 단위 `user_blocks`를 챌린지와 함께 쓴다(challenge.block, ADR-032). 어느 쪽이 걸었든 서로의 실명 글·댓글이
   보이지 않는다. 0.1.0 전의 `community_blocks`는 옮기지 않고 그대로 읽어 차단한 쪽에서만 가린다. 익명 행은 차단으로 가리지 않는다.
-- 게시판에서는 차단 걸기(`POST /v2/community/blocks`, `user_blocks`에 넣는다)만 하고, 차단 목록 보기와 풀기는 챌린지와 같은
+- 게시판에서는 차단 걸기(`POST /v2/community/blocks`, `user_blocks`에 넣는다, 자기 자신은 400 `cannot_block_self`)만 하고, 차단 목록 보기와 풀기는 챌린지와 같은
   `/v2/me/blocks`([challenge.block](../challenge/block.md))로 한다. 게시판의 차단 목록(`GET /v2/community/blocks`)·풀기
   (`DELETE /v2/community/blocks/{blocked_id}`)는 앱·웹이 부르지 않아 SOMA-1126에서 지웠다. `/v2/me/blocks`는 `user_blocks`만
   보여 주고 풀므로 0.1.0 전 `community_blocks` 행은 목록에 나오지 않고 풀 수도 없다.
+- 없는 분류로 글을 쓰면 404 `category_not_found`, 남의 글을 고치거나 지우거나 남의 댓글을 지우면 403 `not_author`, 글·댓글 목록의
+  커서가 틀리면 400 `invalid_cursor`다.
 - 댓글은 고치지 않고 지운다(`DELETE /v2/community/comments/{comment_id}`). 댓글 고치기(`PATCH /v2/community/comments/{comment_id}`)는
   앱·웹이 부르지 않아 SOMA-1126에서 지웠다.
 - 신고 사유는 챌린지와 같은 copyright·inappropriate·spam·duplicate·other이고, 옛 앱의 abuse·sexual·privacy도 받는다.
-  자기 글·댓글 신고는 400 `cannot_report_own`, 같은 대상 재신고는 409 `already_reported`. 서로 다른 세 사람의 처리 전
+  자기 글·댓글 신고는 400 `cannot_report_own`, 같은 대상 재신고는 409 `already_reported`, 없는 대상은 404 `target_not_found`. 서로 다른 세 사람의 처리 전
   신고가 모이면 대상이 가려진다(`status: hidden`). 가려진 글·댓글은 남에게 보이지 않고 작성자에게만 `status: hidden`으로 보인다.
   가려진 글에는 댓글을 달 수 없다. 되살리는 API는 없고 운영이 DB에서 푼다(아래).
 - 가린 글·댓글 되살리기: 운영이 한 트랜잭션에서 대상의 `status`를 visible로 바꾸고, 그 대상의 처리 전(pending) 신고를 dismissed로
@@ -53,13 +59,16 @@
 - 글 사진은 다섯 장까지다(V87 `community_post_images`). 포트폴리오 사진과 같은 길이다 — `POST /v2/community/images`
   (`mime_type`·`size_bytes`, JPEG·PNG·WebP·HEIC, 10MB)로 자리와 서명한 PUT 주소(30분)를 받고 `upload_headers`를 실어
   올린 뒤, 글 쓰기·고치기의 `image_ids`(순서 = 보여 줄 순서)에 넣는다. 확인 단계(`POST /v2/community/images/{id}/complete`)는
-  있지만 건너뛰어도 붙일 때 서버가 객체를 확인한다. 객체 키는 `community/<user_id>/` 아래다.
+  있지만 건너뛰어도 붙일 때 서버가 객체를 확인한다(없는·남의 사진의 확인은 404 `community_image_not_found`). 객체 키는 `community/<user_id>/` 아래다.
 - 붙일 수 있는 사진은 본인이 올렸고 올라왔고 다른 글에 붙지 않은 것뿐이다(아니면 400 `invalid_image`, 6장 이상은 400
   `too_many_images`). 고치기에서 `image_ids`를 보내면 그 목록으로 바꾸고 빠진 사진은 떼어 객체를 지운다. 빼면 그대로다.
   글을 지우면 붙은 사진도 지운다. 글에 붙지 않은 올리기는 한 사람이 20장까지 들고 있고(넘으면 429
   `too_many_pending_images`) 24시간 지나면 매시 일이 지운다. 객체 삭제는 모두 정리 장부(`account_cleanup_operations`)가 맡는다.
 - 글 응답(상세·목록 모두)의 `images`에 `[{id, url}]`이 순서대로 온다. `url`은 1시간짜리 서명 주소다. 가려진 글은 글째
   남에게 보이지 않으므로 사진도 보이지 않는다. 탈퇴하면 글은 남고 그 사람이 올린 사진은 행·객체 모두 지운다.
+
+- 글·댓글의 작성자 이름을 누르면 그 사람과 1:1 메시지를 연다(SOMA-1039). 규칙은 [community.messages](messages.md)에 있다. 신고 표
+  `community_reports`의 대상 종류에 `conversation`(V108)이 더해졌고, 게시판 신고 API(`POST /v2/community/reports`)는 여전히 `post`·`comment`만 받는다.
 
 ## 후속에서 정할 것
 
