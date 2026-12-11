@@ -43,7 +43,7 @@ typography:
   micro: { fontFamily: Pretendard, fontSize: 12px, lineHeight: 16px, fontWeight: 600 }
 rounded: { xs: 4px, sm: 8px, md: 12px, lg: 16px, xl: 24px, full: 999px }
 spacing: { 1: 4px, 1.5: 6px, 2: 8px, 3: 12px, 4: 16px, 5: 20px, 6: 24px, 8: 32px, 10: 40px, gutter: 20px }
-shadow-overlay: "0 6px 18px rgba(0,0,0,0.16)"
+shadow-overlay: { color: "#000000", opacity: 0.16, offsetX: 0px, offsetY: 6px, radius: 18px, elevation: 10 }
 motion:
   fast: { duration: 150ms }
   standard: { duration: 250ms }
@@ -98,7 +98,8 @@ Pretendard 하나만 씁니다. 위 11단계 밖의 크기·굵기를 새로 만
 ## Elevation & Depth
 
 - 카드는 그림자 없이 1px `border` 테두리를 씁니다.
-- `shadow-overlay`는 메뉴·토스트·iOS 탭바처럼 떠 있는 요소에만 씁니다.
+- `shadow-overlay`는 메뉴·토스트·iOS 탭바처럼 떠 있는 요소에만 씁니다. 값은 React Native 그림자 속성 그대로입니다
+  (`radius`는 `shadowRadius`, `elevation`은 안드로이드). CSS로 옮길 때 흐림 값은 따로 맞춰 봅니다.
 
 ## Shapes
 

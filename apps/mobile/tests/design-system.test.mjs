@@ -95,19 +95,22 @@ test('DESIGN.md 값이 palette·tokens·motion·부품 값과 같다', () => {
   for (const [, name, hex] of read('constants/palette.ts').matchAll(/^\s*(\w+): '(#[0-9A-Fa-f]+)'/gm)) {
     expected.push(`${kebab(name)}: "${hex}"`);
   }
+  // 글꼴 이름은 기본 굵기 글꼴(lib/font-weight.ts)에서 읽는다.
+  const fontFamily = read('lib/font-weight.ts').match(/PRETENDARD_REGULAR = '([^']+)'/)[1];
   const tokens = read('constants/tokens.ts');
   for (const [, name, size, line, weight] of tokens.matchAll(
     /^\s*(\w+): \{ fontSize: (\d+), lineHeight: (\d+), fontWeight: '(\d+)' \}/gm,
   )) {
-    expected.push(`${name}: { fontFamily: Pretendard, fontSize: ${size}px, lineHeight: ${line}px, fontWeight: ${weight} }`);
+    expected.push(`${name}: { fontFamily: ${fontFamily}, fontSize: ${size}px, lineHeight: ${line}px, fontWeight: ${weight} }`);
   }
   const px = (name) => pairs(block(tokens, name)).map(([k, v]) => `${k}: ${v}px`).join(', ');
   expected.push(`rounded: { ${px('radius')} }`, `spacing: { ${px('space')} }`);
 
   const shadow = tokens.match(/export const shadowOverlay = \{[\s\S]*?\n\}/)[0];
-  const sv = (key) => shadow.match(new RegExp(`${key}: ([\\d.]+)`))[1];
-  assert.match(shadow, /shadowColor: '#000000'/, '그림자 색이 바뀌면 DESIGN.md 의 rgba 도 고치세요.');
-  expected.push(`shadow-overlay: "0 ${sv('height')}px ${sv('shadowRadius')}px rgba(0,0,0,${sv('shadowOpacity')})"`);
+  const sv = (key) => shadow.match(new RegExp(`${key}: ([^,\\s}]+)`))[1];
+  expected.push(
+    `shadow-overlay: { color: "${sv('shadowColor').replace(/'/g, '')}", opacity: ${sv('shadowOpacity')}, offsetX: ${sv('width')}px, offsetY: ${sv('height')}px, radius: ${sv('shadowRadius')}px, elevation: ${sv('elevation')} }`,
+  );
 
   const motionSrc = read('constants/motion.ts');
   for (const [k, v] of pairs(block(motionSrc, 'motion'))) expected.push(`${k}: { duration: ${v}ms }`);
@@ -129,6 +132,8 @@ test('DESIGN.md 값이 palette·tokens·motion·부품 값과 같다', () => {
   // 글자 단계는 큰 버튼만 label, 중간·작은 버튼은 labelSmall 이다(buttons.tsx 의 size 분기).
   assert.match(buttons, /size === 'lg' \? styles\.label : styles\.labelSmall/, '버튼 글자 단계 분기가 바뀌면 DESIGN.md 의 button-* typography 도 고치세요.');
   const large = [pick(base, /height: (\d+)/), pick(base, /borderRadius: radius\.(\w+)/), kebab(pick(style(buttons, 'primary'), /palette\.(\w+)/)), color(style(buttons, 'filledLabel')), typeName(style(buttons, 'label'))];
+  // md 는 높이만 바꾼다. 다른 속성이 생기면 button-medium 줄을 그 값으로 고치고 이 검사도 고친다.
+  assert.match(style(buttons, 'md'), /^\{ height: \d+ \}$/, 'buttons.tsx 의 md 스타일에 높이 말고 다른 속성이 생겼습니다. DESIGN.md button-medium 도 고치세요.');
   expected.push(
     `button-large: ${button(...large)}`,
     `button-medium: ${button(pick(style(buttons, 'md'), /height: (\d+)/), ...large.slice(1, 4), typeName(style(buttons, 'labelSmall')))}`,
@@ -144,7 +149,33 @@ test('DESIGN.md 값이 palette·tokens·motion·부품 값과 같다', () => {
     `select-card-selected: { backgroundColor: "{colors.${kebab(pick(on, /backgroundColor: palette\.(\w+)/))}}", textColor: "{colors.${color(style(select, 'titleOn'))}}" }`,
   );
 
-  assert.ok(expected.length >= 50, `읽은 값이 너무 적습니다(${expected.length}). 정규식을 확인하세요.`);
+  // 정규식이 못 읽은 토큰이 조용히 빠지지 않게, 블록마다 키 수와 만든 줄 수를 맞춘다.
+  const keyCount = (body) => (body.match(/^\s*(?:[\w]+|'[\d.]+'|[\d.]+):/gm) ?? []).length;
+  const objectBody = (src, name) => src.match(new RegExp(`export const ${name} = \\{([\\s\\S]*?)\\n\\}`))[1];
+  const counts = {
+    palette: [keyCount(objectBody(read('constants/palette.ts'), 'palette')), expected.filter((l) => /^[\w-]+: "#/.test(l)).length],
+    type: [keyCount(objectBody(tokens, 'type')), expected.filter((l) => l.includes('fontFamily:')).length],
+    radius: [(block(tokens, 'radius').match(/\w+:/g) ?? []).length, pairs(block(tokens, 'radius')).length],
+    space: [(block(tokens, 'space').match(/(?:\w+|[\d.]+):/g) ?? []).length, pairs(block(tokens, 'space')).length],
+    motion: [keyCount(objectBody(motionSrc, 'motion').replace(/\/\*\*[\s\S]*?\*\//g, '')), expected.filter((l) => l.includes('duration:')).length],
+    easing: [keyCount(objectBody(motionSrc, 'easing').replace(/\/\*\*[\s\S]*?\*\//g, '')), expected.filter((l) => l.includes('timingFunction:')).length],
+  };
+  for (const [name, [inCode, made]] of Object.entries(counts)) {
+    assert.equal(made, inCode, `${name} 의 키 ${inCode}개 중 ${made}개만 읽었습니다. 정규식을 고치거나 DESIGN.md 에 그 값을 더하세요.`);
+  }
   const missing = expected.filter((line) => !design.includes(line));
   assert.deepEqual(missing, [], 'constants·부품 값이 바뀌면 DESIGN.md 앞부분도 같이 고치세요.');
+
+  // 거꾸로도 본다: 앞부분의 값 줄은 모두 코드에서 만든 줄이어야 한다(코드에서 지운 토큰이 문서에 남지 않게).
+  const front = design.split('\n---\n')[0];
+  // primary 는 주 버튼 바탕색을 가리키는 별칭이다. 값 대신 가리키는 토큰을 코드와 맞춘다.
+  assert.ok(design.includes(`  primary: "{colors.${large[2]}}"`), 'primary 는 주 버튼 바탕색(buttons.tsx 의 primary)을 가리켜야 합니다.');
+  const ALIASES = new Set(['primary']);
+  const tokenLines = front
+    .split('\n')
+    .filter((line) => /^  [\w.-]+: /.test(line) || /^(rounded|spacing|shadow-overlay): /.test(line))
+    .map((line) => line.trim())
+    .filter((line) => !ALIASES.has(line.split(':')[0]));
+  const stale = tokenLines.filter((line) => !expected.includes(line));
+  assert.deepEqual(stale, [], 'DESIGN.md 앞부분에 코드에 없는 값이 남아 있습니다. 코드에서 지운 토큰이면 문서에서도 지우세요.');
 });
