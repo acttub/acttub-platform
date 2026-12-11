@@ -2070,6 +2070,18 @@ const ko = {
     playbackFailed: '재생하지 못했어요. 목록을 다시 불러왔어요.',
     recordingPending: '녹음 {{count}}개 저장 중',
     donePartialNote: '이번 연습 구간의 대사예요.',
+    // 끝 화면 「내일 할 것」·알림 행(SOMA-1234). 서버 알림은 고정 시각이 아니고 비교군도 있어 시각·약속을 쓰지 않는다.
+    nextStepSceneTitle: '내일은 다음 장면을 이어 읽어 봐요',
+    nextStepSceneBody: '{{scene}}부터 시작해요',
+    nextStepContinueBody: '읽던 곳 다음부터 이어요',
+    nextStepMaskTitle: '내일은 내 대사 가리고 읽어 봐요',
+    nextStepMaskBody: '같은 장면을 안 보고 말해 보는 거예요',
+    nextStepSoloTitle: '내일은 상대 대사 없이 혼자 처음부터',
+    nextStepSoloBody: '대사가 몸에 붙었는지 확인해요',
+    nextStepNotifyAsk: '연습 알림 받기',
+    nextStepNotifyOn: '연습 알림이 켜져 있어요',
+    nextStepNotifyOff: '알림이 꺼져 있어요',
+    nextStepOpenSettings: '설정에서 켜기',
     lineNo: '{{n}}번 대사',
     // 개편(SOMA-748) — 대본 탭 입구·내 대본·대본 넣기·연습 구역·실행·마무리
     tabTitle: '리딩',
