@@ -6,6 +6,7 @@
 2. Expo API를 바꾸기 전에 설치된 SDK 버전과 일치하는 공식 문서를 확인합니다.
 3. **화면·부품 작업이면 코드를 고치기 전에 [pen 저장소](https://github.com/acttub/pen)의 `acttub-design-system.pen`을 Pen MCP로 읽고, 부품은 이 파일의 `4 부품`에서 고릅니다.**
    「의도된 차이」는 하나로 맞추지 않습니다.
+   Pen MCP를 쓸 수 없으면 같은 값과 화면 규칙을 모은 [DESIGN.md](DESIGN.md)를 읽습니다.
 4. 그 밖의 작업 갈래에 맞는 정본을 읽습니다.
    - **네이티브 설정·플러그인** → `app.json`, `app.config.js`, `plugins/*`
    - **EAS 빌드·제출·Firebase 파일** → `eas.json`, `.easignore`, `app.config.js`
