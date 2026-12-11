@@ -53,7 +53,7 @@ motion:
   ease-standard: { timingFunction: "cubic-bezier(0.4, 0, 0.2, 1)" }
 components:
   button-large: { height: 48px, rounded: "{rounded.lg}", backgroundColor: "{colors.blue}", textColor: "{colors.on-accent}", typography: "{typography.headline}" }
-  button-medium: { height: 40px, rounded: "{rounded.lg}", backgroundColor: "{colors.blue}", textColor: "{colors.on-accent}", typography: "{typography.headline}" }
+  button-medium: { height: 40px, rounded: "{rounded.lg}", backgroundColor: "{colors.blue}", textColor: "{colors.on-accent}", typography: "{typography.body2Bold}" }
   button-small: { height: 32px, rounded: "{rounded.md}", backgroundColor: "{colors.blue-soft}", textColor: "{colors.blue-deep}", typography: "{typography.body2Bold}" }
   nav-header: { height: 44px, typography: "{typography.headline}" }
   select-card: { rounded: "{rounded.lg}", padding: 20px, backgroundColor: "{colors.bg}", textColor: "{colors.text}" }

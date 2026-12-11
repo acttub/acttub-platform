@@ -126,10 +126,12 @@ test('DESIGN.md 값이 palette·tokens·motion·부품 값과 같다', () => {
   const sm = style(buttons, 'sm');
   const button = (height, rounded, bg, text, typo) =>
     `{ height: ${height}px, rounded: "{rounded.${rounded}}", backgroundColor: "{colors.${bg}}", textColor: "{colors.${text}}", typography: "{typography.${typo}}" }`;
+  // 글자 단계는 큰 버튼만 label, 중간·작은 버튼은 labelSmall 이다(buttons.tsx 의 size 분기).
+  assert.match(buttons, /size === 'lg' \? styles\.label : styles\.labelSmall/, '버튼 글자 단계 분기가 바뀌면 DESIGN.md 의 button-* typography 도 고치세요.');
   const large = [pick(base, /height: (\d+)/), pick(base, /borderRadius: radius\.(\w+)/), kebab(pick(style(buttons, 'primary'), /palette\.(\w+)/)), color(style(buttons, 'filledLabel')), typeName(style(buttons, 'label'))];
   expected.push(
     `button-large: ${button(...large)}`,
-    `button-medium: ${button(pick(style(buttons, 'md'), /height: (\d+)/), ...large.slice(1))}`,
+    `button-medium: ${button(pick(style(buttons, 'md'), /height: (\d+)/), ...large.slice(1, 4), typeName(style(buttons, 'labelSmall')))}`,
     `button-small: ${button(pick(sm, /height: (\d+)/), pick(sm, /borderRadius: radius\.(\w+)/), kebab(pick(sm, /backgroundColor: palette\.(\w+)/)), color(style(buttons, 'smLabel')), typeName(style(buttons, 'labelSmall')))}`,
   );
   const nav = read('components/ui/nav-header.tsx');
