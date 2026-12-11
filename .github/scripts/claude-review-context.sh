@@ -51,7 +51,7 @@ query($owner: String!, $name: String!, $pr: Int!) {
       }
     }
   }
-}' --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.comments.nodes[0].author.login == "claude")]')"
+}' --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.comments.nodes[0].author.login == "github-actions")]')"
 found="$(jq length <<< "$threads")"
 findings="$(jq -r '
   to_entries | map(
