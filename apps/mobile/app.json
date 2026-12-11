@@ -15,7 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.acttub.app",
-      "appleTeamId": "9R3T6AUA7X",
+      "appleTeamId": "D5M7KW6PDR",
       "usesAppleSignIn": true,
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
