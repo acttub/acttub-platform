@@ -84,11 +84,12 @@ test('react-native Switch 는 BlueSwitch 만 직접 쓴다', () => {
   );
 });
 
-test('DESIGN.md 값이 palette·tokens·motion 과 같다', () => {
+test('DESIGN.md 값이 palette·tokens·motion·부품 값과 같다', () => {
   const design = read('DESIGN.md');
   const kebab = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
   const block = (src, name) => src.match(new RegExp(`export const ${name} = \\{([^}]*)\\}`))[1];
   const pairs = (body) => [...body.matchAll(/([\w.]+|'[\d.]+'|[\d.]+):\s*(\d+)/g)].map(([, k, v]) => [k.replace(/'/g, ''), v]);
+  const num = (v) => String(Number(v));
   const expected = [];
 
   for (const [, name, hex] of read('constants/palette.ts').matchAll(/^\s*(\w+): '(#[0-9A-Fa-f]+)'/gm)) {
@@ -98,14 +99,35 @@ test('DESIGN.md 값이 palette·tokens·motion 과 같다', () => {
   for (const [, name, size, line, weight] of tokens.matchAll(
     /^\s*(\w+): \{ fontSize: (\d+), lineHeight: (\d+), fontWeight: '(\d+)' \}/gm,
   )) {
-    expected.push(`${name}: { fontSize: ${size}px, lineHeight: ${line}px, fontWeight: ${weight} }`);
+    expected.push(`${name}: { fontFamily: Pretendard, fontSize: ${size}px, lineHeight: ${line}px, fontWeight: ${weight} }`);
   }
   const px = (name) => pairs(block(tokens, name)).map(([k, v]) => `${k}: ${v}px`).join(', ');
   expected.push(`rounded: { ${px('radius')} }`, `spacing: { ${px('space')} }`);
-  const ms = pairs(block(read('constants/motion.ts'), 'motion')).map(([k, v]) => `${k}: ${v}ms`).join(', ');
-  expected.push(`motion: { ${ms} }`);
 
-  assert.ok(expected.length >= 39, `읽은 값이 너무 적습니다(${expected.length}). 정규식을 확인하세요.`);
+  const shadow = tokens.match(/export const shadowOverlay = \{[\s\S]*?\n\}/)[0];
+  const sv = (key) => shadow.match(new RegExp(`${key}: ([\\d.]+)`))[1];
+  assert.match(shadow, /shadowColor: '#000000'/, '그림자 색이 바뀌면 DESIGN.md 의 rgba 도 고치세요.');
+  expected.push(`shadow-overlay: "0 ${sv('height')}px ${sv('shadowRadius')}px rgba(0,0,0,${sv('shadowOpacity')})"`);
+
+  const motionSrc = read('constants/motion.ts');
+  for (const [k, v] of pairs(block(motionSrc, 'motion'))) expected.push(`${k}: { duration: ${v}ms }`);
+  for (const [, name, args] of motionSrc.matchAll(/^\s*(\w+): Easing\.bezier\(([^)]*)\)/gm)) {
+    expected.push(`ease-${name}: { timingFunction: "cubic-bezier(${args.split(',').map((x) => num(x.trim())).join(', ')})" }`);
+  }
+
+  const buttons = read('components/ui/buttons.tsx');
+  const base = buttons.match(/^\s*base: \{\s*height: (\d+)/m)[1];
+  const md = buttons.match(/^\s*md: \{ height: (\d+)/m)[1];
+  const sm = buttons.match(/^\s*sm: \{ height: (\d+)/m)[1];
+  const header = read('components/ui/nav-header.tsx').match(/^\s*row: \{ height: (\d+)/m)[1];
+  expected.push(
+    `button-large: { height: ${base}px`,
+    `button-medium: { height: ${md}px`,
+    `button-small: { height: ${sm}px`,
+    `nav-header: { height: ${header}px`,
+  );
+
+  assert.ok(expected.length >= 49, `읽은 값이 너무 적습니다(${expected.length}). 정규식을 확인하세요.`);
   const missing = expected.filter((line) => !design.includes(line));
-  assert.deepEqual(missing, [], 'constants 값이 바뀌면 DESIGN.md 앞부분도 같이 고치세요.');
+  assert.deepEqual(missing, [], 'constants·부품 값이 바뀌면 DESIGN.md 앞부분도 같이 고치세요.');
 });
