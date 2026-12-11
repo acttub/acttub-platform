@@ -13,7 +13,7 @@ export type WaitTab = '/practice?mode=reading' | '/practice?mode=coaching';
  * 막힌 이동은 `repeat` 로 이어 간다(expo-router SDK 58). SDK 58 은 막기를 켠 채 `data.action` 을 다시 보내면 또 막아
  * 콜백이 끝없이 돈다. `repeat` 는 이 화면의 막기를 풀고 같은 이동을 보낸다. 그래서 화면이 내려가기 전에 머리 속성
  * (preventNativeDismiss)이 한 번 바뀐다. SOMA-972 때는 이 순서에서 안드로이드 react-native-screens 4.16 이
- * "ScreenStackFragment added into a non-stack container" 로 앱을 껐다. 4.30 에서 다시 나는지는 실기기로 본다.
+ * "ScreenStackFragment added into a non-stack container" 로 앱을 껐다. 4.31 에서 다시 나는지는 실기기로 본다.
  */
 export function useWaitExit(
   waiting: boolean,
