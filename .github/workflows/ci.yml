@@ -1,4 +1,4 @@
-# PR 게이트 CI — dev·main으로 향하는 PR에서 웹·API·모바일을 검증합니다.
+# PR 게이트 CI — dev·main으로 향하는 PR에서 웹·API·모바일·ops를 검증합니다.
 # 이 잡들을 ruleset 의 required status check 로 넣어야 초록불이어야만 머지가 됩니다.
 # check 의 context 는 잡 id 가 아니라 `name:` 전체라, 잡 이름을 바꾸면 ruleset
 # "Require pull requests and checks (dev, main)" 의 필수 검사 목록도 고칩니다.
@@ -62,7 +62,7 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # pnpm-workspace.yaml가 apps/mobile(Expo)을 제외하므로 웹만 설치됩니다.
+      # pnpm-workspace.yaml가 apps/mobile(Expo)을 제외하므로 웹과 ops만 설치됩니다.
       - name: Install
         if: steps.changes.outputs.web == 'true'
         run: pnpm install --frozen-lockfile
@@ -189,7 +189,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      # smoke 가 읽지 않는 경로(apps/mobile·deploy/monitoring·문서)만 바뀐 dev PR 은 단계를 건너뜁니다.
+      # smoke 가 읽지 않는 경로(apps/mobile·apps/ops·deploy/monitoring·문서)만 바뀐 dev PR 은 단계를 건너뜁니다.
       # restore 판정은 그와 따로 restore-db.sh 왕복만 켭니다.
       - name: 변경 범위 판정
         id: changes
@@ -304,6 +304,60 @@ jobs:
       - name: Backup (PostgreSQL dump · restore · scheduler · failures)
         if: steps.changes.outputs.restore == 'true'
         run: deploy/home/backup-smoke.sh
+
+  # ops 가 읽지 않는 경로만 바뀐 dev PR 은 단계를 건너뜁니다(규칙은 ci-changes.sh 머리말). 공개 저장소 점검은
+  # 판정과 상관없이 돕니다.
+  ops:
+    name: ops (test · build · smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: 공개 저장소 점검
+        run: |
+          hits="$(git grep -nIE '@[a-z0-9.-]+\.(com|kr|io)|github_pat_|ghp_|sk-lf-|pk-lf-|AKIA' -- apps/ops \
+            | grep -vE '@example\.(com|test)' || true)"
+          if [ -n "$hits" ]; then
+            printf '%s\n' "$hits"
+            echo "::error::apps/ops 에 이메일·토큰 모양의 값이 있습니다."
+            exit 1
+          fi
+
+      - name: 변경 범위 판정
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: .github/scripts/ci-changes.sh
+
+      - uses: pnpm/action-setup@v6
+        if: steps.changes.outputs.ops == 'true'
+        with:
+          version: 11.1.2
+
+      - uses: actions/setup-node@v7
+        if: steps.changes.outputs.ops == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        if: steps.changes.outputs.ops == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        if: steps.changes.outputs.ops == 'true'
+        run: pnpm --filter ops test
+
+      - name: Build
+        if: steps.changes.outputs.ops == 'true'
+        run: pnpm --filter ops build
+
+      - name: Smoke
+        if: steps.changes.outputs.ops == 'true'
+        run: apps/ops/scripts/smoke.sh
 
   # 모바일은 pnpm 워크스페이스 밖이라(pnpm-workspace.yaml 의 !apps/mobile) 위 web
   # 잡이 설치조차 하지 않습니다. apps/mobile 은 이 잡만 검증합니다.
@@ -468,7 +522,7 @@ jobs:
   # required check 가 아니고 PR 에서는 skipped 라 ruleset 과 무관합니다.
   nightly_notify:
     name: 매일 전체 검증 실패 통지
-    needs: [web, api, smoke, smoke_monitoring, smoke_restore, mobile, sonar]
+    needs: [web, api, smoke, smoke_monitoring, smoke_restore, mobile, ops, sonar]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     steps:
@@ -476,7 +530,7 @@ jobs:
         env:
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }} sonar=${{ needs.sonar.result }}
+          RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }} ops=${{ needs.ops.result }} sonar=${{ needs.sonar.result }}
         run: |
           set -euo pipefail
           if [ -z "$WEBHOOK" ]; then
