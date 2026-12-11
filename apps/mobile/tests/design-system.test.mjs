@@ -115,19 +115,34 @@ test('DESIGN.md 값이 palette·tokens·motion·부품 값과 같다', () => {
     expected.push(`ease-${name}: { timingFunction: "cubic-bezier(${args.split(',').map((x) => num(x.trim())).join(', ')})" }`);
   }
 
+  // 부품: 앞부분 components 줄 전체를 부품 파일의 스타일에서 만든다.
+  const spaceValue = Object.fromEntries(pairs(block(tokens, 'space')));
+  const style = (src, key) => src.match(new RegExp(`^\\s*${key}: (\\{[^}]*\\}|type\\.\\w+)`, 'm'))[1];
+  const pick = (body, re) => body.match(re)?.[1];
+  const color = (body) => kebab(pick(body, /(?:color|backgroundColor): palette\.(\w+)/));
+  const typeName = (body) => pick(body, /type\.(\w+)/);
   const buttons = read('components/ui/buttons.tsx');
-  const base = buttons.match(/^\s*base: \{\s*height: (\d+)/m)[1];
-  const md = buttons.match(/^\s*md: \{ height: (\d+)/m)[1];
-  const sm = buttons.match(/^\s*sm: \{ height: (\d+)/m)[1];
-  const header = read('components/ui/nav-header.tsx').match(/^\s*row: \{ height: (\d+)/m)[1];
+  const base = buttons.match(/^\s*base: \{([\s\S]*?)\n\s*\}/m)[1];
+  const sm = style(buttons, 'sm');
+  const button = (height, rounded, bg, text, typo) =>
+    `{ height: ${height}px, rounded: "{rounded.${rounded}}", backgroundColor: "{colors.${bg}}", textColor: "{colors.${text}}", typography: "{typography.${typo}}" }`;
+  const large = [pick(base, /height: (\d+)/), pick(base, /borderRadius: radius\.(\w+)/), kebab(pick(style(buttons, 'primary'), /palette\.(\w+)/)), color(style(buttons, 'filledLabel')), typeName(style(buttons, 'label'))];
   expected.push(
-    `button-large: { height: ${base}px`,
-    `button-medium: { height: ${md}px`,
-    `button-small: { height: ${sm}px`,
-    `nav-header: { height: ${header}px`,
+    `button-large: ${button(...large)}`,
+    `button-medium: ${button(pick(style(buttons, 'md'), /height: (\d+)/), ...large.slice(1))}`,
+    `button-small: ${button(pick(sm, /height: (\d+)/), pick(sm, /borderRadius: radius\.(\w+)/), kebab(pick(sm, /backgroundColor: palette\.(\w+)/)), color(style(buttons, 'smLabel')), typeName(style(buttons, 'labelSmall')))}`,
+  );
+  const nav = read('components/ui/nav-header.tsx');
+  expected.push(`nav-header: { height: ${pick(style(nav, 'row'), /height: (\d+)/)}px, typography: "{typography.${typeName(style(nav, 'title'))}}" }`);
+  const select = read('components/ui/select-card.tsx');
+  const card = select.match(/^\s*card: \{([\s\S]*?)\n\s*\}/m)[1];
+  const on = select.match(/^\s*on: \{([\s\S]*?)\n\s*\}/m)[1];
+  expected.push(
+    `select-card: { rounded: "{rounded.${pick(card, /borderRadius: radius\.(\w+)/)}}", padding: ${spaceValue[pick(card, /padding: space\[([\d.]+)\]/)]}px, backgroundColor: "{colors.${kebab(pick(card, /backgroundColor: palette\.(\w+)/))}}", textColor: "{colors.${color(style(select, 'title'))}}" }`,
+    `select-card-selected: { backgroundColor: "{colors.${kebab(pick(on, /backgroundColor: palette\.(\w+)/))}}", textColor: "{colors.${color(style(select, 'titleOn'))}}" }`,
   );
 
-  assert.ok(expected.length >= 49, `읽은 값이 너무 적습니다(${expected.length}). 정규식을 확인하세요.`);
+  assert.ok(expected.length >= 50, `읽은 값이 너무 적습니다(${expected.length}). 정규식을 확인하세요.`);
   const missing = expected.filter((line) => !design.includes(line));
   assert.deepEqual(missing, [], 'constants·부품 값이 바뀌면 DESIGN.md 앞부분도 같이 고치세요.');
 });
