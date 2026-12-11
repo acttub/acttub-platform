@@ -119,7 +119,7 @@
       "@react-native-firebase/crashlytics",
       "./plugins/with-crashlytics-dsym.js",
       "./plugins/with-large-heap.js",
-      "./plugins/with-library-build-config.js",
+      "./plugins/with-agp9-compat.js",
       [
         "@react-native-google-signin/google-signin",
         {
