@@ -46,6 +46,24 @@ class CloudVoiceServiceTest {
     }
 
     @Test
+    void reading_cast_theVoiceListEngineIsCloudOnlyWhenUsableGrantedWithRoomAndSwitchedOn() {
+        repository.consent = "granted";
+        repository.daily = 299;
+        CloudVoiceService service = service(settings());
+        assertThat(service.status(USER, null, null).engine(false)).isEqualTo(CloudVoiceService.Engine.CLOUD);
+        assertThat(service.status(USER, null, null).engine(true)).as("앱 스위치를 끈 cloud_voice=off").isEqualTo(CloudVoiceService.Engine.DEVICE);
+
+        repository.daily = 300;
+        assertThat(service.status(USER, null, null).engine(false)).as("남은 한도가 없다").isEqualTo(CloudVoiceService.Engine.DEVICE);
+        repository.daily = 0;
+        repository.consent = "undecided";
+        assertThat(service.status(USER, null, null).engine(false)).as("동의 전").isEqualTo(CloudVoiceService.Engine.DEVICE);
+        repository.consent = "granted";
+        CloudVoiceSettings ended = new CloudVoiceSettings("tts-model", "key", OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
+        assertThat(service(ended).status(USER, null, null).engine(false)).as("무료 기간이 끝난 무료 배우").isEqualTo(CloudVoiceService.Engine.DEVICE);
+    }
+
+    @Test
     void missingConsentIsForbidden() {
         assertDetail(service(settings()), 403, "cloud_voice_consent_required");
     }

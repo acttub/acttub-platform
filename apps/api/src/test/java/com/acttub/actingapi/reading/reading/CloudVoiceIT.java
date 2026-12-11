@@ -21,6 +21,7 @@ import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -76,7 +77,7 @@ class CloudVoiceIT {
         assertThat(response.getStatus()).isEqualTo(200);
         JsonNode body = mapper.readTree(response.getContentAsString());
         assertThat(body.propertyNames().iterator()).toIterable().containsExactlyInAnyOrder(
-                "available", "free_until", "consent", "daily_limit", "daily_used", "reason", "pro_only");
+                "available", "free_until", "consent", "daily_limit", "daily_used", "reason", "pro_only", "voices");
         assertThat(body.path("available").booleanValue(false)).isTrue();
         assertThat(body.path("reason").stringValue(null)).isEqualTo("pro");
         assertThat(body.path("pro_only").booleanValue(false)).isFalse();
@@ -85,6 +86,49 @@ class CloudVoiceIT {
         // Pro 에게 daily_limit 칸은 계정별 월 한도를 담는다(SOMA-949).
         assertThat(LenientJson.intValue(body.path("daily_limit"))).isEqualTo(10_000);
         assertThat(LenientJson.intValue(body.path("daily_used"))).isZero();
+        JsonNode voices = body.path("voices");
+        assertThat(voices.propertyNames().iterator()).toIterable().containsExactlyInAnyOrder("engine", "female", "male");
+        assertThat(voices.path("female").get(0).propertyNames().iterator()).toIterable()
+                .containsExactlyInAnyOrder("preset", "name", "sample_url", "device_style");
+        assertThat(voices.path("female").get(0).path("name").propertyNames().iterator()).toIterable().containsExactlyInAnyOrder("ko", "en");
+    }
+
+    @Test
+    @DisplayName("reading.cast: 고품질 목소리를 쓸 수 있고 동의한 회원의 voices 는 cloud, 같은 회원이 cloud_voice=off 로 물으면 device 다")
+    void reading_cast_voicesFollowTheEngineTheMemberWillHear() throws Exception {
+        JsonNode cloud = status("/v2/reading/voice/status").path("voices");
+        assertThat(cloud.path("engine").stringValue(null)).isEqualTo("cloud");
+        assertThat(cloud.path("female")).extracting(slot -> slot.path("preset").stringValue(null)).containsExactly("F2", "F4", "F1", "F3", "F5");
+        assertThat(cloud.path("female").get(0).path("sample_url").stringValue(null))
+                .isEqualTo("/v2/public/reading/voice-samples/gemini-aoede.m4a");
+
+        JsonNode off = status("/v2/reading/voice/status?cloud_voice=off").path("voices");
+        assertThat(off.path("engine").stringValue(null)).isEqualTo("device");
+        assertThat(off.path("female")).extracting(slot -> slot.path("preset").stringValue(null)).containsExactly("F1", "F2", "F3", "F4", "F5");
+    }
+
+    @Test
+    @DisplayName("reading.cast: 고품질 목소리를 못 쓰는 회원의 voices 는 device — 여자 자리 1은 「부드러운」(Gentle)·F1, 남자 자리 1은 「따뜻한」(Warm)·M4")
+    void reading_cast_aMemberWhoCannotUseCloudVoiceGetsTheDeviceList() throws Exception {
+        jdbc.update("DELETE FROM billing_pro_grants WHERE user_id=?", user);
+        JsonNode voices = status("/v2/reading/voice/status").path("voices");
+        assertThat(voices.path("engine").stringValue(null)).isEqualTo("device");
+        assertThat(voices.path("female").get(0)).isEqualTo(mapper.readTree("""
+                {"preset":"F1","name":{"ko":"부드러운","en":"Gentle"},
+                 "sample_url":"/v2/public/reading/voice-samples/supertonic-F1.mp3","device_style":"F1"}"""));
+        assertThat(voices.path("male").get(0)).isEqualTo(mapper.readTree("""
+                {"preset":"M1","name":{"ko":"따뜻한","en":"Warm"},
+                 "sample_url":"/v2/public/reading/voice-samples/supertonic-M4.mp3","device_style":"M4"}"""));
+        assertThat(voices.path("female")).extracting(slot -> slot.path("name").path("ko").stringValue(null))
+                .containsExactly("부드러운", "명랑한", "단정한", "밝은", "차분한");
+        assertThat(voices.path("male")).extracting(slot -> slot.path("name").path("ko").stringValue(null))
+                .containsExactly("따뜻한", "밝은", "묵직한", "담백한", "활기찬");
+    }
+
+    private JsonNode status(String url) throws Exception {
+        var response = mvc.perform(get(url).header("Authorization", bearer)).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        return mapper.readTree(response.getContentAsString());
     }
 
     @Test

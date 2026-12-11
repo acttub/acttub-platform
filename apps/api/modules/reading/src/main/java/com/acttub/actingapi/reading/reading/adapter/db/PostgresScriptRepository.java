@@ -445,7 +445,7 @@ class PostgresScriptRepository implements ScriptRepository {
     private List<CharacterView> characters(UUID scriptId) {
         List<ScriptCharacterJpaRepository.Profile> rows = characterRows.profiles(scriptId);
         List<String> voices = VoiceAssignment.assign(rows.stream()
-                .map(row -> new VoiceAssignment.Cast(row.getVoicePreset(), row.getGender(), row.getAgeBand())).toList());
+                .map(row -> new VoiceAssignment.Cast(row.getVoicePreset(), row.getGender())).toList());
         List<CharacterView> characters = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
             ScriptCharacterJpaRepository.Profile row = rows.get(i);

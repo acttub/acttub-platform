@@ -1,0 +1,34 @@
+{
+  "cloud": {
+    "female": [
+      { "preset": "F2", "name": { "ko": "10대", "en": "Teens" }, "sample_url": "/v2/public/reading/voice-samples/gemini-aoede.m4a", "device_style": "F2" },
+      { "preset": "F4", "name": { "ko": "20대", "en": "20s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-zephyr.m4a", "device_style": "F4" },
+      { "preset": "F1", "name": { "ko": "30대", "en": "30s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-kore.m4a", "device_style": "F1" },
+      { "preset": "F3", "name": { "ko": "40대", "en": "40s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-leda.m4a", "device_style": "F5" },
+      { "preset": "F5", "name": { "ko": "50대", "en": "50s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-callirrhoe.m4a", "device_style": "F3" }
+    ],
+    "male": [
+      { "preset": "M1", "name": { "ko": "10대", "en": "Teens" }, "sample_url": "/v2/public/reading/voice-samples/gemini-charon.m4a", "device_style": "M4" },
+      { "preset": "M4", "name": { "ko": "20대", "en": "20s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-fenrir.m4a", "device_style": "M2" },
+      { "preset": "M3", "name": { "ko": "30대", "en": "30s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-orus.m4a", "device_style": "M5" },
+      { "preset": "M2", "name": { "ko": "40대", "en": "40s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-puck.m4a", "device_style": "M1" },
+      { "preset": "M5", "name": { "ko": "50대", "en": "50s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-enceladus.m4a", "device_style": "M3" }
+    ]
+  },
+  "device": {
+    "female": [
+      { "preset": "F1", "name": { "ko": "부드러운", "en": "Gentle" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-F1.mp3", "device_style": "F1" },
+      { "preset": "F2", "name": { "ko": "명랑한", "en": "Cheerful" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-F2.mp3", "device_style": "F2" },
+      { "preset": "F3", "name": { "ko": "단정한", "en": "Composed" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-F5.mp3", "device_style": "F5" },
+      { "preset": "F4", "name": { "ko": "밝은", "en": "Bright" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-F4.mp3", "device_style": "F4" },
+      { "preset": "F5", "name": { "ko": "차분한", "en": "Calm" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-F3.mp3", "device_style": "F3" }
+    ],
+    "male": [
+      { "preset": "M1", "name": { "ko": "따뜻한", "en": "Warm" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-M4.mp3", "device_style": "M4" },
+      { "preset": "M2", "name": { "ko": "밝은", "en": "Bright" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-M1.mp3", "device_style": "M1" },
+      { "preset": "M3", "name": { "ko": "묵직한", "en": "Deep" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-M5.mp3", "device_style": "M5" },
+      { "preset": "M4", "name": { "ko": "담백한", "en": "Clean" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-M2.mp3", "device_style": "M2" },
+      { "preset": "M5", "name": { "ko": "활기찬", "en": "Lively" }, "sample_url": "/v2/public/reading/voice-samples/supertonic-M3.mp3", "device_style": "M3" }
+    ]
+  }
+}
