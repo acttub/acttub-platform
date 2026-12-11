@@ -17,11 +17,13 @@ import com.acttub.actingapi.account.auth.domain.RefreshToken;
 import com.acttub.actingapi.account.auth.schema.RefreshTokenEntity;
 import com.acttub.actingapi.account.auth.schema.UserEntity;
 import com.acttub.actingapi.account.auth.schema.UserIdentityEntity;
+import com.acttub.actingapi.platform.persistence.UniqueViolation;
 import com.acttub.actingapi.platform.schema.IdentityProvider;
 import com.acttub.actingapi.platform.schema.UserStatus;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.AuthenticatedUsers;
 import jakarta.persistence.EntityManager;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -115,6 +117,24 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
         return users.findAuthenticatedByIdentity(provider(provider), uid)
                 .map(PostgresAuthRepository::authenticated)
                 .orElse(null);
+    }
+
+    /**
+     * 같은 사람이 동시에 두 번 로그인하면 둘째의 UPDATE 는 0행이고, 첫째가 바꾼 sub 로 다시 찾는다. 새 sub 의 신원이 그 사이
+     * 따로 생겼으면 유니크 제약에 걸린다 — 덮지 않고 그 신원으로 찾는다.
+     */
+    @Override
+    public AuthenticatedUser adoptTransferredAppleIdentity(String transferSub, String newSub, Instant now) {
+        try {
+            transaction.executeWithoutResult(status ->
+                    identities.applyNewSub(IdentityProvider.APPLE, transferSub, newSub, now));
+        } catch (DataIntegrityViolationException race) {
+            // 아래 조회가 이미 있는 신원을 찾는다. 다른 제약이면 그대로 던진다.
+            if (!UniqueViolation.of(race, PostgresAppleTransferRecords.PROVIDER_UID_UNIQUE)) {
+                throw race;
+            }
+        }
+        return findByIdentity(IdentityProvider.APPLE.dbValue(), newSub);
     }
 
     @Override

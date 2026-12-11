@@ -686,6 +686,13 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   `aud` 다. 토큰이 없는 기존 애플 회원의 채우기가 실패하면 애플의 무응답은 삼키지 않고 보고한다
   (`AuthService.keepProviderToken` — 계속 못 채우면 탈퇴 때 폐기할 토큰이 없다). 이미 쓰인 코드 같은 예상된 거절은
   보고하지 않는다.
+- **애플 팀 이전**(SOMA-1245, V113): 보내는 팀이 받은 이전용 ID 는 `user_identities.apple_transfer_sub`(값이 있으면 유일), 받는 팀
+  sub 로 바꾼 시각은 `apple_transferred_at` 이다. 받기·바꾸기는 `account/auth/app/AppleTransferService` 가 하고 운영자가
+  `/v2/admin/apple-transfer/*` 로 한 묶음씩 부른다(경로는 `AdminService.ENABLED_WHEN` 을 지려고 content 에 있다). 애플 호출은
+  `integration/oidc/AppleUserMigrationClient` 뒤에 있고 행 하나가 트랜잭션 하나다(§5-4). 사용자별 거절(`AppleMigrationRejected`)은
+  사유별로 세기만 하고, 무응답은 세고 보고하며, 키 설정 오류는 그 묶음을 503 으로 멈춘다. 새 sub 가 다른 애플 신원에 있으면 덮지
+  않는다. 로그인의 이전용 ID 연결은 `AuthRepository#adoptTransferredAppleIdentity` 이고, 그 로그인의 코드로 애플 토큰을 받는 팀
+  토큰으로 바꾼다(`keepProviderToken`). 일괄로 바꾼 신원은 보내는 팀 토큰을 그대로 둔다. 탈퇴는 이전용 ID 도 비운다.
 - **연결 끊기 알림**(`POST /v2/auth/providers/{naver|kakao}/disconnect`): 응답 코드는 제공자가 정한다 — 카카오는
   사용자 정보가 없어도 200 으로 답하라고 하고 다른 응답은 발송 실패로 본다.
   - 네이버(개발가이드 §4.4): 폼으로 `clientId`·`encryptUniqueId`·`timestamp`·`signature`. 키는
