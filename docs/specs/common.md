@@ -19,7 +19,7 @@
 
 | 단계 | 경로 |
 |---|---|
-| 게이트 밖 | 로그인·가입 제출·게스트 시작·토큰 갱신·로그아웃·제공자 목록(`/v2/auth/**`), 동의 문서 조회와 제출(`/v2/consents/**`), 내 정보 조회와 탈퇴(`GET`·`DELETE /v2/me`), 푸시 토큰 삭제(`DELETE /v2/push-tokens` — 로그인 없이 받는다, account.notification), 푸시 열림 기록(`POST /v2/push-opens` — 동의가 남은 회원도 남긴다, 로그인한 회원만, account.notification), 공개 입시 정보(`/v2/admissions/**`), 오디션 공고 목록(`GET /v2/auditions`, app.audition), 공개 조회(`GET /v2/public/**` — 포트폴리오 공유 account.portfolio, 참여작 공유 challenge), 운영 경로(`/v2/admin/**`) |
+| 게이트 밖 | 로그인·가입 제출·게스트 시작·토큰 갱신·로그아웃·제공자 목록(`/v2/auth/**`), 동의 문서 조회와 제출(`/v2/consents/**`), 내 정보 조회와 탈퇴(`GET`·`DELETE /v2/me`), 푸시 토큰 삭제(`DELETE /v2/push-tokens` — 로그인 없이 받는다, account.notification), 푸시 열림 기록(`POST /v2/push-opens` — 동의가 남은 회원도 남긴다, 로그인한 회원만, account.notification), 공개 입시 정보(`/v2/admissions/**`), 오디션 공고 목록(`GET /v2/auditions`, app.audition), 공개 조회(`GET /v2/public/**` — 포트폴리오 공유 account.portfolio, 참여작 공유 challenge, 상대역 목소리 샘플 reading.cast), 운영 경로(`/v2/admin/**`) |
 | 게스트 전용 | 이관 코드 받기(`/v2/guest/**`) — 필요한 동의 문서가 없다. 회원이 부르면 403 `guest_only` (account.guest) |
 | 동의까지만 | 프로필 저장(`PUT /v2/me/profile`) — 개인정보를 받기 전에 수집 동의가 끝나 있어야 하고, 프로필이 빈 사람이 채우는 자리다 (account.profile) |
 | 개인정보 동의만 | 웹 유입 최초 기록(`PUT /v2/me/web-attribution`) — 회원·게스트 모두 인증과 현재 개인정보 수집·이용 동의가 필요하고 프로필은 보지 않는다. 앱 `PUT /v2/me/signup-attribution`·`PUT /v2/me/airbridge-device`(SOMA-643, 서버 재조회용 기기 ID 임시 보관)와 가입 직후 유입 경로 자기 응답 `PUT /v2/me/discovery`(SOMA-649)는 기존 회원 전용 보호 기능을 유지한다. |
@@ -70,8 +70,8 @@
   실린 `detail`을 그대로 보여 주기 때문에 여기만 `detail`이 코드가 아니라 문장이다. 문구를 고치면 옛 앱의
   화면이 바뀐다. 서버에 옛 규칙(로그인 즉시 계정 생성, 필수 문서만
   보는 게이트, 닉네임)을 남기지 않는다. 0.1.0이 막으려는 구멍을 옛 빌드 때문에 열어 두지 않기 위해서다.
-- `/v2` 밖(상태 확인·관리 포트), 제공자가 부르는 연결 끊기 콜백, 운영 토큰으로 여는 `/v2/admin/**`는 이 헤더를
-  보지 않는다.
+- `/v2` 밖(상태 확인·관리 포트), 제공자가 부르는 연결 끊기 콜백, 운영 토큰으로 여는 `/v2/admin/**`, 앱의 오디오 재생기가
+  여는 상대역 목소리 샘플(`/v2/public/reading/voice-samples/**`, reading.cast)은 이 헤더를 보지 않는다.
 - 새 앱은 426을 받으면 업데이트 안내 화면을 보여 준다. 뒤에 최소 판을 올려 같은 방식으로 안내할 수 있다.
 - 최소 판은 플랫폼(iOS·안드로이드, User-Agent 로 가른다)마다 두 값이 있고, 둘 중 높은 쪽보다 낮은 앱이 426을 받는다.
   사람이 정하는 `MIN_APP_VERSION_IOS`·`MIN_APP_VERSION_ANDROID`(SOMA-1049)와 서버가 스토어를 보고 올린 값(`app_min_versions`,
