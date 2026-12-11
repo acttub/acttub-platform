@@ -206,6 +206,7 @@ jobs:
         if: steps.changes.outputs.smoke == 'true'
         run: |
           .github/scripts/ci-changes-test.sh
+          .github/scripts/claude-review-context-test.sh
           .github/scripts/dev-merge-digest-test.sh
           .github/scripts/doc-refs-test.sh
           .github/scripts/jira-status-test.sh

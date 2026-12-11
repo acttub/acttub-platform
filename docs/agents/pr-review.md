@@ -1,7 +1,8 @@
 # PR 리뷰 기준
 
-PR 이 열리면 Claude 가 이 기준으로 먼저 리뷰해 `claude[bot]` 이름으로 댓글을 답니다
-([claude-review.yml](../../.github/workflows/claude-review.yml)). 승인하는 사람도 같은 기준으로 봅니다.
+PR 이 열리면 Claude 가 이 기준으로 먼저 리뷰해 `claude[bot]` 이름으로 댓글을 답니다. PR 에 푸시할 때마다 새로 올라온
+커밋만 다시 리뷰하고, 앞서 단 지적은 되풀이하지 않습니다([claude-review.yml](../../.github/workflows/claude-review.yml)).
+승인하는 사람도 같은 기준으로 봅니다.
 Claude 리뷰는 의견일 뿐이고 승인은 사람이 합니다(루트 `CLAUDE.md` 「커밋」).
 
 ## 지적하는 법
