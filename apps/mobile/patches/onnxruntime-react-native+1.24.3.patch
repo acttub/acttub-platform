@@ -1,3 +1,18 @@
+diff --git a/node_modules/onnxruntime-react-native/android/build.gradle b/node_modules/onnxruntime-react-native/android/build.gradle
+--- a/node_modules/onnxruntime-react-native/android/build.gradle
++++ b/node_modules/onnxruntime-react-native/android/build.gradle
+@@ -247,10 +247,7 @@ dependencies {
+     extractLibs "com.microsoft.onnxruntime:onnxruntime-android:latest.integration@aar"
+   }
+ 
+-  if (VersionNumber.parse(REACT_NATIVE_VERSION) < VersionNumber.parse("0.71")) {
+-    extractLibs "com.facebook.fbjni:fbjni:+:headers"
+-    extractLibs "com.facebook.fbjni:fbjni:+"
+-  }
++  // acttub: Gradle 9 에서 VersionNumber 가 없어져 이 줄에서 빌드가 멈춘다. RN 0.71 미만용 fbjni 분기라 지운다.
+ 
+   // By default it will just include onnxruntime full aar package
+   if (ortExtensionsEnabled) {
 diff --git a/node_modules/onnxruntime-react-native/ios/OnnxruntimeModule.mm b/node_modules/onnxruntime-react-native/ios/OnnxruntimeModule.mm
 index 8155f92..8007c07 100644
 --- a/node_modules/onnxruntime-react-native/ios/OnnxruntimeModule.mm
