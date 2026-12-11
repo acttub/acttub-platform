@@ -54,7 +54,7 @@ class VoiceSetCatalogTest {
                 String file = slot.sampleUrl().substring(VoiceSetCatalog.SAMPLE_PATH.length());
                 VoiceSetCatalog.Sample sample = catalog.sample(file);
                 assertThat(sample).as(file).isNotNull();
-                assertThat(sample.bytes()).as(file).isEqualTo(classpath("reading/voice-samples/" + file));
+                assertThat(sample.body().getByteArray()).as(file).isEqualTo(classpath("reading/voice-samples/" + file));
                 assertThat(sample.type().toString()).as(file).isEqualTo(file.endsWith(".m4a") ? "audio/mp4" : "audio/mpeg");
             }
         }

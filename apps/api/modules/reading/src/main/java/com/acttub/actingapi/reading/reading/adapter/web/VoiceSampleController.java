@@ -5,7 +5,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +41,6 @@ class VoiceSampleController {
         VoiceSetCatalog.Sample sample = voiceSets.sample(file);
         if (sample == null) throw new ApiException(404, "voice_sample_not_found");
         return ResponseEntity.ok().contentType(sample.type()).header(HttpHeaders.CACHE_CONTROL, CACHE)
-                .body(new ByteArrayResource(sample.bytes()));
+                .body(sample.body());
     }
 }

@@ -21,6 +21,7 @@ import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.VoiceSet;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.VoiceSlot;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceService.Engine;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -40,7 +41,7 @@ class VoiceSetCatalog {
     private static final MediaType AUDIO_MP4 = MediaType.parseMediaType("audio/mp4");
     private static final MediaType AUDIO_MPEG = MediaType.parseMediaType("audio/mpeg");
 
-    record Sample(byte[] bytes, MediaType type) {
+    record Sample(ByteArrayResource body, MediaType type) {
     }
 
     private final Map<Engine, VoiceSet> sets;
@@ -131,7 +132,7 @@ class VoiceSetCatalog {
             if (!samples.containsKey(file.group())) {
                 byte[] bytes = readSample.apply(file.group());
                 if (bytes == null || bytes.length == 0) throw invalid(at + ": 샘플 파일이 없다 " + SAMPLE_FOLDER + file.group());
-                samples.put(file.group(), new Sample(bytes, "m4a".equals(file.group(1)) ? AUDIO_MP4 : AUDIO_MPEG));
+                samples.put(file.group(), new Sample(new ByteArrayResource(bytes), "m4a".equals(file.group(1)) ? AUDIO_MP4 : AUDIO_MPEG));
             }
             String style = text(slot, "device_style");
             if (!DEVICE_STYLES.contains(style)) throw invalid(at + ".device_style=" + style);

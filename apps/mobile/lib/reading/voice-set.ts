@@ -138,7 +138,8 @@ export function deviceStyleOf(preset: string): string {
 /** 샘플 주소를 API 주소 기준으로 푼다. 절대 주소면 그대로다. */
 export function sampleUri(sampleUrl: string, baseUrl: string): string {
   if (/^[a-z][a-z\d+.-]*:/i.test(sampleUrl)) return sampleUrl;
-  return `${baseUrl.replace(/\/+$/, '')}/${sampleUrl.replace(/^\/+/, '')}`;
+  const base = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+  return sampleUrl.startsWith('/') ? base + sampleUrl : `${base}/${sampleUrl}`;
 }
 
 export function _resetVoiceSet(): void {
