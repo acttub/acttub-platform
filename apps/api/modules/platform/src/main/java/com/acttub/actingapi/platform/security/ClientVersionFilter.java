@@ -34,6 +34,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   <li>{@code /v2} 밖 — {@code /health} 와 관리 포트는 앱이 부르는 것이 아니다.</li>
  *   <li>제공자가 부르는 연결 끊기 콜백 — 네이버·카카오는 우리 헤더를 모른다.</li>
  *   <li>{@code /v2/admin/**} — 운영 토큰으로 여는 운영 도구의 경로이고 앱 빌드와 무관하다.</li>
+ *   <li>상대역 목소리 샘플({@code /v2/public/reading/voice-samples/**}, reading.cast) — 앱 판과 무관한 정적 파일이다.</li>
  * </ul>
  *
  * <p><b>플랫폼별 최소 판</b>(SOMA-1049) — {@code MIN_APP_VERSION_IOS}·{@code MIN_APP_VERSION_ANDROID} 보다 낮은 앱도
@@ -101,6 +102,8 @@ public class ClientVersionFilter extends OncePerRequestFilter {
                 || path.startsWith("/v2/billing/store-notify/")
                 // 보상형 광고 확인 콜백(SOMA-1067): AdMob 서버가 부른다. 앱 헤더가 없고 Google 서명이 권한이다.
                 || path.equals("/v2/coaching-rewards/ssv")
+                // 상대역 목소리 샘플(SOMA-1265): 앱 판과 무관한 정적 파일이라 판을 가를 일이 없다. 앱은 재생기에 주소만 넘긴다.
+                || path.startsWith("/v2/public/reading/voice-samples/")
                 || PATHS.match("/v2/auth/providers/*/disconnect", path);
     }
 

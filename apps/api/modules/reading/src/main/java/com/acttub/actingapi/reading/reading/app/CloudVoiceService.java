@@ -419,6 +419,18 @@ public final class CloudVoiceService {
 
     /** dailyLimit/dailyUsed는 구버전 호환 필드다. Pro에게는 한국 달력 월의 한도·사용량을 담는다. */
     public record Status(boolean available, java.time.OffsetDateTime freeUntil, String consent, int dailyLimit, int dailyUsed,
-            String reason, boolean proOnly) {}
+            String reason, boolean proOnly) {
+
+        /**
+         * 이 사람이 상대 대사를 들을 엔진 (reading.cast 「목소리 목록」). 쓸 수 있고 동의했고 남은 한도가 있으면 고품질, 아니면
+         * 기기다. 앱의 고품질 목소리 스위치가 꺼져 있으면 기기다.
+         */
+        public Engine engine(boolean switchedOff) {
+            return available && "granted".equals(consent) && dailyUsed < dailyLimit && !switchedOff ? Engine.CLOUD : Engine.DEVICE;
+        }
+    }
+
+    /** 상대 대사를 읽는 엔진. 고품질(서버 Gemini) 또는 기기 목소리 모델. */
+    public enum Engine { CLOUD, DEVICE }
     public record Result(String audioUrl, boolean cached, int expiresIn) {}
 }

@@ -23,6 +23,7 @@ import { disposeAudioPlayer } from '../../audio-dispose.ts';
 import { currentLanguage, translate as t } from '../../i18n.ts';
 import { isRejectedCloudVoiceRequest, shouldStopCloudVoiceForSession } from '../cloud-voice.ts';
 import { normalizeFloatSamples } from '../loudness.ts';
+import { deviceStyleOf } from '../voice-set.ts';
 
 import { currentNetworkType } from '../network';
 import { activeVariant, assetsPresent, downloadAssets, downloadVoiceStyle, MODEL_KINDS, type Variant } from './assets';
@@ -191,6 +192,7 @@ async function styleFor(preset?: string): Promise<{ voice: any; preset: string }
  * 미리 생성과 화면의 즉시 요청도 같은 엔진을 한 번에 하나만 사용한다.
  * isStale 이 차례가 왔을 때 true 면 만들지 않고 null 을 돌려준다 — [다음]을 연타해 지나간 줄들이 줄을 서 있으면
  * 도착한 줄이 그 줄들을 다 만들 때까지 소리 없이 기다리게 된다.
+ * preset 은 목소리 자리(M1~F5)다.
  */
 export function synthesize(
   text: string,
@@ -198,25 +200,26 @@ export function synthesize(
   preset = cfg.preset,
   options: { speed?: number; lang?: string; isStale?: () => boolean } = {},
 ): Promise<string | null> {
+  const style = deviceStyleOf(preset);
   const work = synthesisTail.then(() =>
-    options.isStale?.() ? null : synthesizeOne(text, scriptId, preset, options.speed ?? cfg.speed, options.lang ?? currentLanguage()),
+    options.isStale?.() ? null : synthesizeOne(text, scriptId, style, options.speed ?? cfg.speed, options.lang ?? currentLanguage()),
   );
   synthesisTail = work.catch(() => undefined);
   return work;
 }
 
-async function synthesizeOne(text: string, scriptId: string, preset: string, speed: number, lang: string): Promise<string | null> {
+async function synthesizeOne(text: string, scriptId: string, style: string, speed: number, lang: string): Promise<string | null> {
   if (!tts) throw new Error(t('reading.voiceNotReady'));
   const clean = (text ?? '').trim();
   if (!clean) return null;
 
-  const wanted = new File(Paths.cache, speechScriptFileName(scriptId, keyFor(clean, preset, speed, lang)));
+  const wanted = new File(Paths.cache, speechScriptFileName(scriptId, keyFor(clean, style, speed, lang)));
   if (wanted.exists) return wanted.uri;
 
-  const { voice, preset: used } = await styleFor(preset);
+  const { voice, preset: used } = await styleFor(style);
   // 요청한 목소리를 못 받아 기본 목소리로 읽었으면 기본 목소리의 열쇠로 남긴다. 요청한 열쇠로 남기면 나중에 그
   // 목소리를 받을 수 있게 돼도 저장본이 이미 있다며 계속 기본 목소리가 재생된다.
-  const out = used === preset ? wanted : new File(Paths.cache, speechScriptFileName(scriptId, keyFor(clean, used, speed, lang)));
+  const out = used === style ? wanted : new File(Paths.cache, speechScriptFileName(scriptId, keyFor(clean, used, speed, lang)));
   if (out.exists) return out.uri;
   // 모델은 31개 말을 읽을 줄 안다. 줄의 말(SOMA-751, line-language)을 받으면 그 말로, 아니면 앱을 쓰는 말로 읽는다(SOMA-544).
   // 말속도는 호출마다 바꿀 수 있다(듣고 따라 하기의 천천히 0.7×).

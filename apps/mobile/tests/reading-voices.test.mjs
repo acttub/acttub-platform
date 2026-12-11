@@ -63,54 +63,34 @@ test('reading.cast: [저장]은 저장된 값과 달라진 배역만 보낸다',
   ]);
 });
 
-// SOMA-670: 서버가 대본에서 뽑은 성별·나이대로 자동 목소리를 고른다. 앱은 저장 전 선택을 미리 보이려고 같은 규칙을 센다.
 const cg = (id, gender, age_band, voice_preset = null) => ({ id, name: id, order: 0, voice_preset, voice: 'F1', dialogue_count: 1, gender, age_band });
 
-test('reading.cast: 성별·나이대가 있으면 그에 맞는 목소리를 겹치지 않게 고른다(SOMA-670)', () => {
+test('reading.cast: 성별을 알면 그 성별의 자리 1→5 가운데 쓰지 않은 첫 자리다 — 나이대는 보지 않는다', () => {
   const cast = [cg('grandpa', 'm', 'senior'), cg('girl', 'f', 'young'), cg('mom', 'f', 'adult'), cg('boy', 'm', 'young'), cg('grandma', 'f', 'senior')];
   assert.deepEqual(shownVoices(cast, { grandpa: null, girl: null, mom: null, boy: null, grandma: 'F5' }), {
-    grandpa: 'M5', girl: 'F2', mom: 'F1', boy: 'M1', grandma: 'F5',
+    grandpa: 'M1', girl: 'F1', mom: 'F2', boy: 'M2', grandma: 'F5',
   });
-  // 고정한 목소리는 쓴 것으로 친다 — 노년 할머니가 F5 를 쥐었으니 다른 노년 여성은 다음 후보 F3.
-  const two = [cg('a', 'f', 'senior', 'F5'), cg('b', 'f', 'senior', 'M2')];
-  assert.equal(autoVoiceOf(two, {}, 'b'), 'F3');
-  // 아이는 청년 목록을 쓴다(자동으로 돌렸을 때 받을 목소리).
-  assert.equal(autoVoiceOf([cg('kid', 'm', 'child', 'M4')], {}, 'kid'), 'M1');
-  // 나이를 모르면 성별 기본 목록.
-  assert.equal(autoVoiceOf([cg('x', 'm', null, 'M4')], {}, 'x'), 'M1');
+  assert.deepEqual(Object.values(shownVoices([cg('a', 'f', 'young'), cg('b', 'm', 'young'), cg('c', 'f', 'senior', 'M3')], { c: null })), ['F1', 'M1', 'F2']);
+  assert.equal(autoVoiceOf([cg('a', 'f', 'senior', 'F1'), cg('b', 'f', 'senior', 'M2')], {}, 'b'), 'F2');
+  assert.equal(autoVoiceOf([cg('a', 'm', null, 'M4'), cg('b', 'm', null, 'M1')], {}, 'a'), 'M2');
 });
 
-test('reading.cast: 같은 성별 목소리를 다 쓰면 목록 첫 목소리를 다시 쓴다', () => {
+test('reading.cast: 같은 성별 자리를 다 쓰면 자리 1을 다시 쓴다', () => {
   const men = Array.from({ length: 6 }, (_, i) => cg(`m${i}`, 'm', 'adult', i === 0 ? 'F1' : null));
-  assert.deepEqual(Object.values(shownVoices(men, { m0: null })), ['M3', 'M4', 'M2', 'M1', 'M5', 'M3']);
+  assert.deepEqual(Object.values(shownVoices(men, { m0: null })), ['M1', 'M2', 'M3', 'M4', 'M5', 'M1']);
 });
 
-test('reading.cast: 성별을 모르면 성별 아는 배역이 적은 쪽, 같으면 예전 순환이되 이미 쓴 목소리는 건너뛴다', () => {
+test('reading.cast: 성별을 모르면 성별 아는 배역이 적은 쪽, 같으면 순환이되 이미 쓴 자리는 건너뛴다', () => {
   const mixed = [cg('a', 'f', 'young', 'M2'), cg('b', null, null), cg('c', null, null)];
-  // a 가 여자(F2)라 b 는 남자 M1, 이제 남녀가 같으니 c 는 순환 첫 자리 F1.
-  assert.deepEqual(shownVoices(mixed, { a: null }), { a: 'F2', b: 'M1', c: 'F1' });
+  assert.deepEqual(shownVoices(mixed, { a: null }), { a: 'F1', b: 'M1', c: 'F2' });
+  assert.deepEqual(shownVoices([cg('a', 'm', null, 'F3'), cg('b', null, null), cg('c', null, null)], { a: null }), { a: 'M1', b: 'F1', c: 'F2' });
   const pinnedF1 = [cg('a', null, null, 'F1'), cg('b', null, null, 'M2')];
   assert.equal(autoVoiceOf(pinnedF1, {}, 'b'), 'M1', '고정한 F1 은 건너뛴다');
 });
 
-// SOMA-670: M1·F5 같은 코드 대신 목소리 느낌으로 보인다. 저장 값은 그대로 코드다.
-import { readFileSync } from 'node:fs';
-const readSrc = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
-
-test('reading.cast: 목소리 정하기는 코드 대신 이름을 보이고, 나이 순서로 줄 세운다', () => {
-  const ko = readSrc('locales/ko.ts');
-  for (const [code, name] of [
-    // 이름 대신 나이대로 적는다(10/29) — 음높이가 높을수록 어린 쪽.
-    ['M1', '10대'], ['M4', '20대'], ['M3', '30대'], ['M2', '40대'], ['M5', '50대'],
-    ['F2', '10대'], ['F4', '20대'], ['F1', '30대'], ['F3', '40대'], ['F5', '50대'],
-  ]) {
-    assert.match(ko, new RegExp(`${code}: '${name}'`), code);
-  }
-});
-
 test('reading.cast: 여자 둘과 성별 모를 배역 하나면 그 배역은 남자 목소리다(SOMA-912 운영 대본)', () => {
   const cast = [cg('helen', 'f', 'senior'), cg('elsa', 'f', 'young'), cg('marius', null, null)];
-  assert.deepEqual(shownVoices(cast, { helen: 'F5' }), { helen: 'F5', elsa: 'F2', marius: 'M1' });
+  assert.deepEqual(shownVoices(cast, { helen: 'F5' }), { helen: 'F5', elsa: 'F1', marius: 'M1' });
   // 남자가 많으면 성별 모를 배역은 여자 목소리(앞 배역을 고정해 미리 셈을 부른다).
   const men = [cg('a', 'm', 'adult'), cg('b', 'm', null), cg('c', null, null)];
   assert.deepEqual(shownVoices(men, { a: 'M4' }), { a: 'M4', b: 'M1', c: 'F1' });

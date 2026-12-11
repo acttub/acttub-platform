@@ -635,6 +635,8 @@ class ErrorContractInventoryTest {
                     "reading.reading.app.CloudVoiceServiceTest"),
             covered("reading.reading.adapter.web.VoiceController|403|member_only", 1,
                     "reading.reading.CloudVoiceIT"),
+            covered("reading.reading.adapter.web.VoiceSampleController|404|voice_sample_not_found", 1,
+                    "reading.reading.VoiceSampleIT"),
             // 리딩 기기 목소리 모델(fp16 묶음) 주소. 위치 설정·스토리지가 없으면 503 이고 앱은 원본 fp32 를 받는다.
             covered("reading.reading.app.VoiceModelService|503|voice_model_unavailable", 1,
                     "reading.reading.app.VoiceModelServiceTest"),

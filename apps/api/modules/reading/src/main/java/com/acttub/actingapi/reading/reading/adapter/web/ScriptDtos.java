@@ -174,7 +174,7 @@ final class ScriptDtos {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int order,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String voicePreset,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
-                    description = "내 배역이 아닐 때 읽을 목소리(M1~M5·F1~F5). voice_preset 이 프리셋이면 그 값, 아니면 자동 값이다 — 대본의 모든 배역을 저장 순서로 돌며 고정값과 앞서 준 값을 뺀 채, 성별을 알면 성별·나이대의 선호 목록에서, 모르면 F1·M1·F2·M2… 순환에서 고른다(reading.cast)")
+                    description = "내 배역이 아닐 때 읽을 목소리 자리(M1~M5·F1~F5). voice_preset 이 자리면 그 값, 아니면 자동 값이다 — 대본의 모든 배역을 저장 순서로 돌며 고정값과 앞서 준 값을 뺀 채, 성별을 알면 그 성별의 자리 1→5 에서, 모르면 적은 쪽 성별의 자리나 F1·M1·F2·M2… 순환에서 고른다(reading.cast)")
             String voice,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, allowableValues = {"m", "f"},
                     description = "대본에서 읽은 배역의 성별(m 남·f 여). 나누기 작업이 모델 답에서 채우고, 모르거나 다른 경로로 만든 대본이면 null")
