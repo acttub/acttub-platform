@@ -479,6 +479,50 @@ class AccountLoginIT {
         assertThat(protectedApi(access).getStatus()).as("같은 토큰으로 허용된다").isEqualTo(200);
     }
 
+    @Test
+    void appleTeamTransfer_aTokenWithATransferSubTakesOverTheStoredIdentityInsteadOfSigningUp() throws Exception {
+        // 앱을 다른 Apple 팀으로 옮기면(SOMA-1245) 같은 사람의 sub 가 바뀌고, 옮기지 않은 사람의 토큰에 이전용 ID 가 온다.
+        // 이메일 없이도(가린 이메일을 쓰지 않은 사람) 이전용 ID 만으로 같은 계정이어야 한다.
+        String userId = signUp("apple", "old-team-sub");
+        jdbc.update("UPDATE user_identities SET apple_transfer_sub='t.moved' WHERE provider_uid='old-team-sub'");
+
+        JsonNode moved = login("apple", "new-team-sub|||t.moved");
+
+        assertThat(moved.path("result").stringValue(null)).isEqualTo("signed_in");
+        assertThat(moved.path("user").path("id").stringValue(null)).isEqualTo(userId);
+        assertThat(count("users")).as("새 계정을 만들지 않는다").isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT provider_uid || '/' || apple_transfer_sub || '/' || (apple_transferred_at IS NOT NULL)
+                FROM user_identities WHERE user_id = ?::uuid
+                """, String.class, userId)).isEqualTo("new-team-sub/t.moved/true");
+
+        assertThat(apple.exchangedCodes).as("옮겨 온 신원은 보내는 팀의 토큰을 받는 팀 토큰으로 바꾼다").hasSize(2);
+
+        JsonNode again = login("apple", "new-team-sub");
+        assertThat(again.path("user").path("id").stringValue(null)).as("다음부터는 새 sub 로 찾는다").isEqualTo(userId);
+        assertThat(apple.exchangedCodes).as("토큰이 있는 기존 회원은 다시 바꾸지 않는다").hasSize(2);
+
+        JsonNode unknown = login("apple", "stranger-new-sub|||t.never-issued");
+        assertThat(unknown.path("result").stringValue(null))
+                .as("이전용 ID 로도 못 찾으면 지금과 같이 처음 온 신원이다").isEqualTo("signup_required");
+        assertThat(count("user_identities")).isEqualTo(1);
+    }
+
+    @Test
+    void appleTeamTransfer_aWithdrawnIdentityIsNotTakenOverAndLosesItsTransferSub() throws Exception {
+        String userId = signUp("apple", "gone-old-sub");
+        jdbc.update("UPDATE user_identities SET apple_transfer_sub='t.gone' WHERE provider_uid='gone-old-sub'");
+        String access = login("apple", "gone-old-sub").path("access_token").stringValue(null);
+        assertThat(mvc.perform(delete("/v2/me").header("Authorization", "Bearer " + access))
+                .andReturn().getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM user_identities WHERE user_id = ?::uuid AND apple_transfer_sub IS NULL",
+                Integer.class, userId)).as("탈퇴는 이전용 ID 도 비운다").isEqualTo(1);
+        assertThat(login("apple", "gone-new-sub|||t.gone").path("result").stringValue(null))
+                .isEqualTo("signup_required");
+    }
+
     // ---- helpers ----
 
     /** 가입까지 끝낸 회원의 id. */

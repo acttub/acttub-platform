@@ -98,7 +98,8 @@ class PostgresAuthAccountErasure implements AccountErasure {
             entityManager.createQuery("""
                             update UserIdentityEntity i
                             set i.uidHash = :uidHash, i.providerUid = null,
-                                i.appleTokenEncrypted = null, i.naverTokenEncrypted = null
+                                i.appleTokenEncrypted = null, i.naverTokenEncrypted = null,
+                                i.appleTransferSub = null
                             where i.id = :id
                             """)
                     .setParameter("uidHash", secrets.identityHash(provider.dbValue(), providerUid))

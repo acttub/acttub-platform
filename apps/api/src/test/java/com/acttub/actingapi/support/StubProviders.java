@@ -1,12 +1,16 @@
 package com.acttub.actingapi.support;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import com.acttub.actingapi.integration.oidc.AppleMigrationRejected;
 import com.acttub.actingapi.integration.oidc.AppleTokenClient;
+import com.acttub.actingapi.integration.oidc.AppleUserMigrationClient;
 import com.acttub.actingapi.integration.oidc.InvalidIdentityToken;
+import com.acttub.actingapi.integration.oidc.ProviderConfigurationError;
 import com.acttub.actingapi.integration.oidc.KakaoUserClient;
 import com.acttub.actingapi.integration.oidc.NaverTokenClient;
 import com.acttub.actingapi.integration.oidc.ProviderIdentity;
@@ -19,12 +23,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
 /**
- * 실제 제공자를 부르지 않는 로그인과 탈퇴. 제공자 넷의 검증기와 바깥 호출 셋(애플 토큰 API, 카카오
- * 사용자 API, 네이버 토큰 API)을 통째로 스텁으로 바꾼다.
+ * 실제 제공자를 부르지 않는 로그인과 탈퇴. 제공자 넷의 검증기와 바깥 호출 넷(애플 토큰 API, 애플 사용자 이전
+ * API, 카카오 사용자 API, 네이버 토큰 API)을 통째로 스텁으로 바꾼다.
  *
- * <p>ID 토큰의 모양은 {@code 제공자ID|이메일|verified} 다. 이메일과 검증 표시는 생략할 수 있다 —
+ * <p>ID 토큰의 모양은 {@code 제공자ID|이메일|verified|이전용ID} 다. 뒤의 셋은 생략할 수 있다 —
  * {@code kakao-1} 은 이메일 없는 신원, {@code g-1|a@b.com|verified} 는 제공자가 검증한 이메일,
- * {@code n-1|a@b.com} 은 검증되지 않은 이메일이다. {@code invalid} 는 위조된 토큰이다.
+ * {@code n-1|a@b.com} 은 검증되지 않은 이메일이다. {@code a-new|||t.1} 은 애플 팀 이전 뒤 아직 옮기지 않은
+ * 사용자(SOMA-1245)의 토큰이다. {@code invalid} 는 위조된 토큰이다.
  *
  * <p>네이버는 앱이 ID 토큰을 내지 않는다. 스텁의 코드 교환은 <b>받은 authorization code 를 그대로 ID
  * 토큰으로</b> 돌려주므로, 테스트는 위 모양의 문자열을 {@code authorization_code} 로 보낸다. 카카오의
@@ -57,6 +62,12 @@ public class StubProviders {
 
     @Bean
     @Primary
+    StubAppleMigrations stubAppleMigrations() {
+        return new StubAppleMigrations();
+    }
+
+    @Bean
+    @Primary
     StubKakaoUsers stubKakaoUsers() {
         return new StubKakaoUsers();
     }
@@ -84,7 +95,8 @@ public class StubProviders {
                         parts[0],
                         parts.length > 1 && !parts[1].isEmpty() ? parts[1] : null,
                         parts.length > 2 && "verified".equals(parts[2]),
-                        "stub-client-id");
+                        "stub-client-id",
+                        parts.length > 3 && !parts[3].isEmpty() ? parts[3] : null);
             }
         };
     }
@@ -119,6 +131,52 @@ public class StubProviders {
                 throw new ProviderUnavailable("stub apple is down");
             }
             revokedGrants.add(grant);
+        }
+    }
+
+    /**
+     * 애플 사용자 이전 API(SOMA-1245). 이전용 ID 는 {@code t:<sub>}, 새 sub 는 {@code new:<이전용 ID>} 다.
+     * {@link #rejected} 에 넣은 값(sub 나 이전용 ID)은 {@code invalid_request} 로 거절하고, {@link #down} 에 넣은 값은 답하지 않는다.
+     * {@link #misconfigured} 면 애플이 우리 자격을 거절한 것이다.
+     */
+    public static class StubAppleMigrations implements AppleUserMigrationClient {
+        public volatile boolean misconfigured;
+        public final Set<String> rejected = ConcurrentHashMap.newKeySet();
+        public final Set<String> down = ConcurrentHashMap.newKeySet();
+        public final Map<String, String> newSubs = new ConcurrentHashMap<>();
+        public final List<String> asked = new CopyOnWriteArrayList<>();
+
+        public void reset() {
+            misconfigured = false;
+            rejected.clear();
+            down.clear();
+            newSubs.clear();
+            asked.clear();
+        }
+
+        @Override
+        public String transferSub(String sub, String clientId) {
+            answer(sub);
+            return "t:" + sub;
+        }
+
+        @Override
+        public String newSub(String transferSub, String clientId) {
+            answer(transferSub);
+            return newSubs.getOrDefault(transferSub, "new:" + transferSub);
+        }
+
+        private void answer(String value) {
+            asked.add(value);
+            if (misconfigured) {
+                throw new ProviderConfigurationError("stub apple rejected the client");
+            }
+            if (rejected.contains(value)) {
+                throw new AppleMigrationRejected("invalid_request");
+            }
+            if (down.contains(value)) {
+                throw new ProviderUnavailable("stub apple is down");
+            }
         }
     }
 

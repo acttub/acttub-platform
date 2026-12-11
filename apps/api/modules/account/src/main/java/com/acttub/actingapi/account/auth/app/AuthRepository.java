@@ -28,6 +28,12 @@ public interface AuthRepository {
     AuthenticatedUser findByIdentity(String provider, String providerUid);
 
     /**
+     * 애플 팀 이전(SOMA-1245) 뒤의 로그인. 보내는 팀이 받아 둔 이전용 ID 로 아직 옮기지 않은 애플 신원을 찾아 제공자 ID 를
+     * 받는 팀의 sub 로 바꾸고 그 계정을 돌려준다. 그런 신원이 없으면 {@code null} 이고 아무것도 바꾸지 않는다.
+     */
+    AuthenticatedUser adoptTransferredAppleIdentity(String transferSub, String newSub, Instant now);
+
+    /**
      * 계정·신원·동의 결정을 <b>한 트랜잭션에서</b> 만든다 — 가입 제출이 통과한 순간이다.
      *
      * <p>셋이 함께여야 한다. 계정만 생기고 동의가 빠지면 "동의 없이 개인정보를 갖고 있는" 계정이
