@@ -1,0 +1,585 @@
+---
+/**
+ * /ops/app-ads — 앱 안 광고 관리(SOMA-876). 밝은 전용 화면(AdsShell).
+ *
+ * 앱의 광고 칸에 붙는 광고(직접 받은 광고 · 우리 앱 광고)를 등록·수정하고, 켜기/멈추기/종료와 날짜별 노출·클릭을 본다.
+ * 운영 API(/v2/admin/ads)는 서버에서만 부른다(lib/app-ads.ts). 숫자: 노출 = 한 사람이 같은 광고를 하루에 한 번 본 수(사람·일),
+ * 클릭 = 누른 횟수, 광고를 만든 뒤 합계. 날짜는 모두 한국(KST). AdMob 광고의 노출·클릭은 AdMob 보고서에서 본다.
+ */
+import { isLoggedIn } from '../../lib/admin-auth'
+import AdsShell from '../../layouts/AdsShell.astro'
+import AdSlotShow from '../../components/AdSlotShow.astro'
+import {
+  AD_SIZES, AD_SLOTS, AUDIENCE_LABEL, KIND_LABEL, STATUS_LABEL, AppAdError, adminCall, clickRate, endsAtToDate, parseStats,
+  readAppAds, shareLabel, slotLabel, startsAtToDate, showingFor, type AppAd,
+} from '../../lib/app-ads'
+import { FREQUENCY_LIMITS, FREQUENCY_PENDING, frequencyLabel, parseFrequency, type FrequencySettings } from '../../lib/app-ads-frequency'
+import { APP_PATHS, endingSoon, isLive, liveSummary, sortAds, sumDay, thumbOf, yesterdayKst } from '../../lib/app-ads-view'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return new Response(null, {
+  status: 302,
+  headers: { Location: '/ops', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' },
+})
+
+let ads: AppAd[] = []
+let loadError: string | null = null
+try {
+  ads = await readAppAds()
+} catch (error) {
+  loadError = error instanceof AppAdError ? error.message : '광고 목록을 불러오지 못했습니다.'
+}
+
+// 광고 빈도 상한: 운영 API에 경로가 아직 없으면(404) 카드에 「서버 반영 전」만 보인다. 다른 실패는 카드에만 알린다.
+let frequency: FrequencySettings | null = null
+let frequencyNote: string | null = null
+try {
+  frequency = parseFrequency(await adminCall('/ad-settings'))
+  if (!frequency) frequencyNote = '운영 API 응답 형식이 달라졌습니다.'
+} catch (error) {
+  frequencyNote = error instanceof AppAdError && error.upstream === 404 ? FREQUENCY_PENDING : error instanceof AppAdError ? error.message : '광고 빈도 설정을 불러오지 못했습니다.'
+}
+
+const nf = new Intl.NumberFormat('ko-KR')
+const nowMs = Date.now()
+const yesterday = yesterdayKst(nowMs)
+const live = liveSummary(ads, nowMs)
+const soon = endingSoon(ads, nowMs)
+const mmdd = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
+const adName = (ad: AppAd) => ad.advertiser_name || ad.headline || '(이름 없음)'
+
+// 어제 노출·클릭: 켜진 광고마다 기존 통계 API 를 어제 하루로 불러 합친다. 실패해도 페이지는 뜨고 그 칸만 「—」.
+let yesterdayTotals: { impressions: number; clicks: number } | null = null
+if (!loadError) {
+  const settled = await Promise.allSettled(
+    ads.filter((ad) => isLive(ad, nowMs)).map(async (ad) => {
+      const stats = parseStats(await adminCall(`/ads/${ad.id}/stats`, { query: { from: yesterday, to: yesterday } }))
+      return stats ? { impressions: stats.impressions, clicks: stats.clicks } : null
+    }),
+  )
+  yesterdayTotals = sumDay(settled.map((row) => (row.status === 'fulfilled' ? row.value : null)))
+}
+
+const phases = ['둘러보기', '연습 중', '게시판(예약)'] as const
+const slotRows = AD_SLOTS.map((slot) => ({ slot, free: showingFor(slot.key, ads, 'free', nowMs), pro: showingFor(slot.key, ads, 'pro', nowMs) }))
+const hiddenPhaseCount = (phase: string) => AD_SLOTS.filter((slot) => slot.phase === phase).length
+const sorted = sortAds(ads)
+const counts = { active: ads.filter((ad) => ad.status === 'active').length, paused: ads.filter((ad) => ad.status === 'paused').length, ended: ads.filter((ad) => ad.status === 'ended').length }
+const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts_at), end_date: endsAtToDate(ad.ends_at) }))
+---
+<AdsShell title="광고 관리">
+  {loadError && (
+    <section class="mg-card mg-error" role="alert">
+      <h2>광고 목록을 불러오지 못했습니다</h2>
+      <p class="mg-sub" style="color:inherit">{loadError}</p>
+    </section>
+  )}
+
+  {!loadError && (
+    <section class="mg-stats" aria-label="요약">
+      <div class="mg-stat"><span>지금 켜진 광고</span><b>{nf.format(live.total)}개</b><small>직접 {live.direct} · 우리 앱 {live.house}</small></div>
+      <div class="mg-stat"><span>어제 노출</span><b>{yesterdayTotals ? `${nf.format(yesterdayTotals.impressions)}사람·일` : '—'}</b><small>{mmdd(yesterday)} (KST){yesterdayTotals ? '' : ' · 불러오지 못했어요'}</small></div>
+      <div class="mg-stat"><span>어제 클릭</span><b>{yesterdayTotals ? `${nf.format(yesterdayTotals.clicks)}회` : '—'}</b><small>{yesterdayTotals ? `클릭률 ${clickRate(yesterdayTotals.impressions, yesterdayTotals.clicks) ?? '—'}` : '불러오지 못했어요'}</small></div>
+      <div class="mg-stat"><span>곧 끝나는 광고</span><b>{soon.length}개</b><small>{soon.length ? `${adName(soon[0].ad)} · ${mmdd(soon[0].endDate)} 종료` : '7일 안에 끝나는 광고 없음'}</small></div>
+    </section>
+  )}
+
+  {!loadError && (
+    <section class="mg-card" aria-labelledby="mg-freq-title">
+      <div class="mg-head">
+        <div>
+          <h2 id="mg-freq-title">광고 빈도</h2>
+          <div class="mg-sub">한 사람에게 광고가 너무 자주 뜨지 않게 해요. 우리 앱 광고·AdMob·직접 광고를 모두 합쳐 세고, 상한을 넘으면 그 사이 칸은 비워요. 앱 빌드 없이 바로 반영돼요.</div>
+        </div>
+      </div>
+      {frequency ? (
+        <form class="mg-freq" id="mg-freq-form" novalidate>
+          <div class="mg-freq-line" id="mg-freq-summary">{frequencyLabel(frequency)}</div>
+          <div class="mg-freq-row">
+            <label>시간 (분)<input class="mg-in" name="window_minutes" type="number" inputmode="numeric" min={FREQUENCY_LIMITS.minutes.min} max={FREQUENCY_LIMITS.minutes.max} step="1" value={frequency.window_minutes} /></label>
+            <label>그동안 최대 (개)<input class="mg-in" name="window_cap" type="number" inputmode="numeric" min={FREQUENCY_LIMITS.cap.min} max={FREQUENCY_LIMITS.cap.max} step="1" value={frequency.window_cap} /></label>
+            <label>가입 첫날 최대 (개)<input class="mg-in" name="first_day_cap" type="number" inputmode="numeric" min={FREQUENCY_LIMITS.cap.min} max={FREQUENCY_LIMITS.cap.max} step="1" value={frequency.first_day_cap} /></label>
+            <button type="submit" class="mg-btn mg-primary" id="mg-freq-save">저장</button>
+          </div>
+          <div class="mg-note" id="mg-freq-msg" role="status">가입 후 24시간 안인 사람에게는 첫날 개수를 써요. 0이면 광고가 안 떠요.</div>
+        </form>
+      ) : (
+        <div class="mg-note" role="status">{frequencyNote}</div>
+      )}
+    </section>
+  )}
+
+  {!loadError && (
+    <section class="mg-card" aria-labelledby="mg-now-title">
+      <div class="mg-head">
+        <div><h2 id="mg-now-title">지금 앱에 뜨는 광고</h2><div class="mg-sub">화면마다 지금 사람들에게 보이는 광고예요. 직접 광고 → 우리 앱 광고 → AdMob 순서로 정해져요. 첫 연습 전인 사람에게는 어느 칸에도 안 떠요.</div></div>
+        <div class="mg-seg" id="mg-viewer"><button type="button" class="on" data-viewer="free">무료 사용자</button><button type="button" data-viewer="pro">Pro 사용자</button></div>
+      </div>
+      {phases.map((phase, index) => (
+        <div data-phase={phase} hidden={index > 0} id={`mg-phase-${index}`}>
+          <div class="mg-group">{phase === '게시판(예약)' ? '게시판 (예약)' : phase}</div>
+          <div class="mg-slots">
+            {slotRows.filter((row) => row.slot.phase === phase).map(({ slot, free, pro }) => (
+              <div class="mg-slot">
+                <span class="n">{slot.label}</span><span class="s">{AD_SIZES[slot.size].width}×{AD_SIZES[slot.size].height}</span>
+                <div data-viewer-only="free"><AdSlotShow show={free} size={slot.size} /></div>
+                <div data-viewer-only="pro"><AdSlotShow show={pro} size={slot.size} none={slot.phase === '연습 중' ? 'Pro에게는 안 떠요' : undefined} /></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      <button type="button" class="mg-more" id="mg-more">+ 연습 중 화면 {hiddenPhaseCount('연습 중')}곳 · 게시판 {hiddenPhaseCount('게시판(예약)')}곳 더 보기</button>
+    </section>
+  )}
+
+  <section class="mg-card" aria-labelledby="mg-list-title">
+    <div class="mg-head">
+      <div><h2 id="mg-list-title">광고 목록</h2><div class="mg-sub">켜고 끄면 앱은 다음에 화면을 열 때부터 바뀌어요. 노출은 사람·일, 클릭은 회이고 광고를 만든 뒤 합계예요.</div></div>
+      <div class="mg-seg" id="mg-tabs">
+        <button type="button" class="on" data-tab="active">진행 중 {counts.active}</button>
+        <button type="button" data-tab="paused">멈춤 {counts.paused}</button>
+        <button type="button" data-tab="ended">종료 {counts.ended}</button>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="mg-table">
+        <thead><tr><th>켜기</th><th>배너</th><th>광고</th><th>들어간 화면</th><th>기간 (KST)</th><th class="num">노출</th><th class="num">클릭</th><th></th></tr></thead>
+        <tbody>
+          {sorted.map((ad) => {
+            const thumb = thumbOf(ad)
+            return (
+              <tr data-ad-row={ad.id} data-status={ad.status} class:list={[ad.status !== 'active' && 'mg-row-off']}>
+                <td><input type="checkbox" class="mg-tg" role="switch" data-ad-toggle={ad.id} checked={ad.status === 'active'} disabled={ad.status === 'ended'} title={ad.status === 'ended' ? '종료된 광고는 수정에서 다시 켤 수 있어요' : STATUS_LABEL[ad.status]} aria-label={`${adName(ad)} 켜기`} /></td>
+                <td>{thumb ? <img class="mg-thumb" src={thumb.url} alt="" loading="lazy" /> : <div class="mg-thumb-empty">{ad.headline ? '문구' : '배너 없음'}</div>}</td>
+                <td class="mg-name">
+                  <b>{adName(ad)}</b>
+                  <small><span class:list={['mg-chip', ad.kind === 'direct' ? 'c-direct' : 'c-house']}>{KIND_LABEL[ad.kind]}</span> {ad.kind === 'direct' ? (ad.link_url ?? '') : `${ad.audience === 'all' ? '모두' : `${AUDIENCE_LABEL[ad.audience]}만`} · ${ad.app_path ?? ''}`}{ad.kind === 'house' && shareLabel(ad.share_percent) && <span class="mg-chip c-admob" style="margin-left:6px">{shareLabel(ad.share_percent)}</span>}</small>
+                </td>
+                <td title={ad.slots.map((key) => slotLabel(key)).join(', ')}>{ad.slots.length}곳</td>
+                <td>{!ad.starts_at && !ad.ends_at ? '제한 없음' : `${startsAtToDate(ad.starts_at) ? mmdd(startsAtToDate(ad.starts_at)!) : '처음'} ~ ${endsAtToDate(ad.ends_at) ? mmdd(endsAtToDate(ad.ends_at)!) : '제한 없음'}`}</td>
+                <td class="num">{nf.format(ad.impressions)}</td>
+                <td class="num">{nf.format(ad.clicks)}</td>
+                <td><button type="button" class="mg-link" data-ad-edit={ad.id}>수정</button></td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+    <div class="mg-empty" id="mg-empty" hidden>이 상태의 광고가 없어요.</div>
+  </section>
+
+  <div class="mg-dim" id="mg-dim" hidden></div>
+  <form class="mg-drawer" id="mg-form" role="dialog" aria-modal="true" aria-labelledby="mg-form-title" hidden novalidate>
+    <div class="mg-form">
+      <h2 id="mg-form-title">광고 추가</h2>
+      <div class="mg-sub" id="mg-form-sub">오른쪽에서 앱에 어떻게 보이는지 바로 확인할 수 있어요.</div>
+      <input type="hidden" name="id" />
+      <div class="mg-f"><div class="lb">종류</div>
+        <div class="mg-tabs2" id="mg-kind"><button type="button" data-kind="direct" class="on">직접 받은 광고</button><button type="button" data-kind="house">우리 앱 광고</button></div>
+      </div>
+      <div class="mg-f"><label for="f-adv" id="f-adv-l">광고주</label><input class="mg-in" id="f-adv" name="advertiser_name" maxlength="80" placeholder="예: 한빛연기학원" /></div>
+      <div class="mg-f" data-for="direct"><label for="f-link">누르면 갈 주소</label><input class="mg-in" id="f-link" name="link_url" type="url" maxlength="2000" placeholder="https://" /></div>
+      <div class="mg-f" data-for="house" hidden><label for="f-path">앱 안 경로</label>
+        <input class="mg-in" id="f-path" name="app_path" maxlength="200" placeholder="/pro" list="mg-paths" autocomplete="off" />
+        <datalist id="mg-paths">{APP_PATHS.map((path) => <option value={path} />)}</datalist>
+        <div class="mg-chips" style="margin-top:8px">{APP_PATHS.map((path) => <button type="button" data-path={path}>{path}</button>)}</div>
+      </div>
+      <div class="mg-f" data-for="house" hidden><label for="f-aud">대상</label>
+        <select class="mg-in" id="f-aud" name="audience"><option value="all">모두</option><option value="free">무료 사용자만 (Pro 권유용)</option><option value="pro">Pro만</option></select>
+      </div>
+      <div class="mg-f"><label for="f-share">노출 비율 (%)</label>
+        <div class="mg-two"><input class="mg-in" id="f-share-range" type="range" min="0" max="100" step="1" value="50" aria-label="노출 비율 슬라이더" style="flex:1" /><input class="mg-in" id="f-share" name="share_percent" type="number" min="0" max="100" step="1" value="50" style="width:90px" /></div>
+        <div class="mg-note">나머지는 AdMob이 떠요. 0이면 AdMob만, 100이면 이 광고만 떠요.</div>
+      </div>
+      <div class="mg-f" data-for="house" hidden><label for="f-head">문구 (선택, 이미지가 없을 때 글자로 보여요)</label>
+        <input class="mg-in" id="f-head" name="headline" maxlength="80" />
+        <input class="mg-in" name="body" maxlength="200" placeholder="본문 (큰 칸에서만 보여요)" style="margin-top:8px" />
+      </div>
+      <div class="mg-f"><div class="lb">배너 이미지 <span class="mg-sub">PNG·JPEG·WebP, 2MB까지, 규격 크기 또는 2~4배</span></div>
+        <div class="mg-up">
+          {Object.entries(AD_SIZES).map(([size, spec]) => (
+            <label data-size-box={size}>
+              <input type="file" accept="image/png,image/jpeg,image/webp" data-upload={size} />
+              <img alt="" hidden />
+              <span data-up-text>{spec.width}×{spec.height}<br />올리기</span>
+              <button type="button" data-clear={size} hidden>지우기</button>
+              <input type="hidden" name={spec.field} />
+            </label>
+          ))}
+        </div>
+        <div class="mg-note" id="mg-image-msg" role="status"></div>
+      </div>
+      <div class="mg-f"><div class="lb">들어갈 화면</div>
+        {phases.map((phase) => (
+          <>
+            <div class="mg-phase">{phase}</div>
+            <div class="mg-chips">{AD_SLOTS.filter((slot) => slot.phase === phase).map((slot) => <button type="button" data-slot={slot.key} data-size={slot.size}>{slot.label}</button>)}</div>
+          </>
+        ))}
+        <div class="mg-note" id="mg-slot-msg" role="status"></div>
+      </div>
+      <div class="mg-f"><div class="lb">기간 (한국 날짜, 비우면 제한 없음)</div>
+        <div class="mg-two"><input class="mg-in" type="date" name="start_date" aria-label="시작일" /><input class="mg-in" type="date" name="end_date" aria-label="종료일 (그날 24시까지)" /></div>
+      </div>
+      <details class="mg-f mg-adv"><summary>고급</summary>
+        <label for="f-prio" style="font-size:13px;font-weight:700;display:block;margin-bottom:8px">우선순위 (0~1000, 클수록 먼저)</label>
+        <input class="mg-in" id="f-prio" name="priority" type="number" min="0" max="1000" step="1" value="0" />
+      </details>
+      <details class="mg-f mg-adv" id="mg-stats-box" hidden><summary id="mg-stats-open">날짜별 노출 · 클릭</summary>
+        <div class="mg-statsbox" id="mg-stats-body"></div>
+      </details>
+    </div>
+    <div class="mg-prev">
+      <div class="lb" id="mg-prev-title">앱 미리보기</div>
+      <div class="mg-phone"><div class="mg-ph-top" id="mg-ph-title">화면</div><div id="mg-ph-slot"></div><div class="mg-ph-row"></div><div class="mg-ph-row"></div><div class="mg-ph-row"></div><div class="mg-ph-row"></div></div>
+    </div>
+    <div class="mg-foot">
+      <span class="mg-msg" id="mg-form-msg" role="status"></span>
+      <div class="r">
+        <button type="button" class="mg-btn mg-danger" id="mg-end" hidden>광고 종료</button>
+        <button type="button" class="mg-btn mg-ghost" id="mg-reopen" hidden>다시 켜기</button>
+        <button type="button" class="mg-btn mg-ghost" id="mg-cancel">취소</button>
+        <button type="submit" class="mg-btn mg-primary" id="mg-save">광고 켜기</button>
+      </div>
+    </div>
+  </form>
+
+  <script is:inline id="mg-data" type="application/json" set:html={JSON.stringify({ ads: clientAds, today: yesterday, sizes: AD_SIZES, slots: AD_SLOTS }).replace(/</g, '\\u003c')}></script>
+</AdsShell>
+
+<script>
+  type ClientAd = {
+    id: string; kind: 'direct' | 'house'; status: string; slots: string[]; audience: string; priority: number; share_percent: number
+    advertiser_name: string | null; headline: string | null; body: string | null; link_url: string | null; app_path: string | null
+    image_large_banner: string | null; image_banner: string | null; image_medium_rectangle: string | null
+    image_large_banner_url: string | null; image_banner_url: string | null; image_medium_rectangle_url: string | null
+    start_date: string | null; end_date: string | null
+  }
+  type Slot = { key: string; label: string; size: string; phase: string }
+  const data = JSON.parse(document.getElementById('mg-data')!.textContent || '{}') as {
+    ads: ClientAd[]; sizes: Record<string, { width: number; height: number; label: string; field: string }>; slots: Slot[]
+  }
+  const $ = <T extends HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!
+  const $$ = <T extends HTMLElement>(sel: string, root: ParentNode = document) => [...root.querySelectorAll<T>(sel)]
+  const form = $<HTMLFormElement>('#mg-form')
+  const dim = $('#mg-dim')
+  const msg = $('#mg-form-msg')
+  const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement
+  const nf = new Intl.NumberFormat('ko-KR')
+  const objectUrls = new Map<string, string>() // size -> 새로 올린 파일 미리보기
+  const shown = new Map<string, string>() // size -> 지금 폼에 보이는 이미지 주소
+  let kind: 'direct' | 'house' = 'direct'
+  let selected: string[] = []
+  const sizeLabel = (size: string) => `${data.sizes[size].width}×${data.sizes[size].height}`
+  const slotOf = (key: string) => data.slots.find((slot) => slot.key === key)!
+
+  async function send(body: unknown) {
+    const response = await fetch('/ops/app-ads.json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(payload.error || `요청 실패 (${response.status})`)
+    return payload
+  }
+
+  // ─── 지금 뜨는 광고: 무료/Pro 전환, 접기 ───
+  document.body.dataset.viewer = 'free'
+  $$('#mg-viewer button').forEach((button) => button.addEventListener('click', () => {
+    document.body.dataset.viewer = button.dataset.viewer!
+    $$('#mg-viewer button').forEach((other) => other.classList.toggle('on', other === button))
+  }))
+  $('#mg-more')?.addEventListener('click', (event) => {
+    $$('[data-phase]').forEach((el) => { el.hidden = false })
+    ;(event.currentTarget as HTMLElement).hidden = true
+  })
+
+  // ─── 목록: 탭, 켜기 스위치 ───
+  let tab = 'active'
+  function applyTab() {
+    let visible = 0
+    $$('[data-ad-row]').forEach((row) => { const on = row.dataset.status === tab; row.hidden = !on; if (on) visible++ })
+    $('#mg-empty').hidden = visible > 0
+    $$('#mg-tabs button').forEach((button) => button.classList.toggle('on', button.dataset.tab === tab))
+  }
+  $$('#mg-tabs button').forEach((button) => button.addEventListener('click', () => { tab = button.dataset.tab!; applyTab() }))
+  applyTab()
+  $$<HTMLInputElement>('[data-ad-toggle]').forEach((toggle) => toggle.addEventListener('change', async () => {
+    const want = toggle.checked
+    toggle.disabled = true
+    try {
+      await send({ action: 'status', id: toggle.dataset.adToggle, status: want ? 'active' : 'paused' })
+      location.reload()
+    } catch (error) {
+      toggle.checked = !want
+      toggle.disabled = false
+      alert(`${want ? '켜기' : '멈추기'} 실패: ${error instanceof Error ? error.message : '알 수 없는 오류'}`)
+    }
+  }))
+
+  // ─── 서랍 ───
+  function setKind(next: 'direct' | 'house') {
+    kind = next
+    $$('#mg-kind button').forEach((button) => button.classList.toggle('on', button.dataset.kind === kind))
+    $$('[data-for]', form).forEach((el) => { el.hidden = el.dataset.for !== kind })
+    $('#f-adv-l').textContent = kind === 'direct' ? '광고주' : '이름 (관리자만 보는 이름)'
+    refreshSlots()
+  }
+  function hasImage(size: string) { return !!field(data.sizes[size].field).value }
+  function refreshSlots() {
+    $$('[data-slot]').forEach((chip) => {
+      const on = selected.includes(chip.dataset.slot!)
+      const missing = kind === 'direct' && !hasImage(chip.dataset.size!)
+      chip.classList.toggle('on', on)
+      chip.classList.toggle('need', missing && !on)
+      const base = slotOf(chip.dataset.slot!).label
+      chip.textContent = missing ? `${base} (${sizeLabel(chip.dataset.size!)} 필요)` : base
+    })
+    refreshPreview()
+  }
+  $$('[data-slot]').forEach((chip) => chip.addEventListener('click', () => {
+    const key = chip.dataset.slot!
+    const note = $('#mg-slot-msg')
+    note.textContent = ''
+    note.classList.remove('err')
+    if (selected.includes(key)) selected = selected.filter((item) => item !== key)
+    else if (kind === 'direct' && !hasImage(chip.dataset.size!)) {
+      note.textContent = `${slotOf(key).label} 칸에는 ${sizeLabel(chip.dataset.size!)} 배너가 필요해요. 위에서 먼저 올려 주세요.`
+      note.classList.add('err')
+      return
+    } else selected = [...selected, key]
+    refreshSlots()
+  }))
+  $$('[data-path]').forEach((button) => button.addEventListener('click', () => { field('app_path').value = button.dataset.path!; refreshPreview() }))
+
+  function refreshPreview() {
+    const key = selected[0]
+    const slot = key ? slotOf(key) : null
+    $('#mg-prev-title').textContent = `앱 미리보기${slot ? ` · ${slot.label}` : ''}`
+    $('#mg-ph-title').textContent = slot ? slot.label.replace(/ (위|기다리는 중|끝난 뒤|올린 뒤)$/, '') : '화면을 고르세요'
+    const box = $('#mg-ph-slot')
+    box.replaceChildren()
+    if (!slot) return
+    const spec = data.sizes[slot.size]
+    const url = shown.get(slot.size)
+    const wrap = document.createElement('div')
+    wrap.className = 'mg-ph-slot'
+    if (url) {
+      const img = document.createElement('img'); img.src = url; img.alt = ''
+      wrap.append(img)
+    } else {
+      const empty = document.createElement('div')
+      empty.className = 'mg-ph-empty'
+      empty.style.aspectRatio = `${spec.width}/${spec.height}`
+      empty.textContent = kind === 'house' && field('headline').value ? field('headline').value : `${spec.width}×${spec.height} 배너를 올리면 여기에 보여요`
+      wrap.append(empty)
+    }
+    const tag = document.createElement('em'); tag.textContent = '광고'
+    wrap.append(tag)
+    box.append(wrap)
+  }
+  form.addEventListener('input', (event) => { if ((event.target as HTMLInputElement).name === 'headline') refreshPreview() })
+
+  function setImage(size: string, ref: string | null, url: string | null) {
+    const box = $(`[data-size-box="${size}"]`)
+    field(data.sizes[size].field).value = ref ?? ''
+    const img = $<HTMLImageElement>('img', box)
+    const text = $('[data-up-text]', box)
+    if (ref && url) { img.src = url; img.hidden = false; shown.set(size, url) } else { img.removeAttribute('src'); img.hidden = true; shown.delete(size) }
+    text.innerHTML = ref ? `${sizeLabel(size)} ✓<br>올림` : `${sizeLabel(size)}<br>올리기`
+    box.classList.toggle('ok', !!ref)
+    $<HTMLElement>('[data-clear]', box).hidden = !ref
+  }
+  $$('[data-clear]').forEach((button) => button.addEventListener('click', (event) => {
+    event.preventDefault()
+    const size = button.dataset.clear!
+    setImage(size, null, null)
+    $<HTMLInputElement>(`[data-upload="${size}"]`).value = ''
+    if (kind === 'direct') selected = selected.filter((key) => slotOf(key).size !== size)
+    refreshSlots()
+  }))
+  $$<HTMLInputElement>('[data-upload]').forEach((picker) => picker.addEventListener('change', () => {
+    if (picker.files?.[0]) void upload(picker.dataset.upload!, picker.files[0], picker)
+  }))
+  async function upload(size: string, file: File, picker: HTMLInputElement) {
+    const note = $('#mg-image-msg')
+    note.classList.remove('err')
+    note.textContent = `${sizeLabel(size)} 올리는 중…`
+    try {
+      const response = await fetch(`/ops/app-ads-image.json?size=${size}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || `올리기 실패 (${response.status})`)
+      const previous = objectUrls.get(size)
+      if (previous) URL.revokeObjectURL(previous)
+      const url = URL.createObjectURL(file)
+      objectUrls.set(size, url)
+      setImage(size, payload.key, url)
+      note.textContent = `${sizeLabel(size)} 올렸어요 (${payload.width}×${payload.height})`
+      refreshSlots()
+    } catch (error) {
+      picker.value = ''
+      note.classList.add('err')
+      note.textContent = error instanceof Error ? error.message : '올리지 못했습니다'
+    }
+  }
+
+  let editing: ClientAd | null = null
+  function openDrawer(ad: ClientAd | null) {
+    editing = ad
+    form.reset()
+    field('id').value = ad?.id ?? ''
+    field('advertiser_name').value = ad?.advertiser_name ?? ''
+    field('link_url').value = ad?.link_url ?? ''
+    field('app_path').value = ad?.app_path ?? ''
+    field('headline').value = ad?.headline ?? ''
+    field('body').value = ad?.body ?? ''
+    field('audience').value = ad?.audience ?? 'all'
+    field('priority').value = String(ad?.priority ?? 0)
+    field('share_percent').value = String(ad?.share_percent ?? (ad?.kind === 'house' ? 50 : 100))
+    ;($('#f-share-range') as HTMLInputElement).value = field('share_percent').value
+    field('start_date').value = ad?.start_date ?? ''
+    field('end_date').value = ad?.end_date ?? ''
+    selected = ad ? [...ad.slots] : []
+    for (const [size, spec] of Object.entries(data.sizes)) {
+      setImage(size, (ad?.[spec.field as keyof ClientAd] as string | null) ?? null, (ad?.[`${spec.field}_url` as keyof ClientAd] as string | null) ?? null)
+    }
+    $$<HTMLButtonElement>('#mg-kind button').forEach((button) => { button.disabled = !!ad })
+    setKind(ad?.kind ?? 'direct')
+    $('#mg-form-title').textContent = ad ? '광고 수정' : '광고 추가'
+    $('#mg-save').textContent = ad ? '저장' : '광고 켜기'
+    $('#mg-end').hidden = !ad || ad.status === 'ended'
+    $('#mg-reopen').hidden = !ad || ad.status === 'active'
+    $('#mg-reopen').textContent = ad?.status === 'ended' ? '다시 켜기' : '켜기'
+    $('#mg-stats-box').hidden = !ad
+    ;($('#mg-stats-box') as HTMLDetailsElement).open = false
+    $('#mg-stats-body').replaceChildren()
+    $('#mg-image-msg').textContent = ''
+    $('#mg-slot-msg').textContent = ''
+    msg.textContent = ''
+    msg.classList.remove('err')
+    $<HTMLButtonElement>('#mg-save').disabled = false
+    dim.hidden = false
+    form.hidden = false
+    document.body.style.overflow = 'hidden'
+  }
+  function closeDrawer() { form.hidden = true; dim.hidden = true; document.body.style.overflow = '' }
+  $$('#mg-kind button').forEach((button) => button.addEventListener('click', () => { if (!editing) setKind(button.dataset.kind as 'direct' | 'house') }))
+  $('#mg-new').addEventListener('click', () => openDrawer(null))
+  $('#mg-cancel').addEventListener('click', closeDrawer)
+  dim.addEventListener('click', closeDrawer)
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !form.hidden) closeDrawer() })
+  $$('[data-ad-edit]').forEach((button) => button.addEventListener('click', () => {
+    const ad = data.ads.find((row) => row.id === button.dataset.adEdit)
+    if (ad) openDrawer(ad)
+  }))
+
+  function collect() {
+    const value = (name: string) => field(name).value
+    const images: Record<string, string> = {}
+    for (const spec of Object.values(data.sizes)) images[spec.field] = value(spec.field)
+    return {
+      kind, slots: selected, audience: kind === 'house' ? value('audience') : 'all', priority: Number(value('priority') || 0),
+      share_percent: value('share_percent') === '' ? (kind === 'house' ? 50 : 100) : Number(value('share_percent')),
+      advertiser_name: value('advertiser_name'), headline: value('headline'), body: value('body'),
+      link_url: value('link_url'), app_path: value('app_path'), start_date: value('start_date'), end_date: value('end_date'), ...images,
+    }
+  }
+  $('#f-share-range').addEventListener('input', (event) => { field('share_percent').value = (event.target as HTMLInputElement).value })
+  field('share_percent').addEventListener('input', () => { ($('#f-share-range') as HTMLInputElement).value = field('share_percent').value || '50' })
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const button = $<HTMLButtonElement>('#mg-save')
+    button.disabled = true
+    msg.classList.remove('err')
+    msg.textContent = '저장하는 중…'
+    try {
+      if (editing) await send({ action: 'update', id: editing.id, ad: { ...collect(), status: editing.status } })
+      else await send({ action: 'create', ad: collect() })
+      location.reload()
+    } catch (error) {
+      msg.classList.add('err')
+      msg.textContent = error instanceof Error ? error.message : '저장하지 못했습니다'
+      button.disabled = false
+    }
+  })
+  async function setStatus(status: string, ask?: string) {
+    if (!editing || (ask && !confirm(ask))) return
+    msg.classList.remove('err')
+    msg.textContent = '바꾸는 중…'
+    try {
+      await send({ action: 'status', id: editing.id, status })
+      location.reload()
+    } catch (error) {
+      msg.classList.add('err')
+      msg.textContent = error instanceof Error ? error.message : '바꾸지 못했습니다'
+    }
+  }
+  $('#mg-end').addEventListener('click', () => void setStatus('ended', '이 광고를 종료할까요? 나중에 다시 켤 수 있어요.'))
+  $('#mg-reopen').addEventListener('click', () => void setStatus('active'))
+
+  // ─── 날짜별 노출·클릭(수정 서랍 안) ───
+  const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
+  $('#mg-stats-box').addEventListener('toggle', async (event) => {
+    const box = event.currentTarget as HTMLDetailsElement
+    const body = $('#mg-stats-body')
+    if (!box.open || !editing || body.childElementCount) return
+    body.textContent = '불러오는 중…'
+    const to = addDays(new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), 0)
+    try {
+      const response = await fetch(`/ops/app-ads.json?action=stats&id=${editing.id}&from=${addDays(to, -29)}&to=${to}`)
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || `불러오기 실패 (${response.status})`)
+      const table = document.createElement('table')
+      const addRow = (cells: string[], tag = 'td', bold = false) => {
+        const tr = document.createElement('tr')
+        for (const text of cells) { const cell = document.createElement(tag); cell.textContent = text; if (bold) cell.style.fontWeight = '700'; tr.append(cell) }
+        table.append(tr)
+      }
+      addRow(['날짜 (KST)', '노출', '클릭'], 'th')
+      addRow(['최근 30일 합계', nf.format(payload.impressions), nf.format(payload.clicks)], 'td', true)
+      for (const day of [...payload.days].reverse()) addRow([day.day, nf.format(day.impressions), nf.format(day.clicks)])
+      body.replaceChildren(table)
+    } catch (error) {
+      body.textContent = error instanceof Error ? error.message : '불러오지 못했습니다'
+    }
+  })
+</script>
+
+<script>
+  // 광고 빈도 카드: 저장하면 /ops/app-ads.json 으로 보내고, 서버가 돌려준 값으로 요약을 갱신한다.
+  const freqForm = document.getElementById('mg-freq-form') as HTMLFormElement | null
+  if (freqForm) {
+    const freqMsg = document.getElementById('mg-freq-msg')!
+    const freqSave = document.getElementById('mg-freq-save') as HTMLButtonElement
+    const num = (name: string) => Number((freqForm.elements.namedItem(name) as HTMLInputElement).value)
+    freqForm.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      freqSave.disabled = true
+      freqMsg.className = 'mg-note'
+      freqMsg.textContent = '저장하는 중…'
+      try {
+        const response = await fetch('/ops/app-ads.json', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'settings', settings: { window_minutes: num('window_minutes'), window_cap: num('window_cap'), first_day_cap: num('first_day_cap') } }),
+        })
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(payload.error || `저장하지 못했어요 (${response.status})`)
+        if (!payload.settings) throw new Error(payload.message || '서버 반영 전이에요.')
+        const s = payload.settings
+        const minutes = s.window_minutes >= 60 && s.window_minutes % 60 === 0 ? `${s.window_minutes / 60}시간` : `${s.window_minutes}분`
+        document.getElementById('mg-freq-summary')!.textContent = `${minutes}에 ${s.window_cap}개까지 · 가입 첫날 ${s.first_day_cap}개`
+        freqMsg.textContent = '저장했어요. 앱은 다음에 화면을 열 때부터 따라요.'
+      } catch (error) {
+        freqMsg.className = 'mg-note err'
+        freqMsg.textContent = error instanceof Error ? error.message : '저장하지 못했어요.'
+      } finally {
+        freqSave.disabled = false
+      }
+    })
+  }
+</script>

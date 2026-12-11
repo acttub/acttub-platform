@@ -1,0 +1,177 @@
+---
+import Admin from '../../layouts/Admin.astro'
+import { isLoggedIn } from '../../lib/admin-auth'
+import { isReadingId, READING_FILTER_STATUSES, readingFilters, readingErrorMessage, readReadingSessions, readReadingDetail, type ReadingList, type ReadingDetail } from '../../lib/reading-records'
+export const prerender = false
+const protectedHeaders = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' }
+for (const [key, value] of Object.entries(protectedHeaders)) Astro.response.headers.set(key, value)
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return new Response(null, { status: 302, headers: { ...protectedHeaders, Location: '/ops' } })
+const filters = readingFilters(Astro.url.searchParams)
+const wanted = Astro.url.searchParams.get('session')
+let result: ReadingList | null = null, detail: ReadingDetail | null = null
+let loadError: string | null = null, detailError: string | null = null
+try { result = await readReadingSessions(filters) } catch (error) { loadError = readingErrorMessage(error) }
+if (wanted) {
+  if (!isReadingId(wanted)) detailError = '올바르지 않은 리딩 회차입니다.'
+  else try { detail = await readReadingDetail(wanted) } catch (error) { detailError = readingErrorMessage(error) }
+}
+const dates = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+const when = (value: string) => dates.format(new Date(value))
+const statusLabels = { in_progress: '진행 중', completed: '완료', stopped: '중단' }
+const modeLabels = { read: '리딩', quiz: '암기 퀴즈' }
+const lineLabels = { dialogue: '대사', direction: '지문', scene: '장면' }
+const sessionHref = (id: string) => `/ops/reading-sessions?${new URLSearchParams({ status: filters.status, limit: String(filters.limit), session: id })}#reading-detail`
+const recordings = new Map(detail?.recordings.map(recording => [recording.line_id, recording]) ?? [])
+---
+<Admin title="리딩 음성·대본" pageHint="회차별 배우 녹음과 대본">
+  <header class="ops-page-head">
+    <div><h1>리딩 음성·대본</h1><p>팀 계정을 제외한 리딩 회차의 배우 녹음과 대본을 확인합니다.</p></div>
+    <a class="btn btn-ghost" href="/ops/reading">리딩 지표</a>
+  </header>
+  <section class="overview-card reading-card" aria-labelledby="reading-filter-title">
+    <div class="card-head"><div><h2 id="reading-filter-title">회차 목록</h2><p>최근 회차부터 표시합니다. 대본과 전사는 회차를 선택할 때만 불러옵니다.</p></div>{result && <span class="mono">표시 {result.count}건</span>}</div>
+    <form method="get" class="reading-filters">
+      <label><span>상태</span><select name="status"><option value="all" selected={filters.status === 'all'}>전체</option>{READING_FILTER_STATUSES.map(value => <option value={value} selected={filters.status === value}>{statusLabels[value]}</option>)}</select></label>
+      <label><span>표시 개수</span><select name="limit"><option value="50" selected={filters.limit === 50}>50건</option><option value="100" selected={filters.limit === 100}>100건</option></select></label>
+      <button type="submit" class="btn btn-neon">조회</button>
+    </form>
+  </section>
+  {loadError && <p class="alert alert-bad" role="alert">{loadError}</p>}
+  {result?.sessions.length === 0 && <p class="note">조건에 맞는 리딩 회차가 없습니다.</p>}
+  {result && result.sessions.length > 0 && <section class="overview-card reading-card" aria-label="리딩 회차">
+    <div class="ops-table-wrap" tabindex="0"><table>
+      <thead><tr><th>배우</th><th>시작 일시</th><th>대본</th><th>상태</th><th>방식</th><th>녹음</th><th></th></tr></thead>
+      <tbody>{result.sessions.map(row => <tr class:list={{ selected: wanted === row.id }}>
+        <td><span class="badge badge-actor">배우 {row.actor}</span></td><td class="mono">{when(row.started_at)}</td><td class="script-title">{row.script_title}</td>
+        <td>{statusLabels[row.status]}</td><td>{modeLabels[row.mode]}</td><td>{row.recording_count}개</td><td><a class="btn btn-ghost" href={sessionHref(row.id)}>음성·대본 보기</a></td>
+      </tr>)}</tbody>
+    </table></div>
+  </section>}
+  {detailError && <p id="reading-detail" class="alert alert-bad" role="alert">{detailError}</p>}
+  {detail && <section id="reading-detail" class="overview-card reading-card" aria-labelledby="reading-detail-title">
+    <div class="card-head"><div><h2 id="reading-detail-title">{detail.session.script_title}</h2><p>배우 {detail.session.actor} · {when(detail.session.started_at)} · {statusLabels[detail.session.status]} · {modeLabels[detail.session.mode]} · {Math.floor(detail.session.elapsed_seconds / 60)}분 {detail.session.elapsed_seconds % 60}초</p></div></div>
+    <p class="note">배우의 대사별 녹음입니다. AI 상대역 음성은 기기에서 생성되어 서버에 저장되지 않습니다. 각 줄에는 마지막으로 저장한 녹음이 표시됩니다.</p>
+    {detail.recordings.length === 0 && <p class="alert">이 회차에는 저장된 배우 녹음이 없습니다. 대본은 아래에서 확인할 수 있습니다.</p>}
+    <section class="reading-player" data-reading-player hidden aria-live="polite" aria-label="선택한 녹음">
+      <h3 data-audio-title>배우 녹음</h3><p class="line-copy" data-audio-line></p><p data-audio-state>음성을 준비하고 있습니다.</p>
+      <div class="reading-actions"><button type="button" class="btn btn-neon" data-audio-play disabled>음성 재생</button><button type="button" class="btn btn-ghost" data-audio-reissue disabled>주소 재발급</button></div>
+      <audio controls preload="metadata" data-reading-audio></audio>
+    </section>
+    <h3 class="script-heading">대본 · {detail.lines.length}줄{detail.lines.length === 1 && <span class="badge script-warn">한 줄로 뭉친 대본</span>} <small>내 배역과 이번 회차의 연습 구간을 표시합니다. 지문은 파란 글자로 구분하며, 연습 중에는 화면에만 보이고 AI가 읽지 않습니다.</small></h3>
+    <div class="reading-lines">{detail.lines.map(line => { const audio = recordings.get(line.id); return <article class:list={['reading-line', `kind-${line.kind}`, { mine: line.is_mine, 'outside-range': !line.in_range }]}>
+      <header><span class="mono">{line.ordinal}</span><strong>{line.character_name ?? lineLabels[line.kind]}</strong>{line.is_mine && <span class="badge">내 배역</span>}{!line.in_range && <span class="badge">연습 구간 밖</span>}</header>
+      <p class="line-copy">{line.text}</p>
+      {audio ? <div class="recording">
+        <button type="button" class="btn btn-ghost" data-recording-id={audio.id} data-line-label={`${line.ordinal}번 줄 · ${line.character_name ?? lineLabels[line.kind]}`} data-line-text={line.text}>녹음 듣기</button>
+        <span class="muted">{(audio.duration_ms / 1000).toFixed(1)}초 · {audio.attempt_no}번째 시도</span>
+        {audio.transcript_source === 'stt' && <details><summary>기기 음성 인식 결과 · {audio.matched === true ? '대사 일치' : audio.matched === false ? '대사 불일치' : '대조 결과 없음'}</summary><p class="line-copy">{audio.transcript ?? '저장된 전사가 없습니다.'}</p></details>}
+      </div> : line.is_mine && line.in_range && <span class="muted">저장된 녹음 없음</span>}
+    </article> })}</div>
+  </section>}
+  <p class="muted v2-note">원문과 음성을 ops 저장본에 남기지 않습니다. 삭제·탈퇴한 자료는 제외하며, 녹음 주소는 요청할 때마다 10분 동안만 유효합니다.</p>
+</Admin>
+<script>
+  const player = document.querySelector<HTMLElement>('[data-reading-player]')
+  const audio = document.querySelector<HTMLAudioElement>('[data-reading-audio]')
+  const title = document.querySelector<HTMLElement>('[data-audio-title]')
+  const line = document.querySelector<HTMLElement>('[data-audio-line]')
+  const state = document.querySelector<HTMLElement>('[data-audio-state]')
+  const play = document.querySelector<HTMLButtonElement>('[data-audio-play]')
+  const reissue = document.querySelector<HTMLButtonElement>('[data-audio-reissue]')
+  let currentId = '', version = 0
+  let expiry: number | undefined
+  function clearAudio() {
+    if (expiry !== undefined) window.clearTimeout(expiry)
+    expiry = undefined
+    if (play) play.disabled = true
+    if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load() }
+  }
+  function failure(message: string) {
+    clearAudio()
+    if (state) state.textContent = message
+    if (reissue) { reissue.disabled = false; reissue.textContent = '주소 재발급' }
+  }
+  async function start(expected = version) {
+    if (!audio?.getAttribute('src') || !play || !state) return
+    play.disabled = true
+    state.textContent = '음성을 불러오고 있습니다.'
+    try {
+      await audio.play()
+      if (expected !== version) return
+      play.disabled = false
+      state.textContent = '음성을 재생하고 있습니다.'
+    } catch (error) {
+      if (expected !== version) return
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        play.disabled = false
+        state.textContent = '음성 재생 버튼을 눌러 주세요.'
+      } else failure('음성을 재생하지 못했습니다. 주소를 다시 발급해 주세요.')
+    }
+  }
+  async function issue() {
+    if (!audio || !player || !state || !play || !reissue || !currentId) return
+    const expected = ++version
+    clearAudio()
+    player.hidden = false
+    player.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    state.textContent = '재생 주소를 발급하고 있습니다.'
+    reissue.disabled = true
+    reissue.textContent = '발급 중'
+    play.textContent = '음성 재생'
+    try {
+      const response = await fetch(`/ops/reading-playback.json?id=${encodeURIComponent(currentId)}`, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      const payload = await response.json().catch(() => null)
+      if (expected !== version) return
+      if (!response.ok) throw new Error(typeof payload?.error === 'string' ? payload.error : '재생 주소를 발급하지 못했습니다.')
+      if (payload?.expires_in !== 600 || typeof payload?.playback_url !== 'string') throw new Error('재생 주소 응답 형식이 올바르지 않습니다.')
+      const url = new URL(payload.playback_url)
+      if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) throw new Error('올바르지 않은 재생 주소입니다.')
+      audio.src = url.href
+      reissue.disabled = false
+      reissue.textContent = '주소 재발급'
+      expiry = window.setTimeout(() => { ++version; failure('재생 주소가 만료되었습니다. 다시 발급해 주세요.') }, 600000)
+      await start(expected)
+    } catch (error) {
+      if (expected !== version) return
+      failure(error instanceof Error ? error.message : '음성을 불러오지 못했습니다.')
+    }
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-recording-id]').forEach(button => button.addEventListener('click', () => {
+    currentId = button.dataset.recordingId ?? ''
+    if (title) title.textContent = button.dataset.lineLabel ?? '배우 녹음'
+    if (line) line.textContent = button.dataset.lineText ?? ''
+    void issue()
+  }))
+  reissue?.addEventListener('click', () => void issue())
+  play?.addEventListener('click', () => { if (audio && !audio.paused) audio.pause(); else void start() })
+  audio?.addEventListener('playing', () => { if (play) { play.textContent = '일시 정지'; play.disabled = false } })
+  audio?.addEventListener('pause', () => { if (play) play.textContent = '음성 재생' })
+  audio?.addEventListener('ended', () => { if (play) play.textContent = '다시 재생'; if (state) state.textContent = '재생이 끝났습니다.' })
+  audio?.addEventListener('error', () => { if (audio.currentSrc) failure('음성을 재생하지 못했습니다. 주소를 다시 발급해 주세요.') })
+</script>
+<style>
+.reading-card { margin: 14px 0; }
+.reading-filters, .reading-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 12px; }
+.reading-filters label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
+.reading-filters select { min-height: 36px; padding: 0 30px 0 10px; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
+.reading-card td { vertical-align: middle; white-space: nowrap; }
+.reading-card .script-title { white-space: normal; min-width: 160px; max-width: 350px; overflow-wrap: anywhere; }
+.reading-card tr.selected { background: var(--surface-2); }
+.reading-player { padding: 18px; border: 1px solid var(--neon); border-radius: 10px; margin: 16px 0; scroll-margin-top: calc(var(--ops-topbar-height, 160px) + 16px); }
+.reading-player[hidden] { display: none; }
+.reading-player audio { display: block; width: min(100%, 720px); margin-top: 12px; }
+.script-heading { margin: 22px 0 12px; }
+.script-heading .script-warn { margin-left: 8px; font-size: 12px; font-weight: 400; background: var(--warn-bg); color: var(--warn); }
+.script-heading small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 6px; }
+.reading-line { border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 10px 0; }
+.reading-line.mine { border-left: 3px solid var(--neon); }
+.reading-line.outside-range { background: var(--surface-2); }
+.reading-line.kind-direction header strong, .reading-line.kind-direction .line-copy { color: var(--app); }
+.reading-line header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12px; }
+.line-copy { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; margin: 12px 0; }
+.recording > span { margin-left: 10px; font-size: 12px; }
+.recording details { margin-top: 12px; }
+.recording summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+#reading-detail { scroll-margin-top: calc(var(--ops-topbar-height, 160px) + 16px); }
+</style>

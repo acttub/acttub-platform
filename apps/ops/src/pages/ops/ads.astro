@@ -1,0 +1,38 @@
+---
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import { deriveAllPage } from '../../lib/all-page'
+import { readSnapshot, runLiveProbes } from '../../lib/ops-data'
+import Ads from '../../components/sections/Ads.astro'
+import NaverAds from '../../components/sections/NaverAds.astro'
+import { deriveNaverAds } from '../../lib/naver-ads'
+import { describeAdAccountScope } from '../../lib/ad-account-scope'
+
+export const prerender = false
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const probes = await runLiveProbes(true)
+const data = deriveAllPage(snapshot, { snapshotStale, probes })
+const naverAds = deriveNaverAds(snapshot.sections.naver_ads)
+const adsData: any = snapshot.sections.ads?.ok ? snapshot.sections.ads?.data : null
+const adAccountScope = describeAdAccountScope(adsData?.account?.id ?? null)
+---
+<OpsPage
+  title="광고"
+  pageHint={`인스타·네이버 광고 · ${adAccountScope.sourceLabel} · ${data.adsHint}`}
+  reachHint={data.reachHint}
+  adsHint={data.adsHint}
+  productHint={data.productHint}
+  aiHint={data.aiHint}
+  infraHint={data.infraHint}
+  jiraHint={data.jiraHint}
+  {snapshot}
+  {snapshotStale}
+  alarms={data.alarms}
+>
+  <Ads {data} {adAccountScope} title="인스타 광고 성과" />
+  <NaverAds view={naverAds} />
+</OpsPage>

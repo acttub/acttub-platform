@@ -1,0 +1,43 @@
+---
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import { deriveAllPage } from '../../lib/all-page'
+import { readSnapshot, runLiveProbes } from '../../lib/ops-data'
+import Summary from '../../components/sections/Summary.astro'
+import Traffic from '../../components/sections/Traffic.astro'
+import Ads from '../../components/sections/Ads.astro'
+import Product from '../../components/sections/Product.astro'
+import Ai from '../../components/sections/Ai.astro'
+import Infra from '../../components/sections/Infra.astro'
+import Jira from '../../components/sections/Jira.astro'
+
+export const prerender = false
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const probes = await runLiveProbes(true)
+const data = deriveAllPage(snapshot, { snapshotStale, probes })
+---
+<OpsPage
+  title="전체 카드"
+  pageHint="모든 운영 카드를 한 페이지에서 본다"
+  reachHint={data.reachHint}
+  adsHint={data.adsHint}
+  productHint={data.productHint}
+  aiHint={data.aiHint}
+  infraHint={data.infraHint}
+  jiraHint={data.jiraHint}
+  {snapshot}
+  {snapshotStale}
+  alarms={data.alarms}
+>
+  <Summary {data} />
+  <Traffic {data} />
+  <Ads {data} />
+  <Product {data} />
+  <Ai {data} />
+  <Infra {data} />
+  <Jira {data} />
+</OpsPage>

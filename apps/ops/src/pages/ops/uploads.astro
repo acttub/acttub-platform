@@ -1,0 +1,287 @@
+---
+/**
+ * /ops/uploads — 업로드만 한 영상.
+ *
+ * 영상 업로드는 끝났지만 아직 어떤 연습(코칭)·챌린지에도 쓰이지 않은 업로드를 날짜별·건별로 본다.
+ * 원본은 운영 API ops-core 의 upload_only_rows(가명·시각·플랫폼·기기·길이만). 판정·한계는 lib/upload-only.ts.
+ * 영상은 /ops/sessions 처럼 카드마다 바로 보인다. 화면을 그릴 때 보이는 카드만큼 운영 API 에서
+ * 10분짜리 재생 주소를 받아 넣는다(lib/upload-playback.ts signUploads). 10분이 지나 주소가 만료되면
+ * 그 영상만 /ops/upload-playback.json 으로 새 주소를 받아 이어 튼다. 주소는 어디에도 저장하지 않는다.
+ */
+import { isLoggedIn } from '../../lib/admin-auth'
+import Admin from '../../layouts/Admin.astro'
+import { coreSourceLabel, dateTime, readSnapshot, teamActors } from '../../lib/ops-data'
+import {
+  SHORT_UPLOAD_MS,
+  buildUploadOnlyView,
+  formatDuration,
+  uploadOnlyFilters,
+  type PracticeRow,
+  type UploadOnlyRow,
+} from '../../lib/upload-only'
+import { signUploads, type SignedUpload } from '../../lib/upload-playback'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return new Response(null, {
+  status: 302,
+  headers: {
+    Location: '/ops',
+    'Cache-Control': 'private, no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+  },
+})
+
+const { snapshot, snapshotStale } = await readSnapshot(loggedIn)
+const core = snapshot.sections.core
+const coreData = core?.ok ? core.data : null
+const uploads = Array.isArray(coreData?.upload_only_rows) ? (coreData!.upload_only_rows as UploadOnlyRow[]) : null
+const practices = Array.isArray(coreData?.sessions) ? (coreData!.sessions as PracticeRow[]) : []
+const loadError = !core?.ok
+  ? core?.error || '운영 데이터를 읽지 못했습니다'
+  : uploads === null
+    ? '운영 데이터에 업로드 원장(upload_only_rows)이 없습니다 — 운영 API 가 옛 버전이거나 백업 값을 쓰는 중입니다'
+    : null
+
+const filters = uploadOnlyFilters(Astro.url.searchParams)
+const view = uploads
+  ? buildUploadOnlyView({ uploads, practices, filters, teamActors: teamActors(), now: Date.now() })
+  : null
+const sourceLine = coreData
+  ? `${coreSourceLabel(coreData)}${coreData.as_of ? ` · ${dateTime(coreData.as_of)} 기준` : ''} · ${filters.includeTeam ? '팀 포함' : '팀 계정 제외'}`
+  : ''
+
+const timeFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+const when = (value: string) => {
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? value : timeFormat.format(parsed)
+}
+const dayLabel = (date: string) => {
+  const parsed = new Date(`${date}T00:00:00+09:00`)
+  const weekday = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', weekday: 'short' }).format(parsed)
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} (${weekday})`
+}
+const shortSeconds = SHORT_UPLOAD_MS / 1000
+
+// 한 화면에 영상 카드를 몇 개까지 그릴지. 카드마다 재생 주소를 하나씩 받으므로 상한을 둔다.
+const PAGE = 30
+const MAX_CARDS = 120
+const requested = Number(Astro.url.searchParams.get('show') ?? PAGE)
+const show = Math.min(MAX_CARDS, Math.max(PAGE, Number.isFinite(requested) ? Math.round(requested / PAGE) * PAGE : PAGE))
+const cards = view ? view.rows.slice(0, show) : []
+const signed: Map<string, SignedUpload> = cards.length
+  ? await signUploads(cards.map((row) => row.upload_intent_id))
+  : new Map()
+const moreHref = (() => {
+  const params = new URLSearchParams(Astro.url.searchParams)
+  params.set('show', String(Math.min(MAX_CARDS, show + PAGE)))
+  return `${Astro.url.pathname}?${params.toString()}`
+})()
+---
+<Admin title="업로드만 한 영상" pageHint="업로드 뒤 연습으로 안 이어진 영상" generatedAt={snapshot.generated_at} {snapshotStale}>
+  <header class="ops-page-head upload-only-head">
+    <div>
+      <h1>업로드만 한 영상</h1>
+      <p>영상 업로드는 끝났지만 아직 연습(코칭)·챌린지에 쓰이지 않은 업로드</p>
+    </div>
+    <a class="btn btn-ghost" href="/ops/session-rows">세션 표</a>
+  </header>
+
+  {snapshotStale && <p class="note">{snapshotStale}</p>}
+
+  <section class="overview-card upload-only-filter" aria-labelledby="upload-only-filter-title">
+    <div class="card-head">
+      <div>
+        <h2 id="upload-only-filter-title">조건</h2>
+        {sourceLine && <p>{sourceLine}</p>}
+      </div>
+    </div>
+    <form method="get" class="upload-only-controls">
+      <label>
+        <span>기간</span>
+        <select name="days">
+          <option value="7" selected={filters.days === 7}>최근 7일</option>
+          <option value="14" selected={filters.days === 14}>최근 14일</option>
+          <option value="30" selected={filters.days === 30}>최근 30일</option>
+        </select>
+      </label>
+      <label>
+        <span>플랫폼</span>
+        <select name="platform">
+          <option value="" selected={!filters.platform}>전체</option>
+          <option value="앱" selected={filters.platform === '앱'}>앱</option>
+          <option value="웹" selected={filters.platform === '웹'}>웹</option>
+        </select>
+      </label>
+      <label class="upload-only-check"><input type="checkbox" name="team" checked={filters.includeTeam} /> 팀 계정 포함</label>
+      <button type="submit" class="btn btn-neon">조회</button>
+    </form>
+  </section>
+
+  {loadError && (
+    <section class="overview-card upload-only-error" role="alert">
+      <h2>업로드 기록을 불러오지 못했습니다</h2>
+      <p>{loadError}</p>
+    </section>
+  )}
+
+  {view && (
+    <>
+      <section class="upload-only-stats" aria-label="요약">
+        <div class="overview-card"><span>업로드만</span><b>{view.totals.uploadOnly.toLocaleString('ko-KR')}건</b><small>배우 {view.totals.actors}명</small></div>
+        <div class="overview-card"><span>같은 기간 연습 세션</span><b>{view.totals.practices.toLocaleString('ko-KR')}건</b><small>업로드 후 '질문 받기'까지 간 것</small></div>
+        <div class="overview-card"><span>그 뒤 연습 시작</span><b>{view.totals.practicedLater.toLocaleString('ko-KR')}건</b><small>업로드만 한 배우가 나중에 연습함</small></div>
+        <div class="overview-card"><span>{shortSeconds}초 미만</span><b>{view.totals.shortUploads.toLocaleString('ko-KR')}건</b><small>잘못 누름·테스트일 수 있음</small></div>
+      </section>
+
+
+      <section class="upload-only-list" aria-labelledby="upload-only-list-title">
+        <div class="card-head upload-only-list-head">
+          <div>
+            <h2 id="upload-only-list-title">영상</h2>
+            <p>최신순 · {cards.length.toLocaleString('ko-KR')}개 표시{view.rows.length > cards.length ? ` / 전체 ${view.rows.length.toLocaleString('ko-KR')}개` : ''}</p>
+          </div>
+        </div>
+        {cards.length === 0 ? (
+          <p class="empty-copy">조건에 맞는 업로드가 없습니다.</p>
+        ) : (
+          <div class="upload-only-grid">
+            {cards.map(row => {
+              const media = signed.get(row.upload_intent_id)
+              const short = typeof row.duration_ms === 'number' && row.duration_ms < SHORT_UPLOAD_MS
+              return (
+                <article class="ops-card upload-only-card">
+                  {media && 'url' in media
+                    ? <video controls preload="metadata" playsinline src={media.url} data-upload-id={row.upload_intent_id}></video>
+                    : <p class="note upload-only-novideo">{media && 'error' in media ? media.error : '영상 없음'}</p>}
+                  <div class="upload-only-meta">
+                    <time class="mono" datetime={row.created_at}>{when(row.created_at)}</time>
+                    <span class:list={['mono', { 'upload-only-short': short }]}>{formatDuration(row.duration_ms)}</span>
+                  </div>
+                  <div class="upload-only-tags">
+                    <span class="badge badge-actor">{row.actor}</span>
+                    {row.is_team && <span class="badge">팀</span>}
+                    <span class="badge">{row.device || row.platform}</span>
+                    <span class:list={['badge', { 'upload-only-later': row.practicedLater }]}>{row.practicedLater ? '그 뒤 연습함' : '그 뒤 연습 없음'}</span>
+                    <span class="badge">연습 {row.practiceCount}회</span>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
+        {view.rows.length > cards.length && show < MAX_CARDS && (
+          <p class="note"><a href={moreHref}>{PAGE}개 더 보기</a></p>
+        )}
+        {view.rows.length > cards.length && show >= MAX_CARDS && (
+          <p class="note">한 화면에는 {MAX_CARDS}개까지 보입니다. 기간·플랫폼을 좁혀 보세요.</p>
+        )}
+      </section>
+
+      <section class="overview-card upload-only-daily" aria-labelledby="upload-only-daily-title">
+        <div class="card-head">
+          <div>
+            <h2 id="upload-only-daily-title">날짜별</h2>
+            <p>한국 날짜 기준 · 업로드는 있는데 연습이 0건인 날은 강조</p>
+          </div>
+        </div>
+        <div class="ops-table-wrap" tabindex="0">
+          <table>
+            <thead><tr><th>날짜</th><th>업로드만</th><th>배우</th><th>연습 세션</th><th>{shortSeconds}초 미만</th></tr></thead>
+            <tbody>
+              {view.daily.map(day => (
+                <tr class:list={{ 'upload-only-alert': day.uploadOnly > 0 && day.practices === 0 }}>
+                  <td class="mono">{dayLabel(day.date)}</td>
+                  <td class="mono">{day.uploadOnly}</td>
+                  <td class="mono">{day.uploadOnlyActors}</td>
+                  <td class="mono">{day.practices}</td>
+                  <td class="mono">{day.shortUploads}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  )}
+
+
+  <p class="muted v2-note">
+    모바일 앱은 영상을 고르는 즉시 보관함에 올리고, '질문 받기'를 눌러야 연습(코칭)을 만듭니다. 웹은 '질문 받기'를 눌러야 업로드도 시작하므로 이 목록은 대부분 앱 업로드입니다.
+    업로드 목적(코칭용·보관용)과 이미 끊긴 연결 이력은 알 수 없으므로 이탈·실패로 단정하지 않습니다. 파기된 영상은 빠집니다. 영상 주소는 화면을 열 때마다 10분짜리로 새로 받고, 만료되면 그 영상만 자동으로 다시 받습니다. 그새 연습에 쓰였거나 파기된 업로드는 재생되지 않습니다.
+  </p>
+</Admin>
+
+<script>
+  // 주소가 만료돼(10분) 재생이 깨지면 그 영상만 새 주소를 받아 같은 자리에서 이어 튼다. 한 번만 시도한다.
+  document.querySelectorAll<HTMLVideoElement>('video[data-upload-id]').forEach(video => {
+    let retried = false
+    video.addEventListener('error', async () => {
+      if (retried) return
+      retried = true
+      const id = video.dataset.uploadId ?? ''
+      const at = video.currentTime
+      const wasPlaying = !video.paused
+      try {
+        const response = await fetch(`/ops/upload-playback.json?id=${encodeURIComponent(id)}`, {
+          method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+        })
+        const payload: any = await response.json().catch(() => null)
+        const url = payload && typeof payload.playback_url === 'string' ? new URL(payload.playback_url) : null
+        if (!response.ok || !url || url.protocol !== 'https:') throw new Error('reissue failed')
+        video.src = url.toString()
+        video.addEventListener('loadedmetadata', () => {
+          if (at > 0) video.currentTime = at
+          if (wasPlaying) void video.play().catch(() => undefined)
+        }, { once: true })
+        retried = false
+      } catch {
+        video.insertAdjacentHTML('afterend', '<p class="note">영상을 다시 불러오지 못했습니다. 새로고침해 주세요.</p>')
+      }
+    })
+  })
+</script>
+
+<style>
+  .upload-only-head,
+  .upload-only-filter,
+  .upload-only-daily,
+  .upload-only-list,
+  .upload-only-error { margin-bottom: 12px; }
+  .upload-only-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 14px; }
+  .upload-only-controls label { display: grid; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 700; }
+  .upload-only-controls label.upload-only-check { display: flex; align-items: center; gap: 6px; min-height: 36px; color: var(--ink-sub); font-size: 12px; }
+  .upload-only-controls select { min-width: 120px; min-height: 36px; padding: 0 32px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 12px; }
+  .upload-only-controls .btn { min-height: 36px; }
+  .upload-only-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .upload-only-stats .overview-card { display: grid; gap: 4px; }
+  .upload-only-stats span { color: var(--muted); font-size: 11px; font-weight: 700; }
+  .upload-only-stats b { font-size: 22px; color: var(--ink); }
+  .upload-only-stats small { color: var(--ink-sub); font-size: 11px; }
+  .upload-only-daily td, .upload-only-list td { white-space: nowrap; vertical-align: middle; }
+  .upload-only-alert td { color: var(--bad); font-weight: 700; }
+  .upload-only-short { color: var(--muted); }
+  .upload-only-list-head { margin-bottom: 10px; }
+  .upload-only-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .upload-only-card { display: grid; gap: 8px; align-content: start; margin: 0; }
+  .upload-only-card video { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 420px; object-fit: contain; border-radius: 10px; background: #000; }
+  .upload-only-novideo { display: grid; place-items: center; aspect-ratio: 9 / 16; max-height: 420px; margin: 0; padding: 12px; border-radius: 10px; background: var(--surface-2); text-align: center; font-size: 12px; }
+  .upload-only-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-sub); }
+  .upload-only-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .upload-only-tags .badge { font-size: 11px; }
+  .upload-only-later { color: var(--neon); border-color: var(--neon); }
+  .upload-only-error h2 { margin-bottom: 6px; color: var(--bad); }
+  .upload-only-error p { color: var(--ink-sub); }
+  @media (max-width: 640px) {
+    .upload-only-controls label { flex: 1 1 120px; }
+    .upload-only-controls select { width: 100%; }
+  }
+</style>

@@ -1,0 +1,84 @@
+---
+import { readFeedback, feedbackFilters, filterFeedback } from '../../lib/feedback'
+import type { FeedbackResult } from '../../lib/feedback'
+const filters = feedbackFilters(Astro.url.searchParams)
+let result: FeedbackResult | null = null
+let loadError: string | null = null
+try { result = await readFeedback(filters.includeTeam) }
+catch (error) { loadError = error instanceof Error ? error.message : '리뷰를 읽지 못했습니다.' }
+const items = filterFeedback(result?.items ?? [], filters)
+// 기본 필터(건너뛴 설문 숨김)에서 0건이 나온 이유가 '전부 건너뜀'인지 구분한다.
+// 그래야 "응답이 하나도 없다"와 "작성 없이 건너뛴 것만 있다"를 다른 문구로 보여준다.
+const itemsIgnoringDismissed = result ? filterFeedback(result.items, { ...filters, showDismissed: true }) : []
+const onlyDismissedHidden = items.length === 0 && !filters.showDismissed && itemsIgnoringDismissed.length > 0
+  && itemsIgnoringDismissed.every(item => item.status === 'dismissed')
+const date = (value: string) => new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+}).format(new Date(value))
+const sources: Record<string, string> = { coach: '코치 화면', report: '노트 화면', practice_note: '코칭 노트', reading: '리딩' }
+const kindLabels: Record<string, string> = { exit_survey: '이탈 설문', note_rating: '노트 평가', reading_rating: '리딩 평가' }
+const readingModes: Record<string, string> = { read: '읽기', quiz: '퀴즈' }
+const readingHref = (id: string) => `/ops/reading-sessions?${new URLSearchParams({ session: id })}#reading-detail`
+const badge = (item: (typeof items)[number]) => item.kind === 'reading_rating'
+  ? (item.rating === 'good' ? '좋았어요' : '아쉬웠어요')
+  : item.kind === 'note_rating'
+    ? (item.rating === 'helpful' ? '도움됨' : item.rating === 'not_helpful' ? '도움 안 됨' : item.rating ?? '평가')
+    : item.status === 'dismissed' ? '건너뜀' : '답변함'
+const triggers: Record<string, string> = { x: '닫기', leave: '나가기', back: '뒤로' }
+---
+<section class="overview-card feedback-details" id="feedback" data-partial aria-labelledby="feedback-details-title">
+  <div class="card-head"><div><h2 id="feedback-details-title">새 앱 설문·노트·리딩 평가</h2><p>운영 DB에서 바로 조회 · 최근 {result?.limit ?? 100}건 내 · 연락처 제외</p></div></div>
+  <form method="get" action={`${Astro.url.pathname}#feedback`} class="feedback-filters">
+    <label>종류 <select name="feedback_kind" aria-label="리뷰 종류">
+      <option value="all" selected={filters.kind === 'all'}>전체</option>
+      <option value="exit_survey" selected={filters.kind === 'exit_survey'}>이탈 설문</option>
+      <option value="note_rating" selected={filters.kind === 'note_rating'}>노트 평가</option>
+      <option value="reading_rating" selected={filters.kind === 'reading_rating'}>리딩 평가</option>
+    </select></label>
+    <label><input type="checkbox" name="feedback_team" value="1" checked={filters.includeTeam} /> 팀·테스트 포함</label>
+    <label><input type="checkbox" name="feedback_dismissed" value="1" checked={filters.showDismissed} /> 건너뛴 설문 포함</label>
+    <button type="submit">조회</button>
+  </form>
+  <p class="feedback-hint">{filters.includeTeam ? '팀·테스트 계정도 포함합니다. 사용 지표는 계속 팀 제외입니다.' : '팀·테스트 계정은 제외합니다. 직접 작성한 테스트는 ‘팀·테스트 포함’을 켜세요.'}</p>
+  {loadError ? <p role="alert" class="feedback-error">{loadError} 응답 0건이라는 뜻은 아닙니다.</p> : <>
+    <p class="feedback-count">조회한 {result?.items.length ?? 0}건 중 현재 조건 {items.length}건{result?.has_more ? ' · 더 오래된 응답이 있습니다. 최신 100건만 표시합니다.' : ''}</p>
+    {items.length === 0 ? <p class="empty-copy">{onlyDismissedHidden
+      ? `답변을 작성한 설문·평가는 0건입니다. 작성 없이 건너뛴 설문 ${itemsIgnoringDismissed.length}건은 숨겼습니다.`
+      : result?.items.length ? '현재 조건에 맞는 리뷰가 없습니다. 건너뛴 설문 포함 또는 종류 전체로 확인해 주세요.' : '이 범위에 저장된 리뷰·설문이 없습니다. 직접 남긴 테스트는 팀·테스트 포함으로 확인해 주세요.'}</p> :
+      <div class="feedback-list">{items.map(item => <article class="feedback-item">
+        <header><strong>{kindLabels[item.kind]}</strong>
+          <span class:list={['feedback-badge', item.kind === 'reading_rating' && (item.rating === 'good' ? 'good' : 'bad')]}>{badge(item)}</span>
+          {item.kind === 'reading_rating' && item.reading_mode && <span class="feedback-badge">{readingModes[item.reading_mode]}</span>}
+          {item.kind === 'reading_rating' && item.reading_record !== null && <span class="feedback-badge">{item.reading_record ? '녹음함' : '녹음 안 함'}</span>}
+          {item.is_team && <span class="feedback-badge">팀·테스트</span>}
+          <time datetime={item.created_at}>{date(item.created_at)}</time>
+        </header>
+        <p class="feedback-meta">{item.actor}{item.source ? ` · ${sources[item.source] ?? item.source}` : ''}{item.trigger ? ` · ${triggers[item.trigger] ?? item.trigger}` : ''}</p>
+        {item.body ? <p class="feedback-body">{item.body}</p> : <p class="feedback-meta">{item.status === 'dismissed' ? '작성 없이 건너뛴 설문입니다.' : '한 줄 의견 없이 평가만 남겼습니다.'}</p>}
+        {item.kind === 'reading_rating' && (item.reading_session_id
+          ? <p class="feedback-actions"><a class="btn btn-ghost" href={readingHref(item.reading_session_id)}>대본·녹음 보기</a></p>
+          : <p class="feedback-meta">연결된 회차 정보가 없습니다.</p>)}
+      </article>)}</div>}
+  </>}
+</section>
+<style>
+  .feedback-details { scroll-margin-top: 80px; }
+  .feedback-filters { display:flex; flex-wrap:wrap; gap:14px 20px; align-items:center; margin:18px 0 10px; }
+  .feedback-filters label { display:flex; align-items:center; gap:8px; font-size:13px; }
+  .feedback-filters select,.feedback-filters button { color:inherit; background:#17191d; border:1px solid #42464f; border-radius:7px; padding:8px 12px; font:inherit; }
+  .feedback-filters button { cursor:pointer; }
+  .feedback-filters input { accent-color:#86a8ff; }
+  .feedback-hint,.feedback-count,.feedback-meta { color:#9ca3af; font-size:12px; line-height:1.7; }
+  .feedback-count { margin:14px 0; }
+  .feedback-error { color:#fda4af; line-height:1.7; }
+  .feedback-list { display:grid; gap:12px; }
+  .feedback-item { border:1px solid #30343c; border-radius:10px; padding:18px; min-width:0; }
+  .feedback-item header { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+  .feedback-item strong { font-size:14px; }
+  .feedback-item time { margin-left:auto; color:#9ca3af; font-size:12px; }
+  .feedback-badge { background:#252a35; border-radius:5px; padding:3px 7px; font-size:11px; }
+  .feedback-badge.good { color:#86efac; }
+  .feedback-badge.bad { color:#fda4af; }
+  .feedback-actions { margin:12px 0 0; }
+  .feedback-body { white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.85; margin:12px 0 0; }
+</style>

@@ -1,0 +1,43 @@
+---
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import { deriveAllPage } from '../../lib/all-page'
+import { readSnapshot, runLiveProbes } from '../../lib/ops-data'
+import { readLangfuse } from '../../lib/langfuse'
+import Ai from '../../components/sections/Ai.astro'
+import AiKeys from '../../components/v2/AiKeys.astro'
+import ChartScript from '../../components/v2/ChartScript.astro'
+
+export const prerender = false
+
+// 로그인·비로그인 응답 모두 키 이름과 내부 통계를 공유 캐시에 남기지 않는다.
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) {
+  const redirect = Astro.redirect('/ops', 302)
+  redirect.headers.set('Cache-Control', 'private, no-store')
+  return redirect
+}
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const [probes, langfuse] = await Promise.all([runLiveProbes(true), readLangfuse()])
+const data = deriveAllPage(snapshot, { snapshotStale, probes })
+---
+<OpsPage
+  title="AI 비용"
+  pageHint="키별 공급자 집계 · OpenAI 비용과 Gemini 요청 수"
+  reachHint={data.reachHint}
+  adsHint={data.adsHint}
+  productHint={data.productHint}
+  aiHint={data.aiHint}
+  infraHint={data.infraHint}
+  jiraHint={data.jiraHint}
+  {snapshot}
+  {snapshotStale}
+  alarms={data.alarms}
+>
+  <AiKeys {snapshot} params={Astro.url.searchParams} />
+  <Ai {data} {langfuse} />
+  <ChartScript />
+</OpsPage>

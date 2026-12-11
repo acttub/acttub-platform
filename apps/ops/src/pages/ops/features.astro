@@ -1,0 +1,93 @@
+---
+/**
+ * v2 · 리뷰·기타 — 앱 한줄평, 노트 평가, 이탈 설문, 커뮤니티, 계정.
+ * 대본 리딩과 챌린지는 각각 전용 페이지에서 본다.
+ */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import ChartScript from '../../components/v2/ChartScript.astro'
+import FeedbackDetails from '../../components/v2/FeedbackDetails.astro'
+import LegacyReviews from '../../components/v2/LegacyReviews.astro'
+import StoreReviews from '../../components/v2/StoreReviews.astro'
+import CoachFeedbackMetrics from '../../components/v2/CoachFeedbackMetrics.astro'
+import { readSnapshot } from '../../lib/ops-data'
+import { readStoreReviews } from '../../lib/store-reviews'
+import { deriveFeatures, coreClock } from '../../lib/v2'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+let storeReviews: Awaited<ReturnType<typeof readStoreReviews>> | null = null
+let storeReviewsError: string | null = null
+// 원시 error.message는 노출하지 않고 고정 문구만 보여준다(자격증명을 쓰지 않아도 내부 경로가 드러나지 않게).
+try { storeReviews = await readStoreReviews() }
+catch { storeReviewsError = '스토어 리뷰를 읽는 중 오류가 발생했습니다.' }
+const features = deriveFeatures(snapshot, 30)
+const clock = coreClock(snapshot)
+const v = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('ko-KR') : '—')
+---
+<OpsPage
+  title="리뷰·기타"
+  pageHint="앱 한줄평 · 스토어 리뷰 · 노트 평가 · 이탈 설문 · 커뮤니티 · 계정"
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+>
+  <div class="ops-overview">
+    <section class="overview-card" aria-labelledby="feature-pages-title">
+      <div class="card-head">
+        <div><h2 id="feature-pages-title">기능 전용 페이지</h2><p>사용자 수를 첫 KPI로 보고 일별 추이와 상세 내역을 확인합니다.</p></div>
+        <div><a class="card-src" href="/ops/reading">대본 리딩 →</a> <a class="card-src" href="/ops/challenges">챌린지 →</a></div>
+      </div>
+    </section>
+
+    <StoreReviews data={storeReviews} loadError={storeReviewsError} />
+    <LegacyReviews {snapshot} {snapshotStale} />
+    <FeedbackDetails />
+    <CoachFeedbackMetrics {snapshot} />
+
+    {!features ? (
+      <section class="overview-card"><p class="empty-copy">커뮤니티·계정 숫자는 운영 API(ops-core)에서 아직 수집되지 않았다 · {clock.source}</p></section>
+    ) : (
+      <>
+        <div class="v2-halves">
+          <section class="overview-card" aria-labelledby="community-title">
+            <div class="card-head"><div><h2 id="community-title">커뮤니티</h2><p>팀 제외 · 지운 글 · 댓글 제외</p></div></div>
+            <div class="ops-table-wrap">
+              <table>
+                <thead><tr><th>항목</th><th class="num">누적</th><th class="num">7일</th></tr></thead>
+                <tbody>
+                  <tr><td>글 <small>쓴 배우 {v(features.community.posts?.users)}명</small></td><td class="num">{v(features.community.posts?.total)}</td><td class="num">{v(features.community.posts?.d7)}</td></tr>
+                  <tr><td>댓글</td><td class="num">{v(features.community.comments?.total)}</td><td class="num">{v(features.community.comments?.d7)}</td></tr>
+                  <tr><td>좋아요</td><td class="num">{v(features.community.likes?.total)}</td><td class="num">{v(features.community.likes?.d7)}</td></tr>
+                  <tr><td>신고 <small>처리 대기 {v(features.community.reports?.pending)}</small></td><td class="num">{v(features.community.reports?.total)}</td><td class="num">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section class="overview-card" aria-labelledby="accounts-title">
+            <div class="card-head"><div><h2 id="accounts-title">계정</h2><p>팀 제외</p></div><a class="card-src" href="/ops/users">사용자 →</a></div>
+            <div class="ops-table-wrap">
+              <table>
+                <thead><tr><th>항목</th><th class="num">값</th></tr></thead>
+                <tbody>
+                  <tr><td>탈퇴 <small>최근 7일 {v(features.accounts.withdrawn_d7)}</small></td><td class="num">{v(features.accounts.withdrawn)}</td></tr>
+                  <tr><td>게스트 <small>로그인 없이 쓴 사람</small></td><td class="num">{v(features.accounts.guests)}</td></tr>
+                  <tr><td>게스트 → 회원 이전</td><td class="num">{v(features.accounts.guest_transfers)}</td></tr>
+                  <tr><td>포트폴리오 <small>공유 켬 {v(features.accounts.portfolios_shared)}</small></td><td class="num">{v(features.accounts.portfolios)}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <p class="muted v2-note">{clock.source} · 팀 제외(팀 이메일 + OPS_TEAM_ACTORS 가명)</p>
+      </>
+    )}
+  </div>
+  <ChartScript />
+</OpsPage>

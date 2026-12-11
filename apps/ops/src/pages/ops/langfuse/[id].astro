@@ -1,0 +1,121 @@
+---
+import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../../lib/admin-auth'
+import { readLangfuseObservations, stepLabels } from '../../../lib/langfuse'
+import Admin from '../../../layouts/Admin.astro'
+
+export const prerender = false
+
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const url = new URL(Astro.request.url)
+const secureCookie = url.protocol === 'https:'
+let loginFailed = false
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  if (String(form.get('action') ?? '') === 'login') {
+    if (await checkPassword(String(form.get('password') ?? ''))) {
+      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(), cookieOptions(secureCookie) as any)
+      return Astro.redirect(url.pathname)
+    }
+    loginFailed = true
+  }
+}
+
+const loggedIn = await isLoggedIn(Astro.request)
+const id = String(Astro.params.id ?? '')
+const validId = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(id)
+if (loggedIn && !validId) Astro.response.status = 400
+const result = loggedIn && validId ? await readLangfuseObservations(id) : null
+
+const timeFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+function when(value: string) {
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? value || '—' : timeFormat.format(parsed)
+}
+const costTotal = result?.ok ? result.observations.reduce((sum, row) => sum + row.costUsd, 0) : 0
+---
+{!loggedIn && (
+  <html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>LLM 원문 — acttub 운영</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="/responsive-base.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body>
+    <main id="main" class="section"><div class="shell">
+      <p class="label">운영</p>
+      <h1 class="sec-title">로그인</h1>
+      {loginFailed && <p class="alert alert-bad">비밀번호가 틀렸습니다.</p>}
+      <form method="post" class="card-form">
+        <input type="hidden" name="action" value="login" />
+        <label class="field"><span>비밀번호</span>
+          <input type="password" name="password" autocomplete="current-password" required autofocus />
+        </label>
+        <button type="submit" class="btn btn-neon">들어가기</button>
+      </form>
+    </div></main>
+  </body>
+  </html>
+)}
+
+{loggedIn && (
+  <Admin title="LLM 원문" pageHint="세션별 입력 · 출력">
+    <header class="ops-page-head">
+      <div>
+        <h1>LLM 원문</h1>
+        <p>코칭 세션 {validId ? id : ''}의 LLM 호출 입력과 출력</p>
+      </div>
+      <a class="btn btn-ghost" href="/ops/session-rows">세션 표</a>
+    </header>
+
+    {!validId && <p class="alert alert-bad">코칭 세션 ID 형식이 아닙니다.</p>}
+    {result && !result.ok && <p class="alert alert-bad">Langfuse를 읽지 못했습니다 — {result.error}</p>}
+    {result?.ok && (
+      <p class="note">
+        호출 {result.observations.length}건 · 비용 ${costTotal.toFixed(3)}
+        {result.traceUrl && <> · <a href={result.traceUrl} target="_blank" rel="noreferrer">Langfuse 원본 ↗</a></>}
+      </p>
+    )}
+    {result?.ok && result.observations.length === 0 && (
+      <p class="note">이 세션의 Langfuse 기록이 없습니다. 운영 API가 아직 Langfuse로 보내지 않는 세션일 수 있습니다.</p>
+    )}
+
+    {result?.ok && result.observations.map((row) => (
+      <article class="ops-card session">
+        <header>
+          <h3>{stepLabels[row.name] ?? row.name}</h3>
+          <span class="badge">{when(row.startTime)}</span>
+          {row.model && <span class="badge">{row.model}</span>}
+          <span class="badge">{row.latencySec == null ? '—' : `${row.latencySec.toFixed(1)}초`}</span>
+          <span class="badge">${row.costUsd.toFixed(4)}</span>
+          {row.level === 'ERROR' && <span class="badge alert-bad">오류</span>}
+        </header>
+        {row.level === 'ERROR' && row.statusMessage && <p class="alert alert-bad">{row.statusMessage}</p>}
+        <details class="chat-fold">
+          <summary><span class="fold-mark" aria-hidden="true"></span>입력 {row.input.length.toLocaleString()}자</summary>
+          <div class="turn"><p>{row.input || '(비어 있음)'}</p></div>
+        </details>
+        <details class="chat-fold" open>
+          <summary><span class="fold-mark" aria-hidden="true"></span>출력 {row.output.length.toLocaleString()}자</summary>
+          <div class="turn actor"><p>{row.output || '(비어 있음)'}</p></div>
+        </details>
+      </article>
+    ))}
+  </Admin>
+)}

@@ -1,0 +1,334 @@
+---
+/**
+ * /ops/blog — 웹 블로그 글쓰기(SOMA-834). 밝은 전용 화면(BlogShell).
+ * 글 목록·저장·게시는 운영 API(/v2/admin/blog/posts)를 서버에서만 부른다(lib/blog-admin.ts). 토큰은 브라우저로 나가지 않는다.
+ * 공개 주소는 https://acttub.com/blog/<주소>. 임시저장은 공개되지 않고, 게시하기를 누르면 공개된다.
+ */
+import { isLoggedIn } from '../../lib/admin-auth'
+import BlogShell from '../../layouts/BlogShell.astro'
+import { APP_CTAS, CATEGORIES, LIMITS, PENDING, PUBLIC_BASE, BlogError, readBlogPosts, type BlogPost } from '../../lib/blog-admin'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return new Response(null, {
+  status: 302,
+  headers: { Location: '/ops', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' },
+})
+
+let posts: BlogPost[] = []
+let loadError: string | null = null
+try {
+  posts = await readBlogPosts()
+} catch (error) {
+  loadError = error instanceof BlogError ? error.message : '글 목록을 불러오지 못했습니다.'
+}
+const data = { posts, categories: CATEGORIES, ctas: APP_CTAS, limits: LIMITS, publicBase: PUBLIC_BASE, pending: PENDING }
+---
+<BlogShell title="블로그 글쓰기">
+  <div class="bl-layout">
+    <aside class="bl-list">
+      <div class="bl-list-head">
+        <h1>블로그 글</h1>
+        <button type="button" class="bg-btn bg-second bg-small" id="bl-new">+ 새 글</button>
+      </div>
+      {loadError && <p class="bl-note err">{loadError}</p>}
+      <ul id="bl-items"></ul>
+      {!loadError && posts.length === 0 && <p class="bl-note">아직 쓴 글이 없어요. 새 글을 눌러 시작하세요.</p>}
+    </aside>
+
+    <section class="bl-edit">
+      <div class="bl-bar">
+        <div class="bl-saved"><span id="bl-state">새 글</span></div>
+        <div class="bl-actions">
+          <button type="button" class="bg-btn bg-second" id="bl-draft">임시저장</button>
+          <button type="button" class="bg-btn bg-primary" id="bl-publish">게시하기</button>
+        </div>
+      </div>
+      <p class="bl-note" id="bl-msg" role="status"></p>
+      <p class="bl-note ok" id="bl-url" hidden></p>
+
+      <div class="bl-grid">
+        <div class="bl-main">
+          <label class="bl-label" for="bl-title">제목</label>
+          <input id="bl-title" class="bl-input bl-title" maxlength={LIMITS.title} autocomplete="off" />
+
+          <div class="bl-bodyhead">
+            <label class="bl-label" for="bl-body">본문 <small>markdown · 입력창 아래 버튼으로 서식을 넣어요</small></label>
+            <div class="bl-tools">
+              <button type="button" class="bg-btn bg-second bg-small" data-wrap="**">굵게</button>
+              <button type="button" class="bg-btn bg-second bg-small" data-heading>소제목</button>
+              <button type="button" class="bg-btn bg-second bg-small" id="bl-inline-image">이미지</button>
+              <button type="button" class="bg-btn bg-second bg-small" id="bl-preview-toggle" aria-pressed="false">미리보기</button>
+            </div>
+          </div>
+          <textarea id="bl-body" class="bl-input bl-body" spellcheck="false"></textarea>
+          <article id="bl-preview" class="bl-preview" hidden></article>
+          <input type="file" id="bl-inline-file" accept="image/png,image/jpeg,image/webp" hidden />
+        </div>
+
+        <div class="bl-side">
+          <div class="bl-label">분류</div>
+          <div class="bl-chips" id="bl-category">
+            {CATEGORIES.map((item) => <button type="button" class="bl-chip" data-value={item.key}>{item.label}</button>)}
+          </div>
+
+          <div class="bl-label">대표 이미지 <small>PNG·JPEG·WebP, 2MB까지</small></div>
+          <label class="bl-drop" id="bl-cover-drop">
+            <img id="bl-cover-img" alt="" hidden />
+            <span id="bl-cover-text">눌러서 올리기</span>
+            <input type="file" id="bl-cover-file" accept="image/png,image/jpeg,image/webp" hidden />
+          </label>
+          <button type="button" class="bg-btn bg-ghost bg-small" id="bl-cover-clear" hidden>대표 이미지 빼기</button>
+
+          <div class="bl-label">글 끝 앱 버튼</div>
+          <div class="bl-chips" id="bl-cta">
+            {APP_CTAS.map((item) => <button type="button" class="bl-chip" data-value={item.key}>{item.label}</button>)}
+          </div>
+
+          <label class="bl-label" for="bl-summary">검색 요약 <small id="bl-count">0/{LIMITS.summary}</small></label>
+          <textarea id="bl-summary" class="bl-input bl-summary" maxlength={LIMITS.summary}></textarea>
+
+          <label class="bl-label" for="bl-slug">주소 <small>영문 소문자·숫자·하이픈</small></label>
+          <div class="bl-slugbox"><span>acttub.com/blog/</span><input id="bl-slug" class="bl-slug" maxlength={LIMITS.slug} autocomplete="off" spellcheck="false" placeholder="monologue-practice" /></div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script is:inline id="bl-data" type="application/json" set:html={JSON.stringify(data).replace(/</g, '\\u003c')}></script>
+</BlogShell>
+
+<script>
+  import { renderMarkdown, isSlug, publicUrl, type BlogPost } from '../../lib/blog-admin'
+
+  const data = JSON.parse(document.getElementById('bl-data')!.textContent || '{}') as { posts: BlogPost[]; limits: { summary: number } }
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+  const title = $<HTMLInputElement>('bl-title')
+  const body = $<HTMLTextAreaElement>('bl-body')
+  const summary = $<HTMLTextAreaElement>('bl-summary')
+  const slug = $<HTMLInputElement>('bl-slug')
+  const msg = $('bl-msg')
+  const urlLine = $('bl-url')
+  const state = $('bl-state')
+  const preview = $('bl-preview')
+  const list = $('bl-items')
+  const coverImg = $<HTMLImageElement>('bl-cover-img')
+  const coverText = $('bl-cover-text')
+  const coverClear = $('bl-cover-clear')
+  const buttons = { draft: $<HTMLButtonElement>('bl-draft'), publish: $<HTMLButtonElement>('bl-publish') }
+
+  let posts = data.posts
+  let current: { id: string | null; category: string; cta: string; cover: string; status: 'draft' | 'published' } = { id: null, category: 'practice', cta: 'coaching', cover: '', status: 'draft' }
+
+  const note = (text: string, kind: '' | 'err' = '') => { msg.textContent = text; msg.className = `bl-note ${kind}`.trim() }
+  const clock = () => new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul' })
+  const dateLabel = (post: BlogPost) => {
+    const iso = post.published_at ?? post.updated_at ?? post.created_at
+    if (!iso) return ''
+    const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000)
+    return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`
+  }
+
+  function chips(box: string, value: string) {
+    $(box).querySelectorAll<HTMLButtonElement>('.bl-chip').forEach((chip) => chip.classList.toggle('on', chip.dataset.value === value))
+  }
+  function setCover(url: string) {
+    current.cover = url
+    coverImg.hidden = !url
+    if (url) coverImg.src = url; else coverImg.removeAttribute('src')
+    coverText.textContent = url ? '다른 이미지로 바꾸기' : '눌러서 올리기'
+    coverClear.hidden = !url
+  }
+  function renderList() {
+    list.replaceChildren()
+    for (const post of posts) {
+      const item = document.createElement('li')
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'bl-row' + (post.id === current.id ? ' on' : '')
+      const pill = document.createElement('span')
+      pill.className = `bl-pill ${post.status}`
+      pill.textContent = post.status === 'published' ? '게시됨' : '임시저장'
+      const name = document.createElement('b')
+      name.textContent = post.title || '(제목 없음)'
+      const date = document.createElement('small')
+      date.textContent = dateLabel(post)
+      button.append(pill, name, date)
+      button.addEventListener('click', () => open(post))
+      item.append(button)
+      list.append(item)
+    }
+  }
+  function open(post: BlogPost | null) {
+    current = post
+      ? { id: post.id, category: post.category, cta: post.app_cta, cover: post.cover_image_url ?? '', status: post.status }
+      : { id: null, category: 'practice', cta: 'coaching', cover: '', status: 'draft' }
+    title.value = post?.title ?? ''
+    body.value = post?.body_markdown ?? ''
+    summary.value = post?.summary ?? ''
+    slug.value = post?.slug ?? ''
+    slug.disabled = false
+    chips('bl-category', current.category)
+    chips('bl-cta', current.cta)
+    setCover(current.cover)
+    state.textContent = post ? (post.status === 'published' ? '게시됨' : '임시저장') : '새 글'
+    urlLine.hidden = !(post && post.status === 'published')
+    if (post && post.status === 'published') urlLine.textContent = `공개 주소: ${publicUrl(post.slug)}`
+    note('')
+    countSummary()
+    setPreview(false)
+    renderList()
+  }
+  function countSummary() {
+    const length = summary.value.length
+    const el = $('bl-count')
+    el.textContent = `${length}/${data.limits.summary}`
+    el.style.color = length > data.limits.summary ? '#D9363E' : ''
+  }
+  function setPreview(on: boolean) {
+    preview.hidden = !on
+    body.hidden = on
+    $('bl-preview-toggle').setAttribute('aria-pressed', String(on))
+    $('bl-preview-toggle').textContent = on ? '편집으로' : '미리보기'
+    if (on) preview.innerHTML = renderMarkdown(body.value) || '<p class="bl-empty">본문이 비어 있어요.</p>'
+  }
+
+  $('bl-category').addEventListener('click', (event) => {
+    const chip = (event.target as HTMLElement).closest<HTMLButtonElement>('.bl-chip'); if (!chip) return
+    current.category = chip.dataset.value!; chips('bl-category', current.category)
+  })
+  $('bl-cta').addEventListener('click', (event) => {
+    const chip = (event.target as HTMLElement).closest<HTMLButtonElement>('.bl-chip'); if (!chip) return
+    current.cta = chip.dataset.value!; chips('bl-cta', current.cta)
+  })
+  summary.addEventListener('input', countSummary)
+  slug.addEventListener('input', () => { slug.value = slug.value.toLowerCase().replace(/\s+/g, '-') })
+  $('bl-preview-toggle').addEventListener('click', () => setPreview(preview.hidden))
+  $('bl-new').addEventListener('click', () => open(null))
+
+  // 서식 버튼
+  function insertAtCursor(before: string, after = '', fallback = '') {
+    setPreview(false)
+    const start = body.selectionStart, end = body.selectionEnd
+    const selected = body.value.slice(start, end) || fallback
+    body.setRangeText(`${before}${selected}${after}`, start, end, 'end')
+    body.focus()
+  }
+  document.querySelector<HTMLButtonElement>('[data-wrap]')!.addEventListener('click', () => insertAtCursor('**', '**', '굵은 글씨'))
+  document.querySelector<HTMLButtonElement>('[data-heading]')!.addEventListener('click', () => {
+    setPreview(false)
+    const start = body.selectionStart
+    const lineStart = body.value.lastIndexOf('\n', start - 1) + 1
+    body.setRangeText('## ', lineStart, lineStart, 'preserve')
+    body.focus()
+  })
+
+  async function uploadImage(file: File): Promise<string> {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('이미지는 PNG·JPEG·WebP만 올릴 수 있습니다.')
+    if (file.size > 2 * 1024 * 1024) throw new Error('이미지는 2MB까지 올릴 수 있습니다.')
+    const response = await fetch('/ops/blog-image.json', { method: 'POST', headers: { 'Content-Type': file.type }, body: file })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok || !payload.url) throw new Error(payload.error || `올리기 실패 (${response.status})`)
+    return payload.url as string
+  }
+  const bodyFile = $<HTMLInputElement>('bl-inline-file')
+  $('bl-inline-image').addEventListener('click', () => bodyFile.click())
+  bodyFile.addEventListener('change', async () => {
+    const file = bodyFile.files?.[0]; bodyFile.value = ''
+    if (!file) return
+    note('이미지 올리는 중…')
+    try { const url = await uploadImage(file); insertAtCursor(`\n![](${url})\n`); note('이미지를 넣었어요.') } catch (error) { note((error as Error).message, 'err') }
+  })
+  const coverFile = $<HTMLInputElement>('bl-cover-file')
+  coverFile.addEventListener('change', async () => {
+    const file = coverFile.files?.[0]; coverFile.value = ''
+    if (!file) return
+    note('대표 이미지 올리는 중…')
+    try { setCover(await uploadImage(file)); note('대표 이미지를 올렸어요. 저장하면 반영돼요.') } catch (error) { note((error as Error).message, 'err') }
+  })
+  coverClear.addEventListener('click', () => setCover(''))
+
+  async function save(status: 'draft' | 'published') {
+    const slugValue = slug.value.trim()
+    if (slugValue && !isSlug(slugValue)) { note('주소는 영문 소문자·숫자·하이픈(-)만 쓸 수 있어요. 예: monologue-practice', 'err'); return }
+    if (summary.value.length > data.limits.summary) { note(`검색 요약은 ${data.limits.summary}자까지 쓸 수 있어요.`, 'err'); return }
+    buttons.draft.disabled = buttons.publish.disabled = true
+    note(status === 'published' ? '게시하는 중…' : '저장하는 중…')
+    try {
+      const response = await fetch('/ops/blog.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save', id: current.id, status,
+          post: { title: title.value, slug: slugValue, summary: summary.value, category: current.category, cover_image_url: current.cover, body_markdown: body.value, app_cta: current.cta },
+        }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || `저장하지 못했어요 (${response.status})`)
+      const saved = payload.post as BlogPost
+      posts = [saved, ...posts.filter((post) => post.id !== saved.id)]
+      current.id = saved.id; current.status = saved.status
+      state.textContent = `저장됨 · ${clock()}`
+      note('')
+      if (saved.status === 'published') { urlLine.hidden = false; urlLine.textContent = `공개 주소: ${publicUrl(saved.slug)}` } else urlLine.hidden = true
+      renderList()
+    } catch (error) {
+      note((error as Error).message, 'err')
+    } finally {
+      buttons.draft.disabled = buttons.publish.disabled = false
+    }
+  }
+  buttons.draft.addEventListener('click', () => void save('draft'))
+  buttons.publish.addEventListener('click', () => void save('published'))
+
+  open(null)
+</script>
+
+<style is:global>
+.bl-layout { display: grid; grid-template-columns: 280px 1fr; min-height: calc(100vh - 60px); }
+.bl-list { background: #fff; border-right: 1px solid #E5E8EB; padding: 20px 0; }
+.bl-list-head { display: flex; justify-content: space-between; align-items: center; padding: 0 20px 14px; }
+.bl-list h1 { margin: 0; font-size: 18px; font-weight: 800; }
+.bl-list ul { list-style: none; margin: 0; padding: 0; }
+.bl-row { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; border: 0; background: transparent; padding: 14px 20px; text-align: left; cursor: pointer; }
+.bl-row:hover, .bl-row.on { background: #F2F4F6; }
+.bl-row b { font-size: 15px; font-weight: 600; line-height: 1.4; }
+.bl-row small { color: #8B95A1; font-size: 12px; }
+.bl-pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+.bl-pill.published { background: #E8F3FF; color: #1B64DA; }
+.bl-pill.draft { background: #F2F4F6; color: #6B7684; }
+.bl-edit { padding: 24px 32px 60px; max-width: 1200px; width: 100%; }
+.bl-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.bl-saved { color: #6B7684; font-size: 13px; }
+.bl-actions { display: flex; gap: 8px; }
+.bl-note { margin: 12px 0 0; font-size: 13px; color: #6B7684; min-height: 0; }
+.bl-note:empty { display: none; }
+.bl-note.err { color: #B42318; background: #FFF5F5; padding: 10px 12px; border-radius: 10px; }
+.bl-note.ok { color: #1B64DA; background: #E8F3FF; padding: 10px 12px; border-radius: 10px; user-select: all; }
+.bl-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; margin-top: 8px; }
+.bl-label { display: block; font-size: 13px; font-weight: 700; color: #4E5968; margin: 18px 0 8px; }
+.bl-label small { font-weight: 500; color: #8B95A1; margin-left: 4px; }
+.bl-input { width: 100%; background: #fff; border: 1px solid #E5E8EB; border-radius: 12px; padding: 12px 14px; line-height: 1.6; outline: none; }
+.bl-input:focus, .bl-slugbox:focus-within { border-color: #4880EE; }
+.bl-title { font-size: 20px; font-weight: 700; }
+.bl-bodyhead { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.bl-tools { display: flex; gap: 6px; margin-bottom: 6px; }
+.bl-body { min-height: 440px; resize: vertical; font-size: 15px; }
+.bl-summary { min-height: 84px; resize: vertical; }
+.bl-preview { background: #fff; border: 1px solid #E5E8EB; border-radius: 12px; padding: 18px 20px; min-height: 440px; line-height: 1.8; font-size: 15px; }
+.bl-preview h2, .bl-preview h3, .bl-preview h4 { margin: 1.4em 0 .4em; line-height: 1.4; }
+.bl-preview img { max-width: 100%; border-radius: 8px; }
+.bl-preview a { color: #1B64DA; }
+.bl-preview .bl-empty { color: #8B95A1; }
+.bl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.bl-chip { height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid #E5E8EB; background: #fff; cursor: pointer; font-weight: 600; color: #4E5968; }
+.bl-chip.on { background: #191F28; border-color: #191F28; color: #fff; }
+.bl-drop { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; min-height: 120px; border: 1px dashed #B0B8C1; border-radius: 12px; background: #fff; color: #8B95A1; cursor: pointer; overflow: hidden; margin-bottom: 8px; }
+.bl-drop img { width: 100%; display: block; }
+.bl-slugbox { display: flex; align-items: center; background: #fff; border: 1px solid #E5E8EB; border-radius: 12px; padding: 0 12px; color: #6B7684; font-size: 13px; }
+.bl-slug { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; padding: 12px 0; font-weight: 700; color: #191F28; }
+@media (max-width: 960px) { .bl-layout { grid-template-columns: 1fr; } .bl-grid { grid-template-columns: 1fr; } .bl-list { border-right: 0; border-bottom: 1px solid #E5E8EB; } }
+</style>

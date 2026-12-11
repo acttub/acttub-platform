@@ -1,0 +1,755 @@
+---
+import type { AllPageData } from '../../lib/all-page'
+
+interface Props { data: AllPageData }
+
+const { data }: Props = Astro.props
+const {
+  count,
+  dateTime,
+  hourish,
+  shortDay,
+  SOURCE,
+  coreSourceLabel,
+  sections,
+  core,
+  review,
+  funnel,
+  tokens,
+  consents,
+  signupWithTeam,
+  app,
+  appAnalysisDaily,
+  appAnalysisToday,
+  appAnalysis7d,
+  amplitude,
+  amplitudeSteps,
+  amplitudeDays,
+  amplitudeFailures,
+  amplitudeReplays,
+  replayTime,
+  amplitudeRecentUsers,
+} = data
+---
+  <section class="ops-section" id="product" aria-labelledby="ops-tab-product">
+      <article class:list={['ops-card', { disconnected: !sections.core?.ok }]}>
+        <h3>
+          acttub 코어
+          {/* 이 숫자들의 원본은 운영 DB 라 밖에서 못 연다. 사람이 읽을 수 있는
+              가장 자세한 형태가 세션 화면(영상 + 대화)이다. */}
+          <a class="card-src" href="/ops/sessions">세션 보기 →</a>
+        </h3>
+        {!sections.core?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.core?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            {/* 2026-08-04 VPC 전환으로 운영 DB 직결이 끊겨 운영 API 집계로 채운다.
+                팀 제외 여부는 수집기가 실제로 무엇을 읽었는지에 달렸다 — 화면이
+                자기 마음대로 "뺐다"고 적으면 안 된다. AWS 접근(SOMA-300)이 오면
+                기기·DB 크기까지 돌아온다. */}
+            <p class="note">
+              {core.source !== 'admin-api'
+                ? (core.metrics ?? []).some((row: any) =>
+                    row.h24_real != null || row.d7_real != null || row.total_real != null
+                  )
+                  ? `${coreSourceLabel(core)} · 팀 계정을 뺀 값이 기본이고 팀 포함 값은 작게 함께 표시한다 · KST 기준 · 개인정보는 세기만 하고 내용은 가져오지 않는다`
+                  : `${coreSourceLabel(core)} · 팀 계정 포함 — 이 스냅샷에는 팀을 뺀 수가 없다 · KST 기준 · 개인정보는 세기만 하고 내용은 가져오지 않는다`
+                : core.metrics_team_excluded
+                  ? `${coreSourceLabel(core)} · 팀 계정 ${count(core.team_excluded)}명을 뺀 값이다 · 기기별만 AWS 접근 대기 중`
+                  : `${coreSourceLabel(core)} · 팀 계정 포함 · 기기·재방문·DB 크기는 AWS 접근 대기 중`}
+            </p>
+            <div class="stat-row">
+              <div><span>최근 7일 활동</span><strong>{count(core.active_7d)}명</strong></div>
+              <div><span>최근 7일 가입</span><strong>{count(core.signups_7d)}명</strong></div>
+              <div><span>세션 2회 이상</span><strong>{count(core.returning?.twice)}명</strong></div>
+              <div><span>DB 크기</span><strong>{core.db_size ?? '—'}</strong></div>
+            </div>
+
+            {/* 퍼널 그림은 '요약' 칸 한 곳에만 둔다. 여기에 또 두면 같은 그림이
+                두 번 그려질 뿐 아니라, 기준 라디오의 id·name 이 겹쳐 위아래 그림이
+                서로의 탭을 눌러 버린다. 여기는 팀을 뺀 값을 기본으로 두고 팀 포함
+                원수치를 작게 붙인 표가 맡는다. */}
+            {/* 표는 세 기준을 나란히 둔다 — 갈아끼우는 것보다 비교가 쉽다. */}
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>항목</th>
+                    <th class="num">최근 24시간</th><th class="num">최근 7일</th><th class="num">전체</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(core.metrics ?? []).map((row: any) => (
+                    <tr>
+                      <td>{row.label}</td>
+                      <td class="num">
+                        {row.h24_real == null ? count(row.h24) : count(row.h24_real)}
+                        {row.h24_real != null && <small>팀 포함 {count(row.h24)}</small>}
+                      </td>
+                      <td class="num">
+                        {row.d7_real == null ? count(row.d7) : count(row.d7_real)}
+                        {row.d7_real != null && <small>팀 포함 {count(row.d7)}</small>}
+                      </td>
+                      <td class="num">
+                        {row.total_real == null ? count(row.total) : count(row.total_real)}
+                        {row.total_real != null && <small>팀 포함 {count(row.total)}</small>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* 시각은 수집기가 시간 단위로 뭉개서 준다 — 개인 행동 흔적이
+                git 이력에 쌓이지 않게. 그래서 "무렵"이라고 적는다. */}
+            <p class="note core-last">
+              마지막 가입 {hourish(core.last_signup_hour)} · 마지막 코칭 세션 {hourish(core.last_session_hour)}
+            </p>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.amplitude?.ok }]}>
+        <h3>
+          Amplitude
+          <a class="card-src" href={SOURCE.amplitude} target="_blank" rel="noreferrer">Amplitude ↗</a>
+        </h3>
+        {!sections.amplitude?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.amplitude?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <p class="note">
+              로그인하고 개인정보처리방침 v4에 동의한 사람만 잡힌다 · 2026-08-11부터 쌓이기 시작했다 — 그 전은 0이다 · 일별 버킷이라 "최근 24시간"이 아니라 "오늘"과 "7일"이다
+            </p>
+
+            <h4>퍼널 · {count(amplitude.funnel?.days)}일</h4>
+            {/* 각 단계의 사람 수는 합계가 아니라 앞 단계에서 남은 사람이다.
+                첫 단계에는 비교할 앞 단계가 없고, 앞 단계가 0이면 비율도 만들지 않는다. */}
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>단계</th>
+                    <th class="num">사용자</th>
+                    <th class="num">직전 단계 대비 남은 비율</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {amplitudeSteps.map((step: any, index: number) => {
+                    const previousUsers = amplitudeSteps[index - 1]?.users
+                    const remaining =
+                      index > 0 &&
+                      typeof step?.users === 'number' &&
+                      typeof previousUsers === 'number' &&
+                      previousUsers > 0
+                        ? Math.round((step.users / previousUsers) * 100)
+                        : null
+                    return (
+                      <tr>
+                        <td>{step?.label ?? step?.event ?? '—'}</td>
+                        <td class="num">{count(step?.users)}</td>
+                        <td class="num">{remaining === null ? '—' : `${remaining}%`}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <h4>활성 사용자</h4>
+            <div class="stat-row">
+              <div>
+                <span>오늘</span>
+                <strong>{count(amplitude.active?.today)}명</strong>
+              </div>
+              <div>
+                <span>7일 일별</span>
+                <small>
+                  {amplitudeDays.length > 0
+                    ? amplitudeDays
+                        .map((row: any) => `${shortDay(String(row?.date ?? '—'))} ${count(row?.users)}명`)
+                        .join(' · ')
+                    : '—'}
+                </small>
+              </div>
+            </div>
+
+            <h4>실패·이탈</h4>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>항목</th>
+                    <th class="num">오늘</th>
+                    <th class="num">7일</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {amplitudeFailures.map((failure: any) => (
+                    <tr>
+                      <td>{failure?.label ?? failure?.event ?? '—'}</td>
+                      <td class="num">{failure?.seen === false ? '아직 없음' : count(failure?.today)}</td>
+                      <td class="num">{failure?.seen === false ? '아직 없음' : count(failure?.d7)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h4>실시간</h4>
+            <div class="stat-row">
+              <div>
+                <span>최근 30분 · 5분 버킷 6칸 합</span>
+                <strong>{count(amplitudeRecentUsers)}명</strong>
+              </div>
+            </div>
+
+            {amplitudeReplays.length > 0 && (
+              <>
+                <h4>세션 리플레이</h4>
+                <div class="stat-row">
+                  <div>
+                    <span>최근 7일</span>
+                    <strong>{count(amplitude.replays?.count)}건</strong>
+                  </div>
+                </div>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>시각</th>
+                        <th class="num">기기</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {amplitudeReplays.map((replay: any) => (
+                        <tr>
+                          <td>{replayTime(replay?.at)}</td>
+                          <td class="num"><small>{String(replay?.device_id ?? '—').slice(0, 8)}</small></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p class="note">
+                  화면 녹화는 Amplitude 안에서만 볼 수 있다. 여기 시각과 기기 ID로 Session Replay에서 찾는다.
+                </p>
+              </>
+            )}
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !app.ok }]}>
+        <h3>
+          앱 · Firebase
+          <a class="card-src" href={SOURCE.firebaseGa4} target="_blank" rel="noreferrer">GA4 앱 속성 ↗</a>
+        </h3>
+        {!app.ok ? (
+          <p class="disconnected-copy">미연결 — {app.error}</p>
+        ) : (
+          <>
+            {/* 웹 GA4(위 '어떻게 들어오나')와 다른 속성이다 — Firebase 가 앱용으로 따로 만든
+                GA4 속성 545791576. 앱은 로그인 전에도 이벤트를 쏘므로 웹 GA4 와 달리
+                가입 전 사용자도 잡힌다. 사람 수는 두 속성을 더하면 안 된다. */}
+            <p class="note">
+              iOS·Android 앱이 보내는 Firebase Analytics · 일별 버킷 · {app.timezone} 기준 ·
+              웹 GA4 와 별개 속성이라 사람 수를 더하면 안 된다
+              {app.fetchedAt && ` · GA4 조회 ${dateTime(app.fetchedAt)}`}
+              <br />설치·활성·화면·이벤트 수는 GA4 집계라 dev API 상대 테스트 빌드 이벤트가 섞일 수 있고,
+              분석 흐름만 GA4가 아닌 운영 DB 기준이다
+            </p>
+
+            <div class="stat-row">
+              <div><span>지금 (30분)</span><strong>{count(app.realtimeUsers)}명</strong></div>
+              <div><span>오늘 활성</span><strong>{count(app.active.today)}명</strong></div>
+              <div><span>7일 활성</span><strong>{count(app.active.d7)}명</strong></div>
+              <div><span>28일 활성</span><strong>{count(app.active.d28)}명</strong></div>
+            </div>
+            <p class="note">
+              7일 일별 활성:{' '}
+              {app.days.length > 0
+                ? app.days.map((row) => `${shortDay(row.date)} ${count(row.users)}명`).join(' · ')
+                : '—'}
+            </p>
+
+            {appAnalysisDaily ? (
+              <>
+                <h4>분석 흐름 · 운영 서버 기준</h4>
+                {/* 운영 RDS 분석 작업의 시작 대비 완료·실패 비율이다.
+                    시작이 0 이면 비율을 만들지 않는다. */}
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>기간</th>
+                        <th class="num">시작</th><th class="num">완료</th><th class="num">실패</th>
+                        <th class="num">완료율</th><th class="num">실패율</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {([['오늘', appAnalysisToday], ['7일', appAnalysis7d]] as const).map(([label, row]) => (
+                        <tr>
+                          <td>{label}</td>
+                          <td class="num">{count(row.start)}</td>
+                          <td class="num">{count(row.complete)}</td>
+                          <td class:list={['num', { 'state-bad': (row.failed ?? 0) > 0 }]}>{count(row.failed)}</td>
+                          <td class="num">{row.completeRate === null ? '—' : `${row.completeRate}%`}</td>
+                          <td class="num">{row.failedRate === null ? '—' : `${row.failedRate}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {appAnalysisDaily.length > 0 && (
+                  <p class="note">
+                    일별 시작/완료/실패:{' '}
+                    {appAnalysisDaily
+                      .map((row) => `${shortDay(row.date)} ${row.start}/${row.complete}/${row.failed}`)
+                      .join(' · ')}
+                  </p>
+                )}
+                <p class="note">
+                  운영 RDS 분석 작업(external_operations) 중 앱 사용자(iOS·Android 앱)만 센다 ·
+                  dev 테스트 빌드 트래픽은 섞이지 않는다
+                </p>
+              </>
+            ) : (
+              <>
+                <h4>분석 흐름 · analysis_start → complete / failed</h4>
+                {/* 앱이 직접 쏘는 세 이벤트다. 시작 대비 완료·실패 비율로 앱 안에서
+                    어디서 멈추는지 본다. 시작이 0 이면 비율을 만들지 않는다. */}
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>기간</th>
+                        <th class="num">시작</th><th class="num">완료</th><th class="num">실패</th>
+                        <th class="num">완료율</th><th class="num">실패율</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {([['오늘', app.analysis.today], ['7일', app.analysis.d7]] as const).map(([label, row]) => (
+                        <tr>
+                          <td>{label}</td>
+                          <td class="num">{count(row.start)}</td>
+                          <td class="num">{count(row.complete)}</td>
+                          <td class:list={['num', { 'state-bad': (row.failed ?? 0) > 0 }]}>{count(row.failed)}</td>
+                          <td class="num">{row.completeRate === null ? '—' : `${row.completeRate}%`}</td>
+                          <td class="num">{row.failedRate === null ? '—' : `${row.failedRate}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {app.analysis.days.length > 0 && (
+                  <p class="note">
+                    일별 시작/완료/실패:{' '}
+                    {app.analysis.days
+                      .map((row) => `${shortDay(row.date)} ${row.start}/${row.complete}/${row.failed}`)
+                      .join(' · ')}
+                  </p>
+                )}
+              </>
+            )}
+
+            <h4>설치 · 삭제 · 플랫폼</h4>
+            <div class="stat-row">
+              <div><span>첫 실행 7일</span><strong>{count(app.installs.first_open_7d)}</strong><small>28일 {count(app.installs.first_open_28d)}</small></div>
+              <div><span>삭제 7일</span><strong>{count(app.installs.app_remove_7d)}</strong><small>28일 {count(app.installs.app_remove_28d)}</small></div>
+            </div>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>플랫폼</th>
+                    <th class="num">7일 활성</th><th class="num">7일 신규</th><th class="num">7일 세션</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {app.platforms.length === 0 ? (
+                    <tr><td colspan="4">—</td></tr>
+                  ) : app.platforms.map((row) => (
+                    <tr>
+                      <td>{row.platform}</td>
+                      <td class="num">{count(row.active_7d)}</td>
+                      <td class="num">{count(row.new_7d)}</td>
+                      <td class="num">{count(row.sessions_7d)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p class="note">
+              앱 버전 (7일 활성):{' '}
+              {app.versions.length > 0
+                ? app.versions.map((row) => `${row.version} ${count(row.users_7d)}명`).join(' · ')
+                : '—'}
+            </p>
+
+            <h4>화면 · 7일 조회 상위</h4>
+            {/* '이름 없음'은 GA4 가 화면 이름을 못 받은 조회(자동 screen_view)다 —
+                앱이 logScreenView 로 이름을 붙인 화면만 경로로 나온다. */}
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>화면</th>
+                    <th class="num">조회</th><th class="num">사용자</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {app.screens.length === 0 ? (
+                    <tr><td colspan="3">—</td></tr>
+                  ) : app.screens.slice(0, 10).map((row) => (
+                    <tr>
+                      <td>{row.label}</td>
+                      <td class="num">{count(row.views_7d)}</td>
+                      <td class="num">{count(row.users_7d)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h4>이벤트 · 7일</h4>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>이벤트</th>
+                    <th class="num">오늘</th><th class="num">7일</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {app.events.length === 0 ? (
+                    <tr><td colspan="3">—</td></tr>
+                  ) : app.events.slice(0, 12).map((row) => (
+                    <tr>
+                      <td>{row.event}</td>
+                      <td class="num">{count(row.today)}</td>
+                      <td class="num">{count(row.d7)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.review?.ok }]}>
+        <h3>
+          1차 배우 검증 설문
+          <a class="card-src" href={SOURCE.reviewSheet} target="_blank" rel="noreferrer">응답 시트 ↗</a>
+        </h3>
+        {!sections.review?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.review?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <p class="note">
+              설문 응답 시트 집계 · 연락처와 방문 ID는 아예 읽지 않는다
+            </p>
+            {/* 평균을 내지 않는다. 여섯 명한테서 나온 4.5 는 무슨 뜻인지 알 수 없고,
+                평균을 세워 두면 "점수가 좋다"로 읽혀 아래 문장들을 안 보게 된다. */}
+            <div class="stat-row">
+              <div>
+                <span>리뷰한 사람</span>
+                <strong>{count(review.counts?.submitted?.all)}</strong>
+              </div>
+              <div>
+                <span>베타테스터 동의</span>
+                <strong>{count(review.recruitable?.['테스터 동의'])}</strong>
+              </div>
+              <div>
+                <span>인터뷰 동의</span>
+                <strong>{count(review.recruitable?.['인터뷰 동의'])}</strong>
+              </div>
+            </div>
+
+            {!review.respondents ? (
+              <>
+                <h4>사람별 응답</h4>
+                <p class="note">옛 스냅샷이라 사람별 항목이 없다 — 다음 수집부터 찬다</p>
+              </>
+            ) : review.respondents.length === 0 ? (
+              <>
+                <h4>사람별 응답</h4>
+                <p class="note">아직 제출된 응답이 없다</p>
+              </>
+            ) : (
+              /* 여섯 명이 카드 하나를 통째로 늘린다. 평소엔 접어 두고 읽을
+                 마음이 있을 때 편다 — <details> 라 자바스크립트가 필요 없다. */
+              <details class="card-fold" data-fold="설문|사람별 응답">
+                <summary>
+                  <span class="fold-mark" aria-hidden="true"></span>
+                  <h4 class="fold-title">사람별 응답</h4>
+                  <span class="fold-hint">{review.respondents.length}명</span>
+                </summary>
+                <ul class="respondents">
+                  {review.respondents.map((person: any) => (
+                    <li class="respondent">
+                      <header>
+                        <strong>{person.at ?? '제출 시각 없음'}</strong>
+                        {person.background && <span class="badge">{person.background}</span>}
+                        {/* 동의한 것만 붙인다 — '아니오' 배지를 다 달면 뭘 봐야 할지 흐려진다 */}
+                        {Object.entries(person.consents ?? {})
+                          .filter(([, yes]) => yes)
+                          .map(([label]) => <span class="badge badge-yes">{label}</span>)}
+                      </header>
+                      <ul class="score-line">
+                        {(person.scores ?? []).map((score: any) => (
+                          <li>
+                            <span>{score.label}</span>
+                            <strong>{score.value ?? '—'}</strong>
+                          </li>
+                        ))}
+                      </ul>
+                      {(person.texts ?? []).map((said: any) => (
+                        <p class:list={['said', { bad: said.kind === '도움 안 될 부분' }]}>
+                          <span class="said-kind">{said.kind}</span>
+                          {said.text}
+                        </p>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
+            {/* 방문·도중 이탈·제출 표는 '요약' 칸의 리뷰 카드에 있다.
+                여기는 누가 뭐라고 썼는지를 맡는다. */}
+            <p class="note">
+              이용권 신청 {count(review.recruitable?.['이용권 신청'])}명
+              {(review.backgrounds ?? []).length > 0 &&
+                ` · 배경 ${(review.backgrounds ?? []).map((b: any) => `${b.name} ${b.count}`).join(', ')}`}
+            </p>
+          </>
+        )}
+      </article>
+
+      {/* 기기는 두 기준을 **따로** 낸다. 가입 기준은 정확하고 세션 기준은 근사라,
+          한 표에 섞으면 둘 다 못 믿게 된다. 숫자는 팀 계정을 뺀 값이 기본이고
+          전체는 옆에 작게 붙인다 — 조용히 거르면 합이 안 맞아 더 헷갈린다. */}
+      <article class:list={['ops-card', { disconnected: !sections.core?.ok }]}>
+        <h3>어떤 기기로 가입하나</h3>
+        {!sections.core?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.core?.error ?? '수집 안 함'}</p>
+        ) : !core.devices ? (
+          /* 기기별은 운영 DB 를 직접 읽어야 나온다. 관리자 API 로는 못 만든다 —
+             "다음 수집에 채워진다"고 적으면 오지 않을 것을 기다리게 된다. */
+          <p class="note">
+            {core.source === 'admin-api'
+              ? '기기별은 운영 DB 직결이 필요하다 — AWS 접근(SOMA-300) 대기 중.'
+              : '스냅샷 갱신 대기 — 다음 수집(15분 주기)에 채워진다.'}
+          </p>
+        ) : (
+          <>
+            {/* 가입 요청이 그 자리에서 첫 토큰을 발급한다(실측: 144명 전원 시간차 0초).
+                그래서 여기는 근사가 아니라 정확한 값이다. */}
+            <p class="note">
+              <strong>정확한 값이다</strong> — 가입 요청이 그 자리에서 첫 토큰을 남긴다.
+              팀 계정 {count(core.devices.team_excluded)}개는 뺐다.
+            </p>
+            <div class="stat-row">
+              <div>
+                <span>모바일 가입</span>
+                <strong>
+                  {typeof core.devices.mobile_share_signup === 'number'
+                    ? `${core.devices.mobile_share_signup}%`
+                    : '—'}
+                </strong>
+              </div>
+            </div>
+            {/* 기기 목록만 있는 표와 경로 목록만 있는 표를 따로 두면, 바로 아래
+                '가입한 기기로 실제 올렸나' 가 같은 목록을 다시 그린다. 한 장으로
+                합치고 팀 포함 값만 열로 끌어왔다. */}
+            <h4>가입한 기기로 실제 올렸나</h4>
+            <div class="ops-table-wrap compact">
+              <table>
+                <thead>
+                  <tr>
+                    <th>가입 기기</th><th class="num">가입</th><th class="num">팀 포함</th>
+                    <th class="num">업로드 완료</th><th class="num">세션</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(core.device_funnel?.by_device ?? []).map((row: any) => (
+                    <tr>
+                      <td>{row.device}</td>
+                      <td class="num">{count(row.signups)}</td>
+                      <td class="num">{count(signupWithTeam.get(row.device))}</td>
+                      <td class="num">{count(row.uploaded)}</td>
+                      <td class="num">{count(row.sessions)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* iOS 인스타는 자체 웹뷰라 UA 에 'Instagram' 이 남지만, 안드로이드는
+                크롬 커스텀탭·삼성 인터넷으로 열려 흔적이 없다. 아래 숫자는
+                안드로이드 쪽이 실제보다 낮게 나온다 — 비교하지 말 것. */}
+            <p class="note">
+              인앱 여부는 <strong>iOS 에서만 잡힌다</strong> — 안드로이드 인스타는
+              크롬 커스텀탭으로 열려 UA 에 흔적이 없다. 안드로이드 인앱은 과소집계다.
+            </p>
+            <div class="ops-table-wrap compact">
+              <table>
+                <thead>
+                  <tr><th>유입 경로</th><th class="num">가입</th><th class="num">업로드 완료</th><th class="num">세션</th></tr>
+                </thead>
+                <tbody>
+                  {(core.device_funnel?.by_browser ?? []).map((row: any) => (
+                    <tr>
+                      <td>{row.browser}</td>
+                      <td class="num">{count(row.signups)}</td>
+                      <td class="num">{count(row.uploaded)}</td>
+                      <td class="num">{count(row.sessions)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.core?.ok }]}>
+        <h3>
+          어떤 기기로 세션을 만드나
+          {/* 세션 화면의 가명 라벨에 기기가 같이 붙어 있다 — 누가 뭘로 올렸는지는 거기서 본다 */}
+          <a class="card-src" href="/ops/sessions">세션 보기 →</a>
+        </h3>
+        {!sections.core?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.core?.error ?? '수집 안 함'}</p>
+        ) : !core.devices ? (
+          <p class="note">
+            {core.source === 'admin-api'
+              ? '기기별은 운영 DB 직결이 필요하다 — AWS 접근(SOMA-300) 대기 중.'
+              : '스냅샷 갱신 대기 — 다음 수집(15분 주기)에 채워진다.'}
+          </p>
+        ) : (
+          <>
+            {/* 업로드 시점 기기는 저장되지 않는다. 토큰이 30분마다 회전해서
+                세션 시각에 가장 가까운 토큰이 대개 몇 분 안쪽이라 근사가 성립한다.
+                평균 오차와 다기기 세션 수를 같이 띄워 근사가 언제 깨지는지 보이게 한다. */}
+            <p class="note">
+              <strong>근사다</strong> — 업로드할 때의 기기가 저장되지 않아, <strong>세션이
+              만들어진 시각</strong>에 가장 가까운 토큰의 기기를 붙였다. 업로드와 세션 생성은
+              별개 요청이라 엄밀히는 '올린 기기'가 아니라 '세션을 만든 기기'다.
+              정확히 하려면 업로드 요청의 기기를 저장해야 한다.
+            </p>
+            <div class="stat-row">
+              <div>
+                <span>모바일 세션</span>
+                <strong>
+                  {typeof core.devices.mobile_share_session === 'number'
+                    ? `${core.devices.mobile_share_session}%`
+                    : '—'}
+                </strong>
+              </div>
+              <div>
+                <span>평균 시간차</span>
+                <strong>
+                  {typeof core.devices.quality?.avg_gap_sec === 'number'
+                    ? `${Math.round(core.devices.quality.avg_gap_sec / 60)}분`
+                    : '—'}
+                </strong>
+              </div>
+              <div>
+                <span>기기 갈릴 수 있는 세션</span>
+                <strong>
+                  {count(core.devices.quality?.multi_device)} / {count(core.devices.quality?.sessions)}
+                </strong>
+              </div>
+            </div>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>기기</th>
+                    <th class="num">최근 24시간</th><th class="num">최근 7일</th>
+                    <th class="num">전체</th><th class="num">팀 포함</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(core.devices.session ?? []).map((row: any) => (
+                    <tr>
+                      <td>{row.device}</td>
+                      <td class="num">{count(row.h24)}</td>
+                      <td class="num">{count(row.d7)}</td>
+                      <td class="num">{count(row.all_real)}</td>
+                      <td class="num">{count(row.all)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* 24시간·7일 칸은 팀을 포함한 값이다. 기간을 나눈 팀 제외 값까지
+                내보내면 표가 여덟 칸이 된다 — 전체 열에서만 갈라 둔다. */}
+            <p class="note">
+              최근 24시간·7일 칸은 팀 계정을 포함한 값이다. 팀을 뺀 값은 '전체' 열만이다.
+            </p>
+            <h4>로그인 기준 (참고 · 팀 포함)</h4>
+            {/* '로그인' 은 체인 머리만 센다. 행을 그대로 세면 30분마다 도는 자동
+                회전이 섞여 1.6배로 부푼다(실측 317행 = 로그인 200 + 회전 117). */}
+            <div class="ops-table-wrap compact">
+              <table>
+                <thead><tr><th>기기</th><th class="num">로그인</th><th class="num">토큰 발급</th></tr></thead>
+                <tbody>
+                  {(core.devices.logins ?? []).map((row: any) => (
+                    <tr>
+                      <td>{row.device}</td>
+                      <td class="num">{count(row.logins)}</td>
+                      <td class="num">{count(row.tokens)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.core?.ok }]}>
+        <h3>
+          질문 대화
+          <a class="card-src" href="/ops/sessions">대화 전문 보기 →</a>
+        </h3>
+        {!sections.core?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.core?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <div class="stat-row">
+              <div><span>평균 턴</span><strong>{core.turns?.avg ?? '—'}</strong></div>
+              <div><span>가장 긴 대화</span><strong>{count(core.turns?.max)}턴</strong></div>
+              <div><span>6턴 이상</span><strong>{count(core.turns?.deep)}건</strong></div>
+            </div>
+            <h4>대화가 어떻게 끝났나</h4>
+            <p class="note">gap_stated 만 배우가 스스로 빈틈을 말하고 닫힌 경우다</p>
+            <div class="ops-table-wrap compact">
+              <table>
+                <thead><tr><th>종료 상태</th><th class="num">건수</th></tr></thead>
+                <tbody>
+                  {(core.close_reasons ?? []).map((row: any) => (
+                    <tr>
+                      <td>{row.reason}</td>
+                      <td class="num">{count(row.count)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <h4>재방문</h4>
+            <div class="ops-table-wrap compact">
+              <table>
+                <tbody>
+                  <tr><td>세션을 한 번이라도 만든 사람</td><td class="num">{count(core.returning?.with_session)}</td></tr>
+                  <tr><td>2회 이상</td><td class="num">{count(core.returning?.twice)}</td></tr>
+                  <tr><td>3회 이상</td><td class="num">{count(core.returning?.thrice)}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+  </section>

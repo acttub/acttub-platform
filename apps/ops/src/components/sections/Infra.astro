@@ -1,0 +1,266 @@
+---
+import type { AllPageData } from '../../lib/all-page'
+
+interface Props { data: AllPageData }
+
+const { data }: Props = Astro.props
+const {
+  count,
+  usd,
+  dateTime,
+  tokenSource,
+  vercelProject,
+  SOURCE,
+  kstTime,
+  sections,
+  servers,
+  deploys,
+  tokens,
+  awsCost,
+  serverHosts,
+  serverBad,
+  awsCostDaily,
+  domains,
+  health,
+  consents,
+} = data
+---
+  <section class="ops-section" id="infra" aria-labelledby="ops-tab-infra">
+      <div class="ops-grid live-split">
+        <article class="ops-card">
+          <h3>
+            도메인 생존 확인 <span class="badge badge-live">지금 확인</span>
+            <a class="card-src" href={SOURCE.vercel} target="_blank" rel="noreferrer">Vercel ↗</a>
+          </h3>
+          <div class="ops-table-wrap">
+            <table>
+              <thead><tr><th>서비스</th><th>URL</th><th>상태</th><th class="num">응답시간</th></tr></thead>
+              <tbody>
+                {domains.map((item) => (
+                  <tr>
+                    <td>{item.label}</td>
+                    <td>
+                      <a href={item.url} rel="noreferrer">{new URL(item.url).hostname}</a>
+                      {item.sharedHealthProbe && <small>/health 응답 재사용</small>}
+                    </td>
+                    <td class:list={['state', { 'state-bad': item.status !== 200 }]}>
+                      {item.status ?? '요청 실패'}
+                    </td>
+                    <td class="num">
+                      {item.ms === null ? '—' : `${item.ms}ms`}
+                      {item.error && <small>{item.error}</small>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <div class="ops-stack">
+          <article class="ops-card">
+            <h3>
+              백엔드 도달 확인 <span class="badge badge-live">지금 확인</span>
+              <a class="card-src" href={SOURCE.health} target="_blank" rel="noreferrer">응답 원문 ↗</a>
+            </h3>
+            <p class:list={['reachability', { 'state-bad': health.status !== 200 }]}>
+              {health.status === 200 ? '응답함' : '무응답'}
+            </p>
+            <p class="note">응답 여부만 확인 — 내부 상태는 점검하지 않음</p>
+            <dl class="mini-list">
+              <div><dt>상태코드</dt><dd>{health.status ?? '—'}</dd></div>
+              <div><dt>응답시간</dt><dd>{health.ms === null ? '—' : `${health.ms}ms`}</dd></div>
+              {health.model && <div><dt>모델 설정</dt><dd>{health.model}</dd></div>}
+            </dl>
+          </article>
+
+          <article class="ops-card">
+            <h3>
+              동의 문서 버전 <span class="badge badge-live">지금 확인</span>
+              <a class="card-src" href={SOURCE.consents} target="_blank" rel="noreferrer">응답 원문 ↗</a>
+            </h3>
+            {consents.error ? (
+              <p class="inline-error">불러오지 못함 — {consents.error}</p>
+            ) : (
+              <div class="ops-table-wrap compact">
+                <table>
+                  <thead><tr><th>type</th><th>version</th><th>published_at</th></tr></thead>
+                  <tbody>
+                    {consents.documents.map((document) => (
+                      <tr>
+                        <td>{document.type}</td>
+                        <td>{document.version}</td>
+                        <td>{dateTime(document.published_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </article>
+        </div>
+      </div>
+
+      <article class:list={['ops-card', { disconnected: !sections.servers?.ok }]}>
+        <h3>
+          코어 서버{sections.servers?.ok && serverBad > 0 ? ` — ${serverBad}대 이상` : ''}
+          <a class="card-src" href={SOURCE.deploy} target="_blank" rel="noreferrer">배포 워크플로 ↗</a>
+        </h3>
+        {!sections.servers?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.servers?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <p class="note">홈서버(Docker Compose) · 15분마다 /health 확인 · 커밋은 지금 떠 있는 배포</p>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>서버</th><th>상태</th><th class="num">응답</th>
+                    <th>배포 커밋</th><th>모델</th><th>확인</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {serverHosts.map((host: any) => (
+                    <tr>
+                      <td>{host.name}</td>
+                      {host.error ? (
+                        <td colspan="5" class="state state-bad">{host.error}</td>
+                      ) : (
+                        <>
+                          <td class:list={['state', { 'state-bad': !host.ok }]}>
+                            {host.ok ? '정상' : `이상 · HTTP ${host.http_status ?? '-'}`}
+                          </td>
+                          <td class="num">{host.latency_ms}ms</td>
+                          <td>
+                            {host.commit ? (
+                              <a href={`https://github.com/acttub/acttub-platform/commit/${host.commit}`} target="_blank" rel="noreferrer">
+                                {host.commit.slice(0, 7)}
+                              </a>
+                            ) : '—'}
+                          </td>
+                          <td>{host.model ?? '—'}</td>
+                          <td>{kstTime(host.checked_at)}</td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.aws_cost?.ok }]}>
+        <h3>AWS 서버비</h3>
+        {!sections.aws_cost?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.aws_cost?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <p class="note">예산 실지출은 하루 ~3회 갱신(최대 반나절 지연)</p>
+            <div class="stat-row">
+              <div><span>오늘 (집계 중)</span><strong>{usd(awsCost.today?.amount)}</strong></div>
+              <div><span>최근 7일</span><strong>{usd(awsCost.week7)}</strong></div>
+              <div>
+                <span>이번 달</span>
+                <strong>{usd(awsCost.month_to_date)}</strong>
+              </div>
+              <div>
+                <span>누적{awsCost.cumulative_since ? ` · ${awsCost.cumulative_since}부터` : ''}</span>
+                <strong>{usd(awsCost.cumulative)}</strong>
+              </div>
+            </div>
+            {awsCostDaily.length > 0 ? (
+              <div class="ops-table-wrap compact">
+                <table>
+                  <thead><tr><th>날짜</th><th class="num">금액</th></tr></thead>
+                  <tbody>
+                    {awsCostDaily.map((day: any) => (
+                      <tr><td>{day.date}</td><td class="num">{usd(day.amount)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p class="note">아직 쌓인 날이 없다</p>
+            )}
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.deploys.ok }]}>
+        <h3>
+          Vercel 배포
+          <a class="card-src" href={SOURCE.vercel} target="_blank" rel="noreferrer">Vercel ↗</a>
+        </h3>
+        {!sections.deploys.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.deploys.error}</p>
+        ) : (
+          <>
+            <div class="stat-row">
+              {Object.entries(deploys.ready_state_counts ?? {}).map(([state, value]) => (
+                <div><span>{state}</span><strong>{count(value)}</strong></div>
+              ))}
+            </div>
+            <p class="note">최근 배포 100건 기준 · 계정 전체 프로젝트 · 모든 환경 — 지금 장애인 프로젝트 수가 아니다</p>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr><th>프로젝트</th><th>최근 배포</th><th>배포 시각</th><th>계측</th></tr>
+                </thead>
+                <tbody>
+                  {(deploys.projects ?? []).map((project: any) => (
+                    <tr>
+                      {/* 이름은 그 프로젝트의 배포 목록으로(빌드 로그·되돌리기가 거기 있다),
+                          아래 줄은 방금 올라간 결과물 자체로 간다. 못 찾은 프로젝트는
+                          링크를 걸지 않는다 — 없는 주소로 보내면 404 만 뜬다. */}
+                      <td>
+                        {project.found && project.name
+                          ? <a href={vercelProject(project.name, 'deployments')} target="_blank" rel="noreferrer">{project.label}</a>
+                          : project.label}
+                        {project.url && (
+                          <small>
+                            <a href={project.url} target="_blank" rel="noreferrer">최근 배포 열기 ↗</a>
+                          </small>
+                        )}
+                      </td>
+                      <td class:list={['state', { 'state-bad': project.ready_state !== 'READY' }]}>
+                        {project.found ? (project.ready_state ?? '배포 없음') : '프로젝트 미발견'}
+                      </td>
+                      <td>{dateTime(project.created_at)}</td>
+                      <td>{project.analytics_installed ? '있음' : '없음'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.tokens.ok }]}>
+        {/* 카드에 링크를 걸지 않는다 — 토큰마다 tokenSource 가 제 설정 화면으로
+            보내고 있어서 중복이고, 카드 쪽을 GitHub 으로 고정하면 다른 토큰이
+            늘었을 때 틀린 곳으로 보낸다. */}
+        <h3>토큰 만료</h3>
+        {!sections.tokens.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.tokens.error}</p>
+        ) : (
+          <div class="token-grid">
+            {(tokens.items ?? []).map((item: any) => (
+              <div class:list={['token-card', { urgent: item.urgent }]}>
+                {/* 이름이 곧 갱신하러 가는 문이다 — 어디서 다시 발급하는지 기억하지 않아도 되게 */}
+                <span>
+                  {tokenSource(item.name)
+                    ? <a href={tokenSource(item.name)!} target="_blank" rel="noreferrer">{item.name} ↗</a>
+                    : item.name}
+                </span>
+                <strong>{count(item.days_remaining)}일</strong>
+                <p>{dateTime(item.expires_at)} 만료</p>
+                <small>{item.note}</small>
+              </div>
+            ))}
+          </div>
+        )}
+      </article>
+  </section>

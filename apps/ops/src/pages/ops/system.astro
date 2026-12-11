@@ -1,0 +1,138 @@
+---
+/** v2 · 시스템 — 평소엔 볼 일 없는 곳. 개요의 "지금 확인할 것"이 여기로 온다. */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import Alerts from '../../components/v2/Alerts.astro'
+import TrendChart from '../../components/v2/TrendChart.astro'
+import ChartScript from '../../components/v2/ChartScript.astro'
+import * as opsData from '../../lib/ops-data'
+import { deriveAlerts, deriveDataQuality, deriveCollection, coreClock, kstHm, md, CHART_COLORS as C } from '../../lib/v2'
+
+export const prerender = false
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await opsData.readSnapshot(true)
+const probes = await opsData.runLiveProbes(true)
+const baseAlarms = opsData.buildAlarms(probes.domains, probes.consents, snapshotStale, opsData.derive(snapshot))
+const alerts = deriveAlerts(snapshot, baseAlarms)
+const quality = deriveDataQuality(snapshot)
+const collection = deriveCollection(snapshot)
+const clock = coreClock(snapshot)
+const data = (name: string) => (snapshot.sections[name]?.ok ? (snapshot.sections[name]!.data as any) : null)
+const servers: any[] = Array.isArray(data('servers')?.hosts) ? data('servers').hosts : []
+const aws = data('aws_cost')
+const tokens: any[] = Array.isArray(data('tokens')?.items) ? data('tokens').items : []
+const deploys = data('deploys')
+const awsDaily: any[] = Array.isArray(aws?.daily) ? aws.daily : []
+const usd = (value: unknown) => (typeof value === 'number' ? `$${value.toFixed(2)}` : '—')
+const ageMin = (at: string | null) => (at ? Math.round((Date.now() - new Date(at).getTime()) / 60000) : null)
+---
+<OpsPage
+  title="시스템"
+  pageHint="수집 · 서버 · 비용 · 데이터 품질 — 개요에 경고가 뜰 때만 온다"
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+  alarms={baseAlarms}
+>
+  <div class="ops-overview">
+    <section class="overview-card"><div class="card-head"><div><h2>AI 비용 · 키별 사용량</h2><p>공급자·환경·기능별 요청과 비용을 확인한다</p></div><a class="card-src" href="/ops/ai">AI 비용 상세 →</a></div></section>
+    <div class="v2-halves">
+      <section class="overview-card">
+        <div class="card-head"><div><h2>지금 확인할 것 · {alerts.length}건</h2><p>도메인 생존 확인 포함 · 이 화면을 연 순간 조회</p></div></div>
+        <Alerts alerts={alerts} />
+      </section>
+      <section class="overview-card">
+        <div class="card-head"><div><h2>데이터 품질</h2><p>소스끼리 어긋나는 곳 — 숫자를 믿기 전에 본다</p></div></div>
+        <Alerts alerts={quality} empty="어긋나는 곳 없음" />
+      </section>
+    </div>
+
+    <div class="v2-halves">
+      <section class="overview-card">
+        <div class="card-head"><div><h2>서비스 응답</h2><p>이 화면을 연 순간 조회</p></div></div>
+        <div class="ops-table-wrap">
+          <table>
+            <thead><tr><th>대상</th><th class="num">상태</th><th class="num">응답</th></tr></thead>
+            <tbody>
+              {probes.domains.map((probe: any) => (
+                <tr>
+                  <td><i class:list={['status-dot', probe.status === 200 ? 'good' : 'bad']}></i>{probe.label}</td>
+                  <td class="num">{probe.status ?? probe.error ?? '실패'}</td>
+                  <td class="num">{probe.ms === null ? '—' : `${probe.ms}ms`}</td>
+                </tr>
+              ))}
+              {servers.map((host) => (
+                <tr>
+                  <td><i class:list={['status-dot', host.ok ? 'good' : 'bad']}></i>{host.name} /health<small>{host.commit} · {host.model}</small></td>
+                  <td class="num">{host.http_status ?? host.error ?? '실패'}</td>
+                  <td class="num">{host.latency_ms ?? '—'}ms</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {probes.consents.documents.length > 0 && (
+          <p class="muted v2-note">동의 문서: {probes.consents.documents.map((doc: any) => `${doc.type} ${doc.version}`).join(' · ')}</p>
+        )}
+      </section>
+
+      <section class="overview-card">
+        <div class="card-head"><div><h2>수집 상태</h2><p>구역별 · 15분마다 · 코어는 {clock.source}</p></div></div>
+        <div class="ops-table-wrap">
+          <table>
+            <thead><tr><th>구역</th><th>상태</th><th class="num">기준 시각</th></tr></thead>
+            <tbody>
+              {collection.map((row) => (
+                <tr>
+                  <td class="mono">{row.name}</td>
+                  <td><i class:list={['status-dot', row.ok ? 'good' : 'bad']}></i>{row.ok ? '정상' : '실패'}{!row.ok && row.error && <small>{row.error}</small>}</td>
+                  <td class="num mono">{row.at ? `${kstHm(row.at)}${(ageMin(row.at) ?? 0) > 90 ? ` · ${Math.round((ageMin(row.at) ?? 0) / 60)}시간 전` : ''}` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="v2-halves">
+      <section class="overview-card">
+        <div class="card-head"><div><h2>AWS 비용</h2><p>USD · Cost Explorer · 하루 이틀 늦다</p></div></div>
+        {!aws ? <p class="empty-copy">미연결</p> : (
+          <div class="review-stats">
+            <div><span class="muted">이번 달</span><strong class="mono">{usd(aws.month_to_date)}</strong><small>월말 예상 {usd(aws.forecast_month_end)}</small></div>
+            <div><span class="muted">최근 7일</span><strong class="mono">{usd(aws.week7)}</strong><small>{aws.today?.date ? `마지막 ${aws.today.date.slice(5)} ${usd(aws.today.amount)}` : ''}</small></div>
+            <div><span class="muted">누적</span><strong class="mono">{usd(aws.cumulative)}</strong><small>{aws.cumulative_since ?? ''}부터</small></div>
+          </div>
+        )}
+        {awsDaily.length > 0 && (
+          <TrendChart
+            size="mid"
+            legend={false}
+            labels={awsDaily.map((row) => md(row.date))}
+            series={[{ name: '비용 ($)', type: 'bar', color: C.good, values: awsDaily.map((row) => (typeof row.amount === 'number' ? Math.round(row.amount * 100) / 100 : null)) }]}
+          />
+        )}
+      </section>
+      <section class="overview-card">
+        <div class="card-head"><div><h2>토큰 · 배포</h2><p>만료가 가까우면 개요에 뜬다</p></div><a class="card-src" href="/ops/infra">옛 인프라 →</a></div>
+        <div class="ops-table-wrap">
+          <table>
+            <tbody>
+              {tokens.map((token) => (
+                <tr><td><i class:list={['status-dot', token.urgent ? 'bad' : 'good']}></i>{token.name}</td><td class="num">{token.days_remaining}일 남음</td></tr>
+              ))}
+              {deploys?.ready_state_counts && (
+                <tr><td>Vercel 배포 상태<small>서브프로젝트 포함 최근 100건</small></td><td class="num mono">{Object.entries(deploys.ready_state_counts).map(([state, count]) => `${state} ${count}`).join(' · ')}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+  <ChartScript />
+</OpsPage>

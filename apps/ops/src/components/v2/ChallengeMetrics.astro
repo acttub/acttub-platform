@@ -1,0 +1,150 @@
+---
+import TrendChart from './TrendChart.astro'
+import { deriveFeatures, md, CHART_COLORS as C } from '../../lib/v2'
+import { dateTime } from '../../lib/ops-data'
+import type { Snapshot } from '../../lib/ops-data'
+import { challengeStateLabel, type ChallengeListRow } from '../../lib/challenge-list'
+import { groupByChallenge, shortLine } from '../../lib/challenge-groups'
+
+interface Props {
+  snapshot: Snapshot
+  /** 「지금 있는 챌린지」 목록. 있으면 참여작을 그 순서대로 챌린지별로 묶는다. */
+  challengeList?: ChallengeListRow[] | null
+}
+
+const { snapshot, challengeList = null } = Astro.props
+const features = deriveFeatures(snapshot, 30)
+const challenges = features?.challenges
+const v = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('ko-KR') : '—')
+const labels = (rows: any[]) => rows.map((row) => md(row.date))
+const sumCollected = (...values: unknown[]) => {
+  const collected = values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  return collected.length !== values.length ? null : collected.reduce((sum, value) => sum + value, 0)
+}
+const recent = challenges?.recentEntries ?? null
+const privateRecent = recent ? recent.filter((row) => row.visibility === 'private').length : null
+const visibilityLabel = (value: string) => value === 'public' ? '공개' : value === 'private' ? '비공개' : value || '—'
+const statusLabel = (value: string) => value === 'visible' ? '정상' : value === 'hidden_by_report' ? '신고로 숨김' : value === 'deleted' ? '삭제' : value || '—'
+const originLabel = (value: string) => value === 'team' ? '팀 챌린지' : value === 'member' ? '멤버 챌린지' : value || '—'
+const aiLabel = (value: string | null) => value === 'ready' ? '완료' : value === 'failed' ? '실패' : value === 'pending' ? '대기' : '없음'
+// 참여작의 challengeId 는 챌린지 ID 앞 8자다.
+const groups = recent ? groupByChallenge(recent, (row) => row.challengeId, challengeList, (row) => row.id.slice(0, 8)) : []
+---
+{!challenges ? (
+  <section class="overview-card">
+    <p class="empty-copy">챌린지 지표는 운영 API(ops-core)에서 아직 수집되지 않았다.</p>
+  </section>
+) : (
+  <>
+    <section class="overview-kpis feature-kpis" aria-label="챌린지 핵심 지표">
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>최근 7일 · 참여한 배우</span></div>
+        <div class="kpi-value">{v(challenges.entries.users_d7)}</div>
+        <div class="kpi-sub">참여작을 등록한 사용자 수</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>최근 7일 · 기록된 조회 사용자</span></div>
+        <div class="kpi-value">{v(challenges.views.users_d7)}</div>
+        <div class="kpi-sub">참여작 조회 기록 기준 · 탭 단순 방문자 아님</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>최근 7일 · 참여작</span></div>
+        <div class="kpi-value">{v(challenges.entries.d7)}</div>
+        <div class="kpi-sub">누적 참여작 {v(challenges.entries.total)}건 · 공개 {v(challenges.entries.public)} · 비공개 {v(challenges.privateEntries)}</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>현재 · 진행 중 챌린지</span></div>
+        <div class="kpi-value">{v(challenges.challenges.active)}</div>
+        <div class="kpi-sub">누적 생성 {v(challenges.challenges.total)}개</div>
+      </article>
+    </section>
+
+    <section class="overview-card" aria-labelledby="challenge-title">
+      <div class="card-head"><div><h2 id="challenge-title">챌린지 · 최근 30일</h2><p>팀 제외 · 막대 = 참여작, 선 = 좋아요 · 댓글 · 기록된 조회. 조회는 참여작 조회 기록이며 챌린지 탭 단순 방문자가 아니다.</p></div></div>
+      <TrendChart
+        size="mid"
+        labels={labels(challenges.daily)}
+        series={[
+          { name: '참여작', type: 'bar', color: C.gray, values: challenges.daily.map((row: any) => row.entries) },
+          { name: '좋아요', type: 'line', color: C.main, values: challenges.daily.map((row: any) => row.likes) },
+          { name: '댓글', type: 'line', color: C.good, values: challenges.daily.map((row: any) => row.comments) },
+          { name: '기록된 조회', type: 'line', dashed: true, color: C.app, values: challenges.daily.map((row: any) => row.views) },
+        ]}
+      />
+      <div class="ops-table-wrap">
+        <table>
+          <thead><tr><th>항목</th><th class="num">누적</th><th class="num">7일</th><th>내역</th></tr></thead>
+          <tbody>
+            <tr><td>챌린지</td><td class="num">{v(challenges.challenges.total)}</td><td class="num">{v(challenges.challenges.d7)}</td><td>진행 중 {v(challenges.challenges.active)} · 팀 {v(challenges.challenges.team)} · 멤버 {v(challenges.challenges.member)}</td></tr>
+            <tr><td>참여작</td><td class="num">{v(challenges.entries.total)}</td><td class="num">{v(challenges.entries.d7)}</td><td>공개 {v(challenges.entries.public)} · 비공개 {v(challenges.privateEntries)} · 배우 {v(challenges.entries.users)}명 · 신고로 숨김 {v(challenges.entries.hidden_by_report)}</td></tr>
+            <tr><td>좋아요</td><td class="num">{v(challenges.likes.total)}</td><td class="num">{v(challenges.likes.d7)}</td><td>누른 배우 {v(challenges.likes.users)}명</td></tr>
+            <tr><td>댓글</td><td class="num">{v(challenges.comments.total)}</td><td class="num">{v(challenges.comments.d7)}</td><td>쓴 배우 {v(challenges.comments.users)}명</td></tr>
+            <tr><td>저장</td><td class="num">{v(challenges.saves.total)}</td><td class="num">{v(challenges.saves.d7)}</td><td></td></tr>
+            <tr><td>기록된 조회</td><td class="num">{v(challenges.views.total)}</td><td class="num">{v(challenges.views.d7)}</td><td>7일 조회 사용자 {v(challenges.views.users_d7)}명 · 참여작 조회 기록 기준 · 탭 단순 방문자 아님</td></tr>
+            <tr><td>신고</td><td class="num">{v(challenges.reports.total)}</td><td class="num">{v(challenges.reports.d7)}</td><td>처리 대기 {v(challenges.reports.received)}</td></tr>
+            <tr><td>AI 리포트</td><td class="num">{v(sumCollected(challenges.aiReports.ready, challenges.aiReports.failed, challenges.aiReports.pending))}</td><td class="num">—</td><td>완료 {v(challenges.aiReports.ready)} · 실패 {v(challenges.aiReports.failed)} · 대기 {v(challenges.aiReports.pending)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="overview-card" aria-labelledby="challenge-entries-title">
+      <div class="card-head"><div><h2 id="challenge-entries-title">참여작 목록 · 비공개 포함</h2><p>삭제되지 않은 최신 50건 · 챌린지별로 묶음(진행 중 → 예정 → 종료) · 묶음 안은 최신 등록순 · 팀 제외 · 배우는 세션 표와 같은 가명 · 캡션은 가져오지 않는다</p></div></div>
+      {recent === null ? (
+        <p class="empty-copy">참여작별 목록은 운영 API(ops-core)가 아직 주지 않는다. 비공개 수는 위 표의 전체 - 공개로 계산한 값이다. 운영 API 배포(SOMA-578) 뒤에 보인다.</p>
+      ) : recent.length === 0 ? (
+        <p class="empty-copy">팀을 뻐면 삭제되지 않은 참여작이 없다.</p>
+      ) : (
+        <>
+          <p class="muted v2-note">{recent.length}건 · 비공개 {privateRecent}건 · 공개 {recent.length - (privateRecent ?? 0)}건</p>
+          <div class="ops-table-wrap">
+            <table class="entry-groups">
+              <thead><tr><th>등록</th><th>배우</th><th>공개</th><th>상태</th><th>영상</th><th class="num">조회</th><th class="num">좋아요</th><th class="num">댓글</th><th>AI 리포트</th><th>참여작</th></tr></thead>
+              {groups.map((group) => (
+                <tbody>
+                  <tr class="entry-group-head">
+                    <th colspan="10" scope="rowgroup">
+                      {group.challenge ? (
+                        <>
+                          <span class={`entry-group-state is-${group.challenge.state}`}>{challengeStateLabel[group.challenge.state]}</span>
+                          <strong>{group.challenge.work}</strong>{group.challenge.character && <span class="muted"> · {group.challenge.character}</span>}
+                          <span class="muted"> · {originLabel(group.challenge.origin)} · 「{shortLine(group.challenge.line)}」</span>
+                        </>
+                      ) : (
+                        <span>{originLabel(group.rows[0]?.challengeOrigin ?? '')} <span class="muted">· 지금 목록에 없는 챌린지</span></span>
+                      )}
+                      <span class="muted mono"> · {group.key} · {group.rows.length}건</span>
+                    </th>
+                  </tr>
+                  {group.rows.map((row) => (
+                    <tr class={row.visibility === 'private' ? 'entry-private' : ''}>
+                      <td>{dateTime(row.createdAt)}</td>
+                      <td>{row.actor}</td>
+                      <td><span class={`entry-badge ${row.visibility === 'private' ? 'is-private' : ''}`}>{visibilityLabel(row.visibility)}</span></td>
+                      <td>{statusLabel(row.status)}</td>
+                      <td>{row.hasVideo ? '있음' : '없음'}</td>
+                      <td class="num">{v(row.views)}</td>
+                      <td class="num">{v(row.likes)}</td>
+                      <td class="num">{v(row.comments)}</td>
+                      <td>{aiLabel(row.aiReport)}</td>
+                      <td class="muted">{row.entryId}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  </>
+)}
+<style>
+  .entry-badge { background:#252a35; border-radius:5px; padding:3px 7px; font-size:11px; }
+  .entry-badge.is-private { background:#3b2f14; color:#fbbf24; }
+  .entry-private td { background: rgba(251, 191, 36, 0.04); }
+  .entry-group-head th { text-align:left; font-weight:500; background:#1b1f28; padding-top:12px; white-space:normal; }
+  .entry-group-state { background:#252a35; border-radius:5px; padding:3px 7px; font-size:11px; margin-right:6px; white-space:nowrap; }
+  .entry-group-state.is-active { background:#14352a; color:#4ade80; }
+  .entry-group-state.is-scheduled { background:#1e2a44; color:#93c5fd; }
+</style>

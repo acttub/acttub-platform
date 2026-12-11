@@ -1,0 +1,72 @@
+---
+import TrendChart from './TrendChart.astro'
+import { deriveFeatures, md, CHART_COLORS as C } from '../../lib/v2'
+import type { Snapshot } from '../../lib/ops-data'
+
+interface Props {
+  snapshot: Snapshot
+}
+
+const { snapshot } = Astro.props
+const features = deriveFeatures(snapshot, 30)
+const reading = features?.reading
+const v = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('ko-KR') : '—')
+const p = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? `${value}%` : '—')
+const minutes = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? `${value.toLocaleString('ko-KR')}분` : '—')
+const labels = (rows: any[]) => rows.map((row) => md(row.date))
+---
+{!reading ? (
+  <section class="overview-card">
+    <p class="empty-copy">대본 리딩 지표는 운영 API(ops-core)에서 아직 수집되지 않았다.</p>
+  </section>
+) : (
+  <>
+    <section class="overview-kpis feature-kpis" aria-label="대본 리딩 핵심 지표">
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>최근 7일 · 리딩한 배우</span></div>
+        <div class="kpi-value">{v(reading.sessions.users_d7)}</div>
+        <div class="kpi-sub">사용자 수 · 리딩 세션 {v(reading.sessions.d7)}건</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>최근 7일 · 리딩 세션</span></div>
+        <div class="kpi-value">{v(reading.sessions.d7)}</div>
+        <div class="kpi-sub">누적 세션 {v(reading.sessions.total)}건</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>누적 · 완료율</span></div>
+        <div class="kpi-value">{p(reading.completionRate)}</div>
+        <div class="kpi-sub">종료된 세션 중 완료 비율</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>누적 · 평균 리딩 시간</span></div>
+        <div class="kpi-value">{minutes(reading.sessions.avg_minutes)}</div>
+        <div class="kpi-sub">전체 수집 기간의 세션 평균</div>
+      </article>
+    </section>
+
+    <section class="overview-card" aria-labelledby="reading-title">
+      <div class="card-head"><div><h2 id="reading-title">대본 리딩 · 최근 30일</h2><p>운영 DB · 팀 제외 · 막대 = 리딩 세션, 선 = 리딩한 배우 · 완료 세션</p></div></div>
+      <TrendChart
+        size="mid"
+        labels={labels(reading.daily)}
+        series={[
+          { name: '리딩 세션', type: 'bar', color: C.gray, values: reading.daily.map((row: any) => row.sessions) },
+          { name: '리딩한 배우', type: 'line', color: C.main, values: reading.daily.map((row: any) => row.users) },
+          { name: '완료', type: 'line', color: C.good, values: reading.daily.map((row: any) => row.completed) },
+          { name: '새 대본', type: 'line', dashed: true, color: C.app, values: reading.daily.map((row: any) => row.scripts) },
+        ]}
+      />
+      <div class="ops-table-wrap">
+        <table>
+          <thead><tr><th>항목</th><th class="num">누적</th><th class="num">7일</th><th>내역</th></tr></thead>
+          <tbody>
+            <tr><td>대본</td><td class="num">{v(reading.scripts.total)}</td><td class="num">{v(reading.scripts.d7)}</td><td>배우 {v(reading.scripts.users)}명 · 샘플 {v(reading.scripts.sample)} · 파일 {v(reading.scripts.file)} · 붙여넣기 {v(reading.scripts.paste)} · 직접 입력 {v(reading.scripts.typed)}</td></tr>
+            <tr><td>리딩 세션</td><td class="num">{v(reading.sessions.total)}</td><td class="num">{v(reading.sessions.d7)}</td><td>완료 {v(reading.sessions.completed)}{typeof reading.sessions.stopped === 'number' && reading.sessions.stopped > 0 && ` · 중단 ${v(reading.sessions.stopped)}`} · 진행 중 {v(reading.sessions.in_progress)} · 퀴즈 {p(reading.quizShare)} · 녹음 켬 {p(reading.recordShare)}</td></tr>
+            <tr><td>녹음</td><td class="num">{v(reading.recordings.total)}</td><td class="num">{v(reading.recordings.d7)}</td><td>대사 일치 {p(reading.matchRate)} · 총 {minutes(reading.recordings.minutes)} · 배우 {v(reading.recordings.users)}명</td></tr>
+            <tr><td>대사 암기</td><td class="num">{v(reading.memorization.memorized)}</td><td class="num">—</td><td>외움 {v(reading.memorization.memorized)} · 아직 {v(reading.memorization.not_yet)} · 배우 {v(reading.memorization.users)}명</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </>
+)}
