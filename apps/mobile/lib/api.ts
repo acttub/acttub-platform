@@ -131,7 +131,8 @@ import type {
   SessionRecording,
   StartSessionBody,
 } from '@/lib/reading/types';
-import type { CloudVoicePreset, CloudVoiceStatus } from '@/lib/reading/cloud-voice';
+import { loadCloudVoiceEnabled, type CloudVoicePreset, type CloudVoiceStatus } from '@/lib/reading/cloud-voice';
+import { rememberVoiceSet } from '@/lib/reading/voice-set';
 import type { PronunciationState } from '@/lib/reading/pronunciation-report';
 import type { ReadingVoiceCoaching } from '@/lib/reading/voice-coaching';
 import type { VoiceModelFiles } from '@/lib/reading/tts/assets';
@@ -154,13 +155,13 @@ import type { SignupAttributionPayload } from '@/lib/signup-attribution';
  * - 업로드: multipart 직접 전송이 아니라 intent → presigned URL PUT → complete.
  * - 분석: 비동기 — 회차 생성 후 상태를 폴링해 ready·partial 결과를 기다린다.
  */
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://dev.acttub.com';
+export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://dev.acttub.com';
 // 요청마다 보내는 클라이언트 종류와 판(X-Acttub-Client). 판은 app.json의 version이다.
 // 이 헤더가 없으면 서버는 0.1.0 이전 빌드로 보고 426으로 답한다.
 export const APP_VERSION = Constants.expoConfig?.version ?? '0.0.0';
 const CLIENT_HEADER = `app/${APP_VERSION}`;
 const requestClient = createApiRequestClient({
-  baseUrl: BASE_URL,
+  baseUrl: API_BASE_URL,
   clientHeader: CLIENT_HEADER,
   fetchImpl: (...args) => fetch(...args),
   streamFetchImpl: (url, init) => expoStreamFetch(url, init as never) as unknown as Promise<Response>,
@@ -515,12 +516,15 @@ export const api = {
   },
 
   /** scope 를 주면 서버가 그 대본·회차가 무료 첫 리딩인지도 답한다(SOMA-917). 안 주면 예전과 같다. */
-  getCloudVoiceStatus(scope?: { scriptId?: string; sessionId?: string }): Promise<CloudVoiceStatus> {
+  async getCloudVoiceStatus(scope?: { scriptId?: string; sessionId?: string }): Promise<CloudVoiceStatus> {
     const query = new URLSearchParams();
     if (scope?.scriptId) query.set('script_id', scope.scriptId);
     if (scope?.sessionId) query.set('session_id', scope.sessionId);
+    if (!(await loadCloudVoiceEnabled())) query.set('cloud_voice', 'off');
     const suffix = query.toString();
-    return request(`/v2/reading/voice/status${suffix ? `?${suffix}` : ''}`, {}, { auth: true, timeoutMs: 10_000 });
+    const status = await request<CloudVoiceStatus>(`/v2/reading/voice/status${suffix ? `?${suffix}` : ''}`, {}, { auth: true, timeoutMs: 10_000 });
+    rememberVoiceSet(status.voices);
+    return status;
   },
 
   synthesizeCloudVoice(text: string, voice: CloudVoicePreset, sessionId?: string): Promise<CloudVoiceResponse> {
