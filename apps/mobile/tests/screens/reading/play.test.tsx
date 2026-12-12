@@ -35,12 +35,12 @@ const mockRouter = { replace: jest.fn(), push: jest.fn(), dismissTo: jest.fn() }
 const mockRemoveListeners: (() => void)[] = [];
 const mockNavigation = {
   addListener: jest.fn((event: string, fn: () => void) => {
-    if (event === 'beforeRemove') mockRemoveListeners.push(fn);
+    if (event === 'removed') mockRemoveListeners.push(fn);
     return () => undefined;
   }),
 };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useNavigation: () => mockNavigation }));
-jest.mock('@react-navigation/native', () => ({ usePreventRemove: jest.fn(), useNavigation: () => ({ dispatch: jest.fn() }) }));
+jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn(), useNavigation: () => ({ dispatch: jest.fn() }) }));
 jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseGraduated: jest.fn(async () => undefined), currentFirstUseOwner: () => null }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 let mockAccountType: 'member' | 'guest' = 'member';
@@ -1070,7 +1070,7 @@ test('목소리를 내려받는 중에 뒤로 가면(안드로이드 뒤로 키)
   await act(async () => report({ phase: 'download', receivedBytes: 100 * 1024 * 1024, totalBytes: 400 * 1024 * 1024, percent: 25, etaSeconds: 30 }));
   expect(screen.getByText('상대역 목소리를 준비하고 있어요…')).toBeOnTheScreen();
 
-  const preventRemove = jest.requireMock('@react-navigation/native').usePreventRemove as jest.Mock;
+  const preventRemove = jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock;
   const back = preventRemove.mock.calls.filter(([on]) => on).at(-1)[1];
   await act(async () => back({ data: { action: { type: 'GO_BACK' } } }));
   expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
@@ -2027,7 +2027,7 @@ test('[시작] 전에 나가기: 확인 없이 회차를 지운 뒤 이미 있�
   expect(server.saveProgress).not.toHaveBeenCalled();
   expect(mockRouter.replace).not.toHaveBeenCalled();
 
-  // 화면이 내려갈 때(beforeRemove) 다시 지우지 않는다.
+  // 화면이 내려간 뒤(removed) 다시 지우지 않는다.
   await act(async () => mockRemoveListeners.forEach((fn) => fn()));
   expect(server.deleteSession).toHaveBeenCalledTimes(1);
 });
@@ -2051,13 +2051,18 @@ test('이어하기 회차는 [시작] 전에 나가도 지우지 않는다', asy
 });
 
 test('[시작] 전에 버튼이 아닌 길(뒤로 가기)로 내려가도 회차를 지운다, 시작한 뒤에는 지우지 않는다', async () => {
+  // removed 는 화면이 unmount 된 뒤에 온다(SDK 58).
   const server = await startPlay({}, undefined, { begin: false });
   await screen.findByText('시작');
+  await screen.unmount();
   await act(async () => mockRemoveListeners.forEach((fn) => fn()));
   expect(server.deleteSession).toHaveBeenCalledWith('r1');
+  expect(server.saveProgress).not.toHaveBeenCalled();
 
+  mockRemoveListeners.length = 0;
   const started = await startPlay();
   await screen.findByText('듣는 중');
+  await screen.unmount();
   await act(async () => mockRemoveListeners.forEach((fn) => fn()));
   expect(started.deleteSession).not.toHaveBeenCalled();
 });
@@ -2536,21 +2541,52 @@ test('SOMA-806: 묶인 내 차례는 묶음 줄 전체 글자의 90%를 받아�
 });
 
 test('iOS 는 리딩 중 밀어서 나가기를 막지 않고, 내려갈 때 읽은 데까지 저장한다', async () => {
-  const preventRemove = jest.requireMock('@react-navigation/native').usePreventRemove as jest.Mock;
+  const preventRemove = jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock;
   const server = await startPlay();
   await screen.findByText('듣는 중');
   expect(preventRemove).toHaveBeenLastCalledWith(false, expect.any(Function));
   server.saveProgress.mockClear();
 
-  await act(async () => mockRemoveListeners.at(-1)!());
+  // SDK 58 의 removed 는 화면이 unmount 되고 effect 정리가 끝난 뒤에 온다 — 그 순서대로 내린다.
+  await screen.unmount();
+  await act(async () => mockRemoveListeners.forEach((fn) => fn()));
 
-  await waitFor(() => expect(server.saveProgress).toHaveBeenCalled());
+  await waitFor(() => expect(server.saveProgress).toHaveBeenCalledWith('r1', expect.objectContaining({ current_line_id: 'l2', complete: false })));
+  expect(server.saveProgress).toHaveBeenCalledTimes(1);
+  expect(server.deleteSession).not.toHaveBeenCalled();
   expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+});
+
+test('iOS 에서 끝까지 읽은 뒤 화면이 내려가도 진행을 다시 저장하지 않는다', async () => {
+  const server = await startPlay({ start_line_id: 'l5', end_line_id: 'l5' });
+  await screen.findByText('듣는 중');
+  await speechEnds();
+  expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
+  await waitFor(() => expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ complete: true })));
+  const saves = server.saveProgress.mock.calls.length;
+
+  await screen.unmount();
+  await act(async () => mockRemoveListeners.forEach((fn) => fn()));
+  expect(server.saveProgress).toHaveBeenCalledTimes(saves);
+});
+
+test('iOS 에서 「나가기」로 떠난 뒤 화면이 내려가도 진행을 두 번 저장하지 않는다', async () => {
+  const server = await startPlay();
+  await screen.findByText('듣는 중');
+  server.saveProgress.mockClear();
+
+  await fireEvent.press(screen.getByText('나가기'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading/detail'));
+  await screen.unmount();
+  await act(async () => mockRemoveListeners.forEach((fn) => fn()));
+
+  await waitFor(() => expect(server.saveProgress).toHaveBeenCalledWith('r1', expect.objectContaining({ current_line_id: 'l2', complete: false })));
+  expect(server.saveProgress).toHaveBeenCalledTimes(1);
 });
 
 test('안드로이드 뒤로 가기(usePreventRemove)도 확인 없이 저장하고 나간다', async () => {
   const os = jest.replaceProperty(Platform, 'OS', 'android');
-  const preventRemove = jest.requireMock('@react-navigation/native').usePreventRemove as jest.Mock;
+  const preventRemove = jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock;
   await startPlay();
   await screen.findByText('듣는 중');
   expect(preventRemove).toHaveBeenLastCalledWith(true, expect.any(Function));
