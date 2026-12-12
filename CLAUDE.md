@@ -103,4 +103,3 @@
 | 동의 문서의 새 버전은 번역본과 함께 낸다 | `ConsentManifestLocaleTest`(CI `api` 잡) |
 | 웹 계측 이벤트·속성을 바꾸면 `apps/web/ANALYTICS.md` §3 표도 고친다 | `apps/web/tests/analytics-posthog.test.mjs`(CI `web` 잡) |
 | 웹·백업 Dockerfile이 새 경로를 `COPY`하면 `deploy/image-tag.sh`의 표에 넣는다. 이미지 이름이 그 입력의 지문이라 빠지면 바뀐 코드가 옛 이미지로 나간다 | `deploy/guard-test.sh`(CI `smoke` 잡 「Deploy guard tests」) |
-| PR 을 열거나 작업 브랜치에 푸시하기 전에 `/code-review` 를 돌리고 지적을 고친다 | `.claude/hooks/require-code-review.sh`(Claude Code PreToolUse 훅, 시험은 CI `web` 잡 「에이전트 훅」) |

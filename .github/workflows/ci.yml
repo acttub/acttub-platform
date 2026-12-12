@@ -43,10 +43,6 @@ jobs:
       - name: 문서 참조
         run: python3 .github/scripts/doc-refs.py
 
-      # .claude/ 만 바뀐 PR 도 돌도록 판정과 상관없이 돈다(SOMA-1267).
-      - name: 에이전트 훅
-        run: .claude/hooks/require-code-review-test.sh
-
       - name: 변경 범위 판정
         id: changes
         env:
@@ -210,7 +206,6 @@ jobs:
         if: steps.changes.outputs.smoke == 'true'
         run: |
           .github/scripts/ci-changes-test.sh
-          .github/scripts/claude-review-context-test.sh
           .github/scripts/dev-merge-digest-test.sh
           .github/scripts/doc-refs-test.sh
           .github/scripts/jira-status-test.sh

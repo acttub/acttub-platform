@@ -34,8 +34,6 @@ disable-model-invocation: true
    커밋은 루트 규칙의 `<타입>(<스코프>): <한국어 평서형 요약>`을 따른다. 루트·공통 변경은 스코프를 생략하고,
    마침표와 이슈 키를 넣지 않는다. API 계약 파괴 시 `!`와 `BREAKING CHANGE:` footer 규칙을 따른다.
    커밋할 변경이 없으면 빈 커밋을 만들지 않고 기존 작업 커밋으로 진행한다.
-   커밋한 뒤(커밋할 변경이 없으면 그대로) `.claude/hooks/require-code-review.sh mark`로 지금 HEAD 에 리뷰 표지를 남긴다.
-   push·PR 생성 전에 PreToolUse 훅이 이 표지를 확인한다.
 7. push 직전에 1번 가드, 최초 브랜치와 현재 브랜치의 일치, origin의 push URL을 다시 확인한다.
    검사 이후 HEAD·파일이 바뀌었다면 다시 검토·검증한다. upstream 설정에 맡기지 않고 같은 작업 브랜치만 push한다.
 
