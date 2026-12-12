@@ -43,7 +43,7 @@ export type StorePurchase = {
   /** 요금제별 현지화 가격(월·연). 오퍼링에 없거나 불러오기 전이면 null. */
   prices: Record<StorePlan, string | null>;
   /** 연 구독의 월 환산 가격·할인율(스토어 현지 통화). 모르면 null. */
-  deal: { perMonth: string | null; off: number | null };
+  deal: { perMonth: string | null; off: number | null; save: string | null };
   busy: boolean;
   /** 진행 중일 때 보일 짧은 상태 문구. */
   status: string | null;
@@ -91,7 +91,7 @@ export function useStorePurchase({ enabled, onConfirmed, onPurchased }: Options)
   const platform = storePlatform();
   const ready = enabled && !!platform && !!userId && revenueCatAvailable();
   const [prices, setPrices] = useState<Record<StorePlan, string | null>>({ monthly: null, yearly: null });
-  const [deal, setDeal] = useState<StorePurchase['deal']>({ perMonth: null, off: null });
+  const [deal, setDeal] = useState<StorePurchase['deal']>({ perMonth: null, off: null, save: null });
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

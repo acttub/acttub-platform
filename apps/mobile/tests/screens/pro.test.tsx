@@ -97,7 +97,7 @@ const pkg = (identifier: string, productId: string, priceString: string, price?:
   product: { identifier: productId, priceString, price, pricePerMonthString },
 });
 const monthlyPkg = pkg('$rc_monthly', 'acttub_pro_monthly', '₩3,900', 3900);
-const annualPkg = pkg('$rc_annual', 'acttub_pro_yearly', '₩32,500', 32500, '₩2,708');
+const annualPkg = { ...pkg('$rc_annual', 'acttub_pro_yearly', '₩32,500', 32500, '₩2,708'), product: { identifier: 'acttub_pro_yearly', priceString: '₩32,500', price: 32500, pricePerMonthString: '₩2,708', currencyCode: 'KRW' } };
 const offerings = (current: Record<string, unknown> | null) => ({ current, all: {} });
 const MONTHLY_BTN = 'Pro 시작하기 · 월 ₩3,900';
 const YEARLY_BTN = 'Pro 시작하기 · 1년 ₩32,500';
@@ -115,7 +115,7 @@ test('스토어 구독(Android) — 요금제·현지화 가격·자동 갱신·
   expect(mockRc.configure).toHaveBeenCalledWith({ apiKey: 'goog_test', appUserID: USER });
   expect(screen.getByText('월 구독')).toBeOnTheScreen();
   expect(screen.getByText('매달 결제')).toBeOnTheScreen();
-  expect(screen.getByText('매달 자동 갱신')).toBeOnTheScreen();
+  expect(screen.queryByText('매달 자동 갱신')).not.toBeOnTheScreen();
   expect(screen.getByText('해지는 Play 스토어 > 결제 및 정기 결제에서 언제든 할 수 있어요.')).toBeOnTheScreen();
   expect(screen.getByText('이용약관')).toBeOnTheScreen();
   expect(screen.getByText('개인정보 처리방침')).toBeOnTheScreen();
@@ -139,6 +139,11 @@ test('스토어 구독(iOS) — 결제가 끝나도 서버가 Pro 라고 할 때
   expect(await screen.findByText('월 ₩3,900')).toBeOnTheScreen();
   expect(mockRc.configure).toHaveBeenCalledWith({ apiKey: 'appl_test', appUserID: USER });
   expect(screen.getByText('해지는 설정 > Apple 계정 > 구독에서 언제든 할 수 있어요.')).toBeOnTheScreen();
+  // 두 요금제 모두 「월 ₩○○」로 비교하고, 연 구독 칸에 실제 청구액과 아끼는 금액을 보인다.
+  expect(screen.getByText('월 ₩2,708')).toBeOnTheScreen();
+  expect(screen.getByText('1년 ₩32,500')).toBeOnTheScreen();
+  expect(screen.getByText(/1년에 .*14,300 아껴요/)).toBeOnTheScreen();
+  expect(screen.queryByText('1년에 한 번 결제')).not.toBeOnTheScreen();
 
   await fireEvent.press(screen.getByText(YEARLY_BTN));
   expect(await screen.findByText('이미 Pro를 이용 중이에요.')).toBeOnTheScreen();
@@ -255,17 +260,16 @@ test('구독 관리 — 무료면 「무료 이용 중」과 [Pro 알아보기],
   expect(mockRouter.push).toHaveBeenCalledWith('/pro');
 });
 
-test('연 구독(스토어 가격으로 할인율·월 환산) — 설명에 1년 가격·자동 갱신, 오른쪽에 월 환산·「1년에 한 번 결제」, 버튼에 1년 가격을 보이고 연 패키지($rc_annual)로 결제한다', async () => {
+test('연 구독(스토어 가격으로 할인율·월 환산) — 두 요금제 모두 오른쪽에 「월 ₩○○」, 연 구독 설명에 1년 가격과 아끼는 금액, 버튼에 1년 가격을 보이고 연 패키지($rc_annual)로 결제한다', async () => {
   billingMe.mockResolvedValue({ ...none, app_enabled: true });
   mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
   mockRc.purchasePackage.mockResolvedValue({ customerInfo: {} });
   syncStorePurchases.mockResolvedValue({ ...active, provider: 'google' });
   await render(<ProScreen />);
-  expect(await screen.findByText('₩32,500 · 매년 자동 갱신')).toBeOnTheScreen();
+  expect(await screen.findByText('1년 ₩32,500')).toBeOnTheScreen();
   expect(screen.getByText('30% 할인')).toBeOnTheScreen();
   expect(screen.getByText('월 ₩2,708')).toBeOnTheScreen();
-  expect(screen.getByText('1년에 한 번 결제')).toBeOnTheScreen();
-  expect(screen.getByText('매달 자동 갱신')).toBeOnTheScreen();
+  expect(screen.getByText(/1년에 .*14,300 아껴요/)).toBeOnTheScreen();
   expect(screen.getByText('월 ₩3,900')).toBeOnTheScreen();
   expect(screen.getByText('매달 결제')).toBeOnTheScreen();
 
@@ -446,9 +450,9 @@ test('Pro 안내 — 가격을 받는 동안은 가격 자리가 뼈대이고 [P
   mockRc.getOfferings.mockReturnValue(new Promise(() => undefined));
   await render(<ProScreen />);
   await waitFor(() => expect(mockRc.getOfferings).toHaveBeenCalled());
-  expect(screen.getByText('매달 자동 갱신')).toBeOnTheScreen();
-  expect(screen.getByText('매년 자동 갱신')).toBeOnTheScreen();
-  expect(screen.queryByText('매달 결제')).not.toBeOnTheScreen();
+  expect(screen.getByText('매달 결제')).toBeOnTheScreen();
+  expect(screen.getByText('1년에 한 번 결제')).toBeOnTheScreen();
+  expect(screen.queryByText(/아껴요/)).not.toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Pro 시작하기' })).toBeDisabled();
 });
 
