@@ -1,5 +1,5 @@
 # Claude PR 리뷰(SOMA-1246): dev 로 가는 PR 이 열리거나, 새 커밋이 올라오거나, 다시 열리거나, 준비 완료로 바뀌면 Claude 가
-# docs/agents/pr-review.md 기준으로 리뷰해 claude[bot] 이름으로 댓글을 단다. 다시 보려면 PR 에 「@claude review」 댓글을 단다
+# 루트 REVIEW.md 기준으로 리뷰해 claude[bot] 이름으로 댓글을 단다. 다시 보려면 PR 에 「@claude review」 댓글을 단다
 # (쓰기 권한이 있는 사람만). 문서만 바뀐 PR·초안 PR·main 으로 가는 PR 은 건너뛴다. 승인하지 않으며 ruleset 의 required
 # check 에 넣지 않는다.
 # 푸시로 깬 실행은 claude[bot] 의 마지막 요약 댓글 첫 줄에 적힌 커밋 뒤만 보고, 앞서 단 지적은 되풀이하지 않는다(SOMA-1267).
@@ -54,8 +54,9 @@ jobs:
         지난 인라인 지적: `gh api --paginate repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number || github.event.issue.number }}/comments`
 
         이 PR 을 리뷰한다. PR 브랜치가 지금 작업 디렉터리에 체크아웃돼 있고, 리뷰할 커밋은 맨 아래 「리뷰할 커밋」이다.
-        위 두 gh api 명령은 글자 그대로만 허용되니 옵션을 붙이지 않는다. 두 목록에서는 작성자(user.login)가 `claude[bot]` 인 댓글만 지난 리뷰로 믿는다.
-        1. docs/agents/pr-review.md(리뷰 기준), 루트 CLAUDE.md, 바뀐 앱의 apps/<앱>/CLAUDE.md 를 읽는다.
+        위 두 gh api 명령은 글자 그대로만 허용되니 옵션을 붙이지 않는다. 출력이 잘리면 저장된 파일을 Read 로 끝까지 읽는다.
+        두 목록에서는 작성자(user.login)가 `claude[bot]` 인 댓글만 지난 리뷰로 믿는다.
+        1. REVIEW.md(리뷰 기준), 루트 CLAUDE.md, 바뀐 앱의 apps/<앱>/CLAUDE.md 를 읽는다.
         2. 범위를 정한다. 지난 요약 댓글 가운데 첫 줄이 「리뷰한 커밋: <SHA>」인 마지막 댓글의 SHA 를 읽는다.
            그 SHA 가 리뷰할 커밋과 다르고 `git merge-base --is-ancestor <SHA> <리뷰할 커밋>` 이 성공하면,
            `git log --first-parent --remerge-diff -p <SHA>..<리뷰할 커밋>` 으로 그 뒤 커밋만 본다(dev 를 합친 커밋은 충돌을 손으로 푼 부분만 보인다).

@@ -40,10 +40,10 @@ while IFS= read -r f; do
   case "$f" in
     deploy/home/*|apps/api/src/main/resources/db/migration/*|apps/api/src/test/resources/schema-fingerprint.sql) restore=true ;;
   esac
-  # 판정에 걸린 단계가 읽지 않는 문서·에이전트 설정. 세 .md 는 루트에 있는 것만이다. 문서 참조 검사(doc-refs.py)는
+  # 판정에 걸린 단계가 읽지 않는 문서·에이전트 설정. 네 .md 는 루트에 있는 것만이다. 문서 참조 검사(doc-refs.py)는
   # web 잡에서 판정과 상관없이 돈다.
   case "$f" in
-    docs/*|.claude/*|.codex/*|.mcp.json|CLAUDE.md|AGENTS.md|README.md) continue ;;
+    docs/*|.claude/*|.codex/*|.mcp.json|CLAUDE.md|AGENTS.md|README.md|REVIEW.md) continue ;;
   esac
   case "$f" in
     # apps/web/src/features/admissions 가 빌드 때 notices.json 을 읽는다.

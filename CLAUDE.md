@@ -47,7 +47,7 @@
   `CLAUDE.md`를 읽습니다. 위키에서 옛 제품 표현이 나오거나 출처끼리 다르면 위키의 `guides/source-priority-rules.md`를
   읽습니다.
 - **트리아지 라벨을 판단**할 때 → [triage-labels.md](docs/agents/triage-labels.md)
-- **PR을 리뷰**할 때 → [pr-review.md](docs/agents/pr-review.md). Claude 자동 리뷰(`.github/workflows/claude-review.yml`)도 이 기준을 읽습니다.
+- **PR을 리뷰**할 때 → [REVIEW.md](REVIEW.md). 로컬 `/code-review` 와 Claude 자동 리뷰(`.github/workflows/claude-review.yml`)도 이 기준을 읽습니다.
 - **제품 개념의 이름을 짓거나 쓸 때, ADR을 제안·인용·변경하고 되돌리기 어려운 결정**을 다룰 때 →
   [domain.md](docs/agents/domain.md)(용어 표가 있는 곳과 ADR 절차)
 
@@ -56,7 +56,8 @@
 - JS는 pnpm, Java는 Gradle wrapper를 사용합니다. `apps/mobile`만 npm을 사용합니다. 다른
   lockfile을 추가하지 않습니다.
 - 생성물과 로컬 디렉터리(`node_modules/`, `.next/`, `apps/api/build/`)는 수정 대상이 아닙니다.
-- 크로스앱 문서는 `docs/`, 앱 상세 문서는 각 앱 디렉터리에 둡니다. `docs/` 최상위에는
+- 크로스앱 문서는 `docs/`, 앱 상세 문서는 각 앱 디렉터리에 둡니다. 리뷰 기준은 로컬 `/code-review` 가 저장소 루트에서
+  읽으므로 루트 `REVIEW.md` 에 둡니다. `docs/` 최상위에는
   `PRD.md`·`ARCHITECTURE.md`·`ADR.md`·`BRANCHING-STRATEGY.md`만 둡니다. 기능 스펙은
   `docs/specs/<영역>/<기능>.md`, 배포는 `docs/deploy/`, 에이전트 작업 규칙은 `docs/agents/`, 끝난 계획·이관
   사양은 지우고 git 이력에 맡깁니다. 코드 주석이 가리키는 `docs/archive/...` 경로는 커밋 `c2b76b09`에서

@@ -80,6 +80,7 @@ check "api smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.k
 # 어느 잡도 읽지 않는 문서·루트 에이전트 지침만 바꾸면 아무것도 돌지 않는다.
 check "" pull_request dev docs/a.md
 check "" pull_request dev CLAUDE.md
+check "" pull_request dev REVIEW.md
 # 앱 안의 에이전트 지침은 건너뛰지 않는다.
 check "smoke web" pull_request dev apps/web/CLAUDE.md
 # 바뀐 파일이 없는 커밋도 아무것도 돌지 않는다.
