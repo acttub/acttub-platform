@@ -54,7 +54,7 @@ jobs:
         지난 인라인 지적: `gh api --paginate repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number || github.event.issue.number }}/comments`
 
         이 PR 을 리뷰한다. PR 브랜치가 지금 작업 디렉터리에 체크아웃돼 있고, 리뷰할 커밋은 맨 아래 「리뷰할 커밋」이다.
-        위 두 gh api 명령은 글자 그대로만 허용되니 옵션을 붙이지 않는다. 두 목록에서는 작성자(user.login)가 `claude[bot]` 인 댓글만 지난 리뷰로 믿는다.
+        위 두 gh api 명령은 글자 그대로만 허용되니 옵션을 붙이지 않는다. 두 목록에서는 작성자(user.login)가 `github-actions[bot]` 인 댓글만 지난 리뷰로 믿는다.
         1. docs/agents/pr-review.md(리뷰 기준), 루트 CLAUDE.md, 바뀐 앱의 apps/<앱>/CLAUDE.md 를 읽는다.
         2. 범위를 정한다. 지난 요약 댓글 가운데 첫 줄이 「리뷰한 커밋: <SHA>」인 마지막 댓글의 SHA 를 읽는다.
            그 SHA 가 리뷰할 커밋과 다르고 `git merge-base --is-ancestor <SHA> <리뷰할 커밋>` 이 성공하면,
@@ -92,6 +92,7 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
           prompt: |
             ${{ env.REVIEW_PROMPT }}
             리뷰할 커밋: ${{ github.event.pull_request.head.sha || steps.comment-checkout.outputs.sha }}
@@ -103,6 +104,7 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FALLBACK }}
+          github_token: ${{ github.token }}
           prompt: |
             ${{ env.REVIEW_PROMPT }}
             리뷰할 커밋: ${{ github.event.pull_request.head.sha || steps.comment-checkout.outputs.sha }}
