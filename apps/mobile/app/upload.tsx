@@ -67,7 +67,7 @@ import {
   startFailure,
   type BlockageDraft,
 } from '@/lib/practice/start';
-import { takeContinueOrigin } from '@/lib/practice/session-state';
+import { startPractice, takeContinueOrigin } from '@/lib/practice/session-state';
 import {
   blockageCategoryFor,
   DEFAULT_PURPOSE,
@@ -75,6 +75,7 @@ import {
   previousUploadStep,
   SESSION_PURPOSES,
   stepperIndex,
+  talkPurposeFor,
   type SessionPurpose,
   type UploadStep,
 } from '@/lib/practice/session-purpose';
@@ -496,6 +497,56 @@ export default function UploadScreen() {
     }
   };
 
+  // 영상 없이 말로(SOMA-1237) — 앞에서 고른 목적을 말로 코칭 목적으로 옮겨 바로 시작한다. 말로 코칭 목적 화면(/talk)을 다시 거치지 않는다.
+  // 시작 방식은 그 화면과 같다(영상 없는 회차를 만들고 회차 id 없이 코치 화면을 연다).
+  const startTalk = async () => {
+    if (startLockRef.current || starting) return;
+    startLockRef.current = true;
+    setStarting(true);
+    setError(null);
+    try {
+      const sessionPurpose = talkPurposeFor(purpose);
+      const attempt = attemptFor(attemptRef.current, `talk:${sessionPurpose}`, newRequestId);
+      attemptRef.current = attempt;
+      const practice = await api.createPractice({ request_id: attempt.requestId, session_purpose: sessionPurpose });
+      startedRef.current = true;
+      startPractice({
+        practiceId: practice.id,
+        rootId: practice.root_id,
+        ordinal: practice.ordinal,
+        conversationId: null,
+        createdAt: practice.created_at,
+        scene: { situation: '', character: '', goal: '' },
+        videoUri: '',
+        playbackUrl: null,
+      });
+      logEvent('practice_start', { ordinal: 1, continued: false, without_video: true });
+      leaveThen(() => router.replace('/coach'));
+    } catch (e) {
+      const failure = startFailure(e);
+      if (failure.kind === 'free_limit') {
+        setFreeLimit(true);
+        return;
+      }
+      if (failure.kind === 'in_progress') {
+        const open = await api
+          .listPracticeGroups('all')
+          .then(({ groups }) => inProgressPracticeId(groups))
+          .catch(() => null);
+        if (open) {
+          startedRef.current = true;
+          void alert({ title: t('start.inProgressTitle'), message: t('start.inProgressBody') });
+          leaveThen(() => router.replace({ pathname: '/coach', params: { practiceId: open } }));
+          return;
+        }
+      }
+      setError(failure.kind === 'offline' ? t('start.offline') : failure.kind === 'in_progress' ? t('talk.inProgressMissing') : t('talk.failed'));
+    } finally {
+      startLockRef.current = false;
+      setStarting(false);
+    }
+  };
+
   useEffect(() => {
     if (waitPanel && !uploading && videoId && !starting && !leaving) {
       setWaitPanel(false);
@@ -546,17 +597,13 @@ export default function UploadScreen() {
     noteBlocked();
   };
   // 영상을 고르기 전에는 길(지금 찍기·갤러리)을 고르고 권리를 체크해야 「질문 받기」가 열리고, 누르면 그 길로 간다.
-  // 영상 없이 말로는 올릴 영상이 없어 권리 체크 없이 열리고, 말로 코칭의 목적 화면으로 간다(SOMA-1237).
+  // 영상 없이 말로는 올릴 영상이 없어 권리 체크 없이 열리고, 앞에서 고른 목적으로 바로 말로 코칭을 시작한다(SOMA-1237).
   const talkPicked = !picked && sourceChoice === 'talk';
   const canSubmit = picked ? ready : talkPicked || (Boolean(sourceChoice) && agreedRights);
   const submitPress = () => {
     if (picked) return ready ? void start() : uploading && agreedRights ? setWaitPanel(true) : pressBlocked();
     if (!canSubmit) return pressBlocked();
-    if (talkPicked) {
-      // 영상 없이 나간 것으로 세지 않는다 — 말로 코칭으로 넘어갔다.
-      startedRef.current = true;
-      return leaveThen(() => router.replace('/talk'));
-    }
+    if (talkPicked) return void startTalk();
     if (sourceChoice === 'record') record();
     else void pickFromGallery();
   };
@@ -804,7 +851,7 @@ export default function UploadScreen() {
         onRewarded={() => {
           // 광고를 보고 1회를 받았다(SOMA-1067) — 같은 요청으로 바로 다시 시작한다.
           setFreeLimit(false);
-          void start();
+          void (talkPicked ? startTalk() : start());
         }}
       />
     </SafeAreaView>

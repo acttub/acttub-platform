@@ -8,6 +8,7 @@ import {
   firstUploadStep,
   previousUploadStep,
   stepperIndex,
+  talkPurposeFor,
 } from '../lib/practice/session-purpose.ts';
 import { splitTimestamps } from '../lib/practice/coach-timestamps.ts';
 
@@ -43,4 +44,10 @@ test('액티 말 속 「0:12」는 누를 수 있는 시간 조각으로 나뉜�
   // 시간이 아닌 것 — 초가 60 이상, 비율·시각 꼴(10:300), 앞뒤로 숫자가 붙은 것
   assert.deepEqual(splitTimestamps('3:75 비율, 10:300'), [{ kind: 'text', text: '3:75 비율, 10:300' }]);
   assert.deepEqual(splitTimestamps(''), []);
+});
+
+test('영상 없이 말로(SOMA-1237): 준비 화면 목적을 말로 코칭 목적으로 옮긴다 — 평가 받기는 영상이 없어 고민 상담', () => {
+  assert.equal(talkPurposeFor('review'), 'concern');
+  assert.equal(talkPurposeFor('unblock'), 'stuck');
+  assert.equal(talkPurposeFor('character'), 'character');
 });
