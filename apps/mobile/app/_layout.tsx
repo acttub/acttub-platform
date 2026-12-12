@@ -12,7 +12,8 @@ import {
   useSegments,
   type Href,
 } from 'expo-router';
-import { NavigationBar } from 'expo-navigation-bar';
+import type { NavigationBarStyle } from 'expo-navigation-bar';
+import { requireOptionalNativeModule } from 'expo';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { getTrackingPermissionsAsync } from 'expo-tracking-transparency';
@@ -610,7 +611,10 @@ export default function RootLayout() {
   useEffect(
     () => keepDarkNavigationButtons({
       platform: Platform.OS,
-      setButtonStyle: NavigationBar.setStyle,
+      // NavigationBar.setStyle 은 마지막 값을 JS 에 기억해 같은 값이면 네이티브를 부르지 않는다. 그러면 앱이 다시 활성화될 때
+      // 시스템이 되돌린 버튼 색을 다시 걸지 못하므로 네이티브 모듈을 바로 부른다.
+      setButtonStyle: (style) =>
+        requireOptionalNativeModule<{ setStyle: (style: NavigationBarStyle) => Promise<void> }>('ExpoNavigationBar')?.setStyle(style),
       appState: AppState,
     }),
     [],
