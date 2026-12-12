@@ -356,6 +356,12 @@ jobs:
         if: steps.changes.outputs.mobile == 'true'
         run: npm run test:screens
 
+      # DESIGN.md 가 Google DESIGN.md 형식을 지키는지 본다. 오류만 실패로 치고 경고는 통과시킨다.
+      # 값이 코드와 같은지는 위 Test 의 design-system.test.mjs 가 본다.
+      - name: DESIGN.md 형식
+        if: steps.changes.outputs.mobile == 'true'
+        run: npx --yes --package @google/design.md@0.5.0 designmd lint DESIGN.md
+
       - uses: actions/upload-artifact@v4
         if: steps.changes.outputs.mobile == 'true'
         with:
