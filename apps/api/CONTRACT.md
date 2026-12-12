@@ -828,7 +828,14 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   살아남는다 — 다른 기기가 앱을 여는 것만으로 토큰이 되살아난다. 토큰 전부 삭제는 토글을 끄는 트랜잭션에서 한다.
 - 발송(`PushService#onAnalysisComplete`)의 실패는 `FailureReporter` 로 간다. Expo 의 ticket 은 보낸 순서대로
   온다. 읽을 수 없는 답과 `DeviceNotRegistered` 밖의 ticket 오류는 종류만 실어 보고한다(`ExpoPushSender.tickets` —
-  본문과 토큰은 싣지 않는다). receipt 는 읽지 않는다.
+  본문과 토큰은 싣지 않는다).
+- **영수증 확인**(SOMA-1238, V112): `ExpoPushSender` 가 `status=ok` ticket 의 id 를 토큰 행에 묶어 `push_tickets` 에 남긴다(따로 커밋,
+  실패는 `ExpoPushSender.recordTickets` 로 보고만). `PushReceiptScheduler`(기본 15분, `PUSH_RECEIPT_CHECK_ENABLED`·`PUSH_RECEIPT_CHECK_CRON`)가
+  보낸 지 15분 지난 ticket 을 1000개씩 `FOR UPDATE SKIP LOCKED` 로 잡고 10분짜리 `claimed_until` 을 남긴 뒤, 트랜잭션 밖에서 getReceipts 를
+  부른다. `DeviceNotRegistered` 면 그 토큰 행을 지우되 ticket 을 보낸 뒤 다시 등록된(`updated_at > sent_at`) 행은 남긴다. 그 밖의 영수증
+  오류는 종류만 보고한다(`PushReceiptService.receipts`). 영수증이 나온 ticket 은 지우고, 안 나온 것과 조회 실패는 남겨 다시 읽고, 24시간
+  지난 것은 지운다. ticket 은 토큰 행을 외래 키(`ON DELETE CASCADE`)로 가리켜 토큰 행이 지워지는 모든 길(로그아웃·탈퇴·토글·게스트 옮기기)에서
+  함께 지워진다.
 - **개인화 연습 알림**(`PracticeReminderScheduler` → `PracticeReminderService#sendDue`, V47, SOMA-720): `PRACTICE_REMINDER_ENABLED=true` 일 때만 선다.
   토큰 등록 때 `X-Acttub-Client` 의 앱 버전을 `push_tokens.app_version` 에 남기고(`ClientAppVersion`), 버전을 모르거나
   `EVENING_REMINDER_MIN_APP_VERSION`(기본 0.1.2)보다 낮은 토큰에는 보내지 않는다. 옛 저녁 8시 고정 알림(V25)은
