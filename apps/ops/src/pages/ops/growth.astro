@@ -1,0 +1,58 @@
+---
+/** 그로스 멘토링 기준선 — 지정 기간 가입 코호트의 유입 · Activation · Retention 을 대시보드로. 본문은 lib/growth-mentoring-view. */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import { readSnapshot } from '../../lib/ops-data'
+import { coreClock } from '../../lib/v2'
+import { deriveMentoringAds, deriveMentoringReport, parseMentoringRange } from '../../lib/growth-mentoring'
+import { GROWTH_VIEW_CSS, renderGrowthBody } from '../../lib/growth-mentoring-view'
+import { MENTORING_AGENDA_CSS, renderMentoringAgenda } from '../../lib/growth-mentoring-agenda'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const clock = coreClock(snapshot)
+const nowMs = Date.now()
+const range = parseMentoringRange(Astro.url.searchParams.get('from'), Astro.url.searchParams.get('to'), nowMs)
+const report = deriveMentoringReport(snapshot.sections.core?.ok ? snapshot.sections.core.data : null, { from: range.from, to: range.to, asOfMs: nowMs })
+const ads = deriveMentoringAds(snapshot.sections.ads?.ok ? snapshot.sections.ads.data : null, range)
+const body = renderGrowthBody(report, ads)
+
+const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
+const fourWeeksAgo = new Date(new Date(`${range.today}T00:00:00Z`).getTime() - 27 * 86400000).toISOString().slice(0, 10)
+const presets = [
+  { label: '멘토링 기준 9/14~10/11', from: '2026-09-14', to: '2026-10-11' },
+  { label: '최근 4주', from: fourWeeksAgo, to: range.today },
+  { label: '광고 전 9/14~9/20', from: '2026-09-14', to: '2026-09-20' },
+]
+const isOn = (p: { from: string; to: string }) => range.from === p.from && range.to === (p.to > range.today ? range.today : p.to)
+---
+<OpsPage
+  title="그로스 기준선"
+  pageHint={`가입 ${md(range.from)}~${md(range.to)} 코호트 · ${clock.source} · 팀 제외`}
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+>
+  <Fragment set:html={`<style>${GROWTH_VIEW_CSS}${MENTORING_AGENDA_CSS}</style>`} />
+  <div class="gm">
+    <div class="gm-range">
+      <div class="gm-range-ctrl" aria-label="가입 기간">
+        {presets.map((p) => <a class:list={['gm-chip', { on: isOn(p) }]} href={`/ops/growth?from=${p.from}&to=${p.to}`}>{p.label}</a>)}
+      </div>
+      <form method="get" class="gm-range-form">
+        <input type="date" name="from" value={range.from} max={range.today} aria-label="시작" />
+        <span>~</span>
+        <input type="date" name="to" value={range.to} max={range.today} aria-label="끝" />
+        <button type="submit">적용</button>
+      </form>
+    </div>
+    <Fragment set:html={renderMentoringAgenda()} />
+    <Fragment set:html={body} />
+  </div>
+</OpsPage>

@@ -1,0 +1,25 @@
+{
+  "name": "ops",
+  "version": "1.0.0",
+  "private": true,
+  "description": "acttub 운영 모니터링 화면 (/ops). 수집기가 만든 스냅샷을 읽어 보여준다.",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "vitest run",
+    "check": "astro check"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@astrojs/node": "11.1.14",
+    "astro": "~7.2.10",
+    "google-play-scraper": "10.1.3"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.10",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.10"
+  }
+}

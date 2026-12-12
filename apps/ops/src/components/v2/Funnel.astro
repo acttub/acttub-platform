@@ -1,0 +1,47 @@
+---
+/**
+ * 앱·웹 퍼널 — 옛 개요와 같은 모양(.funnels): 연한 막대 = 전체 기간, 진한 막대 = 최근 7일 가입자.
+ * 최근 7일에서 사람을 가장 많이 잃는 단계 이름을 빨갛게 적는다.
+ */
+import type { FunnelStep } from '../../lib/v2'
+interface Props {
+  app: { all: FunnelStep[]; d7: FunnelStep[] }
+  web: { all: FunnelStep[]; d7: FunnelStep[] }
+}
+const { app, web } = Astro.props
+const worstOf = (steps: FunnelStep[]) => {
+  let worst: string | null = null
+  let lost = 0
+  for (let i = 1; i < steps.length; i++) {
+    const gap = steps[i - 1].users - steps[i].users
+    if (gap > lost) { lost = gap; worst = steps[i].step }
+  }
+  return worst
+}
+const columns = [
+  { key: 'app', label: '앱', ...app },
+  { key: 'web', label: '웹', ...web },
+]
+---
+<div class="funnels">
+  {columns.map((column) => {
+    const allTop = Math.max(1, column.all[0]?.users ?? 0)
+    const d7Top = Math.max(1, column.d7[0]?.users ?? 0)
+    const worst = worstOf(column.d7)
+    return (
+      <div class={`funnel-${column.key}`}>
+        <h3><em class={`platform-badge ${column.key}`}>{column.label}</em> 가입 {column.all[0]?.users ?? '—'}명 · 7일 {column.d7[0]?.users ?? '—'}</h3>
+        {column.all.map((row) => {
+          const recent = column.d7.find((item) => item.step === row.step)
+          return (
+            <div class="funnel-row">
+              <span class:list={{ 'v2-worst': worst === row.step }}>{row.label}</span>
+              <span class="funnel-bar"><i class={column.key} style={`width:${(row.users / allTop) * 100}%`}></i><b class={column.key} style={`width:${((recent?.users ?? 0) / d7Top) * 100}%`}></b></span>
+              <span class="funnel-values mono"><b>{row.users}</b><span>{recent?.users ?? '—'}</span></span>
+            </div>
+          )
+        })}
+      </div>
+    )
+  })}
+</div>

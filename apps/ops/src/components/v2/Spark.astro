@@ -1,0 +1,29 @@
+---
+/** KPI 칸 아래 작은 선 — 옛 개요 .kpi-spark 와 같은 모양. */
+interface Props { values: Array<number | null>; color?: string; labels?: string[]; name?: string }
+const { values, color = 'var(--primary)', labels = [], name = '' } = Astro.props
+const w = 120
+const h = 34
+const top = 4
+const bottom = 2
+const max = Math.max(1, ...values.map((value) => value ?? 0))
+const x = (i: number) => (values.length <= 1 ? w / 2 : 1 + (i * (w - 2)) / (values.length - 1))
+const y = (value: number) => top + (h - top - bottom) * (1 - value / max)
+let d = ''
+let pen = false
+values.forEach((value, i) => {
+  if (value === null || value === undefined) { pen = false; return }
+  d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(value).toFixed(1)} `
+  pen = true
+})
+let last = -1
+for (let i = values.length - 1; i >= 0; i--) if (values[i] !== null && values[i] !== undefined) { last = i; break }
+---
+<div class="kpi-spark">
+  <div class="chart">
+    <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      <path d={d.trim()} fill="none" stroke={color} stroke-width="1.6" stroke-linejoin="round" />
+      {last >= 0 && <circle cx={x(last)} cy={y(values[last] as number)} r="2.4" fill={color} />}
+    </svg>
+  </div>
+</div>

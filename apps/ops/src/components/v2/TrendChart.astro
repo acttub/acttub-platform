@@ -1,0 +1,148 @@
+---
+/**
+ * 추이 차트 — 옛 개요 차트와 같은 문법(ops.css: .chart · .grid-line · .axis-tick · .overview-legend · .guide/.tip).
+ * 서버에서 SVG 를 그리고, 마우스 안내선·툴팁·범례 켜고 끄기는 ChartScript.astro 가 붙인다.
+ */
+export type ChartSeries = {
+  name: string
+  values: Array<number | null>
+  color: string
+  type: 'bar' | 'line'
+  /** 같은 stack 이름끼리 막대를 쌓는다. */
+  stack?: string
+  dashed?: boolean
+}
+interface Props {
+  labels: string[]
+  series: ChartSeries[]
+  /** hero = 카드 한 줄 전체(옛 42일 차트), mid = 반쪽 카드, mini = 작은 카드 */
+  size?: 'hero' | 'mid' | 'mini'
+  yMax?: number
+  unit?: string
+  /** 세로 표시선 (예: 프롬프트 변경). */
+  markers?: Array<{ index: number; label: string }>
+  /** 범례를 그릴지. */
+  legend?: boolean
+}
+const { labels, series, size = 'mid', yMax, unit = '', markers = [], legend = true } = Astro.props
+
+const GEOMETRY = {
+  hero: { W: 1100, H: 300, L: 44, R: 16, T: 24, B: 30, ticks: 5, cls: 'hero-chart' },
+  mid: { W: 520, H: 170, L: 34, R: 8, T: 14, B: 26, ticks: 2, cls: 'edge-chart' },
+  mini: { W: 250, H: 110, L: 30, R: 8, T: 10, B: 20, ticks: 2, cls: 'mini-chart' },
+} as const
+const g = GEOMETRY[size]
+const innerW = g.W - g.L - g.R
+const innerH = g.H - g.T - g.B
+const n = Math.max(1, labels.length)
+const slot = innerW / n
+const x = (i: number) => g.L + (i + 0.5) * slot
+
+const bars = series.filter((item) => item.type === 'bar')
+const lines = series.filter((item) => item.type === 'line')
+const stacks = [...new Set(bars.map((item) => item.stack ?? item.name))]
+const stackMax = labels.map((_, i) =>
+  Math.max(0, ...stacks.map((key) => bars.filter((item) => (item.stack ?? item.name) === key).reduce((sum, item) => sum + (item.values[i] ?? 0), 0)))
+)
+const rawMax = Math.max(0, ...stackMax, ...lines.flatMap((item) => item.values.map((value) => value ?? 0)))
+// 옛 개요와 같은 눈금 규칙.
+const nice = (maximum: number) => {
+  if (maximum <= 0) return 5
+  const step = maximum <= 10 ? 2 : maximum <= 30 ? 5 : maximum <= 60 ? 10 : maximum <= 150 ? 25 : maximum <= 300 ? 50 : 100
+  return (Math.floor(maximum / step) + 1) * step
+}
+const top = yMax ?? nice(rawMax)
+const y = (value: number) => g.T + innerH - (value / top) * innerH
+const ticks = Array.from({ length: g.ticks + 1 }, (_, k) => (top / g.ticks) * k)
+const fmt = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1))
+
+const barWidth = (slot * 0.62) / Math.max(1, stacks.length)
+const rects = labels.flatMap((_, i) =>
+  stacks.flatMap((key, s) => {
+    let base = 0
+    return bars
+      .map((item) => ({ item, index: series.indexOf(item) }))
+      .filter(({ item }) => (item.stack ?? item.name) === key)
+      .flatMap(({ item, index }) => {
+        const value = item.values[i]
+        if (value === null || value === undefined || value <= 0) return []
+        const rect = {
+          s: index,
+          x: x(i) - (slot * 0.62) / 2 + s * barWidth,
+          y: y(base + value),
+          w: Math.max(1, barWidth - (stacks.length > 1 ? 1 : 0)),
+          h: Math.max(0.5, y(base) - y(base + value)),
+          color: item.color,
+        }
+        base += value
+        return [rect]
+      })
+  })
+)
+
+const paths = lines.map((item) => {
+  const s = series.indexOf(item)
+  let d = ''
+  let pen = false
+  item.values.forEach((value, i) => {
+    if (value === null || value === undefined) { pen = false; return }
+    d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(value).toFixed(1)} `
+    pen = true
+  })
+  const dots = item.values
+    .map((value, i) => ({ value, i }))
+    .filter(({ value, i }) => value !== null && value !== undefined && value > 0 && i < item.values.length - 1)
+  let last = -1
+  for (let i = item.values.length - 1; i >= 0; i--) if (item.values[i] !== null && item.values[i] !== undefined) { last = i; break }
+  return { ...item, s, d: d.trim(), dots, last }
+})
+
+const every = Math.max(1, Math.ceil(n / (size === 'hero' ? 10 : size === 'mid' ? 6 : 3)))
+const xTicks = labels
+  .map((label, i) => ({ label: label.replace(/\*$/, ''), i }))
+  .filter(({ i }) => i === n - 1 || (i % every === 0 && n - 1 - i >= every / 2))
+
+const spec = JSON.stringify({
+  kind: 'bars',
+  w: g.W,
+  L: g.L,
+  R: g.R,
+  dates: labels,
+  series: series.map((item) => ({ name: item.name, values: item.values, color: item.color, unit })),
+})
+---
+{legend && (
+  <div class="overview-legend v2-legend">
+    {series.map((item, s) => (
+      <button type="button" data-series={s}>
+        <i class={item.type === 'line' && item.dashed ? 'dash' : ''} style={item.type === 'line' && item.dashed ? `color:${item.color}` : `background:${item.color}`}></i>{item.name}
+      </button>
+    ))}
+  </div>
+)}
+<div class:list={['chart', g.cls]} data-chart={spec}>
+  <svg viewBox={`0 0 ${g.W} ${g.H}`} role="img" aria-label={series.map((item) => item.name).join(', ')}>
+    {ticks.map((tick) => (
+      <>
+        <line x1={g.L} x2={g.W - g.R} y1={y(tick)} y2={y(tick)} class="grid-line" />
+        <text x={g.L - 6} y={y(tick) + 4} text-anchor="end" class="axis-tick">{fmt(tick)}{unit}</text>
+      </>
+    ))}
+    {markers.map((marker) => (
+      <>
+        <line x1={g.L + marker.index * slot} x2={g.L + marker.index * slot} y1={g.T} y2={g.T + innerH} stroke="var(--warn)" stroke-dasharray="3 3" />
+        <text x={g.L + marker.index * slot + 4} y={g.T + 10} class="chart-note v2-marker">{marker.label}</text>
+      </>
+    ))}
+    {rects.map((rect) => <rect data-s={rect.s} x={rect.x} y={rect.y} width={rect.w} height={rect.h} fill={rect.color} rx="1.5" />)}
+    {paths.map((path) => (
+      <g data-s={path.s}>
+        <path d={path.d} fill="none" stroke={path.color} stroke-width={size === 'hero' ? 2.2 : 1.8} stroke-linejoin="round" stroke-dasharray={path.dashed ? '4 3' : undefined} />
+        {path.dots.map(({ value, i }) => <circle cx={x(i)} cy={y(value as number)} r="2.6" fill={path.color} />)}
+        {path.last >= 0 && <circle cx={x(path.last)} cy={y(path.values[path.last] as number)} r="3.2" fill="var(--surface)" stroke={path.color} stroke-width="2" />}
+      </g>
+    ))}
+    {xTicks.map(({ label, i }) => <text x={x(i)} y={g.H - 8} text-anchor="middle" class="axis-tick">{label}</text>)}
+  </svg>
+  <div class="guide"></div><div class="tip" hidden></div>
+</div>

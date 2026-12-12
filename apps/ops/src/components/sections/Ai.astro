@@ -1,0 +1,226 @@
+---
+import type { LangfuseReport } from '../../lib/langfuse'
+import { stepLabels } from '../../lib/langfuse'
+import { usd, kstTime } from '../../lib/ops-data'
+import type { AllPageData } from '../../lib/all-page'
+
+interface Props { data: AllPageData; langfuse?: LangfuseReport }
+
+const { data, langfuse }: Props = Astro.props
+const {
+  count,
+  costCell,
+  SOURCE,
+  USD_KRW,
+  sections,
+  core,
+  aiUsage,
+  aiRows,
+  aiUnpriced,
+  aiCost24,
+  aiCost7d,
+} = data
+const scoreLabels: Record<string, string> = { 'coach.regenerated': '코치 재생성 비율', 'coach.fallback_used': '서버 대체 답변 비율', 'coach.report_blocked': '코칭 실패로 노트 막힘 비율', 'report.blocked': '코칭 노트 막힘 비율', 'observation.count': '관찰 개수 평균', 'observation.chars': '관찰 글자수 평균' }
+// 표는 파이프라인 순서(영상 관찰 → 받아쓰기 → 코치 → 노트 → 기억)로 놓는다. 모르는 단계는 뒤에 원문 이름순.
+const stepOrder = Object.keys(stepLabels)
+const stepNames = langfuse?.ok ? [...new Set([...langfuse.h24.steps, ...langfuse.d7.steps].map(row => row.name))]
+  .sort((a, b) => (stepOrder.indexOf(a) + 1 || 99) - (stepOrder.indexOf(b) + 1 || 99) || a.localeCompare(b)) : []
+const modelNames = langfuse?.ok ? [...new Set([...langfuse.h24.models, ...langfuse.d7.models].map(row => row.model))].sort() : []
+const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfuse.d7.scores].map(row => row.name))].sort() : []
+---
+  <section class="ops-section" id="ai" aria-labelledby="ops-tab-ai">
+      {langfuse && <article class:list={['ops-card', { disconnected: !langfuse.ok }]}>
+        <h3>LLM 호출 기록 · Langfuse
+          {langfuse.projectUrl && <a class="card-src" href={langfuse.projectUrl} target="_blank" rel="noreferrer">Langfuse ↗</a>}
+        </h3>
+        {!langfuse.ok ? (
+          <>
+            <p class="disconnected-copy">미연결 — {langfuse.error}</p>
+            <p class="note">acttub API 가 LLM 호출을 홈서버의 Langfuse 로 보낸다(SOMA-517). 이 카드는 Vercel 이 Langfuse 공개 API 를 요청 시점에 직접 읽는다. <code>LANGFUSE_HOST</code>(바깥에서 닿는 주소)·<code>LANGFUSE_PUBLIC_KEY</code>·<code>LANGFUSE_SECRET_KEY</code> 를 Vercel 환경변수에 넣으면 뜨고, <code>LANGFUSE_PROJECT_ID</code> 를 더 넣으면 기록으로 가는 링크가 붙는다.</p>
+          </>
+        ) : (
+          <>
+            <p class="note">기준 {kstTime(langfuse.asOf)} · 비용은 Langfuse 단가표로 계산한 달러라 단가가 없는 모델은 0 으로 잡힌다 · 어느 환경(dev·prod)인지는 키가 가리키는 Langfuse 프로젝트가 정한다</p>
+            {[{ label: '24시간', window: langfuse.h24 }, { label: '7일', window: langfuse.d7 }].map(({ label, window }) => (
+              <>
+                <h4>{label}</h4>
+                <div class="stat-row">
+                  <div><span>코칭 세션 기록</span><strong>{count(window.traces)}</strong></div>
+                  <div><span>모델 호출</span><strong>{count(window.calls)}</strong></div>
+                  <div class:list={{ urgent: window.errors > 0 }}><span>오류</span><strong>{count(window.errors)}</strong></div>
+                  <div><span>비용</span><strong>{usd(window.costUsd)}</strong></div>
+                </div>
+              </>
+            ))}
+            <h4>단계별</h4>
+            {stepNames.length === 0 ? <p class="note">이 창에 기록이 없다</p> : (
+              <div class="ops-table-wrap compact"><table>
+                <thead><tr><th>단계</th><th class="num">24시간 호출</th><th class="num">7일 호출</th><th class="num">7일 평균 응답(초)</th><th class="num">7일 비용</th></tr></thead>
+                <tbody>{stepNames.map(name => {
+                  const week = langfuse.d7.steps.find(row => row.name === name)
+                  return <tr>
+                    <td>{stepLabels[name] ?? name}</td>
+                    {[langfuse.h24, langfuse.d7].map(window => {
+                      const step = window.steps.find(row => row.name === name)
+                      return <td class="num">{count(step?.calls ?? 0)}<small class:list={['state', { 'state-bad': (step?.errors ?? 0) > 0 }]}>오류 {count(step?.errors ?? 0)}</small></td>
+                    })}
+                    <td class="num">{week?.latencyAvgSec == null ? '—' : week.latencyAvgSec.toFixed(1)}</td>
+                    <td class="num">{usd(week?.costUsd ?? 0)}</td>
+                  </tr>
+                })}</tbody>
+              </table></div>
+            )}
+            <h4>모델별</h4>
+            {modelNames.length === 0 ? <p class="note">이 창에 기록이 없다</p> : (
+              <div class="ops-table-wrap compact"><table>
+                <thead><tr><th>모델</th><th class="num">24시간 호출·토큰</th><th class="num">7일 호출·토큰</th><th class="num">7일 비용</th></tr></thead>
+                <tbody>{modelNames.map(model => <tr>
+                  <td>{model}</td>
+                  {[langfuse.h24, langfuse.d7].map(window => {
+                    const row = window.models.find(row => row.model === model)
+                    return <td class="num">{count(row?.calls ?? 0)}<small>{count(row?.tokens ?? 0)} 토큰</small></td>
+                  })}
+                  <td class="num">{usd(langfuse.d7.models.find(row => row.model === model)?.costUsd ?? 0)}</td>
+                </tr>)}</tbody>
+              </table></div>
+            )}
+            {scoreNames.length > 0 && <>
+              <h4>판정(점수)</h4>
+              <div class="ops-table-wrap compact"><table>
+                <thead><tr><th>이름</th><th class="num">24시간</th><th class="num">7일</th></tr></thead>
+                <tbody>{scoreNames.map(name => <tr>
+                  <td>{scoreLabels[name] ?? name}</td>
+                  {[langfuse.h24, langfuse.d7].map(window => {
+                    const score = window.scores.find(row => row.name === name)
+                    return <td class="num">{score ? score.kind === 'boolean' ? `${(score.avg * 100).toFixed(1)}%` : score.avg.toFixed(1) : '—'}<small>{count(score?.count ?? 0)}건</small></td>
+                  })}
+                </tr>)}</tbody>
+              </table></div>
+            </>}
+          </>
+        )}
+      </article>}
+
+      <article class:list={['ops-card', { disconnected: !sections.ai_usage?.ok }]}>
+        <h3>
+          AI 출력 토큰 비용
+          {/* 프로젝트를 모르면 링크를 걸지 않는다 — 남의 프로젝트 콘솔로 보내면 빈 화면만 뜬다 */}
+          {aiUsage.project && (
+            <a
+              class="card-src"
+              href={`https://console.cloud.google.com/monitoring/metrics-explorer?project=${encodeURIComponent(aiUsage.project)}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Cloud Monitoring ↗
+            </a>
+          )}
+        </h3>
+        {!sections.ai_usage?.ok ? (
+          <>
+            <p class="disconnected-copy">미연결 — {sections.ai_usage?.error ?? '수집 안 함'}</p>
+            <p class="note">
+              AI Studio 는 사용량 조회 API 가 없어 그 키가 속한 GCP 프로젝트의
+              Cloud Monitoring 을 읽는다. 서비스 계정(monitoring.viewer) 키 경로를
+              <code>GOOGLE_APPLICATION_CREDENTIALS</code>, 프로젝트 ID 를
+              <code>GEMINI_GCP_PROJECT</code> 로 넣으면 다음 수집부터 찬다.
+            </p>
+          </>
+        ) : (
+          <>
+            {/* 이 계열에 실사용 토큰 지표는 '출력'뿐이다. 입력(영상 포함)은
+                Cloud Monitoring 에 안 올라온다 — 비용의 큰 쪽이 안 보인다.
+                그러니 청구액이 아니라 표준 단가로 환산한 추정이다. */}
+            <p class="note">
+              프로젝트 <code>{aiUsage.project}</code> · <strong>출력 토큰만 표준 단가로 환산한
+              추정이라 청구서와 다르다</strong> (입력·영상 토큰은 Monitoring 에 지표가 없어 빠져 있다) ·
+              <strong>프로젝트 단위라 같은 프로젝트의 개발 키가 있으면 합쳐진다</strong>
+            </p>
+            <div class="stat-row">
+              <div><span>최근 24시간</span><strong>{aiCost24}</strong></div>
+              <div><span>최근 7일</span><strong>{aiCost7d}</strong></div>
+            </div>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr><th>모델</th><th class="num">최근 24시간</th><th class="num">최근 7일</th></tr>
+                </thead>
+                <tbody>
+                  {aiRows.map((row: any) => (
+                    <tr>
+                      <td>{row.model}<small>{row.metric}</small></td>
+                      <td class="num">{costCell(row.model, row.h24)}<small>{count(row.h24)} 토큰</small></td>
+                      <td class="num">{costCell(row.model, row.d7)}<small>{count(row.d7)} 토큰</small></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* 단가와 환율은 손으로 박은 값이다. 언제 확인한 값인지 같이 적어야
+                석 달 뒤에 이 숫자를 믿어도 되는지 판단할 수 있다. */}
+            <p class="note">
+              <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Gemini 유료 표준 단가</a>{' '}
+              × {count(USD_KRW)}원/달러 — 단가·환율 모두 2026-08-01 확인값이라 바뀌면 이 화면은 옛 값으로 계산한다
+              {aiUnpriced.length > 0 && (
+                <> · 단가를 모르는 모델 {aiUnpriced.length}종({aiUnpriced.map((row: any) => row.model).join(', ')})은
+                합계에서 뺐다 — 합계에 붙은 <strong>+</strong> 가 그 뜻이다</>
+              )}
+            </p>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.core?.ok }]}>
+        <h3>
+          AI 처리 · 업로드
+          {/* 여기 failed 가 뜨면 왜 실패했는지는 이 화면에도, 코어 DB 에도 없다 —
+              로그는 홈서버 `docker compose logs api` 에만 있고 웹 링크가 없다 — 배포 워크플로로 보낸다. */}
+          <a class="card-src" href={SOURCE.deploy} target="_blank" rel="noreferrer">배포 워크플로 ↗</a>
+        </h3>
+        {!sections.core?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.core?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <p class="note">failed 가 보이면 그날 분석이 막힌 것이다 · pending·running 은 지금 도는 중이라 이상으로 세지 않는다</p>
+            <div class="ops-table-wrap compact">
+              <table>
+                <thead><tr><th>호출</th><th>상태</th><th class="num">건수</th><th class="num">평균 시도</th></tr></thead>
+                <tbody>
+                  {(core.operations ?? []).map((row: any) => (
+                    <tr>
+                      <td>{row.kind}</td>
+                      <td class:list={['state', { 'state-bad': row.status === 'failed' }]}>{row.status}</td>
+                      <td class="num">{count(row.count)}</td>
+                      <td class="num">{row.attempts ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <h4>업로드 · 로그인 · 모델</h4>
+            <div class="ops-table-wrap compact">
+              <table>
+                <tbody>
+                  {(core.uploads ?? []).map((row: any) => (
+                    <tr><td>업로드 {row.status}</td><td class="num">{count(row.count)}</td></tr>
+                  ))}
+                  {(core.providers ?? []).map((row: any) => (
+                    <tr><td>로그인 {row.provider}</td><td class="num">{count(row.count)}</td></tr>
+                  ))}
+                  {(core.models ?? []).map((row: any) => (
+                    <tr>
+                      <td>{row.model}<small>컨텍스트 압축 {count(row.compressed)}건</small></td>
+                      <td class="num">{count(row.count)}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td>AI 관찰<small>요약 1건당 평균 {core.observations?.per_summary ?? '—'}개</small></td>
+                    <td class="num">{count(core.observations?.total)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+  </section>

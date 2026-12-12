@@ -1,0 +1,19 @@
+---
+/** 이상 신호 목록 — 옛 개요 상태 줄처럼 점 하나와 한 줄. */
+import type { Alert } from '../../lib/v2'
+interface Props {
+  alerts: Array<Pick<Alert, 'level' | 'title' | 'detail'> & { action?: string }>
+  empty?: string
+}
+const { alerts, empty = '지금 걸리는 것 없음' } = Astro.props
+---
+{alerts.length === 0 ? <p class="muted v2-note">{empty}</p> : (
+  <ul class="v2-alerts">
+    {alerts.map((alert) => (
+      <li>
+        <i class:list={['status-dot', alert.level === 'info' ? 'warn' : alert.level]}></i><b>{alert.title}</b>
+        <span class="muted">{alert.detail}{alert.action && ` · 할 일: ${alert.action}`}</span>
+      </li>
+    ))}
+  </ul>
+)}

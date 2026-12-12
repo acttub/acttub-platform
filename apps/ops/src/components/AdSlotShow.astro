@@ -1,0 +1,23 @@
+---
+import { AD_SIZES, KIND_LABEL, shareLabel, type AdSize, type SlotShowing } from '../lib/app-ads'
+import { bannerUrl } from '../lib/app-ads-view'
+/** 한 칸에 지금 뜨는 광고(썸네일 · 종류 칩 · 이름). 이미지가 없는 우리 앱 광고는 문구 박스. */
+interface Props { show: SlotShowing; size: AdSize; none?: string }
+const { show, size, none } = Astro.props
+const spec = AD_SIZES[size]
+const first = show.ads[0]
+const url = first ? bannerUrl(first, size) : null
+const names = show.ads.map((ad) => ad.advertiser_name || ad.headline || '(이름 없음)')
+const mix = show.mix ?? (show.kind === 'house' && show.share !== undefined ? shareLabel(show.share) : '')
+const ratio = `aspect-ratio:${spec.width}/${spec.height}`
+---
+{show.kind === 'none' && <div class="mg-who"><span class="mg-chip c-none">없음</span>{none ?? '광고 없음'}</div>}
+{show.kind === 'admob' && (<><div class="mg-admob" style={`height:${Math.round(spec.height * 0.52)}px`}>AdMob</div><div class="mg-who"><span class="mg-chip c-admob">AdMob</span>등록한 광고 없음</div></>)}
+{(show.kind === 'direct' || show.kind === 'house') && (
+  <>
+    {url
+      ? <img class:list={['mg-img', size === 'MEDIUM_RECTANGLE' && 'm']} style={ratio} src={url} alt="" loading="lazy" />
+      : <div class="mg-textbox" style={ratio + ';max-height:90px'}>{first.headline || names[0]}</div>}
+    <div class="mg-who"><span class:list={['mg-chip', show.kind === 'direct' ? 'c-direct' : 'c-house']}>{KIND_LABEL[show.kind]}</span>{names.join(' · ')}{names.length > 1 && <span class="mg-chip c-admob">번갈아</span>}{mix && <span class="mg-chip c-admob">{mix}</span>}</div>
+  </>
+)}

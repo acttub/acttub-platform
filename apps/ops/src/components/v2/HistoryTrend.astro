@@ -1,0 +1,52 @@
+---
+import TrendChart, { type ChartSeries } from './TrendChart.astro'
+interface Props {
+  labels: string[]
+  ranges: string[]
+  series: ChartSeries[]
+  windowSize: number
+  signupsSince?: string | null
+}
+const { labels, ranges, series, windowSize, signupsSince } = Astro.props
+const count = Math.min(windowSize, labels.length)
+const start = Math.max(0, labels.length - count)
+const rangeText = (index: number) => ranges[index]?.split(' ~ ')[0] + ' ~ ' + ranges[index + count - 1]?.split(' ~ ')[1]
+---
+<div class="history-trend" data-history={JSON.stringify({ labels, ranges, series, count })}>
+  <div class="history-toolbar">
+    <span class="history-range mono" aria-live="polite">{rangeText(start)}</span>
+    <div class="history-actions">
+      <button type="button" data-history-prev aria-label="이전 구간" disabled={start === 0}>← 이전</button>
+      <button type="button" data-history-next aria-label="다음 구간" disabled>다음 →</button>
+      <button type="button" data-history-latest disabled>최신으로</button>
+    </div>
+  </div>
+  <p class="history-hint">그래프를 좌우로 드래그하거나 트랙패드를 가로로 밀면 과거 기록을 볼 수 있습니다. 범례를 누르면 계열을 끄고 켤 수 있습니다.</p>
+  <TrendChart size="hero" labels={labels.slice(start)} series={series.map((item) => ({ ...item, values: item.values.slice(start) }))} />
+  <div class="history-navigation">
+    <span>{ranges[0]?.split(' ~ ')[0]}</span>
+    <input type="range" class="history-slider" aria-label="그래프 조회 구간" min="0" max={start} value={start} step="1" disabled={start === 0} aria-valuetext={rangeText(start)} />
+    <span>{ranges.at(-1)?.split(' ~ ')[1]}</span>
+  </div>
+  {signupsSince && <p class="history-hint">가입 수는 {signupsSince}부터 제공됩니다. 그 이전 가입 수는 ‘기록 없음’으로 표시합니다.</p>}
+</div>
+<script>
+  import { bindHistoryCharts } from '../../lib/chart-history'
+  bindHistoryCharts()
+  document.addEventListener('astro:page-load', bindHistoryCharts)
+</script>
+<style>
+  .history-toolbar, .history-actions, .history-navigation { display:flex; align-items:center; gap:8px; }
+  .history-toolbar { justify-content:space-between; flex-wrap:wrap; }
+  .history-range { font-size:14px; font-weight:700; }
+  .history-actions button { background:transparent; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 11px; cursor:pointer; }
+  .history-actions button:disabled { opacity:.35; cursor:default; }
+  .history-actions button:focus-visible, .history-slider:focus-visible { outline:2px solid var(--primary); outline-offset:3px; }
+  .history-hint { color:var(--muted); font-size:12px; margin:10px 0; }
+  .history-navigation { color:var(--muted); font-size:11px; }
+  .history-slider { flex:1; min-width:40px; accent-color:var(--primary); cursor:ew-resize; }
+  .history-trend :global(.chart) { cursor:grab; touch-action:pan-y; user-select:none; overflow:visible; }
+  .history-trend :global(.chart.is-dragging) { cursor:grabbing; }
+  .history-trend :global(.chart svg) { width:100%; min-width:0; min-height:0; }
+  @media(max-width:600px) { .history-range { font-size:12px; } .history-actions button { padding:6px 8px; } .history-trend :global(.chart svg) { height:240px; } }
+</style>

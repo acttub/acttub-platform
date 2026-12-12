@@ -1,0 +1,69 @@
+---
+/** 옛 개요의 차트 동작 — 마우스 안내선·툴팁, 범례로 계열 끄고 켜기. 페이지마다 한 번 넣는다. */
+---
+<script is:inline>
+  ;(() => {
+    const bind = () => {
+      document.querySelectorAll('.chart[data-chart]').forEach((chart) => {
+        if (chart.dataset.bound) return
+        chart.dataset.bound = '1'
+        const tip = chart.querySelector('.tip')
+        const guide = chart.querySelector('.guide')
+        if (!tip || !guide) return
+        const off = new Set()
+        const hide = () => { tip.hidden = true; guide.style.display = 'none' }
+        chart.addEventListener('mousemove', (event) => {
+          if (chart.classList.contains('is-dragging')) { hide(); return }
+          const spec = JSON.parse(chart.getAttribute('data-chart') || 'null')
+          if (!spec || !spec.dates.length) return
+          const svg = chart.querySelector('svg')
+          const rect = svg.getBoundingClientRect()
+          const scale = rect.width / spec.w
+          const cursor = (event.clientX - rect.left) / scale
+          const innerW = spec.w - spec.L - spec.R
+          const length = spec.dates.length
+          const index = Math.floor((cursor - spec.L) / (innerW / length))
+          if (index < 0 || index >= length) { hide(); return }
+          const cx = spec.L + (index + 0.5) * innerW / length
+          const box = chart.getBoundingClientRect()
+          const px = rect.left - box.left + cx * scale
+          guide.style.left = px + 'px'
+          guide.style.top = (rect.top - box.top) + 'px'
+          guide.style.height = rect.height + 'px'
+          guide.style.display = 'block'
+          let html = '<div class="tip-date">' + spec.dates[index] + '</div>'
+          spec.series.forEach((series, s) => {
+            if (off.has(String(s))) return
+            const value = series.values[index]
+            html += '<div class="tip-row"><span><i style="background:' + series.color + '"></i>' + series.name + '</span><b class="mono">' + (value === null || value === undefined ? (chart.closest('.history-trend') ? '기록 없음' : '—') : value) + (series.unit || '') + '</b></div>'
+          })
+          tip.innerHTML = html
+          tip.hidden = false
+          let left = px + 14
+          if (left + tip.offsetWidth > chart.clientWidth) left = px - tip.offsetWidth - 14
+          tip.style.left = Math.max(0, left) + 'px'
+          let top = event.clientY - box.top - tip.offsetHeight - 12
+          if (top < 0) top = event.clientY - box.top + 16
+          tip.style.top = top + 'px'
+        })
+        chart.addEventListener('mouseleave', hide)
+        // 바로 앞 범례의 버튼으로 계열을 끄고 켠다.
+        const legend = chart.previousElementSibling
+        if (legend && legend.classList.contains('overview-legend')) {
+          legend.querySelectorAll('button[data-series]').forEach((button) => {
+            button.addEventListener('click', () => {
+              const key = button.dataset.series
+              if (off.has(key)) off.delete(key); else off.add(key)
+              button.classList.toggle('off', off.has(key))
+              chart.querySelectorAll('[data-s="' + key + '"]').forEach((node) => { node.style.display = off.has(key) ? 'none' : '' })
+            })
+          })
+        }
+      })
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind)
+    else bind()
+    // 칸만 바꿔 끼운 뒤(Admin.astro 의 data-partial) 새 차트에도 안내선·범례를 붙인다. 한 번만 등록한다.
+    if (!window.__opsChartPartial) { window.__opsChartPartial = true; document.addEventListener('ops:partial', bind) }
+  })()
+</script>

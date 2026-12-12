@@ -1,0 +1,207 @@
+---
+import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
+import { readSnapshot, count, monthDay, dateTime, elapsed } from '../../lib/ops-data'
+import Admin from '../../layouts/Admin.astro'
+
+export const prerender = false
+
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const url = new URL(Astro.request.url)
+const secureCookie = url.protocol === 'https:'
+let loginFailed = false
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  if (String(form.get('action') ?? '') === 'login') {
+    if (await checkPassword(String(form.get('password') ?? ''))) {
+      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(), cookieOptions(secureCookie) as any)
+      return Astro.redirect('/ops/coo')
+    }
+    loginFailed = true
+  }
+}
+
+const loggedIn = await isLoggedIn(Astro.request)
+const { snapshot, snapshotStale } = await readSnapshot(loggedIn)
+
+// coo 는 EXPECTED_SECTIONS 밖이라 스냅샷에 없어도 자동으로 "미연결"이 채워지지
+// 않는다 — 수집기가 이 구역을 아직 안 낸 스냅샷에서는 여기서 직접 채운다.
+const coo = snapshot.sections.coo ?? {
+  ok: false,
+  error: '스냅샷에 이 구역이 없다 — 수집기 배포 전',
+  data: null,
+}
+const cooData = (coo.data ?? {}) as Record<string, any>
+const health = cooData.health ?? null
+const healthError = typeof cooData.health_error === 'string' ? cooData.health_error : null
+const product = cooData.product ?? null
+const productError = typeof cooData.product_error === 'string' ? cooData.product_error : null
+const traffic = cooData.traffic ?? null
+const trafficError = typeof cooData.traffic_error === 'string' ? cooData.traffic_error : null
+
+const productDaily: any[] = Array.isArray(product?.daily) ? product.daily : []
+const trafficDaily: any[] = Array.isArray(traffic?.days) ? traffic.days : []
+// 제품 열은 KST 날짜, 유입 열은 UTC 날짜다 — 둘 다 "최근 14일, 오늘 포함"으로
+// 만들어 인덱스가 맞지만, 날짜 문자열 자체는 표에서 각자 열로 보여준다.
+const dailyRowCount = Math.max(productDaily.length, trafficDaily.length, 14)
+const dailyRows = Array.from({ length: dailyRowCount }, (_, index) => ({
+  product: productDaily[index] ?? null,
+  traffic: trafficDaily[index] ?? null,
+}))
+
+const referers: any[] = Array.isArray(traffic?.referers_7d) ? traffic.referers_7d : []
+---
+{!loggedIn && (
+  <html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>coo 프로토타입 — acttub 운영</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="/responsive-base.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body>
+    <main id="main" class="section"><div class="shell">
+      <p class="label">운영</p>
+      <h1 class="sec-title">로그인</h1>
+      {loginFailed && <p class="alert alert-bad">비밀번호가 틀렸습니다.</p>}
+      <form method="post" class="card-form">
+        <input type="hidden" name="action" value="login" />
+        <label class="field"><span>비밀번호</span>
+          <input type="password" name="password" autocomplete="current-password" required autofocus />
+        </label>
+        <button type="submit" class="btn btn-neon">들어가기</button>
+      </form>
+    </div></main>
+  </body>
+  </html>
+)}
+
+{loggedIn && (
+  <Admin title="coo 프로토타입" pageHint="연기 챌린지 프로토타입" generatedAt={snapshot.generated_at} {snapshotStale}>
+    <header class="ops-page-head">
+      <div>
+        <h1>coo</h1>
+        <p>연기 챌린지 프로토타입의 상태와 사용을 본다</p>
+      </div>
+      <a class="btn btn-ghost" href="https://coo.acttub.com" target="_blank" rel="noreferrer">coo.acttub.com ↗</a>
+    </header>
+
+    {snapshotStale && <p class="note">{snapshotStale}</p>}
+
+    <article class:list={['ops-card', { disconnected: !health }]}>
+      <h3>
+        상태
+        <a class="card-src" href="https://coo.acttub.com/api/health" target="_blank" rel="noreferrer">health ↗</a>
+      </h3>
+      {!health ? (
+        <p class="disconnected-copy">미연결 — {healthError ?? '수집 안 함'}</p>
+      ) : (
+        <div class="stat-row">
+          <div><span>상태 코드</span><strong>{health.status ?? '—'}</strong></div>
+          <div><span>응답 시간</span><strong>{count(health.ms)}ms</strong></div>
+          <div><span>Gemini 키</span><strong>{health.gemini_configured ? '설정됨' : '없음'}</strong></div>
+        </div>
+      )}
+    </article>
+
+    <article class:list={['ops-card', { disconnected: !product }]}>
+      <h3>
+        제품
+        <a class="card-src" href="https://coo.acttub.com" target="_blank" rel="noreferrer">coo.acttub.com ↗</a>
+      </h3>
+      {!product ? (
+        <p class="disconnected-copy">미연결 — {productError ?? '수집 안 함'}</p>
+      ) : (
+        <>
+          <p class="note">이름·캡션·코멘트 본문은 담지 않는다 · 봇 시드 영상은 전부 뺀 값이다</p>
+          <div class="stat-row">
+            <div><span>대사</span><strong>{count(product.lines?.total)}개</strong></div>
+            <div><span>진행 중 챌린지</span><strong>{product.lines?.active_challenge ? '있음' : '없음'}</strong></div>
+            <div><span>영상 · 전체</span><strong>{count(product.videos?.total)}개</strong></div>
+            <div><span>공개</span><strong>{count(product.videos?.public)}개</strong></div>
+            <div><span>비공개</span><strong>{count(product.videos?.private)}개</strong></div>
+            <div><span>숨김</span><strong>{count(product.videos?.hidden)}개</strong></div>
+            <div><span>별점</span><strong>{count(product.ratings_total)}개</strong></div>
+            <div><span>코멘트</span><strong>{count(product.comments_total)}개</strong></div>
+            <div><span>AI 리포트</span><strong>{count(product.reports_total)}개</strong></div>
+          </div>
+          <p class="note">
+            마지막 업로드 {product.last_upload_at ? dateTime(product.last_upload_at) : '—'}
+            {product.last_upload_at && ` (${elapsed(product.last_upload_at)})`}
+          </p>
+        </>
+      )}
+    </article>
+
+    <article class:list={['ops-card', { disconnected: !product && !traffic }]}>
+      <h3>최근 14일</h3>
+      {!product && !traffic ? (
+        <p class="disconnected-copy">미연결 — {productError ?? trafficError ?? '수집 안 함'}</p>
+      ) : (
+        <>
+          <p class="note">
+            제품 열은 KST 날짜, 유입 열은 UTC 날짜다 — 하루 경계가 9시간 어긋난다 ·
+            별점은 항목마다 시각이 없어 일별로 못 나눈다(위 카드의 총합만 참고)
+          </p>
+          <div class="ops-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>날짜(KST)</th><th class="num">업로드</th><th class="num">코멘트</th>
+                  <th>날짜(UTC)</th><th class="num">페이지로드</th><th class="num">방문</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dailyRows.map(({ product: productRow, traffic: trafficRow }) => (
+                  <tr>
+                    <td>{productRow ? monthDay(productRow.date) : '—'}</td>
+                    <td class="num">{productRow ? count(productRow.uploads) : '—'}</td>
+                    <td class="num">{productRow ? count(productRow.comments) : '—'}</td>
+                    <td>{trafficRow ? monthDay(trafficRow.date) : '—'}</td>
+                    <td class="num">{trafficRow ? count(trafficRow.pageloads) : '—'}</td>
+                    <td class="num">{trafficRow ? count(trafficRow.visits) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {productError && <p class="note">제품 일별 — 미연결: {productError}</p>}
+          {trafficError && <p class="note">유입 일별 — 미연결: {trafficError}</p>}
+        </>
+      )}
+    </article>
+
+    <article class:list={['ops-card', { disconnected: !traffic }]}>
+      <h3>유입 출처 · 최근 7일(UTC)</h3>
+      {!traffic ? (
+        <p class="disconnected-copy">미연결 — {trafficError ?? '수집 안 함'}</p>
+      ) : referers.length === 0 ? (
+        <p class="note">이 기간 referer 기록 없음</p>
+      ) : (
+        <div class="ops-table-wrap">
+          <table>
+            <thead>
+              <tr><th>referer 호스트</th><th class="num">페이지로드</th><th class="num">방문</th></tr>
+            </thead>
+            <tbody>
+              {referers.map((row: any) => (
+                <tr>
+                  <td>{row.referer_host || '(없음)'}</td>
+                  <td class="num">{count(row.pageloads)}</td>
+                  <td class="num">{count(row.visits)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </article>
+  </Admin>
+)}

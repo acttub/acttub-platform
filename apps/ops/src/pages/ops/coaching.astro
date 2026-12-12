@@ -1,0 +1,201 @@
+---
+/** v2 · 코칭 — 코칭이 제대로 끝나나. 소스는 운영 DB 세션 행(팀 제외). */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import CoachFeedbackMetrics from '../../components/v2/CoachFeedbackMetrics.astro'
+import FeedbackDetails from '../../components/v2/FeedbackDetails.astro'
+import { deriveProductOverview } from '../../lib/product-overview'
+import TrendChart from '../../components/v2/TrendChart.astro'
+import GroupedTrend from '../../components/v2/GroupedTrend.astro'
+import ChartScript from '../../components/v2/ChartScript.astro'
+import promptData from '../../data/prompt-changes.json'
+import { readSnapshot } from '../../lib/ops-data'
+import { deriveCoaching, deriveWeekly, coachOutcome, coreClock, kstHm, md, CHART_COLORS as C } from '../../lib/v2'
+
+export const prerender = false
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const clock = coreClock(snapshot)
+const product = deriveProductOverview(snapshot)
+const week = deriveCoaching(snapshot, 7)
+const all = deriveCoaching(snapshot, null)
+const weekly = deriveWeekly(snapshot, 10)
+const weekLabels = weekly.map((row) => md(row.from))
+// 그 주에 코치 프롬프트가 바뀐 횟수 — 주간 차트에 세로선으로 긋는다.
+const promptMarkers = weekly
+  .map((row, index) => ({ index, count: (promptData.changes ?? []).filter((change: { date: string }) => change.date >= row.from && change.date <= row.to).length }))
+  .filter((row) => row.count > 0)
+  .map((row) => ({ index: row.index, label: `${row.count}회` }))
+const core = snapshot.sections.core?.ok ? (snapshot.sections.core.data as any) : null
+const aiUsage = snapshot.sections.ai_usage?.ok ? (snapshot.sections.ai_usage.data as any) : null
+const operations: any[] = Array.isArray(core?.operations) ? core.operations : []
+const opKinds = [...new Set(operations.map((row) => String(row.kind)))].map((kind) => {
+  const rows = operations.filter((row) => row.kind === kind)
+  const pick = (status: string) => rows.filter((row) => row.status === status).reduce((sum, row) => sum + (Number(row.count) || 0), 0)
+  const h24 = rows.reduce((sum, row) => sum + (Number(row.h24) || 0), 0)
+  return { kind, ok: pick('succeeded'), failed: pick('failed'), h24 }
+})
+const tokens = (Array.isArray(aiUsage?.series) ? aiUsage.series : []).filter((row: any) => (Number(row?.d7) || 0) > 0)
+const maxTurn = Math.max(1, ...all.turnBuckets.map((row) => row.count))
+const labels = [...new Set([...week.outcomes, ...all.outcomes].map((row) => row.label))]
+const countOf = (list: typeof all.outcomes, label: string) => list.find((row) => row.label === label)?.count ?? 0
+const levelOf = (label: string) => {
+  const level = [...all.outcomes, ...week.outcomes].find((row) => row.label === label)?.level ?? 'info'
+  return level === 'info' ? 'warn' : level
+}
+const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null)
+---
+<OpsPage
+  title="코칭"
+  pageHint={`코칭이 제대로 끝나나 · ${clock.source} · 팀 계정 제외`}
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+>
+  <div class="ops-overview">
+    <section class="overview-card">
+      <div class="card-head"><div><h2>최근 7일</h2><p>작은 글씨는 전체 기간</p></div></div>
+      <div class="review-stats">
+        <div><span class="muted">코칭 사용자</span><strong class="mono">{product.coaching.users ?? '—'}명</strong><small>최근 7일 · 중복 제거 · 팀 제외</small></div>
+        <div><span class="muted">코칭 세션</span><strong class="mono">{week.sessions}</strong><small>전체 {all.sessions}</small></div>
+        <div><span class="muted">대화 마무리율</span><strong class="mono">{week.closeRate ?? '—'}%</strong><small>전체 {all.closeRate ?? '—'}% · 마무리 {week.closed}/{week.withCoach}</small></div>
+        <div><span class="muted">대화 중 멈춤</span><strong class="mono">{week.stuck}</strong><small>전체 {all.stuck} · 끝나지 않고 남은 대화</small></div>
+        <div><span class="muted">평균 배우 턴</span><strong class="mono">{week.avgTurns ?? '—'}</strong><small>전체 {all.avgTurns ?? '—'}</small></div>
+        <div><span class="muted">분석 실패</span><strong class="mono">{week.failed}</strong><small>전체 {all.failed} · 서버 기록</small></div>
+        <div><span class="muted">자기 문장</span><strong class="mono">{week.selfSentence?.d7 ?? '—'}</strong><small>전체 {week.selfSentence?.all ?? '—'} · SOMA-510</small></div>
+      </div>
+    </section>
+
+    <FeedbackDetails />
+    <CoachFeedbackMetrics {snapshot} />
+
+    <GroupedTrend {snapshot} defaults={{ metric: 'sessions', by: 'outcome' }} />
+
+    <div class="v2-halves">
+      <section class="overview-card">
+        <div class="card-head"><div><h2>주간 · 대화 결과</h2><p>10주 · 세션 수 · 주황 점선 = 그 주에 코치 프롬프트가 바뀐 횟수</p></div></div>
+        <TrendChart
+          size="mid"
+          markers={promptMarkers}
+          labels={weekLabels}
+          series={[
+            { name: '마무리', type: 'bar', stack: 'o', color: C.good, values: weekly.map((row) => row.closed) },
+            { name: '대화 중 멈춤', type: 'bar', stack: 'o', color: C.warn, values: weekly.map((row) => row.stuck) },
+            { name: '그 외', type: 'bar', stack: 'o', color: C.gray, values: weekly.map((row) => row.other) },
+          ]}
+        />
+      </section>
+      <section class="overview-card">
+        <div class="card-head"><div><h2>주간 · 마무리율 · 평균 배우 턴</h2><p>마무리율은 코치 대화가 있는 세션 기준 · <a href="/ops/users#cohort">코호트로 보기</a></p></div></div>
+        <TrendChart
+          size="mid"
+          yMax={100}
+          unit="%"
+          markers={promptMarkers}
+          labels={weekLabels}
+          series={[{ name: '마무리율', type: 'line', color: C.main, values: weekly.map((row) => row.closeRate) }]}
+        />
+        <TrendChart
+          size="mid"
+          legend={false}
+          labels={weekLabels}
+          series={[{ name: '평균 배우 턴', type: 'line', color: C.app, values: weekly.map((row) => row.avgTurns) }]}
+        />
+      </section>
+    </div>
+
+    <div class="v2-halves">
+      <section class="overview-card">
+        <div class="card-head"><div><h2>대화가 어떻게 끝났나</h2><p>세션 1건 = 1행 · "대화 중 멈춤"은 DB 에 "진행 중"으로 남은 대화</p></div></div>
+        <div class="ops-table-wrap">
+          <table>
+            <thead><tr><th>결과</th><th class="num">7일</th><th class="num">전체</th><th class="num">전체 비율</th></tr></thead>
+            <tbody>
+              {labels.map((label) => (
+                <tr>
+                  <td><i class:list={['status-dot', levelOf(label)]}></i>{label}</td>
+                  <td class="num">{countOf(week.outcomes, label)}</td>
+                  <td class="num">{countOf(all.outcomes, label)}</td>
+                  <td class="num">{pctOf(countOf(all.outcomes, label), all.sessions) ?? '—'}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="overview-card">
+        <div class="card-head"><div><h2>배우가 몇 번 답했나</h2><p>전체 기간 · 코치 대화가 있는 세션</p></div></div>
+        {all.turnBuckets.map((row) => (
+          <div class="host-row">
+            <span>{row.label}</span>
+            <span class="host-bar"><i style={`width:${(row.count / maxTurn) * 100}%`}></i></span>
+            <span class="mono">{row.count}</span>
+          </div>
+        ))}
+        <p class="muted v2-note">막힌 곳(배우가 고른 것): {all.blockage.map((row) => `${row.label} ${row.count}`).join(' · ')}</p>
+      </section>
+    </div>
+
+    <section class="overview-card">
+      <div class="card-head">
+        <div><h2>최근 세션 20건</h2><p>팀 제외 · 원문은 Langfuse</p></div>
+        <a class="card-src" href="/ops/session-rows">세션 표 →</a>
+      </div>
+      <div class="ops-table-wrap wide tall" tabindex="0">
+        <table>
+          <thead><tr><th>시각</th><th>배우</th><th class="num">몇 번째</th><th>막힘</th><th>결과</th><th class="num">배우 턴</th><th></th></tr></thead>
+          <tbody>
+            {all.recent.slice(0, 20).map((row) => (
+              <tr>
+                <td class="mono">{kstHm(row.created_at)}</td>
+                <td>{row.actor} <em class:list={['platform-badge', row.platform === '앱' ? 'app' : 'web']}>{row.platform}</em><small>{row.device}</small></td>
+                <td class="num">{row.nth}/{row.total}</td>
+                <td>{row.blockage_kind ?? '—'}</td>
+                <td><i class:list={['status-dot', coachOutcome(row).level === 'info' ? 'warn' : coachOutcome(row).level]}></i>{coachOutcome(row).label}</td>
+                <td class="num">{row.turns_actor ?? '—'}</td>
+                <td>
+                  {row.coach_session_id && <a href={`/ops/sessions?session=${encodeURIComponent(row.coach_session_id)}`}>대화</a>}
+                  {' '}<a href={`/ops/langfuse/${row.practice_session_id}`}>원문</a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="v2-halves">
+      <section class="overview-card">
+        <div class="card-head"><div><h2>AI 처리</h2><p>운영 DB 작업 기록 · 팀 포함</p></div></div>
+        <div class="ops-table-wrap">
+          <table>
+            <thead><tr><th>작업</th><th class="num">성공</th><th class="num">실패</th><th class="num">24시간</th></tr></thead>
+            <tbody>
+              {opKinds.map((row) => (
+                <tr><td class="mono">{row.kind}</td><td class="num">{row.ok}</td><td class="num">{row.failed}</td><td class="num">{row.h24}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="overview-card">
+        <div class="card-head">
+          <div><h2>Gemini 출력 토큰 · 7일</h2><p>Cloud Monitoring</p></div>
+          <a class="card-src" href="/ops/ai">LLM 호출 상세 →</a>
+        </div>
+        {tokens.length === 0 ? <p class="empty-copy">데이터 없음</p> : (
+          <div class="ops-table-wrap">
+            <table>
+              <thead><tr><th>모델</th><th class="num">24시간</th><th class="num">7일</th></tr></thead>
+              <tbody>{tokens.map((row: any) => <tr><td class="mono">{row.model}</td><td class="num">{Number(row.h24).toLocaleString('ko-KR')}</td><td class="num">{Number(row.d7).toLocaleString('ko-KR')}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  </div>
+  <ChartScript />
+</OpsPage>

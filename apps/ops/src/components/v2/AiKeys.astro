@@ -1,0 +1,63 @@
+---
+import TrendChart from './TrendChart.astro'
+import { deriveAiKeys, ENVIRONMENTS, environmentLabel, keyNumber, keyUsd, keyUtc } from '../../lib/ai-keys'
+interface Props { snapshot: { sections?: Record<string, any> }; params?: URLSearchParams }
+const { snapshot, params } = Astro.props
+const view = deriveAiKeys(snapshot, params)
+const states: Record<string, string> = { unconnected: '미연결 · 공급자 수집본 없음', failed: '조회 실패 · 사용량 미확인', partial: '부분 실패 · 확인된 항목만 표시', empty: '정상 조회 · 등록된 키 없음', ready: '조회 완료' }
+const utc = keyUtc
+---
+<div class="ops-overview ai-keys" id="ai-keys">
+  <section class="overview-card">
+    <div class="card-head"><div><h2>키별 AI 사용량 · 비용</h2><p>ACTTUB 키만 · 최근 7개 UTC 달력 날짜 · 마지막 날짜는 미완료 · 공급자 집계</p></div></div>
+    <p class="v2-note">수집 시각: {utc(view.asOf)}{view.stale && ' · 오래된 수집본(90분 초과)'}<br />집계 범위: {utc(view.start)} ~ {utc(view.end)}</p>
+    <form method="get" action="/ops/ai" class="key-filters">
+      <label>공급자 <select name="provider"><option value="all" selected={view.filters.provider === 'all'}>전체</option><option value="openai" selected={view.filters.provider === 'openai'}>OpenAI</option><option value="gemini" selected={view.filters.provider === 'gemini'}>Gemini</option></select></label>
+      <label>환경 <select name="environment"><option value="all" selected={view.filters.environment === 'all'}>전체</option>{ENVIRONMENTS.map(env => <option value={env} selected={view.filters.environment === env}>{environmentLabel(env)}</option>)}</select></label>
+      <button class="btn btn-ghost" type="submit">필터 적용</button><a href="/ops/ai">초기화</a>
+    </form>
+    <p class="v2-note">미확인과 실제 0을 구분합니다. 비용은 OpenAI Costs API의 USD 집계이며 세금·크레딧이 반영된 최종 결제액이 아닙니다. Gemini 비용을 더하거나 호출 비율로 배분하지 않습니다.</p>
+    {!view.available && <p class="empty-copy">키별 사용량 미연결 · ai_keys 수집본이 없거나 읽을 수 없습니다. 아래 기존 집계는 별도 출처입니다.</p>}
+  </section>
+  {view.available && view.providers.map(provider => (
+    <section class="overview-card">
+      <div class="card-head"><div><h2>{provider.provider === 'openai' ? 'OpenAI' : 'Gemini'} · 키별 집계</h2><p>{states[provider.state]}</p></div></div>
+      {provider.error && <p class="v2-note">수집 오류: {provider.error}</p>}
+      {provider.hiddenCount > 0 && <p class="v2-note">ACTTUB와 관계없는 키 {provider.hiddenCount}개는 숨겼습니다{provider.hiddenUsed.length > 0 ? ` · 그중 이 기간에 사용 기록이 있거나 확인이 안 되는 키: ${provider.hiddenUsed.join(', ')}` : ' · 숨긴 키는 이 기간 사용 0건'}.</p>}
+      {provider.notes.length > 0 && <ul class="v2-note">{provider.notes.map(note => <li>{note}</li>)}</ul>}
+      <p class="v2-note">요청: {provider.usageOk ? '조회 완료' : '미확인'} · 키 목록: {provider.inventoryOk ? '조회 완료' : '미확인'} · 비용: {provider.provider === 'gemini' ? '미지원' : provider.costsOk ? '조회 완료' : '미확인'}</p>
+      <p class="v2-note">{provider.provider === 'openai' ? '요청·토큰: Completions Usage(api_key_id + project_id + model). 비용: Costs(api_key_id + project_id). 입력 토큰에는 캐시 입력이 포함되므로 더하지 않습니다.' : '요청: Cloud Monitoring credential_id별 호출 수. 키별 토큰·비용은 미지원이며 프로젝트 전체 출력 토큰 추정비와 다릅니다.'}</p>
+      <div class="review-stats">
+        <div><span class="muted">선택한 키의 요청 합계</span><strong class="mono">{keyNumber(provider.totals.requests)}</strong></div>
+        <div><span class="muted">{provider.provider === 'openai' ? 'OpenAI 비용 (USD)' : 'Gemini 키별 비용'}</span><strong class="mono">{provider.provider === 'gemini' ? '미지원' : keyUsd(provider.totals.cost_usd)}</strong></div>
+      </div>
+      {!provider.rows.length && <p class="empty-copy">{provider.state === 'empty' ? '등록된 키가 없습니다.' : provider.state === 'unconnected' || provider.state === 'failed' ? '키별 사용 기록을 확인할 수 없습니다.' : '선택한 환경의 키가 없습니다.'}</p>}
+      {provider.rows.length > 0 && <div class="ops-table-wrap"><table>
+        <caption>선택한 기간·환경의 키별 공급자 집계</caption>
+        <thead><tr><th>키 이름 · 출처</th><th>환경 · 기능</th><th class="num">요청</th><th class="num">입력 토큰</th><th class="num">캐시 입력</th><th class="num">출력 토큰</th><th class="num">비용 USD</th></tr></thead>
+        <tbody>{provider.rows.map(row => <tr>
+          <td>{row.key_name || '이름 없음'}{row.where && <small class="key-where">{row.where}</small>}<details><summary>공급자 ID 확인</summary><div class="key-source">키 ID: {row.key_id || '미확인'}<br />프로젝트 ID: {row.project_id || '미확인'}</div></details></td>
+          <td>{environmentLabel(row.environment)}<small>{row.feature}</small></td><td class="num">{keyNumber(row.requests)}</td>
+          <td class="num">{provider.provider === 'gemini' ? '미지원' : keyNumber(row.input_tokens)}</td><td class="num">{provider.provider === 'gemini' ? '미지원' : keyNumber(row.cached_input_tokens)}</td><td class="num">{provider.provider === 'gemini' ? '미지원' : keyNumber(row.output_tokens)}</td><td class="num">{provider.provider === 'gemini' ? '미지원' : keyUsd(row.cost_usd)}</td>
+        </tr>)}</tbody>
+      </table></div>}
+      <div class="v2-halves">
+        <div><h3>일별 호출 · UTC</h3><TrendChart labels={view.dates.map((date, i) => `${date}${i === 6 ? ' (미완료)' : ''}`)} series={[{ name: '요청', values: provider.daily.map(day => day.requests), color: 'var(--good)', type: 'line' }]} /></div>
+        <div><h3>일별 비용 · USD · UTC</h3>{provider.provider === 'gemini' ? <p class="empty-copy">미지원 · Gemini 키별 비용 그래프를 제공하지 않습니다.</p> : <TrendChart unit="$" labels={view.dates.map((date, i) => `${date}${i === 6 ? ' (미완료)' : ''}`)} series={[{ name: 'OpenAI 비용 (양수·0)', values: provider.daily.map(day => day.cost_usd === null ? null : Math.max(0, day.cost_usd)), color: 'var(--warn)', type: 'line' }, { name: '음수 조정 (차감액 절댓값)', values: provider.daily.map(day => day.cost_usd === null ? null : Math.max(0, -day.cost_usd)), color: 'var(--good)', type: 'line' }]} />}</div>
+      </div>
+      <p class="v2-note">음수 비용 조정은 그래프에서 차감액 절댓값으로 분리하며, 표와 합계에는 원래 부호를 반영합니다. 일별 기록이 없고 기간 합계도 0으로 확인되지 않은 날짜는 빈 구간입니다. 키별 값이 하나라도 미확인이면 합계도 미확인입니다. 키 목록 조회 실패 시 목록 자체가 불완전할 수 있습니다.</p>
+      <div class="v2-halves">{[{ title: '환경별', rows: provider.environments.map(segment => ({ ...segment, label: environmentLabel(segment.label) })) }, { title: '기능별', rows: provider.features }].map(group => <div><h3>{group.title}</h3><div class="ops-table-wrap"><table><thead><tr><th>구분</th><th class="num">키 수</th><th class="num">요청</th><th class="num">비용 USD</th></tr></thead><tbody>{group.rows.map(segment => <tr><td>{segment.label}</td><td class="num">{segment.keys}</td><td class="num">{keyNumber(segment.totals.requests)}</td><td class="num">{provider.provider === 'gemini' ? '미지원' : keyUsd(segment.totals.cost_usd)}</td></tr>)}</tbody></table></div></div>)}</div>
+    </section>
+  ))}
+  <p class="v2-note">이하: 기존 Langfuse 호출 기록 및 프로젝트 전체 Gemini 출력 토큰 추정비. 위 공급자별 키 집계와 출처·범위가 다르므로 합산하지 않습니다.</p>
+</div>
+<style>
+  .key-filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: 1rem 0; }
+  .key-filters label { display: flex; gap: .5rem; align-items: center; }
+  select { background: var(--surface); color: var(--text); padding: .5rem; border: 1px solid var(--line); border-radius: 6px; }
+  .key-source { overflow-wrap: anywhere; max-width: 24rem; padding: .5rem 0; }
+  details { margin-top: .4rem; font-size: .85rem; }
+  summary { cursor: pointer; }
+  caption { text-align: left; padding: .5rem 0; }
+  .key-where { display: block; max-width: 28rem; margin-top: .25rem; color: var(--muted, inherit); font-size: .82rem; line-height: 1.4; white-space: normal; }
+</style>

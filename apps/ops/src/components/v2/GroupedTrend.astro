@@ -1,0 +1,100 @@
+---
+/**
+ * 묶어서 보기 — 지표 × 단위 × 기준 × 플랫폼을 주소(g_*)로 고른다.
+ * 서버에서 그리므로 자바스크립트가 없다. 고른 상태가 주소에 남아 그대로 공유된다.
+ */
+import TrendChart from './TrendChart.astro'
+import type { ChartSeries } from './TrendChart.astro'
+import {
+  deriveGrouped,
+  parseGroupParams,
+  GROUP_BY_LABEL,
+  GROUP_METRIC_LABEL,
+  type GroupBy,
+  type GroupMetric,
+  type GroupPlatform,
+  type GroupUnit,
+} from '../../lib/v2'
+
+interface Props {
+  snapshot: any
+  title?: string
+  defaults?: Partial<{ metric: GroupMetric; unit: GroupUnit; by: GroupBy; platform: GroupPlatform }>
+}
+const { snapshot, title = '묶어서 보기', defaults = {} } = Astro.props
+const url = new URL(Astro.request.url)
+const options = parseGroupParams(url.searchParams, defaults)
+const data = deriveGrouped(snapshot, options)
+
+const href = (change: Record<string, string>) => {
+  const next = new URLSearchParams(url.searchParams)
+  for (const [key, value] of Object.entries(change)) next.set(key, value)
+  return `${url.pathname}?${next.toString()}#grouped`
+}
+const controls = [
+  { label: '지표', key: 'g_metric', current: options.metric, items: (Object.keys(GROUP_METRIC_LABEL) as GroupMetric[]).map((value) => ({ value, text: GROUP_METRIC_LABEL[value] })) },
+  { label: '단위', key: 'g_unit', current: options.unit, items: [{ value: 'week', text: '주 · 10주' }, { value: 'day', text: '일 · 42일' }] },
+  {
+    label: '묶기',
+    key: 'g_by',
+    current: options.by,
+    items: (Object.keys(GROUP_BY_LABEL) as GroupBy[]).map((value) => ({
+      value,
+      text: GROUP_BY_LABEL[value],
+      disabled: options.metric === 'signups' && value !== 'none' && value !== 'platform',
+    })),
+  },
+  { label: '플랫폼', key: 'g_plat', current: options.platform, items: [{ value: 'all', text: '전체' }, { value: '앱', text: '앱만' }, { value: '웹', text: '웹만' }] },
+]
+const chartSeries: ChartSeries[] = data.groups.map((group) => ({ name: group.name, type: 'bar', stack: 'g', color: group.color, values: group.values }))
+type Chip = { value: string; text: string; disabled?: boolean }
+const chipList = (items: Chip[]) => items
+const unitWord = options.unit === 'week' ? '이번 주' : '어제'
+const prevWord = options.unit === 'week' ? '지난주' : '그 전날'
+---
+<section class="overview-card" id="grouped" data-partial aria-labelledby="grouped-title">
+  <div class="card-head">
+    <div>
+      <h2 id="grouped-title">{title} · {GROUP_METRIC_LABEL[options.metric]}{options.by !== 'none' && ` × ${GROUP_BY_LABEL[options.by]}`}</h2>
+      <p>팀 제외 · 운영 DB · 고른 조건은 주소에 남는다(링크로 공유)</p>
+    </div>
+  </div>
+  <div class="v2-controls">
+    {controls.map((control) => (
+      <span>
+        {control.label}
+        <span class="platform-switch">
+          {chipList(control.items).map((item) =>
+            item.disabled
+              ? <span class="disabled" title="가입은 앱/웹으로만 나눌 수 있다">{item.text}</span>
+              : <a class:list={{ on: control.current === item.value }} href={href({ [control.key]: item.value })}>{item.text}</a>
+          )}
+        </span>
+      </span>
+    ))}
+  </div>
+  {data.grand === 0 ? <p class="empty-copy">이 조건에 맞는 데이터가 없다</p> : (
+    <div class="v2-halves" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">
+      <div>
+        <TrendChart size="mid" labels={data.labels} series={chartSeries} />
+      </div>
+      <div class="ops-table-wrap">
+        <table>
+          <thead><tr><th>묶음</th><th class="num">{unitWord}</th><th class="num">{prevWord}</th><th class="num">합계</th><th class="num">비중</th></tr></thead>
+          <tbody>
+            {data.groups.map((group) => (
+              <tr>
+                <td><span class="v2-swatch" style={`--c:${group.color}`}></span>{group.name}</td>
+                <td class="num">{group.recent}</td>
+                <td class="num">{group.previous}</td>
+                <td class="num">{group.total}</td>
+                <td class="num">{group.share ?? '—'}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )}
+  {data.note && <p class="muted v2-note">{data.note}</p>}
+</section>

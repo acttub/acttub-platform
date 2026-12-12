@@ -1,0 +1,58 @@
+---
+import TrendChart from './TrendChart.astro'
+import { deriveProductOverview } from '../../lib/product-overview'
+import { md, kstHm, CHART_COLORS as C } from '../../lib/v2'
+const { snapshot } = Astro.props
+const product = deriveProductOverview(snapshot)
+const count = (value: number | null) => value === null ? '—' : value.toLocaleString('ko-KR')
+const cards = [
+  { key: 'coaching', title: '코칭', href: '/ops/coaching', color: C.main, users: product.coaching.users, label: '코칭 사용자', detail: `코칭 세션 ${count(product.coaching.sessions)}회`, definition: '코칭 세션(영상)을 만든 사람', available: product.available.coaching },
+  { key: 'reading', title: '리딩', href: '/ops/reading', color: C.app, users: product.reading.users, label: '리딩 사용자', detail: `리딩 세션 ${count(product.reading.sessions)}회`, definition: '대본 리딩 세션을 시작한 사람', available: product.available.reading },
+  { key: 'challenges', title: '챌린지', href: '/ops/challenges', color: C.good, users: product.challenges.users, label: '챌린지 참여자', detail: `참여작 ${count(product.challenges.entries)}건 · 기록된 조회 사용자 ${count(product.challenges.viewers)}명`, definition: '참여작을 제출한 사람 · 단순 탭 방문과 다름', available: product.available.challenges },
+]
+---
+<section class="product-overview" aria-labelledby="product-overview-title">
+  <div class="card-head">
+    <div><h2 id="product-overview-title">서비스 사용 현황</h2><p>최근 7일 · {product.clock.source} · 팀 계정 제외 · 인원은 각 기능 안에서 중복 제거</p></div>
+  </div>
+  <div class="product-cards">
+    {cards.map((card) => (
+      <article class="overview-card product-card" style={`--product-color:${card.color}`}>
+        <div class="card-head"><h3>{card.title}</h3><a class="card-src" href={card.href}>자세히 →</a></div>
+        <div class="product-label">{card.label}</div>
+        <div class="product-value">{count(card.users)}<small>명</small></div>
+        <p class="product-detail">{card.detail}</p>
+        <p class="muted v2-note">{card.available ? card.definition : '데이터를 받지 못했습니다. 0명이 아닙니다.'}</p>
+      </article>
+    ))}
+  </div>
+  <p class="muted v2-note">한 사람이 여러 기능을 쓸 수 있어 인원수를 합산하지 않습니다. 챌린지 조회 사용자는 참여자와 별도이며, 탭 방문자 수를 뜻하지 않습니다.</p>
+</section>
+
+<section class="overview-card" aria-labelledby="product-trend-title">
+  <div class="card-head"><div><h2 id="product-trend-title">세 기능 사용 추이 · 최근 30일</h2><p>일별 · KST · 팀 제외 · 오늘은 {kstHm(product.clock.asOf)}까지 · 수집되지 않은 구간은 빈칸</p></div></div>
+  <div class="product-trends">
+    <section aria-label="코칭 사용 추이">
+      <div class="card-head"><h3>코칭</h3><a class="card-src" href="/ops/coaching">코칭 →</a></div>
+      <TrendChart size="mid" labels={product.daily.map((row) => md(row.date))} series={[
+        { name: '코칭 사용자', type: 'line', color: C.main, values: product.daily.map((row) => row.coachingUsers) },
+        { name: '코칭 세션', type: 'bar', color: C.gray, values: product.daily.map((row) => row.coachingSessions) },
+      ]} />
+    </section>
+    <section aria-label="리딩 사용 추이">
+      <div class="card-head"><h3>리딩</h3><a class="card-src" href="/ops/reading">리딩 →</a></div>
+      <TrendChart size="mid" labels={product.daily.map((row) => md(row.date))} series={[
+        { name: '리딩 사용자', type: 'line', color: C.app, values: product.daily.map((row) => row.readingUsers) },
+        { name: '리딩 세션', type: 'bar', color: C.gray, values: product.daily.map((row) => row.readingSessions) },
+      ]} />
+    </section>
+    <section aria-label="챌린지 사용 추이">
+      <div class="card-head"><h3>챌린지</h3><a class="card-src" href="/ops/challenges">챌린지 →</a></div>
+      <TrendChart size="mid" labels={product.daily.map((row) => md(row.date))} series={[
+        { name: '참여작', type: 'bar', color: C.good, values: product.daily.map((row) => row.challengeEntries) },
+        { name: '기록된 조회', type: 'line', color: C.app, values: product.daily.map((row) => row.challengeViews) },
+      ]} />
+      <p class="muted v2-note">참여작·조회는 건수입니다. 일별 고유 참여자 수는 현재 데이터에 없습니다.</p>
+    </section>
+  </div>
+</section>

@@ -1,0 +1,55 @@
+/*
+ * 밝은 화면 — 위쪽 "밝게" 버튼으로 켠다(브라우저에 기억). 기본은 검정 그대로다.
+ * styles.css · ops.css 의 색 변수만 바꾼다. 글자 대비는 흰 카드(#ffffff) 위 WCAG AA(4.5:1) 기준으로 골랐다.
+ *   --w #15161a 17.9 · --w-2 #40424a 10.3 · --w-3 #5b5e68 6.5 · --neon(진한 연두) #4d7c0f 5.1
+ * 형광(#d6ff3e)은 흰 바탕에서 안 보이므로 진한 연두로 바꾸고, 그 위 글자는 흰색으로 둔다.
+ */
+html[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #f0f1f4;
+  --line: #d9dbe1;
+  --w: #15161a;
+  --w-2: #40424a;
+  --w-3: #5b5e68;
+  --neon: #4d7c0f;
+  --neon-ink: #ffffff;
+
+  --app: #2f5fd0;
+  --web: #0e7c86;
+  --app-bar: #527fdc;
+  --web-bar: #3aa6b0;
+  --app-bg: #e3ebff;
+  --web-bg: #dff4f6;
+  --good: #15803d;
+  --warn: #b45309;
+  --bad: #c0262d;
+  --good-bg: #dcfce7;
+  --warn-bg: #fef3c7;
+  --bad-bg: #fee2e2;
+}
+
+/* 검정 전용으로 박혀 있던 색 */
+html[data-theme='light'] .btn-neon:hover { background: #3f6212; color: #ffffff; }
+html[data-theme='light'] .state-bad,
+html[data-theme='light'] .token-card.urgent > strong,
+html[data-theme='light'] .linklike.danger { color: #b4232f !important; }
+html[data-theme='light'] .svc-bad { background: #fde2e6; color: #a3122a; }
+html[data-theme='light'] .tile.tile-urgent .tile-val { color: #c0262d; }
+html[data-theme='light'] .session video { background: #000; }
+
+/* 차트는 색을 속성으로 받는다 — 형광 선·막대·범례만 진한 연두로 */
+html[data-theme='light'] [stroke='#d6ff3e'] { stroke: #65a30d; }
+html[data-theme='light'] [fill='#d6ff3e'] { fill: #65a30d; }
+html[data-theme='light'] [style*='#d6ff3e'] { background: #65a30d !important; color: #65a30d; }
+html[data-theme='light'] [fill='#4b4b55'] { fill: #b4b8c2; }
+html[data-theme='light'] [stroke='#4b4b55'] { stroke: #b4b8c2; }
+html[data-theme='light'] [stroke='#4ade80'] { stroke: #16a34a; }
+html[data-theme='light'] [fill='#4ade80'] { fill: #16a34a; }
+html[data-theme='light'] [stroke='#fbbf24'] { stroke: #d97706; }
+html[data-theme='light'] [fill='#fbbf24'] { fill: #d97706; }
+
+/* 전환 버튼 */
+.theme-toggle { color: var(--ink-sub); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12px; background: transparent; cursor: pointer; }
+.theme-toggle:hover { color: var(--ink); border-color: var(--ink-sub); }

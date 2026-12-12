@@ -1,0 +1,291 @@
+---
+/**
+ * /ops/advisors — 자문단 기록(SOMA-622).
+ *
+ * 자문위원 계정의 코치 대화만 모아 본다. /ops/sessions 는 코어 API 최근 50건까지만 줘서 며칠 지난
+ * 자문 대화를 열 수 없었다. 여기는 코어의 `GET /v2/admin/advisor-sessions` 가 자문위원 계정만 골라
+ * 준 것을 그대로 보여준다. 영상은 /ops/sessions 와 같은 1시간 서명 주소로 스트리밍만 한다.
+ *
+ * 이름은 환경변수 OPS_ADVISORS(해시 → 이름)가 붙인다. 코어 응답에는 이메일이 없다.
+ * 일반 지표(개요·코칭)는 자문단을 그대로 포함한다. 이 화면은 따로 보는 자리일 뿐이다.
+ */
+import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
+import { env } from '../../lib/env'
+import Admin from '../../layouts/Admin.astro'
+import { readSnapshot } from '../../lib/ops-data'
+import { advisorsJson } from '../../lib/private-data'
+import {
+  advisorNames,
+  advisorRows,
+  advisorSummaries,
+  filterAdvisorRows,
+  parseAdvisorPayload,
+  personaLabel,
+  type AdvisorRow,
+} from '../../lib/advisor-sessions'
+
+export const prerender = false
+
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+
+const url = new URL(Astro.request.url)
+const secureCookie = url.protocol === 'https:'
+let loginFailed = false
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  if (String(form.get('action') ?? '') === 'login') {
+    if (await checkPassword(String(form.get('password') ?? ''))) {
+      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(), cookieOptions(secureCookie))
+      return Astro.redirect('/ops/advisors')
+    }
+    loginFailed = true
+  }
+}
+
+const loggedIn = await isLoggedIn(Astro.request)
+
+let generatedAt: string | null = null
+if (loggedIn) {
+  try {
+    const { snapshot } = await readSnapshot(loggedIn)
+    generatedAt = typeof snapshot?.generated_at === 'string' ? snapshot.generated_at : null
+  } catch {
+    generatedAt = null
+  }
+}
+
+// 코어 상한(MAX_ADVISOR_SESSIONS)과 같은 값. 자문단 한 기수를 한 번에 다 받는다.
+const LIMIT = 200
+let rows: AdvisorRow[] = []
+let advisorAccounts = 0
+let loadError: string | null = null
+let fetchedAt: Date | null = null
+
+if (loggedIn) {
+  const token = env('ACTTUB_ADMIN_TOKEN')
+  if (!token) {
+    loadError = 'ACTTUB_ADMIN_TOKEN 환경변수가 없다'
+  } else {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15_000)
+    try {
+      const res = await fetch(`https://acttub.com/v2/admin/advisor-sessions?limit=${LIMIT}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      })
+      if (res.status === 404) throw new Error('운영 API에 자문단 경로가 아직 없다(acttub-platform 배포 전)')
+      if (!res.ok) throw new Error(`코어 API HTTP ${res.status}`)
+      const parsed = parseAdvisorPayload(await res.json())
+      advisorAccounts = parsed.advisorAccounts
+      rows = advisorRows(parsed.sessions, advisorNames(advisorsJson()))
+      fetchedAt = new Date()
+    } catch (error) {
+      loadError = error instanceof Error
+        ? (error.name === 'AbortError' ? '코어 API 15초 초과' : error.message)
+        : String(error)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+const summaries = advisorSummaries(rows)
+const whoParam = url.searchParams.get('who') ?? ''
+const who = summaries.some((item) => item.who === whoParam) ? whoParam : ''
+const personaParam = url.searchParams.get('persona') ?? ''
+const persona = personaParam === 'a' || personaParam === 'b1' || personaParam === 'own' || personaParam === 'none' ? personaParam : ''
+const shown = filterAdvisorRows(rows, { who, persona })
+const wanted = url.searchParams.get('session')
+
+const dateFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+function when(value: string | Date) {
+  const parsed = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(parsed.getTime()) ? String(value) : dateFormat.format(parsed)
+}
+function average(total: number, count: number) {
+  return count ? (total / count).toFixed(1) : '—'
+}
+function filterHref(next: { who?: string; persona?: string }) {
+  const params = new URLSearchParams()
+  const nextWho = next.who ?? who
+  const nextPersona = next.persona ?? persona
+  if (nextWho) params.set('who', nextWho)
+  if (nextPersona) params.set('persona', nextPersona)
+  const query = params.toString()
+  return query ? `/ops/advisors?${query}` : '/ops/advisors'
+}
+/** 제목이 곧 그 대화의 주소다 — 열면 그 대화만 펼쳐진다. */
+function sessionHref(id: string) {
+  const base = filterHref({})
+  return `${base}${base.includes('?') ? '&' : '?'}session=${encodeURIComponent(id)}#s-${id}`
+}
+---
+{!loggedIn && (
+  <html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>자문단 기록 — acttub 운영</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="/responsive-base.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body>
+    <main id="main" class="section"><div class="shell">
+      <p class="label">운영</p>
+      <h1 class="sec-title">로그인</h1>
+      {loginFailed && <p class="alert alert-bad">비밀번호가 틀렸습니다.</p>}
+      <form method="post" class="card-form">
+        <input type="hidden" name="action" value="login" />
+        <label class="field"><span>비밀번호</span>
+          <input type="password" name="password" autocomplete="current-password" required autofocus />
+        </label>
+        <button type="submit" class="btn btn-neon">들어가기</button>
+      </form>
+    </div></main>
+  </body>
+  </html>
+)}
+
+{loggedIn && (
+  <Admin title="자문단 기록" pageHint="자문위원 계정의 코칭 대화만" {generatedAt}>
+    <header class="ops-page-head">
+      <div>
+        <h1>자문단 기록</h1>
+        <p>자문위원 계정의 코칭 대화만 모았습니다. 개요·코칭 지표에는 자문단이 그대로 포함됩니다.</p>
+      </div>
+      <div><a class="btn btn-ghost" href="/ops/sessions">코칭 영상·대화</a></div>
+    </header>
+
+    {loadError && <p class="alert alert-bad">불러오지 못했습니다 — {loadError}</p>}
+
+    {!loadError && (
+      <>
+        <p class="note">
+          운영 API 직접 조회{fetchedAt ? ` · ${when(fetchedAt)} 기준` : ''} · 자문위원 계정 {advisorAccounts}개(가입 주소 후보 포함)
+          · 대화 {rows.length}건 · 사람 {summaries.length}명 · 영상 재생 주소는 1시간 유효(만료되면 새로고침)
+          {rows.length >= LIMIT && ' · 상한 200건에 닿아 오래된 대화가 빠졌을 수 있음'}
+        </p>
+
+        {summaries.length === 0 ? (
+          <p class="note">자문위원 계정의 코칭 대화가 없습니다.</p>
+        ) : (
+          <div class="session-row-table-wrap">
+            <table class="session-row-table">
+              <thead>
+                <tr>
+                  <th scope="col">자문위원</th>
+                  <th scope="col">대화</th>
+                  <th scope="col">A 기본</th>
+                  <th scope="col">B1</th>
+                  <th scope="col">개인 프롬프트</th>
+                  <th scope="col">성격 기록 없음</th>
+                  <th scope="col">배우 답(평균)</th>
+                  <th scope="col">처음</th>
+                  <th scope="col">마지막</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summaries.map((item) => (
+                  <tr>
+                    <td><a href={filterHref({ who: item.who, persona: '' })} aria-current={who === item.who ? 'true' : undefined}>{item.who}</a></td>
+                    <td>{item.sessions}</td>
+                    <td>{item.personaA}</td>
+                    <td>{item.personaB1}</td>
+                    <td>{item.personaOwn}</td>
+                    <td>{item.personaNone}</td>
+                    <td>{item.actorReplies}({average(item.actorReplies, item.sessions)})</td>
+                    <td><time datetime={item.firstAt}>{when(item.firstAt)}</time></td>
+                    <td><time datetime={item.lastAt}>{when(item.lastAt)}</time></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p class="note">
+          성격 기록 없음: 성격 배정(A/B1)이 저장되지 않은 대화입니다. 배정 시작(10/9 18:45) 전 대화이거나,
+          배정이 저장되지 않던 기간의 대화입니다. 서버 주석 기준으로 그 기간 대화는 실제로 A 기본을 받았습니다. 개인 프롬프트는 자문위원별 프롬프트로 바뀐 뒤의 대화이며 사람 id가 함께 표시됩니다.
+        </p>
+
+        {rows.length > 0 && (
+          <form method="get" class="session-row-filters">
+            <label>
+              <span>자문위원</span>
+              <select name="who">
+                <option value="" selected={!who}>전체</option>
+                {summaries.map((item) => <option value={item.who} selected={who === item.who}>{item.who}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>코치 성격</span>
+              <select name="persona">
+                <option value="" selected={!persona}>전체</option>
+                <option value="a" selected={persona === 'a'}>A 기본</option>
+                <option value="b1" selected={persona === 'b1'}>B1 현장 연출가</option>
+                <option value="own" selected={persona === 'own'}>개인 프롬프트</option>
+                <option value="none" selected={persona === 'none'}>기록 없음</option>
+              </select>
+            </label>
+            <button type="submit" class="btn btn-neon">적용</button>
+            {(who || persona) && <a class="btn btn-ghost" href="/ops/advisors">필터 해제</a>}
+          </form>
+        )}
+
+        {rows.length > 0 && <p class="note">대화 {shown.length}건</p>}
+
+        {shown.map((s) => (
+          <article class="ops-card session" id={`s-${s.coach_session_id}`}>
+            <header>
+              <h3><a href={sessionHref(s.coach_session_id)}>{when(s.created_at)}</a></h3>
+              <span class="badge badge-actor">{s.who} · {s.nth}/{s.total}번째</span>
+              <span class="badge">{personaLabel(s.persona)}</span>
+              {s.status && <span class="badge">{s.status}{s.close_reason ? ` · ${s.close_reason}` : ''}</span>}
+              <span class="badge">배우 답 {s.actorReplies} · 턴 {s.turns.length}</span>
+            </header>
+            <div class="session-grid">
+              <div>
+                {s.video_url
+                  ? <video controls preload="metadata" playsinline src={s.video_url}></video>
+                  : <p class="note">영상 없음(지워졌거나 재생 주소를 만들지 못함)</p>}
+                <dl class="ctx">
+                  <dt>상황</dt><dd>{s.situation ?? '—'}</dd>
+                  <dt>인물</dt><dd>{s.character_context ?? '—'}</dd>
+                  <dt>목표</dt><dd>{s.goal ?? '—'}</dd>
+                  <dt>배우</dt><dd>배우 {s.actor}</dd>
+                </dl>
+              </div>
+              <div>
+                {s.turns.length === 0 ? <p class="note">대화 없음</p> : (
+                  <details class="chat-fold" open={wanted === s.coach_session_id}>
+                    <summary>
+                      <span class="fold-mark" aria-hidden="true"></span>
+                      대화 {s.turns.length}턴 보기
+                    </summary>
+                    <div class="turns">
+                      {s.turns.map((t) => (
+                        <div class:list={['turn', { actor: t.role === 'actor' }]}>
+                          <span class="who">{t.role === 'actor' ? '배우' : 'AI'}</span>
+                          <p>{t.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
+            </div>
+          </article>
+        ))}
+      </>
+    )}
+  </Admin>
+)}

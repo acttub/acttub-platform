@@ -1,0 +1,397 @@
+---
+/** 챌린지 참여작 메타정보를 보고, 필요할 때만 짧은 재생 주소를 발급한다. */
+import { isLoggedIn } from '../../lib/admin-auth'
+import Admin from '../../layouts/Admin.astro'
+import { challengeVideoErrorMessage, challengeVideoFilters, readChallengeVideos, type ChallengeVideoList } from '../../lib/challenge-videos'
+import {
+  CHALLENGE_COMMENT_LIMIT, challengeCommentErrorMessage, commentAuthorLabel, commentsByEntry, readChallengeComments,
+  type ChallengeCommentList,
+} from '../../lib/challenge-comments'
+import { challengeStateLabel, readChallengeList, type ChallengeListRow } from '../../lib/challenge-list'
+import { challengeRefOf, groupByChallenge, shortLine } from '../../lib/challenge-groups'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return new Response(null, {
+  status: 302,
+  headers: {
+    Location: '/ops',
+    'Cache-Control': 'private, no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+  },
+})
+
+const filters = challengeVideoFilters(Astro.url.searchParams)
+let result: ChallengeVideoList | null = null
+let loadError: string | null = null
+let comments: ChallengeCommentList | null = null
+let commentError: string | null = null
+// 챌린지 목록은 묶음 순서·이름표용이다. 못 읽어도 영상 목록은 ref 로만 묶어서 보인다.
+const [videoRead, commentRead, listRead] = await Promise.allSettled([readChallengeVideos(filters), readChallengeComments(), readChallengeList()])
+const challengeList: ChallengeListRow[] | null = listRead.status === 'fulfilled' ? listRead.value.challenges : null
+if (videoRead.status === 'fulfilled') result = videoRead.value
+else loadError = challengeVideoErrorMessage(videoRead.reason)
+if (commentRead.status === 'fulfilled') comments = commentRead.value
+else commentError = challengeCommentErrorMessage(commentRead.reason)
+const byEntry = commentsByEntry(comments?.comments ?? [])
+const commentWindowFull = (comments?.comments.length ?? 0) >= CHALLENGE_COMMENT_LIMIT
+const groups = result ? groupByChallenge(result.entries, (entry) => entry.challenge_ref, challengeList, (row) => challengeRefOf(row.id)) : []
+
+const dateFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  year: '2-digit', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hour12: false,
+})
+const when = (value: string) => dateFormat.format(new Date(value))
+const visibilityLabel = { public: '공개', private: '비공개' } as const
+const statusLabels: Record<string, string> = {
+  visible: '정상', active: '정상', hidden_by_report: '신고로 숨김', published: '게시됨', ready: '준비됨', completed: '완료',
+  pending: '대기', processing: '처리 중', failed: '실패', hidden: '숨김',
+}
+const kindLabels: Record<string, string> = {
+  official: '공식', team: '팀', member: '멤버', daily: '일일', weekly: '주간',
+}
+const label = (value: string, labels: Record<string, string>) => labels[value] ?? value.replaceAll('_', ' ')
+---
+<Admin title="챌린지 영상" pageHint="참여작 영상 확인">
+  <header class="ops-page-head challenge-video-head">
+    <div>
+      <h1>챌린지 영상</h1>
+      <p>팀 계정을 제외한 참여작과 달린 댓글을 확인한다</p>
+    </div>
+    <a class="btn btn-ghost" href="/ops/challenges">챌린지 지표</a>
+  </header>
+
+  <section class="overview-card challenge-video-filter" aria-labelledby="challenge-video-filter-title">
+    <div class="card-head">
+      <div>
+        <h2 id="challenge-video-filter-title">목록 조건</h2>
+        <p>앱 공개 여부는 조회만 하며 여기에서 바꾸지 않는다</p>
+      </div>
+      {result && <span class="mono">표시 {result.entries.length.toLocaleString('ko-KR')}건{result.count !== result.entries.length ? ` · 전체 ${result.count.toLocaleString('ko-KR')}건` : ''}</span>}
+    </div>
+    <form method="get" class="challenge-video-controls">
+      <label>
+        <span>공개 여부</span>
+        <select name="visibility">
+          <option value="all" selected={filters.visibility === 'all'}>전체</option>
+          <option value="public" selected={filters.visibility === 'public'}>공개</option>
+          <option value="private" selected={filters.visibility === 'private'}>비공개</option>
+        </select>
+      </label>
+      <label>
+        <span>표시 개수</span>
+        <select name="limit">
+          <option value="50" selected={filters.limit === 50}>50건</option>
+          <option value="100" selected={filters.limit === 100}>100건</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-neon">조회</button>
+    </form>
+  </section>
+
+  {loadError && (
+    <section class="overview-card challenge-video-error" role="alert">
+      <h2>목록을 불러오지 못했습니다</h2>
+      <p>{loadError}</p>
+      <a class="card-src" href={Astro.url.pathname + Astro.url.search}>다시 조회</a>
+    </section>
+  )}
+
+  {result && result.entries.length === 0 && (
+    <section class="overview-card"><p class="empty-copy">조건에 맞는 참여작이 없습니다.</p></section>
+  )}
+
+  {result && result.entries.length > 0 && (
+    <section class="overview-card challenge-video-list" aria-labelledby="challenge-video-list-title">
+      <div class="card-head">
+        <div>
+          <h2 id="challenge-video-list-title">참여작</h2>
+          <p>챌린지별로 묶음(진행 중 → 예정 → 종료) · 묶음 안은 최신 등록순{!challengeList && ' · 챌린지 목록을 못 읽어 이름 없이 묶음'} · 영상 보기를 누르면 해당 영상이 재생된다 · 좋아요는 팀 계정이 누른 것 포함, 팀이 누른 게 있으면 「팀 밖」 수를 같이 보인다</p>
+        </div>
+      </div>
+      <div class="ops-table-wrap" tabindex="0">
+        <table>
+          <thead><tr><th>배우</th><th>등록 일시</th><th>공개 여부</th><th>상태</th><th class="num">좋아요</th><th>챌린지</th><th>영상</th><th>댓글</th></tr></thead>
+          {groups.map(group => (
+          <tbody>
+            <tr class="challenge-group-head">
+              <th colspan="8" scope="rowgroup">
+                {group.challenge ? (
+                  <>
+                    <span class:list={['challenge-group-state', `is-${group.challenge.state}`]}>{challengeStateLabel[group.challenge.state]}</span>
+                    <strong>{group.challenge.work}</strong>{group.challenge.character && <span class="muted"> · {group.challenge.character}</span>}
+                    <span class="muted"> · 「{shortLine(group.challenge.line)}」</span>
+                  </>
+                ) : (
+                  <span>{label(group.rows[0]?.challenge_kind ?? '', kindLabels)} 챌린지{challengeList && <span class="muted"> · 지금 목록에 없음</span>}</span>
+                )}
+                <span class="muted mono"> · {group.key} · {group.rows.length}건</span>
+              </th>
+            </tr>
+            {group.rows.map(entry => (
+              <tr>
+                <td><span class="badge badge-actor">배우 {entry.actor}</span></td>
+                <td class="mono"><time datetime={entry.created_at}>{when(entry.created_at)}</time></td>
+                <td><span class:list={['badge', `visibility-${entry.visibility}`]}>{visibilityLabel[entry.visibility]}</span></td>
+                <td>{label(entry.status, statusLabels)}</td>
+                <td class="num">{entry.likes === null ? <span class="muted">—</span> : <>{entry.likes.toLocaleString('ko-KR')}{entry.outside_likes !== null && entry.outside_likes !== entry.likes && <span class="muted"> · 팀 밖 {entry.outside_likes.toLocaleString('ko-KR')}</span>}</>}</td>
+                <td>{label(entry.challenge_kind, kindLabels)} <span class="muted mono">{entry.challenge_ref}</span></td>
+                <td>
+                  {entry.has_video
+                    ? <button type="button" class="btn btn-ghost challenge-video-open" data-video-id={entry.id} data-actor={entry.actor}>영상 보기</button>
+                    : <span class="muted">영상 없음</span>}
+                </td>
+                <td class="challenge-comment-cell">
+                  {commentError ? <span class="muted">—</span>
+                    : (byEntry.get(entry.id)?.length ?? 0) === 0 ? <span class="muted">{commentWindowFull ? '최근 범위에 없음' : '0'}</span>
+                    : (
+                      <details>
+                        <summary>댓글 {byEntry.get(entry.id)!.length}</summary>
+                        <ul class="challenge-comment-thread">
+                          {byEntry.get(entry.id)!.map(comment => (
+                            <li>
+                              <div class="challenge-comment-meta">
+                                <span class:list={['badge', comment.actor_is_team ? 'comment-team' : 'badge-actor']}>{commentAuthorLabel(comment)}</span>
+                                <time class="mono muted" datetime={comment.created_at}>{when(comment.created_at)}</time>
+                                {comment.status === 'hidden' && <span class="badge comment-hidden">숨김</span>}
+                              </div>
+                              <p>{comment.body}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          ))}
+        </table>
+      </div>
+    </section>
+  )}
+
+  <section class="overview-card challenge-comment-list" aria-labelledby="challenge-comment-title">
+    <div class="card-head">
+      <div>
+        <h2 id="challenge-comment-title">최근 댓글</h2>
+        <p>모든 참여작의 댓글을 최근 순으로 보여 준다. 팀 댓글과 팀 참여작의 댓글도 함께 표시한다</p>
+      </div>
+      {comments && <span class="mono">{comments.comments.length.toLocaleString('ko-KR')}건{commentWindowFull ? ` · 최근 ${CHALLENGE_COMMENT_LIMIT}건까지` : ''}</span>}
+    </div>
+    {commentError && <p class="challenge-comment-error" role="alert">{commentError}</p>}
+    {comments && comments.comments.length === 0 && <p class="empty-copy">아직 댓글이 없습니다.</p>}
+    {comments && comments.comments.length > 0 && (
+      <div class="ops-table-wrap" tabindex="0">
+        <table>
+          <thead><tr><th>작성 일시</th><th>작성자</th><th>내용</th><th>상태</th><th>참여작</th></tr></thead>
+          <tbody>
+            {comments.comments.map(comment => (
+              <tr>
+                <td class="mono"><time datetime={comment.created_at}>{when(comment.created_at)}</time></td>
+                <td><span class:list={['badge', comment.actor_is_team ? 'comment-team' : 'badge-actor']}>{commentAuthorLabel(comment)}</span></td>
+                <td class="challenge-comment-body">{comment.body}</td>
+                <td>{comment.status === 'hidden' ? <span class="badge comment-hidden">숨김</span> : '보임'}</td>
+                <td>
+                  {comment.entry_is_team ? '팀 참여작' : `배우 ${comment.entry_actor}`}
+                  {' · '}{visibilityLabel[comment.entry_visibility]}
+                  <span class="muted mono"> {comment.challenge_ref}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+
+  <section class="overview-card challenge-player" data-player hidden aria-live="polite">
+    <div class="card-head">
+      <div>
+        <h2 data-player-title>영상</h2>
+        <p data-player-state>재생 주소를 발급하고 있습니다.</p>
+      </div>
+      <button type="button" class="btn btn-ghost" data-reissue hidden>재발급</button>
+    </div>
+    <button type="button" class="btn btn-neon" data-play disabled>영상 재생</button>
+    <video controls preload="metadata" playsinline data-video></video>
+  </section>
+
+  <p class="muted v2-note">참여작 목록에는 가명과 메타정보만, 댓글은 앱에 보이는 본문과 작성자 가명만 표시합니다. 댓글은 저장본에 남기지 않고 화면을 열 때마다 운영 서버에서 읽습니다. 재생 주소는 이 화면에 저장하지 않고, 요청할 때마다 10분짜리 주소를 새로 발급합니다.</p>
+</Admin>
+
+<script>
+  const player = document.querySelector<HTMLElement>('[data-player]')
+  const video = document.querySelector<HTMLVideoElement>('[data-video]')
+  const title = document.querySelector<HTMLElement>('[data-player-title]')
+  const state = document.querySelector<HTMLElement>('[data-player-state]')
+  const reissue = document.querySelector<HTMLButtonElement>('[data-reissue]')
+  const playButton = document.querySelector<HTMLButtonElement>('[data-play]')
+  let currentId = ''
+  let currentActor = ''
+  let expiryTimer: number | undefined
+  let requestVersion = 0
+
+  function clearPlayback() {
+    if (expiryTimer !== undefined) window.clearTimeout(expiryTimer)
+    expiryTimer = undefined
+    if (playButton) playButton.disabled = true
+    if (!video) return
+    video.pause()
+    video.removeAttribute('src')
+    video.load()
+  }
+
+  function showFailure(message: string) {
+    clearPlayback()
+    if (state) state.textContent = message
+    if (reissue) {
+      reissue.hidden = false
+      reissue.disabled = false
+      reissue.textContent = '재발급'
+    }
+  }
+
+  async function startPlayback(version = requestVersion) {
+    if (!video?.getAttribute('src') || !state || !playButton) return
+    playButton.disabled = true
+    state.textContent = '영상을 불러오고 있습니다.'
+    try {
+      await video.play()
+      if (version !== requestVersion) return
+      state.textContent = '영상을 재생하고 있습니다.'
+      playButton.disabled = false
+    } catch (error) {
+      if (version !== requestVersion) return
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        state.textContent = '아래 영상 재생 버튼을 눌러 주세요.'
+        playButton.disabled = false
+      } else {
+        showFailure('영상을 재생하지 못했습니다. 주소를 다시 발급해 주세요.')
+      }
+    }
+  }
+
+  function validPlayback(payload: unknown): payload is { playback_url: string; expires_in: 600 } {
+    if (!payload || typeof payload !== 'object') return false
+    const value = payload as Record<string, unknown>
+    if (value.expires_in !== 600 || typeof value.playback_url !== 'string') return false
+    try {
+      const url = new URL(value.playback_url)
+      return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password
+    } catch { return false }
+  }
+
+  async function issuePlayback() {
+    if (!currentId || !player || !video || !state || !reissue) return
+    const version = ++requestVersion
+    const requestedId = currentId
+    clearPlayback()
+    player.hidden = false
+    player.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    state.textContent = '재생 주소를 발급하고 있습니다.'
+    reissue.hidden = false
+    reissue.disabled = true
+    reissue.textContent = '발급 중'
+    try {
+      const response = await fetch(`/ops/challenge-video-playback.json?id=${encodeURIComponent(requestedId)}`, {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+      })
+      const payload: unknown = await response.json().catch(() => null)
+      if (version !== requestVersion) return
+      if (!response.ok) {
+        const message = payload && typeof payload === 'object' && typeof (payload as any).error === 'string'
+          ? String((payload as any).error).slice(0, 200) : '재생 주소를 발급하지 못했습니다.'
+        throw new Error(message)
+      }
+      if (!validPlayback(payload)) throw new Error('재생 주소 응답 형식이 올바르지 않습니다.')
+      video.src = payload.playback_url
+      if (playButton) playButton.disabled = false
+      reissue.disabled = false
+      reissue.textContent = '주소 재발급'
+      expiryTimer = window.setTimeout(() => showFailure('재생 주소가 만료되었습니다. 다시 발급해 주세요.'), payload.expires_in * 1000)
+      await startPlayback(version)
+    } catch (error) {
+      if (version !== requestVersion) return
+      showFailure(error instanceof Error ? error.message : '재생 주소를 발급하지 못했습니다.')
+    }
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-video-id]').forEach(button => {
+    button.addEventListener('click', () => {
+      currentId = button.dataset.videoId ?? ''
+      currentActor = button.dataset.actor ?? ''
+      if (title) title.textContent = currentActor ? `배우 ${currentActor} 영상` : '챌린지 영상'
+      void issuePlayback()
+    })
+  })
+  reissue?.addEventListener('click', () => void issuePlayback())
+  playButton?.addEventListener('click', () => {
+    if (video && !video.paused) video.pause()
+    else void startPlayback()
+  })
+  video?.addEventListener('playing', () => {
+    if (!playButton || !state) return
+    playButton.disabled = false
+    playButton.textContent = '일시 정지'
+    state.textContent = '영상을 재생하고 있습니다.'
+  })
+  video?.addEventListener('pause', () => {
+    if (!playButton) return
+    playButton.textContent = '영상 재생'
+  })
+  video?.addEventListener('ended', () => {
+    if (!playButton || !state) return
+    playButton.textContent = '다시 재생'
+    state.textContent = '재생이 끝났습니다.'
+  })
+  video?.addEventListener('error', () => {
+    if (video.currentSrc) showFailure('영상을 재생하지 못했습니다. 주소를 다시 발급해 주세요.')
+  })
+</script>
+
+<style>
+  .challenge-group-head th { text-align:left; font-weight:500; background:#1b1f28; padding-top:12px; white-space:normal; }
+  .challenge-group-state { background:#252a35; border-radius:5px; padding:3px 7px; font-size:11px; margin-right:6px; white-space:nowrap; }
+  .challenge-group-state.is-active { background:#14352a; color:#4ade80; }
+  .challenge-group-state.is-scheduled { background:#1e2a44; color:#93c5fd; }
+  .challenge-video-head { margin-bottom: 12px; }
+  .challenge-video-filter,
+  .challenge-video-list,
+  .challenge-player,
+  .challenge-video-error,
+  .challenge-comment-list { margin-bottom: 12px; }
+  .challenge-video-list td.challenge-comment-cell { white-space: normal; min-width: 120px; max-width: 420px; }
+  .challenge-comment-cell summary { cursor: pointer; color: var(--neon); font-weight: 700; }
+  .challenge-comment-thread { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+  .challenge-comment-thread li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+  .challenge-comment-thread p { margin: 4px 0 0; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+  .challenge-comment-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
+  .challenge-comment-body { white-space: pre-wrap; word-break: break-word; min-width: 220px; max-width: 520px; }
+  .challenge-comment-list td { vertical-align: top; }
+  .challenge-comment-error { color: var(--bad); }
+  .comment-team { color: var(--warn, #f5a623); border-color: var(--warn, #f5a623); }
+  .comment-hidden { color: var(--bad); border-color: var(--bad); }
+  .challenge-video-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 14px; }
+  .challenge-video-controls label { display: grid; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 700; }
+  .challenge-video-controls select { min-width: 120px; min-height: 36px; padding: 0 32px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 12px; }
+  .challenge-video-controls .btn { min-height: 36px; }
+  .challenge-video-list td { vertical-align: middle; white-space: nowrap; }
+  .challenge-video-list td:nth-child(5) { white-space: normal; }
+  .visibility-public { color: var(--neon); border-color: var(--neon); }
+  .visibility-private { color: var(--muted); }
+  .challenge-player { scroll-margin-top: calc(var(--ops-topbar-height, 160px) + 16px); }
+  .challenge-player video { display: block; width: min(100%, 720px); max-height: 70vh; margin-top: 14px; border-radius: 10px; background: #000; }
+  .challenge-video-error h2 { margin-bottom: 6px; color: var(--bad); }
+  .challenge-video-error p { color: var(--ink-sub); }
+  @media (max-width: 640px) {
+    .challenge-video-controls label { flex: 1 1 120px; }
+    .challenge-video-controls select { width: 100%; }
+  }
+</style>
