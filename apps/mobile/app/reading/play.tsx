@@ -282,6 +282,8 @@ export default function ReadingPlay() {
   const discardedRef = useRef(false);
   /** 「나가기」를 눌렀다 — 화면을 떠나도 진행 저장 큐를 버리지 않고 마저 보낸다. */
   const leavingRef = useRef(false);
+  /** 읽은 데까지 저장하고 나가는 중으로 표시한다(saveOnLeave). 진행 저장 큐를 닫을 때도 불러서 렌더마다 새로 넣는다. */
+  const saveOnLeaveRef = useRef<() => void>(() => undefined);
   /** 멈춘 채 「그만하기」로 끝냈다 — 끝까지 간 게 아니므로 「끝까지 갔다」 표시를 남기지 않는다. */
   const stoppedEarlyRef = useRef(false);
   /** 「그만하기」로 끝냈는데 내 대사를 한 줄도 못 읽었다 — 연습으로 세지 않는다(10/29). */
@@ -441,6 +443,9 @@ export default function ReadingPlay() {
     });
     queueRef.current = queue;
     return () => {
+      // iOS 는 밀어서 나가기를 막지 않아 화면이 바로 내려간다(SOMA-966). 화면이 내려간 뒤 오는 removed 때는 큐가 이미
+      // 닫혀 있으므로, 닫기 전에 여기서 읽은 데까지 넣는다. 그러면 나가는 중이 되어 아래에서 큐를 버리지 않고 마저 보낸다.
+      if (Platform.OS === 'ios' && runRef.current?.status !== 'done') saveOnLeaveRef.current();
       // 완료 저장이 아직 닿지 않았으면(끊김) 화면을 떠나도 몇 분 더 보내 결과가 회차 상세에 남는다. 앱을 끄면 잃는다.
       // 「나가기」로 떠날 때도 마지막 위치를 화면 밖에서 마저 보낸다 — 나가기는 저장을 기다리지 않고 바로 넘어간다.
       closeProgressQueue(session.id, queue, { keepSending: runRef.current?.status === 'done' || leavingRef.current });
@@ -1687,14 +1692,10 @@ export default function ReadingPlay() {
   }, [ownSession, shouldDiscard]);
 
   // 버튼이 아닌 길(안드로이드 뒤로 가기·스와이프)로 [시작] 전에 내려가도 회차를 남기지 않는다.
-  // iOS 는 밀어서 나가기를 막지 않으므로 여기서 읽은 데까지 저장한다(SOMA-966).
-  const saveOnLeaveRef = useRef<() => void>(() => undefined);
-  // SDK 58 에서 beforeRemove 가 빠졌다. removed 는 화면이 내려간 뒤에 오므로 해제를 다음 마이크로태스크로 미룬다(expo-router 안내).
+  // SDK 58 에서 beforeRemove 가 빠졌다. removed 는 화면이 내려가고 effect 정리가 끝난 뒤에 오므로 해제를 다음 마이크로태스크로
+  // 미룬다(expo-router 안내). 이때는 화면 상태를 바꾸지 않고 ref 만 읽는다. iOS 의 읽은 데까지 저장은 진행 저장 큐 정리가 한다.
   useEffect(() => {
-    const unsubscribe = navigation.addListener('removed', () => {
-      if (Platform.OS === 'ios') saveOnLeaveRef.current();
-      void discardIfUnstarted();
-    });
+    const unsubscribe = navigation.addListener('removed', () => void discardIfUnstarted());
     return () => queueMicrotask(unsubscribe);
   }, [navigation, discardIfUnstarted]);
 
@@ -1793,7 +1794,7 @@ export default function ReadingPlay() {
   // 목소리를 내려받는(준비하는) 중에 뒤로 가면 안드로이드는 리딩 탭 첫 화면으로 간다(10-27 정함). 내려받기는 화면을 떠나도 이어진다.
   // iOS 는 막지 않고 아래 화면으로 내려간다 — 막으면 밀어서 나가기가 움직이다 취소된 뒤 다시 이동해 부자연스럽다(SOMA-966).
   useWaitExit(phase.kind === 'preparing' && Platform.OS !== 'ios', '/practice?mode=reading');
-  // 안드로이드 뒤로 가기도 확인 없이 같은 「저장하고 나가기」로 간다. 나가는 중(exiting)에는 풀어 준다. iOS 는 위 removed 가 저장한다.
+  // 안드로이드 뒤로 가기도 확인 없이 같은 「저장하고 나가기」로 간다. 나가는 중(exiting)에는 풀어 준다. iOS 는 진행 저장 큐 정리가 저장한다.
   usePreventRemove(Platform.OS !== 'ios' && phase.kind === 'running' && !exiting && run?.status !== 'done', () => leaveReading());
 
   // 완료 화면이 뜨면 잠깐(DONE_LOCK_MS) 버튼을 막는다.

@@ -2051,13 +2051,18 @@ test('이어하기 회차는 [시작] 전에 나가도 지우지 않는다', asy
 });
 
 test('[시작] 전에 버튼이 아닌 길(뒤로 가기)로 내려가도 회차를 지운다, 시작한 뒤에는 지우지 않는다', async () => {
+  // removed 는 화면이 unmount 된 뒤에 온다(SDK 58).
   const server = await startPlay({}, undefined, { begin: false });
   await screen.findByText('시작');
+  await screen.unmount();
   await act(async () => mockRemoveListeners.forEach((fn) => fn()));
   expect(server.deleteSession).toHaveBeenCalledWith('r1');
+  expect(server.saveProgress).not.toHaveBeenCalled();
 
+  mockRemoveListeners.length = 0;
   const started = await startPlay();
   await screen.findByText('듣는 중');
+  await screen.unmount();
   await act(async () => mockRemoveListeners.forEach((fn) => fn()));
   expect(started.deleteSession).not.toHaveBeenCalled();
 });
@@ -2542,10 +2547,41 @@ test('iOS 는 리딩 중 밀어서 나가기를 막지 않고, 내려갈 때 읽
   expect(preventRemove).toHaveBeenLastCalledWith(false, expect.any(Function));
   server.saveProgress.mockClear();
 
-  await act(async () => mockRemoveListeners.at(-1)!());
+  // SDK 58 의 removed 는 화면이 unmount 되고 effect 정리가 끝난 뒤에 온다 — 그 순서대로 내린다.
+  await screen.unmount();
+  await act(async () => mockRemoveListeners.forEach((fn) => fn()));
 
-  await waitFor(() => expect(server.saveProgress).toHaveBeenCalled());
+  await waitFor(() => expect(server.saveProgress).toHaveBeenCalledWith('r1', expect.objectContaining({ current_line_id: 'l2', complete: false })));
+  expect(server.saveProgress).toHaveBeenCalledTimes(1);
+  expect(server.deleteSession).not.toHaveBeenCalled();
   expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+});
+
+test('iOS 에서 끝까지 읽은 뒤 화면이 내려가도 진행을 다시 저장하지 않는다', async () => {
+  const server = await startPlay({ start_line_id: 'l5', end_line_id: 'l5' });
+  await screen.findByText('듣는 중');
+  await speechEnds();
+  expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
+  await waitFor(() => expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ complete: true })));
+  const saves = server.saveProgress.mock.calls.length;
+
+  await screen.unmount();
+  await act(async () => mockRemoveListeners.forEach((fn) => fn()));
+  expect(server.saveProgress).toHaveBeenCalledTimes(saves);
+});
+
+test('iOS 에서 「나가기」로 떠난 뒤 화면이 내려가도 진행을 두 번 저장하지 않는다', async () => {
+  const server = await startPlay();
+  await screen.findByText('듣는 중');
+  server.saveProgress.mockClear();
+
+  await fireEvent.press(screen.getByText('나가기'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/reading/detail'));
+  await screen.unmount();
+  await act(async () => mockRemoveListeners.forEach((fn) => fn()));
+
+  await waitFor(() => expect(server.saveProgress).toHaveBeenCalledWith('r1', expect.objectContaining({ current_line_id: 'l2', complete: false })));
+  expect(server.saveProgress).toHaveBeenCalledTimes(1);
 });
 
 test('안드로이드 뒤로 가기(usePreventRemove)도 확인 없이 저장하고 나간다', async () => {
