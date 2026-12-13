@@ -180,7 +180,7 @@ test('기기 엔진이 준비 전이면 합성은 준비되지 않았다는 오�
   assert.equal(await engine.synthesize('   ', 's1'), null);
 });
 
-test('미리 듣기는 앱 말의 예문을 그 프리셋으로 읽는다', async () => {
+test('미리 듣기는 앱 말의 예문을 그 자리의 기기 스타일로 읽는다', async () => {
   await ready();
   const ko = engine.preview('F3');
   await new Promise((resolve) => setImmediate(resolve));
@@ -194,8 +194,8 @@ test('미리 듣기는 앱 말의 예문을 그 프리셋으로 읽는다', asyn
   await en;
 
   assert.deepEqual(s.calls.map((c) => [c.text, c.locale, c.voice]), [
-    ['안녕하세요, 이 목소리로 읽어 드릴게요.', 'ko', 'F3'],
-    ['Hello, I will read the lines in this voice.', 'en', 'M2'],
+    ['안녕하세요, 이 목소리로 읽어 드릴게요.', 'ko', 'F5'],
+    ['Hello, I will read the lines in this voice.', 'en', 'M1'],
   ]);
 });
 

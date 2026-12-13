@@ -284,3 +284,28 @@ test('api.getPracticeGroup: 목록에 없는 묶음은 practice_not_found 404', 
     message: '연습 기록을 불러오지 못했어요',
   });
 });
+
+test('api.getCloudVoiceStatus: 스위치를 끈 앱은 cloud_voice=off 를 보내고, 답의 voices 를 목소리 목록으로 기억한다(SOMA-1265)', async t => {
+  const { voiceSetFor, _resetVoiceSet } = await import('../lib/reading/voice-set.ts');
+  t.after(() => {
+    delete globalThis.require;
+    _resetVoiceSet();
+  });
+  globalThis.require = () => ({ default: { getItem: async key => (key === 'acttub.cloudVoice' ? 'off' : null) } });
+  const slots = g => [1, 2, 3, 4, 5].map(n => ({ preset: `${g}${n}`, name: { ko: `서버 ${g}${n}`, en: `${g}${n}` }, sample_url: `/s/${g}${n}.mp3`, device_style: `${g}${n}` }));
+  const voices = { engine: 'device', female: slots('F'), male: slots('M') };
+  const calls = httpResponses(t, [
+    { body: { available: true, free_until: '2026-12-31T15:00:00Z', consent: 'granted', daily_limit: 30, daily_used: 2, voices } },
+    { body: { available: true, free_until: '2026-12-31T15:00:00Z', consent: 'granted', daily_limit: 30, daily_used: 2 } },
+  ]);
+
+  const status = await api.getCloudVoiceStatus({ scriptId: 'script-1' });
+  assert.deepEqual(status.voices, voices);
+  const url = new URL(calls[0].url);
+  assert.equal(url.pathname + url.search, '/v2/reading/voice/status?script_id=script-1&cloud_voice=off');
+  assert.equal(voiceSetFor('device').male[0].name.ko, '서버 M1');
+  assert.equal(voiceSetFor('cloud').male[0].name.ko, '10대', '다른 엔진은 앱에 넣어 둔 목록');
+
+  await api.getCloudVoiceStatus();
+  assert.equal(voiceSetFor('device').male[0].name.ko, '서버 M1');
+});

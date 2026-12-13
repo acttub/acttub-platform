@@ -12,6 +12,8 @@ export type CloudVoiceStatus = {
   reason?: 'free_period' | 'pro' | 'first_reading' | 'replay' | null;
   /** 설정·한도는 괜찮은데 Pro 가 아니고 첫 리딩도 아니라서 못 쓰는 상태 — 「Pro는 계속 이 목소리로」 안내를 띄울 때다. */
   pro_only?: boolean;
+  /** 들을 엔진의 목소리 목록(SOMA-1265). 옛 서버 응답에는 없다. */
+  voices?: unknown;
 };
 
 export type CloudVoicePreset = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'F1' | 'F2' | 'F3' | 'F4' | 'F5';

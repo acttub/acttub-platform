@@ -59,11 +59,14 @@ registerHooks({ resolve(specifier, context, next) {
   return next(specifier, context);
 } });
 const engine = await import('../lib/reading/tts/engine.ts');
+const voiceSet = await import('../lib/reading/voice-set.ts');
+const { speechScriptFileName } = await import('../lib/reading/tts/speech-file.ts');
 const playbackRate = await import('../lib/reading/tts/playback-rate.ts');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 beforeEach(async () => {
   engine._reset();
+  voiceSet._resetVoiceSet();
   state.files.clear(); state.players.length=0; state.calls.length=0; state.active=0; state.peak=0; state.gate=null;
   state.failPresets=new Set();
   state.downloads=0; state.downloadGate=null; state.downloadError=null; state.loadFails=false; state.present=false; state.network='wifi';
@@ -77,20 +80,43 @@ test('같은 대사도 목소리·속도별로 합성하며 동일 설정의 저
   const man = await engine.synthesize('가지 마', 'script', 'M1');
   const slow = await engine.synthesize('가지 마', 'script', 'F2', { speed: 0.7 });
   assert.notEqual(first, man); assert.notEqual(first, slow);
-  assert.deepEqual(state.calls.map(c => [c.voice, c.speed]), [['F2',1],['M1',1],['F2',0.7]]);
+  assert.deepEqual(state.calls.map(c => [c.voice, c.speed]), [['F2',1],['M4',1],['F2',0.7]]);
 });
 
 test('요청한 목소리를 못 받아 기본 목소리로 읽은 것은 그 목소리의 저장본으로 남기지 않는다', async () => {
-  state.failPresets.add('F3');
+  state.failPresets.add('F5');
   const fallback = await engine.synthesize('가지 마', 'script', 'F3');
   assert.equal(state.calls.at(-1).voice, 'M1');
   state.failPresets.clear();
   const real = await engine.synthesize('가지 마', 'script', 'F3');
   assert.notEqual(real, fallback);
-  assert.equal(state.calls.at(-1).voice, 'F3');
-  // 기본 목소리 저장본은 기본 목소리 요청이 그대로 다시 쓴다.
-  assert.equal(await engine.synthesize('가지 마', 'script', 'M1'), fallback);
+  assert.equal(state.calls.at(-1).voice, 'F5');
+  assert.equal(await engine.synthesize('가지 마', 'script', 'M2'), fallback);
   assert.equal(state.calls.length, 2);
+});
+
+test('자리는 그 자리의 기기 스타일로 읽고, 저장본 열쇠도 스타일 이름이라 옛 「M1」 저장본을 자리 M1에 다시 쓰지 않는다(SOMA-1265)', async () => {
+  const old = `file:///cache/${speechScriptFileName('script', engine.keyFor('가지 마', 'M1'))}`;
+  state.files.set(old, new Uint8Array(1));
+
+  const m1 = await engine.synthesize('가지 마', 'script', 'M1');
+  assert.notEqual(m1, old);
+  assert.equal(m1, `file:///cache/${speechScriptFileName('script', engine.keyFor('가지 마', 'M4'))}`);
+  assert.deepEqual(state.calls.map(c => c.voice), ['M4']);
+  assert.equal(await engine.synthesize('가지 마', 'script', 'M2'), old);
+  assert.equal(state.calls.length, 1);
+});
+
+test('서버가 준 목소리 목록이 있으면 그 자리의 기기 스타일로 읽는다', async () => {
+  const slots = (g) => [1, 2, 3, 4, 5].map(n => ({ preset: `${g}${n}`, name: { ko: '이름' }, sample_url: '/s.mp3', device_style: `${g}${n}` }));
+  const female = slots('F');
+  const male = slots('M');
+  male[0] = { ...male[0], device_style: 'M3' };
+  voiceSet.rememberVoiceSet({ engine: 'cloud', female, male });
+
+  await engine.synthesize('가지 마', 'script', 'M1');
+  await engine.synthesize('가지 마', 'script', 'F3');
+  assert.deepEqual(state.calls.map(c => c.voice), ['M3', 'F3']);
 });
 
 test('미리 생성 중의 즉시 요청도 모델을 동시에 실행하지 않는다', async () => {
