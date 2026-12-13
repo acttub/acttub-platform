@@ -108,3 +108,4 @@
 | OpenAPI(`apps/api/spec/openapi.json`)를 바꾸면 웹 타입을 `pnpm --filter web generate:v2-schema`로 다시 만들어 함께 커밋한다 | CI `web` 잡 「웹 API 타입」 |
 | 새 기능 스펙은 [specs/README](docs/specs/README.md) 기능 표에 넣고, 지운 스펙은 표에서도 지운다 | `SpecStructureTest`(CI `api` 잡) |
 | 뒤로 가기를 막는 화면(`usePreventRemove`·`useWaitExit`)은 막는 동안 iOS 밀어서 나가기를 끄거나(`gestureEnabled`) 막는 조건에서 iOS를 뺀다 | `apps/mobile/tests/ios-swipe-back.test.mjs`(CI `mobile` 잡) |
+| 스크린리더에서 숨기는 요소는 `accessibilityElementsHidden`과 안드로이드 짝 `importantForAccessibility`를 같은 태그에 붙인다 | `apps/mobile/tests/screen-reader-hidden.test.mjs`(CI `mobile` 잡) |
