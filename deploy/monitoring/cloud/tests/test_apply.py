@@ -272,6 +272,31 @@ class ApplyTest(unittest.TestCase):
             self.run_cli("apply")
         self.assertEqual(self.server.state["writes"], [])
 
+    def check(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            status = apply.main(["check", "--config", str(self.cfg)])
+        return status, json.loads(out.getvalue())
+
+    def test_check_exits_2_for_any_difference_including_contacts_and_0_only_when_nothing_differs(self):
+        status, changes = self.check()
+        self.assertEqual((status, len(changes["rules_added"])), (2, 54))
+        self.assertEqual(self.server.state["writes"], [])
+        self.run_cli("apply")
+        self.assertIn("No changes.", self.run_cli("diff"))
+        status, changes = self.check()
+        self.assertEqual((status, changes["contact_unwired"]), (2, ["acttub-monitoring-slack", "acttub-monitoring-slack-dev"]))
+        for contact in self.server.state["contacts"][:2]:
+            contact["settings"] = {"title": apply.TEMPLATE_CALLS[0], "text": apply.TEMPLATE_CALLS[1]}
+        self.assertEqual(self.check()[0], 0)
+        self.server.state["contacts"] = self.server.state["contacts"][1:]
+        status, changes = self.check()
+        self.assertEqual((status, changes["contacts_missing"]), (2, ["acttub-monitoring-slack"]))
+        writes = len(self.server.state["writes"])
+        self.server.state["dashboards"]["acttub-service"]["dashboard"]["title"] = "edited in UI"
+        self.assertEqual(self.check(), (2, dict(changes, dashboards=["acttub-service"])))
+        self.assertEqual(len(self.server.state["writes"]), writes)
+
     def test_dropped_environment_check_is_reported_not_deleted(self):
         self.run_cli("apply")
         self.cfg.write_text(json.dumps(dict(json.loads(self.cfg.read_text()), health_origins={"dev": "https://dev.example.test"})))
