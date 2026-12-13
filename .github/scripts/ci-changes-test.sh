@@ -58,7 +58,7 @@ check() {
   fi
 }
 
-ALL="api monitoring restore web mobile smoke"
+ALL="api monitoring restore web mobile smoke ops"
 
 # dev 로 가는 PR 만 거른다.
 check "$ALL" schedule "" docs/a.md
@@ -75,13 +75,16 @@ check "api smoke" pull_request dev apps/api/src/main/java/A.java
 check "api smoke" pull_request dev apps/api/modules/account/src/main/java/A.java
 check "smoke web" pull_request dev apps/web/src/a.ts
 check "mobile" pull_request dev apps/mobile/lib/a.ts
+check "ops" pull_request dev apps/ops/src/lib/a.ts
 check "api smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.kts
+check "mobile smoke web" pull_request dev apps/pron/app.py
 
 # 어느 잡도 읽지 않는 문서·루트 에이전트 지침만 바꾸면 아무것도 돌지 않는다.
 check "" pull_request dev docs/a.md
 check "" pull_request dev CLAUDE.md
 # 앱 안의 에이전트 지침은 건너뛰지 않는다.
 check "smoke web" pull_request dev apps/web/CLAUDE.md
+check "ops" pull_request dev apps/ops/CLAUDE.md
 # 바뀐 파일이 없는 커밋도 아무것도 돌지 않는다.
 check "" pull_request dev
 
@@ -94,12 +97,11 @@ check "smoke" pull_request dev deploy/guard.sh
 check "api restore smoke" pull_request dev apps/api/src/main/resources/db/migration/V99__x.sql
 check "api restore smoke" pull_request dev apps/api/src/test/resources/schema-fingerprint.sql
 
-# 어느 목록에도 없는 경로(루트 설정·lockfile·공유 패키지·새 최상위 폴더·다른 워크플로)는 web·mobile·smoke 를 켠다.
-check "mobile smoke web" pull_request dev pnpm-lock.yaml
-check "mobile smoke web" pull_request dev package.json
-check "mobile smoke web" pull_request dev packages/x/package.json
-check "mobile smoke web" pull_request dev infra/x
-check "mobile smoke web" pull_request dev .github/workflows/deploy.yml
+check "mobile ops smoke web" pull_request dev pnpm-lock.yaml
+check "mobile ops smoke web" pull_request dev package.json
+check "mobile ops smoke web" pull_request dev packages/x/package.json
+check "mobile ops smoke web" pull_request dev infra/x
+check "mobile ops smoke web" pull_request dev .github/workflows/deploy.yml
 
 # api 테스트가 읽는 다른 앱의 파일(ReadingExampleEnglishDraftTest).
 check "api mobile" pull_request dev apps/mobile/lib/reading/sample.ts

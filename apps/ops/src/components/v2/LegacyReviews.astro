@@ -1,0 +1,55 @@
+---
+/** 1.0 이전 앱 한줄평. 웹 설문이 아닌 수집본 review.app에서만 읽는다. */
+import { deriveAppReviews } from '../../lib/legacy-reviews'
+import type { Snapshot } from '../../lib/ops-data'
+interface Props { snapshot: Snapshot; snapshotStale?: string | null }
+const { snapshot, snapshotStale = null } = Astro.props
+const view = deriveAppReviews(snapshot)
+const date = (value: string) => new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+}).format(new Date(value))
+const screens: Record<string, string> = { coach: '코치 화면', report: '결과 화면' }
+---
+<section class="overview-card legacy-reviews" id="app-reviews" aria-labelledby="app-reviews-title">
+  <details open class="legacy-disclosure">
+    <summary class="legacy-summary">
+      <h2 id="app-reviews-title">앱 리뷰</h2>
+      {view.ok && <span class="legacy-preview-count">최신 {view.items.length}건</span>}
+      <span class="legacy-toggle"><span class="legacy-collapse">접기</span><span class="legacy-expand">펼치기</span></span>
+    </summary>
+    <p class="legacy-hint">출처: 앱 한줄평 · iOS/Android 앱에서 제출한 응답입니다. 웹 설문과 스토어 리뷰는 포함하지 않습니다.</p>
+    {snapshotStale && <p class="legacy-error">최신 수집본을 읽지 못해 저장된 수집본을 표시합니다.</p>}
+    {!view.ok ? <p role="alert" class="legacy-error">{view.error} 응답 0건이라는 뜻은 아닙니다.</p> : <>
+      <p class="legacy-count">전체 제출 {view.sourceTotal}건(테스트 포함) · 최근 기록 중 테스트 {view.excludedTests}건 제외 · 최신 2건만 표시</p>
+      <p class="legacy-imported">수집 시각 {view.collectedAt ? date(view.collectedAt) : '알 수 없음'} · 수집본 기준 · 연락처 제외</p>
+      {view.items.length === 0 ? <p class="empty-copy">현재 수집본에 표시할 앱 한줄평이 없습니다.</p> :
+        <div class="legacy-list">{view.items.map(item => <article class="legacy-item">
+          <header><strong>{item.platform === 'ios' ? 'iOS' : 'Android'}</strong><span>앱 {item.app_version}</span><time datetime={item.at}>{date(item.at)}</time></header>
+          <p class="legacy-meta">{screens[item.screen] ?? item.screen}</p>
+          {item.text.trim() ? <p class="legacy-body">{item.text}</p> : <p class="legacy-meta">본문 없이 제출된 응답입니다.</p>}
+        </article>)}</div>}
+    </>}
+  </details>
+</section>
+<style>
+  .legacy-reviews { scroll-margin-top: 80px; }
+  .legacy-summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
+  .legacy-summary::-webkit-details-marker { display: none; }
+  .legacy-summary h2 { margin: 0; font-size: 17px; }
+  .legacy-summary:focus-visible { outline: 2px solid #86a8ff; outline-offset: 6px; border-radius: 4px; }
+  .legacy-preview-count { color: var(--muted); font-size: 12px; }
+  .legacy-toggle { margin-left: auto; color: #86a8ff; font-size: 12px; }
+  .legacy-disclosure[open] .legacy-expand, .legacy-disclosure:not([open]) .legacy-collapse { display: none; }
+  .legacy-hint,.legacy-count,.legacy-imported,.legacy-meta { color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .legacy-hint { margin: 12px 0 0; }
+  .legacy-count { margin: 14px 0 2px; }
+  .legacy-imported { margin: 0 0 14px; }
+  .legacy-error { color: #fda4af; line-height: 1.7; }
+  .legacy-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .legacy-item { border: 1px solid #30343c; border-radius: 10px; padding: 18px; min-width: 0; }
+  .legacy-item header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .legacy-item header span,.legacy-item time { color: var(--muted); font-size: 12px; }
+  .legacy-item time { margin-left: auto; }
+  .legacy-body { margin: 12px 0 0; font-size: 14px; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 760px) { .legacy-list { grid-template-columns: 1fr; } }
+</style>

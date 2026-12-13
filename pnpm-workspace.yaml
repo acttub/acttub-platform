@@ -15,6 +15,10 @@ allowBuilds:
   '@sentry/cli': true
   # posthog-js(웹 제품 계측)가 끌고 온다. 설치 스크립트는 후원 안내 문구를 찍을 뿐이다.
   core-js: false
+  # google-play-scraper(ops 리뷰 카드)가 끌고 온다. 설치 스크립트는 러시아 시간대에서 안내 문구를 찍을 뿐이다.
+  es5-ext: false
+  # astro·vite(ops)가 끌고 온다. 설치 스크립트는 플랫폼 바이너리를 확인할 뿐이고, 바이너리는 선택 의존성으로 이미 깔린다.
+  esbuild: false
   # onnxruntime-web(상대역 리딩)이 끌고 온다. 설치 스크립트는 코드 생성용이라 우리 쪽에서 쓸 일이 없다.
   protobufjs: false
   sharp: true
