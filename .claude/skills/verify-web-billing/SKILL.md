@@ -34,8 +34,8 @@ Java 11 이상이 있어야 한다. 처음 돌 때 tla2tools 1.7.4 를 `~/.cache
 1 은 다름, 2 는 모델 오류다. TLC 출력은 `OUT`(기본은 새 임시 폴더)의 `<시나리오>-<성질>.out` 에 남는다. 시나리오가 무엇을
 겹치는지는 `scenarios/<시나리오>.cfg` 첫 줄에 있다.
 
-run.sh 는 먼저 덮는 코드가 동기화 커밋 뒤에 바뀌었는지 알린다. 알림이 뜨면 「코드가 바뀌었을 때」부터 한다. 알림 없이 끝 코드
-0 이면, 변경이 시나리오의 범위 안에서 성질을 새로 깨지 않았다.
+run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른지 알린다. 알림이 뜨면 「코드가 바뀌었을 때」부터 한다. 알림 없이 끝
+코드 0 이면, 변경이 시나리오의 범위 안에서 성질을 새로 깨지 않았다.
 
 ## 결과 읽기
 
@@ -70,8 +70,8 @@ run.sh 는 먼저 덮는 코드가 동기화 커밋 뒤에 바뀌었는지 알�
    으로 결정하는 코드는 모델도 읽어 둔 값으로 결정한다. 새 저장소 호출과 새 토스 호출은 새 걸음이다.
 3. 돌리고, 달라진 결과를 「결과 읽기」대로 가른다. 기록은 가른 뒤에만 고친다. violated 줄의 메모에는 Jira 키와 경로 줄거리를
    쓴다.
-4. 모델이 그 커밋의 코드를 그린다고 확인한 뒤에만 아래 `sync:` 를 그 커밋으로 올리고, 덮는 파일 목록에 새 파일을 더하거나
-   지운 파일을 뺀다.
+4. 모델이 지금 코드를 그린다고 확인하고 덮는 파일을 커밋한 뒤에만 `.claude/skills/verify-web-billing/run.sh --sync` 로 아래
+   블록을 HEAD 의 내용으로 다시 쓴다. 새 파일을 덮거나 지운 파일을 뺄 때는 블록의 경로 줄을 먼저 고치고 돌린다.
 
 여러 커밋이 쌓여 모델이 크게 뒤처졌으면 pstack `/maintain-formal-verification-skill` 로 맞춘다.
 
@@ -117,22 +117,24 @@ run.sh 는 먼저 덮는 코드가 동기화 커밋 뒤에 바뀌었는지 알�
 | `adapter/toss/TossBillingGateway.java` | approve 의 결과 분류(승인·거절·결과 모름) |
 | `domain/BillingRules.java` | RETRY_DELAY, MAX_RETRIES, MAX_UNKNOWN_CHECKS, CHECKOUT_TTL, firstOrderId, renewalOrderId, pro |
 
-`sync:` 는 모델이 아래 파일들을 그린다고 마지막으로 확인한 커밋이다. run.sh 가 이 블록을 읽는다.
+`sync:` 는 모델이 아래 파일들을 그린다고 마지막으로 확인한 커밋이고, 줄마다 앞의 값은 그때 그 파일의 내용 해시(git blob 앞
+12자리)다. run.sh 는 커밋이 아니라 내용 해시를 견주므로 squash merge 로 `sync:` 커밋이 dev 에 없어도 알림이 맞다. 브랜치에서
+확인한 커밋은 그 PR 의 커밋 목록에서 본다.
 
 <!-- coverage:start -->
 ```
 sync: e59a10837
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/SubscriptionService.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/RenewalWorker.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/sched/BillingRenewalScheduler.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingRepository.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingStatusTransitions.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingSubscriptionJpaRepository.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingPaymentJpaRepository.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingCheckoutJpaRepository.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingAccountErasure.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/toss/TossBillingGateway.java
-apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/domain/BillingRules.java
-docs/specs/billing/subscription.md
+0f3998b37541 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/SubscriptionService.java
+25ba1dc4d041 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/RenewalWorker.java
+49c7adb3ff7d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/sched/BillingRenewalScheduler.java
+d0f0abf83672 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingRepository.java
+811a9f6cd30f apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingStatusTransitions.java
+93bcc1795ffa apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingSubscriptionJpaRepository.java
+528f4fff7316 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingPaymentJpaRepository.java
+f93ef46c1ac1 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingCheckoutJpaRepository.java
+11c50fd1037c apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingAccountErasure.java
+6a7bd28c24f0 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/toss/TossBillingGateway.java
+97539800acb1 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/domain/BillingRules.java
+19c89a86dc2b docs/specs/billing/subscription.md
 ```
 <!-- coverage:end -->

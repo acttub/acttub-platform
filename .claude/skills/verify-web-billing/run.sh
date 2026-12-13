@@ -3,6 +3,7 @@
 #
 #   .claude/skills/verify-web-billing/run.sh                 # 모든 시나리오
 #   .claude/skills/verify-web-billing/run.sh renewal_cancel  # 고른 시나리오만
+#   .claude/skills/verify-web-billing/run.sh --sync [커밋]    # SKILL.md 「덮는 코드」를 그 커밋(기본 HEAD)의 내용으로 맞춘다
 #
 # 끝 코드: 0 모든 결과가 expected.tsv 와 같다, 1 다른 결과가 있다, 2 도구·모델 오류(범위 초과 포함).
 # TLC 출력은 OUT(기본: 새 임시 폴더)의 <시나리오>-<성질>.out 에 남는다. 위반 경로는 그 파일에 있다.
@@ -17,6 +18,52 @@ CHECKS=(NoDoubleCharge LedgerMatchesToss PaidIsServedOrRefunded PaidProKept Peri
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
+# 덮는 코드가 모델을 확인한 때와 내용이 다른지 먼저 알린다. 목록은 SKILL.md 「덮는 코드」 블록의 "<내용 해시> <경로>" 줄이다.
+# 커밋 조상이 아니라 파일 내용(git blob 해시)을 견주므로 squash merge 뒤나 새 clone 에서도 같게 동작한다.
+coverage="$(sed -n '/<!-- coverage:start -->/,/<!-- coverage:end -->/p' "$HERE/SKILL.md" | grep -v '^<!--\|^```')"
+sync="$(printf '%s\n' "$coverage" | sed -n 's/^sync: //p')"
+hashes=(); files=()
+while read -r hash path; do
+  [[ -n "$hash" ]] || continue
+  if [[ -z "$path" ]]; then path="$hash"; hash=""; fi
+  hashes+=("$hash"); files+=("$path")
+done < <(printf '%s\n' "$coverage" | grep -v '^sync: ')
+[[ ${#files[@]} -gt 0 ]] || { echo "SKILL.md 의 덮는 코드 블록이 비었다" >&2; exit 2; }
+
+if [[ "${1:-}" == --sync ]]; then
+  # 모델이 지금 코드를 그린다고 확인한 뒤에만 부른다(SKILL.md 「코드가 바뀌었을 때」). 덮는 파일은 커밋돼 있어야 한다.
+  commit="$(git -C "$REPO" rev-parse --short=9 "${2:-HEAD}^{commit}")"
+  [[ -z "$(git -C "$REPO" status --porcelain -- "${files[@]}")" ]] \
+    || { echo "덮는 파일에 커밋하지 않은 변경이 있다. 커밋한 뒤 --sync 한다" >&2; exit 2; }
+  block="sync: $commit"
+  for f in "${files[@]}"; do
+    blob="$(git -C "$REPO" rev-parse "$commit:$f" 2>/dev/null | cut -c1-12)"; [[ -n "$blob" ]] || { echo "$commit 에 $f 가 없다" >&2; exit 2; }
+    [[ "$blob" == "$(git -C "$REPO" hash-object "$REPO/$f" | cut -c1-12)" ]] \
+      || { echo "$f 가 $commit 과 작업 트리에서 다르다" >&2; exit 2; }
+    block+=$'\n'"$blob $f"
+  done
+  tmp="$(mktemp)"
+  BLOCK="$block" awk '
+    /<!-- coverage:start -->/ { print; print "```"; print ENVIRON["BLOCK"]; print "```"; skip = 1; next }
+    /<!-- coverage:end -->/ { skip = 0 }
+    !skip { print }' "$HERE/SKILL.md" >"$tmp"
+  mv "$tmp" "$HERE/SKILL.md"
+  echo "SKILL.md 「덮는 코드」를 $commit 의 내용으로 맞췄다(파일 ${#files[@]}개)"
+  exit 0
+fi
+
+drift=()
+for i in "${!files[@]}"; do
+  f="${files[$i]}"
+  if [[ ! -f "$REPO/$f" ]]; then drift+=("없어짐  $f")
+  elif [[ "$(git -C "$REPO" hash-object "$REPO/$f" | cut -c1-12)" != "${hashes[$i]}" ]]; then drift+=("바뀜    $f"); fi
+done
+if [[ ${#drift[@]} -gt 0 ]]; then
+  echo "덮는 코드가 모델을 확인한 $sync 때와 다르다. 모델이 지금 코드를 그리는지 SKILL.md 「코드가 바뀌었을 때」대로 본다:"
+  printf '  %s\n' "${drift[@]}"
+  echo
+fi
+
 command -v java >/dev/null || { echo "java 가 없다(Java 11 이상 필요)" >&2; exit 2; }
 if [[ ! -f "$JAR" ]]; then
   mkdir -p "$(dirname "$JAR")"
@@ -27,24 +74,6 @@ fi
 if [[ "$(sha256 "$JAR")" != "$TLA_SHA256" ]]; then
   echo "$JAR 의 SHA-256 이 tla2tools $TLA_VERSION 과 다르다" >&2
   exit 2
-fi
-
-# 덮는 코드가 마지막 동기화 커밋 뒤에 바뀌었는지 먼저 알린다. 목록과 커밋은 SKILL.md 「덮는 코드」에 있다.
-coverage="$(sed -n '/<!-- coverage:start -->/,/<!-- coverage:end -->/p' "$HERE/SKILL.md" | grep -v '^<!--\|^```')"
-sync="$(printf '%s\n' "$coverage" | sed -n 's/^sync: //p')"
-files=()
-while IFS= read -r line; do files+=("$line"); done < <(printf '%s\n' "$coverage" | grep -v '^sync: ' | grep -v '^$')
-if [[ -n "$sync" ]] && git -C "$REPO" cat-file -e "$sync^{commit}" 2>/dev/null; then
-  changed="$(git -C "$REPO" log --oneline "$sync..HEAD" -- "${files[@]}")"
-  dirty="$(git -C "$REPO" status --porcelain -- "${files[@]}")"
-  if [[ -n "$changed$dirty" ]]; then
-    echo "덮는 코드가 동기화 커밋 ${sync:0:9} 뒤에 바뀌었다. 모델이 지금 코드를 그리는지 SKILL.md 「코드가 바뀌었을 때」대로 본다:"
-    [[ -n "$changed" ]] && printf '%s\n' "$changed" | sed 's/^/  커밋 /'
-    [[ -n "$dirty" ]] && printf '%s\n' "$dirty" | sed 's/^/  작업 중 /'
-    echo
-  fi
-else
-  echo "SKILL.md 의 동기화 커밋($sync)을 이 저장소에서 찾지 못했다" >&2
 fi
 
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/web-billing-tlc.XXXXXX")}"
@@ -70,6 +99,7 @@ for sc in "${scenarios[@]}"; do
     log="$OUT/$sc-$check.out"
     (cd "$OUT" && java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -difftrace \
       -metadir "$OUT/meta/$sc-$check" -config "$cfg" WebBilling.tla) >"$log" 2>&1 || true
+    rm -rf "$OUT/meta/$sc-$check"  # TLC 의 상태 저장소(시나리오 하나에 수백 MB). 위반 경로는 $log 에 있다.
     if grep -q "Model checking completed. No error has been found." "$log"; then result=holds
     elif grep -q "Invariant TypeOK is violated" "$log"; then result=error
     elif grep -qE "Invariant $check is violated|Action property $check is violated|Temporal properties were violated" "$log"; then result=violated
