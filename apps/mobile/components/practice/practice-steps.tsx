@@ -1,6 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ImageRequireSource } from 'react-native';
 
 import { MASCOT } from '@/components/ui/mascot';
 import { palette } from '@/constants/palette';
@@ -9,7 +9,7 @@ import { translate as t } from '@/lib/i18n';
 
 export type PracticeStepKey = 'read' | 'shoot' | 'coach';
 
-const STEPS: { key: PracticeStepKey; title: string; sub: string; art: ImageSourcePropType }[] = [
+const STEPS: { key: PracticeStepKey; title: string; sub: string; art: ImageRequireSource }[] = [
   { key: 'read', title: 'practiceTab.stepRead', sub: 'practiceTab.stepReadSub', art: MASCOT.reading },
   { key: 'shoot', title: 'practiceTab.stepShoot', sub: 'practiceTab.stepShootSub', art: MASCOT.slate },
   { key: 'coach', title: 'practiceTab.stepCoach', sub: 'practiceTab.stepCoachSub', art: MASCOT.coach },
