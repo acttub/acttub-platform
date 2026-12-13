@@ -365,7 +365,7 @@ Hibernate native query는 위 문장을 `Tuple.class`로 실행하고 `row.get("
    테스트는 설정을 한 곳에 두어 컨텍스트 하나를 함께 쓴다(`@ChallengeStoreTest`, `@CoachStoreTest`).
 
 **매핑을 새로 만들 때**: 엔티티를 `<모듈>/<이름>/schema` 에 두고, `ActingApiApplication` 의 `@EntityScan` 목록과
-`PackageLayerTest` 의 층 목록에 더하고, `EntityMappingIT` 의 대기 목록에서 빼고 엔티티 수를 올린 뒤 옮긴다. 앱이 만드는 UUID
+`PackageLayerTest` 의 층 목록에 더하고, `EntityMappingIT` 의 대기 목록에서 뺀 뒤 옮긴다. 앱이 만드는 UUID
 PK 는 `AppGeneratedUuidEntity` 를 잇고 `allActiveAppGeneratedIdsUsePersistOnSave` 에 더한다. DB 가 매기는 identity PK 는
 `@GeneratedValue(strategy = IDENTITY)` 이고 HQL insert 가 id 를 빼고 낸다. `text[]` 칸은 `String[]` 에
 `@JdbcTypeCode(SqlTypes.ARRAY)`·`columnDefinition = "text[]"` 로 매핑하고 원소 순서를 지킨다(`AppPosterEntity`).

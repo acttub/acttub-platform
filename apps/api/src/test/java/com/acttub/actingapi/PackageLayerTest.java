@@ -263,7 +263,7 @@ class PackageLayerTest {
     /**
      * Schema Entity를 자기 Adapter 바깥에서 호출하지 않음을 못박는다.
      *
-     * <p>{@code schema/EntityMappingIT}가 개수를 세어 <b>이사 중 빠뜨림</b>을 잡는다면, 이쪽은
+     * <p>{@code ClasspathScanIT}가 <b>이사 중 빠뜨림</b>(스캔 밖으로 나간 엔티티)을 잡는다면, 이쪽은
      * 반대로 <b>영속 구현이 Adapter 밖으로 새는 것</b>을 잡는다. Schema Entity와 Spring Data
      * repository는 자기 feature의 Adapter 내부에서만 사용한다 (ADR-024).
      */
