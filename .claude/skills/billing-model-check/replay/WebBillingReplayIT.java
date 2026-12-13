@@ -34,7 +34,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * verify-web-billing 의 TLC 위반 경로를 실제 서비스·실제 PostgreSQL 로 걷는 재현 테스트. 저장소의 테스트가 아니다 — 쓸 때
+ * billing-model-check 의 TLC 위반 경로를 실제 서비스·실제 PostgreSQL 로 걷는 재현 테스트. 저장소의 테스트가 아니다 — 쓸 때
  * {@code apps/api/src/test/java/com/acttub/actingapi/billing/billing/} 에 복사해 돌리고, 커밋하지 않는다(SKILL.md 「진짜 결함인지
  * 가리기」).
  *

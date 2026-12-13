@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 웹 토스 결제 모델(WebBilling.tla)을 시나리오마다, 성질마다 TLC 로 검사하고 expected.tsv 와 견준다.
 #
-#   .claude/skills/verify-web-billing/run.sh                 # 모든 시나리오
-#   .claude/skills/verify-web-billing/run.sh renewal_cancel  # 고른 시나리오만
-#   .claude/skills/verify-web-billing/run.sh --sync [커밋]    # SKILL.md 「덮는 코드」를 그 커밋(기본 HEAD)의 내용으로 맞춘다
+#   .claude/skills/billing-model-check/run.sh                 # 모든 시나리오
+#   .claude/skills/billing-model-check/run.sh renewal_cancel  # 고른 시나리오만
+#   .claude/skills/billing-model-check/run.sh --sync [커밋]    # SKILL.md 「덮는 코드」를 그 커밋(기본 HEAD)의 내용으로 맞춘다
 #
 # 끝 코드: 0 모든 결과가 expected.tsv 와 같다, 1 다른 결과가 있다, 2 도구·모델 오류(범위 초과 포함).
 # TLC 출력은 OUT(기본: 새 임시 폴더)의 <시나리오>-<성질>.out 에 남는다. 위반 경로는 그 파일에 있다.

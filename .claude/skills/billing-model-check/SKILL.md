@@ -1,5 +1,5 @@
 ---
-name: verify-web-billing
+name: billing-model-check
 description: 웹 토스 결제·구독 코드(apps/api billing 모듈의 SubscriptionService·RenewalWorker·구독 상태 전이 SQL·토스 게이트웨이)나 docs/specs/billing/subscription.md 를 바꾸거나 리뷰할 때 쓴다. 겹친 요청·서버 멈춤에서 두 번 결제, 장부와 토스의 불일치, 결제된 기간의 손실이 생기는지 TLA+ 모델로 모든 순서를 검사한다.
 ---
 
@@ -25,8 +25,8 @@ description: 웹 토스 결제·구독 코드(apps/api billing 모듈의 Subscri
 아래 「덮는 코드」를 바꾸는 변경이면 커밋 전에 돌린다.
 
 ```bash
-.claude/skills/verify-web-billing/run.sh                  # 시나리오 일곱 개, 맥북 M 칩에서 2~5분
-.claude/skills/verify-web-billing/run.sh renewal_cancel   # 고른 시나리오만
+.claude/skills/billing-model-check/run.sh                  # 시나리오 일곱 개, 맥북 M 칩에서 2~5분
+.claude/skills/billing-model-check/run.sh renewal_cancel   # 고른 시나리오만
 ```
 
 Java 11 이상이 있어야 한다. 처음 돌 때 tla2tools 1.7.4 를 `~/.cache/tla/` 에 받고 SHA-256 을 맞춘다(`TLA2TOOLS_JAR` 로
@@ -70,7 +70,7 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
    으로 결정하는 코드는 모델도 읽어 둔 값으로 결정한다. 새 저장소 호출과 새 토스 호출은 새 걸음이다.
 3. 돌리고, 달라진 결과를 「결과 읽기」대로 가른다. 기록은 가른 뒤에만 고친다. violated 줄의 메모에는 Jira 키와 경로 줄거리를
    쓴다.
-4. 모델이 지금 코드를 그린다고 확인하고 덮는 파일을 커밋한 뒤에만 `.claude/skills/verify-web-billing/run.sh --sync` 로 아래
+4. 모델이 지금 코드를 그린다고 확인하고 덮는 파일을 커밋한 뒤에만 `.claude/skills/billing-model-check/run.sh --sync` 로 아래
    블록을 HEAD 의 내용으로 다시 쓴다. 새 파일을 덮거나 지운 파일을 뺄 때는 블록의 경로 줄을 먼저 고치고 돌린다.
 
 여러 커밋이 쌓여 모델이 크게 뒤처졌으면 pstack `/maintain-formal-verification-skill` 로 맞춘다.
