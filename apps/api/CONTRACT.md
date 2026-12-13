@@ -1539,7 +1539,9 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   새 오류 코드는 `ErrorContractInventoryTest` 표에 있다.
 - 웹 연 구독(SOMA-1068): V92 가 `billing_subscriptions.plan`·`billing_checkouts.plan`(text, 기본 `monthly`, NOT NULL, CHECK 없음)을 더한다 —
   더하기만 하는 변경이라 옛 서버와 함께 돌아도 옛 서버가 쓴 줄은 monthly 다. 값은 `BillingRules.Plan` 이 지키고 모르는 값은 monthly 로 읽는다.
-  첫 결제 직전 `choosePlan` 이 expired 토스 줄에만 plan·amount 를 적는 조건부 UPDATE 다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
+  첫 결제를 여는 `openFirstPayment` 가 구독 줄을 `FOR UPDATE` 로 잡고, expired 토스 줄이고 결과 모르는 결제가 없을 때만 plan·amount 를
+  적고 첫 결제를 넣는다(SOMA-1281, 같은 사람의 첫 결제를 줄 세운다). 승인된 첫 결제의 done 과 active 전환은 `finishFirstPayment` 한
+  트랜잭션이다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
   의 `plan` 은 더하기만 하는 필드이고(`@Hidden`, OpenAPI 변화 없음), 새 오류 `422 invalid_plan`·`422 plan_unavailable` 은 `WebYearlyPlanTest` 가 지킨다.
   서버 스위치 `BILLING_WEB_YEARLY_ENABLED`(기본 false).
 - 보상형 광고 1회 더(SOMA-1067): 행동은 [app.ads 「보상형 광고」](../../docs/specs/app/ads.md#보상형-광고-soma-1067)가 정본이다. 스위치

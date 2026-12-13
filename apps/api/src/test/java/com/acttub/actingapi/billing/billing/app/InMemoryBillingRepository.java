@@ -126,21 +126,34 @@ class InMemoryBillingRepository implements BillingRepository {
     }
 
     @Override
-    public void choosePlan(UUID id, BillingRules.Plan plan, Instant now) {
-        Subscription s = subscriptions.get(id);
+    public FirstPaymentOpening openFirstPayment(Payment payment, BillingRules.Plan plan, Instant now) {
+        Subscription s = subscriptions.get(payment.subscriptionId());
         if (!s.toss() || s.status() != Status.EXPIRED) {
-            return;
+            return FirstPaymentOpening.SUBSCRIBED;
         }
-        put(new Subscription(id, s.userId(), s.status(), s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
+        if (hasUnresolvedPayment(payment.userId())) {
+            return FirstPaymentOpening.PENDING;
+        }
+        put(new Subscription(s.id(), s.userId(), s.status(), s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
                 s.cardNumber(), plan.amount(), s.periodStart(), s.periodEnd(), s.canceledAt(), s.retryCount(), s.nextRetryAt(),
                 s.provider(), plan));
+        insertPayment(payment);
+        return FirstPaymentOpening.OPENED;
     }
 
     @Override
-    public boolean activate(UUID id, Instant periodStart, Instant periodEnd, Instant now) {
-        Subscription s = subscriptions.get(id);
-        put(new Subscription(id, s.userId(), Status.ACTIVE, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
-                s.cardNumber(), s.amount(), periodStart, periodEnd, null, 0, null, s.provider(), s.plan()));
+    public boolean finishFirstPayment(Payment payment, String approvedAt, Instant now) {
+        Payment p = payments.get(payment.orderId());
+        if ("done".equals(p.status())) {
+            return true;
+        }
+        finishPayment(payment.orderId(), "done", approvedAt, null, now);
+        Subscription s = subscriptions.get(payment.subscriptionId());
+        if (inactiveUsers.contains(s.userId()) || s.status() != Status.EXPIRED) {
+            return false;
+        }
+        put(new Subscription(s.id(), s.userId(), Status.ACTIVE, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
+                s.cardNumber(), s.amount(), payment.periodStart(), payment.periodEnd(), null, 0, null, s.provider(), s.plan()));
         return true;
     }
 

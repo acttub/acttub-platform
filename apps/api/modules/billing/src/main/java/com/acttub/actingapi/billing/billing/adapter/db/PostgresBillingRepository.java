@@ -176,21 +176,38 @@ class PostgresBillingRepository implements BillingRepository {
         });
     }
 
+    /**
+     * 구독 줄을 {@code FOR UPDATE} 로 잡은 뒤 조건을 본다. 같은 사람의 다른 첫 결제는 이 트랜잭션이 끝날 때까지 기다리고, 그다음
+     * 문장들이 새 스냅숏으로 이 결제를 본다. 잠금 없이 조건부 INSERT 한 문장으로 쓰면 둘이 서로의 미확정 결제를 못 보고 함께 넣는다.
+     */
     @Override
-    public void choosePlan(UUID subscriptionId, BillingRules.Plan plan, Instant now) {
-        transaction.executeWithoutResult(tx -> subscriptions.choosePlan(subscriptionId, plan.db(), (int) plan.amount(), now));
+    public FirstPaymentOpening openFirstPayment(Payment payment, BillingRules.Plan plan, Instant now) {
+        return transaction.execute(tx -> {
+            BillingSubscriptionEntity row = subscriptions.lockById(payment.subscriptionId())
+                    .orElseThrow(() -> new EmptyResultDataAccessException(1));
+            if (!BillingRules.PROVIDER_TOSS.equals(row.getProvider())
+                    || BillingRules.Status.of(row.getStatus()) != BillingRules.Status.EXPIRED) {
+                return FirstPaymentOpening.SUBSCRIBED;
+            }
+            if (payments.countUnresolved(payment.userId()) > 0) {
+                return FirstPaymentOpening.PENDING;
+            }
+            subscriptions.choosePlan(payment.subscriptionId(), plan.db(), (int) plan.amount(), now);
+            payments.insert(payment.id(), payment.subscriptionId(), payment.userId(), payment.orderId(), payment.kind(),
+                    (int) payment.amount(), payment.status(), payment.periodStart(), payment.periodEnd(), payment.attempt());
+            return FirstPaymentOpening.OPENED;
+        });
     }
 
+    /** 첫 문장으로 탈퇴와 같은 users 행을 잡는다. 탈퇴가 먼저 끝났어도 승인된 결제는 done 으로 적는다. */
     @Override
-    public boolean activate(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now) {
+    public boolean finishFirstPayment(Payment payment, String approvedAt, Instant now) {
         return transaction.execute(tx -> {
-            UUID userId = subscriptions.userIdOf(subscriptionId)
-                    .orElseThrow(() -> new EmptyResultDataAccessException(1));
-            if (!lockActiveUser(userId)) {
-                return false;
+            boolean active = lockActiveUser(payment.userId());
+            if (payments.finish(payment.orderId(), "done", approvedAt, null, now) == 0) {
+                return true;
             }
-            transitions.activate(subscriptionId, periodStart, periodEnd, now);
-            return true;
+            return active && transitions.activate(payment.subscriptionId(), payment.periodStart(), payment.periodEnd(), now) == 1;
         });
     }
 

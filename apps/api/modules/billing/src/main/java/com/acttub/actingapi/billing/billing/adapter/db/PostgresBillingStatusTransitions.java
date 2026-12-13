@@ -28,11 +28,12 @@ class PostgresBillingStatusTransitions {
 
     // ── 구독 ──────────────────────────────────────────────
 
+    /** 첫 결제로 연다. 구독 전(expired)인 줄만 — 그 사이 다른 길로 열린 구독의 기간은 덮지 않는다. */
     int activate(UUID id, Instant start, Instant end, Instant now) {
         return modify(entityManager.createQuery("""
                         update BillingSubscriptionEntity s set s.status = 'active', s.currentPeriodStart = :start,
                             s.currentPeriodEnd = :end, s.canceledAt = null, s.retryCount = 0, s.nextRetryAt = null, s.updatedAt = :now
-                        where s.id = :id
+                        where s.id = :id and s.status = 'expired'
                         """)
                 .setParameter("start", start)
                 .setParameter("end", end)
