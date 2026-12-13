@@ -10,7 +10,7 @@
  * 일반 지표(개요·코칭)는 자문단을 그대로 포함한다. 이 화면은 따로 보는 자리일 뿐이다.
  */
 import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
-import { env } from '../../lib/env'
+import { acttubApiUrl, env } from '../../lib/env'
 import Admin from '../../layouts/Admin.astro'
 import { readSnapshot } from '../../lib/ops-data'
 import { advisorsJson } from '../../lib/private-data'
@@ -72,7 +72,7 @@ if (loggedIn) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 15_000)
     try {
-      const res = await fetch(`https://acttub.com/v2/admin/advisor-sessions?limit=${LIMIT}`, {
+      const res = await fetch(acttubApiUrl(`/v2/admin/advisor-sessions?limit=${LIMIT}`), {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,
       })
