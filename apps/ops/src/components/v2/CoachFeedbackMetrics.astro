@@ -1,0 +1,77 @@
+---
+import TrendChart from './TrendChart.astro'
+import { deriveFeatures, md, CHART_COLORS as C } from '../../lib/v2'
+import type { Snapshot } from '../../lib/ops-data'
+
+interface Props {
+  snapshot: Snapshot
+}
+
+const { snapshot } = Astro.props
+const features = deriveFeatures(snapshot, 30)
+const feedback = features?.feedback
+const v = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('ko-KR') : '—')
+const p = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? `${value}%` : '—')
+const labels = (rows: any[]) => rows.map((row) => md(row.date))
+const sumCollected = (...values: unknown[]) => {
+  const collected = values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  return collected.length !== values.length ? null : collected.reduce((sum, value) => sum + value, 0)
+}
+const rated = feedback ? sumCollected(feedback.ratings.helpful, feedback.ratings.not_helpful) : null
+const ratedD7 = feedback ? sumCollected(feedback.ratings.d7_helpful, feedback.ratings.d7_not_helpful) : null
+---
+{!feedback ? (
+  <section class="overview-card">
+    <p class="empty-copy">노트 평가·이탈 설문 지표는 운영 API(ops-core)에서 아직 수집되지 않았다.</p>
+  </section>
+) : (
+  <>
+    <section class="overview-kpis feature-kpis" aria-label="코칭 피드백 핵심 지표">
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>최근 7일 · 노트 평가</span></div>
+        <div class="kpi-value">{v(ratedD7)}</div>
+        <div class="kpi-sub">도움됨 {v(feedback.ratings.d7_helpful)} · 안 됨 {v(feedback.ratings.d7_not_helpful)}</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>누적 · 노트 도움됨</span></div>
+        <div class="kpi-value">{p(feedback.helpfulRate)}</div>
+        <div class="kpi-sub">평가 {v(rated)}건 기준</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>최근 7일 · 이탈 설문</span></div>
+        <div class="kpi-value">{v(feedback.survey.d7)}</div>
+        <div class="kpi-sub">누적 {v(feedback.survey.total)}건</div>
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>누적 · 설문 응답률</span></div>
+        <div class="kpi-value">{p(feedback.answeredRate)}</div>
+        <div class="kpi-sub">답함 {v(feedback.survey.answered)} · 건너뜀 {v(feedback.survey.dismissed)}</div>
+      </article>
+    </section>
+
+    <section class="overview-card" aria-labelledby="feedback-title">
+      <div class="card-head"><div><h2 id="feedback-title">노트 평가 · 이탈 설문 · 최근 30일</h2><p>팀 제외 · 막대 = 새 노트, 선 = 도움됨 · 안 됨 · 설문</p></div><a class="card-src" href="/ops/coaching">코칭 →</a></div>
+      <TrendChart
+        size="mid"
+        labels={labels(feedback.daily)}
+        series={[
+          { name: '새 노트', type: 'bar', color: C.gray, values: feedback.daily.map((row: any) => row.notes) },
+          { name: '도움됨', type: 'line', color: C.good, values: feedback.daily.map((row: any) => row.helpful) },
+          { name: '도움 안 됨', type: 'line', color: C.bad, values: feedback.daily.map((row: any) => row.not_helpful) },
+          { name: '이탈 설문', type: 'line', dashed: true, color: C.warn, values: feedback.daily.map((row: any) => row.surveys) },
+        ]}
+      />
+      <div class="ops-table-wrap">
+        <table>
+          <thead><tr><th>항목</th><th class="num">누적</th><th class="num">7일</th><th>내역</th></tr></thead>
+          <tbody>
+            <tr><td>코칭 노트</td><td class="num">{v(feedback.notes.total)}</td><td class="num">{v(feedback.notes.d7)}</td><td>새 형식 {v(feedback.notes.v2)} (할 것 {v(feedback.notes.action)} · 관찰 {v(feedback.notes.observation)} · 기록만 {v(feedback.notes.record_only)}) · 옛 형식 {v(feedback.notes.legacy)} · 대체 문구 {v(feedback.notes.fallback)}</td></tr>
+            <tr><td>노트 평가</td><td class="num">{v(rated)}</td><td class="num">{v(ratedD7)}</td><td>도움됨 {v(feedback.ratings.helpful)} · 안 됨 {v(feedback.ratings.not_helpful)} ({p(feedback.helpfulRate)}) · 한 줄 남김 {v(feedback.ratings.with_comment)} · 배우 {v(feedback.ratings.users)}명</td></tr>
+            <tr><td>이탈 설문</td><td class="num">{v(feedback.survey.total)}</td><td class="num">{v(feedback.survey.d7)}</td><td>답함 {v(feedback.survey.answered)} · 건너뜀 {v(feedback.survey.dismissed)} · 연락처 남김 {v(feedback.survey.with_contact)} · 코치 화면 {v(feedback.survey.coach)} · 노트 화면 {v(feedback.survey.report)} · X {v(feedback.survey.x)} · 나가기 {v(feedback.survey.leave)} · 뒤로 {v(feedback.survey.back)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted v2-note">설문 답변과 평가 한 줄은 <a href="#feedback">새 앱 설문·노트 평가 원문</a>에서 확인합니다. 연락처는 조회하지 않습니다.</p>
+    </section>
+  </>
+)}

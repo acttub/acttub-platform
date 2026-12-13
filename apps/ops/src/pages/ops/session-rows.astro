@@ -1,0 +1,332 @@
+---
+import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
+import { readSnapshot, teamActors } from '../../lib/ops-data'
+import { env } from '../../lib/env'
+import { advisorsJson } from '../../lib/private-data'
+import { loadActorNames } from '../../lib/actor-names'
+import { advisorActorNames, advisorNames, loadAdvisorSessions } from '../../lib/advisor-sessions'
+import { actorOptions, matchesSessionFilters, parseSessionFilters, type GroupContext } from '../../lib/session-filters'
+import { langfuseTraceUrl } from '../../lib/langfuse'
+import Admin from '../../layouts/Admin.astro'
+
+export const prerender = false
+
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const url = new URL(Astro.request.url)
+const secureCookie = url.protocol === 'https:'
+let loginFailed = false
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  if (String(form.get('action') ?? '') === 'login') {
+    if (await checkPassword(String(form.get('password') ?? ''))) {
+      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(), cookieOptions(secureCookie) as any)
+      return Astro.redirect('/ops/session-rows')
+    }
+    loginFailed = true
+  }
+}
+
+const loggedIn = await isLoggedIn(Astro.request)
+const { snapshot, snapshotStale } = await readSnapshot(loggedIn)
+const core = snapshot.sections.core
+
+type SessionRow = {
+  practice_session_id: string
+  created_at: string
+  actor: string
+  nth: number
+  total: number
+  is_team: boolean
+  platform: '앱' | '웹'
+  device: string
+  signup_at: string
+  status: string
+  blockage_kind: string | null
+  continued: boolean
+  has_summary: boolean
+  coach_session_id: string | null
+  coach_status: string | null
+  close_reason: string | null
+  turns_actor: number
+  turns_ai: number
+}
+
+const sessionsAvailable = core?.ok && Array.isArray(core.data?.sessions)
+const rows = (sessionsAvailable ? core.data!.sessions : []) as SessionRow[]
+const sessionsError = sessionsAvailable
+  ? null
+  : core?.ok
+    ? '스냅샷에 sessions 없음'
+    : core?.error || '스냅샷에 sessions 없음'
+
+const filters = parseSessionFilters(url.searchParams)
+// 자문단/일반 구분은 운영 API 자문단 목록으로 가른다. 못 받으면 구분 필터를 적용하지 않고 사유를 적는다.
+const advisorLoad = loggedIn && !sessionsError
+  ? await loadAdvisorSessions(env('ACTTUB_ADMIN_TOKEN'))
+  : { sessions: [], error: null }
+const nameLoad = loggedIn && !sessionsError
+  ? await loadActorNames(env('ACTTUB_ADMIN_TOKEN'))
+  : { names: new Map<string, string>(), error: null }
+const groupCtx: GroupContext = {
+  actorNames: nameLoad.names,
+  advisorActors: advisorActorNames(advisorLoad.sessions, advisorNames(advisorsJson())),
+  teamActors: new Set(teamActors().map((actor) => `배우 ${actor}`)),
+  advisorsKnown: !advisorLoad.error,
+}
+const actorChoices = actorOptions(rows, groupCtx)
+// 팀 계정 체크박스는 '구분: 전체'일 때만 뜻이 있다. 팀을 고르거나 사용자를 검색하면 팀도 검색 대상에 넣는다.
+const includeTeam = url.searchParams.has('team') || filters.group === 'team' || filters.query !== ''
+const platformParam = url.searchParams.get('platform')
+const platform = platformParam === '앱' || platformParam === '웹' ? platformParam : ''
+const daysParam = url.searchParams.get('days')
+const days = daysParam === '7' || daysParam === '30' ? daysParam : ''
+const reason = url.searchParams.get('reason') ?? ''
+const repeatOnly = url.searchParams.has('repeat')
+const sort = url.searchParams.get('sort') === 'actor' ? 'actor' : 'latest'
+const closeReasons = [...new Set(
+  rows
+    .map((row) => row.close_reason)
+    .filter((value): value is string => typeof value === 'string' && value.length > 0)
+)].sort((a, b) => a.localeCompare(b, 'ko-KR'))
+
+const cutoff = days ? Date.now() - Number(days) * 24 * 60 * 60 * 1000 : null
+const timeValue = (value: string) => {
+  const parsed = new Date(value).getTime()
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+const filteredRows = rows
+  .filter((row) => includeTeam || !row.is_team)
+  .filter((row) => matchesSessionFilters(
+    { actor: row.actor, created_at: row.created_at, turns: Number(row.turns_actor ?? 0) + Number(row.turns_ai ?? 0), is_team: row.is_team },
+    filters,
+    groupCtx,
+  ))
+  .filter((row) => !platform || row.platform === platform)
+  .filter((row) => cutoff === null || timeValue(row.created_at) >= cutoff)
+  .filter((row) => !repeatOnly || Number(row.total) >= 2)
+  .filter((row) => {
+    if (!reason) return true
+    if (reason === 'open') return row.coach_status === 'open'
+    if (reason === 'none') return row.coach_session_id == null
+    if (reason.startsWith('close:')) return row.close_reason === reason.slice(6)
+    return true
+  })
+  .sort((a, b) => {
+    if (sort === 'actor') {
+      const byActor = String(a.actor).localeCompare(String(b.actor), 'ko-KR')
+      if (byActor !== 0) return byActor
+    }
+    return timeValue(b.created_at) - timeValue(a.created_at)
+  })
+
+// /ops/sessions 는 코어 API 에서 세션을 id 로 받아 온다(최근 50건 밖도 열린다). 코치 대화가 있는 행은 모두 상세 링크를 단다.
+const linkableCoachIds = new Set(
+  rows
+    .filter((row) => row.coach_session_id)
+    .map((row) => row.coach_session_id)
+)
+
+const actorCount = new Set(filteredRows.map((row) => row.actor)).size
+const repeatActorCount = new Set(
+  filteredRows.filter((row) => Number(row.total) >= 2).map((row) => row.actor)
+).size
+
+const dateFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+function when(value: string) {
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? value : dateFormat.format(parsed)
+}
+
+function coachLabel(row: SessionRow) {
+  return [row.coach_status, row.close_reason].filter(Boolean).join(' · ') || '—'
+}
+---
+{!loggedIn && (
+  <html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>세션 표 — acttub 운영</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="/responsive-base.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body>
+    <main id="main" class="section"><div class="shell">
+      <p class="label">운영</p>
+      <h1 class="sec-title">로그인</h1>
+      {loginFailed && <p class="alert alert-bad">비밀번호가 틀렸습니다.</p>}
+      <form method="post" class="card-form">
+        <input type="hidden" name="action" value="login" />
+        <label class="field"><span>비밀번호</span>
+          <input type="password" name="password" autocomplete="current-password" required autofocus />
+        </label>
+        <button type="submit" class="btn btn-neon">들어가기</button>
+      </form>
+    </div></main>
+  </body>
+  </html>
+)}
+
+{loggedIn && (
+  <Admin title="세션 표" pageHint="건당 · 필터" generatedAt={snapshot.generated_at} {snapshotStale}>
+    <header class="ops-page-head">
+      <div>
+        <h1>세션 표</h1>
+        <p>세션을 건별로 필터하고 비교한다</p>
+      </div>
+      <a class="btn btn-ghost" href="/ops/sessions">영상 · 대화</a>
+    </header>
+
+    {snapshotStale && <p class="note">{snapshotStale}</p>}
+    {sessionsError && (
+      <p class="alert alert-bad">수집기가 아직 세션 행을 내지 않는다 — {sessionsError}</p>
+    )}
+
+    {!sessionsError && (
+      <>
+        {advisorLoad.error && (filters.group === 'advisor' || filters.group === 'general') && (
+          <p class="alert alert-bad">자문단 목록을 불러오지 못해 자문단/일반 구분은 적용하지 않았다 — {advisorLoad.error}</p>
+        )}
+        <form method="get" class="session-row-filters">
+          <label>
+            <span>사용자 검색</span>
+            <input type="search" name="q" value={filters.query} list="session-row-actor-list" placeholder="이름 · 가명 일부 · 자문 · 팀" autocomplete="off" />
+            <datalist id="session-row-actor-list">
+              {actorChoices.map((choice) => (
+                <option value={choice.actor.replace(/^배우\s*/, '')}>{choice.label}</option>
+              ))}
+              {[...new Set(groupCtx.advisorActors.values())].map((name) => <option value={name}>자문위원</option>)}
+            </datalist>
+          </label>
+          <label>
+            <span>구분</span>
+            <select name="group">
+              <option value="" selected={!filters.group}>전체</option>
+              <option value="general" selected={filters.group === 'general'}>일반 배우</option>
+              <option value="advisor" selected={filters.group === 'advisor'}>자문단</option>
+              <option value="team" selected={filters.group === 'team'}>팀</option>
+            </select>
+          </label>
+          <label>
+            <span>시작일</span>
+            <input type="date" name="from" value={filters.from} />
+          </label>
+          <label>
+            <span>종료일</span>
+            <input type="date" name="to" value={filters.to} />
+          </label>
+          <label>
+            <span>최소 턴</span>
+            <input type="number" name="min_turns" min="0" inputmode="numeric" value={filters.minTurns ?? ''} />
+          </label>
+          <label>
+            <span>최대 턴</span>
+            <input type="number" name="max_turns" min="0" inputmode="numeric" value={filters.maxTurns ?? ''} />
+          </label>
+          <label><input type="checkbox" name="team" checked={url.searchParams.has('team')} /> 팀 계정 포함</label>
+          <label>
+            <span>플랫폼</span>
+            <select name="platform">
+              <option value="" selected={!platform}>전체</option>
+              <option value="앱" selected={platform === '앱'}>앱</option>
+              <option value="웹" selected={platform === '웹'}>웹</option>
+            </select>
+          </label>
+          <label>
+            <span>기간</span>
+            <select name="days">
+              <option value="" selected={!days}>전체</option>
+              <option value="7" selected={days === '7'}>7일</option>
+              <option value="30" selected={days === '30'}>30일</option>
+            </select>
+          </label>
+          <label>
+            <span>종료 사유</span>
+            <select name="reason">
+              <option value="" selected={!reason}>전체</option>
+              {closeReasons.map((value) => (
+                <option value={`close:${value}`} selected={reason === `close:${value}`}>{value}</option>
+              ))}
+              <option value="open" selected={reason === 'open'}>진행 중</option>
+              <option value="none" selected={reason === 'none'}>대화 없음</option>
+            </select>
+          </label>
+          <label><input type="checkbox" name="repeat" checked={repeatOnly} /> 코칭 2회 이상 사용자만</label>
+          <label>
+            <span>정렬</span>
+            <select name="sort">
+              <option value="latest" selected={sort === 'latest'}>최신순</option>
+              <option value="actor" selected={sort === 'actor'}>배우별</option>
+            </select>
+          </label>
+          <button type="submit" class="btn btn-neon">적용</button>
+          <a class="btn btn-ghost" href="/ops/session-rows">초기화</a>
+        </form>
+        {nameLoad.error && filters.query && <p class="note">이름 표를 불러오지 못해 이름 검색은 빠졌다 — {nameLoad.error}</p>}
+        <p class="note">사용자 검색은 이름, 가명 일부(예: 4b72), '자문', '팀'으로 찾는다. 턴 = 코치 + 배우 합계. 날짜는 한국 시각 기준.</p>
+
+        <p class="note">행 {filteredRows.length} · 사용자 {actorCount} · 코칭 2회 이상 사용자 {repeatActorCount}</p>
+
+        {filteredRows.length === 0 ? (
+          <p class="note">조건에 맞는 세션이 없습니다.</p>
+        ) : (
+          <div class="session-row-table-wrap">
+            <table class="session-row-table">
+              <thead>
+                <tr>
+                  <th scope="col">시각</th>
+                  <th scope="col">배우</th>
+                  <th scope="col">회차</th>
+                  <th scope="col">플랫폼</th>
+                  <th scope="col">기기</th>
+                  <th scope="col">막힘</th>
+                  <th scope="col">이어하기</th>
+                  <th scope="col">상태</th>
+                  <th scope="col">요약</th>
+                  <th scope="col">대화</th>
+                  <th scope="col">턴</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRows.map((row) => (
+                  <tr>
+                    <td><time datetime={row.created_at}>{when(row.created_at)}</time></td>
+                    <td>{row.actor}{nameLoad.names.get(row.actor) && <span class="muted"> · {nameLoad.names.get(row.actor)}</span>} {row.is_team && <span class="badge">팀</span>}{groupCtx.advisorActors.has(row.actor) && <span class="badge">자문 {groupCtx.advisorActors.get(row.actor)}</span>}</td>
+                    <td>{row.nth}/{row.total}</td>
+                    <td>{row.platform}</td>
+                    <td>{row.device || '—'}</td>
+                    <td>{row.blockage_kind || '—'}</td>
+                    <td>{row.continued ? '이어' : ''}</td>
+                    <td>{row.status || '—'}</td>
+                    <td>{row.has_summary ? '있음' : '—'}</td>
+                    <td>
+                      {row.coach_session_id && linkableCoachIds.has(row.coach_session_id) ? (
+                        <a href={`/ops/sessions?session=${encodeURIComponent(row.coach_session_id)}`}>
+                          {coachLabel(row)}
+                        </a>
+                      ) : coachLabel(row)}
+                      {langfuseTraceUrl(row.practice_session_id) && <a href={langfuseTraceUrl(row.practice_session_id)!} target="_blank" rel="noreferrer"> Langfuse ↗</a>}
+                      {langfuseTraceUrl(row.practice_session_id) && <a href={`/ops/langfuse/${row.practice_session_id}`}> 원문</a>}
+                    </td>
+                    <td>{Number(row.turns_actor ?? 0) + Number(row.turns_ai ?? 0)} <span class="muted">({row.turns_actor}/{row.turns_ai})</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </>
+    )}
+  </Admin>
+)}

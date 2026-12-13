@@ -5237,6 +5237,15 @@
             "type" : "string",
             "title" : "Session Id"
           }
+        }, {
+          "name" : "cloud_voice",
+          "in" : "query",
+          "description" : "앱의 고품질 목소리 스위치를 끈 앱은 off 를 보내고 voices 로 기기 목록을 받는다",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Cloud Voice"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -5457,6 +5466,42 @@
         "security" : [ {
           "HTTPBearer" : [ ]
         } ]
+      }
+    },
+    "/v2/public/reading/voice-samples/{file}" : {
+      "get" : {
+        "tags" : [ "v2-reading" ],
+        "summary" : "Get Voice Sample",
+        "description" : "상대역 목소리 미리 듣기 샘플(한국어 한 문장). 로그인·앱 판 헤더 없이 받는다. file 은 상태 응답 voices 의\nsample_url 끝의 파일 이름이고, 목록에 없는 이름은 404 voice_sample_not_found 다. 하루 캐시한다.",
+        "operationId" : "get_voice_sample_v2_public_reading_voice_samples__file__get",
+        "parameters" : [ {
+          "name" : "file",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "title" : "File"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "audio/mp4" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              },
+              "audio/mpeg" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v2/public/portfolios/{slug}" : {
@@ -8911,7 +8956,7 @@
           },
           "voice" : {
             "type" : "string",
-            "description" : "내 배역이 아닐 때 읽을 목소리(M1~M5·F1~F5). voice_preset 이 프리셋이면 그 값, 아니면 자동 값이다 — 대본의 모든 배역을 저장 순서로 돌며 고정값과 앞서 준 값을 뺀 채, 성별을 알면 성별·나이대의 선호 목록에서, 모르면 F1·M1·F2·M2… 순환에서 고른다(reading.cast)",
+            "description" : "내 배역이 아닐 때 읽을 목소리 자리(M1~M5·F1~F5). voice_preset 이 자리면 그 값, 아니면 자동 값이다 — 대본의 모든 배역을 저장 순서로 돌며 고정값과 앞서 준 값을 뺀 채, 성별을 알면 그 성별의 자리 1→5 에서, 모르면 적은 쪽 성별의 자리나 F1·M1·F2·M2… 순환에서 고른다(reading.cast)",
             "title" : "Voice"
           },
           "gender" : {
@@ -13206,9 +13251,87 @@
           "pro_only" : {
             "type" : "boolean",
             "title" : "Pro Only"
+          },
+          "voices" : {
+            "$ref" : "#/components/schemas/VoiceSet",
+            "description" : "이 사람이 상대 대사를 들을 엔진의 목소리 목록(reading.cast 「목소리 목록」)"
           }
         },
         "title" : "StatusResponse"
+      },
+      "VoiceName" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "ko" : {
+            "type" : "string",
+            "title" : "Ko"
+          },
+          "en" : {
+            "type" : "string",
+            "title" : "En"
+          }
+        },
+        "required" : [ "en", "ko" ],
+        "title" : "VoiceName"
+      },
+      "VoiceSet" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "engine" : {
+            "type" : "string",
+            "description" : "상대 대사를 들을 엔진. 고품질 목소리를 쓸 수 있고 동의했고 남은 한도가 있으면 cloud, 아니면(앱 스위치를 끈 cloud_voice=off 포함) device",
+            "enum" : [ "cloud", "device" ],
+            "title" : "Engine"
+          },
+          "female" : {
+            "type" : "array",
+            "description" : "여자 자리 F1~F5 다섯",
+            "items" : {
+              "$ref" : "#/components/schemas/VoiceSlot"
+            },
+            "title" : "Female"
+          },
+          "male" : {
+            "type" : "array",
+            "description" : "남자 자리 M1~M5 다섯",
+            "items" : {
+              "$ref" : "#/components/schemas/VoiceSlot"
+            },
+            "title" : "Male"
+          }
+        },
+        "required" : [ "engine", "female", "male" ],
+        "title" : "VoiceSet"
+      },
+      "VoiceSlot" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "preset" : {
+            "type" : "string",
+            "description" : "목소리 자리. 배역의 voice_preset·voice 와 같은 값이다",
+            "enum" : [ "F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5" ],
+            "title" : "Preset"
+          },
+          "name" : {
+            "$ref" : "#/components/schemas/VoiceName"
+          },
+          "sample_url" : {
+            "type" : "string",
+            "description" : "미리 듣기 샘플의 경로(/v2/public/reading/voice-samples/…). 로그인·앱 판 헤더 없이 받는다",
+            "title" : "Sample Url"
+          },
+          "device_style" : {
+            "type" : "string",
+            "description" : "기기 목소리 모델(Supertonic)로 이 자리를 읽을 때의 스타일",
+            "enum" : [ "F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5" ],
+            "title" : "Device Style"
+          }
+        },
+        "required" : [ "device_style", "name", "preset", "sample_url" ],
+        "title" : "VoiceSlot"
       },
       "FileResponse" : {
         "type" : "object",

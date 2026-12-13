@@ -1,0 +1,134 @@
+---
+import type { NaverAdsView, NaverStat } from '../../lib/naver-ads'
+import { naverStatusLabel } from '../../lib/naver-ads'
+
+interface Props {
+  view: NaverAdsView
+}
+
+const { view } = Astro.props
+const count = (value: number | null | undefined) =>
+  typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('ko-KR') : '—'
+const won = (value: number | null | undefined) =>
+  typeof value === 'number' && Number.isFinite(value) ? `₩${Math.round(value).toLocaleString('ko-KR')}` : '—'
+const pct = (value: number | null | undefined) =>
+  typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)}%` : '—'
+const rank = (value: number | null | undefined) =>
+  typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '—'
+const md = (value: string | null) => (value ? value.slice(5).replace('-', '/') : '—')
+const fetched = view.fetchedAt
+  ? new Date(view.fetchedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  : '—'
+const campaign = view.campaigns[0] ?? null
+const hasData = (s: NaverStat) => (s.impressions ?? 0) > 0
+const anyImpressions = hasData(view.totals)
+const recentDaily = view.daily.filter((d) => d.impressions > 0 || d.cost > 0)
+---
+<section class="ops-section" id="naver-ads">
+  <article class:list={['ops-card', { disconnected: !view.ok }]}>
+    <h3>
+      네이버 검색광고 (파워링크)
+      <a class="card-src" href="https://ads.naver.com/manage/ad-accounts/2612410/dashboard" target="_blank" rel="noreferrer">광고주센터 ↗</a>
+    </h3>
+    {!view.ok ? (
+      <p class="disconnected-copy">미연결 — {view.error}</p>
+    ) : (
+      <>
+        <p class="note">
+          계정 Acttub · 네이버 검색광고 API · <strong>최근 30일 {md(view.window.since)}~{md(view.window.until)}</strong> 합계 ·
+          {fetched} 수집(15분마다, 네이버 집계는 1시간가량 늦을 수 있다) · 비용은 네이버 보고서의 총비용
+        </p>
+        {campaign && (
+          <p class="note">
+            캠페인 {campaign.name} · {naverStatusLabel(campaign.status, campaign.statusReason)} ·
+            기간 {md(campaign.periodStart)}~{md(campaign.periodEnd)} · 하루 예산 {won(campaign.dailyBudget)}
+            {view.adgroups.map((g) => (
+              <> · 광고그룹 {g.name} {naverStatusLabel(g.status, g.statusReason)} (입찰 {won(g.bid)})</>
+            ))}
+          </p>
+        )}
+        <div class="stat-row">
+          <div><span>비즈머니 잔액</span><strong>{won(view.bizmoney)}</strong></div>
+          <div><span>30일 비용</span><strong>{won(view.totals.cost)}</strong></div>
+          <div><span>30일 노출</span><strong>{count(view.totals.impressions)}</strong></div>
+          <div><span>30일 클릭</span><strong>{count(view.totals.clicks)}</strong></div>
+          <div><span>클릭률</span><strong>{pct(view.totals.ctr)}</strong></div>
+          <div><span>클릭 1건</span><strong>{won(view.totals.cpc)}</strong></div>
+        </div>
+        <p class="note">
+          오늘 비용 {won(view.today.cost)} · 노출 {count(view.today.impressions)} · 클릭 {count(view.today.clicks)}
+          {!anyImpressions && ' — 아직 노출 0. 검수 중이거나 입찰가가 낮으면 0으로 남는다.'}
+        </p>
+        <p class="note">
+          클릭 뒤 연결 페이지는 <code>acttub.com/app</code>(utm_campaign=naver_search_202610)이다. 안드로이드 설치는
+          <a href="/ops/acquisition">유입 화면</a>의 앱 첫 실행 출처에 이 캠페인 이름으로, 아이폰 설치는 App Store Connect 캠페인(ct)으로 잡힌다.
+        </p>
+
+        <h4>키워드별 (30일)</h4>
+        <div class="ops-table-wrap compact">
+          <table>
+            <thead>
+              <tr>
+                <th>키워드</th><th>상태</th><th class="num">입찰가</th>
+                <th class="num">노출</th><th class="num">클릭</th><th class="num">클릭률</th>
+                <th class="num">클릭 1건</th><th class="num">비용</th><th class="num">평균 순위</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.keywords.map((k) => (
+                <tr>
+                  <td>{k.keyword}</td>
+                  <td>{naverStatusLabel(k.status, k.statusReason)}</td>
+                  <td class="num">{won(k.bid)}</td>
+                  <td class="num">{count(k.window.impressions)}</td>
+                  <td class="num">{count(k.window.clicks)}</td>
+                  <td class="num">{pct(k.window.ctr)}</td>
+                  <td class="num">{won(k.window.cpc)}</td>
+                  <td class="num">{won(k.window.cost)}</td>
+                  <td class="num">{rank(k.window.avgRank)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <h4>소재별 (30일)</h4>
+        <div class="ops-table-wrap compact">
+          <table>
+            <thead>
+              <tr><th>문구</th><th>상태</th><th class="num">노출</th><th class="num">클릭</th><th class="num">클릭률</th><th class="num">비용</th></tr>
+            </thead>
+            <tbody>
+              {view.ads.map((a) => (
+                <tr>
+                  <td><strong>{a.headline}</strong><br /><span class="note">{a.description}</span></td>
+                  <td>{naverStatusLabel(a.status, a.statusReason)}</td>
+                  <td class="num">{count(a.window.impressions)}</td>
+                  <td class="num">{count(a.window.clicks)}</td>
+                  <td class="num">{pct(a.window.ctr)}</td>
+                  <td class="num">{won(a.window.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {recentDaily.length > 0 && (
+          <>
+            <h4>일별 (최근 14일 중 노출 있는 날)</h4>
+            <div class="ops-table-wrap compact">
+              <table>
+                <thead><tr><th>날짜</th><th class="num">노출</th><th class="num">클릭</th><th class="num">비용</th></tr></thead>
+                <tbody>
+                  {recentDaily.map((d) => (
+                    <tr><td>{md(d.date)}</td><td class="num">{count(d.impressions)}</td><td class="num">{count(d.clicks)}</td><td class="num">{won(d.cost)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </>
+    )}
+  </article>
+</section>

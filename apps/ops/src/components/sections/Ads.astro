@@ -1,0 +1,259 @@
+---
+import type { AllPageData } from '../../lib/all-page'
+import type { AdAccountScope } from '../../lib/ad-account-scope'
+
+interface Props {
+  data: AllPageData
+  adAccountScope: AdAccountScope
+  /** 카드 제목. 계정 두 개를 함께 보일 때 계정마다 다르게 단다. */
+  title?: string
+  sectionId?: string
+}
+
+const { data, adAccountScope, title, sectionId }: Props = Astro.props
+const {
+  count,
+  won,
+  perUnit,
+  adName,
+  ratio,
+  adStatus,
+  adDestination,
+  monthDay,
+  dateTime,
+  SOURCE,
+  sections,
+  core,
+  ads,
+  adsAverages,
+  adsWindow7d,
+  adsWindow7dError,
+  adsWindow7dAvailable,
+  adRows,
+  trackedAdsCount,
+  untrackedSpend7d,
+  hasProfileLandingZero7d,
+} = data
+---
+  <section class="ops-section" id={sectionId ?? 'ads'} aria-labelledby="ops-tab-ads">
+      <article class:list={['ops-card', { disconnected: !sections.ads?.ok }]}>
+        <h3>
+          {title ?? '연결된 인스타 광고 계정 성과'}
+          <a class="card-src" href={SOURCE.metaAds} target="_blank" rel="noreferrer">광고 관리자 ↗</a>
+        </h3>
+        {!sections.ads?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.ads?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            {/* 상단 합계와 기존 열은 집행 전체 기간이다. 광고별 귀속 열은 기존
+                7일 계산을 유지하되, GA4 쪽은 완료된 날까지만 온다고 바로 적는다. */}
+            <p class="note">
+              {ads.account?.name ?? '계정 이름 미확인'} · {adAccountScope.sourceLabel} · <strong>집행 전체 기간 합계</strong>(기간별로 못 쪼갠다) ·
+              광고 {count(ads.totals?.ad_count)}개 ·{' '}
+              {ads.stale
+                ? `낡은 값 — ${dateTime(ads.fetched_at)} 기준, 새로 못 받았다`
+                : `60분 캐시(${dateTime(ads.fetched_at)} 기준)`}
+            </p>
+            {adAccountScope.warning && (
+              <p class="fixed-warning" role="alert">
+                <strong>광고 계정 범위 경고</strong> · {adAccountScope.warning}
+              </p>
+            )}
+            <p class:list={['note', { 'inline-error': !adsWindow7dAvailable }]}>
+              {adsWindow7dError
+                ? `7일 광고 성과 수집 실패 — ${adsWindow7dError}. 아래 7일 열은 비웠다.`
+                : adsWindow7dAvailable
+                  ? `Meta 7일 기준 ${adsWindow7d.date_start}~${adsWindow7d.date_stop}`
+                  : '7일 기간 정보를 읽지 못했다 — 아래 7일 열은 비웠다.'}
+            </p>
+            <p class="note">
+              <strong>GA4 · 어제까지</strong> — 광고별 표의 7일 코어 도달·7일 서브 세션 열
+            </p>
+            <p class="fixed-warning">
+              {adRows.length}개 중 {trackedAdsCount}개만 광고 단위로 추적된다 — {
+                untrackedSpend7d === null
+                  ? '나머지 광고의 7일 지출은 계산하지 못한다'
+                  : <>나머지 ₩{count(Math.round(untrackedSpend7d))}(7일)은 어느 소재가 데려왔는지 못 가른다</>
+              }
+            </p>
+            <div class="stat-row">
+              <div><span>지출</span><strong>{won(ads.totals?.spend)}</strong></div>
+              <div><span>노출</span><strong>{count(ads.totals?.impressions)}</strong></div>
+              <div><span>도달</span><strong>{count(ads.totals?.reach)}</strong></div>
+              <div><span>링크 클릭</span><strong>{count(ads.totals?.link_clicks)}</strong></div>
+              <div><span>랜딩 도착</span><strong>{count(ads.totals?.landing_page_views)}</strong></div>
+              <div><span>앱 설치</span><strong>{count(ads.totals?.app_installs)}</strong></div>
+            </div>
+            {/* 클릭은 눌렀다는 것이고 도착은 페이지가 실제로 뜬 것이다. 둘을 같은
+                것으로 읽으면 광고비 대비 효과를 실제보다 좋게 본다. */}
+            <p class="note">
+              클릭 1건 {perUnit(ads.totals?.spend, ads.totals?.link_clicks)} ·
+              랜딩 도착 1건 {perUnit(ads.totals?.spend, ads.totals?.landing_page_views)} —
+              차이 {count((ads.totals?.link_clicks ?? 0) - (ads.totals?.landing_page_views ?? 0))}건은
+              눌렀지만 페이지가 뜨기 전에 닫힌 것이다
+            </p>
+            {(ads.platforms ?? []).length > 1 && (
+              <div class="ops-table-wrap compact">
+                <table>
+                  <thead><tr><th>노출 위치</th><th class="num">지출</th><th class="num">노출</th><th class="num">클릭</th></tr></thead>
+                  <tbody>
+                    {(ads.platforms ?? []).map((row: any) => (
+                      <tr>
+                        <td>{row.publisher_platform}</td>
+                        <td class="num">{won(row.spend)}</td>
+                        <td class="num">{count(row.impressions)}</td>
+                        <td class="num">{count(row.link_clicks)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <h4>광고별</h4>
+            {/* 기본은 만든 순서다 — 새로 올린 게 어떻게 됐는지가 제일 먼저 궁금하고,
+                지출순은 늘 같은 옛날 광고가 위에 붙어 있어 변화가 안 보인다. */}
+            <div class="sort-switch" data-ads-sort role="group" aria-label="광고 정렬">
+              <button type="button" data-sort="created" aria-pressed="true">최신순</button>
+              <button type="button" data-sort="spend7" aria-pressed="false">7일 지출순</button>
+              <button type="button" data-sort="landing7" aria-pressed="false">7일 도착순</button>
+              <button type="button" data-sort="core7" aria-pressed="false">7일 코어 도달순</button>
+              <button type="button" data-sort="sub7" aria-pressed="false">7일 서브 세션순</button>
+              <button type="button" data-sort="coreCost7" aria-pressed="false">7일 코어 1건 순</button>
+              <button type="button" data-sort="spend" aria-pressed="false">전체 지출순</button>
+              <button type="button" data-sort="landing" aria-pressed="false">전체 도착순</button>
+              <button type="button" data-sort="cpc" aria-pressed="false">전체 클릭 1건 순</button>
+            </div>
+            <div class="ops-table-wrap tall" data-ads-table tabindex="0" role="region" aria-label="광고별 성과 표 (스크롤)">
+              <table class="ads-performance-table">
+                <thead>
+                  <tr>
+                    <th>광고</th><th>만든 날</th>
+                    <th class="num">7일 지출</th><th class="num">7일 랜딩 도착</th>
+                    <th class="num">7일 코어 도달</th><th class="num">7일 서브 세션</th>
+                    <th class="num">7일 코어 1건</th>
+                    <th class="num">전체 지출</th><th class="num">전체 노출</th>
+                    <th class="num">전체 도달</th><th class="num">전체 클릭</th>
+                    <th class="num">전체 랜딩 도착</th><th class="num">전체 도착 1건</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {adRows.map((item, index: number) => {
+                    const { row } = item
+                    const detailId = sectionId ? `${sectionId}-ad-detail-${index}` : `ad-detail-${index}`
+                    const status = adStatus(row)
+                    const clickCost = ratio(row.spend, row.link_clicks)
+                    const spend7d = adsWindow7dAvailable && typeof row.spend_7d === 'number'
+                      ? row.spend_7d
+                      : null
+                    const landing7d = adsWindow7dAvailable && typeof row.landing_page_views_7d === 'number'
+                      ? row.landing_page_views_7d
+                      : null
+                    const coreSessions7d = adsWindow7dAvailable ? item.coreSessions : null
+                    const subSessions7d = adsWindow7dAvailable ? item.subSessions : null
+                    const coreCost7d = ratio(spend7d, coreSessions7d)
+                    const profileLandingZero7d = landing7d === 0 && Number(row.link_clicks_7d) > 0
+                    const linkCtrRatio = ratio(row.link_clicks, row.impressions)
+                    const linkCtr = linkCtrRatio === null ? null : linkCtrRatio * 100
+                    const cpmRatio = ratio(row.spend, row.impressions)
+                    const cpm = cpmRatio === null ? null : cpmRatio * 1000
+                    const frequency = ratio(row.impressions, row.reach)
+                    const budgetSpent = ratio(row.spend, row.lifetime_budget)
+                    let ctrDiagnosis: string | null = null
+                    if (row.impressions !== 0 && linkCtr !== null && adsAverages.linkCtr !== null) {
+                      if (linkCtr < adsAverages.linkCtr * 0.7) {
+                        ctrDiagnosis = `CTR ${linkCtr.toFixed(1)}% — 계정 평균 ${adsAverages.linkCtr.toFixed(1)}% 아래다. CPM도 같이 올라 클릭이 비싸진다.`
+                      } else if (linkCtr > adsAverages.linkCtr * 1.3) {
+                        ctrDiagnosis = `CTR ${linkCtr.toFixed(1)}% — 계정 평균 ${adsAverages.linkCtr.toFixed(1)}% 위다. 같은 예산으로 더 간다.`
+                      }
+                    }
+
+                    return (
+                      <>
+                        <tr
+                          data-ad-row
+                          data-ad-id={row.ad_id ?? ''}
+                          data-detail={detailId}
+                          data-created={row.created_time ?? ''}
+                          data-spend={row.spend ?? 0}
+                          data-landing={row.landing_page_views ?? 0}
+                          data-clicks={row.link_clicks ?? 0}
+                          data-cpc={clickCost ?? ''}
+                          data-spend7={spend7d ?? ''}
+                          data-landing7={landing7d ?? ''}
+                          data-core7={coreSessions7d ?? ''}
+                          data-sub7={subSessions7d ?? ''}
+                          data-core-cost7={coreCost7d ?? ''}
+                        >
+                          {/* 폭은 안쪽 블록이 잡는다 — td 의 max-width 는 표 레이아웃이
+                              무시해서 이름이 옆 칸 숫자 위로 넘어 그려진다(실측).
+                              이름은 스물한 개가 다 비슷해서 그림이 있어야 가려진다 —
+                              누르면 인스타 원문이 열린다. */}
+                          <td class="ad-name">
+                            <a
+                              class="ad-cell"
+                              href={row.permalink || undefined}
+                              target={row.permalink ? '_blank' : undefined}
+                              rel="noreferrer"
+                            >
+                              {row.thumbnail
+                                ? <img src={row.thumbnail} alt="" loading="lazy" width="56" height="56" />
+                                : <i class="ad-thumb-empty" aria-hidden="true" />}
+                              <span class="ad-title">{adName(row.ad_name)}</span>
+                            </a>
+                            <span class="ad-cell-meta">
+                              {status && <span class="badge">{status}</span>}
+                              <button
+                                type="button"
+                                class="ad-detail-toggle"
+                                data-ad-detail-toggle
+                                aria-expanded="false"
+                                aria-controls={detailId}
+                              >상세</button>
+                            </span>
+                          </td>
+                          <td>{row.created_time ? String(row.created_time).slice(5, 10) : '—'}</td>
+                          <td class="num">{won(spend7d)}</td>
+                          <td class="num">
+                            {count(landing7d)}{profileLandingZero7d && <sup>†</sup>}
+                          </td>
+                          <td class="num">{count(coreSessions7d)}</td>
+                          <td class="num">{count(subSessions7d)}</td>
+                          <td class="num">{perUnit(spend7d, coreSessions7d)}</td>
+                          <td class="num">{won(row.spend)}</td>
+                          <td class="num">{count(row.impressions)}</td>
+                          <td class="num">{count(row.reach)}</td>
+                          <td class="num">{count(row.link_clicks)}</td>
+                          <td class="num">{count(row.landing_page_views)}</td>
+                          <td class="num">{perUnit(row.spend, row.landing_page_views)}</td>
+                        </tr>
+                        <tr id={detailId} class="ad-detail" hidden>
+                          <td colspan="13">
+                            <div class="stat-row">
+                              <div><span>클릭 1건</span><strong>{perUnit(row.spend, row.link_clicks)}</strong></div>
+                              <div><span>앱 설치</span><strong>{count(row.app_installs)}</strong></div>
+                              <div><span>링크 CTR</span><strong>{linkCtr === null ? '—' : `${linkCtr.toFixed(1)}%`}</strong></div>
+                              <div><span>CPM</span><strong>{cpm === null ? '—' : won(cpm)}</strong></div>
+                              <div><span>빈도</span><strong>{frequency === null ? '—' : frequency.toFixed(2)}</strong></div>
+                              <div><span>예산 소진</span><strong>{budgetSpent === null ? '—' : `${Math.round(budgetSpent * 100)}%`}</strong></div>
+                              <div><span>목적지</span><strong>{adDestination(row.destination_type)}</strong></div>
+                              <div><span>종료</span><strong>{monthDay(row.end_time)}</strong></div>
+                            </div>
+                            {ctrDiagnosis && <p class="note">{ctrDiagnosis}</p>}
+                            {row.impressions !== 0 && frequency !== null && frequency >= 1.5 && (
+                              <p class="note">빈도 {frequency.toFixed(2)} — 같은 사람에게 반복 노출되고 있다.</p>
+                            )}
+                          </td>
+                        </tr>
+                      </>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {hasProfileLandingZero7d && (
+              <p class="note core-last"><sup>†</sup> 7일 링크 클릭이 있는데 랜딩 도착이 0인 행은 인스타 프로필로 보내는 광고다. 0은 결측이 아니다.</p>
+            )}
+          </>
+        )}
+      </article>
+  </section>

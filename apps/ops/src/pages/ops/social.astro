@@ -1,0 +1,212 @@
+---
+/** 마케팅 · 오가닉(무료) 채널 — 스레드·X·인스타 운영 현황. 광고(유료)는 /ops/ads 에 그대로 둔다. */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import { readSnapshot } from '../../lib/ops-data'
+import { deriveSocial, healthDot, healthLabel, kstShort } from '../../lib/social'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const view = deriveSocial(snapshot)
+const v = (value: number | null | undefined) => (typeof value === 'number' ? value.toLocaleString('ko-KR') : '미확인')
+const usd = (value: number | null | undefined) => (typeof value === 'number' ? `$${value.toFixed(2)}` : '미확인')
+const sourceLabel = (kind: string) => (kind === 'live' ? '수집기' : '없음')
+const t = view.threads
+const out = t.outreach
+const ig = view.instagram
+---
+<OpsPage
+  title="마케팅 · 오가닉"
+  pageHint="스레드·X·인스타 무료 채널 운영 현황 · 광고(유료)와 따로 본다"
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+>
+  <div class="ops-overview social-page">
+    <nav class="social-subtabs" aria-label="마케팅 묶음">
+      <a href="/ops/social" aria-current="page">오가닉 (무료) · 스레드 · X · 인스타</a>
+      <a href="/ops/ads">광고 (유료) · Meta 광고 →</a>
+      <a href="/ops/archive">네이버 검색광고 등 옛 화면 →</a>
+    </nav>
+    <p class="muted v2-note">이 화면 숫자는 돈을 쓰지 않은 게시물 반응이다. 광고 지출·클릭·설치와 더하지 않고, 채널끼리도 합치지 않는다(조회·좋아요의 정의가 플랫폼마다 다름). 설치·실제 연습은 <a href="/ops/acquisition">유입</a>·<a href="/ops/users">사용자</a> 화면 기준이다.</p>
+
+    {(view.sources.social !== 'live' || view.sources.instagram !== 'live') && (
+      <section class="overview-card social-banner" role="note">
+        <strong>데이터 출처</strong> · 스레드·X: {sourceLabel(view.sources.social)} · 인스타: {sourceLabel(view.sources.instagram)}
+        {view.socialError && <span> · 수집기 오류: {view.socialError}</span>}
+        {view.instagramError && <span> · 인스타 오류: {view.instagramError}</span>}
+      </section>
+    )}
+
+    <section class="overview-card" aria-labelledby="social-owner-title">
+      <div class="card-head"><div><h2 id="social-owner-title">누가 · 무엇을 · 어떻게</h2><p>계정별 운영 주체와 최근 실행 · 상태는 헤르메스 크론 기록과 Aside 기록 기준</p></div></div>
+      <div class="ops-table-wrap">
+        <table>
+          <thead><tr><th>계정</th><th>누가</th><th>무엇을</th><th>방법</th><th>최근 실행 (KST)</th><th>상태</th></tr></thead>
+          <tbody>
+            {view.accounts.map(account => account.operators.map((op, i) => (
+              <tr>
+                {i === 0 && <td rowspan={account.operators.length}><b>{account.label}</b><br /><a href={account.url} target="_blank" rel="noopener">{account.handle}</a></td>}
+                <td>{op.who}</td>
+                <td>{op.what}</td>
+                <td class="muted">{op.how}</td>
+                <td>{op.lastRunAt ? kstShort(op.lastRunAt.length === 10 ? `${op.lastRunAt}T00:00:00+09:00` : op.lastRunAt).replace(/ 00:00$/, '') : '미확인'}</td>
+                <td><span class:list={['status-dot', healthDot(op.health.level)]}></span>{healthLabel(op.health.level)}<br /><span class="muted social-reason">{op.health.reason}</span></td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="overview-card" aria-labelledby="threads-posts-title">
+      <div class="card-head"><div><h2 id="threads-posts-title">스레드 · 우리 글 <em class="platform-badge">오가닉</em></h2><p>지표는 헤르메스가 마지막 실행({kstShort(t.metricsAt)})에 Threads API로 읽은 누계 · 리포스트 = 리포스트, 인용은 따로</p></div></div>
+      {t.posts.length === 0 ? <p class="empty-copy">우리 글 기록 미확인</p> : (
+        <div class="ops-table-wrap">
+          <table>
+            <thead><tr><th>게시 (KST)</th><th>본문 앞부분</th><th>조회</th><th>좋아요</th><th>답글</th><th>리포스트</th><th>올린 주체</th></tr></thead>
+            <tbody>
+              {t.posts.map(post => (
+                <tr>
+                  <td>{kstShort(post.postedAt)}</td>
+                  <td>{post.permalink ? <a href={post.permalink} target="_blank" rel="noopener">{post.head ?? '(본문 미확인)'}</a> : post.head}{post.appMention && <span class="badge">앱 언급</span>}</td>
+                  <td>{post.hasMetrics ? v(post.views) : '미확인'}</td>
+                  <td>{post.hasMetrics ? v(post.likes) : '미확인'}</td>
+                  <td>{post.hasMetrics ? v(post.replies) : '미확인'}</td>
+                  <td>{post.hasMetrics ? v(post.reposts) : '미확인'}</td>
+                  <td class="muted">{post.via}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p class="muted v2-note">'답글'에는 우리 답장도 섞여 있다(API 누계). 조회는 노출 수이지 사람 수가 아니다.</p>
+    </section>
+
+    <section class="overview-card" aria-labelledby="threads-week-title">
+      <div class="card-head"><div><h2 id="threads-week-title">스레드 · 최근 7일 활동</h2><p>헤르메스(우리 글) 와 Aside(남의 글) 를 나눠 적는다</p></div></div>
+      <div class="overview-kpis feature-kpis">
+        <article class="overview-kpi"><div class="kpi-head"><span>헤르메스 실행</span></div><div class="kpi-value">{v(t.activity.runs)}</div><div class="kpi-sub">그중 앱을 연 회차 {v(t.activity.appOpenedRuns)}</div></article>
+        <article class="overview-kpi"><div class="kpi-head"><span>우리 새 글</span></div><div class="kpi-value">{v(t.activity.posts)}</div><div class="kpi-sub">7일 안 게시</div></article>
+        <article class="overview-kpi"><div class="kpi-head"><span>우리 글 답장</span></div><div class="kpi-value">{v(t.activity.replies)}</div><div class="kpi-sub">받은 댓글 {v(t.activity.commentsReceived)}개 중</div></article>
+        <article class="overview-kpi"><div class="kpi-head"><span>남의 글 방문 (Aside)</span></div><div class="kpi-value">{out ? v(out.visits7) : '미확인'}</div><div class="kpi-sub">{out ? `좋아요 ${v(out.likes7)} · 팔로우 ${v(out.follows7)} · 댓글 ${out.comments7.length}` : '맥 기록 미연결'}</div></article>
+      </div>
+      <div class="social-two">
+        <div>
+          <h3>헤르메스가 글을 안 쓴 이유 (7일, 회차 수)</h3>
+          {t.activity.skipReasons.length === 0 ? <p class="muted">미확인</p> : (
+            <ul class="social-list">{t.activity.skipReasons.map(r => <li>{r.label} <b>{r.n}</b></li>)}</ul>
+          )}
+          {t.lastReport && <p class="muted">마지막 Slack 보고: “{t.lastReport}”</p>}
+        </div>
+        <div>
+          <h3>남의 글에 단 댓글 (Aside, 전체 기록)</h3>
+          {!out ? <p class="muted">미확인 · 맥의 기록이 서버로 올라오지 않음</p> : out.commentsAll.length === 0 ? <p class="muted">없음</p> : (
+            <ul class="social-list">
+              {out.commentsAll.slice().reverse().map(c => (
+                <li><span class="muted">{c.at}</span> · {c.url ? <a href={c.url} target="_blank" rel="noopener">@{c.username}</a> : `@${c.username}`} · {c.deleted ? <span class="muted">(삭제함)</span> : `“${c.text}”`}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      {out && out.schedule.length > 0 && (
+        <details class="social-details">
+          <summary>Aside 방문 일정·건너뛴 이유 (최근 {out.schedule.length}일)</summary>
+          <div class="ops-table-wrap"><table>
+            <thead><tr><th>날짜</th><th>목표 방문</th><th>기록 (앞부분)</th></tr></thead>
+            <tbody>{out.schedule.slice().reverse().map(r => <tr><td>{r.date}</td><td>{r.target}</td><td class="muted">{r.note}</td></tr>)}</tbody>
+          </table></div>
+          <p class="muted">{out.basis} · 추출 {kstShort(out.exportedAt)}</p>
+        </details>
+      )}
+    </section>
+
+    <section class="overview-card" aria-labelledby="threads-voice-title">
+      <div class="card-head"><div><h2 id="threads-voice-title">받은 반응 중 의미 있는 것</h2><p>공개 아이디·공개 댓글 원문만 · 팀 계정과 강의·캠프 홍보 댓글({v(t.voicesPromoSkipped)}개)은 뺌</p></div></div>
+      <div class="social-two">
+        <div>
+          <h3>다시 대화한 사람 (서로 다른 날 2번 이상 댓글)</h3>
+          {t.returning.length === 0 ? <p class="muted">아직 없음</p> : (
+            <ul class="social-list">{t.returning.map(r => <li><a href={`https://www.threads.com/@${r.username}`} target="_blank" rel="noopener">@{r.username}</a> · {v(r.days)}일 · 댓글 {v(r.comments)}개 · 마지막 {r.lastAt}</li>)}</ul>
+          )}
+          <p class="muted">우리 글 댓글 기준. 남의 글에서 이어 간 대화는 위 Aside 댓글 목록에서 본다.</p>
+        </div>
+        <div>
+          <h3>사용자 목소리 (원문)</h3>
+          {t.voices.length === 0 ? <p class="muted">미확인</p> : (
+            <ul class="social-list">{t.voices.map(item => <li><span class="muted">{kstShort(item.at)}</span> · @{item.username}{item.appInterest && <span class="badge">앱 관심</span>}<br />“{item.text}”</li>)}</ul>
+          )}
+        </div>
+      </div>
+      <p class="muted v2-note">'앱 관심'은 댓글 문장에 앱·개발·궁금 같은 말이 있는지로만 표시한다. 설치·가입으로 이어졌는지는 이 화면에서 알 수 없다.</p>
+    </section>
+
+    <section class="overview-card" aria-labelledby="x-title">
+      <div class="card-head"><div><h2 id="x-title">X · @acttub0427</h2><p>헤르메스 X 모듈 상태 파일 기준</p></div></div>
+      <ul class="social-list">
+        <li>자동 운영: <b>{view.x.liveEnabled ? '켜짐' : '꺼짐'}</b>{view.x.mode && <span class="muted"> · {view.x.mode === 'budget_approval_required' ? '예산·검토 승인 전 잠금' : view.x.mode}</span>}{!view.x.stateExists && <span class="muted"> · 서버 상태 파일 아직 없음(부트스트랩 전)</span>}</li>
+        {view.x.halted && <li>멈춤 사유: <b>{view.x.halted}</b></li>}
+      </ul>
+      <h3>우리 글</h3>
+      {view.x.posts.length === 0 ? <p class="muted">헤르메스 기록에 아직 없음 · 10/18 Aside가 올린 첫 글은 이 기록에 안 들어 있다</p> : (
+        <div class="ops-table-wrap"><table>
+          <thead><tr><th>게시 (KST)</th><th>본문 앞부분</th><th>조회</th><th>좋아요</th><th>답글</th><th>리포스트</th></tr></thead>
+          <tbody>{view.x.posts.map(p => <tr><td>{kstShort(p.postedAt)}</td><td>{p.permalink ? <a href={p.permalink} target="_blank" rel="noopener">{p.head}</a> : p.head}</td><td>{p.hasMetrics ? v(p.views) : '미확인'}</td><td>{p.hasMetrics ? v(p.likes) : '미확인'}</td><td>{p.hasMetrics ? v(p.replies) : '미확인'}</td><td>{p.hasMetrics ? v(p.reposts) : '미확인'}</td></tr>)}</tbody>
+        </table></div>
+      )}
+      <h3>비용 (월 한도 $10)</h3>
+      {!view.x.budget ? <p class="muted">미확인 · 헤르메스 비용 장부가 아직 없음(크론 미가동). X 개발자 콘솔의 실제 청구액은 여기서 읽지 않는다.</p> : (
+        <p>최근 31일 {usd(view.x.budget.rolling31)} / 한도 {usd(view.x.budget.limit)} · 오늘 {usd(view.x.budget.today)} · 소통 자동 중지선 {usd(view.x.budget.softStop)}{view.x.budget.blocked && <b> · 소통 중지됨</b>}<br /><span class="muted">헤르메스 내부 장부(넉넉히 잡은 예약액, 안전 여유 {usd(view.x.budget.reserve)} 포함)이지 X 실제 청구액이 아니다.</span></p>
+      )}
+    </section>
+
+    <section class="overview-card" aria-labelledby="ig-title">
+      <div class="card-head"><div><h2 id="ig-title">인스타그램 · @acttub_com <em class="platform-badge">오가닉</em></h2><p>Meta Graph API · 팔로워 {v(ig.account?.followers)} · 게시물 {v(ig.account?.mediaCount)}개 · 최근 {ig.posts.length}개</p></div></div>
+      <div class="overview-kpis feature-kpis">
+        <article class="overview-kpi"><div class="kpi-head"><span>최근 7일 게시</span></div><div class="kpi-value">{v(ig.cadence.last7)}</div><div class="kpi-sub">30일 {v(ig.cadence.last30)}개</div></article>
+        <article class="overview-kpi"><div class="kpi-head"><span>마지막 게시</span></div><div class="kpi-value">{ig.cadence.daysSinceLast === null ? '미확인' : `${ig.cadence.daysSinceLast}일 전`}</div><div class="kpi-sub">{ig.cadence.lastPostedAt ? kstShort(new Date(ig.cadence.lastPostedAt).toISOString()) : ''}</div></article>
+        <article class="overview-kpi"><div class="kpi-head"><span>게시 간격 (중앙값)</span></div><div class="kpi-value">{ig.cadence.medianGapDays === null ? '미확인' : `${ig.cadence.medianGapDays}일`}</div><div class="kpi-sub">최근 8개 기준</div></article>
+        <article class="overview-kpi"><div class="kpi-head"><span>주별 게시 (최근 6주)</span></div><div class="social-weeks">{ig.cadence.weeks.map(w => <span title={`${w.label} ${w.count}개`}><i style={`height:${Math.min(w.count, 6) * 8 + 2}px`}></i>{w.count}</span>)}</div><div class="kpi-sub">{ig.cadence.weeks[0]?.label} ~ 이번 주</div></article>
+      </div>
+      {ig.posts.length === 0 ? <p class="empty-copy">인스타 게시물 미확인</p> : (
+        <div class="ops-table-wrap"><table>
+          <thead><tr><th>게시 (KST)</th><th>종류</th><th>캡션 앞부분</th><th>조회</th><th>도달</th><th>좋아요</th><th>댓글</th><th>저장</th><th>공유</th></tr></thead>
+          <tbody>{ig.posts.map(p => (
+            <tr>
+              <td>{kstShort(p.postedAtText)}</td>
+              <td>{p.kind}</td>
+              <td>{p.permalink ? <a href={p.permalink} target="_blank" rel="noopener">{p.head || '(캡션 없음)'}</a> : p.head}{p.usedInAds && <span class="badge" title="Meta 광고 소재로도 쓰인 게시물 — 숫자에 광고 효과가 섞였을 수 있다">광고에도 씀</span>}</td>
+              <td>{v(p.views)}</td><td>{v(p.reach)}</td><td>{v(p.likes)}</td><td>{v(p.comments)}</td><td>{v(p.saved)}</td><td>{v(p.shares)}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      <p class="muted v2-note">좋아요·댓글은 게시물 전체 누계, 조회·저장·공유는 미디어 인사이트. '광고에도 씀' 표시 게시물은 광고 노출이 섞였을 수 있어 오가닉 성과로 단정하지 않는다. 도달은 10/18 확인 때 조회가 있는데도 0으로 오는 값이 많아 미확인으로 둔다. 스토리는 API 목록에 안 나온다.</p>
+    </section>
+  </div>
+</OpsPage>
+
+<style>
+  .social-subtabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+  .social-subtabs a { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 13px; }
+  .social-subtabs a[aria-current='page'] { border-color: var(--primary); color: var(--primary); font-weight: 600; }
+  .social-banner { border-left: 3px solid var(--warn); font-size: 13px; }
+  .social-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 12px; }
+  .social-two h3, .social-page h3 { font-size: 13px; margin: 12px 0 6px; }
+  .social-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+  .social-list li { margin-bottom: 4px; }
+  .social-reason { font-size: 11px; }
+  .social-details { margin-top: 12px; font-size: 13px; }
+  .social-weeks { display: flex; align-items: flex-end; gap: 6px; height: 56px; font-size: 11px; }
+  .social-weeks span { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+  .social-weeks i { display: block; width: 14px; background: var(--primary); border-radius: 2px; margin-bottom: 2px; }
+  .social-page .badge { margin-left: 6px; font-size: 11px; }
+</style>

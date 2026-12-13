@@ -1,0 +1,1171 @@
+---
+import type { AllPageData } from '../../lib/all-page'
+import { pct, position } from '../../lib/seo-search'
+
+interface Props { data: AllPageData }
+
+const { data }: Props = Astro.props
+const {
+  count,
+  ratio,
+  dateTime,
+  vercelProject,
+  shortDay,
+  SOURCE,
+  sections,
+  seo,
+  play,
+  funnel,
+  inflowTotals,
+  edgeYesterday,
+  edge,
+  traffic,
+  coreSignup,
+  coreGa4,
+  metaRows,
+  metaTotal,
+  trafficTotal7d,
+  subprojectFunnelRows,
+  subprojectVisitsError,
+  trendSeries,
+  chartDays,
+  TREND,
+  plotW,
+  plotH,
+  stepX,
+  trendTicks,
+  trendDayTicks,
+  weekBars,
+  channelBars,
+  adReachRows,
+  adReachHasContent,
+  labelCampaign,
+  labelContent,
+  paidByHost,
+  dailySessions,
+  newReturning,
+  trendX,
+  trendY,
+  trendPath,
+} = data
+---
+  <section class="ops-section" id="traffic" aria-labelledby="ops-tab-traffic">
+      <article class:list={['ops-card', { disconnected: !sections.funnel?.ok }]}>
+        <h3>
+          acttub 코어로 어떻게 오나
+          <span class="card-srcs">
+            <a class="card-src" href={SOURCE.funnelSheet} target="_blank" rel="noreferrer">유입 기록 시트 ↗</a>
+            <a class="card-src" href={SOURCE.ga4} target="_blank" rel="noreferrer" title="속성 ID 를 모아 두지 않았다 — 마지막으로 본 속성으로 열리니 acttub 속성인지 확인할 것">GA4 ↗</a>
+          </span>
+        </h3>
+        {!sections.funnel?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.funnel?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <div class="stat-row">
+              <div>
+                <span>어제 코어 유입 클릭</span>
+                <strong>{count(inflowTotals?.yesterday)}</strong>
+              </div>
+              <div>
+                <span>어제 코어 사람(기기)</span>
+                <strong>{count(edgeYesterday)}</strong>
+              </div>
+              <div>
+                <span>코어 가입 · 구르는 24시간</span>
+                <strong>{coreSignup ? count(coreSignup.h24) : '—'}</strong>
+              </div>
+            </div>
+            {/* 셋은 세는 단위가 다르다 — 빼기를 하면 안 된다는 걸 먼저 적는다. */}
+            <p class="note">
+              <strong>단위가 다르다</strong> — 클릭은 서브프로젝트에서 코어로 나간 횟수(시트),
+              사람은 acttub.com 에서 페이지를 열어 비컨을 남긴 기기(IP) 수(Cloudflare, 봇 제외),
+              가입은 실제 계정(DB)의 구르는 24시간 값이다.
+              기기에서 클릭을 빼도 "직접 유입"이 되지 않는다.
+            </p>
+            {/* 경로별 표는 아래 '유입 기록 시트' 카드의 '코어로 나간 클릭' 한 곳에만
+                둔다. 같은 표를 한 칸 안에서 두 번 그리면 어느 쪽이 최신인지 묻게 된다. */}
+            <p class="note">
+              경로별로 몇 번 나갔는지는 아래 <strong>유입 기록 시트</strong> 카드에 있다.
+            </p>
+            <p class="note">
+              <strong>GA4 · 어제까지</strong> — 코어 세션은 어제 {count(coreGa4?.yesterday_sessions)}건이다.
+              로그인·동의
+              뒤에만 계측돼 위 숫자들보다 훨씬 작다. 도착 이후 행동은 여기서 안 보인다.
+            </p>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.edge?.ok }]}>
+        <h3>
+          가입 전 유입 · acttub.com 사람
+          <a class="card-src" href={SOURCE.cloudflare} target="_blank" rel="noreferrer">
+            Cloudflare Web Analytics ↗
+          </a>
+        </h3>
+        {/* GA4 는 로그인·동의 뒤에만 켜져서 가입 전 방문자가 통째로 빠진다.
+            Web Analytics 비컨은 동의와 무관하게 페이지가 열리면 찍히므로 퍼널 맨 위를 여기서만 본다.
+            브라우저가 JS 를 실행해야 찍혀서 크롤러·스크립트·링크 미리보기·업타임 봇은 빠진다. */}
+        <p class="note">
+          GA4가 못 보는 구간이다 — 랜딩만 보고 나간 사람이 여기 있다.
+          acttub.com 하나만 센다. <strong>사람(기기)</strong>은 페이지를 열어 비컨을 남긴 IP 수(봇 UA 제외),
+          <strong>방문</strong>은 밖에서 들어온 페이지 로드다. 인앱 브라우저는 referer를 지워 방문이 사람보다
+          크게 나오고, LTE는 IP가 바뀌어 기기가 사람보다 크게 나온다 — 둘 사이가 실제 사람이다.
+          <strong>날짜는 UTC 버킷</strong>이라 위의 GA4·시트(KST)와 하루가 어긋난다.
+        </p>
+        {!sections.edge?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.edge?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <div class="stat-row">
+              <div><span>어제 사람(기기)</span><strong>{count(edge.yesterday?.devices)}</strong></div>
+              <div><span>어제 앱 다운(기기)</span><strong>{count(edge.yesterday?.downloads)}</strong></div>
+              <div><span>어제 방문</span><strong>{count(edge.yesterday?.visits)}</strong></div>
+              <div><span>어제 페이지뷰</span><strong>{count(edge.yesterday?.page_views)}</strong></div>
+              <div><span>7일 방문</span><strong>{count(edge.totals?.visits)}</strong></div>
+              <div><span>7일 페이지뷰</span><strong>{count(edge.totals?.page_views)}</strong></div>
+              <div><span>7일 앱 다운 클릭</span><strong>{count(edge.totals?.download_clicks)}</strong></div>
+            </div>
+            {/* 최근 8일은 하루씩 물어 전수를 받는 게 정상이다. 표본으로 왔으면 숫자가 10 단위로
+                뭉개진 추정값이라 그걸 먼저 적는다 — Cloud Run 에서 실제로 그랬다(2026-09-08). */}
+            {Number(edge.sample_interval) > 2 && (
+              <p class="note inline-error">
+                표본 값 — Cloudflare가 실제의 1/{Math.round(Number(edge.sample_interval))}만 세어 곱한 추정이다.
+                최근 8일이 전수로 오지 않았다
+              </p>
+            )}
+            <p class="note">
+              {edge.sampled_before} 이전 날짜는 10배 표본 추정값이다 — 8일 넘은 비컨은 Cloudflare가 표본으로만 보관한다
+            </p>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr><th>날짜</th><th class="num">사람(기기)</th><th class="num">앱 다운</th><th class="num">방문</th><th class="num">페이지뷰</th></tr>
+                </thead>
+                <tbody>
+                  {/* 수집은 42일이지만 카드는 최근 7일만 보여 주고, 나머지는 유입 그래프가 쓴다. */}
+                  {(edge.days ?? []).slice(-7).map((row: any) => (
+                    <tr>
+                      <td>{row.date}</td>
+                      <td class="num">{count(row.devices)}</td>
+                      <td class="num">{count(row.downloads)}</td>
+                      <td class="num">{count(row.visits)}</td>
+                      <td class="num">{count(row.page_views)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* 어느 자리의 배지가 눌리는지 — 건수라 사람 수와 달리 날짜를 더해도 된다. */}
+            {(edge.download_surfaces ?? []).length > 0 && (
+              <>
+                <h4>앱 다운 클릭 · 어느 배지가 눌리나(건수)</h4>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>표면/OS</th><th class="num">어제</th><th class="num">7일</th></tr>
+                    </thead>
+                    <tbody>
+                      {edge.download_surfaces.map((row: any) => (
+                        <tr>
+                          <td>{row.surface}</td>
+                          <td class="num">{count(row.yesterday)}</td>
+                          <td class="num">{count(row.week)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+            {/* 코어가 아닌 호스트는 위 숫자에 섞지 않고 여기서만 본다 — dev 는 팀이 여는 화면이다. */}
+            {(edge.other_hosts ?? []).length > 0 && (
+              <>
+                <h4>다른 호스트 방문 · 코어 숫자에 안 섞임</h4>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>호스트</th><th class="num">어제</th><th class="num">7일</th></tr>
+                    </thead>
+                    <tbody>
+                      {edge.other_hosts.map((row: any) => (
+                        <tr>
+                          <td>{row.host}</td>
+                          <td class="num">{count(row.yesterday)}</td>
+                          <td class="num">{count(row.week)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.traffic.ok }]}>
+        <h3>
+          인스타·메타 유입 · 7일
+          {/* 이 숫자의 출처는 Vercel Web Analytics 다. 광고 관리자는 출처가 아니라
+              "그래서 광고가 어땠나" 를 볼 곳이라 뒤에 둔다. */}
+          <span class="card-srcs">
+            <a class="card-src" href={SOURCE.vercel} target="_blank" rel="noreferrer">Vercel ↗</a>
+            <a class="card-src" href={SOURCE.metaAds} target="_blank" rel="noreferrer">광고 관리자 ↗</a>
+          </span>
+        </h3>
+        {/* Vercel 하루 한도에 걸리면 새로 못 받는다. 그때 숫자를 지우는 대신
+            마지막으로 성공한 값을 그대로 두고 언제 기준인지 여기에 적는다. */}
+        {traffic?.stale && (
+          <p class="note inline-error">
+            낡은 값 — {dateTime(traffic.fetched_at)} 기준. 새로 못 받았다 ({traffic.stale_reason})
+          </p>
+        )}
+        {!sections.traffic.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.traffic.error}</p>
+        ) : metaRows.length === 0 ? (
+          <p class="note">7일 안에 메타 계열에서 들어온 기록이 없다</p>
+        ) : (
+          <>
+            {/* 광고와 오가닉을 가를 수 없다는 걸 숫자 위에 먼저 적는다 —
+                이걸 "광고 성과"로 읽으면 과대평가한다. */}
+            <p class="note">
+              <strong>광고분만 따로는 못 센다</strong> — 게시물·프로필·광고가 모두 같은
+              호스트로 들어온다. 게다가 인앱 브라우저가 referrer 를 떼므로 실제보다
+              크게 적게 잡힌다.
+            </p>
+            <div class="stat-row">
+              <div><span>메타 계열 유입</span><strong>{count(metaTotal)}</strong></div>
+              <div>
+                <span>계측된 유입 중 비중</span>
+                <strong>
+                  {trafficTotal7d ? `${Math.round((metaTotal / trafficTotal7d) * 100)}%` : '—'}
+                </strong>
+              </div>
+            </div>
+            <div class="ops-table-wrap">
+              <table>
+                <thead><tr><th>프로젝트</th><th>호스트별</th><th class="num">PV</th></tr></thead>
+                <tbody>
+                  {metaRows.map((row) => (
+                    <tr>
+                      <td>{row.project}</td>
+                      <td>
+                        {[...row.hosts.entries()]
+                          .sort((a, b) => b[1] - a[1])
+                          .map(([host, pv]) => `${host} ${pv}`)
+                          .join(' · ')}
+                      </td>
+                      <td class="num">{count(row.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.traffic.ok }]}>
+        <h3>
+          Web Analytics 페이지뷰
+          {/* 프로젝트별 화면은 아래 표에서 이름을 눌러 들어간다 */}
+          <a class="card-src" href={SOURCE.vercel} target="_blank" rel="noreferrer">Vercel ↗</a>
+        </h3>
+        {traffic?.stale && (
+          <p class="note inline-error">
+            낡은 값 — {dateTime(traffic.fetched_at)} 기준. 새로 못 받았다 ({traffic.stale_reason})
+          </p>
+        )}
+        {!sections.traffic.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.traffic.error}</p>
+        ) : (
+          <>
+            <p class="note">7일·30일은 UTC 일 버킷 기준. read와 coo001은 계측이 없다.</p>
+
+            {trendSeries.length > 0 && chartDays.length > 1 && (
+              <figure class="chart">
+                <figcaption>
+                  일별 페이지뷰
+                  <span>
+                    계측이 붙은 {chartDays[0].slice(5).replace('-', '.')}부터 · UTC 일 버킷 · Hobby는 31일까지만 보관
+                  </span>
+                </figcaption>
+                <div class="chart-scroll" data-trend>
+                  <div class="chart-tip" hidden></div>
+                  <script type="application/json" data-trend-data set:html={JSON.stringify({
+                    days: chartDays.map(shortDay),
+                    series: trendSeries.map((s) => ({ label: s.label, color: s.color, values: s.values })),
+                    x: chartDays.map((_, i) => trendX(i)),
+                    y: trendSeries.map((s) => s.values.map((v) => trendY(v))),
+                    w: TREND.w,
+                  })} />
+                  <svg viewBox={`0 0 ${TREND.w} ${TREND.h}`} role="img" class="chart-svg"
+                       aria-label={`프로젝트별 일별 페이지뷰 추이. 아래 표에 같은 값이 있다.`}>
+                    {trendTicks.map((tick) => (
+                      <>
+                        <line class="grid" x1={TREND.left} x2={TREND.left + plotW}
+                              y1={trendY(tick)} y2={trendY(tick)} />
+                        <text class="axis" x={TREND.left - 8} y={trendY(tick)} text-anchor="end"
+                              dominant-baseline="middle">{count(tick)}</text>
+                      </>
+                    ))}
+                    {trendDayTicks.map((index) => (
+                      <text class="axis" x={trendX(index)} y={TREND.h - 8}
+                            text-anchor={index === 0 ? 'start' : index === chartDays.length - 1 ? 'end' : 'middle'}>
+                        {shortDay(chartDays[index])}
+                      </text>
+                    ))}
+                    {trendSeries.map((series) => (
+                      <path d={trendPath(series.values)} fill="none" stroke={series.color}
+                            stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+                    ))}
+                    {/* 상위 2개만 직접 라벨 — 6개를 다 찍으면 겹친다.
+                        글자는 잉크색이고 색은 옆의 점이 나른다. */}
+                    {trendSeries.slice(0, 2).map((series) => (
+                      <>
+                        <circle cx={trendX(chartDays.length - 1)}
+                                cy={trendY(series.values[series.values.length - 1])}
+                                r="4" fill={series.color} stroke="var(--surface)" stroke-width="2" />
+                        <text class="series-label" x={TREND.left + plotW + 10}
+                              y={trendY(series.values[series.values.length - 1])}
+                              dominant-baseline="middle">{series.label}</text>
+                      </>
+                    ))}
+                    {/* 세로선과 강조점은 기본 숨김 — 커서/손가락이 올라간 날만 보인다 */}
+                    <line class="crosshair" y1={TREND.top} y2={TREND.top + plotH} x1="0" x2="0" />
+                    {trendSeries.map((series) => (
+                      <circle class="focus-dot" r="4" cx="0" cy="0" fill={series.color}
+                              stroke="var(--surface)" stroke-width="2" />
+                    ))}
+                    {/* 날짜별 세로 띠 전체가 히트 영역이다 — 점보다 훨씬 맞히기 쉽다 */}
+                    {chartDays.map((_, index) => (
+                      <rect class="hit" data-i={index} fill="transparent"
+                            x={trendX(index) - (stepX || plotW) / 2} y={TREND.top}
+                            width={stepX || plotW} height={plotH} />
+                    ))}
+                  </svg>
+                </div>
+                <ul class="legend">
+                  {trendSeries.map((series) => (
+                    <li><span class="swatch" style={`background:${series.color}`} />{series.label}</li>
+                  ))}
+                </ul>
+              </figure>
+            )}
+            <script is:inline>
+              // 선그래프 호버 — 날짜 띠에 커서/손가락이 들어오면 세로선·강조점·말풍선을 띄운다.
+              // 서버에서 심은 좌표를 그대로 쓴다(다시 계산하면 축과 어긋난다).
+              (function () {
+                var box = document.querySelector('[data-trend]')
+                if (!box) return
+                var raw = box.querySelector('[data-trend-data]')
+                var svg = box.querySelector('svg')
+                var tip = box.querySelector('.chart-tip')
+                if (!raw || !svg || !tip) return
+                var d = JSON.parse(raw.textContent)
+                var line = svg.querySelector('.crosshair')
+                var dots = svg.querySelectorAll('.focus-dot')
+                var nf = new Intl.NumberFormat('ko-KR')
+
+                function show(i) {
+                  if (i == null || !d.days[i]) return
+                  line.setAttribute('x1', d.x[i])
+                  line.setAttribute('x2', d.x[i])
+                  svg.classList.add('is-active')
+                  for (var s = 0; s < dots.length; s++) {
+                    dots[s].setAttribute('cx', d.x[i])
+                    dots[s].setAttribute('cy', d.y[s][i])
+                  }
+                  var rows = d.series
+                    .map(function (se, s) {
+                      return '<span class="k"><i style="background:' + se.color + '"></i>' +
+                        se.label + '</span><b>' + nf.format(se.values[i]) + '</b>'
+                    })
+                    .join('')
+                  tip.innerHTML = '<strong>' + d.days[i] + '</strong>' + rows
+                  tip.hidden = false
+                  // 말풍선이 오른쪽 끝에서 잘리지 않게 방향을 뒤집는다
+                  var ratio = d.x[i] / d.w
+                  tip.style.left = ratio * 100 + '%'
+                  tip.style.transform = ratio > 0.6 ? 'translateX(-100%) translateX(-12px)' : 'translateX(12px)'
+                }
+                function hide() {
+                  svg.classList.remove('is-active')
+                  tip.hidden = true
+                }
+                svg.querySelectorAll('.hit').forEach(function (r) {
+                  var i = Number(r.getAttribute('data-i'))
+                  r.addEventListener('pointerenter', function () { show(i) })
+                  r.addEventListener('pointerdown', function () { show(i) })
+                })
+                box.addEventListener('pointerleave', hide)
+                svg.addEventListener('pointercancel', hide)
+              })()
+            </script>
+
+            {/* 7일 페이지뷰 막대는 아래 표의 7일 열과 같은 숫자라 지웠다. 조건 껍데기까지 걷어낸다 — 주석만 남기면
+                `weekBars.length > 0 && {}` 이 되어 화면에 [object Object] 가 찍힌다. */}
+
+            <div class="ops-table-wrap">
+              <table>
+                <thead><tr><th>프로젝트</th><th class="num">24시간</th><th class="num">7일</th><th class="num">30일</th></tr></thead>
+                <tbody>
+                  {(traffic.pageviews ?? []).map((row: any) => (
+                    <tr>
+                      {/* 이름이 그 프로젝트의 Vercel Analytics 로 가는 문이다 —
+                          경로별·기간별로 쪼개 보려면 거기서 봐야 한다.
+                          name 이 없는 행(옛 스냅샷)은 링크를 걸지 않는다 — 걸면 /undefined 로 간다. */}
+                      <td>
+                        {row.name ? (
+                          <a href={vercelProject(row.name, 'analytics')} target="_blank" rel="noreferrer">
+                            {row.label}
+                          </a>
+                        ) : (
+                          row.label
+                        )}
+                      </td>
+                      {row.analytics_installed ? (
+                        <>
+                          <td class="num">{count(row.pageviews_24h)}</td>
+                          <td class="num">{count(row.pageviews_7d)}</td>
+                          <td class="num">{count(row.pageviews_30d)}</td>
+                        </>
+                      ) : (
+                        <td colspan="3" class="not-installed">계측 없음</td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="ops-grid two nested">
+              <div>
+                <h4>프로젝트별 유입 호스트 · 7일</h4>
+                <p class="note">인앱 브라우저가 referrer를 떼므로 채널 귀속은 크게 과소집계된다.</p>
+                <div class="ops-table-wrap tall" tabindex="0" role="region" aria-label="프로젝트별 유입 호스트 표 (스크롤)">
+                  <table>
+                    <thead><tr><th>프로젝트</th><th>유입</th><th class="num">PV</th></tr></thead>
+                    <tbody>
+                      {(traffic.referrers_7d ?? []).slice(0, 20).map((row: any) => (
+                        <tr><td>{row.project}</td><td>{row.referrer}</td><td class="num">{count(row.pageviews)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4>기기 · 국가 · 7일</h4>
+                <div class="ops-table-wrap compact">
+                  <table>
+                    <thead><tr><th>기기</th><th class="num">PV</th></tr></thead>
+                    <tbody>
+                      {(traffic.devices_7d ?? []).map((row: any) => (
+                        <tr><td>{row.name}</td><td class="num">{count(row.pageviews)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div class="ops-table-wrap compact">
+                  <table>
+                    <thead><tr><th>국가</th><th class="num">PV</th></tr></thead>
+                    <tbody>
+                      {(traffic.countries_7d ?? []).slice(0, 12).map((row: any) => (
+                        <tr><td>{row.name}</td><td class="num">{count(row.pageviews)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.funnel.ok }]}>
+        <h3>
+          서브프로젝트별 유입 → 코어
+          <a class="card-src" href={SOURCE.funnelSheet} target="_blank" rel="noreferrer">시트 열기 ↗</a>
+        </h3>
+        {!sections.funnel.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.funnel.error}</p>
+        ) : (
+          <>
+            <p class="note"><strong>GA4 · 어제까지</strong> — 방문자 열만 해당한다. 랜딩·코어 클릭은 시트 발생 횟수다.</p>
+            <p class="note">방문자 칸에 <strong>시트</strong>가 붙은 행은 GA4 가 아니라 시트의 <code>visit</code>(방문당 1건)이다 — 쿠키 없이 도는 앱이라 GA4 가 사람을 못 센다.</p>
+            <p class="note">방문자와 랜딩·코어 클릭은 단위가 달라 서로 나누지 말 것.</p>
+            <p class="note">맨 오른쪽 칸은 사람당 전환율이 아니라 시트 숫자끼리의 비(코어 클릭 ÷ 랜딩)다 — 한 사람이 두 번 누르면 그만큼 올라가고 100%를 넘을 수도 있다.</p>
+            <p class="note">voice·read 는 쿠키 없이 돌아 GA4 방문자에 안 잡힌다 — 둘 다 시트로 <code>visit</code>(방문당 1건)을 보내 그 자리를 채운다. my-monologue 는 landing_view 를 안 쏴서 랜딩·전환이 비어 있다. voice 는 랜딩을 세션당 1회만 쏘므로 landing_view_again 을 더해 발생 횟수로 맞췄다 — 방문자 칸의 <code>visit</code> 은 세션 수라 <code>_again</code> 을 더하지 않는다.</p>
+            {subprojectVisitsError && (
+              <p class="inline-error">GA4 방문자를 읽지 못함 — {subprojectVisitsError}</p>
+            )}
+            {funnel.sheet_updated_at && (
+              <p class="note">시트가 스스로 집계한 시각: {funnel.sheet_updated_at} — 이게 오래됐으면 아래 숫자도 그만큼 오래된 것이다</p>
+            )}
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>서브프로젝트</th>
+                    <th class="num">방문자 · 어제</th><th class="num">방문자 · 7일</th>
+                    <th class="num">랜딩 · 어제</th><th class="num">랜딩 · 7일</th>
+                    <th class="num">코어 클릭 · 어제</th><th class="num">코어 클릭 · 7일</th>
+                    <th class="num">코어 클릭 ÷ 랜딩</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {subprojectFunnelRows.map((row) => (
+                    <tr>
+                      <td>{row.label}<small>{row.host}</small></td>
+                      {row.visitorsState !== 'ok' && row.visitorsState !== 'sheet' ? (
+                        <td class="num" colspan="2">
+                          <small>
+                            {row.visitorsState === 'error'
+                              ? 'GA4 읽지 못함'
+                              : row.visitorsState === 'cookieless'
+                                ? '쿠키 없음'
+                                : '—'}
+                          </small>
+                        </td>
+                      ) : (
+                        <>
+                          <td class="num">
+                            {count(row.visitorsYesterday)}
+                            {row.visitorsState === 'sheet' && <small>시트</small>}
+                          </td>
+                          <td class="num">
+                            {count(row.visitorsSevenDays)}
+                            {row.visitorsState === 'sheet' && <small>시트</small>}
+                          </td>
+                        </>
+                      )}
+                      {row.landingYesterday === null ? (
+                        <>
+                          <td class="num">—</td><td class="num">—</td>
+                        </>
+                      ) : (
+                        <>
+                          <td class="num">
+                            {count(row.landingYesterday)}
+                            {row.landingCounting === '세션 1회 집계' && <small>세션 1회</small>}
+                          </td>
+                          <td class="num">
+                            {count(row.landingSevenDays)}
+                            {row.landingCounting === '세션 1회 집계' && <small>세션 1회</small>}
+                          </td>
+                        </>
+                      )}
+                      <td class="num">{count(row.coreClicksYesterday)}</td>
+                      <td class="num">{count(row.coreClicksSevenDays)}</td>
+                      <td class="num">{row.coreConversion === null ? '—' : `${row.coreConversion}%`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.funnel.ok }]}>
+        <h3>
+          유입 기록 시트
+          <span class="card-srcs">
+            <a class="card-src" href={SOURCE.funnelSheet} target="_blank" rel="noreferrer">시트 열기 ↗</a>
+            <a class="card-src" href={SOURCE.ga4} target="_blank" rel="noreferrer" title="속성 ID 를 모아 두지 않았다 — 마지막으로 본 속성으로 열리니 acttub 속성인지 확인할 것">GA4 ↗</a>
+          </span>
+        </h3>
+        {!sections.funnel.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.funnel.error}</p>
+        ) : (
+          <>
+            <p class="note">요약 탭 집계 · selftest, gate-check, deploy_probe 제외 · 비율 계산 안 함</p>
+            {funnel.sheet_updated_at && (
+              <p class="note">시트가 스스로 집계한 시각: {funnel.sheet_updated_at} — 이게 오래됐으면 아래 숫자도 그만큼 오래된 것이다</p>
+            )}
+
+            {funnel.visits_error && (
+              <>
+                <h4>호스트별 방문 · GA4</h4>
+                <p class="inline-error">읽지 못함 — {funnel.visits_error}</p>
+              </>
+            )}
+            {(funnel.visits ?? []).length > 0 && (
+              <>
+                <h4>호스트별 방문 · GA4</h4>
+                {/* 코어의 GA 는 "로그인 + privacy v2 동의" 뒤에서만 켜진다.
+                    가입 전 방문자는 세션·사용자로 안 잡히므로 코어 숫자는 실제보다 작다. */}
+                <p class="note">
+                  <strong>GA4 · 어제까지</strong> —{' '}
+                  코어(acttub.com)는 로그인·동의 뒤에만 계측돼 실제 방문보다 작게 나온다 —
+                  가입 전에 들어왔다 나간 사람은 여기 없다
+                </p>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>호스트</th>
+                        <th class="num">어제 세션</th><th class="num">어제 사용자</th>
+                        <th class="num">7일 세션</th><th class="num">7일 사용자</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(funnel.visits ?? []).map((row: any) => (
+                        <tr>
+                          <td>{row.host}</td>
+                          <td class="num">{count(row.yesterday_sessions)}</td>
+                          <td class="num">{count(row.yesterday_users)}</td>
+                          <td class="num">{count(row.seven_days_sessions)}</td>
+                          <td class="num">{count(row.seven_days_users)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            <h4>그중 광고로 온 것 · GA4 매체</h4>
+            {paidByHost.length === 0 ? (
+              <p class="note">
+                유입 매체 축이 아직 안 붙었다 — 시트 요약 스크립트를 갱신해야 한다
+                {funnel.mediums_error ? ` (${funnel.mediums_error})` : ''}
+              </p>
+            ) : (
+              <>
+                {/* paid 0 을 "광고를 안 돌렸다"로 읽으면 틀린다 — 부스트 화면에
+                    UTM 링크를 안 넣으면 광고 유입이 organic 으로 섞인다. */}
+                <p class="note">
+                  <strong>GA4 · 어제까지</strong> —{' '}
+                  광고분은 링크에 utm_medium 이 붙어야만 갈린다. 광고를 돌렸는데 여기가 0 이면
+                  부스트 화면의 웹사이트 주소에 UTM 링크를 안 넣은 것이다 —
+                  Meta 는 광고 목적지 URL 을 API 로 주지 않아 확인할 곳이 여기뿐이다
+                </p>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>서브프로젝트</th>
+                        <th class="num">7일 세션</th><th class="num">그중 광고</th><th class="num">광고 비중</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paidByHost.map((row) => (
+                        <tr>
+                          <td>{row.host}</td>
+                          <td class="num">{count(row.total)}</td>
+                          <td class="num">{count(row.paid)}</td>
+                          <td class="num">
+                            {row.total > 0 ? `${Math.round((row.paid / row.total) * 100)}%` : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            <h4>광고 링크별 도달 · GA4 캠페인</h4>
+            {adReachRows.length === 0 ? (
+              <p class="note">
+                캠페인 축이 아직 없다
+                {funnel.campaigns_error ? ` — ${funnel.campaigns_error}` : ''}
+              </p>
+            ) : (
+              <>
+                {/* 캠페인은 우리가 utm_campaign 에 넣은 서브프로젝트 키다.
+                    "보낸 곳"과 "도착지"가 다른 줄이 광고비가 흘러간 경로다. */}
+                <p class="note">
+                  <strong>GA4 · 어제까지</strong> —{' '}
+                  광고와 실제로 세션이 있던 곳(<strong>도착지</strong>)이다. 둘이 다르면 그
+                  광고로 온 사람이 거기서 더 넘어간 것이다 — 위 표의 paid 가 광고 없는
+                  서비스에도 잡히는 이유다. 이름은 GA4 가 준 Meta ID 를 광고 목록으로 옮긴
+                  것이고, 못 찾은 건 ID 그대로 보인다
+                </p>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      {/* 부스트는 캠페인 하나에 광고 하나라 두 이름이 같은 문자열이다.
+                          칸을 나누면 같은 글이 두 번 보이므로 더 구체적인 쪽만 쓴다. */}
+                      <tr>
+                        <th>광고</th>
+                        <th>도착지</th>
+                        <th class="num">어제 세션</th><th class="num">7일 세션</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adReachRows.map((row: any) => (
+                        <tr>
+                          <td>{adReachHasContent ? labelContent(row.content) : labelCampaign(row.campaign)}</td>
+                          <td>{row.host}</td>
+                          <td class="num">{count(row.yesterday_sessions)}</td>
+                          <td class="num">{count(row.seven_days_sessions)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            <h4>일자별 세션 · 광고분 분리</h4>
+            {dailySessions.length === 0 ? (
+              <p class="note">
+                일자별 축이 아직 없다{funnel.daily_error ? ` — ${funnel.daily_error}` : ''}
+              </p>
+            ) : (
+              <>
+                <p class="note"><strong>GA4 · 어제까지</strong></p>
+                <div class="ops-table-wrap tall">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>날짜</th><th class="num">전체 세션</th>
+                        <th class="num">광고분</th><th class="num">광고 비중</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dailySessions.map((row) => (
+                        <tr>
+                          <td>{row.date}</td>
+                          <td class="num">{count(row.total)}</td>
+                          <td class="num">{count(row.paid)}</td>
+                          <td class="num">
+                            {row.total > 0 ? `${Math.round((row.paid / row.total) * 100)}%` : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            <h4>신규 · 재방문</h4>
+            {newReturning.length === 0 ? (
+              <p class="note">
+                신규·재방문 축이 아직 없다
+                {funnel.new_returning_error ? ` — ${funnel.new_returning_error}` : ''}
+              </p>
+            ) : (
+              <>
+                <p class="note"><strong>GA4 · 어제까지</strong></p>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>서브프로젝트</th><th class="num">신규</th>
+                        <th class="num">재방문</th><th class="num">신규 비중</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {newReturning.map((row) => (
+                        <tr>
+                          <td>{row.host}</td>
+                          <td class="num">{count(row.fresh)}</td>
+                          <td class="num">{count(row.back)}</td>
+                          <td class="num">
+                            {row.fresh + row.back > 0
+                              ? `${Math.round((row.fresh / (row.fresh + row.back)) * 100)}%`
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            {/* 채널별 누적 클릭 막대는 아래 코어로 나간 클릭 표의 누적 열과 같은 숫자라 지웠다. 조건 껍데기까지 걷어낸다 — 주석만 남기면
+                `channelBars.length > 0 && {}` 이 되어 화면에 [object Object] 가 찍힌다. */}
+
+            <div class="ops-grid two nested">
+              <div>
+                <h4>코어로 나간 클릭</h4>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead><tr><th>채널</th><th class="num">어제</th><th class="num">7일</th><th class="num">누적</th></tr></thead>
+                    <tbody>
+                      {(funnel.clicks ?? []).map((row: any) => (
+                        <tr>
+                          <td>{row.channel}</td>
+                          <td class="num">{count(row.yesterday)}</td>
+                          <td class="num">{count(row.seven_days)}</td>
+                          <td class="num">{count(row.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4>서브프로젝트 내부 행동</h4>
+                <div class="ops-table-wrap tall" tabindex="0" role="region" aria-label="서브프로젝트 내부 행동 표 (스크롤)">
+                  <table>
+                    <thead><tr><th>프로젝트</th><th>이벤트</th><th class="num">어제</th><th class="num">7일</th></tr></thead>
+                    <tbody>
+                      {(funnel.events ?? []).map((row: any) => (
+                        <tr>
+                          <td>
+                            {row.project}
+                            {row.counting === '세션 1회 집계' && <small>세션 1회 집계</small>}
+                          </td>
+                          <td>{row.event}</td>
+                          <td class="num">{count(row.yesterday)}</td>
+                          <td class="num">{count(row.seven_days)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <p class="fixed-warning">수집 엔드포인트가 무인증 공개라 이 숫자는 위조 가능하다</p>
+          </>
+        )}
+      </article>
+
+      {/* 위 카드가 "어디서 얼마나 왔나"라면 이 카드는 "어디로 들어와 뭘 하고 갔나"다.
+          전부 같은 요약 시트의 GA4 구역(G~K)에서 온다 — 시트 요약 스크립트를 갱신하기
+          전에는 각 표가 "아직 안 붙었다"로 뜬다. */}
+      <article class:list={['ops-card', { disconnected: !sections.funnel.ok }]}>
+        <h3>
+          GA4 자세히
+          <span class="card-srcs">
+            <a class="card-src" href={SOURCE.funnelSheet} target="_blank" rel="noreferrer">시트 열기 ↗</a>
+            <a class="card-src" href={SOURCE.ga4} target="_blank" rel="noreferrer" title="속성 ID 를 모아 두지 않았다 — 마지막으로 본 속성으로 열리니 acttub 속성인지 확인할 것">GA4 ↗</a>
+          </span>
+        </h3>
+        {!sections.funnel.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.funnel.error}</p>
+        ) : (
+          <>
+            <p class="note">
+              <strong>GA4 · 어제까지</strong> — 코어(acttub.com)는 로그인·동의 뒤에만 계측된다.
+              가입 전에 들어왔다 나간 사람은 어느 표에도 없다
+            </p>
+
+            <h4>어디로 들어오나 · 랜딩 페이지</h4>
+            {(funnel.landing_pages ?? []).length === 0 ? (
+              <p class="note">아직 안 붙었다 — 시트 요약 스크립트를 갱신해야 한다{funnel.landing_pages_error ? ` (${funnel.landing_pages_error})` : ''}</p>
+            ) : (
+              <div class="ops-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>호스트</th><th>랜딩 페이지</th>
+                      <th class="num">어제 세션</th><th class="num">7일 세션</th><th class="num">7일 사용자</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(funnel.landing_pages ?? []).slice(0, 20).map((row: any) => (
+                      <tr>
+                        <td>{row.host}</td>
+                        <td>{row.landing_page}</td>
+                        <td class="num">{count(row.yesterday_sessions)}</td>
+                        <td class="num">{count(row.seven_days_sessions)}</td>
+                        <td class="num">{count(row.seven_days_users)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {(funnel.landing_pages ?? []).length > 20 && (
+              <p class="note">7일 세션 상위 20개만 — 시트에는 {count((funnel.landing_pages ?? []).length)}개가 있다</p>
+            )}
+
+            <h4>어디서 오나 · 유입 출처</h4>
+            {/* medium 만으로는 인스타·카카오·구글이 안 갈린다. source 가 그걸 가른다. */}
+            {(funnel.sources ?? []).length === 0 ? (
+              <p class="note">아직 안 붙었다 — 시트 요약 스크립트를 갱신해야 한다{funnel.sources_error ? ` (${funnel.sources_error})` : ''}</p>
+            ) : (
+              <div class="ops-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>호스트</th><th>출처</th><th>매체</th>
+                      <th class="num">어제 세션</th><th class="num">7일 세션</th><th class="num">7일 사용자</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(funnel.sources ?? []).slice(0, 20).map((row: any) => (
+                      <tr>
+                        <td>{row.host}</td>
+                        <td>{row.source}</td>
+                        <td>{row.medium || '—'}</td>
+                        <td class="num">{count(row.yesterday_sessions)}</td>
+                        <td class="num">{count(row.seven_days_sessions)}</td>
+                        <td class="num">{count(row.seven_days_users)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {(funnel.sources ?? []).length > 20 && (
+              <p class="note">7일 세션 상위 20개만 — 시트에는 {count((funnel.sources ?? []).length)}개가 있다</p>
+            )}
+
+            <h4>무엇으로 · 어디서 보나</h4>
+            {(funnel.devices ?? []).length === 0 && (funnel.countries ?? []).length === 0 ? (
+              <p class="note">아직 안 붙었다 — 시트 요약 스크립트를 갱신해야 한다{funnel.devices_error ? ` (${funnel.devices_error})` : ''}</p>
+            ) : (
+              <div class="ops-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>호스트</th><th>기기 · 지역</th>
+                      <th class="num">어제 세션</th><th class="num">7일 세션</th><th class="num">7일 사용자</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...(funnel.devices ?? []), ...(funnel.countries ?? [])].map((row: any) => (
+                      <tr>
+                        <td>{row.host}</td>
+                        <td>{row.device ?? row.country}</td>
+                        <td class="num">{count(row.yesterday_sessions)}</td>
+                        <td class="num">{count(row.seven_days_sessions)}</td>
+                        <td class="num">{count(row.seven_days_users)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <h4>얼마나 머무나 · 참여</h4>
+            {(funnel.engagement ?? []).length === 0 ? (
+              <p class="note">아직 안 붙었다 — 시트 요약 스크립트를 갱신해야 한다{funnel.engagement_error ? ` (${funnel.engagement_error})` : ''}</p>
+            ) : (
+              <div class="ops-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>호스트</th>
+                      <th class="num">7일 참여 세션</th><th class="num">7일 참여율</th><th class="num">7일 평균 체류</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(funnel.engagement ?? []).map((row: any) => (
+                      <tr>
+                        <td>{row.host}</td>
+                        <td class="num">{count(row.seven_days_engaged_sessions)}</td>
+                        <td class="num">{row.seven_days_engagement_rate_percent}%</td>
+                        <td class="num">
+                          {Math.floor((row.seven_days_average_session_duration_seconds ?? 0) / 60)}분{' '}
+                          {(row.seven_days_average_session_duration_seconds ?? 0) % 60}초
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <h4>GA4 가 센 이벤트</h4>
+            {/* 위 "서브프로젝트 내부 행동"은 무인증 공개 엔드포인트로 들어온 값이라
+                위조가 가능하다. 이 표는 그것과 대조할 수 있는 다른 축이다. */}
+            {(funnel.ga4_events ?? []).length === 0 ? (
+              <p class="note">아직 안 붙었다 — 시트 요약 스크립트를 갱신해야 한다{funnel.ga4_events_error ? ` (${funnel.ga4_events_error})` : ''}</p>
+            ) : (
+              <>
+                <p class="note">위 "서브프로젝트 내부 행동"과 대조하는 축이다 — 그쪽은 무인증 공개 엔드포인트라 위조가 가능하다</p>
+                <div class="ops-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>호스트</th><th>이벤트</th>
+                        <th class="num">어제</th><th class="num">7일</th><th class="num">7일 사용자</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(funnel.ga4_events ?? []).slice(0, 20).map((row: any) => (
+                        <tr>
+                          <td>{row.host}</td>
+                          <td>{row.event}</td>
+                          <td class="num">{count(row.yesterday_event_count)}</td>
+                          <td class="num">{count(row.seven_days_event_count)}</td>
+                          <td class="num">{count(row.seven_days_users)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {(funnel.ga4_events ?? []).length > 20 && (
+                  <p class="note">7일 이벤트 수 상위 20개만 — 시트에는 {count((funnel.ga4_events ?? []).length)}개가 있다</p>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !seo.ok }]}>
+        <h3>
+          검색 · Search Console
+          <a class="card-src" href={SOURCE.searchConsole} target="_blank" rel="noreferrer">서치콘솔 ↗</a>
+        </h3>
+        {!seo.ok ? (
+          <p class="disconnected-copy">미연결 — {seo.error}</p>
+        ) : (
+          <>
+            {/* 수집기가 Search Console API 로 읽어 온 값이다(collector/seo_section.py). GSC 는 집계가
+                2~3일 늦고, 속성을 2026-09-17 에 열어서 첫 주는 0 에 가깝다. 네이버는 API 가 없어
+                링크만 둔다 — 소유확인·수집 현황은 서치어드바이저에서 본다. */}
+            <p class="note">
+              Google 검색 노출 · {seo.range.start ?? '—'} ~ {seo.range.end ?? '—'} · {seo.range.note ?? 'GSC 집계는 2~3일 지연'}
+              {seo.fetchedAt && ` · GSC 조회 ${dateTime(seo.fetchedAt)}`}
+              <br />네이버는 API 가 없어 숫자가 여기 없다 —{' '}
+              <a href={SOURCE.naverSearchAdvisor} target="_blank" rel="noreferrer">서치어드바이저 ↗</a>
+            </p>
+
+            <div class="stat-row">
+              <div><span>28일 클릭</span><strong>{count(seo.totals.d28.clicks)}</strong></div>
+              <div><span>28일 노출</span><strong>{count(seo.totals.d28.impressions)}</strong></div>
+              <div><span>28일 CTR</span><strong>{pct(seo.totals.d28.ctr)}</strong></div>
+              <div><span>평균 순위</span><strong>{position(seo.totals.d28.position)}</strong></div>
+            </div>
+            <p class="note">
+              최근 7일: 클릭 {count(seo.totals.d7.clicks)} · 노출 {count(seo.totals.d7.impressions)} · CTR {pct(seo.totals.d7.ctr)} · 순위 {position(seo.totals.d7.position)}
+            </p>
+            {seo.days.length > 0 && (
+              <p class="note">
+                일별 노출 (최근 14일):{' '}
+                {seo.days.slice(-14).map((row) => `${shortDay(row.date)} ${row.impressions}`).join(' · ')}
+              </p>
+            )}
+
+            <h4>목표 검색어 · 순위가 목표다</h4>
+            {/* SEO 의 목표 검색어(SOMA-536). GSC 에 그 검색어 행이 아예 없으면 —(노출 0 이 아니라
+                "아직 안 보인다"). 순위는 1 에 가까울수록 위, 10 안이면 1페이지다. */}
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>검색어</th>
+                    <th class="num">순위</th><th class="num">노출</th><th class="num">클릭</th><th class="num">CTR</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {seo.targetQueries.map((row) => (
+                    <tr>
+                      <td>{row.query}</td>
+                      <td class:list={['num', { 'state': row.position != null && row.position <= 10 }]}>{position(row.position)}</td>
+                      <td class="num">{count(row.impressions)}</td>
+                      <td class="num">{count(row.clicks)}</td>
+                      <td class="num">{pct(row.ctr)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h4>페이지 그룹 · 어디로 들어오나</h4>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>그룹</th>
+                    <th class="num">페이지</th><th class="num">노출</th><th class="num">클릭</th><th class="num">순위</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {seo.pageGroups.map((row) => (
+                    <tr>
+                      <td>{row.label}</td>
+                      <td class="num">{count(row.pages)}</td>
+                      <td class="num">{count(row.impressions)}</td>
+                      <td class="num">{count(row.clicks)}</td>
+                      <td class="num">{position(row.position)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {seo.topQueries.length > 0 && (
+              <p class="note">
+                노출 상위 검색어:{' '}
+                {seo.topQueries.slice(0, 8).map((row) => `${row.query} (${count(row.impressions)} · ${position(row.position)}위)`).join(' · ')}
+              </p>
+            )}
+
+            <h4>색인 상태 · 주요 URL 12개</h4>
+            {/* URL 검사 API 결과. 새 페이지가 "색인됨"으로 바뀌는 시점이 검색 유입의 출발선이다. */}
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>경로</th><th>상태</th><th>마지막 크롤</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {seo.indexStatus.map((row) => (
+                    <tr>
+                      <td>{row.path}</td>
+                      <td class:list={{ 'state': row.indexed, 'state-bad': !!row.error }}>{row.label}</td>
+                      <td>{row.lastCrawlTime ? dateTime(row.lastCrawlTime) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <p class="note">
+              sitemap:{' '}
+              {seo.sitemaps.length > 0
+                ? seo.sitemaps
+                    .map((s) => `${s.path.replace(/^https?:\/\/[^/]+/, '')} 제출 ${count(s.submitted)} · 오류 ${count(s.errors)} · 마지막 읽음 ${s.lastDownloaded ? dateTime(s.lastDownloaded) : '—'}`)
+                    .join(' · ')
+                : '제출된 sitemap 없음'}
+              <br />사이트 신호: sitemap URL {count(seo.site.sitemapUrlCount)}개 · 배포 commit {seo.site.healthCommit ?? '—'}
+            </p>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !play.ok }]}>
+        <h3>
+          스토어 · Google Play
+          <a class="card-src" href={SOURCE.playConsole} target="_blank" rel="noreferrer">플레이 콘솔 ↗</a>
+        </h3>
+        {!play.ok ? (
+          <p class="disconnected-copy">미연결 — {play.error}</p>
+        ) : (
+          <>
+            {/* 수집기가 Play 통계 버킷(gs://pubsite_prod_…/stats)에서 읽는다. 하루 한 번 올라오고 며칠
+                늦어서 7일·28일은 각 보고서의 마지막 날짜로 끝난다. 방문이 적으면 유입 경로가 Other 로 묶인다. */}
+            <p class="note">
+              스토어 등록정보 · 마지막 보고서 {play.store.latestDate ?? '—'} · 설치 보고서 {play.installs.latestDate ?? '—'}
+              {play.fetchedAt && ` · 조회 ${dateTime(play.fetchedAt)}`}
+            </p>
+            <div class="stat-row">
+              <div><span>28일 방문자</span><strong>{count(play.store.d28.visitors)}</strong></div>
+              <div><span>28일 설치 전환</span><strong>{count(play.store.d28.acquisitions)}</strong></div>
+              <div><span>전환율</span><strong>{pct(play.store.d28.conversion)}</strong></div>
+              <div><span>활성 기기</span><strong>{count(play.installs.activeDevices)}</strong></div>
+            </div>
+            <p class="note">
+              최근 7일: 방문 {count(play.store.d7.visitors)} · 설치 전환 {count(play.store.d7.acquisitions)} · 전환율 {pct(play.store.d7.conversion)}
+              <br />설치 보고서 7일: 설치 {count(play.installs.d7.installs)} · 삭제 {count(play.installs.d7.uninstalls)} · 28일: 설치 {count(play.installs.d28.installs)} · 삭제 {count(play.installs.d28.uninstalls)}
+            </p>
+            {play.store.days.length > 0 && (
+              <p class="note">
+                일별 방문 (최근 14일):{' '}
+                {play.store.days.slice(-14).map((row) => `${shortDay(row.date)} ${row.visitors}`).join(' · ')}
+              </p>
+            )}
+            {play.store.sources.length > 0 && (
+              <p class="note">
+                유입 경로 · 검색어 (28일):{' '}
+                {play.store.sources.map((row) => `${row.source} / ${row.searchTerm} ${count(row.visitors)}명`).join(' · ')}
+              </p>
+            )}
+          </>
+        )}
+      </article>
+  </section>

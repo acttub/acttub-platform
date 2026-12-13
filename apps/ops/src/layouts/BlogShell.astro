@@ -1,0 +1,48 @@
+---
+/** 블로그 글쓰기 전용 밝은 껍데기(SOMA-834). AdsShell 과 같은 톤. 로그아웃은 /ops 가 받는다. */
+interface Props { title: string }
+const { title } = Astro.props
+---
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{title} — ACTTUB 블로그</title>
+<meta name="robots" content="noindex, nofollow" />
+</head>
+<body>
+<header class="bg-top">
+  <div class="bg-logo">ACTTUB <span>블로그</span></div>
+  <div class="bg-top-actions">
+    <a class="bg-back" href="/ops">ops로</a>
+    <form method="post" action="/ops" class="bg-inline">
+      <input type="hidden" name="action" value="logout" />
+      <button type="submit" class="bg-btn bg-ghost">로그아웃</button>
+    </form>
+  </div>
+</header>
+<slot />
+</body>
+</html>
+
+<style is:global>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #F2F4F6; color: #191F28; letter-spacing: -0.02em; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif; font-size: 14px; line-height: 1.5; word-break: keep-all; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.bg-top { height: 60px; background: #fff; border-bottom: 1px solid #E5E8EB; display: flex; align-items: center; justify-content: space-between; padding: 0 32px; position: sticky; top: 0; z-index: 5; }
+.bg-logo { font-weight: 800; font-size: 17px; }
+.bg-logo span { color: #4880EE; }
+.bg-top-actions { display: flex; align-items: center; gap: 8px; }
+.bg-inline { margin: 0; }
+.bg-back { font-size: 12px; color: #8B95A1; text-decoration: none; margin-right: 6px; }
+.bg-btn { height: 40px; padding: 0 18px; border-radius: 10px; border: 0; font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.bg-btn:disabled { opacity: .5; cursor: default; }
+.bg-primary { background: #4880EE; color: #fff; }
+.bg-primary:hover:not(:disabled) { background: #3268D8; }
+.bg-ghost { background: #F2F4F6; color: #333D4B; }
+.bg-second { background: #fff; color: #333D4B; border: 1px solid #E5E8EB; }
+.bg-small { height: 32px; padding: 0 12px; font-size: 13px; }
+</style>

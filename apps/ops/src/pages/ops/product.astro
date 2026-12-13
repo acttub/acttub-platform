@@ -1,0 +1,31 @@
+---
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import { deriveAllPage } from '../../lib/all-page'
+import { readSnapshot, runLiveProbes } from '../../lib/ops-data'
+import Product from '../../components/sections/Product.astro'
+
+export const prerender = false
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const probes = await runLiveProbes(true)
+const data = deriveAllPage(snapshot, { snapshotStale, probes })
+---
+<OpsPage
+  title="제품"
+  pageHint={data.productHint}
+  reachHint={data.reachHint}
+  adsHint={data.adsHint}
+  productHint={data.productHint}
+  aiHint={data.aiHint}
+  infraHint={data.infraHint}
+  jiraHint={data.jiraHint}
+  {snapshot}
+  {snapshotStale}
+  alarms={data.alarms}
+>
+  <Product {data} />
+</OpsPage>

@@ -1,0 +1,33 @@
+---
+/** v2 · 대본 리딩 — 최근 사용자·세션과 누적 품질 지표. */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import ReadingMetrics from '../../components/v2/ReadingMetrics.astro'
+import ChartScript from '../../components/v2/ChartScript.astro'
+import { readSnapshot } from '../../lib/ops-data'
+import { coreClock } from '../../lib/v2'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const clock = coreClock(snapshot)
+---
+<OpsPage
+  title="대본 리딩"
+  pageHint={`최근 7일 사용자·세션과 누적 완료율·평균 시간 · ${clock.source} · 팀 제외`}
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+>
+  <div class="ops-overview">
+    <p><a class="btn btn-ghost" href="/ops/reading-sessions">리딩 음성·대본 →</a></p>
+    <ReadingMetrics {snapshot} />
+    <p class="muted v2-note">{clock.source} · 팀 제외(팀 이메일 + OPS_TEAM_ACTORS 가명)</p>
+  </div>
+  <ChartScript />
+</OpsPage>

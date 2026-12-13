@@ -1,0 +1,114 @@
+---
+/** 가입일별 72시간 — 가입자 · 72h 첫 시작 · 시작률 · 72h 첫 완료 · 완료율. 정의는 lib/signup-72h. */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import { readSnapshot } from '../../lib/ops-data'
+import { coreClock } from '../../lib/v2'
+import { parseMentoringRange } from '../../lib/growth-mentoring'
+import { GROWTH_VIEW_CSS } from '../../lib/growth-mentoring-view'
+import { deriveSignup72h } from '../../lib/signup-72h'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const clock = coreClock(snapshot)
+const nowMs = Date.now()
+const range = parseMentoringRange(Astro.url.searchParams.get('from'), Astro.url.searchParams.get('to'), nowMs)
+const VERSIONS = ['1.0.1', '0.1.5', '0.1.4']
+const vParam = Astro.url.searchParams.get('v')
+const version = vParam && VERSIONS.includes(vParam) ? vParam : null
+const report = deriveSignup72h(snapshot.sections.core?.ok ? snapshot.sections.core.data : null, { from: range.from, to: range.to, asOfMs: nowMs, version })
+
+const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
+const DOW = ['일', '월', '화', '수', '목', '금', '토']
+const dow = (day: string) => DOW[new Date(`${day}T00:00:00Z`).getUTCDay()]
+const n = (v: number) => v.toLocaleString('ko-KR')
+const pct = (part: number, whole: number) => (whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : '—')
+const back = (days: number) => new Date(new Date(`${range.today}T00:00:00Z`).getTime() - days * 86400000).toISOString().slice(0, 10)
+const presets = [
+  { label: '최근 2주', from: back(13), to: range.today },
+  { label: '최근 4주', from: back(27), to: range.today },
+  { label: '9/14부터 전체', from: '2026-09-14', to: range.today },
+]
+const isOn = (p: { from: string; to: string }) => !version && range.from === p.from && range.to === p.to
+const all = { from: '2026-09-14', to: range.today }
+---
+<OpsPage
+  title="가입일별 72시간"
+  pageHint={`가입 ${md(range.from)}~${md(range.to)}${version ? ` · 앱 ${version}으로 가입` : ''} · ${clock.source} · 팀 제외`}
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+>
+  <Fragment set:html={`<style>${GROWTH_VIEW_CSS}
+    .s72 .gm-table td.is-rate { font-weight: 700 }
+    .s72 .gm-table tr.is-pending td, .s72 .gm-table tr.is-pending th { opacity: .6 }
+    .s72 .gm-table tr.is-total th, .s72 .gm-table tr.is-total td { border-top: 2px solid var(--line, #333) }
+    .s72-def { margin: 0 0 12px; line-height: 1.6 }
+  </style>`} />
+  <div class="gm s72">
+    <div class="gm-range">
+      <div class="gm-range-ctrl" aria-label="가입 기간">
+        {presets.map((p) => <a class:list={['gm-chip', { on: isOn(p) }]} href={`/ops/signup-72h?from=${p.from}&to=${p.to}`}>{p.label}</a>)}
+        {VERSIONS.map((v) => <a class:list={['gm-chip', { on: version === v }]} href={`/ops/signup-72h?from=${all.from}&to=${all.to}&v=${v}`}>{v}</a>)}
+      </div>
+      <form method="get" class="gm-range-form">
+        <input type="date" name="from" value={range.from} max={range.today} aria-label="시작" />
+        <span>~</span>
+        <input type="date" name="to" value={range.to} max={range.today} aria-label="끝" />
+        {version && <input type="hidden" name="v" value={version} />}
+        <button type="submit">적용</button>
+      </form>
+    </div>
+    <p class="gm-muted s72-def">
+      가입일 = 가입한 날(KST) · 72h 첫 시작 = 가입 뒤 72시간 안에 리딩·코칭·챌린지 중 하나라도 시작한 사람 · 72h 첫 완료 = 그 72시간 안에 하나라도 끝낸 사람(리딩 끝까지 · 코칭 대화 마무리 · 챌린지 참여작 제출) · 시작률·완료율의 분모 = 그날 가입자.
+      <br />관찰 중 = 그날 가입자 중 아직 72시간이 안 지난 사람이 있어 숫자가 더 오를 수 있는 날(합계에서 뺌). 가입 시각이 시 단위로 저장돼 72시간 끝이 최대 1시간 이르다.
+      <br />1.0.1 · 0.1.5 · 0.1.4 = 가입할 때 쓴 앱 버전으로 가입한 사람만(웹 가입과 버전 기록이 없는 옛 가입은 빠짐).
+    </p>
+    {report.status !== 'ready' ? (
+      <p class="gm-warn">{report.reason}</p>
+    ) : (
+      <table class="gm-table">
+        <thead>
+          <tr>
+            <th>가입일</th>
+            <th class="gm-num">가입자</th>
+            <th class="gm-num">72h 첫 시작</th>
+            <th class="gm-num">시작률</th>
+            <th class="gm-num">72h 첫 완료</th>
+            <th class="gm-num">완료율</th>
+          </tr>
+        </thead>
+        <tbody>
+          {report.total.days > 0 && (
+            <tr class="is-total">
+              <th scope="row">합계 {md(report.total.from!)}~{md(report.total.to!)}<small> 관찰 끝난 {report.total.days}일</small></th>
+              <td class="gm-num">{n(report.total.signups)}</td>
+              <td class="gm-num">{n(report.total.started)}</td>
+              <td class="gm-num is-rate">{pct(report.total.started, report.total.signups)}</td>
+              <td class="gm-num">{n(report.total.completed)}</td>
+              <td class="gm-num is-rate">{pct(report.total.completed, report.total.signups)}</td>
+            </tr>
+          )}
+          {report.rows.map((r) => (
+            <tr class:list={{ 'is-pending': r.pending > 0 }}>
+              <th scope="row">{md(r.day)} ({dow(r.day)}){r.pending > 0 && <span class="gm-tag">관찰 중 {r.pending}명</span>}</th>
+              <td class="gm-num">{n(r.signups)}</td>
+              <td class="gm-num">{n(r.started)}</td>
+              <td class="gm-num is-rate">{pct(r.started, r.signups)}</td>
+              <td class="gm-num">{n(r.completed)}</td>
+              <td class="gm-num is-rate">{pct(r.completed, r.signups)}</td>
+            </tr>
+          ))}
+          {report.rows.length === 0 && <tr><td colspan="6" class="gm-muted">이 기간에 가입자가 없다.</td></tr>}
+        </tbody>
+      </table>
+    )}
+    <p class="muted v2-note">{clock.source} · 팀 제외(서버가 signup_rows에서 뺌, 팀 이메일 + OPS_TEAM_ACTORS 가명) · 그로스 멘토링 Before 숫자(72h 시작·완료)와 같은 정의</p>
+  </div>
+</OpsPage>

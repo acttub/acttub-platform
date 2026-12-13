@@ -1,0 +1,64 @@
+/* ops v2 — 옛 개요 문법(ops.css)에 없는 몇 가지만 더한다. 카드·숫자·차트·표는 ops.css 를 그대로 쓴다. */
+.ops-overview h3.sub { margin: 16px 0 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.v2-note { margin-top: 10px; font-size: 12px; line-height: 1.55; }
+.v2-note b { color: var(--ink); font-weight: 600; }
+.v2-halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.v2-legend { justify-content: flex-end; margin: 0 0 6px; }
+.v2-marker { fill: var(--warn); }
+.v2-worst { color: var(--bad); font-weight: 700; }
+
+/* 상태 목록 */
+.v2-alerts { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.v2-alerts li > .muted { display: block; margin: 2px 0 0 14px; font-size: 12px; }
+
+/* 카드 안 숫자 줄 — 옛 리뷰 카드(.review-stats) 문법 */
+.review-stats > div { min-width: 0; }
+.review-stats .muted { font-size: 12px; }
+.review-stats small { display: block; color: var(--muted); font-size: 11px; }
+
+/* 고르는 버튼 — 옛 앱/웹 스위치(.platform-switch)를 링크에 입힌다 */
+.v2-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+.v2-controls > span { display: inline-flex; align-items: center; gap: 8px; }
+.platform-switch a {
+  display: inline-flex; align-items: center; min-height: 30px; padding: 4px 11px;
+  color: var(--muted); font-family: var(--mono); font-size: 12px; text-decoration: none; white-space: nowrap;
+}
+.platform-switch a + a { border-left: 1px solid var(--line); }
+.platform-switch a:hover { color: var(--ink); }
+.platform-switch a.on { background: var(--primary); color: var(--bg); font-weight: 700; }
+.platform-switch span.disabled { padding: 4px 11px; opacity: .35; font-family: var(--mono); font-size: 12px; border-left: 1px solid var(--line); }
+
+/* 표 안 작은 글씨 · 상태 */
+#main td small { display: block; color: var(--muted); font-size: 10.5px; }
+.v2-swatch { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--c); vertical-align: 0; }
+
+/* 코호트 표 */
+#main .v2-cohort td, #main .v2-cohort th { white-space: nowrap; }
+#main .v2-cohort td.cell { text-align: right; font-family: var(--mono); }
+#main .v2-cohort td.cell.partial { outline: 1px dashed var(--muted); outline-offset: -3px; }
+
+.ops-tabs a.v2-archive-link { color: var(--muted); }
+
+@media (max-width: 760px) {
+  .v2-halves { grid-template-columns: 1fr; }
+}
+
+/* 개요에서 세 기능을 같은 무게로 보여준다. */
+.product-cards, .product-trends { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.product-card { border-top: 3px solid var(--product-color); padding: 18px 20px; }
+.product-card h3, .product-trends h3 { margin: 0; font-size: 17px; }
+.product-label { color: var(--muted); font-size: 13px; margin-top: 18px; }
+.product-value { font: 700 48px/1.25 var(--mono); color: var(--product-color); margin: 4px 0 12px; }
+.product-value small { color: var(--muted); font-size: 15px; font-weight: 500; margin-left: 8px; }
+.product-detail { font-size: 13px; margin: 0; min-height: 20px; }
+.product-trends > section { min-width: 0; }
+.product-common-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 18px; }
+@media (max-width: 960px) { .product-trends { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .product-cards { grid-template-columns: 1fr; } .product-value { font-size: 40px; } }
+
+.feature-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 960px) { .feature-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .feature-kpis { grid-template-columns: 1fr; } }
+
+/* 칸만 바꿔 끼우는 동안(Admin.astro data-partial) 그 칸만 흐리게 둔다. */
+[data-partial].partial-loading { opacity: .55; transition: opacity .15s; pointer-events: none; }
