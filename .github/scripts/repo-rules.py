@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""저장소 배치 규칙을 본다. 어느 디렉터리에서 실행해도 된다.
+
+    python3 .github/scripts/repo-rules.py
+
+- 잠금 파일은 루트 pnpm-lock.yaml(JS 워크스페이스)과 apps/mobile/package-lock.json(Expo 앱, npm)만 둔다.
+- docs/ 바로 아래에는 정해진 네 문서와 정해진 폴더만 둔다.
+- 루트 CLAUDE.md 는 모든 세션이 늘 읽으므로 빈 줄을 포함해 200줄을 넘지 않는다.
+- 지침 문서(CLAUDE.md·AGENTS.md)에 `next dev` 가 붙이는 안내 덩어리를 두지 않는다.
+
+추적하는 파일과 아직 추적하지 않는 새 파일(gitignore 제외)을 함께 본다. 문제가 있으면 `파일: 이유`를 찍고 1로 끝난다.
+"""
+import os
+import subprocess
+import sys
+
+LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"}
+ALLOWED_LOCKFILES = {"pnpm-lock.yaml", "apps/mobile/package-lock.json"}
+DOCS_FILES = {"PRD.md", "ARCHITECTURE.md", "ADR.md", "BRANCHING-STRATEGY.md"}
+DOCS_DIRS = {
+    "specs": "기능 스펙, <영역>/<기능>.md",
+    "deploy": "배포",
+    "agents": "에이전트 작업 규칙",
+}
+DOCS_DIRS_TEXT = ", ".join(f"docs/{folder}/({purpose})" for folder, purpose in DOCS_DIRS.items())
+ROOT_INSTRUCTIONS = "CLAUDE.md"
+ROOT_INSTRUCTIONS_MAX_LINES = 200
+INSTRUCTION_FILES = {"CLAUDE.md", "AGENTS.md"}
+NEXT_AGENT_BLOCK = "<!-- BEGIN:nextjs-agent-"
+
+
+def problems_in(root, files):
+    for rel in files:
+        if os.path.basename(rel) in LOCKFILES and rel not in ALLOWED_LOCKFILES:
+            yield (
+                f"{rel}: 둘 수 없는 잠금 파일이다. JS 는 루트에서 pnpm 으로(pnpm-lock.yaml), "
+                "apps/mobile 만 npm 으로(apps/mobile/package-lock.json) 관리한다."
+            )
+        parts = rel.split("/")
+        if parts[0] == "docs" and len(parts) == 2 and parts[1] not in DOCS_FILES:
+            yield (
+                f"{rel}: docs/ 바로 아래에는 {', '.join(sorted(DOCS_FILES))} 만 둔다. 다른 문서는 {DOCS_DIRS_TEXT}에, "
+                "앱 하나의 문서는 그 앱 디렉터리에 두고, 끝난 계획은 지우고 git 이력에 맡긴다."
+            )
+        if parts[0] == "docs" and len(parts) > 2 and parts[1] not in DOCS_DIRS:
+            yield f"{rel}: docs/{parts[1]}/ 는 정해진 폴더가 아니다. {DOCS_DIRS_TEXT} 가운데 맞는 곳에 둔다."
+        path = os.path.join(root, rel)
+        if parts[-1] in INSTRUCTION_FILES and not os.path.islink(path) and os.path.isfile(path):
+            with open(path, encoding="utf-8") as fh:
+                if NEXT_AGENT_BLOCK in fh.read():
+                    yield (
+                        f"{rel}: `next dev` 가 붙인 안내 덩어리(<!-- BEGIN:nextjs-agent-...)가 있다. 덩어리를 지우고 "
+                        "그 앱 next.config 의 agentRules: false 를 확인한다."
+                    )
+    path = os.path.join(root, ROOT_INSTRUCTIONS)
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as fh:
+            lines = sum(1 for _ in fh)
+        if lines > ROOT_INSTRUCTIONS_MAX_LINES:
+            yield (
+                f"{ROOT_INSTRUCTIONS}: {lines}줄이다. {ROOT_INSTRUCTIONS_MAX_LINES}줄 이하로 줄인다. "
+                "한 앱에만 해당하는 문장은 apps/<app>/CLAUDE.md 로, 검사가 막는 문장은 지운다."
+            )
+
+
+def main():
+    root = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    listed = subprocess.run(
+        ["git", "-C", root, "-c", "core.quotePath=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        capture_output=True, text=True, check=True,
+    ).stdout.split("\0")
+    files = sorted({rel for rel in listed if rel and os.path.lexists(os.path.join(root, rel))})
+    problems = list(problems_in(root, files))
+    for problem in problems:
+        print(problem)
+    if problems:
+        print(f"저장소 배치 규칙 {len(problems)}곳을 어겼다.", file=sys.stderr)
+        return 1
+    print(f"파일 {len(files)}개가 저장소 배치 규칙을 지킨다.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

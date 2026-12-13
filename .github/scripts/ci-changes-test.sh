@@ -136,6 +136,16 @@ else
   printf 'ok    base 커밋이 없으면 실패한다\n'
 fi
 
+# 로컬 /verify 는 HEAD^1 대신 CHANGED_FILES 로 경로를 준다. 커밋이 하나뿐이어도 그 목록으로 판정한다.
+local_out="$(mktemp "$WORK/local.XXXXXX")"
+if (cd "$shallow" && CHANGED_FILES=$'apps/mobile/app/x.tsx\ndocs/PRD.md' EVENT=pull_request BASE_REF=dev \
+  GITHUB_OUTPUT="$local_out" "$SCRIPT" > /dev/null) && [ "$(sed -n 's/=true$//p' "$local_out" | xargs)" = mobile ]; then
+  printf 'ok    CHANGED_FILES 를 주면 그 목록으로 판정한다\n'
+else
+  printf 'FAIL  CHANGED_FILES 를 주면 그 목록으로 판정한다\n'
+  failures=$((failures + 1))
+fi
+
 if [ "$failures" -ne 0 ]; then
   printf '\n✗ %s 경우가 기대와 다르다\n' "$failures" >&2
   exit 1

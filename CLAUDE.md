@@ -7,7 +7,7 @@
    다른지 드러내고, 해결하기 전까지 그 구현 결정을 보류합니다.
 3. 명령·버전·디렉터리 목록은 문서의 복사본보다 실제 설정과 현재 트리를 확인합니다.
 4. 가장 좁은 검증부터 실행하고, 완료 전에 `.github/workflows/ci.yml`의 해당 잡과 같은 범위를
-   확인합니다. 로컬에서 무엇을 돌려야 CI를 통과하는지는 이 워크플로가 정본입니다.
+   확인합니다.
 
 ## 앱 경계
 
@@ -16,18 +16,16 @@
 | `apps/web` | Next.js 화면과 API 프록시. API·서버 로직은 `apps/api`에 둡니다([서버 경계](apps/web/CLAUDE.md#서버-경계)). |
 | `apps/api` | dev·운영이 함께 쓰는 유일한 Spring Boot 백엔드. |
 | `apps/mobile` | Expo 앱. npm/EAS로 자립하며 pnpm 워크스페이스 밖에 있습니다. |
-| `apps/ops` | 운영 대시보드(Astro, Node 서버). 관리자 API와 수집 결과를 읽기만 하고, 새 집계 SQL은 `apps/api`에 둡니다([지침](apps/ops/CLAUDE.md)). |
+| `apps/ops` | 운영 대시보드(Astro, Node 서버). 읽기만 합니다([지침](apps/ops/CLAUDE.md)). |
 | `apps/pron` | 리딩 발음 채점 실험 서비스(파이썬). api만 내부망으로 부르고, compose의 `pron` 프로필로 dev·운영에 띄웁니다. CI가 이 앱의 테스트를 돌리지 않습니다([README](apps/pron/README.md)). |
 | `packages/*` | 실제 두 번째 사용처가 생긴 뒤에만 공유 패키지로 분리합니다. |
 
 ## 조건부 정본
 
 - **제품 범위**를 정할 때 → [docs/PRD.md](docs/PRD.md)
-- **화면·컴포넌트·카피**를 만들 때 → 앱 화면은 코드를 고치기 전에 [acttub/pen](https://github.com/acttub/pen)의
-  `acttub-design-system.pen`(토큰·부품·의도된 차이)을 읽습니다. .pen은 암호화돼 있어 Pen MCP로만 읽습니다. 이 파일은 웹 화면에 적용되지 않습니다. 앱·웹 모두 [acttub/pen](https://github.com/acttub/pen)과 [PRD 「디자인」](docs/PRD.md#디자인)을 따릅니다.
-  어느 pen 파일이 앱·웹인지와 화면 번호 접두사는 [pen README](https://github.com/acttub/pen#readme)가 정하므로 여기에
-  옮겨 적지 않습니다. 기능별 화면 번호는 [docs/specs/](docs/specs/README.md)의 `화면` 줄에 있습니다(앱 리딩부터 새 pen
-  번호로 옮기는 중).
+- **화면·컴포넌트·카피**를 만들 때 → [acttub/pen](https://github.com/acttub/pen)과 [PRD 「디자인」](docs/PRD.md#디자인).
+  어느 pen 파일이 앱·웹인지와 화면 번호 접두사는 [pen README](https://github.com/acttub/pen#readme), 기능별 화면 번호는
+  [docs/specs/](docs/specs/README.md)의 `화면` 줄에 있습니다.
 - **폴더·패키지 배치나 층 경계**를 정할 때 → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **기능의 행동**(권한·오류 코드·한도·응답의 뜻·상태 전이)을 정하거나 바꿀 때 → [docs/specs/](docs/specs/README.md)의
   해당 기능 파일.
@@ -35,34 +33,25 @@
   API 계약 변경과 소비 중인 필드·컬럼 축소는 [계약 변경 절차](apps/api/CONTRACT.md#계약-변경-절차)를
   함께 따릅니다.
 - **브랜치·릴리스·hotfix·revert**를 다룰 때 →
-  [docs/BRANCHING-STRATEGY.md](docs/BRANCHING-STRATEGY.md). `main` 머지는 운영 배포를 시작하며
-  `main`·`dev`에는 직접 push하지 않습니다.
+  [docs/BRANCHING-STRATEGY.md](docs/BRANCHING-STRATEGY.md). `main` 머지는 운영 배포를 시작합니다.
 - **CI 잡을 추가·삭제·개명**할 때 → `.github/workflows/ci.yml` 머리 주석대로 GitHub ruleset을 함께 고칩니다.
 - **dev·운영 배포**를 바꿀 때 → [DEPLOY-HOME.md](docs/deploy/DEPLOY-HOME.md)와
   `.github/workflows/deploy.yml`을 읽습니다.
   이전 AWS 구성의 배경이 필요할 때만 [보관 기록](https://github.com/acttub/acttub-platform/blob/c2b76b09/docs/archive/soma489/README.md)을 읽습니다.
 - **이슈를 제안·착수하거나 브랜치·PR을 연결하거나 실행 계획(`.scratch/<이슈키>.md`)을 쓰고 이어받을** 때 →
   [issue-tracker.md](docs/agents/issue-tracker.md)
-- **멘토·인터뷰 기록이나 결정 배경**을 찾을 때 → 팀 위키 MCP `acttub-wiki`(`https://wiki.acttub.com`). 저장소에 설정돼 있으며 처음 쓸 때
-  이메일로 로그인합니다. 제품·기능·API의 정본은 이 문서들이고, 위키는 배경 기록입니다. 위키 문서를 쓰거나 고치기 전에는 위키의
-  `CLAUDE.md`를 읽습니다. 위키에서 옛 제품 표현이 나오거나 출처끼리 다르면 위키의 `guides/source-priority-rules.md`를
-  읽습니다.
+- **멘토·인터뷰 기록이나 결정 배경**을 찾을 때 → 팀 위키 MCP `acttub-wiki`. 위키는 배경 기록이고 제품·기능·API의
+  정본은 이 문서들입니다. 위키 문서를 쓰거나 고치기 전에는 위키의 `CLAUDE.md`를, 옛 제품 표현이 나오거나 출처끼리
+  다르면 위키의 `guides/source-priority-rules.md`를 읽습니다.
 - **트리아지 라벨을 판단**할 때 → [triage-labels.md](docs/agents/triage-labels.md)
-- **PR을 리뷰**할 때 → [REVIEW.md](REVIEW.md). 로컬 `/code-review` 와 Claude 자동 리뷰(`.github/workflows/claude-review.yml`)도 이 기준을 읽습니다.
+- **PR을 리뷰**할 때 → [REVIEW.md](REVIEW.md)
 - **제품 개념의 이름을 짓거나 쓸 때, ADR을 제안·인용·변경하고 되돌리기 어려운 결정**을 다룰 때 →
   [domain.md](docs/agents/domain.md)(용어 표가 있는 곳과 ADR 절차)
 
 ## 저장소·문서 규칙
 
-- JS는 pnpm, Java는 Gradle wrapper를 사용합니다. `apps/mobile`만 npm을 사용합니다. 다른
-  lockfile을 추가하지 않습니다.
-- 생성물과 로컬 디렉터리(`node_modules/`, `.next/`, `apps/api/build/`)는 수정 대상이 아닙니다.
-- 크로스앱 문서는 `docs/`, 앱 상세 문서는 각 앱 디렉터리에 둡니다. 리뷰 기준은 로컬 `/code-review` 가 저장소 루트에서
-  읽으므로 루트 `REVIEW.md` 에 둡니다. `docs/` 최상위에는
-  `PRD.md`·`ARCHITECTURE.md`·`ADR.md`·`BRANCHING-STRATEGY.md`만 둡니다. 기능 스펙은
-  `docs/specs/<영역>/<기능>.md`, 배포는 `docs/deploy/`, 에이전트 작업 규칙은 `docs/agents/`, 끝난 계획·이관
-  사양은 지우고 git 이력에 맡깁니다. 코드 주석이 가리키는 `docs/archive/...` 경로는 커밋 `c2b76b09`에서
-  봅니다(`git show c2b76b09:docs/archive/<경로>`).
+- 크로스앱 문서는 `docs/`, 앱 상세 문서는 각 앱 디렉터리에 둡니다. 끝난 계획·이관 사양은 지우고 git 이력에 맡깁니다.
+- 코드 주석이 가리키는 `docs/archive/...` 경로는 커밋 `c2b76b09`에서 봅니다(`git show c2b76b09:docs/archive/<경로>`).
 
 ## 커밋
 
@@ -74,8 +63,7 @@
 - 커밋 메시지에는 이슈 키를 넣지 않습니다. 브랜치·PR 제목과 Squash merge 커밋 제목의 키는 [PR과 Jira](docs/BRANCHING-STRATEGY.md#pr과-jira)가 정합니다.
 - API 계약을 깨면 타입 뒤에 `!`를 붙이고 `BREAKING CHANGE:` footer에 호환 배포 순서를
   기록합니다.
-- PR 본문은 [PR 템플릿](.github/pull_request_template.md)의 칸(pstack PR 절차와 같은 Why·What changed·Scope·Tradeoffs·
-  Blast Radius·Verification)을 따르고, 쓸 내용이 없는 칸은 지웁니다.
+- PR 본문은 [PR 템플릿](.github/pull_request_template.md)의 칸을 따르고, 쓸 내용이 없는 칸은 지웁니다.
 - 에이전트는 스스로 판단해 PR 을 승인하지 않습니다. 사람 로그인으로 승인하면 사람 승인으로 남기 때문입니다. 사람이 그 PR 이
   무엇인지 확인하고 승인하라고 직접 말했을 때만 그 PR 번호에 한해 승인하고, 승인 전에 무엇을 왜 바꿨는지·위험한 곳·Claude
   리뷰 결과를 요약해 보여 줍니다. 규칙셋을 우회하는 머지(`gh pr merge --admin`)는 하지 않습니다.
@@ -84,7 +72,7 @@
 
 - PR 리뷰에서 실제 에이전트 실수로 확인·수용한 지적만 해당 수정 PR에서 발생 조건·예방 행동·검증과 리뷰 근거를 연결해 남깁니다.
 - 앱별 교훈은 해당 앱의 `CLAUDE.md`에, 여러 앱의 공통 교훈만 루트에 두며 같은 원인의 기존 규칙을 보완하고 상세는 정본에 둡니다.
-- 교훈 변경도 팀 리뷰를 거쳐 반영하며, 예시 규칙을 지어 넣지 않고 루트 `CLAUDE.md`는 빈 줄을 포함해 200줄 이하로 유지합니다.
+- 교훈 변경도 팀 리뷰를 거쳐 반영하며, 예시 규칙을 지어 넣지 않습니다.
 
 되풀이된 실수는 문장 대신 검사로 막습니다. 아래 검사가 실패하면 출력이 고칠 곳과 쓸 것을 가리킵니다. 로컬 명령은 CI와
 같습니다. 고쳐 준 실수가 표에 있는데 다시 나왔으면 더 높은 단계(구조 → 타입 → 린트·검사 → 테스트)로 막고 그 줄을

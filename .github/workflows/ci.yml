@@ -43,6 +43,10 @@ jobs:
       - name: 문서 참조
         run: python3 .github/scripts/doc-refs.py
 
+      # 잠금 파일·docs 자리·루트 CLAUDE.md 줄 수. 문서만 바뀐 PR 에서도 돌도록 판정과 상관없이 돈다.
+      - name: 저장소 배치
+        run: python3 .github/scripts/repo-rules.py
+
       - name: 변경 범위 판정
         id: changes
         env:
@@ -208,6 +212,7 @@ jobs:
           .github/scripts/ci-changes-test.sh
           .github/scripts/dev-merge-digest-test.sh
           .github/scripts/doc-refs-test.sh
+          .github/scripts/repo-rules-test.sh
           .github/scripts/jira-status-test.sh
           deploy/guard-test.sh
           deploy/home/deploy-test.sh
