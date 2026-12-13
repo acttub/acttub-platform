@@ -4,7 +4,7 @@
 처리하는 절차다. 창구·본인 확인 방식·무엇을 파기하는지는 [account.withdraw](../specs/account/withdraw.md#규칙제약)가
 정한다. 이 문서는 그 규칙을 손으로 실행하는 순서만 적는다.
 
-끝났다고 말할 수 있는 조건은 넷이다: **본인 확인을 했고, 그 계정의 영상·포스터·녹음 객체가 저장소에 없고,
+끝났다고 말할 수 있는 조건은 넷이다: **본인 확인을 했고, 그 계정의 영상·포스터·참여작 모자이크본·공유 프레임·녹음 객체가 저장소에 없고,
 보관함 영상 행에 파기 표시(`purged_at`)가 찍혔고 녹음 행(전사 포함)이 없고, 동의 기록의 마지막 줄이
 탈퇴 뒤에 적은 `declined` 다.** 파기하는 범위는 서버가 탈퇴 3년 뒤에 스스로 하는 파기(`PostgresProfileRepository#purgeRetained`)와
 같다.
@@ -99,12 +99,16 @@ WHERE identities.provider = :'provider'
 ## 3. 영상·녹음 객체를 파기한다
 
 ```sql
--- 이 계정의 객체 키: 옛 예약 장부의 영상, 보관함 영상과 그 포스터, 보관해 둔 리딩 녹음.
+-- 이 계정의 객체 키: 옛 예약 장부의 영상, 보관함 영상과 그 포스터, 참여작의 모자이크본·공유 프레임, 보관해 둔 리딩 녹음.
 SELECT object_key FROM upload_intents WHERE user_id = :'old_user_id'
 UNION
 SELECT object_key FROM videos WHERE user_id = :'old_user_id' AND purged_at IS NULL
 UNION
 SELECT poster_key FROM videos WHERE user_id = :'old_user_id' AND purged_at IS NULL AND poster_key IS NOT NULL
+UNION
+SELECT mosaic_key FROM challenge_entries WHERE user_id = :'old_user_id' AND mosaic_key IS NOT NULL
+UNION
+SELECT unnest(share_frame_keys) FROM challenge_entries WHERE user_id = :'old_user_id'
 UNION
 SELECT object_key FROM reading_recordings WHERE user_id = :'old_user_id';
 
@@ -135,7 +139,7 @@ s3 head-object --bucket "$B" --key '<object_key>'   # 404 여야 한다
 R2에는 버전 관리가 없어 지운 객체는 그 자리에서 없어진다(삭제 표시나 옛 버전이 남지 않는다).
 
 정리 장부(`account_cleanup_operations`)에 손으로 행을 넣지 않는다 — payload 가 서버 키로 암호화한 값이라 SQL 로
-만들 수 없다. 이미 올라가 있는 이 계정의 `object_delete` 행은 그대로 둔다(같은 키를 다시 지우는 것은 실패가
+만들 수 없다. 이미 올라가 있는 이 계정의 `object_delete`·`reading_recording_delete` 행은 그대로 둔다(같은 키를 다시 지우는 것은 실패가
 아니다).
 
 ## 4. 파기 표시와 철회를 기록한다
