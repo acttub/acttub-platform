@@ -106,3 +106,4 @@
 | 웹 계측 이벤트·속성을 바꾸면 `apps/web/ANALYTICS.md` §3 표도 고친다 | `apps/web/tests/analytics-posthog.test.mjs`(CI `web` 잡) |
 | 웹·백업 Dockerfile이 새 경로를 `COPY`하면 `deploy/image-tag.sh`의 표에 넣는다. 이미지 이름이 그 입력의 지문이라 빠지면 바뀐 코드가 옛 이미지로 나간다 | `deploy/guard-test.sh`(CI `smoke` 잡 「Deploy guard tests」) |
 | OpenAPI(`apps/api/spec/openapi.json`)를 바꾸면 웹 타입을 `pnpm --filter web generate:v2-schema`로 다시 만들어 함께 커밋한다 | CI `web` 잡 「웹 API 타입」 |
+| 새 기능 스펙은 [specs/README](docs/specs/README.md) 기능 표에 넣고, 지운 스펙은 표에서도 지운다 | `SpecStructureTest`(CI `api` 잡) |
