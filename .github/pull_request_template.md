@@ -25,7 +25,7 @@
 ## Blast Radius
 
 <!-- diff 밖에서 영향받는 곳(이 API·필드·컬럼·스위치·예약 작업을 읽는 곳, 아직 업데이트하지 않은 옛 앱 버전)과
-     그런데도 안전한 이유 한 가지. 기준: docs/agents/pr-review.md -->
+     그런데도 안전한 이유 한 가지. 기준: REVIEW.md -->
 
 ## Verification
 
