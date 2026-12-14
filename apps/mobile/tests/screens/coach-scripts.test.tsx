@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import CoachScriptsScreen from '@/app/coach-scripts';
+import { logEvent } from '@/lib/analytics';
 import { takeRecordScript } from '@/lib/practice/record-script';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 
@@ -66,15 +67,43 @@ describe('연습 탭 ② 촬영하기(purpose=scene) — 찍을 대본 고르기
     expect(setContinueOrigin).not.toHaveBeenCalled();
   });
 
-  test('배역을 모르면 대본 상세로 보내 리딩을 시작하며 배역을 고르게 한다', async () => {
+  test('배역을 모르면 리딩으로 보내지 않고 배역 고르기 화면으로 간다', async () => {
     mockParams = { purpose: 'scene' };
     mockListScripts.mockResolvedValue({ scripts: [card('s9', '새 대본', [])], total_count: 1, in_progress_count: 0 });
-    mockLoadIntoCurrent.mockResolvedValue({ id: 's9' });
     await render(<CoachScriptsScreen />);
 
     await fireEvent.press(await screen.findByRole('button', { name: '다음' }));
-    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/reading/detail'));
-    expect(mockLoadIntoCurrent).toHaveBeenCalledWith('s9');
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/scene-role', params: { scriptId: 's9', from: 'step' } }));
+    expect(mockLoadIntoCurrent).not.toHaveBeenCalled();
+    expect(mockRouter.push).not.toHaveBeenCalledWith('/reading/detail');
+  });
+
+  test('맨 위 「대본 없이 찍기」를 고르면 대본 없이 용도 줄이 보이는 촬영을 연다. 첫 대본은 그대로 미리 골라져 있다', async () => {
+    mockParams = { purpose: 'scene' };
+    mockListScripts.mockResolvedValue({ scripts: [card('s1', '네가 좋아하는 케이크', ['지훈'])], total_count: 1, in_progress_count: 0 });
+    await render(<CoachScriptsScreen />);
+
+    const cards = await screen.findAllByRole('radio');
+    expect(cards.map((c) => c.props.accessibilityLabel)).toEqual(['대본 없이 찍기', '네가 좋아하는 케이크']);
+    expect(screen.getByRole('radio', { name: '네가 좋아하는 케이크', selected: true })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('대본 없이 찍기'));
+    await fireEvent.press(screen.getByRole('button', { name: '다음' }));
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/record-video', params: { mode: 'ai', picker: '1' } });
+    expect(takeRecordScript()).toBeNull();
+    expect(setContinueOrigin).toHaveBeenCalledWith(null);
+    expect(mockGetScriptDetail).not.toHaveBeenCalled();
+    expect(logEvent).toHaveBeenCalledWith('scene_start_no_script', { from: 'list' });
+  });
+
+  test('대본이 하나도 없어도 「대본 없이 찍기」로 바로 찍는다', async () => {
+    mockParams = { purpose: 'scene' };
+    mockListScripts.mockResolvedValue({ scripts: [], total_count: 0, in_progress_count: 0 });
+    await render(<CoachScriptsScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: '대본 없이 찍기' }));
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/record-video', params: { mode: 'ai', picker: '1' } });
+    expect(logEvent).toHaveBeenCalledWith('scene_start_no_script', { from: 'empty' });
   });
 
   test('대본 줄을 못 받으면 안내한다', async () => {
@@ -141,6 +170,8 @@ test('저장한 대본이 없으면 대본 같이 만들기로 보낸다', async
   await render(<CoachScriptsScreen />);
 
   expect(await screen.findByText('아직 저장한 대본이 없어요')).toBeOnTheScreen();
+  // 「대본 없이 찍기」는 연습 탭 촬영하기(purpose=scene)에만 있다.
+  expect(screen.queryByText('대본 없이 찍기')).not.toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '새 대본 같이 만들기' }));
   expect(mockRouter.replace).toHaveBeenCalledWith('/script-cocreate');
 });

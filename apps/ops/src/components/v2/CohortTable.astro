@@ -1,0 +1,143 @@
+---
+/**
+ * 리텐션 — 같은 주(또는 날)에 시작한 사람들이 몇 주(며칠) 뒤에도 다시 왔나(SOMA-667).
+ * 기준(c_by): 방문(앱·웹에 들어옴, 운영 DB user_active_days, 코호트 = 가입일) | 코칭 사용 | 리딩 사용 | 종합 사용(코칭·리딩·챌린지 업로드 중 하나)
+ * (activity_rows, 코호트 = 그 기능을 처음 쓴 날). 단위(c_unit): 주(월~일, KST) | 일(KST, 최근 28일).
+ */
+import TrendChart from './TrendChart.astro'
+import type { ChartSeries } from './TrendChart.astro'
+import promptData from '../../data/prompt-changes.json'
+import { deriveRetention, parseRetentionUnit, parseRetentionBy, md, type PromptChange } from '../../lib/v2'
+
+interface Props { snapshot: any }
+const { snapshot } = Astro.props
+const url = new URL(Astro.request.url)
+const unit = parseRetentionUnit(url.searchParams)
+const by = parseRetentionBy(url.searchParams)
+const DAY_COUNT = 28
+const changes = (promptData.changes ?? []) as PromptChange[]
+const data = deriveRetention(snapshot, unit, DAY_COUNT, changes, by)
+const isDay = unit === 'day'
+const u = isDay ? '일' : '주'
+const when = isDay ? '날' : '주'
+// 기준마다 말: 코호트를 묶는 일, 다시 왔다고 보는 일
+const words = {
+  visit: { start: '가입한', again: '들어옴', did: '들어온', what: '앱·웹에 들어옴(코칭·리딩·챌린지를 했는지와 무관)' },
+  coaching: { start: '처음 코칭한', again: '코칭함', did: '코칭한', what: '코칭 세션을 만듦(영상 올려 시작, 대화를 끝냈는지와 무관)' },
+  reading: { start: '처음 리딩한', again: '리딩함', did: '리딩한', what: '리딩 회차를 시작함(끝냈는지와 무관)' },
+  total: { start: '처음 사용한', again: '사용함', did: '사용한', what: '코칭 세션 만듦·리딩 회차 시작·챌린지 영상 올림 중 하나라도 함' },
+}[by]
+const offsetLabel = (k: number) => (k === 0 ? `${words.start} ${when}` : `+${k}${u}`)
+
+const href = (key: string, value: string) => {
+  const next = new URLSearchParams(url.searchParams)
+  next.set(key, value)
+  next.delete('c_basis')
+  return `${url.pathname}?${next.toString()}#retention`
+}
+const heat = (value: number | null) => {
+  if (value === null) return ''
+  const alpha = value === 0 ? 0 : 0.1 + (value / 100) * 0.55
+  return `background:rgba(214,255,62,${alpha.toFixed(2)});color:${alpha > 0.4 ? 'var(--bg)' : 'var(--ink)'}`
+}
+const ready = data.status === 'ready' ? data : null
+const offsets = ready ? Array.from({ length: ready.maxSpan + 1 }, (_, k) => k) : []
+const palette = ['#d6ff3e', '#4ade80', '#7aa2ff', '#49c7d3', '#fbbf24', '#a78bfa']
+const curveCohorts = ready ? ready.cohorts.filter((cohort) => cohort.cells.length >= 3 && cohort.size > 0).slice(-6) : []
+const curveSeries: ChartSeries[] = curveCohorts.map((cohort, index) => ({
+  name: `${isDay ? cohort.label : `${md(cohort.start)}주`} (${cohort.size}명)`,
+  type: 'line',
+  color: palette[index % palette.length],
+  values: offsets.map((k) => (k < cohort.cells.length && !cohort.cells[k].partial ? cohort.cells[k].pct : null)),
+}))
+---
+<section class="overview-card" id="retention" data-partial aria-labelledby="retention-title">
+  <div class="card-head">
+    <div>
+      <h2 id="retention-title">리텐션 · {words.start} {when}별로 몇 명이 다시 {by === 'visit' ? '들어왔나' : by === 'coaching' ? '코칭했나' : by === 'reading' ? '리딩했나' : '사용했나(코칭·리딩·챌린지)'}</h2>
+      <p>{words.again} = 그날 {words.what} · {isDay ? `하루 = KST 0~24시 · 최근 ${DAY_COUNT}일 코호트` : '주 = 월~일(KST)'} · 팀 제외 · 운영 DB · 점선 칸 = 진행 중인 {isDay ? '날(오늘)' : '주'}</p>
+    </div>
+    <span class="platform-switch">
+      <a class:list={{ on: by === 'visit' }} href={href('c_by', 'visit')}>방문</a>
+      <a class:list={{ on: by === 'coaching' }} href={href('c_by', 'coaching')}>코칭 사용</a>
+      <a class:list={{ on: by === 'reading' }} href={href('c_by', 'reading')}>리딩 사용</a>
+      <a class:list={{ on: by === 'total' }} href={href('c_by', 'total')}>종합 사용</a>
+    </span>
+    <span class="platform-switch">
+      <a class:list={{ on: !isDay }} href={href('c_unit', 'week')}>주</a>
+      <a class:list={{ on: isDay }} href={href('c_unit', 'day')}>일</a>
+    </span>
+  </div>
+
+  {!ready ? (
+    <p class="empty-copy">{data.status === 'unavailable' ? data.reason : '데이터 없음'}</p>
+  ) : (
+    <>
+      <div class="review-stats">
+        <div><span class="muted">다음 {when}에도 {words.again}</span><strong class="mono">{ready.next.pct ?? '—'}%</strong><small>{ready.next.count}/{ready.next.base}명 · {isDay ? '다음 날이' : '다음 주가'} 끝난 코호트만</small></div>
+        <div><span class="muted">최근 7일에 {words.did} 사람</span><strong class="mono">{ready.totals.now}명</strong><small>표에 있는 {ready.totals.size}명 중</small></div>
+        <div><span class="muted">{by === 'visit' ? '가입한 날' : '처음 쓴 날'} 말고 다른 날에도 {words.again}</span><strong class="mono">{ready.totals.returned}명</strong><small>{ready.totals.size ? Math.round((ready.totals.returned / ready.totals.size) * 100) : '—'}% · 표에 있는 {ready.totals.size}명 중</small></div>
+      </div>
+
+      <div class="ops-table-wrap wide" style="margin-top:14px">
+        <table class="v2-cohort">
+          <thead>
+            <tr>
+              <th>{words.start} {when}</th>
+              <th>프롬프트</th>
+              <th class="num">{by === 'visit' ? '가입' : '인원'}</th>
+              {offsets.map((k) => <th class="num">{offsetLabel(k)}</th>)}
+              <th class="num">최근 7일</th>
+              <th class="num">다른 날</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ready.cohorts.map((cohort) => (
+              <tr>
+                <td class="mono">{cohort.label}</td>
+                <td>
+                  {cohort.prompts.length === 0 ? <span class="muted">—</span> : (
+                    <span class="mono" style="color:var(--warn)" title={cohort.prompts.map((change) => `${change.date.slice(5)} ${change.title}${change.pr ? ` (#${change.pr})` : ''}`).join('\n')}>
+                      {cohort.prompts.length}회 변경
+                    </span>
+                  )}
+                </td>
+                <td class="num">{cohort.size}</td>
+                {offsets.map((k) => {
+                  const cell = cohort.cells[k]
+                  if (!cell) return <td></td>
+                  return (
+                    <td class:list={['cell', { partial: cell.partial }]} style={heat(cell.pct)} title={`${cohort.label} · ${offsetLabel(k)} · ${cell.count}명${cell.pct !== null ? ` (${cell.pct}%)` : ''}${cell.partial ? (isDay ? ' · 오늘(진행 중)' : ' · 진행 중인 주') : ''}`}>
+                      {cell.count}{cell.pct !== null && <small>{cell.pct}%</small>}
+                    </td>
+                  )
+                })}
+                <td class="num">{cohort.now}{cohort.nowPct !== null && <small>{cohort.nowPct}%</small>}</td>
+                <td class="num">{cohort.returned}{cohort.returnedPct !== null && <small>{cohort.returnedPct}%</small>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {curveSeries.length > 0 && (
+        <>
+          <h3 class="sub">남은 비율 곡선 · 최근 코호트</h3>
+          <TrendChart size="mid" yMax={100} unit="%" labels={offsets.map(offsetLabel)} series={curveSeries} />
+        </>
+      )}
+
+      <p class="muted v2-note">
+        한 줄이 그 {when}에 {by === 'visit' ? '가입한' : words.start} 사람들이다. 오른쪽으로 갈수록 {isDay ? '며칠' : '몇 주'} 뒤 그 칸에 다시 {words.again}인지다(그 칸에 한 경우만 센다 — 사이에 쉬었다 와도 그 칸에만 잡힌다).
+        {by === 'visit' ? (
+          <>가입하는 순간 로그인되므로 첫 칸은 거의 100%다. 들어옴 = 로그인 상태로 앱·웹을 열어 토큰을 받거나 갱신한 날(운영 DB user_active_days) — 열기만 하고 아무것도 안 한 날도 센다.
+          접속 기록은 {md(ready.since)}부터 빠짐없이 있다(10/12 서버 배포 때 남아 있던 로그인 기록으로 채웠다) — 그 전에 가입한 {when}은 보이지 않는다. 탈퇴한 사람은 기록이 지워져 가입 수에서도 빠진다.</>
+        ) : (
+          <>첫 칸은 처음 쓴 {when}이라 언제나 100%다. {by === 'coaching' ? '코칭 = 코칭 세션(영상을 올려 시작한 연습)을 만든 날' : by === 'reading' ? '리딩 = 리딩 회차를 시작한 날' : '종합 = 코칭 세션을 만들거나 리딩 회차를 시작하거나 챌린지 영상을 올린 날(지운 참여작 제외) — 하루에 여러 개 해도 한 번으로 센다'} · 원장 activity_rows(운영 DB, {md(ready.since)}부터).
+          방문 기준과 달리 코호트가 가입일이 아니라 그 기능을 처음 쓴 날이다 — 가입하고 한참 뒤에 처음 쓴 사람은 그 {when}에 들어간다.</>
+        )}
+        인원이 적어 한 명 차이로 비율이 크게 흔들린다 — 비율보다 인원을 같이 본다.
+      </p>
+    </>
+  )}
+</section>

@@ -308,6 +308,9 @@ public final class DocumentText {
         int pages = document.getNumberOfPages();
         if (pages > OCR_MAX_PAGES) throw new Refused("scanned_too_many_pages");
         if (tesseract == null) throw new Refused("no_ocr");
+        // PDFBox 는 문서의 그림과 풀어 놓은 그림을 SoftReference 로 쥐어, 그린 쪽들이 힙이 찰 때까지 남는다.
+        // 쪽마다 한 번만 그리므로 쥘 까닭이 없다.
+        document.setResourceCache(null);
         PDFRenderer renderer = new PDFRenderer(document);
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < pages; i++) {

@@ -52,6 +52,7 @@ notification/push/adapter/db/PostgresPracticeReminderRepository.java 6 남김: �
 notification/push/adapter/db/PostgresPushAccountErasure.java 1 남김: 탈퇴가 push_opens 의 행을 지우는 한 문장. push_opens 는 Schema Entity 가 없다(넣는 문장이 native 로 남아 매핑하지 않았다)
 notification/push/adapter/db/PostgresPushOpenRepository.java 1 남김: 다른 기능(auth)의 users 에서 활성 회원만 골라 넣는 한 문장(INSERT … SELECT). auth 에 활성 여부를 내주는 Port 가 없고, 나눠 읽으면 문장이 하나 늘고 확인과 넣기가 다른 스냅숏이 된다
 notification/push/adapter/db/PostgresPushRecords.java 1 남김: 게스트 이전이 닫힐 게스트의 push_opens 행을 지우는 한 문장. push_opens 는 Schema Entity 가 없다(넣는 문장이 native 로 남아 매핑하지 않았다)
+notification/push/adapter/db/PostgresPushTicketRepository.java 1 남김: 영수증을 읽을 ticket 잡기(claimDue)는 FOR UPDATE SKIP LOCKED 로 고른 행에 잡은 시각을 쓰고 같은 문장에서 돌려받는다(UPDATE … FROM … RETURNING). HQL 에 RETURNING 이 없고 서브쿼리 안에서 잠그지 못해 나누면 고르기와 잡기가 다른 문장이 된다
 notification/push/adapter/db/PostgresPushTokenRepository.java 4 남김: 토큰 등록(요청이 많은 경로)은 profile 의 토글로 거르는 INSERT … SELECT … ON CONFLICT DO UPDATE 한 문장이다. HQL 은 insert … select … do update 를 풀지 못하고(SOMA-1112 P10) 토글을 따로 읽으면 문장이 는다. 분석 완료·대본 나누기·발음 보고서(SOMA-1169) 대상은 profile 의 user_profiles 와 practice 의 practices 를 함께 읽는다. 그 기능들에 이 조회를 내주는 Port 가 없다
 reading/reading/adapter/db/PostgresCloudVoiceRepository.java 1 남김: 저장 기록과 줄 수 차감(recordSuccess)은 두 표의 INSERT 를 한 문장으로 묶은 CTE 다
 reading/reading/adapter/db/PostgresMemorizationRepository.java 1 남김: 줄을 조인해 종류를 읽으면서 대본 행만 잠그는 조회(set 의 FOR UPDATE OF s). HQL 은 select 절에 나온 표(줄)를 잠그고(for update of 줄 별칭), 줄을 select 절 서브쿼리로 읽으면 Hibernate 7.4.15 의 잠금 절 생성이 AssertionError 다

@@ -380,6 +380,11 @@ class ErrorContractInventoryTest {
             // ops 구독 화면(SOMA-963) 운영 경로도 같은 토큰 검사를 진다.
             covered("billing.billing.adapter.web.BillingAdminController|401|Unauthorized", 1,
                     "billing.billing.BillingAdminEndpointIT"),
+            // 애플 팀 이전(SOMA-1245)의 운영 경로도 같은 토큰 검사를 지고, 키 설정이 없으면 그 묶음을 멈춘다.
+            covered("content.admin.adapter.web.AppleTransferAdminController|401|Unauthorized", 1,
+                    "account.auth.AppleTransferIT"),
+            covered("account.auth.app.AppleTransferService|503|provider_not_configured", 1,
+                    "account.auth.AppleTransferIT"),
             covered("content.ads.app.AdAdminService|404|ad_not_found", 1,
                     "content.ads.AdAdminEndpointIT"),
             covered("content.ads.app.AdAdminService|413|upload_too_large", 1,
@@ -635,6 +640,8 @@ class ErrorContractInventoryTest {
                     "reading.reading.app.CloudVoiceServiceTest"),
             covered("reading.reading.adapter.web.VoiceController|403|member_only", 1,
                     "reading.reading.CloudVoiceIT"),
+            covered("reading.reading.adapter.web.VoiceSampleController|404|voice_sample_not_found", 1,
+                    "reading.reading.VoiceSampleIT"),
             // 리딩 기기 목소리 모델(fp16 묶음) 주소. 위치 설정·스토리지가 없으면 503 이고 앱은 원본 fp32 를 받는다.
             covered("reading.reading.app.VoiceModelService|503|voice_model_unavailable", 1,
                     "reading.reading.app.VoiceModelServiceTest"),

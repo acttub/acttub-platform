@@ -1,0 +1,464 @@
+---
+/**
+ * /ops/sessions — 배우 세션(영상 + 코치 대화).
+ *
+ * ⚠️ 이 화면에는 배우 얼굴이 담긴 영상과 배우가 자기 연기에 대해 한 말이 뜬다.
+ *    /ops 본문과 분리해 둔 이유가 그것이다 — 대시보드를 볼 때마다 대화 전문이
+ *    HTML 에 실리지 않게 한다.
+ *
+ * 원본은 이 사이트에 저장하지 않는다. 볼 때마다 acttub 코어의 관리자 엔드포인트에서
+ * 가져오고, 영상은 1시간짜리 서명 URL 로 스트리밍만 한다.
+ */
+import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
+import { env } from '../../lib/env'
+import Admin from '../../layouts/Admin.astro'
+import { readSnapshot, teamActors as teamActorList } from '../../lib/ops-data'
+import { advisorsJson } from '../../lib/private-data'
+import { loadActorNames } from '../../lib/actor-names'
+import { advisorActorNames, advisorNames, loadAdvisorSessions, type AdvisorSession } from '../../lib/advisor-sessions'
+import {
+  actorOptions,
+  hasSessionFilters,
+  matchesActorQuery,
+  matchesSessionFilters,
+  parseSessionFilters,
+  sessionFilterQuery,
+  type GroupContext,
+} from '../../lib/session-filters'
+import { readFile } from '../../lib/github-write'
+
+export const prerender = false
+
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+
+const url = new URL(Astro.request.url)
+const secureCookie = url.protocol === 'https:'
+let loginFailed = false
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  if (String(form.get('action') ?? '') === 'login') {
+    if (await checkPassword(String(form.get('password') ?? ''))) {
+      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(), cookieOptions(secureCookie))
+      return Astro.redirect('/ops/sessions')
+    }
+    loginFailed = true
+  }
+}
+
+const loggedIn = await isLoggedIn(Astro.request)
+
+/**
+ * 세션마다 '누가' 를 붙인다.
+ *
+ * 코어 관리자 API 는 사용자 정보를 아예 안 준다. 그래서 수집기가 DB 에서
+ * 만들어 둔 대응표(coach_session_id → 가명)를 저장소에서 읽어 붙인다.
+ *
+ * ⚠️ 가명이다. 이메일이나 user_id 원본은 스냅샷에 넣지 않는다 — 스냅샷은
+ * 15분마다 커밋되어 git 이력에 영구히 남기 때문이다. 같은 사람인지·몇 번째
+ * 세션인지는 알 수 있고, 실명이 필요하면 운영 DB 에서 조회한다.
+ */
+const actorBySession = new Map<string, any>()
+// 스냅샷의 코칭 세션 행 전부. 코어 최근 50건 밖의 세션을 검색어·날짜로 골라 id 로 받아 올 때 쓴다.
+const snapshotSessionRows: { coach_session_id: string; actor: string; created_at: string; turns: number; is_team: boolean }[] = []
+// 상단바 수집 시각은 다른 페이지와 같이 ops-data 브랜치 스냅샷에서 받는다 — main 의 ops-snapshot.json 은 1970 자리표시자다.
+let generatedAt: string | null = null
+const teamActors = new Set<string>(teamActorList().map((actor) => `배우 ${actor}`))
+if (loggedIn) {
+  try {
+    const { snapshot } = await readSnapshot(loggedIn)
+    generatedAt = typeof snapshot?.generated_at === 'string' ? snapshot.generated_at : null
+    const coreData = snapshot?.sections?.core?.data
+    const snapshotRows = coreData?.sessions
+    if (Array.isArray(snapshotRows)) {
+      for (const row of snapshotRows) {
+        if (row?.is_team && typeof row.actor === 'string') teamActors.add(row.actor)
+        if (typeof row?.coach_session_id === 'string' && typeof row.actor === 'string' && typeof row.created_at === 'string') {
+          snapshotSessionRows.push({
+            coach_session_id: row.coach_session_id,
+            actor: row.actor,
+            created_at: row.created_at,
+            turns: Number(row.turns_actor ?? 0) + Number(row.turns_ai ?? 0),
+            is_team: Boolean(row.is_team),
+          })
+        }
+        // 세션 행에도 coach_session_id → 가명이 있다. 대응표(최근 200건) 밖의 대화까지 '누가'를 붙인다.
+        if (typeof row?.coach_session_id === 'string' && typeof row.actor === 'string' && !actorBySession.has(row.coach_session_id)) {
+          actorBySession.set(row.coach_session_id, { coach_session_id: row.coach_session_id, actor: row.actor, nth: row.nth, total: row.total, device: row.device })
+        }
+      }
+    }
+    // 대응표는 ops-data 스냅샷(readSnapshot)의 session_actors 가 정본이다. 세션 행보다 우선한다.
+    const mapped = coreData?.session_actors
+    if (Array.isArray(mapped)) {
+      for (const row of mapped) if (typeof row?.coach_session_id === 'string') actorBySession.set(row.coach_session_id, row)
+    }
+  } catch {
+    generatedAt = null
+  }
+}
+// 옛 경로: 위 스냅샷에서 아무것도 못 얻었을 때만 저장소 파일을 읽는다.
+if (loggedIn && actorBySession.size === 0) {
+  try {
+    const { text } = await readFile('src/data/ops-snapshot.json')
+    const parsed = JSON.parse(text)
+    const rows = parsed?.sections?.core?.data?.session_actors ?? []
+    for (const row of rows) actorBySession.set(row.coach_session_id, row)
+  } catch {
+    // 대응표를 못 읽어도 세션 목록은 그대로 보여준다 — '누가'만 빈다.
+  }
+}
+
+type Turn = { turn_index: number; role: string; text: string }
+type Session = {
+  coach_session_id: string
+  created_at: string
+  status: string | null
+  close_reason: string | null
+  situation: string | null
+  character_context: string | null
+  subtext: string | null
+  turns: Turn[]
+  video_url: string | null
+}
+
+const wanted = url.searchParams.get('session')
+const filters = parseSessionFilters(url.searchParams)
+const filtersOn = !wanted && hasSessionFilters(filters)
+// 코어 /v2/admin/sessions 의 상한(MAX_SESSIONS)과 같은 값 — 넘겨 보내면 422 다.
+const MAX_LIMIT = 50
+// 한 세션만 볼 때는 목록 뒤쪽에 있을 수 있으니 상한까지 받아 와서 고른다.
+// (코어에 단건 조회 엔드포인트가 없다 — 생기면 여기만 바꾸면 된다.)
+// 필터를 걸면 상한까지 받아 와서 그 안에서 거른다.
+const limit = wanted || filtersOn
+  ? MAX_LIMIT
+  : Math.min(MAX_LIMIT, Math.max(1, Number(url.searchParams.get('limit') ?? 10) || 10))
+let sessions: Session[] = []
+let loadError: string | null = null
+let advisorSessions: AdvisorSession[] = []
+let advisorError: string | null = null
+
+let actorNames = new Map<string, string>()
+let actorNamesError: string | null = null
+if (loggedIn) {
+  const loadedNames = await loadActorNames(env('ACTTUB_ADMIN_TOKEN'))
+  actorNames = loadedNames.names
+  actorNamesError = loadedNames.error
+}
+
+if (loggedIn && !wanted) {
+  // 자문단/일반 구분과 사용자 목록의 자문위원 이름에 쓴다. 상세(한 세션) 화면에서는 부르지 않는다.
+  const loaded = await loadAdvisorSessions(env('ACTTUB_ADMIN_TOKEN'))
+  advisorSessions = loaded.sessions
+  advisorError = loaded.error
+}
+
+/** 코어 관리자 세션 목록. ids 를 주면 그 세션만 받는다(코어가 ids 를 모르면 최근 limit 건이 온다). */
+async function fetchCoreSessions(token: string, ids: string[] = []): Promise<Session[]> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
+  try {
+    const query = new URLSearchParams({ limit: String(ids.length > 0 ? MAX_LIMIT : limit) })
+    if (ids.length > 0) query.set('ids', ids.join(','))
+    const res = await fetch(`https://acttub.com/v2/admin/sessions?${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+    if (!res.ok) throw new Error(`코어 API HTTP ${res.status}`)
+    const payload = await res.json()
+    return Array.isArray(payload?.sessions) ? payload.sessions : []
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+if (loggedIn) {
+  const token = env('ACTTUB_ADMIN_TOKEN')
+  if (!token) {
+    loadError = 'ACTTUB_ADMIN_TOKEN 환경변수가 없다'
+  } else {
+    try {
+      // 한 세션만 볼 때는 id 로 바로 받는다 — 최근 50건 밖의 예전 세션도 열린다.
+      sessions = await fetchCoreSessions(token, wanted ? [wanted] : [])
+      if (wanted) {
+        const picked = sessions.filter((item) => item.coach_session_id === wanted)
+        // 못 찾으면 빈 목록으로 두지 않는다 — 왜 없는지 적어야 한다.
+        if (picked.length === 0) {
+          loadError = `이 세션을 찾지 못했다 — ${wanted}`
+        }
+        sessions = picked
+      }
+    } catch (error) {
+      loadError = error instanceof Error ? error.message : String(error)
+    }
+  }
+}
+
+const groupCtx: GroupContext = {
+  actorNames,
+  advisorActors: advisorActorNames(advisorSessions, advisorNames(advisorsJson())),
+  teamActors,
+  advisorsKnown: !advisorError,
+}
+const advisorActorById = new Map(
+  advisorSessions.map((item) => [item.coach_session_id, `배우 ${item.actor.replace(/^배우\s*/, '').toLowerCase()}`])
+)
+function actorOf(session: Session): string | null {
+  return actorBySession.get(session.coach_session_id)?.actor ?? advisorActorById.get(session.coach_session_id) ?? null
+}
+
+// 자문단 대화는 코어 최근 50건 밖에 있어도 자문단 API(최근 200건)에서 받아 온다.
+// 자문단을 고르거나 검색어가 자문위원과 맞을 때만 섞는다 — 기본 목록 순서는 그대로 둔다.
+const wantsAdvisorHistory = filtersOn
+  && (filters.group === 'advisor'
+    || (filters.query !== '' && [...groupCtx.advisorActors.keys()].some((actor) => matchesActorQuery(actor, false, filters.query, groupCtx))))
+const pool: Session[] = [...sessions]
+// 필터를 걸면 최근 50건에서 멈추지 않는다. 스냅샷 세션 행(전체)에서 조건에 맞는 세션을 골라
+// 최신 50개를 id 로 더 받는다. 스냅샷은 15분마다 수집되므로 그보다 새 세션은 위 최근 50건이 맡는다.
+let olderMatches = 0
+let olderTruncated = false
+if (!loadError && filtersOn) {
+  const seen = new Set(pool.map((item) => item.coach_session_id))
+  const candidates = snapshotSessionRows
+    .filter((row) => !seen.has(row.coach_session_id))
+    .filter((row) => matchesSessionFilters(row, filters, groupCtx))
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  const ids = [...new Set(candidates.map((row) => row.coach_session_id))]
+  olderTruncated = ids.length > MAX_LIMIT
+  const token = env('ACTTUB_ADMIN_TOKEN')
+  if (ids.length > 0 && token) {
+    try {
+      const wantedIds = new Set(ids.slice(0, MAX_LIMIT))
+      // 코어가 ids 를 모르는 옛 버전이면 최근 목록이 오므로, 요청한 id 만 남긴다.
+      const older = (await fetchCoreSessions(token, [...wantedIds]))
+        .filter((item) => wantedIds.has(item.coach_session_id) && !seen.has(item.coach_session_id))
+      for (const item of older) {
+        seen.add(item.coach_session_id)
+        pool.push(item)
+      }
+      olderMatches = older.length
+      pool.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    } catch (error) {
+      loadError = `예전 세션을 못 받았다 — ${error instanceof Error ? error.message : String(error)}`
+    }
+  }
+}
+if (!loadError && wantsAdvisorHistory) {
+  const seen = new Set(pool.map((item) => item.coach_session_id))
+  for (const item of advisorSessions) {
+    if (seen.has(item.coach_session_id)) continue
+    pool.push({
+      coach_session_id: item.coach_session_id,
+      created_at: item.created_at,
+      status: item.status,
+      close_reason: item.close_reason,
+      situation: item.situation,
+      character_context: item.character_context,
+      subtext: null,
+      turns: item.turns,
+      video_url: item.video_url,
+    })
+  }
+  pool.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+}
+// 사용자 목록은 스냅샷 세션 행 전체를 바탕으로 만든다 — 최근 50건 밖의 배우도 이름으로 고를 수 있게.
+const snapshotIds = new Set(snapshotSessionRows.map((row) => row.coach_session_id))
+const actorChoices = actorOptions(
+  [
+    ...snapshotSessionRows.map((row) => ({ actor: row.actor, is_team: row.is_team })),
+    ...[...sessions, ...advisorSessions.filter((item) => !sessions.some((s) => s.coach_session_id === item.coach_session_id))]
+      .filter((item) => !snapshotIds.has(item.coach_session_id))
+      .map((item: any) => ({ actor: 'advisor_hash' in item ? `배우 ${String(item.actor).replace(/^배우\s*/, '').toLowerCase()}` : actorOf(item) })),
+  ],
+  groupCtx,
+)
+const shown = filtersOn
+  ? pool.filter((item) => matchesSessionFilters(
+    { actor: actorOf(item), created_at: item.created_at, turns: item.turns.length },
+    filters,
+    groupCtx,
+  ))
+  : sessions
+
+const dateFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+function when(value: string) {
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? value : dateFormat.format(parsed)
+}
+---
+{!loggedIn && (
+  <html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>코칭 영상·대화 — acttub 운영</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="/responsive-base.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body>
+    <main id="main" class="section"><div class="shell">
+      <p class="label">운영</p>
+      <h1 class="sec-title">로그인</h1>
+      {loginFailed && <p class="alert alert-bad">비밀번호가 틀렸습니다.</p>}
+      <form method="post" class="card-form">
+        <input type="hidden" name="action" value="login" />
+        <label class="field"><span>비밀번호</span>
+          <input type="password" name="password" autocomplete="current-password" required autofocus />
+        </label>
+        <button type="submit" class="btn btn-neon">들어가기</button>
+      </form>
+    </div></main>
+  </body>
+  </html>
+)}
+
+{loggedIn && (
+  <Admin title="코칭 영상·대화" pageHint="코칭 세션의 영상과 대화 전문" {generatedAt}>
+    <header class="ops-page-head">
+      <div>
+        <h1>코칭 영상·대화</h1>
+        <p>코칭 세션의 영상과 대화 전문을 확인합니다.</p>
+      </div>
+      <div>{wanted && <a class="btn btn-ghost" href="/ops/sessions">세션 목록</a>} <a class="btn btn-ghost" href="/ops/coaching">코칭 지표</a></div>
+    </header>
+
+
+    {!wanted && (
+      <>
+        <form method="get" class="session-row-filters">
+          <label>
+            <span>사용자 검색</span>
+            <input type="search" name="q" value={filters.query} list="session-actor-list" placeholder="이름 · 가명 일부 · 자문 · 팀" autocomplete="off" />
+            <datalist id="session-actor-list">
+              {actorChoices.map((choice) => (
+                <option value={choice.actor.replace(/^배우\s*/, '')}>{choice.label}</option>
+              ))}
+              {[...new Set(groupCtx.advisorActors.values())].map((name) => <option value={name}>자문위원</option>)}
+            </datalist>
+          </label>
+          <label>
+            <span>구분</span>
+            <select name="group">
+              <option value="" selected={!filters.group}>전체</option>
+              <option value="general" selected={filters.group === 'general'}>일반 배우</option>
+              <option value="advisor" selected={filters.group === 'advisor'}>자문단</option>
+              <option value="team" selected={filters.group === 'team'}>팀</option>
+            </select>
+          </label>
+          <label>
+            <span>시작일</span>
+            <input type="date" name="from" value={filters.from} />
+          </label>
+          <label>
+            <span>종료일</span>
+            <input type="date" name="to" value={filters.to} />
+          </label>
+          <label>
+            <span>최소 턴</span>
+            <input type="number" name="min_turns" min="0" inputmode="numeric" value={filters.minTurns ?? ''} />
+          </label>
+          <label>
+            <span>최대 턴</span>
+            <input type="number" name="max_turns" min="0" inputmode="numeric" value={filters.maxTurns ?? ''} />
+          </label>
+          <button type="submit" class="btn btn-neon">적용</button>
+          {filtersOn && <a class="btn btn-ghost" href="/ops/sessions">초기화</a>}
+        </form>
+        <p class="note">
+          {filtersOn
+            ? `전체 코칭에서 거른 결과 ${shown.length}건${olderMatches > 0 ? `(최근 50건 밖 ${olderMatches}건 포함)` : ''}.${olderTruncated ? ' 맞는 세션이 너무 많아 최근 50건 밖은 최신 50개까지만 보인다. 날짜를 좁히면 더 예전 것도 본다.' : ''}`
+            : '필터는 전체 코칭에서 거른다. 검색어나 날짜를 넣어야 최근 50건 밖까지 찾는다.'}
+          {' '}사용자 검색은 이름, 가명 일부(예: 4b72), '자문', '팀'으로 찾는다. 턴 = 코치 + 배우 합계, 날짜는 한국 시각.
+        </p>
+        {actorNamesError && filters.query && (
+          <p class="note">이름 표를 불러오지 못해 이름 검색은 빠졌다 — {actorNamesError}</p>
+        )}
+        {advisorError && (filters.group === 'advisor' || filters.group === 'general') && (
+          <p class="alert alert-bad">자문단 목록을 불러오지 못해 자문단/일반 구분은 적용하지 않았다 — {advisorError}</p>
+        )}
+      </>
+    )}
+
+    {loadError && <p class="alert alert-bad">불러오지 못했습니다 — {loadError}</p>}
+    {!loadError && shown.length === 0 && <p class="note">{filtersOn ? '조건에 맞는 세션이 없습니다.' : '세션이 없습니다.'}</p>}
+
+    {/* 영상은 바로 보이고 대화만 접는다. 대화가 스무 개 펼쳐져 있으면 목록을
+        훑을 수가 없어서다 — 영상은 한눈에 들어오지만 글은 자리를 다 먹는다. */}
+    {shown.map((s) => (
+      <article class="ops-card session" id={`s-${s.coach_session_id}`}>
+        <header>
+          <h3>
+            {/* 제목이 곧 이 세션의 주소다 — 눌러서 바로 열고, 복사해서 공유한다. */}
+            <a href={`/ops/sessions?session=${s.coach_session_id}`}>{when(s.created_at)}</a>
+          </h3>
+          {actorBySession.get(s.coach_session_id) && (
+            <span class="badge badge-actor">
+              {actorBySession.get(s.coach_session_id).actor}
+              {' · '}
+              {actorBySession.get(s.coach_session_id).nth}/
+              {actorBySession.get(s.coach_session_id).total}번째
+              {' · '}
+              {actorBySession.get(s.coach_session_id).device}
+            </span>
+          )}
+          {!actorBySession.get(s.coach_session_id) && actorOf(s) && (
+            <span class="badge badge-actor">{actorOf(s)}</span>
+          )}
+          {actorOf(s) && groupCtx.advisorActors.has(actorOf(s)!) && (
+            <span class="badge">자문 {groupCtx.advisorActors.get(actorOf(s)!)}</span>
+          )}
+          {actorOf(s) && actorNames.get(actorOf(s)!) && <span class="badge">{actorNames.get(actorOf(s)!)}</span>}
+          {actorOf(s) && teamActors.has(actorOf(s)!) && <span class="badge">팀</span>}
+          {s.status && <span class="badge">{s.status}{s.close_reason ? ` · ${s.close_reason}` : ''}</span>}
+          <span class="badge">턴 {s.turns.length}</span>
+          {!wanted && (
+            <a class="session-link" href={`/ops/sessions?session=${s.coach_session_id}`}>상세</a>
+          )}
+        </header>
+        <div class="session-grid">
+          <div>
+            {s.video_url
+              ? <video controls preload="metadata" playsinline src={s.video_url}></video>
+              : <p class="note">영상 없음</p>}
+            <dl class="ctx">
+              <dt>상황</dt><dd>{s.situation ?? '—'}</dd>
+              <dt>인물</dt><dd>{s.character_context ?? '—'}</dd>
+              <dt>서브텍스트</dt><dd>{s.subtext ?? '—'}</dd>
+            </dl>
+          </div>
+          <div>
+            {s.turns.length === 0 ? <p class="note">대화 없음</p> : (
+              <details class="chat-fold" open={Boolean(wanted)}>
+                <summary>
+                  <span class="fold-mark" aria-hidden="true"></span>
+                  대화 {s.turns.length}턴 보기
+                </summary>
+                <div class="turns">
+                  {s.turns.map((t) => (
+                    <div class:list={['turn', { actor: t.role === 'actor' }]}>
+                      <span class="who">{t.role === 'actor' ? '배우' : 'AI'}</span>
+                      <p>{t.text}</p>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </div>
+        </div>
+      </article>
+    ))}
+
+    {!wanted && !filtersOn && sessions.length >= limit && (
+      <p class="note"><a href={`/ops/sessions?limit=${Math.min(30, limit + 10)}`}>더 보기</a></p>
+    )}
+  </Admin>
+)}

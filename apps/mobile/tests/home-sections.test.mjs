@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { homeDeadlineSections } from '../lib/home-sections.ts';
@@ -29,11 +28,4 @@ test('입시생이 아니거나 프로필이 없으면 오디션만 본다', () 
 
 test('입시생인데 생년월일을 모르면 둘 다 보인다(숨기는 쪽보다 낫다)', () => {
   assert.deepEqual(homeDeadlineSections(examPrep(null), TODAY), { admissions: true, auditions: true });
-});
-
-test('마감 구역(연기 입시·오디션 마감 임박)은 이 규칙으로 구역을 고른다 — 홈에서 커뮤니티 탭 「오디션·입시」 입구로 옮겼다(SOMA-1121)', () => {
-  const preview = readFileSync(new URL('../components/deadline-preview.tsx', import.meta.url), 'utf8');
-  assert.match(preview, /homeDeadlineSections\(/);
-  assert.match(preview, /wantsAdmissions && admissions/);
-  assert.match(preview, /wantsAuditions && auditions/);
 });

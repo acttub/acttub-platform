@@ -70,20 +70,20 @@ test('노트가 있는 묶음이 없으면(처음) 메모·최근 코칭 없이 
   expect(screen.queryByText('코칭이 처음이죠?')).not.toBeOnTheScreen();
 });
 
-test('노트가 있는 묶음이 있으면 저번 코치 메모 → 다른 방법 → 최근 코칭 순서이고 각 입구가 제자리로 간다', async () => {
+test('노트가 있는 묶음이 있으면 저번 코치 메모 → 최근 코칭 순서이고 각 입구가 제자리로 간다', async () => {
   getPracticeNote.mockResolvedValue({ next_take: '다음엔 시선을 끝까지 들고 있어 봐요.', report: null });
   await show([group({ title: '이별 장면', practices: [round('p1', '2026-10-01T00:00:00Z', true)] })]);
 
   expect(await screen.findByText('다음엔 시선을 끝까지 들고 있어 봐요.')).toBeOnTheScreen();
   // 「새 영상으로 코칭 받기」 타일은 맨 위 단계 칸 ③과 겹쳐 뺐다.
   expect(screen.queryByRole('button', { name: '새 영상으로 코칭 받기' })).not.toBeOnTheScreen();
+  // 「다른 방법으로 코칭 받기」 타일도 뺐다(12/9).
+  expect(screen.queryByRole('button', { name: '다른 방법으로 코칭 받기' })).not.toBeOnTheScreen();
   const hosts = screen.container.queryAll((node) => typeof node.type === 'string');
   const at = (el: unknown) => hosts.indexOf(el as (typeof hosts)[number]);
-  const order = [at(screen.getByText('저번 코치 메모')), at(screen.getByRole('button', { name: '다른 방법으로 코칭 받기' })), at(screen.getByText('최근 코칭'))];
+  const order = [at(screen.getByText('저번 코치 메모')), at(screen.getByText('최근 코칭'))];
   expect([...order].sort((a, b) => a - b)).toEqual(order);
 
-  await fireEvent.press(screen.getByRole('button', { name: '다른 방법으로 코칭 받기' }));
-  expect(mockRouter.push).toHaveBeenLastCalledWith('/coach-other');
   await fireEvent.press(screen.getByRole('button', { name: '지난 코칭 다시 보기' }));
   expect(mockRouter.push).toHaveBeenLastCalledWith('/history');
   // 메모 카드 「한 번 더 연습」 — 열린 대화가 없으면 다음 테이크(새 영상)로.

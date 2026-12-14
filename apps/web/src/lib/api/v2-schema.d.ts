@@ -2236,6 +2236,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/public/reading/voice-samples/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Voice Sample
+         * @description 상대역 목소리 미리 듣기 샘플(한국어 한 문장). 로그인·앱 판 헤더 없이 받는다. file 은 상태 응답 voices 의
+         *     sample_url 끝의 파일 이름이고, 목록에 없는 이름은 404 voice_sample_not_found 다. 하루 캐시한다.
+         */
+        get: operations["get_voice_sample_v2_public_reading_voice_samples__file__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/public/portfolios/{slug}": {
         parameters: {
             query?: never;
@@ -4025,7 +4046,7 @@ export interface components {
             voice_preset: string | null;
             /**
              * Voice
-             * @description 내 배역이 아닐 때 읽을 목소리(M1~M5·F1~F5). voice_preset 이 프리셋이면 그 값, 아니면 자동 값이다 — 대본의 모든 배역을 저장 순서로 돌며 고정값과 앞서 준 값을 뺀 채, 성별을 알면 성별·나이대의 선호 목록에서, 모르면 F1·M1·F2·M2… 순환에서 고른다(reading.cast)
+             * @description 내 배역이 아닐 때 읽을 목소리 자리(M1~M5·F1~F5). voice_preset 이 자리면 그 값, 아니면 자동 값이다 — 대본의 모든 배역을 저장 순서로 돌며 고정값과 앞서 준 값을 뺀 채, 성별을 알면 그 성별의 자리 1→5 에서, 모르면 적은 쪽 성별의 자리나 F1·M1·F2·M2… 순환에서 고른다(reading.cast)
              */
             voice: string;
             /** Gender */
@@ -4702,7 +4723,7 @@ export interface components {
             /** Can Send */
             can_send: boolean;
             /** Unavailable Reason */
-            unavailable_reason: "partner_unavailable" | "message_blocked" | null;
+            unavailable_reason: ("partner_unavailable" | "message_blocked") | null;
             /**
              * Created At
              * Format: date-time
@@ -6059,6 +6080,55 @@ export interface components {
             reason?: string;
             /** Pro Only */
             pro_only?: boolean;
+            /** @description 이 사람이 상대 대사를 들을 엔진의 목소리 목록(reading.cast 「목소리 목록」) */
+            voices?: components["schemas"]["VoiceSet"];
+        };
+        /** VoiceName */
+        VoiceName: {
+            /** Ko */
+            ko: string;
+            /** En */
+            en: string;
+        };
+        /** VoiceSet */
+        VoiceSet: {
+            /**
+             * Engine
+             * @description 상대 대사를 들을 엔진. 고품질 목소리를 쓸 수 있고 동의했고 남은 한도가 있으면 cloud, 아니면(앱 스위치를 끈 cloud_voice=off 포함) device
+             * @enum {string}
+             */
+            engine: "cloud" | "device";
+            /**
+             * Female
+             * @description 여자 자리 F1~F5 다섯
+             */
+            female: components["schemas"]["VoiceSlot"][];
+            /**
+             * Male
+             * @description 남자 자리 M1~M5 다섯
+             */
+            male: components["schemas"]["VoiceSlot"][];
+        };
+        /** VoiceSlot */
+        VoiceSlot: {
+            /**
+             * Preset
+             * @description 목소리 자리. 배역의 voice_preset·voice 와 같은 값이다
+             * @enum {string}
+             */
+            preset: "F1" | "F2" | "F3" | "F4" | "F5" | "M1" | "M2" | "M3" | "M4" | "M5";
+            name: components["schemas"]["VoiceName"];
+            /**
+             * Sample Url
+             * @description 미리 듣기 샘플의 경로(/v2/public/reading/voice-samples/…). 로그인·앱 판 헤더 없이 받는다
+             */
+            sample_url: string;
+            /**
+             * Device Style
+             * @description 기기 목소리 모델(Supertonic)로 이 자리를 읽을 때의 스타일
+             * @enum {string}
+             */
+            device_style: "F1" | "F2" | "F3" | "F4" | "F5" | "M1" | "M2" | "M3" | "M4" | "M5";
         };
         /** FileResponse */
         FileResponse: {
@@ -11399,6 +11469,8 @@ export interface operations {
             query?: {
                 script_id?: string;
                 session_id?: string;
+                /** @description 앱의 고품질 목소리 스위치를 끈 앱은 off 를 보내고 voices 로 기기 목록을 받는다 */
+                cloud_voice?: string;
             };
             header?: never;
             path?: never;
@@ -11561,6 +11633,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadingExampleList"];
+                };
+            };
+        };
+    };
+    get_voice_sample_v2_public_reading_voice_samples__file__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mp4": string;
+                    "audio/mpeg": string;
                 };
             };
         };

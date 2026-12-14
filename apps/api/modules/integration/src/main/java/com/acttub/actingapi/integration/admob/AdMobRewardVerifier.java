@@ -31,8 +31,10 @@ import tools.jackson.databind.ObjectMapper;
  * AdMob 보상형 광고의 서버 측 확인(SSV) 서명 검사(SOMA-1067).
  *
  * <p>AdMob 은 콜백 주소에 쿼리를 붙여 GET 으로 부르고, 마지막 두 칸이 {@code signature} 와 {@code key_id} 다. 서명한 내용은
- * <b>받은 그대로의(URL 인코딩된) 쿼리 문자열에서 {@code &signature=} 앞까지</b>이고, 서명은 ECDSA(SHA-256)의 DER 값을 web-safe
- * base64 로 적은 것이다. 공개키는 Google 이 {@value #KEYS_URL} 에 {@code {"keys":[{"keyId":…,"pem":…,"base64":…}]}} 로 낸다.
+ * <b>쿼리 문자열에서 {@code &signature=} 앞까지를 퍼센트 디코딩한 글자</b>다({@code +} 는 그대로 둔다 — Google 의 Tink
+ * {@code RewardedAdsVerifier} 가 {@code URI#getQuery} 로 읽는 것과 같다). 인코딩된 그대로 검사하면 값이 ASCII 일 때만 맞는다
+ * (SOMA-1243: 보상 이름 「코칭」이 {@code %EC%BD%94…} 로 와서 콘솔 「URL 확인」이 403). 서명은 ECDSA(SHA-256)의 DER 값을
+ * web-safe base64 로 적은 것이다. 공개키는 Google 이 {@value #KEYS_URL} 에 {@code {"keys":[{"keyId":…,"pem":…,"base64":…}]}} 로 낸다.
  *
  * <p>키는 받은 뒤 {@link #KEY_TTL} 동안 기억한다. 모르는 {@code key_id} 가 오면(키 교체) 다시 받되 {@link #REFETCH_GAP} 에 한 번까지만
  * 받는다 — 공개 경로라 아무나 모르는 id 를 보낼 수 있다. 다시 받기가 실패하면 갖고 있던 키로 검사한다.
@@ -76,7 +78,12 @@ public class AdMobRewardVerifier {
         if (mark <= 0) {
             return false;
         }
-        String content = rawQuery.substring(0, mark);
+        String content;
+        try {
+            content = URLDecoder.decode(rawQuery.substring(0, mark).replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformed) {
+            return false;
+        }
         Map<String, String> tail = params(rawQuery.substring(mark + 1));
         String signature = tail.get("signature");
         Long keyId = parseLong(tail.get("key_id"));

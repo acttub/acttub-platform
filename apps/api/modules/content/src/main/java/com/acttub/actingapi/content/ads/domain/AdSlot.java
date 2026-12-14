@@ -16,7 +16,7 @@ public enum AdSlot {
     AUDITIONS_TOP("auditions_top", AdSize.LARGE_BANNER, Phase.BROWSE),
     ADMISSIONS_TOP("admissions_top", AdSize.LARGE_BANNER, Phase.BROWSE),
     ADMISSION_DETAIL_TOP("admission_detail_top", AdSize.LARGE_BANNER, Phase.BROWSE),
-    READING_TAB_TOP("reading_tab_top", AdSize.LARGE_BANNER, Phase.BROWSE),
+    READING_TAB_TOP("reading_tab_top", AdSize.BANNER, Phase.BROWSE), // 12/8 사용자: 연습 탭 광고는 320×50
     CHALLENGES_TAB_TOP("challenges_tab_top", AdSize.LARGE_BANNER, Phase.BROWSE),
     CHALLENGE_DETAIL_TOP("challenge_detail_top", AdSize.LARGE_BANNER, Phase.BROWSE),
     ARCHIVE_TOP("archive_top", AdSize.LARGE_BANNER, Phase.BROWSE),

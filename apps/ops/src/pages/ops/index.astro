@@ -1,0 +1,383 @@
+---
+import {
+  checkPassword,
+  isLoggedIn,
+  makeSessionValue,
+  cookieOptions,
+  COOKIE_NAME,
+} from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import Funnel from '../../components/v2/Funnel.astro'
+import Alerts from '../../components/v2/Alerts.astro'
+import Delta from '../../components/v2/Delta.astro'
+import Spark from '../../components/v2/Spark.astro'
+import TrendChart from '../../components/v2/TrendChart.astro'
+import HistoryTrend from '../../components/v2/HistoryTrend.astro'
+import ChartScript from '../../components/v2/ChartScript.astro'
+import promptData from '../../data/prompt-changes.json'
+import { deriveUnifiedOverview } from '../../lib/unified-overview'
+import {
+  deriveV2,
+  deriveTrend,
+  parseUnit,
+  UNIT_LABEL,
+  kstHm,
+  md,
+  CHART_COLORS as C,
+  type PromptChange,
+  type Unit,
+} from '../../lib/v2'
+import { env } from '../../lib/env'
+import * as opsData from '../../lib/ops-data'
+import { writeFile, shaOf } from '../../lib/github-write'
+
+export const prerender = false
+
+const url = new URL(Astro.request.url)
+const secureCookie = url.protocol === 'https:'
+let loginFailed = false
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  const action = String(form.get('action') ?? '')
+  if (action === 'login') {
+    if (await checkPassword(String(form.get('password') ?? ''), url)) {
+      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(url), cookieOptions(secureCookie) as any)
+      return Astro.redirect(url.pathname)
+    }
+    loginFailed = true
+  }
+  if (action === 'logout') {
+    Astro.cookies.delete(COOKIE_NAME, { path: '/' } as any)
+    return Astro.redirect('/ops')
+  }
+  if (action === 'refresh') {
+    if (!(await isLoggedIn(Astro.request))) return Astro.redirect('/ops')
+    // 고른 단위(일/주/달)를 다시 수집한 뒤에도 그대로 둔다.
+    const keepUnit = parseUnit(new URLSearchParams({ unit: String(form.get('unit') ?? '') }))
+    const back = (state: string) => `/ops?${keepUnit === 'day' ? '' : `unit=${keepUnit}&`}requested=${state}`
+    const collectUrl = env('OPS_COLLECT_URL')
+    const collectSecret = env('OPS_TRIGGER_SECRET')
+    if (collectUrl && collectSecret) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 5_000)
+      try {
+        return Astro.redirect((await fetch(collectUrl, {
+          method: 'POST',
+          headers: { 'X-Ops-Secret': collectSecret },
+          redirect: 'error',
+          signal: controller.signal,
+        })).ok ? back('1') : back('fail'))
+      } catch {
+        return Astro.redirect(back('fail'))
+      } finally {
+        clearTimeout(timer)
+      }
+    } else {
+      const path = 'ops/refresh-request.json'
+      try {
+        const body = JSON.stringify({ requested_at: new Date().toISOString() }, null, 2) + '\n'
+        await writeFile(path, body, await shaOf(path, 'ops-inbox'), '리롤 요청', 'ops-inbox')
+        return Astro.redirect(back('1'))
+      } catch {
+        return Astro.redirect(back('fail'))
+      }
+    }
+  }
+}
+
+const loggedIn = await isLoggedIn(Astro.request)
+const { snapshot, snapshotStale } = await opsData.readSnapshot(loggedIn)
+// 개요는 빨라야 한다 — 도메인 프로브는 시스템 페이지에서만 돌린다.
+const baseAlarms = loggedIn
+  ? opsData.buildAlarms([], { status: null, error: null, documents: [] }, snapshotStale, opsData.derive(snapshot))
+  : []
+const v = deriveV2(snapshot, baseAlarms)
+const requested = url.searchParams.get('requested')
+// 위쪽 KPI 와 추이 그래프는 ?unit= 으로 일(기본) / 주 / 달 단위로 묶는다.
+const unit: Unit = parseUnit(url.searchParams)
+const unified = deriveUnifiedOverview(snapshot, unit, (promptData.changes ?? []) as PromptChange[])
+const scaffold = deriveTrend(snapshot, unit)
+const unknownStats = (row: typeof scaffold.current) => ({ ...row, practiced: null, repeat: null, sessions: null, perActor: null })
+const trend = unified.trend ?? { ...scaffold, periods: scaffold.periods.map(unknownStats), history: scaffold.history.map(unknownStats), current: unknownStats(scaffold.current), previous: { ...scaffold.previous, practiced: null, repeat: null, sessions: null, perActor: null } }
+const sprint = unified.sprint
+const periods = trend.periods
+const cur = trend.current
+const prev = trend.previous
+const words = trend.words
+const unitHref = (next: Unit) => (next === 'day' ? '/ops' : `/ops?unit=${next}`)
+const burnup = unified.burnup
+const cohorts = unified.cohorts
+const nextWeek = unified.nextWeek ?? { pct: null, base: null, count: null }
+const burnDone = burnup ? burnup.days.filter((day) => day.actual !== null) : []
+const burnNow = burnDone.at(-1) ?? null
+const burnProjected = burnup && burnNow ? Math.round(((burnNow.actual ?? 0) / Math.max(1, burnDone.length)) * burnup.days.length) : null
+const peak = periods.reduce((best, row) => ((row.practiced ?? 0) > (best.practiced ?? 0) ? row : best), periods[0])
+const peakWhen = unit === 'day' ? md(peak.from) : unit === 'week' ? `${md(peak.from)}~${md(peak.to)} 주` : peak.label
+const signupGap = periods.some((row) => row.signups === null) && trend.signupsSince ? ` · 가입은 ${md(trend.signupsSince)}부터만 있다` : ''
+const installs = unit === 'month' ? { value: v.installs28, sub: '최근 28일 첫 실행 · GA4' } : { value: v.installs7, sub: unit === 'day' ? '최근 7일 첫 실행 · GA4 · 일별 값 없음' : '최근 7일 첫 실행 · GA4' }
+const allTop = unified.funnels.all[0]
+const allUpload = unified.funnels.all.find((step) => step.step === '기능 이용')
+const achieved = (value: number | null, target: number | null) => (value === null || target === null || target <= 0 ? null : (value / target) * 100)
+const actorRows = unified.actors
+---
+<OpsPage
+  title="개요"
+  reachHint=""
+  adsHint=""
+  productHint=""
+  aiHint=""
+  infraHint=""
+  jiraHint=""
+  {snapshot}
+  {snapshotStale}
+  alarms={v.alerts.filter((alert) => alert.level === 'bad').map((alert) => alert.title)}
+  {loginFailed}
+>
+  <div class="ops-overview" data-generated-at={snapshot.generated_at} data-requested={requested === '1' ? '1' : undefined}>
+    <div class="overview-status-row">
+      <div class="overview-status" aria-label="운영 상태">
+        {unified.headline && <span><i class="status-dot warn"></i>{unified.headline}</span>}
+        {v.alerts.slice(0, 4).map((alert) => <span><i class:list={['status-dot', alert.level === 'info' ? 'warn' : alert.level]}></i>{alert.title}</span>)}
+        {v.alerts.length === 0 && <span><i class="status-dot good"></i>시스템 이상 없음</span>}
+      </div>
+      <div class="overview-actions">
+        <span class="range-chip">{v.clock.source}</span>
+        <span class="collected-at"><b data-elapsed>{opsData.elapsed(snapshot.generated_at)}</b> · {opsData.dateTime(snapshot.generated_at)} 수집 · 팀 계정 제외</span>
+        <form method="post" class="overview-reroll">
+          <input type="hidden" name="action" value="refresh" />
+          <input type="hidden" name="unit" value={unit} />
+          <button type="submit">지금 다시 수집</button>
+        </form>
+      </div>
+      <span class="reroll-state" data-reroll-state>
+        {requested === '1' && '수집 요청함 — 1분 안에 반영된다'}
+        {requested === 'fail' && '요청을 넣지 못했다'}
+      </span>
+    </div>
+
+    <p class="muted v2-note">코칭 세션 · 리딩 세션 · 챌린지 참여작 통합 · 같은 배우는 기능 간에도 한 명 · 단순 조회·좋아요 제외</p>
+    {unified.reason && <p role="alert" class="overview-stale">{unified.reason}{!unified.available && <> 통합 지표는 —로 표시하며 코칭 숫자로 대신하지 않습니다.</>}</p>}
+
+    <div class="v2-controls overview-unit">
+      <span>
+        묶는 단위
+        <span class="platform-switch" aria-label="묶는 단위">
+          {(['day', 'week', 'month'] as const).map((item) => (
+            <a class:list={{ on: unit === item }} href={unitHref(item)} aria-current={unit === item ? 'true' : undefined}>{UNIT_LABEL[item]}</a>
+          ))}
+        </span>
+      </span>
+      <span>{words.now} · 비교: {words.prev}</span>
+    </div>
+
+    <section class="overview-kpis" aria-label="핵심 지표">
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>종합 이용 배우</span><Delta value={cur.practiced} prev={prev.practiced} /></div>
+        <div class="kpi-value">{cur.practiced ?? '—'}</div>
+        <div class="kpi-sub">{words.nowShort} · {words.prevShort} {prev.practiced ?? '—'}</div>
+        <Spark values={periods.map((row) => row.practiced)} />
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>종합 2번 이상</span><Delta value={cur.repeat} prev={prev.repeat} /></div>
+        <div class="kpi-value">{cur.repeat ?? '—'}</div>
+        <div class="kpi-sub">{words.nowShort} · 북극성</div>
+        <Spark values={periods.map((row) => row.repeat)} color="var(--good)" />
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>종합 이용 횟수</span><Delta value={cur.sessions} prev={prev.sessions} /></div>
+        <div class="kpi-value">{cur.sessions ?? '—'}</div>
+        <div class="kpi-sub">{words.nowShort} · 1인당 {cur.perActor ?? '—'}</div>
+        <Spark values={periods.map((row) => row.sessions)} />
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>가입</span><Delta value={cur.signups} prev={prev.signups} /></div>
+        <div class="kpi-value">{cur.signups ?? '—'}</div>
+        <div class="kpi-sub">{words.nowShort} · 앱 {cur.signupsApp ?? '—'} · 웹 {cur.signupsWeb ?? '—'}</div>
+        <Spark values={periods.map((row) => row.signups)} color="var(--muted)" />
+      </article>
+      <article class="overview-kpi">
+        <div class="kpi-head"><span>종합 다음 주에도 이용</span></div>
+        <div class="kpi-value">{nextWeek.pct ?? '—'}%</div>
+        <div class="kpi-sub">처음 이용한 {nextWeek.base ?? '—'}명 중 {nextWeek.count ?? '—'}명</div>
+        <Spark values={(cohorts?.cohorts ?? []).map((cohort) => (cohort.cells.length > 1 && !cohort.cells[1].partial ? cohort.cells[1].pct : null))} color="var(--good)" />
+      </article>
+      <article class="overview-kpi app-card">
+        <div class="kpi-head"><span>앱 설치 <em class="platform-badge app">앱</em></span></div>
+        <div class="kpi-value">{installs.value ?? '—'}</div>
+        <div class="kpi-sub">{installs.sub}</div>
+      </article>
+    </section>
+
+    <section class="overview-card hero-card" aria-labelledby="trend-title">
+      <div class="card-head">
+        <div>
+          <h2 id="trend-title">추이 · 과거 기록 탐색</h2>
+          <p>{UNIT_LABEL[unit]} 단위 · 팀 제외 · 최근 구간에서 종합 이용 배우는 {peakWhen} {peak.practiced ?? '—'}명이 최고, {words.nowShort} {cur.practiced ?? '—'}명{cur.partial && ' · 이번 달은 아직 덜 찼다'}{signupGap}</p>
+        </div>
+      </div>
+      <HistoryTrend
+        windowSize={periods.length}
+        ranges={trend.history.map((row) => `${row.from} ~ ${row.to}`)}
+        signupsSince={trend.signupsSince}
+        labels={trend.history.map((row) => row.label)}
+        series={[
+          { name: '가입', type: 'bar', color: C.gray, values: trend.history.map((row) => row.signups) },
+          { name: '종합 이용 배우', type: 'line', color: C.main, values: trend.history.map((row) => row.practiced) },
+          { name: '종합 2번 이상', type: 'line', color: C.good, values: trend.history.map((row) => row.repeat) },
+          { name: '종합 이용 횟수', type: 'line', dashed: true, color: C.app, values: trend.history.map((row) => row.sessions) },
+        ]}
+      />
+    </section>
+
+    <div class="overview-two">
+      <section class="overview-card" aria-labelledby="funnels-title">
+        <div class="card-head">
+          <div><h2 id="funnels-title">종합 · 가입부터 재이용까지 · 앱과 웹 따로</h2><p>코호트 퍼널 · 연한 막대 전체 · 진한 막대 최근 7일 가입자 · 빨간 글자 = 7일 동안 가장 많이 잃는 단계</p></div>
+          <span class="mono">전체 · <span class="muted">7일</span></span>
+        </div>
+        {unified.available ? <Funnel app={{ all: unified.funnels.allApp, d7: unified.funnels.d7App }} web={{ all: unified.funnels.allWeb, d7: unified.funnels.d7Web }} /> : <p class="empty-copy">통합 이용 기록을 받지 못했습니다.</p>}
+        {allTop && allUpload && <p class="muted v2-note">전체 기간 가입 {allTop.users}명 중 {allUpload.users}명({allUpload.fromTop}%)이 코칭·리딩·챌린지를 이용했다 · <a href="/ops/users">가입·사용자 자세히</a></p>}
+      </section>
+
+      <section class="overview-card" aria-labelledby="goals-title">
+        <div class="card-head">
+          <div>
+            <h2 id="goals-title">{sprint ? `${sprint.name} 목표 · ${md(sprint.start)}~${md(sprint.end)}` : '스프린트 목표'}</h2>
+            <p>Jira 스프린트 목표 · 세 기능 통합 · 팀 제외 · 주황 선은 날짜 진도({sprint ? Math.round(sprint.progress * 100) : '—'}%){sprint?.boardUrl && <> · <a href={sprint.boardUrl} target="_blank" rel="noreferrer">Jira 보드 ↗</a></>}</p>
+          </div>
+        </div>
+        {!sprint ? <p class="empty-copy">활성 스프린트 또는 통합 이용 기록을 못 읽었다</p> : (
+          <>
+            <div class="goals">
+              {sprint.goals.map((goal) => goal.kind === 'deadline' ? (
+                <div class="goal">
+                  <div class="goal-head"><span>{goal.label}</span><span class="muted">{goal.basis}</span></div>
+                  <div class="goal-value"><span class="mono">{goal.note}</span></div>
+                  <p>티켓 {sprint.tickets.total ?? '—'}개 · 완료 {sprint.tickets.done ?? '—'}</p>
+                </div>
+              ) : (
+                <div class="goal">
+                  <div class="goal-head"><span>{goal.label}</span><span class="muted">{goal.basis}</span></div>
+                  <div class="goal-value"><span class="mono">{goal.value ?? '—'}</span><span class="muted">/ {goal.target}</span></div>
+                  <div class="goal-track"><i style={`width:${Math.min(100, achieved(goal.value, goal.target) ?? 0)}%`}></i><em style={`left:${Math.round(sprint.progress * 100)}%`}></em></div>
+                  <p>달성 {achieved(goal.value, goal.target)?.toFixed(1) ?? '—'}% · 날짜 진도 {Math.round(sprint.progress * 100)}%</p>
+                </div>
+              ))}
+            </div>
+            {burnup && (
+              <>
+                <h3 class="sub">종합 누적 이용 횟수 · 목표 페이스</h3>
+                <TrendChart
+                  size="mid"
+                  labels={burnup.days.map((day) => md(day.date))}
+                  series={[
+                    { name: '목표 페이스', type: 'line', dashed: true, color: 'var(--muted)', values: burnup.days.map((day) => day.pace) },
+                    { name: '실제 누적', type: 'line', color: C.main, values: burnup.days.map((day) => day.actual) },
+                  ]}
+                />
+                {burnNow && <p class="muted v2-note">{md(burnNow.date)}까지 {burnNow.actual}건 · 이 날 목표 페이스 {burnNow.pace}건 · 지금 속도면 끝날 때 약 {burnProjected}건</p>}
+              </>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+
+    <div class="overview-two">
+      <section class="overview-card" aria-labelledby="actors-title">
+        <div class="card-head">
+          <div><h2 id="actors-title">종합 · 이번 주 이용한 배우 · {unified.available ? actorRows.length : '—'}명</h2><p>최근 7일 · 세 기능을 합쳐 사람 단위 · 마지막 이용 기준</p></div>
+          <a class="card-src" href="/ops/session-rows">코칭 세션 표 →</a>
+        </div>
+        {actorRows.length === 0 ? <p class="empty-copy">{unified.available ? '최근 7일 이용한 배우가 없다' : '통합 이용 기록을 읽지 못했다'}</p> : (
+          <div class="ops-table-wrap">
+            <table>
+              <thead><tr><th>배우</th><th>가입</th><th class="num">이번 주</th><th class="num">누적</th><th>마지막 이용</th><th>결과</th><th class="num">턴</th><th></th></tr></thead>
+              <tbody>
+                {actorRows.map((actor) => (
+                  <tr>
+                    <td>{actor.actor} <em class:list={['platform-badge', actor.platform === '앱' ? 'app' : 'web']}>{actor.platform}</em><small>{actor.device}</small></td>
+                    <td class="mono">{md(actor.signupDay)}{actor.isNew && <small>신규</small>}</td>
+                    <td class="num">{actor.sessions}<small>코칭 {actor.featureCounts.coaching} · 리딩 {actor.featureCounts.reading} · 챌린지 {actor.featureCounts.challenge}</small></td>
+                    <td class="num">{actor.lifetime}</td>
+                    <td class="mono">{kstHm(actor.lastAt)}</td>
+                    <td><i class:list={['status-dot', actor.last.coach === 'info' ? 'warn' : actor.last.coach]}></i>{actor.last.status}<small>{actor.last.featureLabel}</small></td>
+                    <td class="num">{actor.last.turns ?? '—'}</td>
+                    <td>
+                      {actor.last.coachSessionId && <a href={`/ops/sessions?session=${encodeURIComponent(actor.last.coachSessionId)}`}>대화</a>}
+                      {' '}<a href={actor.last.feature === 'coaching' ? `/ops/langfuse/${encodeURIComponent(actor.last.practiceSessionId.replace(/^coaching:/, ''))}` : actor.last.href}>{actor.last.feature === 'coaching' ? '원문' : '자세히'}</a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section class="overview-card" aria-labelledby="alerts-title">
+        <div class="card-head">
+          <div><h2 id="alerts-title">지금 확인할 것</h2><p>수집·서버·소스 불일치 · 없으면 비어 있다</p></div>
+          <a class="card-src" href="/ops/system">시스템 →</a>
+        </div>
+        <Alerts alerts={v.alerts.slice(0, 6)} />
+      </section>
+    </div>
+
+    <footer class="overview-foot">
+      <a href="/ops/users#cohort">코칭 코호트 →</a>
+      <a href="/ops/users#grouped">묶어서 보기 →</a>
+      <a href="/ops/coaching">코칭 →</a>
+      <a href="/ops/reading">리딩 →</a>
+      <a href="/ops/challenges">챌린지 →</a>
+      {sprint?.boardUrl && <a href={sprint.boardUrl} target="_blank" rel="noreferrer">Jira 보드 ↗</a>}
+      <a href="/ops/sessions">대화 전문 보기 →</a>
+    </footer>
+    {snapshotStale && <p class="overview-stale">저장소에서 못 읽어 배포에 구워진 값이다 — {snapshotStale}</p>}
+  </div>
+
+  <ChartScript />
+  <script is:inline>
+    ;(() => {
+      // 새 스냅샷이 올라오면 스스로 새로고침한다(/ops/latest.json). 경과 시간도 갱신한다.
+      const root = document.querySelector('[data-generated-at]')
+      if (!root) return
+      const current = root.dataset.generatedAt
+      const justRequested = root.dataset.requested === '1'
+      const started = Date.now()
+      const clocks = document.querySelectorAll('[data-elapsed]')
+      const retint = () => {
+        const minutes = Math.floor((Date.now() - new Date(current).getTime()) / 60000)
+        const copy = minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : Math.floor(minutes / 60) + '시간 전'
+        clocks.forEach((clock) => { clock.textContent = copy })
+      }
+      let timer = 0
+      const schedule = () => {
+        clearTimeout(timer)
+        if (!document.hidden) timer = setTimeout(check, justRequested && Date.now() - started < 90000 ? 5000 : 30000)
+      }
+      async function check() {
+        try {
+          const response = await fetch('/ops/latest.json', { cache: 'no-store' })
+          if (response.ok) {
+            const next = await response.json()
+            if (next.generated_at && next.generated_at !== current) {
+              // 고른 단위(?unit=)는 남기고 수집 요청 표시만 지운다.
+              const keep = new URLSearchParams(location.search)
+              keep.delete('requested')
+              const query = keep.toString()
+              location.replace(location.pathname + (query ? '?' + query : ''))
+              return
+            }
+          }
+        } catch {}
+        retint()
+        schedule()
+      }
+      document.addEventListener('visibilitychange', () => (document.hidden ? clearTimeout(timer) : check()))
+      retint()
+      schedule()
+    })()
+  </script>
+</OpsPage>

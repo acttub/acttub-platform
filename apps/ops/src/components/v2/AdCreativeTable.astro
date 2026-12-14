@@ -1,0 +1,83 @@
+---
+/** 광고(소재)별 한 줄 — 지출·Meta 설치·가입 뒤 이용. 계산은 lib/ad-creative-table.ts. */
+import { ATTRIBUTION_FEATURES, PROGRESS_LABELS, hasAttributedChannel } from '../../lib/signup-attribution'
+import type { AdCreativeRow } from '../../lib/ad-creative-table'
+
+interface Props {
+  rows: AdCreativeRow[]
+}
+const { rows } = Astro.props
+
+const KST = 9 * 60 * 60 * 1000
+const count = (value: number | null) => (value === null ? '—' : value.toLocaleString('ko-KR'))
+const won = (value: number | null) => (value === null ? '—' : `${Math.round(value).toLocaleString('ko-KR')}원`)
+const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '—')
+const kstDate = (value: string | null) => {
+  if (!value) return null
+  const time = new Date(value).getTime()
+  return Number.isNaN(time) ? null : new Date(time + KST).toISOString().slice(5, 10)
+}
+const FEATURE_LABELS: Record<string, string> = { coaching: '코칭', reading: '리딩', challenge: '챌린지' }
+const STATUS_LABELS: Record<string, string> = {
+  ACTIVE: '게재 중',
+  PAUSED: '중지',
+  CAMPAIGN_PAUSED: '캠페인 중지',
+  ADSET_PAUSED: '세트 중지',
+  ARCHIVED: '보관',
+  DELETED: '삭제',
+  WITH_ISSUES: '문제 있음',
+  IN_PROCESS: '처리 중',
+  DISAPPROVED: '거부됨',
+  PENDING_REVIEW: '검토 중',
+}
+const statusLabel = (row: AdCreativeRow) =>
+  row.meta ? row.meta.statuses.map((status) => STATUS_LABELS[status] ?? status).join(' · ') || '—' : 'Meta 목록에 없음'
+const creativeLabel = (row: AdCreativeRow) => row.creative ?? (row.campaign ? '소재 미기록' : '광고 정보 없음')
+const sourceKind = (source: string) => (source === 'web_utm' ? '웹 UTM' : source === 'airbridge' ? 'Airbridge' : '미확인')
+const originLabel = (row: AdCreativeRow) => {
+  if (row.meta) return 'Meta'
+  if (!row.source) return '—'
+  const channel = row.channel ?? ''
+  const shown = row.source === 'web_utm' ? channel : hasAttributedChannel(channel) ? channel : '미귀속'
+  return `${sourceKind(row.source)} · ${shown}${row.medium ? ` / ${row.medium}` : ''}`
+}
+const stageCell = (part: number | null, whole: number | null) =>
+  part === null ? '미확인' : `${count(part)}${whole ? ` · ${pct(part, whole)}` : ''}`
+---
+<div class="ops-table-wrap wide acquisition-detail">
+  <table>
+    <thead>
+      <tr>
+        <th>광고(소재)</th><th>캠페인</th><th>광고 세트</th><th>출처</th><th>상태</th>
+        <th class="num">7일 지출</th><th class="num">누적 지출</th><th class="num">Meta 설치</th>
+        <th class="num">10/7~ Meta 설치</th><th class="num">가입</th><th class="num">설치 중 가입 확인</th><th class="num">{PROGRESS_LABELS.started}</th><th class="num">{PROGRESS_LABELS.completed}</th><th class="num">{PROGRESS_LABELS.returned}</th>
+        {ATTRIBUTION_FEATURES.map((feature) => <th class="num">{FEATURE_LABELS[feature]} 쓴 사람</th>)}
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => (
+        <tr>
+          <td class="ad-creative-name">{creativeLabel(row)}{row.meta && row.meta.adCount > 1 ? <span class="muted"> · 광고 {row.meta.adCount}개</span> : null}</td>
+          <td class="ad-creative-name">{row.campaign ?? '—'}</td>
+          <td>{row.adGroups.length > 0 ? row.adGroups.join(', ') : '—'}</td>
+          <td class="mono">{originLabel(row)}</td>
+          <td>{statusLabel(row)}{kstDate(row.meta?.startTime ?? null) ? <span class="muted"> · {kstDate(row.meta?.startTime ?? null)} 시작</span> : null}</td>
+          <td class="num">{row.meta ? won(row.meta.spend7d) : '—'}</td>
+          <td class="num">{row.meta ? won(row.meta.spend) : '—'}</td>
+          <td class="num">{row.meta ? count(row.meta.installs) : '—'}</td>
+          <td class="num">{row.meta ? count(row.meta.installsSinceAttribution) : '—'}</td>
+          <td class="num">{row.signups === null ? '미확인' : count(row.signups)}</td>
+          <td class="num">{row.signups === null || !row.meta || row.meta.installsSinceAttribution === null ? '—' : row.meta.installsSinceAttribution > 0 ? pct(row.signups, row.meta.installsSinceAttribution) : '—'}</td>
+          <td class="num">{stageCell(row.used, row.signups)}</td>
+          <td class="num">{stageCell(row.completed, row.signups)}</td>
+          <td class="num">{stageCell(row.returned, row.signups)}</td>
+          {ATTRIBUTION_FEATURES.map((feature) => <td class="num">{row.featureUsers ? count(row.featureUsers[feature]) : '미확인'}</td>)}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .ad-creative-name { min-width: 160px; max-width: 280px; white-space: normal; }
+</style>

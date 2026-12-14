@@ -147,6 +147,8 @@ final class AccountLifecycleSeed {
                 at(Duration.ofDays(-20)), at(Duration.ofDays(10)), at(Duration.ofDays(-10)));
         jdbc.update("INSERT INTO push_tokens(id,user_id,token,platform) VALUES (?,?,?,'ios')",
                 id(who + "/푸시 토큰"), user, "push-" + who);
+        jdbc.update("INSERT INTO push_tickets(ticket_id,push_token_id,sent_at) VALUES (?,?,?)",
+                "ticket-" + who, id(who + "/푸시 토큰"), at(Duration.ofMinutes(-5)));
         jdbc.update("INSERT INTO push_opens(id,user_id,kind,opened_at) VALUES (?,?,'practice_reminder',?)",
                 id(who + "/푸시 연 기록"), user, at(Duration.ofDays(-1)));
         jdbc.update("""

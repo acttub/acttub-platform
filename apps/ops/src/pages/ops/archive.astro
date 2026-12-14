@@ -1,0 +1,46 @@
+---
+/** v2 · 보관 — 내비에서 뺀 옛 화면. 지우지 않고 여기서 연다(되돌리기 쉽게). */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import { readSnapshot } from '../../lib/ops-data'
+
+export const prerender = false
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const pages = [
+  { href: '/ops/traffic', title: '옛 유입', why: 'GA4 시트 · 서브프로젝트 · SEO 상세. v2 유입은 acttub.com·스토어만 본다' },
+  { href: '/ops/ads', title: '광고', why: '7일 집행이 0이면 볼 일이 없다. 광고를 다시 돌리면 이 화면을 쓴다' },
+  { href: '/ops/product', title: '옛 제품', why: 'Amplitude · Firebase · 설문 · 기기. 핵심은 v2 사용자·코칭으로 옮겼다. Amplitude 는 앱 이벤트가 안 들어와 뺐다' },
+  { href: '/ops/ai', title: 'AI · Langfuse', why: 'LLM 호출 단계·모델·점수 상세. v2 코칭에서 링크로 연다' },
+  { href: '/ops/infra', title: '옛 인프라', why: '도메인·서버·비용·토큰 상세. v2 시스템이 요약한다' },
+  { href: '/ops/jira', title: 'Jira', why: '스프린트 티켓 보드. v2 개요의 목표 카드가 요약한다' },
+  { href: '/ops/all', title: '전체 카드', why: '옛 카드 전부를 한 페이지에' },
+  { href: '/ops/coo', title: 'coo', why: '연기 챌린지 프로토타입' },
+]
+---
+<OpsPage
+  title="보관"
+  pageHint="v2 내비에서 뺀 옛 화면 — 지우지 않았다"
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+>
+  <div class="ops-overview">
+    <section class="overview-card">
+      <div class="card-head"><div><h2>옛 화면</h2><p>v2 내비에서 뺐지만 지우지 않았다 · 한 달 동안 아무도 안 열면 코드째 지운다 · 기준은 OPS-V2.md</p></div></div>
+      <div class="ops-table-wrap">
+        <table>
+          <thead><tr><th>화면</th><th>왜 뺐나 · 언제 쓰나</th></tr></thead>
+          <tbody>
+            {pages.map((page) => (
+              <tr><td><a href={page.href}>{page.title}</a></td><td>{page.why}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</OpsPage>

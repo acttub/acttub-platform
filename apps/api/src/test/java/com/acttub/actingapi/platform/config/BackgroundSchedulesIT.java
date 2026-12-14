@@ -39,6 +39,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     "EXIT_SURVEY_SYNC_ENABLED=true",
     "SCRIPT_UPLOAD_SWEEP_ENABLED=true",
     "COMMUNITY_IMAGE_SWEEP_ENABLED=true",
+    "PUSH_RECEIPT_CHECK_ENABLED=true",
     "LANGFUSE_RETENTION_ENABLED=true",
     "SCRIPT_SPLIT_INITIAL_DELAY_MS=0",
     "CHALLENGE_REPORT_INITIAL_DELAY_MS=0",
@@ -51,6 +52,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     "CHALLENGE_VIEW_DIGEST_CRON=* * * * * *",
     "SCRIPT_UPLOAD_SWEEP_CRON=* * * * * *",
     "COMMUNITY_IMAGE_SWEEP_CRON=* * * * * *",
+    "PUSH_RECEIPT_CHECK_CRON=* * * * * *",
     "LANGFUSE_RETENTION_CRON=* * * * * *"
 })
 @Import(RecordingFailureReporter.Fixture.class)
@@ -71,6 +73,7 @@ class BackgroundSchedulesIT {
             "ExitSurveySyncScheduler.run",
             "ScriptUploadSweepScheduler.run",
             "CommunityImageSweepScheduler.run",
+            "PushReceiptScheduler.run",
             "LangfuseRetentionScheduler.run");
 
     @MockitoBean

@@ -139,6 +139,7 @@ practices: 8행 → 8행
   user_id=남: 4 → 4
 push_opens: 1행 → 1행
   user_id=남: 1 → 1
+push_tickets: 1행 → 1행
 push_tokens: 1행 → 1행
   user_id=남: 1 → 1
 reading_pronunciation_reports: 1행 → 1행

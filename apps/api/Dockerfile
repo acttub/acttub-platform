@@ -33,7 +33,8 @@ ENV RENDER_GIT_COMMIT=$GIT_COMMIT \
 # 힙은 컨테이너 메모리 상한의 비율로 잡는다(systemd 의 고정 -Xmx512m 대체). 상한은 compose 의
 # deploy.resources.limits.memory 가 준다. OOM 이면 프로세스를 끝내 restart 정책이 다시 띄우게 한다 —
 # 살아 있되 요청마다 OOM 을 내는 상태보다 낫다. 이 env 는 compose .env 로 덮어쓸 수 있다.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+# TrimNativeHeapInterval: glibc 가 free 뒤에도 아레나에 쥔 빈 메모리를 10초마다 OS 에 돌려준다.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -XX:TrimNativeHeapInterval=10000"
 
 # 문서용이다 — 호스트에 publish 하지 않는다(홈서버 8080 은 다른 서비스가 쓴다).
 EXPOSE 8080

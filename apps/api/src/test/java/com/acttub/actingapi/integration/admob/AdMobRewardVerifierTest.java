@@ -45,6 +45,29 @@ class AdMobRewardVerifierTest {
     }
 
     @Test
+    @DisplayName("AdMob 콘솔 「URL 확인」이 실제로 보낸 요청(12/9)을 Google 공개키로 받아들인다 — 서명은 디코딩한 쿼리에 걸려 있다")
+    void acceptsARealAdMobTestCallback() {
+        keysBody.set("{\"keys\":[{\"keyId\":3335741209,\"base64\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+nzvoGqvDeB9+SzE6igTl7TyK4JBbglwir9oTcQta8NuG26ZpZFxt+F2NDk7asTE6/2Yc8i1ATcGIqtuS5hv0Q==\"}]}");
+        String query = "ad_network=5450213213286189855&ad_unit=1234567890&reward_amount=1&reward_item=%EC%BD%94%EC%B9%AD"
+                + "&timestamp=1796812767341&transaction_id=123456789"
+                + "&signature=MEUCIQCZeUjyc287FLu62pAQnVy9uM16kxqs2w6olCouLeP1WgIgSt7NTgZeBUCjOdCPtLTtqh4GJZlBVC1FcsSPGNWrdl0&key_id=3335741209";
+        assertThat(verifier.verify(query)).isTrue();
+        assertThat(verifier.verify(query.replace("reward_amount=1", "reward_amount=2"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("인코딩된 값은 디코딩한 글자에 대한 서명이어야 맞고, + 는 공백이 아니라 + 그대로 서명돼 있다")
+    void signatureCoversPercentDecodedContentAndKeepsPlus() {
+        String encoded = "reward_item=%EC%BD%94%EC%B9%AD&custom_data=a+b%2Bc";
+        String decoded = "reward_item=코칭&custom_data=a+b+c";
+        assertThat(verifier.verify(encoded + "&signature=" + sign(decoded, pair) + "&key_id=" + KEY_ID)).isTrue();
+        assertThat(verifier.verify(encoded + "&signature=" + sign(encoded, pair) + "&key_id=" + KEY_ID)).isFalse();
+        assertThat(verifier.verify(encoded + "&signature=" + sign("reward_item=코칭&custom_data=a b+c", pair) + "&key_id=" + KEY_ID))
+                .isFalse();
+        assertThat(verifier.verify("reward_item=%E&signature=" + sign("reward_item=%E", pair) + "&key_id=" + KEY_ID)).isFalse();
+    }
+
+    @Test
     @DisplayName("값을 하나라도 바꾸거나, 다른 키로 서명했거나, 서명·키 id 가 없으면 false")
     void rejectsTamperingAndMissingParts() {
         String signature = sign(CONTENT, pair);

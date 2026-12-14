@@ -1,0 +1,38 @@
+diff --git a/node_modules/react-native/Libraries/Components/TextInput/TextInput.js b/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
+index abcc3d8..cf350cc 100644
+--- a/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
++++ b/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
+@@ -563,6 +563,11 @@ function InternalTextInput(props: TextInputProps): React.Node {
+       _style = [_style, overrides];
+     }
+   }
++  // acttub: 앱 기본 폰트(apps/mobile/lib/global-font.ts).
++  const fontStyle = global.__fontStyleFor?.(flattenedStyle);
++  if (fontStyle != null) {
++    _style = [_style, fontStyle];
++  }
+ 
+   if (Platform.OS === 'ios') {
+     const RCTTextInputView =
+diff --git a/node_modules/react-native/Libraries/Text/Text.js b/node_modules/react-native/Libraries/Text/Text.js
+index 4044f0f..fe1e8f2 100644
+--- a/node_modules/react-native/Libraries/Text/Text.js
++++ b/node_modules/react-native/Libraries/Text/Text.js
+@@ -266,6 +266,17 @@ const TextImpl: component(
+   }
+ 
+   const hasTextAncestor = useContext(TextAncestorContext);
++  // acttub: 앱 기본 폰트(apps/mobile/lib/global-font.ts). 중첩 Text가 패밀리도 굵기도 없으면 부모 폰트를 물려받는다.
++  const fontStyleFor = global.__fontStyleFor;
++  if (
++    fontStyleFor != null &&
++    !(hasTextAncestor && processedStyle?.fontFamily == null && processedStyle?.fontWeight == null)
++  ) {
++    const fontStyle = fontStyleFor(processedStyle);
++    if (fontStyle != null) {
++      processedProps.style = [_style, fontStyle];
++    }
++  }
+   if (hasTextAncestor) {
+     processedProps.disabled = disabled;
+     processedProps.children = children;

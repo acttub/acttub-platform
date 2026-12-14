@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.schema.UserIdentityEntity;
 import com.acttub.actingapi.platform.schema.IdentityProvider;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -74,4 +75,73 @@ interface UserIdentityJpaRepository extends JpaRepository<UserIdentityEntity, UU
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from UserIdentityEntity i where i.userId = :userId")
     int removeAllOf(@Param("userId") UUID userId);
+
+    // ---- 애플 팀 이전(SOMA-1245). 대상은 제공자 ID 가 남은(탈퇴하지 않은) 애플 신원뿐이다. ----
+
+    @Query("""
+            select count(i) from UserIdentityEntity i
+            where i.provider = :provider and i.providerUid is not null
+              and i.appleTransferSub is null and i.appleTransferredAt is null
+            """)
+    long countWithoutTransferSub(@Param("provider") IdentityProvider provider);
+
+    @Query("""
+            select i.id as identityId, i.providerUid as payload from UserIdentityEntity i
+            where i.provider = :provider and i.providerUid is not null
+              and i.appleTransferSub is null and i.appleTransferredAt is null
+              and i.id > :after
+            order by i.id
+            """)
+    List<TransferTarget> withoutTransferSub(@Param("provider") IdentityProvider provider, @Param("after") UUID after,
+            Limit limit);
+
+    /** 제공자 ID 가 그 사이 바뀌었거나 이미 받았으면 0 이다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update UserIdentityEntity i set i.appleTransferSub = :transferSub
+            where i.id = :id and i.provider = :provider and i.providerUid = :sub
+              and i.appleTransferSub is null and i.appleTransferredAt is null
+            """)
+    int storeTransferSub(@Param("id") UUID id, @Param("provider") IdentityProvider provider, @Param("sub") String sub,
+            @Param("transferSub") String transferSub);
+
+    @Query("""
+            select count(i) from UserIdentityEntity i
+            where i.provider = :provider and i.providerUid is not null
+              and i.appleTransferSub is not null and i.appleTransferredAt is null
+            """)
+    long countAwaitingNewSub(@Param("provider") IdentityProvider provider);
+
+    @Query("""
+            select i.id as identityId, i.appleTransferSub as payload from UserIdentityEntity i
+            where i.provider = :provider and i.providerUid is not null
+              and i.appleTransferSub is not null and i.appleTransferredAt is null
+              and i.id > :after
+            order by i.id
+            """)
+    List<TransferTarget> awaitingNewSub(@Param("provider") IdentityProvider provider, @Param("after") UUID after,
+            Limit limit);
+
+    /** 그 제공자 ID 가 다른 신원 행에 이미 붙어 있는가. */
+    boolean existsByProviderAndProviderUidAndIdNot(IdentityProvider provider, String providerUid, UUID id);
+
+    /**
+     * 이전용 ID(값이 있으면 유일하다)로 찾은 아직 옮기지 않은 신원의 제공자 ID 를 받는 팀의 sub 로 바꾼다. 교환 작업과
+     * 로그인이 같이 쓴다. 이미 바뀌었거나 탈퇴했으면 0 이다.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update UserIdentityEntity i set i.providerUid = :newSub, i.appleTransferredAt = :now
+            where i.provider = :provider and i.appleTransferSub = :transferSub
+              and i.providerUid is not null and i.appleTransferredAt is null
+            """)
+    int applyNewSub(@Param("provider") IdentityProvider provider, @Param("transferSub") String transferSub,
+            @Param("newSub") String newSub, @Param("now") Instant now);
+
+    interface TransferTarget {
+        UUID getIdentityId();
+
+        /** 애플에 보낼 값 — sub 또는 이전용 ID. */
+        String getPayload();
+    }
 }

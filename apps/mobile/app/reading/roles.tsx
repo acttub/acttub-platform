@@ -10,12 +10,11 @@ import { AnchoredMenu, MENU_ITEM_HEIGHT, MENU_PAD, MenuItem, pt, type MenuAnchor
 import { PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { useAppDialog } from '@/components/app-dialog';
-import { api } from '@/lib/api';
+import { API_BASE_URL, api } from '@/lib/api';
 import { loadCloudVoiceEnabled, shouldUseCloudVoice } from '@/lib/reading/cloud-voice';
 import { getCurrent, updateScriptMeta } from '@/lib/reading/store';
 import * as engine from '@/lib/reading/tts/engine';
 import { activeVariant, assetsPresent } from '@/lib/reading/tts/assets';
-import { cloudVoiceSampleUri } from '@/lib/reading/voice-samples';
 import { exampleLineUri, loadExampleAudio } from '@/lib/reading/example-audio-runtime';
 import {
   genderOfVoice,
@@ -25,18 +24,16 @@ import {
   switchGender,
   voiceChanges,
   voiceChoice,
-  voiceName,
-  VOICES_BY_GENDER,
   type VoiceGender,
   type VoicePreset,
 } from '@/lib/reading/voices';
+import { lastVoiceSet, sampleUri, slotOf, slotsOf, voiceLabel, voiceSetFor, type VoiceEngine } from '@/lib/reading/voice-set';
 import type { ScriptCharacter } from '@/lib/reading/types';
 import { translate as t } from '@/lib/i18n';
 
 /**
  * 목소리 정하기(R3, reading.cast). 대본 등록의 마지막 단계이고 R4 ⋯ 「목소리 바꾸기」로도 온다. 대본의 모든 배역에
  * 목소리(자동 + M1~M5·F1~F5)를 정하고 [저장] 한 번으로 대본에 남긴다(PATCH voice_preset). 내 배역은 연습할 때 고른다.
- * 미리 듣기는 연습 때 읽을 엔진으로 — 고품질 목소리를 쓰는 중이면 앱에 넣은 Gemini 샘플, 아니면 기기 목소리(Supertonic).
  */
 const NO_CHARACTERS: ScriptCharacter[] = [];
 const genderOf = (voice: VoicePreset | undefined, known?: 'm' | 'f' | null): VoiceGender => (voice ? genderOfVoice(voice) : known ?? 'f');
@@ -62,12 +59,21 @@ export default function ReadingRoles() {
    * 기다림이 끝나도 틀지 않는다(engine.play 는 앞선 stop 을 모른다).
    */
   const previewRun = useRef(0);
-  // 연습 화면과 같은 판정 — 고품질 목소리로 읽을 사람은 그 목소리로 미리 듣는다.
-  const [cloudVoice] = useState(() =>
-    Promise.all([loadCloudVoiceEnabled(), api.getCloudVoiceStatus().catch(() => null)])
-      .then(([enabled, status]) => shouldUseCloudVoice({ enabled, status }))
-      .catch(() => false),
+  const [voiceEngine] = useState(() =>
+    Promise.all([loadCloudVoiceEnabled(), api.getCloudVoiceStatus(script ? { scriptId: script.id } : undefined).catch(() => null)])
+      .then(([enabled, status]): VoiceEngine => (shouldUseCloudVoice({ enabled, status }) ? 'cloud' : 'device'))
+      .catch((): VoiceEngine => 'device'),
   );
+  const [voiceSet, setVoiceSet] = useState(lastVoiceSet);
+  useEffect(() => {
+    let alive = true;
+    void voiceEngine.then((e) => {
+      if (alive) setVoiceSet(voiceSetFor(e));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [voiceEngine]);
 
   // 상대역 목소리를 미리 준비한다 — 받아 둔 모델은 메모리에 올리고(첫 미리 듣기·실행 화면이 기다리지 않게), 없으면 Wi-Fi 에서만 받는다. 화면을 막지 않고 실패도 알리지 않는다.
   // 예시에서 온 대본(sample)은 미리 만든 음성으로 읽을 수 있어 받지 않는다(example-audio). 서버 답을 기다리면 받기와 엇갈려 입력 경로로 정한다.
@@ -112,21 +118,19 @@ export default function ReadingRoles() {
     const current = () => run === previewRun.current;
     setPreviewing(characterId);
     try {
-      if (await cloudVoice) {
-        const uri = await cloudVoiceSampleUri(preset);
-        if (current()) await engine.play(uri);
-      } else if (!engine.isReady() && !assetsPresent(activeVariant(), 'M1')) {
-        // 모델이 없으면 미리 듣기 대신 안내한다 — 내려받기 확인은 연습 시작 때 받는다. 예시 대본이고 예시 목소리 그대로면
-        // 그 배역의 첫 대사 음성을 들려준다.
-        const uri = fromSample ? await exampleSampleUri(characterId, preset) : null;
+      const heardOn = await voiceEngine;
+      if (heardOn === 'device' && (engine.isReady() || assetsPresent(activeVariant(), 'M1'))) {
+        await engine.ensureReady(() => {});
+        if (current()) await engine.preview(preset);
+      } else {
+        const example = heardOn === 'device' && fromSample ? await exampleSampleUri(characterId, preset) : null;
+        const sample = slotOf(voiceSetFor(heardOn), preset)?.sample_url;
+        const uri = example ?? (sample ? sampleUri(sample, API_BASE_URL) : null);
         if (uri) {
           if (current()) await engine.play(uri);
         } else if (current()) {
           void alert({ title: t('reading.voicePreviewFailedTitle'), message: t('reading.voicePreviewNotReady') });
         }
-      } else {
-        await engine.ensureReady(() => {});
-        if (current()) await engine.preview(preset);
       }
     } catch {
       if (current()) void alert({ title: t('reading.voicePreviewFailedTitle'), message: t('reading.voicePreviewNotReady') });
@@ -263,7 +267,7 @@ export default function ReadingRoles() {
                   accessibilityRole="button"
                   accessibilityState={{ expanded: open }}
                   ph-label="reading_voice_menu">
-                  <Text style={[styles.pillText, open && styles.pillTextOpen]}>{voiceName(voice)}</Text>
+                  <Text style={[styles.pillText, open && styles.pillTextOpen]}>{voiceLabel(voiceSet, voice)}</Text>
                   <Feather name="chevron-down" size={14} color={open ? palette.blueDeep : palette.iconFaint} />
                 </Pressable>
                 <Pressable
@@ -301,13 +305,13 @@ export default function ReadingRoles() {
         <AnchoredMenu
           anchor={menu?.anchor}
           width={216}
-          estimatedHeight={MENU_LABEL_HEIGHT + MENU_ITEM_HEIGHT * VOICES_BY_GENDER[menuGender].length + MENU_PAD * 2}
+          estimatedHeight={MENU_LABEL_HEIGHT + MENU_ITEM_HEIGHT * slotsOf(voiceSet, menuGender).length + MENU_PAD * 2}
           onClose={() => setMenu(null)}>
           <Text style={styles.menuLabel}>{t(menuGender === 'm' ? 'reading.voicesMale' : 'reading.voicesFemale')}</Text>
-          {VOICES_BY_GENDER[menuGender].map((p) => (
+          {slotsOf(voiceSet, menuGender).map(({ preset: p }) => (
             <MenuItem
               key={p}
-              label={voiceName(p)}
+              label={voiceLabel(voiceSet, p)}
               selected={p === menuVoice}
               badge={p === recommendedVoice(characters, chosen, menuFor.id, menuGender) ? t('reading.voiceRecommendedBadge') : undefined}
               onPress={() => pickVoice(menuFor.id, p)}

@@ -9,6 +9,7 @@ import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.web.ApiException;
 import java.util.UUID;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,16 +23,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/v2/reading/voice")
 class VoiceController {
     private final CloudVoiceService voices;
+    private final VoiceSetCatalog voiceSets;
     private final AccessGate auth;
-    VoiceController(CloudVoiceService voices, AccessGate auth) { this.voices = voices; this.auth = auth; }
+    VoiceController(CloudVoiceService voices, VoiceSetCatalog voiceSets, AccessGate auth) {
+        this.voices = voices; this.voiceSets = voiceSets; this.auth = auth;
+    }
 
     @Operation(summary = "Cloud voice status", tags = "v2-reading", security = @SecurityRequirement(name = "HTTPBearer"))
     @GetMapping("/status")
     StatusResponse status(@RequestParam(name = "script_id", required = false) String scriptId,
-            @RequestParam(name = "session_id", required = false) String sessionId, HttpServletRequest request) {
+            @RequestParam(name = "session_id", required = false) String sessionId,
+            @Parameter(description = "앱의 고품질 목소리 스위치를 끈 앱은 off 를 보내고 voices 로 기기 목록을 받는다")
+            @RequestParam(name = "cloud_voice", required = false) String cloudVoice, HttpServletRequest request) {
         var status = voices.status(member(request).id(), uuid(scriptId), uuid(sessionId));
         return new StatusResponse(status.available(), status.freeUntil(), status.consent(), status.dailyLimit(), status.dailyUsed(),
-                status.reason(), status.proOnly());
+                status.reason(), status.proOnly(), voiceSets.set(status.engine("off".equals(cloudVoice))));
     }
 
     @Operation(summary = "Synthesize a reading line", tags = "v2-reading", security = @SecurityRequirement(name = "HTTPBearer"))
