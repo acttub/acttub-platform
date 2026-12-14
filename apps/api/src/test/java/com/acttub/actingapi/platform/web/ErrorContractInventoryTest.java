@@ -380,6 +380,11 @@ class ErrorContractInventoryTest {
             // ops 구독 화면(SOMA-963) 운영 경로도 같은 토큰 검사를 진다.
             covered("billing.billing.adapter.web.BillingAdminController|401|Unauthorized", 1,
                     "billing.billing.BillingAdminEndpointIT"),
+            // 애플 팀 이전(SOMA-1245)의 운영 경로도 같은 토큰 검사를 지고, 키 설정이 없으면 그 묶음을 멈춘다.
+            covered("content.admin.adapter.web.AppleTransferAdminController|401|Unauthorized", 1,
+                    "account.auth.AppleTransferIT"),
+            covered("account.auth.app.AppleTransferService|503|provider_not_configured", 1,
+                    "account.auth.AppleTransferIT"),
             covered("content.ads.app.AdAdminService|404|ad_not_found", 1,
                     "content.ads.AdAdminEndpointIT"),
             covered("content.ads.app.AdAdminService|413|upload_too_large", 1,

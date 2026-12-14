@@ -78,6 +78,30 @@ JWT 서명 키를 유지해야 기존 로그인 세션을 이어받는다. `.env
 - 심사 후 끌 때는 `ACTTUB_PG_REVIEW_ENABLED=false`로 바꾸고 승인된 개발 배포로 반영한다.
   동작과 검증은 [billing.pg-review](../specs/billing/pg-review.md)를 따른다.
 
+### 애플 팀 이전 (SOMA-1245)
+
+iOS 앱을 Apple 팀 `9R3T6AUA7X`(보내는 팀)에서 `D5M7KW6PDR`(받는 팀)으로 옮겼다(2026-12-11 수락). 애플 로그인 회원의
+제공자 ID는 팀마다 다르므로 아래 순서로 옮긴다. 애플의 사용자 이전 API는 **2027-02-09**(수락일부터 60일)까지만 쓸 수 있다.
+1~3은 같은 날 이어서 한다. 2를 마치기 전에 로그인한 기존 회원은 찾을 이전용 ID가 없어 가입 화면으로 가고, 3 전에는 처음 온
+애플 신원의 코드 교환이 보내는 팀 키로 나가 거절된다.
+
+1. 운영 `.env`에 보내는 팀 키 셋 `APPLE_MIGRATION_SOURCE_TEAM_ID`·`APPLE_MIGRATION_SOURCE_KEY_ID`·`APPLE_MIGRATION_SOURCE_PRIVATE_KEY`를
+   지금의 `APPLE_*` 값(보내는 팀) 그대로 넣고 같은 이미지로 `deploy.sh`를 다시 실행한다(§3).
+2. 이전용 ID 받기: `{"dry_run":true}`로 대상 수를 확인하고 승인받은 뒤 `{"dry_run":false}`로 실행한다. 한 번에 `limit`(기본 50,
+   최대 200)개를 처리하므로 응답의 `next_after`가 `null`이 될 때까지 그 값을 `after`로 넘겨 다시 부른다. `failures`가 남으면
+   `after` 없이 다시 불러 남은 행만 다시 시도한다.
+3. `APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`를 받는 팀 값으로 바꾸고 `deploy.sh`를 다시 실행한다.
+4. 새 ID로 바꾸기: 2와 같은 방식으로 `new-subs`를 부른다. `APPLE_TEAM_ID`가 받는 팀이 아니면 503으로 멈춘다. 이미 바꾼 회원(그
+   사이 로그인한 회원)은 건너뛰고, `conflicts`는 새 ID가 다른 신원에 이미 있어 덮지 않은 행이라 따로 확인한다.
+5. 2027-02-09가 지나면 보내는 팀 키 셋을 `.env`에서 지운다.
+
+```bash
+curl -sS -X POST https://acttub.com/v2/admin/apple-transfer/transfer-subs \
+  -H "Authorization: Bearer $ADMIN_OPS_TOKEN" -H 'Content-Type: application/json' -d '{"dry_run":true}'
+# 다음 묶음: -d '{"dry_run":false,"limit":50,"after":"<앞 응답의 next_after>"}'
+# 4단계는 같은 몸통으로 /v2/admin/apple-transfer/new-subs
+```
+
 ## 3. Actions와 일상 배포
 
 브랜치와 PR은 [브랜치 전략](../BRANCHING-STRATEGY.md#원칙)을 따른다.
