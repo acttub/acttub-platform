@@ -1,0 +1,254 @@
+---
+/**
+ * /ops/subscribers — 누가 Pro 구독 중인가(SOMA-963).
+ *
+ * 운영 API `GET /v2/admin/subscribers` 를 볼 때만 불러 그대로 보여준다. 이름·닉네임은 스냅샷·저장소에 남기지 않는다.
+ * 팀 계정도 빼지 않고 '팀' 표시만 붙인다(운영 서버 팀 이메일 목록 + OPS_TEAM_ACTORS 가명).
+ * Pro 여부는 서버 판정(pro_now)을 그대로 쓴다 — 해지했어도 이번 기간이 남았으면 Pro 다.
+ */
+import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
+import { env } from '../../lib/env'
+import Admin from '../../layouts/Admin.astro'
+import { readSnapshot } from '../../lib/ops-data'
+import { teamActorsJson } from '../../lib/private-data'
+import {
+  STATE_LABEL,
+  parseSubscribers,
+  personLabel,
+  providerLabel,
+  sortSubscriptions,
+  subscriptionState,
+  summarize,
+  type SubscribersPayload,
+} from '../../lib/subscribers'
+
+export const prerender = false
+
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+
+const url = new URL(Astro.request.url)
+const secureCookie = url.protocol === 'https:'
+let loginFailed = false
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  if (String(form.get('action') ?? '') === 'login') {
+    if (await checkPassword(String(form.get('password') ?? ''))) {
+      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(), cookieOptions(secureCookie))
+      return Astro.redirect('/ops/subscribers')
+    }
+    loginFailed = true
+  }
+}
+
+const loggedIn = await isLoggedIn(Astro.request)
+
+let generatedAt: string | null = null
+if (loggedIn) {
+  try {
+    const { snapshot } = await readSnapshot(loggedIn)
+    generatedAt = typeof snapshot?.generated_at === 'string' ? snapshot.generated_at : null
+  } catch {
+    generatedAt = null
+  }
+}
+
+const teamNames = new Map(teamActorsJson().actors.map((item) => [String(item.actor), String(item.who)]))
+
+let data: SubscribersPayload | null = null
+let loadError: string | null = null
+
+if (loggedIn) {
+  const token = env('ACTTUB_ADMIN_TOKEN')
+  if (!token) {
+    loadError = 'ACTTUB_ADMIN_TOKEN 환경변수가 없다'
+  } else {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15_000)
+    try {
+      const query = new URLSearchParams({ team_actors: [...teamNames.keys()].join(',') })
+      const res = await fetch(`https://acttub.com/v2/admin/subscribers?${query}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      })
+      if (res.status === 404) throw new Error('운영 API에 구독 경로가 아직 없다(acttub-platform 운영 배포 전)')
+      if (!res.ok) throw new Error(`코어 API HTTP ${res.status}`)
+      data = parseSubscribers(await res.json())
+    } catch (error) {
+      loadError = error instanceof Error
+        ? (error.name === 'AbortError' ? '코어 API 15초 초과' : error.message)
+        : String(error)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+const subscriptions = data ? sortSubscriptions(data.subscriptions) : []
+const grants = data?.grants ?? []
+const summary = data ? summarize(data) : null
+const launch = data?.launch_week ?? null
+
+const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+const dateFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', year: '2-digit', month: '2-digit', day: '2-digit',
+})
+function when(value: string | null | undefined) {
+  if (!value) return '—'
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? String(value) : dateTimeFormat.format(parsed)
+}
+function day(value: string | null | undefined) {
+  if (!value) return '—'
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? String(value) : dateFormat.format(parsed)
+}
+function won(value: number) {
+  return `₩${value.toLocaleString('ko-KR')}`
+}
+const GRANT_STATE: Record<string, string> = { scheduled: '예정', active: '진행 중', ended: '끝남' }
+---
+{!loggedIn && (
+  <html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>구독 — acttub 운영</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="/responsive-base.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body>
+    <main id="main" class="section"><div class="shell">
+      <p class="label">운영</p>
+      <h1 class="sec-title">로그인</h1>
+      {loginFailed && <p class="alert alert-bad">비밀번호가 틀렸습니다.</p>}
+      <form method="post" class="card-form">
+        <input type="hidden" name="action" value="login" />
+        <label class="field"><span>비밀번호</span>
+          <input type="password" name="password" autocomplete="current-password" required autofocus />
+        </label>
+        <button type="submit" class="btn btn-neon">들어가기</button>
+      </form>
+    </div></main>
+  </body>
+  </html>
+)}
+
+{loggedIn && (
+  <Admin title="구독" pageHint="누가 Pro 구독 중인가 · 팀 포함" {generatedAt}>
+    <header class="ops-page-head">
+      <div>
+        <h1>구독</h1>
+        <p>Pro 구독 장부 전부와 결제 없이 받은 Pro입니다. 팀 계정도 빼지 않고 「팀」으로 표시합니다.</p>
+      </div>
+    </header>
+
+    {loadError && <p class="alert alert-bad">불러오지 못했습니다 — {loadError}</p>}
+
+    {data && summary && (
+      <>
+        <p class="note">
+          운영 DB 직접 조회(운영 API) · {when(data.generated_at)} 기준 · 팀 포함
+        </p>
+        <p class="note">
+          <strong>지금 Pro 구독 {summary.proNow}명</strong> (팀 제외 {summary.proNowOutside}명)
+          · 구독 중 {summary.subscribed} · 해지했지만 기간 남음 {summary.canceledPro}
+          {summary.pastDue > 0 && ` · 결제 실패 ${summary.pastDue}`}
+          · 끝남 {summary.ended}
+          · 결제 없이 받은 Pro 진행 중 {summary.grantsActive}{summary.grantsScheduled > 0 ? ` · 예정 ${summary.grantsScheduled}` : ''}
+        </p>
+
+        <h2>구독</h2>
+        {subscriptions.length === 0 ? (
+          <p class="note">구독 기록이 없습니다.</p>
+        ) : (
+          <div class="session-row-table-wrap">
+            <table class="session-row-table">
+              <thead>
+                <tr>
+                  <th scope="col">사람</th>
+                  <th scope="col">상태</th>
+                  <th scope="col">결제 경로</th>
+                  <th scope="col">요금제</th>
+                  <th scope="col">이번 기간</th>
+                  <th scope="col">해지한 때</th>
+                  <th scope="col">처음 구독</th>
+                  <th scope="col">가입</th>
+                  <th scope="col">웹 실결제</th>
+                </tr>
+              </thead>
+              <tbody>
+                {subscriptions.map((row) => (
+                  <tr>
+                    <td>
+                      {personLabel(row, teamNames)}
+                      {row.is_team && <span class="badge">팀</span>}
+                      <div class="note">배우 {row.actor}</div>
+                    </td>
+                    <td>{STATE_LABEL[subscriptionState(row)]}</td>
+                    <td>{providerLabel(row.provider)}</td>
+                    <td>{row.plan === 'yearly' ? '연' : '월'} {won(row.amount)}</td>
+                    <td>{day(row.period_start)} ~ {day(row.period_end)}</td>
+                    <td>{when(row.canceled_at)}</td>
+                    <td>{when(row.subscribed_at)}</td>
+                    <td>{day(row.signed_up_at)}</td>
+                    <td>{row.provider === 'toss' ? `${won(row.paid_amount)} (${row.paid_count}건)` : '스토어 장부'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p class="note">해지는 자동결제를 끈 것입니다. 이미 낸 기간이 끝날 때까지는 Pro이고, 끝나면 「끝남」으로 바뀝니다. 앱스토어·Play 결제 금액은 스토어 장부에만 있어 여기서는 요금제 정가만 보입니다.</p>
+
+        <h2>결제 없이 받은 Pro</h2>
+        {grants.length === 0 ? (
+          <p class="note">없습니다.</p>
+        ) : (
+          <div class="session-row-table-wrap">
+            <table class="session-row-table">
+              <thead>
+                <tr>
+                  <th scope="col">사람</th>
+                  <th scope="col">사유</th>
+                  <th scope="col">기간</th>
+                  <th scope="col">상태</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grants.map((grant) => (
+                  <tr>
+                    <td>
+                      {personLabel(grant, teamNames)}
+                      {grant.is_team && <span class="badge">팀</span>}
+                      <div class="note">배우 {grant.actor}</div>
+                    </td>
+                    <td>{grant.reason}</td>
+                    <td>{when(grant.starts_at)} ~ {when(grant.ends_at)}</td>
+                    <td>{GRANT_STATE[grant.state] ?? grant.state}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {launch && (
+          <p class="note">
+            출시 주간 Pro({when(launch.starts_at)} ~ {when(launch.ends_at)}, {launch.active_now ? '진행 중' : '기간 밖'}):
+            기간 시작 전에 가입한 활성 계정 {launch.users}명(팀 {launch.team_users}명)이 카드 없이 Pro입니다. 사람별 기록이 따로 없어 목록에는 넣지 않았습니다.
+          </p>
+        )}
+      </>
+    )}
+  </Admin>
+)}

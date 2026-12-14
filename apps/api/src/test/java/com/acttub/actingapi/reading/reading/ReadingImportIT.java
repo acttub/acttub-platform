@@ -1188,7 +1188,7 @@ class ReadingImportIT {
         assertThat(script.path("characters")).extracting(character -> character.path("name").stringValue(null) + "|"
                         + character.path("gender").stringValue(null) + "|" + character.path("age_band").stringValue(null) + "|"
                         + character.path("voice").stringValue(null))
-                .containsExactly("윤서|f|young|F2", "태오|m|young|M1", "할머니|f|senior|F5");
+                .as("나이대는 배정에 쓰지 않는다(SOMA-1265)").containsExactly("윤서|f|young|F1", "태오|m|young|M1", "할머니|f|senior|F2");
     }
 
     @Test
@@ -1211,7 +1211,7 @@ class ReadingImportIT {
         assertThat(script.path("characters")).extracting(character -> character.path("name").stringValue(null) + "|"
                         + character.path("gender").stringValue(null) + "|" + character.path("age_band").stringValue(null) + "|"
                         + character.path("voice").stringValue(null))
-                .as("대사 수가 같으면 먼저 말한 순 — 성별 아는 배역이 남자 하나라 성별 모르는 뱅코우는 적은 쪽(여자)·나이대 목록의 F5, 그 뒤 수가 같아진 마녀는 순환의 F1 (SOMA-912)").containsExactly("뱅코우|null|senior|F5", "맥베스|m|adult|M3", "마녀|null|null|F1");
+                .as("대사 수가 같으면 먼저 말한 순 — 성별 아는 배역이 남자 하나라 성별 모르는 뱅코우는 적은 쪽(여자)의 자리 1 F1, 그 뒤 수가 같아진 마녀는 쓴 F1·M1을 건너뛴 순환의 F2 (SOMA-912)").containsExactly("뱅코우|null|senior|F1", "맥베스|m|adult|M1", "마녀|null|null|F2");
     }
 
     @Test

@@ -17,7 +17,7 @@
 ## 입력·출력
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
-| `GET /v2/reading/voice/status` | 헤더 `Authorization`(회원), 선택 쿼리 `session_id`(리딩 회차) 또는 `script_id`(대본). 둘 다 있으면 회차가 먼저 | `StatusResponse` 200: 지금 쓸 수 있는지(`available`), 왜 쓸 수 있는지(`reason`: `free_period`·`pro`·`first_reading`·`replay`, 못 쓰면 null), 설정·한도는 괜찮은데 Pro 전용이라 못 쓰는지(`pro_only`), 무료 종료 시각, cloud_voice 현재 판에 대한 결정(granted·denied·undecided — 거절·철회는 denied), 호환 필드 daily_limit·daily_used(일반은 오늘, Pro는 이번 달)의 한도·사용량 | 게스트 `member_only` 403 |
+| `GET /v2/reading/voice/status` | 헤더 `Authorization`(회원), 선택 쿼리 `session_id`(리딩 회차) 또는 `script_id`(대본). 둘 다 있으면 회차가 먼저. 선택 쿼리 `cloud_voice=off`(앱 스위치를 끈 앱) | `StatusResponse` 200: 지금 쓸 수 있는지(`available`), 왜 쓸 수 있는지(`reason`: `free_period`·`pro`·`first_reading`·`replay`, 못 쓰면 null), 설정·한도는 괜찮은데 Pro 전용이라 못 쓰는지(`pro_only`), 무료 종료 시각, cloud_voice 현재 판에 대한 결정(granted·denied·undecided — 거절·철회는 denied), 호환 필드 daily_limit·daily_used(일반은 오늘, Pro는 이번 달)의 한도·사용량, 들을 엔진의 목소리 목록 `voices`([reading.cast](cast.md#규칙제약) 「목소리 목록」) | 게스트 `member_only` 403 |
 | `POST /v2/reading/voice` | 헤더 `Authorization`(회원), `SynthesizeRequest`: `text`(앞뒤 공백을 걷은 1~5,000자), `voice`(M1~M5·F1~F5), 선택 `session_id`(리딩 회차) | `SynthesizeResponse` 200: WAV(24kHz, 16-bit, mono) 재생 주소(600초), 캐시 적중 여부 | `invalid_voice_request` 400, `cloud_voice_consent_required` 403, `cloud_voice_daily_limit` 429, `cloud_voice_monthly_limit` 429, `cloud_voice_too_far_ahead` 409(`session_id` 회차의 지금 줄보다 상대 대사 10줄 넘게 앞선 새 줄, 최대 20초 기다린 뒤), `cloud_voice_unavailable` 503, 게스트 `member_only` 403 |
 
 ## 상태
@@ -29,11 +29,11 @@
 - 켜려면 선택 동의 `cloud_voice`(대본 리딩 고품질 목소리)가 granted여야 한다. 동의는 켜는 순간 시트로 받고
   설정의 동의 목록에서 언제든 거둔다. 거두면 서버가 403 cloud_voice_consent_required를 주고 앱은 기기 음성으로 읽는다.
   이 동의는 가입·게이트에서 묻지 않는다([account.consent](../account/consent.md#데이터)).
-- 보내는 것은 대사 문장과 목소리 프리셋뿐이다. 서버가 Gemini에 보내는 것은 문장 원문 하나이며 연기 지시를 붙이지 않는다.
-- 목소리는 reading.cast의 프리셋(M1~M5·F1~F5)을 Gemini 목소리에 1:1로 맞춘다. 앱의 목소리 미리 듣기(R3)도 이 짝을
-  쓴다. 고품질 목소리를 쓸 수 있으면(설정 켬, status.available, 동의 granted) 앱에 넣어 둔 Gemini 목소리 샘플 10개 가운데
-  그 프리셋의 것을 튼다. 샘플은 앱 언어와 상관없이 한국어 한 문장 "안녕하세요, 오늘 같이 연습해요."이고, 서버와 같은
-  모델·목소리로 한 번 만들어 넣는다. 서버 호출·한도·기기 모델이 필요 없다.
+- 보내는 것은 대사 문장과 목소리 자리뿐이다. 서버가 Gemini에 보내는 것은 문장 원문 하나이며 연기 지시를 붙이지 않는다.
+- 목소리는 reading.cast의 자리(M1~M5·F1~F5)를 Gemini 목소리에 1:1로 맞춘다. 앱의 목소리 미리 듣기(R3)도 이 짝을
+  쓴다. 고품질 목소리를 쓸 수 있으면(설정 켬, status.available, 동의 granted) 상태 응답의 고품질 목록(`voices.engine=cloud`)에서
+  그 자리의 `sample_url`을 튼다. 샘플은 서버와 같은 모델·목소리로 한 번 만들어 서버에 둔 파일이다. 합성 요청·한도·기기 모델이 필요 없다.
+  고품질 목록의 이름은 지금 Gemini 목소리에 맞춰 「10대·20대·30대·40대·50대」이고 메뉴도 이 순서다(여자 F2·F4·F1·F3·F5, 남자 M1·M4·M3·M2·M5).
 - 화면의 한 줄(한 배역의 연속 대사)은 길 수 있다. 서버는 200자를 넘는 줄을 문장 끝, 없으면 쉼표·띄어쓰기에서 200자 이하로
   나눠 Gemini에 동시에 보내고 하나의 WAV로 이어 준다. 조각이 짧아야 긴 줄도 앱의 요청 제한 시간(30초) 안에 온다. 화면의 줄은 나누지 않고, 캐시·사용량은 줄 하나로 본다.
 - 서버는 같은 모델·목소리·문장의 음성을 캐시한다. 적중하면 새로 만들지 않고 세지 않으며, 하루 한도를 넘은 뒤에도 준다.
@@ -100,7 +100,7 @@
 - READING_VOICE_FREE_UNTIL을 비우거나 과거로: Pro가 아닌 회원은 status.available=false, POST 503, 대본 탭의 목소리 줄·팝업이 보이지 않는다. Pro(`billing_pro_grants` 기간 안)는 `reason=pro`로 합성된다.
 - 앱에서 켜고 리딩: 상대 대사가 서버 음성으로 나오고, 비행기 모드로 바꾸면 다음 줄부터 기기 음성으로 이어지며 안내가
   한 번 뜬다. 기기 음성 모델이 없는 기기: 기기 기본 목소리로 이어지고 「읽는 중」인 채 멈추지 않는다.
-- 켠 앱의 R3 미리 듣기: 서버 요청 없이 그 프리셋의 Gemini 샘플이 나온다.
+- 켠 앱의 R3 미리 듣기: 합성 요청 없이 그 자리의 Gemini 샘플(고품질 목록의 `sample_url`)이 나오고, 메뉴 이름이 「10대」~「50대」다.
 - 팝업: 같은 날 두 번째 실행에는 뜨지 않는다. 「다시 보지 않기」 뒤에는 다음 날에도 뜨지 않는다. 켠 뒤에는 뜨지 않는다.
 
 - 무료 기간이 지난 뒤 무료 배우의 첫 리딩: `session_id`로 상태·합성을 하면 `reason=first_reading`이고, 그 뒤의 회차는 다른 대본이어도 `available=false`·`pro_only=true`·합성 503이다. 단 상대 대사가 전부 저장돼 있으면 `reason=replay`로 열리고 저장된 줄만 나온다(SOMA-1056).

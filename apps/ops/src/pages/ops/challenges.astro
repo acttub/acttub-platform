@@ -1,0 +1,108 @@
+---
+/** v2 · 챌린지 — 참여·반응·참여작 조회 기록. */
+import { isLoggedIn } from '../../lib/admin-auth'
+import OpsPage from '../../components/OpsPage.astro'
+import ChallengeMetrics from '../../components/v2/ChallengeMetrics.astro'
+import ChartScript from '../../components/v2/ChartScript.astro'
+import { readSnapshot } from '../../lib/ops-data'
+import { coreClock } from '../../lib/v2'
+import {
+  challengeHostLabel,
+  challengeListErrorMessage,
+  challengeModerationLabel,
+  challengeStateLabel,
+  readChallengeList,
+  type ChallengeList,
+} from '../../lib/challenge-list'
+
+export const prerender = false
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const loggedIn = await isLoggedIn(Astro.request)
+if (!loggedIn) return Astro.redirect('/ops', 302)
+
+const { snapshot, snapshotStale } = await readSnapshot(true)
+const clock = coreClock(snapshot)
+
+// 지금 있는 챌린지 목록은 저장본이 아니라 운영 API 에서 바로 읽는다(대사가 저장본에 남지 않게).
+let list: ChallengeList | null = null
+let listError: string | null = null
+try {
+  list = await readChallengeList()
+} catch (error) {
+  listError = challengeListErrorMessage(error)
+}
+const kst = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+const when = (value: string) => kst.format(new Date(value))
+const activeCount = list ? list.challenges.filter((row) => row.state === 'active').length : 0
+---
+<OpsPage
+  title="챌린지"
+  pageHint={`참여 사용자와 참여작 조회 기록 · 탭 단순 방문자는 아님 · ${clock.source} · 팀 제외`}
+  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
+  {snapshot}
+  {snapshotStale}
+>
+  <div class="ops-overview">
+    <section class="overview-card">
+      <div class="card-head">
+        <div><h2>참여작 영상</h2><p>가명·등록 일시·공개 여부를 확인하고, 필요할 때만 영상을 불러온다</p></div>
+        <a class="card-src" href="/ops/challenge-videos">챌린지 영상 →</a>
+      </div>
+    </section>
+    <section class="overview-card" aria-labelledby="challenge-list-title">
+      <div class="card-head">
+        <div>
+          <h2 id="challenge-list-title">지금 있는 챌린지</h2>
+          <p>운영 DB에서 바로 읽음 · 팀 계정이 연 것도 포함 · 진행 중 → 예정 → 종료 순 · 참여작은 삭제 제외 · 좋아요는 팀 계정이 누른 것 포함, 팀 밖 좋아요는 팀이 누른 것 제외</p>
+        </div>
+        {list && <span class="mono">진행 중 {activeCount}개 · 전체 {list.challenges.length}개</span>}
+      </div>
+      {listError ? (
+        <p class="empty-copy">{listError}</p>
+      ) : list && list.challenges.length === 0 ? (
+        <p class="empty-copy">삭제되지 않은 챌린지가 없다.</p>
+      ) : list && (
+        <div class="ops-table-wrap">
+          <table class="challenge-list">
+            <thead><tr><th>상태</th><th>대사</th><th>작품 · 인물</th><th>연 사람</th><th>기간 (한국 시각)</th><th class="num">참여작</th><th class="num">공개</th><th class="num">팀 밖</th><th class="num">좋아요</th><th class="num">팀 밖 좋아요</th><th>노출</th><th>ID</th></tr></thead>
+            <tbody>
+              {list.challenges.map((row) => (
+                <tr class={row.state === 'ended' ? 'challenge-ended' : ''}>
+                  <td>
+                    <span class={`challenge-state is-${row.state}`}>{challengeStateLabel[row.state]}</span>
+                    {row.featured_on && <span class="muted"> · 선정일 {row.featured_on.slice(5).replace('-', '/')}</span>}
+                  </td>
+                  <td class="challenge-line">{row.line}</td>
+                  <td>{row.work}{row.character && <span class="muted"> · {row.character}</span>}</td>
+                  <td>{challengeHostLabel(row)}</td>
+                  <td class="mono">{when(row.starts_at)} ~ {when(row.ends_at)}</td>
+                  <td class="num">{row.entries.toLocaleString('ko-KR')}</td>
+                  <td class="num">{row.public_entries.toLocaleString('ko-KR')}</td>
+                  <td class="num">{row.outside_entries.toLocaleString('ko-KR')}</td>
+                  <td class="num">{row.likes === null ? '—' : row.likes.toLocaleString('ko-KR')}</td>
+                  <td class="num">{row.outside_likes === null ? '—' : row.outside_likes.toLocaleString('ko-KR')}</td>
+                  <td>{challengeModerationLabel(row.moderation)}</td>
+                  <td class="muted mono">{row.id.slice(0, 8)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+    <ChallengeMetrics {snapshot} challengeList={list?.challenges ?? null} />
+    <p class="muted v2-note">{clock.source} · 팀 제외(팀 이메일 + OPS_TEAM_ACTORS 가명)</p>
+  </div>
+  <ChartScript />
+</OpsPage>
+<style>
+  .challenge-list .challenge-line { min-width: 220px; max-width: 360px; white-space: normal; }
+  .challenge-state { background:#252a35; border-radius:5px; padding:3px 7px; font-size:11px; white-space:nowrap; }
+  .challenge-state.is-active { background:#14352a; color:#4ade80; }
+  .challenge-state.is-scheduled { background:#1e2a44; color:#93c5fd; }
+  .challenge-ended td { opacity: 0.6; }
+</style>

@@ -1,0 +1,8 @@
+---
+/** 지난 기간 대비 — 옛 개요의 .delta 알약. 작은 숫자라 %가 아니라 차이로 적는다. */
+interface Props { value: number | null; prev: number | null; unit?: string }
+const { value, prev, unit = '' } = Astro.props
+const diff = value === null || prev === null ? null : value - prev
+const tone = diff === null || diff === 0 ? 'flat' : diff > 0 ? 'up' : 'down'
+---
+<span class:list={['delta', tone]} title="지난 기간 대비">{diff === null ? '' : diff === 0 ? '±0' : `${diff > 0 ? '+' : ''}${diff}${unit}`}</span>

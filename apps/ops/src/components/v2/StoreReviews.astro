@@ -1,0 +1,190 @@
+---
+/**
+ * 스토어 리뷰(앱스토어·구글플레이, 한국 스토어/한국어 공개 리뷰 최신 최대 200개).
+ * 기존 앱 한줄평(review.app)·인앱 피드백(feedback)·이탈 설문과는 완전히 다른 출처이며 절대 합산하지 않는다.
+ * 이 섹션에서 "평균 n점"은 여기서 가져온 "텍스트 리뷰"만의 평균이다. 스토어 공식 별점 평가(앱스토어는
+ * 본문 없는 별점 평가를 포함한다)와는 다른 숫자이므로 ratingSummary로 항상 분리해 보여준다.
+ * 조회 범위는 각 카드의 source.scope에 그대로 표시한다(한국 스토어/한국어, 전체 국가·전체 리뷰 아님).
+ * 앱스토어 RSS 피드는 개발자 답변을 제공하지 않는다. 구글플레이는 답변이 있을 때만 표시한다.
+ * 리뷰 본문은 Astro 기본 escape만 쓴다. set:html 사용 금지.
+ */
+import type { StoreReviewsResult, StoreReview } from '../../lib/store-reviews'
+interface Props { data: StoreReviewsResult | null; loadError?: string | null }
+const { data, loadError = null } = Astro.props
+
+const storeLabel: Record<string, string> = { app_store: '앱스토어 (iOS)', google_play: '구글플레이 (Android)' }
+// 앱스토어 RSS는 개발자 답변을 아예 제공하지 않는다. 구글플레이는 답변이 있을 때만 보인다.
+const noReplySupport: Record<string, boolean> = { app_store: true, google_play: false }
+
+const date = (value: string | null) => {
+  if (!value || !Number.isFinite(Date.parse(value))) return '알 수 없음'
+  return new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(new Date(value))
+}
+
+// 여기서 가져온 텍스트 리뷰(최대 200건)만의 평균이다. 스토어 공식 평점이 아니다.
+const textAverage = (reviews: StoreReview[]) => {
+  const rated = reviews.filter(r => Number.isFinite(r.rating))
+  if (rated.length === 0) return null
+  return rated.reduce((sum, r) => sum + r.rating, 0) / rated.length
+}
+
+const stars = (rating: number) => {
+  const n = Math.max(0, Math.min(5, Math.round(rating)))
+  return '★'.repeat(n) + '☆'.repeat(5 - n)
+}
+
+// 괄호 안 항목(평가 n개 · 본문 리뷰 n개)을 있는 값만으로 조립한다. 한쪽이 없을 때 깨진 괄호가 되지 않도록 분리.
+const ratingSummaryParts = (summary: { ratingCount: number | null; reviewCount: number | null }) => {
+  const parts: string[] = []
+  if (summary.ratingCount !== null) parts.push(`평가 ${summary.ratingCount.toLocaleString('ko-KR')}개`)
+  if (summary.reviewCount !== null) parts.push(`본문 리뷰 ${summary.reviewCount.toLocaleString('ko-KR')}개`)
+  return parts.join(' · ')
+}
+
+const PREVIEW_COUNT = 10
+---
+<section class="overview-card store-reviews" id="store-reviews" aria-labelledby="store-reviews-title">
+  <div class="card-head">
+    <div>
+      <h2 id="store-reviews-title">스토어 리뷰</h2>
+      <p>앱스토어·구글플레이 공개 리뷰. 기존 앱 한줄평·인앱 피드백·설문과는 다른 출처이며 합산하지 않습니다.</p>
+    </div>
+  </div>
+  <p class="store-reviews-hint">
+    아래 평균은 이 화면이 가져온 텍스트 리뷰만의 평균입니다. 스토어 공식 별점 평가와는 다른 숫자이며, 카드별 "조회 범위"에 상세 기준을 표시합니다.
+  </p>
+  {loadError && <p role="alert" class="store-reviews-error">{loadError} 리뷰 0건이라는 뜻은 아닙니다.</p>}
+  {!data ? (
+    !loadError && <p class="empty-copy">스토어 리뷰를 아직 읽지 못했습니다.</p>
+  ) : (
+    <div class="store-reviews-grid">
+      {data.sources.map(source => {
+        const avg = textAverage(source.reviews)
+        const previewItems = source.reviews.slice(0, PREVIEW_COUNT)
+        const restItems = source.reviews.slice(PREVIEW_COUNT)
+        const summary = source.ratingSummary ?? null
+        const summaryText = summary ? ratingSummaryParts(summary) : ''
+        return (
+          <article class="store-reviews-card" aria-labelledby={`store-${source.store}-title`}>
+            <header class="store-card-head">
+              <h3 id={`store-${source.store}-title`}>{storeLabel[source.store] ?? source.label}</h3>
+              <span class={`store-status store-status-${source.status}`}>{source.status === 'ok' ? '정상' : '오류'}</span>
+            </header>
+            <p class="store-meta">확인 시각 {date(source.fetchedAt)}. 조회 범위: {source.scope}</p>
+            {summary && (summary.average !== null || summary.ratingCount !== null || summary.reviewCount !== null) && (
+              <p class="store-meta store-official-summary">
+                스토어 공식 별점 평가: {summary.average !== null ? `${summary.average.toFixed(1)}점` : '미제공'}
+                {summaryText && ` (${summaryText})`}
+                . 아래 텍스트 리뷰 평균과는 다른 숫자입니다.
+              </p>
+            )}
+            {source.status === 'error' ? (
+              <p role="alert" class="store-reviews-error">{source.error ?? '이 스토어의 리뷰를 읽지 못했습니다.'} 리뷰 0건이라는 뜻은 아닙니다.</p>
+            ) : source.reviews.length === 0 ? (
+              <p class="empty-copy">이 조회 범위에서 공개 텍스트 리뷰를 찾지 못했습니다.{summary && summary.ratingCount ? ' 별점만 있는 평가는 포함하지 않습니다.' : ''}</p>
+            ) : (
+              <>
+                <p class="store-meta">
+                  가져온 텍스트 리뷰 {source.reviews.length}건 평균 {avg !== null ? `${avg.toFixed(1)}점` : '미제공'}
+                  {avg !== null && <span class="store-stars"> {stars(avg)}</span>}
+                  {source.hasMore && '. 조회 범위 내 더 많은 리뷰가 있습니다.'}
+                </p>
+                <div class="store-review-list">
+                  {previewItems.map(item => (
+                    <article class="store-review-item">
+                      <header>
+                        <span class="store-review-rating">{Number.isFinite(item.rating) ? stars(item.rating) : '평점 미제공'}</span>
+                        <span class="store-review-author">{item.author ?? '닉네임 미제공'}</span>
+                        <span class="store-review-version">버전 {item.version ?? '미제공'}</span>
+                        <time datetime={item.createdAt ?? undefined}>{date(item.createdAt)}</time>
+                      </header>
+                      {item.title && <p class="store-review-title">{item.title}</p>}
+                      <p class="store-review-text">{item.text.trim() ? item.text : '본문이 없는 리뷰입니다.'}</p>
+                      {item.reply ? (
+                        <div class="store-review-reply">
+                          <span class="store-reply-label">개발자 답변. {date(item.reply.updatedAt)}</span>
+                          <p>{item.reply.text}</p>
+                        </div>
+                      ) : noReplySupport[source.store] && (
+                        <p class="store-no-reply">앱스토어 공개 피드는 개발자 답변을 제공하지 않습니다.</p>
+                      )}
+                      {item.url && <p class="store-review-url"><a href={item.url} target="_blank" rel="noopener noreferrer">이 리뷰 원문 보기 →</a></p>}
+                    </article>
+                  ))}
+                </div>
+                {restItems.length > 0 && (
+                  <details class="store-review-more">
+                    <summary>나머지 {restItems.length}건 더 보기</summary>
+                    <div class="store-review-list">
+                      {restItems.map(item => (
+                        <article class="store-review-item">
+                          <header>
+                            <span class="store-review-rating">{Number.isFinite(item.rating) ? stars(item.rating) : '평점 미제공'}</span>
+                            <span class="store-review-author">{item.author ?? '닉네임 미제공'}</span>
+                            <span class="store-review-version">버전 {item.version ?? '미제공'}</span>
+                            <time datetime={item.createdAt ?? undefined}>{date(item.createdAt)}</time>
+                          </header>
+                          {item.title && <p class="store-review-title">{item.title}</p>}
+                          <p class="store-review-text">{item.text.trim() ? item.text : '본문이 없는 리뷰입니다.'}</p>
+                          {item.reply ? (
+                            <div class="store-review-reply">
+                              <span class="store-reply-label">개발자 답변. {date(item.reply.updatedAt)}</span>
+                              <p>{item.reply.text}</p>
+                            </div>
+                          ) : noReplySupport[source.store] && (
+                            <p class="store-no-reply">앱스토어 공개 피드는 개발자 답변을 제공하지 않습니다.</p>
+                          )}
+                          {item.url && <p class="store-review-url"><a href={item.url} target="_blank" rel="noopener noreferrer">이 리뷰 원문 보기 →</a></p>}
+                        </article>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </>
+            )}
+            <p class="store-source-url"><a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">원본 스토어 보기 →</a></p>
+          </article>
+        )
+      })}
+    </div>
+  )}
+  <p class="store-reviews-hint">페이지를 열 때 조회하며 서버 캐시는 최대 10분입니다. 상단의 15분 주기 수집 시각과는 별개이며, 공개 닉네임만으로 팀 계정을 제외할 수는 없습니다.</p>
+</section>
+<style>
+  .store-reviews { scroll-margin-top: 80px; }
+  .store-reviews-hint { color: var(--muted); font-size: 12px; line-height: 1.7; margin: 12px 0 16px; }
+  .store-reviews-error { color: var(--bad); line-height: 1.7; }
+  .store-reviews-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .store-reviews-card { border: 1px solid var(--line); border-radius: 12px; padding: 18px; min-width: 0; }
+  .store-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .store-card-head h3 { margin: 0; font-size: 15px; color: var(--ink); }
+  .store-status { font-size: 11px; border-radius: 5px; padding: 3px 8px; }
+  .store-status-ok { background: var(--good-bg); color: var(--good); }
+  .store-status-error { background: var(--bad-bg); color: var(--bad); }
+  .store-meta { color: var(--muted); font-size: 12px; line-height: 1.7; margin: 10px 0; }
+  .store-official-summary { padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; }
+  .store-stars { color: var(--warn); letter-spacing: 1px; }
+  .store-review-list { display: grid; gap: 10px; }
+  .store-review-item { border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  .store-review-item header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .store-review-item .store-review-rating { color: var(--warn); font-size: 12px; letter-spacing: 1px; }
+  .store-review-item .store-review-author,
+  .store-review-item .store-review-version,
+  .store-review-item time { color: var(--muted); font-size: 12px; }
+  .store-review-item time { margin-left: auto; }
+  .store-review-title { font-weight: 600; font-size: 13px; margin: 8px 0 0; color: var(--ink); }
+  .store-review-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; margin: 8px 0 0; color: var(--ink); }
+  .store-review-reply { margin: 10px 0 0; padding: 10px 12px; border-left: 2px solid var(--line); background: var(--surface-2); border-radius: 0 8px 8px 0; }
+  .store-review-reply .store-reply-label { color: var(--muted); font-size: 11px; display: block; margin-bottom: 4px; }
+  .store-review-reply p { margin: 0; font-size: 13px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+  .store-no-reply { color: var(--muted); font-size: 11px; margin: 10px 0 0; }
+  .store-review-url { margin: 8px 0 0; font-size: 11px; }
+  .store-review-url a { color: var(--primary); }
+  .store-review-more summary { cursor: pointer; color: var(--primary); font-size: 12px; margin: 10px 0; }
+  .store-review-more[open] .store-review-list { margin-top: 10px; }
+  .store-source-url { margin: 14px 0 0; font-size: 12px; }
+  .store-source-url a { color: var(--primary); }
+  @media (max-width: 760px) { .store-reviews-grid { grid-template-columns: 1fr; } }
+</style>

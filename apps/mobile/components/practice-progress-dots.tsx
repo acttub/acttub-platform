@@ -43,6 +43,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   dots: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
   dot: { width: space[2], height: space[2], borderRadius: radius.full, backgroundColor: palette.bgSoft, overflow: 'hidden' },
-  fill: { ...StyleSheet.absoluteFillObject, borderRadius: radius.full, backgroundColor: palette.blue },
+  fill: { ...StyleSheet.absoluteFill, borderRadius: radius.full, backgroundColor: palette.blue },
   label: { ...type.captionBold, color: palette.textSub },
 });

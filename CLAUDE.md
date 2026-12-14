@@ -16,6 +16,7 @@
 | `apps/web` | Next.js 화면과 API 프록시. API·서버 로직은 `apps/api`에 둡니다([서버 경계](apps/web/CLAUDE.md#서버-경계)). |
 | `apps/api` | dev·운영이 함께 쓰는 유일한 Spring Boot 백엔드. |
 | `apps/mobile` | Expo 앱. npm/EAS로 자립하며 pnpm 워크스페이스 밖에 있습니다. |
+| `apps/ops` | 운영 대시보드(Astro, Node 서버). 관리자 API와 수집 결과를 읽기만 하고, 새 집계 SQL은 `apps/api`에 둡니다([지침](apps/ops/CLAUDE.md)). |
 | `apps/pron` | 리딩 발음 채점 실험 서비스(파이썬). api만 내부망으로 부르고, compose의 `pron` 프로필로 dev·운영에 띄웁니다. CI가 이 앱의 테스트를 돌리지 않습니다([README](apps/pron/README.md)). |
 | `packages/*` | 실제 두 번째 사용처가 생긴 뒤에만 공유 패키지로 분리합니다. |
 
@@ -47,6 +48,7 @@
   `CLAUDE.md`를 읽습니다. 위키에서 옛 제품 표현이 나오거나 출처끼리 다르면 위키의 `guides/source-priority-rules.md`를
   읽습니다.
 - **트리아지 라벨을 판단**할 때 → [triage-labels.md](docs/agents/triage-labels.md)
+- **PR을 리뷰**할 때 → [REVIEW.md](REVIEW.md). 로컬 `/code-review` 와 Claude 자동 리뷰(`.github/workflows/claude-review.yml`)도 이 기준을 읽습니다.
 - **제품 개념의 이름을 짓거나 쓸 때, ADR을 제안·인용·변경하고 되돌리기 어려운 결정**을 다룰 때 →
   [domain.md](docs/agents/domain.md)(용어 표가 있는 곳과 ADR 절차)
 
@@ -55,7 +57,8 @@
 - JS는 pnpm, Java는 Gradle wrapper를 사용합니다. `apps/mobile`만 npm을 사용합니다. 다른
   lockfile을 추가하지 않습니다.
 - 생성물과 로컬 디렉터리(`node_modules/`, `.next/`, `apps/api/build/`)는 수정 대상이 아닙니다.
-- 크로스앱 문서는 `docs/`, 앱 상세 문서는 각 앱 디렉터리에 둡니다. `docs/` 최상위에는
+- 크로스앱 문서는 `docs/`, 앱 상세 문서는 각 앱 디렉터리에 둡니다. 리뷰 기준은 로컬 `/code-review` 가 저장소 루트에서
+  읽으므로 루트 `REVIEW.md` 에 둡니다. `docs/` 최상위에는
   `PRD.md`·`ARCHITECTURE.md`·`ADR.md`·`BRANCHING-STRATEGY.md`만 둡니다. 기능 스펙은
   `docs/specs/<영역>/<기능>.md`, 배포는 `docs/deploy/`, 에이전트 작업 규칙은 `docs/agents/`, 끝난 계획·이관
   사양은 지우고 git 이력에 맡깁니다. 코드 주석이 가리키는 `docs/archive/...` 경로는 커밋 `c2b76b09`에서
@@ -65,12 +68,17 @@
 
 - 형식은 `<타입>(<스코프>): <한국어 평서형 요약>`이며 마침표를 붙이지 않습니다.
 - 타입은 `feat` `fix` `chore` `docs` `ci` `style` `refactor` `test`, 스코프는 `web` `api`
-  `mobile`입니다. 루트·크로스커팅 변경은 스코프를 생략합니다.
+  `mobile` `ops`입니다. 루트·크로스커팅 변경은 스코프를 생략합니다.
 - 릴리스 PR 제목은 위 목록에 없는 `release` 타입을 쓰며, 형식은 [BRANCHING-STRATEGY 「PR과 Jira」](docs/BRANCHING-STRATEGY.md#pr과-jira)가
   정합니다.
 - 커밋 메시지에는 이슈 키를 넣지 않습니다. 브랜치·PR 제목과 Squash merge 커밋 제목의 키는 [PR과 Jira](docs/BRANCHING-STRATEGY.md#pr과-jira)가 정합니다.
 - API 계약을 깨면 타입 뒤에 `!`를 붙이고 `BREAKING CHANGE:` footer에 호환 배포 순서를
   기록합니다.
+- PR 본문은 [PR 템플릿](.github/pull_request_template.md)의 칸(pstack PR 절차와 같은 Why·What changed·Scope·Tradeoffs·
+  Blast Radius·Verification)을 따르고, 쓸 내용이 없는 칸은 지웁니다.
+- 에이전트는 스스로 판단해 PR 을 승인하지 않습니다. 사람 로그인으로 승인하면 사람 승인으로 남기 때문입니다. 사람이 그 PR 이
+  무엇인지 확인하고 승인하라고 직접 말했을 때만 그 PR 번호에 한해 승인하고, 승인 전에 무엇을 왜 바꿨는지·위험한 곳·Claude
+  리뷰 결과를 요약해 보여 줍니다. 규칙셋을 우회하는 머지(`gh pr merge --admin`)는 하지 않습니다.
 
 ## 규칙과 검사
 
@@ -89,7 +97,6 @@
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | 웹 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`) |
-| CI 잡을 더하거나 지우면 PR 템플릿의 검증 목록도 고친다 | `python3 .github/scripts/doc-refs.py` |
 | dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
 | 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
 | 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |

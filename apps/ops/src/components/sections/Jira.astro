@@ -1,0 +1,161 @@
+---
+import type { AllPageData } from '../../lib/all-page'
+
+interface Props { data: AllPageData }
+
+const { data }: Props = Astro.props
+const {
+  count,
+  dateTime,
+  SOURCE,
+  TEAM_ROUTINE,
+  sections,
+  jira,
+  activeSprints,
+  nextOccurrence,
+  daysLeft,
+} = data
+---
+  {/* 이 칸은 **이번(활성) 스프린트만** 말한다. 프로젝트 전체 숫자(전체 224 ·
+      미완료 83 · 완료 141)는 이번 주에 무엇을 하는지에 답하지 않으면서 자리를 다
+      먹었다 — 수집기에서부터 뺐다. 전체가 보고 싶으면 Jira 보드로 나간다. */}
+  <section class="ops-section" id="jira" aria-labelledby="ops-tab-jira">
+      <article class="ops-card">
+        <h3>
+          이번 스프린트
+          <a class="card-src" href={jira.board_url ?? SOURCE.jiraBoard} target="_blank" rel="noreferrer">Jira 보드 ↗</a>
+        </h3>
+        <p class="note">활성 스프린트는 Jira 기준 · 고정 일정은 팀 합의값 · 한국 시각</p>
+        {jira.multiple_active_sprints && (
+          <p class="fixed-warning">활성 스프린트가 2개 이상입니다. 합산 수치를 구분해서 보세요.</p>
+        )}
+        {activeSprints.length > 0 ? (
+          activeSprints.map((row: any) => {
+            const left = daysLeft(row.end_date)
+            const goal =
+              typeof row.goal === 'string' && row.goal.trim()
+                ? row.goal
+                : '목적 미기재'
+            const leftLabel = left === null ? '—' : left > 0 ? `${left}일` : '오늘 마감'
+            return (
+              <>
+                <h4>{row.name}</h4>
+                {/* 목적은 이 카드에서 제일 먼저 읽을 것이다. 라벨-값 줄에 넣으면
+                    오른쪽 끝에 붙어 여러 줄이 계단처럼 어긋난다 — 통째로 왼쪽에 편다. */}
+                <p class="sprint-goal">{goal}</p>
+                <dl class="mini-list">
+                  <div>
+                    <dt>기간</dt>
+                    <dd>{dateTime(row.start_date)} ~ {dateTime(row.end_date)}</dd>
+                  </div>
+                  <div>
+                    <dt>남은 날</dt>
+                    <dd class:list={{ 'state-bad': left !== null && !(left > 1) }}>
+                      {leftLabel}
+                    </dd>
+                  </div>
+                </dl>
+                <div class="stat-row sprint-stats">
+                  <div><span>티켓</span><strong>{count(row.total)}</strong></div>
+                  <div><span>미완료</span><strong>{count(row.incomplete)}</strong></div>
+                  <div><span>완료</span><strong>{count(row.done)}</strong></div>
+                </div>
+              </>
+            )
+          })
+        ) : (
+          <p class="note">
+            활성 스프린트 없음
+            {sections.jira?.ok ? '' : ` — 미연결: ${sections.jira?.error ?? '수집 안 함'}`}
+          </p>
+        )}
+        <h4>고정 일정</h4>
+        <div class="ops-table-wrap compact">
+          <table>
+            <thead><tr><th>일정</th><th>주기</th><th class="num">다음</th></tr></thead>
+            <tbody>
+              {TEAM_ROUTINE.map((item) => (
+                <tr>
+                  <td>{item.title}</td>
+                  <td>{item.when}</td>
+                  <td class="num">{nextOccurrence(item)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.jira?.ok }]}>
+        <h3>
+          스프린트 티켓
+          <a class="card-src" href={jira.board_url ?? SOURCE.jiraBoard} target="_blank" rel="noreferrer">Jira 보드 ↗</a>
+        </h3>
+        {!sections.jira?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.jira?.error ?? '수집 안 함'}</p>
+        ) : activeSprints.length === 0 ? (
+          <p class="note">활성 스프린트 없음</p>
+        ) : (
+          activeSprints.map((sprint: any) => {
+            const sprintBoard: any[] | null = Array.isArray(sprint.board) ? sprint.board : null
+            return (
+              <div>
+                {activeSprints.length > 1 && <h4>{sprint.name}</h4>}
+                {sprintBoard === null ? (
+                  <p class="note">스냅샷 갱신 대기 — 다음 수집에 채워진다.</p>
+                ) : (
+                  sprintBoard.map((column: any) => {
+                    const tickets: any[] = Array.isArray(column.tickets) ? column.tickets : []
+                    if (tickets.length === 0) return null
+                    return (
+                      <>
+                        {/* 건수는 보여 주되 접힘 열쇠는 상태 이름으로 고정한다 */}
+                        <h4 data-fold-key={column.status}>{column.status} {tickets.length}</h4>
+                        <div
+                          class="ops-table-wrap tall"
+                          tabindex="0"
+                          role="region"
+                          aria-label={`${column.status} Jira 티켓`}
+                        >
+                          <table>
+                            <thead><tr><th>티켓</th><th>담당자</th></tr></thead>
+                            <tbody>
+                              {tickets.map((ticket: any) => (
+                                <tr>
+                                  <td>
+                                    <a
+                                      href={`https://hiws99.atlassian.net/browse/${ticket.key}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      {ticket.key}
+                                    </a>
+                                    <small class="jira-summary">{ticket.summary}</small>
+                                  </td>
+                                  <td>{ticket.assignee ?? '(미지정)'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )
+                  })
+                )}
+                <h4>담당자별 미완료</h4>
+                <div class="ops-table-wrap compact">
+                  <table>
+                    <thead><tr><th>담당자</th><th class="num">티켓</th></tr></thead>
+                    <tbody>
+                      {(sprint.incomplete_by_assignee ?? []).map((row: any) => (
+                        <tr><td>{row.name}</td><td class="num">{count(row.count)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
+          })
+        )}
+      </article>
+  </section>

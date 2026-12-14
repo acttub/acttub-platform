@@ -1,0 +1,997 @@
+---
+import type { AllPageData } from '../../lib/all-page'
+
+interface Props { data: AllPageData }
+
+const { data }: Props = Astro.props
+const {
+  count,
+  won,
+  ratio,
+  monthDay,
+  dateTime,
+  shortDay,
+  SOURCE,
+  SERIES_COLORS,
+  CHANNEL_NAMES,
+  coreSourceLabel,
+  sections,
+  core,
+  sprintGoal,
+  ads,
+  review,
+  funnel,
+  coreFunnels,
+  inflowRoutes,
+  inflowTotals,
+  edgeYesterday,
+  usedPeople,
+  signedUpPeople,
+  signupsYesterday,
+  activeYesterday,
+  teamExcluded,
+  reviewCounts,
+  funnelTop,
+  stepUsers,
+  hasTeamFilter,
+  edge,
+  traffic,
+  coreSignup,
+  coreSession,
+  todayClicks,
+  todayEvents,
+  lastHour,
+  adsToday,
+  nowCollectedAt,
+  dailyActive,
+  plotH,
+  sprintGoalRows,
+  usedSessions,
+  coreFunnelsByPlatform,
+  funnelBases,
+  DAILY_ACTIVE,
+  dailyActivePlotW,
+  dailyActivePlotH,
+  dailyActiveCumulative,
+  dailyActiveInflow,
+  dailyActiveDownloads,
+  dailyActiveSlot,
+  dailyActiveBarWidth,
+  dailyActiveY,
+  dailyActiveTicks,
+  dailyActiveDayTicks,
+  app,
+  appYesterday,
+  hasDailyAppActive,
+  hasDailyAppSignups,
+  hasDailyAppSeries,
+  hasDailyCoach,
+  DAILY_APP_ACTIVE_COLOR,
+  DAILY_WEB_ACTIVE_COLOR,
+  DAILY_COACH_COLOR,
+  DAILY_APP_SIGNUP_COLOR,
+  DAILY_DOWNLOAD_COLOR,
+  funnelPlatforms,
+  platformFunnelRows,
+  reviewApp,
+  reviewAppError,
+  hasCurrentMomentValues,
+} = data
+---
+  <section class="ops-section" id="summary" aria-labelledby="ops-tab-summary">
+    <article class="ops-card ops-now" aria-labelledby="ops-now-title">
+      <h3 id="ops-now-title">지금</h3>
+      <p class="note">
+        {dateTime(nowCollectedAt)} KST 집계 · 오늘은 KST 00:00부터, 최근 1시간은 수집 시각
+        직전부터 센다
+      </p>
+      {!hasCurrentMomentValues && (
+        <p class="note inline-error">실시간 원본 값은 새 수집기가 한 번 실행된 뒤 채워진다.</p>
+      )}
+      {funnel.today_clicks_error && (
+        <p class="note inline-error">오늘 클릭을 읽지 못함 — {funnel.today_clicks_error}</p>
+      )}
+      {funnel.today_events_error && (
+        <p class="note inline-error">오늘 이벤트를 읽지 못함 — {funnel.today_events_error}</p>
+      )}
+      {ads.totals_today_error && (
+        <p class="note inline-error">오늘 광고를 읽지 못함 — {ads.totals_today_error}</p>
+      )}
+      <div class="stat-row now-stats">
+        {/* 시트는 서브프로젝트만 받는다. 광고가 acttub.com 으로 직접 보낸 유입은
+            여기 없고 아래 광고 세 칸에만 있다 — 이 둘을 "오늘 방문"으로 읽으면
+            광고를 돌리는 날 유입이 없다고 착각한다. */}
+        <div>
+          <span>오늘 이벤트</span>
+          <strong>{count(todayEvents?.total)}</strong>
+          <small>시트 · 서브프로젝트만</small>
+        </div>
+        <div>
+          <span>오늘 코어 클릭</span>
+          <strong>{count(todayClicks?.total)}</strong>
+          <small>시트 · 서브프로젝트 → 코어</small>
+        </div>
+        <div>
+          <span>최근 1시간 수신 기록</span>
+          <strong>{count(lastHour?.total)}</strong>
+          <small>클릭 {count(lastHour?.clicks)} · 이벤트 {count(lastHour?.events)}</small>
+        </div>
+        <div>
+          <span>오늘 광고비</span>
+          <strong>{won(adsToday?.spend)}</strong>
+        </div>
+        <div>
+          <span>오늘 광고 클릭</span>
+          <strong>{count(adsToday?.link_clicks)}</strong>
+        </div>
+        <div>
+          <span>오늘 광고 랜딩 도착</span>
+          <strong>{count(adsToday?.landing_page_views)}</strong>
+        </div>
+        <div>
+          <span>코어 가입 · 구르는 24시간</span>
+          <strong>{count(coreSignup?.h24)}</strong>
+        </div>
+        <div>
+          <span>코어 세션 · 구르는 24시간</span>
+          <strong>{count(coreSession?.h24)}</strong>
+        </div>
+      </div>
+      <p class="note now-footnote">
+        최근 1시간은 유입 클릭과 서브프로젝트 이벤트 수신 기록의 합이다. 코어 두 값은
+        달력상 오늘이 아니라 수집 시각 직전부터 구르는 24시간이다.
+      </p>
+    </article>
+
+    <article class="ops-card">
+      <h3>
+        {sprintGoal
+          ? `${sprintGoal.sprint} 목표 · ${monthDay(sprintGoal.start)}~${monthDay(sprintGoal.end)}`
+          : 'S13 목표 · 9/7~9/20'}
+      </h3>
+      {sprintGoal === null ? (
+        <p class="note">다음 수집까지 값이 없다</p>
+      ) : (
+        <>
+          <div class="ops-table-wrap compact">
+            <table>
+              <thead>
+                <tr><th>지표</th><th class="num">값</th><th class="num">목표</th><th>달성률</th></tr>
+              </thead>
+              <tbody>
+                {sprintGoalRows.map((row) => (
+                  <tr>
+                    <td>{row.label}<small>{row.basis}</small></td>
+                    <td class="num">{count(row.value)}</td>
+                    <td class="num">{count(row.target)}</td>
+                    <td style="min-width:10rem">
+                      <span class="bar-track" style="display:block">
+                        <span
+                          class="bar-fill"
+                          style={`width:${Math.min(100, Math.max(0, row.percentage ?? 0))}%;background:${SERIES_COLORS[0]}`}
+                        />
+                      </span>
+                      <small>{row.percentage === null ? '—' : `${Math.round(row.percentage)}%`}</small>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="note">
+            코칭 세션을 이용한 사용자 · 팀 계정 제외 · 기준일 {sprintGoal.basis_date}(04:00 KST 덤프) · 정의 SOMA-509
+          </p>
+          <details>
+            <summary>일별 보기</summary>
+            <div class="ops-table-wrap compact">
+              <table>
+                <thead><tr><th>날짜</th><th class="num">DAU</th><th class="num">WAU</th><th class="num">누적 세션</th></tr></thead>
+                <tbody>
+                  {sprintGoal.daily.map((row: any, index: number) => (
+                    <tr>
+                      <td>
+                        {row.date}
+                        {index === sprintGoal.daily.length - 1 && <small>진행 중</small>}
+                      </td>
+                      <td class="num">{count(row.dau)}</td>
+                      <td class="num">{count(row.wau)}</td>
+                      <td class="num">{count(row.coach_sessions_cum)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </>
+      )}
+    </article>
+
+    {/* 요약은 "몇 명"에만 답한다. 클릭 횟수·IP 순방문은 단위가 달라
+        나란히 두면 서로 빼고 싶어진다 — 그건 상세 페이지 몫이다. 세션 건수만
+        예외로 '쓴 사람' 바로 옆에 둔다(2026-09-08 최우영 요청) — 사람당 몇 번
+        썼는지가 그 자리에서 읽혀야 해서다.
+        '이상'은 타일로 두지 않는다. 바로 위 이동 줄의 '인프라' 칸이 이상이
+        있으면 붉게 뜨고 무엇이 이상인지까지 적는다. 두 번 말하지 않는다. */}
+    <section class="ops-summary" aria-label="요약">
+      <div class:list={['tile', { 'tile-urgent': usedPeople === 0 }]}>
+        <span class="tile-key">쓴 사람</span>
+        <strong class="tile-val">{count(usedPeople)}</strong>
+        <span class="tile-sub">
+          코칭 세션을 만든 사람 · 누적 · 2회 이상 {count(core.returning?.twice)}명 ·
+          가입 {count(signedUpPeople)}명 중
+        </span>
+      </div>
+      <div class="tile">
+        <span class="tile-key">세션</span>
+        <strong class="tile-val">{count(usedSessions)}</strong>
+        <span class="tile-sub">
+          코칭 세션 · 누적 · 최근 7일 {count(hasTeamFilter ? coreSession?.d7_real : coreSession?.d7)}건 ·
+          사람당 {usedSessions && usedPeople ? (usedSessions / usedPeople).toFixed(1) : '—'}회
+        </span>
+      </div>
+      <div class="tile">
+        <span class="tile-key">어제 들어온 사람</span>
+        <strong class="tile-val">{count(signupsYesterday)}</strong>
+        <span class="tile-sub">
+          어제 가입 · 어제 코칭한 사람 {count(activeYesterday)}명 ·
+          코어 사람 {count(edgeYesterday)}(기기 기준·봇 제외)
+        </span>
+      </div>
+      <div class="tile">
+        <span class="tile-key">리뷰한 사람</span>
+        <strong class="tile-val">{count(reviewCounts?.submitted?.all)}</strong>
+        <span class="tile-sub">
+          설문 제출 · 방문 {count(reviewCounts?.visited?.all)}명 중 ·
+          최근 7일 {count(reviewCounts?.submitted?.d7)}명
+        </span>
+      </div>
+    </section>
+
+    {dailyActive.length > 0 && (
+      <figure class="chart ops-card">
+        <figcaption>
+          재방문 활성 사용자
+          <span>
+            누적 가입자 배경에 유입·그날 가입·세션 이용·재방문을 겹쳐 표시 · KST 하루 단위 · 가입·세션 이용은 팀 계정 제외 · 오늘은 진행 중<br />
+            유입은 acttub.com에 온 사람 — 페이지를 열어 비컨을 남긴 기기(IP) 수, 봇 제외 · {sections.edge?.ok ? edge.devices_since : '—'}부터 매일 쌓여 42일이 차는 중이라 그 전은 빈칸 · LTE는 IP가 바뀌어 한 사람이 여럿으로 셀 수 있음 · 마지막 칸은 진행 중(UTC 하루 — 오전 9시 전에는 어제 칸이 차는 중)<br />
+            앱 다운은 스토어로 가기 전 거치는 /go 페이지를 연 기기(IP) 수 · {sections.edge?.ok ? edge.downloads_since ?? '—' : '—'}부터 · 지금은 스토어 배지와 /app 페이지 클릭만 거친다 — 히어로·하단·스티키의 큰 버튼은 스토어 직행이라 안 잡힘
+            {hasDailyAppSeries && (
+              <><br />웹·앱 세션 이용은 그 사람의 가입 기기 기준(iOS·Android 앱이면 앱, 나머지는 웹) — 코칭한 기기가 아님 · 팀 계정 제외</>
+            )}
+            {hasDailyCoach && (
+              <><br />코칭 대화는 그날 코치 대화를 시작한 사람 수(세션 이용과 같은 사람 단위) · 팀 계정 제외</>
+            )}
+          </span>
+        </figcaption>
+        <div class="chart-scroll" data-daily-active>
+          <div class="chart-tip" hidden></div>
+          <script is:inline type="application/json" data-daily-active-data set:html={JSON.stringify({
+            days: dailyActive.map((row: any) => shortDay(row.date)),
+            values: dailyActive.map((row: any, index: number) => ({
+              cumulative: dailyActiveCumulative[index],
+              inflow: dailyActiveInflow[index],
+              downloads: dailyActiveDownloads[index],
+              signup: row.signups_real ?? 0,
+              active: row.active_real,
+              returning: row.returning_real,
+              ...(hasDailyCoach ? { coach: row.coach_real } : {}),
+              ...(hasDailyAppActive
+                ? { webActive: row.active_web_real, appActive: row.active_app_real }
+                : {}),
+              ...(hasDailyAppSignups ? { appSignup: row.signups_app_real } : {}),
+            })),
+            series: [
+              { key: 'cumulative', label: '누적 가입', color: SERIES_COLORS[0], opacity: 0.14 },
+              { key: 'inflow', label: '유입', color: SERIES_COLORS[2] },
+              { key: 'downloads', label: '앱 다운', color: DAILY_DOWNLOAD_COLOR },
+              { key: 'signup', label: '그날 가입', color: SERIES_COLORS[1] },
+              { key: 'active', label: '세션 이용', color: SERIES_COLORS[0], opacity: 0.45 },
+              { key: 'returning', label: '재방문', color: SERIES_COLORS[0] },
+              ...(hasDailyCoach ? [{ key: 'coach', label: '코칭 대화', color: DAILY_COACH_COLOR }] : []),
+              ...(hasDailyAppActive
+                ? [
+                    { key: 'webActive', label: '웹 세션 이용', color: DAILY_WEB_ACTIVE_COLOR },
+                    { key: 'appActive', label: '앱 세션 이용', color: DAILY_APP_ACTIVE_COLOR },
+                  ]
+                : []),
+              ...(hasDailyAppSignups
+                ? [{ key: 'appSignup', label: '앱 그날 가입', color: DAILY_APP_SIGNUP_COLOR }]
+                : []),
+            ],
+            x: dailyActive.map((_: any, index: number) =>
+              DAILY_ACTIVE.left + (index + 0.5) * dailyActiveSlot
+            ),
+            w: DAILY_ACTIVE.w,
+            top: DAILY_ACTIVE.top,
+            plotH: dailyActivePlotH,
+          })} />
+          <svg
+            viewBox={`0 0 ${DAILY_ACTIVE.w} ${DAILY_ACTIVE.h}`}
+            role="img"
+            class="chart-svg"
+            aria-label={`팀 계정을 제외한 누적 가입자·일별 가입자·세션 이용자·재방문 활성 사용자와 Cloudflare 고유 방문자·앱 다운 클릭 기기 수${hasDailyAppSeries ? ' 및 웹·앱 세션 이용자·앱 가입자 수' : ''}${hasDailyCoach ? ' 및 코칭 대화 사용자 수' : ''}`}
+          >
+            {dailyActiveTicks.map((tick) => (
+              <>
+                <line
+                  class="grid"
+                  x1={DAILY_ACTIVE.left}
+                  x2={DAILY_ACTIVE.left + dailyActivePlotW}
+                  y1={dailyActiveY(tick.value)}
+                  y2={dailyActiveY(tick.value)}
+                />
+                <text
+                  class="axis daily-active-y-tick"
+                  data-ratio={tick.ratio}
+                  x={DAILY_ACTIVE.left - 8}
+                  y={dailyActiveY(tick.value)}
+                  text-anchor="end"
+                  dominant-baseline="middle"
+                >
+                  {count(tick.value)}
+                </text>
+              </>
+            ))}
+            {dailyActive.map((row: any, index: number) => {
+              const cumulative = dailyActiveCumulative[index]
+              const inflow = dailyActiveInflow[index]
+              const signup = row.signups_real ?? 0
+              const active = row.active_real
+              const returning = row.returning_real
+              const barX =
+                DAILY_ACTIVE.left + index * dailyActiveSlot + (dailyActiveSlot - dailyActiveBarWidth) / 2
+              return (
+                <g class="daily-active-column">
+                  <rect
+                    class="s-cumulative"
+                    data-i={index}
+                    x={barX}
+                    y={dailyActiveY(cumulative)}
+                    width={dailyActiveBarWidth}
+                    height={dailyActiveY(0) - dailyActiveY(cumulative)}
+                    fill={SERIES_COLORS[0]}
+                    fill-opacity="0.14"
+                  />
+                  {inflow !== null && (
+                    <rect
+                      class="s-inflow"
+                      data-i={index}
+                      x={barX}
+                      y={dailyActiveY(inflow)}
+                      width={dailyActiveBarWidth}
+                      height={dailyActiveY(0) - dailyActiveY(inflow)}
+                      fill={SERIES_COLORS[2]}
+                    />
+                  )}
+                  <rect
+                    class="s-signup"
+                    data-i={index}
+                    x={barX}
+                    y={dailyActiveY(signup)}
+                    width={dailyActiveBarWidth}
+                    height={dailyActiveY(0) - dailyActiveY(signup)}
+                    fill={SERIES_COLORS[1]}
+                  />
+                  <rect
+                    class="s-active"
+                    data-i={index}
+                    x={barX}
+                    y={dailyActiveY(active)}
+                    width={dailyActiveBarWidth}
+                    height={dailyActiveY(0) - dailyActiveY(active)}
+                    fill={SERIES_COLORS[0]}
+                    fill-opacity="0.45"
+                  />
+                  <rect
+                    class="s-returning"
+                    data-i={index}
+                    x={barX}
+                    y={dailyActiveY(returning)}
+                    width={dailyActiveBarWidth}
+                    height={dailyActiveY(0) - dailyActiveY(returning)}
+                    fill={SERIES_COLORS[0]}
+                  />
+                  <rect
+                    class="hit daily-active-hit"
+                    data-i={index}
+                    x={DAILY_ACTIVE.left + index * dailyActiveSlot}
+                    y={DAILY_ACTIVE.top}
+                    width={dailyActiveSlot}
+                    height={dailyActivePlotH}
+                    fill="transparent"
+                  />
+                </g>
+              )
+            })}
+            {/* 앱 다운은 유입의 부분집합이라 막대로 포개면 뒤 막대를 가린다 — 점으로 찍는다. */}
+            {dailyActive.map((_: any, index: number) =>
+              dailyActiveDownloads[index] === null ? null : (
+                <circle
+                  class="s-downloads daily-active-point"
+                  data-i={index}
+                  cx={DAILY_ACTIVE.left + (index + 0.5) * dailyActiveSlot}
+                  cy={dailyActiveY(dailyActiveDownloads[index]!)}
+                  r="3.5"
+                  fill={DAILY_DOWNLOAD_COLOR}
+                  stroke="var(--bg)"
+                  stroke-width="1"
+                  pointer-events="none"
+                />
+              )
+            )}
+            {hasDailyCoach && dailyActive.map((row: any, index: number) =>
+              row.coach_real === null ? null : (
+                <circle
+                  class="s-coach daily-active-point"
+                  data-i={index}
+                  cx={DAILY_ACTIVE.left + (index + 0.5) * dailyActiveSlot}
+                  cy={dailyActiveY(row.coach_real)}
+                  r="3.5"
+                  fill={DAILY_COACH_COLOR}
+                  stroke="var(--bg)"
+                  stroke-width="1"
+                  pointer-events="none"
+                />
+              )
+            )}
+            {/* 웹 깔때기 막대와 다른 모집단이다. 같은 막대로 포개지 않고 작은 점으로
+                분리해, 날짜축은 공유하되 중첩 관계처럼 읽히지 않게 한다. */}
+            {hasDailyAppActive && dailyActive.map((row: any, index: number) =>
+              row.active_web_real === null ? null : (
+                <circle
+                  class="s-webActive daily-active-point"
+                  data-i={index}
+                  cx={DAILY_ACTIVE.left + (index + 0.5) * dailyActiveSlot}
+                  cy={dailyActiveY(row.active_web_real)}
+                  r="3.5"
+                  fill={DAILY_WEB_ACTIVE_COLOR}
+                  stroke="var(--bg)"
+                  stroke-width="1"
+                  pointer-events="none"
+                />
+              )
+            )}
+            {hasDailyAppActive && dailyActive.map((row: any, index: number) =>
+              row.active_app_real === null ? null : (
+                <circle
+                  class="s-appActive daily-active-point"
+                  data-i={index}
+                  cx={DAILY_ACTIVE.left + (index + 0.5) * dailyActiveSlot}
+                  cy={dailyActiveY(row.active_app_real)}
+                  r="3.5"
+                  fill={DAILY_APP_ACTIVE_COLOR}
+                  stroke="var(--bg)"
+                  stroke-width="1"
+                  pointer-events="none"
+                />
+              )
+            )}
+            {hasDailyAppSignups && dailyActive.map((row: any, index: number) =>
+              row.signups_app_real === null ? null : (
+                <circle
+                  class="s-appSignup daily-active-point"
+                  data-i={index}
+                  cx={DAILY_ACTIVE.left + (index + 0.5) * dailyActiveSlot}
+                  cy={dailyActiveY(row.signups_app_real)}
+                  r="2.5"
+                  fill={DAILY_APP_SIGNUP_COLOR}
+                  stroke="var(--bg)"
+                  stroke-width="1"
+                  pointer-events="none"
+                />
+              )
+            )}
+            {dailyActiveDayTicks.map((index) => (
+              <text
+                class="axis"
+                x={DAILY_ACTIVE.left + (index + 0.5) * dailyActiveSlot}
+                y={DAILY_ACTIVE.h - 8}
+                text-anchor={index === 0 ? 'start' : index === dailyActive.length - 1 ? 'end' : 'middle'}
+              >
+                {shortDay(dailyActive[index].date)}
+              </text>
+            ))}
+          </svg>
+        </div>
+        <ul class="legend daily-active-legend">
+          <li>
+            <label>
+              <input type="checkbox" data-daily-active-series="cumulative" checked />
+              <span class="swatch" style={`background:${SERIES_COLORS[0]};opacity:.14`} />누적 가입
+            </label>
+          </li>
+          <li>
+            <label>
+              <input type="checkbox" data-daily-active-series="inflow" checked />
+              <span class="swatch" style={`background:${SERIES_COLORS[2]}`} />유입
+            </label>
+          </li>
+          <li>
+            <label>
+              <input type="checkbox" data-daily-active-series="downloads" checked />
+              <span class="swatch" style={`background:${DAILY_DOWNLOAD_COLOR};border-radius:999px`} />앱 다운
+            </label>
+          </li>
+          <li>
+            <label>
+              <input type="checkbox" data-daily-active-series="signup" checked />
+              <span class="swatch" style={`background:${SERIES_COLORS[1]}`} />그날 가입
+            </label>
+          </li>
+          <li>
+            <label>
+              <input type="checkbox" data-daily-active-series="active" checked />
+              <span class="swatch" style={`background:${SERIES_COLORS[0]};opacity:.45`} />세션 이용
+            </label>
+          </li>
+          <li>
+            <label>
+              <input type="checkbox" data-daily-active-series="returning" checked />
+              <span class="swatch" style={`background:${SERIES_COLORS[0]}`} />재방문
+            </label>
+          </li>
+          {hasDailyCoach && (
+            <li>
+              <label>
+                <input type="checkbox" data-daily-active-series="coach" checked />
+                <span class="swatch" style={`background:${DAILY_COACH_COLOR};border-radius:999px`} />코칭 대화
+              </label>
+            </li>
+          )}
+          {hasDailyAppActive && (
+            <li>
+              <label>
+                <input type="checkbox" data-daily-active-series="webActive" checked />
+                <span class="swatch" style={`background:${DAILY_WEB_ACTIVE_COLOR};border-radius:999px`} />웹 세션 이용
+              </label>
+            </li>
+          )}
+          {hasDailyAppActive && (
+            <li>
+              <label>
+                <input type="checkbox" data-daily-active-series="appActive" checked />
+                <span class="swatch" style={`background:${DAILY_APP_ACTIVE_COLOR};border-radius:999px`} />앱 세션 이용
+              </label>
+            </li>
+          )}
+          {hasDailyAppSignups && (
+            <li>
+              <label>
+                <input type="checkbox" data-daily-active-series="appSignup" checked />
+                <span class="swatch" style={`background:${DAILY_APP_SIGNUP_COLOR};border-radius:999px`} />앱 그날 가입
+              </label>
+            </li>
+          )}
+        </ul>
+        <script is:inline>
+          // 재방문 활성 막대 호버와 계열 토글 — 서버에서 심은 슬롯 좌표와 값을 그대로 쓴다.
+          (function () {
+            var box = document.querySelector('[data-daily-active]')
+            if (!box) return
+            var figure = box.closest('figure')
+            var raw = box.querySelector('[data-daily-active-data]')
+            var svg = box.querySelector('svg')
+            var tip = box.querySelector('.chart-tip')
+            if (!figure || !raw || !svg || !tip) return
+            var d = JSON.parse(raw.textContent)
+            var nf = new Intl.NumberFormat('ko-KR')
+            var storageKey = 'ops.dailyActive.series'
+            var seriesKeys = d.series.map(function (series) { return series.key })
+            var controls = {}
+            var enabled = {}
+            var currentIndex = null
+
+            figure.querySelectorAll('[data-daily-active-series]').forEach(function (input) {
+              controls[input.getAttribute('data-daily-active-series')] = input
+            })
+
+            function loadState() {
+              try {
+                var saved = localStorage.getItem(storageKey)
+                if (!saved) return
+                var state = JSON.parse(saved)
+                if (!state || typeof state !== 'object' || Array.isArray(state)) return
+                seriesKeys.forEach(function (key) {
+                  if (controls[key] && typeof state[key] === 'boolean') {
+                    controls[key].checked = state[key]
+                  }
+                })
+              } catch (_) {
+                // 저장소를 읽을 수 없거나 값이 깨졌으면 서버 기본값(모두 켬)을 유지한다.
+              }
+            }
+
+            function saveState() {
+              var state = {}
+              seriesKeys.forEach(function (key) {
+                state[key] = enabled[key]
+              })
+              try {
+                localStorage.setItem(storageKey, JSON.stringify(state))
+              } catch (_) {
+                // 사생활 보호 모드 등에서 저장소가 막혀도 차트 토글은 계속 동작한다.
+              }
+            }
+
+            function applySeries() {
+              var newMax = 1
+              seriesKeys.forEach(function (key) {
+                enabled[key] = controls[key] ? controls[key].checked : true
+                svg.querySelectorAll('.s-' + key).forEach(function (mark) {
+                  mark.style.display = enabled[key] ? '' : 'none'
+                })
+                if (!enabled[key]) return
+                d.values.forEach(function (row) {
+                  if (row[key] == null) return
+                  var value = Number(row[key])
+                  if (Number.isFinite(value)) newMax = Math.max(newMax, value)
+                })
+              })
+
+              seriesKeys.forEach(function (key) {
+                if (!enabled[key]) return
+                svg.querySelectorAll('.s-' + key).forEach(function (mark) {
+                  var index = Number(mark.getAttribute('data-i'))
+                  var rawValue = d.values[index][key]
+                  if (rawValue == null) return
+                  var value = Number(rawValue)
+                  if (!Number.isFinite(value)) return
+                  var height = value / newMax * d.plotH
+                  if (mark.tagName.toLowerCase() === 'circle') {
+                    mark.setAttribute('cy', d.top + d.plotH - height)
+                  } else {
+                    mark.setAttribute('y', d.top + d.plotH - height)
+                    mark.setAttribute('height', height)
+                  }
+                })
+              })
+
+              svg.querySelectorAll('.daily-active-y-tick').forEach(function (tick) {
+                var ratio = Number(tick.getAttribute('data-ratio')) || 0
+                tick.textContent = nf.format(Math.round(newMax * ratio))
+              })
+
+              if (currentIndex != null) show(currentIndex)
+            }
+
+            function show(i) {
+              if (i == null || !d.days[i] || !d.values[i]) return
+              currentIndex = i
+              var rows = d.series
+                .filter(function (se) { return enabled[se.key] })
+                .map(function (se) {
+                  var opacity = se.opacity == null ? '' : ';opacity:' + se.opacity
+                  var value = d.values[i][se.key]
+                  var formatted = value == null ? '—' : nf.format(value)
+                  return '<span class="k"><i style="background:' + se.color + opacity + '"></i>' +
+                    se.label + '</span><b>' + formatted + '</b>'
+                })
+                .join('')
+              tip.innerHTML = '<strong>' + d.days[i] + '</strong>' + rows
+              tip.hidden = false
+              // 말풍선이 오른쪽 끝에서 잘리지 않게 방향을 뒤집는다
+              var ratio = d.x[i] / d.w
+              tip.style.left = ratio * 100 + '%'
+              tip.style.transform = ratio > 0.6 ? 'translateX(-100%) translateX(-12px)' : 'translateX(12px)'
+            }
+            function hide() {
+              currentIndex = null
+              tip.hidden = true
+            }
+            loadState()
+            applySeries()
+            seriesKeys.forEach(function (key) {
+              if (!controls[key]) return
+              controls[key].addEventListener('change', function () {
+                applySeries()
+                saveState()
+              })
+            })
+            svg.querySelectorAll('.daily-active-hit').forEach(function (r) {
+              var i = Number(r.getAttribute('data-i'))
+              r.addEventListener('pointerenter', function () { show(i) })
+              r.addEventListener('pointerdown', function () { show(i) })
+            })
+            box.addEventListener('pointerleave', hide)
+            svg.addEventListener('pointercancel', hide)
+          })()
+        </script>
+      </figure>
+    )}
+
+      <article class:list={['ops-card', { disconnected: !sections.funnel?.ok }]}>
+        <h3>
+          어떻게 들어오나
+          <span class="card-srcs">
+            <a class="card-src" href={SOURCE.ga4} target="_blank" rel="noreferrer" title="속성 ID 를 모아 두지 않았다 — 마지막으로 본 속성으로 열리니 acttub 속성인지 확인할 것">GA4 ↗</a>
+            <a class="card-src" href="#traffic">유입 자세히 →</a>
+          </span>
+        </h3>
+        {!sections.funnel?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.funnel?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <h4>어디에 몇 명이 왔나</h4>
+            {/* GA4 는 클릭 시트와 따로 수집된다 — 시트가 성해도 GA4 만 실패할 수
+                있다. 그때 빈 표를 그리면 "아무도 안 왔다"로 읽힌다. */}
+            {funnel.visits_error && (
+              <p class="inline-error">읽지 못함 — {funnel.visits_error}</p>
+            )}
+            {!funnel.visits_error && (
+              <>
+                <p class="note"><strong>GA4 · 어제까지</strong></p>
+                {/* GA4 는 호스트마다 따로 센다. 세로로 더하면 두 곳을 본 사람이
+                    두 번 잡혀 실제보다 커진다 — 그래서 합계 행을 두지 않는다. */}
+                <p class="note">
+                  <strong>더하면 안 된다</strong> — GA4 사용자는 호스트별로 따로 세므로
+                  같은 사람이 두 곳을 보면 두 번 잡힌다. 코어(acttub.com)는 로그인·동의
+                  뒤에만 계측돼 실제 방문보다 작게 나온다.
+                </p>
+              </>
+            )}
+            {app.ok && (
+              <p class="note">
+                앱은 Firebase 앱 속성이라 웹 호스트와 사람을 겹쳐 세지 않으며 dev 테스트 빌드가 섞일 수 있다.
+              </p>
+            )}
+            {(!funnel.visits_error || app.ok) && (
+              <div class="ops-table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>어디</th><th class="num">어제 사람</th><th class="num">7일 사람</th></tr>
+                  </thead>
+                  <tbody>
+                    {!funnel.visits_error && (funnel.visits ?? []).map((row: any) => (
+                      <tr>
+                        <td>{row.host}</td>
+                        <td class="num">{count(row.yesterday_users)}</td>
+                        <td class="num">{count(row.seven_days_users)}</td>
+                      </tr>
+                    ))}
+                    {app.ok && (
+                      <tr class="app-source-row">
+                        <td>앱 (iOS·Android)</td>
+                        <td class="num">{count(appYesterday)}</td>
+                        <td class="num">{count(app.active.d7)}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <h4>거기서 코어로 나간 클릭</h4>
+            {/* 사람 수가 아니다. 한 사람이 세 번 누르면 3 이 된다.
+                여기와 위 표를 이어 "이 사람이 링크허브로 와서 가입했다"고 말할 수
+                없다 — 수집 endpoint 가 무인증이라 사람을 식별하지 않는다. */}
+            <p class="note">
+              <strong>사람이 아니라 횟수다</strong> — 수집 엔드포인트가 무인증 공개라
+              이 숫자는 위조 가능하다. 위 사람 수와 이어 붙일 수 없다.
+            </p>
+            <div class="ops-table-wrap">
+              <table>
+                <thead>
+                  <tr><th>경로</th><th class="num">어제</th><th class="num">7일</th><th class="num">누적</th></tr>
+                </thead>
+                <tbody>
+                  {inflowRoutes.map((row: any) => (
+                    <tr>
+                      <td>
+                        {CHANNEL_NAMES[row.channel] ?? row.channel}
+                        {CHANNEL_NAMES[row.channel] && <small>{row.channel}</small>}
+                      </td>
+                      <td class="num">{count(Number(row.yesterday))}</td>
+                      <td class="num">{count(Number(row.seven_days))}</td>
+                      <td class="num">{count(Number(row.total))}</td>
+                    </tr>
+                  ))}
+                  {inflowTotals && (
+                    <tr>
+                      <td>합계</td>
+                      <td class="num">{count(inflowTotals.yesterday)}</td>
+                      <td class="num">{count(inflowTotals.seven_days)}</td>
+                      <td class="num">{count(inflowTotals.total)}</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.core?.ok }]}>
+        <h3>
+          가입부터 어디까지 갔나
+          <a class="card-src" href="#product">제품 자세히 →</a>
+        </h3>
+        {!sections.core?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.core?.error ?? '수집 안 함'}</p>
+        ) : Object.keys(coreFunnels).length === 0 ? (
+          /* 관리자 API 는 건수만 주고 퍼널은 사람 수다. 채우면 "121명이 업로드"가
+             되므로 아예 안 낸다 — 빈 카드만 남기지 말고 왜 없는지 적는다. */
+          <p class="note">
+            퍼널은 사람 수라 운영 DB 직결이 필요하다 — AWS 접근(SOMA-300) 대기 중.
+            누적 건수는 <a href="#product">제품</a>의 acttub 코어 표에 있다.
+          </p>
+        ) : (
+          <>
+            {/* 옛 스냅샷에는 팀 뺀 값이 없어 팀 포함 값으로 떨어진다. 그때도
+                "팀을 뺐다"고 적으면 거짓말이 된다 — 무엇을 그리고 있는지 말한다. */}
+            <p class="note">
+              {hasTeamFilter
+                ? `팀 계정 ${count(teamExcluded)}명을 뺀 사람 수다`
+                : '팀 계정이 섞인 값이다 — 이 스냅샷에는 팀을 뺀 수가 없다'} ·
+              {coreSourceLabel(core)}{core.source === 'backup' ? '' : ' · KST 기준'} ·
+              항목별 표는 <a href="#product">제품</a>에 있다
+            </p>
+            {Object.keys(coreFunnels).length > 0 && (
+              <figure class="chart funnel-chart">
+                <figcaption>
+                  가입부터 놓친 생각 말하기까지
+                  <span>그 기간에 <strong>가입한 사람</strong>이 어디까지 갔나 · 가입 대비 비율</span>
+                </figcaption>
+                {/* 라디오를 먼저 두고 형제 선택자(~)로 퍼널을 갈아끼운다.
+                    :has() 도 자바스크립트도 쓰지 않아 어디서든 돈다. */}
+                {funnelBases.map((basis, index) => (
+                  <input
+                    type="radio"
+                    name="funnel-basis"
+                    id={`basis-${basis.key}`}
+                    class="basis-radio"
+                    checked={index === 0}
+                  />
+                ))}
+                {coreFunnelsByPlatform && funnelPlatforms.map((platform, index) => (
+                  <input
+                    type="radio"
+                    name="funnel-platform"
+                    id={`platform-${platform.key}`}
+                    class="basis-radio"
+                    checked={index === 0}
+                  />
+                ))}
+                <div class="basis-switch">
+                  {funnelBases.map((basis) => (
+                    <label for={`basis-${basis.key}`}>{basis.label}</label>
+                  ))}
+                </div>
+                {coreFunnelsByPlatform && (
+                  <div class="basis-switch platform-switch">
+                    <span class="switch-caption">플랫폼</span>
+                    {funnelPlatforms.map((platform) => (
+                      <label for={`platform-${platform.key}`}>{platform.label}</label>
+                    ))}
+                  </div>
+                )}
+                {coreFunnelsByPlatform ? (
+                  funnelBases.flatMap((basis) =>
+                    funnelPlatforms.map((platform) => {
+                      const rows = platformFunnelRows(basis.key, platform.key)
+                      return (
+                        <ul class="barlist funnel" data-basis={basis.key} data-platform={platform.key}>
+                          {rows.map((row: any) => (
+                            <li>
+                              <span class="bar-name">{row.step}</span>
+                              <span class="bar-track">
+                                <span
+                                  class="bar-fill"
+                                  style={`width:${Math.max(stepUsers(row) > 0 ? 2 : 0, (stepUsers(row) / funnelTop(rows)) * 100)}%;background:${stepUsers(row) > 0 ? SERIES_COLORS[0] : 'transparent'}`}
+                                />
+                              </span>
+                              <span class="bar-value">
+                                {count(stepUsers(row))}명 ·{' '}
+                                {Math.round((stepUsers(row) / funnelTop(rows)) * 100)}%
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )
+                    })
+                  )
+                ) : (
+                  funnelBases.map((basis) => (
+                    <ul class="barlist funnel" data-basis={basis.key}>
+                      {(coreFunnels[basis.key] ?? []).map((row: any) => (
+                        <li>
+                          <span class="bar-name">{row.step}</span>
+                          <span class="bar-track">
+                            <span
+                              class="bar-fill"
+                              style={`width:${Math.max(stepUsers(row) > 0 ? 2 : 0, (stepUsers(row) / funnelTop(coreFunnels[basis.key])) * 100)}%;background:${stepUsers(row) > 0 ? SERIES_COLORS[0] : 'transparent'}`}
+                            />
+                          </span>
+                          <span class="bar-value">
+                            {count(stepUsers(row))}명 ·{' '}
+                            {Math.round((stepUsers(row) / funnelTop(coreFunnels[basis.key])) * 100)}%
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ))
+                )}
+              </figure>
+            )}
+          </>
+        )}
+      </article>
+
+      <article class:list={['ops-card', { disconnected: !sections.review?.ok }]}>
+        <h3>
+          리뷰
+          <span class="card-srcs">
+            <a class="card-src" href={SOURCE.reviewSheet} target="_blank" rel="noreferrer">응답 시트 ↗</a>
+            <a class="card-src" href="#product">응답 보기 →</a>
+          </span>
+        </h3>
+        {!sections.review?.ok ? (
+          <p class="disconnected-copy">미연결 — {sections.review?.error ?? '수집 안 함'}</p>
+        ) : (
+          <>
+            <p class="note">설문 응답 시트 집계 · 연락처와 방문 ID 는 아예 읽지 않는다</p>
+            <div class="ops-table-wrap compact">
+              <table>
+                <thead>
+                  <tr>
+                    <th>단계</th>
+                    <th class="num">최근 24시간</th><th class="num">최근 7일</th><th class="num">전체</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[['방문', 'visited'], ['도중 이탈', 'dropped'], ['제출', 'submitted']].map(
+                    ([label, key]: any) => (
+                      <tr>
+                        <td>{label}</td>
+                        <td class="num">{count(review.counts?.[key]?.h24)}</td>
+                        <td class="num">{count(review.counts?.[key]?.d7)}</td>
+                        <td class="num">{count(review.counts?.[key]?.all)}</td>
+                      </tr>
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {(reviewApp || reviewAppError) && (
+              <>
+                <h4>앱 한줄평</h4>
+                {reviewApp ? (
+                  <>
+                    {/* 웹 설문과 앱 한줄평은 질문·응답자가 다른 별도 모집단이다.
+                        한 카드에 있어도 점수나 제출 수를 합산할 수 없음을 먼저 밝힌다. */}
+                    <p class="note">
+                      앱 한줄평은 웹 설문과 다른 폼·다른 시트 탭이라 점수를 합치거나 나란히 평균 내지 않는다.
+                    </p>
+                    <div class="stat-row">
+                      <div><span>24시간 제출</span><strong>{count(reviewApp.counts?.h24)}</strong></div>
+                      <div><span>7일 제출</span><strong>{count(reviewApp.counts?.d7)}</strong></div>
+                      <div><span>전체 제출</span><strong>{count(reviewApp.counts?.all)}</strong></div>
+                    </div>
+                    {Array.isArray(reviewApp.by_platform) && reviewApp.by_platform.length > 0 && (
+                      <p class="note">
+                        플랫폼별 전체 제출 · {reviewApp.by_platform
+                          .map((row: any) => `${row?.platform ?? '—'} ${count(row?.submitted)}`)
+                          .join(' · ')}
+                      </p>
+                    )}
+                    {Array.isArray(reviewApp.recent) && reviewApp.recent.length > 0 ? (
+                      reviewApp.recent.slice(0, 5).map((row: any) => (
+                        <p class="said">
+                          <span class="said-kind">
+                            {dateTime(row?.at)} · {row?.platform ?? '—'} · 앱 {row?.app_version ?? '—'} · 화면 {row?.screen ?? '—'}
+                          </span>
+                          {typeof row?.text === 'string' && row.text ? row.text : '—'}
+                        </p>
+                      ))
+                    ) : (
+                      <p class="note">최근 한줄평이 없다</p>
+                    )}
+                  </>
+                ) : (
+                  <p class="note inline-error">읽지 못함 — {reviewAppError}</p>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </article>
+
+  </section>

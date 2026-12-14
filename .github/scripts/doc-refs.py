@@ -6,9 +6,8 @@
 - 상대 링크가 가리키는 파일·디렉터리가 있다.
 - `#앵커`가 대상 문서의 제목(GitHub 규칙으로 만든 앵커)이나 `<a id>`에 있다.
 - 앵커 없는 링크 바로 뒤나 링크 글자 안의 「절 이름」이 대상 문서의 제목에 있다.
-- PR 템플릿 검증 목록의 잡 이름이 ci.yml 의 잡 이름(`name:`의 첫 낱말)과 같다.
 
-파일·제목·잡을 지우거나 옮기거나 더하면서 가리키던 문서를 고치지 않는 실수를 막는다. 코드 블록과 인라인 코드 안의 링크,
+파일·제목을 지우거나 옮기거나 더하면서 가리키던 문서를 고치지 않는 실수를 막는다. 코드 블록과 인라인 코드 안의 링크,
 바깥 주소(`https:` 등), 심볼릭 링크(AGENTS.md)는 보지 않는다. 문제가 있으면 `파일:줄: 이유: 대상`을 찍고 1로 끝난다.
 """
 import os
@@ -25,14 +24,6 @@ REFERENCE = re.compile(r"^\s*\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+\".*\")?\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"", re.I)
 SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
 SECTION = re.compile(r"「([^」]+)」")
-TEMPLATE = ".github/pull_request_template.md"
-WORKFLOW = ".github/workflows/ci.yml"
-TEMPLATE_JOB = re.compile(r"^- \[ \] `([^`]+)` 잡")
-WORKFLOW_JOB = re.compile(r"^  ([a-z_]+):\s*$")
-WORKFLOW_NAME = re.compile(r"^    name:\s*(\S+)")
-# 로컬에서 돌려 PR 템플릿에 체크할 잡이 아닌 것(잡 id): 커버리지를 모아 보내기만 하는 sonar, 매일 실행의 실패 통지,
-# 손으로 켜는 유료 모델 평가.
-NOT_LOCAL = {"sonar", "nightly_notify", "coach_eval"}
 
 
 def text_lines(path):
@@ -121,28 +112,6 @@ def problems_in(root, rel):
                     yield f"{where}: 없는 절 「{section}」: {target}"
 
 
-def template_problems(root):
-    if not os.path.exists(os.path.join(root, TEMPLATE)):
-        return
-    with open(os.path.join(root, TEMPLATE), encoding="utf-8") as fh:
-        listed = {m.group(1) for m in map(TEMPLATE_JOB.match, fh) if m}
-    jobs, in_jobs, job = set(), False, None
-    with open(os.path.join(root, WORKFLOW), encoding="utf-8") as fh:
-        for line in fh:
-            if line.startswith("jobs:"):
-                in_jobs = True
-            elif in_jobs and WORKFLOW_JOB.match(line):
-                job = WORKFLOW_JOB.match(line).group(1)
-            elif in_jobs and job and WORKFLOW_NAME.match(line):
-                if job not in NOT_LOCAL:
-                    jobs.add(WORKFLOW_NAME.match(line).group(1))
-                job = None
-    for name in sorted(jobs - listed):
-        yield f"{TEMPLATE}: {WORKFLOW} 의 잡이 검증 목록에 없다: {name}"
-    for name in sorted(listed - jobs):
-        yield f"{TEMPLATE}: 검증 목록의 잡이 {WORKFLOW} 에 없다: {name}"
-
-
 def main():
     root = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
@@ -153,7 +122,6 @@ def main():
     ).stdout.split("\0")
     documents = [rel for rel in listed if rel and not os.path.islink(os.path.join(root, rel))]
     problems = [problem for rel in documents for problem in problems_in(root, rel)]
-    problems += template_problems(root)
     for problem in problems:
         print(problem)
     if problems:

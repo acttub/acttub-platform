@@ -1,0 +1,7 @@
+# 백엔드·인프라를 건드린 PR 은 인성(Fiddich-Dev)에게 리뷰를 자동 요청한다(SOMA-1247).
+# 자동 요청만 한다. 머지 조건은 규칙셋이 정하며 「코드 주인 승인 필수」는 켜지 않는다(docs/BRANCHING-STRATEGY.md 「보호 규칙」).
+/apps/api/ @Fiddich-Dev
+/apps/pron/ @Fiddich-Dev
+/deploy/ @Fiddich-Dev
+/.github/ @Fiddich-Dev
+/docs/deploy/ @Fiddich-Dev

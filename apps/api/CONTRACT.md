@@ -686,6 +686,13 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   `aud` 다. 토큰이 없는 기존 애플 회원의 채우기가 실패하면 애플의 무응답은 삼키지 않고 보고한다
   (`AuthService.keepProviderToken` — 계속 못 채우면 탈퇴 때 폐기할 토큰이 없다). 이미 쓰인 코드 같은 예상된 거절은
   보고하지 않는다.
+- **애플 팀 이전**(SOMA-1245, V113): 보내는 팀이 받은 이전용 ID 는 `user_identities.apple_transfer_sub`(값이 있으면 유일), 받는 팀
+  sub 로 바꾼 시각은 `apple_transferred_at` 이다. 받기·바꾸기는 `account/auth/app/AppleTransferService` 가 하고 운영자가
+  `/v2/admin/apple-transfer/*` 로 한 묶음씩 부른다(경로는 `AdminService.ENABLED_WHEN` 을 지려고 content 에 있다). 애플 호출은
+  `integration/oidc/AppleUserMigrationClient` 뒤에 있고 행 하나가 트랜잭션 하나다(§5-4). 사용자별 거절(`AppleMigrationRejected`)은
+  사유별로 세기만 하고, 무응답은 세고 보고하며, 키 설정 오류는 그 묶음을 503 으로 멈춘다. 새 sub 가 다른 애플 신원에 있으면 덮지
+  않는다. 로그인의 이전용 ID 연결은 `AuthRepository#adoptTransferredAppleIdentity` 이고, 그 로그인의 코드로 애플 토큰을 받는 팀
+  토큰으로 바꾼다(`keepProviderToken`). 일괄로 바꾼 신원은 보내는 팀 토큰을 그대로 둔다. 탈퇴는 이전용 ID 도 비운다.
 - **연결 끊기 알림**(`POST /v2/auth/providers/{naver|kakao}/disconnect`): 응답 코드는 제공자가 정한다 — 카카오는
   사용자 정보가 없어도 200 으로 답하라고 하고 다른 응답은 발송 실패로 본다.
   - 네이버(개발가이드 §4.4): 폼으로 `clientId`·`encryptUniqueId`·`timestamp`·`signature`. 키는
@@ -971,10 +978,11 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   말한 대사의 원문).
 - K 는 `current_line_id` 의 대사 번호에서 센다. 시작(`start_line_id`)과 진행 저장이 구간 안 대사 줄만 받으므로 API 로는 늘
   대사 줄이다. FK 는 줄의 종류를 보지 않아, 대사가 아닌 줄이 들어 있으면 `ReadingLayout` 은 그 앞 대사로 센다.
-- `voice` 는 저장값이 프리셋 목록(M1~M5·F1~F5)에 있을 때만 그 값을 쓰고 아니면 자동 값이다. 저장 검증은 여전히 길이만
-  본다(`ScriptRules.VOICE_PRESET_MAX`). 자동 값(SOMA-670)은 `VoiceAssignment.assign` 이 배역의 `gender`·`age_band`(V42,
-  NULL 허용, CHECK `ck_script_characters_gender`·`ck_script_characters_age_band`)로 정한다 — 성별·나이대의 선호 목록에서 고정값과
-  앞서 준 값을 건너뛰고, 성별을 모르면 건너뛰는 순환이다(표는 reading.cast). 앱이 같은 규칙을 그대로 따라 한다.
+- `voice` 는 저장값이 자리(M1~M5·F1~F5)일 때만 그 값을 쓰고 아니면 자동 값이다. 저장 검증은 여전히 길이만
+  본다(`ScriptRules.VOICE_PRESET_MAX`). 자동 값(SOMA-670, SOMA-1265)은 `VoiceAssignment.assign` 이 배역의 `gender`(V42,
+  NULL 허용, CHECK `ck_script_characters_gender`)로 정한다 — 그 성별의 자리 1→5 에서 고정값과 앞서 준 값을 건너뛰고, 성별을
+  모르면 적은 쪽 성별의 자리나 건너뛰는 순환이다(규칙은 reading.cast). `age_band`(CHECK `ck_script_characters_age_band`)는
+  저장·응답만 하고 배정에 쓰지 않는다. 앱이 같은 규칙을 그대로 따라 한다.
   성별·나이대는 나누기 작업만 쓴다: `ScriptSplitWorker` 가 배역 목록 답(`SplitResponse.rosterTraits`)이나 한 조각 대본의 답 끝
   「배역」 블록(`SplitResponse.traits`)을 읽고 `SplitDraft` 가 이름을 맞춰 `ScriptDraft.characterTraits` 로 넘기면
   (긴 대본은 그 뒤 성별을 모르는 배역만 `LateCastTraits` 대목으로 한 번 더 물어 빈 칸만 채운다, SOMA-937)
@@ -1103,6 +1111,15 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - 모델 호출에는 대사 원문 하나와 고른 prebuilt voice만 싣는다(`CloudVoiceService`).
 - V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 는 사용자와 연결하지 않는다.
   `reading_voice_usage(user_id, day, lines, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresReadingAccountErasure`).
+
+**상대역 목소리 목록과 샘플 (SOMA-1265)** — 제품 규칙의 정본: [reading.cast](../../docs/specs/reading/cast.md)(「목소리 목록」, 자동 규칙)
+
+- 목록 자료는 `src/main/resources/reading/voice-sets.json` 한 곳이고 샘플 파일은 같은 폴더의 `voice-samples/` 에 둔다. 부팅 때
+  읽고 모양(엔진 둘, 성별마다 자리 다섯, 이름 두 말, 있는 샘플 파일, 알려진 스타일, 두 엔진에서 같은 자리의 같은 스타일)이 틀리면 뜨지 않는다. 앱의 넣어 둔 목록은
+  이 파일의 사본이고 앱 시험이 둘이 같은지 본다.
+- 샘플 경로는 `/v2/public/**` 라 게이트·토큰 검증 밖이고, 앱 판과 무관한 정적 파일이라 `ClientVersionFilter` 도 보지 않는다(앱은 재생기에 주소만 넘긴다).
+  목록에 적힌 파일만 준다. 파일을 바꿀 때는 이름을 바꾼다(하루 캐시).
+- 자동 배정은 `VoiceAssignment` 하나가 하고 자리 번호 순서만 쓴다. 목록 자료를 읽지 않는다.
 
 ### 6-15. 연습 0.1.0 — 스키마(V14)와 영상 보관함 (SOMA-546)
 
