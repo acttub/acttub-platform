@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
 
 import CommunityScreen from '@/app/(tabs)/community';
 import { logEvent } from '@/lib/analytics';
@@ -11,11 +12,13 @@ import { kstDate } from '@/lib/auditions';
  * 세 분류는 나이·경력·언어와 상관없이 모두에게 보인다. 오디션·입시 목록 자체의 동작은 audition-board·admissions-index 테스트가 본다.
  */
 
-const mockRouter = { push: jest.fn(), navigate: jest.fn(), back: jest.fn() };
+const mockRouter = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), setParams: jest.fn() };
+const mockParams: { section?: string } = {};
 jest.mock('expo-router', () => {
   const { useEffect } = require('react');
   return {
     useRouter: () => mockRouter,
+    useLocalSearchParams: () => mockParams,
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
@@ -73,6 +76,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   mockAuth.profile = { me: { id: 'u1' } };
   mockKorean = true;
+  delete mockParams.section;
   (api.auditions as jest.Mock).mockResolvedValue(auditionsPayload);
   (api.admissions as jest.Mock).mockResolvedValue(admissionsPayload);
   (api.communityCategories as jest.Mock).mockResolvedValue({ categories: [{ slug: 'free', name: '자유' }] });
@@ -155,6 +159,48 @@ test('게시판으로 돌아오면 글쓰기가 다시 보이고, 고른 분류�
   await fireEvent.press(tab('오디션'));
   expect(screen.getByText('광고 모델')).toBeOnTheScreen();
   expect(api.auditions).toHaveBeenCalledTimes(1);
+});
+
+test('주소의 section 으로 그 분류를 연다 — 고른 기록은 남기지 않고, 연 뒤 주소에서 지운다', async () => {
+  mockParams.section = 'auditions';
+  await render(<CommunityScreen />);
+
+  expect(tab('오디션')).toBeSelected();
+  expect(await screen.findByText('광고 모델')).toBeOnTheScreen();
+  expect(mockRouter.setParams).toHaveBeenCalledWith({ section: undefined });
+  expect(sectionEvents()).toEqual([]);
+});
+
+test('다른 분류를 보다가 section=board 로 오면(홈 「게시판 더 보기」) 게시판을 연다', async () => {
+  const view = await render(<CommunityScreen />);
+  await fireEvent.press(tab('오디션'));
+  await screen.findByText('광고 모델');
+
+  mockParams.section = 'board';
+  await view.rerender(<CommunityScreen />);
+
+  expect(tab('게시판')).toBeSelected();
+  expect(screen.getByRole('button', { name: '글쓰기' })).toBeOnTheScreen();
+  expect(sectionEvents()).toEqual([['community_section_select', { section: 'auditions' }]]);
+});
+
+test('모르는 section 은 무시하고 게시판으로 연다', async () => {
+  mockParams.section = 'challenge';
+  await render(<CommunityScreen />);
+
+  expect(tab('게시판')).toBeSelected();
+  expect(mockRouter.setParams).not.toHaveBeenCalled();
+});
+
+test('분류를 바꾸면 키보드를 닫는다 — 숨은 검색칸에 글자가 들어가지 않게', async () => {
+  const dismiss = jest.spyOn(Keyboard, 'dismiss');
+  await render(<CommunityScreen />);
+  await fireEvent.press(tab('오디션'));
+  await screen.findByText('광고 모델');
+  await fireEvent.press(tab('게시판'));
+
+  expect(dismiss).toHaveBeenCalledTimes(2);
+  dismiss.mockRestore();
 });
 
 test.each([

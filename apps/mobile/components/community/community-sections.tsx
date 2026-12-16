@@ -12,6 +12,11 @@ const SECTIONS: { key: CommunitySection; label: string }[] = [
   { key: 'admissions', label: 'community.tabAdmissions' },
 ];
 
+/** 주소의 `section` 값이 큰 분류 이름인가 — `/community?section=auditions` 처럼 분류를 골라 여는 길(홈·광고 app_path). */
+export function isCommunitySection(value: unknown): value is CommunitySection {
+  return SECTIONS.some((s) => s.key === value);
+}
+
 /**
  * 커뮤니티 탭 머리 아래 큰 분류(SOMA-1268, Figma 「안 A — 큰 분류 탭」) — 게시판 · 오디션 · 입시.
  * 글자 title1, 고른 분류는 `text`, 나머지는 `text-disabled`. 분류는 글자 폭만큼, 사이 20, 왼쪽 정렬. 밑줄은 없다.

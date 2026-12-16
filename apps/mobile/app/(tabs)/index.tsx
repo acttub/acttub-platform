@@ -554,14 +554,14 @@ export default function HomeScreen() {
   };
   const openBoardMore = () => {
     logEvent('home_board_open', { from: 'more' });
-    router.push('/community');
+    router.push({ pathname: '/community', params: { section: 'board' } });
   };
   const writeFirstPost = () => {
     logEvent('home_board_empty_write');
     router.push('/community-new');
   };
 
-  // 마감 임박 두 구역(pen P1.1·P1.3) — 입시 일정(입시생만)과 오디션 공고. 가까운 순 둘, 없으면 구역을 그리지 않는다.
+  // 연기 입시 마감 임박(pen P1.1·P1.3, 한국어 입시생만). 가까운 순 둘, 없으면 구역을 그리지 않는다. 오디션 공고는 커뮤니티 탭 「오디션」에 있다.
   const todayKst = kstDate();
   const deadlineBlocks: DeadlineBlock[] = [];
   if (wantsAdmissions && admissions) {
@@ -715,7 +715,7 @@ export default function HomeScreen() {
           {/* 게시판(칸마다 최신 글 한 줄)·인기 글 — 게시판 첫 쪽 한 번으로 둘 다 그린다(components/home-board). */}
           <HomeBoard board={board} onOpen={openBoardPost} onMore={openBoardMore} onWrite={writeFirstPost} onRetry={() => void loadBoard()} />
 
-          {/* 연기 입시(입시생만)·오디션 마감 임박 — 가까운 마감 두 줄씩(pen P1.1). 없으면 구역째 그리지 않는다(P1.3). */}
+          {/* 연기 입시 마감 임박(입시생만) — 가까운 마감 두 줄(pen P1.1). 없으면 구역째 그리지 않는다(P1.3). */}
           {deadlineBlocks.map((block) => (
             <View key={block.key} style={styles.deadlineBlock}>
               <View style={styles.sectionHead}>
