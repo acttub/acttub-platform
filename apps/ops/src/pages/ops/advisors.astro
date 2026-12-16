@@ -13,6 +13,7 @@ import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME
 import { env } from '../../lib/env'
 import Admin from '../../layouts/Admin.astro'
 import { readSnapshot } from '../../lib/ops-data'
+import { closeReasonLabel } from '../../lib/v2'
 import { advisorsJson } from '../../lib/private-data'
 import {
   advisorNames,
@@ -249,7 +250,7 @@ function sessionHref(id: string) {
               <h3><a href={sessionHref(s.coach_session_id)}>{when(s.created_at)}</a></h3>
               <span class="badge badge-actor">{s.who} · {s.nth}/{s.total}번째</span>
               <span class="badge">{personaLabel(s.persona)}</span>
-              {s.status && <span class="badge">{s.status}{s.close_reason ? ` · ${s.close_reason}` : ''}</span>}
+              {s.status && <span class="badge">{s.status}{s.close_reason ? ` · ${closeReasonLabel(s.close_reason)}` : ''}</span>}
               <span class="badge">배우 답 {s.actorReplies} · 턴 {s.turns.length}</span>
             </header>
             <div class="session-grid">

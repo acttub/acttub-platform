@@ -7,6 +7,7 @@ import { loadActorNames } from '../../lib/actor-names'
 import { advisorActorNames, advisorNames, loadAdvisorSessions } from '../../lib/advisor-sessions'
 import { actorOptions, matchesSessionFilters, parseSessionFilters, type GroupContext } from '../../lib/session-filters'
 import { langfuseTraceUrl } from '../../lib/langfuse'
+import { closeReasonLabel } from '../../lib/v2'
 import Admin from '../../layouts/Admin.astro'
 
 export const prerender = false
@@ -145,7 +146,7 @@ function when(value: string) {
 }
 
 function coachLabel(row: SessionRow) {
-  return [row.coach_status, row.close_reason].filter(Boolean).join(' · ') || '—'
+  return [row.coach_status, closeReasonLabel(row.close_reason)].filter(Boolean).join(' · ') || '—'
 }
 ---
 {!loggedIn && (
@@ -256,7 +257,7 @@ function coachLabel(row: SessionRow) {
             <select name="reason">
               <option value="" selected={!reason}>전체</option>
               {closeReasons.map((value) => (
-                <option value={`close:${value}`} selected={reason === `close:${value}`}>{value}</option>
+                <option value={`close:${value}`} selected={reason === `close:${value}`}>{closeReasonLabel(value)}</option>
               ))}
               <option value="open" selected={reason === 'open'}>진행 중</option>
               <option value="none" selected={reason === 'none'}>대화 없음</option>

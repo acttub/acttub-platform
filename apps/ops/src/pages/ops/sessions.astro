@@ -26,6 +26,7 @@ import {
   type GroupContext,
 } from '../../lib/session-filters'
 import { readFile } from '../../lib/github-write'
+import { closeReasonLabel } from '../../lib/v2'
 
 export const prerender = false
 
@@ -418,7 +419,7 @@ function when(value: string) {
           )}
           {actorOf(s) && actorNames.get(actorOf(s)!) && <span class="badge">{actorNames.get(actorOf(s)!)}</span>}
           {actorOf(s) && teamActors.has(actorOf(s)!) && <span class="badge">팀</span>}
-          {s.status && <span class="badge">{s.status}{s.close_reason ? ` · ${s.close_reason}` : ''}</span>}
+          {s.status && <span class="badge">{s.status}{s.close_reason ? ` · ${closeReasonLabel(s.close_reason)}` : ''}</span>}
           <span class="badge">턴 {s.turns.length}</span>
           {!wanted && (
             <a class="session-link" href={`/ops/sessions?session=${s.coach_session_id}`}>상세</a>
