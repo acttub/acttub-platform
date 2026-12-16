@@ -54,5 +54,5 @@ export const filterByStatus = (ads: AppAd[], status: StatusFilter): AppAd[] => a
 export const sortAds = (ads: AppAd[]): AppAd[] =>
   [...ads].sort((a, b) => b.priority - a.priority || b.created_at.localeCompare(a.created_at))
 
-/** 우리 앱 광고에서 자주 쓰는 앱 안 경로. */
-export const APP_PATHS = ['/pro', '/challenges', '/reading', '/auditions', '/admissions'] as const
+/** 우리 앱 광고에서 자주 쓰는 앱 안 경로. 오디션 공고는 커뮤니티 탭 「오디션」 분류다(SOMA-1268부터 `/auditions` 화면 없음). */
+export const APP_PATHS = ['/pro', '/challenges', '/reading', '/community?section=auditions', '/admissions'] as const
