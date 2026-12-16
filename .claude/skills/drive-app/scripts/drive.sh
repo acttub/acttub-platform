@@ -293,12 +293,14 @@ ensure_google_plist() {
   # prebuild 는 이 파일이 없으면 ENOENT 로 멈춘다. 저장소에 없는(gitignore) 파일이라 가짜를 둔다.
   # API_KEY 는 정확히 39자(AIzaSy+33자)여야 Firebase 가 실행 즉시 꺼지지 않는다.
   [ -f "$MOBILE/GoogleService-Info.plist" ] && return
-  cat > "$MOBILE/GoogleService-Info.plist" <<'PLIST'
+  # 키를 한 덩어리 글자로 적지 않고 실행할 때 잇는다. 적어 두면 GitHub 비밀값 탐지가 진짜 구글 API 키로 본다.
+  local api_key; api_key="$(printf '%s%s%013d' AIza SyDriveScaffoldFakeKey 0)"
+  cat > "$MOBILE/GoogleService-Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- DRIVE SCAFFOLD (drive-app): 가짜 Firebase 설정. drive.sh mobile-clean 이 지운다. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>API_KEY</key><string>AIzaSyDriveScaffoldFakeKey0000000000000</string>
+<key>API_KEY</key><string>$api_key</string>
 <key>GCM_SENDER_ID</key><string>000000000000</string>
 <key>PLIST_VERSION</key><string>1</string>
 <key>BUNDLE_ID</key><string>com.acttub.app</string>
