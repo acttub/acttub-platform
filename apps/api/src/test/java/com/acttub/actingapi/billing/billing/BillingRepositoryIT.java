@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.acttub.actingapi.account.profile.app.ProfileService;
 import com.acttub.actingapi.billing.billing.app.BillingRepository;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Checkout;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.FirstPaymentOpening;
@@ -66,6 +67,9 @@ class BillingRepositoryIT {
 
     @Autowired
     PlatformTransactionManager transactionManager;
+
+    @Autowired
+    ProfileService profiles;
 
     private final Instant now = Instant.parse("2026-11-25T03:00:00Z");
 
@@ -290,6 +294,69 @@ class BillingRepositoryIT {
         assertThat(jdbc.queryForList("SELECT order_id FROM billing_payments ORDER BY order_id", String.class))
                 .containsExactly("first-race-1", "first-undo-2");
         assertThat(planAndAmount(undoneId)).isEqualTo("yearly 32500");
+    }
+
+    @Test
+    @DisplayName("같은 사람의 첫 결제 열기가 구독 줄을 잡은 뒤 결제를 넣기 전에 다른 창의 카드 저장이 끼어도 교착 없이 둘 다 끝난다")
+    void firstPaymentAndSaveCardOfTheSamePersonDoNotDeadlock() throws Exception {
+        UUID user = member();
+        UUID id = subscription(user, "expired", "toss", null);
+
+        assertThat(firstPaymentOverlappedBy(id, user, () -> billing.saveCard(user, "ck-" + id, "k2:new", "국민", "2", now)))
+                .isEqualTo(id);
+
+        assertThat(jdbc.queryForObject("SELECT order_id || ' ' || status FROM billing_payments", String.class))
+                .isEqualTo("first-lock unknown");
+        assertThat(jdbc.queryForObject("SELECT billing_key FROM billing_subscriptions WHERE id=?", String.class, id))
+                .isEqualTo("k2:new");
+    }
+
+    @Test
+    @DisplayName("같은 사람의 첫 결제 열기가 구독 줄을 잡은 뒤 결제를 넣기 전에 탈퇴가 끼어도 교착 없이 둘 다 끝나고, 탈퇴가 뒤에 구독을 끝낸다")
+    void firstPaymentAndWithdrawalOfTheSamePersonDoNotDeadlock() throws Exception {
+        UUID user = member();
+        UUID id = subscription(user, "expired", "toss", null);
+
+        firstPaymentOverlappedBy(id, user, () -> profiles.withdraw(user));
+
+        assertThat(jdbc.queryForObject("SELECT order_id || ' ' || status FROM billing_payments", String.class))
+                .isEqualTo("first-lock unknown");
+        assertThat(jdbc.queryForObject("SELECT status || ' ' || coalesce(billing_key, '-') FROM billing_subscriptions WHERE id=?",
+                String.class, id)).isEqualTo("expired -");
+    }
+
+    /**
+     * 첫 결제 열기를 결제를 넣기 직전(구독 줄을 잡은 뒤)에 세우고, 같은 사람의 다른 요청이 잠금을 기다리기 시작하면 이어 간다. 둘 다
+     * 20초 안에 끝나야 하고, 첫 결제는 열린다. 다른 요청의 결과를 돌려준다.
+     */
+    private <T> T firstPaymentOverlappedBy(UUID id, UUID user, Supplier<T> other) throws Exception {
+        CountDownLatch paused = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<FirstPaymentOpening> opening = pool.submit(() -> {
+                SqlRecorder.BEFORE.set(sql -> {
+                    if (label(sql).equals("insert billing_payments on conflict")) {
+                        paused.countDown();
+                        await(resume);
+                    }
+                });
+                try {
+                    return billing.openFirstPayment(first(id, user, "first-lock"), BillingRules.Plan.MONTHLY, now);
+                } finally {
+                    SqlRecorder.BEFORE.remove();
+                }
+            });
+            await(paused);
+            Future<T> overlapping = pool.submit(other::get);
+            awaitStatementWaitingOn("");
+            resume.countDown();
+            assertThat(opening.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.OPENED);
+            return overlapping.get(20, TimeUnit.SECONDS);
+        } finally {
+            resume.countDown();
+            pool.shutdownNow();
+        }
     }
 
     // ---- 구독 상태 ----
@@ -816,7 +883,7 @@ class BillingRepositoryIT {
         }
     }
 
-    /** 그 표를 쓰는 문장이 잠금을 기다리면 그 문장을 소문자로 낸다. */
+    /** 그 표(빈 문자열이면 아무 표)를 쓰는 문장이 잠금을 기다리면 그 문장을 소문자로 낸다. */
     private String awaitStatementWaitingOn(String table) throws Exception {
         Instant deadline = Instant.now().plusSeconds(10);
         while (Instant.now().isBefore(deadline)) {
