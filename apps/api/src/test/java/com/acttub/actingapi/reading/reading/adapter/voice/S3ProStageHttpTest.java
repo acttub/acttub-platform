@@ -122,6 +122,13 @@ class S3ProStageHttpTest {
     }
 
     @Test
+    void anXRateLimitResetInEpochSecondsIsReadAsSeconds() {
+        Instant reset = Instant.parse("2026-12-17T00:00:00Z");
+        reply = exchange -> send(exchange, 429, Map.of("X-RateLimit-Reset", String.valueOf(reset.getEpochSecond())), new byte[0]);
+        assertFailure(429, reset);
+    }
+
+    @Test
     void aRateLimitWithOnlyRetryAfterResetsThatManySecondsFromNow() {
         reply = exchange -> send(exchange, 429, Map.of("Retry-After", "30"), new byte[0]);
         assertFailure(429, NOW.plusSeconds(30));

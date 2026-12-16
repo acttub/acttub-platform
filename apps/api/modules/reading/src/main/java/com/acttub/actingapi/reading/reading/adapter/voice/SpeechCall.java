@@ -69,7 +69,8 @@ public final class SpeechCall {
 
     private Instant resetAt(HttpHeaders headers) {
         Optional<Long> reset = number(headers, "X-RateLimit-Reset");
-        if (reset.isPresent()) return Instant.ofEpochMilli(reset.get());
+        // OpenRouter 는 밀리초 시각이다. 초 시각을 주는 곳의 값을 밀리초로 읽으면 1970년이 되어 단계를 닫지 못한다.
+        if (reset.isPresent()) return reset.get() < 100_000_000_000L ? Instant.ofEpochSecond(reset.get()) : Instant.ofEpochMilli(reset.get());
         return number(headers, "Retry-After").map(seconds -> clock.instant().plusSeconds(seconds)).orElse(null);
     }
 

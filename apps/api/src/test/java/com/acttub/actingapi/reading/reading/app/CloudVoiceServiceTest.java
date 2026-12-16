@@ -802,7 +802,8 @@ class CloudVoiceServiceTest {
                 VoiceEngine.Purpose.NOW);
 
         withEngine(s3, aheadSequence(List.of(), 2), Runnable::run).synthesize(USER, "셋", "F1", UUID.randomUUID());
-        assertThat(s3.calls.getLast()).isEqualTo(new ScriptedEngine.Call("셋", VoiceEngine.Purpose.AHEAD, NOW.plusSeconds(25)));
+        // 미리 만들 줄의 시도는 12초 안에 끝난다 — 같은 줄을 기다리던 지금 들을 줄이 유료 단계를 부를 시간이 남는다.
+        assertThat(s3.calls.getLast()).isEqualTo(new ScriptedEngine.Call("셋", VoiceEngine.Purpose.AHEAD, NOW.plusSeconds(12)));
     }
 
     @Test

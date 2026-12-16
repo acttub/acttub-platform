@@ -33,6 +33,11 @@ public final class CloudVoiceService {
     /** 요청 하나는 받은 때부터 이 시간 안에 끝낸다(SOMA-1266). 앱 요청 제한(30초)보다 짧다. 엔진은 이 마감을 넘길 호출을 하지 않는다. */
     static final Duration REQUEST_DEADLINE = Duration.ofSeconds(25);
     /**
+     * 미리 만들 줄을 만드는 한 번의 시도는 이 시간 안에 끝낸다(SOMA-1266). 같은 줄을 기다리던 지금 들을 줄이 마감 안에 유료 단계(200자
+     * 조각 11초)를 부를 시간을 남긴다.
+     */
+    static final Duration AHEAD_ATTEMPT = Duration.ofSeconds(12);
+    /**
      * 지금 들을 줄: 회차의 지금 줄에서 상대 대사 이만큼 앞까지와 위치를 모르는 줄(SOMA-1266). 유료 단계까지 쓴다. 그보다 앞선 줄은
      * 미리 만들 줄이라 무료 단계만 쓴다.
      */
@@ -166,7 +171,8 @@ public final class CloudVoiceService {
         try {
             boolean recorded;
             try {
-                Voiced voiced = engine.synthesize(text, voice, purpose, deadline);
+                Instant until = purpose == Purpose.AHEAD ? earlier(deadline, clock.instant().plus(AHEAD_ATTEMPT)) : deadline;
+                Voiced voiced = engine.synthesize(text, voice, purpose, until);
                 storage.upload(entry.objectKey(), voiced.wav());
                 LocalDate today = LocalDate.now(clock.withZone(SEOUL));
                 // Pro는 월 한도 안에서만 기록한다 — 동시에 들어온 요청이 한도를 넘기지 않게 DB가 가른다(SOMA-949).
@@ -401,6 +407,10 @@ public final class CloudVoiceService {
         } catch (RuntimeException error) {
             throw unavailable(error);
         }
+    }
+
+    private static Instant earlier(Instant a, Instant b) {
+        return a.isBefore(b) ? a : b;
     }
 
     private static ApiException invalid() {
