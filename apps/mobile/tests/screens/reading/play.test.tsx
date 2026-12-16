@@ -2893,3 +2893,98 @@ test('전체 듣기(1.1.1): 내 배역이 없는 회차는 마이크 없이 첫 
   expect(screen.queryByText('마이크 권한이 필요해요')).not.toBeOnTheScreen();
   expect(mockMic.start).not.toHaveBeenCalled();
 });
+
+// ── 긴 대사는 지금 읽는 문장만 크게(SOMA-1298, pen soma-121/1045 B안) ───────────────────────────
+const LONG_LINE = '너 그거 알아? 나 그날 너 기다리느라 세 시간이나 거기 서 있었어. 비가 오는데 우산도 없이.';
+const LONG_SCRIPT = scriptDetail([
+  ['dialogue', '민재', LONG_LINE],
+  ['dialogue', '서연', '응.'],
+]);
+
+/** 대사 영역(스크롤 칸)·카드 머리·잰 대사 높이를 알린다. 잰 칸은 화면 읽기에서 숨겨 둔 복사본이다. */
+async function layoutOf(testID: string, height: number) {
+  await fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: 320, height } },
+  });
+}
+
+async function startLongLine(stt: boolean) {
+  if (stt) jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
+  mockMic.stop.mockResolvedValue(null);
+  await startPlay({ start_line_id: 'l1', end_line_id: 'l2', current_line_id: 'l1' }, LONG_SCRIPT);
+  expect(await screen.findByText(ME)).toBeOnTheScreen();
+}
+
+test('SOMA-1298: 카드가 대사 영역의 60%를 넘으면 지금 문장만 크게, 뒤 문장은 작게 보이고 카드 높이는 영역의 60%로 묶인다', async () => {
+  await startLongLine(true);
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+
+  expect(screen.queryByText(LONG_LINE)).not.toBeOnTheScreen();
+  expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20, lineHeight: 28, fontWeight: '700' });
+  expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 14 });
+  expect(screen.getByTestId('reading-line-card')).toHaveStyle({ height: 300 });
+  expect(screen.getByText('읽는 문장을 따라 카드 안이 내려가요')).toBeOnTheScreen();
+});
+
+test('SOMA-1298: 받아쓴 말이 지금 문장을 다 읽으면 다음 문장으로 저절로 옮기고, 앞 문장은 작게 남는다', async () => {
+  await startLongLine(true);
+  await waitFor(() => expect(recognizer).not.toBeNull());
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+
+  await act(async () => recognizer!.onInterim!('너 그거 알아'));
+  await waitFor(() => expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 20, fontWeight: '700' }));
+  expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 14 });
+  expect(screen.getByTestId('reading-line-card')).toHaveStyle({ height: 300 });
+});
+
+test('SOMA-1298: 카드가 60%를 넘지 않으면 대사를 통째로 그대로 보인다', async () => {
+  await startLongLine(true);
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 200);
+
+  expect(screen.getByText(LONG_LINE)).toHaveStyle({ fontSize: 20 });
+  expect(screen.queryByText('읽는 문장을 따라 카드 안이 내려가요')).not.toBeOnTheScreen();
+});
+
+test('SOMA-1298: 받아쓰기가 없어 읽는 위치를 모르면 첫 문장에 두고, 카드를 누르면 다음 문장으로 간다', async () => {
+  await startLongLine(false);
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+
+  expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20 });
+  expect(screen.getByText('카드를 누르면 다음 문장을 봐요')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('reading-long-window'));
+  expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 20, fontWeight: '700' });
+});
+
+test('SOMA-1298: 독백도 지금 문장은 크게(20/28 굵게), 나머지는 작게(14) 보인다', async () => {
+  await startMonologue();
+
+  expect(screen.getByText('그래서 더 말하기 싫었어.')).toHaveStyle({ fontSize: 20, lineHeight: 28, fontWeight: '700' });
+  expect(screen.getByText('네가 그걸 아니까.')).toHaveStyle({ fontSize: 14 });
+});
+
+test('SOMA-1298: 독백 말풍선이 대사 영역의 60%를 넘으면 카드 높이를 묶고, 읽는 문장을 따라 카드 안이 옮겨 간다', async () => {
+  await startMonologue();
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-mono-measure', 400);
+
+  expect(screen.getByTestId('reading-mono-card')).toHaveStyle({ height: 300 });
+  expect(screen.getByText('읽는 문장을 따라 카드 안이 내려가요')).toBeOnTheScreen();
+  expect(screen.getByText('그래서 더 말하기 싫었어.')).toHaveStyle({ fontSize: 20, fontWeight: '700' });
+
+  await act(async () => (recognizer as MonoListener).onInterim!('그래서 더 말하기 싫었어 네가 그걸 아니까'));
+  await waitFor(() => expect(screen.getByText('3 / 4문장 · 01:05')).toBeOnTheScreen(), { timeout: 2000 });
+  // 창은 지금 문장 바로 앞 한 문장부터 — 첫 문장은 창 밖이다.
+  expect(screen.queryByText('그래서 더 말하기 싫었어.')).not.toBeOnTheScreen();
+  expect(screen.getByText('네가 그걸 아니까.')).toHaveStyle({ fontSize: 14 });
+  expect(screen.getByText('나도 내가 얼마나 준비했는지 알아.')).toHaveStyle({ fontSize: 20, fontWeight: '700' });
+  expect(screen.getByTestId('reading-mono-card')).toHaveStyle({ height: 300 });
+});

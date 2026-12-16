@@ -1931,6 +1931,8 @@ const en: DeepStringShape<typeof ko> = {
     jumpToast: 'Reading again from “{{text}}”',
     listening: 'Listening',
     showOriginal: 'Show the text',
+    longLineFollow: 'The card follows the sentence you are reading',
+    longLineTap: 'Tap the card for the next sentence',
     pausedBodyListen: 'Tap Continue to redo this line from the start.',
     pausedBody: 'Tap Continue to redo this line from the start. The microphone turns on then.',
     interruptedChip: 'Stopped',
