@@ -62,12 +62,6 @@ test('첫 사용자 판단은 isFirstUser 를 그대로 쓴다', () => {
   assert.match(read('lib/practice/first-time.ts'), /isFirstUser\(/);
 });
 
-test('첫 사용자도 탭바를 숨기지 않는다(SOMA-1120부터)', () => {
-  const layout = read('app/(tabs)/_layout.tsx');
-  assert.doesNotMatch(layout, /TAB_BAR_HIDDEN|tabBarHidden/);
-  assert.match(layout, /tabBarStyle,\n/);
-});
-
 test('첫 사용자는 코칭·대본 첫 화면에서도 설정으로 갈 수 있다 — 로그아웃·탈퇴가 막히면 안 된다', () => {
   // 연습 탭은 한 페이지(components/practice/reading-pane)라 머리의 설정 길도 한 곳이다 — 코칭 구역은 머리를 갖지 않는다.
   const reading = read('components/practice/reading-pane.tsx');

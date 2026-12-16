@@ -138,9 +138,13 @@ test('iOS 는 활성·비활성 모두 윤곽 아이콘이고 탭 이름 글자�
   expect(screen.getByRole('tab', { name: '홈', selected: false })).toBeOnTheScreen();
 });
 
-test('첫 사용자여도 탭바를 숨기지 않는다', async () => {
+test('첫 홈·첫 연습 중(첫 사용자)에는 하단바를 숨기고, 첫 연습을 마치거나 둘러보기를 고르면 다시 보인다(SOMA-1292)', async () => {
   await render(<TabLayout />);
+  // 아직 모르면 숨기지 않는다 — 기존 사용자의 하단바가 깜빡이지 않게.
+  expect(screen.getByText('탭바 보임')).toBeOnTheScreen();
   await act(async () => setFirstTimeState('first'));
+  expect(screen.getByText('탭바 숨김')).toBeOnTheScreen();
+  await act(async () => setFirstTimeState('practiced'));
   expect(screen.getByText('탭바 보임')).toBeOnTheScreen();
   await act(async () => setFirstTimeState('unknown'));
 });

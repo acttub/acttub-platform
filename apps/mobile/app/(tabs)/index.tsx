@@ -1,14 +1,15 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type Ref } from 'react';
-import { BackHandler, type LayoutChangeEvent, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, ToastAndroid, View, type ViewInstance } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { BackHandler, type ImageRequireSource, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AdSlot } from '@/components/ad-slot';
 import { AD_SIZES, AD_SLOTS } from '@/lib/ads';
 import { BandGradient } from '@/components/ui/band-gradient';
-import { PrimaryButton } from '@/components/ui/buttons';
+import { TextButton } from '@/components/ui/buttons';
+import { NavIconButton } from '@/components/ui/nav-header';
 import { SettingsCard } from '@/components/ui/settings-card';
 import { useTabBarSpace } from '@/components/ui/tab-bar';
 import { MASCOT } from '@/components/ui/mascot';
@@ -21,7 +22,6 @@ import { boardFailure, type CommunityPost } from '@/lib/community';
 import { seedCommunityPost } from '@/lib/community-post-seed';
 import { HOME_BOARD_PAGE } from '@/lib/home-board';
 import { buildRecentActivity, withPracticeCounts } from '@/lib/practice-activity';
-import { practiceHref, type PracticeMode } from '@/lib/practice-mode';
 import { practiceDayTotal, practiceStreak } from '@/lib/practice/groups';
 import type { PracticeGroup } from '@/lib/practice/types';
 import { rememberPracticeDays, serverPracticeDayRecords, sessionPracticeDays, subscribeSessionPracticeDays } from '@/lib/practice-days';
@@ -30,12 +30,13 @@ import { skipsHomeGuide } from '@/lib/returning-account';
 import { hasSeenSpotlight, hasSeenTutorial, markSpotlightSeen, markTutorialSeen } from '@/lib/guide-state';
 import { kstDate } from '@/lib/auditions';
 import { upcomingNotices, type AdmissionsResponse } from '@/lib/admissions';
-import { isKorean, translate as t, translateList } from '@/lib/i18n';
+import { isKorean, translate as t } from '@/lib/i18n';
 import { firstTimeStateFrom, setFirstTimeState, shouldRememberGraduation, subscribeFirstTimeState } from '@/lib/practice/first-time';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
-import { currentFirstUseOwner, graduatedInMemory, hasGraduatedFirstUse, markFirstUseGraduated } from '@/lib/practice/first-use-graduation';
+import { currentFirstUseOwner, firstUseDone, graduatedInMemory, hasGraduatedFirstUse, markFirstUseGraduated, type FirstUseDone } from '@/lib/practice/first-use-graduation';
+import { firstDoneStep } from '@/lib/guide-spotlight';
 import type { ScriptCard } from '@/lib/reading/types';
-import { SpotlightGuide, type SpotlightStep } from '@/components/spotlight-guide';
+import { SpotlightGuide } from '@/components/spotlight-guide';
 import { StreakCelebrationScreen } from '@/components/streak-celebration-screen';
 import { AnnouncementPoster } from '@/components/announcement-poster';
 import { HomeBoard, HomeBoardSkeleton, type HomeBoardFrom, type HomeBoardState } from '@/components/home-board';
@@ -52,9 +53,7 @@ import { markHomeReady } from '@/lib/launch-splash';
 import { INSTAGRAM_HANDLE, INSTAGRAM_PROFILE_URL, SUPPORT_EMAIL } from '@/lib/contact-channels';
 import { readHomeSnapshot, writeHomeSnapshot } from '@/lib/home-snapshot';
 import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
-import { useSpotlightTarget } from '@/hooks/use-spotlight-target';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
-import { TARGET } from '@/lib/spotlight-targets';
 import {
   readLastSeenStreak,
   celebrationDots,
@@ -64,22 +63,19 @@ import {
   writeLastSeenStreak,
 } from '@/lib/streak-celebration';
 
-/** 첫 사용자 홈에서 고른 길 → 「계속하기」가 여는 연습 탭의 쪽. 챌린지는 첫 연습을 끝낸 뒤에 보인다(SOMA-827) — 코칭·리딩 둘만. */
-type FirstPick = PracticeMode;
+/**
+ * 첫 홈의 세 행동(SOMA-1292) — 연습 탭 맨 위 단계 칸(components/practice/practice-steps)과 같은 이름·그림·순서·한 줄 설명.
+ * 누르면 「다음」 없이 바로 그 기능을 연다(연습 탭에서 같은 기능을 다시 고르게 하지 않는다).
+ */
+type FirstStep = 'read' | 'shoot' | 'coach';
+const FIRST_STEPS: { key: FirstStep; title: string; sub: string; art: ImageRequireSource }[] = [
+  { key: 'read', title: 'practiceTab.stepRead', sub: 'practiceTab.stepReadSub', art: MASCOT.reading },
+  { key: 'shoot', title: 'practiceTab.stepShoot', sub: 'practiceTab.stepShootSub', art: MASCOT.slate },
+  { key: 'coach', title: 'practiceTab.stepCoach', sub: 'practiceTab.stepCoachSub', art: MASCOT.coach },
+];
 
 /** 안드로이드 뒤로가기를 이 시간 안에 한 번 더 누르면 앱을 닫는다. */
 const EXIT_BACK_WINDOW_MS = 2000;
-
-/**
- * 첫 연습을 끝낸 뒤 홈에서 한 번 비추는 자리(pen 「첫 연습 끝 홈 · 안내」, SOMA-748) — 연습 탭(다음 연습을 이어 하고 리딩·코칭을 고르는 곳)·
- * 챌린지·프로필 탭 세 단계. 홈에서 오늘 할 것 카드를 뺀 뒤(게시판 홈) 첫 단계와 리딩 안내가 둘 다 연습 탭을 비춰 한 단계로 합쳤다.
- * 첫 사용자 홈(뭐부터 해 볼까요?)에서는 띄우지 않는다.
- */
-const HOME_STEPS: SpotlightStep[] = [
-  { target: TARGET.tabReading, text: 'guide.spotFirstDone', round: true, mascot: 'home' },
-  { target: TARGET.tabChallenge, text: 'guide.spotChallengeTab', round: true, mascot: 'coach' },
-  { target: TARGET.tabProfile, text: 'guide.spotProfileTab', round: true, mascot: 'home' },
-];
 
 /** 홈이 리딩 회차를 읽을 대본 — 최근 14일 안에 연습한 것만(연속일·주간 원에 쓰는 만큼). */
 const READING_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
@@ -168,11 +164,11 @@ export default function HomeScreen() {
   const [guideShownThisVisit, setGuideShownThisVisit] = useState(false);
   const [introChecked, setIntroChecked] = useState(false);
   const [onboardingJustFinished, setOnboardingJustFinished] = useState(false);
-  const startTarget = useSpotlightTarget(TARGET.homeStart);
-  // 첫 사용자 홈에서 고른 카드 — 고르기 전엔 아래 버튼이 「하나를 골라 주세요」로 막혀 있다.
-  // 미리 고르지 않는다(SOMA-1218). 기본값 코칭으로 영상 없이 넘어갔다가 업로드에서 막히는 사람이 많았다(12/4 PostHog 7일 24명).
-  const [firstPick, setFirstPick] = useState<FirstPick | null>(null);
+  // 첫 사용 때 마친 기능(SOMA-1292) — 첫 완료 안내 문구를 고른다. 둘러보기만 했거나 모르면 null.
+  const [doneKind, setDoneKind] = useState<FirstUseDone | null>(null);
   const tabBarSpace = useTabBarSpace();
+  // 첫 홈은 하단바가 숨어 있어(SOMA-1292) 탭바 자리 대신 기기 아래 안전 영역만 비운다.
+  const insets = useSafeAreaInsets();
   const firstName = profile.me?.profile?.name?.trim() ?? '';
   // 졸업 표시(SOMA-827)는 계정별이라 내 계정을 알고 나서 읽는다. 앱을 막 켰을 때 계정보다 먼저 읽으면 「아니」로 굳었다.
   const meId = profile.me?.id ?? null;
@@ -196,6 +192,9 @@ export default function HomeScreen() {
     let live = true;
     void hasGraduatedFirstUse(meId).then((done) => {
       if (live) setGraduated(done);
+    });
+    void firstUseDone(meId).then((kind) => {
+      if (live) setDoneKind(kind);
     });
     return () => {
       live = false;
@@ -548,6 +547,22 @@ export default function HomeScreen() {
     }, []),
   );
 
+  // 첫 홈의 세 행동 — 연습 탭 단계 칸과 같은 곳으로 바로 간다(SOMA-1292). 대사 익히기는 새 대본 들이기(SOMA-1269 전 진입),
+  // 촬영은 대본 고르기(맨 위 「대본 없이 찍기」), 코칭은 첫 코칭(영상 올리기·바로 찍기)이다.
+  const startFirstStep = (step: FirstStep) => {
+    logEvent('home_first_step_tap', { step });
+    if (step === 'read') router.push('/reading/new');
+    else if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
+    else router.push({ pathname: '/upload', params: { first: '1' } });
+  };
+  // 「먼저 둘러볼게요」 — 첫 연습 완료로 세지 않고(마친 기능을 남기지 않는다) 일반 홈과 하단바를 보인다. 다시 켜도 첫 홈으로
+  // 돌아가지 않게 졸업 표시만 남긴다. 마친 기능이 없으니 첫 완료 안내도 뜨지 않는다.
+  const browseFirst = () => {
+    logEvent('home_first_browse');
+    if (meId) setGraduated(true);
+    void markFirstUseGraduated(meId);
+  };
+
   // 게시판 글 열기 — 커뮤니티 목록과 같이 받은 글을 먼저 넘겨 상세가 바로 그려지게 한다.
   const openBoardPost = (post: CommunityPost, from: Exclude<HomeBoardFrom, 'more'>) => {
     logEvent('home_board_open', { from });
@@ -582,7 +597,7 @@ export default function HomeScreen() {
   // 지금 플랜(SOMA-981). 다시 받는 동안은 지난 값을 그대로 두고, 처음 받기 전·실패면 그리지 않는다.
   const billing = useBillingMe();
   const plan = homePlan(billing.me);
-  const planBadge = (style: typeof styles.heroPlan) =>
+  const planBadge = (style?: typeof styles.heroPlan) =>
     plan && billing.me ? <HomePlanBadge plan={plan} style={style} onPress={() => billing.me && router.push(settingsTarget(billing.me))} /> : null;
 
   const bell = (
@@ -625,8 +640,18 @@ export default function HomeScreen() {
   );
 
   // 불꽃 축하가 먼저, 「첫 연습 끝!」 안내는 그다음 — 축하를 따져 보기 전·축하 중에는 안내를 띄우지 않는다(11/2 QA).
+  // 촬영만 마친 사람은 「연습 1회」 날이 없어도 마친 기능(doneKind)이 있으면 띄운다(SOMA-1292). 둘러보기만 했으면 둘 다 없다.
   const guideVisible =
-    guideOpen && overlaysReady && loaded && !firstUser && practiced && !skipsHomeGuide(practices.length) && streakCheckedFor === streak && celebrateStreak === null;
+    guideOpen &&
+    overlaysReady &&
+    loaded &&
+    !firstUser &&
+    (practiced || doneKind !== null) &&
+    !skipsHomeGuide(practices.length) &&
+    streakCheckedFor === streak &&
+    celebrateStreak === null;
+  // 안내는 연습 탭 한 단계뿐이다 — 챌린지·프로필은 홈에서 소개하지 않는다(SOMA-1292).
+  const guideSteps = useMemo(() => [firstDoneStep(doneKind)], [doneKind]);
   return (
     <SafeAreaView style={[styles.safe, (loaded ? !firstUser : skeletonHints.home === 'returning') && styles.safeHero]} edges={['top']}>
       {celebrateStreak !== null && overlaysReady && !guideVisible && (
@@ -645,12 +670,15 @@ export default function HomeScreen() {
           footerSpace={tabBarSpace}
         />
       ) : showFirstHome ? (
-        // 첫 사용자 홈(pen P1.12 「뭐부터 해 볼까요?」) — 액티 말풍선 아래에서 하나를 고르면(회색 → 옅은 파랑) 아래 「다음」으로 그 탭에 들어간다.
-        // 첫 줄(코칭)이 첫 가이드가 비추는 자리다.
+        // 첫 홈(SOMA-1292) — 하단바 없이 액티 인사 · 「뭐부터 해 볼까요?」 아래 연습 탭과 같은 세 행동을 두고, 누르면 바로 그 기능을 연다.
+        // 하단바가 숨어 있어 설정(로그아웃·탈퇴) 길을 오른쪽 위에 둔다. 맨 아래 「먼저 둘러볼게요」는 일반 홈과 하단바로 간다.
         <View style={styles.flex}>
           <ScrollView contentContainerStyle={styles.firstContainer} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refreshRecords()} tintColor={palette.blue} />}>
-            {/* 처음 온 사람에게 FREE·「Pro 알아보기」는 이르다(11/2 QA) — Pro 를 받은 사람만 PRO 를 보인다. */}
-            {plan === 'pro' && planBadge(styles.firstPlan)}
+            <View style={styles.firstTop}>
+              {/* 처음 온 사람에게 FREE·「Pro 알아보기」는 이르다(11/2 QA) — Pro 를 받은 사람만 PRO 를 보인다. */}
+              {plan === 'pro' && planBadge()}
+              <NavIconButton icon="settings" size={24} label={t('settings.title')} phLabel="home_first_settings" onPress={() => router.push('/settings')} />
+            </View>
             <MascotBubble
               source={MASCOT.coach}
               title={firstName ? t('home.firstHello', { name: firstName }) : t('home.firstHelloNoName')}
@@ -658,40 +686,29 @@ export default function HomeScreen() {
             />
             <View style={styles.firstQuestion}>
               <Text style={styles.firstQuestionTitle} accessibilityRole="header">{t('home.firstQuestion')}</Text>
-              <Text style={styles.firstQuestionSub}>{t('home.firstPickSub')}</Text>
             </View>
             <View style={styles.firstChoices}>
-              <FirstChoice
-                targetRef={startTarget.ref}
-                onLayout={startTarget.onLayout}
-                icon="video"
-                title={t('home.firstCoaching')}
-                sub={t('home.firstCoachingSub')}
-                steps={translateList('home.firstCoachingSteps')}
-                selected={firstPick === 'coaching'}
-                phLabel="home_first_coaching"
-                onPress={() => setFirstPick('coaching')}
-              />
-              <FirstChoice
-                icon="book-open"
-                title={t('home.firstReading')}
-                sub={t('home.firstReadingSub')}
-                steps={translateList('home.firstReadingSteps')}
-                selected={firstPick === 'reading'}
-                phLabel="home_first_reading"
-                onPress={() => setFirstPick('reading')}
-              />
+              {FIRST_STEPS.map((step) => (
+                <Pressable
+                  key={step.key}
+                  onPress={() => startFirstStep(step.key)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(step.title)}
+                  accessibilityHint={t(step.sub)}
+                  ph-label={`home_first_${step.key}`}
+                  style={({ pressed }) => [styles.firstStep, pressed && styles.pressed]}>
+                  <Image source={step.art} style={styles.firstStepArt} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
+                  <View style={styles.flex}>
+                    <Text style={styles.firstStepTitle} numberOfLines={1}>{t(step.title)}</Text>
+                    <Text style={styles.firstStepSub} numberOfLines={1}>{t(step.sub)}</Text>
+                  </View>
+                  <Feather name="chevron-right" size={20} color={palette.blue} />
+                </Pressable>
+              ))}
             </View>
           </ScrollView>
-          <View style={[styles.firstFooter, { paddingBottom: space[3] + tabBarSpace }]}>
-            <PrimaryButton
-              label={t('home.firstContinue')}
-              disabled={!firstPick}
-              phLabel="home_first_continue"
-              onPress={() => {
-                if (firstPick) router.push(practiceHref(firstPick));
-              }}
-            />
+          <View style={[styles.firstFooter, { paddingBottom: space[3] + insets.bottom }]}>
+            <TextButton label={t('home.firstBrowse')} phLabel="home_first_browse" onPress={browseFirst} />
           </View>
         </View>
       ) : (
@@ -773,7 +790,7 @@ export default function HomeScreen() {
       <SpotlightGuide
         visible={guideVisible}
         topic="home"
-        steps={HOME_STEPS}
+        steps={guideSteps}
         onDone={() => {
           setGuideOpen(false);
           setGuideShownThisVisit(true);
@@ -810,72 +827,6 @@ function monthDay(date: string): string {
 }
 
 /**
- * 첫 사용자 홈의 선택 카드(pen P1.12~P1.14) — 안 골랐을 땐 회색 카드(모서리 16)에 흰 아이콘 칸·제목 18/700·설명 14·오른쪽 빈 라디오.
- * 고르면 옅은 파랑 바탕·파란 테두리·파란 제목에 라디오가 파랗게 차고, 카드 안에 「이렇게 진행돼요」 세 단계가 펼쳐진다(`steps`가 있을 때).
- * 첫 항목을 미리 골라 두고(10/23), 아래 「다음」을 눌러야 넘어간다.
- */
-function FirstChoice({
-  icon,
-  title,
-  sub,
-  steps,
-  selected,
-  phLabel,
-  onPress,
-  targetRef,
-  onLayout,
-}: {
-  icon: ComponentProps<typeof Feather>['name'];
-  title: string;
-  sub: string;
-  steps?: string[];
-  selected: boolean;
-  phLabel: string;
-  onPress: () => void;
-  targetRef?: Ref<ViewInstance>;
-  onLayout?: (e: LayoutChangeEvent) => void;
-}) {
-  return (
-    <Pressable
-      ref={targetRef}
-      onLayout={onLayout}
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-      accessibilityLabel={title}
-      accessibilityHint={sub}
-      ph-label={phLabel}
-      style={({ pressed }) => [styles.choice, selected && styles.choiceOn, pressed && !selected && styles.pressed]}>
-      <View style={styles.choiceTop}>
-        <View style={styles.choiceIcon}>
-          <Feather name={icon} size={20} color={palette.blue} />
-        </View>
-        <View style={styles.flex}>
-          <Text style={[styles.choiceText, selected && styles.choiceTextOn]}>{title}</Text>
-          <Text style={styles.choiceSub}>{sub}</Text>
-        </View>
-        <View style={[styles.radio, selected && styles.radioOn]}>
-          {selected ? <Feather name="check" size={14} color={palette.onAccent} /> : null}
-        </View>
-      </View>
-      {selected && steps && steps.length > 0 ? (
-        <View style={styles.steps}>
-          <Text style={styles.stepsTitle}>{t('home.firstStepsLabel')}</Text>
-          {steps.map((text, i) => (
-            <View key={i} style={styles.stepRow}>
-              <View style={styles.stepNum}>
-                <Text style={styles.stepNumText}>{i + 1}</Text>
-              </View>
-              <Text style={styles.stepText}>{text}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-    </Pressable>
-  );
-}
-
-/**
  * 홈 뼈대(SOMA-828). 실제 홈과 같은 틀을 그리고 서버에서 받는 칸만 회색으로 둔다.
  * - first: 첫 사용자 홈 「뭐부터 해 볼까요?」 — 액티 말풍선·질문은 고정 글이라 그대로, 고르는 카드 둘과 아래 버튼만 회색.
  * - returning: 기존 사용자 홈 — 위 띠(인사·액티·이번 주 연습 칸 회색)는 실제와 같고, 게시판 줄만 회색.
@@ -896,18 +847,25 @@ function HomeSkeleton({
     return (
       <SkeletonGroup style={styles.flex}>
         <View style={[styles.flex, styles.firstContainer]}>
+          <View style={styles.firstTop} />
           <MascotBubble source={MASCOT.coach} title={t('home.firstHelloNoName')} guide={t('home.firstIntro')} />
           <View style={styles.firstQuestion}>
             <Text style={styles.firstQuestionTitle}>{t('home.firstQuestion')}</Text>
-            <Text style={styles.firstQuestionSub}>{t('home.firstPickSub')}</Text>
           </View>
           <View style={styles.firstChoices}>
-            <SkeletonChoice steps={3} />
-            <SkeletonChoice />
+            {FIRST_STEPS.map((step) => (
+              <View key={step.key} style={styles.firstStep}>
+                <SkeletonBlock width={40} height={40} radius={radius.full} />
+                <View style={styles.flex}>
+                  <SkeletonLine size={type.body1Bold} width="40%" />
+                  <SkeletonLine size={type.caption} width="62%" />
+                </View>
+              </View>
+            ))}
           </View>
         </View>
         <View style={[styles.firstFooter, { paddingBottom: space[3] + footerSpace }]}>
-          <SkeletonBlock height={48} radius={radius.lg} />
+          <SkeletonBlock height={40} radius={radius.lg} />
         </View>
       </SkeletonGroup>
     );
@@ -922,36 +880,6 @@ function HomeSkeleton({
         </View>
       </ScrollView>
     </SkeletonGroup>
-  );
-}
-
-/** 첫 사용자 홈 고르는 카드(FirstChoice) 자리 — 같은 틀(styles.choice)에 글만 회색. steps 가 있으면 펼친 카드다. */
-function SkeletonChoice({ steps = 0 }: { steps?: number }) {
-  return (
-    <View style={styles.choice}>
-      <View style={styles.choiceTop}>
-        <SkeletonBlock width={40} height={40} radius={radius.full} />
-        <View style={styles.flex}>
-          <SkeletonLine size={type.body1Bold} width="62%" />
-          <View style={{ marginTop: space[1] }}>
-            <SkeletonLine size={type.body2} width="92%" />
-            <SkeletonLine size={type.body2} width="48%" />
-          </View>
-        </View>
-        <SkeletonBlock width={22} height={22} radius={radius.full} />
-      </View>
-      {steps > 0 && (
-        <View style={styles.steps}>
-          <SkeletonLine size={type.captionBold} width="30%" />
-          {Array.from({ length: steps }, (_, i) => (
-            <View key={i} style={styles.stepRow}>
-              <SkeletonBlock width={20} height={20} radius={radius.full} />
-              <SkeletonLine size={type.body2} width={i === 1 ? '58%' : '68%'} style={styles.flex} />
-            </View>
-          ))}
-        </View>
-      )}
-    </View>
   );
 }
 
@@ -973,36 +901,17 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.85 },
 
-  // 첫 사용자 홈
-  firstContainer: { paddingTop: space[8], paddingHorizontal: space.gutter, paddingBottom: space[6] },
-  firstQuestion: { gap: space[1], paddingTop: space[8] },
+  // 첫 홈(SOMA-1292) — 세 행동 줄은 연습 탭 단계 칸(components/practice/practice-steps)과 같은 모양.
+  firstContainer: { paddingTop: space[2], paddingHorizontal: space.gutter, paddingBottom: space[6] },
+  firstTop: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space[2], marginRight: -space[2], marginBottom: space[2] },
+  firstQuestion: { paddingTop: space[8] },
   firstQuestionTitle: { ...type.title2, color: palette.text },
-  firstQuestionSub: { ...type.caption, color: palette.textMeta },
-  firstChoices: { gap: space[3], paddingTop: space[4] },
-  firstFooter: { paddingHorizontal: space.gutter, paddingTop: space[2] },
-  choice: {
-    gap: space[3],
-    paddingVertical: space[5],
-    paddingHorizontal: space[4],
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: palette.border,
-    backgroundColor: palette.bg,
-  },
-  choiceOn: { backgroundColor: palette.blueSoft, borderColor: palette.blue, borderWidth: 1.5 },
-  choiceTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3] },
-  choiceIcon: { width: 40, height: 40, borderRadius: radius.full, backgroundColor: palette.blueSoft, alignItems: 'center', justifyContent: 'center' },
-  choiceText: { ...type.body1Bold, color: palette.text },
-  choiceTextOn: { color: palette.blueDeep },
-  choiceSub: { marginTop: space[1], ...type.body2, color: palette.textSub },
-  radio: { width: 22, height: 22, borderRadius: radius.full, borderWidth: 1.5, borderColor: palette.textDisabled, backgroundColor: palette.bg, alignItems: 'center', justifyContent: 'center' },
-  radioOn: { backgroundColor: palette.blue, borderColor: palette.blue },
-  steps: { gap: space[2], paddingTop: space[3], borderTopWidth: 1, borderTopColor: palette.border },
-  stepsTitle: { ...type.captionBold, color: palette.blueDeep },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  stepNum: { width: 20, height: 20, borderRadius: radius.full, backgroundColor: palette.bg, alignItems: 'center', justifyContent: 'center' },
-  stepNumText: { ...type.micro, color: palette.blueDeep },
-  stepText: { flex: 1, ...type.body2, color: palette.text },
+  firstChoices: { gap: space[2], paddingTop: space[4] },
+  firstFooter: { paddingHorizontal: space.gutter, paddingTop: space[2], alignItems: 'center' },
+  firstStep: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3] + 2, paddingHorizontal: space[4], borderRadius: radius.lg, backgroundColor: palette.blueSoft },
+  firstStepArt: { width: 40, height: 40 },
+  firstStepTitle: { ...type.body1Bold, color: palette.blueDeep },
+  firstStepSub: { marginTop: 2, ...type.caption, color: palette.textMeta },
 
   heroBand: {
     paddingHorizontal: space.gutter,
@@ -1030,7 +939,6 @@ const styles = StyleSheet.create({
   },
   // 종(오른쪽 -8, 지름 44) 바로 왼쪽, 세로 가운데.
   heroPlan: { position: 'absolute', top: 8, right: 44 },
-  firstPlan: { position: 'absolute', top: space[3], right: space.gutter },
   bellDot: {
     position: 'absolute',
     top: 10,

@@ -59,3 +59,35 @@ test('계정을 넘기지 않으면 로그인 상태가 알려 준 지금 계정
   assert.equal(await hasGraduatedFirstUse(), false);
   setFirstTimeState('unknown');
 });
+
+test('첫 리딩·촬영·코칭을 마치면 무엇을 마쳤는지 계정별로 남기고 졸업한다(SOMA-1292)', async () => {
+  const { firstUseDone, markFirstUseDone } = await import('../lib/practice/first-use-graduation.ts');
+  storage.values.clear();
+  setFirstTimeState('first');
+  assert.equal(await firstUseDone('d1'), null);
+  await markFirstUseDone('shoot', 'd1');
+  assert.equal(await firstUseDone('d1'), 'shoot');
+  assert.equal(storage.values.get('acttub.firstUse.done.d1'), 'shoot');
+  // 마치면 바로 첫 사용자를 벗어난다 — 탭바가 돌아온다.
+  assert.equal(await hasGraduatedFirstUse('d1'), true);
+  assert.equal(getFirstTimeState(), 'practiced');
+  // 안내 전에 또 마치면 마지막 것을 안내한다 — 「방금 한 것」에 맞춘다.
+  await markFirstUseDone('coach', 'd1');
+  assert.equal(await firstUseDone('d1'), 'coach');
+  // 같은 폰의 다른 계정은 모른다.
+  assert.equal(await firstUseDone('d2'), null);
+  setFirstTimeState('unknown');
+});
+
+test('마친 기능을 못 남겨도 이번 실행 안에서는 알고, 저장된 값이 이상하면 모른다', async () => {
+  const { firstUseDone, markFirstUseDone } = await import('../lib/practice/first-use-graduation.ts');
+  storage.values.clear();
+  broken = true;
+  await markFirstUseDone('read', 'd3');
+  broken = false;
+  assert.equal(await firstUseDone('d3'), 'read');
+  storage.values.set('acttub.firstUse.done.d4', 'challenge');
+  assert.equal(await firstUseDone('d4'), null);
+  assert.equal(await firstUseDone(null), null);
+  setFirstTimeState('unknown');
+});
