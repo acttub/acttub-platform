@@ -23,7 +23,7 @@ import org.slf4j.LoggerFactory;
  *   <li>active·기간 끝남 → 다음 기간 결제. 성공하면 기간을 넘기고, 거절되면 past_due(재시도 1회째)다.</li>
  *   <li>past_due·재시도 시각 → 다시 결제. {@link BillingRules#MAX_RETRIES} 번 더 실패하면 expired.</li>
  *   <li>canceled·기간 끝남 → expired(빌링키 삭제). 결제하지 않는다.</li>
- *   <li>결과를 모르는 결제 → 같은 주문 ID 로 다시 묻고, 성공이면 그 결제의 효과(첫 결제면 active, 자동결제면 다음 기간)를 낸다.</li>
+ *   <li>결과를 모르는 결제 → 같은 주문 ID 로 다시 묻고(빌링키가 지워졌으면 승인하지 않고 주문 ID 로 조회만 한다), 성공이면 그 결제의 효과(첫 결제면 active, 자동결제면 다음 기간)를 낸다.</li>
  * </ul>
  */
 public class RenewalWorker {
@@ -104,7 +104,7 @@ public class RenewalWorker {
             return;
         }
         Subscription sub = found.get();
-        Charge charge = service.ask(sub, payment.orderId(), now);
+        Charge charge = service.recheck(sub, payment, now);
         LOG.info("billing unknown payment rechecked order={} result={}", payment.orderId(), charge);
         if ("first".equals(payment.kind())) {
             if (charge == Charge.DONE && sub.status() == Status.EXPIRED) {
