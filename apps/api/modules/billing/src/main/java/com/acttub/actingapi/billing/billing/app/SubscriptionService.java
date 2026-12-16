@@ -40,6 +40,8 @@ public class SubscriptionService {
     private static final Logger LOG = LoggerFactory.getLogger(SubscriptionService.class);
     private static final Pattern GATEWAY_CODE = Pattern.compile("[A-Z0-9_]{1,64}");
     private static final Pattern STATE = Pattern.compile("[A-Za-z0-9_-]{43}");
+    /** 토스 결제 상태 중 돈이 나가지 않고 끝난 것 — 승인 실패(ABORTED)와 유효 시간 만료(EXPIRED). */
+    private static final java.util.Set<String> TOSS_NOT_APPROVED = java.util.Set.of("ABORTED", "EXPIRED");
 
     private final BillingSettings settings;
     private final BillingRepository repository;
@@ -427,9 +429,45 @@ public class SubscriptionService {
             if ("failed".equals(existing.status())) {
                 return Charge.FAILED;
             }
-            // 결과 모름: 같은 키로 다시 묻는다 — 토스가 같은 결제로 본다.
+            // 결과 모름: 이미 토스에 닿았을 수 있는 주문이다.
+            return recheck(sub, existing, now);
         }
         return ask(sub, orderId, now);
+    }
+
+    /**
+     * 결과를 모르는 주문을 다시 묻는다(SOMA-1282). 그 주문의 승인 요청은 이미 토스에 닿았을 수 있으므로 토스의 답 없이 failed 로
+     * 적지 않는다. 구독 줄에 빌링키가 있으면 같은 주문 ID(멱등 키)로 승인을 다시 요청한다 — 토스가 같은 결제로 본다. 탈퇴·해지·만료·
+     * 다른 창의 첫 결제 실패로 키가 지워졌으면 주문 ID 로 토스의 결제를 조회만 하고 새로 승인하지 않는다.
+     */
+    Charge recheck(Subscription sub, Payment payment, Instant now) {
+        if (sub.sealedBillingKey() != null) {
+            return ask(sub, payment.orderId(), now);
+        }
+        String orderId = payment.orderId();
+        PgReviewGateway.Approval found;
+        try {
+            found = gateway.lookup(orderId);
+        } catch (GatewayException e) {
+            // 주문 없음(404)도 여기다. 승인 요청이 아직 닿지 않았거나 조회에 늦게 보이는 것일 수 있어 실패로 단정하지 않는다.
+            String code = e.code() != null && GATEWAY_CODE.matcher(e.code()).matches() ? e.code() : "gateway_error";
+            repository.finishPayment(orderId, "unknown", null, code, now);
+            return Charge.UNKNOWN;
+        }
+        if (found != null && orderId.equals(found.orderId()) && found.amount() == payment.amount()) {
+            if ("DONE".equals(found.status())) {
+                repository.finishPayment(orderId, "done", found.approvedAt(), null, now);
+                mailPaid(sub, orderId, found.approvedAt(), now);
+                return Charge.DONE;
+            }
+            if (found.status() != null && TOSS_NOT_APPROVED.contains(found.status())) {
+                repository.finishPayment(orderId, "failed", null, found.status(), now);
+                return Charge.FAILED;
+            }
+        }
+        // 다른 주문·다른 금액·취소된 결제·진행 중 상태는 장부가 정할 수 없다. 운영자 몫으로 결과 모름에 남긴다.
+        repository.finishPayment(orderId, "unknown", null, "verification_mismatch", now);
+        return Charge.UNKNOWN;
     }
 
     /** 결제내역 메일 주소. 못 읽어도 결제는 막지 않는다. */
@@ -442,7 +480,10 @@ public class SubscriptionService {
         }
     }
 
-    /** 같은 주문 ID(=멱등 키)로 승인을 요청하고 결과를 기록한다. */
+    /**
+     * 같은 주문 ID(=멱등 키)로 승인을 요청하고 결과를 기록한다. 빌링키가 없으면 토스에 묻지 않고 failed 다 — 방금 넣어 아직 승인을
+     * 보낸 적 없는 주문만 이 길로 온다. 결과를 모르는 주문은 {@link #recheck} 로 묻는다.
+     */
     Charge ask(Subscription sub, String orderId, Instant now) {
         if (sub.sealedBillingKey() == null) {
             repository.finishPayment(orderId, "failed", null, "billing_key_missing", now);

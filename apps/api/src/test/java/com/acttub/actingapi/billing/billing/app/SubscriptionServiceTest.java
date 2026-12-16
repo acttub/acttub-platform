@@ -441,6 +441,86 @@ class SubscriptionServiceTest {
         assertThat(gateway.approvedOrders).filteredOn(orderId::equals).hasSize(1);
     }
 
+    /** 자동결제 승인 응답을 잃은 뒤 빌링키가 지워진 상태를 만들고 그 주문 ID 를 돌려준다(SOMA-1282). */
+    private String unknownRenewalWithoutKey() {
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        gateway.nextFailures.push(FakeGateway.unknown());
+        assertThat(worker.runOnce()).isTrue();
+        repository.expire(sub.id(), clock.instant());
+        assertThat(repository.find(user).orElseThrow().sealedBillingKey()).isNull();
+        clock.advance(Duration.ofMinutes(15));
+        return BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
+    }
+
+    @Test
+    @DisplayName("SOMA-1282 빌링키가 지워진 뒤 결과 모르는 결제는 승인하지 않고 주문 ID 로 조회해, 토스가 승인했으면 done 이다")
+    void recheckWithoutKeyLooksUpTheOrder() {
+        String orderId = unknownRenewalWithoutKey();
+        long amount = repository.payments.get(orderId).amount();
+        gateway.lookups.put(orderId, new PgReviewGateway.Approval("DONE", orderId, amount, "2026-11-23T10:00:00+09:00"));
+
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(repository.payments.get(orderId).status()).isEqualTo("done");
+        assertThat(gateway.lookedUp).containsExactly(orderId);
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("SOMA-1282 빌링키 없는 재확인에서 토스가 승인 실패(ABORTED)로 답하면 failed 다")
+    void recheckWithoutKeyRecordsAbortedAsFailed() {
+        String orderId = unknownRenewalWithoutKey();
+        long amount = repository.payments.get(orderId).amount();
+        gateway.lookups.put(orderId, new PgReviewGateway.Approval("ABORTED", orderId, amount, null));
+
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(repository.payments.get(orderId).status()).isEqualTo("failed");
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("SOMA-1282 빌링키 없는 재확인에서 주문이 없거나(404) 주문·금액이 다르거나 취소된 결제면 결과 모름에 남는다")
+    void recheckWithoutKeyKeepsAmbiguousAnswersUnknown() {
+        String orderId = unknownRenewalWithoutKey();
+        long amount = repository.payments.get(orderId).amount();
+        PgReviewGateway.Approval[] answers = {
+                null,
+                new PgReviewGateway.Approval("DONE", orderId, amount + 1, null),
+                new PgReviewGateway.Approval("ABORTED", orderId, amount + 1, null),
+                new PgReviewGateway.Approval(null, orderId, amount, null),
+                new PgReviewGateway.Approval("DONE", "other-order", amount, null),
+                new PgReviewGateway.Approval("CANCELED", orderId, amount, null),
+                new PgReviewGateway.Approval("IN_PROGRESS", orderId, amount, null)};
+        for (PgReviewGateway.Approval answer : answers) {
+            if (answer == null) {
+                gateway.lookups.remove(orderId);
+            } else {
+                gateway.lookups.put(orderId, answer);
+            }
+            assertThat(worker.runOnce()).isTrue();
+            assertThat(repository.payments.get(orderId).status()).isEqualTo("unknown");
+        }
+        assertThat(gateway.lookedUp).hasSize(answers.length);
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("SOMA-1282 결과 모르는 주문을 다시 결제하려 할 때도 빌링키가 지워졌으면 failed 로 적지 않고 조회한다")
+    void chargeOfExistingUnknownOrderWithoutKeyLooksUp() {
+        String orderId = unknownRenewalWithoutKey();
+        Subscription sub = repository.find(user).orElseThrow();
+        var payment = repository.payments.get(orderId);
+
+        assertThat(service.charge(sub, orderId, "renewal", payment.periodStart(), payment.periodEnd(), 1))
+                .isEqualTo(SubscriptionService.Charge.UNKNOWN);
+
+        assertThat(repository.payments.get(orderId).status()).isEqualTo("unknown");
+        assertThat(gateway.lookedUp).containsExactly(orderId);
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
+    }
+
     @Test
     @DisplayName("결제 수단 바꾸기 — 결제 없이 카드만 바뀌고, past_due 였으면 새 카드로 바로 결제한다")
     void changeCard() {

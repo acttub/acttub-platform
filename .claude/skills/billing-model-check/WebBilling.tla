@@ -76,7 +76,7 @@ Overlap(o1, o2) == pay[o1].start < End(o2) /\ pay[o2].start < End(o1)
 
 \* 메모리의 줄(snap)을 읽은 뒤 토스에 묻는 중이거나 막 물은 주문
 InFlight(o) == \E p \in Procs :
-    loc[p].order = o /\ pc[p] \in {"f_send", "f_record", "r_existing", "r_send", "r_record",
+    loc[p].order = o /\ pc[p] \in {"f_send", "f_record", "r_existing", "r_send", "r_recheck", "r_record",
                                    "u_find", "u_send", "u_record"}
 
 ----------------------------------------------------------------------------
@@ -148,6 +148,14 @@ Approve(p, o, nextPc) ==
     \E delivered \in BOOLEAN :
         /\ toss' = [toss EXCEPT ![o] = outcome]
         /\ loc' = [loc EXCEPT ![p].resp = IF delivered THEN outcome ELSE "lost"]
+        /\ pc' = [pc EXCEPT ![p] = nextPc]
+
+(* 주문 ID 로 결제 조회(gateway.lookup, GET /v1/payments/orders/{orderId}). 승인하지 않아 토스의 결과를 바꾸지 않는다.
+   토스가 정한 결과(DONE·ABORTED)가 오거나 결과 모름이다(응답을 잃음·조회 실패·주문 없음 404).
+   토스가 아직 정하지 않은 주문은 늘 결과 모름이다. *)
+Lookup(p, o, nextPc) ==
+    \E delivered \in BOOLEAN :
+        /\ loc' = [loc EXCEPT ![p].resp = IF delivered /\ toss[o] # "none" THEN toss[o] ELSE "lost"]
         /\ pc' = [pc EXCEPT ![p] = nextPc]
 
 ----------------------------------------------------------------------------
@@ -247,7 +255,7 @@ FirstInsert(c) ==
     /\ pc' = [pc EXCEPT ![c] = "f_send"]
     /\ UNCHANGED <<now, userActive, row, chk, toss, served, alerted, loc, crashes>>
 
-\* ask — 읽어 둔 줄에 빌링키가 없으면 토스에 묻지 않고 failed 로 적는다. 있으면 승인을 요청한다.
+\* ask — 읽어 둔 줄에 빌링키가 없으면 토스에 묻지 않고 failed 로 적는다(방금 넣은 주문이라 토스에 간 적이 없다). 있으면 승인을 요청한다.
 FirstSend(c) ==
     /\ pc[c] = "f_send"
     /\ LET o == loc[c].order IN
@@ -366,18 +374,28 @@ RenewInsert(p) ==
             /\ UNCHANGED pay
     /\ UNCHANGED <<now, userActive, row, chk, toss, served, alerted, loc, crashes>>
 
-\* 이미 있는 주문이면 repository.findPayment — done·failed 는 그 결과, unknown 은 같은 키로 다시 묻는다
+\* 이미 있는 주문이면 repository.findPayment — done·failed 는 그 결과, unknown 은 recheck 로 다시 묻는다
 RenewExisting(p) ==
     /\ pc[p] = "r_existing"
     /\ LET st == pay[loc[p].order].st IN
        IF st = "unknown"
-       THEN /\ pc' = [pc EXCEPT ![p] = "r_send"]
+       THEN /\ pc' = [pc EXCEPT ![p] = "r_recheck"]
             /\ UNCHANGED loc
        ELSE /\ pc' = [pc EXCEPT ![p] = "r_apply"]
             /\ loc' = [loc EXCEPT ![p].charge = IF st = "done" THEN "DONE" ELSE "FAILED"]
     /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, alerted, crashes>>
 
-\* ask
+\* recheck — 읽어 둔 줄에 빌링키가 있으면 ask(같은 키로 승인을 다시 요청), 없으면 gateway.lookup(조회만, 승인하지 않는다)
+RenewRecheck(p) ==
+    /\ pc[p] = "r_recheck"
+    /\ LET o == loc[p].order IN
+       IF loc[p].snap.key
+       THEN Approve(p, o, "r_record")
+       ELSE /\ Lookup(p, o, "r_record")
+            /\ UNCHANGED toss
+    /\ UNCHANGED <<now, userActive, row, chk, pay, served, alerted, crashes>>
+
+\* ask — 방금 넣은 주문만 온다(빌링키가 없으면 토스에 간 적 없이 failed)
 RenewSend(p) ==
     /\ pc[p] = "r_send"
     /\ LET o == loc[p].order IN
@@ -480,18 +498,16 @@ ReconcileFind(w) ==
     /\ pc' = [pc EXCEPT ![w] = "u_send"]
     /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, alerted, crashes>>
 
-\* reconcile → service.ask(읽어 둔 줄, 같은 주문 ID)
+\* reconcile → service.recheck(읽어 둔 줄, 그 결제) — 빌링키가 있으면 ask(같은 주문 ID 로 승인을 다시 요청),
+\* 없으면 gateway.lookup(주문 ID 로 조회만, 승인하지 않는다)
 ReconcileSend(w) ==
     /\ pc[w] = "u_send"
     /\ LET o == loc[w].order IN
-       IF ~loc[w].snap.key
-       THEN /\ pay' = Finish(o, "failed")
-            /\ loc' = [loc EXCEPT ![w].charge = "FAILED"]
-            /\ pc' = [pc EXCEPT ![w] = "u_apply"]
+       IF loc[w].snap.key
+       THEN Approve(w, o, "u_record")
+       ELSE /\ Lookup(w, o, "u_record")
             /\ UNCHANGED toss
-       ELSE /\ Approve(w, o, "u_record")
-            /\ UNCHANGED pay
-    /\ UNCHANGED <<now, userActive, row, chk, served, alerted, crashes>>
+    /\ UNCHANGED <<now, userActive, row, chk, pay, served, alerted, crashes>>
 
 ReconcileRecord(w) ==
     /\ pc[w] = "u_record"
@@ -593,7 +609,7 @@ Next ==
         \/ ReconcileRecord(w) \/ ReconcileApply(w)
     \/ \E p \in Procs :
         \/ RenewLast(p) \/ RenewAdvancePaid(p) \/ RenewInsert(p) \/ RenewExisting(p)
-        \/ RenewSend(p) \/ RenewRecord(p) \/ RenewApply(p)
+        \/ RenewRecheck(p) \/ RenewSend(p) \/ RenewRecord(p) \/ RenewApply(p)
         \/ Crash(p)
 
 Spec == Init /\ [][Next]_vars

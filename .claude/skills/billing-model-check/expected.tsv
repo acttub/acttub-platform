@@ -1,11 +1,11 @@
 # 시나리오	성질	결과	메모 — run.sh 가 결과 칸만 견준다. violated 줄의 메모는 그 위반의 Jira 이슈와 최단 경로의 줄거리.
 first_two_checkouts	NoDoubleCharge	violated	SOMA-1281 두 창 콜백이 둘 다 expired 를 읽고 첫 결제를 두 번 승인
-first_two_checkouts	LedgerMatchesToss	violated	SOMA-1282 한 창의 첫 결제 실패가 dropUnpaidKey 로 다른 창의 키를 지우고, 그 창의 결과 모르는 결제를 재확인이 묻지 않고 failed
+first_two_checkouts	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
 first_two_checkouts	PaidIsServedOrRefunded	violated	SOMA-1284 SOMA-1282 경로의 끝: 돈은 나갔고 장부 failed, Pro·환불 알림 없음
 first_two_checkouts	PaidProKept	holds	결제된 Pro 기간이 유지됨
 first_two_checkouts	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 first_withdraw	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
-first_withdraw	LedgerMatchesToss	violated	SOMA-1282 첫 결제 응답을 잃은 사이 탈퇴, 재확인이 키 없어 묻지 않고 failed
+first_withdraw	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
 first_withdraw	PaidIsServedOrRefunded	violated	SOMA-1284 SOMA-1282 경로의 끝: 탈퇴 뒤 재확인이 failed, 환불 알림 없음
 first_withdraw	PaidProKept	holds	결제된 Pro 기간이 유지됨
 first_withdraw	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
@@ -15,22 +15,22 @@ first_crash	PaidIsServedOrRefunded	violated	SOMA-1284 첫 결제 done 기록 뒤
 first_crash	PaidProKept	holds	결제된 Pro 기간이 유지됨
 first_crash	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_cancel	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
-renewal_cancel	LedgerMatchesToss	violated	SOMA-1282 past_due 해지의 expire 가 키를 지운 뒤 읽어 둔 키로 결제, 응답 잃음, 재확인이 묻지 않고 failed
+renewal_cancel	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
 renewal_cancel	PaidIsServedOrRefunded	violated	SOMA-1284 해지의 expire 뒤 읽어 둔 키로 재시도 결제, advance 0행인데 환불 알림 없음
 renewal_cancel	PaidProKept	violated	SOMA-1283 해지가 past_due 를 읽은 뒤 재시도 성공, 해지의 expire 가 결제된 기간을 지움
 renewal_cancel	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_withdraw	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
-renewal_withdraw	LedgerMatchesToss	violated	SOMA-1282 자동결제 응답을 잃은 사이 탈퇴, 재확인이 키 없어 묻지 않고 failed
+renewal_withdraw	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
 renewal_withdraw	PaidIsServedOrRefunded	violated	SOMA-1284 스케줄러가 읽은 뒤 탈퇴, 읽어 둔 키로 결제, advance 0행인데 환불 알림 없음
 renewal_withdraw	PaidProKept	holds	결제된 Pro 기간이 유지됨
 renewal_withdraw	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_two_servers	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
-renewal_two_servers	LedgerMatchesToss	violated	SOMA-1282 재확인의 낡은 expire 가 키를 지운 뒤 다른 서버가 읽어 둔 키로 결제, 응답 잃음, 묻지 않고 failed
+renewal_two_servers	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
 renewal_two_servers	PaidIsServedOrRefunded	violated	SOMA-1284 재확인의 낡은 expire 뒤 다른 서버가 결제, advance 0행인데 환불 알림 없음
 renewal_two_servers	PaidProKept	violated	SOMA-1283 점유 없는 재확인의 낡은 실패가 다른 서버가 막 결제한 구독을 past_due 로
 renewal_two_servers	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 change_card	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
-change_card	LedgerMatchesToss	violated	SOMA-1282 스케줄러의 expire 뒤 카드 재시도가 읽어 둔 키로 결제, 응답 잃음, 재확인이 묻지 않고 failed
+change_card	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
 change_card	PaidIsServedOrRefunded	violated	SOMA-1284 스케줄러의 expire 뒤 카드 재시도가 결제, advance 0행인데 환불 알림 없음
 change_card	PaidProKept	violated	SOMA-1283 카드 재시도의 낡은 실패가 스케줄러가 막 결제한 구독을 past_due 로
 change_card	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
