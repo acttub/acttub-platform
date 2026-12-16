@@ -49,6 +49,10 @@ public class BillingPaymentEntity extends AppGeneratedUuidEntity {
     @Column(name = "check_count", nullable = false, insertable = false)
     private int checkCount;
 
+    /** done 결제의 효과(V115, SOMA-1284): pending(아직)·served(구독 기간이 됨)·refund(환불 알림). 그 밖의 결제와 옛 결제는 null. */
+    @Column(name = "effect")
+    private String effect;
+
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
 
@@ -81,4 +85,5 @@ public class BillingPaymentEntity extends AppGeneratedUuidEntity {
     public Instant getPeriodStart() { return periodStart; }
     public Instant getPeriodEnd() { return periodEnd; }
     public int getAttempt() { return attempt; }
+    public String getEffect() { return effect; }
 }

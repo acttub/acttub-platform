@@ -460,6 +460,76 @@ class SubscriptionServiceTest {
     }
 
     @Test
+    @DisplayName("갱신 직전 해지하면 카드 키가 남아 있어도 결제하지 않는다")
+    void renewalSkipsCanceledSubscriptionEvenWithKey() {
+        Subscription sub = subscribe();
+        service.cancel(user);
+        clock.set(sub.periodEnd());
+        assertThat(repository.find(user).orElseThrow().sealedBillingKey()).isNotNull();
+        assertThat(service.renew(sub, clock.instant())).isEqualTo(SubscriptionService.Charge.FAILED);
+        assertThat(gateway.idempotencyKeys).hasSize(1);
+        assertThat(repository.payments.values()).noneMatch(p -> "renewal".equals(p.kind()));
+    }
+
+    @Test
+    @DisplayName("자동결제 직전에 구독 줄을 다시 읽어 빌링키가 지워졌으면(탈퇴·만료) 승인을 요청하지 않고 기록도 남기지 않는다")
+    void renewalSkipsAnEndedSubscription() {
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        repository.expire(sub.id(), clock.instant());
+
+        assertThat(service.renew(sub, clock.instant())).isEqualTo(SubscriptionService.Charge.FAILED);
+
+        assertThat(gateway.idempotencyKeys).hasSize(1);
+        assertThat(repository.payments.values()).noneMatch(p -> "renewal".equals(p.kind()));
+        assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("승인된 자동결제가 기간을 넘기지 못하면(그사이 구독이 끝남) 환불 대상으로 한 번 알리고, 스케줄러가 다시 집지 않는다")
+    void approvedRenewalOfAnEndedSubscriptionIsRefundedOnce() {
+        java.util.List<RefundNotifier.Refund> refunds = new java.util.ArrayList<>();
+        SubscriptionService alerting = new SubscriptionService(new BillingSettings(true, false, false, "https://dev.acttub.com",
+                "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, BillingMailer.NONE,
+                refunds::add);
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
+        assertThat(alerting.charge(sub, orderId, "renewal", sub.periodEnd(), BillingRules.nextPeriodEnd(sub.periodEnd()), 1))
+                .isEqualTo(SubscriptionService.Charge.DONE);
+        repository.expire(sub.id(), clock.instant());
+
+        alerting.applyRenewal(sub, SubscriptionService.Charge.DONE, orderId, clock.instant());
+
+        assertThat(refunds).containsExactly(new RefundNotifier.Refund(orderId, BillingRules.AMOUNT));
+        assertThat(repository.effects.get(orderId)).isEqualTo("refund");
+        clock.advance(Duration.ofMinutes(11));
+        assertThat(new RenewalWorker(alerting, repository, clock).runOnce()).isFalse();
+        assertThat(refunds).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("첫 결제를 done 으로 적고 구독을 열기 전에 멈췄으면, 10분 뒤 스케줄러가 다시 집어 그 결제의 기간으로 연다")
+    void unsettledFirstPaymentIsActivatedByTheWorker() {
+        UUID id = repository.saveCard(user, "ck-first", cipher.seal("bk_1"), "신한", "1", clock.instant());
+        Subscription sub = repository.findById(id).orElseThrow();
+        Instant end = sub.plan().nextPeriodEnd(T0);
+        assertThat(service.charge(sub, "order-first", "first", T0, end, 1)).isEqualTo(SubscriptionService.Charge.DONE);
+
+        clock.advance(Duration.ofMinutes(5));
+        assertThat(worker.runOnce()).isFalse();
+        clock.advance(Duration.ofMinutes(6));
+        assertThat(worker.runOnce()).isTrue();
+
+        Subscription after = repository.find(user).orElseThrow();
+        assertThat(after.status()).isEqualTo(Status.ACTIVE);
+        assertThat(after.periodStart()).isEqualTo(T0);
+        assertThat(after.periodEnd()).isEqualTo(end);
+        assertThat(repository.effects.get("order-first")).isEqualTo("served");
+        assertThat(gateway.approvedOrders).containsExactly("order-first");
+    }
+
+    @Test
     @DisplayName("past_due 를 해지하면 더 시도하지 않고 바로 끝난다")
     void cancelPastDue() {
         Subscription sub = subscribe();

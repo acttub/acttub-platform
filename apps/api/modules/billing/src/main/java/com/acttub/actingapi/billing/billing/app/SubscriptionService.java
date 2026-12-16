@@ -329,15 +329,8 @@ public class SubscriptionService {
         Instant end = sub.plan().nextPeriodEnd(now);
         Charge charge = charge(sub, checkout.orderId(), "first", now, end, 1);
         return switch (charge) {
-            case DONE -> {
-                if (repository.activate(sub.id(), now, end, clock.instant())) {
-                    yield Result.DONE;
-                }
-                // 승인을 기다리는 사이에 탈퇴가 끝났다. 돈은 이미 나갔다 — 사람이 토스 관리자에서 환불하도록 알린다.
-                LOG.error("billing first payment approved after withdrawal order={}", checkout.orderId());
-                refunds.refundNeeded(new RefundNotifier.Refund(checkout.orderId(), sub.amount()));
-                yield Result.FAILED;
-            }
+            // 승인을 기다리는 사이에 탈퇴가 끝났거나 다른 결제가 먼저 구독을 열었으면 settle 이 환불 대상으로 알린다.
+            case DONE -> settle(checkout.orderId(), now) ? Result.DONE : Result.FAILED;
             case FAILED -> {
                 // 쓰지 못한 카드의 키를 남기지 않는다. 다음 구독은 새 창에서 새 키를 받는다.
                 repository.dropUnpaidKey(sub.id(), clock.instant());
@@ -371,8 +364,9 @@ public class SubscriptionService {
     // ── 결제(스케줄러와 함께 쓴다) ──────────────────────────────────
 
     /**
-     * 다음 기간을 결제한다. 이 기간의 앞선 시도가 이미 성공했으면 결제 없이 기간만 넘기고, 결과를 모르는 시도가 있으면
-     * 새로 결제하지 않는다(그 시도는 {@link RenewalWorker} 가 같은 키로 다시 묻는다).
+     * 다음 기간을 결제한다. 이 기간의 앞선 시도가 이미 성공했으면 결제 없이 그 결제의 효과를 내고({@link #settle}), 결과를 모르는
+     * 시도가 있으면 새로 결제하지 않는다(그 시도는 {@link RenewalWorker} 가 같은 키로 다시 묻는다). 새로 결제하기 직전에 구독 줄을 다시
+     * 읽어 해지됐거나 기간이 바뀌었거나 빌링키가 지워졌으면 승인을 요청하지 않고 FAILED 를 돌려준다 — 이때는 결제 기록도 구독도 바꾸지 않는다.
      */
     Charge renew(Subscription sub, Instant now) {
         Instant start = sub.periodEnd();
@@ -382,22 +376,32 @@ public class SubscriptionService {
         Instant end = sub.plan().nextPeriodEnd(start);
         Optional<Payment> last = repository.lastPayment(sub.id(), start);
         if (last.isPresent() && "done".equals(last.get().status())) {
-            repository.advance(sub.id(), start, end, now);
+            // 이 기간은 이미 결제됐다(효과를 내기 전에 멈춘 시도). 새로 결제하지 않고 그 결제의 효과를 낸다.
+            settle(last.get().orderId(), now);
             return Charge.DONE;
         }
         if (last.isPresent() && !"failed".equals(last.get().status())) {
             // done 이 아니고 failed 도 아니면 결과를 모른다.
             return Charge.UNKNOWN;
         }
+        Subscription current = repository.findById(sub.id()).orElse(null);
+        if (current == null || !current.toss() || current.sealedBillingKey() == null
+                || (current.status() != Status.ACTIVE && current.status() != Status.PAST_DUE)
+                || !start.equals(current.periodEnd()) || current.retryCount() != sub.retryCount()
+                || current.plan() != sub.plan()) {
+            // 해지 직후에는 빌링키가 남는다. 이미 끝났거나 새 기간으로 넘어간 구독에는 승인하지 않는다.
+            return Charge.FAILED;
+        }
         int attempt = last.map(payment -> payment.attempt() + 1).orElse(1);
-        Charge charge = charge(sub, BillingRules.renewalOrderId(sub.id(), start, attempt), "renewal", start, end, attempt);
-        applyRenewal(sub, charge, start, end, now);
+        String orderId = BillingRules.renewalOrderId(sub.id(), start, attempt);
+        Charge charge = charge(current, orderId, "renewal", start, end, attempt);
+        applyRenewal(sub, charge, orderId, now);
         return charge;
     }
 
-    void applyRenewal(Subscription sub, Charge charge, Instant start, Instant end, Instant now) {
+    void applyRenewal(Subscription sub, Charge charge, String orderId, Instant now) {
         switch (charge) {
-            case DONE -> repository.advance(sub.id(), start, end, now);
+            case DONE -> settle(orderId, now);
             case FAILED -> {
                 int failures = sub.retryCount() + 1;
                 if (failures > BillingRules.MAX_RETRIES) {
@@ -409,6 +413,45 @@ public class SubscriptionService {
             }
             case UNKNOWN -> { }
         }
+    }
+
+    /**
+     * 승인된(done) 결제의 효과를 낸다(SOMA-1284). 구독 줄을 지금 다시 읽어, 첫 결제는 아직 구독 전(expired)이면 active 로, 자동결제는
+     * 그 기간으로 넘긴다. 그럴 수 없으면(탈퇴·해지·만료, 다른 결제가 먼저 구독을 열었음) 이 결제의 기간이 이미 구독 기간인지 보고,
+     * 아니면 사람이 토스 관리자에서 환불하도록 알린다. 결과를 결제 기록(effect)에 적어 스케줄러가 다시 집지 않게 한다. 알린 뒤 적기 전에
+     * 서버가 멈추면 다시 집혀 같은 주문의 알림이 한 번 더 갈 수 있다 — 알림을 잃는 것보다 낫다.
+     *
+     * @return 구독 기간이 됐으면 true, 환불 대상이면 false
+     */
+    boolean settle(String orderId, Instant now) {
+        Optional<Payment> found = repository.findPayment(orderId);
+        Optional<Subscription> subscription = found.flatMap(payment -> repository.findById(payment.subscriptionId()));
+        if (found.isEmpty() || subscription.isEmpty()) {
+            // 계정 정리로 줄이 함께 지워졌다. 낼 효과도 적을 기록도 없다.
+            return false;
+        }
+        Payment payment = found.get();
+        Subscription sub = subscription.get();
+        boolean served;
+        if ("first".equals(payment.kind())) {
+            // 이미 이 결제의 기간이면 그 뒤에 끝났어도(탈퇴) 다시 열지 않는다.
+            served = samePeriod(sub, payment) || (sub.status() == Status.EXPIRED
+                    && repository.activate(sub.id(), payment.periodStart(), payment.periodEnd(), clock.instant()));
+        } else {
+            served = repository.advance(sub.id(), payment.periodStart(), payment.periodEnd(), now)
+                    || repository.findById(sub.id()).map(current -> samePeriod(current, payment)).orElse(false);
+        }
+        if (!served) {
+            LOG.error("billing payment approved but not served order={} kind={}", orderId, payment.kind());
+            refunds.refundNeeded(new RefundNotifier.Refund(orderId, payment.amount()));
+        }
+        repository.settlePayment(orderId, served ? "served" : "refund", clock.instant());
+        return served;
+    }
+
+    /** 구독의 지금 기간이 이 결제의 기간이다 — 이 결제가(멈추기 전이나 다른 요청에서) 이미 구독 기간이 됐다. 상태는 보지 않는다. */
+    private static boolean samePeriod(Subscription sub, Payment payment) {
+        return payment.periodStart().equals(sub.periodStart()) && payment.periodEnd().equals(sub.periodEnd());
     }
 
     /**

@@ -5,7 +5,7 @@
 - 도입: 1.0.x (SOMA-818). 서버 플래그 `BILLING_APP_ENABLED`(기본 false) 뒤에 있다.
 - 화면: pen ⑥ Pro · 안내(P0xJ9), 오늘 무료 코칭 다 씀(a5y1Qr), 무료 대본 3개(WLdNc), 결제 창(t2V04c, 토스 화면), 외부 결제 안내
   (hD5to, iOS), 결제 완료(kqeG6), 설정 · 구독 관리(GmTw6), 결제하지 못했어요(ETD1H), 지금 대본과 바꾸기 확인(K7q5Vk)
-- 테이블: `billing_subscriptions`·`billing_checkouts`·`billing_payments`(V64), 요금제 열 `plan`(V92, SOMA-1068)
+- 테이블: `billing_subscriptions`·`billing_checkouts`·`billing_payments`(V64), 요금제 열 `plan`(V92, SOMA-1068), 결제 효과 열 `effect`(V115, SOMA-1284)
 
 ## 기능
 Pro 는 월 3,900원(부가세 포함) 구독이다(연 구독은 아래 개정 절). 결제는 출처별로 받는다. 웹은 토스페이먼츠 자동결제(카드 등록 →
@@ -47,6 +47,13 @@ Pro 혜택으로 안내한다. 이 혜택의 구현은 이 스펙이 정하지 �
   결제하지 않으며 `status=failed` 로 돌려보낸다. 승인을 기다리는 사이에 탈퇴했으면 승인된 결제 기록(done)은 남지만 구독은 active 가 되지
   않고 `status=failed` 이다. 서버는 그 주문 ID 와 금액을 Slack #사용자-문의에 환불 대상으로 알리고(`SUPPORT_SLACK_WEBHOOK_URL`, 회원 정보는
   싣지 않는다) 오류 로그도 남긴다. 환불은 사람이 토스 관리자에서 한다. 자동 환불(결제 취소 API)은 하지 않는다.
+- 토스에서 승인된 결제는 구독 기간이 되거나 환불 대상으로 알린다(SOMA-1284). 첫 결제·자동결제·결과 모름 재확인 모두 승인 뒤 구독 줄을
+  다시 읽어, 첫 결제는 아직 구독 전이면 active 로, 자동결제는 그 기간으로 넘긴다. 승인을 기다리는 사이에 탈퇴·해지·만료로 구독이
+  끝났거나 다른 결제가 먼저 구독을 열어 그럴 수 없으면, 이미 그 결제의 기간이 구독 기간인 경우를 빼고 위처럼 환불 대상으로 알린다.
+  자동결제는 승인을 요청하기 직전에 구독을 다시 읽어 해지·탈퇴·만료됐거나 결제 기간·시도 횟수·요금제가 바뀌었으면 요청하지 않는다.
+- 결제 기록은 done 이 된 뒤 효과(`billing_payments.effect`: `pending` → `served`·`refund`)를 적는다. done 을 적고 효과를 내기 전에 서버가
+  멈추면 스케줄러가 10분 뒤 그 결제를 다시 집어 효과를 낸다. 같은 결제는 한 번만 알리되, 알림을 보내고 효과를 적기 전에 서버가 멈췄으면
+  한 번 더 갈 수 있다.
 
 ## 두 번 결제하지 않는다
 - 결제 시도 하나 = 주문 ID 하나(`billing_payments.order_id` UNIQUE) = 토스 `Idempotency-Key`. 기록을 결과 모름(`unknown`)으로 먼저

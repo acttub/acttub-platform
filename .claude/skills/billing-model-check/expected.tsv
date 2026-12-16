@@ -11,7 +11,7 @@ first_withdraw	PaidProKept	holds	결제된 Pro 기간이 유지됨
 first_withdraw	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 first_crash	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
 first_crash	LedgerMatchesToss	holds	장부가 토스와 같음
-first_crash	PaidIsServedOrRefunded	violated	SOMA-1284 첫 결제 done 기록 뒤 activate 전에 멈춤, 아무도 다시 집지 않음
+first_crash	PaidIsServedOrRefunded	holds	승인된 결제가 구독 기간이나 환불 알림으로 이어진다
 first_crash	PaidProKept	holds	결제된 Pro 기간이 유지됨
 first_crash	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_cancel	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
