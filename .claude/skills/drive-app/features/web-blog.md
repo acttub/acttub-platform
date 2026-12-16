@@ -15,16 +15,16 @@
 - 「블로그」 목록의 분류 탭 → 글 카드.
 - 글 주소로 바로 연다(`/blog/<slug>`).
 
-## Driving it with verify.sh
+## Driving it with drive.sh
 
 Preconditions:
 
 - `$V doctor`가 모두 `ok`다.
 - 새 DB에는 서버 글이 없다. 목록에는 코드에 든 가이드 글만 보인다. 그래서 먼저 운영 경로로 글을 게시한다(운영자의 경로라서 화면 밖 준비로 쓴다).
 
-- **글을 게시한다.** `$V api POST /v2/admin/blog/posts '{"slug":"verify-skill-post","title":"검증 스킬 블로그 글","summary":"검증 흐름이 만든 글","category":"news","body_markdown":"이 문단은 검증 흐름이 게시한 글의 본문이다.","app_cta":"none","status":"published"}' --token verify-admin-token --save blog-create`를 돌린다. `HTTP 201`이다. 다음 단계에 쓸 글 id는 `id=$(sed -n 2p "$($V evidence)/api/blog-create.txt" | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')`로 꺼낸다(저장 파일은 1줄 요청, 2줄 응답 본문, 3줄 `HTTP` 상태다).
+- **글을 게시한다.** `$V api POST /v2/admin/blog/posts '{"slug":"drive-skill-post","title":"drive-app 블로그 글","summary":"drive-app 흐름이 만든 글","category":"news","body_markdown":"이 문단은 drive-app 흐름이 게시한 글의 본문이다.","app_cta":"none","status":"published"}' --token drive-admin-token --save blog-create`를 돌린다. `HTTP 201`이다. 다음 단계에 쓸 글 id는 `id=$(sed -n 2p "$($V evidence)/api/blog-create.txt" | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')`로 꺼낸다(저장 파일은 1줄 요청, 2줄 응답 본문, 3줄 `HTTP` 상태다).
 - **목록에서 찾아 읽는다.** `$V web-run web-blog.js`를 돌린다. 「블로그」 h1과 글 제목이 있는 `01-blog-list.jpg`가 생긴다. 이어서 제목 h1과 본문 문단이 있는 `02-blog-post.jpg`·`02-blog-post.aria.txt`가 생기고, `run.log`에 `CHECK ok 본문 문단이 화면에 보인다`와 `DONE ok`가 찍힌다.
-- **내리면 사라진다.** `$V api PATCH /v2/admin/blog/posts/$id '{"status":"draft"}' --token verify-admin-token --save blog-unpublish`(200) 뒤 `$V api GET /v2/blog/posts/verify-skill-post --save blog-public-after-draft`가 `HTTP 404`, `{"detail":"post_not_found"}`여야 한다.
+- **내리면 사라진다.** `$V api PATCH /v2/admin/blog/posts/$id '{"status":"draft"}' --token drive-admin-token --save blog-unpublish`(200) 뒤 `$V api GET /v2/blog/posts/drive-skill-post --save blog-public-after-draft`가 `HTTP 404`, `{"detail":"post_not_found"}`여야 한다.
 
 ## Gotchas
 

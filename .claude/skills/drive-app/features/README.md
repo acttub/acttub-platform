@@ -1,10 +1,10 @@
-# Acttub 검증 지도
+# Acttub 기능 지도
 
 사용자에게 보이는 Acttub 동작을 증명하는 정본 목록이다. 기능 파일 하나가 기능 하나의 조작법이다. 조작하기 전에 이 목차를 읽고, 맞는 기능 파일을 그대로 따른다. 기능 이름은 [docs/specs](../../../../docs/specs/README.md)의 기능 id를 따른다.
 
 ## 기본 전제
 
-- `$V`는 `.claude/skills/verify-acttub/scripts/verify.sh`다. 명령은 저장소 루트에서 돌린다.
+- `$V`는 `.claude/skills/drive-app/scripts/drive.sh`다. 명령은 저장소 루트에서 돌린다.
 - `$V up`으로 띄운 이 실행 전용 스택에서만 조작한다. 이 실행이 띄우지 않은 서버, dev 서버, 운영은 조작하지 않는다.
 - 시작 전에 `$V doctor`를 돌리고, 모든 줄이 `ok`일 때만 진행한다.
 - 실행마다 DB가 새로 만들어진다. 서버 데이터는 마이그레이션이 넣는 것(동의 문서 등)뿐이다. 그 밖에 필요한 데이터는 기능 파일의 전제 단계가 만든다.
@@ -24,7 +24,7 @@
 
 ## 기능 파일 형식
 
-H1 제목과 사용자에게 보이는 동작 한 단락으로 시작한다. 이어서 H2 넷을 이 순서로 둔다: `Sub-features`, `How to get to it (user POV)`, `Driving it with verify.sh`(`Preconditions:`로 시작), `Gotchas`.
+H1 제목과 사용자에게 보이는 동작 한 단락으로 시작한다. 이어서 H2 넷을 이 순서로 둔다: `Sub-features`, `How to get to it (user POV)`, `Driving it with drive.sh`(`Preconditions:`로 시작), `Gotchas`.
 
 ## 기능
 

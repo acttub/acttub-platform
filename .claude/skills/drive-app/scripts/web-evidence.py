@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""verify.sh web-run 의 Aside repl 출력(stdin, stdout 만)을 증거 파일로 푼다.
+"""drive.sh web-run 의 Aside repl 출력(stdin, stdout 만)을 증거 파일로 푼다.
 
   web-evidence.py <폴더>
 

@@ -1,7 +1,7 @@
 // app.support-inquiry — 로그인 없이 고객센터에서 문의를 보낸다. 지도: features/web-support-inquiry.md
-// 돌린 뒤 DB 확인: verify.sh sql "select category, email, client, status from support_inquiries order by created_at desc limit 1" --save support-inquiry
-const EMAIL = 'verify-inquiry@example.com';
-const BODY = '검증 스킬 흐름에서 보낸 문의입니다. 화면 이동과 접수를 확인합니다.';
+// 돌린 뒤 DB 확인: drive.sh sql "select category, email, client, status from support_inquiries order by created_at desc limit 1" --save support-inquiry
+const EMAIL = 'drive-inquiry@example.com';
+const BODY = 'drive-app 흐름에서 보낸 문의입니다. 화면 이동과 접수를 확인합니다.';
 
 step('랜딩에서 「고객센터」로 간다');
 await page.goto(BASE + '/');

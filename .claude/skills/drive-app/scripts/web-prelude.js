@@ -1,4 +1,4 @@
-// verify.sh web-run 이 흐름 파일 앞에 붙이는 머리말. BASE(웹 주소)는 verify.sh 가 이 앞에 넣는다.
+// drive.sh web-run 이 흐름 파일 앞에 붙이는 머리말. BASE(웹 주소)는 drive.sh 가 이 앞에 넣는다.
 // Aside repl 은 Playwright 모양의 API 를 주고, openTab 으로 연 탭은 사용자 탭 목록·포커스와 무관하며 repl 이 끝나면 닫힌다.
 // 한 repl 은 120초에서 끊기므로 흐름 하나는 그 안에 끝나야 한다.
 // 출력 규약: "SHOT <이름> <base64 그림>", "ARIA <이름> <base64 글>", "STEP <글>", "CHECK <글>", "CONSOLE <수준> <글>" 줄을
@@ -23,7 +23,7 @@ async function shot(name) {
   const buf = await page.screenshot({ fullPage: true });
   console.log('SHOT ' + name + ' ' + buf.toString('base64'));
 }
-// 흐름이 끝날 때(성공·실패 모두) verify.sh 가 부른다. 브라우저 콘솔의 오류·경고를 증거에 남긴다.
+// 흐름이 끝날 때(성공·실패 모두) drive.sh 가 부른다. 브라우저 콘솔의 오류·경고를 증거에 남긴다.
 async function dumpConsole() {
   const logs = await page.console.logs().catch(() => []);
   for (const l of logs) if (/error|warn/.test(l.level)) console.log('CONSOLE ' + l.level + ' ' + String(l.message).replace(/\s+/g, ' ').slice(0, 400));
@@ -49,7 +49,7 @@ async function waitText(text, timeout = 15000) {
 // 같은 브라우저 문맥에서 API 를 부른다(웹 프록시를 거친다). 앱이 보내는 판 헤더를 붙인다.
 async function apiGet(path, token) {
   return page.evaluate(async ([p, t]) => {
-    const headers = { 'X-Acttub-Client': 'web/verify' };
+    const headers = { 'X-Acttub-Client': 'web/drive' };
     if (t) headers.Authorization = 'Bearer ' + t;
     const r = await fetch(p, { headers });
     return { status: r.status, body: await r.text() };

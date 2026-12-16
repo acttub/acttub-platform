@@ -16,7 +16,7 @@
 - 사이트 아래 메뉴(푸터)의 「문의하기」, 사업자 정보 줄의 「문의하기」.
 - 웹 내 계정의 「새 문의하기」. 웹 로그인이 필요해서 이 스택에서는 닿지 않는다(Gotchas).
 
-## Driving it with verify.sh
+## Driving it with drive.sh
 
 Preconditions:
 
@@ -24,9 +24,9 @@ Preconditions:
 - 같은 IP로 최근 10분에 문의를 5건 넘게 보내지 않았다(한도 429).
 
 - **양식까지 간다.** 랜딩에서 「고객센터」, 이어서 「문의하기」를 누른다. `$V web-run web-support-inquiry.js`를 돌린다. `web/web-support-inquiry/01-help.jpg`, `02-contact-empty.jpg`가 생기고, `run.log`에 `CHECK ok 빈 양식에서는 「문의 보내기」가 꺼져 있다`가 찍힌다.
-- **채우고 보낸다.** 같은 흐름이 「유형」에서 `오류 신고`를 고르고, 「회신 이메일」에 `verify-inquiry@example.com`을 넣고, 「내용」을 채운다. `03-contact-filled.jpg`가 생기고 `CHECK ok 채우면 「문의 보내기」가 켜진다`가 찍힌다. 보낸 뒤 `role=status` 안에 「문의를 받았어요」가 나오고, `04-contact-done.jpg`·`04-contact-done.aria.txt`에 이메일이 보인다. 마지막 줄은 `DONE ok`다.
-- **저장을 확인한다.** `$V sql "select category, email, client, status, user_id from support_inquiries order by created_at desc limit 1" --save support-inquiry`를 돌린다. `bug | verify-inquiry@example.com | web/0.1.0 | open |`(user_id 빈칸)이 나와야 한다.
-- **운영자가 읽는다.** `$V api GET "/v2/admin/support/inquiries?status=open" --token verify-admin-token --save admin-inquiries-open`을 돌린다. `HTTP 200`이고, 첫 건이 같은 이메일·본문이어야 한다.
+- **채우고 보낸다.** 같은 흐름이 「유형」에서 `오류 신고`를 고르고, 「회신 이메일」에 `drive-inquiry@example.com`을 넣고, 「내용」을 채운다. `03-contact-filled.jpg`가 생기고 `CHECK ok 채우면 「문의 보내기」가 켜진다`가 찍힌다. 보낸 뒤 `role=status` 안에 「문의를 받았어요」가 나오고, `04-contact-done.jpg`·`04-contact-done.aria.txt`에 이메일이 보인다. 마지막 줄은 `DONE ok`다.
+- **저장을 확인한다.** `$V sql "select category, email, client, status, user_id from support_inquiries order by created_at desc limit 1" --save support-inquiry`를 돌린다. `bug | drive-inquiry@example.com | web/0.1.0 | open |`(user_id 빈칸)이 나와야 한다.
+- **운영자가 읽는다.** `$V api GET "/v2/admin/support/inquiries?status=open" --token drive-admin-token --save admin-inquiries-open`을 돌린다. `HTTP 200`이고, 첫 건이 같은 이메일·본문이어야 한다.
 
 ## Gotchas
 
