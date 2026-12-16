@@ -27,6 +27,7 @@ V=.claude/skills/drive-app/scripts/drive.sh   # 저장소 루트에서
    - 기본 기기를 다른 작업이 쓰고 있으면 꺼진 기기의 복제본을 쓴다: `DRIVE_SIM_NAME="<꺼진 기기 이름>" $V mobile-up --clone`. 켜진 기기는 복제되지 않는다. 복제본은 `down`이 지운다.
    - Metro가 이미 떠 있을 때 `mobile-up`은 다시 빌드한 앱만 갈아 끼운다. 기기를 바꾸려면 `$V mobile-down` 뒤 다시 `mobile-up`을 실행한다. `mobile-down`은 API·웹·DB를 그대로 둔다.
    - 로그인 id는 `mobile-up`마다 새로 정한다(`drive-<시각>`, `.scratch/drive-app/state/login_id`). 그래서 첫 로그인, 곧 가입·동의부터 시작한다. 같은 계정으로 다시 들어가려면 `DRIVE_LOGIN_ID=<id>`를 준다.
+   - 시뮬레이터는 앱을 지워도 키체인(로그인 토큰)을 남긴다. 같은 `up` 안에서 `mobile-down` 뒤 다시 `mobile-up`하면 지난 로그인이 이어져 온보딩이나 홈부터 열린다. 로그인 화면부터 다시 하려면 `down`·`up` 뒤 `mobile-up`을 한다. 새 DB에서는 지난 토큰이 통하지 않는다.
 
 ## Doctor
 
@@ -38,7 +39,7 @@ V=.claude/skills/drive-app/scripts/drive.sh   # 저장소 루트에서
 - 마이그레이션 실패가 없는가.
 - 시뮬레이터가 켜져 있고 조작용 앱이 깔려 있는가.
 - Device Hub 창이 닫혀 있는가.
-- 개발용 로그인 비계(scaffold)가 있는가.
+- Metro가 개발용 로그인 비계(scaffold)를 읽었는가.
 
 `FAIL` 줄이 있으면 그 실행은 조작하지 말고 `$V down` 뒤 `$V up`부터 다시 한다.
 
@@ -80,7 +81,7 @@ V=.claude/skills/drive-app/scripts/drive.sh   # 저장소 루트에서
 - `$V mobile-down`은 모바일만 내린다. Metro를 끄고, 조작용 앱을 지우고, 복제 기기면 기기째 지우고, 비계를 걷는다.
 - `$V down`은 이 실행이 띄운 웹·Metro·API 프로세스 트리를 끈다. 이어서 조작용 앱을 지우고, 복제 기기를 지우고, 비계를 지우고, 전용 DB를 지운다. 증거는 지우지 않는다. 마지막에 남은 증거 파일 목록을 찍는다. 프로세스 이름으로 찾아 끄지 않는다.
 - `$V mobile-clean`은 `mobile-build`가 만든 `apps/mobile/ios/`(만들 때 남긴 표식이 있을 때만), 가짜 `GoogleService-Info.plist`, 빌드 로그를 지운다. 다음 모바일 조작까지 시간이 길면 돌린다.
-- 끝나면 `git status`에 이 스킬이 만든 파일이 없어야 한다. 비계 두 개(`apps/mobile/metro.config.js`, `apps/mobile/.drive-scaffold/`)와 `apps/web/CLAUDE.md`의 agent-rules 덩어리가 그 대상이다.
+- 끝나면 `apps/mobile/.drive-scaffold/`(비계)가 없어야 한다. 이 폴더는 `.gitignore`·`.easignore`에 있어 `git status`에 보이지 않으므로 `ls`로 본다.
 
 ## Helpers
 
@@ -89,15 +90,16 @@ V=.claude/skills/drive-app/scripts/drive.sh   # 저장소 루트에서
 - `drive.sh`: 하네스 본체. 인자 없이 부르면 명령 목록을 찍는다.
 - `web-prelude.js`: `web-run`이 흐름 앞에 붙이는 머리말이다. 위 「Drive」의 함수를 정의한다.
 - `web-evidence.py`: Aside 출력의 `SHOT`·`ARIA` 줄을 그림·글 파일로 풀고, 나머지 줄은 `run.log`에 남긴다. `web-run`이 부른다.
-- `../scaffold/`: 개발용 로그인 비계 원본. `mobile-up`이 `apps/mobile/`에 복사하고, `down`이 지운다.
+- `../scaffold/`: 개발용 로그인 비계 원본. `mobile-up`이 `apps/mobile/.drive-scaffold/`에 복사하고, `down`이 지운다.
 - `../journeys/`: 웹 흐름 파일. 기능 파일이 가리킨다.
 
 ## 한계와 함정
 
 - AI 키는 가짜다. 코칭·리딩 채점·대본 나누기 같은 AI 호출은 실패한다. 파일 저장소도 붙이지 않아서 녹음·영상 올리기는 503이다. 이런 흐름은 지도에 「이 스택에서 막힘」으로 적는다.
-- 시뮬레이터에서 소셜 로그인은 막힌다. 구글은 비밀번호 입력에서, 애플·카카오·네이버는 계정이 필요해서 막힌다. 그래서 `mobile-up`이 비계를 깐다. `metro.config.js`가 `lib/provider-sdk`를 바꿔 「Google로 계속하기」만 개발용 로그인으로 보낸다. 그 뒤의 가입·동의·토큰 흐름은 진짜 앱 코드다. 비계를 빼려면 `DRIVE_DEV_LOGIN=0`을 준다.
+- 시뮬레이터에서 소셜 로그인은 막힌다. 구글은 비밀번호 입력에서, 애플·카카오·네이버는 계정이 필요해서 막힌다. 그래서 `mobile-up`이 비계를 깐다. 비계의 Metro 설정이 `lib/provider-sdk`를 바꿔 「Google로 계속하기」만 개발용 로그인으로 보낸다. 그 뒤의 가입·동의·토큰 흐름은 진짜 앱 코드다. 비계를 빼려면 `DRIVE_DEV_LOGIN=0`을 준다.
+  - 비계 설정은 `mobile-up`이 띄운 Metro만 읽는다. 그 Metro에만 `EXPO_OVERRIDE_METRO_CONFIG`로 경로를 주고, Metro 로그에 비계 줄이 없으면 멈춘다. 그래서 비계가 남아도 `expo start`·`eas build`·Release 빌드는 진짜 구글 로그인을 쓴다.
+  - 저장소에 `apps/mobile/metro.config.js`가 생기면 비계 설정이 그것을 불러 감싼다. 다른 확장자(`metro.config.ts` 등)로 생기면 비계를 고쳐야 한다.
 - 조작용 앱에는 주소 종류(URL scheme)가 없다. 딥링크·공유 링크로 여는 흐름은 이 앱으로 증명할 수 없다.
-- `next dev`(16.4)는 켤 때마다 `apps/web/CLAUDE.md` 끝에 `nextjs-agent-rules` 덩어리를 붙인다. `up`이 그 덩어리만 걷어 낸다. 걷히지 않고 남았으면 커밋하지 말고 `git checkout apps/web/CLAUDE.md`로 되돌린다.
 - Aside 탭이 지원하지 않는 것과 대신 쓰는 방법:
   - `page.on('console')` → `page.console.logs()`(머리말이 끝에 읽는다)
   - `ariaSnapshot` → 머리말의 `aria()`가 innerText로 대신한다
@@ -108,4 +110,6 @@ V=.claude/skills/drive-app/scripts/drive.sh   # 저장소 루트에서
 
 ## 지도 유지
 
-앱이 바뀌어 지도가 틀리면 `/pstack:maintain-verification-skill`로 고친다. 기능 파일은 [docs/specs](../../../docs/specs/README.md)의 기능 id를 따른다.
+앱이 바뀌어 지도가 틀리면 그 기능 파일을 고친다. 바뀐 동작은 코드에서 확인하고, 고친 순서를 이 스택에서 다시 돌려 통과한 것만 적는다. 앱 동작이 실제로 깨졌으면 지도를 맞추지 말고 따로 알린다. 기능 파일은 [docs/specs](../../../docs/specs/README.md)의 기능 id와 [features/README.md](features/README.md) 「기능 파일 형식」을 따른다.
+
+pstack 플러그인을 쓰면 `/pstack:maintain-verification-skill`이 이 점검을 기능마다 돌린다. 저장소 밖 개인 플러그인이라 없을 수 있다.

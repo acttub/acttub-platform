@@ -33,6 +33,7 @@ APP_VERSION="$(sed -n 's/.*"version": *"\([0-9.]*\)".*/\1/p' "$MOBILE/app.json" 
 CLIENT_HEADER="X-Acttub-Client: app/${APP_VERSION}"
 CONTRACT_HEADER="X-Acttub-Contract: three_layers_v1"
 SCAFFOLD_MARK="DRIVE SCAFFOLD (drive-app)"
+SCAFFOLD_DIR="$MOBILE/.drive-scaffold"
 BUILD_DIR="$MOBILE/ios/build/drive"
 DRIVE_APP="$BUILD_DIR/ActtubDrive.app"
 
@@ -84,18 +85,6 @@ java25() {
     [ -n "$h" ] && [ -x "$h/bin/java" ] && "$h/bin/java" -version 2>&1 | head -1 | grep -q '"25' && { printf '%s/bin/java' "$h"; return; }
   done
   die "JDK 25 가 없다(apps/api toolchain 이 25). DRIVE_JAVA_HOME 으로 알려 준다"
-}
-strip_next_agent_rules() {
-  # next dev(16.4)는 켤 때마다 apps/web/CLAUDE.md(AGENTS.md 링크) 끝에 agent-rules 덩어리를 덧붙인다. 추적 파일이므로
-  # 그 덩어리만 걷어 낸다(파일의 다른 변경은 건드리지 않는다). up 이 켠 뒤, down 이 끈 뒤 부른다.
-  python3 - "$WEB_DIR/CLAUDE.md" <<'PY'
-import re, sys
-p = sys.argv[1]
-s = open(p, encoding="utf-8").read()
-t = re.sub(r"\n*<!-- BEGIN:nextjs-agent-rules -->.*?<!-- END:nextjs-agent-rules -->\n?", "\n", s, flags=re.S)
-if t != s:
-    open(p, "w", encoding="utf-8").write(t.rstrip("\n") + "\n")
-PY
 }
 eas_env() { # eas.json development 프로필 env 를 export 줄로 낸다(빌드 키가 .env 가 아니라 여기에만 있다)
   python3 -c "import json,shlex;e=json.load(open('$MOBILE/eas.json'))['build']['development']['env'];print('\n'.join(f'export {k}={shlex.quote(v)}' for k,v in e.items()))"
@@ -163,11 +152,12 @@ cmd_up() {
   # next dev 도 fetch 의 next.revalidate 응답을 이 폴더에 남기고, 키가 API 주소라 지난 실행(다른 DB)의 응답을 먼저 내준다.
   rm -rf "$WEB_DIR/.next/dev/cache/fetch-cache"
   (cd "$WEB_DIR" && node scripts/prepare-public-assets.mjs) > "$STATE/logs/web-assets.log" 2>&1
-  ( cd "$WEB_DIR" && exec env API_ORIGIN="http://127.0.0.1:$api_port" NEXT_TELEMETRY_DISABLED=1 \
+  # 에이전트 환경 변수(CLAUDECODE 등)를 넘기지 않는다. next dev 는 그것으로 에이전트를 감지하면 apps/web/CLAUDE.md(AGENTS.md
+  # 링크)에 안내 덩어리를 덧붙인다.
+  ( cd "$WEB_DIR" && exec env -i PATH="$PATH" HOME="$HOME" API_ORIGIN="http://127.0.0.1:$api_port" NEXT_TELEMETRY_DISABLED=1 \
       corepack pnpm exec next dev --hostname 127.0.0.1 --port "$web_port" ) > "$STATE/logs/web.log" 2>&1 &
   st_set web_pid "$!"
   wait_for 240 "$(st_get web_pid)" "웹 첫 화면" curl -fsS -o /dev/null "http://127.0.0.1:$web_port/"
-  strip_next_agent_rules
   wait_for 30 "$(st_get web_pid)" "웹 → 이 실행의 API 프록시(/health)" \
     health_ours "$web_port"
   log_action "up run=$run head=$sha marker=$marker api=:$api_port web=:$web_port db=$db"
@@ -204,7 +194,7 @@ cmd_doctor() {
 d=json.load(sys.stdin)["devices"]; sys.exit(0 if any(x["udid"]==sys.argv[1] and x["state"]=="Booted" for xs in d.values() for x in xs) else 1)' "$udid" && ok "시뮬레이터 $udid 켜짐" || no "시뮬레이터 $udid 가 꺼져 있다"
     xcrun simctl get_app_container "$udid" "$APP_ID" >/dev/null 2>&1 && ok "$APP_ID 설치됨" || no "$APP_ID 가 설치돼 있지 않다"
     pgrep -x DeviceHub >/dev/null && no "Device Hub 창이 열려 있다. 열려 있으면 AXe 탭이 앱에 안 들어간다(닫는다)" || ok "Device Hub 창 없음"
-    [ "$(head -c 200 "$MOBILE/metro.config.js" 2>/dev/null | grep -c "$SCAFFOLD_MARK")" = 1 ] && ok "개발용 로그인 비계(scaffold) 있음" || say "  note 개발용 로그인 비계 없음(mobile-up 을 DRIVE_DEV_LOGIN=0 으로 띄웠으면 정상)"
+    grep -qs "$SCAFFOLD_MARK" "$STATE/logs/metro.log" && ok "Metro 가 개발용 로그인 비계(scaffold)를 읽었다" || say "  note Metro 가 개발용 로그인 비계를 읽지 않았다(mobile-up 을 DRIVE_DEV_LOGIN=0 으로 띄웠으면 정상)"
   fi
   return "$bad"
 }
@@ -229,8 +219,6 @@ cmd_down() {
   local run db e; run="$(st_get run)"; [ -n "$run" ] || { say "떠 있는 실행이 없다"; return 0; }
   e="$EVIDENCE_ROOT/$run"; [ -d "$e" ] && log_action "down" || true
   kill_tree "$(st_get web_pid)"; mobile_teardown; kill_tree "$(st_get api_pid)"
-  # up 이 중간에 실패했거나 next dev 가 떠 있는 동안 다시 붙였으면 여기서 걷는다.
-  strip_next_agent_rules
   db="$(st_get db)"; [ -n "$db" ] && psql "$PG_ADMIN_URL/postgres" -Atqc "drop database if exists $db with (force)" >/dev/null 2>&1 || true
   [ -d "$STATE/logs" ] && mkdir -p "$e/logs" && cp -R "$STATE/logs/." "$e/logs/"
   rm -rf "$STATE"
@@ -360,21 +348,16 @@ cmd_mobile_build() {
 }
 write_scaffold() {
   # 시뮬레이터에서 구글 로그인은 비밀번호에서 막힌다. 로그인 화면의 구글 버튼만 개발용 로그인(provider development)으로
-  # 바꿔 끼운다. 추적 파일은 고치지 않는다: Metro 설정 하나와 대체 모듈 하나를 만들고 down 이 지운다.
+  # 바꿔 끼운다. 추적 파일은 고치지 않는다: .drive-scaffold/ 에 Metro 설정과 대체 모듈을 두고, 이 실행의 Metro 에만
+  # EXPO_OVERRIDE_METRO_CONFIG 로 그 설정을 준다. 이 폴더는 .gitignore·.easignore 에 있고 down 이 지운다.
   local id="$1"
-  if [ -f "$MOBILE/metro.config.js" ] && ! grep -q "$SCAFFOLD_MARK" "$MOBILE/metro.config.js"; then
-    die "apps/mobile/metro.config.js 가 저장소에 생겼다. 비계를 그 설정을 감싸는 모양으로 고쳐야 한다(SKILL.md 「유지」)"
-  fi
-  mkdir -p "$MOBILE/.drive-scaffold"
-  cp "$SKILL_DIR/scaffold/metro.config.js" "$MOBILE/metro.config.js"
-  sed "s/__DRIVE_LOGIN_ID__/$id/" "$SKILL_DIR/scaffold/provider-sdk.ts" > "$MOBILE/.drive-scaffold/provider-sdk.ts"
+  mkdir -p "$SCAFFOLD_DIR"
+  cp "$SKILL_DIR/scaffold/metro.config.js" "$SCAFFOLD_DIR/metro.config.js"
+  sed "s/__DRIVE_LOGIN_ID__/$id/" "$SKILL_DIR/scaffold/provider-sdk.ts" > "$SCAFFOLD_DIR/provider-sdk.ts"
 }
-remove_scaffold() {
-  grep -qs "$SCAFFOLD_MARK" "$MOBILE/metro.config.js" && rm -f "$MOBILE/metro.config.js"
-  rm -rf "$MOBILE/.drive-scaffold"
-}
+remove_scaffold() { rm -rf "$SCAFFOLD_DIR"; }
 cmd_mobile_up() {
-  local api_port clone=0 udid metro_port id run
+  local api_port clone=0 udid metro_port id run dev_login="${DRIVE_DEV_LOGIN:-1}"
   [ "${1:-}" = --clone ] && clone=1
   api_port="$(st_get api_port)"; run="$(st_get run)"
   pid_alive "$(st_get api_pid)" || die "API 가 떠 있지 않다. 먼저 drive.sh up"
@@ -396,15 +379,19 @@ cmd_mobile_up() {
     fi
     st_set sim_udid "$udid"
     xcrun simctl boot "$udid" 2>/dev/null || true; xcrun simctl bootstatus "$udid" -b >/dev/null
-    # mobile-up 마다 새 id 라서 첫 로그인(가입·동의)부터 시작한다. 같은 계정으로 다시 들어가려면 DRIVE_LOGIN_ID 를 준다.
+    # mobile-up 마다 새 id 다. 같은 up 안에서는 키체인에 남은 지난 로그인이 이어진다(SKILL.md 「Launch」). 같은 계정은 DRIVE_LOGIN_ID 로 준다.
     id="${DRIVE_LOGIN_ID:-drive-$(date +%H%M%S)}"; st_set login_id "$id"
-    [ "${DRIVE_DEV_LOGIN:-1}" = 1 ] && write_scaffold "$id"
+    [ "$dev_login" = 1 ] && write_scaffold "$id"
     metro_port="$(free_port "${DRIVE_METRO_PORT:-18081}")"; st_set metro_port "$metro_port"
     say "Metro :$metro_port (API http://127.0.0.1:$api_port, 캐시 비움)"
     ( cd "$MOBILE" && eval "$(eas_env)" && export EXPO_PUBLIC_API_URL="http://127.0.0.1:$api_port" EXPO_NO_TELEMETRY=1 \
+        && { [ "$dev_login" != 1 ] || export EXPO_OVERRIDE_METRO_CONFIG="$SCAFFOLD_DIR/metro.config.js"; } \
         && exec npx expo start --dev-client --localhost --port "$metro_port" --clear ) < /dev/null > "$STATE/logs/metro.log" 2>&1 &
     st_set metro_pid "$!"
     wait_for 120 "$(st_get metro_pid)" "Metro" sh -c "curl -fsS http://127.0.0.1:$metro_port/status | grep -q running"
+    # Expo 가 EXPO_OVERRIDE_METRO_CONFIG 를 무시하면 구글 버튼이 진짜 구글 로그인으로 가서 비밀번호에서 막힌다. 여기서 멈춘다.
+    [ "$dev_login" != 1 ] || grep -q "$SCAFFOLD_MARK" "$STATE/logs/metro.log" \
+      || die "Metro 가 비계 설정($SCAFFOLD_DIR/metro.config.js)을 읽지 않았다. 로그: $STATE/logs/metro.log"
   fi
   say "앱 설치·실행 ($udid)"
   xcrun simctl uninstall "$udid" "$APP_ID" >/dev/null 2>&1 || true
