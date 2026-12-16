@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import TabLayout from '@/app/(tabs)/_layout';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
-import { setFirstTimeState } from '@/lib/practice/first-time';
+import { setFirstTimeState, setFirstUserInProgress } from '@/lib/practice/first-time';
 
 const mockRouter = { push: jest.fn() };
 
@@ -146,6 +146,19 @@ test('첫 홈·첫 연습 중(첫 사용자)에는 하단바를 숨기고, 첫 �
   expect(screen.getByText('탭바 숨김')).toBeOnTheScreen();
   await act(async () => setFirstTimeState('practiced'));
   expect(screen.getByText('탭바 보임')).toBeOnTheScreen();
+  await act(async () => setFirstTimeState('unknown'));
+});
+
+test('첫 사용자라도 진행 중인 연습(나누는 중 대본·노트 전 코칭)이 있으면 하단바를 보인다 — 연습 탭으로 돌아갈 길(PR #1780 리뷰)', async () => {
+  await render(<TabLayout />);
+  // 아무것도 진행 중이 아닌 첫 사용자 — 숨긴다.
+  await act(async () => setFirstTimeState('first'));
+  expect(screen.getByText('탭바 숨김')).toBeOnTheScreen();
+  // 대본을 나누는 중에 나왔거나, 코칭을 노트 전에 나왔다 — 보인다.
+  await act(async () => setFirstUserInProgress(true));
+  expect(screen.getByText('탭바 보임')).toBeOnTheScreen();
+  await act(async () => setFirstUserInProgress(false));
+  expect(screen.getByText('탭바 숨김')).toBeOnTheScreen();
   await act(async () => setFirstTimeState('unknown'));
 });
 

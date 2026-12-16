@@ -4,7 +4,10 @@ import test from 'node:test';
 
 import {
   firstTimeStateFrom,
+  firstUserHasPracticeInProgress,
   getFirstTimeState,
+  getFirstUserInProgress,
+  setFirstUserInProgress,
   setFirstTimeState,
   shouldRememberGraduation,
   subscribeFirstTimeState,
@@ -92,4 +95,39 @@ test('홈은 첫 사용자 판정을 기기에 남기고, 오래전에 읽은 �
   assert.match(src, /olderPracticedScripts\(scriptList\)/);
   assert.match(src, /setRecordsFailed\(readFailed\)/);
   assert.match(src, /recordsFailed,\n\s+groups,/);
+});
+
+test('첫 사용자라도 진행 중인 연습(나누는 중·나눈 대본, 노트 전 코칭 묶음)이 있으면 하단바를 보인다 — 연습 탭으로 돌아갈 길(PR #1780 리뷰)', () => {
+  const none = { groups: [], scripts: [], splitJobs: 0 };
+  assert.equal(firstUserHasPracticeInProgress(none), false);
+  // 나누는 중인 대본(기기 나누기 작업 기록)
+  assert.equal(firstUserHasPracticeInProgress({ ...none, splitJobs: 1 }), true);
+  // 나눈 대본(아직 끝내지 않은)
+  assert.equal(firstUserHasPracticeInProgress({ ...none, scripts: [{ id: 's1', status: 'reading' }] }), true);
+  assert.equal(firstUserHasPracticeInProgress({ ...none, scripts: [{ id: 's1', status: 'no_cast' }] }), true);
+  // 노트 전에 나간 코칭 묶음 — 숨긴 묶음은 연습 탭에도 없으니 세지 않는다.
+  assert.equal(firstUserHasPracticeInProgress({ ...none, groups: [{ hidden_at: null, practices: [{ note: null }] }] }), true);
+  assert.equal(firstUserHasPracticeInProgress({ ...none, groups: [{ hidden_at: '2026-12-01T00:00:00Z', practices: [{ note: null }] }] }), false);
+});
+
+test('진행 중 여부는 한 곳에 두고 바뀌면 구독자에게 알린다', () => {
+  assert.equal(getFirstUserInProgress(), false);
+  let calls = 0;
+  const off = subscribeFirstTimeState(() => {
+    calls += 1;
+  });
+  setFirstUserInProgress(true);
+  setFirstUserInProgress(true);
+  assert.equal(getFirstUserInProgress(), true);
+  assert.equal(calls, 1);
+  setFirstUserInProgress(false);
+  assert.equal(calls, 2);
+  off();
+});
+
+test('홈이 나누기 작업 기록까지 읽어 진행 중 여부를 적는다', () => {
+  const src = read('app/(tabs)/index.tsx');
+  assert.match(src, /readSplitJobs\(\)/);
+  assert.match(src, /setFirstUserInProgress\(/);
+  assert.match(src, /firstUserHasPracticeInProgress\(/);
 });

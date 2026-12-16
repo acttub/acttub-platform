@@ -2,7 +2,7 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 
 import { tabButton, tabIcon, useTabBarStyle } from '@/components/ui/tab-bar';
-import { useFirstTimeUser } from '@/hooks/use-first-time-user';
+import { useHideTabBarForFirstUser } from '@/hooks/use-first-time-user';
 import { useSpotlightTarget } from '@/hooks/use-spotlight-target';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import { useWarmTabs } from '@/hooks/use-warm-tabs';
@@ -36,7 +36,8 @@ export default function TabLayout() {
   const practiceTarget = useSpotlightTarget(TARGET.tabReading);
   // 첫 홈·첫 연습 중(첫 사용자)에는 하단바를 숨긴다. 첫 연습을 마치거나 「먼저 둘러볼게요」를 고르면 다시 보인다(SOMA-1292).
   // 아직 모를 때(unknown)는 숨기지 않는다 — 기존 사용자의 하단바가 깜빡이지 않게.
-  const firstTime = useFirstTimeUser();
+  // 진행 중인 연습(나누는 중·나눈 대본, 노트 전 코칭)이 있는 첫 사용자도 숨기지 않는다 — 첫 홈엔 연습 탭으로 돌아갈 길이 없다.
+  const hideTabBar = useHideTabBarForFirstUser();
   // 홈이 뜬 뒤 나머지 탭을 하나씩 뒤에서 미리 만든다 — 처음 눌러도 바로 뜨게(lib/tab-warmup).
   const warm = useWarmTabs();
 
@@ -52,7 +53,7 @@ export default function TabLayout() {
     <Tabs
       backBehavior="history"
       screenOptions={{
-        tabBarStyle: firstTime ? { ...tabBarStyle, display: 'none' } : tabBarStyle,
+        tabBarStyle: hideTabBar ? { ...tabBarStyle, display: 'none' } : tabBarStyle,
         tabBarShowLabel: false,
         headerShown: false,
       }}

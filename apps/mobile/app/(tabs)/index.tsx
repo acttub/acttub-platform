@@ -31,7 +31,15 @@ import { hasSeenSpotlight, hasSeenTutorial, markSpotlightSeen, markTutorialSeen 
 import { kstDate } from '@/lib/auditions';
 import { upcomingNotices, type AdmissionsResponse } from '@/lib/admissions';
 import { isKorean, translate as t } from '@/lib/i18n';
-import { firstTimeStateFrom, setFirstTimeState, shouldRememberGraduation, subscribeFirstTimeState } from '@/lib/practice/first-time';
+import {
+  firstTimeStateFrom,
+  firstUserHasPracticeInProgress,
+  setFirstTimeState,
+  setFirstUserInProgress,
+  shouldRememberGraduation,
+  subscribeFirstTimeState,
+} from '@/lib/practice/first-time';
+import { readSplitJobs } from '@/lib/reading/split-jobs';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
 import { currentFirstUseOwner, firstUseDone, graduatedInMemory, hasGraduatedFirstUse, markFirstUseGraduated, type FirstUseDone } from '@/lib/practice/first-use-graduation';
 import { firstDoneStep } from '@/lib/guide-spotlight';
@@ -131,6 +139,8 @@ export default function HomeScreen() {
   // 대본 목록·리딩 회차·참여작 중 못 받은 것이 있다 — 그러면 첫 사용자로 보지 않는다(11/2).
   const [recordsFailed, setRecordsFailed] = useState(false);
   const [scripts, setScripts] = useState<ScriptCard[] | null>(null);
+  // 이 기기에서 나누는 중인 대본 수(lib/reading/split-jobs, 기기 기록이라 네트워크를 쓰지 않는다) — 첫 사용자 하단바에만 쓴다.
+  const [splitJobCount, setSplitJobCount] = useState(0);
   // 게시판 첫 쪽 — 「게시판」·「인기 글」 두 구역이 같이 쓴다(components/home-board). 홈이 보일 때와 당길 때 다시 받는다.
   const [board, setBoard] = useState<HomeBoardState>(null);
   const boardRequest = useRef(0);
@@ -239,6 +249,10 @@ export default function HomeScreen() {
         }
         return [] as PracticeGroup[];
       });
+    // 나누는 중인 대본 — 첫 홈에서 대본을 넣고 나누는 중에 나온 첫 사용자에게 하단바(연습 탭 길)를 보이려고 읽는다.
+    void readSplitJobs().then((jobs) => {
+      if (!isCancelled()) setSplitJobCount(jobs.length);
+    });
     // 오늘 할 것의 리딩 후보 — 이어 읽을 대본. 실패하면 리딩 후보만 빠진다.
     let readFailed = false;
     const scriptsRead = Promise.resolve()
@@ -500,6 +514,11 @@ export default function HomeScreen() {
   useEffect(() => {
     setFirstTimeState(firstTime);
   }, [firstTime]);
+  // 첫 사용자라도 진행 중인 연습(나누는 중·나눈 대본, 노트 전 코칭)이 있으면 하단바를 보인다 — 첫 홈엔 연습 탭으로 돌아갈 길이 없다.
+  const inProgress = firstUserHasPracticeInProgress({ groups, scripts: scripts ?? [], splitJobs: splitJobCount });
+  useEffect(() => {
+    setFirstUserInProgress(inProgress);
+  }, [inProgress]);
 
   // 받기 전 화면은 이 기기에서 지난번에 실제로 그린 홈(lib/skeleton-hint)을 따른다.
   // - 첫 사용자 홈이었으면 기다리지 않고 실제 첫 사용자 홈을 바로 그린다. 고정 글뿐이라 받을 것이 없다.

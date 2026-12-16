@@ -68,6 +68,8 @@ jest.mock('@/components/home-upload-card', () => {
 jest.mock('@/hooks/use-unread-notifications', () => ({ useUnreadNotifications: () => ({ count: 0, badge: null }) }));
 jest.mock('@/lib/practice/session-state', () => ({ setContinueOrigin: jest.fn() }));
 jest.mock('@/lib/reading/store', () => ({ loadIntoCurrent: jest.fn(async () => null) }));
+// 기기에 남은 나누기 작업 기록 — 기본은 없다. 첫 사용자 하단바 시험만 채운다.
+jest.mock('@/lib/reading/split-jobs', () => ({ readSplitJobs: jest.fn(async () => []) }));
 jest.mock('@/lib/reading/resume-open', () => ({ openResume: jest.fn(async () => 'missing') }));
 jest.mock('@/lib/guide-state', () => ({
   hasSeenSpotlight: jest.fn(),
@@ -392,6 +394,37 @@ describe('첫 사용자', () => {
     await render(<HomeScreen />);
 
     expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+  });
+
+  describe('첫 사용자 하단바 — 진행 중인 연습이 있으면 보인다(PR #1780 리뷰)', () => {
+    const { getFirstUserInProgress, setFirstUserInProgress } = jest.requireActual('@/lib/practice/first-time');
+    const { readSplitJobs } = jest.requireMock('@/lib/reading/split-jobs');
+    afterEach(() => {
+      readSplitJobs.mockResolvedValue([]);
+      setFirstUserInProgress(false);
+    });
+
+    test('아무것도 진행 중이 아니면 첫 홈이고 하단바를 숨긴다(진행 중 아님)', async () => {
+      await render(<HomeScreen />);
+      expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+      expect(getFirstUserInProgress()).toBe(false);
+    });
+
+    test('대본을 나누는 중에 나온 첫 사용자 — 첫 홈은 그대로, 하단바는 보인다', async () => {
+      readSplitJobs.mockResolvedValue([{ importId: 'imp1', title: '갈매기' }]);
+      await render(<HomeScreen />);
+      expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+      await waitFor(() => expect(getFirstUserInProgress()).toBe(true));
+    });
+
+    test('노트 전에 나간 코칭 묶음이 있는 첫 사용자 — 하단바는 보인다', async () => {
+      listPracticeGroups.mockResolvedValue({
+        groups: [group({ title: '나간 장면', practices: [round('p1', '2026-08-15T03:00:00Z', false)] })],
+      });
+      await render(<HomeScreen />);
+      expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+      await waitFor(() => expect(getFirstUserInProgress()).toBe(true));
+    });
   });
 
   test('묶음을 못 받으면 첫 사용자로 보지 않는다', async () => {
