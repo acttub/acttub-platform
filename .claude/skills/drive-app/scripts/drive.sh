@@ -28,7 +28,11 @@ STATE="$REPO/.scratch/drive-app/state"
 EVIDENCE_ROOT="${DRIVE_EVIDENCE_ROOT:-$REPO/.scratch/drive-app/evidence}"
 PG_ADMIN_URL="${DRIVE_PG_URL:-postgresql://postgres@127.0.0.1:5432}"
 SIM_NAME="${DRIVE_SIM_NAME:-iPhone 18 Pro}"
-APP_ID="com.acttub.app.drive"
+# 워크트리마다 번들 id·이름을 따로 둔다. 같으면 다른 워크트리의 drive-app 이 같은 기기에서 이 앱을 덮어 깔거나 지우고,
+# 앞 앱 확인(cmd_axe)도 그 앱을 이 실행의 앱으로 여긴다.
+DRIVE_TAG="$(printf '%s' "$REPO" | shasum | cut -c1-6)"
+APP_ID="com.acttub.app.drive.$DRIVE_TAG"
+APP_LABEL="Acttub drive $DRIVE_TAG"
 APP_VERSION="$(sed -n 's/.*"version": *"\([0-9.]*\)".*/\1/p' "$MOBILE/app.json" | head -1)"
 CLIENT_HEADER="X-Acttub-Client: app/${APP_VERSION}"
 CONTRACT_HEADER="X-Acttub-Contract: three_layers_v1"
@@ -335,7 +339,7 @@ cmd_mobile_build() {
   [ -d "$src" ] || die "빌드 산출물이 없다: $src"
   rm -rf "$DRIVE_APP"; ditto "$src" "$DRIVE_APP"
   # 기본 기기의 com.acttub.app(다른 작업이 쓰는 앱)을 덮지 않게 번들 id 를 바꾼다. 위젯(PlugIns)은 조작 대상이 아니라 뺀다.
-  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $APP_ID" -c "Set :CFBundleDisplayName Acttub drive" "$DRIVE_APP/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $APP_ID" -c "Set :CFBundleDisplayName $APP_LABEL" "$DRIVE_APP/Info.plist"
   /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$DRIVE_APP/Info.plist" 2>/dev/null || true
   /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$DRIVE_APP/Info.plist"
   rm -rf "$DRIVE_APP/PlugIns"
@@ -362,6 +366,8 @@ cmd_mobile_up() {
   api_port="$(st_get api_port)"; run="$(st_get run)"
   pid_alive "$(st_get api_pid)" || die "API 가 떠 있지 않다. 먼저 drive.sh up"
   [ -d "$DRIVE_APP" ] || die "조작용 앱이 없다. 먼저 drive.sh mobile-build"
+  [ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$DRIVE_APP/Info.plist" 2>/dev/null)" = "$APP_ID" ] \
+    || die "조작용 앱의 번들 id 가 $APP_ID 가 아니다(옛 빌드). drive.sh mobile-build 를 다시 돌린다"
   [ "$(cat "$BUILD_DIR/built-from" 2>/dev/null)" = "$(git -C "$REPO" rev-parse HEAD)" ] \
     || say "note 앱 네이티브는 $(cut -c1-9 "$BUILD_DIR/built-from") 에서 구웠다. 네이티브(app.json·plugins·package.json)가 바뀌었으면 mobile-clean 뒤 mobile-build"
   if pid_alive "$(st_get metro_pid)"; then
@@ -369,6 +375,8 @@ cmd_mobile_up() {
     udid="$(st_get sim_udid)"; metro_port="$(st_get metro_port)"; id="$(st_get login_id)"
     say "Metro :$metro_port 가 떠 있어 앱만 다시 설치한다"
   else
+    # 여기서 실패하면 Metro·복제 기기·비계를 걷는다. 남기면 다음 mobile-up 이 위의 재사용 길로 가서 비계 확인을 건너뛴다.
+    trap 'rc=$?; [ $rc -ne 0 ] && { say "mobile-up 실패 — 모바일을 정리한다"; mobile_teardown >/dev/null 2>&1 || true; }' EXIT
     udid="$(sim_udid)"; [ -n "$udid" ] || die "시뮬레이터 '$SIM_NAME' 이 없다"
     if [ "$clone" = 1 ]; then
       # 켜진 기기는 복제되지 않는다(SimError 405). 기본 기기를 다른 작업이 켜 두었으면 꺼진 다른 기기를 DRIVE_SIM_NAME 으로 고른다.
@@ -392,6 +400,7 @@ cmd_mobile_up() {
     # Expo 가 EXPO_OVERRIDE_METRO_CONFIG 를 무시하면 구글 버튼이 진짜 구글 로그인으로 가서 비밀번호에서 막힌다. 여기서 멈춘다.
     [ "$dev_login" != 1 ] || grep -q "$SCAFFOLD_MARK" "$STATE/logs/metro.log" \
       || die "Metro 가 비계 설정($SCAFFOLD_DIR/metro.config.js)을 읽지 않았다. 로그: $STATE/logs/metro.log"
+    trap - EXIT
   fi
   say "앱 설치·실행 ($udid)"
   xcrun simctl uninstall "$udid" "$APP_ID" >/dev/null 2>&1 || true
@@ -420,7 +429,7 @@ cmd_axe() {
       # 같은 기기를 다른 작업이 쓰면 그 앱이 앞으로 나올 수 있다. 앞에 있는 앱이 조작용 앱일 때만 누른다.
       local front; front="$(axe describe-ui --udid "$udid" 2>/dev/null | python3 -c 'import json,sys
 d=json.load(sys.stdin); d=d[0] if isinstance(d,list) else d; print(d.get("AXLabel") or "")' 2>/dev/null || true)"
-      [ "$front" = "Acttub drive" ] || die "앞에 있는 앱이 조작용 앱이 아니다('${front:-없음}'). drive.sh shot 으로 화면을 보고, 다른 작업의 앱이면 기다리거나 mobile-up --clone 으로 옮긴다" ;;
+      [ "$front" = "$APP_LABEL" ] || die "앞에 있는 앱이 조작용 앱이 아니다('${front:-없음}'). drive.sh shot 으로 화면을 보고, 다른 작업의 앱이면 기다리거나 mobile-up --clone 으로 옮긴다" ;;
   esac
   log_action "axe $*"
   axe "$@" --udid "$udid"

@@ -22,7 +22,7 @@ V=.claude/skills/drive-app/scripts/drive.sh   # 저장소 루트에서
 ## Launch
 
 1. `$V up`을 실행한다. 순서: API jar를 굽는다 → 전용 DB를 만든다 → API를 띄운다(Flyway가 빈 DB를 끝까지 올린다) → 개발용 로그인을 확인한다 → `next dev`를 띄운다. 첫 실행은 2~4분 걸린다. 마지막 줄에 `준비됨. 웹 http://127.0.0.1:<포트> API http://127.0.0.1:<포트> DB <이름>`이 나오면 준비가 끝난 것이다. 이 줄은 프록시를 거친 `/health`가 이 실행의 표식을 돌려준 뒤에만 나온다. 중간에 실패하면 띄운 것을 스스로 정리한다.
-2. 모바일이 필요하면 `$V mobile-build`를 실행한다. iOS 시뮬레이터용 Debug development build를 만들고 번들 id를 `com.acttub.app.drive`로 바꾼다. 처음엔 20~30분 걸리고, 다시 빌드하면 3분쯤 걸린다. 네이티브(`app.json`·플러그인·`package.json`)가 바뀌지 않았으면 다시 할 필요가 없다. JS는 Metro가 지금 트리에서 준다.
+2. 모바일이 필요하면 `$V mobile-build`를 실행한다. iOS 시뮬레이터용 Debug development build를 만들고 번들 id를 워크트리마다 다른 `com.acttub.app.drive.<워크트리 해시 6자>`로 바꾼다(이름은 `Acttub drive <해시>`). 처음엔 20~30분 걸리고, 다시 빌드하면 3분쯤 걸린다. 네이티브(`app.json`·플러그인·`package.json`)가 바뀌지 않았으면 다시 할 필요가 없다. JS는 Metro가 지금 트리에서 준다.
 3. `$V mobile-up`을 실행한다. Metro를 `--clear`로 띄우고, 기본 기기(`iPhone 18 Pro`)에 조작용 앱을 깔아 켠다. 이어서 `$V wait-ui "Google로 계속하기" 180`이 `보임:`을 찍으면 쓸 수 있다.
    - 기본 기기를 다른 작업이 쓰고 있으면 꺼진 기기의 복제본을 쓴다: `DRIVE_SIM_NAME="<꺼진 기기 이름>" $V mobile-up --clone`. 켜진 기기는 복제되지 않는다. 복제본은 `down`이 지운다.
    - Metro가 이미 떠 있을 때 `mobile-up`은 다시 빌드한 앱만 갈아 끼운다. 기기를 바꾸려면 `$V mobile-down` 뒤 다시 `mobile-up`을 실행한다. `mobile-down`은 API·웹·DB를 그대로 둔다.
@@ -54,7 +54,7 @@ V=.claude/skills/drive-app/scripts/drive.sh   # 저장소 루트에서
   - `waitPath(경로)`, `waitText(글)`
 
   선택자는 역할과 이름(`getByRole`·`getByLabel`)으로 쓴다. 한 흐름은 120초 안에 끝나야 한다. 실패하면 그 순간의 `failure.jpg`·`failure.aria.txt`와 브라우저 콘솔 오류가 남는다.
-- **모바일:** `$V axe tap --label "<접근성 이름>" --wait-timeout 10`, `$V axe type "<글>"`, `$V wait-ui "<글자>" [초]`를 쓴다. 이름은 `axe describe-ui`의 `AXLabel`에서 고른다. 좌표는 쓰지 않는다. `drive.sh axe`는 누르기 전에 앞에 있는 앱이 `Acttub drive`인지 확인하고, 아니면 멈춘다.
+- **모바일:** `$V axe tap --label "<접근성 이름>" --wait-timeout 10`, `$V axe type "<글>"`, `$V wait-ui "<글자>" [초]`를 쓴다. 이름은 `axe describe-ui`의 `AXLabel`에서 고른다. 좌표는 쓰지 않는다. `drive.sh axe`는 누르기 전에 앞에 있는 앱이 이 워크트리의 `Acttub drive <해시>`인지 확인하고, 아니면 멈춘다.
 - **API·DB:**
   - `$V api <METHOD> <경로> [json] [--token T] [--save 이름]`: 앱 헤더 `X-Acttub-Client`·`X-Acttub-Contract`를 붙인다. 운영 경로 토큰은 `drive-admin-token`이다.
   - `$V dev-login <id>`: 개발용 로그인 응답을 받는다.
