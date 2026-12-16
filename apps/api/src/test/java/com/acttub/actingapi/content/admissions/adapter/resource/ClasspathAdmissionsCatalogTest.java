@@ -45,7 +45,8 @@ class ClasspathAdmissionsCatalogTest {
                  "notices":[
                   {"id":"n1","university_id":"u1","discipline":"dance",
                    "stages":[{"order":1,"evaluates":["free_acting","juggling"]},{"order":1,"evaluates":[]}],
-                   "practical_items":[{"category":"magic","stage":2},{"category":"song","stage":1}]},
+                   "practical_items":[{"category":"magic","stage":2},{"category":"song","stage":1}],
+                   "results":[{"year":2026,"competition_rate":"남 9:1 / 여 8:1"}]},
                   {"id":"n1","university_id":"nowhere","discipline":"acting"}]}
                 """;
 
@@ -62,8 +63,30 @@ class ClasspathAdmissionsCatalogTest {
                         + "n1: stages[].order 중복 1; "
                         + "n1: category=magic; "
                         + "n1: practical_items[].stage=2; "
+                        + "n1: results[2026].competition_rate=남 9:1 / 여 8:1; "
                         + "notices[].id 중복: n1; "
                         + "universities에 없는 university_id: nowhere");
+    }
+
+    @Test
+    void competitionRateIsNToOneOrNull() {
+        String rates = """
+                {"universities":[{"id":"u1"}],
+                 "notices":[{"id":"n1","university_id":"u1","results":[
+                   {"year":2026,"competition_rate":"82.15:1"},
+                   {"year":2025,"competition_rate":"41:1"},
+                   {"year":2024,"competition_rate":null},
+                   {"year":2023,"competition_rate":"40.86 : 1"},
+                   {"year":2022,"competition_rate":"82.15"},
+                   {"year":2021,"competition_rate":""}]}]}
+                """;
+
+        assertThatThrownBy(() -> new ClasspathAdmissionsCatalog(reading(rates)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("invalid admissions data: "
+                        + "n1: results[2023].competition_rate=40.86 : 1; "
+                        + "n1: results[2022].competition_rate=82.15; "
+                        + "n1: results[2021].competition_rate=");
     }
 
     @Test

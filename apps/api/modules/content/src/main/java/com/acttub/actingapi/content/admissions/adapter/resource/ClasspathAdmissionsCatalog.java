@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionsResponse;
 import com.acttub.actingapi.content.admissions.app.AdmissionsCatalog;
@@ -43,6 +44,8 @@ class ClasspathAdmissionsCatalog implements AdmissionsCatalog {
             "interview",
             "essay",
             "audition_etc");
+    /** README 「입시결과를 채우는 규칙」의 {@code "N:1"}. 모르는 값은 빈 글자가 아니라 null 로 둔다. */
+    private static final Pattern COMPETITION_RATE = Pattern.compile("\\d+(\\.\\d+)?:1");
 
     private final AdmissionsResponse payload;
 
@@ -114,6 +117,12 @@ class ClasspathAdmissionsCatalog implements AdmissionsCatalog {
                 }
                 if (item.stage() != null && !orders.isEmpty() && !orders.contains(item.stage())) {
                     problems.add(notice.id() + ": practical_items[].stage=" + item.stage());
+                }
+            });
+            notice.results().forEach(result -> {
+                String rate = result.competitionRate();
+                if (rate != null && !COMPETITION_RATE.matcher(rate).matches()) {
+                    problems.add(notice.id() + ": results[" + result.year() + "].competition_rate=" + rate);
                 }
             });
         });
