@@ -1,6 +1,7 @@
 package com.acttub.actingapi.reading.reading;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.time.LocalDate;
@@ -124,6 +125,18 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
                 .isEqualTo(now.plus(2, java.time.temporal.ChronoUnit.MICROS));
         assertThat(voices.dailyUsage(owner, DAY)).isEqualTo(2);
         assertThat(count("reading_voice_usage")).as("이미 저장된 해시를 다시 만든 사람에게는 차감하지 않는다").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("stage 칸은 cloud-voice.md 「엔진과 단계」의 단계 이름만 받는다")
+    void stageTakesOnlyTheSpecStageNames() {
+        List<String> stages = List.of("gemini", "openrouter_free", "fish_free", "openrouter_paid");
+        for (String stage : stages) voices.recordSuccess(owner, DAY, entry(stage), "model", "Kore", stage, 10, now);
+
+        assertThat(jdbc.queryForList("SELECT stage FROM reading_voice_cache ORDER BY created_at, stage", String.class))
+                .containsExactlyInAnyOrderElementsOf(stages);
+        assertThatThrownBy(() -> voices.recordSuccess(owner, DAY, entry("x"), "model", "Kore", "fish_paid", 10, now))
+                .as("만들지 않은 단계").hasStackTraceContaining("ck_reading_voice_cache_stage");
     }
 
     @Test

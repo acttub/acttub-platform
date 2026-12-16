@@ -1788,6 +1788,7 @@ CONSTRAINT reading_sessions reading_sessions_updated_at_not_null NOT NULL update
 CONSTRAINT reading_sessions reading_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT reading_sessions reading_sessions_user_id_not_null NOT NULL user_id
 CONSTRAINT reading_sessions uq_reading_sessions_user_request UNIQUE (user_id, request_id)
+CONSTRAINT reading_voice_cache ck_reading_voice_cache_stage CHECK ((stage = ANY (ARRAY['gemini'::text, 'openrouter_free'::text, 'fish_free'::text, 'openrouter_paid'::text])))
 CONSTRAINT reading_voice_cache reading_voice_cache_byte_size_check CHECK ((byte_size > 0))
 CONSTRAINT reading_voice_cache reading_voice_cache_byte_size_not_null NOT NULL byte_size
 CONSTRAINT reading_voice_cache reading_voice_cache_created_at_not_null NOT NULL created_at
