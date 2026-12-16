@@ -44,7 +44,12 @@ st_del() { rm -f "$STATE/$1"; }
 evid() { local r; r="$(st_get run)"; [ -n "$r" ] || die "떠 있는 실행이 없다. 먼저 drive.sh up"; printf '%s/%s' "$EVIDENCE_ROOT" "$r"; }
 log_action() { local e; e="$(evid)"; mkdir -p "$e"; printf '%s %s\n' "$(date '+%H:%M:%S')" "$*" >> "$e/actions.log"; }
 pid_alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
-port_free() { ! lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+# 포트를 듣는 pid. lsof 는 다른 프로세스 탓에 커널에서 몇 시간씩 멈출 때가 있어 netstat -v 의 process:pid 칸을 읽는다.
+listener_pids() {
+  netstat -anv -p tcp 2>/dev/null | awk -v p="$1" '$6 == "LISTEN" && $4 ~ ("\\." p "$") {
+    for (i = 11; i <= NF; i++) if ($i ~ /:[0-9]+$/) { n = split($i, a, ":"); print a[n]; break } }' | sort -u
+}
+port_free() { [ -z "$(listener_pids "$1")" ]; }
 free_port() { local p="$1"; while ! port_free "$p"; do p=$((p + 1)); [ "$p" -lt $(($1 + 50)) ] || die "$1 근처에 빈 포트가 없다"; done; printf '%s' "$p"; }
 descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do printf '%s\n' "$c"; descendants "$c"; done; }
 kill_tree() {
@@ -56,7 +61,6 @@ kill_tree() {
   kill -9 "$pid" $kids 2>/dev/null || true
 }
 health_ours() { curl -fsS "http://127.0.0.1:$1/health" 2>/dev/null | grep -q "\"commit\":\"$(st_get marker)\""; }
-listener_pids() { lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null || true; }
 owns_port() {
   # 포트를 듣는 프로세스가 기록한 pid 이거나 그 자손인지 본다.
   local port="$1" root="$2" l tree
@@ -156,6 +160,8 @@ cmd_up() {
     || die "개발용 로그인이 가입 단계와 동의 문서를 돌려주지 않았다: $(printf '%s' "$probe" | cut -c1-300)"
 
   say "4/4 웹 개발 서버 :$web_port → API :$api_port"
+  # next dev 도 fetch 의 next.revalidate 응답을 이 폴더에 남기고, 키가 API 주소라 지난 실행(다른 DB)의 응답을 먼저 내준다.
+  rm -rf "$WEB_DIR/.next/dev/cache/fetch-cache"
   (cd "$WEB_DIR" && node scripts/prepare-public-assets.mjs) > "$STATE/logs/web-assets.log" 2>&1
   ( cd "$WEB_DIR" && exec env API_ORIGIN="http://127.0.0.1:$api_port" NEXT_TELEMETRY_DISABLED=1 \
       corepack pnpm exec next dev --hostname 127.0.0.1 --port "$web_port" ) > "$STATE/logs/web.log" 2>&1 &

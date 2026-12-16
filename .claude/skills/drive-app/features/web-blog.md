@@ -28,7 +28,7 @@ Preconditions:
 
 ## Gotchas
 
-- `/blog`는 `revalidate = 300`이다. 개발 서버는 요청마다 새로 그리지만, 운영 빌드(`next start`)는 5분까지 옛 목록을 보여 줄 수 있다. 이 스킬은 개발 서버만 쓴다.
+- 블로그 API 응답은 개발 서버에서도 5분(`revalidate = 300`) 캐시된다(`apps/web/.next/dev/cache/fetch-cache`). 캐시 키가 API 주소라 지난 실행의 글이 먼저 나오므로 `up`이 이 캐시를 비운다. 같은 실행 안에서 목록을 본 뒤 글을 바꾸면 5분 동안 옛 목록이 나올 수 있다. 그때는 `down`·`up` 뒤에 다시 돌린다.
 - 흐름 파일의 제목·본문 글자는 게시 단계의 JSON과 같아야 한다. 하나를 바꾸면 둘 다 고친다.
 - 같은 slug로 다시 게시하면 409 `slug_taken`이다. 같은 실행에서 되풀이하려면 slug를 바꾸거나 `down`·`up` 뒤에 한다.
 - 표지 그림 올리기(`POST /v2/admin/blog-images`)는 파일 저장소가 없어 이 스택에서는 막힌다.
