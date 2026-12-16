@@ -47,7 +47,7 @@ JSON의 모양은 [`Admissions`](../../../../modules/content/src/main/java/com/a
 
 - `universities[].admission_url`: 공식 입학처 주소. 실제로 200을 주는지 확인하고 넣는다.
 - `universities[].campus`: "서울"·"ERICA"처럼 캠퍼스별로 전형이 갈릴 때 적는다. `type`은 `univ`(4년제)·`college`(전문대)다.
-  둘 다 화면 필터로 쓰인다.
+  `type`은 화면 필터로 쓰이고, `campus`는 화면에 그대로 표시된다.
 - `notices[].admission_year`: 학년도다. 2027학년도는 2026년에 치르는 입시다.
 - `notices[].practical_date`: 여러 날이면 첫날이다. `practical_date_end`는 마지막 날이고 하루면 비운다.
 - `notices[].announce_date`: 합격발표일이다.
@@ -56,8 +56,8 @@ JSON의 모양은 [`Admissions`](../../../../modules/content/src/main/java/com/a
 
 ## 전년도 입시결과
 
-**실기 성적 커트라인은 어느 대학도 공개하지 않는다.** `results`에 담기는 등급은 전부
-최종등록자의 *학생부 교과* 성적이다. 화면에서도 이 점을 밝힌다.
+**실기 성적은 대부분의 대학이 공개하지 않는다.** `results`에 담기는 등급은 *학생부 교과*
+성적이고, 실기 성적(`practical_*`)은 공개한 대학만 채운다. 화면에서도 이 점을 밝힌다.
 
 ### 입시결과를 채우는 규칙
 

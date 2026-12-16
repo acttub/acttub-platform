@@ -46,7 +46,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 
 | 설정 | 확인할 값 |
 |---|---|
-| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`, `COMPOSE_PROFILES=edge,backup` |
+| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`, `COMPOSE_PROFILES=edge,backup,pron` |
 | DB | `POSTGRES_PASSWORD`; 사용자·DB 기본값은 `acttub`. `DATABASE_URL`은 Compose가 조립 |
 | 기존 운영 인증 | `JWT_SECRET`, `ADMIN_OPS_TOKEN`, Apple·Google OAuth client ID를 기존 운영과 대조 |
 | 계정 비밀 | `ACCOUNT_IDENTITY_HASH_KEY`, `ACCOUNT_TOKEN_ENCRYPTION_KEY`. 첫 배포 전에 넣고 바꾸지 않는다. 없으면 배포가 멈춘다 |
@@ -109,7 +109,7 @@ curl -sS -X POST https://acttub.com/v2/admin/apple-transfer/transfer-subs \
 운영 수동 배포는 반드시 `main` ref에서 실행한다. DB 복구 중에는 배포와 새 `main` 머지를
 멈춰 복원할 데이터와 앱 버전의 기준을 고정한다.
 
-GitHub 환경마다 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET` 접속 설정, 공개 웹 빌드 설정,
+저장소 시크릿 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET`(접속 설정)과 GitHub 환경마다 공개 웹 빌드 설정,
 `HOME_PUBLIC_URL`을 확인한다. GHCR 패키지는 서버가 읽을 수 있어야 한다.
 웹 공개 설정(GitHub 변수)은 웹 이미지 이름에 들어가므로 바꾼 뒤 다시 배포하면 새로 굽는다. 지문에 들지 않는 베이스 이미지의
 새 패치나 `deploy.yml`의 빌드 명령 변경을 반영할 때만 `rebuild_images=true`로 같은 이름을 다시 굽는다. api·백업 이미지 이름은
@@ -124,7 +124,7 @@ Actions가 GHCR에 같은 이름이 없는 이미지만 빌드·게시한 뒤 �
 `db-manifest.sql`·`schema-fingerprint.sql`을 함께 전송한다.
 `deploy.sh`는 바뀐 web·api만 옛 것 옆에 새로 띄워 proxy를 넘기는 무중단 배포를 하고, 실패하면 옛 컨테이너가 계속 응답하게
 되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다.
-`.env`의 `COMPOSE_PROFILES`에 `pron`이 있으면 `deploy.sh`가 `release.env`에 `PRON_IMAGE`를 쓰고, 새 api가 응답한 뒤
+`deploy.sh`는 받은 `PRON_IMAGE`를 `release.env`에 쓰고, `.env`의 `COMPOSE_PROFILES`에 `pron`이 있으면 새 api가 응답한 뒤
 채점 서비스를 바꾼다. 이미지가 같으면 그대로 둔다. 바꾸는 동안(모델을 올리는 수십 초) 채점 요청은 실패한다 — 그 줄은
 「채점 실패」로 빠지고, 보낸 줄이 모두 실패하면 그 시도가 다시 줄 선다. 이미지가 바뀐 배포는 서버가 수 GB를 당기므로 디스크를 먼저 본다.
 `release.env`가 뒤에 읽히므로 `.env`에 `PRON_IMAGE`가 남아 있어도 쓰이지 않는다.
@@ -147,10 +147,10 @@ curl -fsS https://acttub.com/health
 ```
 
 배포 워크플로는 `deploy.sh`에 기능 스위치를 `DEPLOY_` 접두사로 넘기고(예: `DEPLOY_THREE_LAYERS_ENABLED`), 스크립트는
-받은 값을 `release.env`에 `ACTTUB_` 이름으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
+받은 값을 `release.env`에 `ACTTUB_` 이름(친구 초대·무료 코칭 한도·보상형 광고는 설정 이름 그대로)으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
 `.env`·`compose.yml`·앱의 기본값을 따른다.
 
-환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev에서만 켠다.
+환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 `.env`를 따른다.
 
 ### 로그
 
