@@ -267,7 +267,7 @@ FirstSend(c) ==
     /\ UNCHANGED <<now, userActive, row, chk, served, alerted, crashes>>
 
 \* ask → recordDone: 승인이면 repository.finishFirstPayment — 한 트랜잭션에서 done 을 적고, 계정이 활성이고 구독이 expired 면
-\* active 로 연다(activate 는 status = expired 조건). 이미 done 이었으면 아무것도 하지 않는다. 열지 못하면 REFUND(환불 알림으로).
+\* active 로 연다(activate 는 provider = toss·status = expired 조건, 스토어 줄은 모델 밖). 이미 done 이었으면 아무것도 하지 않는다. 열지 못하면 REFUND(환불 알림으로).
 \* 거절·결과 모름이면 repository.finishPayment.
 FirstOpenedBy(c) ==
     /\ pay' = Finish(loc[c].order, "done")

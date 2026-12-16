@@ -152,7 +152,7 @@ class InMemoryBillingRepository implements BillingRepository {
         }
         finishPayment(payment.orderId(), "done", approvedAt, null, now);
         Subscription s = subscriptions.get(payment.subscriptionId());
-        if (inactiveUsers.contains(s.userId()) || s.status() != Status.EXPIRED) {
+        if (inactiveUsers.contains(s.userId()) || !s.toss() || s.status() != Status.EXPIRED) {
             return false;
         }
         put(new Subscription(s.id(), s.userId(), Status.ACTIVE, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),

@@ -368,7 +368,7 @@ class BillingRepositoryIT {
     // ---- 구독 상태 ----
 
     @Test
-    @DisplayName("finishFirstPayment 는 결제를 done 으로 적고 같은 트랜잭션에서 expired 구독을 active·결제 기간으로 열며 해지·재시도를 비운다. 두 번 와도 참이고 같다. 활성이 아닌 계정이나 이미 expired 가 아닌 구독은 결제만 done 이고 거짓이다")
+    @DisplayName("finishFirstPayment 는 결제를 done 으로 적고 같은 트랜잭션에서 expired 구독을 active·결제 기간으로 열며 해지·재시도를 비운다. 두 번 와도 참이고 같다. 활성이 아닌 계정, 이미 expired 가 아닌 구독, 그 사이 스토어 줄로 바뀐 구독은 결제만 done 이고 거짓이다")
     void finishFirstPaymentRecordsDoneAndOpens() {
         UUID user = member();
         UUID id = subscription(user, "expired", "toss", null);
@@ -399,8 +399,19 @@ class BillingRepositoryIT {
         jdbc.update("UPDATE billing_subscriptions SET status='active', current_period_end=? WHERE id=?", at(now), racerId);
         assertThat(billing.finishFirstPayment(late, null, now)).isFalse();
         assertThat(state(racerId)).startsWith("active - " + now);
-        assertThat(jdbc.queryForList("SELECT status FROM billing_payments WHERE order_id IN ('first-gone','first-late')",
-                String.class)).containsExactly("done", "done");
+
+        UUID switched = member();
+        UUID switchedId = subscription(switched, "expired", "toss", null);
+        Payment stale = first(switchedId, switched, "first-store");
+        billing.openFirstPayment(stale, BillingRules.Plan.MONTHLY, now);
+        assertThat(billing.saveStore(switched, new StoreState(BillingRules.PROVIDER_APPLE, "pro_monthly", "txn-x",
+                BillingRules.Status.EXPIRED, now.minusSeconds(60), now.minusSeconds(1), null), now))
+                .as("승인을 기다리는 사이 스토어 웹훅이 expired 토스 줄을 스토어 줄로 바꾼다").isEqualTo(BillingRepository.StoreSave.SAVED);
+        assertThat(billing.finishFirstPayment(stale, null, now)).as("스토어 줄은 토스 첫 결제로 열지 않는다").isFalse();
+        assertThat(jdbc.queryForObject("SELECT provider || ' ' || status FROM billing_subscriptions WHERE id=?", String.class,
+                switchedId)).isEqualTo("apple expired");
+        assertThat(jdbc.queryForList("SELECT status FROM billing_payments WHERE order_id IN ('first-gone','first-late','first-store')",
+                String.class)).containsExactly("done", "done", "done");
     }
 
     @Test
