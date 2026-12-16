@@ -147,12 +147,23 @@ final class DirectVideoPracticeLoop {
         return PracticeLoopRouter.statusField(parsed.design(), "영상").startsWith("연기 아님");
     }
 
-    /** 연기 영상이 아니어서 끊을 때 배우에게 보이는 고정 문구. */
+    /**
+     * 연기 영상이 아니어서 끊을 때 배우에게 보이는 고정 문구. 모델이 적은 판정 이유는 보여 주지 않고, 다시 찍는 법과 말로
+     * 코칭 받는 길을 알려 준다(SOMA-1291).
+     */
     static String notActingMessage(java.util.Locale language) {
         boolean korean = language == null || "ko".equals(language.getLanguage());
         return korean
-                ? "이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요."
-                : "I couldn't find an acting scene in this video.\nPlease upload a video with your acting in it.";
+                ? "이 영상에서는 연기 장면을 찾지 못했어요.\n얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요."
+                : "I couldn't find an acting scene in this video.\nRecord a scene where you say your lines with your face and voice in the shot. You can also get coaching by talking, without a video.";
+    }
+
+    /** 영상이 너무 짧아({@link #tooShort}) 끊을 때 배우에게 보이는 고정 문구(SOMA-1291). */
+    static String tooShortMessage(java.util.Locale language) {
+        boolean korean = language == null || "ko".equals(language.getLanguage());
+        return korean
+                ? "영상이 너무 짧아서 연기를 볼 수 없었어요.\n대사를 소리 내 말하는 장면을 3초 넘게 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요."
+                : "The video was too short to see your acting.\nRecord a scene of you saying your lines out loud for more than 3 seconds. You can also get coaching by talking, without a video.";
     }
 
     /** 끊은 세션 표시. 노트를 만들지 않는 근거다. */
