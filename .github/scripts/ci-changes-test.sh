@@ -115,7 +115,7 @@ check "api" pull_request dev docs/ARCHITECTURE.md
 # ScheduledSwitchDocTest 가 배포 문서의 복구 스위치 표를 읽는다.
 check "api" pull_request dev docs/deploy/DEPLOY-HOME.md
 # web·mobile 테스트·빌드가 읽는 다른 앱의 파일.
-check "api mobile smoke" pull_request dev apps/api/spec/openapi.json
+check "api mobile smoke web" pull_request dev apps/api/spec/openapi.json
 check "api smoke web" pull_request dev apps/api/src/main/resources/admissions/notices.json
 check "mobile web" pull_request dev apps/mobile/app.json
 check "mobile web" pull_request dev apps/mobile/eas.json

@@ -470,6 +470,77 @@ class PurposeLoopTest {
         assertThat(PurposeRouter.answersAfterWrap(turn)).isTrue();
     }
 
+    /** SOMA-1291: 영상 없이 말로는 첫 「모르겠어요」부터 더 묻지 않고 코치가 정해 준다. 영상 있는 목적·리딩은 예전 그대로다. */
+    @Test void talkDirectsOnTheFirstDontKnow() {
+        var line = state("{\"step\":1,\"questions\":2,\"choices\":[{\"label\":\"첫 대사부터요\",\"at\":null},{\"label\":\"잘 모르겠어요\",\"at\":null}]}");
+        var chip = PurposeRouter.decide(PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.history(line), "잘 모르겠어요",
+                PurposeLoop.pressed(line, "잘 모르겠어요"), null, 2);
+        assertThat(chip.wrap()).isTrue();
+        assertThat(chip.direct()).isTrue();
+        assertThat(chip.dontKnow()).isTrue();
+        assertThat(PurposeLoop.instruction(chip, line, "잘 모르겠어요")).contains("연습용 대사");
+        var early = state("{\"step\":0,\"questions\":1}");
+        for (PurposeRouter.Purpose talk : List.of(PurposeRouter.Purpose.TALK_STUCK, PurposeRouter.Purpose.TALK_CHARACTER, PurposeRouter.Purpose.CONCERN)) {
+            var written = PurposeRouter.decide(talk, PurposeLoop.history(early), "잘 모르겠어요", null, kind(PracticeLoopRouter.Kind.MISSED), 1);
+            assertThat(written.direct()).as(talk + " 글로 쓴 모르겠어요").isTrue();
+            assertThat(written.wrap()).isTrue();
+        }
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.TALK_CHARACTER, PurposeLoop.history(early), "모르겠어요", null, ANSWERED, 1).direct())
+                .as("분류가 답으로 봐도 「모르겠어요」만 쓴 말이면 모르겠다").isTrue();
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.history(early), "뭘 원하는지 모르겠어요", null, ANSWERED, 1).doing())
+                .as("무엇을 모르는지 말한 답은 단계를 밟는다").isEqualTo("line");
+        // 영상 있는 목적은 예전처럼 처음엔 코치 생각을 내놓는다.
+        var video = state("{\"step\":1,\"questions\":1}");
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.STUCK, PurposeLoop.history(video), "잘 모르겠어요", "잘 모르겠어요", null, 2).doing())
+                .isEqualTo("propose");
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.CHARACTER, PurposeLoop.history(video), "잘 모르겠어요", null, kind(PracticeLoopRouter.Kind.MISSED), 2).doing())
+                .isEqualTo("easy");
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.READING, PurposeLoop.history(state("{\"step\":0,\"questions\":1}")), "잘 모르겠어요", "잘 모르겠어요", null, 1).doing())
+                .as("리딩 녹음은 바꾸지 않는다").isEqualTo("propose");
+    }
+
+    /** SOMA-1291: 대본·대사가 없다는 말(버튼 포함)은 영상 없이 말로에서 더 묻지 않고 코치가 정해 준다. */
+    @Test void talkDirectsWhenTheActorHasNoScript() {
+        var view = state("{\"step\":0,\"questions\":1,\"choices\":[{\"label\":\"속마음을 숨기는 사람\",\"at\":null},{\"label\":\"아직 대본이 없어요\",\"at\":null},{\"label\":\"잘 모르겠어요\",\"at\":null}]}");
+        var chip = PurposeRouter.decide(PurposeRouter.Purpose.TALK_CHARACTER, PurposeLoop.history(view), "아직 대본이 없어요",
+                PurposeLoop.pressed(view, "아직 대본이 없어요"), null, 1);
+        assertThat(chip.wrap()).isTrue();
+        assertThat(chip.direct()).isTrue();
+        assertThat(chip.dontKnow()).isFalse();
+        assertThat(chip.kindLabel()).isEqualTo("버튼");
+        var need = state("{\"step\":1,\"questions\":2}");
+        var asked = PurposeRouter.decide(PurposeRouter.Purpose.CONCERN, PurposeLoop.history(need), "대본을 어디서 골라?", null, ANSWERED, 2);
+        assertThat(asked.direct()).isTrue();
+        assertThat(asked.asked()).as("함께 물은 것에는 정리 첫 문장에서 답한다").isTrue();
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.history(state("{\"step\":0,\"questions\":1}")), "대사가 없어요", null, ANSWERED, 1).direct())
+                .isTrue();
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.history(state("{\"step\":0,\"questions\":1}")), "상대 대사가 없어서 혼자 해요", null, ANSWERED, 1).doing())
+                .as("상대 대사가 없다는 말은 대본이 없다는 뜻이 아니다").isEqualTo("line");
+        // 영상 있는 목적은 바꾸지 않는다.
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.CHARACTER, PurposeLoop.history(view), "아직 대본이 없어요", null, ANSWERED, 1).doing())
+                .isEqualTo("cell");
+    }
+
+    @Test void talkSecondRepliesGiveSomethingToTryAndMayRunLonger() {
+        for (String step : List.of("line", "need", "cell")) {
+            var purpose = switch (step) {
+                case "line" -> PurposeRouter.Purpose.TALK_STUCK;
+                case "need" -> PurposeRouter.Purpose.CONCERN;
+                default -> PurposeRouter.Purpose.TALK_CHARACTER;
+            };
+            var turn = PurposeRouter.Turn.moving(purpose, step, "답", false, null);
+            assertThat(PurposeLoop.givesFirst(purpose, turn)).as(step).isTrue();
+            assertThat(PurposeLoop.instruction(turn, null, "말")).as(step).contains("해 봐도 좋아요", "90자 안쪽");
+        }
+        assertThat(PurposeLoop.givesFirst(PurposeRouter.Purpose.STUCK, PurposeRouter.Turn.moving(PurposeRouter.Purpose.STUCK, "line", "답", false, null)))
+                .as("영상 있는 막힌 곳은 그대로").isFalse();
+        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.TALK_CHARACTER)).contains("어떤 작품의 누구예요?", "아직 대본이 없어요")
+                .doesNotContain("어떤 사람이라고 봤어요?\" 또는");
+        var answered = state("{\"step\":1,\"answers\":{\"view\":\"햄릿의 오필리아\"}}");
+        assertThat(PurposeLoop.instruction(PurposeRouter.Turn.moving(PurposeRouter.Purpose.TALK_CHARACTER, "cell", "답", false, "view"), answered, "말"))
+                .contains("배우가 「어떤 작품의 누구인지」 질문에 한 답: 햄릿의 오필리아");
+    }
+
     @Test void thePurposeHistoryIsReadOnceWithZeroForMissingCountsAndBlankForNonTextLines() {
         var empty = PurposeLoop.history(null);
         assertThat(empty).isEqualTo(new PurposeHistory(0, 0, 0, 0, 0, 0, 0, List.of(), -1));

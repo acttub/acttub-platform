@@ -840,6 +840,8 @@ COLUMN user_discovery_answers.other_text ord=4 type=text len=- null=YES default=
 COLUMN user_discovery_answers.source ord=2 type=text len=- null=YES default=-
 COLUMN user_discovery_answers.user_id ord=1 type=uuid len=- null=NO default=-
 COLUMN user_identities.apple_token_encrypted ord=7 type=text len=- null=YES default=-
+COLUMN user_identities.apple_transfer_sub ord=10 type=text len=- null=YES default=-
+COLUMN user_identities.apple_transferred_at ord=11 type=timestamptz len=- null=YES default=-
 COLUMN user_identities.created_at ord=5 type=timestamptz len=- null=NO default=now()
 COLUMN user_identities.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN user_identities.last_used_at ord=9 type=timestamptz len=- null=NO default=now()
@@ -2307,6 +2309,7 @@ INDEX CREATE UNIQUE INDEX uq_scripts_user_request ON public.scripts USING btree 
 INDEX CREATE UNIQUE INDEX uq_transcripts_session_ord ON public.transcripts USING btree (session_id, ord)
 INDEX CREATE UNIQUE INDEX uq_upload_intents_user_request ON public.upload_intents USING btree (user_id, request_id) WHERE (request_id IS NOT NULL)
 INDEX CREATE UNIQUE INDEX uq_user_blocks_pair ON public.user_blocks USING btree (blocker_id, blocked_id)
+INDEX CREATE UNIQUE INDEX uq_user_identities_apple_transfer_sub ON public.user_identities USING btree (apple_transfer_sub) WHERE (apple_transfer_sub IS NOT NULL)
 INDEX CREATE UNIQUE INDEX uq_user_identities_provider_uid ON public.user_identities USING btree (provider, provider_uid)
 INDEX CREATE UNIQUE INDEX uq_user_profile_directions_user_direction ON public.user_profile_directions USING btree (user_id, direction)
 INDEX CREATE UNIQUE INDEX uq_video_transcripts_video ON public.video_transcripts USING btree (video_id)

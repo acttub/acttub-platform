@@ -219,6 +219,15 @@ public final class PurposeRouter {
         if (dontKnow && history.dontKnows() >= 1 || wantsMethod) {
             return Turn.directing(purpose, label, chip, answerLike ? current : null, dontKnow);
         }
+        // 영상 없이 말로(SOMA-1291): 「모르겠어요」는 처음부터, 「대본이 없어요」는 언제든 더 묻지 않고 코치가 해 볼 일을 정해 준다.
+        // 11/4~12/14 운영: 말로 한 첫 코칭 174건 중 48건이 코치 질문에서 멈췄고, 「모르겠어요」에 다시 물었다.
+        // 분류가 「잘 모르겠어요」만 쓴 말을 답으로 봐도 모르겠다로 읽는다.
+        boolean talkDontKnow = dontKnow || !chip && actorText != null && BARE_DONT_KNOW.matcher(actorText).matches();
+        if (purpose.talk() && (talkDontKnow || noScript(actorText))) {
+            Turn turn = Turn.directing(purpose, label, chip, answerLike && !talkDontKnow ? current : null, talkDontKnow);
+            boolean asks = !chip && (classified != null && classified.alsoAsked() || asksSomething(actorText));
+            return asks ? turn.asking() : turn;
+        }
         if (chip) {
             // "잘 모르겠어요" 버튼 처음: 코치가 자기 생각을 내놓는다.
             if (DONT_KNOW.equals(pressed)) {
@@ -311,6 +320,21 @@ public final class PurposeRouter {
         return false;
     }
     private static final Pattern QUOTED_BY_ACTOR = Pattern.compile("[\"“'‘「『][^\"”'’」』]{2,}[\"”'’」』]");
+    /** 「잘 모르겠어요」만 쓴 말. 무엇을 모르는지 말했으면(「뭘 원하는지 모르겠어요」) 답이다. */
+    private static final Pattern BARE_DONT_KNOW = Pattern.compile("\\s*(잘|전혀|아직|글쎄요?|음+)?\\s*모르겠(어요|어|다|네요|습니다)?[\\s.~!…ㅠㅜ]*");
+    /**
+     * 연습할 대본·대사가 없다는 말(띄어쓰기를 지우고 본다). 상대 대사가 없다는 말, 대사 없는 장면·연기, 대사가 없어지는 느낌은
+     * 대본이 없다는 뜻이 아니다.
+     */
+    private static final Pattern NO_SCRIPT = Pattern.compile(
+            "(?<!상대|상대방|상대역)(대본|대사)(이|가|은|는|도)?(아직|하나도|전혀|따로)?없(?!이|어지|어졌|는장면|는부분|는연기|는역|는인물|는게아니|는건아니)"
+            + "|(대본|대사|작품)(을|를|은|는|도)?(아직)?(어디서|어디에서|어떻게|뭘로|뭐로)(골라|고르|고를|구해|구하|구할|찾|정해|정하|정할)"
+            + "|(대본|대사)(을|를|은|는|도)?(아직)?(못|안)(구했|구해|골랐|골라|정했|정해)");
+
+    /** 배우 말이 연습할 대본·대사가 아직 없다는 뜻인가(SOMA-1291). */
+    static boolean noScript(String actorText) {
+        return actorText != null && NO_SCRIPT.matcher(actorText.replaceAll("\\s+", "")).find();
+    }
     /** 인물 카드 여섯 칸(우타 하겐의 질문 축). 순서가 화면 순서다. */
     public static final List<String[]> CELLS = List.of(new String[] {"누구", "who"}, new String[] {"직전 상황", "before"},
             new String[] {"관계", "relation"}, new String[] {"바라는 것", "want"}, new String[] {"막는 것", "obstacle"},

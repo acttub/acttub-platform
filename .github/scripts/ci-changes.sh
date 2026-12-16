@@ -49,6 +49,8 @@ while IFS= read -r f; do
   case "$f" in
     # apps/web/src/features/admissions 가 빌드 때 notices.json 을 읽는다.
     apps/api/src/main/resources/admissions/*) web=true ;;
+    # web 잡 「웹 API 타입」이 커밋한 v2-schema.d.ts 를 이 파일의 생성 결과와 견준다.
+    apps/api/spec/openapi.json) web=true ;;
     # apps/web/tests/app-store-links.test.mjs 가 읽는다.
     apps/mobile/app.json|apps/mobile/eas.json) web=true ;;
     apps/api/*|apps/mobile/*|apps/ops/*|deploy/*) ;;

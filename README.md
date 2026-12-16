@@ -1,6 +1,6 @@
 # acttub-platform
 
-Acttub 플랫폼 모노레포입니다. 웹(`apps/web`)·백엔드(`apps/api`, acting-api)·모바일(`apps/mobile`)이 한 저장소에 있습니다.
+Acttub 플랫폼 모노레포입니다. 웹(`apps/web`)·백엔드(`apps/api`, acting-api)·모바일(`apps/mobile`)·운영 대시보드(`apps/ops`)·리딩 발음 채점 실험 서비스(`apps/pron`)가 한 저장소에 있습니다.
 
 - 폴더 구조: [ARCHITECTURE 「디렉토리 구조」](docs/ARCHITECTURE.md#디렉토리-구조)
 - 작업 규칙과 문서 위치: [CLAUDE.md](CLAUDE.md)

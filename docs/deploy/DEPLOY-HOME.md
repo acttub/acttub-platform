@@ -8,8 +8,9 @@ S3 API로 읽고 쓴다. AWS 자원은 2026-11-25에 모두 지웠다([ADR-026](
 ## 1. 구조와 범위
 
 ```text
-Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → web:3000 → proxy:8080 → api:8080 → db:5432
-Cloudflare → 환경별 Tunnel → cloudflared → ops:4321 → proxy:8080 → api:8080   (운영 대시보드, ops 프로필)
+/v2/*        Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → api:8080 → db:5432
+화면·/health Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → web:3000 → proxy:8080 → api:8080
+ops          Cloudflare → 환경별 Tunnel → cloudflared → ops:4321 → proxy:8080 → api:8080   (운영 대시보드, ops 프로필)
 GitHub Actions → GHCR 이미지 → Tailscale 임시 노드 → SSH → deploy.sh
 PostgreSQL → 매일 pg_dump → R2 백업 버킷 / 파일 → 환경별 R2 파일 버킷
 ```
@@ -50,7 +51,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 
 | 설정 | 확인할 값 |
 |---|---|
-| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`, `COMPOSE_PROFILES=edge,backup` |
+| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`, `COMPOSE_PROFILES=edge,backup,pron` |
 | DB | `POSTGRES_PASSWORD`; 사용자·DB 기본값은 `acttub`. `DATABASE_URL`은 Compose가 조립 |
 | 기존 운영 인증 | `JWT_SECRET`, `ADMIN_OPS_TOKEN`, Apple·Google OAuth client ID를 기존 운영과 대조 |
 | 계정 비밀 | `ACCOUNT_IDENTITY_HASH_KEY`, `ACCOUNT_TOKEN_ENCRYPTION_KEY`. 첫 배포 전에 넣고 바꾸지 않는다. 없으면 배포가 멈춘다 |
@@ -84,13 +85,37 @@ JWT 서명 키를 유지해야 기존 로그인 세션을 이어받는다. `.env
 - 심사 후 끌 때는 `ACTTUB_PG_REVIEW_ENABLED=false`로 바꾸고 승인된 개발 배포로 반영한다.
   동작과 검증은 [billing.pg-review](../specs/billing/pg-review.md)를 따른다.
 
+### 애플 팀 이전 (SOMA-1245)
+
+iOS 앱을 Apple 팀 `9R3T6AUA7X`(보내는 팀)에서 `D5M7KW6PDR`(받는 팀)으로 옮겼다(2026-12-11 수락). 애플 로그인 회원의
+제공자 ID는 팀마다 다르므로 아래 순서로 옮긴다. 애플의 사용자 이전 API는 **2027-02-09**(수락일부터 60일)까지만 쓸 수 있다.
+1~3은 같은 날 이어서 한다. 2를 마치기 전에 로그인한 기존 회원은 찾을 이전용 ID가 없어 가입 화면으로 가고, 3 전에는 처음 온
+애플 신원의 코드 교환이 보내는 팀 키로 나가 거절된다.
+
+1. 운영 `.env`에 보내는 팀 키 셋 `APPLE_MIGRATION_SOURCE_TEAM_ID`·`APPLE_MIGRATION_SOURCE_KEY_ID`·`APPLE_MIGRATION_SOURCE_PRIVATE_KEY`를
+   지금의 `APPLE_*` 값(보내는 팀) 그대로 넣고 같은 이미지로 `deploy.sh`를 다시 실행한다(§3).
+2. 이전용 ID 받기: `{"dry_run":true}`로 대상 수를 확인하고 승인받은 뒤 `{"dry_run":false}`로 실행한다. 한 번에 `limit`(기본 50,
+   최대 200)개를 처리하므로 응답의 `next_after`가 `null`이 될 때까지 그 값을 `after`로 넘겨 다시 부른다. `failures`가 남으면
+   `after` 없이 다시 불러 남은 행만 다시 시도한다.
+3. `APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`를 받는 팀 값으로 바꾸고 `deploy.sh`를 다시 실행한다.
+4. 새 ID로 바꾸기: 2와 같은 방식으로 `new-subs`를 부른다. `APPLE_TEAM_ID`가 받는 팀이 아니면 503으로 멈춘다. 이미 바꾼 회원(그
+   사이 로그인한 회원)은 건너뛰고, `conflicts`는 새 ID가 다른 신원에 이미 있어 덮지 않은 행이라 따로 확인한다.
+5. 2027-02-09가 지나면 보내는 팀 키 셋을 `.env`에서 지운다.
+
+```bash
+curl -sS -X POST https://acttub.com/v2/admin/apple-transfer/transfer-subs \
+  -H "Authorization: Bearer $ADMIN_OPS_TOKEN" -H 'Content-Type: application/json' -d '{"dry_run":true}'
+# 다음 묶음: -d '{"dry_run":false,"limit":50,"after":"<앞 응답의 next_after>"}'
+# 4단계는 같은 몸통으로 /v2/admin/apple-transfer/new-subs
+```
+
 ## 3. Actions와 일상 배포
 
 브랜치와 PR은 [브랜치 전략](../BRANCHING-STRATEGY.md#원칙)을 따른다.
 운영 수동 배포는 반드시 `main` ref에서 실행한다. DB 복구 중에는 배포와 새 `main` 머지를
 멈춰 복원할 데이터와 앱 버전의 기준을 고정한다.
 
-GitHub 환경마다 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET` 접속 설정, 공개 웹 빌드 설정,
+저장소 시크릿 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET`(접속 설정)과 GitHub 환경마다 공개 웹 빌드 설정,
 `HOME_PUBLIC_URL`, 운영 대시보드 빌드 설정을 확인한다. GHCR 패키지는 서버가 읽을 수 있어야 한다.
 운영 대시보드 빌드 설정은 `OPS_HOST`(대시보드 호스트 이름 하나)와 `OPS_ADS_HOSTS`(광고 관리 호스트 이름을 쉼표로 이은 것, 첫째가
 정본)이고 값은 §1 표의 주소다. Astro가 허용 호스트를 빌드 때 굳히므로 실행 때 바꿀 수 없다. 둘 중 하나라도 비면 `build_ops`가
@@ -108,7 +133,7 @@ Actions가 GHCR에 같은 이름이 없는 이미지만 빌드·게시한 뒤 �
 `db-manifest.sql`·`schema-fingerprint.sql`을 함께 전송한다.
 `deploy.sh`는 바뀐 web·api만 옛 것 옆에 새로 띄워 proxy를 넘기는 무중단 배포를 하고, 실패하면 옛 컨테이너가 계속 응답하게
 되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다.
-`.env`의 `COMPOSE_PROFILES`에 `pron`이 있으면 `deploy.sh`가 `release.env`에 `PRON_IMAGE`를 쓰고, 새 api가 응답한 뒤
+`deploy.sh`는 받은 `PRON_IMAGE`를 `release.env`에 쓰고, `.env`의 `COMPOSE_PROFILES`에 `pron`이 있으면 새 api가 응답한 뒤
 채점 서비스를 바꾼다. 이미지가 같으면 그대로 둔다. 바꾸는 동안(모델을 올리는 수십 초) 채점 요청은 실패한다 — 그 줄은
 「채점 실패」로 빠지고, 보낸 줄이 모두 실패하면 그 시도가 다시 줄 선다. 이미지가 바뀐 배포는 서버가 수 GB를 당기므로 디스크를 먼저 본다.
 `release.env`가 뒤에 읽히므로 `.env`에 `PRON_IMAGE`가 남아 있어도 쓰이지 않는다.
@@ -133,10 +158,10 @@ curl -fsS https://acttub.com/health
 ```
 
 배포 워크플로는 `deploy.sh`에 기능 스위치를 `DEPLOY_` 접두사로 넘기고(예: `DEPLOY_THREE_LAYERS_ENABLED`), 스크립트는
-받은 값을 `release.env`에 `ACTTUB_` 이름으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
+받은 값을 `release.env`에 `ACTTUB_` 이름(친구 초대·무료 코칭 한도·보상형 광고는 설정 이름 그대로)으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
 `.env`·`compose.yml`·앱의 기본값을 따른다.
 
-환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev에서만 켠다.
+환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 `.env`를 따른다.
 
 ### 로그
 
@@ -144,12 +169,12 @@ proxy(nginx)와 api는 한 줄에 JSON 하나를 stdout으로 낸다. Docker가 
 맡는다. 프로그램이 직접 밖으로 보내지 않는다. api의 형식은 compose의 `LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash`(Spring
 Boot 내장 logstash 형식)가 정한다. 로컬 `bootRun`과 테스트는 이 값이 없어 일반 글자로 낸다.
 
-한 요청은 nginx를 두 번 지난다(터널 → proxy:3000 → web → proxy:8080 → api). 3000이 `$request_id`(32자 16진수)를 만들어
-`X-Acttub-Trace-Id`로 넘기고, web의 rewrites가 그 헤더를 8080에 그대로 넘기고, 8080은 받은 값을 이어 쓴다. 3000은 손님이
-보낸 값을 믿지 않는다. `X-Request-Id`는 다른 뜻(본문 `request_id`와 같은지 보는 재전송 열쇠)이라 쓰지 않는다. web 서버가
-직접 API를 부르는 공유 미리보기(`/e/[id]`)는 헤더를 넘기지 않아 8080이 새 ID를 만든다.
+`/v2` 요청은 nginx를 한 번 지난다(터널 → proxy:3000 → api). 3000이 `$request_id`(32자 16진수)를 만들어
+`X-Acttub-Trace-Id`로 api에 넘긴다. 3000은 손님이 보낸 값을 믿지 않는다. 화면과 `/health`는 web을 거친다. `/health`는
+web의 rewrites가 그 헤더를 8080에 그대로 넘기고(터널 → proxy:3000 → web → proxy:8080 → api), 8080은 받은 값을 이어 쓴다.
+`X-Request-Id`는 다른 뜻(본문 `request_id`와 같은지 보는 재전송 열쇠)이라 쓰지 않는다. web 서버가 직접 API를 부르는 공유 미리보기(`/e/[id]`)는 헤더를 넘기지 않아 8080이 새 ID를 만든다.
 
-줄의 필드는 코드가 정한다. nginx는 [`deploy/home/proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`다. `port`가 `3000`이면 터널에서 들어온 줄(web까지 걸린 시간), `8080`이면 web이 api를 부른 줄(api까지 걸린 시간)이다. api는 logstash 형식의 공통 필드에 요청 안에서 `trace_id`·`user_id`(`TraceIdFilter`)를 더하고, 줄의 종류를 `message`로 가른다. `request` 줄의 `client`는 클라이언트 버전 헤더(`X-Acttub-Client`)를 줄인 값이다. `app/1.1.2`·`web/0.1.0`처럼 정해진 꼴만 그대로이고, 그 밖은 `other`, 없으면 `none`이다(`ClientLabel`). 426으로 막힌 요청도 `route`와 함께 남는다. `request`는 `TraceIdFilter`, `failure reported`는 `SentryFailureReporter`, `scheduled run`·`scheduled drain`은 `ScheduledTaskLog`가 남긴다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
+줄의 필드는 코드가 정한다. nginx는 [`deploy/home/proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`다. `port`가 `3000`이면 터널에서 들어온 줄이다. `upstream`이 api 컨테이너(`:8080`)면 `/v2` 요청(api까지 걸린 시간), web 컨테이너(`:3000`)면 화면·`/health`(web까지 걸린 시간)다. `8080`이면 web이 api를 부른 줄(`/health`와 공유 페이지 `/e/[id]`, api까지 걸린 시간)이다. api는 logstash 형식의 공통 필드에 요청 안에서 `trace_id`·`user_id`(`TraceIdFilter`)를 더하고, 줄의 종류를 `message`로 가른다. `request` 줄의 `client`는 클라이언트 버전 헤더(`X-Acttub-Client`)를 줄인 값이다. `app/1.1.2`·`web/0.1.0`처럼 정해진 꼴만 그대로이고, 그 밖은 `other`, 없으면 `none`이다(`ClientLabel`). 426으로 막힌 요청도 `route`와 함께 남는다. `request`는 `TraceIdFilter`, `failure reported`는 `SentryFailureReporter`, `scheduled run`·`scheduled drain`은 `ScheduledTaskLog`가 남긴다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
 
 Sentry 이벤트에도 `trace_id` 태그를 붙여 로그와 잇는다. 주기 작업과 요청 스레드 밖(백그라운드 실행기)에서 남긴 줄에는
 `trace_id`·`user_id`가 없다.

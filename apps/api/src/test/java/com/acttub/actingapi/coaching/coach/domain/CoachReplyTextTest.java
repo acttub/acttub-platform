@@ -187,4 +187,26 @@ class CoachReplyTextTest {
         assertThat(CoachReplyText.withoutEcho("네. 상대를 위로하려면, 장면 내내 상대한테 뭘 해 볼래요?", "위로해주고싶어"))
                 .isEqualTo("네. 상대를 위로하려면, 장면 내내 상대한테 뭘 해 볼래요?");
     }
+
+    /** SOMA-1291: 「연습용」 바로 뒤 따옴표(두 개까지)만 근거로 인정하고, 그 밖의 지어낸 따옴표는 그대로 뗀다. */
+    @org.junit.jupiter.api.Test
+    void practiceLinesOnlyCoverTheQuotesRightAfterTheWord() {
+        String shown = "연습용으로 이 두 줄 써 봐요. \"왜 이제 와?\" \"기다렸잖아.\"\n영화에서는 \"너 없이 못 살아\"라고 했죠.";
+        assertThat(CoachReplyText.practiceLines(shown)).containsExactly("왜 이제 와?", "기다렸잖아.");
+        String kept = CoachReplyText.withoutUngroundedQuotes(shown, String.join("\n", CoachReplyText.practiceLines(shown)));
+        assertThat(kept).contains("왜 이제 와?").doesNotContain("너 없이 못 살아");
+        assertThat(CoachReplyText.practiceLines("\"너 없이 못 살아\"에서 붙잡아 봐도 좋아요.")).isEmpty();
+    }
+
+    /** SOMA-1291: 따옴표 안의 물음표·마침표에서 문장을 나누지 않는다. 12/14 실제 모델 출력 그대로다. */
+    @org.junit.jupiter.api.Test
+    void practiceLinesWithPunctuationInsideQuotesStayWhole() {
+        String shown = "이런 인물로 해 봐요. 하고 싶은 말을 꾹 삼키며 상대를 살피는 사람이에요. 연습용으로 \"너 진짜 이럴 거야? 알았어.\" 이 두 줄을 상대를 포기하듯 내뱉어 봐도 좋아요.";
+        var lines = CoachReplyText.practiceLines(shown);
+        assertThat(lines).containsExactly("너 진짜 이럴 거야? 알았어.");
+        String kept = CoachReplyText.withoutUngroundedQuotes(shown, "잘 모르겠어요\n" + String.join("\n", lines));
+        assertThat(kept).contains("이런 인물로 해 봐요", "연습용으로 \"너 진짜 이럴 거야? 알았어.\" 이 두 줄을");
+        assertThat(CoachReplyText.quoteSafeSentences("\"나 이제 안 올 거야. 잘 지내.\"라는 두 줄. 그다음 문장."))
+                .containsExactly("\"나 이제 안 올 거야. 잘 지내.\"라는 두 줄.", "그다음 문장.");
+    }
 }

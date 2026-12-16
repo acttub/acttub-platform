@@ -150,8 +150,17 @@ test('시작 복구 — 서버가 앱 결제를 열었고 아직 Pro 가 아닐 
 
 test('연 구독 할인율·월 환산은 스토어 현지 통화로 — 원화 30%, 달러 16%(내림), 값이 없으면 null', () => {
   const krw = (m, y, per) => ({ monthly: { identifier: '$rc_monthly', product: { identifier: 'm', priceString: '', price: m } }, annual: { identifier: '$rc_annual', product: { identifier: 'y', priceString: '', price: y, pricePerMonthString: per } } });
-  assert.deepEqual(yearlyDeal(krw(3900, 32500, '₩2,708')), { perMonth: '₩2,708', off: 30 });
-  assert.deepEqual(yearlyDeal(krw(1.99, 19.99, '$1.67')), { perMonth: '$1.67', off: 16 });
-  assert.deepEqual(yearlyDeal({ monthly, annual }), { perMonth: null, off: null });
-  assert.deepEqual(yearlyDeal(null), { perMonth: null, off: null });
+  assert.deepEqual(yearlyDeal(krw(3900, 32500, '₩2,708')), { perMonth: '₩2,708', off: 30, save: null });
+  assert.deepEqual(yearlyDeal(krw(1.99, 19.99, '$1.67')), { perMonth: '$1.67', off: 16, save: null });
+  assert.deepEqual(yearlyDeal({ monthly, annual }), { perMonth: null, off: null, save: null });
+  assert.deepEqual(yearlyDeal(null), { perMonth: null, off: null, save: null });
+});
+
+test('연 구독이 아끼는 금액은 스토어 통화 코드로 표기 — 통화 코드가 없거나 두 통화가 다르면 null', () => {
+  const pair = (m, y, mc, yc) => ({ monthly: { identifier: '$rc_monthly', product: { identifier: 'm', priceString: '', price: m, currencyCode: mc } }, annual: { identifier: '$rc_annual', product: { identifier: 'y', priceString: '', price: y, currencyCode: yc } } });
+  assert.match(yearlyDeal(pair(3900, 32500, 'KRW', 'KRW')).save, /14,300/);
+  assert.match(yearlyDeal(pair(1.99, 19.99, 'USD', 'USD')).save, /3\.89/);
+  assert.equal(yearlyDeal(pair(3900, 32500, 'KRW', null)).save, null);
+  assert.equal(yearlyDeal(pair(3900, 32500, 'USD', 'KRW')).save, null);
+  assert.equal(yearlyDeal(pair(2000, 32500, 'KRW', 'KRW')).save, null);
 });
