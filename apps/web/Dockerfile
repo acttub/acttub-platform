@@ -52,8 +52,8 @@ ARG NEXT_PUBLIC_BILLING_WEB_ENABLED=
 # 웹 연 구독(SOMA-1068). "true" 면 /pricing Pro 카드에 월/연 선택이 보인다. 비우면(기본) 월 구독만 보인다.
 # 서버 BILLING_WEB_YEARLY_ENABLED 가 꺼져 있으면 연 구독 결제 창은 열리지 않는다.
 ARG NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED=
-# 브라우저가 API 에 직접 가게 하는 값은 비워 둔다 — 비어 있어야 상대 경로로 나가 이 서버의 rewrites 를
-# 탄다. API 는 compose 네트워크 안에만 있어 브라우저가 닿지 못한다.
+# 브라우저가 API 에 직접 가게 하는 값은 비워 둔다 — 비어 있어야 상대 경로로 나가 앞단 proxy 가 API 로 넘긴다.
+# API 는 compose 네트워크 안에만 있어 브라우저가 닿지 못한다.
 ENV NEXT_PUBLIC_API_BASE_URL=
 # 커밋 SHA 는 비면 안 된다 — Sentry release 가 빈 문자열이 된다(sentry-shared.ts 의 ?? "unknown" 은 빈 값을
 # 못 잡는다). 빌드 컨텍스트에는 .git 이 없으므로 SHA 를 build-arg 로 받는다. 다른 인자는 비어도 뜻이

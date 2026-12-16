@@ -12,9 +12,10 @@
 
 ## 서버 경계
 
-이 앱은 화면을 정적 프리렌더하고 Node 프로세스로 `.next/standalone/`을 서빙하며,
-`/v2/*`·`/health`를 Spring Boot로 프록시합니다. Route Handler·Server Actions·middleware에
-비즈니스 API를 만들지 않고 `apps/api`에 엔드포인트를 추가합니다.
+이 앱은 화면을 정적 프리렌더하고 Node 프로세스로 `.next/standalone/`을 서빙합니다. 배포에서는 앞단 nginx가
+`/v2/*`를 Spring Boot로 바로 보내고, 이 앱의 rewrites는 `/health`와 nginx가 없는 로컬 개발의 `/v2/*`만
+프록시합니다. Route Handler·Server Actions·middleware에 비즈니스 API를 만들지 않고 `apps/api`에 엔드포인트를
+추가합니다.
 
 빌드가 서버 코드를 허용하더라도 이 경계는 그대로입니다. 백엔드가 Next와 Spring Boot로
 갈리면 인증·권한·계약 검증도 두 벌이 됩니다.

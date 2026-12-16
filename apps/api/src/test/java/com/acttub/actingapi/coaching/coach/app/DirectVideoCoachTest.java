@@ -62,7 +62,7 @@ class DirectVideoCoachTest {
         var result = practiceLoopEngine().start(session(), UUID.randomUUID());
         assertThat(result.reply().status()).isEqualTo("complete");
         assertThat(result.reply().message()).isEqualTo(
-                "이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요.");
+                "이 영상에서는 연기 장면을 찾지 못했어요.\n얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.");
         assertThat(result.session().closeReason()).isEqualTo("interrupted");
         assertThat(DirectVideoPracticeLoop.wasCut(result.session().coachingState())).isTrue();
         assertThat(DirectVideoPracticeLoop.note(result.session(), 1)).isNull();
@@ -1598,7 +1598,8 @@ class DirectVideoCoachTest {
     @Test void practiceLoopCutsAVideoTooShortToHoldActingWithoutCallingTheModel() {
         var loopEngine = practiceLoopEngine();
         var result = loopEngine.start(sessionWithDuration(1300), UUID.randomUUID());
-        assertThat(result.reply().message()).startsWith("이 영상에서는 연기 장면을 찾지 못했어요.");
+        assertThat(result.reply().message()).as("짧은 영상은 연기 아님과 다른 문구로 다시 찍는 법을 알려 준다(SOMA-1291)").isEqualTo(
+                "영상이 너무 짧아서 연기를 볼 수 없었어요.\n대사를 소리 내 말하는 장면을 3초 넘게 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.");
         assertThat(result.session().closeReason()).isEqualTo("interrupted");
         assertThat(DirectVideoPracticeLoop.wasCut(result.session().coachingState())).isTrue();
         assertThat(DirectVideoPracticeLoop.note(result.session(), 1)).as("끊은 세션은 노트가 없다").isNull();
@@ -1612,7 +1613,9 @@ class DirectVideoCoachTest {
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(
                 "<설계>\n영상: 연기 아님: 화면이 검고 음악과 잡음만 들린다\n</설계>\n<코치>\n없음\n</코치>");
         var result = loopEngine.start(sessionWithDuration(6600), UUID.randomUUID());
-        assertThat(result.reply().message()).isEqualTo("이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요.");
+        assertThat(result.reply().message()).isEqualTo(
+                "이 영상에서는 연기 장면을 찾지 못했어요.\n얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.");
+        assertThat(result.reply().message()).as("모델이 적은 판정 이유는 배우에게 보이지 않는다").doesNotContain("화면이 검고", "음악");
         assertThat(result.reply().status()).isEqualTo("complete");
         assertThat(result.session().closeReason()).isEqualTo("interrupted");
         assertThat(result.session().turns()).extracting(CoachTurnSnapshot::text).noneMatch(text -> text.contains("없음"));

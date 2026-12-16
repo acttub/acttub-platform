@@ -1,5 +1,8 @@
 import { defineConfig } from 'astro/config'
 import node from '@astrojs/node'
+import { ADS_HOSTS } from './src/lib/ads-host'
+
+const site = 'https://ops.acttub.com'
 
 /**
  * /ops 는 전부 요청 시점에 도는 화면이다(각 페이지의 `prerender = false`).
@@ -7,9 +10,13 @@ import node from '@astrojs/node'
  * 만든다 — coo001.com 에 있던 때와 같은 조합이라 동작 차이가 생기지 않는다.
  */
 export default defineConfig({
-  site: 'https://ops.acttub.com',
+  site,
   output: 'static',
   adapter: node({ mode: 'standalone' }),
+  // Astro 는 이 목록에 맞는 Host·X-Forwarded-Proto 만 Astro.url 에 쓰고, 맞지 않으면 http://localhost:<포트> 로 본다.
+  security: {
+    allowedDomains: [new URL(site).hostname, ...ADS_HOSTS].map((hostname) => ({ hostname, protocol: 'https' })),
+  },
   vite: {
     ssr: {
       // es5-ext contains '#' directory names. Bundle this dependency family so

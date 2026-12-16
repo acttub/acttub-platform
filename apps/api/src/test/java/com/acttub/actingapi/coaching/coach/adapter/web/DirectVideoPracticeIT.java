@@ -90,7 +90,7 @@ class DirectVideoPracticeIT {
         assertThat(LenientJson.asText(opened.at("/conversation/status"))).isEqualTo("closed");
         assertStoredCloseReason(opened, "input_rejected");
         assertThat(LenientJson.asLong(opened.at("/conversation/revision"))).isEqualTo(1);
-        assertThat(LenientJson.asText(opened.path("message"))).contains("연기 장면", "다시 올려").doesNotContain("지어낸");
+        assertThat(LenientJson.asText(opened.path("message"))).contains("연기 장면", "찍어 올려").doesNotContain("지어낸");
         assertThat(opened.path("note").isNull()).isTrue();
         assertThat(jdbc.queryForObject("SELECT stage FROM practices WHERE id=?", String.class, practice)).isEqualTo("closed");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM coach_notes", Integer.class)).isZero();
