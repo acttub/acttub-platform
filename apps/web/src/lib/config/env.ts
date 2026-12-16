@@ -1,5 +1,4 @@
-// "" = same-origin. dev·운영 모두 이 Next 서버의 rewrites가 /v2/*를 백엔드로 넘기므로
-// 브라우저에는 오리진이 하나로 보이고, 기본값을 바꿀 일이 없다.
+// "" = same-origin(앞단이 /v2/*를 API로 넘긴다).
 // 별도 오리진에 API를 둘 때만 NEXT_PUBLIC_API_BASE_URL을 설정한다.
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "");
 

@@ -8,7 +8,8 @@ S3 API로 읽고 쓴다. AWS 자원은 2026-11-25에 모두 지웠다([ADR-026](
 ## 1. 구조와 범위
 
 ```text
-Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → web:3000 → proxy:8080 → api:8080 → db:5432
+/v2/*        Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → api:8080 → db:5432
+화면·/health Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → web:3000 → proxy:8080 → api:8080
 GitHub Actions → GHCR 이미지 → Tailscale 임시 노드 → SSH → deploy.sh
 PostgreSQL → 매일 pg_dump → R2 백업 버킷 / 파일 → 환경별 R2 파일 버킷
 ```
@@ -157,12 +158,12 @@ proxy(nginx)와 api는 한 줄에 JSON 하나를 stdout으로 낸다. Docker가 
 맡는다. 프로그램이 직접 밖으로 보내지 않는다. api의 형식은 compose의 `LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash`(Spring
 Boot 내장 logstash 형식)가 정한다. 로컬 `bootRun`과 테스트는 이 값이 없어 일반 글자로 낸다.
 
-한 요청은 nginx를 두 번 지난다(터널 → proxy:3000 → web → proxy:8080 → api). 3000이 `$request_id`(32자 16진수)를 만들어
-`X-Acttub-Trace-Id`로 넘기고, web의 rewrites가 그 헤더를 8080에 그대로 넘기고, 8080은 받은 값을 이어 쓴다. 3000은 손님이
-보낸 값을 믿지 않는다. `X-Request-Id`는 다른 뜻(본문 `request_id`와 같은지 보는 재전송 열쇠)이라 쓰지 않는다. web 서버가
-직접 API를 부르는 공유 미리보기(`/e/[id]`)는 헤더를 넘기지 않아 8080이 새 ID를 만든다.
+`/v2` 요청은 nginx를 한 번 지난다(터널 → proxy:3000 → api). 3000이 `$request_id`(32자 16진수)를 만들어
+`X-Acttub-Trace-Id`로 api에 넘긴다. 3000은 손님이 보낸 값을 믿지 않는다. 화면과 `/health`는 web을 거친다. `/health`는
+web의 rewrites가 그 헤더를 8080에 그대로 넘기고(터널 → proxy:3000 → web → proxy:8080 → api), 8080은 받은 값을 이어 쓴다.
+`X-Request-Id`는 다른 뜻(본문 `request_id`와 같은지 보는 재전송 열쇠)이라 쓰지 않는다. web 서버가 직접 API를 부르는 공유 미리보기(`/e/[id]`)는 헤더를 넘기지 않아 8080이 새 ID를 만든다.
 
-줄의 필드는 코드가 정한다. nginx는 [`deploy/home/proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`다. `port`가 `3000`이면 터널에서 들어온 줄(web까지 걸린 시간), `8080`이면 web이 api를 부른 줄(api까지 걸린 시간)이다. api는 logstash 형식의 공통 필드에 요청 안에서 `trace_id`·`user_id`(`TraceIdFilter`)를 더하고, 줄의 종류를 `message`로 가른다. `request` 줄의 `client`는 클라이언트 버전 헤더(`X-Acttub-Client`)를 줄인 값이다. `app/1.1.2`·`web/0.1.0`처럼 정해진 꼴만 그대로이고, 그 밖은 `other`, 없으면 `none`이다(`ClientLabel`). 426으로 막힌 요청도 `route`와 함께 남는다. `request`는 `TraceIdFilter`, `failure reported`는 `SentryFailureReporter`, `scheduled run`·`scheduled drain`은 `ScheduledTaskLog`가 남긴다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
+줄의 필드는 코드가 정한다. nginx는 [`deploy/home/proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`다. `port`가 `3000`이면 터널에서 들어온 줄이다. `upstream`이 api 컨테이너(`:8080`)면 `/v2` 요청(api까지 걸린 시간), web 컨테이너(`:3000`)면 화면·`/health`(web까지 걸린 시간)다. `8080`이면 web이 api를 부른 줄(`/health`와 공유 페이지 `/e/[id]`, api까지 걸린 시간)이다. api는 logstash 형식의 공통 필드에 요청 안에서 `trace_id`·`user_id`(`TraceIdFilter`)를 더하고, 줄의 종류를 `message`로 가른다. `request` 줄의 `client`는 클라이언트 버전 헤더(`X-Acttub-Client`)를 줄인 값이다. `app/1.1.2`·`web/0.1.0`처럼 정해진 꼴만 그대로이고, 그 밖은 `other`, 없으면 `none`이다(`ClientLabel`). 426으로 막힌 요청도 `route`와 함께 남는다. `request`는 `TraceIdFilter`, `failure reported`는 `SentryFailureReporter`, `scheduled run`·`scheduled drain`은 `ScheduledTaskLog`가 남긴다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
 
 Sentry 이벤트에도 `trace_id` 태그를 붙여 로그와 잇는다. 주기 작업과 요청 스레드 밖(백그라운드 실행기)에서 남긴 줄에는
 `trace_id`·`user_id`가 없다.
