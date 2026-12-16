@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { Linking, Platform } from 'react-native';
+import { Linking, Platform, Share } from 'react-native';
 
 import ProScreen from '@/app/pro';
 import ProDoneScreen from '@/app/pro-done';
@@ -44,6 +44,7 @@ jest.mock('@/lib/api', () => ({
   api: {
     billingMe: jest.fn(),
     syncStorePurchases: jest.fn(),
+    inviteMe: jest.fn(),
     createPractice: jest.fn(),
     listPracticeGroups: jest.fn(),
   },
@@ -486,4 +487,45 @@ test('Pro 안내 — 이용약관·개인정보 처리방침은 웹 문서를 �
   expect(WebBrowser.openBrowserAsync).toHaveBeenLastCalledWith('https://acttub.com/terms');
   await fireEvent.press(screen.getByLabelText('뒤로'));
   expect(mockRouter.back).toHaveBeenCalled();
+});
+
+// SOMA-1270 — 결제 버튼 위 「돈 안 내고 써 보려면」 친구 초대 띠.
+const inviteMe = api.inviteMe as jest.Mock;
+const invite = { code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 };
+
+test('Pro 안내 — 무료 회원이고 초대가 열려 있으면 결제 버튼 위에 친구 초대 띠가 있고, 누르면 OS 공유를 연다', async () => {
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  inviteMe.mockResolvedValue(invite);
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  await render(<ProScreen />);
+
+  expect(await screen.findByText('돈 안 내고 써 보려면')).toBeOnTheScreen();
+  expect(await screen.findByText(YEARLY_BTN)).toBeOnTheScreen();
+  const hosts = screen.container.queryAll((node) => typeof node.type === 'string');
+  expect(hosts.indexOf(screen.getByText('돈 안 내고 써 보려면') as never)).toBeLessThan(hosts.indexOf(screen.getByText(YEARLY_BTN) as never));
+  await fireEvent.press(screen.getByText('친구 초대하기'));
+  await act(async () => {});
+  expect(share).toHaveBeenCalledTimes(1);
+  expect(logged('invite_share')).toEqual([['invite_share', { from: 'pro', result: 'shared' }]]);
+  expect(logged('invite_card_view')).toEqual([['invite_card_view', { from: 'pro' }]]);
+});
+
+test('Pro 안내 — 이미 Pro 이거나 초대가 닫혀 있으면(404) 친구 초대 띠가 없다', async () => {
+  billingMe.mockResolvedValue(active);
+  inviteMe.mockResolvedValue(invite);
+  const view = await render(<ProScreen />);
+  expect(await screen.findByText('이미 Pro를 이용 중이에요')).toBeOnTheScreen();
+  await act(async () => {});
+  expect(screen.queryByText('돈 안 내고 써 보려면')).not.toBeOnTheScreen();
+  await view.unmount();
+
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  inviteMe.mockRejectedValue(Object.assign(new Error('invite_unavailable'), { status: 404, code: 'invite_unavailable' }));
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  await render(<ProScreen />);
+  expect(await screen.findByText(YEARLY_BTN)).toBeOnTheScreen();
+  await act(async () => {});
+  expect(screen.queryByText('돈 안 내고 써 보려면')).not.toBeOnTheScreen();
+  expect(logged('invite_card_view')).toEqual([]);
 });

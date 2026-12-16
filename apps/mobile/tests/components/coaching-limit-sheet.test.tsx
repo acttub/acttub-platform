@@ -1,14 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Share } from 'react-native';
 
 import { CoachingLimitSheet } from '@/components/pro-ui';
 import { logEvent } from '@/lib/analytics';
+import { api } from '@/lib/api';
 
 const mockRouter = { push: jest.fn() };
 
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 // 확인창이 「광고 보고 1회 더」(SOMA-1067)를 위해 부르는 것들. onRewarded 를 주지 않으므로 서버에 묻지 않는다.
-jest.mock('@/lib/api', () => ({ api: { coachingRewardStatus: jest.fn(), coachingRewardGranted: jest.fn() } }));
+jest.mock('@/lib/api', () => ({
+  api: { coachingRewardStatus: jest.fn(), coachingRewardGranted: jest.fn(), inviteMe: jest.fn(), billingMe: jest.fn() },
+}));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: '11111111-1111-4111-8111-111111111111' } }) }));
 jest.mock('@/lib/full-screen-ad', () => ({ showRewarded: jest.fn() }));
 
@@ -58,4 +62,29 @@ test('[내일 할게요]는 later, 다시 뜬 뒤 바깥을 누르면 close 로 
     ['free_limit_action', { kind: 'coaching', action: 'close' }],
   ]);
   expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+// SOMA-1270 — 버튼 아래 가운데 친구 초대 한 줄.
+const INVITE_LINE = '친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›';
+
+test('초대가 열려 있으면 버튼 아래 친구 초대 줄이 있고, 누르면 확인창 위로 공유를 연다', async () => {
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  await render(<CoachingLimitSheet visible onClose={jest.fn()} from="talk" />);
+
+  await fireEvent.press(await screen.findByText(INVITE_LINE));
+  await act(async () => {});
+  expect(share).toHaveBeenCalledTimes(1);
+  expect(logEvent).toHaveBeenCalledWith('invite_card_view', { from: 'coaching_limit' });
+  expect(logEvent).toHaveBeenCalledWith('invite_share', { from: 'coaching_limit', result: 'shared' });
+});
+
+test('초대가 닫혀 있으면(404) 친구 초대 줄이 없다', async () => {
+  jest.mocked(api.inviteMe).mockRejectedValue(Object.assign(new Error('closed'), { status: 404, code: 'invite_unavailable' }));
+  jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
+  await render(<CoachingLimitSheet visible onClose={jest.fn()} from="talk" />);
+  await act(async () => {});
+  expect(screen.getByText('Pro 알아보기')).toBeOnTheScreen();
+  expect(screen.queryByText(INVITE_LINE)).not.toBeOnTheScreen();
 });

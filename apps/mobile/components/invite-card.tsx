@@ -1,6 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
 import Constants from 'expo-constants';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
 
 import { Button, TextButton } from '@/components/ui/buttons';
@@ -29,7 +29,12 @@ import {
  * 화면이 예전과 같다. 팝업·바텀시트 없이 칸 안에서 끝나고, 처리 중에는 스피너 대신 짧은 문구를 보인다.
  */
 
-type ShareFrom = 'profile' | 'reading_done';
+/**
+ * 초대 줄이 놓인 자리. 공유(`invite_share`)와 보임(`invite_card_view`) 기록의 from 이다. profile_top 은 프로필 탭 「내 정보」 아래
+ * 칸이고(SOMA-1270 에서 위로 옮김), 나머지 넷은 Pro 에 막히는 순간의 줄이다.
+ */
+export type InviteSpot = 'pro' | 'reading_voice' | 'coaching_limit' | 'script_limit' | 'profile_top';
+type ShareFrom = InviteSpot | 'reading_done';
 
 const FAIL_COPY: Record<RedeemFailReason, string> = {
   not_found: 'invite.failNotFound',
@@ -69,6 +74,41 @@ function loadInviteMe(): Promise<InviteMe> {
     });
 }
 
+/** 이미 Pro 인가. 결제 기능이 닫혔거나 못 읽으면 Pro 가 아닌 것으로 본다 — 그 서버에서는 지급 기간이 있어도 Pro 가 아니다. */
+function loadIsPro(): Promise<boolean> {
+  return Promise.resolve()
+    .then(() => api.billingMe())
+    .then((billing) => billing?.pro === true)
+    .catch(() => false);
+}
+
+/**
+ * Pro 에 막히는 자리의 초대 줄이 쓸 코드. 초대를 못 받는 사람(게스트 403)·초대가 닫힌 서버(404)·이미 Pro 면 null 이라 줄을 그리지
+ * 않는다. 줄이 처음 보일 때 `invite_card_view` 를 한 번 남긴다.
+ */
+function useInviteOffer(spot: InviteSpot, { checkPro = true }: { checkPro?: boolean } = {}): string | null {
+  const [code, setCode] = useState<string | null>(null);
+  const viewed = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([loadInviteMe(), checkPro ? loadIsPro() : false])
+      .then(([me, pro]) => alive && !pro && setCode(me.code))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [checkPro]);
+
+  useEffect(() => {
+    if (!code || viewed.current) return;
+    viewed.current = true;
+    logEvent('invite_card_view', { from: spot });
+  }, [code, spot]);
+
+  return code;
+}
+
 /** 보상 수가 늘었으면 지급 이벤트를 남긴다(받은 사람·초대한 사람 모두). */
 function logNewRewards(userId: string | undefined, me: InviteMe): void {
   if (!userId) return;
@@ -77,19 +117,24 @@ function logNewRewards(userId: string | undefined, me: InviteMe): void {
   });
 }
 
-/** 프로필 탭의 「친구 초대」 칸 — 보상 조건 한 줄, 내 코드, [친구 초대하기], 가입 7일 안이면 「초대 코드 입력」. */
+/** 프로필 탭 「내 정보」 아래의 「친구 초대」 칸(SOMA-1270에서 위로 옮김) — 보상 조건 한 줄, 내 코드, [친구 초대하기], 가입 7일 안이면 「초대 코드 입력」. */
 export function InviteCard() {
   const { user } = useAuth();
   const [me, setMe] = useState<InviteMe | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<RedeemFailReason | null>(null);
+  const viewed = useRef(false);
 
   useFocusLoad((alive) => {
     void loadInviteMe()
       .then(async (next) => {
         if (!alive()) return;
         setMe(next);
+        if (!viewed.current) {
+          viewed.current = true;
+          logEvent('invite_card_view', { from: 'profile_top' });
+        }
         logNewRewards(user?.id, next);
         // 딥링크로 받은 코드가 있으면 넣기 칸에 채워 둔다(넣기는 배우가 누른다).
         if (next.can_redeem) {
@@ -135,7 +180,7 @@ export function InviteCard() {
         label={t('invite.share')}
         icon={<Feather name="user-plus" size={16} color={palette.onAccent} />}
         phLabel="invite_share_profile"
-        onPress={() => void shareInvite(me.code, 'profile')}
+        onPress={() => void shareInvite(me.code, 'profile_top')}
       />
       {status && <Text style={styles.status}>{status}</Text>}
       {me.can_redeem && (
@@ -208,6 +253,48 @@ export function InviteShareRow() {
   );
 }
 
+/**
+ * Pro 화면 결제 버튼 위의 연한 파랑 띠(SOMA-1270) — 「돈 안 내고 써 보려면」, 보상 조건, 작은 [친구 초대하기]. 누르면 바로 공유 시트다.
+ * Pro 화면이 이미 받은 구독 상태로 「아직 Pro 가 아님」을 확인한 뒤에만 그리므로(`proChecked`) 구독 상태를 다시 묻지 않는다.
+ */
+export function InviteProStrip({ proChecked = false }: { proChecked?: boolean }) {
+  const code = useInviteOffer('pro', { checkPro: !proChecked });
+  if (!code) return null;
+  return (
+    <View style={styles.strip}>
+      <View style={styles.stripText}>
+        <Text style={styles.stripTitle}>{t('invite.proStripTitle')}</Text>
+        <Text style={styles.stripSub}>{t('invite.reward')}</Text>
+      </View>
+      <Button
+        size="md"
+        label={t('invite.share')}
+        phLabel="invite_share_pro"
+        style={styles.pill}
+        onPress={() => void shareInvite(code, 'pro')}
+      />
+    </View>
+  );
+}
+
+const LINE_COPY: Record<'reading_voice' | 'coaching_limit' | 'script_limit', string> = {
+  reading_voice: 'invite.lineVoice',
+  coaching_limit: 'invite.lineLimit',
+  script_limit: 'invite.lineLimit',
+};
+
+/**
+ * 가운데 글자 버튼 한 줄(SOMA-1270) — 리딩 Pro 목소리 안내 아래, 무료 코칭·대본 한도 확인창 버튼 아래. 누르면 Pro 화면 대신 바로
+ * 공유 시트를 연다(확인창은 그대로 둔다).
+ */
+export function InviteLine({ spot }: { spot: keyof typeof LINE_COPY }) {
+  const code = useInviteOffer(spot);
+  if (!code) return null;
+  return (
+    <TextButton tone="accent" label={t(LINE_COPY[spot])} phLabel={`invite_share_${spot}`} onPress={() => void shareInvite(code, spot)} />
+  );
+}
+
 const styles = StyleSheet.create({
   card: {
     gap: space[3],
@@ -226,4 +313,18 @@ const styles = StyleSheet.create({
   redeemRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space[2] },
   until: { flex: 1, ...type.caption, color: palette.textMeta },
   row: { alignItems: 'center', gap: space[1] },
+  strip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    paddingVertical: space[3],
+    paddingHorizontal: space[4],
+    borderRadius: radius.lg,
+    backgroundColor: palette.blueSoft,
+  },
+  stripText: { flex: 1, gap: 2 },
+  stripTitle: { ...type.body2Bold, color: palette.blueDeep },
+  stripSub: { ...type.caption, color: palette.textSub },
+  // 띠 안의 작은 알약 — 연한 파랑 위라 sm(같은 연한 파랑) 대신 파랑을 쓰고 높이만 32로 줄인다.
+  pill: { height: 32, borderRadius: radius.full, paddingHorizontal: space[3] },
 });

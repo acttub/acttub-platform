@@ -10,6 +10,7 @@ import * as DocumentPicker from 'expo-document-picker';
 
 import { AdSlot } from '@/components/ad-slot';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
+import { InviteLine } from '@/components/invite-card';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { palette } from '@/constants/palette';
 import { Image } from 'expo-image';
@@ -589,6 +590,8 @@ export default function ReadingNew() {
               }}
               confirmDisabled={popup.busy}
             />
+            {/* 버튼 아래 가운데 친구 초대 한 줄(SOMA-1270). */}
+            <InviteLine spot="script_limit" />
           </DialogCard>
         )}
         {popup?.kind === 'free_pick' && (
