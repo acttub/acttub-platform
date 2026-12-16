@@ -46,6 +46,8 @@ sql postgres -c 'create database source'
 sql source <<'SQL'
 create table flyway_schema_history (installed_rank int primary key, version text);
 insert into flyway_schema_history values (1, '1');
+create table users (id int primary key);
+insert into users values (1);
 create table sample (id int primary key, note text, happened_at timestamptz, payload jsonb);
 insert into sample values (1, 'private-first', '2026-09-06 09:00+09', '{"b":2,"a":1}'), (2, null, null, null);
 create sequence sample_seq start 42;
@@ -109,9 +111,19 @@ restore --manifest | diff "$WORK/source.tsv" - >/dev/null || fail '복원 후 �
 if restore "$WORK/source.dump" > "$WORK/retry.log" 2>&1; then fail 'acttub_old를 남겨 둔 재복원을 받아들였다'; fi
 printf '✔ 동일한 덤프 복원 성공, --keep-old 원본 보존, 재복원 거부\n'
 sql postgres -c 'drop database acttub_old with (force)'
-restore "$WORK/source.dump" --expect-manifest "$WORK/source.tsv" >/dev/null
+out="$(restore "$WORK/source.dump" --expect-manifest "$WORK/source.tsv")"
 [ "$(sql postgres -c "select count(*) from pg_database where datname = 'acttub_old'")" = 0 ] || fail '기존 CLI의 old 정리가 바뀌었다'
-printf '✔ 기존 CLI 성공 후 old 정리 유지\n'
+grep -q 'acttub_ro 역할이 없어' <<< "$out" || { printf '%s\n' "$out"; fail '읽기 계정이 없을 때 건너뛴다고 알리지 않았다'; }
+printf '✔ 기존 CLI 성공 후 old 정리 유지, 읽기 계정이 없으면 알리고 넘어간다\n'
+
+sql postgres -c 'create role acttub_ro login'
+restore "$WORK/source.dump" > "$WORK/reader.log" 2>&1 || { cat "$WORK/reader.log"; fail '읽기 계정이 있는 클러스터에서 복원이 실패했다'; }
+reader() { compose exec -T db psql -X -q -v ON_ERROR_STOP=1 -At -U acttub_ro -d acttub -c "$1"; }
+[ "$(reader 'select count(*) from users')" = 1 ] || fail '복원 뒤 acttub_ro가 users를 읽지 못했다'
+[ "$(reader 'select last_value from sample_seq')" = 42 ] || fail '복원 뒤 acttub_ro가 sequence를 읽지 못했다'
+sql acttub -c 'create table after_restore (id int); insert into after_restore values (1)'
+[ "$(reader 'select id from after_restore')" = 1 ] || fail '복원 뒤 앱 계정이 만든 테이블을 acttub_ro가 읽지 못했다'
+printf '✔ 복원 뒤 acttub_ro가 기존·새 테이블과 sequence를 읽는다\n'
 
 # 데이터 대조를 통과한 뒤 앱/Flyway 검증에서 실패해도 swap 전 원본을 복구한다.
 sql acttub -c "update sample set note = 'preserve-on-rollback' where id = 1"
