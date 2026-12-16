@@ -12,6 +12,7 @@ public class ReadingVoiceCacheEntity {
     @Id @Column(name = "hash") String hash;
     @Column(name = "model") String model;
     @Column(name = "voice") String voice;
+    @Column(name = "stage") String stage;
     @Column(name = "byte_size") int byteSize;
     @Column(name = "created_at") Instant createdAt;
     protected ReadingVoiceCacheEntity() {}

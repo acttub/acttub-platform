@@ -698,6 +698,7 @@ COLUMN reading_voice_cache.byte_size ord=4 type=int4 len=- null=NO default=-
 COLUMN reading_voice_cache.created_at ord=5 type=timestamptz len=- null=NO default=-
 COLUMN reading_voice_cache.hash ord=1 type=text len=- null=NO default=-
 COLUMN reading_voice_cache.model ord=2 type=text len=- null=NO default=-
+COLUMN reading_voice_cache.stage ord=6 type=text len=- null=YES default=-
 COLUMN reading_voice_cache.voice ord=3 type=text len=- null=NO default=-
 COLUMN reading_voice_usage.day ord=2 type=date len=- null=NO default=-
 COLUMN reading_voice_usage.lines ord=3 type=int4 len=- null=NO default=-
