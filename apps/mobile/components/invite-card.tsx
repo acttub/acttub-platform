@@ -90,7 +90,7 @@ export function InviteCard() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<RedeemFailReason | null>(null);
-  // 보상을 이 기기·계정에서 처음 본 순간에만 액티가 폴짝 뛴다(SOMA-1257). 다시 열면 false 로 시작해 그리지 않는다.
+  // 보상을 이 기기·계정에서 처음 본 순간에만 액티가 폴짝 뛴다(SOMA-1257). 탭은 내려가지 않으므로 포커스마다 새로 정한다.
   const [celebrate, setCelebrate] = useState(false);
 
   useEffect(() => {
@@ -102,12 +102,14 @@ export function InviteCard() {
   }, [celebrate]);
 
   useFocusLoad((alive) => {
+    // 다시 돌아왔을 때 지난 축하가 답을 기다리는 동안 남아 있지 않게 먼저 내린다.
+    setCelebrate(false);
     void loadInviteMe()
       .then(async (next) => {
         if (!alive()) return;
         setMe(next);
         void takeNewRewards(user?.id, next).then((count) => {
-          if (count > 0) setCelebrate(true);
+          if (alive()) setCelebrate(count > 0);
         });
         // 딥링크로 받은 코드가 있으면 넣기 칸에 채워 둔다(넣기는 배우가 누른다).
         if (next.can_redeem) {
@@ -137,8 +139,17 @@ export function InviteCard() {
     }
   };
 
-  // 초대한 사람도 보상을 받으면(reward_count) 같은 문구를 보인다.
-  const status = me.rewarded || me.reward_count > 0 ? t('invite.rewarded') : me.redeemed ? t('invite.redeemed') : null;
+  // 초대받은 쪽 보상을 기다리는 중이면 그 문구를 먼저 보이고, 초대한 쪽 보상(reward_count)을 받았으면 받은 문구를 같이 보인다.
+  const waiting = me.redeemed && !me.rewarded;
+  const gotReward = me.rewarded || me.reward_count > 0;
+  const statusLines = [waiting && t('invite.redeemed'), gotReward && t('invite.rewarded')].filter(
+    (line): line is string => Boolean(line),
+  );
+  const statusText = statusLines.map((line) => (
+    <Text key={line} style={[styles.status, celebrate && styles.celebrateText]}>
+      {line}
+    </Text>
+  ));
 
   return (
     <View style={styles.card}>
@@ -156,15 +167,15 @@ export function InviteCard() {
         phLabel="invite_share_profile"
         onPress={() => void shareInvite(me.code, 'profile')}
       />
-      {status &&
+      {statusLines.length > 0 &&
         (celebrate ? (
           // 「동작 줄이기」를 켜 두면 ActyMotion 이 멈춘 그림으로 그린다.
           <View style={styles.celebrate}>
             <ActyMotion testID="invite-reward-acty" source={MASCOT.jump} size={MASCOT_SIZE.sm} kind="celebrate" />
-            <Text style={[styles.status, styles.celebrateText]}>{status}</Text>
+            <View style={styles.celebrateLines}>{statusText}</View>
           </View>
         ) : (
-          <Text style={styles.status}>{status}</Text>
+          statusText
         ))}
       {me.can_redeem && (
         <View style={styles.redeem}>
@@ -251,7 +262,8 @@ const styles = StyleSheet.create({
   code: { ...type.captionBold, color: palette.textMeta },
   status: { ...type.caption, color: palette.textSub },
   celebrate: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  celebrateText: { flex: 1 },
+  celebrateLines: { flex: 1, gap: space[1] },
+  celebrateText: { flexShrink: 1 },
   redeem: { gap: space[2] },
   redeemRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space[2] },
   until: { flex: 1, ...type.caption, color: palette.textMeta },

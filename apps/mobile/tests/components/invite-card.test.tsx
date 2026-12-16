@@ -7,8 +7,10 @@ import { InviteCard, InviteShareRow } from '@/components/invite-card';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 
+// 탭을 떠났다 돌아오는 것(다시 포커스)은 mockFocusCount 를 올리고 같은 칸을 다시 그려 흉내 낸다 — 칸은 내려가지 않는다.
+let mockFocusCount = 0;
 jest.mock('expo-router', () => ({
-  useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
+  useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect, mockFocusCount]),
 }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { android: { package: 'com.acttub.app' } } } }));
 jest.mock('expo-image', () => ({ Image: () => null }));
@@ -56,6 +58,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStorage.clear();
   mockUserId = '11111111-1111-4111-8111-111111111111';
+  mockFocusCount = 0;
   (useReducedMotion as jest.Mock).mockReturnValue(false);
 });
 
@@ -199,4 +202,24 @@ test('「동작 줄이기」가 꺼져 있으면 액티가 움직인다', async 
   await render(<InviteCard />);
   expect(await screen.findByTestId('invite-reward-acty')).toBeOnTheScreen();
   expect(withTiming).toHaveBeenCalled();
+});
+
+test('초대받은 보상을 기다리는 중이면, 초대한 보상을 받았어도 기다림 문구를 같이 보인다', async () => {
+  inviteMe.mockResolvedValue({ ...me, can_redeem: false, redeem_until: null, redeemed: true, rewarded: false, reward_count: 1 });
+  await render(<InviteCard />);
+  expect(await screen.findByText('초대 코드를 넣었어요. 첫 연습을 끝내면 Pro 1개월을 받아요.')).toBeTruthy();
+  expect(screen.getByText('친구 초대 보상으로 Pro 1개월을 받았어요.')).toBeTruthy();
+});
+
+test('탭에 다시 돌아와 새 보상이 없으면 액티는 사라지고 받은 문구는 남는다', async () => {
+  inviteMe.mockResolvedValue(rewardedMe);
+  const card = await render(<InviteCard />);
+  expect(await screen.findByTestId('invite-reward-acty')).toBeOnTheScreen();
+
+  mockFocusCount += 1;
+  await card.rerender(<InviteCard />);
+  await waitFor(() => expect(inviteMe).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByTestId('invite-reward-acty')).toBeNull());
+  expect(screen.getByText('친구 초대 보상으로 Pro 1개월을 받았어요.')).toBeTruthy();
+  expect(Haptics.notificationAsync).toHaveBeenCalledTimes(1);
 });
