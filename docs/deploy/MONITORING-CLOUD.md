@@ -38,6 +38,7 @@
 5. PDC network를 만들고 [공식 PDC 절차](https://grafana.com/docs/grafana-cloud/observe-and-act/connect-externally-hosted/private-data-source-connect/configure-pdc/)대로 agent를 준비한다. 대상은 `prometheus:9090`만 허용한다. Cloud에 Prometheus 데이터 소스를 uid `acttub-local-prometheus`, URL `http://prometheus:9090`, 해당 PDC network, 기본 데이터 소스 아님으로 만든다. 수집 구성은 [홈서버 배포 문서](DEPLOY-HOME.md)와 `deploy/monitoring` 절차를 따른다.
 6. **#운영-장애** webhook은 Slack 앱 `acttub-monitoring`의 Incoming Webhooks에서 만든다. **#개발-점검** webhook은 GitHub 비밀값 `SLACK_WEBHOOK_DEV_CHECK`와 같은 것(Slack 앱 `acttub-deploy`)을 쓴다. Grafana의 Alerting > Contact points에서 통합이 Slack인 수신점을 webhook마다 하나씩 만든다. #운영-장애는 이름 `acttub-monitoring-slack`, #개발-점검은 `acttub-monitoring-slack-dev`다. 둘 다 제목은 `{{ template "acttub.slack.title" . }}`, 본문은 `{{ template "acttub.slack.text" . }}`, 복구 메시지 켬. 템플릿 내용은 `apply.py`가 올린다. 실제 대상 채널은 webhook이 정한다.
 7. 로그를 보내려면 stack의 Loki URL·User를 확인하고 `logs:write`만 가진 access policy 토큰을 만료 기한을 두고 만든다. 홈서버에 넣는 순서는 [수집 구성 「dev에 처음 켜는 순서」](../../deploy/monitoring/README.md#dev에-처음-켜는-순서)다.
+8. [매일 차이 확인](#매일-차이-확인)용으로 stack 서비스 계정 `acttub-drift-check`를 basic 역할 Viewer로 만들고, 만료 기한을 둔 토큰을 GitHub Actions 비밀값 `GRAFANA_READ_TOKEN`에 넣는다. Viewer로 충분한 것은 `acttub-monitoring` 폴더가 Viewer에게 보기를, PDC·Synthetic Monitoring 데이터 소스가 Viewer에게 Query 권한(`datasources:read`·`datasources:query`)을 주기 때문이다. 6번의 #운영-장애 webhook은 비밀값 `SLACK_WEBHOOK_OPS_ALERT`에도 넣는다.
 
 토큰은 레포 밖 권한 `0600` 파일이나 비밀 관리 도구에서 환경변수로 공급한다. 셸의 `set -x`, 명령행 인수, 스크린샷, PR·로그에 토큰을 남기지 않는다. PDC signing token·환경별 수집 토큰은 홈서버 측에만 둔다.
 
@@ -68,6 +69,12 @@ python3 apply.py apply    # 같은 차이를 반영하고, 적용 뒤 차이가 
 `cloud.json`의 `health_origins` 키가 외부 점검·환경별 규칙·대시보드 환경 선택의 공통 기준이다. `dev`·`prod` 중 하나 또는 둘 다를 허용하며 빈 객체와 다른 환경 이름은 거절한다. 수집 설정의 `config.environments`도 같은 환경 집합으로 맞춘다.
 
 두 환경이면 대시보드 셋과 환경마다의 규칙·점검, 공유 규칙을 만들고 화면 기본값은 prod다. 한 환경이면 다른 환경의 점검·규칙·화면 선택값을 만들지 않는다. 환경을 빼면 그 환경 규칙은 그룹 교체로 사라지지만 외부 점검은 남으므로, 점검 삭제는 사용량과 복구를 따로 검토해 사람이 한다.
+
+### 매일 차이 확인
+
+`.github/workflows/grafana-drift.yml`이 매일 09:30 KST에 dev의 이 폴더로 `apply.py check`를 돌린다. `check`는 `diff`와 같은 JSON을 찍고, 값이 있는 항목이 하나라도 있으면 종료 코드 2로 끝난다. `diff`의 `No changes.`와 달리 `contacts_missing`·`contact_unwired`·`checks_unmanaged`도 차이로 센다. 수신점이 없어지면 알림이 Slack에 가지 않기 때문이다.
+같으면 조용히 끝난다. 다르면 다른 항목을, 확인이 실패하면 그 사실을 #운영-장애에 보낸다. 차이를 받으면 `diff`로 보고 `apply`로 맞춘다. 화면에서 일부러 고친 것이면 레포에 먼저 옮긴다.
+토큰은 Viewer 서비스 계정 것이라 Cloud를 바꾸지 못한다. 만료되면 확인이 HTTP 401로 실패해 같은 채널로 알리므로, [처음 한 번 사람이 준비하는 것](#처음-한-번-사람이-준비하는-것) 8번대로 다시 발급한다. 손으로 돌릴 때는 `gh workflow run grafana-drift.yml`이다.
 
 ## 외부 점검과 예산
 

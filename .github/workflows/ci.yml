@@ -208,6 +208,7 @@ jobs:
           .github/scripts/ci-changes-test.sh
           .github/scripts/dev-merge-digest-test.sh
           .github/scripts/doc-refs-test.sh
+          .github/scripts/grafana-drift-notify-test.sh
           .github/scripts/jira-status-test.sh
           deploy/guard-test.sh
           deploy/home/deploy-test.sh
