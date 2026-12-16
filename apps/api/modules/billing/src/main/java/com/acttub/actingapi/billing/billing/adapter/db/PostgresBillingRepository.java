@@ -177,12 +177,17 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     /**
-     * 구독 줄을 {@code FOR UPDATE} 로 잡은 뒤 조건을 본다. 같은 사람의 다른 첫 결제는 이 트랜잭션이 끝날 때까지 기다리고, 그다음
-     * 문장들이 새 스냅숏으로 이 결제를 본다. 잠금 없이 조건부 INSERT 한 문장으로 쓰면 둘이 서로의 미확정 결제를 못 보고 함께 넣는다.
+     * 카드 저장·탈퇴와 같은 순서로 users 행 다음에 구독 줄을 {@code FOR UPDATE} 로 잡은 뒤 조건을 본다. 결제 INSERT 의 외래 키 확인이
+     * users 행을 잡으므로, 구독 줄을 먼저 잡으면 users → 구독 순서로 오는 카드 저장·탈퇴와 서로 기다린다. 같은 사람의 다른 첫 결제는
+     * 이 트랜잭션이 끝날 때까지 기다리고, 그다음 문장들이 새 스냅숏으로 이 결제를 본다. 잠금 없이 조건부 INSERT 한 문장으로 쓰면 둘이
+     * 서로의 미확정 결제를 못 보고 함께 넣는다.
      */
     @Override
     public FirstPaymentOpening openFirstPayment(Payment payment, BillingRules.Plan plan, Instant now) {
         return transaction.execute(tx -> {
+            if (!lockActiveUser(payment.userId())) {
+                return FirstPaymentOpening.WITHDRAWN;
+            }
             BillingSubscriptionEntity row = subscriptions.lockById(payment.subscriptionId())
                     .orElseThrow(() -> new EmptyResultDataAccessException(1));
             if (!BillingRules.PROVIDER_TOSS.equals(row.getProvider())

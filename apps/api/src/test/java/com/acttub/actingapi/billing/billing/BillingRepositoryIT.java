@@ -234,7 +234,7 @@ class BillingRepositoryIT {
     }
 
     @Test
-    @DisplayName("openFirstPayment 는 toss 의 expired 구독이고 결과 모르는 결제가 없을 때만 요금제·금액·updated_at 을 적고 첫 결제를 unknown 으로 넣는다. 이미 구독 중이면 SUBSCRIBED, 결과 모르는 결제가 있으면 PENDING 이고 아무것도 쓰지 않는다")
+    @DisplayName("openFirstPayment 는 toss 의 expired 구독이고 결과 모르는 결제가 없을 때만 요금제·금액·updated_at 을 적고 첫 결제를 unknown 으로 넣는다. 이미 구독 중이면 SUBSCRIBED, 결과 모르는 결제가 있으면 PENDING, 계정이 활성이 아니면 WITHDRAWN 이고 아무것도 쓰지 않는다")
     void openFirstPaymentOnlyBeforePaying() {
         UUID user = member();
         UUID expired = subscription(user, "expired", "toss", null);
@@ -249,10 +249,16 @@ class BillingRepositoryIT {
                 .isEqualTo(FirstPaymentOpening.SUBSCRIBED);
         assertThat(billing.openFirstPayment(first(store, user, "first-4"), BillingRules.Plan.YEARLY, now.plusSeconds(5)))
                 .isEqualTo(FirstPaymentOpening.SUBSCRIBED);
+        UUID gone = member();
+        UUID goneId = subscription(gone, "expired", "toss", null);
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", gone);
+        assertThat(billing.openFirstPayment(first(goneId, gone, "first-5"), BillingRules.Plan.YEARLY, now.plusSeconds(5)))
+                .as("탈퇴가 먼저 끝났다").isEqualTo(FirstPaymentOpening.WITHDRAWN);
 
         assertThat(planAndAmount(expired)).isEqualTo("yearly 32500");
         assertThat(planAndAmount(active)).isEqualTo("monthly 3900");
         assertThat(planAndAmount(store)).isEqualTo("monthly 3900");
+        assertThat(planAndAmount(goneId)).isEqualTo("monthly 3900");
         assertThat(instant("SELECT updated_at FROM billing_subscriptions WHERE id=?", expired)).isEqualTo(now.plusSeconds(5));
         assertThat(instant("SELECT updated_at FROM billing_subscriptions WHERE id=?", active)).isEqualTo(now);
         assertThat(jdbc.queryForList("SELECT order_id || ' ' || kind || ' ' || status FROM billing_payments", String.class))
@@ -260,7 +266,7 @@ class BillingRepositoryIT {
     }
 
     @Test
-    @DisplayName("같은 사람의 첫 결제를 두 요청이 함께 열면 뒤의 것이 구독 줄 잠금에서 앞의 커밋을 기다렸다가 PENDING 이다. 앞의 것이 되돌리면 뒤의 것이 연다")
+    @DisplayName("같은 사람의 첫 결제를 두 요청이 함께 열면 뒤의 것이 계정 행 잠금에서 앞의 커밋을 기다렸다가 PENDING 이다. 앞의 것이 되돌리면 뒤의 것이 연다")
     void twoFirstPaymentsOfTheSamePerson() throws Exception {
         UUID user = member();
         UUID id = subscription(user, "expired", "toss", null);
@@ -269,7 +275,7 @@ class BillingRepositoryIT {
         try {
             Future<FirstPaymentOpening> later = first.pool.submit(() ->
                     billing.openFirstPayment(first(id, user, "first-race-2"), BillingRules.Plan.YEARLY, now));
-            assertThat(awaitStatementWaitingOn("billing_subscriptions")).startsWith("select").contains("for update");
+            assertThat(awaitStatementWaitingOn("users")).startsWith("select").contains("for update");
             first.commit();
             assertThat(first.result()).isEqualTo(FirstPaymentOpening.OPENED);
             assertThat(later.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.PENDING);
@@ -285,7 +291,7 @@ class BillingRepositoryIT {
         try {
             Future<FirstPaymentOpening> later = rolledBack.pool.submit(() ->
                     billing.openFirstPayment(first(undoneId, other, "first-undo-2"), BillingRules.Plan.YEARLY, now));
-            awaitStatementWaitingOn("billing_subscriptions");
+            awaitStatementWaitingOn("users");
             rolledBack.rollback();
             assertThat(later.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.OPENED);
         } finally {
@@ -654,8 +660,9 @@ class BillingRepositoryIT {
         })).containsExactly("update billing_checkouts");
         Payment opened = first(id, user, "first-s");
         soft.assertThat(statementsOf(() -> billing.openFirstPayment(opened, BillingRules.Plan.YEARLY, now)))
-                .as("구독 줄을 잠그고 조건을 본 뒤 요금제를 적고 결제를 넣는다")
-                .containsExactly("select billing_subscriptions for update of bse1_0", "select billing_payments",
+                .as("카드 저장·탈퇴와 같은 순서로 계정 행과 구독 줄을 잠그고 조건을 본 뒤 요금제를 적고 결제를 넣는다")
+                .containsExactly("select users for update of ue1_0", "select billing_subscriptions for update of bse1_0",
+                        "select billing_payments",
                         "update billing_subscriptions", "insert billing_payments on conflict");
         soft.assertThat(statementsOf(() -> billing.finishFirstPayment(opened, null, now)))
                 .containsExactly("select users for update of ue1_0", "update billing_payments", "update billing_subscriptions");

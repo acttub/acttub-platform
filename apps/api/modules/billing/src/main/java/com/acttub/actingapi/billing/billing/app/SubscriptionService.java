@@ -334,6 +334,10 @@ public class SubscriptionService {
             // 다른 창의 첫 결제 결과를 아직 모른다. 결제하지 않는다 — 웹 결과 화면은 /me 로 서버 상태를 다시 읽는다.
             return Result.UNKNOWN;
         }
+        if (opening == FirstPaymentOpening.WITHDRAWN) {
+            // 카드를 저장한 뒤 탈퇴가 끝났다. 탈퇴가 키를 지웠고 결제하지 않는다.
+            return Result.FAILED;
+        }
         Subscription sub = repository.findById(subscriptionId).orElseThrow();
         return switch (ask(sub, payment, now)) {
             case DONE -> Result.DONE;

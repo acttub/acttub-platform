@@ -127,6 +127,9 @@ class InMemoryBillingRepository implements BillingRepository {
 
     @Override
     public FirstPaymentOpening openFirstPayment(Payment payment, BillingRules.Plan plan, Instant now) {
+        if (inactiveUsers.contains(payment.userId())) {
+            return FirstPaymentOpening.WITHDRAWN;
+        }
         Subscription s = subscriptions.get(payment.subscriptionId());
         if (!s.toss() || s.status() != Status.EXPIRED) {
             return FirstPaymentOpening.SUBSCRIBED;

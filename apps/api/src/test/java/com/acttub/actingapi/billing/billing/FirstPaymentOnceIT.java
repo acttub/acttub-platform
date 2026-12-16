@@ -1,16 +1,21 @@
 package com.acttub.actingapi.billing.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.acttub.actingapi.billing.billing.app.SubscriptionService.Result;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 한 사람의 첫 결제는 구독 창이 몇 개 겹쳐도 한 번만 승인된다(SOMA-1281, TLA+ 성질 NoDoubleCharge). */
+/**
+ * 한 사람의 첫 결제는 구독 창이 몇 개 겹쳐도 한 번만 승인되고(SOMA-1281, TLA+ 성질 NoDoubleCharge), 승인된 첫 결제는 탈퇴·서버
+ * 멈춤과 겹쳐도 구독이 되거나 결제하지 않는다(PaidIsServedOrRefunded).
+ */
 class FirstPaymentOnceIT extends WebBillingInterleaving {
 
     @Test
@@ -80,5 +85,38 @@ class FirstPaymentOnceIT extends WebBillingInterleaving {
             soft.assertThat(refunds).as("재확인의 %d번째 저장소 호출 앞", k).isEmpty();
         }
         soft.assertAll();
+    }
+
+    @Test
+    @DisplayName("카드를 저장한 뒤 첫 결제를 열기 전에 탈퇴가 끝나면 결제 기록 없이 결제하지 않고 failed 로 돌아간다")
+    void withdrawalBeforeOpeningTheFirstPaymentChargesNothing() {
+        String c1 = open("subscribe");
+        before.put("openFirstPayment", () -> profiles.withdraw(user));
+
+        assertThat(complete(c1)).isEqualTo(Result.FAILED);
+
+        assertThat(toss.calls).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_payments", Integer.class)).isZero();
+        assertThat(subscription()).startsWith("expired ");
+        assertThat(refunds).isEmpty();
+    }
+
+    @Test
+    @DisplayName("첫 결제가 승인된 뒤 done 을 적기 전에 서버가 멈추면 결과 모름으로 남고, 재확인이 같은 주문으로 다시 물어 구독을 연다")
+    void serverStopAfterTheFirstApprovalIsRecoveredByTheRecheck() {
+        String c1 = open("subscribe");
+        before.put("finishFirstPayment", () -> {
+            throw new Error("server stopped");
+        });
+        assertThatThrownBy(() -> complete(c1)).hasMessage("server stopped");
+
+        // 결제 기록의 updated_at 은 DB 시각이라 재확인의 10분 침묵도 지금 시각에서 센다.
+        clock.set(Instant.now().plus(Duration.ofMinutes(11)));
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(toss.charged()).hasSize(1);
+        assertThat(payments("first", "done")).isEqualTo(1);
+        assertThat(subscription()).startsWith("active ");
+        assertThat(refunds).isEmpty();
     }
 }

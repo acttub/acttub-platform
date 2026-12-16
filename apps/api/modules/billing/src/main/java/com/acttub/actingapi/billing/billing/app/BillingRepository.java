@@ -61,9 +61,9 @@ public interface BillingRepository {
             Instant now);
 
     /**
-     * 첫 결제를 연다. 구독 줄을 잠그고, 아직 구독 전(expired)인 토스 줄이고 결과를 모르는 결제가 없을 때만 고른 요금제와 그 금액을
-     * 적고 결제({@code payment}, unknown)를 넣는다. 같은 사람의 다른 첫 결제는 잠금을 기다렸다가 이 결제를 보고 열지 않는다 — 이용
-     * 중인 구독의 요금제도 바꾸지 않는다.
+     * 첫 결제를 연다. 계정 행과 구독 줄을 차례로 잠그고, 계정이 활성이고 아직 구독 전(expired)인 토스 줄이고 결과를 모르는 결제가
+     * 없을 때만 고른 요금제와 그 금액을 적고 결제({@code payment}, unknown)를 넣는다. 같은 사람의 다른 첫 결제는 잠금을 기다렸다가
+     * 이 결제를 보고 열지 않는다 — 이용 중인 구독의 요금제도 바꾸지 않는다.
      */
     FirstPaymentOpening openFirstPayment(Payment payment, BillingRules.Plan plan, Instant now);
 
@@ -143,7 +143,9 @@ public interface BillingRepository {
         /** 이미 구독 중이다(다른 창이 먼저 결제했다). */
         SUBSCRIBED,
         /** 다른 결제의 결과를 아직 모른다. */
-        PENDING
+        PENDING,
+        /** 계정이 활성이 아니다(탈퇴가 먼저 끝났다). */
+        WITHDRAWN
     }
 
     record Subscription(
