@@ -299,21 +299,39 @@ class BillingRepositoryIT {
     }
 
     @Test
-    @DisplayName("markPastDue 는 active·past_due 만 past_due 로 바꾸고 재시도 칸을 적는다. expire 는 무조건 expired 로 바꾸고 카드 키·재시도 시각을 비운다. dropUnpaidKey 는 expired 이고 키가 있을 때만 키를 비운다")
+    @DisplayName("markPastDue 는 읽어 둔 상태·기간 끝·재시도 횟수가 그대로인 active·past_due 만 past_due 로 바꾸고 재시도 칸을 적는다. expire 도 읽어 둔 그대로일 때만 expired 로 바꾸고 카드 키·재시도 시각을 비운다. 낡은 읽기는 false 이고 바꾸지 않는다. dropUnpaidKey 는 expired 이고 키가 있을 때만 키를 비운다")
     void pastDueExpireAndDropKey() {
         UUID active = subscription(member(), "active", "toss", now);
         UUID canceled = subscription(member(), "canceled", "toss", now);
-        billing.markPastDue(active, 1, now.plusSeconds(3600), now.plusSeconds(1));
-        billing.markPastDue(active, 2, now.plusSeconds(7200), now.plusSeconds(2));
-        billing.markPastDue(canceled, 1, now.plusSeconds(3600), now.plusSeconds(1));
+        Subscription first = read(active);
+        assertThat(billing.markPastDue(first, 1, now.plusSeconds(3600), now.plusSeconds(1))).isTrue();
+        assertThat(billing.markPastDue(first, 2, now.plusSeconds(7200), now.plusSeconds(2))).as("낡은 읽기").isFalse();
+        Subscription second = read(active);
+        assertThat(billing.markPastDue(second, 2, now.plusSeconds(7200), now.plusSeconds(2))).isTrue();
+        assertThat(billing.markPastDue(read(canceled), 1, now.plusSeconds(3600), now.plusSeconds(1))).isFalse();
         assertThat(state(active)).isEqualTo("past_due - " + now + " - 2 " + now.plusSeconds(7200));
         assertThat(state(canceled)).startsWith("canceled");
 
-        billing.expire(active, now.plusSeconds(3));
-        billing.expire(active, now.plusSeconds(4));
+        assertThat(billing.expire(second, now.plusSeconds(3))).as("재시도 횟수가 바뀐 낡은 읽기").isFalse();
+        Subscription last = read(active);
+        assertThat(billing.expire(last, now.plusSeconds(3))).isTrue();
+        assertThat(billing.expire(last, now.plusSeconds(4))).as("이미 끝났다").isFalse();
         assertThat(state(active)).isEqualTo("expired - " + now + " - 2 -");
         assertThat(jdbc.queryForObject("SELECT billing_key FROM billing_subscriptions WHERE id=?", String.class, active)).isNull();
-        assertThat(instant("SELECT updated_at FROM billing_subscriptions WHERE id=?", active)).isEqualTo(now.plusSeconds(4));
+        assertThat(instant("SELECT updated_at FROM billing_subscriptions WHERE id=?", active)).isEqualTo(now.plusSeconds(3));
+
+        Instant next = now.plus(Duration.ofDays(30));
+        UUID paid = subscription(member(), "past_due", "toss", now);
+        Subscription beforePaying = read(paid);
+        billing.advance(paid, now, next, now.plusSeconds(1));
+        assertThat(billing.markPastDue(beforePaying, 1, now.plusSeconds(3600), now.plusSeconds(2)))
+                .as("읽은 뒤 결제돼 기간이 넘어갔다").isFalse();
+        assertThat(billing.expire(beforePaying, now.plusSeconds(2))).as("읽은 뒤 결제돼 기간이 넘어갔다").isFalse();
+        assertThat(state(paid)).isEqualTo("active " + now + " " + next + " - 0 -");
+
+        UUID noPeriod = subscription(member(), "canceled", "toss", null);
+        assertThat(billing.expire(read(noPeriod), now.plusSeconds(1))).as("기간이 없는 줄은 기간 없음 그대로일 때").isTrue();
+        assertThat(state(noPeriod)).startsWith("expired - -");
 
         UUID unpaid = subscription(member(), "expired", "toss", null);
         UUID paying = subscription(member(), "active", "toss", now);
@@ -344,6 +362,25 @@ class BillingRepositoryIT {
         billing.release(id);
         billing.release(id);
         assertThat(jdbc.queryForObject("SELECT lease_until FROM billing_subscriptions WHERE id=?", OffsetDateTime.class, id)).isNull();
+    }
+
+    @Test
+    @DisplayName("claim 은 점유가 비었거나 지난 구독 하나만 점유하고 true 다. 점유 중이면 false 이고 claimDue 도 그 구독을 집지 않는다")
+    void claimOneSubscription() {
+        Duration lease = Duration.ofMinutes(5);
+        UUID id = subscription(member(), "active", "toss", now.minusSeconds(60));
+
+        assertThat(billing.claim(id, now, lease)).isTrue();
+        assertThat(billing.claim(id, now.plusSeconds(60), lease)).isFalse();
+        assertThat(billing.claimDue(now.plusSeconds(60), lease)).isEmpty();
+        assertThat(billing.claim(id, now.plus(Duration.ofMinutes(6)), lease)).as("지난 점유").isTrue();
+        assertThat(instant("SELECT lease_until FROM billing_subscriptions WHERE id=?", id))
+                .isEqualTo(now.plus(Duration.ofMinutes(11)));
+        assertThat(billing.claim(UUID.randomUUID(), now, lease)).isFalse();
+
+        billing.release(id);
+        assertThat(billing.claimDue(now, lease)).contains(id);
+        assertThat(billing.claim(id, now, lease)).as("claimDue 의 점유").isFalse();
     }
 
     @Test
@@ -539,15 +576,12 @@ class BillingRepositoryIT {
             billing.advance(id, now.plusSeconds(60), now.plusSeconds(120), now);
             return null;
         })).containsExactly("update billing_subscriptions");
-        soft.assertThat(statementsOf(() -> {
-            billing.markPastDue(id, 1, now, now);
-            return null;
-        })).containsExactly("update billing_subscriptions");
+        Subscription read = billing.findById(id).orElseThrow();
+        soft.assertThat(statementsOf(() -> billing.markPastDue(read, 1, now, now))).containsExactly("update billing_subscriptions");
         soft.assertThat(statementsOf(() -> billing.cancel(id, now))).containsExactly("update billing_subscriptions");
-        soft.assertThat(statementsOf(() -> {
-            billing.expire(id, now);
-            return null;
-        })).containsExactly("update billing_subscriptions");
+        soft.assertThat(statementsOf(() -> billing.expire(read, now))).containsExactly("update billing_subscriptions");
+        soft.assertThat(statementsOf(() -> billing.claim(id, now, Duration.ofMinutes(5))))
+                .containsExactly("update billing_subscriptions");
         soft.assertThat(statementsOf(() -> {
             billing.dropUnpaidKey(id, now);
             return null;
@@ -738,6 +772,11 @@ class BillingRepositoryIT {
 
     private Instant instant(String sql, Object... args) {
         return jdbc.queryForObject(sql, OffsetDateTime.class, args).toInstant();
+    }
+
+    /** 조건부 쓰기에 넘길 읽어 둔 구독. */
+    private Subscription read(UUID id) {
+        return billing.findById(id).orElseThrow();
     }
 
     private static OffsetDateTime at(Instant instant) {

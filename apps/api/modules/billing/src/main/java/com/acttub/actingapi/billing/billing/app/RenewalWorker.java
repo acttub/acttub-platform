@@ -23,7 +23,8 @@ import org.slf4j.LoggerFactory;
  *   <li>active·기간 끝남 → 다음 기간 결제. 성공하면 기간을 넘기고, 거절되면 past_due(재시도 1회째)다.</li>
  *   <li>past_due·재시도 시각 → 다시 결제. {@link BillingRules#MAX_RETRIES} 번 더 실패하면 expired.</li>
  *   <li>canceled·기간 끝남 → expired(빌링키 삭제). 결제하지 않는다.</li>
- *   <li>결과를 모르는 결제 → 같은 주문 ID 로 다시 묻고, 성공이면 그 결제의 효과(첫 결제면 active, 자동결제면 다음 기간)를 낸다.</li>
+ *   <li>결과를 모르는 결제 → 그 구독을 같은 점유로 집고 같은 주문 ID 로 다시 묻는다. 성공이면 그 결제의 효과(첫 결제면 active,
+ *   자동결제면 다음 기간)를 낸다.</li>
  * </ul>
  */
 public class RenewalWorker {
@@ -79,7 +80,7 @@ public class RenewalWorker {
         switch (sub.status()) {
             case CANCELED -> {
                 if (sub.periodEnd() == null || !now.isBefore(sub.periodEnd())) {
-                    repository.expire(sub.id(), now);
+                    repository.expire(sub, now);
                 }
             }
             case ACTIVE -> {
@@ -98,7 +99,23 @@ public class RenewalWorker {
         }
     }
 
+    /**
+     * 결과를 모르는 결제를 같은 키로 다시 묻고 그 효과를 낸다. 자동결제와 카드 바꾸기의 즉시 재시도와 같은 점유를 잡는다 — 묻고 반영하는
+     * 사이에 다른 시도가 같은 구독을 결제하지 않게 한다(SOMA-1283). 다른 쪽이 쥐고 있으면 이번에는 묻지 않고,
+     * 집을 때 미룬 시각({@link #UNKNOWN_QUIET}) 뒤에 다시 집는다.
+     */
     void reconcile(Payment payment, Instant now) {
+        if (!repository.claim(payment.subscriptionId(), now, LEASE)) {
+            return;
+        }
+        try {
+            reconcileClaimed(payment, now);
+        } finally {
+            repository.release(payment.subscriptionId());
+        }
+    }
+
+    private void reconcileClaimed(Payment payment, Instant now) {
         Optional<Subscription> found = repository.findById(payment.subscriptionId());
         if (found.isEmpty()) {
             return;

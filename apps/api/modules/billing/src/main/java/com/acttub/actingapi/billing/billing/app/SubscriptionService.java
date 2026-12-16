@@ -315,7 +315,7 @@ public class SubscriptionService {
         if (checkout.purpose() == Purpose.CHANGE_CARD) {
             // 카드만 바꾼다. 자동결제가 실패해 있던 구독이면 새 카드로 바로 한 번 더 시도한다.
             if (sub.status() == Status.PAST_DUE) {
-                return renew(sub, now) == Charge.DONE ? Result.DONE : Result.FAILED;
+                return retryWithNewCard(sub.id(), now);
             }
             return Result.DONE;
         }
@@ -348,6 +348,27 @@ public class SubscriptionService {
         };
     }
 
+    /**
+     * 카드를 바꾼 past_due 구독을 새 카드로 바로 한 번 더 결제한다. 스케줄러·결과 모름 재확인과 같은 점유를 잡아 같은 구독의 결제
+     * 시도와 결과 반영이 겹치지 않게 하고, 점유한 뒤 다시 읽은 구독으로 결제한다(SOMA-1283).
+     */
+    private Result retryWithNewCard(UUID subscriptionId, Instant now) {
+        if (!repository.claim(subscriptionId, now, RenewalWorker.LEASE)) {
+            // 다른 서버가 이 구독을 결제하는 중이다. 바로 결제하지 않는다 — 카드는 바뀌었고 그 시도가 실패하면 다음 재시도가 새 카드로 한다.
+            return Result.FAILED;
+        }
+        try {
+            Subscription sub = repository.findById(subscriptionId).orElseThrow();
+            if (sub.status() != Status.PAST_DUE) {
+                // 점유를 잡기 전에 다른 시도가 결제를 끝냈다(또는 구독이 끝났다). 카드만 바뀐다.
+                return Result.DONE;
+            }
+            return renew(sub, now) == Charge.DONE ? Result.DONE : Result.FAILED;
+        } finally {
+            repository.release(subscriptionId);
+        }
+    }
+
     // ── 해지 ──────────────────────────────────────────────
 
     /** 자동결제만 해지한다 — 이번 결제기간이 끝날 때까지 Pro 다. 이미 해지했으면 그대로 돌려준다. */
@@ -358,14 +379,30 @@ public class SubscriptionService {
             // 스토어 구독은 스토어에서 해지한다 — 서버가 상태를 바꾸지 않는다.
             throw new ApiException(409, "managed_by_store");
         }
-        switch (sub.status()) {
-            case ACTIVE -> repository.cancel(sub.id(), clock.instant());
-            // 자동결제가 실패해 있는 구독은 더 시도하지 않고 바로 끝낸다(Pro 기간이 이미 지났다).
-            case PAST_DUE -> repository.expire(sub.id(), clock.instant());
-            case CANCELED -> { }
-            case EXPIRED -> throw new ApiException(409, "no_subscription");
+        if (sub.status() == Status.EXPIRED) {
+            throw new ApiException(409, "no_subscription");
+        }
+        // 쓰기는 읽어 둔 상태일 때만 된다. 읽은 뒤 스케줄러가 상태를 바꿨으면(재시도 성공·실패) 0행이므로 다시 읽어 지금 상태대로
+        // 해지한다 — 해지 요청은 잃지 않고, 그 사이 결제된 기간도 지우지 않는다(SOMA-1283).
+        while (!cancelAsRead(sub)) {
+            sub = repository.findById(sub.id()).orElseThrow();
         }
         return view(userId);
+    }
+
+    /** 읽어 둔 상태대로 해지한다. 그 상태가 그대로여서 썼거나 더 쓸 것이 없으면 true. */
+    private boolean cancelAsRead(Subscription sub) {
+        if (!sub.toss()) {
+            // 다시 읽는 사이 끝난 토스 줄이 스토어 구독으로 바뀌었다. 스토어 구독은 서버가 해지하지 않는다.
+            return true;
+        }
+        return switch (sub.status()) {
+            case ACTIVE -> repository.cancel(sub.id(), clock.instant());
+            // 자동결제가 실패해 있는 구독은 더 시도하지 않고 바로 끝낸다(Pro 기간이 이미 지났다).
+            case PAST_DUE -> repository.expire(sub, clock.instant());
+            // 이미 해지했거나, 다시 읽어 보니 재시도를 다 써서 끝났다.
+            case CANCELED, EXPIRED -> true;
+        };
     }
 
     // ── 결제(스케줄러와 함께 쓴다) ──────────────────────────────────
@@ -395,16 +432,21 @@ public class SubscriptionService {
         return charge;
     }
 
+    /**
+     * 결제 결과를 구독에 반영한다. {@code sub} 는 결제 전에 읽어 둔 구독이고, 실패의 반영(past_due·expired)은 그 구독이 그대로일
+     * 때만 된다 — 그 사이 다른 시도가 이 기간을 결제했으면 아무것도 바꾸지 않는다(SOMA-1283).
+     */
     void applyRenewal(Subscription sub, Charge charge, Instant start, Instant end, Instant now) {
         switch (charge) {
             case DONE -> repository.advance(sub.id(), start, end, now);
             case FAILED -> {
                 int failures = sub.retryCount() + 1;
                 if (failures > BillingRules.MAX_RETRIES) {
-                    repository.expire(sub.id(), now);
-                    LOG.info("billing subscription expired after retries subscription={}", sub.id());
+                    if (repository.expire(sub, now)) {
+                        LOG.info("billing subscription expired after retries subscription={}", sub.id());
+                    }
                 } else {
-                    repository.markPastDue(sub.id(), failures, now.plus(BillingRules.RETRY_DELAY), now);
+                    repository.markPastDue(sub, failures, now.plus(BillingRules.RETRY_DELAY), now);
                 }
             }
             case UNKNOWN -> { }

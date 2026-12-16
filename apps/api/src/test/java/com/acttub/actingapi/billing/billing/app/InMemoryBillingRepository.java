@@ -156,20 +156,31 @@ class InMemoryBillingRepository implements BillingRepository {
     }
 
     @Override
-    public void markPastDue(UUID id, int retryCount, Instant nextRetryAt, Instant now) {
-        Subscription s = subscriptions.get(id);
-        if (s.status() != Status.ACTIVE && s.status() != Status.PAST_DUE) {
-            return;
+    public boolean markPastDue(Subscription read, int retryCount, Instant nextRetryAt, Instant now) {
+        Subscription s = subscriptions.get(read.id());
+        if ((s.status() != Status.ACTIVE && s.status() != Status.PAST_DUE) || !sameAsRead(s, read)) {
+            return false;
         }
-        put(new Subscription(id, s.userId(), Status.PAST_DUE, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
+        put(new Subscription(s.id(), s.userId(), Status.PAST_DUE, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
                 s.cardNumber(), s.amount(), s.periodStart(), s.periodEnd(), s.canceledAt(), retryCount, nextRetryAt, s.provider(), s.plan()));
+        return true;
     }
 
     @Override
-    public void expire(UUID id, Instant now) {
-        Subscription s = subscriptions.get(id);
-        put(new Subscription(id, s.userId(), Status.EXPIRED, s.customerKey(), null, s.cardCompany(), s.cardNumber(),
+    public boolean expire(Subscription read, Instant now) {
+        Subscription s = subscriptions.get(read.id());
+        if (!sameAsRead(s, read)) {
+            return false;
+        }
+        put(new Subscription(s.id(), s.userId(), Status.EXPIRED, s.customerKey(), null, s.cardCompany(), s.cardNumber(),
                 s.amount(), s.periodStart(), s.periodEnd(), s.canceledAt(), s.retryCount(), null, s.provider(), s.plan()));
+        return true;
+    }
+
+    /** 저장소 SQL 의 읽어 둔 값 조건(상태·기간 끝·재시도 횟수)과 같다. */
+    private static boolean sameAsRead(Subscription now, Subscription read) {
+        return now.status() == read.status() && java.util.Objects.equals(now.periodEnd(), read.periodEnd())
+                && now.retryCount() == read.retryCount();
     }
 
     @Override
@@ -207,6 +218,15 @@ class InMemoryBillingRepository implements BillingRepository {
                     leases.put(s.id(), now.plus(lease));
                     return s.id();
                 });
+    }
+
+    @Override
+    public boolean claim(UUID id, Instant now, Duration lease) {
+        if (leases.get(id) != null && !leases.get(id).isBefore(now)) {
+            return false;
+        }
+        leases.put(id, now.plus(lease));
+        return true;
     }
 
     @Override

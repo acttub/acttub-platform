@@ -71,11 +71,17 @@ public interface BillingRepository {
     /** 자동결제 성공 — 다음 기간. canceled 는 canceled 로 남고, past_due 는 active 로 돌아간다. */
     void advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now);
 
-    /** 자동결제 실패. */
-    void markPastDue(UUID subscriptionId, int retryCount, Instant nextRetryAt, Instant now);
+    /**
+     * 자동결제 실패. 읽어 둔 구독({@code read})의 상태·기간 끝·재시도 횟수가 그대로이고 active·past_due 일 때만 바꾼다 — 읽은 뒤
+     * 다른 시도가 결제해 기간을 넘겼으면 그 기간을 past_due 로 되돌리지 않는다(SOMA-1283). 바뀌었으면 true.
+     */
+    boolean markPastDue(Subscription read, int retryCount, Instant nextRetryAt, Instant now);
 
-    /** Pro 끝 — 빌링키를 지운다. */
-    void expire(UUID subscriptionId, Instant now);
+    /**
+     * Pro 끝 — 빌링키를 지운다. 읽어 둔 구독({@code read})의 상태·기간 끝·재시도 횟수가 그대로일 때만이다 — 읽은 뒤 결제된 기간을
+     * 지우지 않는다(SOMA-1283). 바뀌었으면 true.
+     */
+    boolean expire(Subscription read, Instant now);
 
     /**
      * 첫 결제가 거절된 카드 등록 줄의 빌링키를 지운다. 아직 expired 인 줄만 — 그 사이 다른 창으로 구독했으면 그 키는 쓰이므로
@@ -91,6 +97,12 @@ public interface BillingRepository {
      * 집지 않는다 — 그 결제를 같은 키로 다시 물어 결론이 날 때까지 새로 결제하지 않는다.
      */
     Optional<UUID> claimDue(Instant now, Duration lease);
+
+    /**
+     * 이 구독을 {@link #claimDue} 와 같은 점유로 집는다. 점유가 비었거나 지났을 때만 집고 true 다. 결과 모름 재확인과 카드 바꾸기의
+     * 즉시 재시도가 쓴다 — 같은 구독의 결제 시도와 그 결과 반영은 한 번에 하나만 돈다(SOMA-1283).
+     */
+    boolean claim(UUID subscriptionId, Instant now, Duration lease);
 
     void release(UUID subscriptionId);
 

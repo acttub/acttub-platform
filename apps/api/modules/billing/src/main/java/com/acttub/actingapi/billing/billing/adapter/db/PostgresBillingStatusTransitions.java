@@ -55,26 +55,45 @@ class PostgresBillingStatusTransitions {
                 .setParameter("id", id));
     }
 
-    int markPastDue(UUID id, int retry, Instant next, Instant now) {
+    /**
+     * 읽어 둔 구독(상태·기간 끝·재시도 횟수)이 그대로일 때만 바꾼다. 읽은 뒤 다른 시도가 결제해 기간을 넘겼거나 재시도 횟수를 적었으면
+     * 0행이다(SOMA-1283).
+     */
+    int markPastDue(UUID id, String readStatus, Instant readPeriodEnd, int readRetry, int retry, Instant next, Instant now) {
         return modify(entityManager.createQuery("""
                         update BillingSubscriptionEntity s set s.status = 'past_due', s.retryCount = :retry, s.nextRetryAt = :next,
                             s.updatedAt = :now
-                        where s.id = :id and s.status in ('active', 'past_due')
+                        where s.id = :id and s.status in ('active', 'past_due') and s.status = :readStatus
+                            and s.retryCount = :readRetry and s.currentPeriodEnd = :readPeriodEnd
                         """)
+                .setParameter("readStatus", readStatus)
+                .setParameter("readRetry", readRetry)
+                .setParameter("readPeriodEnd", readPeriodEnd)
                 .setParameter("retry", retry)
                 .setParameter("next", next)
                 .setParameter("now", now)
                 .setParameter("id", id));
     }
 
-    int expire(UUID id, Instant now) {
-        return modify(entityManager.createQuery("""
-                        update BillingSubscriptionEntity s set s.status = 'expired', s.billingKey = null, s.nextRetryAt = null,
-                            s.updatedAt = :now
-                        where s.id = :id
-                        """)
+    /** 읽어 둔 구독이 그대로일 때만 끝내고 빌링키를 지운다. 기간이 없는 줄은 기간 없음 그대로일 때만이다. */
+    int expire(UUID id, String readStatus, Instant readPeriodEnd, int readRetry, Instant now) {
+        String sql = """
+                update BillingSubscriptionEntity s set s.status = 'expired', s.billingKey = null, s.nextRetryAt = null,
+                    s.updatedAt = :now
+                where s.id = :id and s.status = :readStatus and s.retryCount = :readRetry and s.currentPeriodEnd = :readPeriodEnd
+                """;
+        if (readPeriodEnd == null) {
+            sql = sql.replace("s.currentPeriodEnd = :readPeriodEnd", "s.currentPeriodEnd is null");
+        }
+        Query update = entityManager.createQuery(sql)
+                .setParameter("readStatus", readStatus)
+                .setParameter("readRetry", readRetry)
                 .setParameter("now", now)
-                .setParameter("id", id));
+                .setParameter("id", id);
+        if (readPeriodEnd != null) {
+            update.setParameter("readPeriodEnd", readPeriodEnd);
+        }
+        return modify(update);
     }
 
     int cancel(UUID id, Instant now) {
