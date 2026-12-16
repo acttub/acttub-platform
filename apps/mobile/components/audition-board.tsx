@@ -1,6 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Linking,
@@ -13,14 +12,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
 import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { Chip } from '@/components/ui/chip';
-import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
@@ -47,9 +44,12 @@ import { translate as t } from '@/lib/i18n';
 
 type Toggle = 'week' | 'paid' | 'starred';
 
-/** 오디션 공고 모아보기(app.audition) — 홈 카드에서 들어온다. 로그인 없이 열린다. */
-export default function AuditionsScreen() {
-  const router = useRouter();
+/**
+ * 오디션 공고 모아보기(app.audition) — 커뮤니티 탭 「오디션」 분류(SOMA-1268). 로그인 없이 열린다.
+ * 분야 칩 아래 한 줄(옆으로 밀린다)에 검색과 「7일 안에 마감」·「출연료 명시」·「찜한 공고」를 두고, 그 아래 마감 구역별 공고 목록이다.
+ * `bottomSpace`는 목록 끝이 떠 있는 탭바에 가리지 않게 더 띄울 높이다.
+ */
+export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
   const [payload, setPayload] = useState<AuditionPostingList | null>(null);
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -129,128 +129,125 @@ export default function AuditionsScreen() {
   const filtered = !filters.starred && items.length > 0;
   const emptyText = filters.starred ? t('auditions.emptyStarred') : t('auditions.empty');
 
-  return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <NavHeader
-        title={t('auditions.title')}
-        left={<NavIconButton icon="chevron-left" label={t('common.back')} phLabel="auditions_back" onPress={() => router.back()} />}
+  if (!payload && error) {
+    return (
+      <StatusScreen
+        title={t('auditions.loadError')}
+        body={t('auditions.loadErrorBody')}
+        primary={{ label: t('auditions.retry'), onPress: () => void load() }}
       />
-      {!payload && !error && (
-        <SkeletonRows count={5} />
-      )}
-      {!payload && error && (
-        <StatusScreen
-          title={t('auditions.loadError')}
-          body={t('auditions.loadErrorBody')}
-          primary={{ label: t('auditions.retry'), onPress: () => void load() }}
-        />
-      )}
+    );
+  }
+  if (!payload) return <SkeletonRows count={5} />;
 
-      {payload && (
-        <>
-          <View style={styles.controls}>
-            <View style={styles.searchBox}>
-              <Feather name="search" size={15} color={palette.iconFaint} />
-              <TextInput
-                style={styles.search}
-                value={filters.query}
-                onChangeText={(query) => setFilters((was) => ({ ...was, query: sanitizeInput(query) }))}
-                placeholder={t('auditions.searchPh')}
-                placeholderTextColor={palette.textMeta}
-                returnKeyType="search"
-                clearButtonMode="while-editing"
-              />
-            </View>
+  return (
+    <View style={styles.wrap}>
+      <View style={styles.controls}>
+        <ScrollView
+          horizontal
+          testID="audition-group-chips"
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.row}
+          keyboardShouldPersistTaps="handled">
+          {chips.map(({ key, count }) => (
+            <Chip
+              key={key}
+              label={`${t(`auditions.groups.${key}`)} ${count}`}
+              role="radio"
+              selected={filters.group === key}
+              onPress={() => setFilters((was) => ({ ...was, group: key }))}
+            />
+          ))}
+        </ScrollView>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipRow}
-              keyboardShouldPersistTaps="handled">
-              {chips.map(({ key, count }) => (
-                <Chip
-                  key={key}
-                  label={`${t(`auditions.groups.${key}`)} ${count}`}
-                  role="radio"
-                  selected={filters.group === key}
-                  onPress={() => setFilters((was) => ({ ...was, group: key }))}
-                />
-              ))}
-            </ScrollView>
-
-            <View style={styles.toggleRow}>
-              <Chip label={t('auditions.filterWeek')} role="checkbox" selected={filters.week} onPress={() => toggle('week')} />
-              <Chip label={t('auditions.filterPaid')} role="checkbox" selected={filters.paid} onPress={() => toggle('paid')} />
-              <Chip
-                label={t('auditions.filterStarred')}
-                role="checkbox"
-                selected={filters.starred}
-                onPress={() => toggle('starred')}
-              />
-              {dirty && (
-                <Pressable
-                  onPress={() => setFilters(EMPTY_AUDITION_FILTERS)}
-                  accessibilityRole="button"
-                  style={styles.reset}>
-                  <Text style={styles.link}>{t('auditions.reset')}</Text>
-                </Pressable>
-              )}
-            </View>
+        <ScrollView
+          horizontal
+          testID="audition-filter-row"
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.row}
+          keyboardShouldPersistTaps="handled">
+          <View style={styles.searchBox}>
+            <Feather name="search" size={15} color={palette.iconFaint} />
+            <TextInput
+              style={styles.search}
+              value={filters.query}
+              onChangeText={(query) => setFilters((was) => ({ ...was, query: sanitizeInput(query) }))}
+              placeholder={t('auditions.searchPh')}
+              placeholderTextColor={palette.textMeta}
+              returnKeyType="search"
+              clearButtonMode="while-editing"
+            />
           </View>
-
-          <SectionList
-            sections={sections}
-            keyExtractor={(item) => item.id}
-            stickySectionHeadersEnabled={false}
-            ListHeaderComponent={<AdSlot slot="auditions_top" style={styles.ad} />}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            contentContainerStyle={styles.list}
-            refreshControl={
-              <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.blue} />
-            }
-            renderSectionHeader={({ section }) => (
-              <Text style={styles.sectionTitle}>
-                {t('auditions.sectionCount', {
-                  label: t(`auditions.buckets.${section.bucket}`),
-                  n: section.data.length,
-                })}
-              </Text>
-            )}
-            renderItem={({ item, index, section }) => {
-              const adOrdinal = nativeAdOrdinalAfter((sectionStart.get(section.bucket) ?? 0) + index);
-              return (
-                <>
-                  <AuditionCard
-                    posting={item}
-                    today={today}
-                    starred={starred.has(item.id)}
-                    seen={seen.has(item.id)}
-                    onOpen={() => open(item)}
-                    onStar={() => toggleStar(item.id)}
-                  />
-                  {adOrdinal !== null && <NativeListAd ads={nativeAds} ordinal={adOrdinal} style={styles.card} />}
-                </>
-              );
-            }}
-            ListEmptyComponent={
-              // 조건으로 걸러 비었으면 마스코트와 함께 「초기화」를 알린다(pen NQ33xk). 그 밖의 빈 목록은 한 줄 안내다.
-              filtered ? (
-                <StatusScreen kind="empty" title={t('auditions.emptyFiltered')} body={t('auditions.emptyFilteredHint')} />
-              ) : (
-                <InlineEmpty title={emptyText} />
-              )
-            }
-            ListFooterComponent={
-              <View style={styles.footer}>
-                <Feather name="info" size={13} color={palette.iconFaint} />
-                <Text style={styles.footerText}>{t('auditions.footer')}</Text>
-              </View>
-            }
+          <Chip label={t('auditions.filterWeek')} role="checkbox" selected={filters.week} onPress={() => toggle('week')} />
+          <Chip label={t('auditions.filterPaid')} role="checkbox" selected={filters.paid} onPress={() => toggle('paid')} />
+          <Chip
+            label={t('auditions.filterStarred')}
+            role="checkbox"
+            selected={filters.starred}
+            onPress={() => toggle('starred')}
           />
-        </>
-      )}
-    </SafeAreaView>
+          {dirty && (
+            <Pressable
+              onPress={() => setFilters(EMPTY_AUDITION_FILTERS)}
+              accessibilityRole="button"
+              style={styles.reset}>
+              <Text style={styles.link}>{t('auditions.reset')}</Text>
+            </Pressable>
+          )}
+        </ScrollView>
+      </View>
+
+      <SectionList
+        sections={sections}
+        keyExtractor={(item) => item.id}
+        stickySectionHeadersEnabled={false}
+        ListHeaderComponent={<AdSlot slot="auditions_top" style={styles.ad} />}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={[styles.list, { paddingBottom: space[10] + bottomSpace }]}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.blue} />
+        }
+        renderSectionHeader={({ section }) => (
+          <Text style={styles.sectionTitle}>
+            {t('auditions.sectionCount', {
+              label: t(`auditions.buckets.${section.bucket}`),
+              n: section.data.length,
+            })}
+          </Text>
+        )}
+        renderItem={({ item, index, section }) => {
+          const adOrdinal = nativeAdOrdinalAfter((sectionStart.get(section.bucket) ?? 0) + index);
+          return (
+            <>
+              <AuditionCard
+                posting={item}
+                today={today}
+                starred={starred.has(item.id)}
+                seen={seen.has(item.id)}
+                onOpen={() => open(item)}
+                onStar={() => toggleStar(item.id)}
+              />
+              {adOrdinal !== null && <NativeListAd ads={nativeAds} ordinal={adOrdinal} style={styles.card} />}
+            </>
+          );
+        }}
+        ListEmptyComponent={
+          // 조건으로 걸러 비었으면 마스코트와 함께 「초기화」를 알린다(pen NQ33xk). 그 밖의 빈 목록은 한 줄 안내다.
+          filtered ? (
+            <StatusScreen kind="empty" title={t('auditions.emptyFiltered')} body={t('auditions.emptyFilteredHint')} />
+          ) : (
+            <InlineEmpty title={emptyText} />
+          )
+        }
+        ListFooterComponent={
+          <View style={styles.footer}>
+            <Feather name="info" size={13} color={palette.iconFaint} />
+            <Text style={styles.footerText}>{t('auditions.footer')}</Text>
+          </View>
+        }
+      />
+    </View>
   );
 }
 
@@ -339,29 +336,33 @@ function AuditionCard({
   );
 }
 
+const SEARCH_WIDTH = 216;
+
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
+  wrap: { flex: 1 },
   link: { ...type.body2Bold, color: palette.blueDeep },
   ad: { marginVertical: space[2] },
 
-  controls: { paddingHorizontal: space.gutter, gap: space[3], paddingBottom: space[1.5] },
+  controls: { gap: space[3], paddingTop: space[3], paddingBottom: space[1.5] },
+  // 분야 칩 줄과 검색·토글 줄은 화면 끝까지 옆으로 밀리고, 처음과 끝만 좌우 여백을 둔다.
+  row: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: space.gutter },
+  // 칩과 한 줄이라 높이는 칩(40)과 맞추고, 폭은 자리표시 글자(「제목·출연료·출처 검색」)가 다 보이는 만큼이다.
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
     paddingHorizontal: space[4],
-    height: 48,
+    width: SEARCH_WIDTH,
+    height: 40,
     borderRadius: radius.md,
     backgroundColor: palette.bg,
     borderWidth: 1,
     borderColor: palette.border,
   },
   search: { flex: 1, ...type.body1, lineHeight: undefined, color: palette.text },
-  chipRow: { gap: space[1.5] },
-  toggleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[1.5] },
   reset: { paddingHorizontal: space[1.5], height: 32, justifyContent: 'center' },
 
-  list: { paddingHorizontal: space.gutter, paddingTop: space[1], paddingBottom: space[10] },
+  list: { paddingHorizontal: space.gutter, paddingTop: space[1] },
   sectionTitle: { marginTop: space[3], marginBottom: space[3], ...type.body2Bold, color: palette.textSub },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space[1.5], marginTop: space[6] },
   footerText: { ...type.caption, color: palette.textMeta },

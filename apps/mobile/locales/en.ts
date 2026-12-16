@@ -697,8 +697,6 @@ const en: DeepStringShape<typeof ko> = {
     admissionsTitle: 'Acting school admissions',
     weekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
     admissionsA11y: 'View acting admissions info',
-    auditionsTitle: 'Auditions closing soon',
-    auditionsA11y: 'View audition listings',
   },
   history: {
     viewVideo: 'Watch practice video',
@@ -2114,6 +2112,8 @@ const en: DeepStringShape<typeof ko> = {
   community: {
     tabChallenge: 'Challenges',
     tabBoard: 'Board',
+    tabAuditions: 'Auditions',
+    tabAdmissions: 'Admissions',
     tabBoardNew: 'Board, new posts',
     write: 'Write',
     all: 'All',
@@ -2273,7 +2273,6 @@ const en: DeepStringShape<typeof ko> = {
     daysAgo: '{{n}}d ago',
   },
   auditions: {
-    title: 'Auditions',
     searchPh: 'Search title, pay, source',
     filterWeek: 'Closes in 7 days',
     filterPaid: 'Pay listed',
