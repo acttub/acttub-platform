@@ -1,9 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
 import Constants from 'expo-constants';
+import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
 
+import { ActyMotion } from '@/components/ui/acty-motion';
 import { Button, TextButton } from '@/components/ui/buttons';
+import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
 import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
@@ -69,12 +72,15 @@ function loadInviteMe(): Promise<InviteMe> {
     });
 }
 
-/** 보상 수가 늘었으면 지급 이벤트를 남긴다(받은 사람·초대한 사람 모두). */
-function logNewRewards(userId: string | undefined, me: InviteMe): void {
-  if (!userId) return;
-  void newRewardsSinceSeen(userId, me.reward_count).then((count) => {
-    if (count > 0) logEvent('invite_reward_granted', { count });
-  });
+/**
+ * 보상 수가 늘었으면 지급 이벤트를 남기고(받은 사람·초대한 사람 모두) 늘어난 수를 돌려준다. 본 수는 기기에 계정별로 적어 두므로
+ * (`acttub.invite.rewardSeen.<id>`, 탈퇴 때 함께 지워진다) 같은 보상으로는 한 번만 0 보다 크다.
+ */
+async function takeNewRewards(userId: string | undefined, me: InviteMe): Promise<number> {
+  if (!userId) return 0;
+  const count = await newRewardsSinceSeen(userId, me.reward_count);
+  if (count > 0) logEvent('invite_reward_granted', { count });
+  return count;
 }
 
 /** 프로필 탭의 「친구 초대」 칸 — 보상 조건 한 줄, 내 코드, [친구 초대하기], 가입 7일 안이면 「초대 코드 입력」. */
@@ -84,13 +90,27 @@ export function InviteCard() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<RedeemFailReason | null>(null);
+  // 보상을 이 기기·계정에서 처음 본 순간에만 액티가 폴짝 뛴다(SOMA-1257). 다시 열면 false 로 시작해 그리지 않는다.
+  const [celebrate, setCelebrate] = useState(false);
+
+  useEffect(() => {
+    if (!celebrate) return;
+    // 미지원 기기는 조용히 넘어간다.
+    try {
+      void Promise.resolve(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)).catch(() => {});
+    } catch {
+      // 햅틱 모듈 없음
+    }
+  }, [celebrate]);
 
   useFocusLoad((alive) => {
     void loadInviteMe()
       .then(async (next) => {
         if (!alive()) return;
         setMe(next);
-        logNewRewards(user?.id, next);
+        void takeNewRewards(user?.id, next).then((count) => {
+          if (count > 0) setCelebrate(true);
+        });
         // 딥링크로 받은 코드가 있으면 넣기 칸에 채워 둔다(넣기는 배우가 누른다).
         if (next.can_redeem) {
           const pending = await takePendingInviteCode();
@@ -119,7 +139,8 @@ export function InviteCard() {
     }
   };
 
-  const status = me.rewarded ? t('invite.rewarded') : me.redeemed ? t('invite.redeemed') : null;
+  // 초대한 사람도 보상을 받으면(reward_count) 같은 문구를 보인다.
+  const status = me.rewarded || me.reward_count > 0 ? t('invite.rewarded') : me.redeemed ? t('invite.redeemed') : null;
 
   return (
     <View style={styles.card}>
@@ -137,7 +158,16 @@ export function InviteCard() {
         phLabel="invite_share_profile"
         onPress={() => void shareInvite(me.code, 'profile')}
       />
-      {status && <Text style={styles.status}>{status}</Text>}
+      {status &&
+        (celebrate ? (
+          // 「동작 줄이기」를 켜 두면 ActyMotion 이 멈춘 그림으로 그린다.
+          <View style={styles.celebrate}>
+            <ActyMotion testID="invite-reward-acty" source={MASCOT.jump} size={MASCOT_SIZE.sm} kind="celebrate" />
+            <Text style={[styles.status, styles.celebrateText]}>{status}</Text>
+          </View>
+        ) : (
+          <Text style={styles.status}>{status}</Text>
+        ))}
       {me.can_redeem && (
         <View style={styles.redeem}>
           <TextField
@@ -222,6 +252,8 @@ const styles = StyleSheet.create({
   reward: { ...type.body2, color: palette.textSub },
   code: { ...type.captionBold, color: palette.textMeta },
   status: { ...type.caption, color: palette.textSub },
+  celebrate: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  celebrateText: { flex: 1 },
   redeem: { gap: space[2] },
   redeemRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space[2] },
   until: { flex: 1, ...type.caption, color: palette.textMeta },

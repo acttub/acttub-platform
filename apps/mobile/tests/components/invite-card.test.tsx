@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as Haptics from 'expo-haptics';
 import { Share } from 'react-native';
+import { useReducedMotion, withSpring, withTiming } from 'react-native-reanimated';
 
 import { InviteCard, InviteShareRow } from '@/components/invite-card';
 import { logEvent } from '@/lib/analytics';
@@ -9,8 +11,23 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
 }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { android: { package: 'com.acttub.app' } } } }));
+jest.mock('expo-image', () => ({ Image: () => null }));
+jest.mock('expo-haptics', () => ({ notificationAsync: jest.fn(() => Promise.resolve()), NotificationFeedbackType: { Success: 'success' } }));
+// 「동작 줄이기」와 움직임 호출을 지켜본다 — 나머지는 실제 구현 그대로다.
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual('react-native-reanimated');
+  return {
+    __esModule: true,
+    ...actual,
+    default: actual.default,
+    useReducedMotion: jest.fn(() => false),
+    withTiming: jest.fn(actual.withTiming),
+    withSpring: jest.fn(actual.withSpring),
+  };
+});
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
-jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: '11111111-1111-4111-8111-111111111111' } }) }));
+let mockUserId = '11111111-1111-4111-8111-111111111111';
+jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: mockUserId } }) }));
 jest.mock('@/lib/api', () => ({ api: { inviteMe: jest.fn(), redeemInviteCode: jest.fn() } }));
 const mockStorage = new Map<string, string>();
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -38,6 +55,8 @@ const me = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockStorage.clear();
+  mockUserId = '11111111-1111-4111-8111-111111111111';
+  (useReducedMotion as jest.Mock).mockReturnValue(false);
 });
 
 test('서버가 기능을 닫아 두었으면(404) 프로필 칸과 리딩 줄을 그리지 않는다', async () => {
@@ -120,4 +139,64 @@ test('리딩 끝 화면 줄은 같은 공유를 리딩에서 연 것으로 남�
   await fireEvent.press(await screen.findByText('친구 초대하기'));
   await act(async () => {});
   expect(log).toHaveBeenCalledWith('invite_share', { from: 'reading_done', result: 'dismissed' });
+});
+
+// SOMA-1257 — 친구 초대 보상을 처음 보는 순간 액티가 폴짝 뛰고 성공 진동이 한 번 온다. 기기에 계정별로 기억해 다시 열면 없다.
+const rewardedMe = { ...me, can_redeem: false, redeem_until: null, redeemed: true, rewarded: true, reward_count: 1 };
+
+test('보상을 처음 볼 때 액티 축하와 성공 진동을 한 번 띄우고, 다시 열면 띄우지 않는다', async () => {
+  inviteMe.mockResolvedValue(rewardedMe);
+  const first = await render(<InviteCard />);
+  expect(await screen.findByTestId('invite-reward-acty')).toBeOnTheScreen();
+  expect(screen.getByText('친구 초대 보상으로 Pro 1개월을 받았어요.')).toBeTruthy();
+  expect(Haptics.notificationAsync).toHaveBeenCalledTimes(1);
+  expect(Haptics.notificationAsync).toHaveBeenCalledWith('success');
+  expect(mockStorage.get(`acttub.invite.rewardSeen.${mockUserId}`)).toBe('1');
+  await first.unmount();
+
+  await render(<InviteCard />);
+  expect(await screen.findByText('친구 초대 보상으로 Pro 1개월을 받았어요.')).toBeTruthy();
+  await act(async () => {});
+  expect(screen.queryByTestId('invite-reward-acty')).toBeNull();
+  expect(Haptics.notificationAsync).toHaveBeenCalledTimes(1);
+});
+
+test('같은 기기라도 다른 계정은 자기 보상을 처음 볼 때 따로 축하한다', async () => {
+  mockStorage.set('acttub.invite.rewardSeen.11111111-1111-4111-8111-111111111111', '1');
+  mockUserId = '22222222-2222-4222-8222-222222222222';
+  inviteMe.mockResolvedValue(rewardedMe);
+  await render(<InviteCard />);
+  expect(await screen.findByTestId('invite-reward-acty')).toBeOnTheScreen();
+});
+
+test('초대한 사람도 보상 수가 늘면 받은 문구와 함께 축하한다', async () => {
+  inviteMe.mockResolvedValue({ ...me, can_redeem: false, redeem_until: null, reward_count: 1 });
+  await render(<InviteCard />);
+  expect(await screen.findByTestId('invite-reward-acty')).toBeOnTheScreen();
+  expect(screen.getByText('친구 초대 보상으로 Pro 1개월을 받았어요.')).toBeTruthy();
+});
+
+test('보상이 없으면 액티도 진동도 없다', async () => {
+  inviteMe.mockResolvedValue({ ...me, redeemed: true });
+  await render(<InviteCard />);
+  expect(await screen.findByText('초대 코드를 넣었어요. 첫 연습을 끝내면 Pro 1개월을 받아요.')).toBeTruthy();
+  await act(async () => {});
+  expect(screen.queryByTestId('invite-reward-acty')).toBeNull();
+  expect(Haptics.notificationAsync).not.toHaveBeenCalled();
+});
+
+test('「동작 줄이기」를 켜 두면 액티는 멈춘 그림으로 보인다', async () => {
+  (useReducedMotion as jest.Mock).mockReturnValue(true);
+  inviteMe.mockResolvedValue(rewardedMe);
+  await render(<InviteCard />);
+  expect(await screen.findByTestId('invite-reward-acty')).toBeOnTheScreen();
+  expect(withTiming).not.toHaveBeenCalled();
+  expect(withSpring).not.toHaveBeenCalled();
+});
+
+test('「동작 줄이기」가 꺼져 있으면 액티가 움직인다', async () => {
+  inviteMe.mockResolvedValue(rewardedMe);
+  await render(<InviteCard />);
+  expect(await screen.findByTestId('invite-reward-acty')).toBeOnTheScreen();
+  expect(withTiming).toHaveBeenCalled();
 });
