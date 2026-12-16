@@ -80,8 +80,8 @@ public final class S3ProVoiceEngine implements VoiceEngine {
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         int latest = 0;
         for (Made part : parts) {
-            pcm.writeBytes(part.pcm());
-            latest = Math.max(latest, part.step());
+            pcm.writeBytes(part.pcm);
+            latest = Math.max(latest, part.step);
         }
         return new Voiced(WavPcm.build(Loudness.normalize(pcm.toByteArray(), RATE), RATE), steps.get(latest).stage.name());
     }
@@ -92,7 +92,16 @@ public final class S3ProVoiceEngine implements VoiceEngine {
         return byLength.compareTo(remaining) < 0 ? byLength : remaining;
     }
 
-    private record Made(byte[] pcm, int step) {}
+    /** 조각 하나의 PCM 과 그것을 만든 단계의 순서. */
+    private static final class Made {
+        private final byte[] pcm;
+        private final int step;
+
+        Made(byte[] pcm, int step) {
+            this.pcm = pcm;
+            this.step = step;
+        }
+    }
 
     /** 조각 하나를 단계 순서대로 만든다. */
     private Made make(String text, String voice, Purpose purpose, Instant deadline) {

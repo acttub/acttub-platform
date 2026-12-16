@@ -1,6 +1,8 @@
 package com.acttub.actingapi.reading.reading.app;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * 고품질 목소리를 만드는 엔진(cloud-voice.md 「엔진과 단계」). 서버마다 하나다 — S3 Pro 키가 있으면 {@link S3ProVoiceEngine},
@@ -34,7 +36,22 @@ public interface VoiceEngine {
     enum Purpose { NOW, AHEAD }
 
     /** @param stage 만든 단계(cloud-voice.md 「엔진과 단계」), {@code reading_voice_cache.stage} */
-    record Voiced(byte[] wav, String stage) {}
+    record Voiced(byte[] wav, String stage) {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Voiced voiced && Arrays.equals(wav, voiced.wav) && Objects.equals(stage, voiced.stage);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Arrays.hashCode(wav) + Objects.hashCode(stage);
+        }
+
+        @Override
+        public String toString() {
+            return "Voiced[" + (wav == null ? 0 : wav.length) + " bytes, stage=" + stage + "]";
+        }
+    }
 
     /** 엔진이 문장을 거절했다. 다음 단계를 부르지 않았고, 같은 문장은 다시 보내도 거절된다. */
     final class Rejected extends RuntimeException {

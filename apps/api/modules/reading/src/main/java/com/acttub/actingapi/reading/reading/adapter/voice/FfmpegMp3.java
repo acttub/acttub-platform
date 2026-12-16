@@ -30,16 +30,21 @@ public final class FfmpegMp3 {
     }
 
     static byte[] decode(byte[] mp3, Duration timeout) {
+        return pipe(COMMAND, mp3, timeout);
+    }
+
+    /** {@code command} 에 {@code input} 을 표준 입력으로 넣고 표준 출력을 받는다. */
+    private static byte[] pipe(List<String> command, byte[] input, Duration timeout) {
         long until = System.nanoTime() + timeout.toNanos();
         Process process;
         try {
-            process = new ProcessBuilder(COMMAND).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
         InputStream stdout = process.getInputStream();
         try {
-            Thread.ofVirtual().start(() -> feed(process, mp3));
+            Thread.ofVirtual().start(() -> feed(process, input));
             FutureTask<byte[]> output = new FutureTask<>(stdout::readAllBytes);
             Thread.ofVirtual().start(output);
             byte[] pcm = output.get(until - System.nanoTime(), TimeUnit.NANOSECONDS);
