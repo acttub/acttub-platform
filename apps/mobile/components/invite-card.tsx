@@ -95,12 +95,10 @@ export function InviteCard() {
 
   useEffect(() => {
     if (!celebrate) return;
-    // 미지원 기기는 조용히 넘어간다.
-    try {
-      void Promise.resolve(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)).catch(() => {});
-    } catch {
-      // 햅틱 모듈 없음
-    }
+    // 미지원 기기·햅틱 모듈 없음은 조용히 넘어간다. then 안에서 불러 동기 오류도 같은 catch 가 받는다.
+    void Promise.resolve()
+      .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
+      .catch(() => {});
   }, [celebrate]);
 
   useFocusLoad((alive) => {
