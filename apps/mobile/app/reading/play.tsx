@@ -920,6 +920,8 @@ export default function ReadingPlay() {
   useEffect(() => {
     const current = runRef.current;
     if (phase.kind !== 'running' || turnGated || !current || current.status !== 'partner') return;
+    // 상대 긴 대사도 다시 읽을 때는 첫 문장부터다(SOMA-1298).
+    setLongAt({ key: '', at: 0 });
     const line = current.lines[current.index] as DialogueLine;
     const from = current.index;
     const span = turnSpan(current);
@@ -1178,6 +1180,8 @@ export default function ReadingPlay() {
     saidRef.current = '';
     setTurnNote(null);
     setTurnDone(false);
+    // 차례를 (다시) 열면 긴 대사는 첫 문장부터다 — [이전]·지나간 대사 누르기·이어서는 같은 줄을 처음부터 다시 한다(SOMA-1298).
+    setLongAt({ key: '', at: 0 });
     // 「...」처럼 소리 낼 글자가 없는 내 줄은 쉬는 줄이다(SOMA-962, 리딩 평가 「...만 있으면 지문으로 인식했으면」).
     // 침묵을 재려면 먼저 소리가 나야 해서, 말없이 있으면 줄이 넘어가지 않았다. 마이크·받아쓰기를 켜지 않고 잠깐 보여 준 뒤
     // 넘긴다. [다음]으로 넘기는 회차는 지금처럼 버튼을 기다린다.

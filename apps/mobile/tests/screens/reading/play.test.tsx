@@ -2988,3 +2988,40 @@ test('SOMA-1298: 독백 말풍선이 대사 영역의 60%를 넘으면 카드 �
   expect(screen.getByText('나도 내가 얼마나 준비했는지 알아.')).toHaveStyle({ fontSize: 20, fontWeight: '700' });
   expect(screen.getByTestId('reading-mono-card')).toHaveStyle({ height: 300 });
 });
+
+test('SOMA-1298: 일시정지 뒤 이어서 하면 줄을 처음부터 다시 하니 긴 대사도 첫 문장부터 크게 보인다', async () => {
+  await startLongLine(true);
+  await waitFor(() => expect(recognizer).not.toBeNull());
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+  await act(async () => recognizer!.onInterim!('너 그거 알아'));
+  await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 14 }));
+
+  await fireEvent.press(screen.getByText('일시정지'));
+  await afterControlsSwap();
+  await fireEvent.press(screen.getByText('이어서'));
+  expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+
+  await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20, fontWeight: '700' }));
+  expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 14 });
+});
+
+test('SOMA-1298: 뒤 문장까지 읽은 긴 대사로 [이전]으로 돌아오면 첫 문장부터 다시 크게 보인다', async () => {
+  jest.mocked(tts.play).mockImplementation(() => new Promise<void>(() => undefined));
+  await startLongLine(true);
+  await waitFor(() => expect(recognizer).not.toBeNull());
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+  await act(async () => recognizer!.onInterim!('너 그거 알아'));
+  await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 14 }));
+
+  await fireEvent.press(screen.getByText('다음'));
+  await waitFor(() => expect(tts.play).toHaveBeenCalled());
+  await fireEvent.press(screen.getByLabelText('이전 대사'));
+  expect(await screen.findByText(ME)).toBeOnTheScreen();
+
+  await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20, fontWeight: '700' }));
+  expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 14 });
+});
