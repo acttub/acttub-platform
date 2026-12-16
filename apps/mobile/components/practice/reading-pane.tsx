@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
 import CoachingSection from '@/components/practice/coaching-pane';
-import { PracticeSteps, type PracticeStepKey } from '@/components/practice/practice-steps';
+import { PracticeSuggest, type PracticeStepKey } from '@/components/practice/practice-steps';
 import { startSceneCoaching } from '@/hooks/scene-coaching';
 import { useFocusLoad } from '@/hooks/use-focus-load';
 import { useNextTakes } from '@/hooks/use-next-takes';
@@ -16,6 +16,7 @@ import { useSceneStart } from '@/hooks/use-scene-start';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { coachingEntry } from '@/lib/practice/coaching-entry';
+import { practiceSuggestion } from '@/lib/practice/practice-suggest';
 import { currentFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { lastNotePracticeId, sceneTitle } from '@/lib/practice/groups';
 import { coachGroupFor, knownSceneTakes, lastHandledScript, loadSceneTakes, practiceStepOf, type PracticeStep, type SceneTakes } from '@/lib/practice/scene-takes';
@@ -89,14 +90,14 @@ const ROW_GO: Record<PracticeStep, string> = {
   shot: 'practiceTab.rowGoCoach',
   coached: 'practiceTab.rowGoAgain',
 };
-/** 대본 단계 → 위 단계 칸 중 지금 차례인 칸. */
+/** 대본 단계 → 「다른 연습」 단계 줄 중 지금 차례인 줄(읽기 도우미용 표시). */
 const STEP_NOW: Record<PracticeStep, PracticeStepKey> = { reading: 'read', read: 'shoot', shot: 'coach', coached: 'read' };
 /** 「다음 할 일」 카드 — 마지막으로 다룬 대본 하나와 그 단계. 리딩 중이면 진행 중 회차, 리딩 끝이면 끝낸 회차 수를 함께 든다. */
 type NextCard = { script: ScriptCard; step: PracticeStep; session: SessionCard | null; readCount: number };
 
 /**
  * 연습 탭 한 페이지(시안 B3 + 촬영 단계). 위에서부터:
- * 제목 「연습」 → 단계 칸 셋(① 대사 익히기 → ② 촬영하기 → ③ 코칭 받기) → 고품질 목소리 띠 → 「다음 할 일」 파란 카드 → 새 대본 →
+ * 제목 「연습」 → 액티 권유 한 줄(다음 걸음 버튼 · 「다른 연습」을 누르면 단계 줄 셋) → 고품질 목소리 띠 → 새 대본 →
  * 광고 칸 → 내 대본(검색·줄마다 다음 할 일) → 코칭 구역(저번 코치 메모·다른 방법·최근 코칭, components/practice/coaching-pane).
  * 대본이 없으면 카드·목록 자리에 예전 리딩 입구(올리기·예시·만들기)가 그대로 온다.
  *
@@ -377,6 +378,25 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     else router.push('/upload');
   };
 
+  // 맨 위 액티 권유(SOMA-1299) — 마지막으로 다룬 대본(resume, lastHandledScript)의 다음 걸음. 대본 줄의 상태·글자 버튼과 같은 판정이다.
+  // 목록도 지난번 카드도 없이 받는 중이면 말풍선 자리만 회색으로 둔다 — 대본 있는 사람에게 「새 대본」 권유가 먼저 보였다 바뀌지 않게.
+  const suggestFor = resume && !showEntry ? resume : null;
+  const suggestion =
+    listPending && !resume
+      ? null
+      : practiceSuggestion(
+          suggestFor
+            ? { title: suggestFor.script.title, step: suggestFor.step, progress: suggestFor.session?.progress ?? null, readCount: suggestFor.readCount }
+            : null,
+        );
+  const goSuggested = () => {
+    if (!suggestFor) {
+      router.push('/reading/new');
+      return;
+    }
+    void runNext(suggestFor.script, suggestFor.step, 'card', suggestFor.session);
+  };
+
   // 카드의 코치 메모 한 줄 — 그 대본으로 받은 코칭 묶음의 마지막 노트 「다음엔 …」. 못 찾으면 줄을 생략한다.
   const memoGroup = resume?.step === 'coached' && groups ? coachGroupFor(takes[resume.script.id], resume.script.title, groups, sceneTitle) : null;
   const memoPracticeId = memoGroup ? lastNotePracticeId(memoGroup) : null;
@@ -435,9 +455,14 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         />
       </View>
 
-      {/* 단계 칸 셋 — 고정 칸이라 받기 전에도 그대로 그린다. */}
-      {/* SOMA-1188 2-1 — 「다음 할 일」 카드의 차례 칸만 파랗게 칠한다(코칭 받음 → 다시 읽을 차례라 ①). 카드가 없으면 칠하지 않는다. */}
-      <PracticeSteps onPress={tapStep} current={resume && !showEntry ? STEP_NOW[resume.step] : null} />
+      {/* 액티 권유 한 줄(SOMA-1299 D안) — 다음 걸음 버튼 하나와 「다른 연습」(단계 줄 셋을 이 자리에 펼친다). */}
+      <PracticeSuggest
+        suggestion={suggestion}
+        onGo={goSuggested}
+        onPressStep={tapStep}
+        busy={resuming || (!!suggestFor && sceneStart.opening === suggestFor.script.id)}
+        current={suggestFor ? STEP_NOW[suggestFor.step] : null}
+      />
 
       {/* 고품질 목소리 띠 — 대본이 있어도 머리 아래에 둔다(10/25 사용자 결정, 기본 켜짐). */}
       {!showEntry && !entrySkeleton && voiceBar}

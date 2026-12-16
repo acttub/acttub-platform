@@ -98,6 +98,8 @@ const logged = (name: string) => (logEvent as jest.Mock).mock.calls.filter(([n])
 beforeEach(() => {
   jest.clearAllMocks();
   mockTakes = {};
+  // 지난번 그린 권유 카드(readingResume)가 다음 시험의 첫 화면으로 새지 않게.
+  resetLastReads();
   (useCloudVoice as jest.Mock).mockImplementation(() => voice);
   (listScripts as jest.Mock).mockResolvedValue({ scripts: [rooftop, cafe], total_count: 2, in_progress_count: 0 });
   (listSessions as jest.Mock).mockResolvedValue([{ id: 'r0', status: 'completed', progress: null }, { id: 'r1', status: 'completed', progress: null }]);
@@ -108,14 +110,52 @@ beforeEach(() => {
   (api.getPracticeJournal as jest.Mock).mockRejectedValue(new Error('none'));
 });
 
-describe('단계 칸', () => {
-  test('질문 제목과 대사 익히기 · 촬영하기 · 코칭 받기를 보이고, 누르면 새 대본·찍을 대본 고르기·코칭 시작으로 간다', async () => {
+describe('액티 권유', () => {
+  test('리딩을 끝낸 대본이면 찍자고 권하고, 「이 장면 찍기」로 바로 찍기를 시작한다', async () => {
+    // 배역을 모르는 대본 — 찍기 시작은 배역 고르기 화면을 거친다(useSceneStart).
+    (listScripts as jest.Mock).mockResolvedValue({ scripts: [card({ my_character_names: [] }), cafe], total_count: 2, in_progress_count: 0 });
+    await render(<PracticePage />);
+    const bubble = await screen.findByTestId('practice-suggest');
+    await waitFor(() => expect(screen.getByTestId('practice-suggest-message')).toHaveTextContent('「옥상 장면」 리딩 2번 했어요. 이제 찍어 볼까요?'));
+    expect(bubble).toBeOnTheScreen();
+    expect(screen.getByText('대사 익히기 → 촬영하기 → 코칭 받기 순서로 이어져요')).toBeOnTheScreen();
+    expect(logged('practice_suggest_view')).toContainEqual({ kind: 'read' });
+    await fireEvent.press(screen.getByTestId('practice-suggest-go'));
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/scene-role', params: { scriptId: 's1', from: 'card' } }));
+    expect(logged('practice_suggest_tap')).toEqual([{ kind: 'read', button: 'go' }]);
+    expect(logged('practice_next_tap')).toEqual([{ action: 'shoot' }]);
+  });
+
+  test('찍은 대본이 가장 최근이면 코칭을 권한다 — 대본 여러 개 중 마지막으로 다룬 것', async () => {
+    (listScripts as jest.Mock).mockResolvedValue({
+      scripts: [rooftop, card({ id: 's4', title: '버스 장면', last_practiced_at: iso(T - 9000) }), cafe],
+      total_count: 3,
+      in_progress_count: 0,
+    });
+    mockTakes = { s4: { takenAt: T + 5000, pendingId: 'p4' } };
+    await render(<PracticePage />);
+    await waitFor(() => expect(screen.getByTestId('practice-suggest-message')).toHaveTextContent('「버스 장면」 찍어 뒀어요. 코치에게 보여 줄까요?'));
+    await fireEvent.press(screen.getByTestId('practice-suggest-go'));
+    expect(startSceneCoaching).toHaveBeenCalledWith(mockRouter, null, expect.objectContaining({ id: 's4' }), mockTakes.s4);
+    expect(logged('practice_suggest_tap')).toEqual([{ kind: 'shot', button: 'go' }]);
+  });
+
+  test('리딩 중이면 읽은 줄까지 말하고 이어 읽기는 시작 화면으로 간다', async () => {
+    (listScripts as jest.Mock).mockResolvedValue({ scripts: [card({ status: 'reading' })], total_count: 1, in_progress_count: 1 });
+    (listSessions as jest.Mock).mockResolvedValue([{ id: 'r1', status: 'in_progress', progress: { done: 3, total: 9 } }]);
+    (loadIntoCurrent as jest.Mock).mockResolvedValue(true);
+    await render(<PracticePage />);
+    await waitFor(() => expect(screen.getByTestId('practice-suggest-message')).toHaveTextContent('「옥상 장면」 9줄 중 3줄까지 읽었어요. 이어서 읽어 볼까요?'));
+    await fireEvent.press(screen.getByTestId('practice-suggest-go'));
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/reading/range'));
+  });
+
+  test('「다른 연습」을 누르면 화면 안에 대사 익히기 · 촬영하기 · 코칭 받기가 펼쳐지고 고를 수 있다', async () => {
     await render(<PracticePage />);
     await screen.findByText('옥상 장면');
-    expect(screen.getByText('오늘은 어떤 연습을 할까요?')).toBeOnTheScreen();
-    expect(screen.getByText('대사 익히기')).toBeOnTheScreen();
-    expect(screen.getByText('촬영하기')).toBeOnTheScreen();
-    expect(screen.getByText('코칭 받기')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '촬영하기, 대본 보며 찍어요' })).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '다른 연습' }));
+    expect(logged('practice_suggest_tap')).toContainEqual({ kind: 'read', button: 'other' });
 
     await fireEvent.press(screen.getByRole('button', { name: '대사 익히기, 대본을 소리 내 읽어요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/reading/new');
@@ -125,14 +165,30 @@ describe('단계 칸', () => {
     await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 영상이나 말로 물어봐요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/upload', params: { first: '1' } });
     expect(logged('practice_step_tap')).toEqual([{ step: 'read' }, { step: 'shoot' }, { step: 'coach' }]);
+
+    // 다시 누르면 접힌다.
+    await fireEvent.press(screen.getByRole('button', { name: '다른 연습' }));
+    expect(screen.queryByRole('button', { name: '촬영하기, 대본 보며 찍어요' })).not.toBeOnTheScreen();
   });
 
   test('코칭한 적이 있으면 ③은 새 연습 준비로 간다', async () => {
     (api.listPracticeGroups as jest.Mock).mockResolvedValue({ groups: [coachedGroup('다른 장면')] });
     await render(<PracticePage />);
     await screen.findByText('최근 코칭');
+    await fireEvent.press(screen.getByRole('button', { name: '다른 연습' }));
     await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 영상이나 말로 물어봐요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/upload');
+  });
+
+  test('대본이 없는 첫 사용자는 새 대본 읽기를 권하고 아래 입구는 그대로', async () => {
+    (listScripts as jest.Mock).mockResolvedValue({ scripts: [], total_count: 0, in_progress_count: 0 });
+    await render(<PracticePage />);
+    expect(await screen.findByText('내 대본 올리기')).toBeOnTheScreen();
+    await waitFor(() => expect(screen.getByTestId('practice-suggest-message')).toHaveTextContent('대본 하나로 시작해 볼까요?'));
+    await fireEvent.press(screen.getByRole('button', { name: '새 대본 읽기' }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/reading/new');
+    expect(logged('practice_suggest_view')).toEqual([{ kind: 'start' }]);
+    expect(logged('practice_suggest_tap')).toEqual([{ kind: 'start', button: 'go' }]);
   });
 });
 
@@ -156,7 +212,6 @@ describe('다음 할 일 카드', () => {
     await render(<PracticePage />);
     expect(await screen.findByText('내 대본 올리기')).toBeOnTheScreen();
     expect(screen.queryByTestId(/^practice-next-/)).not.toBeOnTheScreen();
-    expect(screen.getByText('대사 익히기')).toBeOnTheScreen();
   });
 });
 
@@ -175,8 +230,8 @@ describe('대본 줄의 다음 할 일', () => {
     expect(screen.getByTestId('practice-row-status-s4')).toHaveTextContent('찍었어요 · 코칭 받을 차례');
     expect(screen.queryByTestId('practice-row-status-s2')).not.toBeOnTheScreen();
     expect(screen.getByRole('button', { name: '코칭 받기' })).toBeOnTheScreen();
-    // 카드는 없다(12/8) — 옥상 장면 줄의 글자 버튼 하나.
-    expect(screen.getAllByRole('button', { name: '이 장면 찍기' })).toHaveLength(1);
+    // 옥상 장면 줄의 글자 버튼 하나 + 맨 위 액티 권유(옥상 장면이 마지막으로 다룬 대본) 하나.
+    expect(screen.getAllByRole('button', { name: '이 장면 찍기' })).toHaveLength(2);
 
     await fireEvent.press(screen.getByRole('button', { name: '코칭 받기' }));
     expect(startSceneCoaching).toHaveBeenCalledWith(mockRouter, null, expect.objectContaining({ id: 's4' }), mockTakes.s4);
@@ -187,7 +242,8 @@ describe('대본 줄의 다음 할 일', () => {
     (listScripts as jest.Mock).mockResolvedValue({ scripts: [card({ my_character_names: [] })], total_count: 1, in_progress_count: 0 });
     await render(<PracticePage />);
     await screen.findByTestId('practice-row-status-s1');
-    await fireEvent.press(screen.getByRole('button', { name: '이 장면 찍기' }));
+    // 맨 위 권유 버튼과 이름이 같다 — 줄의 것은 뒤에 있다.
+    await fireEvent.press(screen.getAllByRole('button', { name: '이 장면 찍기' }).at(-1)!);
     await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/scene-role', params: { scriptId: 's1', from: 'row' } }));
     expect(loadIntoCurrent).not.toHaveBeenCalled();
     expect(getScriptDetail).not.toHaveBeenCalled();
