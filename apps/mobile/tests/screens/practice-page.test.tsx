@@ -180,6 +180,31 @@ describe('액티 권유', () => {
     expect(mockRouter.push).toHaveBeenLastCalledWith('/upload');
   });
 
+  test('홈이 받아 둔 대본 목록으로 들어와도 받기가 끝날 때까지 회색 말풍선이고, 「새 대본」 권유를 먼저 보이지 않는다', async () => {
+    // 홈이 이미 받은 목록 — 이번 실행에서 정한 권유(readingResume)는 아직 없다.
+    rememberRead('readingScripts', { scripts: [rooftop, cafe], total_count: 2, in_progress_count: 0 });
+    let resolveSessions: (v: unknown) => void = () => undefined;
+    (listSessions as jest.Mock).mockReturnValue(new Promise((r) => (resolveSessions = r)));
+    await render(<PracticePage />);
+    expect(await screen.findByText('옥상 장면')).toBeOnTheScreen();
+    expect(screen.getByTestId('practice-suggest')).toBeOnTheScreen();
+    expect(screen.queryByTestId('practice-suggest-message')).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('practice-suggest-go')).not.toBeOnTheScreen();
+    expect(logged('practice_suggest_view')).toEqual([]);
+
+    resolveSessions([{ id: 'r0', status: 'completed', progress: null }, { id: 'r1', status: 'completed', progress: null }]);
+    await waitFor(() => expect(screen.getByTestId('practice-suggest-message')).toHaveTextContent('「옥상 장면」 리딩 2번 했어요. 이제 찍어 볼까요?'));
+    expect(logged('practice_suggest_view')).toEqual([{ kind: 'read' }]);
+  });
+
+  test('리딩 중인데 이어 읽을 회차를 못 찾으면 「새 대본」 대신 줄 수 없이 이어 읽자고 권한다', async () => {
+    (listScripts as jest.Mock).mockResolvedValue({ scripts: [card({ status: 'reading' })], total_count: 1, in_progress_count: 1 });
+    (listSessions as jest.Mock).mockRejectedValue(new Error('offline'));
+    await render(<PracticePage />);
+    await waitFor(() => expect(screen.getByTestId('practice-suggest-message')).toHaveTextContent('「옥상 장면」 읽던 중이에요. 이어서 읽어 볼까요?'));
+    expect(logged('practice_suggest_view')).toEqual([{ kind: 'reading' }]);
+  });
+
   test('대본이 없는 첫 사용자는 새 대본 읽기를 권하고 아래 입구는 그대로', async () => {
     (listScripts as jest.Mock).mockResolvedValue({ scripts: [], total_count: 0, in_progress_count: 0 });
     await render(<PracticePage />);

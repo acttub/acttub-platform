@@ -131,6 +131,9 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     rememberRead('readingResume', next);
     setResumeState(next);
   }, []);
+  /** 이번에 들어와 load()가 권할 대본을 정했는지. 그 전에는 목록이 있어도 권유 말풍선을 회색으로 둔다 — resume 이 비어 있는 것은
+   *  「다룬 대본 없음」이 아니라 「아직 모름」이라, 대본 있는 사람에게 「새 대본」 권유가 먼저 떴다 바뀌었다(PR #1778 리뷰). */
+  const [suggestDecided, setSuggestDecided] = useState(false);
   const [resuming, setResuming] = useState(false);
   // 대본별 ②③ 기록(이 기기, 계정별). 이번 실행에서 읽었으면 바로 그린다.
   const [takes, setTakes] = useState<SceneTakes>(() => knownSceneTakes(currentFirstUseOwner()) ?? {});
@@ -215,13 +218,16 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
       // 검색 중이 아닐 때만 「다음 할 일」 대본을 고른다 — 마지막으로 다룬 대본(리딩·촬영·코칭 중 가장 늦게 한 것). 없으면 카드 없이 목록만 보인다.
       const candidate = keyword.trim() ? null : lastHandledScript(next.scripts, sceneTakes);
       if (!candidate) {
-        if (!keyword.trim() && mine === generation.current) setResume(null);
+        if (!keyword.trim() && mine === generation.current) {
+          setResume(null);
+          setSuggestDecided(true);
+        }
       } else {
         const step = practiceStepOf(candidate, sceneTakes[candidate.id]) as PracticeStep;
-        // 리딩 중이면 이어 읽을 회차가 있어야 카드를 그린다. 리딩 끝이면 끝낸 회차 수를 알약에 적는다.
-        const cardOf = (sessions: readonly SessionCard[]): NextCard | null => {
+        // 리딩 중이면 이어 읽을 회차를 함께 든다 — 못 찾아도(진행 없음·받기 실패) 리딩 중인 대본이므로 줄 수 없이 이어 읽자고 권한다.
+        // 리딩 끝이면 끝낸 회차 수를 적는다.
+        const cardOf = (sessions: readonly SessionCard[]): NextCard => {
           const session = step === 'reading' ? resumeSessionOf(sessions) : null;
-          if (step === 'reading' && !session) return null;
           return { script: candidate, step, session, readCount: sessions.filter((s) => s.status === 'completed').length };
         };
         // 그 대본의 회차를 받아 둔 게 있으면 먼저 카드를 그리고, 새로 받은 답으로 맞춘다.
@@ -229,10 +235,17 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         const knownCard = known ? cardOf(known) : null;
         if (knownCard && mine === generation.current) setResume(knownCard);
         const card = cardOf(await listSessions(candidate.id).catch(() => known ?? []));
-        if (mine === generation.current) setResume(card);
+        if (mine === generation.current) {
+          setResume(card);
+          setSuggestDecided(true);
+        }
       }
     } catch (e) {
-      if (mine === generation.current) setError(scriptErrorMessage(e));
+      if (mine === generation.current) {
+        setError(scriptErrorMessage(e));
+        // 받기에 실패하면 더 기다려도 정해지지 않는다 — 가진 것(지난번 권유, 없으면 새 대본)으로 그린다.
+        setSuggestDecided(true);
+      }
     }
   }, [setResume]);
 
@@ -379,10 +392,11 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   };
 
   // 맨 위 액티 권유(SOMA-1299) — 마지막으로 다룬 대본(resume, lastHandledScript)의 다음 걸음. 대본 줄의 상태·글자 버튼과 같은 판정이다.
-  // 목록도 지난번 카드도 없이 받는 중이면 말풍선 자리만 회색으로 둔다 — 대본 있는 사람에게 「새 대본」 권유가 먼저 보였다 바뀌지 않게.
+  // 이번에 들어와 권할 대본을 정하기 전에는(홈이 받아 둔 목록이 있어도) 말풍선 자리만 회색으로 둔다 — 대본 있는 사람에게
+  // 「새 대본」 권유가 먼저 보였다 바뀌지 않게, practice_suggest_view 도 정해진 kind 로 한 번만 남게. 대본이 없는 것을 이미 알면 바로 권한다.
   const suggestFor = resume && !showEntry ? resume : null;
   const suggestion =
-    listPending && !resume
+    !suggestDecided && !empty
       ? null
       : practiceSuggestion(
           suggestFor
