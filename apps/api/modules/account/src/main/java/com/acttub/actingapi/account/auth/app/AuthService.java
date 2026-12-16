@@ -91,7 +91,7 @@ public class AuthService {
     /**
      * 제공자가 준 자격 값을 확인하고 계정을 찾는다. <b>계정을 만들지는 않는다.</b>
      *
-     * <p>계정을 찾는 순서가 계약이다 — ① 제공자와 제공자 ID 로 찾고, ② 없으면 제공자가
+     * <p>계정을 찾는 순서가 계약이다 — ① 제공자와 제공자 ID 로 찾고(애플은 팀 이전의 이전용 ID 로도 찾는다), ② 없으면 제공자가
      * <b>검증했다고 알린</b> 이메일로 이미 있는 계정에 새 신원을 붙이고, ③ 그것도 없으면 처음 온
      * 신원이다. 이메일이 검증되지 않았는데 같은 주소의 계정이 있으면 409 다(그러지 않으면 검증 안 된
      * 주소를 대는 것만으로 남의 계정에 들어간다).
@@ -121,11 +121,19 @@ public class AuthService {
         String email = EmailAddress.normalize(identity.email());
 
         AuthenticatedUser user = accounts.findByIdentity(provider, identity.providerUid());
+        boolean adopted = false;
+        if (user == null && "apple".equals(provider) && identity.transferSub() != null) {
+            // 애플 팀 이전(SOMA-1245) 뒤 아직 옮기지 않은 사람이다. 보내는 팀이 받아 둔 이전용 ID 로 기존 신원을 찾으면 그
+            // 신원의 제공자 ID 를 새 sub 로 바꾸고 기존 회원으로 로그인시킨다. 못 찾으면 아래 처음 온 신원의 길 그대로다.
+            user = accounts.adoptTransferredAppleIdentity(
+                    identity.transferSub(), identity.providerUid(), clock.instant());
+            adopted = user != null;
+        }
         String verifiedEmail;
         if (user != null) {
             // ① 제공자 ID 로 찾아지는 기존 회원은 이메일 검증 확인이 필요 없다. 제공자에 묻지 않는다.
             verifiedEmail = identity.emailVerified() || naverOwnAddress(provider, email) ? email : null;
-            keepProviderToken(provider, identity, credentials, naverGrant);
+            keepProviderToken(provider, identity, credentials, naverGrant, adopted);
         } else {
             boolean emailVerified = emailVerified(provider, identity, email);
             verifiedEmail = emailVerified ? email : null;
@@ -410,12 +418,16 @@ public class AuthService {
      * 기존 회원의 토큰을 최신으로 둔다. 네이버는 로그인마다 새 refresh token 이 온다. 애플은 토큰이
      * 없을 때만(0.1.0 이전에 가입한 회원) 이번 코드를 바꿔 채운다 — <b>실패해도 로그인은 된다.</b>
      * 기존 회원의 로그인은 애플의 장애와 무관해야 한다.
+     *
+     * <p>{@code transferred} 는 이번 로그인에서 애플 팀 이전으로 옮겨 온 신원이다(SOMA-1245). 그 토큰은 보내는 팀이 발급한
+     * 것이라 받는 팀 키로는 폐기하지 못할 수 있어, 이번 코드로 받는 팀의 토큰을 받아 바꾼다.
      */
     private void keepProviderToken(
             String provider,
             ProviderIdentity identity,
             LoginCredentials credentials,
-            NaverTokenClient.NaverGrant naverGrant) {
+            NaverTokenClient.NaverGrant naverGrant,
+            boolean transferred) {
         if (naverGrant != null) {
             if (naverGrant.refreshToken() != null) {
                 accounts.storeProviderToken(
@@ -423,7 +435,8 @@ public class AuthService {
             }
             return;
         }
-        if (!"apple".equals(provider) || !accounts.lacksProviderToken(provider, identity.providerUid())) {
+        if (!"apple".equals(provider)
+                || !(transferred || accounts.lacksProviderToken(provider, identity.providerUid()))) {
             return;
         }
         try {

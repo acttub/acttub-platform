@@ -1,0 +1,41 @@
+# 매일 Grafana Cloud 설정이 레포(deploy/monitoring/cloud)와 같은지 확인합니다. 같으면 조용히 끝나고, 다르거나 확인이
+# 실패하면 #운영-장애에 보냅니다. 절차는 docs/deploy/MONITORING-CLOUD.md 「매일 차이 확인」에 있습니다.
+# PR 게이트가 아니라 ruleset 의 required check 에 넣지 않습니다.
+name: Grafana 설정 차이
+
+on:
+  schedule:
+    - cron: "30 0 * * *" # 00:30 UTC = 09:30 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Cloud 설정 확인
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            deploy/monitoring/cloud
+            .github/scripts
+
+      # 읽기 전용(Viewer) 서비스 계정 토큰이라 Cloud 를 바꾸지 못합니다. 차이가 있으면 종료 코드 2, 확인 실패는 1 입니다.
+      # 시간 제한은 이 단계에 둡니다. 잡 전체가 시간을 넘겨 취소되면 아래 failure() 통지가 돌지 않습니다.
+      - name: 레포와 비교
+        timeout-minutes: 5
+        env:
+          GRAFANA_TOKEN: ${{ secrets.GRAFANA_READ_TOKEN }}
+        run: |
+          set -o pipefail
+          python3 deploy/monitoring/cloud/apply.py check | tee "$RUNNER_TEMP/changes.json"
+
+      - name: Slack 통지
+        if: failure()
+        env:
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_OPS_ALERT }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/grafana-drift-notify.sh "$RUNNER_TEMP/changes.json"

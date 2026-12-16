@@ -9,6 +9,7 @@ import {
   parseNotificationSettings,
   permissionPrompt,
   registrablePlatform,
+  wantsServerPush,
   type NotificationSettings,
 } from './push-policy';
 import { createPushOpenRecorder, pushOpenRecord } from './push-open';
@@ -325,6 +326,7 @@ export async function setNotificationToggle(
 ): Promise<ToggleResult> {
   const isCurrent = notificationSync.guard();
   let blocked = false;
+  let grantedNow = false;
   if (notifications) {
     const permission = await notifications.getPermissionsAsync();
     const prompt = permissionPrompt({
@@ -333,7 +335,8 @@ export async function setNotificationToggle(
       canAskAgain: permission.canAskAgain,
     });
     if (prompt === 'request') {
-      blocked = !(await requestOsPermission(notifications)).granted;
+      grantedNow = (await requestOsPermission(notifications)).granted;
+      blocked = !grantedNow;
     } else if (prompt === 'open_settings') {
       blocked = true;
     }
@@ -343,8 +346,29 @@ export async function setNotificationToggle(
   await cacheSettings(settings);
   const effects = notificationEffects(previous, settings);
   if (effects.forgetToken) await pushTokens.forget();
-  if (effects.registerToken) await registerThisDevice({ askPermission: true, isCurrent });
+  // 방금 권한을 받았으면 다른 토글이 이미 켜져 있어도 이 폰의 토큰은 아직 없다 — 권한이 없어 등록하지 못했다(SOMA-1234).
+  if (effects.registerToken || (grantedNow && wantsServerPush(settings))) {
+    await registerThisDevice({ askPermission: true, isCurrent });
+  }
   return { kind: blocked ? 'permission_blocked' : 'saved', settings };
+}
+
+export type ReminderStatus = { granted: boolean; canAskAgain: boolean; settings: NotificationSettings };
+
+/**
+ * 리딩 끝 화면의 알림 행(SOMA-1234)이 쓸 지금 상태 — OS 권한과 서버의 토글 셋. 권한은 묻지 않는다.
+ * 이 기기가 푸시 토큰을 올릴 수 없으면(모듈 없음·등록 못 하는 플랫폼·시뮬레이터) null. 서버를 못 읽으면 기기에 적어 둔 값.
+ */
+export async function readReminderStatus(): Promise<ReminderStatus | null> {
+  if (!notifications || !registrablePlatform(Platform.OS)) return null;
+  if (device && !device.isDevice) return null;
+  try {
+    const permission = await notifications.getPermissionsAsync();
+    const settings = await loadNotificationSettings().catch(() => cachedSettings());
+    return { granted: permission.granted, canAskAgain: permission.canAskAgain, settings };
+  } catch {
+    return null;
+  }
 }
 
 /** OS 의 이 앱 알림 설정을 연다. */

@@ -418,7 +418,7 @@ public final class CoachReplyText {
         String said = actorWords == null ? "" : actorWords.replaceAll("\\s+", "");
         var kept = new ArrayList<String>();
         boolean dropped = false;
-        for (String sentence : SENTENCE_END.split(shown.strip())) {
+        for (String sentence : quoteSafeSentences(shown.strip())) {
             if (sentence.isBlank()) continue;
             Matcher quote = QUOTE.matcher(sentence);
             boolean grounded = true;
@@ -431,6 +431,60 @@ public final class CoachReplyText {
         }
         if (!dropped) return shown;
         return kept.isEmpty() ? "이 부분은 말해 준 내용만으로는 판단하기 어려워요." : String.join("\n", kept);
+    }
+
+    /**
+     * 문장으로 나누되 따옴표 안에서는 나누지 않는다(SOMA-1291). "너 진짜 이럴 거야? 알았어."처럼 따옴표 안에 물음표·마침표가
+     * 있으면 문장 나누기가 따옴표를 쪼개 대사 반쪽만 남겼다(12/14 실제 모델 재생).
+     */
+    static java.util.List<String> quoteSafeSentences(String text) {
+        var out = new ArrayList<String>();
+        StringBuilder open = null;
+        for (String part : SENTENCE_END.split(text)) {
+            if (open != null) {
+                open.append(' ').append(part);
+                if (quotesBalanced(open)) { out.add(open.toString()); open = null; }
+            } else if (quotesBalanced(part)) {
+                out.add(part);
+            } else {
+                open = new StringBuilder(part);
+            }
+        }
+        if (open != null) out.add(open.toString());
+        return out;
+    }
+
+    private static boolean quotesBalanced(CharSequence text) {
+        int straight = 0, curly = 0, corner = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"') straight++;
+            else if (c == '\u201C') curly++;
+            else if (c == '\u201D') curly--;
+            else if (c == '\u300C' || c == '\u300E') corner++;
+            else if (c == '\u300D' || c == '\u300F') corner--;
+        }
+        return straight % 2 == 0 && curly <= 0 && corner <= 0;
+    }
+
+    /**
+     * 코치가 지은 연습용 대사라고 밝힌 따옴표 대사(SOMA-1291, talk/direct). 「연습용」이라는 말 바로 뒤(60자 안)에서 시작하는
+     * 따옴표만, 두 개까지 돌려준다. 이것만 {@link #withoutUngroundedQuotes} 의 근거에 더하고, 응답의 다른 따옴표(기억으로 꺼낸
+     * 작품 대사 등)는 그대로 뗀다. 없으면 빈 목록.
+     */
+    public static java.util.List<String> practiceLines(String shown) {
+        if (shown == null) return java.util.List.of();
+        int at = shown.indexOf("연습용");
+        if (at < 0) return java.util.List.of();
+        var lines = new ArrayList<String>();
+        Matcher quote = QUOTE.matcher(shown);
+        int from = at;
+        while (lines.size() < 2 && quote.find(from)) {
+            if (quote.start() - at > 60) break;
+            lines.add(quote.group(1));
+            from = quote.end();
+        }
+        return java.util.List.copyOf(lines);
     }
 
     private static final Pattern READING_LINE = Pattern.compile("(?m)^- 녹음 \\d+: \\S+ \"(.+)\"$");

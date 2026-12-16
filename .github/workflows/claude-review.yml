@@ -29,8 +29,9 @@ permissions:
 jobs:
   review:
     name: Claude 리뷰
+    # Dependabot 이 연 PR 의 pull_request 실행은 Actions secrets 대신 Dependabot secrets 만 받아 CLAUDE_CODE_OAUTH_TOKEN 이 없다.
     if: >-
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.user.login != 'dependabot[bot]') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        contains(github.event.comment.body, '@claude review') &&
        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))

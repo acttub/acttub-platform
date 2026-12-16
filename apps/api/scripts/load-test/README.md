@@ -14,10 +14,10 @@ dev API에 운영과 비슷한 요청 구성으로 초당 일정한 건수를 �
 ## 어디서 도는가
 
 홈서버에서 `grafana/k6` 컨테이너가 `acttub-dev_edge` 네트워크로 dev의 proxy 입구(`http://web:3000`)에 보낸다.
-Cloudflare를 거치지 않는다. dev와 운영이 같은 호스트에 있으므로 `run.sh`가 25초마다 운영을 본다:
+Cloudflare를 거치지 않는다. dev와 운영이 같은 호스트에 있으므로 `run.sh`가 약 30초마다 운영을 본다:
 운영 API `/health`가 1초를 넘거나 호스트 CPU가 90%를 넘는 일이 두 번 연속이면 k6를 멈춘다(`HEALTH_MAX`, `CPU_MAX`로 바꾼다).
 
-테스트 계정은 dev 전용 `development` 로그인 제공자로 만든다. 계정마다 분당 60회 한도가 있어 초당 100건을 계정 150개에 나눈다.
+테스트 계정은 dev 전용 `development` 로그인 제공자로 만든다. 계정마다 분당 180회 한도가 있어 초당 100건을 계정 150개에 나눈다.
 
 ## 서버에 올린다
 
@@ -35,7 +35,7 @@ scp apps/api/scripts/load-test/{k6-load.js,run.sh,ab-guc.sh,sampler.sql} deploy@
   gh run list -L 10 --json status -q '[.[] | select(.status!="completed")] | length'   # 0이어야 한다
   ```
 
-- 앞 실행이 끝나고 1분은 기다린다. 준비 단계가 계정마다 약 40번 불러서, 바로 다시 돌리면 계정당 분당 60회 한도(429)에 걸린다.
+- 앞 실행이 끝나고 1분은 기다린다.
 
 ## 돌린다
 

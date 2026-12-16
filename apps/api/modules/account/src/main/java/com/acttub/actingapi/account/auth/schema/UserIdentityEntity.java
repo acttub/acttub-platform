@@ -34,6 +34,14 @@ public class UserIdentityEntity extends AppGeneratedUuidEntity {
     @Column(name = "naver_token_encrypted")
     String naverTokenEncrypted;
 
+    /** 애플 팀 이전(SOMA-1245) 때 보내는 팀이 받아 둔 이전용 ID. 탈퇴하면 비운다. */
+    @Column(name = "apple_transfer_sub")
+    String appleTransferSub;
+
+    /** 이전용 ID 를 받는 팀의 sub 로 바꿔 {@link #providerUid} 를 갈아 끼운 시각. */
+    @Column(name = "apple_transferred_at")
+    Instant appleTransferredAt;
+
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     Instant createdAt;
 

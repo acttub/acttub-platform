@@ -12,9 +12,10 @@ pen 파일입니다.
 1. `npm install`
 2. 기본값(dev) 말고 다른 백엔드를 보려면 루트에 `.env` 파일 생성 (git에 올라가지 않음):
    ```
-   EXPO_PUBLIC_API_URL=https://acttub.com
+   EXPO_PUBLIC_API_URL=http://192.168.0.10:8080
    ```
-   (운영을 보는 예시다. 로컬 백엔드를 보려면 `localhost` 가 아니라 폰이 닿는 IP 를 적는다.)
+   (로컬 백엔드를 보는 예시다. `localhost` 가 아니라 폰이 닿는 IP 를 적는다. 운영 `https://acttub.com` 은
+   `app.config.js` 가 `AIRBRIDGE_ENVIRONMENT=production` 과 `AIRBRIDGE_APP_TOKEN` 을 함께 요구한다.)
 3. `npx expo start`. 어느 빌드로 열어 검증하는지는 [CLAUDE.md 「개발·검증」](CLAUDE.md#개발검증)을 따릅니다.
 
 주의: Expo Go로 열 때는 폰의 Expo Go가 이 프로젝트의 Expo SDK(`package.json`의 `expo`)를 지원해야 합니다.

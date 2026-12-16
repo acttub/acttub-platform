@@ -26,7 +26,9 @@
 #   5. api 컨테이너 안에서 curl /health → 200, "status":"ok", services 목록, commit == 커밋 앞 7자
 #   6. web 컨테이너 안에서 GET / → 200(사이트 URL 이 HTML 에 새겨짐), GET /health → 200 이고 본문이 api 의
 #      것과 같다(rewrites 가 http://api:8080 으로 넘기고 front 망의 그 이름은 proxy 다), /ort/*·/fonts/pretendard/* → 200.
-#      proxy 경유(터널이 보는 길) /health 도 같다. web 안의 api, edge 망의 web 이 proxy 하나로만 풀린다(망 별칭)
+#      proxy 경유(터널이 보는 길) /health 도 같다 — 그 길은 proxy:3000 → web(rewrites) → proxy:8080 → api 다. 터널이 보는
+#      /v2/* 는 proxy:3000 → api 로 바로 가고, 1024바이트가 넘는 JSON 을 gzip 으로 준다.
+#      web 안의 api, edge 망의 web 이 proxy 하나로만 풀린다(망 별칭)
 #   7. Flyway 로그에 V1 부터 db/migration 의 최대 번호까지 적용됐다
 #   8. 필수 env 하나가 빠지면 compose 가 컨테이너를 만들기 전에 이름을 찍고 거부한다
 #   9. 같은 이미지로 deploy.sh 를 다시 돌리면 초록이고 컨테이너가 하나도 바뀌지 않는다(멱등 — 두 번 해도 결과가 같다).
@@ -319,6 +321,22 @@ body="$(proxy_health)" || fail "proxy 경유 /health 를 부르지 못했다"
 [ "$body" = "$json" ] || fail "proxy 경유 /health 본문이 api 의 것과 다르다: $body"
 echo "  $body"
 
+# 동의 문서 목록은 공개이고 전문을 싣는다(약관 하나가 24KB. api 가 기동할 때 consent-docs/manifest.json 의 판을 심는다) —
+# gzip_min_length 1024 를 넘는다. busybox wget 의 -S 는 응답 헤더를 stderr 로 찍는다.
+proxy_v2_headers() {
+  compose exec -T proxy wget -S -q -O /dev/null --header 'X-Acttub-Client: app/99.0.0' "$@" \
+    http://127.0.0.1:3000/v2/consents/documents 2>&1
+}
+step "proxy 안에서 GET :3000/v2/consents/documents — Accept-Encoding: gzip 이면 gzip·Vary 를 주고, 없으면 압축하지 않는다"
+headers="$(proxy_v2_headers --header 'Accept-Encoding: gzip')" || fail "proxy 경유 /v2/consents/documents 가 실패했다: $headers"
+grep -qi '^ *Content-Encoding: gzip' <<< "$headers" || fail "Accept-Encoding: gzip 에 gzip 으로 답하지 않았다: $headers"
+grep -qi '^ *Vary: .*Accept-Encoding' <<< "$headers" || fail "gzip 응답에 Vary: Accept-Encoding 이 없다: $headers"
+headers="$(proxy_v2_headers)" || fail "proxy 경유 /v2/consents/documents 가 실패했다: $headers"
+if grep -qi '^ *Content-Encoding:' <<< "$headers"; then
+  fail "Accept-Encoding 이 없는데 압축했다: $headers"
+fi
+echo "  Accept-Encoding: gzip → Content-Encoding: gzip · Vary: Accept-Encoding / 없으면 원문"
+
 # PG 심사 기능은 설정하지 않으면 닫혀 있어야 한다. 두 프록시 모두 API의 JSON 404를 주고,
 # 콜백 형태의 쿼리는 프록시·앱 로그에 남기지 않는다. 표식은 실제 키가 아닌 회귀 테스트 문자열이다.
 step "PG 심사 기본 비활성·API 직결·콜백 쿼리 로그 비노출"
@@ -337,9 +355,9 @@ if grep -Fq "$pg_probe" <<< "$pg_logs"; then
 fi
 echo "  기본 비활성 · 두 API 경로 JSON 404 · 쿼리 표식 비노출"
 
-# 로그 필드(docs/deploy/DEPLOY-HOME.md 「로그」): 터널 자리(proxy:3000)에서 게스트로 요청 하나를 보내면 nginx 의 두 줄(3000·8080)과
+# 로그 필드(docs/deploy/DEPLOY-HOME.md 「로그」): 터널 자리(proxy:3000)에서 게스트로 요청 하나를 보내면 nginx 의 한 줄(3000)과
 # API 의 JSON 요청 줄이 같은 trace_id 를 갖고, API 줄에 내부 사용자 ID 가 있다. 쿼리와 카드 등록 주소의 state 는 어느 로그에도 없다.
-step "로그: nginx 두 줄과 API 줄이 trace_id 로 이어지고 사용자 ID·가린 값이 맞다"
+step "로그: nginx 한 줄(3000 → api)과 API 줄이 trace_id 로 이어지고 사용자 ID·가린 값이 맞다"
 log_probe="log-query-probe-$PROJECT"
 guest="$(compose exec -T proxy wget -q -O - --post-data= --header 'X-Acttub-Client: app/99.0.0' \
   http://127.0.0.1:3000/v2/auth/guest)" || fail "게스트를 만들지 못했다"
@@ -360,16 +378,17 @@ proxy_log, api_log = (open(path, encoding="utf-8").read() for path in sys.argv[3
 def lines(text):
     return [json.loads(l) for l in text.splitlines() if l.startswith("{")]
 proxy = [l for l in lines(proxy_log) if l.get("path") == "/v2/me"]
-assert {l["port"] for l in proxy} == {"3000", "8080"}, f"nginx /v2/me 줄이 3000·8080 둘이 아니다: {proxy}"
-trace = {l["trace_id"] for l in proxy}
-assert len(trace) == 1 and "f" * 32 not in trace, f"nginx 두 줄의 trace_id 가 하나가 아니거나 손님이 보낸 값이다: {trace}"
+assert len(proxy) == 1 and proxy[0]["port"] == "3000", f"nginx /v2/me 줄이 3000 하나가 아니다: {proxy}"
+assert proxy[0]["upstream"].endswith(":8080"), f"3000 의 /v2/me 가 api(8080)로 바로 가지 않았다: {proxy[0]}"
+trace = proxy[0]["trace_id"]
+assert trace != "f" * 32, f"nginx 줄의 trace_id 가 손님이 보낸 값이다: {trace}"
 api = [l for l in lines(api_log) if l.get("message") == "request" and l.get("route") == "/v2/me"]
 assert api, "API 의 /v2/me 요청 줄(JSON)이 없다"
-assert api[-1]["trace_id"] in trace, f"API 줄의 trace_id 가 nginx 와 다르다: {api[-1]}"
+assert api[-1]["trace_id"] == trace, f"API 줄의 trace_id 가 nginx 와 다르다: {api[-1]}"
 assert api[-1].get("user_id") == guest_id, f"API 줄에 게스트 ID 가 없다: {api[-1]}"
 assert any(l.get("path") == "/v2/billing/web/checkout/{state}/success" for l in lines(proxy_log)), "카드 등록 주소의 state 를 가리지 않았다"
 assert probe not in proxy_log + api_log, "쿼리나 state 표식이 로그에 남았다"
-print(f"  trace_id {trace.pop()} · user_id {guest_id} · 쿼리·state 표식 비노출")
+print(f"  trace_id {trace} · user_id {guest_id} · 쿼리·state 표식 비노출")
 PY
 
 # 망 별칭(compose.yml 의 proxy 주석): 진짜 web·api 가 같은 망에 끼어들면 이름이 둘로 풀려 proxy 를 건너뛴다 — 무중단이 조용히

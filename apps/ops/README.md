@@ -17,6 +17,9 @@
 - 개발 서버: `pnpm --filter ops dev`. `OPS_TEAM_ACTORS`·`OPS_ADVISORS` 가 없으면 화면이 500 이다. 로컬에서는
   `apps/ops/.env` 에 `OPS_TEAM_ACTORS={"actors":[]}`, `OPS_ADVISORS={"advisors":[]}` 를 넣는다.
 - Node 서버: `pnpm --filter ops build` 뒤 `node apps/ops/dist/server/entry.mjs`(`HOST`·`PORT` 로 주소를 정한다)
+- 프록시 뒤에 둘 때는 원래 `Host` 와 `X-Forwarded-Proto: https` 를 넘긴다. Astro 는 `astro.config.mjs` 의
+  `security.allowedDomains` 에 맞는 둘만 믿고, 아니면 요청을 `http://localhost:<포트>` 로 본다. 그러면 로그인 폼이 403 이고
+  광고 관리 주소가 ops 로 열린다. 새 도메인으로 띄우면 그 목록에 넣는다. `scripts/smoke.sh` 가 같은 헤더로 시험한다.
 - 읽는 환경 변수 목록: `git grep -hoE "(requireEnv|env)\('[A-Z_]+'\)" apps/ops/src | sort -u`
 
 ## 원칙
