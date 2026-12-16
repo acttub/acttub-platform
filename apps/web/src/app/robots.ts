@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      // rewrites로 같은 오리진에 노출되는 API 경로는 크롤링에서 제외한다.
+      // 같은 오리진에 노출되는 API 경로는 크롤링에서 제외한다.
       disallow: ["/v2/", "/health"],
     },
     sitemap: `${resolveSiteUrl()}/sitemap.xml`,

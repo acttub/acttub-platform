@@ -14,7 +14,7 @@
 ## 파일
 
 - **동의 문서**: `manifest.json`이 가리키는 `.md`. 지금 발행 중인 판과 말은 `manifest.json`이 유일한 목록이다. 파일
-  이름은 어디에도 하드코딩돼 있지 않고 `.md` 전부가 jar 에 실린다(`build.gradle.kts` 의 `processResources`).
+  이름은 어디에도 하드코딩돼 있지 않고 이 `README.md` 를 뺀 `.md` 전부가 jar 에 실린다(`build.gradle.kts` 의 `processResources`).
 - **고지**: 개인정보 처리방침 `privacy_policy.md`. DB 행 없이 `GET /v2/consents/notices`가 전문을 내준다
   (`{"notices":[{"type":"privacy_policy","title":"개인정보 처리방침","body":"…"}]}`). 수탁사(위탁) 고지는 이 파일에 있다.
   **이름이 고정이다** — `DeployedConsentNotices`와 배포 가드(`deploy/consent-gate.sh`)가 이 이름을 본다. 이름을 바꾸면

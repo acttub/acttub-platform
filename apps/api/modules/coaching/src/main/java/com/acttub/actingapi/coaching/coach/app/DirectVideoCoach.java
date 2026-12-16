@@ -384,7 +384,7 @@ public final class DirectVideoCoach {
             // 연기가 담길 수 없는 길이 — 영상을 올리거나 모델을 부르지 않고 끊는다. 노트도 만들지 않는다.
             ObjectNode cutState = nextState(session);
             DirectVideoPracticeLoop.markNotActing(cutState, "too_short");
-            return CoachTurns.result(session, plan.actorText(), DirectVideoPracticeLoop.notActingMessage(plan.language()),
+            return CoachTurns.result(session, plan.actorText(), DirectVideoPracticeLoop.tooShortMessage(plan.language()),
                     cutState, "interrupted");
         }
         return null;
@@ -945,7 +945,10 @@ public final class DirectVideoCoach {
             if (purposeTurn != null && purposeTurn.wrap()) shown = CoachReplyText.withoutPlainTail(shown);
         }
         if (plan.talk()) {
-            shown = CoachReplyText.withoutUngroundedQuotes(shown, plan.actorWords());
+            // SOMA-1291: 대본이 없는 배우에게 코치가 정해 주는 응답(talk/direct)은 연습용이라고 밝힌 대사를 따옴표로 지어 줄 수 있다.
+            // 「연습용」 바로 뒤 따옴표(두 개까지)만 근거에 더하고, 그 밖의 지어낸 따옴표는 그대로 뗀다.
+            java.util.List<String> practice = purposeTurn != null && purposeTurn.direct() ? CoachReplyText.practiceLines(shown) : java.util.List.of();
+            shown = CoachReplyText.withoutUngroundedQuotes(shown, plan.actorWords() + (practice.isEmpty() ? "" : "\n" + String.join("\n", practice)));
             // 결과를 장담하는 문장도 뗀다(talk/mode 규칙). 스트리밍도 다 쓴 뒤 저장한 말이 화면을 덮는다.
             shown = CoachReplyText.withoutPromises(shown);
             // 정리 뒤 답은 묻지 않는다 — 지시에도 모델이 "~골라 볼까요?"를 붙였다(10/27 폰 재생). 물음 문장을 뗀다(남는 게 없으면 그대로).
@@ -1007,6 +1010,11 @@ public final class DirectVideoCoach {
         // 자문위원 프롬프트의 사람별 상한(SOMA-622)과 함께 쓸 때는 둘 중 큰 쪽을 쓴다.
         int limit = branch != null && branch.explains() ? Math.max(DirectVideoPrompts.EXPLAIN_REPLY, replyLimit) : replyLimit;
         if (purpose != null && PurposeLoop.explains(purpose, plan.purposeTurn())) limit = Math.max(limit, DirectVideoPrompts.EXPLAIN_REPLY);
+        // SOMA-1291: 영상 없이 말로 하는 둘째 응답은 해 볼 일 하나 + 질문이다. 60자로 줄이면 해 볼 일이 빠진다.
+        if (purpose != null && PurposeLoop.givesFirst(purpose, plan.purposeTurn())) limit = Math.max(limit, TELL_REPLY);
+        // SOMA-1291: 대본이 없거나 모르겠다는 배우에게 정해 주는 말(talk/direct)은 제안·연습용이라는 말·대사·행동을 함께 써서
+        // 길다(지시 120자). 줄이기가 「연습용」과 「이런 인물로 해 봐요」를 지웠다(12/14 실제 모델 재생).
+        if (purpose != null && purpose.talk() && plan.purposeTurn() != null && plan.purposeTurn().direct()) limit = Math.max(limit, DIRECT_TALK_REPLY);
         // 다르게 정리(SOMA-855)는 배우가 한 것 인정 + 덜 들린 대사 + 새 행동까지 말한다.
         if (branch != null && PracticeLoopRouter.WRAP_DONE.equals(branch.doing())) limit = Math.max(limit, TELL_REPLY);
         // SOMA-955: 정리는 행동 + 그 행동이 어떻게 드러날지 예 하나 + 확인할 대사까지 말한다.
@@ -1176,6 +1184,8 @@ public final class DirectVideoCoach {
 
     /** 다르게 정리(SOMA-855)·근거 정리(SOMA-955)처럼 행동과 이유를 함께 말하는 응답의 줄이기 기준 길이. */
     static final int TELL_REPLY = 90;
+    /** 영상 없이 말로: 코치가 정해 주는 응답(연습용 대사 포함)의 길이 상한. talk/direct 지시(120자)에 여유를 둔다. 12/14 실제 응답이 131자였다. */
+    static final int DIRECT_TALK_REPLY = 140;
 
     /**
      * 이 대화의 코치 모델 쪽(SOMA-657). 저장된 값이 있으면 그대로 쓴다. 첫 응답이면 연습 세션 id 로 정해

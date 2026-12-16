@@ -12,10 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 /**
- * IP 제한의 열쇠가 되는 방문자 주소. 배포 경로는 방문자 → Cloudflare → cloudflared → web(Next rewrites) → api 라서
- * api 가 보는 상대는 언제나 web 컨테이너다. Next 의 rewrite 는 {@code X-Forwarded-For} 를 <b>그대로 넘긴다</b>
- * (덧붙이지도 새로 만들지도 않는다 — Next 16.2.10 에서 실측). 그래서 api 가 받는 값은 Cloudflare 가 만든 것이고,
- * 방문자가 위조해 보낸 값은 Cloudflare 가 덧붙인 진짜 주소의 <b>왼쪽</b>에 온다.
+ * IP 제한의 열쇠가 되는 방문자 주소(배포 경로와 헤더 규칙은 {@link ClientAddress}). 방문자가 위조해 보낸 값은
+ * Cloudflare 가 덧붙인 진짜 주소의 <b>왼쪽</b>에 온다.
  */
 class ClientAddressTest {
     private static final String WEB_CONTAINER = "172.18.0.5";

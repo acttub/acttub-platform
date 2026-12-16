@@ -11,9 +11,10 @@
 
 ## 서버 경계
 
-이 앱은 화면을 정적 프리렌더하고 Node 프로세스로 `.next/standalone/`을 서빙하며,
-`/v2/*`·`/health`를 Spring Boot로 프록시합니다. Server Actions·`src/proxy.ts`에 비즈니스 API를 만들지 않고
-`apps/api`에 엔드포인트를 추가합니다. 백엔드가 Next와 Spring Boot로 갈리면 인증·권한·계약 검증도 두 벌이 됩니다.
+이 앱은 화면을 정적 프리렌더하고 Node 프로세스로 `.next/standalone/`을 서빙합니다. 배포에서는 앞단 nginx가
+`/v2/*`를 Spring Boot로 바로 보내고, 이 앱의 rewrites는 `/health`와 nginx가 없는 로컬 개발의 `/v2/*`만
+프록시합니다. Route Handler·Server Actions·`src/proxy.ts`에 비즈니스 API를 만들지 않고 `apps/api`에 엔드포인트를
+추가합니다. 백엔드가 Next와 Spring Boot로 갈리면 인증·권한·계약 검증도 두 벌이 됩니다.
 
 예외는 참여작 공유 페이지 `src/app/e/[id]` 하나입니다. 메신저 미리보기 수집기가 JS를 돌리지 않으므로
 요청마다 서버에서 렌더하고(`dynamic = "force-dynamic"`) API를 부를 뿐, 서버 로직은 두지 않습니다.

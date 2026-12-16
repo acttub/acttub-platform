@@ -110,7 +110,7 @@ class DirectVideoCoachTalkTest {
         var prompts = ArgumentCaptor.forClass(String.class);
         verify(model, org.mockito.Mockito.times(2)).reply(isNull(), anyList(), prompts.capture());
         assertThat(prompts.getValue()).contains("[영상 없이 말로 하는 코칭]", "[고민 상담의 길 · 영상 없이]",
-                "할 일: 무엇이 필요한지 묻기", "배우가 「어떤 고민인지」 질문에 한 답: 오디션만 가면 너무 긴장해요");
+                "할 일: 해 볼 일 하나 주고 무엇이 필요한지 묻기", "배우가 「어떤 고민인지」 질문에 한 답: 오디션만 가면 너무 긴장해요");
         assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "concern", result.session().coachingState()).step()).isEqualTo("need");
         verifyNoInteractions(videos, storage);
     }
@@ -153,5 +153,52 @@ class DirectVideoCoachTalkTest {
         ((tools.jackson.databind.node.ObjectNode) state.path(PurposeLoop.STATE_KEY)).put("step", 2);
         var result = coach().turn(opened.session(), "동훈이 자길 사람으로 봐 줬으면 해요", UUID.randomUUID());
         assertThat(result.reply().message()).isEqualTo("지안은 동훈에게만은 사람으로 보이고 싶어 해요.");
+    }
+
+    /** SOMA-1291 S2: 「혼자 연습하는 게 막막해요」 → 해 볼 일 하나 + 질문, 「아직 대본이 없어요」 → 더 묻지 않고 연습용 대사로 정리. */
+    @Test void noScriptGetsPracticeLinesInsteadOfAnotherQuestion() {
+        String need = "그 마음이면 연습이 더 무겁겠어요. 오늘은 좋아하는 장면 대사 두 줄만 소리 내 읽어 봐도 좋아요. 연습하는 대본이 있어요?"
+                + "\n<보기>\n아직 대본이 없어요\n대본은 있어요\n뭘 골라야 할지 몰라요\n</보기>";
+        String wrap = "연습용으로 이 두 줄 써 봐요. \"왜 이제 와?\" \"기다렸잖아.\"\n상대가 미안해하게 따지듯 말해 봐도 좋아요."
+                + "\n<다음 테이크>상대가 미안해하게 따지듯 말해 봐도 좋아요</다음 테이크>";
+        when(model.reply(isNull(), anyList(), anyString())).thenReturn(CONCERN_OPENING, need, wrap);
+        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID());
+        var asked = coach().turn(opened.session(), "혼자 연습하는 게 막막해요", UUID.randomUUID());
+        assertThat(asked.reply().message()).as("둘째 응답은 해 볼 일을 먼저 주고 60자로 줄이지 않는다")
+                .isEqualTo("그 마음이면 연습이 더 무겁겠어요. 오늘은 좋아하는 장면 대사 두 줄만 소리 내 읽어 봐도 좋아요. 연습하는 대본이 있어요?");
+        assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "concern", asked.session().coachingState()).step()).isEqualTo("need");
+
+        org.mockito.Mockito.clearInvocations(model);
+        var done = coach().turn(asked.session(), "아직 대본이 없어요", UUID.randomUUID());
+        verify(model, never()).classify(anyList(), anyString(), anyList());
+        var prompts = ArgumentCaptor.forClass(String.class);
+        verify(model).reply(isNull(), anyList(), prompts.capture());
+        assertThat(prompts.getValue()).contains("연습용 대사를 코치가 직접 써서", "더 묻지 않는다");
+        assertThat(done.reply().message()).as("연습용이라고 밝힌 코치 대사는 배우가 적지 않았어도 떼지 않는다")
+                .contains("\"왜 이제 와?\"", "따지듯 말해 봐도 좋아요");
+        assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "concern", done.session().coachingState()).step()).isEqualTo("wrap");
+    }
+
+    @Test void aTextDontKnowInTalkIsDirectedAtOnce() {
+        String stuckOpening = """
+                <설계>
+                입력: 영상 없음 (말로 하는 코칭)
+                장면: 모름 | 모름 | 모름
+                대사 시간: 없음
+                </설계>
+                <코치>
+                어떤 게 막혔어요?
+                </코치>""";
+        when(model.reply(isNull(), anyList(), anyString())).thenReturn(stuckOpening,
+                "상대 줄과 내 줄을 한 쌍씩 소리 내 읽어 봐도 좋아요. 특히 막히는 대사가 있으면 적어 줄래요?\n<보기>\n첫 대사부터요\n긴 대사요\n처음부터 끝까지요\n</보기>",
+                "연습용으로 이 두 줄 써 봐요. \"잠깐만.\" \"할 말 있어.\"\n상대를 멈춰 세우듯 말해 봐도 좋아요.");
+        when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}", "{\"signals\":[\"not_yet\"]}");
+        var opened = coach().turn(fresh("stuck"), null, UUID.randomUUID());
+        var line = coach().turn(opened.session(), "대사가 입에 안 붙어요", UUID.randomUUID());
+        assertThat(line.reply().message()).startsWith("상대 줄과 내 줄을 한 쌍씩");
+        var done = coach().turn(line.session(), "모르겠어요", UUID.randomUUID());
+        assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "stuck", done.session().coachingState()).step())
+                .as("영상 없이 말로는 첫 「모르겠어요」부터 더 묻지 않는다").isEqualTo("wrap");
+        assertThat(done.reply().message()).contains("\"잠깐만.\"");
     }
 }

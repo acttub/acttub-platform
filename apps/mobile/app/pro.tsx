@@ -143,22 +143,12 @@ export default function ProScreen() {
         {selling && state.kind !== 'prices_failed' && (
           <PlanPicker plan={plan} prices={purchase.prices} deal={purchase.deal} onPick={setPlan} disabled={state.kind === 'busy'} />
         )}
-        {selling && (
-          <View style={styles.legal}>
-            <Text style={styles.legalText}>{Platform.OS === 'ios' ? t('pro.cancelIos') : t('pro.cancelAndroid')}</Text>
-            <View style={styles.links}>
-              <LegalLink label={t('pro.restore')} onPress={purchase.restore} disabled={state.kind === 'busy'} />
-              <Text style={styles.dot}>·</Text>
-              <LegalLink label={t('pro.terms')} onPress={() => void WebBrowser.openBrowserAsync(TERMS_URL)} />
-              <Text style={styles.dot}>·</Text>
-              <LegalLink label={t('pro.privacy')} onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL)} />
-            </View>
-          </View>
-        )}
       </ScrollView>
       {selling && (
         <CtaBar>
           {state.kind === 'failed' && <InlineErrorLine message={state.message} />}
+          {/* 해지 방법은 결제를 망설이는 자리, 결제 버튼 바로 위에 둔다. */}
+          <Text style={styles.legalText}>{Platform.OS === 'ios' ? t('pro.cancelIos') : t('pro.cancelAndroid')}</Text>
           <PrimaryButton
             label={planPrice ? t(plan === 'yearly' ? 'pro.startYearly' : 'pro.startMonthly', { price: planPrice }) : t('pro.start')}
             loading={state.kind === 'busy'}
@@ -170,6 +160,13 @@ export default function ProScreen() {
             disabled={(state.kind !== 'ready' && state.kind !== 'failed' && state.kind !== 'busy') || !purchase.prices[plan]}
             phLabel={plan === 'yearly' ? 'pro_start_yearly' : 'pro_start'}
           />
+          <View style={styles.links}>
+            <LegalLink label={t('pro.restore')} onPress={purchase.restore} disabled={state.kind === 'busy'} />
+            <Text style={styles.dot}>·</Text>
+            <LegalLink label={t('pro.terms')} onPress={() => void WebBrowser.openBrowserAsync(TERMS_URL)} />
+            <Text style={styles.dot}>·</Text>
+            <LegalLink label={t('pro.privacy')} onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL)} />
+          </View>
         </CtaBar>
       )}
     </SafeAreaView>
@@ -185,29 +182,29 @@ function LegalLink({ label, onPress, disabled }: { label: string; onPress: () =>
   );
 }
 
-const PLANS: { key: StorePlan; title: string; desc: string }[] = [
-  { key: 'yearly', title: 'pro.planYearly', desc: 'pro.planYearlyDesc' },
-  { key: 'monthly', title: 'pro.planMonthly', desc: 'pro.planMonthlyDesc' },
+const PLANS: { key: StorePlan; title: string }[] = [
+  { key: 'yearly', title: 'pro.planYearly' },
+  { key: 'monthly', title: 'pro.planMonthly' },
 ];
 
 /**
- * 요금제 오른쪽 큰 글씨·작은 글씨. 연 구독은 월 환산을 크게 두되, 실제 청구액(1년 가격)은 설명 줄에 늘 보인다(iOS 심사).
- * 월 환산을 모르면 1년 가격과 「1년」을 보인다.
+ * 요금제 오른쪽 큰 글씨와 설명 줄. 두 요금제 모두 「월 ₩○○」로 크게 써서 바로 비교하게 하고, 연 구독의 실제 청구액(1년 가격)은
+ * 설명 줄에 늘 보인다(iOS 심사). 월 환산을 모르면 오른쪽에 1년 가격, 설명에 「1년에 한 번 결제」를 둔다.
  */
-function planAmount(key: StorePlan, price: string, perMonth: string | null): { main: string; sub: string } {
-  if (key === 'monthly') return { main: t('pro.perMonth', { price }), sub: t('pro.billedMonthly') };
-  if (perMonth) return { main: t('pro.perMonth', { price: perMonth }), sub: t('pro.billedYearly') };
-  return { main: price, sub: t('pro.unitYear') };
+function planAmount(key: StorePlan, price: string, perMonth: string | null): { main: string; desc: string } {
+  if (key === 'monthly') return { main: t('pro.perMonth', { price }), desc: t('pro.billedMonthly') };
+  if (perMonth) return { main: t('pro.perMonth', { price: perMonth }), desc: t('pro.planYearlyTotal', { price }) };
+  return { main: price, desc: t('pro.billedYearly') };
 }
 
 /**
  * 연·월 요금제 고르기(기본 연, 연 가격이 없으면 월). 가격은 스토어가 준 현지화 값이고, 받는 동안은 가격 자리에 뼈대를 둔다. 가격을
- * 받았는데 오퍼링에 없는 요금제는 흐리게 두고 고를 수 없다.
+ * 받았는데 오퍼링에 없는 요금제는 흐리게 두고 고를 수 없다. 연 구독 칸에는 월 구독 12번보다 아끼는 금액을 보인다.
  */
 function PlanPicker({ plan, prices, deal, onPick, disabled }: {
   plan: StorePlan;
   prices: Record<StorePlan, string | null>;
-  deal: { perMonth: string | null; off: number | null };
+  deal: { perMonth: string | null; off: number | null; save: string | null };
   onPick: (plan: StorePlan) => void;
   disabled: boolean;
 }) {
@@ -231,15 +228,13 @@ function PlanPicker({ plan, prices, deal, onPick, disabled }: {
                   <Text style={styles.planTag}>{t('pro.planYearlyBadge', { off: deal.off })}</Text>
                 )}
               </View>
-              <Text style={styles.planDesc}>
-                {o.key === 'yearly' && price ? t('pro.planYearlyPriceDesc', { price }) : t(o.desc)}
-              </Text>
+              <Text style={styles.planDesc}>{amount?.desc ?? t(o.key === 'yearly' ? 'pro.billedYearly' : 'pro.billedMonthly')}</Text>
+              {o.key === 'yearly' && price && deal.save !== null && (
+                <Text style={styles.planSave}>{t('pro.planYearlySave', { amount: deal.save })}</Text>
+              )}
             </View>
             {amount ? (
-              <View style={styles.planPrice}>
-                <Text style={[styles.planTitle, selected && styles.planTitleOn]}>{amount.main}</Text>
-                <Text style={styles.planUnit}>{amount.sub}</Text>
-              </View>
+              <Text style={[styles.planAmount, selected && styles.planTitleOn]}>{amount.main}</Text>
             ) : (
               !priced && <SkeletonBlock width={72} height={14} radius={radius.xs} />
             )}
@@ -317,11 +312,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   planDesc: { ...type.body2, color: palette.textSub },
-  planPrice: { alignItems: 'flex-end', gap: space[1] },
-  planUnit: { ...type.caption, color: palette.textMeta },
-  legal: { alignItems: 'center', gap: space[1] },
+  planAmount: { ...type.title2, color: palette.text },
+  planSave: { ...type.captionBold, color: palette.blueDeep },
   legalText: { ...type.caption, color: palette.textMeta, textAlign: 'center' },
-  links: { flexDirection: 'row', alignItems: 'center', gap: space[1.5] },
+  links: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space[1.5] },
   link: { ...type.body2Bold, color: palette.textSub },
   dot: { ...type.caption, color: palette.textDisabled },
 });

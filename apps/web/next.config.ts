@@ -1,9 +1,9 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
-// rewrites로 acting-api를 same-origin 프록시해 CORS 없이 호출한다. 이 프록시는
-// 로컬 dev뿐 아니라 홈서버에서도 쓴다. API는 Compose 내부 네트워크에만 있어
-// 공개 요청은 Cloudflare Tunnel과 Next 서버를 통과한다. dev·운영이 같은 경로를 탄다.
+// rewrites로 acting-api를 same-origin 프록시해 CORS 없이 호출한다. 배포(홈서버)에서는 앞단 nginx가
+// 공개 `/v2/*`를 API로 바로 보내 Next에 닿지 않는다(deploy/home/proxy/nginx.conf). rewrites는 nginx가 없는
+// 로컬 개발과 배포의 `/health`가 쓴다.
 //
 // 주의: rewrites는 빌드 시점에 routes-manifest.json으로 직렬화된다. 런타임
 // 환경변수로는 바뀌지 않으므로 API_ORIGIN은 반드시 빌드할 때 주어야 한다.
@@ -36,9 +36,8 @@ const nextConfig: NextConfig = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
-  // rewrites 프록시가 API 응답을 기다리는 시간. Next 기본값은 30초라, 30초를 넘는 코치 답(분류·코치·줄이기 호출이
-  // 이어지면 운영 답의 약 30%)이 앱·웹에 500으로 돌아갔다. API는 끝까지 답을 만들어 저장하므로 서버 기록에는
-  // 남지 않았다(2026-10-11 dev 재현). 앱·웹은 코치 답을 120초까지 기다린다. 60초는 사용자 결정이다.
+  // rewrites 프록시가 API 응답을 기다리는 시간(배포의 `/v2`는 Next를 거치지 않아 로컬 개발에만 걸린다). Next 기본값
+  // 30초는 30초를 넘는 코치 답을 500으로 끊는다. 60초는 사용자 결정이다.
   experimental: { proxyTimeout: 60_000 },
   async rewrites() {
     return [

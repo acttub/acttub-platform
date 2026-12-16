@@ -6,6 +6,9 @@ the `acttub-monitoring` rule group, the three `acttub-*` dashboards, the `acttub
 Synthetic Monitoring checks and the `acttub-slack` notification template. Nothing outside them is changed
 or deleted. The Slack contact points (they hold the webhooks), the PDC datasource and the Synthetic Monitoring
 datasource are one-time setup (docs) and only checked.
+
+`check` prints what `diff` prints and exits 2 when anything differs, for the daily drift check
+(.github/workflows/grafana-drift.yml). Errors still exit 1.
 """
 import argparse
 import datetime
@@ -281,7 +284,7 @@ def apply(g, cloud, changes, desired, backup_dir):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["diff", "apply"])
+    parser.add_argument("action", choices=["diff", "apply", "check"])
     parser.add_argument("--config", default=str(ROOT / "cloud.json"))
     args = parser.parse_args(argv)
     c = load_config(args.config)
@@ -292,6 +295,10 @@ def main(argv=None):
     cloud = read_cloud(g)
     changes, desired = plan(c, cloud)
     print(json.dumps(changes, ensure_ascii=False, indent=1))
+    if args.action == "check":
+        # Unlike `No changes.`, a missing or unwired contact point and an unmanaged check count: apply cannot fix them,
+        # and a missing contact point means alerts are not delivered.
+        return 2 if any(changes.values()) else 0
     if args.action == "apply" and changes["contacts_missing"]:
         raise RuntimeError("missing contact point " + ", ".join(changes["contacts_missing"]) + " (one-time setup, see MONITORING-CLOUD.md)")
     if empty(changes):
@@ -310,7 +317,7 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print("Monitoring apply stopped: " + str(error), file=sys.stderr)
         sys.exit(1)
