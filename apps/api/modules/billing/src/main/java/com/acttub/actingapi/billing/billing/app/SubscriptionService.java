@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -40,6 +41,8 @@ public class SubscriptionService {
     private static final Logger LOG = LoggerFactory.getLogger(SubscriptionService.class);
     private static final Pattern GATEWAY_CODE = Pattern.compile("[A-Z0-9_]{1,64}");
     private static final Pattern STATE = Pattern.compile("[A-Za-z0-9_-]{43}");
+
+    static final Duration RENEWAL_LEASE = Duration.ofMinutes(5);
 
     private final BillingSettings settings;
     private final BillingRepository repository;
@@ -353,7 +356,7 @@ public class SubscriptionService {
      * 시도와 결과 반영이 겹치지 않게 하고, 점유한 뒤 다시 읽은 구독으로 결제한다(SOMA-1283).
      */
     private Result retryWithNewCard(UUID subscriptionId, Instant now) {
-        if (!repository.claim(subscriptionId, now, RenewalWorker.LEASE)) {
+        if (!repository.claim(subscriptionId, now, RENEWAL_LEASE)) {
             // 다른 서버가 이 구독을 결제하는 중이다. 바로 결제하지 않는다 — 카드는 바뀌었고 그 시도가 실패하면 다음 재시도가 새 카드로 한다.
             return Result.FAILED;
         }

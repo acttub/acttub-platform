@@ -17,7 +17,7 @@ import org.slf4j.LoggerFactory;
 /**
  * 자동결제(SOMA-818). 구독의 요금제 주기(월 구독은 매월, 연 구독은 매년, SOMA-1068)와 장부 금액으로 청구한다. 스케줄러가 {@link #runOnce()} 를 할 일이 없을 때까지 부른다. 한 번에 구독 하나를
  * {@code FOR UPDATE SKIP LOCKED} 로 점유하므로 서버가 둘 떠 있어도(무중단 배포) 같은 구독을 함께 결제하지 않고,
- * 점유가 풀리지 않은 채 죽어도 {@link #LEASE} 뒤에 다시 집힌다. 그때도 주문 ID 가 같아 두 번 결제되지 않는다.
+ * 점유가 풀리지 않은 채 죽어도 {@link SubscriptionService#RENEWAL_LEASE} 뒤에 다시 집힌다. 그때도 주문 ID 가 같아 두 번 결제되지 않는다.
  *
  * <ul>
  *   <li>active·기간 끝남 → 다음 기간 결제. 성공하면 기간을 넘기고, 거절되면 past_due(재시도 1회째)다.</li>
@@ -29,7 +29,6 @@ import org.slf4j.LoggerFactory;
  */
 public class RenewalWorker {
     private static final Logger LOG = LoggerFactory.getLogger(RenewalWorker.class);
-    static final Duration LEASE = Duration.ofMinutes(5);
     /** 결과를 모르는 결제는 마지막으로 물은 뒤 이만큼 지나서 다시 묻는다. */
     static final Duration UNKNOWN_QUIET = Duration.ofMinutes(10);
 
@@ -50,7 +49,7 @@ public class RenewalWorker {
             return false;
         }
         Instant now = clock.instant();
-        Optional<UUID> due = repository.claimDue(now, LEASE);
+        Optional<UUID> due = repository.claimDue(now, SubscriptionService.RENEWAL_LEASE);
         if (due.isPresent()) {
             try {
                 process(due.get(), now);
@@ -105,7 +104,7 @@ public class RenewalWorker {
      * 집을 때 미룬 시각({@link #UNKNOWN_QUIET}) 뒤에 다시 집는다.
      */
     void reconcile(Payment payment, Instant now) {
-        if (!repository.claim(payment.subscriptionId(), now, LEASE)) {
+        if (!repository.claim(payment.subscriptionId(), now, SubscriptionService.RENEWAL_LEASE)) {
             return;
         }
         try {
