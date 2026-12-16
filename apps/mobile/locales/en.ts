@@ -809,6 +809,7 @@ const en: DeepStringShape<typeof ko> = {
     rewardNoAd: 'No ad is available right now. Please try again in a moment.',
     rewardNotFinished: 'Watch the whole ad to get 1 more session.',
     rewardUnconfirmed: "We couldn't confirm it yet. Try starting coaching again in a moment.",
+    rewardGranted: 'One more coaching added',
     scriptLimitTitle: 'The free plan keeps up to 3 scripts',
     scriptLimitBody: 'Pro keeps as many as you like. You can also delete one script now to add this one.',
     scriptLimitReplace: 'Delete one',

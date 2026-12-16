@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as Haptics from 'expo-haptics';
+import { useReducedMotion, withTiming } from 'react-native-reanimated';
 
 import TalkScreen from '@/app/talk';
 import { confirmReward } from '@/lib/ads';
@@ -13,6 +15,12 @@ const USER = '11111111-1111-4111-8111-111111111111';
 
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, Stack: { Screen: () => null } }));
 jest.mock('expo-image', () => ({ Image: () => null }));
+jest.mock('expo-haptics', () => ({ notificationAsync: jest.fn(() => Promise.resolve()), NotificationFeedbackType: { Success: 'success' } }));
+// 「동작 줄이기」와 움직임 호출을 지켜본다 — 나머지는 실제 구현 그대로다.
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual('react-native-reanimated');
+  return { __esModule: true, ...actual, default: actual.default, useReducedMotion: jest.fn(() => false), withTiming: jest.fn(actual.withTiming) };
+});
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: '11111111-1111-4111-8111-111111111111' } }) }));
 jest.mock('@/lib/practice/session-state', () => ({ startPractice: jest.fn() }));
@@ -35,6 +43,7 @@ const limit = () => Object.assign(new Error('limit'), { status: 429, code: 'free
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (useReducedMotion as jest.Mock).mockReturnValue(false);
 });
 
 async function hitLimit() {
@@ -97,4 +106,50 @@ test('광고를 중간에 닫거나 광고가 없거나 지급이 확인되지 �
   expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { reason: 'closed' });
   expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { reason: 'no_ad' });
   expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { reason: 'unconfirmed' });
+});
+
+// SOMA-1258 — 지급이 확인된 순간 확인창에 「+1」이 짧게 튀어나오고 성공 진동이 한 번 온 뒤 다시 시작한다.
+async function earnReward() {
+  createPractice.mockRejectedValueOnce(limit());
+  createPractice.mockResolvedValueOnce({ id: 'p1', root_id: 'p1', ordinal: 1, stage: 'conversing', analysis_status: null, job: null });
+  status.mockResolvedValue({ available: true });
+  granted.mockResolvedValue({ granted: true });
+  (showRewarded as jest.Mock).mockResolvedValue('earned');
+  await hitLimit();
+  await fireEvent.press(await screen.findByText('광고 보고 1회 더'));
+}
+
+test('지급이 확인되면 +1 이 motion 토큰 길이로 짧게 움직이고 성공 진동이 한 번 온 뒤에 다시 시작한다', async () => {
+  await earnReward();
+  expect(await screen.findByText('+1')).toBeOnTheScreen();
+  expect(screen.getByText('코칭 1회가 더해졌어요')).toBeOnTheScreen();
+  expect(Haptics.notificationAsync).toHaveBeenCalledTimes(1);
+  expect(Haptics.notificationAsync).toHaveBeenCalledWith('success');
+  const durations = (withTiming as jest.Mock).mock.calls.map(([, config]) => config?.duration);
+  expect(durations.length).toBeGreaterThan(0);
+  expect(durations.every((d) => d === 150 || d === 250)).toBe(true);
+  // +1 을 볼 틈을 준 뒤에 코칭이 다시 시작된다.
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/coach'));
+});
+
+test('「동작 줄이기」를 켜 두면 +1 은 움직이지 않고 글자만 바뀐다', async () => {
+  (useReducedMotion as jest.Mock).mockReturnValue(true);
+  await earnReward();
+  expect(await screen.findByText('+1')).toBeOnTheScreen();
+  expect(withTiming).not.toHaveBeenCalled();
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/coach'));
+});
+
+test('지급이 확인되지 않으면 +1 도 진동도 없다', async () => {
+  createPractice.mockRejectedValue(limit());
+  status.mockResolvedValue({ available: true });
+  granted.mockResolvedValue({ granted: false });
+  (showRewarded as jest.Mock).mockResolvedValue('earned');
+  await hitLimit();
+  await fireEvent.press(await screen.findByText('광고 보고 1회 더'));
+  expect(await screen.findByText('아직 확인하지 못했어요. 잠시 뒤에 코칭을 다시 시작해 보세요.')).toBeOnTheScreen();
+  await act(async () => {});
+  expect(screen.queryByText('+1')).not.toBeOnTheScreen();
+  expect(Haptics.notificationAsync).not.toHaveBeenCalled();
 });
