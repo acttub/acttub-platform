@@ -12,7 +12,7 @@ const SECTIONS: { key: CommunitySection; label: string }[] = [
   { key: 'admissions', label: 'community.tabAdmissions' },
 ];
 
-/** 주소의 `section` 값이 큰 분류 이름인가 — `/community?section=auditions` 처럼 분류를 골라 여는 길(홈·광고 app_path). */
+/** 주소의 `section` 값이 큰 분류 이름인가 — `/community?section=<분류>` 로 분류를 골라 여는 길(홈 「게시판 더 보기」, 옛 `/auditions` 넘기기). */
 export function isCommunitySection(value: unknown): value is CommunitySection {
   return SECTIONS.some((s) => s.key === value);
 }
