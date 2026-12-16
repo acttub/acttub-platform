@@ -494,7 +494,7 @@ function YearResults({ year, rows }: { year: number; rows: YearResultRow[] }) {
           ].filter(Boolean);
           return (
             <Link
-              key={`${notice.id}-${result.year}`}
+              key={`${notice.id}-${notice.results.indexOf(result)}`}
               href={`/admissions/${university.id}`}
               className="flex items-center gap-3 rounded-2xl border border-[#e5e8eb] bg-white px-4 py-3 hover:border-[#3182f6]"
             >
