@@ -33,10 +33,10 @@ public final class CloudVoiceService {
     /** 요청 하나는 받은 때부터 이 시간 안에 끝낸다(SOMA-1266). 앱 요청 제한(30초)보다 짧다. 엔진은 이 마감을 넘길 호출을 하지 않는다. */
     static final Duration REQUEST_DEADLINE = Duration.ofSeconds(25);
     /**
-     * 미리 만들 줄을 만드는 한 번의 시도는 이 시간 안에 끝낸다(SOMA-1266). 같은 줄을 기다리던 지금 들을 줄이 마감 안에 유료 단계(200자
-     * 조각 11초)를 부를 시간을 남긴다.
+     * 미리 만들 줄의 무료 시도는 요청 마감에서 이만큼 앞서 끝낸다(SOMA-1266). 남은 시간에 유료 단계(200자 조각 11초)를 부른다 — 무료를
+     * 끝내 얻지 못한 이 요청도, 서버가 미리 만드는 같은 줄을 기다리던 요청도.
      */
-    static final Duration AHEAD_ATTEMPT = Duration.ofSeconds(12);
+    static final Duration PAID_RESERVE = Duration.ofSeconds(13);
     /**
      * 지금 들을 줄: 회차의 지금 줄에서 상대 대사 이만큼 앞까지와 위치를 모르는 줄(SOMA-1266). 유료 단계까지 쓴다. 그보다 앞선 줄은
      * 미리 만들 줄이라 무료 단계만 쓴다.
@@ -171,7 +171,7 @@ public final class CloudVoiceService {
         try {
             boolean recorded;
             try {
-                Instant until = purpose == Purpose.AHEAD ? earlier(deadline, clock.instant().plus(AHEAD_ATTEMPT)) : deadline;
+                Instant until = purpose == Purpose.AHEAD ? deadline.minus(PAID_RESERVE) : deadline;
                 Voiced voiced = engine.synthesize(text, voice, purpose, until);
                 storage.upload(entry.objectKey(), voiced.wav());
                 LocalDate today = LocalDate.now(clock.withZone(SEOUL));
@@ -251,9 +251,10 @@ public final class CloudVoiceService {
      *
      * <p>두 경우는 1초마다 다시 보며 합쳐 {@link #HOLD_MILLIS} 까지 붙든다. 지금 읽는 줄보다 {@link #MAX_AHEAD_LINES}줄 넘게 앞선
      * 줄(SOMA-1000)은 읽는 사람이 다가올 때까지 만들지 않는다 — 1.1.0 앱은 한 줄씩 차례로 요청하므로 붙든 동안 앱의 미리 만들기도
-     * 멈춘다. 미리 만들 줄(지금 줄보다 {@link #NOW_AHEAD_LINES}줄 넘게 앞선 줄)은 무료 단계만 쓰고, 열린 무료 단계가 없으면 무료
-     * 단계가 열리거나 지금 들을 줄이 될 때까지 기다린다(SOMA-1266). 그 사이 다른 요청이 만들었으면 그것을 주고, 끝내 못 만들면
-     * 409 로 거절한다 — 앱은 그 줄에 오면 다시 요청한다. 회차·줄을 모르거나 위치를 읽지 못하면 지금 들을 줄이다.
+     * 멈추고, 끝내 멀면 409 로 거절한다. 미리 만들 줄(지금 줄보다 {@link #NOW_AHEAD_LINES}줄 넘게 앞선 줄)은 무료 단계만 쓰고, 열린
+     * 무료 단계가 없으면 무료 단계가 열리거나 지금 들을 줄이 될 때까지 기다린다(SOMA-1266). 마감 {@link #PAID_RESERVE} 전까지 무료를
+     * 얻지 못하면 유료 단계까지 쓴다 — 409 를 받은 줄은 앱이 기기 목소리로 만들어 두고 다시 묻지 않아 그 줄만 목소리가 바뀐다.
+     * 그 사이 다른 요청이 만들었으면 그것을 준다. 회차·줄을 모르거나 위치를 읽지 못하면 지금 들을 줄이다.
      */
     private Result makeOrHold(UUID userId, UUID sessionId, String hash, String text, String voice, String preset, boolean pro,
             Instant deadline) {
@@ -273,7 +274,8 @@ public final class CloudVoiceService {
                     String over = overCap(userId, sessionId, pro);
                     if ("cloud_voice_monthly_limit".equals(over)) throw new ApiException(429, "cloud_voice_monthly_limit");
                     if (over != null) throw new ApiException(429, "cloud_voice_daily_limit");
-                    Purpose purpose = ahead == null || ahead <= NOW_AHEAD_LINES ? Purpose.NOW : Purpose.AHEAD;
+                    boolean paidNow = ahead == null || ahead <= NOW_AHEAD_LINES || !clock.instant().plus(PAID_RESERVE).isBefore(deadline);
+                    Purpose purpose = paidNow ? Purpose.NOW : Purpose.AHEAD;
                     Made made = make(userId, hash, text, voice, pro, purpose, deadline);
                     return result(made.entry().objectKey(), !made.mine());
                 }
@@ -407,10 +409,6 @@ public final class CloudVoiceService {
         } catch (RuntimeException error) {
             throw unavailable(error);
         }
-    }
-
-    private static Instant earlier(Instant a, Instant b) {
-        return a.isBefore(b) ? a : b;
     }
 
     private static ApiException invalid() {

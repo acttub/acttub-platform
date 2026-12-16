@@ -295,7 +295,7 @@ class SpecValueTest {
                 number(READING + "cloud-voice.md", "기본 (\\d+)초에 100자마다", duration(S3_PRO, "BASE_TIMEOUT").toSeconds()),
                 number(READING + "cloud-voice.md", "기본 \\d+초에 100자마다 (\\d+)초", duration(S3_PRO, "TIMEOUT_PER_100_CHARS").toSeconds()),
                 number(READING + "cloud-voice.md", "(\\d+)초 안에 끝낸다", duration(CLOUD_VOICE, "REQUEST_DEADLINE").toSeconds()),
-                number(READING + "cloud-voice.md", "한 번의 시도는 (\\d+)초를 넘기지", duration(CLOUD_VOICE, "AHEAD_ATTEMPT").toSeconds()),
+                number(READING + "cloud-voice.md", "요청 마감 (\\d+)초 전", duration(CLOUD_VOICE, "PAID_RESERVE").toSeconds()),
                 number(READING + "cloud-voice.md", "남은 시간이 (\\d+)초보다", duration(S3_PRO, "MIN_REMAINING").toSeconds()),
                 number(READING + "cloud-voice.md", "Fish 무료는 서버에서 동시에 (\\d+)개까지",
                         longConstant("reading.reading.adapter.voice.FishVoiceStage", "MAX_IN_FLIGHT")),

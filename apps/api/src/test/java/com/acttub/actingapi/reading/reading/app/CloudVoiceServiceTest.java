@@ -840,62 +840,89 @@ class CloudVoiceServiceTest {
         assertThat(savedStage(s3, "하나", "F1")).isEqualTo("openrouter_paid");
     }
 
-    @Test
-    void reading_cloudVoice_anAheadLineThatNeverGetsAFreeStageIs409AfterTwentySecondsWithoutPaying() {
-        repository.consent = "granted";
+    /** 쉬는 만큼 흐르는 시계. 붙든 시간이 요청 마감에 닿는 길을 본다. */
+    private static final class MovingClock extends Clock {
+        final java.util.concurrent.atomic.AtomicReference<Instant> now = new java.util.concurrent.atomic.AtomicReference<>(NOW);
+        public ZoneId getZone() { return ZoneId.of("Asia/Seoul"); }
+        public Clock withZone(ZoneId zone) { return this; }
+        public Instant instant() { return now.get(); }
+        void pass(long millis) { now.set(now.get().plusMillis(millis)); }
+    }
+
+    private CloudVoiceService withEngine(VoiceEngine engine, UpcomingVoiceLines upcoming, MovingClock clock) {
+        return new CloudVoiceService(repository, storage, engine, settings(), clock, VoicePlan.NONE, upcoming, Runnable::run)
+                .pausingWith(clock::pass);
+    }
+
+    /** 미리 만들 줄은 무료 단계만 시도하다 실패하고, 지금 들을 줄(유료까지)은 openrouter_paid 로 만든다. */
+    private static ScriptedEngine freeClosed() {
         ScriptedEngine s3 = new ScriptedEngine();
-        s3.answer = (text, purpose) -> { throw new VoiceEngine.NotYet(null); };
-        List<Long> slept = new CopyOnWriteArrayList<>();
-        var service = withEngine(s3, aheadSequence(List.of(), 5), Runnable::run).pausingWith(slept::add);
-        assertThatThrownBy(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()))
+        s3.answer = (text, purpose) -> {
+            if (purpose == VoiceEngine.Purpose.AHEAD) throw new VoiceEngine.NotYet(null);
+            return new Voiced(new byte[] {'R', 'I', 'F', 'F'}, "openrouter_paid");
+        };
+        return s3;
+    }
+
+    @Test
+    void reading_cloudVoice_anAheadLineThatGetsNoFreeStageIsMadeWithPaidStagesThirteenSecondsBeforeTheDeadline() {
+        repository.consent = "granted";
+        ScriptedEngine s3 = freeClosed();
+        MovingClock clock = new MovingClock();
+        var result = withEngine(s3, aheadSequence(List.of(), 5), clock).synthesize(USER, "하나", "F1", UUID.randomUUID());
+        // 409 로 끝내면 앱이 그 줄을 기기 목소리로 만들어 두고 다시 묻지 않는다 — 한 배역의 목소리가 그 줄만 바뀐다.
+        assertThat(result.cached()).isFalse();
+        assertThat(s3.purposes()).containsOnly(VoiceEngine.Purpose.AHEAD, VoiceEngine.Purpose.NOW).endsWith(VoiceEngine.Purpose.NOW);
+        assertThat(s3.calls.getLast().deadline()).isEqualTo(NOW.plusSeconds(25));
+        assertThat(clock.instant()).isEqualTo(NOW.plusSeconds(25).minus(CloudVoiceService.PAID_RESERVE));
+        assertThat(savedStage(s3, "하나", "F1")).isEqualTo("openrouter_paid");
+        assertThat(repository.increments).isEqualTo(1);
+    }
+
+    @Test
+    void reading_cloudVoice_aLineThatStaysMoreThanTenAheadIsStill409AfterTwentySeconds() {
+        repository.consent = "granted";
+        ScriptedEngine s3 = freeClosed();
+        MovingClock clock = new MovingClock();
+        assertThatThrownBy(() -> withEngine(s3, aheadSequence(List.of(), 11), clock).synthesize(USER, "하나", "F1", UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, error -> {
                     assertThat(error.status()).isEqualTo(409);
                     assertThat(error.getMessage()).isEqualTo("cloud_voice_too_far_ahead");
                 });
-        assertThat(slept.stream().mapToLong(Long::longValue).sum()).isEqualTo(CloudVoiceService.HOLD_MILLIS);
-        assertThat(s3.purposes()).containsOnly(VoiceEngine.Purpose.AHEAD);
+        assertThat(s3.calls).isEmpty();
         assertThat(repository.increments).isZero();
     }
 
     @Test
-    void reading_cloudVoice_waitingFarAheadAndWaitingForAFreeStageShareTheTwentySeconds() {
+    void reading_cloudVoice_waitingFarAheadCountsTowardTheTimeLeftBeforeThePaidStage() {
         repository.consent = "granted";
-        ScriptedEngine s3 = new ScriptedEngine();
-        s3.answer = (text, purpose) -> { throw new VoiceEngine.NotYet(null); };
-        List<Long> slept = new CopyOnWriteArrayList<>();
-        // 12초 동안 10줄 넘게 앞서 있다가 다가와도 무료 단계가 없으면 나머지 8초만 더 기다린다.
+        ScriptedEngine s3 = freeClosed();
+        MovingClock clock = new MovingClock();
+        // 5초 동안 10줄 넘게 앞서 있다가 다가오면 무료 단계를 기다리고, 마감 13초 전에 유료로 만든다.
         Integer[] aheads = new Integer[30];
-        java.util.Arrays.fill(aheads, 0, 12, 12);
-        java.util.Arrays.fill(aheads, 12, 30, 4);
-        var service = withEngine(s3, aheadSequence(List.of(), aheads), Runnable::run).pausingWith(slept::add);
-        assertThatThrownBy(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(409));
-        assertThat(slept.stream().mapToLong(Long::longValue).sum()).isEqualTo(CloudVoiceService.HOLD_MILLIS);
-        assertThat(s3.calls).hasSize(9);
+        java.util.Arrays.fill(aheads, 0, 5, 12);
+        java.util.Arrays.fill(aheads, 5, 30, 4);
+        withEngine(s3, aheadSequence(List.of(), aheads), clock).synthesize(USER, "하나", "F1", UUID.randomUUID());
+        assertThat(s3.purposes()).hasSize(8).endsWith(VoiceEngine.Purpose.NOW);
+        assertThat(clock.instant()).isEqualTo(NOW.plusSeconds(12));
     }
 
     @Test
-    void reading_cloudVoice_timeSpentOnStagesCountsTowardTheTwentyFiveSecondDeadline() {
+    void reading_cloudVoice_aSlowFreeAttemptStillLeavesTheRequestTimeForThePaidStage() {
         repository.consent = "granted";
-        java.util.concurrent.atomic.AtomicReference<Instant> now = new java.util.concurrent.atomic.AtomicReference<>(NOW);
-        Clock moving = new Clock() {
-            public ZoneId getZone() { return ZoneId.of("Asia/Seoul"); }
-            public Clock withZone(ZoneId zone) { return this; }
-            public Instant instant() { return now.get(); }
-        };
+        MovingClock clock = new MovingClock();
         ScriptedEngine s3 = new ScriptedEngine();
-        // 무료 단계가 시간 제한(11초)까지 끌다 실패한다. 마감까지 2초가 안 남으면 엔진은 단계를 부르지 않는다.
+        // 무료 단계가 시간 제한(11초)까지 끌다 실패한다. 엔진은 받은 마감까지 2초가 안 남으면 단계를 부르지 않는다.
         s3.answer = (text, purpose) -> {
-            Instant deadline = s3.calls.getLast().deadline();
-            if (java.time.Duration.between(now.get(), deadline).toMillis() >= 2_000) now.set(now.get().plusSeconds(11));
+            if (purpose == VoiceEngine.Purpose.NOW) return new Voiced(new byte[] {'R', 'I', 'F', 'F'}, "openrouter_paid");
+            if (java.time.Duration.between(clock.instant(), s3.calls.getLast().deadline()).toMillis() >= 2_000) clock.pass(11_000);
             throw new VoiceEngine.NotYet(null);
         };
-        var service = new CloudVoiceService(repository, storage, s3, settings(), moving, VoicePlan.NONE,
-                aheadSequence(List.of(), 4), Runnable::run).pausingWith(millis -> now.set(now.get().plusMillis(millis)));
-        assertThatThrownBy(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(409));
-        assertThat(now.get()).isBeforeOrEqualTo(NOW.plusSeconds(25));
-        assertThat(s3.calls).hasSize(3);
+        withEngine(s3, aheadSequence(List.of(), 4), clock).synthesize(USER, "하나", "F1", UUID.randomUUID());
+        assertThat(s3.calls).extracting(ScriptedEngine.Call::purpose, ScriptedEngine.Call::deadline).containsExactly(
+                org.assertj.core.groups.Tuple.tuple(VoiceEngine.Purpose.AHEAD, NOW.plusSeconds(12)),
+                org.assertj.core.groups.Tuple.tuple(VoiceEngine.Purpose.NOW, NOW.plusSeconds(25)));
+        assertThat(java.time.Duration.between(clock.instant(), NOW.plusSeconds(25))).isEqualTo(CloudVoiceService.PAID_RESERVE);
     }
 
     @Test
@@ -962,7 +989,7 @@ class CloudVoiceServiceTest {
             try { release.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             throw new VoiceEngine.Rejected(new VoiceStage.Failure(400, null));
         };
-        var service = withEngine(s3, UpcomingVoiceLines.NONE, null);
+        var service = withEngine(s3, UpcomingVoiceLines.NONE, (java.util.concurrent.Executor) null);
         try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
             var a = pool.submit(() -> service.synthesize(USER, "하나", "F1", null));
             assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
