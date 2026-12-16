@@ -19,7 +19,7 @@ S3 Pro를 아래 「엔진과 단계」의 순서로 부르고, 없으면 Google
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
 | `GET /v2/reading/voice/status` | 헤더 `Authorization`(회원), 선택 쿼리 `session_id`(리딩 회차) 또는 `script_id`(대본). 둘 다 있으면 회차가 먼저. 선택 쿼리 `cloud_voice=off`(앱 스위치를 끈 앱) | `StatusResponse` 200: 지금 쓸 수 있는지(`available`), 왜 쓸 수 있는지(`reason`: `free_period`·`pro`·`first_reading`·`replay`, 못 쓰면 null), 설정·한도는 괜찮은데 Pro 전용이라 못 쓰는지(`pro_only`), 무료 종료 시각, cloud_voice 현재 판에 대한 결정(granted·denied·undecided — 거절·철회는 denied), 호환 필드 daily_limit·daily_used(일반은 오늘, Pro는 이번 달)의 한도·사용량, 들을 엔진의 목소리 목록 `voices`([reading.cast](cast.md#규칙제약) 「목소리 목록」) | 게스트 `member_only` 403 |
-| `POST /v2/reading/voice` | 헤더 `Authorization`(회원), `SynthesizeRequest`: `text`(앞뒤 공백을 걷은 1~5,000자), `voice`(M1~M5·F1~F5), 선택 `session_id`(리딩 회차) | `SynthesizeResponse` 200: WAV(24kHz, 16-bit, mono) 재생 주소(600초), 캐시 적중 여부 | `invalid_voice_request` 400(엔진이 문장을 거절한 줄 포함), `cloud_voice_consent_required` 403, `cloud_voice_daily_limit` 429, `cloud_voice_monthly_limit` 429, `cloud_voice_too_far_ahead` 409(`session_id` 회차의 지금 줄보다 상대 대사 10줄 넘게 앞선 새 줄, 또는 무료 단계가 열리지 않은 미리 만들 줄, 최대 20초 기다린 뒤), `cloud_voice_unavailable` 503, 게스트 `member_only` 403 |
+| `POST /v2/reading/voice` | 헤더 `Authorization`(회원), `SynthesizeRequest`: `text`(앞뒤 공백을 걷은 1~5,000자), `voice`(M1~M5·F1~F5), 선택 `session_id`(리딩 회차) | `SynthesizeResponse` 200: WAV(24kHz, 16-bit, mono) 재생 주소(600초), 캐시 적중 여부 | `invalid_voice_request` 400(엔진이 문장을 거절한 줄 포함), `cloud_voice_consent_required` 403, `cloud_voice_daily_limit` 429, `cloud_voice_monthly_limit` 429, `cloud_voice_too_far_ahead` 409(`session_id` 회차의 지금 줄보다 상대 대사 10줄 넘게 앞선 새 줄, 최대 20초 기다린 뒤), `cloud_voice_unavailable` 503, 게스트 `member_only` 403 |
 
 ## 상태
 없음. 캐시는 문장마다 한 번 만들고 사용량은 회원·한국 날짜마다 센 줄 수다.
@@ -92,12 +92,15 @@ S3 Pro를 아래 「엔진과 단계」의 순서로 부르고, 없으면 Google
   - 지금 들을 줄: `session_id` 회차의 지금 줄(`current_line_id`)에서 상대 대사 0~1줄 앞인 줄과 위치를 모르는 줄(`session_id`가 없거나
     회차·줄을 찾지 못함)이다. 유료 단계까지 쓴다.
   - 미리 만들 줄: 2줄 이상 앞인 줄이다. 무료 단계만 쓴다. 무료 단계가 모두 닫혔거나 실패하면 1초마다 다시 본다. 그 사이 무료 단계가
-    열리면 무료로 만들고, 읽는 위치가 다가와 지금 들을 줄이 되면 유료까지 쓴다. 10줄 넘게 앞선 줄을 기다린 시간과 합쳐 20초가
-    지나도 못 만들면 409 `cloud_voice_too_far_ahead`를 준다. 앱은 그 줄에 오면 다시 요청한다.
+    열리면 무료로 만들고, 읽는 위치가 다가와 지금 들을 줄이 되면 유료까지 쓴다. 요청 마감 13초 전까지 무료 단계를 얻지 못하면 지금
+    들을 줄처럼 유료 단계까지 쓴다. 409로 끝내지 않는 까닭은 앱이 409를 받은 줄을 기기 목소리로 만들어 두고 그 줄에 와도 서버에 다시
+    묻지 않아서, 한 배역의 목소리가 그 줄에서만 바뀌기 때문이다. 10줄 넘게 앞선 줄은 20초가 지나도 못 만들면 그대로 409다(위
+    「미리 만들기 창」).
   - 서버의 3줄 미리 만들기는 무료 단계만 쓰고 기다리지 않는다. 열린 무료 단계가 없으면 그 줄을 만들지 않고, 앱이 요청할 때 다시 본다.
 - 단계를 부를 때마다 보낸 글 길이에 맞춘 시간 제한을 둔다. 기본 5초에 100자마다 3초를 더한다(200자는 11초). 요청 하나는 받은 때부터
-  25초 안에 끝낸다. 시간 제한은 남은 시간보다 길지 않고, 남은 시간이 2초보다 적으면 다음 단계를 부르지 않는다. 미리 만들 줄을
-  만드는 한 번의 시도는 12초를 넘기지 않는다. 같은 줄을 기다리던 지금 들을 줄이 유료 단계를 부를 시간을 남기려는 것이다.
+  25초 안에 끝낸다. 시간 제한은 남은 시간보다 길지 않고, 남은 시간이 2초보다 적으면 다음 단계를 부르지 않는다. 미리 만들 줄의
+  무료 시도는 요청 마감 13초 전에 끝낸다. 그 뒤에 유료 단계(200자 조각 11초)를 부를 시간을 남긴다. 이 요청도, 서버가 미리 만드는
+  같은 줄을 기다리던 요청도 그 시간을 쓴다.
 - 200자를 넘는 줄은 Gemini와 같은 규칙(「규칙·제약」)으로 나눠 동시에 보낸다. 조각마다 따로 단계 순서를 밟으므로 조각마다 단계가
   다를 수 있다.
 - 단계에서 mp3를 받아 24kHz 16-bit mono로 풀고 조각을 잇는다. 이은 소리의 크기를 -16 LUFS(ITU-R BS.1770 통합 소리 크기)로
@@ -166,8 +169,8 @@ S3 Pro를 아래 「엔진과 단계」의 순서로 부르고, 없으면 Google
   「10대」~「50대」, S3 Pro 서버에서 「부드러운」…「활기찬」이다.
 - S3 Pro 단계(시험용 응답으로 확인): OpenRouter 무료가 429(분 한도)이면 Fish 무료가 만들고, 다음 분 0초 전의 새 줄은 OpenRouter 무료를
   부르지 않는다. 하루 한도의 429는 `X-RateLimit-Reset` 시각까지 건너뛴다. 402·5xx·시간 초과도 다음 단계로 가고, 400은 다음 단계를 부르지
-  않고 400이다. 무료가 모두 막히면 지금 들을 줄은 `openrouter_paid`로 만들고, 미리 만들 줄은 유료를 부르지 않고 무료가 열리면 만들거나
-  20초 뒤 409다. 저장한 줄의 `stage`가 만든 단계이고, 소리 크기는 -16 LUFS 안팎이다.
+  않고 400이다. 무료가 모두 막히면 지금 들을 줄은 `openrouter_paid`로 만들고, 미리 만들 줄은 무료가 열리면 무료로 만들고,
+  요청 마감 13초 전까지 열리지 않으면 유료로 만든다. 저장한 줄의 `stage`가 만든 단계이고, 소리 크기는 -16 LUFS 안팎이다.
 - 팝업: 같은 날 두 번째 실행에는 뜨지 않는다. 「다시 보지 않기」 뒤에는 다음 날에도 뜨지 않는다. 켠 뒤에는 뜨지 않는다.
 
 - 무료 기간이 지난 뒤 무료 배우의 첫 리딩: `session_id`로 상태·합성을 하면 `reason=first_reading`이고, 그 뒤의 회차는 다른 대본이어도 `available=false`·`pro_only=true`·합성 503이다. 단 상대 대사가 전부 저장돼 있으면 `reason=replay`로 열리고 저장된 줄만 나온다(SOMA-1056).
