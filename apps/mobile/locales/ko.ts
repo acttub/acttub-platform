@@ -1090,6 +1090,9 @@ const ko = {
     doneShort: '오늘은 여기까지 나눴어요. 노트로 남기기엔 짧아서, 다음에 이어서 해요.',
     doneFailure: '대화를 마무리하는 중 연결이 끊겼어요. 남아 있는 기록을 확인하거나 새 회차로 이어갈 수 있어요.',
     doneNormal: '오늘 대화는 여기까지예요. 코치 말을 읽고 아래에서 마쳐요.',
+    donePurposeClosed: '이번에 정한 주제로 코칭을 마쳤어요.',
+    doneInputRejected: '보내 주신 내용으로는 코칭을 진행할 수 없었어요.',
+    doneUnknown: '대화가 끝났어요.',
     finishBtn: '연습 마치기',
     seeSummary: '코칭 마치기',
     // 정리 뒤 같은 대화를 이어 간다(SOMA-782, pen ⓐ4 「대화 이어하기」).

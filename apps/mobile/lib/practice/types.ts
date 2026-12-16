@@ -222,7 +222,15 @@ export type CoachConversation = {
   id: string;
   practice_id: string | null;
   status: ConversationStatus;
-  close_reason: 'user_ended' | 'limit' | 'exhausted' | 'system_failure' | null;
+  close_reason:
+    | 'user_ended'
+    | 'limit'
+    | 'exhausted'
+    | 'system_failure'
+    | 'purpose_closed'
+    | 'input_rejected'
+    | 'unknown'
+    | null;
   created_at: string | null;
   revision: number;
   /** 시작 응답을 포함한 코치 응답 수. 상한은 서버가 reply_limit으로 준다. */
