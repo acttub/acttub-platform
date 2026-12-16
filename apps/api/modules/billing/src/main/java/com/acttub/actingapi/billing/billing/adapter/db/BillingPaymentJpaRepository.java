@@ -31,12 +31,20 @@ interface BillingPaymentJpaRepository extends Repository<BillingPaymentEntity, U
     Optional<BillingPaymentEntity> findFirstBySubscriptionIdAndPeriodStartOrderByAttemptDesc(UUID subscriptionId,
             Instant periodStart);
 
-    /** done 이 된 결제는 다시 바꾸지 않는다. */
+    /** done 이 된 결제는 다시 바꾸지 않는다. done 으로 적는 결제는 효과를 아직 내지 않은 것(effect pending)으로 둔다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update BillingPaymentEntity p set p.status = :status, p.approvedAt = :approvedAt, p.failureCode = :code,
-                p.updatedAt = :now
+                p.effect = case when :status = 'done' then 'pending' else p.effect end, p.updatedAt = :now
             where p.orderId = :orderId and p.status <> 'done'
             """)
     int finish(String orderId, String status, String approvedAt, String code, Instant now);
+
+    /** 효과를 아직 내지 않은(pending) done 결제에만 효과를 적는다. 1 이면 이번에 적었다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update BillingPaymentEntity p set p.effect = :effect, p.updatedAt = :now
+            where p.orderId = :orderId and p.status = 'done' and p.effect = 'pending'
+            """)
+    int settle(String orderId, String effect, Instant now);
 }

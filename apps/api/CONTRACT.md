@@ -1533,7 +1533,10 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - 표 넷(V64)은 Schema Entity 로 매핑하고 대부분 JPQL·HQL 로 읽고 쓴다(CHECK 없음 — 값은 `BillingRules` 와 저장소 문장이
   지킨다). 상태 쓰기는 모두 조건부 UPDATE 한 문장이라 사용자의 해지와 스케줄러의 결제가 겹쳐도 서로 덮지 않는다
   (`BillingRepositoryIT`). `billing_payments.order_id` UNIQUE 가 멱등의 바닥이다(INSERT … ON CONFLICT DO NOTHING 뒤 승인).
-  갱신·확인할 행을 `SKIP LOCKED` 로 집는 점유 둘과 스토어 구독 upsert 는 native SQL 이다(§5-9 목록).
+  갱신·확인할 행을 `SKIP LOCKED` 로 집는 점유 셋과 스토어 구독 upsert 는 native SQL 이다(§5-9 목록).
+- 승인된 결제의 효과(SOMA-1284): V115 가 `billing_payments.effect`(text, NULL 허용, CHECK 없음)를 더한다. 결제를 done 으로 적는 문장이
+  `pending` 을 함께 적고, 효과를 낸 뒤 `served`·`refund` 로 바꾼다(pending 인 done 만 바꾸는 조건부 UPDATE). 스케줄러는 10분 넘게 pending
+  인 done 결제를 `SKIP LOCKED` 로 집어 다시 효과를 낸다. 더하기만 하는 변경이라 옛 서버가 적은 결제는 NULL 이고 집히지 않는다.
 - 토스 호출은 트랜잭션 밖이다(§5-4). 빌링키는 `AccountSecrets` 암호문이고 로그·예외·응답에 싣지 않는다.
 - 무료 한도는 `practice.app.CoachingPlan`·`reading.app.ScriptPlan` Port 를 결제 adapter(`BillingPlanLimits`)가 구현한다. 오류
   `429 free_daily_coaching_limit`·`403 free_script_limit` 은 한도 플래그가 꺼져 있으면 나가지 않는다.

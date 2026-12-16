@@ -476,6 +476,48 @@ class BillingRepositoryIT {
         assertThat(instant("SELECT updated_at FROM billing_payments WHERE order_id=?", "order-f")).isEqualTo(now.plusSeconds(2));
     }
 
+    @Test
+    @DisplayName("finishPayment 가 done 으로 적으면 effect 는 pending 이다. claimUnsettledPayment 는 조용한 pending done 하나를 집어 updated_at 을 "
+            + "미루고, settlePayment 는 pending 인 done 만 한 번 바꾼다(SOMA-1284)")
+    void unsettledPaymentIsClaimedAndSettledOnce() {
+        UUID user = member();
+        UUID subscription = subscription(user, "active", "toss", now);
+        billing.insertPayment(payment(subscription, user, "order-done", "unknown", now, 1));
+        billing.insertPayment(payment(subscription, user, "order-failed", "unknown", now, 2));
+        billing.insertPayment(payment(subscription, user, "order-legacy", "done", now, 3));
+        billing.finishPayment("order-done", "done", null, null, now);
+        billing.finishPayment("order-failed", "failed", null, "REJECT", now);
+
+        assertThat(jdbc.queryForList("SELECT order_id || ' ' || coalesce(effect,'-') FROM billing_payments ORDER BY attempt",
+                String.class)).containsExactly("order-done pending", "order-failed -", "order-legacy -");
+        assertThat(billing.claimUnsettledPayment(now.plus(Duration.ofMinutes(9)), Duration.ofMinutes(10))).isEmpty();
+        Instant later = now.plus(Duration.ofMinutes(11));
+        assertThat(billing.claimUnsettledPayment(later, Duration.ofMinutes(10))).map(Payment::orderId).contains("order-done");
+        assertThat(instant("SELECT updated_at FROM billing_payments WHERE order_id=?", "order-done")).isEqualTo(later);
+        assertThat(billing.claimUnsettledPayment(later.plusSeconds(1), Duration.ofMinutes(10))).as("방금 집은 결제").isEmpty();
+
+        billing.settlePayment("order-done", "refund", later.plusSeconds(2));
+        billing.settlePayment("order-done", "served", later.plusSeconds(3));
+        billing.settlePayment("order-failed", "served", later.plusSeconds(3));
+        billing.finishPayment("order-done", "done", null, null, later.plusSeconds(4));
+
+        assertThat(jdbc.queryForList("SELECT order_id || ' ' || coalesce(effect,'-') FROM billing_payments ORDER BY attempt",
+                String.class)).containsExactly("order-done refund", "order-failed -", "order-legacy -");
+        assertThat(instant("SELECT updated_at FROM billing_payments WHERE order_id=?", "order-done"))
+                .isEqualTo(later.plusSeconds(2));
+        assertThat(billing.claimUnsettledPayment(later.plus(Duration.ofHours(1)), Duration.ofMinutes(10))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("advance 는 기간을 넘겼으면 true, 조건이 맞지 않아 0행이면 false 다")
+    void advanceReportsWhetherItMoved() {
+        UUID id = subscription(member(), "active", "toss", now);
+        assertThat(billing.advance(id, now, now.plusSeconds(60), now)).isTrue();
+        assertThat(billing.advance(id, now, now.plusSeconds(60), now)).isFalse();
+        UUID expired = subscription(member(), "expired", "toss", now);
+        assertThat(billing.advance(expired, now, now.plusSeconds(60), now)).isFalse();
+    }
+
     // ---- 스토어 ----
 
     @Test
@@ -568,6 +610,12 @@ class BillingRepositoryIT {
             return null;
         })).containsExactly("update billing_payments");
         soft.assertThat(statementsOf(() -> billing.claimUnknownPayment(now, Duration.ofMinutes(5), 3)))
+                .containsExactly("update billing_payments for update skip locked returning");
+        soft.assertThat(statementsOf(() -> {
+            billing.settlePayment("order-s", "served", now);
+            return null;
+        })).containsExactly("update billing_payments");
+        soft.assertThat(statementsOf(() -> billing.claimUnsettledPayment(now, Duration.ofMinutes(5))))
                 .containsExactly("update billing_payments for update skip locked returning");
         soft.assertThat(statementsOf(() -> billing.saveStore(member(), new StoreState(BillingRules.PROVIDER_APPLE,
                 "pro_monthly", "txn-s", BillingRules.Status.ACTIVE, now, now.plusSeconds(60), null), now)))

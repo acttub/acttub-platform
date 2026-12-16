@@ -29,7 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 카드 등록 창의 상태를 바꾸는 조건부 갱신은 {@link PostgresBillingStatusTransitions} 에 모여 있고 모두 한 문장이다.
  *
  * <p>native SQL 로 남은 것: 다른 기능의 표({@code users}·{@code user_profiles}·{@code consent_documents})를 읽거나 잠그는 문장,
- * 갱신할 구독과 확인할 결제를 {@code SKIP LOCKED} 로 집으며 고치는 점유 문장 둘(HQL 은 서브쿼리 안에서 잠그지 못해 읽고 쓰는 두
+ * 갱신할 구독, 결과를 확인할 결제, 효과를 낼 결제를 {@code SKIP LOCKED} 로 집으며 고치는 점유 문장 셋(HQL 은 서브쿼리 안에서 잠그지 못해 읽고 쓰는 두
  * 문장이 된다), 활성 계정만 넣는 스토어 구독 upsert({@code insert … select … on conflict do update}, HQL 이 풀지 못한다)
  * (apps/api/CONTRACT.md §5-9).
  */
@@ -200,8 +200,9 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
-    public void advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now) {
-        transaction.executeWithoutResult(tx -> transitions.advance(subscriptionId, periodStart, periodEnd, now));
+    public boolean advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now) {
+        Integer updated = transaction.execute(tx -> transitions.advance(subscriptionId, periodStart, periodEnd, now));
+        return updated != null && updated == 1;
     }
 
     @Override
@@ -297,6 +298,27 @@ class PostgresBillingRepository implements BillingRepository {
                 .setParameter("now", at(now))
                 .setParameter("quiet", at(now.minus(quietFor)))
                 .setParameter("maxChecks", maxChecks))).map(PostgresBillingRepository::payment));
+    }
+
+    @Override
+    public void settlePayment(String orderId, String effect, Instant now) {
+        transaction.executeWithoutResult(tx -> payments.settle(orderId, effect, now));
+    }
+
+    @Override
+    public Optional<Payment> claimUnsettledPayment(Instant now, Duration quietFor) {
+        return transaction.execute(tx -> first(NativeTuples.list(entityManager.createNativeQuery("""
+                UPDATE billing_payments SET updated_at=CAST(:now AS timestamptz)
+                WHERE id = (
+                    SELECT id FROM billing_payments
+                    WHERE status='done' AND effect='pending' AND updated_at < CAST(:quiet AS timestamptz)
+                    ORDER BY updated_at
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED)
+                RETURNING
+                """ + PAYMENT_COLUMNS, Tuple.class)
+                .setParameter("now", at(now))
+                .setParameter("quiet", at(now.minus(quietFor))))).map(PostgresBillingRepository::payment));
     }
 
     private static <T> Optional<T> first(List<T> rows) {

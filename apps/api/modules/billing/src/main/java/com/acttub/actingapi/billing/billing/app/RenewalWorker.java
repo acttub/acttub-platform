@@ -24,6 +24,8 @@ import org.slf4j.LoggerFactory;
  *   <li>past_due·재시도 시각 → 다시 결제. {@link BillingRules#MAX_RETRIES} 번 더 실패하면 expired.</li>
  *   <li>canceled·기간 끝남 → expired(빌링키 삭제). 결제하지 않는다.</li>
  *   <li>결과를 모르는 결제 → 같은 주문 ID 로 다시 묻고, 성공이면 그 결제의 효과(첫 결제면 active, 자동결제면 다음 기간)를 낸다.</li>
+ *   <li>done 인데 효과를 적지 않은 결제(효과를 내기 전에 서버가 멈춤) → 효과를 내거나, 낼 수 없으면 환불 대상으로 알린다
+ *       ({@link SubscriptionService#settle}, SOMA-1284).</li>
  * </ul>
  */
 public class RenewalWorker {
@@ -31,6 +33,11 @@ public class RenewalWorker {
     static final Duration LEASE = Duration.ofMinutes(5);
     /** 결과를 모르는 결제는 마지막으로 물은 뒤 이만큼 지나서 다시 묻는다. */
     static final Duration UNKNOWN_QUIET = Duration.ofMinutes(10);
+    /**
+     * done 으로 적고 효과를 아직 적지 않은 결제는 그 뒤 이만큼 지나서 다시 집는다(SOMA-1284). 살아 있는 서버는 done 을 적은 바로 뒤에
+     * 효과를 내므로 그사이 집히는 결제는 효과를 내기 전에 멈춘 서버의 것이다.
+     */
+    static final Duration UNSETTLED_QUIET = Duration.ofMinutes(10);
 
     private final SubscriptionService service;
     private final BillingRepository repository;
@@ -61,6 +68,12 @@ public class RenewalWorker {
         Optional<Payment> unknown = repository.claimUnknownPayment(now, UNKNOWN_QUIET, BillingRules.MAX_UNKNOWN_CHECKS);
         if (unknown.isPresent()) {
             reconcile(unknown.get(), now);
+            return true;
+        }
+        Optional<Payment> unsettled = repository.claimUnsettledPayment(now, UNSETTLED_QUIET);
+        if (unsettled.isPresent()) {
+            boolean served = service.settle(unsettled.get().orderId(), now);
+            LOG.info("billing unsettled payment settled order={} served={}", unsettled.get().orderId(), served);
             return true;
         }
         return false;
@@ -106,17 +119,20 @@ public class RenewalWorker {
         Subscription sub = found.get();
         Charge charge = service.ask(sub, payment.orderId(), now);
         LOG.info("billing unknown payment rechecked order={} result={}", payment.orderId(), charge);
+        if (charge == Charge.DONE) {
+            // 승인됐다. 첫 결제·자동결제 모두 구독 줄을 지금 다시 읽어 효과를 내거나 환불 대상으로 알린다(SOMA-1284).
+            service.settle(payment.orderId(), now);
+            return;
+        }
         if ("first".equals(payment.kind())) {
-            if (charge == Charge.DONE && sub.status() == Status.EXPIRED) {
-                repository.activate(sub.id(), payment.periodStart(), payment.periodEnd(), now);
-            } else if (charge == Charge.FAILED && sub.status() == Status.EXPIRED) {
+            if (charge == Charge.FAILED && sub.status() == Status.EXPIRED) {
                 repository.dropUnpaidKey(sub.id(), now);
             }
             return;
         }
-        // 자동결제: 이 결제가 지금 기간의 다음 기간 것일 때만 효과를 낸다.
+        // 자동결제의 실패: 이 결제가 지금 기간의 다음 기간 것일 때만 재시도·만료로 반영한다.
         if (payment.periodStart().equals(sub.periodEnd())) {
-            service.applyRenewal(sub, charge, payment.periodStart(), payment.periodEnd(), now);
+            service.applyRenewal(sub, charge, payment.orderId(), now);
         }
     }
 }

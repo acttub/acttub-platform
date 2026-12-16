@@ -68,8 +68,11 @@ public interface BillingRepository {
     /** 첫 결제 성공 — active 와 새 기간. 탈퇴가 먼저 끝났으면 바꾸지 않고 거짓이다. */
     boolean activate(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now);
 
-    /** 자동결제 성공 — 다음 기간. canceled 는 canceled 로 남고, past_due 는 active 로 돌아간다. */
-    void advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now);
+    /**
+     * 자동결제 성공 — 다음 기간. canceled 는 canceled 로 남고, past_due 는 active 로 돌아간다. 그 기간 시작이 지금 기간의 끝인
+     * active·canceled·past_due 줄만 바뀐다. 바뀌었으면 true.
+     */
+    boolean advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now);
 
     /** 자동결제 실패. */
     void markPastDue(UUID subscriptionId, int retryCount, Instant nextRetryAt, Instant now);
@@ -110,10 +113,23 @@ public interface BillingRepository {
     /** 이 구독의 이 기간에 대한 가장 마지막 시도. */
     Optional<Payment> lastPayment(UUID subscriptionId, Instant periodStart);
 
+    /** done 이 된 결제는 바꾸지 않는다. done 으로 적으면 그 결제의 효과는 아직 내지 않은 것(pending)이다. */
     void finishPayment(String orderId, String status, String approvedAt, String failureCode, Instant now);
 
     /** 결과를 모르는 결제 하나를 같은 키로 다시 물을 차례로 집는다(updated_at 을 now 로 미뤄 겹치지 않게). */
     Optional<Payment> claimUnknownPayment(Instant now, Duration quietFor, int maxChecks);
+
+    /**
+     * done 결제의 효과를 적는다 — {@code served}(구독 기간이 됨) 또는 {@code refund}(환불 대상으로 알림). 효과가 아직 pending 인 done
+     * 결제만 바뀐다(SOMA-1284).
+     */
+    void settlePayment(String orderId, String effect, Instant now);
+
+    /**
+     * done 으로 적혔는데 효과가 아직 pending 인 결제 하나를 집는다 — done 을 적고 효과를 내기 전에 서버가 멈춘 결제다. 마지막으로 고친 뒤
+     * {@code quietFor} 가 지난 것만 집고 updated_at 을 now 로 미뤄 겹치지 않게 한다(SOMA-1284).
+     */
+    Optional<Payment> claimUnsettledPayment(Instant now, Duration quietFor);
 
     // ── 스토어 구독(apple·google, 2단계, RevenueCat) ───────────────
 
