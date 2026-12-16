@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { PRO_STOPS } from '@/components/home-plan-badge';
+import { InviteLine } from '@/components/invite-card';
 import { BandGradient } from '@/components/ui/band-gradient';
 import { Button } from '@/components/ui/buttons';
 import { DialogButtons, DialogCard, DialogModal } from '@/components/ui/dialog';
@@ -105,6 +106,8 @@ export function CoachingLimitSheet({
             {reward.note ? <Text style={styles.rewardNote}>{reward.note}</Text> : null}
           </View>
         ) : null}
+        {/* 버튼 아래 가운데 친구 초대 한 줄(SOMA-1270). 누르면 확인창은 그대로 두고 공유 시트를 연다. */}
+        <InviteLine spot="coaching_limit" />
       </DialogCard>
     </DialogModal>
   );

@@ -36,6 +36,9 @@ const en: DeepStringShape<typeof ko> = {
     failRateLimited: 'Please try again in a moment.',
     failNetwork: 'The connection is unstable. Please try again in a moment.',
     failUnknown: "We couldn't check it right now. Please try again in a moment.",
+    proStripTitle: 'Want Pro for free?',
+    lineVoice: 'Invite a friend for 1 free month of Pro · Invite ›',
+    lineLimit: 'Invite a friend, you both get 1 month of Pro · Invite ›',
   },
   loadingText: {
     wait: 'One moment…',

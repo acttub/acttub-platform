@@ -254,6 +254,9 @@ export default function ProfileScreen() {
           <Button size="sm" variant="secondary" label={t('profileTab.edit')} phLabel="profile_edit" onPress={() => router.push('/profile-edit')} />
         </View>
 
+        {/* 친구 초대(SOMA-865) — 「내 정보」 바로 아래로 올렸다(SOMA-1270). 서버가 기능을 닫아 두었으면 그리지 않는다. */}
+        <InviteCard />
+
         {/* 「코치가 기억하는 것」 바로가기는 뺐다(10/25 결정) — 기억은 코치가 계속 쓰지만 배우에게 화면으로 보여 주지 않는다. */}
         <View style={styles.month} testID="profile-month">
           <MonthCell label={t('profileTab.monthLabel')} count={counts?.total ?? null} />
@@ -334,7 +337,7 @@ export default function ProfileScreen() {
           />
         )}
 
-        {/* 1:1 메시지(SOMA-1039) — 줄 하나. 연습 기록·참여작 다음, 친구 초대 앞(SOMA-1123 순서). */}
+        {/* 1:1 메시지(SOMA-1039) — 줄 하나. 연습 기록·참여작 다음, 설정 앞(SOMA-1123 순서). */}
         <SettingsCard
           icon="message-circle"
           title={t('profileTab.messages')}
@@ -346,9 +349,6 @@ export default function ProfileScreen() {
             </View>
           }
         />
-
-        {/* 친구 초대(SOMA-865). 서버가 기능을 닫아 두었으면 그리지 않는다. */}
-        <InviteCard />
 
         {/* 맨 아래 설정 — 머리 톱니와 같은 곳으로 간다(SOMA-1123 순서의 끝). */}
         <View testID="profile-settings-row">
