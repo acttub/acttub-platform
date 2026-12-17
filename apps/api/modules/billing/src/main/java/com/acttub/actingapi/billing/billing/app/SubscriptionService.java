@@ -72,7 +72,7 @@ public class SubscriptionService {
 
     /**
      * 이 회원에게 무료 한도가 걸리는가 — 한도 설정이 켜져 있고, Pro 가 아니고, 한도 유예 대상이 아닐 때 true.
-     * 코칭(하루 3회)·리딩 대본(3개) 한도만 다룬다. Pro 판정·고품질 목소리·광고는 이것과 무관하다.
+     * 코칭(하루 3회)·리딩 대본(3개)·대본 만들기(하루 3개, SOMA-1210) 한도만 다룬다. Pro 판정·고품질 목소리·광고는 이것과 무관하다.
      */
     public boolean freeLimited(UUID userId) {
         return limitsEnforced(userId) && !pro(userId);

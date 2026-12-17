@@ -53,6 +53,8 @@ class ScriptCocreateServiceTest {
     ScriptService scripts;
     Clock clock;
     ScriptCocreateService service;
+    /** 결제 판정(ScriptPlan)이 이 사람에게 무료 한도를 거는가. 테스트 중에 바꿔 Pro 전환을 흉내 낸다. */
+    boolean free;
 
     @BeforeEach
     void setUp() {
@@ -60,7 +62,16 @@ class ScriptCocreateServiceTest {
         model = new FakeModel();
         scripts = mock(ScriptService.class);
         clock = Clock.fixed(Instant.parse("2026-10-22T03:00:00Z"), ZoneOffset.UTC);
-        service = new ScriptCocreateService(repo, model, scripts, MAPPER, clock, n -> 0);
+        free = false;
+        service = new ScriptCocreateService(repo, model, scripts, MAPPER, clock, n -> 0, userId -> free,
+                new ScriptCocreateService.DailyLimits(3, 20));
+    }
+
+    /** 24시간 안에 이미 만든 대본 {@code count}개. */
+    void madeToday(int count) {
+        for (int i = 0; i < count; i++) {
+            repo.insertPending(UUID.randomUUID(), USER, UUID.randomUUID(), clock.instant().minusSeconds(60));
+        }
     }
 
     static Request request(int count, int minutes) {
@@ -199,12 +210,66 @@ class ScriptCocreateServiceTest {
     void rejectsBeforeCallingTheModel() {
         assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(5, 1))).hasMessage("sample_script_invalid_options");
         assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 2))).hasMessage("sample_script_invalid_options");
-        for (int i = 0; i < 20; i++) {
-            repo.insertPending(UUID.randomUUID(), USER, UUID.randomUUID(), clock.instant().minusSeconds(60));
-        }
+        madeToday(20);
         assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
                 .isInstanceOf(ApiException.class).hasMessage("sample_script_daily_limit");
         assertThat(model.prompts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("무료 한도가 걸리는 회원은 24시간 3개째까지 만들고 4개째는 429 free_sample_script_daily_limit 이며 모델을 부르지 않는다")
+    void freeMemberMakesThreeADay() {
+        free = true;
+        madeToday(2);
+        model.replies.add(p -> script(1, 12));
+
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
+        int calls = model.prompts.size();
+
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).status()).isEqualTo(429))
+                .hasMessage("free_sample_script_daily_limit");
+        assertThat(model.prompts).hasSize(calls);
+    }
+
+    @Test
+    @DisplayName("Pro(무료 한도가 걸리지 않는 회원)는 24시간 20개째까지 만들고 21개째는 429 sample_script_daily_limit")
+    void proMemberMakesTwentyADay() {
+        madeToday(19);
+        model.replies.add(p -> script(1, 12));
+
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
+                .isInstanceOf(ApiException.class).hasMessage("sample_script_daily_limit");
+    }
+
+    @Test
+    @DisplayName("무료 한도에 막힌 회원이 Pro 가 되면 다음 요청부터 Pro 한도로 만든다 — 24시간 안에 만든 수는 그대로 센다")
+    void becomingProLiftsTheFreeLimitAtOnce() {
+        free = true;
+        madeToday(3);
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
+                .hasMessage("free_sample_script_daily_limit");
+
+        free = false;
+        model.replies.add(p -> script(1, 12));
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
+        assertThat(repo.countSince(USER, clock.instant().minus(Duration.ofDays(1)))).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("같은 request_id 의 재전송은 하루 한도보다 먼저라 무료 한도에 닿아도 먼저 만든 것을 준다")
+    void resendBeforeTheFreeLimit() {
+        free = true;
+        madeToday(2);
+        UUID requestId = UUID.randomUUID();
+        model.replies.add(p -> script(1, 12));
+        View first = service.generate(USER, requestId, request(1, 1));
+
+        View again = service.generate(USER, requestId, request(1, 1));
+        assertThat(again.created()).isFalse();
+        assertThat(again.id()).isEqualTo(first.id());
     }
 
     @Test

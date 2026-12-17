@@ -22,8 +22,6 @@ public final class CocreateRules {
     public static final List<Integer> LENGTHS = List.of(1, 3, 10);
     /** 성공한 수정만 센다. 버전을 되돌려도 돌려주지 않는다. */
     public static final int FREE_REVISIONS = 3;
-    /** 한 사람이 24시간에 만들 수 있는 대본 수(비용 상한). */
-    public static final int DAILY_LIMIT = 20;
     public static final int MAX_CHARACTERS = 4;
     /** 대사 5자 = 1초(추정). */
     public static final int CHARS_PER_SECOND = 5;
