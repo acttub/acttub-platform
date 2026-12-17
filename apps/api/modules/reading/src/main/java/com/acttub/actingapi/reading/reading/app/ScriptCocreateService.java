@@ -60,16 +60,27 @@ public class ScriptCocreateService {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final IntUnaryOperator random;
+    private final ScriptPlan plan;
+    private final DailyLimits limits;
     private final Map<String, String> prompts = new LinkedHashMap<>();
 
+    /**
+     * 24시간에 만들 수 있는 대본 수(SOMA-1210). 무료 한도가 걸리는 회원({@link ScriptPlan#freeLimited})은 {@code free}, 그 밖(Pro·
+     * 기존 회원 유예·한도 꺼짐)은 {@code pro}.
+     */
+    public record DailyLimits(int free, int pro) {
+    }
+
     public ScriptCocreateService(ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts,
-            ObjectMapper mapper, Clock clock, IntUnaryOperator random) {
+            ObjectMapper mapper, Clock clock, IntUnaryOperator random, ScriptPlan plan, DailyLimits limits) {
         this.cocreations = cocreations;
         this.model = model;
         this.scripts = scripts;
         this.mapper = mapper;
         this.clock = clock;
         this.random = random;
+        this.plan = plan;
+        this.limits = limits;
         for (String name : List.of("generate", "generate-monologue", "revise", "fix")) {
             prompts.put(name + ".txt", load(name + ".txt"));
             prompts.put(name + ".en.txt", load(name + ".en.txt"));
@@ -147,8 +158,9 @@ public class ScriptCocreateService {
             }
             cocreations.deletePending(existing.id());
         }
-        if (cocreations.countSince(userId, now.minus(Duration.ofDays(1))) >= CocreateRules.DAILY_LIMIT) {
-            throw new ApiException(429, "sample_script_daily_limit");
+        boolean free = plan.freeLimited(userId);
+        if (cocreations.countSince(userId, now.minus(Duration.ofDays(1))) >= (free ? limits.free() : limits.pro())) {
+            throw free ? new ApiException(429, "free_sample_script_daily_limit") : new ApiException(429, "sample_script_daily_limit");
         }
         UUID id = UUID.randomUUID();
         if (!cocreations.insertPending(id, userId, requestId, now)) {

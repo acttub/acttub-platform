@@ -154,6 +154,8 @@ class SpecValueTest {
         long legacy = ConversationService.LEGACY_REPLY_LIMIT;
         long threeLayers = ReplyBudget.THREE_LAYERS;
         long freeReplies = Long.parseLong(property("COACHING_FREE_REPLY_LIMIT"));
+        long freeSampleScripts = Long.parseLong(property("SAMPLE_SCRIPT_FREE_DAILY_LIMIT"));
+        long proSampleScripts = Long.parseLong(property("SAMPLE_SCRIPT_PRO_DAILY_LIMIT"));
         long purposeCap = ReplyBudget.PURPOSE;
         long actorText = ConversationService.ACTOR_TEXT_MAX_CHARS;
         long videoMinutes = exact(VideoRules.DURATION_MAX_MS, 60_000);
@@ -294,9 +296,12 @@ class SpecValueTest {
                 list(READING + "cocreate.md", "분량 ([\\d·]+)분", CocreateRules.LENGTHS),
                 number(READING + "cocreate.md", "성공한 수정만 무료 (\\d+)회", CocreateRules.FREE_REVISIONS),
                 number(READING + "cocreate.md", "생성 대본 한 건에 무료 (\\d+)회", CocreateRules.FREE_REVISIONS),
-                number(READING + "cocreate.md", "24시간에 (\\d+)개까지", CocreateRules.DAILY_LIMIT),
-                number(READING + "cocreate.md", "24시간 (\\d+)개 초과", CocreateRules.DAILY_LIMIT),
-                number(READING + "cocreate.md", "하루 (\\d+)개에 다시 센다", CocreateRules.DAILY_LIMIT),
+                number(READING + "cocreate.md", "`SAMPLE_SCRIPT_FREE_DAILY_LIMIT`개\\(기본 (\\d+)\\)", freeSampleScripts),
+                number(READING + "cocreate.md", "`SAMPLE_SCRIPT_PRO_DAILY_LIMIT`개\\(기본 (\\d+)\\)", proSampleScripts),
+                number(READING + "cocreate.md", "무료 한도가 걸리는 회원이 24시간 (\\d+)개 초과", freeSampleScripts),
+                number(READING + "cocreate.md", "그 밖의 회원이 24시간 (\\d+)개 초과", proSampleScripts),
+                number(BILLING + "subscription.md", "24시간 만들기 한도가 무료 (\\d+)개", freeSampleScripts),
+                number(BILLING + "subscription.md", "만들기 한도가 무료 \\d+개·Pro (\\d+)개", proSampleScripts),
                 number(READING + "cocreate.md", "분량은 대사 (\\d+)자 = 1초", CocreateRules.CHARS_PER_SECOND),
                 number(READING + "cocreate.md", "영어 기준은 대사 (\\d+)자 = 1초", CocreateRules.CHARS_PER_SECOND_EN),
                 number(READING + "cocreate.md", "안전 금지어·지문 (\\d+)자", CocreateRules.DIRECTION_MAX),

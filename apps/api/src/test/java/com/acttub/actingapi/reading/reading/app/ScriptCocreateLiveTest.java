@@ -34,7 +34,8 @@ class ScriptCocreateLiveTest {
         try (Client client = Client.builder().apiKey(System.getenv("GEMINI_API_KEY")).build()) {
             ScriptCocreateService service = new ScriptCocreateService(new ScriptCocreateServiceTest.MemoryRepository(),
                     new GeminiScriptCocreateModel(client, model), mock(ScriptService.class), new ObjectMapper(),
-                    Clock.systemUTC(), bound -> ThreadLocalRandom.current().nextInt(bound));
+                    Clock.systemUTC(), bound -> ThreadLocalRandom.current().nextInt(bound), ScriptPlan.UNLIMITED,
+                    new ScriptCocreateService.DailyLimits(3, 20));
             UUID user = UUID.randomUUID();
             write("1-beginner-monologue", service.generate(user, UUID.randomUUID(), new Request(Experience.BEGINNER, 24, "female",
                     "hobby", "서운함", "친구가 내 생일을 잊었어요", null, 1, 1)));
