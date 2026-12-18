@@ -10,7 +10,7 @@ MVP 핵심 기능의 정상 작동을 목표로 빠르게 개발한다. 단, AI 
 
 > 📌 **옮긴 결정.** 뒤집혔거나 전제가 사라진 결정은 팀 위키로 옮겼다(2026-11-24). ADR-003·ADR-006·ADR-012는
 > `decisions/retired-early-platform-adrs`, ADR-AI-002·ADR-AI-006·ADR-AI-007·ADR-015는 `decisions/retired-acting-api-adrs`에 있다.
-> ADR-009는 ADR-AI-003과 같은 결정이라 지웠다. 옮기거나 지운 번호는 다시 쓰지 않는다.
+> ADR-009는 [ADR-AI-003](#adr-ai-003-영상은-세션-시작-시-1회만-분석)과 같은 결정이라 지웠다. 옮기거나 지운 번호는 다시 쓰지 않는다.
 
 > 📌 **경로 표기에 관하여.** 아래 기록 중 일부는 `apps/api-java`를 가리킨다. 그 디렉토리는
 > `SOMA-403` 5단계에서 **`apps/api`가 됐고**, 같은 이름이던 FastAPI 트리는 사라졌다. 결정
