@@ -1,8 +1,6 @@
 package com.acttub.actingapi.coaching.analysis.app;
 
 import java.io.IOException;
-import java.io.InterruptedIOException;
-import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -211,9 +209,9 @@ public class AnalysisWorker {
             return true;
         }
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            // SocketTimeoutException 도 InterruptedIOException 이지만 끊긴 것이 아니라 시간 초과다 — 실패로 보고한다.
-            if (cause instanceof InterruptedException
-                    || (cause instanceof InterruptedIOException && !(cause instanceof SocketTimeoutException))) {
+            // InterruptedIOException 은 보지 않는다 — 읽기·연결·호출 시간 초과(SocketTimeoutException, 저장소 클라이언트의
+            // ConnectTimeoutException, OkHttp 의 호출 시한)도 그 타입이라 시간 초과가 종료로 읽힌다.
+            if (cause instanceof InterruptedException) {
                 return true;
             }
         }

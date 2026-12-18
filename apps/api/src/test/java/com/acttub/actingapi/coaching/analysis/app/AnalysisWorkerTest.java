@@ -2,6 +2,7 @@ package com.acttub.actingapi.coaching.analysis.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.nio.file.Files;
@@ -115,6 +116,21 @@ class AnalysisWorkerTest {
                 SdkClientException.builder()
                         .message("read timed out")
                         .cause(new SocketTimeoutException("Read timed out"))
+                        .build(),
+                "release",
+                FailureKind.EXTERNAL);
+    }
+
+    /**
+     * 연결·호출 시간 초과는 SocketTimeoutException 이 아닌 InterruptedIOException 으로도 온다(저장소 클라이언트의
+     * ConnectTimeoutException, OkHttp 의 호출 시한 "timeout") — 그것도 배포 종료가 아니다.
+     */
+    @Test
+    void aConnectOrCallTimeoutIsReportedNotTakenForAShutdown() {
+        assertReportedTransition(
+                SdkClientException.builder()
+                        .message("connect timed out")
+                        .cause(new InterruptedIOException("timeout"))
                         .build(),
                 "release",
                 FailureKind.EXTERNAL);
