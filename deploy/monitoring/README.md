@@ -26,22 +26,14 @@ Prometheus·PDC·호스트(온도·SSD SMART 포함)·DB health·백업 수집�
 
 ## 구성
 
-서비스마다 붙는 망과 권한, 이미지 버전·digest는 [compose.yml](compose.yml)·[compose.logs.yml](compose.logs.yml)이 정한다.
 Prometheus는 **30초**마다 수집하고(`manage.py`가 렌더하는 `scrape_interval`) `metrics` 볼륨에 **30일**
 보관한다(`compose.yml`의 `retention.time`, `check`가 대조한다). 다른 문서는 이 두 값을 여기서 가리킨다.
 `retention_size`는 필수이며 실측하지 않은 기본 용량을 운영값으로 넣지 않는다. 용량 상한이 먼저 적용되면
 보관 기간 이전 기록도 정리될 수 있고, WAL·index·compaction 임시 공간까지 제한하는 디스크 할당량은 아니다.
 
-`config.environments`는 `dev`·`prod` 중 하나 이상을 포함하는 객체다. 빈 객체나 다른 환경 이름은
-거부한다. DEV만 시작하려면 `config.example.json`을 복사한 설정에서 `environments.prod` 항목을
-제거한다. 이 경우 운영 토큰·수집 대상·DB probe·수집망·백업 볼륨을 요구하거나 생성하지 않는다.
-공유 호스트 지표는 선택한 환경 수와 관계없이 한 번만 수집한다.
+DEV만 시작하려면 `config.example.json`을 복사한 설정에서 `environments.prod` 항목을 지운다.
 
-앱의 `api`만 자기 프로젝트의 `default`와 `scrape`에 참가한다. 선택한 환경의 앱이 만든
-`acttub-<env>_scrape`를 모니터링이 외부 네트워크로 참조한다.
-API 별칭은 각각 `acttub-dev-api`·`acttub-prod-api`이다. DB·백업은 기본망, 웹은 `front`, 터널은 `edge` 망에 있다(앞단 proxy의
-망 별칭, [`deploy/home/compose.yml`](../home/compose.yml)).
-일반 앱 기동에 모니터링 네트워크나 토큰을 요구하지 않는다. 환경 전체를 철거할 때는 먼저
+망·권한·이미지 버전은 [compose.yml](compose.yml)·[compose.logs.yml](compose.logs.yml)이 정한다. 환경 전체를 철거할 때는 먼저
 모니터링을 내려 수집망에서 분리한다. 모니터링을 내릴 때 `down -v`를 사용하지 않는다.
 
 PDC는 OpenSSH의 `PermitRemoteOpen=prometheus:9090`를 사용하며 Go SSH 모드는 명시적으로 끈다.
@@ -151,9 +143,7 @@ python3 deploy/monitoring/manage.py rollback monitoring-v1
 
 DEV 수집을 유지하며 운영을 추가할 때는 운영 앱의 토큰·수집망·기존 백업 상태 볼륨을 먼저 준비하고,
 설정에 `environments.prod`를 추가한 새 릴리스를 렌더링·검사·적용한다. 같은 `project`와
-`--state-dir`을 유지해야 기존 `metrics` 볼륨과 DEV 기록이 이어진다. 도구는 프로젝트명 변경을
-거부하며, 환경을 추가하거나 이전 DEV 전용 릴리스로 복구해도 지표 볼륨을 삭제하지 않는다.
-DEV 전용으로 복구하면 새 운영 수집은 중단되지만 기존 운영 지표는 보관 정책에 따라 남는다.
+`--state-dir`을 유지해야 기존 `metrics` 볼륨과 DEV 기록이 이어진다.
 
 `verify`는 선택한 환경의 scrape·DB probe·백업 상태 읽기와 목적지 일치를 검사한다. 최신 백업의 경과
 시간·미해결 실패는 아래 지표로 따로 판정한다. PDC 실제 연결, Cloud 조회/권한, Slack 알림은
@@ -165,7 +155,6 @@ DEV 전용으로 복구하면 새 운영 수집은 중단되지만 기존 운영
 `monitoring.json`에 `logs`가 있을 때만 `render`가 릴리스에 [compose.logs.yml](compose.logs.yml)과 렌더한
 [config.alloy](config.alloy)를 넣는다. Alloy 컨테이너 하나가 `socket-proxy`를 거쳐 Docker API로
 같은 호스트의 컨테이너 로그를 읽고, 호스트 저널에서 커널과 `docker.service` 줄을 읽는다. 프록시는 Alloy가 쓰는 읽기 호출만 통과시키고 쓰기 호출은 모두 거절한다(ADR-039).
-허용 목록을 바꾸면 `manage.py`의 `SOCKET_PROXY_COMMAND`도 같이 바꾼다. 둘이 다르면 `validate`가 멈춘다.
 
 ```json
 "logs": {"loki_url": "https://logs-prod-<번호>.grafana.net/loki/api/v1/push", "loki_user": "<숫자 User>", "environments": ["dev", "prod"], "journal_gid": 999}
@@ -181,24 +170,12 @@ DEV 전용으로 복구하면 새 운영 수집은 중단되지만 기존 운영
 
 보내는 것:
 
-- 대상은 선택한 환경의 Compose 프로젝트에서 서비스가 `api`·`web`·`proxy`인 컨테이너다. 무중단 배포로 잠시 둘이 된
-  같은 서비스도 함께 읽는다. 다른 서비스·프로젝트·모니터링 자신의 로그는 읽지 않는다.
-- 호스트 저널은 커널(`_TRANSPORT=kernel`)과 Docker 데몬(`_SYSTEMD_UNIT=docker.service`)뿐이다. 둘을 읽는 단계의 조건
-  (`matches`)으로 고르므로 sshd·cron·이 서버의 다른 서비스 줄은 Alloy 밖으로 나가지 않는다. 처음 켜면 최근 7시간부터 읽는다.
-- 표시(label)는 `environment`(`dev`·`prod`, 지표의 같은 이름 label과 같은 값)와 `service`뿐이다. 호스트 저널은 dev·운영이
-  나뉘지 않아 호스트 지표처럼 `environment="shared"`이고 `service`는 `kernel`·`docker.service`다. Cloud가 `service`로
-  `service_name`을 더한다. 요청 ID·사용자 ID처럼 값이 많은 것은 label로 만들지 않고 줄 안에서 찾는다.
-- 줄은 nginx·api 모두 한 줄 JSON이다. nginx 필드는 [`deploy/home/proxy/nginx.conf`](../home/proxy/nginx.conf)의
-  `log_format proxy`, api 필드는 logstash 형식과 [홈서버 배포 「로그」](../../docs/deploy/DEPLOY-HOME.md#로그)가 가리키는 코드가 정한다.
-  `trace_id`·`user_id`는 줄 안의 값으로만 남는다.
-- 버리는 줄(`/health`·`/actuator` 요청), 지우는 쿼리 문자열, `[REDACTED]`·`[EMAIL]`로 가리는 값, 줄 길이 상한은
+- 대상 컨테이너·저널, 버리는 줄, 지우는 쿼리 문자열, `[REDACTED]`·`[EMAIL]`로 가리는 값, 줄 길이 상한은
   [config.alloy](config.alloy)가 정한다. 가림은 정해진 모양만 잡으므로 로그에 개인정보를 쓰지 않는 것이 먼저다.
-- 읽은 위치(컨테이너·저널)는 `alloy-data` 볼륨에 남아 Alloy를 다시 띄워도 이어 읽는다. 처음 켜면 이미 떠 있는 컨테이너의 남은 로그
-  파일(앱은 20MB씩 5개)을 처음부터 읽지만, 6.5일(`156h`)보다 오래된 줄은 보내기 전에 버린다. Cloud Loki가 7일보다 오래된
-  줄을 400으로 거절하고 그 묶음 전체를 재시도 없이 버리기 때문이다(배포 때 다시 만들지 않는 `proxy`의 로그가 몇 주 치 남아
-  있다). 그래서 처음 켠 직후에도 최근 줄이 늦지 않고, Alloy 로그에 `final error sending batch`가 나오지 않아야 한다.
-- Cloud가 끊기면 보내지 못한 묶음은 메모리 큐에 쌓이고, 재시도를 다 쓰면 버린다. 재시도 값은 config.alloy가 따로 정하지 않아 Alloy 기본값이고,
-  메모리 상한은 compose.logs.yml이 정한다.
+- 표시(label)는 `environment`(`dev`·`prod`, 호스트 저널은 `shared`)와 `service`뿐이다. 요청 ID·사용자 ID처럼 값이 많은 것은
+  label로 만들지 않고 줄 안에서 찾는다. 줄의 필드는 [홈서버 배포 「로그」](../../docs/deploy/DEPLOY-HOME.md#로그)가 가리키는 코드가 정한다.
+- 6.5일(`156h`)보다 오래된 줄은 보내기 전에 버린다. Cloud Loki가 7일보다 오래된 줄을 400으로 거절하고 그 묶음 전체를 재시도
+  없이 버리기 때문이다(배포 때 다시 만들지 않는 `proxy`의 로그가 몇 주 치 남아 있다).
 
 끄기: `logs`를 뺀 설정으로 새 릴리스를 렌더·적용한다. `apply`가 고아 컨테이너를 지우므로 Alloy와 socket-proxy가 멈춘다. `logs`가
 없던 이전 릴리스로 `rollback`해도 같다. 위치 볼륨은 지우지 않으므로 다시 켜면 이어 읽는다.
@@ -232,27 +209,14 @@ DEV 전용으로 복구하면 새 운영 수집은 중단되지만 기존 운영
 | `smartctl` | shared | `smart_device` 하나의 NVMe SMART(온도·수명 사용률·예비 공간·미디어 오류·오류 기록·위험 경고) |
 | `prometheus` | shared | 수집기 자체 상태와 수집량 |
 
-온도는 node의 `node_hwmon_temp_celsius{chip,sensor}`에 `node_hwmon_sensor_label{chip,sensor,label}`을 `chip`·`sensor`로
-붙여 이름으로 고른다. CPU는 coretemp의 `Package id N`·`Core N`, SSD는 NVMe의 `Composite`(장치가 대표로 내는 값)·`Sensor N`이다.
-센서 번호(`hwmonN`)는 부팅마다 바뀔 수 있어 쓰지 않는다. 팬 센서는 홈서버에 없다.
-SMART는 [smartctl_exporter](https://github.com/prometheus-community/smartctl_exporter/tree/v0.15.0)의 `smartctl_device_*`이고
-`device` label은 `/dev/`를 뗀 이름(`nvme0`)이다. 이 버전은 NVMe의 비정상 종료 횟수(`unsafe_shutdowns`)를 내보내지 않는다.
-장치를 읽지 못해도 exporter는 `up=1`로 응답하고 장치 지표만 빠진다. 그래서 `collect-smartctl` 규칙은 `up`과 함께
-`smartctl_device_percentage_used`가 있는지 본다.
+온도는 node의 `node_hwmon_temp_celsius`에 `node_hwmon_sensor_label`을 붙여 이름(CPU는 coretemp의 `Package id N`·`Core N`,
+SSD는 NVMe의 `Composite`·`Sensor N`)으로 고른다. 센서 번호(`hwmonN`)는 부팅마다 바뀔 수 있어 쓰지 않는다.
+SMART는 [smartctl_exporter](https://github.com/prometheus-community/smartctl_exporter/tree/v0.15.0)의 `smartctl_device_*`다.
+이 버전은 NVMe의 비정상 종료 횟수(`unsafe_shutdowns`)를 내보내지 않는다. 장치를 읽지 못해도 exporter는 `up=1`로 응답하고
+장치 지표만 빠지므로 `collect-smartctl` 규칙은 `up`과 함께 `smartctl_device_percentage_used`가 있는지 본다.
 
-smartctl은 NVMe 관리 명령(ioctl)을 보내야 하고 장치 노드가 root `600`이다. 그래서 `smartctl` 컨테이너는 UID 0으로 돌고
-Linux capabilities 가운데 `SYS_ADMIN`·`SYS_RAWIO` 둘만 더하며, `smart_device` 노드 하나만 받는다. `privileged`와 `/dev` 전체
-마운트는 쓰지 않는다. `validate`가 다른 서비스의 capability 추가·장치 연결과 이 범위를 넘는 설정을 거절한다.
-
-API가 노출한 중복 `environment`는 scrape label로 치환하고 `exported_environment`는 제거한다.
 DB와 백업 exporter의 `up=0`은 수집기 자체 단절이다. DB probe 실패는 HTTP exporter가 살아 있어도
-`acttub_db_probe_success{environment="dev|prod"}=0`이다. probe는 DNS·본문 읽기까지 포함한 환경당
-실행 상한([exporter.py](exporter.py))을 써서 두 환경을 합쳐도 scrape timeout(`manage.py`) 안에 끝나고,
-리다이렉트·환경변수 HTTP proxy를 사용하지 않으며, 200 응답의 JSON `status=UP`만 성공이다.
-DB 점검 컨테이너의 CPU 상한은 짧은 프로세스 초기화가 실행 상한을 다 쓰지 않도록 여유를 둔다(값과 홈서버
-실측 이유는 [compose.yml](compose.yml)의 주석).
-동시에 한 scrape만 처리하고 겹친 요청은 503으로 거부하므로 probe 프로세스가 무제한 늘지 않는다.
-`acttub_db_probe_duration_seconds`는 실제 점검 소요 시간이다.
+`acttub_db_probe_success{environment="dev|prod"}=0`이다.
 
 백업 exporter는 AWS·DB 자격증명을 받지 않는다. 기존 백업의 root 소유 `600` 파일과 `700`
 디렉터리를 읽기 위해 UID 0으로 실행하지만 Linux capabilities를 전부 제거하고 루트 파일시스템과
@@ -267,16 +231,13 @@ DB 점검 컨테이너의 CPU 상한은 짧은 프로세스 초기화가 실행 
 | `acttub_backup_state{state="…"}` | 아래 일곱 고정 상태 중 하나만 1, 나머지는 0 |
 
 상태는 `ok`, `unreadable`, `missing`, `corrupt`, `target_mismatch`, `no_success`,
-`unresolved_failure`다. 목적지 불일치는 미해결 실패보다 먼저 표시되며 개별 failure 지표는 유지한다.
-2000년 이전·현재보다 5분 넘게 미래·NaN·Infinity·bool·문자열 시각은 `corrupt`다. 성공 없는 최초 실행은
-`no_success`, 성공 전 최초 실패도 `unresolved_failure`로 표시한다. `ok`는 읽기 가능한 정상 상태이며
+`unresolved_failure`다(판정 규칙은 [exporter.py](exporter.py)). `ok`는 읽기 가능한 정상 상태이며
 경과 시간은 성공 시각으로 Cloud 규칙이 따로 평가한다(기준은 [DEPLOY-HOME §5](../../docs/deploy/DEPLOY-HOME.md#5-자동-백업과-복원-검증)).
 오류 원문·객체 주소·해시·토큰은 지표/label/로그에 넣지 않는다.
 
 ## 자동 검증
 
-저장소 안의 검사(단위 테스트, `cloud/check.sh`, 통합 스모크)와 순서는 `.github/workflows/ci.yml`의 `smoke-monitoring` 잡이 정본이다.
-로컬에서는 그 잡의 명령을 그대로 돌린다. 로컬 통과는 실제 홈서버·Cloud 확인을 대신하지 않는다. 실제 확인 목록은
+저장소 안의 검사와 순서는 `.github/workflows/ci.yml`의 `smoke-monitoring` 잡이 정본이다. 로컬 통과는 실제 홈서버·Cloud 확인을 대신하지 않는다. 실제 확인 목록은
 [MONITORING-CLOUD 「실제 stack 인수 검증 기록」](../../docs/deploy/MONITORING-CLOUD.md#실제-stack-인수-검증-기록)이다.
 
 설정 근거: [Grafana PDC 목적지 제한](https://grafana.com/docs/grafana-cloud/observe-and-act/connect-externally-hosted/private-data-source-connect/scalability-and-security/),

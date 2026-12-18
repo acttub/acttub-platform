@@ -32,7 +32,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>⚠ <b>proxy 와 web 은 헤더를 그대로 넘긴다</b> — proxy(nginx)는 {@code X-Forwarded-For} 를 덧붙이지도 새로
  * 만들지도 않고, 공유 페이지를 그리는 web 은 받은 값을 그대로 싣는다. 그래서 이 규칙이 서려면 <b>proxy·web 이
- * Cloudflare 를 거친 요청만 받아야 한다</b>(Compose 는 둘의 포트를 밖으로 열지 않는다, docs/deploy/DEPLOY-HOME.md).
+ * Cloudflare 를 거친 요청만 받아야 한다</b>(Compose 는 둘의 포트를 밖으로 열지 않는다, deploy/home/compose.yml).
  * 둘 중 하나를 직접 여는 길이 생기면 그 길의 방문자는 헤더를 마음대로 쓸 수 있다.
  *
  * <p>Tomcat 의 {@code RemoteIpValve}({@code server.forward-headers-strategy}) 대신 여기서 구하는 까닭: 밸브는
