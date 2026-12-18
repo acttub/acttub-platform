@@ -405,7 +405,7 @@ jobs:
           API_IMAGE: ${{ needs.guard.outputs.api_image }}
           WEB_IMAGE: ${{ needs.build_web.outputs.image }}
           BACKUP_IMAGE: ${{ needs.guard.outputs.backup_image }}
-          # .env 의 COMPOSE_PROFILES 에 pron·ops 가 있는 환경만 쓴다(deploy.sh 9단계). 없으면 release.env 에만 적힌다.
+          # .env 의 COMPOSE_PROFILES 에 pron·ops 가 있거나 그 서비스가 떠 있는 환경만 쓴다(deploy.sh 9단계). 아니면 release.env 에만 적힌다.
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
           OPS_IMAGE: ${{ needs.build_ops.outputs.image }}
           # 새 연습(입력과 무관)을 새 코치(Gemini 직접 영상 코칭)에 연결한다(docs/deploy/DEPLOY-HOME.md §3).
