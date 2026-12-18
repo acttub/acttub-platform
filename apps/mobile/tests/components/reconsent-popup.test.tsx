@@ -8,7 +8,7 @@ import { showMarketingNotice } from '@/lib/marketing-notice';
 jest.mock('@/lib/api', () => ({ api: { recordConsent: jest.fn() } }));
 jest.mock('@/lib/marketing-notice', () => ({ showMarketingNotice: jest.fn() }));
 
-type AuthMock = { consentEntry: ConsentEntryState; refreshConsentEntry: jest.Mock };
+type AuthMock = { consentEntry: ConsentEntryState; refreshConsentEntry: jest.Mock; signOut?: jest.Mock };
 let mockAuth: AuthMock;
 jest.mock('@/lib/auth', () => ({ useAuth: () => mockAuth }));
 

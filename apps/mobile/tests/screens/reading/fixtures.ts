@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react-native';
 
 import { configureScriptTransport, openScript, resetReadingState, type ScriptTransport } from '@/lib/reading/store';
-import type { ScriptCharacter, ScriptDetail, ScriptLineRecord, SessionCard, SessionDetail } from '@/lib/reading/types';
+import type { ProgressBody, ProgressResponse, ScriptCharacter, ScriptDetail, ScriptLineRecord, SessionCard, SessionDetail } from '@/lib/reading/types';
 
 type LineSeed = [kind: 'dialogue', character: string, text: string] | [kind: 'direction' | 'scene', text: string];
 
@@ -27,6 +27,8 @@ export function scriptDetail(lines: LineSeed[], over: Partial<ScriptDetail> = {}
     character_id: l[0] === 'dialogue' ? idOf.get(l[1])! : null,
     text: l[0] === 'dialogue' ? l[2] : l[1],
     dialogue_no: l[0] === 'dialogue' ? ++dialogueNo : null,
+    lang: null,
+    speech: null,
   }));
   return {
     id: 's1',
@@ -101,11 +103,11 @@ export function fakeServer(detail: ScriptDetail) {
     remove: jest.fn(async () => undefined),
     startSession: jest.fn(async () => sessionDetail()),
     getSession: jest.fn(async () => sessionDetail()),
-    saveProgress: jest.fn(async () => ({
+    saveProgress: jest.fn(async (_sessionId: string, _body: ProgressBody): Promise<ProgressResponse> => ({
       current_line_id: null,
       elapsed_seconds: 0,
       progress_seq: 1,
-      status: 'in_progress' as const,
+      status: 'in_progress',
       different_lines: [],
     })),
     listSessions: jest.fn(async () => ({ sessions: [] as SessionCard[] })),
@@ -125,7 +127,7 @@ export async function openFixtureScript(detail: ScriptDetail = scriptDetail(TWO_
 
 /** 글자를 품은 Modal 에 뒤로 가기(onRequestClose)를 보낸다. requestClose 는 버블링되지 않아 Modal 에 직접 쏜다. */
 export async function closeModalOf(text: string) {
-  let node: { type: string; parent: unknown } | null = screen.getByText(text) as never;
+  let node: { type: string; parent: unknown } | null = screen.getByText(text) as unknown as { type: string; parent: unknown };
   while (node && node.type !== 'Modal') node = node.parent as typeof node;
   if (!node) throw new Error(`"${text}" 를 품은 Modal 이 없다`);
   await fireEvent(node as never, 'requestClose');
