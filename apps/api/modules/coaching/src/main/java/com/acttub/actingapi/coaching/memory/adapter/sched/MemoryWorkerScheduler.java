@@ -1,11 +1,11 @@
 package com.acttub.actingapi.coaching.memory.adapter.sched;
 
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdateWorker;
+import com.acttub.actingapi.platform.observability.DrainOnClose;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.observability.ScheduledTaskLog;
@@ -34,8 +34,8 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * 나누면 한쪽만 켠 프로세스가 생겨 두 소비자가 같은 잡을 나눠 집는다 — 워커를 늘렸을 때 스위치가 따라가지 못해
  * 비결정적으로 깨진 전례가 이미 있다. 옛 {@code external_operations} 큐를 비우던 워커는 SOMA-1140 에서 지웠다.
  *
- * <p>끌 때(배포)는 분석 워커와 같다 — 새 작업을 집지 않고 하던 갱신을 {@code ANALYSIS_WORKER_DRAIN_SEC} 까지 기다린 뒤 인터럽트하고,
- * 끊긴 작업은 워커가 대기로 돌려 다음 서버가 lease(5분)를 기다리지 않고 이어 받는다(SOMA-1332).
+ * <p>끌 때(배포)는 분석 워커와 같다 — {@link DrainOnClose} 로 새 작업을 집지 않고 하던 갱신을 {@code ANALYSIS_WORKER_DRAIN_SEC}
+ * 까지 기다린 뒤 인터럽트하고, 끊긴 작업은 워커가 대기로 돌려 다음 서버가 lease(5분)를 기다리지 않고 이어 받는다(SOMA-1332).
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(
@@ -50,9 +50,7 @@ class MemoryWorkerScheduler {
     private final ActorMemoryUpdateWorker actorWorker;
     private final ThreadPoolTaskExecutor executor;
     private final FailureReporter failureReporter;
-    private final long drainMillis;
-    private volatile boolean stopping;
-    private volatile long drainDeadline;
+    private final DrainOnClose drain;
 
     MemoryWorkerScheduler(
             ObjectProvider<ActorMemoryUpdateWorker> actorWorker,
@@ -62,7 +60,8 @@ class MemoryWorkerScheduler {
         this.actorWorker = actorWorker.getIfAvailable();
         this.executor = executor;
         this.failureReporter = failureReporter;
-        this.drainMillis = positiveMillis(drainSeconds);
+        this.drain = new DrainOnClose(
+                executor::getThreadPoolExecutor, Duration.ofMillis(positiveMillis(drainSeconds)), "memory-worker-cutoff");
     }
 
     /** Python이 concurrency를 1로 고정한다 — 연습 몇 번에 한 번만 잡이 생겨 밀리지 않는다. */
@@ -96,7 +95,7 @@ class MemoryWorkerScheduler {
             fixedDelayString = "#{@memoryWorkerPollIntervalMillis}",
             initialDelayString = "0")
     void poll() {
-        if (stopping || actorWorker == null || executor.getActiveCount() > 0) {
+        if (drain.stopping() || actorWorker == null || executor.getActiveCount() > 0) {
             return;
         }
         try {
@@ -113,7 +112,7 @@ class MemoryWorkerScheduler {
             // 말이 끊긴 열린 회차를 10분에 한 번 본다(SOMA-603).
             actorWorker.sweepIdle();
             actorWorker.closeAbandoned();
-            while (!stopping && actorWorker.runOnce()) {
+            while (!drain.stopping() && actorWorker.runOnce()) {
                 // 일감이 있는 동안은 대기하지 않는다.
                 processed++;
             }
@@ -128,44 +127,15 @@ class MemoryWorkerScheduler {
         }
     }
 
-    /** 문맥이 닫히기 시작하면 새 작업을 받지 않고 기다리기 시작한다. 분석 워커·HTTP 마무리와 같은 시간에 기다린다. */
+    /** 문맥이 닫히기 시작하면 새 작업을 받지 않고 기한을 센다. 분석·나누기 워커, HTTP 마무리와 같은 시간에 기다린다. */
     @EventListener(ContextClosedEvent.class)
     void stopTaking() {
-        if (stopping) {
-            return;
-        }
-        stopping = true;
-        drainDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(drainMillis);
-        ThreadPoolExecutor pool = executor.getThreadPoolExecutor();
-        pool.shutdown();
-        // 기한이 되면 그때 끊는다. @PreDestroy 는 HTTP 마무리(최대 30초)와 먼저 닫히는 빈의 반납 대기가 끝난 뒤에 와서, 거기서 끊으면
-        // 늦고 워커마다 엇갈려 stop_grace_period 를 넘길 수 있다.
-        Thread.ofVirtual().name("memory-worker-cutoff").start(() -> cutOffAtDeadline(pool));
+        drain.stopTaking();
     }
 
-    private void cutOffAtDeadline(ThreadPoolExecutor pool) {
-        try {
-            if (!pool.awaitTermination(drainDeadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
-                pool.shutdownNow();
-            }
-        } catch (InterruptedException interrupted) {
-            pool.shutdownNow();
-        }
-    }
-
-    /** 기다릴 시간이 지나도 남은 갱신은 인터럽트하고, 워커가 그 작업을 대기로 돌릴 짧은 시간을 준다. DB 풀보다 먼저 닫힌다. */
+    /** 끊긴 갱신이 대기로 돌아갈 때까지 기다린다. DB 풀보다 먼저 닫힌다. */
     @PreDestroy
     void shutdown() {
-        stopTaking();
-        ThreadPoolExecutor pool = executor.getThreadPoolExecutor();
-        try {
-            if (!pool.awaitTermination(drainDeadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
-                pool.shutdownNow();
-                pool.awaitTermination(5, TimeUnit.SECONDS);
-            }
-        } catch (InterruptedException interrupted) {
-            pool.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
+        drain.awaitReleased();
     }
 }
