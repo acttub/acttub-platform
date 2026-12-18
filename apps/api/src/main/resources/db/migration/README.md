@@ -7,3 +7,5 @@ API가 기동하는 도중에 Flyway가 이 디렉토리를 적용한다. 스키
   소문자 snake_case).
 - `V1__baseline.sql`은 고칠 수 없어 머리 주석의 `scripts/regen-baseline.sh 가 만든다`가 낡은 채 남았다. 그
   스크립트는 없다 — 그 주석 대신 CONTRACT §5-5를 믿는다.
+- `lock_timeout` 은 파일에 쓰지 않는다. `beforeEachMigrate.sql` 이 마이그레이션마다 건다(마이그레이션이 아니라
+  Flyway 콜백이다). 이유와 덮어쓰는 법은 CONTRACT §5-5.
