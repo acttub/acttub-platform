@@ -200,6 +200,20 @@ class ActorMemoryUpdateWorkerTest {
                 .containsExactly("fields", "coaching_profile");
     }
 
+    /** 맞춤 코칭을 쓰다 끊겨도 맞춤 코칭 없이 완료로 닫지 않는다 — 보고 없이 대기로 돌려 다음 서버가 다시 갱신한다(SOMA-1332). */
+    @Test
+    void anUpdateCutOffWhileWritingTheCoachingProfileIsReleasedWithoutAReport() {
+        updates.claimable = true;
+        updates.material = material();
+        updates.profileFailure = new IllegalStateException("model call was interrupted", new InterruptedException());
+
+        worker().runOnce(NOW);
+
+        assertThat(updates.completed).isEmpty();
+        assertThat(updates.released).containsExactly("shutdown");
+        assertThat(reporter.reports()).isEmpty();
+    }
+
     @Test
     void aFailingCoachingProfileStillSavesTheFields() {
         updates.claimable = true;
