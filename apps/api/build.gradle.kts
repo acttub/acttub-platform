@@ -75,8 +75,8 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
-    // 패키지 순환과 층 방향을 CI 에서 빨간불로 잡는다 (ADR-016). 모듈 사이 방향은 컴파일러가 막지만,
-    // 한 모듈 안의 층과 기능 사이는 이 검사가 막는다(ADR-042).
+    // 패키지 순환과 층 방향을 CI 에서 빨간불로 잡는다 (docs/ARCHITECTURE.md 「api 층 규칙」).
+    // 모듈 사이 방향은 컴파일러가 막지만, 한 모듈 안의 층과 기능 사이는 이 검사가 막는다(ADR-042).
     testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
 
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

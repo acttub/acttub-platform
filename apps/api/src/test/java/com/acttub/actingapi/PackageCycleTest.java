@@ -19,10 +19,10 @@ import com.tngtech.archunit.library.dependencies.SliceIdentifier;
 import org.junit.jupiter.api.Test;
 
 /**
- * 패키지 사이에 순환 의존이 없음을 강제한다 (ADR-016).
+ * 패키지 사이에 순환 의존이 없음을 강제한다 (docs/ARCHITECTURE.md 「api 층 규칙」).
  *
- * <p>단일 Gradle 모듈이라 컴파일러가 의존 방향을 막아주지 않는다. 멀티 모듈로 쪼개는 대신
- * 이 검사를 관문으로 두기로 했으므로, <b>이 테스트를 지우면 방향을 지키는 장치가 사라진다.</b>
+ * <p>모듈 사이 순환은 Gradle 이 막지만 한 모듈 안의 패키지 사이 순환은 컴파일러가 막아주지 않는다(ADR-042).
+ * <b>이 테스트를 지우면 모듈 안의 방향을 지키는 장치가 사라진다.</b>
  *
  * <p>층(L0→L4)까지 박지는 않는다. 패키지 구성이 확정된 상태가 아니라, 층을 명시하면 규칙
  * 자체가 유지보수 대상이 된다. 층 방향은 {@link PackageLayerTest}가 따로 본다.
@@ -30,8 +30,8 @@ import org.junit.jupiter.api.Test;
  * <p><b>⚠ 묶음이 생기면 슬라이스를 손으로 갈라줘야 한다.</b> 종전에는
  * {@code slices().matching("com.acttub.actingapi.(*)..")} 였는데, 이 매처는 <b>첫 하위 패키지
  * 하나로만</b> 가른다. {@code platform} 접두어가 붙는 순간 그 아래 일곱 조각이 슬라이스
- * <i>하나</i>로 뭉쳐, 조각들 사이의 순환이 검사에서 사라진다 — 그런데도 테스트는 초록이다
- * (ADR-017의 ⚠). 그래서 {@link #BY_UNIT}이 묶음 접두어를 한 겹 벗겨 <b>재편 전과 같은 단위</b>로
+ * <i>하나</i>로 뭉쳐, 조각들 사이의 순환이 검사에서 사라진다 — 그런데도 테스트는 초록이다.
+ * 그래서 {@link #BY_UNIT}이 묶음 접두어를 한 겹 벗겨 <b>재편 전과 같은 단위</b>로
  * 가른다. 묶음이 늘면 {@link #BUNDLES}에 이름을 더하는 것이 전부이고, <b>그것을 빠뜨리는 것이
  * 이 파일의 진짜 실패 모드다</b> — 순환은 그것을 못 잡으므로 {@link #everyBundleIsInTheList}가
  * 따로 잡는다.

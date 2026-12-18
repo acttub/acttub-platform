@@ -39,7 +39,7 @@ docs/                     PRD·ARCHITECTURE·ADR·BRANCHING-STRATEGY, specs/(기
 ### api 층 규칙
 
 기능(도메인 모듈 아래 `<모듈>/<이름>`)마다 넣을 것이 실재하는 층만 둔다. 어느 기능이 어느 층을 갖는지와 아래 규칙은
-ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유와 경위는 [ADR-016~020](ADR.md)과 [ADR-041](ADR.md)에 있다.
+ArchUnit 테스트 `PackageLayerTest`가 강제한다. 이렇게 정한 이유와 경위는 [ADR-017~020](ADR.md)과 [ADR-041·ADR-042](ADR.md)에 있다.
 
 | 층 | 두는 것 | 모르는 것 |
 |---|---|---|
