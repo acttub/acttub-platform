@@ -2,7 +2,7 @@
 
 dev와 운영의 웹·API·PostgreSQL은 홈서버의 별도 Docker Compose 프로젝트로 배포한다.
 현재 배포 경로는 GHCR → Tailscale SSH → 홈서버다. 파일(영상·사진·녹음 등)과 DB 백업은 Cloudflare R2에 있고
-S3 API로 읽고 쓴다. AWS 자원은 2026-11-25에 모두 지웠다([ADR-026](../ADR.md) 개정). 코드 복구는
+S3 API로 읽고 쓴다. AWS 자원은 2026-11-25에 모두 지웠다([ADR-026](../ADR.md)). 코드 복구는
 §4, DB와 호스트 복구는 §7을 따른다. 이전 절차와 AWS 구성은 [보관 기록](https://github.com/acttub/acttub-platform/blob/c2b76b09/docs/archive/soma489/README.md)에 있다.
 
 ## 1. 구조와 범위
