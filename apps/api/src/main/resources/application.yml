@@ -1,7 +1,7 @@
 spring:
   application:
     name: acting-api
-  # apps/api/CONTRACT.md §5 — Web MVC + virtual threads. WebFlux 는 쓰지 않는다.
+  # Web MVC + virtual threads. WebFlux 는 쓰지 않는다.
   threads:
     virtual:
       enabled: true
@@ -50,7 +50,7 @@ spring:
     mapper:
       # 위 설정은 생성자 매개변수 이름 읽기를 끄지만, 옛 Jackson 2 매퍼는 parameter-names 모듈로 읽었다.
       detect-parameter-names: true
-    # apps/api/CONTRACT.md §6 #3 — null 필드를 키째 실어보낸다. NON_NULL 을 전역으로 켜지 않는다.
+    # apps/api/CONTRACT.md §6-1 — null 필드를 키째 실어보낸다. NON_NULL 을 전역으로 켜지 않는다.
     default-property-inclusion: always
     deserialization:
       # 전역 거부로 두고, unknown key 를 허용하는 5개 DTO 만

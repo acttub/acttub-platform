@@ -19,7 +19,7 @@
 | `DELETE /v2/me` | 헤더 `Authorization`. 게이트 밖이고 탈퇴한 계정과 게스트의 토큰도 받는다 | `WithdrawnResponse` 200. 처음이든 다시든 같고 시각은 최초 탈퇴 시각 | 401, 옮겨진 게스트 `guest_transferred` 403, 주체 한도 429 |
 | `AccountCleanup#attempt` (탈퇴 커밋 직후) | 방금 올린 정리 장부 행 | 객체 삭제·제공자 해제를 한 번 시도 | 실패는 보고하고 장부에 남긴다. 탈퇴 응답은 200 그대로 |
 | `AccountCleanupScheduler.run` (5분마다, `ACCOUNT_CLEANUP_INTERVAL_MS`) → `AccountCleanup#runDue`. 매일 도는 `AccountHousekeeping#runDaily`도 부른다 | 때가 된 account_cleanup_operations 행 | 성공하면 행 삭제, 실패하면 다음 시도를 늦춘다 | 7일 뒤의 처리는 「상태」의 정리 장부 표 |
-| `AccountHousekeeping#runDaily` 탈퇴 3년 파기 (매일, 시각과 실패 처리는 [CONTRACT §6-12](../../../apps/api/CONTRACT.md#6-12-매일-도는-일)) | `deactivated_at`이 달력으로 3년 지났고 `retention_purged_at`이 빈 계정 | 신원 해시 행 삭제, 보관하던 영상·리딩 녹음의 삭제를 장부에 올림, `retention_purged_at` 기록 | 마치지 못한 계정은 다음 날 다시 고른다 |
+| `AccountHousekeeping#runDaily` 탈퇴 3년 파기 (매일) | `deactivated_at`이 달력으로 3년 지났고 `retention_purged_at`이 빈 계정 | 신원 해시 행 삭제, 보관하던 영상·리딩 녹음의 삭제를 장부에 올림, `retention_purged_at` 기록 | 마치지 못한 계정은 다음 날 다시 고른다 |
 
 ## 상태
 - 탈퇴 → users가 deactivated(`deactivated_at`), 3년 파기 → `retention_purged_at` (정본: [account.login](login.md#상태))
@@ -34,7 +34,7 @@ apple_revoke·kakao_unlink·naver_revoke·reading_recording_delete·revenuecat_d
 | 상태 | 들어오는 전이(조건) | 일으키는 기능 |
 |---|---|---|
 | 대기(`next_attempt_at`) | 탈퇴 트랜잭션이 해제 값·객체 키를 옮김. 사진(프로필·포트폴리오)의 교체·삭제, 영상 삭제·파일만 파기·만료된 미확정 업로드, 리딩의 대본·회차·녹음 삭제도 객체 삭제를 올린다 | account.withdraw, account.profile, account.portfolio, practice.record, practice.library, reading.script, reading.session, reading.recording |
-| 재시도(`attempt_count`, `last_error`) | 시도 실패. 다음 시도를 늦춘다(간격은 [CONTRACT §6-8](../../../apps/api/CONTRACT.md#6-8-탈퇴)) | account.withdraw |
+| 재시도(`attempt_count`, `last_error`) | 시도 실패. 다음 시도를 늦춘다(간격은 `AccountCleanup`) | account.withdraw |
 | 기한 넘김(객체 삭제만, `expires_at` 지남) | 7일 동안 성공하지 못함. 성공할 때까지 계속 시도하고 7일마다 운영자에게 알린다(복구 대상) | account.withdraw |
 | 행 없음 | 성공. 제공자 해제와 RevenueCat 고객 삭제는 7일이 지나면 값과 함께 지운다(애플 폐기는 App Store 필수, RevenueCat 삭제는 처리방침의 약속이라 운영자에게 알린다) | account.withdraw |
 
@@ -57,7 +57,7 @@ apple_revoke·kakao_unlink·naver_revoke·reading_recording_delete·revenuecat_d
   어드민 키로 서버가 연결을 끊는다(카카오 정책 필수). 네이버는 로그인 때 저장해 둔 토큰으로 서버가
   연결을 해제한다. 구글은 서버가 ID 토큰만 받으므로 앱이 탈퇴 요청 직전에 SDK의 연결 해제를 부른다.
   앱의 해제가 실패해도 탈퇴는 진행한다.
-- 신원 해시: 탈퇴할 때 신원마다 서버 비밀키로 만든 해시(계산식은 [CONTRACT §6-8](../../../apps/api/CONTRACT.md#6-8-탈퇴))를
+- 신원 해시: 탈퇴할 때 신원마다 서버 비밀키로 만든 해시(계산식은 [RETENTION-REVOCATION 2단계](../../deploy/RETENTION-REVOCATION.md#2-옛-계정을-해시로-찾는다--본인-확인))를
   user_identities.uid_hash에 채우고 provider_uid는 비운다. 행은 탈퇴 3년 뒤 지운다. 3년은 한국 시간
   달력의 3년이다. 해시만으로는 사람을 알아보지 못하고 같은 제공자 계정이 다시 오는지만 안다. 처리방침에 적는다.
 - 같은 제공자 계정으로 다시 로그인하면 새 계정이다. 서버는 해시로 옛 계정을 찾지 않고, 옛
