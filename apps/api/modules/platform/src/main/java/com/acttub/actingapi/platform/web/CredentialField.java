@@ -7,7 +7,7 @@ import java.lang.annotation.Target;
 
 /**
  * 자격 값이 실리는 요청 칸 — 제공자의 ID 토큰·authorization code, 가입 토큰, 리프레시 토큰, 이관 코드, 푸시
- * 토큰. <b>422 의 {@code input} 으로 되돌려 보내지 않는다</b> (apps/api/CONTRACT.md §6-6).
+ * 토큰. <b>422 의 {@code input} 으로 되돌려 보내지 않는다</b>.
  *
  * <p>본문의 모양이 틀린 422 는 받은 값을 {@code input} 에 싣고, 빠진 칸의 {@code input} 은 본문 전체다. 그대로
  * 두면 다른 칸 하나가 빠졌을 뿐인 요청이 토큰을 응답으로 — 그리고 그 응답을 찍는 클라이언트의 로그와 오류

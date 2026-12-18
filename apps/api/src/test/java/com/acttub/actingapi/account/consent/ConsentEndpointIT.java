@@ -531,7 +531,7 @@ class ConsentEndpointIT {
     /**
      * consents.py:ConsentRequest 는 extra 를 지정하지 않아 unknown key 를 <b>받는다</b>.
      * openapi.json 의 ConsentRequest 에도 additionalProperties 가 없다 —
-     * apps/api/CONTRACT.md §6-3 이 허용 목록에 POST /v2/consents 를 넣은 근거다.
+     * ConsentDtos 가 모르는 키를 여는(apps/api/CONTRACT.md §6-3) 근거다.
      */
     @Test
     void consentRequestAcceptsUnknownKeys() throws Exception {
