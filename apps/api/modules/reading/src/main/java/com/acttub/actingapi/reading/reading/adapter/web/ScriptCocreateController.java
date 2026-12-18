@@ -2,6 +2,8 @@ package com.acttub.actingapi.reading.reading.adapter.web;
 
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptCocreateDtos.CreateRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptCocreateDtos.RestoreRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptCocreateDtos.RevisionRequest;
@@ -32,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/sample-scripts")
+@Access(AccessLevel.PROTECTED)
 class ScriptCocreateController {
     private final ScriptCocreateService cocreations;
     private final AccessGate auth;

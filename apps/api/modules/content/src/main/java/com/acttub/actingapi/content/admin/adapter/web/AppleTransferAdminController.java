@@ -7,6 +7,8 @@ import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.AppleTransferService;
 import com.acttub.actingapi.content.admin.app.AdminService;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -37,6 +39,7 @@ import tools.jackson.databind.annotation.JsonNaming;
 @RestController
 @RequestMapping("/v2/admin/apple-transfer")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
+@Access(AccessLevel.OUTSIDE_GATE)
 class AppleTransferAdminController {
     private static final int DEFAULT_LIMIT = 50;
 

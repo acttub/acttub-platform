@@ -12,6 +12,8 @@ import com.acttub.actingapi.billing.billing.app.PgReviewService;
 import com.acttub.actingapi.billing.billing.app.PgReviewSessions;
 import com.acttub.actingapi.billing.billing.app.PgReviewSessions.Checkout;
 import com.acttub.actingapi.billing.billing.app.PgReviewSessions.Session;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -43,6 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/v2/pg-review")
 @ConditionalOnProperty(name = "ACTTUB_PG_REVIEW_ENABLED", havingValue = "true")
+@Access(AccessLevel.OUTSIDE_GATE)
 class PgReviewController {
     static final String COOKIE = "acttub_pg_review";
     static final String RESULT_PATH = "/pg-review/result";

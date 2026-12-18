@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.app.PronunciationReportRepository.ReportState;
 import com.acttub.actingapi.reading.reading.app.PronunciationReportService;
 import com.acttub.actingapi.platform.security.AccessGate;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Hidden
 @RestController
 @RequestMapping("/v2/reading")
+@Access(AccessLevel.PROTECTED)
 class PronunciationController {
     private final PronunciationReportService reports;
     private final AccessGate auth;
