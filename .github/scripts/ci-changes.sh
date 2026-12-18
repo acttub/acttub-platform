@@ -62,9 +62,11 @@ while IFS= read -r f; do
     apps/api/*|apps/web/*|apps/ops/*|deploy/*) ;;
     *) mobile=true ;;
   esac
-  # smoke 는 apps/api 로 api 이미지를, 루트 컨텍스트(apps/web/Dockerfile·.dockerignore)로 web 이미지를 굽고
-  # deploy/guard-test.sh·deploy/home/* 를 돌린다. apps/mobile·apps/ops·deploy/monitoring 은 읽지 않는다.
+  # smoke 는 apps/api 로 api 이미지를, 루트 컨텍스트(.dockerignore)로 web·ops 이미지를 굽고 deploy/guard-test.sh·deploy/home/* 를
+  # 돌린다. apps/ops 는 이미지 빌드를 바꾸는 파일만 켠다 — 화면 코드의 빌드·연기 시험은 ops 잡이 한다. apps/mobile·
+  # deploy/monitoring 은 읽지 않는다.
   case "$f" in
+    apps/ops/Dockerfile|apps/ops/package.json|apps/ops/astro.config.mjs) smoke=true ;;
     apps/mobile/*|apps/ops/*|deploy/monitoring/*) ;;
     *) smoke=true ;;
   esac

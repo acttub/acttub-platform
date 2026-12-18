@@ -1,6 +1,6 @@
 import snapshotJson from '../data/ops-snapshot.json'
 import { readBranchSnapshotCached } from './snapshot-source'
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 import { teamActorsJson } from './private-data'
 
 export type Section = {
@@ -128,7 +128,7 @@ async function fetchLiveCore(token: string, deps: LiveCoreDependencies): Promise
   const timer = setTimeout(() => controller.abort(), 10_000)
   try {
     const actors = teamActors()
-    const url = `https://acttub.com/v2/admin/ops-core${actors.length ? `?exclude_actors=${actors.join(',')}` : ''}`
+    const url = acttubApiUrl(`/v2/admin/ops-core${actors.length ? `?exclude_actors=${actors.join(',')}` : ''}`)
     const res = await doFetch(url, {
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
@@ -371,8 +371,9 @@ async function probeDomain(label: string, target: string): Promise<Probe> {
   }
 }
 
+// 두 검사는 사용자가 닿는 공개 주소(터널·DNS 포함)가 살아 있는지 본다. 내부망(ACTTUB_API_BASE)으로 부르면 터널이 끊겨도 초록이다.
 async function probeHealth(): Promise<HealthProbe> {
-  const result = await fetchWithTimeout('https://acttub.com/health')
+  const result = await fetchWithTimeout(SOURCE.health)
   let model: string | null = null
   if (result.response) {
     try {
@@ -391,7 +392,7 @@ async function probeHealth(): Promise<HealthProbe> {
 }
 
 async function probeConsents(): Promise<ConsentProbe> {
-  const result = await fetchWithTimeout('https://acttub.com/v2/consents/documents')
+  const result = await fetchWithTimeout(SOURCE.consents)
   if (!result.response) {
     return { status: null, error: result.error, documents: [] }
   }

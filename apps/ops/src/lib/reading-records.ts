@@ -1,4 +1,4 @@
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 import { challengeVideoTeamActors, normalizeChallengeActor, validPlaybackUrl } from './challenge-videos'
 
 export type ReadingStatus = 'in_progress' | 'completed' | 'stopped'
@@ -12,7 +12,6 @@ export type ReadingRecording = { id: string; line_id: string; attempt_no: number
 export type ReadingList = { sessions: ReadingSession[]; count: number }
 export type ReadingDetail = { session: ReadingSession; lines: ReadingLine[]; recordings: ReadingRecording[] }
 export type ReadingPlayback = { playback_url: string; expires_in: 600 }
-const ROOT = 'https://acttub.com/v2/admin'
 const statuses = ['in_progress', 'completed', 'stopped']
 /** 목록 필터로 고를 수 있는 상태. 서버(V31)가 중단(stopped)을 없애 그 필터는 422 라 고르지 않는다. 옛 회차의 stopped 는 읽기만 한다. */
 export const READING_FILTER_STATUSES = ['in_progress', 'completed'] as const
@@ -74,7 +73,7 @@ function parsePlayback(v: unknown): ReadingPlayback | null {
 }
 async function requestJson(endpoint: string, params: Record<string, string>, request: typeof fetch, token: string, timeoutMs: number) {
   if (!token) throw new ReadingRequestError('리딩 조회용 서버 인증 설정이 없습니다.')
-  const url = new URL(ROOT + endpoint)
+  const url = new URL(acttubApiUrl(`/v2/admin${endpoint}`))
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
   let excluded: string[]
   try { excluded = challengeVideoTeamActors() } catch { throw new ReadingRequestError('팀 제외 목록을 확인하지 못했습니다.') }

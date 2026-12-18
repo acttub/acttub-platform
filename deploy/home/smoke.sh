@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# 홈서버 compose 스택의 스모크 테스트 — 이미지 둘 + 배포 스크립트(deploy.sh) + web·api·db.
+# 홈서버 compose 스택의 스모크 테스트 — 이미지 셋 + 배포 스크립트(deploy.sh) + web·api·db·ops.
 #
 #   deploy/home/smoke.sh                # 어느 디렉토리에서 실행해도 된다
 #   SMOKE_KEEP=1 deploy/home/smoke.sh   # 실패 원인을 보려고 스택·이미지·디렉토리를 남긴다
 #   SMOKE_RESTORE=false deploy/home/smoke.sh  # 10 단계(restore-db.sh 왕복)를 건너뛴다 — CI 가 복원과 무관한 PR 에서 쓴다
 #   SMOKE_BUILD_ONLY=1 SMOKE_EXPORT_API_IMAGE=… SMOKE_EXPORT_WEB_IMAGE=… deploy/home/smoke.sh
-#                                       # 1·2 단계(이미지 빌드·검사)만 하고 이미지를 남긴다 — CI 모니터링 잡이 쓴다
+#                                       # 1·2 단계(api·web 이미지 빌드·검사)만 하고 이미지를 남긴다 — CI 모니터링 잡이 쓴다. ops 는 굽지 않는다
 #   SMOKE_BUILD_CACHE=read|write deploy/home/smoke.sh  # API 이미지 레이어를 GitHub Actions 캐시에서 읽는다(write 는 쓰기도) — CI 전용(러너 토큰 필요)
 #
 # 로컬과 CI(ci.yml 의 smoke 잡)가 같은 명령으로 돈다. 임시 디렉토리가 서버의 프로젝트 디렉토리
@@ -29,8 +29,13 @@
 #      proxy 경유(터널이 보는 길) /health 도 같다 — 그 길은 proxy:3000 → web(rewrites) → proxy:8080 → api 다. 터널이 보는
 #      /v2/* 는 proxy:3000 → api 로 바로 가고, 1024바이트가 넘는 JSON 을 gzip 으로 준다.
 #      web 안의 api, edge 망의 web 이 proxy 하나로만 풀린다(망 별칭)
+#   2-1. 루트 컨텍스트로 ops 이미지가 운영 호스트 build-arg 로 빌드되고(비면 거부한다) dist·운영 의존성만 담으며 non-root 로 돈다
+#   6-1. ops(ops 프로필)가 healthy 이고 edge 망의 ops 는 하나로, ops 안의 api 는 proxy 하나로만 풀린다. 터널 자리에서 운영
+#      Host·X-Forwarded-Proto: https 로 로그인하면 302 와 Secure 세션 쿠키, ad 주소의 / 는 광고 관리로 넘긴다. 로그인 뒤 관리자 API 만
+#      읽는 화면(/ops/blog)이 front 망의 api(proxy:8080)를 거쳐 api 에서 200 을 받는다 — acttub.com 은 컨테이너 안에서 막아 둔다
 #   7. Flyway 로그에 V1 부터 db/migration 의 최대 번호까지 적용됐다
 #   8. 필수 env 하나가 빠지면 compose 가 컨테이너를 만들기 전에 이름을 찍고 거부한다
+#   8-1. ops 필수 값이 빠지면 deploy.sh 가 9단계에서 빨강이고 ops healthcheck 가 찍은 .env 이름을 보여 준다. 되돌리면 초록
 #   9. 같은 이미지로 deploy.sh 를 다시 돌리면 초록이고 컨테이너가 하나도 바뀌지 않는다(멱등 — 두 번 해도 결과가 같다).
 #      web 이미지만 바꾸면 web 만 새 컨테이너이고 api 는 그대로다
 #  10. restore-db.sh 왕복 — 지금 DB 를 pg_dump -Fc 로 뜬 뒤 바꾸고 복원하면 덤프 시점으로 돌아온다(행 수·manifest 일치,
@@ -42,7 +47,7 @@
 #      배포는 web 을 새로 띄우지 않는다
 #      (나머지 빨강은 deploy-test.sh 가 가짜 docker 로 반증한다)
 #  13. 격리된 모형 앱과 실제 nginx로 commit 불일치 되돌리기·롤백 중 30초 요청·같은 태그 재빌드·재실행 무변경을 검증한다
-#   cloudflared(edge)·backup(backup) 프로필은 테스트용 .env 에 COMPOSE_PROFILES 가 없어 빠진다.
+#   테스트용 .env 의 COMPOSE_PROFILES 는 ops 하나라 cloudflared(edge)·backup·pron 은 빠진다.
 #
 # 저장소 루트는 스크립트 위치로 찾고, 임시 파일은 mktemp 로 만들며, 프로젝트명·이미지 태그에 pid 를
 # 붙여 옆 실행과 섞이지 않는다. 실패하면 컨테이너 로그를 찍고 exit≠0, 정리는 trap 이 보장한다.
@@ -56,6 +61,8 @@ MIGRATIONS="$API_DIR/src/main/resources/db/migration"
 PROJECT="soma489-smoke-$$"
 IMAGE="acttub-api:$PROJECT"
 WEB_IMAGE="acttub-web:$PROJECT"
+OPS_IMAGE="acttub-ops:$PROJECT"
+OPS_PASSWORD=smoke-ops-password
 # 서버의 /svc/acttub/<env> 노릇. compose.yml 사본·테스트용 .env 가 들어가고 release.env 는 deploy.sh 가 쓴다.
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT.XXXXXX")"
 
@@ -85,7 +92,7 @@ fi
 cleanup() {
   local status=$?
   if [ "${SMOKE_KEEP:-}" = "1" ]; then
-    printf '\n(SMOKE_KEEP=1) 남겨 둔 것: 프로젝트 %s, 이미지 %s·%s, 디렉토리 %s\n' "$PROJECT" "$IMAGE" "$WEB_IMAGE" "$WORK"
+    printf '\n(SMOKE_KEEP=1) 남겨 둔 것: 프로젝트 %s, 이미지 %s·%s·%s, 디렉토리 %s\n' "$PROJECT" "$IMAGE" "$WEB_IMAGE" "$OPS_IMAGE" "$WORK"
     return $status
   fi
   # 실패했으면 내리기 전에 무엇이 떠 있었고 api·web 이 무슨 말을 남겼는지 찍는다 — CI 에서는 이것이 유일한 단서다.
@@ -97,11 +104,12 @@ cleanup() {
     docker compose -p "$PROJECT" logs --no-color --tail 60 api 2>/dev/null || true
     docker compose -p "$PROJECT" logs --no-color --tail 30 web 2>/dev/null || true
     docker compose -p "$PROJECT" logs --no-color --tail 30 proxy 2>/dev/null || true
+    docker compose -p "$PROJECT" logs --no-color --tail 30 ops 2>/dev/null || true
   fi
   step "정리 (down -v, 이미지 삭제)"
   docker rm -f "$PROJECT-load" >/dev/null 2>&1 || true
   docker compose -p "$PROJECT" down -v --remove-orphans >/dev/null 2>&1 || true
-  docker image rm -f "$IMAGE" "$WEB_IMAGE" "$IMAGE-next" "$WEB_IMAGE-next" "$IMAGE-third" "$WEB_IMAGE-alt" >/dev/null 2>&1 || true
+  docker image rm -f "$IMAGE" "$WEB_IMAGE" "$OPS_IMAGE" "$IMAGE-next" "$WEB_IMAGE-next" "$IMAGE-third" "$WEB_IMAGE-alt" >/dev/null 2>&1 || true
   rm -rf "$WORK"
   return $status
 }
@@ -209,11 +217,32 @@ if [ "${SMOKE_BUILD_ONLY:-}" = 1 ]; then
   exit 0
 fi
 
+# ── 2-1. ops 이미지 (컨텍스트 = 저장소 루트) ───────────────────────────────────
+# 이미지만 굽는 모니터링 잡(SMOKE_BUILD_ONLY)은 api·web 만 쓰므로 그 뒤에 굽는다. 호스트는 운영 값이다 — 6-1 이 운영 Host 로
+# 로그인과 광고 주소 이동을 본다. 그 값이 아니면 Astro 가 요청을 http://localhost 로 보고 둘 다 실패한다(allowedDomains).
+step "ops 이미지 빌드 → $OPS_IMAGE (컨텍스트 $ROOT, build-arg 는 운영 호스트)"
+build_image "$OPS_IMAGE" -f "$ROOT/apps/ops/Dockerfile" \
+  --build-arg OPS_HOST=ops.acttub.com \
+  --build-arg OPS_ADS_HOSTS=ad.acttub.com,ads.acttub.com \
+  "$ROOT"
+if docker build -f "$ROOT/apps/ops/Dockerfile" --target build --build-arg OPS_HOST=ops.acttub.com "$ROOT" > "$WORK/build-ops-empty.log" 2>&1; then
+  fail "OPS_ADS_HOSTS 없이도 ops 이미지가 빌드됐다"
+fi
+grep -q 'OPS_HOST·OPS_ADS_HOSTS 가 비어 있다' "$WORK/build-ops-empty.log" || { tail -20 "$WORK/build-ops-empty.log" >&2; fail "빈 build-arg 가 아닌 다른 이유로 실패했다"; }
+
+step "ops 이미지 안: dist·운영 의존성만 있고 소스·테스트 도구·.env 가 없다, non-root"
+ops_sh() { docker run --rm --entrypoint sh "$OPS_IMAGE" -c "$1"; }
+ops_sh 'test -f /app/apps/ops/dist/server/entry.mjs' || fail "Astro 서버(dist/server/entry.mjs)가 없다"
+leaked="$(ops_sh 'find /app/apps/ops -path "*/node_modules" -prune -o \( -name "*.ts" -o -name "*.astro" -o -name "astro.config.*" \) -print; for p in /app/apps/ops/src /app/apps/ops/node_modules/vitest /app/apps/ops/node_modules/typescript; do [ -e "$p" ] && echo "$p"; done; find /app -name ".env*" -print; true')"
+[ -z "$leaked" ] || fail "ops 이미지에 소스·개발 의존성·.env 가 들어갔다: $leaked"
+echo "  dist/server/entry.mjs · 운영 의존성만"
+assert_non_root "$OPS_IMAGE"
+
 # ── 3. 프로젝트 디렉토리 흉내: compose.yml 사본 + 테스트용 .env ─────────────────
 # 가짜 값으로 충분해야 한다 — 기동에 실제 외부 호출이 필요하면 이 단계에서 드러난다.
 # 웹은 런타임 env 를 받지 않는다(설정은 이미지에 굳어 있다). 그래서 .env 에 웹 몫 키가 없다.
-# TUNNEL_TOKEN 은 compose 가 파일 전체를 치환할 때 요구하므로 넣되, COMPOSE_PROFILES 가 없어
-# cloudflared(edge)·backup 은 뜨지 않는다 — 그 값은 어디로도 가지 않는다.
+# TUNNEL_TOKEN 은 compose 가 파일 전체를 치환할 때 요구하므로 넣되, COMPOSE_PROFILES 가 ops 하나라
+# cloudflared(edge)·backup·pron 은 뜨지 않는다 — 그 값은 어디로도 가지 않는다. ops 값은 합성이다(GitHub 토큰은 쓰이지 않는다).
 # release.env 는 여기서 만들지 않는다 — deploy.sh 가 쓰는 것이 이 스모크의 판정 대상이다.
 cp "$HOME_DIR/compose.yml" "$WORK/compose.yml"
 mkdir "$WORK/proxy" && cp "$HOME_DIR/proxy/nginx.conf" "$WORK/proxy/nginx.conf"
@@ -232,6 +261,13 @@ AWS_REGION=ap-northeast-2
 AWS_ACCESS_KEY_ID=SMOKEACCESSKEY
 AWS_SECRET_ACCESS_KEY=smoke-secret-key
 TUNNEL_TOKEN=smoke-tunnel-token-unused
+COMPOSE_PROFILES=ops
+OPS_ADMIN_PASSWORD=$OPS_PASSWORD
+OPS_ADMIN_SECRET=smoke-ops-secret
+OPS_ADS_ADMIN_PASSWORD=smoke-ops-ads-password
+OPS_GITHUB_TOKEN=smoke-github-token-unused
+OPS_TEAM_ACTORS='{"actors":[{"actor":"aaaaaaaa","who":"합성 팀 계정"}]}'
+OPS_ADVISORS='{"advisors":[]}'
 ENV
 
 # deploy [deploy.sh env...] — 서버에서 부르는 그대로. 이미지는 로컬 태그라 pull 정책만 missing.
@@ -239,7 +275,7 @@ deploy() { deploy_images "$IMAGE" "$WEB_IMAGE" "$@"; }
 # deploy_images <api 이미지> <web 이미지> [deploy.sh env...] — 9 단계부터 이미지를 바꿔 바뀐 서비스만 새로 띄운다.
 deploy_images() {
   local api="$1" web="$2"; shift 2
-  (cd "$WORK" && env DEPLOY_PULL_POLICY=missing "$@" "$HOME_DIR/deploy.sh" "$api" "$web")
+  (cd "$WORK" && env DEPLOY_PULL_POLICY=missing "$@" "$HOME_DIR/deploy.sh" "$api" "$web" "" "" "$OPS_IMAGE")
 }
 # api_image_with_commit <태그> <커밋> — 같은 jar 에 다른 커밋을 구운 api 이미지. 다른 커밋의 배포를 흉내 낸다(11·12 단계).
 api_image_with_commit() {
@@ -255,11 +291,12 @@ deploy || fail "deploy.sh 가 첫 배포에서 실패했다"
 ! grep -q -e '^RENDER_GIT_COMMIT=' -e '^SENTRY_RELEASE=' "$WORK/release.env" || fail "release.env 에 커밋이 들어갔다"
 grep -q "^API_IMAGE=$IMAGE\$" "$WORK/release.env" || fail "release.env 의 API_IMAGE 가 $IMAGE 가 아니다"
 grep -q "^WEB_IMAGE=$WEB_IMAGE\$" "$WORK/release.env" || fail "release.env 의 WEB_IMAGE 가 $WEB_IMAGE 가 아니다"
+grep -q "^OPS_IMAGE=$OPS_IMAGE\$" "$WORK/release.env" || fail "release.env 의 OPS_IMAGE 가 $OPS_IMAGE 가 아니다"
 compose ps
 
-step "프로필 서비스(cloudflared·backup)가 뜨지 않았고 호스트 포트를 publish 하지 않는다"
+step "켠 프로필(ops)만 떴고(cloudflared·backup·pron 없음) 호스트 포트를 publish 하지 않는다"
 running="$(compose ps --services --status running | sort | tr '\n' ' ')"
-[ "$running" = "api db proxy web " ] || fail "도는 서비스가 api·db·proxy·web 이 아니다: $running"
+[ "$running" = "api db ops proxy web " ] || fail "도는 서비스가 api·db·ops·proxy·web 이 아니다: $running"
 # EXPOSE 만 된 포트는 "8080/tcp", 호스트에 묶인 포트는 "0.0.0.0:8080->8080/tcp" 로 나온다.
 published="$(compose ps --format '{{.Name}} {{.Ports}}' | grep -- '->' || true)"
 [ -z "$published" ] || fail "호스트에 publish 된 포트가 있다: $published"
@@ -407,6 +444,64 @@ expect_web /ort/ort-wasm-simd-threaded.wasm "onnxruntime wasm"
 expect_web "/fonts/pretendard/$font_ver/pretendard.css" "Pretendard"
 grep -q '@font-face' <<< "$web_body" || fail "pretendard.css 에 @font-face 가 없다"
 
+# ── 6-1. ops (ops 프로필) ───────────────────────────────────────────────────────
+# 터널 자리(edge 망)에서 부른다 — 운영의 cloudflared 가 부르는 http://ops:4321 이다. cloudflared 는 원래 Host 를 넘기고 Cloudflare 가
+# X-Forwarded-Proto: https 를 붙인다. 그 둘이 있어야 Astro 가 운영 호스트로 본다(allowedDomains). ops·웹 이미지에는 curl 이 없어
+# api 이미지의 curl 을 edge 망에 띄워 쓴다.
+step "ops: healthy, edge 망의 ops 는 하나로, ops 안의 api 는 proxy 하나로 풀린다"
+ops_health="$(compose ps --format '{{.Service}} {{.Health}}' ops)"
+[ "$ops_health" = "ops healthy" ] || fail "ops 가 healthy 가 아니다: $ops_health"
+ops_id="$(compose ps -q ops)"
+ops_edge_ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_edge\").IPAddress}}" "$ops_id")"
+resolved_ops="$(docker run --rm --network "${PROJECT}_edge" --entrypoint getent "$WEB_IMAGE" ahostsv4 ops | awk '{print $1}' | sort -u | tr '\n' ' ')"
+[ "$resolved_ops" = "$ops_edge_ip " ] || fail "edge 망에서 ops 가 ops 컨테이너($ops_edge_ip) 하나로 풀리지 않는다: $resolved_ops"
+resolved_from_ops="$(compose exec -T ops getent ahostsv4 api | awk '{print $1}' | sort -u | tr '\n' ' ')"
+[ "$resolved_from_ops" = "$(proxy_ip front) " ] || fail "ops 안에서 api 가 proxy($(proxy_ip front)) 하나로 풀리지 않는다: $resolved_from_ops"
+echo "  edge → ops = ${resolved_ops}· ops → api = ${resolved_from_ops}"
+# 스모크의 ops 가 실제 운영(acttub.com)에 닿지 않게 컨테이너 안에서 막는다. 앱이 관리자 API 를 운영 주소로 부르면 아래 대조가
+# 연결 실패로 드러난다.
+docker exec -u 0 "$ops_id" sh -c 'printf "0.0.0.0 acttub.com www.acttub.com\n" >> /etc/hosts'
+
+# ops_get <curl 인자...> → 전역 ops_code·ops_headers·ops_body. 리다이렉트는 따라가지 않는다.
+ops_get() {
+  local out
+  out="$(docker run --rm --network "${PROJECT}_edge" --entrypoint curl "$IMAGE" -sS --max-time 30 -i "$@")" \
+    || fail "터널 자리에서 ops 를 부르지 못했다: $*"
+  out="${out//$'\r'/}"
+  ops_headers="${out%%$'\n\n'*}"
+  ops_body="${out#*$'\n\n'}"
+  ops_code="$(sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' <<< "$ops_headers")"
+}
+ops_header() { grep -i -m1 "^$1:" <<< "$ops_headers" | cut -d' ' -f2- || true; }
+OPS_SITE=(-H 'Host: ops.acttub.com' -H 'X-Forwarded-Proto: https')
+
+step "ops: 운영 Host 로 로그인 POST → 302 와 Secure 세션 쿠키, ad 주소의 / → 광고 관리"
+ops_get "${OPS_SITE[@]}" -H 'Origin: https://ops.acttub.com' \
+  --data-urlencode action=login --data-urlencode "password=$OPS_PASSWORD" http://ops:4321/ops
+ops_cookie="$(ops_header set-cookie)"
+[ "$ops_code" = 302 ] && [[ "$ops_cookie" == acttub_ops=* && "$ops_cookie" == *Secure* ]] \
+  || fail "로그인 POST 가 302 와 Secure acttub_ops 쿠키가 아니다: $ops_code ${ops_cookie:-Set-Cookie 없음}"
+echo "  POST /ops → $ops_code ${ops_cookie%%=*}=…; $(grep -o 'Secure' <<< "$ops_cookie")"
+ops_get -H 'Host: ad.acttub.com' -H 'X-Forwarded-Proto: https' http://ops:4321/
+[[ "$ops_code" == 30[1278] ]] && [ "$(ops_header location)" = /ops/app-ads ] \
+  || fail "ad.acttub.com/ 이 /ops/app-ads 로 넘어가지 않는다: $ops_code $(ops_header location)"
+echo "  ad.acttub.com/ → $ops_code /ops/app-ads"
+
+# /ops/blog 의 데이터는 관리자 API(/v2/admin/blog/posts) 하나다. ACTTUB_API_BASE=http://api:8080 → front 망의 proxy:8080 → api 라면
+# proxy 의 8080 줄에 그 경로가 200 으로 남는다(토큰이 api 의 ADMIN_OPS_TOKEN 과 같아야 200).
+step "ops: 로그인 뒤 /ops/blog — 관리자 API 를 front 망의 proxy:8080 을 거쳐 api 에서 읽는다"
+ops_get "${OPS_SITE[@]}" -H "Cookie: ${ops_cookie%%;*}" http://ops:4321/ops/blog
+[ "$ops_code" = 200 ] || fail "로그인 뒤 /ops/blog 가 $ops_code 를 줬다"
+! grep -q 'name="password"' <<< "$ops_body" || fail "로그인 뒤 /ops/blog 가 로그인 폼이다"
+admin_line="$(compose logs --no-color --no-log-prefix proxy | grep -F '"port":"8080","method":"GET","path":"/v2/admin/blog/posts"' | tail -1 || true)"
+[ -n "$admin_line" ] \
+  || fail "proxy:8080 에 /v2/admin/blog/posts 줄이 없다 — ops 가 관리자 API 를 내부 길(ACTTUB_API_BASE)로 부르지 않는다(운영 주소는 막아 두었다)"
+grep -q '"status":200,' <<< "$admin_line" || fail "관리자 API 가 200 이 아니다(토큰을 본다): $admin_line"
+echo "  $admin_line"
+ops_errors="$(compose logs --no-color --no-log-prefix ops | grep -F '[ERROR]' || true)"
+[ -z "$ops_errors" ] || fail "ops 로그에 오류가 있다: $ops_errors"
+docker stats --no-stream --format '  ops 자원 — 메모리 {{.MemUsage}} · CPU {{.CPUPerc}}' "$ops_id"
+
 # ── 7. Flyway: V1 부터 최신까지 ────────────────────────────────────────────────
 step "Flyway 로그: V1 부터 db/migration 의 최대 버전까지 적용"
 latest="$(ls "$MIGRATIONS" | grep -oE '^V[0-9]+' | tr -d V | sort -n | tail -1)"
@@ -428,6 +523,22 @@ fi
 grep -q 'ADMIN_OPS_TOKEN' <<< "$out" || fail "거부 메시지에 ADMIN_OPS_TOKEN 이 없다: $out"
 printf '  %s\n' "${out%%$'\n'*}"
 
+# ── 8-1. ops 필수 값 누락 → 9단계 빨강, healthcheck 가 .env 이름을 찍는다 ─────────────
+# 값은 .env 를 고치지 않고 셸의 빈 값으로 덮는다 — compose 치환은 셸 값이
+# --env-file 보다 앞서고, .env 를 고치면 env_file 로 읽는 api 까지 새 판이 돼 이 단계가 ops 만 보지 못한다. 첫 검사(10초 뒤)가
+# 돌 만큼만 기다린다.
+step "ops 필수 값(OPS_GITHUB_TOKEN)이 빈 deploy.sh → exit≠0 이고 출력에 그 이름, 되돌리면 초록"
+api_before="$(compose ps -q api)"
+if out="$(deploy OPS_GITHUB_TOKEN= DEPLOY_WAIT_SECONDS=30 2>&1)"; then
+  printf '%s\n' "$out"; fail "OPS_GITHUB_TOKEN 없이 deploy.sh 가 초록으로 끝났다"
+fi
+grep -q '✗ 프로필 서비스(ops)가' <<< "$out" || { printf '%s\n' "$out"; fail "ops 가 아닌 다른 이유로 실패했다"; }
+grep -q 'ops 값이 없다: OPS_GITHUB_TOKEN$' <<< "$out" || { printf '%s\n' "$out"; fail "deploy.sh 출력에 빠진 .env 키(OPS_GITHUB_TOKEN)가 없다"; }
+printf '  %s\n' "$(grep -m1 'ops 값이 없다' <<< "$out")"
+[ "$(compose ps -q api)" = "$api_before" ] || fail "ops 값만 비었는데 api 가 새 판이 됐다"
+deploy || fail "ops 값을 되돌린 deploy.sh 가 실패했다"
+[ "$(compose ps --format '{{.Service}} {{.Health}}' ops)" = "ops healthy" ] || fail "값을 되돌렸는데 ops 가 healthy 가 아니다"
+
 # ── 9. 같은 이미지 재실행 → 초록·무변경 (멱등), web 만 바꾸면 web 만 ──────────────
 step "같은 이미지로 deploy.sh 재실행 → 초록이고 컨테이너 ID 가 그대로다"
 ids_before="$(compose ps -q | sort | tr '\n' ' ')"
@@ -437,13 +548,13 @@ ids_after="$(compose ps -q | sort | tr '\n' ' ')"
 echo "  컨테이너 $(printf '%s' "$ids_after" | wc -w | tr -d ' ')개 그대로"
 
 # 웹 이미지 이름이 api 의 설정에 들어가지 않는다(compose.yml 의 api env_file 에 release.env 가 없다).
-step "web 이미지만 바꾼 배포 → web 만 새 컨테이너이고 api·db·proxy 는 그대로다"
+step "web 이미지만 바꾼 배포 → web 만 새 컨테이너이고 api·db·proxy·ops 는 그대로다"
 docker tag "$WEB_IMAGE" "$WEB_IMAGE-alt"
-api_before="$(compose ps -q api)" web_before="$(compose ps -q web)" others_before="$(compose ps -q db proxy | sort)"
+api_before="$(compose ps -q api)" web_before="$(compose ps -q web)" others_before="$(compose ps -q db proxy ops | sort)"
 deploy_images "$IMAGE" "$WEB_IMAGE-alt" || fail "web 만 바꾼 배포가 실패했다"
 [ "$(compose ps -q api)" = "$api_before" ] || fail "web 만 바꿨는데 api 컨테이너가 바뀌었다"
 [ "$(compose ps -q web)" != "$web_before" ] || fail "web 이미지를 바꿨는데 web 컨테이너가 그대로다"
-[ "$(compose ps -q db proxy | sort)" = "$others_before" ] || fail "web 만 바꿨는데 db·proxy 가 바뀌었다"
+[ "$(compose ps -q db proxy ops | sort)" = "$others_before" ] || fail "web 만 바꿨는데 db·proxy·ops 가 바뀌었다"
 echo "  api $(compose ps -q api | cut -c1-12) 그대로 · web 새 컨테이너"
 
 # ── 10. restore-db.sh 왕복 — 덤프 → DB 변경 → 복원 → 덤프 시점으로 돌아오고 Flyway 는 "up to date" ─────────
@@ -550,7 +661,7 @@ Promise.all(Array.from({ length: 4 }, loop)).then(() => {
 JS
 )"
 step "deploy.sh (다른 커밋 ${NEXT_COMMIT:0:7} 의 api·다른 web 태그) — 터널 자리 부하 중 옆에 띄워 넘기기: 실패 0, 옛·새 판 모두 응답"
-api_before="$(compose ps -q api)" web_before="$(compose ps -q web)" proxy_before="$(compose ps -q proxy)"
+api_before="$(compose ps -q api)" web_before="$(compose ps -q web)" proxy_before="$(compose ps -q proxy)" ops_before="$(compose ps -q ops)"
 docker run -d --name "$PROJECT-load" --network "${PROJECT}_edge" --entrypoint node "$WEB_IMAGE" -e "$LOAD_JS" >/dev/null
 sleep 2
 deploy_images "$IMAGE_NEXT" "$WEB_IMAGE_NEXT" || fail "다른 커밋의 이미지로 재배포가 실패했다"
@@ -570,6 +681,7 @@ api_after="$(compose ps -q api)" web_after="$(compose ps -q web)"
   || fail "배포 뒤 api·web 컨테이너가 하나씩이 아니다: api=[$api_after] web=[$web_after]"
 [ "$api_after" != "$api_before" ] && [ "$web_after" != "$web_before" ] || fail "api·web 이 새 컨테이너로 바뀌지 않았다"
 [ "$(compose ps -q proxy)" = "$proxy_before" ] || fail "proxy 가 다시 만들어졌다 — reload 만 해야 한다"
+[ "$(compose ps -q ops)" = "$ops_before" ] || fail "ops 이미지가 그대로인데 ops 가 다시 만들어졌다"
 [ ! -e "$WORK/release.env.prev" ] || fail "성공한 배포가 release.env.prev 를 남겼다"
 
 # 새 api 는 이미 마이그레이션된 DB(10 단계를 돌렸으면 복원한 DB) 위에서 떴다 — 실제 재배포와 같다.
@@ -601,4 +713,4 @@ printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
 step "commit 불일치 되돌리기·롤백 중 긴 요청·같은 태그 재빌드 (격리 모형 앱 + 실제 nginx)"
 python3 "$HOME_DIR/rollout-test.py" "$WEB_IMAGE"
 
-printf '\n✔ 스모크 통과 — api·web 이미지·deploy.sh(첫 배포·멱등 재실행·부하 중 무중단 재배포·healthy 실패와 commit 불일치의 되돌리기·롤백 중 긴 요청)·restore-db.sh 왕복(SMOKE_RESTORE=%s)·compose(web+api+db+proxy, 망 별칭)·Flyway v1→v%s·proxy 경유 /health commit(api 이미지의 커밋) %s→%s\n' "${SMOKE_RESTORE:-true}" "$latest" "${COMMIT:0:7}" "${NEXT_COMMIT:0:7}"
+printf '\n✔ 스모크 통과 — api·web·ops 이미지·deploy.sh(첫 배포·멱등 재실행·부하 중 무중단 재배포·healthy 실패와 commit 불일치의 되돌리기·롤백 중 긴 요청·ops 값 누락)·restore-db.sh 왕복(SMOKE_RESTORE=%s)·compose(web+api+db+proxy+ops, 망 별칭, ops 의 로그인·광고 주소·내부 관리자 API)·Flyway v1→v%s·proxy 경유 /health commit(api 이미지의 커밋) %s→%s\n' "${SMOKE_RESTORE:-true}" "$latest" "${COMMIT:0:7}" "${NEXT_COMMIT:0:7}"

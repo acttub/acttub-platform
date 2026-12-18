@@ -10,7 +10,7 @@
  * 가져오고, 영상은 1시간짜리 서명 URL 로 스트리밍만 한다.
  */
 import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
-import { env } from '../../lib/env'
+import { acttubApiUrl, env } from '../../lib/env'
 import Admin from '../../layouts/Admin.astro'
 import { readSnapshot, teamActors as teamActorList } from '../../lib/ops-data'
 import { advisorsJson } from '../../lib/private-data'
@@ -162,7 +162,7 @@ async function fetchCoreSessions(token: string, ids: string[] = []): Promise<Ses
   try {
     const query = new URLSearchParams({ limit: String(ids.length > 0 ? MAX_LIMIT : limit) })
     if (ids.length > 0) query.set('ids', ids.join(','))
-    const res = await fetch(`https://acttub.com/v2/admin/sessions?${query}`, {
+    const res = await fetch(acttubApiUrl(`/v2/admin/sessions?${query}`), {
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
     })

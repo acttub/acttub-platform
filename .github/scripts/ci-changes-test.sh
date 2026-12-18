@@ -76,6 +76,9 @@ check "api smoke" pull_request dev apps/api/modules/account/src/main/java/A.java
 check "smoke web" pull_request dev apps/web/src/a.ts
 check "mobile" pull_request dev apps/mobile/lib/a.ts
 check "ops" pull_request dev apps/ops/src/lib/a.ts
+check "ops smoke" pull_request dev apps/ops/Dockerfile
+check "ops smoke" pull_request dev apps/ops/package.json
+check "ops smoke" pull_request dev apps/ops/astro.config.mjs
 check "api smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.kts
 check "mobile smoke web" pull_request dev apps/pron/app.py
 

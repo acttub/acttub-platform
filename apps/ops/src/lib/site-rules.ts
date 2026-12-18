@@ -1,4 +1,5 @@
 import { ADS_HOME } from './ads-host'
+import { OPS_HOSTS, type OpsHosts } from './ops-hosts'
 
 // @astrojs/node 는 public/ 정적 파일을 미들웨어보다 먼저 내보내므로 거기엔 이 헤더가 붙지 않는다.
 const SECURITY_HEADERS: [string, string][] = [
@@ -8,11 +9,11 @@ const SECURITY_HEADERS: [string, string][] = [
   ['X-Robots-Tag', 'noindex, nofollow'],
 ]
 
-function redirectLocation(url: URL): string | null {
-  // 광고 차단기가 `ads.` 주소를 막는다(ads-host.ts).
-  if (url.hostname === 'ads.acttub.com') return `https://ad.acttub.com${url.pathname}${url.search}`
+function redirectLocation(url: URL, { ads: [adsHost, ...adsAliases] }: OpsHosts): string | null {
+  // 광고 차단기가 `ads.` 주소를 막는다(ops-hosts.ts).
+  if (adsAliases.includes(url.hostname)) return `https://${adsHost}${url.pathname}${url.search}`
   if (url.pathname !== '/') return null
-  return `${url.hostname === 'ad.acttub.com' ? ADS_HOME : '/ops'}${url.search}`
+  return `${url.hostname === adsHost ? ADS_HOME : '/ops'}${url.search}`
 }
 
 function withSecurityHeaders(response: Response): Response {
@@ -29,8 +30,8 @@ function withSecurityHeaders(response: Response): Response {
   }
 }
 
-export async function applySiteRules(url: URL, render: () => Promise<Response>): Promise<Response> {
-  const location = redirectLocation(url)
+export async function applySiteRules(url: URL, render: () => Promise<Response>, hosts: OpsHosts = OPS_HOSTS): Promise<Response> {
+  const location = redirectLocation(url, hosts)
   if (location) return withSecurityHeaders(new Response(null, { status: 307, headers: { Location: location } }))
   return withSecurityHeaders(await render())
 }

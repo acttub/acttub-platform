@@ -580,7 +580,7 @@ export function deriveAlerts(snapshot: SnapshotLike, baseAlarms: string[] = [], 
   }
   const coreData = ok(snapshot, 'core')
   if (typeof coreData?.live_error === 'string') {
-    alerts.push({ level: 'warn', title: '운영 DB 바로 읽기 실패 · 백업 값을 보는 중', detail: `${coreData.live_error} · 숫자가 ${clock.source}다`, action: '운영 API /v2/admin/ops-core 와 Vercel ACTTUB_ADMIN_TOKEN 확인' })
+    alerts.push({ level: 'warn', title: '운영 DB 바로 읽기 실패 · 백업 값을 보는 중', detail: `${coreData.live_error} · 숫자가 ${clock.source}다`, action: '운영 API /v2/admin/ops-core 와 서버 .env 의 ADMIN_OPS_TOKEN 확인' })
   }
   if (!Number.isNaN(clock.asOfMs) && now - clock.asOfMs > 30 * 60 * 60 * 1000) {
     alerts.push({ level: 'warn', title: 'DB 백업이 오래됐다', detail: `${clock.source} · 하루 한 번 새로 떠야 한다`, action: '홈서버 백업 작업 확인' })
