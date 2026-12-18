@@ -13,6 +13,7 @@
 # 폴더)는 넷을 다 켠다. case 는 처음 맞는 줄에서 멈추므로 다른 앱의 파일을 읽는 예외를 건너뛸 목록보다 먼저 둔다.
 # dev 로 가는 PR 만 거른다. main 으로 가는 PR·매일 schedule·수동 실행은 전부 켠다.
 # pull_request 의 체크아웃은 base 위의 merge commit 이라 HEAD^1 이 base 다(checkout fetch-depth: 2 필요).
+# 로컬에서는 CHANGED_FILES 에 바뀐 경로를 줄마다 하나씩 주면 HEAD^1 대신 그 목록으로 판정한다(/verify).
 set -euo pipefail
 
 if [ "$EVENT" != pull_request ] || [ "$BASE_REF" = main ]; then
@@ -22,7 +23,11 @@ if [ "$EVENT" != pull_request ] || [ "$BASE_REF" = main ]; then
 fi
 
 # 옮긴 파일은 옛 경로·새 경로를 둘 다 센다(--no-renames). 한글 경로는 따옴표 없이 그대로 받는다(core.quotePath=false).
-files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+if [ -n "${CHANGED_FILES+set}" ]; then
+  files="$CHANGED_FILES"
+else
+  files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+fi
 printf '%s\n' "$files"
 api=false; monitoring=false; restore=false; web=false; mobile=false; smoke=false; ops=false
 while IFS= read -r f; do

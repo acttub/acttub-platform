@@ -32,8 +32,7 @@ disable-model-invocation: true
    stage하고 4번을 다시 수행한다.
    고치지 않을 지적은 PR 본문 Tradeoffs 에 까닭과 함께 적는다.
 6. staged diff와 검증 대상을 대조하고 1번 가드 및 처음 확인한 브랜치와의 일치를 다시 확인한 뒤 커밋한다.
-   커밋은 루트 규칙의 `<타입>(<스코프>): <한국어 평서형 요약>`을 따른다. 루트·공통 변경은 스코프를 생략하고,
-   마침표와 이슈 키를 넣지 않는다. API 계약 파괴 시 `!`와 `BREAKING CHANGE:` footer 규칙을 따른다.
+   커밋 메시지는 루트 `CLAUDE.md` 「커밋」을 따른다.
    커밋할 변경이 없으면 빈 커밋을 만들지 않고 기존 작업 커밋으로 진행한다.
 7. push 직전에 1번 가드, 최초 브랜치와 현재 브랜치의 일치, origin의 push URL을 다시 확인한다.
    검사 이후 HEAD·파일이 바뀌었다면 다시 검토·검증한다. upstream 설정에 맡기지 않고 같은 작업 브랜치만 push한다.
@@ -47,7 +46,7 @@ disable-model-invocation: true
 8. `gh pr list --state open --head "$branch" --json url,baseRefName,headRefName,title`로 기존 PR을 확인한다.
    같은 head의 PR이 있으면 base가 `dev`이고 제목의 이슈 키가 같은지 확인해 URL을 재사용한다.
    base·키가 다르거나 PR이 여러 개면 중단한다. 열린 PR이 없고 dev 대비 변경이 있을 때만 새 PR을 만든다.
-   제목은 `SOMA-숫자 <한국어 요약>`으로, 본문은 PR 템플릿의 Why·What changed·Scope·Tradeoffs·Blast Radius·Verification 칸을 채우고 쓸 내용이 없는 칸은 지운다.
+   제목은 `SOMA-숫자 <한국어 요약>`, 본문은 루트 `CLAUDE.md` 「커밋」의 PR 본문 규칙을 따른다.
    Verification 에는 CI 결과가 아니라 실제로 돌려 본 것과 확인하지 못한 것, 그 이유를 적는다.
    본문을 임시 파일에 실제 줄바꿈으로 저장하고 검증한 변수로 다음 명령을 실행한다.
 
