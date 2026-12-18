@@ -7,16 +7,19 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import com.acttub.actingapi.coaching.analysis.app.AnalysisWorker;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
@@ -144,6 +147,38 @@ class AnalysisWorkerSchedulerTest {
                     assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
                 });
         assertThat(interrupted.getCount()).isZero();
+    }
+
+    /**
+     * 기다림은 문맥이 닫히기 시작할 때부터 센다 — 앞서 닫히는 다른 빈(다른 워커·HTTP 마무리)이 기한을 다 쓰면 이 빈을 닫을 때
+     * 더 기다리지 않고 곧바로 끊는다. 빈을 닫을 때부터 세면 워커마다 기다림이 쌓여 stop_grace_period(40초)를 넘는다(SOMA-1332).
+     */
+    @Test
+    void theDrainCountsFromWhenTheContextStartsClosing() throws Exception {
+        AnalysisWorker worker = mock(AnalysisWorker.class);
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicLong interruptedAt = new AtomicLong();
+        when(worker.runOnce()).thenAnswer(call -> {
+            started.countDown();
+            try {
+                new CountDownLatch(1).await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                interruptedAt.set(System.nanoTime());
+            }
+            return true;
+        });
+        AtomicLong closingAt = new AtomicLong();
+        runner.withBean(AnalysisWorker.class, () -> worker)
+                .withPropertyValues("ANALYSIS_WORKER_DRAIN_SEC=1")
+                .run(context -> {
+                    context.getBean(AnalysisWorkerScheduler.class).poll();
+                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                    closingAt.set(System.nanoTime());
+                    context.publishEvent(new ContextClosedEvent(context.getSourceApplicationContext()));
+                    Thread.sleep(1_500);
+                });
+        assertThat(interruptedAt.get()).isPositive();
+        assertThat(Duration.ofNanos(interruptedAt.get() - closingAt.get())).isLessThan(Duration.ofMillis(2_000));
     }
 
     @SuppressWarnings("unchecked")

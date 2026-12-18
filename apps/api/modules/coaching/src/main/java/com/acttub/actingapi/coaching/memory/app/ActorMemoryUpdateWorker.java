@@ -1,6 +1,7 @@
 package com.acttub.actingapi.coaching.memory.app;
 
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -142,6 +143,8 @@ public class ActorMemoryUpdateWorker {
                 failureReporter.report(
                         failure, new FailureContext("ActorMemoryUpdateWorker.update", claimed.jobId()));
             }
+            // 인터럽트 표시가 남아 있으면 쉬는 연결이 없을 때 DB 풀이 연결을 내주지 않아 반납이 깨진다 — 반납 동안만 지운다.
+            boolean interrupted = Thread.interrupted();
             try {
                 // 분석과 같은 규칙이다 — 바깥 실패는 재큐이고 시도를 소진하면 sweep 이 닫는다(CONTRACT §5-7).
                 // 회차 자체는 건드리지 않는다: 기억은 있으면 좋은 것이지 없다고 연습이 망가질 것은 아니다.
@@ -151,6 +154,10 @@ public class ActorMemoryUpdateWorker {
                 failureReporter.report(
                         lostWhileFailing,
                         new FailureContext("ActorMemoryUpdateWorker.release", claimed.jobId()));
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
         return true;
@@ -162,7 +169,9 @@ public class ActorMemoryUpdateWorker {
             return true;
         }
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
+            // SocketTimeoutException 도 InterruptedIOException 이지만 끊긴 것이 아니라 시간 초과다 — 실패로 보고한다.
+            if (cause instanceof InterruptedException
+                    || (cause instanceof InterruptedIOException && !(cause instanceof SocketTimeoutException))) {
                 return true;
             }
         }

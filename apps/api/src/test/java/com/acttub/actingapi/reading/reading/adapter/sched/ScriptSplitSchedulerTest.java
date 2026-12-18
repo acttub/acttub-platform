@@ -13,10 +13,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import com.acttub.actingapi.reading.reading.app.ScriptSplitWorker;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.event.ContextClosedEvent;
 
 /** 대본 나누기 예약: 정리 실패도 일꾼을 막지 않고, 일꾼은 자리 수만큼만 동시에 돈다. 끌 때는 새 작업을 집지 않고 하던 일을 기한까지 기다린다(SOMA-930). */
 class ScriptSplitSchedulerTest {
@@ -116,5 +119,36 @@ class ScriptSplitSchedulerTest {
         assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
         scheduler.shutdown();
         assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    /**
+     * 기다림은 문맥이 닫히기 시작할 때부터 센다 — 앞서 닫히는 다른 빈(분석·기억 워커, HTTP 마무리)이 기한을 다 쓰면 이 빈을 닫을 때
+     * 더 기다리지 않고 곧바로 끊는다. 빈을 닫을 때부터 세면 워커마다 기다림이 쌓여 stop_grace_period(40초)를 넘는다(SOMA-1332).
+     */
+    @Test void theWaitCountsFromWhenTheContextStartsClosing() throws Exception {
+        var started = new CountDownLatch(1);
+        var interruptedAt = new AtomicLong();
+        when(worker.runOnce()).thenAnswer(call -> {
+            started.countDown();
+            try {
+                new CountDownLatch(1).await();
+            } catch (InterruptedException e) {
+                interruptedAt.set(System.nanoTime());
+            }
+            return true;
+        });
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(ScriptSplitScheduler.class,
+                    () -> new ScriptSplitScheduler(worker, failures, 1, Duration.ofSeconds(1)));
+            context.refresh();
+            context.getBean(ScriptSplitScheduler.class).poll();
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            long closingAt = System.nanoTime();
+            context.publishEvent(new ContextClosedEvent(context));
+            Thread.sleep(1_500);
+            context.close();
+            assertThat(interruptedAt.get()).isPositive();
+            assertThat(Duration.ofNanos(interruptedAt.get() - closingAt)).isLessThan(Duration.ofMillis(2_000));
+        }
     }
 }

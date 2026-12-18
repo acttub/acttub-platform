@@ -2,6 +2,7 @@ package com.acttub.actingapi.coaching.analysis.app;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -136,7 +137,15 @@ public class AnalysisWorker {
             } catch (Exception exception) {
                 if (cutOffByShutdown(exception)) {
                     // 서버가 꺼지며 스케줄러가 끊었다 — 실패가 아니니 보고하지 않고 대기로 돌려 다음 서버가 다시 분석하게 한다(SOMA-1332).
-                    release(operationId, leaseToken, "shutdown", now);
+                    // 인터럽트 표시가 남아 있으면 쉬는 연결이 없을 때 DB 풀이 연결을 내주지 않아 반납이 깨진다 — 반납 동안만 지운다.
+                    boolean interrupted = Thread.interrupted();
+                    try {
+                        release(operationId, leaseToken, "shutdown", now);
+                    } finally {
+                        if (interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
                     return true;
                 }
                 LOGGER.log(Level.WARNING, "analysis failed: " + operationId, exception);
@@ -202,7 +211,9 @@ public class AnalysisWorker {
             return true;
         }
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
+            // SocketTimeoutException 도 InterruptedIOException 이지만 끊긴 것이 아니라 시간 초과다 — 실패로 보고한다.
+            if (cause instanceof InterruptedException
+                    || (cause instanceof InterruptedIOException && !(cause instanceof SocketTimeoutException))) {
                 return true;
             }
         }

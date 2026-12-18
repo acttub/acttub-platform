@@ -15,6 +15,8 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +40,7 @@ class ScriptSplitScheduler {
     private final Duration drain;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private volatile boolean stopping;
+    private volatile long drainDeadline;
 
     @Autowired
     ScriptSplitScheduler(ScriptSplitWorker worker, FailureReporter failures,
@@ -92,12 +95,25 @@ class ScriptSplitScheduler {
         }
     }
 
+    /**
+     * 문맥이 닫히기 시작하면(빈을 닫기 전) 새 작업을 받지 않고 기다리기 시작한다. 분석·기억 워커와 같은 시간에 기다리게 하려는 것이다 —
+     * 빈을 닫을 때 시작하면 닫는 차례대로 하나씩 기다려 stop_grace_period 를 넘긴다(SOMA-1332).
+     */
+    @EventListener(ContextClosedEvent.class)
+    void stopTaking() {
+        if (stopping) {
+            return;
+        }
+        stopping = true;
+        drainDeadline = System.nanoTime() + drain.toNanos();
+        executor.shutdown();
+    }
+
     @PreDestroy
     void shutdown() {
-        stopping = true;
-        executor.shutdown();
+        stopTaking();
         try {
-            if (!executor.awaitTermination(drain.toMillis(), TimeUnit.MILLISECONDS)) {
+            if (!executor.awaitTermination(drainDeadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
                 executor.shutdownNow();
                 // 인터럽트된 일꾼이 작업을 반납할 짧은 시간.
                 executor.awaitTermination(5, TimeUnit.SECONDS);
