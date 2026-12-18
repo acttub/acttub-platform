@@ -208,8 +208,8 @@ function NoticeCard({ notice, today }: { notice: AdmissionNotice; today: string 
         <View style={styles.resultBox}>
           <Text style={styles.sectionTitle}>전년도 입시결과</Text>
           {results.map((result) => (
-            <Text key={`${result.year}-${result.note ?? ''}`} style={styles.resultLine}>
-              {result.year}학년도 · {result.competition_rate}
+            <Text key={`${result.year}-${result.segment ?? ''}`} style={styles.resultLine}>
+              {result.year}학년도{result.segment ? ` · ${result.segment}` : ''} · {result.competition_rate}
               {result.transcript_avg ? ` · 학생부 평균 ${result.transcript_avg}` : ''}
               {result.practical_avg ? ` · 실기 평균 ${result.practical_avg}` : ''}
               {result.fill_rate ? ` · 충원율 ${result.fill_rate}` : ''}
