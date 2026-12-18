@@ -36,7 +36,7 @@ const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfu
         {!langfuse.ok ? (
           <>
             <p class="disconnected-copy">미연결 — {langfuse.error}</p>
-            <p class="note">acttub API 가 LLM 호출을 홈서버의 Langfuse 로 보낸다(SOMA-517). 이 카드는 Vercel 이 Langfuse 공개 API 를 요청 시점에 직접 읽는다. <code>LANGFUSE_HOST</code>(바깥에서 닿는 주소)·<code>LANGFUSE_PUBLIC_KEY</code>·<code>LANGFUSE_SECRET_KEY</code> 를 Vercel 환경변수에 넣으면 뜨고, <code>LANGFUSE_PROJECT_ID</code> 를 더 넣으면 기록으로 가는 링크가 붙는다.</p>
+            <p class="note">acttub API 가 LLM 호출을 Langfuse Cloud 로 보낸다(SOMA-517). 이 카드는 ops 서버가 Langfuse 공개 API 를 요청 시점에 직접 읽는다. 서버 <code>.env</code> 에 <code>LANGFUSE_HOST</code>·<code>LANGFUSE_PUBLIC_KEY</code>·<code>LANGFUSE_SECRET_KEY</code>(api 와 같은 값)가 있으면 뜨고, <code>OPS_LANGFUSE_PROJECT_ID</code> 를 더 넣으면 기록으로 가는 링크가 붙는다.</p>
           </>
         ) : (
           <>

@@ -64,9 +64,9 @@ jobs:
           INPUT_ENV: ${{ inputs.environment }}
         run: deploy/guard.sh
 
-  # ── dev·prod — 홈서버 길: 이미지 넷 → GHCR → Tailscale SSH → compose ──────────────────────
+  # ── dev·prod — 홈서버 길: 이미지 다섯 → GHCR → Tailscale SSH → compose ──────────────────────
   #
-  # 이미지 이름은 커밋이 아니라 그 이미지에 들어가는 입력의 지문입니다(deploy/image-tag.sh — 파일과, 웹은 굽는 값). 같은 이름이
+  # 이미지 이름은 커밋이 아니라 그 이미지에 들어가는 입력의 지문입니다(deploy/image-tag.sh — 파일과, 웹·ops 는 굽는 값). 같은 이름이
   # GHCR 에 이미 있으면 굽지 않습니다 — 다시 구우면 jar 의 타임스탬프와 Next 의 빌드 ID 가 달라져 다이제스트가 바뀌고, 서버의
   # deploy.sh 가 같은 코드를 새 컨테이너로 다시 띄웁니다. 그래서 문서·테스트·모바일·CI 만 바뀐 머지는 굽지 않고 서버도 아무것도
   # 다시 띄우지 않으며, 입력이 같은 운영 릴리스는 dev 가 구운 api·backup 이미지를 그대로 씁니다. 이미지는 구워진 커밋을 안에
@@ -208,6 +208,59 @@ jobs:
             -t "$IMAGE" .
           docker push "$IMAGE"
 
+  # 운영 대시보드(apps/ops). 웹처럼 환경별로 굽습니다 — Astro 가 허용 호스트(security.allowedDomains)를 빌드 때 굳히므로 그 환경의
+  # ops·광고 관리 주소가 이미지에 들어갑니다(apps/ops/Dockerfile).
+  build_ops:
+    name: 이미지 · ops (GHCR)
+    needs: guard
+    environment: ${{ needs.guard.outputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # GHCR push. 로그인은 GITHUB_TOKEN 입니다.
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # 값의 모양은 docs/deploy/DEPLOY-HOME.md §3 이 정한다. 비면 Dockerfile 도 멈추지만 여기서 이유를 남긴다.
+      - name: 이미지 이름 — 들어가는 파일과 굽는 값의 지문
+        id: image
+        env:
+          PREFIX: ${{ needs.guard.outputs.image_prefix }}
+          ENVIRONMENT: ${{ needs.guard.outputs.environment }}
+          OPS_HOST: ${{ vars.OPS_HOST }}
+          OPS_ADS_HOSTS: ${{ vars.OPS_ADS_HOSTS }}
+        run: |
+          set -euo pipefail
+          # 값의 모양은 astro.config.mjs 가 읽는 apps/ops/src/lib/ops-hosts.ts 한 곳이 검사한다. 여기서는 빠진 변수 이름만 남긴다.
+          for key in OPS_HOST OPS_ADS_HOSTS; do
+            [ -n "${!key}" ] || { echo "::error::GitHub 환경 $ENVIRONMENT 에 변수 $key 가 없습니다(docs/deploy/DEPLOY-HOME.md §3)"; exit 1; }
+          done
+          build_args=(OPS_HOST="$OPS_HOST" OPS_ADS_HOSTS="$OPS_ADS_HOSTS")
+          printf '%s\n' "${build_args[@]}" > "$RUNNER_TEMP/ops-build-args"
+          tag="$(deploy/image-tag.sh ops "${build_args[@]}")"
+          echo "image=$PREFIX/ops:$ENVIRONMENT-$tag" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/ghcr-image-exists
+        id: exists
+        with:
+          image: ${{ steps.image.outputs.image }}
+          rebuild: ${{ inputs.rebuild_images }}
+
+      # 빌드는 Docker 안에서 돕니다(apps/ops/Dockerfile: pnpm install → astro build) — 러너에 node 가 필요 없습니다.
+      - name: docker build → push
+        if: ${{ steps.exists.outputs.exists != 'true' }}
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          set -euo pipefail
+          build_args=()
+          while IFS= read -r arg; do build_args+=(--build-arg "$arg"); done < "$RUNNER_TEMP/ops-build-args"
+          docker build -f apps/ops/Dockerfile "${build_args[@]}" -t "$IMAGE" .
+          docker push "$IMAGE"
+
   build_backup:
     name: 이미지 · backup (GHCR)
     needs: guard
@@ -276,7 +329,7 @@ jobs:
   # 재실행하면 이미지는 이미 있어 빌드를 건너뛰고 여기부터 다시 합니다.
   deploy_home:
     name: 홈서버 배포 (compose)
-    needs: [guard, build_api, build_web, build_backup, build_pron]
+    needs: [guard, build_api, build_web, build_ops, build_backup, build_pron]
     environment: ${{ needs.guard.outputs.environment }}
     runs-on: ubuntu-latest
     # 채점 서비스 이미지가 바뀐 배포는 서버가 수 GB 를 당긴다(2단계). 그 몫을 더해 둔다.
@@ -289,17 +342,18 @@ jobs:
       - uses: actions/checkout@v7
 
       # 서버는 로그인 없이 pull 합니다(deploy.sh). 이 잡은 GHCR 에 로그인하지 않으므로 여기서 같은 방식으로
-      # 먼저 봅니다 — private 이면 서버의 pull 전에 이유와 함께 멈춥니다. 새 패키지(backup·pron 포함)는
+      # 먼저 봅니다 — private 이면 서버의 pull 전에 이유와 함께 멈춥니다. 새 패키지(backup·pron·ops 포함)는
       # 조직 설정에 따라 private 으로 생길 수 있어 public 전환을 확인합니다. 이미지에는 공개값만 있습니다.
-      - name: 이미지 넷이 로그인 없이 당겨지는지 (GHCR 공개)
+      - name: 이미지 다섯이 로그인 없이 당겨지는지 (GHCR 공개)
         env:
           API_IMAGE: ${{ needs.guard.outputs.api_image }}
           WEB_IMAGE: ${{ needs.build_web.outputs.image }}
           BACKUP_IMAGE: ${{ needs.guard.outputs.backup_image }}
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
+          OPS_IMAGE: ${{ needs.build_ops.outputs.image }}
         run: |
           set -euo pipefail
-          for image in "$API_IMAGE" "$WEB_IMAGE" "$BACKUP_IMAGE" "$PRON_IMAGE"; do
+          for image in "$API_IMAGE" "$WEB_IMAGE" "$BACKUP_IMAGE" "$PRON_IMAGE" "$OPS_IMAGE"; do
             if ! deploy/ghcr-image-exists.sh "$image"; then
               echo "::error::$image 를 로그인 없이 당길 수 없습니다 — 패키지 가시성을 public 으로 바꿉니다: https://github.com/orgs/$GITHUB_REPOSITORY_OWNER/packages"
               exit 1
@@ -351,8 +405,9 @@ jobs:
           API_IMAGE: ${{ needs.guard.outputs.api_image }}
           WEB_IMAGE: ${{ needs.build_web.outputs.image }}
           BACKUP_IMAGE: ${{ needs.guard.outputs.backup_image }}
-          # .env 의 COMPOSE_PROFILES 에 pron 이 있는 환경만 쓴다(deploy.sh 9단계). 없으면 release.env 에만 적힌다.
+          # .env 의 COMPOSE_PROFILES 에 pron·ops 가 있는 환경만 쓴다(deploy.sh 9단계). 없으면 release.env 에만 적힌다.
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
+          OPS_IMAGE: ${{ needs.build_ops.outputs.image }}
           # 새 연습(입력과 무관)을 새 코치(Gemini 직접 영상 코칭)에 연결한다(docs/deploy/DEPLOY-HOME.md §3).
           THREE_LAYERS_ENABLED: 'true'
           # 환경마다 다른 값(만료 2027-06-30): dev 는 시험하느라 게스트 하루 분석 한도를 끈다(#363 의 기존 예외).
@@ -371,7 +426,7 @@ jobs:
         run: |
           set -euo pipefail
           # shellcheck disable=SC2029
-          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_THREE_LAYERS_ENABLED='$THREE_LAYERS_ENABLED' DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED='$GUEST_DAILY_LIMIT_ENABLED' DEPLOY_PRACTICE_REMINDER_ENABLED='$PRACTICE_REMINDER_ENABLED' DEPLOY_INVITE_ENABLED='$INVITE_ENABLED' DEPLOY_FREE_LIMITS_ENABLED='$FREE_LIMITS_ENABLED' DEPLOY_REWARDED_AD_ENABLED='$REWARDED_AD_ENABLED' DEPLOY_CPU_SHARES='$CPU_SHARES' ./deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE'"
+          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_THREE_LAYERS_ENABLED='$THREE_LAYERS_ENABLED' DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED='$GUEST_DAILY_LIMIT_ENABLED' DEPLOY_PRACTICE_REMINDER_ENABLED='$PRACTICE_REMINDER_ENABLED' DEPLOY_INVITE_ENABLED='$INVITE_ENABLED' DEPLOY_FREE_LIMITS_ENABLED='$FREE_LIMITS_ENABLED' DEPLOY_REWARDED_AD_ENABLED='$REWARDED_AD_ENABLED' DEPLOY_CPU_SHARES='$CPU_SHARES' ./deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE' '$OPS_IMAGE'"
 
       # 터널을 거쳐 밖에서 봅니다. cloudflared 는 같은 compose 의 edge 프로필에 있고 deploy.sh 의 --wait 가
       # 그 healthy(엣지 연결)까지 기다렸으므로 보통 첫 시도에 맞습니다. 재시도는 DNS·엣지 전파 몫입니다.
@@ -426,7 +481,7 @@ jobs:
   # 않게 되고 정작 실패가 묻힙니다. 홈서버 이미지 빌드·배포 실패도 같은 알림입니다.
   notify:
     name: 결과 통지
-    needs: [guard, build_api, build_web, build_backup, build_pron, deploy_home]
+    needs: [guard, build_api, build_web, build_ops, build_backup, build_pron, deploy_home]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -444,6 +499,7 @@ jobs:
           GUARD: ${{ needs.guard.result }}
           BUILD_API: ${{ needs.build_api.result }}
           BUILD_WEB: ${{ needs.build_web.result }}
+          BUILD_OPS: ${{ needs.build_ops.result }}
           BUILD_BACKUP: ${{ needs.build_backup.result }}
           BUILD_PRON: ${{ needs.build_pron.result }}
           DEPLOY_HOME: ${{ needs.deploy_home.result }}
@@ -466,7 +522,8 @@ jobs:
           failed=""
           cancelled=""
           for pair in "$GUARD:사전점검" \
-                      "$BUILD_API:이미지(api)" "$BUILD_WEB:이미지(web)" "$BUILD_BACKUP:이미지(backup)" "$BUILD_PRON:이미지(pron)" \
+                      "$BUILD_API:이미지(api)" "$BUILD_WEB:이미지(web)" "$BUILD_OPS:이미지(ops)" "$BUILD_BACKUP:이미지(backup)" \
+                      "$BUILD_PRON:이미지(pron)" \
                       "$DEPLOY_HOME:홈서버"; do
             result="${pair%%:*}"
             label="${pair#*:}"

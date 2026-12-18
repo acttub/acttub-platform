@@ -51,3 +51,7 @@ app-example
 # Firebase iOS 설정: iOS 빌드가 이 파일을 필요로 하므로 EAS 업로드에서 제외하지 '않는다'.
 # (제외하면 @react-native-firebase/app iOS 플러그인이 빌드 중 throw)
 # GoogleService-Info.plist  ← 일부러 무시 안 함
+
+# drive-app 스킬(.claude/skills/drive-app)이 조작용 Metro 를 띄울 때만 깔고 down 이 지우는 비계.
+# 남아도 커밋·EAS 업로드에 들어가지 않게 한다. Expo 는 이 폴더의 Metro 설정을 스스로 읽지 않는다.
+.drive-scaffold/

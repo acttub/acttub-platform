@@ -419,7 +419,7 @@ describe('게시판 · 인기 글', () => {
     expect(logEvent).toHaveBeenCalledWith('home_board_open', { from: 'latest' });
 
     await fireEvent.press(screen.getByRole('link', { name: '게시판 더 보기' }));
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/community');
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/community', params: { section: 'board' } });
     expect(logEvent).toHaveBeenCalledWith('home_board_open', { from: 'more' });
   });
 

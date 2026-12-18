@@ -8,7 +8,9 @@ S3 API로 읽고 쓴다. AWS 자원은 2026-11-25에 모두 지웠다([ADR-026](
 ## 1. 구조와 범위
 
 ```text
-Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → web:3000 → proxy:8080 → api:8080 → db:5432
+/v2/*        Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → api:8080 → db:5432
+화면·/health Cloudflare → 환경별 Tunnel → cloudflared → proxy:3000 → web:3000 → proxy:8080 → api:8080
+ops          Cloudflare → 환경별 Tunnel → cloudflared → ops:4321 → proxy:8080 → api:8080   (운영 대시보드, ops 프로필)
 GitHub Actions → GHCR 이미지 → Tailscale 임시 노드 → SSH → deploy.sh
 PostgreSQL → 매일 pg_dump → R2 백업 버킷 / 파일 → 환경별 R2 파일 버킷
 ```
@@ -19,15 +21,19 @@ PostgreSQL → 매일 pg_dump → R2 백업 버킷 / 파일 → 환경별 R2 파
 | 서버 디렉터리 | `/svc/acttub/dev` | `/svc/acttub/prod` |
 | DB 볼륨 | `acttub-dev_pgdata` | `acttub-prod_pgdata` |
 | 터널 / 공개 주소 | `acttub-dev` / `https://dev.acttub.com` | `acttub-prod` / `https://acttub.com` |
+| 운영 대시보드 / 광고 관리 | `https://dev-ops.acttub.com` / `https://dev-ad.acttub.com` | `https://ops.acttub.com` / `https://ad.acttub.com`(`ads.acttub.com`은 `ad`로 넘긴다) |
 
 [`compose.yml`](../../deploy/home/compose.yml) 하나를 쓰되 DB·볼륨·시크릿·터널·자원 상한은 공유하지 않는다.
 `proxy`(nginx, [`proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf))는 배포 때 다시 만들지 않는 앞단이다.
 터널의 서비스 주소 `http://web:3000`과 웹 이미지에 굳은 `http://api:8080`은 그대로 두고 Compose 망 별칭으로 proxy가 그
 이름을 받는다 — cloudflared는 `edge` 망, web은 `front` 망에만 있어 그 망의 `web`·`api`는 proxy 하나다.
+운영 대시보드(`ops`, [`apps/ops`](../../apps/ops/README.md))는 두 망에만 있어 터널이 `http://ops:4321`로 부르고, ops는
+`http://api:8080`(proxy)을 거쳐 지금 판의 api에서 관리자 API를 읽는다. 위 표의 대시보드 주소는 이미지에 굳는다(§3).
 호스트 포트는 공개하지 않는다. OAuth의 운영 도메인은 유지한다.
 이미지 이름은 커밋이 아니라 그 이미지에 들어가는 입력의 지문이다. 이미지마다 무엇이 입력인지는
 [`deploy/image-tag.sh`](../../deploy/image-tag.sh)의 표가 정한다. API는 `api:<지문>`, 웹은 빌드 시점의 공개 설정까지 지문에 넣은
-`web:<env>-<지문>`, 백업은 `backup:<지문>`, 리딩 발음 채점 서비스는 `pron:<apps/pron 트리 해시>`다.
+`web:<env>-<지문>`, 운영 대시보드도 같은 꼴의 `ops:<env>-<지문>`, 백업은 `backup:<지문>`, 리딩 발음 채점 서비스는
+`pron:<apps/pron 트리 해시>`다.
 입력이 그대로인 이미지는 굽지 않고 서버도 그 컨테이너를 그대로 둔다. 그래서 문서·테스트·모바일·CI만 바뀐 머지는 아무것도
 다시 띄우지 않고, 입력이 같은 운영 릴리스는 dev가 구운 api·백업·채점 서비스 이미지를 그대로 쓴다.
 api 이미지는 구운 커밋을 담아 `/health`의 `commit`과 Sentry 릴리스로 낸다. api가 바뀌지 않은 배포는 그 이미지를 처음 구운 커밋을 답한다.
@@ -45,7 +51,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 
 | 설정 | 확인할 값 |
 |---|---|
-| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`, `COMPOSE_PROFILES=edge,backup` |
+| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`, `COMPOSE_PROFILES=edge,backup,pron` |
 | DB | `POSTGRES_PASSWORD`; 사용자·DB 기본값은 `acttub`. `DATABASE_URL`은 Compose가 조립 |
 | 기존 운영 인증 | `JWT_SECRET`, `ADMIN_OPS_TOKEN`, Apple·Google OAuth client ID를 기존 운영과 대조 |
 | 계정 비밀 | `ACCOUNT_IDENTITY_HASH_KEY`, `ACCOUNT_TOKEN_ENCRYPTION_KEY`. 첫 배포 전에 넣고 바꾸지 않는다. 없으면 배포가 멈춘다 |
@@ -58,6 +64,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 | 모니터링 | `MONITORING_TOKEN`·`MONITORING_ENVIRONMENT`(선택). 값과 짝은 [수집 구성 「최초 준비」](../../deploy/monitoring/README.md#최초-준비)를 따른다 |
 | 파일 저장소 | Cloudflare R2. `S3_BUCKET`(환경별 파일 버킷), `S3_ENDPOINT`(R2 주소), `AWS_REGION`, `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`(R2 API 토큰. 그 환경의 파일 버킷과 그 환경의 백업 버킷에만 객체 읽기·쓰기 권한이 있다). 값의 모양은 `.env.example`을 따른다. 이름의 S3·AWS는 S3 API의 이름이다. 백업도 같은 주소와 키를 쓴다 |
 | 터널 | 환경별 `TUNNEL_TOKEN`; Cloudflare 서비스 주소는 `http://web:3000`(`edge` 망에서 proxy가 받는다, §1) |
+| 운영 대시보드 | `COMPOSE_PROFILES`에 `ops`를 더하고 `.env.example`의 ops 절 키를 채운다. 관리자 토큰은 `ADMIN_OPS_TOKEN`을 같이 쓴다. 켠 채 필수 값이 비면 ops의 healthcheck가 빠진 이름을 찍고 배포가 빨강이다. 터널에는 §1 표의 대시보드 주소를 `http://ops:4321`로 잇는다 |
 | 백업 | 환경별 R2 백업 버킷(`BACKUP_S3_BUCKET`)과 prefix(`BACKUP_S3_PREFIX`), 파일 저장소와 같은 토큰, §5의 주기·실제 업로드 확인 |
 | 운영 자원 | 운영 `.env`에 `.env.example`의 prod 값으로 `API_MEM_LIMIT`·`WEB_MEM_LIMIT`·`DB_MEM_LIMIT`을 적는다. 비우면 dev 크기다 |
 | 워커·인증 | 운영의 워커·정리 작업은 켜 둔다(복원 중에는 [§7](#7-db와-호스트-복구) 2단계의 스위치를 끈다). 운영에서 `DEVELOPMENT_AUTH_PROVIDER` 비활성 |
@@ -108,9 +115,12 @@ curl -sS -X POST https://acttub.com/v2/admin/apple-transfer/transfer-subs \
 운영 수동 배포는 반드시 `main` ref에서 실행한다. DB 복구 중에는 배포와 새 `main` 머지를
 멈춰 복원할 데이터와 앱 버전의 기준을 고정한다.
 
-GitHub 환경마다 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET` 접속 설정, 공개 웹 빌드 설정,
-`HOME_PUBLIC_URL`을 확인한다. GHCR 패키지는 서버가 읽을 수 있어야 한다.
-웹 공개 설정(GitHub 변수)은 웹 이미지 이름에 들어가므로 바꾼 뒤 다시 배포하면 새로 굽는다. 지문에 들지 않는 베이스 이미지의
+저장소 시크릿 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET`(접속 설정)과 GitHub 환경마다 공개 웹 빌드 설정,
+`HOME_PUBLIC_URL`, 운영 대시보드 빌드 설정을 확인한다. GHCR 패키지는 서버가 읽을 수 있어야 한다.
+운영 대시보드 빌드 설정은 `OPS_HOST`(대시보드 호스트 이름 하나)와 `OPS_ADS_HOSTS`(광고 관리 호스트 이름을 쉼표로 이은 것, 첫째가
+정본)이고 값은 §1 표의 주소다. Astro가 허용 호스트를 빌드 때 굳히므로 실행 때 바꿀 수 없다. 둘 중 하나라도 비면 `build_ops`가
+멈춰 그 환경의 배포 전체가 멈춘다(ops 프로필을 켜지 않은 환경도 같다).
+웹·운영 대시보드 빌드 설정(GitHub 변수)은 그 이미지 이름에 들어가므로 바꾼 뒤 다시 배포하면 새로 굽는다. 지문에 들지 않는 베이스 이미지의
 새 패치나 `deploy.yml`의 빌드 명령 변경을 반영할 때만 `rebuild_images=true`로 같은 이름을 다시 굽는다. api·백업 이미지 이름은
 dev와 운영이 함께 쓰므로 한 환경에서 다시 구우면 다른 환경도 다음 배포에서 그 이미지로 갈아 끼운다.
 채점 서비스 이미지는 `rebuild_images`로도 다시 굽지 않는다.
@@ -119,14 +129,16 @@ dev와 운영이 함께 쓰므로 한 환경에서 다시 구우면 다른 환�
 gh workflow run deploy.yml --ref main -f environment=prod
 ```
 
-Actions가 GHCR에 같은 이름이 없는 이미지만 빌드·게시한 뒤 서버의 배포·복원 파일을 전송하고 `deploy.sh`를 실행한다. 처음 만든 GHCR 백업·채점 서비스 패키지도 서버가 읽을 수 있는지(공개) 확인한다. 복원 도구는 `restore-db.sh`와
+Actions가 GHCR에 같은 이름이 없는 이미지만 빌드·게시한 뒤 서버의 배포·복원 파일을 전송하고 `deploy.sh`를 실행한다. 처음 만든 GHCR 백업·채점 서비스·운영 대시보드 패키지도 서버가 읽을 수 있는지(공개) 확인한다. 복원 도구는 `restore-db.sh`와
 `db-manifest.sql`·`schema-fingerprint.sql`을 함께 전송한다.
 `deploy.sh`는 바뀐 web·api만 옛 것 옆에 새로 띄워 proxy를 넘기는 무중단 배포를 하고, 실패하면 옛 컨테이너가 계속 응답하게
 되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다.
-`.env`의 `COMPOSE_PROFILES`에 `pron`이 있으면 `deploy.sh`가 `release.env`에 `PRON_IMAGE`를 쓰고, 새 api가 응답한 뒤
+`deploy.sh`는 받은 `PRON_IMAGE`를 `release.env`에 쓰고, `.env`의 `COMPOSE_PROFILES`에 `pron`이 있으면 새 api가 응답한 뒤
 채점 서비스를 바꾼다. 이미지가 같으면 그대로 둔다. 바꾸는 동안(모델을 올리는 수십 초) 채점 요청은 실패한다 — 그 줄은
 「채점 실패」로 빠지고, 보낸 줄이 모두 실패하면 그 시도가 다시 줄 선다. 이미지가 바뀐 배포는 서버가 수 GB를 당기므로 디스크를 먼저 본다.
 `release.env`가 뒤에 읽히므로 `.env`에 `PRON_IMAGE`가 남아 있어도 쓰이지 않는다.
+`ops` 프로필도 같은 자리에서 `OPS_IMAGE`로 맞춘다. 옆에 띄워 넘기지 않으므로 이미지가 바뀐 배포는 ops를 다시 만들어 그동안(몇 초)
+대시보드가 끊긴다. 팀 내부 화면이라 proxy 넘기기를 더하지 않았다. 이미지가 같으면 그대로 둔다.
 성공하면 컨테이너가 쓰지 않는 옛 릴리스 이미지(`<지문>`·`<env>-<지문>`·채점 서비스의 트리 해시 태그, 이전 방식의 커밋 SHA 태그)를 서버에서 지운다. dev와 운영이 같은 Docker를 쓰므로 한 환경의 배포가 다른 환경의 옛 이미지도 지운다. 컨테이너가 쓰는 이미지는 지우지 않으므로 두 환경이 같은 이름(입력이 같은 api)을 쓸 때도 다른 환경이 쓰는 것은 남는다.
 배포가 겹치는 동안(새 api 기동과 옛 판의 요청 마무리) 옛·새 api가 같은 DB에서 함께 돈다. 그래서 마이그레이션은 직전 운영
 API를 깨지 않아야 한다([DB와 배포 안전성](../BRANCHING-STRATEGY.md#db와-배포-안전성)). proxy·cloudflared·db의 이미지나
@@ -146,10 +158,10 @@ curl -fsS https://acttub.com/health
 ```
 
 배포 워크플로는 `deploy.sh`에 기능 스위치를 `DEPLOY_` 접두사로 넘기고(예: `DEPLOY_THREE_LAYERS_ENABLED`), 스크립트는
-받은 값을 `release.env`에 `ACTTUB_` 이름으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
+받은 값을 `release.env`에 `ACTTUB_` 이름(친구 초대·무료 코칭 한도·보상형 광고는 설정 이름 그대로)으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
 `.env`·`compose.yml`·앱의 기본값을 따른다.
 
-환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev에서만 켠다.
+환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 `.env`를 따른다.
 
 ### 로그
 
@@ -157,19 +169,19 @@ proxy(nginx)와 api는 한 줄에 JSON 하나를 stdout으로 낸다. Docker가 
 맡는다. 프로그램이 직접 밖으로 보내지 않는다. api의 형식은 compose의 `LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash`(Spring
 Boot 내장 logstash 형식)가 정한다. 로컬 `bootRun`과 테스트는 이 값이 없어 일반 글자로 낸다.
 
-한 요청은 nginx를 두 번 지난다(터널 → proxy:3000 → web → proxy:8080 → api). 3000이 `$request_id`(32자 16진수)를 만들어
-`X-Acttub-Trace-Id`로 넘기고, web의 rewrites가 그 헤더를 8080에 그대로 넘기고, 8080은 받은 값을 이어 쓴다. 3000은 손님이
-보낸 값을 믿지 않는다. `X-Request-Id`는 다른 뜻(본문 `request_id`와 같은지 보는 재전송 열쇠)이라 쓰지 않는다. web 서버가
-직접 API를 부르는 공유 미리보기(`/e/[id]`)는 헤더를 넘기지 않아 8080이 새 ID를 만든다.
+`/v2` 요청은 nginx를 한 번 지난다(터널 → proxy:3000 → api). 3000이 `$request_id`(32자 16진수)를 만들어
+`X-Acttub-Trace-Id`로 api에 넘긴다. 3000은 손님이 보낸 값을 믿지 않는다. 화면과 `/health`는 web을 거친다. `/health`는
+web의 rewrites가 그 헤더를 8080에 그대로 넘기고(터널 → proxy:3000 → web → proxy:8080 → api), 8080은 받은 값을 이어 쓴다.
+`X-Request-Id`는 다른 뜻(본문 `request_id`와 같은지 보는 재전송 열쇠)이라 쓰지 않는다. web 서버가 직접 API를 부르는 공유 미리보기(`/e/[id]`)는 헤더를 넘기지 않아 8080이 새 ID를 만든다.
 
-줄의 필드는 코드가 정한다. nginx는 [`deploy/home/proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`다. `port`가 `3000`이면 터널에서 들어온 줄(web까지 걸린 시간), `8080`이면 web이 api를 부른 줄(api까지 걸린 시간)이다. api는 logstash 형식의 공통 필드에 요청 안에서 `trace_id`·`user_id`(`TraceIdFilter`)를 더하고, 줄의 종류를 `message`로 가른다. `request` 줄의 `client`는 클라이언트 버전 헤더(`X-Acttub-Client`)를 줄인 값이다. `app/1.1.2`·`web/0.1.0`처럼 정해진 꼴만 그대로이고, 그 밖은 `other`, 없으면 `none`이다(`ClientLabel`). 426으로 막힌 요청도 `route`와 함께 남는다. `request`는 `TraceIdFilter`, `failure reported`는 `SentryFailureReporter`, `scheduled run`·`scheduled drain`은 `ScheduledTaskLog`가 남긴다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
+줄의 필드는 코드가 정한다. nginx는 [`deploy/home/proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`다. `port`가 `3000`이면 터널에서 들어온 줄이다. `upstream`이 api 컨테이너(`:8080`)면 `/v2` 요청(api까지 걸린 시간), web 컨테이너(`:3000`)면 화면·`/health`(web까지 걸린 시간)다. `8080`이면 web이 api를 부른 줄(`/health`와 공유 페이지 `/e/[id]`, api까지 걸린 시간)이다. api는 logstash 형식의 공통 필드에 요청 안에서 `trace_id`·`user_id`(`TraceIdFilter`)를 더하고, 줄의 종류를 `message`로 가른다. `request` 줄의 `client`는 클라이언트 버전 헤더(`X-Acttub-Client`)를 줄인 값이다. `app/1.1.2`·`web/0.1.0`처럼 정해진 꼴만 그대로이고, 그 밖은 `other`, 없으면 `none`이다(`ClientLabel`). 426으로 막힌 요청도 `route`와 함께 남는다. `request`는 `TraceIdFilter`, `failure reported`는 `SentryFailureReporter`, `scheduled run`·`scheduled drain`은 `ScheduledTaskLog`가 남긴다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
 
 Sentry 이벤트에도 `trace_id` 태그를 붙여 로그와 잇는다. 주기 작업과 요청 스레드 밖(백그라운드 실행기)에서 남긴 줄에는
 `trace_id`·`user_id`가 없다.
 
 ## 4. 코드 배포 복구
 
-DB 스키마와 호환되는 직전 운영 이미지로 `deploy.sh <api 이미지> <web 이미지> <backup 이미지> <pron 이미지>`를 다시 실행한다.
+DB 스키마와 호환되는 직전 운영 이미지로 `deploy.sh <api 이미지> <web 이미지> <backup 이미지> <pron 이미지> <ops 이미지>`를 다시 실행한다.
 지금의 `release.env`(이미지 이름)를 먼저 기록한다. 넘기기 전에 실패한 배포는 `deploy.sh`가 옛 판을 그대로 남기지만(§3), 넘긴 뒤에
 드러난 문제는 자동으로 되돌리지 않는다. 직전 이미지 재배포도 같은 무중단 길을 탄다.
 서버에서 지워진 직전 이미지는 `deploy.sh`가 GHCR에서 다시 받는다. 채점 서비스만 되돌릴 때는 기록해 둔 직전
@@ -321,10 +333,12 @@ sha256sum restore.dump   # 위 값과 같아야 한다
    ./restore-db.sh <검증한-백업.dump> --keep-old
    ```
 
-   스크립트는 새 DB에 복원하고 DB 이름을 교체한 뒤 API·Flyway를 확인한다. 백업보다 앱 스키마가
+   스크립트는 새 DB에 복원하고 DB 이름을 교체한 뒤 API·Flyway를 확인한다. 복원은 원본의 권한을 가져오지 않으므로,
+   클러스터에 읽기 계정 `acttub_ro`가 있으면 이름을 교체하기 전에 읽기 권한을 다시 준다(범위는 `--help`).
+   `acttub_ro`는 사람이 만든 계정이라 저장소가 만들지 않으며, 없으면 건너뛴다고 출력한다. 백업보다 앱 스키마가
    새로울 때는 기본적으로 거부한다. 필요한 마이그레이션의 호환성을 격리 복원으로 검증한 경우에만
    `--allow-migrate`를 추가한다. 실패하면 원래 DB로 복구를 시도하며, 원본 복구 실패 시 API를 정지해 둔다.
-5. 스키마·Flyway 이력·데이터와 DB를 읽는 API를 확인한다. 백업을 다시 켜서 실제 R2 업로드가
+5. 스키마·Flyway 이력·데이터와 DB를 읽는 API를 확인한다. 운영이면 `acttub_ro`로 `users`를 읽을 수 있는지도 본다. 백업을 다시 켜서 실제 R2 업로드가
    성공했는지 확인하고, 2단계에서 끈 스위치를 되돌려 적용한 뒤
    `node deploy/maintenance/maintenance.mjs off prod`로 공개 유입을 연다. 스크립트는 `/health`(Worker가 서버로 넘긴다)가
    정상이어야 route를 떼고, 응답이 서버로 돌아온 것을 여러 번 확인한다. 새 호스트라면

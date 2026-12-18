@@ -16,7 +16,8 @@ import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceStorage;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository;
 import com.acttub.actingapi.reading.reading.app.VoiceModelStorage;
-import com.acttub.actingapi.reading.reading.app.VoiceSynthesizer;
+import com.acttub.actingapi.reading.reading.app.GeminiVoiceEngine;
+import com.acttub.actingapi.reading.reading.app.VoiceEngine;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -254,6 +255,8 @@ class CloudVoiceIT {
         var status = mvc.perform(get("/v2/reading/voice/status").header("Authorization", bearer)).andReturn().getResponse();
         assertThat(LenientJson.intValue(mapper.readTree(status.getContentAsString()).path("daily_used"))).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM reading_voice_cache", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT stage FROM reading_voice_cache", String.class))
+                .as("만든 단계를 저장 기록에 남긴다").isEqualTo(GeminiVoiceEngine.ID);
     }
 
     @Test
@@ -349,7 +352,7 @@ class CloudVoiceIT {
                     start.await();
                     return voices.recordSuccessWithinMonthlyCap(user, today,
                             new CloudVoiceRepository.CacheEntry(hash, "reading-voice/" + hash + ".wav"),
-                            "test-model", "Kore", 40, Instant.now(), 10_000);
+                            "test-model", "Kore", "gemini", 40, Instant.now(), 10_000);
                 }));
             }
             start.countDown();
@@ -368,7 +371,9 @@ class CloudVoiceIT {
                 public String downloadUrl(String key, int expiresInSeconds) { return "https://example.test/" + key; }
             };
         }
-        @Bean @Primary VoiceSynthesizer fakeVoiceSynthesizer() { return (text, voice) -> new byte[] {1, 2}; }
+        @Bean @Primary VoiceEngine fakeVoiceEngine() {
+            return new GeminiVoiceEngine((text, voice) -> new byte[] {1, 2}, "test-tts-model", "test-key");
+        }
         @Bean @Primary CloudVoiceStorage fakeCloudVoiceStorage() {
             return new CloudVoiceStorage() {
                 public boolean configured() { return true; }

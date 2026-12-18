@@ -29,6 +29,16 @@ export type TalkPurpose = 'stuck' | 'character' | 'concern';
 
 export const TALK_PURPOSES: readonly TalkPurpose[] = ['stuck', 'character', 'concern'];
 
+/**
+ * 준비 화면에서 고른 목적을 영상 없이 말로 코칭의 목적으로 옮긴다(SOMA-1237) — 「영상 없이 말로」를 고르면 목적을 다시 묻지 않는다.
+ * 평가 받기는 볼 영상이 없어 서버가 받지 않으므로(evaluate 는 영상 회차만) 무엇을 고칠지부터 말로 푸는 고민 상담으로 연다.
+ */
+const TALK_OF: Record<SessionPurpose, TalkPurpose> = { review: 'concern', unblock: 'stuck', character: 'character' };
+
+export function talkPurposeFor(purpose: SessionPurpose): TalkPurpose {
+  return TALK_OF[purpose];
+}
+
 /** 준비 화면의 두 단계 — 목적 → 영상(권리 체크·시작 포함). 장면 단계는 없앴다(SOMA-778). */
 export type UploadStep = 'purpose' | 'source';
 

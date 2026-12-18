@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # ops 의 Node 빌드를 합성 값으로 띄워 리다이렉트·보안 헤더·로그인·주요 화면을 본다. `pnpm --filter ops build` 뒤에 부른다.
 # 서버 출력에 「Server listening」 줄과 `smoke-outbound-blocked` 줄 말고 한 줄이라도 있으면 실패다(화면이 던진 오류는
-# `[ERROR]` 줄과 스택 줄로 찍힌다).
+# `[ERROR]` 줄과 스택 줄로 찍힌다). 호스트는 빌드 때와 같은 OPS_HOST·OPS_ADS_HOSTS 를 읽는다(없으면 운영 주소).
 set -euo pipefail
 
 ops="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 entry="$ops/dist/server/entry.mjs"
 [ -f "$entry" ] || { echo "$entry 가 없다. 먼저 pnpm --filter ops build" >&2; exit 2; }
+
+host_list="$(node --input-type=module -e \
+  "const { parseOpsHosts } = await import(process.argv[1]); const h = parseOpsHosts(process.env); console.log([h.site, ...h.ads].join(' '))" \
+  "$ops/src/lib/ops-hosts.ts")"
+read -r -a hosts <<< "$host_list"
+site_host="${hosts[0]}"
+ads_host="${hosts[1]}"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/ops-smoke.XXXXXX")"
 pid=""
@@ -66,9 +73,12 @@ redirect() {
   if [ "$code" = 307 ] && [ "$location" = "$want" ]; then pass "$name → 307 $location"
   else fail "$name: 기대 307 $want, 실제 $code ${location:-Location 없음}"; fi
 }
+tls_proxy=(-H 'X-Forwarded-Proto: https')
 redirect '/?x=1' '/ops?x=1' "$base/?x=1"
-redirect 'ads.acttub.com/ops/app-ads?x=1' 'https://ad.acttub.com/ops/app-ads?x=1' -H 'Host: ads.acttub.com' "$base/ops/app-ads?x=1"
-redirect 'ad.acttub.com/' /ops/app-ads -H 'Host: ad.acttub.com' "$base/"
+for alias in "${hosts[@]:2}"; do
+  redirect "$alias/ops/app-ads?x=1" "https://$ads_host/ops/app-ads?x=1" -H "Host: $alias" "${tls_proxy[@]}" "$base/ops/app-ads?x=1"
+done
+redirect "$ads_host/" /ops/app-ads -H "Host: $ads_host" "${tls_proxy[@]}" "$base/"
 
 code="$(request "$base/ops")"
 [ "$code" = 200 ] && pass "/ops 로그인 전 200" || fail "/ops 로그인 전: 기대 200, 실제 $code"
@@ -78,13 +88,18 @@ for pair in 'X-Content-Type-Options: nosniff' 'Referrer-Policy: strict-origin-wh
   [ "$got" = "${pair#*: }" ] && pass "/ops $pair" || fail "/ops ${pair%%: *}: 기대 「${pair#*: }」, 실제 「${got}」"
 done
 
-# Astro checkOrigin 은 Origin 이 다른 폼 POST 를 403 으로 막는다. curl 은 Origin 을 보내지 않는다.
-code="$(request -c "$tmp/jar" -H "Origin: $base" --data-urlencode action=login --data-urlencode "password=$admin_password" "$base/ops")"
-if [ "$code" = 302 ] && grep -q $'\tacttub_ops\t' "$tmp/jar"; then pass "로그인 POST → 302, 세션 쿠키"
-else fail "로그인 POST: 기대 302 와 acttub_ops 쿠키, 실제 $code"; fi
+login() { request "$@" --data-urlencode action=login --data-urlencode "password=$admin_password" "$base/ops"; }
+code="$(login -H 'Host: evil.example' -H 'Origin: http://evil.example')"
+[ "$code" = 403 ] && pass "목록 밖 Host 로그인 POST → 403" || fail "목록 밖 Host 로그인 POST: 기대 403, 실제 $code"
+
+ops_site=(-H "Host: $site_host" "${tls_proxy[@]}")
+code="$(login "${ops_site[@]}" -H "Origin: https://$site_host")"
+cookie="$(header set-cookie)"
+if [ "$code" = 302 ] && [[ "$cookie" == acttub_ops=* && "$cookie" == *Secure* ]]; then pass "로그인 POST → 302, Secure 세션 쿠키"
+else fail "로그인 POST: 기대 302 와 Secure acttub_ops 쿠키, 실제 $code ${cookie:-Set-Cookie 없음}"; fi
 
 for page in /ops /ops/users /ops/features /ops/system /ops/app-ads; do
-  code="$(request -b "$tmp/jar" "$base$page")"
+  code="$(request "${ops_site[@]}" -H "Cookie: ${cookie%%;*}" "$base$page")"
   if [ "$code" != 200 ]; then fail "$page 로그인 뒤: 기대 200, 실제 $code"
   elif grep -q 'name="password"' "$tmp/body"; then fail "$page 로그인 뒤: 200 이지만 로그인 폼이다"
   else pass "$page 로그인 뒤 200"; fi

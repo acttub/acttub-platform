@@ -554,14 +554,14 @@ public final class PurposeLoop {
         var lines = new ArrayList<String>();
         lines.add("[이번 응답]");
         lines.add("목적: " + label(turn.purpose()));
-        lines.add("이번 응답이 하는 단계: " + STEP_NAMES.getOrDefault(turn.step(), turn.step()));
+        lines.add("이번 응답이 하는 단계: " + stepName(turn.purpose(), turn.step()));
         lines.add(DirectVideoPrompts.purposeResource(taskFile(turn)));
         lines.add("");
         lines.add(DirectVideoPrompts.purposeResource(turn.purpose().dir + "/path"));
         lines.add("");
         lines.add("재료");
         JsonNode answers = loop.path("answers");
-        answers.propertyNames().iterator().forEachRemaining(step -> lines.add("- 배우가 「" + STEP_NAMES.getOrDefault(step, step)
+        answers.propertyNames().iterator().forEachRemaining(step -> lines.add("- 배우가 「" + stepName(turn.purpose(), step)
                 + "」 질문에 한 답: " + LenientJson.asText(answers.path(step))));
         if (loop.path("scene").isObject()) {
             JsonNode scene = loop.path("scene");
@@ -585,6 +585,12 @@ public final class PurposeLoop {
             lines.add("- 배우가 방금 한 말: " + actorText.strip().replaceAll("\\s+", " ") + (turn.chip() ? " (버튼을 눌렀다)" : ""));
         }
         return String.join("\n", lines);
+    }
+
+    /** 단계 이름. 영상 없이 말로 하는 인물 이해하기의 첫 질문은 해석이 아니라 작품과 인물을 묻는다(SOMA-1291). */
+    private static String stepName(Purpose purpose, String step) {
+        if (purpose == Purpose.TALK_CHARACTER && VIEW.equals(step)) return "어떤 작품의 누구인지";
+        return STEP_NAMES.getOrDefault(step, step);
     }
 
     private static String taskFile(Turn turn) {
@@ -612,6 +618,18 @@ public final class PurposeLoop {
         if (turn.asked()) return true;
         return switch (turn.doing()) {
             case WRAP, ANSWER, ANOTHER_CARD, PROPOSE, SEEN -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * 영상 없이 말로: 해 볼 일 하나를 먼저 주고 가볍게 묻는 응답인가(SOMA-1291). 어느 대사인지·무엇이 필요한지·인물 카드 채우기가
+     * 그렇다. 질문만 하던 때보다 길다.
+     */
+    static boolean givesFirst(Purpose purpose, Turn turn) {
+        if (purpose == null || !purpose.talk() || turn == null) return false;
+        return switch (turn.doing()) {
+            case LINE, NEED, CELL -> true;
             default -> false;
         };
     }

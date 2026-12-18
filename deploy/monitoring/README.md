@@ -197,8 +197,8 @@ DEV 전용으로 복구하면 새 운영 수집은 중단되지만 기존 운영
   파일(앱은 20MB씩 5개)을 처음부터 읽지만, 6.5일(`156h`)보다 오래된 줄은 보내기 전에 버린다. Cloud Loki가 7일보다 오래된
   줄을 400으로 거절하고 그 묶음 전체를 재시도 없이 버리기 때문이다(배포 때 다시 만들지 않는 `proxy`의 로그가 몇 주 치 남아
   있다). 그래서 처음 켠 직후에도 최근 줄이 늦지 않고, Alloy 로그에 `final error sending batch`가 나오지 않아야 한다.
-- Cloud가 끊기면 보내지 못한 묶음은 메모리 큐에 쌓이고, 재시도를 다 쓰면 버린다. 재시도 값과 메모리 상한은 config.alloy와
-  compose.logs.yml이 정한다.
+- Cloud가 끊기면 보내지 못한 묶음은 메모리 큐에 쌓이고, 재시도를 다 쓰면 버린다. 재시도 값은 config.alloy가 따로 정하지 않아 Alloy 기본값이고,
+  메모리 상한은 compose.logs.yml이 정한다.
 
 끄기: `logs`를 뺀 설정으로 새 릴리스를 렌더·적용한다. `apply`가 고아 컨테이너를 지우므로 Alloy와 socket-proxy가 멈춘다. `logs`가
 없던 이전 릴리스로 `rollback`해도 같다. 위치 볼륨은 지우지 않으므로 다시 켜면 이어 읽는다.
@@ -240,7 +240,7 @@ SMART는 [smartctl_exporter](https://github.com/prometheus-community/smartctl_ex
 장치를 읽지 못해도 exporter는 `up=1`로 응답하고 장치 지표만 빠진다. 그래서 `collect-smartctl` 규칙은 `up`과 함께
 `smartctl_device_percentage_used`가 있는지 본다.
 
-smartctl은 NVMe 관리 명령(ioctl)을 보내야 하고 장치 노드가 root `600`이다. 그래서 `smartctl` 컨테이너만 UID 0으로 돌고
+smartctl은 NVMe 관리 명령(ioctl)을 보내야 하고 장치 노드가 root `600`이다. 그래서 `smartctl` 컨테이너는 UID 0으로 돌고
 Linux capabilities 가운데 `SYS_ADMIN`·`SYS_RAWIO` 둘만 더하며, `smart_device` 노드 하나만 받는다. `privileged`와 `/dev` 전체
 마운트는 쓰지 않는다. `validate`가 다른 서비스의 capability 추가·장치 연결과 이 범위를 넘는 설정을 거절한다.
 
@@ -275,7 +275,7 @@ DB 점검 컨테이너의 CPU 상한은 짧은 프로세스 초기화가 실행 
 
 ## 자동 검증
 
-저장소 안의 검사(단위 테스트, `deploy-test.sh`, 통합 스모크)와 순서는 `.github/workflows/ci.yml`의 `smoke-monitoring` 잡이 정본이다.
+저장소 안의 검사(단위 테스트, `cloud/check.sh`, 통합 스모크)와 순서는 `.github/workflows/ci.yml`의 `smoke-monitoring` 잡이 정본이다.
 로컬에서는 그 잡의 명령을 그대로 돌린다. 로컬 통과는 실제 홈서버·Cloud 확인을 대신하지 않는다. 실제 확인 목록은
 [MONITORING-CLOUD 「실제 stack 인수 검증 기록」](../../docs/deploy/MONITORING-CLOUD.md#실제-stack-인수-검증-기록)이다.
 

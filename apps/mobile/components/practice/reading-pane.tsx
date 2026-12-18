@@ -454,7 +454,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
               <Text style={styles.heroTitle} accessibilityRole="header">{t('reading.tabTitle')}</Text>
               <Text style={styles.heroSub}>{t('reading.entryHeroSub')}</Text>
             </View>
-            <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden />
+            <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
           </View>
           {voiceBar}
           <View style={styles.entryCards}>
@@ -473,7 +473,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                 onPress={() => goEntry(c.key)}>
                 <View style={styles.entryArt}>
                   {ENTRY_ART[c.key] != null ? (
-                    <Image source={ENTRY_ART[c.key]} style={styles.entryArtImg} resizeMode="contain" accessibilityElementsHidden />
+                    <Image source={ENTRY_ART[c.key]} style={styles.entryArtImg} resizeMode="contain" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                   ) : (
                     <View style={styles.entryTile}>
                       <MaterialCommunityIcons name="auto-fix" size={26} color={palette.onAccent} />
@@ -666,7 +666,7 @@ function ReadingEntrySkeleton({ voiceBar }: { voiceBar: ReactNode }) {
           <Text style={styles.heroTitle}>{t('reading.tabTitle')}</Text>
           <Text style={styles.heroSub}>{t('reading.entryHeroSub')}</Text>
         </View>
-        <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden />
+        <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
       </View>
       {voiceBar}
       <View style={styles.entryCards}>
