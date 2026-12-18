@@ -58,7 +58,7 @@ check() {
   fi
 }
 
-ALL="api monitoring restore web mobile smoke ops"
+ALL="api monitoring restore web mobile smoke ops pron"
 
 # dev 로 가는 PR 만 거른다.
 check "$ALL" schedule "" docs/a.md
@@ -80,7 +80,7 @@ check "ops smoke" pull_request dev apps/ops/Dockerfile
 check "ops smoke" pull_request dev apps/ops/package.json
 check "ops smoke" pull_request dev apps/ops/astro.config.mjs
 check "api smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.kts
-check "mobile smoke web" pull_request dev apps/pron/app.py
+check "pron smoke" pull_request dev apps/pron/app.py
 
 # 어느 잡도 읽지 않는 문서·루트 에이전트 지침만 바꾸면 아무것도 돌지 않는다.
 check "" pull_request dev docs/a.md
