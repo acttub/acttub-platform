@@ -263,6 +263,10 @@ JDBC URL·username·password 로 변환한다 — `platform/config/DatabaseUrl` 
 `coaching/analysis/app/AnalysisWorker`, 실 DB 검증은 `AiJobLedgerIT` 다. 이 계약을 처음 지키던 옛 `external_operations`
 선점(`ExternalOperationClaimer`)과 그 검증(`ExternalOperationIT`)은 옛 큐 워커와 함께 지웠다(SOMA-1140).
 
+`ai_jobs` 장부에는 lease 연장(`AiJobLedger.extendLease`)이 하나 더 있다. 토큰이 그대로인 `running` 작업의 시한만 뒤로 밀고
+상태·시도 수·토큰은 그대로 둔다. 조건이 맞지 않으면 아무것도 바꾸지 않고 거짓을 돌려준다. 아직 어느 워커도 부르지 않는다(SOMA-1385 에서
+더한다).
+
 옛 표의 모니터링 메타데이터 컬럼(`waiting_since`·`execution_started_at`·`monitoring_*`·실패 분류)은 그대로 둔다. 지금은
 아무도 쓰지 않고, 상태 표본 게이지(`ExternalOperationMetrics`)만 읽는다. 실행 횟수·종료 사건 카운터는 옛 큐 워커와 함께
 지웠다. 이전 앱으로 복구할 때 추가 컬럼을 삭제하지 않는다.

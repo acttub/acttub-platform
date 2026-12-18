@@ -138,6 +138,7 @@ class ScriptSplitLiveTest {
 
         @Override public boolean succeed(UUID jobId, UUID leaseToken, Instant now) { return true; }
         @Override public boolean fail(UUID jobId, UUID leaseToken, String reason, Instant now) { return true; }
+        @Override public boolean extendLease(UUID jobId, UUID leaseToken, Duration lease, Instant now) { return true; }
         @Override public void release(UUID jobId, UUID leaseToken, String reason, Instant now) { }
         @Override public int sweepMaxAttempts(Instant now) { return 0; }
         @Override public List<UUID> failExpired(String kind, Instant now) { return List.of(); }

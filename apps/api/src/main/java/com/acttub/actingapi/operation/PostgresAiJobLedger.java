@@ -221,6 +221,22 @@ class PostgresAiJobLedger implements AiJobLedger {
     }
 
     @Override
+    public boolean extendLease(UUID jobId, UUID leaseToken, Duration lease, Instant now) {
+        return transaction.execute(tx -> entityManager.createQuery("""
+                update AiJobEntity j
+                set j.leaseExpiresAt = greatest(j.leaseExpiresAt, :leaseExpiresAt), j.updatedAt = :now
+                where j.id = :jobId
+                  and j.status = 'running'
+                  and j.leaseToken = :leaseToken
+                """)
+                .setParameter("leaseExpiresAt", now.plus(lease))
+                .setParameter("now", now)
+                .setParameter("jobId", jobId)
+                .setParameter("leaseToken", leaseToken)
+                .executeUpdate()) > 0;
+    }
+
+    @Override
     public boolean succeed(UUID jobId, UUID leaseToken, Instant now) {
         return close(jobId, leaseToken, """
                 update AiJobEntity j
