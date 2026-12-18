@@ -63,6 +63,7 @@ python3 apply.py apply    # 같은 차이를 반영하고, 적용 뒤 차이가 
 ### 매일 차이 확인
 
 [`grafana-drift.yml`](../../.github/workflows/grafana-drift.yml)이 매일 Cloud와 레포를 비교해 다르거나 확인이 실패하면 알린다. 차이를 받으면 `diff`로 보고 `apply`로 맞춘다. 화면에서 일부러 고친 것이면 레포에 먼저 옮긴다.
+쉬던 stack이 첫 요청에 주는 503은 `apply.py`가 기다렸다가 다시 물어 넘기므로, 503 통지는 깨어나기를 기다린 뒤에도 응답이 없었다는 뜻이다.
 토큰이 만료되면 확인이 HTTP 401로 실패해 알리므로, [처음 한 번 사람이 준비하는 것](#처음-한-번-사람이-준비하는-것) 8번대로 다시 발급한다. 손으로 돌릴 때는 `gh workflow run grafana-drift.yml`이다.
 
 ## 외부 점검과 예산

@@ -1091,6 +1091,9 @@ const en: DeepStringShape<typeof ko> = {
       'That’s all for today. It’s a bit short to keep as a note — let’s pick it up next time.',
     doneFailure: 'The connection was interrupted while closing. You can review the saved conversation or start another round.',
     doneNormal: 'That’s it for today’s conversation. Read the coach’s notes, then finish below.',
+    donePurposeClosed: 'Coaching on the topic you chose is complete.',
+    doneInputRejected: 'We couldn’t coach based on what you sent.',
+    doneUnknown: 'The conversation has ended.',
     finishBtn: 'Finish practice',
     seeSummary: 'Finish coaching',
     // Continue the same conversation after the summary (SOMA-782, pen ⓐ4).

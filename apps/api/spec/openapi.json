@@ -15988,6 +15988,15 @@
             "type" : "integer",
             "title" : "Year"
           },
+          "segment" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "결과 줄을 가르는 짧은 이름(\"연기-남\", \"정원 외 농어촌\"). 한 공고에 같은 학년도 결과가 둘 이상이면 결과마다 다른 값으로 채운다."
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Segment"
+          },
           "quota" : {
             "anyOf" : [ {
               "type" : "integer"

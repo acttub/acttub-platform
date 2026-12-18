@@ -6,6 +6,7 @@ val modules = listOf(
     "platform", // 배관
     "integration", // 외부 연동
     "account", // 계정
+    "entitlement", // 권한
     "library", // 영상 보관함
     "coaching", // 연습 코칭
     "reading", // 대본 리딩
