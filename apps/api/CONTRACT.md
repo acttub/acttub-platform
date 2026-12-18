@@ -8,7 +8,7 @@
 > **지운 번호.** §1·§2·§3·§8-2·§8-3·§9~§12 는 비워 두고 다시 쓰지 않는다. 코드·문서가 번호로 인용하는 절은
 > `.github/scripts/doc-refs.py` 가 제목과 맞춘다. §1·§3·§9~§12 는 이관 사양(`SOMA-287`)의 이관 절차 장이었다(`SOMA-403`
 > 6단계에서 폐기, 원문은 [docs/archive/soma287/SPEC.md](https://github.com/acttub/acttub-platform/blob/c2b76b09/docs/archive/soma287/SPEC.md)).
-> §2(기술 스택 표)는 `build.gradle.kts` 를 옮겨 적은 것이라 지웠고 남길 두 규칙은 §5 머리로 옮겼다. §8-2·§8-3 의
+> §2(기술 스택 표)는 `build.gradle.kts` 를 옮겨 적은 것이라 지웠고 남길 두 규칙은 [§5](#5-영속-계층-규칙) 머리로 옮겼다. §8-2·§8-3 의
 > 경위는 팀 위키 `research/2026-11-24-api-contract-history` 에 있다.
 
 **기능의 행동(누가 무엇을 할 수 있는지, 오류 코드, 한도, 응답의 뜻, 상태 전이)은 [docs/specs/](../../docs/specs/README.md)가
