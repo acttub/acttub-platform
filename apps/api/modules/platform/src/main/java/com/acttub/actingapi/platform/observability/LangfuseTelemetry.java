@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
@@ -230,15 +231,21 @@ public class LangfuseTelemetry implements LlmTelemetry {
      * <p>환경으로 거르지 않는다. dev·운영이 한 프로젝트라 어느 서버든 하나만 돌아도 보관 기간이 지켜진다. 두 서버가 같은 기록을 지워도
      * 결과는 같다.
      *
+     * <p>계량 기록은 하루치 관찰이 기록 하나에 모여, 관찰 목록에서 찾으면 그 관찰들이 읽기 상한을 먹고 원문 기록을 못 찾게 한다. 그래서
+     * 이 서버 환경의 계량 기록은 id 를 계산해 있는지만 묻고, 28일 창에 들어오기 하루 전({@code cutoff} 다음 날짜)에 같은 요청의 앞자리에
+     * 넣어 지운다. 묻다 실패하거나 없는 날은 빼고 가며, 그 기록은 다음 날 관찰 목록에서 찾힌다.
+     *
      * @throws RuntimeException 읽기나 지우기가 실패하면. 다음 회차가 남은 것을 다시 읽어 지운다.
      */
     public int deleteTracesStartedBefore(Instant cutoff) {
         if (!enabled) {
             return 0;
         }
-        Set<String> traceIds = new LinkedHashSet<>();
+        // 계량 기록을 앞에 둔다. 원문 기록이 상한을 채워도 계량 기록은 이 날에만 id 로 찾으므로 빠지면 다음 날 관찰 목록을 덮는다.
+        Set<String> traceIds = new LinkedHashSet<>(meterTracesDueBy(cutoff.plus(Duration.ofDays(1))));
+        int meters = traceIds.size();
         String cursor = null;
-        for (int page = 0; page < MAX_OBSERVATION_PAGES && traceIds.size() < DELETE_LIMIT; page++) {
+        for (int page = 0; page < MAX_OBSERVATION_PAGES && traceIds.size() - meters < DELETE_LIMIT; page++) {
             JsonNode body = observationsStartedBefore(cutoff, cursor);
             body.path("data").forEach(observation -> {
                 JsonNode traceId = observation.path("traceId");
@@ -270,6 +277,31 @@ public class LangfuseTelemetry implements LlmTelemetry {
                 .toBodilessEntity();
         LOG.info("{} 전에 시작한 Langfuse 기록 {}건을 지우라고 보냈다", cutoff, batch.size());
         return batch.size();
+    }
+
+    /** {@code day} 날짜(UTC)의 이 환경 계량 기록 가운데 Langfuse 에 있는 것의 id. 응답의 기록 id 가 물은 것과 같을 때만 있다고 본다. */
+    private List<String> meterTracesDueBy(Instant day) {
+        List<String> due = new ArrayList<>();
+        for (LlmFeature feature : LlmFeature.values()) {
+            if (feature.recordsContent()) {
+                continue;
+            }
+            String traceId = traceId(meterTrace(tracingEnvironment, feature, day));
+            try {
+                String body = client.get()
+                        .uri(URI.create(host + "/api/public/v2/observations?fields=core&limit=1&traceId=" + traceId))
+                        .header("Authorization", authorization)
+                        .retrieve()
+                        .body(String.class);
+                JsonNode found = body == null ? mapper.missingNode() : mapper.readTree(body).path("data").path(0);
+                if (traceId.equals(found.path("traceId").asString(""))) {
+                    due.add(traceId);
+                }
+            } catch (RuntimeException failure) {
+                LOG.warn("Langfuse 계량 기록 확인 실패 ({}): {}", feature.id(), failure.getClass().getSimpleName());
+            }
+        }
+        return due;
     }
 
     /** 관찰의 id·기록 id 만 읽는다({@code fields=core}). 입력·출력은 받지 않는다. */
