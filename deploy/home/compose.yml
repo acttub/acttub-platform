@@ -298,7 +298,8 @@ services:
           memory: 64m
     logging: *logging
 
-  # ── 프로필 서비스 — .env 의 COMPOSE_PROFILES(edge,backup,pron,ops)가 켠다. CI 스모크의 테스트용 .env 는 ops 만 켜
+  # ── 프로필 서비스 — .env 의 COMPOSE_PROFILES(edge,backup,pron,ops)가 켠다. 꺼진 프로필의 서비스도 이름으로 부르면 뜬다(dev 의
+  # pron·ops 를 필요할 때만 띄우는 길, DEPLOY-HOME §3). CI 스모크의 테스트용 .env 는 ops 만 켜
   # cloudflared·backup·pron 은 뜨지 않는다(deploy/home/smoke.sh).
   cloudflared:
     # 노출은 이것뿐이다 — Cloudflare Tunnel 이 밖에서 들어와 web:3000 으로 간다(호스트 포트 없음). edge 망에서 그 이름은
@@ -339,7 +340,7 @@ services:
           memory: 128m
     logging: *logging
 
-  # 리딩 발음 채점 서비스(SOMA-606, apps/pron). 프로필 pron 이라 pron 프로필로 띄운 환경에서만 뜬다(dev·운영 모두 띄워 둔다).
+  # 리딩 발음 채점 서비스(SOMA-606, apps/pron). 프로필 pron 이라 pron 프로필로 띄운 환경에서만 뜬다(운영은 띄워 두고 dev 는 필요할 때만).
   # 호스트 포트도 터널도 없다 — api 만 default 네트워크에서 http://pron:8000 으로 부른다. 이미지는 배포 워크플로가 apps/pron
   # 트리 해시로 굽고(build_pron), deploy.sh 가 release.env 의 PRON_IMAGE 로 고정한 뒤 새 api 가 응답하면 갈아 끼운다(9단계).
   # 기본값 acttub-pron:local 은 서버에서 손으로 빌드해 띄울 때만 쓴다.

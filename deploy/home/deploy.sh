@@ -16,7 +16,8 @@
 #      선택)·기능 스위치.
 #      compose 치환은 release.env 를 뒤에 읽으므로 .env 에 같은 이름이 있으면 release.env 가 이긴다. 컨테이너 환경(env_file)으로는
 #      넣지 않는다 — 웹 이미지 이름이 api 의 설정이 되면 웹만 바뀐 배포가 api 를 다시 띄운다. 사람이 관리하는 .env 는 읽기만 한다. 어느 프로필을 띄울지(cloudflared=edge·backup·pron·ops)도 .env 의
-#      COMPOSE_PROFILES 가 정하고 이 스크립트는 그대로 따른다.
+#      COMPOSE_PROFILES 가 정하고 이 스크립트는 그대로 따른다. 프로필이 꺼져 있어도 지금 떠 있는 backup·pron·ops(필요할 때만 띄운
+#      것)는 켜진 것처럼 이번 판으로 맞춘다.
 #   2. docker compose pull        DEPLOY_PULL_POLICY=always(기본)|missing — 로컬 태그로 스모크할 때 missing. api 이미지가 구워진 커밋을 읽는다.
 #      실패하면 DEPLOY_PULL_RETRY_SECONDS(기본 15)초 뒤 다시 받아 세 번까지 시도한다 — GHCR 의 일시적 시간 초과로 배포가 멈추지 않게.
 #   3. db 를 띄운다. api·web 은 맨손 compose up 으로 건드리지 않는다 — Compose 는 옛 컨테이너를 먼저 내리고 새 것을 띄운다.
@@ -226,6 +227,18 @@ EOF
 # --no-env-resolution 은 첫 배포의 아직 없는 release.env 를 읽지 않고 치환과 활성 프로필만 검증한다.
 services="$(compose config --no-env-resolution --services)" || fail "compose 설정 검증에 실패했다"
 grep -qx proxy <<< "$services" || fail "compose.yml 에 proxy 서비스가 없다 — deploy.sh 와 compose.yml 은 같은 커밋의 것이어야 한다"
+# 꺼진 프로필의 떠 있는 컨테이너는 이름을 부르지 않으면 compose 가 옛 이미지로 남긴다(--remove-orphans 도 지우지 않는다).
+# 다시 시작하는 중인 것(크래시 루프)도 떠 있는 것으로 본다 — 빼면 새 이미지가 고쳐도 옛 이미지로 계속 죽는다.
+running_services() { compose ps --services --status running --status restarting; }
+running="$(running_services)" || fail "도는 서비스를 읽지 못했다"
+on_demand=()
+for svc in backup pron ops; do
+  if grep -qx "$svc" <<< "$running" && ! grep -qx "$svc" <<< "$services"; then
+    services+=$'\n'"$svc"
+    on_demand+=("$svc")
+    echo "  $svc — 프로필은 꺼져 있지만 떠 있어 이번 판으로 맞춘다"
+  fi
+done
 release_services=(api web)
 if grep -qx backup <<< "$services"; then
   [ -n "$BACKUP_IMAGE" ] || fail "backup 프로필에는 3번째 인자 또는 BACKUP_IMAGE 가 필요하다"
@@ -403,6 +416,18 @@ show_health() {
   done
 }
 # 빈 배열은 macOS bash 3.2 의 set -u 에서 unbound 라 ${a[@]+"${a[@]}"} 로 편다.
+if [ -n "${on_demand[*]+x}" ]; then
+  running="$(running_services)" || fail "도는 서비스를 읽지 못했다 — web·api 는 이미 새 판이다"
+  kept=()
+  for svc in ${profile_services[@]+"${profile_services[@]}"}; do
+    if [[ " ${on_demand[*]} " == *" $svc "* ]] && ! grep -qx "$svc" <<< "$running"; then
+      echo "  $svc — 배포 중에 내려져 다시 띄우지 않는다"
+      continue
+    fi
+    kept+=("$svc")
+  done
+  profile_services=(${kept[@]+"${kept[@]}"})
+fi
 step "프로필 서비스·고아 컨테이너 맞추기 (compose up -d --no-deps --remove-orphans --wait db ${profile_services[*]+${profile_services[*]}})"
 compose up -d --no-deps --remove-orphans --wait --wait-timeout "$WAIT_SECONDS" db ${profile_services[@]+"${profile_services[@]}"} \
   || { show_health ${profile_services[@]+"${profile_services[@]}"}; fail "프로필 서비스(${profile_services[*]+${profile_services[*]}})가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"; }

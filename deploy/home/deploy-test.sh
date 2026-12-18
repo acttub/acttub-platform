@@ -84,6 +84,12 @@ case "${1:-}" in
       *) [[ " $* " != *" --remove-orphans "* ]] || [ "${TEST_PROFILE_FAILURE:-false}" != true ] ;;
     esac ;;
   ps)
+    if [ "${2:-}" = --services ]; then
+      [ "$*" = 'ps --services --status running --status restarting' ] || exit 2
+      [ "${TEST_RUNNING_FAILURE:-false}" != true ] || exit 1
+      if [ -f "$S/.running-asked" ]; then printf '%s\n' ${TEST_RUNNING_LATER-${TEST_RUNNING:-}}; else : > "$S/.running-asked"; printf '%s\n' ${TEST_RUNNING:-}; fi
+      exit
+    fi
     [ "${TEST_PS_FAILURE:-false}" != true ] || exit 1
     [ "${2:-}" = -a ] && shift
     if [ "${2:-}" = -q ]; then ids_of "$3"; fi ;;
@@ -130,7 +136,7 @@ printf '# test\n' > "$WORK/proxy/nginx.conf"
 printf 'COMPOSE_PROFILES=edge\n' > "$WORK/.env"
 ARGS=()
 run_deploy() {
-  rm -f "$WORK/state/.pull"
+  rm -f "$WORK/state/.pull" "$WORK/state/.running-asked"
   (cd "$WORK" && env PATH="$WORK/bin:$PATH" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" \
     API_IMAGE=example/api:0123456 WEB_IMAGE=example/web:0123456 \
     BACKUP_IMAGE= PRON_IMAGE= OPS_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_THREE_LAYERS_ENABLED= DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED= DEPLOY_PRACTICE_REMINDER_ENABLED= DEPLOY_INVITE_ENABLED= DEPLOY_FREE_LIMITS_ENABLED= DEPLOY_REWARDED_AD_ENABLED= DEPLOY_CPU_SHARES= "$@" \
@@ -334,6 +340,29 @@ success TEST_HASH=h4 OPS_IMAGE="$OPS_TAG"
 grep -qx 'pull --policy missing api web' "$WORK/calls"
 grep -qx "OPS_IMAGE=$OPS_TAG" "$WORK/release.env"
 ! grep -q ' ops$' "$WORK/calls" || exit 1
+: > "$WORK/calls"
+success TEST_HASH=h4 TEST_RUNNING='api db ops pron proxy web' PRON_IMAGE="$PRON_TAG" OPS_IMAGE="$OPS_TAG"
+grep -qx 'pull --policy missing api web pron ops' "$WORK/calls"
+grep -qx 'up -d --no-deps --remove-orphans --wait --wait-timeout 180 db pron ops' "$WORK/calls"
+grep -qx '  pron — 프로필은 꺼져 있지만 떠 있어 이번 판으로 맞춘다' "$WORK/log"
+: > "$WORK/calls"
+success TEST_HASH=h4 TEST_RUNNING='api db ops pron proxy web' TEST_RUNNING_LATER='api db ops proxy web' \
+  PRON_IMAGE="$PRON_TAG" OPS_IMAGE="$OPS_TAG"
+grep -qx 'up -d --no-deps --remove-orphans --wait --wait-timeout 180 db ops' "$WORK/calls"
+grep -qx '  pron — 배포 중에 내려져 다시 띄우지 않는다' "$WORK/log"
+: > "$WORK/calls"
+success TEST_HASH=h4 TEST_BACKUP_ACTIVE=true TEST_RUNNING='api backup db pron proxy web' \
+  BACKUP_IMAGE=example/backup:0123456 PRON_IMAGE="$PRON_TAG"
+grep -qx 'pull --policy missing api web backup pron' "$WORK/calls"
+grep -qx 'up -d --no-deps --remove-orphans --wait --wait-timeout 180 db backup pron' "$WORK/calls"
+! grep -q 'backup — 프로필은 꺼져' "$WORK/log" || exit 1
+cp "$WORK/release.env" "$WORK/before-on-demand.env"
+failure TEST_HASH=h4 TEST_RUNNING='api db pron proxy web'
+grep -q 'pron 프로필에는 4번째 인자 또는 PRON_IMAGE 가 필요하다' "$WORK/log"
+cmp "$WORK/before-on-demand.env" "$WORK/release.env"
+failure TEST_HASH=h4 TEST_RUNNING_FAILURE=true
+grep -q '도는 서비스를 읽지 못했다' "$WORK/log"
+cmp "$WORK/before-on-demand.env" "$WORK/release.env"
 # 9단계가 실패하면 맞추지 못한 서비스 이름으로 멈춘다(새 판은 그대로다).
 failure TEST_HASH=h4 TEST_OPS_ACTIVE=true OPS_IMAGE="$OPS_TAG" TEST_PROFILE_FAILURE=true
 grep -q '✗ 프로필 서비스(ops)가 180초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다' "$WORK/log"
