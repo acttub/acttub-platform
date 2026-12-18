@@ -185,6 +185,7 @@ class Grafana:
                 with self.opener.open(request, timeout=20) as response:
                     return json.load(response)
             except HTTPError as error:
+                error.close()
                 if optional and error.code == 404:
                     return None
                 if attempt == len(waits) or error.code not in READ_RETRY_STATUS:
