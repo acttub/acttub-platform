@@ -79,6 +79,6 @@ class MemoryWorkerSchedulerDrainTest {
     private MemoryWorkerScheduler scheduler(ActorMemoryUpdateWorker actor) {
         ObjectProvider<ActorMemoryUpdateWorker> actorProvider = mock(ObjectProvider.class);
         when(actorProvider.getIfAvailable()).thenReturn(actor);
-        return new MemoryWorkerScheduler(actorProvider, executor, new RecordingFailureReporter());
+        return new MemoryWorkerScheduler(actorProvider, executor, new RecordingFailureReporter(), 20);
     }
 }

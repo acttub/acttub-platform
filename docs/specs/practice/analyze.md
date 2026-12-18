@@ -75,8 +75,10 @@ video_transcripts.status — 영상 단위 받아쓰기(원문·단어 시각·�
   free_daily_coaching_limit이다. 정본은 [billing.subscription](../billing/subscription.md)과 [practice.start](start.md#입력출력)다.
 - 명시적 취소("그만두기")는 failed/cancelled로 종결하고 늦은 완료·재큐를 받지 않는다. 화면 이탈은 취소가 아니다. 앱의 옛
   "분석 포기 = 연습 숨김"은 없앤다.
-- 작업을 집은 워커가 끝내지 못하고 죽으면(배포 재시작, 메모리 부족 종료) lease(`ANALYSIS_LEASE_SEC`, 기본 30분)가 지난 뒤 다음
-  워커가 그 작업을 다시 집는다. 시도 수는 집을 때마다 오른다. 세 번째 시도의 lease까지 지나면 정리가 작업을 failed/max_attempts,
+- 배포로 서버가 꺼지면 워커는 새 작업을 집지 않고, 하던 분석을 `ANALYSIS_WORKER_DRAIN_SEC`까지 기다린 뒤 끊어 pending으로 돌린다
+  (사유 shutdown, 시도 수는 그대로). 다음 서버가 lease를 기다리지 않고 바로 다시 집는다.
+- 작업을 집은 워커가 끝내지 못하고 죽으면(메모리 부족 종료, 종료 유예를 넘긴 강제 종료) lease(`ANALYSIS_LEASE_SEC`, 기본 30분)가
+  지난 뒤 다음 워커가 그 작업을 다시 집는다. 시도 수는 집을 때마다 오른다. 세 번째 시도의 lease까지 지나면 정리가 작업을 failed/max_attempts,
   회차를 closed/analysis_failed로 닫아 배우가 다시 시도할 수 있다. 죽은 줄 알았던 워커가 뒤늦게 끝내면 토큰이 바뀌어 저장 전체가
   되돌아간다(「예외」).
 - 분석이 전부 실패한 회차는 코치 대화를 열 수 없다([practice.coach](coach.md#예외)).
@@ -106,6 +108,7 @@ video_transcripts.status — 영상 단위 받아쓰기(원문·단어 시각·�
 - 화면을 떠나고 돌아옴: 서버 상태를 다시 읽고 작업은 계속 돌았다.
 - 전부 실패한 회차에서 코치 시작: 409.
 - lease 만료 뒤 재선점 없이 완료: 저장된다. 재선점 뒤 이전 워커 완료: 롤백.
+- 배포로 서버가 꺼질 때 분석 중: 작업은 pending/shutdown(시도 수 1)이고 다음 서버가 lease 전에 다시 집는다(시도 수 2).
 - 집은 워커가 죽음: lease가 지나면 다음 워커가 다시 집어 끝낸다(시도 수 2, 회차 conversing). 세 번 모두 죽음: 다시 집지 않고 정리가
   failed/max_attempts, 회차 closed/analysis_failed.
 - 파일만 파기한 영상의 분석 조회(활성 소유자): 200, 저장된 요약.
