@@ -78,7 +78,7 @@ test('30초마다, 앱이 앞으로 올 때 다시 묻고, 화면을 떠나면 �
 });
 
 test('하드웨어 뒤로 가기를 막는다', async () => {
-  let handler: (() => boolean | null | undefined) | undefined;
+  let handler: Parameters<typeof BackHandler.addEventListener>[1] | undefined;
   const remove = jest.fn();
   jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, fn) => {
     handler = fn;
@@ -86,7 +86,7 @@ test('하드웨어 뒤로 가기를 막는다', async () => {
   });
   const view = await render(<MaintenanceScreen />);
 
-  expect(handler?.()).toBe(true);
+  expect(handler?.({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
   await view.unmount();
   expect(remove).toHaveBeenCalledTimes(1);
 });

@@ -15,8 +15,9 @@
 
 - 네이티브 모듈을 포함한 전체 기능 검증은 development build에서 합니다. Expo Go로 열리는
   제한된 경로를 전체 앱 검증으로 간주하지 않습니다.
-- `typedRoutes` 타입은 `.expo/types`에 생성됩니다. 라우트 타입 오류를 판정하기 전에 현재
-  라우트에서 타입을 다시 생성하고, 오래된 `.expo/` 산출물을 코드 오류로 해석하지 않습니다.
+- 타입 검사는 `npm run typecheck`로 합니다. typedRoutes 타입(`.expo/types`)을 현재 라우트로 다시 만든 뒤
+  `tsc`를 돌리며 CI `mobile` 잡도 같은 명령을 씁니다. `tsc`만 돌리면 `.expo/types`가 없을 때 라우트 검사가
+  오류 없이 꺼지고, 오래된 `.expo/` 산출물은 실재 라우트를 오류로 냅니다.
 - PostHog(화면 녹화·탭 기록)는 development build에서 꺼져 있으므로 preview-prod 빌드로 확인합니다.
 
 ## 네이티브·EAS
