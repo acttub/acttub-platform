@@ -90,6 +90,29 @@ class ClasspathAdmissionsCatalogTest {
     }
 
     @Test
+    void sameYearResultsAreToldApartBySegment() {
+        String results = """
+                {"universities":[{"id":"u1"}],
+                 "notices":[{"id":"n1","university_id":"u1","results":[
+                   {"year":2026,"segment":"연기-남"},
+                   {"year":2026,"segment":"연기-여"},
+                   {"year":2025,"segment":"남자"},
+                   {"year":2025},
+                   {"year":2024,"segment":"보컬"},
+                   {"year":2024,"segment":"보컬"},
+                   {"year":2023,"segment":"실기우수자"},
+                   {"year":2022,"segment":" "}]}]}
+                """;
+
+        assertThatThrownBy(() -> new ClasspathAdmissionsCatalog(reading(results)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("invalid admissions data: "
+                        + "n1: results[2025] 같은 학년도 결과가 여럿인데 segment 없음; "
+                        + "n1: results[2024].segment 중복 보컬; "
+                        + "n1: results[2022].segment= ");
+    }
+
+    @Test
     void unreadableDocumentStopsStartup() {
         ObjectMapper failing = new ObjectMapper() {
             @Override

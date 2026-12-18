@@ -234,8 +234,7 @@ test("지난 학년도 탭은 경쟁률과 모집·지원·학생부 숫자를 �
   assert.equal(screen.getByText("대학 1곳").textContent, "대학 1곳");
 });
 
-test("한 공고의 같은 해 결과 둘(남·여)은 프리렌더 학년도 탭에서도 key 가 겹치지 않는 두 줄로 선다", () => {
-  // 프리렌더 목록 자료는 결과의 note 를 빼므로, 두 결과를 가르는 값이 note 말고는 없어도 줄이 갈려야 한다.
+test("한 공고의 같은 해 결과 둘(남·여)은 프리렌더 학년도 탭에서도 구분을 단 두 줄로 선다", () => {
   const split = toAdmissionsListPayload(
     normalizeAdmissions({
       ...payload,
@@ -244,8 +243,8 @@ test("한 공고의 같은 해 결과 둘(남·여)은 프리렌더 학년도 �
         {
           ...payload.notices[0],
           results: [
-            { year: 2026, competition_rate: "94.37:1", quota: 19, applicants: 1793, note: "연기-남" },
-            { year: 2026, competition_rate: "147.39:1", quota: 18, applicants: 2653, note: "연기-여" },
+            { year: 2026, segment: "연기-남", competition_rate: "94.37:1", quota: 19, applicants: 1793, note: "남 근거" },
+            { year: 2026, segment: "연기-여", competition_rate: "147.39:1", quota: 18, applicants: 2653, note: "여 근거" },
           ],
         },
       ],
@@ -261,8 +260,14 @@ test("한 공고의 같은 해 결과 둘(남·여)은 프리렌더 학년도 �
 
     const rows = screen.getAllByRole("link", { name: /서울예술대/ });
     assert.deepEqual(
-      rows.map((row) => within(row).getByText(/:1$/).textContent),
-      ["147.39:1", "94.37:1"],
+      rows.map((row) => [
+        within(row).getByText(/^연기과/).textContent,
+        within(row).getByText(/:1$/).textContent,
+      ]),
+      [
+        ["연기과 · 수시 · 연기-여", "147.39:1"],
+        ["연기과 · 수시 · 연기-남", "94.37:1"],
+      ],
     );
   } finally {
     console.error = originalError;
