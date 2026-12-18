@@ -16,16 +16,15 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.type.AnnotationMetadata;
 import org.springframework.core.type.classreading.CachingMetadataReaderFactory;
+import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
-/**
- * 우리 컨트롤러의 핸들러 전부. 빈을 띄우지 않고 클래스에서 읽으므로 조건이 붙어 평소 기동에는 없는 컨트롤러(운영 토큰, PG 심사,
- * 웹 결제)도 든다. 경로와 메서드는 Spring 이 기동 때 쓰는 것과 같은 {@link RequestMappingHandlerMapping} 이 읽는다.
- */
 final class HandlerRoutes {
 
     private static final String CLASS_FILES = "classpath*:com/acttub/actingapi/**/*.class";
@@ -33,10 +32,8 @@ final class HandlerRoutes {
     private HandlerRoutes() {
     }
 
-    /** 메서드 하나와 경로 패턴 하나에 핸들러 하나. 메서드를 적지 않은 매핑은 {@code *} 한 줄이다. */
     record Route(String method, String pattern, HandlerMethod handler) {
 
-        /** 패턴의 변수 자리를 채운 실제 경로 하나. */
         String samplePath() {
             return pattern.replaceAll("\\{[^}]+}", "x");
         }
@@ -47,7 +44,25 @@ final class HandlerRoutes {
         }
     }
 
+    private static final List<Route> ROUTES = scan();
+
     static List<Route> all() {
+        return ROUTES;
+    }
+
+    static AccessLevel level(String method, String path) {
+        PathContainer asked = PathContainer.parsePath(path);
+        Route chosen = ROUTES.stream()
+                .filter(route -> route.method().equals(method))
+                .filter(route -> PathPatternParser.defaultInstance.parse(route.pattern()).matches(asked))
+                .min(Comparator.comparing(
+                        route -> PathPatternParser.defaultInstance.parse(route.pattern()), PathPattern.SPECIFICITY_COMPARATOR))
+                .orElseThrow(() -> new AssertionError(method + " " + path + " 를 받는 핸들러가 없다"));
+        return ConsentGateInterceptor.declaredLevel(chosen.handler())
+                .orElseThrow(() -> new AssertionError(chosen + " 에 접근 등급 표시가 없다"));
+    }
+
+    private static List<Route> scan() {
         Mappings mappings = new Mappings();
         DefaultListableBeanFactory types = new DefaultListableBeanFactory();
         List<Route> routes = new ArrayList<>();
@@ -70,19 +85,16 @@ final class HandlerRoutes {
         if (routes.size() < 200) {
             throw new AssertionError("핸들러를 " + routes.size() + "개만 찾았다. 컨트롤러 찾기가 깨졌다");
         }
-        return routes;
+        return List.copyOf(routes);
     }
 
-    /**
-     * {@code @Controller} 가 붙은 main 클래스. 컴포넌트 스캐너는 조건({@code @ConditionalOn…})이 안 맞는 클래스를 빼므로 쓰지
-     * 않고 클래스 파일의 애노테이션만 읽는다.
-     */
+    /** 컴포넌트 스캐너는 조건({@code @ConditionalOn…})이 안 맞는 클래스를 빼므로 쓰지 않고 클래스 파일의 애노테이션만 읽는다. */
     private static List<Class<?>> controllers() {
         CachingMetadataReaderFactory readers = new CachingMetadataReaderFactory();
         List<Class<?>> controllers = new ArrayList<>();
         try {
             for (Resource file : new PathMatchingResourcePatternResolver().getResources(CLASS_FILES)) {
-                if (file.getURL().toString().contains("/test/")) {
+                if (file.getURL().toString().contains("/java/test/")) {
                     continue;
                 }
                 AnnotationMetadata annotations = readers.getMetadataReader(file).getAnnotationMetadata();
@@ -97,7 +109,6 @@ final class HandlerRoutes {
         return controllers;
     }
 
-    /** {@code getMappingForMethod} 는 protected 다. 빈이 없는 컨텍스트로 초기화만 한다. */
     private static final class Mappings extends RequestMappingHandlerMapping {
         Mappings() {
             StaticApplicationContext empty = new StaticApplicationContext();

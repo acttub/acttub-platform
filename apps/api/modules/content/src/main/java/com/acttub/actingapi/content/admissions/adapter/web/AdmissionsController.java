@@ -3,6 +3,8 @@ package com.acttub.actingapi.content.admissions.adapter.web;
 import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionsResponse;
 import com.acttub.actingapi.content.admissions.app.AdmissionsCatalog;
 import com.acttub.actingapi.content.admissions.app.AdmissionsService;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/v2/admissions")
 @ConditionalOnResource(resources = AdmissionsCatalog.RESOURCE)
+@Access(AccessLevel.OUTSIDE_GATE)
 class AdmissionsController {
     private final AdmissionsService admissions;
 

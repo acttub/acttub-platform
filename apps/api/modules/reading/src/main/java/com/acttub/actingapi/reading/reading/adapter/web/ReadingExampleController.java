@@ -1,5 +1,7 @@
 package com.acttub.actingapi.reading.reading.adapter.web;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.ReadingExampleDtos.ListResponse;
 import com.acttub.actingapi.reading.reading.adapter.web.ReadingExampleDtos.StartRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ReadingExampleDtos.StartedResponse;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/reading/examples")
+@Access(AccessLevel.PROTECTED)
 class ReadingExampleController {
     private final ReadingExampleService examples;
     private final AccessGate auth;

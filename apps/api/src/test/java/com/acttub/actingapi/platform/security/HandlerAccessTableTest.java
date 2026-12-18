@@ -8,17 +8,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-/**
- * 핸들러마다 요청 배관의 세 판정이 무엇인지 적은 표({@code handler-access-table.txt})를 코드와 대조한다.
- *
- * <p>공개 경로 표 세 곳을 핸들러의 접근 등급 표시 하나로 옮기는 동안(SOMA-1324) 이 표가 「어느 경로가 열려 있는가」의
- * 기준선이다. 표를 옮기는 변경은 이 파일을 바꾸지 않아야 한다. 값은 표를 읽지 않고 실제 인터셉터와 필터를 불러 얻는다.
- */
 class HandlerAccessTableTest {
 
     private static final Path TABLE = Path.of("src/test/resources/handler-access-table.txt");
@@ -69,39 +62,5 @@ class HandlerAccessTableTest {
 
     private static MockHttpServletRequest request(HandlerRoutes.Route route) {
         return new MockHttpServletRequest(route.method(), route.samplePath());
-    }
-
-    /** 어느 단계를 불렀는지만 적는다. */
-    private static final class RecordingGate extends AccessGate {
-        private final List<String> called;
-
-        RecordingGate(List<String> called) {
-            super(null, null, null, null);
-            this.called = called;
-        }
-
-        @Override
-        public AuthenticatedUser gatedUser(HttpServletRequest request) {
-            called.add("gatedUser");
-            return null;
-        }
-
-        @Override
-        public AuthenticatedUser consentedUser(HttpServletRequest request) {
-            called.add("consentedUser");
-            return null;
-        }
-
-        @Override
-        public AuthenticatedUser privacyConsentedUser(HttpServletRequest request) {
-            called.add("privacyConsentedUser");
-            return null;
-        }
-
-        @Override
-        public AuthenticatedUser guestUser(HttpServletRequest request) {
-            called.add("guestUser");
-            return null;
-        }
     }
 }

@@ -2,6 +2,8 @@ package com.acttub.actingapi.reading.reading.adapter.web;
 
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.ImportDtos.UploadRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ImportDtos.UploadResponse;
 import com.acttub.actingapi.reading.reading.app.ScriptUploadService;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/reading/uploads")
+@Access(AccessLevel.PROTECTED)
 class ScriptUploadController {
     private final ScriptUploadService uploads;
     private final AccessGate auth;
