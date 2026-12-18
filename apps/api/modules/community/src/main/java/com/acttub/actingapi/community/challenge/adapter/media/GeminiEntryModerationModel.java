@@ -8,6 +8,7 @@ import com.acttub.actingapi.community.challenge.app.AiReportRepository.Video;
 import com.acttub.actingapi.community.challenge.app.EntryModerationModel;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.integration.observation.GeminiDirectVideoModel;
+import com.acttub.actingapi.integration.observation.ReplyTrace;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
@@ -59,7 +60,10 @@ class GeminiEntryModerationModel implements EntryModerationModel {
                 if (System.nanoTime() >= deadline) throw new IllegalStateException("video processing timed out");
                 Thread.sleep(1000);
             }
-            return new Output(model.compare(List.of(uploaded), List.of("참여작 영상"), instruction), model.model());
+            ReplyTrace usage = new ReplyTrace(false);
+            DirectVideoModel.Video ready = uploaded;
+            String text = usage.run(() -> model.compare(List.of(ready), List.of("참여작 영상"), instruction));
+            return new Output(text, model.model(), usage.tokens(model.model()));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("entry moderation interrupted", interrupted);
