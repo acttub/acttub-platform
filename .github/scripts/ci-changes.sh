@@ -62,6 +62,7 @@ while IFS= read -r f; do
     *) web=true ;;
   esac
   case "$f" in
+    # mobile 잡 「앱 API 타입」이 커밋한 v2-schema.d.ts 를 이 파일의 생성 결과와 견주고,
     # apps/mobile/tests/helpers/practice-api.mjs·api-upload-task.mjs 가 읽는다.
     apps/api/spec/*) mobile=true ;;
     apps/api/*|apps/web/*|apps/ops/*|deploy/*) ;;
