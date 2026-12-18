@@ -2,46 +2,18 @@
 
 ## 목표
 
-프로덕션 빌드의 랜딩 페이지(`/`)가 모바일 Lighthouse 성능 예산을 지키게 합니다. 예산 값과
-측정 횟수는 [lighthouserc.cjs](lighthouserc.cjs)가 정본입니다. 여러 번 측정한 중앙값으로
-판정해 한 번의 이례적인 측정이 결과를 결정하지 않게 합니다.
-
-성능 명령(`pnpm perf`, `pnpm perf:web`, `pnpm perf:healthcheck`)이 무엇을 하는지는 루트와 `apps/web`의
-`package.json` 스크립트가 정본입니다. 루트의 `pnpm perf`는 웹을 빌드한 뒤 예산을 검증하고, 빌드 없이 재려면 `pnpm perf:web`을 씁니다.
-
-최종 확인에서는 측정 횟수를 다섯 번으로 늘릴 수 있습니다.
-
-```sh
-LHCI_RUNS=5 pnpm perf
-```
-
-`pnpm perf:web` 실행 시 Lighthouse CI는 `pnpm start`로 **실제 배포와 같은
-Next 서버**를 3000 포트에 띄워 측정합니다. `pnpm dev`가 떠 있으면 포트가 겹치므로 먼저
-내려야 합니다. 보고서는 `apps/web/artifacts/lighthouse/mobile/`에 저장되며 Git 추적
-대상에서 제외됩니다.
-
-## 허용 기준
-
-Next 서버의 `/`를 모바일로 측정한 결과가 [lighthouserc.cjs](lighthouserc.cjs)의 `assertions`에
-있는 예산 — Performance 점수, Largest Contentful Paint(LCP), Cumulative Layout Shift(CLS),
-Total Blocking Time(TBT) — 을 모두 만족해야 합니다.
-
-TBT는 반복 가능한 실험실 진단 지표이며, 필드 전용 지표인 INP를 대체하지 않습니다.
-이 문서는 성능 계약을 다룹니다. 일반 변경 검증은
-[ci.yml](../../.github/workflows/ci.yml)의 `web` 잡에 정의된 명령과 순서를 함께 따릅니다.
-전체 릴리스 완료 조건은 [브랜치·릴리스 전략](../../docs/BRANCHING-STRATEGY.md)에서 확인합니다.
+프로덕션 빌드의 랜딩 페이지(`/`)가 모바일 Lighthouse 성능 예산을 지키게 합니다. 예산 값·측정 횟수·중앙값 판정은
+[lighthouserc.cjs](lighthouserc.cjs), 명령은 루트와 `apps/web`의 `package.json`의 `perf*` 스크립트가 정본입니다.
 
 ## 측정 범위
 
-현재 자동 측정은 공개 화면인 `/`만 대상으로 합니다. `/terms`는 API가 제공하는 동의 문서에
-의존하므로 Lighthouse 수집 대상에 넣지 않습니다. 안정적인 API 픽스처가 마련된 뒤 별도
-시나리오로 추가합니다. 웹 연습 화면(`/home`·`/practice/**`)은 없앴고 `/app`으로 이동하므로 측정하지 않습니다.
+`/terms`는 API가 제공하는 동의 문서에 의존하므로 Lighthouse 수집 대상에 넣지 않습니다. 안정적인 API 픽스처가
+마련된 뒤 별도 시나리오로 추가합니다.
 
 ## 실험실 점수와 Core Web Vitals
 
 0~100 결과는 Lighthouse 실험실 점수입니다. 실제 Core Web Vitals는 배포 후 실제
 사용자 기반 Chrome UX Report 또는 Search Console 데이터로 확인합니다. 이 필드
-데이터의 누적 기간은 일상적인 개발 피드백 루프로 사용할 수 없습니다.
+데이터의 누적 기간은 일상적인 개발 피드백 루프로 사용할 수 없습니다. TBT는 실험실 진단 지표이며 INP를 대체하지 않습니다.
 
-Lighthouse CI 버전은 고정합니다. Lighthouse 또는 Chrome 버전이 바뀌면 점수도 달라질
-수 있으므로 의도적으로 업그레이드하고 새 기준선을 기록합니다.
+Lighthouse 또는 Chrome 버전이 바뀌면 점수도 달라질 수 있으므로 의도적으로 업그레이드하고 새 기준선을 기록합니다.
