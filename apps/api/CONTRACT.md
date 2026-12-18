@@ -1109,14 +1109,17 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - Pro 성공 차감은 계정별 advisory transaction lock 안에서 월 합계를 재검사한다. 외부 합성·업로드는 트랜잭션 밖이다.
 - 캐시 키는 `sha256(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT)`(`CloudVoiceService.hash`, `CACHE_FORMAT`=`wav2`) 이고 객체 키는 `reading-voice/{hash}.wav` 다. 캐시 적중은
   합성과 사용량 증가 없이 성공하고, 새 합성 성공만 일 사용량을 1 올린다(`PostgresCloudVoiceRepository`).
-- 모델 호출에는 대사 원문 하나와 고른 prebuilt voice만 싣는다(`CloudVoiceService`).
-- V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 는 사용자와 연결하지 않는다.
+- 모델 호출에는 대사 원문 하나와 엔진의 목소리 이름만 싣는다(`GeminiVoiceEngine`·`S3ProVoiceEngine` 과 그 단계 어댑터).
+  모델·목소리·키·단계는 엔진이 갖고, 캐시·사용량·붙들기는 `CloudVoiceService` 가 갖는다.
+- V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 와 V114 의 `stage`(만든 단계, 비어 있어도 된다)는
+  사용자와 연결하지 않는다.
   `reading_voice_usage(user_id, day, lines, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresReadingAccountErasure`).
 
 **상대역 목소리 목록과 샘플 (SOMA-1265)** — 제품 규칙의 정본: [reading.cast](../../docs/specs/reading/cast.md)(「목소리 목록」, 자동 규칙)
 
 - 목록 자료는 `src/main/resources/reading/voice-sets.json` 한 곳이고 샘플 파일은 같은 폴더의 `voice-samples/` 에 둔다. 부팅 때
-  읽고 모양(엔진 둘, 성별마다 자리 다섯, 이름 두 말, 있는 샘플 파일, 알려진 스타일, 두 엔진에서 같은 자리의 같은 스타일)이 틀리면 뜨지 않는다. 앱의 넣어 둔 목록은
+  읽고 모양(목록 셋 — 고품질 엔진마다 `gemini`·`s3-pro` 와 기기 `device`, 성별마다 자리 다섯, 이름 두 말, 있는 샘플 파일, 알려진 스타일, 모든
+  목록에서 같은 자리의 같은 스타일, 이 서버 엔진의 목록)이 틀리면 뜨지 않는다. 앱의 넣어 둔 목록은
   이 파일의 사본이고 앱 시험이 둘이 같은지 본다.
 - 샘플 경로는 `/v2/public/**` 라 게이트·토큰 검증 밖이고, 앱 판과 무관한 정적 파일이라 `ClientVersionFilter` 도 보지 않는다(앱은 재생기에 주소만 넘긴다).
   목록에 적힌 파일만 준다. 파일을 바꿀 때는 이름을 바꾼다(하루 캐시).

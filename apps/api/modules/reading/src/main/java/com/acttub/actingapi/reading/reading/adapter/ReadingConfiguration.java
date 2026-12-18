@@ -1,8 +1,11 @@
 package com.acttub.actingapi.reading.reading.adapter;
 
+import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 import com.acttub.actingapi.reading.reading.app.RetranscribeRepository;
 import com.acttub.actingapi.reading.reading.app.RetranscribeSettings;
@@ -42,7 +45,14 @@ import com.acttub.actingapi.reading.reading.adapter.voice.SessionUpcomingVoiceLi
 import com.acttub.actingapi.reading.reading.app.SessionService;
 import com.acttub.actingapi.reading.reading.app.VoiceModelService;
 import com.acttub.actingapi.reading.reading.app.VoiceModelStorage;
-import com.acttub.actingapi.reading.reading.app.VoiceSynthesizer;
+import com.acttub.actingapi.reading.reading.app.GeminiVoiceEngine;
+import com.acttub.actingapi.reading.reading.app.S3ProVoiceEngine;
+import com.acttub.actingapi.reading.reading.app.VoiceEngine;
+import com.acttub.actingapi.reading.reading.app.VoiceStage;
+import com.acttub.actingapi.reading.reading.adapter.voice.FfmpegMp3;
+import com.acttub.actingapi.reading.reading.adapter.voice.FishVoiceStage;
+import com.acttub.actingapi.reading.reading.adapter.voice.OpenRouterVoiceStage;
+import com.acttub.actingapi.reading.reading.adapter.voice.SpeechCall;
 import com.acttub.actingapi.reading.reading.domain.ScriptFileRules;
 import com.acttub.actingapi.reading.reading.domain.ScriptSplitMode;
 import com.acttub.actingapi.reading.reading.domain.ScriptSplitRules;
@@ -72,15 +82,12 @@ class ReadingConfiguration {
 
     @Bean
     CloudVoiceSettings cloudVoiceSettings(
-            @Value("${GEMINI_TTS_MODEL:}") String model,
-            @Value("${GEMINI_TTS_API_KEY:}") String ttsKey,
-            @Value("${GEMINI_API_KEY:}") String legacyKey,
             @Value("${READING_VOICE_FREE_UNTIL:}") String freeUntil,
             @Value("${READING_VOICE_DAILY_LINE_CAP:300}") int dailyCap,
             @Value("${READING_VOICE_MONTHLY_LINE_CAP:75000}") int monthlyCap,
             @Value("${READING_VOICE_PRO_MONTHLY_LINE_CAP:10000}") int proMonthlyCap) {
-        return new CloudVoiceSettings(model, com.acttub.actingapi.integration.llm.ApiKeys.firstNonBlank(ttsKey, legacyKey),
-                freeUntil == null || freeUntil.isBlank() ? null : OffsetDateTime.parse(freeUntil), dailyCap, monthlyCap, proMonthlyCap);
+        return new CloudVoiceSettings(freeUntil == null || freeUntil.isBlank() ? null : OffsetDateTime.parse(freeUntil),
+                dailyCap, monthlyCap, proMonthlyCap);
     }
 
     /** 리딩 기기 목소리 모델 fp16 묶음 위치(SOMA-747). 비우면 앱은 원본 fp32 를 받는다. */
@@ -90,17 +97,41 @@ class ReadingConfiguration {
         return new VoiceModelService(storage, prefix);
     }
 
+    /**
+     * 고품질 목소리 엔진(cloud-voice.md 「엔진과 단계」). S3 Pro 키가 하나라도 있으면 S3 Pro, 둘 다 없으면 Gemini 다. 따로 켜는
+     * 스위치는 없다 — 서버에 키를 넣는 것이 그 서버의 엔진을 바꾸는 일이고, dev 와 운영이 같은 규칙을 따른다.
+     */
     @Bean
-    VoiceSynthesizer voiceSynthesizer(@Qualifier("geminiTtsClient") Client client, CloudVoiceSettings settings) {
-        return new GeminiVoiceSynthesizer(client, settings.model());
+    VoiceEngine voiceEngine(@Qualifier("geminiTtsClient") Client client,
+            @Value("${GEMINI_TTS_MODEL:}") String model,
+            @Value("${GEMINI_TTS_API_KEY:}") String ttsKey,
+            @Value("${GEMINI_API_KEY:}") String legacyKey,
+            @Value("${OPENROUTER_TTS_API_KEY:}") String openRouterKey,
+            @Value("${FISH_AUDIO_API_KEY:}") String fishKey,
+            ObjectMapper json, Clock clock) {
+        if (openRouterKey.isBlank() && fishKey.isBlank()) {
+            return new GeminiVoiceEngine(new GeminiVoiceSynthesizer(client, model), model,
+                    com.acttub.actingapi.integration.llm.ApiKeys.firstNonBlank(ttsKey, legacyKey));
+        }
+        SpeechCall call = new SpeechCall(HttpClient.newHttpClient(), clock, FfmpegMp3::decode);
+        return new S3ProVoiceEngine(s3ProStages(openRouterKey, fishKey, json, call), clock);
+    }
+
+    /** S3 Pro 단계를 부를 순서대로(cloud-voice.md 「엔진과 단계」의 표). 키가 없는 단계는 뺀다. */
+    static List<VoiceStage> s3ProStages(String openRouterKey, String fishKey, ObjectMapper json, SpeechCall call) {
+        List<VoiceStage> stages = new ArrayList<>();
+        if (!openRouterKey.isBlank()) stages.add(OpenRouterVoiceStage.free(openRouterKey.strip(), json, call));
+        if (!fishKey.isBlank()) stages.add(new FishVoiceStage(fishKey.strip(), json, call));
+        if (!openRouterKey.isBlank()) stages.add(OpenRouterVoiceStage.paid(openRouterKey.strip(), json, call));
+        return stages;
     }
 
     @Bean
     CloudVoiceService cloudVoiceService(CloudVoiceRepository repository, CloudVoiceStorage storage,
-            VoiceSynthesizer synthesizer, CloudVoiceSettings settings, Clock clock, ObjectProvider<VoicePlan> plan,
+            VoiceEngine engine, CloudVoiceSettings settings, Clock clock, ObjectProvider<VoicePlan> plan,
             SessionRepository sessions, ScriptRepository scripts) {
         // 회차의 다음 상대 대사를 미리 만든다(SOMA-949).
-        return new CloudVoiceService(repository, storage, synthesizer, settings, clock,
+        return new CloudVoiceService(repository, storage, engine, settings, clock,
                 plan.getIfAvailable(() -> VoicePlan.NONE), new SessionUpcomingVoiceLines(sessions, scripts), null);
     }
 

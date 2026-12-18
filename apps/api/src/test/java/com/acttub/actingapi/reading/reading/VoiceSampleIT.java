@@ -34,12 +34,12 @@ class VoiceSampleIT {
     void everyListedSampleIsServedWithoutHeaders() throws Exception {
         List<String> urls = new ArrayList<>();
         JsonNode sets = mapper.readTree(classpath("reading/voice-sets.json"));
-        for (String engine : List.of("cloud", "device")) {
+        for (String list : List.of("gemini", "s3-pro", "device")) {
             for (String gender : List.of("female", "male")) {
-                sets.path(engine).path(gender).forEach(slot -> urls.add(slot.path("sample_url").stringValue(null)));
+                sets.path(list).path(gender).forEach(slot -> urls.add(slot.path("sample_url").stringValue(null)));
             }
         }
-        assertThat(urls).hasSize(20);
+        assertThat(urls).hasSize(30);
         for (String url : urls) {
             var response = mvc.perform(get(url)).andReturn().getResponse();
             assertThat(response.getStatus()).as(url).isEqualTo(200);
