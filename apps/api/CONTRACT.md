@@ -264,8 +264,8 @@ JDBC URL·username·password 로 변환한다 — `platform/config/DatabaseUrl` 
 선점(`ExternalOperationClaimer`)과 그 검증(`ExternalOperationIT`)은 옛 큐 워커와 함께 지웠다(SOMA-1140).
 
 옛 표의 모니터링 메타데이터 컬럼(`waiting_since`·`execution_started_at`·`monitoring_*`·실패 분류)은 그대로 둔다. 지금은
-아무도 쓰지 않고, 상태 표본 게이지(`ExternalOperationMetrics`)만 읽는다. 실행 횟수·종료 사건 카운터는 옛 큐 워커와 함께
-지웠다. 이전 앱으로 복구할 때 추가 컬럼을 삭제하지 않는다.
+아무도 읽거나 쓰지 않는다. 실행 횟수·종료 사건 카운터는 옛 큐 워커와 함께, 상태 표본 게이지와 하루 한도의 옛 표 셈은
+SOMA-1330 에서 지웠다. 이전 앱으로 복구할 때 추가 컬럼을 삭제하지 않는다.
 
 ### 5-8. 네이티브 SQL 작성 규칙 (실측)
 
@@ -1187,7 +1187,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   - 시작은 **회차 하나와 분석 작업 하나를 한 트랜잭션**에서 만든다.
   - **잠그는 순서가 규칙을 세운다**: 시작은 **영상 행**(보관함의 삭제·파기와 같은 행)을 잡고, 이어하기·재시도는
     **묶음의 첫 행**을 잡으며, 게스트의 하루 한도는 **사용자 행**을 잡고 센다(`PostgresPracticeRepository#overQuota`,
-    `ai_jobs` 와 옛 `external_operations` 의 `analyze` 를 함께 센다).
+    `ai_jobs` 의 `analyze` 를 센다).
   - 경험 판은 `PracticeRules.threeLayers` 가 정한다.
   - 차수는 묶음 잠금과 `uq_practices_root_ordinal` 로 발급한다.
   - 취소는 작업의 **lease 를 지워** 늦은 완료와 재큐를 막는다.

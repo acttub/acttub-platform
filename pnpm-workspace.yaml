@@ -19,7 +19,5 @@ allowBuilds:
   es5-ext: false
   # astro·vite(ops)가 끌고 온다. 설치 스크립트는 플랫폼 바이너리를 확인할 뿐이고, 바이너리는 선택 의존성으로 이미 깔린다.
   esbuild: false
-  # onnxruntime-web(상대역 리딩)이 끌고 온다. 설치 스크립트는 코드 생성용이라 우리 쪽에서 쓸 일이 없다.
-  protobufjs: false
   sharp: true
   unrs-resolver: true

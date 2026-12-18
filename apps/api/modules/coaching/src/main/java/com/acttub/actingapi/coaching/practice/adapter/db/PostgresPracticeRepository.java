@@ -43,7 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>회차와 작업은 한 트랜잭션이다 — 도중에 실패하면 둘 다 없다.
  *
  * <p>{@code practices} 한 표만 쓰는 문장은 {@link PracticeJpaRepository} 의 JPQL·HQL 이다. 회차를 화면에 싣는 조회와 다른 기능의
- * 표(videos·analyses·coach_*·ai_jobs·users·external_operations·reading_sessions·challenge_entries)를 함께 보거나 쓰는
+ * 표(videos·analyses·coach_*·ai_jobs·users·reading_sessions·challenge_entries)를 함께 보거나 쓰는
  * 문장은 native 로 남았다(apps/api/CONTRACT.md §5-9,
  * {@code native-sql-files.txt} 의 남김 줄).
  */
@@ -529,11 +529,7 @@ class PostgresPracticeRepository implements PracticeRepository {
         return practices.closeReason(practiceId);
     }
 
-    /**
-     * 게스트의 하루 분석 요청 수. 사용자 행을 잡고 센다 — 겹쳐 온 시작이 함께 한도를 넘지 못한다. 옛 흐름
-     * ({@code external_operations})의 요청도 같은 하루에 든다: 두 흐름이 공존하는 동안 배우에게는 한 계정의
-     * 하루다.
-     */
+    /** 게스트의 하루 분석 요청 수. 사용자 행을 잡고 센다 — 겹쳐 온 시작이 함께 한도를 넘지 못한다. */
     private boolean overQuota(UUID userId, Quota quota) {
         if (quota == null) {
             return false;
@@ -547,7 +543,7 @@ class PostgresPracticeRepository implements PracticeRepository {
                     .getSingleResult();
             return sessions.intValue() >= quota.limit();
         }
-        return jobs.countRequestedSince(userId, ANALYZE, quota.since()) >= quota.limit();
+        return jobs.countEnqueuedSince(userId, ANALYZE, quota.since()) >= quota.limit();
     }
 
     private void insertPractice(UUID id, UUID rootId, int ordinal, UUID userId, NewPractice practice, Instant now) {

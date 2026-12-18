@@ -17,15 +17,15 @@
 #   1. apps/api 의 jar 로 API 이미지가 빌드되고(구운 커밋을 담는다) ffmpeg·ffprobe·curl·tesseract(한국어) 가 안에 있으며
 #      non-root 로 돈다
 #   2. 저장소 루트를 컨텍스트로 웹 이미지가 build-arg(사이트 URL·Sentry·PostHog·커밋)를 받아 빌드되고,
-#      안에는 standalone·.next/static·public 만 있다 — 소스 트리·.env 가 없고 prebuild 산출물(ort wasm·
-#      Pretendard)이 들어 있으며 non-root 로 돈다
+#      안에는 standalone·.next/static·public 만 있다 — 소스 트리·.env 가 없고 prebuild 산출물(Pretendard)이
+#      들어 있으며 non-root 로 돈다
 #   3. 임시 디렉토리에 compose.yml·proxy/nginx.conf 사본과 테스트용 .env 를 둔다(서버의 프로젝트 디렉토리 흉내)
 #   4. deploy.sh 가 release.env 를 쓰고 → pull → up → healthy 대기 → proxy 경유 /health 의 commit(api 이미지가 구워진 커밋)
 #      대조까지 초록으로 끝난다(빈 볼륨. Flyway 는 api 기동의 일부). 도는 서비스는 api·db·proxy·web 뿐이고
 #      호스트 포트를 publish 하지 않는다
 #   5. api 컨테이너 안에서 curl /health → 200, "status":"ok", services 목록, commit == 커밋 앞 7자
 #   6. web 컨테이너 안에서 GET / → 200(사이트 URL 이 HTML 에 새겨짐), GET /health → 200 이고 본문이 api 의
-#      것과 같다(rewrites 가 http://api:8080 으로 넘기고 front 망의 그 이름은 proxy 다), /ort/*·/fonts/pretendard/* → 200.
+#      것과 같다(rewrites 가 http://api:8080 으로 넘기고 front 망의 그 이름은 proxy 다), /fonts/pretendard/* → 200.
 #      proxy 경유(터널이 보는 길) /health 도 같다 — 그 길은 proxy:3000 → web(rewrites) → proxy:8080 → api 다. 터널이 보는
 #      /v2/* 는 proxy:3000 → api 로 바로 가고, 1024바이트가 넘는 JSON 을 gzip 으로 준다.
 #      web 안의 api, edge 망의 web 이 proxy 하나로만 풀린다(망 별칭)
@@ -193,14 +193,12 @@ step "웹 이미지 안: standalone·static·public 만 있고 소스·.env 가 
 web_sh() { docker run --rm --entrypoint sh "$WEB_IMAGE" -c "$1"; }
 web_sh 'test -f /app/apps/web/server.js' || fail "standalone 의 server.js 가 없다"
 web_sh 'test -d /app/apps/web/.next/static' || fail ".next/static 이 없다(스타일 없는 화면이 뜬다)"
-web_sh 'test -f /app/apps/web/public/ort/ort-wasm-simd-threaded.wasm' \
-  || fail "public/ort 가 없다 — prebuild(copy-ort.mjs)가 이미지 빌드 안에서 돌지 않았다"
 # 디렉토리가 없으면 ls 가 비영이라 $(...) 가 실패한다 — || true 로 받아야 아래 fail 이 메시지를 낸다
 # (pipefail 아래서 head 로 자르면 set -e 가 조용히 끝낸다). 첫 줄은 image_has 처럼 ${out%%...} 로 뽑는다.
 out="$(web_sh 'ls /app/apps/web/public/fonts/pretendard 2>/dev/null' || true)"
 font_ver="${out%%$'\n'*}"
 [ -n "$font_ver" ] || fail "public/fonts/pretendard 가 없다 — prebuild(copy-pretendard.mjs)가 돌지 않았다"
-echo "  server.js · .next/static · public/ort · public/fonts/pretendard/$font_ver"
+echo "  server.js · .next/static · public/fonts/pretendard/$font_ver"
 # standalone 에는 Next 가 트레이싱한 데이터 파일 둘이 원래 경로 그대로 들어온다 — OG 이미지 폰트
 # (src/lib/seo/fonts/og-font-subset.ttf)와 /admissions 의 notices.json(../api/src/main/resources/...).
 # 그래서 src/ 디렉토리 유무가 아니라 소스 파일(.ts/.tsx)·next.config·tests·.git·.env 의 유무로 판정한다.
@@ -439,8 +437,7 @@ resolved_from_edge="$(docker run --rm --network "${PROJECT}_edge" --entrypoint g
 [ "$resolved_from_edge" = "$(proxy_ip edge) " ] || fail "edge 망에서 web 이 proxy($(proxy_ip edge)) 하나로 풀리지 않는다: $resolved_from_edge"
 echo "  web → api = ${resolved_from_web}· edge → web = ${resolved_from_edge}"
 
-step "prebuild 산출물이 서빙된다 — /ort/*, /fonts/pretendard/*"
-expect_web /ort/ort-wasm-simd-threaded.wasm "onnxruntime wasm"
+step "prebuild 산출물이 서빙된다 — /fonts/pretendard/*"
 expect_web "/fonts/pretendard/$font_ver/pretendard.css" "Pretendard"
 grep -q '@font-face' <<< "$web_body" || fail "pretendard.css 에 @font-face 가 없다"
 

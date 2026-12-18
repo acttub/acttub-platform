@@ -28,11 +28,11 @@ def config(**origins):
 
 
 class RenderTest(unittest.TestCase):
-    def test_two_environments_render_54_rules_three_dashboards_two_checks_with_prod_landing(self):
+    def test_two_environments_render_44_rules_three_dashboards_two_checks_with_prod_landing(self):
         c = config()
         rules = apply.render_group(c)["rules"]
-        self.assertEqual(len(rules), 54)
-        self.assertEqual(len({r["uid"] for r in rules}), 54)
+        self.assertEqual(len(rules), 44)
+        self.assertEqual(len({r["uid"] for r in rules}), 44)
         dashboards = apply.render_dashboards(c)
         self.assertEqual(sorted(dashboards), ["acttub-infrastructure", "acttub-operations", "acttub-service"])
         for d in dashboards.values():
@@ -46,7 +46,7 @@ class RenderTest(unittest.TestCase):
         for env, other in (("dev", "prod"), ("prod", "dev")):
             c = config(**{env: "https://" + env + ".example.test"})
             rules = apply.render_group(c)["rules"]
-            self.assertEqual(len(rules), 36)
+            self.assertEqual(len(rules), 31)
             self.assertTrue(all(r["labels"]["environment"] in (env, "shared") for r in rules))
             self.assertEqual(sorted(apply.render_checks(c)), ["acttub-health-" + env])
             if env == "dev":
@@ -206,7 +206,7 @@ class ApplyTest(unittest.TestCase):
         foreign = copy.deepcopy((self.server.state["dashboards"]["foreign"], self.server.state["checks"]["other"]))
         self.run_cli("apply")
         s = self.server.state
-        self.assertEqual(len(s["groups"]["acttub-monitoring"]["rules"]), 54)
+        self.assertEqual(len(s["groups"]["acttub-monitoring"]["rules"]), 44)
         self.assertEqual(sorted(k for k in s["dashboards"] if k != "foreign"), ["acttub-infrastructure", "acttub-operations", "acttub-service"])
         self.assertEqual(sorted(k for k in s["checks"] if k != "other"), ["acttub-health-dev", "acttub-health-prod"])
         self.assertEqual((s["dashboards"]["foreign"], s["checks"]["other"]), foreign)
@@ -246,7 +246,7 @@ class ApplyTest(unittest.TestCase):
         self.server.state["contacts"] = [c for c in self.server.state["contacts"] if c["name"] != "acttub-monitoring-slack-dev"]
         changes = self.changes(self.run_cli("diff"))
         self.assertEqual(changes["contacts_missing"], ["acttub-monitoring-slack-dev"])
-        self.assertEqual(len(changes["rules_added"]), 54)
+        self.assertEqual(len(changes["rules_added"]), 44)
         with self.assertRaisesRegex(RuntimeError, "acttub-monitoring-slack-dev"):
             self.run_cli("apply")
         self.assertEqual(self.server.state["writes"], [])
@@ -280,7 +280,7 @@ class ApplyTest(unittest.TestCase):
 
     def test_check_exits_2_for_any_difference_including_contacts_and_0_only_when_nothing_differs(self):
         status, changes = self.check()
-        self.assertEqual((status, len(changes["rules_added"])), (2, 54))
+        self.assertEqual((status, len(changes["rules_added"])), (2, 44))
         self.assertEqual(self.server.state["writes"], [])
         self.run_cli("apply")
         self.assertIn("No changes.", self.run_cli("diff"))
