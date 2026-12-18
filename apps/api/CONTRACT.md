@@ -5,15 +5,11 @@
 소스 참조는 **`파일:심볼` 형식**이다. 라인 번호를 쓰지 않는다 — `dev` 가 전진하면 라인은 전부
 어긋나고, 가리키던 심볼이 사라져도 문서만 봐서는 알 수 없다.
 
-> **§ 번호는 다시 매기지 않는다.** 자바 소스·테스트·`application.yml`·`build.gradle.kts` 가
-> `(apps/api/CONTRACT.md §5-4)` 처럼 **번호로** 이 규칙들을 인용한다
-> (`grep -rn "CONTRACT.md §" src modules` 로 센다 — **`modules` 는 `src`
-> 밖이라 빠뜨리기 쉽다**). 번호를 정리하면 그 인용이 전부 조용히 어긋나므로,
-> 이관 사양(`SOMA-287`)에서 쓰던 번호를 그대로 이어받았다. §1·§3·§9~§12 가 없는 것은 그 장들이
-> 이관 절차였기 때문이다(`SOMA-403` 6단계에서 폐기). 원문은
-> [docs/archive/soma287/SPEC.md](https://github.com/acttub/acttub-platform/blob/c2b76b09/docs/archive/soma287/SPEC.md) 에 있다.
-> §2(기술 스택 표)는 `build.gradle.kts` 를 옮겨 적은 것이라 지웠고 남길 두 규칙은 §5 머리로 옮겼다. §8-2·§8-3 도
-> 지웠다(경위는 팀 위키 `research/2026-11-24-api-contract-history`).
+> **지운 번호.** §1·§2·§3·§8-2·§8-3·§9~§12 는 비워 두고 다시 쓰지 않는다. 코드·문서가 번호로 인용하는 절은
+> `.github/scripts/doc-refs.py` 가 제목과 맞춘다. §1·§3·§9~§12 는 이관 사양(`SOMA-287`)의 이관 절차 장이었다(`SOMA-403`
+> 6단계에서 폐기, 원문은 [docs/archive/soma287/SPEC.md](https://github.com/acttub/acttub-platform/blob/c2b76b09/docs/archive/soma287/SPEC.md)).
+> §2(기술 스택 표)는 `build.gradle.kts` 를 옮겨 적은 것이라 지웠고 남길 두 규칙은 §5 머리로 옮겼다. §8-2·§8-3 의
+> 경위는 팀 위키 `research/2026-11-24-api-contract-history` 에 있다.
 
 **기능의 행동(누가 무엇을 할 수 있는지, 오류 코드, 한도, 응답의 뜻, 상태 전이)은 [docs/specs/](../../docs/specs/README.md)가
 정본이다.** 이 문서는 백엔드 공통 규칙(영속·트랜잭션·락, 스키마, 오류 계약의 모양, 검증)과 기능 절마다의
