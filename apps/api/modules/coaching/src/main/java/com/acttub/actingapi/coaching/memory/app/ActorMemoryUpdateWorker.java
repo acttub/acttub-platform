@@ -134,21 +134,46 @@ public class ActorMemoryUpdateWorker {
             failureReporter.report(
                     lost, new FailureContext("ActorMemoryUpdateWorker.complete", claimed.jobId()));
         } catch (RuntimeException failure) {
-            LOG.warn("기억 갱신 실패: {}", claimed.jobId(), failure);
-            failureReporter.report(
-                    failure, new FailureContext("ActorMemoryUpdateWorker.update", claimed.jobId()));
+            // 서버가 꺼지며 스케줄러가 끊은 것은 실패가 아니다 — 보고하지 않고 대기로 돌려 다음 서버가 다시 갱신한다(SOMA-1332).
+            boolean shutdown = cutOffByShutdown(failure);
+            if (!shutdown) {
+                LOG.warn("기억 갱신 실패: {}", claimed.jobId(), failure);
+                failureReporter.report(
+                        failure, new FailureContext("ActorMemoryUpdateWorker.update", claimed.jobId()));
+            }
+            // 인터럽트 표시가 남아 있으면 쉬는 연결이 없을 때 DB 풀이 연결을 내주지 않아 반납이 깨진다 — 반납 동안만 지운다.
+            boolean interrupted = Thread.interrupted();
             try {
                 // 분석과 같은 규칙이다 — 바깥 실패는 재큐이고 시도를 소진하면 sweep 이 닫는다(CONTRACT §5-7).
                 // 회차 자체는 건드리지 않는다: 기억은 있으면 좋은 것이지 없다고 연습이 망가질 것은 아니다.
-                updates.release(claimed.jobId(), leaseToken, "memory_update_failed", now);
+                updates.release(claimed.jobId(), leaseToken, shutdown ? "shutdown" : "memory_update_failed", now);
             } catch (LeaseOwnershipException lostWhileFailing) {
                 LOG.warn("기억 갱신 실패 처리 중 lease 를 잃었다: {}", claimed.jobId());
                 failureReporter.report(
                         lostWhileFailing,
                         new FailureContext("ActorMemoryUpdateWorker.release", claimed.jobId()));
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
         return true;
+    }
+
+    /** 스케줄러가 끄며 인터럽트했다. 모델 클라이언트는 인터럽트를 예외로 감싸면서 표시를 되살린다. */
+    private static boolean cutOffByShutdown(RuntimeException failure) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            // InterruptedIOException 은 보지 않는다 — 읽기·연결·호출 시간 초과(SocketTimeoutException, 저장소 클라이언트의
+            // ConnectTimeoutException, OkHttp 의 호출 시한)도 그 타입이라 시간 초과가 종료로 읽힌다.
+            if (cause instanceof InterruptedException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Map<String, String> extract(ActorMemoryUpdates.Claimed claimed, MemoryUpdateMaterial material) {
@@ -176,6 +201,10 @@ public class ActorMemoryUpdateWorker {
             return profileWriter.write(profile,
                     (system, user) -> recorded(material, system, user, claimed.jobId(), "coaching_profile", CoachingProfileWriter.TEMPLATE));
         } catch (RuntimeException failure) {
+            if (cutOffByShutdown(failure)) {
+                // 서버가 꺼지며 끊겼다 — 여기서 삼키면 맞춤 코칭 없이 완료로 닫힌다. 바깥에서 대기로 돌린다(SOMA-1332).
+                throw failure;
+            }
             LOG.warn("맞춤 코칭 갱신 실패: {}", claimed.jobId(), failure);
             failureReporter.report(
                     failure, new FailureContext("ActorMemoryUpdateWorker.profile", claimed.jobId()));

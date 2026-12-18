@@ -156,7 +156,7 @@ ai_jobs.status — 연습·챌린지·리딩이 함께 쓰는 비동기 AI 작�
 
 | 상태 | 들어오는 전이(조건) | 일으키는 기능 |
 |---|---|---|
-| pending | 작업 생성(분석 시작·이어하기·재시도, 대화 종료 뒤 기억 갱신 예약, AI 리포트 요청, 대본 나누기 요청), running에서 일시 실패로 놓기, 대본 나누기는 서버가 멈출 때도 놓기(시도 수 유지) | practice.start, practice.resume, practice.analyze, practice.memory, challenge.ai-report, reading.script |
+| pending | 작업 생성(분석 시작·이어하기·재시도, 대화 종료 뒤 기억 갱신 예약, AI 리포트 요청, 대본 나누기 요청), running에서 일시 실패로 놓기, 분석·기억 갱신·대본 나누기는 서버가 멈출 때도 놓기(사유 shutdown, 시도 수 유지) | practice.start, practice.resume, practice.analyze, practice.memory, challenge.ai-report, reading.script |
 | running | pending 선점(시도 수 +1, lease_token·만료 시각). 시도 수가 3 미만일 때만 | practice.analyze, practice.memory, challenge.ai-report, reading.script |
 | succeeded | running에서 완료. lease_token이 그대로일 때 | practice.analyze, practice.memory, challenge.ai-report, reading.script |
 | failed | running에서 즉시 실패(사유는 종류별), 3회 소진 뒤 정리(앞서 놓을 때 적힌 사유를 유지하고, 없을 때만 max_attempts), 취소(cancelled — 분석 그만두기·참여작 삭제), 연습 삭제(practice_deleted), 탈퇴(account_deactivated), 기억 세대 불일치(memory_epoch_stale) | practice.analyze, practice.memory, practice.library, challenge.entry, challenge.ai-report, reading.script, account.withdraw |
