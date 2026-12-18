@@ -61,12 +61,20 @@ public interface BillingRepository {
             Instant now);
 
     /**
-     * 첫 결제 직전에 고른 요금제와 그 금액을 적는다. 아직 구독 전(expired)인 토스 줄만 바뀐다 — 이용 중인 구독의 요금제는 바꾸지 않는다.
+     * 첫 결제를 연다. 계정 행과 구독 줄을 차례로 잠그고, 계정이 활성이고 아직 구독 전(expired)인 토스 줄이고 결과를 모르는 결제가
+     * 없을 때만 고른 요금제와 그 금액을 적고 결제({@code payment}, unknown)를 넣는다. 같은 사람의 다른 첫 결제는 잠금을 기다렸다가
+     * 이 결제를 보고 열지 않는다 — 이용 중인 구독의 요금제도 바꾸지 않는다.
      */
-    void choosePlan(UUID subscriptionId, BillingRules.Plan plan, Instant now);
+    FirstPaymentOpening openFirstPayment(Payment payment, BillingRules.Plan plan, Instant now);
 
-    /** 첫 결제 성공 — active 와 새 기간. 탈퇴가 먼저 끝났으면 바꾸지 않고 거짓이다. */
-    boolean activate(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now);
+    /**
+     * 승인된 첫 결제를 done 으로 적고 같은 트랜잭션에서 구독을 그 결제의 기간으로 연다(expired → active). 그래서 done 이 적힌 뒤
+     * 구독이 열리기 전에 다른 첫 결제가 열리지 않는다.
+     *
+     * @return 열었으면 참. 계정이 활성이 아니거나(탈퇴) 구독이 이미 expired 가 아니면 열지 않고 거짓이다 — 돈은 나갔다. 결제가 이미
+     *     done 이었으면 먼저 적은 쪽이 맡았으니 아무것도 하지 않고 참이다.
+     */
+    boolean finishFirstPayment(Payment payment, String approvedAt, Instant now);
 
     /** 자동결제 성공 — 다음 기간. canceled 는 canceled 로 남고, past_due 는 active 로 돌아간다. */
     void advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now);
@@ -139,6 +147,18 @@ public interface BillingRepository {
     boolean expireStore(UUID userId, Instant now);
 
     enum StoreSave { SAVED, BLOCKED }
+
+    /** {@link #openFirstPayment} 의 결과. */
+    enum FirstPaymentOpening {
+        /** 결제를 넣었다. 이 요청이 승인을 요청한다. */
+        OPENED,
+        /** 이미 구독 중이다(다른 창이 먼저 결제했다). */
+        SUBSCRIBED,
+        /** 다른 결제의 결과를 아직 모른다. */
+        PENDING,
+        /** 계정이 활성이 아니다(탈퇴가 먼저 끝났다). */
+        WITHDRAWN
+    }
 
     record Subscription(
             UUID id,

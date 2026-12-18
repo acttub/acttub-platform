@@ -365,7 +365,7 @@ export default function ReadingNew() {
   if (popup?.kind === 'failed') {
     return (
       <>
-      <Stack.Screen options={{ gestureEnabled: false }} />
+      <Stack.Screen options={{ gestureEnabled: !failed }} />
       <ReadingStatus
         title={t('reading.splitFailTitle')}
         body={popup.message}

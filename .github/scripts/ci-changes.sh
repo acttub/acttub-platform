@@ -13,6 +13,7 @@
 # 폴더)는 넷을 다 켠다. case 는 처음 맞는 줄에서 멈추므로 다른 앱의 파일을 읽는 예외를 건너뛸 목록보다 먼저 둔다.
 # dev 로 가는 PR 만 거른다. main 으로 가는 PR·매일 schedule·수동 실행은 전부 켠다.
 # pull_request 의 체크아웃은 base 위의 merge commit 이라 HEAD^1 이 base 다(checkout fetch-depth: 2 필요).
+# 로컬에서는 CHANGED_FILES 에 바뀐 경로를 줄마다 하나씩 주면 HEAD^1 대신 그 목록으로 판정한다(/verify).
 set -euo pipefail
 
 if [ "$EVENT" != pull_request ] || [ "$BASE_REF" = main ]; then
@@ -22,7 +23,11 @@ if [ "$EVENT" != pull_request ] || [ "$BASE_REF" = main ]; then
 fi
 
 # 옮긴 파일은 옛 경로·새 경로를 둘 다 센다(--no-renames). 한글 경로는 따옴표 없이 그대로 받는다(core.quotePath=false).
-files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+if [ -n "${CHANGED_FILES+set}" ]; then
+  files="$CHANGED_FILES"
+else
+  files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+fi
 printf '%s\n' "$files"
 api=false; monitoring=false; restore=false; web=false; mobile=false; smoke=false; ops=false
 while IFS= read -r f; do
@@ -49,6 +54,8 @@ while IFS= read -r f; do
   case "$f" in
     # apps/web/src/features/admissions 가 빌드 때 notices.json 을 읽는다.
     apps/api/src/main/resources/admissions/*) web=true ;;
+    # web 잡 「웹 API 타입」이 커밋한 v2-schema.d.ts 를 이 파일의 생성 결과와 견준다.
+    apps/api/spec/openapi.json) web=true ;;
     # apps/web/tests/app-store-links.test.mjs 가 읽는다.
     apps/mobile/app.json|apps/mobile/eas.json) web=true ;;
     apps/api/*|apps/mobile/*|apps/ops/*|deploy/*) ;;
@@ -60,9 +67,11 @@ while IFS= read -r f; do
     apps/api/*|apps/web/*|apps/ops/*|deploy/*) ;;
     *) mobile=true ;;
   esac
-  # smoke 는 apps/api 로 api 이미지를, 루트 컨텍스트(apps/web/Dockerfile·.dockerignore)로 web 이미지를 굽고
-  # deploy/guard-test.sh·deploy/home/* 를 돌린다. apps/mobile·apps/ops·deploy/monitoring 은 읽지 않는다.
+  # smoke 는 apps/api 로 api 이미지를, 루트 컨텍스트(.dockerignore)로 web·ops 이미지를 굽고 deploy/guard-test.sh·deploy/home/* 를
+  # 돌린다. apps/ops 는 이미지 빌드를 바꾸는 파일만 켠다 — 화면 코드의 빌드·연기 시험은 ops 잡이 한다. apps/mobile·
+  # deploy/monitoring 은 읽지 않는다.
   case "$f" in
+    apps/ops/Dockerfile|apps/ops/package.json|apps/ops/astro.config.mjs) smoke=true ;;
     apps/mobile/*|apps/ops/*|deploy/monitoring/*) ;;
     *) smoke=true ;;
   esac

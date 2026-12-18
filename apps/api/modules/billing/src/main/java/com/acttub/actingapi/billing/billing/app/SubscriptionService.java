@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Checkout;
+import com.acttub.actingapi.billing.billing.app.BillingRepository.FirstPaymentOpening;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Payment;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Subscription;
 import com.acttub.actingapi.billing.billing.app.PgReviewGateway.GatewayException;
@@ -33,7 +34,8 @@ import org.slf4j.LoggerFactory;
  * {@link RenewalWorker} 가 자동결제한다.
  *
  * <p><b>두 번 결제되지 않는다</b>: 결제 하나는 주문 ID 하나이고 그 주문 ID 가 토스 멱등 키다. 같은 주문 ID 의 기록이
- * 이미 있으면 새로 승인하지 않고 같은 키로 결과만 다시 묻는다. 결과를 모르면(시간 초과 등) 실패로 단정하지 않는다.
+ * 이미 있으면 새로 승인하지 않고 같은 키로 결과만 다시 묻는다. 결과를 모르면(시간 초과 등) 실패로 단정하지 않는다. 한 사람의
+ * 첫 결제는 창이 여럿이어도 하나만 열고, 그 결제의 done 과 구독 열기는 한 트랜잭션이다(SOMA-1281).
  *
  * <p>빌링키·authKey 는 로그·예외·응답 어디에도 싣지 않는다.
  */
@@ -314,33 +316,35 @@ public class SubscriptionService {
             // 키를 받는 사이에 탈퇴가 끝났다. 카드를 남기지 않고 결제하지 않는다.
             return Result.FAILED;
         }
-        Subscription sub = repository.findById(subscriptionId).orElseThrow();
         if (checkout.purpose() == Purpose.CHANGE_CARD) {
             // 카드만 바꾼다. 자동결제가 실패해 있던 구독이면 새 카드로 바로 한 번 더 시도한다.
+            Subscription sub = repository.findById(subscriptionId).orElseThrow();
             if (sub.status() == Status.PAST_DUE) {
                 return retryWithNewCard(sub.id(), now);
             }
             return Result.DONE;
         }
-        if (sub.status() != Status.EXPIRED) {
+        // 고른 요금제의 금액을 장부에 먼저 적는다 — 승인 금액·주문명과 이후 자동결제가 이 값을 따른다.
+        Plan plan = checkout.plan();
+        Payment payment = new Payment(UUID.randomUUID(), subscriptionId, checkout.userId(), checkout.orderId(), "first",
+                plan.amount(), "unknown", now, plan.nextPeriodEnd(now), 1);
+        FirstPaymentOpening opening = repository.openFirstPayment(payment, plan, now);
+        if (opening == FirstPaymentOpening.SUBSCRIBED) {
             // 창을 연 뒤 다른 창으로 이미 구독했다. 카드만 새것으로 바뀌었고 결제는 하지 않는다.
             return Result.DONE;
         }
-        // 고른 요금제의 금액을 장부에 먼저 적는다 — 승인 금액·주문명과 이후 자동결제가 이 값을 따른다.
-        repository.choosePlan(sub.id(), checkout.plan(), now);
-        sub = repository.findById(subscriptionId).orElseThrow();
-        Instant end = sub.plan().nextPeriodEnd(now);
-        Charge charge = charge(sub, checkout.orderId(), "first", now, end, 1);
-        return switch (charge) {
-            case DONE -> {
-                if (repository.activate(sub.id(), now, end, clock.instant())) {
-                    yield Result.DONE;
-                }
-                // 승인을 기다리는 사이에 탈퇴가 끝났다. 돈은 이미 나갔다 — 사람이 토스 관리자에서 환불하도록 알린다.
-                LOG.error("billing first payment approved after withdrawal order={}", checkout.orderId());
-                refunds.refundNeeded(new RefundNotifier.Refund(checkout.orderId(), sub.amount()));
-                yield Result.FAILED;
-            }
+        if (opening == FirstPaymentOpening.PENDING) {
+            // 다른 창의 첫 결제 결과를 아직 모른다. 결제하지 않는다 — 웹 결과 화면은 /me 로 서버 상태를 다시 읽는다.
+            return Result.UNKNOWN;
+        }
+        if (opening == FirstPaymentOpening.WITHDRAWN) {
+            // 카드를 저장한 뒤 탈퇴가 끝났다. 탈퇴가 키를 지웠고 결제하지 않는다.
+            return Result.FAILED;
+        }
+        Subscription sub = repository.findById(subscriptionId).orElseThrow();
+        return switch (ask(sub, payment, now)) {
+            case DONE -> Result.DONE;
+            case REFUND -> Result.FAILED;
             case FAILED -> {
                 // 쓰지 못한 카드의 키를 남기지 않는다. 다음 구독은 새 창에서 새 키를 받는다.
                 repository.dropUnpaidKey(sub.id(), clock.instant());
@@ -430,7 +434,7 @@ public class SubscriptionService {
             return Charge.UNKNOWN;
         }
         int attempt = last.map(payment -> payment.attempt() + 1).orElse(1);
-        Charge charge = charge(sub, BillingRules.renewalOrderId(sub.id(), start, attempt), "renewal", start, end, attempt);
+        Charge charge = charge(sub, BillingRules.renewalOrderId(sub.id(), start, attempt), start, end, attempt);
         applyRenewal(sub, charge, start, end, now);
         return charge;
     }
@@ -457,24 +461,25 @@ public class SubscriptionService {
     }
 
     /**
-     * 주문 하나를 승인한다. 주문 ID 의 기록을 결과 모름(unknown)으로 먼저 남기고(이미 있으면 그 기록의 결과를 따른다) 그 주문 ID 를
-     * 멱등 키로 승인한다. 승인을 기다리다 서버가 멈춰도 기록은 unknown 으로 남아 {@link RenewalWorker} 가 같은 키로 다시 묻는다.
+     * 자동결제 주문 하나를 승인한다. 주문 ID 의 기록을 결과 모름(unknown)으로 먼저 남기고(이미 있으면 그 기록의 결과를 따른다) 그
+     * 주문 ID 를 멱등 키로 승인한다. 승인을 기다리다 서버가 멈춰도 기록은 unknown 으로 남아 {@link RenewalWorker} 가 같은 키로 다시
+     * 묻는다. 첫 결제는 {@link BillingRepository#openFirstPayment} 로 연다.
      */
-    Charge charge(Subscription sub, String orderId, String kind, Instant start, Instant end, int attempt) {
+    Charge charge(Subscription sub, String orderId, Instant start, Instant end, int attempt) {
         Instant now = clock.instant();
-        boolean inserted = repository.insertPayment(new Payment(UUID.randomUUID(), sub.id(), sub.userId(), orderId, kind,
-                sub.amount(), "unknown", start, end, attempt));
-        if (!inserted) {
-            Payment existing = repository.findPayment(orderId).orElseThrow();
-            if ("done".equals(existing.status())) {
+        Payment payment = new Payment(UUID.randomUUID(), sub.id(), sub.userId(), orderId, "renewal", sub.amount(), "unknown",
+                start, end, attempt);
+        if (!repository.insertPayment(payment)) {
+            payment = repository.findPayment(orderId).orElseThrow();
+            if ("done".equals(payment.status())) {
                 return Charge.DONE;
             }
-            if ("failed".equals(existing.status())) {
+            if ("failed".equals(payment.status())) {
                 return Charge.FAILED;
             }
             // 결과 모름: 같은 키로 다시 묻는다 — 토스가 같은 결제로 본다.
         }
-        return ask(sub, orderId, now);
+        return ask(sub, payment, now);
     }
 
     /** 결제내역 메일 주소. 못 읽어도 결제는 막지 않는다. */
@@ -488,7 +493,8 @@ public class SubscriptionService {
     }
 
     /** 같은 주문 ID(=멱등 키)로 승인을 요청하고 결과를 기록한다. */
-    Charge ask(Subscription sub, String orderId, Instant now) {
+    Charge ask(Subscription sub, Payment payment, Instant now) {
+        String orderId = payment.orderId();
         if (sub.sealedBillingKey() == null) {
             repository.finishPayment(orderId, "failed", null, "billing_key_missing", now);
             return Charge.FAILED;
@@ -511,9 +517,26 @@ public class SubscriptionService {
             repository.finishPayment(orderId, "unknown", null, "verification_mismatch", now);
             return Charge.UNKNOWN;
         }
-        repository.finishPayment(orderId, "done", approval.approvedAt(), null, now);
+        Charge charge = recordDone(payment, approval.approvedAt(), now);
         mailPaid(sub, orderId, approval.approvedAt(), now);
-        return Charge.DONE;
+        return charge;
+    }
+
+    /**
+     * 승인된 결제를 done 으로 적는다. 첫 결제는 같은 트랜잭션에서 구독을 연다. 열 수 없으면(승인을 기다리는 사이 탈퇴했거나 다른 길로
+     * 이미 구독 중) 돈은 이미 나갔다 — 사람이 토스 관리자에서 환불하도록 알린다.
+     */
+    private Charge recordDone(Payment payment, String approvedAt, Instant now) {
+        if (!"first".equals(payment.kind())) {
+            repository.finishPayment(payment.orderId(), "done", approvedAt, null, now);
+            return Charge.DONE;
+        }
+        if (repository.finishFirstPayment(payment, approvedAt, now)) {
+            return Charge.DONE;
+        }
+        LOG.error("billing first payment approved but subscription not opened order={}", payment.orderId());
+        refunds.refundNeeded(new RefundNotifier.Refund(payment.orderId(), payment.amount()));
+        return Charge.REFUND;
     }
 
     /**
@@ -590,6 +613,8 @@ public class SubscriptionService {
 
     enum Charge {
         DONE,
+        /** 승인됐지만 구독을 열지 못해 환불 대상으로 알렸다(첫 결제). */
+        REFUND,
         FAILED,
         UNKNOWN
     }

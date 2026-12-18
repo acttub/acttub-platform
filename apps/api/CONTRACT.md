@@ -365,7 +365,7 @@ Hibernate native query는 위 문장을 `Tuple.class`로 실행하고 `row.get("
    테스트는 설정을 한 곳에 두어 컨텍스트 하나를 함께 쓴다(`@ChallengeStoreTest`, `@CoachStoreTest`).
 
 **매핑을 새로 만들 때**: 엔티티를 `<모듈>/<이름>/schema` 에 두고, `ActingApiApplication` 의 `@EntityScan` 목록과
-`PackageLayerTest` 의 층 목록에 더하고, `EntityMappingIT` 의 대기 목록에서 빼고 엔티티 수를 올린 뒤 옮긴다. 앱이 만드는 UUID
+`PackageLayerTest` 의 층 목록에 더하고, `EntityMappingIT` 의 대기 목록에서 뺀 뒤 옮긴다. 앱이 만드는 UUID
 PK 는 `AppGeneratedUuidEntity` 를 잇고 `allActiveAppGeneratedIdsUsePersistOnSave` 에 더한다. DB 가 매기는 identity PK 는
 `@GeneratedValue(strategy = IDENTITY)` 이고 HQL insert 가 id 를 빼고 낸다. `text[]` 칸은 `String[]` 에
 `@JdbcTypeCode(SqlTypes.ARRAY)`·`columnDefinition = "text[]"` 로 매핑하고 원소 순서를 지킨다(`AppPosterEntity`).
@@ -1109,14 +1109,17 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - Pro 성공 차감은 계정별 advisory transaction lock 안에서 월 합계를 재검사한다. 외부 합성·업로드는 트랜잭션 밖이다.
 - 캐시 키는 `sha256(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT)`(`CloudVoiceService.hash`, `CACHE_FORMAT`=`wav2`) 이고 객체 키는 `reading-voice/{hash}.wav` 다. 캐시 적중은
   합성과 사용량 증가 없이 성공하고, 새 합성 성공만 일 사용량을 1 올린다(`PostgresCloudVoiceRepository`).
-- 모델 호출에는 대사 원문 하나와 고른 prebuilt voice만 싣는다(`CloudVoiceService`).
-- V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 는 사용자와 연결하지 않는다.
+- 모델 호출에는 대사 원문 하나와 엔진의 목소리 이름만 싣는다(`GeminiVoiceEngine`·`S3ProVoiceEngine` 과 그 단계 어댑터).
+  모델·목소리·키·단계는 엔진이 갖고, 캐시·사용량·붙들기는 `CloudVoiceService` 가 갖는다.
+- V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 와 V114 의 `stage`(만든 단계, 비어 있어도 된다)는
+  사용자와 연결하지 않는다.
   `reading_voice_usage(user_id, day, lines, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresReadingAccountErasure`).
 
 **상대역 목소리 목록과 샘플 (SOMA-1265)** — 제품 규칙의 정본: [reading.cast](../../docs/specs/reading/cast.md)(「목소리 목록」, 자동 규칙)
 
 - 목록 자료는 `src/main/resources/reading/voice-sets.json` 한 곳이고 샘플 파일은 같은 폴더의 `voice-samples/` 에 둔다. 부팅 때
-  읽고 모양(엔진 둘, 성별마다 자리 다섯, 이름 두 말, 있는 샘플 파일, 알려진 스타일, 두 엔진에서 같은 자리의 같은 스타일)이 틀리면 뜨지 않는다. 앱의 넣어 둔 목록은
+  읽고 모양(목록 셋 — 고품질 엔진마다 `gemini`·`s3-pro` 와 기기 `device`, 성별마다 자리 다섯, 이름 두 말, 있는 샘플 파일, 알려진 스타일, 모든
+  목록에서 같은 자리의 같은 스타일, 이 서버 엔진의 목록)이 틀리면 뜨지 않는다. 앱의 넣어 둔 목록은
   이 파일의 사본이고 앱 시험이 둘이 같은지 본다.
 - 샘플 경로는 `/v2/public/**` 라 게이트·토큰 검증 밖이고, 앱 판과 무관한 정적 파일이라 `ClientVersionFilter` 도 보지 않는다(앱은 재생기에 주소만 넘긴다).
   목록에 적힌 파일만 준다. 파일을 바꿀 때는 이름을 바꾼다(하루 캐시).
@@ -1548,7 +1551,10 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   새 오류 코드는 `ErrorContractInventoryTest` 표에 있다.
 - 웹 연 구독(SOMA-1068): V92 가 `billing_subscriptions.plan`·`billing_checkouts.plan`(text, 기본 `monthly`, NOT NULL, CHECK 없음)을 더한다 —
   더하기만 하는 변경이라 옛 서버와 함께 돌아도 옛 서버가 쓴 줄은 monthly 다. 값은 `BillingRules.Plan` 이 지키고 모르는 값은 monthly 로 읽는다.
-  첫 결제 직전 `choosePlan` 이 expired 토스 줄에만 plan·amount 를 적는 조건부 UPDATE 다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
+  첫 결제를 여는 `openFirstPayment` 가 `users` 행과 구독 줄을 차례로 `FOR UPDATE` 로 잡고, 활성 계정의 expired 토스 줄이고 결과 모르는
+  결제가 없을 때만 plan·amount 를 적고 첫 결제를 넣는다(SOMA-1281, 같은 사람의 첫 결제를 줄 세운다). 잠금 순서는 카드 저장·탈퇴와 같은
+  `users` → 구독이다. 결제 INSERT 의 외래 키 확인이 `users` 행을 `FOR KEY SHARE` 로 잡으므로 구독 줄을 먼저 잡으면 그 둘과 교착한다.
+  승인된 첫 결제의 done 과 active 전환은 `finishFirstPayment` 한 트랜잭션이다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
   의 `plan` 은 더하기만 하는 필드이고(`@Hidden`, OpenAPI 변화 없음), 새 오류 `422 invalid_plan`·`422 plan_unavailable` 은 `WebYearlyPlanTest` 가 지킨다.
   서버 스위치 `BILLING_WEB_YEARLY_ENABLED`(기본 false).
 - 보상형 광고 1회 더(SOMA-1067): 행동은 [app.ads 「보상형 광고」](../../docs/specs/app/ads.md#보상형-광고-soma-1067)가 정본이다. 스위치

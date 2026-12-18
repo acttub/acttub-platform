@@ -19,6 +19,7 @@
 # 요청 길: cloudflared →(이름 web) proxy:3000 → api(/v2/*) 또는 web(화면·/health) 이고, api → db. web 이 api 를 부르는
 # 요청(/health 의 rewrites, 공유 페이지 서버 렌더)은 web →(이름 api) proxy:8080 → api 다. proxy(nginx)는 배포 때
 # 다시 만들지 않고, deploy.sh 가 새 web·api 를 옛 것 옆에 띄운 뒤 proxy 를 reload 해 넘긴다(SOMA-700, 무중단).
+# 운영 대시보드: cloudflared →(이름 ops) ops:4321 →(이름 api) proxy:8080 → api(ops 프로필, 아래 ops 주석).
 #
 # 조각 01 이 api·db, 02 가 web, 03 이 cloudflared(edge 프로필), 07 이 backup 프로필을 붙였다.
 
@@ -297,8 +298,8 @@ services:
           memory: 64m
     logging: *logging
 
-  # ── 프로필 서비스 — .env 의 COMPOSE_PROFILES(edge,backup)가 켠다. CI 스모크의 테스트용 .env 에는 그 줄이
-  # 없어 아래는 뜨지 않고 web·api·db·proxy 만 돈다(deploy/home/smoke.sh).
+  # ── 프로필 서비스 — .env 의 COMPOSE_PROFILES(edge,backup,pron,ops)가 켠다. CI 스모크의 테스트용 .env 는 ops 만 켜
+  # cloudflared·backup·pron 은 뜨지 않는다(deploy/home/smoke.sh).
   cloudflared:
     # 노출은 이것뿐이다 — Cloudflare Tunnel 이 밖에서 들어와 web:3000 으로 간다(호스트 포트 없음). edge 망에서 그 이름은
     # proxy 다(proxy 주석). 호스트명 → http://web:3000 연결은 Cloudflare 대시보드(터널 설정)에 있어 compose 에는 없다.
@@ -367,6 +368,66 @@ services:
           memory: ${PRON_MEM_LIMIT:-2g}
     logging: *logging
 
+  # 운영 대시보드(SOMA-1274, apps/ops — Astro Node 서버). 터널이 edge 망에서 http://ops:4321 로 부르고(호스트명 연결은
+  # Cloudflare 대시보드), ops 는 front 망의 http://api:8080 = proxy 를 거쳐 지금 판의 api 에서 관리자 API 를 읽는다. 팀 내부
+  # 화면이라 옆에 띄워 넘기지 않는다 — 이미지가 바뀐 배포는 ops 를 다시 만들어 그동안(몇 초) 끊긴다(deploy.sh 9단계).
+  ops:
+    # 비활성 프로필도 compose 치환은 거친다. 실제 ops 프로필 배포는 deploy.sh 가 이미지 값을 요구한다(backup 과 같다).
+    image: ${OPS_IMAGE:-ghcr.io/acttub/acttub-platform/ops:unconfigured}
+    profiles: [ops]
+    restart: unless-stopped
+    # Node 서버(@astrojs/node)는 SIGTERM 을 받지 않고, PID 1 은 받지 않는 신호에 죽지 않는다. init 이 신호를 넘겨야 다시 만들 때
+    # 10초(SIGKILL)를 기다리지 않는다.
+    init: true
+    depends_on:
+      proxy:
+        condition: service_healthy
+    # front·edge 에만 둔다 — default 망에서는 api 가 진짜 api 컨테이너(배포 중에는 둘)로 풀려 proxy 를 건너뛴다(proxy 주석).
+    # edge 는 터널이 이 컨테이너를 부르는 망이다. GitHub·Langfuse 로 나가는 연결도 이 망들로 나간다.
+    networks: [front, edge]
+    # env_file 을 일부러 두지 않는다 — api 의 시크릿(.env 전부)이 흘러들지 않게 쓰는 값만 옮긴다. ops 전용 키는 .env 에서 OPS_ 를
+    # 붙인 이름이다: api 가 .env 전부를 받으므로 ADMIN_PASSWORD·GITHUB_TOKEN 같은 이름이 Spring 설정과 겹치지 않게 한다.
+    # 필수 값도 ${KEY:-} 로 받는다 — ${KEY:?} 는 꺼진 프로필에도 걸려 ops 를 켜지 않은 환경의 배포까지 막는다. 빠진 값은 아래
+    # healthcheck 가 이름을 찍고 잡는다. HOST=0.0.0.0·PORT=4321 은 이미지가 정한다.
+    environment:
+      ACTTUB_API_BASE: http://api:8080
+      ACTTUB_ADMIN_TOKEN: ${ADMIN_OPS_TOKEN:?.env 의 ADMIN_OPS_TOKEN 이 없다}
+      ADMIN_PASSWORD: ${OPS_ADMIN_PASSWORD:-}
+      ADMIN_SECRET: ${OPS_ADMIN_SECRET:-}
+      ADS_ADMIN_PASSWORD: ${OPS_ADS_ADMIN_PASSWORD:-}
+      GITHUB_TOKEN: ${OPS_GITHUB_TOKEN:-}
+      OPS_TEAM_ACTORS: ${OPS_TEAM_ACTORS:-}
+      OPS_ADVISORS: ${OPS_ADVISORS:-}
+      OPS_COLLECT_URL: ${OPS_COLLECT_URL:-}
+      OPS_TRIGGER_SECRET: ${OPS_TRIGGER_SECRET:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_PROJECT_ID: ${OPS_LANGFUSE_PROJECT_ID:-}
+    healthcheck:
+      # 빠진 필수 값을 .env 이름(OPS_<컨테이너 키>)으로 찍고 실패한다 — deploy.sh 가 9단계 실패 때 이 출력을 보여 준다. 다 있으면
+      # 로그인 전 GET /ops(바깥 호출 없음)가 200 인지 본다. 서버가 0.0.0.0(IPv4)에 묶여 localhost 대신 127.0.0.1.
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const missing = ['ADMIN_PASSWORD', 'ADMIN_SECRET', 'ADS_ADMIN_PASSWORD', 'GITHUB_TOKEN', 'OPS_TEAM_ACTORS', 'OPS_ADVISORS']
+          .filter((key) => !process.env[key]).map((key) => (key.startsWith('OPS_') ? key : 'OPS_' + key));
+          if (missing.length) { console.error('.env 에 ops 값이 없다: ' + missing.join(' ')); process.exit(1) }
+          fetch('http://127.0.0.1:4321/ops').then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    cpu_shares: ${OPS_CPU_SHARES:-1024}
+    deploy:
+      resources:
+        limits:
+          cpus: ${OPS_CPU_LIMIT:-1}
+          memory: ${OPS_MEM_LIMIT:-512m}
+    logging: *logging
+
   backup:
     # 비활성 프로필도 compose 치환은 거친다. 실제 backup 프로필 배포는 deploy.sh가 이미지 값을 요구한다.
     image: ${BACKUP_IMAGE:-ghcr.io/acttub/acttub-platform/backup:unconfigured}
@@ -413,8 +474,8 @@ volumes:
 
 networks:
   default: {}
-  # 망 별칭(proxy 주석)을 위해 나눈 망. web 은 front 에만, cloudflared 는 edge 에만 참가한다. 둘 다 밖으로 나가는
-  # 연결(Sentry·Cloudflare)이 필요해 internal 이 아니다.
+  # 망 별칭(proxy 주석)을 위해 나눈 망. web 은 front 에만, cloudflared 는 edge 에만, ops 는 둘 다에 참가한다. 셋 다 밖으로
+  # 나가는 연결(Sentry·Cloudflare·GitHub)이 필요해 internal 이 아니다.
   front: {}
   edge: {}
   # 앱이 소유한다. 별도 모니터링 프로젝트가 없어도 앱 배포는 이 망을 직접 만든다.

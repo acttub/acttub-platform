@@ -171,7 +171,8 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 
 ## 상태 관리
 
-- **web** → [apps/web/CLAUDE.md](../apps/web/CLAUDE.md) 「데이터·API」.
+- **web** → [`useResource`](../apps/web/src/lib/react/use-resource.ts) 머리 주석(공용으로 담는 것과 화면에 남기는 것), 호출은
+  [`apiFetch`](../apps/web/src/lib/api/v2/client.ts).
 - **mobile** → [apps/mobile/CLAUDE.md](../apps/mobile/CLAUDE.md) 「백엔드 호출·상태」.
 - **server** — 사용자에게 보존을 약속하는 데이터의 정본은 PostgreSQL이다 → [ADR-008](ADR.md).
 

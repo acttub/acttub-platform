@@ -6,12 +6,11 @@
  * 팀 계정·이미 연습에 쓰인 업로드·파기된 영상은 404 로 온다. 재생 주소는 화면에 저장하지 않는다.
  */
 import { isLoggedIn } from './admin-auth'
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 import { challengeVideoErrorMessage, challengeVideoTeamActors, validPlaybackUrl } from './challenge-videos'
 
 export type UploadPlayback = { playback_url: string; expires_in: 600 }
 
-const API_ROOT = 'https://acttub.com/v2/admin/upload-only-videos'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TIMEOUT_MS = 15_000
 
@@ -37,7 +36,7 @@ export async function readUploadPlayback(
 ): Promise<UploadPlayback> {
   if (!isUploadIntentId(id)) throw new UploadPlaybackError('올바르지 않은 업로드 식별자입니다.')
   if (!token) throw new UploadPlaybackError('영상 조회용 서버 인증 설정이 없습니다.')
-  const url = new URL(`${API_ROOT}/${id.toLowerCase()}/playback`)
+  const url = new URL(acttubApiUrl(`/v2/admin/upload-only-videos/${id.toLowerCase()}/playback`))
   const actors = teamActors()
   if (actors.length) url.searchParams.set('exclude_actors', actors.join(','))
 

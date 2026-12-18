@@ -5,6 +5,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.acttub.actingapi.billing.billing.schema.BillingSubscriptionEntity;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -18,8 +20,10 @@ interface BillingSubscriptionJpaRepository extends Repository<BillingSubscriptio
 
     Optional<BillingSubscriptionEntity> findById(UUID id);
 
-    @Query("select s.userId from BillingSubscriptionEntity s where s.id = :id")
-    Optional<UUID> userIdOf(UUID id);
+    /** 같은 사람의 첫 결제를 줄 세운다({@code FOR UPDATE}, CONTRACT §5-2). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from BillingSubscriptionEntity s where s.id = :id")
+    Optional<BillingSubscriptionEntity> lockById(UUID id);
 
     @Query("select s.id from BillingSubscriptionEntity s where s.userId = :userId")
     Optional<UUID> idOf(UUID userId);

@@ -53,6 +53,29 @@ describe('vercel.json 에서 옮긴 리다이렉트', () => {
   })
 })
 
+describe('빌드가 넣은 호스트의 리다이렉트', () => {
+  const dev = { site: 'dev-ops.example.test', ads: ['dev-ad.example.test', 'dev-ads.example.test'] }
+
+  it('정본이 아닌 광고 주소는 정본 광고 주소로 넘긴다', async () => {
+    const response = await applySiteRules(new URL('https://dev-ads.example.test/ops/app-ads?x=1'), page(), dev)
+    expect([response.status, response.headers.get('location')]).toEqual([307, 'https://dev-ad.example.test/ops/app-ads?x=1'])
+  })
+
+  it('정본 광고 주소의 / 는 광고 관리로, ops 주소의 / 는 /ops 로 넘긴다', async () => {
+    const ad = await applySiteRules(new URL('https://dev-ad.example.test/'), page(), dev)
+    expect([ad.status, ad.headers.get('location')]).toEqual([307, '/ops/app-ads'])
+    const ops = await applySiteRules(new URL('https://dev-ops.example.test/'), page(), dev)
+    expect([ops.status, ops.headers.get('location')]).toEqual([307, '/ops'])
+  })
+
+  it('목록에 없는 운영 광고 주소는 넘기지 않는다', async () => {
+    const render = page()
+    const response = await applySiteRules(new URL('https://ads.acttub.com/ops/app-ads'), render, dev)
+    expect(response.status).toBe(200)
+    expect(render).toHaveBeenCalledOnce()
+  })
+})
+
 describe('vercel.json 에서 옮긴 보안 헤더', () => {
   it('화면 응답에 네 헤더를 단다', async () => {
     const response = await applySiteRules(new URL('https://ops.acttub.com/ops'), page())
