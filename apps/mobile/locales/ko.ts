@@ -693,8 +693,6 @@ const ko = {
     admissionsTitle: '연기 입시',
     weekdays: ['월', '화', '수', '목', '금', '토', '일'],
     admissionsA11y: '연기 입시 정보 보기',
-    auditionsTitle: '오디션 마감 임박',
-    auditionsA11y: '오디션 공고 보기',
   },
   history: {
     viewVideo: '연습 영상 보기',
@@ -2112,6 +2110,8 @@ const ko = {
   community: {
     tabChallenge: '챌린지',
     tabBoard: '게시판',
+    tabAuditions: '오디션',
+    tabAdmissions: '입시',
     tabBoardNew: '게시판, 새 글 있음',
     write: '글쓰기',
     all: '전체',
@@ -2271,7 +2271,6 @@ const ko = {
     daysAgo: '{{n}}일 전',
   },
   auditions: {
-    title: '오디션 공고',
     searchPh: '제목·출연료·출처 검색',
     filterWeek: '7일 안에 마감',
     filterPaid: '출연료 명시',

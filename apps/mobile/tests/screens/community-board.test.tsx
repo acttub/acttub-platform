@@ -105,14 +105,6 @@ test('공지 카드를 누르면 이용 규칙을 다이얼로그로 보인다',
   expect(await screen.findByText(/연락처는 올릴 수 없어요/)).toBeOnTheScreen();
 });
 
-test('맨 위 칸(top)은 공지 위에 목록과 함께 그린다(커뮤니티 탭 「오디션·입시」 입구, SOMA-1121)', async () => {
-  communityPosts.mockResolvedValue({ posts: [], next_cursor: null });
-  const { Text } = require('react-native');
-  await render(<CommunityBoard bottomSpace={0} onWrite={onWrite} onSeen={onSeen} top={<Text>맨 위 칸</Text>} />);
-  expect(await screen.findByText('맨 위 칸')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '게시판 이용 규칙' })).toBeOnTheScreen();
-});
-
 test('사진이 있는 글은 오른쪽에 첫 장 썸네일, 2장 이상이면 장수 배지를 단다', async () => {
   communityPosts.mockResolvedValue({
     posts: [
