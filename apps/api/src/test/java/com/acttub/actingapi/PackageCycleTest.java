@@ -51,7 +51,7 @@ class PackageCycleTest {
      * 접두어를 한 겹 벗길 묶음. 배관·외부 연동과 도메인 모듈이다(ADR-042, 모듈 목록은 {@code settings.gradle.kts}).
      * 기능은 도메인 모듈 아래 한 겹 들어가 있으므로, 벗기면 재편 전과 같은 단위({@code practice}·{@code coach})로 갈린다.
      */
-    private static final List<String> BUNDLES = List.of("platform", "integration", "account", "library", "coaching",
+    private static final List<String> BUNDLES = List.of("platform", "integration", "account", "entitlement", "library", "coaching",
             "reading", "notification", "community", "content", "billing");
 
     /**
@@ -136,7 +136,7 @@ class PackageCycleTest {
                 .as("묶음 목록이 비면 아래 루프가 아무것도 검사하지 않는다")
                 .isNotEmpty();
 
-        // 기능 하나뿐인 도메인 모듈(영상 보관함·대본 리딩·알림)은 조각도 하나다. 안 갈리면 조각이 묶음 이름 자체가 된다.
+        // 기능 하나뿐인 도메인 모듈(권한·영상 보관함·대본 리딩·알림)은 조각도 하나다. 안 갈리면 조각이 묶음 이름 자체가 된다.
         for (String bundle : BUNDLES) {
             assertThat(units.stream().filter(unit -> unit.startsWith(bundle + ".")).toList())
                     .as("%s 묶음이 조각으로 안 갈렸다 — 할당이 빗나갔거나 이사가 덜 끝났다", bundle)

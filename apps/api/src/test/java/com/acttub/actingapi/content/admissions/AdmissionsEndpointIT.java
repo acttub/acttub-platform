@@ -3,7 +3,10 @@ package com.acttub.actingapi.content.admissions;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -59,6 +62,30 @@ class AdmissionsEndpointIT {
                 "designated_works", "essay_questions", "stages", "practical_items", "results")) {
             assertThat(notice.path(field).isArray()).as(field).isTrue();
         }
+    }
+
+    @Test
+    void sameYearResultsOfOneNoticeCarryDistinctSegments() throws Exception {
+        JsonNode all = getJson("/v2/admissions", 200);
+        int split = 0;
+        for (JsonNode notice : all.path("notices")) {
+            Map<Integer, List<JsonNode>> byYear = new HashMap<>();
+            for (JsonNode result : notice.path("results")) {
+                assertThat(result.has("segment")).as(notice.path("id").stringValue(null)).isTrue();
+                byYear.computeIfAbsent(result.path("year").intValue(), year -> new ArrayList<>()).add(result);
+            }
+            for (List<JsonNode> sameYear : byYear.values()) {
+                if (sameYear.size() < 2) {
+                    continue;
+                }
+                split += sameYear.size();
+                assertThat(sameYear.stream().map(result -> result.path("segment").stringValue(null)))
+                        .as(notice.path("id").stringValue(null))
+                        .doesNotContainNull()
+                        .doesNotHaveDuplicates();
+            }
+        }
+        assertThat(split).isPositive();
     }
 
     private JsonNode getJson(String path, int status) throws Exception {

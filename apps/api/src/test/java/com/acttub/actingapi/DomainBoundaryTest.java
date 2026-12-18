@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 /**
  * 모듈 사이 화살표가 한 방향인지 본다(docs/ARCHITECTURE.md 「api 층 규칙」, ADR-041, ADR-042).
  *
- * <p>배관·외부 연동과 도메인 여덟이 각각 Gradle 모듈이다. 모듈 순서는 {@code settings.gradle.kts}, 모듈이 쓰는 모듈은 각 모듈의
+ * <p>배관·외부 연동과 도메인이 각각 Gradle 모듈이다. 모듈 순서는 {@code settings.gradle.kts}, 모듈이 쓰는 모듈은 각 모듈의
  * {@code build.gradle.kts}가 정본이다. 모듈은 적은 모듈의 클래스만 볼 수 있어서 적지 않은 모듈을 쓰면 컴파일이 실패한다. 여기서는
  * 컴파일이 보지 않는 것만 본다.
  * <ul>

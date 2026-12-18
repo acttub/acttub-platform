@@ -322,6 +322,35 @@ test("지난 입시결과는 전형별로 학년도를 쌓고, 공개하지 않�
   );
 });
 
+test("한 전형의 같은 해 결과 둘은 학년도 옆에 구분을 달아 가른다", () => {
+  serve(() => new Promise(() => {}));
+  renderDetail(
+    normalizeAdmissions({
+      ...payload,
+      notices: [
+        {
+          ...standIn,
+          results: [
+            { year: 2026, segment: "실기우수자", competition_rate: "81.11:1", note: "최종합격자 평균" },
+            { year: 2026, segment: "정원 외 농어촌", competition_rate: "55:1" },
+          ],
+        },
+      ],
+    }),
+  );
+  const history = section("지난 입시결과");
+
+  assert.deepEqual(
+    within(history)
+      .getAllByText(/학년도$/)
+      .map((year) => [...year.parentElement.children].map((part) => part.textContent)),
+    [
+      ["2026학년도", "81.11:1", "실기우수자"],
+      ["2026학년도", "55:1", "정원 외 농어촌"],
+    ],
+  );
+});
+
 test("후기는 응시 학년도별로, 참고 영상은 출처를 밝혀 싣고 가이드 글로 잇는다", () => {
   serve(() => new Promise(() => {}));
   renderDetail();

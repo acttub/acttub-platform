@@ -29,6 +29,8 @@
 - 화면은 `lib/api.ts`와 `lib/api-request.ts`를 통해 acting-api를 호출합니다. 토큰·refresh·멱등
   재시도는 공용 요청 계층에 둡니다.
 - 자격증명은 `expo-secure-store`에, 그 밖에 기기에 남길 값은 AsyncStorage에 둡니다.
+- API 요청·응답 타입은 `apps/api/spec/openapi.json`에서 만든 `lib/api/v2-schema.d.ts`에서 가져오고 새로 손으로 쓰지 않습니다.
+  이 파일은 `npm run generate:v2-schema`로만 갱신합니다.
 
 ## 완료 기준
 
