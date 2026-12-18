@@ -320,7 +320,13 @@ class ChallengeReactionIT {
         response(delete("/v2/me/blocks/{id}", other), 200);
         assertThat(ids(response(get("/v2/challenges/{id}/entries", challenge), 200), "entries")).hasSize(2);
         assertThat(detail(put("/v2/me/blocks/{id}", me), 422)).isEqualTo("self_block");
+        assertThat(detail(delete("/v2/me/blocks/{id}", me), 422)).isEqualTo("self_block");
         assertThat(detail(put("/v2/me/blocks/{id}", UUID.randomUUID()), 404)).isEqualTo("user_not_found");
+        UUID withdrawn = member("탈퇴한 사람");
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", withdrawn);
+        assertThat(detail(put("/v2/me/blocks/{id}", withdrawn), 404)).isEqualTo("user_not_found");
+        response(delete("/v2/me/blocks/{id}", withdrawn), 200);
+        assertThat(count("user_blocks")).isZero();
     }
 
     // ── challenge.report ───────────────────────────────────────────────────
