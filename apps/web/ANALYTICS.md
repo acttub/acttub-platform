@@ -13,9 +13,9 @@ GA4는 유입용 서브프로젝트 6개(voice·acti·stage·mono·pick·link)�
 다운로드 배지는 `/go/<os>/<surface>`를 거쳐 스토어로 간다. **배지 클릭 수와 랜딩 대비 비율은 Cloudflare의 이 경로
 집계로 본다.** 경로별 페이지로드만 세며, 아래 GA4·PostHog의 동의 게이트와 별개다.
 
-> **지운 번호.** §2와 §1(3)·§1(5)는 비워 두고 다시 쓰지 않는다. 코드·테스트 주석이 번호로 인용하는 절은
-> `.github/scripts/doc-refs.py`가 제목과 맞춘다. 버킷(§2)은 `posthog.ts`의 `to*Bucket`, 주소 씻기(§1(3))는
-> `sentry-shared.ts`의 `scrubUrl`, 키 하나가 스위치라는 것(§1(5))은 `posthog.ts`의 `startPostHog` 주석이 말한다.
+> **지운 번호.** §2와 [§1](#1-지켜야-하는-것)의 (3)·(5)는 비워 두고 다시 쓰지 않는다. 코드·테스트 주석이 번호로 인용하는
+> 절은 `.github/scripts/doc-refs.py`가 제목과 맞춘다. 버킷(§2)은 `posthog.ts`의 `to*Bucket`, 주소 씻기((3))는
+> `sentry-shared.ts`의 `scrubUrl`, 키 하나가 스위치라는 것((5))은 `posthog.ts`의 `startPostHog` 주석이 말한다.
 
 ---
 
