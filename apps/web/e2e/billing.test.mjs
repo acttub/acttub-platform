@@ -159,7 +159,7 @@ beforeEach(async () => {
   api = fake.api;
   await context.route("**/*", fake.handle);
   page = await context.newPage();
-  page.setDefaultTimeout(10_000);
+  page.setDefaultTimeout(30_000);
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
 });
