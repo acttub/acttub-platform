@@ -11,6 +11,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
 
+import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.coaching.report.app.ReportEngine;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTokens;
@@ -19,9 +20,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/**
- * 다시 보낸 OpenAI 호출이 Langfuse 기록 한 건으로 남는지(SOMA-1322). 기능(노트)에서 실제 클라이언트까지 잇고 전송기만 가짜다.
- */
 class OpenAiRetryTelemetryTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -84,7 +82,7 @@ class OpenAiRetryTelemetryTest {
 
     private JsonNode generate(StubTransport transport) throws Exception {
         OpenAiResponsesClient client = new OpenAiResponsesClient(
-                MAPPER, transport, waits::add, name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
+                MAPPER, transport, new AiGateway(waits::add), name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
         return new ReportEngine(client, MAPPER, telemetry).generateReport(
                 "analysis",
                 MAPPER.readTree("""
