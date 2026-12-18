@@ -203,6 +203,10 @@ public class ActorMemoryUpdateWorker {
             return profileWriter.write(profile,
                     (system, user) -> recorded(material, system, user, claimed.jobId(), "coaching_profile", CoachingProfileWriter.TEMPLATE));
         } catch (RuntimeException failure) {
+            if (cutOffByShutdown(failure)) {
+                // 서버가 꺼지며 끊겼다 — 여기서 삼키면 맞춤 코칭 없이 완료로 닫힌다. 바깥에서 대기로 돌린다(SOMA-1332).
+                throw failure;
+            }
             LOG.warn("맞춤 코칭 갱신 실패: {}", claimed.jobId(), failure);
             failureReporter.report(
                     failure, new FailureContext("ActorMemoryUpdateWorker.profile", claimed.jobId()));
