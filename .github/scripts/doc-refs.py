@@ -11,10 +11,13 @@ Markdown 문서의 링크:
 모든 추적 파일(코드·SQL·설정·문서)의 번호 인용:
 - `CONTRACT §5-1`·`DEPLOY-HOME.md §7`·`ANALYTICS.md §1(7)` 의 번호가 그 문서의 번호 붙은 제목(`### 5-1. …`)으로 풀린다.
   `§5-3-1`·`§5-3 ①`·`§6 #13`·`§1(7)` 은 그 절 안의 번호 항목(`1.`·`**①**`·표 첫 칸·`### (7)`)이다. 문서 이름 없이 쓴
-  `§N` 은 같은 줄 앞의 문서 이름을 따르고, 없으면 그 문서 안에서는 자기 자신, Markdown 이 아닌 파일에서는 앞 줄들에 마지막으로
-  나온 문서 이름을 따른다. 지운 번호는 그 문서의 「지운 번호」 단락에만 적는다.
+  `§N` 은 같은 줄에서 가장 가까이 앞선 문서 이름을 따르고, 없으면 그 문서 안에서는 자기 자신, Markdown 이 아닌 파일에서는 앞
+  줄들에 마지막으로 나온 문서 이름을 따른다. `§` 바로 앞이 다른 문서 이름(`PRD §2`·`docs/PRD.md §2`)이거나 점 번호
+  (`§12.3`·`§5-3.1`)면 다른 문서의 번호라 보지 않는다. 지운 번호는 그 문서의 「지운 번호」 단락에만 적는다.
 - `ADR-NNN`·`ADR-AI-NNN` 이 docs/ADR.md 의 제목에 있다. ADR.md 「옮긴 결정」 단락에만 있는 번호(팀 위키로 옮겼거나 지운 것)는
   그 단락 밖에서 인용하지 않는다.
+- 「지운 번호」·「옮긴 결정」 단락에 링크 밖으로 적은 번호(`§9~§12`·`ADR-003`)는 그 문서의 제목으로 다시 쓰지 않는다. 그 단락에서
+  살아 있는 번호를 가리킬 때는 링크(`[§5](#5-…)`)로 쓴다.
 - Markdown 이 아닌 파일의 `<경로>.md 「절 이름」` 이 그 문서의 제목에 있다(경로는 추적하는 .md 하나로 좁혀질 때만 본다).
 - Grafana 알림의 확인 절차 링크(`cloud.json` 의 runbook_url + `#<rules.json 의 dashboard>`)가 가리키는 앵커가 있다.
 
@@ -42,7 +45,11 @@ SECTION = re.compile(r"「([^」]+)」")
 NUMBERED = {"CONTRACT": "apps/api/CONTRACT.md", "DEPLOY-HOME": "docs/deploy/DEPLOY-HOME.md", "ANALYTICS": "apps/web/ANALYTICS.md"}
 DOC_NAME = re.compile(r"(?<![A-Za-z0-9_-])(CONTRACT|DEPLOY-HOME|ANALYTICS)(?:\.md)?(?![A-Za-z0-9_])")
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
-NUMBER_REF = re.compile(rf"§ ?(\d+(?:-\d+)*)(?!\.\d)(?: ?#(\d+)|\((\d+)\)|((?: ?[{CIRCLED}])+))?")
+# 번호 뒤에 숫자·`-숫자`·`.숫자`가 이어지면(`§12.3`·`§5-10.2`) 되짚어 앞부분(`§1`·`§5-1`)만 읽지 않고 버린다.
+NUMBER_REF = re.compile(rf"§ ?(\d+(?:-\d+)*)(?![-.]?\d)(?: ?#(\d+)|\((\d+)\)|((?: ?[{CIRCLED}])+))?")
+RANGE = re.compile(r"§ ?(\d+) ?~ ?§ ?(\d+)(?![-.]?\d)")
+# `§` 바로 앞에 붙은 문서 이름(`PRD §2`·`docs/PRD.md §2`·`[PRD](docs/PRD.md) §2`). 대문자 이름이나 .md 경로만 본다.
+OTHER_DOC = re.compile(r"(?<![A-Za-z0-9_./-])([A-Z][A-Z0-9_-]+|[A-Za-z0-9_./-]+\.md)`?\)? ?$")
 NUMBERED_TITLE = re.compile(r"^(\d+(?:-\d+)*)\.\s")
 PAREN_HEADING = re.compile(r"^#{1,6}\s+\((\d+)\)")
 ITEMS = [re.compile(r"^(\d+)\.\s"), re.compile(r"^\|\s*(\d+)\s*\|"), PAREN_HEADING,
@@ -201,14 +208,51 @@ def retired_lines(root, rel):
     return block
 
 
+def retired_numbers(root, rel):
+    """rel 의 「옮긴 결정」·「지운 번호」 단락에 링크 밖으로 적은 번호. ADR.md 는 `ADR-…`, 번호 문서는 `5-3` 꼴이다."""
+    text = " ".join(LINK.sub("", line) for line in retired_lines(root, rel).values())
+    if rel == ADR_DOC:
+        return set(ADR_REF.findall(text))
+    numbers = {ref.group(1) for ref in NUMBER_REF.finditer(text)}
+    for first, last in RANGE.findall(text):
+        numbers.update(str(value) for value in range(int(first), int(last) + 1))
+    return numbers
+
+
+def title_numbers(path, rel):
+    """rel 의 (줄 번호, 제목 번호). ADR.md 는 `### ADR-010: …` 의 ADR 번호, 번호 문서는 `### 5-3. …` 의 번호."""
+    for number, line in text_lines(path):
+        match = HEADING.match(line)
+        if match:
+            title = heading_text(match.group(1))
+            if rel == ADR_DOC:
+                for adr in ADR_REF.findall(title.split(":")[0]):
+                    yield number, adr
+            elif numbered := NUMBERED_TITLE.match(title):
+                yield number, numbered.group(1)
+
+
 def adr_index(root):
     """(제목에 있는 ADR 번호, 「옮긴 결정」 단락에만 있는 번호). ADR.md 가 없으면 None."""
     path = os.path.join(root, ADR_DOC)
     if not os.path.isfile(path):
         return None
-    titles = {adr for _, line in text_lines(path) if HEADING.match(line) for adr in ADR_REF.findall(line.split(":")[0])}
-    retired = {adr for line in retired_lines(root, ADR_DOC).values() for adr in ADR_REF.findall(line)}
-    return titles, retired - titles
+    titles = {adr for _, adr in title_numbers(path, ADR_DOC)}
+    return titles, retired_numbers(root, ADR_DOC) - titles
+
+
+def reused_titles(root):
+    """「지운 번호」·「옮긴 결정」 단락에 적은 번호를 다시 쓴 제목."""
+    for rel, head in RETIRED.items():
+        retired = retired_numbers(root, rel)
+        if not retired:
+            continue
+        name = next((doc for doc, path in NUMBERED.items() if path == rel), None)
+        for number, value in title_numbers(os.path.join(root, rel), rel):
+            if value in retired:
+                label = f"{name} §{value}" if name else value
+                yield (f"{rel}:{number}: 지운 번호를 다시 쓴 제목: {label} "
+                       f"(「{head.strip('*.')}」 단락에서 살아 있는 번호를 가리키려면 링크로 쓴다)")
 
 
 _texts = {}
@@ -245,15 +289,19 @@ def citation_problems(root, rel, documents, adrs):
         if number in skip:
             continue
         if "§" in line:
-            names = list(DOC_NAME.finditer(line))
+            # (위치, 문서). 번호로 인용하지 않는 다른 문서의 이름은 None 이라 그 뒤의 번호를 보지 않는다.
+            marks = [(name.start(), name.group(1)) for name in DOC_NAME.finditer(line)]
             for ref in NUMBER_REF.finditer(line):
-                before = [name.group(1) for name in names if name.start() < ref.start()]
+                other = OTHER_DOC.search(line[:ref.start()])
+                if other and not DOC_NAME.fullmatch(other.group(1).rsplit("/", 1)[-1]):
+                    marks.append((other.start(), None))
+                before = [doc for at, doc in sorted(marks, key=lambda mark: mark[0]) if at < ref.start()]
                 doc = before[-1] if before else own or (None if is_md else carried)
                 problem = doc and number_problem(root, doc, ref)
                 if problem:
                     yield f"{where}: {problem}"
-            if names:
-                carried = names[-1].group(1)
+            if marks:
+                carried = max(marks, key=lambda mark: mark[0])[1]
         elif not is_md:
             names = DOC_NAME.findall(line)
             carried = names[-1] if names else carried
@@ -303,6 +351,7 @@ def main():
     problems = [problem for rel in documents for problem in problems_in(root, rel)]
     problems += [problem for rel in tracked if rel not in SELF
                  for problem in citation_problems(root, rel, documents, adrs)]
+    problems += list(reused_titles(root))
     problems += list(runbook_problems(root))
     for problem in problems:
         print(problem)
