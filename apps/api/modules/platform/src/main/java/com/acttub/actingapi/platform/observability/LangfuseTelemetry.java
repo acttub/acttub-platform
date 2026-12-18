@@ -7,6 +7,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
@@ -31,6 +33,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
@@ -56,6 +59,11 @@ import com.acttub.actingapi.platform.json.LenientJson;
  *
  * <p><b>절대 막지 않는다</b> — 전송은 작은 스레드 풀에 맡기고 큐가 차면 버린다. 관측을
  * 잃는 것이 배우를 기다리게 하는 것보다 낫다. 던지지도 않는다(Port 계약).
+ *
+ * <p><b>기능과 Pro 여부(SOMA-1331)</b> — 호출마다 그 단계의 기능 이름(스펙 id)과 회원의 Pro 여부를 단다. Pro 여부는
+ * 보내는 일꾼에서 {@link LlmProStatus} 로 묻는다 — 부르는 쪽은 기다리지 않는다. 처리방침이 원문 기록을 적지 않은
+ * 기능({@link LlmFeature#recordsContent()} 이 거짓)은 입력·출력·회원 번호·세션 번호를 싣지 않고, 기능·날짜(UTC)로 만든
+ * 열쇠의 기록 하나에 모은다.
  */
 @Component
 public class LangfuseTelemetry implements LlmTelemetry {
@@ -82,23 +90,35 @@ public class LangfuseTelemetry implements LlmTelemetry {
     private final Executor sender;
     private final String tracingEnvironment;
     private final AtomicLong dropped = new AtomicLong();
+    /** 회원 id → Pro 여부. 모르면 null. */
+    private final Function<UUID, Boolean> proStatus;
     /** (프롬프트 이름, 본문 해시) → Langfuse 버전. 알아낸 것만 담는다 — 실패는 담지 않는다. */
     private final Map<String, Integer> promptVersions = new ConcurrentHashMap<>();
 
     @Autowired
-    public LangfuseTelemetry(ObjectMapper mapper) {
-        this(mapper, System::getenv, defaultSender());
+    public LangfuseTelemetry(ObjectMapper mapper, ObjectProvider<LlmProStatus> proStatus) {
+        this(mapper, System::getenv, defaultSender(), LangfuseTelemetry::defaultClient, userId -> {
+            LlmProStatus status = proStatus.getIfAvailable();
+            return status == null ? null : status.pro(userId);
+        });
     }
 
     LangfuseTelemetry(ObjectMapper mapper, Function<String, String> environment, Executor sender) {
-        this(mapper, environment, sender, () -> RestClients.builder().requestFactory(timeoutFactory()).build());
+        this(mapper, environment, sender, LangfuseTelemetry::defaultClient);
     }
 
     LangfuseTelemetry(
             ObjectMapper mapper, Function<String, String> environment, Executor sender,
             Supplier<RestClient> clientFactory) {
+        this(mapper, environment, sender, clientFactory, userId -> null);
+    }
+
+    LangfuseTelemetry(
+            ObjectMapper mapper, Function<String, String> environment, Executor sender,
+            Supplier<RestClient> clientFactory, Function<UUID, Boolean> proStatus) {
         this.mapper = mapper;
         this.sender = sender;
+        this.proStatus = proStatus;
         String configuredHost = value(environment, "LANGFUSE_HOST");
         String publicKey = value(environment, "LANGFUSE_PUBLIC_KEY");
         String secretKey = value(environment, "LANGFUSE_SECRET_KEY");
@@ -114,14 +134,29 @@ public class LangfuseTelemetry implements LlmTelemetry {
         }
     }
 
+    /** 원문 기록은 묶는 열쇠(연습 세션 등)가 없으면 남기지 않는다. 계량 기록은 열쇠를 쓰지 않으므로 늘 남긴다. */
     @Override
     public void record(LlmCall call) {
-        if (!enabled || call == null || call.practiceSessionId() == null) {
+        if (!enabled || call == null
+                || call.step().feature().recordsContent() && call.practiceSessionId() == null) {
             return;
         }
-        // 버전 확인도 일꾼 안에서 한다 — 처음 보는 프롬프트여도 부르는 쪽은 기다리지 않는다.
-        submit(() -> post("/api/public/otel/v1/traces", tracePayload(call, promptVersion(call.prompt()))),
-                "record");
+        // 버전 확인과 Pro 여부도 일꾼 안에서 묻는다 — 부르는 쪽은 기다리지 않는다.
+        submit(() -> post("/api/public/otel/v1/traces",
+                tracePayload(call, promptVersion(call.prompt()), pro(call.userId()))), "record");
+    }
+
+    /** 묻지 못하면 null — 기록은 Pro 여부 없이 나간다. */
+    private Boolean pro(UUID userId) {
+        if (userId == null) {
+            return null;
+        }
+        try {
+            return proStatus.apply(userId);
+        } catch (RuntimeException failure) {
+            LOG.warn("LLM 관측의 Pro 여부 확인 실패: {}", failure.getClass().getSimpleName());
+            return null;
+        }
     }
 
     @Override
@@ -333,10 +368,14 @@ public class LangfuseTelemetry implements LlmTelemetry {
     /**
      * OTLP/JSON 한 건. 바이트 필드(추적 ID·구간 ID)는 이 형식에서 16진수 문자열이고,
      * 나노초 시각은 64비트라 문자열로 싣는다 — 숫자로 실으면 큰 값이 깨진다.
+     *
+     * @param pro 회원의 Pro 여부. 모르면 null 이고 달지 않는다
      */
-    JsonNode tracePayload(LlmCall call, Integer promptVersion) {
+    JsonNode tracePayload(LlmCall call, Integer promptVersion, Boolean pro) {
+        LlmFeature feature = call.step().feature();
+        boolean content = feature.recordsContent();
         ObjectNode span = mapper.createObjectNode();
-        span.put("traceId", traceId(call.practiceSessionId()));
+        span.put("traceId", traceId(content ? call.practiceSessionId() : meterTrace(tracingEnvironment, feature, call.startedAt())));
         span.put("spanId", randomSpanId());
         span.put("name", call.step().spanName());
         span.put("kind", 3); // CLIENT
@@ -346,14 +385,18 @@ public class LangfuseTelemetry implements LlmTelemetry {
         span.put("endTimeUnixNano", Long.toString(startNanos + call.took().toNanos()));
 
         ArrayNode attributes = span.putArray("attributes");
-        attribute(attributes, "langfuse.trace.name", "practice");
-        attribute(attributes, "langfuse.session.id", call.practiceSessionId().toString());
-        if (call.userId() != null) {
-            attribute(attributes, "langfuse.user.id", call.userId().toString());
+        attribute(attributes, "langfuse.trace.name", feature.area());
+        if (content) {
+            attribute(attributes, "langfuse.session.id", call.practiceSessionId().toString());
+            if (call.userId() != null) {
+                attribute(attributes, "langfuse.user.id", call.userId().toString());
+            }
         }
         attribute(attributes, "langfuse.observation.type", "generation");
-        attribute(attributes, "langfuse.observation.input", call.input());
-        attribute(attributes, "langfuse.observation.output", call.output());
+        if (content) {
+            attribute(attributes, "langfuse.observation.input", call.input());
+            attribute(attributes, "langfuse.observation.output", call.output());
+        }
         if (call.model() != null && !call.model().isBlank()) {
             attribute(attributes, "langfuse.observation.model.name", call.model());
             attribute(attributes, "gen_ai.request.model", call.model());
@@ -366,6 +409,10 @@ public class LangfuseTelemetry implements LlmTelemetry {
                     mapper.createObjectNode().put("total", call.cost()).toString());
         }
         attribute(attributes, "langfuse.observation.metadata.step", call.step().name());
+        attribute(attributes, "langfuse.observation.metadata.feature", feature.id());
+        if (pro != null) {
+            attribute(attributes, "langfuse.observation.metadata.pro", pro.toString());
+        }
         call.metadata().forEach((key, metadataValue) ->
                 attribute(attributes, "langfuse.observation.metadata." + key, metadataValue));
         if (call.prompt() != null) {
@@ -450,7 +497,23 @@ public class LangfuseTelemetry implements LlmTelemetry {
         if (tokens.cachedInput() != null) {
             node.put("input_cached", tokens.cachedInput());
         }
+        if (tokens.inputCharacters() != null) {
+            node.put("input_characters", tokens.inputCharacters());
+        }
+        if (tokens.inputUtf8Bytes() != null) {
+            node.put("input_utf8_bytes", tokens.inputUtf8Bytes());
+        }
         return node.toString();
+    }
+
+    /**
+     * 계량 기록의 열쇠: 기능과 날짜(UTC)에서 만든 UUID. 회원·세션과 잇지 않고, 하루치를 기록 하나에 모아 Langfuse 사용 단위를
+     * 줄인다. 28일 보관 삭제는 날짜마다 기록 하나를 지우면 된다. dev·운영이 한 프로젝트라 환경도 열쇠에 넣는다 — 빼면 두 환경의
+     * 하루치가 한 기록에 섞인다.
+     */
+    static UUID meterTrace(String environment, LlmFeature feature, Instant startedAt) {
+        return UUID.nameUUIDFromBytes(("acttub.llm-meter:" + environment + ":" + feature.id() + ":"
+                + LocalDate.ofInstant(startedAt, ZoneOffset.UTC)).getBytes(StandardCharsets.UTF_8));
     }
 
     /** UUID 는 정확히 16바이트다 — 그대로 추적 ID 가 된다. */
@@ -489,6 +552,10 @@ public class LangfuseTelemetry implements LlmTelemetry {
 
     private static String trimTrailingSlash(String raw) {
         return raw.endsWith("/") ? raw.substring(0, raw.length() - 1) : raw;
+    }
+
+    private static RestClient defaultClient() {
+        return RestClients.builder().requestFactory(timeoutFactory()).build();
     }
 
     private static org.springframework.http.client.ClientHttpRequestFactory timeoutFactory() {
