@@ -10,7 +10,7 @@
 type GateRule = readonly [method: string | null, pattern: string];
 
 /**
- * 서버가 동의 없이 받는 경로. apps/api ConsentGateInterceptor.OUTSIDE_THE_GATE 와 같다. null 은 모든 메서드,
+ * 서버가 동의 없이 받는 경로. apps/api 에서 접근 등급 표시가 AccessLevel.OUTSIDE_GATE 인 핸들러와 같다. null 은 모든 메서드,
  * '/**' 는 그 경로와 하위 전부다. /v2/ 밖의 경로는 게이트가 없다.
  */
 const OUTSIDE_THE_GATE: readonly GateRule[] = [
