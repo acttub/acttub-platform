@@ -18,9 +18,6 @@ import java.util.UUID;
  *   <li>{@code release}(일시적 사유)는 {@code attempt_count} 를 <b>되돌리지 않는다</b>.</li>
  *   <li>timeout·parse·unsupported 는 즉시 실패, 그 밖의 바깥 실패는 재큐이고 <b>3회</b> 뒤 sweep 이 닫는다.</li>
  * </ul>
- *
- * <p>이 장부가 옛 원장과 다른 점은 범위다 — 코치 시작·답·리포트의 <b>완료 응답 재생</b>은 재전송 호환이 끝날
- * 때까지 {@code external_operations} 에 남는다(specs/practice 「0.1.0 스키마 전환」).
  */
 public interface AiJobLedger {
 
@@ -52,16 +49,7 @@ public interface AiJobLedger {
      */
     int cancel(String kind, UUID targetId, Instant now);
 
-    /**
-     * 그 사람이 {@code since} 뒤로 넣은 그 종류의 요청 수(하루 한도를 셀 때). 옛 원장({@code external_operations})에 넣은 것도
-     * 함께 센다 — 두 원장이 공존하는 동안 배우에게는 한 계정의 하루다.
-     */
-    int countRequestedSince(UUID userId, String kind, Instant since);
-
-    /**
-     * 그 사람이 {@code since} 뒤로 이 장부에 넣은 그 종류의 작업 수. 옛 원장은 세지 않는다 — 옛 원장에 없던 종류(챌린지 리포트·대본
-     * 나누기)의 하루 한도에 쓴다.
-     */
+    /** 그 사람이 {@code since} 뒤로 넣은 그 종류의 작업 수(하루 한도를 셀 때). */
     int countEnqueuedSince(UUID userId, String kind, Instant since);
 
     /** 그 사람이 그 요청 id 로 넣은 작업. 같은 요청의 재전송을 알아볼 때 쓴다. 없으면 비어 있다. */

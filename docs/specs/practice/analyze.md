@@ -69,7 +69,7 @@ video_transcripts.status — 영상 단위 받아쓰기(원문·단어 시각·�
 - 실패 분류는 현행대로다. timeout·parse·unsupported는 즉시 failed, 저장소·ETag 같은 바깥 의존 실패는 다시 큐에 넣고 최대 3회다.
   같은 회차의 완료된 분석을 다시 돌리지 않는다.
 - 게스트 하루 1회는 한국 시간 하루의 새 분석 요청 수다(코드 guest_daily_analysis_limit). 같은 요청 id 재전송·워커 재시도·폴링은 세지
-  않는다. 회원은 이 한도가 없다. 두 흐름이 공존하는 동안 옛 external_operations의 분석 요청도 같은 하루에 센다. dev 배포는 이 한도를
+  않는다. 회원은 이 한도가 없다. dev 배포는 이 한도를
   끈다([DEPLOY-HOME §3](../../deploy/DEPLOY-HOME.md#3-actions와-일상-배포)).
 - 무료 한도 플래그가 켜지면 Pro가 아닌 사람(게스트 포함)은 게스트 분석 한도 대신 하루 코칭 회차 3개 한도를 받고, 넘으면 429
   free_daily_coaching_limit이다. 정본은 [billing.subscription](../billing/subscription.md)과 [practice.start](start.md#입력출력)다.

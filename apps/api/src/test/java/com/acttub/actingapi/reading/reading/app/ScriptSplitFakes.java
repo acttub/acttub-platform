@@ -141,7 +141,6 @@ final class ScriptSplitFakes {
 
         @Override public int cancel(String kind, UUID targetId, Instant now) { throw new UnsupportedOperationException(); }
 
-        @Override public int countRequestedSince(UUID userId, String kind, Instant since) { throw new UnsupportedOperationException(); }
 
         @Override public int countEnqueuedSince(UUID userId, String kind, Instant since) { throw new UnsupportedOperationException(); }
         @Override public java.util.Optional<Requested> findRequest(UUID userId, UUID requestId) { throw new UnsupportedOperationException(); }
