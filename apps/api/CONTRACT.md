@@ -24,8 +24,10 @@ API의 요청·응답·오류·상태 전이를 바꿀 때 아래 순서를 따�
    UPDATE_OPENAPI_SNAPSHOT=1 ./gradlew test --tests '*OpenApiSnapshotIT*'
    ```
 
-3. 생성 타입이 없는 모바일은 요청·응답 타입과 호출부를 직접 검색해 호환성을 확인한다.
-4. 백엔드 코드 → OpenAPI → 웹 타입 → 웹 수정과 필요한 모바일 수정을 한 PR에 담는다.
+3. 루트에서 `pnpm --filter web generate:v2-schema`로 웹 타입을, `apps/mobile`에서 `npm run generate:v2-schema`로
+   앱 타입을 생성한 뒤 웹 소비자를 수정한다. 두 `v2-schema.d.ts`는 생성 명령으로만 갱신한다. 앱은 손으로 쓴 타입이 남아 있어
+   요청·응답 타입과 모든 호출부를 직접 검색해 호환성을 확인한다.
+4. 백엔드 코드 → OpenAPI → 웹·앱 타입 → 웹 수정과 필요한 모바일 수정을 한 PR에 담는다.
 
 **호환 배포:** 소비 중인 컬럼·필드를 한 배포에서 제거하지 않는다. 순서는
 [DB와 배포 안전성](../../docs/BRANCHING-STRATEGY.md#db와-배포-안전성)을 따른다.
