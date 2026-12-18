@@ -94,6 +94,7 @@ class ChallengeReactionIT {
     @Autowired EntryModerationRepository moderationRepository;
     @Autowired EntryFaceBackfill faceBackfill;
     @Autowired EntryModerationModel moderationModel;
+    @Autowired com.acttub.actingapi.platform.observability.LlmTelemetry llmTelemetry;
     @Autowired com.acttub.actingapi.platform.observability.FailureReporter failureReporter;
     UUID me;
     String bearer;
@@ -618,7 +619,7 @@ class ChallengeReactionIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM challenge_entries WHERE face_attempts>0 AND id<>?", Integer.class,
                 exhausted)).isZero();
 
-        var on = new EntryFaceBackfill(moderationRepository, moderationModel, failureReporter, true);
+        var on = new EntryFaceBackfill(moderationRepository, moderationModel, failureReporter, llmTelemetry, true);
         Media.MODERATION.add("{\"face\":true}");
         assertThat(on.runOnce()).isEqualTo(1);
         assertThat(jdbc.queryForMap("SELECT face_visible,face_attempts FROM challenge_entries WHERE id=?", checked))

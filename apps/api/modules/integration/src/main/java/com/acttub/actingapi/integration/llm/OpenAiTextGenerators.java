@@ -1,5 +1,6 @@
 package com.acttub.actingapi.integration.llm;
 
+import com.acttub.actingapi.integration.ai.AiGateway;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -26,8 +27,9 @@ public class OpenAiTextGenerators {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     @org.springframework.beans.factory.annotation.Autowired
-    public OpenAiTextGenerators(ObjectMapper objectMapper, ObjectProvider<TextGenerator> defaultGenerator) {
-        this(defaultGenerator, keyName -> new OpenAiResponsesClient(objectMapper, keyName));
+    public OpenAiTextGenerators(ObjectMapper objectMapper, ObjectProvider<TextGenerator> defaultGenerator,
+            AiGateway gateway) {
+        this(defaultGenerator, keyName -> new OpenAiResponsesClient(objectMapper, keyName, gateway));
     }
 
     OpenAiTextGenerators(ObjectProvider<TextGenerator> defaultGenerator,
