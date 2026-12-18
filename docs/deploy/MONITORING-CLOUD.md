@@ -74,6 +74,7 @@ python3 apply.py apply    # 같은 차이를 반영하고, 적용 뒤 차이가 
 
 `.github/workflows/grafana-drift.yml`이 매일 09:30 KST에 dev의 이 폴더로 `apply.py check`를 돌린다. `check`는 `diff`와 같은 JSON을 찍고, 값이 있는 항목이 하나라도 있으면 종료 코드 2로 끝난다. `diff`의 `No changes.`와 달리 `contacts_missing`·`contact_unwired`·`checks_unmanaged`도 차이로 센다. 수신점이 없어지면 알림이 Slack에 가지 않기 때문이다.
 같으면 조용히 끝난다. 다르면 다른 항목을, 확인이 실패하면 그 사실을 #운영-장애에 보낸다. 차이를 받으면 `diff`로 보고 `apply`로 맞춘다. 화면에서 일부러 고친 것이면 레포에 먼저 옮긴다.
+쉬던 stack은 첫 요청에 503을 주고 깨어나므로, 읽기 요청이 502·503·504를 받으면 `apply.py`의 `READ_RETRY_SECONDS`만큼 기다렸다가 다시 묻는다. 그래도 실패해야 알리므로, 503 통지는 깨어나기를 기다린 뒤에도 응답이 없었다는 뜻이다.
 토큰은 Viewer 서비스 계정 것이라 Cloud를 바꾸지 못한다. 만료되면 확인이 HTTP 401로 실패해 같은 채널로 알리므로, [처음 한 번 사람이 준비하는 것](#처음-한-번-사람이-준비하는-것) 8번대로 다시 발급한다. 손으로 돌릴 때는 `gh workflow run grafana-drift.yml`이다.
 
 ## 외부 점검과 예산
