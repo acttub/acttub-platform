@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
@@ -182,6 +183,28 @@ class CommunityErrorContractIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"user_id\":\"" + MISSING + "\"}"),
                 404, "user_not_found");
+    }
+
+    /**
+     * 차단은 본문 없는 204 이고 {@code user_blocks} 에 방향마다 한 행이다. 다시 걸어도 한 행이다. 탈퇴한 사람도
+     * 차단된다 — 그 사람의 글이 "탈퇴한 사용자"로 남아 있어서다(챌린지의 {@code PUT /v2/me/blocks/{id}} 는 404 다).
+     */
+    @Test
+    void blockAddsOneRowPerPairAndAcceptsAWithdrawnAuthor() throws Exception {
+        UUID withdrawn = UUID.fromString("00000000-0000-4000-8000-000000000503");
+        insertUser(withdrawn, "withdrawn");
+        jdbc.update("UPDATE users SET status = 'deactivated' WHERE id = ?", withdrawn);
+
+        for (UUID target : List.of(STRANGER, STRANGER, withdrawn)) {
+            MvcResult blocked = mvc.perform(authed(post("/v2/community/blocks"), AUTHOR)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"user_id\":\"" + target + "\"}")).andReturn();
+            assertThat(blocked.getResponse().getStatus()).isEqualTo(204);
+            assertThat(blocked.getResponse().getContentAsString()).isEmpty();
+        }
+
+        assertThat(jdbc.queryForList("SELECT blocked_id FROM user_blocks WHERE blocker_id = ?", UUID.class, AUTHOR))
+                .containsExactlyInAnyOrder(STRANGER, withdrawn);
     }
 
     /**
