@@ -4,15 +4,13 @@
 
 ## 기본 경계
 
-- 테스트는 `tests/*.test.mjs`에서 Node test runner로 실행합니다.
 - TypeScript·TSX 소스를 직접 불러오는 테스트는 `tests/ts-module-loader.mjs`를 등록합니다. 이
   로더가 TS 변환, 확장자 없는 상대 import, `@/` 별칭을 처리합니다.
 
 ## React 훅
 
 1. 훅을 부르는 최소 컴포넌트를 `tests/fixtures/*.tsx`에 둡니다.
-2. `tests/mount-probe.mjs`에서 `mountProbe`와 필요한 `react`·`window`를 가져옵니다. 이 파일이
-   jsdom 전역을 먼저 세운 뒤 React를 import하는 순서를 보장합니다.
+2. `tests/mount-probe.mjs`에서 `mountProbe`와 필요한 `react`·`window`를 가져옵니다.
 3. `latest`, `everyRender`, `act`, `text` 중 행동을 증명하는 가장 좁은 표면을 단언합니다.
 4. 테스트가 끝나면 probe를 `unmount()`합니다.
 

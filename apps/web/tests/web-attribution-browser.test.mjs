@@ -1,4 +1,4 @@
-// 실제 브라우저에 붙은 최초 웹 UTM 손잡이(ANALYTICS.md 「운영 유입 비교용 최초 웹 UTM」). 주소,
+// 실제 브라우저에 붙은 최초 웹 UTM 손잡이(src/lib/analytics/web-attribution.ts). 주소,
 // sessionStorage, 이 탭의 세션 이벤트, 다른 탭의 storage 이벤트를 그대로 쓴다.
 //
 // 모듈 안의 후보는 문서 하나에 하나다(처음 연 주소를 한 번만 읽는다). 이 파일은 문서 하나를
