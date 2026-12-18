@@ -1,3 +1,4 @@
+import { expect as jestExpect, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { useVideoPlayer } from 'expo-video';
 import { ScrollView, TextInput } from 'react-native';
@@ -684,6 +685,20 @@ describe('닫힌 대화', () => {
     expect(
       await screen.findByText('대화를 마무리하는 중 연결이 끊겼어요. 남아 있는 기록을 확인하거나 새 회차로 이어갈 수 있어요.'),
     ).toBeOnTheScreen();
+  });
+
+  test.each([
+    ['purpose_closed', '이번에 정한 주제로 코칭을 마쳤어요.'],
+    ['input_rejected', '보내 주신 내용으로는 코칭을 진행할 수 없었어요.'],
+    ['unknown', '대화가 끝났어요.'],
+  ] as const)('노트 없이 %s 로 닫히면 그 사유에 맞는 문구를 보인다', async (close_reason, text) => {
+    mockLoop.getConversation.mockResolvedValue(conv({ status: 'closed', close_reason }));
+    mockLoop.getPracticeNote.mockRejectedValue(serverError(404, 'note_not_found'));
+    begin({ conversationId: 'c1' });
+    await render(<CoachScreen />);
+
+    await screen.findByText(text);
+    jestExpect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
   describe('대화 이어하기(SOMA-782)', () => {

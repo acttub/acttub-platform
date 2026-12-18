@@ -98,6 +98,15 @@ HQL 한 문장이 같은 SQL 을 내면 HQL 로 쓰고, 내지 못하면 custom 
 애플리케이션의 `baseline-on-migrate`는 비활성으로 유지한다. 기존 DB의 최초 baseline은
 명시적인 배포 작업이며, 신규·재해복구 DB는 V1부터 마이그레이션을 적용한다.
 
+**표 잠금을 기다리는 시간은 기본으로 묶여 있다.** `db/migration/beforeEachMigrate.sql`(Flyway SQL 콜백)이
+마이그레이션마다 **그 트랜잭션 안에서** `SET LOCAL lock_timeout` 을 먼저 실행한다(값은 그 파일). 잠금을 못 얻은
+`ALTER TABLE` 은 기다리는 동안 그 표의 모든 읽기·쓰기를 뒤에 세우기 때문이다. 백업의 `pg_dump` 나 긴 읽기
+트랜잭션이 표를 쥐고 있으면 마이그레이션은 기다리지 않고 실패하고, 새 API 가 기동하지 못해 배포가 멈추며 옛 API 가
+계속 응답한다. 잠금이 풀린 뒤 배포를 다시 돌린다. 파일에 따로 쓰지 않는다. 더 길게 기다려야 하는 마이그레이션만
+그 파일 안에서 `SET LOCAL lock_timeout` 으로 덮는다. `SET LOCAL` 이라 커밋과 함께 사라져 앱 연결 풀에 남지 않고,
+트랜잭션 밖에서 도는 마이그레이션(`CREATE INDEX CONCURRENTLY` 같은)에는 걸리지 않는다. `FlywayLockTimeoutTest` 가
+지킨다.
+
 ### 5-7. `external_operations` lease 상태 전이 — 고정 계약
 
 `external_operations` 는 더 이상 상태가 바뀌지 않는다. 같은 lease 규칙을 따르는 `ai_jobs` 장부의 전이는
