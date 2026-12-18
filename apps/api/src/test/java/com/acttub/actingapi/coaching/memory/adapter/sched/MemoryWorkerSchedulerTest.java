@@ -7,6 +7,11 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
 import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdateWorker;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.DisplayName;
@@ -82,6 +87,60 @@ class MemoryWorkerSchedulerTest {
         assertThat(reporter.reports()).isEmpty();
     }
 
+    /** 끌 때(배포) 기한 안에 끝나는 갱신은 기다리고, 그 뒤로 새 작업을 집지 않는다(SOMA-1332). */
+    @Test
+    void closingWaitsForAJobThatFinishesInTimeAndTakesNoOther() throws Exception {
+        ActorMemoryUpdateWorker worker = mock(ActorMemoryUpdateWorker.class);
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        AtomicBoolean finished = new AtomicBoolean();
+        AtomicBoolean interrupted = new AtomicBoolean();
+        when(worker.runOnce()).thenAnswer(call -> {
+            calls.incrementAndGet();
+            started.countDown();
+            try {
+                Thread.sleep(300);
+                finished.set(true);
+            } catch (InterruptedException e) {
+                interrupted.set(true);
+            }
+            return true;
+        });
+        runner.withBean(ActorMemoryUpdateWorker.class, () -> worker)
+                .withPropertyValues("ANALYSIS_WORKER_DRAIN_SEC=10")
+                .run(context -> {
+                    context.getBean(MemoryWorkerScheduler.class).poll();
+                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                });
+        assertThat(finished).as("문맥을 닫는 동안 기다렸다").isTrue();
+        assertThat(interrupted).isFalse();
+        assertThat(calls).hasValue(1);
+    }
+
+    /** 기한을 넘기는 갱신은 인터럽트한다 — 워커가 그 작업을 대기로 돌린다. 문맥 닫기는 그 반납까지 기다린다. */
+    @Test
+    void closingInterruptsAJobThatOutlivesTheDrain() throws Exception {
+        ActorMemoryUpdateWorker worker = mock(ActorMemoryUpdateWorker.class);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        when(worker.runOnce()).thenAnswer(call -> {
+            started.countDown();
+            try {
+                new CountDownLatch(1).await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+            }
+            return true;
+        });
+        runner.withBean(ActorMemoryUpdateWorker.class, () -> worker)
+                .withPropertyValues("ANALYSIS_WORKER_DRAIN_SEC=0.1")
+                .run(context -> {
+                    context.getBean(MemoryWorkerScheduler.class).poll();
+                    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                });
+        assertThat(interrupted.getCount()).isZero();
+    }
+
     @SuppressWarnings("unchecked")
     private static MemoryWorkerScheduler scheduler(
             ActorMemoryUpdateWorker worker,
@@ -89,6 +148,6 @@ class MemoryWorkerSchedulerTest {
             RecordingFailureReporter reporter) {
         ObjectProvider<ActorMemoryUpdateWorker> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(worker);
-        return new MemoryWorkerScheduler(provider, executor, reporter);
+        return new MemoryWorkerScheduler(provider, executor, reporter, 20);
     }
 }

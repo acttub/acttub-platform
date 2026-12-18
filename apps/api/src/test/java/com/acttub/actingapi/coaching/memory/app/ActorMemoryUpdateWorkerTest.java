@@ -111,6 +111,19 @@ class ActorMemoryUpdateWorkerTest {
         });
     }
 
+    /** 서버가 꺼지며 끊긴 갱신은 실패가 아니다 — 보고 없이 사유 shutdown 으로 대기로 돌린다(SOMA-1332). */
+    @Test
+    void anUpdateCutOffByShutdownIsReleasedWithoutAReport() {
+        updates.claimable = true;
+        updates.material = material();
+        updates.completeFailure = new IllegalStateException("model call was interrupted", new InterruptedException());
+
+        worker().runOnce(NOW);
+
+        assertThat(updates.released).containsExactly("shutdown");
+        assertThat(reporter.reports()).isEmpty();
+    }
+
     @Test
     void failedUpdateIsReleasedAndALeaseLostWhileReleasingIsReportedToo() {
         updates.claimable = true;

@@ -100,6 +100,13 @@ class AnalysisWorkerTest {
                 new IllegalStateException("unclassified"), "release", FailureKind.UNEXPECTED);
     }
 
+    /** 서버가 꺼지며 끊긴 분석은 실패가 아니다 — 보고 없이 대기로 돌린다(SOMA-1332). 사유는 {@code WorkerShutdownReleaseIT} 가 본다. */
+    @Test
+    void anAnalysisCutOffByShutdownIsReleasedWithoutAReport() {
+        assertUnreportedTransition(
+                new IllegalStateException("model call was interrupted", new InterruptedException()), "release");
+    }
+
     @Test
     void leaseOwnershipLossAfterAnalysisDoesNotAttemptFailureOrRelease() {
         FakeStore store = new FakeStore(context());

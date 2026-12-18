@@ -1,5 +1,6 @@
 package com.acttub.actingapi.coaching.memory.app;
 
+import java.io.InterruptedIOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -134,13 +135,17 @@ public class ActorMemoryUpdateWorker {
             failureReporter.report(
                     lost, new FailureContext("ActorMemoryUpdateWorker.complete", claimed.jobId()));
         } catch (RuntimeException failure) {
-            LOG.warn("기억 갱신 실패: {}", claimed.jobId(), failure);
-            failureReporter.report(
-                    failure, new FailureContext("ActorMemoryUpdateWorker.update", claimed.jobId()));
+            // 서버가 꺼지며 스케줄러가 끊은 것은 실패가 아니다 — 보고하지 않고 대기로 돌려 다음 서버가 다시 갱신한다(SOMA-1332).
+            boolean shutdown = cutOffByShutdown(failure);
+            if (!shutdown) {
+                LOG.warn("기억 갱신 실패: {}", claimed.jobId(), failure);
+                failureReporter.report(
+                        failure, new FailureContext("ActorMemoryUpdateWorker.update", claimed.jobId()));
+            }
             try {
                 // 분석과 같은 규칙이다 — 바깥 실패는 재큐이고 시도를 소진하면 sweep 이 닫는다(CONTRACT §5-7).
                 // 회차 자체는 건드리지 않는다: 기억은 있으면 좋은 것이지 없다고 연습이 망가질 것은 아니다.
-                updates.release(claimed.jobId(), leaseToken, "memory_update_failed", now);
+                updates.release(claimed.jobId(), leaseToken, shutdown ? "shutdown" : "memory_update_failed", now);
             } catch (LeaseOwnershipException lostWhileFailing) {
                 LOG.warn("기억 갱신 실패 처리 중 lease 를 잃었다: {}", claimed.jobId());
                 failureReporter.report(
@@ -149,6 +154,19 @@ public class ActorMemoryUpdateWorker {
             }
         }
         return true;
+    }
+
+    /** 스케줄러가 끄며 인터럽트했다. 모델 클라이언트는 인터럽트를 예외로 감싸면서 표시를 되살린다. */
+    private static boolean cutOffByShutdown(RuntimeException failure) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Map<String, String> extract(ActorMemoryUpdates.Claimed claimed, MemoryUpdateMaterial material) {

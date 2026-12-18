@@ -1,6 +1,7 @@
 package com.acttub.actingapi.coaching.analysis.app;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.http.HttpTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -133,6 +134,11 @@ public class AnalysisWorker {
                         exception,
                         new FailureContext("AnalysisWorker.complete", operationId));
             } catch (Exception exception) {
+                if (cutOffByShutdown(exception)) {
+                    // 서버가 꺼지며 스케줄러가 끊었다 — 실패가 아니니 보고하지 않고 대기로 돌려 다음 서버가 다시 분석하게 한다(SOMA-1332).
+                    release(operationId, leaseToken, "shutdown", now);
+                    return true;
+                }
                 LOGGER.log(Level.WARNING, "analysis failed: " + operationId, exception);
                 String errorCode = errorCode(exception);
                 if (!"unsupported_media".equals(errorCode)) {
@@ -188,6 +194,19 @@ public class AnalysisWorker {
 
     public int sweep(Instant now) {
         return store.sweepMaxAttempts(now);
+    }
+
+    /** 스케줄러가 끄며 인터럽트했다. 모델 클라이언트는 인터럽트를 예외로 감싸면서 표시를 되살린다. */
+    private static boolean cutOffByShutdown(Throwable failure) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static String errorCode(Throwable exception) {
