@@ -119,7 +119,7 @@ video_transcripts.status — 영상 단위 받아쓰기(원문·단어 시각·�
 - 멀티모달 파인튜닝(PRD 「지금 하지 않는 것」, ADR-010).
 
 ## 열린 질문
-- video_transcripts의 reserved·failed는 스키마와 `TranscriptStatus`에만 있다. 코드는 분석 완료 때 ready만 `ON CONFLICT DO NOTHING`으로
+- video_transcripts의 reserved·failed는 스키마의 CHECK에만 있다. 코드는 분석 완료 때 ready만 `ON CONFLICT DO NOTHING`으로
   넣는다 — 동시 생성을 막는 것은 예약이 아니라 유일 제약이다. 예약을 구현할지 값을 지울지 정한다.
 
 ## 1층: 시간축이 있는 영상 기록 (SOMA-526)
