@@ -69,6 +69,19 @@ try {
 /** 다시 연결해도 같은 결과인 실패 — 이미 닫혔거나 더 이어 갈 수 없는 대화다. 「액티 다시 연결하기」를 보이지 않는다. */
 const REOPEN_USELESS = new Set(['closed', 'not_resumable', 'limit_reached']);
 
+/**
+ * 닫힘 줄 문구. 연결 끊김은 노트와 상관없이 그렇다고 알리고, 노트가 있으면 기존 정상 문구를 그대로 둔다.
+ * 노트 없이 목적 완료·입력 거절·모르는 사유로 닫히면 그 사유만 말한다(unknown 은 까닭을 지어내지 않는다).
+ */
+function doneText(reason: CoachConversation['close_reason'] | undefined, hasNote: boolean): string {
+  if (reason === 'system_failure') return t('coach.doneFailure');
+  if (hasNote) return t('coach.doneNormal');
+  if (reason === 'purpose_closed') return t('coach.donePurposeClosed');
+  if (reason === 'input_rejected') return t('coach.doneInputRejected');
+  if (reason === 'unknown') return t('coach.doneUnknown');
+  return t('coach.doneShort');
+}
+
 export default function CoachScreen() {
   const params = useLocalSearchParams<{ practiceId?: string | string[]; preview?: string }>();
   const preview = __DEV__ && params.preview === '1';
@@ -598,8 +611,7 @@ function CoachTalk() {
 
           {closed && (
             <>
-              <Text style={styles.doneText}>{conversation?.close_reason === 'system_failure'
-                ? t('coach.doneFailure') : practice.note ? t('coach.doneNormal') : t('coach.doneShort')}</Text>
+              <Text style={styles.doneText}>{doneText(conversation?.close_reason, Boolean(practice.note))}</Text>
               {/* 「대화 이어 가기」는 아래 버튼 줄이 아니라 대화 끝의 옅은 파랑 카드다. */}
               {canContinueConversation(conversation) && (
                 <Pressable
