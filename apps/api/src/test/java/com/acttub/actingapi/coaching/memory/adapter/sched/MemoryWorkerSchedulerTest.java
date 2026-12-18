@@ -171,6 +171,8 @@ class MemoryWorkerSchedulerTest {
                     closingAt.set(System.nanoTime());
                     context.publishEvent(new ContextClosedEvent(context.getSourceApplicationContext()));
                     Thread.sleep(1_500);
+                    // 빈을 닫기 전(HTTP 마무리가 길어진 경우)에도 기한에 끊는다.
+                    assertThat(interruptedAt.get()).isPositive();
                 });
         assertThat(interruptedAt.get()).isPositive();
         assertThat(Duration.ofNanos(interruptedAt.get() - closingAt.get())).isLessThan(Duration.ofMillis(2_000));

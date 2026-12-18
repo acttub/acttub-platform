@@ -107,6 +107,19 @@ class ScriptSplitScheduler {
         stopping = true;
         drainDeadline = System.nanoTime() + drain.toNanos();
         executor.shutdown();
+        // 기한이 되면 그때 끊는다. @PreDestroy 는 HTTP 마무리(최대 30초)와 먼저 닫히는 빈의 반납 대기가 끝난 뒤에 와서, 거기서 끊으면
+        // 늦고 워커마다 엇갈려 stop_grace_period 를 넘길 수 있다.
+        Thread.ofVirtual().name("script-split-cutoff").start(() -> cutOffAtDeadline(executor));
+    }
+
+    private void cutOffAtDeadline(ExecutorService executor) {
+        try {
+            if (!executor.awaitTermination(drainDeadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException interrupted) {
+            executor.shutdownNow();
+        }
     }
 
     @PreDestroy

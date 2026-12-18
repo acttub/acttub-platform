@@ -2,6 +2,7 @@ package com.acttub.actingapi.coaching.memory.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
@@ -131,6 +132,19 @@ class ActorMemoryUpdateWorkerTest {
         updates.claimable = true;
         updates.material = material();
         updates.completeFailure = new IllegalStateException("model call failed", new SocketTimeoutException("Read timed out"));
+
+        worker().runOnce(NOW);
+
+        assertThat(updates.released).containsExactly("memory_update_failed");
+        assertThat(reporter.contexts()).containsExactly("ActorMemoryUpdateWorker.update operation_id=" + JOB);
+    }
+
+    /** OkHttp 의 호출 시한("timeout")처럼 SocketTimeoutException 이 아닌 InterruptedIOException 도 배포 종료가 아니다. */
+    @Test
+    void aCallTimeoutIsReportedNotTakenForAShutdown() {
+        updates.claimable = true;
+        updates.material = material();
+        updates.completeFailure = new IllegalStateException("model call failed", new InterruptedIOException("timeout"));
 
         worker().runOnce(NOW);
 

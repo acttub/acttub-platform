@@ -136,7 +136,21 @@ class MemoryWorkerScheduler {
         }
         stopping = true;
         drainDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(drainMillis);
-        executor.getThreadPoolExecutor().shutdown();
+        ThreadPoolExecutor pool = executor.getThreadPoolExecutor();
+        pool.shutdown();
+        // 기한이 되면 그때 끊는다. @PreDestroy 는 HTTP 마무리(최대 30초)와 먼저 닫히는 빈의 반납 대기가 끝난 뒤에 와서, 거기서 끊으면
+        // 늦고 워커마다 엇갈려 stop_grace_period 를 넘길 수 있다.
+        Thread.ofVirtual().name("memory-worker-cutoff").start(() -> cutOffAtDeadline(pool));
+    }
+
+    private void cutOffAtDeadline(ThreadPoolExecutor pool) {
+        try {
+            if (!pool.awaitTermination(drainDeadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+                pool.shutdownNow();
+            }
+        } catch (InterruptedException interrupted) {
+            pool.shutdownNow();
+        }
     }
 
     /** 기다릴 시간이 지나도 남은 갱신은 인터럽트하고, 워커가 그 작업을 대기로 돌릴 짧은 시간을 준다. DB 풀보다 먼저 닫힌다. */
