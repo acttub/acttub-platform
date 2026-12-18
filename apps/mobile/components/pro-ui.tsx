@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { PRO_STOPS } from '@/components/home-plan-badge';
@@ -50,11 +50,11 @@ export function CoachingLimitSheet({
 }: {
   visible: boolean;
   onClose: () => void;
-  from: string;
+  from: 'upload' | 'talk';
   onRewarded?: () => void;
 }) {
   const router = useRouter();
-  const reward = useRewardedCoaching(visible, onRewarded);
+  const reward = useRewardedCoaching(visible, onRewarded, from, true);
   const busy = reward.phase === 'loading' || reward.phase === 'confirming';
   const acted = useRef(false);
   useEffect(() => {
@@ -89,26 +89,19 @@ export function CoachingLimitSheet({
             router.push({ pathname: '/pro', params: { from: 'coaching' } });
           }}
         />
-        {reward.phase !== 'hidden' ? (
-          <View style={styles.reward}>
-            <Button
-              variant="secondary"
-              label={t('pro.rewardMore')}
-              phLabel="coaching_reward_more"
-              loading={busy}
-              loadingLabel={reward.phase === 'confirming' ? t('pro.rewardConfirming') : t('pro.rewardLoading')}
-              onPress={() => {
-                act('reward');
-                void reward.start();
-              }}
-            />
-            {reward.note ? <Text style={styles.rewardNote}>{reward.note}</Text> : null}
-          </View>
-        ) : null}
+        <RewardMore
+          reward={reward}
+          onPress={() => {
+            act('reward');
+            void reward.start();
+          }}
+        />
       </DialogCard>
     </DialogModal>
   );
 }
+
+type RewardFrom = 'coaching_done' | 'talk' | 'upload';
 
 /** hidden: 버튼 없음 · ready: 버튼 · loading: 광고 불러오는 중 · watching: 광고가 화면에 있음 · confirming: 서버 지급 확인 중. */
 type RewardPhase = 'hidden' | 'ready' | 'loading' | 'watching' | 'confirming';
@@ -117,22 +110,28 @@ type RewardPhase = 'hidden' | 'ready' | 'loading' | 'watching' | 'confirming';
  * 「광고 보고 1회 더」의 상태(SOMA-1067). 확인창이 열릴 때 서버에 버튼을 보일지 묻고(운영 광고 단위가 없거나 웹이면 묻지 않는다),
  * 누르면 1회용 요청 id 를 실어 보상형 광고를 띄우고, 다 보면 서버 지급을 약 10초까지 묻는다.
  */
-function useRewardedCoaching(open: boolean, onRewarded?: () => void) {
+function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined, from: RewardFrom, fadeDialog = false) {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const unit = Platform.OS === 'web' ? null : rewardedUnitFor(Platform.OS === 'ios' ? 'ios' : 'android', API_URL);
   const wanted = Boolean(onRewarded);
   const [phase, setPhase] = useState<RewardPhase>('hidden');
   const [note, setNote] = useState<string | null>(null);
-  const openRef = useRef(open);
-  openRef.current = open;
   const onRewardedRef = useRef(onRewarded);
-  onRewardedRef.current = onRewarded;
-
-  useEffect(() => {
+  useLayoutEffect(() => { onRewardedRef.current = onRewarded; }, [onRewarded]);
+  // 화면을 닫았다 다시 열거나 계정이 바뀌면 이전 광고의 응답을 무시한다.
+  const eligibleUser = open && wanted && unit ? userId : null;
+  const [owner, setOwner] = useState(eligibleUser);
+  if (owner !== eligibleUser) {
+    setOwner(eligibleUser);
     setNote(null);
     setPhase('hidden');
-    if (!open || !wanted || !unit || !userId) return;
+  }
+  const attempt = useRef<symbol | null>(null);
+  useLayoutEffect(() => () => { attempt.current = null; }, [eligibleUser]);
+
+  useEffect(() => {
+    if (!eligibleUser) return;
     let alive = true;
     // 옛 서버·꺼진 스위치·대상 아님이면 버튼이 없다. 묻기가 실패해도 확인창은 그대로다.
     Promise.resolve()
@@ -140,49 +139,91 @@ function useRewardedCoaching(open: boolean, onRewarded?: () => void) {
       .then((status) => {
         if (!alive || !status?.available) return;
         setPhase('ready');
-        logEvent('coaching_reward_shown');
+        logEvent('coaching_reward_shown', { from });
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [open, wanted, unit, userId]);
+  }, [eligibleUser, from]);
 
   const start = useCallback(async () => {
-    if (!unit || !userId || phase !== 'ready') return;
-    logEvent('coaching_reward_click');
-    setNote(null);
-    setPhase('loading');
-    const requestId = newRequestId();
-    const result = await showRewarded(unit, nonPersonalizedAdsOnly(), { userId, customData: requestId }, undefined, {
-      beforeShow: () => {
-        setPhase('watching');
-        return new Promise((resolve) => setTimeout(resolve, DIALOG_FADE_MS));
-      },
-      onOpened: () => logEvent('coaching_reward_ad_shown'),
-    });
-    if (!openRef.current) return;
-    if (result !== 'earned') {
-      logEvent('coaching_reward_failed', { reason: result === 'closed' ? 'closed' : 'no_ad' });
-      setNote(t(result === 'closed' ? 'pro.rewardNotFinished' : 'pro.rewardNoAd'));
+    if (!unit || !eligibleUser || phase !== 'ready' || attempt.current) return;
+    const current = Symbol();
+    attempt.current = current;
+    const live = () => attempt.current === current;
+    try {
+      logEvent('coaching_reward_click', { from });
+      setNote(null);
+      setPhase('loading');
+      const requestId = newRequestId();
+      const result = await showRewarded(unit, nonPersonalizedAdsOnly(), { userId: eligibleUser, customData: requestId }, undefined, {
+        beforeShow: () => {
+          // 불러오는 동안 화면을 떠났으면 광고를 띄우지 않는다(거절하면 failed 로 끝난다).
+          if (!live()) return Promise.reject(new Error('left'));
+          setPhase('watching');
+          // 확인창만 사라지는 시간을 기다린다. 완료 화면에는 닫을 창이 없다.
+          if (!fadeDialog) return Promise.resolve();
+          return new Promise<void>((resolve, reject) => {
+            setTimeout(() => live() ? resolve() : reject(new Error('left')), DIALOG_FADE_MS);
+          });
+        },
+        onOpened: () => logEvent('coaching_reward_ad_shown', { from }),
+      });
+      if (!live()) return;
+      if (result !== 'earned') {
+        logEvent('coaching_reward_failed', { from, reason: result === 'closed' ? 'closed' : 'no_ad' });
+        setNote(t(result === 'closed' ? 'pro.rewardNotFinished' : 'pro.rewardNoAd'));
+        setPhase('ready');
+        return;
+      }
+      logEvent('coaching_reward_earned', { from });
+      setPhase('confirming');
+      const granted = await confirmReward(() => api.coachingRewardGranted(requestId).then((answer) => answer.granted));
+      if (!live()) return;
+      if (granted) {
+        logEvent('coaching_reward_confirmed', { from });
+        setPhase('hidden');
+        onRewardedRef.current?.();
+        return;
+      }
+      logEvent('coaching_reward_failed', { from, reason: 'unconfirmed' });
+      setNote(t('pro.rewardUnconfirmed'));
       setPhase('ready');
-      return;
+    } finally {
+      if (live()) attempt.current = null;
     }
-    setPhase('confirming');
-    const granted = await confirmReward(() => api.coachingRewardGranted(requestId).then((answer) => answer.granted));
-    if (!openRef.current) return;
-    if (granted) {
-      logEvent('coaching_reward_confirmed');
-      setPhase('hidden');
-      onRewardedRef.current?.();
-      return;
-    }
-    logEvent('coaching_reward_failed', { reason: 'unconfirmed' });
-    setNote(t('pro.rewardUnconfirmed'));
-    setPhase('ready');
-  }, [unit, userId, phase]);
+  }, [unit, eligibleUser, phase, from, fadeDialog]);
 
   return { phase, note, start };
+}
+
+/** 보상 버튼 한 줄 — 확인창과 코칭 완료 화면이 같이 쓴다. 숨김이면 아무것도 그리지 않는다. */
+function RewardMore({ reward, onPress }: { reward: ReturnType<typeof useRewardedCoaching>; onPress: () => void }) {
+  if (reward.phase === 'hidden') return null;
+  const busy = reward.phase === 'loading' || reward.phase === 'confirming';
+  return (
+    <View style={styles.reward}>
+      <Button
+        variant="secondary"
+        label={t('pro.rewardMore')}
+        phLabel="coaching_reward_more"
+        loading={busy}
+        loadingLabel={reward.phase === 'confirming' ? t('pro.rewardConfirming') : t('pro.rewardLoading')}
+        onPress={onPress}
+      />
+      {reward.note ? <Text style={styles.rewardNote}>{reward.note}</Text> : null}
+    </View>
+  );
+}
+
+/**
+ * 코칭 완료 화면의 「광고 보고 1회 더」(SOMA-1297). 서버가 가능하다고 할 때만 보인다. 지급이 확인되면 onRewarded 를 부르며,
+ * 회차를 대신 쓰지 않고 일반 코칭 시작 화면으로 보내는 일은 부르는 쪽이 한다.
+ */
+export function CoachingDoneReward({ onRewarded }: { onRewarded: () => void }) {
+  const reward = useRewardedCoaching(true, onRewarded, 'coaching_done');
+  return <RewardMore reward={reward} onPress={() => void reward.start()} />;
 }
 
 const styles = StyleSheet.create({

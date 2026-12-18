@@ -17,6 +17,7 @@ import com.acttub.actingapi.content.ads.domain.AdDraft;
 import com.acttub.actingapi.content.ads.domain.AdStats;
 import com.acttub.actingapi.content.ads.domain.AdPicker;
 import com.acttub.actingapi.content.ads.domain.AdSlot;
+import com.acttub.actingapi.entitlement.entitlement.app.Entitlements;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -92,10 +93,10 @@ class AdServiceTest {
     void disabledAndFirstTime() {
         FakeRepository repo = new FakeRepository();
         repo.ads.add(direct());
-        var off = new AdService(repo, ProStatusReader.ALWAYS_FREE, new AdService.Settings(false, 50), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
+        var off = new AdService(repo, Entitlements.NONE, new AdService.Settings(false, 50), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
         assertThat(off.pick(USER, AdSlot.HOME_TOP).kind()).isEqualTo(AdPicker.Kind.NONE);
         repo.practiced = false;
-        var on = new AdService(repo, ProStatusReader.ALWAYS_FREE, new AdService.Settings(true, 50), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
+        var on = new AdService(repo, Entitlements.NONE, new AdService.Settings(true, 50), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
         assertThat(on.pick(USER, AdSlot.HOME_TOP).kind()).isEqualTo(AdPicker.Kind.NONE);
     }
 
@@ -105,7 +106,7 @@ class AdServiceTest {
         FakeRepository repo = new FakeRepository();
         repo.ads.add(direct());
         AdSlotSwitches homeOff = slotKey -> "home_top".equals(slotKey);
-        var service = new AdService(repo, ProStatusReader.ALWAYS_FREE, new AdService.Settings(true, 100), homeOff, AdFrequency.UNLIMITED, CLOCK);
+        var service = new AdService(repo, Entitlements.NONE, new AdService.Settings(true, 100), homeOff, AdFrequency.UNLIMITED, CLOCK);
         assertThat(service.pick(USER, AdSlot.HOME_TOP).kind()).isEqualTo(AdPicker.Kind.NONE);
         assertThat(service.pick(USER, AdSlot.SETTINGS_TOP).kind()).isEqualTo(AdPicker.Kind.NETWORK);
         assertThat(service.pick(USER, AdSlot.UPLOAD_WAIT).kind()).isEqualTo(AdPicker.Kind.NETWORK);
@@ -127,11 +128,11 @@ class AdServiceTest {
         assertThat(AdSlotSwitches.ALWAYS_ON.switchedOn("reading_done_full")).isTrue();
         assertThat(((AdSlotSwitches) slotKey -> true).switchedOn("reading_done_full")).isFalse();
         var settings = new AdService.Settings(true, 100);
-        assertThat(new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, none, AdFrequency.UNLIMITED, CLOCK).pick(USER, AdSlot.READING_DONE_FULL).kind())
+        assertThat(new AdService(repo, Entitlements.NONE, settings, none, AdFrequency.UNLIMITED, CLOCK).pick(USER, AdSlot.READING_DONE_FULL).kind())
                 .isEqualTo(AdPicker.Kind.NONE);
-        assertThat(new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, none, AdFrequency.UNLIMITED, CLOCK).pick(USER, AdSlot.ANALYZING_WAIT).kind())
+        assertThat(new AdService(repo, Entitlements.NONE, settings, none, AdFrequency.UNLIMITED, CLOCK).pick(USER, AdSlot.ANALYZING_WAIT).kind())
                 .isEqualTo(AdPicker.Kind.NETWORK);
-        var service = new AdService(repo, ProStatusReader.ALWAYS_FREE, settings, onlyReading, AdFrequency.UNLIMITED, CLOCK);
+        var service = new AdService(repo, Entitlements.NONE, settings, onlyReading, AdFrequency.UNLIMITED, CLOCK);
         assertThat(service.pick(USER, AdSlot.READING_DONE_FULL).kind()).isEqualTo(AdPicker.Kind.NETWORK);
         assertThat(service.pick(USER, AdSlot.SCRIPT_PARSE_FULL).kind()).isEqualTo(AdPicker.Kind.NONE);
     }
@@ -143,9 +144,9 @@ class AdServiceTest {
         var pro = new AdService(repo, userId -> true, new AdService.Settings(true, 100), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
         assertThat(pro.pick(USER, AdSlot.UPLOAD_WAIT).kind()).isEqualTo(AdPicker.Kind.NONE);
         assertThat(pro.pick(USER, AdSlot.HOME_TOP).kind()).isEqualTo(AdPicker.Kind.NONE);
-        var none = new AdService(repo, ProStatusReader.ALWAYS_FREE, new AdService.Settings(true, 0), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
+        var none = new AdService(repo, Entitlements.NONE, new AdService.Settings(true, 0), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
         assertThat(none.pick(USER, AdSlot.UPLOAD_WAIT).kind()).isEqualTo(AdPicker.Kind.NONE);
-        var all = new AdService(repo, ProStatusReader.ALWAYS_FREE, new AdService.Settings(true, 100), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
+        var all = new AdService(repo, Entitlements.NONE, new AdService.Settings(true, 100), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
         assertThat(all.pick(USER, AdSlot.UPLOAD_WAIT).kind()).isEqualTo(AdPicker.Kind.NETWORK);
     }
 
@@ -187,7 +188,7 @@ class AdServiceTest {
     }
 
     private static AdService limited(FakeRepository repo, FakeFrequency frequency, Clock clock) {
-        return new AdService(repo, ProStatusReader.ALWAYS_FREE, new AdService.Settings(true, 100),
+        return new AdService(repo, Entitlements.NONE, new AdService.Settings(true, 100),
                 AdSlotSwitches.ALWAYS_ON, frequency, clock);
     }
 
@@ -263,7 +264,7 @@ class AdServiceTest {
         FakeRepository repo = new FakeRepository();
         Ad ad = direct();
         repo.ads.add(ad);
-        var service = new AdService(repo, ProStatusReader.ALWAYS_FREE, new AdService.Settings(true, 50), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
+        var service = new AdService(repo, Entitlements.NONE, new AdService.Settings(true, 50), AdSlotSwitches.ALWAYS_ON, AdFrequency.UNLIMITED, CLOCK);
         assertThat(service.record(USER, ad.id(), AdSlot.HOME_TOP, AdService.Event.IMPRESSION)).isTrue();
         assertThat(service.record(USER, ad.id(), AdSlot.HOME_TOP, AdService.Event.CLICK)).isTrue();
         assertThat(service.record(USER, UUID.randomUUID(), AdSlot.HOME_TOP, AdService.Event.CLICK)).isFalse();
