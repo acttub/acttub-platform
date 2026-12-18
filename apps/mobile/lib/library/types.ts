@@ -1,13 +1,14 @@
-/**
- * 영상 보관함의 서버 계약 타입. VideoDtos와 apps/api/spec/openapi.json을 따른다.
- */
-export type VideoUsage = {
-  /** 이 영상을 쓰는 회차 수 */
-  practice_count: number;
-  /** 이 영상을 쓰는 챌린지 참여작 수 */
-  entry_count: number;
-};
+import type { components } from '../api/v2-schema';
 
+type Schemas = components['schemas'];
+
+/** 이 영상을 쓰는 회차 수(practice_count)와 챌린지 참여작 수(entry_count). */
+export type VideoUsage = Schemas['VideoUsage'];
+
+/**
+ * 스펙은 null 일 수 있는 칸을 선택 칸으로 적지만 서버는 키를 늘 보낸다(apps/api/CONTRACT.md §6-1).
+ * 그래서 Video 와 VideoListResponse 는 생성 타입 별칭이 아니다.
+ */
 export type Video = {
   id: string;
   duration_ms: number;
@@ -33,8 +34,8 @@ export type VideoFilter = 'all' | 'recent7' | 'favorite';
 export type VideoListResponse = { videos: Video[]; next_cursor: string | null };
 
 /** POST /v2/videos/intents */
-export type VideoIntentRequest = { request_id: string; content_type: string; byte_size: number; duration_ms: number };
-export type VideoIntentResponse = { intent_id: string; upload_url: string; expires_at: string };
+export type VideoIntentRequest = Schemas['VideoIntentRequest'];
+export type VideoIntentResponse = Schemas['VideoIntent'];
 
 export const VIDEO_ERROR_CODES = [
   'video_too_large',
