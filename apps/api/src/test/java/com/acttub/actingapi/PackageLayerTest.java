@@ -212,7 +212,7 @@ class PackageLayerTest {
                 .should()
                 .dependOnClassesThat()
                 .resideInAnyPackage(PERSISTENCE_FRAMEWORKS_APP_MUST_NOT_KNOW)
-                .because("app의 Port와 서비스는 영속 기술을 몰라야 한다 (ARCHITECTURE.md, ADR-024)")
+                .because("app의 Port와 서비스는 영속 기술을 몰라야 한다 (ADR-024)")
                 .check(CLASSES);
     }
 
@@ -276,7 +276,7 @@ class PackageLayerTest {
                 .should()
                 .dependOnClassesThat()
                 .resideInAPackage(layerOf(feature, "schema"))
-                .because("Schema Entity는 자기 feature의 Adapter 안에서만 사용한다 (ARCHITECTURE.md, ADR-024)")
+                .because("Schema Entity는 자기 feature의 Adapter 안에서만 사용한다 (ADR-024)")
                 .check(CLASSES);
     }
 

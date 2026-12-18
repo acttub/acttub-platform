@@ -481,7 +481,7 @@ class TableOwnerTest {
         boolean inSection = false;
         for (String line : Files.readAllLines(ARCHITECTURE, StandardCharsets.UTF_8)) {
             if (line.startsWith("#")) {
-                inSection = line.equals("### 테이블 주인");
+                inSection = line.equals("## 테이블 주인");
                 continue;
             }
             Matcher row = OWNER_ROW.matcher(line);
