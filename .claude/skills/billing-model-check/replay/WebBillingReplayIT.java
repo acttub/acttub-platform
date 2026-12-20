@@ -1,7 +1,6 @@
 package com.acttub.actingapi.billing.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.acttub.actingapi.account.profile.app.ProfileService;
 import com.acttub.actingapi.billing.billing.app.AppBillingGateway;
@@ -43,8 +42,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * 메서드 이름에 한 번 거는 고리, {@link Toss#during} 은 승인 요청 한 번에 거는 고리다.
  *
  * <p>단언은 동기화 커밋의 코드가 내는 결과(결함)를 적는다. 결함을 고치면 그 테스트의 단언을 뒤집어 고친 PR 의 통합 테스트로 옮긴다.
- * 결함마다 Jira 이슈: NoDoubleCharge SOMA-1281, LedgerMatchesToss SOMA-1282, PaidProKept SOMA-1283,
- * PaidIsServedOrRefunded SOMA-1284.
+ * 결함마다 Jira 이슈: LedgerMatchesToss SOMA-1282, PaidProKept SOMA-1283, PaidIsServedOrRefunded SOMA-1284. 고친
+ * NoDoubleCharge(SOMA-1281)와 첫 결제 done·activate 사이 멈춤의 뒤집은 단언은 FirstPaymentOnceIT 에 있다.
  */
 @SpringBootTest(properties = {
         "JWT_SECRET=test-secret",
@@ -97,20 +96,6 @@ class WebBillingReplayIT {
                 });
         service = new SubscriptionService(settings, repository, toss, cipher, clock, mail -> { }, refunds::add);
         worker = new RenewalWorker(service, repository, clock);
-    }
-
-    @Test
-    @DisplayName("NoDoubleCharge: 창 둘의 콜백이 둘 다 expired 를 읽고 첫 결제를 두 번 승인한다")
-    void twoCheckoutsChargeTheFirstPeriodTwice() {
-        String c1 = open("subscribe");
-        String c2 = open("subscribe");
-        toss.during = order -> complete(c2);
-        assertThat(complete(c1)).isEqualTo(SubscriptionService.Result.DONE);
-
-        assertThat(toss.charged()).hasSize(2);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_payments WHERE kind='first' AND status='done'",
-                Integer.class)).isEqualTo(2);
-        assertThat(refunds).isEmpty();
     }
 
     @Test
@@ -211,27 +196,6 @@ class WebBillingReplayIT {
         assertThat(jdbc.queryForObject("SELECT current_period_end FROM billing_subscriptions WHERE user_id=?",
                 java.time.OffsetDateTime.class, user).toInstant()).isAfter(clock.instant().plus(Duration.ofDays(20)));
         assertThat(service.pro(user)).isFalse();
-    }
-
-    @Test
-    @DisplayName("PaidIsServedOrRefunded: 첫 결제를 done 으로 적고 activate 전에 서버가 멈추면, 아무도 다시 집지 않는다")
-    void serverStopBetweenDoneAndActivateIsNeverRecovered() {
-        String c1 = open("subscribe");
-        before.put("activate", () -> {
-            throw new Error("server stopped");
-        });
-        assertThatThrownBy(() -> complete(c1)).hasMessage("server stopped");
-
-        for (int i = 0; i < 3; i++) {
-            clock.advance(Duration.ofHours(1));
-            assertThat(worker.runOnce()).isFalse();
-        }
-        assertThat(toss.charged()).hasSize(1);
-        assertThat(jdbc.queryForObject("SELECT status FROM billing_payments WHERE kind='first'", String.class))
-                .isEqualTo("done");
-        assertThat(subscription()).startsWith("expired ");
-        assertThat(service.pro(user)).isFalse();
-        assertThat(refunds).isEmpty();
     }
 
     // ---- 도우미 ----

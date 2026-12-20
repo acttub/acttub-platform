@@ -25,9 +25,6 @@ Jira `SOMA`가 이슈의 정본입니다. **에이전트가 이슈를 만들고 
    `customfield_10020`에서 읽습니다. 스프린트 밖 이슈는 보드에 보이지 않습니다.
 5. 생성 응답의 키를 그대로 씁니다. 키나 본문을 비슷한 제목으로 추측하지 않습니다.
 
-**완료 기준:** 만든 이슈마다 본문이 세 절이고, 진행 중 스프린트와 담당자가 들어 있으며, 키는
-생성 응답이나 Jira 조회로 확인한 것만 기록했습니다.
-
 ## 기존 이슈를 착수할 때
 
 1. 사용자가 준 키 또는 현재 브랜치·PR에 포함된 `SOMA-123` 형식의 키를 확인합니다. 확인할
@@ -40,9 +37,6 @@ Jira `SOMA`가 이슈의 정본입니다. **에이전트가 이슈를 만들고 
    [BRANCHING-STRATEGY.md](../BRANCHING-STRATEGY.md)를 따릅니다(키는
    [「PR과 Jira」](../BRANCHING-STRATEGY.md#pr과-jira)). 커밋 메시지에 키를 넣지 않는 규칙은 루트
    `CLAUDE.md` 「커밋」에 있습니다.
-
-**완료 기준:** 착수한 키와 계획 파일명이 같고, 계획의 모든 단계와 선행 관계가 현재 코드와
-다시 대조됐습니다.
 
 ## 계획을 유지할 때
 
@@ -60,8 +54,7 @@ Jira `SOMA`가 이슈의 정본입니다. **에이전트가 이슈를 만들고 
    - 제품 도메인 용어 → [domain.md](domain.md)가 가리키는 용어 표
 2. 새 버그와 미처리 이월은 [새 이슈를 만들 때](#새-이슈를-만들-때) 절차로 Jira 이슈를 만듭니다.
 
-**완료 기준:** 계획에 남은 항목을 `규칙 / 새 버그 / 종료`로 전수 분류했고, 저장소 밖 계획에만
-남아 사라질 규칙이나 이월이 없습니다.
+계획에 남은 항목을 `규칙 / 새 버그 / 종료`로 빠짐없이 나눠, 저장소 밖 계획에만 남아 사라질 규칙이나 이월이 없게 합니다.
 
 ## GitHub Issues와 트리아지
 
@@ -73,11 +66,5 @@ GitHub Issues는 외부 제보용 인박스입니다. 참고 자료로 읽을 �
 
 ## Atlassian MCP 연결
 
-이슈를 만들려면 Atlassian MCP가 연결돼 있어야 합니다. 없으면 아래로 등록합니다.
-
-```bash
-claude mcp add --scope user --transport http atlassian https://mcp.atlassian.com/v2/mcp
-```
-
-인증은 세션에서 `/mcp` → `atlassian` → 브라우저 OAuth로 진행하고,
-`claude mcp get atlassian`의 실제 연결 상태를 확인합니다.
+이슈를 만들려면 Atlassian MCP가 연결돼 있어야 합니다. 없으면 HTTP 서버 `https://mcp.atlassian.com/v2/mcp`를 `atlassian`
+이름으로 등록하고 브라우저 OAuth로 로그인합니다.

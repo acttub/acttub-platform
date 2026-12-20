@@ -8,6 +8,7 @@
  * persona 는 코치가 그 대화에 쓴 성격이다. A/B1 교대(a·b1) 뒤로 자문위원별 개인 프롬프트로 바뀌어
  * 사람 id(예: park-seunga)가 들어온다. a·b1 만 가정하지 않는다.
  */
+import { acttubApiUrl } from './env'
 
 export type AdvisorTurn = { turn_index: number; role: string; text: string }
 
@@ -204,7 +205,7 @@ export async function loadAdvisorSessions(token: string | undefined | null, limi
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const res = await fetch(`https://acttub.com/v2/admin/advisor-sessions?limit=${limit}`, {
+    const res = await fetch(acttubApiUrl(`/v2/admin/advisor-sessions?limit=${limit}`), {
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
     })

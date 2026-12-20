@@ -19,7 +19,7 @@
 정본이다.** 이 문서는 백엔드 공통 규칙(영속·트랜잭션·락, 스키마, 오류 계약의 모양, 검증)과 기능 절마다의
 구현 규칙만 둔다. 기능 절(§6-5 이후)은 첫 줄에 정본 스펙을 가리킨다. 둘 다 대응하는 Java 테스트가 판정한다.
 `spec/openapi.json`은 springdoc이
-만드는 요청·응답 스키마 산출물이자 웹 타입 생성원이다. 오류와 상태 전이 전체를 표현하지
+만드는 요청·응답 스키마 산출물이자 웹·앱 타입 생성원이다. 오류와 상태 전이 전체를 표현하지
 않으므로, 스키마가 같아도 행동 계약의 검증은 별도로 필요하다.
 
 ## 계약 변경 절차
@@ -35,10 +35,10 @@ API의 요청·응답·오류·상태 전이를 바꿀 때 아래 순서를 따�
 
    갱신 모드는 파일을 쓴 뒤 **의도적으로 실패**한다. 커밋된 자기 스냅샷과 비교하는 검사이므로
    생성된 diff가 의도한 변경만 담는지 검토하고, 갱신 변수 없이 같은 테스트를 다시 실행한다.
-3. 루트에서 `pnpm --filter web generate:v2-schema`로 웹 타입을 생성한 뒤 웹 소비자를 수정한다.
-   `apps/web/src/lib/api/v2-schema.d.ts`는 생성 명령으로만 갱신한다. 생성 타입이 없는 모바일은
+3. 루트에서 `pnpm --filter web generate:v2-schema`로 웹 타입을, `apps/mobile`에서 `npm run generate:v2-schema`로
+   앱 타입을 생성한 뒤 웹 소비자를 수정한다. 두 `v2-schema.d.ts`는 생성 명령으로만 갱신한다. 앱은 손으로 쓴 타입이 남아 있어
    요청·응답 타입과 모든 호출부를 직접 검색해 호환성을 확인한다.
-4. 백엔드 코드 → OpenAPI → 웹 타입 → 웹 수정과 필요한 모바일 수정을 한 PR에 담는다.
+4. 백엔드 코드 → OpenAPI → 웹·앱 타입 → 웹 수정과 필요한 모바일 수정을 한 PR에 담는다.
 
 **호환 배포:** DB·API 축소는 여러 배포에 나누며, 소비 중인 컬럼·필드를 한 배포에서 제거하지 않는다.
 단계(expand → contract)와 릴리스 순서는 [DB와 배포 안전성](../../docs/BRANCHING-STRATEGY.md#db와-배포-안전성)을 따른다.
@@ -236,6 +236,15 @@ HQL 한 문장이 같은 SQL 을 내면 HQL 로 쓰고, 내지 못하면 custom 
 실제로 실행된 것은 그 뒤 마이그레이션들이다. `FlywayForwardMigrationTest` 가 그 경로(BASELINE
 이력만 있는 DB)에 커밋하지 않는 프로브를 **다음 빈 번호로**(`FlywaySupport.nextFreeVersion()`)
 얹어 확인하고, **baseline 이 마이그레이션보다 높으면 조용히 건너뛰는 것**을 반증으로 함께 보인다.
+
+**표 잠금을 기다리는 시간은 기본으로 묶여 있다.** `db/migration/beforeEachMigrate.sql`(Flyway SQL 콜백)이
+마이그레이션마다 **그 트랜잭션 안에서** `SET LOCAL lock_timeout` 을 먼저 실행한다(값은 그 파일). 잠금을 못 얻은
+`ALTER TABLE` 은 기다리는 동안 그 표의 모든 읽기·쓰기를 뒤에 세우기 때문이다. 백업의 `pg_dump` 나 긴 읽기
+트랜잭션이 표를 쥐고 있으면 마이그레이션은 기다리지 않고 실패하고, 새 API 가 기동하지 못해 배포가 멈추며 옛 API 가
+계속 응답한다. 잠금이 풀린 뒤 배포를 다시 돌린다. 파일에 따로 쓰지 않는다. 더 길게 기다려야 하는 마이그레이션만
+그 파일 안에서 `SET LOCAL lock_timeout` 으로 덮는다. `SET LOCAL` 이라 커밋과 함께 사라져 앱 연결 풀에 남지 않고,
+트랜잭션 밖에서 도는 마이그레이션(`CREATE INDEX CONCURRENTLY` 같은)에는 걸리지 않는다. `FlywayLockTimeoutTest` 가
+지킨다.
 
 ### 5-6. `DATABASE_URL` 변환
 
@@ -1109,14 +1118,17 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - Pro 성공 차감은 계정별 advisory transaction lock 안에서 월 합계를 재검사한다. 외부 합성·업로드는 트랜잭션 밖이다.
 - 캐시 키는 `sha256(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT)`(`CloudVoiceService.hash`, `CACHE_FORMAT`=`wav2`) 이고 객체 키는 `reading-voice/{hash}.wav` 다. 캐시 적중은
   합성과 사용량 증가 없이 성공하고, 새 합성 성공만 일 사용량을 1 올린다(`PostgresCloudVoiceRepository`).
-- 모델 호출에는 대사 원문 하나와 고른 prebuilt voice만 싣는다(`CloudVoiceService`).
-- V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 는 사용자와 연결하지 않는다.
+- 모델 호출에는 대사 원문 하나와 엔진의 목소리 이름만 싣는다(`GeminiVoiceEngine`·`S3ProVoiceEngine` 과 그 단계 어댑터).
+  모델·목소리·키·단계는 엔진이 갖고, 캐시·사용량·붙들기는 `CloudVoiceService` 가 갖는다.
+- V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 와 V114 의 `stage`(만든 단계, 비어 있어도 된다)는
+  사용자와 연결하지 않는다.
   `reading_voice_usage(user_id, day, lines, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresReadingAccountErasure`).
 
 **상대역 목소리 목록과 샘플 (SOMA-1265)** — 제품 규칙의 정본: [reading.cast](../../docs/specs/reading/cast.md)(「목소리 목록」, 자동 규칙)
 
 - 목록 자료는 `src/main/resources/reading/voice-sets.json` 한 곳이고 샘플 파일은 같은 폴더의 `voice-samples/` 에 둔다. 부팅 때
-  읽고 모양(엔진 둘, 성별마다 자리 다섯, 이름 두 말, 있는 샘플 파일, 알려진 스타일, 두 엔진에서 같은 자리의 같은 스타일)이 틀리면 뜨지 않는다. 앱의 넣어 둔 목록은
+  읽고 모양(목록 셋 — 고품질 엔진마다 `gemini`·`s3-pro` 와 기기 `device`, 성별마다 자리 다섯, 이름 두 말, 있는 샘플 파일, 알려진 스타일, 모든
+  목록에서 같은 자리의 같은 스타일, 이 서버 엔진의 목록)이 틀리면 뜨지 않는다. 앱의 넣어 둔 목록은
   이 파일의 사본이고 앱 시험이 둘이 같은지 본다.
 - 샘플 경로는 `/v2/public/**` 라 게이트·토큰 검증 밖이고, 앱 판과 무관한 정적 파일이라 `ClientVersionFilter` 도 보지 않는다(앱은 재생기에 주소만 넘긴다).
   목록에 적힌 파일만 준다. 파일을 바꿀 때는 이름을 바꾼다(하루 캐시).
@@ -1548,7 +1560,10 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   새 오류 코드는 `ErrorContractInventoryTest` 표에 있다.
 - 웹 연 구독(SOMA-1068): V92 가 `billing_subscriptions.plan`·`billing_checkouts.plan`(text, 기본 `monthly`, NOT NULL, CHECK 없음)을 더한다 —
   더하기만 하는 변경이라 옛 서버와 함께 돌아도 옛 서버가 쓴 줄은 monthly 다. 값은 `BillingRules.Plan` 이 지키고 모르는 값은 monthly 로 읽는다.
-  첫 결제 직전 `choosePlan` 이 expired 토스 줄에만 plan·amount 를 적는 조건부 UPDATE 다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
+  첫 결제를 여는 `openFirstPayment` 가 `users` 행과 구독 줄을 차례로 `FOR UPDATE` 로 잡고, 활성 계정의 expired 토스 줄이고 결과 모르는
+  결제가 없을 때만 plan·amount 를 적고 첫 결제를 넣는다(SOMA-1281, 같은 사람의 첫 결제를 줄 세운다). 잠금 순서는 카드 저장·탈퇴와 같은
+  `users` → 구독이다. 결제 INSERT 의 외래 키 확인이 `users` 행을 `FOR KEY SHARE` 로 잡으므로 구독 줄을 먼저 잡으면 그 둘과 교착한다.
+  승인된 첫 결제의 done 과 active 전환은 `finishFirstPayment` 한 트랜잭션이다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
   의 `plan` 은 더하기만 하는 필드이고(`@Hidden`, OpenAPI 변화 없음), 새 오류 `422 invalid_plan`·`422 plan_unavailable` 은 `WebYearlyPlanTest` 가 지킨다.
   서버 스위치 `BILLING_WEB_YEARLY_ENABLED`(기본 false).
 - 보상형 광고 1회 더(SOMA-1067): 행동은 [app.ads 「보상형 광고」](../../docs/specs/app/ads.md#보상형-광고-soma-1067)가 정본이다. 스위치

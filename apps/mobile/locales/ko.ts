@@ -693,8 +693,6 @@ const ko = {
     admissionsTitle: '연기 입시',
     weekdays: ['월', '화', '수', '목', '금', '토', '일'],
     admissionsA11y: '연기 입시 정보 보기',
-    auditionsTitle: '오디션 마감 임박',
-    auditionsA11y: '오디션 공고 보기',
   },
   history: {
     viewVideo: '연습 영상 보기',
@@ -1095,6 +1093,9 @@ const ko = {
     doneShort: '오늘은 여기까지 나눴어요. 노트로 남기기엔 짧아서, 다음에 이어서 해요.',
     doneFailure: '대화를 마무리하는 중 연결이 끊겼어요. 남아 있는 기록을 확인하거나 새 회차로 이어갈 수 있어요.',
     doneNormal: '오늘 대화는 여기까지예요. 코치 말을 읽고 아래에서 마쳐요.',
+    donePurposeClosed: '이번에 정한 주제로 코칭을 마쳤어요.',
+    doneInputRejected: '보내 주신 내용으로는 코칭을 진행할 수 없었어요.',
+    doneUnknown: '대화가 끝났어요.',
     finishBtn: '연습 마치기',
     seeSummary: '코칭 마치기',
     // 정리 뒤 같은 대화를 이어 간다(SOMA-782, pen ⓐ4 「대화 이어하기」).
@@ -2117,6 +2118,8 @@ const ko = {
   community: {
     tabChallenge: '챌린지',
     tabBoard: '게시판',
+    tabAuditions: '오디션',
+    tabAdmissions: '입시',
     tabBoardNew: '게시판, 새 글 있음',
     write: '글쓰기',
     all: '전체',
@@ -2276,7 +2279,6 @@ const ko = {
     daysAgo: '{{n}}일 전',
   },
   auditions: {
-    title: '오디션 공고',
     searchPh: '제목·출연료·출처 검색',
     filterWeek: '7일 안에 마감',
     filterPaid: '출연료 명시',
