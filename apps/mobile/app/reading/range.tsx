@@ -19,6 +19,7 @@ import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import {
   buildStartBody,
   defaultMyCharacterIds,
+  dialogueNumbers,
   fewLines,
   isGroupCharacter,
   rangeError,
@@ -43,22 +44,24 @@ import { relativeDay } from '@/lib/reading/script-cards';
 import { translate as t } from '@/lib/i18n';
 import { logEvent } from '@/lib/analytics';
 import { ADVANCE_MODES, DEFAULT_LISTEN_PREFS, PAUSE_MAX_SEC, PAUSE_MIN_SEC, READING_RATES, clampPause, listenSummary, loadListenPrefs, parsePause, rateLabel, saveListenPrefs, type AdvanceMode, type ListenPrefs, type ListenScope } from '@/lib/reading/listen-prefs';
+import { appearances, clampLead, extendStart, parseLead } from '@/lib/reading/role-appearances';
 import { TextField } from '@/components/ui/text-field';
 import { UnderlineTabs } from '@/components/ui/underline-tabs';
 
 /**
  * 새 연습(R8, reading.cast · reading.session). 연습마다 ① 내 배역(여러 명, 나머지는 앱이 읽음) ② 구간(최근 구간 ·
- * 장면으로 찾기 · 대사로 찾기) ③ 대사 보기(기기가 대본마다 마지막 값을 기억)를 정하고 "시작"을 누를 때 회차를 한 번
+ * 장면으로 찾기 · 대사로 찾기 · 인물) ③ 대사 보기(기기가 대본마다 마지막 값을 기억)를 정하고 "시작"을 누를 때 회차를 한 번
  * 만든다. 방식은 읽어주기 하나이고 녹음은 늘 하므로 마이크 권한이 없으면 시작하지 못한다(R8.7).
  * 회차 상세 「이 구간으로 다시 연습」은 params roles(쉼표로 이은 배역 id)·start·end(줄 id)로 그 배역·구간을 골라 둔다.
  */
 
-type Tab = 'recent' | 'scene' | 'line';
+type Tab = 'recent' | 'scene' | 'line' | 'role';
 // 그릴 때 번역한다 — 언어를 바로 바꿀 수 있게(lib/i18n onLanguageChange).
 const tabLabel = (k: Tab): string => ({
   recent: t('reading.byRecent'),
   scene: t('reading.byScene'),
   line: t('reading.byLine'),
+  role: t('reading.byRole'),
 })[k];
 
 const NO_LINES: ScriptLine[] = [];
@@ -116,6 +119,10 @@ export default function ReadingRange() {
   const pauseInvalid = parsePause(pauseText) === null;
   /** 넘기기·속도·가리기를 편 채인지(SOMA-1290) — 기본은 한 줄 요약으로 접혀 있다. 화면에 들어올 때마다 접힌 채로 시작한다. */
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 「인물」 탭(SOMA-1117) — 고른 인물(null 이면 내 배역, 없으면 첫 인물)과 「앞에서 N 대사 먼저」의 N·입력칸 글. */
+  const [roleChar, setRoleChar] = useState<string | null>(null);
+  const [lead, setLead] = useState(0);
+  const [leadText, setLeadText] = useState('0');
   useEffect(() => {
     let alive = true;
     void loadListenPrefs().then((p) => {
@@ -197,7 +204,7 @@ export default function ReadingRange() {
   // 첫 연습도 전체가 기본이다 — 예전엔 처음 대사 10줄을 짧은 구간으로 골라 뒀는데, 이제 리딩 화면이 10줄씩 끊어 보인다(SOMA-934).
   const range = firstMode ? whole : (picked ?? recents[0]?.range ?? whole);
   const showRecent = hasHistory && (sessions === null || recents.length > 0);
-  const tabs: Tab[] = showRecent ? ['recent', 'scene', 'line'] : ['scene', 'line'];
+  const tabs: Tab[] = showRecent ? ['recent', 'scene', 'line', 'role'] : ['scene', 'line', 'role'];
   const activeTab = tab && tabs.includes(tab) ? tab : tabs[0];
   const isActive = (r: LineRange) => r.startIndex === range.startIndex && r.endIndex === range.endIndex;
   const dlgIn = dialogues.filter((x) => x.i >= range.startIndex && x.i <= range.endIndex).length;
@@ -208,6 +215,8 @@ export default function ReadingRange() {
   const listenAll = !firstMode && selected.length === 0;
   // 넘김 방식(SOMA-1053)은 상대 대사가 있는 대본에서만 고른다 — 독백은 내 대사뿐이라 쉬기만 하게 된다. 그 밖은 목소리로 넘긴다.
   const canPickAdvance = !firstMode && !listenAll && cast.length > 1;
+  // 지문 읽어 주기(SOMA-1117)는 배역을 나눠 읽는 대본에서만 고른다 — 독백·첫 리딩은 지문 멈춤 자체가 없다. 전체 듣기에도 든다.
+  const canPickDirection = !firstMode && cast.length > 1;
   const advanceMode: AdvanceMode = canPickAdvance ? listen.advanceMode : 'voice';
   const handsFree = advanceMode === 'timed';
   // 전체 듣기·정한 시간 넘김은 마이크를 열지 않는다 — 권한을 묻지 않는다. [다음]으로만 넘기기는 녹음하므로 묻는다.
@@ -235,7 +244,10 @@ export default function ReadingRange() {
     if (sec !== listen.pauseSec) updateListen({ pauseSec: sec });
   };
   const listenScope: ListenScope = listenAll ? 'listenAll' : canPickAdvance ? 'full' : 'mono';
-  const settingsSummary = listenSummary({ scope: listenScope, prefs: { ...listen, advanceMode }, masked: mask !== 'none' }, t);
+  const settingsSummary = listenSummary(
+    { scope: listenScope, prefs: { ...listen, advanceMode, directionVoice: canPickDirection && listen.directionVoice }, masked: mask !== 'none' },
+    t,
+  );
 
   const toggleRole = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -352,6 +364,33 @@ export default function ReadingRange() {
       </Pressable>
     );
   };
+  // 「인물」 탭(SOMA-1117) — 장면마다 그 인물의 첫 대사~마지막 대사를 카드 하나로. 「앞에서 N 대사 먼저」만큼 시작을 당긴다.
+  const roleCast = cast.filter((c) => roleLineCount(c, lines, script.characters) > 0);
+  const roleId = roleCast.find((c) => c.id === roleChar)?.id ?? roleCast.find((c) => selected.includes(c.id))?.id ?? roleCast[0]?.id;
+  const roleSpots = roleId ? appearances(lines, scenes, roleId, script.characters) : [];
+  const numbers = dialogueNumbers(lines);
+  const spotRange = (spot: LineRange, n: number): LineRange => ({ startIndex: extendStart(lines, spot.startIndex, n), endIndex: spot.endIndex });
+  // 고른 카드가 있으면 N 을 바꿀 때 그 카드의 시작도 같이 옮긴다.
+  const applyLead = (next: number) => {
+    if (next === lead) return;
+    const hit = roleSpots.find((spot) => isActive(spotRange(spot, lead)));
+    setLead(next);
+    if (hit) pickRange(spotRange(hit, next));
+  };
+  const commitLead = () => {
+    const n = clampLead(leadText);
+    setLeadText(String(n ?? lead));
+    if (n !== null) applyLead(n);
+  };
+  const roleCards = roleSpots.map((spot) => {
+    const r = spotRange(spot, lead);
+    const sub = t(r.startIndex === r.endIndex ? 'reading.roleAppearanceSubOne' : 'reading.roleAppearanceSub', {
+      start: numbers[r.startIndex] ?? 0,
+      end: numbers[r.endIndex] ?? 0,
+      count: spot.count,
+    });
+    return renderRangeCard(`role${roleId}-${spot.startIndex}`, spot.scene ? sceneTitle(spot.scene, t) : t('reading.rangeAll'), sub, r);
+  });
   const wholeCard = renderRangeCard('whole', t('reading.rangeAll'), t('reading.dialogueCount', { count: dialogueCountIn(whole) }), whole);
   const sceneCards = scenes.map((sc) => {
     const first = firstDialogueIn(sc);
@@ -557,6 +596,20 @@ export default function ReadingRange() {
                 })}
               </View>
             </View>
+            {/* 지문 읽어 주기(SOMA-1117) — 지문 멈춤 카드의 지문을 기기 목소리로 읽고 다 읽으면 넘긴다. 기본은 끔. */}
+            {canPickDirection && (
+              <>
+                <View style={styles.maskRow}>
+                  <Text style={styles.maskLabel}>{t('reading.directionVoiceSwitch')}</Text>
+                  <BlueSwitch
+                    value={listen.directionVoice}
+                    onValueChange={(on) => updateListen({ directionVoice: on })}
+                    accessibilityLabel={t('reading.directionVoiceSwitch')}
+                  />
+                </View>
+                <Text style={styles.hint}>{t('reading.directionVoiceDesc')}</Text>
+              </>
+            )}
             </>
           )}
         </View>
@@ -585,6 +638,39 @@ export default function ReadingRange() {
               </View>
             )}
             {activeTab === 'scene' && <View style={styles.list}>{scenes.length > 0 ? sceneCards : wholeCard}</View>}
+            {activeTab === 'role' && (
+              <View style={styles.list}>
+                <View style={styles.bleed}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    {roleCast.map((c) => (
+                      <Chip key={c.id} label={c.name} role="radio" selected={c.id === roleId} onPress={() => setRoleChar(c.id)} />
+                    ))}
+                  </ScrollView>
+                </View>
+                {roleCards.length > 0 ? roleCards : <Text style={styles.hint}>{t('reading.roleAppearanceEmpty')}</Text>}
+                {roleCards.length > 0 && (
+                  <View style={styles.leadRow}>
+                    <Text style={styles.maskLabel}>{t('reading.roleLeadBefore')}</Text>
+                    <TextField
+                      value={leadText}
+                      onChangeText={(text) => {
+                        setLeadText(text);
+                        const n = parseLead(text);
+                        if (n !== null) applyLead(n);
+                      }}
+                      // 칸을 떠나면 0~10 안으로 맞추고, 숫자가 아니면 마지막 바른 값으로 되돌린다.
+                      onBlur={commitLead}
+                      keyboardType="number-pad"
+                      maxLength={2}
+                      selectTextOnFocus
+                      accessibilityLabel={t('reading.roleLeadA11y')}
+                      style={styles.pauseField}
+                    />
+                    <Text style={styles.maskLabel}>{t('reading.roleLeadAfter')}</Text>
+                  </View>
+                )}
+              </View>
+            )}
             {activeTab === 'line' && (
               <View style={styles.list}>
                 <View style={styles.pickBar}>
@@ -681,6 +767,7 @@ const styles = StyleSheet.create({
   advanceBox: { gap: space[2], paddingVertical: space[1] },
   advanceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space[1.5] },
   pauseInput: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  leadRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: 48 },
   pauseField: { width: 72, minHeight: 40, textAlign: 'center' },
   pauseFieldError: { borderWidth: 1.5, borderColor: palette.danger },
   rateChip: { minWidth: 48, alignItems: 'center' },

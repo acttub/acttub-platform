@@ -181,7 +181,7 @@ test('정한 시간 쉬고 넘기기·쉬는 시간·읽는 속도: 고른 값�
   expect(requestMicPermission).not.toHaveBeenCalled();
   expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ my_character_ids: ['c1'], advance: 'timed', record: false }));
   const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-  expect(JSON.parse(await AsyncStorage.getItem('acttub.reading.listenPrefs'))).toEqual({ advanceMode: 'timed', handsFree: true, rate: 1.2, pauseSec: 3.5 });
+  expect(JSON.parse(await AsyncStorage.getItem('acttub.reading.listenPrefs'))).toEqual({ advanceMode: 'timed', handsFree: true, rate: 1.2, pauseSec: 3.5, directionVoice: false });
   expect(logEvent).toHaveBeenCalledWith('reading_advance_mode', { mode: 'timed' });
 });
 
@@ -564,7 +564,7 @@ test('SOMA-1290: 편 상태에서 바꾼 넘기기·속도·쉬는 시간은 다
   expect(summary('정한 시간 5초 · 1.5배 · 가리기 끔')).toBeOnTheScreen();
 
   const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-  expect(JSON.parse(await AsyncStorage.getItem('acttub.reading.listenPrefs'))).toEqual({ advanceMode: 'timed', handsFree: true, rate: 1.5, pauseSec: 5 });
+  expect(JSON.parse(await AsyncStorage.getItem('acttub.reading.listenPrefs'))).toEqual({ advanceMode: 'timed', handsFree: true, rate: 1.5, pauseSec: 5, directionVoice: false });
 
   await screen.unmount();
   await render(<ReadingRange />);
@@ -694,4 +694,108 @@ test('SOMA-1071: 여기서부터 읽기에 고른 배역이 없으면 시작하�
 
   await fireEvent.press(startButton(4));
   await waitFor(() => expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ my_character_ids: ['c1'], start_line_id: 'l4', end_line_id: 'l8' })));
+});
+
+// ── SOMA-1117: 지문 읽어 주기 · 「인물」 탭 ────────────────────────────────────────────────
+test('SOMA-1117: 지문 읽어 주기는 편 설정에 기본 꺼짐으로 있고, 켜면 요약 끝에 「지문 읽기」가 붙고 다음 리딩에도 남는다', async () => {
+  await show();
+  await fireEvent.press(screen.getByText('민재'));
+  expect(summary('목소리로 넘기기 · 1배 · 가리기 끔')).toBeOnTheScreen();
+  await expandSettings();
+  expect(screen.getByText('지문을 기기 목소리로 읽고, 다 읽으면 다음 대사로 넘어가요')).toBeOnTheScreen();
+  expect(screen.getByLabelText('지문 읽어 주기')).toHaveProp('value', false);
+
+  await fireEvent(screen.getByLabelText('지문 읽어 주기'), 'valueChange', true);
+  await fireEvent.press(screen.getByRole('button', { name: '접기' }));
+  expect(summary('목소리로 넘기기 · 1배 · 가리기 끔 · 지문 읽기')).toBeOnTheScreen();
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  await waitFor(async () => expect(JSON.parse(await AsyncStorage.getItem('acttub.reading.listenPrefs')).directionVoice).toBe(true));
+
+  await screen.unmount();
+  await render(<ReadingRange />);
+  await fireEvent.press(screen.getByText('민재'));
+  expect(await screen.findByText('목소리로 넘기기 · 1배 · 가리기 끔 · 지문 읽기')).toBeOnTheScreen();
+});
+
+test('SOMA-1117: 독백은 켜 둔 지문 읽어 주기를 고르지도 요약하지도 않는다', async () => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: true }));
+  await show(scriptDetail([['dialogue', '민지', '그래서 더 말하기 싫었어.'], ['dialogue', '민지', '네가 그걸 아니까.']]));
+
+  expect(await screen.findByText('1배 · 가리기 끔')).toBeOnTheScreen();
+  await expandSettings();
+  expect(screen.queryByLabelText('지문 읽어 주기')).not.toBeOnTheScreen();
+});
+
+test('SOMA-1117: 첫 리딩은 지문 읽어 주기를 두지 않는다', async () => {
+  mockParams = { first: '1' };
+  await show();
+  expect(screen.queryByLabelText('지문 읽어 주기')).not.toBeOnTheScreen();
+  expect(screen.queryByText('인물')).not.toBeOnTheScreen();
+});
+
+test('SOMA-1117 「인물」 탭: 내 배역이 기본 인물이고, 장면마다 그 인물의 첫~마지막 대사를 카드로 보여 고르면 그 구간으로 시작한다', async () => {
+  const server = await show();
+  await fireEvent.press(screen.getByText('민재'));
+  await fireEvent.press(screen.getByText('인물'));
+
+  expect(screen.getByRole('radio', { name: '민재' })).toBeSelected();
+  expect(screen.getByRole('radio', { name: '서연' })).not.toBeSelected();
+  expect(screen.getByText('1장 카페')).toBeOnTheScreen();
+  expect(screen.getByText('대사 1~3번 · 이 인물 대사 2개')).toBeOnTheScreen();
+  expect(screen.getByText('장면 2')).toBeOnTheScreen();
+  expect(screen.getByText('대사 5번 · 이 인물 대사 1개')).toBeOnTheScreen();
+
+  await fireEvent.press(screen.getByText('대사 5번 · 이 인물 대사 1개'));
+  await fireEvent.press(startButton(1));
+  await waitFor(() => expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ start_line_id: 'l8', end_line_id: 'l8' })));
+});
+
+test('SOMA-1117 「인물」 탭: 「앞에서 N 대사 먼저」는 고른 카드의 시작을 대사 N개만큼 당기고(장면을 넘어도), 0~10 밖은 맞추고 숫자가 아니면 되돌린다', async () => {
+  const server = await show();
+  await fireEvent.press(screen.getByText('민재'));
+  await fireEvent.press(screen.getByText('인물'));
+  await fireEvent.press(screen.getByText('대사 5번 · 이 인물 대사 1개'));
+  const field = () => screen.getByLabelText('앞에서 먼저 읽을 대사 수');
+  expect(field()).toHaveProp('value', '0');
+
+  await fireEvent.changeText(field(), '2');
+  // 장면 머리는 세지 않고 앞 장면 대사(3번)까지 간다. 고른 카드가 그대로 골라져 있다.
+  expect(screen.getByText('대사 3~5번 · 이 인물 대사 1개')).toBeOnTheScreen();
+  expect(screen.getByRole('radio', { name: /대사 3~5번/ })).toBeChecked();
+
+  await fireEvent.changeText(field(), 'abc');
+  await fireEvent(field(), 'blur');
+  expect(field()).toHaveProp('value', '2');
+
+  await fireEvent.changeText(field(), '40');
+  await fireEvent(field(), 'blur');
+  expect(field()).toHaveProp('value', '10');
+  // 대본 처음을 넘지 않는다.
+  expect(screen.getByText('대사 1~5번 · 이 인물 대사 1개')).toBeOnTheScreen();
+
+  await fireEvent.press(startButton(5));
+  await waitFor(() => expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ start_line_id: 'l2', end_line_id: 'l8' })));
+});
+
+test('SOMA-1117 「인물」 탭: 다른 인물을 골라 내 대사가 없는 구간이 되면 다른 탭처럼 시작할 때 알린다', async () => {
+  const server = await show();
+  await fireEvent.press(screen.getByText('민재'));
+  await fireEvent.press(screen.getByText('인물'));
+  await fireEvent.press(screen.getByRole('radio', { name: '서연' }));
+  expect(screen.getByRole('radio', { name: '서연' })).toBeSelected();
+  expect(screen.getByText('대사 2번 · 이 인물 대사 1개')).toBeOnTheScreen();
+
+  await fireEvent.press(screen.getByText('대사 2번 · 이 인물 대사 1개'));
+  await fireEvent.press(startButton(1));
+  expect(await screen.findByText('구간 안에 내 대사가 없어요. 구간이나 배역을 바꿔 주세요.')).toBeOnTheScreen();
+  expect(server.startSession).not.toHaveBeenCalled();
+});
+
+test('SOMA-1117 「인물」 탭: 대사가 있는 인물이 없으면 빈 안내를 보인다', async () => {
+  // 서버가 센 대사 수가 모두 0인 대본 — 고를 인물이 없다.
+  const detail = scriptDetail([['dialogue', '민재', '오늘 왔구나.'], ['dialogue', '서연', '응.']]);
+  await show({ ...detail, characters: detail.characters.map((c) => ({ ...c, dialogue_count: 0 })) });
+  await fireEvent.press(screen.getByText('인물'));
+  expect(screen.getByText('이 인물의 대사가 없어요')).toBeOnTheScreen();
 });

@@ -36,3 +36,25 @@ export function beatMs(texts: string[]): number {
   const chars = texts.reduce((n, text) => n + [...text.trim()].length, 0);
   return Math.min(BEAT_MAX_MS, Math.max(BEAT_MIN_MS, 800 + chars * BEAT_MS_PER_CHAR));
 }
+
+/**
+ * 지문 읽어 주기(SOMA-1117) — 지문 멈춤 카드의 줄을 기기 목소리로 읽을 글. 괄호·따옴표 글자만 빼고 안의 글은 읽는다(상대 대사의
+ * speakableText 는 괄호 안을 지문으로 보고 빼지만, 여기서는 그게 읽을 글이다). 줄 사이는 마침표로 끊어 이어 읽는다.
+ */
+export function beatSpeechText(texts: string[]): string {
+  return texts
+    .map((text) => text.replace(/[(（[【)）\]】"“”'‘’]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter((text) => text.length > 0)
+    .map((text) => (/[.!?。…~]$/.test(text) ? text : `${text}.`))
+    .join(' ');
+}
+
+/** 읽기가 끝을 알리지 않을 때 멈춤을 놓아 줄 시간 — 느린 기기 목소리도 다 읽을 만큼 넉넉하게, 그래도 끝없이 붙잡지는 않는다. */
+export const BEAT_SPEECH_MS_PER_CHAR = 250;
+export const BEAT_SPEECH_MAX_MS = 60_000;
+
+export function beatSpeechTimeoutMs(texts: string[], rate = 1): number {
+  const chars = [...beatSpeechText(texts)].length;
+  const speed = Number.isFinite(rate) && rate > 0 ? rate : 1;
+  return Math.min(BEAT_SPEECH_MAX_MS, Math.max(beatMs(texts), Math.round((2000 + chars * BEAT_SPEECH_MS_PER_CHAR) / speed)));
+}

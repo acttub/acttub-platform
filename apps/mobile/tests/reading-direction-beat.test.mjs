@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { BEAT_MAX_LINES, BEAT_MAX_MS, BEAT_MIN_MS, beatMs, directionsBefore } from '../lib/reading/direction-beat.ts';
+import { BEAT_MAX_LINES, BEAT_MAX_MS, BEAT_MIN_MS, BEAT_SPEECH_MAX_MS, beatMs, beatSpeechText, beatSpeechTimeoutMs, directionsBefore } from '../lib/reading/direction-beat.ts';
 
 const d = (role, text) => ({ type: 'dialogue', role, text });
 const dir = (text) => ({ type: 'direction', text });
@@ -51,4 +51,18 @@ test('SOMA-937: 머무는 시간은 글 길이에 따라 늘되 최소·최대 �
   const mid = beatMs(['가'.repeat(60)]);
   assert.ok(mid > BEAT_MIN_MS && mid < BEAT_MAX_MS);
   assert.ok(beatMs(['가'.repeat(40), '가'.repeat(40)]) > beatMs(['가'.repeat(40)]));
+});
+
+test('SOMA-1117 지문 읽어 주기: 괄호·따옴표 글자만 빼고 안의 글은 읽으며, 줄 사이를 마침표로 끊는다', () => {
+  assert.equal(beatSpeechText(['1 막', '(미스 헬렌이 침실에 있다.)', '“침묵”', '  ']), '1 막. 미스 헬렌이 침실에 있다. 침묵.');
+  assert.equal(beatSpeechText(['()']), '');
+});
+
+test('SOMA-1117 지문 읽어 주기: 끝을 알리지 않을 때 놓아 주는 시간은 보는 시간보다 짧지 않고, 빠르게 읽으면 줄며 60초를 넘지 않는다', () => {
+  const texts = ['미스 헬렌이 침실에 있다.'];
+  const normal = beatSpeechTimeoutMs(texts);
+  assert.ok(normal >= beatMs(texts));
+  assert.ok(beatSpeechTimeoutMs(texts, 1.5) < normal);
+  assert.equal(beatSpeechTimeoutMs(texts, 0), normal);
+  assert.equal(beatSpeechTimeoutMs(['가'.repeat(1000)]), BEAT_SPEECH_MAX_MS);
 });
