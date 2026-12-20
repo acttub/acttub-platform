@@ -49,3 +49,7 @@ app-example
 # Firebase (앱별 설정 파일 — API 키 포함, 커밋 금지)
 google-services.json
 GoogleService-Info.plist
+
+# drive-app 스킬(.claude/skills/drive-app)이 조작용 Metro 를 띄울 때만 깔고 down 이 지우는 비계.
+# 남아도 커밋·EAS 업로드에 들어가지 않게 한다. Expo 는 이 폴더의 Metro 설정을 스스로 읽지 않는다.
+.drive-scaffold/

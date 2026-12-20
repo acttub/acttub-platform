@@ -1,13 +1,11 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 
-import AuditionsScreen from '@/app/auditions/index';
+import { AuditionBoard } from '@/components/audition-board';
 import { api } from '@/lib/api';
 import { readAuditionMarks, writeAuditionMarks } from '@/lib/audition-marks';
 import type { AuditionPosting } from '@/lib/auditions';
 
-const mockRouter = { back: jest.fn() };
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/lib/api', () => ({ api: { auditions: jest.fn() } }));
 jest.mock('@/lib/audition-marks', () => ({ readAuditionMarks: jest.fn(), writeAuditionMarks: jest.fn() }));
 
@@ -55,7 +53,7 @@ beforeEach(() => {
 });
 
 async function loaded() {
-  await render(<AuditionsScreen />);
+  await render(<AuditionBoard bottomSpace={0} />);
   await screen.findByText('장편 영화 주연');
 }
 
@@ -87,6 +85,18 @@ test('카드에 분야·출처·출연료·등록일과 새 공고 표시를 단
   expect(card('광고 모델').queryByText('NEW')).not.toBeOnTheScreen();
   expect(card('기획사 공개 오디션').getByText('기타')).toBeOnTheScreen();
   expect(card('연극 앙상블').getByText('플레이DB')).toBeOnTheScreen();
+});
+
+test('분야 칩 아래 한 줄에 검색과 7일 안에 마감·출연료 명시·찜한 공고를 둔다', async () => {
+  await loaded();
+
+  const chips = screen.getByTestId('audition-group-chips');
+  const row = within(screen.getByTestId('audition-filter-row'));
+  expect(within(chips).getByRole('radio', { name: '전체 5' })).toBeOnTheScreen();
+  expect(row.getByPlaceholderText('제목·출연료·출처 검색')).toBeOnTheScreen();
+  for (const name of ['7일 안에 마감', '출연료 명시', '찜한 공고']) expect(row.getByRole('checkbox', { name })).toBeOnTheScreen();
+  const order = screen.container.queryAll((node) => node.props.testID === 'audition-group-chips' || node.props.testID === 'audition-filter-row');
+  expect(order.map((node) => node.props.testID)).toEqual(['audition-group-chips', 'audition-filter-row']);
 });
 
 test('분야 칩은 건수를 달고, 고르면 그 분야만 보인다', async () => {
@@ -164,14 +174,14 @@ test('카드를 누르면 원문을 열고 본 공고로 한 번만 남긴다', 
 
 test('공고가 하나도 없으면 하루 두 번 모은다고 알린다', async () => {
   getAuditions.mockResolvedValue({ items: [], collected_at: null });
-  await render(<AuditionsScreen />);
+  await render(<AuditionBoard bottomSpace={0} />);
 
   expect(await screen.findByText('지금 지원할 수 있는 공고가 없어요. 하루 두 번 새로 모아요.')).toBeOnTheScreen();
 });
 
 test('못 불러오면 다시 시도를 둔다', async () => {
   getAuditions.mockRejectedValueOnce(new Error('down'));
-  await render(<AuditionsScreen />);
+  await render(<AuditionBoard bottomSpace={0} />);
 
   expect(await screen.findByText('공고를 불러오지 못했어요')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '다시 시도' }));
@@ -188,10 +198,4 @@ test('당겨서 새로고침하면 다시 받는다', async () => {
 
   expect(getAuditions).toHaveBeenCalledTimes(2);
   expect(titles()).toEqual(['연극 앙상블']);
-});
-
-test('뒤로는 이전 화면으로 간다', async () => {
-  await loaded();
-  await fireEvent.press(screen.getByRole('button', { name: '뒤로' }));
-  expect(mockRouter.back).toHaveBeenCalledTimes(1);
 });

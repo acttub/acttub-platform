@@ -173,7 +173,10 @@ class ValueCheckCatalogIT {
             // 블로그 글(V80)의 값 목록은 domain 의 BlogRules 상수가 들고 저장소 native SQL 만 쓴다.
             "ck_blog_posts_category",
             "ck_blog_posts_app_cta",
-            "ck_blog_posts_status");
+            "ck_blog_posts_status",
+            // 고품질 목소리 저장본을 만든 단계(V114, SOMA-1266)는 엔진·단계 어댑터의 이름을 저장소 native SQL 만 쓴다
+            // (이름은 VoiceEngineConfigurationTest, CHECK 가 받는 값은 CloudVoiceRepositoryIT 가 본다).
+            "ck_reading_voice_cache_stage");
 
     /**
      * 스펙의 상태 표 하나. {@code file} 은 {@code docs/specs} 아래 경로, {@code table} 은 그 파일 「## 상태」 절 안에서 몇 번째

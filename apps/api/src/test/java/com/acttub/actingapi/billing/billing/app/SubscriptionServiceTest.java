@@ -409,9 +409,9 @@ class SubscriptionServiceTest {
         Subscription sub = subscribe();
         clock.set(sub.periodEnd());
         String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
-        assertThat(service.charge(sub, orderId, "renewal", sub.periodEnd(),
+        assertThat(service.charge(sub, orderId, sub.periodEnd(),
                 BillingRules.nextPeriodEnd(sub.periodEnd()), 1)).isEqualTo(SubscriptionService.Charge.DONE);
-        assertThat(service.charge(sub, orderId, "renewal", sub.periodEnd(),
+        assertThat(service.charge(sub, orderId, sub.periodEnd(),
                 BillingRules.nextPeriodEnd(sub.periodEnd()), 1)).isEqualTo(SubscriptionService.Charge.DONE);
         assertThat(gateway.approvedOrders).filteredOn(orderId::equals).hasSize(1);
 

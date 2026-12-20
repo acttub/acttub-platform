@@ -26,6 +26,9 @@ import org.junit.jupiter.api.Test;
  *   <li>필수 절({@link #REQUIRED})이 모두 이 순서로 있다. 다른 절은 사이사이 더해도 된다.</li>
  * </ul>
  * 절을 빼고 쓴 스펙이 다섯 번 들어왔다. 아직 채우지 못한 파일은 {@code spec-structure-exceptions.txt} 에 까닭과 만료일을 적는다.
+ *
+ * <p>README.md 의 기능 표가 영역 폴더의 기능 파일을 하나도 빼지 않고 id 그대로 가리키는지도 본다. 새 스펙을 표에 넣지 않은 것이
+ * 네 번 들어왔다(config·voice-coaching·admin-ops, 지운 voice-feedback).
  */
 class SpecStructureTest {
 
@@ -39,6 +42,11 @@ class SpecStructureTest {
     private static final Pattern TITLE = Pattern.compile("^# ([a-z]+(?:-[a-z]+)*)\\.([a-z]+(?:-[a-z]+)*) \\S");
 
     private static final Pattern EXCEPTION = Pattern.compile("^(\\S+\\.md) 만료 (\\d{4}-\\d{2}-\\d{2}) (\\S.*)$");
+
+    private static final Path README = SPECS.resolve("README.md");
+
+    /** 기능 표 칸 안의 {@code [<영역>.<기능> <이름>](<영역>/<기능>.md)}. */
+    private static final Pattern TABLE_LINK = Pattern.compile("\\[([a-z-]+\\.[a-z-]+) [^\\]]+\\]\\(([a-z-]+/[a-z-]+\\.md)\\)");
 
     @Test
     void everyFeatureSpecFollowsTheTemplate() throws IOException {
@@ -69,12 +77,27 @@ class SpecStructureTest {
         });
     }
 
+    @Test
+    void featureTableListsEveryFeatureFile() throws IOException {
+        Map<String, String> table = tableLinks(Files.readAllLines(README, StandardCharsets.UTF_8));
+        assertThat(table.keySet())
+                .as("docs/specs/README.md 기능 표가 영역 폴더의 기능 파일과 다르다. 새 스펙은 표의 영역 칸에"
+                        + " [<영역>.<기능> <이름>](<영역>/<기능>.md) 로 넣고, 지운 스펙은 표에서도 지운다")
+                .containsExactlyInAnyOrderElementsOf(features().keySet());
+        table.forEach((file, id) -> assertThat(id).as("기능 표의 %s 링크 글자 id 가 파일 자리와 다르다", file)
+                .isEqualTo(file.substring(0, file.length() - ".md".length()).replace('/', '.')));
+    }
+
     /** 경로가 어긋나 아무것도 못 읽고 통과하는 일을 막는다. */
     @Test
     void readsTheSpecs() throws IOException {
         Map<String, List<String>> features = features();
         assertThat(features).containsKey("account/login.md").doesNotContainKey("account/README.md");
         assertThat(problems("account/login.md", features.get("account/login.md"))).isEmpty();
+        assertThat(tableLinks(Files.readAllLines(README, StandardCharsets.UTF_8))).containsEntry("account/login.md", "account.login");
+        assertThat(tableLinks(List.of("| [계정](account/README.md) | [account.login 로그인](account/login.md)<br>[account.logout 로그아웃](account/logout.md) |",
+                "[account.guest 체험](account/guest.md) 는 표 밖이다")))
+                .containsOnlyKeys("account/login.md", "account/logout.md");
         assertThat(problems("account/login.md", List.of("# account.logout 로그아웃", "## 기능", "## 상태", "## 입력·출력")))
                 .containsExactly("첫 줄의 id 가 파일 자리(account.login)와 다르다", "- 도입: 줄이 없다",
                         "빠진 절: 규칙·제약, 예외, 검증 방법, 범위 밖", "필수 절의 순서가 다르다: 기능, 상태, 입력·출력");
@@ -101,6 +124,20 @@ class SpecStructureTest {
             problems.add("필수 절의 순서가 다르다: " + String.join(", ", present));
         }
         return problems;
+    }
+
+    /** 표 줄(| 로 시작)의 기능 링크: 파일 → 링크 글자의 id. */
+    static Map<String, String> tableLinks(List<String> lines) {
+        Map<String, String> links = new TreeMap<>();
+        for (String line : lines) {
+            if (line.startsWith("|")) {
+                Matcher link = TABLE_LINK.matcher(line);
+                while (link.find()) {
+                    links.put(link.group(2), link.group(1));
+                }
+            }
+        }
+        return links;
     }
 
     /** 영역 폴더 안의 README.md 가 아닌 .md → 줄들. 키는 docs/specs 기준 경로다. */

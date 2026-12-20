@@ -1,5 +1,8 @@
+import type { components } from './api/v2-schema';
 import { ApiError, classifyUnprocessable } from './api-request.ts';
 import { KST_OFFSET_MS } from './kst.ts';
+
+type Schemas = components['schemas'];
 
 /**
  * 포트폴리오 편집의 순수 로직(account.portfolio). 배우가 오디션에 낼 소개글·경력·사진을 적어
@@ -17,31 +20,24 @@ export const CREDIT_MAX = 50;
 export const PHOTO_MAX = 10;
 export const CREDIT_YEAR_MIN = 1900;
 
-export type PortfolioCredit = {
-  id: string;
-  title: string;
-  role: string;
-  year: number;
-  kind: CreditKind;
-};
+export type PortfolioCredit = Schemas['PortfolioCredit'];
 
 /**
  * `url` 은 시한이 있는 조회 주소다. 서버에 저장소가 설정돼 있지 않으면 null 로 온다
  * (CONTRACT §6-1). 그때도 사진은 목록에 남긴다 — 순서 바꾸기는 지금 있는 id 를 전부 보내야 한다.
  */
-export type PortfolioPhoto = { id: string; url: string | null };
+export type PortfolioPhoto = Schemas['PortfolioPhoto'];
 
 /** 공유 링크. 주소는 서버가 주는 url 을 그대로 쓴다 — 앱이 조립하지 않는다. */
-export type PortfolioShare = { enabled: boolean; slug: string | null; url: string | null };
+export type PortfolioShare = Schemas['PortfolioShare'];
 
-export type Portfolio = {
-  intro: string | null;
-  credits: PortfolioCredit[];
-  photos: PortfolioPhoto[];
-  share: PortfolioShare;
-};
+export type Portfolio = Schemas['Portfolio'];
 
-export type CreditPayload = Omit<PortfolioCredit, 'id'>;
+export type CreditPayload = Schemas['PortfolioCreditRequest'];
+export type CreditPatch = Schemas['PortfolioCreditPatch'];
+export type PortfolioOrder = Schemas['PortfolioOrderRequest'];
+export type PortfolioPhotoIntentRequest = Schemas['PortfolioPhotoUploadRequest'];
+export type PortfolioPhotoIntent = Schemas['PortfolioPhotoUploadResponse'];
 
 /** 편집 중인 경력. 연도는 입력 중인 글자 그대로 든다. */
 export type CreditDraft = { title: string; role: string; year: string; kind: CreditKind | null };
@@ -109,8 +105,8 @@ export function validateCreditDraft(
 export function creditPatch(
   original: PortfolioCredit,
   next: CreditPayload,
-): Partial<CreditPayload> | null {
-  const patch: Partial<CreditPayload> = {};
+): CreditPatch | null {
+  const patch: CreditPatch = {};
   if (next.title !== original.title) patch.title = next.title;
   if (next.role !== original.role) patch.role = next.role;
   if (next.year !== original.year) patch.year = next.year;
@@ -127,7 +123,7 @@ export function canAddPhoto(portfolio: Pick<Portfolio, 'photos'>): boolean {
 }
 
 /** 순서 바꾸기는 지금 있는 id 를 원하는 순서로 전부 보낸다. */
-export function orderPayload(items: readonly { id: string }[]): { ids: string[] } {
+export function orderPayload(items: readonly { id: string }[]): PortfolioOrder {
   return { ids: items.map((item) => item.id) };
 }
 

@@ -33,9 +33,17 @@
   지급 기간이 있어도 Pro 가 아니다.
 - 알림: 지급되면 초대받은 사람에게, 보상을 받았으면 초대한 사람에게도 푸시를 한 번 보낸다(data `kind=invite_reward`, 분석 완료 토글을 따른다).
   상대의 이름은 싣지 않는다.
-- 계측: 앱이 초대 공유(`invite_share`), 코드 넣기 성공(`invite_redeem_success`)·실패 사유(`invite_redeem_fail`, `reason`=오류 코드),
+- 계측: 앱이 초대 공유(`invite_share`, `from`=`profile`·`reading_done`, `result`=아래), 코드 넣기 성공(`invite_redeem_success`)·실패 사유(`invite_redeem_fail`, `reason`=오류 코드),
   보상 지급(`invite_reward_granted`, 늘어난 `reward_count` 로 안다)을 남긴다. 서버는 지급마다 `invite_reward_granted` 로그 한 줄을 남긴다.
   코드·이메일·이름은 싣지 않는다.
+  `invite_share` 의 `result` 는 OS 공유 창이 돌려준 값으로 정한다.
+
+  | `result` | 플랫폼 | 뜻 |
+  |---|---|---|
+  | `shared` | iOS | 사용자가 공유할 앱을 골랐다. 실제 공유로 세는 값은 이것뿐이다 |
+  | `dismissed` | iOS | 사용자가 공유 창을 닫았다 |
+  | `sheet_opened` | Android | 공유 창이 열렸다. Android 는 닫아도 공유와 같은 값을 돌려주므로 공유 여부를 알 수 없고, 공유로 세지 않는다 |
+  | `failed` | 둘 다 | 공유 창을 열지 못했다 |
 - 스위치가 꺼져 있으면 두 경로는 404 이고 연습 완료 알림은 DB 를 읽지 않는다. 앱은 404 를 보고 초대 칸을 그리지 않는다.
 - 약관·안내 문구는 이 기능에서 고치지 않는다. 앱은 보상 조건 한 줄만 보인다.
 

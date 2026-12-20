@@ -697,8 +697,6 @@ const en: DeepStringShape<typeof ko> = {
     admissionsTitle: 'Acting school admissions',
     weekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
     admissionsA11y: 'View acting admissions info',
-    auditionsTitle: 'Auditions closing soon',
-    auditionsA11y: 'View audition listings',
   },
   history: {
     viewVideo: 'Watch practice video',
@@ -1093,6 +1091,9 @@ const en: DeepStringShape<typeof ko> = {
       'That’s all for today. It’s a bit short to keep as a note — let’s pick it up next time.',
     doneFailure: 'The connection was interrupted while closing. You can review the saved conversation or start another round.',
     doneNormal: 'That’s it for today’s conversation. Read the coach’s notes, then finish below.',
+    donePurposeClosed: 'Coaching on the topic you chose is complete.',
+    doneInputRejected: 'We couldn’t coach based on what you sent.',
+    doneUnknown: 'The conversation has ended.',
     finishBtn: 'Finish practice',
     seeSummary: 'Finish coaching',
     // Continue the same conversation after the summary (SOMA-782, pen ⓐ4).
@@ -2114,6 +2115,8 @@ const en: DeepStringShape<typeof ko> = {
   community: {
     tabChallenge: 'Challenges',
     tabBoard: 'Board',
+    tabAuditions: 'Auditions',
+    tabAdmissions: 'Admissions',
     tabBoardNew: 'Board, new posts',
     write: 'Write',
     all: 'All',
@@ -2273,7 +2276,6 @@ const en: DeepStringShape<typeof ko> = {
     daysAgo: '{{n}}d ago',
   },
   auditions: {
-    title: 'Auditions',
     searchPh: 'Search title, pay, source',
     filterWeek: 'Closes in 7 days',
     filterPaid: 'Pay listed',

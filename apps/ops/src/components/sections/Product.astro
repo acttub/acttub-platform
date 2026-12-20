@@ -1,5 +1,6 @@
 ---
 import type { AllPageData } from '../../lib/all-page'
+import { closeReasonLabel } from '../../lib/v2'
 
 interface Props { data: AllPageData }
 
@@ -725,14 +726,14 @@ const {
               <div><span>6턴 이상</span><strong>{count(core.turns?.deep)}건</strong></div>
             </div>
             <h4>대화가 어떻게 끝났나</h4>
-            <p class="note">gap_stated 만 배우가 스스로 빈틈을 말하고 닫힌 경우다</p>
+            <p class="note">목적별 코칭 완료와 입력 거절, 종료 응답 생성 실패, 종료 사유 불명을 따로 표시합니다.</p>
             <div class="ops-table-wrap compact">
               <table>
                 <thead><tr><th>종료 상태</th><th class="num">건수</th></tr></thead>
                 <tbody>
                   {(core.close_reasons ?? []).map((row: any) => (
                     <tr>
-                      <td>{row.reason}</td>
+                      <td>{closeReasonLabel(row.reason)}</td>
                       <td class="num">{count(row.count)}</td>
                     </tr>
                   ))}

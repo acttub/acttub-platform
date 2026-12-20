@@ -4,7 +4,7 @@
  * 숫자의 뜻: 노출 = 한 사람이 같은 광고를 한국 날짜 하루에 한 번 본 수(사람·일), 클릭 = 누른 횟수.
  * 둘 다 광고를 만든 뒤 합계이고, 날짜는 모두 한국(KST) 기준이다. AdMob(NETWORK) 노출·클릭은 여기 없다(AdMob 보고서).
  */
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 
 export type AdSize = 'LARGE_BANNER' | 'BANNER' | 'MEDIUM_RECTANGLE'
 export const AD_SIZES: Record<AdSize, { width: number; height: number; label: string; field: 'image_large_banner' | 'image_banner' | 'image_medium_rectangle' }> = {
@@ -321,7 +321,6 @@ export function fitsSize(size: AdSize, width: number, height: number): boolean {
 
 // ─── 운영 API 호출(서버) ──────────────────────────────────────────────
 
-const API_BASE = 'https://acttub.com/v2/admin'
 const TIMEOUT_MS = 15_000
 export class AppAdError extends Error {
   constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message) }
@@ -348,7 +347,7 @@ export async function adminCall(
   token = env('ACTTUB_ADMIN_TOKEN'),
 ): Promise<unknown> {
   if (!token) throw new AppAdError('광고 관리용 서버 인증 설정이 없습니다.', 500)
-  const url = new URL(`${API_BASE}${path}`)
+  const url = new URL(acttubApiUrl(`/v2/admin${path}`))
   for (const [key, value] of Object.entries(init.query ?? {})) url.searchParams.set(key, value)
   let response: Response
   try {
