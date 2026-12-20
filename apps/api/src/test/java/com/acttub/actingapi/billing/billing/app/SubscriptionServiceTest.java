@@ -513,7 +513,7 @@ class SubscriptionServiceTest {
         Subscription sub = repository.find(user).orElseThrow();
         var payment = repository.payments.get(orderId);
 
-        assertThat(service.charge(sub, orderId, "renewal", payment.periodStart(), payment.periodEnd(), 1))
+        assertThat(service.charge(sub, orderId, payment.periodStart(), payment.periodEnd(), 1))
                 .isEqualTo(SubscriptionService.Charge.UNKNOWN);
 
         assertThat(repository.payments.get(orderId).status()).isEqualTo("unknown");
