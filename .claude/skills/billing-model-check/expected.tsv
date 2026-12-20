@@ -1,12 +1,12 @@
 # 시나리오	성질	결과	메모 — run.sh 가 결과 칸만 견준다. violated 줄의 메모는 그 위반의 Jira 이슈와 최단 경로의 줄거리.
 first_two_checkouts	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음(SOMA-1281 에서 고침)
 first_two_checkouts	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
-first_two_checkouts	PaidIsServedOrRefunded	violated	SOMA-1284 SOMA-1282 경로의 끝: 돈은 나갔고 장부 failed, Pro·환불 알림 없음
+first_two_checkouts	PaidIsServedOrRefunded	holds	돈이 나간 첫 결제는 구독이 되거나 환불 알림(SOMA-1282 조회 재확인 + SOMA-1281 recordDone)
 first_two_checkouts	PaidProKept	holds	결제된 Pro 기간이 유지됨
 first_two_checkouts	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 first_withdraw	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
 first_withdraw	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
-first_withdraw	PaidIsServedOrRefunded	violated	SOMA-1284 SOMA-1282 경로의 끝: 탈퇴 뒤 재확인이 failed, 환불 알림 없음
+first_withdraw	PaidIsServedOrRefunded	holds	탈퇴 뒤 재확인도 주문 ID 조회로 done 을 적고 구독을 못 열면 환불 알림(SOMA-1282·SOMA-1281)
 first_withdraw	PaidProKept	holds	결제된 Pro 기간이 유지됨
 first_withdraw	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 first_crash	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
