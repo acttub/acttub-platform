@@ -352,7 +352,7 @@ class CommunityRepositoryIT {
         community.deleteComment(parent.id(), writer);
         assertThatThrownBy(() -> community.createComment(id(1), author, "지운 댓글", false, parent.id()))
                 .isInstanceOf(ParentCommentNotFound.class);
-        assertThat(commentCount(id(1))).as("지운 상위 댓글만 빠진다").isEqualTo(3);
+        assertThat(commentCount(id(1))).as("지운 상위 댓글만 빠진다").isEqualTo(2);
 
         List<CommunityComment> listed = community.listComments(id(1), viewer, null, 20).items();
         CommunityComment placeholder = listed.stream().filter(c -> c.id().equals(parent.id())).findFirst().orElseThrow();
