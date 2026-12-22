@@ -17,7 +17,6 @@ import java.util.concurrent.TimeUnit;
 
 import com.acttub.actingapi.community.challenge.app.ChallengeRepository.Participant;
 import com.acttub.actingapi.community.challenge.app.ReactionRepository;
-import com.acttub.actingapi.community.challenge.app.ReactionRepository.Blocked;
 import com.acttub.actingapi.community.challenge.app.ReactionRepository.Comment;
 import com.acttub.actingapi.community.challenge.app.ReactionRepository.CommentCreation;
 import com.acttub.actingapi.community.challenge.app.ReactionRepository.Liked;
@@ -29,9 +28,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * 좋아요·저장·댓글·차단의 저장소({@code ReactionRepository})를 고정한다. 누구에게 무엇이 보이는지, 한도와 재전송, 차단이 양쪽
+ * 좋아요·저장·댓글의 저장소({@code ReactionRepository})를 고정한다. 누구에게 무엇이 보이는지, 한도와 재전송, 차단이 양쪽
  * 화면에서 빼는 것의 HTTP 응답은 {@code ChallengeReactionIT} 가 본다. 여기서는 행에 적히는 값, 같은 반응을 두 요청이 함께 보낼
- * 때, 차단과 좋아요가 겹칠 때, 댓글 지우기의 잠금, 나가는 문장을 본다.
+ * 때, 댓글 지우기의 잠금, 나가는 문장을 본다. 차단 걸기·풀기와 좋아요가 겹칠 때는 {@code UserBlockingIT} 가 본다.
  */
 @ChallengeStoreTest
 class ReactionStoreIT {
@@ -301,71 +300,6 @@ class ReactionStoreIT {
         assertThat(db.jdbc.queryForObject("SELECT body IS NULL FROM entry_comments WHERE id=?", Boolean.class, mine)).isTrue();
     }
 
-    // ---- 차단 ----
-
-    @Test
-    @DisplayName("block: 차단 행 하나. 다시 켜도 그대로이고 끄면 지운다. 자기 자신은 422, 없거나 활성이 아닌 상대를 켜면 404 다. 끄는 것은 상대를 따지지 않는다")
-    void blockIsOneRow() {
-        assertThat(reactions.block(viewer, author, true, now)).isEqualTo(new Blocked(author, true));
-        UUID first = db.jdbc.queryForObject("SELECT id FROM user_blocks", UUID.class);
-        assertThat(db.jdbc.queryForMap("SELECT blocker_id,blocked_id FROM user_blocks"))
-                .containsEntry("blocker_id", viewer).containsEntry("blocked_id", author);
-        assertThat(db.instant("SELECT created_at FROM user_blocks")).isEqualTo(now);
-
-        reactions.block(viewer, author, true, now.plusSeconds(1));
-        assertThat(db.jdbc.queryForList("SELECT id FROM user_blocks", UUID.class)).containsExactly(first);
-        reactions.block(author, viewer, true, now);
-        assertThat(db.count("user_blocks")).as("방향마다 한 행").isEqualTo(2);
-
-        assertThat(reactions.block(viewer, author, false, now)).isEqualTo(new Blocked(author, false));
-        assertThat(reactions.block(viewer, author, false, now)).isEqualTo(new Blocked(author, false));
-        assertThat(db.jdbc.queryForList("SELECT blocker_id FROM user_blocks", UUID.class)).containsExactly(author);
-
-        assertRefused(() -> reactions.block(viewer, viewer, true, now), 422, "self_block");
-        UUID missing = UUID.randomUUID();
-        assertRefused(() -> reactions.block(viewer, missing, true, now), 404, "user_not_found");
-        UUID closed = db.member("닫힌 계정");
-        db.jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", closed);
-        assertRefused(() -> reactions.block(viewer, closed, true, now), 404, "user_not_found");
-        assertThat(reactions.block(viewer, closed, false, now)).isEqualTo(new Blocked(closed, false));
-        assertThat(reactions.block(viewer, missing, false, now)).isEqualTo(new Blocked(missing, false));
-    }
-
-    @Test
-    @DisplayName("작성자의 차단이 먼저 잡으면 그 사람의 좋아요는 사람 행에서 기다렸다가 404 entry_not_found 를 받는다 — 좋아요가 남지 않는다")
-    void aLikeBehindABlockIsRefused() throws Exception {
-        CountDownLatch blocked = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            Future<?> blocking = pool.submit(() -> db.inTransaction(() -> {
-                reactions.block(author, viewer, true, now);
-                blocked.countDown();
-                ChallengeStoreFixture.await(release);
-            }));
-            ChallengeStoreFixture.await(blocked);
-            Future<Object> liking = pool.submit(() -> {
-                try {
-                    return reactions.like(viewer, entry, true, now);
-                } catch (ApiException refused) {
-                    return refused;
-                }
-            });
-            db.awaitWaiting("from users");
-            release.countDown();
-            blocking.get(20, TimeUnit.SECONDS);
-
-            assertThat(liking.get(20, TimeUnit.SECONDS)).isInstanceOfSatisfying(ApiException.class, refused -> {
-                assertThat(refused.status()).isEqualTo(404);
-                assertThat(refused.getMessage()).isEqualTo("entry_not_found");
-            });
-        } finally {
-            pool.shutdownNow();
-        }
-        assertThat(db.count("entry_likes")).isZero();
-        assertThat(db.count("notifications")).isZero();
-    }
-
     // ---- 문장 ----
 
     @Test
@@ -403,10 +337,6 @@ class ReactionStoreIT {
         assertThat(db.statementsOf(() -> reactions.deleteComment(viewer, comment, now))).as("이미 지운 댓글")
                 .containsExactly("select users for update", "select entry_comments for update");
 
-        assertThat(db.statementsOf(() -> reactions.block(viewer, author, true, now))).containsExactly(
-                "select users for update", "select users for update", "select users", "insert user_blocks on conflict");
-        assertThat(db.statementsOf(() -> reactions.block(viewer, author, false, now))).containsExactly(
-                "select users for update", "select users for update", "delete user_blocks");
         assertThat(db.statementsOf(() -> reactions.blocks(viewer))).containsExactly("select user_blocks");
     }
 

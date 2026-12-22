@@ -11,7 +11,7 @@ const mockRecorder = {
   metering: -80 as number | undefined,
   durationMillis: 2300 as number | undefined,
   statusFails: false,
-  getStatus: jest.fn(() => {
+  getStatus: jest.fn((): { metering: number | undefined; durationMillis: number | undefined } => {
     if (mockRecorder.statusFails) throw new Error('released');
     return { metering: mockRecorder.metering, durationMillis: mockRecorder.durationMillis };
   }),

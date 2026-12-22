@@ -62,7 +62,7 @@ jest.mock('@/lib/reading-rating', () => ({
   flushReadingRatings: jest.fn(async () => undefined),
 }));
 
-type Listener = { onEvent: (event: VadEvent) => void; onInterim?: (text: string) => void };
+type Listener = { onEvent: (event: VadEvent) => void; onInterim?: (text: string) => void; onEnd?: () => void };
 const mockMic = { start: jest.fn(), stop: jest.fn() };
 const mockStt = {
   start: jest.fn(),

@@ -24,6 +24,8 @@ import com.acttub.actingapi.content.ads.adapter.web.AdAdminDtos.ImageUpload;
 import com.acttub.actingapi.content.ads.app.AdAdminService;
 import com.acttub.actingapi.content.ads.domain.AdDraft;
 import com.acttub.actingapi.content.ads.domain.AdSize;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import tools.jackson.core.JacksonException;
@@ -59,6 +61,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
+@Access(AccessLevel.OUTSIDE_GATE)
 class AdAdminController {
     private final AdAdminService ads;
     private final ObjectMapper mapper;
