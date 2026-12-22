@@ -86,6 +86,7 @@ import type {
   PostUpdateBody,
   PostWriteBody,
 } from '@/lib/community';
+import type { FeedbackRequestBody, FeedbackRequestCreated, FeedbackVideo } from '@/lib/feedback-request';
 import type { DirectConversation, DirectConversationList, DirectMessage, DirectMessageList } from '@/lib/messages';
 import type { ReadingExampleListResponse, ReadingExampleStart } from '@/lib/reading/examples';
 import type { ExampleAudioResponse } from '@/lib/reading/example-audio';
@@ -1623,6 +1624,22 @@ export const api = {
 
   listBlocks(): Promise<{ users: BlockedUser[] }> {
     return request<{ users: BlockedUser[] }>('/v2/me/blocks', {}, { timeoutMs: 20_000 });
+  },
+
+  // 연습 영상 피드백 요청(SOMA-1307) ------------------------------------------------
+  /** 내 영상으로 질문 칸에 요청 글을 올린다. 404 video_not_found·422 video_not_ready(영상 없음·파기), 422 community_contact_info. */
+  createFeedbackRequest(body: FeedbackRequestBody): Promise<FeedbackRequestCreated> {
+    return request<FeedbackRequestCreated>('/v2/community/feedback-requests', jsonInit(body), { timeoutMs: 20_000 });
+  },
+
+  /** 요청 글의 영상 상태와 짧은 재생 주소(10분). 볼 때마다 새로 받는다. */
+  communityFeedbackVideo(postId: string): Promise<FeedbackVideo> {
+    return request<FeedbackVideo>(`/v2/community/posts/${encodeURIComponent(postId)}/feedback-video`, {}, { timeoutMs: 20_000 });
+  },
+
+  /** 글쓴이가 영상 공개를 철회한다. 글·댓글은 남고 영상만 막힌다. */
+  withdrawFeedbackVideo(postId: string): Promise<void> {
+    return request<void>(`/v2/community/posts/${encodeURIComponent(postId)}/feedback-video`, { method: 'DELETE' }, { timeoutMs: 15_000 });
   },
 
   // 배우 게시판(SOMA-873, /v2/community) ----------------------------------------------

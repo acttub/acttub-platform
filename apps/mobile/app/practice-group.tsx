@@ -273,6 +273,10 @@ export default function PracticeGroupScreen() {
         // 이름 바꾸기 창은 따로 뜨는 모달이라 메뉴가 닫힌 뒤에 연다 — iOS 는 닫히는 모달 위에 새 창을 띄우지 못한다.
         { label: t('history.menuRename'), icon: 'edit-2', onPress: () => setTimeout(() => setRenameOpen(true), Platform.OS === 'ios' ? 450 : 0) },
         { label: t('history.menuHide'), icon: 'eye-off', onPress: () => void toggleHidden() },
+        // 다른 배우에게 피드백 요청(SOMA-1307) — 이 묶음의 영상 하나만 들고 간다. 파일을 파기한 영상은 보낼 수 없다.
+        ...(group?.video_id && video && !video.purged
+          ? [{ label: t('feedbackRequest.menuFeedback'), icon: 'message-circle' as const, onPress: () => router.push({ pathname: '/feedback-request', params: { videoId: group.video_id } }) }]
+          : []),
         ...(group?.video_id && !video?.purged
           ? [{ label: t('history.menuPurge'), icon: 'video-off' as const, destructive: true, onPress: () => void purgeVideo() }]
           : []),

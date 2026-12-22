@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
 import { CommunityReportPage } from '@/components/community/community-report-page';
+import { FeedbackVideoCard } from '@/components/community/feedback-video-card';
 import { PostImages } from '@/components/community/post-images';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { pt } from '@/components/ui/anchored-menu';
@@ -241,6 +242,25 @@ export default function CommunityPostScreen() {
     }
   };
 
+  /** 요청 글의 영상 공개를 철회한다(SOMA-1307). 글과 댓글은 남고, 성공하면 true — 영상 칸이 안내 문장으로 바뀐다. */
+  const withdrawFeedbackVideo = async (postId: string): Promise<boolean> => {
+    const ok = await confirm({
+      title: t('feedbackRequest.withdrawTitle'),
+      message: t('feedbackRequest.withdrawBody'),
+      confirmLabel: t('feedbackRequest.withdrawConfirm'),
+      destructive: true,
+    });
+    if (!ok) return false;
+    try {
+      await api.withdrawFeedbackVideo(postId);
+      setPost((p) => (p ? { ...p, feedback_request: { video_status: 'withdrawn' } } : p));
+      return true;
+    } catch {
+      await alert({ title: t('feedbackRequest.withdrawFail'), message: t('common.tryLater') });
+      return false;
+    }
+  };
+
   const openMenu = (target: Target, mine: boolean, e?: GestureResponderEvent) => {
     if (!requireLogin()) return;
     const actions: DialogAction[] = mine
@@ -348,6 +368,9 @@ export default function CommunityPostScreen() {
             {post.body}
           </Text>
           <PostImages images={post.images ?? []} />
+          {post.feedback_request ? (
+            <FeedbackVideoCard postId={post.id} mine={isMine(post)} onWithdraw={() => withdrawFeedbackVideo(post.id)} />
+          ) : null}
           <View style={[styles.divider, (post.images?.length ?? 0) > 0 && styles.dividerAfterImages]} />
           <View style={styles.reactions}>
             <Pressable

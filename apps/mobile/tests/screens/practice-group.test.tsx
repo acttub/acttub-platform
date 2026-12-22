@@ -245,15 +245,25 @@ async function openMenu() {
 }
 
 describe('머리 ⋯ 메뉴', () => {
-  test('제목 바꾸기·기록에서 숨기기·영상 지우기를 이 순서로 보인다', async () => {
+  test('제목 바꾸기·기록에서 숨기기·피드백 요청·영상 지우기를 이 순서로 보인다', async () => {
     getVideo.mockResolvedValue({ id: 'v1', playback_url: 'https://cdn/v1.mp4', purged_at: null });
     await render(<PracticeGroupScreen />);
     await openMenu();
 
     expect(screen.getByText('이 연습')).toBeOnTheScreen();
     const items = within(screen.getByTestId('anchored-menu')).getAllByRole('button').map((b) => b.props.accessibilityLabel);
-    expect(items).toEqual(['제목 바꾸기', '기록에서 숨기기', '영상 지우기', '삭제']);
+    expect(items).toEqual(['제목 바꾸기', '기록에서 숨기기', '다른 배우에게 피드백 요청', '영상 지우기', '삭제']);
     expect(header().getAllByRole('button')).toHaveLength(1);
+  });
+
+  test('피드백 요청은 이 묶음의 영상 하나만 들고 요청 화면으로 간다', async () => {
+    getVideo.mockResolvedValue({ id: 'v1', playback_url: 'https://cdn/v1.mp4', purged_at: null });
+    await render(<PracticeGroupScreen />);
+    await openMenu();
+
+    await fireEvent.press(screen.getByText('다른 배우에게 피드백 요청'));
+
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/feedback-request', params: { videoId: expect.any(String) } });
   });
 
   test('영상이 없거나 이미 지웠으면 영상 지우기를 두지 않는다', async () => {
@@ -263,6 +273,7 @@ describe('머리 ⋯ 메뉴', () => {
     await openMenu();
 
     expect(screen.queryByText('영상 지우기')).not.toBeOnTheScreen();
+    expect(screen.queryByText('다른 배우에게 피드백 요청')).not.toBeOnTheScreen();
   });
 
   test('제목 바꾸기는 묶음 제목을 보낸다', async () => {
