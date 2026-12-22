@@ -513,7 +513,7 @@ PK 는 `AppGeneratedUuidEntity` 를 잇고 `allActiveAppGeneratedIdsUsePersistOn
 | 17 | 미처리 예외 500 | `{"detail":"internal_server_error"}` |
 | 18 | 5xx `ApiException` | `ApiException.external(...)`·`ApiException.unexpected(...)` 팩토리로만 원인과 함께 만든다 |
 | 19 | 클라이언트 판 426 | `ClientVersionFilter` 가 토큰 검증보다 먼저 낸다(§6-5). 행동은 [common.md 「클라이언트 판과 강제 업데이트」](../../docs/specs/common.md#클라이언트-판과-강제-업데이트) |
-| 20 | 회원 게이트 | 경로 목록은 `ConsentGateInterceptor` 한 곳이다(§6-5). 규칙은 [common.md 「게이트와 보호 기능」](../../docs/specs/common.md#게이트와-보호-기능) |
+| 20 | 회원 게이트 | 어느 단계인지는 핸들러의 접근 등급 표시(`@Access`)가 정한다(§6-5). 규칙은 [common.md 「게이트와 보호 기능」](../../docs/specs/common.md#게이트와-보호-기능) |
 | 21 | 로그인은 계정을 만들지 않는다 | 계정·신원·동의 행은 가입 제출의 **한 트랜잭션**에서 생긴다(§6-6). 행동은 [account.login](../../docs/specs/account/login.md#규칙제약) |
 | 22 | 제공자 장애는 처음 온 사람에게만 | 행동은 [account.login 「예외」](../../docs/specs/account/login.md#예외)(§6-7) |
 | 23 | 탈퇴는 200 과 최초 탈퇴 시각 | 탈퇴한 계정의 토큰을 받는 예외 자리는 `CurrentUserService` 다(§6-5). 바깥 호출이 실패해도 200 이고 정리 장부가 다시 시도한다(§6-8). 행동은 [account.withdraw](../../docs/specs/account/withdraw.md#상태) |
@@ -648,9 +648,12 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   이 꼴만으로는 값 종류가 묶이지 않으므로(수조 가지, 헤더는 로그인 없이 누구나 보낸다) `acttub.http.requests.by.client`
   지표는 `HttpRequestMetrics` 가 프로세스마다 처음 본 값을 `CLIENT_LIMIT` 가지까지만 제 이름으로 세고, 그 뒤의 새 값은
   `other` 로 센다(§6-4 의 범위가 정해진 label).
-- **회원 게이트**는 `platform/security/ConsentGateInterceptor` 의 경로 목록(`OUTSIDE_THE_GATE`·`GUEST_ONLY`·
-  `CONSENT_ONLY`)과 `AccessGate` 다. common.md 의 표와 이 목록은 같이 바꾼다. 회원과 웹 게스트(§6-9)는 같은
-  `AccessGate#gatedUser` 가 주체를 보고 가른다.
+- **회원 게이트**는 핸들러의 접근 등급 표시(`platform/security/Access`, 등급은 `AccessLevel`)와 `AccessGate` 다.
+  `ConsentGateInterceptor` 가 표시를 읽어 그 단계를 세우고, 경로를 적는 표는 없다. 컨트롤러에 붙인 표시가 그 핸들러 전부의
+  등급이고 메서드의 표시가 이긴다. 표시는 핸들러가 받는다고 적은 메서드에만 적용하고, Spring 이 GET 핸들러에 맡기는 `HEAD` 와
+  핸들러 없는 `OPTIONS` 는 `/v2` 아래에서 보호 기능으로 닫는다. 표시가 없는 핸들러는 `HandlerAccessLevelTest` 가 실패시킨다. common.md 의 표와 표시는
+  같이 바꾼다. 핸들러마다의 판정(동의 게이트, 토큰 검증, 버전 헤더)은 `src/test/resources/handler-access-table.txt` 에 있고
+  `HandlerAccessTableTest` 가 코드와 대조한다. 회원과 웹 게스트(§6-9)는 같은 `AccessGate#gatedUser` 가 주체를 보고 가른다.
 - 공개 조회에서 `Authorization` 을 검증하지 않는 자리는 `AccessTokenFilter#shouldNotFilter` 다. 제공자가 부르는
   `/v2/auth/providers/*/disconnect` 도 여기서 뺀다 — 카카오는 `Authorization: KakaoAK <어드민 키>` 를 싣는데, 그것을
   액세스 토큰으로 검증하면 알림이 전부 401 이 된다.
@@ -1448,7 +1451,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
 - 유일은 `uq_app_posters_slug_locale (slug, COALESCE(locale,''))` 다 — 언어 없음(NULL)도 한 자리를 차지한다.
   만들기는 `ON CONFLICT DO NOTHING` 의 0행, 고치기는 겹치는 다른 행이 있으면 갱신하지 않는 조건의 0행으로 알고
   둘 다 422 `duplicate_poster` 다.
-- 앱 경로 `GET /v2/app/posters` 는 게이트(`ConsentGateInterceptor` 의 FULL)를 지난다. 질의 검사는 받는 자리(`PosterController`)에서
+- 앱 경로 `GET /v2/app/posters` 는 게이트(`AccessLevel.PROTECTED`)를 지난다. 질의 검사는 받는 자리(`PosterController`)에서
   한다. 기간·플랫폼·언어는 SQL 이, 판(`min_app_version`)과 장수 자르기는 `PosterRules.forApp` 이 고른다.
 - 이미지 서명 실패는 External Failure 로 보고한다(`ObjectStoragePosterImages`). 소리는 번들 자산(`asset:`)만 내고 객체 키면 null 이다.
 - 운영 경로 `GET·POST /v2/admin/posters`, `PATCH /v2/admin/posters/{id}`, `POST /v2/admin/poster-images` 는 다른
@@ -1495,7 +1498,7 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   `AUDITION_COLLECT_STARTUP_DELAY_MS`(기본 2분) 뒤 한 번(`collectIfStale`: 한 번도 모으지 않았거나 마지막이 12시간보다
   오래됐을 때만). 빈은 `AUDITION_ENABLED=true` 일 때만 선다. 꺼진 기동은 수집 자리가 없고 `GET /v2/auditions` 는
   `{"items":[],"collected_at":null}` 이다. 출처 목록 `AUDITION_SOURCES` 의 모르는 코드는 무시한다.
-- `GET /v2/auditions` 는 로그인 무관이다 — `ConsentGateInterceptor` 의 `OUTSIDE_THE_GATE` 와
+- `GET /v2/auditions` 는 로그인 무관이다 — 핸들러 표시가 `AccessLevel.OUTSIDE_GATE` 이고
   `AccessTokenFilter#shouldNotFilter` 에 입시(`/v2/admissions`)와 나란히 있다. `X-Acttub-Client` 는 다른 `/v2` 처럼
   요구한다(426). 날짜 칸은 `YYYY-MM-DD` 문자열(`format: date`)이다. 검증은 `AuditionEndpointIT`·`AuditionDisabledIT`·
   `AuditionServiceTest`·`AuditionParsersTest`(fixture 는 `src/test/resources/audition`, 실제 목록을 잘라 작성자를 가짜로 바꾼 것).

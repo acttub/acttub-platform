@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.acttub.actingapi.content.appconfig.app.AppConfig;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 앱 설정(SOMA-939). 로그인 전(가입 화면)에도 쓰므로 인증 없이 준다 — 운영 값뿐이라 사람마다 다르지 않다. */
 @RestController
 @RequestMapping("/v2/app")
+@Access(AccessLevel.OUTSIDE_GATE)
 class AppConfigController {
     private final AppConfig config;
 

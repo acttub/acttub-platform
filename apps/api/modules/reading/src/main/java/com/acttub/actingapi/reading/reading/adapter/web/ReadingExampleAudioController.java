@@ -2,6 +2,8 @@ package com.acttub.actingapi.reading.reading.adapter.web;
 
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.ReadingExampleDtos.AudioResponse;
 import com.acttub.actingapi.reading.reading.app.ReadingExampleService;
 import com.acttub.actingapi.platform.security.AccessGate;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 리딩 경로라 게스트도 지난다.
  */
 @RestController
+@Access(AccessLevel.PROTECTED)
 class ReadingExampleAudioController {
     private final ReadingExampleService examples;
     private final AccessGate auth;
