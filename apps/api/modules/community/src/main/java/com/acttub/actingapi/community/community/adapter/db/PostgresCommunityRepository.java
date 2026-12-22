@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.acttub.actingapi.community.challenge.app.UserBlocking;
+import com.acttub.actingapi.community.community.app.ChallengeNotFound;
 import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
 import com.acttub.actingapi.community.community.app.CommunityImageCleanup;
 import com.acttub.actingapi.community.community.app.CommunityRepository;
@@ -81,7 +82,11 @@ class PostgresCommunityRepository implements CommunityRepository {
             p.view_count AS view_count,
             p.created_at AS created_at,
             p.updated_at AS updated_at,
-            p.status AS status
+            p.status AS status,
+            p.challenge_id AS challenge_id,
+            line_challenge.line AS challenge_line,
+            line_challenge.work AS challenge_work,
+            line_challenge.character AS challenge_character
             """;
     private static final String COMMENT_COLUMNS = """
             comment.id AS id,
@@ -153,6 +158,12 @@ class PostgresCommunityRepository implements CommunityRepository {
     @Override
     public Page<CommunityPost> listPosts(
             UUID viewerId, String categorySlug, String cursor, Integer limit) {
+        return listPosts(viewerId, categorySlug, null, cursor, limit);
+    }
+
+    @Override
+    public Page<CommunityPost> listPosts(
+            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit) {
         int size = clampLimit(limit);
         CommunityVisibilitySpecification.Fragment visibility =
                 CommunityVisibilitySpecification.notBlocked("p", viewerId);
@@ -167,6 +178,11 @@ class PostgresCommunityRepository implements CommunityRepository {
         if (categorySlug != null) {
             where.append("\nAND category.slug = :categorySlug");
             parameters.put("categorySlug", categorySlug);
+        }
+        if (challengeId != null) {
+            // 챌린지 id 로만 묶는다. 공개 상태가 아닌 챌린지는 위 조인이 비워 두므로 그 글은 나오지 않는다.
+            where.append("\nAND p.challenge_id = :challengeId AND line_challenge.id IS NOT NULL");
+            parameters.put("challengeId", challengeId);
         }
         if (cursor != null) {
             CommunityCursor.Cursor decoded = decodeCursor(cursor);
@@ -194,6 +210,8 @@ class PostgresCommunityRepository implements CommunityRepository {
                 JOIN community_categories category ON category.id = p.category_id
                 JOIN users author ON author.id = p.author_id
                 LEFT JOIN user_profiles author_profile ON author_profile.user_id = p.author_id
+                LEFT JOIN challenges line_challenge ON line_challenge.id = p.challenge_id
+                    AND line_challenge.moderation = 'visible' AND line_challenge.deleted_at IS NULL
                 WHERE %s
                 ORDER BY p.created_at DESC, p.id DESC
                 LIMIT :fetchLimit
@@ -221,11 +239,15 @@ class PostgresCommunityRepository implements CommunityRepository {
             String title,
             String body,
             boolean anonymous,
-            List<UUID> imageIds) {
+            List<UUID> imageIds,
+            UUID challengeId) {
         return required(transaction.execute(status -> {
             UUID categoryId = categories.findBySlugAndActiveTrue(categorySlug)
                     .map(category -> category.getId())
                     .orElseThrow(CommunityContentNotFound::new);
+            if (challengeId != null && !publicChallengeExists(challengeId)) {
+                throw new ChallengeNotFound();
+            }
             UUID id = UUID.randomUUID();
             posts.saveAndFlush(new CommunityPostEntity(
                     id,
@@ -234,6 +256,7 @@ class PostgresCommunityRepository implements CommunityRepository {
                     title,
                     body,
                     anonymous,
+                    challengeId,
                     ContentStatus.VISIBLE));
             attachImages(id, authorId, imageIds);
             return justInserted(id, authorId);
@@ -610,6 +633,8 @@ class PostgresCommunityRepository implements CommunityRepository {
                 JOIN community_categories category ON category.id = p.category_id
                 JOIN users author ON author.id = p.author_id
                 LEFT JOIN user_profiles author_profile ON author_profile.user_id = p.author_id
+                LEFT JOIN challenges line_challenge ON line_challenge.id = p.challenge_id
+                    AND line_challenge.moderation = 'visible' AND line_challenge.deleted_at IS NULL
                 WHERE p.id = :postId
                   AND %s
                   AND %s
@@ -659,6 +684,16 @@ class PostgresCommunityRepository implements CommunityRepository {
         return result;
     }
 
+    /** 글을 묶을 수 있는 챌린지인가 — 가려지지 않고 지워지지 않은 공개 챌린지. */
+    private boolean publicChallengeExists(UUID challengeId) {
+        return !list(entityManager.createNativeQuery("""
+                SELECT id AS id
+                FROM challenges
+                WHERE id = :challengeId AND moderation = 'visible' AND deleted_at IS NULL
+                """, Tuple.class)
+                .setParameter("challengeId", challengeId)).isEmpty();
+    }
+
     private boolean userExists(UUID userId) {
         return !list(entityManager.createNativeQuery("""
                 SELECT id AS id
@@ -703,7 +738,18 @@ class PostgresCommunityRepository implements CommunityRepository {
                 utc(row, "created_at"),
                 utc(row, "updated_at"),
                 row.get("status", String.class),
-                List.of());
+                List.of(),
+                challengeRef(row));
+    }
+
+    private static CommunityPost.ChallengeRef challengeRef(Tuple row) {
+        UUID id = row.get("challenge_id", UUID.class);
+        String line = row.get("challenge_line", String.class);
+        // 챌린지가 가려졌거나 지워졌으면 조인이 비어 line 이 null 이다 — 글에는 대사를 달지 않는다.
+        return id == null || line == null
+                ? null
+                : new CommunityPost.ChallengeRef(
+                        id, line, row.get("challenge_work", String.class), row.get("challenge_character", String.class));
     }
 
     private static CommunityComment comment(Tuple row, UUID viewerId) {

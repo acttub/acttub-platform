@@ -3323,6 +3323,19 @@
             "title" : "Cursor"
           }
         }, {
+          "name" : "challenge_id",
+          "in" : "query",
+          "description" : "이 공개 챌린지(대사)에 묶인 글만 본다(SOMA-1308)",
+          "required" : false,
+          "schema" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Challenge Id"
+          }
+        }, {
           "name" : "limit",
           "in" : "query",
           "required" : false,
@@ -11066,6 +11079,16 @@
               "format" : "uuid"
             },
             "title" : "Image Ids"
+          },
+          "challenge_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "글을 묶을 공개 챌린지 id(대사별 이야기, SOMA-1308). 없으면 일반 게시판 글. 없거나 공개가 아니면 404 challenge_not_found. 글을 만든 뒤에는 바꾸지 않는다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Challenge Id"
           }
         },
         "required" : [ "body", "category_slug", "title" ],
@@ -11104,6 +11127,35 @@
         },
         "required" : [ "alias", "id", "nickname" ],
         "title" : "AuthorPayload"
+      },
+      "CommunityChallengeLine" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "line" : {
+            "type" : "string",
+            "title" : "Line"
+          },
+          "work" : {
+            "type" : "string",
+            "title" : "Work"
+          },
+          "character" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character"
+          }
+        },
+        "required" : [ "character", "id", "line", "work" ],
+        "title" : "CommunityChallengeLine"
       },
       "CommunityPostImage" : {
         "type" : "object",
@@ -11216,6 +11268,14 @@
             "type" : "string",
             "format" : "date-time",
             "title" : "Updated At"
+          },
+          "challenge" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/CommunityChallengeLine",
+              "description" : "글이 묶인 공개 챌린지의 대사(SOMA-1308). 묶이지 않은 글·가려지거나 지워진 챌린지는 null"
+            }, {
+              "type" : "null"
+            } ]
           }
         },
         "required" : [ "anonymous", "author", "author_name", "body", "category_name", "category_slug", "comment_count", "created_at", "id", "images", "is_mine", "like_count", "liked_by_me", "mine", "status", "title", "updated_at", "view_count" ],

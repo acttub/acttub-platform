@@ -29,6 +29,14 @@ public interface CommunityRepository {
     Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, String cursor, Integer limit);
 
     /**
+     * 한 챌린지(대사)에 묶인 글만 최신순으로. 챌린지가 공개 상태가 아니면 비어 있다.
+     *
+     * @param challengeId {@code null} 이면 묶음 조건 없이 {@link #listPosts(UUID, String, String, Integer)} 와 같다
+     * @throws InvalidCursor 커서가 우리가 발급한 형태가 아닐 때
+     */
+    Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit);
+
+    /**
      * @throws CommunityContentNotFound 글이 없거나, 보는 사람이 글쓴이를 차단했을 때
      */
     CommunityPost getPost(UUID postId, UUID viewerId);
@@ -40,8 +48,18 @@ public interface CommunityRepository {
      * @param imageIds 붙일 사진(보여 줄 순서). 모두 이 사람이 올렸고 올라왔고 아직 어느 글에도 붙지 않아야 한다
      * @throws InvalidImage 아니면
      */
+    default CommunityPost createPost(
+            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds) {
+        return createPost(authorId, categorySlug, title, body, anonymous, imageIds, null);
+    }
+
+    /**
+     * @param challengeId 글을 묶을 공개 챌린지(없으면 {@code null})
+     * @throws ChallengeNotFound 챌린지가 없거나 공개 상태가 아닐 때
+     */
     CommunityPost createPost(
-            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds);
+            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds,
+            UUID challengeId);
 
     /**
      * @throws CommunityContentNotFound 글이 없을 때
