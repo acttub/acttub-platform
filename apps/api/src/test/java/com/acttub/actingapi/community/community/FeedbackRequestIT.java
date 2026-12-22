@@ -102,7 +102,8 @@ class FeedbackRequestIT {
         send(post("/v2/community/posts/{id}/comments", postId).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"body\":\"의견\"}"), viewer, 201);
 
-        send(delete("/v2/community/posts/{id}/feedback-video", postId), viewer, 403);
+        assertThat(send(delete("/v2/community/posts/{id}/feedback-video", postId), viewer, 403).path("detail").asText())
+                .isEqualTo("not_author");
         send(delete("/v2/community/posts/{id}/feedback-video", postId), author, 204);
         send(delete("/v2/community/posts/{id}/feedback-video", postId), author, 204);
 
@@ -139,7 +140,8 @@ class FeedbackRequestIT {
         send(delete("/v2/community/posts/{id}", postId), author, 204);
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM videos WHERE id=?", Integer.class, video)).isEqualTo(1);
-        send(get("/v2/community/posts/{id}/feedback-video", postId), viewer, 404);
+        assertThat(send(get("/v2/community/posts/{id}/feedback-video", postId), viewer, 404).path("detail").asText())
+                .isEqualTo("post_not_found");
     }
 
     @Test
