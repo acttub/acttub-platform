@@ -405,10 +405,11 @@ jobs:
           API_IMAGE: ${{ needs.guard.outputs.api_image }}
           WEB_IMAGE: ${{ needs.build_web.outputs.image }}
           BACKUP_IMAGE: ${{ needs.guard.outputs.backup_image }}
-          # .env 의 COMPOSE_PROFILES 에 pron·ops 가 있는 환경만 쓴다(deploy.sh 9단계). 없으면 release.env 에만 적힌다.
+          # .env 의 COMPOSE_PROFILES 에 pron·ops 가 있거나 그 서비스가 떠 있는 환경만 쓴다(deploy.sh 9단계). 아니면 release.env 에만 적힌다.
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
           OPS_IMAGE: ${{ needs.build_ops.outputs.image }}
-          # 새 연습(입력과 무관)을 새 코치(Gemini 직접 영상 코칭)에 연결한다(docs/specs/practice/start.md 「규칙·제약」).
+          # 지금 api 는 이 값을 읽지 않는다(새 연습의 경험 판은 계약 헤더가 정한다). 이 스위치를 읽던 옛 api 이미지로 되돌려도
+          # 새 연습이 옛 코치로 만들어지지 않게 계속 넘긴다(docs/deploy/DEPLOY-HOME.md §4). 지울 때는 compose.yml·deploy.sh 와 함께.
           THREE_LAYERS_ENABLED: 'true'
           # 환경마다 다른 값(만료 2027-06-30): dev 는 시험하느라 게스트 하루 분석 한도를 끈다(#363 의 기존 예외).
           GUEST_DAILY_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}

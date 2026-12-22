@@ -94,6 +94,7 @@ class ChallengeReactionIT {
     @Autowired EntryModerationRepository moderationRepository;
     @Autowired EntryFaceBackfill faceBackfill;
     @Autowired EntryModerationModel moderationModel;
+    @Autowired com.acttub.actingapi.platform.observability.LlmTelemetry llmTelemetry;
     @Autowired com.acttub.actingapi.platform.observability.FailureReporter failureReporter;
     UUID me;
     String bearer;
@@ -320,7 +321,13 @@ class ChallengeReactionIT {
         response(delete("/v2/me/blocks/{id}", other), 200);
         assertThat(ids(response(get("/v2/challenges/{id}/entries", challenge), 200), "entries")).hasSize(2);
         assertThat(detail(put("/v2/me/blocks/{id}", me), 422)).isEqualTo("self_block");
+        assertThat(detail(delete("/v2/me/blocks/{id}", me), 422)).isEqualTo("self_block");
         assertThat(detail(put("/v2/me/blocks/{id}", UUID.randomUUID()), 404)).isEqualTo("user_not_found");
+        UUID withdrawn = member("탈퇴한 사람");
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", withdrawn);
+        assertThat(detail(put("/v2/me/blocks/{id}", withdrawn), 404)).isEqualTo("user_not_found");
+        response(delete("/v2/me/blocks/{id}", withdrawn), 200);
+        assertThat(count("user_blocks")).isZero();
     }
 
     // ── challenge.report ───────────────────────────────────────────────────
@@ -618,7 +625,7 @@ class ChallengeReactionIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM challenge_entries WHERE face_attempts>0 AND id<>?", Integer.class,
                 exhausted)).isZero();
 
-        var on = new EntryFaceBackfill(moderationRepository, moderationModel, failureReporter, true);
+        var on = new EntryFaceBackfill(moderationRepository, moderationModel, failureReporter, llmTelemetry, true);
         Media.MODERATION.add("{\"face\":true}");
         assertThat(on.runOnce()).isEqualTo(1);
         assertThat(jdbc.queryForMap("SELECT face_visible,face_attempts FROM challenge_entries WHERE id=?", checked))

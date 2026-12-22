@@ -7,7 +7,9 @@ import java.util.UUID;
 import com.acttub.actingapi.coaching.practice.app.RewardedCoachingService;
 import com.acttub.actingapi.integration.admob.AdMobRewardVerifier;
 import com.acttub.actingapi.integration.admob.AdMobRewardVerifier.AdMobKeysUnavailable;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.web.ApiException;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -33,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Hidden
 @RestController
 @RequestMapping("/v2/coaching-rewards")
+@Access(AccessLevel.PROTECTED)
 class CoachingRewardController {
     private static final Logger LOG = LoggerFactory.getLogger(CoachingRewardController.class);
 
@@ -66,6 +69,7 @@ class CoachingRewardController {
      * 지급하지 않는 경우(스위치 꺼짐·중복·상한·비대상)도 200 이다 — 콘솔의 「URL 확인」 시험 요청도 여기서 200 을 받는다.
      */
     @GetMapping("/ssv")
+    @Access(AccessLevel.OUTSIDE_GATE)
     Map<String, String> verify(HttpServletRequest request) {
         String query = request.getQueryString();
         boolean valid;

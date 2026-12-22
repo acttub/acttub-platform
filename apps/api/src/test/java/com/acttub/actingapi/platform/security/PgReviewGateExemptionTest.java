@@ -12,12 +12,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
  */
 class PgReviewGateExemptionTest {
     @Test
-    void consentGateLeavesReviewPathsAloneButNotLookalikes() {
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/pg-review/success")).isEqualTo(ConsentGateInterceptor.Gate.NONE);
-        assertThat(ConsentGateInterceptor.gateFor("POST", "/v2/pg-review/login")).isEqualTo(ConsentGateInterceptor.Gate.NONE);
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/pg-reviews")).isEqualTo(ConsentGateInterceptor.Gate.FULL);
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/pg-review-evil/x")).isEqualTo(ConsentGateInterceptor.Gate.FULL);
-        assertThat(ConsentGateInterceptor.gateFor("POST", "/v2/billing/anything")).isEqualTo(ConsentGateInterceptor.Gate.FULL);
+    void reviewHandlersAreOutsideTheGate() {
+        assertThat(HandlerRoutes.level("GET", "/v2/pg-review/success")).isEqualTo(AccessLevel.OUTSIDE_GATE);
+        assertThat(HandlerRoutes.level("POST", "/v2/pg-review/login")).isEqualTo(AccessLevel.OUTSIDE_GATE);
     }
 
     @Test

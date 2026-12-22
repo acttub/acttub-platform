@@ -134,14 +134,14 @@ public class JournalService {
         try {
             ExternalOperationExecution.externalCall("model");
             GeneratedText generated = generator.generate(systemPrompt, userPrompt);
-            telemetry.record(new LlmCall(LlmStep.REPORT, practiceId, userId, generated.model(), recordedInput, generated.text(),
+            telemetry.record(new LlmCall(LlmStep.JOURNAL, practiceId, userId, generated.model(), recordedInput, generated.text(),
                     generated.usage() == null ? LlmTokens.unknown()
                             : LlmTokens.of(generated.usage().prompt(), generated.usage().completion(), generated.usage().total()),
                     startedAt, Duration.between(startedAt, Instant.now()), null,
                     LlmCall.metadata("report_type", "actor_journal")).withPrompt(TEMPLATE));
             return generated;
         } catch (RuntimeException failure) {
-            telemetry.record(new LlmCall(LlmStep.REPORT, practiceId, userId, "", recordedInput, "", LlmTokens.unknown(),
+            telemetry.record(new LlmCall(LlmStep.JOURNAL, practiceId, userId, "", recordedInput, "", LlmTokens.unknown(),
                     startedAt, Duration.between(startedAt, Instant.now()), failure.getClass().getSimpleName(),
                     LlmCall.metadata("report_type", "actor_journal")).withPrompt(TEMPLATE));
             throw failure;

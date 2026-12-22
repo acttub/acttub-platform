@@ -84,7 +84,7 @@
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
-| 웹 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`) |
+| 웹·앱 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행하거나 화면을 렌더한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`), `apps/mobile/tests/test-style-guard.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
 | 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
 | 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |
@@ -93,7 +93,8 @@
 | 동의 문서의 새 버전은 번역본과 함께 낸다 | `ConsentManifestLocaleTest`(CI `api` 잡) |
 | 웹 계측 이벤트·속성을 바꾸면 `apps/web/ANALYTICS.md` §3 표도 고친다 | `apps/web/tests/analytics-posthog.test.mjs`(CI `web` 잡) |
 | 웹·ops·백업 Dockerfile이 새 경로를 `COPY`하면 `deploy/image-tag.sh`의 표에 넣는다. 이미지 이름이 그 입력의 지문이라 빠지면 바뀐 코드가 옛 이미지로 나간다 | `deploy/guard-test.sh`(CI `smoke` 잡 「Deploy guard tests」) |
-| OpenAPI(`apps/api/spec/openapi.json`)를 바꾸면 웹 타입을 `pnpm --filter web generate:v2-schema`로 다시 만들어 함께 커밋한다 | CI `web` 잡 「웹 API 타입」 |
+| OpenAPI(`apps/api/spec/openapi.json`)를 바꾸면 웹 타입은 `pnpm --filter web generate:v2-schema`로, 앱 타입은 `apps/mobile`에서 `npm run generate:v2-schema`로 다시 만들어 함께 커밋한다 | CI `web` 잡 「웹 API 타입」, `mobile` 잡 「앱 API 타입」 |
 | 새 기능 스펙은 [specs/README](docs/specs/README.md) 기능 표에 넣고, 지운 스펙은 표에서도 지운다 | `SpecStructureTest`(CI `api` 잡) |
 | 뒤로 가기를 막는 화면(`usePreventRemove`·`useWaitExit`)은 막는 동안 iOS 밀어서 나가기를 끄거나(`gestureEnabled`) 막는 조건에서 iOS를 뺀다 | `apps/mobile/tests/ios-swipe-back.test.mjs`(CI `mobile` 잡) |
 | 스크린리더에서 숨기는 요소는 `accessibilityElementsHidden`과 안드로이드 짝 `importantForAccessibility`를 같은 태그에 붙인다 | `apps/mobile/tests/screen-reader-hidden.test.mjs`(CI `mobile` 잡) |
+| 앱 코드·테스트에 타입 오류를 남기지 않는다. 응답 타입에 없는 필드를 읽거나 없는 라우트로 보내면 실패한다 | `apps/mobile`의 `npm run typecheck`(CI `mobile` 잡 「타입 검사」) |

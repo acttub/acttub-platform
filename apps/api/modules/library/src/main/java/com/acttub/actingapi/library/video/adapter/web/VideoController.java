@@ -12,7 +12,9 @@ import com.acttub.actingapi.library.video.adapter.web.VideoDtos.VideoListRespons
 import com.acttub.actingapi.library.video.adapter.web.VideoDtos.VideoResponse;
 import com.acttub.actingapi.library.video.app.VideoService;
 import com.acttub.actingapi.library.video.domain.VideoRules;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import com.acttub.actingapi.platform.web.RequestIdHeader;
@@ -46,6 +48,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/videos")
+@Access(AccessLevel.PROTECTED)
 class VideoController {
     private static final Set<String> FILTERS = Set.of("all", "recent7", "favorite");
 

@@ -11,6 +11,7 @@ import java.util.Map;
 
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /** 옵션 호출의 모델 선택·연결 실패·읽을 수 없는 본문·미완료 응답·사용량 계산 (OpenAI Responses). */
@@ -30,7 +31,7 @@ class OpenAiResponsesClientPayloadTest {
             }
             return new OpenAiHttpResponse(200, (String) result);
         };
-        return new OpenAiResponsesClient(JSON, transport, transport, timeout -> transport, duration -> { },
+        return new OpenAiResponsesClient(JSON, transport, transport, timeout -> transport, new AiGateway(duration -> { }),
                 Map.of("OPENAI_API_KEY", "k", "OPENAI_CHAT_MODEL", "ignored-model")::get);
     }
 
@@ -76,22 +77,6 @@ class OpenAiResponsesClientPayloadTest {
                 """).generate("지침", "입력"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("OpenAI 평문 응답이 비었습니다.");
-    }
-
-    @Test
-    void realSleeperWaitsAndAnInterruptStopsTheRetry() {
-        long started = System.nanoTime();
-        OpenAiResponsesClient.Sleeper.real().sleep(Duration.ofMillis(10));
-        assertThat(System.nanoTime() - started).isGreaterThanOrEqualTo(Duration.ofMillis(10).toNanos());
-
-        Thread.currentThread().interrupt();
-        try {
-            assertThatThrownBy(() -> OpenAiResponsesClient.Sleeper.real().sleep(Duration.ofSeconds(5)))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("OpenAI 재시도 대기가 중단됐습니다.");
-        } finally {
-            Thread.interrupted();
-        }
     }
 
     @Test

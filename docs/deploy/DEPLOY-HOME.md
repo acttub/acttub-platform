@@ -39,7 +39,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 
 | 설정 | 확인할 값 |
 |---|---|
-| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`, `COMPOSE_PROFILES=edge,backup,pron` |
+| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`. `COMPOSE_PROFILES`는 운영 `edge,backup,pron`(대시보드를 켜면 `ops`도), dev `edge,backup`이다. dev의 `pron`·`ops`는 [필요할 때만 띄운다](#dev에서-필요할-때만-띄우기) |
 | 방문자 IP | `CLIENT_IP_TRUSTED_PROXIES`(선택, 보통 비움). 전제는 [CONTRACT §6-13](../../apps/api/CONTRACT.md#6-13-방문자-ip)이다. 배포 뒤 한 번 확인한다: 한 회선에서 공개 포트폴리오 조회를 분당 한도([account.portfolio](../specs/account/portfolio.md#규칙제약))보다 한 번 더 부르면 마지막이 429이고, 직후 다른 회선에서는 404여야 한다 |
 | 운영 절차 | 보관 동의 철회 요청은 [RETENTION-REVOCATION.md](RETENTION-REVOCATION.md)대로 처리한다 |
 | 로그인 제공자 | 카카오·네이버는 검수 승인 뒤에만 `AUTH_ENABLED_PROVIDERS`에 켜고, 그때 두 개발자 콘솔에 연결 끊기 콜백 주소를 등록한다(카카오는 POST·기본 어드민 키, [account.login](../specs/account/login.md#규칙제약)) |
@@ -47,7 +47,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 | 모니터링 | `MONITORING_TOKEN`·`MONITORING_ENVIRONMENT`(선택). 값과 짝은 [수집 구성 「최초 준비」](../../deploy/monitoring/README.md#최초-준비)를 따른다 |
 | 파일 저장소 | Cloudflare R2. 값의 모양은 `.env.example`, 토큰 권한은 §5를 따른다 |
 | 터널 | 환경별 `TUNNEL_TOKEN`; Cloudflare 서비스 주소는 `http://web:3000` |
-| 운영 대시보드 | `COMPOSE_PROFILES`에 `ops`를 더하고 `.env.example`의 ops 절 키를 채운다. 켠 채 필수 값이 비면 ops의 healthcheck가 빠진 이름을 찍고 배포가 빨강이다. 터널에는 §1 표의 대시보드 주소를 `http://ops:4321`로 잇는다 |
+| 운영 대시보드 | `.env.example`의 ops 절 키를 채우고, 운영은 `COMPOSE_PROFILES`에 `ops`를 더한다(dev는 더하지 않는다). 켠 채 필수 값이 비면 ops의 healthcheck가 빠진 이름을 찍고 배포가 빨강이다. 터널에는 §1 표의 대시보드 주소를 `http://ops:4321`로 잇는다 |
 | 백업 | §5의 버킷·주기·실제 업로드 확인 |
 | 워커·인증 | 운영의 워커·정리 작업은 켜 둔다(복원 중에는 [§7](#7-db와-호스트-복구) 2단계의 스위치를 끈다). 운영에서 `DEVELOPMENT_AUTH_PROVIDER` 비활성 |
 
@@ -129,6 +129,26 @@ curl -fsS https://acttub.com/health
 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 넘기지 않은 스위치는 `.env`·`compose.yml`·앱의
 기본값을 따른다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다.
 
+### dev에서 필요할 때만 띄우기
+
+dev와 운영 두 스택이 서버 하나의 메모리를 나눠 쓴다. 그래서 dev의 채점 서비스(`pron`)와 운영 대시보드(`ops`)는 dev
+`COMPOSE_PROFILES`에 넣지 않고, 볼 일이 있을 때 dev 디렉터리에서 띄웠다가 다 쓰면 내린다. `.env`는 고치지 않는다.
+
+```bash
+cd /svc/acttub/dev
+docker compose --env-file .env --env-file release.env up -d --no-deps --wait --wait-timeout 180 pron   # 띄우기(ops도 같다)
+docker compose --env-file .env --env-file release.env ps pron ops                                      # 떠 있는지
+docker compose --env-file .env --env-file release.env rm -sf pron                                      # 내리기
+```
+
+- 서비스 이름을 부르면 Compose가 그 프로필을 켠다. 이미지는 `release.env`에 적힌 지금 배포의 것이고, 서버에 없으면 받는다.
+  채점 서비스 이미지는 수 GB지만 운영과 입력이 같으면 이미 있다. `--no-deps`는 ops가 기대는 proxy를 건드리지 않게 둔다.
+- 떠 있는 동안 배포가 돌면 켠 프로필과 같이 새 이미지로 바꾼다. 내린 것은 배포가 다시 띄우지 않는다. 내리지 않으면
+  다음 배포 뒤에도 떠 있으므로 다 쓰면 내린다.
+- pron이 내려 있으면 dev의 리딩 발음 보고서는 채점 서비스에 닿지 못해 `PRON_REPORT_MAX_ATTEMPTS`번 시도한 뒤 실패로 끝나고,
+  시도마다 Sentry(dev)에 오류가 남는다. 리딩 녹음 코칭은 소리를 재지 않고 대본으로만 묻는다. 둘을 볼 때는 먼저 띄운다.
+- ops가 내려 있으면 §1 표의 dev 대시보드 주소는 터널 오류를 낸다.
+
 ### 로그
 
 proxy(nginx)와 api는 한 줄에 JSON 하나를 stdout으로 내고, 밖으로 보내는 일은 Alloy가 맡는다. 프로그램이 직접 밖으로 보내지 않는다.
@@ -151,8 +171,10 @@ proxy가 없던 커밋(SOMA-700 이전)으로 되돌리면 옛 `deploy.sh`가 pr
 직전 이미지 재배포도 Git revert도 이미 적용된 DB 마이그레이션이나 사용자 쓰기를 되돌리지 않는다.
 실패한 마이그레이션은 부분 적용도 이력도 남기지 않으므로(`FlywayForwardMigrationTest`) 원인을 고쳐 다시 배포한다.
 §3의 기능 스위치로 켠 경로는 같은 이미지에 그 값을 false로 넘겨 `deploy.sh`를 다시 실행하면 끈다. 다음
-워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)를 끄면 새 연습이 옛 경로로 만들어지고,
-이미 만든 신형 연습·노트는 계속 읽고 다시 분석하지 않는다([practice.start](../specs/practice/start.md#규칙제약)).
+워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)는 스위치로 끄지 않는다. API가 계약 헤더만 보고
+정한다([practice.start](../specs/practice/start.md#규칙제약)). 배포가 `ACTTUB_THREE_LAYERS_ENABLED=true`를 계속 넘기고 compose의
+기본값도 true인 까닭은 이 스위치를 읽던 옛 API 이미지(SOMA-1371 앞)다. 위처럼 스위치 없이 `deploy.sh`로 그 이미지에 되돌려도 새
+연습이 옛 경로로 만들어지지 않는다. 되돌릴 운영 이미지가 모두 그 뒤이면 워크플로·`deploy.sh`·compose에서 함께 지운다.
 
 이미지를 되돌릴 때는 신형 기록·노트를 읽는 코드(신형 reader)가 있는 이미지로만 되돌린다. 내부 handoff v2는 구버전 API가 만들 수
 없으므로 열린 v2 대화와 끝나지 않은 노트 작업을 먼저 확인한다([practice.note 「적용 범위와 호환」](../specs/practice/note.md#적용-범위와-호환)).

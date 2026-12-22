@@ -116,6 +116,8 @@ export type ScriptLineRecord = {
   text: string;
   /** 대사 줄만 1부터. 지문·장면은 null. */
   dialogue_no: number | null;
+  lang: string | null;
+  speech: string | null;
 };
 
 /** 목록 카드(R00). 수치는 모두 서버 집계다. */

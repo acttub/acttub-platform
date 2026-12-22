@@ -73,17 +73,37 @@ case "${1:-}" in
   up)
     call "$*"
     svc="${!#}"
+    # --wait 가 0 으로 끝난 뒤 남는 health. TEST_STARTING 의 서비스는 starting 그대로다 — Compose 5.1.3 은 --wait-timeout 이
+    # 끝날 때 아직 starting 인 서비스를 두고도 가끔 0 으로 끝난다(SOMA-1397).
+    left() { if [ "$1" = "${TEST_STARTING:-}" ]; then echo starting; else echo healthy; fi; }
+    # db·cloudflared·프로필 서비스는 컨테이너 하나를 <서비스>0 으로 둔다 — .seq 를 쓰지 않아 api·web 의 번호가 그대로다.
+    settle() {
+      local a skip=false
+      shift
+      for a in "$@"; do
+        if $skip; then skip=false
+        elif [ "$a" = --wait-timeout ]; then skip=true
+        elif [[ "$a" != -* ]]; then printf '%s\n-\n%s\nproj-%s-0\nimage-v1\n' "$a" "$(left "$a")" "$a" > "$S/${a}0"
+        fi
+      done
+    }
     case "$svc" in
       api|web)
         [ "${TEST_UP_FAILURE:-false}" != true ] || exit 1
         # Compose 2.38 처럼 env_file 이 있는 서비스는 라벨이 config --hash 와 다르게 남는다 — deploy.sh 가 라벨에 기대면 걸린다.
         create "$svc" "label-${TEST_HASH:-h1}" "${TEST_NEW_HEALTH:-healthy}" ;;
-      proxy) rm -f "$S"/proxy*; create proxy "${TEST_PROXY_HASH:-p1}" healthy ;;
-      cloudflared) [ "${TEST_TUNNEL_FAILURE:-false}" != true ] ;;
+      proxy) rm -f "$S"/proxy*; create proxy "${TEST_PROXY_HASH:-p1}" "$(left proxy)" ;;
+      cloudflared) [ "${TEST_TUNNEL_FAILURE:-false}" != true ] && settle "$@" ;;
       # 넘긴 뒤의 backup 단계만 --remove-orphans 를 쓴다(3단계의 db 와 가른다).
-      *) [[ " $* " != *" --remove-orphans "* ]] || [ "${TEST_PROFILE_FAILURE:-false}" != true ] ;;
+      *) { [[ " $* " != *" --remove-orphans "* ]] || [ "${TEST_PROFILE_FAILURE:-false}" != true ]; } && settle "$@" ;;
     esac ;;
   ps)
+    if [ "${2:-}" = --services ]; then
+      [ "$*" = 'ps --services --status running --status restarting' ] || exit 2
+      [ "${TEST_RUNNING_FAILURE:-false}" != true ] || exit 1
+      if [ -f "$S/.running-asked" ]; then printf '%s\n' ${TEST_RUNNING_LATER-${TEST_RUNNING:-}}; else : > "$S/.running-asked"; printf '%s\n' ${TEST_RUNNING:-}; fi
+      exit
+    fi
     [ "${TEST_PS_FAILURE:-false}" != true ] || exit 1
     [ "${2:-}" = -a ] && shift
     if [ "${2:-}" = -q ]; then ids_of "$3"; fi ;;
@@ -130,7 +150,7 @@ printf '# test\n' > "$WORK/proxy/nginx.conf"
 printf 'COMPOSE_PROFILES=edge\n' > "$WORK/.env"
 ARGS=()
 run_deploy() {
-  rm -f "$WORK/state/.pull"
+  rm -f "$WORK/state/.pull" "$WORK/state/.running-asked"
   (cd "$WORK" && env PATH="$WORK/bin:$PATH" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" \
     API_IMAGE=example/api:0123456 WEB_IMAGE=example/web:0123456 \
     BACKUP_IMAGE= PRON_IMAGE= OPS_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_THREE_LAYERS_ENABLED= DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED= DEPLOY_PRACTICE_REMINDER_ENABLED= DEPLOY_INVITE_ENABLED= DEPLOY_FREE_LIMITS_ENABLED= DEPLOY_REWARDED_AD_ENABLED= DEPLOY_CPU_SHARES= "$@" \
@@ -334,9 +354,40 @@ success TEST_HASH=h4 OPS_IMAGE="$OPS_TAG"
 grep -qx 'pull --policy missing api web' "$WORK/calls"
 grep -qx "OPS_IMAGE=$OPS_TAG" "$WORK/release.env"
 ! grep -q ' ops$' "$WORK/calls" || exit 1
+: > "$WORK/calls"
+success TEST_HASH=h4 TEST_RUNNING='api db ops pron proxy web' PRON_IMAGE="$PRON_TAG" OPS_IMAGE="$OPS_TAG"
+grep -qx 'pull --policy missing api web pron ops' "$WORK/calls"
+grep -qx 'up -d --no-deps --remove-orphans --wait --wait-timeout 180 db pron ops' "$WORK/calls"
+grep -qx '  pron — 프로필은 꺼져 있지만 떠 있어 이번 판으로 맞춘다' "$WORK/log"
+: > "$WORK/calls"
+success TEST_HASH=h4 TEST_RUNNING='api db ops pron proxy web' TEST_RUNNING_LATER='api db ops proxy web' \
+  PRON_IMAGE="$PRON_TAG" OPS_IMAGE="$OPS_TAG"
+grep -qx 'up -d --no-deps --remove-orphans --wait --wait-timeout 180 db ops' "$WORK/calls"
+grep -qx '  pron — 배포 중에 내려져 다시 띄우지 않는다' "$WORK/log"
+: > "$WORK/calls"
+success TEST_HASH=h4 TEST_BACKUP_ACTIVE=true TEST_RUNNING='api backup db pron proxy web' \
+  BACKUP_IMAGE=example/backup:0123456 PRON_IMAGE="$PRON_TAG"
+grep -qx 'pull --policy missing api web backup pron' "$WORK/calls"
+grep -qx 'up -d --no-deps --remove-orphans --wait --wait-timeout 180 db backup pron' "$WORK/calls"
+! grep -q 'backup — 프로필은 꺼져' "$WORK/log" || exit 1
+cp "$WORK/release.env" "$WORK/before-on-demand.env"
+failure TEST_HASH=h4 TEST_RUNNING='api db pron proxy web'
+grep -q 'pron 프로필에는 4번째 인자 또는 PRON_IMAGE 가 필요하다' "$WORK/log"
+cmp "$WORK/before-on-demand.env" "$WORK/release.env"
+failure TEST_HASH=h4 TEST_RUNNING_FAILURE=true
+grep -q '도는 서비스를 읽지 못했다' "$WORK/log"
+cmp "$WORK/before-on-demand.env" "$WORK/release.env"
 # 9단계가 실패하면 맞추지 못한 서비스 이름으로 멈춘다(새 판은 그대로다).
 failure TEST_HASH=h4 TEST_OPS_ACTIVE=true OPS_IMAGE="$OPS_TAG" TEST_PROFILE_FAILURE=true
 grep -q '✗ 프로필 서비스(ops)가 180초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다' "$WORK/log"
+# compose up --wait 가 0 으로 끝나도 서비스가 healthy 가 아니면 같은 실패다 — Compose 5.1.3 은 --wait-timeout 이 끝날 때 아직
+# starting 인 서비스를 두고 가끔 0 으로 끝난다(SOMA-1397).
+failure TEST_HASH=h4 TEST_OPS_ACTIVE=true OPS_IMAGE="$OPS_TAG" TEST_STARTING=ops
+grep -q '✗ 프로필 서비스(ops)가 180초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다' "$WORK/log"
+failure TEST_HASH=h4 TEST_STARTING=db
+grep -q '✗ db 가 180초 안에 healthy 가 되지 않았다' "$WORK/log"
+failure TEST_HASH=h4 TEST_STARTING=cloudflared
+grep -q '✗ cloudflared 가 180초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다' "$WORK/log"
 # active.conf 가 없는 컨테이너를 가리켜도(손으로 고침·중단) 응답 중인 healthy 컨테이너를 지우지 않고 옆에 띄운다.
 printf 'map $host $api_upstream { default proj-api-999:8080; }\nmap $host $web_upstream { default proj-web-999:3000; }\n' > "$WORK/proxy/active.conf"
 : > "$WORK/calls"
@@ -416,4 +467,7 @@ grep -q '새 컨테이너를 남긴다' "$WORK/log"
 [ "$(containers api | wc -w | tr -d ' ')" = 2 ]
 [ "$(containers web | wc -w | tr -d ' ')" = 2 ]
 [ -f "$WORK/release.env.prev" ]
+# proxy 를 다시 만드는 배포도 compose 의 종료 코드만 믿지 않는다(SOMA-1397). 새 컨테이너 번호가 밀리지 않게 맨 끝에 둔다.
+failure TEST_HASH=h4 TEST_PROXY_HASH=p2 TEST_STARTING=proxy
+grep -q '✗ proxy 가 180초 안에 healthy 가 되지 않았다' "$WORK/log"
 echo '✔ deploy.sh: 입력 거부·이미지 받기 재시도·이미지의 커밋·backup·pron·ops 프로필·첫 배포·멱등·바뀐 서비스만 옆에 띄워 넘기기·넘기기 전후 실패의 되돌리기·스위치 대조·옛 이미지 정리 검증 통과'

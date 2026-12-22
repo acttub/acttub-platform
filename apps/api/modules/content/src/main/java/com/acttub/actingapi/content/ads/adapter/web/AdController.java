@@ -9,7 +9,9 @@ import com.acttub.actingapi.content.ads.adapter.web.AdDtos.AdSlotPick;
 import com.acttub.actingapi.content.ads.app.AdImages;
 import com.acttub.actingapi.content.ads.app.AdService;
 import com.acttub.actingapi.content.ads.domain.AdSlot;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 앱 광고 칸(app.ads, SOMA-876). 다른 v2 경로와 같은 문(동의·프로필)을 거친다 — 게스트는 지원 기능이 아니라 403 이고 앱은 칸을 비운다. */
 @RestController
 @RequestMapping("/v2/ads")
+@Access(AccessLevel.PROTECTED)
 class AdController {
     private final AdService ads;
     private final AccessGate auth;
