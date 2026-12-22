@@ -11043,8 +11043,8 @@
           },
           "title" : {
             "type" : "string",
+            "description" : "선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)",
             "maxLength" : 100,
-            "minLength" : 1,
             "title" : "Title"
           },
           "body" : {
@@ -11068,7 +11068,7 @@
             "title" : "Image Ids"
           }
         },
-        "required" : [ "body", "category_slug", "title" ],
+        "required" : [ "body", "category_slug" ],
         "title" : "PostWriteRequest"
       },
       "AuthorPayload" : {
@@ -11168,6 +11168,7 @@
           },
           "title" : {
             "type" : "string",
+            "description" : "제목 없는 글은 빈 문자열이다",
             "title" : "Title"
           },
           "body" : {
@@ -13126,8 +13127,8 @@
         "properties" : {
           "title" : {
             "type" : "string",
+            "description" : "선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)",
             "maxLength" : 100,
-            "minLength" : 1,
             "title" : "Title"
           },
           "body" : {
@@ -13146,7 +13147,7 @@
             "title" : "Image Ids"
           }
         },
-        "required" : [ "body", "title" ],
+        "required" : [ "body" ],
         "title" : "PostUpdateRequest"
       },
       "VideoList" : {
