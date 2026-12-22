@@ -2111,6 +2111,12 @@ const ko = {
   },
   // 배우 게시판(SOMA-873) — 커뮤니티 탭의 「게시판」, 글 상세, 글쓰기, 신고.
   community: {
+    anonymousName: '익명',
+    writerAlias: '글쓴이',
+    anonymousLabel: '익명으로 올리기',
+    anonymousPreviewName: '다른 사람에게는 「{{name}}」으로 보여요. 이름과 사진은 보이지 않아요.',
+    anonymousPreviewNumbered: '다른 사람에게는 「익명」 뒤에 번호가 붙어 보여요. 이 글에서는 같은 번호로 보여요.',
+    anonymousPreviewReal: '프로필 이름으로 보여요.',
     tabChallenge: '챌린지',
     tabBoard: '게시판',
     tabAuditions: '오디션',

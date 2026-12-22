@@ -12,6 +12,8 @@ import {
   bodyCounter,
   bodyPreview,
   canSubmitPost,
+  commentAnonymousPreview,
+  postAnonymousPreview,
   categoryChips,
   displayName,
   draftsFromPost,
@@ -198,4 +200,24 @@ test('아는 분류는 앱 언어 이름, 모르는 분류는 서버 이름', as
   assert.deepEqual(categoryChips([{ slug: 'free', name: 'x' }]).map((c) => c.name), ['전체', '자유']);
   // 분류 목록을 못 받았을 때도 칩이 「전체」 하나만 남지 않는다.
   assert.deepEqual(fallbackCategories().map((c) => c.slug), ['free', 'question', 'promo']);
+});
+
+test('글 익명 미리 표시: 켜면 「익명」, 끄면 프로필 이름', () => {
+  assert.deepEqual(postAnonymousPreview(true), { kind: 'name', name: '익명' });
+  assert.deepEqual(postAnonymousPreview(false), { kind: 'real' });
+});
+
+test('댓글 익명 미리 표시는 서버가 붙이는 이름과 같은 규칙이다', () => {
+  const others = { anonymous: false, is_mine: false };
+  const myAnonPost = { anonymous: true, is_mine: true };
+  assert.deepEqual(commentAnonymousPreview(false, others, []), { kind: 'real' });
+  // 내 익명 글에 익명으로 달면 「글쓴이」
+  assert.deepEqual(commentAnonymousPreview(true, myAnonPost, []), { kind: 'name', name: '글쓴이' });
+  // 이 글에 이미 익명으로 단 적이 있으면 그때 이름 그대로
+  const mineEarlier = { id: 'c', post_id: 'p', body: 'b', created_at: 't', anonymous: true, is_mine: true, author_name: '익명2' };
+  assert.deepEqual(commentAnonymousPreview(true, others, [mineEarlier]), { kind: 'name', name: '익명2' });
+  // 남의 익명 댓글이나 내 실명 댓글은 번호를 정하지 않는다
+  const otherAnon = { ...mineEarlier, is_mine: false };
+  const mineNamed = { ...mineEarlier, anonymous: false };
+  assert.deepEqual(commentAnonymousPreview(true, others, [otherAnon, mineNamed]), { kind: 'numbered' });
 });

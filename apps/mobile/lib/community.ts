@@ -24,6 +24,8 @@ type Authored = {
   author?: CommunityAuthor | null;
   is_mine?: boolean | null;
   mine?: boolean | null;
+  /** 익명으로 올린 글·댓글. 이때 `author` 에는 `alias` 만 있고 id·이름은 없다. */
+  anonymous?: boolean | null;
 };
 
 /** 글에 붙은 사진. 목록 글은 최소 첫 장, 상세 글은 전부(순서대로). */
@@ -61,7 +63,7 @@ export type CommentListResponse = { comments: CommunityComment[]; next_cursor?: 
 export type LikeResponse = { like_count: number; liked_by_me: boolean };
 
 /** 글 만들기. `image_ids` 는 올려 둔 사진 id 0~5개, 보이는 순서대로. */
-export type PostWriteBody = { category_slug: string; title: string; body: string; image_ids: string[] };
+export type PostWriteBody = { category_slug: string; title: string; body: string; image_ids: string[]; anonymous?: boolean };
 /** 글 고치기 — 제목·내용·사진(남길 것 + 새로 올린 것, 순서대로)을 통째로 보낸다. 분류는 그대로다. */
 export type PostUpdateBody = { title: string; body: string; image_ids: string[] };
 
@@ -120,6 +122,31 @@ export function isPostAuthor(post: CommunityPost, comment: CommunityComment): bo
   const commentAuthor = authorId(comment);
   if (postAuthor && commentAuthor) return postAuthor === commentAuthor;
   return isMine(post) && isMine(comment);
+}
+
+/**
+ * 올리기 직전에 보여 줄 「다른 사람에게 이렇게 보여요」 이름. 서버가 붙이는 이름과 같은 규칙이다.
+ * - 글: 익명이면 「익명」, 아니면 null(프로필 이름).
+ * - 댓글: 내가 익명 글에 익명으로 달면 「글쓴이」, 이 글에 이미 익명으로 단 적이 있으면 그때 이름(「익명N」) 그대로,
+ *   처음이면 번호는 올린 뒤에 정해지므로 null 이 아니라 「익명」 뒤에 번호가 붙는다는 뜻의 `{ numbered: true }`.
+ */
+export type AnonymousPreview = { kind: 'name'; name: string } | { kind: 'numbered' } | { kind: 'real' };
+
+export function postAnonymousPreview(anonymous: boolean): AnonymousPreview {
+  return anonymous ? { kind: 'name', name: translate('community.anonymousName') } : { kind: 'real' };
+}
+
+export function commentAnonymousPreview(
+  anonymous: boolean,
+  post: Pick<CommunityPost, 'anonymous' | 'is_mine' | 'mine'>,
+  comments: readonly CommunityComment[],
+): AnonymousPreview {
+  if (!anonymous) return { kind: 'real' };
+  if (post.anonymous && isMine(post)) return { kind: 'name', name: translate('community.writerAlias') };
+  const earlier = comments.find((c) => c.anonymous && isMine(c));
+  const alias = earlier?.author_name?.trim() || earlier?.author?.alias?.trim();
+  if (alias) return { kind: 'name', name: alias };
+  return { kind: 'numbered' };
 }
 
 /** 목록 한 줄 미리보기 — 줄바꿈을 공백으로 눕힌다. 자르기는 화면의 한 줄 말줄임이 한다. */

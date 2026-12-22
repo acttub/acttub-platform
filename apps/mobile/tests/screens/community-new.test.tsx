@@ -312,3 +312,26 @@ test('쓰던 글이 있으면 안드로이드 뒤로 키도 버릴지 묻고, �
   expect(await screen.findByText('쓰던 글을 지울까요?')).toBeOnTheScreen();
   expect(mockRouter.back).not.toHaveBeenCalled();
 });
+
+test('익명으로 올리기를 켜면 미리 표시가 바뀌고 anonymous 를 보낸다', async () => {
+  createPost.mockResolvedValue({ id: 'p9' });
+  await render(<CommunityNewScreen />);
+  await fill();
+
+  const toggle = await screen.findByRole('checkbox', { name: '익명으로 올리기' });
+  expect(screen.getByText('프로필 이름으로 보여요.')).toBeOnTheScreen();
+  await fireEvent.press(toggle);
+  expect(screen.getByText('다른 사람에게는 「익명」으로 보여요. 이름과 사진은 보이지 않아요.')).toBeOnTheScreen();
+  await fireEvent.press(submit());
+
+  await waitFor(() => expect(createPost).toHaveBeenCalledWith(expect.objectContaining({ anonymous: true })));
+});
+
+test('익명을 고르지 않으면 anonymous 를 보내지 않는다', async () => {
+  createPost.mockResolvedValue({ id: 'p9' });
+  await render(<CommunityNewScreen />);
+  await fill();
+  await fireEvent.press(submit());
+  await waitFor(() => expect(createPost).toHaveBeenCalled());
+  expect(createPost.mock.calls[0][0]).not.toHaveProperty('anonymous');
+});

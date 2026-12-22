@@ -4,6 +4,7 @@ import { BackHandler, Linking, ScrollView, StyleSheet, Text, View, type ScrollVi
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
+import { AnonymousToggle } from '@/components/community/anonymous-toggle';
 import { CommunityImageRow } from '@/components/community/community-image-row';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { PrimaryButton } from '@/components/ui/buttons';
@@ -28,6 +29,7 @@ import {
   draftsFromPost,
   imageIdsOf,
   imagesState,
+  postAnonymousPreview,
   postWriteFailure,
   remainingSlots,
   type CommunityCategory,
@@ -66,6 +68,7 @@ export default function CommunityNewScreen() {
   const [loadingPost, setLoadingPost] = useState(editing);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<PostWriteFailure | null>(null);
+  const [anonymous, setAnonymous] = useState(false);
 
   const loadCategories = useCallback(async () => {
     setCategoriesFailed(false);
@@ -147,7 +150,7 @@ export default function CommunityNewScreen() {
         router.back();
       } else {
         const imageIds = imageIdsOf(images.drafts);
-        const created = await api.createCommunityPost({ category_slug: category, title: title.trim(), body: body.trim(), image_ids: imageIds });
+        const created = await api.createCommunityPost({ category_slug: category, title: title.trim(), body: body.trim(), image_ids: imageIds, ...(anonymous ? { anonymous: true } : {}) });
         logEvent('community_post_create', { category, images: imageIds.length, from: origin.from, kind: origin.kind });
         router.replace({ pathname: '/community-post', params: { id: created.id } });
       }
@@ -258,6 +261,10 @@ export default function CommunityNewScreen() {
           {photos === 'failed' ? <InlineErrorLine message={t('communityNew.imageFailedLine')} /> : null}
         </ScrollView>
         <CtaBar safeBottom={false}>
+          {/* 익명 여부는 올릴 때만 고른다. 서버 수정은 익명 여부를 바꾸지 않는다. */}
+          {editing ? null : (
+            <AnonymousToggle checked={anonymous} onChange={setAnonymous} preview={postAnonymousPreview(anonymous)} phLabel="community_new_anonymous" />
+          )}
           {failure && failure !== 'contact' ? <InlineErrorLine message={submitFailMessage(failure)} /> : null}
           {origin.kind === 'partner' ? <Text style={styles.hint}>{t('communityNew.partnerHint')}</Text> : null}
           <Text style={styles.hint}>{t('communityNew.contactHint')}</Text>

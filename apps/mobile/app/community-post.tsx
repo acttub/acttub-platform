@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEve
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
+import { AnonymousToggle } from '@/components/community/anonymous-toggle';
 import { CommunityReportPage } from '@/components/community/community-report-page';
 import { PostImages } from '@/components/community/post-images';
 import { KeyboardLift } from '@/components/keyboard-lift';
@@ -31,6 +32,7 @@ import {
   boardFailure,
   boardFailureMessage,
   categoryLabel,
+  commentAnonymousPreview,
   displayName,
   isHiddenPost,
   isMine,
@@ -67,6 +69,7 @@ export default function CommunityPostScreen() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [anonymous, setAnonymous] = useState(false);
   const [reportTarget, setReportTarget] = useState<Target | null>(null);
   const [reporting, setReporting] = useState(false);
   /** 글 열기 기록은 처음 받았을 때 한 번만 — 돌아와 다시 받을 때는 남기지 않는다. */
@@ -162,7 +165,7 @@ export default function CommunityPostScreen() {
     setSending(true);
     setSendError(null);
     try {
-      const created = await api.createCommunityComment(post.id, { body });
+      const created = await api.createCommunityComment(post.id, anonymous ? { body, anonymous: true } : { body });
       setComments((prev) => [...prev, created]);
       setPost((p) => (p ? { ...p, comment_count: p.comment_count + 1 } : p));
       setDraft('');
@@ -413,6 +416,12 @@ export default function CommunityPostScreen() {
 
         <View style={styles.bar}>
           {sendError || readable.hint ? <InlineErrorLine message={sendError ?? readable.hint ?? ''} /> : null}
+          <AnonymousToggle
+            checked={anonymous}
+            onChange={setAnonymous}
+            preview={commentAnonymousPreview(anonymous, post, comments)}
+            phLabel="community_comment_anonymous"
+          />
           {/* 댓글 입력은 챌린지 댓글과 같은 Chat/Composer 다(SOMA-1052) — 보낼 수 없으면 보내기를 그리지 않는다. */}
           <ChatComposer
             value={draft}

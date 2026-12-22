@@ -1694,7 +1694,7 @@ export const api = {
     });
   },
 
-  createCommunityComment(postId: string, body: { body: string }): Promise<CommunityComment> {
+  createCommunityComment(postId: string, body: { body: string; anonymous?: boolean }): Promise<CommunityComment> {
     return request<CommunityComment>(`/v2/community/posts/${encodeURIComponent(postId)}/comments`, jsonInit(body), {
       timeoutMs: 20_000,
     });
