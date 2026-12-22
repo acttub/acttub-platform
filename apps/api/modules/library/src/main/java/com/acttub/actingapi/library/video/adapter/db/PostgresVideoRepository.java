@@ -298,17 +298,29 @@ class PostgresVideoRepository implements VideoRepository {
 
     @Override
     public VideoView find(UUID userId, UUID videoId) {
-        List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
+        return findRow(videoId, userId);
+    }
+
+    @Override
+    public VideoView findAny(UUID videoId) {
+        return findRow(videoId, null);
+    }
+
+    /** @param userId {@code null} 이면 주인을 가리지 않는다 */
+    private VideoView findRow(UUID videoId, UUID userId) {
+        var query = entityManager.createNativeQuery("""
                 SELECT v.id,v.object_key,v.content_type,v.byte_size,v.duration_ms,v.favorite,v.purged_at,v.created_at,
                        v.poster_key,
                        (SELECT count(*) FROM practices p WHERE p.video_id=v.id) AS practice_count,
                        (SELECT count(*) FROM challenge_entries ce WHERE ce.video_id=v.id) AS entry_count
                 FROM videos v
                 WHERE v.id=:videoId
-                  AND v.user_id=:userId
-                """, Tuple.class)
-                .setParameter("videoId", videoId)
-                .setParameter("userId", userId));
+                """ + (userId == null ? "" : "  AND v.user_id=:userId\n"), Tuple.class)
+                .setParameter("videoId", videoId);
+        if (userId != null) {
+            query.setParameter("userId", userId);
+        }
+        List<Tuple> rows = NativeTuples.list(query);
         return rows.isEmpty() ? null : view(rows.getFirst());
     }
 

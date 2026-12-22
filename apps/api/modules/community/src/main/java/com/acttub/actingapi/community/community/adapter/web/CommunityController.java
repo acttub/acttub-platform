@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.community.community.app.CommunityImageService;
 import com.acttub.actingapi.community.community.app.CommunityService;
+import com.acttub.actingapi.community.community.app.FeedbackRequestService;
 import com.acttub.actingapi.community.community.app.Page;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
@@ -62,8 +63,11 @@ class CommunityController {
     private final CommunityService community;
     private final CommunityImageService images;
     private final AccessGate auth;
+    private final FeedbackRequestService feedback;
 
-    CommunityController(CommunityService community, CommunityImageService images, AccessGate auth) {
+    CommunityController(CommunityService community, CommunityImageService images, AccessGate auth,
+            FeedbackRequestService feedback) {
+        this.feedback = feedback;
         this.community = community;
         this.images = images;
         this.auth = auth;
@@ -481,7 +485,8 @@ class CommunityController {
                         .map(image -> new PostImagePayload(image.id(), images.viewUrl(image.objectKey())))
                         .toList(),
                 post.createdAt(),
-                post.updatedAt());
+                post.updatedAt(),
+                feedback.shareStatus(post.id()).map(FeedbackRequestPayload::new).orElse(null));
     }
 
     private static CommentPayload commentPayload(CommunityComment comment) {

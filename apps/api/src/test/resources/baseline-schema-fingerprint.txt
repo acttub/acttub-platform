@@ -335,6 +335,11 @@ COLUMN community_post_likes.created_at ord=4 type=timestamptz len=- null=NO defa
 COLUMN community_post_likes.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN community_post_likes.post_id ord=2 type=uuid len=- null=NO default=-
 COLUMN community_post_likes.user_id ord=3 type=uuid len=- null=NO default=-
+COLUMN community_post_videos.created_at ord=5 type=timestamptz len=- null=NO default=now()
+COLUMN community_post_videos.duration_ms ord=3 type=int4 len=- null=NO default=-
+COLUMN community_post_videos.id ord=1 type=uuid len=- null=NO default=-
+COLUMN community_post_videos.video_id ord=2 type=uuid len=- null=YES default=-
+COLUMN community_post_videos.withdrawn_at ord=4 type=timestamptz len=- null=YES default=-
 COLUMN community_posts.anonymous ord=12 type=bool len=- null=NO default=false
 COLUMN community_posts.author_id ord=3 type=uuid len=- null=NO default=-
 COLUMN community_posts.body ord=5 type=text len=- null=NO default=-
@@ -1327,6 +1332,13 @@ CONSTRAINT community_post_likes community_post_likes_post_id_not_null NOT NULL p
 CONSTRAINT community_post_likes community_post_likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_post_likes community_post_likes_user_id_not_null NOT NULL user_id
 CONSTRAINT community_post_likes uq_community_post_likes UNIQUE (post_id, user_id)
+CONSTRAINT community_post_videos ck_community_post_videos_duration CHECK ((duration_ms > 0))
+CONSTRAINT community_post_videos community_post_videos_created_at_not_null NOT NULL created_at
+CONSTRAINT community_post_videos community_post_videos_duration_ms_not_null NOT NULL duration_ms
+CONSTRAINT community_post_videos community_post_videos_id_not_null NOT NULL id
+CONSTRAINT community_post_videos community_post_videos_pkey PRIMARY KEY (id)
+CONSTRAINT community_post_videos community_post_videos_post_fkey FOREIGN KEY (id) REFERENCES community_posts(id) ON DELETE CASCADE
+CONSTRAINT community_post_videos community_post_videos_video_fkey FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE SET NULL
 CONSTRAINT community_posts ck_community_posts_status CHECK ((status = ANY (ARRAY['visible'::text, 'hidden'::text, 'deleted'::text])))
 CONSTRAINT community_posts community_posts_anonymous_not_null NOT NULL anonymous
 CONSTRAINT community_posts community_posts_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
@@ -2067,6 +2079,7 @@ INDEX CREATE INDEX idx_community_comments_post_created ON public.community_comme
 INDEX CREATE INDEX idx_community_post_images_unattached ON public.community_post_images USING btree (created_at) WHERE (post_id IS NULL)
 INDEX CREATE INDEX idx_community_post_images_uploader ON public.community_post_images USING btree (uploader_id)
 INDEX CREATE INDEX idx_community_post_likes_user ON public.community_post_likes USING btree (user_id)
+INDEX CREATE INDEX idx_community_post_videos_video ON public.community_post_videos USING btree (video_id) WHERE (video_id IS NOT NULL)
 INDEX CREATE INDEX idx_community_posts_author ON public.community_posts USING btree (author_id)
 INDEX CREATE INDEX idx_community_posts_category_created ON public.community_posts USING btree (category_id, created_at DESC, id DESC) WHERE (status = 'visible'::text)
 INDEX CREATE INDEX idx_community_posts_created ON public.community_posts USING btree (created_at DESC, id DESC) WHERE (status = 'visible'::text)
@@ -2185,6 +2198,7 @@ INDEX CREATE UNIQUE INDEX community_comments_pkey ON public.community_comments U
 INDEX CREATE UNIQUE INDEX community_post_images_object_key_key ON public.community_post_images USING btree (object_key)
 INDEX CREATE UNIQUE INDEX community_post_images_pkey ON public.community_post_images USING btree (id)
 INDEX CREATE UNIQUE INDEX community_post_likes_pkey ON public.community_post_likes USING btree (id)
+INDEX CREATE UNIQUE INDEX community_post_videos_pkey ON public.community_post_videos USING btree (id)
 INDEX CREATE UNIQUE INDEX community_posts_pkey ON public.community_posts USING btree (id)
 INDEX CREATE UNIQUE INDEX community_reports_pkey ON public.community_reports USING btree (id)
 INDEX CREATE UNIQUE INDEX consent_documents_pkey ON public.consent_documents USING btree (id)
@@ -2360,6 +2374,7 @@ TABLE community_categories
 TABLE community_comments
 TABLE community_post_images
 TABLE community_post_likes
+TABLE community_post_videos
 TABLE community_posts
 TABLE community_reports
 TABLE consent_documents

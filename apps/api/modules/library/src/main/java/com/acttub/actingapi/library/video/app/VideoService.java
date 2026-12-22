@@ -181,6 +181,33 @@ public class VideoService {
         return playback(require(videos.find(userId, videoId)));
     }
 
+    /**
+     * 연습 영상으로 피드백을 요청할 수 있는 영상인지 본다(community.feedback, SOMA-1307). 내 영상이고 파일이 남아 있어야 한다.
+     *
+     * @return 길이를 담은 영상(재생 주소는 싣지 않는다)
+     * @throws ApiException 404 video_not_found(없거나 남의 것), 422 video_not_ready(파일이 파기됨)
+     */
+    public VideoView requireShareable(UUID userId, UUID videoId) {
+        VideoView video = require(videos.find(userId, videoId));
+        if (video.purgedAt() != null) {
+            throw new ApiException(422, "video_not_ready");
+        }
+        return video;
+    }
+
+    /**
+     * 요청 글을 볼 수 있는 사람에게 줄 짧은 재생 주소(10분). 영상 행이 없거나 파일이 파기됐거나 스토리지가 없으면 {@code null}.
+     * 볼 권한은 부르는 쪽이 글 단위로 이미 확인했다. 주소를 저장하지 않으므로 파기·삭제 뒤에는 새 주소가 나가지 않는다.
+     */
+    public VideoView playbackForViewer(UUID videoId) {
+        VideoView video = videos.findAny(videoId);
+        if (video == null || video.purgedAt() != null) {
+            return null;
+        }
+        VideoView played = playback(video);
+        return played.playbackUrl() == null ? null : played;
+    }
+
     public VideoView setFavorite(UUID userId, UUID videoId, boolean favorite) {
         return playback(require(videos.setFavorite(userId, videoId, favorite, clock.instant())));
     }

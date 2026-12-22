@@ -70,7 +70,46 @@ final class CommunityDtos {
                     description = "붙은 사진(보여 줄 순서, 0~5장). 목록의 각 글에도 전부 온다")
             List<PostImagePayload> images,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime createdAt,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt) {
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                    description = "연습 영상 피드백 요청 글이면 영상의 공개 상태. 아니면 null. 재생 주소는 "
+                            + "`GET /v2/community/posts/{post_id}/feedback-video` 가 낸다")
+            FeedbackRequestPayload feedbackRequest) {
+    }
+
+    @Schema(name = "FeedbackRequestPayload", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record FeedbackRequestPayload(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"shared", "withdrawn"})
+            String videoStatus) {
+    }
+
+    @Schema(name = "FeedbackRequestCreate", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record FeedbackRequestCreate(
+            @NotNull @Schema(description = "내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다") UUID videoId,
+            @Schema(maxLength = 100, description = "비우면 기본 제목") String title,
+            @NotNull @Schema(minLength = 1, maxLength = 5000, description = "궁금한 점") String question) {
+    }
+
+    @Schema(name = "FeedbackRequestCreated", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record FeedbackRequestCreated(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "올라간 요청 글 id. 내용은 GET /v2/community/posts/{post_id}") UUID postId) {
+    }
+
+    @Schema(name = "FeedbackVideoPayload", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record FeedbackVideoPayload(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    allowableValues = {"available", "withdrawn", "unavailable"},
+                    description = "available 만 재생 주소가 있다. withdrawn 은 글쓴이가 철회, unavailable 은 원본이 삭제·파기됐거나 "
+                            + "스토리지가 없는 경우")
+            String status,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, description = "서명한 재생 주소(10분). 조회마다 새로 낸다")
+            String playbackUrl,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) Instant playbackExpiresAt,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) Integer durationMs) {
     }
 
     @Schema(name = "CommunityPostImage", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)

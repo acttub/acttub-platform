@@ -229,6 +229,11 @@ public class CommunityService {
     public record PostHeadline(UUID id, String title) {
     }
 
+    /** 보는 사람에게 보이는 글 하나(조회수는 올리지 않는다). 없거나 가려졌거나 글쓴이를 차단했으면 404 post_not_found. */
+    public CommunityPost visiblePost(UUID postId, UUID viewerId) {
+        return getPost(postId, viewerId);
+    }
+
     private CommunityPost getPost(UUID postId, UUID viewerId) {
         try {
             return community.getPost(postId, viewerId);
