@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   badgeText,
   challengePushTarget,
+  communityPushPath,
   groupLabel,
   markAllRead,
   markGroupRead,
@@ -116,4 +117,31 @@ test('challenge.notification: 하루 조회 요약 푸시를 누르면 그날 �
   assert.equal(viewDigestTarget(null), null);
   // 조회 요약은 알림함으로 보내지 않는다(알림함 행이 없다).
   assert.equal(challengePushTarget({ kind: 'entry_views_daily', entry_id: id }), null);
+});
+
+test('게시판 알림(SOMA-1304): 문구는 내 글·내 댓글을 말하고 익명 작성자는 「누군가」로만 말한다', () => {
+  const c = (over) => group({ challenge_id: null, entry_id: null, post_id: 'p1', community_comment_id: 'c1', ...over });
+  assert.equal(groupLabel(c({ kind: 'post_commented' })), '윤서님이 내 글에 댓글을 달았어요');
+  assert.equal(groupLabel(c({ kind: 'post_commented', actor_count: 3 })), '윤서님 외 2명이 내 글에 댓글을 달았어요');
+  assert.equal(groupLabel(c({ kind: 'comment_replied', comment_excerpt: '저도요' })), '윤서님이 내 댓글에 답글을 달았어요: 저도요');
+  assert.equal(groupLabel(c({ kind: 'comment_replied', actor_count: 0, actor_name: null })), '누군가 내 댓글에 답글을 달았어요');
+  assert.equal(groupLabel(c({ kind: 'post_commented', actor_count: 0, actor_name: null })), '누군가 내 글에 댓글을 달았어요');
+});
+
+test('게시판 알림(SOMA-1304): 글·댓글로 가고, 볼 수 없으면 안내만 한다', () => {
+  const c = (over) => group({ kind: 'comment_replied', challenge_id: null, entry_id: null, post_id: 'p1', community_comment_id: 'c1', ...over });
+  assert.deepEqual(targetOf(c({})), { kind: 'post', postId: 'p1', commentId: 'c1' });
+  assert.deepEqual(targetOf(c({ target_available: false })), { kind: 'unavailable' });
+  assert.deepEqual(targetOf(c({ post_id: null })), { kind: 'unavailable' });
+});
+
+test('게시판 푸시(SOMA-1304): 글과 댓글 id 로 글 화면 주소를 만들고 다른 푸시·잘못된 id 는 null 이다', () => {
+  const p = '123e4567-e89b-12d3-a456-426614174000';
+  const c = '223e4567-e89b-12d3-a456-426614174000';
+  assert.equal(communityPushPath({ type: 'challenge_notification', kind: 'post_commented', post_id: p, community_comment_id: c }),
+    `/community-post?id=${p}&commentId=${c}`);
+  assert.equal(communityPushPath({ kind: 'comment_replied', post_id: p }), `/community-post?id=${p}`);
+  assert.equal(communityPushPath({ kind: 'comment_replied', post_id: 'not-uuid' }), null);
+  assert.equal(communityPushPath({ kind: 'entry_commented', post_id: p }), null);
+  assert.equal(communityPushPath(null), null);
 });

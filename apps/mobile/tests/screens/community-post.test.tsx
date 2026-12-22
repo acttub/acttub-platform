@@ -5,12 +5,13 @@ import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import type { CommunityComment, CommunityPost } from '@/lib/community';
 
+let mockParams: { id: string; commentId?: string } = { id: 'p1' };
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 jest.mock('expo-router', () => {
   const { useEffect } = require('react');
   return {
     useRouter: () => mockRouter,
-    useLocalSearchParams: () => ({ id: 'p1' }),
+    useLocalSearchParams: () => mockParams,
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
@@ -394,4 +395,19 @@ test('답글이 남은 상위 댓글을 지우면 빈자리로 남고 답글은 
   expect(screen.queryByText('제 댓글')).not.toBeOnTheScreen();
   expect(screen.getByTestId('comment-placeholder')).toBeOnTheScreen();
   expect(screen.getByText('답글이에요')).toBeOnTheScreen();
+});
+
+test('알림으로 들어오면 그 댓글을 강조하고, 다음 쪽에 있으면 찾을 때까지 받아 온다', async () => {
+  mockParams = { id: 'p1', commentId: 'target' };
+  communityPost.mockResolvedValue(post());
+  communityComments
+    .mockResolvedValueOnce({ comments: [comment({ id: 'a', body: '첫 쪽 댓글' })], next_cursor: 'next' })
+    .mockResolvedValueOnce({ comments: [comment({ id: 'target', body: '알림 댓글', parent_comment_id: 'a' })], next_cursor: null });
+  try {
+    await render(<CommunityPostScreen />);
+    expect(await screen.findByText('알림 댓글')).toBeOnTheScreen();
+    expect(communityComments).toHaveBeenCalledWith('p1', 'next');
+  } finally {
+    mockParams = { id: 'p1' };
+  }
 });

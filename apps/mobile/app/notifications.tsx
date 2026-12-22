@@ -87,6 +87,10 @@ export default function NotificationsScreen() {
       router.dismissTo('/(tabs)');
       return;
     }
+    if (target.kind === 'post') {
+      router.push({ pathname: '/community-post', params: target.commentId ? { id: target.postId, commentId: target.commentId } : { id: target.postId } });
+      return;
+    }
     if (target.kind === 'challenge') {
       router.push({ pathname: '/challenge-detail', params: { id: target.challengeId } });
       return;

@@ -1,8 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type StyleProp, type TextStyle } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type ScrollViewInstance, type StyleProp, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
@@ -58,7 +58,7 @@ export default function CommunityPostScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { confirm, alert, sheet, dialog } = useAppDialog();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, commentId } = useLocalSearchParams<{ id: string; commentId?: string }>();
   // 목록에서 들고 온 글을 먼저 그린다 — 서버 답(글·댓글)을 기다리지 않는다(lib/community-post-seed).
   const [post, setPost] = useState<CommunityPost | null>(() => communityPostSeed(id));
   const [comments, setComments] = useState<CommunityComment[]>([]);
@@ -69,6 +69,11 @@ export default function CommunityPostScreen() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   /** 답글을 달 댓글. 있으면 입력칸 위에 「○○님에게 답글」을 보인다. */
+  /** 알림으로 들어왔을 때 찾아갈 댓글(SOMA-1304). 한 번만 찾아간다. */
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const commentY = useRef<Record<string, number>>({});
+  const focusDone = useRef(false);
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<CommunityComment | null>(null);
   const [reportTarget, setReportTarget] = useState<Target | null>(null);
   const [reporting, setReporting] = useState(false);
@@ -158,6 +163,26 @@ export default function CommunityPostScreen() {
       likeWant.current = null;
     }
   };
+
+  // 알림에서 온 댓글이 아직 안 받은 쪽에 있으면 그 댓글이 나올 때까지 다음 쪽을 받고(최대 10쪽), 나오면 그 자리로 스크롤한다.
+  const loadedPages = useRef(0);
+  useEffect(() => {
+    if (!commentId || focusDone.current || !commentsLoaded) return;
+    if (comments.some((c) => c.id === commentId)) {
+      focusDone.current = true;
+      setFocusId(commentId);
+      const timer = setTimeout(() => {
+        const y = commentY.current[commentId];
+        if (y != null) scrollRef.current?.scrollTo({ y: Math.max(0, y - 80), animated: true });
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+    if (commentCursor && loadedPages.current < 10) {
+      loadedPages.current += 1;
+      void loadMoreComments();
+    }
+    // 못 찾으면(지워졌거나 가려졌다) 글만 보여 준다 — 내용을 따로 알리지 않는다.
+  }, [commentId, commentsLoaded, comments, commentCursor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submitComment = async () => {
     const body = draft.trim();
@@ -339,7 +364,7 @@ export default function CommunityPostScreen() {
         }
       />
       <KeyboardLift aboveSafeBottom>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           {isHiddenPost(post) && isMine(post) ? (
             <View style={styles.hidden}>
               <Feather name="eye-off" size={16} color={palette.textSub} />
@@ -393,7 +418,11 @@ export default function CommunityPostScreen() {
             }
             const mine = isMine(comment);
             return (
-              <View key={comment.id} style={[styles.comment, reply && styles.reply]} testID={reply ? 'comment-reply' : undefined}>
+              <View key={comment.id} style={[styles.comment, reply && styles.reply, focusId === comment.id && styles.focused]}
+                testID={reply ? 'comment-reply' : undefined}
+                onLayout={(e) => {
+                  commentY.current[comment.id] = e.nativeEvent.layout.y;
+                }}>
                 <DefaultAvatar size={28} radius={14} seed={avatarSeed(comment)} />
                 <View style={styles.commentMain}>
                   <View style={styles.commentHead}>
@@ -554,6 +583,7 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   commentBody: { ...type.body2, color: palette.text },
+  focused: { backgroundColor: palette.blueSoft, borderRadius: radius.sm },
   reply: { marginLeft: space[8], paddingVertical: space[2] },
   placeholderText: { ...type.body2, color: palette.textMeta },
   replyButton: { alignSelf: 'flex-start', paddingTop: space[1] },

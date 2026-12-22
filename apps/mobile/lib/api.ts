@@ -1774,7 +1774,8 @@ export const api = {
   // 알림함(challenge.notification) -------------------------------------------------
   /** 묶음 20개씩, 묶음의 최신 사건 순. 토글을 꺼도 여기에는 쌓인다. */
   listNotifications(cursor?: string): Promise<NotificationsResponse> {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    // include=community: 게시판 댓글·답글 알림도 받는다(SOMA-1304). 빼면 서버는 챌린지 알림만 준다.
+    const query = `?include=community${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     return request<NotificationsResponse>(`/v2/me/notifications${query}`, {}, { timeoutMs: 20_000 });
   },
 
@@ -1792,7 +1793,7 @@ export const api = {
 
   /** 탭 배지 — 읽지 않은 묶음 수다. */
   unreadNotificationCount(): Promise<{ count: number }> {
-    return request<{ count: number }>('/v2/me/notifications/unread-count', {}, { timeoutMs: 15_000 });
+    return request<{ count: number }>('/v2/me/notifications/unread-count?include=community', {}, { timeoutMs: 15_000 });
   },
 
   /** 저장한 참여작(A15.5). 비공개·운영 숨김은 목록에서 빠지고 행은 남는다. */
