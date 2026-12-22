@@ -3404,126 +3404,6 @@
         } ]
       }
     },
-    "/v2/community/feedback-requests" : {
-      "post" : {
-        "tags" : [ "v2-community" ],
-        "summary" : "Create Feedback Request",
-        "description" : "내 연습 영상을 가리키는 피드백 요청 글(분류 question)을 올린다. 영상은 복사되지 않는다. 404 video_not_found(없거나 남의 영상), 422 video_not_ready(파일이 파기됨), 422 community_contact_info.",
-        "operationId" : "create_feedback_request_v2_community_feedback_requests_post",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/FeedbackRequestCreate"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "description" : "Successful Response",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/FeedbackRequestCreated"
-                }
-              }
-            }
-          },
-          "422" : {
-            "description" : "Validation Error",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "HTTPBearer" : [ ]
-        } ]
-      }
-    },
-    "/v2/community/posts/{post_id}/feedback-video" : {
-      "get" : {
-        "tags" : [ "v2-community" ],
-        "summary" : "Get Feedback Video",
-        "description" : "요청 글의 영상 재생 주소(10분)를 새로 낸다. 글을 볼 수 있는 회원에게만 나가고, 철회·원본 삭제·파기면 status 가 withdrawn·unavailable 이며 주소가 없다. 피드백 요청이 아닌 글은 404 post_not_found.",
-        "operationId" : "get_feedback_video_v2_community_posts__post_id__feedback_video_get",
-        "parameters" : [ {
-          "name" : "post_id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid",
-            "title" : "Post Id"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "Successful Response",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/FeedbackVideoPayload"
-                }
-              }
-            }
-          },
-          "422" : {
-            "description" : "Validation Error",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "HTTPBearer" : [ ]
-        } ]
-      },
-      "delete" : {
-        "tags" : [ "v2-community" ],
-        "summary" : "Withdraw Feedback Video",
-        "description" : "글쓴이가 영상 공개를 철회한다. 글과 댓글은 남고 영상만 보이지 않는다. 이미 철회했어도 204. 남의 글은 403 not_author, 피드백 요청이 아닌 글은 404 post_not_found.",
-        "operationId" : "withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete",
-        "parameters" : [ {
-          "name" : "post_id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid",
-            "title" : "Post Id"
-          }
-        } ],
-        "responses" : {
-          "204" : {
-            "description" : "Successful Response"
-          },
-          "422" : {
-            "description" : "Validation Error",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "HTTPBearer" : [ ]
-        } ]
-      }
-    },
     "/v2/community/posts/{post_id}/likes" : {
       "post" : {
         "tags" : [ "v2-community" ],
@@ -3780,6 +3660,49 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CommunityPostImage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/community/feedback-requests" : {
+      "post" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Create Feedback Request",
+        "description" : "내 연습 영상을 가리키는 피드백 요청 글(분류 question)을 올린다. 영상은 복사되지 않는다. 404 video_not_found(없거나 남의 영상), 422 video_not_ready(파일이 파기됨), 422 community_contact_info.",
+        "operationId" : "create_feedback_request_v2_community_feedback_requests_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FeedbackRequestCreate"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FeedbackRequestCreated"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -6268,6 +6191,83 @@
             }
           }
         }
+      }
+    },
+    "/v2/community/posts/{post_id}/feedback-video" : {
+      "get" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Get Feedback Video",
+        "description" : "요청 글의 영상 재생 주소(10분)를 새로 낸다. 글을 볼 수 있는 회원에게만 나가고, 철회·원본 삭제·파기면 status 가 withdrawn·unavailable 이며 주소가 없다. 피드백 요청이 아닌 글은 404 post_not_found.",
+        "operationId" : "get_feedback_video_v2_community_posts__post_id__feedback_video_get",
+        "parameters" : [ {
+          "name" : "post_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Post Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FeedbackVideoPayload"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      },
+      "delete" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Withdraw Feedback Video",
+        "description" : "글쓴이가 영상 공개를 철회한다. 글과 댓글은 남고 영상만 보이지 않는다. 이미 철회했어도 204. 남의 글은 403 not_author, 피드백 요청이 아닌 글은 404 post_not_found.",
+        "operationId" : "withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete",
+        "parameters" : [ {
+          "name" : "post_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Post Id"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Successful Response"
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
       }
     },
     "/v2/community/categories" : {
@@ -11247,6 +11247,19 @@
         "required" : [ "id", "url" ],
         "title" : "CommunityPostImage"
       },
+      "FeedbackRequestPayload" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "video_status" : {
+            "type" : "string",
+            "enum" : [ "shared", "withdrawn" ],
+            "title" : "Video Status"
+          }
+        },
+        "required" : [ "video_status" ],
+        "title" : "FeedbackRequestPayload"
+      },
       "PostPayload" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -11342,110 +11355,11 @@
               "$ref" : "#/components/schemas/FeedbackRequestPayload"
             }, {
               "type" : "null"
-            } ],
-            "title" : "Feedback Request"
+            } ]
           }
         },
         "required" : [ "anonymous", "author", "author_name", "body", "category_name", "category_slug", "comment_count", "created_at", "id", "images", "is_mine", "like_count", "liked_by_me", "mine", "status", "title", "updated_at", "view_count" ],
         "title" : "PostPayload"
-      },
-      "FeedbackRequestPayload" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "video_status" : {
-            "type" : "string",
-            "enum" : [ "shared", "withdrawn" ],
-            "title" : "Video Status"
-          }
-        },
-        "required" : [ "video_status" ],
-        "title" : "FeedbackRequestPayload"
-      },
-      "FeedbackRequestCreate" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "video_id" : {
-            "type" : "string",
-            "format" : "uuid",
-            "description" : "내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다",
-            "title" : "Video Id"
-          },
-          "title" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "maxLength" : 100,
-              "description" : "비우면 기본 제목"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Title"
-          },
-          "question" : {
-            "type" : "string",
-            "description" : "궁금한 점",
-            "maxLength" : 5000,
-            "minLength" : 1,
-            "title" : "Question"
-          }
-        },
-        "required" : [ "question", "video_id" ],
-        "title" : "FeedbackRequestCreate"
-      },
-      "FeedbackRequestCreated" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "post_id" : {
-            "type" : "string",
-            "format" : "uuid",
-            "description" : "올라간 요청 글 id. 내용은 GET /v2/community/posts/{post_id}",
-            "title" : "Post Id"
-          }
-        },
-        "required" : [ "post_id" ],
-        "title" : "FeedbackRequestCreated"
-      },
-      "FeedbackVideoPayload" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "status" : {
-            "type" : "string",
-            "description" : "available 만 재생 주소가 있다. withdrawn 은 글쓴이가 철회, unavailable 은 원본이 삭제·파기됐거나 스토리지가 없는 경우",
-            "enum" : [ "available", "withdrawn", "unavailable" ],
-            "title" : "Status"
-          },
-          "playback_url" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "description" : "서명한 재생 주소(10분). 조회마다 새로 낸다"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Playback Url"
-          },
-          "playback_expires_at" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "format" : "date-time"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Playback Expires At"
-          },
-          "duration_ms" : {
-            "anyOf" : [ {
-              "type" : "integer"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Duration Ms"
-          }
-        },
-        "required" : [ "duration_ms", "playback_expires_at", "playback_url", "status" ],
-        "title" : "FeedbackVideoPayload"
       },
       "LikeResponse" : {
         "type" : "object",
@@ -11593,6 +11507,47 @@
         },
         "required" : [ "expires_at", "image_id", "upload_headers", "upload_url" ],
         "title" : "CommunityImageUploadResponse"
+      },
+      "FeedbackRequestCreate" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "video_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다",
+            "title" : "Video Id"
+          },
+          "title" : {
+            "type" : "string",
+            "description" : "비우면 기본 제목",
+            "maxLength" : 100,
+            "title" : "Title"
+          },
+          "question" : {
+            "type" : "string",
+            "description" : "궁금한 점",
+            "maxLength" : 5000,
+            "minLength" : 1,
+            "title" : "Question"
+          }
+        },
+        "required" : [ "question", "video_id" ],
+        "title" : "FeedbackRequestCreate"
+      },
+      "FeedbackRequestCreated" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "post_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "올라간 요청 글 id. 내용은 GET /v2/community/posts/{post_id}",
+            "title" : "Post Id"
+          }
+        },
+        "required" : [ "post_id" ],
+        "title" : "FeedbackRequestCreated"
       },
       "BlockRequest" : {
         "type" : "object",
@@ -14973,6 +14928,46 @@
         },
         "required" : [ "next_cursor", "posts" ],
         "title" : "PostListResponse"
+      },
+      "FeedbackVideoPayload" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "description" : "available 만 재생 주소가 있다. withdrawn 은 글쓴이가 철회, unavailable 은 원본이 삭제·파기됐거나 스토리지가 없는 경우",
+            "enum" : [ "available", "withdrawn", "unavailable" ],
+            "title" : "Status"
+          },
+          "playback_url" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "서명한 재생 주소(10분). 조회마다 새로 낸다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Playback Url"
+          },
+          "playback_expires_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Playback Expires At"
+          },
+          "duration_ms" : {
+            "anyOf" : [ {
+              "type" : "integer"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Duration Ms"
+          }
+        },
+        "required" : [ "duration_ms", "playback_expires_at", "playback_url", "status" ],
+        "title" : "FeedbackVideoPayload"
       },
       "CommentListResponse" : {
         "type" : "object",

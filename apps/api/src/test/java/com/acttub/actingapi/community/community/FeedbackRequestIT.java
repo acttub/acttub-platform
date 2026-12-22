@@ -139,7 +139,7 @@ class FeedbackRequestIT {
         send(delete("/v2/community/posts/{id}", postId), author, 204);
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM videos WHERE id=?", Integer.class, video)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM community_post_videos", Integer.class)).isZero();
+        send(get("/v2/community/posts/{id}/feedback-video", postId), viewer, 404);
     }
 
     @Test

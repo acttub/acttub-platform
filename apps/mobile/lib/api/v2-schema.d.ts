@@ -1428,50 +1428,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v2/community/feedback-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Feedback Request
-         * @description 내 연습 영상을 가리키는 피드백 요청 글(분류 question)을 올린다. 영상은 복사되지 않는다. 404 video_not_found(없거나 남의 영상), 422 video_not_ready(파일이 파기됨), 422 community_contact_info.
-         */
-        post: operations["create_feedback_request_v2_community_feedback_requests_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v2/community/posts/{post_id}/feedback-video": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Feedback Video
-         * @description 요청 글의 영상 재생 주소(10분)를 새로 낸다. 글을 볼 수 있는 회원에게만 나가고, 철회·원본 삭제·파기면 status 가 withdrawn·unavailable 이며 주소가 없다. 피드백 요청이 아닌 글은 404 post_not_found.
-         */
-        get: operations["get_feedback_video_v2_community_posts__post_id__feedback_video_get"];
-        put?: never;
-        post?: never;
-        /**
-         * Withdraw Feedback Video
-         * @description 글쓴이가 영상 공개를 철회한다. 글과 댓글은 남고 영상만 보이지 않는다. 이미 철회했어도 204. 남의 글은 403 not_author, 피드백 요청이 아닌 글은 404 post_not_found.
-         */
-        delete: operations["withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v2/community/posts/{post_id}/likes": {
         parameters: {
             query?: never;
@@ -1542,6 +1498,26 @@ export interface paths {
          * @description 올라온 것을 확인한다(포트폴리오 사진과 같은 단계). 건너뛰어도 글에 붙일 때 서버가 확인한다. 다시 불러도 같다. 없는 사진 404 community_image_not_found, 시한 지남 409 upload_intent_expired, 아직 안 올라옴 409 upload_not_found, 크기 다름 409 upload_size_mismatch.
          */
         post: operations["complete_community_image_v2_community_images__image_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/community/feedback-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Feedback Request
+         * @description 내 연습 영상을 가리키는 피드백 요청 글(분류 question)을 올린다. 영상은 복사되지 않는다. 404 video_not_found(없거나 남의 영상), 422 video_not_ready(파일이 파기됨), 422 community_contact_info.
+         */
+        post: operations["create_feedback_request_v2_community_feedback_requests_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2741,6 +2717,30 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/community/posts/{post_id}/feedback-video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feedback Video
+         * @description 요청 글의 영상 재생 주소(10분)를 새로 낸다. 글을 볼 수 있는 회원에게만 나가고, 철회·원본 삭제·파기면 status 가 withdrawn·unavailable 이며 주소가 없다. 피드백 요청이 아닌 글은 404 post_not_found.
+         */
+        get: operations["get_feedback_video_v2_community_posts__post_id__feedback_video_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw Feedback Video
+         * @description 글쓴이가 영상 공개를 철회한다. 글과 댓글은 남고 영상만 보이지 않는다. 이미 철회했어도 204. 남의 글은 403 not_author, 피드백 요청이 아닌 글은 404 post_not_found.
+         */
+        delete: operations["withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5139,6 +5139,14 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /** FeedbackRequestPayload */
+        FeedbackRequestPayload: {
+            /**
+             * Video Status
+             * @enum {string}
+             */
+            video_status: "shared" | "withdrawn";
+        };
         /** PostPayload */
         PostPayload: {
             /**
@@ -5195,56 +5203,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
-            /** Feedback Request */
             feedback_request?: components["schemas"]["FeedbackRequestPayload"] | null;
-        };
-        /** FeedbackRequestPayload */
-        FeedbackRequestPayload: {
-            /**
-             * Video Status
-             * @enum {string}
-             */
-            video_status: "shared" | "withdrawn";
-        };
-        /** FeedbackRequestCreate */
-        FeedbackRequestCreate: {
-            /**
-             * Video Id
-             * Format: uuid
-             * @description 내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다
-             */
-            video_id: string;
-            /** Title */
-            title?: string | null;
-            /**
-             * Question
-             * @description 궁금한 점
-             */
-            question: string;
-        };
-        /** FeedbackRequestCreated */
-        FeedbackRequestCreated: {
-            /**
-             * Post Id
-             * Format: uuid
-             * @description 올라간 요청 글 id. 내용은 GET /v2/community/posts/{post_id}
-             */
-            post_id: string;
-        };
-        /** FeedbackVideoPayload */
-        FeedbackVideoPayload: {
-            /**
-             * Status
-             * @description available 만 재생 주소가 있다. withdrawn 은 글쓴이가 철회, unavailable 은 원본이 삭제·파기됐거나 스토리지가 없는 경우
-             * @enum {string}
-             */
-            status: "available" | "withdrawn" | "unavailable";
-            /** Playback Url */
-            playback_url: string | null;
-            /** Playback Expires At */
-            playback_expires_at: string | null;
-            /** Duration Ms */
-            duration_ms: number | null;
         };
         /** LikeResponse */
         LikeResponse: {
@@ -5343,6 +5302,34 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /** FeedbackRequestCreate */
+        FeedbackRequestCreate: {
+            /**
+             * Video Id
+             * Format: uuid
+             * @description 내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다
+             */
+            video_id: string;
+            /**
+             * Title
+             * @description 비우면 기본 제목
+             */
+            title?: string;
+            /**
+             * Question
+             * @description 궁금한 점
+             */
+            question: string;
+        };
+        /** FeedbackRequestCreated */
+        FeedbackRequestCreated: {
+            /**
+             * Post Id
+             * Format: uuid
+             * @description 올라간 요청 글 id. 내용은 GET /v2/community/posts/{post_id}
+             */
+            post_id: string;
         };
         /** BlockRequest */
         BlockRequest: {
@@ -6860,6 +6847,21 @@ export interface components {
             posts: components["schemas"]["PostPayload"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** FeedbackVideoPayload */
+        FeedbackVideoPayload: {
+            /**
+             * Status
+             * @description available 만 재생 주소가 있다. withdrawn 은 글쓴이가 철회, unavailable 은 원본이 삭제·파기됐거나 스토리지가 없는 경우
+             * @enum {string}
+             */
+            status: "available" | "withdrawn" | "unavailable";
+            /** Playback Url */
+            playback_url: string | null;
+            /** Playback Expires At */
+            playback_expires_at: string | null;
+            /** Duration Ms */
+            duration_ms: number | null;
         };
         /** CommentListResponse */
         CommentListResponse: {
@@ -10257,99 +10259,6 @@ export interface operations {
             };
         };
     };
-    create_feedback_request_v2_community_feedback_requests_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeedbackRequestCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeedbackRequestCreated"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_feedback_video_v2_community_posts__post_id__feedback_video_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                post_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeedbackVideoPayload"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                post_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     like_post_v2_community_posts__post_id__likes_post: {
         parameters: {
             query?: never;
@@ -10523,6 +10432,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommunityPostImage"];
+                };
+            };
+        };
+    };
+    create_feedback_request_v2_community_feedback_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackRequestCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12347,6 +12289,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsentDocumentsResponse"];
+                };
+            };
+        };
+    };
+    get_feedback_video_v2_community_posts__post_id__feedback_video_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackVideoPayload"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

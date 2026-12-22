@@ -108,6 +108,8 @@ community_post_likes: 2행 → 0행
   user_id=남: 1 → 0
   - <남→본인/게시글 좋아요>
   - <본인→남/게시글 좋아요>
+community_post_videos: 2행 → 1행
+  - <본인/게시글>
 community_posts: 2행 → 1행
   author_id=본인: 1 → 0
   author_id=남: 1 → 1

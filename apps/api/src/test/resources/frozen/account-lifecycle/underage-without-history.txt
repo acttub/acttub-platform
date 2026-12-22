@@ -54,6 +54,7 @@ coaching_rewards: 2행 → 1행
   - 'reward-본인'
 community_post_images: 2행 → 2행
   uploader_id=남: 2 → 2
+community_post_videos: 1행 → 1행
 community_posts: 1행 → 1행
   author_id=남: 1 → 1
 deleted_practice_videos: 2행 → 1행
