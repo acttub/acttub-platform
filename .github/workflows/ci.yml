@@ -617,3 +617,75 @@ jobs:
           path: |
             apps/api/build/note-continuity-eval
             apps/api/build/reports/tests/test
+
+  # 코치 프롬프트(apps/api/src/main/resources/coaching/**)가 바뀐 PR 에서만 코치 응답 평가를 돌리고 결과를 PR 댓글·잡 요약에 남깁니다(SOMA-1318).
+  # 평가 묶음·기준·비용은 apps/api/coach-eval/README.md. 규칙 위반이 있어도 잡은 초록입니다(경보) — ruleset 의 필수 검사에 넣지 않았습니다.
+  # 프롬프트가 안 바뀐 PR 은 모델을 부르지 않고 단계를 건너뜁니다. GEMINI_COACH_API_KEY 시크릿이 없거나 포크 PR 이면 「키 없음으로 건너뜀」만 남깁니다.
+  coach-eval:
+    name: coach-eval (프롬프트 변경 PR 의 코치 응답 평가)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: 변경 범위 판정
+        id: scope
+        run: |
+          set -euo pipefail
+          files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+          prompts=false; tooling=false
+          if grep -q '^apps/api/src/main/resources/coaching/' <<< "$files"; then prompts=true; fi
+          if grep -q '^apps/api/coach-eval/' <<< "$files"; then tooling=true; fi
+          echo "prompts=$prompts tooling=$tooling"
+          echo "prompts=$prompts" >> "$GITHUB_OUTPUT"
+          echo "tooling=$tooling" >> "$GITHUB_OUTPUT"
+          if [ "$prompts" = false ]; then
+            echo "코치 프롬프트가 바뀌지 않아 평가를 건너뜁니다." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # 모델 없이 도는 러너 테스트. 평가 도구 파일이 바뀐 PR 에서도 돈다.
+      - name: 평가 러너 테스트
+        if: steps.scope.outputs.prompts == 'true' || steps.scope.outputs.tooling == 'true'
+        run: python3 -m unittest discover -s apps/api/coach-eval
+
+      - name: 코치 응답 평가
+        if: steps.scope.outputs.prompts == 'true'
+        env:
+          GEMINI_COACH_API_KEY: ${{ secrets.GEMINI_COACH_API_KEY }}
+          GEMINI_MODEL: ${{ vars.COACH_EVAL_MODEL }}
+        run: |
+          set -euo pipefail
+          python3 apps/api/coach-eval/run_eval.py --summary "$RUNNER_TEMP/coach-eval.md" --json "$RUNNER_TEMP/coach-eval.json" > /dev/null
+          cat "$RUNNER_TEMP/coach-eval.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: PR 댓글에 결과 남기기
+        if: steps.scope.outputs.prompts == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          { echo '<!-- coach-eval -->'; cat "$RUNNER_TEMP/coach-eval.md"; } > "$RUNNER_TEMP/comment.md"
+          id="$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '[.[] | select(.body | contains("<!-- coach-eval -->"))][0].id // empty')"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+          fi
+
+      - name: 평가 원자료 저장
+        if: steps.scope.outputs.prompts == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coach-eval-results
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/coach-eval.json
