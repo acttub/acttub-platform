@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.acttub.actingapi.community.challenge.app.CommunityActivityNotifier;
 import com.acttub.actingapi.community.challenge.app.UserBlocking;
 import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
 import com.acttub.actingapi.community.community.app.CommunityImageCleanup;
@@ -112,6 +113,7 @@ class PostgresCommunityRepository implements CommunityRepository {
     private final CommunityImageCleanup imageCleanup;
     private final Clock clock;
     private final UserBlocking blocking;
+    private final CommunityActivityNotifier notifier;
 
     PostgresCommunityRepository(
             CommunityCategoryJpaRepository categories,
@@ -126,8 +128,10 @@ class PostgresCommunityRepository implements CommunityRepository {
             AnonymousAliasAllocator aliases,
             CommunityImageCleanup imageCleanup,
             Clock clock,
-            UserBlocking blocking) {
+            UserBlocking blocking,
+            CommunityActivityNotifier notifier) {
         this.blocking = blocking;
+        this.notifier = notifier;
         this.categories = categories;
         this.posts = posts;
         this.comments = comments;
@@ -466,7 +470,8 @@ class PostgresCommunityRepository implements CommunityRepository {
             UUID parentCommentId) {
         return required(transaction.execute(status -> {
             CommunityPost parent = loadPost(postId, authorId, false);
-            UUID rootCommentId = resolveReplyRoot(postId, parentCommentId);
+            ReplyPlace place = resolveReplyPlace(postId, parentCommentId);
+            UUID rootCommentId = place == null ? null : place.root();
             if (anonymous && !parent.writtenAnonymouslyBy(authorId)) {
                 aliases.ensureAlias(postId, authorId);
             }
@@ -480,20 +485,31 @@ class PostgresCommunityRepository implements CommunityRepository {
                     rootCommentId,
                     ContentStatus.VISIBLE));
             posts.incrementCommentCount(postId);
+            // 알림(SOMA-1304): 글에 단 댓글은 글쓴이에게, 특정 댓글에 단 답글은 그 댓글의 작성자에게. 같은 트랜잭션에서 남긴다.
+            if (place == null) {
+                notifier.commented(parent.authorId(), authorId, anonymous, false, postId, postId, id);
+            } else {
+                notifier.commented(place.targetAuthor(), authorId, anonymous, true, postId, place.target(), id);
+            }
             CommunityComment created = loadComment(id, authorId);
             return created.named(parent, aliasMap(postId).get(created.authorId()));
         }));
     }
 
     /** 답글이 붙을 상위 댓글. 답글에 답하면 그 답글의 상위 댓글로 올린다(한 단계). 일반 댓글이면 {@code null}. */
-    private UUID resolveReplyRoot(UUID postId, UUID targetId) {
+    private ReplyPlace resolveReplyPlace(UUID postId, UUID targetId) {
         if (targetId == null) {
             return null;
         }
         CommunityCommentJpaRepository.ReplyTarget target = comments.replyTarget(targetId)
                 .filter(row -> row.getPostId().equals(postId) && row.getStatus() == ContentStatus.VISIBLE)
                 .orElseThrow(ParentCommentNotFound::new);
-        return target.getParentCommentId() != null ? target.getParentCommentId() : targetId;
+        UUID root = target.getParentCommentId() != null ? target.getParentCommentId() : targetId;
+        return new ReplyPlace(root, targetId, target.getAuthorId());
+    }
+
+    /** 답글이 붙을 상위 댓글(root)과, 사용자가 실제로 답하려던 댓글(target)·그 작성자. */
+    private record ReplyPlace(UUID root, UUID target, UUID targetAuthor) {
     }
 
     @Override

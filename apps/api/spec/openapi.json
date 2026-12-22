@@ -5885,6 +5885,15 @@
             "type" : "string",
             "title" : "Cursor"
           }
+        }, {
+          "name" : "include",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "description" : "community 면 게시판 댓글·답글 알림도 준다. 빼면 챌린지 알림만(옛 앱)",
+            "title" : "Include"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -5908,6 +5917,16 @@
         "tags" : [ "v2-challenges" ],
         "summary" : "Count Unread Challenge Notifications",
         "operationId" : "unread_notifications_v2_me_notifications_unread_count_get",
+        "parameters" : [ {
+          "name" : "include",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "description" : "community 면 게시판 알림도 센다. 빼면 챌린지만",
+            "title" : "Include"
+          }
+        } ],
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -14363,7 +14382,7 @@
           },
           "kind" : {
             "type" : "string",
-            "enum" : [ "entry_liked", "entry_commented", "challenge_ended", "entry_ai_report_ready" ],
+            "enum" : [ "entry_liked", "entry_commented", "challenge_ended", "entry_ai_report_ready", "post_commented", "comment_replied" ],
             "title" : "Kind"
           },
           "actor_count" : {
@@ -14386,8 +14405,13 @@
             "title" : "Actor Name"
           },
           "challenge_id" : {
-            "type" : "string",
-            "format" : "uuid",
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "게시판 알림(post_commented·comment_replied)은 null"
+            }, {
+              "type" : "null"
+            } ],
             "title" : "Challenge Id"
           },
           "entry_id" : {
@@ -14435,6 +14459,26 @@
             "type" : "boolean",
             "description" : "대상이 받는 사람 본인의 참여작이고 신고·AI 검사로 운영 확인 중이라 숨겨졌으면 true",
             "title" : "Target Hidden"
+          },
+          "post_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "게시판 알림이 가리키는 글. 챌린지 알림은 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Post Id"
+          },
+          "community_comment_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "게시판 알림이 가리키는 새 댓글·답글. 챌린지 알림은 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Community Comment Id"
           }
         },
         "required" : [ "actor_count", "actor_name", "challenge_id", "comment_excerpt", "comment_id", "entry_id", "event_count", "group_key", "kind", "latest_at", "read", "target_available", "target_hidden" ],

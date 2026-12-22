@@ -6592,7 +6592,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entry_liked" | "entry_commented" | "challenge_ended" | "entry_ai_report_ready";
+            kind: "entry_liked" | "entry_commented" | "challenge_ended" | "entry_ai_report_ready" | "post_commented" | "comment_replied";
             /**
              * Actor Count
              * @description 유효한 서로 다른 행동자 수(시스템 사건은 0)
@@ -6605,11 +6605,8 @@ export interface components {
             event_count: number;
             /** Actor Name */
             actor_name: string | null;
-            /**
-             * Challenge Id
-             * Format: uuid
-             */
-            challenge_id: string;
+            /** Challenge Id */
+            challenge_id: string | null;
             /** Entry Id */
             entry_id: string | null;
             /** Comment Id */
@@ -6633,6 +6630,10 @@ export interface components {
              * @description 대상이 받는 사람 본인의 참여작이고 신고·AI 검사로 운영 확인 중이라 숨겨졌으면 true
              */
             target_hidden: boolean;
+            /** Post Id */
+            post_id?: string | null;
+            /** Community Comment Id */
+            community_comment_id?: string | null;
         };
         /** ChallengeNotifications */
         ChallengeNotifications: {
@@ -11951,6 +11952,7 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string;
+                include?: string;
             };
             header?: never;
             path?: never;
@@ -11971,7 +11973,9 @@ export interface operations {
     };
     unread_notifications_v2_me_notifications_unread_count_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
