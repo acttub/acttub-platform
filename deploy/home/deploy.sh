@@ -111,6 +111,20 @@ fingerprint() {
   out="$(compose config "$1" | awk -v svc="  $1:" '$0 == svc { on = 1; print; next } !/^    / { on = 0 } on')" && [ -n "$out" ] \
     && read -r sum size _ < <(cksum <<< "$out") && printf '%s-%s\n' "$sum" "$size"
 }
+# up_wait [--remove-orphans] <서비스...> — compose up --wait 로 띄우고, 돌아온 뒤 서비스마다 도는 컨테이너가 모두 healthy
+# (healthcheck 가 없으면 running)인지 직접 본다. Compose 5.1.3(CI 러너)은 --wait-timeout 이 끝날 때 아직 starting 인 서비스를
+# 두고도 가끔 0 으로 끝난다(SOMA-1397). 종료 코드만 믿으면 healthy 가 못 된 서비스를 둔 채 초록이다.
+up_wait() {
+  local orphans=() svc ids id
+  if [ "$1" = --remove-orphans ]; then orphans=(--remove-orphans); shift; fi
+  compose up -d --no-deps ${orphans[@]+"${orphans[@]}"} --wait --wait-timeout "$WAIT_SECONDS" "$@" || return 1
+  for svc in "$@"; do
+    ids="$(compose ps -q "$svc")" && [ -n "$ids" ] || return 1
+    for id in $ids; do
+      case "$(state_of "$id")" in healthy|running) ;; *) return 1 ;; esac
+    done
+  done
+}
 # 이미지가 구워진 커밋(apps/api/Dockerfile 의 RENDER_GIT_COMMIT). /health 의 commit 은 그 앞 7자다.
 image_commit() { docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n 's/^RENDER_GIT_COMMIT=//p'; }
 # proxy 가 지금 넘겨주는 컨테이너 이름(web|api)과 그 컨테이너를 만든 설정의 지문. active.conf 가 없으면 빈 값.
@@ -273,7 +287,7 @@ commit="$(image_commit "$API_IMAGE")" || fail "api 이미지의 설정을 읽지
 
 # ── 3. db ──────────────────────────────────────────────────────────────────────
 step "db (compose up -d --no-deps --wait db, 최대 ${WAIT_SECONDS}초)"
-compose up -d --no-deps --wait --wait-timeout "$WAIT_SECONDS" db || fail "db 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다"
+up_wait db || fail "db 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다"
 
 # ── 4. 바뀐 api·web 을 옛 것 옆에 띄운다 ───────────────────────────────────────
 # roll <서비스> <이미지> → rolled_old(지금 proxy 가 넘겨주는 컨테이너)·rolled_new(넘길 컨테이너).
@@ -355,7 +369,7 @@ if [ -n "$proxy_id" ] && [ "$(state_of "$proxy_id")" = healthy ] && [ "$(hash_of
   wait_reloaded || fail "proxy 의 옛 worker 가 10초 안에 손님 받기를 멈추지 않았다"
 else
   # 처음이거나 proxy 의 이미지·설정이 바뀌었다 — 다시 만드는 동안은 끊긴다.
-  compose up -d --no-deps --wait --wait-timeout "$WAIT_SECONDS" proxy || fail "proxy 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다"
+  up_wait proxy || fail "proxy 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다"
 fi
 
 # ── 6. /health 의 commit 대조 (proxy 경유) ──────────────────────────────────────
@@ -380,8 +394,7 @@ rm -f release.env.prev
 # 직접 가고, 다시 만들어진 cloudflared 가 proxy 로 간다.
 if [ "$tunnel" = true ]; then
   step "터널 맞추기 (compose up -d --no-deps --wait cloudflared)"
-  compose up -d --no-deps --wait --wait-timeout "$WAIT_SECONDS" cloudflared \
-    || fail "cloudflared 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"
+  up_wait cloudflared || fail "cloudflared 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"
 fi
 
 # ── 8. 옛 판 내리기 ────────────────────────────────────────────────────────────
@@ -404,7 +417,7 @@ show_health() {
 }
 # 빈 배열은 macOS bash 3.2 의 set -u 에서 unbound 라 ${a[@]+"${a[@]}"} 로 편다.
 step "프로필 서비스·고아 컨테이너 맞추기 (compose up -d --no-deps --remove-orphans --wait db ${profile_services[*]+${profile_services[*]}})"
-compose up -d --no-deps --remove-orphans --wait --wait-timeout "$WAIT_SECONDS" db ${profile_services[@]+"${profile_services[@]}"} \
+up_wait --remove-orphans db ${profile_services[@]+"${profile_services[@]}"} \
   || { show_health ${profile_services[@]+"${profile_services[@]}"}; fail "프로필 서비스(${profile_services[*]+${profile_services[*]}})가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"; }
 
 # ── 10. 기능 스위치 대조 ────────────────────────────────────────────────────────
