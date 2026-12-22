@@ -40,7 +40,7 @@ afterEach(async () => {
 
 test('iOS 스토어 주소가 있으면 업데이트 버튼이 그 주소를 연다', async () => {
   const { lib, RN, Screen } = load('ios', 'https://apps.apple.com/app/id123');
-  const openURL = jest.spyOn(RN.Linking, 'openURL').mockResolvedValue(true);
+  const openURL = jest.spyOn(RN.Linking, 'openURL').mockResolvedValue(undefined);
   await lib.render(<Screen />);
 
   expect(lib.screen.getAllByText('새 버전으로 업데이트해 주세요')).toHaveLength(1);
@@ -62,7 +62,7 @@ test('스토어를 열지 못하면 직접 찾으라고 안내한다', async () 
 
 test('안드로이드는 패키지 이름으로 플레이 스토어 주소를 만든다', async () => {
   const { lib, RN, Screen } = load('android', undefined, 'com.acttub.app');
-  const openURL = jest.spyOn(RN.Linking, 'openURL').mockResolvedValue(true);
+  const openURL = jest.spyOn(RN.Linking, 'openURL').mockResolvedValue(undefined);
   await lib.render(<Screen />);
 
   await lib.fireEvent.press(lib.screen.getByRole('button', { name: '업데이트하기' }));
@@ -81,7 +81,7 @@ test('스토어 주소를 모르면 버튼 없이 직접 업데이트하라고 �
 test('하드웨어 뒤로 가기를 막고, 화면을 떠나면 막기를 푼다', async () => {
   const { lib, RN, Screen } = load('android', undefined, 'com.acttub.app');
   const remove = jest.fn();
-  let handler: (() => boolean | null | undefined) | undefined;
+  let handler: Parameters<typeof RN.BackHandler.addEventListener>[1] | undefined;
   jest.spyOn(RN.BackHandler, 'addEventListener').mockImplementation((event, fn) => {
     expect(event).toBe('hardwareBackPress');
     handler = fn;
@@ -89,7 +89,7 @@ test('하드웨어 뒤로 가기를 막고, 화면을 떠나면 막기를 푼다
   });
   const view = await lib.render(<Screen />);
 
-  expect(handler?.()).toBe(true);
+  expect(handler?.({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
   await view.unmount();
   expect(remove).toHaveBeenCalledTimes(1);
 });

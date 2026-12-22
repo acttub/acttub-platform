@@ -406,7 +406,7 @@ describe('설정', () => {
 
   describe('문의·신고', () => {
     test('메일 앱을 열지 않고 앱 안 문의·신고 창구로 간다', async () => {
-      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
       await settingsLoaded();
 
       await fireEvent.press(screen.getByRole('button', { name: '문의·신고하기' }));
@@ -418,7 +418,7 @@ describe('설정', () => {
 
   describe('문의 연락처', () => {
     test('인스타·메일은 설정에 없고(홈 맨 아래에만), 카톡 채널 줄은 채널 채팅 링크를 연다', async () => {
-      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
       await settingsLoaded();
       expect(screen.queryByText('인스타그램 DM으로 문의')).not.toBeOnTheScreen();
       expect(screen.queryByText(/acttub0527@gmail\.com/)).not.toBeOnTheScreen();

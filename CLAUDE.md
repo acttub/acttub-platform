@@ -97,3 +97,4 @@
 | 새 기능 스펙은 [specs/README](docs/specs/README.md) 기능 표에 넣고, 지운 스펙은 표에서도 지운다 | `SpecStructureTest`(CI `api` 잡) |
 | 뒤로 가기를 막는 화면(`usePreventRemove`·`useWaitExit`)은 막는 동안 iOS 밀어서 나가기를 끄거나(`gestureEnabled`) 막는 조건에서 iOS를 뺀다 | `apps/mobile/tests/ios-swipe-back.test.mjs`(CI `mobile` 잡) |
 | 스크린리더에서 숨기는 요소는 `accessibilityElementsHidden`과 안드로이드 짝 `importantForAccessibility`를 같은 태그에 붙인다 | `apps/mobile/tests/screen-reader-hidden.test.mjs`(CI `mobile` 잡) |
+| 앱 코드·테스트에 타입 오류를 남기지 않는다. 응답 타입에 없는 필드를 읽거나 없는 라우트로 보내면 실패한다 | `apps/mobile`의 `npm run typecheck`(CI `mobile` 잡 「타입 검사」) |
