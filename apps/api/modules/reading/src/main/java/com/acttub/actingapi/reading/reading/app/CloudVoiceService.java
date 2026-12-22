@@ -21,6 +21,10 @@ import java.util.concurrent.TimeoutException;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository.CacheEntry;
 import com.acttub.actingapi.reading.reading.app.VoiceEngine.Purpose;
 import com.acttub.actingapi.reading.reading.app.VoiceEngine.Voiced;
+import com.acttub.actingapi.platform.observability.LlmCall;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
+import com.acttub.actingapi.platform.observability.LlmTokens;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.Hashing;
 
@@ -51,6 +55,7 @@ public final class CloudVoiceService {
     private final VoicePlan plan;
     private final UpcomingVoiceLines upcoming;
     private final Executor background;
+    private final LlmTelemetry telemetry;
     /**
      * 지금 만들고 있는 음성(캐시 열쇠 → 결과). 같은 줄을 앱과 미리 만들기가 동시에 요청해도 엔진은 한 번만 부른다(SOMA-949).
      * 서버 한 대 안에서만 막는다 — 배포 중 두 대가 겹치는 잠깐은 같은 줄을 두 번 만들 수 있다.
@@ -80,14 +85,16 @@ public final class CloudVoiceService {
     /**
      * @param upcoming 회차에서 방금 요청한 줄 뒤의 상대 대사를 찾는다 — 그 줄들을 미리 만들어 둔다(SOMA-949)
      * @param background 미리 만들기를 돌릴 곳. {@code null} 이면 가상 스레드
+     * @param telemetry 엔진을 부른 줄마다 글자 수로 계량 기록을 남길 곳(SOMA-1331)
      */
     public CloudVoiceService(CloudVoiceRepository repository, CloudVoiceStorage storage,
             VoiceEngine engine, CloudVoiceSettings settings, Clock clock, VoicePlan plan,
-            UpcomingVoiceLines upcoming, Executor background) {
+            UpcomingVoiceLines upcoming, Executor background, LlmTelemetry telemetry) {
         this.repository = repository; this.storage = storage; this.engine = engine;
         this.settings = settings; this.clock = clock; this.plan = plan == null ? VoicePlan.NONE : plan;
         this.upcoming = upcoming == null ? UpcomingVoiceLines.NONE : upcoming;
         this.background = background == null ? Executors.newVirtualThreadPerTaskExecutor() : background;
+        this.telemetry = telemetry;
     }
 
     /**
@@ -172,7 +179,7 @@ public final class CloudVoiceService {
             boolean recorded;
             try {
                 Instant until = purpose == Purpose.AHEAD ? deadline.minus(PAID_RESERVE) : deadline;
-                Voiced voiced = engine.synthesize(text, voice, purpose, until);
+                Voiced voiced = synthesize(userId, text, voice, purpose, until);
                 storage.upload(entry.objectKey(), voiced.wav());
                 LocalDate today = LocalDate.now(clock.withZone(SEOUL));
                 // Pro는 월 한도 안에서만 기록한다 — 동시에 들어온 요청이 한도를 넘기지 않게 DB가 가른다(SOMA-949).
@@ -203,6 +210,29 @@ public final class CloudVoiceService {
             return new Made(entry, true);
         } finally {
             making.remove(hash, mine);
+        }
+    }
+
+    /**
+     * 엔진을 부르고 줄 하나를 계량 기록으로 남긴다(SOMA-1331). usage 는 보낸 글의 글자 수·UTF-8 바이트다. 처리방침이 이 기능의 원문
+     * 기록을 적지 않아 글은 싣지 않는다. 무료 단계만 쓴 줄은 비용 0 으로 적어 Langfuse 단가가 붙지 않게 한다. 무료 단계가 지금 못
+     * 만든 미리 만들기({@link VoiceEngine.NotYet})는 다시 오므로 남기지 않는다. 그 밖의 실패는 종류만 남기고 다시 던진다.
+     */
+    private Voiced synthesize(UUID userId, String text, String voice, Purpose purpose, Instant until) {
+        Instant started = clock.instant();
+        long start = System.nanoTime();
+        try {
+            Voiced voiced = engine.synthesize(text, voice, purpose, until);
+            telemetry.record(new LlmCall(LlmStep.VOICE, null, userId, engine.model(), "", "", LlmTokens.ofText(text), started,
+                    Duration.ofNanos(System.nanoTime() - start), null, Map.of("stage", voiced.stage()), null,
+                    voiced.paid() ? null : 0.0));
+            return voiced;
+        } catch (VoiceEngine.NotYet notYet) {
+            throw notYet;
+        } catch (RuntimeException failure) {
+            telemetry.record(new LlmCall(LlmStep.VOICE, null, userId, engine.model(), "", "", LlmTokens.unknown(), started,
+                    Duration.ofNanos(System.nanoTime() - start), failure.getClass().getSimpleName(), Map.of()));
+            throw failure;
         }
     }
 

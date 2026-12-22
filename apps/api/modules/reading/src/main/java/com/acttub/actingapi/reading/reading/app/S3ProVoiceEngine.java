@@ -79,11 +79,13 @@ public final class S3ProVoiceEngine implements VoiceEngine {
         List<Made> parts = VoiceChunks.each(text, part -> make(part, voice, purpose, deadline));
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         int latest = 0;
+        boolean paid = false;
         for (Made part : parts) {
             pcm.writeBytes(part.pcm);
             latest = Math.max(latest, part.step);
+            paid |= steps.get(part.step).stage.paid();
         }
-        return new Voiced(WavPcm.build(Loudness.normalize(pcm.toByteArray(), RATE), RATE), steps.get(latest).stage.name());
+        return new Voiced(WavPcm.build(Loudness.normalize(pcm.toByteArray(), RATE), RATE), steps.get(latest).stage.name(), paid);
     }
 
     /** 단계 하나에 줄 시간: 글 길이에 맞춘 시간과 마감까지 남은 시간 가운데 짧은 쪽. */
