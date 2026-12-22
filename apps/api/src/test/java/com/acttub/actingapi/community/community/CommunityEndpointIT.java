@@ -407,6 +407,88 @@ class CommunityEndpointIT {
     }
 
     @Test
+    void anonymousAliasesStayStablePerPostAndNeverExposeIdentity() throws Exception {
+        UUID postA = createPostAs(VIEWER, true);
+        UUID postB = createPostAs(OTHER, true);
+
+        // postA: OTHER 익명 두 번 -> 같은 번호, THIRD 익명 -> 다음 번호, 글쓴이 익명 -> 글쓴이, OTHER 실명 -> 실명
+        JsonNode first = commentAs(OTHER, postA, true);
+        JsonNode second = commentAs(OTHER, postA, true);
+        JsonNode third = commentAs(THIRD, postA, true);
+        JsonNode writer = commentAs(VIEWER, postA, true);
+        JsonNode named = commentAs(FOURTH, postA, false);
+        // postB: 같은 OTHER 가 다른 글에서는 글쓴이, THIRD 는 새 글에서 1번부터
+        JsonNode otherOwn = commentAs(OTHER, postB, true);
+        JsonNode thirdOnB = commentAs(THIRD, postB, true);
+
+        assertThat(alias(first)).isEqualTo("익명1");
+        assertThat(alias(second)).isEqualTo("익명1");
+        assertThat(alias(third)).isEqualTo("익명2");
+        assertThat(alias(writer)).isEqualTo("글쓴이");
+        assertThat(named.path("author").path("nickname").stringValue(null)).isEqualTo("fourth");
+        assertThat(alias(otherOwn)).isEqualTo("글쓴이");
+        assertThat(alias(thirdOnB)).isEqualTo("익명1");
+
+        // 다시 조회해도 같은 이름이고, 다른 회원에게 보내는 어떤 응답에도 익명 작성자의 id·이름이 없다
+        String listBody = mvc.perform(get("/v2/community/posts").header("Authorization", bearer(FOURTH))
+                        .param("limit", "50"))
+                .andReturn().getResponse().getContentAsString();
+        String detailBody = mvc.perform(get("/v2/community/posts/{post_id}", postA)
+                        .header("Authorization", bearer(FOURTH)))
+                .andReturn().getResponse().getContentAsString();
+        String commentsBody = mvc.perform(get("/v2/community/posts/{post_id}/comments", postA)
+                        .header("Authorization", bearer(FOURTH)))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode comments = json(commentsBody).path("comments");
+        assertThat(comments).hasSize(5);
+        assertThat(List.of(alias(comments.get(0)), alias(comments.get(1)), alias(comments.get(2)),
+                alias(comments.get(3)))).containsExactly("익명1", "익명1", "익명2", "글쓴이");
+        for (JsonNode item : json(listBody).path("posts")) {
+            assertThat(item.path("author").path("id").isNull() || item.path("author").path("id").isMissingNode()).isTrue();
+        }
+        for (UUID hidden : List.of(VIEWER, OTHER, THIRD)) {
+            assertThat(listBody).doesNotContain(hidden.toString());
+            assertThat(detailBody).doesNotContain(hidden.toString());
+        }
+        for (String body : List.of(detailBody)) {
+            assertThat(body).doesNotContain("viewer").doesNotContain("\"other\"");
+        }
+        JsonNode anonymousOnly = json(commentsBody).path("comments");
+        for (int i = 0; i < 4; i++) {
+            JsonNode author = anonymousOnly.get(i).path("author");
+            assertThat(author.path("id").isNull() || author.path("id").isMissingNode()).isTrue();
+            assertThat(author.path("nickname").isNull() || author.path("nickname").isMissingNode()).isTrue();
+            assertThat(anonymousOnly.get(i).toString()).doesNotContain(OTHER.toString())
+                    .doesNotContain(THIRD.toString()).doesNotContain(VIEWER.toString());
+        }
+    }
+
+    private UUID createPostAs(UUID user, boolean anonymous) throws Exception {
+        var res = mvc.perform(post("/v2/community/posts")
+                        .header("Authorization", bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"category_slug\":\"free\",\"title\":\"제목\",\"body\":\"본문\",\"anonymous\":"
+                                + anonymous + "}"))
+                .andReturn().getResponse();
+        assertThat(res.getStatus()).isEqualTo(201);
+        return UUID.fromString(json(res.getContentAsString()).path("id").stringValue(null));
+    }
+
+    private JsonNode commentAs(UUID user, UUID postId, boolean anonymous) throws Exception {
+        var res = mvc.perform(post("/v2/community/posts/{post_id}/comments", postId)
+                        .header("Authorization", bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"댓글\",\"anonymous\":" + anonymous + "}"))
+                .andReturn().getResponse();
+        assertThat(res.getStatus()).isEqualTo(201);
+        return json(res.getContentAsString());
+    }
+
+    private static String alias(JsonNode comment) {
+        return comment.path("author").path("alias").stringValue(null);
+    }
+
+    @Test
     void reportKeepsItsReasonAndDetail() throws Exception {
         UUID postId = insertPost(OTHER, false, at(1));
 
