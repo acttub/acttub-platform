@@ -51,9 +51,9 @@
     "required": false
   },
   {
-    "file": "script_split_v4.md",
+    "file": "script_split_v5.md",
     "type": "script_split",
-    "version": "v4",
+    "version": "v5",
     "locale": "ko",
     "title": "대본 나누기(선택)",
     "required": false,
@@ -127,9 +127,9 @@
     "required": false
   },
   {
-    "file": "script_split_v4_en.md",
+    "file": "script_split_v5_en.md",
     "type": "script_split",
-    "version": "v4",
+    "version": "v5",
     "locale": "en",
     "title": "Script splitting (optional)",
     "required": false,
