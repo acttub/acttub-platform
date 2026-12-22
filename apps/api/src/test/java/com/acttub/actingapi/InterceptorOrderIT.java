@@ -15,7 +15,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /**
  * 동의 게이트가 바디 검증보다 먼저 도는지 확인한다.
  *
- * <p>등록이 {@code web}과 {@code auth} 두 {@code WebMvcConfigurer}로 갈라져 있어(ADR-016),
+ * <p>등록이 {@code web}과 {@code security} 두 {@code WebMvcConfigurer}로 갈라져 있어
+ * (까닭은 {@code SecurityWebMvcConfiguration}),
  * 순서는 이제 <b>한 파일을 읽어서는 알 수 없다.</b> {@code web.InterceptorOrder}가 값을 소유하지만
  * 상수만으로는 실제 체인이 그 순서로 조립됐음을 보장하지 못한다 — 그 간극을 이 테스트가 메운다.
  *
