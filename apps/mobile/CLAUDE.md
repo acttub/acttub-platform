@@ -15,8 +15,9 @@
 
 - 네이티브 모듈을 포함한 전체 기능 검증은 development build에서 합니다. Expo Go로 열리는
   제한된 경로를 전체 앱 검증으로 간주하지 않습니다.
-- `typedRoutes` 타입은 `.expo/types`에 생성됩니다. 라우트 타입 오류를 판정하기 전에 현재
-  라우트에서 타입을 다시 생성하고, 오래된 `.expo/` 산출물을 코드 오류로 해석하지 않습니다.
+- 타입 검사는 `npm run typecheck`로 합니다. typedRoutes 타입(`.expo/types`)을 현재 라우트로 다시 만든 뒤
+  `tsc`를 돌리며 CI `mobile` 잡도 같은 명령을 씁니다. `tsc`만 돌리면 `.expo/types`가 없을 때 라우트 검사가
+  오류 없이 꺼지고, 오래된 `.expo/` 산출물은 실재 라우트를 오류로 냅니다.
 - PostHog(화면 녹화·탭 기록)는 development build에서 꺼져 있으므로 preview-prod 빌드로 확인합니다.
 
 ## 네이티브·EAS
@@ -29,6 +30,8 @@
 - 화면은 `lib/api.ts`와 `lib/api-request.ts`를 통해 acting-api를 호출합니다. 토큰·refresh·멱등
   재시도는 공용 요청 계층에 둡니다.
 - 자격증명은 `expo-secure-store`에, 그 밖에 기기에 남길 값은 AsyncStorage에 둡니다.
+- API 요청·응답 타입은 `apps/api/spec/openapi.json`에서 만든 `lib/api/v2-schema.d.ts`에서 가져오고 새로 손으로 쓰지 않습니다.
+  이 파일은 `npm run generate:v2-schema`로만 갱신합니다.
 
 ## 완료 기준
 

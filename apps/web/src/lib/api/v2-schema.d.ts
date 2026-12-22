@@ -7293,6 +7293,8 @@ export interface components {
         AdmissionResult: {
             /** Year */
             year: number;
+            /** Segment */
+            segment?: string | null;
             /** Quota */
             quota?: number | null;
             /** Applicants */

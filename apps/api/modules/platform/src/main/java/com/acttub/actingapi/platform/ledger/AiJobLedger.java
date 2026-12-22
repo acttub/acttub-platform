@@ -94,6 +94,14 @@ public interface AiJobLedger {
     }
 
     /**
+     * 하트비트 — 이 워커가 아직 쥔 실행 중 작업의 lease 시한을 {@code now + lease} 로 민다. 상태·시도 수·토큰은 그대로이고,
+     * 시한은 <b>뒤로만</b> 간다(지금 시한보다 이르면 그대로 둔다). 시한이 지났어도 아직 다시 집히지 않았으면 민다.
+     *
+     * @return 밀었으면 참. 거짓이면 이 워커의 작업이 아니다(끝났거나, 놓았거나, 다른 워커가 다시 집었다) — 하던 일을 멈춘다
+     */
+    boolean extendLease(UUID jobId, UUID leaseToken, Duration lease, Instant now);
+
+    /**
      * 성공으로 닫는다.
      *
      * @return 그런 작업이 없으면 거짓

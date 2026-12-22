@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.content.ads.domain.AdPicker;
 import com.acttub.actingapi.content.ads.domain.AdSlot;
+import com.acttub.actingapi.entitlement.entitlement.app.Entitlements;
 
 /**
  * 광고 칸 고르기와 노출·클릭 기록(SOMA-876).
@@ -28,17 +29,17 @@ public class AdService {
     public enum Event { IMPRESSION, CLICK }
 
     private final AdRepository repository;
-    private final ProStatusReader proStatus;
+    private final Entitlements entitlements;
     private final Settings settings;
     private final AdSlotSwitches switches;
     private final AdFrequency frequency;
     private final Clock clock;
 
-    public AdService(AdRepository repository, ProStatusReader proStatus, Settings settings, AdSlotSwitches switches,
+    public AdService(AdRepository repository, Entitlements entitlements, Settings settings, AdSlotSwitches switches,
             AdFrequency frequency, Clock clock) {
         this.frequency = frequency;
         this.repository = repository;
-        this.proStatus = proStatus;
+        this.entitlements = entitlements;
         this.settings = settings;
         this.switches = switches;
         this.clock = clock;
@@ -59,7 +60,7 @@ public class AdService {
             return new AdPicker.Pick(AdPicker.Kind.NONE, slot, null);
         }
         AdPicker.Viewer viewer = new AdPicker.Viewer(
-                userId, true, proStatus.pro(userId), AdPicker.practiceOn(userId, settings.practiceSlotPercent()));
+                userId, true, entitlements.pro(userId), AdPicker.practiceOn(userId, settings.practiceSlotPercent()));
         AdPicker.Pick pick = AdPicker.pick(slot, viewer, repository.activeFor(slot.key(), now), today(now));
         if (pick.kind() != AdPicker.Kind.NONE) {
             frequency.recordServe(userId, now);

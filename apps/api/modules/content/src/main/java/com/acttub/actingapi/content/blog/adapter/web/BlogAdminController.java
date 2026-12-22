@@ -20,6 +20,8 @@ import com.acttub.actingapi.content.blog.adapter.web.BlogDtos.ImageUploaded;
 import com.acttub.actingapi.content.blog.adapter.web.BlogDtos.PostFields;
 import com.acttub.actingapi.content.blog.app.BlogService;
 import com.acttub.actingapi.content.blog.domain.BlogDraft;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import tools.jackson.core.JacksonException;
@@ -56,6 +58,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
+@Access(AccessLevel.OUTSIDE_GATE)
 class BlogAdminController {
     private final BlogService blog;
     private final ObjectMapper mapper;

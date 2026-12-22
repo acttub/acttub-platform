@@ -38,6 +38,8 @@
 #   8-1. ops 필수 값이 빠지면 deploy.sh 가 9단계에서 빨강이고 ops healthcheck 가 찍은 .env 이름을 보여 준다. 되돌리면 초록
 #   9. 같은 이미지로 deploy.sh 를 다시 돌리면 초록이고 컨테이너가 하나도 바뀌지 않는다(멱등 — 두 번 해도 결과가 같다).
 #      web 이미지만 바꾸면 web 만 새 컨테이너이고 api 는 그대로다
+#   9-1. ops 프로필을 끈 배포는 떠 있는 ops 를 새 이미지로 맞추고, 내린 ops 는 띄우지 않는다. 내린 뒤 이름으로 띄우면
+#      release.env 의 이미지로 healthy 다(DEPLOY-HOME §3 의 필요할 때만 띄우기)
 #  10. restore-db.sh 왕복 — 지금 DB 를 pg_dump -Fc 로 뜬 뒤 바꾸고 복원하면 덤프 시점으로 돌아온다(행 수·manifest 일치,
 #      Flyway "up to date", 컨테이너 재생성 없음). 깨진 덤프·행 수 불일치는 exit≠0 이고 원래 DB 가 그대로다
 #      (백업 복구와 DB 옮기기가 같은 스크립트를 쓴다)
@@ -109,7 +111,7 @@ cleanup() {
   step "정리 (down -v, 이미지 삭제)"
   docker rm -f "$PROJECT-load" >/dev/null 2>&1 || true
   docker compose -p "$PROJECT" down -v --remove-orphans >/dev/null 2>&1 || true
-  docker image rm -f "$IMAGE" "$WEB_IMAGE" "$OPS_IMAGE" "$IMAGE-next" "$WEB_IMAGE-next" "$IMAGE-third" "$WEB_IMAGE-alt" >/dev/null 2>&1 || true
+  docker image rm -f "$IMAGE" "$WEB_IMAGE" "$OPS_IMAGE" "$IMAGE-next" "$WEB_IMAGE-next" "$IMAGE-third" "$WEB_IMAGE-alt" "$OPS_IMAGE-next" >/dev/null 2>&1 || true
   rm -rf "$WORK"
   return $status
 }
@@ -554,6 +556,28 @@ deploy_images "$IMAGE" "$WEB_IMAGE-alt" || fail "web 만 바꾼 배포가 실패
 [ "$(compose ps -q db proxy ops | sort)" = "$others_before" ] || fail "web 만 바꿨는데 db·proxy·ops 가 바뀌었다"
 echo "  api $(compose ps -q api | cut -c1-12) 그대로 · web 새 컨테이너"
 
+# ── 9-1. 프로필을 끈 채 필요할 때만 띄운 ops (DEPLOY-HOME §3) ──────────────────────
+# 프로필은 .env 를 고치지 않고 셸의 COMPOSE_PROFILES 로 끈다 — 셸 값이 --env-file 보다 앞서고, .env 를 고치면 env_file 로 읽는 api 까지
+# 새 판이 된다(8-1 과 같다). 내리기·띄우기는 DEPLOY-HOME §3 의 명령 그대로다. 끝나면 ops 는 처음 이미지로 떠 있다(11 단계가 기댄다).
+# deploy_profile_off <ops 이미지> — 지금 이미지(web 은 9 단계의 -alt)로, ops 프로필만 끈 배포
+deploy_profile_off() {
+  (cd "$WORK" && env DEPLOY_PULL_POLICY=missing COMPOSE_PROFILES=none "$HOME_DIR/deploy.sh" "$IMAGE" "$WEB_IMAGE-alt" "" "" "$1")
+}
+step "ops 프로필을 끈 배포 → 떠 있는 ops 는 새 이미지로 맞추고, 내린 ops 는 띄우지 않으며, 다시 띄우면 healthy"
+docker tag "$OPS_IMAGE" "$OPS_IMAGE-next"
+api_before="$(compose ps -q api)"
+deploy_profile_off "$OPS_IMAGE-next" || fail "ops 프로필을 끈 배포가 실패했다"
+[ "$(compose ps --format '{{.Image}} {{.Health}}' ops)" = "$OPS_IMAGE-next healthy" ] \
+  || fail "떠 있던 ops 가 새 이미지로 healthy 가 아니다: $(compose ps --format '{{.Image}} {{.Health}}' ops)"
+COMPOSE_PROFILES=none compose rm -sf ops >/dev/null 2>&1 || fail "ops 를 내리지 못했다"
+deploy_profile_off "$OPS_IMAGE" || fail "ops 를 내린 뒤의 배포가 실패했다"
+[ -z "$(compose ps -a -q ops)" ] || fail "내린 ops 를 배포가 다시 띄웠다"
+COMPOSE_PROFILES=none compose up -d --no-deps --wait --wait-timeout 180 ops >/dev/null 2>&1 || fail "ops 를 다시 띄우지 못했다"
+[ "$(compose ps --format '{{.Image}} {{.Health}}' ops)" = "$OPS_IMAGE healthy" ] \
+  || fail "다시 띄운 ops 가 release.env 의 이미지로 healthy 가 아니다: $(compose ps --format '{{.Image}} {{.Health}}' ops)"
+[ "$(compose ps -q api)" = "$api_before" ] || fail "ops 만 오갔는데 api 가 새 판이 됐다"
+echo "  떠 있던 ops → $OPS_IMAGE-next, 내린 ops 는 그대로 내려 있고, 다시 띄우면 $OPS_IMAGE"
+
 # ── 10. restore-db.sh 왕복 — 덤프 → DB 변경 → 복원 → 덤프 시점으로 돌아오고 Flyway 는 "up to date" ─────────
 # 백업 복구와 DB 옮기기가 같은 스크립트를 쓴다. 반증하는 것: 실패하면(깨진 덤프·행 수 불일치) 원래 DB 가
 # 그대로 남고 api 가 다시 healthy 다, 성공하면 DB 가 덤프와 같고 컨테이너는 재생성되지 않는다.
@@ -710,4 +734,4 @@ printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
 step "commit 불일치 되돌리기·롤백 중 긴 요청·같은 태그 재빌드 (격리 모형 앱 + 실제 nginx)"
 python3 "$HOME_DIR/rollout-test.py" "$WEB_IMAGE"
 
-printf '\n✔ 스모크 통과 — api·web·ops 이미지·deploy.sh(첫 배포·멱등 재실행·부하 중 무중단 재배포·healthy 실패와 commit 불일치의 되돌리기·롤백 중 긴 요청·ops 값 누락)·restore-db.sh 왕복(SMOKE_RESTORE=%s)·compose(web+api+db+proxy+ops, 망 별칭, ops 의 로그인·광고 주소·내부 관리자 API)·Flyway v1→v%s·proxy 경유 /health commit(api 이미지의 커밋) %s→%s\n' "${SMOKE_RESTORE:-true}" "$latest" "${COMMIT:0:7}" "${NEXT_COMMIT:0:7}"
+printf '\n✔ 스모크 통과 — api·web·ops 이미지·deploy.sh(첫 배포·멱등 재실행·부하 중 무중단 재배포·healthy 실패와 commit 불일치의 되돌리기·롤백 중 긴 요청·ops 값 누락·필요할 때만 띄운 ops)·restore-db.sh 왕복(SMOKE_RESTORE=%s)·compose(web+api+db+proxy+ops, 망 별칭, ops 의 로그인·광고 주소·내부 관리자 API)·Flyway v1→v%s·proxy 경유 /health commit(api 이미지의 커밋) %s→%s\n' "${SMOKE_RESTORE:-true}" "$latest" "${COMMIT:0:7}" "${NEXT_COMMIT:0:7}"

@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.ReadingVoiceConfiguration;
 import com.acttub.actingapi.reading.reading.adapter.voice.ReadingVoiceCoaching;
 import com.acttub.actingapi.platform.security.AccessGate;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/v2/reading")
 @ConditionalOnExpression(ReadingVoiceConfiguration.ENABLED)
+@Access(AccessLevel.PROTECTED)
 class ReadingVoiceController {
 
     private final ReadingVoiceCoaching coaching;
