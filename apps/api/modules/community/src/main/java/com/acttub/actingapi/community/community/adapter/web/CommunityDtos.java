@@ -71,9 +71,7 @@ final class CommunityDtos {
             List<PostImagePayload> images,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime createdAt,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt,
-            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
-                    description = "연습 영상 피드백 요청 글이면 영상의 공개 상태. 아니면 null. 재생 주소는 "
-                            + "`GET /v2/community/posts/{post_id}/feedback-video` 가 낸다")
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true)
             FeedbackRequestPayload feedbackRequest) {
     }
 
