@@ -50,7 +50,7 @@ beforeEach(() => {
 const submit = () => screen.getByRole('button', { name: '올리기' });
 const fill = async (body = '입시 독백 시간이 애매해서 질문드려요.') => {
   await fireEvent.press(await screen.findByRole('radio', { name: '질문' }));
-  await fireEvent.changeText(screen.getByLabelText('제목'), '독백 2분 넘으면 감점인가요?');
+  await fireEvent.changeText(screen.getByLabelText('제목 (선택)'), '독백 2분 넘으면 감점인가요?');
   await fireEvent.changeText(screen.getByLabelText('내용'), body);
 };
 
@@ -96,7 +96,7 @@ test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메�
   await render(<CommunityNewScreen />);
 
   expect(await screen.findByRole('radio', { name: '자유', selected: true })).toBeOnTheScreen();
-  expect(screen.getByLabelText('제목')).toHaveDisplayValue('[상대역 구함] 갈매기 · 니나');
+  expect(screen.getByLabelText('제목 (선택)')).toHaveDisplayValue('[상대역 구함] 갈매기 · 니나');
   expect(screen.getByText('글을 보고 메시지로 연락이 와요')).toBeOnTheScreen();
   // 손대지 않은 채로 나가면 버릴지 묻지 않는다.
   await fireEvent.press(screen.getByLabelText('뒤로'));
@@ -122,7 +122,7 @@ test('물어보기로 온 글은 질문 칸으로 열리고 메시지 안내는 
   await render(<CommunityNewScreen />);
 
   expect(await screen.findByRole('radio', { name: '질문', selected: true })).toBeOnTheScreen();
-  expect(screen.getByLabelText('제목')).toHaveDisplayValue('“여기서 쉬어요” 질문');
+  expect(screen.getByLabelText('제목 (선택)')).toHaveDisplayValue('“여기서 쉬어요” 질문');
   expect(screen.queryByText('글을 보고 메시지로 연락이 와요')).not.toBeOnTheScreen();
 });
 
@@ -148,6 +148,16 @@ test('그 밖의 실패는 버튼 위에 한 줄로 알린다', async () => {
   expect(await screen.findByText('글을 올리지 못했어요. 잠시 후 다시 올려 주세요.')).toBeOnTheScreen();
 });
 
+test('제목 없이 본문만으로 올린다', async () => {
+  createPost.mockResolvedValue({ id: 'new1' });
+  await render(<CommunityNewScreen />);
+  await fireEvent.changeText(screen.getByLabelText('내용'), '오늘 독백 연습 팁 있나요');
+  await fireEvent.press(submit());
+  await waitFor(() =>
+    expect(createPost).toHaveBeenCalledWith(expect.objectContaining({ title: '', body: '오늘 독백 연습 팁 있나요' })),
+  );
+});
+
 test('id 가 있으면 내 글을 불러와 고치고, 분류는 바꾸지 않는다', async () => {
   mockParams = { id: 'p1' };
   (api.communityPost as jest.Mock).mockResolvedValue({
@@ -165,7 +175,7 @@ test('id 가 있으면 내 글을 불러와 고치고, 분류는 바꾸지 않�
   expect(screen.getByRole('radio', { name: '자유' })).toBeSelected();
   expect(screen.getByRole('radio', { name: '질문' })).toBeDisabled();
 
-  await fireEvent.changeText(screen.getByLabelText('제목'), '연습실 구하는 팁 있나요');
+  await fireEvent.changeText(screen.getByLabelText('제목 (선택)'), '연습실 구하는 팁 있나요');
   await fireEvent.press(screen.getByRole('button', { name: '저장하기' }));
   await waitFor(() =>
     expect(api.updateCommunityPost).toHaveBeenCalledWith('p1', { title: '연습실 구하는 팁 있나요', body: '조용한 곳을 찾고 있어요', image_ids: [] }),

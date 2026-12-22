@@ -61,9 +61,9 @@ export type CommentListResponse = { comments: CommunityComment[]; next_cursor?: 
 export type LikeResponse = { like_count: number; liked_by_me: boolean };
 
 /** 글 만들기. `image_ids` 는 올려 둔 사진 id 0~5개, 보이는 순서대로. */
-export type PostWriteBody = { category_slug: string; title: string; body: string; image_ids: string[] };
+export type PostWriteBody = { category_slug: string; title?: string; body: string; image_ids: string[] };
 /** 글 고치기 — 제목·내용·사진(남길 것 + 새로 올린 것, 순서대로)을 통째로 보낸다. 분류는 그대로다. */
-export type PostUpdateBody = { title: string; body: string; image_ids: string[] };
+export type PostUpdateBody = { title?: string; body: string; image_ids: string[] };
 
 /** 사진 올릴 주소(POST /v2/community/images). `upload_headers` 를 그대로 붙여 PUT 한다. */
 export type CommunityImageIntent = {
@@ -127,6 +127,16 @@ export function bodyPreview(body: string): string {
   return body.replace(/\s+/g, ' ').trim();
 }
 
+/** 제목 없는 글인가(SOMA-1306). 서버는 빈 문자열을 주고, 옛 서버·캐시가 null 을 줘도 같게 본다. */
+export function hasPostTitle(post: { title?: string | null }): boolean {
+  return !!post.title?.trim();
+}
+
+/** 목록·홈·대화방에서 글을 알아볼 한 줄 — 제목, 없으면 본문 첫 부분. */
+export function postHeading(post: { title?: string | null; body?: string | null }): string {
+  return hasPostTitle(post) ? post.title!.trim() : bodyPreview(post.body ?? '');
+}
+
 /** "3분 전" — 챌린지 참여작과 같은 표기(lib/time-label). */
 export function relativeTime(iso: string, now?: Date): string {
   return postedAtLabel(iso, now);
@@ -179,13 +189,12 @@ export function charCount(text: string): number {
   return [...text].length;
 }
 
-/** 「올리기」를 켤 수 있는가 — 분류·제목·내용이 다 있고 길이 안이다. */
+/** 「올리기」를 켤 수 있는가 — 분류·내용이 있고 길이 안이다. 제목은 선택(SOMA-1306)이라 비어도 되지만 길면 안 된다. */
 export function canSubmitPost(input: { category: string | null; title: string; body: string }): boolean {
   const title = input.title.trim();
   const body = input.body.trim();
   return (
     !!input.category &&
-    title.length > 0 &&
     body.length > 0 &&
     charCount(title) <= TITLE_MAX &&
     charCount(body) <= BODY_MAX

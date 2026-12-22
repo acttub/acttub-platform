@@ -89,7 +89,7 @@ export default function CommunityNewScreen() {
     try {
       const post = await api.communityPost(id);
       setCategory(post.category_slug);
-      setTitle(post.title);
+      setTitle(post.title ?? '');
       setBody(post.body);
       resetImages(draftsFromPost(post));
     } catch {

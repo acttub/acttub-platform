@@ -26,6 +26,8 @@ import {
   boardFailure,
   boardFailureMessage,
   bodyPreview,
+  hasPostTitle,
+  postHeading,
   categoryChips,
   categoryLabel,
   fallbackCategories,
@@ -247,11 +249,13 @@ export function PostRow({ post, first, onPress }: { post: CommunityPost; first?:
       <View style={styles.rowText}>
         <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
         <Text style={styles.title} numberOfLines={1}>
-          {post.title}
+          {postHeading(post)}
         </Text>
-        <Text style={styles.preview} numberOfLines={1}>
-          {bodyPreview(post.body)}
-        </Text>
+        {hasPostTitle(post) ? (
+          <Text style={styles.preview} numberOfLines={1}>
+            {bodyPreview(post.body)}
+          </Text>
+        ) : null}
         <View style={styles.meta}>
           <DefaultAvatar size={18} radius={9} seed={avatarSeed(post)} />
           <Text style={styles.metaText} numberOfLines={1}>

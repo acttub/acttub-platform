@@ -4,6 +4,7 @@ import test from 'node:test';
 import { ApiError } from '../lib/api-request.ts';
 import {
   BODY_MAX,
+  TITLE_MAX,
   COMMUNITY_REPORT_REASONS,
   authorId,
   avatarSeed,
@@ -12,6 +13,8 @@ import {
   bodyCounter,
   bodyPreview,
   canSubmitPost,
+  hasPostTitle,
+  postHeading,
   categoryChips,
   displayName,
   draftsFromPost,
@@ -113,9 +116,12 @@ test('새 글 점은 최신 글이 마지막으로 본 시각보다 늦을 때�
   assert.equal(hasNewSince('bad', null), false);
 });
 
-test('올리기는 분류·제목·내용이 다 있고 길이 안일 때만 켠다', () => {
+test('올리기는 분류·내용이 있고(제목은 선택) 길이 안일 때만 켠다', () => {
   assert.equal(canSubmitPost({ category: null, title: '제목', body: '내용' }), false);
-  assert.equal(canSubmitPost({ category: 'free', title: ' ', body: '내용' }), false);
+  assert.equal(canSubmitPost({ category: 'free', title: ' ', body: '내용' }), true);
+  assert.equal(canSubmitPost({ category: 'free', title: '', body: '내용' }), true);
+  assert.equal(canSubmitPost({ category: 'free', title: '', body: '  \n ' }), false);
+  assert.equal(canSubmitPost({ category: 'free', title: '가'.repeat(TITLE_MAX + 1), body: '내용' }), false);
   assert.equal(canSubmitPost({ category: 'free', title: '제목', body: '' }), false);
   assert.equal(canSubmitPost({ category: 'free', title: '제목', body: '내용' }), true);
   assert.equal(canSubmitPost({ category: 'free', title: '제목', body: '가'.repeat(BODY_MAX + 1) }), false);
@@ -198,4 +204,14 @@ test('아는 분류는 앱 언어 이름, 모르는 분류는 서버 이름', as
   assert.deepEqual(categoryChips([{ slug: 'free', name: 'x' }]).map((c) => c.name), ['전체', '자유']);
   // 분류 목록을 못 받았을 때도 칩이 「전체」 하나만 남지 않는다.
   assert.deepEqual(fallbackCategories().map((c) => c.slug), ['free', 'question', 'promo']);
+});
+
+test('제목 없는 글은 본문 첫 부분으로 알아본다', () => {
+  assert.equal(hasPostTitle({ title: '' }), false);
+  assert.equal(hasPostTitle({ title: '  ' }), false);
+  assert.equal(hasPostTitle({ title: null }), false);
+  assert.equal(hasPostTitle({ title: '제목' }), true);
+  assert.equal(postHeading({ title: '제목', body: '내용' }), '제목');
+  assert.equal(postHeading({ title: '', body: '첫 줄\n둘째 줄' }), '첫 줄 둘째 줄');
+  assert.equal(postHeading({ title: null, body: '한 줄' }), '한 줄');
 });

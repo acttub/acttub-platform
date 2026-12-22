@@ -32,6 +32,7 @@ import {
   boardFailureMessage,
   categoryLabel,
   displayName,
+  hasPostTitle,
   isHiddenPost,
   isMine,
   isPostAuthor,
@@ -337,7 +338,7 @@ export default function CommunityPostScreen() {
             </View>
           ) : null}
           <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
-          <Text style={styles.title}>{post.title}</Text>
+          {hasPostTitle(post) ? <Text style={styles.title}>{post.title}</Text> : null}
           <View style={styles.author}>
             <DefaultAvatar size={28} radius={14} seed={avatarSeed(post)} />
             <AuthorName name={displayName(post)} style={styles.authorName} onPress={messageTarget(post) ? () => openMessage(post, 'post') : undefined} />
