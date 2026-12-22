@@ -36,6 +36,7 @@ import {
   isMine,
   isPostAuthor,
   postWriteFailure,
+  threadComments,
   relativeTime,
   type CommunityComment,
   type CommunityPost,
@@ -67,6 +68,8 @@ export default function CommunityPostScreen() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  /** 답글을 달 댓글. 있으면 입력칸 위에 「○○님에게 답글」을 보인다. */
+  const [replyTo, setReplyTo] = useState<CommunityComment | null>(null);
   const [reportTarget, setReportTarget] = useState<Target | null>(null);
   const [reporting, setReporting] = useState(false);
   /** 글 열기 기록은 처음 받았을 때 한 번만 — 돌아와 다시 받을 때는 남기지 않는다. */
@@ -162,8 +165,9 @@ export default function CommunityPostScreen() {
     setSending(true);
     setSendError(null);
     try {
-      const created = await api.createCommunityComment(post.id, { body });
+      const created = await api.createCommunityComment(post.id, replyTo ? { body, parent_comment_id: replyTo.id } : { body });
       setComments((prev) => [...prev, created]);
+      setReplyTo(null);
       setPost((p) => (p ? { ...p, comment_count: p.comment_count + 1 } : p));
       setDraft('');
       logEvent('community_comment_create', { post_id: post.id });
@@ -233,7 +237,13 @@ export default function CommunityPostScreen() {
         router.back();
       } else {
         await api.deleteCommunityComment(target.id);
-        setComments((prev) => prev.filter((c) => c.id !== target.id));
+        // 답글이 남은 상위 댓글은 빈자리로 두어 묶음을 잇고, 답글이 없으면 지운다(서버 목록과 같은 규칙).
+        setComments((prev) =>
+          prev.some((c) => c.parent_comment_id === target.id)
+            ? prev.map((c) => (c.id === target.id ? { ...c, placeholder: true, body: '', author: null, author_name: null, is_mine: false, mine: false } : c))
+            : prev.filter((c) => c.id !== target.id),
+        );
+        setReplyTo((r) => (r?.id === target.id ? null : r));
         setPost((p) => (p ? { ...p, comment_count: Math.max(0, p.comment_count - 1) } : p));
       }
     } catch {
@@ -373,10 +383,17 @@ export default function CommunityPostScreen() {
           <View style={styles.divider} />
 
           {commentsLoaded && comments.length === 0 ? <InlineEmpty title={t('communityPost.firstComment')} /> : null}
-          {comments.map((comment) => {
+          {threadComments(comments).map(({ comment, reply }) => {
+            if (comment.placeholder) {
+              return (
+                <View key={comment.id} style={styles.comment} testID="comment-placeholder">
+                  <Text style={styles.placeholderText}>{t('communityPost.deletedComment')}</Text>
+                </View>
+              );
+            }
             const mine = isMine(comment);
             return (
-              <View key={comment.id} style={styles.comment}>
+              <View key={comment.id} style={[styles.comment, reply && styles.reply]} testID={reply ? 'comment-reply' : undefined}>
                 <DefaultAvatar size={28} radius={14} seed={avatarSeed(comment)} />
                 <View style={styles.commentMain}>
                   <View style={styles.commentHead}>
@@ -400,6 +417,17 @@ export default function CommunityPostScreen() {
                   <Text style={styles.commentBody} selectable>
                     {comment.body}
                   </Text>
+                  <Pressable
+                    style={({ pressed }) => [styles.replyButton, pressed && styles.pressed]}
+                    hitSlop={8}
+                    onPress={() => {
+                      if (requireLogin()) setReplyTo(comment);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('communityPost.replyA11y', { name: displayName(comment) })}
+                    ph-label="community_comment_reply">
+                    <Text style={styles.replyButtonText}>{t('communityPost.reply')}</Text>
+                  </Pressable>
                 </View>
               </View>
             );
@@ -413,6 +441,16 @@ export default function CommunityPostScreen() {
 
         <View style={styles.bar}>
           {sendError || readable.hint ? <InlineErrorLine message={sendError ?? readable.hint ?? ''} /> : null}
+          {replyTo ? (
+            <View style={styles.replyBanner}>
+              <Text style={styles.replyBannerText} numberOfLines={1}>
+                {t('communityPost.replyingTo', { name: displayName(replyTo) })}
+              </Text>
+              <Pressable onPress={() => setReplyTo(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('communityPost.replyCancel')} ph-label="community_reply_cancel">
+                <Feather name="x" size={16} color={palette.textSub} />
+              </Pressable>
+            </View>
+          ) : null}
           {/* 댓글 입력은 챌린지 댓글과 같은 Chat/Composer 다(SOMA-1052) — 보낼 수 없으면 보내기를 그리지 않는다. */}
           <ChatComposer
             value={draft}
@@ -516,6 +554,12 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   commentBody: { ...type.body2, color: palette.text },
+  reply: { marginLeft: space[8], paddingVertical: space[2] },
+  placeholderText: { ...type.body2, color: palette.textMeta },
+  replyButton: { alignSelf: 'flex-start', paddingTop: space[1] },
+  replyButtonText: { ...type.caption, color: palette.textSub },
+  replyBanner: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingVertical: space[1] },
+  replyBannerText: { ...type.caption, color: palette.textSub, flex: 1 },
   more: { alignItems: 'center', paddingVertical: space[3] },
   moreText: { ...type.body2Bold, color: palette.blueDeep },
   bar: {

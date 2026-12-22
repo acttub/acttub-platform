@@ -51,6 +51,10 @@ export type CommunityComment = Authored & {
   body: string;
   created_at: string;
   updated_at?: string | null;
+  /** 답글이면 아래에 묶일 상위 댓글 id(한 단계). 일반 댓글·옛 서버는 없다. */
+  parent_comment_id?: string | null;
+  /** 지워졌거나 가려진 상위 댓글의 빈자리 — 답글 묶음을 잇는다. 내용·작성자가 없다. */
+  placeholder?: boolean;
 };
 
 export type CommunityCategory = { slug: string; name: string; description?: string | null };
@@ -107,6 +111,30 @@ export function authorId(item: Authored): string | null {
 /** 기본 얼굴 색을 정할 씨앗 — 작성자 id, 없으면 이름. 같은 사람은 글·댓글 어디서나 같은 색이다. */
 export function avatarSeed(item: Authored): string {
   return authorId(item) ?? displayName(item);
+}
+
+/** 화면에 그릴 댓글 한 줄 — `reply` 면 한 단계 들여 쓴다. */
+export type CommentRow = { comment: CommunityComment; reply: boolean };
+
+/**
+ * 서버가 준 작성순 댓글을 「상위 댓글 → 그 답글(작성순)」 묶음으로 다시 늘어놓는다. 서버 순서는 건드리지 않고 그리는 순서만 바꾼다.
+ * 상위 댓글이 목록에 없는 답글(차단 등으로 안 보이는 사람의 댓글에 단 것)은 제 자리에 들여 쓴 채 둔다.
+ */
+export function threadComments(comments: CommunityComment[]): CommentRow[] {
+  const ids = new Set(comments.map((c) => c.id));
+  const replies = new Map<string, CommunityComment[]>();
+  for (const c of comments) {
+    const parent = c.parent_comment_id;
+    if (parent && ids.has(parent)) replies.set(parent, [...(replies.get(parent) ?? []), c]);
+  }
+  const rows: CommentRow[] = [];
+  for (const c of comments) {
+    const parent = c.parent_comment_id;
+    if (parent && ids.has(parent)) continue;
+    rows.push({ comment: c, reply: !!parent });
+    for (const r of replies.get(c.id) ?? []) rows.push({ comment: r, reply: true });
+  }
+  return rows;
 }
 
 /** 신고로 가려져 나만 보는 글인가. */

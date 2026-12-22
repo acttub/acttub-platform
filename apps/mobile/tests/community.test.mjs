@@ -14,6 +14,7 @@ import {
   canSubmitPost,
   categoryChips,
   displayName,
+  threadComments,
   draftsFromPost,
   hasNewSince,
   imageIdsOf,
@@ -198,4 +199,13 @@ test('아는 분류는 앱 언어 이름, 모르는 분류는 서버 이름', as
   assert.deepEqual(categoryChips([{ slug: 'free', name: 'x' }]).map((c) => c.name), ['전체', '자유']);
   // 분류 목록을 못 받았을 때도 칩이 「전체」 하나만 남지 않는다.
   assert.deepEqual(fallbackCategories().map((c) => c.slug), ['free', 'question', 'promo']);
+});
+
+test('threadComments: 답글을 상위 댓글 바로 아래 작성순으로 묶고, 상위가 없는 답글은 제자리에서 들여 쓴다', () => {
+  const c = (id, parent) => ({ id, post_id: 'p', body: id, created_at: '2026-12-22T00:00:00Z', parent_comment_id: parent ?? null });
+  const rows = threadComments([c('a'), c('b'), c('a1', 'a'), c('x1', 'missing'), c('a2', 'a'), c('b1', 'b')]);
+  assert.deepEqual(rows.map((r) => [r.comment.id, r.reply]), [
+    ['a', false], ['a1', true], ['a2', true], ['b', false], ['b1', true], ['x1', true],
+  ]);
+  assert.deepEqual(threadComments([]), []);
 });
