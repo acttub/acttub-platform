@@ -11,7 +11,7 @@ import java.net.URLDecoder;
  * <p>현행 값은 {@code postgresql://user:pass@host:5432/db} 형태다
  * ({@code deploy/home/compose.yml}). Hikari 는 {@code jdbc:postgresql://…} 를 요구한다.
  * 로컬 설정과 서버 Compose 의 환경변수 계약을 유지하고
- * 여기서 변환만 한다 (apps/api/CONTRACT.md §5-6).
+ * 여기서 변환만 한다.
  */
 public record DatabaseUrl(String jdbcUrl, String username, String password) {
 

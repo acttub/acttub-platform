@@ -49,7 +49,7 @@ class PostgresVideoRetention implements VideoRetention {
      * {@code users} 행을 잡고 붙이므로 여기서 모은 뒤에 붙는 포스터는 없다(늦게 만든 것은 워커가 장부로 보낸다).
      */
     private List<String> objectKeys(UUID userId) {
-        // 은퇴한 예약 장부(upload_intents)는 Schema Entity 가 없어 native 로 둔다(CONTRACT §5-1).
+        // 은퇴한 예약 장부(upload_intents)는 Schema Entity 가 없어 native 로 둔다(CONTRACT §5-9).
         return NativeTuples.list(entityManager.createNativeQuery("""
                 SELECT object_key
                 FROM upload_intents
