@@ -381,7 +381,10 @@ class CommunityRepositoryIT {
 
         CommunityComment first = community.createComment(id(1), fan, "첫 댓글", false, null);
         community.createComment(id(1), author, "내 글에 내가", false, null);
-        community.createComment(id(1), blocked, "차단한 사람", false, null);
+        // 실명 글이면 차단한 사람은 글을 열 수 없다. 익명 글은 차단으로 가리지 않아 댓글은 달리지만 알림은 남지 않는다.
+        post(author, id(2), "visible", now);
+        jdbc.update("UPDATE community_posts SET anonymous=true WHERE id=?", id(2));
+        community.createComment(id(2), blocked, "차단한 사람", false, null);
         assertThat(jdbc.queryForList("SELECT kind FROM notifications WHERE user_id=?", String.class, author))
                 .containsExactly("post_commented");
         assertThat(jdbc.queryForList("SELECT actor_user_id FROM notifications WHERE user_id=?", UUID.class, author))
@@ -932,20 +935,23 @@ class CommunityRepositoryIT {
         CommunityComment[] comment = new CommunityComment[1];
         assertThat(statementsOf(() -> comment[0] = community.createComment(post, other, "댓글", false, null)))
                 .containsExactly(posts, imageRead, "insert community_comments", "update community_posts",
-                        "select user_blocks", "select notifications", "select user_profiles", "insert notifications on conflict",
+                        "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
+                        "select notifications", "select user_profiles", "insert notifications on conflict",
                         "select community_comments", "select community_anonymous_aliases");
         assertThat(statementsOf(() -> community.createComment(post, other, "익명", true, null)))
                 .as("익명 번호를 처음 받을 때")
                 .containsExactly(posts, imageRead, postLock, "select community_anonymous_aliases",
                         "select community_anonymous_aliases", "insert community_anonymous_aliases on conflict",
                         "select community_anonymous_aliases", "insert community_comments", "update community_posts",
-                        "select user_blocks", "select notifications", "select user_profiles", "insert notifications on conflict",
+                        "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
+                        "select notifications", "select user_profiles", "insert notifications on conflict",
                         "select community_comments", "select community_anonymous_aliases");
         assertThat(statementsOf(() -> community.createComment(post, other, "익명", true, null)))
                 .as("받은 번호가 있을 때")
                 .containsExactly(posts, imageRead, postLock, "select community_anonymous_aliases",
                         "insert community_comments", "update community_posts",
-                        "select user_blocks", "select notifications", "select user_profiles", "insert notifications on conflict",
+                        "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
+                        "select notifications", "select user_profiles", "insert notifications on conflict",
                         "select community_comments", "select community_anonymous_aliases");
         assertThat(statementsOf(() -> community.listComments(post, other, null, 20)))
                 .containsExactly(posts, imageRead, "select community_comments", "select community_anonymous_aliases");

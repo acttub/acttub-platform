@@ -15,8 +15,7 @@ ALTER TABLE public.notifications
     ADD CONSTRAINT ck_notifications_actor CHECK
         (kind IN ('entry_liked','entry_commented','post_commented','comment_replied') OR actor_user_id IS NULL),
     ADD CONSTRAINT ck_notifications_target CHECK (
-        CASE WHEN kind IN ('post_commented','comment_replied')
-             THEN post_id IS NOT NULL AND community_comment_id IS NOT NULL AND challenge_id IS NULL
-             ELSE post_id IS NULL AND community_comment_id IS NULL AND challenge_id IS NOT NULL END);
+        (kind IN ('post_commented','comment_replied') AND post_id IS NOT NULL AND community_comment_id IS NOT NULL AND challenge_id IS NULL)
+        OR (kind NOT IN ('post_commented','comment_replied') AND post_id IS NULL AND community_comment_id IS NULL AND challenge_id IS NOT NULL));
 CREATE INDEX ix_notifications_post ON public.notifications (post_id) WHERE post_id IS NOT NULL;
 CREATE INDEX ix_notifications_community_comment ON public.notifications (community_comment_id) WHERE community_comment_id IS NOT NULL;

@@ -11952,6 +11952,7 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string;
+                /** @description community 면 게시판 댓글·답글 알림도 준다. 빼면 챌린지 알림만(옛 앱) */
                 include?: string;
             };
             header?: never;
@@ -11974,6 +11975,7 @@ export interface operations {
     unread_notifications_v2_me_notifications_unread_count_get: {
         parameters: {
             query?: {
+                /** @description community 면 게시판 알림도 센다. 빼면 챌린지만 */
                 include?: string;
             };
             header?: never;

@@ -5888,6 +5888,7 @@
         }, {
           "name" : "include",
           "in" : "query",
+          "description" : "community 면 게시판 댓글·답글 알림도 준다. 빼면 챌린지 알림만(옛 앱)",
           "required" : false,
           "schema" : {
             "type" : "string",
@@ -5920,6 +5921,7 @@
         "parameters" : [ {
           "name" : "include",
           "in" : "query",
+          "description" : "community 면 게시판 알림도 센다. 빼면 챌린지만",
           "required" : false,
           "schema" : {
             "type" : "string",

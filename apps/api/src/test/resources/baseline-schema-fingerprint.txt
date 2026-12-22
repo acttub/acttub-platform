@@ -496,8 +496,9 @@ COLUMN notification_pushes.id ord=1 type=uuid len=- null=NO default=-
 COLUMN notification_pushes.stage ord=3 type=text len=- null=NO default=-
 COLUMN notification_pushes.user_id ord=4 type=uuid len=- null=NO default=-
 COLUMN notifications.actor_user_id ord=4 type=uuid len=- null=YES default=-
-COLUMN notifications.challenge_id ord=5 type=uuid len=- null=NO default=-
+COLUMN notifications.challenge_id ord=5 type=uuid len=- null=YES default=-
 COLUMN notifications.comment_id ord=7 type=uuid len=- null=YES default=-
+COLUMN notifications.community_comment_id ord=17 type=uuid len=- null=YES default=-
 COLUMN notifications.created_at ord=10 type=timestamptz len=- null=NO default=-
 COLUMN notifications.entry_id ord=6 type=uuid len=- null=YES default=-
 COLUMN notifications.event_key ord=8 type=text len=- null=NO default=-
@@ -505,6 +506,7 @@ COLUMN notifications.expires_at ord=12 type=timestamptz len=- null=NO default=-
 COLUMN notifications.group_key ord=9 type=text len=- null=NO default=-
 COLUMN notifications.id ord=1 type=uuid len=- null=NO default=-
 COLUMN notifications.kind ord=3 type=text len=- null=NO default=-
+COLUMN notifications.post_id ord=16 type=uuid len=- null=YES default=-
 COLUMN notifications.push_after ord=13 type=timestamptz len=- null=YES default=-
 COLUMN notifications.push_attempted_at ord=15 type=timestamptz len=- null=YES default=-
 COLUMN notifications.push_status ord=14 type=text len=- null=NO default=-
@@ -1559,17 +1561,18 @@ CONSTRAINT notification_pushes notification_pushes_stage_not_null NOT NULL stage
 CONSTRAINT notification_pushes notification_pushes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notification_pushes notification_pushes_user_id_not_null NOT NULL user_id
 CONSTRAINT notification_pushes uq_notification_pushes_stage UNIQUE (group_key, stage)
-CONSTRAINT notifications ck_notifications_actor CHECK (((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text])) OR (actor_user_id IS NULL)))
+CONSTRAINT notifications ck_notifications_actor CHECK (((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text, 'post_commented'::text, 'comment_replied'::text])) OR (actor_user_id IS NULL)))
 CONSTRAINT notifications ck_notifications_comment CHECK (((kind = 'entry_commented'::text) = (comment_id IS NOT NULL)))
-CONSTRAINT notifications ck_notifications_entry CHECK (((kind = 'challenge_ended'::text) = (entry_id IS NULL)))
-CONSTRAINT notifications ck_notifications_kind CHECK ((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text, 'challenge_ended'::text, 'entry_ai_report_ready'::text])))
+CONSTRAINT notifications ck_notifications_entry CHECK (((kind = ANY (ARRAY['challenge_ended'::text, 'post_commented'::text, 'comment_replied'::text])) = (entry_id IS NULL)))
+CONSTRAINT notifications ck_notifications_kind CHECK ((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text, 'challenge_ended'::text, 'entry_ai_report_ready'::text, 'post_commented'::text, 'comment_replied'::text])))
 CONSTRAINT notifications ck_notifications_pending CHECK (((push_status <> 'pending'::text) OR (push_after IS NOT NULL)))
 CONSTRAINT notifications ck_notifications_push_status CHECK ((push_status = ANY (ARRAY['pending'::text, 'attempted'::text, 'skipped'::text])))
+CONSTRAINT notifications ck_notifications_target CHECK ((((kind = ANY (ARRAY['post_commented'::text, 'comment_replied'::text])) AND (post_id IS NOT NULL) AND (community_comment_id IS NOT NULL) AND (challenge_id IS NULL)) OR ((kind <> ALL (ARRAY['post_commented'::text, 'comment_replied'::text])) AND (post_id IS NULL) AND (community_comment_id IS NULL) AND (challenge_id IS NOT NULL))))
 CONSTRAINT notifications fk_notifications_comment FOREIGN KEY (comment_id, entry_id) REFERENCES entry_comments(id, entry_id) ON DELETE CASCADE
 CONSTRAINT notifications fk_notifications_entry FOREIGN KEY (entry_id, challenge_id) REFERENCES challenge_entries(id, challenge_id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_challenge_id_fkey FOREIGN KEY (challenge_id) REFERENCES challenges(id)
-CONSTRAINT notifications notifications_challenge_id_not_null NOT NULL challenge_id
+CONSTRAINT notifications notifications_community_comment_id_fkey FOREIGN KEY (community_comment_id) REFERENCES community_comments(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_created_at_not_null NOT NULL created_at
 CONSTRAINT notifications notifications_event_key_not_null NOT NULL event_key
 CONSTRAINT notifications notifications_expires_at_not_null NOT NULL expires_at
@@ -1577,6 +1580,7 @@ CONSTRAINT notifications notifications_group_key_not_null NOT NULL group_key
 CONSTRAINT notifications notifications_id_not_null NOT NULL id
 CONSTRAINT notifications notifications_kind_not_null NOT NULL kind
 CONSTRAINT notifications notifications_pkey PRIMARY KEY (id)
+CONSTRAINT notifications notifications_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_push_status_not_null NOT NULL push_status
 CONSTRAINT notifications notifications_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_user_id_not_null NOT NULL user_id
@@ -2149,10 +2153,12 @@ INDEX CREATE INDEX ix_entry_saves_user ON public.entry_saves USING btree (user_i
 INDEX CREATE INDEX ix_entry_view_events_created ON public.entry_view_events USING btree (created_at)
 INDEX CREATE INDEX ix_invite_redemptions_inviter ON public.invite_redemptions USING btree (inviter_id, rewarded_at)
 INDEX CREATE INDEX ix_notification_pushes_created ON public.notification_pushes USING btree (created_at)
+INDEX CREATE INDEX ix_notifications_community_comment ON public.notifications USING btree (community_comment_id) WHERE (community_comment_id IS NOT NULL)
 INDEX CREATE INDEX ix_notifications_due ON public.notifications USING btree (push_after) WHERE (push_status = 'pending'::text)
 INDEX CREATE INDEX ix_notifications_entry ON public.notifications USING btree (entry_id)
 INDEX CREATE INDEX ix_notifications_expires ON public.notifications USING btree (expires_at)
 INDEX CREATE INDEX ix_notifications_inbox ON public.notifications USING btree (user_id, group_key, created_at DESC)
+INDEX CREATE INDEX ix_notifications_post ON public.notifications USING btree (post_id) WHERE (post_id IS NOT NULL)
 INDEX CREATE INDEX ix_script_cocreations_user ON public.script_cocreations USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX ix_user_blocks_received ON public.user_blocks USING btree (blocked_id, blocker_id)
 INDEX CREATE UNIQUE INDEX account_cleanup_operations_pkey ON public.account_cleanup_operations USING btree (id)
