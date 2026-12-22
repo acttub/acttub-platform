@@ -532,7 +532,7 @@ class CommunityEndpointIT {
             CountDownLatch start) throws Exception {
         ready.countDown();
         assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
-        return community.createComment(postId, authorId, "동시 댓글", false).id();
+        return community.createComment(postId, authorId, "동시 댓글", false, null).id();
     }
 
     // ── SOMA-873: 되살린 게시판 ────────────────────────────────────────────

@@ -5168,6 +5168,8 @@ export interface components {
              * @default false
              */
             anonymous: boolean;
+            /** Parent Comment Id */
+            parent_comment_id?: string | null;
         };
         /** CommentPayload */
         CommentPayload: {
@@ -5211,6 +5213,13 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Parent Comment Id */
+            parent_comment_id?: string | null;
+            /**
+             * Placeholder
+             * @description true 면 지워졌거나 가려진 상위 댓글의 빈자리다(본문은 안내 문구, 작성자 없음). 답글 묶음을 잇는 용도이고 신고·삭제할 수 없다
+             */
+            placeholder?: boolean;
         };
         /** CommunityImageUploadRequest */
         CommunityImageUploadRequest: {

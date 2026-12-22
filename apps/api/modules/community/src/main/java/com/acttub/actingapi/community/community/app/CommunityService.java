@@ -140,10 +140,12 @@ public class CommunityService {
     }
 
     public CommunityComment createComment(
-            UUID postId, UUID authorId, String body, boolean anonymous) {
+            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId) {
         rejectContactInfo(null, body);
         try {
-            return community.createComment(postId, authorId, body, anonymous);
+            return community.createComment(postId, authorId, body, anonymous, parentCommentId);
+        } catch (ParentCommentNotFound exception) {
+            throw commentNotFound(exception);
         } catch (CommunityContentNotFound exception) {
             throw postNotFound(exception);
         }

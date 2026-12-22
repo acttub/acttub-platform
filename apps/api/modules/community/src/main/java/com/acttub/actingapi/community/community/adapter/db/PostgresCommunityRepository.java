@@ -25,6 +25,7 @@ import com.acttub.actingapi.community.community.app.NotAuthor;
 import com.acttub.actingapi.community.community.app.Page;
 import com.acttub.actingapi.community.community.app.ReportingOwnContent;
 import com.acttub.actingapi.community.community.domain.CommunityCategory;
+import com.acttub.actingapi.community.community.app.ParentCommentNotFound;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.community.community.domain.PostImage;
@@ -94,7 +95,8 @@ class PostgresCommunityRepository implements CommunityRepository {
             comment.body AS body,
             comment.created_at AS created_at,
             comment.updated_at AS updated_at,
-            comment.status AS status
+            comment.status AS status,
+            comment.parent_comment_id AS parent_comment_id
             """;
 
     private final CommunityCategoryJpaRepository categories;
@@ -432,9 +434,13 @@ class PostgresCommunityRepository implements CommunityRepository {
                 JOIN users author ON author.id = comment.author_id
                 LEFT JOIN user_profiles author_profile ON author_profile.user_id = comment.author_id
                 WHERE comment.post_id = :postId
-                  AND (comment.status = 'visible'
-                       OR (comment.status = 'hidden' AND comment.author_id = CAST(:viewerId AS uuid)))
-                  AND %s
+                  AND ((comment.status = 'visible'
+                        OR (comment.status = 'hidden' AND comment.author_id = CAST(:viewerId AS uuid)))
+                       AND %s
+                       OR (comment.status IN ('deleted', 'hidden')
+                           AND EXISTS (SELECT 1 FROM community_comments reply
+                                       WHERE reply.parent_comment_id = comment.id
+                                         AND reply.status = 'visible')))
                   %s
                 ORDER BY comment.created_at ASC, comment.id ASC
                 LIMIT :fetchLimit
@@ -456,9 +462,11 @@ class PostgresCommunityRepository implements CommunityRepository {
             UUID postId,
             UUID authorId,
             String body,
-            boolean anonymous) {
+            boolean anonymous,
+            UUID parentCommentId) {
         return required(transaction.execute(status -> {
             CommunityPost parent = loadPost(postId, authorId, false);
+            UUID rootCommentId = resolveReplyRoot(postId, parentCommentId);
             if (anonymous && !parent.writtenAnonymouslyBy(authorId)) {
                 aliases.ensureAlias(postId, authorId);
             }
@@ -469,11 +477,23 @@ class PostgresCommunityRepository implements CommunityRepository {
                     authorId,
                     body,
                     anonymous,
+                    rootCommentId,
                     ContentStatus.VISIBLE));
             posts.incrementCommentCount(postId);
             CommunityComment created = loadComment(id, authorId);
             return created.named(parent, aliasMap(postId).get(created.authorId()));
         }));
+    }
+
+    /** 답글이 붙을 상위 댓글. 답글에 답하면 그 답글의 상위 댓글로 올린다(한 단계). 일반 댓글이면 {@code null}. */
+    private UUID resolveReplyRoot(UUID postId, UUID targetId) {
+        if (targetId == null) {
+            return null;
+        }
+        CommunityCommentJpaRepository.ReplyTarget target = comments.replyTarget(targetId)
+                .filter(row -> row.getPostId().equals(postId) && row.getStatus() == ContentStatus.VISIBLE)
+                .orElseThrow(ParentCommentNotFound::new);
+        return target.getParentCommentId() != null ? target.getParentCommentId() : targetId;
     }
 
     @Override
@@ -721,7 +741,10 @@ class PostgresCommunityRepository implements CommunityRepository {
     }
 
     private static CommunityComment commentWithStatus(Tuple row, UUID viewerId) {
-        return comment(row, viewerId).withStatus(row.get("status", String.class));
+        CommunityComment loaded = comment(row, viewerId)
+                .withStatus(row.get("status", String.class))
+                .withParent(row.get("parent_comment_id", UUID.class));
+        return loaded.needsPlaceholder() ? loaded.asPlaceholder() : loaded;
     }
 
     private static OffsetDateTime utc(Tuple row, String alias) {

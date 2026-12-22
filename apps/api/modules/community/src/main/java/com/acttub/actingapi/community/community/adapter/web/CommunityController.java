@@ -373,7 +373,8 @@ class CommunityController {
                 postId,
                 authorId(request),
                 trimmed("body", body.body()),
-                body.anonymous());
+                body.anonymous(),
+                body.parentCommentId());
         return ResponseEntity.status(201).body(commentPayload(comment));
     }
 
@@ -485,9 +486,11 @@ class CommunityController {
     }
 
     private static CommentPayload commentPayload(CommunityComment comment) {
-        AuthorPayload author = comment.anonymous()
-                ? new AuthorPayload(null, null, comment.alias())
-                : new AuthorPayload(comment.authorId(), comment.authorNickname(), null);
+        AuthorPayload author = comment.placeholder()
+                ? new AuthorPayload(null, null, null)
+                : comment.anonymous()
+                        ? new AuthorPayload(null, null, comment.alias())
+                        : new AuthorPayload(comment.authorId(), comment.authorNickname(), null);
         return new CommentPayload(
                 comment.id(),
                 comment.postId(),
@@ -499,7 +502,9 @@ class CommunityController {
                 comment.mine(),
                 comment.mine(),
                 comment.createdAt(),
-                comment.updatedAt());
+                comment.updatedAt(),
+                comment.parentCommentId(),
+                comment.placeholder());
     }
 
     private static String trimmed(String field, String raw) {
