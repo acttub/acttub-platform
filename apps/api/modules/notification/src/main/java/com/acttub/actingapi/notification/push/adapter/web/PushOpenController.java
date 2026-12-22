@@ -4,7 +4,9 @@ import java.util.List;
 
 import com.acttub.actingapi.notification.push.adapter.web.PushDtos.RecordPushOpenRequest;
 import com.acttub.actingapi.notification.push.app.PushService;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/push-opens")
+@Access(AccessLevel.OUTSIDE_GATE)
 class PushOpenController {
     private final PushService push;
     private final AccessGate auth;

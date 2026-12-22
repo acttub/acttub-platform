@@ -16,16 +16,16 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import com.acttub.actingapi.integration.ai.AiCallKind;
+import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /** Python {@code acting_llm.openai_client.generate_text}의 Responses REST 동형 이식. */
 @Component
 public class OpenAiResponsesClient implements TextGenerator {
 
-    static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(120);
     private static final URI RESPONSES_URI =
             URI.create("https://api.openai.com/v1/responses");
-    private static final int ATTEMPTS = 4;
     private static final Set<Integer> RETRY_STATUSES = Set.of(429, 503);
 
     /** 옵션 호출의 기본 응답 대기. 코치의 분류·답은 이 안에 든다. */
@@ -37,7 +37,7 @@ public class OpenAiResponsesClient implements TextGenerator {
     /** {@link GenerationOptions#timeout()} 을 따로 둔 호출의 전송기 — 대기 시간마다 하나를 만들어 둔다. */
     private final Function<Duration, OpenAiHttpTransport> timedTransports;
     private final ConcurrentHashMap<Duration, OpenAiHttpTransport> byTimeout = new ConcurrentHashMap<>();
-    private final Sleeper sleeper;
+    private final AiGateway gateway;
     private final Function<String, String> environment;
     /** 이 클라이언트가 읽는 키 변수. 앞이 기능 전용 키, 뒤는 옛 공용 키(마이그레이션 대체). */
     private final String featureKeyName;
@@ -47,18 +47,18 @@ public class OpenAiResponsesClient implements TextGenerator {
 
     /** 기존/비직접 코칭용 기본 클라이언트: OPENAI_COACH_API_KEY, 없으면 OPENAI_API_KEY. */
     @Autowired
-    public OpenAiResponsesClient(ObjectMapper objectMapper) {
-        this(objectMapper, COACH_KEY);
+    public OpenAiResponsesClient(ObjectMapper objectMapper, AiGateway gateway) {
+        this(objectMapper, COACH_KEY, gateway);
     }
 
     /** 기능 전용 키 변수를 지정한 클라이언트. 비어 있으면 OPENAI_API_KEY 로 대체한다. */
-    OpenAiResponsesClient(ObjectMapper objectMapper, String featureKeyName) {
+    OpenAiResponsesClient(ObjectMapper objectMapper, String featureKeyName, AiGateway gateway) {
         this(
                 objectMapper,
-                new RestClientOpenAiTransport(REQUEST_TIMEOUT),
+                new RestClientOpenAiTransport(AiCallKind.OPENAI_DEFAULT.attemptTimeout()),
                 new RestClientOpenAiTransport(BOUNDED_TIMEOUT),
                 readTimeout -> new RestClientOpenAiTransport(BOUNDED_TIMEOUT, readTimeout),
-                Sleeper.real(),
+                gateway,
                 System::getenv,
                 featureKeyName);
     }
@@ -66,9 +66,9 @@ public class OpenAiResponsesClient implements TextGenerator {
     OpenAiResponsesClient(
             ObjectMapper objectMapper,
             OpenAiHttpTransport transport,
-            Sleeper sleeper,
+            AiGateway gateway,
             Function<String, String> environment) {
-        this(objectMapper, transport, transport, timeout -> transport, sleeper, environment, COACH_KEY);
+        this(objectMapper, transport, transport, timeout -> transport, gateway, environment, COACH_KEY);
     }
 
     OpenAiResponsesClient(
@@ -76,9 +76,9 @@ public class OpenAiResponsesClient implements TextGenerator {
             OpenAiHttpTransport transport,
             OpenAiHttpTransport boundedTransport,
             Function<Duration, OpenAiHttpTransport> timedTransports,
-            Sleeper sleeper,
+            AiGateway gateway,
             Function<String, String> environment) {
-        this(objectMapper, transport, boundedTransport, timedTransports, sleeper, environment, COACH_KEY);
+        this(objectMapper, transport, boundedTransport, timedTransports, gateway, environment, COACH_KEY);
     }
 
     OpenAiResponsesClient(
@@ -86,7 +86,7 @@ public class OpenAiResponsesClient implements TextGenerator {
             OpenAiHttpTransport transport,
             OpenAiHttpTransport boundedTransport,
             Function<Duration, OpenAiHttpTransport> timedTransports,
-            Sleeper sleeper,
+            AiGateway gateway,
             Function<String, String> environment,
             String featureKeyName) {
         this.featureKeyName = featureKeyName;
@@ -94,7 +94,7 @@ public class OpenAiResponsesClient implements TextGenerator {
         this.transport = transport;
         this.boundedTransport = boundedTransport;
         this.timedTransports = timedTransports;
-        this.sleeper = sleeper;
+        this.gateway = gateway;
         this.environment = environment;
     }
 
@@ -129,7 +129,10 @@ public class OpenAiResponsesClient implements TextGenerator {
         OpenAiHttpResponse response;
         try {
             // Routed stages own their bounded retry/fallback policy; avoid nested 120s retries.
-            response = options == null ? retryingRequest(request) : transportFor(options).exchange(request);
+            response = options == null
+                    ? gateway.call(AiCallKind.OPENAI_DEFAULT, () -> transport.exchange(request),
+                            answer -> RETRY_STATUSES.contains(answer.status()))
+                    : transportFor(options).exchange(request);
         } catch (IOException failure) {
             throw new OpenAiConnectionException(failure);
         }
@@ -176,29 +179,6 @@ public class OpenAiResponsesClient implements TextGenerator {
 
     private OpenAiHttpTransport transportFor(GenerationOptions options) {
         return options.timeout() == null ? boundedTransport : byTimeout.computeIfAbsent(options.timeout(), timedTransports);
-    }
-
-    private OpenAiHttpResponse retryingRequest(OpenAiHttpRequest request) {
-        Duration delay = Duration.ofSeconds(1);
-        for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-            OpenAiHttpResponse response = null;
-            try {
-                response = transport.exchange(request);
-            } catch (IOException exc) {
-                if (attempt == ATTEMPTS - 1) {
-                    throw new OpenAiConnectionException(exc);
-                }
-            }
-            if (response != null && !RETRY_STATUSES.contains(response.status())) {
-                return response;
-            }
-            if (response != null && attempt == ATTEMPTS - 1) {
-                return response;
-            }
-            sleeper.sleep(delay);
-            delay = delay.multipliedBy(2);
-        }
-        throw new IllegalStateException("OpenAI 요청을 완료하지 못했습니다.");
     }
 
     private String requiredApiKey() {
@@ -255,21 +235,5 @@ public class OpenAiResponsesClient implements TextGenerator {
         }
         JsonNode value = parent.get(field);
         return value != null && value.isIntegralNumber() ? LenientJson.intValue(value) : 0;
-    }
-
-    @FunctionalInterface
-    interface Sleeper {
-        void sleep(Duration duration);
-
-        static Sleeper real() {
-            return duration -> {
-                try {
-                    Thread.sleep(duration);
-                } catch (InterruptedException exc) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("OpenAI 재시도 대기가 중단됐습니다.", exc);
-                }
-            };
-        }
     }
 }

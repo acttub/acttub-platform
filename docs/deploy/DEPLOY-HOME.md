@@ -51,7 +51,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 
 | 설정 | 확인할 값 |
 |---|---|
-| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`, `COMPOSE_PROFILES=edge,backup,pron` |
+| 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`. `COMPOSE_PROFILES`는 운영 `edge,backup,pron`(대시보드를 켜면 `ops`도), dev `edge,backup`이다. dev의 `pron`·`ops`는 [필요할 때만 띄운다](#dev에서-필요할-때만-띄우기) |
 | DB | `POSTGRES_PASSWORD`; 사용자·DB 기본값은 `acttub`. `DATABASE_URL`은 Compose가 조립 |
 | 기존 운영 인증 | `JWT_SECRET`, `ADMIN_OPS_TOKEN`, Apple·Google OAuth client ID를 기존 운영과 대조 |
 | 계정 비밀 | `ACCOUNT_IDENTITY_HASH_KEY`, `ACCOUNT_TOKEN_ENCRYPTION_KEY`. 첫 배포 전에 넣고 바꾸지 않는다. 없으면 배포가 멈춘다 |
@@ -64,7 +64,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 | 모니터링 | `MONITORING_TOKEN`·`MONITORING_ENVIRONMENT`(선택). 값과 짝은 [수집 구성 「최초 준비」](../../deploy/monitoring/README.md#최초-준비)를 따른다 |
 | 파일 저장소 | Cloudflare R2. `S3_BUCKET`(환경별 파일 버킷), `S3_ENDPOINT`(R2 주소), `AWS_REGION`, `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`(R2 API 토큰. 그 환경의 파일 버킷과 그 환경의 백업 버킷에만 객체 읽기·쓰기 권한이 있다). 값의 모양은 `.env.example`을 따른다. 이름의 S3·AWS는 S3 API의 이름이다. 백업도 같은 주소와 키를 쓴다 |
 | 터널 | 환경별 `TUNNEL_TOKEN`; Cloudflare 서비스 주소는 `http://web:3000`(`edge` 망에서 proxy가 받는다, §1) |
-| 운영 대시보드 | `COMPOSE_PROFILES`에 `ops`를 더하고 `.env.example`의 ops 절 키를 채운다. 관리자 토큰은 `ADMIN_OPS_TOKEN`을 같이 쓴다. 켠 채 필수 값이 비면 ops의 healthcheck가 빠진 이름을 찍고 배포가 빨강이다. 터널에는 §1 표의 대시보드 주소를 `http://ops:4321`로 잇는다 |
+| 운영 대시보드 | `.env.example`의 ops 절 키를 채우고, 운영은 `COMPOSE_PROFILES`에 `ops`를 더한다(dev는 더하지 않는다). 관리자 토큰은 `ADMIN_OPS_TOKEN`을 같이 쓴다. 켠 채 필수 값이 비면 ops의 healthcheck가 빠진 이름을 찍고 배포가 빨강이다. 터널에는 §1 표의 대시보드 주소를 `http://ops:4321`로 잇는다 |
 | 백업 | 환경별 R2 백업 버킷(`BACKUP_S3_BUCKET`)과 prefix(`BACKUP_S3_PREFIX`), 파일 저장소와 같은 토큰, §5의 주기·실제 업로드 확인 |
 | 운영 자원 | 운영 `.env`에 `.env.example`의 prod 값으로 `API_MEM_LIMIT`·`WEB_MEM_LIMIT`·`DB_MEM_LIMIT`을 적는다. 비우면 dev 크기다 |
 | 워커·인증 | 운영의 워커·정리 작업은 켜 둔다(복원 중에는 [§7](#7-db와-호스트-복구) 2단계의 스위치를 끈다). 운영에서 `DEVELOPMENT_AUTH_PROVIDER` 비활성 |
@@ -133,8 +133,8 @@ Actions가 GHCR에 같은 이름이 없는 이미지만 빌드·게시한 뒤 �
 `db-manifest.sql`·`schema-fingerprint.sql`을 함께 전송한다.
 `deploy.sh`는 바뀐 web·api만 옛 것 옆에 새로 띄워 proxy를 넘기는 무중단 배포를 하고, 실패하면 옛 컨테이너가 계속 응답하게
 되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다.
-`deploy.sh`는 받은 `PRON_IMAGE`를 `release.env`에 쓰고, `.env`의 `COMPOSE_PROFILES`에 `pron`이 있으면 새 api가 응답한 뒤
-채점 서비스를 바꾼다. 이미지가 같으면 그대로 둔다. 바꾸는 동안(모델을 올리는 수십 초) 채점 요청은 실패한다 — 그 줄은
+`deploy.sh`는 받은 `PRON_IMAGE`를 `release.env`에 쓰고, `.env`의 `COMPOSE_PROFILES`에 `pron`이 있거나 채점 서비스가 떠 있으면
+새 api가 응답한 뒤 채점 서비스를 바꾼다. 이미지가 같으면 그대로 둔다. 바꾸는 동안(모델을 올리는 수십 초) 채점 요청은 실패한다 — 그 줄은
 「채점 실패」로 빠지고, 보낸 줄이 모두 실패하면 그 시도가 다시 줄 선다. 이미지가 바뀐 배포는 서버가 수 GB를 당기므로 디스크를 먼저 본다.
 `release.env`가 뒤에 읽히므로 `.env`에 `PRON_IMAGE`가 남아 있어도 쓰이지 않는다.
 `ops` 프로필도 같은 자리에서 `OPS_IMAGE`로 맞춘다. 옆에 띄워 넘기지 않으므로 이미지가 바뀐 배포는 ops를 다시 만들어 그동안(몇 초)
@@ -157,11 +157,31 @@ docker compose --env-file .env --env-file release.env logs --since 10m --tail 10
 curl -fsS https://acttub.com/health
 ```
 
-배포 워크플로는 `deploy.sh`에 기능 스위치를 `DEPLOY_` 접두사로 넘기고(예: `DEPLOY_THREE_LAYERS_ENABLED`), 스크립트는
+배포 워크플로는 `deploy.sh`에 기능 스위치를 `DEPLOY_` 접두사로 넘기고(예: `DEPLOY_PRACTICE_REMINDER_ENABLED`), 스크립트는
 받은 값을 `release.env`에 `ACTTUB_` 이름(친구 초대·무료 코칭 한도·보상형 광고는 설정 이름 그대로)으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
 `.env`·`compose.yml`·앱의 기본값을 따른다.
 
 환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 `.env`를 따른다.
+
+### dev에서 필요할 때만 띄우기
+
+dev와 운영 두 스택이 서버 하나의 메모리를 나눠 쓴다. 그래서 dev의 채점 서비스(`pron`)와 운영 대시보드(`ops`)는 dev
+`COMPOSE_PROFILES`에 넣지 않고, 볼 일이 있을 때 dev 디렉터리에서 띄웠다가 다 쓰면 내린다. `.env`는 고치지 않는다.
+
+```bash
+cd /svc/acttub/dev
+docker compose --env-file .env --env-file release.env up -d --no-deps --wait --wait-timeout 180 pron   # 띄우기(ops도 같다)
+docker compose --env-file .env --env-file release.env ps pron ops                                      # 떠 있는지
+docker compose --env-file .env --env-file release.env rm -sf pron                                      # 내리기
+```
+
+- 서비스 이름을 부르면 Compose가 그 프로필을 켠다. 이미지는 `release.env`에 적힌 지금 배포의 것이고, 서버에 없으면 받는다.
+  채점 서비스 이미지는 수 GB지만 운영과 입력이 같으면 이미 있다. `--no-deps`는 ops가 기대는 proxy를 건드리지 않게 둔다.
+- 떠 있는 동안 배포가 돌면 켠 프로필과 같이 새 이미지로 바꾼다. 내린 것은 배포가 다시 띄우지 않는다. 내리지 않으면
+  다음 배포 뒤에도 떠 있으므로 다 쓰면 내린다.
+- pron이 내려 있으면 dev의 리딩 발음 보고서는 채점 서비스에 닿지 못해 `PRON_REPORT_MAX_ATTEMPTS`번 시도한 뒤 실패로 끝나고,
+  시도마다 Sentry(dev)에 오류가 남는다. 리딩 녹음 코칭은 소리를 재지 않고 대본으로만 묻는다. 둘을 볼 때는 먼저 띄운다.
+- ops가 내려 있으면 §1 표의 dev 대시보드 주소는 터널 오류를 낸다.
 
 ### 로그
 
@@ -194,9 +214,10 @@ proxy가 없던 커밋(SOMA-700 이전)으로 되돌리면 옛 `deploy.sh`가 pr
 직전 이미지 재배포도 Git revert도 이미 적용된 DB 마이그레이션이나 사용자 쓰기를 되돌리지 않는다.
 실패한 마이그레이션은 부분 적용도 이력도 남기지 않으므로(`FlywayForwardMigrationTest`) 원인을 고쳐 다시 배포한다.
 §3의 기능 스위치로 켠 경로는 같은 이미지에 그 값을 false로 넘겨 `deploy.sh`를 다시 실행하면 끈다. 다음
-워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)를 끄면 새 연습이 옛 경로로 만들어지고,
-이미 만든 신형 연습·노트는 계속 읽고 다시 분석하지 않는다([practice.start](../specs/practice/start.md#규칙제약)). 신형 회차의 코치는
-늘 직접 영상 코칭이다(직접 영상 스위치는 지웠다, SOMA-1126).
+워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)는 스위치로 끄지 않는다. API가 계약 헤더만 보고
+정하고([practice.start](../specs/practice/start.md#규칙제약)), 신형 회차의 코치는 늘 직접 영상 코칭이다(직접 영상 스위치는 지웠다,
+SOMA-1126). 배포가 `ACTTUB_THREE_LAYERS_ENABLED=true`를 계속 넘기고 compose의 기본값도 true인 까닭은 이 스위치를 읽던 옛
+API 이미지(SOMA-1371 앞)다. 위처럼 스위치 없이 `deploy.sh`로 그 이미지에 되돌려도 새 연습이 옛 경로로 만들어지지 않는다. 되돌릴 운영 이미지가 모두 그 뒤이면 워크플로·`deploy.sh`·compose에서 함께 지운다.
 
 이미지를 되돌릴 때는 신형 기록·노트를 읽는 코드(신형 reader)가 있는 이미지로만 되돌린다. 내부 handoff v2는 구버전 API가 만들 수
 없으므로 열린 v2 대화와 끝나지 않은 노트 작업을 먼저 확인한다([practice.note 「적용 범위와 호환」](../specs/practice/note.md#적용-범위와-호환)).

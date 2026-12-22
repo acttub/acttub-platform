@@ -1,5 +1,7 @@
 package com.acttub.actingapi.reading.reading.adapter.web;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.StatusResponse;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.SynthesizeRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.SynthesizeResponse;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/v2/reading/voice")
+@Access(AccessLevel.PROTECTED)
 class VoiceController {
     private final CloudVoiceService voices;
     private final VoiceSetCatalog voiceSets;

@@ -16,8 +16,10 @@ import com.acttub.actingapi.community.challenge.app.ReportRepository.AdminReport
 import com.acttub.actingapi.community.challenge.app.ReportRepository.AdminReportPage;
 import com.acttub.actingapi.community.challenge.app.ReportRepository.Filed;
 import com.acttub.actingapi.community.challenge.app.ReportRepository.NewReport;
+import com.acttub.actingapi.community.challenge.app.UserBlocking.Counterpart;
 import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
 import com.acttub.actingapi.platform.text.InputCharset;
+import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import com.acttub.actingapi.platform.web.CanonicalJson;
 import com.acttub.actingapi.platform.web.Hashing;
@@ -32,18 +34,20 @@ public class ReactionService {
     private static final Set<String> RESOLUTIONS = Set.of("kept_hidden", "dismissed");
     private final ReactionRepository reactions;
     private final ReportRepository reports;
+    private final UserBlocking blocking;
     private final ReportNotifier notifier;
     private final CanonicalJson canonical;
     private final Clock clock;
 
-    public ReactionService(ReactionRepository reactions, ReportRepository reports, CanonicalJson canonical, Clock clock) {
-        this(reactions, reports, canonical, clock, ReportNotifier.NONE);
+    public ReactionService(ReactionRepository reactions, ReportRepository reports, UserBlocking blocking, CanonicalJson canonical,
+                           Clock clock) {
+        this(reactions, reports, blocking, canonical, clock, ReportNotifier.NONE);
     }
 
     @Autowired
-    public ReactionService(ReactionRepository reactions, ReportRepository reports, CanonicalJson canonical, Clock clock,
-                           ReportNotifier notifier) {
-        this.reactions = reactions; this.reports = reports; this.canonical = canonical; this.clock = clock;
+    public ReactionService(ReactionRepository reactions, ReportRepository reports, UserBlocking blocking, CanonicalJson canonical,
+                           Clock clock, ReportNotifier notifier) {
+        this.reactions = reactions; this.reports = reports; this.blocking = blocking; this.canonical = canonical; this.clock = clock;
         this.notifier = notifier == null ? ReportNotifier.NONE : notifier;
     }
 
@@ -67,7 +71,12 @@ public class ReactionService {
 
     public void deleteComment(UUID viewer, UUID commentId) { reactions.deleteComment(viewer, commentId, clock.instant()); }
 
-    public Blocked block(UUID viewer, UUID target, boolean on) { return reactions.block(viewer, target, on, clock.instant()); }
+    public Blocked block(UUID viewer, UUID target, boolean on) {
+        if (viewer.equals(target)) throw new ApiException(422, "self_block");
+        if (on) blocking.block(viewer, target, Counterpart.ACTIVE_ONLY, clock.instant());
+        else blocking.unblock(viewer, target);
+        return new Blocked(target, on);
+    }
 
     public BlockList blocks(UUID viewer) { return reactions.blocks(viewer); }
 

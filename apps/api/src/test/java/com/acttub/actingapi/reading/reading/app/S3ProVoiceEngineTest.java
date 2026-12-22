@@ -47,6 +47,7 @@ class S3ProVoiceEngineTest {
         FakeStage free = stage("openrouter_free", false), fish = stage("fish_free", false), paid = stage("openrouter_paid", true);
         Voiced voiced = engine(free, fish, paid).synthesize("가지 마.", VOICE, Purpose.NOW, deadline());
         assertThat(voiced.stage()).isEqualTo("openrouter_free");
+        assertThat(voiced.paid()).as("무료 단계만 썼다").isFalse();
         assertThat(free.calls).singleElement().extracting(Call::text, Call::voice).containsExactly("가지 마.", VOICE);
         assertThat(fish.calls).isEmpty();
         assertThat(paid.calls).isEmpty();
@@ -231,6 +232,7 @@ class S3ProVoiceEngineTest {
         String line = "가".repeat(199) + "." + "나".repeat(199) + "." + "다".repeat(99) + ".";
         Voiced voiced = engine(free, paid).synthesize(line, VOICE, Purpose.NOW, deadline());
         assertThat(voiced.stage()).isEqualTo("openrouter_paid");
+        assertThat(voiced.paid()).as("유료 단계를 쓴 조각이 있다").isTrue();
         assertThat(paid.calls).extracting(Call::text).contains("나".repeat(199) + ".");
         assertThat(pcmBytes(voiced.wav())).as("세 조각을 모두 이었다").isEqualTo((200 + 200 + 100) * 10 * 2);
     }
