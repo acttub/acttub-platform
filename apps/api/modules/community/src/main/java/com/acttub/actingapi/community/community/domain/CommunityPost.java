@@ -55,6 +55,12 @@ public record CommunityPost(
     public record ChallengeRef(UUID id, String line, String work, String character) {
     }
 
+    /** 글에 묶인 챌린지 대사를 채운(또는 비운) 같은 글. */
+    public CommunityPost withChallenge(ChallengeRef value) {
+        return new CommunityPost(id, authorId, anonymous, categorySlug, categoryName, authorNickname, title, body,
+                likeCount, commentCount, viewCount, likedByMe, mine, createdAt, updatedAt, status, images, value);
+    }
+
     /** 붙은 사진(보여 줄 순서)을 채운 같은 글. 사진은 글 행과 따로 한 번에 읽어 붙인다. */
     public CommunityPost withImages(List<PostImage> value) {
         return new CommunityPost(id, authorId, anonymous, categorySlug, categoryName, authorNickname, title, body,
