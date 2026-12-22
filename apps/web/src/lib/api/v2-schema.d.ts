@@ -1428,6 +1428,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/community/posts/{post_id}/recruitment/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Partner Recruitment
+         * @description 모집을 마감한다. 글쓴이만 할 수 있고(남이면 403 not_author), 모집 글이 아니거나 지워진 글이면 404 post_not_found. 이미 마감했으면 그대로 200이다. 마감한 글은 모집 중 목록에서 빠진다.
+         */
+        post: operations["close_partner_recruitment_v2_community_posts__post_id__recruitment_close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/community/posts/{post_id}/likes": {
         parameters: {
             query?: never;
@@ -1458,6 +1478,26 @@ export interface paths {
         put?: never;
         /** Create Comment */
         post: operations["create_comment_v2_community_posts__post_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/community/partner-recruitments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Partner Recruitment Post
+         * @description 연습 파트너 모집 글을 자유 칸에 쓴다(실명만). 필요한 역할·가능한 시간대·연습 방식을 함께 받고, 글과 모집 정보가 한 번에 남는다. 제목·본문·역할·시간대에 연락처가 있으면 422 community_contact_info, 모집 칸이 비었거나 연습 방식이 셋 중 하나가 아니면 400 invalid_recruitment. 연락은 글쓴이 이름의 1:1 메시지로 한다.
+         */
+        post: operations["create_partner_recruitment_v2_community_partner_recruitments_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5095,6 +5135,33 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /** PartnerRecruitmentPayload */
+        PartnerRecruitmentPayload: {
+            /**
+             * Roles
+             * @description 필요한 역할
+             */
+            roles: string;
+            /**
+             * Time Slots
+             * @description 가능한 시간대
+             */
+            time_slots: string;
+            /**
+             * Practice Mode
+             * @description 연습 방식(온라인·대면·상관없음)
+             * @enum {string}
+             */
+            practice_mode: "online" | "in_person" | "either";
+            /**
+             * Status
+             * @description open 은 모집 중, closed 는 마감
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** Closed At */
+            closed_at: string | null;
+        };
         /** PostPayload */
         PostPayload: {
             /**
@@ -5151,6 +5218,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            partner_recruitment?: components["schemas"]["PartnerRecruitmentPayload"] | null;
         };
         /** LikeResponse */
         LikeResponse: {
@@ -5211,6 +5279,28 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** PartnerRecruitmentWriteRequest */
+        PartnerRecruitmentWriteRequest: {
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /**
+             * Roles
+             * @description 필요한 역할
+             */
+            roles: string;
+            /**
+             * Time Slots
+             * @description 가능한 시간대
+             */
+            time_slots: string;
+            /**
+             * Practice Mode
+             * @enum {string}
+             */
+            practice_mode: "online" | "in_person" | "either";
         };
         /** CommunityImageUploadRequest */
         CommunityImageUploadRequest: {
@@ -10103,6 +10193,8 @@ export interface operations {
                 category?: string | null;
                 cursor?: string | null;
                 limit?: number | null;
+                /** @description true 면 모집 중인 연습 파트너 모집 글만(마감한 글·일반 글은 빠진다) */
+                recruiting?: boolean;
             };
             header?: never;
             path?: never;
@@ -10159,6 +10251,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_partner_recruitment_v2_community_posts__post_id__recruitment_close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerRecruitmentPayload"];
                 };
             };
         };
@@ -10290,6 +10404,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_partner_recruitment_v2_community_partner_recruitments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerRecruitmentWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostPayload"];
                 };
             };
         };

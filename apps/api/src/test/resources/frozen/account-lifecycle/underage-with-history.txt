@@ -98,6 +98,8 @@ community_comments: 2행 → 0행
   author_id=남: 1 → 0
   - <남→본인/게시글 댓글>
   - <본인→남/게시글 댓글>
+community_partner_recruitments: 2행 → 1행
+  - <본인/게시글>
 community_post_images: 4행 → 2행
   uploader_id=본인: 2 → 0
   uploader_id=남: 2 → 2

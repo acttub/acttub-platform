@@ -3336,6 +3336,16 @@
             } ],
             "title" : "Limit"
           }
+        }, {
+          "name" : "recruiting",
+          "in" : "query",
+          "description" : "true 면 모집 중인 연습 파트너 모집 글만(마감한 글·일반 글은 빠진다)",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false,
+            "title" : "Recruiting"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -3394,6 +3404,39 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/community/posts/{post_id}/recruitment/close" : {
+      "post" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Close Partner Recruitment",
+        "description" : "모집을 마감한다. 글쓴이만 할 수 있고(남이면 403 not_author), 모집 글이 아니거나 지워진 글이면 404 post_not_found. 이미 마감했으면 그대로 200이다. 마감한 글은 모집 중 목록에서 빠진다.",
+        "operationId" : "close_partner_recruitment_v2_community_posts__post_id__recruitment_close_post",
+        "parameters" : [ {
+          "name" : "post_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Post Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PartnerRecruitmentPayload"
                 }
               }
             }
@@ -3594,6 +3637,39 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/community/partner-recruitments" : {
+      "post" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Create Partner Recruitment Post",
+        "description" : "연습 파트너 모집 글을 자유 칸에 쓴다(실명만). 필요한 역할·가능한 시간대·연습 방식을 함께 받고, 글과 모집 정보가 한 번에 남는다. 제목·본문·역할·시간대에 연락처가 있으면 422 community_contact_info, 모집 칸이 비었거나 연습 방식이 셋 중 하나가 아니면 400 invalid_recruitment. 연락은 글쓴이 이름의 1:1 메시지로 한다.",
+        "operationId" : "create_partner_recruitment_v2_community_partner_recruitments_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PartnerRecruitmentWriteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PostPayload"
                 }
               }
             }
@@ -11127,6 +11203,46 @@
         "required" : [ "id", "url" ],
         "title" : "CommunityPostImage"
       },
+      "PartnerRecruitmentPayload" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "roles" : {
+            "type" : "string",
+            "description" : "필요한 역할",
+            "title" : "Roles"
+          },
+          "time_slots" : {
+            "type" : "string",
+            "description" : "가능한 시간대",
+            "title" : "Time Slots"
+          },
+          "practice_mode" : {
+            "type" : "string",
+            "description" : "연습 방식(온라인·대면·상관없음)",
+            "enum" : [ "online", "in_person", "either" ],
+            "title" : "Practice Mode"
+          },
+          "status" : {
+            "type" : "string",
+            "description" : "open 은 모집 중, closed 는 마감",
+            "enum" : [ "open", "closed" ],
+            "title" : "Status"
+          },
+          "closed_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time",
+              "description" : "마감한 시각. 모집 중이면 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Closed At"
+          }
+        },
+        "required" : [ "closed_at", "practice_mode", "roles", "status", "time_slots" ],
+        "title" : "PartnerRecruitmentPayload"
+      },
       "PostPayload" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -11216,6 +11332,14 @@
             "type" : "string",
             "format" : "date-time",
             "title" : "Updated At"
+          },
+          "partner_recruitment" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/PartnerRecruitmentPayload",
+              "description" : "연습 파트너 모집 글이면 모집 정보(필요한 역할·시간대·연습 방식·모집 상태), 일반 글이면 null. 모집 글인지는 이 칸의 유무로만 안다(제목의 단어로 가르지 않는다)"
+            }, {
+              "type" : "null"
+            } ]
           }
         },
         "required" : [ "anonymous", "author", "author_name", "body", "category_name", "category_slug", "comment_count", "created_at", "id", "images", "is_mine", "like_count", "liked_by_me", "mine", "status", "title", "updated_at", "view_count" ],
@@ -11318,6 +11442,45 @@
         },
         "required" : [ "anonymous", "author", "author_name", "body", "created_at", "id", "is_mine", "mine", "post_id", "status", "updated_at" ],
         "title" : "CommentPayload"
+      },
+      "PartnerRecruitmentWriteRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "title" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 1,
+            "title" : "Title"
+          },
+          "body" : {
+            "type" : "string",
+            "maxLength" : 5000,
+            "minLength" : 1,
+            "title" : "Body"
+          },
+          "roles" : {
+            "type" : "string",
+            "description" : "필요한 역할",
+            "maxLength" : 100,
+            "minLength" : 1,
+            "title" : "Roles"
+          },
+          "time_slots" : {
+            "type" : "string",
+            "description" : "가능한 시간대",
+            "maxLength" : 100,
+            "minLength" : 1,
+            "title" : "Time Slots"
+          },
+          "practice_mode" : {
+            "type" : "string",
+            "enum" : [ "online", "in_person", "either" ],
+            "title" : "Practice Mode"
+          }
+        },
+        "required" : [ "body", "practice_mode", "roles", "time_slots", "title" ],
+        "title" : "PartnerRecruitmentWriteRequest"
       },
       "CommunityImageUploadRequest" : {
         "type" : "object",

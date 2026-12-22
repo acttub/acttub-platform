@@ -91,6 +91,7 @@ community_blocks: 2행 → 2행
 community_comments: 2행 → 2행
   author_id=본인: 1 → 1
   author_id=남: 1 → 1
+community_partner_recruitments: 2행 → 2행
 community_post_images: 4행 → 2행
   uploader_id=본인: 2 → 0
   uploader_id=남: 2 → 2

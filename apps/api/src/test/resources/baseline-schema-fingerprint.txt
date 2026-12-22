@@ -321,6 +321,13 @@ COLUMN community_comments.id ord=1 type=uuid len=- null=NO default=gen_random_uu
 COLUMN community_comments.post_id ord=2 type=uuid len=- null=NO default=-
 COLUMN community_comments.status ord=5 type=text len=- null=NO default='visible'::text
 COLUMN community_comments.updated_at ord=7 type=timestamptz len=- null=NO default=now()
+COLUMN community_partner_recruitments.closed_at ord=6 type=timestamptz len=- null=YES default=-
+COLUMN community_partner_recruitments.created_at ord=7 type=timestamptz len=- null=NO default=now()
+COLUMN community_partner_recruitments.post_id ord=1 type=uuid len=- null=NO default=-
+COLUMN community_partner_recruitments.practice_mode ord=4 type=text len=- null=NO default=-
+COLUMN community_partner_recruitments.roles ord=2 type=text len=- null=NO default=-
+COLUMN community_partner_recruitments.status ord=5 type=text len=- null=NO default='open'::text
+COLUMN community_partner_recruitments.time_slots ord=3 type=text len=- null=NO default=-
 COLUMN community_post_images.created_at ord=8 type=timestamptz len=- null=NO default=now()
 COLUMN community_post_images.expires_at ord=9 type=timestamptz len=- null=NO default=-
 COLUMN community_post_images.id ord=1 type=uuid len=- null=NO default=-
@@ -1306,6 +1313,17 @@ CONSTRAINT community_comments community_comments_post_id_fkey FOREIGN KEY (post_
 CONSTRAINT community_comments community_comments_post_id_not_null NOT NULL post_id
 CONSTRAINT community_comments community_comments_status_not_null NOT NULL status
 CONSTRAINT community_comments community_comments_updated_at_not_null NOT NULL updated_at
+CONSTRAINT community_partner_recruitments community_partner_recruitments_closed_check CHECK (((status = 'closed'::text) = (closed_at IS NOT NULL)))
+CONSTRAINT community_partner_recruitments community_partner_recruitments_created_at_not_null NOT NULL created_at
+CONSTRAINT community_partner_recruitments community_partner_recruitments_mode_check CHECK ((practice_mode = ANY (ARRAY['online'::text, 'in_person'::text, 'either'::text])))
+CONSTRAINT community_partner_recruitments community_partner_recruitments_pkey PRIMARY KEY (post_id)
+CONSTRAINT community_partner_recruitments community_partner_recruitments_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
+CONSTRAINT community_partner_recruitments community_partner_recruitments_post_id_not_null NOT NULL post_id
+CONSTRAINT community_partner_recruitments community_partner_recruitments_practice_mode_not_null NOT NULL practice_mode
+CONSTRAINT community_partner_recruitments community_partner_recruitments_roles_not_null NOT NULL roles
+CONSTRAINT community_partner_recruitments community_partner_recruitments_status_check CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text])))
+CONSTRAINT community_partner_recruitments community_partner_recruitments_status_not_null NOT NULL status
+CONSTRAINT community_partner_recruitments community_partner_recruitments_time_slots_not_null NOT NULL time_slots
 CONSTRAINT community_post_images ck_community_post_images_attached_has_order CHECK (((post_id IS NULL) OR ((sort_order IS NOT NULL) AND (uploaded_at IS NOT NULL))))
 CONSTRAINT community_post_images ck_community_post_images_sort_order CHECK (((sort_order IS NULL) OR ((sort_order >= 0) AND (sort_order < 5))))
 CONSTRAINT community_post_images community_post_images_created_at_not_null NOT NULL created_at
@@ -2052,6 +2070,7 @@ CONSTRAINT videos videos_poster_attempts_not_null NOT NULL poster_attempts
 CONSTRAINT videos videos_updated_at_not_null NOT NULL updated_at
 CONSTRAINT videos videos_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT videos videos_user_id_not_null NOT NULL user_id
+INDEX CREATE INDEX community_partner_recruitments_open_idx ON public.community_partner_recruitments USING btree (post_id) WHERE (status = 'open'::text)
 INDEX CREATE INDEX idx_account_cleanup_operations_due ON public.account_cleanup_operations USING btree (next_attempt_at)
 INDEX CREATE INDEX idx_account_cleanup_operations_user ON public.account_cleanup_operations USING btree (user_id)
 INDEX CREATE INDEX idx_ai_jobs_due ON public.ai_jobs USING btree (status, created_at)
@@ -2182,6 +2201,7 @@ INDEX CREATE UNIQUE INDEX community_blocks_pkey ON public.community_blocks USING
 INDEX CREATE UNIQUE INDEX community_categories_pkey ON public.community_categories USING btree (id)
 INDEX CREATE UNIQUE INDEX community_categories_slug_key ON public.community_categories USING btree (slug)
 INDEX CREATE UNIQUE INDEX community_comments_pkey ON public.community_comments USING btree (id)
+INDEX CREATE UNIQUE INDEX community_partner_recruitments_pkey ON public.community_partner_recruitments USING btree (post_id)
 INDEX CREATE UNIQUE INDEX community_post_images_object_key_key ON public.community_post_images USING btree (object_key)
 INDEX CREATE UNIQUE INDEX community_post_images_pkey ON public.community_post_images USING btree (id)
 INDEX CREATE UNIQUE INDEX community_post_likes_pkey ON public.community_post_likes USING btree (id)
@@ -2358,6 +2378,7 @@ TABLE community_anonymous_aliases
 TABLE community_blocks
 TABLE community_categories
 TABLE community_comments
+TABLE community_partner_recruitments
 TABLE community_post_images
 TABLE community_post_likes
 TABLE community_posts

@@ -87,6 +87,7 @@ community_comments: 4행 → 4행
   author_id=게스트: 1 → 1
   author_id=회원: 1 → 1
   author_id=남: 2 → 2
+community_partner_recruitments: 3행 → 3행
 community_post_images: 6행 → 6행
   uploader_id=게스트: 2 → 2
   uploader_id=회원: 2 → 2

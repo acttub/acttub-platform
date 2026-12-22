@@ -70,7 +70,36 @@ final class CommunityDtos {
                     description = "붙은 사진(보여 줄 순서, 0~5장). 목록의 각 글에도 전부 온다")
             List<PostImagePayload> images,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime createdAt,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt) {
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                    description = "연습 파트너 모집 글이면 모집 정보(필요한 역할·시간대·연습 방식·모집 상태), 일반 글이면 null. "
+                            + "모집 글인지는 이 칸의 유무로만 안다(제목의 단어로 가르지 않는다)")
+            PartnerRecruitmentPayload partnerRecruitment) {
+    }
+
+    @Schema(name = "PartnerRecruitmentPayload", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record PartnerRecruitmentPayload(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "필요한 역할") String roles,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "가능한 시간대") String timeSlots,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"online", "in_person", "either"},
+                    description = "연습 방식(온라인·대면·상관없음)")
+            String practiceMode,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"open", "closed"},
+                    description = "open 은 모집 중, closed 는 마감")
+            String status,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, description = "마감한 시각. 모집 중이면 null")
+            OffsetDateTime closedAt) {
+    }
+
+    @Schema(name = "PartnerRecruitmentWriteRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record PartnerRecruitmentWriteRequest(
+            @NotNull @Schema(minLength = 1, maxLength = 100) String title,
+            @NotNull @Schema(minLength = 1, maxLength = 5000) String body,
+            @NotNull @Schema(minLength = 1, maxLength = 100, description = "필요한 역할") String roles,
+            @NotNull @Schema(minLength = 1, maxLength = 100, description = "가능한 시간대") String timeSlots,
+            @NotNull @Schema(allowableValues = {"online", "in_person", "either"}) String practiceMode) {
     }
 
     @Schema(name = "CommunityPostImage", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)

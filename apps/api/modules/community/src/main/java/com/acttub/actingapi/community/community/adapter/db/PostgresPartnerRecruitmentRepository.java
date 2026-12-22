@@ -1,0 +1,88 @@
+package com.acttub.actingapi.community.community.adapter.db;
+
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
+import com.acttub.actingapi.community.community.app.CommunityRepository;
+import com.acttub.actingapi.community.community.app.NotAuthor;
+import com.acttub.actingapi.community.community.app.PartnerRecruitmentRepository;
+import com.acttub.actingapi.community.community.domain.CommunityPost;
+import com.acttub.actingapi.community.community.domain.PartnerRecruitment;
+import com.acttub.actingapi.community.community.schema.PartnerRecruitmentEntity;
+import com.acttub.actingapi.platform.schema.ContentStatus;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 모집 정보를 Spring Data JPA 로 저장한다. 글 쓰기는 {@link CommunityRepository} 를 그대로 써서 같은 트랜잭션에 묶는다. */
+@Repository
+class PostgresPartnerRecruitmentRepository implements PartnerRecruitmentRepository {
+    /** 모집 글은 자유 칸에 쓴다. 꺼진 상대역 구함(partner) 분류는 되살리지 않는다. */
+    static final String CATEGORY_SLUG = "free";
+
+    private final PartnerRecruitmentJpaRepository recruitments;
+    private final CommunityPostJpaRepository posts;
+    private final CommunityRepository community;
+    private final TransactionTemplate transaction;
+    private final Clock clock;
+
+    PostgresPartnerRecruitmentRepository(
+            PartnerRecruitmentJpaRepository recruitments,
+            CommunityPostJpaRepository posts,
+            CommunityRepository community,
+            PlatformTransactionManager transactionManager,
+            Clock clock) {
+        this.recruitments = recruitments;
+        this.posts = posts;
+        this.community = community;
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.clock = clock;
+    }
+
+    @Override
+    public CommunityPost create(
+            UUID authorId, String title, String body, String roles, String timeSlots, String practiceMode) {
+        return transaction.execute(status -> {
+            CommunityPost post = community.createPost(authorId, CATEGORY_SLUG, title, body, false, List.of());
+            recruitments.saveAndFlush(new PartnerRecruitmentEntity(post.id(), roles, timeSlots, practiceMode));
+            return post;
+        });
+    }
+
+    @Override
+    public Map<UUID, PartnerRecruitment> find(Collection<UUID> postIds) {
+        return recruitments.findAllById(postIds).stream()
+                .map(PostgresPartnerRecruitmentRepository::recruitment)
+                .collect(Collectors.toMap(PartnerRecruitment::postId, Function.identity()));
+    }
+
+    @Override
+    public PartnerRecruitment close(UUID postId, UUID userId) {
+        return transaction.execute(status -> {
+            UUID owner = posts.lockAuthorWithoutStatus(postId, ContentStatus.DELETED)
+                    .orElseThrow(CommunityContentNotFound::new);
+            PartnerRecruitmentEntity row = recruitments.lockByPostId(postId)
+                    .orElseThrow(CommunityContentNotFound::new);
+            if (!owner.equals(userId)) {
+                throw new NotAuthor();
+            }
+            row.close(clock.instant());
+            recruitments.saveAndFlush(row);
+            return recruitment(row);
+        });
+    }
+
+    private static PartnerRecruitment recruitment(PartnerRecruitmentEntity row) {
+        OffsetDateTime closedAt = row.getClosedAt() == null ? null : row.getClosedAt().atOffset(ZoneOffset.UTC);
+        return new PartnerRecruitment(
+                row.getPostId(), row.getRoles(), row.getTimeSlots(), row.getPracticeMode(), row.getStatus(), closedAt);
+    }
+}

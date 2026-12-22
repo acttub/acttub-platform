@@ -42,8 +42,14 @@ public class CommunityService {
 
     public Page<CommunityPost> listPosts(
             UUID viewerId, String categorySlug, String cursor, Integer limit) {
+        return listPosts(viewerId, categorySlug, cursor, limit, false);
+    }
+
+    /** @param recruitingOnly 참이면 모집 중인 연습 파트너 모집 글만 */
+    public Page<CommunityPost> listPosts(
+            UUID viewerId, String categorySlug, String cursor, Integer limit, boolean recruitingOnly) {
         try {
-            return community.listPosts(viewerId, categorySlug, cursor, limit);
+            return community.listPosts(viewerId, categorySlug, cursor, limit, recruitingOnly);
         } catch (InvalidCursor exception) {
             throw new ApiException(400, "invalid_cursor", exception);
         }

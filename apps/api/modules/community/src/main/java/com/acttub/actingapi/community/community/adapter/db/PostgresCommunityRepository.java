@@ -152,7 +152,7 @@ class PostgresCommunityRepository implements CommunityRepository {
 
     @Override
     public Page<CommunityPost> listPosts(
-            UUID viewerId, String categorySlug, String cursor, Integer limit) {
+            UUID viewerId, String categorySlug, String cursor, Integer limit, boolean recruitingOnly) {
         int size = clampLimit(limit);
         CommunityVisibilitySpecification.Fragment visibility =
                 CommunityVisibilitySpecification.notBlocked("p", viewerId);
@@ -167,6 +167,13 @@ class PostgresCommunityRepository implements CommunityRepository {
         if (categorySlug != null) {
             where.append("\nAND category.slug = :categorySlug");
             parameters.put("categorySlug", categorySlug);
+        }
+        if (recruitingOnly) {
+            where.append("""
+
+                    AND EXISTS (SELECT 1 FROM community_partner_recruitments recruitment
+                                WHERE recruitment.post_id = p.id AND recruitment.status = 'open')
+                    """);
         }
         if (cursor != null) {
             CommunityCursor.Cursor decoded = decodeCursor(cursor);

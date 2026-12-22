@@ -26,7 +26,16 @@ public interface CommunityRepository {
     /**
      * @throws InvalidCursor 커서가 우리가 발급한 형태가 아닐 때
      */
-    Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, String cursor, Integer limit);
+    default Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, String cursor, Integer limit) {
+        return listPosts(viewerId, categorySlug, cursor, limit, false);
+    }
+
+    /**
+     * @param recruitingOnly 참이면 모집 중인 연습 파트너 모집 글만(SOMA-1309). 마감한 글·일반 글은 빠진다
+     * @throws InvalidCursor 커서가 우리가 발급한 형태가 아닐 때
+     */
+    Page<CommunityPost> listPosts(
+            UUID viewerId, String categorySlug, String cursor, Integer limit, boolean recruitingOnly);
 
     /**
      * @throws CommunityContentNotFound 글이 없거나, 보는 사람이 글쓴이를 차단했을 때
