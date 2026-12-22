@@ -417,3 +417,10 @@ test('불러오기 전에는 머리 오른쪽을 비운다', async () => {
 
   expect(header().queryAllByRole('button')).toHaveLength(0);
 });
+
+test('대사 상세에서 그 대사의 이야기 목록으로 갈 수 있다(SOMA-1308)', async () => {
+  await render(<ChallengeDetailScreen />);
+
+  await fireEvent.press(await screen.findByRole('button', { name: /이 대사 이야기/ }));
+  expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/community-line', params: { id: 'c1' } });
+});

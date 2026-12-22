@@ -16,7 +16,7 @@ export type CommunityPostFrom = CommunityPromptFrom | 'board';
 export type CommunityPostKind = CommunityPromptKind | 'none';
 
 /** 리딩은 작품(대본 제목)·내 배역·장면, 챌린지는 그 주 대사 한 줄. */
-export type CommunityPromptInput = { work?: string | null; role?: string | null; scene?: string | null; line?: string | null };
+export type CommunityPromptInput = { work?: string | null; role?: string | null; scene?: string | null; line?: string | null; /** 챌린지 연습이면 그 챌린지 id — 「물어보기」 글이 이 대사에 묶인다(SOMA-1308). */ challengeId?: string | null };
 
 export type CommunityPromptDraft = { category: string; title: string; body: string };
 

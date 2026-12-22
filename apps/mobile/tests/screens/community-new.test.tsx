@@ -312,3 +312,25 @@ test('쓰던 글이 있으면 안드로이드 뒤로 키도 버릴지 묻고, �
   expect(await screen.findByText('쓰던 글을 지울까요?')).toBeOnTheScreen();
   expect(mockRouter.back).not.toHaveBeenCalled();
 });
+
+test('대사 이야기에서 연 글은 그 챌린지 id 로 묶어 올리고, 어느 대사인지 보여 준다(SOMA-1308)', async () => {
+  createPost.mockResolvedValue({ id: 'p5' });
+  mockParams = { category: 'question', challengeId: 'ch-1', line: '가지 마.' };
+  await render(<CommunityNewScreen />);
+
+  expect(screen.getByText('이 대사에 대한 글 · “가지 마.”')).toBeOnTheScreen();
+  await fireEvent.changeText(screen.getByLabelText('제목'), '여기서 숨을 어디서 쉬어요?');
+  await fireEvent.changeText(screen.getByLabelText('내용'), '두 번째 줄 앞에서 쉬는지 궁금해요.');
+  await fireEvent.press(screen.getByRole('button', { name: '올리기' }));
+
+  await waitFor(() =>
+    expect(createPost).toHaveBeenCalledWith({
+      category_slug: 'question',
+      title: '여기서 숨을 어디서 쉬어요?',
+      body: '두 번째 줄 앞에서 쉬는지 궁금해요.',
+      image_ids: [],
+      challenge_id: 'ch-1',
+    }),
+  );
+  expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/community-post', params: { id: 'p5' } });
+});

@@ -29,6 +29,9 @@ type Authored = {
 /** 글에 붙은 사진. 목록 글은 최소 첫 장, 상세 글은 전부(순서대로). */
 export type CommunityImage = { id: string; url: string };
 
+/** 글이 묶인 공개 챌린지의 대사(SOMA-1308). 묶이지 않은 글은 없다(null). 문구가 아니라 챌린지 id 로 묶인다. */
+export type CommunityLine = { id: string; line: string; work: string; character?: string | null };
+
 export type CommunityPost = Authored & {
   id: string;
   category_slug: string;
@@ -41,6 +44,8 @@ export type CommunityPost = Authored & {
   /** 보통 "visible". 신고가 쌓여 가려지면 "hidden" — 쓴 사람만 받는다. */
   status?: string | null;
   images?: CommunityImage[] | null;
+  /** 글이 묶인 대사. 없으면 일반 게시판 글이다. */
+  challenge?: CommunityLine | null;
   created_at: string;
   updated_at?: string | null;
 };
@@ -61,7 +66,14 @@ export type CommentListResponse = { comments: CommunityComment[]; next_cursor?: 
 export type LikeResponse = { like_count: number; liked_by_me: boolean };
 
 /** 글 만들기. `image_ids` 는 올려 둔 사진 id 0~5개, 보이는 순서대로. */
-export type PostWriteBody = { category_slug: string; title: string; body: string; image_ids: string[] };
+export type PostWriteBody = {
+  category_slug: string;
+  title: string;
+  body: string;
+  image_ids: string[];
+  /** 글을 묶을 공개 챌린지(대사별 이야기). 없으면 일반 글이다. */
+  challenge_id?: string;
+};
 /** 글 고치기 — 제목·내용·사진(남길 것 + 새로 올린 것, 순서대로)을 통째로 보낸다. 분류는 그대로다. */
 export type PostUpdateBody = { title: string; body: string; image_ids: string[] };
 

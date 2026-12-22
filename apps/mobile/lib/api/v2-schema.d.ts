@@ -5069,6 +5069,8 @@ export interface components {
              * @description 붙일 사진 id(POST /v2/community/images 로 받은 것). 순서 = 보여 줄 순서, 0~5장. 6장 이상은 400 too_many_images, 남의 것·없는 것·다른 글에 붙은 것·올라오지 않은 것은 400 invalid_image
              */
             image_ids?: string[];
+            /** Challenge Id */
+            challenge_id?: string | null;
         };
         /**
          * AuthorPayload
@@ -5084,6 +5086,20 @@ export interface components {
             nickname: string | null;
             /** Alias */
             alias: string | null;
+        };
+        /** CommunityChallengeLine */
+        CommunityChallengeLine: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line */
+            line: string;
+            /** Work */
+            work: string;
+            /** Character */
+            character: string | null;
         };
         /** CommunityPostImage */
         CommunityPostImage: {
@@ -5151,6 +5167,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            challenge?: components["schemas"]["CommunityChallengeLine"] | null;
         };
         /** LikeResponse */
         LikeResponse: {
@@ -7293,6 +7310,8 @@ export interface components {
         AdmissionResult: {
             /** Year */
             year: number;
+            /** Segment */
+            segment?: string | null;
             /** Quota */
             quota?: number | null;
             /** Applicants */
@@ -10100,6 +10119,8 @@ export interface operations {
             query?: {
                 category?: string | null;
                 cursor?: string | null;
+                /** @description 이 공개 챌린지(대사)에 묶인 글만 본다(SOMA-1308) */
+                challenge_id?: string | null;
                 limit?: number | null;
             };
             header?: never;

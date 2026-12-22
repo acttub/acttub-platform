@@ -49,13 +49,15 @@ export default function CommunityNewScreen() {
   const { confirm, alert, dialog } = useAppDialog();
   const images = useCommunityImages();
   const resetImages = images.reset;
-  const params = useLocalSearchParams<{ id?: string; category?: string; title?: string; body?: string; from?: string; kind?: string }>();
+  const params = useLocalSearchParams<{ id?: string; category?: string; title?: string; body?: string; from?: string; kind?: string; challengeId?: string; line?: string }>();
   const { id, category: initialCategory } = params;
   const editing = !!id;
   // 연습 완료 화면에서 이어 온 글(SOMA-1054)은 제목·내용이 미리 채워져 있다. 손대지 않고 나가면 묻지 않는다.
   const initialTitle = editing ? '' : (params.title ?? '');
   const initialBody = editing ? '' : (params.body ?? '');
   const origin = postOrigin(editing ? null : params.from, params.kind);
+  // 대사별 이야기(SOMA-1308)에서 연 글은 그 챌린지에 묶여 올라간다. 고치는 글은 처음 묶음을 그대로 둔다.
+  const challengeId = editing ? undefined : params.challengeId || undefined;
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [categories, setCategories] = useState<CommunityCategory[] | null>(null);
   const [categoriesFailed, setCategoriesFailed] = useState(false);
@@ -147,8 +149,14 @@ export default function CommunityNewScreen() {
         router.back();
       } else {
         const imageIds = imageIdsOf(images.drafts);
-        const created = await api.createCommunityPost({ category_slug: category, title: title.trim(), body: body.trim(), image_ids: imageIds });
-        logEvent('community_post_create', { category, images: imageIds.length, from: origin.from, kind: origin.kind });
+        const created = await api.createCommunityPost({
+          category_slug: category,
+          title: title.trim(),
+          body: body.trim(),
+          image_ids: imageIds,
+          ...(challengeId ? { challenge_id: challengeId } : {}),
+        });
+        logEvent('community_post_create', { category, images: imageIds.length, from: origin.from, kind: origin.kind, ...(challengeId ? { line: true } : {}) });
         router.replace({ pathname: '/community-post', params: { id: created.id } });
       }
     } catch (e) {
@@ -222,6 +230,12 @@ export default function CommunityNewScreen() {
               ))}
             </View>
           )}
+
+          {challengeId && params.line ? (
+            <Text style={styles.linked} numberOfLines={2}>
+              {t('communityLine.linkedLabel')} · “{params.line}”
+            </Text>
+          ) : null}
 
           <Text style={[styles.label, styles.gapTop]}>{t('communityNew.titleLabel')}</Text>
           <TextField
@@ -299,5 +313,6 @@ const styles = StyleSheet.create({
   bodyInput: { height: 140, paddingTop: space[3], paddingBottom: space[3] },
   counter: { ...type.caption, color: palette.textMeta, textAlign: 'right' },
   counterOver: { color: palette.danger },
+  linked: { ...type.body2, color: palette.textSub },
   hint: { ...type.caption, color: palette.textMeta, textAlign: 'center' },
 });

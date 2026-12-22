@@ -29,7 +29,9 @@ export function useCommunityPrompt(from: CommunityPromptFrom, active: boolean, i
 
   const open = (kind: CommunityPromptKind) => {
     logEvent('community_prompt_tap', { from, kind });
-    router.push({ pathname: '/community-new', params: { ...communityPromptDraft(kind, input), from, kind } });
+    // 챌린지 연습에서 물어보는 글은 그 챌린지(대사)에 묶는다. 상대역 구함은 대사 이야기가 아니라 일반 글이다.
+    const link = kind === 'question' && input.challengeId ? { challengeId: input.challengeId, line: input.line ?? '' } : {};
+    router.push({ pathname: '/community-new', params: { ...communityPromptDraft(kind, input), from, kind, ...link } });
   };
 
   return { visible, open };

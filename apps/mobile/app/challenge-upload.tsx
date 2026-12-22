@@ -89,7 +89,7 @@ export default function ChallengeUploadScreen() {
   const { alert, dialog } = useAppDialog();
   const entryShare = useEntryShare(params.line ?? '', () => void alert({ title: t('entryShare.title'), message: t('entryShare.none') }));
   // 완료 화면에서 게시판으로 이어 주기(SOMA-1054) — 작품 대신 그 주 대사 한 줄을 넣는다. 회원이 아니면 줄이 없다.
-  const communityPrompt = useCommunityPrompt('challenge_done', !!created, { line: challenge?.line ?? params.line ?? '' });
+  const communityPrompt = useCommunityPrompt('challenge_done', !!created, { line: challenge?.line ?? params.line ?? '', challengeId });
   const attemptRef = useRef<RequestAttempt | null>(null);
   const lockRef = useRef(false);
   /**
@@ -336,6 +336,17 @@ export default function ChallengeUploadScreen() {
               : []),
             ...(communityPrompt.visible
               ? [
+                  ...(challengeId
+                    ? [
+                        {
+                          key: 'line',
+                          icon: 'message-circle' as const,
+                          title: t('communityLine.entry'),
+                          sub: t('communityLine.entrySub'),
+                          onPress: () => router.replace({ pathname: '/community-line', params: { id: challengeId } }),
+                        },
+                      ]
+                    : []),
                   {
                     key: 'partner',
                     icon: 'users' as const,
