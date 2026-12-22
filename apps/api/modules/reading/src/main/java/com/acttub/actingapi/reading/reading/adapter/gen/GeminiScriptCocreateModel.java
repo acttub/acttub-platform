@@ -1,5 +1,6 @@
 package com.acttub.actingapi.reading.reading.adapter.gen;
 
+import com.acttub.actingapi.integration.observation.GeminiUsage;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateModel;
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
@@ -34,6 +35,6 @@ public class GeminiScriptCocreateModel implements ScriptCocreateModel {
             throw new IllegalStateException("sample script model returned no text: "
                     + response.promptFeedback().flatMap(feedback -> feedback.blockReason()).map(Object::toString).orElse("empty"));
         }
-        return new Reply(text, model);
+        return new Reply(text, model, GeminiUsage.tokens(response));
     }
 }

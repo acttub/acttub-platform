@@ -20,6 +20,8 @@ import com.acttub.actingapi.content.poster.adapter.web.PosterDtos.ImageUpload;
 import com.acttub.actingapi.content.poster.adapter.web.PosterDtos.PosterFields;
 import com.acttub.actingapi.content.poster.app.PosterService;
 import com.acttub.actingapi.content.poster.domain.PosterDraft;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import tools.jackson.core.JacksonException;
@@ -53,6 +55,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
+@Access(AccessLevel.OUTSIDE_GATE)
 class PosterAdminController {
     private static final String BUMP_REVISION = "bump_revision";
 

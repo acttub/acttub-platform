@@ -1,5 +1,7 @@
 package com.acttub.actingapi.reading.reading.adapter.web;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 재생기)도 받는다.
  */
 @RestController
+@Access(AccessLevel.OUTSIDE_GATE)
 class VoiceSampleController {
     private static final String CACHE = "public, max-age=86400";
 

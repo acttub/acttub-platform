@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
+import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.integration.llm.OpenAiResponsesClient;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.platform.web.OutputLanguage;
@@ -72,7 +73,7 @@ class NoteContinuityEvalTest {
      */
     @org.junit.jupiter.api.Test
     void profileInformsTheNoteWithoutBecomingItsContent() throws Exception {
-        var client = new OpenAiResponsesClient(StructuredJson.MAPPER);
+        var client = new OpenAiResponsesClient(StructuredJson.MAPPER, new AiGateway());
         var handoff = NoteContinuityFixtures.scene();
         var output = StructuredJson.MAPPER.createObjectNode().put("case", "actor-profile").put("semantic_review", "pending");
         output.set("handoff", handoff);
@@ -101,7 +102,7 @@ class NoteContinuityEvalTest {
 
     @ParameterizedTest(name = "{0}") @MethodSource("scenarios")
     void keepsTheActorsCurrentWorkInTheFinalNote(Scenario scenario) throws Exception {
-        var client = new OpenAiResponsesClient(StructuredJson.MAPPER);
+        var client = new OpenAiResponsesClient(StructuredJson.MAPPER, new AiGateway());
         var output = StructuredJson.MAPPER.createObjectNode().put("case", scenario.name()).put("semantic_review", "pending");
         output.set("handoff", scenario.handoff());
         var calls = output.putArray("calls");

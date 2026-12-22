@@ -94,8 +94,8 @@ SOMA-526. 영상 외 입력을 건너뛴 배우가 현재 표현을 살펴보고
 1층은 [practice.analyze](analyze.md), 2층은 [practice.coach](coach.md), 3층은 [practice.note](note.md)에 있다. v1의 2·3층 기록은 커밋 c2b76b09의 [ACTTUB-THREE-LAYERS.md](https://github.com/acttub/acttub-platform/blob/c2b76b09/docs/ACTTUB-THREE-LAYERS.md)에서 본다.
 
 ### 적용 범위
-웹·앱이 보내는 계약 헤더와 서버의 신형 생성 플래그로 새 연습의 경험 판(`three_layers_v1`·`legacy`)을 정한다. 규칙은
-[practice.start](start.md#규칙제약), 배포 환경의 플래그 값은 [DEPLOY-HOME §3](../../deploy/DEPLOY-HOME.md#3-actions와-일상-배포), 롤백은 [§4](../../deploy/DEPLOY-HOME.md#4-코드-배포-복구)에 있다.
+웹·앱이 보내는 계약 헤더로 새 연습의 경험 판(`three_layers_v1`·`legacy`)을 정한다. 규칙은
+[practice.start](start.md#규칙제약), 롤백은 [DEPLOY-HOME §4](../../deploy/DEPLOY-HOME.md#4-코드-배포-복구)에 있다.
 
 ### 2·3층 프롬프트 (SOMA-531)
 2층은 직전 답변에 이어 현재 연기를 이해하고, 3층이 다음 촬영 제안을 만든다. 결과 화면의 순서는 [practice.note](note.md#규칙제약)에 있다.

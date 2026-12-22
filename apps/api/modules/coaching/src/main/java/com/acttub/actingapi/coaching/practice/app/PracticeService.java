@@ -28,7 +28,7 @@ import com.acttub.actingapi.platform.web.Hashing;
  * 회차가 있으면 만들지 않고 409 {@code practice_in_progress} 다(본문은 코드 하나, 회차 id 는 묶음 조회에서 얻는다).
  *
  * <p>Scene Context 는 셋 모두 선택이고 시작 뒤 바꾸지 않는다. 막힘을 고르지 않으면 "그 외/그 외"다. 이론 선택은
- * 0.1.0 에 없다. 코칭 갈래({@code experience_version})는 서버 플래그와 계약 헤더가 맞으면 신형이다(적은 것과 무관).
+ * 0.1.0 에 없다.
  */
 public class PracticeService {
 
@@ -37,7 +37,6 @@ public class PracticeService {
     private final PracticeRepository practices;
     private final PreviousConversations previousConversations;
     private final PracticePosters posters;
-    private final boolean threeLayersEnabled;
     private final boolean guestDailyAnalysisLimitEnabled;
     private final CoachingPlan plan;
     private final Clock clock;
@@ -49,7 +48,6 @@ public class PracticeService {
             PracticeRepository practices,
             PreviousConversations previousConversations,
             PracticePosters posters,
-            boolean threeLayersEnabled,
             boolean guestDailyAnalysisLimitEnabled,
             CoachingPlan plan,
             Clock clock) {
@@ -57,7 +55,6 @@ public class PracticeService {
         this.practices = practices;
         this.previousConversations = previousConversations;
         this.posters = posters;
-        this.threeLayersEnabled = threeLayersEnabled;
         this.guestDailyAnalysisLimitEnabled = guestDailyAnalysisLimitEnabled;
         this.clock = clock;
     }
@@ -273,7 +270,7 @@ public class PracticeService {
         String blockageNote = PracticeRules.note(draft.blockageNote());
         String title = PracticeRules.title(draft.title());
         String sessionPurpose = PracticeRules.sessionPurpose(draft.sessionPurpose());
-        String experienceVersion = forceThreeLayers || PracticeRules.threeLayers(threeLayersEnabled, contractHeader)
+        String experienceVersion = forceThreeLayers || PracticeRules.threeLayers(contractHeader)
                 ? ExperienceVersion.THREE_LAYERS_V1.dbValue()
                 : ExperienceVersion.LEGACY.dbValue();
         // 제목은 있을 때만 지문에 넣는다 — 제목 없는 요청의 지문이 이 변경 전과 같아야 배포를 걸친 재전송이 산다.

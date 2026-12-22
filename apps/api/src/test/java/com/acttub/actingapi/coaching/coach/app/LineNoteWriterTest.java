@@ -18,8 +18,12 @@ import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Loaded;
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.NoteView;
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.integration.llm.StructuredJson;
+import com.acttub.actingapi.platform.observability.LlmCall;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTokens;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.RecordingFailureReporter;
+import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import org.junit.jupiter.api.Test;
@@ -30,20 +34,22 @@ import com.acttub.actingapi.platform.json.LenientJson;
 class LineNoteWriterTest {
     final ConversationRepository conversations = mock(ConversationRepository.class);
     final RecordingFailureReporter failures = new RecordingFailureReporter();
+    final RecordingLlmTelemetry telemetry = new RecordingLlmTelemetry();
     final Queue<Runnable> queued = new ArrayDeque<>();
     final AtomicInteger modelCalls = new AtomicInteger();
     final UUID user = UUID.randomUUID();
+    final UUID practice = UUID.randomUUID();
     final UUID conversation = UUID.randomUUID();
     String modelAnswer = "{\"line_notes\":[]}";
 
     LineNoteWriter writer(CoachPro pro, LineNoteModel model) {
-        return new LineNoteWriter(true, pro, model, conversations, failures, queued::add, null, LineNoteWriter.loadTemplate());
+        return new LineNoteWriter(true, pro, model, conversations, failures, telemetry, queued::add, null, LineNoteWriter.loadTemplate());
     }
 
     LineNoteModel model() {
         return prompt -> {
             modelCalls.incrementAndGet();
-            return modelAnswer;
+            return new LineNoteModel.Output(modelAnswer, "gemini-3.1-pro-preview", LlmTokens.of(900, 120, 1020));
         };
     }
 
@@ -51,7 +57,7 @@ class LineNoteWriterTest {
         JsonNode state = StructuredJson.MAPPER.createObjectNode().set("practice_loop",
                 StructuredJson.MAPPER.createObjectNode().put("design", "버릇: 대사를 끝까지 밀어붙임\n확인된 대사: \"가지 마\""));
         var turns = List.of(new CoachTurnSnapshot("ai", "어디서 멈췄어요?"), new CoachTurnSnapshot("actor", "가지 마에서요"));
-        return new CoachSessionSnapshot(UUID.randomUUID(), UUID.randomUUID(), user, null, "", "", "", 8000, "그 외", "그 외", "",
+        return new CoachSessionSnapshot(UUID.randomUUID(), practice, user, null, "", "", "", 8000, "그 외", "그 외", "",
                 "closed", "", turns, PriorContext.EMPTY, "v2", 3, state, null);
     }
 
@@ -102,12 +108,41 @@ class LineNoteWriterTest {
         assertThat(LenientJson.asText(saved.getValue().get(0).get("try"))).isEqualTo("첫 마디를 낮게 해 봐요");
     }
 
+    @Test void theModelCallGoesToLangfuseUnderThePracticeSession() {
+        LineNoteWriter writer = writer(id -> true, model());
+        writer.schedule(session(), conversation, note());
+        queued.poll().run();
+
+        assertThat(telemetry.calls()).hasSize(1);
+        LlmCall call = telemetry.calls().getFirst();
+        assertThat(call.step()).isEqualTo(LlmStep.LINE_NOTE);
+        assertThat(call.practiceSessionId()).isEqualTo(practice);
+        assertThat(call.userId()).isEqualTo(user);
+        assertThat(call.model()).isEqualTo("gemini-3.1-pro-preview");
+        assertThat(call.tokens()).isEqualTo(LlmTokens.of(900, 120, 1020));
+        assertThat(call.input()).contains("가지 마에서요");
+        assertThat(call.output()).isEqualTo(modelAnswer);
+        assertThat(call.failed()).isFalse();
+    }
+
+    @Test void aFailedModelCallIsRecordedWithItsKindOnly() {
+        LineNoteWriter writer = writer(id -> true, prompt -> { throw new IllegalStateException("secret key in message"); });
+        writer.schedule(session(), conversation, note());
+        queued.poll().run();
+
+        assertThat(telemetry.calls()).singleElement().satisfies(call -> {
+            assertThat(call.step()).isEqualTo(LlmStep.LINE_NOTE);
+            assertThat(call.errorMessage()).isEqualTo("IllegalStateException");
+        });
+    }
+
     @Test void nonProNeverCallsTheModel() {
         LineNoteWriter writer = writer(CoachPro.NONE, model());
         writer.schedule(session(), conversation, note());
         queued.poll().run();
         assertThat(modelCalls).hasValue(0);
         verify(conversations, never()).saveLineNotes(any(), any());
+        assertThat(telemetry.calls()).isEmpty();
     }
 
     @Test void aFailingModelIsReportedAndSwallowedAndSavesNothing() {
@@ -127,7 +162,7 @@ class LineNoteWriterTest {
     }
 
     @Test void aRejectedExecutorOrAlreadyFilledNoteDoesNotThrowOrRun() {
-        LineNoteWriter rejecting = new LineNoteWriter(true, id -> true, model(), conversations, failures, task -> { throw new java.util.concurrent.RejectedExecutionException("full"); }, null, LineNoteWriter.loadTemplate());
+        LineNoteWriter rejecting = new LineNoteWriter(true, id -> true, model(), conversations, failures, telemetry, task -> { throw new java.util.concurrent.RejectedExecutionException("full"); }, null, LineNoteWriter.loadTemplate());
         rejecting.schedule(session(), conversation, note());
         assertThat(failures.reports()).hasSize(1);
         ArrayNode filled = StructuredJson.MAPPER.createArrayNode();
