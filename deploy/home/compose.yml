@@ -262,7 +262,7 @@ services:
     deploy:
       resources:
         limits:
-          # CPU 상한은 두지 않는다 — 계획 §8 이 web 에는 메모리만 정했다(api 는 1.5cpu).
+          # CPU 상한은 두지 않는다 — 홈서버 전환 계획(2ae7ad568)이 web 에는 메모리만 정했다(api 는 1.5cpu).
           memory: ${WEB_MEM_LIMIT:-512m}
     logging: *logging
 
