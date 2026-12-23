@@ -70,6 +70,22 @@
 - 글 응답(상세·목록 모두)의 `images`에 `[{id, url}]`이 순서대로 온다. `url`은 1시간짜리 서명 주소다. 가려진 글은 글째
   남에게 보이지 않으므로 사진도 보이지 않는다. 탈퇴하면 글은 남고 그 사람이 올린 사진은 행·객체 모두 지운다.
 
+- 연습 영상 피드백 요청(SOMA-1307): 내 연습 기록의 영상 하나와 궁금한 점으로 질문 칸에 글을 올린다(`POST /v2/community/feedback-requests`,
+  `{video_id, title?, question}` → 201 `{post_id}`, 제목을 비우면 「연습 영상 피드백 부탁드려요」). 요청 글은 평범한 글이라 목록·상세·댓글·
+  신고·차단·가림은 게시판 그대로이고, 응답 `feedback_request: {video_status: shared|withdrawn}`이 요청 글임을 알린다(아니면 null, 칸 추가).
+  - 영상은 복사하지 않고 `community_post_videos`(V124)가 영상 id 하나만 가리킨다. 대본·AI 코칭 대화·다른 연습 기록은 이 글에 닿는 길이 없다.
+    내 영상이 아니면 404 `video_not_found`, 파일을 파기한 영상은 422 `video_not_ready`, 연락처가 있으면 422 `community_contact_info`.
+    글과 연결은 한 트랜잭션이라 하나만 남는 일이 없다.
+  - 재생은 `GET /v2/community/posts/{post_id}/feedback-video`가 낸다. 부를 때마다 글을 볼 수 있는지(가려짐·차단 → 404 `post_not_found`)와
+    철회·글쓴이의 탈퇴·원본 상태를 다시 보고 10분 서명 주소를 새로 낸다. 앱은 글을 열 때 상태를 보여 주려고 한 번, 「영상 보기」를 누를 때마다 다시 부른다. `status`는 `available`(주소·길이 있음) · `withdrawn`(글쓴이가 철회) ·
+    `unavailable`(원본 영상이 삭제·파기됐거나, 글쓴이가 그 연습을 지웠거나 탈퇴했거나, 스토리지가 없음)이고 주소는 available 일 때만 있다. 주소를 저장하지 않으므로 철회·삭제 뒤에는
+    기존 글과 링크에서도 영상이 나가지 않는다. 요청 글이 아니면 404 `post_not_found`.
+  - 공개 철회는 `DELETE /v2/community/posts/{post_id}/feedback-video`(글쓴이만, 남의 글 403 `not_author`, 멱등 204). 글과 댓글은 남고 영상만 막힌다.
+    보관함에서 원본을 삭제하면 DB가 연결의 `video_id`를 비우고(SET NULL) 파일만 파기하면 재생이 막혀 둘 다 `unavailable`이다.
+    「영상·녹음 보관·활용」에 동의한 글쓴이가 연습을 지우거나 탈퇴하면 파일은 보관 기간 동안 남지만, 다른 회원에게는 바로 `unavailable`이다.
+    보관함의 삭제·파기는 요청 글 때문에 막히지 않는다. 요청 글만 지우면 연결만 지워지고 연습 원본은 남는다.
+  - 올리기 전 앱은 보는 사람(게시판 회원 누구나)과 얼굴·목소리가 드러날 수 있음을 알리고, 게시를 누르기 전에는 서버에 아무것도 남지 않는다.
+
 - 글·댓글의 작성자 이름을 누르면 그 사람과 1:1 메시지를 연다(SOMA-1039). 규칙은 [community.messages](messages.md)에 있다. 신고 표
   `community_reports`의 대상 종류에 `conversation`(V108)이 더해졌고, 게시판 신고 API(`POST /v2/community/reports`)는 여전히 `post`·`comment`만 받는다.
 

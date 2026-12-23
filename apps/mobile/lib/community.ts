@@ -41,6 +41,8 @@ export type CommunityPost = Authored & {
   /** 보통 "visible". 신고가 쌓여 가려지면 "hidden" — 쓴 사람만 받는다. */
   status?: string | null;
   images?: CommunityImage[] | null;
+  /** 연습 영상 피드백 요청 글이면 영상의 공개 상태(SOMA-1307). 아니면 없거나 null. */
+  feedback_request?: { video_status: 'shared' | 'withdrawn' } | null;
   created_at: string;
   updated_at?: string | null;
 };
