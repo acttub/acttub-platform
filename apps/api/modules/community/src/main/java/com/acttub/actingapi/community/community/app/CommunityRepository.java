@@ -26,15 +26,20 @@ public interface CommunityRepository {
     /**
      * @throws InvalidCursor 커서가 우리가 발급한 형태가 아닐 때
      */
-    Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, String cursor, Integer limit);
+    default Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, String cursor, Integer limit) {
+        return listPosts(viewerId, categorySlug, null, cursor, limit, false);
+    }
 
     /**
-     * 한 챌린지(대사)에 묶인 글만 최신순으로. 챌린지가 공개 상태가 아니면 비어 있다.
+     * 최신순 목록. 거르는 조건은 모두 함께 걸린다.
      *
-     * @param challengeId {@code null} 이면 묶음 조건 없이 {@link #listPosts(UUID, String, String, Integer)} 와 같다
+     * @param challengeId 이 챌린지(대사)에 묶인 글만. 챌린지가 공개 상태가 아니면 비어 있다. {@code null} 이면 거르지 않는다
+     * @param recruitingOnly 참이면 모집 중인 연습 파트너 모집 글만(SOMA-1309). 마감한 글·일반 글은 빠진다
      * @throws InvalidCursor 커서가 우리가 발급한 형태가 아닐 때
      */
-    Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit);
+    Page<CommunityPost> listPosts(
+            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit,
+            boolean recruitingOnly);
 
     /**
      * @throws CommunityContentNotFound 글이 없거나, 보는 사람이 글쓴이를 차단했을 때

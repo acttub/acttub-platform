@@ -48,20 +48,15 @@ public class CommunityService {
         return community.listCategories();
     }
 
+    /**
+     * @param challengeId 이 공개 챌린지(대사)에 묶인 글만. 챌린지가 공개 상태가 아니면 비어 있다(SOMA-1308)
+     * @param recruitingOnly 참이면 모집 중인 연습 파트너 모집 글만
+     */
     public Page<CommunityPost> listPosts(
-            UUID viewerId, String categorySlug, String cursor, Integer limit) {
+            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit,
+            boolean recruitingOnly) {
         try {
-            return community.listPosts(viewerId, categorySlug, cursor, limit);
-        } catch (InvalidCursor exception) {
-            throw new ApiException(400, "invalid_cursor", exception);
-        }
-    }
-
-    /** 한 공개 챌린지(대사)에 묶인 글. 챌린지가 공개 상태가 아니면 비어 있다(SOMA-1308). */
-    public Page<CommunityPost> listPosts(
-            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit) {
-        try {
-            return community.listPosts(viewerId, categorySlug, challengeId, cursor, limit);
+            return community.listPosts(viewerId, categorySlug, challengeId, cursor, limit, recruitingOnly);
         } catch (InvalidCursor exception) {
             throw new ApiException(400, "invalid_cursor", exception);
         }

@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
 import { CommunityImageRow } from '@/components/community/community-image-row';
+import { PartnerRecruitFields } from '@/components/community/partner-recruit-fields';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
@@ -23,6 +24,7 @@ import {
   TITLE_MAX,
   bodyCounter,
   canSubmitPost,
+  canSubmitRecruit,
   categoryLabel,
   charCount,
   draftsFromPost,
@@ -32,6 +34,7 @@ import {
   remainingSlots,
   type CommunityCategory,
   type PostWriteFailure,
+  type PracticeMode,
 } from '@/lib/community';
 import { pickCommunityImages } from '@/lib/community-image-picker';
 import { postOrigin } from '@/lib/community-prompt';
@@ -70,6 +73,13 @@ export default function CommunityNewScreen() {
   const [loadingPost, setLoadingPost] = useState(editing);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<PostWriteFailure | null>(null);
+  // 상대역 모집으로 쓰기(SOMA-1309) — 「상대역 구하기」에서 이어 온 글은 켜진 채로 열린다. 자유 칸의 새 글에서만 켤 수 있다.
+  // 대사에 묶인 글은 모집 글이 되지 않는다 — 모집 글에는 대사를 묶을 칸이 없어 묶음이 말없이 사라진다.
+  const [recruit, setRecruit] = useState(!editing && origin.kind === 'partner');
+  const [roles, setRoles] = useState('');
+  const [timeSlots, setTimeSlots] = useState('');
+  const [mode, setMode] = useState<PracticeMode | null>(null);
+  const recruiting = recruit && !editing && !challengeId && category === 'free';
 
   const loadCategories = useCallback(async () => {
     setCategoriesFailed(false);
@@ -117,7 +127,12 @@ export default function CommunityNewScreen() {
   };
 
   const photos = imagesState(images.drafts);
-  const ready = canSubmitPost({ category, title, body }) && !loadingPost && !postFailed && photos === 'ready';
+  const ready =
+    canSubmitPost({ category, title, body }) &&
+    !loadingPost &&
+    !postFailed &&
+    photos === 'ready' &&
+    (!recruiting || canSubmitRecruit({ roles, timeSlots, mode }));
 
   const addImages = async () => {
     const result = await pickCommunityImages(remainingSlots(images.drafts));
@@ -149,6 +164,16 @@ export default function CommunityNewScreen() {
         await api.updateCommunityPost(id, { title: title.trim(), body: body.trim(), image_ids: imageIdsOf(images.drafts) });
         logEvent('community_post_update', { id });
         router.back();
+      } else if (recruiting && mode) {
+        const created = await api.createPartnerRecruitment({
+          title: title.trim(),
+          body: body.trim(),
+          roles: roles.trim(),
+          time_slots: timeSlots.trim(),
+          practice_mode: mode,
+        });
+        logEvent('community_post_create', { category, images: 0, from: origin.from, kind: 'partner', recruit: true });
+        router.replace({ pathname: '/community-post', params: { id: created.id } });
       } else {
         const imageIds = imageIdsOf(images.drafts);
         const created = await api.createCommunityPost({
@@ -173,7 +198,12 @@ export default function CommunityNewScreen() {
   };
 
   const dirty =
-    !editing && (title.trim() !== initialTitle.trim() || body.trim() !== initialBody.trim() || images.drafts.length > 0);
+    !editing &&
+    (title.trim() !== initialTitle.trim() ||
+      body.trim() !== initialBody.trim() ||
+      images.drafts.length > 0 ||
+      roles.trim() !== '' ||
+      timeSlots.trim() !== '');
   const back = async () => {
     if (dirty) {
       const ok = await confirm({
@@ -240,6 +270,18 @@ export default function CommunityNewScreen() {
             </Text>
           ) : null}
 
+          {!editing && !challengeId && category === 'free' ? (
+            <Chip
+              label={t('communityNew.recruitToggle')}
+              role="checkbox"
+              selected={recruit}
+              // 모집 글에는 사진을 붙이지 않는다 — 사진을 이미 골랐으면 켜지 못한다.
+              disabled={!recruit && images.drafts.length > 0}
+              phLabel="community_new_recruit_toggle"
+              onPress={() => setRecruit((v) => !v)}
+            />
+          ) : null}
+
           <Text style={[styles.label, styles.gapTop]}>{t('communityNew.titleLabel')}</Text>
           <TextField
             value={title}
@@ -263,15 +305,33 @@ export default function CommunityNewScreen() {
             style={styles.bodyInput}
           />
           <Text style={[styles.counter, charCount(body) > BODY_MAX && styles.counterOver]}>{bodyCounter(body)}</Text>
-          <CommunityImageRow
-            drafts={images.drafts}
-            onAdd={() => void addImages()}
-            onRemove={(key) => {
-              images.remove(key);
-              if (failure === 'too_many_images' || failure === 'invalid_image') setFailure(null);
-            }}
-            onRetry={images.retry}
-          />
+          {recruiting ? (
+            <PartnerRecruitFields
+              roles={roles}
+              timeSlots={timeSlots}
+              mode={mode}
+              contactError={failure === 'contact'}
+              onRoles={(v) => {
+                setRoles(v);
+                if (failure) setFailure(null);
+              }}
+              onTimeSlots={(v) => {
+                setTimeSlots(v);
+                if (failure) setFailure(null);
+              }}
+              onMode={setMode}
+            />
+          ) : (
+            <CommunityImageRow
+              drafts={images.drafts}
+              onAdd={() => void addImages()}
+              onRemove={(key) => {
+                images.remove(key);
+                if (failure === 'too_many_images' || failure === 'invalid_image') setFailure(null);
+              }}
+              onRetry={images.retry}
+            />
+          )}
           {photos === 'failed' ? <InlineErrorLine message={t('communityNew.imageFailedLine')} /> : null}
         </ScrollView>
         <CtaBar safeBottom={false}>

@@ -165,6 +165,10 @@ class ValueCheckCatalogIT {
             "ck_blog_posts_category",
             "ck_blog_posts_app_cta",
             "ck_blog_posts_status",
+            // 연습 파트너 모집(V126, SOMA-1309)의 연습 방식·상태 값은 domain 의 PartnerRecruitment 상수가 들고 Schema Entity 가 문자열로
+            // 매핑한다. 상태는 아래 BY_SPEC 이 스펙 상태 표와 견준다.
+            "community_partner_recruitments_mode_check",
+            "community_partner_recruitments_status_check",
             // 고품질 목소리 저장본을 만든 단계(V114, SOMA-1266)는 엔진·단계 어댑터의 이름을 저장소 native SQL 만 쓴다
             // (이름은 VoiceEngineConfigurationTest, CHECK 가 받는 값은 CloudVoiceRepositoryIT 가 본다).
             "ck_reading_voice_cache_stage",
@@ -202,6 +206,7 @@ class ValueCheckCatalogIT {
         BY_SPEC.put("ck_reading_sessions_status", SpecTable.leading("reading/session.md", 0));
         BY_SPEC.put("ck_line_memorization_status", SpecTable.leading("reading/memorization.md", 0));
         BY_SPEC.put("ck_support_inquiries_status", SpecTable.leading("app/support-inquiry.md", 0));
+        BY_SPEC.put("community_partner_recruitments_status_check", SpecTable.leading("community/partner-recruit.md", 0));
         BY_SPEC.put("ck_challenges_moderation", SpecTable.leading("challenge/create.md", 0));
         BY_SPEC.put("ck_challenges_ranking_state", SpecTable.leading("challenge/browse.md", 0));
         BY_SPEC.put("ck_challenge_entries_visibility", new SpecTable("challenge/entry.md", 0, "^visibility ([a-z_]+)"));

@@ -175,7 +175,7 @@ test('완료 화면의 상대역 구하기는 그 주 대사로 글쓰기를 미
     params: {
       category: 'free',
       title: '[상대역 구함] “사느냐 죽느냐”',
-      body: '같이 리딩할 상대역을 구해요.\n대사: “사느냐 죽느냐”\n원하는 방법·시간: ',
+      body: '같이 리딩할 상대역을 구해요.\n대사: “사느냐 죽느냐”',
       from: 'challenge_done',
       kind: 'partner',
     },

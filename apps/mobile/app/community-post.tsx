@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEve
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
+import { PartnerRecruitCard } from '@/components/community/partner-recruit-card';
 import { CommunityReportPage } from '@/components/community/community-report-page';
 import { FeedbackVideoCard } from '@/components/community/feedback-video-card';
 import { PostImages } from '@/components/community/post-images';
@@ -294,6 +295,26 @@ export default function CommunityPostScreen() {
     router.push({ pathname: '/messages/[id]', params: { id: 'new', userId: partner, postId: post.id, from } });
   };
 
+  // 모집 마감(SOMA-1309) — 글쓴이만. 되돌릴 수 없어 한 번 묻고, 마감하면 글의 모집 칸만 바꿔 그대로 그린다.
+  const [closingRecruit, setClosingRecruit] = useState(false);
+  const [recruitError, setRecruitError] = useState(false);
+  const closeRecruitment = async () => {
+    if (!post || closingRecruit) return;
+    const ok = await confirm({ title: t('communityPost.recruitCloseTitle'), confirmLabel: t('communityPost.recruitCloseConfirm') });
+    if (!ok) return;
+    setClosingRecruit(true);
+    setRecruitError(false);
+    try {
+      const closed = await api.closePartnerRecruitment(post.id);
+      logEvent('community_recruit_close', { id: post.id });
+      setPost((prev) => (prev ? { ...prev, partner_recruitment: closed } : prev));
+    } catch {
+      setRecruitError(true);
+    } finally {
+      setClosingRecruit(false);
+    }
+  };
+
   const back = () => router.back();
 
   if (failed === 'member_only' || failed === 'deactivated') {
@@ -392,6 +413,16 @@ export default function CommunityPostScreen() {
           {post.feedback_request ? (
             <FeedbackVideoCard postId={post.id} mine={isMine(post)} onWithdraw={() => withdrawFeedbackVideo(post.id)} />
           ) : null}
+          {post.partner_recruitment ? (
+            <PartnerRecruitCard
+              recruitment={post.partner_recruitment}
+              mine={isMine(post)}
+              closing={closingRecruit}
+              onInquire={messageTarget(post) ? () => openMessage(post, 'post') : undefined}
+              onClose={() => void closeRecruitment()}
+            />
+          ) : null}
+          {recruitError ? <InlineErrorLine message={t('communityPost.recruitCloseFail')} /> : null}
           <View style={[styles.divider, (post.images?.length ?? 0) > 0 && styles.dividerAfterImages]} />
           <View style={styles.reactions}>
             <Pressable

@@ -18,6 +18,7 @@ jest.mock('@/lib/api', () => ({
     communityCategories: jest.fn(),
     communityPost: jest.fn(),
     createCommunityPost: jest.fn(),
+    createPartnerRecruitment: jest.fn(),
     updateCommunityPost: jest.fn(),
   },
 }));
@@ -35,6 +36,7 @@ const picker = require('@/lib/community-image-picker') as {
   discardPickedImages: jest.Mock;
 };
 const createPost = api.createCommunityPost as jest.Mock;
+const createRecruit = api.createPartnerRecruitment as jest.Mock;
 const CATEGORIES = [
   { slug: 'free', name: '자유' },
   { slug: 'question', name: '질문' },
@@ -86,10 +88,11 @@ test('분류·제목·내용을 다 채워야 올리기가 켜지고, 올리면 
 
 test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메시지 안내를 보이며, 올리면 from·kind 를 남기고 그 글로 간다(SOMA-1054)', async () => {
   createPost.mockResolvedValue({ id: 'p7' });
+  createRecruit.mockResolvedValue({ id: 'p7' });
   mockParams = {
     category: 'free',
     title: '[상대역 구함] 갈매기 · 니나',
-    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n원하는 방법·시간: ',
+    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나',
     from: 'reading_done',
     kind: 'partner',
   };
@@ -103,17 +106,29 @@ test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메�
   expect(screen.queryByText('쓰던 글을 지울까요?')).not.toBeOnTheScreen();
   expect(mockRouter.back).toHaveBeenCalled();
 
-  await fireEvent.changeText(screen.getByLabelText('내용'), `${mockParams.body}주말 저녁 영상통화`);
+  // 상대역 구하기에서 온 글은 모집 글로 열린다(SOMA-1309) — 필요한 역할·시간대·연습 방식을 확인하고 올린다.
+  await fireEvent.changeText(screen.getByLabelText('내용'), `${mockParams.body}\n주말 저녁 영상통화`);
+  await fireEvent.changeText(await screen.findByLabelText('필요한 역할'), '니나 상대역(트레플레프)');
+  await fireEvent.changeText(screen.getByLabelText('가능한 시간대'), '주말 저녁');
+  await fireEvent.press(screen.getByRole('radio', { name: '온라인' }));
   await fireEvent.press(submit());
   await waitFor(() =>
-    expect(createPost).toHaveBeenCalledWith({
-      category_slug: 'free',
+    expect(createRecruit).toHaveBeenCalledWith({
       title: '[상대역 구함] 갈매기 · 니나',
-      body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n원하는 방법·시간: 주말 저녁 영상통화',
-      image_ids: [],
+      body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n주말 저녁 영상통화',
+      roles: '니나 상대역(트레플레프)',
+      time_slots: '주말 저녁',
+      practice_mode: 'online',
     }),
   );
-  expect(logEvent).toHaveBeenCalledWith('community_post_create', { category: 'free', images: 0, from: 'reading_done', kind: 'partner' });
+  expect(createPost).not.toHaveBeenCalled();
+  expect(logEvent).toHaveBeenCalledWith('community_post_create', {
+    category: 'free',
+    images: 0,
+    from: 'reading_done',
+    kind: 'partner',
+    recruit: true,
+  });
   expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/community-post', params: { id: 'p7' } });
 });
 

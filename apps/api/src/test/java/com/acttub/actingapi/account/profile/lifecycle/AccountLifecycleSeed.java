@@ -405,6 +405,7 @@ final class AccountLifecycleSeed {
         UUID post = id(who + "/게시글");
         jdbc.update("INSERT INTO community_posts(id,category_id,author_id,title,body) VALUES (?,?,?,'글 제목','글 본문')",
                 post, category, user);
+        jdbc.update("INSERT INTO community_partner_recruitments(post_id,roles,time_slots,practice_mode) VALUES (?,'상대역','저녁','online')", post);
         jdbc.update("""
                 INSERT INTO community_post_images(id,post_id,uploader_id,object_key,mime_type,size_bytes,sort_order,expires_at,uploaded_at)
                 VALUES (?,?,?,?,'image/jpeg',10,0,?,?)

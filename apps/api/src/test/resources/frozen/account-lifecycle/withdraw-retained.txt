@@ -91,6 +91,10 @@ community_blocks: 2행 → 2행
 community_comments: 2행 → 2행
   author_id=본인: 1 → 1
   author_id=남: 1 → 1
+community_partner_recruitments: 2행 → 2행
+  ~ <본인/게시글>
+      closed_at: NULL → <now>
+      status: 'open' → 'closed'
 community_post_images: 4행 → 2행
   uploader_id=본인: 2 → 0
   uploader_id=남: 2 → 2
@@ -401,6 +405,7 @@ BEGIN
   select community_post_images
   insert account_cleanup_operations
   delete community_post_images
+  update community_partner_recruitments (읽기 community_posts)
   delete reading_voice_usage
   delete user_signup_attributions
   delete user_airbridge_device_lookups

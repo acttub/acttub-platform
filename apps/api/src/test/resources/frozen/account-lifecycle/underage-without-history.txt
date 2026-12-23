@@ -52,6 +52,7 @@ coaching_rewards: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - 'reward-본인'
+community_partner_recruitments: 1행 → 1행
 community_post_images: 2행 → 2행
   uploader_id=남: 2 → 2
 community_post_videos: 1행 → 1행
@@ -249,6 +250,7 @@ BEGIN
   update entry_ai_reports
   select community_post_images
   delete community_post_images
+  update community_partner_recruitments (읽기 community_posts)
   delete reading_voice_usage
   delete user_signup_attributions
   delete user_airbridge_device_lookups

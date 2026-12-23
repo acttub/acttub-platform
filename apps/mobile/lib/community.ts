@@ -9,6 +9,7 @@
  * 화면이 쓰는 값은 여기서 한 번에 고른다 — 이름·내 글 여부·작성자 id·미리보기·상대 시각·새 글 점·글쓰기 검사.
  */
 
+import type { components } from './api/v2-schema';
 import { classifyUnprocessable, errorCode, errorStatus } from './api-request.ts';
 import { translate } from './i18n.ts';
 import { postedAtLabel } from './time-label.ts';
@@ -48,6 +49,8 @@ export type CommunityPost = Authored & {
   feedback_request?: { video_status: 'shared' | 'withdrawn' } | null;
   /** 글이 묶인 대사. 없으면 일반 게시판 글이다. */
   challenge?: CommunityLine | null;
+  /** 연습 파트너 모집 글이면 모집 정보, 일반 글이면 비었다(SOMA-1309). 제목의 단어로 가르지 않는다. */
+  partner_recruitment?: PartnerRecruitment | null;
   created_at: string;
   updated_at?: string | null;
 };
@@ -299,4 +302,43 @@ export function imagesState(drafts: DraftImage[]): 'ready' | 'uploading' | 'fail
 /** 고치는 글의 기존 사진을 글쓰기 사진 줄로 옮긴다. */
 export function draftsFromPost(post: Pick<CommunityPost, 'images'>): DraftImage[] {
   return (post.images ?? []).map((image) => ({ key: `server-${image.id}`, uri: image.url, imageId: image.id, status: 'done' as const }));
+}
+
+// 연습 파트너 모집(SOMA-1309) -------------------------------------------------------------
+
+export type PartnerRecruitment = components['schemas']['PartnerRecruitmentPayload'];
+export type PracticeMode = PartnerRecruitment['practice_mode'];
+/** 모집 글 만들기 — 글과 모집 칸이 한 번에 올라간다. 익명·사진 칸은 없다. */
+export type PartnerRecruitBody = components['schemas']['PartnerRecruitmentWriteRequest'];
+
+export const PRACTICE_MODES: readonly PracticeMode[] = ['online', 'in_person', 'either'];
+/** 역할·시간대 칸 길이(서버와 같다). */
+export const RECRUIT_FIELD_MAX = 100;
+
+/** 모집 중인 모집 글인가 — 모집 정보가 있고 마감하지 않았다. */
+export function isRecruiting(post: Pick<CommunityPost, 'partner_recruitment'>): boolean {
+  return post.partner_recruitment?.status === 'open';
+}
+
+/** 모집 글인가(마감 포함). */
+export function isRecruitPost(post: Pick<CommunityPost, 'partner_recruitment'>): boolean {
+  return !!post.partner_recruitment;
+}
+
+/** 「올리기」를 켤 수 있는 모집 칸인가 — 역할·시간대가 있고 길이 안이며 연습 방식을 골랐다. */
+export function canSubmitRecruit(input: { roles: string; timeSlots: string; mode: PracticeMode | null }): boolean {
+  const roles = input.roles.trim();
+  const slots = input.timeSlots.trim();
+  return (
+    roles.length > 0 &&
+    slots.length > 0 &&
+    charCount(roles) <= RECRUIT_FIELD_MAX &&
+    charCount(slots) <= RECRUIT_FIELD_MAX &&
+    !!input.mode &&
+    PRACTICE_MODES.includes(input.mode)
+  );
+}
+
+export function practiceModeLabel(mode: string | null | undefined): string {
+  return mode === 'online' || mode === 'in_person' || mode === 'either' ? translate(`community.practiceMode.${mode}`) : '';
 }

@@ -153,13 +153,8 @@ class PostgresCommunityRepository implements CommunityRepository {
 
     @Override
     public Page<CommunityPost> listPosts(
-            UUID viewerId, String categorySlug, String cursor, Integer limit) {
-        return listPosts(viewerId, categorySlug, null, cursor, limit);
-    }
-
-    @Override
-    public Page<CommunityPost> listPosts(
-            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit) {
+            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit,
+            boolean recruitingOnly) {
         int size = clampLimit(limit);
         if (challengeId != null && !publicChallengeExists(challengeId)) {
             // 공개 상태가 아닌 챌린지의 글은 나오지 않는다.
@@ -183,6 +178,13 @@ class PostgresCommunityRepository implements CommunityRepository {
             // 챌린지 id 로만 묶는다. 공개 상태인지는 위에서 challenge 의 Port 로 확인했다.
             where.append("\nAND p.challenge_id = :challengeId");
             parameters.put("challengeId", challengeId);
+        }
+        if (recruitingOnly) {
+            where.append("""
+
+                    AND EXISTS (SELECT 1 FROM community_partner_recruitments recruitment
+                                WHERE recruitment.post_id = p.id AND recruitment.status = 'open')
+                    """);
         }
         if (cursor != null) {
             CommunityCursor.Cursor decoded = decodeCursor(cursor);
