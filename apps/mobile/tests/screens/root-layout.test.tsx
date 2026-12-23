@@ -42,12 +42,17 @@ jest.mock('expo-router', () => {
     <View>
       {screenOptions.header ? (screenOptions.header({ options: {} }) as never) : <Text>네이티브 머리</Text>}
       {screenOptions.headerLeft ? (screenOptions.headerLeft() as never) : null}
+      <Text>{`상태 줄 ${screenOptions.statusBarStyle ?? '안 정함'}`}</Text>
       {children as never}
     </View>
   );
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   Stack.Screen = ({ name, options }: { name: string; options: any }) =>
-    typeof options === 'function' ? <Text>{`${name} 제목 ${options({ route: {} }).title}`}</Text> : null;
+    typeof options === 'function' ? (
+      <Text>{`${name} 제목 ${options({ route: {} }).title}`}</Text>
+    ) : options?.statusBarStyle ? (
+      <Text>{`${name} 상태 줄 ${options.statusBarStyle}`}</Text>
+    ) : null;
   return {
     router: { tag: 'global-router' },
     Stack,
@@ -232,6 +237,30 @@ describe('머리', () => {
     await renderLayout();
     expect(screen.getByText('네이티브 머리')).toBeOnTheScreen();
     expect(screen.queryByText('뒤로 꺾쇠')).not.toBeOnTheScreen();
+  });
+});
+
+// iOS 는 <StatusBar> 가 아니라 화면 스택 옵션이 상태 줄 글자색을 정한다. 안 정하면 기기 다크 모드를 따라 흰 바탕에 흰 글자가 된다.
+describe('상태 줄', () => {
+  test('iOS는 화면 스택이 어두운 글자로 정하고, 촬영 화면만 밝은 글자로 정한다', async () => {
+    await renderLayout();
+    expect(screen.getByText('상태 줄 dark')).toBeOnTheScreen();
+    expect(screen.getByText('record-video 상태 줄 light')).toBeOnTheScreen();
+  });
+
+  test('iOS는 파란 진입 화면이 덮는 동안 밝은 글자였다가 걷히면 어두운 글자로 바뀐다', async () => {
+    resetHomeReadyForTest();
+    await renderLayout();
+    expect(screen.getByText('상태 줄 light')).toBeOnTheScreen();
+    await act(async () => markHomeReady());
+    expect(screen.getByText('상태 줄 dark')).toBeOnTheScreen();
+  });
+
+  test('안드로이드는 화면 스택으로 정하지 않는다 — <StatusBar> 가 정한다', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await renderLayout();
+    expect(screen.getByText('상태 줄 안 정함')).toBeOnTheScreen();
+    expect(screen.queryByText('record-video 상태 줄 light')).not.toBeOnTheScreen();
   });
 });
 

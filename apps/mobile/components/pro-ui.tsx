@@ -23,8 +23,6 @@ import { translate as t } from '@/lib/i18n';
 import { newRequestId } from '@/lib/request-id';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
-/** 확인창이 사라지는 시간(Modal fade). 다 사라진 뒤에 광고를 띄운다 — iOS 는 떠 있는 Modal 위에 광고 화면을 올리지 못한다. */
-const DIALOG_FADE_MS = 350;
 /** 지급 확인 뒤 「+1」을 보여 주는 시간 — 움직임(fast+standard)이 끝나고 잠깐 머문 뒤 코칭을 다시 시작한다(SOMA-1258). */
 const REWARD_SHOW_MS = motion.fast + motion.standard + motion.slow;
 
@@ -85,7 +83,10 @@ export function CoachingLimitSheet({
       visible={visible && reward.phase !== 'watching'}
       onRequestClose={dismiss}
       onBackdropPress={busy ? undefined : dismiss}
-      onDismissed={invite.onDismissed}>
+      onDismissed={() => {
+        invite.onDismissed();
+        reward.onDialogDismissed();
+      }}>
       <DialogCard title={t('pro.coachingLimitTitle')} message={t('pro.coachingLimitBody')}>
         <DialogButtons
           cancelLabel={t('pro.coachingLimitLater')}
@@ -160,8 +161,11 @@ type RewardPhase = 'hidden' | 'ready' | 'loading' | 'watching' | 'confirming' | 
 /**
  * 「광고 보고 1회 더」의 상태(SOMA-1067). 확인창이 열릴 때 서버에 버튼을 보일지 묻고(운영 광고 단위가 없거나 웹이면 묻지 않는다),
  * 누르면 1회용 요청 id 를 실어 보상형 광고를 띄우고, 다 보면 서버 지급을 약 10초까지 묻는다.
+ *
+ * 확인창에서 부를 때(inDialog)는 watching 동안 확인창을 내리고, 완전히 닫혔다는 알림(onDialogDismissed)을 받은 뒤에 광고를 띄운다.
+ * iOS 는 창이 닫히는 중이면 광고를 거절한다(already presenting another view controller, SOMA-1413).
  */
-function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined, from: RewardFrom, fadeDialog = false) {
+function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined, from: RewardFrom, inDialog = false) {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const unit = Platform.OS === 'web' ? null : rewardedUnitFor(Platform.OS === 'ios' ? 'ios' : 'android', API_URL);
@@ -179,7 +183,13 @@ function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined
     setPhase('hidden');
   }
   const attempt = useRef<symbol | null>(null);
-  useLayoutEffect(() => () => { attempt.current = null; }, [eligibleUser]);
+  const hideDialog = useCallback(() => setPhase('watching'), []);
+  const { closeThen, onDismissed } = useAfterDialog(hideDialog);
+  // 떠나면 닫힘을 기다리던 광고도 여기서 끝낸다 — 확인창이 사라져 닫힘 알림이 오지 않는다.
+  useLayoutEffect(() => () => {
+    attempt.current = null;
+    onDismissed();
+  }, [eligibleUser, onDismissed]);
 
   useEffect(() => {
     if (!eligibleUser) return;
@@ -212,11 +222,13 @@ function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined
         beforeShow: () => {
           // 불러오는 동안 화면을 떠났으면 광고를 띄우지 않는다(거절하면 failed 로 끝난다).
           if (!live()) return Promise.reject(new Error('left'));
-          setPhase('watching');
-          // 확인창만 사라지는 시간을 기다린다. 완료 화면에는 닫을 창이 없다.
-          if (!fadeDialog) return Promise.resolve();
+          // 완료 화면에는 닫을 창이 없다.
+          if (!inDialog) {
+            setPhase('watching');
+            return Promise.resolve();
+          }
           return new Promise<void>((resolve, reject) => {
-            setTimeout(() => live() ? resolve() : reject(new Error('left')), DIALOG_FADE_MS);
+            closeThen(() => live() ? resolve() : reject(new Error('left')));
           });
         },
         onOpened: () => logEvent('coaching_reward_ad_shown', { from }),
@@ -247,9 +259,9 @@ function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined
     } finally {
       if (live()) attempt.current = null;
     }
-  }, [unit, eligibleUser, phase, from, fadeDialog]);
+  }, [unit, eligibleUser, phase, from, inDialog, closeThen]);
 
-  return { phase, note, start };
+  return { phase, note, start, onDialogDismissed: onDismissed };
 }
 
 /** 보상 버튼 한 줄 — 확인창과 코칭 완료 화면이 같이 쓴다. 숨김이면 아무것도 그리지 않는다. */

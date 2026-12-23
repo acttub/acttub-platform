@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { KeyboardLift } from '@/components/keyboard-lift';
@@ -64,23 +64,25 @@ export function DialogModal({
 }
 
 /**
- * 확인창을 닫고, 완전히 사라진 뒤에 할 일을 한 번 한다. 공유 시트처럼 OS 가 띄우는 창은 확인창 위에서 열지 않는다 — iOS 에서 그 창을
+ * 확인창을 닫고, 완전히 사라진 뒤에 할 일을 한 번 한다. 공유 시트·전면 광고처럼 OS 가 띄우는 창은 확인창 위에서 열지 않는다 — iOS 에서 그 창을
  * 닫을 때 확인창까지 화면에서 사라지는데 앱은 열린 줄 알아, 화면이 터치를 받지 않게 된다(SOMA-1270).
  * `onDismissed`는 DialogModal 에 넘긴다.
  */
 export function useAfterDialog(close: () => void): { closeThen: (next: () => void) => void; onDismissed: () => void } {
   const pending = useRef<(() => void) | null>(null);
-  return {
-    closeThen: (next) => {
+  const closeThen = useCallback(
+    (next: () => void) => {
       pending.current = next;
       close();
     },
-    onDismissed: () => {
-      const next = pending.current;
-      pending.current = null;
-      next?.();
-    },
-  };
+    [close],
+  );
+  const onDismissed = useCallback(() => {
+    const next = pending.current;
+    pending.current = null;
+    next?.();
+  }, []);
+  return { closeThen, onDismissed };
 }
 
 export function DialogButtons({
