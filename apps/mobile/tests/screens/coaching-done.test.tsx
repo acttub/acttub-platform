@@ -163,6 +163,19 @@ describe('광고 보고 1회 더', () => {
     for (const [, props] of rewardEvents()) expect(props).toEqual({ from: 'coaching_done' });
   });
 
+  test('지급이 확인되면 「+1」을 먼저 보여 준 뒤에 이동한다', async () => {
+    status.mockResolvedValue({ available: true });
+    granted.mockResolvedValue({ granted: true });
+    ad.mockResolvedValue('earned');
+    await render(<CoachingDoneScreen />);
+    await fireEvent.press(await screen.findByText(REWARD));
+
+    expect(await screen.findByText('+1')).toBeOnTheScreen();
+    expect(screen.getByText('코칭 1회가 더해졌어요')).toBeOnTheScreen();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/upload'));
+  });
+
   test('광고를 닫거나 광고가 없거나 지급이 확인되지 않으면 안내만 보이고 이동하지 않는다', async () => {
     status.mockResolvedValue({ available: true });
     granted.mockResolvedValue({ granted: false });
