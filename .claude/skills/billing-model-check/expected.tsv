@@ -16,12 +16,12 @@ first_crash	PaidProKept	holds	결제된 Pro 기간이 유지됨
 first_crash	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_cancel	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
 renewal_cancel	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
-renewal_cancel	PaidIsServedOrRefunded	violated	SOMA-1284 해지의 expire 뒤 읽어 둔 키로 재시도 결제, advance 0행인데 환불 알림 없음
+renewal_cancel	PaidIsServedOrRefunded	holds	끝난 구독은 결제 직전에 다시 읽어 묻지 않고, 승인 중에 끝나면 환불 알림(SOMA-1284 에서 고침)
 renewal_cancel	PaidProKept	holds	상태·기간·재시도 횟수가 그대로일 때만 실패를 반영해 결제 기간을 지킨다
 renewal_cancel	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_withdraw	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
 renewal_withdraw	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
-renewal_withdraw	PaidIsServedOrRefunded	violated	SOMA-1284 스케줄러가 읽은 뒤 탈퇴, 읽어 둔 키로 결제, advance 0행인데 환불 알림 없음
+renewal_withdraw	PaidIsServedOrRefunded	holds	탈퇴한 구독은 결제 직전에 다시 읽어 묻지 않고, 승인 중에 탈퇴하면 환불 알림(SOMA-1284 에서 고침)
 renewal_withdraw	PaidProKept	holds	결제된 Pro 기간이 유지됨
 renewal_withdraw	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_two_servers	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
@@ -34,3 +34,8 @@ change_card	LedgerMatchesToss	holds	결제 장부와 토스의 확정 결과가 
 change_card	PaidIsServedOrRefunded	holds	승인된 결제가 구독 기간이나 환불 알림으로 이어진다
 change_card	PaidProKept	holds	상태·기간·재시도 횟수가 그대로일 때만 실패를 반영해 결제 기간을 지킨다
 change_card	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
+renewal_end_crash	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
+renewal_end_crash	LedgerMatchesToss	holds	빌링키가 없으면 주문 ID로 조회하고, 확정할 수 없으면 unknown으로 유지한다
+renewal_end_crash	PaidIsServedOrRefunded	holds	알리기 전에 서버가 멈춘 결제는 pending 으로 남아 스케줄러가 다시 집어 알린다
+renewal_end_crash	PaidProKept	holds	결제된 Pro 기간이 유지됨
+renewal_end_crash	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
