@@ -10,7 +10,7 @@
  * 가져오고, 영상은 1시간짜리 서명 URL 로 스트리밍만 한다.
  */
 import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
-import { env } from '../../lib/env'
+import { acttubApiUrl, env } from '../../lib/env'
 import Admin from '../../layouts/Admin.astro'
 import { readSnapshot, teamActors as teamActorList } from '../../lib/ops-data'
 import { advisorsJson } from '../../lib/private-data'
@@ -26,6 +26,7 @@ import {
   type GroupContext,
 } from '../../lib/session-filters'
 import { readFile } from '../../lib/github-write'
+import { closeReasonLabel } from '../../lib/v2'
 
 export const prerender = false
 
@@ -162,7 +163,7 @@ async function fetchCoreSessions(token: string, ids: string[] = []): Promise<Ses
   try {
     const query = new URLSearchParams({ limit: String(ids.length > 0 ? MAX_LIMIT : limit) })
     if (ids.length > 0) query.set('ids', ids.join(','))
-    const res = await fetch(`https://acttub.com/v2/admin/sessions?${query}`, {
+    const res = await fetch(acttubApiUrl(`/v2/admin/sessions?${query}`), {
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
     })
@@ -418,7 +419,7 @@ function when(value: string) {
           )}
           {actorOf(s) && actorNames.get(actorOf(s)!) && <span class="badge">{actorNames.get(actorOf(s)!)}</span>}
           {actorOf(s) && teamActors.has(actorOf(s)!) && <span class="badge">팀</span>}
-          {s.status && <span class="badge">{s.status}{s.close_reason ? ` · ${s.close_reason}` : ''}</span>}
+          {s.status && <span class="badge">{s.status}{s.close_reason ? ` · ${closeReasonLabel(s.close_reason)}` : ''}</span>}
           <span class="badge">턴 {s.turns.length}</span>
           {!wanted && (
             <a class="session-link" href={`/ops/sessions?session=${s.coach_session_id}`}>상세</a>

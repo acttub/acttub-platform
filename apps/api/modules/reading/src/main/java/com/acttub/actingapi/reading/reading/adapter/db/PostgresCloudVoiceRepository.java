@@ -81,23 +81,24 @@ class PostgresCloudVoiceRepository implements CloudVoiceRepository {
 
     @Override
     public boolean recordSuccessWithinMonthlyCap(UUID userId, LocalDate day, CacheEntry entry, String model,
-            String voice, int byteSize, Instant now, int cap) {
+            String voice, String stage, int byteSize, Instant now, int cap) {
         return Boolean.TRUE.equals(transaction.execute(status -> {
             // 외부 합성·업로드는 이 트랜잭션 전에 끝났다. 같은 계정의 최종 차감만 직렬화한다.
             cache.lockUntilCommit("reading_voice_monthly:" + userId);
             if (findCache(entry.hash()) != null) return true;
             if (monthlyUsage(userId, YearMonth.from(day)) >= cap) return false;
-            recordSuccess(userId, day, entry, model, voice, byteSize, now);
+            recordSuccess(userId, day, entry, model, voice, stage, byteSize, now);
             return true;
         }));
     }
 
     @Override
-    public void recordSuccess(UUID userId, LocalDate day, CacheEntry entry, String model, String voice, int byteSize, Instant now) {
+    public void recordSuccess(UUID userId, LocalDate day, CacheEntry entry, String model, String voice, String stage, int byteSize,
+            Instant now) {
         transaction.executeWithoutResult(status -> entityManager.createNativeQuery("""
                 WITH cached AS (
-                    INSERT INTO reading_voice_cache(hash,model,voice,byte_size,created_at)
-                    VALUES (:hash,:model,:voice,:byteSize,:now)
+                    INSERT INTO reading_voice_cache(hash,model,voice,stage,byte_size,created_at)
+                    VALUES (:hash,:model,:voice,:stage,:byteSize,:now)
                     ON CONFLICT (hash) DO NOTHING RETURNING hash),
                 used AS (
                     INSERT INTO reading_voice_usage(user_id,day,lines)
@@ -106,7 +107,7 @@ class PostgresCloudVoiceRepository implements CloudVoiceRepository {
                     RETURNING lines)
                 SELECT COUNT(*) FROM used
                 """).setParameter("hash", entry.hash()).setParameter("model", model).setParameter("voice", voice)
-                .setParameter("byteSize", byteSize).setParameter("now", now.atOffset(ZoneOffset.UTC))
+                .setParameter("stage", stage).setParameter("byteSize", byteSize).setParameter("now", now.atOffset(ZoneOffset.UTC))
                 .setParameter("userId", userId).setParameter("day", day).getSingleResult());
     }
 }

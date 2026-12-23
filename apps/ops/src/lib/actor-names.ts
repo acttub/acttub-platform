@@ -5,6 +5,7 @@
  * (스냅샷은 15분마다 커밋되어 git 이력에 영구히 남는다). 같은 서버 인스턴스에서 60초 동안만 재사용한다.
  * 실패는 던지지 않는다 — 이름 없이 가명 검색은 그대로 된다.
  */
+import { acttubApiUrl } from './env'
 
 const TTL_MS = 60_000
 let cache: { at: number; names: Map<string, string> } | null = null
@@ -27,7 +28,7 @@ export async function loadActorNames(token: string | undefined | null): Promise<
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10_000)
   try {
-    const res = await fetch('https://acttub.com/v2/admin/actor-names', {
+    const res = await fetch(acttubApiUrl('/v2/admin/actor-names'), {
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
     })

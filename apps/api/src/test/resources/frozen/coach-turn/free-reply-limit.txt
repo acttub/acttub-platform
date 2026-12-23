@@ -47,7 +47,7 @@
 ### 관측 기록
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop
     |⟪direct-video/practice-loop.txt⟫
   metadata:
@@ -253,7 +253,7 @@ handoff:
 ### 관측 기록
 - COACH_ROUTE · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.classify
     |⟪direct-video/practice-loop-classify.txt⟫
   metadata:
@@ -266,7 +266,7 @@ handoff:
     |⟪호출 1 답⟫
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.turn
     |⟪direct-video/practice-loop-turn.txt⟫
   metadata:
@@ -475,7 +475,7 @@ handoff:
 ### 관측 기록
 - COACH_ROUTE · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.classify
     |⟪direct-video/practice-loop-classify.txt⟫
   metadata:
@@ -488,7 +488,7 @@ handoff:
     |⟪호출 1 답⟫
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.turn
     |⟪direct-video/practice-loop-turn.txt⟫
   metadata:
@@ -925,7 +925,7 @@ handoff:
 ### 관측 기록
 - COACH_ROUTE · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.classify
     |⟪direct-video/practice-loop-classify.txt⟫
   metadata:
@@ -938,7 +938,7 @@ handoff:
     |⟪호출 1 답⟫
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.turn
     |⟪direct-video/practice-loop-turn.txt⟫
   metadata:
@@ -1269,7 +1269,7 @@ handoff:
 ### 관측 기록
 - COACH_ROUTE · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.classify
     |⟪direct-video/practice-loop-classify.txt⟫
   metadata:
@@ -1557,7 +1557,7 @@ handoff:
 ### 관측 기록
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.purpose.stuck
     |⟪direct-video/purpose/first-common.txt⟫
     |
@@ -1791,7 +1791,7 @@ handoff:
 ### 관측 기록
 - COACH_ROUTE · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.classify
     |⟪direct-video/practice-loop-classify.txt⟫
   metadata:
@@ -1804,7 +1804,7 @@ handoff:
     |⟪호출 1 답⟫
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.purpose.turn
     |⟪direct-video/purpose/turn.txt⟫
   metadata:

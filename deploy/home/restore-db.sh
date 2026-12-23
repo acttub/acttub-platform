@@ -30,6 +30,8 @@
 #      덤프는 stdin 으로 흘린다 — 컨테이너에 파일을 두지 않는다.
 #   3. 복원된 DB 에 flyway_schema_history 가 있어야 한다(없으면 api 가 V1 부터 적용하려다 죽는다).
 #      --expect 가 있으면 테이블별 행 수를 그 파일과 diff 한다. 다르면 실패.
+#      클러스터에 읽기 계정 acttub_ro 가 있으면 --no-privileges 가 버린 권한을 바꿔치기 전에 다시 준다 — public 스키마
+#      USAGE, 테이블·sequence SELECT, POSTGRES_USER 가 앞으로 만들 테이블의 SELECT(기본 권한). 역할이 없으면 건너뛴다고 찍는다.
 #   4. 바꿔치기: <db> → <db>_old, <db>_restore → <db>. api 를 올려 healthy 를 기다리고 Flyway 로그를 본다 —
 #      같은 앱 버전의 덤프면 "up to date" 다. 마이그레이션을 새로 적용했으면(Successfully applied) 덤프가 앱보다
 #      낡은 것이라 실패로 되돌린다(살아 있는 DB 를 옮기는 중이면 덤프를 다시 뜬다). 옛 백업에서 복구하는 것이면 --allow-migrate 로
@@ -124,6 +126,7 @@ PGDB="$(env_value POSTGRES_DB acttub)"
 [ "${#PGDB}" -le 55 ] || fail "POSTGRES_DB는 _restore 접미사를 포함해 63자 이하여야 한다(기본 이름 최대 55자)"
 RESTORE_DB="${PGDB}_restore"
 OLD_DB="${PGDB}_old"
+READER=acttub_ro
 
 compose() { docker compose --env-file .env --env-file release.env "$@"; }
 # psql_in <DB> <psql 인자...> — db 컨테이너 안의 psql(유닉스 소켓, 비밀번호 불필요). 오류에서 멈추고 탭 구분 무장식 출력.
@@ -252,6 +255,15 @@ if [ -n "$EXPECT_MANIFEST" ]; then
     give_up "manifest가 --expect-manifest $EXPECT_MANIFEST 와 다르다 (위 diff — '<' 기대, '>' 복원 결과)"
   fi
   echo "  --expect-manifest $EXPECT_MANIFEST 와 일치"
+fi
+reader_exists="$(psql_in postgres -c "select 1 from pg_roles where rolname = '$READER'")" \
+  || give_up "$READER 역할이 있는지 읽지 못했다"
+if [ "$reader_exists" = 1 ]; then
+  step "$READER 에 읽기 권한을 다시 준다 (public 스키마 USAGE, 테이블·sequence SELECT, $PGUSER 가 앞으로 만들 테이블 SELECT)"
+  psql_in "$RESTORE_DB" -c "grant usage on schema public to $READER; grant select on all tables in schema public to $READER; grant select on all sequences in schema public to $READER; alter default privileges for role \"$PGUSER\" in schema public grant select on tables to $READER" \
+    || give_up "$READER 에 권한을 주지 못했다 — 원래 DB 는 그대로다"
+else
+  echo "  $READER 역할이 없어 읽기 권한 단계를 건너뛴다"
 fi
 
 # ── 4. 바꿔치기 → api 기동 → Flyway ────────────────────────────────────────────

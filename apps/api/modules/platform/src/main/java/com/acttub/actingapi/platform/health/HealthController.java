@@ -2,6 +2,8 @@ package com.acttub.actingapi.platform.health;
 
 import java.util.List;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@Access(AccessLevel.OUTSIDE_GATE)
 public class HealthController {
 
     /** 영상 분석이 쓰는 Gemini 모델명. 기본값은 이관 전 파이썬 구현과 같게 두었다. */

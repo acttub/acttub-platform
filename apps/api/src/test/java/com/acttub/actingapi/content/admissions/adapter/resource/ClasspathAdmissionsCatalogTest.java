@@ -45,7 +45,8 @@ class ClasspathAdmissionsCatalogTest {
                  "notices":[
                   {"id":"n1","university_id":"u1","discipline":"dance",
                    "stages":[{"order":1,"evaluates":["free_acting","juggling"]},{"order":1,"evaluates":[]}],
-                   "practical_items":[{"category":"magic","stage":2},{"category":"song","stage":1}]},
+                   "practical_items":[{"category":"magic","stage":2},{"category":"song","stage":1}],
+                   "results":[{"year":2026,"competition_rate":"남 9:1 / 여 8:1"}]},
                   {"id":"n1","university_id":"nowhere","discipline":"acting"}]}
                 """;
 
@@ -62,8 +63,53 @@ class ClasspathAdmissionsCatalogTest {
                         + "n1: stages[].order 중복 1; "
                         + "n1: category=magic; "
                         + "n1: practical_items[].stage=2; "
+                        + "n1: results[2026].competition_rate=남 9:1 / 여 8:1; "
                         + "notices[].id 중복: n1; "
                         + "universities에 없는 university_id: nowhere");
+    }
+
+    @Test
+    void competitionRateIsNToOneOrNull() {
+        String rates = """
+                {"universities":[{"id":"u1"}],
+                 "notices":[{"id":"n1","university_id":"u1","results":[
+                   {"year":2026,"competition_rate":"82.15:1"},
+                   {"year":2025,"competition_rate":"41:1"},
+                   {"year":2024,"competition_rate":null},
+                   {"year":2023,"competition_rate":"40.86 : 1"},
+                   {"year":2022,"competition_rate":"82.15"},
+                   {"year":2021,"competition_rate":""}]}]}
+                """;
+
+        assertThatThrownBy(() -> new ClasspathAdmissionsCatalog(reading(rates)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("invalid admissions data: "
+                        + "n1: results[2023].competition_rate=40.86 : 1; "
+                        + "n1: results[2022].competition_rate=82.15; "
+                        + "n1: results[2021].competition_rate=");
+    }
+
+    @Test
+    void sameYearResultsAreToldApartBySegment() {
+        String results = """
+                {"universities":[{"id":"u1"}],
+                 "notices":[{"id":"n1","university_id":"u1","results":[
+                   {"year":2026,"segment":"연기-남"},
+                   {"year":2026,"segment":"연기-여"},
+                   {"year":2025,"segment":"남자"},
+                   {"year":2025},
+                   {"year":2024,"segment":"보컬"},
+                   {"year":2024,"segment":"보컬"},
+                   {"year":2023,"segment":"실기우수자"},
+                   {"year":2022,"segment":" "}]}]}
+                """;
+
+        assertThatThrownBy(() -> new ClasspathAdmissionsCatalog(reading(results)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("invalid admissions data: "
+                        + "n1: results[2025] 같은 학년도 결과가 여럿인데 segment 없음; "
+                        + "n1: results[2024].segment 중복 보컬; "
+                        + "n1: results[2022].segment= ");
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.acttub.actingapi.billing.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -22,8 +21,10 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.acttub.actingapi.account.profile.app.ProfileService;
 import com.acttub.actingapi.billing.billing.app.BillingRepository;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Checkout;
+import com.acttub.actingapi.billing.billing.app.BillingRepository.FirstPaymentOpening;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Payment;
 import com.acttub.actingapi.billing.billing.domain.StoreState;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Subscription;
@@ -35,7 +36,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
@@ -50,7 +50,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>HTTP 를 거친 카드 등록·결제·해지·갱신·스토어 웹훅·운영 화면은 {@link BillingEndpointIT}·{@link StoreBillingEndpointIT}·
  * {@link BillingAdminEndpointIT} 가 본다. 여기서는 그 테스트가 밟지 않는 행의 모든 칸과 시각의 정밀도, 상태를 바꾸는 문장마다
- * 같은 요청이 두 번 올 때(멱등)와 조건이 맞지 않을 때, 같은 행을 두 요청이 함께 바꿀 때(카드 등록 창 집기, 해지, 해지와 갱신,
+ * 같은 요청이 두 번 올 때(멱등)와 조건이 맞지 않을 때, 같은 행을 두 요청이 함께 바꿀 때(카드 등록 창 집기, 같은 사람의 첫 결제 열기, 해지, 해지와 갱신,
  * 같은 주문 번호의 결제 기록), 포트 메서드마다 나가는 문장을 본다.
  */
 @SpringBootTest(properties = {
@@ -67,6 +67,9 @@ class BillingRepositoryIT {
 
     @Autowired
     PlatformTransactionManager transactionManager;
+
+    @Autowired
+    ProfileService profiles;
 
     private final Instant now = Instant.parse("2026-11-25T03:00:00Z");
 
@@ -231,47 +234,184 @@ class BillingRepositoryIT {
     }
 
     @Test
-    @DisplayName("choosePlan 은 toss 의 expired 구독에서만 요금제·금액·updated_at 을 바꾼다. 같은 요청이 두 번 와도 같다")
-    void choosePlanOnlyBeforePaying() {
-        UUID expired = subscription(member(), "expired", "toss", null);
+    @DisplayName("openFirstPayment 는 toss 의 expired 구독이고 결과 모르는 결제가 없을 때만 요금제·금액·updated_at 을 적고 첫 결제를 unknown 으로 넣는다. 이미 구독 중이면 SUBSCRIBED, 결과 모르는 결제가 있으면 PENDING, 계정이 활성이 아니면 WITHDRAWN 이고 아무것도 쓰지 않는다")
+    void openFirstPaymentOnlyBeforePaying() {
+        UUID user = member();
+        UUID expired = subscription(user, "expired", "toss", null);
         UUID active = subscription(member(), "active", "toss", now);
         UUID store = subscription(member(), "expired", "apple", null);
 
-        for (int i = 0; i < 2; i++) {
-            for (UUID id : List.of(expired, active, store)) {
-                billing.choosePlan(id, BillingRules.Plan.YEARLY, now.plusSeconds(5));
-            }
-        }
+        assertThat(billing.openFirstPayment(first(expired, user, "first-1"), BillingRules.Plan.YEARLY, now.plusSeconds(5)))
+                .isEqualTo(FirstPaymentOpening.OPENED);
+        assertThat(billing.openFirstPayment(first(expired, user, "first-2"), BillingRules.Plan.MONTHLY, now.plusSeconds(6)))
+                .as("앞의 첫 결제의 결과를 아직 모른다").isEqualTo(FirstPaymentOpening.PENDING);
+        assertThat(billing.openFirstPayment(first(active, user, "first-3"), BillingRules.Plan.YEARLY, now.plusSeconds(5)))
+                .isEqualTo(FirstPaymentOpening.SUBSCRIBED);
+        assertThat(billing.openFirstPayment(first(store, user, "first-4"), BillingRules.Plan.YEARLY, now.plusSeconds(5)))
+                .isEqualTo(FirstPaymentOpening.SUBSCRIBED);
+        UUID gone = member();
+        UUID goneId = subscription(gone, "expired", "toss", null);
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", gone);
+        assertThat(billing.openFirstPayment(first(goneId, gone, "first-5"), BillingRules.Plan.YEARLY, now.plusSeconds(5)))
+                .as("탈퇴가 먼저 끝났다").isEqualTo(FirstPaymentOpening.WITHDRAWN);
 
         assertThat(planAndAmount(expired)).isEqualTo("yearly 32500");
         assertThat(planAndAmount(active)).isEqualTo("monthly 3900");
         assertThat(planAndAmount(store)).isEqualTo("monthly 3900");
+        assertThat(planAndAmount(goneId)).isEqualTo("monthly 3900");
         assertThat(instant("SELECT updated_at FROM billing_subscriptions WHERE id=?", expired)).isEqualTo(now.plusSeconds(5));
         assertThat(instant("SELECT updated_at FROM billing_subscriptions WHERE id=?", active)).isEqualTo(now);
+        assertThat(jdbc.queryForList("SELECT order_id || ' ' || kind || ' ' || status FROM billing_payments", String.class))
+                .containsExactly("first-1 first unknown");
+    }
+
+    @Test
+    @DisplayName("같은 사람의 첫 결제를 두 요청이 함께 열면 뒤의 것이 계정 행 잠금에서 앞의 커밋을 기다렸다가 PENDING 이다. 앞의 것이 되돌리면 뒤의 것이 연다")
+    void twoFirstPaymentsOfTheSamePerson() throws Exception {
+        UUID user = member();
+        UUID id = subscription(user, "expired", "toss", null);
+        Race<FirstPaymentOpening> first = holdOpen(() ->
+                billing.openFirstPayment(first(id, user, "first-race-1"), BillingRules.Plan.MONTHLY, now));
+        try {
+            Future<FirstPaymentOpening> later = first.pool.submit(() ->
+                    billing.openFirstPayment(first(id, user, "first-race-2"), BillingRules.Plan.YEARLY, now));
+            assertThat(awaitStatementWaitingOn("users")).startsWith("select").contains("for update");
+            first.commit();
+            assertThat(first.result()).isEqualTo(FirstPaymentOpening.OPENED);
+            assertThat(later.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.PENDING);
+        } finally {
+            first.pool.shutdownNow();
+        }
+        assertThat(planAndAmount(id)).as("뒤의 요청은 요금제도 바꾸지 않는다").isEqualTo("monthly 3900");
+
+        UUID other = member();
+        UUID undoneId = subscription(other, "expired", "toss", null);
+        Race<FirstPaymentOpening> rolledBack = holdOpen(() ->
+                billing.openFirstPayment(first(undoneId, other, "first-undo-1"), BillingRules.Plan.MONTHLY, now));
+        try {
+            Future<FirstPaymentOpening> later = rolledBack.pool.submit(() ->
+                    billing.openFirstPayment(first(undoneId, other, "first-undo-2"), BillingRules.Plan.YEARLY, now));
+            awaitStatementWaitingOn("users");
+            rolledBack.rollback();
+            assertThat(later.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.OPENED);
+        } finally {
+            rolledBack.pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForList("SELECT order_id FROM billing_payments ORDER BY order_id", String.class))
+                .containsExactly("first-race-1", "first-undo-2");
+        assertThat(planAndAmount(undoneId)).isEqualTo("yearly 32500");
+    }
+
+    @Test
+    @DisplayName("같은 사람의 첫 결제 열기가 구독 줄을 잡은 뒤 결제를 넣기 전에 다른 창의 카드 저장이 끼어도 교착 없이 둘 다 끝난다")
+    void firstPaymentAndSaveCardOfTheSamePersonDoNotDeadlock() throws Exception {
+        UUID user = member();
+        UUID id = subscription(user, "expired", "toss", null);
+
+        assertThat(firstPaymentOverlappedBy(id, user, () -> billing.saveCard(user, "ck-" + id, "k2:new", "국민", "2", now)))
+                .isEqualTo(id);
+
+        assertThat(jdbc.queryForObject("SELECT order_id || ' ' || status FROM billing_payments", String.class))
+                .isEqualTo("first-lock unknown");
+        assertThat(jdbc.queryForObject("SELECT billing_key FROM billing_subscriptions WHERE id=?", String.class, id))
+                .isEqualTo("k2:new");
+    }
+
+    @Test
+    @DisplayName("같은 사람의 첫 결제 열기가 구독 줄을 잡은 뒤 결제를 넣기 전에 탈퇴가 끼어도 교착 없이 둘 다 끝나고, 탈퇴가 뒤에 구독을 끝낸다")
+    void firstPaymentAndWithdrawalOfTheSamePersonDoNotDeadlock() throws Exception {
+        UUID user = member();
+        UUID id = subscription(user, "expired", "toss", null);
+
+        firstPaymentOverlappedBy(id, user, () -> profiles.withdraw(user));
+
+        assertThat(jdbc.queryForObject("SELECT order_id || ' ' || status FROM billing_payments", String.class))
+                .isEqualTo("first-lock unknown");
+        assertThat(jdbc.queryForObject("SELECT status || ' ' || coalesce(billing_key, '-') FROM billing_subscriptions WHERE id=?",
+                String.class, id)).isEqualTo("expired -");
+    }
+
+    /**
+     * 첫 결제 열기를 결제를 넣기 직전(구독 줄을 잡은 뒤)에 세우고, 같은 사람의 다른 요청이 잠금을 기다리기 시작하면 이어 간다. 둘 다
+     * 20초 안에 끝나야 하고, 첫 결제는 열린다. 다른 요청의 결과를 돌려준다.
+     */
+    private <T> T firstPaymentOverlappedBy(UUID id, UUID user, Supplier<T> other) throws Exception {
+        CountDownLatch paused = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<FirstPaymentOpening> opening = pool.submit(() -> {
+                SqlRecorder.BEFORE.set(sql -> {
+                    if (label(sql).equals("insert billing_payments on conflict")) {
+                        paused.countDown();
+                        await(resume);
+                    }
+                });
+                try {
+                    return billing.openFirstPayment(first(id, user, "first-lock"), BillingRules.Plan.MONTHLY, now);
+                } finally {
+                    SqlRecorder.BEFORE.remove();
+                }
+            });
+            await(paused);
+            Future<T> overlapping = pool.submit(other::get);
+            awaitStatementWaitingOn("");
+            resume.countDown();
+            assertThat(opening.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.OPENED);
+            return overlapping.get(20, TimeUnit.SECONDS);
+        } finally {
+            resume.countDown();
+            pool.shutdownNow();
+        }
     }
 
     // ---- 구독 상태 ----
 
     @Test
-    @DisplayName("activate 는 활성 계정이면 active·기간을 적고 해지·재시도를 비운다. 두 번 와도 true 이고 같다. 활성이 아닌 계정은 false 이고 바꾸지 않는다. 없는 구독은 예외다")
-    void activateSetsAPaidPeriodForActiveAccounts() {
+    @DisplayName("finishFirstPayment 는 결제를 done 으로 적고 같은 트랜잭션에서 expired 구독을 active·결제 기간으로 열며 해지·재시도를 비운다. 두 번 와도 참이고 같다. 활성이 아닌 계정, 이미 expired 가 아닌 구독, 그 사이 스토어 줄로 바뀐 구독은 결제만 done 이고 거짓이다")
+    void finishFirstPaymentRecordsDoneAndOpens() {
         UUID user = member();
-        UUID id = subscription(user, "past_due", "toss", now);
+        UUID id = subscription(user, "expired", "toss", null);
         jdbc.update("UPDATE billing_subscriptions SET canceled_at=?, retry_count=2, next_retry_at=? WHERE id=?",
                 at(now), at(now.plusSeconds(60)), id);
-        Instant end = now.plus(Duration.ofDays(30));
+        Payment paid = first(id, user, "first-1");
+        billing.openFirstPayment(paid, BillingRules.Plan.MONTHLY, now);
 
-        assertThat(billing.activate(id, now, end, now.plusSeconds(1))).isTrue();
-        assertThat(billing.activate(id, now, end, now.plusSeconds(1))).isTrue();
+        assertThat(billing.finishFirstPayment(paid, "2026-11-25T12:00:00+09:00", now.plusSeconds(1))).isTrue();
+        assertThat(billing.finishFirstPayment(paid, "2026-11-25T12:00:00+09:00", now.plusSeconds(2))).isTrue();
 
-        assertThat(state(id)).isEqualTo("active " + now + " " + end + " - 0 -");
+        assertThat(state(id)).isEqualTo("active " + paid.periodStart() + " " + paid.periodEnd() + " - 0 -");
+        assertThat(jdbc.queryForObject("SELECT status || ' ' || approved_at FROM billing_payments WHERE order_id='first-1'",
+                String.class)).isEqualTo("done 2026-11-25T12:00:00+09:00");
+
         UUID gone = member();
         UUID goneId = subscription(gone, "expired", "toss", null);
+        Payment orphan = first(goneId, gone, "first-gone");
+        billing.openFirstPayment(orphan, BillingRules.Plan.MONTHLY, now);
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", gone);
-        assertThat(billing.activate(goneId, now, end, now)).isFalse();
+        assertThat(billing.finishFirstPayment(orphan, null, now)).isFalse();
         assertThat(state(goneId)).startsWith("expired");
-        assertThatThrownBy(() -> billing.activate(UUID.randomUUID(), now, end, now))
-                .as("없는 구독은 예외다").isExactlyInstanceOf(EmptyResultDataAccessException.class);
+
+        UUID racer = member();
+        UUID racerId = subscription(racer, "expired", "toss", null);
+        Payment late = first(racerId, racer, "first-late");
+        billing.openFirstPayment(late, BillingRules.Plan.MONTHLY, now);
+        jdbc.update("UPDATE billing_subscriptions SET status='active', current_period_end=? WHERE id=?", at(now), racerId);
+        assertThat(billing.finishFirstPayment(late, null, now)).isFalse();
+        assertThat(state(racerId)).startsWith("active - " + now);
+
+        UUID switched = member();
+        UUID switchedId = subscription(switched, "expired", "toss", null);
+        Payment stale = first(switchedId, switched, "first-store");
+        billing.openFirstPayment(stale, BillingRules.Plan.MONTHLY, now);
+        assertThat(billing.saveStore(switched, new StoreState(BillingRules.PROVIDER_APPLE, "pro_monthly", "txn-x",
+                BillingRules.Status.EXPIRED, now.minusSeconds(60), now.minusSeconds(1), null), now))
+                .as("승인을 기다리는 사이 스토어 웹훅이 expired 토스 줄을 스토어 줄로 바꾼다").isEqualTo(BillingRepository.StoreSave.SAVED);
+        assertThat(billing.finishFirstPayment(stale, null, now)).as("스토어 줄은 토스 첫 결제로 열지 않는다").isFalse();
+        assertThat(jdbc.queryForObject("SELECT provider || ' ' || status FROM billing_subscriptions WHERE id=?", String.class,
+                switchedId)).isEqualTo("apple expired");
+        assertThat(jdbc.queryForList("SELECT status FROM billing_payments WHERE order_id IN ('first-gone','first-late','first-store')",
+                String.class)).containsExactly("done", "done", "done");
     }
 
     @Test
@@ -529,12 +669,14 @@ class BillingRepositoryIT {
             billing.finishCheckout(checkout.id(), "done", null, now);
             return null;
         })).containsExactly("update billing_checkouts");
-        soft.assertThat(statementsOf(() -> {
-            billing.choosePlan(id, BillingRules.Plan.YEARLY, now);
-            return null;
-        })).containsExactly("update billing_subscriptions");
-        soft.assertThat(statementsOf(() -> billing.activate(id, now, now.plusSeconds(60), now)))
-                .containsExactly("select billing_subscriptions", "select users for update of ue1_0", "update billing_subscriptions");
+        Payment opened = first(id, user, "first-s");
+        soft.assertThat(statementsOf(() -> billing.openFirstPayment(opened, BillingRules.Plan.YEARLY, now)))
+                .as("카드 저장·탈퇴와 같은 순서로 계정 행과 구독 줄을 잠그고 조건을 본 뒤 요금제를 적고 결제를 넣는다")
+                .containsExactly("select users for update of ue1_0", "select billing_subscriptions for update of bse1_0",
+                        "select billing_payments",
+                        "update billing_subscriptions", "insert billing_payments on conflict");
+        soft.assertThat(statementsOf(() -> billing.finishFirstPayment(opened, null, now)))
+                .containsExactly("select users for update of ue1_0", "update billing_payments", "update billing_subscriptions");
         soft.assertThat(statementsOf(() -> {
             billing.advance(id, now.plusSeconds(60), now.plusSeconds(120), now);
             return null;
@@ -708,6 +850,12 @@ class BillingRepositoryIT {
                 periodStart.plus(Duration.ofDays(30)), attempt);
     }
 
+    /** 지금부터 한 달의 첫 결제(unknown). */
+    private Payment first(UUID subscription, UUID user, String orderId) {
+        return new Payment(UUID.randomUUID(), subscription, user, orderId, "first", 3900, "unknown", now,
+                now.plus(Duration.ofDays(30)), 1);
+    }
+
     private String planAndAmount(UUID id) {
         return jdbc.queryForObject("SELECT plan || ' ' || amount FROM billing_subscriptions WHERE id=?", String.class, id);
     }
@@ -753,7 +901,7 @@ class BillingRepositoryIT {
         }
     }
 
-    /** 그 표를 쓰는 문장이 잠금을 기다리면 그 문장을 소문자로 낸다. */
+    /** 그 표(빈 문자열이면 아무 표)를 쓰는 문장이 잠금을 기다리면 그 문장을 소문자로 낸다. */
     private String awaitStatementWaitingOn(String table) throws Exception {
         Instant deadline = Instant.now().plusSeconds(10);
         while (Instant.now().isBefore(deadline)) {

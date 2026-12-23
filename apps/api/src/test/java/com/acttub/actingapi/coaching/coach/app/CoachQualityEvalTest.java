@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.coaching.report.app.ReportEngine;
 import com.acttub.actingapi.integration.llm.OpenAiResponsesClient;
@@ -60,7 +61,7 @@ class CoachQualityEvalTest {
         output.set("scenario", scenario);
         ArrayNode calls = output.putArray("calls");
         String[] phase = {"coach"};
-        TextGenerator client = new OpenAiResponsesClient(MAPPER);
+        TextGenerator client = new OpenAiResponsesClient(MAPPER, new AiGateway());
         TextGenerator recording = (system, input) -> {
             long started = System.nanoTime();
             var generated = client.generate(system, input);

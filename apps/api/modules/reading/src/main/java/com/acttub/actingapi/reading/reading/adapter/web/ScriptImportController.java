@@ -3,6 +3,8 @@ package com.acttub.actingapi.reading.reading.adapter.web;
 import java.util.List;
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.ImportDtos.ImportRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ImportDtos.ImportResponse;
 import com.acttub.actingapi.reading.reading.adapter.web.ImportDtos.ProgressResponse;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/reading/imports")
+@Access(AccessLevel.PROTECTED)
 class ScriptImportController {
     private final ScriptImportService imports;
     private final AccessGate auth;

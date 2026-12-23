@@ -104,12 +104,11 @@ public class RenewalWorker {
             return;
         }
         Subscription sub = found.get();
-        Charge charge = service.ask(sub, payment.orderId(), now);
+        Charge charge = service.ask(sub, payment, now);
         LOG.info("billing unknown payment rechecked order={} result={}", payment.orderId(), charge);
         if ("first".equals(payment.kind())) {
-            if (charge == Charge.DONE && sub.status() == Status.EXPIRED) {
-                repository.activate(sub.id(), payment.periodStart(), payment.periodEnd(), now);
-            } else if (charge == Charge.FAILED && sub.status() == Status.EXPIRED) {
+            // 승인이면 ask 가 done 을 적으며 구독을 열었다(열 수 없으면 환불 알림).
+            if (charge == Charge.FAILED && sub.status() == Status.EXPIRED) {
                 repository.dropUnpaidKey(sub.id(), now);
             }
             return;

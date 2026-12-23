@@ -1,5 +1,5 @@
 {
-  "cloud": {
+  "gemini": {
     "female": [
       { "preset": "F2", "name": { "ko": "10대", "en": "Teens" }, "sample_url": "/v2/public/reading/voice-samples/gemini-aoede.m4a", "device_style": "F2" },
       { "preset": "F4", "name": { "ko": "20대", "en": "20s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-zephyr.m4a", "device_style": "F4" },
@@ -13,6 +13,22 @@
       { "preset": "M3", "name": { "ko": "30대", "en": "30s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-orus.m4a", "device_style": "M5" },
       { "preset": "M2", "name": { "ko": "40대", "en": "40s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-puck.m4a", "device_style": "M1" },
       { "preset": "M5", "name": { "ko": "50대", "en": "50s" }, "sample_url": "/v2/public/reading/voice-samples/gemini-enceladus.m4a", "device_style": "M3" }
+    ]
+  },
+  "s3-pro": {
+    "female": [
+      { "preset": "F1", "name": { "ko": "부드러운", "en": "Gentle" }, "sample_url": "/v2/public/reading/voice-samples/fish-yuna.mp3", "device_style": "F1" },
+      { "preset": "F2", "name": { "ko": "명랑한", "en": "Cheerful" }, "sample_url": "/v2/public/reading/voice-samples/fish-seoyun.mp3", "device_style": "F2" },
+      { "preset": "F3", "name": { "ko": "단정한", "en": "Composed" }, "sample_url": "/v2/public/reading/voice-samples/fish-seoyeon.mp3", "device_style": "F5" },
+      { "preset": "F4", "name": { "ko": "밝은", "en": "Bright" }, "sample_url": "/v2/public/reading/voice-samples/fish-hyesu.mp3", "device_style": "F4" },
+      { "preset": "F5", "name": { "ko": "차분한", "en": "Calm" }, "sample_url": "/v2/public/reading/voice-samples/fish-mikyeong.mp3", "device_style": "F3" }
+    ],
+    "male": [
+      { "preset": "M1", "name": { "ko": "따뜻한", "en": "Warm" }, "sample_url": "/v2/public/reading/voice-samples/fish-dohyeon.mp3", "device_style": "M4" },
+      { "preset": "M2", "name": { "ko": "밝은", "en": "Bright" }, "sample_url": "/v2/public/reading/voice-samples/fish-doyun.mp3", "device_style": "M1" },
+      { "preset": "M3", "name": { "ko": "묵직한", "en": "Deep" }, "sample_url": "/v2/public/reading/voice-samples/fish-minsu.mp3", "device_style": "M5" },
+      { "preset": "M4", "name": { "ko": "담백한", "en": "Clean" }, "sample_url": "/v2/public/reading/voice-samples/fish-taeo.mp3", "device_style": "M2" },
+      { "preset": "M5", "name": { "ko": "활기찬", "en": "Lively" }, "sample_url": "/v2/public/reading/voice-samples/fish-jihoon.mp3", "device_style": "M3" }
     ]
   },
   "device": {

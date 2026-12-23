@@ -71,8 +71,13 @@ test('서버가 보상 가능이라고 하면 Pro 안내와 함께 버튼이 보
   expect(confirmReward).toHaveBeenCalled();
   expect(createPractice).toHaveBeenCalledTimes(2);
   expect(createPractice.mock.calls[1][0].session_purpose).toBe('concern');
-  const events = (logEvent as jest.Mock).mock.calls.map(([name]) => name);
-  expect(events).toEqual(expect.arrayContaining(['coaching_reward_shown', 'coaching_reward_click', 'coaching_reward_confirmed']));
+  const calls = (logEvent as jest.Mock).mock.calls as Parameters<typeof logEvent>[];
+  const events = calls.map(([name]) => name);
+  expect(events).toEqual(expect.arrayContaining(['coaching_reward_shown', 'coaching_reward_click', 'coaching_reward_earned', 'coaching_reward_confirmed']));
+  // 모든 보상 이벤트에 같은 진입점이 붙는다.
+  const reward = calls.filter(([name]) => name.startsWith('coaching_reward_'));
+  expect(reward.length).toBeGreaterThan(0);
+  for (const [, props] of reward) expect(props).toMatchObject({ from: 'talk' });
 });
 
 test('서버가 보상 불가라고 하면 버튼이 없다', async () => {
@@ -103,9 +108,9 @@ test('광고를 중간에 닫거나 광고가 없거나 지급이 확인되지 �
 
   expect(createPractice).toHaveBeenCalledTimes(1);
   expect(mockRouter.replace).not.toHaveBeenCalled();
-  expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { reason: 'closed' });
-  expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { reason: 'no_ad' });
-  expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { reason: 'unconfirmed' });
+  expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { from: 'talk', reason: 'closed' });
+  expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { from: 'talk', reason: 'no_ad' });
+  expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { from: 'talk', reason: 'unconfirmed' });
 });
 
 // SOMA-1258 — 지급이 확인된 순간 확인창에 「+1」이 짧게 튀어나오고 성공 진동이 한 번 온 뒤 다시 시작한다.
