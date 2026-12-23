@@ -1,9 +1,12 @@
 package com.acttub.actingapi.community.community.app;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.community.challenge.app.UserBlocking;
+import com.acttub.actingapi.community.challenge.app.UserBlocking.Counterpart;
 import com.acttub.actingapi.community.community.domain.CommunityCategory;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
@@ -28,11 +31,16 @@ public class CommunityService {
     private final CommunityRepository community;
     private final CommunityImageService images;
     private final CommunityReportNotifier reportNotifier;
+    private final UserBlocking blocking;
+    private final Clock clock;
 
     public CommunityService(
-            CommunityRepository community, CommunityImageService images, CommunityReportNotifier reportNotifier) {
+            CommunityRepository community, CommunityImageService images, CommunityReportNotifier reportNotifier,
+            UserBlocking blocking, Clock clock) {
         this.community = community;
         this.images = images;
+        this.blocking = blocking;
+        this.clock = clock;
         this.reportNotifier = reportNotifier == null ? CommunityReportNotifier.NONE : reportNotifier;
     }
 
@@ -177,7 +185,8 @@ public class CommunityService {
     }
 
     /**
-     * 차단한다.
+     * 차단한다. 챌린지와 같은 목록에 같은 길({@link UserBlocking})로 넣고, 상대가 없으면 그 길이 404 {@code user_not_found} 로
+     * 답한다. 챌린지의 차단과 달리 탈퇴한 사람도 차단된다.
      *
      * <p>자기 자신인지를 <b>상대가 실재하는지보다 먼저</b> 본다. 순서를 뒤집으면 자기 id 로 부른
      * 요청이 400 이 아니라 200 쪽으로 새어 나간다 — 자기 자신은 늘 실재하기 때문이다.
@@ -186,11 +195,7 @@ public class CommunityService {
         if (blockerId.equals(blockedId)) {
             throw new ApiException(400, "cannot_block_self");
         }
-        try {
-            community.blockUser(blockerId, blockedId);
-        } catch (CommunityContentNotFound exception) {
-            throw new ApiException(404, "user_not_found", exception);
-        }
+        blocking.block(blockerId, blockedId, Counterpart.WITHDRAWN_TOO, clock.instant());
     }
 
     /**

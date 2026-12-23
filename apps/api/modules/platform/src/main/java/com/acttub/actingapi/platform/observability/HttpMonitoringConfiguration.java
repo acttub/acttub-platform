@@ -19,6 +19,9 @@ import org.springframework.http.server.observation.ServerRequestObservationConve
 
 @Configuration(proxyBeanMethods = false)
 public class HttpMonitoringConfiguration {
+    /** 서버가 켜질 때 스스로 요청을 보내는 자리(warmup.WarmupController). 사용자 요청이 아니라 HTTP 지표에서 뺀다. */
+    public static final String WARMUP_PATH = "/internal/warmup";
+
     static final Map<String, String> ACTIVE_POST_ROUTES = Map.of(
             "/v2/coach/start", "coach", "/v2/coach/reply", "coach",
             "/v2/coach/start/stream", "coach", "/v2/coach/reply/stream", "coach");
@@ -73,6 +76,7 @@ public class HttpMonitoringConfiguration {
             var request = requestContext.getCarrier();
             String path = request.getServletPath();
             if (path.equals("/health") || path.equals("/actuator") || path.startsWith("/actuator/")) return false;
+            if (path.startsWith(WARMUP_PATH)) return false;
             return !(application instanceof ServletWebServerApplicationContext web)
                     || web.getWebServer() == null || request.getLocalPort() == web.getWebServer().getPort();
         };

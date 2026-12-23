@@ -28,7 +28,7 @@ class FreeCoachingLimitTest {
     final UUID user = UUID.randomUUID();
 
     PracticeService service(CoachingPlan plan) {
-        return new PracticeService(practices, mock(PreviousConversations.class), mock(PracticePosters.class), false, true,
+        return new PracticeService(practices, mock(PreviousConversations.class), mock(PracticePosters.class), true,
                 plan, clock);
     }
 

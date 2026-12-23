@@ -414,23 +414,6 @@ class CommunityRepositoryIT {
     }
 
     @Test
-    @DisplayName("blockUser: 없는 사람은 CommunityContentNotFound 이고, 두 번 막아도 한 행이다. 탈퇴한 사람도 막을 수 있다")
-    void blockUserKeepsOneRowPerPair() {
-        UUID blocker = member();
-        UUID blocked = member();
-        UUID closed = member();
-        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", closed);
-
-        assertThatThrownBy(() -> community.blockUser(blocker, UUID.randomUUID())).isInstanceOf(CommunityContentNotFound.class);
-        community.blockUser(blocker, blocked);
-        community.blockUser(blocker, blocked);
-        community.blockUser(blocker, closed);
-
-        assertThat(jdbc.queryForList("SELECT blocked_id FROM user_blocks WHERE blocker_id=?", UUID.class, blocker))
-                .containsExactlyInAnyOrder(blocked, closed);
-    }
-
-    @Test
     @DisplayName("images.begin: 글에 붙지 않은 그 사람의 행만 세어 상한이면 거짓이다. 넣은 행의 created_at 은 넘긴 시각(마이크로초 반올림)이고 글·순서·올림은 비어 있다")
     void beginCountsOnlyTheUploadersUnattachedRows() {
         UUID uploader = member();
@@ -927,10 +910,6 @@ class CommunityRepositoryIT {
                     .isInstanceOf(CommunityContentNotFound.class);
             return null;
         })).as("지운 댓글은 신고하지 못한다").containsExactly("select community_comments");
-        assertThat(statementsOf(() -> {
-            community.blockUser(author, other);
-            return null;
-        })).containsExactly("select users", "insert user_blocks on conflict");
         assertThat(statementsOf(() -> community.deletePost(post, author)))
                 .containsExactly(postLock, "update community_posts", imageLock, "delete community_post_images",
                         "insert account_cleanup_operations");

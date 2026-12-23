@@ -1,7 +1,5 @@
 package com.acttub.actingapi.content.admissions.adapter.resource;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -13,9 +11,9 @@ import java.util.stream.Collectors;
 import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionResult;
 import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionsResponse;
 import com.acttub.actingapi.content.admissions.app.AdmissionsCatalog;
+import com.acttub.actingapi.platform.resource.AppResources;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnResource;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 
@@ -53,10 +51,9 @@ class ClasspathAdmissionsCatalog implements AdmissionsCatalog {
     private final AdmissionsResponse payload;
 
     ClasspathAdmissionsCatalog(ObjectMapper mapper) {
-        ClassPathResource resource = new ClassPathResource("admissions/notices.json");
-        try (InputStream input = resource.getInputStream()) {
-            payload = mapper.readValue(input, AdmissionsResponse.class);
-        } catch (IOException | JacksonException exception) {
+        try {
+            payload = mapper.readValue(AppResources.open("/admissions/notices.json"), AdmissionsResponse.class);
+        } catch (JacksonException exception) {
             throw new IllegalStateException("cannot load admissions/notices.json", exception);
         }
         validate(payload);

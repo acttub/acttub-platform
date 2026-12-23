@@ -8,7 +8,9 @@ import com.acttub.actingapi.content.poster.adapter.web.PosterDtos.AppPosterItem;
 import com.acttub.actingapi.content.poster.adapter.web.PosterDtos.AppPosterList;
 import com.acttub.actingapi.content.poster.app.PosterService;
 import com.acttub.actingapi.content.poster.domain.PosterRules;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 앱 첫 화면 공지 포스터(app.poster). 회원·게스트 모두 받는다 — 무엇을 띄울지 마지막 판정은 앱이 한다. */
 @RestController
 @RequestMapping("/v2/app")
+@Access(AccessLevel.PROTECTED)
 class PosterController {
     private final PosterService posters;
     private final AccessGate auth;

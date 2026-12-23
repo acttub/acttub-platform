@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.acttub.actingapi.community.challenge.app.UserBlocking;
 import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
 import com.acttub.actingapi.community.community.app.CommunityImageCleanup;
 import com.acttub.actingapi.community.community.app.CommunityRepository;
@@ -54,8 +53,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p><b>native SQL 은 다른 기능의 표를 쓰는 문장만 남았다</b>(apps/api/CONTRACT.md §5-9, {@code native-sql-files.txt} 의
  * 남김 줄). 글·댓글 조회는 작성자 이름과 탈퇴 여부(auth 의 {@code users}, profile 의 {@code user_profiles})와
- * 차단(challenge 의 {@code user_blocks})을 한 문장에서 조인한다. 차단하기는 상대가 있는지 {@code users} 를 읽고 차단 넣기는
- * challenge 의 {@code UserBlocking} 이 한다.
+ * 차단(challenge 의 {@code user_blocks})을 한 문장에서 조인한다.
  */
 @Repository
 class PostgresCommunityRepository implements CommunityRepository {
@@ -111,7 +109,6 @@ class PostgresCommunityRepository implements CommunityRepository {
     private final AnonymousAliasAllocator aliases;
     private final CommunityImageCleanup imageCleanup;
     private final Clock clock;
-    private final UserBlocking blocking;
 
     PostgresCommunityRepository(
             CommunityCategoryJpaRepository categories,
@@ -125,9 +122,7 @@ class PostgresCommunityRepository implements CommunityRepository {
             PlatformTransactionManager transactionManager,
             AnonymousAliasAllocator aliases,
             CommunityImageCleanup imageCleanup,
-            Clock clock,
-            UserBlocking blocking) {
-        this.blocking = blocking;
+            Clock clock) {
         this.categories = categories;
         this.posts = posts;
         this.comments = comments;
@@ -560,16 +555,6 @@ class PostgresCommunityRepository implements CommunityRepository {
     }
 
     @Override
-    public void blockUser(UUID blockerId, UUID blockedId) {
-        transaction.executeWithoutResult(status -> {
-            if (!userExists(blockedId)) {
-                throw new CommunityContentNotFound();
-            }
-            blocking.block(blockerId, blockedId);
-        });
-    }
-
-    @Override
     public boolean legacyBlockedEitherWay(UUID first, UUID second) {
         return !entityManager.createQuery("""
                         select b.id from CommunityBlockEntity b
@@ -677,15 +662,6 @@ class PostgresCommunityRepository implements CommunityRepository {
         anonymousAliases.findAliasesByPostId(postId).forEach(row -> result.put(
                 row.getUserId(), row.getOrdinal()));
         return result;
-    }
-
-    private boolean userExists(UUID userId) {
-        return !list(entityManager.createNativeQuery("""
-                SELECT id AS id
-                FROM users
-                WHERE id = :userId
-                """, Tuple.class)
-                .setParameter("userId", userId)).isEmpty();
     }
 
     private Query tupleQuery(String sql, Map<String, ?> parameters) {

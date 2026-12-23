@@ -18,9 +18,6 @@ import java.util.UUID;
  *   <li>{@code release}(일시적 사유)는 {@code attempt_count} 를 <b>되돌리지 않는다</b>.</li>
  *   <li>timeout·parse·unsupported 는 즉시 실패, 그 밖의 바깥 실패는 재큐이고 <b>3회</b> 뒤 sweep 이 닫는다.</li>
  * </ul>
- *
- * <p>이 장부가 옛 원장과 다른 점은 범위다 — 코치 시작·답·리포트의 <b>완료 응답 재생</b>은 재전송 호환이 끝날
- * 때까지 {@code external_operations} 에 남는다(specs/practice 「0.1.0 스키마 전환」).
  */
 public interface AiJobLedger {
 
@@ -52,16 +49,7 @@ public interface AiJobLedger {
      */
     int cancel(String kind, UUID targetId, Instant now);
 
-    /**
-     * 그 사람이 {@code since} 뒤로 넣은 그 종류의 요청 수(하루 한도를 셀 때). 옛 원장({@code external_operations})에 넣은 것도
-     * 함께 센다 — 두 원장이 공존하는 동안 배우에게는 한 계정의 하루다.
-     */
-    int countRequestedSince(UUID userId, String kind, Instant since);
-
-    /**
-     * 그 사람이 {@code since} 뒤로 이 장부에 넣은 그 종류의 작업 수. 옛 원장은 세지 않는다 — 옛 원장에 없던 종류(챌린지 리포트·대본
-     * 나누기)의 하루 한도에 쓴다.
-     */
+    /** 그 사람이 {@code since} 뒤로 넣은 그 종류의 작업 수(하루 한도를 셀 때). */
     int countEnqueuedSince(UUID userId, String kind, Instant since);
 
     /** 그 사람이 그 요청 id 로 넣은 작업. 같은 요청의 재전송을 알아볼 때 쓴다. 없으면 비어 있다. */
@@ -104,6 +92,14 @@ public interface AiJobLedger {
      */
     record Claimed(UUID id, UUID userId, UUID targetId, int attemptCount, Integer memoryEpoch) {
     }
+
+    /**
+     * 하트비트 — 이 워커가 아직 쥔 실행 중 작업의 lease 시한을 {@code now + lease} 로 민다. 상태·시도 수·토큰은 그대로이고,
+     * 시한은 <b>뒤로만</b> 간다(지금 시한보다 이르면 그대로 둔다). 시한이 지났어도 아직 다시 집히지 않았으면 민다.
+     *
+     * @return 밀었으면 참. 거짓이면 이 워커의 작업이 아니다(끝났거나, 놓았거나, 다른 워커가 다시 집었다) — 하던 일을 멈춘다
+     */
+    boolean extendLease(UUID jobId, UUID leaseToken, Duration lease, Instant now);
 
     /**
      * 성공으로 닫는다.
