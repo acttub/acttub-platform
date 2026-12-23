@@ -796,6 +796,7 @@ const ko = {
     rewardNoAd: '지금은 볼 수 있는 광고가 없어요. 잠시 뒤에 다시 해 주세요.',
     rewardNotFinished: '광고를 끝까지 봐야 1회가 더해져요.',
     rewardUnconfirmed: '아직 확인하지 못했어요. 잠시 뒤에 코칭을 다시 시작해 보세요.',
+    rewardGranted: '코칭 1회가 더해졌어요',
     scriptLimitTitle: '무료는 대본 3개까지 보관해요',
     scriptLimitBody: 'Pro는 개수 제한 없이 보관해요. 지금 대본 하나를 지우고 넣을 수도 있어요.',
     scriptLimitReplace: '하나 지우기',
