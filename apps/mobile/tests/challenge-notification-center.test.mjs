@@ -131,8 +131,10 @@ test('게시판 알림(SOMA-1304): 문구는 내 글·내 댓글을 말하고 �
 test('게시판 알림(SOMA-1304): 글·댓글로 가고, 볼 수 없으면 안내만 한다', () => {
   const c = (over) => group({ kind: 'comment_replied', challenge_id: null, entry_id: null, post_id: 'p1', community_comment_id: 'c1', ...over });
   assert.deepEqual(targetOf(c({})), { kind: 'post', postId: 'p1', commentId: 'c1' });
-  assert.deepEqual(targetOf(c({ target_available: false })), { kind: 'unavailable' });
-  assert.deepEqual(targetOf(c({ post_id: null })), { kind: 'unavailable' });
+  const gone = targetOf(c({ target_available: false }));
+  assert.deepEqual(gone, { kind: 'unavailable', post: true });
+  assert.deepEqual(targetOf(c({ post_id: null })), { kind: 'unavailable', post: true });
+  assert.equal(unavailableMessage(gone), '볼 수 없는 글이에요');
 });
 
 test('게시판 푸시(SOMA-1304): 글과 댓글 id 로 글 화면 주소를 만들고 다른 푸시·잘못된 id 는 null 이다', () => {

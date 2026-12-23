@@ -57,15 +57,15 @@ test('묶음을 최신 순으로 보여 주고 보관 기간을 알린다', asyn
     '윤서님 외 1명이 댓글을 달았어요',
   ]);
   expect(screen.getByText('알림은 90일 동안 보관해요.')).toBeOnTheScreen();
-  expect(screen.queryByText('챌린지 알림이 꺼져 있어요. 여기에는 계속 쌓여요.')).not.toBeOnTheScreen();
+  expect(screen.queryByText('챌린지·게시판 알림이 꺼져 있어요. 여기에는 계속 쌓여요.')).not.toBeOnTheScreen();
 });
 
-test('챌린지 알림을 꺼 두었으면 머리에 알린다', async () => {
+test('챌린지·게시판 알림을 꺼 두었으면 머리에 알린다', async () => {
   listNotifications.mockResolvedValue({ groups: [], next_cursor: null });
   loadSettings.mockResolvedValue({ challenge: false });
   await render(<NotificationsScreen />);
 
-  expect(await screen.findByText('챌린지 알림이 꺼져 있어요. 여기에는 계속 쌓여요.')).toBeOnTheScreen();
+  expect(await screen.findByText('챌린지·게시판 알림이 꺼져 있어요. 여기에는 계속 쌓여요.')).toBeOnTheScreen();
   expect(screen.getByText('아직 알림이 없어요')).toBeOnTheScreen();
 });
 
@@ -120,6 +120,19 @@ test('대상을 볼 수 없으면 이동하지 않고 볼 수 없다고 알린�
   expect(await screen.findByText('볼 수 없는 영상이에요')).toBeOnTheScreen();
   expect(mockRouter.push).not.toHaveBeenCalled();
   expect(readNotifications).toHaveBeenCalledWith({ group_keys: ['k'] });
+});
+
+test('게시판 알림의 글을 볼 수 없으면 영상이 아니라 글이라고 알린다', async () => {
+  listNotifications.mockResolvedValue({
+    groups: [group({ kind: 'post_commented', challenge_id: null, entry_id: null, post_id: 'p1', community_comment_id: 'c1', target_available: false })],
+    next_cursor: null,
+  });
+  await render(<NotificationsScreen />);
+
+  await fireEvent.press(await screen.findByText('윤서님이 내 글에 댓글을 달았어요'));
+
+  expect(await screen.findByText('볼 수 없는 글이에요')).toBeOnTheScreen();
+  expect(mockRouter.push).not.toHaveBeenCalled();
 });
 
 test('내 참여작이 운영 확인 중이라 숨겨졌으면 그 이유로 알린다', async () => {
