@@ -5,6 +5,7 @@ import { Platform, Share } from 'react-native';
 import { CoachingLimitSheet } from '@/components/pro-ui';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { showRewarded } from '@/lib/full-screen-ad';
 
 const mockRouter = { push: jest.fn() };
 
@@ -135,4 +136,72 @@ test('초대가 닫혀 있으면(404) 친구 초대 줄이 없다', async () => 
   await act(async () => {});
   expect(screen.getByText('Pro 알아보기')).toBeOnTheScreen();
   expect(screen.queryByText(INVITE_LINE)).not.toBeOnTheScreen();
+});
+
+// SOMA-1413 — 광고도 확인창이 완전히 닫힌 뒤에 띄운다. iOS 는 닫히는 중인 창 위에 광고를 올리면 거절한다.
+describe.each(['talk', 'upload'] as const)('광고 보고 1회 더 (%s)', (from) => {
+  const REWARD = '광고 보고 1회 더';
+  let beforeShow: () => Promise<void>;
+
+  /** 광고를 불러온 직후까지 간다 — beforeShow 가 끝나야 광고가 뜬다. */
+  async function loadAd() {
+    jest.mocked(api.inviteMe).mockRejectedValue(new Error('closed'));
+    jest.mocked(api.coachingRewardStatus).mockResolvedValue({ available: true } as never);
+    jest.mocked(showRewarded).mockImplementation((...args) => {
+      beforeShow = args[4]!.beforeShow!;
+      return new Promise(() => undefined);
+    });
+    const view = await render(<CoachingLimitSheet visible onClose={jest.fn()} from={from} onRewarded={jest.fn()} />);
+    await fireEvent.press(await screen.findByText(REWARD));
+    return view;
+  }
+  const watch = (promise: Promise<void>) => {
+    const seen = { result: 'waiting' };
+    promise.then(() => (seen.result = 'show'), () => (seen.result = 'blocked'));
+    return seen;
+  };
+
+  test('iOS 는 시간이 얼마나 지나든 확인창이 완전히 닫혔다고 알려야 광고를 띄운다', async () => {
+    await loadAd();
+    const onDismiss = modal().props.onDismiss as () => void;
+    jest.useFakeTimers();
+    try {
+      let seen = { result: '' };
+      await act(async () => {
+        seen = watch(beforeShow());
+      });
+      expect(screen.queryByText(REWARD)).not.toBeOnTheScreen();
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(seen.result).toBe('waiting');
+      await act(async () => onDismiss());
+      expect(seen.result).toBe('show');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('안드로이드는 닫힘 알림 없이도 확인창이 내려가면 광고를 띄운다', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'android');
+    await loadAd();
+    let seen = { result: '' };
+    await act(async () => {
+      seen = watch(beforeShow());
+    });
+    expect(screen.queryByText(REWARD)).not.toBeOnTheScreen();
+    expect(seen.result).toBe('show');
+    os.restore();
+  });
+
+  test('확인창이 닫히는 사이 화면을 떠나면 광고를 띄우지 않는다', async () => {
+    const view = await loadAd();
+    let seen = { result: '' };
+    await act(async () => {
+      seen = watch(beforeShow());
+    });
+    await view.unmount();
+    await act(async () => undefined);
+    expect(seen.result).toBe('blocked');
+  });
 });
