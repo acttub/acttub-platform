@@ -6,6 +6,8 @@ import com.acttub.actingapi.community.challenge.app.ChallengeRepository.Card;
 import com.acttub.actingapi.community.challenge.app.ChallengeRepository.Listing;
 import com.acttub.actingapi.community.challenge.app.ChallengeService;
 import com.acttub.actingapi.community.challenge.app.ChallengeRepository.Draft;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/v2/challenges")
+@Access(AccessLevel.PROTECTED)
 class ChallengeController {
     private final ChallengeService challenges;
     private final ChallengeMembers members;

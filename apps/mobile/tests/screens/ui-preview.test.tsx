@@ -12,7 +12,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/lib/ui-preview', () => ({ seedPractice: jest.fn() }));
 
-const devFlag = (globalThis as { __DEV__: boolean }).__DEV__;
+const devFlag = (globalThis as unknown as { __DEV__: boolean }).__DEV__;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  (globalThis as { __DEV__: boolean }).__DEV__ = devFlag;
+  (globalThis as unknown as { __DEV__: boolean }).__DEV__ = devFlag;
 });
 
 test.each([
@@ -52,7 +52,7 @@ test('모르는 go 인자는 무시하고 목록만 보여 준다', async () => 
 });
 
 test('배포 빌드에서는 열리지 않는다', async () => {
-  (globalThis as { __DEV__: boolean }).__DEV__ = false;
+  (globalThis as unknown as { __DEV__: boolean }).__DEV__ = false;
   await render(<UiPreviewScreen />);
 
   expect(screen.getByText('개발 빌드에서만 열려요.')).toBeOnTheScreen();

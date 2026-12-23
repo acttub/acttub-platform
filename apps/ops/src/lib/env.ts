@@ -21,3 +21,10 @@ export function requireEnv(name: string): string {
   if (!v) throw new Error(`${name} 환경변수가 없습니다.`)
   return v
 }
+
+/**
+ * 서버가 부르는 acttub API 주소(`path` 는 `/` 로 시작). 내부망 주소일 수 있어 사람이 누르는 공개 링크는 여기서 만들지 않는다.
+ */
+export function acttubApiUrl(path: string): string {
+  return `${(env('ACTTUB_API_BASE') || 'https://acttub.com').replace(/\/+$/, '')}${path}`
+}

@@ -1,5 +1,7 @@
 package com.acttub.actingapi.community.challenge.app;
 
+import com.acttub.actingapi.platform.observability.LlmTokens;
+
 import java.util.List;
 
 /**
@@ -14,5 +16,10 @@ public interface ChallengeReportModel {
     Output generate(AiReportRepository.Video mine, List<Labeled> samples, String instruction);
 
     record Labeled(String label, AiReportRepository.Video video) { }
-    record Output(String text, String model) { }
+    /** @param tokens 기록에 남길 토큰. 모르면 {@link LlmTokens#unknown()} */
+    record Output(String text, String model, LlmTokens tokens) {
+        public Output(String text, String model) {
+            this(text, model, LlmTokens.unknown());
+        }
+    }
 }

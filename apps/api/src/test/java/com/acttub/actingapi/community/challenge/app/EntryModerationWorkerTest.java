@@ -18,6 +18,9 @@ import com.acttub.actingapi.community.challenge.app.EntryModerationVerdict.Decis
 import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTokens;
+import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import org.junit.jupiter.api.Test;
 
 /** 검사 워커의 갈래 — 판정은 붙이고, 실패는 상한까지 다시, 마지막 실패는 운영 확인으로 닫는다 (SOMA-907). */
@@ -26,8 +29,9 @@ class EntryModerationWorkerTest {
     private final EntryModerationRepository moderations = mock(EntryModerationRepository.class);
     private final EntryModerationModel model = mock(EntryModerationModel.class);
     private final FailureReporter failures = mock(FailureReporter.class);
+    private final RecordingLlmTelemetry telemetry = new RecordingLlmTelemetry();
     private final EntryModerationWorker worker =
-            new EntryModerationWorker(moderations, model, failures, Clock.fixed(NOW, ZoneOffset.UTC));
+            new EntryModerationWorker(moderations, model, failures, telemetry, Clock.fixed(NOW, ZoneOffset.UTC));
     private final AiReportRepository.Video video = new AiReportRepository.Video("videos/u/r.mp4", "video/mp4", 30_000);
 
     private EntryModerationRepository.Job job(int attempts) {
@@ -58,6 +62,33 @@ class EntryModerationWorkerTest {
         assertThat(worker.runOnce()).isTrue();
         verify(moderations).judged(job, new EntryModerationVerdict(Decision.HIDE, "sexual", "노출"), "m", NOW);
         verify(moderations, never()).fail(any(), any());
+    }
+
+    @Test void theModelCallIsMeteredWithoutContent() {
+        job(1);
+        when(model.judge(eq(video), anyString()))
+                .thenReturn(new EntryModerationModel.Output("{\"verdict\":\"keep\"}", "gemini-3-flash-preview", LlmTokens.of(5000, 40, 5040)));
+        worker.runOnce();
+
+        assertThat(telemetry.calls()).singleElement().satisfies(call -> {
+            assertThat(call.step()).isEqualTo(LlmStep.CHALLENGE_MODERATION);
+            assertThat(call.model()).isEqualTo("gemini-3-flash-preview");
+            assertThat(call.tokens()).isEqualTo(LlmTokens.of(5000, 40, 5040));
+            assertThat(call.input()).isEmpty();
+            assertThat(call.output()).isEmpty();
+            assertThat(call.failed()).isFalse();
+        });
+    }
+
+    @Test void aFailedModelCallIsMeteredWithItsKind() {
+        job(1);
+        when(model.judge(eq(video), anyString())).thenThrow(new IllegalStateException("timeout"));
+        worker.runOnce();
+
+        assertThat(telemetry.calls()).singleElement().satisfies(call -> {
+            assertThat(call.step()).isEqualTo(LlmStep.CHALLENGE_MODERATION);
+            assertThat(call.errorMessage()).isEqualTo("IllegalStateException");
+        });
     }
 
     @Test void aFailureBeforeTheLastAttemptIsRetriedLater() {

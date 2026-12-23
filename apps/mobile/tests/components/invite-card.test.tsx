@@ -1,5 +1,6 @@
+import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 
 import { InviteCard, InviteLine, InviteProStrip, InviteShareRow } from '@/components/invite-card';
 import { logEvent } from '@/lib/analytics';
@@ -22,10 +23,10 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-const inviteMe = api.inviteMe as jest.Mock;
-const redeem = api.redeemInviteCode as jest.Mock;
-const log = logEvent as jest.Mock;
-const billingMe = api.billingMe as jest.Mock;
+const inviteMe = jest.mocked(api.inviteMe);
+const redeem = jest.mocked(api.redeemInviteCode);
+const log = jest.mocked(logEvent);
+const billingMe = api.billingMe as unknown as jest.Mock<(...args: unknown[]) => Promise<unknown>>;
 
 const me = {
   code: 'ABC234',
@@ -57,7 +58,7 @@ test('서버가 기능을 닫아 두었으면(404) 프로필 칸과 리딩 줄�
 
 test('보상 조건 한 줄과 내 코드를 보이고, 공유 시트로 스토어 주소·코드·조건을 보낸다', async () => {
   inviteMe.mockResolvedValue({ ...me, can_redeem: false, redeem_until: null });
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await render(<InviteCard />);
 
   expect(await screen.findByText('친구가 가입하고 첫 연습을 끝내면 둘 다 Pro 1개월')).toBeTruthy();
@@ -70,6 +71,7 @@ test('보상 조건 한 줄과 내 코드를 보이고, 공유 시트로 스토�
   expect(message).toContain('초대 코드: ABC234');
   expect(message).toContain('가입하고 첫 연습을 끝내면 둘 다 Pro 1개월을 받아요.');
   expect(message).toContain('https://play.google.com/store/apps/details?id=com.acttub.app');
+  expect(Platform.OS).toBe('ios'); // iOS 의 sharedAction 은 실제 공유다
   expect(log).toHaveBeenCalledWith('invite_share', { from: 'profile_top', result: 'shared' });
   expect(log.mock.calls.filter(([name]) => name === 'invite_card_view')).toEqual([['invite_card_view', { from: 'profile_top' }]]);
 });
@@ -116,11 +118,12 @@ test('보상 수가 늘었으면 지급 이벤트를 한 번 남긴다', async (
 
 test('리딩 끝 화면 줄은 같은 공유를 리딩에서 연 것으로 남긴다', async () => {
   inviteMe.mockResolvedValue(me);
-  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction });
+  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction, activityType: undefined });
   await render(<InviteShareRow />);
 
   await fireEvent.press(await screen.findByText('친구 초대하기'));
   await act(async () => {});
+  expect(Platform.OS).toBe('ios');
   expect(log).toHaveBeenCalledWith('invite_share', { from: 'reading_done', result: 'dismissed' });
 });
 
@@ -140,7 +143,7 @@ const LINES = [
 test.each(LINES)('$spot 줄 — 무료 회원에게 보이고, 보일 때 한 번 기록하고, 누르면 바로 공유를 연다', async ({ spot, label }) => {
   inviteMe.mockResolvedValue(me);
   billingMe.mockResolvedValue(free);
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   const view = await render(<InviteLine spot={spot} />);
 
   await fireEvent.press(await screen.findByText(label));
@@ -155,7 +158,7 @@ test.each(LINES)('$spot 줄 — 무료 회원에게 보이고, 보일 때 한 �
 test('Pro 화면 띠 — 제목·조건·[친구 초대하기], 누르면 from=pro 로 공유를 연다', async () => {
   inviteMe.mockResolvedValue(me);
   billingMe.mockResolvedValue(free);
-  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction });
+  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction, activityType: undefined });
   await render(<InviteProStrip />);
 
   expect(await screen.findByText('돈 안 내고 써 보려면')).toBeTruthy();
@@ -191,4 +194,28 @@ test('결제 기능이 닫힌 서버(billing 404)에서는 아무도 Pro 가 아
   billingMe.mockRejectedValue(Object.assign(new Error('billing_unavailable'), { status: 404, code: 'billing_unavailable' }));
   await render(<InviteLine spot="script_limit" />);
   expect(await screen.findByText('친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›')).toBeTruthy();
+});
+
+test('안드로이드는 공유 창을 닫아도 sharedAction 이 오므로 창이 열린 것(sheet_opened)으로만 남기고 공유로 세지 않는다', async () => {
+  // SOMA-1286: 안드로이드 Share.share 는 사용자가 아무 앱도 고르지 않고 닫아도 sharedAction 으로 끝난다.
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  inviteMe.mockResolvedValue(me);
+  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  await render(<InviteShareRow />);
+
+  await fireEvent.press(await screen.findByText('친구 초대하기'));
+  await act(async () => {});
+  expect(log).toHaveBeenCalledWith('invite_share', { from: 'reading_done', result: 'sheet_opened' });
+  expect(log).not.toHaveBeenCalledWith('invite_share', expect.objectContaining({ result: 'shared' }));
+  os.restore();
+});
+
+test('공유 창을 못 열면 failed 로 남긴다', async () => {
+  inviteMe.mockResolvedValue({ ...me, can_redeem: false, redeem_until: null });
+  jest.spyOn(Share, 'share').mockRejectedValue(new Error('share_failed'));
+  await render(<InviteCard />);
+
+  await fireEvent.press(await screen.findByText('친구 초대하기'));
+  await act(async () => {});
+  expect(log).toHaveBeenCalledWith('invite_share', { from: 'profile_top', result: 'failed' });
 });

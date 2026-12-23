@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.reading.reading.domain.ScriptSplitMode;
 import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
 import com.acttub.actingapi.integration.llm.OpenAiResponsesClient;
@@ -53,7 +54,7 @@ class ScriptSplitLiveTest {
         Expected expected = Expected.read(FIXTURES.resolve(name + ".expected.tsv"));
         FakeLedger ledger = new FakeLedger();
         FakeImports imports = new FakeImports(raw);
-        ScriptSplitWorker worker = new ScriptSplitWorker(ledger, imports, new OpenAiResponsesClient(StructuredJson.MAPPER), new RecordingLlmTelemetry(), new RecordingFailureReporter(), Clock.systemUTC(), null, null, null, null, ScriptSplitMode.LLM);
+        ScriptSplitWorker worker = new ScriptSplitWorker(ledger, imports, new OpenAiResponsesClient(StructuredJson.MAPPER, new AiGateway()), new RecordingLlmTelemetry(), new RecordingFailureReporter(), Clock.systemUTC(), null, null, null, null, ScriptSplitMode.LLM);
 
         assertThat(worker.runOnce()).isTrue();
 
@@ -138,6 +139,7 @@ class ScriptSplitLiveTest {
 
         @Override public boolean succeed(UUID jobId, UUID leaseToken, Instant now) { return true; }
         @Override public boolean fail(UUID jobId, UUID leaseToken, String reason, Instant now) { return true; }
+        @Override public boolean extendLease(UUID jobId, UUID leaseToken, Duration lease, Instant now) { return true; }
         @Override public void release(UUID jobId, UUID leaseToken, String reason, Instant now) { }
         @Override public int sweepMaxAttempts(Instant now) { return 0; }
         @Override public List<UUID> failExpired(String kind, Instant now) { return List.of(); }

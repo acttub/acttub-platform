@@ -17,7 +17,9 @@ import com.acttub.actingapi.coaching.practice.adapter.web.PracticeDtos.SceneInpu
 import com.acttub.actingapi.coaching.practice.adapter.web.PracticeDtos.StatusResponse;
 import com.acttub.actingapi.coaching.practice.app.PracticeService;
 import com.acttub.actingapi.coaching.practice.domain.BlockageBranch;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import com.acttub.actingapi.platform.web.RequestIdHeader;
@@ -51,6 +53,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/practices")
+@Access(AccessLevel.PROTECTED)
 class PracticeController {
     private static final Set<String> FILTERS = Set.of("all", "favorite", "recent30");
 

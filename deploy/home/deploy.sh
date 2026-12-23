@@ -3,18 +3,21 @@
 # 거기에 compose.yml·proxy/nginx.conf 와 사람이 채운 .env 가 있고, 이 스크립트가 release.env·proxy/active.conf 를 쓴다.
 #
 #   cd /svc/acttub/dev
-#   ./deploy.sh <api 이미지> <web 이미지> [backup 이미지] [pron 이미지]
+#   ./deploy.sh <api 이미지> <web 이미지> [backup 이미지] [pron 이미지] [ops 이미지]
 #   예) ./deploy.sh ghcr.io/acttub/acttub-platform/api:67eb9740… ghcr.io/acttub/acttub-platform/web:dev-f02ac47c…
-#   값은 환경변수 API_IMAGE·WEB_IMAGE·BACKUP_IMAGE·PRON_IMAGE 로 줘도 된다(인자가 우선) — 워크플로가 ssh 로 넘길 때 어느 쪽이든 되게.
+#   값은 환경변수 API_IMAGE·WEB_IMAGE·BACKUP_IMAGE·PRON_IMAGE·OPS_IMAGE 로 줘도 된다(인자가 우선) — 워크플로가 ssh 로 넘길 때 어느
+#   쪽이든 되게. 빈 인자('')는 환경변수를 따른다.
 #   태그는 커밋이 아니라 이미지에 들어가는 입력의 지문이다(deploy/image-tag.sh). 그래서 커밋은 인자로 받지 않고 api 이미지에서
 #   읽는다 — apps/api/Dockerfile 이 구운 커밋을 RENDER_GIT_COMMIT·SENTRY_RELEASE 로 담는다.
 #
 # 하는 일 — 어느 단계든 실패하면 exit≠0 이다. 새 판으로 넘어간 것을 확인하기 전의 실패는 새 컨테이너를 지우고
 # release.env 를 되돌린다 — 옛 판이 계속 응답한다. 롤백의 전환·요청 마무리를 확인하지 못하면 새 판도 남긴다.
-#   1. 입력과 compose 를 점검한 뒤 release.env 를 새로 쓴다: API_IMAGE·WEB_IMAGE·BACKUP_IMAGE(선택)·PRON_IMAGE(선택)·기능 스위치.
+#   1. 입력과 compose 를 점검한 뒤 release.env 를 새로 쓴다: API_IMAGE·WEB_IMAGE·BACKUP_IMAGE·PRON_IMAGE·OPS_IMAGE(뒤의 셋은
+#      선택)·기능 스위치.
 #      compose 치환은 release.env 를 뒤에 읽으므로 .env 에 같은 이름이 있으면 release.env 가 이긴다. 컨테이너 환경(env_file)으로는
-#      넣지 않는다 — 웹 이미지 이름이 api 의 설정이 되면 웹만 바뀐 배포가 api 를 다시 띄운다. 사람이 관리하는 .env 는 읽기만 한다. 어느 프로필을 띄울지(cloudflared=edge·backup·pron)도 .env 의
-#      COMPOSE_PROFILES 가 정하고 이 스크립트는 그대로 따른다.
+#      넣지 않는다 — 웹 이미지 이름이 api 의 설정이 되면 웹만 바뀐 배포가 api 를 다시 띄운다. 사람이 관리하는 .env 는 읽기만 한다. 어느 프로필을 띄울지(cloudflared=edge·backup·pron·ops)도 .env 의
+#      COMPOSE_PROFILES 가 정하고 이 스크립트는 그대로 따른다. 프로필이 꺼져 있어도 지금 떠 있는 backup·pron·ops(필요할 때만 띄운
+#      것)는 켜진 것처럼 이번 판으로 맞춘다.
 #   2. docker compose pull        DEPLOY_PULL_POLICY=always(기본)|missing — 로컬 태그로 스모크할 때 missing. api 이미지가 구워진 커밋을 읽는다.
 #      실패하면 DEPLOY_PULL_RETRY_SECONDS(기본 15)초 뒤 다시 받아 세 번까지 시도한다 — GHCR 의 일시적 시간 초과로 배포가 멈추지 않게.
 #   3. db 를 띄운다. api·web 은 맨손 compose up 으로 건드리지 않는다 — Compose 는 옛 컨테이너를 먼저 내리고 새 것을 띄운다.
@@ -25,8 +28,9 @@
 #      다르면 proxy 를 옛 컨테이너로 되돌리고 실패. api 가 그대로인 배포도 같은 이미지의 커밋을 답하므로 같은 대조가 성립한다.
 #   7. 터널(cloudflared, edge 프로필)을 맞춘다. 평소에는 바뀔 것이 없다.
 #   8. 옛 nginx worker 가 처리 중이던 요청을 다 끝내면(최대 DRAIN_SECONDS) 옛 api·web 을 멈추고 지운다.
-#   9. backup·pron 프로필을 맞추고 compose 에서 빠진 서비스의 컨테이너를 지운다(--remove-orphans). 채점 서비스(pron)는
-#      새 api 가 응답한 뒤에 바꾼다 — 새 채점 서비스가 새 api 를 요구할 수 있다. 바꾸는 동안 채점 요청은 실패한다.
+#   9. backup·pron·ops 프로필을 맞추고 compose 에서 빠진 서비스의 컨테이너를 지운다(--remove-orphans). 채점 서비스(pron)와
+#      운영 대시보드(ops)는 새 api 가 응답한 뒤에 바꾼다 — 새 판이 새 api 를 요구할 수 있다. 바꾸는 동안(옆에 띄우지 않고 다시
+#      만든다) 채점 요청은 실패하고 ops 는 끊긴다. 실패하면 맞추지 못한 서비스의 마지막 healthcheck 출력을 보여 준다.
 #  10. 기능 스위치가 api 컨테이너에 실제로 들어갔는지 대조한다.
 #  11. 컨테이너가 쓰지 않는 옛 릴리스 이미지를 지운다. 이 단계의 실패는 배포를 실패시키지 않는다.
 #
@@ -44,6 +48,7 @@ API_IMAGE="${1:-${API_IMAGE:-}}"
 WEB_IMAGE="${2:-${WEB_IMAGE:-}}"
 BACKUP_IMAGE="${3:-${BACKUP_IMAGE:-}}"
 PRON_IMAGE="${4:-${PRON_IMAGE:-}}"
+OPS_IMAGE="${5:-${OPS_IMAGE:-}}"
 PULL_POLICY="${DEPLOY_PULL_POLICY:-always}"
 WAIT_SECONDS="${DEPLOY_WAIT_SECONDS:-180}"
 PULL_RETRY_SECONDS="${DEPLOY_PULL_RETRY_SECONDS:-15}"
@@ -64,13 +69,13 @@ ACTIVE=proxy/active.conf
 step() { printf '▶ %s\n' "$*"; }
 fail() { printf '✗ %s\n' "$*" >&2; exit 1; }
 
-[ "$#" -le 4 ] || fail "인자는 api·web·backup(선택)·pron(선택) 넷까지 받는다 (사용법: deploy.sh <api 이미지> <web 이미지>)"
+[ "$#" -le 5 ] || fail "인자는 api·web·backup(선택)·pron(선택)·ops(선택) 다섯까지 받는다 (사용법: deploy.sh <api 이미지> <web 이미지>)"
 [ -n "$API_IMAGE" ] || fail "API 이미지가 없다 — 1번째 인자 또는 API_IMAGE"
 [ -n "$WEB_IMAGE" ] || fail "web 이미지가 없다 — 2번째 인자 또는 WEB_IMAGE"
 [[ "$API_IMAGE" == *:* && "$WEB_IMAGE" == *:* ]] \
   || fail "이미지는 <저장소>:<태그> 로 준다 — 커밋 sha 는 받지 않는다 (사용법: deploy.sh <api 이미지> <web 이미지>)"
 # 이미지 이름은 release.env 값으로 쓴다. 공백·개행·쉘 치환을 거부해 다른 설정이 주입되지 않게 한다.
-for image in "$API_IMAGE" "$WEB_IMAGE" "${BACKUP_IMAGE:-unused}" "${PRON_IMAGE:-unused}"; do
+for image in "$API_IMAGE" "$WEB_IMAGE" "${BACKUP_IMAGE:-unused}" "${PRON_IMAGE:-unused}" "${OPS_IMAGE:-unused}"; do
   [[ "$image" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$ ]] || fail "이미지 이름에 허용하지 않는 문자가 있다"
 done
 case "$PULL_POLICY" in always|missing) ;; *) fail "DEPLOY_PULL_POLICY 는 always 또는 missing: '$PULL_POLICY'" ;; esac
@@ -106,6 +111,20 @@ fingerprint() {
   local out sum size
   out="$(compose config "$1" | awk -v svc="  $1:" '$0 == svc { on = 1; print; next } !/^    / { on = 0 } on')" && [ -n "$out" ] \
     && read -r sum size _ < <(cksum <<< "$out") && printf '%s-%s\n' "$sum" "$size"
+}
+# up_wait [--remove-orphans] <서비스...> — compose up --wait 로 띄우고, 돌아온 뒤 서비스마다 도는 컨테이너가 모두 healthy
+# (healthcheck 가 없으면 running)인지 직접 본다. Compose 5.1.3(CI 러너)은 --wait-timeout 이 끝날 때 아직 starting 인 서비스를
+# 두고도 가끔 0 으로 끝난다(SOMA-1397). 종료 코드만 믿으면 healthy 가 못 된 서비스를 둔 채 초록이다.
+up_wait() {
+  local orphans=() svc ids id
+  if [ "$1" = --remove-orphans ]; then orphans=(--remove-orphans); shift; fi
+  compose up -d --no-deps ${orphans[@]+"${orphans[@]}"} --wait --wait-timeout "$WAIT_SECONDS" "$@" || return 1
+  for svc in "$@"; do
+    ids="$(compose ps -q "$svc")" && [ -n "$ids" ] || return 1
+    for id in $ids; do
+      case "$(state_of "$id")" in healthy|running) ;; *) return 1 ;; esac
+    done
+  done
 }
 # 이미지가 구워진 커밋(apps/api/Dockerfile 의 RENDER_GIT_COMMIT). /health 의 commit 은 그 앞 7자다.
 image_commit() { docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n 's/^RENDER_GIT_COMMIT=//p'; }
@@ -209,6 +228,7 @@ WEB_IMAGE=$WEB_IMAGE
 EOF
 [ -z "$BACKUP_IMAGE" ] || printf 'BACKUP_IMAGE=%s\n' "$BACKUP_IMAGE" >> "$RELEASE_FILE"
 [ -z "$PRON_IMAGE" ] || printf 'PRON_IMAGE=%s\n' "$PRON_IMAGE" >> "$RELEASE_FILE"
+[ -z "$OPS_IMAGE" ] || printf 'OPS_IMAGE=%s\n' "$OPS_IMAGE" >> "$RELEASE_FILE"
 # 명시한 환경만 새 연습 경로를 전환한다. .env 는 유지하고 릴리스 설정에 기록한다.
 [ -z "$THREE_LAYERS_ENABLED" ] || printf 'ACTTUB_THREE_LAYERS_ENABLED=%s\n' "$THREE_LAYERS_ENABLED" >> "$RELEASE_FILE"
 [ -z "$GUEST_DAILY_LIMIT_ENABLED" ] || printf 'ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=%s\n' "$GUEST_DAILY_LIMIT_ENABLED" >> "$RELEASE_FILE"
@@ -217,10 +237,22 @@ EOF
 [ -z "$INVITE_ENABLED_SWITCH" ] || printf 'INVITE_ENABLED=%s\n' "$INVITE_ENABLED_SWITCH" >> "$RELEASE_FILE"
 [ -z "$FREE_LIMITS_SWITCH" ] || printf 'BILLING_FREE_LIMITS_ENABLED=%s\n' "$FREE_LIMITS_SWITCH" >> "$RELEASE_FILE"
 [ -z "$REWARDED_AD_SWITCH" ] || printf 'COACHING_REWARDED_AD_ENABLED=%s\n' "$REWARDED_AD_SWITCH" >> "$RELEASE_FILE"
-[ -z "$CPU_SHARES" ] || printf 'API_CPU_SHARES=%s\nWEB_CPU_SHARES=%s\nPRON_CPU_SHARES=%s\n' "$CPU_SHARES" "$CPU_SHARES" "$CPU_SHARES" >> "$RELEASE_FILE"
+[ -z "$CPU_SHARES" ] || printf '%s_CPU_SHARES=%s\n' API "$CPU_SHARES" WEB "$CPU_SHARES" PRON "$CPU_SHARES" OPS "$CPU_SHARES" >> "$RELEASE_FILE"
 # --no-env-resolution 은 첫 배포의 아직 없는 release.env 를 읽지 않고 치환과 활성 프로필만 검증한다.
 services="$(compose config --no-env-resolution --services)" || fail "compose 설정 검증에 실패했다"
 grep -qx proxy <<< "$services" || fail "compose.yml 에 proxy 서비스가 없다 — deploy.sh 와 compose.yml 은 같은 커밋의 것이어야 한다"
+# 꺼진 프로필의 떠 있는 컨테이너는 이름을 부르지 않으면 compose 가 옛 이미지로 남긴다(--remove-orphans 도 지우지 않는다).
+# 다시 시작하는 중인 것(크래시 루프)도 떠 있는 것으로 본다 — 빼면 새 이미지가 고쳐도 옛 이미지로 계속 죽는다.
+running_services() { compose ps --services --status running --status restarting; }
+running="$(running_services)" || fail "도는 서비스를 읽지 못했다"
+on_demand=()
+for svc in backup pron ops; do
+  if grep -qx "$svc" <<< "$running" && ! grep -qx "$svc" <<< "$services"; then
+    services+=$'\n'"$svc"
+    on_demand+=("$svc")
+    echo "  $svc — 프로필은 꺼져 있지만 떠 있어 이번 판으로 맞춘다"
+  fi
+done
 release_services=(api web)
 if grep -qx backup <<< "$services"; then
   [ -n "$BACKUP_IMAGE" ] || fail "backup 프로필에는 3번째 인자 또는 BACKUP_IMAGE 가 필요하다"
@@ -230,10 +262,16 @@ if grep -qx pron <<< "$services"; then
   [ -n "$PRON_IMAGE" ] || fail "pron 프로필에는 4번째 인자 또는 PRON_IMAGE 가 필요하다"
   release_services+=(pron)
 fi
-tunnel=false backup_service="" pron_service=""
+if grep -qx ops <<< "$services"; then
+  [ -n "$OPS_IMAGE" ] || fail "ops 프로필에는 5번째 인자 또는 OPS_IMAGE 가 필요하다"
+  release_services+=(ops)
+fi
+tunnel=false
 if grep -qx cloudflared <<< "$services"; then tunnel=true; fi
-if grep -qx backup <<< "$services"; then backup_service=backup; fi
-if grep -qx pron <<< "$services"; then pron_service=pron; fi
+profile_services=()
+for svc in backup pron ops; do
+  if grep -qx "$svc" <<< "$services"; then profile_services+=("$svc"); fi
+done
 # 새 판으로 넘어가기 전에 실패하면 이 사본으로 되돌린다(undo).
 if [ -f release.env ]; then cp -p release.env release.env.prev; else rm -f release.env.prev; fi
 mv -f "$RELEASE_FILE" release.env
@@ -241,7 +279,7 @@ release_tmp=""
 RELEASE_FILE=release.env
 
 # ── 2. 이미지 확보 ─────────────────────────────────────────────────────────────
-# 이번 릴리스의 api·web 과 활성화된 backup·pron 이미지만 당긴다. db(postgres:18-alpine)·cloudflared·proxy 는 여기서 당기지 않는다 —
+# 이번 릴리스의 api·web 과 활성화된 backup·pron·ops 이미지만 당긴다. db(postgres:18-alpine)·cloudflared·proxy 는 여기서 당기지 않는다 —
 # always 로 당기면 상류 태그가 움직인 날 앱 배포에 그 컨테이너의 재생성이 섞인다. 없을 때는 아래 up 이 받는다(up 의 기본
 # pull 정책이 missing). 그것들을 올리는 것은 compose.yml 의 태그를 바꾸는 별개의 일이고, 그 배포는 그 컨테이너를 다시 만든다.
 phase=rolling
@@ -262,7 +300,7 @@ commit="$(image_commit "$API_IMAGE")" || fail "api 이미지의 설정을 읽지
 
 # ── 3. db ──────────────────────────────────────────────────────────────────────
 step "db (compose up -d --no-deps --wait db, 최대 ${WAIT_SECONDS}초)"
-compose up -d --no-deps --wait --wait-timeout "$WAIT_SECONDS" db || fail "db 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다"
+up_wait db || fail "db 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다"
 
 # ── 4. 바뀐 api·web 을 옛 것 옆에 띄운다 ───────────────────────────────────────
 # roll <서비스> <이미지> → rolled_old(지금 proxy 가 넘겨주는 컨테이너)·rolled_new(넘길 컨테이너).
@@ -344,7 +382,7 @@ if [ -n "$proxy_id" ] && [ "$(state_of "$proxy_id")" = healthy ] && [ "$(hash_of
   wait_reloaded || fail "proxy 의 옛 worker 가 10초 안에 손님 받기를 멈추지 않았다"
 else
   # 처음이거나 proxy 의 이미지·설정이 바뀌었다 — 다시 만드는 동안은 끊긴다.
-  compose up -d --no-deps --wait --wait-timeout "$WAIT_SECONDS" proxy || fail "proxy 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다"
+  up_wait proxy || fail "proxy 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다"
 fi
 
 # ── 6. /health 의 commit 대조 (proxy 경유) ──────────────────────────────────────
@@ -369,8 +407,7 @@ rm -f release.env.prev
 # 직접 가고, 다시 만들어진 cloudflared 가 proxy 로 간다.
 if [ "$tunnel" = true ]; then
   step "터널 맞추기 (compose up -d --no-deps --wait cloudflared)"
-  compose up -d --no-deps --wait --wait-timeout "$WAIT_SECONDS" cloudflared \
-    || fail "cloudflared 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"
+  up_wait cloudflared || fail "cloudflared 가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"
 fi
 
 # ── 8. 옛 판 내리기 ────────────────────────────────────────────────────────────
@@ -380,11 +417,33 @@ for id in $([ "$old_api" = "$new_api" ] || echo "$old_api") $([ "$old_web" = "$n
   { docker stop "$id" >/dev/null && docker rm "$id" >/dev/null; } || fail "옛 컨테이너를 내리지 못했다: $id — web·api 는 이미 새 판이다"
 done
 
-# ── 9. backup·pron·남은 컨테이너 ───────────────────────────────────────────────
-step "backup·pron·고아 컨테이너 맞추기 (compose up -d --no-deps --remove-orphans --wait db${backup_service:+ $backup_service}${pron_service:+ $pron_service})"
-# shellcheck disable=SC2086 # backup_service·pron_service 는 비었거나 서비스 이름 하나다.
-compose up -d --no-deps --remove-orphans --wait --wait-timeout "$WAIT_SECONDS" db $backup_service $pron_service \
-  || fail "backup 이나 pron 이 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"
+# ── 9. backup·pron·ops·남은 컨테이너 ───────────────────────────────────────────
+# ops 는 빠진 .env 키 이름을 healthcheck 출력에 찍는다(compose.yml 의 ops healthcheck).
+show_health() {
+  local svc id
+  for svc in "$@"; do
+    for id in $(compose ps -a -q "$svc" 2>/dev/null); do
+      echo "── $svc healthcheck 출력 ──" >&2
+      { docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Output}}{{end}}{{end}}' "$id" 2>&1 | uniq | tail -5 | sed 's/^/  /' >&2; } || true
+    done
+  done
+}
+# 빈 배열은 macOS bash 3.2 의 set -u 에서 unbound 라 ${a[@]+"${a[@]}"} 로 편다.
+if [ -n "${on_demand[*]+x}" ]; then
+  running="$(running_services)" || fail "도는 서비스를 읽지 못했다 — web·api 는 이미 새 판이다"
+  kept=()
+  for svc in ${profile_services[@]+"${profile_services[@]}"}; do
+    if [[ " ${on_demand[*]} " == *" $svc "* ]] && ! grep -qx "$svc" <<< "$running"; then
+      echo "  $svc — 배포 중에 내려져 다시 띄우지 않는다"
+      continue
+    fi
+    kept+=("$svc")
+  done
+  profile_services=(${kept[@]+"${kept[@]}"})
+fi
+step "프로필 서비스·고아 컨테이너 맞추기 (compose up -d --no-deps --remove-orphans --wait db ${profile_services[*]+${profile_services[*]}})"
+up_wait --remove-orphans db ${profile_services[@]+"${profile_services[@]}"} \
+  || { show_health ${profile_services[@]+"${profile_services[@]}"}; fail "프로필 서비스(${profile_services[*]+${profile_services[*]}})가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"; }
 
 # ── 10. 기능 스위치 대조 ────────────────────────────────────────────────────────
 if [ -n "$THREE_LAYERS_ENABLED" ]; then
@@ -436,12 +495,12 @@ if [ -n "$REWARDED_AD_SWITCH" ]; then
 fi
 
 # ── 11. 옛 릴리스 이미지 정리 ──────────────────────────────────────────────────
-# 입력이 바뀐 배포마다 옛 태그 이미지가 남아 디스크를 채운다. 이번 이미지와 같은 저장소에서 릴리스 태그(입력 지문 <40자>, 웹은
+# 입력이 바뀐 배포마다 옛 태그 이미지가 남아 디스크를 채운다. 이번 이미지와 같은 저장소에서 릴리스 태그(입력 지문 <40자>, 웹·ops 는
 # <env>-<40자>, 채점 서비스는 apps/pron 트리 해시, 이전 방식의 커밋 sha 도 같은 모양이다)만 지우고, smoke.sh 의 로컬 태그(옆 실행이 쓰는 중일 수 있다)는 건드리지 않는다. -f 없는 rm 은 컨테이너가 쓰는
 # 이미지를 거부하므로 같은 데몬의 다른 환경이 띄운 이미지는 남는다. 다른 환경이 pull 한 뒤 up 전에 지워져도
 # up 이 없는 이미지를 다시 받는다.
 step "옛 릴리스 이미지 정리"
-for image in "$API_IMAGE" "$WEB_IMAGE" ${BACKUP_IMAGE:+"$BACKUP_IMAGE"} ${PRON_IMAGE:+"$PRON_IMAGE"}; do
+for image in "$API_IMAGE" "$WEB_IMAGE" ${BACKUP_IMAGE:+"$BACKUP_IMAGE"} ${PRON_IMAGE:+"$PRON_IMAGE"} ${OPS_IMAGE:+"$OPS_IMAGE"}; do
   repo="${image%:*}"
   docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo" 2>/dev/null | while read -r old; do
     [[ "$old" =~ ^"$repo":([a-z]+-)?[0-9a-f]{7,40}$ ]] && [ "$old" != "$image" ] || continue

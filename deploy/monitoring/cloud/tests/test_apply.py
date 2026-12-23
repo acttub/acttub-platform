@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 from urllib.parse import unquote, urlsplit
 
@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 import apply  # noqa: E402
 
 SM = "/api/datasources/proxy/uid/sm-ds/sm"
+FIRST_READ = "/api/datasources/uid/acttub-local-prometheus"
 
 
 def config(**origins):
@@ -115,6 +116,9 @@ class FakeGrafana(BaseHTTPRequestHandler):
 
     def do_GET(self):
         s, path = self.server.state, unquote(urlsplit(self.path).path)
+        s["reads"].append(path)
+        if s["queued_errors"].get(path):
+            return self.reply({"message": "queued error"}, s["queued_errors"][path].pop(0))
         if self.headers.get("Authorization") != "Bearer test-token":
             return self.reply({"message": "unauthorized"}, 401)
         routes = {
@@ -143,6 +147,8 @@ class FakeGrafana(BaseHTTPRequestHandler):
         s, path = self.server.state, unquote(urlsplit(self.path).path)
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         s["writes"].append((self.command, path))
+        if s["queued_errors"].get(path):
+            return self.reply({"message": "queued error"}, s["queued_errors"][path].pop(0))
         if path == "/api/folders":
             s["folders"][body["uid"]] = {"uid": body["uid"], "title": body["title"]}
         elif path == "/api/dashboards/db":
@@ -177,6 +183,7 @@ class ApplyTest(unittest.TestCase):
                          {"name": "someone-else", "uid": "other"}],
             "folders": {}, "dashboards": {"foreign": {"dashboard": {"uid": "foreign", "id": 7, "version": 3}, "meta": {"folderUid": "finance"}}},
             "groups": {}, "templates": {}, "checks": {"other": {"job": "other", "id": 99}}, "writes": [],
+            "queued_errors": {}, "reads": [],
         }
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.work = tempfile.TemporaryDirectory()
@@ -274,7 +281,7 @@ class ApplyTest(unittest.TestCase):
 
     def check(self):
         out = io.StringIO()
-        with redirect_stdout(out):
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
             status = apply.main(["check", "--config", str(self.cfg)])
         return status, json.loads(out.getvalue())
 
@@ -296,6 +303,42 @@ class ApplyTest(unittest.TestCase):
         self.server.state["dashboards"]["acttub-service"]["dashboard"]["title"] = "edited in UI"
         self.assertEqual(self.check(), (2, dict(changes, dashboards=["acttub-service"])))
         self.assertEqual(len(self.server.state["writes"]), writes)
+
+    def test_a_waking_stack_answering_502_503_or_504_is_read_again_and_check_still_compares(self):
+        for code in (502, 503, 504):
+            with self.subTest(code=code), mock.patch("time.sleep"):
+                self.server.state["reads"].clear()
+                self.server.state["queued_errors"][FIRST_READ] = [code, code]
+                status, changes = self.check()
+                self.assertEqual((status, len(changes["rules_added"])), (2, 54))
+                self.assertEqual(self.server.state["reads"].count(FIRST_READ), 3)
+
+    def test_a_stack_that_stays_unavailable_stops_after_five_reads_and_at_most_two_minutes_of_waiting(self):
+        self.server.state["queued_errors"][FIRST_READ] = [503] * 10
+        with mock.patch("time.sleep") as sleep, self.assertRaisesRegex(RuntimeError, "^GET " + FIRST_READ + " failed with HTTP 503$"):
+            self.check()
+        self.assertEqual(self.server.state["reads"].count(FIRST_READ), 5)
+        self.assertTrue(0 < sum(c.args[0] for c in sleep.call_args_list) <= 120)
+
+    def test_client_errors_are_read_once(self):
+        rules = "/api/v1/provisioning/alert-rules"
+        for code in (400, 401, 403, 404):
+            with self.subTest(code=code), mock.patch("time.sleep") as sleep:
+                self.server.state["reads"].clear()
+                self.server.state["queued_errors"][rules] = [code]
+                with self.assertRaisesRegex(RuntimeError, "^GET " + rules + " failed with HTTP %d$" % code):
+                    self.check()
+                self.assertEqual(self.server.state["reads"].count(rules), 1)
+                sleep.assert_not_called()
+
+    def test_a_failed_write_is_sent_once_and_the_next_apply_finishes_the_rest(self):
+        self.server.state["queued_errors"]["/api/folders"] = [503]
+        with mock.patch("time.sleep") as sleep, self.assertRaisesRegex(RuntimeError, "^POST /api/folders failed with HTTP 503$"):
+            self.run_cli("apply")
+        self.assertEqual(self.server.state["writes"], [("POST", "/api/folders")])
+        sleep.assert_not_called()
+        self.run_cli("apply")
+        self.assertIn("No changes.", self.run_cli("diff"))
 
     def test_dropped_environment_check_is_reported_not_deleted(self):
         self.run_cli("apply")

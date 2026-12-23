@@ -38,5 +38,5 @@ ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -XX:T
 
 # 문서용이다 — 호스트에 publish 하지 않는다(홈서버 8080 은 다른 서비스가 쓴다).
 EXPOSE 8080
-# 격리한 jar 는 dotenv 를 끈다(apps/api/CLAUDE.md 「로컬 설정」). 설정은 컨테이너 env 로만 들어온다.
+# 격리한 jar 는 dotenv 를 끈다(DotenvEnvironmentPostProcessor). 설정은 컨테이너 env 로만 들어온다.
 ENTRYPOINT ["java", "-Dacttub.dotenv.enabled=false", "-jar", "/app/acting-api.jar"]

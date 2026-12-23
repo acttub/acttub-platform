@@ -3,6 +3,7 @@ dependencies {
     implementation(project(":platform"))
     implementation(project(":integration"))
     implementation(project(":account"))
+    implementation(project(":entitlement"))
     implementation(project(":coaching"))
     implementation(project(":reading"))
     implementation(project(":notification"))

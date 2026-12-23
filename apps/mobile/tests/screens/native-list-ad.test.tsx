@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
-import AuditionsScreen from '@/app/auditions/index';
+import { AuditionBoard } from '@/components/audition-board';
 import ChallengesScreen from '@/app/(tabs)/challenges';
 import { CommunityBoard } from '@/components/community/community-board';
 import { TEST_NATIVE_UNIT } from '@/lib/ads';
@@ -242,7 +242,7 @@ describe('오디션 목록', () => {
       items: Array.from({ length: 9 }, (_, i) => posting(i + 1)),
       collected_at: new Date().toISOString(),
     });
-    await render(<AuditionsScreen />);
+    await render(<AuditionBoard bottomSpace={0} />);
     await screen.findByText('공고 1');
     // SectionList 는 처음에 열 줄만 그린다 — 화면을 크게 재고 내려 아래 카드까지 그리게 한다.
     const list = screen.container.queryAll(

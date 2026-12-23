@@ -89,7 +89,7 @@ function Tile({ entry, onPress }: { entry: EntryCard; onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel={t('challenges.othersRowA11y', { name: entry.author.name })}
       ph-label="challenge_others_row_tile">
-      {thumb && <Image source={thumb} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityElementsHidden />}
+      {thumb && <Image source={thumb} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />}
       <View style={styles.shade} pointerEvents="none" />
       {entry.view_count === 0 && (
         <View style={styles.newBadge}>

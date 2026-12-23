@@ -1,19 +1,17 @@
 /**
- * ad.acttub.com 은 같은 ops 배포를 광고 관리 전용 주소로 연다(SOMA-876).
+ * 광고 관리 주소(ad.acttub.com, 목록은 ops-hosts.ts)는 같은 ops 배포를 광고 관리 전용으로 연다(SOMA-876).
  * 로그인은 ops 와 같은 비밀번호 화면이지만 비밀번호(ADS_ADMIN_PASSWORD)와 세션 서명이 따로다(admin-auth.ts).
  * 그래서 광고 관리 비밀번호로는 광고 관리만 열리고 ops 의 다른 화면은 열리지 않는다.
  */
-// ads.acttub.com 은 광고 차단기가 `ads.` 주소의 CSS·JS 를 막아서 화면이 깨진다(2026-10-29 확인). ad.acttub.com 을 쓰고
-// ads.acttub.com 으로 오면 site-rules.ts 가 ad.acttub.com 으로 넘긴다.
-export const ADS_HOSTS = new Set(['ad.acttub.com', 'ads.acttub.com'])
+import { OPS_HOSTS, type OpsHosts } from './ops-hosts'
 
 export const ADS_HOME = '/ops/app-ads'
 
 /** 광고 관리 주소에서 그대로 열어 주는 경로. 나머지 /ops 화면은 광고 관리로 돌려보낸다. */
 const ADS_PATHS = new Set(['/ops/app-ads', '/ops/app-ads.json', '/ops/app-ads-image.json'])
 
-export function isAdsHost(url: URL): boolean {
-  return ADS_HOSTS.has(url.hostname.toLowerCase())
+export function isAdsHost(url: URL, hosts: OpsHosts = OPS_HOSTS): boolean {
+  return hosts.ads.includes(url.hostname.toLowerCase())
 }
 
 export type AdsRoute = { kind: 'pass' } | { kind: 'redirect'; location: string } | { kind: 'login' }

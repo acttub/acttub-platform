@@ -22,7 +22,6 @@ public interface ReactionRepository {
     CommentPage comments(UUID viewer, UUID entryId, String cursor);
     CommentCreation comment(UUID viewer, UUID entryId, UUID requestId, String fingerprint, String body, Instant now);
     void deleteComment(UUID viewer, UUID commentId, Instant now);
-    Blocked block(UUID viewer, UUID target, boolean on, Instant now);
     BlockList blocks(UUID viewer);
 
     record CommentCreation(Comment comment, boolean created) { }

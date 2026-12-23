@@ -67,10 +67,13 @@
   `{engine, female[5], male[5]}`를 준다. `engine`은 그 사람이 상대 대사를 들을 엔진이다 — 고품질 목소리를 쓸 수 있고(`available`),
   동의가 granted이고, 남은 한도(`daily_used < daily_limit`)가 있으면 `cloud`, 아니면 `device`다. 앱의 고품질 목소리 스위치가 꺼져
   있으면 앱이 `cloud_voice=off`를 보내고 `device`를 받는다. 자료의 정본은 서버의
-  [voice-sets.json](../../../apps/api/src/main/resources/reading/voice-sets.json)이고, 엔진마다 이름·순서·샘플이 다를 수 있지만 같은 자리의 `device_style`은 같다.
+  [voice-sets.json](../../../apps/api/src/main/resources/reading/voice-sets.json)이다. 고품질 엔진마다 목록이 하나씩(`gemini`·`s3-pro`)
+  있고 기기 목록(`device`)이 있으며, `cloud`로는 그 서버에 켜진 엔진의 목록을 준다([엔진과 단계](cloud-voice.md#엔진과-단계soma-1266)).
+  목록마다 이름·순서·샘플이 다를 수 있지만 같은 자리의 `device_style`은 같다.
   목록 순서가 R3 메뉴 순서이고, 자동 규칙과 추천은 엔진과 상관없이 자리 번호 순서다.
 - 앱은 받은 목록으로 R3의 이름·메뉴·샘플을 그리고, 기기 목소리 모델로 읽는 줄은 그 자리의 `device_style` 스타일로 읽는다(고품질
   회차에서 기기 목소리로 대신 읽는 줄도). 목록을 못 받았거나(네트워크·옛 서버) 모양이 틀리면 앱에 넣어 둔 같은 자료를 쓴다.
+  넣어 둔 고품질 목록은 `gemini` 목록의 사본이다.
   목록을 모르는 옛 앱은 `characters[].voice`만 쓰고 이름은 앱 문구, 스타일은 자리 id와 같은 이름이다.
 - 앱 R3의 배역 줄은 남녀 토글·목소리 버튼·미리 듣기다(SOMA-886, 10-27 결정). 남녀 토글을 누르면 반대 성별의 추천 목소리를
   고르고 미리 들려준다. 추천 목소리는 그 성별의 자리 1→5 가운데 다른 배역이

@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { Share } from 'react-native';
 
 import CoachingDoneScreen from '@/app/coaching-done';
+import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { showRewarded } from '@/lib/full-screen-ad';
 import { practiceNote } from '../helpers/practice-note';
 
 const mockRouter = { dismissTo: jest.fn(), replace: jest.fn() };
@@ -13,19 +15,38 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
-jest.mock('@/lib/api', () => ({ api: { getPracticeNote: jest.fn(), putNoteRating: jest.fn() } }));
+jest.mock('@/lib/api', () => ({
+  api: { getPracticeNote: jest.fn(), putNoteRating: jest.fn(), coachingRewardStatus: jest.fn(), coachingRewardGranted: jest.fn() },
+}));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
+jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: '11111111-1111-4111-8111-111111111111' } }) }));
+jest.mock('@/lib/full-screen-ad', () => ({ showRewarded: jest.fn() }));
+jest.mock('@/lib/ads', () => ({
+  ...jest.requireActual('@/lib/ads'),
+  confirmReward: jest.fn((check: () => Promise<boolean>) =>
+    jest.requireActual('@/lib/ads').confirmReward(check, () => Promise.resolve(), [0, 0]),
+  ),
+}));
 jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseGraduated: jest.fn(async () => undefined), currentFirstUseOwner: () => 'u1' }));
 jest.mock('@/lib/practice-days', () => ({ rememberSessionPracticeDay: jest.fn() }));
 
 const getPracticeNote = api.getPracticeNote as jest.Mock;
+const status = api.coachingRewardStatus as jest.Mock;
+const granted = api.coachingRewardGranted as jest.Mock;
+const ad = showRewarded as jest.Mock;
+const REWARD = '광고 보고 1회 더';
+const rewardEvents = () => ((logEvent as jest.Mock).mock.calls as Parameters<typeof logEvent>[]).filter(([name]) => name.startsWith('coaching_reward_'));
 const { rememberSessionPracticeDay } = jest.requireMock('@/lib/practice-days');
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = { practiceId: 'p1', saved: '1' };
+  getPracticeNote.mockRejectedValue(Object.assign(new Error('nf'), { code: 'note_not_found' }));
+  status.mockReset().mockResolvedValue({ available: false });
+  granted.mockReset();
+  ad.mockReset();
 });
 
 test('오늘 코칭 끝 — DoneScreen 틀, 코칭 평가(노트에 남김), 「홈으로 가기」는 홈', async () => {
@@ -48,7 +69,7 @@ test('오늘 코칭 끝 — DoneScreen 틀, 코칭 평가(노트에 남김), 「
 
 test('노트가 없으면 평가 칸을 두지 않고, 공유는 시스템 공유 창을 연다', async () => {
   getPracticeNote.mockRejectedValue(Object.assign(new Error('nf'), { code: 'note_not_found' }));
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
   await render(<CoachingDoneScreen />);
 
   expect(screen.queryByText('이 코칭 어땠어요?')).not.toBeOnTheScreen();
@@ -91,5 +112,128 @@ describe('연습한 날 미리 적기', () => {
     await view.unmount();
     await act(async () => resolve(practiceNote()));
     expect(rememberSessionPracticeDay).not.toHaveBeenCalled();
+  });
+});
+
+// SOMA-1297 — 무료 3회를 다 쓴 뒤에도 완료 화면에서 선택형 광고로 추가 코칭 1회를 받는다.
+describe('광고 보고 1회 더', () => {
+  test('서버가 보상 불가라고 하면 버튼이 없고, 홈은 그대로 쓴다', async () => {
+    await render(<CoachingDoneScreen />);
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(screen.queryByText(REWARD)).not.toBeOnTheScreen();
+    expect(rewardEvents()).toEqual([]);
+    await fireEvent.press(screen.getByRole('button', { name: '홈으로 가기' }));
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(tabs)');
+  });
+
+  test('조회가 실패해도 버튼 없이 홈을 쓸 수 있다', async () => {
+    status.mockRejectedValue(new Error('network'));
+    await render(<CoachingDoneScreen />);
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(screen.queryByText(REWARD)).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '홈으로 가기' }));
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(tabs)');
+  });
+
+  test('가능하면 보이고, 광고를 다 보고 지급이 확인된 뒤에만 일반 코칭 시작 화면(/upload)으로 간다', async () => {
+    status.mockResolvedValue({ available: true });
+    granted.mockResolvedValueOnce({ granted: false }).mockResolvedValueOnce({ granted: true });
+    ad.mockImplementationOnce(async (...args: Parameters<typeof showRewarded>) => {
+      await args[4]?.beforeShow?.();
+      args[4]?.onOpened?.();
+      return 'earned';
+    });
+    await render(<CoachingDoneScreen />);
+    await fireEvent.press(await screen.findByText(REWARD));
+
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/upload'));
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    const [, , verification] = ad.mock.calls[0];
+    expect(granted).toHaveBeenCalledWith(verification.customData);
+    expect(granted).toHaveBeenCalledTimes(2);
+    expect(rewardEvents().map(([name]) => name)).toEqual([
+      'coaching_reward_shown',
+      'coaching_reward_click',
+      'coaching_reward_ad_shown',
+      'coaching_reward_earned',
+      'coaching_reward_confirmed',
+    ]);
+    for (const [, props] of rewardEvents()) expect(props).toEqual({ from: 'coaching_done' });
+  });
+
+  test('광고를 닫거나 광고가 없거나 지급이 확인되지 않으면 안내만 보이고 이동하지 않는다', async () => {
+    status.mockResolvedValue({ available: true });
+    granted.mockResolvedValue({ granted: false });
+    await render(<CoachingDoneScreen />);
+
+    ad.mockResolvedValueOnce('closed');
+    await fireEvent.press(await screen.findByText(REWARD));
+    expect(await screen.findByText('광고를 끝까지 봐야 1회가 더해져요.')).toBeOnTheScreen();
+
+    ad.mockResolvedValueOnce('failed');
+    await fireEvent.press(screen.getByText(REWARD));
+    expect(await screen.findByText('지금은 볼 수 있는 광고가 없어요. 잠시 뒤에 다시 해 주세요.')).toBeOnTheScreen();
+
+    ad.mockResolvedValueOnce('earned');
+    await fireEvent.press(screen.getByText(REWARD));
+    expect(await screen.findByText('아직 확인하지 못했어요. 잠시 뒤에 코칭을 다시 시작해 보세요.')).toBeOnTheScreen();
+
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    for (const reason of ['closed', 'no_ad', 'unconfirmed']) {
+      expect(logEvent).toHaveBeenCalledWith('coaching_reward_failed', { from: 'coaching_done', reason });
+    }
+  });
+
+  test('연타해도 광고는 한 번만 띄운다', async () => {
+    status.mockResolvedValue({ available: true });
+    ad.mockReturnValue(new Promise(() => undefined));
+    await render(<CoachingDoneScreen />);
+    const button = await screen.findByText(REWARD);
+    await fireEvent.press(button);
+    await fireEvent.press(button);
+    expect(ad).toHaveBeenCalledTimes(1);
+    expect(rewardEvents().filter(([name]) => name === 'coaching_reward_click')).toHaveLength(1);
+  });
+
+  test('광고를 보는 동안 화면을 떠나면 늦은 응답으로 이동하거나 지급을 묻지 않는다', async () => {
+    status.mockResolvedValue({ available: true });
+    let finish: (v: string) => void = () => undefined;
+    ad.mockReturnValue(new Promise((r) => (finish = r)));
+    const view = await render(<CoachingDoneScreen />);
+    await fireEvent.press(await screen.findByText(REWARD));
+    await view.unmount();
+    await act(async () => finish('earned'));
+    expect(granted).not.toHaveBeenCalled();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(logEvent).not.toHaveBeenCalledWith('coaching_reward_earned', expect.anything());
+  });
+
+  test('지급 확인 중 화면을 떠나면 확인이 끝나도 이동하지 않는다', async () => {
+    status.mockResolvedValue({ available: true });
+    ad.mockResolvedValue('earned');
+    let answer: (v: { granted: boolean }) => void = () => undefined;
+    granted.mockReturnValue(new Promise((r) => (answer = r)));
+    const view = await render(<CoachingDoneScreen />);
+    await fireEvent.press(await screen.findByText(REWARD));
+    await waitFor(() => expect(granted).toHaveBeenCalled());
+    await view.unmount();
+    await act(async () => answer({ granted: true }));
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(logEvent).not.toHaveBeenCalledWith('coaching_reward_confirmed', expect.anything());
+  });
+
+  test('불러오는 동안 떠났으면 광고를 띄우기 직전에 막는다', async () => {
+    status.mockResolvedValue({ available: true });
+    let beforeShow: () => Promise<void> = () => Promise.resolve();
+    ad.mockImplementation((...args: Parameters<typeof showRewarded>) => {
+      if (args[4]?.beforeShow) beforeShow = args[4].beforeShow;
+      return new Promise(() => undefined);
+    });
+    const view = await render(<CoachingDoneScreen />);
+    await fireEvent.press(await screen.findByText(REWARD));
+    await view.unmount();
+    await expect(beforeShow()).rejects.toThrow();
   });
 });

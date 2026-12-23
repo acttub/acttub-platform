@@ -58,7 +58,7 @@ check() {
   fi
 }
 
-ALL="api monitoring restore web mobile smoke ops"
+ALL="api monitoring restore web mobile smoke ops pron"
 
 # dev 로 가는 PR 만 거른다.
 check "$ALL" schedule "" docs/a.md
@@ -76,8 +76,11 @@ check "api smoke" pull_request dev apps/api/modules/account/src/main/java/A.java
 check "smoke web" pull_request dev apps/web/src/a.ts
 check "mobile" pull_request dev apps/mobile/lib/a.ts
 check "ops" pull_request dev apps/ops/src/lib/a.ts
+check "ops smoke" pull_request dev apps/ops/Dockerfile
+check "ops smoke" pull_request dev apps/ops/package.json
+check "ops smoke" pull_request dev apps/ops/astro.config.mjs
 check "api smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.kts
-check "mobile smoke web" pull_request dev apps/pron/app.py
+check "pron smoke" pull_request dev apps/pron/app.py
 
 # 어느 잡도 읽지 않는 문서·루트 에이전트 지침만 바꾸면 아무것도 돌지 않는다.
 check "" pull_request dev docs/a.md
@@ -112,7 +115,7 @@ check "api" pull_request dev docs/ARCHITECTURE.md
 # ScheduledSwitchDocTest 가 배포 문서의 복구 스위치 표를 읽는다.
 check "api" pull_request dev docs/deploy/DEPLOY-HOME.md
 # web·mobile 테스트·빌드가 읽는 다른 앱의 파일.
-check "api mobile smoke" pull_request dev apps/api/spec/openapi.json
+check "api mobile smoke web" pull_request dev apps/api/spec/openapi.json
 check "api smoke web" pull_request dev apps/api/src/main/resources/admissions/notices.json
 check "mobile web" pull_request dev apps/mobile/app.json
 check "mobile web" pull_request dev apps/mobile/eas.json
@@ -134,6 +137,16 @@ if (cd "$shallow" && EVENT=pull_request BASE_REF=dev GITHUB_OUTPUT="$shallow.out
   failures=$((failures + 1))
 else
   printf 'ok    base 커밋이 없으면 실패한다\n'
+fi
+
+# 로컬 /verify 는 HEAD^1 대신 CHANGED_FILES 로 경로를 준다. 커밋이 하나뿐이어도 그 목록으로 판정한다.
+local_out="$(mktemp "$WORK/local.XXXXXX")"
+if (cd "$shallow" && CHANGED_FILES=$'apps/mobile/app/x.tsx\ndocs/PRD.md' EVENT=pull_request BASE_REF=dev \
+  GITHUB_OUTPUT="$local_out" "$SCRIPT" > /dev/null) && [ "$(sed -n 's/=true$//p' "$local_out" | xargs)" = mobile ]; then
+  printf 'ok    CHANGED_FILES 를 주면 그 목록으로 판정한다\n'
+else
+  printf 'FAIL  CHANGED_FILES 를 주면 그 목록으로 판정한다\n'
+  failures=$((failures + 1))
 fi
 
 if [ "$failures" -ne 0 ]; then

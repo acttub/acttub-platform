@@ -16,17 +16,14 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 
-/**
- * 신형 생성 플래그를 <b>끈</b> 서버 (practice.start). 같은 요청·같은 헤더라도 회차는 legacy 다 — 플래그·헤더·무입력
- * 셋이 모두 맞아야만 신형이기 때문이다. 켠 경우는 {@link PracticeLifecycleIT}.
- */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
     "ACTTUB_THREE_LAYERS_ENABLED=false"})
 @AutoConfigureMockMvc
-class PracticeLegacyFlagIT {
+class PracticeExperienceVersionIT {
 
     @Autowired
     MockMvc mvc;
@@ -61,18 +58,30 @@ class PracticeLegacyFlagIT {
     }
 
     @Test
-    @DisplayName("practice.start: 신형 생성 플래그를 끈 서버 — 헤더가 three_layers_v1 이고 영상만 골라도 experience_version 은 legacy 다")
-    void practiceStart_theFlagGatesTheNewExperience() throws Exception {
-        var response = mvc.perform(post("/v2/practices")
-                        .header("Authorization", bearer)
-                        .header("X-Acttub-Contract", "three_layers_v1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"request_id\":\"" + UUID.randomUUID() + "\",\"video_id\":\"" + video + "\"}"))
-                .andReturn().getResponse();
+    @DisplayName("practice.start: 옛 신형 생성 스위치가 false 로 남아 있어도 헤더가 three_layers_v1 이면 experience_version 은 three_layers_v1 이다")
+    void practiceStart_theContractHeaderAloneChoosesTheNewExperience() throws Exception {
+        assertExperience(start(true), "three_layers_v1");
+    }
 
+    @Test
+    @DisplayName("practice.start: 계약 헤더가 없는 구형 클라이언트의 회차는 legacy 다")
+    void practiceStart_withoutTheContractHeaderStaysLegacy() throws Exception {
+        assertExperience(start(false), "legacy");
+    }
+
+    private MockHttpServletResponse start(boolean contractHeader) throws Exception {
+        var request = post("/v2/practices")
+                .header("Authorization", bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"request_id\":\"" + UUID.randomUUID() + "\",\"video_id\":\"" + video + "\"}");
+        return mvc.perform(contractHeader ? request.header("X-Acttub-Contract", "three_layers_v1") : request)
+                .andReturn().getResponse();
+    }
+
+    private void assertExperience(MockHttpServletResponse response, String expected) throws Exception {
         assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(201);
         assertThat(mapper.readTree(response.getContentAsString()).path("experience_version").stringValue(null))
-                .isEqualTo("legacy");
-        assertThat(jdbc.queryForObject("SELECT experience_version FROM practices", String.class)).isEqualTo("legacy");
+                .isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT experience_version FROM practices", String.class)).isEqualTo(expected);
     }
 }
