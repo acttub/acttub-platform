@@ -468,14 +468,55 @@ class CommunityEndpointIT {
         assertStoredTimes(deletedComment, "community_comments", at(3), "deleted");
     }
 
+    @Test
+    void titleIsOptionalAndBlankTitleIsStoredAsEmptyString() throws Exception {
+        for (String titleJson : new String[] {"", ",\"title\":\"\"", ",\"title\":\"   \""}) {
+            var created = mvc.perform(post("/v2/community/posts")
+                            .header("Authorization", bearer(VIEWER))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"category_slug\":\"free\",\"body\":\"한 줄 질문\"" + titleJson + "}"))
+                    .andReturn().getResponse();
+            assertThat(created.getStatus()).isEqualTo(201);
+            var node = mapper.readTree(created.getContentAsString());
+            assertThat(node.path("title").isString()).isTrue();
+            assertThat(node.path("title").stringValue("x")).isEmpty();
+            assertThat(node.path("body").stringValue("")).isEqualTo("한 줄 질문");
+        }
+        var blankBody = mvc.perform(post("/v2/community/posts")
+                        .header("Authorization", bearer(VIEWER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"category_slug\":\"free\",\"title\":\"제목\",\"body\":\"   \"}"))
+                .andReturn().getResponse();
+        assertThat(blankBody.getStatus()).isEqualTo(422);
+
+        var created = mvc.perform(post("/v2/community/posts")
+                        .header("Authorization", bearer(VIEWER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"category_slug\":\"free\",\"body\":\"제목 없는 글\"}"))
+                .andReturn().getResponse();
+        String id = mapper.readTree(created.getContentAsString()).path("id").stringValue("");
+
+        // 제목 추가 → 제거 → 본문만 수정(제목 없이)
+        for (String[] step : new String[][] {{"{\"title\":\"새 제목\",\"body\":\"본문\"}", "새 제목"},
+                {"{\"title\":\"  \",\"body\":\"본문2\"}", ""}, {"{\"body\":\"본문3\"}", ""}}) {
+            var updated = mvc.perform(patch("/v2/community/posts/{id}", id)
+                            .header("Authorization", bearer(VIEWER))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(step[0]))
+                    .andReturn().getResponse();
+            assertThat(updated.getStatus()).isEqualTo(200);
+            assertThat(mapper.readTree(updated.getContentAsString()).path("title").stringValue("x")).isEqualTo(step[1]);
+        }
+        var detail = mvc.perform(get("/v2/community/posts/{id}", id).header("Authorization", bearer(VIEWER)))
+                .andReturn().getResponse();
+        assertThat(mapper.readTree(detail.getContentAsString()).path("title").stringValue("x")).isEmpty();
+    }
+
     private void assertPostValidationContract() throws Exception {
         assertPostValidation(
                 "{\"category_slug\":\"free\",\"title\":\"\",\"body\":\"\",\"anonymous\":false}",
                 """
                 {"detail":[
-                  {"type":"string_too_short","loc":["body","title"],
-                   "msg":"String should have at least 1 character","input":"",
-                   "ctx":{"min_length":1}},
                   {"type":"string_too_short","loc":["body","body"],
                    "msg":"String should have at least 1 character","input":"",
                    "ctx":{"min_length":1}}

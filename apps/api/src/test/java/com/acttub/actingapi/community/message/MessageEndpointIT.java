@@ -124,6 +124,21 @@ class MessageEndpointIT {
     }
 
     @Test
+    @DisplayName("대화방 머리의 제목은 글 제목 그대로이고, 제목 없는 글이면 본문 첫 줄을 자르지 않고 준다")
+    void originPostTitleFallsBackToFirstBodyLine() throws Exception {
+        String firstLine = "상대역 구해요 ".repeat(20).strip();
+        UUID untitled = insertPost(PARTNER, "", firstLine + "  \n둘째 줄");
+        JsonNode started = json(startResponse(ME, PARTNER, untitled));
+        assertThat(text(started.path("origin_post").path("id"))).isEqualTo(untitled.toString());
+        assertThat(text(started.path("origin_post").path("title"))).isEqualTo(firstLine);
+        JsonNode reopened = json(perform(get("/v2/messages/conversations/{id}", text(started.path("id"))), ME));
+        assertThat(text(reopened.path("origin_post").path("title"))).isEqualTo(firstLine);
+
+        UUID titled = insertPost(THIRD, "제목이 있는 글", "본문 첫 줄\n둘째 줄");
+        assertThat(text(json(startResponse(ME, THIRD, titled)).path("origin_post").path("title"))).isEqualTo("제목이 있는 글");
+    }
+
+    @Test
     @DisplayName("메시지는 최근 것부터 커서로 나뉘고, 깨진 커서는 400, 남의 대화는 404 다")
     void messagesArePagedNewestFirst() throws Exception {
         String conversationId = start(ME, PARTNER);
@@ -347,12 +362,16 @@ class MessageEndpointIT {
     }
 
     private UUID insertPost(UUID author, String title) {
+        return insertPost(author, title, "본문");
+    }
+
+    private UUID insertPost(UUID author, String title, String body) {
         UUID id = UUID.randomUUID();
         UUID category = jdbc.queryForObject("SELECT id FROM community_categories WHERE slug = 'free'", UUID.class);
         jdbc.update("""
                 INSERT INTO community_posts(id, category_id, author_id, title, body, anonymous, status)
-                VALUES (?, ?, ?, ?, '본문', FALSE, 'visible')
-                """, id, category, author, title);
+                VALUES (?, ?, ?, ?, ?, FALSE, 'visible')
+                """, id, category, author, title, body);
         return id;
     }
 

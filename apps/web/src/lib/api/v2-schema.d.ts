@@ -5141,8 +5141,11 @@ export interface components {
         PostWriteRequest: {
             /** Category Slug */
             category_slug: string;
-            /** Title */
-            title: string;
+            /**
+             * Title
+             * @description 선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)
+             */
+            title?: string;
             /** Body */
             body: string;
             /**
@@ -5254,7 +5257,10 @@ export interface components {
              * @enum {string}
              */
             status: "visible" | "hidden";
-            /** Title */
+            /**
+             * Title
+             * @description 제목 없는 글은 빈 문자열이다
+             */
             title: string;
             /** Body */
             body: string;
@@ -6212,8 +6218,11 @@ export interface components {
         };
         /** PostUpdateRequest */
         PostUpdateRequest: {
-            /** Title */
-            title: string;
+            /**
+             * Title
+             * @description 선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)
+             */
+            title?: string;
             /** Body */
             body: string;
             /**

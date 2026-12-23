@@ -70,7 +70,7 @@ beforeEach(async () => {
 
 describe('글쓰기', () => {
   const fillRecruit = async () => {
-    await fireEvent.changeText(await screen.findByLabelText('제목'), '이 장면 같이 하실 분');
+    await fireEvent.changeText(await screen.findByLabelText(/^제목/), '이 장면 같이 하실 분');
     await fireEvent.changeText(screen.getByLabelText('내용'), '대사 맞춰 볼 분을 찾아요.');
     await fireEvent.changeText(screen.getByLabelText('필요한 역할'), '여자 주인공 상대역');
     await fireEvent.changeText(screen.getByLabelText('가능한 시간대'), '평일 저녁 8시 이후');
@@ -109,7 +109,7 @@ describe('글쓰기', () => {
     await render(<CommunityNewScreen />);
     await fillRecruit().catch(() => undefined);
     expect(screen.queryByLabelText('필요한 역할')).not.toBeOnTheScreen();
-    await fireEvent.changeText(screen.getByLabelText('제목'), '일반 글');
+    await fireEvent.changeText(screen.getByLabelText(/^제목/), '일반 글');
     await fireEvent.changeText(screen.getByLabelText('내용'), '그냥 쓰는 글');
     await fireEvent.press(screen.getByRole('checkbox', { name: '상대역 모집으로 쓰기' }));
     expect(screen.getByLabelText('필요한 역할')).toBeOnTheScreen();

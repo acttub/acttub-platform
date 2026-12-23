@@ -35,6 +35,7 @@ import {
   boardFailureMessage,
   categoryLabel,
   displayName,
+  hasPostTitle,
   isHiddenPost,
   isMine,
   isPostAuthor,
@@ -425,7 +426,7 @@ export default function CommunityPostScreen() {
             </View>
           ) : null}
           <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
-          <Text style={styles.title}>{post.title}</Text>
+          {hasPostTitle(post) ? <Text style={styles.title}>{post.title}</Text> : null}
           {post.challenge ? (
             <View style={styles.lineBox}>
               <Text style={styles.lineText} numberOfLines={3}>

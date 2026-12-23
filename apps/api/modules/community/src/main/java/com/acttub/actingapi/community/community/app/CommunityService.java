@@ -221,7 +221,7 @@ public class CommunityService {
     public Optional<PostHeadline> postHeadline(UUID postId, UUID viewerId) {
         try {
             CommunityPost post = community.getPost(postId, viewerId);
-            return Optional.of(new PostHeadline(post.id(), post.title()));
+            return Optional.of(new PostHeadline(post.id(), post.title().isBlank() ? firstLine(post.body()) : post.title()));
         } catch (CommunityContentNotFound exception) {
             return Optional.empty();
         }
@@ -246,6 +246,11 @@ public class CommunityService {
             throw new ApiException(409, "already_reported", exception);
         }
         reportNotifier.filed(new CommunityReportNotifier.Notice("conversation", conversationId, reason, detail));
+    }
+
+    /** 제목 없는 글(SOMA-1306)의 대화방 머리 — 본문 첫 줄. */
+    private static String firstLine(String body) {
+        return body.strip().lines().findFirst().orElse("").strip();
     }
 
     /** 대화방 머리의 한 줄. */

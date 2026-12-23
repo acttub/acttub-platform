@@ -251,7 +251,7 @@ class CommunityController {
             @Valid @RequestBody PostWriteRequest body,
             HttpServletRequest request) {
         UUID authorId = authorId(request);
-        String title = trimmed("title", body.title());
+        String title = optionalTitle(body.title());
         String postBody = trimmed("body", body.body());
         CommunityPost post = community.createPost(
                 authorId,
@@ -310,7 +310,7 @@ class CommunityController {
         return postPayload(community.updatePost(
                 postId,
                 authorId,
-                trimmed("title", body.title()),
+                optionalTitle(body.title()),
                 trimmed("body", body.body()),
                 body.imageIds()));
     }
@@ -594,6 +594,12 @@ class CommunityController {
                 comment.updatedAt(),
                 comment.parentCommentId(),
                 comment.placeholder());
+    }
+
+    /** 제목은 선택이다(SOMA-1306). 없거나 공백뿐이면 빈 문자열로 저장해 제목 칸의 NOT NULL 과 옛 앱(title 을 문자열로 읽음)을 지킨다. */
+    private static String optionalTitle(String raw) {
+        String stripped = PythonText.strip(raw);
+        return stripped == null ? "" : stripped;
     }
 
     private static String trimmed(String field, String raw) {
