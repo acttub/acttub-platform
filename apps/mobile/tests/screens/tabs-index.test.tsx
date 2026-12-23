@@ -258,7 +258,7 @@ describe('첫 사용자', () => {
 
     // 대사 익히기는 새 대본 들이기, 촬영은 대본 고르기(「대본 없이 찍기」 포함), 코칭은 첫 코칭(올리기·바로 찍기)으로 곧장 간다.
     await fireEvent.press(screen.getByRole('button', { name: '대사 익히기' }));
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/reading/new');
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/reading/new', params: { start: 'sample' } });
     await fireEvent.press(screen.getByRole('button', { name: '촬영하기' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
     await fireEvent.press(screen.getByRole('button', { name: '코칭 받기' }));

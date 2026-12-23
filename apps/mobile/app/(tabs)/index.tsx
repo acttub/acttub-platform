@@ -564,11 +564,11 @@ export default function HomeScreen() {
     }, []),
   );
 
-  // 첫 홈의 세 행동 — 연습 탭 단계 칸과 같은 곳으로 바로 간다(SOMA-1292). 대사 익히기는 새 대본 들이기(SOMA-1269 전 진입),
+  // 첫 홈의 세 행동 — 연습 탭 단계 칸과 같은 곳으로 바로 간다(SOMA-1292). 대사 익히기는 예시 대본 고르기를 펼친 새 대본 화면(연습 탭 「대사 익히기」의 대본 없는 경우와 같다, SOMA-1269),
   // 촬영은 대본 고르기(맨 위 「대본 없이 찍기」), 코칭은 첫 코칭(영상 올리기·바로 찍기)이다.
   const startFirstStep = (step: FirstStep) => {
     logEvent('home_first_step_tap', { step });
-    if (step === 'read') router.push('/reading/new');
+    if (step === 'read') router.push({ pathname: '/reading/new', params: { start: 'sample' } });
     else if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
     else router.push({ pathname: '/upload', params: { first: '1' } });
   };
