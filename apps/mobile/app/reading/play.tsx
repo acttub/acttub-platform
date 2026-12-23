@@ -2,7 +2,7 @@ import { AdSlot } from '@/components/ad-slot';
 import { clearReachedEnd, markReachedEnd } from '@/lib/reading/progress-display';
 import Feather from '@expo/vector-icons/Feather';
 import { useNavigation, useRouter } from 'expo-router';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -50,7 +50,7 @@ import { tooSoonAfterLineChange } from '@/lib/reading/next-tap-guard';
 import { logAdvance } from '@/lib/reading/advance-log';
 import { diffWords } from '@/lib/reading/word-diff';
 import { finishMonologueRun, isMonologue, livePosition, monologueChunks, monologueResults, sentenceIndexes } from '@/lib/reading/monologue';
-import { isLongLine, liveSentence, longCardHeight, nextSentence, splitSentences, turnSentences, windowStart } from '@/lib/reading/long-line';
+import { isLongLine, liveSentence, longCardHeight, nextSentence, sentenceOverflows, splitSentences, turnSentences, windowStart } from '@/lib/reading/long-line';
 import { lineGroups } from '@/lib/reading/line-groups';
 import { BEAT_MIN_MS, beatMs, beatSpeechText, beatSpeechTimeoutMs, directionsBefore } from '@/lib/reading/direction-beat';
 import { directionLabel, readDialogueCount, readMyDialogueCount, reportCompletion, type DifferentView } from '@/lib/reading/session-results';
@@ -410,6 +410,12 @@ export default function ReadingPlay() {
   const [lineBodyH, setLineBodyH] = useState(0);
   const [monoBodyH, setMonoBodyH] = useState(0);
   const [longAt, setLongAt] = useState<{ key: string; at: number }>({ key: '', at: 0 });
+  const longScrollRef = useRef<ScrollViewInstance>(null);
+  /** 차례를 (다시) 열 때 긴 대사를 첫 문장, 그 문장의 처음부터 보인다(SOMA-1411). */
+  const resetLongLine = () => {
+    setLongAt({ key: '', at: 0 });
+    longScrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
   const monoLong = monologue && isLongLine(monoBodyH + headH + CARD_CHROME, areaH);
 
   // 서버가 정한 「내 배역이 아닐 때 읽을 목소리」. 내 배역 줄은 읽지 않으니 빼지 않아도 된다.
@@ -967,7 +973,7 @@ export default function ReadingPlay() {
     const current = runRef.current;
     if (phase.kind !== 'running' || turnGated || !current || current.status !== 'partner') return;
     // 상대 긴 대사도 다시 읽을 때는 첫 문장부터다(SOMA-1298).
-    setLongAt({ key: '', at: 0 });
+    resetLongLine();
     const line = current.lines[current.index] as DialogueLine;
     const from = current.index;
     const span = turnSpan(current);
@@ -1227,7 +1233,7 @@ export default function ReadingPlay() {
     setTurnNote(null);
     setTurnDone(false);
     // 차례를 (다시) 열면 긴 대사는 첫 문장부터다 — [이전]·지나간 대사 누르기·이어서는 같은 줄을 처음부터 다시 한다(SOMA-1298).
-    setLongAt({ key: '', at: 0 });
+    resetLongLine();
     // 「...」처럼 소리 낼 글자가 없는 내 줄은 쉬는 줄이다(SOMA-962, 리딩 평가 「...만 있으면 지문으로 인식했으면」).
     // 침묵을 재려면 먼저 소리가 나야 해서, 말없이 있으면 줄이 넘어가지 않았다. 마이크·받아쓰기를 켜지 않고 잠깐 보여 준 뒤
     // 넘긴다. [다음]으로 넘기는 회차는 지금처럼 버튼을 기다린다.
@@ -2566,6 +2572,7 @@ export default function ReadingPlay() {
                 {current && monoLong ? (
                   // 긴 말풍선(SOMA-1298) — 카드 높이를 묶고 읽는 문장 둘레만 보인다. 10줄 묶음·「다음 대사」는 그대로다.
                   <SentenceWindow
+                    scrollRef={longScrollRef}
                     items={monoWindowItems(c)}
                     current={monoWindowAt(c)}
                     follows={sttMode?.kind === 'stt'}
@@ -2656,6 +2663,7 @@ export default function ReadingPlay() {
             </View>
             {lineLong ? (
               <SentenceWindow
+                scrollRef={longScrollRef}
                 items={longItems}
                 current={longNow}
                 follows={myTurn && sttMode?.kind === 'stt'}
@@ -2836,48 +2844,93 @@ type WindowItem = { key: string; kind: 'line' | 'direction'; text: string; shown
 
 /** 아래로 흐려지는 띠 — 그라데이션 라이브러리 없이 카드 바탕색을 진하기만 달리해 겹친다. */
 const FADE_STEPS = [0.2, 0.45, 0.7, 0.92];
+const FADE_STEP_H = 8;
+const FADE_H = FADE_STEPS.length * FADE_STEP_H;
 
 /**
  * 긴 대사 창(SOMA-1298, pen soma-121/1045 B안). 지금 문장 바로 앞 한 문장부터 그리고, 지금 문장만 title2(20/28 굵게), 나머지는
  * body2(14) text-meta. 카드 높이가 묶여 있어 뒤 문장은 아래에서 잘리고 흐려진다. 누르면 다음 문장으로 간다 — 받아쓰기가 없거나
  * (상대 줄·인식 못 하는 기기) 말과 어긋날 때 손으로 옮기는 길이다. 탭 기록에 대본 글이 실리지 않게 ph-label 을 붙인다.
+ *
+ * 지금 문장이 창보다 길면 그때만 창 안을 밀 수 있다(SOMA-1411). 다 보일 때 창 스크롤을 켜 두면 카드 위에서 바깥 대사 목록을 못 민다.
  */
-function SentenceWindow({ items, current, follows, fade, onNext }: { items: WindowItem[]; current: number; follows: boolean; fade: string; onNext: () => void }) {
+function SentenceWindow({ scrollRef, items, current, follows, fade, onNext }: { scrollRef: RefObject<ScrollViewInstance | null>; items: WindowItem[]; current: number; follows: boolean; fade: string; onNext: () => void }) {
   const from = windowStart(current);
+  const currentKey = items[current]?.key;
+  const [windowH, setWindowH] = useState(0);
+  // 지금 문장의 끝. 문장이 바뀌면 새로 잴 때까지 앞 값을 둔다 — 비우면 안내가 잠깐 다른 말로 바뀌었다 돌아온다.
+  const [nowBottom, setNowBottom] = useState<number | null>(null);
+  const overflows = nowBottom !== null && sentenceOverflows(nowBottom, windowH, FADE_H);
+  const hasNext = items.slice(current + 1).some((it) => it.kind === 'line');
+  // 문장이 바뀔 때와, 민 채로 그 문장이 짧아져(가리기·고치기) 스크롤이 꺼질 때 처음으로 되돌린다. 안 그러면 밀린 채 잠긴다.
+  useLayoutEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [scrollRef, currentKey, overflows]);
+
+  const itemBody = (it: WindowItem, i: number) => {
+    if (it.kind === 'direction') return <Text style={styles.direction}>{it.text}</Text>;
+    const now = i === current;
+    if (it.shown === null) return <HiddenBars text={it.text} tone={now ? 'current' : 'past'} />;
+    if (it.partial) {
+      return (
+        <View style={styles.firstWordRow}>
+          <Text style={now ? styles.longNow : styles.longOther}>{it.shown}</Text>
+          <View style={styles.firstWordRest}>
+            <HiddenBars text={it.text.trim().slice(it.shown.length)} tone="current" />
+          </View>
+        </View>
+      );
+    }
+    return (
+      <Text style={now ? styles.longNow : styles.longOther} numberOfLines={i < current ? 2 : undefined} ellipsizeMode="head">
+        {it.shown}
+      </Text>
+    );
+  };
+
   return (
     <>
-      <Pressable testID="reading-long-window" style={styles.longWindow} onPress={onNext} accessibilityRole="button" accessibilityHint={t('reading.longLineTap')} ph-label="reading_play_long_next">
-        {items.slice(from).map((it, k) => {
-          const i = from + k;
-          if (it.kind === 'direction') return <Text key={it.key} style={styles.direction}>{it.text}</Text>;
-          const now = i === current;
-          if (it.shown === null) return <HiddenBars key={it.key} text={it.text} tone={now ? 'current' : 'past'} />;
-          if (it.partial) {
-            return (
-              <View key={it.key} style={styles.firstWordRow}>
-                <Text style={now ? styles.longNow : styles.longOther}>{it.shown}</Text>
-                <View style={styles.firstWordRest}>
-                  <HiddenBars text={it.text.trim().slice(it.shown.length)} tone="current" />
+      <View testID="reading-long-frame" style={styles.longFrame}>
+        <ScrollView
+          ref={scrollRef}
+          testID="reading-long-scroll"
+          style={styles.longScroll}
+          contentContainerStyle={styles.longScrollContent}
+          scrollEnabled={overflows}
+          // Android 는 이 값이 없으면 바깥 대사 목록이 손짓을 가져가 창 안이 밀리지 않는다.
+          nestedScrollEnabled
+          // iOS 는 이 값이 켜진 스크롤이 둘이면 상태 표시줄을 눌러 맨 위로 가기가 둘 다 꺼진다.
+          scrollsToTop={false}
+          onLayout={(e) => setWindowH(e.nativeEvent.layout.height)}>
+          <Pressable
+            testID="reading-long-window"
+            style={styles.longWindow}
+            onPress={onNext}
+            accessibilityRole="button"
+            accessibilityHint={hasNext ? t('reading.longLineTap') : overflows ? t('reading.longLineScroll') : undefined}
+            ph-label="reading_play_long_next">
+            {items.slice(from).map((it, k) => {
+              const i = from + k;
+              // 지금 문장이 되면 칸을 새로 만든다 — 자리와 크기가 그대로면(가림 막대) onLayout 이 다시 오지 않는다.
+              if (i !== current) return <View key={it.key}>{itemBody(it, i)}</View>;
+              return (
+                <View key={`${it.key}-now`} testID="reading-long-now" onLayout={(e) => setNowBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
+                  {itemBody(it, i)}
                 </View>
-              </View>
-            );
-          }
-          return (
-            <Text key={it.key} style={now ? styles.longNow : styles.longOther} numberOfLines={i < current ? 2 : undefined} ellipsizeMode="head">
-              {it.shown}
-            </Text>
-          );
-        })}
+              );
+            })}
+          </Pressable>
+        </ScrollView>
         <View pointerEvents="none" style={styles.longFade}>
           {FADE_STEPS.map((o) => (
             <View key={o} style={[styles.longFadeStep, { backgroundColor: fade, opacity: o }]} />
           ))}
         </View>
-      </Pressable>
-      <View style={styles.longHint}>
-        <Feather name={follows ? 'chevrons-down' : 'chevron-down'} size={12} color={palette.textMeta} />
+      </View>
+      <View style={[styles.longHint, nowBottom === null && styles.longHintUnmeasured]}>
+        <Feather name={follows && !overflows ? 'chevrons-down' : 'chevron-down'} size={12} color={palette.textMeta} />
         <Text style={styles.longHintText} numberOfLines={1}>
-          {t(follows ? 'reading.longLineFollow' : 'reading.longLineTap')}
+          {t(overflows ? 'reading.longLineScroll' : follows ? 'reading.longLineFollow' : 'reading.longLineTap')}
         </Text>
       </View>
     </>
@@ -3043,12 +3096,17 @@ const styles = StyleSheet.create({
   saidLabel: { ...type.micro, color: palette.textMeta },
   saidText: { ...type.body2, color: palette.text },
   lineText: { ...type.title2, color: palette.text },
-  longWindow: { flex: 1, minHeight: 0, overflow: 'hidden', gap: 8 },
+  longFrame: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  longScroll: { flex: 1 },
+  longScrollContent: { flexGrow: 1 },
+  // 아래 여백은 흐림 높이만큼 — 끝까지 밀었을 때 마지막 줄이 흐림 위로 올라온다(SOMA-1411).
+  longWindow: { flexGrow: 1, gap: 8, paddingBottom: FADE_H },
   longNow: { ...type.title2, color: palette.text },
   longOther: { ...type.body2, color: palette.textMeta },
   longFade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  longFadeStep: { height: 8 },
+  longFadeStep: { height: FADE_STEP_H },
   longHint: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  longHintUnmeasured: { opacity: 0 },
   longHintText: { ...type.micro, color: palette.textMeta, flexShrink: 1 },
   measure: { position: 'absolute', top: 0, left: 18, right: 18, opacity: 0, gap: 10 },
   coachAboveControls: { paddingHorizontal: space[4], paddingBottom: space[2] },

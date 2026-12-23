@@ -1947,6 +1947,7 @@ const en: DeepStringShape<typeof ko> = {
     showOriginal: 'Show the text',
     longLineFollow: 'The card follows the sentence you are reading',
     longLineTap: 'Tap the card for the next sentence',
+    longLineScroll: 'Swipe to see the whole sentence',
     pausedBodyListen: 'Tap Continue to redo this line from the start.',
     pausedBody: 'Tap Continue to redo this line from the start. The microphone turns on then.',
     interruptedChip: 'Stopped',

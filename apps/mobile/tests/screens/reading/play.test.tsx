@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AppState, Linking, Platform, Share } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, Share } from 'react-native';
 
 import ReadingPlay from '@/app/reading/play';
 import { hasMicPermission, micPermissionGranted } from '@/hooks/use-reading-mic';
@@ -3186,6 +3186,153 @@ test('SOMA-1298: 뒤 문장까지 읽은 긴 대사로 [이전]으로 돌아오�
   expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 14 });
 });
 
+// ── 카드보다 긴 한 문장은 밀어서 끝까지(SOMA-1411) ───────────────────────────────────────────
+const SWIPE_HINT = '밀어서 끝까지 볼 수 있어요';
+const FOLLOW_HINT = '읽는 문장을 따라 카드 안이 내려가요';
+const TAP_HINT = '카드를 누르면 다음 문장을 봐요';
+const NO_MARK = '그날 네가 아무 말도 안 하고 문을 닫고 나갔을 때 나는 한참 동안 그 자리에 서서 신발장 앞에 그대로 놓인 네 우산을 보면서 비가 오는데 하는 생각만 자꾸 했어';
+
+/** 긴 대사 창(보이는 칸)의 높이를 200으로, 지금 문장의 자리(위에서 y, 높이 height)를 알린다. 아래 32는 흐림이 덮는다. */
+async function layoutLongWindow(now: { y: number; height: number }) {
+  await layoutOf('reading-long-scroll', 200);
+  await layoutNow(now);
+}
+async function layoutNow({ y, height }: { y: number; height: number }) {
+  await fireEvent(screen.getByTestId('reading-long-now'), 'layout', { nativeEvent: { layout: { x: 0, y, width: 320, height } } });
+}
+/** 긴 대사 창을 처음으로 되돌린 횟수 — 바깥 대사 목록의 스크롤은 세지 않는다. */
+const longScrolls = () => {
+  const { mock } = (ScrollView.prototype as unknown as { scrollTo: jest.Mock }).scrollTo;
+  return mock.calls.filter((_, i) => (mock.contexts[i] as { props: { testID?: string } }).props.testID === 'reading-long-scroll').map(([to]) => to);
+};
+async function startLong(script: ReturnType<typeof scriptDetail>, stt = true) {
+  if (stt) jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
+  mockMic.stop.mockResolvedValue(null);
+  await startPlay({ start_line_id: 'l1', end_line_id: 'l2', current_line_id: 'l1' }, script);
+  expect(await screen.findByText(ME)).toBeOnTheScreen();
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+}
+
+describe('카드보다 긴 한 문장은 밀어서 끝까지 본다(SOMA-1411)', () => {
+  const ONE = scriptDetail([['dialogue', '민재', NO_MARK], ['dialogue', '서연', '응.']]);
+
+  test('창에 넘치는 한 문장은 창 안을 밀 수 있고 안내가 바뀐다. 카드 높이와 글자 크기는 그대로다', async () => {
+    await startLong(ONE);
+    await layoutLongWindow({ y: 0, height: 360 });
+
+    const scroll = screen.getByTestId('reading-long-scroll');
+    expect(scroll.props.scrollEnabled).toBe(true);
+    // Android 는 이 값이 없으면 바깥 대사 목록이 손짓을 가져간다.
+    expect(scroll.props.nestedScrollEnabled).toBe(true);
+    expect(screen.getByText(SWIPE_HINT)).toBeOnTheScreen();
+    expect(screen.queryByText(FOLLOW_HINT)).not.toBeOnTheScreen();
+    expect(screen.getByTestId('reading-line-card')).toHaveStyle({ height: 300 });
+    expect(screen.getByText(NO_MARK)).toHaveStyle({ fontSize: 20, lineHeight: 28 });
+    // 끝까지 밀었을 때 마지막 줄이 흐림(32) 위로 올라온다.
+    expect(screen.getByTestId('reading-long-window')).toHaveStyle({ paddingBottom: 32 });
+    // 다음 문장이 없어 눌러도 달라지지 않으니 화면 읽기에도 「누르면」이라고 하지 않는다.
+    expect(screen.getByTestId('reading-long-window').props.accessibilityHint).toBe(SWIPE_HINT);
+  });
+
+  test('문장이 창에 다 보이면 창 안은 밀리지 않고(바깥 목록이 밀린다) 안내도 그대로다', async () => {
+    await startLong(LONG_SCRIPT);
+    await layoutLongWindow({ y: 0, height: 56 });
+
+    expect(screen.getByTestId('reading-long-scroll').props.scrollEnabled).toBe(false);
+    expect(screen.getByText(FOLLOW_HINT)).toBeOnTheScreen();
+    expect(screen.queryByText(SWIPE_HINT)).not.toBeOnTheScreen();
+    expect(screen.getByTestId('reading-long-window').props.accessibilityHint).toBe(TAP_HINT);
+  });
+
+  test('마지막 줄이 아래 흐림에 가리면 넘친 것으로 본다', async () => {
+    await startLong(ONE);
+    await layoutLongWindow({ y: 0, height: 168 });
+    expect(screen.queryByText(SWIPE_HINT)).not.toBeOnTheScreen();
+    await layoutNow({ y: 0, height: 169 });
+    expect(screen.getByText(SWIPE_HINT)).toBeOnTheScreen();
+  });
+
+  test('재기 전에는 안내를 보이지 않고, 문장이 바뀌어도 새로 잴 때까지 앞 안내를 지켜 깜빡이지 않는다', async () => {
+    await startLong(LONG_SCRIPT, false);
+    expect(screen.getByText(TAP_HINT)).not.toBeVisible();
+    await layoutLongWindow({ y: 0, height: 360 });
+    expect(screen.getByText(SWIPE_HINT)).toBeVisible();
+
+    await fireEvent.press(screen.getByTestId('reading-long-window'));
+    expect(screen.getByText(SWIPE_HINT)).toBeOnTheScreen();
+    await layoutNow({ y: 48, height: 56 });
+    expect(screen.getByText(TAP_HINT)).toBeOnTheScreen();
+  });
+
+  test('다음 문장으로 넘어가면 창을 처음으로 되돌린다', async () => {
+    await startLong(LONG_SCRIPT, false);
+    await layoutLongWindow({ y: 0, height: 360 });
+    const before = longScrolls().length;
+
+    await fireEvent.press(screen.getByTestId('reading-long-window'));
+
+    expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 20 });
+    expect(longScrolls().slice(before)).toEqual([{ y: 0, animated: false }]);
+  });
+
+  test('일시정지 뒤 이어서 하면 줄을 처음부터 다시 하니 창도 처음으로 되돌린다', async () => {
+    await startLong(ONE);
+    await layoutLongWindow({ y: 0, height: 360 });
+    await fireEvent.press(screen.getByText('일시정지'));
+    await afterControlsSwap();
+    const before = longScrolls().length;
+
+    await fireEvent.press(screen.getByText('이어서'));
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+
+    expect(longScrolls().slice(before)).toEqual([{ y: 0, animated: false }]);
+  });
+
+  test('받아쓴 말이 늘어도 같은 문장이면 민 위치를 건드리지 않는다', async () => {
+    await startLong(ONE);
+    await waitFor(() => expect(recognizer).not.toBeNull());
+    await layoutLongWindow({ y: 0, height: 360 });
+    const before = longScrolls().length;
+
+    await act(async () => recognizer!.onInterim!('그날 네가 아무 말도'));
+    await act(async () => recognizer!.onInterim!('그날 네가 아무 말도 안 하고 문을 닫고'));
+
+    expect(longScrolls()).toHaveLength(before);
+  });
+
+  test('민 채로 같은 문장이 짧아져(가리기 등) 창에 다 보이면 처음으로 되돌린다 — 밀린 채 잠기지 않는다', async () => {
+    await startLong(ONE);
+    await layoutLongWindow({ y: 0, height: 360 });
+    const before = longScrolls().length;
+
+    await layoutNow({ y: 0, height: 50 });
+
+    expect(screen.getByTestId('reading-long-scroll').props.scrollEnabled).toBe(false);
+    expect(longScrolls().slice(before)).toEqual([{ y: 0, animated: false }]);
+  });
+
+  test('독백도 넘치는 문장은 밀어서 보고, 다음 문장으로 가면 처음으로 돌아간다', async () => {
+    await startMonologue();
+    await layoutOf('reading-flow', 500);
+    await layoutOf('reading-card-head', 20);
+    await layoutOf('reading-mono-measure', 400);
+    await layoutLongWindow({ y: 0, height: 360 });
+
+    expect(screen.getByTestId('reading-long-scroll').props.scrollEnabled).toBe(true);
+    expect(screen.getByText(SWIPE_HINT)).toBeOnTheScreen();
+    expect(screen.getByTestId('reading-mono-card')).toHaveStyle({ height: 300 });
+    const before = longScrolls().length;
+
+    await fireEvent.press(screen.getByTestId('reading-long-window'));
+    await waitFor(() => expect(screen.getByText('네가 그걸 아니까.')).toHaveStyle({ fontSize: 20 }));
+    expect(longScrolls().slice(before)).toEqual([{ y: 0, animated: false }]);
+    await layoutNow({ y: 28, height: 28 });
+    expect(screen.getByTestId('reading-long-scroll').props.scrollEnabled).toBe(false);
+  });
+});
+
 describe('「내 대사 AI로」(SOMA-1249)', () => {
   test('대사 카드 안은 상자로 한 번 더 감싸지 않는다 — 간격(gap)·긴 대사 창(flex)·재는 칸 여백이 카드에 바로 걸린다', async () => {
     await startLongLine(true);
@@ -3196,7 +3343,7 @@ describe('「내 대사 AI로」(SOMA-1249)', () => {
     const card = screen.getByTestId('reading-line-card');
     // 카드를 바꿀 때의 깜빡임(opacity)도 카드 자신이 갖는다.
     expect(card).toHaveStyle({ height: 300, gap: 10, opacity: 1 });
-    for (const id of ['reading-card-head', 'reading-long-window', 'reading-line-measure']) {
+    for (const id of ['reading-card-head', 'reading-long-frame', 'reading-line-measure']) {
       expect(screen.getByTestId(id, { includeHiddenElements: true }).parent).toBe(card);
     }
   });
