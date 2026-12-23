@@ -59,7 +59,8 @@ VARIABLES
     userActive, \* users.status 가 active 인가
     row,        \* billing_subscriptions 의 이 사람 줄
     chk,        \* billing_checkouts.status, 창마다
-    pay,        \* billing_payments, 주문마다 [st, start, checks]
+    pay,        \* billing_payments, 주문마다 [st, eff, start, checks]. eff 는 effect 열: none(NULL) | pending(승인됐지만
+                \* 구독 기간이 되지 못해 환불 알림이 남음) | served | refund(알림이 나감)
     toss,       \* 토스 쪽 결제 결과, 주문(멱등 키)마다: none | charged | declined
     served,     \* (기록용) 구독 기간이 된 주문들
     alerted,    \* (기록용) 환불 알림(RefundNotifier)이 나간 주문들
@@ -76,7 +77,7 @@ Overlap(o1, o2) == pay[o1].start < End(o2) /\ pay[o2].start < End(o1)
 
 \* 메모리의 줄(snap)을 읽은 뒤 토스에 묻는 중이거나 막 물은 주문
 InFlight(o) == \E p \in Procs :
-    loc[p].order = o /\ pc[p] \in {"f_read", "f_send", "f_record", "r_existing", "r_send", "r_record",
+    loc[p].order = o /\ pc[p] \in {"f_read", "f_send", "f_record", "r_existing", "r_send", "r_recheck", "r_record",
                                    "u_claim", "u_find", "u_send", "u_record"}
 
 ----------------------------------------------------------------------------
@@ -93,8 +94,8 @@ InitRow ==
 InitPay ==
     [o \in Orders |->
         IF InitShape = "past_due" /\ o = <<"renewal", 0, 1>>
-        THEN [st |-> "failed", start |-> 0, checks |-> 0]
-        ELSE [st |-> "absent", start |-> IF IsFirst(o) THEN NoTime ELSE o[2], checks |-> 0]]
+        THEN [st |-> "failed", eff |-> "none", start |-> 0, checks |-> 0]
+        ELSE [st |-> "absent", eff |-> "none", start |-> IF IsFirst(o) THEN NoTime ELSE o[2], checks |-> 0]]
 
 Init ==
     /\ now = 0
@@ -140,8 +141,17 @@ MarkPastDueRow(snap, retry, next) ==
 \* BillingSubscriptionJpaRepository.dropUnpaidKey: status = expired and billing_key is not null
 DropUnpaidKeyRow == IF row.exists /\ row.status = "expired" THEN [row EXCEPT !.key = FALSE] ELSE row
 
-\* BillingPaymentJpaRepository.finish: status <> 'done'
+\* BillingPaymentJpaRepository.finish: status <> 'done'. 거절·결과 모름만 이 걸음으로 적는다(승인은 FinishPaid).
 Finish(o, st) == IF pay[o].st # "done" THEN [pay EXCEPT ![o].st = st] ELSE pay
+
+\* PostgresBillingRepository.finishPaid — 한 트랜잭션에서 done(effect pending)을 적고, 구독 기간이 됐으면(ok) effect 를 served 로 바꾼다.
+\* 이미 done 이면 0행이라 아무것도 하지 않는다(PaidEffect.ALREADY_DONE).
+FinishPaid(o, ok) ==
+    IF pay[o].st = "done" THEN pay
+    ELSE [pay EXCEPT ![o].st = "done", ![o].eff = IF ok THEN "served" ELSE "pending"]
+
+\* 다른 서버가 done 을 적은 뒤 환불 대상으로 알리는 중인 주문
+Settling(o) == \E p \in Procs : loc[p].order = o /\ pc[p] \in {"alerting", "marking"}
 
 \* BillingSubscriptionJpaRepository.claim: lease_until is null or lease_until < :now (점유가 비었거나 지났다)
 Claimable == row.exists /\ row.lease \in {"free", "stale"}
@@ -158,6 +168,14 @@ Approve(p, o, nextPc) ==
     \E delivered \in BOOLEAN :
         /\ toss' = [toss EXCEPT ![o] = outcome]
         /\ loc' = [loc EXCEPT ![p].resp = IF delivered THEN outcome ELSE "lost"]
+        /\ pc' = [pc EXCEPT ![p] = nextPc]
+
+(* 주문 ID 로 결제 조회(gateway.lookup, GET /v1/payments/orders/{orderId}). 승인하지 않아 토스의 결과를 바꾸지 않는다.
+   토스가 정한 결과(DONE·ABORTED)가 오거나 결과 모름이다(응답을 잃음·조회 실패·주문 없음 404).
+   토스가 아직 정하지 않은 주문은 늘 결과 모름이다. *)
+Lookup(p, o, nextPc) ==
+    \E delivered \in BOOLEAN :
+        /\ loc' = [loc EXCEPT ![p].resp = IF delivered /\ toss[o] # "none" THEN toss[o] ELSE "lost"]
         /\ pc' = [pc EXCEPT ![p] = nextPc]
 
 ----------------------------------------------------------------------------
@@ -280,7 +298,7 @@ FirstOpen(c) ==
        THEN /\ pc' = [pc EXCEPT ![c] = "finishing"]
             /\ loc' = [loc EXCEPT ![c].result = "unknown"]
             /\ UNCHANGED pay
-       ELSE /\ pay' = [pay EXCEPT ![o] = [st |-> "unknown", start |-> loc[c].t0, checks |-> 0]]
+       ELSE /\ pay' = [pay EXCEPT ![o] = [st |-> "unknown", eff |-> "none", start |-> loc[c].t0, checks |-> 0]]
             /\ pc' = [pc EXCEPT ![c] = "f_read"]
             /\ loc' = [loc EXCEPT ![c].order = o, ![c].start = loc[c].t0, ![c].end = loc[c].t0 + Period]
     /\ UNCHANGED <<now, userActive, row, chk, toss, served, alerted, crashes>>
@@ -292,7 +310,7 @@ FirstRead(c) ==
     /\ pc' = [pc EXCEPT ![c] = "f_send"]
     /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, alerted, crashes>>
 
-\* ask — 읽어 둔 줄에 빌링키가 없으면 토스에 묻지 않고 failed 로 적는다. 있으면 승인을 요청한다.
+\* ask — 읽어 둔 줄에 빌링키가 없으면 토스에 묻지 않고 failed 로 적는다(방금 넣은 주문이라 토스에 간 적이 없다). 있으면 승인을 요청한다.
 FirstSend(c) ==
     /\ pc[c] = "f_send"
     /\ LET o == loc[c].order IN
@@ -306,15 +324,17 @@ FirstSend(c) ==
     /\ UNCHANGED <<now, userActive, row, chk, served, alerted, crashes>>
 
 \* ask → recordDone: 승인이면 repository.finishFirstPayment — 한 트랜잭션에서 done 을 적고, 계정이 활성이고 구독이 expired 면
-\* active 로 연다(activate 는 provider = toss·status = expired 조건, 스토어 줄은 모델 밖). 이미 done 이었으면 아무것도 하지 않는다. 열지 못하면 REFUND(환불 알림으로).
-\* 거절·결과 모름이면 repository.finishPayment.
-FirstOpenedBy(c) ==
-    /\ pay' = Finish(loc[c].order, "done")
-    /\ IF pay[loc[c].order].st # "done" /\ userActive /\ row.status = "expired"
-       THEN /\ row' = [row EXCEPT !.status = "active", !.end = loc[c].end, !.retry = 0, !.next = NoTime]
-            /\ served' = served \cup {loc[c].order}
+\* active 로 열고 served 로 적는다(activate 는 provider = toss·status = expired 조건, 스토어 줄은 모델 밖). 이미 done 이었으면
+\* 아무것도 하지 않는다. 열지 못하면 REFUND(환불 알림으로). 거절·결과 모름이면 repository.finishPayment.
+FirstCanOpen == userActive /\ row.status = "expired"
+FirstOpenedBy(p) ==
+    LET o == loc[p].order IN
+    /\ pay' = FinishPaid(o, FirstCanOpen)
+    /\ IF pay[o].st # "done" /\ FirstCanOpen
+       THEN /\ row' = [row EXCEPT !.status = "active", !.end = loc[p].end, !.retry = 0, !.next = NoTime]
+            /\ served' = served \cup {o}
        ELSE UNCHANGED <<row, served>>
-FirstOpened(c) == pay[loc[c].order].st = "done" \/ (userActive /\ row.status = "expired")
+FirstOpened(p) == pay[loc[p].order].st = "done" \/ FirstCanOpen
 
 FirstRecord(c) ==
     /\ pc[c] = "f_record"
@@ -323,7 +343,7 @@ FirstRecord(c) ==
             /\ IF FirstOpened(c)
                THEN /\ loc' = [loc EXCEPT ![c].charge = "DONE"]
                     /\ pc' = [pc EXCEPT ![c] = "f_apply"]
-               ELSE /\ loc' = [loc EXCEPT ![c].charge = "REFUND", ![c].result = "failed"]
+               ELSE /\ loc' = [loc EXCEPT ![c].charge = "REFUND"]
                     /\ pc' = [pc EXCEPT ![c] = "alerting"]
        ELSE /\ pay' = Finish(loc[c].order, RespToSt(loc[c].resp))
             /\ loc' = [loc EXCEPT ![c].charge = RespToCharge(loc[c].resp)]
@@ -346,13 +366,6 @@ FirstApply(c) ==
     /\ pc' = [pc EXCEPT ![c] = "finishing"]
     /\ UNCHANGED <<now, userActive, chk, pay, toss, served, alerted, crashes>>
 
-\* recordDone → refunds.refundNeeded — 첫 결제를 열지 못했으면(탈퇴, 이미 구독 중) Slack 으로 환불 대상을 알린다
-FirstAlert(c) ==
-    /\ pc[c] = "alerting"
-    /\ alerted' = alerted \cup {loc[c].order}
-    /\ pc' = [pc EXCEPT ![c] = "finishing"]
-    /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, loc, crashes>>
-
 \* repository.finishCheckout
 CallbackFinish(c) ==
     /\ pc[c] = "finishing"
@@ -360,6 +373,30 @@ CallbackFinish(c) ==
     /\ pc' = [pc EXCEPT ![c] = "gone"]
     /\ loc' = [loc EXCEPT ![c] = Blank]
     /\ UNCHANGED <<now, userActive, row, pay, toss, served, alerted, crashes>>
+
+----------------------------------------------------------------------------
+(* 환불 알림: SubscriptionService.alertRefund. 구독 기간이 되지 못한 승인 결제를 적은 쪽(첫 결제 콜백, 자동결제, 카드 재시도, 재확인)과
+   스케줄러의 복구(claimUnsettledPayment)가 함께 쓴다. *)
+
+\* refunds.refundNeeded — Slack 으로 환불 대상을 알린다
+RefundAlert(p) ==
+    /\ pc[p] = "alerting"
+    /\ alerted' = alerted \cup {loc[p].order}
+    /\ pc' = [pc EXCEPT ![p] = "marking"]
+    /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, loc, crashes>>
+
+\* repository.markRefundAlerted(BillingPaymentJpaRepository.settle: status = done and effect = pending) → 부른 쪽으로 돌아간다.
+\* 구독을 점유한 스케줄러는 점유를 풀고, 복구하던 스케줄러는 쥔 것이 없어 바로 끝난다. 창은 REFUND 를 failed 로 닫는다.
+RefundMark(p) ==
+    /\ pc[p] = "marking"
+    /\ LET o == loc[p].order IN
+       pay' = IF pay[o].st = "done" /\ pay[o].eff = "pending" THEN [pay EXCEPT ![o].eff = "refund"] ELSE pay
+    /\ IF p \in Workers
+       THEN /\ pc' = [pc EXCEPT ![p] = IF row.lease = p THEN "w_release" ELSE "idle"]
+            /\ loc' = IF row.lease = p THEN loc ELSE [loc EXCEPT ![p] = Blank]
+       ELSE /\ pc' = [pc EXCEPT ![p] = IF IsFirst(loc[p].order) THEN "finishing" ELSE "k_release"]
+            /\ loc' = [loc EXCEPT ![p].result = "failed"]
+    /\ UNCHANGED <<now, userActive, row, chk, toss, served, alerted, crashes>>
 
 ----------------------------------------------------------------------------
 (* 다음 기간 결제: SubscriptionService.renew → charge → ask → applyRenewal.
@@ -385,7 +422,7 @@ RenewLast(p) ==
        IF start = NoTime
        THEN Return(p, "FAILED")
        ELSE IF seen = {}
-       THEN /\ pc' = [pc EXCEPT ![p] = "r_insert"]
+       THEN /\ pc' = [pc EXCEPT ![p] = "r_fresh"]
             /\ loc' = [loc EXCEPT ![p].order = <<"renewal", start, 1>>,
                                   ![p].start = start, ![p].end = start + Period]
        ELSE \E last \in top :
@@ -394,18 +431,33 @@ RenewLast(p) ==
                    /\ loc' = [loc EXCEPT ![p].order = last, ![p].start = start, ![p].end = start + Period]
               [] pay[last].st = "unknown" -> Return(p, "UNKNOWN")
               [] pay[last].st = "failed" ->
-                   /\ pc' = [pc EXCEPT ![p] = "r_insert"]
+                   /\ pc' = [pc EXCEPT ![p] = "r_fresh"]
                    /\ loc' = [loc EXCEPT ![p].order = <<"renewal", start, Attempt(last) + 1>>,
                                          ![p].start = start, ![p].end = start + Period]
     /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, alerted, crashes>>
 
-\* 이 기간의 앞선 시도가 이미 done — 결제 없이 repository.advance
+\* serveRecorded: 이 기간의 앞선 시도가 이미 done 인데 기간이 그대로다 — 결제 없이 repository.advance. 0행이고 이미 그 기간도 아니면 환불
+\* 알림으로. done 과 기간 넘기기를 따로 적던 옛 서버의 결제만 이 길로 온다(지금 코드끼리는 닿지 않는다). effect 는 바꾸지 않는다.
 RenewAdvancePaid(p) ==
     /\ pc[p] = "r_advance_paid"
     /\ row' = AdvanceRow(loc[p].start, loc[p].end)
     /\ served' = IF Advanced(loc[p].start) THEN served \cup {loc[p].order} ELSE served
-    /\ Return(p, "DONE")
+    /\ IF Advanced(loc[p].start) \/ row.end = loc[p].end
+       THEN Return(p, "DONE")
+       ELSE /\ pc' = [pc EXCEPT ![p] = "alerting"]
+            /\ loc' = [loc EXCEPT ![p].charge = "REFUND"]
     /\ UNCHANGED <<now, userActive, chk, pay, toss, alerted, crashes>>
+
+\* renew → repository.findById — 새로 결제하기 직전에 다시 읽는다. 해지·탈퇴·만료됐거나 기간·재시도 횟수가 바뀌었으면 승인을 요청하지
+\* 않고 기록도 구독도 바꾸지 않은 채 FAILED 로 돌아간다. 빌링키가 없는 것은 여기서 거르지 않는다(ask 가 failed 로 적는다).
+RenewFresh(p) ==
+    /\ pc[p] = "r_fresh"
+    /\ IF row.exists /\ row.status \in {"active", "past_due"}
+          /\ row.end = loc[p].snap.end /\ row.retry = loc[p].snap.retry
+       THEN /\ pc' = [pc EXCEPT ![p] = "r_insert"]
+            /\ loc' = [loc EXCEPT ![p].snap = row]
+       ELSE Return(p, "FAILED")
+    /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, alerted, crashes>>
 
 \* charge → repository.insertPayment(on conflict do nothing)
 RenewInsert(p) ==
@@ -418,18 +470,28 @@ RenewInsert(p) ==
             /\ UNCHANGED pay
     /\ UNCHANGED <<now, userActive, row, chk, toss, served, alerted, loc, crashes>>
 
-\* 이미 있는 주문이면 repository.findPayment — done·failed 는 그 결과, unknown 은 같은 키로 다시 묻는다
+\* 이미 있는 주문이면 repository.findPayment — done·failed 는 그 결과, unknown 은 recheck 로 다시 묻는다
 RenewExisting(p) ==
     /\ pc[p] = "r_existing"
     /\ LET st == pay[loc[p].order].st IN
        IF st = "unknown"
-       THEN /\ pc' = [pc EXCEPT ![p] = "r_send"]
+       THEN /\ pc' = [pc EXCEPT ![p] = "r_recheck"]
             /\ UNCHANGED loc
        ELSE /\ pc' = [pc EXCEPT ![p] = "r_apply"]
             /\ loc' = [loc EXCEPT ![p].charge = IF st = "done" THEN "DONE" ELSE "FAILED"]
     /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, alerted, crashes>>
 
-\* ask
+\* recheck — 읽어 둔 줄에 빌링키가 있으면 ask(같은 키로 승인을 다시 요청), 없으면 gateway.lookup(조회만, 승인하지 않는다)
+RenewRecheck(p) ==
+    /\ pc[p] = "r_recheck"
+    /\ LET o == loc[p].order IN
+       IF loc[p].snap.key
+       THEN Approve(p, o, "r_record")
+       ELSE /\ Lookup(p, o, "r_record")
+            /\ UNCHANGED toss
+    /\ UNCHANGED <<now, userActive, row, chk, pay, served, alerted, crashes>>
+
+\* ask — 방금 넣은 주문만 온다(빌링키가 없으면 토스에 간 적 없이 failed)
 RenewSend(p) ==
     /\ pc[p] = "r_send"
     /\ LET o == loc[p].order IN
@@ -442,32 +504,47 @@ RenewSend(p) ==
             /\ UNCHANGED pay
     /\ UNCHANGED <<now, userActive, row, chk, served, alerted, crashes>>
 
-\* ask → repository.finishPayment
+\* ask → recordDone: 승인이면 repository.finishRenewal — 한 트랜잭션에서 done 을 적고 advance 하고, 넘겼으면 served 로 적는다.
+\* 이미 done 이었으면 아무것도 하지 않는다. 넘기지 못하면 REFUND(환불 알림으로).
+RenewalServedBy(p) ==
+    LET o == loc[p].order
+        ok == Advanced(pay[o].start)
+    IN
+    /\ pay' = FinishPaid(o, ok)
+    /\ IF pay[o].st # "done" /\ ok
+       THEN /\ row' = AdvanceRow(pay[o].start, End(o))
+            /\ served' = served \cup {o}
+       ELSE UNCHANGED <<row, served>>
+RenewalServed(p) == pay[loc[p].order].st = "done" \/ Advanced(pay[loc[p].order].start)
+
+\* 거절·결과 모름이면 repository.finishPayment
 RenewRecord(p) ==
     /\ pc[p] = "r_record"
-    /\ pay' = Finish(loc[p].order, RespToSt(loc[p].resp))
-    /\ loc' = [loc EXCEPT ![p].charge = RespToCharge(loc[p].resp)]
-    /\ pc' = [pc EXCEPT ![p] = "r_apply"]
-    /\ UNCHANGED <<now, userActive, row, chk, toss, served, alerted, crashes>>
+    /\ IF loc[p].resp = "charged"
+       THEN /\ RenewalServedBy(p)
+            /\ IF RenewalServed(p)
+               THEN Return(p, "DONE")
+               ELSE /\ pc' = [pc EXCEPT ![p] = "alerting"]
+                    /\ loc' = [loc EXCEPT ![p].charge = "REFUND"]
+       ELSE /\ pay' = Finish(loc[p].order, RespToSt(loc[p].resp))
+            /\ loc' = [loc EXCEPT ![p].charge = RespToCharge(loc[p].resp)]
+            /\ pc' = [pc EXCEPT ![p] = "r_apply"]
+            /\ UNCHANGED <<row, served>>
+    /\ UNCHANGED <<now, userActive, chk, toss, alerted, crashes>>
 
-\* applyRenewal(읽어 둔 줄, charge): DONE → advance, FAILED → 재시도 횟수를 넘으면 expire 아니면 markPastDue.
-\* expire·markPastDue 는 읽어 둔 줄을 넘겨 그 줄이 그대로일 때만 쓴다.
-ApplyRenewal(p, charge) ==
+\* applyRenewal(결제 직전에 읽은 줄, charge): FAILED 만 반영한다 — 재시도 횟수를 넘으면 expire 아니면 markPastDue. 승인은 finishRenewal 이
+\* 이미 반영했다. expire·markPastDue 는 읽어 둔 줄을 넘겨 그 줄이 그대로일 때만 쓴다.
+ApplyRenewalRow(p, charge) ==
     LET snap == loc[p].snap IN
-    CASE charge = "DONE" ->
-           /\ row' = AdvanceRow(loc[p].start, loc[p].end)
-           /\ served' = IF Advanced(loc[p].start) THEN served \cup {loc[p].order} ELSE served
-      [] charge = "FAILED" ->
-           /\ row' = IF snap.retry + 1 > MaxRetries THEN ExpireIfSameRow(snap)
-                     ELSE MarkPastDueRow(snap, snap.retry + 1, loc[p].t0 + RetryDelay)
-           /\ UNCHANGED served
-      [] charge = "UNKNOWN" -> UNCHANGED <<row, served>>
+    IF charge # "FAILED" THEN row
+    ELSE IF snap.retry + 1 > MaxRetries THEN ExpireIfSameRow(snap)
+    ELSE MarkPastDueRow(snap, snap.retry + 1, loc[p].t0 + RetryDelay)
 
 RenewApply(p) ==
     /\ pc[p] = "r_apply"
-    /\ ApplyRenewal(p, loc[p].charge)
+    /\ row' = ApplyRenewalRow(p, loc[p].charge)
     /\ Return(p, loc[p].charge)
-    /\ UNCHANGED <<now, userActive, chk, pay, toss, alerted, crashes>>
+    /\ UNCHANGED <<now, userActive, chk, pay, toss, served, alerted, crashes>>
 
 ----------------------------------------------------------------------------
 (* 자동결제 스케줄러: RenewalWorker.runOnce *)
@@ -545,59 +622,56 @@ ReconcileFind(w) ==
     /\ pc' = [pc EXCEPT ![w] = "u_send"]
     /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, alerted, crashes>>
 
-\* reconcileClaimed → service.ask(읽어 둔 줄, 같은 주문 ID)
+\* reconcileClaimed → service.recheck(읽어 둔 줄, 그 결제) — 빌링키가 있으면 ask(같은 주문 ID 로 승인을 다시 요청),
+\* 없으면 gateway.lookup(주문 ID 로 조회만, 승인하지 않는다)
 ReconcileSend(w) ==
     /\ pc[w] = "u_send"
     /\ LET o == loc[w].order IN
-       IF ~loc[w].snap.key
-       THEN /\ pay' = Finish(o, "failed")
-            /\ loc' = [loc EXCEPT ![w].charge = "FAILED"]
-            /\ pc' = [pc EXCEPT ![w] = "u_apply"]
+       IF loc[w].snap.key
+       THEN Approve(w, o, "u_record")
+       ELSE /\ Lookup(w, o, "u_record")
             /\ UNCHANGED toss
-       ELSE /\ Approve(w, o, "u_record")
-            /\ UNCHANGED pay
-    /\ UNCHANGED <<now, userActive, row, chk, served, alerted, crashes>>
+    /\ UNCHANGED <<now, userActive, row, chk, pay, served, alerted, crashes>>
 
-\* ask → recordDone. 첫 결제의 승인이면 FirstRecord 와 같은 repository.finishFirstPayment(열지 못하면 환불 알림으로).
+\* ask·recheck → recordDone. 승인이면 첫 결제는 FirstRecord, 자동결제는 RenewRecord 와 같은 트랜잭션이다(반영하지 못하면 환불 알림으로).
 ReconcileRecord(w) ==
     /\ pc[w] = "u_record"
-    /\ IF IsFirst(loc[w].order) /\ loc[w].resp = "charged"
-       THEN /\ FirstOpenedBy(w)
-            /\ IF FirstOpened(w)
-               THEN /\ loc' = [loc EXCEPT ![w].charge = "DONE"]
-                    /\ pc' = [pc EXCEPT ![w] = "u_apply"]
-               ELSE /\ loc' = [loc EXCEPT ![w].charge = "REFUND"]
-                    /\ pc' = [pc EXCEPT ![w] = "u_alert"]
+    /\ IF loc[w].resp = "charged"
+       THEN LET first == IsFirst(loc[w].order)
+                ok == IF first THEN FirstOpened(w) ELSE RenewalServed(w)
+            IN
+            /\ IF first THEN FirstOpenedBy(w) ELSE RenewalServedBy(w)
+            /\ loc' = [loc EXCEPT ![w].charge = IF ok THEN "DONE" ELSE "REFUND"]
+            /\ pc' = [pc EXCEPT ![w] = IF ok THEN "w_release" ELSE "alerting"]
        ELSE /\ pay' = Finish(loc[w].order, RespToSt(loc[w].resp))
             /\ loc' = [loc EXCEPT ![w].charge = RespToCharge(loc[w].resp)]
             /\ pc' = [pc EXCEPT ![w] = "u_apply"]
             /\ UNCHANGED <<row, served>>
     /\ UNCHANGED <<now, userActive, chk, toss, alerted, crashes>>
 
-\* recordDone → refunds.refundNeeded
-ReconcileAlert(w) ==
-    /\ pc[w] = "u_alert"
-    /\ alerted' = alerted \cup {loc[w].order}
-    /\ pc' = [pc EXCEPT ![w] = "u_apply"]
-    /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, loc, crashes>>
-
-\* reconcileClaimed 의 효과: 첫 결제면 (FAILED 이고 읽어 둔 줄이 expired) dropUnpaidKey — 승인은 ReconcileRecord 가 이미 열었다.
-\* 자동결제면 그 결제가 지금 기간의 다음 기간 것일 때만 applyRenewal.
-\* 끝나면 reconcile 의 finally → repository.release.
+\* reconcileClaimed 의 거절 반영: 첫 결제면 (읽어 둔 줄이 expired 일 때) dropUnpaidKey, 자동결제면 그 결제가 지금 기간의 다음 기간 것일
+\* 때만 applyRenewal. 승인은 ReconcileRecord 가 이미 반영했다. 끝나면 reconcile 의 finally → repository.release.
 ReconcileApply(w) ==
     /\ pc[w] = "u_apply"
     /\ LET o == loc[w].order
            snap == loc[w].snap
            charge == loc[w].charge
        IN
-       IF IsFirst(o)
-       THEN /\ row' = IF charge = "FAILED" /\ snap.status = "expired" THEN DropUnpaidKeyRow ELSE row
-            /\ UNCHANGED served
-       ELSE IF pay[o].start = snap.end
-            THEN ApplyRenewal(w, charge)
-            ELSE UNCHANGED <<row, served>>
+       row' = IF IsFirst(o)
+              THEN IF charge = "FAILED" /\ snap.status = "expired" THEN DropUnpaidKeyRow ELSE row
+              ELSE IF pay[o].start = snap.end THEN ApplyRenewalRow(w, charge) ELSE row
     /\ pc' = [pc EXCEPT ![w] = "w_release"]
-    /\ UNCHANGED <<now, userActive, chk, pay, toss, alerted, loc, crashes>>
+    /\ UNCHANGED <<now, userActive, chk, pay, toss, served, alerted, loc, crashes>>
+
+\* repository.claimUnsettledPayment — 10분 넘게 조용한 done·pending 결제 하나. 구독은 점유하지 않고 alertRefund 로 간다.
+\* 가정: 살아 있는 서버는 done 을 적은 뒤 10분 안에 알림을 끝낸다. 그래서 다른 프로세스가 알리는 중인 주문은 집지 않는다.
+WorkerClaimUnsettled(w) ==
+    /\ pc[w] = "idle"
+    /\ \E o \in Orders :
+        /\ pay[o].st = "done" /\ pay[o].eff = "pending" /\ ~Settling(o)
+        /\ pc' = [pc EXCEPT ![w] = "alerting"]
+        /\ loc' = [loc EXCEPT ![w].order = o]
+    /\ UNCHANGED <<now, userActive, row, chk, pay, toss, served, alerted, crashes>>
 
 ----------------------------------------------------------------------------
 (* 해지: SubscriptionService.cancel — find 로 읽고, 읽은 상태에 따라 쓴다. 쓰기가 0행이면 다시 읽어 지금 상태대로 한다. *)
@@ -675,14 +749,15 @@ Next ==
         \/ CallbackClaim(c) \/ CallbackIssue(c) \/ CallbackSaveCard(c) \/ CallbackRead(c)
         \/ CardClaim(c) \/ CardRead(c) \/ CardRelease(c)
         \/ FirstOpen(c) \/ FirstRead(c) \/ FirstSend(c) \/ FirstRecord(c)
-        \/ FirstApply(c) \/ FirstAlert(c) \/ CallbackFinish(c)
+        \/ FirstApply(c) \/ CallbackFinish(c)
     \/ \E w \in Workers :
         \/ WorkerClaimDue(w) \/ WorkerFind(w) \/ WorkerExpireCanceled(w) \/ WorkerRelease(w)
         \/ WorkerClaimUnknown(w) \/ ReconcileClaim(w) \/ ReconcileFind(w) \/ ReconcileSend(w)
-        \/ ReconcileRecord(w) \/ ReconcileAlert(w) \/ ReconcileApply(w)
+        \/ ReconcileRecord(w) \/ ReconcileApply(w) \/ WorkerClaimUnsettled(w)
     \/ \E p \in Procs :
-        \/ RenewLast(p) \/ RenewAdvancePaid(p) \/ RenewInsert(p) \/ RenewExisting(p)
-        \/ RenewSend(p) \/ RenewRecord(p) \/ RenewApply(p)
+        \/ RenewLast(p) \/ RenewAdvancePaid(p) \/ RenewFresh(p) \/ RenewInsert(p) \/ RenewExisting(p)
+        \/ RenewRecheck(p) \/ RenewSend(p) \/ RenewRecord(p) \/ RenewApply(p)
+        \/ RefundAlert(p) \/ RefundMark(p)
         \/ Crash(p)
 
 Spec == Init /\ [][Next]_vars
@@ -696,6 +771,7 @@ TypeOK ==
     /\ row.end \in Times /\ row.next \in Times
     /\ row.lease \in Workers \cup CardCheckouts \cup {"free", "stale"}
     /\ \A o \in Orders : pay[o].st \in {"absent", "unknown", "done", "failed"}
+    /\ \A o \in Orders : pay[o].eff \in {"none", "pending", "served", "refund"}
     /\ \A o \in Orders : toss[o] \in {"none", "charged", "declined"}
     /\ served \subseteq Orders /\ alerted \subseteq Orders
 
@@ -711,24 +787,22 @@ LedgerMatchesToss ==
         /\ pay[o].st = "done" => toss[o] = "charged"
         /\ pay[o].st = "failed" => toss[o] # "charged"
 
-\* 스케줄러가 지금 스스로 할 일(기간이 끝난 구독 집기, 결과 모르는 결제 다시 묻기)
+\* 스케줄러가 지금 스스로 할 일(기간이 끝난 구독 집기, 결과 모르는 결제 다시 묻기, 남은 환불 알림)
 WorkToDo ==
     \/ row.exists /\ row.lease \in {"free", "stale"} /\ Due(now) /\ ~\E o \in Orders : pay[o].st = "unknown"
     \/ \E o \in Orders : pay[o].st = "unknown" /\ pay[o].checks < MaxChecks
+    \/ \E o \in Orders : pay[o].st = "done" /\ pay[o].eff = "pending"
 Settled == Quiescent /\ ~WorkToDo
 
 \* 3. 하던 요청이 모두 끝나고 스케줄러도 할 일이 없을 때, 돈이 나간 결제는 구독 기간이 됐거나 환불 알림이 나갔다.
 \*    장부가 아직 unknown 인 결제는 운영자 몫이라(스펙 「두 번 결제하지 않는다」, 20번 물어도 모르면 멈춘다) 뺀다.
-\*    (해: 돈만 나가고 Pro 가 열리지 않으며 아무도 환불하지 않는다.)
-\*    자동결제가 done 으로 적혔는데 기간을 못 넘긴 채 서버가 멈췄으면, 다음 renew 가 lastPayment 의 done 을 보고 advance 한다.
-\*    구독이 active·past_due 이고 그 결제가 지금 기간의 다음 기간 것이면 이 길이 남아 있으므로 위반으로 보지 않는다.
-Recoverable(o) ==
-    ~IsFirst(o) /\ pay[o].st = "done" /\ pay[o].start = row.end /\ row.status \in {"active", "past_due"}
+\*    구독 기간이 된 결제에는 환불 알림이 나가지 않는다.
+\*    (해: 돈만 나가고 Pro 가 열리지 않으며 아무도 환불하지 않는다. 또는 이용 중인 결제를 환불한다.)
 PaidIsServedOrRefunded ==
-    Settled =>
+    /\ served \cap alerted = {}
+    /\ Settled =>
         \A o \in Orders :
-            toss[o] = "charged" =>
-                (o \in served \/ o \in alerted \/ pay[o].st = "unknown" \/ Recoverable(o))
+            toss[o] = "charged" => (o \in served \/ o \in alerted \/ pay[o].st = "unknown")
 
 \* 4. 돈을 내고 받은 Pro 기간은, 탈퇴하지 않는 한 기간이 끝나기 전에 사라지지 않는다.
 \*    (해: 결제한 달에 Pro 가 끊기고 다음 달 요금을 미리 걷는다.)

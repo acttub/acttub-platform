@@ -139,7 +139,36 @@ public class TossBillingGateway implements PgReviewGateway {
         if (reply.status() / 100 != 2) {
             throw rejected(reply, "approval_failed");
         }
-        JsonNode json = reply.json();
+        return payment(reply.json());
+    }
+
+    /**
+     * 주문 ID 로 결제를 조회한다({@code GET /v1/payments/orders/{orderId}}). 승인하지 않는다. 2xx 면 토스의 결제 상태·주문 ID·
+     * 금액·승인 시각을 돌려준다. 그 밖의 응답(주문 없음 404 포함)과 연결 실패는 모두 결과 모름 예외다. 조회의 실패는 결제의 실패가
+     * 아니기 때문이다. 조회는 짧은 호출이라 발급과 같은 15초 클라이언트를 쓴다.
+     */
+    public Approval lookup(String orderId) {
+        String authorization = authorization();
+        Reply reply;
+        try {
+            reply = issueHttp.get()
+                    .uri("/v1/payments/orders/{orderId}", orderId)
+                    .header("Authorization", authorization)
+                    .exchange((sent, response) -> new Reply(
+                            response.getStatusCode().value(),
+                            new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+        } catch (RestClientException failure) {
+            throw new GatewayException(GatewayException.Outcome.UNKNOWN, "gateway_unreachable");
+        }
+        if (reply.status() / 100 != 2) {
+            String code = LenientJson.asText(reply.json().path("code"), "");
+            throw new GatewayException(GatewayException.Outcome.UNKNOWN, CODE.matcher(code).matches() ? code : "lookup_failed");
+        }
+        return payment(reply.json());
+    }
+
+    /** 승인·조회 응답의 결제 객체에서 상태·주문 ID·금액·승인 시각을 읽는다. */
+    private static Approval payment(JsonNode json) {
         JsonNode total = json.has("totalAmount") ? json.get("totalAmount") : json.path("amount");
         return new Approval(
                 LenientJson.asText(json.path("status"), ""),

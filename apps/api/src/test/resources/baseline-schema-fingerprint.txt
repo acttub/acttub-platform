@@ -165,6 +165,7 @@ COLUMN billing_payments.approved_at ord=11 type=text len=- null=YES default=-
 COLUMN billing_payments.attempt ord=10 type=int4 len=- null=NO default=1
 COLUMN billing_payments.check_count ord=13 type=int4 len=- null=NO default=0
 COLUMN billing_payments.created_at ord=14 type=timestamptz len=- null=NO default=now()
+COLUMN billing_payments.effect ord=16 type=text len=- null=YES default=-
 COLUMN billing_payments.failure_code ord=12 type=text len=- null=YES default=-
 COLUMN billing_payments.id ord=1 type=uuid len=- null=NO default=-
 COLUMN billing_payments.kind ord=5 type=text len=- null=NO default=-
@@ -2127,6 +2128,7 @@ INDEX CREATE INDEX ix_ads_kind_status ON public.ads USING btree (kind, status)
 INDEX CREATE INDEX ix_billing_checkouts_user ON public.billing_checkouts USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX ix_billing_payments_subscription ON public.billing_payments USING btree (subscription_id, period_start, attempt)
 INDEX CREATE INDEX ix_billing_payments_unknown ON public.billing_payments USING btree (status, updated_at) WHERE (status = 'unknown'::text)
+INDEX CREATE INDEX ix_billing_payments_unsettled ON public.billing_payments USING btree (updated_at) WHERE ((status = 'done'::text) AND (effect = 'pending'::text))
 INDEX CREATE INDEX ix_billing_pro_grants_user ON public.billing_pro_grants USING btree (user_id, ends_at DESC)
 INDEX CREATE INDEX ix_billing_subscriptions_due ON public.billing_subscriptions USING btree (status, current_period_end)
 INDEX CREATE INDEX ix_challenge_entries_moderation_pending ON public.challenge_entries USING btree (created_at, id) WHERE (moderation_status = 'pending'::text)

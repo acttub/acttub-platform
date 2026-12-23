@@ -23,14 +23,20 @@ import org.slf4j.LoggerFactory;
  *   <li>active·기간 끝남 → 다음 기간 결제. 성공하면 기간을 넘기고, 거절되면 past_due(재시도 1회째)다.</li>
  *   <li>past_due·재시도 시각 → 다시 결제. {@link BillingRules#MAX_RETRIES} 번 더 실패하면 expired.</li>
  *   <li>canceled·기간 끝남 → expired(빌링키 삭제). 결제하지 않는다.</li>
- *   <li>결과를 모르는 결제 → 그 구독을 같은 점유로 집고 같은 주문 ID 로 다시 묻는다. 성공이면 그 결제의 효과(첫 결제면 active,
- *   자동결제면 다음 기간)를 낸다.</li>
+ *   <li>결과를 모르는 결제 → 그 구독을 같은 점유로 집고 같은 주문 ID 로 다시 묻는다(빌링키가 지워졌으면 승인하지 않고 주문 ID 로
+ *   조회만 한다). 성공이면 그 결제의 효과(첫 결제면 active, 자동결제면 다음 기간)를 낸다.</li>
+ *   <li>승인됐지만 구독 기간이 되지 못했는데 환불 알림을 적지 않은 결제(알리기 전에 서버가 멈춤) → 환불 대상으로 알린다(SOMA-1284).</li>
  * </ul>
  */
 public class RenewalWorker {
     private static final Logger LOG = LoggerFactory.getLogger(RenewalWorker.class);
     /** 결과를 모르는 결제는 마지막으로 물은 뒤 이만큼 지나서 다시 묻는다. */
     static final Duration UNKNOWN_QUIET = Duration.ofMinutes(10);
+    /**
+     * 구독 기간이 되지 못한 승인 결제는 마지막으로 고친 뒤 이만큼 지나서 집는다(SOMA-1284). 살아 있는 서버는 done 을 적은 바로 뒤에
+     * 환불 대상으로 알리므로 그때까지 남은 결제는 알리기 전에 멈춘 서버의 것이다.
+     */
+    static final Duration UNSETTLED_QUIET = Duration.ofMinutes(10);
 
     private final SubscriptionService service;
     private final BillingRepository repository;
@@ -61,6 +67,11 @@ public class RenewalWorker {
         Optional<Payment> unknown = repository.claimUnknownPayment(now, UNKNOWN_QUIET, BillingRules.MAX_UNKNOWN_CHECKS);
         if (unknown.isPresent()) {
             reconcile(unknown.get(), now);
+            return true;
+        }
+        Optional<Payment> unsettled = repository.claimUnsettledPayment(now, UNSETTLED_QUIET);
+        if (unsettled.isPresent()) {
+            service.alertRefund(unsettled.get());
             return true;
         }
         return false;
@@ -120,7 +131,7 @@ public class RenewalWorker {
             return;
         }
         Subscription sub = found.get();
-        Charge charge = service.ask(sub, payment, now);
+        Charge charge = service.recheck(sub, payment, now);
         LOG.info("billing unknown payment rechecked order={} result={}", payment.orderId(), charge);
         if ("first".equals(payment.kind())) {
             // 승인이면 ask 가 done 을 적으며 구독을 열었다(열 수 없으면 환불 알림).
@@ -129,9 +140,9 @@ public class RenewalWorker {
             }
             return;
         }
-        // 자동결제: 이 결제가 지금 기간의 다음 기간 것일 때만 효과를 낸다.
+        // 자동결제의 실패는 이 결제가 지금 기간의 다음 기간 것일 때만 반영한다. 승인은 ask 가 done 을 적으며 이미 반영했다.
         if (payment.periodStart().equals(sub.periodEnd())) {
-            service.applyRenewal(sub, charge, payment.periodStart(), payment.periodEnd(), now);
+            service.applyRenewal(sub, charge, now);
         }
     }
 }
