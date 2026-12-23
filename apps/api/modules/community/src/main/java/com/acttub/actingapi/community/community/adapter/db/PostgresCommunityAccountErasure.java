@@ -1,6 +1,5 @@
 package com.acttub.actingapi.community.community.adapter.db;
 
-import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -50,6 +49,7 @@ class PostgresCommunityAccountErasure implements AccountErasure {
         return eraseImages(account);
     }
 
+    /** 시각은 계정을 닫은 시각({@code users.deactivated_at})과 같아야 해 자르지 않고 같은 값을 그대로 넣는다. */
     private void closeRecruitments(ClosingAccount account) {
         entityManager.createQuery("""
                         update PartnerRecruitmentEntity r
@@ -59,7 +59,7 @@ class PostgresCommunityAccountErasure implements AccountErasure {
                         """)
                 .setParameter("closed", PartnerRecruitment.CLOSED)
                 .setParameter("open", PartnerRecruitment.OPEN)
-                .setParameter("now", account.now().truncatedTo(ChronoUnit.MICROS))
+                .setParameter("now", account.now())
                 .setParameter("userId", account.userId())
                 .executeUpdate();
     }

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
+import com.acttub.actingapi.account.auth.app.AccountErasureSequence;
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.community.community.app.PartnerRecruitmentService;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -48,6 +50,7 @@ class PartnerRecruitmentIT {
     @Autowired JwtService jwt;
     @Autowired PartnerRecruitmentService recruitments;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired AccountErasureSequence erasure;
 
     UUID writer;
     UUID reader;
@@ -175,6 +178,18 @@ class PartnerRecruitmentIT {
         json(delete("/v2/me"), writer, null, 200);
         assertThat(closedAt(open)).as("다시 탈퇴해도 처음 닫은 시각이다").isEqualTo(closedByWithdrawal);
         assertThat(closedAt(closedBefore)).isEqualTo(closedByWriter);
+    }
+
+    /** 서버(리눅스) 시계는 나노초까지 있다. 마감과 계정 닫기가 끝자리를 다르게 맞추면 두 시각이 1마이크로초 어긋난다. */
+    @Test
+    void withdrawalClosesRecruitmentsAtExactlyTheAccountsClosingTime() throws Exception {
+        String open = recruit(writer, "탈퇴로 닫힐 글").path("id").stringValue(null);
+        Instant now = Instant.parse("2026-12-23T13:30:34.517262900Z");
+
+        Instant closed = new TransactionTemplate(transactions)
+                .execute(status -> erasure.close(writer, now, LocalDate.of(2026, 12, 23)).deactivatedAt());
+
+        assertThat(Instant.parse(closedAt(open))).isEqualTo(closed);
     }
 
     /** 게이트는 요청 머리에서 막으므로, 게이트를 지난 뒤에 탈퇴가 끝난 경우는 서비스를 바로 불러 재현한다. */
