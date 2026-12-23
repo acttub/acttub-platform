@@ -210,6 +210,19 @@ test('「대본 같이 만들기」는 화면을 넘기지 않고 아래에 예�
   expect(screen.getByText('대본 파일 첨부')).toBeOnTheScreen();
 });
 
+test('연습 탭 「대사 익히기」에서 대본 없이 오면 예시 대본 고르기를 펼친 채 열고, 올리기 탭도 그대로 고를 수 있다(SOMA-1269)', async () => {
+  mockParams = { start: 'sample' };
+  await render(<ReadingNew />);
+
+  expect(screen.queryByText('대본 파일 첨부')).not.toBeOnTheScreen();
+  expect(await screen.findByRole('radio', { name: '옥상, 밤' })).toBeOnTheScreen();
+  expect(screen.getByText('이 대본으로 하기')).toBeOnTheScreen();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByRole('tab', { name: /파일 업로드/ }));
+  expect(screen.getByText('대본 파일 첨부')).toBeOnTheScreen();
+});
+
 test('튜토리얼 예시로 들어오면 예시 대본을 채운 채 연다', async () => {
   mockParams = { sample: '1' };
   await render(<ReadingNew />);
