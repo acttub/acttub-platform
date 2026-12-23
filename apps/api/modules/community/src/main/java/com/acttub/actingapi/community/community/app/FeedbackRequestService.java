@@ -5,13 +5,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AccountFacts;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.springframework.stereotype.Service;
 
 /**
  * 연습 영상 피드백 요청의 규칙(community.feedback, SOMA-1307). 요청 글은 분류 「질문」의 평범한 글이고, 영상은 복사하지 않고
- * 내 보관함 영상을 가리킨다. <b>재생할 때마다</b> 글을 볼 수 있는지(가려짐·차단)와 철회·원본 삭제·파기 여부를 다시 확인하고
+ * 내 보관함 영상을 가리킨다. <b>재생할 때마다</b> 글을 볼 수 있는지(가려짐·차단)와 철회, 글쓴이의 탈퇴, 원본 삭제·파기 여부를 다시 확인하고
  * 짧은 서명 주소를 새로 내준다 — 주소를 글에 저장하지 않으므로 철회·삭제 뒤에는 기존 글과 링크에서도 볼 수 없다.
  * 대본·AI 코칭 대화·다른 연습 기록은 이 글에 닿는 길이 없다(연결은 영상 id 하나뿐이다).
  */
@@ -30,11 +31,14 @@ public class FeedbackRequestService {
     private final CommunityService community;
     private final FeedbackRequests requests;
     private final FeedbackVideos videos;
+    private final AccountFacts accounts;
 
-    public FeedbackRequestService(CommunityService community, FeedbackRequests requests, FeedbackVideos videos) {
+    public FeedbackRequestService(
+            CommunityService community, FeedbackRequests requests, FeedbackVideos videos, AccountFacts accounts) {
         this.community = community;
         this.requests = requests;
         this.videos = videos;
+        this.accounts = accounts;
     }
 
     /**
@@ -55,20 +59,22 @@ public class FeedbackRequestService {
     }
 
     /**
-     * 요청 글의 영상을 재생할 수 있는지 확인하고 짧은 서명 주소를 새로 낸다.
+     * 요청 글의 영상을 재생할 수 있는지 확인하고 짧은 서명 주소를 새로 낸다. 「영상·녹음 보관·활용」에 동의한 회원의 영상은 연습을
+     * 지우면 보관 계정으로 옮겨지고 탈퇴하면 그 회원 이름으로 남는다. 둘 다 파일이 있어도 다른 회원에게는 내주지 않는다.
      *
      * @throws ApiException 404 post_not_found(글이 없거나 보이지 않거나 피드백 요청이 아님)
      */
     public Playback playback(UUID postId, UUID viewerId) {
-        community.visiblePost(postId, viewerId);
+        CommunityPost post = community.visiblePost(postId, viewerId);
         FeedbackRequests.Link link = requests.find(postId)
                 .orElseThrow(() -> new ApiException(404, "post_not_found"));
         if (link.withdrawn()) {
             return Playback.of("withdrawn");
         }
-        Optional<FeedbackVideos.Playable> playable =
-                link.videoId() == null ? Optional.empty() : videos.playable(link.videoId());
-        return playable
+        if (link.videoId() == null || !accounts.active(post.authorId())) {
+            return Playback.of("unavailable");
+        }
+        return videos.playable(post.authorId(), link.videoId())
                 .map(p -> new Playback("available", p.url(), p.expiresAt(), link.durationMs()))
                 .orElseGet(() -> Playback.of("unavailable"));
     }

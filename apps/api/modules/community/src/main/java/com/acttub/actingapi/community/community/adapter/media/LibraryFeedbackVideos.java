@@ -23,8 +23,8 @@ class LibraryFeedbackVideos implements FeedbackVideos {
     }
 
     @Override
-    public Optional<Playable> playable(UUID videoId) {
-        VideoView video = videos.playbackForViewer(videoId);
+    public Optional<Playable> playable(UUID ownerId, UUID videoId) {
+        VideoView video = videos.playbackForViewer(ownerId, videoId);
         return video == null ? Optional.empty() : Optional.of(new Playable(video.playbackUrl(), video.playbackExpiresAt()));
     }
 }

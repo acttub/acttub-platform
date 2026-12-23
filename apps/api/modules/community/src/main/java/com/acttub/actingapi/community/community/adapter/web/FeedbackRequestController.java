@@ -7,7 +7,9 @@ import java.util.UUID;
 
 import com.acttub.actingapi.community.community.app.FeedbackRequestService;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import com.acttub.actingapi.platform.web.PythonText;
 import io.swagger.v3.oas.annotations.Operation;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping(value = "/v2/community", produces = MediaType.APPLICATION_JSON_VALUE)
+@Access(AccessLevel.PROTECTED)
 class FeedbackRequestController {
     private final FeedbackRequestService feedback;
     private final AccessGate auth;

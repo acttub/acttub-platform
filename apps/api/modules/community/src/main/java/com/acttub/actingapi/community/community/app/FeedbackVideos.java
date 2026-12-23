@@ -14,8 +14,8 @@ public interface FeedbackVideos {
      */
     int requireShareable(UUID userId, UUID videoId);
 
-    /** 짧은 재생 주소. 영상 행이 없거나 파일이 파기됐거나 스토리지가 없으면 비어 있다. */
-    Optional<Playable> playable(UUID videoId);
+    /** 짧은 재생 주소. 영상이 없거나 이제 {@code ownerId} 의 것이 아니거나 파일이 파기됐거나 스토리지가 없으면 비어 있다. */
+    Optional<Playable> playable(UUID ownerId, UUID videoId);
 
     record Playable(String url, Instant expiresAt) {
     }

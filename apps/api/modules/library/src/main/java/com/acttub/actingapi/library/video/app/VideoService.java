@@ -196,11 +196,12 @@ public class VideoService {
     }
 
     /**
-     * 요청 글을 볼 수 있는 사람에게 줄 짧은 재생 주소(10분). 영상 행이 없거나 파일이 파기됐거나 스토리지가 없으면 {@code null}.
+     * 요청 글을 볼 수 있는 사람에게 줄 짧은 재생 주소(10분). 영상이 없거나 {@code ownerId} 의 것이 아니거나 파일이 파기됐거나
+     * 스토리지가 없으면 {@code null}. 보관에 동의한 회원이 지운 연습의 영상은 행이 남고 주인만 보관 계정으로 바뀌므로 주인을 꼭 본다.
      * 볼 권한은 부르는 쪽이 글 단위로 이미 확인했다. 주소를 저장하지 않으므로 파기·삭제 뒤에는 새 주소가 나가지 않는다.
      */
-    public VideoView playbackForViewer(UUID videoId) {
-        VideoView video = videos.findAny(videoId);
+    public VideoView playbackForViewer(UUID ownerId, UUID videoId) {
+        VideoView video = videos.find(ownerId, videoId);
         if (video == null || video.purgedAt() != null) {
             return null;
         }

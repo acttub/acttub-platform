@@ -13,6 +13,8 @@ import com.acttub.actingapi.library.video.app.VideoStorage;
 import com.acttub.actingapi.support.AccountFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** 연습 영상 피드백 요청(community.feedback, SOMA-1307): 올리기·재생·철회·원본 삭제·가림·차단 뒤 접근 범위. */
+/** 연습 영상 피드백 요청(community.feedback, SOMA-1307): 올리기·재생·철회·원본 삭제·연습 삭제·탈퇴·가림·차단 뒤 접근 범위. */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
 @AutoConfigureMockMvc
 @Import(FeedbackRequestIT.Storage.class)
@@ -161,6 +163,60 @@ class FeedbackRequestIT {
         send(post("/v2/community/blocks").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"user_id\":\"" + author + "\"}"), viewer, 204);
         send(get("/v2/community/posts/{id}/feedback-video", postId), viewer, 404);
+    }
+
+    @ParameterizedTest(name = "보관·활용 동의 {0}")
+    @ValueSource(booleans = {true, false})
+    void deletingThePracticeStopsOthersFromPlayingItEvenWhenTheFileIsKept(boolean retained) throws Exception {
+        UUID video = video(author, false);
+        practice(author, video);
+        retention(author, retained);
+        UUID postId = request(author, video, "질문", 201);
+        assertPlayback(postId, "available");
+
+        send(delete("/v2/practices/{id}/group", video), author, 204);
+
+        assertPlayback(postId, "unavailable");
+        assertThat(keptFiles(video)).isEqualTo(retained ? 1 : 0);
+    }
+
+    @ParameterizedTest(name = "보관·활용 동의 {0}")
+    @ValueSource(booleans = {true, false})
+    void withdrawingTheAccountStopsOthersFromPlayingItEvenWhenTheFileIsKept(boolean retained) throws Exception {
+        UUID video = video(author, false);
+        retention(author, retained);
+        UUID postId = request(author, video, "질문", 201);
+        assertPlayback(postId, "available");
+
+        send(delete("/v2/me"), author, 200);
+
+        assertPlayback(postId, "unavailable");
+        assertThat(keptFiles(video)).isEqualTo(retained ? 1 : 0);
+    }
+
+    private void assertPlayback(UUID postId, String status) throws Exception {
+        JsonNode playback = send(get("/v2/community/posts/{id}/feedback-video", postId), viewer, 200);
+        assertThat(playback.path("status").asString()).isEqualTo(status);
+        assertThat(playback.path("playback_url").isNull()).isEqualTo(!"available".equals(status));
+    }
+
+    /** 파일이 남아 있는 영상 행의 수. 보관에 동의했으면 지운 뒤에도 남는다. */
+    private int keptFiles(UUID video) {
+        return jdbc.queryForObject("SELECT count(*) FROM videos WHERE id=? AND purged_at IS NULL", Integer.class, video);
+    }
+
+    private void practice(UUID owner, UUID video) {
+        jdbc.update("""
+                INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,experience_version,blockage_kind,sub_branch,created_at,updated_at)
+                VALUES (?,?,?,?,1,'conversing','legacy','표현','감정',now(),now())
+                """, video, owner, video, video);
+    }
+
+    private void retention(UUID user, boolean granted) {
+        assertThat(jdbc.update("""
+                INSERT INTO user_consents(id,user_id,document_id,action,occurred_at)
+                SELECT ?,?,id,?,now()+interval '1 second' FROM consent_documents WHERE type='retention' ORDER BY published_at DESC,id DESC LIMIT 1
+                """, UUID.randomUUID(), user, granted ? "granted" : "declined")).isEqualTo(1);
     }
 
     private UUID request(UUID user, UUID video, String question, int expected) throws Exception {

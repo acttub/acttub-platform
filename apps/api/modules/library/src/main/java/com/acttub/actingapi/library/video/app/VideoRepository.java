@@ -121,9 +121,6 @@ public interface VideoRepository {
     /** 영상 하나. 없거나 남의 것이면 {@code null}. */
     VideoView find(UUID userId, UUID videoId);
 
-    /** 주인과 상관없이 영상 하나(요청 글의 재생용, SOMA-1307). 없으면 {@code null}. 부르는 쪽이 볼 권한을 이미 확인했다. */
-    VideoView findAny(UUID videoId);
-
     /** 즐겨찾기를 바꾸고 바뀐 뒤를 돌려준다. 없거나 남의 것이면 {@code null}. */
     VideoView setFavorite(UUID userId, UUID videoId, boolean favorite, Instant now);
 

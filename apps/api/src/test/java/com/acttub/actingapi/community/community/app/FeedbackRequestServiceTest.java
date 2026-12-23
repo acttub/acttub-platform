@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import com.acttub.actingapi.account.auth.app.AccountFacts;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,10 +34,12 @@ class FeedbackRequestServiceTest {
     CommunityService community = mock(CommunityService.class);
     FeedbackRequests requests = mock(FeedbackRequests.class);
     FeedbackVideos videos = mock(FeedbackVideos.class);
-    FeedbackRequestService service = new FeedbackRequestService(community, requests, videos);
+    AccountFacts accounts = mock(AccountFacts.class);
+    FeedbackRequestService service = new FeedbackRequestService(community, requests, videos, accounts);
 
     @BeforeEach
     void wire() {
+        when(accounts.active(AUTHOR)).thenReturn(true);
         when(requests.createWithVideo(any(), anyInt(), any())).thenAnswer(call -> {
             Supplier<CommunityPost> create = call.getArgument(2);
             return create.get();
@@ -82,7 +85,7 @@ class FeedbackRequestServiceTest {
         Instant expires = Instant.parse("2026-12-22T00:10:00Z");
         when(community.visiblePost(POST, VIEWER)).thenReturn(post(false));
         when(requests.find(POST)).thenReturn(Optional.of(new FeedbackRequests.Link(POST, VIDEO, 42_000, false)));
-        when(videos.playable(VIDEO)).thenReturn(Optional.of(new FeedbackVideos.Playable("https://play/x", expires)));
+        when(videos.playable(AUTHOR, VIDEO)).thenReturn(Optional.of(new FeedbackVideos.Playable("https://play/x", expires)));
 
         var playback = service.playback(POST, VIEWER);
 
@@ -100,7 +103,7 @@ class FeedbackRequestServiceTest {
 
         assertThat(playback.status()).isEqualTo("withdrawn");
         assertThat(playback.playbackUrl()).isNull();
-        verify(videos, never()).playable(any());
+        verify(videos, never()).playable(any(), any());
     }
 
     @Test
@@ -110,8 +113,18 @@ class FeedbackRequestServiceTest {
         assertThat(service.playback(POST, VIEWER).status()).isEqualTo("unavailable");
 
         when(requests.find(POST)).thenReturn(Optional.of(new FeedbackRequests.Link(POST, VIDEO, 42_000, false)));
-        when(videos.playable(VIDEO)).thenReturn(Optional.empty());
+        when(videos.playable(AUTHOR, VIDEO)).thenReturn(Optional.empty());
         assertThat(service.playback(POST, VIEWER).status()).isEqualTo("unavailable");
+    }
+
+    @Test
+    void aWithdrawnAuthorsVideoIsUnavailableEvenWhenTheFileIsKept() {
+        when(community.visiblePost(POST, VIEWER)).thenReturn(post(false));
+        when(requests.find(POST)).thenReturn(Optional.of(new FeedbackRequests.Link(POST, VIDEO, 42_000, false)));
+        when(accounts.active(AUTHOR)).thenReturn(false);
+
+        assertThat(service.playback(POST, VIEWER).status()).isEqualTo("unavailable");
+        verify(videos, never()).playable(any(), any());
     }
 
     @Test
@@ -122,7 +135,7 @@ class FeedbackRequestServiceTest {
 
         when(community.visiblePost(POST, VIEWER)).thenThrow(new ApiException(404, "post_not_found"));
         assertThatThrownBy(() -> service.playback(POST, VIEWER)).isInstanceOf(ApiException.class);
-        verify(videos, never()).playable(any());
+        verify(videos, never()).playable(any(), any());
     }
 
     @Test
