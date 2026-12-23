@@ -8,6 +8,7 @@ import {
   liveSentence,
   longCardHeight,
   nextSentence,
+  sentenceOverflows,
   splitSentences,
   turnSentences,
   windowStart,
@@ -75,4 +76,14 @@ test('받아쓴 말이 지금 문장을 거의 다 읽으면 다음 문장으로
   assert.equal(liveSentence(sentences, '너 그거 알아 나 그날 너 기다리느라 세 시간이나 거기 서 있었어', 1), 2);
   // 받아쓰기가 고쳐 쓰며 잠깐 줄어도 강조가 되돌아가지 않는다.
   assert.equal(liveSentence(sentences, '너', 2), 2);
+});
+
+// SOMA-1411 — 지금 문장의 끝이 창 아래 흐림에 닿으면 밀어서 봐야 한다. 앞 문장이 위에 남아 있으면 그만큼 내려온 끝으로 본다.
+test('지금 문장의 끝이 창에서 아래 흐림을 뺀 높이를 넘으면 넘친 문장이다', () => {
+  assert.equal(sentenceOverflows(168, 200, 32), false);
+  assert.equal(sentenceOverflows(169, 200, 32), true);
+});
+
+test('창 높이를 아직 재지 못했으면(0) 넘쳤다고 보지 않는다', () => {
+  assert.equal(sentenceOverflows(300, 0, 32), false);
 });
