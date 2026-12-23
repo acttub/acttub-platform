@@ -25,7 +25,7 @@ GOOD_TURN = "<생각>\n배우가 한 말: 피곤\n</생각>\n네, 많이 피곤�
 
 class Scenarios(unittest.TestCase):
     def test_bundle_shape(self):
-        self.assertTrue(6 <= len(DOC["scenarios"]) <= 10)
+        self.assertTrue(6 <= len(DOC["scenarios"]) <= 16)
         self.assertEqual({s["kind"] for s in DOC["scenarios"]}, {"first", "turn"})
         for s in DOC["scenarios"]:
             self.assertTrue(s["criteria"], s["id"])
@@ -149,7 +149,7 @@ class Run(unittest.TestCase):
     def test_full_run_is_within_call_cap(self):
         report = run_eval.run(DOC, "k", "m", "m", True, generate=fake_generate(reply))
         self.assertLessEqual(report["calls"], 2 * len(DOC["scenarios"]))
-        self.assertLessEqual(len(DOC["scenarios"]), 10)
+        self.assertLessEqual(len(DOC["scenarios"]), 16)
 
     def test_model_error_is_error_not_crash(self):
         def boom(*a, **k):
@@ -222,10 +222,10 @@ class BeforeAfter(unittest.TestCase):
         changed = {s["id"] for s in run_eval.changed_scenarios(DOC["scenarios"], self.before)}
         self.assertEqual(changed, {s["id"] for s in DOC["scenarios"] if s["kind"] == "turn"})
 
-    def test_full_change_is_within_36_calls(self):
+    def test_full_change_is_within_64_calls(self):
         self.edit("practice-loop")
         self.edit("practice-loop-turn")
-        self.assertEqual(self.run_with(GOOD_TURN, GOOD_TURN)["calls"], 36)
+        self.assertEqual(self.run_with(GOOD_TURN, GOOD_TURN)["calls"], 4 * len(DOC["scenarios"]))
 
     def test_passed_before_and_broken_after_is_newly_worse_and_comes_first(self):
         self.edit("practice-loop-turn")
@@ -304,7 +304,7 @@ class BeforeAfter(unittest.TestCase):
         self.edit("practice-loop-turn")
         gen = fake_generate(reply)
         _, _, raw = self.main(env={"GEMINI_COACH_API_KEY": "k"}, generate=gen)
-        self.assertEqual((raw["calls"], raw["left_out"]), (36, []))
+        self.assertEqual((raw["calls"], raw["left_out"]), (4 * len(DOC["scenarios"]), []))
         self.assertEqual({model for model, _ in gen.seen}, {run_eval.DEFAULT_MODEL})
 
         gen = fake_generate(reply)
@@ -313,7 +313,7 @@ class BeforeAfter(unittest.TestCase):
             "COACH_EVAL_CASES": "show-gap, reask-misread"})
         self.assertEqual([e["id"] for e in raw["scenarios"]], ["show-gap"])
         self.assertEqual({model for model, js in gen.seen if js}, {"j"})
-        self.assertEqual(len(raw["left_out"]), 8)
+        self.assertEqual(len(raw["left_out"]), len(DOC["scenarios"]) - 1)
         self.assertIn("부르지 않은 장면", text)
 
 

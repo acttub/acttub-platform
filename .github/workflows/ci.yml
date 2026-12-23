@@ -638,8 +638,8 @@ jobs:
     name: coach-eval (프롬프트 변경 PR 의 코치 응답 평가)
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    # 최대 36회를 차례로 부른다. 답 하나는 보통 4~10초이고 가끔 90초(호출 제한 시간)까지 멈춘다.
-    timeout-minutes: 30
+    # 최대 64회를 차례로 부른다. 답 하나는 보통 4~10초이고 가끔 90초(호출 제한 시간)까지 멈춘다.
+    timeout-minutes: 40
     permissions:
       contents: read
       pull-requests: write

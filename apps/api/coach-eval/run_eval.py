@@ -14,7 +14,7 @@ scenarios.json 의 기준으로 판정한다. 규칙 검사(글자 수·질문 �
 환경 변수(비어 있으면 기본값)
 - GEMINI_COACH_API_KEY  없으면 호출하지 않고 「키 없음으로 건너뜀」을 남기고 0 으로 끝난다.
 - GEMINI_MODEL          코치 모델. 판정 모델은 COACH_EVAL_JUDGE_MODEL(기본은 같은 모델).
-- COACH_EVAL_MAX_SCENARIOS  부를 장면 수 상한(기본 9). 호출 수 상한은 장면 수 × 전·후 2 × (코치 1 + 판정 1).
+- COACH_EVAL_MAX_SCENARIOS  부를 장면 수 상한(기본 16). 호출 수 상한은 장면 수 × 전·후 2 × (코치 1 + 판정 1).
 - COACH_EVAL_CASES      쉼표로 고른 장면 id 만 부른다.
 
 종료 코드: 기본은 규칙 위반이 있어도 0(경보). --strict 이면 후 결과에 통과가 아닌 장면이 있을 때 1.
@@ -35,7 +35,7 @@ COACHING_ROOT = "apps/api/src/main/resources/coaching/"  # 저장소 기준 경�
 SKIP_MESSAGE = "키 없음으로 건너뜀"
 NOT_CHANGED = "이 평가가 보는 프롬프트는 바뀌지 않았다."
 DEFAULT_MODEL = "gemini-3-flash-preview"
-DEFAULT_MAX_SCENARIOS = 9
+DEFAULT_MAX_SCENARIOS = 16
 REPLY_TOKEN_LIMIT = 4096  # GeminiDirectVideoModel.REPLY_TOKEN_LIMIT 와 같다
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 PLACEHOLDER = re.compile(r"\[(?:인물|상대|대사|바람|동사|지금 단계|이번 응답|버릇이 나온 대사|짧은 이유 한 구절)\]")
