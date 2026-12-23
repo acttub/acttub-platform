@@ -89,7 +89,7 @@ export default function ChallengeUploadScreen() {
   const { alert, dialog } = useAppDialog();
   const entryShare = useEntryShare(params.line ?? '', () => void alert({ title: t('entryShare.title'), message: t('entryShare.none') }));
   // 완료 화면에서 게시판으로 이어 주기(SOMA-1054) — 작품 대신 그 주 대사 한 줄을 넣는다. 회원이 아니면 줄이 없다.
-  const communityPrompt = useCommunityPrompt('challenge_done', !!created, { line: challenge?.line ?? params.line ?? '', challengeId });
+  const communityPrompt = useCommunityPrompt('challenge_done', !!created, { line: challenge?.line ?? params.line ?? '' });
   const attemptRef = useRef<RequestAttempt | null>(null);
   const lockRef = useRef(false);
   /**
@@ -336,6 +336,7 @@ export default function ChallengeUploadScreen() {
               : []),
             ...(communityPrompt.visible
               ? [
+                  // 챌린지가 있으면 물어보기는 「이 대사 이야기」에서 한다(SOMA-1308) — 둘 다 두면 여섯 줄이 돼 마지막 줄이 아래 버튼에 가린다.
                   ...(challengeId
                     ? [
                         {
@@ -354,13 +355,17 @@ export default function ChallengeUploadScreen() {
                     sub: t('communityPrompt.partnerSub'),
                     onPress: () => communityPrompt.open('partner'),
                   },
-                  {
-                    key: 'question',
-                    icon: 'help-circle' as const,
-                    title: t('communityPrompt.question'),
-                    sub: t('communityPrompt.questionSub'),
-                    onPress: () => communityPrompt.open('question'),
-                  },
+                  ...(challengeId
+                    ? []
+                    : [
+                        {
+                          key: 'question',
+                          icon: 'help-circle' as const,
+                          title: t('communityPrompt.question'),
+                          sub: t('communityPrompt.questionSub'),
+                          onPress: () => communityPrompt.open('question'),
+                        },
+                      ]),
                 ]
               : []),
           ]}
