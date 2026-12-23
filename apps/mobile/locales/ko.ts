@@ -2285,7 +2285,6 @@ const ko = {
     workLine: '작품: {{value}}',
     lineLine: '대사: {{value}}',
     roleLine: '제 배역: {{value}}',
-    whenLine: '원하는 방법·시간: ',
     questionTitle: '{{subject}} 질문',
     questionTitleBare: '연기 질문',
     sceneLine: '장면: {{value}}',

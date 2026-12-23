@@ -2286,7 +2286,6 @@ const en: DeepStringShape<typeof ko> = {
     workLine: 'Script: {{value}}',
     lineLine: 'Line: {{value}}',
     roleLine: 'My role: {{value}}',
-    whenLine: 'How and when: ',
     questionTitle: 'Question about {{subject}}',
     questionTitleBare: 'Acting question',
     sceneLine: 'Scene: {{value}}',

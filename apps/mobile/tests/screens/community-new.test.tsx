@@ -92,7 +92,7 @@ test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메�
   mockParams = {
     category: 'free',
     title: '[상대역 구함] 갈매기 · 니나',
-    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n원하는 방법·시간: ',
+    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나',
     from: 'reading_done',
     kind: 'partner',
   };
@@ -107,7 +107,7 @@ test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메�
   expect(mockRouter.back).toHaveBeenCalled();
 
   // 상대역 구하기에서 온 글은 모집 글로 열린다(SOMA-1309) — 필요한 역할·시간대·연습 방식을 확인하고 올린다.
-  await fireEvent.changeText(screen.getByLabelText('내용'), `${mockParams.body}주말 저녁 영상통화`);
+  await fireEvent.changeText(screen.getByLabelText('내용'), `${mockParams.body}\n주말 저녁 영상통화`);
   await fireEvent.changeText(await screen.findByLabelText('필요한 역할'), '니나 상대역(트레플레프)');
   await fireEvent.changeText(screen.getByLabelText('가능한 시간대'), '주말 저녁');
   await fireEvent.press(screen.getByRole('radio', { name: '온라인' }));
@@ -115,7 +115,7 @@ test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메�
   await waitFor(() =>
     expect(createRecruit).toHaveBeenCalledWith({
       title: '[상대역 구함] 갈매기 · 니나',
-      body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n원하는 방법·시간: 주말 저녁 영상통화',
+      body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n주말 저녁 영상통화',
       roles: '니나 상대역(트레플레프)',
       time_slots: '주말 저녁',
       practice_mode: 'online',
