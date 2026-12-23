@@ -56,6 +56,8 @@ export default function CommunityLineScreen() {
       const failure = boardFailure(e);
       setPosts(null);
       setCursor(null);
+      // 내려간 대사는 앞서 받아 둔 카드도 치운다.
+      if (failure === 'line_gone') setChallenge(null);
       setError(failure);
     }
   }, [id]);
@@ -149,6 +151,7 @@ export default function CommunityLineScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <NavHeader title={t('communityLine.title')} left={<NavBackButton onPress={() => router.back()} />} />
       <FlatList
+        testID="community-line-list"
         style={styles.list}
         data={posts ?? []}
         keyExtractor={(p) => p.id}

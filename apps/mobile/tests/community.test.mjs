@@ -143,6 +143,13 @@ test('사진 수·사진 오류(400)와 회원 전용(403)을 가른다', () => 
   assert.equal(postWriteFailure(apiError(403, 'account_deactivated')), 'other');
 });
 
+test('묶으려는 챌린지가 내려갔으면(404 challenge_not_found) 다른 404·실패와 가른다', () => {
+  assert.equal(postWriteFailure(apiError(404, 'challenge_not_found')), 'line_gone');
+  assert.equal(postWriteFailure(apiError(404, 'category_not_found')), 'other');
+  assert.equal(boardFailure(apiError(404, 'challenge_not_found')), 'line_gone');
+  assert.equal(boardFailure(apiError(404, 'post_not_found')), 'other');
+});
+
 test('게시판을 못 읽은 까닭 — 게스트는 회원 전용, 탈퇴 계정은 따로, 그 밖은 다시 시도', () => {
   assert.equal(boardFailure(apiError(403, 'member_only')), 'member_only');
   assert.equal(boardFailure(apiError(403, 'account_deactivated')), 'deactivated');

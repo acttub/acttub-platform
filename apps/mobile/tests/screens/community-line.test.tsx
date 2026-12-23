@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { StyleSheet, type ViewStyle } from 'react-native';
 
 import CommunityLineScreen from '@/app/community-line';
@@ -100,4 +100,36 @@ test('글 줄과 머리 안내가 똑같이 화면 여백만큼 들어가 있다
   await screen.findByText('여기서 숨은 어디서 쉬나요?');
   expect(leftInset('여기서 숨은 어디서 쉬나요?')).toBe(space.gutter);
   expect(leftInset('이 대사를 연습한 배우들과 질문과 해석을 나눠요. 영상을 올리지 않아도 쓸 수 있어요.')).toBe(space.gutter);
+});
+
+test('챌린지가 내려갔으면(404 challenge_not_found) 볼 수 없다는 안내만 보이고 다시 시도·쓰기가 없다', async () => {
+  getChallenge.mockRejectedValue(new ApiError(404, 'challenge_not_found', 'challenge_not_found', 'challenge_not_found'));
+  communityPosts.mockResolvedValue({ posts: [], next_cursor: null });
+  await render(<CommunityLineScreen />);
+
+  expect(await screen.findByText('이 대사는 더 이상 볼 수 없어요')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '첫 질문 쓰기' })).not.toBeOnTheScreen();
+});
+
+test('보고 있던 대사가 내려가면 다시 받을 때 대사 카드도 치운다', async () => {
+  communityPosts.mockResolvedValue({ posts: [POST], next_cursor: null });
+  await render(<CommunityLineScreen />);
+  expect(await screen.findByText('“가지 마.”')).toBeOnTheScreen();
+
+  getChallenge.mockRejectedValue(new ApiError(404, 'challenge_not_found', 'challenge_not_found', 'challenge_not_found'));
+  await act(async () => {
+    await screen.getByTestId('community-line-list').props.refreshControl.props.onRefresh();
+  });
+  expect(await screen.findByText('이 대사는 더 이상 볼 수 없어요')).toBeOnTheScreen();
+  expect(screen.queryByText('“가지 마.”')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '이 대사 글쓰기' })).not.toBeOnTheScreen();
+});
+
+test('그 밖의 실패는 다시 시도를 단다', async () => {
+  communityPosts.mockRejectedValue(new ApiError(500, 'boom'));
+  await render(<CommunityLineScreen />);
+
+  expect(await screen.findByText('이야기를 불러오지 못했어요')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '다시 시도' })).toBeOnTheScreen();
 });
