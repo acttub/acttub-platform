@@ -76,6 +76,21 @@ describe('글쓰기', () => {
     await fireEvent.changeText(screen.getByLabelText('가능한 시간대'), '평일 저녁 8시 이후');
   };
 
+  test('모집을 켜면 익명 선택이 사라지고, 켜 둔 익명은 모집 글에 실리지 않는다', async () => {
+    mockParams = { category: 'free' };
+    (api.createPartnerRecruitment as jest.Mock).mockResolvedValue({ id: 'p9' });
+    await render(<CommunityNewScreen />);
+    await fireEvent.press(await screen.findByRole('checkbox', { name: '익명으로 올리기' }));
+    await fireEvent.press(await screen.findByRole('checkbox', { name: '상대역 모집으로 쓰기' }));
+
+    expect(screen.queryByRole('checkbox', { name: '익명으로 올리기' })).not.toBeOnTheScreen();
+    await fillRecruit();
+    await fireEvent.press(screen.getByRole('radio', { name: '온라인' }));
+    await fireEvent.press(screen.getByRole('button', { name: '올리기' }));
+    await waitFor(() => expect(api.createPartnerRecruitment).toHaveBeenCalled());
+    expect((api.createPartnerRecruitment as jest.Mock).mock.calls[0][0]).not.toHaveProperty('anonymous');
+  });
+
   test('제목은 일반 글에서는 선택이지만, 모집을 켜면 제목이 있어야 올리기가 켜진다', async () => {
     mockParams = { category: 'free' };
     await render(<CommunityNewScreen />);

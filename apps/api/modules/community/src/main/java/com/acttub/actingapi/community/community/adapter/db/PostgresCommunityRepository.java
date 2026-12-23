@@ -463,7 +463,11 @@ class PostgresCommunityRepository implements CommunityRepository {
         int size = clampLimit(limit);
         CommunityVisibilitySpecification.Fragment visibility =
                 CommunityVisibilitySpecification.notBlocked("comment", viewerId);
+        // 빈자리는 이 사람에게 보이는 답글을 잇는 자리다. 차단으로 가려진 답글만 남았으면 빈자리도 없다.
+        CommunityVisibilitySpecification.Fragment visibleReply =
+                CommunityVisibilitySpecification.notBlocked("reply", viewerId);
         Map<String, Object> parameters = new HashMap<>(visibility.parameters());
+        parameters.putAll(visibleReply.parameters());
         parameters.put("postId", postId);
         parameters.put("viewerId", viewerId);
         parameters.put("fetchLimit", size + 1);
@@ -490,11 +494,12 @@ class PostgresCommunityRepository implements CommunityRepository {
                        OR (comment.status IN ('deleted', 'hidden')
                            AND EXISTS (SELECT 1 FROM community_comments reply
                                        WHERE reply.parent_comment_id = comment.id
-                                         AND reply.status = 'visible')))
+                                         AND reply.status = 'visible'
+                                         AND %s)))
                   %s
                 ORDER BY comment.created_at ASC, comment.id ASC
                 LIMIT :fetchLimit
-                """.formatted(COMMENT_COLUMNS, visibility.sql(), cursorClause), parameters)).stream()
+                """.formatted(COMMENT_COLUMNS, visibility.sql(), visibleReply.sql(), cursorClause), parameters)).stream()
                 .map(row -> commentWithStatus(row, viewerId))
                 .toList();
 
@@ -516,7 +521,7 @@ class PostgresCommunityRepository implements CommunityRepository {
             UUID parentCommentId) {
         return required(transaction.execute(status -> {
             CommunityPost parent = loadPost(postId, authorId, false);
-            UUID rootCommentId = resolveReplyRoot(postId, parentCommentId);
+            UUID rootCommentId = resolveReplyRoot(postId, parentCommentId, authorId);
             if (anonymous && !parent.writtenAnonymouslyBy(authorId)) {
                 aliases.ensureAlias(postId, authorId);
             }
@@ -536,12 +541,13 @@ class PostgresCommunityRepository implements CommunityRepository {
     }
 
     /** 답글이 붙을 상위 댓글. 답글에 답하면 그 답글의 상위 댓글로 올린다(한 단계). 일반 댓글이면 {@code null}. */
-    private UUID resolveReplyRoot(UUID postId, UUID targetId) {
+    private UUID resolveReplyRoot(UUID postId, UUID targetId, UUID authorId) {
         if (targetId == null) {
             return null;
         }
         CommunityCommentJpaRepository.ReplyTarget target = comments.replyTarget(targetId)
                 .filter(row -> row.getPostId().equals(postId) && row.getStatus() == ContentStatus.VISIBLE)
+                .filter(row -> commentNotBlocked(targetId, authorId))
                 .orElseThrow(ParentCommentNotFound::new);
         return target.getParentCommentId() != null ? target.getParentCommentId() : targetId;
     }
@@ -714,6 +720,12 @@ class PostgresCommunityRepository implements CommunityRepository {
 
     /** 댓글은 댓글이나 그 글이 차단으로 보이지 않으면 없는 댓글이다. */
     private void requireCommentNotBlocked(UUID commentId, UUID viewerId) {
+        if (!commentNotBlocked(commentId, viewerId)) {
+            throw new CommunityContentNotFound();
+        }
+    }
+
+    private boolean commentNotBlocked(UUID commentId, UUID viewerId) {
         CommunityVisibilitySpecification.Fragment comment =
                 CommunityVisibilitySpecification.notBlocked("comment", viewerId);
         CommunityVisibilitySpecification.Fragment post =
@@ -721,12 +733,12 @@ class PostgresCommunityRepository implements CommunityRepository {
         Map<String, Object> parameters = new HashMap<>(comment.parameters());
         parameters.putAll(post.parameters());
         parameters.put("commentId", commentId);
-        requireFound(tupleQuery("""
+        return !list(tupleQuery("""
                 SELECT comment.id AS id
                 FROM community_comments comment
                 JOIN community_posts p ON p.id = comment.post_id
                 WHERE comment.id = :commentId AND %s AND %s
-                """.formatted(comment.sql(), post.sql()), parameters));
+                """.formatted(comment.sql(), post.sql()), parameters)).isEmpty();
     }
 
     private static void requireFound(Query query) {

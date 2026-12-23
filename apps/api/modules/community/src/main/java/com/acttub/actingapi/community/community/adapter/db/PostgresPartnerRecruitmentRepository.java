@@ -81,6 +81,8 @@ class PostgresPartnerRecruitmentRepository implements PartnerRecruitmentReposito
             PartnerRecruitmentEntity row = recruitments.lockByPostId(postId)
                     .orElseThrow(CommunityContentNotFound::new);
             if (!owner.equals(userId)) {
+                // 차단·숨김으로 보이지 않는 글은 없는 글과 같은 404 다. 답이 다르면 그 차이로 차단 상대의 글임을 안다.
+                community.getPost(postId, userId);
                 throw new NotAuthor();
             }
             row.close(clock.instant());

@@ -524,3 +524,28 @@ test('댓글을 익명으로 올리면 미리 표시가 보이고 anonymous 를 
   // 올린 뒤에는 실제로 받은 이름(익명1)이 다음 미리 표시가 된다.
   expect(await screen.findByText('다른 사람에게는 「익명1」으로 보여요. 이름과 사진은 보이지 않아요.')).toBeOnTheScreen();
 });
+
+test('익명으로 답글을 달면 답할 댓글과 anonymous 를 함께 보내고, 익명 댓글의 이름으로 답할 상대를 보인다', async () => {
+  communityPost.mockResolvedValue(post());
+  communityComments.mockResolvedValue({
+    comments: [
+      comment({ id: 'a', body: '상위 댓글' }),
+      comment({ id: 'a1', body: '익명 답글', anonymous: true, author_name: '익명2', author: { id: null, alias: '익명2' }, parent_comment_id: 'a' }),
+    ],
+    next_cursor: null,
+  });
+  (api.createCommunityComment as jest.Mock).mockResolvedValue(
+    comment({ id: 'r', body: '@익명2 저도요', anonymous: true, author_name: '익명3', is_mine: true, parent_comment_id: 'a' }),
+  );
+  await render(<CommunityPostScreen />);
+  await screen.findByText('익명 답글');
+  await replyTo('익명2');
+  expect(screen.getByText('익명2님에게 답글')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('checkbox', { name: '익명으로 올리기' }));
+  await fireEvent.changeText(input(), '@익명2 저도요');
+  await fireEvent.press(screen.getByRole('button', { name: '등록' }));
+
+  await waitFor(() =>
+    expect(api.createCommunityComment).toHaveBeenCalledWith('p1', { body: '@익명2 저도요', parent_comment_id: 'a1', anonymous: true }),
+  );
+});
