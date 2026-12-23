@@ -10,10 +10,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -32,6 +30,7 @@ import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTokens;
 import com.acttub.actingapi.platform.web.ApiException;
+import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import tools.jackson.databind.ObjectMapper;
@@ -40,6 +39,8 @@ import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * 찍을 대사 같이 만들기 — 2026-10-19 인계본 회귀 테스트(test_server.py)의 서버 동작을 메모리 저장소와 가짜 모델로 옮겼다.
@@ -55,7 +56,7 @@ class ScriptCocreateServiceTest {
     FakeModel model;
     RecordingLlmTelemetry telemetry;
     ScriptService scripts;
-    Clock clock;
+    MutableClock clock;
     ScriptCocreateService service;
     /** 결제 판정(ScriptPlan)이 이 사람에게 무료 한도를 거는가. 테스트 중에 바꿔 Pro 전환을 흉내 낸다. */
     boolean free;
@@ -66,13 +67,12 @@ class ScriptCocreateServiceTest {
         model = new FakeModel();
         telemetry = new RecordingLlmTelemetry();
         scripts = mock(ScriptService.class);
-        clock = Clock.fixed(Instant.parse("2026-10-22T03:00:00Z"), ZoneOffset.UTC);
+        clock = new MutableClock(Instant.parse("2026-10-22T03:00:00Z"));
         free = false;
-        service = new ScriptCocreateService(repo, model, scripts, MAPPER, telemetry, clock, n -> 0, userId -> free,
-                new ScriptCocreateService.DailyLimits(3, 20));
+        service = new ScriptCocreateService(repo, model, scripts, MAPPER, telemetry, clock, n -> 0, userId -> free);
     }
 
-    /** 24시간 안에 이미 만든 대본 {@code count}개. */
+    /** 오늘(한국 날짜) 이미 만든 대본 {@code count}개. */
     void madeToday(int count) {
         for (int i = 0; i < count; i++) {
             repo.insertPending(UUID.randomUUID(), USER, UUID.randomUUID(), clock.instant().minusSeconds(60));
@@ -222,7 +222,7 @@ class ScriptCocreateServiceTest {
     }
 
     @Test
-    @DisplayName("무료 한도가 걸리는 회원은 24시간 3개째까지 만들고 4개째는 429 free_sample_script_daily_limit 이며 모델을 부르지 않는다")
+    @DisplayName("무료 한도가 걸리는 회원은 하루 3개째까지 만들고 4개째는 429 free_sample_script_daily_limit 이며 모델을 부르지 않는다")
     void freeMemberMakesThreeADay() {
         free = true;
         madeToday(2);
@@ -239,7 +239,7 @@ class ScriptCocreateServiceTest {
     }
 
     @Test
-    @DisplayName("Pro(무료 한도가 걸리지 않는 회원)는 24시간 20개째까지 만들고 21개째는 429 sample_script_daily_limit")
+    @DisplayName("Pro(무료 한도가 걸리지 않는 회원)는 하루 20개째까지 만들고 21개째는 429 sample_script_daily_limit")
     void proMemberMakesTwentyADay() {
         madeToday(19);
         model.replies.add(p -> script(1, 12));
@@ -250,7 +250,7 @@ class ScriptCocreateServiceTest {
     }
 
     @Test
-    @DisplayName("무료 한도에 막힌 회원이 Pro 가 되면 다음 요청부터 Pro 한도로 만든다 — 24시간 안에 만든 수는 그대로 센다")
+    @DisplayName("무료 한도에 막힌 회원이 Pro 가 되면 다음 요청부터 Pro 한도로 만든다 — 오늘 만든 수는 그대로 센다")
     void becomingProLiftsTheFreeLimitAtOnce() {
         free = true;
         madeToday(3);
@@ -260,7 +260,37 @@ class ScriptCocreateServiceTest {
         free = false;
         model.replies.add(p -> script(1, 12));
         assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
-        assertThat(repo.countSince(USER, clock.instant().minus(Duration.ofDays(1)))).isEqualTo(4);
+        assertThat(repo.rows).hasSize(4);
+    }
+
+    @ParameterizedTest(name = "무료 {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("한국 시간 자정 직전에 하루 한도를 다 쓰면 그날은 막히고 자정이 되면 다시 만든다")
+    void theDailyLimitResetsAtSeoulMidnight(boolean freeMember) {
+        free = freeMember;
+        String code = freeMember ? "free_sample_script_daily_limit" : "sample_script_daily_limit";
+        clock.set(Instant.parse("2026-10-22T14:59:00Z")); // 23:59 KST
+        madeToday(freeMember ? 3 : 20);
+        clock.set(Instant.parse("2026-10-22T14:59:59Z"));
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1))).hasMessage(code);
+
+        clock.set(Instant.parse("2026-10-22T15:00:00Z")); // 다음 날 00:00 KST
+        model.replies.add(p -> script(1, 12));
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
+    }
+
+    @ParameterizedTest(name = "무료 {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("하루는 UTC 날짜로 갈리지 않는다 — 한국 아침 8시 반에 다 쓰면 UTC 날짜가 바뀐 9시 반에도 막힌다")
+    void theUtcDateDoesNotResetTheLimit(boolean freeMember) {
+        free = freeMember;
+        clock.set(Instant.parse("2026-10-21T23:30:00Z")); // 10월 22일 08:30 KST
+        madeToday(freeMember ? 3 : 20);
+
+        clock.set(Instant.parse("2026-10-22T00:30:00Z")); // 10월 22일 09:30 KST
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
+                .hasMessage(freeMember ? "free_sample_script_daily_limit" : "sample_script_daily_limit");
+        assertThat(model.prompts).isEmpty();
     }
 
     @Test

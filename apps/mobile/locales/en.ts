@@ -833,7 +833,7 @@ const en: DeepStringShape<typeof ko> = {
     benefitPron: 'A pronunciation report after each reading',
     heroCoachingBody: 'You can get free coaching again tomorrow.',
     heroScriptBody: 'Pro keeps as many as you like.',
-    // Free daily limit for making scripts together (SOMA-1210). Numbers are the server defaults (free 3, Pro 20).
+    // Free daily limit for making scripts together (SOMA-1210). Numbers match the server constants in CocreateRules (free 3, Pro 20).
     sampleScriptLimitTitle: "You've made today's 3 free scripts",
     heroSampleScriptBody: 'You can make more for free tomorrow.',
     titleSampleScript: 'Make up to 20 scripts a day',

@@ -3,6 +3,8 @@ package com.acttub.actingapi.reading.reading.app;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -50,6 +52,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
 public class ScriptCocreateService {
 
     private static final Logger LOGGER = Logger.getLogger(ScriptCocreateService.class.getName());
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Duration STALE = Duration.ofMinutes(5);
     private static final int RECENT = 3;
     private static final int ATTEMPTS = 2;
@@ -63,18 +66,10 @@ public class ScriptCocreateService {
     private final Clock clock;
     private final IntUnaryOperator random;
     private final ScriptPlan plan;
-    private final DailyLimits limits;
     private final Map<String, String> prompts = new LinkedHashMap<>();
 
-    /**
-     * 24시간에 만들 수 있는 대본 수(SOMA-1210). 무료 한도가 걸리는 회원({@link ScriptPlan#freeLimited})은 {@code free}, 그 밖(Pro·
-     * 기존 회원 유예·한도 꺼짐)은 {@code pro}.
-     */
-    public record DailyLimits(int free, int pro) {
-    }
-
     public ScriptCocreateService(ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts,
-            ObjectMapper mapper, LlmTelemetry telemetry, Clock clock, IntUnaryOperator random, ScriptPlan plan, DailyLimits limits) {
+            ObjectMapper mapper, LlmTelemetry telemetry, Clock clock, IntUnaryOperator random, ScriptPlan plan) {
         this.cocreations = cocreations;
         this.model = model;
         this.scripts = scripts;
@@ -83,7 +78,6 @@ public class ScriptCocreateService {
         this.clock = clock;
         this.random = random;
         this.plan = plan;
-        this.limits = limits;
         for (String name : List.of("generate", "generate-monologue", "revise", "fix")) {
             prompts.put(name + ".txt", load(name + ".txt"));
             prompts.put(name + ".en.txt", load(name + ".en.txt"));
@@ -161,8 +155,11 @@ public class ScriptCocreateService {
             }
             cocreations.deletePending(existing.id());
         }
+        // 하루는 한국 시간 자정에 끊는다 — 무료 코칭 한도(PracticeService)와 같다.
+        Instant midnight = LocalDate.ofInstant(now, SEOUL).atStartOfDay(SEOUL).toInstant();
         boolean free = plan.freeLimited(userId);
-        if (cocreations.countSince(userId, now.minus(Duration.ofDays(1))) >= (free ? limits.free() : limits.pro())) {
+        int limit = free ? CocreateRules.FREE_DAILY_SCRIPTS : CocreateRules.PRO_DAILY_SCRIPTS;
+        if (cocreations.countSince(userId, midnight) >= limit) {
             throw free ? new ApiException(429, "free_sample_script_daily_limit") : new ApiException(429, "sample_script_daily_limit");
         }
         UUID id = UUID.randomUUID();

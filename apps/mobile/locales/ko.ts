@@ -830,7 +830,7 @@ const ko = {
     benefitPron: '리딩이 끝나면 발음 보고서',
     heroCoachingBody: '내일 다시 무료로 받을 수 있어요.',
     heroScriptBody: 'Pro는 개수 제한 없이 보관해요.',
-    // 대본 같이 만들기의 무료 하루 한도(SOMA-1210). 숫자는 서버 기본값(무료 3·Pro 20)이다.
+    // 대본 같이 만들기의 무료 하루 한도(SOMA-1210). 숫자는 서버 CocreateRules 의 상수(무료 3·Pro 20)와 같다.
     sampleScriptLimitTitle: '오늘 무료 대본 만들기 3번을 다 썼어요',
     heroSampleScriptBody: '내일 다시 무료로 만들 수 있어요.',
     titleSampleScript: '대본을 하루 20번까지 만들어요',

@@ -29,8 +29,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * 대본 같이 만들기의 하루 한도(SOMA-1210)를 HTTP·실제 Postgres·결제 판정으로 본다. 무료 한도가 켜진 조립에서 무료 회원은 24시간
- * 3개, Pro(서버가 준 Pro 기간)는 20개다. 모델은 {@link ScriptCocreateIT.FakeModel} 이다.
+ * 대본 같이 만들기의 하루 한도(SOMA-1210)를 HTTP·실제 Postgres·결제 판정으로 본다. 무료 한도가 켜진 조립에서 무료 회원은 하루(한국
+ * 시간 자정부터) 3개, Pro(서버가 준 Pro 기간)는 20개다. 모델은 {@link ScriptCocreateIT.FakeModel} 이다.
  */
 @SpringBootTest(properties = {
         "JWT_SECRET=test-secret",
@@ -93,7 +93,7 @@ class ScriptCocreateLimitIT {
                 java.sql.Timestamp.from(now.plus(30, ChronoUnit.DAYS)));
         assertThat(create().getStatus()).isEqualTo(201);
 
-        // 24시간 안에 만든 것을 20개로 채운다(지금 4개).
+        // 오늘 만든 것을 20개로 채운다(지금 4개).
         for (int i = 0; i < 15; i++) {
             cocreations.insertPending(UUID.randomUUID(), member, UUID.randomUUID(), now.minusSeconds(60));
         }
@@ -102,6 +102,21 @@ class ScriptCocreateLimitIT {
         MockHttpServletResponse proLimited = create();
         assertThat(proLimited.getStatus()).isEqualTo(429);
         assertThat(detail(proLimited)).isEqualTo("sample_script_daily_limit");
+    }
+
+    @Test
+    @DisplayName("무료 회원이 한국 시간 자정 직전에 3개를 다 쓰면 그날은 429 이고, 자정이 되면 바로 다시 201 이다")
+    void freeLimitResetsAtSeoulMidnight() throws Exception {
+        clock.set(Instant.parse("2026-12-17T14:59:00Z")); // 23:59 KST
+        for (int i = 0; i < 3; i++) {
+            assertThat(create().getStatus()).isEqualTo(201);
+        }
+        clock.set(Instant.parse("2026-12-17T14:59:59Z"));
+        assertThat(create().getStatus()).isEqualTo(429);
+
+        clock.set(Instant.parse("2026-12-17T15:00:00Z")); // 12월 18일 00:00 KST
+        assertThat(create().getStatus()).isEqualTo(201);
+        assertThat(count()).isEqualTo(4);
     }
 
     private MockHttpServletResponse create() throws Exception {

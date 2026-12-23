@@ -144,7 +144,7 @@ export function revisionBody(
 }
 
 /**
- * 무료 회원이 24시간 만들기 한도(서버 기본 3번)에 닿았다(SOMA-1210). 서버 무료 한도 플래그가 켜졌을 때만 온다. 실패 화면이 이 코드면
+ * 무료 회원이 하루 만들기 한도(3번, 한국 시간 자정부터 센다)에 닿았다(SOMA-1210). 서버 무료 한도 플래그가 켜졌을 때만 온다. 실패 화면이 이 코드면
  * 다시 만들기 대신 Pro 안내(/pro, from=sample_script)로 잇는다. Pro 한도(20번)는 그대로 sample_script_daily_limit 이다.
  */
 export const FREE_DAILY_LIMIT = 'free_sample_script_daily_limit';

@@ -3,6 +3,7 @@ package com.acttub.actingapi.reading.reading.adapter;
 import java.time.Clock;
 import java.util.concurrent.ThreadLocalRandom;
 
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.reading.reading.adapter.gen.GeminiScriptCocreateModel;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateModel;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository;
@@ -30,19 +31,12 @@ public class ScriptCocreateConfiguration {
         return new GeminiScriptCocreateModel(client, model);
     }
 
-    /**
-     * 하루(24시간) 만들기 한도(SOMA-1210): 무료 한도가 걸리는 회원은 {@code SAMPLE_SCRIPT_FREE_DAILY_LIMIT}(기본 3), 그 밖은
-     * {@code SAMPLE_SCRIPT_PRO_DAILY_LIMIT}(기본 20). 무료 판정은 리딩 대본 한도와 같은 결제 판정(ScriptPlan)이고, 그 빈이 없는
-     * 조립에서는 모두 Pro 한도다.
-     */
+    /** 하루 한도의 무료 판정은 리딩 대본 한도와 같은 결제 판정(ScriptPlan)이다. 그 빈이 없는 조립에서는 모두 Pro 한도다. */
     @Bean
     ScriptCocreateService scriptCocreateService(
             ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts, ObjectMapper mapper,
-            com.acttub.actingapi.platform.observability.LlmTelemetry telemetry, Clock clock, ObjectProvider<ScriptPlan> plan,
-            @Value("${SAMPLE_SCRIPT_FREE_DAILY_LIMIT:3}") int freeDailyLimit,
-            @Value("${SAMPLE_SCRIPT_PRO_DAILY_LIMIT:20}") int proDailyLimit) {
+            LlmTelemetry telemetry, Clock clock, ObjectProvider<ScriptPlan> plan) {
         return new ScriptCocreateService(cocreations, model, scripts, mapper, telemetry, clock,
-                bound -> ThreadLocalRandom.current().nextInt(bound), plan.getIfAvailable(() -> ScriptPlan.UNLIMITED),
-                new ScriptCocreateService.DailyLimits(freeDailyLimit, proDailyLimit));
+                bound -> ThreadLocalRandom.current().nextInt(bound), plan.getIfAvailable(() -> ScriptPlan.UNLIMITED));
     }
 }
