@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AppState, Linking, Platform } from 'react-native';
+import { AppState, Linking, Platform, Share } from 'react-native';
 
 import ReadingPlay from '@/app/reading/play';
 import { hasMicPermission, micPermissionGranted } from '@/hooks/use-reading-mic';
@@ -52,7 +52,9 @@ jest.mock('@/lib/reading/direction-beat', () => ({
   ...jest.requireActual('@/lib/reading/direction-beat'),
   beatMs: () => mockBeatMs.value,
 }));
-jest.mock('@/lib/api', () => ({ api: { getCloudVoiceStatus: jest.fn(), listReadingScripts: jest.fn() } }));
+jest.mock('@/lib/api', () => ({
+  api: { getCloudVoiceStatus: jest.fn(), listReadingScripts: jest.fn(), inviteMe: jest.fn(), billingMe: jest.fn() },
+}));
 const mockAskRating = jest.fn(async () => undefined);
 jest.mock('@/hooks/use-app-rating', () => ({
   useAppRating: () => ({ after: mockAskRating, element: null }),
@@ -829,6 +831,34 @@ test('무료 배우의 두 번째 리딩부터 Pro 안내 한 줄을 보이고 �
   expect(await screen.findByText('Pro는 계속 고품질 목소리로 연습해요')).toBeOnTheScreen();
   expect(logEvent).toHaveBeenCalledWith('pro_hint_shown', { trigger: 'reading_voice' });
   expect(api.getCloudVoiceStatus).toHaveBeenCalledWith({ sessionId: expect.any(String) });
+});
+
+test('Pro 목소리 안내 아래 친구 초대 줄이 있고, 누르면 Pro 화면 대신 바로 공유를 연다(SOMA-1270)', async () => {
+  await AsyncStorage.setItem('acttub.cloudVoice', 'on');
+  jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: false, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0, reason: null, pro_only: true });
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  await startPlay(PARTNER_FIRST);
+
+  await fireEvent.press(await screen.findByText('친구 초대하면 Pro 1개월 무료 · 초대하기 ›'));
+  await act(async () => {});
+  expect(share).toHaveBeenCalledTimes(1);
+  expect(mockRouter.push).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: '/pro' }));
+  expect(logEvent).toHaveBeenCalledWith('invite_card_view', { from: 'reading_voice' });
+  expect(logEvent).toHaveBeenCalledWith('invite_share', { from: 'reading_voice', result: 'shared' });
+});
+
+test('초대가 닫힌 서버(404)면 Pro 목소리 안내만 있고 친구 초대 줄은 없다(SOMA-1270)', async () => {
+  await AsyncStorage.setItem('acttub.cloudVoice', 'on');
+  jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: false, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0, reason: null, pro_only: true });
+  jest.mocked(api.inviteMe).mockRejectedValue(new ApiError(404, 'closed', 'invite_unavailable'));
+  jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
+  await startPlay(PARTNER_FIRST);
+
+  expect(await screen.findByText('Pro는 계속 고품질 목소리로 연습해요')).toBeOnTheScreen();
+  await act(async () => {});
+  expect(screen.queryByText('친구 초대하면 Pro 1개월 무료 · 초대하기 ›')).not.toBeOnTheScreen();
 });
 
 test('첫 리딩이거나 Pro·무료 기간이면 Pro 안내 한 줄을 보이지 않는다(SOMA-917)', async () => {

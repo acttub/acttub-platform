@@ -120,7 +120,7 @@ import {
   type PartnerVoiceEngine,
 } from '@/lib/reading/voice-capability';
 import { CommunityPromptRows } from '@/components/community-prompt-rows';
-import { InviteShareRow } from '@/components/invite-card';
+import { InviteLine, InviteShareRow } from '@/components/invite-card';
 import { ReadingAfterCard } from '@/components/reading-after-card';
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { ReadingNextStep } from '@/components/reading/next-step';
@@ -2486,6 +2486,8 @@ export default function ReadingPlay() {
           <Text style={styles.proHintText}>{t('reading.proVoiceHint')}</Text>
         </Pressable>
       )}
+      {/* 둘째 줄 — Pro 화면 대신 바로 친구 초대 공유(SOMA-1270). */}
+      {proVoiceHint && <InviteLine spot="reading_voice" />}
 
       <ScrollView
         ref={scrollRef}

@@ -7,6 +7,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ImageRequ
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { NavBackButton, NavHeader } from '@/components/app-header';
+import { InviteProStrip } from '@/components/invite-card';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { SkeletonBlock } from '@/components/ui/skeleton';
@@ -152,6 +153,8 @@ export default function ProScreen() {
       </ScrollView>
       {selling && (
         <CtaBar>
+          {/* 결제를 망설이는 자리의 다른 길 — 친구 초대(SOMA-1270). 무료 회원(canSell)이고 초대가 열려 있을 때만 보인다. */}
+          {canSell && <InviteProStrip proChecked />}
           {state.kind === 'failed' && <InlineErrorLine message={state.message} />}
           {/* 해지 방법은 결제를 망설이는 자리, 결제 버튼 바로 위에 둔다. */}
           <Text style={styles.legalText}>{Platform.OS === 'ios' ? t('pro.cancelIos') : t('pro.cancelAndroid')}</Text>
