@@ -11,14 +11,12 @@ Purpose of use: Identity verification and login, and linking the user to the sam
 ## 2. Required Profile Information
 At sign-up, the user is asked to enter the following six items once. All of them are used so the AI coach can tailor its guidance to the user from the very first practice session, and the user can change them at any time in Settings.
 
-| Item | Reason it is used for coaching |
-| --- | --- |
-| Name | The name the coach uses to address the user, and the name displayed as the author on challenge submissions and comments |
-| Gender | Used to set assumptions appropriate to the user when interpreting roles and scenes ("Prefer not to say" may be selected) |
-| Date of birth | Used to calculate age and suggest roles and assignments suited to the user's age group, and to prevent sign-up by anyone under 14 years of age |
-| Acting focus | Screen acting and stage acting differ in scale and standard of expression, so this is used to set the standard for feedback |
-| Acting experience | Used to match the depth of explanation and level of terminology to the user's experience |
-| Ultimate goal | Used to set the direction of practice suggestions depending on whether the goal is a hobby, auditions, or a professional acting career |
+- Name — the name the coach uses to address the user, and the name displayed as the author on challenge submissions and comments.
+- Gender — used to set assumptions appropriate to the user when interpreting roles and scenes ("Prefer not to say" may be selected).
+- Date of birth — used to calculate age and suggest roles and assignments suited to the user's age group, and to prevent sign-up by anyone under 14 years of age.
+- Acting focus — screen acting and stage acting differ in scale and standard of expression, so this is used to set the standard for feedback.
+- Acting experience — used to match the depth of explanation and level of terminology to the user's experience.
+- Ultimate goal — used to set the direction of practice suggestions depending on whether the goal is a hobby, auditions, or a professional acting career.
 
 Other than the name, these items are visible only to the user. However, if the user turns on a portfolio share link, the name, profile photo, gender, and age are displayed together on that public page.
 

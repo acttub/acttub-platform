@@ -88,6 +88,7 @@
 | 웹·앱 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행하거나 화면을 렌더한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`), `apps/mobile/tests/test-style-guard.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
 | 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
+| 동의 문서에는 마크다운 표를 쓰지 않고 목록으로 적는다. 앱이 표를 그리지 못한다 | `ConsentDocumentWordingTest`(CI `api` 잡) |
 | 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |
 | 서버가 기본값 없이 읽는 환경 변수는 `deploy/home/.env.example`에 적는다 | `EnvExampleTest`(CI `api` 잡) |
 | 코드가 내는 오류 코드·상태 값과 스펙의 한도 숫자는 스펙과 같게 둔다 | `SpecErrorCodeTest`, `SpecValueTest`, `ValueCheckCatalogIT`(CI `api` 잡) |
