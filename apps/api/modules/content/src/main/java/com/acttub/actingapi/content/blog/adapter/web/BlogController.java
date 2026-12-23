@@ -7,6 +7,8 @@ import com.acttub.actingapi.content.blog.adapter.web.BlogDtos.PostDetail;
 import com.acttub.actingapi.content.blog.adapter.web.BlogDtos.PostList;
 import com.acttub.actingapi.content.blog.adapter.web.BlogDtos.PostSummary;
 import com.acttub.actingapi.content.blog.app.BlogService;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code /v2/blog/} 를 건너뛰므로 만료 토큰이나 헤더 없는 서버 렌더가 막히지 않는다. 게시된 글만 나간다.
  */
 @RestController
+@Access(AccessLevel.OUTSIDE_GATE)
 class BlogController {
     private static final int PER_IP_PER_MINUTE = 120;
 

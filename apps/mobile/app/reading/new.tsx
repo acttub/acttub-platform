@@ -129,7 +129,8 @@ type Popup =
 export default function ReadingNew() {
   const router = useRouter();
   // 예시 대본 고르기(components/reading/sample-picker)에서 오면 그 예시를 채운 채 연다.
-  const { sample = '', pick } = useLocalSearchParams<{ sample?: string; pick?: string }>();
+  // 연습 탭 「대사 익히기」에서 대본 없이 오면(start=sample) 예시 대본 고르기를 펼친 채 연다(SOMA-1269).
+  const { sample = '', pick, start } = useLocalSearchParams<{ sample?: string; pick?: string; start?: string }>();
   // 첫 리딩(리딩을 한 번도 끝내지 않은 계정)이면 나눈 뒤 목소리·대본 상세를 건너뛰고 배역 고르기로 간다(10/29). 확인 전이면 기존 흐름.
   const firstReading = useFirstReading();
   const firstReadingRef = useRef<boolean | null>(null);
@@ -295,8 +296,8 @@ export default function ReadingNew() {
 
   // 세 번째 선택지 「대본 같이 만들기」(10/25) — 화면을 넘기지 않고 아래에 「예시 대본 고르기 · 새 대본 만들기」를 펼친다.
   // 예시 대본은 그 아래에서 바로 고르고, 새 대본 만들기는 「다음」으로 대본 만들기(감정 고르기)로 간다.
-  const [makeOpen, setMakeOpen] = useState(false);
-  const [makeChoice, setMakeChoice] = useState<'sample' | 'make' | null>(null);
+  const [makeOpen, setMakeOpen] = useState(start === 'sample');
+  const [makeChoice, setMakeChoice] = useState<'sample' | 'make' | null>(start === 'sample' ? 'sample' : null);
   const picker = useSamplePicker({
     onNeedName: setNaming,
     // 서버 예시를 못 받았을 때의 내장 예시 — 그 글을 글 붙여넣기 칸에 채워 기존 저장 흐름을 탄다.

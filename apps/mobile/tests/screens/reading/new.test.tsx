@@ -75,7 +75,7 @@ beforeEach(async () => {
 
 /** 화면 머리 뒤로·안드로이드 뒤로·iOS 밀기는 모두 usePreventRemove 콜백으로 들어온다. */
 async function pressStackBack() {
-  await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]({ data: { action: { type: 'GO_BACK' } } } as never));
+  await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]!({ data: { action: { type: 'GO_BACK' } } } as never));
 }
 
 /** 무료 한도 기록만 골라 본다. */
@@ -210,6 +210,19 @@ test('「대본 같이 만들기」는 화면을 넘기지 않고 아래에 예�
   expect(screen.getByText('대본 파일 첨부')).toBeOnTheScreen();
 });
 
+test('연습 탭 「대사 익히기」에서 대본 없이 오면 예시 대본 고르기를 펼친 채 열고, 올리기 탭도 그대로 고를 수 있다(SOMA-1269)', async () => {
+  mockParams = { start: 'sample' };
+  await render(<ReadingNew />);
+
+  expect(screen.queryByText('대본 파일 첨부')).not.toBeOnTheScreen();
+  expect(await screen.findByRole('radio', { name: '옥상, 밤' })).toBeOnTheScreen();
+  expect(screen.getByText('이 대본으로 하기')).toBeOnTheScreen();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByRole('tab', { name: /파일 업로드/ }));
+  expect(screen.getByText('대본 파일 첨부')).toBeOnTheScreen();
+});
+
 test('튜토리얼 예시로 들어오면 예시 대본을 채운 채 연다', async () => {
   mockParams = { sample: '1' };
   await render(<ReadingNew />);
@@ -253,8 +266,8 @@ test('안드로이드는 나누는 동안 서버가 알려 주는 줄 수와 나
   expect(await screen.findByText('30% · 3 / 10개')).toBeOnTheScreen();
   expect(screen.getByText('대본 길이에 따라 1분쯤 걸려요.')).toBeOnTheScreen();
   expect(screen.getByText('화면을 나가도 나누기는 계속돼요')).toBeOnTheScreen();
-  expect(screen.getByText('리딩 탭에서 진행 상황을 볼 수 있고, 다 되면 알림으로 알려 드릴게요.')).toBeOnTheScreen();
-  const back = jest.mocked(usePreventRemove).mock.calls.filter(([on]) => on).at(-1)![1];
+  expect(screen.getByText('연습 탭에서 진행 상황을 볼 수 있고, 다 되면 알림으로 알려 드릴게요.')).toBeOnTheScreen();
+  const back = jest.mocked(usePreventRemove).mock.calls.filter(([on]) => on).at(-1)![1]!;
   await act(async () => back({ data: { action: { type: 'GO_BACK' } } } as never));
   expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
   await act(async () => pressing);
@@ -954,13 +967,13 @@ test('붙여넣은 대본이 있으면 뒤로 가기 전에 묻고, 나가기를
   const calls = jest.mocked(usePreventRemove).mock.calls;
   expect(calls.at(-1)![0]).toBe(true);
   const action = { type: 'GO_BACK' };
-  await act(async () => calls.at(-1)![1]({ data: { action } } as never));
+  await act(async () => calls.at(-1)![1]!({ data: { action } } as never));
   expect(await screen.findByText('붙여넣은 대본이 사라져요')).toBeOnTheScreen();
   await fireEvent.press(screen.getByText('계속 쓰기'));
   expect(screen.queryByText('붙여넣은 대본이 사라져요')).not.toBeOnTheScreen();
   expect(mockNavDispatch).not.toHaveBeenCalled();
 
-  await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]({ data: { action } } as never));
+  await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]!({ data: { action } } as never));
   await fireEvent.press(await screen.findByText('나가기'));
   expect(mockNavDispatch).toHaveBeenCalledWith(action);
 });

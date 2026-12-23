@@ -1,10 +1,11 @@
 package com.acttub.actingapi.coaching.coach.app;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -14,10 +15,15 @@ import com.acttub.actingapi.coaching.coach.app.ConversationRepository.NoteView;
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
+import com.acttub.actingapi.platform.observability.LlmCall;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
+import com.acttub.actingapi.platform.observability.LlmTokens;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.platform.resource.AppResources;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -42,24 +48,26 @@ public class LineNoteWriter implements AutoCloseable {
     private final LineNoteModel model;
     private final ConversationRepository conversations;
     private final FailureReporter failures;
+    private final LlmTelemetry telemetry;
     private final Executor executor;
     private final ExecutorService owned;
     private final String template;
 
     /** 자기 배경 실행기를 갖는다(스프링 조립용). */
     public static LineNoteWriter withOwnExecutor(boolean enabled, CoachPro pro, LineNoteModel model,
-            ConversationRepository conversations, FailureReporter failures) {
+            ConversationRepository conversations, FailureReporter failures, LlmTelemetry telemetry) {
         ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-        return new LineNoteWriter(enabled, pro, model, conversations, failures, pool, pool, loadTemplate());
+        return new LineNoteWriter(enabled, pro, model, conversations, failures, telemetry, pool, pool, loadTemplate());
     }
 
     LineNoteWriter(boolean enabled, CoachPro pro, LineNoteModel model, ConversationRepository conversations,
-            FailureReporter failures, Executor executor, ExecutorService owned, String template) {
+            FailureReporter failures, LlmTelemetry telemetry, Executor executor, ExecutorService owned, String template) {
         this.enabled = enabled;
         this.pro = pro == null ? CoachPro.NONE : pro;
         this.model = model;
         this.conversations = conversations;
         this.failures = failures;
+        this.telemetry = telemetry;
         this.executor = executor;
         this.owned = owned;
         this.template = template;
@@ -83,7 +91,7 @@ public class LineNoteWriter implements AutoCloseable {
         try {
             if (!CoachPro.safe(pro, session.userId())) return;
             String prompt = prompt(session, note);
-            List<Item> items = parse(model.generate(prompt), note.title(), note.nextTake());
+            List<Item> items = parse(generate(session, prompt), note.title(), note.nextTake());
             if (items.isEmpty()) return;
             ArrayNode saved = JSON.createArrayNode();
             for (Item item : items) {
@@ -92,6 +100,24 @@ public class LineNoteWriter implements AutoCloseable {
             conversations.saveLineNotes(conversationId, saved);
         } catch (Exception failure) {
             report(failure, conversationId);
+        }
+    }
+
+    /** 모델을 부르고 성공이든 실패든 연습 세션 기록에 남긴다(SOMA-1331). 실패는 종류만 싣는다. */
+    private String generate(CoachSessionSnapshot session, String prompt) {
+        Instant started = Instant.now();
+        long start = System.nanoTime();
+        try {
+            LineNoteModel.Output output = model.generate(prompt);
+            telemetry.record(new LlmCall(LlmStep.LINE_NOTE, session.practiceSessionId(), session.userId(), output.model(),
+                    prompt, output.text(), output.tokens(), started, Duration.ofNanos(System.nanoTime() - start), null,
+                    Map.of()));
+            return output.text();
+        } catch (RuntimeException failure) {
+            telemetry.record(new LlmCall(LlmStep.LINE_NOTE, session.practiceSessionId(), session.userId(), "", prompt, "",
+                    LlmTokens.unknown(), started, Duration.ofNanos(System.nanoTime() - start),
+                    failure.getClass().getSimpleName(), Map.of()));
+            throw failure;
         }
     }
 
@@ -166,12 +192,7 @@ public class LineNoteWriter implements AutoCloseable {
     }
 
     static String loadTemplate() {
-        try (InputStream input = LineNoteWriter.class.getResourceAsStream(PROMPT_RESOURCE)) {
-            if (input == null) throw new IllegalStateException("missing " + PROMPT_RESOURCE);
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (java.io.IOException unreadable) {
-            throw new IllegalStateException("cannot read " + PROMPT_RESOURCE, unreadable);
-        }
+        return AppResources.text(PROMPT_RESOURCE);
     }
 
     @Override

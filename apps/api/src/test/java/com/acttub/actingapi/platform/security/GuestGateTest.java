@@ -171,14 +171,14 @@ class GuestGateTest {
     @Test
     @DisplayName("account.guest: 이관 코드 받기는 게스트 전용 자리이고 그 밖의 표는 회원과 같다")
     void theInterceptorSendsTheTransferCodeRouteToTheGuestOnlyGate() {
-        assertThat(ConsentGateInterceptor.gateFor("POST", "/v2/guest/transfer-code"))
-                .isEqualTo(ConsentGateInterceptor.Gate.GUEST_ONLY);
-        assertThat(ConsentGateInterceptor.gateFor("POST", "/v2/guest-transfers"))
-                .isEqualTo(ConsentGateInterceptor.Gate.FULL);
-        assertThat(ConsentGateInterceptor.gateFor("POST", "/v2/auth/guest"))
-                .isEqualTo(ConsentGateInterceptor.Gate.NONE);
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/consents/entry"))
-                .isEqualTo(ConsentGateInterceptor.Gate.NONE);
+        assertThat(HandlerRoutes.level("POST", "/v2/guest/transfer-code"))
+                .isEqualTo(AccessLevel.GUEST_ONLY);
+        assertThat(HandlerRoutes.level("POST", "/v2/guest-transfers"))
+                .isEqualTo(AccessLevel.PROTECTED);
+        assertThat(HandlerRoutes.level("POST", "/v2/auth/guest"))
+                .isEqualTo(AccessLevel.OUTSIDE_GATE);
+        assertThat(HandlerRoutes.level("GET", "/v2/consents/entry"))
+                .isEqualTo(AccessLevel.OUTSIDE_GATE);
     }
 
     @Test
