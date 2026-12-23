@@ -1,8 +1,5 @@
 package com.acttub.actingapi.content.admin.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -31,6 +28,7 @@ import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminUploadPlayback;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -108,18 +106,11 @@ public class AdminService {
         if (resource == null || resource.isBlank()) {
             return Set.of();
         }
-        try (InputStream input = AdminService.class.getResourceAsStream(resource)) {
-            if (input == null) {
-                throw new IllegalStateException("missing advisor list: " + resource);
-            }
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8).lines()
-                    .map(String::strip)
-                    .filter(line -> line.matches("[0-9a-f]{64}(\\s+[a-z][a-z-]*)?"))
-                    .map(line -> line.substring(0, 64))
-                    .collect(Collectors.toUnmodifiableSet());
-        } catch (IOException error) {
-            throw new IllegalStateException("cannot read advisor list: " + resource, error);
-        }
+        return AppResources.text(resource).lines()
+                .map(String::strip)
+                .filter(line -> line.matches("[0-9a-f]{64}(\\s+[a-z][a-z-]*)?"))
+                .map(line -> line.substring(0, 64))
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** ops 검색용 가명 → 프로필 이름. 이름이 있는 활성 계정만. */

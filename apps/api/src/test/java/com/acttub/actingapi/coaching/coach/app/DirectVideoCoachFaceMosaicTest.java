@@ -12,12 +12,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.integration.media.FaceMosaic;
 import com.acttub.actingapi.integration.media.FaceMosaicRenderer;
+import com.acttub.actingapi.integration.media.PlatformThreadFaceMosaic;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
@@ -95,6 +99,36 @@ class DirectVideoCoachFaceMosaicTest {
         assertThatThrownBy(() -> coach().turn(fresh(), null, UUID.randomUUID())).isInstanceOf(RuntimeException.class);
         verify(model, never()).upload(any(), anyString());
         verify(model, never()).reply(any(), anyList(), anyString());
+    }
+
+    @Test void aTurnInterruptedWhileMaskingUploadsNothingAndDeletesTheOriginal() throws Exception {
+        source(true);
+        CountDownLatch masking = new CountDownLatch(1);
+        FaceMosaic stuck = new FaceMosaic() {
+            @Override public boolean available() { return true; }
+            @Override public Path render(Path source) throws Exception {
+                rendered.add(source);
+                masking.countDown();
+                Thread.sleep(Duration.ofMinutes(1));
+                return source;
+            }
+        };
+        List<RuntimeException> thrown = new CopyOnWriteArrayList<>();
+        DirectVideoCoach coach = coach().withFaceMosaic(new PlatformThreadFaceMosaic(stuck));
+        Thread request = Thread.ofVirtual().start(() -> {
+            try {
+                coach.turn(fresh(), null, UUID.randomUUID());
+            } catch (RuntimeException failure) {
+                thrown.add(failure);
+            }
+        });
+        masking.await();
+        request.interrupt();
+
+        assertThat(request.join(Duration.ofSeconds(5))).isTrue();
+        assertThat(thrown).singleElement().isInstanceOf(CoachReplyUnavailable.class);
+        assertThat(rendered).singleElement().satisfies(original -> assertThat(original).doesNotExist());
+        verify(model, never()).upload(any(), anyString());
     }
 
     @Test void aVideoWithNoFaceIsUploadedAsTheOriginalInItsOwnFormat() {

@@ -494,7 +494,7 @@ function YearResults({ year, rows }: { year: number; rows: YearResultRow[] }) {
           ].filter(Boolean);
           return (
             <Link
-              key={`${notice.id}-${result.year}`}
+              key={`${notice.id}-${notice.results.indexOf(result)}`}
               href={`/admissions/${university.id}`}
               className="flex items-center gap-3 rounded-2xl border border-[#e5e8eb] bg-white px-4 py-3 hover:border-[#3182f6]"
             >
@@ -503,7 +503,7 @@ function YearResults({ year, rows }: { year: number; rows: YearResultRow[] }) {
                   {university.name}
                 </p>
                 <p className="truncate text-[12px] font-semibold text-[#8b95a1]">
-                  {[notice.department, notice.track].filter(Boolean).join(" · ")}
+                  {[notice.department, notice.track, result.segment].filter(Boolean).join(" · ")}
                 </p>
                 {facts.length > 0 && (
                   <p className="mt-0.5 truncate text-[11px] font-bold text-[#4e5968]">

@@ -2,6 +2,8 @@ package com.acttub.actingapi.reading.reading.adapter.web;
 
 import java.util.List;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.app.VoiceModelService;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 리딩 기기 목소리 모델(fp16 묶음)의 내려받을 임시 주소(SOMA-747). 게스트도 리딩을 하므로 로그인만 본다. */
 @RestController
 @RequestMapping("/v2/reading/voice-model")
+@Access(AccessLevel.PROTECTED)
 class VoiceModelController {
     private final VoiceModelService models;
     private final AccessGate auth;

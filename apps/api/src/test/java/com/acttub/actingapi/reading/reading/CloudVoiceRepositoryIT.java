@@ -1,6 +1,7 @@
 package com.acttub.actingapi.reading.reading;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.time.LocalDate;
@@ -97,8 +98,8 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
     @Test
     @DisplayName("findCache·allCached: 저장된 해시면 객체 키와 함께 낸다. allCached 는 모두 있을 때만 true 이고 빈 목록은 false, 겹친 해시는 하나로 센다")
     void cacheLookups() {
-        voices.recordSuccess(owner, DAY, entry("a"), "model", "Kore", 10, now);
-        voices.recordSuccess(owner, DAY, entry("b"), "model", "Kore", 10, now);
+        voices.recordSuccess(owner, DAY, entry("a"), "model", "Kore", "gemini", 10, now);
+        voices.recordSuccess(owner, DAY, entry("b"), "model", "Kore", "gemini", 10, now);
 
         assertThat(voices.findCache(hash("a"))).isEqualTo(new CacheEntry(hash("a"), "reading-voice/" + hash("a") + ".wav"));
         assertThat(voices.findCache(hash("z"))).isNull();
@@ -109,14 +110,17 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("recordSuccess: 새 해시면 저장 기록을 남기고 그날 줄 수를 하나 올린다. 이미 저장된 해시면 아무것도 바꾸지 않는다")
+    @DisplayName("recordSuccess: 새 해시면 저장 기록(만든 단계 포함)을 남기고 그날 줄 수를 하나 올린다. 이미 저장된 해시면 아무것도 바꾸지 않는다")
     void recordSuccessChargesOncePerHash() {
-        voices.recordSuccess(owner, DAY, entry("a"), "model-1", "Kore", 1234, now.plusNanos(1_500));
-        voices.recordSuccess(owner, DAY, entry("b"), "model-1", "Kore", 10, now);
-        voices.recordSuccess(member(), DAY, entry("a"), "model-2", "Puck", 99, now.plusSeconds(60));
+        voices.recordSuccess(owner, DAY, entry("a"), "model-1", "Kore", "fish_free", 1234, now.plusNanos(1_500));
+        voices.recordSuccess(owner, DAY, entry("b"), "model-1", "Kore", null, 10, now);
+        voices.recordSuccess(member(), DAY, entry("a"), "model-2", "Puck", "openrouter_paid", 99, now.plusSeconds(60));
 
-        assertThat(jdbc.queryForMap("SELECT model,voice,byte_size FROM reading_voice_cache WHERE hash=?", hash("a")))
-                .containsEntry("model", "model-1").containsEntry("voice", "Kore").containsEntry("byte_size", 1234);
+        assertThat(jdbc.queryForMap("SELECT model,voice,stage,byte_size FROM reading_voice_cache WHERE hash=?", hash("a")))
+                .containsEntry("model", "model-1").containsEntry("voice", "Kore").containsEntry("stage", "fish_free")
+                .containsEntry("byte_size", 1234);
+        assertThat(jdbc.queryForObject("SELECT stage FROM reading_voice_cache WHERE hash=?", String.class, hash("b")))
+                .as("단계를 모르면 비워 둔다").isNull();
         assertThat(instant("SELECT created_at FROM reading_voice_cache WHERE hash=?", hash("a")))
                 .isEqualTo(now.plus(2, java.time.temporal.ChronoUnit.MICROS));
         assertThat(voices.dailyUsage(owner, DAY)).isEqualTo(2);
@@ -124,13 +128,25 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
+    @DisplayName("stage 칸은 cloud-voice.md 「엔진과 단계」의 단계 이름만 받는다")
+    void stageTakesOnlyTheSpecStageNames() {
+        List<String> stages = List.of("gemini", "openrouter_free", "fish_free", "openrouter_paid");
+        for (String stage : stages) voices.recordSuccess(owner, DAY, entry(stage), "model", "Kore", stage, 10, now);
+
+        assertThat(jdbc.queryForList("SELECT stage FROM reading_voice_cache ORDER BY created_at, stage", String.class))
+                .containsExactlyInAnyOrderElementsOf(stages);
+        assertThatThrownBy(() -> voices.recordSuccess(owner, DAY, entry("x"), "model", "Kore", "fish_paid", 10, now))
+                .as("만들지 않은 단계").hasStackTraceContaining("ck_reading_voice_cache_stage");
+    }
+
+    @Test
     @DisplayName("recordSuccessWithinMonthlyCap: 그 달 한도 안이면 기록하고 true, 한도에 닿았으면 기록하지 않고 false 다. 이미 저장된 해시는 한도와 상관없이 차감 없이 true 다")
     void recordWithinTheMonthlyCap() {
         usage(owner, LocalDate.of(2026, 11, 1), 2);
 
-        assertThat(voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("a"), "model", "Kore", 10, now, 3)).isTrue();
-        assertThat(voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", 10, now, 3)).isFalse();
-        assertThat(voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("a"), "model", "Kore", 10, now, 3)).isTrue();
+        assertThat(voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("a"), "model", "Kore", "gemini", 10, now, 3)).isTrue();
+        assertThat(voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", "gemini", 10, now, 3)).isFalse();
+        assertThat(voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("a"), "model", "Kore", "gemini", 10, now, 3)).isTrue();
 
         assertThat(voices.monthlyUsage(owner, YearMonth.of(2026, 11))).isEqualTo(3);
         assertThat(voices.findCache(hash("b"))).isNull();
@@ -144,10 +160,10 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
         try (Connection probe = probe()) {
             run(probe, "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "reading_voice_monthly:" + owner);
 
-            assertThat(pool.submit(() -> voices.recordSuccessWithinMonthlyCap(other, DAY, entry("o"), "model", "Kore", 10, now, 3))
+            assertThat(pool.submit(() -> voices.recordSuccessWithinMonthlyCap(other, DAY, entry("o"), "model", "Kore", "gemini", 10, now, 3))
                     .get(20, TimeUnit.SECONDS)).as("다른 계정").isTrue();
             Future<Boolean> blocked = pool.submit(() ->
-                    voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("a"), "model", "Kore", 10, now, 3));
+                    voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("a"), "model", "Kore", "gemini", 10, now, 3));
             String waiting = awaitWaiting("pg_advisory_xact_lock");
             assertThat(voices.findCache(hash("a"))).as("기다리는 동안 기록하지 않았다").isNull();
             probe.rollback();
@@ -168,14 +184,14 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             Future<Boolean> first = pool.submit(() -> inTransaction(() -> {
-                boolean won = voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("a"), "model", "Kore", 10, now, 3);
+                boolean won = voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("a"), "model", "Kore", "gemini", 10, now, 3);
                 recorded.countDown();
                 await(release);
                 return won;
             }));
             await(recorded);
             Future<Boolean> second = pool.submit(() ->
-                    voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", 10, now, 3));
+                    voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", "gemini", 10, now, 3));
             awaitWaiting("pg_advisory_xact_lock");
             release.countDown();
 
@@ -203,13 +219,13 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
         assertThat(statementsOf(() -> voices.firstReadingScript(owner, script))).containsExactly("select (표 없음)");
         assertThat(statementsOf(() -> voices.findCache(hash("a")))).containsExactly(cache);
         assertThat(statementsOf(() -> voices.allCached(List.of(hash("a"))))).containsExactly("count reading_voice_cache");
-        assertThat(statementsOf(() -> voices.recordSuccess(owner, DAY, entry("a"), "model", "Kore", 10, now)))
+        assertThat(statementsOf(() -> voices.recordSuccess(owner, DAY, entry("a"), "model", "Kore", "gemini", 10, now)))
                 .containsExactly(record);
-        assertThat(statementsOf(() -> voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", 10, now, 9)))
+        assertThat(statementsOf(() -> voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", "gemini", 10, now, 9)))
                 .containsExactly("advisory lock", cache, usage, record);
-        assertThat(statementsOf(() -> voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", 10, now, 9)))
+        assertThat(statementsOf(() -> voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("b"), "model", "Kore", "gemini", 10, now, 9)))
                 .as("이미 저장됐다").containsExactly("advisory lock", cache);
-        assertThat(statementsOf(() -> voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("c"), "model", "Kore", 10, now, 2)))
+        assertThat(statementsOf(() -> voices.recordSuccessWithinMonthlyCap(owner, DAY, entry("c"), "model", "Kore", "gemini", 10, now, 2)))
                 .as("한도에 닿았다").containsExactly("advisory lock", cache, usage);
     }
 

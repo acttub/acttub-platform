@@ -8,7 +8,9 @@ import com.acttub.actingapi.coaching.coach.adapter.web.ConversationDtos.ReplyReq
 import com.acttub.actingapi.coaching.coach.adapter.web.ConversationDtos.StartRequest;
 import com.acttub.actingapi.coaching.coach.adapter.web.ConversationDtos.TurnResultResponse;
 import com.acttub.actingapi.coaching.coach.app.ConversationService;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/coach")
+@Access(AccessLevel.PROTECTED)
 class ConversationController {
     private final ConversationService conversations;
     private final AccessGate auth;

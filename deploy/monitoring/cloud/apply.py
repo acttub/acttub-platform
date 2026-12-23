@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -30,6 +31,10 @@ TEMPLATE = "acttub-slack"
 # The contact point's title/text must call these, so slack.tmpl edits reach Slack with `apply` alone.
 TEMPLATE_CALLS = ('{{ template "acttub.slack.title" . }}', '{{ template "acttub.slack.text" . }}')
 DASHBOARDS = ("service", "operations", "infrastructure")
+# A Grafana Cloud stack left idle answers its first request with 503 while it wakes up (SOMA-1310),
+# so reads wait and ask again.
+READ_RETRY_STATUS = (502, 503, 504)
+READ_RETRY_SECONDS = (5, 10, 20, 30)
 CHECK_BUDGET = 100000  # Free plan Synthetic Monitoring executions per month
 JSON_STRING = r'"([^"\\\x00-\x1f]|\\(["\\/bfnrt]|u[0-9a-fA-F]{4}))*"'
 # Basic checks support RE2 regex, not JSONPath: require the exact HealthResponse shape and order.
@@ -174,14 +179,20 @@ class Grafana:
         data = None if body is None else json.dumps(body).encode()
         request = Request(self.origin + path, data=data, method=method,
                           headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json", **(headers or {})})
-        try:
-            with self.opener.open(request, timeout=20) as response:
-                return json.load(response)
-        except HTTPError as error:
-            if optional and error.code == 404:
-                return None
-            # Response bodies may echo secrets (webhooks); report the status only.
-            raise RuntimeError(f"{method} {path} failed with HTTP {error.code}") from None
+        waits = READ_RETRY_SECONDS if method == "GET" else ()
+        for attempt in range(len(waits) + 1):
+            try:
+                with self.opener.open(request, timeout=20) as response:
+                    return json.load(response)
+            except HTTPError as error:
+                error.close()
+                if optional and error.code == 404:
+                    return None
+                if attempt == len(waits) or error.code not in READ_RETRY_STATUS:
+                    # Response bodies may echo secrets (webhooks); report the status only.
+                    raise RuntimeError(f"{method} {path} failed with HTTP {error.code}") from None
+                print(f"{method} {path} got HTTP {error.code}; reading again in {waits[attempt]}s", file=sys.stderr)
+                time.sleep(waits[attempt])
 
 
 def read_cloud(g):

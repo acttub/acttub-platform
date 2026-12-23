@@ -90,6 +90,9 @@ public final class Admissions {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record AdmissionResult(
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int year,
+            @Schema(nullable = true, description = "결과 줄을 가르는 짧은 이름(\"연기-남\", \"정원 외 농어촌\"). "
+                    + "한 공고에 같은 학년도 결과가 둘 이상이면 결과마다 다른 값으로 채운다.")
+                    String segment,
             @Schema(nullable = true) Integer quota,
             @Schema(nullable = true) Integer applicants,
             @Schema(nullable = true) String competitionRate,

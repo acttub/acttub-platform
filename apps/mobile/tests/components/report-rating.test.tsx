@@ -59,7 +59,7 @@ test('평가가 없으면 칩만 보이고, 칩을 누르면 그 노트에 저�
 });
 
 test('이미 고른 칩을 다시 누르면 아무것도 보내지 않는다', async () => {
-  await render(<ReportRating practiceId="p1" initial={{ rating: 'helpful', comment: null }} />);
+  await render(<ReportRating practiceId="p1" initial={{ rating: 'helpful', comment: null, updated_at: '2026-12-01T00:00:00Z' }} />);
 
   await fireEvent.press(good());
 
@@ -86,7 +86,7 @@ test('한 줄을 보내면 공백을 걷어 같은 평가에 덧붙이고 고맙
 });
 
 test('빈 한 줄을 보내면 한 줄 없이 평가만 다시 보낸다', async () => {
-  await render(<ReportRating practiceId="p1" initial={{ rating: 'helpful', comment: null }} />);
+  await render(<ReportRating practiceId="p1" initial={{ rating: 'helpful', comment: null, updated_at: '2026-12-01T00:00:00Z' }} />);
 
   await fireEvent.changeText(input()!, '   ');
   await fireEvent.press(screen.getByRole('button', { name: '보내기' }));
@@ -96,7 +96,7 @@ test('빈 한 줄을 보내면 한 줄 없이 평가만 다시 보낸다', async
 });
 
 test('서버에 붙은 한 줄은 칸에 미리 채우고, 칩을 바꿔도 함께 보낸다', async () => {
-  await render(<ReportRating practiceId="p1" initial={{ rating: 'not_helpful', comment: '짧아요' }} />);
+  await render(<ReportRating practiceId="p1" initial={{ rating: 'not_helpful', comment: '짧아요', updated_at: '2026-12-01T00:00:00Z' }} />);
 
   expect(bad()).toBeSelected();
   expect(input()).toHaveDisplayValue('짧아요');
@@ -120,7 +120,7 @@ test('4xx 로 버려지면 앞 선택으로 되돌린다', async () => {
 });
 
 test('보낸 한 줄이 4xx 로 버려지면 고맙다는 말을 걷고 앞 한 줄로 되돌린다', async () => {
-  await render(<ReportRating practiceId="p1" initial={{ rating: 'helpful', comment: '좋아요' }} />);
+  await render(<ReportRating practiceId="p1" initial={{ rating: 'helpful', comment: '좋아요', updated_at: '2026-12-01T00:00:00Z' }} />);
   putNoteRating.mockRejectedValue(new ApiError(422, 'long', 'comment_too_long'));
 
   await fireEvent.changeText(input()!, '바뀐 한 줄');

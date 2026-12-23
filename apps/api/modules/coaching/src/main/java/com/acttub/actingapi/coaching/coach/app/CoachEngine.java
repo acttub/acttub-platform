@@ -13,6 +13,7 @@ import com.acttub.actingapi.coaching.coach.domain.ClosingIntent;
 import com.acttub.actingapi.coaching.coach.domain.CoachHelpIntent;
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.integration.llm.GeneratedText;
+import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
@@ -22,6 +23,7 @@ import com.acttub.actingapi.platform.observability.LlmScore;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.platform.observability.LlmTokens;
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -60,6 +62,7 @@ public class CoachEngine {
 
     public CoachEngine(TextGenerator generate, FailureReporter failureReporter, LlmTelemetry telemetry,
             java.util.Optional<DirectVideoCoach> directVideo) {
+        AppResources.initialize(CoachPrompt.class, OpeningQuestion.class, DirectVideoPrompts.class, StructuredJson.class);
         this.generate = generate;
         this.failureReporter = failureReporter;
         this.telemetry = telemetry;

@@ -3,7 +3,9 @@ package com.acttub.actingapi.billing.invite.adapter.web;
 import com.acttub.actingapi.billing.invite.adapter.web.InviteDtos.MeResponse;
 import com.acttub.actingapi.billing.invite.adapter.web.InviteDtos.RedeemRequest;
 import com.acttub.actingapi.billing.invite.app.InviteService;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Hidden
 @RestController
 @RequestMapping("/v2/invite")
+@Access(AccessLevel.PROTECTED)
 class InviteController {
     private final InviteService service;
     private final AccessGate auth;

@@ -19,6 +19,7 @@ import com.acttub.actingapi.community.challenge.app.EntryShareFrames;
 import com.acttub.actingapi.community.challenge.domain.ShareFrames;
 import com.acttub.actingapi.library.video.app.VideoStorage;
 import com.acttub.actingapi.integration.media.FramedVideoComposer;
+import com.acttub.actingapi.platform.resource.AppResources;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -37,7 +38,11 @@ class StorageEntryShareFrames implements EntryShareFrames {
     @Autowired
     StorageEntryShareFrames(VideoStorage storage) { this(storage, new FramedVideoComposer()); }
 
-    StorageEntryShareFrames(VideoStorage storage, FramedVideoComposer composer) { this.storage = storage; this.composer = composer; }
+    StorageEntryShareFrames(VideoStorage storage, FramedVideoComposer composer) {
+        AppResources.initialize(ShareFrameOverlay.class);
+        this.storage = storage;
+        this.composer = composer;
+    }
 
     @Override
     public void requireConfigured() { storage.requireConfigured(); }

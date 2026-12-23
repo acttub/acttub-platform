@@ -2,6 +2,8 @@ package com.acttub.actingapi.coaching.memory.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -111,6 +113,66 @@ class ActorMemoryUpdateWorkerTest {
         });
     }
 
+    /** 서버가 꺼지며 끊긴 갱신은 실패가 아니다 — 보고 없이 사유 shutdown 으로 대기로 돌린다(SOMA-1332). */
+    @Test
+    void anUpdateCutOffByShutdownIsReleasedWithoutAReport() {
+        updates.claimable = true;
+        updates.material = material();
+        updates.completeFailure = new IllegalStateException("model call was interrupted", new InterruptedException());
+
+        worker().runOnce(NOW);
+
+        assertThat(updates.released).containsExactly("shutdown");
+        assertThat(reporter.reports()).isEmpty();
+    }
+
+    /** 모델 읽기 시간 초과는 InterruptedIOException 이지만 배포 종료가 아니다 — 실패로 보고한다. */
+    @Test
+    void aReadTimeoutIsReportedNotTakenForAShutdown() {
+        updates.claimable = true;
+        updates.material = material();
+        updates.completeFailure = new IllegalStateException("model call failed", new SocketTimeoutException("Read timed out"));
+
+        worker().runOnce(NOW);
+
+        assertThat(updates.released).containsExactly("memory_update_failed");
+        assertThat(reporter.contexts()).containsExactly("ActorMemoryUpdateWorker.update operation_id=" + JOB);
+    }
+
+    /** OkHttp 의 호출 시한("timeout")처럼 SocketTimeoutException 이 아닌 InterruptedIOException 도 배포 종료가 아니다. */
+    @Test
+    void aCallTimeoutIsReportedNotTakenForAShutdown() {
+        updates.claimable = true;
+        updates.material = material();
+        updates.completeFailure = new IllegalStateException("model call failed", new InterruptedIOException("timeout"));
+
+        worker().runOnce(NOW);
+
+        assertThat(updates.released).containsExactly("memory_update_failed");
+        assertThat(reporter.contexts()).containsExactly("ActorMemoryUpdateWorker.update operation_id=" + JOB);
+    }
+
+    /** 인터럽트된 스레드에 연결을 내주지 않는 DB 풀에서도 끊긴 갱신은 반납된다. 반납 뒤 인터럽트 표시는 되살아 있다. */
+    @Test
+    void aShutdownReleaseReachesAStoreThatRefusesInterruptedThreads() {
+        updates.claimable = true;
+        updates.material = material();
+        updates.refuseInterrupted = true;
+        updates.completeFailure = new IllegalStateException("model call was interrupted", new InterruptedException());
+
+        boolean interruptedAfter;
+        Thread.currentThread().interrupt();
+        try {
+            worker().runOnce(NOW);
+        } finally {
+            interruptedAfter = Thread.interrupted();
+        }
+
+        assertThat(interruptedAfter).isTrue();
+        assertThat(updates.released).containsExactly("shutdown");
+        assertThat(reporter.reports()).isEmpty();
+    }
+
     @Test
     void failedUpdateIsReleasedAndALeaseLostWhileReleasingIsReportedToo() {
         updates.claimable = true;
@@ -150,6 +212,20 @@ class ActorMemoryUpdateWorkerTest {
         });
         assertThat(telemetry.calls()).extracting(call -> call.metadata().get("memory_part"))
                 .containsExactly("fields", "coaching_profile");
+    }
+
+    /** 맞춤 코칭을 쓰다 끊겨도 맞춤 코칭 없이 완료로 닫지 않는다 — 보고 없이 대기로 돌려 다음 서버가 다시 갱신한다(SOMA-1332). */
+    @Test
+    void anUpdateCutOffWhileWritingTheCoachingProfileIsReleasedWithoutAReport() {
+        updates.claimable = true;
+        updates.material = material();
+        updates.profileFailure = new IllegalStateException("model call was interrupted", new InterruptedException());
+
+        worker().runOnce(NOW);
+
+        assertThat(updates.completed).isEmpty();
+        assertThat(updates.released).containsExactly("shutdown");
+        assertThat(reporter.reports()).isEmpty();
     }
 
     @Test
@@ -205,6 +281,7 @@ class ActorMemoryUpdateWorkerTest {
         MemoryUpdateMaterial material;
         RuntimeException completeFailure;
         RuntimeException releaseFailure;
+        boolean refuseInterrupted;
         ProfileMaterial profile;
         RuntimeException profileFailure;
 
@@ -265,6 +342,10 @@ class ActorMemoryUpdateWorkerTest {
 
         @Override
         public void release(UUID jobId, UUID leaseToken, String reason, Instant now) {
+            if (refuseInterrupted && Thread.currentThread().isInterrupted()) {
+                // Hikari 는 쉬는 연결이 없으면 인터럽트된 스레드에 연결을 내주지 않는다.
+                throw new IllegalStateException("Interrupted during connection acquisition");
+            }
             released.add(reason);
             if (releaseFailure != null) {
                 throw releaseFailure;

@@ -1,7 +1,8 @@
 package com.acttub.actingapi;
 
-import org.springframework.boot.SpringApplication;
+import com.acttub.actingapi.platform.observability.CarrierPinLog;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 
 /**
@@ -51,6 +52,8 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
 public class ActingApiApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(ActingApiApplication.class, args);
+        new SpringApplicationBuilder(ActingApiApplication.class)
+                .initializers(context -> CarrierPinLog.start())
+                .run(args);
     }
 }

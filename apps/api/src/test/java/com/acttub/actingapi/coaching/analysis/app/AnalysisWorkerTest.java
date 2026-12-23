@@ -2,7 +2,9 @@ package com.acttub.actingapi.coaching.analysis.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -98,6 +100,61 @@ class AnalysisWorkerTest {
     void unclassifiedFailureReleasesForRetryAndIsReported() {
         assertReportedTransition(
                 new IllegalStateException("unclassified"), "release", FailureKind.UNEXPECTED);
+    }
+
+    /** 서버가 꺼지며 끊긴 분석은 실패가 아니다 — 보고 없이 대기로 돌린다(SOMA-1332). 사유는 {@code WorkerShutdownReleaseIT} 가 본다. */
+    @Test
+    void anAnalysisCutOffByShutdownIsReleasedWithoutAReport() {
+        assertUnreportedTransition(
+                new IllegalStateException("model call was interrupted", new InterruptedException()), "release");
+    }
+
+    /** 저장소 읽기 시간 초과는 InterruptedIOException 이지만 배포 종료가 아니다 — 실패로 보고한다. */
+    @Test
+    void aReadTimeoutIsReportedNotTakenForAShutdown() {
+        assertReportedTransition(
+                SdkClientException.builder()
+                        .message("read timed out")
+                        .cause(new SocketTimeoutException("Read timed out"))
+                        .build(),
+                "release",
+                FailureKind.EXTERNAL);
+    }
+
+    /**
+     * 연결·호출 시간 초과는 SocketTimeoutException 이 아닌 InterruptedIOException 으로도 온다(저장소 클라이언트의
+     * ConnectTimeoutException, OkHttp 의 호출 시한 "timeout") — 그것도 배포 종료가 아니다.
+     */
+    @Test
+    void aConnectOrCallTimeoutIsReportedNotTakenForAShutdown() {
+        assertReportedTransition(
+                SdkClientException.builder()
+                        .message("connect timed out")
+                        .cause(new InterruptedIOException("timeout"))
+                        .build(),
+                "release",
+                FailureKind.EXTERNAL);
+    }
+
+    /** 인터럽트된 스레드에 연결을 내주지 않는 DB 풀에서도 끊긴 분석은 반납된다. 반납 뒤 인터럽트 표시는 되살아 있다. */
+    @Test
+    void aShutdownReleaseReachesAStoreThatRefusesInterruptedThreads() {
+        FakeStore store = new FakeStore(context());
+        store.refuseInterrupted = true;
+        RecordingFailureReporter reporter = new RecordingFailureReporter();
+        AnalysisWorker worker = worker(store, (path, context) -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("model call was interrupted", new InterruptedException());
+        }, reporter);
+        boolean interruptedAfter;
+        try {
+            assertThat(worker.runOnce(NOW)).isTrue();
+        } finally {
+            interruptedAfter = Thread.interrupted();
+        }
+        assertThat(interruptedAfter).isTrue();
+        assertThat(store.transitions).containsExactly("claim", "release");
+        assertThat(reporter.reports()).isEmpty();
     }
 
     @Test
@@ -391,6 +448,7 @@ class AnalysisWorkerTest {
         private AnalysisResult result;
         private RuntimeException failFailure;
         private RuntimeException releaseFailure;
+        private boolean refuseInterrupted;
 
         private FakeStore(AnalysisContext context) {
             this.context = context;
@@ -422,6 +480,10 @@ class AnalysisWorkerTest {
 
         @Override
         public void release(UUID operation, UUID token, String classification, Instant now) {
+            if (refuseInterrupted && Thread.currentThread().isInterrupted()) {
+                // Hikari 는 쉬는 연결이 없으면 인터럽트된 스레드에 연결을 내주지 않는다.
+                throw new IllegalStateException("Interrupted during connection acquisition");
+            }
             transitions.add("release");
             if (releaseFailure != null) throw releaseFailure;
         }

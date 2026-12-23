@@ -1,8 +1,8 @@
 /**
  * 웹 블로그 글쓰기(SOMA-834) — 운영 API `/v2/admin/blog/posts` 를 서버에서만 부른다(토큰은 브라우저로 나가지 않는다).
- * 호출 방식은 앱 광고 관리(app-ads.ts)와 같다. 다만 API 주소는 ACTTUB_API_BASE(기본 https://acttub.com)로 바꿀 수 있다.
+ * 호출 방식은 앱 광고 관리(app-ads.ts)와 같다.
  */
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from './app-ads'
 
 export { IMAGE_TYPES, MAX_IMAGE_BYTES }
@@ -167,8 +167,6 @@ export class BlogError extends Error {
   constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message) }
 }
 
-export const apiBase = (): string => `${(env('ACTTUB_API_BASE') || 'https://acttub.com').replace(/\/+$/, '')}/v2/admin`
-
 export function describe(status: number, body: unknown): string {
   const detail = body && typeof body === 'object' ? (body as { detail?: unknown }).detail : null
   if (status === 401) return '운영 API 인증에 실패했습니다.'
@@ -193,7 +191,7 @@ export async function blogCall(
   if (!token) throw new BlogError('블로그 관리용 서버 인증 설정이 없습니다.', 500)
   let response: Response
   try {
-    response = await request(new URL(`${apiBase()}${path}`), {
+    response = await request(new URL(acttubApiUrl(`/v2/admin${path}`)), {
       method: init.method ?? 'GET',
       headers: { Authorization: `Bearer ${token}`, ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),

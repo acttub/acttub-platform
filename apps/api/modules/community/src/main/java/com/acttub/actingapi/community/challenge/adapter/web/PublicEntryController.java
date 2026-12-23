@@ -4,6 +4,8 @@ import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 
 import java.util.UUID;
 import com.acttub.actingapi.community.challenge.app.EntryService;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 검색 엔진에 노출하지 않는다. 웹 페이지의 noindex 메타와 함께 응답에도 {@code X-Robots-Tag} 를 싣는다.
  */
 @RestController
+@Access(AccessLevel.OUTSIDE_GATE)
 class PublicEntryController {
     private final EntryService entries;
     private final FixedWindowRateLimiter limiter;

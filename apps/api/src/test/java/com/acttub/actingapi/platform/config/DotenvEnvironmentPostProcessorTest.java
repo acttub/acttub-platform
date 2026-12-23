@@ -19,6 +19,14 @@ import org.springframework.mock.env.MockEnvironment;
  */
 class DotenvEnvironmentPostProcessorTest {
 
+    /** 로컬 {@code .env} 의 실 API 키가 테스트로 흘러들면 스텁을 쓰는 줄 알았던 테스트가 진짜 호출을 한다. */
+    @Test
+    void gradleTestTaskDisablesDotenv() {
+        assertThat(System.getProperty("acttub.dotenv.enabled"))
+                .as("build.gradle.kts 의 test 작업에 systemProperty(\"acttub.dotenv.enabled\", \"false\") 를 둔다")
+                .isEqualTo("false");
+    }
+
     @Test
     void readsSimpleKeyValuePairs() {
         Map<String, Object> values = DotenvEnvironmentPostProcessor.parse(

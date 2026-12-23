@@ -117,7 +117,7 @@ export default function ChallengesScreen() {
   // 예전 주소 `?section=board`(게시판)로 오면 커뮤니티 탭으로 넘긴다 — 게시판은 독립 탭이 됐다(SOMA-1121).
   const { section: sectionParam } = useLocalSearchParams<{ section?: string }>();
   useEffect(() => {
-    if (sectionParam === 'board') router.navigate('/community');
+    if (sectionParam === 'board') router.navigate({ pathname: '/community', params: { section: 'board' } });
   }, [sectionParam, router]);
   const [tab, setTab] = useState<ChallengeTab>('popular');
   // 앱을 켠 뒤 미리 받아 둔 인기 목록이 있으면 그것으로 바로 그린다. 들어올 때마다 새로 받아 칸만 바꾼다(lib/last-reads).
