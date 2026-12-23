@@ -37,8 +37,13 @@
   한국어 요청의 지시문은 바뀌지 않는다.
 - 분량은 대사 5자 = 1초로 어림한 추정이다. ±25% 허용도 시험 가정이며 실제 낭독으로 보정하지 않았다. 화면은 「약 1분」으로만 보인다.
 - 수정: 성공한 수정만 센다. 생성 대본 한 건에 무료 3회이고 되돌려도 돌려주지 않는다. 다 쓰면 안내만 한다(결제·Pro 화면 없음).
-- 같은 request_id 는 모델을 한 번만 부른다. 24시간에 20개까지 만든다. 결말·소품은 그 사람의 최근 셋과 겹치지 않게 고르고,
-  20세 미만에게는 10대용 결말·소품만 쓴다.
+- 같은 request_id 는 모델을 한 번만 부른다. 결말·소품은 그 사람의 최근 셋과 겹치지 않게 고르고, 20세 미만에게는 10대용
+  결말·소품만 쓴다.
+- 하루 한도(SOMA-1210): 한국 시간 자정부터 만든 수로 센다(무료 코칭 한도와 같은 기준). 무료 한도가 걸리는 회원은 하루 3개,
+  그 밖(Pro·기존 회원 유예·무료 한도 꺼짐)은 하루 20개까지 만든다. 무료 판정은 리딩 대본 한도와
+  같은 결제 판정이라([billing.subscription 「무료 한도」](../billing/subscription.md#무료-한도-billing_free_limits_enabled-기본-false))
+  Pro 가 되면 다음 요청부터 바로 Pro 한도다. 앱은 무료 한도 응답이면 실패 화면에서 다시 만들기 대신 Pro 안내(`from=sample_script`)로
+  잇는다. 이 응답 코드를 모르는 옛 앱은 일반 실패 화면을 보인다.
 - 회원 전용이다(경로가 /v2/reading/** 밖). 게이트가 필수 동의(ai_analysis 포함)를 확인한다.
 - 확정은 기존 대본 저장을 그대로 쓴다(출처 typed, 생성 기록 id 가 요청 id, 대본 수 한도 동일). 배역 성별·나이대는 모델 값이다.
 - 탈퇴의 리딩 파기가 생성 기록을 함께 지운다.
@@ -49,8 +54,9 @@
 | 상황 | 응답 |
 |---|---|
 | 배역 수·분량이 범위 밖 | 422 sample_script_invalid_options |
-| 같은 request_id 가 아직 만드는 중(만든 지 5분 안) | 409 sample_script_in_progress. 5분이 지난 「만드는 중」은 버려진 것으로 보고 지운 뒤 새로 만든다(하루 20개에 다시 센다) |
-| 24시간 20개 초과 | 429 sample_script_daily_limit |
+| 같은 request_id 가 아직 만드는 중(만든 지 5분 안) | 409 sample_script_in_progress. 5분이 지난 「만드는 중」은 버려진 것으로 보고 지운 뒤 새로 만든다(하루 한도에 다시 센다) |
+| 무료 한도가 걸리는 회원이 하루 3개 초과 | 429 free_sample_script_daily_limit |
+| 그 밖의 회원이 하루 20개 초과 | 429 sample_script_daily_limit |
 | 모델 실패·검사 불통과 | 502 sample_script_failed (기록 없음, 같은 request_id 로 다시 가능) |
 | 없는 것·남의 것 | 404 sample_script_not_found |
 | 무료 수정 소진 | 429 sample_script_revision_limit |
@@ -62,12 +68,12 @@
 | 없는 버전으로 되돌림 | 422 sample_script_version_not_found |
 
 ## 검증 방법
-`CocreateRulesTest`·`ScriptCocreateServiceTest`(인계본 회귀 테스트의 검사·과금·실패 유지), `ScriptCocreateIT`(HTTP·Postgres, 확정 뒤
-리딩 대본 조회), 모바일 `tests/screens/script-cocreate.test.tsx`·`tests/script-cocreate.test.mjs`. 실제 모델은
+`CocreateRulesTest`·`ScriptCocreateServiceTest`(인계본 회귀 테스트의 검사·과금·실패 유지, 하루 한도), `ScriptCocreateIT`(HTTP·Postgres, 확정 뒤
+리딩 대본 조회), `ScriptCocreateLimitIT`(무료 3개·Pro 전환·Pro 20개·한국 시간 자정 초기화), 모바일 `tests/screens/script-cocreate.test.tsx`·`tests/script-cocreate.test.mjs`. 실제 모델은
 `ScriptCocreateLiveTest`(ACTTUB_SAMPLE_SCRIPT_LIVE_TEST=1, GEMINI_API_KEY)로 세 편을 만든다.
 
 ## 범위 밖
-리딩 탭의 「대본 같이 만들기」 입구, 액터브 추천 대본 고르기, 스트리밍 미리보기, Pro 과금, 실제 낭독 시간 보정, 영상 코칭에 대본
+리딩 탭의 「대본 같이 만들기」 입구, 액터브 추천 대본 고르기, 스트리밍 미리보기, 하루 한도 밖의 Pro 과금, 실제 낭독 시간 보정, 영상 코칭에 대본
 전문을 넘기는 것(지금은 장면 칸 셋만 채운다).
 
 ## 열린 질문

@@ -35,7 +35,7 @@ import { Image } from 'expo-image';
 import { useWaitExit } from '@/hooks/use-wait-exit';
 import { currentNetworkType } from '@/lib/reading/network';
 import { speakableText } from '@/lib/reading/tts/speakable';
-import { lineLanguage, speechLocaleFor, speechParts } from '@/lib/reading/line-language';
+import { guessLanguage, lineLanguage, speechLocaleFor, speechParts } from '@/lib/reading/line-language';
 import type { LineDraft } from '@/lib/reading/line-edit';
 import type { DialogueLine, ScriptLine } from '@/lib/reading/types';
 import { closeProgressQueue, openProgressQueue, trackLeavingSave, type ProgressQueue } from '@/lib/reading/progress-queue';
@@ -50,7 +50,7 @@ import { diffWords } from '@/lib/reading/word-diff';
 import { finishMonologueRun, isMonologue, livePosition, monologueChunks, monologueResults, sentenceIndexes } from '@/lib/reading/monologue';
 import { isLongLine, liveSentence, longCardHeight, nextSentence, splitSentences, turnSentences, windowStart } from '@/lib/reading/long-line';
 import { lineGroups } from '@/lib/reading/line-groups';
-import { beatMs, directionsBefore } from '@/lib/reading/direction-beat';
+import { BEAT_MIN_MS, beatMs, beatSpeechText, beatSpeechTimeoutMs, directionsBefore } from '@/lib/reading/direction-beat';
 import { directionLabel, readDialogueCount, readMyDialogueCount, reportCompletion, type DifferentView } from '@/lib/reading/session-results';
 import { readingRunCompleted, readingStopCounted, sessionHasRecognized } from '@/lib/practice/counted';
 import { StreakCelebrationScreen } from '@/components/streak-celebration-screen';
@@ -133,7 +133,7 @@ import { exampleVoicesMatch, type ExampleAudio } from '@/lib/reading/example-aud
 import { exampleLineUri, loadExampleAudio, prefetchExampleLines } from '@/lib/reading/example-audio-runtime';
 import { newRequestId } from '@/lib/request-id';
 import { loadListenPrefs, pauseMsFor } from '@/lib/reading/listen-prefs';
-import { setReadingPlaybackRate } from '@/lib/reading/tts/playback-rate';
+import { readingPlaybackRate, setReadingPlaybackRate } from '@/lib/reading/tts/playback-rate';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
 
 /**
@@ -237,6 +237,8 @@ export default function ReadingPlay() {
   const handsFree = session?.advance === 'timed';
   /** 자동 넘김의 쉬는 시간(초) — 배역 고르기에서 고른 값. 기본 2초. */
   const pauseSecRef = useRef(2);
+  /** 지문 읽어 주기(SOMA-1117) — 배역 고르기에서 고른 값. 기본은 끔. */
+  const directionVoiceRef = useRef(false);
   /**
    * 일시정지·이어서로 아래 버튼 줄이 바뀐 직후 잠깐 누름을 받지 않는다(11/1 폰 확인). 일시정지를 두 번 빠르게 누르면 같은 자리에
    * 새로 생긴 「그만하기」가 눌려 확인 없이 리딩이 끝났다. 끝 화면 버튼의 잠금(DONE_LOCK_MS)과 같은 방식이다.
@@ -648,6 +650,11 @@ export default function ReadingPlay() {
   const prepare = useCallback(async () => {
     // 모든 배역이 내 배역이면 상대 대사가 없어 목소리를 준비하지 않는다.
     if (!hasPartnerLines) {
+      // 지문 읽어 주기(SOMA-1117)는 상대 대사가 없어도 기기 목소리를 쓴다.
+      if (directionVoiceRef.current) {
+        deviceVoiceRef.current = await hasDeviceVoice();
+        if (!mounted.current) return;
+      }
       startRunning();
       return;
     }
@@ -781,6 +788,7 @@ export default function ReadingPlay() {
       // 읽는 속도(SOMA-952)는 배역 고르기에서 고른 값 — 이 회차의 모든 목소리에 든다.
       setReadingPlaybackRate(listenPrefs.rate);
       pauseSecRef.current = listenPrefs.pauseSec;
+      directionVoiceRef.current = listenPrefs.directionVoice;
       // 전체 듣기·핸즈프리는 마이크를 열지 않으므로 권한이 없어도 시작한다.
       if (!micOk) {
         setPhase({ kind: 'need_mic' });
@@ -844,11 +852,44 @@ export default function ReadingPlay() {
   /** 시작 전 안내나 지문 멈춤 — 상대 읽기·내 차례 마이크를 열지 않는다. */
   const turnGated = tipOpen || beatOn;
   const runPaused = run?.status === 'paused';
+  // 지문 읽어 주기(SOMA-1117)를 켰으면 지문을 기기 목소리로(서버·앱 목소리 아님, 비용 없음) 읽고, 다 읽으면 넘긴다. 기기 목소리가
+  // 없거나 독백이면 지금처럼 정한 시간만 띄운다. 읽기가 바로 끝나도(실패) 최소 시간은 보이고, 끝을 알리지 않으면 넉넉한 시간 뒤에
+  // 놓아 준다. [다음]·일시정지·화면 나가기는 이 정리에서 읽기를 멈춘다. 멈춤이 끝나기 전엔 turnGated 라 마이크를 열지 않는다.
   useEffect(() => {
     if (!beatOn || !run || runPaused) return;
     const at = run.index;
-    const timer = setTimeout(() => setBeatDoneAt(at), beatDuration);
-    return () => clearTimeout(timer);
+    let alive = true;
+    const done = () => {
+      // 일시정지가 끊은 읽기도 끝난 것으로 돌아온다 — 정리보다 먼저 와도 다 읽은 것으로 치지 않는다(상대 차례의 stale 과 같다).
+      if (alive && runRef.current?.status !== 'paused') setBeatDoneAt(at);
+    };
+    const texts = beatLines.map((i) => run.lines[i].text);
+    const text = beatSpeechText(texts);
+    const speak = directionVoiceRef.current && deviceVoiceRef.current && !!script && !isMonologue(script.characters) && text.length > 0;
+    if (!speak) {
+      const timer = setTimeout(done, beatDuration);
+      return () => {
+        alive = false;
+        clearTimeout(timer);
+      };
+    }
+    let speaking = true;
+    let minTimer: ReturnType<typeof setTimeout> | undefined;
+    const startedAt = Date.now();
+    const cap = setTimeout(done, beatSpeechTimeoutMs(texts, readingPlaybackRate()));
+    // 목소리의 말은 상대 대사처럼 글자로 정한다 — 앱 표시 언어가 영어여도 한국어 지문은 한국어 목소리로 읽는다(SOMA-751).
+    void speakWithDevice(text, '', { locale: speechLocaleFor(guessLanguage(text)) }).then(() => {
+      speaking = false;
+      const left = BEAT_MIN_MS - (Date.now() - startedAt);
+      if (left > 0) minTimer = setTimeout(done, left);
+      else done();
+    });
+    return () => {
+      alive = false;
+      clearTimeout(cap);
+      if (minTimer) clearTimeout(minTimer);
+      if (speaking) stopDeviceVoice();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beatOn, run?.index, runPaused]);
 
