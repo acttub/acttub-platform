@@ -59,7 +59,7 @@ let openURL: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   setFirstTimeState('practiced');
   mockBirthDate = null;
   mockAdMobReady = true;

@@ -8,6 +8,8 @@ import com.acttub.actingapi.community.challenge.app.EntryRepository.MyEntry;
 import com.acttub.actingapi.community.challenge.app.EntryService;
 import com.acttub.actingapi.community.challenge.app.AiReportRepository.Report;
 import com.acttub.actingapi.community.challenge.app.AiReportService;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.*;
 /** 참여작 (challenge.entry, challenge.browse). 한국어 앱 회원 전용이다. */
 @RestController
 @RequestMapping("/v2")
+@Access(AccessLevel.PROTECTED)
 class EntryController {
     private final EntryService entries;
     private final AiReportService reports;

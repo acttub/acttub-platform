@@ -3,7 +3,7 @@
  * 댓글은 앱에서 다른 배우에게 보이는 글이라 본문을 보여 주지만, 저장본(ops-data)에는 남기지 않는다.
  * 팀이 쓴 댓글·팀 참여작의 댓글도 빼지 않고 "팀"으로 표시한다.
  */
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 import { challengeVideoTeamActors } from './challenge-videos'
 
 export type ChallengeCommentRow = {
@@ -21,7 +21,6 @@ export type ChallengeCommentRow = {
 }
 export type ChallengeCommentList = { comments: ChallengeCommentRow[]; count: number }
 
-const API_URL = 'https://acttub.com/v2/admin/challenge-comments'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ALIAS = /^[0-9a-f]{8}$/
 const TIMEOUT_MS = 15_000
@@ -75,7 +74,7 @@ export async function readChallengeComments(
   timeoutMs = TIMEOUT_MS,
 ): Promise<ChallengeCommentList> {
   if (!token) throw new ChallengeCommentError('댓글 조회용 서버 인증 설정이 없습니다.')
-  const url = new URL(API_URL)
+  const url = new URL(acttubApiUrl('/v2/admin/challenge-comments'))
   url.searchParams.set('limit', String(CHALLENGE_COMMENT_LIMIT))
   const actors = challengeVideoTeamActors()
   if (actors.length) url.searchParams.set('exclude_actors', actors.join(','))

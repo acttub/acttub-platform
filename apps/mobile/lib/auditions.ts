@@ -231,19 +231,6 @@ export function auditionSections(
   }));
 }
 
-/** 홈 카드 — 마감일이 있고 아직 안 지난 공고를 가까운 순으로 limit개. */
-export function urgentAuditions(
-  items: AuditionPosting[],
-  today: string,
-  limit: number,
-): { posting: AuditionPosting; days: number }[] {
-  return items
-    .map((posting) => ({ posting, days: daysUntil(posting.apply_end, today) }))
-    .filter((row): row is { posting: AuditionPosting; days: number } => row.days !== null && row.days >= 0)
-    .sort((a, b) => a.days - b.days || compareDeadline(a.posting, b.posting))
-    .slice(0, limit);
-}
-
 /** "2026-10-08" → "10/8". 못 읽으면 빈 문자열. */
 export function shortDate(date: string | null | undefined): string {
   const match = date?.match(/^\d{4}-(\d{2})-(\d{2})/);

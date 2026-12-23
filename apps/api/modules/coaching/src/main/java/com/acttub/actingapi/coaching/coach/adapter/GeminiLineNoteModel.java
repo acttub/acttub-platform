@@ -1,6 +1,7 @@
 package com.acttub.actingapi.coaching.coach.adapter;
 
 import com.acttub.actingapi.coaching.coach.app.LineNoteModel;
+import com.acttub.actingapi.integration.observation.GeminiUsage;
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
@@ -18,7 +19,7 @@ class GeminiLineNoteModel implements LineNoteModel {
     }
 
     @Override
-    public String generate(String prompt) {
+    public Output generate(String prompt) {
         GenerateContentConfig.Builder builder = GenerateContentConfig.builder()
                 .responseMimeType("application/json")
                 .temperature(0.4f)
@@ -29,6 +30,6 @@ class GeminiLineNoteModel implements LineNoteModel {
         GenerateContentResponse response = client.models.generateContent(model, prompt, config);
         String text = response.text();
         if (text == null || text.isBlank()) throw new IllegalStateException("line note model returned no text");
-        return text;
+        return new Output(text, model, GeminiUsage.tokens(response));
     }
 }

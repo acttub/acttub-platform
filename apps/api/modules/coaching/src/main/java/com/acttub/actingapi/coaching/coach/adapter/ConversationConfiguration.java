@@ -49,6 +49,7 @@ class ConversationConfiguration {
             com.google.genai.Client client,
             ObjectProvider<com.acttub.actingapi.coaching.coach.app.CoachPro> pro,
             FailureReporter failureReporter,
+            com.acttub.actingapi.platform.observability.LlmTelemetry telemetry,
             @org.springframework.beans.factory.annotation.Value("${ACTTUB_COACH_NOTE_DETAIL:true}") boolean enabled,
             @org.springframework.beans.factory.annotation.Value("${ACTTUB_COACH_NOTE_DETAIL_MODEL:gemini-3.1-pro-preview}") String model) {
         return com.acttub.actingapi.coaching.coach.app.LineNoteWriter.withOwnExecutor(
@@ -56,7 +57,8 @@ class ConversationConfiguration {
                 pro.getIfAvailable(() -> com.acttub.actingapi.coaching.coach.app.CoachPro.NONE),
                 new GeminiLineNoteModel(client, model),
                 conversations,
-                failureReporter);
+                failureReporter,
+                telemetry);
     }
 
     /**

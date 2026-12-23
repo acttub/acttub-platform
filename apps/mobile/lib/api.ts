@@ -41,9 +41,13 @@ import type { SignupDecision } from '@/lib/consent-entry-submission';
 import type { TransferRequestBody } from '@/lib/guest-transfer';
 import type { LoginRequestBody, LoginResponse } from '@/lib/login-flow';
 import type {
+  CreditPatch,
   CreditPayload,
   Portfolio,
   PortfolioCredit,
+  PortfolioOrder,
+  PortfolioPhotoIntent,
+  PortfolioPhotoIntentRequest,
   PortfolioShare,
 } from '@/lib/portfolio';
 import type { ProfilePayload, ServerProfile } from '@/lib/profile-form';
@@ -604,7 +608,7 @@ export const api = {
   /** 경력 수정. 보낸 항목만 바꾼다. */
   updatePortfolioCredit(
     creditId: string,
-    patch: Partial<CreditPayload>,
+    patch: CreditPatch,
   ): Promise<PortfolioCredit> {
     return request<PortfolioCredit>(
       `/v2/portfolio/credits/${encodeURIComponent(creditId)}`,
@@ -623,7 +627,7 @@ export const api = {
   },
 
   /** 경력 순서 바꾸기. 지금 있는 id 를 원하는 순서로 전부 보낸다(다르면 422 order_mismatch). */
-  reorderPortfolioCredits(order: { ids: string[] }): Promise<Portfolio> {
+  reorderPortfolioCredits(order: PortfolioOrder): Promise<Portfolio> {
     return request<Portfolio>(
       '/v2/portfolio/credits/order',
       jsonInit(order, 'PUT'),
@@ -632,10 +636,7 @@ export const api = {
   },
 
   /** 포트폴리오 사진을 올릴 주소. 열한 번째는 422 portfolio_photo_limit_exceeded. */
-  createPortfolioPhotoIntent(input: {
-    content_type: string;
-    size_bytes: number;
-  }): Promise<{ photo_id: string; upload_url: string; expires_at: string }> {
+  createPortfolioPhotoIntent(input: PortfolioPhotoIntentRequest): Promise<PortfolioPhotoIntent> {
     return request('/v2/portfolio/photos', jsonInit(input), { timeoutMs: 30_000 });
   },
 
@@ -656,7 +657,7 @@ export const api = {
     );
   },
 
-  reorderPortfolioPhotos(order: { ids: string[] }): Promise<Portfolio> {
+  reorderPortfolioPhotos(order: PortfolioOrder): Promise<Portfolio> {
     return request<Portfolio>(
       '/v2/portfolio/photos/order',
       jsonInit(order, 'PUT'),

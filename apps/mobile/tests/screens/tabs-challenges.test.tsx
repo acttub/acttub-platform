@@ -575,6 +575,6 @@ test('예전 게시판 주소(?section=board)로 오면 커뮤니티 탭으로 �
   mockParams.section = 'board';
   listChallenges.mockResolvedValue(page([card()]));
   await render(<ChallengesScreen />);
-  expect(mockRouter.navigate).toHaveBeenCalledWith('/community');
+  expect(mockRouter.navigate).toHaveBeenCalledWith({ pathname: '/community', params: { section: 'board' } });
   delete mockParams.section;
 });

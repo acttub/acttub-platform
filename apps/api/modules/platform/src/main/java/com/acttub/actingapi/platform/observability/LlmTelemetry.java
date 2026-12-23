@@ -12,7 +12,10 @@ package com.acttub.actingapi.platform.observability;
  */
 public interface LlmTelemetry {
 
-    /** 끝난 호출 하나를 남긴다. 연습 세션이 null 이면 기록하지 않는다. */
+    /**
+     * 끝난 호출 하나를 남긴다. 원문을 남기는 기능은 연습 세션이 null 이면 기록하지 않는다. 계량만 남기는 기능
+     * ({@link LlmFeature#recordsContent()} 이 거짓)은 세션 없이도 남기고, 입력·출력·회원 번호는 구현이 싣지 않는다.
+     */
     void record(LlmCall call);
 
     /** 기록에 판정을 붙인다. 연습 세션이 null 이면 기록하지 않는다. */

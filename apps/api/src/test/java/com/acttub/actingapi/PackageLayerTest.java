@@ -118,6 +118,8 @@ class PackageLayerTest {
             // 앱 Pro 정기결제(SOMA-818)와 PG 심사 전용 테스트 결제(SOMA-620). 구독과 카드 등록 창의 상태가 넘어가는 길(SOMA-1184),
             // 요금제·Pro 권한·스토어 구독을 우리 상태로 옮기는 규칙(SOMA-1200)이 domain 에 산다.
             Map.entry("billing", FOUR_LAYERS),
+            // 권한(SOMA-1323). 기능이 「Pro 인가」를 묻는 Port 하나뿐이고 답은 아직 결제가 한다. 판정과 표가 옮겨 오면 층이 는다.
+            Map.entry("entitlement", Set.of("app")),
             // 앱 광고 칸(SOMA-876). 칸 목록·고르는 순서·A/B 배정이 domain 에 산다. 표는 JPA 로 읽고 쓴다(SOMA-1172).
             Map.entry("ads", FOUR_LAYERS),
             // 앱 설정(SOMA-939). 운영 값 묶음과 칸 검사만 있어 저장소·규칙 층이 없다 — 파일을 읽어 내려준다.
@@ -263,7 +265,7 @@ class PackageLayerTest {
     /**
      * Schema Entity를 자기 Adapter 바깥에서 호출하지 않음을 못박는다.
      *
-     * <p>{@code schema/EntityMappingIT}가 개수를 세어 <b>이사 중 빠뜨림</b>을 잡는다면, 이쪽은
+     * <p>{@code ClasspathScanIT}가 <b>이사 중 빠뜨림</b>(스캔 밖으로 나간 엔티티)을 잡는다면, 이쪽은
      * 반대로 <b>영속 구현이 Adapter 밖으로 새는 것</b>을 잡는다. Schema Entity와 Spring Data
      * repository는 자기 feature의 Adapter 내부에서만 사용한다 (ADR-024).
      */

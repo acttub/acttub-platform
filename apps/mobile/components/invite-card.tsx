@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
-import { Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 
 import { ActyMotion } from '@/components/ui/acty-motion';
 import { Button, TextButton } from '@/components/ui/buttons';
@@ -44,6 +44,17 @@ const FAIL_COPY: Record<RedeemFailReason, string> = {
   unknown: 'invite.failUnknown',
 };
 
+/**
+ * `invite_share` 의 result. 안드로이드 Share.share 는 사용자가 공유 창을 닫아도 sharedAction 으로 끝나므로(SOMA-1286)
+ * 안드로이드에서는 창이 열렸다는 것(sheet_opened)만 남기고 실제 공유(shared)로 세지 않는다. shared·dismissed 는 iOS 만 낸다.
+ */
+export type InviteShareResult = 'shared' | 'dismissed' | 'sheet_opened' | 'failed';
+
+function inviteShareResult(action: string): InviteShareResult {
+  if (action !== Share.sharedAction) return 'dismissed';
+  return Platform.OS === 'android' ? 'sheet_opened' : 'shared';
+}
+
 /** OS 공유 시트로 스토어 주소·코드·보상 조건을 보낸다. 공유 결과만 남기고 코드는 계측에 싣지 않는다. */
 async function shareInvite(code: string, from: ShareFrom): Promise<void> {
   const message = inviteShareMessage({
@@ -56,9 +67,9 @@ async function shareInvite(code: string, from: ShareFrom): Promise<void> {
   });
   try {
     const result = await Share.share({ message });
-    logEvent('invite_share', { from, result: result.action === Share.sharedAction ? 'shared' : 'dismissed' });
+    logEvent('invite_share', { from, result: inviteShareResult(result.action) });
   } catch {
-    logEvent('invite_share', { from, result: 'failed' });
+    logEvent('invite_share', { from, result: 'failed' satisfies InviteShareResult });
   }
 }
 

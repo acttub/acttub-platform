@@ -30,8 +30,9 @@ public class ScriptCocreateConfiguration {
 
     @Bean
     ScriptCocreateService scriptCocreateService(
-            ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts, ObjectMapper mapper, Clock clock) {
-        return new ScriptCocreateService(cocreations, model, scripts, mapper, clock,
+            ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts, ObjectMapper mapper,
+            com.acttub.actingapi.platform.observability.LlmTelemetry telemetry, Clock clock) {
+        return new ScriptCocreateService(cocreations, model, scripts, mapper, telemetry, clock,
                 bound -> ThreadLocalRandom.current().nextInt(bound));
     }
 }

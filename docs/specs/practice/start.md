@@ -70,13 +70,12 @@ practices.stage — 회차 진행 상태의 정본이다.
   `character`(인물 이해하기)·`concern`(고민 상담). 첫 행의 session_purpose에 저장하고 회차 응답에 그대로 싣는다. 다른 값·공백은 422(배열)다.
   없으면 null이고 코치는 지금 흐름 그대로다. 이어하기는 목적을 받지 않고 묶음 첫 회차의 목적을 물려받는다. 목적은 요청 지문에 든다(목적이
   없는 요청의 지문은 이 변경 전과 같다). 목적별 대화는 [practice.coach 「목적별 코칭」](coach.md#목적별-코칭-soma-719)이다.
-- 코칭 갈래는 experience_version(legacy·three_layers_v1)으로 남긴다. 서버의 신형 생성 플래그(`ACTTUB_THREE_LAYERS_ENABLED`, 기본
-  false)가 켜져 있고 계약 헤더(`X-Acttub-Contract`)가 three_layers_v1이면 장면·막힘을 적었는지와 무관하게 three_layers_v1(새 코치)이고,
-  그 밖은 legacy다(SOMA-508 hotfix). 웹·앱은 이 헤더를 보낸다. 적은 장면·막힘은 새 코치가 받아 쓴다(practice.coach). (v1 당시에는
-  상황·인물·목표·막힘 서술이 비어 있고 막힘 큰 갈래가 `그 외`일 때만 신형이었다.)
+- 코칭 갈래는 experience_version(legacy·three_layers_v1)으로 남긴다. 계약 헤더(`X-Acttub-Contract`)가 three_layers_v1이면 장면·막힘을
+  적었는지와 무관하게 three_layers_v1(새 코치)이고, 그 밖은 legacy다(SOMA-508 hotfix). 서버 설정은 이 판정에 끼지 않는다(신형 생성
+  스위치 `ACTTUB_THREE_LAYERS_ENABLED`는 dev·운영 모두 켠 채 끝나 지웠다). 웹·앱은 이 헤더를 보낸다. 적은 장면·막힘은 새 코치가 받아
+  쓴다(practice.coach). (v1 당시에는 상황·인물·목표·막힘 서술이 비어 있고 막힘 큰 갈래가 `그 외`일 때만 신형이었다.)
   본문에 `client_experience` 같은 필드는 없다(헤더가 정본이다). legacy 안의 분석·표현·기본 코치 선택은 막힘 입력으로 정한다(현행).
-  플래그를 꺼도 이미 만든 신형 자료는 계속 읽고 다시 분석하지 않는다. 전체를 신형으로 바꾸는 것은 별도 결정이다. 배포 환경의 플래그
-  값은 [DEPLOY-HOME §3](../../deploy/DEPLOY-HOME.md#3-actions와-일상-배포)에 있다.
+  헤더 없는 클라이언트까지 신형으로 바꾸는 것은 별도 결정이다.
 - 판정 순서: 시작은 같은 요청 id 재생 → 영상 확인(422 video_not_ready) → 하루 한도(429)다. 재시도는 같은 요청 id 재생 →
   없는·남의 회차(404) → 닫히지 않았거나 대화까지 끝난(conversation_closed) 회차(409 analysis_not_failed) → 묶음에 진행 중 회차(409 practice_in_progress) → 게스트 하루
   한도(429)다. 재시도에서는 409가 429보다 먼저다.
@@ -117,10 +116,11 @@ practices.stage — 회차 진행 상태의 정본이다.
 - 상황·인물·목표 301자, 막힘 서술 501자, 제목 201자: 422(배열). 같은 요청 id·다른 본문: 422 request_fingerprint_mismatch.
 
 ## 검증 방법
-- 플래그 켬·헤더 three_layers_v1·영상만 고르고 시작: practices 1행(root_id = 자기, ordinal 1, stage analyzing, 막힘 그 외/그 외, 상황·인물·목표
+- 헤더 three_layers_v1·영상만 고르고 시작: practices 1행(root_id = 자기, ordinal 1, stage analyzing, 막힘 그 외/그 외, 상황·인물·목표
   빈 문자열, experience_version three_layers_v1), ai_jobs 1행(kind analyze, pending).
-- 같은 조건에 플래그 끔: experience_version legacy. 헤더 없음: legacy.
-- 플래그 켬·헤더 three_layers_v1·상황·막힘(표현 › 감정)을 적고 시작: 저장값이 그대로이고 experience_version three_layers_v1.
+- 같은 조건에 헤더 없음: legacy.
+- 헤더 three_layers_v1이고 서버 환경에 옛 스위치 `ACTTUB_THREE_LAYERS_ENABLED=false`가 남아 있음: three_layers_v1.
+- 헤더 three_layers_v1·상황·막힘(표현 › 감정)을 적고 시작: 저장값이 그대로이고 experience_version three_layers_v1.
 - 헤더 없이 상황·막힘(표현 › 감정)을 적고 시작: experience_version legacy, 표현 갈래.
 - 같은 요청 id·같은 본문 두 번: 행 하나. 같은 id·다른 본문: 422 request_fingerprint_mismatch. 설정 화면만 다녀감: 행 없음.
 - 확정 안 된 영상: 422 video_not_ready.
@@ -144,7 +144,7 @@ practices.stage — 회차 진행 상태의 정본이다.
 ## 범위 밖
 - 이론 선택(스타니슬랍스키 등). 0.1.0에서 뺀다.
 - 시작 뒤 Scene Context 수정, 건너뛴 Scene Context를 나중에 채우는 화면(PRD 「지금 하지 않는 것」, ADR-021).
-- 계약 헤더가 없는 구형 클라이언트나 플래그가 꺼진 서버까지 신형(three_layers_v1)으로 바꾸는 것. 별도 결정이다.
+- 계약 헤더가 없는 구형 클라이언트까지 신형(three_layers_v1)으로 바꾸는 것. 별도 결정이다.
 
 ## 열린 질문
 - 다 올라갔다는 알림이 없다. 올리기는 앱 안 큐(압축 → PUT → 마무리)가 하고, 다 올라가도 로컬 알림을 띄우지 않는다. 그래서 안내는
