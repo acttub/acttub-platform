@@ -1,10 +1,22 @@
 package com.acttub.actingapi.coaching.coach.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import com.acttub.actingapi.coaching.coach.app.CoachSessionSnapshot;
+import com.acttub.actingapi.coaching.coach.app.CoachVideoSource;
+import com.acttub.actingapi.coaching.coach.app.DirectVideoCoach;
+import com.acttub.actingapi.coaching.coach.app.PriorContext;
+import com.acttub.actingapi.integration.llm.StructuredJson;
+import com.acttub.actingapi.integration.media.FaceMosaic;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.google.genai.Client;
@@ -55,5 +67,30 @@ class DirectVideoConfigurationTest {
                         "ACTTUB_COACH_HEDGE_REPLY_SECONDS=0", "ACTTUB_COACH_MODEL_B_SHARE=0")
                 .run(context -> assertThat(context.getBean(
                         com.acttub.actingapi.integration.observation.GeminiDirectVideoModel.Hedge.class).reply()).isZero());
+    }
+
+    @Test void theCoachMasksFacesOnAPlatformThreadEvenWhenTheRequestIsVirtual() {
+        List<Boolean> virtual = new CopyOnWriteArrayList<>();
+        FaceMosaic recording = new FaceMosaic() {
+            @Override public boolean available() { return true; }
+            @Override public Path render(Path source) {
+                virtual.add(Thread.currentThread().isVirtual());
+                throw new IllegalStateException("stop here");
+            }
+        };
+        runner.withBean(FaceMosaic.class, () -> recording).run(context -> {
+            when(context.getBean(CoachVideoSource.class).find(any(), any()))
+                    .thenReturn(new CoachVideoSource.Video("owned/video.mov", "video/quicktime", null, true));
+            var coach = context.getBean(DirectVideoCoach.class);
+            Thread request = Thread.ofVirtual().start(() -> catchThrowable(() -> coach.turn(session(), null, UUID.randomUUID())));
+            request.join();
+            assertThat(virtual).containsExactly(false);
+        });
+    }
+
+    private static CoachSessionSnapshot session() {
+        return new CoachSessionSnapshot(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                StructuredJson.MAPPER.createObjectNode(), "", "", "", 8000, "그 외", "그 외", null, "open", "", List.of(),
+                PriorContext.EMPTY, "legacy", 0, null, null).withCoachingState("three_layers_v1", 0, null, "open", "");
     }
 }

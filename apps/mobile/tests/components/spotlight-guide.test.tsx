@@ -12,10 +12,10 @@ const log = logEvent as jest.Mock;
 
 const STEPS: SpotlightStep[] = [
   { target: TARGET.homeStart, text: 'guide.spotFirstDone' },
-  { target: TARGET.shoot, text: 'guide.spotReadingTab', round: true },
+  { target: TARGET.tabReading, text: 'guide.spotDoneRead', round: true },
 ];
 const HOME_START = { x: 20, y: 300, width: 200, height: 60 };
-const SHOOT = { x: 170, y: 780, width: 56, height: 56 };
+const TAB_READING = { x: 170, y: 780, width: 56, height: 56 };
 
 // 앱처럼 루트의 그리는 쪽이 먼저 있고, 화면이 그 위에 가이드를 맡긴다.
 function App({ visible = true, steps = STEPS, onDone }: { visible?: boolean; steps?: SpotlightStep[]; onDone: (how: 'skip' | 'done') => void }) {
@@ -33,23 +33,23 @@ beforeEach(() => {
 
 afterEach(() => {
   clearTargetRect(TARGET.homeStart);
-  clearTargetRect(TARGET.shoot);
+  clearTargetRect(TARGET.tabReading);
 });
 
 test('단계마다 설명과 진행을 보이고, 다음·알겠어요로 끝까지 가면 done 으로 끝난다', async () => {
   setTargetRect(TARGET.homeStart, HOME_START);
-  setTargetRect(TARGET.shoot, SHOOT);
+  setTargetRect(TARGET.tabReading, TAB_READING);
   const onDone = jest.fn();
   await render(<App onDone={onDone} />);
 
   expect(screen.getByText('액티 · 1/2')).toBeOnTheScreen();
   expect(screen.getByText('첫 연습 끝!')).toBeOnTheScreen();
-  expect(screen.getByText('잘했어요. 다음 연습은 여기 연습 탭에서 해요. 코칭이랑 리딩 중에 골라서 할 수 있어요.')).toBeOnTheScreen();
+  expect(screen.getByText('잘했어요. 다음 연습은 아래 ‘연습’에서 이어갈 수 있어요.')).toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: '다음' }));
 
   expect(screen.getByText('액티 · 2/2')).toBeOnTheScreen();
-  expect(screen.getByText('대본 리딩')).toBeOnTheScreen();
+  expect(screen.getByText('첫 리딩 끝!')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: '다음' })).not.toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: '알겠어요' }));
@@ -60,14 +60,14 @@ test('단계마다 설명과 진행을 보이고, 다음·알겠어요로 끝까
 
 test('비친 자리를 누르면 다음 단계로 넘어간다', async () => {
   setTargetRect(TARGET.homeStart, HOME_START);
-  setTargetRect(TARGET.shoot, SHOOT);
+  setTargetRect(TARGET.tabReading, TAB_READING);
   const onDone = jest.fn();
   await render(<App onDone={onDone} />);
 
   await fireEvent.press(screen.getByRole('button', { name: '첫 연습 끝!' }));
   expect(screen.getByText('액티 · 2/2')).toBeOnTheScreen();
 
-  await fireEvent.press(screen.getByRole('button', { name: '대본 리딩' }));
+  await fireEvent.press(screen.getByRole('button', { name: '첫 리딩 끝!' }));
   expect(onDone.mock.calls).toEqual([['done']]);
 });
 
@@ -119,7 +119,7 @@ test('가이드를 내리면 사라지고, 다시 띄우면 첫 단계부터 보
   expect(screen.getByText('액티 · 2/2')).toBeOnTheScreen();
 
   await view.rerender(<App visible={false} onDone={onDone} />);
-  expect(screen.queryByText('대본 리딩')).not.toBeOnTheScreen();
+  expect(screen.queryByText('첫 리딩 끝!')).not.toBeOnTheScreen();
   expect(screen.queryByRole('button')).not.toBeOnTheScreen();
 
   await view.rerender(<App onDone={onDone} />);
@@ -232,7 +232,7 @@ test('다음 단계로 넘길 때는 자리를 한 번만 다시 잰다 — 넘�
     measured += 1;
   });
   setTargetRect(TARGET.homeStart, HOME_START);
-  setTargetRect(TARGET.shoot, SHOOT);
+  setTargetRect(TARGET.tabReading, TAB_READING);
   try {
     await render(<App onDone={jest.fn()} />);
     await act(async () => {

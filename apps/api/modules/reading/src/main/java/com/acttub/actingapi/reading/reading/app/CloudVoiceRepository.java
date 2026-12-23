@@ -23,7 +23,15 @@ public interface CloudVoiceRepository {
         for (String hash : hashes) if (findCache(hash) == null) return false;
         return true;
     }
-    /** 계정별 월 한도를 같은 계정의 기록과 직렬화해 검사한다. 캐시가 이미 있으면 차감 없이 성공한다. */
-    boolean recordSuccessWithinMonthlyCap(UUID userId, LocalDate day, CacheEntry entry, String model, String voice, int byteSize, Instant now, int cap);
-    void recordSuccess(UUID userId, LocalDate day, CacheEntry entry, String model, String voice, int byteSize, Instant now);
+    /**
+     * 계정별 월 한도를 같은 계정의 기록과 직렬화해 검사한다. 캐시가 이미 있으면 차감 없이 성공한다.
+     *
+     * @param stage 만든 단계(cloud-voice.md 「엔진과 단계」)
+     */
+    boolean recordSuccessWithinMonthlyCap(UUID userId, LocalDate day, CacheEntry entry, String model, String voice, String stage,
+            int byteSize, Instant now, int cap);
+
+    /** @param stage 만든 단계(cloud-voice.md 「엔진과 단계」) */
+    void recordSuccess(UUID userId, LocalDate day, CacheEntry entry, String model, String voice, String stage, int byteSize,
+            Instant now);
 }

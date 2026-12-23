@@ -11,7 +11,9 @@ import com.acttub.actingapi.coaching.memory.app.ActorMemory;
 import com.acttub.actingapi.coaching.memory.app.ActorMemoryService;
 import com.acttub.actingapi.coaching.memory.app.BlankMemoryValue;
 import com.acttub.actingapi.coaching.memory.domain.ActorMemoryFields;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -40,6 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/me/memory")
+@Access(AccessLevel.PROTECTED)
 class ActorMemoryController {
     /** pydantic Literal 오류 메시지 형식: 마지막 항목만 or 로 잇는다. */
     private static final String EXPECTED_FIELDS =

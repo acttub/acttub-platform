@@ -150,6 +150,24 @@ test('만들기에 실패하면 방향 화면으로 돌아와 이유를 보인�
   expect(mockRouter.back).toHaveBeenCalled();
 });
 
+test('무료 하루 한도(free_sample_script_daily_limit)면 실패 화면이 한도를 알리고 다시 만들기 대신 [Pro로 하루 20번]이 Pro 안내로 간다', async () => {
+  createSampleScript.mockRejectedValue(new ApiError(429, 'limit', 'free_sample_script_daily_limit'));
+  await reachDirection();
+  await fireEvent.press(screen.getByRole('button', { name: '대본 만들기' }));
+
+  expect(await screen.findByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeOnTheScreen();
+  expect(screen.getByText('내일 다시 무료로 만들 수 있어요.')).toBeOnTheScreen();
+  expect(screen.queryByText('대본을 만들지 못했어요')).toBeNull();
+  expect(screen.queryByRole('button', { name: '다시 만들기' })).toBeNull();
+  expect(screen.getByRole('button', { name: '내 대본 넣기' })).toBeOnTheScreen();
+  expect(logEvent).toHaveBeenCalledWith('free_limit_shown', { kind: 'sample_script', from: 'cocreate' });
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Pro로 하루 20번' }));
+  expect(logEvent).toHaveBeenCalledWith('free_limit_action', { kind: 'sample_script', action: 'pro' });
+  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/pro', params: { from: 'sample_script' } });
+  expect(createSampleScript).toHaveBeenCalledTimes(1);
+});
+
 test('수정하기 — 바꾼 것이 없으면 적용을 누를 수 없고, 고치면 새 버전과 남은 횟수를 보이며 이전 버전으로 되돌릴 수 있다', async () => {
   createSampleScript.mockResolvedValue(sample());
   reviseSampleScript.mockResolvedValue(sample({ version: 2, version_count: 2, revisions_used: 1, revisions_left: 2, title: '고친 서랍', note: '마지막 대사를 담담하게 바꿨어요.' }));

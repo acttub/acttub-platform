@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.CardResponse;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.CharacterInput;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.CharacterPatchInput;
@@ -58,6 +60,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/reading/scripts")
+@Access(AccessLevel.PROTECTED)
 class ScriptController {
     private final ScriptService scripts;
     private final AccessGate auth;

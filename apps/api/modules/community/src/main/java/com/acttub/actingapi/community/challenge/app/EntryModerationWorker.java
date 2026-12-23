@@ -4,6 +4,7 @@ import java.time.Clock;
 import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import org.springframework.stereotype.Service;
 
 /**
@@ -18,11 +19,13 @@ public class EntryModerationWorker {
     private final EntryModerationRepository moderations;
     private final EntryModerationModel model;
     private final FailureReporter failures;
+    private final LlmTelemetry telemetry;
     private final Clock clock;
 
     public EntryModerationWorker(EntryModerationRepository moderations, EntryModerationModel model, FailureReporter failures,
-                                 Clock clock) {
-        this.moderations = moderations; this.model = model; this.failures = failures; this.clock = clock;
+                                 LlmTelemetry telemetry, Clock clock) {
+        this.moderations = moderations; this.model = model; this.failures = failures; this.telemetry = telemetry;
+        this.clock = clock;
     }
 
     /** @return 참여작을 집었으면 {@code true}(성공·실패와 무관). 할 일이 없거나 검사할 수 없는 기동이면 {@code false} */
@@ -31,7 +34,8 @@ public class EntryModerationWorker {
         var job = moderations.claim(ChallengeRules.MODERATION_MAX_ATTEMPTS, clock.instant());
         if (job == null) return false;
         try {
-            var output = model.judge(job.video(), EntryModerationPrompt.instruction(job.line(), job.caption()));
+            var output = ModerationCalls.judge(model, telemetry, job.video(),
+                    EntryModerationPrompt.instruction(job.line(), job.caption()));
             moderations.judged(job, EntryModerationParser.parse(output.text()), output.model(), clock.instant());
         } catch (RuntimeException failure) {
             failures.report(failure, new FailureContext("EntryModerationWorker.judge", job.entryId()));

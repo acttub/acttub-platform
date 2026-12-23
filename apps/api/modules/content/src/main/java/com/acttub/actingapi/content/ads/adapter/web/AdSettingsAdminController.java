@@ -9,6 +9,8 @@ import java.util.Set;
 
 import com.acttub.actingapi.content.admin.app.AdminService;
 import com.acttub.actingapi.content.ads.app.AdFrequency;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import tools.jackson.databind.JsonNode;
@@ -33,6 +35,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
+@Access(AccessLevel.OUTSIDE_GATE)
 class AdSettingsAdminController {
     private static final Set<String> FIELDS = Set.of("window_minutes", "window_cap", "first_day_cap");
 

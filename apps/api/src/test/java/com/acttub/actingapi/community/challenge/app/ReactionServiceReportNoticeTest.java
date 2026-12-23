@@ -35,7 +35,7 @@ class ReactionServiceReportNoticeTest {
 
     private static List<ReportNotifier.Notice> file(Filed result, String note) {
         List<ReportNotifier.Notice> sent = new ArrayList<>();
-        ReactionService service = new ReactionService(null, repository(result), new CanonicalJson(new ObjectMapper()),
+        ReactionService service = new ReactionService(null, repository(result), null, new CanonicalJson(new ObjectMapper()),
                 Clock.fixed(Instant.parse("2026-11-04T07:00:00Z"), ZoneOffset.UTC), sent::add);
         service.report(REPORTER, UUID.randomUUID(), "challenge", TARGET, "copyright", note);
         return sent;

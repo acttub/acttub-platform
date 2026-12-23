@@ -1,4 +1,4 @@
-# PR 게이트 CI — dev·main으로 향하는 PR에서 웹·API·모바일·ops를 검증합니다.
+# PR 게이트 CI — dev·main으로 향하는 PR에서 웹·API·모바일·ops·pron을 검증합니다.
 # 이 잡들을 ruleset 의 required status check 로 넣어야 초록불이어야만 머지가 됩니다.
 # check 의 context 는 잡 id 가 아니라 `name:` 전체라, 잡 이름을 바꾸면 ruleset
 # "Require pull requests and checks (dev, main)" 의 필수 검사 목록도 고칩니다.
@@ -43,6 +43,10 @@ jobs:
       - name: 문서 참조
         run: python3 .github/scripts/doc-refs.py
 
+      # 잠금 파일·docs 자리·루트 CLAUDE.md 줄 수. 문서만 바뀐 PR 에서도 돌도록 판정과 상관없이 돈다.
+      - name: 저장소 배치
+        run: python3 .github/scripts/repo-rules.py
+
       - name: 변경 범위 판정
         id: changes
         env:
@@ -67,6 +71,16 @@ jobs:
         if: steps.changes.outputs.web == 'true'
         run: pnpm install --frozen-lockfile
 
+      # 커밋한 웹 API 타입이 apps/api/spec/openapi.json 의 생성 결과와 같은지 본다. 생성물은 build·typecheck 가 읽는다.
+      - name: 웹 API 타입
+        if: steps.changes.outputs.web == 'true'
+        run: |
+          pnpm --filter web generate:v2-schema
+          git diff --exit-code -- apps/web/src/lib/api/v2-schema.d.ts || {
+            echo "::error file=apps/web/src/lib/api/v2-schema.d.ts::apps/api/spec/openapi.json 의 생성 결과와 다르다. pnpm --filter web generate:v2-schema 로 다시 만들어 커밋한다(손으로 고치지 않는다)."
+            exit 1
+          }
+
       - name: Lint
         if: steps.changes.outputs.web == 'true'
         run: pnpm lint
@@ -76,9 +90,12 @@ jobs:
       # Build를 typecheck보다 먼저 돌려야 합니다: next build가 next-env.d.ts와
       # .next/types(typedRoutes)를 생성해야 tsc가 *.png import·라우트 타입을 해석합니다.
       # 이 산출물들은 gitignore라 클린 체크아웃엔 없습니다.
-      # API_ORIGIN은 빌드 시점에 굳지만, 여기서는 컴파일 여부만 보므로 기본값을 씁니다.
+      # API_ORIGIN은 빌드 시점에 굳지만 기본값을 씁니다. 이 빌드를 띄우는 「결제 e2e」도 /v2 를 브라우저 안의 가짜 api 로
+      # 받아 프록시를 쓰지 않습니다.
       - name: Build
         if: steps.changes.outputs.web == 'true'
+        env:
+          NEXT_PUBLIC_BILLING_WEB_ENABLED: 'true'
         run: pnpm build
 
       - name: Typecheck
@@ -88,6 +105,11 @@ jobs:
       - name: Test
         if: steps.changes.outputs.web == 'true'
         run: pnpm --filter web test:coverage
+
+      # 러너에 깔린 Google Chrome 을 쓴다.
+      - name: 결제 e2e
+        if: steps.changes.outputs.web == 'true'
+        run: pnpm --filter web test:e2e
 
       - uses: actions/upload-artifact@v4
         if: steps.changes.outputs.web == 'true'
@@ -189,14 +211,31 @@ jobs:
         with:
           fetch-depth: 2
 
-      # smoke 가 읽지 않는 경로(apps/mobile·apps/ops·deploy/monitoring·문서)만 바뀐 dev PR 은 단계를 건너뜁니다.
-      # restore 판정은 그와 따로 restore-db.sh 왕복만 켭니다.
+      # smoke 가 읽지 않는 경로(apps/mobile·ops 화면 코드·deploy/monitoring·문서)만 바뀐 dev PR 은 단계를 건너뜁니다.
+      # restore 판정은 그와 따로 restore-db.sh 왕복만, pron 판정은 「pron 테스트」만 켭니다.
       - name: 변경 범위 판정
         id: changes
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: .github/scripts/ci-changes.sh
+
+      # apps/pron 의 규칙 테스트(모델 없이 돈다). 파이썬 버전은 apps/pron/Dockerfile 의 FROM 과 같게 둔다.
+      - uses: actions/setup-python@v7
+        if: steps.changes.outputs.pron == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/pron/requirements.txt
+
+      - name: Install pron
+        if: steps.changes.outputs.pron == 'true'
+        run: pip install -r apps/pron/requirements.txt pytest==9.2.0
+
+      - name: pron 테스트
+        if: steps.changes.outputs.pron == 'true'
+        working-directory: apps/pron
+        run: python -m pytest tests
 
       # smoke.sh 가 bootJar 를 직접 굽습니다.
       - uses: ./.github/actions/setup-java-gradle
@@ -209,6 +248,7 @@ jobs:
           .github/scripts/dev-merge-digest-test.sh
           .github/scripts/doc-refs-test.sh
           .github/scripts/grafana-drift-notify-test.sh
+          .github/scripts/repo-rules-test.sh
           .github/scripts/jira-status-test.sh
           deploy/guard-test.sh
           deploy/home/deploy-test.sh
@@ -219,13 +259,13 @@ jobs:
       - uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3
         if: steps.changes.outputs.smoke == 'true'
 
-      # 배포 산출물 검증(SOMA-489)입니다. api·web 컨테이너 이미지를 굽고(push 없음) deploy/home/compose.yml 을
+      # 배포 산출물 검증(SOMA-489)입니다. api·web·ops 컨테이너 이미지를 굽고(push 없음) deploy/home/compose.yml 을
       # 실제 배포 스크립트(deploy/home/deploy.sh)로 임시 프로젝트에 띄워 web·proxy 경유 /·/health 와 commit 대조,
       # 같은 sha 재실행의 멱등성(두 번 돌려도 결과가 같음), 부하를 건 채 다른 sha 로 재배포할 때 실패 0(무중단),
       # healthy 실패·commit 불일치에서 옛 판으로 되돌리기까지 판정합니다.
       # 실제 앱 위의 restore-db.sh 왕복은 restore 판정일 때만 돕니다(SMOKE_RESTORE).
-      # 웹 이미지는 Docker 안에서 빌드되므로 이 잡에 node 가 없어도 됩니다. cloudflared·backup 프로필은 빠집니다.
-      - name: Smoke (docker build ×2 · deploy.sh · compose)
+      # 웹·ops 이미지는 Docker 안에서 빌드되므로 이 잡에 node 가 없어도 됩니다. 프로필은 ops 만 켜고 cloudflared·backup·pron 은 빠집니다.
+      - name: Smoke (docker build ×3 · deploy.sh · compose)
         if: steps.changes.outputs.smoke == 'true'
         env:
           # API 이미지 apt 레이어 캐시. PR 은 읽기만 하고 매일 dev schedule·수동 실행이 dev 범위에 쓴다(deploy.yml 은 읽기만).
@@ -369,9 +409,7 @@ jobs:
   # 같은 파일을 두 러너가 함께 재면 분기 번호 체계가 달라 Sonar 에서 분기가 두 벌로 잡히므로,
   # 커버리지는 파일마다 한 러너만 잽니다(package.json 의 test:coverage 제외 목록과 jest.collectCoverageFrom).
   #
-  # ⚠ expo lint·tsc 는 일부러 뺐습니다. expo lint 는 Expo 전체 트리 설치가 필요해
-  # 20초짜리 잡을 몇 분으로 늘리고, tsc 는 typedRoutes 타입(.expo/types, gitignore)이
-  # 클린 체크아웃에 없어 실재하는 라우트를 전부 오류로 냅니다.
+  # ⚠ expo lint 는 일부러 뺐습니다. Expo 전체 트리 설치가 필요해 20초짜리 잡을 몇 분으로 늘립니다.
   mobile:
     name: mobile (node --test)
     runs-on: ubuntu-latest
@@ -401,6 +439,23 @@ jobs:
       - name: Install
         if: steps.changes.outputs.mobile == 'true'
         run: npm ci
+
+      # git diff 는 추적하지 않는 파일을 보지 않는다. 생성 파일을 지운 채 올린 PR 도 잡도록 add -N 으로 다시 생긴 파일도 차이에 넣는다.
+      - name: 앱 API 타입
+        if: steps.changes.outputs.mobile == 'true'
+        run: |
+          npm run generate:v2-schema
+          git add --intent-to-add lib/api/v2-schema.d.ts
+          git diff --exit-code -- lib/api/v2-schema.d.ts || {
+            echo "::error file=apps/mobile/lib/api/v2-schema.d.ts::apps/api/spec/openapi.json 의 생성 결과와 다르다. apps/mobile 에서 npm run generate:v2-schema 로 다시 만들어 커밋한다(손으로 고치지 않는다)."
+            exit 1
+          }
+
+      # 화면·lib·테스트 전체를 tsc 로 본다. typedRoutes 타입(.expo/types)은 gitignore 라 클린 체크아웃에 없고,
+      # 없으면 라우트 문자열 검사가 오류 없이 꺼진다. 그래서 expo customize 로 dev server 없이 먼저 만든다.
+      - name: 타입 검사
+        if: steps.changes.outputs.mobile == 'true'
+        run: npm run typecheck
 
       # .ts 를 그대로 import 합니다(Node 타입 스트리핑). 웹과 달리 커스텀 로더가 없습니다.
       - name: Test
@@ -574,3 +629,96 @@ jobs:
           path: |
             apps/api/build/note-continuity-eval
             apps/api/build/reports/tests/test
+
+  # 코치 프롬프트(apps/api/src/main/resources/coaching/**)가 바뀐 PR 에서 평가 장면이 읽는 프롬프트가 달라졌는지 보고,
+  # 달라진 장면만 바꾸기 전·후 프롬프트로 불러 견준 결과를 PR 댓글·잡 요약에 남깁니다(SOMA-1318).
+  # 평가 묶음·기준·비용은 apps/api/coach-eval/README.md. 규칙 위반이 있어도 잡은 초록입니다(경보) — ruleset 의 필수 검사에 넣지 않았습니다.
+  # 달라진 장면이 없으면 모델을 부르지 않고 잡 요약에만 적습니다. GEMINI_COACH_API_KEY 시크릿이 없거나 포크 PR 이면 「키 없음으로 건너뜀」만 남깁니다.
+  coach-eval:
+    name: coach-eval (프롬프트 변경 PR 의 코치 응답 평가)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    # 최대 36회를 차례로 부른다. 답 하나는 보통 4~10초이고 가끔 90초(호출 제한 시간)까지 멈춘다.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: 변경 범위 판정
+        id: scope
+        run: |
+          set -euo pipefail
+          files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+          printf '%s\n' "$files" > "$RUNNER_TEMP/changed-files.txt"
+          prompts=false; tooling=false
+          if grep -q '^apps/api/src/main/resources/coaching/' <<< "$files"; then prompts=true; fi
+          if grep -q '^apps/api/coach-eval/' <<< "$files"; then tooling=true; fi
+          echo "prompts=$prompts tooling=$tooling"
+          echo "prompts=$prompts" >> "$GITHUB_OUTPUT"
+          echo "tooling=$tooling" >> "$GITHUB_OUTPUT"
+          if [ "$prompts" = false ]; then
+            echo "코치 프롬프트가 바뀌지 않아 평가를 건너뜁니다." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # 모델 없이 도는 러너 테스트. 평가 도구 파일이 바뀐 PR 에서도 돈다.
+      - name: 평가 러너 테스트
+        if: steps.scope.outputs.prompts == 'true' || steps.scope.outputs.tooling == 'true'
+        run: python3 -m unittest discover -s apps/api/coach-eval
+
+      # 바꾸기 전 프롬프트(HEAD^1)를 임시 폴더에 풀어 지금 것과 견준다. 전에 없던 파일은 「전 없음」이 된다.
+      - name: 코치 응답 평가
+        id: eval
+        if: steps.scope.outputs.prompts == 'true'
+        env:
+          GEMINI_COACH_API_KEY: ${{ secrets.GEMINI_COACH_API_KEY }}
+          GEMINI_MODEL: ${{ vars.COACH_EVAL_MODEL }}
+          COACH_EVAL_JUDGE_MODEL: ${{ vars.COACH_EVAL_JUDGE_MODEL }}
+          COACH_EVAL_MAX_SCENARIOS: ${{ vars.COACH_EVAL_MAX_SCENARIOS }}
+          COACH_EVAL_CASES: ${{ vars.COACH_EVAL_CASES }}
+        run: |
+          set -euo pipefail
+          prompts=apps/api/src/main/resources/coaching
+          before="$RUNNER_TEMP/before"
+          mkdir -p "$before"
+          if git cat-file -e "HEAD^1:$prompts" 2> /dev/null; then
+            git archive HEAD^1 "$prompts" | tar -x -C "$before"
+          fi
+          python3 apps/api/coach-eval/run_eval.py --before "$before/$prompts/direct-video" \
+            --changed-files "$RUNNER_TEMP/changed-files.txt" \
+            --summary "$RUNNER_TEMP/coach-eval.md" --json "$RUNNER_TEMP/coach-eval.json" > /dev/null
+          cat "$RUNNER_TEMP/coach-eval.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "changed=$(jq '.changed | length > 0' "$RUNNER_TEMP/coach-eval.json")" >> "$GITHUB_OUTPUT"
+
+      # 달라진 장면이 없으면 새 댓글을 달지 않는다. 앞선 커밋의 결과가 댓글로 남아 있을 때만 그 댓글을 고친다.
+      - name: PR 댓글에 결과 남기기
+        if: steps.scope.outputs.prompts == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          CHANGED: ${{ steps.eval.outputs.changed }}
+        run: |
+          set -euo pipefail
+          { echo '<!-- coach-eval -->'; cat "$RUNNER_TEMP/coach-eval.md"; } > "$RUNNER_TEMP/comment.md"
+          ids="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- coach-eval -->"))) | .id')"
+          id="${ids%%$'\n'*}"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          elif [ "$CHANGED" = true ]; then
+            gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+          fi
+
+      - name: 평가 원자료 저장
+        if: steps.scope.outputs.prompts == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coach-eval-results
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/coach-eval.json

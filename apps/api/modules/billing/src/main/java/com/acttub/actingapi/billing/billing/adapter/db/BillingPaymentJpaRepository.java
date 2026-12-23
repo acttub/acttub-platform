@@ -31,7 +31,7 @@ interface BillingPaymentJpaRepository extends Repository<BillingPaymentEntity, U
     Optional<BillingPaymentEntity> findFirstBySubscriptionIdAndPeriodStartOrderByAttemptDesc(UUID subscriptionId,
             Instant periodStart);
 
-    /** done 이 된 결제는 다시 바꾸지 않는다. done 으로 적는 결제는 효과를 아직 내지 않은 것(effect pending)으로 둔다. */
+    /** done 이 된 결제는 다시 바꾸지 않는다. done 으로 적는 결제는 효과(effect)를 pending 으로 둔다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update BillingPaymentEntity p set p.status = :status, p.approvedAt = :approvedAt, p.failureCode = :code,

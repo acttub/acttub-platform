@@ -404,20 +404,21 @@ class SubscriptionServiceTest {
     }
 
     @Test
-    @DisplayName("같은 주문 ID 의 결제가 이미 성공했으면 다시 승인하지 않고 기간만 넘긴다(멱등)")
+    @DisplayName("같은 주문 ID 의 결제가 이미 성공했으면 다시 승인하지 않고 기간은 한 번만 넘어간다(멱등)")
     void renewalIdempotent() {
         Subscription sub = subscribe();
         clock.set(sub.periodEnd());
         String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
-        assertThat(service.charge(sub, orderId, "renewal", sub.periodEnd(),
+        assertThat(service.charge(sub, orderId, sub.periodEnd(),
                 BillingRules.nextPeriodEnd(sub.periodEnd()), 1)).isEqualTo(SubscriptionService.Charge.DONE);
-        assertThat(service.charge(sub, orderId, "renewal", sub.periodEnd(),
+        assertThat(service.charge(sub, orderId, sub.periodEnd(),
                 BillingRules.nextPeriodEnd(sub.periodEnd()), 1)).isEqualTo(SubscriptionService.Charge.DONE);
         assertThat(gateway.approvedOrders).filteredOn(orderId::equals).hasSize(1);
 
-        // 기간을 넘기기 전에 서버가 죽었다면 — 스케줄러가 성공한 기록을 보고 결제 없이 넘긴다.
-        assertThat(worker.runOnce()).isTrue();
+        // 승인 기록과 기간 넘기기는 한 번에 적히므로 스케줄러가 더 할 일이 없다.
         assertThat(repository.find(user).orElseThrow().periodStart()).isEqualTo(sub.periodEnd());
+        assertThat(repository.effects.get(orderId)).isEqualTo("served");
+        assertThat(worker.runOnce()).isFalse();
         assertThat(gateway.approvedOrders).hasSize(2);
     }
 
@@ -439,6 +440,89 @@ class SubscriptionServiceTest {
         String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
         assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(2);
         assertThat(gateway.approvedOrders).filteredOn(orderId::equals).hasSize(1);
+    }
+
+    /** 자동결제 승인 응답을 잃은 뒤 빌링키가 지워진 상태를 만들고 그 주문 ID 를 돌려준다(SOMA-1282). */
+    private String unknownRenewalWithoutKey() {
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        gateway.nextFailures.push(FakeGateway.unknown());
+        assertThat(worker.runOnce()).isTrue();
+        repository.expire(sub, clock.instant());
+        assertThat(repository.find(user).orElseThrow().sealedBillingKey()).isNull();
+        clock.advance(Duration.ofMinutes(15));
+        return BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
+    }
+
+    @Test
+    @DisplayName("SOMA-1282 빌링키가 지워진 뒤 결과 모르는 결제는 승인하지 않고 주문 ID 로 조회해, 토스가 승인했으면 done 이다")
+    void recheckWithoutKeyLooksUpTheOrder() {
+        String orderId = unknownRenewalWithoutKey();
+        long amount = repository.payments.get(orderId).amount();
+        gateway.lookups.put(orderId, new PgReviewGateway.Approval("DONE", orderId, amount, "2026-11-23T10:00:00+09:00"));
+
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(repository.payments.get(orderId).status()).isEqualTo("done");
+        assertThat(repository.effects.get(orderId)).as("이미 끝난 구독이라 환불 대상이다").isEqualTo("refund");
+        assertThat(mails).as("구독 기간이 되지 못한 결제에는 메일을 보내지 않는다").extracting(BillingMailer.PaidMail::orderId)
+                .doesNotContain(orderId);
+        assertThat(gateway.lookedUp).containsExactly(orderId);
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("SOMA-1282 빌링키 없는 재확인에서 토스가 승인 실패(ABORTED)로 답하면 failed 다")
+    void recheckWithoutKeyRecordsAbortedAsFailed() {
+        String orderId = unknownRenewalWithoutKey();
+        long amount = repository.payments.get(orderId).amount();
+        gateway.lookups.put(orderId, new PgReviewGateway.Approval("ABORTED", orderId, amount, null));
+
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(repository.payments.get(orderId).status()).isEqualTo("failed");
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("SOMA-1282 빌링키 없는 재확인에서 주문이 없거나(404) 주문·금액이 다르거나 취소된 결제면 결과 모름에 남는다")
+    void recheckWithoutKeyKeepsAmbiguousAnswersUnknown() {
+        String orderId = unknownRenewalWithoutKey();
+        long amount = repository.payments.get(orderId).amount();
+        PgReviewGateway.Approval[] answers = {
+                null,
+                new PgReviewGateway.Approval("DONE", orderId, amount + 1, null),
+                new PgReviewGateway.Approval("ABORTED", orderId, amount + 1, null),
+                new PgReviewGateway.Approval(null, orderId, amount, null),
+                new PgReviewGateway.Approval("DONE", "other-order", amount, null),
+                new PgReviewGateway.Approval("CANCELED", orderId, amount, null),
+                new PgReviewGateway.Approval("IN_PROGRESS", orderId, amount, null)};
+        for (PgReviewGateway.Approval answer : answers) {
+            if (answer == null) {
+                gateway.lookups.remove(orderId);
+            } else {
+                gateway.lookups.put(orderId, answer);
+            }
+            assertThat(worker.runOnce()).isTrue();
+            assertThat(repository.payments.get(orderId).status()).isEqualTo("unknown");
+        }
+        assertThat(gateway.lookedUp).hasSize(answers.length);
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("SOMA-1282 결과 모르는 주문을 다시 결제하려 할 때도 빌링키가 지워졌으면 failed 로 적지 않고 조회한다")
+    void chargeOfExistingUnknownOrderWithoutKeyLooksUp() {
+        String orderId = unknownRenewalWithoutKey();
+        Subscription sub = repository.find(user).orElseThrow();
+        var payment = repository.payments.get(orderId);
+
+        assertThat(service.charge(sub, orderId, payment.periodStart(), payment.periodEnd(), 1))
+                .isEqualTo(SubscriptionService.Charge.UNKNOWN);
+
+        assertThat(repository.payments.get(orderId).status()).isEqualTo("unknown");
+        assertThat(gateway.lookedUp).containsExactly(orderId);
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
     }
 
     @Test
@@ -472,11 +556,11 @@ class SubscriptionServiceTest {
     }
 
     @Test
-    @DisplayName("자동결제 직전에 구독 줄을 다시 읽어 빌링키가 지워졌으면(탈퇴·만료) 승인을 요청하지 않고 기록도 남기지 않는다")
+    @DisplayName("자동결제 직전에 구독 줄을 다시 읽어 구독이 끝났으면(탈퇴·만료) 승인을 요청하지 않고 기록도 남기지 않는다")
     void renewalSkipsAnEndedSubscription() {
         Subscription sub = subscribe();
         clock.set(sub.periodEnd());
-        repository.expire(sub.id(), clock.instant());
+        repository.expire(sub, clock.instant());
 
         assertThat(service.renew(sub, clock.instant())).isEqualTo(SubscriptionService.Charge.FAILED);
 
@@ -490,43 +574,21 @@ class SubscriptionServiceTest {
     void approvedRenewalOfAnEndedSubscriptionIsRefundedOnce() {
         java.util.List<RefundNotifier.Refund> refunds = new java.util.ArrayList<>();
         SubscriptionService alerting = new SubscriptionService(new BillingSettings(true, false, false, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, BillingMailer.NONE,
-                refunds::add);
+                "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, mails::add, refunds::add);
         Subscription sub = subscribe();
         clock.set(sub.periodEnd());
         String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
-        assertThat(alerting.charge(sub, orderId, "renewal", sub.periodEnd(), BillingRules.nextPeriodEnd(sub.periodEnd()), 1))
-                .isEqualTo(SubscriptionService.Charge.DONE);
-        repository.expire(sub.id(), clock.instant());
+        repository.expire(sub, clock.instant());
 
-        alerting.applyRenewal(sub, SubscriptionService.Charge.DONE, orderId, clock.instant());
+        assertThat(alerting.charge(sub, orderId, sub.periodEnd(), BillingRules.nextPeriodEnd(sub.periodEnd()), 1))
+                .isEqualTo(SubscriptionService.Charge.REFUND);
 
         assertThat(refunds).containsExactly(new RefundNotifier.Refund(orderId, BillingRules.AMOUNT));
         assertThat(repository.effects.get(orderId)).isEqualTo("refund");
+        assertThat(mails).extracting(BillingMailer.PaidMail::orderId).doesNotContain(orderId);
         clock.advance(Duration.ofMinutes(11));
         assertThat(new RenewalWorker(alerting, repository, clock).runOnce()).isFalse();
         assertThat(refunds).hasSize(1);
-    }
-
-    @Test
-    @DisplayName("첫 결제를 done 으로 적고 구독을 열기 전에 멈췄으면, 10분 뒤 스케줄러가 다시 집어 그 결제의 기간으로 연다")
-    void unsettledFirstPaymentIsActivatedByTheWorker() {
-        UUID id = repository.saveCard(user, "ck-first", cipher.seal("bk_1"), "신한", "1", clock.instant());
-        Subscription sub = repository.findById(id).orElseThrow();
-        Instant end = sub.plan().nextPeriodEnd(T0);
-        assertThat(service.charge(sub, "order-first", "first", T0, end, 1)).isEqualTo(SubscriptionService.Charge.DONE);
-
-        clock.advance(Duration.ofMinutes(5));
-        assertThat(worker.runOnce()).isFalse();
-        clock.advance(Duration.ofMinutes(6));
-        assertThat(worker.runOnce()).isTrue();
-
-        Subscription after = repository.find(user).orElseThrow();
-        assertThat(after.status()).isEqualTo(Status.ACTIVE);
-        assertThat(after.periodStart()).isEqualTo(T0);
-        assertThat(after.periodEnd()).isEqualTo(end);
-        assertThat(repository.effects.get("order-first")).isEqualTo("served");
-        assertThat(gateway.approvedOrders).containsExactly("order-first");
     }
 
     @Test

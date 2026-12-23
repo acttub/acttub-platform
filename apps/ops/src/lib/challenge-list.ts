@@ -3,7 +3,7 @@
  * 챌린지는 앱에 공개되는 글이라 대사·작품을 보여 주지만, 저장본(ops-data)에는 남기지 않는다.
  * 팀 계정이 연 챌린지도 빼지 않고 "팀 계정"으로 표시한다.
  */
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 import { challengeVideoTeamActors } from './challenge-videos'
 
 export type ChallengeState = 'active' | 'scheduled' | 'ended'
@@ -31,7 +31,6 @@ export type ChallengeListRow = {
 }
 export type ChallengeList = { challenges: ChallengeListRow[]; count: number }
 
-const API_URL = 'https://acttub.com/v2/admin/challenges'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ALIAS = /^[0-9a-f]{8}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -97,7 +96,7 @@ export async function readChallengeList(
   timeoutMs = TIMEOUT_MS,
 ): Promise<ChallengeList> {
   if (!token) throw new ChallengeListError('챌린지 목록 조회용 서버 인증 설정이 없습니다.')
-  const url = new URL(API_URL)
+  const url = new URL(acttubApiUrl('/v2/admin/challenges'))
   url.searchParams.set('limit', '100')
   const actors = challengeVideoTeamActors()
   if (actors.length) url.searchParams.set('exclude_actors', actors.join(','))

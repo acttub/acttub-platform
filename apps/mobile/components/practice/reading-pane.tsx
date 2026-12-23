@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
 import CoachingSection from '@/components/practice/coaching-pane';
-import { PracticeSteps, type PracticeStepKey } from '@/components/practice/practice-steps';
+import { PracticeSuggest, type PracticeStepKey } from '@/components/practice/practice-steps';
 import { startSceneCoaching } from '@/hooks/scene-coaching';
 import { useFocusLoad } from '@/hooks/use-focus-load';
 import { useNextTakes } from '@/hooks/use-next-takes';
@@ -16,6 +16,7 @@ import { useSceneStart } from '@/hooks/use-scene-start';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { coachingEntry } from '@/lib/practice/coaching-entry';
+import { practiceSuggestion } from '@/lib/practice/practice-suggest';
 import { currentFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { lastNotePracticeId, sceneTitle } from '@/lib/practice/groups';
 import { coachGroupFor, knownSceneTakes, lastHandledScript, loadSceneTakes, practiceStepOf, type PracticeStep, type SceneTakes } from '@/lib/practice/scene-takes';
@@ -89,14 +90,14 @@ const ROW_GO: Record<PracticeStep, string> = {
   shot: 'practiceTab.rowGoCoach',
   coached: 'practiceTab.rowGoAgain',
 };
-/** 대본 단계 → 위 단계 칸 중 지금 차례인 칸. */
+/** 대본 단계 → 「다른 연습」 단계 줄 중 지금 차례인 줄(읽기 도우미용 표시). */
 const STEP_NOW: Record<PracticeStep, PracticeStepKey> = { reading: 'read', read: 'shoot', shot: 'coach', coached: 'read' };
 /** 「다음 할 일」 카드 — 마지막으로 다룬 대본 하나와 그 단계. 리딩 중이면 진행 중 회차, 리딩 끝이면 끝낸 회차 수를 함께 든다. */
 type NextCard = { script: ScriptCard; step: PracticeStep; session: SessionCard | null; readCount: number };
 
 /**
  * 연습 탭 한 페이지(시안 B3 + 촬영 단계). 위에서부터:
- * 제목 「연습」 → 단계 칸 셋(① 대사 익히기 → ② 촬영하기 → ③ 코칭 받기) → 고품질 목소리 띠 → 「다음 할 일」 파란 카드 → 새 대본 →
+ * 제목 「연습」 → 액티 권유 한 줄(다음 걸음 버튼 · 「다른 연습」을 누르면 단계 줄 셋) → 고품질 목소리 띠 → 새 대본 →
  * 광고 칸 → 내 대본(검색·줄마다 다음 할 일) → 코칭 구역(저번 코치 메모·다른 방법·최근 코칭, components/practice/coaching-pane).
  * 대본이 없으면 카드·목록 자리에 예전 리딩 입구(올리기·예시·만들기)가 그대로 온다.
  *
@@ -130,6 +131,9 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     rememberRead('readingResume', next);
     setResumeState(next);
   }, []);
+  /** 이번에 들어와 load()가 권할 대본을 정했는지. 그 전에는 목록이 있어도 권유 말풍선을 회색으로 둔다 — resume 이 비어 있는 것은
+   *  「다룬 대본 없음」이 아니라 「아직 모름」이라, 대본 있는 사람에게 「새 대본」 권유가 먼저 떴다 바뀌었다(PR #1778 리뷰). */
+  const [suggestDecided, setSuggestDecided] = useState(false);
   const [resuming, setResuming] = useState(false);
   // 대본별 ②③ 기록(이 기기, 계정별). 이번 실행에서 읽었으면 바로 그린다.
   const [takes, setTakes] = useState<SceneTakes>(() => knownSceneTakes(currentFirstUseOwner()) ?? {});
@@ -214,13 +218,16 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
       // 검색 중이 아닐 때만 「다음 할 일」 대본을 고른다 — 마지막으로 다룬 대본(리딩·촬영·코칭 중 가장 늦게 한 것). 없으면 카드 없이 목록만 보인다.
       const candidate = keyword.trim() ? null : lastHandledScript(next.scripts, sceneTakes);
       if (!candidate) {
-        if (!keyword.trim() && mine === generation.current) setResume(null);
+        if (!keyword.trim() && mine === generation.current) {
+          setResume(null);
+          setSuggestDecided(true);
+        }
       } else {
         const step = practiceStepOf(candidate, sceneTakes[candidate.id]) as PracticeStep;
-        // 리딩 중이면 이어 읽을 회차가 있어야 카드를 그린다. 리딩 끝이면 끝낸 회차 수를 알약에 적는다.
-        const cardOf = (sessions: readonly SessionCard[]): NextCard | null => {
+        // 리딩 중이면 이어 읽을 회차를 함께 든다 — 못 찾아도(진행 없음·받기 실패) 리딩 중인 대본이므로 줄 수 없이 이어 읽자고 권한다.
+        // 리딩 끝이면 끝낸 회차 수를 적는다.
+        const cardOf = (sessions: readonly SessionCard[]): NextCard => {
           const session = step === 'reading' ? resumeSessionOf(sessions) : null;
-          if (step === 'reading' && !session) return null;
           return { script: candidate, step, session, readCount: sessions.filter((s) => s.status === 'completed').length };
         };
         // 그 대본의 회차를 받아 둔 게 있으면 먼저 카드를 그리고, 새로 받은 답으로 맞춘다.
@@ -228,10 +235,17 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         const knownCard = known ? cardOf(known) : null;
         if (knownCard && mine === generation.current) setResume(knownCard);
         const card = cardOf(await listSessions(candidate.id).catch(() => known ?? []));
-        if (mine === generation.current) setResume(card);
+        if (mine === generation.current) {
+          setResume(card);
+          setSuggestDecided(true);
+        }
       }
     } catch (e) {
-      if (mine === generation.current) setError(scriptErrorMessage(e));
+      if (mine === generation.current) {
+        setError(scriptErrorMessage(e));
+        // 받기에 실패하면 더 기다려도 정해지지 않는다 — 가진 것(지난번 권유, 없으면 새 대본)으로 그린다.
+        setSuggestDecided(true);
+      }
     }
   }, [setResume]);
 
@@ -368,13 +382,48 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     }
   };
 
+  /** 「대사 익히기」(SOMA-1269) — 대본이 있으면 새 대본 화면을 거치지 않고 마지막으로 다룬(없으면 맨 위) 대본의 시작 화면으로 간다.
+   *  1.2.0 에서 늘 새 대본 화면으로 보냈더니 들어온 18번 중 11번이 바로 돌아갔다(PostHog 12/10~12). 대본이 없으면 새 대본 화면을
+   *  예시 대본 고르기가 펼쳐진 채로 연다 — 같은 화면에서 올리기·만들기도 고를 수 있다. 목록을 아직 못 받았으면 예전처럼 새 대본 화면이다. */
+  const tapRead = () => {
+    const target = list && scripts.length > 0 ? (resume?.script ?? scripts[0]) : null;
+    if (target) {
+      logEvent('practice_step_tap', { step: 'read', to: 'start' });
+      void openStart(target);
+      return;
+    }
+    const noScripts = !!list && scripts.length === 0 && !searching;
+    logEvent('practice_step_tap', { step: 'read', to: noScripts ? 'new_sample' : 'new' });
+    router.push(noScripts ? { pathname: '/reading/new', params: { start: 'sample' } } : '/reading/new');
+  };
+
   const tapStep = (step: PracticeStepKey) => {
+    if (step === 'read') return tapRead();
     logEvent('practice_step_tap', { step });
-    if (step === 'read') router.push('/reading/new');
-    else if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
+    if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
     // 코칭을 한 번도 안 했으면 목적을 묻지 않는 첫 코칭(SOMA-984), 아니면 새 연습 준비.
     else if (!groups || coachingEntry(groups).kind === 'first') router.push({ pathname: '/upload', params: { first: '1' } });
     else router.push('/upload');
+  };
+
+  // 맨 위 액티 권유(SOMA-1299) — 마지막으로 다룬 대본(resume, lastHandledScript)의 다음 걸음. 대본 줄의 상태·글자 버튼과 같은 판정이다.
+  // 이번에 들어와 권할 대본을 정하기 전에는(홈이 받아 둔 목록이 있어도) 말풍선 자리만 회색으로 둔다 — 대본 있는 사람에게
+  // 「새 대본」 권유가 먼저 보였다 바뀌지 않게, practice_suggest_view 도 정해진 kind 로 한 번만 남게. 대본이 없는 것을 이미 알면 바로 권한다.
+  const suggestFor = resume && !showEntry ? resume : null;
+  const suggestion =
+    !suggestDecided && !empty
+      ? null
+      : practiceSuggestion(
+          suggestFor
+            ? { title: suggestFor.script.title, step: suggestFor.step, progress: suggestFor.session?.progress ?? null, readCount: suggestFor.readCount }
+            : null,
+        );
+  const goSuggested = () => {
+    if (!suggestFor) {
+      router.push('/reading/new');
+      return;
+    }
+    void runNext(suggestFor.script, suggestFor.step, 'card', suggestFor.session);
   };
 
   // 카드의 코치 메모 한 줄 — 그 대본으로 받은 코칭 묶음의 마지막 노트 「다음엔 …」. 못 찾으면 줄을 생략한다.
@@ -435,9 +484,14 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         />
       </View>
 
-      {/* 단계 칸 셋 — 고정 칸이라 받기 전에도 그대로 그린다. */}
-      {/* SOMA-1188 2-1 — 「다음 할 일」 카드의 차례 칸만 파랗게 칠한다(코칭 받음 → 다시 읽을 차례라 ①). 카드가 없으면 칠하지 않는다. */}
-      <PracticeSteps onPress={tapStep} current={resume && !showEntry ? STEP_NOW[resume.step] : null} />
+      {/* 액티 권유 한 줄(SOMA-1299 D안) — 다음 걸음 버튼 하나와 「다른 연습」(단계 줄 셋을 이 자리에 펼친다). */}
+      <PracticeSuggest
+        suggestion={suggestion}
+        onGo={goSuggested}
+        onPressStep={tapStep}
+        busy={resuming || (!!suggestFor && sceneStart.opening === suggestFor.script.id)}
+        current={suggestFor ? STEP_NOW[suggestFor.step] : null}
+      />
 
       {/* 고품질 목소리 띠 — 대본이 있어도 머리 아래에 둔다(10/25 사용자 결정, 기본 켜짐). */}
       {!showEntry && !entrySkeleton && voiceBar}
@@ -454,7 +508,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
               <Text style={styles.heroTitle} accessibilityRole="header">{t('reading.tabTitle')}</Text>
               <Text style={styles.heroSub}>{t('reading.entryHeroSub')}</Text>
             </View>
-            <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden />
+            <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
           </View>
           {voiceBar}
           <View style={styles.entryCards}>
@@ -473,7 +527,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                 onPress={() => goEntry(c.key)}>
                 <View style={styles.entryArt}>
                   {ENTRY_ART[c.key] != null ? (
-                    <Image source={ENTRY_ART[c.key]} style={styles.entryArtImg} resizeMode="contain" accessibilityElementsHidden />
+                    <Image source={ENTRY_ART[c.key]} style={styles.entryArtImg} resizeMode="contain" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                   ) : (
                     <View style={styles.entryTile}>
                       <MaterialCommunityIcons name="auto-fix" size={26} color={palette.onAccent} />
@@ -666,7 +720,7 @@ function ReadingEntrySkeleton({ voiceBar }: { voiceBar: ReactNode }) {
           <Text style={styles.heroTitle}>{t('reading.tabTitle')}</Text>
           <Text style={styles.heroSub}>{t('reading.entryHeroSub')}</Text>
         </View>
-        <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden />
+        <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
       </View>
       {voiceBar}
       <View style={styles.entryCards}>

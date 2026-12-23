@@ -7,7 +7,7 @@
  * Pro 여부는 서버 판정(pro_now)을 그대로 쓴다 — 해지했어도 이번 기간이 남았으면 Pro 다.
  */
 import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../lib/admin-auth'
-import { env } from '../../lib/env'
+import { acttubApiUrl, env } from '../../lib/env'
 import Admin from '../../layouts/Admin.astro'
 import { readSnapshot } from '../../lib/ops-data'
 import { teamActorsJson } from '../../lib/private-data'
@@ -69,7 +69,7 @@ if (loggedIn) {
     const timer = setTimeout(() => controller.abort(), 15_000)
     try {
       const query = new URLSearchParams({ team_actors: [...teamNames.keys()].join(',') })
-      const res = await fetch(`https://acttub.com/v2/admin/subscribers?${query}`, {
+      const res = await fetch(acttubApiUrl(`/v2/admin/subscribers?${query}`), {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,
       })

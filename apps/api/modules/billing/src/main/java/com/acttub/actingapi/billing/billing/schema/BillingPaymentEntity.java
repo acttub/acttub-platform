@@ -49,7 +49,7 @@ public class BillingPaymentEntity extends AppGeneratedUuidEntity {
     @Column(name = "check_count", nullable = false, insertable = false)
     private int checkCount;
 
-    /** done 결제의 효과(V115, SOMA-1284): pending(아직)·served(구독 기간이 됨)·refund(환불 알림). 그 밖의 결제와 옛 결제는 null. */
+    /** done 결제의 효과(V116, SOMA-1284): served(구독 기간이 됨)·pending(되지 못했고 환불 알림 전)·refund(환불 대상으로 알림). 그 밖의 결제와 옛 결제는 null. */
     @Column(name = "effect")
     private String effect;
 

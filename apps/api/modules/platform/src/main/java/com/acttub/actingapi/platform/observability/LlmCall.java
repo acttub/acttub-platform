@@ -17,7 +17,9 @@ import java.util.UUID;
  * <p>입력·출력은 <b>원문 그대로</b> 담는다. 관측 서버는 바깥 수탁사(Langfuse Cloud)라 배우의 말이
  * 밖으로 나간다. 그래도 줄이지 않는 까닭은 운영 기록으로 코치·노트·대본 나누기를 재현해 고치는 것이
  * 이 기록의 쓸모이기 때문이다. 프로필 이름만 가린다({@link ActorNameRedaction}). 보내는 것과 보관 기간은
- * 개인정보 처리방침이 적고, 28일이 지난 기록은 {@link LangfuseRetentionScheduler} 가 지운다.
+ * 개인정보 처리방침이 적고, 28일이 지난 기록은 {@link LangfuseRetentionScheduler} 가 지운다. 처리방침이 원문 기록을 적지 않은
+ * 기능({@link LlmFeature#recordsContent()})은 부르는 쪽이 무엇을 담든 구현이 입력·출력·회원 번호를 버리고 계량만 보낸다.
+ * {@code userId} 는 그때도 Pro 여부를 묻는 데 쓴다.
  */
 public record LlmCall(
         LlmStep step,

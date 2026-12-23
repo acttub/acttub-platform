@@ -117,7 +117,7 @@ export default function ChallengesScreen() {
   // 예전 주소 `?section=board`(게시판)로 오면 커뮤니티 탭으로 넘긴다 — 게시판은 독립 탭이 됐다(SOMA-1121).
   const { section: sectionParam } = useLocalSearchParams<{ section?: string }>();
   useEffect(() => {
-    if (sectionParam === 'board') router.navigate('/community');
+    if (sectionParam === 'board') router.navigate({ pathname: '/community', params: { section: 'board' } });
   }, [sectionParam, router]);
   const [tab, setTab] = useState<ChallengeTab>('popular');
   // 앱을 켠 뒤 미리 받아 둔 인기 목록이 있으면 그것으로 바로 그린다. 들어올 때마다 새로 받아 칸만 바꾼다(lib/last-reads).
@@ -567,7 +567,7 @@ function WeekHero({
     // 카드 어디를 눌러도(액티·여백 포함) 상세로 간다 — 예전엔 왼쪽 글자 묶음(68%)만 눌렸다. 흰 알약은 안쪽 Pressable 이라 따로 눌린다.
     // 바깥은 접근성에서 빼고(안쪽 버튼이 묶여 사라지지 않게) 글자 묶음을 「열기」 버튼으로 읽게 한다.
     <Pressable style={styles.weekHero} onPress={onOpen} accessible={false}>
-      <Image source={MASCOT.slate} style={[styles.weekActy, !onPerform && styles.weekActyLow]} contentFit="contain" cachePolicy="memory-disk" accessibilityElementsHidden />
+      <Image source={MASCOT.slate} style={[styles.weekActy, !onPerform && styles.weekActyLow]} contentFit="contain" cachePolicy="memory-disk" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
       <View
         style={styles.weekHeroTop}
         accessible

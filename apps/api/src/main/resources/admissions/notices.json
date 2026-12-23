@@ -7998,63 +7998,69 @@
       "results": [
         {
           "year": 2026,
+          "segment": "연기",
           "competition_rate": "121.5:1",
           "transcript_avg": "4.9",
           "practical_avg": "90.5",
           "fill_rate": "20.8%",
           "source_url": "https://admission.cau.ac.kr/files/2027/becaus_news_s_2027.pdf",
           "verified_at": "2026-10-02",
-          "note": "연기 세부전공. '2027학년도 수시모집 비카우스 뉴스' 1쪽 '중앙대학교 2026학년도 수시모집 입시결과 - 실기전형' 표의 공연영상창작학부(연극(연기)) 행. 교과등급·실기점수는 '합격자' 평균(최종등록자 아님). 원문 경쟁률은 '121.5'로만 적혀 있음. 모집·지원 인원은 이 표에 없음. 입학처 수시 입시결과 게시판(board_seq=3235)이 이 PDF로 연결된다."
+          "note": "'2027학년도 수시모집 비카우스 뉴스' 1쪽 '중앙대학교 2026학년도 수시모집 입시결과 - 실기전형' 표의 공연영상창작학부(연극(연기)) 행. 교과등급·실기점수는 '합격자' 평균(최종등록자 아님). 원문 경쟁률은 '121.5'로만 적혀 있음. 모집·지원 인원은 이 표에 없음. 입학처 수시 입시결과 게시판(board_seq=3235)이 이 PDF로 연결된다."
         },
         {
           "year": 2026,
+          "segment": "뮤지컬",
           "competition_rate": "49.3:1",
           "transcript_avg": "5.0",
           "practical_avg": "89.2",
           "fill_rate": "25.0%",
           "source_url": "https://admission.cau.ac.kr/files/2027/becaus_news_s_2027.pdf",
           "verified_at": "2026-10-02",
-          "note": "뮤지컬연기 세부전공. 같은 표의 공연영상창작학부(연극(뮤지컬)) 행. 교과등급·실기점수는 합격자 평균."
+          "note": "같은 표의 공연영상창작학부(연극(뮤지컬)) 행. 교과등급·실기점수는 합격자 평균."
         },
         {
           "year": 2025,
+          "segment": "연기",
           "competition_rate": "98.3:1",
           "transcript_avg": "4.8",
           "practical_avg": "93.3",
           "fill_rate": "33.3%",
           "source_url": "https://admission.cau.ac.kr/files/2026/2026_ss_bn.pdf",
           "verified_at": "2026-10-02",
-          "note": "연기 세부전공. '2026학년도 수시모집 비카우스 뉴스' 1쪽 '중앙대학교 2025학년도 수시모집 입시결과 - 실기전형 입시결과' 표의 공연영상창작학부(연극(연기)) 행. 열 이름은 '교과평균'·'실기평균'뿐이라 합격자/등록자 기준이 원문에 없다. 교과평균은 국영사 가중평균(표 아래 주석). 2025학년도 1단계는 비대면 영상 실기였다."
+          "note": "'2026학년도 수시모집 비카우스 뉴스' 1쪽 '중앙대학교 2025학년도 수시모집 입시결과 - 실기전형 입시결과' 표의 공연영상창작학부(연극(연기)) 행. 열 이름은 '교과평균'·'실기평균'뿐이라 합격자/등록자 기준이 원문에 없다. 교과평균은 국영사 가중평균(표 아래 주석). 2025학년도 1단계는 비대면 영상 실기였다."
         },
         {
           "year": 2025,
+          "segment": "뮤지컬",
           "competition_rate": "50.6:1",
           "transcript_avg": "5.5",
           "practical_avg": "93.4",
           "fill_rate": "0%",
           "source_url": "https://admission.cau.ac.kr/files/2026/2026_ss_bn.pdf",
           "verified_at": "2026-10-02",
-          "note": "뮤지컬연기 세부전공. 같은 표의 공연영상창작학부(연극(뮤지컬)) 행(충원율 원문 '0'). 교과평균은 국영사 가중평균."
+          "note": "같은 표의 공연영상창작학부(연극(뮤지컬)) 행(충원율 원문 '0'). 교과평균은 국영사 가중평균."
         },
         {
           "year": 2024,
+          "segment": "연기",
           "competition_rate": "91.6:1",
           "transcript_avg": "4.9",
           "practical_avg": "93.5",
           "fill_rate": "4.2%",
           "source_url": "https://admisfile.cau.ac.kr/download/2025_ss_bn.pdf",
           "verified_at": "2026-10-02",
-          "note": "연기 세부전공. '2025학년도 수시 비카우스 뉴스'(입학처 게시판의 '2024학년도 수시모집 입시결과' 글이 연결하는 PDF) '실기전형 합격자 입시결과' 표의 연극-연기 행. 교과등급·실기점수는 합격자 평균."
+          "note": "'2025학년도 수시 비카우스 뉴스'(입학처 게시판의 '2024학년도 수시모집 입시결과' 글이 연결하는 PDF) '실기전형 합격자 입시결과' 표의 연극-연기 행. 교과등급·실기점수는 합격자 평균."
         },
         {
           "year": 2024,
+          "segment": "뮤지컬",
           "competition_rate": "41:1",
           "transcript_avg": "5.1",
           "practical_avg": "91.2",
           "fill_rate": "12.5%",
           "source_url": "https://admisfile.cau.ac.kr/download/2025_ss_bn.pdf",
           "verified_at": "2026-10-02",
-          "note": "뮤지컬연기 세부전공. 같은 표의 연극-뮤지컬 행(경쟁률 원문 '41'). 합격자 평균."
+          "note": "같은 표의 연극-뮤지컬 행(경쟁률 원문 '41'). 합격자 평균."
         }
       ],
       "designated_works": [],
@@ -8089,30 +8095,33 @@
       "results": [
         {
           "year": 2026,
+          "segment": "보컬",
           "quota": 12,
           "competition_rate": "34.17:1",
           "waitlist_last": 5,
           "source_url": "https://iphak.mju.ac.kr/pages/?p=10&mj=01",
           "verified_at": "2026-07-31",
-          "note": "보컬. 최고 등급 2.92, 표준편차 1.10.",
+          "note": "최고 등급 2.92, 표준편차 1.10.",
           "transcript_avg": "4.62",
           "transcript_cut70": "5.00",
           "transcript_low": "7.40"
         },
         {
           "year": 2026,
+          "segment": "댄스",
           "quota": 10,
           "competition_rate": "14.70:1",
           "waitlist_last": 2,
           "source_url": "https://iphak.mju.ac.kr/pages/?p=10&mj=01",
           "verified_at": "2026-07-31",
-          "note": "댄스. 최고 등급 2.80, 표준편차 1.55.",
+          "note": "최고 등급 2.80, 표준편차 1.55.",
           "transcript_avg": "5.65",
           "transcript_cut70": "6.36",
           "transcript_low": "7.80"
         },
         {
           "year": 2025,
+          "segment": "보컬",
           "quota": 12,
           "applicants": 433,
           "competition_rate": "36.08:1",
@@ -8122,10 +8131,11 @@
           "waitlist_last": 8,
           "source_url": "https://iphak.mju.ac.kr/pages/?p=11&b=B_1_2&cate=%EC%88%98%EC%8B%9C&bn=28993&m=read",
           "verified_at": "2026-10-02",
-          "note": "보컬. '2025학년도 수시모집 입시결과_공지용' PDF 13쪽 실기우수자 뮤지컬공연전공 보컬. 최종등록자 학생부 등급(국어·영어, 진로선택은 A=1/B=2/C=4 환산 반영) 최고 3.54 / 평균 5.14 / 70%cut 4.67 / 최저 8.00 / 표준편차 1.44. 최종 예비순위 8. 원문 그대로 70%cut이 평균보다 좋게 적혀 있다."
+          "note": "'2025학년도 수시모집 입시결과_공지용' PDF 13쪽 실기우수자 뮤지컬공연전공 보컬. 최종등록자 학생부 등급(국어·영어, 진로선택은 A=1/B=2/C=4 환산 반영) 최고 3.54 / 평균 5.14 / 70%cut 4.67 / 최저 8.00 / 표준편차 1.44. 최종 예비순위 8. 원문 그대로 70%cut이 평균보다 좋게 적혀 있다."
         },
         {
           "year": 2025,
+          "segment": "댄스",
           "quota": 10,
           "applicants": 144,
           "competition_rate": "14.40:1",
@@ -8135,10 +8145,11 @@
           "waitlist_last": 2,
           "source_url": "https://iphak.mju.ac.kr/pages/?p=11&b=B_1_2&cate=%EC%88%98%EC%8B%9C&bn=28993&m=read",
           "verified_at": "2026-10-02",
-          "note": "댄스. 같은 PDF 13쪽 실기우수자 뮤지컬공연전공 댄스. 최종등록자 학생부 등급 최고 2.64 / 평균 5.19 / 70%cut 4.80 / 최저 8.00 / 표준편차 1.41. 최종 예비순위 2."
+          "note": "같은 PDF 13쪽 실기우수자 뮤지컬공연전공 댄스. 최종등록자 학생부 등급 최고 2.64 / 평균 5.19 / 70%cut 4.80 / 최저 8.00 / 표준편차 1.41. 최종 예비순위 2."
         },
         {
           "year": 2024,
+          "segment": "보컬",
           "quota": 12,
           "applicants": 337,
           "competition_rate": "28.08:1",
@@ -8148,10 +8159,11 @@
           "waitlist_last": 4,
           "source_url": "https://iphak.mju.ac.kr/pages/?p=11&b=B_1_2&cate=%EC%88%98%EC%8B%9C&bn=27382&m=read",
           "verified_at": "2026-10-02",
-          "note": "보컬. '2024학년도 명지대학교 수시모집 입시결과' PDF 13쪽 실기우수자 뮤지컬공연전공 보컬. 최종등록자 학생부 등급 최고 3.67 / 평균 5.45 / 70%cut 4.50 / 최저 7.25 / 표준편차 1.18. 최종 예비순위 4."
+          "note": "'2024학년도 명지대학교 수시모집 입시결과' PDF 13쪽 실기우수자 뮤지컬공연전공 보컬. 최종등록자 학생부 등급 최고 3.67 / 평균 5.45 / 70%cut 4.50 / 최저 7.25 / 표준편차 1.18. 최종 예비순위 4."
         },
         {
           "year": 2024,
+          "segment": "댄스",
           "quota": 10,
           "applicants": 128,
           "competition_rate": "12.80:1",
@@ -8161,7 +8173,7 @@
           "waitlist_last": 5,
           "source_url": "https://iphak.mju.ac.kr/pages/?p=11&b=B_1_2&cate=%EC%88%98%EC%8B%9C&bn=27382&m=read",
           "verified_at": "2026-10-02",
-          "note": "댄스. 같은 PDF 13쪽 실기우수자 뮤지컬공연전공 댄스. 최종등록자 학생부 등급 최고 2.33 / 평균 4.90 / 70%cut 3.80 / 최저 6.50 / 표준편차 1.14. 최종 예비순위 5."
+          "note": "같은 PDF 13쪽 실기우수자 뮤지컬공연전공 댄스. 최종등록자 학생부 등급 최고 2.33 / 평균 4.90 / 70%cut 3.80 / 최저 6.50 / 표준편차 1.14. 최종 예비순위 5."
         }
       ],
       "discipline": "musical",
@@ -9111,20 +9123,39 @@
       "results": [
         {
           "year": 2026,
-          "quota": 37,
-          "applicants": 4446,
-          "competition_rate": "연기-남 94.37:1 / 연기-여 147.39:1",
+          "segment": "연기-남",
+          "quota": 19,
+          "applicants": 1793,
+          "competition_rate": "94.37:1",
           "transcript_avg": null,
           "transcript_cut50": null,
           "transcript_cut70": null,
           "transcript_low": null,
           "practical_avg": null,
           "fill_rate": null,
-          "waitlist_last": null,
+          "waitlist_last": 10,
           "waitlist_count": null,
           "source_url": "https://www.seoularts.ac.kr/web/cop/bbsWeb/selectBoardList.do?bbsId=BBSMSTR_000000000712",
           "verified_at": "2026-08-04",
-          "note": "대학이 공개한 '2026학년도 수시 신입생 모집 지원율'의 정원내 일반전형 기준. 연기-남 모집 19명·지원 1,793명·경쟁률 94.37, 연기-여 모집 18명·지원 2,653명·경쟁률 147.39예요(연기전공 소계는 뮤지컬 포함 45명·4,822명·107.16). '2026학년도 수시 모집 충원(추가합격) 결과'에서 연기 세부선택의 추가합격 예비순위는 남 예비10·여 예비4였고, '2026학년도 신입생(합격자) 학생부 및 수능 성적'에서 연기전공 수시 학생부 등급은 비공개('-')예요."
+          "note": "대학이 공개한 '2026학년도 수시 신입생 모집 지원율'의 정원내 일반전형 연기-남 행은 모집 19명·지원 1,793명·경쟁률 94.37:1이에요(연기전공 소계는 뮤지컬 포함 45명·4,822명·107.16:1). '2026학년도 수시 모집 충원(추가합격) 결과'에서 연기-남 추가합격은 예비 10번까지였고, '2026학년도 신입생(합격자) 학생부 및 수능 성적'에서 연기전공 수시 학생부 등급은 비공개('-')예요."
+        },
+        {
+          "year": 2026,
+          "segment": "연기-여",
+          "quota": 18,
+          "applicants": 2653,
+          "competition_rate": "147.39:1",
+          "transcript_avg": null,
+          "transcript_cut50": null,
+          "transcript_cut70": null,
+          "transcript_low": null,
+          "practical_avg": null,
+          "fill_rate": null,
+          "waitlist_last": 4,
+          "waitlist_count": null,
+          "source_url": "https://www.seoularts.ac.kr/web/cop/bbsWeb/selectBoardList.do?bbsId=BBSMSTR_000000000712",
+          "verified_at": "2026-08-04",
+          "note": "대학이 공개한 '2026학년도 수시 신입생 모집 지원율'의 정원내 일반전형 연기-여 행은 모집 18명·지원 2,653명·경쟁률 147.39:1이에요(연기전공 소계는 뮤지컬 포함 45명·4,822명·107.16:1). '2026학년도 수시 모집 충원(추가합격) 결과'에서 연기-여 추가합격은 예비 4번까지였고, '2026학년도 신입생(합격자) 학생부 및 수능 성적'에서 연기전공 수시 학생부 등급은 비공개('-')예요."
         },
         {
           "year": 2025,
@@ -9246,20 +9277,39 @@
       "results": [
         {
           "year": 2026,
-          "quota": 8,
-          "applicants": 376,
-          "competition_rate": "뮤지컬-남 36.5:1 / 뮤지컬-여 57.5:1",
+          "segment": "뮤지컬-남",
+          "quota": 4,
+          "applicants": 146,
+          "competition_rate": "36.5:1",
           "transcript_avg": null,
           "transcript_cut50": null,
           "transcript_cut70": null,
           "transcript_low": null,
           "practical_avg": null,
           "fill_rate": null,
-          "waitlist_last": null,
+          "waitlist_last": 1,
           "waitlist_count": null,
           "source_url": "https://www.seoularts.ac.kr/web/cop/bbsWeb/selectBoardList.do?bbsId=BBSMSTR_000000000712",
           "verified_at": "2026-08-04",
-          "note": "대학이 공개한 '2026학년도 수시 신입생 모집 지원율'의 정원내 일반전형 기준. 뮤지컬-남 모집 4명·지원 146명·경쟁률 36.5, 뮤지컬-여 모집 4명·지원 230명·경쟁률 57.5예요(연기전공 소계는 연기 포함 45명·4,822명·107.16). '2026학년도 수시 모집 충원(추가합격) 결과'에서 뮤지컬 세부선택의 추가합격 예비순위는 남 예비1·여 예비1이었고, 연기전공 수시 학생부 등급은 비공개('-')예요."
+          "note": "대학이 공개한 '2026학년도 수시 신입생 모집 지원율'의 정원내 일반전형 뮤지컬-남 행은 모집 4명·지원 146명·경쟁률 36.5:1이에요(연기전공 소계는 연기 포함 45명·4,822명·107.16:1). '2026학년도 수시 모집 충원(추가합격) 결과'에서 뮤지컬-남 추가합격은 예비 1번까지였고, '2026학년도 신입생(합격자) 학생부 및 수능 성적'에서 연기전공 수시 학생부 등급은 비공개('-')예요."
+        },
+        {
+          "year": 2026,
+          "segment": "뮤지컬-여",
+          "quota": 4,
+          "applicants": 230,
+          "competition_rate": "57.5:1",
+          "transcript_avg": null,
+          "transcript_cut50": null,
+          "transcript_cut70": null,
+          "transcript_low": null,
+          "practical_avg": null,
+          "fill_rate": null,
+          "waitlist_last": 1,
+          "waitlist_count": null,
+          "source_url": "https://www.seoularts.ac.kr/web/cop/bbsWeb/selectBoardList.do?bbsId=BBSMSTR_000000000712",
+          "verified_at": "2026-08-04",
+          "note": "대학이 공개한 '2026학년도 수시 신입생 모집 지원율'의 정원내 일반전형 뮤지컬-여 행은 모집 4명·지원 230명·경쟁률 57.5:1이에요(연기전공 소계는 연기 포함 45명·4,822명·107.16:1). '2026학년도 수시 모집 충원(추가합격) 결과'에서 뮤지컬-여 추가합격은 예비 1번까지였고, '2026학년도 신입생(합격자) 학생부 및 수능 성적'에서 연기전공 수시 학생부 등급은 비공개('-')예요."
         },
         {
           "year": 2025,
@@ -15309,7 +15359,7 @@
       "apply_start": "2026-09-07",
       "apply_end": "2026-09-30",
       "practical_date": "2026-10-16",
-      "practical_date_end": "2026-10-16",
+      "practical_date_end": null,
       "announce_date": "2026-10-30",
       "practical_task": "일괄합산, 실기고사 100%. 실기고사는 2026-10-16(금)에 본다(수시1차 실기고사 기간은 10-15 ~ 10-16이지만 연기과는 10-16 하루). ① 연기 — 자신이 준비한 2분 이내 자유 연기, ② 뮤지컬 — 자신이 준비한 2분 이내 가창 연기. 둘 중 하나를 택한다. 시험시간은 2분 이내이고 MR은 쓸 수 없다.",
       "quota": "20명",
@@ -17168,6 +17218,7 @@
       "results": [
         {
           "year": 2026,
+          "segment": "남자",
           "quota": null,
           "applicants": null,
           "competition_rate": "23.79:1",
@@ -17182,6 +17233,7 @@
         },
         {
           "year": 2026,
+          "segment": "여자",
           "quota": null,
           "applicants": null,
           "competition_rate": "48.00:1",
@@ -17196,6 +17248,7 @@
         },
         {
           "year": 2025,
+          "segment": "남자",
           "quota": 14,
           "applicants": 312,
           "competition_rate": "22.29:1",
@@ -17204,10 +17257,11 @@
           "waitlist_last": 7,
           "source_url": "https://ipsi.dima.ac.kr/dima/ipsi/main.do",
           "verified_at": "2026-10-02",
-          "note": "남자 모집. '2025학년도 수시1차 모집 결과' 일반전형 '방송영화연기과_남' 행: 모집 14, 지원 312, 경쟁률 22.29, 내신평균 4.94, 내신최저 7.77. 충원순위 7은 '2025학년도 수시1차 모집 충원 결과(최종)' 일반전형 열. 게시판이 POST 방식이라 입학처 메인 URL을 넣음."
+          "note": "'2025학년도 수시1차 모집 결과' 일반전형 '방송영화연기과_남' 행: 모집 14, 지원 312, 경쟁률 22.29, 내신평균 4.94, 내신최저 7.77. 충원순위 7은 '2025학년도 수시1차 모집 충원 결과(최종)' 일반전형 열. 게시판이 POST 방식이라 입학처 메인 URL을 넣음."
         },
         {
           "year": 2025,
+          "segment": "여자",
           "quota": 10,
           "applicants": 343,
           "competition_rate": "34.30:1",
@@ -17216,7 +17270,7 @@
           "waitlist_last": 4,
           "source_url": "https://ipsi.dima.ac.kr/dima/ipsi/main.do",
           "verified_at": "2026-10-02",
-          "note": "여자 모집. '2025학년도 수시1차 모집 결과' 일반전형 '방송영화연기과_여' 행: 모집 10, 지원 343, 경쟁률 34.30, 내신평균 4.69, 내신최저 5.95. 충원순위 4는 '2025학년도 수시1차 모집 충원 결과(최종)' 일반전형 열. 게시판이 POST 방식이라 입학처 메인 URL을 넣음."
+          "note": "'2025학년도 수시1차 모집 결과' 일반전형 '방송영화연기과_여' 행: 모집 10, 지원 343, 경쟁률 34.30, 내신평균 4.69, 내신최저 5.95. 충원순위 4는 '2025학년도 수시1차 모집 충원 결과(최종)' 일반전형 열. 게시판이 POST 방식이라 입학처 메인 URL을 넣음."
         }
       ],
       "source_url": "https://ipsi.dima.ac.kr/dima/file/pdf/FI000000000002609/2027학년도 수시 모집요강.pdf",
@@ -17460,6 +17514,7 @@
       "results": [
         {
           "year": 2026,
+          "segment": "남자",
           "quota": 8,
           "applicants": 168,
           "competition_rate": "21.00:1",
@@ -17474,6 +17529,7 @@
         },
         {
           "year": 2026,
+          "segment": "여자",
           "quota": 7,
           "applicants": 294,
           "competition_rate": "42.00:1",
@@ -17488,6 +17544,7 @@
         },
         {
           "year": 2025,
+          "segment": "남자",
           "quota": 8,
           "applicants": 166,
           "competition_rate": "20.75:1",
@@ -17496,10 +17553,11 @@
           "waitlist_last": 7,
           "source_url": "https://ipsi.dima.ac.kr/dima/ipsi/main.do",
           "verified_at": "2026-10-02",
-          "note": "남자 모집. '2025학년도 정시모집 결과' 일반전형 '방송영화연기과_남' 행: 모집 8, 지원 166, 경쟁률 20.75, 내신평균 5.18, 내신최저 6.63. 충원순위 7은 '2025학년도 정시모집 충원 결과(최종)' 일반전형 열. 게시판이 POST 방식이라 입학처 메인 URL을 넣음."
+          "note": "'2025학년도 정시모집 결과' 일반전형 '방송영화연기과_남' 행: 모집 8, 지원 166, 경쟁률 20.75, 내신평균 5.18, 내신최저 6.63. 충원순위 7은 '2025학년도 정시모집 충원 결과(최종)' 일반전형 열. 게시판이 POST 방식이라 입학처 메인 URL을 넣음."
         },
         {
           "year": 2025,
+          "segment": "여자",
           "quota": 7,
           "applicants": 230,
           "competition_rate": "32.86:1",
@@ -17508,7 +17566,7 @@
           "waitlist_last": 4,
           "source_url": "https://ipsi.dima.ac.kr/dima/ipsi/main.do",
           "verified_at": "2026-10-02",
-          "note": "여자 모집. '2025학년도 정시모집 결과' 일반전형 '방송영화연기과_여' 행: 모집 7, 지원 230, 경쟁률 32.86, 내신평균 4.49, 내신최저 6.32. 충원순위 4는 '2025학년도 정시모집 충원 결과(최종)' 일반전형 열. 게시판이 POST 방식이라 입학처 메인 URL을 넣음."
+          "note": "'2025학년도 정시모집 결과' 일반전형 '방송영화연기과_여' 행: 모집 7, 지원 230, 경쟁률 32.86, 내신평균 4.49, 내신최저 6.32. 충원순위 4는 '2025학년도 정시모집 충원 결과(최종)' 일반전형 열. 게시판이 POST 방식이라 입학처 메인 URL을 넣음."
         }
       ],
       "source_url": "https://ipsi.dima.ac.kr/dima/file/pdf/FI000000000002607/2027학년도 정시 모집요강.pdf",
@@ -17763,6 +17821,7 @@
       "results": [
         {
           "year": 2026,
+          "segment": "일반전형 연기예술",
           "quota": 50,
           "applicants": 342,
           "competition_rate": "6.84:1",
@@ -17777,6 +17836,7 @@
         },
         {
           "year": 2026,
+          "segment": "일반전형 뮤지컬",
           "quota": 35,
           "applicants": 96,
           "competition_rate": "2.74:1",
@@ -17791,6 +17851,7 @@
         },
         {
           "year": 2026,
+          "segment": "지역인재 연기예술",
           "quota": 5,
           "applicants": 23,
           "competition_rate": "4.6:1",
@@ -17805,6 +17866,7 @@
         },
         {
           "year": 2025,
+          "segment": "일반전형 연기예술",
           "quota": 50,
           "applicants": 293,
           "competition_rate": "5.86:1",
@@ -17817,6 +17879,7 @@
         },
         {
           "year": 2025,
+          "segment": "일반전형 뮤지컬",
           "quota": 35,
           "applicants": 76,
           "competition_rate": "2.17:1",
@@ -17829,6 +17892,7 @@
         },
         {
           "year": 2025,
+          "segment": "지역인재 연기예술",
           "quota": 5,
           "applicants": 18,
           "competition_rate": "3.6:1",
@@ -20311,6 +20375,7 @@
       "results": [
         {
           "year": 2026,
+          "segment": "실기우수자",
           "quota": 18,
           "applicants": 1460,
           "competition_rate": "81.11:1",
@@ -20325,6 +20390,7 @@
         },
         {
           "year": 2026,
+          "segment": "정원 외 농어촌",
           "quota": 2,
           "applicants": 110,
           "competition_rate": "55.00:1",
@@ -20339,6 +20405,7 @@
         },
         {
           "year": 2025,
+          "segment": "실기우수자",
           "quota": 18,
           "applicants": 1447,
           "competition_rate": "80.39:1",
@@ -20349,6 +20416,7 @@
         },
         {
           "year": 2025,
+          "segment": "정원 외 농어촌",
           "quota": 2,
           "applicants": 106,
           "competition_rate": "53.00:1",

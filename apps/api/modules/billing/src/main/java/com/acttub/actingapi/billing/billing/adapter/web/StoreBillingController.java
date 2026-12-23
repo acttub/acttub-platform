@@ -6,7 +6,9 @@ import com.acttub.actingapi.billing.billing.adapter.store.RevenueCatWebhookAuth;
 import com.acttub.actingapi.billing.billing.adapter.web.BillingDtos.MeResponse;
 import com.acttub.actingapi.billing.billing.app.StoreBillingService;
 import com.acttub.actingapi.billing.billing.app.StoreGateways.StoreException;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Hidden
 @RestController
 @RequestMapping("/v2/billing")
+@Access(AccessLevel.PROTECTED)
 class StoreBillingController {
     private final StoreBillingService service;
     private final AccessGate auth;
@@ -61,6 +64,7 @@ class StoreBillingController {
      * 돌려 RevenueCat 이 다시 보내게 한다.
      */
     @PostMapping("/store-notify/revenuecat")
+    @Access(AccessLevel.OUTSIDE_GATE)
     Map<String, String> revenueCat(@RequestBody(required = false) JsonNode body, HttpServletRequest request) {
         if (!webhookAuth.accepts(request.getHeader(HttpHeaders.AUTHORIZATION))) {
             throw new ApiException(401, "unauthorized");

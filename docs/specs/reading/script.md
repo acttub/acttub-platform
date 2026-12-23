@@ -374,7 +374,7 @@
   50MB까지 열 수 있어요.」, 뽑은 글이 100,000자를 넘으면(422 `script_too_long`) R2.12다. 읽기 자리가 차 있으면(429
   `script_upload_busy`) R2.12이고 넣은 파일은 그대로라 [다음]을 다시 누르면 된다. 원인은 원본 행(`failure`)과 서버 로그에 남기고
   화면은 한 문구다.
-- 읽기는 서버 전체에서 동시에 둘까지만 돌고 자리를 10초 기다린다. 받기와 뽑기가 45초를 넘으면 끊고 읽지 못함이다. 표 칸까지
+- 읽기는 서버 전체에서 한 번에 하나만 돌고 자리를 10초 기다린다. 받기와 뽑기가 45초를 넘으면 끊고 읽지 못함이다. 표 칸까지
   세어 100,000자를 넘는 순간, hwp는 압축된 흐름을 다 풀어 100MB를 넘으면(압축 폭탄) 읽기를 멈춘다.
 - 받는 형식은 txt·docx·pdf·hwp(한글 5.0 이후)·hwpx이고 앱·웹이 같다. 올릴 자리는 확장자로 거르고, 읽기는 파일 머리로 형식을
   다시 가른다(확장자와 내용이 다르면 내용을 따른다). txt는 BOM(UTF-8·UTF-16)을 보고, 없으면 UTF-8, 아니면 CP949(EUC-KR 포함)로
@@ -475,12 +475,14 @@
   같은 id로 오면 새 대본이다. 같은 대본을 일부러 두 번 넣는 것은 막지
   않는다. 이관으로 게스트와 회원의 request_id가 겹치면(UUID라 실질적으로 없음) 서버가 게스트 쪽 값을
   비우고 이관을 진행한다.
-- 예시 대본은 서버 표 `reading_examples`(V61)에 원문과 미리 나눈 결과(배역·줄)로 둔다 — 지금 「옥상, 밤」(rooftop)·「카페,
-  헤어지자는 말」(cafe)·「민지의 독백」(minji, 배역 민지 하나·문장마다 한 줄) 셋이고, 원문은 앱 내장 목록(`apps/mobile/lib/reading/sample.ts`)과
-  글자 그대로 같다. 고치기·더하기·끄기(`active=false`)는 새 마이그레이션이나 운영 SQL로 하고 앱 배포가 필요 없다(SOMA-824).
+- 예시 대본은 서버 표 `reading_examples`(V61)에 원문과 미리 나눈 결과(배역·줄)로 둔다 — 「옥상, 밤」(rooftop)·「카페,
+  헤어지자는 말」(cafe)·「민지의 독백」(minji, 배역 민지 하나·문장마다 한 줄) 셋의 원문은 앱 내장 목록(`apps/mobile/lib/reading/sample.ts`)과
+  글자 그대로 같다. 그 뒤에 입시 독백 넷(V115, SOMA-1382: 「발표 난 날」 exam-mom·「토요일에」 exam-saturday·「축사」 exam-speech·
+  「문 닫는 날」 exam-father, 요약 「<배역> · <나이> · 입시 독백」)이 있다. 1분 안팎·상대 한 명에게 하는 말로 새로 쓴 글이고, 줄은 지문 하나와
+  독백 문장 나누기 결과다. 상대역 음성은 빈 값이며 앱 내장 목록에는 없다(목록을 못 받으면 보이지 않는다). 고치기·더하기·끄기(`active=false`)는 새 마이그레이션이나 운영 SQL로 하고 앱 배포가 필요 없다(SOMA-824).
   - 목록 `GET /v2/reading/examples`(회원·게스트): 켜진 예시를 정한 순서(sort_order)로 `{examples: [{id, title, summary,
     dialogue_count, characters, preview}]}`. preview는 앞 5줄까지이고 지문·장면은 `speaker`가 null이다.
-  - 언어(SOMA-1033): 목록은 Accept-Language 가 한국어면 `language='ko'`(rooftop·cafe·minji), 아니면 `language='en'`(rooftop-en·cafe-en·mia-en,
+  - 언어(SOMA-1033): 목록은 Accept-Language 가 한국어면 `language='ko'`(rooftop·cafe·minji·입시 독백 넷), 아니면 `language='en'`(rooftop-en·cafe-en·mia-en,
     한국어판을 뜻 그대로 옮김)만 준다. 고르기·음성 찾기는 언어와 상관없다. 앱 내장 목록(목록을 못 받을 때)도 화면 언어를 따른다.
     영어 장면 둘은 미리 만든 상대역 음성이 아직 없다(audio NULL, 기기 목소리로 읽는다).
   - 고르기 `POST /v2/reading/examples/{id}/start`(`request_id`): 미리 나눈 결과를 그 사람의 대본으로 복사한다 — 제목은 예시 제목, 입력
@@ -655,6 +657,9 @@
 - 표 칸 하나에 210MB로 풀리는 docx·300,000자 칸의 hwp: TooLong(쌓기 전에 멈춤). 300MB로 풀리는 본문 구역의 hwp: 읽지 못함.
   docx 글상자(mc:AlternateContent): 글이 한 번만 나온다.
 - 받기가 끝나지 않는 저장소: 시간 상한 뒤 422 script_file_unreadable, 그 일이 자리를 쥔 동안 다음 읽기는 429 script_upload_busy.
+- 뽑기가 끝나지 않는 hwp(크기 0인 레코드)·PDF(글자 없이 그리기만 되풀이), 보내다 멈춘 저장소: 시간 상한 뒤 422
+  script_file_unreadable, 다음 파일은 읽힌다. 마지막 문단 뒤에 메모가 아닌
+  레코드가 남은 hwp: 본문을 그대로 읽는다.
 - 시계를 25시간 돌려 정리: 하루 지난 미연결 원본(올리지 않은 것 포함)만 행·객체가 없고, 23시간 된 것·대본에 연결된 것·진행 중
   나누기가 쓰는 것은 남는다. 다시 돌면 지울 것이 없다.
 - 동의한 사람의 한글 97 파일 읽기: 422, 원본 행 `failure`가 hwp3이고 보관 시한이 1년 뒤다. 2일 뒤 정리에 남고 366일 뒤 정리에 행·객체가 없다.

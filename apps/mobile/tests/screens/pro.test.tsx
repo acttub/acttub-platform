@@ -208,7 +208,7 @@ test('이미 Pro(웹 결제 등)이면 요금제·구매 버튼 대신 상태 �
 test('구독 관리 — 이 기기 스토어 구독이면 PRO · 요금제 · 다음 결제와 스토어 구독 관리 줄이 스토어 화면을 연다(Android 는 이 앱의 정기 결제 목록)', async () => {
   billingMe.mockResolvedValue({ ...active, provider: 'google' });
   syncStorePurchases.mockResolvedValue({ ...active, provider: 'google' });
-  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   const { unmount } = await render(<ProManageScreen />);
   expect(await screen.findByText('월 구독 · 3,900원')).toBeOnTheScreen();
   expect(screen.getByText('PRO')).toBeOnTheScreen();
@@ -230,7 +230,7 @@ test('구독 관리 — 결제하지 못한(past_due) 스토어 구독은 결제
   Platform.OS = 'ios';
   billingMe.mockResolvedValue({ ...active, provider: 'apple', status: 'past_due', pro: false, app_enabled: true });
   syncStorePurchases.mockResolvedValue({ ...active, provider: 'apple', status: 'past_due', pro: false, app_enabled: true });
-  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   await render(<ProManageScreen />);
   expect(await screen.findByText('결제하지 못했어요')).toBeOnTheScreen();
   expect(screen.getByText('월 구독')).toBeOnTheScreen();
@@ -402,6 +402,19 @@ test('Pro 안내 — 들어온 곳을 붙여 열림·결제 누름·결제 완�
   expect(logged('pro_view')).toHaveLength(1);
   expect(logged('pro_purchase_tap')).toEqual([['pro_purchase_tap', { from: 'coaching', plan: 'yearly' }]]);
   expect(logged('pro_purchase_done')).toEqual([['pro_purchase_done', { from: 'coaching', plan: 'yearly' }]]);
+});
+
+test('Pro 안내 — 대본 만들기 무료 한도에서 오면(from=sample_script) 한도 상자·하루 20번 혜택을 보이고 열림에 그 들어온 곳을 남긴다', async () => {
+  mockParams = { from: 'sample_script' };
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  await render(<ProScreen />);
+  await screen.findByText('월 ₩3,900');
+  expect(screen.getByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeOnTheScreen();
+  expect(screen.getByText('내일 다시 무료로 만들 수 있어요.')).toBeOnTheScreen();
+  expect(screen.getByText('대본을 하루 20번까지 만들어요')).toBeOnTheScreen();
+  expect(screen.getByText('대본 만들기 하루 20번')).toBeOnTheScreen();
+  expect(logged('pro_view')).toEqual([['pro_view', { from: 'sample_script' }]]);
 });
 
 test('Pro 안내 — 앱 결제가 닫혀 있으면 열림을 남기지 않는다', async () => {

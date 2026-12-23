@@ -7,7 +7,9 @@ import com.acttub.actingapi.account.transfer.adapter.web.GuestTransferDtos.Guest
 import com.acttub.actingapi.account.transfer.adapter.web.GuestTransferDtos.GuestTransferResponse;
 import com.acttub.actingapi.account.transfer.adapter.web.GuestTransferDtos.TransferCodeResponse;
 import com.acttub.actingapi.account.transfer.app.GuestTransferService;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -36,6 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
  * (기억 선택이 필요함)는 틀린 시도가 아니다.
  */
 @RestController
+@Access(AccessLevel.PROTECTED)
 class GuestTransferController {
     private static final Pattern SIX_DIGITS = Pattern.compile("[0-9]{6}");
     private static final int WRONG_PER_MEMBER = 5;
@@ -67,6 +70,7 @@ class GuestTransferController {
             description = "Successful Response",
             content = @Content(schema = @Schema(implementation = TransferCodeResponse.class)))
     @PostMapping("/v2/guest/transfer-code")
+    @Access(AccessLevel.GUEST_ONLY)
     ResponseEntity<TransferCodeResponse> issueCode(HttpServletRequest request) {
         var guest = auth.guestUser(request);
         GuestTransferService.IssuedCode issued = transfers.issueCode(guest.id());

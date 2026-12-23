@@ -26,10 +26,11 @@ const serverSet = (over = {}) => ({ engine: 'cloud', female: slots('F'), male: s
 
 test('앱에 넣어 둔 목록은 서버 voice-sets.json 과 같다 — 한쪽만 고치면 여기서 걸린다', () => {
   const server = JSON.parse(readFileSync(SERVER_FILE, 'utf8'));
-  assert.deepEqual(Object.keys(server).sort(), ['cloud', 'device']);
-  for (const engine of ['cloud', 'device']) {
+  assert.deepEqual(Object.keys(server).sort(), ['device', 'gemini', 's3-pro']);
+  // 서버는 엔진마다 고품질 목록을 두고, 넣어 둔 고품질 목록은 gemini 의 사본이다(cast.md 「목소리 목록」).
+  for (const [engine, list] of [['cloud', 'gemini'], ['device', 'device']]) {
     const { female, male } = voiceSetFor(engine);
-    assert.deepEqual({ female, male }, server[engine], engine);
+    assert.deepEqual({ female, male }, server[list], engine);
   }
 });
 

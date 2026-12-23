@@ -3,13 +3,16 @@ package com.acttub.actingapi.reading.reading.adapter;
 import java.time.Clock;
 import java.util.concurrent.ThreadLocalRandom;
 
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.reading.reading.adapter.gen.GeminiScriptCocreateModel;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateModel;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateService;
+import com.acttub.actingapi.reading.reading.app.ScriptPlan;
 import com.acttub.actingapi.reading.reading.app.ScriptService;
 import tools.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,10 +31,12 @@ public class ScriptCocreateConfiguration {
         return new GeminiScriptCocreateModel(client, model);
     }
 
+    /** 하루 한도의 무료 판정은 리딩 대본 한도와 같은 결제 판정(ScriptPlan)이다. 그 빈이 없는 조립에서는 모두 Pro 한도다. */
     @Bean
     ScriptCocreateService scriptCocreateService(
-            ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts, ObjectMapper mapper, Clock clock) {
-        return new ScriptCocreateService(cocreations, model, scripts, mapper, clock,
-                bound -> ThreadLocalRandom.current().nextInt(bound));
+            ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts, ObjectMapper mapper,
+            LlmTelemetry telemetry, Clock clock, ObjectProvider<ScriptPlan> plan) {
+        return new ScriptCocreateService(cocreations, model, scripts, mapper, telemetry, clock,
+                bound -> ThreadLocalRandom.current().nextInt(bound), plan.getIfAvailable(() -> ScriptPlan.UNLIMITED));
     }
 }
