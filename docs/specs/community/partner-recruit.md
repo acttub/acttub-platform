@@ -15,15 +15,21 @@
 ## 입력·출력
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
-| `POST /v2/community/partner-recruitments` | `PartnerRecruitmentWriteRequest`: `title`·`body`·`roles`(1~100자)·`time_slots`(1~100자)·`practice_mode`(`online`·`in_person`·`either`) | `PostPayload` 201, `partner_recruitment` 칸이 찬다 | 연락처 422 `community_contact_info`, 모집 칸이 비었거나 연습 방식이 셋이 아니면 400 `invalid_recruitment`, 모르는 칸(익명 등) 422 배열 |
+| `POST /v2/community/partner-recruitments` | `PartnerRecruitmentWriteRequest`: `title`·`body`·`roles`(1~100자)·`time_slots`(1~100자)·`practice_mode`(`online`·`in_person`·`either`) | `PostPayload` 201, `partner_recruitment` 칸이 찬다 | 연락처 422 `community_contact_info`, 모집 칸이 비었거나 연습 방식이 셋이 아니면 400 `invalid_recruitment`, 모르는 칸(익명 등) 422 배열, 쓰는 사이 탈퇴가 먼저 끝났으면 403 `account_deactivated` |
 | `GET /v2/community/posts?recruiting=true` | 글 목록과 같은 `category`·`cursor`·`limit` | `PostListResponse`, 모집 중인 모집 글만 | 글 목록과 같다 |
 | `GET /v2/community/posts`, `GET /v2/community/posts/{post_id}` | | `PostPayload.partner_recruitment`: 모집 글이면 `{roles, time_slots, practice_mode, status, closed_at}`, 일반 글이면 `null` | |
 | `POST /v2/community/posts/{post_id}/recruitment/close` | | `PartnerRecruitmentPayload` 200, `status: closed`, `closed_at` | 남의 글 403 `not_author`, 모집 글이 아니거나 없거나 지운 글 404 `post_not_found` |
 | 문의 | 글쓴이 이름 → `POST /v2/messages/conversations`(`user_id`, `post_id`) | [community.messages](messages.md) | 차단 403 `message_blocked` 등 |
 
 ## 상태
-모집 정보의 `status`: `open`(모집 중) → `closed`(마감). 마감은 글쓴이만 하고 되돌리지 않는다. 다시 마감 요청은 그대로 200이고
-`closed_at`은 처음 마감한 시각이다.
+모집 정보의 `status`:
+
+| 상태 | 들어오는 전이(조건) | 일으키는 기능 |
+|---|---|---|
+| open | 모집 글을 쓴다 | community.partner-recruit |
+| closed | open에서 글쓴이가 마감하거나 글쓴이가 탈퇴한다. `closed_at`은 마감한 시각이고 탈퇴면 계정을 닫은 시각이다 | community.partner-recruit, account.withdraw |
+
+마감은 되돌리지 않는다. 다시 마감하거나 다시 탈퇴해도 200이고 `closed_at`은 처음 마감한 시각이다.
 
 ## 규칙·제약
 - 모집 글인지는 글에 모집 정보 행(`community_partner_recruitments`)이 있는지로만 안다. 제목·본문의 「상대역」·「구해요」 같은 단어로
@@ -39,6 +45,10 @@
   마감한 글에서는 앱이 문의 줄을 숨기지만, 글쓴이 이름으로 여는 1:1 메시지 자체는 막지 않는다.
 - 모집 글에도 좋아요·댓글·신고·글쓴이 차단이 일반 글과 같게 된다. 글을 지우면(삭제 표시) 모집 정보도 목록·상세에서 함께 사라진다.
 
+- 글쓴이가 탈퇴하면 글은 "탈퇴한 사용자"의 글로 남고, 모집 중이던 모집은 탈퇴와 한 트랜잭션에서 마감되어 모집 중 목록에서 빠진다.
+  문의를 받을 사람도 마감할 사람도 없기 때문이다. 쓰기와 탈퇴가 겹치면 [공통 규칙](../common.md#탈퇴와-겹친-쓰기)을 따라, 쓰기가
+  먼저면 탈퇴가 마감하고 탈퇴가 먼저면 글도 모집 정보도 남지 않는다.
+
 ## 예외
 - 글만 만들어지고 모집 정보가 실패하는 일은 없다(같은 트랜잭션). 실패하면 글도 남지 않는다.
 - 모집 정보가 없는 옛 글에 마감을 부르면 404 `post_not_found`이고 아무것도 바꾸지 않는다.
@@ -49,6 +59,8 @@
 - 다른 회원이 마감하면 403 `not_author`, 글쓴이가 마감하면 200 `closed`. 마감한 글은 모집 중 목록에서 빠지고 전체 목록·상세에는 `closed`로 남는다.
 - 역할·시간대·제목에 전화번호를 넣으면 422이고 글도 모집 행도 남지 않는다. 연습 방식이 모르는 값이면 400.
 - 글쓴이를 차단하면 모집 중 목록에서 사라지고 상세는 404.
+- 글쓴이가 탈퇴하면 그 글은 모집 중 목록에서 빠지고 상세에는 `closed`로 남는다. `closed_at`은 탈퇴 시각이고 다시 탈퇴해도 같다. 탈퇴 전에
+  마감한 글의 시각은 바뀌지 않는다. 탈퇴가 먼저 끝난 뒤 도착한 모집 글 쓰기는 403이고 `open`이 새로 생기지 않는다.
 - 관심 회원이 글쓴이에게 `post_id`와 함께 대화를 열면 대화방 머리에 모집 글 제목이 보인다.
 - 개발 빌드에서 두 계정으로 모집 등록·조회·문의·마감·차단을 본다(실기기 필요).
 

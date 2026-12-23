@@ -749,9 +749,10 @@ HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사�
   사람의 `scripts`·`reading_sessions` 행을 `FOR UPDATE` 로 잡는다 — 리딩의 쓰기가 같은 행을 잡으므로 겹쳐도
   순서가 정해진다(먼저 온 쓰기는 함께 지워지고, 늦게 온 쓰기는 없는 행을 보고 404 다).
 - **탈퇴와 겹친 쓰기**: 게이트의 계정 상태 확인은 요청의 앞머리에서 끝나므로, 회원 자료를 쓰는 트랜잭션
-  (프로필 저장·알림 토글·프로필 사진·포트폴리오·푸시 토큰 등록)은 **탈퇴가 잡는 것과 같은 `users` 행을
+  (프로필 저장·알림 토글·프로필 사진·포트폴리오·푸시 토큰 등록·연습 파트너 모집 글)은 **탈퇴가 잡는 것과 같은 `users` 행을
   `FOR UPDATE` 로 잡고 활성인지 다시 본다**(`PostgresProfileRepository#lockActive`,
-  `PostgresPortfolioRepository#lockOrCreate`, `PostgresPushTokenRepository#register`). 잠그는 문장은 한 곳에 있다:
+  `PostgresPortfolioRepository#lockOrCreate`, `PostgresPushTokenRepository#register`,
+  `PostgresPartnerRecruitmentRepository#create`). 잠그는 문장은 한 곳에 있다:
   `account/auth/app` 의 `AccountRowLock`(구현 `PostgresAccountDeactivation`, 계정을 닫는 쪽과 같은 문장)을 각 기능이 부른다.
   탈퇴한 계정의 행도 잠근 뒤 활성이 아님을 본다. 탈퇴는 `users` 행을 남기므로
   FK 는 뒤늦은 쓰기를 막지 못한다 — 이 확인이 없으면 파기한 이름·생년월일이 다시 차고 지운 포트폴리오 행이

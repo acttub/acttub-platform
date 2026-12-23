@@ -239,6 +239,7 @@ BEGIN
   update entry_ai_reports
   select community_post_images
   delete community_post_images
+  update community_partner_recruitments (읽기 community_posts)
   delete reading_voice_usage
   delete user_signup_attributions
   delete user_airbridge_device_lookups

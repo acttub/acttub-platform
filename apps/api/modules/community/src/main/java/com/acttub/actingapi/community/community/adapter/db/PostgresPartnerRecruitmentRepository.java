@@ -10,6 +10,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
+import com.acttub.actingapi.community.community.app.AuthorNotActive;
 import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
 import com.acttub.actingapi.community.community.app.CommunityRepository;
 import com.acttub.actingapi.community.community.app.NotAuthor;
@@ -31,6 +33,7 @@ class PostgresPartnerRecruitmentRepository implements PartnerRecruitmentReposito
     private final PartnerRecruitmentJpaRepository recruitments;
     private final CommunityPostJpaRepository posts;
     private final CommunityRepository community;
+    private final AccountRowLock accounts;
     private final TransactionTemplate transaction;
     private final Clock clock;
 
@@ -38,11 +41,13 @@ class PostgresPartnerRecruitmentRepository implements PartnerRecruitmentReposito
             PartnerRecruitmentJpaRepository recruitments,
             CommunityPostJpaRepository posts,
             CommunityRepository community,
+            AccountRowLock accounts,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.recruitments = recruitments;
         this.posts = posts;
         this.community = community;
+        this.accounts = accounts;
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
     }
@@ -51,6 +56,10 @@ class PostgresPartnerRecruitmentRepository implements PartnerRecruitmentReposito
     public CommunityPost create(
             UUID authorId, String title, String body, String roles, String timeSlots, String practiceMode) {
         return transaction.execute(status -> {
+            // 탈퇴가 잡는 것과 같은 계정 행을 먼저 잡는다. 쓰기가 먼저면 탈퇴가 마감하고, 탈퇴가 먼저면 쓰지 않는다.
+            if (!accounts.lockActive(authorId)) {
+                throw new AuthorNotActive();
+            }
             CommunityPost post = community.createPost(authorId, CATEGORY_SLUG, title, body, false, List.of());
             recruitments.saveAndFlush(new PartnerRecruitmentEntity(post.id(), roles, timeSlots, practiceMode));
             return post;

@@ -13,6 +13,7 @@ public interface PartnerRecruitmentRepository {
     /**
      * 자유 칸에 실명 글을 쓰고 모집 정보를 한 트랜잭션에서 붙인다. 어느 하나가 실패하면 둘 다 남지 않는다.
      *
+     * @throws AuthorNotActive 글쓴이의 계정이 활성이 아닐 때(탈퇴가 먼저 끝났다)
      * @throws CommunityContentNotFound 쓸 분류(자유)가 없을 때
      */
     CommunityPost create(UUID authorId, String title, String body, String roles, String timeSlots, String practiceMode);

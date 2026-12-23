@@ -284,6 +284,8 @@ class ErrorContractInventoryTest {
                     "community.community.CommunityErrorContractIT"),
             covered("community.community.app.PartnerRecruitmentService|400|invalid_recruitment", 1,
                     "community.community.PartnerRecruitmentIT"),
+            covered("community.community.app.PartnerRecruitmentService|403|account_deactivated", 1,
+                    "community.community.PartnerRecruitmentIT"),
             covered("community.community.app.PartnerRecruitmentService|403|not_author", 1,
                     "community.community.PartnerRecruitmentIT"),
             excluded("community.community.app.PartnerRecruitmentService|404|category_not_found", 1,

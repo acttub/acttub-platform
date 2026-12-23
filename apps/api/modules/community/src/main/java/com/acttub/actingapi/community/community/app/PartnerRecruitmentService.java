@@ -24,7 +24,7 @@ public class PartnerRecruitmentService {
         this.recruitments = recruitments;
     }
 
-    /** 모집 글을 쓴다. 모집 칸이 비었거나 연락처가 있으면 422 {@code community_contact_info}·400 {@code invalid_recruitment}. */
+    /** 모집 글을 쓴다. 모집 칸이 비었거나 연락처가 있으면 422 {@code community_contact_info}·400 {@code invalid_recruitment}, 탈퇴가 먼저 끝났으면 403 {@code account_deactivated}. */
     public CommunityPost create(
             UUID authorId, String title, String body, String roles, String timeSlots, String practiceMode) {
         if (roles == null || roles.isBlank() || roles.length() > PartnerRecruitment.FIELD_MAX
@@ -38,6 +38,8 @@ public class PartnerRecruitmentService {
         }
         try {
             return recruitments.create(authorId, title, body, roles, timeSlots, practiceMode);
+        } catch (AuthorNotActive exception) {
+            throw new ApiException(403, "account_deactivated", exception);
         } catch (CommunityContentNotFound exception) {
             throw new ApiException(404, "category_not_found", exception);
         }

@@ -5,7 +5,7 @@
 - 도입: 0.1.0
 - 결정 기록: ADR-029
 - 화면: A5
-- 테이블: users, user_profiles, user_identities, refresh_tokens, push_tokens, actor_memories, videos, reading_recordings, challenge_entries, ai_jobs, portfolios, portfolio_credits, portfolio_photos, guest_transfer_codes, user_consents, user_profile_directions, user_active_days, entry_comments, entry_likes, practice_feedback, account_cleanup_operations(ERD에 추가)
+- 테이블: users, user_profiles, user_identities, refresh_tokens, push_tokens, actor_memories, videos, reading_recordings, challenge_entries, ai_jobs, portfolios, portfolio_credits, portfolio_photos, guest_transfer_codes, user_consents, user_profile_directions, user_active_days, entry_comments, entry_likes, practice_feedback, community_partner_recruitments, account_cleanup_operations(ERD에 추가)
 
 ## 기능
 설정에서 탈퇴하면 계정을 쓸 수 없게 하고, 바로 알아보게 하는 정보는 파기하며, 나머지는 사람과
@@ -27,6 +27,8 @@
   게스트 신원은 해시 없이 행째 지운다. (정본: [account.guest](guest.md#상태))
 - 탈퇴 → 진행 중인 `ai_jobs`와 옛 연습 흐름의 `external_operations`는 `failed`/`account_deactivated` (정본:
   [공통 상태](../common.md#공통-상태)). 게스트 옮기기는 이 전이를 일으키지 않는다.
+- 탈퇴 → 그 사람이 모집 중이던 연습 파트너 모집은 `closed`, `closed_at`은 계정을 닫은 시각 (정본:
+  [community.partner-recruit](../community/partner-recruit.md#상태))
 
 account_cleanup_operations(상태 컬럼 없음, 종류는 `ck_account_cleanup_operations_kind`의 object_delete·
 apple_revoke·kakao_unlink·naver_revoke·reading_recording_delete·revenuecat_delete):
@@ -103,6 +105,7 @@ apple_revoke·kakao_unlink·naver_revoke·reading_recording_delete·revenuecat_d
 - 탈퇴한 사람의 챌린지 댓글: 남아 있고 작성자가 "탈퇴한 사용자"로 보인다.
 - 탈퇴한 사람의 챌린지 참여작: 비공개로 바뀌어 목록에 없고 행은 남아 있다. 주최한 챌린지의 host_user_id: NULL. entry_saves·user_blocks·
   notifications 행: 없다. 진행 중이던 챌린지 리포트 작업: `failed`/`account_deactivated`.
+- 모집 글을 올린 사람이 탈퇴: 글은 남고 모집은 `closed`이며 「모집 중만 보기」 목록에 없다. 다시 탈퇴해도 `closed_at`이 같다.
 - 애플로 탈퇴 뒤 iPhone 설정의 "Apple로 로그인" 목록에서 Acttub이 사라진다. 카카오·구글·네이버도
   각 제공자의 연결된 서비스 목록에서 사라진다.
 - 카카오 연결 끊기 호출이 실패해도: 탈퇴는 200이고 재시도 작업이 한 건 있다. 7일 뒤: 그 작업과
