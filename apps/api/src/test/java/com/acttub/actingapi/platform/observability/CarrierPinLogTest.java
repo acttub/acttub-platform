@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import java.lang.classfile.ClassFile;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -17,6 +18,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import jdk.jfr.consumer.RecordingFile;
 import jdk.jfr.consumer.RecordingStream;
+import jdk.management.VirtualThreadSchedulerMXBean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,7 +40,8 @@ class CarrierPinLogTest {
     /** 첫 묶임은 바로 적히고 그 뒤 3초의 묶임이 한 번에 적힌다. 모아 적는지 보려면 창을 먼저 연다. */
     private void openWindow() throws InterruptedException {
         pinCarrierInClassInit("com.acttub.First", 5);
-        await().atMost(Duration.ofSeconds(20)).until(() -> !lines("carrier pinned").isEmpty());
+        await().atMost(Duration.ofSeconds(20)).until(() -> lines("carrier pinned").stream()
+                .anyMatch(line -> line.get("at").equals("com.acttub.First.<clinit>:-1")));
         events.list.clear();
     }
 
@@ -46,6 +49,12 @@ class CarrierPinLogTest {
     void stop() {
         stream.close();
         logger.detachAppender(events);
+    }
+
+    @Test
+    void startingWritesTheCarrierCount() {
+        assertThat(lines("virtual thread scheduler")).singleElement().satisfies(line -> assertThat(line).containsEntry(
+                "parallelism", ManagementFactory.getPlatformMXBean(VirtualThreadSchedulerMXBean.class).getParallelism()));
     }
 
     @Test

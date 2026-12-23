@@ -53,26 +53,24 @@ public final class CarrierPinLog {
         this.windowNanos = window.toNanos();
     }
 
-    /**
-     * 캐리어 수를 한 줄 남기고, 묶인 자리를 많아야 10초에 한 번 모아 남긴다. 기록을 켜지 못해도 서버는 뜬다.
-     *
-     * <p>켜자마자 한 번 일부러 묶는다. 기록에 쓰는 클래스를 요청이 들어오기 전에 모두 불러 두지 않으면, 첫 묶임이 멈춤으로 이어질 때
-     * 기록 스레드도 클래스를 불러오다 같은 jar 락에 걸려 한 줄도 남기지 못한다.
-     */
+    /** 묶인 자리를 많아야 10초에 한 번 모아 남긴다. 기록을 켜지 못해도 서버는 뜬다. */
     public static void start() {
         try {
-            LOG.atInfo()
-                    .addKeyValue("parallelism", ManagementFactory.getPlatformMXBean(VirtualThreadSchedulerMXBean.class)
-                            .getParallelism())
-                    .log("virtual thread scheduler");
             start(Duration.ofSeconds(10));
-            Thread.ofVirtual().start(FirstPin::new);
         } catch (RuntimeException unavailable) {
             LOG.warn("carrier pin log unavailable", unavailable);
         }
     }
 
+    /**
+     * 캐리어 수를 한 줄 남기고 기록을 켠 뒤, 일부러 한 번 묶는다. 기록에 쓰는 클래스를 요청이 들어오기 전에 모두 불러 두지 않으면,
+     * 첫 묶임이 멈춤으로 이어질 때 기록 스레드도 클래스를 불러오다 같은 jar 락에 걸려 한 줄도 남기지 못한다.
+     */
     static RecordingStream start(Duration window) {
+        LOG.atInfo()
+                .addKeyValue("parallelism", ManagementFactory.getPlatformMXBean(VirtualThreadSchedulerMXBean.class)
+                        .getParallelism())
+                .log("virtual thread scheduler");
         CarrierPinLog log = new CarrierPinLog(window);
         RecordingStream stream = new RecordingStream();
         stream.setReuse(false); // 창이 끝날 때까지 이벤트를 쥐고 있는다
@@ -81,6 +79,7 @@ public final class CarrierPinLog {
         stream.onEvent(EVENT, log::add);
         stream.onFlush(log::writeAtMostOncePerWindow); // JFR 이 1초마다 부른다
         stream.startAsync();
+        Thread.ofVirtual().start(FirstPin::new);
         return stream;
     }
 
