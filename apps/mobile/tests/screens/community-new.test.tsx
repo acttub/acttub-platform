@@ -379,3 +379,19 @@ test('쓰는 동안 챌린지가 내려가면(404 challenge_not_found) 알리고
   );
   expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/community-post', params: { id: 'p6' } });
 });
+
+test('대사에 묶인 글에서는 모집 칩이 없다가, 챌린지가 내려가 묶음이 풀리면 보인다', async () => {
+  createPost.mockRejectedValueOnce(new ApiError(404, 'challenge_not_found', 'challenge_not_found', 'challenge_not_found'));
+  // 모집 글에는 대사를 묶을 칸이 없다 — 켤 수 있으면 대사 묶음이 말없이 사라진다. 「상대역 구하기」로 열려도 같다.
+  mockParams = { category: 'free', kind: 'partner', from: 'challenge_done', challengeId: 'ch-1', line: '가지 마.' };
+  await render(<CommunityNewScreen />);
+  await fireEvent.changeText(await screen.findByLabelText('제목'), '여기서 숨을 어디서 쉬어요?');
+  await fireEvent.changeText(screen.getByLabelText('내용'), '두 번째 줄 앞에서 쉬는지 궁금해요.');
+
+  expect(screen.queryByRole('checkbox', { name: '상대역 모집으로 쓰기' })).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText('필요한 역할')).not.toBeOnTheScreen();
+  await fireEvent.press(submit());
+  expect(createPost).toHaveBeenCalledWith(expect.objectContaining({ challenge_id: 'ch-1' }));
+
+  expect(await screen.findByRole('checkbox', { name: '상대역 모집으로 쓰기' })).toBeOnTheScreen();
+});

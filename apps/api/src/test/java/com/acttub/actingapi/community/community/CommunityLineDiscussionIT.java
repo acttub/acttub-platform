@@ -112,6 +112,25 @@ class CommunityLineDiscussionIT {
         assertThat(titles(list(VIEWER, id))).containsExactly("내 글");
     }
 
+    @Test
+    void theRecruitingFilterStillAppliesInsideALineList() throws Exception {
+        UUID id = challenge(SAME_LINE, "visible", false);
+        write(OTHER, "대사에 묶인 일반 글", id);
+        write(OTHER, "대사에 묶인 모집 글", id);
+        // 앱에는 모집 글을 대사에 묶는 길이 없지만, 두 조건을 함께 보내면 둘 다 걸려야 한다.
+        jdbc.update("""
+                INSERT INTO community_partner_recruitments(post_id, roles, time_slots, practice_mode, status)
+                SELECT id, '상대역', '저녁', 'online', 'open' FROM community_posts WHERE title = '대사에 묶인 모집 글'
+                """);
+        write(OTHER, "일반 글", null);
+
+        JsonNode page = json(mvc.perform(get("/v2/community/posts").header("Authorization", bearer(VIEWER))
+                        .param("challenge_id", id.toString()).param("recruiting", "true"))
+                .andReturn().getResponse().getContentAsString());
+
+        assertThat(titles(page)).containsExactly("대사에 묶인 모집 글");
+    }
+
     private JsonNode write(UUID author, String title, UUID challengeId) throws Exception {
         MockHttpServletResponse response = writeRaw(author, title, challengeId);
         assertThat(response.getStatus()).isEqualTo(201);
