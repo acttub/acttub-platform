@@ -144,16 +144,18 @@ class ReadingExampleIT {
     }
 
     @Test
-    @DisplayName("예시 대본 목록: 켜진 3편을 sort_order 순으로 — 대사 수·배역·미리보기 5줄(지문은 speaker null)")
+    @DisplayName("예시 대본 목록: 켜진 7편(입시 독백 4편 포함, SOMA-1382)을 sort_order 순으로 — 대사 수·배역·미리보기 5줄(지문은 speaker null)")
     void listsActiveExamplesInOrder() throws Exception {
         JsonNode body = json(get("/v2/reading/examples"), 200, bearer);
         JsonNode examples = body.path("examples");
-        assertThat(examples).extracting(e -> e.path("id").stringValue(null)).containsExactly("rooftop", "cafe", "minji");
+        assertThat(examples).extracting(e -> e.path("id").stringValue(null)).containsExactly("rooftop", "cafe", "minji",
+                "exam-mom", "exam-saturday", "exam-speech", "exam-father");
         assertThat(examples).extracting(e -> e.path("title").stringValue(null))
-                .containsExactly("옥상, 밤", "카페, 헤어지자는 말", "민지의 독백");
+                .containsExactly("옥상, 밤", "카페, 헤어지자는 말", "민지의 독백", "발표 난 날", "토요일에", "축사", "문 닫는 날");
         assertThat(examples).extracting(e -> e.path("summary").stringValue(null))
-                .containsExactly("윤서 · 태오 · 2인 대화", "서연 · 준호 · 2인 대화", "혼자 읽는 독백");
-        assertThat(examples).extracting(e -> LenientJson.intValue(e.path("dialogue_count"))).containsExactly(15, 15, 7);
+                .containsExactly("윤서 · 태오 · 2인 대화", "서연 · 준호 · 2인 대화", "혼자 읽는 독백",
+                        "수진 · 고3 · 입시 독백", "도현 · 고2 · 입시 독백", "다은 · 20대 · 입시 독백", "준혁 · 20대 · 입시 독백");
+        assertThat(examples).extracting(e -> LenientJson.intValue(e.path("dialogue_count"))).containsExactly(15, 15, 7, 22, 22, 18, 20);
         assertThat(examples.get(1).path("characters")).extracting(textNode -> textNode.stringValue(null)).containsExactly("서연", "준호");
         assertThat(examples.get(2).path("characters")).extracting(textNode -> textNode.stringValue(null)).containsExactly("민지");
 
@@ -169,7 +171,8 @@ class ReadingExampleIT {
 
         jdbc.update("UPDATE reading_examples SET active=false WHERE id='cafe'");
         assertThat(json(get("/v2/reading/examples"), 200, bearer).path("examples"))
-                .extracting(e -> e.path("id").stringValue(null)).containsExactly("rooftop", "minji");
+                .extracting(e -> e.path("id").stringValue(null))
+                .containsExactly("rooftop", "minji", "exam-mom", "exam-saturday", "exam-speech", "exam-father");
     }
 
     @Test
@@ -236,7 +239,7 @@ class ReadingExampleIT {
         String guest = consentedGuest();
         JsonNode started = json(post("/v2/reading/examples/{id}/start", "cafe").content(start(UUID.randomUUID())), 201, guest);
         assertThat(started.path("created").booleanValue(false)).isTrue();
-        assertThat(json(get("/v2/reading/examples"), 200, guest).path("examples")).hasSize(3);
+        assertThat(json(get("/v2/reading/examples"), 200, guest).path("examples")).hasSize(7);
         assertThat(Model.CALLS).isEmpty();
     }
 
@@ -352,7 +355,7 @@ class ReadingExampleIT {
             assertThat(json(get("/v2/reading/scripts/{id}/example-audio", scriptId), 404, bearer)).isEqualTo(noAudio);
             jdbc.update("UPDATE reading_examples SET audio='{\"voices\":[]}'::jsonb WHERE id='cafe'");
             assertThat(json(get("/v2/reading/scripts/{id}/example-audio", scriptId), 404, bearer)).as("깨진 칸은 음성 없음").isEqualTo(noAudio);
-            assertThat(json(get("/v2/reading/examples"), 200, bearer).path("examples")).as("깨진 칸이 목록을 막지 않는다").hasSize(3);
+            assertThat(json(get("/v2/reading/examples"), 200, bearer).path("examples")).as("깨진 칸이 목록을 막지 않는다").hasSize(7);
         } finally {
             jdbc.update("UPDATE reading_examples SET audio=CAST(? AS jsonb) WHERE id='cafe'", saved);
         }

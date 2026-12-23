@@ -16,7 +16,8 @@ import { getLastRunReview, resetReadingState, setCurrentSession, updateCurrent }
 import { setFirstReadingSession } from '@/lib/reading/first-reading';
 import { takeContinueOrigin } from '@/lib/practice/session-state';
 import { missingModelBytes, removeDownloadedAssets } from '@/lib/reading/tts/assets';
-import { hasDeviceVoice, speakWithDevice } from '@/lib/reading/tts/device-voice';
+import { hasDeviceVoice, speakWithDevice, stopDeviceVoice } from '@/lib/reading/tts/device-voice';
+import { readingPlaybackRate } from '@/lib/reading/tts/playback-rate';
 import { NEXT_TAP_GUARD_MS, setNextTapGuardMs } from '@/lib/reading/next-tap-guard';
 import * as tts from '@/lib/reading/tts/engine';
 import { VoicePrepareError } from '@/lib/reading/tts/voice-errors';
@@ -924,6 +925,135 @@ test('첫 대사 앞의 장면 머리는 시작 전엔 기록 맨 위에 보이�
     expect(await screen.findByText('지문')).toBeOnTheScreen();
     expect(await screen.findByText(ME, {}, { timeout: 3000 })).toBeOnTheScreen();
     expect(screen.getByText('1장 카페')).toBeOnTheScreen();
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+// ── SOMA-1117: 지문 읽어 주기 ─────────────────────────────────────────────────────
+/** 목 함수가 처음 불린 순서 — 안 불렸으면 무한대. */
+const firstCall = (fn: unknown) => (fn as jest.Mock).mock.invocationCallOrder[0] ?? Infinity;
+/** 지문 읽어 주기를 켜 두고, 기기 목소리 읽기가 끝나는 때를 테스트가 정한다. */
+async function directionVoiceOn() {
+  await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ advanceMode: 'voice', rate: 1.2, pauseSec: 2, directionVoice: true }));
+  const speech: { finish: () => void } = { finish: () => undefined };
+  jest.mocked(speakWithDevice).mockImplementationOnce(() => new Promise<void>((resolve) => (speech.finish = resolve)));
+  return speech;
+}
+
+test('SOMA-1117: 지문 읽어 주기를 켜면 지문 카드의 지문을 기기 목소리로 읽고, 다 읽은 뒤에야 다음 대사로 간다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    const speech = await directionVoiceOn();
+    await startPlay(PARTNER_FIRST);
+
+    expect(await screen.findByText('지문')).toBeOnTheScreen();
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' }));
+    // 읽는 동안은 상대 읽기·마이크를 열지 않는다.
+    expect(tts.play).not.toHaveBeenCalled();
+    expect(mic).toBeNull();
+    // 정한 속도(1.2배)가 기기 목소리에 든다 — 기기 목소리는 읽을 때 이 값을 쓴다.
+    expect(readingPlaybackRate()).toBe(1.2);
+
+    await act(async () => speech.finish());
+    expect(await screen.findByText(ME, {}, { timeout: 3000 })).toBeOnTheScreen();
+    expect(screen.queryByText('지문')).not.toBeOnTheScreen();
+    // 다 읽고 넘어갔으니 상대 대사를 읽기 전에 멈추기를 부르지 않았다.
+    expect(firstCall(stopDeviceVoice)).toBeGreaterThan(firstCall(tts.play));
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 지문을 읽는 중에 다음을 누르면 읽기를 멈추고 바로 그 대사로 간다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    await directionVoiceOn();
+    await startPlay(PARTNER_FIRST);
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' }));
+
+    await fireEvent.press(screen.getByText('다음'));
+    expect(await screen.findByText(ME)).toBeOnTheScreen();
+    // 상대 대사를 읽기 전에 지문 읽기부터 멈췄다.
+    expect(firstCall(tts.play)).toBeLessThan(Infinity);
+    expect(firstCall(stopDeviceVoice)).toBeLessThan(firstCall(tts.play));
+    expect(screen.queryByText('지문')).not.toBeOnTheScreen();
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 지문을 읽는 중에 일시정지하거나 화면을 나가면 읽기를 멈춘다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    await directionVoiceOn();
+    await startPlay(PARTNER_FIRST);
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' }));
+
+    await fireEvent.press(screen.getByText('일시정지'));
+    await waitFor(() => expect(stopDeviceVoice).toHaveBeenCalled());
+    expect(screen.queryByText(ME)).not.toBeOnTheScreen();
+
+    jest.mocked(stopDeviceVoice).mockClear();
+    await screen.unmount();
+    expect(stopDeviceVoice).toHaveBeenCalled();
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 지문 읽어 주기를 켜도 기기 목소리가 없으면 지금처럼 정한 시간만 띄우고 넘긴다', async () => {
+  mockBeatMs.value = 300;
+  try {
+    // 기기 목소리 읽기를 붙잡아 두지 않는다 — 불리지 않은 한 번짜리 흉내가 다음 테스트로 새지 않게 설정만 켠다.
+    await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: true }));
+    jest.mocked(hasDeviceVoice).mockResolvedValue(false);
+    await startPlay(PARTNER_FIRST);
+
+    expect(await screen.findByText('지문')).toBeOnTheScreen();
+    expect(await screen.findByText(ME, {}, { timeout: 3000 })).toBeOnTheScreen();
+    expect(speakWithDevice).not.toHaveBeenCalled();
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 일시정지가 끊은 지문 읽기는 다 읽은 것으로 치지 않고, 이어서 하면 그 지문을 처음부터 다시 읽는다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    const speech = await directionVoiceOn();
+    // 실제 기기 목소리처럼 멈추면 읽기가 끝난 것으로 돌아온다. 최소로 보이는 시간(1.5초)이 지난 뒤라 바로 넘어갈 수 있는 때다.
+    jest.mocked(stopDeviceVoice).mockImplementation(() => speech.finish());
+    await startPlay(PARTNER_FIRST);
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledTimes(1));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 1600)));
+
+    await fireEvent.press(screen.getByText('일시정지'));
+    expect(await screen.findByText('이어서')).toBeOnTheScreen();
+    expect(screen.getByText('지문')).toBeOnTheScreen();
+
+    jest.mocked(speakWithDevice).mockImplementationOnce(() => new Promise<void>(() => undefined));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 600))); // 버튼 줄이 바뀐 직후의 누름 잠금
+    await fireEvent.press(screen.getByText('이어서'));
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledTimes(2));
+    expect(speakWithDevice).toHaveBeenLastCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' });
+    expect(tts.play).not.toHaveBeenCalled();
+  } finally {
+    jest.mocked(stopDeviceVoice).mockReset();
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 모든 배역이 내 배역이라 상대 대사가 없어도 지문을 읽고, 다 읽은 뒤에 마이크를 연다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    const speech = await directionVoiceOn();
+    await startPlay({ ...PARTNER_FIRST, my_character_ids: ['c1', 'c2'], my_character_names: ['민재', '서연'] });
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' }));
+    expect(mic).toBeNull();
+
+    await act(async () => speech.finish());
+    await waitFor(() => expect(mic).not.toBeNull(), { timeout: 3000 });
   } finally {
     mockBeatMs.value = 0;
   }

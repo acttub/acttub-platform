@@ -21,8 +21,10 @@
   둘 다 고친다.
 - 종류(`type`)를 더하려면 `ConsentType` enum(`platform/schema/ConsentType.java`)과 Flyway 마이그레이션의 CHECK
   (`ck_consent_documents_type`)를 함께 넓힌다(`ValueCheckCatalogIT` 가 대조한다).
-- `privacy` 문서의 "프로필 필수 항목" 표는 `ProfileConsentParityTest` 가 프로필 API 의 필수 항목과 대조한다(규칙은
-  [account.profile](../../../../../../docs/specs/account/profile.md)).
+- 동의 문서에는 마크다운 표를 쓰지 않고 목록으로 적는다. 앱은 표를 그리지 못해 `|` 가 글자로 나온다
+  (`ConsentDocumentWordingTest` 가 막는다). 웹에만 나오는 고지는 표를 써도 된다.
+- `privacy` 문서의 "프로필 필수 항목" 목록(`- 항목 — 이유`)은 `ProfileConsentParityTest` 가 프로필 API 의 필수 항목과
+  대조한다(규칙은 [account.profile](../../../../../../docs/specs/account/profile.md)).
 
 ## 말(locale) (SOMA-544)
 
