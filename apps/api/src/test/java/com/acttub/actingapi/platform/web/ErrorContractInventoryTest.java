@@ -613,6 +613,8 @@ class ErrorContractInventoryTest {
                     "reading.reading.app.ScriptCocreateServiceTest"),
             covered("reading.reading.app.ScriptCocreateService|422|sample_script_version_not_found", 1,
                     "reading.reading.app.ScriptCocreateServiceTest"),
+            covered("reading.reading.app.ScriptCocreateService|429|free_sample_script_daily_limit", 1,
+                    "reading.reading.app.ScriptCocreateServiceTest"),
             covered("reading.reading.app.ScriptCocreateService|429|sample_script_daily_limit", 1,
                     "reading.reading.app.ScriptCocreateServiceTest"),
             covered("reading.reading.app.ScriptCocreateService|429|sample_script_revision_limit", 1,
