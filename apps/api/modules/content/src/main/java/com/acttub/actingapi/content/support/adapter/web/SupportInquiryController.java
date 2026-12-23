@@ -10,7 +10,9 @@ import com.acttub.actingapi.content.support.app.SupportInquiryService;
 import com.acttub.actingapi.content.support.app.SupportInquiryService.Accepted;
 import com.acttub.actingapi.content.support.adapter.web.SupportInquiryDtos.MySupportInquiry;
 import com.acttub.actingapi.content.support.adapter.web.SupportInquiryDtos.MySupportInquiryList;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.ClientVersionFilter;
 import com.acttub.actingapi.platform.security.CurrentUserService;
@@ -36,6 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 만료·잘못된 토큰이 붙어 와도 막히지 않는다. 유효한 토큰이 붙어 있을 때만 user_id 를 남긴다.
  */
 @RestController
+@Access(AccessLevel.PROTECTED)
 class SupportInquiryController {
 
     private final SupportInquiryService inquiries;
@@ -76,6 +79,7 @@ class SupportInquiryController {
                 content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
     })
     @PostMapping("/v2/support/inquiries")
+    @Access(AccessLevel.OUTSIDE_GATE)
     ResponseEntity<SupportInquiryResponse> submit(
             @Valid @RequestBody SupportInquiryRequest body, HttpServletRequest request) {
         if (!limiter.allow(

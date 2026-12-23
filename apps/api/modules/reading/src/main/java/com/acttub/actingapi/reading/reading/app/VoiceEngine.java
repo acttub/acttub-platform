@@ -35,21 +35,25 @@ public interface VoiceEngine {
     /** 지금 들을 줄({@code NOW})은 유료 단계까지, 미리 만들 줄({@code AHEAD})은 무료 단계만 쓴다. */
     enum Purpose { NOW, AHEAD }
 
-    /** @param stage 만든 단계(cloud-voice.md 「엔진과 단계」), {@code reading_voice_cache.stage} */
-    record Voiced(byte[] wav, String stage) {
+    /**
+     * @param stage 만든 단계(cloud-voice.md 「엔진과 단계」), {@code reading_voice_cache.stage}
+     * @param paid 유료 단계를 쓴 조각이 있는지. 아니면 Langfuse 기록의 비용을 0 으로 적는다(SOMA-1331)
+     */
+    record Voiced(byte[] wav, String stage, boolean paid) {
         @Override
         public boolean equals(Object other) {
-            return other instanceof Voiced voiced && Arrays.equals(wav, voiced.wav) && Objects.equals(stage, voiced.stage);
+            return other instanceof Voiced voiced && Arrays.equals(wav, voiced.wav) && Objects.equals(stage, voiced.stage)
+                    && paid == voiced.paid;
         }
 
         @Override
         public int hashCode() {
-            return 31 * Arrays.hashCode(wav) + Objects.hashCode(stage);
+            return 31 * (31 * Arrays.hashCode(wav) + Objects.hashCode(stage)) + Boolean.hashCode(paid);
         }
 
         @Override
         public String toString() {
-            return "Voiced[" + (wav == null ? 0 : wav.length) + " bytes, stage=" + stage + "]";
+            return "Voiced[" + (wav == null ? 0 : wav.length) + " bytes, stage=" + stage + ", paid=" + paid + "]";
         }
     }
 

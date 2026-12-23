@@ -30,11 +30,9 @@ class StructuredJsonTest {
         assertThatThrownBy(() -> StructuredJson.schema("layer9_unknown"))
                 .hasMessage("unknown output contract: layer9_unknown");
         assertThatThrownBy(() -> StructuredJson.resource("/coaching/no-such.json"))
-                .hasMessage("missing JSON resource: /coaching/no-such.json");
+                .hasMessage("missing resource: /coaching/no-such.json");
         assertThatThrownBy(() -> StructuredJson.resource("/coach/coach-opening-policy.txt"))
                 .hasMessage("cannot read JSON resource: /coach/coach-opening-policy.txt");
-        assertThatThrownBy(() -> StructuredJson.textResource("/coaching/no-such.txt"))
-                .hasMessage("missing prompt resource: /coaching/no-such.txt");
     }
 
     @Test

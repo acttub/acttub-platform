@@ -513,8 +513,11 @@ public final class GeminiDirectVideoModel implements DirectVideoModel {
                         : ThinkingConfig.builder().thinkingBudget(0).build())
                 .responseMimeType("application/json")
                 .maxOutputTokens(8192);
-        String text = client.models.generateContent(model,
-                List.of(Content.builder().role("user").parts(parts).build()), config.build()).text();
+        var response = client.models.generateContent(model,
+                List.of(Content.builder().role("user").parts(parts).build()), config.build());
+        ReplyTrace usage = ReplyTrace.current();
+        if (usage != null) usage.add(model, GeminiUsage.tokens(response));
+        String text = response.text();
         if (text == null || text.isBlank()) throw new IllegalStateException("empty video comparison");
         return text.strip();
     }

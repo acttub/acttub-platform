@@ -47,7 +47,7 @@ test('내 것과 재생 주소 없는 참여작은 빼고 최대 6개만 고른�
 
 test('썸네일을 누르면 그 참여작을, 「전체 보기」를 누르면 상세를 연다. 아무도 안 본 영상엔 NEW', async () => {
   (api.listChallengeEntries as jest.Mock).mockResolvedValue({
-    entries: [entry({ id: 'a', author: { id: 'u1', name: '민서' }, view_count: 0 }), entry({ id: 'b' })],
+    entries: [entry({ id: 'a', author: { user_id: 'u1', name: '민서' }, view_count: 0 }), entry({ id: 'b' })],
     next_cursor: null,
   });
   const onOpenEntry = jest.fn();

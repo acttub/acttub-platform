@@ -99,7 +99,9 @@ services:
       MANAGEMENT_SERVER_PORT: "9091"
       MONITORING_TOKEN: ${MONITORING_TOKEN:-}
       MONITORING_ENVIRONMENT: ${MONITORING_ENVIRONMENT:-local}
-      ACTTUB_THREE_LAYERS_ENABLED: ${ACTTUB_THREE_LAYERS_ENABLED:-false}
+      # 옛 api 이미지만 읽는다. 지금 api 는 새 연습의 경험 판을 계약 헤더로 정한다(docs/deploy/DEPLOY-HOME.md §4).
+      # 기본값이 true 라 스위치 없이 deploy.sh 로 옛 이미지에 되돌려도 새 연습이 옛 경로로 만들어지지 않는다.
+      ACTTUB_THREE_LAYERS_ENABLED: ${ACTTUB_THREE_LAYERS_ENABLED:-true}
       ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED: ${ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED:-true}
       # 개인화 연습 알림(SOMA-720). 값은 배포 워크플로가 release.env 로 준다. 꺼져 있으면 연습 알림을 보내지 않는다.
       PRACTICE_REMINDER_ENABLED: ${ACTTUB_PRACTICE_REMINDER_ENABLED:-false}
@@ -262,7 +264,7 @@ services:
     deploy:
       resources:
         limits:
-          # CPU 상한은 두지 않는다 — 계획 §8 이 web 에는 메모리만 정했다(api 는 1.5cpu).
+          # CPU 상한은 두지 않는다 — 홈서버 전환 계획(2ae7ad568)이 web 에는 메모리만 정했다(api 는 1.5cpu).
           memory: ${WEB_MEM_LIMIT:-512m}
     logging: *logging
 
@@ -298,7 +300,8 @@ services:
           memory: 64m
     logging: *logging
 
-  # ── 프로필 서비스 — .env 의 COMPOSE_PROFILES(edge,backup,pron,ops)가 켠다. CI 스모크의 테스트용 .env 는 ops 만 켜
+  # ── 프로필 서비스 — .env 의 COMPOSE_PROFILES(edge,backup,pron,ops)가 켠다. 꺼진 프로필의 서비스도 이름으로 부르면 뜬다(dev 의
+  # pron·ops 를 필요할 때만 띄우는 길, DEPLOY-HOME §3). CI 스모크의 테스트용 .env 는 ops 만 켜
   # cloudflared·backup·pron 은 뜨지 않는다(deploy/home/smoke.sh).
   cloudflared:
     # 노출은 이것뿐이다 — Cloudflare Tunnel 이 밖에서 들어와 web:3000 으로 간다(호스트 포트 없음). edge 망에서 그 이름은
@@ -339,7 +342,7 @@ services:
           memory: 128m
     logging: *logging
 
-  # 리딩 발음 채점 서비스(SOMA-606, apps/pron). 프로필 pron 이라 pron 프로필로 띄운 환경에서만 뜬다(dev·운영 모두 띄워 둔다).
+  # 리딩 발음 채점 서비스(SOMA-606, apps/pron). 프로필 pron 이라 pron 프로필로 띄운 환경에서만 뜬다(운영은 띄워 두고 dev 는 필요할 때만).
   # 호스트 포트도 터널도 없다 — api 만 default 네트워크에서 http://pron:8000 으로 부른다. 이미지는 배포 워크플로가 apps/pron
   # 트리 해시로 굽고(build_pron), deploy.sh 가 release.env 의 PRON_IMAGE 로 고정한 뒤 새 api 가 응답하면 갈아 끼운다(9단계).
   # 기본값 acttub-pron:local 은 서버에서 손으로 빌드해 띄울 때만 쓴다.

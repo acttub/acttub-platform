@@ -334,7 +334,7 @@ describe('주최자의 지우기', () => {
 });
 
 test('참여작이 있는 내 챌린지는 지울 수 없어 머리 오른쪽이 공유 아이콘 하나다', async () => {
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
   getChallenge.mockResolvedValue(detail({ is_host: true, entry_count: 2 }));
   await render(<ChallengeDetailScreen />);
   await screen.findByText('“사느냐 죽느냐”');

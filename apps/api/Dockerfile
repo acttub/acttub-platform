@@ -38,5 +38,8 @@ ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -XX:T
 
 # 문서용이다 — 호스트에 publish 하지 않는다(홈서버 8080 은 다른 서비스가 쓴다).
 EXPOSE 8080
-# 격리한 jar 는 dotenv 를 끈다(apps/api/CLAUDE.md 「로컬 설정」). 설정은 컨테이너 env 로만 들어온다.
-ENTRYPOINT ["java", "-Dacttub.dotenv.enabled=false", "-jar", "/app/acting-api.jar"]
+# 격리한 jar 는 dotenv 를 끈다(DotenvEnvironmentPostProcessor). 설정은 컨테이너 env 로만 들어온다.
+# parallelism: 가상 스레드를 돌리는 OS 스레드(캐리어) 수. 정하지 않으면 CPU 상한 1.5 를 보고 2 개라, 두 개만 묶이거나 계산으로
+# 바빠도 서버 전체가 멈춘다. dev·운영이 같은 값을 쓰도록 .env 가 덮을 수 있는 위 env 가 아니라 여기 둔다.
+# repository: 묶임 기록(CarrierPinLog)의 임시 파일을 메모리(/dev/shm)에 둔다. JFR 은 디스크가 꽉 차 쓰지 못하면 JVM 을 끝낸다.
+ENTRYPOINT ["java", "-Djdk.virtualThreadScheduler.parallelism=8", "-XX:FlightRecorderOptions=repository=/dev/shm", "-Dacttub.dotenv.enabled=false", "-jar", "/app/acting-api.jar"]

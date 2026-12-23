@@ -13,6 +13,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -44,7 +45,12 @@ public class ScriptUploadService {
     private final Clock clock;
     private final ReadLimits limits;
     private final Semaphore reads;
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    /**
+     * 뽑기는 계산이라 가상 스레드에서 돌면 캐리어(CPU 1.5 인 서버에 둘)를 끝날 때까지 붙잡아 다른 요청이 밀린다. 크기를 자리 수와 같게
+     * 둬 풀 안에 줄이 생기지 않는다 — 줄 선 시간이 {@link ReadLimits#timeout()} 에 들어가 멀쩡한 파일이 끊기는 일이 없다. 그래서
+     * 받기도 이 스레드가 기다린다({@link #download}). 따로 닫지 않아 배포 종료를 늦추지 않는다.
+     */
+    private final ExecutorService executor;
 
     public ScriptUploadService(ScriptUploadRepository uploads, ScriptImportRepository imports, ScriptFileStorage storage,
             ScriptFileCleanup cleanup, Clock clock, ReadLimits limits) {
@@ -55,6 +61,8 @@ public class ScriptUploadService {
         this.clock = clock;
         this.limits = limits;
         this.reads = new Semaphore(limits.concurrency());
+        this.executor = Executors.newFixedThreadPool(limits.concurrency(),
+                Thread.ofPlatform().daemon(true).name("script-upload-read-", 0).factory());
     }
 
     /** 올릴 자리. 나누기와 같은 동의가 있어야 한다 — 원본 보관도 그 문서가 알린다. */
@@ -105,9 +113,11 @@ public class ScriptUploadService {
             throw new ApiException(429, "script_upload_busy");
         }
         // 자리는 일이 실제로 끝날 때 돌려준다 — 시간이 넘어 응답을 먼저 보내도 끊긴 일이 멈추기 전에는 다른 읽기를 받지 않는다.
-        Future<DocumentText.Extracted> work = executor.submit(() -> {
+        // 일 안에서 돌려주면 시작하기 전에 취소된 일이 자리를 영영 쥔다.
+        FutureTask<DocumentText.Extracted> work = new FutureTask<>(() -> extract(upload.objectKey()));
+        executor.execute(() -> {
             try {
-                return extract(upload.objectKey());
+                work.run();
             } finally {
                 reads.release();
             }
@@ -137,11 +147,26 @@ public class ScriptUploadService {
         }
     }
 
-    private DocumentText.Extracted extract(String objectKey) {
+    /** 네트워크 읽기는 가상 스레드에서 한다 — 일반 스레드의 소켓 읽기는 끊어도 깨지 않아, 멈춘 받기가 시한 뒤에도 자리를 쥔다. */
+    private void download(String objectKey, Path file) throws InterruptedException {
+        try (ExecutorService network = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> download = network.submit(() -> storage.download(objectKey, file));
+            try {
+                download.get();
+            } catch (InterruptedException stopped) {
+                download.cancel(true);
+                throw stopped;
+            } catch (ExecutionException failed) {
+                throw failed.getCause() instanceof RuntimeException runtime ? runtime : new IllegalStateException(failed.getCause());
+            }
+        }
+    }
+
+    private DocumentText.Extracted extract(String objectKey) throws InterruptedException {
         Path file = null;
         try {
             file = Files.createTempFile("script-upload-", ".bin");
-            storage.download(objectKey, file);
+            download(objectKey, file);
             return DocumentText.read(file, ScriptRules.TEXT_MAX);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
@@ -151,7 +176,7 @@ public class ScriptUploadService {
     }
 
     /**
-     * @param concurrency 프로세스 전체의 동시 읽기 수
+     * @param concurrency 프로세스 전체의 동시 읽기 수이자 읽기 스레드 수
      * @param queueWait 자리를 기다리는 시간
      * @param timeout 받기와 뽑기를 합친 시간
      */

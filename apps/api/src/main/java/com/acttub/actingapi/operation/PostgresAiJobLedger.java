@@ -114,22 +114,6 @@ class PostgresAiJobLedger implements AiJobLedger {
     }
 
     @Override
-    public int countRequestedSince(UUID userId, String kind, Instant since) {
-        // 옛 원장의 종류 칸은 변환기가 붙은 enum 이라 글로 바꿔 견준다. 그 enum 에 없는 종류(script_split 등)도 0 으로 센다.
-        Number requested = entityManager.createQuery("""
-                select (select count(*) from AiJobEntity j
-                        where j.userId = :userId and j.kind = :kind and j.createdAt >= :since)
-                     + (select count(*) from ExternalOperationEntity o
-                        where o.userId = :userId and cast(o.kind as String) = :kind and o.createdAt >= :since)
-                """, Number.class)
-                .setParameter("userId", userId)
-                .setParameter("kind", kind)
-                .setParameter("since", since)
-                .getSingleResult();
-        return requested.intValue();
-    }
-
-    @Override
     public int countEnqueuedSince(UUID userId, String kind, Instant since) {
         return entityManager.createQuery(
                         "select count(*) from AiJobEntity j where j.userId = :userId and j.kind = :kind and j.createdAt >= :since",
@@ -218,6 +202,22 @@ class PostgresAiJobLedger implements AiJobLedger {
                     .executeUpdate();
             return new Claimed(job.id(), job.userId(), job.targetId(), job.attemptCount() + 1, job.memoryEpoch());
         });
+    }
+
+    @Override
+    public boolean extendLease(UUID jobId, UUID leaseToken, Duration lease, Instant now) {
+        return transaction.execute(tx -> entityManager.createQuery("""
+                update AiJobEntity j
+                set j.leaseExpiresAt = greatest(j.leaseExpiresAt, :leaseExpiresAt), j.updatedAt = :now
+                where j.id = :jobId
+                  and j.status = 'running'
+                  and j.leaseToken = :leaseToken
+                """)
+                .setParameter("leaseExpiresAt", now.plus(lease))
+                .setParameter("now", now)
+                .setParameter("jobId", jobId)
+                .setParameter("leaseToken", leaseToken)
+                .executeUpdate()) > 0;
     }
 
     @Override
