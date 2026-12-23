@@ -250,6 +250,67 @@ class ScriptCocreateServiceTest {
     }
 
     @Test
+    @DisplayName("SOMA-1412 응답의 오늘 남은 수는 방금 만든 것까지 센다 — 무료는 2·1·0, 재전송·조회·수정·되돌리기도 지금 값이고 실패한 만들기는 세지 않는다")
+    void viewsCarryWhatIsLeftToday() {
+        free = true;
+        UUID requestId = UUID.randomUUID();
+        model.replies.add(p -> script(1, 12));
+        View first = service.generate(USER, requestId, request(1, 1));
+        assertThat(first.dailyLeft()).isEqualTo(2);
+        assertThat(first.freeLimited()).isTrue();
+
+        for (int i = 0; i < 2; i++) {
+            model.replies.add(p -> {
+                throw new IllegalStateException("SAFETY");
+            });
+        }
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1))).hasMessage("sample_script_failed");
+        assertThat(service.find(USER, first.id()).dailyLeft()).isEqualTo(2);
+
+        for (int left : new int[] {1, 0}) {
+            model.replies.add(p -> script(1, 12));
+            assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).dailyLeft()).isEqualTo(left);
+        }
+
+        assertThat(service.generate(USER, requestId, request(1, 1)).dailyLeft()).isZero();
+        assertThat(service.find(USER, first.id()).dailyLeft()).isZero();
+        model.replies.add(p -> script(1, 12));
+        assertThat(service.revise(USER, first.id(), new Revision(1, "더 담담하게", null, null)).dailyLeft()).isZero();
+        assertThat(service.restore(USER, first.id(), 1).dailyLeft()).isZero();
+
+        // Pro 가 되면 오늘 만든 3개를 뺀 Pro 한도로 보인다.
+        free = false;
+        View pro = service.find(USER, first.id());
+        assertThat(pro.dailyLeft()).isEqualTo(17);
+        assertThat(pro.freeLimited()).isFalse();
+        // Pro 가 끝나 오늘 만든 수가 무료 한도보다 많아도 0 밑으로 가지 않는다.
+        madeToday(5);
+        free = true;
+        assertThat(service.find(USER, first.id()).dailyLeft()).isZero();
+    }
+
+    @Test
+    @DisplayName("SOMA-1412 오늘 남은 수는 한국 시간 자정에 처음으로 돌아간다 — 만드는 사이 자정을 넘기면 새 날의 값이다")
+    void whatIsLeftResetsAtSeoulMidnight() {
+        free = true;
+        clock.set(Instant.parse("2026-10-22T14:59:59Z")); // 23:59:59 KST
+        madeToday(2);
+        model.replies.add(p -> script(1, 12));
+        View last = service.generate(USER, UUID.randomUUID(), request(1, 1));
+        assertThat(last.dailyLeft()).isZero();
+
+        clock.set(Instant.parse("2026-10-22T15:00:00Z")); // 다음 날 00:00 KST
+        assertThat(service.find(USER, last.id()).dailyLeft()).isEqualTo(3);
+
+        clock.set(Instant.parse("2026-10-23T14:59:59Z"));
+        model.replies.add(p -> {
+            clock.set(Instant.parse("2026-10-23T15:00:01Z"));
+            return script(1, 12);
+        });
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).dailyLeft()).isEqualTo(3);
+    }
+
+    @Test
     @DisplayName("무료 한도에 막힌 회원이 Pro 가 되면 다음 요청부터 Pro 한도로 만든다 — 오늘 만든 수는 그대로 센다")
     void becomingProLiftsTheFreeLimitAtOnce() {
         free = true;

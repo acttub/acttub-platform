@@ -6,7 +6,6 @@ import ScriptCocreateScreen from '@/app/script-cocreate';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
-import { kstDate } from '@/lib/auditions';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 import type { SampleScript } from '@/lib/script-cocreate';
 
@@ -38,19 +37,17 @@ jest.mock('@/lib/api', () => ({
     reviseSampleScript: jest.fn(),
     restoreSampleScript: jest.fn(),
     saveSampleScript: jest.fn(),
-    billingMe: jest.fn(),
   },
 }));
 jest.mock('@/lib/reading/store', () => ({ loadIntoCurrent: jest.fn(), rememberMyRoles: jest.fn(async () => undefined) }));
 jest.mock('@/lib/practice/session-state', () => ({ setContinueOrigin: jest.fn() }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
-jest.mock('@/lib/auditions', () => ({ kstDate: jest.fn(() => '2026-12-24') }));
 
 const createSampleScript = api.createSampleScript as jest.Mock;
 const reviseSampleScript = api.reviseSampleScript as jest.Mock;
 const restoreSampleScript = api.restoreSampleScript as jest.Mock;
 const saveSampleScript = api.saveSampleScript as jest.Mock;
-const billingMe = api.billingMe as jest.Mock;
+const getSampleScript = api.getSampleScript as jest.Mock;
 
 function sample(overrides: Partial<SampleScript> = {}): SampleScript {
   return {
@@ -80,12 +77,18 @@ function sample(overrides: Partial<SampleScript> = {}): SampleScript {
   };
 }
 
+const appListeners: Array<(state: AppStateStatus) => void> = [];
+
 beforeEach(() => {
   jest.clearAllMocks();
+  appListeners.length = 0;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+    appListeners.push(listener);
+    return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
+  });
   delete mockParams.mode;
   delete mockParams.start;
   (api.getSampleScript as jest.Mock).mockResolvedValue(sample());
-  billingMe.mockResolvedValue({ pro: false });
 });
 
 async function reachDirection(rendered = false) {
@@ -137,7 +140,7 @@ test('감정 → 상황 → 방향을 묻고 프로필 경력과 함께 독백 1
   expect(screen.getByText('도윤 · 독백 · 약 1분')).toBeOnTheScreen();
   expect(screen.getByText('휴지통에 있는 거, 내 원서 맞죠.')).toBeOnTheScreen();
   expect(screen.getByText('(아버지가 등을 돌린다)')).toBeOnTheScreen();
-  // 앱은 오늘 이미 만든 수를 모른다 — 다시 만들기에는 남은 횟수를 적지 않는다(SOMA-1412).
+  // 오늘 남은 수를 주지 않는 옛 서버면 횟수를 적지 않는다(SOMA-1412).
   expect(screen.getByRole('button', { name: '다시 만들기' })).toBeEnabled();
   expect(screen.queryByText(/번 남음/)).toBeNull();
   expect(screen.getByRole('button', { name: '감정 더 세게' })).toBeOnTheScreen();
@@ -350,8 +353,8 @@ test('실패 화면 — 다시 만들기는 같은 요청 id로 다시 부르고
 });
 
 /** 대본 하나를 만들어 결과 화면까지 간다. 다음 만들기 응답은 부르는 쪽이 정한다. */
-async function reachResult() {
-  createSampleScript.mockResolvedValueOnce(sample());
+async function reachResult(overrides: Partial<SampleScript> = {}) {
+  createSampleScript.mockResolvedValueOnce(sample(overrides));
   await reachDirection();
   await fireEvent.press(screen.getByRole('button', { name: '대본 만들기' }));
   await screen.findByText('잠긴 서랍');
@@ -365,7 +368,7 @@ test('다시 만들기가 무료 하루 한도에 막히면 만든 대본을 그
   expect(await screen.findByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeOnTheScreen();
   expect(screen.getByText('내일 다시 무료로 만들 수 있어요.')).toBeOnTheScreen();
   expect(screen.getByText('휴지통에 있는 거, 내 원서 맞죠.')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '다시 만들기' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /다시 만들기/ })).toBeDisabled();
   expect(screen.getByRole('button', { name: '수정하기' })).toBeEnabled();
   expect(jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'free_limit_shown')).toEqual([
     ['free_limit_shown', { kind: 'sample_script', from: 'cocreate' }],
@@ -381,46 +384,104 @@ test('다시 만들기가 무료 하루 한도에 막히면 만든 대본을 그
   expect(await screen.findByText('내 대본에 저장했어요')).toBeOnTheScreen();
 });
 
-test('한도에 막힌 뒤 Pro 를 사고 돌아오면 다시 만들기를 다시 쓸 수 있고, 사지 않고 돌아오면 그대로 꺼 둔다(SOMA-1412)', async () => {
-  await reachResult();
-  createSampleScript.mockRejectedValueOnce(new ApiError(429, 'limit', 'free_sample_script_daily_limit'));
-  await fireEvent.press(screen.getByRole('button', { name: '다시 만들기' }));
-  await screen.findByText('오늘 무료 대본 만들기 3번을 다 썼어요');
-
-  await act(async () => mockFocus.run?.());
-  expect(screen.getByRole('button', { name: '다시 만들기' })).toBeDisabled();
-
-  billingMe.mockResolvedValue({ pro: true });
-  await act(async () => mockFocus.run?.());
-  await waitFor(() => expect(screen.getByRole('button', { name: '다시 만들기' })).toBeEnabled());
+test('서버가 준 오늘 남은 수를 다시 만들기에 적고, 0이면 누르기 전에 한도와 Pro 길을 알린다(SOMA-1412)', async () => {
+  await reachResult({ daily_left: 1, free_limited: true });
   expect(screen.queryByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeNull();
-  createSampleScript.mockResolvedValueOnce(sample({ id: 's2', title: '새 서랍' }));
-  await fireEvent.press(screen.getByRole('button', { name: '다시 만들기' }));
-  expect(await screen.findByText('새 서랍')).toBeOnTheScreen();
+  createSampleScript.mockResolvedValueOnce(sample({ id: 's2', title: '셋째 서랍', daily_left: 0, free_limited: true }));
+  await fireEvent.press(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 1번 남음' }));
+
+  expect(await screen.findByText('셋째 서랍')).toBeOnTheScreen();
+  expect(screen.getByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Pro로 하루 20번' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 0번 남음' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '이 대본으로 확정' })).toBeEnabled();
+  expect(jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'free_limit_shown')).toEqual([
+    ['free_limit_shown', { kind: 'sample_script', from: 'cocreate' }],
+  ]);
 });
 
-test('한도에 막힌 채 한국 날짜가 바뀐 뒤 앱으로 돌아오면 다시 만들기가 켜진다(SOMA-1412)', async () => {
-  const listeners: Array<(state: AppStateStatus) => void> = [];
-  const listen = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
-    listeners.push(listener);
-    return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
-  });
-  try {
-    await reachResult();
-    jest.mocked(kstDate).mockReturnValue('2026-12-24');
-    createSampleScript.mockRejectedValueOnce(new ApiError(429, 'limit', 'free_sample_script_daily_limit'));
-    await fireEvent.press(screen.getByRole('button', { name: '다시 만들기' }));
-    await screen.findByText('오늘 무료 대본 만들기 3번을 다 썼어요');
-    await act(async () => listeners.forEach((listener) => listener('active')));
-    expect(screen.getByRole('button', { name: '다시 만들기' })).toBeDisabled();
+test('Pro 회원에게는 무료 횟수를 적지 않고, 하루 한도를 다 쓰면 Pro 안내 없이 내일 만들라고만 한다(SOMA-1412)', async () => {
+  await reachResult({ daily_left: 1, free_limited: false });
+  expect(screen.queryByText(/무료 .*남음/)).toBeNull();
+  createSampleScript.mockResolvedValueOnce(sample({ id: 's2', title: '스무째 서랍', daily_left: 0, free_limited: false }));
+  await fireEvent.press(screen.getByRole('button', { name: '다시 만들기' }));
 
-    jest.mocked(kstDate).mockReturnValue('2026-12-25');
-    await act(async () => listeners.forEach((listener) => listener('active')));
-    expect(screen.getByRole('button', { name: '다시 만들기' })).toBeEnabled();
-    expect(screen.queryByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeNull();
-  } finally {
-    listen.mockRestore();
-  }
+  expect(await screen.findByText('스무째 서랍')).toBeOnTheScreen();
+  expect(screen.getByText('오늘은 대본을 충분히 만들었어요. 내일 다시 만들어 주세요.')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '다시 만들기' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Pro로 하루 20번' })).toBeNull();
+  expect(logEvent).not.toHaveBeenCalledWith('free_limit_shown', expect.anything());
+});
+
+test('다른 기기에서 먼저 써서 429가 오면 남은 수를 0으로 고치고 한도를 알린다(SOMA-1412)', async () => {
+  await reachResult({ daily_left: 1, free_limited: true });
+  createSampleScript.mockRejectedValueOnce(new ApiError(429, 'limit', 'free_sample_script_daily_limit'));
+  await fireEvent.press(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 1번 남음' }));
+  expect(await screen.findByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeOnTheScreen();
+  expect(screen.getByText('잠긴 서랍')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 0번 남음' })).toBeDisabled();
+});
+
+test('Pro 를 사고 돌아오면 서버가 준 수로 다시 만들기를 켜고, 사지 않았으면 꺼 둔다. 화면의 대본은 바꾸지 않는다(SOMA-1412)', async () => {
+  await reachResult({ daily_left: 0, free_limited: true });
+  getSampleScript.mockResolvedValue(sample({ title: '서버의 다른 버전', daily_left: 0, free_limited: true }));
+  await act(async () => mockFocus.run?.());
+  expect(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 0번 남음' })).toBeDisabled();
+
+  getSampleScript.mockResolvedValue(sample({ title: '서버의 다른 버전', daily_left: 17, free_limited: false }));
+  await act(async () => mockFocus.run?.());
+  expect(await screen.findByRole('button', { name: '다시 만들기' })).toBeEnabled();
+  expect(screen.queryByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeNull();
+  expect(screen.getByText('잠긴 서랍')).toBeOnTheScreen();
+  expect(screen.queryByText('서버의 다른 버전')).toBeNull();
+});
+
+test('날이 바뀐 뒤 앱으로 돌아오면 새 횟수를 받고, 고치던 글은 그대로다(SOMA-1412)', async () => {
+  await reachResult({ daily_left: 0, free_limited: true });
+  await fireEvent.press(screen.getByRole('button', { name: '수정하기' }));
+  await fireEvent.changeText(screen.getByLabelText('어떻게 고칠까요?'), '쓰던 글');
+  getSampleScript.mockResolvedValue(sample({ daily_left: 3, free_limited: true }));
+  await act(async () => appListeners.forEach((listener) => listener('active')));
+  expect(screen.getByDisplayValue('쓰던 글')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: '뒤로' }));
+  expect(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 3번 남음' })).toBeEnabled();
+});
+
+test('응답이 끊긴 요청이 남아 있으면 그 요청까지 센 남은 수로 버튼을 끄지 않고, 같은 요청 id로 대본을 이어 받는다(SOMA-1412)', async () => {
+  await reachResult({ daily_left: 1, free_limited: true });
+  let failGeneration: (e: unknown) => void = () => undefined;
+  createSampleScript.mockReturnValueOnce(new Promise((_resolve, reject) => { failGeneration = reject; }));
+  void fireEvent.press(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 1번 남음' }));
+  await screen.findByText('30초에서 1분쯤 걸려요. 화면을 닫지 말고 기다려 주세요.');
+  getSampleScript.mockResolvedValue(sample({ daily_left: 0, free_limited: true }));
+  await act(async () => mockFocus.run?.());
+  await act(async () => failGeneration(new Error('network')));
+  await act(async () => mockFocus.run?.());
+  expect(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 1번 남음' })).toBeEnabled();
+
+  // 그사이 옛 대본을 고쳐도(응답의 남은 수는 0) 끊긴 요청의 대본을 이어 받을 수 있다.
+  const lostId = createSampleScript.mock.calls.at(-1)[0].request_id;
+  reviseSampleScript.mockResolvedValueOnce(sample({ version: 2, title: '짧아진 서랍', daily_left: 0, free_limited: true }));
+  await fireEvent.press(screen.getByRole('button', { name: '더 짧게' }));
+  await screen.findByText('짧아진 서랍');
+  createSampleScript.mockResolvedValueOnce(sample({ id: 's2', title: '끊겼던 서랍', daily_left: 0, free_limited: true }));
+  await fireEvent.press(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 1번 남음' }));
+  expect(await screen.findByText('끊겼던 서랍')).toBeOnTheScreen();
+  expect(createSampleScript.mock.calls.at(-1)[0].request_id).toBe(lostId);
+  expect(screen.getByRole('button', { name: '다시 만들기 · 오늘 무료 0번 남음' })).toBeDisabled();
+});
+
+test('확정은 됐지만 다음 화면을 열지 못해 결과에 남아도, Pro 를 사고 돌아오면 다시 만들기가 켜진다(SOMA-1412)', async () => {
+  mockParams.mode = 'reading';
+  mockParams.start = 'make';
+  await reachResult({ daily_left: 0, free_limited: true });
+  saveSampleScript.mockResolvedValue({ script_id: 'reading-1' });
+  require('@/lib/reading/store').loadIntoCurrent.mockResolvedValueOnce(null);
+  await fireEvent.press(screen.getByRole('button', { name: '이 대본으로 확정' }));
+  expect(screen.getByRole('button', { name: /다시 만들기/ })).toBeDisabled();
+  getSampleScript.mockResolvedValue(sample({ daily_left: 17, free_limited: false }));
+  await act(async () => mockFocus.run?.());
+  expect(await screen.findByRole('button', { name: '다시 만들기' })).toBeEnabled();
 });
 
 test('다시 만들기가 502로 실패하면 만든 대본과 이유를 보이고, 같은 요청 id로 다시 누를 수 있다(SOMA-1412)', async () => {

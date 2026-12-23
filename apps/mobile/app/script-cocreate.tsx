@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useFirstReading } from '@/hooks/use-first-reading';
 import { FIRST_READING_HREF } from '@/lib/reading/first-reading';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -27,7 +27,6 @@ import { ApiError } from '@/lib/api-request';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
 import { logEvent } from '@/lib/analytics';
-import { kstDate } from '@/lib/auditions';
 import { recordScriptFromCocreated, setRecordScript } from '@/lib/practice/record-script';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 import { loadIntoCurrent, rememberMyRoles } from '@/lib/reading/store';
@@ -38,10 +37,12 @@ import {
   anySituation,
   CAST_OPTIONS,
   coachSceneFor,
+  dailyFromError,
   generateWithWait,
   myRole,
   errorKey,
   FREE_DAILY_LIMIT,
+  regenerateLabel,
   REVISION_CHIPS,
   type RevisionChip,
   experienceFor,
@@ -97,10 +98,8 @@ export default function ScriptCocreateScreen() {
   const [minutes, setMinutes] = useState<number>(1);
   const [script, setScript] = useState<SampleScript | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // 마지막 만들기가 무료 하루 한도로 막혔는가 — 실패 화면은 제목·버튼이, 결과 화면은 위쪽 안내가 Pro 로 잇는다.
-  // 막힌 날(한국 날짜)을 들고 있다가 날이 바뀌면 푼다.
-  const [freeLimitedOn, setFreeLimitedOn] = useState<string | null>(null);
-  const freeLimited = freeLimitedOn !== null;
+  // 첫 만들기가 무료 하루 한도로 막혔는가 — 실패 화면의 제목·버튼이 Pro 안내로 바뀐다.
+  const [freeLimited, setFreeLimited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState({ text: '', characterCount: 1, minutes: 1 });
 
@@ -114,9 +113,16 @@ export default function ScriptCocreateScreen() {
 
   const generation = useRef<{ payload: string; requestId: string } | null>(null);
 
+  // 만드는 중이거나 실패해 같은 요청으로 이어 물을 것이 있으면 앞의 남은 수를 지킨다. 서버가 주는 수는 그 요청까지 센 것이라,
+  // 0이 오면 이미 만들어진 대본을 받을 버튼이 꺼진다.
+  const dailyOf = (was: SampleScript, latest: SampleScript) => {
+    const { daily_left, free_limited } = generation.current ? was : latest;
+    return { daily_left, free_limited };
+  };
+
   const generate = async () => {
     setError(null);
-    setFreeLimitedOn(null);
+    setFreeLimited(false);
     setStep('generating');
     try {
       const body = {
@@ -144,39 +150,49 @@ export default function ScriptCocreateScreen() {
       setScript(made);
       setStep('result');
     } catch (e) {
-      const limited = e instanceof ApiError && e.code === FREE_DAILY_LIMIT;
-      fail(e);
-      setFreeLimitedOn(limited ? kstDate() : null);
-      if (script && limited) setError(null); // 결과 화면은 한도를 오류 줄이 아니라 안내 상자로 알린다.
-      // 만든 대본이 있으면 잃지 않게 그 대본이 있는 결과 화면으로 돌아간다.
-      setStep(script ? 'result' : 'failed');
+      const code = e instanceof ApiError ? e.code : undefined;
+      const daily = dailyFromError(code);
+      if (!script) {
+        fail(e);
+        setFreeLimited(code === FREE_DAILY_LIMIT);
+        setStep('failed');
+        return;
+      }
+      // 만든 대본이 있으면 잃지 않게 그 대본이 있는 결과 화면으로 돌아간다. 다른 기기에서 먼저 써 한도에 닿았으면 남은 수를 0으로 맞춘다.
+      if (daily) {
+        generation.current = null; // 서버가 받지 않은 요청이라 이어 물을 것이 없다.
+        setScript({ ...script, ...daily });
+      } else {
+        fail(e);
+      }
+      setStep('result');
     }
   };
 
-  // 한도에 막힌 뒤 Pro 를 사고 돌아오거나 날이 바뀌면 다시 만들기를 풀어 준다. 이 화면이나 앱으로 돌아올 때 확인한다.
-  const regenLimitedOn = script ? freeLimitedOn : null;
+  // 오늘 더 만들 수 있는 수는 서버가 대본과 함께 준다. 0이면 누르기 전에 알리고 다시 만들기를 끈다.
+  const dailyDone = script?.daily_left === 0;
+  const regenLimited = dailyDone && !!script?.free_limited;
+  useEffect(() => {
+    if (regenLimited) logEvent('free_limit_shown', { kind: 'sample_script', from: 'cocreate' });
+  }, [regenLimited]);
+
+  // Pro 를 사거나 날이 바뀐 뒤 이 화면이나 앱으로 돌아오면 오늘 남은 수만 새로 받는다. 화면의 대본과 고치던 글은 그대로 둔다.
+  const refreshDaily = useRef(() => {});
+  refreshDaily.current = () => {
+    if (!script) return;
+    api.getSampleScript(script.id).then(
+      (latest) => setScript((was) => (was?.id === latest.id ? { ...was, ...dailyOf(was, latest) } : was)),
+      () => undefined,
+    );
+  };
   useFocusEffect(
     useCallback(() => {
-      if (!regenLimitedOn) return;
-      let alive = true;
-      const check = () => {
-        if (kstDate() !== regenLimitedOn) return setFreeLimitedOn(null);
-        api.billingMe().then(
-          (billing) => {
-            if (alive && billing.pro) setFreeLimitedOn(null);
-          },
-          () => undefined,
-        );
-      };
-      check();
+      refreshDaily.current();
       const subscription = AppState.addEventListener('change', (next) => {
-        if (next === 'active') check();
+        if (next === 'active') refreshDaily.current();
       });
-      return () => {
-        alive = false;
-        subscription.remove();
-      };
-    }, [regenLimitedOn]),
+      return () => subscription.remove();
+    }, []),
   );
 
   const openPro = () => {
@@ -208,12 +224,13 @@ export default function ScriptCocreateScreen() {
     setBusy(true);
     setError(null);
     try {
-      setScript(await api.reviseSampleScript(script.id, revision));
+      const revised = await api.reviseSampleScript(script.id, revision);
+      setScript({ ...revised, ...dailyOf(script, revised) });
       setStep('result');
     } catch (e) {
       try {
         const latest = await api.getSampleScript(script.id);
-        setScript(latest);
+        setScript({ ...latest, ...dailyOf(script, latest) });
         if (latest.version_count > script.version_count || latest.version !== script.version || latest.script_id) {
           setStep('result');
           return; // 응답만 유실된 성공 또는 다른 기기의 최신 결과. 자동으로 다시 수정하지 않는다.
@@ -233,7 +250,8 @@ export default function ScriptCocreateScreen() {
     setBusy(true);
     setError(null);
     try {
-      setScript(await api.restoreSampleScript(script.id, script.version - 1));
+      const restored = await api.restoreSampleScript(script.id, script.version - 1);
+      setScript({ ...restored, ...dailyOf(script, restored) });
     } catch (e) {
       fail(e);
     } finally {
@@ -334,7 +352,7 @@ export default function ScriptCocreateScreen() {
       ) : step === 'result' && script ? (
         <View style={styles.flex}>
           <ScrollView contentContainerStyle={styles.resultBody}>
-            {freeLimited ? (
+            {regenLimited ? (
               <>
                 <InfoBanner title={t('pro.sampleScriptLimitTitle')} body={t('pro.heroSampleScriptBody')} />
                 <SecondaryButton label={t('scriptCocreate.freeLimitPro')} phLabel="script_cocreate_free_limit_pro" onPress={openPro} />
@@ -363,12 +381,12 @@ export default function ScriptCocreateScreen() {
             {/* 긴 대본 맨 아래에 두면 실패한 줄 모른다 — 누른 버튼 바로 위에 보인다. */}
             {error ? <InlineErrorLine message={error} /> : null}
             {/* 「다시 만들기」는 긴 대본 맨 아래에 있어 스크롤해야 보였다(10/28 폰 확인) — 주 버튼 위 글자 버튼으로 올렸다. */}
-            {/* 몇 번 더 만들 수 있는지는 서버만 안다 — 횟수를 적지 않고, 서버가 하루 한도라고 답했을 때만 끈다. */}
+            {dailyDone && !regenLimited ? <Text style={styles.left}>{t('scriptCocreate.errorDailyLimit')}</Text> : null}
             <TextButton
-              label={t('scriptCocreate.regenerate')}
+              label={regenerateLabel(script)}
               phLabel="script_cocreate_regenerate"
               onPress={() => void generate()}
-              disabled={busy || freeLimited}
+              disabled={busy || dailyDone}
             />
             <SecondaryButton
               label={t('scriptCocreate.edit')}
