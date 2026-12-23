@@ -623,7 +623,8 @@ Unexpected Failure 로 가른다. `SentryFailureReporter` 는 보고 자리와 �
 포트 판정에는 요청의 Host·Forwarded 헤더를 신뢰하지 않는다.
 
 관리 리스너는 인증된 `GET /actuator/prometheus`와 `GET /actuator/health/db`만 제공한다.
-기존 `/health`의 응답과 인증 규칙은 유지하고 DB 연결은 별도 관리 health에서 판정한다.
+기존 `/health`의 응답과 인증 규칙은 유지하고 DB 연결은 별도 관리 health에서 판정한다. `/health`는 준비 완료일 때만
+200이고, 서버가 켜져 웜업(`warmup/WarmupRunner`)이 끝나기 전과 꺼지는 중에는 본문 없는 503이다.
 관리 포트에서 비즈니스 API·OpenAPI·환경변수 조회를 제공하지 않는다.
 
 HTTP 지표의 경로는 라우트 템플릿 등 범위가 정해진 값만 사용한다. 사용자·세션·External Operation
