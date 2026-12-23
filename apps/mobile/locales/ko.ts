@@ -1930,6 +1930,9 @@ const ko = {
     saidLabel: '방금 말한 것',
     noSpeechYet: '아직 인식된 말이 없어요',
     myTurn: '내 차례',
+    // 「내 대사 AI로」(SOMA-1249)
+    aiMine: '내 대사 AI로',
+    aiMineReading: 'AI가 읽는 중',
     together: '함께',
     spokenDone: '다 말했어요',
     spokenLabel: '말한 것',
