@@ -57,7 +57,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 8,
+        "w": 12,
         "h": 4
       },
       "fieldConfig": {
@@ -134,9 +134,9 @@
       "type": "stat",
       "description": "",
       "gridPos": {
-        "x": 8,
+        "x": 12,
         "y": 0,
-        "w": 8,
+        "w": 12,
         "h": 4
       },
       "fieldConfig": {
@@ -190,212 +190,13 @@
       ]
     },
     {
-      "id": 4,
-      "title": "원장 집계 갱신 상태",
-      "type": "stat",
-      "description": "",
-      "gridPos": {
-        "x": 16,
-        "y": 0,
-        "w": 8,
-        "h": 4
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "수집 전·중단",
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "-1": {
-                  "text": "수집 대상 없음·수집 전",
-                  "color": "gray"
-                },
-                "0": {
-                  "text": "수집 실패·갱신 중단",
-                  "color": "red"
-                },
-                "1": {
-                  "text": "수집 중",
-                  "color": "green"
-                }
-              }
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "text": {
-          "titleSize": 13,
-          "valueSize": 26
-        }
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${local_uid}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "((min(acttub_external_operations_snapshot_success{environment=~\"$environment\"}) * (time()-min(acttub_external_operations_snapshot_timestamp_seconds{environment=~\"$environment\"}) < bool 90)) or vector(-1))",
-          "legendFormat": "__auto",
-          "range": false,
-          "instant": true,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${local_uid}"
-          }
-        }
-      ]
-    },
-    {
-      "id": 12,
-      "title": "분석 최장 대기 (1분부터 주의 표시)",
-      "type": "timeseries",
-      "description": "",
-      "gridPos": {
-        "x": 0,
-        "y": 4,
-        "w": 12,
-        "h": 7
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "noValue": "수집 전·중단",
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 60
-              },
-              {
-                "color": "red",
-                "value": 180
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${local_uid}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "(max by(waiting)(acttub_external_operations_oldest_wait_seconds{environment=~\"$environment\",kind=\"analyze\"})) and on() ((max(up{job=\"api\",environment=~\"$environment\"}) == 1) and on() (time()-max(timestamp(up{job=\"api\",environment=~\"$environment\"})) < 90))",
-          "legendFormat": "__auto",
-          "range": true,
-          "instant": false,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${local_uid}"
-          }
-        }
-      ]
-    },
-    {
-      "id": 13,
-      "title": "분석 최초 접수 후 미완료 경과",
-      "type": "timeseries",
-      "description": "",
-      "gridPos": {
-        "x": 12,
-        "y": 4,
-        "w": 12,
-        "h": 7
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "noValue": "수집 전·중단",
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "showLegend": false,
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${local_uid}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "(max(acttub_external_operations_oldest_unfinished_age_seconds{environment=~\"$environment\",kind=\"analyze\"})) and on() ((max(up{job=\"api\",environment=~\"$environment\"}) == 1) and on() (time()-max(timestamp(up{job=\"api\",environment=~\"$environment\"})) < 90))",
-          "legendFormat": "__auto",
-          "range": true,
-          "instant": false,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${local_uid}"
-          }
-        }
-      ]
-    },
-    {
       "id": 19,
       "title": "진행 중 코치 최장 HTTP 경과",
       "type": "timeseries",
       "description": "서버 요청 시작부터 응답 종료까지. 모델 호출·멱등 응답 대기와 구분하며 브라우저 취소 후 처리가 계속될 수 있습니다.",
       "gridPos": {
         "x": 0,
-        "y": 11,
+        "y": 4,
         "w": 24,
         "h": 7
       },
@@ -444,150 +245,26 @@
       ]
     },
     {
-      "id": 90,
-      "type": "row",
-      "title": "현재 상태",
-      "collapsed": true,
-      "gridPos": {
-        "x": 0,
-        "y": 18,
-        "w": 24,
-        "h": 1
-      },
-      "panels": [
-        {
-          "id": 11,
-          "title": "최초 대기·재시도 대기·실행 중",
-          "type": "timeseries",
-          "description": "",
-          "gridPos": {
-            "x": 0,
-            "y": 19,
-            "w": 8,
-            "h": 7
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "noValue": "수집 전·중단",
-              "mappings": [],
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  }
-                ]
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom"
-            },
-            "tooltip": {
-              "mode": "multi"
-            }
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${local_uid}"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "expr": "(sum by(kind,state,waiting)(acttub_external_operations_current{environment=~\"$environment\"})) and on() ((max(up{job=\"api\",environment=~\"$environment\"}) == 1) and on() (time()-max(timestamp(up{job=\"api\",environment=~\"$environment\"})) < 90))",
-              "legendFormat": "__auto",
-              "range": true,
-              "instant": false,
-              "datasource": {
-                "type": "prometheus",
-                "uid": "${local_uid}"
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
       "id": 91,
       "type": "row",
-      "title": "시간 분포 (p95·running 나이·진행 중 요청)",
+      "title": "시간 분포 (p95·진행 중 요청)",
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 11,
         "w": 24,
         "h": 1
       },
       "panels": [
-        {
-          "id": 14,
-          "title": "running 행의 나이 (HTTP 처리시간 아님)",
-          "type": "timeseries",
-          "description": "프로세스 종료 뒤 남은 상태/Lease 조사용. 현재 모델 실행시간이나 HTTP 요청 경과시간으로 사용하지 않습니다.",
-          "gridPos": {
-            "x": 0,
-            "y": 20,
-            "w": 8,
-            "h": 7
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "s",
-              "noValue": "수집 전·중단",
-              "mappings": [],
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  }
-                ]
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom"
-            },
-            "tooltip": {
-              "mode": "multi"
-            }
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${local_uid}"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "expr": "(max by(kind)(acttub_external_operations_oldest_running_age_seconds{environment=~\"$environment\"})) and on() ((max(up{job=\"api\",environment=~\"$environment\"}) == 1) and on() (time()-max(timestamp(up{job=\"api\",environment=~\"$environment\"})) < 90))",
-              "legendFormat": "__auto",
-              "range": true,
-              "instant": false,
-              "datasource": {
-                "type": "prometheus",
-                "uid": "${local_uid}"
-              }
-            }
-          ]
-        },
         {
           "id": 18,
           "title": "진행 중 코치 HTTP 요청 수",
           "type": "timeseries",
           "description": "",
           "gridPos": {
-            "x": 8,
-            "y": 20,
-            "w": 8,
+            "x": 0,
+            "y": 12,
+            "w": 12,
             "h": 7
           },
           "fieldConfig": {
@@ -640,9 +317,9 @@
           "type": "timeseries",
           "description": "",
           "gridPos": {
-            "x": 16,
-            "y": 20,
-            "w": 8,
+            "x": 12,
+            "y": 12,
+            "w": 12,
             "h": 7
           },
           "fieldConfig": {
@@ -698,66 +375,6 @@
               }
             }
           ]
-        },
-        {
-          "id": 5,
-          "title": "실측 시간 없는 현재 상태",
-          "type": "stat",
-          "description": "이전 앱이 갱신한 행 또는 실행 시각이 없는 행입니다. 이 값이 있으면 시간 gauge의 0을 0초 처리·정상으로 해석하지 않습니다.",
-          "gridPos": {
-            "x": 0,
-            "y": 27,
-            "w": 8,
-            "h": 7
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "noValue": "수집 전·중단",
-              "mappings": [],
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  }
-                ]
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "text": {
-              "titleSize": 13,
-              "valueSize": 26
-            }
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${local_uid}"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "expr": "sum by(kind,state,waiting)(acttub_external_operations_unmeasured{environment=~\"$environment\"})",
-              "legendFormat": "__auto",
-              "range": true,
-              "instant": false,
-              "datasource": {
-                "type": "prometheus",
-                "uid": "${local_uid}"
-              }
-            }
-          ]
         }
       ]
     },
@@ -768,7 +385,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 12,
         "w": 24,
         "h": 1
       },
@@ -780,7 +397,7 @@
           "description": "",
           "gridPos": {
             "x": 0,
-            "y": 21,
+            "y": 13,
             "w": 24,
             "h": 4
           },

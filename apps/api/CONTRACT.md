@@ -573,7 +573,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   - 시작은 **회차 하나와 분석 작업 하나를 한 트랜잭션**에서 만든다.
   - **잠그는 순서가 규칙을 세운다**: 시작은 **영상 행**(보관함의 삭제·파기와 같은 행)을 잡고, 이어하기·재시도는
     **묶음의 첫 행**을 잡으며, 게스트의 하루 한도는 **사용자 행**을 잡고 센다(`PostgresPracticeRepository#overQuota`,
-    `ai_jobs` 와 옛 `external_operations` 의 `analyze` 를 함께 센다).
+    `ai_jobs` 의 `analyze` 를 센다).
   - 경험 판은 `PracticeRules.threeLayers` 가 정한다.
   - 차수는 묶음 잠금과 `uq_practices_root_ordinal` 로 발급한다.
   - 취소는 작업의 **lease 를 지워** 늦은 완료와 재큐를 막는다.
