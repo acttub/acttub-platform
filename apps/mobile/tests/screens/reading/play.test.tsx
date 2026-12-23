@@ -3025,3 +3025,44 @@ test('SOMA-1298: 뒤 문장까지 읽은 긴 대사로 [이전]으로 돌아오�
   await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20, fontWeight: '700' }));
   expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 14 });
 });
+
+describe('「내 대사 AI로」(SOMA-1249)', () => {
+  test('읽는 도중 켜면 지금 내 대사부터 AI가 읽고, 켠 동안은 마이크를 다시 열지 않는다', async () => {
+    await startPlay();
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+    expect(mockMic.start).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+
+    expect(logEvent).toHaveBeenCalledWith('reading_ai_mine_toggled', { on: true, at: 'mine', reading_session_id: 'r1' });
+    // 내 차례를 닫는 정리가 인식기·마이크를 멈춘다.
+    expect(mockStt.abort).toHaveBeenCalled();
+    await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '오늘 왔구나.' })));
+    await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '괜찮아.' })));
+    expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
+    expect(mockMic.start).toHaveBeenCalledTimes(1);
+    expect(enqueueLineRecording).not.toHaveBeenCalled();
+  });
+
+  test('끄면 지금 AI가 읽는 줄은 마저 읽고, 다음 내 대사부터 다시 마이크로 듣는다', async () => {
+    let finishLine: () => void = () => undefined;
+    jest.mocked(tts.play).mockImplementationOnce(() => new Promise<void>((r) => (finishLine = r)));
+    await startPlay();
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+    await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '오늘 왔구나.' })));
+    expect(screen.getByText('민재 · AI가 읽는 중')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+    expect(logEvent).toHaveBeenCalledWith('reading_ai_mine_toggled', { on: false, at: 'partner', reading_session_id: 'r1' });
+    // 지금 줄은 끊지 않는다 — 다 읽은 뒤 넘어간다.
+    expect(screen.getByText('민재 · AI가 읽는 중')).toBeOnTheScreen();
+    await act(async () => finishLine());
+
+    await waitFor(() => expect(screen.getByText('괜찮아.')).toBeOnTheScreen());
+    expect(await screen.findByText(ME)).toBeOnTheScreen();
+    await waitFor(() => expect(mockMic.start).toHaveBeenCalledTimes(2));
+    expect(queue.take).not.toHaveBeenCalledWith(expect.objectContaining({ text: '괜찮아.' }));
+  });
+});

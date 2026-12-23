@@ -35,6 +35,8 @@ export type RunState = RunConfig & {
   said: Record<string, string>;
   /** 이어하기의 앞 상대 대사 — 이 인덱스 앞까지는 진행 저장을 하지 않는다. */
   leadInUntil: number | null;
+  /** 「내 대사 AI로」(SOMA-1249) — 켠 동안 내 줄도 상대 줄처럼 앱이 읽는다(마이크·녹음·인식 없음). */
+  aiMine?: boolean;
 };
 
 function nextDialogue(lines: ScriptLine[], from: number, end: number): number {
@@ -59,7 +61,25 @@ export function turnSpan(run: RunState): LineGroup {
 }
 
 export function turnOf(run: RunState): 'mine' | 'partner' {
-  return isMine(run, run.index) ? 'mine' : 'partner';
+  return isMine(run, run.index) && !run.aiMine ? 'mine' : 'partner';
+}
+
+/** 지금 줄이 내 배역 줄인데 「내 대사 AI로」라 앱이 읽는 차례인가(SOMA-1249). */
+export function aiReadsCurrent(run: RunState): boolean {
+  return run.status === 'partner' && isMine(run, run.index);
+}
+
+/**
+ * 「내 대사 AI로」 켜기·끄기(SOMA-1249). 켜면 지금이 내 차례(마이크를 연 줄)여도 그 줄부터 앱이 읽는다. 끄면 지금 읽고 있는
+ * 줄은 그대로 마무리하고 다음 내 대사부터 내가 읽는다. 멈춘 동안에는 이어서가 그 줄의 차례를 새로 정한다.
+ * keepTurn 이면(내 차례를 닫는 중) 지금 줄의 차례는 그대로 두고 다음 줄부터 적용한다.
+ */
+export function setAiMine(run: RunState, on: boolean, opts: { keepTurn?: boolean } = {}): RunState {
+  if (run.status === 'done' || !!run.aiMine === on) return run;
+  const next: RunState = { ...run, aiMine: on };
+  if (run.status === 'paused') return { ...next, resumeTo: null };
+  if (on && run.status === 'mine' && !opts.keepTurn) return { ...next, status: 'partner' };
+  return next;
 }
 
 export function createRun(cfg: RunConfig): RunState {

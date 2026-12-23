@@ -32,6 +32,8 @@ import { setContinueOrigin } from '@/lib/practice/session-state';
 import { markSceneCoached } from '@/lib/practice/scene-takes';
 import { currentFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { Image } from 'expo-image';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Chip } from '@/components/ui/chip';
 import { useWaitExit } from '@/hooks/use-wait-exit';
 import { currentNetworkType } from '@/lib/reading/network';
 import { speakableText } from '@/lib/reading/tts/speakable';
@@ -60,6 +62,7 @@ import { markFirstUseGraduated } from '@/lib/practice/first-use-graduation';
 import { isFirstReadingSession, markReadingFinished } from '@/lib/reading/first-reading';
 import {
   advance,
+  aiReadsCurrent,
   applyLineEdit,
   back as backRun,
   canGoBack,
@@ -77,6 +80,7 @@ import {
   recordSaid,
   resume as resumeRun,
   resumeRun as resumeAt,
+  setAiMine,
   shownText,
   stopRun,
   tickElapsed,
@@ -418,7 +422,8 @@ export default function ReadingPlay() {
       synthesizeCloud: (text, scriptId, preset, lang) => synthesizeCloudSpeech(text, scriptId, preset, lang, session?.id),
     });
     const partners = config.lines.slice(from, config.endIndex + 1)
-      .filter((line): line is DialogueLine => line.type === 'dialogue' && !config.myRoles.includes(line.role));
+      // 「내 대사 AI로」를 켠 동안은 내 줄도 앱이 읽으니 함께 미리 만든다(SOMA-1249).
+      .filter((line): line is DialogueLine => line.type === 'dialogue' && (!config.myRoles.includes(line.role) || !!runRef.current?.aiMine));
     // 고품질 목소리는 지금 줄부터 몇 줄만 미리 만든다 — 줄이 바뀔 때마다 다시 불러 창이 따라간다(SOMA-1000).
     const upcoming = aheadWindow(partners, engineRef.current === 'cloud')
       .flatMap((line) => speechParts(line).map((part) => ({ text: speakableText(part.text), preset: presetFor(line.role), lang: part.lang })))
@@ -1583,6 +1588,19 @@ export default function ReadingPlay() {
     return () => clearInterval(timer);
   }, [phase.kind, tipOpen]);
 
+  // ── 「내 대사 AI로」(SOMA-1249): 켠 동안 내 줄도 상대 줄처럼 읽고 마이크를 열지 않는다 ─────────────────────
+  // 켜면 지금 내 차례도 그 줄부터 앱이 읽는다(닫는 중인 차례는 그대로 마무리). 끄면 지금 읽는 줄은 마저 읽고 다음 내 대사부터 내가 읽는다.
+  const toggleAiMine = useCallback(() => {
+    const cur = runRef.current;
+    if (!cur || cur.status === 'done') return;
+    const on = !cur.aiMine;
+    const next = setAiMine(cur, on, { keepTurn: turnClosing.current });
+    if (next === cur) return;
+    commit(next);
+    if (on) primeSpeech(next.index);
+    logEvent('reading_ai_mine_toggled', { on, at: cur.status, reading_session_id: session?.id ?? '' });
+  }, [commit, primeSpeech, session?.id]);
+
   // ── 멈춤: 위치를 저장한다. 돌아오면 배우가 이어서를 누른다 ─────────────────────────────
   const doPause = useCallback(() => {
     const cur = runRef.current;
@@ -1914,6 +1932,23 @@ export default function ReadingPlay() {
     });
     return live && JSON.stringify(live);
   }, [run, script, maskMode, myTurnNow, turnDone, aid, chip.label]);
+
+  // 「내 대사 AI로」를 켜고 끌 때 대사 카드가 짧게(200ms) 바뀐다(SOMA-1249). 동작 줄이기를 켰으면 바로 바뀐다.
+  const aiMineOn = !!run?.aiMine;
+  const reduceMotion = useReducedMotion();
+  const cardSwap = useSharedValue(1);
+  const aiMineSeen = useRef(aiMineOn);
+  useEffect(() => {
+    if (aiMineSeen.current === aiMineOn) return;
+    aiMineSeen.current = aiMineOn;
+    if (reduceMotion) {
+      cardSwap.value = 1;
+      return;
+    }
+    cardSwap.value = 0.4;
+    cardSwap.value = withTiming(1, { duration: 200 });
+  }, [aiMineOn, reduceMotion, cardSwap]);
+  const cardSwapStyle = useAnimatedStyle(() => ({ opacity: cardSwap.value }));
   const liveOn = phase.kind === 'running' && !tipOpen && !!run && run.status !== 'done';
   const liveJsonRef = useRef(liveJson);
   liveJsonRef.current = liveJson;
@@ -2277,6 +2312,10 @@ export default function ReadingPlay() {
   const myTurn = myTurnNow;
   const paused = run.status === 'paused';
   const mineOf = (l: ScriptLine) => l.type === 'dialogue' && run.myRoles.includes(l.role);
+  /** 내 배역 줄을 「내 대사 AI로」로 앱이 읽는 중(SOMA-1249). */
+  const aiReading = aiReadsCurrent(run);
+  // 전체 듣기·독백·상대 대사가 없는 회차에는 두지 않는다(상대역 목소리를 준비하지 않는다).
+  const aiMineAvailable = !listenAll && !monologue && hasPartnerLines;
   const hiddenOf = (l: ScriptLine) => isHidden({ maskMode, line: l, isMine: mineOf(l) });
   // 내 차례를 끝냈으면 가린 내 대사도 원문으로 펼친다(SOMA-785). 말하기 전에는 가린 그대로다.
   const revealed = myTurn && turnDone;
@@ -2553,12 +2592,13 @@ export default function ReadingPlay() {
         {isDialogue && !monologue && !beatOn && (
           <View
             testID="reading-line-card"
-            style={[styles.card, myTurn ? styles.cardMine : styles.cardOther, lineLong && { height: longCardHeight(areaH) }]}
+            style={[styles.card, myTurn ? styles.cardMine : aiReading ? styles.cardAiMine : styles.cardOther, lineLong && { height: longCardHeight(areaH) }]}
             onLayout={(e) => (dialogueCardY.current = e.nativeEvent.layout.y)}>
+            <Animated.View style={cardSwapStyle}>
             <View style={styles.cardHead} testID="reading-card-head" onLayout={onHeadLayout}>
               <Text style={[styles.cardRole, myTurn && styles.cardRoleMine]}>
                 {labelOf((line as DialogueLine).role)}
-                {myTurn ? ` · ${t('reading.myTurn')}` : ''}
+                {myTurn ? ` · ${t('reading.myTurn')}` : aiReading ? ` · ${t('reading.aiMineReading')}` : ''}
               </Text>
               <View style={styles.cardHeadRight}>
                 <View style={styles.chip}>
@@ -2601,6 +2641,7 @@ export default function ReadingPlay() {
             <MeasureBox testID="reading-line-measure" onHeight={setLineBodyH}>
               {lineBody}
             </MeasureBox>
+            </Animated.View>
           </View>
         )}
 
@@ -2627,6 +2668,18 @@ export default function ReadingPlay() {
 
       {/* 시작 전에는 아래 버튼 줄을 숨기되 자리는 남긴다 — 빼 버리면 대사 카드가 폰 아래 버튼 줄 밑으로 내려가 잘렸다(10/26). */}
       <>
+      {aiMineAvailable && hold !== 'tip' && (
+        <View style={styles.aiMineRow}>
+          <Chip
+            size="sm"
+            role="checkbox"
+            label={t('reading.aiMine')}
+            selected={!!run.aiMine}
+            onPress={toggleAiMine}
+            phLabel="reading_play_ai_mine"
+          />
+        </View>
+      )}
       {hold === 'mask_sheet' && (
         // 대사 보기 고르기 — 시트 대신 컨트롤 바로 위에 세 칸으로 펼친다. 고르면 접히고, 펼친 동안은 자동 넘김이 멈춰 있다.
         <View style={styles.maskRow} accessibilityRole="radiogroup">
@@ -2892,6 +2945,7 @@ const styles = StyleSheet.create({
   monoNow: { ...type.title2, color: palette.text, marginTop: 6 },
   monoOther: { ...type.body2, color: palette.textMeta, marginTop: 6 },
   // 완료 화면은 가운데 정렬이라, 평가 상자는 다른 카드처럼 폭을 채운다.
+  aiMineRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, paddingTop: 6 },
   maskRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, backgroundColor: palette.bg },
   maskOpt: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: radius.md, borderWidth: 1, borderColor: palette.border, paddingHorizontal: 6, paddingVertical: 8, backgroundColor: palette.bg },
   maskOptOn: { borderColor: palette.blue, borderWidth: 1.5, backgroundColor: palette.blueSoft },
@@ -2935,6 +2989,8 @@ const styles = StyleSheet.create({
   card: { borderRadius: radius.lg, paddingVertical: 16, paddingHorizontal: 18, gap: 10, borderWidth: 1.5 },
   cardOther: { backgroundColor: palette.bgSoft, borderColor: palette.bgSoft },
   cardMine: { backgroundColor: palette.blueSoft, borderColor: palette.blue },
+  /** 「내 대사 AI로」로 앱이 읽는 내 줄 — 상대 카드 바탕에 내 줄 테두리(SOMA-1249). */
+  cardAiMine: { backgroundColor: palette.bgSoft, borderColor: palette.blue },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   cardRole: { ...type.captionBold, color: palette.text, flexShrink: 1 },
   cardRoleMine: { color: palette.blueDeep },
