@@ -1,7 +1,5 @@
 package com.acttub.actingapi.coaching.coach.app;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,6 +23,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.platform.resource.AppResources;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -193,12 +192,7 @@ public class LineNoteWriter implements AutoCloseable {
     }
 
     static String loadTemplate() {
-        try (InputStream input = LineNoteWriter.class.getResourceAsStream(PROMPT_RESOURCE)) {
-            if (input == null) throw new IllegalStateException("missing " + PROMPT_RESOURCE);
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (java.io.IOException unreadable) {
-            throw new IllegalStateException("cannot read " + PROMPT_RESOURCE, unreadable);
-        }
+        return AppResources.text(PROMPT_RESOURCE);
     }
 
     @Override

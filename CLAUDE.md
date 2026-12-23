@@ -81,6 +81,7 @@
 | 규칙 | 막는 검사 |
 |---|---|
 | 파일·제목·§ 번호·ADR 번호를 지우거나 옮기면 그것을 가리키는 문서·코드의 링크·앵커·「절」·번호 인용도 고친다. 지운 번호는 비워 두고 다시 쓰지 않는다 | `python3 .github/scripts/doc-refs.py`(CI `web` 잡 「문서 참조」) |
+| api 코드는 jar 안 파일(지시문·JSON·글꼴·모델)을 직접 열지 않고 `AppResources`에서 꺼낸다. 요청 중에 jar를 읽으면 서버 전체가 멈출 수 있다(SOMA-1312) | `JarResourceBoundaryTest`(CI `api` 잡) |
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |

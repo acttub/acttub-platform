@@ -1,10 +1,8 @@
 package com.acttub.actingapi.coaching.report.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 
 import com.acttub.actingapi.platform.observability.LlmPrompt;
+import com.acttub.actingapi.platform.resource.AppResources;
 
 public final class ReportPrompt {
 
@@ -25,14 +23,7 @@ public final class ReportPrompt {
     }
 
     private static String load(String resource) {
-        try (InputStream input = ReportPrompt.class.getResourceAsStream(resource)) {
-            if (input == null) {
-                throw new IllegalStateException("report prompt is missing: " + resource);
-            }
-            String value = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-            return value.endsWith("\n") ? value.substring(0, value.length() - 1) : value;
-        } catch (IOException exception) {
-            throw new IllegalStateException("failed to read report prompt: " + resource, exception);
-        }
+        String value = AppResources.text(resource);
+        return value.endsWith("\n") ? value.substring(0, value.length() - 1) : value;
     }
 }
