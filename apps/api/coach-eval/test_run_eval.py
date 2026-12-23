@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -154,19 +155,166 @@ class Run(unittest.TestCase):
         def boom(*a, **k):
             raise RuntimeError("HTTP 429")
         report = run_eval.run(DOC, "k", "m", "m", True, generate=boom, max_scenarios=2)
-        self.assertEqual([run_eval.verdict_of(e) for e in report["scenarios"]], ["오류", "오류"])
+        self.assertEqual([run_eval.verdict_of(e["after"]) for e in report["scenarios"]], ["오류", "오류"])
         self.assertIn("HTTP 429", run_eval.render_report(report))
 
     def test_judge_failure_marks_needs_check_and_report_lists_it(self):
         report = run_eval.run(DOC, "k", "m", "m", True, generate=fake_generate(reply, passes=False), cases={"reask-misread"})
         text = run_eval.render_report(report)
-        self.assertEqual(run_eval.verdict_of(report["scenarios"][0]), "확인 필요")
-        self.assertIn("확인 필요 1", text)
-        self.assertIn("reask-misread 응답", text)
+        self.assertEqual(run_eval.verdict_of(report["scenarios"][0]["after"]), "확인 필요")
+        self.assertIn("확인 필요(전과 비교 못 함) 1", text)
+        self.assertIn("질문이 둘이다", text)
 
     def test_all_pass_report(self):
         report = run_eval.run(DOC, "k", "m", "m", True, generate=fake_generate(reply), cases={"reask-misread"})
-        self.assertIn("1/1 통과", run_eval.render_report(report))
+        self.assertIn("코치 응답 평가: 통과 1\n", run_eval.render_report(report))
+
+    def test_unreadable_judgement_is_not_a_pass(self):
+        for verdict in ('{"results": "x"}', "[]", "말"):
+            def generate(model, system, user, key, json_mode=False):
+                return verdict if json_mode else reply(system, user)
+            report = run_eval.run(DOC, "k", "m", "m", True, generate=generate, cases={"reask-misread"})
+            self.assertEqual(run_eval.verdict_of(report["scenarios"][0]["after"]), "판정 못 함", verdict)
+
+
+BAD_TURN = "<생각>x</생각>\n그게 뭐예요? 왜 그랬어요?"
+
+
+class BeforeAfter(unittest.TestCase):
+    """바꾸기 전 프롬프트 폴더를 임시로 만들고 지금 프롬프트를 후로 본다."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.before = self.tmp / "direct-video"
+        shutil.copytree(run_eval.PROMPT_DIR, self.before)
+
+    def edit(self, name):
+        path = self.before / (name + ".txt")
+        path.write_text("바꾸기 전 지시\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def run_with(self, before_reply, after_reply, **options):
+        """전 프롬프트에는 「바꾸기 전 지시」가 들어 있어 그것으로 어느 쪽 호출인지 가른다."""
+        gen = fake_generate(lambda system, user: before_reply if "바꾸기 전 지시" in system else after_reply)
+        return run_eval.run(DOC, "k", "m", "m", generate=gen, before_dir=self.before, **options)
+
+    def main(self, *args, changed_files=(), env=None, generate=None):
+        files, out, raw = self.tmp / "files.txt", self.tmp / "s.md", self.tmp / "r.json"
+        files.write_text("\n".join(changed_files), encoding="utf-8")
+        names = ("GEMINI_COACH_API_KEY", "GEMINI_MODEL", "COACH_EVAL_JUDGE_MODEL", "COACH_EVAL_MAX_SCENARIOS", "COACH_EVAL_CASES")
+        generate = generate or mock.Mock(side_effect=AssertionError("호출하면 안 된다"))
+        with mock.patch.dict(os.environ, {**dict.fromkeys(names, ""), **(env or {})}), \
+                mock.patch.object(run_eval, "call_gemini", generate), mock.patch("sys.stdout", io.StringIO()):
+            code = run_eval.main(["--before", str(self.before), "--changed-files", str(files),
+                                  "--summary", str(out), "--json", str(raw), *args])
+        return code, out.read_text(encoding="utf-8"), json.loads(raw.read_text(encoding="utf-8"))
+
+    def test_only_scenarios_with_a_different_prompt_are_called(self):
+        self.edit("tasks/ko/reask")
+        report = self.run_with(GOOD_TURN, GOOD_TURN)
+        self.assertEqual(report["changed"], ["reask-misread"])
+        self.assertEqual([e["id"] for e in report["scenarios"]], ["reask-misread"])
+        self.assertEqual(report["calls"], 4)
+
+    def test_shared_prompt_changes_every_turn_scenario_but_not_first(self):
+        self.edit("practice-loop-turn")
+        changed = {s["id"] for s in run_eval.changed_scenarios(DOC["scenarios"], self.before)}
+        self.assertEqual(changed, {s["id"] for s in DOC["scenarios"] if s["kind"] == "turn"})
+
+    def test_full_change_is_within_36_calls(self):
+        self.edit("practice-loop")
+        self.edit("practice-loop-turn")
+        self.assertEqual(self.run_with(GOOD_TURN, GOOD_TURN)["calls"], 36)
+
+    def test_passed_before_and_broken_after_is_newly_worse_and_comes_first(self):
+        self.edit("practice-loop-turn")
+        # 규칙만 본다. wrap-up-leaving 은 질문하면 안 되는 장면이라 GOOD_TURN 이 전후 모두 위반이다.
+        report = self.run_with(GOOD_TURN, BAD_TURN, use_judge=False, cases={"wrap-up-leaving", "reask-misread"})
+        report["scenarios"].reverse()
+        kinds = {e["id"]: run_eval.compare(e) for e in report["scenarios"]}
+        self.assertEqual(kinds, {"reask-misread": "새로 나빠짐", "wrap-up-leaving": "원래부터 확인 필요"})
+        text = run_eval.render_report(report)
+        rows = [line for line in text.splitlines() if line.startswith("| ")][1:]
+        self.assertTrue(rows[0].startswith("| **새로 나빠짐** |") and "| 통과 | 확인 필요: 질문이 2개" in rows[0], rows[0])
+        self.assertTrue(rows[1].startswith("| 원래부터 확인 필요 |"), rows[1])
+        self.assertIn("새로 나빠짐 1 · 원래부터 확인 필요 1", text)
+        self.assertIn("엄마한테 하고 싶은 말은 뭐였어요?", text)
+        self.assertIn("그게 뭐예요? 왜 그랬어요?", text)
+        self.assertIn("우연일 수 있다", text)
+
+    def test_better_after(self):
+        self.edit("tasks/ko/reask")
+        self.assertEqual(run_eval.compare(self.run_with(BAD_TURN, GOOD_TURN)["scenarios"][0]), "나아짐")
+
+    def test_failed_before_call_is_not_reported_as_newly_worse(self):
+        self.edit("tasks/ko/reask")
+
+        def generate(model, system, user, key, json_mode=False):
+            if "바꾸기 전 지시" in system:
+                raise RuntimeError("HTTP 503")
+            return BAD_TURN
+        report = run_eval.run(DOC, "k", "m", "m", False, generate=generate, before_dir=self.before)
+        self.assertEqual(run_eval.compare(report["scenarios"][0]), "확인 필요(전과 비교 못 함)")
+
+    def test_prompt_file_missing_before_is_no_base_not_failure(self):
+        (self.before / "tasks/ko/reask.txt").unlink()
+        report = self.run_with(GOOD_TURN, GOOD_TURN)
+        entry = report["scenarios"][0]
+        self.assertEqual((entry["id"], entry["before"], run_eval.verdict_of(entry["after"])), ("reask-misread", None, "통과"))
+        self.assertEqual(report["calls"], 2)
+        self.assertIn("| 전 없음 | 통과 |", run_eval.render_report(report))
+
+    def test_prompt_file_missing_after_is_error_not_crash(self):
+        self.edit("tasks/ko/reask")
+        after = self.tmp / "after"
+        shutil.copytree(run_eval.PROMPT_DIR, after)
+        (after / "tasks/ko/reask.txt").unlink()
+        report = self.run_with(GOOD_TURN, GOOD_TURN, prompt_dir=after)
+        self.assertEqual(run_eval.compare(report["scenarios"][0]), "오류")
+        self.assertIn("프롬프트 파일이 없다", run_eval.render_report(report))
+
+    def test_reply_with_code_fence_or_tag_does_not_break_the_report(self):
+        self.edit("tasks/ko/reask")
+        text = run_eval.render_report(self.run_with(GOOD_TURN, "<생각>x</생각>\n```\n</details>뭐였어요?"))
+        self.assertEqual(text.count("```"), 4)
+        self.assertEqual(run_eval.plain("a</details>\nb"), "a&lt;/details> b")
+
+    def test_main_no_changed_scenario_calls_nothing_and_names_unseen_files(self):
+        unseen = run_eval.COACHING_ROOT + "direct-video/purpose/talk/direct.txt"
+        code, text, raw = self.main("--strict", changed_files=[unseen, "apps/web/a.ts"], env={"GEMINI_COACH_API_KEY": "k"})
+        self.assertEqual((code, raw["changed"], raw["calls"]), (0, [], 0))
+        self.assertIn(run_eval.NOT_CHANGED, text)
+        self.assertIn("이 평가가 보지 않음", text)
+        self.assertIn(f"- `{unseen}`", text)
+        self.assertNotIn("apps/web", text)
+        self.assertNotIn(run_eval.SKIP_MESSAGE, text)
+
+    def test_main_missing_key_names_changed_scenarios(self):
+        self.edit("tasks/ko/reask")
+        seen = run_eval.COACHING_ROOT + "direct-video/tasks/ko/reask.txt"
+        code, text, raw = self.main(changed_files=[seen])
+        self.assertEqual((code, raw["changed"]), (0, ["reask-misread"]))
+        self.assertIn(run_eval.SKIP_MESSAGE, text)
+        self.assertIn("프롬프트가 바뀐 장면: reask-misread", text)
+        self.assertNotIn("이 평가가 보지 않음", text)
+
+    def test_main_empty_settings_use_defaults_and_set_ones_apply(self):
+        self.edit("practice-loop")
+        self.edit("practice-loop-turn")
+        gen = fake_generate(reply)
+        _, _, raw = self.main(env={"GEMINI_COACH_API_KEY": "k"}, generate=gen)
+        self.assertEqual((raw["calls"], raw["left_out"]), (36, []))
+        self.assertEqual({model for model, _ in gen.seen}, {run_eval.DEFAULT_MODEL})
+
+        gen = fake_generate(reply)
+        _, text, raw = self.main(generate=gen, env={
+            "GEMINI_COACH_API_KEY": "k", "COACH_EVAL_JUDGE_MODEL": "j", "COACH_EVAL_MAX_SCENARIOS": "1",
+            "COACH_EVAL_CASES": "show-gap, reask-misread"})
+        self.assertEqual([e["id"] for e in raw["scenarios"]], ["show-gap"])
+        self.assertEqual({model for model, js in gen.seen if js}, {"j"})
+        self.assertEqual(len(raw["left_out"]), 8)
+        self.assertIn("부르지 않은 장면", text)
 
 
 class Request(unittest.TestCase):
