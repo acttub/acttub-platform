@@ -2516,6 +2516,7 @@ const en: DeepStringShape<typeof ko> = {
     chipStrongerText: 'Make the emotion stronger and more visible',
     chipMoreMineText: 'Give my character more lines',
     regenerate: 'Make again',
+    regenerateFreeLeft: 'Make again · {{count}} free left today',
     freeLeftOf: '{{count}} of 3 free left',
     resultAsk: 'How is this script?',
     resultGuide: 'If it works, tap\n"Confirm this script".',

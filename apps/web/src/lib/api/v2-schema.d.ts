@@ -3811,6 +3811,16 @@ export interface components {
             revisions_used?: number;
             /** Revisions Left */
             revisions_left?: number;
+            /**
+             * Daily Left
+             * @description 오늘(한국 시간 자정부터) 더 만들 수 있는 대본 수. 0이면 만들기가 429다
+             */
+            daily_left?: number;
+            /**
+             * Free Limited
+             * @description 무료 한도가 걸리는 회원인가. false 면 daily_left 는 Pro 등의 한도로 센 값이다
+             */
+            free_limited?: boolean;
             /** Note */
             note?: string | null;
             /** Script Id */

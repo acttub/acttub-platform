@@ -110,6 +110,8 @@ public class ScriptCocreateService {
     /**
      * @param version 1부터 센 지금 버전
      * @param versionCount 지금까지 쌓인 버전 수
+     * @param dailyLeft 오늘(한국 시간 자정부터) 더 만들 수 있는 대본 수. 만들기를 막는 판정과 같은 셈이다
+     * @param freeLimited 그 수가 무료 한도인가. {@code false} 면 Pro 등의 한도다
      * @param note 이 버전을 만든 수정의 한 줄 설명. 첫 버전은 {@code null}
      * @param scriptId 확정해 저장한 「내 대본」. 아직이면 {@code null}
      */
@@ -125,6 +127,8 @@ public class ScriptCocreateService {
             String situation,
             int revisionsUsed,
             int revisionsLeft,
+            int dailyLeft,
+            boolean freeLimited,
             String note,
             UUID scriptId,
             Instant createdAt,
@@ -148,19 +152,16 @@ public class ScriptCocreateService {
         Row existing = cocreations.findByRequest(userId, requestId);
         if (existing != null) {
             if (existing.ready()) {
-                return view(existing, false);
+                return view(userId, existing, false);
             }
             if (existing.createdAt().isAfter(now.minus(STALE))) {
                 throw new ApiException(409, "sample_script_in_progress");
             }
             cocreations.deletePending(existing.id());
         }
-        // 하루는 한국 시간 자정에 끊는다 — 무료 코칭 한도(PracticeService)와 같다.
-        Instant midnight = LocalDate.ofInstant(now, SEOUL).atStartOfDay(SEOUL).toInstant();
-        boolean free = plan.freeLimited(userId);
-        int limit = free ? CocreateRules.FREE_DAILY_SCRIPTS : CocreateRules.PRO_DAILY_SCRIPTS;
-        if (cocreations.countSince(userId, midnight) >= limit) {
-            throw free ? new ApiException(429, "free_sample_script_daily_limit") : new ApiException(429, "sample_script_daily_limit");
+        Daily today = today(userId, now);
+        if (today.left() <= 0) {
+            throw today.free() ? new ApiException(429, "free_sample_script_daily_limit") : new ApiException(429, "sample_script_daily_limit");
         }
         UUID id = UUID.randomUUID();
         if (!cocreations.insertPending(id, userId, requestId, now)) {
@@ -179,11 +180,11 @@ public class ScriptCocreateService {
                 cocreations.deletePending(id);
             }
         }
-        return view(cocreations.find(userId, id), true);
+        return view(userId, cocreations.find(userId, id), true);
     }
 
     public View find(UUID userId, UUID id) {
-        return view(ready(userId, id), false);
+        return view(userId, ready(userId, id), false);
     }
 
     /** 고치기. 실패하면 원본과 횟수는 그대로다. */
@@ -231,7 +232,7 @@ public class ScriptCocreateService {
                 cocreations.release(id);
             }
         }
-        return view(cocreations.find(userId, id), false);
+        return view(userId, cocreations.find(userId, id), false);
     }
 
     /** 지난 버전으로 되돌린다. 사용한 수정 횟수는 돌려주지 않는다. */
@@ -247,7 +248,7 @@ public class ScriptCocreateService {
         if (!cocreations.restore(userId, id, version, clock.instant())) {
             throw new ApiException(409, "sample_script_busy");
         }
-        return view(cocreations.find(userId, id), false);
+        return view(userId, cocreations.find(userId, id), false);
     }
 
     /**
@@ -620,14 +621,27 @@ public class ScriptCocreateService {
         return row;
     }
 
-    private View view(Row row, boolean created) {
+    /** @param left 오늘 더 만들 수 있는 수(0 이상) */
+    private record Daily(boolean free, int left) {
+    }
+
+    /** 오늘 만들기 한도 — 막는 판정과 응답의 남은 수가 함께 쓴다. 하루는 한국 시간 자정에 끊는다(무료 코칭 한도 PracticeService 와 같다). */
+    private Daily today(UUID userId, Instant now) {
+        Instant midnight = LocalDate.ofInstant(now, SEOUL).atStartOfDay(SEOUL).toInstant();
+        boolean free = plan.freeLimited(userId);
+        int limit = free ? CocreateRules.FREE_DAILY_SCRIPTS : CocreateRules.PRO_DAILY_SCRIPTS;
+        return new Daily(free, Math.max(0, limit - cocreations.countSince(userId, midnight)));
+    }
+
+    private View view(UUID userId, Row row, boolean created) {
         List<Version> versions = readVersions(row.versions());
         Version current = versions.get(row.currentVersion() - 1);
         Conditions conditions = readConditions(row.conditions());
+        Daily today = today(userId, clock.instant());
         return new View(row.id(), row.currentVersion(), versions.size(), current.script(), current.minutes(),
                 current.characterCount(), CocreateRules.estimatedSeconds(current.script()), conditions.emotion(),
                 conditions.situation(), row.revisionsUsed(), Math.max(0, CocreateRules.FREE_REVISIONS - row.revisionsUsed()),
-                current.note(), row.scriptId(), row.createdAt(), created);
+                today.left(), today.free(), current.note(), row.scriptId(), row.createdAt(), created);
     }
 
     private JsonNode tree(String text) {

@@ -1,6 +1,7 @@
 package com.acttub.actingapi.reading.reading;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.time.Instant;
@@ -15,6 +16,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -79,9 +81,14 @@ class ScriptCocreateLimitIT {
     @DisplayName("무료 회원은 3개째까지 201, 4개째는 429 free_sample_script_daily_limit 이고 기록이 늘지 않는다. Pro 가 되면 바로 다음 요청이 "
             + "201 이고, 20개째까지 만든 뒤 21개째는 429 sample_script_daily_limit")
     void freeThreeThenProTwenty() throws Exception {
-        for (int i = 0; i < 3; i++) {
-            assertThat(create().getStatus()).isEqualTo(201);
+        String id = null;
+        for (int left = 2; left >= 0; left--) {
+            MockHttpServletResponse made = create();
+            assertThat(made.getStatus()).isEqualTo(201);
+            assertDaily(made, left, true);
+            id = mapper.readTree(made.getContentAsString()).path("id").stringValue(null);
         }
+        assertDaily(find(id), 0, true);
         MockHttpServletResponse limited = create();
         assertThat(limited.getStatus()).isEqualTo(429);
         assertThat(detail(limited)).isEqualTo("free_sample_script_daily_limit");
@@ -91,6 +98,7 @@ class ScriptCocreateLimitIT {
         jdbc.update("INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason) VALUES (?,?,?,?,'test')",
                 UUID.randomUUID(), member, java.sql.Timestamp.from(now.minus(1, ChronoUnit.HOURS)),
                 java.sql.Timestamp.from(now.plus(30, ChronoUnit.DAYS)));
+        assertDaily(find(id), 17, false);
         assertThat(create().getStatus()).isEqualTo(201);
 
         // 오늘 만든 것을 20개로 채운다(지금 4개).
@@ -117,6 +125,19 @@ class ScriptCocreateLimitIT {
         clock.set(Instant.parse("2026-12-17T15:00:00Z")); // 12월 18일 00:00 KST
         assertThat(create().getStatus()).isEqualTo(201);
         assertThat(count()).isEqualTo(4);
+    }
+
+    private void assertDaily(MockHttpServletResponse response, int left, boolean freeLimited) throws Exception {
+        JsonNode body = mapper.readTree(response.getContentAsString());
+        assertThat(LenientJson.intValue(body.path("daily_left"))).isEqualTo(left);
+        assertThat(body.path("free_limited").booleanValue()).isEqualTo(freeLimited);
+    }
+
+    private MockHttpServletResponse find(String id) throws Exception {
+        return mvc.perform(get("/v2/sample-scripts/{id}", id)
+                        .header("Authorization", "Bearer " + jwt.issueAccessToken(member).value()))
+                .andReturn()
+                .getResponse();
     }
 
     private MockHttpServletResponse create() throws Exception {

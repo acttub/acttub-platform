@@ -2517,6 +2517,7 @@ const ko = {
     chipStrongerText: '감정을 더 세게, 더 드러나게 바꿔 주세요',
     chipMoreMineText: '내 배역의 대사를 더 늘려 주세요',
     regenerate: '다시 만들기',
+    regenerateFreeLeft: '다시 만들기 · 오늘 무료 {{count}}번 남음',
     freeLeftOf: '무료 3번 중 {{count}}번 남음',
     resultAsk: '이 대본 어때요?',
     resultGuide: '괜찮으면\n「이 대본으로 확정」을 누르세요.',
