@@ -26,6 +26,8 @@ type Authored = {
   author?: CommunityAuthor | null;
   is_mine?: boolean | null;
   mine?: boolean | null;
+  /** 익명으로 올린 글·댓글. 이때 `author` 에는 `alias` 만 있고 id·이름은 없다. */
+  anonymous?: boolean | null;
 };
 
 /** 글에 붙은 사진. 목록 글은 최소 첫 장, 상세 글은 전부(순서대로). */
@@ -83,6 +85,7 @@ export type PostWriteBody = {
   image_ids: string[];
   /** 글을 묶을 공개 챌린지(대사별 이야기). 없으면 일반 글이다. */
   challenge_id?: string;
+  anonymous?: boolean;
 };
 /** 글 고치기 — 제목·내용·사진(남길 것 + 새로 올린 것, 순서대로)을 통째로 보낸다. 분류는 그대로다. */
 export type PostUpdateBody = { title?: string; body: string; image_ids: string[] };
@@ -111,9 +114,22 @@ export const COMMENT_MAX = 1000;
 export const REPORT_DETAIL_MAX = 500;
 export const MAX_IMAGES = 5;
 
-/** 화면에 쓸 이름 — 서버가 준 `author_name`, 없으면 「배우」. */
+/** 화면에 쓸 이름 — 익명이면 앱 언어의 익명 이름, 아니면 서버가 준 `author_name`, 없으면 「배우」. */
 export function displayName(item: Authored): string {
-  return item.author_name?.trim() || item.author?.nickname?.trim() || translate('community.actorFallback');
+  const name = item.author_name?.trim() || item.author?.nickname?.trim();
+  if (item.anonymous) return anonymousDisplayName(name || item.author?.alias?.trim());
+  return name || translate('community.actorFallback');
+}
+
+/** 서버가 익명에 붙이는 이름(「글쓴이」·「익명」·「익명N」)을 앱 언어로 옮긴다. 모르는 이름은 받은 그대로 쓴다. */
+function anonymousDisplayName(alias: string | undefined): string {
+  if (!alias) return translate('community.anonymousName');
+  if (alias === '글쓴이') return translate('community.writerAlias');
+  const numbered = /^익명(\d*)$/.exec(alias);
+  if (!numbered) return alias;
+  return numbered[1]
+    ? translate('community.anonymousNumbered', { number: numbered[1] })
+    : translate('community.anonymousName');
 }
 
 /** 내 글·댓글인가. */
@@ -206,6 +222,30 @@ export function isPostAuthor(post: CommunityPost, comment: CommunityComment): bo
   const commentAuthor = authorId(comment);
   if (postAuthor && commentAuthor) return postAuthor === commentAuthor;
   return isMine(post) && isMine(comment);
+}
+
+/**
+ * 올리기 직전에 보여 줄 「다른 사람에게 이렇게 보여요」 이름. 서버가 붙이는 이름과 같은 규칙이고, 올린 뒤 `displayName` 이 그리는 이름과 같다.
+ * - 글: 익명이면 「익명」, 아니면 null(프로필 이름).
+ * - 댓글: 내가 익명 글에 익명으로 달면 「글쓴이」, 이 글에 이미 익명으로 단 적이 있으면 그때 이름(「익명N」) 그대로,
+ *   처음이면 번호는 올린 뒤에 정해지므로 null 이 아니라 「익명」 뒤에 번호가 붙는다는 뜻의 `{ numbered: true }`.
+ */
+export type AnonymousPreview = { kind: 'name'; name: string } | { kind: 'numbered' } | { kind: 'real' };
+
+export function postAnonymousPreview(anonymous: boolean): AnonymousPreview {
+  return anonymous ? { kind: 'name', name: translate('community.anonymousName') } : { kind: 'real' };
+}
+
+export function commentAnonymousPreview(
+  anonymous: boolean,
+  post: Pick<CommunityPost, 'anonymous' | 'is_mine' | 'mine'>,
+  comments: readonly CommunityComment[],
+): AnonymousPreview {
+  if (!anonymous) return { kind: 'real' };
+  if (post.anonymous && isMine(post)) return { kind: 'name', name: translate('community.writerAlias') };
+  const earlier = comments.find((c) => c.anonymous && isMine(c));
+  if (earlier) return { kind: 'name', name: displayName(earlier) };
+  return { kind: 'numbered' };
 }
 
 /** 목록 한 줄 미리보기 — 줄바꿈을 공백으로 눕힌다. 자르기는 화면의 한 줄 말줄임이 한다. */

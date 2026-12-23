@@ -292,6 +292,7 @@ class PostgresCommunityRepository implements CommunityRepository {
                     : posts.lockAuthorWithStatus(postId, ContentStatus.VISIBLE))
                     .orElseThrow(CommunityContentNotFound::new);
             if (!owner.equals(authorId)) {
+                requirePostNotBlocked(postId, authorId);
                 throw new NotAuthor();
             }
             posts.updateContent(postId, title, body);
@@ -306,6 +307,7 @@ class PostgresCommunityRepository implements CommunityRepository {
             UUID owner = posts.lockAuthorWithoutStatus(postId, ContentStatus.DELETED)
                     .orElseThrow(CommunityContentNotFound::new);
             if (!owner.equals(authorId)) {
+                requirePostNotBlocked(postId, authorId);
                 throw new NotAuthor();
             }
             posts.updateStatus(postId, ContentStatus.DELETED);
@@ -435,7 +437,7 @@ class PostgresCommunityRepository implements CommunityRepository {
     @Override
     public int likePost(UUID postId, UUID userId) {
         return required(transaction.execute(status -> {
-            lockVisiblePost(postId);
+            lockVisiblePost(postId, userId);
             likes.insertOnce(UUID.randomUUID(), postId, userId);
             return resyncLikeCount(postId);
         }));
@@ -444,7 +446,7 @@ class PostgresCommunityRepository implements CommunityRepository {
     @Override
     public int unlikePost(UUID postId, UUID userId) {
         return required(transaction.execute(status -> {
-            lockVisiblePost(postId);
+            lockVisiblePost(postId, userId);
             likes.deleteByPostAndUser(postId, userId);
             return resyncLikeCount(postId);
         }));
@@ -551,6 +553,7 @@ class PostgresCommunityRepository implements CommunityRepository {
                     .filter(row -> row.getStatus() != ContentStatus.DELETED)
                     .orElseThrow(CommunityContentNotFound::new);
             if (!existing.getAuthorId().equals(authorId)) {
+                requireCommentNotBlocked(commentId, authorId);
                 throw new NotAuthor();
             }
             comments.updateStatus(commentId, ContentStatus.DELETED);
@@ -573,6 +576,11 @@ class PostgresCommunityRepository implements CommunityRepository {
                     .orElseThrow(CommunityContentNotFound::new);
             if (author.equals(reporterId)) {
                 throw new ReportingOwnContent();
+            }
+            if (target == ReportTargetType.POST) {
+                requirePostNotBlocked(targetId, reporterId);
+            } else {
+                requireCommentNotBlocked(targetId, reporterId);
             }
             try {
                 reports.saveAndFlush(new CommunityReportEntity(
@@ -681,9 +689,48 @@ class PostgresCommunityRepository implements CommunityRepository {
         return withChallenges(withImages(rows)).getFirst();
     }
 
-    private void lockVisiblePost(UUID postId) {
+    private void lockVisiblePost(UUID postId, UUID viewerId) {
         // 다시 세기 전에 쓰기를 줄 세운다. 기다린 요청은 앞의 커밋을 본다.
         if (posts.lockAuthorWithStatus(postId, ContentStatus.VISIBLE).isEmpty()) {
+            throw new CommunityContentNotFound();
+        }
+        requirePostNotBlocked(postId, viewerId);
+    }
+
+    /**
+     * 목록·상세에서 차단으로 보이지 않는 글은 id 로 바로 불러도 없는 글이다. 답이 다르면 그 차이로 차단 상대가 쓴 글임을 안다.
+     */
+    private void requirePostNotBlocked(UUID postId, UUID viewerId) {
+        CommunityVisibilitySpecification.Fragment post =
+                CommunityVisibilitySpecification.notBlocked("p", viewerId);
+        Map<String, Object> parameters = new HashMap<>(post.parameters());
+        parameters.put("postId", postId);
+        requireFound(tupleQuery("""
+                SELECT p.id AS id
+                FROM community_posts p
+                WHERE p.id = :postId AND %s
+                """.formatted(post.sql()), parameters));
+    }
+
+    /** 댓글은 댓글이나 그 글이 차단으로 보이지 않으면 없는 댓글이다. */
+    private void requireCommentNotBlocked(UUID commentId, UUID viewerId) {
+        CommunityVisibilitySpecification.Fragment comment =
+                CommunityVisibilitySpecification.notBlocked("comment", viewerId);
+        CommunityVisibilitySpecification.Fragment post =
+                CommunityVisibilitySpecification.notBlocked("p", viewerId);
+        Map<String, Object> parameters = new HashMap<>(comment.parameters());
+        parameters.putAll(post.parameters());
+        parameters.put("commentId", commentId);
+        requireFound(tupleQuery("""
+                SELECT comment.id AS id
+                FROM community_comments comment
+                JOIN community_posts p ON p.id = comment.post_id
+                WHERE comment.id = :commentId AND %s AND %s
+                """.formatted(comment.sql(), post.sql()), parameters));
+    }
+
+    private static void requireFound(Query query) {
+        if (list(query).isEmpty()) {
             throw new CommunityContentNotFound();
         }
     }

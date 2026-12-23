@@ -507,3 +507,20 @@ test('답글 달기를 누르면 입력칸이 선택되고, 키보드로 목록�
   await fireEvent(list, 'layout', layout(0, 320));
   expect(scrollTo).not.toHaveBeenCalled();
 });
+
+test('댓글을 익명으로 올리면 미리 표시가 보이고 anonymous 를 보낸다', async () => {
+  communityPost.mockResolvedValue(post());
+  (api.createCommunityComment as jest.Mock).mockResolvedValue(comment({ id: 'c4', body: '익명 댓글', author_name: '익명1', is_mine: true, anonymous: true }));
+  await render(<CommunityPostScreen />);
+  await screen.findByPlaceholderText('댓글을 남겨 주세요');
+
+  expect(screen.getByText('프로필 이름으로 보여요.')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('checkbox', { name: '익명으로 올리기' }));
+  expect(screen.getByText('다른 사람에게는 「익명」 뒤에 번호가 붙어 보여요. 이 글에서는 같은 번호로 보여요.')).toBeOnTheScreen();
+  await fireEvent.changeText(screen.getByPlaceholderText('댓글을 남겨 주세요'), '익명 댓글');
+  await fireEvent.press(screen.getByRole('button', { name: '등록' }));
+
+  await waitFor(() => expect(api.createCommunityComment).toHaveBeenCalledWith('p1', { body: '익명 댓글', anonymous: true }));
+  // 올린 뒤에는 실제로 받은 이름(익명1)이 다음 미리 표시가 된다.
+  expect(await screen.findByText('다른 사람에게는 「익명1」으로 보여요. 이름과 사진은 보이지 않아요.')).toBeOnTheScreen();
+});

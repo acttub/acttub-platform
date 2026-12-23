@@ -876,10 +876,10 @@ class CommunityRepositoryIT {
             return null;
         })).containsExactly("update community_posts");
         assertThat(statementsOf(() -> community.likePost(post, other)))
-                .as("RETURNING 대신 같은 트랜잭션에서 다시 읽는다")
-                .containsExactly(postLock, "insert community_post_likes on conflict", "update community_posts", posts);
+                .as("잠근 뒤 차단으로 가린 글인지 보고, RETURNING 대신 같은 트랜잭션에서 다시 읽는다")
+                .containsExactly(postLock, posts, "insert community_post_likes on conflict", "update community_posts", posts);
         assertThat(statementsOf(() -> community.unlikePost(post, other)))
-                .containsExactly(postLock, "delete community_post_likes", "update community_posts", posts);
+                .containsExactly(postLock, posts, "delete community_post_likes", "update community_posts", posts);
         CommunityComment[] comment = new CommunityComment[1];
         assertThat(statementsOf(() -> comment[0] = community.createComment(post, other, "댓글", false, null)))
                 .containsExactly(posts, imageRead, "insert community_comments", "update community_posts",
@@ -904,7 +904,7 @@ class CommunityRepositoryIT {
         assertThat(statementsOf(() -> {
             community.createReport(other, "post", post, "spam", null);
             return null;
-        })).containsExactly(posts, "insert community_reports", postLock, "update community_posts");
+        })).containsExactly(posts, posts, "insert community_reports", postLock, "update community_posts");
         assertThat(statementsOf(() -> {
             assertThatThrownBy(() -> community.createReport(author, "comment", comment[0].id(), "spam", null))
                     .isInstanceOf(CommunityContentNotFound.class);

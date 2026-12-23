@@ -2139,6 +2139,13 @@ const en: DeepStringShape<typeof ko> = {
   },
   // Actor board (SOMA-873) — the Board in the Community tab, post detail, writing, reporting.
   community: {
+    anonymousName: 'Anonymous',
+    anonymousNumbered: 'Anonymous {{number}}',
+    writerAlias: 'Author',
+    anonymousLabel: 'Post anonymously',
+    anonymousPreviewName: 'Others will see “{{name}}”. Your name and photo stay hidden.',
+    anonymousPreviewNumbered: 'Others will see “Anonymous” with a number, the same number throughout this post.',
+    anonymousPreviewReal: 'Shown with your profile name.',
     tabChallenge: 'Challenges',
     tabBoard: 'Board',
     tabAuditions: 'Auditions',

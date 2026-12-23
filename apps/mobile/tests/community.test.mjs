@@ -15,6 +15,8 @@ import {
   canSubmitPost,
   hasPostTitle,
   postHeading,
+  commentAnonymousPreview,
+  postAnonymousPreview,
   categoryChips,
   displayName,
   threadComments,
@@ -43,6 +45,8 @@ import {
 test('이름은 author_name, 없으면 배우로 보여준다', () => {
   assert.equal(displayName({ author_name: '하늘' }), '하늘');
   assert.equal(displayName({ author_name: '  ' }), '배우');
+  for (const name of ['글쓴이', '익명', '익명3']) assert.equal(displayName({ anonymous: true, author_name: name }), name);
+  assert.equal(displayName({ anonymous: true, author: { alias: '익명2' } }), '익명2');
   assert.equal(displayName({ author_name: null }), '배우');
   assert.equal(displayName({}), '배우');
   // 되살린 첫 판 서버가 author.nickname 만 줘도 이름이 빠지지 않는다.
@@ -259,4 +263,24 @@ test('제목 없는 글은 본문 첫 부분으로 알아본다', () => {
   assert.equal(postHeading({ title: '제목', body: '내용' }), '제목');
   assert.equal(postHeading({ title: '', body: '첫 줄\n둘째 줄' }), '첫 줄 둘째 줄');
   assert.equal(postHeading({ title: null, body: '한 줄' }), '한 줄');
+});
+
+test('글 익명 미리 표시: 켜면 「익명」, 끄면 프로필 이름', () => {
+  assert.deepEqual(postAnonymousPreview(true), { kind: 'name', name: '익명' });
+  assert.deepEqual(postAnonymousPreview(false), { kind: 'real' });
+});
+
+test('댓글 익명 미리 표시는 서버가 붙이는 이름과 같은 규칙이다', () => {
+  const others = { anonymous: false, is_mine: false };
+  const myAnonPost = { anonymous: true, is_mine: true };
+  assert.deepEqual(commentAnonymousPreview(false, others, []), { kind: 'real' });
+  // 내 익명 글에 익명으로 달면 「글쓴이」
+  assert.deepEqual(commentAnonymousPreview(true, myAnonPost, []), { kind: 'name', name: '글쓴이' });
+  // 이 글에 이미 익명으로 단 적이 있으면 그때 이름 그대로
+  const mineEarlier = { id: 'c', post_id: 'p', body: 'b', created_at: 't', anonymous: true, is_mine: true, author_name: '익명2' };
+  assert.deepEqual(commentAnonymousPreview(true, others, [mineEarlier]), { kind: 'name', name: '익명2' });
+  // 남의 익명 댓글이나 내 실명 댓글은 번호를 정하지 않는다
+  const otherAnon = { ...mineEarlier, is_mine: false };
+  const mineNamed = { ...mineEarlier, anonymous: false };
+  assert.deepEqual(commentAnonymousPreview(true, others, [otherAnon, mineNamed]), { kind: 'numbered' });
 });

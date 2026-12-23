@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.community.community.app.CommunityService;
@@ -32,6 +33,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
@@ -407,6 +409,88 @@ class CommunityEndpointIT {
     }
 
     @Test
+    void anonymousAliasesStayStablePerPostAndNeverExposeIdentity() throws Exception {
+        UUID postA = createPostAs(VIEWER, true);
+        UUID postB = createPostAs(OTHER, true);
+
+        // postA: OTHER 익명 두 번 -> 같은 번호, THIRD 익명 -> 다음 번호, 글쓴이 익명 -> 글쓴이, OTHER 실명 -> 실명
+        JsonNode first = commentAs(OTHER, postA, true);
+        JsonNode second = commentAs(OTHER, postA, true);
+        JsonNode third = commentAs(THIRD, postA, true);
+        JsonNode writer = commentAs(VIEWER, postA, true);
+        JsonNode named = commentAs(FOURTH, postA, false);
+        // postB: 같은 OTHER 가 다른 글에서는 글쓴이, THIRD 는 새 글에서 1번부터
+        JsonNode otherOwn = commentAs(OTHER, postB, true);
+        JsonNode thirdOnB = commentAs(THIRD, postB, true);
+
+        assertThat(alias(first)).isEqualTo("익명1");
+        assertThat(alias(second)).isEqualTo("익명1");
+        assertThat(alias(third)).isEqualTo("익명2");
+        assertThat(alias(writer)).isEqualTo("글쓴이");
+        assertThat(named.path("author").path("nickname").stringValue(null)).isEqualTo("fourth");
+        assertThat(alias(otherOwn)).isEqualTo("글쓴이");
+        assertThat(alias(thirdOnB)).isEqualTo("익명1");
+
+        // 다시 조회해도 같은 이름이고, 다른 회원에게 보내는 어떤 응답에도 익명 작성자의 id·이름이 없다
+        String listBody = mvc.perform(get("/v2/community/posts").header("Authorization", bearer(FOURTH))
+                        .param("limit", "50"))
+                .andReturn().getResponse().getContentAsString();
+        String detailBody = mvc.perform(get("/v2/community/posts/{post_id}", postA)
+                        .header("Authorization", bearer(FOURTH)))
+                .andReturn().getResponse().getContentAsString();
+        String commentsBody = mvc.perform(get("/v2/community/posts/{post_id}/comments", postA)
+                        .header("Authorization", bearer(FOURTH)))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode comments = json(commentsBody).path("comments");
+        assertThat(comments).hasSize(5);
+        assertThat(List.of(alias(comments.get(0)), alias(comments.get(1)), alias(comments.get(2)),
+                alias(comments.get(3)))).containsExactly("익명1", "익명1", "익명2", "글쓴이");
+        for (JsonNode item : json(listBody).path("posts")) {
+            assertThat(item.path("author").path("id").isNull() || item.path("author").path("id").isMissingNode()).isTrue();
+        }
+        for (UUID hidden : List.of(VIEWER, OTHER, THIRD)) {
+            assertThat(listBody).doesNotContain(hidden.toString());
+            assertThat(detailBody).doesNotContain(hidden.toString());
+        }
+        for (String body : List.of(detailBody)) {
+            assertThat(body).doesNotContain("viewer").doesNotContain("\"other\"");
+        }
+        JsonNode anonymousOnly = json(commentsBody).path("comments");
+        for (int i = 0; i < 4; i++) {
+            JsonNode author = anonymousOnly.get(i).path("author");
+            assertThat(author.path("id").isNull() || author.path("id").isMissingNode()).isTrue();
+            assertThat(author.path("nickname").isNull() || author.path("nickname").isMissingNode()).isTrue();
+            assertThat(anonymousOnly.get(i).toString()).doesNotContain(OTHER.toString())
+                    .doesNotContain(THIRD.toString()).doesNotContain(VIEWER.toString());
+        }
+    }
+
+    private UUID createPostAs(UUID user, boolean anonymous) throws Exception {
+        var res = mvc.perform(post("/v2/community/posts")
+                        .header("Authorization", bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"category_slug\":\"free\",\"title\":\"제목\",\"body\":\"본문\",\"anonymous\":"
+                                + anonymous + "}"))
+                .andReturn().getResponse();
+        assertThat(res.getStatus()).isEqualTo(201);
+        return UUID.fromString(json(res.getContentAsString()).path("id").stringValue(null));
+    }
+
+    private JsonNode commentAs(UUID user, UUID postId, boolean anonymous) throws Exception {
+        var res = mvc.perform(post("/v2/community/posts/{post_id}/comments", postId)
+                        .header("Authorization", bearer(user))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"댓글\",\"anonymous\":" + anonymous + "}"))
+                .andReturn().getResponse();
+        assertThat(res.getStatus()).isEqualTo(201);
+        return json(res.getContentAsString());
+    }
+
+    private static String alias(JsonNode comment) {
+        return comment.path("author").path("alias").stringValue(null);
+    }
+
+    @Test
     void reportKeepsItsReasonAndDetail() throws Exception {
         UUID postId = insertPost(OTHER, false, at(1));
 
@@ -704,6 +788,170 @@ class CommunityEndpointIT {
         assertThat(values(json(mvc.perform(get("/v2/community/posts").header("Authorization", bearer(OTHER)))
                 .andReturn().getResponse().getContentAsString()).path("posts"), "id"))
                 .containsExactly(othersPost.toString());
+    }
+
+    /** 익명 글·댓글은 차단 시각 뒤의 것만 양쪽에서 가린다. 차단 시각까지의 것은 남겨 차단으로 글쓴이를 알아낼 수 없다. */
+    @Test
+    void anonymousContentWrittenAfterTheBlockIsHiddenBothWaysUntilUnblocked() throws Exception {
+        for (UUID blocker : List.of(VIEWER, OTHER)) {
+            jdbc.update("DELETE FROM user_blocks");
+            jdbc.execute("TRUNCATE TABLE community_posts CASCADE");
+            UUID named = insertPost(OTHER, false, at(1));
+            UUID before = insertPost(OTHER, true, at(9));
+            UUID atBlock = insertPost(OTHER, true, at(10));
+            UUID after = insertPost(OTHER, true, at(11));
+            UUID discussion = insertPost(THIRD, false, at(1));
+            UUID commentBefore = insertComment(discussion, OTHER, true, at(9));
+            UUID commentAfter = insertCommentKeepingAlias(discussion, OTHER, at(11));
+            insertBlock(blocker, blocker.equals(VIEWER) ? OTHER : VIEWER, at(10));
+
+            assertThat(postIds(VIEWER)).containsExactlyInAnyOrder(
+                    before.toString(), atBlock.toString(), discussion.toString());
+            assertThat(postIds(THIRD)).hasSize(5);
+            assertThat(commentIds(VIEWER, discussion)).containsExactly(commentBefore.toString());
+            assertThat(commentIds(THIRD, discussion))
+                    .containsExactly(commentBefore.toString(), commentAfter.toString());
+            assertThat(detailStatus(VIEWER, before)).isEqualTo(200);
+            assertThat(detailStatus(VIEWER, after)).isEqualTo(404);
+            assertThat(detailStatus(VIEWER, named)).isEqualTo(404);
+
+            assertThat(mvc.perform(delete("/v2/me/blocks/{id}", blocker.equals(VIEWER) ? OTHER : VIEWER)
+                            .header("Authorization", bearer(blocker)))
+                    .andReturn().getResponse().getStatus()).isEqualTo(200);
+            assertThat(postIds(VIEWER)).hasSize(5).contains(after.toString(), named.toString());
+            assertThat(commentIds(VIEWER, discussion))
+                    .containsExactly(commentBefore.toString(), commentAfter.toString());
+        }
+    }
+
+    @Test
+    void mutualBlocksHideAnonymousPostsFromTheEarlierBlockTime() throws Exception {
+        UUID before = insertPost(OTHER, true, at(9));
+        UUID between = insertPost(OTHER, true, at(15));
+        UUID mine = insertPost(VIEWER, true, at(15));
+        insertBlock(OTHER, VIEWER, at(10));
+        insertBlock(VIEWER, OTHER, at(20));
+
+        assertThat(postIds(VIEWER)).containsExactlyInAnyOrder(before.toString(), mine.toString());
+        assertThat(postIds(OTHER)).containsExactlyInAnyOrder(before.toString(), between.toString());
+    }
+
+    /** 0.1.0 전 차단은 그때처럼 차단한 쪽에서만 가리고, 익명은 같은 시각 기준을 따른다. */
+    @Test
+    void legacyBlocksHideLaterAnonymousPostsOnlyFromTheBlocker() throws Exception {
+        UUID before = insertPost(OTHER, true, at(9));
+        UUID after = insertPost(OTHER, true, at(11));
+        UUID mine = insertPost(VIEWER, true, at(11));
+        jdbc.update("INSERT INTO community_blocks(id, blocker_id, blocked_id, created_at) VALUES (?, ?, ?, ?)",
+                UUID.randomUUID(), VIEWER, OTHER, at(10));
+
+        assertThat(postIds(VIEWER)).containsExactlyInAnyOrder(before.toString(), mine.toString());
+        assertThat(postIds(OTHER)).containsExactlyInAnyOrder(before.toString(), after.toString(), mine.toString());
+    }
+
+    /** 실제 API 로 차단하고 쓴 순서대로 갈린다(차단 시각은 서버 시계, 글 시각은 DB 시계다). */
+    @Test
+    void postsWrittenThroughTheApiAfterBlockingAreHidden() throws Exception {
+        UUID before = createPostAs(OTHER, true);
+        assertThat(mvc.perform(post("/v2/community/blocks")
+                        .header("Authorization", bearer(VIEWER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"user_id\":\"" + OTHER + "\"}"))
+                .andReturn().getResponse().getStatus()).isEqualTo(204);
+        UUID after = createPostAs(OTHER, true);
+
+        assertThat(postIds(VIEWER)).containsExactly(before.toString());
+        assertThat(postIds(THIRD)).containsExactly(after.toString(), before.toString());
+    }
+
+    /** 차단으로 보이지 않는 글·댓글은 어느 길로 불러도 없는 것과 똑같이 답한다. 다르면 차단 상대의 글임을 안다. */
+    @Test
+    void contentHiddenByABlockAnswersLikeMissingContentEverywhere() throws Exception {
+        UUID discussion = insertPost(THIRD, false, at(1));
+        UUID anonymousPost = insertPost(OTHER, true, at(11));
+        UUID namedPost = insertPost(OTHER, false, at(1));
+        UUID anonymousComment = insertComment(discussion, OTHER, true, at(11));
+        UUID commentOnHiddenPost = insertComment(anonymousPost, THIRD, false, at(12));
+        UUID earlierPost = insertPost(OTHER, true, at(9));
+        insertBlock(OTHER, VIEWER, at(10));
+        UUID missing = UUID.randomUUID();
+
+        for (UUID hidden : List.of(anonymousPost, namedPost)) {
+            for (Function<UUID, MockHttpServletRequestBuilder> request : postRequests()) {
+                assertSameAnswer(request.apply(hidden), request.apply(missing));
+            }
+        }
+        for (UUID hidden : List.of(anonymousComment, commentOnHiddenPost)) {
+            assertSameAnswer(reportRequest("comment", hidden), reportRequest("comment", missing));
+            assertSameAnswer(delete("/v2/community/comments/{id}", hidden),
+                    delete("/v2/community/comments/{id}", missing));
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM community_post_likes", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM community_reports", Integer.class)).isZero();
+
+        // 차단 전 익명 글은 다른 사람의 글과 똑같이 답한다.
+        assertThat(changeLike(earlierPost, VIEWER, true)).isEqualTo(1);
+        assertThat(mvc.perform(delete("/v2/community/posts/{id}", earlierPost)
+                        .header("Authorization", bearer(VIEWER)))
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
+        report(VIEWER, earlierPost, "spam");
+    }
+
+    private static List<Function<UUID, MockHttpServletRequestBuilder>> postRequests() {
+        return List.of(
+                id -> get("/v2/community/posts/{id}", id),
+                id -> get("/v2/community/posts/{id}/comments", id),
+                id -> post("/v2/community/posts/{id}/comments", id)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"댓글\"}"),
+                id -> post("/v2/community/posts/{id}/likes", id),
+                id -> delete("/v2/community/posts/{id}/likes", id),
+                id -> patch("/v2/community/posts/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"제목\",\"body\":\"본문\"}"),
+                id -> delete("/v2/community/posts/{id}", id),
+                id -> reportRequest("post", id));
+    }
+
+    private static MockHttpServletRequestBuilder reportRequest(String type, UUID id) {
+        return post("/v2/community/reports").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"target_type\":\"" + type + "\",\"target_id\":\"" + id + "\",\"reason\":\"spam\"}");
+    }
+
+    private void assertSameAnswer(MockHttpServletRequestBuilder hidden, MockHttpServletRequestBuilder missing)
+            throws Exception {
+        var actual = mvc.perform(hidden.header("Authorization", bearer(VIEWER))).andReturn().getResponse();
+        var expected = mvc.perform(missing.header("Authorization", bearer(VIEWER))).andReturn().getResponse();
+        assertThat(expected.getStatus()).isEqualTo(404);
+        assertThat(actual.getStatus()).isEqualTo(404);
+        assertThat(actual.getContentAsString()).isEqualTo(expected.getContentAsString());
+    }
+
+    private void insertBlock(UUID blocker, UUID blocked, OffsetDateTime createdAt) {
+        jdbc.update("INSERT INTO user_blocks(id, blocker_id, blocked_id, created_at) VALUES (?, ?, ?, ?)",
+                UUID.randomUUID(), blocker, blocked, createdAt);
+    }
+
+    /** 이미 번호를 받은 사람의 익명 댓글. */
+    private UUID insertCommentKeepingAlias(UUID postId, UUID authorId, OffsetDateTime createdAt) {
+        UUID id = insertComment(postId, authorId, false, createdAt);
+        jdbc.update("UPDATE community_comments SET anonymous = TRUE WHERE id = ?", id);
+        return id;
+    }
+
+    private List<String> postIds(UUID viewer) throws Exception {
+        return values(json(mvc.perform(get("/v2/community/posts").header("Authorization", bearer(viewer))
+                        .param("limit", "50"))
+                .andReturn().getResponse().getContentAsString()).path("posts"), "id");
+    }
+
+    private List<String> commentIds(UUID viewer, UUID postId) throws Exception {
+        return values(json(mvc.perform(get("/v2/community/posts/{post_id}/comments", postId)
+                        .header("Authorization", bearer(viewer)))
+                .andReturn().getResponse().getContentAsString()).path("comments"), "id");
+    }
+
+    private int detailStatus(UUID viewer, UUID postId) throws Exception {
+        return mvc.perform(get("/v2/community/posts/{post_id}", postId).header("Authorization", bearer(viewer)))
+                .andReturn().getResponse().getStatus();
     }
 
     private void report(UUID reporter, UUID postId, String reason) throws Exception {

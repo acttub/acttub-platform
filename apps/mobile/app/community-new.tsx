@@ -4,6 +4,7 @@ import { BackHandler, Linking, ScrollView, StyleSheet, Text, View, type ScrollVi
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
+import { AnonymousToggle } from '@/components/community/anonymous-toggle';
 import { CommunityImageRow } from '@/components/community/community-image-row';
 import { PartnerRecruitFields } from '@/components/community/partner-recruit-fields';
 import { KeyboardLift } from '@/components/keyboard-lift';
@@ -30,6 +31,7 @@ import {
   draftsFromPost,
   imageIdsOf,
   imagesState,
+  postAnonymousPreview,
   postWriteFailure,
   remainingSlots,
   type CommunityCategory,
@@ -73,6 +75,7 @@ export default function CommunityNewScreen() {
   const [loadingPost, setLoadingPost] = useState(editing);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<PostWriteFailure | null>(null);
+  const [anonymous, setAnonymous] = useState(false);
   // 상대역 모집으로 쓰기(SOMA-1309) — 「상대역 구하기」에서 이어 온 글은 켜진 채로 열린다. 자유 칸의 새 글에서만 켤 수 있다.
   // 대사에 묶인 글은 모집 글이 되지 않는다 — 모집 글에는 대사를 묶을 칸이 없어 묶음이 말없이 사라진다.
   const [recruit, setRecruit] = useState(!editing && origin.kind === 'partner');
@@ -185,6 +188,7 @@ export default function CommunityNewScreen() {
           body: body.trim(),
           image_ids: imageIds,
           ...(challengeId ? { challenge_id: challengeId } : {}),
+          ...(anonymous ? { anonymous: true } : {}),
         });
         logEvent('community_post_create', { category, images: imageIds.length, from: origin.from, kind: origin.kind, ...(challengeId ? { line: true } : {}) });
         router.replace({ pathname: '/community-post', params: { id: created.id } });
@@ -338,6 +342,10 @@ export default function CommunityNewScreen() {
           {photos === 'failed' ? <InlineErrorLine message={t('communityNew.imageFailedLine')} /> : null}
         </ScrollView>
         <CtaBar safeBottom={false}>
+          {/* 익명 여부는 올릴 때만 고른다. 서버 수정은 익명 여부를 바꾸지 않는다. 모집 글은 메시지로 연락을 받아 실명만 쓴다. */}
+          {editing || recruiting ? null : (
+            <AnonymousToggle checked={anonymous} onChange={setAnonymous} preview={postAnonymousPreview(anonymous)} phLabel="community_new_anonymous" />
+          )}
           {failure && failure !== 'contact' ? <InlineErrorLine message={submitFailMessage(failure)} /> : null}
           {origin.kind === 'partner' ? <Text style={styles.hint}>{t('communityNew.partnerHint')}</Text> : null}
           <Text style={styles.hint}>{t('communityNew.contactHint')}</Text>

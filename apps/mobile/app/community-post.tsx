@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEve
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
+import { AnonymousToggle } from '@/components/community/anonymous-toggle';
 import { PartnerRecruitCard } from '@/components/community/partner-recruit-card';
 import { CommunityReportPage } from '@/components/community/community-report-page';
 import { FeedbackVideoCard } from '@/components/community/feedback-video-card';
@@ -34,6 +35,7 @@ import {
   boardFailure,
   boardFailureMessage,
   categoryLabel,
+  commentAnonymousPreview,
   displayName,
   hasPostTitle,
   isHiddenPost,
@@ -83,6 +85,7 @@ export default function CommunityPostScreen() {
   const scrollY = useRef(0);
   /** 답글 달기를 누른 뒤 보이게 둘 댓글. 사용자가 직접 스크롤하면 놓는다. */
   const revealId = useRef<string | null>(null);
+  const [anonymous, setAnonymous] = useState(false);
   const [reportTarget, setReportTarget] = useState<Target | null>(null);
   const [reporting, setReporting] = useState(false);
   /** 글 열기 기록은 처음 받았을 때 한 번만 — 돌아와 다시 받을 때는 남기지 않는다. */
@@ -194,7 +197,11 @@ export default function CommunityPostScreen() {
     setSending(true);
     setSendError(null);
     try {
-      const created = await api.createCommunityComment(post.id, replyTo ? { body, parent_comment_id: replyTo.id } : { body });
+      const created = await api.createCommunityComment(post.id, {
+        body,
+        ...(replyTo ? { parent_comment_id: replyTo.id } : {}),
+        ...(anonymous ? { anonymous: true } : {}),
+      });
       setComments((prev) => [...prev, created]);
       setComposer(EMPTY_COMPOSER);
       revealId.current = null;
@@ -560,6 +567,12 @@ export default function CommunityPostScreen() {
 
         <View style={styles.bar}>
           {sendError || readable.hint ? <InlineErrorLine message={sendError ?? readable.hint ?? ''} /> : null}
+          <AnonymousToggle
+            checked={anonymous}
+            onChange={setAnonymous}
+            preview={commentAnonymousPreview(anonymous, post, comments)}
+            phLabel="community_comment_anonymous"
+          />
           {replyTo ? (
             <View style={styles.replyBanner}>
               <Text style={styles.replyBannerText} numberOfLines={1}>
