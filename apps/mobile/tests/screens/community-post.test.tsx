@@ -337,3 +337,22 @@ test('남의 글 메뉴의 「메시지 보내기」는 그 작성자와의 1:1 
   await fireEvent.press(screen.getByRole('button', { name: '메시지 보내기' }));
   expect(mockRouter.push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/messages/[id]', params: expect.objectContaining({ id: 'new', from: 'post' }) }));
 });
+
+test('대사에 묶인 글은 원래 대사를 보여 주고 대사 상세·대사 이야기로 이어 준다(SOMA-1308)', async () => {
+  communityPost.mockResolvedValue(post({ challenge: { id: 'ch-1', line: '가지 마.', work: '창작', character: null } }));
+  await render(<CommunityPostScreen />);
+
+  expect(await screen.findByText('이 대사에 대한 글 · “가지 마.”')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByText('원래 대사 보기'));
+  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/challenge-detail', params: { id: 'ch-1' } });
+  await fireEvent.press(screen.getByText('이 대사 이야기 모두 보기'));
+  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/community-line', params: { id: 'ch-1' } });
+});
+
+test('대사에 묶이지 않은 글에는 대사 줄이 없다(SOMA-1308)', async () => {
+  communityPost.mockResolvedValue(post());
+  await render(<CommunityPostScreen />);
+
+  expect(await screen.findByText('독백 2분 넘으면 감점인가요?')).toBeOnTheScreen();
+  expect(screen.queryByText('원래 대사 보기')).not.toBeOnTheScreen();
+});

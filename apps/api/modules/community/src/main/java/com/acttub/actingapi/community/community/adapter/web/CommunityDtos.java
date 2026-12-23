@@ -72,7 +72,10 @@ final class CommunityDtos {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime createdAt,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt,
             @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true)
-            FeedbackRequestPayload feedbackRequest) {
+            FeedbackRequestPayload feedbackRequest,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                    description = "글이 묶인 공개 챌린지의 대사(SOMA-1308). 묶이지 않은 글·가려지거나 지워진 챌린지는 null")
+            ChallengeLinePayload challenge) {
     }
 
     @Schema(name = "FeedbackRequestPayload", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -108,6 +111,14 @@ final class CommunityDtos {
             String playbackUrl,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) Instant playbackExpiresAt,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) Integer durationMs) {
+    }
+
+    @Schema(name = "CommunityChallengeLine", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    record ChallengeLinePayload(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID id,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String line,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String work,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String character) {
     }
 
     @Schema(name = "CommunityPostImage", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -153,7 +164,10 @@ final class CommunityDtos {
             @Schema(defaultValue = "false") Boolean anonymous,
             @Schema(description = "붙일 사진 id(POST /v2/community/images 로 받은 것). 순서 = 보여 줄 순서, 0~5장. "
                     + "6장 이상은 400 too_many_images, 남의 것·없는 것·다른 글에 붙은 것·올라오지 않은 것은 400 invalid_image")
-            List<UUID> imageIds) {
+            List<UUID> imageIds,
+            @Schema(nullable = true, description = "글을 묶을 공개 챌린지 id(대사별 이야기, SOMA-1308). 없으면 일반 게시판 글. "
+                    + "없거나 공개가 아니면 404 challenge_not_found. 글을 만든 뒤에는 바꾸지 않는다")
+            UUID challengeId) {
         PostWriteRequest {
             // 트리 선검증이 명시적 null 을 거부한 뒤이므로 여기의 null 은 키 생략만 뜻한다.
             anonymous = anonymous == null ? Boolean.FALSE : anonymous;

@@ -280,6 +280,18 @@ export default function ChallengeDetailScreen() {
             {!!notice && <NoticeBand message={notice} />}
             {myReview && <NoticeBand message={t('challenges.myEntryReview')} tone="amber" />}
 
+            <Pressable
+              style={({ pressed }) => [styles.lineTalk, pressed && styles.pressed]}
+              onPress={() => router.push({ pathname: '/community-line', params: { id: challenge.id } })}
+              accessibilityRole="button"
+              ph-label="challenge_detail_line_talk">
+              <View style={styles.lineTalkText}>
+                <Text style={styles.lineTalkTitle}>{t('communityLine.entry')}</Text>
+                <Text style={styles.lineTalkSub}>{t('communityLine.entrySub')}</Text>
+              </View>
+              <Feather name="chevron-right" size={20} color={palette.iconFaint} />
+            </Pressable>
+
             <View style={styles.sectionHead}>
               <Text style={styles.sectionTitle}>{t('challenges.otherActors')}</Text>
               <View style={styles.tabRow}>
@@ -394,6 +406,10 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
   content: { paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[6], gap: space[3] },
   guide: { ...type.body2, color: palette.textSub },
+  lineTalk: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3], paddingHorizontal: space[4], borderRadius: radius.md, backgroundColor: palette.bgSoft },
+  lineTalkText: { flex: 1, gap: 2 },
+  lineTalkTitle: { ...type.body2Bold, color: palette.text },
+  lineTalkSub: { ...type.caption, color: palette.textMeta },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space[1] },
   sectionTitle: { ...type.headline, color: palette.text },
   tabRow: { flexDirection: 'row', gap: space[1.5] },

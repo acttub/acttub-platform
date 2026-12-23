@@ -344,6 +344,7 @@ COLUMN community_posts.anonymous ord=12 type=bool len=- null=NO default=false
 COLUMN community_posts.author_id ord=3 type=uuid len=- null=NO default=-
 COLUMN community_posts.body ord=5 type=text len=- null=NO default=-
 COLUMN community_posts.category_id ord=2 type=uuid len=- null=NO default=-
+COLUMN community_posts.challenge_id ord=13 type=uuid len=- null=YES default=-
 COLUMN community_posts.comment_count ord=8 type=int4 len=- null=NO default=0
 COLUMN community_posts.created_at ord=10 type=timestamptz len=- null=NO default=now()
 COLUMN community_posts.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
@@ -1346,6 +1347,7 @@ CONSTRAINT community_posts community_posts_author_id_not_null NOT NULL author_id
 CONSTRAINT community_posts community_posts_body_not_null NOT NULL body
 CONSTRAINT community_posts community_posts_category_id_fkey FOREIGN KEY (category_id) REFERENCES community_categories(id)
 CONSTRAINT community_posts community_posts_category_id_not_null NOT NULL category_id
+CONSTRAINT community_posts community_posts_challenge_id_fkey FOREIGN KEY (challenge_id) REFERENCES challenges(id) ON DELETE SET NULL
 CONSTRAINT community_posts community_posts_comment_count_not_null NOT NULL comment_count
 CONSTRAINT community_posts community_posts_created_at_not_null NOT NULL created_at
 CONSTRAINT community_posts community_posts_id_not_null NOT NULL id
@@ -2148,6 +2150,7 @@ INDEX CREATE INDEX ix_challenge_entries_owner ON public.challenge_entries USING 
 INDEX CREATE INDEX ix_challenge_entries_public ON public.challenge_entries USING btree (challenge_id, published_at DESC, id DESC) WHERE ((visibility = 'public'::text) AND (status = 'visible'::text))
 INDEX CREATE INDEX ix_challenges_host_created ON public.challenges USING btree (host_user_id, starts_at)
 INDEX CREATE INDEX ix_challenges_visible_ends ON public.challenges USING btree (ends_at, starts_at, id) WHERE ((moderation = 'visible'::text) AND (deleted_at IS NULL))
+INDEX CREATE INDEX ix_community_posts_challenge_created ON public.community_posts USING btree (challenge_id, created_at DESC, id DESC)
 INDEX CREATE INDEX ix_entry_ai_reports_user ON public.entry_ai_reports USING btree (user_id)
 INDEX CREATE INDEX ix_entry_comments_entry ON public.entry_comments USING btree (entry_id, created_at DESC, id DESC)
 INDEX CREATE INDEX ix_entry_comments_user_created ON public.entry_comments USING btree (user_id, created_at)

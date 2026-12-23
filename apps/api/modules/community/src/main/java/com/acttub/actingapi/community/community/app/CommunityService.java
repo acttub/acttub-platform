@@ -57,6 +57,16 @@ public class CommunityService {
         }
     }
 
+    /** 한 공개 챌린지(대사)에 묶인 글. 챌린지가 공개 상태가 아니면 비어 있다(SOMA-1308). */
+    public Page<CommunityPost> listPosts(
+            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit) {
+        try {
+            return community.listPosts(viewerId, categorySlug, challengeId, cursor, limit);
+        } catch (InvalidCursor exception) {
+            throw new ApiException(400, "invalid_cursor", exception);
+        }
+    }
+
     /**
      * 글 하나를 읽고, 남의 글이면 조회수를 올린다.
      *
@@ -72,14 +82,25 @@ public class CommunityService {
         return post;
     }
 
-    /** @param imageIds 붙일 사진(보여 줄 순서, 0~5장). {@code null} 은 없음이다 */
     public CommunityPost createPost(
             UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds) {
+        return createPost(authorId, categorySlug, title, body, anonymous, imageIds, null);
+    }
+
+    /**
+     * @param imageIds 붙일 사진(보여 줄 순서, 0~5장). {@code null} 은 없음이다
+     * @param challengeId 글을 묶을 공개 챌린지(대사별 이야기, SOMA-1308). 없으면 {@code null}, 없거나 공개가 아니면 404 {@code challenge_not_found}
+     */
+    public CommunityPost createPost(
+            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds,
+            UUID challengeId) {
         rejectContactInfo(title, body);
         List<UUID> attach = imageIds == null ? List.of() : imageIds;
         images.requireAttachable(authorId, attach);
         try {
-            return community.createPost(authorId, categorySlug, title, body, anonymous, attach);
+            return community.createPost(authorId, categorySlug, title, body, anonymous, attach, challengeId);
+        } catch (ChallengeNotFound exception) {
+            throw new ApiException(404, "challenge_not_found", exception);
         } catch (CommunityContentNotFound exception) {
             throw new ApiException(404, "category_not_found", exception);
         } catch (InvalidImage exception) {

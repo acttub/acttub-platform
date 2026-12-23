@@ -358,6 +358,27 @@ export default function CommunityPostScreen() {
           ) : null}
           <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
           <Text style={styles.title}>{post.title}</Text>
+          {post.challenge ? (
+            <View style={styles.lineBox}>
+              <Text style={styles.lineText} numberOfLines={3}>
+                {t('communityLine.linkedLabel')} · “{post.challenge.line}”
+              </Text>
+              <View style={styles.lineLinks}>
+                <Pressable
+                  onPress={() => router.push({ pathname: '/challenge-detail', params: { id: post.challenge!.id } })}
+                  accessibilityRole="link"
+                  ph-label="community_post_see_line">
+                  <Text style={styles.lineLink}>{t('communityLine.seeLine')}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => router.push({ pathname: '/community-line', params: { id: post.challenge!.id } })}
+                  accessibilityRole="link"
+                  ph-label="community_post_see_line_posts">
+                  <Text style={styles.lineLink}>{t('communityLine.seeAllPosts')}</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
           <View style={styles.author}>
             <DefaultAvatar size={28} radius={14} seed={avatarSeed(post)} />
             <AuthorName name={displayName(post)} style={styles.authorName} onPress={messageTarget(post) ? () => openMessage(post, 'post') : undefined} />
@@ -516,6 +537,10 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   title: { ...type.title2, color: palette.text },
+  lineBox: { backgroundColor: palette.bgSoft, borderRadius: radius.md, padding: space[3], gap: space[2] },
+  lineText: { ...type.body2, color: palette.textSub },
+  lineLinks: { flexDirection: 'row', flexWrap: 'wrap', gap: space[4] },
+  lineLink: { ...type.body2Bold, color: palette.blueDeep },
   author: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   authorName: { ...type.body2Bold, color: palette.text, flexShrink: 1 },
   time: { ...type.caption, color: palette.textMeta },

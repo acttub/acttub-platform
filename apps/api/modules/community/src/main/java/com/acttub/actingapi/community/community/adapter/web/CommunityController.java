@@ -153,6 +153,8 @@ class CommunityController {
             @RequestParam(required = false) String category,
             @Parameter(schema = @Schema(nullable = true))
             @RequestParam(required = false) String cursor,
+            @Parameter(schema = @Schema(nullable = true), description = "이 공개 챌린지(대사)에 묶인 글만 본다(SOMA-1308)")
+            @RequestParam(name = "challenge_id", required = false) UUID challengeId,
             // type 을 적지 않으면 @Schema 가 파라미터 타입을 덮어써 string 으로 문서화된다.
             @Parameter(schema = @Schema(
                     type = "integer",
@@ -165,7 +167,9 @@ class CommunityController {
             HttpServletRequest request) {
         UUID viewerId = viewerId(request);
         validateLimit(limit);
-        Page<CommunityPost> page = community.listPosts(viewerId, category, cursor, limit);
+        Page<CommunityPost> page = challengeId == null
+                ? community.listPosts(viewerId, category, cursor, limit)
+                : community.listPosts(viewerId, category, challengeId, cursor, limit);
         return new PostListResponse(
                 page.items().stream().map(this::postPayload).toList(),
                 page.nextCursor());
@@ -199,7 +203,8 @@ class CommunityController {
                 title,
                 postBody,
                 body.anonymous(),
-                body.imageIds());
+                body.imageIds(),
+                body.challengeId());
         return ResponseEntity.status(201).body(postPayload(post));
     }
 
@@ -489,7 +494,12 @@ class CommunityController {
                         .toList(),
                 post.createdAt(),
                 post.updatedAt(),
-                feedback.shareStatus(post.id()).map(FeedbackRequestPayload::new).orElse(null));
+                feedback.shareStatus(post.id()).map(FeedbackRequestPayload::new).orElse(null),
+                post.challenge() == null
+                        ? null
+                        : new ChallengeLinePayload(
+                                post.challenge().id(), post.challenge().line(), post.challenge().work(),
+                                post.challenge().character()));
     }
 
     private static CommentPayload commentPayload(CommunityComment comment) {

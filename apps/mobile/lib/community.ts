@@ -29,6 +29,9 @@ type Authored = {
 /** 글에 붙은 사진. 목록 글은 최소 첫 장, 상세 글은 전부(순서대로). */
 export type CommunityImage = { id: string; url: string };
 
+/** 글이 묶인 공개 챌린지의 대사(SOMA-1308). 묶이지 않은 글은 없다(null). 문구가 아니라 챌린지 id 로 묶인다. */
+export type CommunityLine = { id: string; line: string; work: string; character?: string | null };
+
 export type CommunityPost = Authored & {
   id: string;
   category_slug: string;
@@ -43,6 +46,8 @@ export type CommunityPost = Authored & {
   images?: CommunityImage[] | null;
   /** 연습 영상 피드백 요청 글이면 영상의 공개 상태(SOMA-1307). 아니면 없거나 null. */
   feedback_request?: { video_status: 'shared' | 'withdrawn' } | null;
+  /** 글이 묶인 대사. 없으면 일반 게시판 글이다. */
+  challenge?: CommunityLine | null;
   created_at: string;
   updated_at?: string | null;
 };
@@ -63,7 +68,14 @@ export type CommentListResponse = { comments: CommunityComment[]; next_cursor?: 
 export type LikeResponse = { like_count: number; liked_by_me: boolean };
 
 /** 글 만들기. `image_ids` 는 올려 둔 사진 id 0~5개, 보이는 순서대로. */
-export type PostWriteBody = { category_slug: string; title: string; body: string; image_ids: string[] };
+export type PostWriteBody = {
+  category_slug: string;
+  title: string;
+  body: string;
+  image_ids: string[];
+  /** 글을 묶을 공개 챌린지(대사별 이야기). 없으면 일반 글이다. */
+  challenge_id?: string;
+};
 /** 글 고치기 — 제목·내용·사진(남길 것 + 새로 올린 것, 순서대로)을 통째로 보낸다. 분류는 그대로다. */
 export type PostUpdateBody = { title: string; body: string; image_ids: string[] };
 
@@ -208,9 +220,15 @@ export function listThumb(post: Pick<CommunityPost, 'images'>): { url: string; c
 
 /**
  * 글 올리기·고치기 실패. 연락처(422 `{"detail":"community_contact_info"}` — 다른 422 사유와 같이 detail 글자로 온다)는
- * 내용 칸에, 사진 수·사진 오류(400 too_many_images · invalid_image)와 그 밖은 버튼 위에 알린다.
+ * 내용 칸에, 사진 수·사진 오류(400 too_many_images · invalid_image)와 그 밖은 버튼 위에 알린다. 글을 묶을 챌린지가 그사이
+ * 내려갔으면(404 challenge_not_found) 그대로 다시 보내도 늘 실패하므로 `line_gone` 으로 따로 본다.
  */
-export type PostWriteFailure = 'contact' | 'too_many_images' | 'invalid_image' | 'member_only' | 'other';
+export type PostWriteFailure = 'contact' | 'too_many_images' | 'invalid_image' | 'member_only' | 'line_gone' | 'other';
+
+/** 묶으려는·보려는 챌린지(대사)가 없거나 내려갔다. */
+function isLineGone(error: unknown): boolean {
+  return errorStatus(error) === 404 && errorCode(error) === 'challenge_not_found';
+}
 
 export function postWriteFailure(error: unknown): PostWriteFailure {
   const unprocessable = classifyUnprocessable(error);
@@ -219,16 +237,18 @@ export function postWriteFailure(error: unknown): PostWriteFailure {
   if (errorStatus(error) === 400 && code === 'too_many_images') return 'too_many_images';
   if (errorStatus(error) === 400 && code === 'invalid_image') return 'invalid_image';
   if (errorStatus(error) === 403 && code !== 'account_deactivated') return 'member_only';
+  if (isLineGone(error)) return 'line_gone';
   return 'other';
 }
 
 /**
- * 게시판을 읽지 못한 까닭 — 회원 전용(게스트 403 member_only)과 탈퇴 계정(403 account_deactivated)은 다시 시도해도 같아
+ * 게시판을 읽지 못한 까닭 — 회원 전용(게스트 403 member_only)·탈퇴 계정(403 account_deactivated)·내려간 대사(404 challenge_not_found)는 다시 시도해도 같아
  * 챌린지 목록처럼 한 줄로만 알리고, 그 밖은 「다시 시도」를 단다.
  */
-export type BoardFailure = 'member_only' | 'deactivated' | 'other';
+export type BoardFailure = 'member_only' | 'deactivated' | 'line_gone' | 'other';
 
 export function boardFailure(error: unknown): BoardFailure {
+  if (isLineGone(error)) return 'line_gone';
   if (errorStatus(error) !== 403) return 'other';
   return errorCode(error) === 'account_deactivated' ? 'deactivated' : 'member_only';
 }
@@ -237,6 +257,7 @@ export function boardFailure(error: unknown): BoardFailure {
 export function boardFailureMessage(failure: BoardFailure): string {
   if (failure === 'member_only') return translate('community.memberOnly');
   if (failure === 'deactivated') return translate('errors.withdrawn');
+  if (failure === 'line_gone') return translate('communityLine.gone');
   return translate('community.loadFail');
 }
 
