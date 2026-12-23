@@ -252,7 +252,7 @@ describe('머리 ⋯ 메뉴', () => {
 
     expect(screen.getByText('이 연습')).toBeOnTheScreen();
     const items = within(screen.getByTestId('anchored-menu')).getAllByRole('button').map((b) => b.props.accessibilityLabel);
-    expect(items).toEqual(['제목 바꾸기', '기록에서 숨기기', '다른 배우에게 피드백 요청', '영상 지우기', '삭제']);
+    expect(items).toEqual(['제목 바꾸기', '기록에서 숨기기', '피드백 요청', '영상 지우기', '삭제']);
     expect(header().getAllByRole('button')).toHaveLength(1);
   });
 
@@ -261,7 +261,7 @@ describe('머리 ⋯ 메뉴', () => {
     await render(<PracticeGroupScreen />);
     await openMenu();
 
-    await fireEvent.press(screen.getByText('다른 배우에게 피드백 요청'));
+    await fireEvent.press(screen.getByText('피드백 요청'));
 
     expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/feedback-request', params: { videoId: expect.any(String) } });
   });
@@ -273,7 +273,7 @@ describe('머리 ⋯ 메뉴', () => {
     await openMenu();
 
     expect(screen.queryByText('영상 지우기')).not.toBeOnTheScreen();
-    expect(screen.queryByText('다른 배우에게 피드백 요청')).not.toBeOnTheScreen();
+    expect(screen.queryByText('피드백 요청')).not.toBeOnTheScreen();
   });
 
   test('제목 바꾸기는 묶음 제목을 보낸다', async () => {

@@ -14,7 +14,10 @@ jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: { getVideo: jest.fn(), createFeedbackRequest: jest.fn() },
 }));
-jest.mock('@/components/practice-video-modal', () => ({ PracticeVideoModal: () => null }));
+const mockModal = jest.fn((_props: { uri: string | null }) => null);
+jest.mock('@/components/practice-video-modal', () => ({
+  PracticeVideoModal: (props: { uri: string | null; onClose: () => void }) => mockModal(props),
+}));
 
 const getVideo = api.getVideo as jest.Mock;
 const create = api.createFeedbackRequest as jest.Mock;
@@ -75,4 +78,19 @@ test('파기된 영상은 안내만 보이고 올리기는 꺼져 있다', async
   await fireEvent.changeText(screen.getByLabelText('궁금한 점'), '질문');
   await fireEvent.press(screen.getByRole('checkbox', { name: '얼굴과 목소리가 공개되는 것을 확인했어요' }));
   expect(submit()).toBeDisabled();
+});
+
+test('미리 보기는 누를 때 받은 새 주소로 재생하고, 못 받으면 다시 시도를 보인다', async () => {
+  await render(<FeedbackRequestScreen />);
+  const preview = () => screen.findByRole('button', { name: '선택한 연습 영상 미리 보기' });
+
+  getVideo.mockResolvedValueOnce({ id: 'v1', duration_ms: 42_000, purged_at: null, playback_url: 'https://play/new' });
+  await fireEvent.press(await preview());
+  await waitFor(() => expect(mockModal).toHaveBeenLastCalledWith(expect.objectContaining({ uri: 'https://play/new' })));
+  expect(mockModal).not.toHaveBeenCalledWith(expect.objectContaining({ uri: 'https://play/x' }));
+
+  getVideo.mockRejectedValueOnce(new Error('offline'));
+  await fireEvent.press(await preview());
+  expect(await screen.findByText('영상을 불러오지 못했어요')).toBeOnTheScreen();
+  expect(mockModal).toHaveBeenLastCalledWith(expect.objectContaining({ uri: null }));
 });

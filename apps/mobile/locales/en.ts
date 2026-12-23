@@ -2256,7 +2256,7 @@ const en: DeepStringShape<typeof ko> = {
     withdrawnMine: 'You withdrew the video. Nobody else can watch it.',
     withdrawnOther: 'The author withdrew the video.',
     unavailable: 'This video can no longer be watched. The author may have deleted the original.',
-    menuFeedback: 'Ask other actors for feedback',
+    menuFeedback: 'Ask for feedback',
   },
   communityNew: {
     title: 'Write',

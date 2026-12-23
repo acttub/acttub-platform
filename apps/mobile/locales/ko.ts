@@ -2255,7 +2255,7 @@ const ko = {
     withdrawnMine: '영상 공개를 철회했어요. 다른 사람은 이 영상을 볼 수 없어요.',
     withdrawnOther: '글쓴이가 영상 공개를 철회했어요.',
     unavailable: '영상을 더 이상 볼 수 없어요. 글쓴이가 원본 영상을 지웠을 수 있어요.',
-    menuFeedback: '다른 배우에게 피드백 요청',
+    menuFeedback: '피드백 요청',
   },
   communityNew: {
     title: '글쓰기',

@@ -28,10 +28,10 @@ import {
 } from '@/lib/feedback-request';
 import { translate as t } from '@/lib/i18n';
 
-type VideoState = { kind: 'loading' } | { kind: 'ready'; durationMs: number | null; url: string | null } | { kind: 'gone' } | { kind: 'error' };
+type VideoState = { kind: 'loading' } | { kind: 'ready'; durationMs: number | null; playable: boolean } | { kind: 'gone' } | { kind: 'error' };
 
 /**
- * 연습 영상 피드백 요청(SOMA-1307) — 연습 기록 상세의 「다른 배우에게 피드백 요청」에서 영상 하나를 들고 온다.
+ * 연습 영상 피드백 요청(SOMA-1307) — 연습 기록 상세의 「피드백 요청」에서 영상 하나를 들고 온다.
  * 영상·궁금한 점·올라갈 모양(미리보기)과 얼굴·목소리 공개 안내를 한 화면에 보여 주고, 안내를 확인한 뒤에만 올릴 수 있다.
  * 올리기 버튼을 누르기 전에는 서버에 아무것도 남지 않는다. 취소하거나 뒤로 가면 그대로 버려진다.
  */
@@ -44,21 +44,37 @@ export default function FeedbackRequestScreen() {
   const [acknowledged, setAcknowledged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<FeedbackRequestFailure | null>(null);
+  const [opening, setOpening] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
 
-  const loadVideo = useCallback(async () => {
+  /** 영상 상태를 새로 읽고 재생 주소를 돌려준다. 주소는 10분만 유효해 들고 있지 않고 누를 때마다 다시 받는다. */
+  const fetchVideo = useCallback(async (): Promise<string | null> => {
     if (!videoId) {
       setVideo({ kind: 'gone' });
-      return;
+      return null;
     }
-    setVideo({ kind: 'loading' });
     try {
       const v = await api.getVideo(videoId);
-      setVideo(v.purged_at ? { kind: 'gone' } : { kind: 'ready', durationMs: v.duration_ms ?? null, url: v.playback_url ?? null });
+      const url = v.purged_at ? null : (v.playback_url ?? null);
+      setVideo(v.purged_at ? { kind: 'gone' } : { kind: 'ready', durationMs: v.duration_ms ?? null, playable: url !== null });
+      return url;
     } catch {
       setVideo({ kind: 'error' });
+      return null;
     }
   }, [videoId]);
+
+  const loadVideo = useCallback(async () => {
+    setVideo({ kind: 'loading' });
+    await fetchVideo();
+  }, [fetchVideo]);
+
+  const preview = async () => {
+    setOpening(true);
+    const url = await fetchVideo();
+    setOpening(false);
+    setPlaying(url);
+  };
 
   useEffect(() => {
     void loadVideo();
@@ -125,13 +141,14 @@ export default function FeedbackRequestScreen() {
                 <Text style={styles.videoTitle}>{t('feedbackRequest.videoLine')}</Text>
                 {duration ? <Text style={styles.meta}>{duration}</Text> : null}
               </View>
-              {video.url ? (
+              {video.playable ? (
                 <TextButton
                   label={t('feedbackRequest.videoPlay')}
                   accessibilityLabel={t('feedbackRequest.videoPlayA11y')}
                   tone="accent"
                   phLabel="feedback_request_preview_video"
-                  onPress={() => setPlaying(video.url)}
+                  loading={opening}
+                  onPress={() => void preview()}
                 />
               ) : null}
             </View>
