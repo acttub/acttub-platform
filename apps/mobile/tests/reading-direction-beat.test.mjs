@@ -58,6 +58,23 @@ test('SOMA-1117 지문 읽어 주기: 괄호·따옴표 글자만 빼고 안의 
   assert.equal(beatSpeechText(['()']), '');
 });
 
+test('SOMA-1117 지문 읽어 주기: 영어 낱말 안의 아포스트로피는 남기고 인용 부호로 쓴 작은따옴표만 뺀다', () => {
+  assert.equal(beatSpeechText(["She doesn't move."]), "She doesn't move.");
+  assert.equal(beatSpeechText(['Anna’s phone rings. It’s 5 o’clock.']), 'Anna’s phone rings. It’s 5 o’clock.');
+  assert.equal(beatSpeechText(["He mouths 'I don't know' and leaves"]), "He mouths I don't know and leaves.");
+  assert.equal(beatSpeechText(['‘Wait,’ she whispers.']), 'Wait, she whispers.');
+});
+
+test('SOMA-1117 지문 읽어 주기: 한국어에서는 조사가 붙은 따옴표도 인용 부호로 보고 뺀다', () => {
+  assert.equal(beatSpeechText(["문에 '외출 중'이라고 적혀 있다."]), '문에 외출 중 이라고 적혀 있다.');
+  assert.equal(beatSpeechText(['화면에 ‘OK’라는 글자가 뜬다.']), '화면에 OK 라는 글자가 뜬다.');
+});
+
+test('SOMA-1117 지문 읽어 주기: 소리 낼 글자가 없는 줄은 읽지 않는다 — 기호를 이상한 소리로 읽는다', () => {
+  assert.equal(beatSpeechText(['…', '(...)', '―']), '');
+  assert.equal(beatSpeechText(['…', '침묵']), '침묵.');
+});
+
 test('SOMA-1117 지문 읽어 주기: 끝을 알리지 않을 때 놓아 주는 시간은 보는 시간보다 짧지 않고, 빠르게 읽으면 줄며 60초를 넘지 않는다', () => {
   const texts = ['미스 헬렌이 침실에 있다.'];
   const normal = beatSpeechTimeoutMs(texts);

@@ -35,7 +35,7 @@ import { Image } from 'expo-image';
 import { useWaitExit } from '@/hooks/use-wait-exit';
 import { currentNetworkType } from '@/lib/reading/network';
 import { speakableText } from '@/lib/reading/tts/speakable';
-import { lineLanguage, speechLocaleFor, speechParts } from '@/lib/reading/line-language';
+import { guessLanguage, lineLanguage, speechLocaleFor, speechParts } from '@/lib/reading/line-language';
 import type { LineDraft } from '@/lib/reading/line-edit';
 import type { DialogueLine, ScriptLine } from '@/lib/reading/types';
 import { closeProgressQueue, openProgressQueue, trackLeavingSave, type ProgressQueue } from '@/lib/reading/progress-queue';
@@ -650,6 +650,11 @@ export default function ReadingPlay() {
   const prepare = useCallback(async () => {
     // 모든 배역이 내 배역이면 상대 대사가 없어 목소리를 준비하지 않는다.
     if (!hasPartnerLines) {
+      // 지문 읽어 주기(SOMA-1117)는 상대 대사가 없어도 기기 목소리를 쓴다.
+      if (directionVoiceRef.current) {
+        deviceVoiceRef.current = await hasDeviceVoice();
+        if (!mounted.current) return;
+      }
       startRunning();
       return;
     }
@@ -855,7 +860,8 @@ export default function ReadingPlay() {
     const at = run.index;
     let alive = true;
     const done = () => {
-      if (alive) setBeatDoneAt(at);
+      // 일시정지가 끊은 읽기도 끝난 것으로 돌아온다 — 정리보다 먼저 와도 다 읽은 것으로 치지 않는다(상대 차례의 stale 과 같다).
+      if (alive && runRef.current?.status !== 'paused') setBeatDoneAt(at);
     };
     const texts = beatLines.map((i) => run.lines[i].text);
     const text = beatSpeechText(texts);
@@ -871,7 +877,8 @@ export default function ReadingPlay() {
     let minTimer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
     const cap = setTimeout(done, beatSpeechTimeoutMs(texts, readingPlaybackRate()));
-    void speakWithDevice(text, '').then(() => {
+    // 목소리의 말은 상대 대사처럼 글자로 정한다 — 앱 표시 언어가 영어여도 한국어 지문은 한국어 목소리로 읽는다(SOMA-751).
+    void speakWithDevice(text, '', { locale: speechLocaleFor(guessLanguage(text)) }).then(() => {
       speaking = false;
       const left = BEAT_MIN_MS - (Date.now() - startedAt);
       if (left > 0) minTimer = setTimeout(done, left);

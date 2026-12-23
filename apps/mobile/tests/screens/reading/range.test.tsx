@@ -761,18 +761,19 @@ test('SOMA-1117 「인물」 탭: 「앞에서 N 대사 먼저」는 고른 카�
 
   await fireEvent.changeText(field(), '2');
   // 장면 머리는 세지 않고 앞 장면 대사(3번)까지 간다. 고른 카드가 그대로 골라져 있다.
-  expect(screen.getByText('대사 3~5번 · 이 인물 대사 1개')).toBeOnTheScreen();
+  // 앞 장면으로 넘어가면 거기 있는 이 인물의 대사(3번)도 센다.
+  expect(screen.getByText('대사 3~5번 · 이 인물 대사 2개')).toBeOnTheScreen();
   expect(screen.getByRole('radio', { name: /대사 3~5번/ })).toBeChecked();
 
   await fireEvent.changeText(field(), 'abc');
   await fireEvent(field(), 'blur');
   expect(field()).toHaveProp('value', '2');
 
+  // 칸을 떠나기 전에도 범위 안 값(10)으로 반영된다 — 그대로 [시작]을 눌러도 이전 값으로 시작하지 않는다. 대본 처음은 넘지 않는다.
   await fireEvent.changeText(field(), '40');
+  expect(screen.getByText('대사 1~5번 · 이 인물 대사 3개')).toBeOnTheScreen();
   await fireEvent(field(), 'blur');
   expect(field()).toHaveProp('value', '10');
-  // 대본 처음을 넘지 않는다.
-  expect(screen.getByText('대사 1~5번 · 이 인물 대사 1개')).toBeOnTheScreen();
 
   await fireEvent.press(startButton(5));
   await waitFor(() => expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ start_line_id: 'l2', end_line_id: 'l8' })));

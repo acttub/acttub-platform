@@ -8,6 +8,7 @@
  * 첫 대사 앞의 지문(무대·인물 소개)은 구간이 첫 대사로 당겨져(snapRangeToDialogues) 구간 밖이지만, 첫 대사 바로 앞이라 같은
  * 규칙으로 시작할 때 보인다.
  */
+import { isWordless } from './line-coverage.ts';
 import type { ScriptLine } from './types.ts';
 
 /** 한 번에 띄우는 지문 줄 수 — 가까운 줄부터. */
@@ -39,12 +40,17 @@ export function beatMs(texts: string[]): number {
 
 /**
  * 지문 읽어 주기(SOMA-1117) — 지문 멈춤 카드의 줄을 기기 목소리로 읽을 글. 괄호·따옴표 글자만 빼고 안의 글은 읽는다(상대 대사의
- * speakableText 는 괄호 안을 지문으로 보고 빼지만, 여기서는 그게 읽을 글이다). 줄 사이는 마침표로 끊어 이어 읽는다.
+ * speakableText 는 괄호 안을 지문으로 보고 빼지만, 여기서는 그게 읽을 글이다). 낱말 안의 아포스트로피(doesn't·Anna’s)는 남긴다 —
+ * 한글이 붙은 따옴표('침묵'이)는 인용 부호라 뺀다. 「…」처럼 소리 낼 글자가 없는 줄은 기호를 읽게 되므로 뺀다(SOMA-951).
+ * 줄 사이는 마침표로 끊어 이어 읽는다.
  */
+const WORD_APOSTROPHE = /(?<=[\p{Script=Latin}\p{N}])['’](?=\p{Script=Latin})/u;
+const BEAT_MARKS = new RegExp(`(?!${WORD_APOSTROPHE.source})[(（[【)）\\]】"“”'‘’]`, 'gu');
+
 export function beatSpeechText(texts: string[]): string {
   return texts
-    .map((text) => text.replace(/[(（[【)）\]】"“”'‘’]/g, ' ').replace(/\s+/g, ' ').trim())
-    .filter((text) => text.length > 0)
+    .map((text) => text.replace(BEAT_MARKS, ' ').replace(/\s+/g, ' ').trim())
+    .filter((text) => !isWordless(text))
     .map((text) => (/[.!?。…~]$/.test(text) ? text : `${text}.`))
     .join(' ');
 }

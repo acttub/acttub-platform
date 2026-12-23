@@ -10,8 +10,19 @@ import { turnRoles, type LineRange } from './session-plan.ts';
 import type { ScriptCharacter, ScriptLine } from './types.ts';
 
 export type AppearanceScene = LineRange & { no: number; title: string | null };
-/** scene 이 null 이면 장면 나눔이 없는 대본의 전체 한 묶음이다. count 는 그 인물의 대사 수. */
-export type Appearance = LineRange & { scene: AppearanceScene | null; count: number };
+/** 앞에서 먼저 읽을 대사까지 넣은 구간 안의 그 인물 대사 수 — 시작을 앞 장면까지 당기면 거기 있는 대사도 센다. */
+export function countRoleLines(
+  lines: ScriptLine[],
+  range: LineRange,
+  characterId: string,
+  characters: Pick<ScriptCharacter, 'id' | 'name' | 'member_ids'>[],
+): number {
+  const roles = new Set(turnRoles(characters, [characterId]));
+  return lines.slice(Math.max(0, range.startIndex), range.endIndex + 1).filter((l) => l.type === 'dialogue' && roles.has(l.role)).length;
+}
+
+/** scene 이 null 이면 장면 나눔이 없는 대본의 전체 한 묶음이다. */
+export type Appearance = LineRange & { scene: AppearanceScene | null };
 
 /** 앞에서 먼저 읽을 대사 수의 범위. */
 export const LEAD_MIN = 0;
@@ -34,15 +45,13 @@ export function appearances(
   for (const span of spans) {
     let first = -1;
     let last = -1;
-    let count = 0;
     for (let i = Math.max(0, span.startIndex); i <= span.endIndex && i < lines.length; i++) {
       const line = lines[i];
       if (line.type !== 'dialogue' || !roles.has(line.role)) continue;
       if (first < 0) first = i;
       last = i;
-      count += 1;
     }
-    if (first >= 0) out.push({ scene: span.scene, startIndex: first, endIndex: last, count });
+    if (first >= 0) out.push({ scene: span.scene, startIndex: first, endIndex: last });
   }
   return out;
 }
@@ -59,19 +68,8 @@ export function extendStart(lines: ScriptLine[], startIndex: number, n: number):
   return index;
 }
 
-/** 「앞에서 N 대사 먼저」 칸의 글 — 0~10 정수면 그 수, 아니면 null(적는 동안의 검사). */
-export function parseLead(text: string): number | null {
-  const n = readLead(text);
-  return n !== null && n >= LEAD_MIN && n <= LEAD_MAX ? n : null;
-}
-
-/** 칸을 떠날 때 — 숫자면 0~10 안으로 당기고, 숫자가 아니면 null 이라 화면이 마지막 바른 값으로 돌린다. */
+/** 「앞에서 N 대사 먼저」 칸의 글 — 숫자면 0~10 안으로 당기고, 숫자가 아니면 null(칸을 떠날 때 마지막 바른 값으로 돌린다). */
 export function clampLead(text: string): number | null {
-  const n = readLead(text);
-  return n === null ? null : Math.min(LEAD_MAX, Math.max(LEAD_MIN, n));
-}
-
-function readLead(text: string): number | null {
   const raw = (text ?? '').trim();
-  return /^\d+$/.test(raw) ? Number(raw) : null;
+  return /^\d+$/.test(raw) ? Math.min(LEAD_MAX, Math.max(LEAD_MIN, Number(raw))) : null;
 }

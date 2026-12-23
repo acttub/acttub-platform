@@ -44,7 +44,7 @@ import { relativeDay } from '@/lib/reading/script-cards';
 import { translate as t } from '@/lib/i18n';
 import { logEvent } from '@/lib/analytics';
 import { ADVANCE_MODES, DEFAULT_LISTEN_PREFS, PAUSE_MAX_SEC, PAUSE_MIN_SEC, READING_RATES, clampPause, listenSummary, loadListenPrefs, parsePause, rateLabel, saveListenPrefs, type AdvanceMode, type ListenPrefs, type ListenScope } from '@/lib/reading/listen-prefs';
-import { appearances, clampLead, extendStart, parseLead } from '@/lib/reading/role-appearances';
+import { appearances, clampLead, countRoleLines, extendStart } from '@/lib/reading/role-appearances';
 import { TextField } from '@/components/ui/text-field';
 import { UnderlineTabs } from '@/components/ui/underline-tabs';
 
@@ -215,7 +215,7 @@ export default function ReadingRange() {
   const listenAll = !firstMode && selected.length === 0;
   // 넘김 방식(SOMA-1053)은 상대 대사가 있는 대본에서만 고른다 — 독백은 내 대사뿐이라 쉬기만 하게 된다. 그 밖은 목소리로 넘긴다.
   const canPickAdvance = !firstMode && !listenAll && cast.length > 1;
-  // 지문 읽어 주기(SOMA-1117)는 배역을 나눠 읽는 대본에서만 고른다 — 독백·첫 리딩은 지문 멈춤 자체가 없다. 전체 듣기에도 든다.
+  // 지문 읽어 주기(SOMA-1117)는 배역을 나눠 읽는 대본에서만 고른다(전체 듣기 포함) — 독백은 지문 멈춤이 없고, 첫 리딩은 배역만 묻는다.
   const canPickDirection = !firstMode && cast.length > 1;
   const advanceMode: AdvanceMode = canPickAdvance ? listen.advanceMode : 'voice';
   const handsFree = advanceMode === 'timed';
@@ -382,12 +382,12 @@ export default function ReadingRange() {
     setLeadText(String(n ?? lead));
     if (n !== null) applyLead(n);
   };
-  const roleCards = roleSpots.map((spot) => {
+  const roleCards = !roleId ? [] : roleSpots.map((spot) => {
     const r = spotRange(spot, lead);
     const sub = t(r.startIndex === r.endIndex ? 'reading.roleAppearanceSubOne' : 'reading.roleAppearanceSub', {
       start: numbers[r.startIndex] ?? 0,
       end: numbers[r.endIndex] ?? 0,
-      count: spot.count,
+      count: countRoleLines(lines, r, roleId, script.characters),
     });
     return renderRangeCard(`role${roleId}-${spot.startIndex}`, spot.scene ? sceneTitle(spot.scene, t) : t('reading.rangeAll'), sub, r);
   });
@@ -655,7 +655,8 @@ export default function ReadingRange() {
                       value={leadText}
                       onChangeText={(text) => {
                         setLeadText(text);
-                        const n = parseLead(text);
+                        // 적는 즉시 범위 안 값으로 반영한다 — 「40」을 적고 칸을 떠나지 않은 채 [시작]을 눌러도 10으로 시작한다.
+                        const n = clampLead(text);
                         if (n !== null) applyLead(n);
                       }}
                       // 칸을 떠나면 0~10 안으로 맞추고, 숫자가 아니면 마지막 바른 값으로 되돌린다.
