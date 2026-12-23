@@ -99,7 +99,7 @@ test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메�
   await render(<CommunityNewScreen />);
 
   expect(await screen.findByRole('radio', { name: '자유', selected: true })).toBeOnTheScreen();
-  expect(screen.getByLabelText('제목 (선택)')).toHaveDisplayValue('[상대역 구함] 갈매기 · 니나');
+  expect(screen.getByLabelText('제목')).toHaveDisplayValue('[상대역 구함] 갈매기 · 니나');
   expect(screen.getByText('글을 보고 메시지로 연락이 와요')).toBeOnTheScreen();
   // 손대지 않은 채로 나가면 버릴지 묻지 않는다.
   await fireEvent.press(screen.getByLabelText('뒤로'));

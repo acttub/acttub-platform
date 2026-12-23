@@ -2292,6 +2292,8 @@ const en: DeepStringShape<typeof ko> = {
     loadFail: 'Couldn’t load the post',
     titleLabel: 'Title (optional)',
     titlePh: 'You can post without a title',
+    recruitTitleLabel: 'Title',
+    recruitTitlePh: 'Partner posts need a title',
     bodyLabel: 'Body',
     bodyPh: 'Ask a question or share something',
     contactHint: 'Contact details such as phone numbers or messenger IDs can’t be posted',

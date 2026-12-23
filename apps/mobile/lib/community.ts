@@ -404,10 +404,11 @@ export function isRecruitPost(post: Pick<CommunityPost, 'partner_recruitment'>):
 }
 
 /** 「올리기」를 켤 수 있는 모집 칸인가 — 역할·시간대가 있고 길이 안이며 연습 방식을 골랐다. */
-export function canSubmitRecruit(input: { roles: string; timeSlots: string; mode: PracticeMode | null }): boolean {
+export function canSubmitRecruit(input: { title: string; roles: string; timeSlots: string; mode: PracticeMode | null }): boolean {
   const roles = input.roles.trim();
   const slots = input.timeSlots.trim();
   return (
+    input.title.trim().length > 0 &&
     roles.length > 0 &&
     slots.length > 0 &&
     charCount(roles) <= RECRUIT_FIELD_MAX &&

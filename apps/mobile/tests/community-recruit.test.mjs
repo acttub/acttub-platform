@@ -23,9 +23,10 @@ test('모집 글인지는 모집 정보가 있는지로만 가르고, 제목 단
   assert.equal(isRecruitPost(closed), true);
 });
 
-test('모집 칸은 역할·시간대·연습 방식이 다 있고 100자 안이어야 올릴 수 있다', () => {
-  const ok = { roles: ' 여자 주인공 상대역 ', timeSlots: '평일 저녁', mode: 'online' };
+test('모집 글은 제목·역할·시간대·연습 방식이 다 있고 100자 안이어야 올릴 수 있다', () => {
+  const ok = { title: '이 장면 같이 하실 분', roles: ' 여자 주인공 상대역 ', timeSlots: '평일 저녁', mode: 'online' };
   assert.equal(canSubmitRecruit(ok), true);
+  assert.equal(canSubmitRecruit({ ...ok, title: ' ' }), false);
   assert.equal(canSubmitRecruit({ ...ok, roles: '   ' }), false);
   assert.equal(canSubmitRecruit({ ...ok, timeSlots: '' }), false);
   assert.equal(canSubmitRecruit({ ...ok, mode: null }), false);

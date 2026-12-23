@@ -76,6 +76,23 @@ describe('글쓰기', () => {
     await fireEvent.changeText(screen.getByLabelText('가능한 시간대'), '평일 저녁 8시 이후');
   };
 
+  test('제목은 일반 글에서는 선택이지만, 모집을 켜면 제목이 있어야 올리기가 켜진다', async () => {
+    mockParams = { category: 'free' };
+    await render(<CommunityNewScreen />);
+    await fireEvent.changeText(await screen.findByLabelText('내용'), '대사 맞춰 볼 분을 찾아요.');
+    expect(screen.getByLabelText('제목 (선택)')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: '올리기' })).toBeEnabled();
+
+    await fireEvent.press(screen.getByRole('checkbox', { name: '상대역 모집으로 쓰기' }));
+    await fireEvent.changeText(screen.getByLabelText('필요한 역할'), '여자 주인공 상대역');
+    await fireEvent.changeText(screen.getByLabelText('가능한 시간대'), '평일 저녁 8시 이후');
+    await fireEvent.press(screen.getByRole('radio', { name: '온라인' }));
+    expect(screen.getByRole('button', { name: '올리기' })).toBeDisabled();
+
+    await fireEvent.changeText(screen.getByLabelText('제목'), '이 장면 같이 하실 분');
+    expect(screen.getByRole('button', { name: '올리기' })).toBeEnabled();
+  });
+
   test('상대역 구하기에서 이어 오면 모집 칸이 열리고, 칸을 다 채워야 올리기가 켜진다', async () => {
     mockParams = { from: 'reading_done', kind: 'partner', title: '[상대역 구함] 햄릿', body: '같이 리딩할 상대역을 구해요.' };
     (api.createPartnerRecruitment as jest.Mock).mockResolvedValue({ id: 'p9' });

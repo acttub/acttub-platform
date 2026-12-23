@@ -81,6 +81,9 @@ export default function CommunityNewScreen() {
   const [mode, setMode] = useState<PracticeMode | null>(null);
   const recruiting = recruit && !editing && !challengeId && category === 'free';
 
+  // 일반 글의 제목은 선택이지만 모집 글은 서버가 제목을 꼭 받는다.
+  const titleLabel = recruiting ? t('communityNew.recruitTitleLabel') : t('communityNew.titleLabel');
+
   const loadCategories = useCallback(async () => {
     setCategoriesFailed(false);
     try {
@@ -132,7 +135,7 @@ export default function CommunityNewScreen() {
     !loadingPost &&
     !postFailed &&
     photos === 'ready' &&
-    (!recruiting || canSubmitRecruit({ roles, timeSlots, mode }));
+    (!recruiting || canSubmitRecruit({ title, roles, timeSlots, mode }));
 
   const addImages = async () => {
     const result = await pickCommunityImages(remainingSlots(images.drafts));
@@ -282,12 +285,12 @@ export default function CommunityNewScreen() {
             />
           ) : null}
 
-          <Text style={[styles.label, styles.gapTop]}>{t('communityNew.titleLabel')}</Text>
+          <Text style={[styles.label, styles.gapTop]}>{titleLabel}</Text>
           <TextField
             value={title}
             onChangeText={changeTitle}
-            placeholder={t('communityNew.titlePh')}
-            accessibilityLabel={t('communityNew.titleLabel')}
+            placeholder={recruiting ? t('communityNew.recruitTitlePh') : t('communityNew.titlePh')}
+            accessibilityLabel={titleLabel}
             maxLength={TITLE_MAX}
             returnKeyType="next"
           />

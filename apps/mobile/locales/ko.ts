@@ -2291,6 +2291,8 @@ const ko = {
     loadFail: '글을 불러오지 못했어요',
     titleLabel: '제목 (선택)',
     titlePh: '제목 없이 내용만 적어도 돼요',
+    recruitTitleLabel: '제목',
+    recruitTitlePh: '모집 글에는 제목이 필요해요',
     bodyLabel: '내용',
     bodyPh: '궁금한 것, 나누고 싶은 이야기를 적어 주세요',
     contactHint: '전화번호·카톡 ID 같은 연락처는 올릴 수 없어요',
