@@ -1,8 +1,5 @@
 package com.acttub.actingapi.reading.reading.adapter.web;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -15,6 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.VoiceName;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.VoiceSet;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.VoiceSlot;
@@ -24,7 +22,6 @@ import com.acttub.actingapi.reading.reading.app.S3ProVoiceEngine;
 import com.acttub.actingapi.reading.reading.app.VoiceEngine;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -41,8 +38,8 @@ class VoiceSetCatalog {
     static final String SAMPLE_PATH = "/v2/public/reading/voice-samples/";
     private static final String DEVICE = "device";
     private static final List<String> LISTS = List.of(GeminiVoiceEngine.ID, S3ProVoiceEngine.ID, DEVICE);
-    private static final String RESOURCE = "reading/voice-sets.json";
-    private static final String SAMPLE_FOLDER = "reading/voice-samples/";
+    private static final String RESOURCE = "/reading/voice-sets.json";
+    private static final String SAMPLE_FOLDER = "/reading/voice-samples/";
     private static final List<String> FEMALE = List.of("F1", "F2", "F3", "F4", "F5");
     private static final List<String> MALE = List.of("M1", "M2", "M3", "M4", "M5");
     private static final Set<String> DEVICE_STYLES = Set.of("F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5");
@@ -86,21 +83,16 @@ class VoiceSetCatalog {
     }
 
     private static VoiceSetCatalog read(ObjectMapper mapper, String cloudList) {
-        try (InputStream input = new ClassPathResource(RESOURCE).getInputStream()) {
-            return parse(mapper.readTree(input), VoiceSetCatalog::classpathSample, cloudList);
-        } catch (IOException | JacksonException error) {
+        try {
+            return parse(mapper.readTree(AppResources.open(RESOURCE)), VoiceSetCatalog::sampleBytes, cloudList);
+        } catch (JacksonException error) {
             throw new IllegalStateException("cannot load " + RESOURCE, error);
         }
     }
 
-    private static byte[] classpathSample(String file) {
-        ClassPathResource resource = new ClassPathResource(SAMPLE_FOLDER + file);
-        if (!resource.exists()) return null;
-        try (InputStream input = resource.getInputStream()) {
-            return input.readAllBytes();
-        } catch (IOException error) {
-            throw new UncheckedIOException(error);
-        }
+    private static byte[] sampleBytes(String file) {
+        String path = SAMPLE_FOLDER + file;
+        return AppResources.exists(path) ? AppResources.bytes(path) : null;
     }
 
     static VoiceSetCatalog parse(JsonNode root, Function<String, byte[]> readSample, String cloudList) {

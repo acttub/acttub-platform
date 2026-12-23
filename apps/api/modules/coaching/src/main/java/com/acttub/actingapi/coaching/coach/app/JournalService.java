@@ -18,6 +18,7 @@ import com.acttub.actingapi.platform.observability.LlmPrompt;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.platform.observability.LlmTokens;
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.OutputLanguage;
@@ -36,7 +37,7 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public class JournalService {
 
-    static final String PROMPT = StructuredJson.textResource(ActorJournal.PROMPT_RESOURCE);
+    static final String PROMPT = AppResources.text(ActorJournal.PROMPT_RESOURCE);
     /** 언어 지시를 붙이기 전의 고정 본문이다. */
     private static final LlmPrompt TEMPLATE = new LlmPrompt("report.actor_journal", PROMPT);
     static final int ATTEMPTS = 2;
@@ -134,14 +135,14 @@ public class JournalService {
         try {
             ExternalOperationExecution.externalCall("model");
             GeneratedText generated = generator.generate(systemPrompt, userPrompt);
-            telemetry.record(new LlmCall(LlmStep.REPORT, practiceId, userId, generated.model(), recordedInput, generated.text(),
+            telemetry.record(new LlmCall(LlmStep.JOURNAL, practiceId, userId, generated.model(), recordedInput, generated.text(),
                     generated.usage() == null ? LlmTokens.unknown()
                             : LlmTokens.of(generated.usage().prompt(), generated.usage().completion(), generated.usage().total()),
                     startedAt, Duration.between(startedAt, Instant.now()), null,
                     LlmCall.metadata("report_type", "actor_journal")).withPrompt(TEMPLATE));
             return generated;
         } catch (RuntimeException failure) {
-            telemetry.record(new LlmCall(LlmStep.REPORT, practiceId, userId, "", recordedInput, "", LlmTokens.unknown(),
+            telemetry.record(new LlmCall(LlmStep.JOURNAL, practiceId, userId, "", recordedInput, "", LlmTokens.unknown(),
                     startedAt, Duration.between(startedAt, Instant.now()), failure.getClass().getSimpleName(),
                     LlmCall.metadata("report_type", "actor_journal")).withPrompt(TEMPLATE));
             throw failure;

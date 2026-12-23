@@ -1,13 +1,11 @@
 package com.acttub.actingapi.coaching.coach.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import com.acttub.actingapi.coaching.coach.domain.CoachBranch;
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.platform.observability.ActorNameRedaction;
+import com.acttub.actingapi.platform.resource.AppResources;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -518,15 +516,8 @@ public final class CoachPrompt {
     }
 
     private static String load(String resource) {
-        try (InputStream input = CoachPrompt.class.getResourceAsStream(resource)) {
-            if (input == null) {
-                throw new IllegalStateException("coach prompt is missing: " + resource);
-            }
-            String value = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-            // apply_patch로 추가한 텍스트 리소스의 파일 종단 개행은 Python 상수에는 없다.
-            return value.endsWith("\n") ? value.substring(0, value.length() - 1) : value;
-        } catch (IOException exc) {
-            throw new IllegalStateException("failed to read coach prompt: " + resource, exc);
-        }
+        String value = AppResources.text(resource);
+        // apply_patch로 추가한 텍스트 리소스의 파일 종단 개행은 Python 상수에는 없다.
+        return value.endsWith("\n") ? value.substring(0, value.length() - 1) : value;
     }
 }

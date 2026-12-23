@@ -14,8 +14,10 @@ import com.acttub.actingapi.account.consent.adapter.web.ConsentDtos.ConsentDocum
 import com.acttub.actingapi.account.consent.app.ConsentService;
 import com.acttub.actingapi.account.consent.domain.ConsentDocument;
 import com.acttub.actingapi.account.consent.domain.ConsentEntry;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.schema.ConsentAction;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -33,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/v2/consents")
+@Access(AccessLevel.OUTSIDE_GATE)
 class ConsentController {
     private final ConsentService consents;
     private final AccessGate auth;

@@ -129,10 +129,11 @@ class ReadingConfiguration {
     @Bean
     CloudVoiceService cloudVoiceService(CloudVoiceRepository repository, CloudVoiceStorage storage,
             VoiceEngine engine, CloudVoiceSettings settings, Clock clock, ObjectProvider<VoicePlan> plan,
-            SessionRepository sessions, ScriptRepository scripts) {
+            SessionRepository sessions, ScriptRepository scripts,
+            com.acttub.actingapi.platform.observability.LlmTelemetry telemetry) {
         // 회차의 다음 상대 대사를 미리 만든다(SOMA-949).
         return new CloudVoiceService(repository, storage, engine, settings, clock,
-                plan.getIfAvailable(() -> VoicePlan.NONE), new SessionUpcomingVoiceLines(sessions, scripts), null);
+                plan.getIfAvailable(() -> VoicePlan.NONE), new SessionUpcomingVoiceLines(sessions, scripts), null, telemetry);
     }
 
     @Bean

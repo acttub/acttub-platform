@@ -2,7 +2,7 @@ package com.acttub.actingapi.coaching.coach.adapter.db;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.acttub.actingapi.integration.llm.StructuredJson;
+import com.acttub.actingapi.platform.resource.AppResources;
 import org.junit.jupiter.api.Test;
 
 class PostgresCoachPersonasTest {
@@ -13,7 +13,7 @@ class PostgresCoachPersonasTest {
     }
 
     @Test void everyAdvisorInTheListHasAKoreanPromptFile() {
-        var advisors = PostgresCoachPersonas.parse(StructuredJson.textResource("/coaching/direct-video/personas/advisors.txt"));
+        var advisors = PostgresCoachPersonas.parse(AppResources.text("/coaching/direct-video/personas/advisors.txt"));
         assertThat(advisors).hasSize(13);
         assertThat(advisors.values()).doesNotContain("a", "b1")
                 .allSatisfy(id -> assertThat(PostgresCoachPersonas.class.getResource("/coaching/direct-video/personas/advisors/" + id + ".txt"))

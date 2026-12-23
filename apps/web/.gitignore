@@ -21,7 +21,7 @@
 *.tsbuildinfo
 next-env.d.ts
 
-# onnxruntime wasm 런타임 사본 — scripts/copy-ort.mjs 가 dev/build 전에 node_modules 에서 복사한다
+# 지운 scripts/copy-ort.mjs 가 예전 체크아웃에 남긴 onnxruntime wasm 사본(40MB). 실수로 커밋되지 않게 계속 무시한다(SOMA-1330)
 /public/ort/
 
 # Pretendard 동적 서브셋 사본 — scripts/copy-pretendard.mjs 가 dev/build 전에 만든다

@@ -57,8 +57,9 @@ class PackageCycleTest {
     /**
      * 묶음이 아닌 최상위 패키지. 모든 기능을 알아야 해서 실행 모듈에 두는 클래스가 산다(ADR-042). 패키지 하나가 조각 하나다.
      * {@code openapi}는 문서 전체를 다듬으며 리포트·연습 DTO 를 직접 참조하고, {@code operation}은 여러 도메인의 Port 를 구현한다.
+     * {@code warmup}은 서버가 켜질 때 도메인과 배관의 공통 경로를 함께 지난다.
      */
-    private static final List<String> PROGRAM_PACKAGES = List.of("openapi", "operation");
+    private static final List<String> PROGRAM_PACKAGES = List.of("openapi", "operation", "warmup");
 
     /**
      * 재편이 끝난 도메인이 갖는 층 이름(ADR-017). {@link #everyBundleIsInTheList}가 <b>묶음과

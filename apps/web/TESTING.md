@@ -36,6 +36,18 @@
 - 컴포넌트 마크업 모양(클래스, 태그 구조)을 고정하지 않습니다.
 - 회귀 테스트는 수정 전 행동에서 실패하고 수정 후 통과하는지 확인합니다.
 
+## 브라우저 e2e
+
+돈이 오가는 웹 결제 흐름 하나만 실제 브라우저로 돕니다(`e2e/billing.test.mjs`). jsdom은 `location.assign` 이동을 하지 않고
+빌드 스위치(`NEXT_PUBLIC_BILLING_WEB_ENABLED`)가 굳은 산출물을 보지 못하므로, 이 둘에 걸린 흐름만 여기서 봅니다.
+
+- 테스트가 운영처럼 결제 스위치를 켜고 만든 `.next`를 `next start`로 띄우고, `playwright-core`가 머리 없는 Google Chrome
+  (`channel: "chrome"`)을 몹니다. 브라우저를 내려받지 않으므로 Chrome이 깔린 기기에서 돕니다.
+- api와 토스는 띄우지 않습니다. 브라우저의 `/v2/*` 요청은 테스트 안의 가짜 api가 받고, 카드 등록 창은 토스 화면 대역입니다.
+  웹 밖으로 나가는 요청은 끊고, 하나라도 있었으면 실패합니다.
+- 실행은 `NEXT_PUBLIC_BILLING_WEB_ENABLED=true pnpm build` 뒤 `pnpm test:e2e`입니다. CI `web` 잡의 「결제 e2e」가 같은
+  순서로 돕니다. `pnpm test`에는 들어가지 않습니다.
+
 ## 커버리지
 
 `pnpm test:coverage`가 표를 출력하고 `coverage/lcov.info`를 남깁니다. Node 커버리지는 테스트가 불러온
