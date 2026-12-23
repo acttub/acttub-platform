@@ -52,7 +52,7 @@ async function open(props: Props = {}) {
   const handlers = { onClose: jest.fn(), onReport: jest.fn(), onCountChange: jest.fn() };
   const all = { visible: true, entryId: 'e1', ...handlers, ...props };
   const view = await render(<ChallengeCommentsSheet {...all} />);
-  return { ...handlers, ...all, view };
+  return { ...all, ...handlers, view };
 }
 
 const input = () => screen.getByPlaceholderText('응원 댓글을 남겨보세요');

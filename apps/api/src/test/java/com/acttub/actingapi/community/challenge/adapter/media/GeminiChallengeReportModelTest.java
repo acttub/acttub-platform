@@ -65,7 +65,8 @@ class GeminiChallengeReportModelTest {
                         + "\",\"state\":\"PROCESSING\"}}";
             } else if (method.equals("POST") && path.contains(":generateContent")) {
                 compareRequest = mapper.readTree(request);
-                body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"  {\\\"report\\\":\\\"비교\\\"}  \"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}]}";
+                body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"  {\\\"report\\\":\\\"비교\\\"}  \"}],\"role\":\"model\"},\"finishReason\":\"STOP\"}],"
+                        + "\"usageMetadata\":{\"promptTokenCount\":20000,\"candidatesTokenCount\":900,\"totalTokenCount\":20900}}";
             } else if (method.equals("GET") && path.contains("/files/")) {
                 String state = fileStates.isEmpty() ? "ACTIVE" : fileStates.remove(0);
                 body = "{\"name\":\"files/" + path.substring(path.lastIndexOf('/') + 1) + "\",\"state\":\"" + state + "\"}";
@@ -130,6 +131,7 @@ class GeminiChallengeReportModelTest {
 
         assertThat(output.text()).isEqualTo("{\"report\":\"비교\"}");
         assertThat(output.model()).isEqualTo("gemini-3-flash-preview");
+        assertThat(output.tokens()).isEqualTo(com.acttub.actingapi.platform.observability.LlmTokens.of(20000, 900, 20900));
         JsonNode parts = compareRequest.path("contents").get(0).path("parts");
         assertThat(parts).hasSize(4);
         assertThat(LenientJson.asText(parts.get(0).path("text"))).isEqualTo("내 영상");

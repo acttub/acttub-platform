@@ -17,8 +17,8 @@ apps/
 │   ├── modules/<모듈>/src/main/java/com/acttub/actingapi/
 │   │   ├── <모듈>/       도메인 모듈의 비즈니스 기능 — 기능마다 필요한 층만(account/auth, coaching/coach …)
 │   │   ├── platform/     배관(platform 모듈) — security·persistence·ledger·observability …
-│   │   └── integration/  외부 연동(integration 모듈) — llm(OpenAI)·observation(Gemini)·storage(Cloudflare R2, S3 API)·media(ffmpeg)·oidc …
-│   └── src/              실행 모듈 — 메인 클래스, 모든 도메인을 아는 클래스(openapi·operation), 리소스, 시험
+│   │   └── integration/  외부 연동(integration 모듈) — ai(AI 관문)·llm(OpenAI)·observation(Gemini)·storage(Cloudflare R2, S3 API)·media(ffmpeg)·oidc …
+│   └── src/              실행 모듈 — 메인 클래스, 모든 도메인을 아는 클래스(openapi·operation), 기동 웜업(warmup), 리소스, 시험
 ├── mobile/               Expo 앱 (npm/EAS, 워크스페이스 밖)
 │   ├── app/              expo-router 라우트
 │   ├── components/
@@ -166,7 +166,7 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 - 옛 연습 흐름의 호환 원장 `external_operations` → [CONTRACT](../apps/api/CONTRACT.md) §5-7.
 - 바깥 호출과 DB 트랜잭션의 경계 → [CONTRACT](../apps/api/CONTRACT.md) §5-4.
 - 코칭의 층(1층 영상 기록 · 2층 대화 · 3층 연습 노트) → [specs/practice/](specs/practice/README.md).
-- 웹의 API 타입은 API가 낸 `apps/api/spec/openapi.json`에서 생성한다 →
+- 웹·앱의 API 타입은 API가 낸 `apps/api/spec/openapi.json`에서 생성한다 →
   [계약 변경 절차](../apps/api/CONTRACT.md#계약-변경-절차).
 
 ## 상태 관리

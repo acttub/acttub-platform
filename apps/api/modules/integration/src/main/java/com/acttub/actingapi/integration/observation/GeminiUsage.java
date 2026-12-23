@@ -3,11 +3,12 @@ package com.acttub.actingapi.integration.observation;
 import com.acttub.actingapi.platform.observability.LlmTokens;
 import com.google.genai.types.GenerateContentResponse;
 
-final class GeminiUsage {
+/** Gemini 응답의 토큰을 기록의 모양으로 옮긴다. SDK 를 직접 부르는 다른 모듈의 어댑터도 쓴다(SOMA-1331). */
+public final class GeminiUsage {
     private GeminiUsage() {
     }
 
-    static LlmTokens tokens(GenerateContentResponse response) {
+    public static LlmTokens tokens(GenerateContentResponse response) {
         return response.usageMetadata().map(usage -> {
             Integer candidates = usage.candidatesTokenCount().orElse(null);
             Integer thoughts = usage.thoughtsTokenCount().orElse(null);

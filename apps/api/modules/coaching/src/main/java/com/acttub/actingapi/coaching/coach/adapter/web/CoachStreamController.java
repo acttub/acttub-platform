@@ -18,7 +18,9 @@ import com.acttub.actingapi.coaching.coach.app.ConversationService;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.platform.observability.FailureReporter;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import tools.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -53,6 +55,7 @@ import tools.jackson.core.JacksonException;
 @Hidden
 @RestController
 @RequestMapping("/v2/coach")
+@Access(AccessLevel.PROTECTED)
 class CoachStreamController {
     private static final FailureContext CONTEXT = new FailureContext("CoachStreamController");
     private static final long PING_SECONDS = 10;

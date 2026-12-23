@@ -69,7 +69,7 @@ class AdminServicePlaybackFailureTest {
     void advisorListThatIsNotOnTheClasspathStopsStartup() {
         assertThatThrownBy(() -> AdminService.advisorEmailHashes("/admin/no-such-advisors.txt"))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("missing advisor list: /admin/no-such-advisors.txt");
+                .hasMessage("missing resource: /admin/no-such-advisors.txt");
         assertThat(AdminService.advisorEmailHashes(" ")).isEmpty();
         assertThat(AdminService.advisorEmailHashes(null)).isEmpty();
     }

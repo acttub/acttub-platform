@@ -4,6 +4,8 @@ import com.acttub.actingapi.account.portfolio.adapter.web.PortfolioDtos.PublicCr
 import com.acttub.actingapi.account.portfolio.adapter.web.PortfolioDtos.PublicPhoto;
 import com.acttub.actingapi.account.portfolio.adapter.web.PortfolioDtos.PublicPortfolioResponse;
 import com.acttub.actingapi.account.portfolio.app.PortfolioService;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>검색 엔진에 노출하지 않는다. 웹 페이지의 noindex 메타와 함께 응답에도 {@code X-Robots-Tag} 를 싣는다.
  */
 @RestController
+@Access(AccessLevel.OUTSIDE_GATE)
 class PublicPortfolioController {
     private final PortfolioService portfolios;
     private final FixedWindowRateLimiter limiter;

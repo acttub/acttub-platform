@@ -1,6 +1,5 @@
 package com.acttub.actingapi.integration.llm;
 
-import java.io.IOException;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -13,6 +12,7 @@ import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.platform.resource.AppResources;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 모델 출력과 저장 정본에 같은 JSON Schema를 적용한다. 외부 참조는 사용하지 않는다. */
@@ -70,24 +70,10 @@ public final class StructuredJson {
     }
 
     public static JsonNode resource(String path) {
-        try (var input = StructuredJson.class.getResourceAsStream(path)) {
-            if (input == null) {
-                throw new IllegalStateException("missing JSON resource: " + path);
-            }
-            return MAPPER.readTree(input);
-        } catch (IOException | JacksonException error) {
+        try {
+            return MAPPER.readTree(AppResources.open(path));
+        } catch (JacksonException error) {
             throw new IllegalStateException("cannot read JSON resource: " + path, error);
-        }
-    }
-
-    public static String textResource(String path) {
-        try (var input = StructuredJson.class.getResourceAsStream(path)) {
-            if (input == null) {
-                throw new IllegalStateException("missing prompt resource: " + path);
-            }
-            return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (IOException error) {
-            throw new IllegalStateException("cannot read prompt resource: " + path, error);
         }
     }
 

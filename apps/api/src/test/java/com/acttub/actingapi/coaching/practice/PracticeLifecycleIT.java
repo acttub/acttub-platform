@@ -48,14 +48,12 @@ import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
  * practice.start·practice.resume·practice.analyze(작업 상태)·practice.library(묶음)의 "검증 방법" 가운데 서버가
- * 맡는 항목을 HTTP 와 실제 Postgres 로 본다. 신형 생성 플래그는 켜 둔다 — 끈 경우는 {@link PracticeLegacyFlagIT}.
+ * 맡는 항목을 HTTP 와 실제 Postgres 로 본다.
  *
  * <p>분석 워커는 PA3 의 것이라 여기서 돌지 않는다. 작업이 끝난 뒤의 회차 상태는 {@code ai_jobs}·{@code analyses}
  * 행을 직접 넣어 흉내 낸다 — 이 티켓이 책임지는 것은 <b>작업을 만들고 상태를 읽고 취소하는</b> 자리다.
  */
-@SpringBootTest(properties = {
-    "JWT_SECRET=test-secret",
-    "ACTTUB_THREE_LAYERS_ENABLED=true"})
+@SpringBootTest(properties = "JWT_SECRET=test-secret")
 @AutoConfigureMockMvc
 @Import({MutableClock.Fixture.class, PracticeLifecycleIT.Fixture.class})
 class PracticeLifecycleIT {
