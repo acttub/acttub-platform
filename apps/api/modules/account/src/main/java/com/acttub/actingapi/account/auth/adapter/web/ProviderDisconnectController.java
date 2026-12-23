@@ -12,6 +12,8 @@ import com.acttub.actingapi.integration.oidc.InvalidProviderNotice;
 import com.acttub.actingapi.integration.oidc.KakaoUnlinkNotice;
 import com.acttub.actingapi.integration.oidc.NaverDisconnectNotice;
 import com.acttub.actingapi.integration.oidc.ProviderConfigurationError;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -35,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/auth/providers")
+@Access(AccessLevel.OUTSIDE_GATE)
 class ProviderDisconnectController {
     private final AuthService auth;
     private final NaverDisconnectNotice naver;

@@ -48,6 +48,7 @@ import { tooSoonAfterLineChange } from '@/lib/reading/next-tap-guard';
 import { logAdvance } from '@/lib/reading/advance-log';
 import { diffWords } from '@/lib/reading/word-diff';
 import { finishMonologueRun, isMonologue, livePosition, monologueChunks, monologueResults, sentenceIndexes } from '@/lib/reading/monologue';
+import { isLongLine, liveSentence, longCardHeight, nextSentence, splitSentences, turnSentences, windowStart } from '@/lib/reading/long-line';
 import { lineGroups } from '@/lib/reading/line-groups';
 import { beatMs, directionsBefore } from '@/lib/reading/direction-beat';
 import { directionLabel, readDialogueCount, readMyDialogueCount, reportCompletion, type DifferentView } from '@/lib/reading/session-results';
@@ -55,7 +56,7 @@ import { readingRunCompleted, readingStopCounted, sessionHasRecognized } from '@
 import { StreakCelebrationScreen } from '@/components/streak-celebration-screen';
 import { buildRecentActivity } from '@/lib/practice-activity';
 import { celebrationDots, readLastSeenStreak, readLastSeenStreakDay, writeLastSeenStreak, type CelebrationDot } from '@/lib/streak-celebration';
-import { markFirstUseGraduated } from '@/lib/practice/first-use-graduation';
+import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { isFirstReadingSession, markReadingFinished } from '@/lib/reading/first-reading';
 import {
   advance,
@@ -191,6 +192,8 @@ const CONTROLS_SWAP_LOCK_MS = 500;
 const MONO_POSITION_MS = 700;
 /** 독백에서 읽는 문장을 둘 높이 — 화면 위에서 이만큼 아래(SOMA-934). */
 const MONO_FOLLOW_TOP = 160;
+/** 대사 카드에서 대사 글 밖의 높이 — 위아래 안쪽 여백(16·16)·머리와 글 사이(10)·테두리(1.5·1.5). 머리 높이는 따로 잰다(SOMA-1298). */
+const CARD_CHROME = 45;
 /**
  * 리딩 화면의 액티(10/22 20종). 예전엔 준비·마무리·결과가 모두 하트 눈 한 장이라 매번 같았다(10/25 피드백).
  * 준비 중은 기다리는 자세, 끝난 화면은 들어올 때마다 밝은 자세 하나, 세지 않은 회차는 민망한 자세.
@@ -394,6 +397,14 @@ export default function ReadingPlay() {
   const monoScrolledTo = useRef<number | null>(null);
   // 대화 카드 위치 — 받아쓰기(인식 결과)가 늘어나 내용이 길어져도 맨 아래로 끌지 않고 지금 대사 카드 위쪽에 맞춘다(SOMA-913).
   const dialogueCardY = useRef(0);
+  // 긴 대사(SOMA-1298) — 대사 영역(스크롤 칸)·카드 머리·대사를 통째로 펼쳤을 때의 높이를 잰다. 글자 수가 아니라 이 높이로
+  // 「긴 대사」를 가르므로 글자 크기 설정·좁은 화면에서도 같은 규칙이다. longAt 은 차례(첫 줄 id)마다 지금 읽는 문장이다.
+  const [areaH, setAreaH] = useState(0);
+  const [headH, setHeadH] = useState(0);
+  const [lineBodyH, setLineBodyH] = useState(0);
+  const [monoBodyH, setMonoBodyH] = useState(0);
+  const [longAt, setLongAt] = useState<{ key: string; at: number }>({ key: '', at: 0 });
+  const monoLong = monologue && isLongLine(monoBodyH + headH + CARD_CHROME, areaH);
 
   // 서버가 정한 「내 배역이 아닐 때 읽을 목소리」. 내 배역 줄은 읽지 않으니 빼지 않아도 된다.
   const voiceByName = useMemo(() => new Map((script?.characters ?? []).map((c) => [c.name, c.voice] as const)), [script]);
@@ -561,7 +572,7 @@ export default function ReadingPlay() {
       else if (!stoppedEarlyRef.current) void markReachedEnd(session.id);
       // 마지막 줄까지 가 봤으면(인식된 대사가 없어도) 첫 사용자 화면은 졸업이다(SOMA-827). 중간에 멈춘 건 아니다.
       if (!stoppedEarlyRef.current) {
-        void markFirstUseGraduated();
+        void markFirstUseDone('read');
         void markReadingFinished();
       }
       setPhase({ kind: 'done' });
@@ -909,6 +920,8 @@ export default function ReadingPlay() {
   useEffect(() => {
     const current = runRef.current;
     if (phase.kind !== 'running' || turnGated || !current || current.status !== 'partner') return;
+    // 상대 긴 대사도 다시 읽을 때는 첫 문장부터다(SOMA-1298).
+    setLongAt({ key: '', at: 0 });
     const line = current.lines[current.index] as DialogueLine;
     const from = current.index;
     const span = turnSpan(current);
@@ -1167,6 +1180,8 @@ export default function ReadingPlay() {
     saidRef.current = '';
     setTurnNote(null);
     setTurnDone(false);
+    // 차례를 (다시) 열면 긴 대사는 첫 문장부터다 — [이전]·지나간 대사 누르기·이어서는 같은 줄을 처음부터 다시 한다(SOMA-1298).
+    setLongAt({ key: '', at: 0 });
     // 「...」처럼 소리 낼 글자가 없는 내 줄은 쉬는 줄이다(SOMA-962, 리딩 평가 「...만 있으면 지문으로 인식했으면」).
     // 침묵을 재려면 먼저 소리가 나야 해서, 말없이 있으면 줄이 넘어가지 않았다. 마이크·받아쓰기를 켜지 않고 잠깐 보여 준 뒤
     // 넘긴다. [다음]으로 넘기는 회차는 지금처럼 버튼을 기다린다.
@@ -1308,6 +1323,7 @@ export default function ReadingPlay() {
             onInterim: (text) => {
               saidRef.current = text;
               setSaid(text);
+              followLongLine(run.lineIds[span.start], run.lines.slice(span.start, span.end + 1).map((l) => l.text), text);
               if (shortAtEnd && session.advance === 'silence' && saidEnough(turnText, text)) armLate(getAppConfig().reading.speechEndGraceMs);
               armStable();
             },
@@ -1513,6 +1529,14 @@ export default function ReadingPlay() {
   // 스크롤 규칙은 하나다 — 읽는 문장을 늘 같은 높이(위에서 MONO_FOLLOW_TOP)에 둔다. 말풍선이 새로 생기면 그 카드·문장이 자리를 잡은
   // 뒤에야 위치를 알므로, 자리를 잡을 때(카드·문장 onLayout)와 읽는 문장이 바뀔 때 같은 계산으로 맞춘다(SOMA-934).
   const followMonoLine = () => {
+    // 긴 말풍선(SOMA-1298)은 카드 높이가 묶여 있고 읽는 문장을 카드 안에서 옮긴다 — 카드 머리를 맨 위에 둔다.
+    if (monoLong) {
+      const top = Math.max(0, monoCardY.current - 12);
+      if (monoScrolledTo.current !== null && Math.abs(monoScrolledTo.current - top) < 2) return;
+      monoScrolledTo.current = top;
+      scrollRef.current?.scrollTo({ y: top, animated: true });
+      return;
+    }
     const index = runRef.current?.index;
     const y = index === undefined ? undefined : monoItemY.current[index];
     if (y === undefined) return;
@@ -1533,6 +1557,18 @@ export default function ReadingPlay() {
     followMonoLine();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monologue, run?.index]);
+
+  // 긴 대사(SOMA-1298)는 내 차례에 받아쓴 말로 지금 읽는 문장을 옮긴다 — 독백과 같은 글자 맞추기다. 상대 줄은 목소리가 문장 경계를
+  // 알려 주지 않아(한 줄을 파일 하나로 만든다) 첫 문장에 두고, 카드를 누르면 다음 문장으로 간다.
+  // 받아쓰기 중간 결과마다 부른다. key 는 차례의 첫 줄 id, texts 는 차례에 묶인 줄들의 글.
+  const followLongLine = (key: string, texts: string[], heard: string) => {
+    const sentences = turnSentences(texts).map((x) => x.text);
+    setLongAt((prev) => {
+      const from = prev.key === key ? prev.at : 0;
+      const at = liveSentence(sentences, heard, from);
+      return prev.key === key && prev.at === at ? prev : { key, at };
+    });
+  };
 
   // ── 흐른 시간(일시정지 제외) ─────────────────────────────────────────────────
   useEffect(() => {
@@ -2085,7 +2121,7 @@ export default function ReadingPlay() {
       // 이미 불꽃을 본 계정(마지막으로 본 연속일이 있음)은 홈이 규칙대로 축하한다.
       const homeAfterFirst = async () => {
         if (!completed) return goHome();
-        void markFirstUseGraduated();
+        void markFirstUseDone('read');
         const [seen, seenDay] = await Promise.all([readLastSeenStreak(), readLastSeenStreakDay()]);
         if (seen >= 1 && seenDay !== null) return goHome();
         setFirstFlame(celebrationDots(buildRecentActivity([{ created_at: new Date().toISOString() }]).days));
@@ -2276,11 +2312,70 @@ export default function ReadingPlay() {
   // 지금 차례의 나머지 줄 — 묶인 대사는 한 카드에 줄마다 이어 보인다. 「첫 단어」는 첫 줄에만, 「원문 보기」는 묶음 전체에 적용된다.
   const span = turnSpan(run);
   const restLines = isDialogue && !monologue ? run.lines.slice(span.start + 1, span.end + 1) : [];
+  // 긴 대사(SOMA-1298, pen soma-121/1045 B안) — 대사를 통째로 펼친 카드가 대사 영역의 60%를 넘으면 카드 높이를 묶고 지금 읽는
+  // 문장만 크게 보인다. 묶인 줄들의 문장을 이어 한 창에 두고, 「첫 단어」는 첫 문장에만, 「원문 보기」는 전부에 적용된다.
+  const turnKey = isDialogue ? run.lineIds[span.start] : '';
+  const lineLong = isDialogue && !monologue && !beatOn && isLongLine(lineBodyH + headH + CARD_CHROME, areaH);
+  const longItems: WindowItem[] = lineLong
+    ? run.lines.slice(span.start, span.end + 1).flatMap((l, k) => {
+        const hidden = hiddenOf(l) && !revealed;
+        return splitSentences(l.text).map((text, j) => {
+          const first = k === 0 && j === 0;
+          const shown = shownText(text, hidden, first ? aid : aid === 'original' ? 'original' : 'none');
+          return { key: `${run.lineIds[span.start + k]}-${j}`, kind: 'line' as const, text, shown, partial: first && hidden && aid === 'first_word' && shown !== null };
+        });
+      })
+    : [];
+  const longNow = longAt.key === turnKey ? Math.min(longAt.at, Math.max(0, longItems.length - 1)) : 0;
+  const nextLongSentence = () => setLongAt({ key: turnKey, at: nextSentence(longNow, longItems.length) });
+  const onHeadLayout = (e: LayoutChangeEvent) => setHeadH(Math.round(e.nativeEvent.layout.height));
+  // 지금 차례 대사를 통째로 — 짧은 대사는 이것을 그대로 보이고, 긴 대사 판정은 이것의 높이로 한다.
+  const lineBody = !line ? null : (
+    <>
+      {currentText === null ? (
+        <HiddenBars text={line.text} tone="current" />
+      ) : aid === 'first_word' && hiddenOf(line) && !revealed ? (
+        <View style={styles.firstWordRow}>
+          <Text style={styles.lineText}>{currentText}</Text>
+          <View style={styles.firstWordRest}>
+            <HiddenBars text={line.text.trim().slice(currentText.length)} tone="current" />
+          </View>
+        </View>
+      ) : (
+        <Text style={styles.lineText}>{currentText}</Text>
+      )}
+      {restLines.map((l, k) => {
+        const shown = shownText(l.text, hiddenOf(l) && !revealed, aid === 'original' ? 'original' : 'none');
+        const key = run.lineIds[span.start + 1 + k];
+        return shown === null ? <HiddenBars key={key} text={l.text} tone="current" /> : <Text key={key} style={styles.lineText}>{shown}</Text>;
+      })}
+    </>
+  );
   const monoIndexes = monologue ? sentenceIndexes(run, run.startIndex) : [];
   const monoChunks = monologue ? monologueChunks(run.lines, run.startIndex, run.endIndex, run.chunkLines) : [];
   // 독백은 뒤에 말풍선이 남았으면 아래 주 버튼이 「다음 대사」, 마지막 말풍선에서만 「끝내기」다(SOMA-934).
   const monoNow = monoChunks.findIndex((c) => Math.max(run.index, run.startIndex) <= c.end);
   const monoNext = monoNow >= 0 ? (monoChunks[monoNow + 1] ?? null) : null;
+  // 긴 독백 말풍선(SOMA-1298)의 창 — 읽는 문장은 run.index 다(받아쓴 말로 followMonologue 가 옮긴다). 시작 전이면 첫 대사.
+  const monoWindowItems = (c: { start: number; end: number }): WindowItem[] =>
+    run.lines.slice(c.start, c.end + 1).map((l, k) => {
+      const i = c.start + k;
+      if (l.type !== 'dialogue') return { key: run.lineIds[i], kind: 'direction', text: l.type === 'direction' ? directionLabel(l.text) : l.text, shown: null };
+      const hidden = hiddenOf(l) && i >= run.index && !(i === run.index && aid === 'original');
+      return { key: run.lineIds[i], kind: 'line', text: l.text, shown: hidden ? null : l.text };
+    });
+  const monoWindowAt = (c: { start: number; end: number }) => {
+    const at = run.index - c.start;
+    if (at >= 0 && at <= c.end - c.start) return at;
+    return Math.max(0, run.lines.slice(c.start, c.end + 1).findIndex((l) => l.type === 'dialogue'));
+  };
+  /** 긴 말풍선을 누르면 같은 말풍선의 다음 문장으로 — 받아쓰기가 없거나 말과 어긋날 때 손으로 옮긴다. 녹음은 끊지 않는다. */
+  const nextMonoSentence = (end: number) => {
+    if (run.status !== 'mine') return;
+    let i = run.index + 1;
+    while (i <= end && run.lines[i]?.type !== 'dialogue') i += 1;
+    if (i <= end) nextMonoChunk(i);
+  };
   const monoCounter = monologue
     ? t('reading.monologueProgress', { n: Math.max(0, monoIndexes.indexOf(run.index)) + 1, total: monoIndexes.length, time: mmss(run.elapsedMs) })
     : null;
@@ -2318,7 +2413,11 @@ export default function ReadingPlay() {
         contentContainerStyle={styles.flowContent}
         onContentSizeChange={() => !monologue && scrollRef.current?.scrollTo({ y: Math.max(0, dialogueCardY.current - 12), animated: true })}
         // 멈추면 아래에 안내 한 줄이 생겨 목록 칸이 낮아진다 — 자리를 다시 맞추지 않으면 「방금 말한 것」 칸 아래가 안내 글에 가려졌다(11/3 폰 QA).
-        onLayout={() => !monologue && scrollRef.current?.scrollTo({ y: Math.max(0, dialogueCardY.current - 12), animated: false })}>
+        onLayout={(e) => {
+          setAreaH(Math.round(e.nativeEvent.layout.height));
+          if (!monologue) scrollRef.current?.scrollTo({ y: Math.max(0, dialogueCardY.current - 12), animated: false });
+        }}
+        testID="reading-flow">
         {/* 지나간 대사를 누르면 그 줄부터 다시 한다(SOMA-785). 탭 기록에 대본 글이 실리지 않게 ph-label 을 붙인다. */}
         {leadLines.map((i) => {
           const l = run.lines[i];
@@ -2357,10 +2456,11 @@ export default function ReadingPlay() {
             return (
               <View
                 key={run.lineIds[c.start]}
-                style={[styles.card, styles.cardMine, !current && styles.cardPast]}
+                testID={current ? 'reading-mono-card' : undefined}
+                style={[styles.card, styles.cardMine, !current && styles.cardPast, current && monoLong && { height: longCardHeight(areaH) }]}
                 onLayout={current ? onMonoCardLayout : undefined}>
                 {current && (
-                <View style={styles.cardHead}>
+                <View style={styles.cardHead} testID="reading-card-head" onLayout={onHeadLayout}>
                   <Text style={[styles.cardRole, styles.cardRoleMine]}>{t('reading.monologueRole', { role: config.myNames.join(', ') })}</Text>
                   <View style={styles.cardHeadRight}>
                     <View style={styles.chip}>
@@ -2381,25 +2481,36 @@ export default function ReadingPlay() {
                   </View>
                 </View>
                 )}
-                {run.lines.slice(c.start, c.end + 1).map((l, k) => {
-                  const i = c.start + k;
-                  if (l.type !== 'dialogue') return <Text key={run.lineIds[i]} style={styles.direction}>{l.type === 'direction' ? directionLabel(l.text) : l.text}</Text>;
-                  const now = i === run.index;
-                  return (
-                    <View
-                      key={run.lineIds[i]}
-                      onLayout={(e) => {
-                        monoItemY.current[i] = e.nativeEvent.layout.y;
-                        if (current && i === runRef.current?.index) followMonoLine();
-                      }}>
-                      {hiddenOf(l) && i >= run.index && !(now && aid === 'original') ? (
-                        <HiddenBars text={l.text} tone={now ? 'current' : 'past'} />
-                      ) : (
-                        <Text style={now ? styles.monoNow : styles.monoOther}>{l.text}</Text>
-                      )}
-                    </View>
-                  );
-                })}
+                {current && monoLong ? (
+                  // 긴 말풍선(SOMA-1298) — 카드 높이를 묶고 읽는 문장 둘레만 보인다. 10줄 묶음·「다음 대사」는 그대로다.
+                  <SentenceWindow
+                    items={monoWindowItems(c)}
+                    current={monoWindowAt(c)}
+                    follows={sttMode?.kind === 'stt'}
+                    fade={palette.blueSoft}
+                    onNext={() => nextMonoSentence(c.end)}
+                  />
+                ) : (
+                  run.lines.slice(c.start, c.end + 1).map((l, k) => {
+                    const i = c.start + k;
+                    if (l.type !== 'dialogue') return <Text key={run.lineIds[i]} style={styles.direction}>{l.type === 'direction' ? directionLabel(l.text) : l.text}</Text>;
+                    const now = i === run.index;
+                    return (
+                      <View
+                        key={run.lineIds[i]}
+                        onLayout={(e) => {
+                          monoItemY.current[i] = e.nativeEvent.layout.y;
+                          if (current && i === runRef.current?.index) followMonoLine();
+                        }}>
+                        {hiddenOf(l) && i >= run.index && !(now && aid === 'original') ? (
+                          <HiddenBars text={l.text} tone={now ? 'current' : 'past'} />
+                        ) : (
+                          <Text style={now ? styles.monoNow : styles.monoOther}>{l.text}</Text>
+                        )}
+                      </View>
+                    );
+                  })
+                )}
                 {current && hiddenOf(line) && aid !== 'original' && hold !== 'tip' && (
                   <View style={styles.aidRow}>
                     <Pressable style={styles.aidPill} onPress={() => setAid('original')}>
@@ -2407,6 +2518,16 @@ export default function ReadingPlay() {
                       <Text style={styles.aidText}>{t('reading.showOriginal')}</Text>
                     </Pressable>
                   </View>
+                )}
+                {current && (
+                  // 긴 말풍선 판정용 — 말풍선 문장을 모두 큰 글자로 펼쳤을 때의 높이. 읽는 문장이 옮겨도 판정이 흔들리지 않는다.
+                  <MeasureBox testID="reading-mono-measure" onHeight={setMonoBodyH}>
+                    {run.lines.slice(c.start, c.end + 1).map((l, k) => {
+                      const i = c.start + k;
+                      if (l.type !== 'dialogue') return <Text key={run.lineIds[i]} style={styles.direction}>{l.type === 'direction' ? directionLabel(l.text) : l.text}</Text>;
+                      return hiddenOf(l) && i >= run.index ? <HiddenBars key={run.lineIds[i]} text={l.text} tone="past" /> : <Text key={run.lineIds[i]} style={styles.monoNow}>{l.text}</Text>;
+                    })}
+                  </MeasureBox>
                 )}
               </View>
             );
@@ -2430,8 +2551,11 @@ export default function ReadingPlay() {
         )}
 
         {isDialogue && !monologue && !beatOn && (
-          <View style={[styles.card, myTurn ? styles.cardMine : styles.cardOther]} onLayout={(e) => (dialogueCardY.current = e.nativeEvent.layout.y)}>
-            <View style={styles.cardHead}>
+          <View
+            testID="reading-line-card"
+            style={[styles.card, myTurn ? styles.cardMine : styles.cardOther, lineLong && { height: longCardHeight(areaH) }]}
+            onLayout={(e) => (dialogueCardY.current = e.nativeEvent.layout.y)}>
+            <View style={styles.cardHead} testID="reading-card-head" onLayout={onHeadLayout}>
               <Text style={[styles.cardRole, myTurn && styles.cardRoleMine]}>
                 {labelOf((line as DialogueLine).role)}
                 {myTurn ? ` · ${t('reading.myTurn')}` : ''}
@@ -2448,23 +2572,17 @@ export default function ReadingPlay() {
                 )}
               </View>
             </View>
-            {currentText === null ? (
-              <HiddenBars text={line.text} tone="current" />
-            ) : aid === 'first_word' && hiddenOf(line) && !revealed ? (
-              <View style={styles.firstWordRow}>
-                <Text style={styles.lineText}>{currentText}</Text>
-                <View style={styles.firstWordRest}>
-                  <HiddenBars text={line.text.trim().slice(currentText.length)} tone="current" />
-                </View>
-              </View>
+            {lineLong ? (
+              <SentenceWindow
+                items={longItems}
+                current={longNow}
+                follows={myTurn && sttMode?.kind === 'stt'}
+                fade={myTurn ? palette.blueSoft : palette.bgSoft}
+                onNext={nextLongSentence}
+              />
             ) : (
-              <Text style={styles.lineText}>{currentText}</Text>
+              lineBody
             )}
-            {restLines.map((l, k) => {
-              const shown = shownText(l.text, hiddenOf(l) && !revealed, aid === 'original' ? 'original' : 'none');
-              const key = run.lineIds[span.start + 1 + k];
-              return shown === null ? <HiddenBars key={key} text={l.text} tone="current" /> : <Text key={key} style={styles.lineText}>{shown}</Text>;
-            })}
             {myTurn && hiddenOf(line) && !revealed && aid !== 'original' && (
               <View style={styles.aidRow}>
                 {aid === 'none' && (
@@ -2479,6 +2597,10 @@ export default function ReadingPlay() {
                 </Pressable>
               </View>
             )}
+            {/* 긴 대사 판정용 — 대사를 통째로 펼쳤을 때의 높이(SOMA-1298). */}
+            <MeasureBox testID="reading-line-measure" onHeight={setLineBodyH}>
+              {lineBody}
+            </MeasureBox>
           </View>
         )}
 
@@ -2615,6 +2737,75 @@ export default function ReadingPlay() {
   );
 }
 
+/** 긴 대사 창의 한 칸 — 문장(가렸으면 shown 이 null) 또는 독백 말풍선 안의 지문. partial 은 「첫 단어」만 드러낸 문장. */
+type WindowItem = { key: string; kind: 'line' | 'direction'; text: string; shown: string | null; partial?: boolean };
+
+/** 아래로 흐려지는 띠 — 그라데이션 라이브러리 없이 카드 바탕색을 진하기만 달리해 겹친다. */
+const FADE_STEPS = [0.2, 0.45, 0.7, 0.92];
+
+/**
+ * 긴 대사 창(SOMA-1298, pen soma-121/1045 B안). 지금 문장 바로 앞 한 문장부터 그리고, 지금 문장만 title2(20/28 굵게), 나머지는
+ * body2(14) text-meta. 카드 높이가 묶여 있어 뒤 문장은 아래에서 잘리고 흐려진다. 누르면 다음 문장으로 간다 — 받아쓰기가 없거나
+ * (상대 줄·인식 못 하는 기기) 말과 어긋날 때 손으로 옮기는 길이다. 탭 기록에 대본 글이 실리지 않게 ph-label 을 붙인다.
+ */
+function SentenceWindow({ items, current, follows, fade, onNext }: { items: WindowItem[]; current: number; follows: boolean; fade: string; onNext: () => void }) {
+  const from = windowStart(current);
+  return (
+    <>
+      <Pressable testID="reading-long-window" style={styles.longWindow} onPress={onNext} accessibilityRole="button" accessibilityHint={t('reading.longLineTap')} ph-label="reading_play_long_next">
+        {items.slice(from).map((it, k) => {
+          const i = from + k;
+          if (it.kind === 'direction') return <Text key={it.key} style={styles.direction}>{it.text}</Text>;
+          const now = i === current;
+          if (it.shown === null) return <HiddenBars key={it.key} text={it.text} tone={now ? 'current' : 'past'} />;
+          if (it.partial) {
+            return (
+              <View key={it.key} style={styles.firstWordRow}>
+                <Text style={now ? styles.longNow : styles.longOther}>{it.shown}</Text>
+                <View style={styles.firstWordRest}>
+                  <HiddenBars text={it.text.trim().slice(it.shown.length)} tone="current" />
+                </View>
+              </View>
+            );
+          }
+          return (
+            <Text key={it.key} style={now ? styles.longNow : styles.longOther} numberOfLines={i < current ? 2 : undefined} ellipsizeMode="head">
+              {it.shown}
+            </Text>
+          );
+        })}
+        <View pointerEvents="none" style={styles.longFade}>
+          {FADE_STEPS.map((o) => (
+            <View key={o} style={[styles.longFadeStep, { backgroundColor: fade, opacity: o }]} />
+          ))}
+        </View>
+      </Pressable>
+      <View style={styles.longHint}>
+        <Feather name={follows ? 'chevrons-down' : 'chevron-down'} size={12} color={palette.textMeta} />
+        <Text style={styles.longHintText} numberOfLines={1}>
+          {t(follows ? 'reading.longLineFollow' : 'reading.longLineTap')}
+        </Text>
+      </View>
+    </>
+  );
+}
+
+/** 보이지 않게 펼쳐 높이만 재는 칸 — 카드 글 폭과 같고, 화면 읽기·누름에서 빠진다. */
+function MeasureBox({ testID, onHeight, children }: { testID: string; onHeight: (h: number) => void; children: ReactNode }) {
+  return (
+    <View
+      testID={testID}
+      style={styles.measure}
+      pointerEvents="none"
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      onLayout={(e) => onHeight(Math.round(e.nativeEvent.layout.height))}>
+      {children}
+    </View>
+  );
+}
+
 /**
  * 가린 대사 자리의 줄(SOMA-1047). 대사 길이만큼 1~3줄을 그어 「여기 대사가 있는데 가려져 있다」로 읽히게 한다.
  * 지금 줄은 blue-soft 카드 위 연한 파랑(blueMask), 독백의 다음 줄은 bg-soft. 높이 10 · 모서리 5 · 줄 사이 10, 마지막 줄은 60%.
@@ -2697,7 +2888,8 @@ const styles = StyleSheet.create({
   prepTitle: { ...type.title1, color: palette.text, textAlign: 'center' },
   prepProgress: { ...type.body2Bold, color: palette.blueDeep, textAlign: 'center' },
 
-  monoNow: { ...type.headline, color: palette.text, marginTop: 6 },
+  // 독백도 긴 대사와 같은 규칙 — 읽는 문장 title2(20/28 굵게), 나머지 body2(SOMA-1298).
+  monoNow: { ...type.title2, color: palette.text, marginTop: 6 },
   monoOther: { ...type.body2, color: palette.textMeta, marginTop: 6 },
   // 완료 화면은 가운데 정렬이라, 평가 상자는 다른 카드처럼 폭을 채운다.
   maskRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, backgroundColor: palette.bg },
@@ -2754,6 +2946,14 @@ const styles = StyleSheet.create({
   saidLabel: { ...type.micro, color: palette.textMeta },
   saidText: { ...type.body2, color: palette.text },
   lineText: { ...type.title2, color: palette.text },
+  longWindow: { flex: 1, minHeight: 0, overflow: 'hidden', gap: 8 },
+  longNow: { ...type.title2, color: palette.text },
+  longOther: { ...type.body2, color: palette.textMeta },
+  longFade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  longFadeStep: { height: 8 },
+  longHint: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  longHintText: { ...type.micro, color: palette.textMeta, flexShrink: 1 },
+  measure: { position: 'absolute', top: 0, left: 18, right: 18, opacity: 0, gap: 10 },
   coachAboveControls: { paddingHorizontal: space[4], paddingBottom: space[2] },
   monoSaidBar: { marginHorizontal: space[4], marginBottom: space[2] },
   firstWordRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

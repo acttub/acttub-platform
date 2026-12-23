@@ -5,7 +5,9 @@ import java.util.List;
 import com.acttub.actingapi.notification.push.adapter.web.PushDtos.RegisterPushTokenRequest;
 import com.acttub.actingapi.notification.push.adapter.web.PushDtos.UnregisterPushTokenRequest;
 import com.acttub.actingapi.notification.push.app.PushService;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/push-tokens")
+@Access(AccessLevel.PROTECTED)
 class PushController {
     private final PushService push;
     private final AccessGate auth;
@@ -91,6 +94,7 @@ class PushController {
                 content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
     })
     @DeleteMapping
+    @Access(AccessLevel.OUTSIDE_GATE)
     ResponseEntity<Void> unregister(
             @Valid @RequestBody UnregisterPushTokenRequest body, HttpServletRequest request) {
         if (!limiter.allow("push-delete-ip:" + addresses.of(request), 60)) {

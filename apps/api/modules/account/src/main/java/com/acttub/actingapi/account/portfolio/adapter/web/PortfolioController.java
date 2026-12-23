@@ -19,7 +19,9 @@ import com.acttub.actingapi.account.portfolio.adapter.web.PortfolioDtos.ShareRes
 import com.acttub.actingapi.account.portfolio.app.PortfolioService;
 import com.acttub.actingapi.account.portfolio.domain.CreditRules;
 import com.acttub.actingapi.account.portfolio.domain.Portfolio;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -48,6 +50,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/portfolio")
+@Access(AccessLevel.PROTECTED)
 class PortfolioController {
     private final PortfolioService portfolios;
     private final AccessGate auth;

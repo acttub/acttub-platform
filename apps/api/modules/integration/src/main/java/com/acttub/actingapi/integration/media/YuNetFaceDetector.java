@@ -1,14 +1,14 @@
 package com.acttub.actingapi.integration.media;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.acttub.actingapi.platform.resource.AppResources;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
@@ -17,7 +17,7 @@ import org.opencv.objdetect.FaceDetectorYN;
 
 /**
  * OpenCV 의 FaceDetectorYN(YuNet, MIT) 으로 얼굴을 찾는다. 네이티브는 openpnp jar 안의 것을 처음 쓸 때 임시 디렉터리에
- * 풀어 올리고(이미지에 따로 깔 것이 없다), 모델은 jar 안({@value #MODEL})의 것을 임시 파일로 꺼낸다. 놓치는 것이 지나치게
+ * 풀어 올리고(이미지에 따로 깔 것이 없다), 모델은 켜질 때 읽어 둔 것({@value #MODEL})을 임시 파일로 꺼낸다. 놓치는 것이 지나치게
  * 가리는 것보다 나쁘므로 점수 문턱을 기본(0.9)보다 낮게 둔다.
  */
 public final class YuNetFaceDetector implements FaceDetector {
@@ -25,6 +25,7 @@ public final class YuNetFaceDetector implements FaceDetector {
     private static final float SCORE_THRESHOLD = 0.6f;
     private static final float NMS_THRESHOLD = 0.3f;
     private static final int TOP_K = 50;
+    private static final byte[] MODEL_BYTES = AppResources.bytes(MODEL);
     private static Path modelFile;
 
     private final FaceDetectorYN detector;
@@ -71,14 +72,11 @@ public final class YuNetFaceDetector implements FaceDetector {
         nu.pattern.OpenCV.loadLocally();
         // 영상 하나를 한 스레드에서 돈다 — 컨테이너 CPU 한도 안에서 다른 일을 밀어내지 않는다.
         Core.setNumThreads(1);
-        try (InputStream in = YuNetFaceDetector.class.getResourceAsStream(MODEL)) {
-            if (in == null) {
-                throw new IllegalStateException("face model is missing: " + MODEL);
-            }
+        try {
             // 임시 디렉터리는 모두가 쓰는 곳이라 본인만 읽고 쓰는 파일로 만든다.
             Path file = Files.createTempFile("acttub-yunet-", ".onnx",
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-            Files.copy(in, file, StandardCopyOption.REPLACE_EXISTING);
+            Files.write(file, MODEL_BYTES);
             file.toFile().deleteOnExit();
             modelFile = file;
             return file;

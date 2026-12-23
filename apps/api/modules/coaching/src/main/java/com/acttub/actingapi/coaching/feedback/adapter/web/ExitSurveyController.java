@@ -7,7 +7,9 @@ import com.acttub.actingapi.coaching.feedback.app.ExitSurveyService;
 import com.acttub.actingapi.coaching.feedback.app.ExitSurveyStore.Accepted;
 import com.acttub.actingapi.coaching.feedback.app.ExitSurveyStore.NewSurvey;
 import com.acttub.actingapi.coaching.feedback.app.ExitSurveySync;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 순간에 불러도 하나만 참을 받는다.
  */
 @RestController
+@Access(AccessLevel.PROTECTED)
 class ExitSurveyController {
 
     private final ExitSurveyService surveys;

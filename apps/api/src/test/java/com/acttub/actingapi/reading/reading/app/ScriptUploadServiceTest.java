@@ -1,32 +1,45 @@
 package com.acttub.actingapi.reading.reading.app;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.awaitility.Awaitility.await;
 
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
+import com.acttub.actingapi.integration.document.DocumentText;
+import com.acttub.actingapi.integration.document.HwpSamples;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-/** 읽기의 동시 수·시간 상한 (reading.script 「원본 파일」). 받기가 끝나지 않는 스토리지로 본다. */
 class ScriptUploadServiceTest {
     private static final UUID USER = UUID.randomUUID();
     private final CountDownLatch release = new CountDownLatch(1);
+    @TempDir
+    Path dir;
 
     @Test
     @DisplayName("reading.script 원본: 받기·뽑기가 시간 상한을 넘으면 422 script_file_unreadable, 끊긴 일이 자리를 쥔 동안 다음 읽기는 자리를 기다리다 429 script_upload_busy")
     void readsAreBoundedInTimeAndConcurrency() {
         Uploads uploads = new Uploads();
-        ScriptUploadService service = new ScriptUploadService(uploads, null, new StuckStorage(), null,
-                Clock.fixed(Instant.parse("2026-10-06T03:00:00Z"), ZoneOffset.UTC),
+        ScriptUploadService service = service(uploads, new StuckStorage(),
                 new ScriptUploadService.ReadLimits(1, Duration.ofMillis(200), Duration.ofMillis(300)));
 
         long started = System.nanoTime();
@@ -41,6 +54,114 @@ class ScriptUploadServiceTest {
         assertThat(busy.status()).isEqualTo(429);
         assertThat(busy.getMessage()).isEqualTo("script_upload_busy");
         release.countDown();
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 뽑기가 끝나지 않는 hwp 는 일반 스레드에서 돌다 시간 상한에 끊기고, 그 자리에서 다음 파일을 읽는다")
+    void aFileThatNeverEndsGivesItsSeatBack() throws Exception {
+        Path endless = HwpSamples.endless(dir.resolve("endless.hwp"));
+        List<byte[]> files = new CopyOnWriteArrayList<>(List.of(Files.readAllBytes(endless), "윤서\t추워.\n".getBytes(UTF_8)));
+        Uploads uploads = new Uploads();
+        ScriptUploadService service = service(uploads, new ReadyStorage(key -> files.removeFirst()),
+                new ScriptUploadService.ReadLimits(1, Duration.ofSeconds(5), Duration.ofSeconds(2)));
+
+        Thread request = Thread.ofVirtual().start(() -> uploads.refused.add(refusal(service)));
+        // getAllStackTraces 는 일반 스레드만 돌려준다.
+        await().atMost(Duration.ofSeconds(2)).until(() -> Thread.getAllStackTraces().values().stream()
+                .anyMatch(stack -> Arrays.stream(stack).anyMatch(frame -> frame.getClassName().equals(DocumentText.class.getName()))));
+        request.join();
+        assertThat(uploads.refused).containsExactly("422 script_file_unreadable");
+        assertThat(uploads.failures).containsExactly("timeout until 2027-10-06T03:00:00Z");
+
+        service.read(USER, UUID.randomUUID());
+        assertThat(uploads.saved).containsExactly("윤서\t추워.\n");
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 저장소가 보내다 멈춘 받기는 시간 상한에 끊기고, 그 자리에서 다음 파일을 읽는다")
+    void aStalledDownloadGivesItsSeatBack() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            AtomicInteger downloads = new AtomicInteger();
+            Uploads uploads = new Uploads();
+            ScriptUploadService service = service(uploads, new ReadyStorage(key -> {
+                if (downloads.getAndIncrement() > 0) return "윤서\t추워.\n".getBytes(UTF_8);
+                try (Socket socket = new Socket(silent.getInetAddress(), silent.getLocalPort())) {
+                    return socket.getInputStream().readAllBytes();
+                }
+            }), new ScriptUploadService.ReadLimits(1, Duration.ofSeconds(2), Duration.ofMillis(500)));
+
+            assertThat(refusal(service)).isEqualTo("422 script_file_unreadable");
+            service.read(USER, UUID.randomUUID());
+            assertThat(uploads.saved).containsExactly("윤서\t추워.\n");
+        }
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 앞 읽기를 기다린 시간은 시간 상한에 들지 않는다 — 겹친 두 파일을 차례로 다 읽는다")
+    void waitingForTheSeatDoesNotCountAgainstTheTimeLimit() throws Exception {
+        Uploads uploads = new Uploads();
+        AtomicInteger running = new AtomicInteger();
+        List<Integer> together = new CopyOnWriteArrayList<>();
+        ScriptUploadService service = service(uploads, new ReadyStorage(key -> {
+            together.add(running.incrementAndGet());
+            Thread.sleep(700);
+            running.decrementAndGet();
+            return key.getBytes(UTF_8);
+        }), new ScriptUploadService.ReadLimits(1, Duration.ofSeconds(5), Duration.ofSeconds(1)));
+
+        List<Thread> requests = Stream.generate(() -> Thread.ofVirtual().start(() -> service.read(USER, UUID.randomUUID())))
+                .limit(2).toList();
+        for (Thread request : requests) request.join();
+
+        assertThat(uploads.saved).as("둘을 합치면 1.4초라 상한 1초를 넘지만 각자는 안 넘는다").hasSize(2);
+        assertThat(uploads.failures).isEmpty();
+        assertThat(together).as("한 번에 하나씩 돈다").containsExactly(1, 1);
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 읽기가 시작하기도 전에 시간 상한에 끊겨도 자리를 돌려줘 다음 읽기가 429 가 되지 않는다")
+    void aReadCancelledBeforeItStartsGivesItsSeatBack() {
+        ScriptUploadService service = service(new Uploads(), new ReadyStorage(key -> {
+            Thread.sleep(1000);
+            return key.getBytes(UTF_8);
+        }), new ScriptUploadService.ReadLimits(1, Duration.ofSeconds(1), Duration.ZERO));
+
+        assertThat(Stream.generate(() -> refusal(service)).limit(50)).containsOnly("422 script_file_unreadable");
+    }
+
+    private static ScriptUploadService service(Uploads uploads, ScriptFileStorage storage, ScriptUploadService.ReadLimits limits) {
+        return new ScriptUploadService(uploads, null, storage, null,
+                Clock.fixed(Instant.parse("2026-10-06T03:00:00Z"), ZoneOffset.UTC), limits);
+    }
+
+    private static String refusal(ScriptUploadService service) {
+        ApiException refused = catchThrowableOfType(ApiException.class, () -> service.read(USER, UUID.randomUUID()));
+        return refused.status() + " " + refused.getMessage();
+    }
+
+    private record ReadyStorage(Contents contents) implements ScriptFileStorage {
+        interface Contents {
+            byte[] of(String objectKey) throws Exception;
+        }
+
+        @Override public void requireConfigured() {
+        }
+
+        @Override public String presignUpload(String objectKey, String contentType, long byteSize, int expiresInSeconds) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override public Long size(String objectKey) {
+            return 10L;
+        }
+
+        @Override public void download(String objectKey, Path destination) {
+            try {
+                Files.write(destination, contents.of(objectKey));
+            } catch (Exception failure) {
+                throw new IllegalStateException(failure);
+            }
+        }
     }
 
     /** 끊어도(interrupt) 멈추지 않는 받기 — 자리를 계속 쥔다. */
@@ -68,7 +189,9 @@ class ScriptUploadServiceTest {
     }
 
     private static final class Uploads implements ScriptUploadRepository {
-        final List<String> failures = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<String> failures = new CopyOnWriteArrayList<>();
+        final List<String> saved = new CopyOnWriteArrayList<>();
+        final List<String> refused = new CopyOnWriteArrayList<>();
 
         @Override public void reserve(UUID userId, UUID uploadId, String objectKey, String fileName, long byteSize, Instant expiresAt, Instant now) {
             throw new UnsupportedOperationException();
@@ -79,7 +202,7 @@ class ScriptUploadServiceTest {
         }
 
         @Override public void saveText(UUID uploadId, String rawText, Instant now) {
-            throw new UnsupportedOperationException();
+            saved.add(rawText);
         }
 
         @Override public void recordFailure(UUID uploadId, String failure, Instant keptUntil, Instant now) {

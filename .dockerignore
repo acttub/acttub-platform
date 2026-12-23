@@ -22,9 +22,9 @@ apps/mobile
 **/.lighthouseci
 **/.env
 **/.env.*
-# prebuild 산출물은 이미지 빌드 안에서 다시 만든다(copy-ort.mjs·copy-pretendard.mjs). 로컬 사본은
-# 40MB 가 넘고 설치된 버전과 어긋날 수 있다.
-apps/web/public/ort
+# prebuild 산출물은 이미지 빌드 안에서 다시 만든다(copy-pretendard.mjs). 로컬 사본은 설치된 버전과 어긋날 수 있다.
 apps/web/public/fonts/pretendard
+# 지운 copy-ort.mjs 가 예전 체크아웃에 남긴 40MB 사본. 로컬 빌드 이미지에 섞이지 않게 계속 뺀다(SOMA-1330).
+apps/web/public/ort
 apps/ops/dist
 apps/ops/.astro

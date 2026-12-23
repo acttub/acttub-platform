@@ -1,4 +1,4 @@
-# acttub web 런타임 이미지(SOMA-489). 멀티스테이지 — pnpm 설치 → prebuild(ort wasm·Pretendard 복사) →
+# acttub web 런타임 이미지(SOMA-489). 멀티스테이지 — pnpm 설치 → prebuild(Pretendard 복사) →
 # next build(standalone) → 런타임 스테이지에는 standalone·.next/static·public 만 담는다.
 #
 #   docker build -f apps/web/Dockerfile \
@@ -32,7 +32,7 @@ COPY apps/web/package.json apps/web/
 RUN --mount=type=cache,id=acttub-pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter web --store-dir /pnpm/store
 
-# ── build: prebuild(ort wasm·Pretendard) → next build(standalone) ──────────────────────────────
+# ── build: prebuild(Pretendard) → next build(standalone) ───────────────────────────────────────
 FROM deps AS build
 COPY apps/web apps/web
 # /admissions/[id] 의 정적 경로 목록은 빌드 때 모노레포의 원본을 직접 읽는다

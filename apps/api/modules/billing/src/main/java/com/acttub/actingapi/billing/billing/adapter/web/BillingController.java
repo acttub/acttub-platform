@@ -4,7 +4,9 @@ import com.acttub.actingapi.billing.billing.adapter.web.BillingDtos.CheckoutRequ
 import com.acttub.actingapi.billing.billing.adapter.web.BillingDtos.CheckoutResponse;
 import com.acttub.actingapi.billing.billing.adapter.web.BillingDtos.MeResponse;
 import com.acttub.actingapi.billing.billing.app.SubscriptionService;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -33,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Hidden
 @RestController
 @RequestMapping("/v2/billing")
+@Access(AccessLevel.PROTECTED)
 class BillingController {
     private final SubscriptionService service;
     private final AccessGate auth;

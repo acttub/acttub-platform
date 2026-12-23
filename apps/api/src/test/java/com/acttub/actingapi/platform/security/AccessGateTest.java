@@ -10,7 +10,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.acttub.actingapi.platform.schema.UserStatus;
-import com.acttub.actingapi.platform.security.ConsentGateInterceptor.Gate;
 import com.acttub.actingapi.platform.web.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
@@ -81,7 +80,7 @@ class AccessGateTest {
     }
 
     @Test
-    void everyV2RouteIsProtectedUnlessItIsListedAsOutsideTheGate() {
+    void handlersAreProtectedUnlessMarkedOutsideTheGate() {
         // 게이트 밖: 로그인·갱신·로그아웃, 동의 조회와 제출, 내 계정 조회, 탈퇴, 공개·운영 경로.
         for (String[] open : new String[][] {
                 {"POST", "/v2/auth/login"}, {"POST", "/v2/auth/signup"}, {"POST", "/v2/auth/refresh"},
@@ -90,31 +89,29 @@ class AccessGateTest {
                 {"DELETE", "/v2/me"}, {"DELETE", "/v2/push-tokens"}, {"POST", "/v2/push-opens"}, {"GET", "/v2/admissions"},
                 {"GET", "/v2/admissions/snu"}, {"GET", "/v2/auditions"}, {"GET", "/v2/admin/sessions"},
                 {"POST", "/v2/support/inquiries"}, {"GET", "/health"}}) {
-            assertThat(ConsentGateInterceptor.gateFor(open[0], open[1]))
-                    .as("%s %s", open[0], open[1]).isEqualTo(Gate.NONE);
+            assertThat(HandlerRoutes.level(open[0], open[1]))
+                    .as("%s %s", open[0], open[1]).isEqualTo(AccessLevel.OUTSIDE_GATE);
         }
 
         // 프로필 입력은 동의까지만 — 개인정보를 받기 전에 수집 동의가 끝나 있어야 한다.
-        assertThat(ConsentGateInterceptor.gateFor("PUT", "/v2/me/profile")).isEqualTo(Gate.CONSENT_ONLY);
+        assertThat(HandlerRoutes.level("PUT", "/v2/me/profile")).isEqualTo(AccessLevel.CONSENT_ONLY);
 
-        // 웹 전용 PUT에만 개인정보 동의 관문을 적용한다. 앱 경로와 다른 메서드는 완화하지 않는다.
-        assertThat(ConsentGateInterceptor.gateFor("PUT", "/v2/me/web-attribution")).isEqualTo(Gate.PRIVACY_ONLY);
-        assertThat(ConsentGateInterceptor.gateFor("PUT", "/v2/me/signup-attribution")).isEqualTo(Gate.FULL);
-        assertThat(ConsentGateInterceptor.gateFor("PUT", "/v2/me/airbridge-device")).isEqualTo(Gate.FULL);
+        // 웹 전용 PUT에만 개인정보 동의 관문을 적용한다. 앱 경로는 완화하지 않는다.
+        assertThat(HandlerRoutes.level("PUT", "/v2/me/web-attribution")).isEqualTo(AccessLevel.PRIVACY_ONLY);
+        assertThat(HandlerRoutes.level("PUT", "/v2/me/signup-attribution")).isEqualTo(AccessLevel.PROTECTED);
+        assertThat(HandlerRoutes.level("PUT", "/v2/me/airbridge-device")).isEqualTo(AccessLevel.PROTECTED);
         // 가입 직후 유입 경로 자기 응답(SOMA-649)도 동의·프로필을 끝낸 회원만 쓴다.
-        assertThat(ConsentGateInterceptor.gateFor("PUT", "/v2/me/discovery")).isEqualTo(Gate.FULL);
-        assertThat(ConsentGateInterceptor.gateFor("POST", "/v2/me/web-attribution")).isEqualTo(Gate.FULL);
+        assertThat(HandlerRoutes.level("PUT", "/v2/me/discovery")).isEqualTo(AccessLevel.PROTECTED);
 
-        // 그 밖은 전부 보호 기능이다. 표에 적지 않은 새 경로도 닫힌 채로 시작한다.
+        // 그 밖은 보호 기능이다. 표시를 빠뜨린 핸들러는 HandlerAccessLevelTest 가 잡는다.
         for (String[] guarded : new String[][] {
                 {"POST", "/v2/videos/intents"}, {"POST", "/v2/videos/intents/id/complete"},
                 {"GET", "/v2/practices"}, {"DELETE", "/v2/videos/id"},
                 {"POST", "/v2/coach/start"}, {"GET", "/v2/practices"}, {"GET", "/v2/me/memory"},
                 {"PUT", "/v2/me/memory/goal"}, {"POST", "/v2/push-tokens"}, {"POST", "/v2/me/photo"},
-                {"POST", "/v2/me/photo/complete"}, {"DELETE", "/v2/me/photo"},
-                {"GET", "/v2/something-new"}}) {
-            assertThat(ConsentGateInterceptor.gateFor(guarded[0], guarded[1]))
-                    .as("%s %s", guarded[0], guarded[1]).isEqualTo(Gate.FULL);
+                {"POST", "/v2/me/photo/complete"}, {"DELETE", "/v2/me/photo"}}) {
+            assertThat(HandlerRoutes.level(guarded[0], guarded[1]))
+                    .as("%s %s", guarded[0], guarded[1]).isEqualTo(AccessLevel.PROTECTED);
         }
     }
 }

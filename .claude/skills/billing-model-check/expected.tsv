@@ -17,7 +17,7 @@ first_crash	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어�
 renewal_cancel	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
 renewal_cancel	LedgerMatchesToss	violated	SOMA-1282 past_due 해지의 expire 가 키를 지운 뒤 읽어 둔 키로 결제, 응답 잃음, 재확인이 묻지 않고 failed
 renewal_cancel	PaidIsServedOrRefunded	violated	SOMA-1284 해지의 expire 뒤 읽어 둔 키로 재시도 결제, advance 0행인데 환불 알림 없음
-renewal_cancel	PaidProKept	violated	SOMA-1283 해지가 past_due 를 읽은 뒤 재시도 성공, 해지의 expire 가 결제된 기간을 지움
+renewal_cancel	PaidProKept	holds	상태·기간·재시도 횟수가 그대로일 때만 실패를 반영해 결제 기간을 지킨다
 renewal_cancel	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_withdraw	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
 renewal_withdraw	LedgerMatchesToss	violated	SOMA-1282 자동결제 응답을 잃은 사이 탈퇴, 재확인이 키 없어 묻지 않고 failed
@@ -25,12 +25,12 @@ renewal_withdraw	PaidIsServedOrRefunded	violated	SOMA-1284 스케줄러가 읽�
 renewal_withdraw	PaidProKept	holds	결제된 Pro 기간이 유지됨
 renewal_withdraw	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 renewal_two_servers	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
-renewal_two_servers	LedgerMatchesToss	violated	SOMA-1282 재확인의 낡은 expire 가 키를 지운 뒤 다른 서버가 읽어 둔 키로 결제, 응답 잃음, 묻지 않고 failed
-renewal_two_servers	PaidIsServedOrRefunded	violated	SOMA-1284 재확인의 낡은 expire 뒤 다른 서버가 결제, advance 0행인데 환불 알림 없음
-renewal_two_servers	PaidProKept	violated	SOMA-1283 점유 없는 재확인의 낡은 실패가 다른 서버가 막 결제한 구독을 past_due 로
+renewal_two_servers	LedgerMatchesToss	holds	결제 장부와 토스의 확정 결과가 일치한다
+renewal_two_servers	PaidIsServedOrRefunded	holds	승인된 결제가 구독 기간이나 환불 알림으로 이어진다
+renewal_two_servers	PaidProKept	holds	상태·기간·재시도 횟수가 그대로일 때만 실패를 반영해 결제 기간을 지킨다
 renewal_two_servers	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
 change_card	NoDoubleCharge	holds	같은 기간을 두 번 결제하지 않음
-change_card	LedgerMatchesToss	violated	SOMA-1282 스케줄러의 expire 뒤 카드 재시도가 읽어 둔 키로 결제, 응답 잃음, 재확인이 묻지 않고 failed
-change_card	PaidIsServedOrRefunded	violated	SOMA-1284 스케줄러의 expire 뒤 카드 재시도가 결제, advance 0행인데 환불 알림 없음
-change_card	PaidProKept	violated	SOMA-1283 카드 재시도의 낡은 실패가 스케줄러가 막 결제한 구독을 past_due 로
+change_card	LedgerMatchesToss	holds	결제 장부와 토스의 확정 결과가 일치한다
+change_card	PaidIsServedOrRefunded	holds	승인된 결제가 구독 기간이나 환불 알림으로 이어진다
+change_card	PaidProKept	holds	상태·기간·재시도 횟수가 그대로일 때만 실패를 반영해 결제 기간을 지킨다
 change_card	PeriodOnlyMovesWhenPaid	holds	기간은 결제된 만큼만 늘어남
