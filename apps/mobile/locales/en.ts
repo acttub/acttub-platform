@@ -36,6 +36,9 @@ const en: DeepStringShape<typeof ko> = {
     failRateLimited: 'Please try again in a moment.',
     failNetwork: 'The connection is unstable. Please try again in a moment.',
     failUnknown: "We couldn't check it right now. Please try again in a moment.",
+    proStripTitle: 'Want Pro for free?',
+    lineVoice: 'Invite a friend for 1 free month of Pro · Invite ›',
+    lineLimit: 'Invite a friend, you both get 1 month of Pro · Invite ›',
   },
   loadingText: {
     wait: 'One moment…',
@@ -1943,6 +1946,8 @@ const en: DeepStringShape<typeof ko> = {
     saidLabel: 'What you just said',
     noSpeechYet: 'Nothing recognized yet',
     myTurn: 'Your turn',
+    aiMine: 'AI reads my lines',
+    aiMineReading: 'AI reading',
     together: 'Together',
     spokenDone: 'Done',
     spokenLabel: 'You said',

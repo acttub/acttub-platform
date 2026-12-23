@@ -16,7 +16,7 @@ description: 웹 토스 결제·구독 코드(apps/api billing 모듈의 Subscri
 |---|---|---|
 | NoDoubleCharge | 같은 기간을 토스에서 두 번 결제하지 않는다 | 한 기간 요금이 카드에서 두 번 빠진다 |
 | LedgerMatchesToss | 장부(`billing_payments`)의 done·failed 가 토스의 실제 결과와 같다 | 돈이 나갔는데 장부는 failed 라 아무도 모른다 |
-| PaidIsServedOrRefunded | 하던 요청이 다 끝나고 스케줄러도 할 일이 없으면, 돈이 나간 결제는 구독 기간이 됐거나 환불 알림이 나갔다. 장부가 unknown 인 결제는 운영자 몫이라 뺀다 | 돈만 나가고 Pro 도 환불도 없다 |
+| PaidIsServedOrRefunded | 하던 요청이 다 끝나고 스케줄러도 할 일이 없으면, 돈이 나간 결제는 구독 기간이 됐거나 환불 알림이 나갔다. 둘 다인 결제는 언제도 없다. 장부가 unknown 인 결제는 운영자 몫이라 뺀다 | 돈만 나가고 Pro 도 환불도 없거나, 이용 중인 결제를 환불한다 |
 | PaidProKept | 결제로 열린 Pro 기간은 탈퇴하지 않는 한 끝나기 전에 사라지지 않는다 | 결제한 달에 Pro 가 끊기고 다음 기간 요금을 미리 걷는다 |
 | PeriodOnlyMovesWhenPaid | 구독 기간은 토스에서 실제로 결제된 주문만큼만 늘어난다 | 돈을 안 냈는데 Pro 가 열린다 |
 
@@ -25,7 +25,7 @@ description: 웹 토스 결제·구독 코드(apps/api billing 모듈의 Subscri
 아래 「덮는 코드」를 바꾸는 변경이면 커밋 전에 돌린다.
 
 ```bash
-.claude/skills/billing-model-check/run.sh                  # 시나리오 일곱 개, 맥북 M 칩에서 2~5분
+.claude/skills/billing-model-check/run.sh                  # 모든 시나리오, 맥북 M 칩에서 2~5분
 .claude/skills/billing-model-check/run.sh renewal_cancel   # 고른 시나리오만
 ```
 
@@ -54,7 +54,7 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 위반 경로는 실제 코드에서 다시 걸어야 결함이다.
 
 1. `replay/WebBillingReplayIT.java` 를 `apps/api/src/test/java/com/acttub/actingapi/billing/billing/` 에 복사하고 경로대로
-   테스트를 하나 더한다. 겹침은 스레드 없이, 한 요청이 저장소 메서드에 들어가기 직전(`before.put("<메서드>", ...)`)이나 토스
+   테스트를 하나 더한다. 바탕은 테스트 폴더의 `WebBillingInterleaving` 이다. 겹침은 스레드 없이, 한 요청이 저장소 메서드에 들어가기 직전(`before.put("<메서드>", ...)`)이나 토스
    승인 중(`toss.during`)에 다른 요청을 끝까지 돌려 만든다.
 2. Docker 를 띄우고 `cd apps/api && ./gradlew test --tests 'com.acttub.actingapi.billing.billing.WebBillingReplayIT'` 로 돌린다.
 3. 실제 코드가 경로를 못 걸으면 모델이 틀렸다. 그 걸음을 코드에 맞게 고치고 run.sh 를 다시 돌린다.
@@ -87,18 +87,15 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 - 토스는 멱등 키(주문 ID)의 첫 요청에서 결과를 정하고 같은 키에는 같은 결과를 준다. 응답은 오거나 사라진다. 시간 초과·5xx·
   검증 불일치는 한데 묶은 "결과 모름"이다.
 - 스토어 구독(apple·google)과 PG 심사 결제(`PgReview*`)는 모델 밖이다.
-- 상수를 키우면 상태 수가 빠르게 는다. 가장 큰 `renewal_two_servers` 가 50초쯤 걸린다.
+- 상수를 키우면 상태 수가 빠르게 는다. 상태가 가장 많은 것은 `renewal_withdraw` 다.
 
 ## 알려진 결함
 
-동기화 커밋의 코드를 `replay/WebBillingReplayIT.java` 로 걸어 확인한 결함이다. 기록의 violated 줄은 모두 이 셋 중 하나다.
-결함이 있는 성질은 그 시나리오에서 다른 새 위반을 가린다. 그 성질의 경로를 볼 때는 아는 결함의 경로인지부터 본다.
+지금은 없다. 기록이 모두 holds 이므로 violated 는 곧 새 위반이다.
 
-| 성질 | Jira | 줄거리 |
-|---|---|---|
-| LedgerMatchesToss | SOMA-1282 | 결과 모르는 결제의 재확인이, 빌링키가 지워졌으면 토스에 묻지 않고 failed 로 적는다 |
-| PaidProKept | SOMA-1283 | 해지·재확인·카드 바꾸기가 낡은 상태로 `expire`·`markPastDue` 를 써서 방금 결제된 기간을 지운다 |
-| PaidIsServedOrRefunded | SOMA-1284 | 탈퇴·만료 뒤 읽어 둔 키로 자동결제하고 `advance` 0행에 환불 알림이 없다 |
+모델이 찾았던 결함(SOMA-1281~1284)의 경로는 고쳐진 동작으로 단언한다. 재현은 `replay/WebBillingReplayIT.java`, CI 에서 도는
+회귀 테스트는 `PaidPaymentSettleIT`·`Soma1283PaidPeriodIT`·`BillingRecheckWithoutKeySoma1282IT` 다. 고치지 않고 두는 결함이 생기면
+여기에 성질, Jira 키, 줄거리를 적는다. 그 결함은 같은 시나리오의 같은 성질에서 다른 새 위반을 가린다.
 
 ## 덮는 코드
 
@@ -106,14 +103,14 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 
 | 파일 | 메서드 |
 |---|---|
-| `app/SubscriptionService.java` | startCheckout, complete, register, cancel, renew, applyRenewal, charge, ask |
-| `app/RenewalWorker.java` | runOnce, process, reconcile |
+| `app/SubscriptionService.java` | startCheckout, complete, register, retryWithNewCard, cancel, renew, serveRecorded, applyRenewal, charge, recheck, ask, recordDone, alertRefund |
+| `app/RenewalWorker.java` | runOnce, process, reconcile, reconcileClaimed |
 | `adapter/sched/BillingRenewalScheduler.java` | runOnce 를 할 일이 없을 때까지 부르는 고리 |
-| `adapter/db/PostgresBillingRepository.java` | openCheckout, claimCheckout, finishCheckout, saveCard, openFirstPayment, finishFirstPayment, advance, markPastDue, expire, dropUnpaidKey, cancel, claimDue, release, insertPayment, findPayment, hasUnresolvedPayment, lastPayment, finishPayment, claimUnknownPayment |
+| `adapter/db/PostgresBillingRepository.java` | openCheckout, claimCheckout, finishCheckout, saveCard, openFirstPayment, finishFirstPayment, finishRenewal, finishPaid, advance, markPastDue, expire, dropUnpaidKey, cancel, claimDue, claim, release, insertPayment, findPayment, hasUnresolvedPayment, lastPayment, finishPayment, claimUnknownPayment, claimUnsettledPayment, markRefundAlerted |
 | `adapter/db/PostgresBillingStatusTransitions.java` | activate, advance, markPastDue, expire, cancel, expireForWithdrawal, claimCheckout, finishCheckout, closeOpenCheckoutsForWithdrawal |
 | `adapter/db/BillingSubscriptionJpaRepository.java`, `BillingPaymentJpaRepository.java`, `BillingCheckoutJpaRepository.java` | 위 메서드가 쓰는 SQL |
 | `adapter/db/PostgresBillingAccountErasure.java` | erase(탈퇴 트랜잭션의 결제 단계) |
-| `adapter/toss/TossBillingGateway.java` | approve 의 결과 분류(승인·거절·결과 모름) |
+| `adapter/toss/TossBillingGateway.java` | approve 의 결과 분류(승인·거절·결과 모름), lookup(승인하지 않는 조회) |
 | `domain/BillingRules.java` | RETRY_DELAY, MAX_RETRIES, MAX_UNKNOWN_CHECKS, CHECKOUT_TTL, firstOrderId, renewalOrderId, pro |
 
 `sync:` 는 모델이 아래 파일들을 그린다고 마지막으로 확인한 커밋이고, 줄마다 앞의 값은 그때 그 파일의 내용 해시(git blob 앞
@@ -122,18 +119,18 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 
 <!-- coverage:start -->
 ```
-sync: 8dbd73bb0
-1a2bb507382b apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/SubscriptionService.java
-dff8d2faf399 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/RenewalWorker.java
+sync: 9808b539f
+6c53b8bf44d5 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/SubscriptionService.java
+ffeb4d067086 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/RenewalWorker.java
 49c7adb3ff7d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/sched/BillingRenewalScheduler.java
-6694d673cdfe apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingRepository.java
+0890f3e4bbd4 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingRepository.java
 b7ec62377129 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingStatusTransitions.java
 5696cf506db4 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingSubscriptionJpaRepository.java
-528f4fff7316 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingPaymentJpaRepository.java
+dfa26b85e560 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingPaymentJpaRepository.java
 f93ef46c1ac1 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingCheckoutJpaRepository.java
 11c50fd1037c apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingAccountErasure.java
-6a7bd28c24f0 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/toss/TossBillingGateway.java
+5ebe8744c296 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/toss/TossBillingGateway.java
 97539800acb1 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/domain/BillingRules.java
-5b984b288079 docs/specs/billing/subscription.md
+8365817ce01f docs/specs/billing/subscription.md
 ```
 <!-- coverage:end -->

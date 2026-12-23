@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Platform, Share } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 
 import ReadingNew from '@/app/reading/new';
@@ -45,6 +45,8 @@ jest.mock('@/lib/api', () => ({
     startUploadToUrl: jest.fn(),
     completeScriptUpload: jest.fn(),
     listReadingScripts: jest.fn(),
+    inviteMe: jest.fn(),
+    billingMe: jest.fn(),
   },
 }));
 
@@ -976,4 +978,47 @@ test('붙여넣은 대본이 있으면 뒤로 가기 전에 묻고, 나가기를
   await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]!({ data: { action } } as never));
   await fireEvent.press(await screen.findByText('나가기'));
   expect(mockNavDispatch).toHaveBeenCalledWith(action);
+});
+
+// SOMA-1270 — 무료 대본 3개 팝업 버튼 아래 친구 초대 한 줄.
+test('무료 대본 팝업 버튼 아래 친구 초대 줄이 있고, 누르면 공유를 열어 script_limit 으로 남긴다', async () => {
+  jest.mocked(api.importScript).mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'));
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  await render(<ReadingNew />);
+  await paste();
+  await fireEvent.press(screen.getByText('다음'));
+
+  const line = await screen.findByText('친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›');
+  expect(logEvent).toHaveBeenCalledWith('invite_card_view', { from: 'script_limit' });
+  const dialog = screen.container.queryAll((node) => typeof node.props.onDismiss === 'function')[0];
+  const onDismiss = dialog.props.onDismiss as () => void;
+  await fireEvent.press(line);
+  // 확인창이 완전히 닫힌 뒤(onDismiss)에만 연다. 공유 뒤 확인창은 다시 뜨지 않는다.
+  expect(screen.queryByText('무료는 대본 3개까지 보관해요')).not.toBeOnTheScreen();
+  expect(share).not.toHaveBeenCalled();
+  await act(async () => onDismiss());
+  expect(share).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'invite_share')).toEqual([
+    ['invite_share', { from: 'script_limit', result: 'shared' }],
+  ]);
+  expect(freeLimitLogs()).toEqual([
+    ['free_limit_shown', { kind: 'script', from: 'reading_new' }],
+    ['free_limit_action', { kind: 'script', action: 'invite' }],
+  ]);
+  expect(screen.queryByText('무료는 대본 3개까지 보관해요')).not.toBeOnTheScreen();
+});
+
+test('초대가 닫힌 서버(404)에서는 무료 대본 팝업에 친구 초대 줄이 없다', async () => {
+  jest.mocked(api.importScript).mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'));
+  jest.mocked(api.inviteMe).mockRejectedValue(new ApiError(404, 'closed', 'invite_unavailable'));
+  jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
+  await render(<ReadingNew />);
+  await paste();
+  await fireEvent.press(screen.getByText('다음'));
+
+  expect(await screen.findByText('Pro 보기')).toBeOnTheScreen();
+  await act(async () => {});
+  expect(screen.queryByText('친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›')).not.toBeOnTheScreen();
 });

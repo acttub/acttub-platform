@@ -174,6 +174,65 @@ class TossBillingGatewayTest {
     }
 
     @Test
+    void lookupReadsThePaymentByOrderIdWithoutApproving() {
+        issueServer.expect(requestTo("https://api.tosspayments.com/v1/payments/orders/pro-first-abc"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", BASIC))
+                .andExpect(request -> assertThat(request.getHeaders().get("Idempotency-Key")).isNull())
+                .andRespond(withSuccess(
+                        "{\"status\":\"DONE\",\"orderId\":\"pro-first-abc\",\"totalAmount\":3900,"
+                                + "\"approvedAt\":\"2026-11-02T10:00:00+09:00\"}",
+                        MediaType.APPLICATION_JSON));
+        assertThat(gateway(SECRET).lookup("pro-first-abc")).isEqualTo(
+                new PgReviewGateway.Approval("DONE", "pro-first-abc", 3900, "2026-11-02T10:00:00+09:00"));
+        issueServer.verify();
+        approveServer.verify();
+    }
+
+    @Test
+    void lookupNotFoundServerErrorAndTimeoutAreUnknownNotFailed() {
+        issueServer.expect(requestTo("https://api.tosspayments.com/v1/payments/orders/o-1"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":\"NOT_FOUND_PAYMENT\",\"message\":\"존재하지 않는 결제 정보 입니다.\"}"));
+        assertThatThrownBy(() -> gateway(SECRET).lookup("o-1"))
+                .isInstanceOfSatisfying(GatewayException.class, e -> {
+                    assertThat(e.outcome()).isEqualTo(GatewayException.Outcome.UNKNOWN);
+                    assertThat(e.code()).isEqualTo("NOT_FOUND_PAYMENT");
+                });
+
+        issueServer.reset();
+        issueServer.expect(requestTo("https://api.tosspayments.com/v1/payments/orders/o-1"))
+                .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+        assertThatThrownBy(() -> gateway(SECRET).lookup("o-1"))
+                .isInstanceOfSatisfying(GatewayException.class, e -> {
+                    assertThat(e.outcome()).isEqualTo(GatewayException.Outcome.UNKNOWN);
+                    assertThat(e.code()).isEqualTo("lookup_failed");
+                });
+
+        issueServer.reset();
+        issueServer.expect(requestTo("https://api.tosspayments.com/v1/payments/orders/o-1"))
+                .andRespond(request -> {
+                    throw new IOException("Read timed out");
+                });
+        assertThatThrownBy(() -> gateway(SECRET).lookup("o-1"))
+                .isInstanceOfSatisfying(GatewayException.class, e -> {
+                    assertThat(e.outcome()).isEqualTo(GatewayException.Outcome.UNKNOWN);
+                    assertThat(e.code()).isEqualTo("gateway_unreachable");
+                    assertThat(e.getCause()).isNull();
+                });
+    }
+
+    @Test
+    void lookupWithLiveOrMalformedSecretSendsNothing() {
+        for (String key : new String[] {"live_sk_abcdefgh12345678", "", null}) {
+            assertThatThrownBy(() -> gateway(key).lookup("o-1")).isInstanceOfSatisfying(GatewayException.class,
+                    e -> assertThat(e.code()).isEqualTo("secret_key_not_test"));
+        }
+        issueServer.verify();
+        approveServer.verify();
+    }
+
+    @Test
     void productionClientsUseTheDocumentedTimeouts() {
         assertThat(TossBillingGateway.APPROVE_TIMEOUT.toSeconds()).isGreaterThanOrEqualTo(60);
         assertThat(TossBillingGateway.BASE_URL).isEqualTo("https://api.tosspayments.com");

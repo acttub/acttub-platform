@@ -25,6 +25,7 @@ import com.acttub.actingapi.account.profile.app.ProfileService;
 import com.acttub.actingapi.billing.billing.app.BillingRepository;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Checkout;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.FirstPaymentOpening;
+import com.acttub.actingapi.billing.billing.app.BillingRepository.PaidEffect;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Payment;
 import com.acttub.actingapi.billing.billing.domain.StoreState;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Subscription;
@@ -368,7 +369,7 @@ class BillingRepositoryIT {
     // ---- 구독 상태 ----
 
     @Test
-    @DisplayName("finishFirstPayment 는 결제를 done 으로 적고 같은 트랜잭션에서 expired 구독을 active·결제 기간으로 열며 해지·재시도를 비운다. 두 번 와도 참이고 같다. 활성이 아닌 계정, 이미 expired 가 아닌 구독, 그 사이 스토어 줄로 바뀐 구독은 결제만 done 이고 거짓이다")
+    @DisplayName("finishFirstPayment 는 결제를 done 으로 적고 같은 트랜잭션에서 expired 구독을 active·결제 기간으로 열며 해지·재시도를 비운다. 열었으면 SERVED(effect served), 두 번째는 ALREADY_DONE 이고 바꾸지 않는다. 활성이 아닌 계정, 이미 expired 가 아닌 구독, 그 사이 스토어 줄로 바뀐 구독은 결제만 done(effect pending)이고 UNSERVED 다")
     void finishFirstPaymentRecordsDoneAndOpens() {
         UUID user = member();
         UUID id = subscription(user, "expired", "toss", null);
@@ -377,19 +378,21 @@ class BillingRepositoryIT {
         Payment paid = first(id, user, "first-1");
         billing.openFirstPayment(paid, BillingRules.Plan.MONTHLY, now);
 
-        assertThat(billing.finishFirstPayment(paid, "2026-11-25T12:00:00+09:00", now.plusSeconds(1))).isTrue();
-        assertThat(billing.finishFirstPayment(paid, "2026-11-25T12:00:00+09:00", now.plusSeconds(2))).isTrue();
+        assertThat(billing.finishFirstPayment(paid, "2026-11-25T12:00:00+09:00", now.plusSeconds(1)))
+                .isEqualTo(PaidEffect.SERVED);
+        assertThat(billing.finishFirstPayment(paid, "2026-11-25T12:00:00+09:00", now.plusSeconds(2)))
+                .isEqualTo(PaidEffect.ALREADY_DONE);
 
         assertThat(state(id)).isEqualTo("active " + paid.periodStart() + " " + paid.periodEnd() + " - 0 -");
-        assertThat(jdbc.queryForObject("SELECT status || ' ' || approved_at FROM billing_payments WHERE order_id='first-1'",
-                String.class)).isEqualTo("done 2026-11-25T12:00:00+09:00");
+        assertThat(jdbc.queryForObject("SELECT status || ' ' || effect || ' ' || approved_at FROM billing_payments "
+                + "WHERE order_id='first-1'", String.class)).isEqualTo("done served 2026-11-25T12:00:00+09:00");
 
         UUID gone = member();
         UUID goneId = subscription(gone, "expired", "toss", null);
         Payment orphan = first(goneId, gone, "first-gone");
         billing.openFirstPayment(orphan, BillingRules.Plan.MONTHLY, now);
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", gone);
-        assertThat(billing.finishFirstPayment(orphan, null, now)).isFalse();
+        assertThat(billing.finishFirstPayment(orphan, null, now)).isEqualTo(PaidEffect.UNSERVED);
         assertThat(state(goneId)).startsWith("expired");
 
         UUID racer = member();
@@ -397,7 +400,7 @@ class BillingRepositoryIT {
         Payment late = first(racerId, racer, "first-late");
         billing.openFirstPayment(late, BillingRules.Plan.MONTHLY, now);
         jdbc.update("UPDATE billing_subscriptions SET status='active', current_period_end=? WHERE id=?", at(now), racerId);
-        assertThat(billing.finishFirstPayment(late, null, now)).isFalse();
+        assertThat(billing.finishFirstPayment(late, null, now)).isEqualTo(PaidEffect.UNSERVED);
         assertThat(state(racerId)).startsWith("active - " + now);
 
         UUID switched = member();
@@ -407,11 +410,66 @@ class BillingRepositoryIT {
         assertThat(billing.saveStore(switched, new StoreState(BillingRules.PROVIDER_APPLE, "pro_monthly", "txn-x",
                 BillingRules.Status.EXPIRED, now.minusSeconds(60), now.minusSeconds(1), null), now))
                 .as("승인을 기다리는 사이 스토어 웹훅이 expired 토스 줄을 스토어 줄로 바꾼다").isEqualTo(BillingRepository.StoreSave.SAVED);
-        assertThat(billing.finishFirstPayment(stale, null, now)).as("스토어 줄은 토스 첫 결제로 열지 않는다").isFalse();
+        assertThat(billing.finishFirstPayment(stale, null, now)).as("스토어 줄은 토스 첫 결제로 열지 않는다").isEqualTo(PaidEffect.UNSERVED);
         assertThat(jdbc.queryForObject("SELECT provider || ' ' || status FROM billing_subscriptions WHERE id=?", String.class,
                 switchedId)).isEqualTo("apple expired");
-        assertThat(jdbc.queryForList("SELECT status FROM billing_payments WHERE order_id IN ('first-gone','first-late','first-store')",
-                String.class)).containsExactly("done", "done", "done");
+        assertThat(jdbc.queryForList("SELECT status || ' ' || effect FROM billing_payments "
+                + "WHERE order_id IN ('first-gone','first-late','first-store')", String.class))
+                .containsExactly("done pending", "done pending", "done pending");
+    }
+
+    @Test
+    @DisplayName("finishRenewal 은 결제를 done 으로 적고 같은 트랜잭션에서 구독을 그 기간으로 넘긴다. 넘겼으면 SERVED(effect served), 두 번째는 ALREADY_DONE 이고 바꾸지 않는다. 그 사이 끝났거나 기간이 다른 구독은 결제만 done(effect pending)이고 UNSERVED 다")
+    void finishRenewalRecordsDoneAndAdvances() {
+        Instant end = now.plus(Duration.ofDays(30));
+        for (String status : List.of("active", "canceled", "past_due")) {
+            UUID user = member();
+            UUID id = subscription(user, status, "toss", now);
+            Payment paid = payment(id, user, "renew-" + status, "unknown", now, 1);
+            billing.insertPayment(paid);
+
+            assertThat(billing.finishRenewal(paid, "2026-11-25T12:00:00+09:00", now.plusSeconds(1))).isEqualTo(PaidEffect.SERVED);
+            assertThat(billing.finishRenewal(paid, null, now.plusSeconds(2))).isEqualTo(PaidEffect.ALREADY_DONE);
+
+            assertThat(state(id)).startsWith((status.equals("canceled") ? "canceled " : "active ") + now + " " + end);
+            assertThat(payment("renew-" + status)).isEqualTo("done served 2026-11-25T12:00:00+09:00");
+        }
+
+        UUID gone = member();
+        UUID goneId = subscription(gone, "expired", "toss", now);
+        UUID moved = member();
+        UUID movedId = subscription(moved, "active", "toss", now.plusSeconds(1));
+        Payment ended = payment(goneId, gone, "renew-ended", "unknown", now, 1);
+        Payment other = payment(movedId, moved, "renew-other", "unknown", now, 1);
+        for (Payment paid : List.of(ended, other)) {
+            billing.insertPayment(paid);
+            assertThat(billing.finishRenewal(paid, "2026-11-25T12:00:00+09:00", now)).isEqualTo(PaidEffect.UNSERVED);
+            assertThat(payment(paid.orderId())).isEqualTo("done pending 2026-11-25T12:00:00+09:00");
+        }
+        assertThat(state(goneId)).startsWith("expired - " + now);
+        assertThat(state(movedId)).startsWith("active - " + now.plusSeconds(1));
+    }
+
+    @Test
+    @DisplayName("자동결제 승인을 적는 사이 탈퇴가 구독 줄을 먼저 잡았으면, 그 커밋을 기다렸다가 기간을 넘기지 않고 UNSERVED 다")
+    void finishRenewalAfterAConcurrentWithdrawal() throws Exception {
+        UUID user = member();
+        UUID id = subscription(user, "active", "toss", now);
+        Payment paid = payment(id, user, "renew-race", "unknown", now, 1);
+        billing.insertPayment(paid);
+        Race<Boolean> withdrawal = holdOpen(() -> {
+            profiles.withdraw(user);
+            return true;
+        });
+        try {
+            Future<PaidEffect> later = withdrawal.pool.submit(() -> billing.finishRenewal(paid, null, now));
+            assertThat(awaitStatementWaitingOn("billing_subscriptions")).startsWith("update billing_subscriptions");
+            withdrawal.commit();
+            assertThat(later.get(20, TimeUnit.SECONDS)).isEqualTo(PaidEffect.UNSERVED);
+        } finally {
+            withdrawal.pool.shutdownNow();
+        }
+        assertThat(state(id)).startsWith("expired - " + now);
     }
 
     @Test
@@ -653,6 +711,50 @@ class BillingRepositoryIT {
         assertThat(instant("SELECT updated_at FROM billing_payments WHERE order_id=?", "order-f")).isEqualTo(now.plusSeconds(2));
     }
 
+    @Test
+    @DisplayName("claimUnsettledPayment 는 구독 기간이 되지 못한(effect pending) 결제 중 조용한 하나를 집어 updated_at 을 미루고, "
+            + "markRefundAlerted 는 그 결제만 한 번 refund 로 바꾼다. 구독 기간이 된 결제·실패·옛 결제(NULL)는 집지 않는다(SOMA-1284)")
+    void unsettledPaymentIsClaimedAndMarkedOnce() {
+        UUID user = member();
+        UUID subscription = subscription(user, "active", "toss", now);
+        Payment served = payment(subscription, user, "order-served", "unknown", now, 1);
+        Payment unserved = payment(subscription, user, "order-unserved", "unknown", now, 2);
+        billing.insertPayment(served);
+        billing.insertPayment(unserved);
+        billing.insertPayment(payment(subscription, user, "order-failed", "unknown", now, 3));
+        billing.insertPayment(payment(subscription, user, "order-legacy", "done", now, 4));
+        billing.finishRenewal(served, null, now);
+        billing.finishRenewal(unserved, null, now);
+        billing.finishPayment("order-failed", "failed", null, "REJECT", now);
+
+        assertThat(effects()).containsExactly("order-served served", "order-unserved pending", "order-failed -", "order-legacy -");
+        assertThat(billing.claimUnsettledPayment(now.plus(Duration.ofMinutes(9)), Duration.ofMinutes(10))).isEmpty();
+        Instant later = now.plus(Duration.ofMinutes(11));
+        assertThat(billing.claimUnsettledPayment(later, Duration.ofMinutes(10))).map(Payment::orderId).contains("order-unserved");
+        assertThat(instant("SELECT updated_at FROM billing_payments WHERE order_id=?", "order-unserved")).isEqualTo(later);
+        assertThat(billing.claimUnsettledPayment(later.plusSeconds(1), Duration.ofMinutes(10))).as("방금 집은 결제").isEmpty();
+
+        for (String order : List.of("order-unserved", "order-unserved", "order-served", "order-failed", "order-legacy")) {
+            later = later.plusSeconds(1);
+            billing.markRefundAlerted(order, later);
+        }
+
+        assertThat(effects()).containsExactly("order-served served", "order-unserved refund", "order-failed -", "order-legacy -");
+        assertThat(instant("SELECT updated_at FROM billing_payments WHERE order_id=?", "order-unserved"))
+                .as("두 번째는 바꾸지 않는다").isEqualTo(now.plus(Duration.ofMinutes(11)).plusSeconds(1));
+        assertThat(billing.claimUnsettledPayment(later.plus(Duration.ofHours(1)), Duration.ofMinutes(10))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("advance 는 기간을 넘겼으면 true, 조건이 맞지 않아 0행이면 false 다")
+    void advanceReportsWhetherItMoved() {
+        UUID id = subscription(member(), "active", "toss", now);
+        assertThat(billing.advance(id, now, now.plusSeconds(60), now)).isTrue();
+        assertThat(billing.advance(id, now, now.plusSeconds(60), now)).isFalse();
+        UUID expired = subscription(member(), "expired", "toss", now);
+        assertThat(billing.advance(expired, now, now.plusSeconds(60), now)).isFalse();
+    }
+
     // ---- 스토어 ----
 
     @Test
@@ -713,7 +815,12 @@ class BillingRepositoryIT {
                         "select billing_payments",
                         "update billing_subscriptions", "insert billing_payments on conflict");
         soft.assertThat(statementsOf(() -> billing.finishFirstPayment(opened, null, now)))
-                .containsExactly("select users for update of ue1_0", "update billing_payments", "update billing_subscriptions");
+                .containsExactly("select users for update of ue1_0", "update billing_payments", "update billing_subscriptions",
+                        "update billing_payments");
+        Payment renewal = payment(id, user, "renew-s", "unknown", opened.periodEnd(), 1);
+        billing.insertPayment(renewal);
+        soft.assertThat(statementsOf(() -> billing.finishRenewal(renewal, null, now)))
+                .containsExactly("update billing_payments", "update billing_subscriptions", "update billing_payments");
         soft.assertThat(statementsOf(() -> {
             billing.advance(id, now.plusSeconds(60), now.plusSeconds(120), now);
             return null;
@@ -744,6 +851,12 @@ class BillingRepositoryIT {
             return null;
         })).containsExactly("update billing_payments");
         soft.assertThat(statementsOf(() -> billing.claimUnknownPayment(now, Duration.ofMinutes(5), 3)))
+                .containsExactly("update billing_payments for update skip locked returning");
+        soft.assertThat(statementsOf(() -> {
+            billing.markRefundAlerted("order-s", now);
+            return null;
+        })).containsExactly("update billing_payments");
+        soft.assertThat(statementsOf(() -> billing.claimUnsettledPayment(now, Duration.ofMinutes(5))))
                 .containsExactly("update billing_payments for update skip locked returning");
         soft.assertThat(statementsOf(() -> billing.saveStore(member(), new StoreState(BillingRules.PROVIDER_APPLE,
                 "pro_monthly", "txn-s", BillingRules.Status.ACTIVE, now, now.plusSeconds(60), null), now)))
@@ -882,6 +995,16 @@ class BillingRepositoryIT {
             int attempt) {
         return new Payment(UUID.randomUUID(), subscription, user, orderId, "renewal", 3900, status, periodStart,
                 periodStart.plus(Duration.ofDays(30)), attempt);
+    }
+
+    /** "<상태> <효과> <승인 시각>" */
+    private String payment(String orderId) {
+        return jdbc.queryForObject("SELECT status || ' ' || effect || ' ' || approved_at FROM billing_payments WHERE order_id=?",
+                String.class, orderId);
+    }
+
+    private List<String> effects() {
+        return jdbc.queryForList("SELECT order_id || ' ' || coalesce(effect,'-') FROM billing_payments ORDER BY attempt", String.class);
     }
 
     /** 지금부터 한 달의 첫 결제(unknown). */

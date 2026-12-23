@@ -10,12 +10,13 @@ import * as DocumentPicker from 'expo-document-picker';
 
 import { AdSlot } from '@/components/ad-slot';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
+import { InviteLine } from '@/components/invite-card';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { palette } from '@/constants/palette';
 import { Image } from 'expo-image';
 import { Button, PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
-import { DialogButtons, DialogCard, DialogModal } from '@/components/ui/dialog';
+import { DialogButtons, DialogCard, DialogModal, useAfterDialog } from '@/components/ui/dialog';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { InfoBanner } from '@/components/ui/info-banner';
 import { MASCOT_SIZE } from '@/components/ui/mascot';
@@ -328,11 +329,12 @@ export default function ReadingNew() {
     freeLimitActed.current = false;
     logEvent('free_limit_shown', { kind: 'script', from: 'reading_new' });
   }, [freeLimitOpen]);
-  const freeLimitAction = (action: 'pro' | 'replace' | 'close') => {
+  const freeLimitAction = (action: 'pro' | 'replace' | 'close' | 'invite') => {
     if (freeLimitActed.current) return;
     freeLimitActed.current = true;
     logEvent('free_limit_action', { kind: 'script', action });
   };
+  const invite = useAfterDialog(() => setPopup(null));
   // 안드로이드는 나누는 중에 뒤로 가면 리딩 탭 첫 화면으로 간다(10-27 정함). 나누기는 서버에서 계속되고 리딩 탭에 진행 행이 보인다(SOMA-976).
   // iOS 는 막지 않고 아래 화면으로 그대로 내려간다 — 막으면 밀어서 나가기가 움직이다 취소된 뒤 다시 이동해 부자연스럽다(SOMA-966).
   const splitting = popup?.kind === 'splitting';
@@ -549,7 +551,7 @@ export default function ReadingNew() {
           />
         </DialogCard>
       </DialogModal>
-      <DialogModal visible={!!popup && (popup.kind !== 'checking' || popup.keepModal)} onRequestClose={() => {
+      <DialogModal visible={!!popup && (popup.kind !== 'checking' || popup.keepModal)} onDismissed={invite.onDismissed} onRequestClose={() => {
           if (checking) return;
           if (popup?.kind === 'free_limit') freeLimitAction('close');
           setPopup(null);
@@ -589,6 +591,15 @@ export default function ReadingNew() {
                 router.push({ pathname: '/pro', params: { from: 'script' } });
               }}
               confirmDisabled={popup.busy}
+            />
+            {/* 버튼 아래 가운데 친구 초대 한 줄(SOMA-1270). 누르면 확인창을 닫고 공유 시트를 연다. */}
+            <InviteLine
+              spot="script_limit"
+              disabled={popup.busy}
+              onShare={(share) => {
+                freeLimitAction('invite');
+                invite.closeThen(share);
+              }}
             />
           </DialogCard>
         )}

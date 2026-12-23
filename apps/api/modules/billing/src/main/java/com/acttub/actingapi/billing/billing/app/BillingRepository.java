@@ -71,13 +71,23 @@ public interface BillingRepository {
      * 승인된 첫 결제를 done 으로 적고 같은 트랜잭션에서 구독을 그 결제의 기간으로 연다(expired → active). 그래서 done 이 적힌 뒤
      * 구독이 열리기 전에 다른 첫 결제가 열리지 않는다.
      *
-     * @return 열었으면 참. 계정이 활성이 아니거나(탈퇴) 구독이 이미 expired 가 아니면 열지 않고 거짓이다 — 돈은 나갔다. 결제가 이미
-     *     done 이었으면 먼저 적은 쪽이 맡았으니 아무것도 하지 않고 참이다.
+     * @return 계정이 활성이 아니거나(탈퇴) 구독이 이미 expired 가 아니면 열지 않고 {@link PaidEffect#UNSERVED} 다
      */
-    boolean finishFirstPayment(Payment payment, String approvedAt, Instant now);
+    PaidEffect finishFirstPayment(Payment payment, String approvedAt, Instant now);
 
-    /** 자동결제 성공 — 다음 기간. canceled 는 canceled 로 남고, past_due 는 active 로 돌아간다. */
-    void advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now);
+    /**
+     * 승인된 자동결제를 done 으로 적고 같은 트랜잭션에서 구독을 그 결제의 기간으로 넘긴다({@link #advance} 와 같은 조건). 그래서 done 만
+     * 적히고 기간이 남은 채 서버가 멈추지 않는다(SOMA-1284).
+     *
+     * @return 그 사이 구독이 끝났거나(탈퇴·past_due 해지·만료) 기간이 이미 다르면 넘기지 않고 {@link PaidEffect#UNSERVED} 다
+     */
+    PaidEffect finishRenewal(Payment payment, String approvedAt, Instant now);
+
+    /**
+     * 자동결제 성공 — 다음 기간. canceled 는 canceled 로 남고, past_due 는 active 로 돌아간다. 그 기간 시작이 지금 기간의 끝인
+     * active·canceled·past_due 줄만 바뀐다. 바뀌었으면 true.
+     */
+    boolean advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now);
 
     /**
      * 자동결제 실패. 읽어 둔 구독({@code read})의 상태·기간 끝·재시도 횟수가 그대로이고 active·past_due 일 때만 바꾼다 — 읽은 뒤
@@ -130,10 +140,23 @@ public interface BillingRepository {
     /** 이 구독의 이 기간에 대한 가장 마지막 시도. */
     Optional<Payment> lastPayment(UUID subscriptionId, Instant periodStart);
 
+    /** 결과 모름·실패를 적는다. done 이 된 결제는 바꾸지 않는다. 승인은 {@link #finishFirstPayment}·{@link #finishRenewal} 이 적는다. */
     void finishPayment(String orderId, String status, String approvedAt, String failureCode, Instant now);
 
     /** 결과를 모르는 결제 하나를 같은 키로 다시 물을 차례로 집는다(updated_at 을 now 로 미뤄 겹치지 않게). */
     Optional<Payment> claimUnknownPayment(Instant now, Duration quietFor, int maxChecks);
+
+    /**
+     * 구독 기간이 되지 못한 결제를 환불 대상으로 알렸다고 적는다(effect pending → refund). 효과가 아직 pending 인 done 결제만
+     * 바뀐다(SOMA-1284).
+     */
+    void markRefundAlerted(String orderId, Instant now);
+
+    /**
+     * done 으로 적혔는데 효과가 아직 pending 인 결제 하나를 집는다 — 구독 기간이 되지 못했고 환불 알림을 적기 전에 서버가 멈춘 결제다.
+     * 마지막으로 고친 뒤 {@code quietFor} 가 지난 것만 집고 updated_at 을 now 로 미뤄 겹치지 않게 한다(SOMA-1284).
+     */
+    Optional<Payment> claimUnsettledPayment(Instant now, Duration quietFor);
 
     // ── 스토어 구독(apple·google, 2단계, RevenueCat) ───────────────
 
@@ -147,6 +170,16 @@ public interface BillingRepository {
     boolean expireStore(UUID userId, Instant now);
 
     enum StoreSave { SAVED, BLOCKED }
+
+    /** 승인된 결제를 done 으로 적은 결과({@link #finishFirstPayment}·{@link #finishRenewal}). */
+    enum PaidEffect {
+        /** 구독 기간이 됐다(effect served). */
+        SERVED,
+        /** 돈은 나갔지만 구독 기간이 되지 못했다(effect pending). 부른 쪽이 환불 대상으로 알리고 {@link #markRefundAlerted} 로 적는다. */
+        UNSERVED,
+        /** 이미 done 이었다. 먼저 적은 쪽이 맡았으므로 아무것도 바꾸지 않았다. */
+        ALREADY_DONE
+    }
 
     /** {@link #openFirstPayment} 의 결과. */
     enum FirstPaymentOpening {

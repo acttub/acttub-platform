@@ -7,6 +7,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.billing.billing.app.BillingRepository;
@@ -29,7 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 카드 등록 창의 상태를 바꾸는 조건부 갱신은 {@link PostgresBillingStatusTransitions} 에 모여 있고 모두 한 문장이다.
  *
  * <p>native SQL 로 남은 것: 다른 기능의 표({@code users}·{@code user_profiles}·{@code consent_documents})를 읽거나 잠그는 문장,
- * 갱신할 구독과 확인할 결제를 {@code SKIP LOCKED} 로 집으며 고치는 점유 문장 둘(HQL 은 서브쿼리 안에서 잠그지 못해 읽고 쓰는 두
+ * 갱신할 구독, 결과를 확인할 결제, 환불 알림이 남은 결제를 {@code SKIP LOCKED} 로 집으며 고치는 점유 문장 셋(HQL 은 서브쿼리 안에서 잠그지 못해 읽고 쓰는 두
  * 문장이 된다), 활성 계정만 넣는 스토어 구독 upsert({@code insert … select … on conflict do update}, HQL 이 풀지 못한다)
  * (apps/api/CONTRACT.md §5-9).
  */
@@ -206,14 +207,31 @@ class PostgresBillingRepository implements BillingRepository {
 
     /** 첫 문장으로 탈퇴와 같은 users 행을 잡는다. 탈퇴가 먼저 끝났어도 승인된 결제는 done 으로 적는다. */
     @Override
-    public boolean finishFirstPayment(Payment payment, String approvedAt, Instant now) {
+    public PaidEffect finishFirstPayment(Payment payment, String approvedAt, Instant now) {
         return transaction.execute(tx -> {
             boolean active = lockActiveUser(payment.userId());
-            if (payments.finish(payment.orderId(), "done", approvedAt, null, now) == 0) {
-                return true;
-            }
-            return active && transitions.activate(payment.subscriptionId(), payment.periodStart(), payment.periodEnd(), now) == 1;
+            return finishPaid(payment, approvedAt, now, () -> active && transitions.activate(payment.subscriptionId(),
+                    payment.periodStart(), payment.periodEnd(), now) == 1);
         });
+    }
+
+    /** 탈퇴도 같은 구독 줄을 고치므로 users 행을 잡지 않는다. 탈퇴가 먼저 끝났으면 줄이 expired 라 넘기지 않는다. */
+    @Override
+    public PaidEffect finishRenewal(Payment payment, String approvedAt, Instant now) {
+        return transaction.execute(tx -> finishPaid(payment, approvedAt, now, () -> transitions.advance(payment.subscriptionId(),
+                payment.periodStart(), payment.periodEnd(), now) == 1));
+    }
+
+    /** done(effect pending)을 적고 구독 기간으로 만든다. 됐으면 served 로 적고, 안 됐으면 환불 알림을 기다리는 pending 으로 둔다. */
+    private PaidEffect finishPaid(Payment payment, String approvedAt, Instant now, BooleanSupplier serve) {
+        if (payments.finish(payment.orderId(), "done", approvedAt, null, now) == 0) {
+            return PaidEffect.ALREADY_DONE;
+        }
+        if (!serve.getAsBoolean()) {
+            return PaidEffect.UNSERVED;
+        }
+        payments.settle(payment.orderId(), "served", now);
+        return PaidEffect.SERVED;
     }
 
     /** 탈퇴와 같은 users 행을 잡고 아직 활성인지 본다 — 탈퇴가 먼저 끝났으면 쓰지 않는다(CONTRACT 32, common 「탈퇴와 겹친 쓰기」). */
@@ -222,8 +240,9 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
-    public void advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now) {
-        transaction.executeWithoutResult(tx -> transitions.advance(subscriptionId, periodStart, periodEnd, now));
+    public boolean advance(UUID subscriptionId, Instant periodStart, Instant periodEnd, Instant now) {
+        Integer updated = transaction.execute(tx -> transitions.advance(subscriptionId, periodStart, periodEnd, now));
+        return updated != null && updated == 1;
     }
 
     @Override
@@ -329,6 +348,27 @@ class PostgresBillingRepository implements BillingRepository {
                 .setParameter("now", at(now))
                 .setParameter("quiet", at(now.minus(quietFor)))
                 .setParameter("maxChecks", maxChecks))).map(PostgresBillingRepository::payment));
+    }
+
+    @Override
+    public void markRefundAlerted(String orderId, Instant now) {
+        transaction.executeWithoutResult(tx -> payments.settle(orderId, "refund", now));
+    }
+
+    @Override
+    public Optional<Payment> claimUnsettledPayment(Instant now, Duration quietFor) {
+        return transaction.execute(tx -> first(NativeTuples.list(entityManager.createNativeQuery("""
+                UPDATE billing_payments SET updated_at=CAST(:now AS timestamptz)
+                WHERE id = (
+                    SELECT id FROM billing_payments
+                    WHERE status='done' AND effect='pending' AND updated_at < CAST(:quiet AS timestamptz)
+                    ORDER BY updated_at
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED)
+                RETURNING
+                """ + PAYMENT_COLUMNS, Tuple.class)
+                .setParameter("now", at(now))
+                .setParameter("quiet", at(now.minus(quietFor))))).map(PostgresBillingRepository::payment));
     }
 
     private static <T> Optional<T> first(List<T> rows) {

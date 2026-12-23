@@ -28,6 +28,10 @@ const ko = {
     failRateLimited: '잠시 뒤 다시 해 주세요.',
     failNetwork: '연결이 불안정해요. 잠시 뒤 다시 해 주세요.',
     failUnknown: '지금은 확인하지 못했어요. 잠시 뒤 다시 해 주세요.',
+    // Pro 에 막히는 자리의 초대 줄(SOMA-1270). 누르면 바로 공유 시트를 연다.
+    proStripTitle: '돈 안 내고 써 보려면',
+    lineVoice: '친구 초대하면 Pro 1개월 무료 · 초대하기 ›',
+    lineLimit: '친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›',
   },
   // 버튼을 누른 뒤 기다릴 때 로딩 표시 대신 보여 주는 문구(SOMA-828). 화면을 열 때 데이터를 기다리는 동안에는 아무것도 띄우지 않는다.
   loadingText: {
@@ -1939,6 +1943,9 @@ const ko = {
     saidLabel: '방금 말한 것',
     noSpeechYet: '아직 인식된 말이 없어요',
     myTurn: '내 차례',
+    // 「내 대사 AI로」(SOMA-1249)
+    aiMine: '내 대사 AI로',
+    aiMineReading: 'AI가 읽는 중',
     together: '함께',
     spokenDone: '다 말했어요',
     spokenLabel: '말한 것',
