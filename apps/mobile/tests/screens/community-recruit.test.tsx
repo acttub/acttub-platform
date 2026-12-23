@@ -91,6 +91,19 @@ describe('글쓰기', () => {
     expect((api.createPartnerRecruitment as jest.Mock).mock.calls[0][0]).not.toHaveProperty('anonymous');
   });
 
+  test('모집을 켠 채 다른 분류로 옮기면 모집이 꺼져, 자유로 돌아와도 익명 선택이 남는다', async () => {
+    mockParams = { category: 'free' };
+    await render(<CommunityNewScreen />);
+    await fireEvent.press(await screen.findByRole('checkbox', { name: '상대역 모집으로 쓰기' }));
+    await fireEvent.press(screen.getByRole('radio', { name: '질문' }));
+    await fireEvent.press(screen.getByRole('checkbox', { name: '익명으로 올리기' }));
+    await fireEvent.press(screen.getByRole('radio', { name: '자유' }));
+
+    expect(screen.getByRole('checkbox', { name: '상대역 모집으로 쓰기' })).not.toBeChecked();
+    expect(screen.queryByLabelText('필요한 역할')).not.toBeOnTheScreen();
+    expect(screen.getByRole('checkbox', { name: '익명으로 올리기' })).toBeChecked();
+  });
+
   test('제목은 일반 글에서는 선택이지만, 모집을 켜면 제목이 있어야 올리기가 켜진다', async () => {
     mockParams = { category: 'free' };
     await render(<CommunityNewScreen />);

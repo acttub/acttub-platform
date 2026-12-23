@@ -264,7 +264,10 @@ export default function CommunityNewScreen() {
                   disabled={editing && category !== c.slug}
                   phLabel={`community_new_category_${c.slug}`}
                   onPress={() => {
-                    if (!editing) setCategory(c.slug);
+                    if (editing) return;
+                    setCategory(c.slug);
+                    // 모집은 자유 칸에서만 쓴다. 켜 둔 채 옮기면 다른 칸에서 고른 사진·익명이 자유로 돌아왔을 때 모집 요청에서 빠진다.
+                    if (c.slug !== 'free') setRecruit(false);
                   }}
                 />
               ))}
