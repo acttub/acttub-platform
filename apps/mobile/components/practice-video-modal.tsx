@@ -2,6 +2,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ModalStatusBar } from '@/components/ui/modal-status-bar';
 import { palette } from '@/constants/palette';
 import { translate as t } from '@/lib/i18n';
 
@@ -19,6 +20,7 @@ export function PracticeVideoModal({ uri, onClose }: { uri: string | null; onClo
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={Boolean(uri)} animationType="fade" onRequestClose={onClose}>
+      <ModalStatusBar style="light" />
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.head}>
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t('common.close')} hitSlop={12}>
