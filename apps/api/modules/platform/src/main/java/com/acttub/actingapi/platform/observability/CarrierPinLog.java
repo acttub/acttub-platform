@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 
 import jdk.jfr.consumer.RecordedEvent;
@@ -25,6 +26,7 @@ import org.slf4j.LoggerFactory;
 public final class CarrierPinLog {
     static final int MAX_PLACES = 20;
     private static final int STACK_LINES = 20;
+    private static final long MAX_BYTES_ON_DISK = 16L << 20;
     private static final String EVENT = "jdk.VirtualThreadPinned";
     private static final Logger LOG = LoggerFactory.getLogger(CarrierPinLog.class);
 
@@ -35,17 +37,28 @@ public final class CarrierPinLog {
         }
     }
 
+    private static final class FirstPin {
+        static {
+            LockSupport.parkNanos(1_000_000);
+        }
+    }
+
     private final long windowNanos;
     // 아래 셋은 JFR 스트림의 스레드 하나만 읽고 쓴다.
     private final Map<String, Pins> pinsByPlace = new LinkedHashMap<>();
     private int skipped;
-    private long windowStarted = System.nanoTime();
+    private long nextWrite = System.nanoTime();
 
     private CarrierPinLog(Duration window) {
         this.windowNanos = window.toNanos();
     }
 
-    /** 캐리어 수를 한 줄 남기고, 묶인 자리를 10초마다 모아 남긴다. 기록을 켜지 못해도 서버는 뜬다. */
+    /**
+     * 캐리어 수를 한 줄 남기고, 묶인 자리를 많아야 10초에 한 번 모아 남긴다. 기록을 켜지 못해도 서버는 뜬다.
+     *
+     * <p>켜자마자 한 번 일부러 묶는다. 기록에 쓰는 클래스를 요청이 들어오기 전에 모두 불러 두지 않으면, 첫 묶임이 멈춤으로 이어질 때
+     * 기록 스레드도 클래스를 불러오다 같은 jar 락에 걸려 한 줄도 남기지 못한다.
+     */
     public static void start() {
         try {
             LOG.atInfo()
@@ -53,6 +66,7 @@ public final class CarrierPinLog {
                             .getParallelism())
                     .log("virtual thread scheduler");
             start(Duration.ofSeconds(10));
+            Thread.ofVirtual().start(FirstPin::new);
         } catch (RuntimeException unavailable) {
             LOG.warn("carrier pin log unavailable", unavailable);
         }
@@ -62,9 +76,10 @@ public final class CarrierPinLog {
         CarrierPinLog log = new CarrierPinLog(window);
         RecordingStream stream = new RecordingStream();
         stream.setReuse(false); // 창이 끝날 때까지 이벤트를 쥐고 있는다
+        stream.setMaxSize(MAX_BYTES_ON_DISK); // 읽는 스레드가 막혀도 임시 파일이 끝없이 크지 않는다. 쓸 자리가 없으면 JFR 이 JVM 을 끝낸다
         stream.enable(EVENT).withoutThreshold().withStackTrace();
         stream.onEvent(EVENT, log::add);
-        stream.onFlush(log::writeWhenWindowEnds); // JFR 이 1초마다 부른다
+        stream.onFlush(log::writeAtMostOncePerWindow); // JFR 이 1초마다 부른다
         stream.startAsync();
         return stream;
     }
@@ -78,8 +93,8 @@ public final class CarrierPinLog {
         }
     }
 
-    private void writeWhenWindowEnds() {
-        if (System.nanoTime() - windowStarted < windowNanos) return;
+    private void writeAtMostOncePerWindow() {
+        if (pinsByPlace.isEmpty() || System.nanoTime() - nextWrite < 0) return;
         pinsByPlace.forEach((place, pins) -> LOG.atInfo()
                 .addKeyValue("at", place)
                 .addKeyValue("count", pins.count())
@@ -92,7 +107,7 @@ public final class CarrierPinLog {
         if (skipped > 0) LOG.atInfo().addKeyValue("count", skipped).log("carrier pins skipped");
         pinsByPlace.clear();
         skipped = 0;
-        windowStarted = System.nanoTime();
+        nextWrite = System.nanoTime() + windowNanos;
     }
 
     private static String firstAppFrameOrTop(RecordedEvent pin) {

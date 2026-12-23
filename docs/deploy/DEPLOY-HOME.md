@@ -213,7 +213,13 @@ sum by (at) (sum_over_time({environment="prod", service="api"} |= "carrier pinne
 
 - `at`은 스택에서 처음 나오는 우리 코드(없으면 맨 위 줄), `count`는 10초 동안 그 자리에서 묶인 횟수, `max_ms`·`reason`·`stack`은 그중
   가장 길었던 묶임의 시간·이유·스택 위쪽이다. 10초에 20자리까지 남기고, 넘친 횟수는 `carrier pins skipped`에 적는다.
-- 묶임은 풀린 뒤에 남는다. 서버가 멈춰 풀리지 않은 묶임과 끄기 직전 10초는 없으므로, 멈춘 동안에는 스레드 덤프로 본다.
+- API가 뜰 때마다 `CarrierPinLog$FirstPin` 줄이 하나 남는다. 기록이 도는지 보려고 일부러 묶은 것이다.
+- 묶임은 풀린 뒤에 남는다. 서버가 멈춰 풀리지 않은 묶임과 끄기 직전 10초는 남지 않는다. 멈춘 서버는 다시 띄우기 전에 아래
+  명령으로 스레드 덤프를 API 로그에 남긴다. 이미지에 `jcmd`가 없어 신호로 뜬다.
+
+```bash
+docker compose --env-file .env --env-file release.env exec -T api sh -c 'kill -3 1'
+```
 
 ## 4. 코드 배포 복구
 

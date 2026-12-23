@@ -23,7 +23,8 @@
 #   4. deploy.sh 가 release.env 를 쓰고 → pull → up → healthy 대기 → proxy 경유 /health 의 commit(api 이미지가 구워진 커밋)
 #      대조까지 초록으로 끝난다(빈 볼륨. Flyway 는 api 기동의 일부). 도는 서비스는 api·db·proxy·web 뿐이고
 #      호스트 포트를 publish 하지 않는다
-#   5. api 컨테이너 안에서 curl /health → 200, "status":"ok", services 목록, commit == 커밋 앞 7자. JVM 의 캐리어 수가 Dockerfile 의 값
+#   5. api 컨테이너 안에서 curl /health → 200, "status":"ok", services 목록, commit == 커밋 앞 7자. JVM 의 캐리어 수가 Dockerfile 의 값이고
+#      묶임 기록이 돌며 임시 파일은 /dev/shm 에 있다
 #   6. web 컨테이너 안에서 GET / → 200(사이트 URL 이 HTML 에 새겨짐), GET /health → 200 이고 본문이 api 의
 #      것과 같다(rewrites 가 http://api:8080 으로 넘기고 front 망의 그 이름은 proxy 다), /ort/*·/fonts/pretendard/* → 200.
 #      proxy 경유(터널이 보는 길) /health 도 같다 — 그 길은 proxy:3000 → web(rewrites) → proxy:8080 → api 다. 터널이 보는
@@ -322,6 +323,11 @@ carriers="$(grep -oE 'virtualThreadScheduler\.parallelism=[0-9]+' "$API_DIR/Dock
 carrier_line="$(compose logs --no-color --no-log-prefix api | grep -F '"virtual thread scheduler"' || true)"
 grep -Eq "\"parallelism\":${carriers}[,}]" <<< "$carrier_line" || fail "캐리어 수가 $carriers 가 아니다: $carrier_line"
 echo "  parallelism=$carriers"
+
+step "묶임 기록이 돌고(뜰 때 일부러 묶은 줄) 임시 파일이 디스크가 아니라 메모리에 있다"
+pin_line="$(compose logs --no-color --no-log-prefix api | grep -F '"carrier pinned"' || true)"
+grep -qF 'CarrierPinLog$FirstPin' <<< "$pin_line" || fail "뜰 때 일부러 묶은 줄이 로그에 없다"
+compose exec -T api sh -c 'ls /dev/shm/*/*.jfr' || fail "/dev/shm 에 JFR 임시 파일이 없다"
 
 # ── 6. 웹 경유 (web 컨테이너 안에서) ───────────────────────────────────────────
 # 웹 이미지에는 curl 이 없어 node 의 fetch 로 부른다. 서버는 HOSTNAME=0.0.0.0(IPv4)에 묶이므로

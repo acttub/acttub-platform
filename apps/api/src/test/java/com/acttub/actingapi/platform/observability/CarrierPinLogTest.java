@@ -35,6 +35,13 @@ class CarrierPinLogTest {
         stream = CarrierPinLog.start(Duration.ofSeconds(3));
     }
 
+    /** 첫 묶임은 바로 적히고 그 뒤 3초의 묶임이 한 번에 적힌다. 모아 적는지 보려면 창을 먼저 연다. */
+    private void openWindow() throws InterruptedException {
+        pinCarrierInClassInit("com.acttub.First", 5);
+        await().atMost(Duration.ofSeconds(20)).until(() -> !lines("carrier pinned").isEmpty());
+        events.list.clear();
+    }
+
     @AfterEach
     void stop() {
         stream.close();
@@ -43,6 +50,7 @@ class CarrierPinLogTest {
 
     @Test
     void pinsAtOnePlaceBecomeOneLineThatNamesTheCode() throws Exception {
+        openWindow();
         for (int i = 0; i < 3; i++) pinCarrierInClassInit("com.acttub.Nap", 40);
 
         await().atMost(Duration.ofSeconds(20)).until(() -> !lines("carrier pinned").isEmpty());
@@ -59,6 +67,7 @@ class CarrierPinLogTest {
 
     @Test
     void placesOverTheLimitAreOnlyCounted() throws Exception {
+        openWindow();
         for (int i = 0; i < CarrierPinLog.MAX_PLACES + 5; i++) pinCarrierInClassInit("com.acttub.Nap" + i, 5);
 
         await().atMost(Duration.ofSeconds(20)).until(() -> !lines("carrier pins skipped").isEmpty());
