@@ -318,6 +318,7 @@ COLUMN community_comments.author_id ord=3 type=uuid len=- null=NO default=-
 COLUMN community_comments.body ord=4 type=text len=- null=NO default=-
 COLUMN community_comments.created_at ord=6 type=timestamptz len=- null=NO default=now()
 COLUMN community_comments.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
+COLUMN community_comments.parent_comment_id ord=9 type=uuid len=- null=YES default=-
 COLUMN community_comments.post_id ord=2 type=uuid len=- null=NO default=-
 COLUMN community_comments.status ord=5 type=text len=- null=NO default='visible'::text
 COLUMN community_comments.updated_at ord=7 type=timestamptz len=- null=NO default=now()
@@ -1314,6 +1315,7 @@ CONSTRAINT community_comments community_comments_author_id_not_null NOT NULL aut
 CONSTRAINT community_comments community_comments_body_not_null NOT NULL body
 CONSTRAINT community_comments community_comments_created_at_not_null NOT NULL created_at
 CONSTRAINT community_comments community_comments_id_not_null NOT NULL id
+CONSTRAINT community_comments community_comments_parent_comment_id_fkey FOREIGN KEY (parent_comment_id) REFERENCES community_comments(id) ON DELETE SET NULL
 CONSTRAINT community_comments community_comments_pkey PRIMARY KEY (id)
 CONSTRAINT community_comments community_comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT community_comments community_comments_post_id_not_null NOT NULL post_id
@@ -2096,6 +2098,7 @@ INDEX CREATE INDEX idx_blog_posts_status_published ON public.blog_posts USING bt
 INDEX CREATE INDEX idx_community_alias_post ON public.community_anonymous_aliases USING btree (post_id, ordinal)
 INDEX CREATE INDEX idx_community_blocks_blocker ON public.community_blocks USING btree (blocker_id)
 INDEX CREATE INDEX idx_community_comments_author ON public.community_comments USING btree (author_id)
+INDEX CREATE INDEX idx_community_comments_parent ON public.community_comments USING btree (parent_comment_id) WHERE (parent_comment_id IS NOT NULL)
 INDEX CREATE INDEX idx_community_comments_post_created ON public.community_comments USING btree (post_id, created_at, id)
 INDEX CREATE INDEX idx_community_post_images_unattached ON public.community_post_images USING btree (created_at) WHERE (post_id IS NULL)
 INDEX CREATE INDEX idx_community_post_images_uploader ON public.community_post_images USING btree (uploader_id)

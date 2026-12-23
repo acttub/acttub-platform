@@ -31,6 +31,7 @@ import com.acttub.actingapi.community.community.app.CommunityRepository.PostWrit
 import com.acttub.actingapi.community.community.app.DuplicateReport;
 import com.acttub.actingapi.community.community.app.InvalidImage;
 import com.acttub.actingapi.community.community.app.NotAuthor;
+import com.acttub.actingapi.community.community.app.ParentCommentNotFound;
 import com.acttub.actingapi.community.community.app.Page;
 import com.acttub.actingapi.community.community.app.ReportingOwnContent;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
@@ -294,14 +295,14 @@ class CommunityRepositoryIT {
         post(author, id(2), "hidden", now);
         post(author, id(3), "deleted", now);
 
-        CommunityComment created = community.createComment(id(1), writer, "댓글", false);
+        CommunityComment created = community.createComment(id(1), writer, "댓글", false, null);
         assertThat(created.body()).isEqualTo("댓글");
         assertThat(created.postId()).isEqualTo(id(1));
         assertThat(created.status()).isEqualTo("visible");
         assertThat(commentCount(id(1))).isEqualTo(1);
-        assertThatThrownBy(() -> community.createComment(id(2), writer, "댓글", false))
+        assertThatThrownBy(() -> community.createComment(id(2), writer, "댓글", false, null))
                 .isInstanceOf(CommunityContentNotFound.class);
-        assertThatThrownBy(() -> community.createComment(id(3), writer, "댓글", false))
+        assertThatThrownBy(() -> community.createComment(id(3), writer, "댓글", false, null))
                 .isInstanceOf(CommunityContentNotFound.class);
 
         comment(id(1), writer, id(61), "hidden");
@@ -321,6 +322,51 @@ class CommunityRepositoryIT {
         assertThat(jdbc.queryForList("SELECT status FROM community_comments WHERE author_id=? ORDER BY id", String.class, writer))
                 .containsExactlyInAnyOrder("deleted", "deleted", "deleted");
         assertThat(instant("SELECT updated_at FROM community_posts WHERE id=?", id(1))).isEqualTo(now);
+    }
+
+    @Test
+    @DisplayName("답글: 상위 댓글 아래 한 단계로 붙고 답글에 답해도 같은 상위 댓글에 붙는다. 다른 글·지운·가린·없는 댓글에는 ParentCommentNotFound. 지운 상위 댓글은 답글이 있을 때만 빈자리로 남고 내용·작성자가 없다. 댓글 수는 답글을 포함한다")
+    void repliesGroupUnderOneParent() {
+        UUID author = member();
+        UUID writer = member();
+        UUID viewer = member();
+        post(author, id(1), "visible", now);
+        post(author, id(2), "visible", now);
+        CommunityComment parent = community.createComment(id(1), writer, "상위", false, null);
+        CommunityComment reply = community.createComment(id(1), author, "답글", false, parent.id());
+        CommunityComment nested = community.createComment(id(1), writer, "답글의 답", true, reply.id());
+        assertThat(parent.parentCommentId()).isNull();
+        assertThat(reply.parentCommentId()).isEqualTo(parent.id());
+        assertThat(nested.parentCommentId()).as("한 단계까지만").isEqualTo(parent.id());
+        assertThat(nested.anonymous()).isTrue();
+        assertThat(commentCount(id(1))).isEqualTo(3);
+
+        assertThatThrownBy(() -> community.createComment(id(2), writer, "다른 글", false, parent.id()))
+                .isInstanceOf(ParentCommentNotFound.class);
+        assertThatThrownBy(() -> community.createComment(id(1), writer, "없는 댓글", false, UUID.randomUUID()))
+                .isInstanceOf(ParentCommentNotFound.class);
+        comment(id(1), writer, id(71), "hidden");
+        assertThatThrownBy(() -> community.createComment(id(1), author, "가린 댓글", false, id(71)))
+                .isInstanceOf(ParentCommentNotFound.class);
+
+        community.deleteComment(parent.id(), writer);
+        assertThatThrownBy(() -> community.createComment(id(1), author, "지운 댓글", false, parent.id()))
+                .isInstanceOf(ParentCommentNotFound.class);
+        assertThat(commentCount(id(1))).as("지운 상위 댓글만 빠진다").isEqualTo(2);
+
+        List<CommunityComment> listed = community.listComments(id(1), viewer, null, 20).items();
+        CommunityComment placeholder = listed.stream().filter(c -> c.id().equals(parent.id())).findFirst().orElseThrow();
+        assertThat(placeholder.placeholder()).isTrue();
+        assertThat(placeholder.body()).isEqualTo("삭제된 댓글입니다");
+        assertThat(placeholder.authorId()).isNull();
+        assertThat(placeholder.authorNickname()).isNull();
+        assertThat(listed.stream().filter(c -> parent.id().equals(c.parentCommentId())).count()).isEqualTo(2);
+        assertThat(listed.stream().map(CommunityComment::id)).doesNotContain(id(71));
+
+        community.deleteComment(reply.id(), author);
+        community.deleteComment(nested.id(), writer);
+        assertThat(community.listComments(id(1), viewer, null, 20).items().stream().map(CommunityComment::id))
+                .as("답글이 모두 없으면 지운 상위 댓글도 나오지 않는다").doesNotContain(parent.id());
     }
 
     @Test
@@ -457,7 +503,7 @@ class CommunityRepositoryIT {
                 () -> community.updatePost(id(1), author, "고침", "본문", List.of()),
                 () -> community.likePost(id(1), other),
                 () -> community.unlikePost(id(1), other),
-                () -> community.createComment(id(1), other, "익명", true),
+                () -> community.createComment(id(1), other, "익명", true, null),
                 () -> {
                     community.createReport(other, "post", id(1), "spam", null);
                     return null;
@@ -493,7 +539,7 @@ class CommunityRepositoryIT {
             lock(probe, "SELECT 1 FROM community_posts WHERE id=? FOR KEY SHARE", id(1));
             pool.submit(() -> community.updatePost(id(1), author, "막히지 않음", "본문", null)).get(20, TimeUnit.SECONDS);
             pool.submit(() -> community.incrementViewCount(id(1))).get(20, TimeUnit.SECONDS);
-            CommunityComment comment = pool.submit(() -> community.createComment(id(1), other, "댓글", false))
+            CommunityComment comment = pool.submit(() -> community.createComment(id(1), other, "댓글", false, null))
                     .get(20, TimeUnit.SECONDS);
             pool.submit(() -> {
                 community.deleteComment(comment.id(), other);
@@ -835,16 +881,16 @@ class CommunityRepositoryIT {
         assertThat(statementsOf(() -> community.unlikePost(post, other)))
                 .containsExactly(postLock, "delete community_post_likes", "update community_posts", posts);
         CommunityComment[] comment = new CommunityComment[1];
-        assertThat(statementsOf(() -> comment[0] = community.createComment(post, other, "댓글", false)))
+        assertThat(statementsOf(() -> comment[0] = community.createComment(post, other, "댓글", false, null)))
                 .containsExactly(posts, imageRead, "insert community_comments", "update community_posts",
                         "select community_comments", "select community_anonymous_aliases");
-        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true)))
+        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true, null)))
                 .as("익명 번호를 처음 받을 때")
                 .containsExactly(posts, imageRead, postLock, "select community_anonymous_aliases",
                         "select community_anonymous_aliases", "insert community_anonymous_aliases on conflict",
                         "select community_anonymous_aliases", "insert community_comments", "update community_posts", "select community_comments",
                         "select community_anonymous_aliases");
-        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true)))
+        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true, null)))
                 .as("받은 번호가 있을 때")
                 .containsExactly(posts, imageRead, postLock, "select community_anonymous_aliases",
                         "insert community_comments", "update community_posts", "select community_comments",

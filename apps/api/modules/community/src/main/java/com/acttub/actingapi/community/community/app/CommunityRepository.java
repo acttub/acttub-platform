@@ -108,9 +108,12 @@ public interface CommunityRepository {
     Page<CommunityComment> listComments(UUID postId, UUID viewerId, String cursor, Integer limit);
 
     /**
+     * @param parentCommentId 답하려는 댓글. {@code null} 이면 일반 댓글이다. 답글에 답하면 그 답글의 상위 댓글 아래에 붙는다(한 단계)
      * @throws CommunityContentNotFound 글이 없을 때
+     * @throws ParentCommentNotFound 상위 댓글이 없거나 이 글의 것이 아니거나 지워졌거나 가려졌을 때
      */
-    CommunityComment createComment(UUID postId, UUID authorId, String body, boolean anonymous);
+    CommunityComment createComment(
+            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId);
 
     /**
      * @throws CommunityContentNotFound 댓글이 없거나 이미 지워졌을 때

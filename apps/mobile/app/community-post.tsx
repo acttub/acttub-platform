@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type StyleProp, type TextStyle } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type ScrollViewInstance, type StyleProp, type TextInputInstance, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
@@ -28,6 +28,7 @@ import { errorStatus } from '@/lib/api-request';
 import { useAuth } from '@/lib/auth';
 import {
   COMMENT_MAX,
+  EMPTY_COMPOSER,
   authorId,
   avatarSeed,
   boardFailure,
@@ -38,6 +39,9 @@ import {
   isMine,
   isPostAuthor,
   postWriteFailure,
+  hasCommentText,
+  threadComments,
+  withReplyTo,
   relativeTime,
   type CommunityComment,
   type CommunityPost,
@@ -66,19 +70,42 @@ export default function CommunityPostScreen() {
   const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [commentCursor, setCommentCursor] = useState<string | null>(null);
   const [failed, setFailed] = useState<'gone' | 'error' | 'member_only' | 'deactivated' | null>(null);
-  const [draft, setDraft] = useState('');
+  const [composer, setComposer] = useState(EMPTY_COMPOSER);
+  /** `replyTo` 가 있으면 입력칸 위에 「○○님에게 답글」을 보인다. */
+  const { draft, replyTo } = composer;
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const composerRef = useRef<TextInputInstance>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  /** 댓글 줄의 자리(스크롤 내용 기준). 키보드가 올라올 때 답할 댓글을 보이는 자리로 옮기는 데 쓴다. */
+  const commentBoxes = useRef(new Map<string, { y: number; height: number }>());
+  const scrollY = useRef(0);
+  /** 답글 달기를 누른 뒤 보이게 둘 댓글. 사용자가 직접 스크롤하면 놓는다. */
+  const revealId = useRef<string | null>(null);
   const [reportTarget, setReportTarget] = useState<Target | null>(null);
   const [reporting, setReporting] = useState(false);
   /** 글 열기 기록은 처음 받았을 때 한 번만 — 돌아와 다시 받을 때는 남기지 않는다. */
   const opened = useRef(false);
   const changeDraft = useCallback((v: string) => {
-    setDraft(v);
+    setComposer((c) => ({ ...c, draft: v }));
     setSendError(null);
   }, []);
   // 허용 범위 밖 글자는 입력 단계에서 뺀다(SOMA-922, 댓글은 strict).
   const readable = useReadableInput(changeDraft);
+
+  const changeReplyTo = (target: CommunityComment | null) => {
+    setComposer((c) => withReplyTo(c, target));
+    setSendError(null);
+    revealId.current = target?.id ?? null;
+  };
+
+  /** 키보드와 답글 줄이 올라와 목록이 줄면, 답할 댓글이 그 뒤에 가리지 않게 스크롤한다. */
+  const revealReplyTarget = (visible: number) => {
+    const box = revealId.current ? commentBoxes.current.get(revealId.current) : undefined;
+    if (!box) return;
+    const bottom = box.y + box.height;
+    if (bottom > scrollY.current + visible) scrollRef.current?.scrollTo({ y: bottom - visible, animated: true });
+  };
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -158,16 +185,19 @@ export default function CommunityPostScreen() {
     }
   };
 
+  const canSend = hasCommentText(composer) && !sending;
+
   const submitComment = async () => {
     const body = draft.trim();
-    if (!post || !body || sending || !requireLogin()) return;
+    if (!post || !canSend || !requireLogin()) return;
     setSending(true);
     setSendError(null);
     try {
-      const created = await api.createCommunityComment(post.id, { body });
+      const created = await api.createCommunityComment(post.id, replyTo ? { body, parent_comment_id: replyTo.id } : { body });
       setComments((prev) => [...prev, created]);
+      setComposer(EMPTY_COMPOSER);
+      revealId.current = null;
       setPost((p) => (p ? { ...p, comment_count: p.comment_count + 1 } : p));
-      setDraft('');
       logEvent('community_comment_create', { post_id: post.id });
     } catch (e) {
       setSendError(postWriteFailure(e) === 'contact' ? t('communityNew.contactError') : t('communityPost.commentFail'));
@@ -235,7 +265,13 @@ export default function CommunityPostScreen() {
         router.back();
       } else {
         await api.deleteCommunityComment(target.id);
-        setComments((prev) => prev.filter((c) => c.id !== target.id));
+        // 답글이 남은 상위 댓글은 빈자리로 두어 묶음을 잇고, 답글이 없으면 지운다(서버 목록과 같은 규칙).
+        setComments((prev) =>
+          prev.some((c) => c.parent_comment_id === target.id)
+            ? prev.map((c) => (c.id === target.id ? { ...c, placeholder: true, body: '', author: null, author_name: null, is_mine: false, mine: false } : c))
+            : prev.filter((c) => c.id !== target.id),
+        );
+        setComposer((c) => (c.replyTo?.id === target.id ? withReplyTo(c, null) : c));
         setPost((p) => (p ? { ...p, comment_count: Math.max(0, p.comment_count - 1) } : p));
       }
     } catch {
@@ -353,7 +389,6 @@ export default function CommunityPostScreen() {
   }
 
   const postTarget: Target = { type: 'post', id: post.id, authorId: authorId(post) };
-  const canSend = draft.trim().length > 0 && !sending;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -370,7 +405,19 @@ export default function CommunityPostScreen() {
         }
       />
       <KeyboardLift aboveSafeBottom>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={scrollRef}
+          testID="community-post-scroll"
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          scrollEventThrottle={16}
+          onScroll={(e) => {
+            scrollY.current = e.nativeEvent.contentOffset.y;
+          }}
+          onScrollBeginDrag={() => {
+            revealId.current = null;
+          }}
+          onLayout={(e) => revealReplyTarget(e.nativeEvent.layout.height)}>
           {isHiddenPost(post) && isMine(post) ? (
             <View style={styles.hidden}>
               <Feather name="eye-off" size={16} color={palette.textSub} />
@@ -448,10 +495,21 @@ export default function CommunityPostScreen() {
           <View style={styles.divider} />
 
           {commentsLoaded && comments.length === 0 ? <InlineEmpty title={t('communityPost.firstComment')} /> : null}
-          {comments.map((comment) => {
+          {threadComments(comments).map(({ comment, reply }) => {
+            if (comment.placeholder) {
+              return (
+                <View key={comment.id} style={styles.comment} testID="comment-placeholder">
+                  <Text style={styles.placeholderText}>{t('communityPost.deletedComment')}</Text>
+                </View>
+              );
+            }
             const mine = isMine(comment);
             return (
-              <View key={comment.id} style={styles.comment}>
+              <View
+                key={comment.id}
+                style={[styles.comment, reply && styles.reply]}
+                testID={reply ? 'comment-reply' : undefined}
+                onLayout={(e) => commentBoxes.current.set(comment.id, e.nativeEvent.layout)}>
                 <DefaultAvatar size={28} radius={14} seed={avatarSeed(comment)} />
                 <View style={styles.commentMain}>
                   <View style={styles.commentHead}>
@@ -475,6 +533,19 @@ export default function CommunityPostScreen() {
                   <Text style={styles.commentBody} selectable>
                     {comment.body}
                   </Text>
+                  <Pressable
+                    style={({ pressed }) => [styles.replyButton, pressed && styles.pressed]}
+                    hitSlop={8}
+                    onPress={() => {
+                      if (!requireLogin()) return;
+                      changeReplyTo(comment);
+                      composerRef.current?.focus();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('communityPost.replyA11y', { name: displayName(comment) })}
+                    ph-label="community_comment_reply">
+                    <Text style={styles.replyButtonText}>{t('communityPost.reply')}</Text>
+                  </Pressable>
                 </View>
               </View>
             );
@@ -488,8 +559,19 @@ export default function CommunityPostScreen() {
 
         <View style={styles.bar}>
           {sendError || readable.hint ? <InlineErrorLine message={sendError ?? readable.hint ?? ''} /> : null}
+          {replyTo ? (
+            <View style={styles.replyBanner}>
+              <Text style={styles.replyBannerText} numberOfLines={1}>
+                {t('communityPost.replyingTo', { name: displayName(replyTo) })}
+              </Text>
+              <Pressable onPress={() => changeReplyTo(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('communityPost.replyCancel')} ph-label="community_reply_cancel">
+                <Feather name="x" size={16} color={palette.textSub} />
+              </Pressable>
+            </View>
+          ) : null}
           {/* 댓글 입력은 챌린지 댓글과 같은 Chat/Composer 다(SOMA-1052) — 보낼 수 없으면 보내기를 그리지 않는다. */}
           <ChatComposer
+            inputRef={composerRef}
             value={draft}
             onChangeText={readable.onChangeText}
             onFocus={() => {
@@ -595,6 +677,12 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   commentBody: { ...type.body2, color: palette.text },
+  reply: { marginLeft: space[8], paddingVertical: space[2] },
+  placeholderText: { ...type.body2, color: palette.textMeta },
+  replyButton: { alignSelf: 'flex-start', paddingTop: space[1] },
+  replyButtonText: { ...type.caption, color: palette.textSub },
+  replyBanner: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingVertical: space[1] },
+  replyBannerText: { ...type.caption, color: palette.textSub, flex: 1 },
   more: { alignItems: 'center', paddingVertical: space[3] },
   moreText: { ...type.body2Bold, color: palette.blueDeep },
   bar: {

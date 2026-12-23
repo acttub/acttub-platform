@@ -12,6 +12,7 @@
 import type { components } from './api/v2-schema';
 import { classifyUnprocessable, errorCode, errorStatus } from './api-request.ts';
 import { translate } from './i18n.ts';
+import { sanitizeInput } from './practice/readable-text.ts';
 import { postedAtLabel } from './time-label.ts';
 
 export type CommunityAuthor = {
@@ -61,6 +62,10 @@ export type CommunityComment = Authored & {
   body: string;
   created_at: string;
   updated_at?: string | null;
+  /** 답글이면 아래에 묶일 상위 댓글 id(한 단계). 일반 댓글·옛 서버는 없다. */
+  parent_comment_id?: string | null;
+  /** 지워졌거나 가려진 상위 댓글의 빈자리 — 답글 묶음을 잇는다. 내용·작성자가 없다. */
+  placeholder?: boolean;
 };
 
 export type CommunityCategory = { slug: string; name: string; description?: string | null };
@@ -124,6 +129,70 @@ export function authorId(item: Authored): string | null {
 /** 기본 얼굴 색을 정할 씨앗 — 작성자 id, 없으면 이름. 같은 사람은 글·댓글 어디서나 같은 색이다. */
 export function avatarSeed(item: Authored): string {
   return authorId(item) ?? displayName(item);
+}
+
+/** 화면에 그릴 댓글 한 줄 — `reply` 면 한 단계 들여 쓴다. */
+export type CommentRow = { comment: CommunityComment; reply: boolean };
+
+/**
+ * 서버가 준 작성순 댓글을 「상위 댓글 → 그 답글(작성순)」 묶음으로 다시 늘어놓는다. 서버 순서는 건드리지 않고 그리는 순서만 바꾼다.
+ * 상위 댓글이 목록에 없는 답글(차단 등으로 안 보이는 사람의 댓글에 단 것)은 제 자리에 들여 쓴 채 둔다.
+ */
+export function threadComments(comments: CommunityComment[]): CommentRow[] {
+  const ids = new Set(comments.map((c) => c.id));
+  const replies = new Map<string, CommunityComment[]>();
+  for (const c of comments) {
+    const parent = c.parent_comment_id;
+    if (parent && ids.has(parent)) replies.set(parent, [...(replies.get(parent) ?? []), c]);
+  }
+  const rows: CommentRow[] = [];
+  for (const c of comments) {
+    const parent = c.parent_comment_id;
+    if (parent && ids.has(parent)) continue;
+    rows.push({ comment: c, reply: !!parent });
+    for (const r of replies.get(c.id) ?? []) rows.push({ comment: r, reply: true });
+  }
+  return rows;
+}
+
+/**
+ * 이 댓글에 답할 때 입력칸에 미리 넣는 「@이름 」. 답글은 모두 상위 댓글 아래 한 단계로 묶여 누구에게 한 말인지 안 보이므로,
+ * 답글에 답할 때만 넣는다. 입력칸이 받지 않는 글자는 이름에서도 뺀다 — 남겨 두면 다음 글자를 칠 때 이름이 바뀐다.
+ */
+function replyMention(target: CommunityComment): string {
+  if (!target.parent_comment_id) return '';
+  const name = sanitizeInput(displayName(target), 'strict').trim();
+  return name ? `@${name} ` : '';
+}
+
+/** 쓰던 글에서 앞서 넣은 @이름(`prev`)만 `next` 로 바꾼다. `next` 가 비었으면 뺀다. 나머지 글은 그대로 둔다. */
+function swapMention(draft: string, prev: string, next: string): string {
+  if (prev) {
+    const at = draft.indexOf(prev);
+    if (at >= 0) return draft.slice(0, at) + next + draft.slice(at + prev.length);
+    // 이름 뒤 빈칸만 지운 경우.
+    const bare = prev.trimEnd();
+    if (draft.endsWith(bare)) return draft.slice(0, -bare.length) + next;
+  }
+  return next + draft;
+}
+
+/** 댓글 입력칸. `mention` 은 미리 넣은 「@이름 」이라 바꾸거나 뺄 때 이것만 건드린다. */
+export type CommentComposer = { draft: string; replyTo: CommunityComment | null; mention: string };
+export const EMPTY_COMPOSER: CommentComposer = { draft: '', replyTo: null, mention: '' };
+
+/** 답할 댓글을 바꾼다. 쓰던 글은 두고 앞서 넣은 @이름만 바꾸며, null 이면 @이름만 뺀다. */
+export function withReplyTo(composer: CommentComposer, replyTo: CommunityComment | null): CommentComposer {
+  const mention = replyTo ? replyMention(replyTo) : '';
+  const draft = swapMention(composer.draft, composer.mention, mention);
+  if (draft.length <= COMMENT_MAX) return { draft, replyTo, mention };
+  // 이름까지 넣으면 글자 수를 넘는다 — 쓰던 글을 자르지 않고 이름을 넣지 않는다.
+  return { draft: swapMention(composer.draft, composer.mention, ''), replyTo, mention: '' };
+}
+
+/** 보낼 글이 있는가. 미리 넣은 @이름만 있으면 아직 쓴 글이 없는 것이다. */
+export function hasCommentText({ draft, mention }: CommentComposer): boolean {
+  return swapMention(draft, mention, '').trim().length > 0;
 }
 
 /** 신고로 가려져 나만 보는 글인가. */

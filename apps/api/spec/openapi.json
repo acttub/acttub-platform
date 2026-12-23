@@ -11575,6 +11575,16 @@
             "type" : "boolean",
             "default" : false,
             "title" : "Anonymous"
+          },
+          "parent_comment_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "답하려는 댓글의 id. 보내면 그 댓글 아래 답글로 달리고(답글에 답하면 같은 묶음), 안 보내면 일반 댓글이다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Parent Comment Id"
           }
         },
         "required" : [ "body" ],
@@ -11638,6 +11648,21 @@
             "type" : "string",
             "format" : "date-time",
             "title" : "Updated At"
+          },
+          "parent_comment_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "답글이면 아래에 묶일 상위 댓글의 id(한 단계). 일반 댓글은 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Parent Comment Id"
+          },
+          "placeholder" : {
+            "type" : "boolean",
+            "description" : "true 면 지워졌거나 가려진 상위 댓글의 빈자리다(본문은 안내 문구, 작성자 없음). 답글 묶음을 잇는 용도이고 신고·삭제할 수 없다",
+            "title" : "Placeholder"
           }
         },
         "required" : [ "anonymous", "author", "author_name", "body", "created_at", "id", "is_mine", "mine", "post_id", "status", "updated_at" ],

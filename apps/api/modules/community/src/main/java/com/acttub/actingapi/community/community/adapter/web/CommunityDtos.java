@@ -231,7 +231,13 @@ final class CommunityDtos {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "mine 과 같다")
             @JsonProperty("is_mine") boolean isMine,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime createdAt,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt) {
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                    description = "답글이면 아래에 묶일 상위 댓글의 id(한 단계). 일반 댓글은 null")
+            UUID parentCommentId,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                    description = "true 면 지워졌거나 가려진 상위 댓글의 빈자리다(본문은 안내 문구, 작성자 없음). 답글 묶음을 잇는 용도이고 신고·삭제할 수 없다")
+            boolean placeholder) {
     }
 
     @Schema(name = "CommentListResponse", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -244,7 +250,9 @@ final class CommunityDtos {
     @Schema(name = "CommentWriteRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record CommentWriteRequest(
             @NotNull @Schema(minLength = 1, maxLength = 1000) String body,
-            @Schema(defaultValue = "false") Boolean anonymous) {
+            @Schema(defaultValue = "false") Boolean anonymous,
+            @Schema(nullable = true, description = "답하려는 댓글의 id. 보내면 그 댓글 아래 답글로 달리고(답글에 답하면 같은 묶음), 안 보내면 일반 댓글이다")
+            @JsonProperty("parent_comment_id") UUID parentCommentId) {
         CommentWriteRequest {
             anonymous = anonymous == null ? Boolean.FALSE : anonymous;
         }
