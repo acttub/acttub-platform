@@ -45,15 +45,16 @@ class PostgresNotificationRepository implements NotificationRepository {
                       OR (b.blocker_id=n.actor_user_id AND b.blocked_id=n.user_id)))
             """;
     /**
-     * 게시판 알림의 대상을 지금 열 수 있는가 — 댓글·글이 보이고, (실명 글이면) 글쓴이와 받는 사람 사이에 차단이 없다. 익명 글은 차단으로
-     * 가리지 않는 게시판 규칙을 따른다.
+     * 게시판 알림의 대상을 지금 열 수 있는가 — 댓글·글이 보이고, 글이 글쓴이와의 차단으로 가려지지 않았다. 사람 차단은 게시판의
+     * {@code CommunityVisibilitySpecification} 과 같게 본다: 익명 글은 차단 시각 뒤에 올라온 것만 가린다.
      */
     private static final String COMMUNITY_TARGET = """
             EXISTS(SELECT 1 FROM community_comments tc JOIN community_posts tp ON tp.id=tc.post_id
                    WHERE tc.id=n.community_comment_id AND tc.status='visible' AND tp.status='visible'
-                     AND (tp.anonymous OR NOT EXISTS(SELECT 1 FROM user_blocks tb
-                            WHERE (tb.blocker_id=n.user_id AND tb.blocked_id=tp.author_id)
-                               OR (tb.blocker_id=tp.author_id AND tb.blocked_id=n.user_id))))
+                     AND NOT EXISTS(SELECT 1 FROM user_blocks tb
+                            WHERE ((tb.blocker_id=n.user_id AND tb.blocked_id=tp.author_id)
+                                OR (tb.blocker_id=tp.author_id AND tb.blocked_id=n.user_id))
+                              AND (NOT tp.anonymous OR tp.created_at>tb.created_at)))
             """;
     /** 대상을 지금 열 수 있는가. 반응 알림은 공개 조건의 참여작, 종료는 보이는 챌린지, AI 완료는 본인의 남은 참여작. */
     private static final String AVAILABLE = """

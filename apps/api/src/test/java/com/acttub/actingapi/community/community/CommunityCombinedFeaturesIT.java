@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** 게시판 기능 둘 이상이 겹치는 자리: 답글·익명·차단·대사별 이야기·모집·제목 없는 글. */
+/** 게시판 기능 둘 이상이 겹치는 자리: 답글·익명·차단·알림·대사별 이야기·모집·제목 없는 글. */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
 @AutoConfigureMockMvc
 class CommunityCombinedFeaturesIT {
@@ -137,6 +137,44 @@ class CommunityCombinedFeaturesIT {
                 "{\"video_id\":\"" + UUID.randomUUID() + "\",\"question\":\"어때요?\",\"anonymous\":true}")
                 .getStatus()).isEqualTo(422);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM community_posts", Integer.class)).isZero();
+    }
+
+    /** 익명 댓글·답글의 알림은 이름 없이 오고, 차단 뒤 익명으로 쓴 것은 알림도 오지 않는다. */
+    @Test
+    void anonymousRepliesNotifyWithoutANameAndNotAtAllAfterABlock() throws Exception {
+        String post = write(viewer, "{\"category_slug\":\"free\",\"body\":\"이야기해요\"}");
+        String mine = comment(viewer, post, "내 댓글", false, null);
+        comment(blocked, post, "익명 답글", true, mine);
+
+        JsonNode inbox = json(get("/v2/me/notifications?include=community"), viewer, null, 200);
+        JsonNode group = inbox.path("groups").get(0);
+        assertThat(group.path("kind").stringValue(null)).isEqualTo("comment_replied");
+        assertThat(group.path("actor_name").isNull()).isTrue();
+        assertThat(group.path("comment_excerpt").stringValue(null)).isEqualTo("익명 답글");
+        assertThat(inbox.toString()).doesNotContain("차단된이").doesNotContain(blocked.toString());
+
+        block(viewer, blocked);
+        comment(blocked, write(third, "{\"category_slug\":\"free\",\"body\":\"다른 글\"}"), "상관없는 댓글", true, null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id = ?", Integer.class, viewer)).isOne();
+    }
+
+    /** 알림의 글도 게시판과 같은 차단 조건으로 열린다: 차단 전 익명 글은 열리고 차단 뒤 익명 글은 열리지 않는다. */
+    @Test
+    void aNotificationTargetFollowsTheSameBlockRuleAsTheBoard() throws Exception {
+        String post = write(blocked, linePost(challenge()));
+        String mine = comment(viewer, post, "내 댓글", false, null);
+        comment(third, post, "내 댓글에 답글", false, mine);
+        block(blocked, viewer);
+
+        assertThat(perform(get("/v2/community/posts/" + post), viewer, null).getStatus()).isEqualTo(200);
+        JsonNode open = json(get("/v2/me/notifications?include=community"), viewer, null, 200).path("groups").get(0);
+        assertThat(open.path("target_available").booleanValue()).isTrue();
+
+        jdbc.update("UPDATE user_blocks SET created_at = created_at - interval '1 day'");
+        assertThat(perform(get("/v2/community/posts/" + post), viewer, null).getStatus()).isEqualTo(404);
+        JsonNode closed = json(get("/v2/me/notifications?include=community"), viewer, null, 200).path("groups").get(0);
+        assertThat(closed.path("target_available").booleanValue()).isFalse();
+        assertThat(closed.path("comment_excerpt").isNull()).isTrue();
     }
 
     private static MockHttpServletRequestBuilder close(String postId) {
