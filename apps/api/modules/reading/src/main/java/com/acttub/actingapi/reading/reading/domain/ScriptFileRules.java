@@ -35,8 +35,11 @@ public final class ScriptFileRules {
     public static final Set<ScriptImportFailure> KEPT_SPLIT_FAILURES =
             EnumSet.of(ScriptImportFailure.FAILED, ScriptImportFailure.NOT_SCRIPT, ScriptImportFailure.NO_CHARACTERS);
 
-    /** 한 번에 도는 읽기 수. 50MB PDF 하나의 작업 집합이 128MB 아래였다(SOMA-593 C2 측정). */
-    public static final int READ_CONCURRENCY = 2;
+    /**
+     * 서버의 CPU 가 1.5 라 뽑기 둘이 겹치면 다른 요청이 쓸 몫이 남지 않는다(SOMA-1405). 50MB PDF 하나의 작업 집합이 128MB 아래였다
+     * (SOMA-593 C2 측정).
+     */
+    public static final int READ_CONCURRENCY = 1;
 
     /** 읽기 자리를 기다리는 시간. 넘으면 429 로 다시 시도하게 한다. */
     public static final Duration READ_WAIT = Duration.ofSeconds(10);

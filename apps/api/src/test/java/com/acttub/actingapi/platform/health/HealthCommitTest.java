@@ -7,6 +7,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.PropertyPlaceholderAutoConfiguration;
+import org.springframework.boot.availability.ApplicationAvailabilityBean;
+import org.springframework.boot.availability.AvailabilityChangeEvent;
+import org.springframework.boot.availability.ReadinessState;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
@@ -37,7 +40,7 @@ class HealthCommitTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(PropertyPlaceholderAutoConfiguration.class))
-            .withUserConfiguration(HealthController.class);
+            .withUserConfiguration(HealthController.class, ApplicationAvailabilityBean.class);
 
     @Test
     void fortyCharacterShaIsCutToSevenLikePython() {
@@ -90,6 +93,7 @@ class HealthCommitTest {
     }
 
     private static String commitOf(ApplicationContext context) {
-        return context.getBean(HealthController.class).health().commit();
+        AvailabilityChangeEvent.publish(context, ReadinessState.ACCEPTING_TRAFFIC);
+        return context.getBean(HealthController.class).health().getBody().commit();
     }
 }

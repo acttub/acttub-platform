@@ -29,6 +29,8 @@ import com.acttub.actingapi.account.profile.domain.Profile;
 import com.acttub.actingapi.account.profile.domain.ProfileName;
 import com.acttub.actingapi.account.profile.domain.SignupAttribution;
 import com.acttub.actingapi.account.profile.domain.SignupClient;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientVersionFilter;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.web.ApiValidationException;
@@ -54,11 +56,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 내 계정. 조회와 탈퇴는 게이트 밖이고, 프로필 저장은 동의 게이트만, 사진은 보호 기능이다 —
- * 어느 경로가 어느 게이트를 지나는지는 {@code platform/security/ConsentGateInterceptor} 의 표가
+ * 어느 핸들러가 어느 게이트를 지나는지는 접근 등급 표시({@code @Access})가
  * 정하고, 여기서는 같은 단계의 주체를 받는다(같은 요청에서는 다시 묻지 않는다).
  */
 @RestController
 @RequestMapping("/v2/me")
+@Access(AccessLevel.PROTECTED)
 class ProfileController {
     private static final Pattern WEB_ATTRIBUTION_VALUE = Pattern.compile(SignupAttribution.WEB_VALUE_PATTERN);
 
@@ -80,6 +83,7 @@ class ProfileController {
             description = "Successful Response",
             content = @Content(schema = @Schema(implementation = MeResponse.class)))
     @GetMapping
+    @Access(AccessLevel.OUTSIDE_GATE)
     MeResponse getMe(HttpServletRequest request) {
         var user = auth.rateLimitedUser(request);
         return response(profiles.find(user.id()));
@@ -104,6 +108,7 @@ class ProfileController {
                 content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
     })
     @PutMapping("/profile")
+    @Access(AccessLevel.CONSENT_ONLY)
     MeResponse saveProfile(@Valid @RequestBody ProfileRequest body, HttpServletRequest request) {
         var user = auth.consentedUser(request);
         ProfileName name = new ProfileName(body.name());
@@ -232,6 +237,7 @@ class ProfileController {
                 content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
     })
     @PutMapping("/web-attribution")
+    @Access(AccessLevel.PRIVACY_ONLY)
     ResponseEntity<Void> recordWebAttribution(
             @Valid @RequestBody WebAttributionRequest body, HttpServletRequest request) {
         var user = auth.privacyConsentedUser(request);
@@ -359,6 +365,7 @@ class ProfileController {
             description = "처음이든 다시든 같은 응답",
             content = @Content(schema = @Schema(implementation = WithdrawnResponse.class)))
     @DeleteMapping
+    @Access(AccessLevel.OUTSIDE_GATE)
     WithdrawnResponse deleteMe(HttpServletRequest request) {
         var user = auth.rateLimitedUser(request);
         return new WithdrawnResponse("deactivated", profiles.withdraw(user.id()));

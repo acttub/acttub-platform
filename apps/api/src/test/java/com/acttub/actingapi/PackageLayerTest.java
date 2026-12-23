@@ -44,7 +44,7 @@ class PackageLayerTest {
      * 도메인 모듈이 아닌 최상위 패키지. 나머지 최상위 패키지가 도메인 모듈이고, 그 아래 첫 마디가 기능이다
      * ({@code com.acttub.actingapi.<모듈>.<기능>}, ADR-042). {@link #everyFeatureIsInTheTable}이 기능을 훑어 표와 대조한다.
      */
-    private static final Set<String> NOT_DOMAIN_MODULES = Set.of("platform", "integration", "openapi", "operation");
+    private static final Set<String> NOT_DOMAIN_MODULES = Set.of("platform", "integration", "openapi", "operation", "warmup");
 
     /** 층 이름 전부. 목록에 <b>없는</b> 층이 생겼는지 보는 데도 쓴다. */
     private static final List<String> LAYERS = List.of("domain", "app", "adapter", "schema");

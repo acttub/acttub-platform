@@ -1,31 +1,45 @@
 package com.acttub.actingapi.community.challenge.adapter.db;
 
+import java.time.Instant;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.community.challenge.app.UserBlocking;
+import com.acttub.actingapi.platform.web.ApiException;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
-/** 트랜잭션을 열지 않는다 — 부르는 쪽의 것에 참여한다. 차단한 시각은 DB 의 기본값(지금)이다. */
 @Repository
 class PostgresUserBlocking implements UserBlocking {
 
     private final EntityManager entityManager;
+    private final UserBlockJpaRepository blocks;
+    private final EntryLocks locks;
+    private final AccountRowLock accountRows;
 
-    PostgresUserBlocking(EntityManager entityManager) {
+    PostgresUserBlocking(EntityManager entityManager, UserBlockJpaRepository blocks, EntryLocks locks, AccountRowLock accountRows) {
         this.entityManager = entityManager;
+        this.blocks = blocks;
+        this.locks = locks;
+        this.accountRows = accountRows;
     }
 
     @Override
-    public void block(UUID blockerId, UUID blockedId) {
-        entityManager.createQuery("""
-                        insert into UserBlockEntity (id, blockerId, blockedId) values (:id, :blockerId, :blockedId)
-                        on conflict (blockerId, blockedId) do nothing
-                        """)
-                .setParameter("id", UUID.randomUUID())
-                .setParameter("blockerId", blockerId)
-                .setParameter("blockedId", blockedId)
-                .executeUpdate();
+    @Transactional
+    public void block(UUID blockerId, UUID blockedId, Counterpart counterpart, Instant now) {
+        boolean exists = locks.people(blockerId, blockedId, true);
+        if (!exists || counterpart == Counterpart.ACTIVE_ONLY && !accountRows.lockActive(blockedId)) {
+            throw new ApiException(404, "user_not_found");
+        }
+        blocks.insertUnlessBlocked(UUID.randomUUID(), blockerId, blockedId, now);
+    }
+
+    @Override
+    @Transactional
+    public void unblock(UUID blockerId, UUID blockedId) {
+        locks.people(blockerId, blockedId, true);
+        blocks.remove(blockerId, blockedId);
     }
 
     @Override

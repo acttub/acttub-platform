@@ -10,6 +10,8 @@ import com.acttub.actingapi.community.challenge.app.ReactionRepository.Saved;
 import com.acttub.actingapi.community.challenge.app.ReactionRepository.SavedEntries;
 import com.acttub.actingapi.community.challenge.app.ReactionService;
 import com.acttub.actingapi.community.challenge.app.ReportRepository.Receipt;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.*;
 /** 좋아요·저장·댓글·차단·신고 (challenge.react, challenge.block, challenge.report). 한국어 앱 회원 전용이다. */
 @RestController
 @RequestMapping("/v2")
+@Access(AccessLevel.PROTECTED)
 class ReactionController {
     private final ReactionService reactions;
     private final ChallengeMembers members;

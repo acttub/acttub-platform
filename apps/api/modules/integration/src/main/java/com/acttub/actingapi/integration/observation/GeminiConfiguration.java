@@ -83,6 +83,11 @@ class GeminiConfiguration {
     }
 
     @Bean
+    GeminiSdkWarmup geminiSdkWarmup(FailureReporter failureReporter) {
+        return new GeminiSdkWarmup(failureReporter);
+    }
+
+    @Bean
     GeminiGateway geminiGateway(@Qualifier("geminiClient") Client client) {
         return new GoogleGenAiGateway(client);
     }

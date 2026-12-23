@@ -32,8 +32,10 @@
   댓글 쓰기가 422 `community_contact_info`로 거절된다. 판정은 보수적이다 — 평범한 문장이 막히지 않는 쪽을 택하고 전자우편은 보지 않는다.
 - 차단은 사람 단위 `user_blocks`를 챌린지와 함께 쓴다(challenge.block, ADR-032). 어느 쪽이 걸었든 서로의 실명 글·댓글이
   보이지 않는다. 0.1.0 전의 `community_blocks`는 옮기지 않고 그대로 읽어 차단한 쪽에서만 가린다. 익명 행은 차단으로 가리지 않는다.
-- 게시판에서는 차단 걸기(`POST /v2/community/blocks`, `user_blocks`에 넣는다, 자기 자신은 400 `cannot_block_self`)만 하고, 차단 목록 보기와 풀기는 챌린지와 같은
-  `/v2/me/blocks`([challenge.block](../challenge/block.md))로 한다. 게시판의 차단 목록(`GET /v2/community/blocks`)·풀기
+- 게시판에서는 차단 걸기(`POST /v2/community/blocks`, `user_blocks`에 넣는다, 자기 자신은 400 `cannot_block_self`, 없는 사람은 404
+  `user_not_found`)만 하고, 차단 목록 보기와 풀기는 챌린지와 같은
+  `/v2/me/blocks`([challenge.block](../challenge/block.md))로 한다. 걸기는 챌린지와 같은 길로 넣되, 탈퇴한 사람도 차단된다(챌린지의
+  걸기는 404다). 게시판의 차단 목록(`GET /v2/community/blocks`)·풀기
   (`DELETE /v2/community/blocks/{blocked_id}`)는 앱·웹이 부르지 않아 SOMA-1126에서 지웠다. `/v2/me/blocks`는 `user_blocks`만
   보여 주고 풀므로 0.1.0 전 `community_blocks` 행은 목록에 나오지 않고 풀 수도 없다.
 - 없는 분류로 글을 쓰면 404 `category_not_found`, 남의 글을 고치거나 지우거나 남의 댓글을 지우면 403 `not_author`, 글·댓글 목록의

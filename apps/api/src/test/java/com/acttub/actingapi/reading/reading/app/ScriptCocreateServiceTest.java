@@ -29,7 +29,10 @@ import com.acttub.actingapi.reading.reading.app.ScriptCocreateService.View;
 import com.acttub.actingapi.reading.reading.app.ScriptViews.ScriptView;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Experience;
 import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTokens;
 import com.acttub.actingapi.platform.web.ApiException;
+import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -50,6 +53,7 @@ class ScriptCocreateServiceTest {
 
     MemoryRepository repo;
     FakeModel model;
+    RecordingLlmTelemetry telemetry;
     ScriptService scripts;
     Clock clock;
     ScriptCocreateService service;
@@ -58,9 +62,10 @@ class ScriptCocreateServiceTest {
     void setUp() {
         repo = new MemoryRepository();
         model = new FakeModel();
+        telemetry = new RecordingLlmTelemetry();
         scripts = mock(ScriptService.class);
         clock = Clock.fixed(Instant.parse("2026-10-22T03:00:00Z"), ZoneOffset.UTC);
-        service = new ScriptCocreateService(repo, model, scripts, MAPPER, clock, n -> 0);
+        service = new ScriptCocreateService(repo, model, scripts, MAPPER, telemetry, clock, n -> 0);
     }
 
     static Request request(int count, int minutes) {
@@ -220,6 +225,29 @@ class ScriptCocreateServiceTest {
         assertThat(view.created()).isTrue();
         assertThat(model.prompts).hasSize(2);
         assertThat(model.prompts.get(0)).isNotEqualTo(model.prompts.get(1));
+    }
+
+    @Test
+    @DisplayName("SOMA-1331 만들기·수정의 모델 호출은 실패까지 하나씩 계량 기록으로 남고 원문은 싣지 않는다")
+    void everyModelCallIsMeteredWithoutContent() {
+        model.replies.add(p -> {
+            throw new IllegalStateException("SAFETY");
+        });
+        model.replies.add(p -> script(1, 12));
+        View made = service.generate(USER, UUID.randomUUID(), request(1, 1));
+        model.replies.add(p -> script(1, 12));
+        service.revise(USER, made.id(), new Revision(1, "마지막 대사만 담담하게", null, null));
+
+        assertThat(telemetry.steps()).containsOnly(LlmStep.SCRIPT_COCREATE).hasSize(model.prompts.size());
+        assertThat(telemetry.calls()).allSatisfy(call -> {
+            assertThat(call.userId()).isEqualTo(USER);
+            assertThat(call.practiceSessionId()).isNull();
+            assertThat(call.input()).isEmpty();
+            assertThat(call.output()).isEmpty();
+        });
+        assertThat(telemetry.calls().getFirst().errorMessage()).isEqualTo("IllegalStateException");
+        assertThat(telemetry.calls().get(1).model()).isEqualTo("fake");
+        assertThat(telemetry.calls().get(1).tokens()).isEqualTo(LlmTokens.of(1200, 800, 2000));
     }
 
     @Test
@@ -464,7 +492,7 @@ class ScriptCocreateServiceTest {
             if (next == null) {
                 throw new IllegalStateException("no reply queued");
             }
-            return new Reply(next.apply(prompt), "fake");
+            return new Reply(next.apply(prompt), "fake", LlmTokens.of(1200, 800, 2000));
         }
     }
 

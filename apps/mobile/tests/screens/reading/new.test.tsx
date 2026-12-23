@@ -75,7 +75,7 @@ beforeEach(async () => {
 
 /** 화면 머리 뒤로·안드로이드 뒤로·iOS 밀기는 모두 usePreventRemove 콜백으로 들어온다. */
 async function pressStackBack() {
-  await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]({ data: { action: { type: 'GO_BACK' } } } as never));
+  await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]!({ data: { action: { type: 'GO_BACK' } } } as never));
 }
 
 /** 무료 한도 기록만 골라 본다. */
@@ -254,7 +254,7 @@ test('안드로이드는 나누는 동안 서버가 알려 주는 줄 수와 나
   expect(screen.getByText('대본 길이에 따라 1분쯤 걸려요.')).toBeOnTheScreen();
   expect(screen.getByText('화면을 나가도 나누기는 계속돼요')).toBeOnTheScreen();
   expect(screen.getByText('리딩 탭에서 진행 상황을 볼 수 있고, 다 되면 알림으로 알려 드릴게요.')).toBeOnTheScreen();
-  const back = jest.mocked(usePreventRemove).mock.calls.filter(([on]) => on).at(-1)![1];
+  const back = jest.mocked(usePreventRemove).mock.calls.filter(([on]) => on).at(-1)![1]!;
   await act(async () => back({ data: { action: { type: 'GO_BACK' } } } as never));
   expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
   await act(async () => pressing);
@@ -954,13 +954,13 @@ test('붙여넣은 대본이 있으면 뒤로 가기 전에 묻고, 나가기를
   const calls = jest.mocked(usePreventRemove).mock.calls;
   expect(calls.at(-1)![0]).toBe(true);
   const action = { type: 'GO_BACK' };
-  await act(async () => calls.at(-1)![1]({ data: { action } } as never));
+  await act(async () => calls.at(-1)![1]!({ data: { action } } as never));
   expect(await screen.findByText('붙여넣은 대본이 사라져요')).toBeOnTheScreen();
   await fireEvent.press(screen.getByText('계속 쓰기'));
   expect(screen.queryByText('붙여넣은 대본이 사라져요')).not.toBeOnTheScreen();
   expect(mockNavDispatch).not.toHaveBeenCalled();
 
-  await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]({ data: { action } } as never));
+  await act(async () => jest.mocked(usePreventRemove).mock.calls.at(-1)![1]!({ data: { action } } as never));
   await fireEvent.press(await screen.findByText('나가기'));
   expect(mockNavDispatch).toHaveBeenCalledWith(action);
 });
