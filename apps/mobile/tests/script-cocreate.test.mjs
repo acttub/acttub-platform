@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   coachSceneFor,
   durationLabel,
+  dailyFromError,
   errorKey,
   experienceFor,
   FREE_DAILY_LIMIT,
@@ -135,4 +136,11 @@ test('대본 생성: 프록시 500 뒤 만드는 중이면 기다렸다 같은 �
     }, options),
     (e) => e.status === 429,
   );
+});
+
+test('하루 한도 오류는 오늘 남은 수 0으로 읽고, 다른 오류는 남은 수를 말하지 않는다(SOMA-1412)', () => {
+  assert.deepEqual(dailyFromError('free_sample_script_daily_limit'), { daily_left: 0, free_limited: true });
+  assert.deepEqual(dailyFromError('sample_script_daily_limit'), { daily_left: 0, free_limited: false });
+  assert.equal(dailyFromError('sample_script_failed'), null);
+  assert.equal(dailyFromError(undefined), null);
 });

@@ -3,6 +3,7 @@
  *
  * 분량은 서버가 대사 5자 = 1초로 어림한 추정치다. 실제 낭독 시간으로 보정한 값이 아니므로 「약 1분」처럼만 보인다.
  */
+import type { components } from './api/v2-schema';
 import { translate as t } from './i18n.ts';
 
 export type SampleScriptExperience = 'beginner' | 'exam' | 'experienced';
@@ -36,7 +37,10 @@ export type SampleScript = {
   note: string | null;
   script_id: string | null;
   created_at: string;
-};
+} & SampleScriptDaily;
+
+/** 오늘(한국 시간) 더 만들 수 있는 수와 그것이 무료 한도인지(SOMA-1412). 이 칸을 모르는 옛 서버의 응답에는 없다. */
+export type SampleScriptDaily = Pick<components['schemas']['SampleScript'], 'daily_left' | 'free_limited'>;
 
 export type CreateSampleScriptBody = {
   request_id: string;
@@ -144,10 +148,24 @@ export function revisionBody(
 }
 
 /**
- * 무료 회원이 하루 만들기 한도(3번, 한국 시간 자정부터 센다)에 닿았다(SOMA-1210). 서버 무료 한도 플래그가 켜졌을 때만 온다. 실패 화면이 이 코드면
- * 다시 만들기 대신 Pro 안내(/pro, from=sample_script)로 잇는다. Pro 한도(20번)는 그대로 sample_script_daily_limit 이다.
+ * 무료 회원이 하루 만들기 한도(3번, 한국 시간 자정부터 센다)에 닿았다(SOMA-1210). 서버 무료 한도 플래그가 켜졌을 때만 온다. 화면은 이 코드면
+ * 다시 만들기를 막고 Pro 안내(/pro, from=sample_script)로 잇는다. Pro 한도(20번)는 그대로 sample_script_daily_limit 이다.
  */
 export const FREE_DAILY_LIMIT = 'free_sample_script_daily_limit';
+
+/** 만들기가 하루 한도로 막혔을 때 오류 코드가 말하는 오늘 남은 수. 다른 오류면 null. */
+export function dailyFromError(code: string | undefined): SampleScriptDaily | null {
+  if (code === FREE_DAILY_LIMIT) return { daily_left: 0, free_limited: true };
+  if (code === 'sample_script_daily_limit') return { daily_left: 0, free_limited: false };
+  return null;
+}
+
+/** 「다시 만들기」 버튼 문구. 무료 한도가 걸리는 회원에게만 서버가 준 오늘 남은 수를 붙인다. */
+export function regenerateLabel(daily: SampleScriptDaily): string {
+  return daily.free_limited && typeof daily.daily_left === 'number'
+    ? t('scriptCocreate.regenerateFreeLeft', { count: daily.daily_left })
+    : t('scriptCocreate.regenerate');
+}
 
 /** 서버 오류 코드 → 화면 문구 키. 모르는 오류는 일반 실패. */
 export function errorKey(code: string | undefined): string {
@@ -175,21 +193,9 @@ export function errorKey(code: string | undefined): string {
   }
 }
 
-/** 무료로 고치거나 다시 만들 수 있는 횟수(대본 하나 기준). */
-export const FREE_REVISIONS = 3;
-
 /** 결과 화면의 수정 칩 — 누르면 이 지시로 고친다. */
 export const REVISION_CHIPS = ['shorter', 'stronger', 'moreMine'] as const;
 export type RevisionChip = (typeof REVISION_CHIPS)[number];
-
-/**
- * 「다시 만들기 · 무료 3번 중 N번 남음」의 N. 서버가 revisions_left 를 주면 그 값, 안 주면 앱이 센 횟수로 3번에서 뺀다.
- * 다시 만들면 서버 대본이 새로 생기므로, 앱이 센 다시 만들기 횟수가 더 많으면 그쪽을 따른다.
- */
-export function freeLeft(serverLeft: number | null | undefined, usedHere: number): number {
-  const local = Math.max(0, FREE_REVISIONS - usedHere);
-  return typeof serverLeft === 'number' ? Math.max(0, Math.min(serverLeft, local)) : local;
-}
 
 /**
  * 대본 생성은 1분을 넘기도 한다. 앱이 받는 길(웹 프록시 60초)이 먼저 끊겨 500이 와도 서버는 끝까지 만들어 저장하고,
