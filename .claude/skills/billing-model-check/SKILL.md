@@ -122,18 +122,18 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 
 <!-- coverage:start -->
 ```
-sync: b402555fc
-b11d7f696cc3 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/SubscriptionService.java
-3befcdb4077d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/RenewalWorker.java
+sync: 8dbd73bb0
+1a2bb507382b apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/SubscriptionService.java
+dff8d2faf399 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/RenewalWorker.java
 49c7adb3ff7d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/sched/BillingRenewalScheduler.java
-e973ce334fcf apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingRepository.java
-608b96556d3f apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingStatusTransitions.java
-1792bdd2996d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingSubscriptionJpaRepository.java
+6694d673cdfe apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingRepository.java
+b7ec62377129 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingStatusTransitions.java
+5696cf506db4 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingSubscriptionJpaRepository.java
 528f4fff7316 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingPaymentJpaRepository.java
 f93ef46c1ac1 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingCheckoutJpaRepository.java
 11c50fd1037c apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingAccountErasure.java
 6a7bd28c24f0 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/toss/TossBillingGateway.java
 97539800acb1 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/domain/BillingRules.java
-3fc8449d5e6e docs/specs/billing/subscription.md
+5b984b288079 docs/specs/billing/subscription.md
 ```
 <!-- coverage:end -->

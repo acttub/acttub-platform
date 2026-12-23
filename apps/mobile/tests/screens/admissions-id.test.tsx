@@ -186,7 +186,7 @@ test('참고 영상은 누가 올렸는지 표시한다', async () => {
 });
 
 test('링크를 누르면 원문을 연다', async () => {
-  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   await loaded();
 
   await fireEvent.press(screen.getByText('입학처 원문 ↗'));

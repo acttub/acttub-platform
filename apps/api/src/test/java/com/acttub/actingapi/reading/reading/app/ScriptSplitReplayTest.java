@@ -544,7 +544,6 @@ class ScriptSplitReplayTest {
 
         @Override public int cancel(String kind, UUID targetId, Instant now) { throw new UnsupportedOperationException(); }
 
-        @Override public int countRequestedSince(UUID userId, String kind, Instant since) { throw new UnsupportedOperationException(); }
 
         @Override public int countEnqueuedSince(UUID userId, String kind, Instant since) { throw new UnsupportedOperationException(); }
         @Override public java.util.Optional<Requested> findRequest(UUID userId, UUID requestId) { throw new UnsupportedOperationException(); }
@@ -554,6 +553,7 @@ class ScriptSplitReplayTest {
 
         @Override public boolean succeed(UUID jobId, UUID leaseToken, Instant now) { return true; }
         @Override public boolean fail(UUID jobId, UUID leaseToken, String reason, Instant now) { return true; }
+        @Override public boolean extendLease(UUID jobId, UUID leaseToken, Duration lease, Instant now) { return true; }
         @Override public void release(UUID jobId, UUID leaseToken, String reason, Instant now) { }
         @Override public int sweepMaxAttempts(Instant now) { return 0; }
         @Override public List<UUID> failExpired(String kind, Instant now) { return List.of(); }

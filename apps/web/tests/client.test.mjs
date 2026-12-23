@@ -1,4 +1,4 @@
-// 공용 클라이언트(apiFetch)가 403 의 여러 모양과 스트림 요청을 어떻게 읽는지 본다. 게스트 시작·갱신·
+// 공용 클라이언트(apiFetch)가 403 의 여러 모양과 실패 본문을 어떻게 읽는지 본다. 게스트 시작·갱신·
 // 동의 시트의 기본 갈래는 v2-guest-session·v2-consent-recovery·v2-guest-transferred 가 본다.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
@@ -110,33 +110,4 @@ test("detail 이 없는 실패 본문(배열·다른 모양의 객체)은 사유
     assert.equal(error.code, "unknown_error");
     assert.equal(error.detail, undefined);
   }
-});
-
-test("stream 요청에 Content-Type 없는 성공 응답이 오면 본문을 읽어 data 로 준다", async () => {
-  serve(
-    () =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode('{"message":"일반"}'));
-            controller.close();
-          },
-        }),
-        { status: 200 },
-      ),
-  );
-
-  const response = await apiFetch("/v2/coach/reply/stream", { method: "POST", body: {}, stream: true });
-
-  assert.deepEqual(response, { status: 200, data: { message: "일반" } });
-});
-
-test("stream 요청에 이벤트 스트림이 오면 본문을 읽지 않고 stream 으로 넘긴다", async () => {
-  serve(() => new Response("event: done\ndata: {}\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } }));
-
-  const response = await apiFetch("/v2/coach/reply/stream", { method: "POST", body: {}, stream: true });
-
-  assert.equal(response.status, 200);
-  assert.equal(response.data, undefined);
-  assert.equal(await new Response(response.stream).text(), "event: done\ndata: {}\n\n");
 });

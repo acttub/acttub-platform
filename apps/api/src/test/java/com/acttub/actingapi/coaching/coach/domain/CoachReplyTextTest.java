@@ -209,4 +209,24 @@ class CoachReplyTextTest {
         assertThat(CoachReplyText.quoteSafeSentences("\"나 이제 안 올 거야. 잘 지내.\"라는 두 줄. 그다음 문장."))
                 .containsExactly("\"나 이제 안 올 거야. 잘 지내.\"라는 두 줄.", "그다음 문장.");
     }
+
+    /** SOMA-1291: 질문 떼기·첫 질문만 남기기도 따옴표 안의 물음표·마침표에서 나누지 않는다(#1766 리뷰). */
+    @org.junit.jupiter.api.Test
+    void questionTrimmingNeverSplitsInsideQuotes() {
+        // 정리 응답(talk/direct) 그대로: 따옴표 안 「? 」에서 나누면 「연습용」 앞쪽이 질문으로 떨어지고 따옴표 반쪽만 남았다.
+        assertThat(CoachReplyText.withoutQuestions("이런 인물로 해 봐요. 연습용으로 \"너 진짜 이럴 거야? 알았어.\" 이 두 줄을 상대를 포기하듯 내뱉어 봐도 좋아요."))
+                .isEqualTo("이런 인물로 해 봐요.\n연습용으로 \"너 진짜 이럴 거야? 알았어.\" 이 두 줄을 상대를 포기하듯 내뱉어 봐도 좋아요.");
+        assertThat(CoachReplyText.withoutQuestions("이런 인물로 해 봐요. 연습용으로 “너 진짜 이럴 거야? 알았어.” 이 두 줄을 내뱉어 봐요. 어때요?"))
+                .as("둥근 따옴표도 같다").isEqualTo("이런 인물로 해 봐요.\n연습용으로 “너 진짜 이럴 거야? 알았어.” 이 두 줄을 내뱉어 봐요.");
+        assertThat(CoachReplyText.firstQuestionOnly("연습용으로 \"왜 이제 와? 늦었잖아.\" 해 봐요. 어떤 느낌이에요? 다른 건요?"))
+                .isEqualTo("연습용으로 \"왜 이제 와? 늦었잖아.\" 해 봐요.\n어떤 느낌이에요?");
+        assertThat(CoachReplyText.firstQuestionOnly("연습용으로 “왜 이제 와? 늦었잖아.” 해 봐요. 어떤 느낌이에요? 다른 건요?"))
+                .isEqualTo("연습용으로 “왜 이제 와? 늦었잖아.” 해 봐요.\n어떤 느낌이에요?");
+        // 닫히지 않은 따옴표는 따옴표로 보지 않고 예전처럼 나눈다. 뒤를 한 문장으로 삼켜 질문째 떼면 해 볼 일까지 사라진다.
+        assertThat(CoachReplyText.withoutQuestions("좋아요. 오늘은 \"그만해. 이 줄만 해 봐요. 어때요?"))
+                .isEqualTo("좋아요.\n오늘은 \"그만해.\n이 줄만 해 봐요.");
+        // 따옴표는 줄을 넘어 잇지 않는다.
+        assertThat(CoachReplyText.withoutQuestions("연습용으로 \"잠깐만.\n할 말 있어.\" 해 봐요.\n어때요?"))
+                .isEqualTo("연습용으로 \"잠깐만.\n할 말 있어.\" 해 봐요.");
+    }
 }

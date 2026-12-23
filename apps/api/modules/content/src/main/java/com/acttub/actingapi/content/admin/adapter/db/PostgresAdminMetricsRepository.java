@@ -2,9 +2,6 @@ package com.acttub.actingapi.content.admin.adapter.db;
 
 import static com.acttub.actingapi.platform.persistence.NativeTuples.list;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
@@ -31,6 +28,7 @@ import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminReadingSession;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminReadingSessionDetail;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminTurn;
 import com.acttub.actingapi.content.admin.app.AdminMetricsRepository;
+import com.acttub.actingapi.platform.resource.AppResources;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import jakarta.persistence.Tuple;
@@ -51,7 +49,7 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
      * Hibernate 의 이름 파라미터 해석을 거치지 않도록 JDBC 로 직접 돈다 — 600줄짜리 SQL 의
      * {@code ::} 캐스트와 주석 속 따옴표·콜론을 Hibernate 가 다시 읽을 이유가 없다.
      */
-    private static final String OPS_CORE_SQL = load("/admin/ops-core.sql");
+    private static final String OPS_CORE_SQL = AppResources.text("/admin/ops-core.sql");
     /** 수집기 psql 경로와 같은 상한. 넘기면 이 트랜잭션만 취소된다. */
     private static final String OPS_CORE_TIMEOUT = "SET LOCAL statement_timeout = '20s'";
     /**
@@ -998,17 +996,6 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                 }
             }
         });
-    }
-
-    private static String load(String resource) {
-        try (InputStream input = PostgresAdminMetricsRepository.class.getResourceAsStream(resource)) {
-            if (input == null) {
-                throw new IllegalStateException("admin sql is missing: " + resource);
-            }
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException exc) {
-            throw new IllegalStateException("failed to read admin sql: " + resource, exc);
-        }
     }
 
     private static String normalizedEmails(List<String> excludeEmails) {

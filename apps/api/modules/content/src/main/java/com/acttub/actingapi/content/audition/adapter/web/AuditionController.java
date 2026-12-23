@@ -2,6 +2,8 @@ package com.acttub.actingapi.content.audition.adapter.web;
 
 import com.acttub.actingapi.content.audition.adapter.web.AuditionDtos.AuditionPostingList;
 import com.acttub.actingapi.content.audition.app.AuditionService;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 오디션 공고 모아보기(app.audition). 로그인 무관 — 입시 정보처럼 게이트 밖이고 토큰을 보지 않는다. */
 @RestController
 @RequestMapping("/v2/auditions")
+@Access(AccessLevel.OUTSIDE_GATE)
 class AuditionController {
     private final AuditionService auditions;
 

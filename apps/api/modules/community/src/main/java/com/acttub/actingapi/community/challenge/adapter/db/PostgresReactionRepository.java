@@ -20,8 +20,8 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 좋아요·저장·댓글·차단 (challenge.react, challenge.block). 좋아요 수는 연결 행을 다시 센다(CONTRACT §7). 차단은 상대에게
- * 알리지 않고 양쪽 화면에서 서로의 참여작·댓글을 뺀다(개인 노출 조건).
+ * 좋아요·저장·댓글과 차단 목록 (challenge.react, challenge.block). 좋아요 수는 연결 행을 다시 센다(CONTRACT §7). 차단을
+ * 걸고 푸는 것은 {@code UserBlocking} 이 한다.
  */
 @Repository
 class PostgresReactionRepository implements ReactionRepository {
@@ -31,18 +31,17 @@ class PostgresReactionRepository implements ReactionRepository {
     private final EntrySaveJpaRepository saves;
     private final EntryCommentJpaRepository comments;
     private final EntryReportJpaRepository reports;
-    private final UserBlockJpaRepository blocks;
     private final ChallengeEntryJpaRepository challengeEntries;
     private final EntryLocks locks;
     private final EntryCards cards;
     private final NotificationEvents events;
 
     PostgresReactionRepository(EntityManager em, EntryLikeJpaRepository likes, EntrySaveJpaRepository saves,
-                               EntryCommentJpaRepository comments, EntryReportJpaRepository reports, UserBlockJpaRepository blocks,
+                               EntryCommentJpaRepository comments, EntryReportJpaRepository reports,
                                ChallengeEntryJpaRepository challengeEntries, EntryLocks locks, EntryCards cards,
                                NotificationEvents events) {
         this.em = em; this.likes = likes; this.saves = saves; this.comments = comments; this.reports = reports;
-        this.blocks = blocks; this.challengeEntries = challengeEntries; this.locks = locks; this.cards = cards; this.events = events;
+        this.challengeEntries = challengeEntries; this.locks = locks; this.cards = cards; this.events = events;
     }
 
     @Override @Transactional
@@ -150,21 +149,6 @@ class PostgresReactionRepository implements ReactionRepository {
         if (locked.deletedAt() != null) return;
         comments.purge(commentId, now);
         reports.purgeCommentCopies(commentId);
-    }
-
-    @Override @Transactional
-    public Blocked block(UUID viewer, UUID target, boolean on, Instant now) {
-        if (viewer.equals(target)) throw new ApiException(422, "self_block");
-        boolean exists = locks.people(viewer, target, true);
-        if (on) {
-            var active = NativeTuples.list(em.createNativeQuery("SELECT 1 AS found FROM users WHERE id=:id AND status='active'", Tuple.class)
-                    .setParameter("id", target));
-            if (!exists || active.isEmpty()) throw new ApiException(404, "user_not_found");
-            blocks.insertUnlessBlocked(UUID.randomUUID(), viewer, target, now);
-        } else {
-            blocks.remove(viewer, target);
-        }
-        return new Blocked(target, on);
     }
 
     @Override @Transactional(readOnly = true)

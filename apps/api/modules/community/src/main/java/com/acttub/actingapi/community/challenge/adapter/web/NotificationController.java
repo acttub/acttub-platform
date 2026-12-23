@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.UUID;
 import com.acttub.actingapi.community.challenge.app.NotificationRepository.Inbox;
 import com.acttub.actingapi.community.challenge.app.NotificationService;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 /** 챌린지 알림함 (challenge.notification). 한국어 앱 회원 전용이다. */
 @RestController
 @RequestMapping("/v2/me/notifications")
+@Access(AccessLevel.PROTECTED)
 class NotificationController {
     private final NotificationService notifications;
     private final ChallengeMembers members;

@@ -58,6 +58,14 @@ interface BillingSubscriptionJpaRepository extends Repository<BillingSubscriptio
             """)
     int dropUnpaidKey(UUID id, Instant now);
 
+    /** 점유가 비었거나 지난 구독 하나를 점유한다. 1 이면 이 요청이 집었다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update BillingSubscriptionEntity s set s.leaseUntil = :until
+            where s.id = :id and (s.leaseUntil is null or s.leaseUntil < :now)
+            """)
+    int claim(UUID id, Instant now, Instant until);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update BillingSubscriptionEntity s set s.leaseUntil = null where s.id = :id")
     int release(UUID id);

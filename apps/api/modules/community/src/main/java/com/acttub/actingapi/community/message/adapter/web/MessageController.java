@@ -8,7 +8,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.acttub.actingapi.community.message.app.MessageService;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -37,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping(value = "/v2/messages", produces = MediaType.APPLICATION_JSON_VALUE)
+@Access(AccessLevel.PROTECTED)
 class MessageController {
     private static final String TAG = "v2-messages";
 

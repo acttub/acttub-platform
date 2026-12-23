@@ -13,9 +13,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
 class AppConfigGateExemptionTest {
     @Test
     void appConfigIsReadableWithoutLogin() {
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/app/config")).isEqualTo(ConsentGateInterceptor.Gate.NONE);
+        assertThat(HandlerRoutes.level("GET", "/v2/app/config")).isEqualTo(AccessLevel.OUTSIDE_GATE);
         // 공지 포스터는 그대로 회원 게이트 안이다.
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/app/posters")).isEqualTo(ConsentGateInterceptor.Gate.FULL);
+        assertThat(HandlerRoutes.level("GET", "/v2/app/posters")).isEqualTo(AccessLevel.PROTECTED);
 
         // 만료된 토큰이 붙어 와도 401 로 막지 않는다(오디션·동의 문서 같은 공개 경로와 같다).
         AccessTokenFilter access = new AccessTokenFilter(mock(CurrentUserService.class));

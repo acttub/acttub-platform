@@ -1,8 +1,5 @@
 package com.acttub.actingapi.integration.observation;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -18,6 +15,7 @@ import com.acttub.actingapi.platform.observability.LlmScore;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.platform.observability.LlmTokens;
+import com.acttub.actingapi.platform.resource.AppResources;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
@@ -35,7 +33,7 @@ final class GeminiObservationAnalyzer implements ObservationAnalyzer {
     static final Duration ACTIVE_TIMEOUT = Duration.ofSeconds(300);
     static final Duration POLL_INTERVAL = Duration.ofSeconds(2);
 
-    private static final Schema RESPONSE_SCHEMA = loadSchema();
+    private static final Schema RESPONSE_SCHEMA = Schema.fromJson(AppResources.text("/summary/observation-pack.schema.json"));
 
     private final GeminiGateway gateway;
     private final ObjectMapper mapper;
@@ -257,17 +255,5 @@ final class GeminiObservationAnalyzer implements ObservationAnalyzer {
         int end = what.offsetByCodePoints(0, WHAT_MAX_CHARS);
         return new ObservationItem(item.startMs(), item.endMs(),
                 what.substring(0, end), item.quote(), item.dimension(), item.confidence());
-    }
-
-    private static Schema loadSchema() {
-        try (InputStream input = GeminiObservationAnalyzer.class.getResourceAsStream(
-                "/summary/observation-pack.schema.json")) {
-            if (input == null) {
-                throw new IllegalStateException("observation pack schema is missing");
-            }
-            return Schema.fromJson(new String(input.readAllBytes(), StandardCharsets.UTF_8));
-        } catch (IOException exc) {
-            throw new IllegalStateException("failed to read observation pack schema", exc);
-        }
     }
 }

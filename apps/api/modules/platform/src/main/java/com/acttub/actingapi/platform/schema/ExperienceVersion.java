@@ -5,8 +5,7 @@ import jakarta.persistence.Converter;
 /**
  * {@code practices.experience_version} 의 값 — 그 회차가 탄 코칭 갈래 (practice.start, ADR-027).
  *
- * <p>서버의 신형 생성 플래그가 켜져 있고 계약 헤더가 {@code three_layers_v1} 일 때만 신형이다. 회차마다 고정이며
- * 뒤에 바꾸지 않는다 — 대화·노트의 형식이 여기서 갈린다.
+ * <p>회차마다 고정이며 뒤에 바꾸지 않는다 — 대화·노트의 형식이 여기서 갈린다.
  *
  * <p>값 이름은 DB CHECK 값이자 API 값이다. 한쪽만 고치면 {@code ValueCheckCatalogIT} 가 잡는다.
  */

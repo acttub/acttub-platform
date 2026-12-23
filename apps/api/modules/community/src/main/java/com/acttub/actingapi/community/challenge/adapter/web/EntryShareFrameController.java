@@ -4,6 +4,8 @@ import java.util.UUID;
 import com.acttub.actingapi.community.challenge.app.EntryShareFrameService;
 import com.acttub.actingapi.community.challenge.app.EntryShareFrameService.FramePreview;
 import com.acttub.actingapi.community.challenge.app.EntryShareFrameService.FrameVideo;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -26,6 +28,7 @@ import tools.jackson.databind.annotation.JsonNaming;
 /** 인스타 공유·영상 저장에 씌우는 프레임 (challenge.entry 공유 프레임, SOMA-1156). 본인 참여작에만 만든다. */
 @RestController
 @RequestMapping("/v2")
+@Access(AccessLevel.PROTECTED)
 class EntryShareFrameController {
     private final EntryShareFrameService frames;
     private final ChallengeMembers members;
