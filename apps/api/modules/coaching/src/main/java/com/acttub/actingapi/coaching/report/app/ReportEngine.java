@@ -22,6 +22,7 @@ import com.acttub.actingapi.platform.observability.LlmScore;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.platform.observability.LlmTokens;
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -82,6 +83,7 @@ public class ReportEngine {
             ObjectMapper mapper,
             LlmTelemetry telemetry,
             ReportProfile profiles) {
+        AppResources.initialize(ReportPrompt.class, DialogueNote.class);
         this.generate = generate;
         this.mapper = mapper;
         this.telemetry = telemetry;
