@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet, type ViewStyle } from 'react-native';
 
 import CommunityLineScreen from '@/app/community-line';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
+import { space } from '@/constants/tokens';
 
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 jest.mock('expo-router', () => {
@@ -76,4 +78,26 @@ test('게스트(403 member_only)는 글 대신 안내 한 줄을 보고 쓰기 �
 
   await waitFor(() => expect(screen.getByText('게시판은 회원만 이용할 수 있어요.')).toBeOnTheScreen());
   expect(screen.queryByRole('button', { name: '첫 질문 쓰기' })).not.toBeOnTheScreen();
+});
+
+/** 글자에서 화면 끝까지, 감싼 칸들이 준 왼쪽 여백의 합. */
+type Boxed = { parent: Boxed | null; props: { style?: unknown; contentContainerStyle?: unknown } };
+const leftInset = (text: string) => {
+  let sum = 0;
+  for (let node = screen.getByText(text).parent as unknown as Boxed | null; node; node = node.parent) {
+    for (const given of [node.props.style, node.props.contentContainerStyle]) {
+      const style = StyleSheet.flatten(given as ViewStyle) ?? {};
+      sum += Number(style.paddingLeft ?? style.paddingHorizontal ?? style.padding ?? 0);
+    }
+  }
+  return sum;
+};
+
+test('글 줄과 머리 안내가 똑같이 화면 여백만큼 들어가 있다', async () => {
+  communityPosts.mockResolvedValue({ posts: [POST], next_cursor: null });
+  await render(<CommunityLineScreen />);
+
+  await screen.findByText('여기서 숨은 어디서 쉬나요?');
+  expect(leftInset('여기서 숨은 어디서 쉬나요?')).toBe(space.gutter);
+  expect(leftInset('이 대사를 연습한 배우들과 질문과 해석을 나눠요. 영상을 올리지 않아도 쓸 수 있어요.')).toBe(space.gutter);
 });

@@ -33,7 +33,7 @@ export default function CommunityLineScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [challenge, setChallenge] = useState<ChallengeDetail | null>(null);
-    const [posts, setPosts] = useState<CommunityPost[] | null>(null);
+  const [posts, setPosts] = useState<CommunityPost[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<BoardFailure | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -176,8 +176,9 @@ export default function CommunityLineScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
   list: { flex: 1 },
-  content: { paddingBottom: FLOATING_ADD_HEIGHT + space[6] },
-  head: { paddingHorizontal: space.gutter, paddingTop: space[3], gap: space[3] },
+  // 좌우 여백은 게시판처럼 목록 전체에 둔다 — 머리에만 두면 글 줄이 화면 끝에 붙는다.
+  content: { paddingHorizontal: space.gutter, paddingTop: space[3], paddingBottom: FLOATING_ADD_HEIGHT + space[6] },
+  head: { gap: space[3] },
   intro: { ...type.body2, color: palette.textSub },
   skeleton: { gap: space[3] },
   skeletonRow: { gap: space[2] },
