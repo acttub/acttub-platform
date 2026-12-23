@@ -165,6 +165,10 @@ class ValueCheckCatalogIT {
             "ck_blog_posts_category",
             "ck_blog_posts_app_cta",
             "ck_blog_posts_status",
+            // 연습 파트너 모집(V126, SOMA-1309)의 연습 방식·상태 값은 domain 의 PartnerRecruitment 상수가 들고 Schema Entity 가 문자열로
+            // 매핑한다.
+            "community_partner_recruitments_mode_check",
+            "community_partner_recruitments_status_check",
             // 고품질 목소리 저장본을 만든 단계(V114, SOMA-1266)는 엔진·단계 어댑터의 이름을 저장소 native SQL 만 쓴다
             // (이름은 VoiceEngineConfigurationTest, CHECK 가 받는 값은 CloudVoiceRepositoryIT 가 본다).
             "ck_reading_voice_cache_stage",

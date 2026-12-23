@@ -1,6 +1,7 @@
 package com.acttub.actingapi.community.community.schema;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import jakarta.persistence.*;
 
@@ -66,11 +67,14 @@ public class PartnerRecruitmentEntity {
         return closedAt;
     }
 
-    /** 모집 중이면 마감한다. 이미 마감했으면 그대로 둔다. */
+    /**
+     * 모집 중이면 마감한다. 이미 마감했으면 그대로 둔다. DB 의 timestamptz 는 마이크로초까지라, 처음 마감한 응답과 다시 읽은 값이
+     * 같도록 미리 자른다.
+     */
     public void close(Instant now) {
         if ("open".equals(status)) {
             status = "closed";
-            closedAt = now;
+            closedAt = now.truncatedTo(ChronoUnit.MICROS);
         }
     }
 }
