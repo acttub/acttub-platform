@@ -2,6 +2,7 @@ package com.acttub.actingapi.community.challenge.app;
 
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -20,11 +21,13 @@ public class EntryFaceBackfill {
     private final EntryModerationRepository moderations;
     private final EntryModerationModel model;
     private final FailureReporter failures;
+    private final LlmTelemetry telemetry;
     private final boolean enabled;
 
     public EntryFaceBackfill(EntryModerationRepository moderations, EntryModerationModel model, FailureReporter failures,
-                             @Value("${CHALLENGE_FACE_BACKFILL:false}") boolean enabled) {
-        this.moderations = moderations; this.model = model; this.failures = failures; this.enabled = enabled;
+                             LlmTelemetry telemetry, @Value("${CHALLENGE_FACE_BACKFILL:false}") boolean enabled) {
+        this.moderations = moderations; this.model = model; this.failures = failures; this.telemetry = telemetry;
+        this.enabled = enabled;
     }
 
     /** @return 집은 참여작 수(성공·실패와 무관). 꺼졌거나 검사할 수 없는 기동이면 0 */
@@ -33,7 +36,7 @@ public class EntryFaceBackfill {
         var jobs = moderations.claimFaces(BATCH, MAX_ATTEMPTS);
         for (var job : jobs) {
             try {
-                var output = model.judge(job.video(), EntryModerationPrompt.faceOnly());
+                var output = ModerationCalls.judge(model, telemetry, job.video(), EntryModerationPrompt.faceOnly());
                 moderations.faceSeen(job.entryId(), EntryModerationParser.parseFace(output.text()));
             } catch (RuntimeException failure) {
                 failures.report(failure, new FailureContext("EntryFaceBackfill.judge", job.entryId()));

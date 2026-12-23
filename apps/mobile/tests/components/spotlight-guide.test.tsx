@@ -12,10 +12,10 @@ const log = logEvent as jest.Mock;
 
 const STEPS: SpotlightStep[] = [
   { target: TARGET.homeStart, text: 'guide.spotFirstDone' },
-  { target: TARGET.shoot, text: 'guide.spotDoneRead', round: true },
+  { target: TARGET.tabReading, text: 'guide.spotDoneRead', round: true },
 ];
 const HOME_START = { x: 20, y: 300, width: 200, height: 60 };
-const SHOOT = { x: 170, y: 780, width: 56, height: 56 };
+const TAB_READING = { x: 170, y: 780, width: 56, height: 56 };
 
 // 앱처럼 루트의 그리는 쪽이 먼저 있고, 화면이 그 위에 가이드를 맡긴다.
 function App({ visible = true, steps = STEPS, onDone }: { visible?: boolean; steps?: SpotlightStep[]; onDone: (how: 'skip' | 'done') => void }) {
@@ -33,12 +33,12 @@ beforeEach(() => {
 
 afterEach(() => {
   clearTargetRect(TARGET.homeStart);
-  clearTargetRect(TARGET.shoot);
+  clearTargetRect(TARGET.tabReading);
 });
 
 test('단계마다 설명과 진행을 보이고, 다음·알겠어요로 끝까지 가면 done 으로 끝난다', async () => {
   setTargetRect(TARGET.homeStart, HOME_START);
-  setTargetRect(TARGET.shoot, SHOOT);
+  setTargetRect(TARGET.tabReading, TAB_READING);
   const onDone = jest.fn();
   await render(<App onDone={onDone} />);
 
@@ -60,7 +60,7 @@ test('단계마다 설명과 진행을 보이고, 다음·알겠어요로 끝까
 
 test('비친 자리를 누르면 다음 단계로 넘어간다', async () => {
   setTargetRect(TARGET.homeStart, HOME_START);
-  setTargetRect(TARGET.shoot, SHOOT);
+  setTargetRect(TARGET.tabReading, TAB_READING);
   const onDone = jest.fn();
   await render(<App onDone={onDone} />);
 
@@ -232,7 +232,7 @@ test('다음 단계로 넘길 때는 자리를 한 번만 다시 잰다 — 넘�
     measured += 1;
   });
   setTargetRect(TARGET.homeStart, HOME_START);
-  setTargetRect(TARGET.shoot, SHOOT);
+  setTargetRect(TARGET.tabReading, TAB_READING);
   try {
     await render(<App onDone={jest.fn()} />);
     await act(async () => {

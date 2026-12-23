@@ -593,7 +593,7 @@ function ResultHistory({ notices }: { notices: AdmissionNotice[] }) {
             </p>
             <div className="mt-3 divide-y divide-[#f2f4f6]">
               {rows.map((result) => (
-                <ResultRow key={`${result.year}-${result.note ?? ""}`} result={result} />
+                <ResultRow key={`${result.year}-${result.segment ?? ""}`} result={result} />
               ))}
             </div>
           </div>
@@ -632,6 +632,11 @@ function ResultRow({ result }: { result: AdmissionResultRow }) {
         <span className="text-[16px] font-black text-[#191f28]">
           {result.competition_rate ?? (empty ? "공개 안 함" : "경쟁률 미공개")}
         </span>
+        {result.segment && (
+          <span className="rounded-full bg-[#f2f4f6] px-2 py-0.5 text-[11px] font-black text-[#4e5968]">
+            {result.segment}
+          </span>
+        )}
       </div>
       {facts.length > 0 && (
         <p className="mt-1 text-[12px] font-bold leading-5 text-[#4e5968]">

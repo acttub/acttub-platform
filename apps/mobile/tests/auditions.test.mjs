@@ -16,7 +16,6 @@ import {
   kstDate,
   matchesAuditionQuery,
   normalizeAuditions,
-  urgentAuditions,
 } from '../lib/auditions.ts';
 
 const TODAY = '2026-10-08';
@@ -166,24 +165,6 @@ test('auditions: 섹션은 구간 순서, 안에서는 마감 빠른 순·게시
       ['unknown', ['unknown-new', 'unknown-old']],
     ],
   );
-});
-
-test('auditions: 홈 임박 — 마감일 있는 열린 공고를 가까운 순으로 N개', () => {
-  const items = [
-    posting({ id: 'far', apply_end: '2026-12-01' }),
-    posting({ id: 'none', apply_end: null }),
-    posting({ id: 'past', apply_end: '2026-10-01' }),
-    posting({ id: 'soon', apply_end: '2026-10-09' }),
-    posting({ id: 'today', apply_end: '2026-10-08' }),
-  ];
-  assert.deepEqual(
-    urgentAuditions(items, TODAY, 2).map((r) => [r.posting.id, r.days]),
-    [
-      ['today', 0],
-      ['soon', 1],
-    ],
-  );
-  assert.deepEqual(urgentAuditions([], TODAY, 2), []);
 });
 
 test('auditions: normalize — items가 없거나 null이면 빈 목록', () => {

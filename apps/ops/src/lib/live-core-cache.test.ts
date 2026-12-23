@@ -39,6 +39,17 @@ describe('readLiveCore 캐시', () => {
     expect(new URL(urls[0]).searchParams.get('exclude_actors')).toBe('aaaaaaaa,bbbbbbbb')
   })
 
+  it('ACTTUB_API_BASE 가 있으면 그 주소의 API 를 부른다', async () => {
+    vi.stubEnv('ACTTUB_API_BASE', 'http://api:8080/')
+    const urls: string[] = []
+    const fetchFn = (async (url: string) => {
+      urls.push(String(url))
+      return new Response(JSON.stringify({ metrics: [] }), { status: 200 })
+    }) as unknown as typeof fetch
+    await readLiveCore({ fetch: fetchFn, now: () => 0, token: 'tok' })
+    expect(urls).toEqual(['http://api:8080/v2/admin/ops-core'])
+  })
+
   it('토큰이 없으면 부르지 않는다', async () => {
     const api = fakeApi()
     expect(await readLiveCore({ fetch: api.fetchFn, token: null })).toBeNull()

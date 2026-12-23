@@ -56,7 +56,7 @@ import { useBillingMe } from '@/hooks/use-billing-me';
 import { homePlan, settingsTarget } from '@/lib/billing';
 import { useWaitingUpload } from '@/hooks/use-waiting-upload';
 import { useAuth } from '@/lib/auth';
-import { homeDeadlineSections } from '@/lib/home-sections';
+import { showsHomeAdmissions } from '@/lib/home-sections';
 import { markHomeReady } from '@/lib/launch-splash';
 import { INSTAGRAM_HANDLE, INSTAGRAM_PROFILE_URL, SUPPORT_EMAIL } from '@/lib/contact-channels';
 import { readHomeSnapshot, writeHomeSnapshot } from '@/lib/home-snapshot';
@@ -425,10 +425,10 @@ export default function HomeScreen() {
     };
   }, [snapshotOwner]);
 
-  // 오디션 공고는 홈·커뮤니티에서 뺐다(12/2 사용자 「오디션은 제거해」) — 받아오지도 않는다.
+  // 오디션 공고는 홈에서 뺐다(12/2 사용자 「오디션은 제거해」) — 받아오지도 않는다. 공고는 커뮤니티 탭 「오디션」 분류에 있다(SOMA-1268).
 
   // 연기 입시 일정 — 입시생에게만 보이는 구역이라 입시생일 때만 읽는다(SOMA-654). 실패하면 구역만 빠진다.
-  const wantsAdmissions = isKorean() && homeDeadlineSections(profile.me?.profile, kstDate()).admissions;
+  const wantsAdmissions = isKorean() && showsHomeAdmissions(profile.me?.profile);
   useEffect(() => {
     if (!wantsAdmissions) return;
     let cancelled = false;
@@ -445,8 +445,6 @@ export default function HomeScreen() {
     };
   }, [wantsAdmissions]);
 
-  // 입시생(만 19세 이하)은 입시만, 만 20세 이상 입시생은 둘 다, 나머지는 오디션만 본다(SOMA-654).
-  const sections = homeDeadlineSections(profile.me?.profile, kstDate());
 
 
   // 화면에 그리는 연습한 날 — 받은 기록에 이번 실행에서 막 끝낸 코칭의 날을 더한다. 기기 누적분에는 넣지 않는다(SOMA-1075).
@@ -590,17 +588,17 @@ export default function HomeScreen() {
   };
   const openBoardMore = () => {
     logEvent('home_board_open', { from: 'more' });
-    router.push('/community');
+    router.push({ pathname: '/community', params: { section: 'board' } });
   };
   const writeFirstPost = () => {
     logEvent('home_board_empty_write');
     router.push('/community-new');
   };
 
-  // 마감 임박 두 구역(pen P1.1·P1.3) — 입시 일정(입시생만)과 오디션 공고. 가까운 순 둘, 없으면 구역을 그리지 않는다.
+  // 연기 입시 마감 임박(pen P1.1·P1.3, 한국어 입시생만). 가까운 순 둘, 없으면 구역을 그리지 않는다. 오디션 공고는 커뮤니티 탭 「오디션」에 있다.
   const todayKst = kstDate();
   const deadlineBlocks: DeadlineBlock[] = [];
-  if (sections.admissions && admissions) {
+  if (wantsAdmissions && admissions) {
     const rows = upcomingNotices(admissions, todayKst, 2).map(({ university, notice, remaining }) => ({
       id: notice.id,
       days: remaining.days,
@@ -753,7 +751,7 @@ export default function HomeScreen() {
           {/* 게시판(칸마다 최신 글 한 줄)·인기 글 — 게시판 첫 쪽 한 번으로 둘 다 그린다(components/home-board). */}
           <HomeBoard board={board} onOpen={openBoardPost} onMore={openBoardMore} onWrite={writeFirstPost} onRetry={() => void loadBoard()} />
 
-          {/* 연기 입시(입시생만)·오디션 마감 임박 — 가까운 마감 두 줄씩(pen P1.1). 없으면 구역째 그리지 않는다(P1.3). */}
+          {/* 연기 입시 마감 임박(입시생만) — 가까운 마감 두 줄(pen P1.1). 없으면 구역째 그리지 않는다(P1.3). */}
           {deadlineBlocks.map((block) => (
             <View key={block.key} style={styles.deadlineBlock}>
               <View style={styles.sectionHead}>
@@ -826,10 +824,10 @@ export default function HomeScreen() {
 }
 
 type DeadlineBlock = {
-  key: 'admissions' | 'auditions';
+  key: 'admissions';
   title: string;
   a11y: string;
-  route: '/admissions' | '/auditions';
+  route: '/admissions';
   rows: { id: string; days: number; title: string; sub: string }[];
 };
 

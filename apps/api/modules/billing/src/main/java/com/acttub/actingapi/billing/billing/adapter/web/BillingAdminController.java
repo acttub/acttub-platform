@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
 import com.acttub.actingapi.content.admin.app.AdminService;
 import com.acttub.actingapi.billing.billing.app.BillingAdminReader;
 import com.acttub.actingapi.billing.billing.domain.BillingRules;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
@@ -37,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
+@Access(AccessLevel.OUTSIDE_GATE)
 class BillingAdminController {
     private static final Pattern ACTOR = Pattern.compile("[0-9a-f]{8}");
     private static final int MAX_ACTORS = 100;

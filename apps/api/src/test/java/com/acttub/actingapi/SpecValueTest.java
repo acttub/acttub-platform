@@ -139,6 +139,8 @@ class SpecValueTest {
     private static final String PRACTICE = "docs/specs/practice/";
 
     private static final String READING = "docs/specs/reading/";
+    private static final String S3_PRO = "reading.reading.app.S3ProVoiceEngine";
+    private static final String CLOUD_VOICE = "reading.reading.app.CloudVoiceService";
 
     private static final String ACCOUNT = "docs/specs/account/";
 
@@ -290,6 +292,25 @@ class SpecValueTest {
                 number(READING + "cloud-voice.md", "서비스 전체 월 ([\\d,]+)줄",
                         Long.parseLong(property("READING_VOICE_MONTHLY_LINE_CAP"))),
                 number(READING + "cloud-voice.md", "기존 일 (\\d+)줄", Long.parseLong(property("READING_VOICE_DAILY_LINE_CAP"))),
+                number(READING + "cloud-voice.md", "기본 (\\d+)초에 100자마다", duration(S3_PRO, "BASE_TIMEOUT").toSeconds()),
+                number(READING + "cloud-voice.md", "기본 \\d+초에 100자마다 (\\d+)초", duration(S3_PRO, "TIMEOUT_PER_100_CHARS").toSeconds()),
+                number(READING + "cloud-voice.md", "(\\d+)초 안에 끝낸다", duration(CLOUD_VOICE, "REQUEST_DEADLINE").toSeconds()),
+                number(READING + "cloud-voice.md", "요청 마감 (\\d+)초 전", duration(CLOUD_VOICE, "PAID_RESERVE").toSeconds()),
+                number(READING + "cloud-voice.md", "남은 시간이 (\\d+)초보다", duration(S3_PRO, "MIN_REMAINING").toSeconds()),
+                number(READING + "cloud-voice.md", "Fish 무료는 서버에서 동시에 (\\d+)개까지",
+                        longConstant("reading.reading.adapter.voice.FishVoiceStage", "MAX_IN_FLIGHT")),
+                number(READING + "cloud-voice.md", "상대 대사 0~(\\d+)줄 앞", longConstant(CLOUD_VOICE, "NOW_AHEAD_LINES")),
+                number(READING + "cloud-voice.md", "(\\d+)줄 넘게 앞선 줄", longConstant(CLOUD_VOICE, "MAX_AHEAD_LINES")),
+                number(READING + "cloud-voice.md", "(\\d+)초마다 다시 본다", exact(longConstant(CLOUD_VOICE, "HOLD_POLL_MILLIS"), 1000)),
+                number(READING + "cloud-voice.md", "(\\d+)초가 지나도 못 만들면", exact(longConstant(CLOUD_VOICE, "HOLD_MILLIS"), 1000)),
+                number(READING + "cloud-voice.md", "(\\d+)자를 넘는 줄은 Gemini와 같은 규칙",
+                        longConstant("reading.reading.app.VoiceChunks", "CHARS")),
+                number(READING + "cloud-voice.md", "크기를 (-\\d+) LUFS", longConstant("reading.reading.app.Loudness", "TARGET_LUFS")),
+                number(READING + "cloud-voice.md", "봉우리가 (-\\d+) dBFS", longConstant("reading.reading.app.Loudness", "PEAK_CEILING_DBFS")),
+                number(READING + "cloud-voice.md", "\\| 402와 400이 아닌 그 밖의 4xx \\| 다음 단계 \\| (\\d+)분 \\|",
+                        minutes(duration(S3_PRO, "CLIENT_ERROR_CLOSE"))),
+                number(READING + "cloud-voice.md", "\\| 5xx, 시간 초과, 연결 실패 \\| 다음 단계 \\| (\\d+)분 \\|",
+                        minutes(duration(S3_PRO, "SERVER_ERROR_CLOSE"))),
                 number(READING + "cocreate.md", "배역 수 1~(\\d+)", CocreateRules.MAX_CHARACTERS),
                 list(READING + "cocreate.md", "분량 ([\\d·]+)분", CocreateRules.LENGTHS),
                 number(READING + "cocreate.md", "성공한 수정만 무료 (\\d+)회", CocreateRules.FREE_REVISIONS),
@@ -642,6 +663,10 @@ class SpecValueTest {
 
     private static long longConstant(String className, String field) {
         return ((Number) constant(className, field)).longValue();
+    }
+
+    private static Duration duration(String className, String field) {
+        return (Duration) constant(className, field);
     }
 
     /**

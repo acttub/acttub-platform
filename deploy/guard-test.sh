@@ -22,12 +22,12 @@ check_failure() {
 check_success GITHUB_EVENT_NAME=push INPUT_ENV=
 grep -qx 'environment=prod' "$WORK/output"
 grep -qx 'image_prefix=ghcr.io/acttub/acttub-platform' "$WORK/output"
-# 태그는 커밋이 아니라 들어가는 입력의 지문이다(deploy/image-tag.sh). 웹 이름은 굽는 값이 보이는 build_web 이 짓는다.
+# 태그는 커밋이 아니라 들어가는 입력의 지문이다(deploy/image-tag.sh). 웹·ops 이름은 굽는 값이 보이는 build_web·build_ops 가 짓는다.
 for image in api backup pron; do
   grep -qx "${image}_image=ghcr.io/acttub/acttub-platform/$image:$(cd "$ROOT" && deploy/image-tag.sh "$image")" "$WORK/output"
 done
 grep -qx "pron_image=ghcr.io/acttub/acttub-platform/pron:$(git -C "$ROOT" rev-parse HEAD:apps/pron)" "$WORK/output"
-! grep -q '^web_image=' "$WORK/output" || exit 1
+! grep -qE '^(web|ops)_image=' "$WORK/output" || exit 1
 cp "$WORK/output" "$WORK/output-prod"
 # 운영과 dev, 다른 GITHUB_SHA 에서도 api·backup·pron 이름이 같다 — 같은 입력이면 dev 가 구운 이미지를 운영이 그대로 쓴다.
 check_success GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/dev INPUT_ENV= GITHUB_SHA=fedcba9876543210fedcba9876543210fedcba98
@@ -49,7 +49,7 @@ export GIT_AUTHOR_NAME=guard-test GIT_AUTHOR_EMAIL=guard-test@example.invalid
 export GIT_COMMITTER_NAME=guard-test GIT_COMMITTER_EMAIL=guard-test@example.invalid
 git -C "$REPO" update-ref HEAD "$(git -C "$REPO" commit-tree "$(git -C "$ROOT" rev-parse 'HEAD^{tree}')" -m base)"
 image_tag() { (cd "$REPO" && "$ROOT/deploy/image-tag.sh" "$@"); }
-tags() { local image; for image in api web backup pron; do printf '%s=%s\n' "$image" "$(image_tag "$image")"; done; }
+tags() { local image; for image in api web ops backup pron; do printf '%s=%s\n' "$image" "$(image_tag "$image")"; done; }
 # change <경로> — 파일이면 내용을 바꾸고, 디렉토리면 그 아래에 파일 하나를 더한 커밋을 HEAD 로 만든다.
 change() {
   local path="$1" blob tree
@@ -77,12 +77,14 @@ expect() {  # expect "<바뀌어야 할 이미지들>" <경로...> — 경로마
 # 문서·테스트·모바일·CI·배포 설정은 이미지에 들어가지 않는다.
 expect "" CLAUDE.md docs .github/workflows/deploy.yml .github/actions apps/mobile deploy/home/compose.yml deploy/guard.sh \
   apps/api/src/test apps/api/scripts apps/api/spec apps/api/CLAUDE.md apps/api/CONTRACT.md \
-  apps/web/tests apps/web/CLAUDE.md apps/web/ANALYTICS.md deploy/home/backup/tests
+  apps/web/tests apps/web/CLAUDE.md apps/web/ANALYTICS.md deploy/home/backup/tests \
+  apps/ops/scripts apps/ops/README.md apps/ops/CLAUDE.md apps/ops/vitest.config.ts apps/ops/src/lib/ads-host.test.ts
 expect api apps/api/src/main/java apps/api/src/main/resources/application.yml apps/api/build.gradle.kts \
   apps/api/modules/account/src/main/java apps/api/modules/account/build.gradle.kts apps/api/settings.gradle.kts apps/api/gradle/wrapper/gradle-wrapper.properties apps/api/gradlew apps/api/Dockerfile
 expect "api web" apps/api/src/main/resources/admissions/notices.json
-expect web apps/web/src apps/web/public apps/web/package.json apps/web/next.config.ts package.json pnpm-lock.yaml \
-  pnpm-workspace.yaml .dockerignore
+expect web apps/web/src apps/web/public apps/web/package.json apps/web/next.config.ts
+expect "web ops" package.json pnpm-lock.yaml pnpm-workspace.yaml .dockerignore
+expect ops apps/ops/src apps/ops/src/lib/ads-host.ts apps/ops/public apps/ops/package.json apps/ops/astro.config.mjs apps/ops/Dockerfile
 expect backup deploy/home/backup/backup.py deploy/home/backup/Dockerfile deploy/home/backup/.dockerignore
 expect pron apps/pron/app.py
 # Dockerfile 이 COPY 하는 경로는 모두 지문에 들어간다 — COPY 를 더하고 표를 잊으면 여기서 걸린다. api 는 컨텍스트가 빌드한 jar
@@ -97,9 +99,13 @@ check_copies() {
   [ "$n" -gt 0 ] || { echo "image-tag: $1 에서 COPY 를 하나도 못 읽었다"; exit 1; }
 }
 check_copies web apps/web/Dockerfile .
+check_copies ops apps/ops/Dockerfile .
 check_copies backup deploy/home/backup/Dockerfile deploy/home/backup
-# 웹은 굽는 값도 센다. 값이 하나라도 다르면 다른 이미지다.
-[ "$(image_tag web A=1)" != "$(image_tag web A=2)" ] && [ "$(image_tag web A=1)" != "$(image_tag web)" ]
+# 웹·ops 는 굽는 값도 센다. 값이 하나라도 다르면 다른 이미지다.
+for image in web ops; do
+  [ "$(image_tag "$image" A=1)" != "$(image_tag "$image" A=2)" ] && [ "$(image_tag "$image" A=1)" != "$(image_tag "$image")" ] \
+    || { echo "image-tag: $image 의 굽는 값이 태그를 바꾸지 않는다"; exit 1; }
+done
 # 표의 경로가 사라지면(옮김·오타) 조용히 빠지지 않고 멈춘다.
 GIT_INDEX_FILE="$WORK/index" git -C "$REPO" read-tree HEAD
 GIT_INDEX_FILE="$WORK/index" git -C "$REPO" rm -q --cached deploy/home/backup/backup.py

@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -20,6 +19,9 @@ import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.VoiceName;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.VoiceSet;
 import com.acttub.actingapi.reading.reading.adapter.web.VoiceDtos.VoiceSlot;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceService.Engine;
+import com.acttub.actingapi.reading.reading.app.GeminiVoiceEngine;
+import com.acttub.actingapi.reading.reading.app.S3ProVoiceEngine;
+import com.acttub.actingapi.reading.reading.app.VoiceEngine;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
@@ -29,9 +31,16 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * 목소리 목록(reading.cast 「목소리 목록」, cloud-voice.md). voice-sets.json 에는 고품질 엔진마다 목록 하나({@code gemini}·
+ * {@code s3-pro})와 기기 목록({@code device})이 있다. 기동 때 셋 다 검사하고, 고품질({@link Engine#CLOUD})로는 이 서버의 엔진
+ * 목록을 준다. 응답의 {@code engine} 값은 목록 이름이 아니라 {@code cloud}·{@code device} 다.
+ */
 @Component
 class VoiceSetCatalog {
     static final String SAMPLE_PATH = "/v2/public/reading/voice-samples/";
+    private static final String DEVICE = "device";
+    private static final List<String> LISTS = List.of(GeminiVoiceEngine.ID, S3ProVoiceEngine.ID, DEVICE);
     private static final String RESOURCE = "reading/voice-sets.json";
     private static final String SAMPLE_FOLDER = "reading/voice-samples/";
     private static final List<String> FEMALE = List.of("F1", "F2", "F3", "F4", "F5");
@@ -44,32 +53,41 @@ class VoiceSetCatalog {
     record Sample(ByteArrayResource body, MediaType type) {
     }
 
-    private final Map<Engine, VoiceSet> sets;
+    private final VoiceSet cloud;
+    private final VoiceSet device;
     private final Map<String, Sample> samples;
 
     @Autowired
-    VoiceSetCatalog(ObjectMapper mapper) {
-        VoiceSetCatalog parsed = read(mapper);
-        this.sets = parsed.sets;
-        this.samples = parsed.samples;
+    VoiceSetCatalog(ObjectMapper mapper, VoiceEngine engine) {
+        this(mapper, engine.id());
     }
 
-    private VoiceSetCatalog(Map<Engine, VoiceSet> sets, Map<String, Sample> samples) {
-        this.sets = sets;
+    /** @param cloudList 고품질로 줄 목록 — 이 서버 엔진의 {@link VoiceEngine#id()} */
+    VoiceSetCatalog(ObjectMapper mapper, String cloudList) {
+        this(read(mapper, cloudList));
+    }
+
+    private VoiceSetCatalog(VoiceSetCatalog parsed) {
+        this(parsed.cloud, parsed.device, parsed.samples);
+    }
+
+    private VoiceSetCatalog(VoiceSet cloud, VoiceSet device, Map<String, Sample> samples) {
+        this.cloud = cloud;
+        this.device = device;
         this.samples = samples;
     }
 
     VoiceSet set(Engine engine) {
-        return sets.get(engine);
+        return engine == Engine.CLOUD ? cloud : device;
     }
 
     Sample sample(String file) {
         return samples.get(file);
     }
 
-    private static VoiceSetCatalog read(ObjectMapper mapper) {
+    private static VoiceSetCatalog read(ObjectMapper mapper, String cloudList) {
         try (InputStream input = new ClassPathResource(RESOURCE).getInputStream()) {
-            return parse(mapper.readTree(input), VoiceSetCatalog::classpathSample);
+            return parse(mapper.readTree(input), VoiceSetCatalog::classpathSample, cloudList);
         } catch (IOException | JacksonException error) {
             throw new IllegalStateException("cannot load " + RESOURCE, error);
         }
@@ -85,30 +103,32 @@ class VoiceSetCatalog {
         }
     }
 
-    static VoiceSetCatalog parse(JsonNode root, Function<String, byte[]> readSample) {
-        if (!root.isObject() || root.size() != Engine.values().length) {
-            throw invalid("엔진은 cloud·device 둘이어야 한다");
+    static VoiceSetCatalog parse(JsonNode root, Function<String, byte[]> readSample, String cloudList) {
+        if (!root.isObject() || root.size() != LISTS.size()) {
+            throw invalid("목록은 " + String.join("·", LISTS) + " 셋이어야 한다");
         }
-        Map<Engine, VoiceSet> sets = new EnumMap<>(Engine.class);
+        if (DEVICE.equals(cloudList) || !LISTS.contains(cloudList)) throw invalid("엔진 " + cloudList + " 의 고품질 목록이 없다");
+        Map<String, VoiceSet> sets = new HashMap<>();
         Map<String, Sample> samples = new HashMap<>();
-        for (Engine engine : Engine.values()) {
-            String name = engine.name().toLowerCase(Locale.ROOT);
-            JsonNode set = root.path(name);
-            if (!set.isObject()) throw invalid(name + " 가 없다");
-            sets.put(engine, new VoiceSet(name,
-                    slots(name + ".female", set.path("female"), FEMALE, samples, readSample),
-                    slots(name + ".male", set.path("male"), MALE, samples, readSample)));
+        for (String list : LISTS) {
+            JsonNode set = root.path(list);
+            if (!set.isObject()) throw invalid(list + " 가 없다");
+            String engine = (DEVICE.equals(list) ? Engine.DEVICE : Engine.CLOUD).name().toLowerCase(Locale.ROOT);
+            sets.put(list, new VoiceSet(engine,
+                    slots(list + ".female", set.path("female"), FEMALE, samples, readSample),
+                    slots(list + ".male", set.path("male"), MALE, samples, readSample)));
         }
         Map<String, String> deviceStyles = new HashMap<>();
-        for (VoiceSet set : sets.values()) {
+        for (String list : LISTS) {
+            VoiceSet set = sets.get(list);
             for (VoiceSlot slot : Stream.concat(set.female().stream(), set.male().stream()).toList()) {
                 String other = deviceStyles.putIfAbsent(slot.preset(), slot.deviceStyle());
                 if (other != null && !other.equals(slot.deviceStyle())) {
-                    throw invalid(slot.preset() + " 의 device_style 이 엔진마다 다르다(" + other + "·" + slot.deviceStyle() + ")");
+                    throw invalid(slot.preset() + " 의 device_style 이 목록마다 다르다(" + other + "·" + slot.deviceStyle() + ")");
                 }
             }
         }
-        return new VoiceSetCatalog(Map.copyOf(sets), Map.copyOf(samples));
+        return new VoiceSetCatalog(sets.get(cloudList), sets.get(DEVICE), Map.copyOf(samples));
     }
 
     private static List<VoiceSlot> slots(String where, JsonNode array, List<String> presets, Map<String, Sample> samples,

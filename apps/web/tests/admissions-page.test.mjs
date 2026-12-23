@@ -16,6 +16,7 @@ const { cleanup, fireEvent, render, screen, waitFor, within } = await import(
 const { AdmissionsPage } = await import("../src/features/admissions/admissions-page.tsx");
 const route = await import("../src/app/admissions/page.tsx");
 const { normalizeAdmissions } = await import("../src/lib/api/v2/admissions.ts");
+const { toAdmissionsListPayload } = await import("../src/features/admissions/admissions-static.ts");
 
 // 프리렌더 본문은 빌드 때 정적 자료를 normalizeAdmissions 로 채운 모양이다(admissions-static).
 const payload = normalizeAdmissions({
@@ -231,6 +232,47 @@ test("지난 학년도 탭은 경쟁률과 모집·지원·학생부 숫자를 �
 
   fireEvent.click(screen.getByRole("tab", { name: "2027학년도 모집" }));
   assert.equal(screen.getByText("대학 1곳").textContent, "대학 1곳");
+});
+
+test("한 공고의 같은 해 결과 둘(남·여)은 프리렌더 학년도 탭에서도 구분을 단 두 줄로 선다", () => {
+  const split = toAdmissionsListPayload(
+    normalizeAdmissions({
+      ...payload,
+      universities: [payload.universities[0]],
+      notices: [
+        {
+          ...payload.notices[0],
+          results: [
+            { year: 2026, segment: "연기-남", competition_rate: "94.37:1", quota: 19, applicants: 1793, note: "남 근거" },
+            { year: 2026, segment: "연기-여", competition_rate: "147.39:1", quota: 18, applicants: 2653, note: "여 근거" },
+          ],
+        },
+      ],
+    }),
+  );
+  const errors = [];
+  const originalError = console.error;
+  console.error = (...args) => errors.push(args.join(" "));
+  try {
+    serve(() => new Promise(() => {}));
+    render(react.createElement(AdmissionsPage, { initial: split }));
+    fireEvent.click(screen.getByRole("tab", { name: "2026학년도 결과" }));
+
+    const rows = screen.getAllByRole("link", { name: /서울예술대/ });
+    assert.deepEqual(
+      rows.map((row) => [
+        within(row).getByText(/^연기과/).textContent,
+        within(row).getByText(/:1$/).textContent,
+      ]),
+      [
+        ["연기과 · 수시 · 연기-여", "147.39:1"],
+        ["연기과 · 수시 · 연기-남", "94.37:1"],
+      ],
+    );
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(errors.filter((line) => line.includes("same key")), []);
 });
 
 test("조회가 실패하면 프리렌더 본문을 그대로 두고 오류 한 줄을 띄운다", async () => {

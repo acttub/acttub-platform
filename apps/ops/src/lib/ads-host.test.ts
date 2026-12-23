@@ -8,6 +8,13 @@ describe('ads.acttub.com 경로 나누기', () => {
     expect(isAdsHost(new URL('https://ops.acttub.com/ops/app-ads'))).toBe(false)
   })
 
+  it('빌드가 넣은 광고 관리 주소를 따른다', () => {
+    const dev = { site: 'dev-ops.example.test', ads: ['dev-ad.example.test'] }
+    expect(isAdsHost(new URL('https://dev-ad.example.test/ops/app-ads'), dev)).toBe(true)
+    expect(isAdsHost(new URL('https://ad.acttub.com/ops/app-ads'), dev)).toBe(false)
+    expect(isAdsHost(new URL('https://dev-ops.example.test/ops/app-ads'), dev)).toBe(false)
+  })
+
   it('광고 관리 화면과 API, 정적 파일은 그대로 연다', () => {
     expect(adsRoute('/ops/app-ads', true)).toEqual({ kind: 'pass' })
     expect(adsRoute('/ops/app-ads.json', true)).toEqual({ kind: 'pass' })

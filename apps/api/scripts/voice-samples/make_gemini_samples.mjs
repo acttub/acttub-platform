@@ -7,8 +7,8 @@ import { join } from 'node:path';
 
 const TEXT = '안녕하세요, 오늘 같이 연습해요.';
 const here = new URL('.', import.meta.url).pathname;
-const service = readFileSync(join(here, '../../modules/reading/src/main/java/com/acttub/actingapi/reading/reading/app/CloudVoiceService.java'), 'utf8');
-const voices = [...service.matchAll(/voices\.put\("([MF]\d)", "(\w+)"\)/g)].map((m) => [m[1], m[2]]);
+const engine = readFileSync(join(here, '../../modules/reading/src/main/java/com/acttub/actingapi/reading/reading/app/GeminiVoiceEngine.java'), 'utf8');
+const voices = [...engine.matchAll(/voices\.put\("([MF]\d)", "(\w+)"\)/g)].map((m) => [m[1], m[2]]);
 if (voices.length !== 10) throw new Error(`목소리 짝을 ${voices.length}개만 찾았다`);
 const key = process.env.GEMINI_API_KEY;
 const model = process.env.GEMINI_TTS_MODEL;

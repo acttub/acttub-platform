@@ -48,7 +48,7 @@ class RequestFingerprintPinTest {
         assertThat(call(new EntryService(null, null, canonical, clock), "fingerprint",
                 Arrays.asList(A.toString(), B.toString(), "소감 한 줄", "public")))
                 .isEqualTo("234eaa67c69cde686e0a744f9eefb5f7ba9ccd732f29dff0c842a36019ec1c8f");
-        assertThat(call(new ReactionService(null, null, canonical, clock), "fingerprint",
+        assertThat(call(new ReactionService(null, null, null, canonical, clock), "fingerprint",
                 Arrays.asList("entry", A.toString(), "spam", null)))
                 .isEqualTo("c877a9e26315da09e8d91680c782b4fecd46e605af98eb2bef4d0c8617cd4c40");
         assertThat(call(new ScriptService(null, null, canonical, clock, ScriptPlan.UNLIMITED), "fingerprint", ScriptDraft.class,

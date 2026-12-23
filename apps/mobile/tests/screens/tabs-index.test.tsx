@@ -325,7 +325,7 @@ describe('첫 사용자', () => {
   });
 
   test('기본 홈 맨 아래에 인스타 계정·메일 주소가 있고, 인스타를 누르면 프로필이 열린다(11/3)', async () => {
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const { hasGraduatedFirstUse } = jest.requireMock('@/lib/practice/first-use-graduation');
     hasGraduatedFirstUse.mockImplementation(async (id: string) => id === 'u1');
     listReadingScripts.mockResolvedValue({ scripts: [script({ title: '갈매기 2막' })] });
@@ -477,7 +477,7 @@ describe('게시판 · 인기 글', () => {
     expect(logEvent).toHaveBeenCalledWith('home_board_open', { from: 'latest' });
 
     await fireEvent.press(screen.getByRole('link', { name: '게시판 더 보기' }));
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/community');
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/community', params: { section: 'board' } });
     expect(logEvent).toHaveBeenCalledWith('home_board_open', { from: 'more' });
   });
 
