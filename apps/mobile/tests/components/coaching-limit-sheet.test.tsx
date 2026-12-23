@@ -70,7 +70,7 @@ const INVITE_LINE = '친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›
 test('초대가 열려 있으면 버튼 아래 친구 초대 줄이 있고, 누르면 확인창 위로 공유를 연다', async () => {
   jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await render(<CoachingLimitSheet visible onClose={jest.fn()} from="talk" />);
 
   await fireEvent.press(await screen.findByText(INVITE_LINE));

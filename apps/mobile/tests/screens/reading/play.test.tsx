@@ -837,7 +837,7 @@ test('Pro 목소리 안내 아래 친구 초대 줄이 있고, 누르면 Pro 화
   jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: false, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0, reason: null, pro_only: true });
   jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await startPlay(PARTNER_FIRST);
 
   await fireEvent.press(await screen.findByText('친구 초대하면 Pro 1개월 무료 · 초대하기 ›'));

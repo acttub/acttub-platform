@@ -972,7 +972,7 @@ test('무료 대본 팝업 버튼 아래 친구 초대 줄이 있고, 누르면 
   jest.mocked(api.importScript).mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'));
   jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await render(<ReadingNew />);
   await paste();
   await fireEvent.press(screen.getByText('다음'));

@@ -497,7 +497,7 @@ test('Pro 안내 — 무료 회원이고 초대가 열려 있으면 결제 버�
   billingMe.mockResolvedValue({ ...none, app_enabled: true });
   inviteMe.mockResolvedValue(invite);
   mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await render(<ProScreen />);
 
   expect(await screen.findByText('돈 안 내고 써 보려면')).toBeOnTheScreen();
