@@ -1,10 +1,6 @@
 # PR 리뷰 기준
 
-로컬 `/code-review` 와 GitHub Claude 리뷰가 함께 읽는 리뷰 기준입니다. 로컬 `/code-review` 는 origin 기본 브랜치의 이 파일을
-따릅니다. PR 이 열리면 Claude 가 이 기준으로 먼저 리뷰해 `claude[bot]` 이름으로 댓글을 답니다. PR 에 푸시할 때마다 PR 전체를
-다시 리뷰하되, 앞서 단 지적은 되풀이하지 않습니다([claude-review.yml](.github/workflows/claude-review.yml)).
-승인하는 사람도 같은 기준으로 봅니다.
-Claude 리뷰는 의견일 뿐이고 승인은 사람이 합니다(루트 `CLAUDE.md` 「커밋」).
+로컬 `/code-review`, GitHub Claude 리뷰, 승인하는 사람이 함께 읽는 리뷰 기준입니다.
 
 ## 지적하는 법
 
@@ -23,8 +19,8 @@ Claude 리뷰는 의견일 뿐이고 승인은 사람이 합니다(루트 `CLAUD
   두 판에서 겹쳐 돌아도 되는지 봅니다([BRANCHING-STRATEGY 「DB와 배포 안전성」](docs/BRANCHING-STRATEGY.md#db와-배포-안전성)).
 - **배포·복구.** compose·배포 스크립트 변경이 롤백이나 DB 복구 절차([DEPLOY-HOME](docs/deploy/DEPLOY-HOME.md))를 깨는지 봅니다.
 - **정본과 어긋나는 행동.** 권한·오류 코드·한도·상태 전이가 [기능 스펙](docs/specs/README.md)과 다른지 봅니다.
-- **검사가 없는 저장소 규칙.** 서버 로직이 `apps/api` 밖(웹 등)에 들어가는지, 두 번째 사용처 없이 `packages/`로 나누는지,
-  코드 안에서 dev·운영 동작을 환경 값으로 가르는지 봅니다.
+- **검사가 없는 저장소 규칙.** 두 번째 사용처 없이 `packages/`로 나누는지, 코드 안에서 dev·운영 동작을 환경 값으로
+  가르는지 봅니다.
 - 바뀐 동작을 지키는 테스트가 아예 없으면 한 줄로 알립니다.
 
 ## 짚지 않는 것

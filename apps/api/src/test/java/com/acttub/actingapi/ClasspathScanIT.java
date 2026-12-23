@@ -24,7 +24,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.stereotype.Component;
 
 /**
- * 스캔이 실물을 빠짐없이 잡는지 본다(ADR-016, ADR-042).
+ * 스캔이 실물을 빠짐없이 잡는지 본다(ADR-042).
  *
  * <p>엔티티·저장소·컴포넌트 등록은 패키지 관례에 얹혀 있다. 엔티티는 {@link ActingApiApplication}의 {@code @EntityScan} 목록,
  * 저장소와 컴포넌트는 그 클래스의 패키지 아래를 훑는다. 클래스가 그 밖으로 나가도 아무것도 실패하지 않는다. 엔티티라면

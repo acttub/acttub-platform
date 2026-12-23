@@ -13,26 +13,15 @@
 
 ## 파일
 
-- **동의 문서**: `manifest.json`이 가리키는 `.md`. 지금 발행 중인 판과 말은 `manifest.json`이 유일한 목록이다. 파일
-  이름은 어디에도 하드코딩돼 있지 않고 이 `README.md` 를 뺀 `.md` 전부가 jar 에 실린다(`build.gradle.kts` 의 `processResources`).
 - **고지**: 개인정보 처리방침 `privacy_policy.md`. DB 행 없이 `GET /v2/consents/notices`가 전문을 내준다
   (`{"notices":[{"type":"privacy_policy","title":"개인정보 처리방침","body":"…"}]}`). 수탁사(위탁) 고지는 이 파일에 있다.
   **이름이 고정이다** — `DeployedConsentNotices`와 배포 가드(`deploy/consent-gate.sh`)가 이 이름을 본다. 이름을 바꾸면
   둘 다 고친다.
-- 종류(`type`)를 더하려면 `ConsentType` enum(`platform/schema/ConsentType.java`)과 Flyway 마이그레이션의 CHECK
-  (`ck_consent_documents_type`)를 함께 넓힌다(`ValueCheckCatalogIT` 가 대조한다).
-- `privacy` 문서의 "프로필 필수 항목" 표는 `ProfileConsentParityTest` 가 프로필 API 의 필수 항목과 대조한다(규칙은
-  [account.profile](../../../../../../docs/specs/account/profile.md)).
 
 ## 말(locale) (SOMA-544)
 
-같은 판의 번역본이 나란히 선다(`V7__consent_document_locale.sql`). 한국어가 정본이라는 규칙과 번역본이 없을 때의
-폴백은 account.consent 가 정한다. 파일 쪽에서 할 일은 셋이다.
-
-- 새 판을 낼 때 **한국어와 번역본을 같은 배포에 함께 올린다.** 한국어만 올리면 영어 사용자에게 한국어 문서가
-  나간다. `ConsentManifestLocaleTest` 가 CI 에서 막는다 — 정말 번역하지 않기로 했다면 그 테스트에 그 판을 예외로
-  적고 이유를 남긴다.
-- `manifest.json` 항목에 `locale` 을 적는다. 빠지면 한국어로 본다.
+- 새 판을 낼 때 **한국어와 번역본을 같은 배포에 함께 올린다.** 정말 번역하지 않기로 했다면 `ConsentManifestLocaleTest` 에
+  그 판을 예외로 적고 이유를 남긴다.
 - 테스트에서 동의를 직접 심을 때는 `WHERE locale = 'ko'` 로 문서 번호를 집는다.
 
 ## 발행 — **배포가 곧 발행이다**

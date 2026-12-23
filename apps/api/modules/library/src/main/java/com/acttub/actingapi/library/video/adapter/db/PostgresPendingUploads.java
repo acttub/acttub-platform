@@ -17,7 +17,7 @@ class PostgresPendingUploads implements PendingUploads {
 
     @Override
     public boolean pending(UUID ownerId, UUID intentId) {
-        // 은퇴한 예약 장부(upload_intents)는 Schema Entity 가 없어 native 로 둔다(CONTRACT §5-1).
+        // 은퇴한 예약 장부(upload_intents)는 Schema Entity 가 없어 native 로 둔다(CONTRACT §5-9).
         return !entityManager.createNativeQuery(
                         "SELECT 1 AS pending FROM upload_intents WHERE id=:id AND user_id=:owner AND video_id IS NULL")
                 .setParameter("id", intentId)

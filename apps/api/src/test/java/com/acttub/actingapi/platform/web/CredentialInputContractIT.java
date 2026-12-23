@@ -21,7 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 /**
- * 자격 값은 422 의 {@code input} 으로 되돌려 보내지 않는다 (apps/api/CONTRACT.md §6-6).
+ * 자격 값은 422 의 {@code input} 으로 되돌려 보내지 않는다.
  *
  * <p>본문의 모양이 틀린 422 는 받은 값을 {@code input} 에 싣는다. 빠진 칸의 {@code input} 은 본문 전체라,
  * 다른 칸 하나가 빠졌을 뿐인 요청이 토큰·코드를 응답(과 그것을 찍는 클라이언트 로그·오류 수집)으로 되돌린다.

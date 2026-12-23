@@ -45,7 +45,7 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
      *
      * <p><b>"둘 다 꺼짐" 확인과 저장이 한 트랜잭션이다.</b> 따로 읽고 쓰면, 토글을 끄는 트랜잭션이 토큰을
      * 지우는 사이에 끼어든 등록이 살아남는다 — 다른 기기가 앱을 여는 것만으로 토큰이 되살아난다
-     * (apps/api/CONTRACT.md §5-2·§6-10). 토글 끄기와 탈퇴가 잡는 것과 같은 {@code users} 행을 먼저 잡아
+     * (apps/api/CONTRACT.md §5-2). 토글 끄기와 탈퇴가 잡는 것과 같은 {@code users} 행을 먼저 잡아
      * 줄을 서고, 그 뒤에 읽은 토글로 거른다. 활성 계정이 아니면 저장하지 않는다.
      *
      * <p>⚠ {@code users} 는 {@code auth}, 토글({@code user_profiles})은 {@code profile} 의 것이다. 확인이
