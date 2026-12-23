@@ -51,4 +51,11 @@ class NotificationRulesTest {
         assertThat(NotificationRules.pushBody("entry_liked", false, "Jisung", 1)).isEqualTo("Jisung and 1 other liked your entry");
         assertThat(NotificationRules.pushBody("challenge_ended", true, "지성", 0)).isEqualTo("참여한 챌린지가 끝났어요");
     }
+
+    @Test void communityNotification_pushNamesWhoCommentedWithoutRevealingAnonymousAuthors() {
+        assertThat(NotificationRules.pushBody("post_commented", true, "지성", 0)).isEqualTo("지성님이 내 글에 댓글을 달았어요");
+        assertThat(NotificationRules.pushBody("comment_replied", true, "지성", 2)).isEqualTo("지성님 외 2명이 내 댓글에 답글을 달았어요");
+        assertThat(NotificationRules.pushBody("comment_replied", true, null, 0)).isEqualTo("누군가 내 댓글에 답글을 달았어요");
+        assertThat(NotificationRules.pushBody("post_commented", false, null, 0)).isEqualTo("Someone commented on your post");
+    }
 }

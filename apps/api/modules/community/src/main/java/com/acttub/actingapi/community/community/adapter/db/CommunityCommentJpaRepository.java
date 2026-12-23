@@ -57,7 +57,8 @@ interface CommunityCommentJpaRepository extends JpaRepository<CommunityCommentEn
 
     /** 답글의 대상이 될 댓글의 위치와 상태. */
     @Query("""
-            select comment.postId as postId, comment.parentCommentId as parentCommentId, comment.status as status
+            select comment.postId as postId, comment.parentCommentId as parentCommentId, comment.authorId as authorId,
+                   comment.status as status
             from CommunityCommentEntity comment
             where comment.id = :commentId
             """)
@@ -67,6 +68,8 @@ interface CommunityCommentJpaRepository extends JpaRepository<CommunityCommentEn
         UUID getPostId();
 
         UUID getParentCommentId();
+
+        UUID getAuthorId();
 
         ContentStatus getStatus();
     }

@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type ScrollViewInstance, type StyleProp, type TextInputInstance, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -66,7 +66,7 @@ export default function CommunityPostScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { confirm, alert, sheet, dialog } = useAppDialog();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, commentId } = useLocalSearchParams<{ id: string; commentId?: string }>();
   // 목록에서 들고 온 글을 먼저 그린다 — 서버 답(글·댓글)을 기다리지 않는다(lib/community-post-seed).
   const [post, setPost] = useState<CommunityPost | null>(() => communityPostSeed(id));
   const [comments, setComments] = useState<CommunityComment[]>([]);
@@ -86,6 +86,9 @@ export default function CommunityPostScreen() {
   /** 답글 달기를 누른 뒤 보이게 둘 댓글. 사용자가 직접 스크롤하면 놓는다. */
   const revealId = useRef<string | null>(null);
   const [anonymous, setAnonymous] = useState(false);
+  /** 알림으로 들어왔을 때 찾아갈 댓글(SOMA-1304). 한 번만 찾아간다. */
+  const focusDone = useRef(false);
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<Target | null>(null);
   const [reporting, setReporting] = useState(false);
   /** 글 열기 기록은 처음 받았을 때 한 번만 — 돌아와 다시 받을 때는 남기지 않는다. */
@@ -188,6 +191,26 @@ export default function CommunityPostScreen() {
       likeWant.current = null;
     }
   };
+
+  // 알림에서 온 댓글이 아직 안 받은 쪽에 있으면 그 댓글이 나올 때까지 다음 쪽을 받고(최대 10쪽), 나오면 그 자리로 스크롤한다.
+  const loadedPages = useRef(0);
+  useEffect(() => {
+    if (!commentId || focusDone.current || !commentsLoaded) return;
+    if (comments.some((c) => c.id === commentId)) {
+      focusDone.current = true;
+      setFocusId(commentId);
+      const timer = setTimeout(() => {
+        const y = commentBoxes.current.get(commentId)?.y;
+        if (y != null) scrollRef.current?.scrollTo({ y: Math.max(0, y - 80), animated: true });
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+    if (commentCursor && loadedPages.current < 10) {
+      loadedPages.current += 1;
+      void loadMoreComments();
+    }
+    // 못 찾으면(지워졌거나 가려졌다) 글만 보여 준다 — 내용을 따로 알리지 않는다.
+  }, [commentId, commentsLoaded, comments, commentCursor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canSend = hasCommentText(composer) && !sending;
 
@@ -515,7 +538,7 @@ export default function CommunityPostScreen() {
             return (
               <View
                 key={comment.id}
-                style={[styles.comment, reply && styles.reply]}
+                style={[styles.comment, reply && styles.reply, focusId === comment.id && styles.focused]}
                 testID={reply ? 'comment-reply' : undefined}
                 onLayout={(e) => commentBoxes.current.set(comment.id, e.nativeEvent.layout)}>
                 <DefaultAvatar size={28} radius={14} seed={avatarSeed(comment)} />
@@ -691,6 +714,7 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   commentBody: { ...type.body2, color: palette.text },
+  focused: { backgroundColor: palette.blueSoft, borderRadius: radius.sm },
   reply: { marginLeft: space[8], paddingVertical: space[2] },
   placeholderText: { ...type.body2, color: palette.textMeta },
   replyButton: { alignSelf: 'flex-start', paddingTop: space[1] },
