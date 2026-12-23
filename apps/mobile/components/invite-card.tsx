@@ -335,13 +335,27 @@ const LINE_COPY: Record<'reading_voice' | 'coaching_limit' | 'script_limit', str
 
 /**
  * 가운데 글자 버튼 한 줄(SOMA-1270) — 리딩 Pro 목소리 안내 아래, 무료 코칭·대본 한도 확인창 버튼 아래. 누르면 Pro 화면 대신 바로
- * 공유 시트를 연다(확인창은 그대로 둔다).
+ * 공유 시트를 연다. 확인창 안에서는 `onShare`(useAfterDialog 의 closeThen)를 받아 확인창을 닫은 뒤에 연다.
  */
-export function InviteLine({ spot }: { spot: keyof typeof LINE_COPY }) {
+export function InviteLine({
+  spot,
+  disabled,
+  onShare = (share) => share(),
+}: {
+  spot: keyof typeof LINE_COPY;
+  disabled?: boolean;
+  onShare?: (share: () => void) => void;
+}) {
   const code = useInviteOffer(spot);
   if (!code) return null;
   return (
-    <TextButton tone="accent" label={t(LINE_COPY[spot])} phLabel={`invite_share_${spot}`} onPress={() => void shareInvite(code, spot)} />
+    <TextButton
+      tone="accent"
+      label={t(LINE_COPY[spot])}
+      phLabel={`invite_share_${spot}`}
+      disabled={disabled}
+      onPress={() => onShare(() => void shareInvite(code, spot))}
+    />
   );
 }
 

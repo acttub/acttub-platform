@@ -990,11 +990,20 @@ test('무료 대본 팝업 버튼 아래 친구 초대 줄이 있고, 누르면 
   await paste();
   await fireEvent.press(screen.getByText('다음'));
 
-  await fireEvent.press(await screen.findByText('친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›'));
-  await act(async () => {});
-  expect(share).toHaveBeenCalledTimes(1);
+  const line = await screen.findByText('친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›');
   expect(logEvent).toHaveBeenCalledWith('invite_card_view', { from: 'script_limit' });
-  expect(logEvent).toHaveBeenCalledWith('invite_share', { from: 'script_limit', result: 'shared' });
+  const dialog = screen.container.queryAll((node) => typeof node.props.onDismiss === 'function')[0];
+  const onDismiss = dialog.props.onDismiss as () => void;
+  await fireEvent.press(line);
+  // 확인창이 완전히 닫힌 뒤(onDismiss)에만 연다. 공유 뒤 확인창은 다시 뜨지 않는다.
+  expect(screen.queryByText('무료는 대본 3개까지 보관해요')).not.toBeOnTheScreen();
+  expect(share).not.toHaveBeenCalled();
+  await act(async () => onDismiss());
+  expect(share).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'invite_share')).toEqual([
+    ['invite_share', { from: 'script_limit', result: 'shared' }],
+  ]);
+  expect(screen.queryByText('무료는 대본 3개까지 보관해요')).not.toBeOnTheScreen();
 });
 
 test('초대가 닫힌 서버(404)에서는 무료 대본 팝업에 친구 초대 줄이 없다', async () => {

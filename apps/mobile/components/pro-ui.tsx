@@ -9,7 +9,7 @@ import { PRO_STOPS } from '@/components/home-plan-badge';
 import { InviteLine } from '@/components/invite-card';
 import { BandGradient } from '@/components/ui/band-gradient';
 import { Button } from '@/components/ui/buttons';
-import { DialogButtons, DialogCard, DialogModal } from '@/components/ui/dialog';
+import { DialogButtons, DialogCard, DialogModal, useAfterDialog } from '@/components/ui/dialog';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
@@ -63,6 +63,7 @@ export function CoachingLimitSheet({
   const router = useRouter();
   const reward = useRewardedCoaching(visible, onRewarded, from, true);
   const busy = reward.phase === 'loading' || reward.phase === 'confirming' || reward.phase === 'granted';
+  const invite = useAfterDialog(onClose);
   const acted = useRef(false);
   useEffect(() => {
     if (!visible) return;
@@ -80,7 +81,11 @@ export function CoachingLimitSheet({
   };
   return (
     // 광고가 화면에 있는 동안만 확인창을 내린다. 광고가 닫히면 같은 상태(「확인하는 중…」)로 다시 보인다.
-    <DialogModal visible={visible && reward.phase !== 'watching'} onRequestClose={dismiss} onBackdropPress={busy ? undefined : dismiss}>
+    <DialogModal
+      visible={visible && reward.phase !== 'watching'}
+      onRequestClose={dismiss}
+      onBackdropPress={busy ? undefined : dismiss}
+      onDismissed={invite.onDismissed}>
       <DialogCard title={t('pro.coachingLimitTitle')} message={t('pro.coachingLimitBody')}>
         <DialogButtons
           cancelLabel={t('pro.coachingLimitLater')}
@@ -103,8 +108,8 @@ export function CoachingLimitSheet({
             void reward.start();
           }}
         />
-        {/* 버튼 아래 가운데 친구 초대 한 줄(SOMA-1270). 누르면 확인창은 그대로 두고 공유 시트를 연다. */}
-        <InviteLine spot="coaching_limit" />
+        {/* 버튼 아래 가운데 친구 초대 한 줄(SOMA-1270). 누르면 확인창을 닫고 공유 시트를 연다. 광고를 확인하는 동안은 막는다. */}
+        <InviteLine spot="coaching_limit" disabled={busy} onShare={invite.closeThen} />
       </DialogCard>
     </DialogModal>
   );
