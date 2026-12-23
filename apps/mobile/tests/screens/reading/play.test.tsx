@@ -3027,6 +3027,20 @@ test('SOMA-1298: 뒤 문장까지 읽은 긴 대사로 [이전]으로 돌아오�
 });
 
 describe('「내 대사 AI로」(SOMA-1249)', () => {
+  test('대사 카드 안은 상자로 한 번 더 감싸지 않는다 — 간격(gap)·긴 대사 창(flex)·재는 칸 여백이 카드에 바로 걸린다', async () => {
+    await startLongLine(true);
+    await layoutOf('reading-flow', 500);
+    await layoutOf('reading-card-head', 20);
+    await layoutOf('reading-line-measure', 400);
+
+    const card = screen.getByTestId('reading-line-card');
+    // 카드를 바꿀 때의 깜빡임(opacity)도 카드 자신이 갖는다.
+    expect(card).toHaveStyle({ height: 300, gap: 10, opacity: 1 });
+    for (const id of ['reading-card-head', 'reading-long-window', 'reading-line-measure']) {
+      expect(screen.getByTestId(id, { includeHiddenElements: true }).parent).toBe(card);
+    }
+  });
+
   test('읽는 도중 켜면 지금 내 대사부터 AI가 읽고, 켠 동안은 마이크를 다시 열지 않는다', async () => {
     await startPlay();
     expect(await screen.findByText('듣는 중')).toBeOnTheScreen();

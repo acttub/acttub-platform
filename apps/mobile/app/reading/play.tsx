@@ -2590,11 +2590,10 @@ export default function ReadingPlay() {
         )}
 
         {isDialogue && !monologue && !beatOn && (
-          <View
+          <Animated.View
             testID="reading-line-card"
-            style={[styles.card, myTurn ? styles.cardMine : aiReading ? styles.cardAiMine : styles.cardOther, lineLong && { height: longCardHeight(areaH) }]}
+            style={[styles.card, myTurn ? styles.cardMine : aiReading ? styles.cardAiMine : styles.cardOther, lineLong && { height: longCardHeight(areaH) }, cardSwapStyle]}
             onLayout={(e) => (dialogueCardY.current = e.nativeEvent.layout.y)}>
-            <Animated.View style={cardSwapStyle}>
             <View style={styles.cardHead} testID="reading-card-head" onLayout={onHeadLayout}>
               <Text style={[styles.cardRole, myTurn && styles.cardRoleMine]}>
                 {labelOf((line as DialogueLine).role)}
@@ -2641,8 +2640,7 @@ export default function ReadingPlay() {
             <MeasureBox testID="reading-line-measure" onHeight={setLineBodyH}>
               {lineBody}
             </MeasureBox>
-            </Animated.View>
-          </View>
+          </Animated.View>
         )}
 
         {!monologue && isDialogue && myTurn && !beatOn && !handsFree && sttMode?.kind === 'stt' && (
