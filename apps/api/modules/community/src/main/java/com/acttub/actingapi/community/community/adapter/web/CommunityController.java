@@ -15,7 +15,9 @@ import com.acttub.actingapi.community.community.app.PartnerRecruitmentService;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.community.community.domain.PartnerRecruitment;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import com.acttub.actingapi.platform.web.PythonText;
 import io.swagger.v3.oas.annotations.Operation;
@@ -53,6 +55,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping(value = "/v2/community", produces = MediaType.APPLICATION_JSON_VALUE)
+@Access(AccessLevel.PROTECTED)
 class CommunityController {
     private static final Set<String> REPORT_TARGETS = Set.of("post", "comment");
     /** 챌린지 신고와 같은 다섯(copyright·inappropriate·spam·duplicate·other)에 옛 게시판 앱의 값(abuse·sexual·privacy)을 더 받는다. */

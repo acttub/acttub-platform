@@ -33,7 +33,6 @@ import com.acttub.actingapi.platform.observability.DatabaseHealthIndicator;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
-import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,11 +48,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 작업 장부({@code ai_jobs})와 옛 원장({@code external_operations})을 고치는 operation 문장의 결과·잠금·경합·문장 수를
- * 실제 PostgreSQL 에서 고정한다 — 선점·완료·실패·놓기·정리, 하루 요청 수, 탈퇴의 닫기, 이관의 주인 바꾸기, 상태 표본 게이지, DB 연결
- * 확인. 정리 장부({@code account_cleanup_operations})에 넣는 문장도 여기서 본다. 네이티브 SQL 을 JPA 로 옮기기 전에 네이티브 구현에서 먼저 통과시킨다(apps/api/CONTRACT.md §5-9).
+ * 실제 PostgreSQL 에서 고정한다 — 선점·완료·실패·놓기·정리, 하루 요청 수, 탈퇴의 닫기, 이관의 주인 바꾸기, DB 연결 확인. 정리 장부({@code account_cleanup_operations})에 넣는 문장도 여기서 본다. 네이티브 SQL 을 JPA 로 옮기기 전에 네이티브 구현에서 먼저 통과시킨다(apps/api/CONTRACT.md §5-9).
  *
- * <p>lease 계약의 큰 줄기(선점의 배타, 만료된 lease 의 완료, 시도 소진, 넣기의 트랜잭션 참여, 취소)는 {@link AiJobLedgerIT} 가,
- * 낡은 감시 값을 무시하는 게이지는 {@link ExternalOperationSnapshotIT} 가 본다. 여기서는 그 테스트가 밟지 않는 고르는 순서, 시각의
+ * <p>lease 계약의 큰 줄기(선점의 배타, 만료된 lease 의 완료, 시도 소진, 넣기의 트랜잭션 참여, 취소)는 {@link AiJobLedgerIT} 가
+ * 본다. 여기서는 그 테스트가 밟지 않는 고르는 순서, 시각의
  * 경계와 정밀도, 다시 집기, 잡힌 행 건너뛰기, 사유 칸, 돌려주는 id, 포트 메서드마다 나가는 문장을 본다.
  */
 @SpringBootTest(properties = {
@@ -80,16 +78,10 @@ class OperationStoreIT {
     PostgresOperationAccountErasure erasure;
 
     @Autowired
-    ExternalOperationMetrics metrics;
-
-    @Autowired
     PostgresObjectCleanupLedger cleanups;
 
     @Autowired
     AccountSecrets secrets;
-
-    @Autowired
-    MeterRegistry meters;
 
     @Autowired
     DatabaseHealthIndicator health;
@@ -246,26 +238,6 @@ class OperationStoreIT {
                 id(3), id(4), id(5), id(6))).containsExactly("running", "running", "running", "pending");
     }
 
-    // ---- 하루 요청 수(countRequestedSince) ----
-
-    @Test
-    @DisplayName("countRequestedSince 는 그 사람·종류의 작업을 두 장부에서 since 부터(같은 시각 포함) 센다")
-    void countRequestedSinceCountsBothLedgers() {
-        job(id(1), user, "analyze", "failed", 1, now.minusSeconds(1), null);
-        job(id(2), user, "analyze", "pending", 0, now.minusSeconds(60), null);
-        job(id(3), user, "analyze", "pending", 0, now.minusSeconds(61), null);
-        job(id(4), user, "memory_update", "pending", 0, now, null);
-        job(id(5), other, "analyze", "pending", 0, now, null);
-        operation(user, "analyze", "succeeded", now.minusSeconds(60));
-        operation(user, "analyze", "pending", now.minusSeconds(61));
-        operation(user, "report", "pending", now);
-
-        assertThat(jobs.countRequestedSince(user, "analyze", now.minusSeconds(60))).isEqualTo(3);
-        assertThat(jobs.countRequestedSince(user, "memory_update", now)).isEqualTo(1);
-        assertThat(jobs.countRequestedSince(user, "report", now.minusSeconds(1))).isEqualTo(1);
-        assertThat(jobs.countRequestedSince(user, "analyze", now.plusSeconds(1))).isZero();
-    }
-
     // ---- 다른 기능이 묻는 읽기(countEnqueuedSince·findRequest·attemptCount·lockStatus·exhaustedPending) ----
 
     @Test
@@ -280,7 +252,6 @@ class OperationStoreIT {
         assertThat(jobs.countEnqueuedSince(user, "challenge_report", now)).isEqualTo(1);
         assertThat(jobs.countEnqueuedSince(user, "challenge_report", now.minusSeconds(1))).isEqualTo(2);
         assertThat(jobs.countEnqueuedSince(user, "analyze", now)).as("옛 원장은 세지 않는다").isEqualTo(1);
-        assertThat(jobs.countRequestedSince(user, "analyze", now)).as("하루 요청 수는 두 장부를 함께 센다").isEqualTo(2);
 
         UUID request = jdbc.queryForObject("SELECT request_id FROM ai_jobs WHERE id=?", UUID.class, id(1));
         assertThat(jobs.findRequest(user, request)).contains(new AiJobLedger.Requested("challenge_report", "f".repeat(64)));
@@ -352,35 +323,7 @@ class OperationStoreIT {
         assertThat(row(id(1))).as("상태와 lease 는 그대로다").startsWith("running:1:");
     }
 
-    // ---- 상태 표본(ExternalOperationMetrics)·연결 확인(DatabaseHealthIndicator) ----
-
-    @Test
-    @DisplayName("상태 표본은 네 종류의 대기·실행 중 행을 종류·상태·처음인지 다시인지로 센다. 끝난 행과 다른 종류는 세지 않고, 처음 대기는 만든 시각에서 잰다")
-    void snapshotCountsCurrentOperations() {
-        operation(user, "analyze", "pending", Instant.now().minusSeconds(300));
-        operation(user, "analyze", "pending", Instant.now().minusSeconds(100));
-        UUID retried = operation(user, "analyze", "pending", Instant.now().minusSeconds(200));
-        jdbc.update("UPDATE external_operations SET attempt_count=1 WHERE id=?", retried);
-        operation(user, "report", "running", Instant.now().minusSeconds(50));
-        operation(user, "coach_reply", "succeeded", Instant.now().minusSeconds(50));
-        operation(user, "memory_update", "pending", Instant.now().minusSeconds(900));
-
-        // 예약된 표본이 함께 돌다 앞선 표본으로 덮을 수 있어 부르고 읽기를 맞을 때까지 되풀이한다.
-        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
-        metrics.refreshSnapshot();
-        assertThat(gauge("current", "analyze", "pending", "initial")).isEqualTo(2);
-        assertThat(gauge("current", "analyze", "pending", "retry")).isEqualTo(1);
-        assertThat(gauge("unmeasured", "analyze", "pending", "retry")).as("다시 대기는 감시 값이 없어 잴 수 없다").isEqualTo(1);
-        assertThat(gauge("unmeasured", "analyze", "pending", "initial")).isZero();
-        assertThat(gauge("current", "report", "running", "none")).isEqualTo(1);
-        assertThat(gauge("current", "coach_reply", "running", "none")).isZero();
-        assertThat(meters.get("acttub.external.operations.oldest.wait.seconds").tags("kind", "analyze", "waiting", "initial")
-                .gauge().value()).isBetween(299.0, 330.0);
-        assertThat(meters.get("acttub.external.operations.oldest.unfinished.age.seconds").tag("kind", "analyze")
-                .gauge().value()).isBetween(299.0, 330.0);
-        assertThat(meters.get("acttub.external.operations.snapshot.success").gauge().value()).isEqualTo(1);
-        });
-    }
+    // ---- 연결 확인(DatabaseHealthIndicator) ----
 
     @Test
     @DisplayName("DB 연결 확인은 한 문장으로 UP 을 낸다")
@@ -454,8 +397,6 @@ class OperationStoreIT {
         job(id(2), user, "analyze", "running", 3, now.minusSeconds(600), now.minusSeconds(60));
         assertThat(statementsOf(() -> jobs.failExpired("analyze", now)))
                 .as("닫을 것이 있으면 잠가 읽고 그 id 로 닫는다").containsExactly("select ai_jobs for update", "update ai_jobs");
-        assertThat(statementsOf(() -> jobs.countRequestedSince(user, "analyze", now)))
-                .containsExactly("select ai_jobs external_operations");
         assertThat(statementsOf(() -> new TransactionTemplate(transactionManager).execute(tx ->
                 jobs.enqueue(user, "analyze", UUID.randomUUID(), UUID.randomUUID(), "f".repeat(64), now))))
                 .containsExactly("insert ai_jobs");
@@ -467,10 +408,6 @@ class OperationStoreIT {
             ownership.reassign(other, user);
             return null;
         }))).containsExactly("update external_operations", "update ai_jobs");
-        assertThat(statementsOf(() -> {
-            metrics.refreshSnapshot();
-            return null;
-        })).containsExactly("select external_operations");
         assertThat(statementsOf(() -> health.health())).as("연결 확인은 다른 스레드에서 돈다").isEmpty();
         assertThat(statementsOf(() -> jobs.countEnqueuedSince(user, "analyze", now))).containsExactly("select ai_jobs");
         assertThat(statementsOf(() -> jobs.findRequest(user, UUID.randomUUID()))).containsExactly("select ai_jobs");
@@ -575,11 +512,6 @@ class OperationStoreIT {
 
     private <T> T inTransaction(Supplier<T> call) {
         return new TransactionTemplate(transactionManager).execute(tx -> call.get());
-    }
-
-    private double gauge(String name, String kind, String state, String waiting) {
-        return meters.get("acttub.external.operations." + name).tags("kind", kind, "state", state, "waiting", waiting)
-                .gauge().value();
     }
 
     private static ClosingAccount closing(UUID userId, Instant at) {

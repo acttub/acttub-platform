@@ -7,7 +7,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { Image } from 'expo-image';
 import { ReadingNoScript } from '@/components/reading/no-script';
-import { PrimaryButton } from '@/components/ui/buttons';
+import { PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Chip } from '@/components/ui/chip';
 import { CtaBar } from '@/components/ui/cta-bar';
@@ -42,7 +42,7 @@ import { newRequestId } from '@/lib/request-id';
 import { relativeDay } from '@/lib/reading/script-cards';
 import { translate as t } from '@/lib/i18n';
 import { logEvent } from '@/lib/analytics';
-import { ADVANCE_MODES, DEFAULT_LISTEN_PREFS, PAUSE_MAX_SEC, PAUSE_MIN_SEC, READING_RATES, loadListenPrefs, parsePause, rateLabel, saveListenPrefs, type AdvanceMode, type ListenPrefs } from '@/lib/reading/listen-prefs';
+import { ADVANCE_MODES, DEFAULT_LISTEN_PREFS, PAUSE_MAX_SEC, PAUSE_MIN_SEC, READING_RATES, clampPause, listenSummary, loadListenPrefs, parsePause, rateLabel, saveListenPrefs, type AdvanceMode, type ListenPrefs, type ListenScope } from '@/lib/reading/listen-prefs';
 import { TextField } from '@/components/ui/text-field';
 import { UnderlineTabs } from '@/components/ui/underline-tabs';
 
@@ -114,6 +114,8 @@ export default function ReadingRange() {
   /** 쉬는 시간 입력칸의 글 — 바른 값일 때만 설정에 넣는다. */
   const [pauseText, setPauseText] = useState(String(DEFAULT_LISTEN_PREFS.pauseSec));
   const pauseInvalid = parsePause(pauseText) === null;
+  /** 넘기기·속도·가리기를 편 채인지(SOMA-1290) — 기본은 한 줄 요약으로 접혀 있다. 화면에 들어올 때마다 접힌 채로 시작한다. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     let alive = true;
     void loadListenPrefs().then((p) => {
@@ -221,6 +223,19 @@ export default function ReadingRange() {
       void saveListenPrefs(merged);
       return merged;
     });
+
+  // 쉬는 시간 칸을 떠나거나 설정을 접을 때 — 숫자면 0.5~30초 안으로 맞춰 남기고, 아니면 마지막 바른 값으로 돌린다(SOMA-1290).
+  const commitPause = () => {
+    const sec = clampPause(pauseText);
+    if (sec === null) {
+      setPauseText(String(listen.pauseSec));
+      return;
+    }
+    setPauseText(String(sec));
+    if (sec !== listen.pauseSec) updateListen({ pauseSec: sec });
+  };
+  const listenScope: ListenScope = listenAll ? 'listenAll' : canPickAdvance ? 'full' : 'mono';
+  const settingsSummary = listenSummary({ scope: listenScope, prefs: { ...listen, advanceMode }, masked: mask !== 'none' }, t);
 
   const toggleRole = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -435,84 +450,115 @@ export default function ReadingRange() {
               : t('reading.rangeMultiNote')}
         </Text>
 
-        {/* 가리기는 「내 대사 가리기」 스위치 하나다(UX 가이드 10절 리딩, 10/23). 칩 셋이 오른쪽에서 잘렸다(10/28 폰 확인).
-            「모두 가리기」는 리딩 화면의 눈 버튼으로 바꿀 수 있다. */}
-        {!listenAll && (
-          <View style={styles.maskRow}>
-            <Text style={styles.maskLabel}>{t('reading.maskMineSwitch')}</Text>
-            <BlueSwitch
-              value={mask !== 'none'}
-              onValueChange={(on) => setMask(on ? 'mine' : 'none')}
-              accessibilityLabel={t('reading.maskMineSwitch')}
-            />
-          </View>
-        )}
-        {/* 내 차례 넘기기(SOMA-1053) — 예전 「자동 넘김」 스위치(SOMA-954)는 끄면 목소리로 넘겨서 「껐는데 넘어간다」로 읽혔다.
-            셋 중 하나를 칩으로 고르고 고른 것의 설명만 한 줄 보인다. 팝업·시트 없이 같은 자리. */}
-        {canPickAdvance && (
-          <View style={styles.advanceBox}>
-            <Text style={styles.maskLabel}>{t('reading.advanceLabel')}</Text>
-            <View style={styles.advanceRow}>
-              {ADVANCE_MODES.map((m) => (
-                <Chip
-                  key={m}
-                  size="sm"
-                  label={t(ADVANCE_LABEL[m])}
-                  role="radio"
-                  selected={advanceMode === m}
-                  onPress={() => updateListen({ advanceMode: m })}
-                />
-              ))}
-            </View>
-            <Text style={styles.hint}>{t(ADVANCE_DESC[advanceMode])}</Text>
-          </View>
-        )}
-        {/* 정한 시간 쉬고 넘기기면 쉬는 시간을 적는다(기본 2초, 0.5~30초, 11/1 사용자 결정: 버튼 말고 입력). */}
-        {handsFree && (
-          <View style={styles.maskRow}>
-            <Text style={styles.maskLabel}>{t('reading.pauseLabel')}</Text>
-            <View style={styles.pauseInput}>
-              <TextField
-                value={pauseText}
-                onChangeText={(text) => {
-                  setPauseText(text);
-                  const sec = parsePause(text);
-                  if (sec !== null) updateListen({ pauseSec: sec });
+        {/* 넘기기·속도·가리기(SOMA-1290, 우영 디자인 결정) — 기본은 지금 값을 한 줄로 접어 두고 [바꾸기]로 같은 자리에서 편다.
+            시트·팝업 없이 펴고 [접기]로 다시 접는다. 고를 수 있는 것만 요약한다(전체 듣기는 속도, 독백은 가리기·속도).
+            글씨가 커지거나 화면이 좁으면 요약 글이 줄바꿈되고 버튼은 다음 줄로 내려간다. */}
+        <View style={styles.settingsBox}>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryText}>{settingsSummary}</Text>
+            {settingsOpen ? (
+              <TextButton
+                label={t('reading.settingsCollapse')}
+                tone="accent"
+                phLabel="reading_settings_collapse"
+                onPress={() => {
+                  commitPause();
+                  setSettingsOpen(false);
                 }}
-                // 틀린 채로 칸을 떠나면 마지막 바른 값으로 되돌린다.
-                onBlur={() => pauseInvalid && setPauseText(String(listen.pauseSec))}
-                keyboardType="decimal-pad"
-                maxLength={4}
-                selectTextOnFocus
-                accessibilityLabel={t('reading.pauseLabel')}
-                // 아래 안내 줄은 키보드에 가려진다 — 틀린 값이면 칸 테두리부터 빨갛게(11/1 폰 확인).
-                style={[styles.pauseField, pauseInvalid && styles.pauseFieldError]}
               />
-              <Text style={styles.maskLabel}>{t('reading.pauseUnit')}</Text>
-            </View>
+            ) : (
+              <TextButton
+                label={t('reading.settingsChange')}
+                accessibilityLabel={t('reading.settingsChangeA11y', { summary: settingsSummary })}
+                tone="accent"
+                phLabel="reading_settings_change"
+                onPress={() => setSettingsOpen(true)}
+              />
+            )}
           </View>
-        )}
-        {handsFree && pauseInvalid && <Text style={styles.hint}>{t('reading.pauseRange', { min: PAUSE_MIN_SEC, max: PAUSE_MAX_SEC })}</Text>}
-        {/* 읽는 속도(SOMA-952) — 앱이 읽는 모든 목소리에 같이 든다. */}
-        <View style={styles.maskRow}>
-          <Text style={styles.maskLabel}>{t('reading.rateLabel')}</Text>
-          <View style={styles.rateRow}>
-            {READING_RATES.map((r) => {
-              const on = listen.rate === r;
-              return (
-                <Chip
-                  key={r}
-                  size="sm"
-                  style={styles.rateChip}
-                  label={t('reading.rateValue', { rate: rateLabel(r) })}
-                  accessibilityLabel={t('reading.rateA11y', { rate: t('reading.rateValue', { rate: rateLabel(r) }) })}
-                  role="radio"
-                  selected={on}
-                  onPress={() => updateListen({ rate: r })}
+          {settingsOpen && (
+            <>
+            {/* 가리기는 「내 대사 가리기」 스위치 하나다(UX 가이드 10절 리딩, 10/23). 칩 셋이 오른쪽에서 잘렸다(10/28 폰 확인).
+                「모두 가리기」는 리딩 화면의 눈 버튼으로 바꿀 수 있다. */}
+            {!listenAll && (
+              <View style={styles.maskRow}>
+                <Text style={styles.maskLabel}>{t('reading.maskMineSwitch')}</Text>
+                <BlueSwitch
+                  value={mask !== 'none'}
+                  onValueChange={(on) => setMask(on ? 'mine' : 'none')}
+                  accessibilityLabel={t('reading.maskMineSwitch')}
                 />
-              );
-            })}
-          </View>
+              </View>
+            )}
+            {/* 내 차례 넘기기(SOMA-1053) — 예전 「자동 넘김」 스위치(SOMA-954)는 끄면 목소리로 넘겨서 「껐는데 넘어간다」로 읽혔다.
+                셋 중 하나를 칩으로 고르고 고른 것의 설명만 한 줄 보인다. 팝업·시트 없이 같은 자리. */}
+            {canPickAdvance && (
+              <View style={styles.advanceBox}>
+                <Text style={styles.maskLabel}>{t('reading.advanceLabel')}</Text>
+                <View style={styles.advanceRow}>
+                  {ADVANCE_MODES.map((m) => (
+                    <Chip
+                      key={m}
+                      size="sm"
+                      label={t(ADVANCE_LABEL[m])}
+                      role="radio"
+                      selected={advanceMode === m}
+                      onPress={() => updateListen({ advanceMode: m })}
+                    />
+                  ))}
+                </View>
+                <Text style={styles.hint}>{t(ADVANCE_DESC[advanceMode])}</Text>
+              </View>
+            )}
+            {/* 정한 시간 쉬고 넘기기면 쉬는 시간을 적는다(기본 2초, 0.5~30초, 11/1 사용자 결정: 버튼 말고 입력). */}
+            {handsFree && (
+              <View style={styles.maskRow}>
+                <Text style={styles.maskLabel}>{t('reading.pauseLabel')}</Text>
+                <View style={styles.pauseInput}>
+                  <TextField
+                    value={pauseText}
+                    onChangeText={(text) => {
+                      setPauseText(text);
+                      const sec = parsePause(text);
+                      if (sec !== null) updateListen({ pauseSec: sec });
+                    }}
+                    // 칸을 떠나면 0.5~30초 안으로 맞추고, 숫자가 아니면 마지막 바른 값으로 되돌린다(SOMA-1290).
+                    onBlur={commitPause}
+                    keyboardType="decimal-pad"
+                    maxLength={4}
+                    selectTextOnFocus
+                    accessibilityLabel={t('reading.pauseLabel')}
+                    // 아래 안내 줄은 키보드에 가려진다 — 틀린 값이면 칸 테두리부터 빨갛게(11/1 폰 확인).
+                    style={[styles.pauseField, pauseInvalid && styles.pauseFieldError]}
+                  />
+                  <Text style={styles.maskLabel}>{t('reading.pauseUnit')}</Text>
+                </View>
+              </View>
+            )}
+            {handsFree && pauseInvalid && <Text style={styles.hint}>{t('reading.pauseRange', { min: PAUSE_MIN_SEC, max: PAUSE_MAX_SEC })}</Text>}
+            {/* 읽는 속도(SOMA-952) — 앱이 읽는 모든 목소리에 같이 든다. */}
+            <View style={styles.maskRow}>
+              <Text style={styles.maskLabel}>{t('reading.rateLabel')}</Text>
+              <View style={styles.rateRow}>
+                {READING_RATES.map((r) => {
+                  const on = listen.rate === r;
+                  return (
+                    <Chip
+                      key={r}
+                      size="sm"
+                      style={styles.rateChip}
+                      label={t('reading.rateValue', { rate: rateLabel(r) })}
+                      accessibilityLabel={t('reading.rateA11y', { rate: t('reading.rateValue', { rate: rateLabel(r) }) })}
+                      role="radio"
+                      selected={on}
+                      onPress={() => updateListen({ rate: r })}
+                    />
+                  );
+                })}
+              </View>
+            </View>
+            </>
+          )}
         </View>
 
         <Text style={[styles.section, styles.sectionRange]}>{t('reading.rangeSection')}</Text>
@@ -626,6 +672,9 @@ const styles = StyleSheet.create({
   sectionRange: { marginTop: space[2] },
   hint: { ...type.caption, color: palette.textMeta },
   bleed: { marginHorizontal: -space.gutter },
+  settingsBox: { gap: space[1], borderColor: palette.border, borderWidth: 1, borderRadius: radius.lg, paddingHorizontal: space[4], paddingVertical: space[2] },
+  summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: space[2], minHeight: 48 },
+  summaryText: { flexShrink: 1, flexGrow: 1, ...type.body2, color: palette.textSub },
   maskRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 },
   maskLabel: { ...type.body1, color: palette.text },
   rateRow: { flexDirection: 'row', gap: space[1.5] },

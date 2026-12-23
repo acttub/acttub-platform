@@ -1,9 +1,5 @@
 package com.acttub.actingapi.reading.reading.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -18,6 +14,7 @@ import java.util.UUID;
 import java.util.function.IntUnaryOperator;
 import java.util.logging.Logger;
 
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Conditions;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Experience;
@@ -25,6 +22,10 @@ import com.acttub.actingapi.reading.reading.domain.CocreateRules.Issue;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Slot;
 import com.acttub.actingapi.reading.reading.domain.CocreatedScript;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository.Row;
+import com.acttub.actingapi.platform.observability.LlmCall;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
+import com.acttub.actingapi.platform.observability.LlmTokens;
 import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.OutputLanguage;
@@ -58,16 +59,18 @@ public class ScriptCocreateService {
     private final ScriptCocreateModel model;
     private final ScriptService scripts;
     private final ObjectMapper mapper;
+    private final LlmTelemetry telemetry;
     private final Clock clock;
     private final IntUnaryOperator random;
     private final Map<String, String> prompts = new LinkedHashMap<>();
 
     public ScriptCocreateService(ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts,
-            ObjectMapper mapper, Clock clock, IntUnaryOperator random) {
+            ObjectMapper mapper, LlmTelemetry telemetry, Clock clock, IntUnaryOperator random) {
         this.cocreations = cocreations;
         this.model = model;
         this.scripts = scripts;
         this.mapper = mapper;
+        this.telemetry = telemetry;
         this.clock = clock;
         this.random = random;
         for (String name : List.of("generate", "generate-monologue", "revise", "fix")) {
@@ -156,7 +159,7 @@ public class ScriptCocreateService {
         }
         boolean done = false;
         try {
-            Produced produced = produce(base(request), recent(userId));
+            Produced produced = produce(userId, base(request), recent(userId));
             Version first = new Version(produced.script(), request.characterCount(), request.minutes(),
                     produced.script().myLines(), null);
             cocreations.complete(id, writeConditions(produced.conditions()), writeVersions(List.of(first)),
@@ -209,7 +212,7 @@ public class ScriptCocreateService {
                     .resized(current.characterCount(), current.minutes())
                     .withMyLines(current.myLines());
             Conditions target = resized ? was.resized(count, minutes) : was;
-            Revised revised = reviseOnce(current.script(), target, request(target, current, text, resized));
+            Revised revised = reviseOnce(userId, current.script(), target, request(target, current, text, resized));
             List<Version> next = new ArrayList<>(versions);
             next.add(new Version(revised.script(), count, minutes, revised.script().myLines(), revised.note()));
             cocreations.appendVersion(id, writeVersions(next), next.size(), clock.instant());
@@ -268,7 +271,26 @@ public class ScriptCocreateService {
     record Revised(CocreatedScript script, String note) {
     }
 
-    private Produced produce(Conditions base, List<Conditions> recent) {
+    /**
+     * 모델을 한 번 부르고 계량 기록을 남긴다(SOMA-1331). 처리방침이 이 기능의 원문 기록을 적지 않아 입력·출력은 싣지 않는다. 실패는
+     * 종류만 싣고 다시 던진다.
+     */
+    private ScriptCocreateModel.Reply generate(UUID userId, String prompt, int maxOutputTokens) {
+        Instant started = clock.instant();
+        long start = System.nanoTime();
+        try {
+            ScriptCocreateModel.Reply reply = model.generate(prompt, maxOutputTokens);
+            telemetry.record(new LlmCall(LlmStep.SCRIPT_COCREATE, null, userId, reply.model(), "", "", reply.tokens(), started,
+                    Duration.ofNanos(System.nanoTime() - start), null, Map.of()));
+            return reply;
+        } catch (RuntimeException failure) {
+            telemetry.record(new LlmCall(LlmStep.SCRIPT_COCREATE, null, userId, "", "", "", LlmTokens.unknown(), started,
+                    Duration.ofNanos(System.nanoTime() - start), failure.getClass().getSimpleName(), Map.of()));
+            throw failure;
+        }
+    }
+
+    private Produced produce(UUID userId, Conditions base, List<Conditions> recent) {
         Set<String> avoidEndings = new HashSet<>();
         Set<String> avoidProps = new HashSet<>();
         for (Conditions past : recent) {
@@ -286,7 +308,7 @@ public class ScriptCocreateService {
             Conditions conditions = base.withSlot(ending, prop);
             ScriptCocreateModel.Reply reply;
             try {
-                reply = model.generate(generatePrompt(conditions) + feedback, maxTokens(conditions.minutes()));
+                reply = generate(userId, generatePrompt(conditions) + feedback, maxTokens(conditions.minutes()));
             } catch (RuntimeException failure) {
                 modelFailure = failure;
                 reason = "model: " + failure.getMessage();
@@ -299,7 +321,7 @@ public class ScriptCocreateService {
                 feedback = lengthFeedback(script, conditions);
                 continue;
             }
-            script = fix(script, issues, conditions);
+            script = fix(userId, script, issues, conditions);
             List<Issue> after = CocreateRules.check(script, conditions);
             if (after.stream().anyMatch(Issue::fatal)) {
                 reason = "validation: " + after;
@@ -346,14 +368,14 @@ public class ScriptCocreateService {
                         chars < min ? "조금 더 길게 쓴다" : "더 짧게 줄여 쓴다");
     }
 
-    private Revised reviseOnce(CocreatedScript script, Conditions target, String request) {
+    private Revised reviseOnce(UUID userId, CocreatedScript script, Conditions target, String request) {
         String prompt = fill(prompts.get(target.english() ? "revise.en.txt" : "revise.txt"), values(target))
                 .replace("{cast_rule}", CocreateRules.castRule(target.characterCount(), target.myLines(), target.english()))
                 .replace("{script}", writeScript(script).toString())
                 .replace("{request}", request);
         ScriptCocreateModel.Reply reply;
         try {
-            reply = model.generate(prompt, maxTokens(target.minutes()));
+            reply = generate(userId, prompt, maxTokens(target.minutes()));
         } catch (RuntimeException failure) {
             throw ApiException.external(502, "sample_script_revision_failed", failure);
         }
@@ -369,7 +391,7 @@ public class ScriptCocreateService {
         if (issues.stream().anyMatch(Issue::structural)) {
             throw rejected("structure: " + issues);
         }
-        revised = fix(revised, issues, target);
+        revised = fix(userId, revised, issues, target);
         List<Issue> after = CocreateRules.check(revised, target);
         if (after.stream().anyMatch(Issue::fatal)) {
             throw rejected("validation: " + after);
@@ -434,7 +456,7 @@ public class ScriptCocreateService {
         return out.toString();
     }
 
-    private CocreatedScript fix(CocreatedScript script, List<Issue> issues, Conditions conditions) {
+    private CocreatedScript fix(UUID userId, CocreatedScript script, List<Issue> issues, Conditions conditions) {
         Map<Integer, String> wrong = new LinkedHashMap<>();
         for (Issue issue : issues) {
             if (issue.index() != null) {
@@ -453,7 +475,7 @@ public class ScriptCocreateService {
                 .replace("{line_len}", conditions.lineLen());
         JsonNode node;
         try {
-            node = tree(model.generate(prompt, 4096).text());
+            node = tree(generate(userId, prompt, 4096).text());
         } catch (RuntimeException failure) {
             LOGGER.warning("sample script fix failed: " + failure.getMessage());
             return script;
@@ -762,13 +784,6 @@ public class ScriptCocreateService {
     }
 
     private static String load(String name) {
-        try (InputStream input = ScriptCocreateService.class.getResourceAsStream(PROMPT_DIR + name)) {
-            if (input == null) {
-                throw new IllegalStateException("sample script prompt is missing: " + name);
-            }
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
+        return AppResources.text(PROMPT_DIR + name);
     }
 }

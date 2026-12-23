@@ -216,6 +216,103 @@ class AiJobLedgerIT {
         assertThat(cancelAnalyze(target)).as("다시 부르면 닫을 것이 없다").isZero();
     }
 
+    @Test
+    @DisplayName("lease 연장: 집은 워커가 시한을 뒤로 밀면 원래 시한이 지나도 다시 집히지 않고, 민 시한이 지나면 집힌다. 상태·시도 수·토큰은 그대로다")
+    void aiJobs_extendingTheLeaseKeepsTheJobFromBeingReclaimedUntilTheNewExpiry() {
+        UUID job = seed("analyze", "pending", 0);
+        UUID token = UUID.randomUUID();
+        jobs.claimNext("analyze", token, LEASE, now);
+        Instant beat = now.plus(LEASE).minusSeconds(60);
+
+        assertThat(jobs.extendLease(job, token, LEASE, beat)).isTrue();
+
+        assertThat(jdbc.queryForMap(
+                "SELECT status,attempt_count,lease_token,lease_expires_at,updated_at FROM ai_jobs WHERE id=?", job))
+                .containsEntry("status", "running")
+                .containsEntry("attempt_count", 1)
+                .containsEntry("lease_token", token)
+                .containsEntry("lease_expires_at", java.sql.Timestamp.from(beat.plus(LEASE)))
+                .containsEntry("updated_at", java.sql.Timestamp.from(beat));
+        assertThat(jobs.claimNext("analyze", UUID.randomUUID(), LEASE, now.plus(LEASE).plusSeconds(1), true))
+                .as("원래 시한은 지났지만 밀어 둔 시한 안이다").isNull();
+
+        Instant afterExtended = beat.plus(LEASE).plusSeconds(1);
+        AiJobLedger.Claimed reclaimed = jobs.claimNext("analyze", UUID.randomUUID(), LEASE, afterExtended, true);
+        assertThat(reclaimed).as("민 시한도 지나면 다른 워커가 집는다").isNotNull();
+        assertThat(reclaimed.id()).isEqualTo(job);
+
+        assertThat(jobs.extendLease(job, token, LEASE, afterExtended.plusSeconds(30)))
+                .as("다시 집힌 뒤에는 앞 워커의 연장을 받지 않는다").isFalse();
+        assertThat(jdbc.queryForObject("SELECT lease_expires_at FROM ai_jobs WHERE id=?", java.sql.Timestamp.class, job))
+                .as("새로 집은 워커의 시한은 그대로다").isEqualTo(java.sql.Timestamp.from(afterExtended.plus(LEASE)));
+    }
+
+    @Test
+    @DisplayName("lease 연장: 시한을 앞당기지 않는다. 시한이 지났어도 아직 다시 집히지 않았으면 민다")
+    void aiJobs_extendingNeverShortensTheLeaseAndStillWorksAfterExpiryUntilReclaimed() {
+        UUID job = seed("analyze", "pending", 0);
+        UUID token = UUID.randomUUID();
+        jobs.claimNext("analyze", token, LEASE, now);
+
+        assertThat(jobs.extendLease(job, token, Duration.ofMinutes(1), now)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT lease_expires_at FROM ai_jobs WHERE id=?", java.sql.Timestamp.class, job))
+                .as("집을 때 받은 시한보다 이르면 그대로 둔다").isEqualTo(java.sql.Timestamp.from(now.plus(LEASE)));
+
+        jdbc.update("UPDATE ai_jobs SET lease_expires_at=? WHERE id=?", at(now.minusSeconds(60)), job);
+
+        assertThat(jobs.extendLease(job, token, LEASE, now)).as("만료됐지만 아무도 다시 집지 않았다").isTrue();
+        assertThat(jdbc.queryForObject("SELECT lease_expires_at FROM ai_jobs WHERE id=?", java.sql.Timestamp.class, job))
+                .isEqualTo(java.sql.Timestamp.from(now.plus(LEASE)));
+    }
+
+    @Test
+    @DisplayName("lease 연장: 이 워커가 쥔 실행 중 작업이 아니면 거절하고 아무것도 바꾸지 않는다 — 토큰이 다르거나, 놓았거나, 끝났거나, 취소됐거나, 없는 작업")
+    void aiJobs_extendingIsRefusedUnlessTheWorkerStillHoldsTheRunningJob() {
+        UUID held = seed("analyze", "pending", 0);
+        UUID holder = UUID.randomUUID();
+        jobs.claimNext("analyze", holder, LEASE, now);
+        Instant beat = now.plusSeconds(120);
+
+        assertThat(jobs.extendLease(held, UUID.randomUUID(), LEASE, beat)).as("남의 토큰").isFalse();
+        assertThat(jdbc.queryForMap("SELECT status,lease_token,lease_expires_at,updated_at FROM ai_jobs WHERE id=?", held))
+                .containsEntry("status", "running")
+                .containsEntry("lease_token", holder)
+                .containsEntry("lease_expires_at", java.sql.Timestamp.from(now.plus(LEASE)))
+                .containsEntry("updated_at", java.sql.Timestamp.from(now));
+
+        jobs.release(held, holder, "storage", now);
+        assertThat(jobs.extendLease(held, holder, LEASE, beat)).as("놓은 작업").isFalse();
+        assertThat(jdbc.queryForMap("SELECT status,lease_expires_at FROM ai_jobs WHERE id=?", held))
+                .containsEntry("status", "pending")
+                .containsEntry("lease_expires_at", null);
+
+        UUID finisher = UUID.randomUUID();
+        jobs.claimNext("analyze", finisher, LEASE, now);
+        jobs.succeed(held, finisher, now);
+        assertThat(jobs.extendLease(held, finisher, LEASE, beat)).as("끝난 작업").isFalse();
+        assertThat(jdbc.queryForMap("SELECT status,lease_expires_at FROM ai_jobs WHERE id=?", held))
+                .containsEntry("status", "succeeded")
+                .containsEntry("lease_expires_at", null);
+
+        UUID target = UUID.randomUUID();
+        UUID cancelled = seedFor("analyze", "pending", target);
+        UUID canceller = UUID.randomUUID();
+        jobs.claimNext("analyze", canceller, LEASE, now);
+        cancelAnalyze(target);
+        assertThat(jobs.extendLease(cancelled, canceller, LEASE, beat)).as("취소된 작업").isFalse();
+        assertThat(jdbc.queryForMap("SELECT status,lease_expires_at FROM ai_jobs WHERE id=?", cancelled))
+                .containsEntry("status", "failed")
+                .containsEntry("lease_expires_at", null);
+
+        UUID stale = UUID.randomUUID();
+        jdbc.update("UPDATE ai_jobs SET lease_token=? WHERE id=?", stale, held);
+        assertThat(jobs.extendLease(held, stale, LEASE, beat)).as("끝난 작업은 토큰이 남아 있어도 밀지 않는다").isFalse();
+        assertThat(jdbc.queryForObject("SELECT lease_expires_at FROM ai_jobs WHERE id=?", java.sql.Timestamp.class, held))
+                .isNull();
+
+        assertThat(jobs.extendLease(UUID.randomUUID(), holder, LEASE, beat)).as("없는 작업").isFalse();
+    }
+
     private boolean enqueueForActiveAccount(UUID target, UUID request) {
         return transaction.execute(tx ->
                 jobs.enqueueForActiveAccount(user, "memory_update", target, request, "f".repeat(64), now));

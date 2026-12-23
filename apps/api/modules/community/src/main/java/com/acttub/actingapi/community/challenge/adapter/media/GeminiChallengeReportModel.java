@@ -9,6 +9,7 @@ import com.acttub.actingapi.community.challenge.app.AiReportRepository.Video;
 import com.acttub.actingapi.community.challenge.app.ChallengeReportModel;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.integration.observation.GeminiDirectVideoModel;
+import com.acttub.actingapi.integration.observation.ReplyTrace;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
@@ -64,7 +65,9 @@ class GeminiChallengeReportModel implements ChallengeReportModel {
                     Thread.sleep(1000);
                 }
             }
-            return new Output(model.compare(uploaded, labels, instruction), model.model());
+            ReplyTrace usage = new ReplyTrace(false);
+            String text = usage.run(() -> model.compare(uploaded, labels, instruction));
+            return new Output(text, model.model(), usage.tokens(model.model()));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("challenge report interrupted", interrupted);

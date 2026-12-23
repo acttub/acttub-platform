@@ -13,10 +13,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
 class CoachingRewardGateExemptionTest {
     @Test
     void onlyTheAdMobCallbackIsOutsideTheGate() {
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/coaching-rewards/ssv")).isEqualTo(ConsentGateInterceptor.Gate.NONE);
-        assertThat(ConsentGateInterceptor.gateFor("POST", "/v2/coaching-rewards/ssv")).isEqualTo(ConsentGateInterceptor.Gate.FULL);
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/coaching-rewards")).isEqualTo(ConsentGateInterceptor.Gate.FULL);
-        assertThat(ConsentGateInterceptor.gateFor("GET", "/v2/coaching-rewards/requests/abc")).isEqualTo(ConsentGateInterceptor.Gate.FULL);
+        assertThat(HandlerRoutes.level("GET", "/v2/coaching-rewards/ssv")).isEqualTo(AccessLevel.OUTSIDE_GATE);
+        assertThat(HandlerRoutes.level("GET", "/v2/coaching-rewards")).isEqualTo(AccessLevel.PROTECTED);
+        assertThat(HandlerRoutes.level("GET", "/v2/coaching-rewards/requests/abc")).isEqualTo(AccessLevel.PROTECTED);
 
         ClientVersionFilter version = new ClientVersionFilter();
         assertThat(version.shouldNotFilter(new MockHttpServletRequest("GET", "/v2/coaching-rewards/ssv"))).isTrue();

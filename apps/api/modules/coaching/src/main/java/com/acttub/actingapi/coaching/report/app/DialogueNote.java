@@ -15,11 +15,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.platform.resource.AppResources;
 
 /** Produces one proposed next take from a dialogue, without changing its intent or execution history. */
 final class DialogueNote {
     static final String PROMPT = StructuredJson.instructions(
-            StructuredJson.textResource("/coaching/note-prompt.txt"), "layer3_note");
+            AppResources.text("/coaching/note-prompt.txt"), "layer3_note");
 
     private DialogueNote() { }
 

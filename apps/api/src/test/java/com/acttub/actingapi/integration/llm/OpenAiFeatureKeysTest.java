@@ -3,6 +3,7 @@ package com.acttub.actingapi.integration.llm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.acttub.actingapi.integration.ai.AiGateway;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +30,7 @@ class OpenAiFeatureKeysTest {
     }
 
     private static OpenAiResponsesClient client(Recording transport, String keyName, Map<String, String> env) {
-        return new OpenAiResponsesClient(MAPPER, transport, transport, t -> transport, d -> { }, env::get, keyName);
+        return new OpenAiResponsesClient(MAPPER, transport, transport, t -> transport, new AiGateway(d -> { }), env::get, keyName);
     }
 
     @Test
@@ -52,10 +53,10 @@ class OpenAiFeatureKeysTest {
     @Test
     void defaultClientIsTheCoachKeyWithLegacyFallback() {
         Recording transport = new Recording();
-        new OpenAiResponsesClient(MAPPER, transport, d -> { },
+        new OpenAiResponsesClient(MAPPER, transport, new AiGateway(d -> { }),
                 Map.of("OPENAI_COACH_API_KEY", "coach", "OPENAI_SCRIPT_SPLIT_API_KEY", "split",
                         "OPENAI_API_KEY", "legacy")::get).generate("s", "i");
-        new OpenAiResponsesClient(MAPPER, transport, d -> { }, Map.of("OPENAI_API_KEY", "legacy")::get)
+        new OpenAiResponsesClient(MAPPER, transport, new AiGateway(d -> { }), Map.of("OPENAI_API_KEY", "legacy")::get)
                 .generate("s", "i");
         assertThat(transport.authorizations).containsExactly("Bearer coach", "Bearer legacy");
     }

@@ -59,3 +59,51 @@ test('자동 넘김 쉬는 시간: 적은 글을 초로 읽고(소수 한 자리
 test('속도 칸 숫자: 정수는 소수점 없이', () => {
   assert.deepEqual(prefs.READING_RATES.map(prefs.rateLabel), ['0.8', '1', '1.2', '1.5']);
 });
+
+// ── SOMA-1290: 리딩 시작 화면의 한 줄 요약·쉬는 시간 맞추기 ─────────────────────────────────────
+const fakeT = (key, p) =>
+  ({
+    'reading.advanceVoice': '목소리로 넘기기',
+    'reading.advanceManual': '[다음]으로만 넘기기',
+    'reading.advanceTimedSummary': `정한 시간 ${p?.sec}초`,
+    'reading.rateValue': `${p?.rate}배`,
+    'reading.maskSummaryOn': '가리기 켬',
+    'reading.maskSummaryOff': '가리기 끔',
+  })[key] ?? key;
+
+test('SOMA-1290 요약: 배역을 나눠 읽으면 넘기기 · 속도 · 가리기 순으로 한 줄이다', () => {
+  assert.equal(prefs.listenSummary({ scope: 'full', prefs: DEFAULTS, masked: false }, fakeT), '목소리로 넘기기 · 1배 · 가리기 끔');
+  assert.equal(
+    prefs.listenSummary({ scope: 'full', prefs: { advanceMode: 'manual', rate: 1.2, pauseSec: 2 }, masked: true }, fakeT),
+    '[다음]으로만 넘기기 · 1.2배 · 가리기 켬',
+  );
+});
+
+test('SOMA-1290 요약: 정한 시간 넘기기는 쉬는 초를 같이 보인다', () => {
+  assert.equal(
+    prefs.listenSummary({ scope: 'full', prefs: { advanceMode: 'timed', rate: 1, pauseSec: 2 }, masked: true }, fakeT),
+    '정한 시간 2초 · 1배 · 가리기 켬',
+  );
+  assert.equal(
+    prefs.listenSummary({ scope: 'full', prefs: { advanceMode: 'timed', rate: 0.8, pauseSec: 3.5 }, masked: false }, fakeT),
+    '정한 시간 3.5초 · 0.8배 · 가리기 끔',
+  );
+});
+
+test('SOMA-1290 요약: 전체 듣기는 속도만, 독백은 속도·가리기만 보인다', () => {
+  const timed = { advanceMode: 'timed', rate: 1.5, pauseSec: 4 };
+  assert.equal(prefs.listenSummary({ scope: 'listenAll', prefs: timed, masked: true }, fakeT), '1.5배');
+  assert.equal(prefs.listenSummary({ scope: 'mono', prefs: timed, masked: true }, fakeT), '1.5배 · 가리기 켬');
+});
+
+test('SOMA-1290 쉬는 시간 맞추기: 숫자면 0.5~30초 안으로 당기고, 숫자가 아니면 null', () => {
+  assert.equal(prefs.clampPause('3.5'), 3.5);
+  assert.equal(prefs.clampPause('40'), 30);
+  assert.equal(prefs.clampPause('0'), 0.5);
+  assert.equal(prefs.clampPause('0.2'), 0.5);
+  assert.equal(prefs.clampPause('30.04'), 30);
+  assert.equal(prefs.clampPause(' 1,25 '), 1.3);
+  assert.equal(prefs.clampPause(''), null);
+  assert.equal(prefs.clampPause('abc'), null);
+  assert.equal(prefs.clampPause('-3'), null);
+});

@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import com.acttub.actingapi.community.challenge.domain.ChallengeReportRules;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
@@ -12,6 +13,10 @@ import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.platform.observability.FailureReporter;
+import com.acttub.actingapi.platform.observability.LlmCall;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
+import com.acttub.actingapi.platform.observability.LlmTokens;
 import org.springframework.stereotype.Service;
 
 /**
@@ -29,10 +34,12 @@ public class ChallengeReportWorker {
     private final ChallengeReportModel model;
     private final Clock clock;
     private final FailureReporter failures;
+    private final LlmTelemetry telemetry;
 
     public ChallengeReportWorker(AiJobLedger ledger, AiReportRepository reports, ChallengeReportModel model, Clock clock,
-                                 FailureReporter failures) {
+                                 FailureReporter failures, LlmTelemetry telemetry) {
         this.ledger = ledger; this.reports = reports; this.model = model; this.clock = clock; this.failures = failures;
+        this.telemetry = telemetry;
     }
 
     public boolean runOnce() { return runOnce(clock.instant()); }
@@ -62,7 +69,7 @@ public class ChallengeReportWorker {
                 samples.add(new ChallengeReportModel.Labeled(label, sample.video()));
             }
             boolean compare = samples.size() >= ChallengeReportRules.MIN_SAMPLES;
-            var output = model.generate(material.mine(), compare ? samples : java.util.List.of(),
+            var output = generate(claimed.userId(), material.mine(), compare ? samples : java.util.List.of(),
                     ChallengeReportPrompt.instruction(material.line(), compare ? samples.size() : 0));
             var result = ChallengeReportParser.parse(output.text(), compare ? labels : new LinkedHashMap<>());
             reports.complete(claimed.id(), token, claimed.targetId(), result, output.model(), clock.instant());
@@ -80,5 +87,25 @@ public class ChallengeReportWorker {
             }
         }
         return true;
+    }
+
+    /**
+     * 모델을 부르고 계량 기록을 남긴다(SOMA-1331). 처리방침이 이 기능의 원문 기록을 적지 않아 입력·출력은 싣지 않는다. 걸린 시간은
+     * 영상을 받고 올리는 시간까지다. 실패는 종류만 싣고 다시 던진다.
+     */
+    private ChallengeReportModel.Output generate(UUID userId, AiReportRepository.Video mine,
+            java.util.List<ChallengeReportModel.Labeled> samples, String instruction) {
+        Instant started = clock.instant();
+        long start = System.nanoTime();
+        try {
+            var output = model.generate(mine, samples, instruction);
+            telemetry.record(new LlmCall(LlmStep.CHALLENGE_AI_REPORT, null, userId, output.model(), "", "", output.tokens(),
+                    started, Duration.ofNanos(System.nanoTime() - start), null, Map.of()));
+            return output;
+        } catch (RuntimeException failure) {
+            telemetry.record(new LlmCall(LlmStep.CHALLENGE_AI_REPORT, null, userId, "", "", "", LlmTokens.unknown(),
+                    started, Duration.ofNanos(System.nanoTime() - start), failure.getClass().getSimpleName(), Map.of()));
+            throw failure;
+        }
     }
 }
