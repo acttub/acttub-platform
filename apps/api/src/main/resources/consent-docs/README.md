@@ -21,8 +21,10 @@
   둘 다 고친다.
 - 종류(`type`)를 더하려면 `ConsentType` enum(`platform/schema/ConsentType.java`)과 Flyway 마이그레이션의 CHECK
   (`ck_consent_documents_type`)를 함께 넓힌다(`ValueCheckCatalogIT` 가 대조한다).
-- `privacy` 문서의 "프로필 필수 항목" 표는 `ProfileConsentParityTest` 가 프로필 API 의 필수 항목과 대조한다(규칙은
-  [account.profile](../../../../../../docs/specs/account/profile.md)).
+- 동의 문서에는 마크다운 표를 쓰지 않고 목록으로 적는다. 앱은 표를 그리지 못해 `|` 가 글자로 나온다
+  (`ConsentDocumentWordingTest` 가 막는다). 웹에만 나오는 고지는 표를 써도 된다.
+- `privacy` 문서의 "프로필 필수 항목" 목록(`- 항목 — 이유`)은 `ProfileConsentParityTest` 가 프로필 API 의 필수 항목과
+  대조한다(규칙은 [account.profile](../../../../../../docs/specs/account/profile.md)).
 
 ## 말(locale) (SOMA-544)
 
@@ -72,9 +74,10 @@ curl -s -H 'X-Acttub-Client: web/0.1.0' https://dev.acttub.com/v2/consents/docum
 응답의 문서 종류·판·필수 여부가 `manifest.json`의 한국어 항목과 같은지 본다. 그 후 앱에서 소셜 로그인 → 동의 화면에
 `manifest.json`의 필수·선택 문서가 뜨는지 확인한다.
 
-⚠ **기동 실패로 드러나지 않는다.** `ConsentDocumentPublisher` 는 어떤 실패도 기동을 막지
-않는다(문서 시딩이 안 됐다고 앱이 안 뜨면 그 편이 더 나쁘다). 대신 실패를 **보고한다** — manifest 가
-없거나 형식이 틀리거나 가리키는 파일이 없으면 `FailureReporter` 로 `UNEXPECTED` 가 올라간다
+⚠ **manifest 를 못 읽을 때(없거나 JSON·`reconsentFrom` 이 깨짐)만 서버가 뜨지 않아 배포가 실패한다.** 나머지는
+기동 실패로 드러나지 않는다. `ConsentDocumentPublisher` 의 실패는 기동을 막지 않는다(문서 시딩이 안 됐다고
+앱이 안 뜨면 그 편이 더 나쁘다). 대신 실패를 **보고한다** — 항목의 값이 틀리거나 가리키는 파일이 없으면
+`FailureReporter` 로 `UNEXPECTED` 가 올라간다
 (`ConsentDocumentPublisher.seed`). 그래도 **배포는 초록으로 끝나므로** 위 curl 로 확인한다:
 발행이 안 되면 API 가 옛 판을 현재 판으로 돌려주고, 그러면 새 수집이 옛 동의로 켜질 수 있다.
 `manifest.json` 의 판과 `/v2/consents/documents` 의 판이 같은지 본다.

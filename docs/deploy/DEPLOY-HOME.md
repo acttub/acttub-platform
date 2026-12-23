@@ -199,6 +199,28 @@ web의 rewrites가 그 헤더를 8080에 그대로 넘기고(터널 → proxy:30
 Sentry 이벤트에도 `trace_id` 태그를 붙여 로그와 잇는다. 주기 작업과 요청 스레드 밖(백그라운드 실행기)에서 남긴 줄에는
 `trace_id`·`user_id`가 없다.
 
+가상 스레드가 캐리어(가상 스레드를 돌리는 OS 스레드)를 묶은 채 기다린 자리는 `carrier pinned` 줄로 남는다(`CarrierPinLog`).
+캐리어가 모두 묶이면 서버 전체가 멈춘다. Grafana Explore의 Loki에서 이렇게 본다.
+
+```logql
+# 묶인 줄
+{environment="prod", service="api"} |= "carrier pinned" | json
+# 하루 동안 자리별로 묶인 횟수
+sum by (at) (sum_over_time({environment="prod", service="api"} |= "carrier pinned" | json at="at", pins="count" | unwrap pins [1d]))
+# API가 뜰 때 JVM에 물어 남긴 캐리어 수
+{environment="prod", service="api"} |= "virtual thread scheduler"
+```
+
+- `at`은 스택에서 처음 나오는 우리 코드(없으면 맨 위 줄), `count`는 10초 동안 그 자리에서 묶인 횟수, `max_ms`·`reason`·`stack`은 그중
+  가장 길었던 묶임의 시간·이유·스택 위쪽이다. 10초에 20자리까지 남기고, 넘친 횟수는 `carrier pins skipped`에 적는다.
+- API가 뜰 때마다 `CarrierPinLog$FirstPin` 줄이 하나 남는다. 기록이 도는지 보려고 일부러 묶은 것이다.
+- 묶임은 풀린 뒤에 남는다. 서버가 멈춰 풀리지 않은 묶임과 끄기 직전 10초는 남지 않는다. 멈춘 서버는 다시 띄우기 전에 아래
+  명령으로 스레드 덤프를 API 로그에 남긴다. 이미지에 `jcmd`가 없어 신호로 뜬다.
+
+```bash
+docker compose --env-file .env --env-file release.env exec -T api sh -c 'kill -3 1'
+```
+
 ## 4. 코드 배포 복구
 
 DB 스키마와 호환되는 직전 운영 이미지로 `deploy.sh <api 이미지> <web 이미지> <backup 이미지> <pron 이미지> <ops 이미지>`를 다시 실행한다.

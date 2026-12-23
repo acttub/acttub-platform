@@ -23,11 +23,17 @@ import org.junit.jupiter.api.Test;
  *
  * <p>동의 문서 일곱 개의 「이 판이 발행된 날」을 지운 뒤(#1374)에도 새 문서(#1541)가 「새 판으로 올리고」를 다시 썼다.
  * 「판매·판단·게시판」처럼 낱말 안에 든 「판」은 세지 않는다. 앱 문구는 {@code apps/mobile/tests/i18n.test.mjs} 가 같은 규칙을 본다.
+ *
+ * <p>번역본까지 모든 발행 문서에 마크다운 표도 쓰지 않는다. 앱의 해석 코드({@code apps/mobile/lib/markdown.ts})가 표를 몰라
+ * {@code privacy} 의 「프로필 필수 항목」이 {@code |} 글자로 나왔다(SOMA-1368).
  */
 class ConsentDocumentWordingTest {
 
     /** 앞에 한글이 없고, 뒤가 끝·한글 아닌 글자·조사인 「판」. */
     static final Pattern EDITION_WORD = Pattern.compile("(?<![가-힣])판(?=$|[^가-힣]|[이가을를은는에의으와과도만부로까마])");
+
+    /** 표의 줄({@code | 항목 | 이유 |})이나, 양끝의 {@code |} 를 뺀 표의 구분선({@code --- | ---}). */
+    static final Pattern TABLE_LINE = Pattern.compile("^\\s*(\\|.*|:?-+:?\\s*\\|[\\s|:-]*)$");
 
     /** 발행된 본문이라 고치려면 새 버전을 내야 하는 문서. 다음 개정 때 고치고 지운다. */
     private static final Map<String, Allowed> EXCEPTIONS = Map.of(
@@ -63,6 +69,23 @@ class ConsentDocumentWordingTest {
     }
 
     @Test
+    void publishedDocumentsHaveNoTable() throws IOException {
+        Map<String, List<String>> found = new TreeMap<>();
+        for (Entry entry : entries()) {
+            List<String> lines = read(entry.file()).lines()
+                    .filter(line -> TABLE_LINE.matcher(line).matches())
+                    .toList();
+            if (!lines.isEmpty()) {
+                found.put(entry.file(), lines);
+            }
+        }
+
+        assertThat(found)
+                .as("동의 문서에 마크다운 표가 있다. 앱이 표를 그리지 못하므로 「- 항목 — 설명」 목록으로 적는다")
+                .isEmpty();
+    }
+
+    @Test
     void exceptionsAreStillNeeded() throws IOException {
         Map<String, String> bodies = new TreeMap<>();
         for (Entry entry : koreanEntries()) {
@@ -86,19 +109,33 @@ class ConsentDocumentWordingTest {
         assertThat(EDITION_WORD.matcher("상품 판매와 판단, 게시판, 판정").find()).isFalse();
     }
 
+    @Test
+    void findsTableLines() {
+        assertThat("| 항목 | 이유 |").matches(TABLE_LINE);
+        assertThat("| --- | :---: |").matches(TABLE_LINE);
+        assertThat("--- | ---").matches(TABLE_LINE);
+        assertThat("- 이름 — 코치가 부르는 호칭입니다.").doesNotMatch(TABLE_LINE);
+        assertThat("---").doesNotMatch(TABLE_LINE);
+    }
+
     private static List<Entry> koreanEntries() throws IOException {
+        List<Entry> korean = entries().stream()
+                .filter(entry -> entry.locale() == null || entry.locale().isBlank()
+                        || ConsentLocale.CANONICAL.equals(entry.locale()))
+                .toList();
+        assertThat(korean).as("manifest 에서 한국어 문서를 찾지 못했다").isNotEmpty();
+        return korean;
+    }
+
+    private static List<Entry> entries() throws IOException {
         try (InputStream in = ConsentDocumentWordingTest.class.getResourceAsStream("/consent-docs/manifest.json")) {
             assertThat(in).as("consent-docs/manifest.json 이 클래스패스에 있어야 한다").isNotNull();
             List<Entry> entries = new ObjectMapper()
                     .readerFor(new TypeReference<List<Entry>>() { })
                     .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .readValue(in);
-            List<Entry> korean = entries.stream()
-                    .filter(entry -> entry.locale() == null || entry.locale().isBlank()
-                            || ConsentLocale.CANONICAL.equals(entry.locale()))
-                    .toList();
-            assertThat(korean).as("manifest 에서 한국어 문서를 찾지 못했다").isNotEmpty();
-            return korean;
+            assertThat(entries).as("manifest 에서 문서를 찾지 못했다").isNotEmpty();
+            return entries;
         }
     }
 

@@ -1,12 +1,10 @@
 package com.acttub.actingapi.reading.reading.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -18,6 +16,7 @@ import java.util.UUID;
 import java.util.function.IntUnaryOperator;
 import java.util.logging.Logger;
 
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Conditions;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Experience;
@@ -53,6 +52,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
 public class ScriptCocreateService {
 
     private static final Logger LOGGER = Logger.getLogger(ScriptCocreateService.class.getName());
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Duration STALE = Duration.ofMinutes(5);
     private static final int RECENT = 3;
     private static final int ATTEMPTS = 2;
@@ -65,10 +65,11 @@ public class ScriptCocreateService {
     private final LlmTelemetry telemetry;
     private final Clock clock;
     private final IntUnaryOperator random;
+    private final ScriptPlan plan;
     private final Map<String, String> prompts = new LinkedHashMap<>();
 
     public ScriptCocreateService(ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts,
-            ObjectMapper mapper, LlmTelemetry telemetry, Clock clock, IntUnaryOperator random) {
+            ObjectMapper mapper, LlmTelemetry telemetry, Clock clock, IntUnaryOperator random, ScriptPlan plan) {
         this.cocreations = cocreations;
         this.model = model;
         this.scripts = scripts;
@@ -76,6 +77,7 @@ public class ScriptCocreateService {
         this.telemetry = telemetry;
         this.clock = clock;
         this.random = random;
+        this.plan = plan;
         for (String name : List.of("generate", "generate-monologue", "revise", "fix")) {
             prompts.put(name + ".txt", load(name + ".txt"));
             prompts.put(name + ".en.txt", load(name + ".en.txt"));
@@ -153,8 +155,12 @@ public class ScriptCocreateService {
             }
             cocreations.deletePending(existing.id());
         }
-        if (cocreations.countSince(userId, now.minus(Duration.ofDays(1))) >= CocreateRules.DAILY_LIMIT) {
-            throw new ApiException(429, "sample_script_daily_limit");
+        // 하루는 한국 시간 자정에 끊는다 — 무료 코칭 한도(PracticeService)와 같다.
+        Instant midnight = LocalDate.ofInstant(now, SEOUL).atStartOfDay(SEOUL).toInstant();
+        boolean free = plan.freeLimited(userId);
+        int limit = free ? CocreateRules.FREE_DAILY_SCRIPTS : CocreateRules.PRO_DAILY_SCRIPTS;
+        if (cocreations.countSince(userId, midnight) >= limit) {
+            throw free ? new ApiException(429, "free_sample_script_daily_limit") : new ApiException(429, "sample_script_daily_limit");
         }
         UUID id = UUID.randomUUID();
         if (!cocreations.insertPending(id, userId, requestId, now)) {
@@ -787,13 +793,6 @@ public class ScriptCocreateService {
     }
 
     private static String load(String name) {
-        try (InputStream input = ScriptCocreateService.class.getResourceAsStream(PROMPT_DIR + name)) {
-            if (input == null) {
-                throw new IllegalStateException("sample script prompt is missing: " + name);
-            }
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
+        return AppResources.text(PROMPT_DIR + name);
     }
 }

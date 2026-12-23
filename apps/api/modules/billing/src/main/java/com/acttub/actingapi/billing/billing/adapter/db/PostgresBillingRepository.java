@@ -227,13 +227,17 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
-    public void markPastDue(UUID subscriptionId, int retryCount, Instant nextRetryAt, Instant now) {
-        transaction.executeWithoutResult(tx -> transitions.markPastDue(subscriptionId, retryCount, nextRetryAt, now));
+    public boolean markPastDue(Subscription read, int retryCount, Instant nextRetryAt, Instant now) {
+        Integer updated = transaction.execute(tx -> transitions.markPastDue(read.id(), read.status().db(), read.periodEnd(),
+                read.retryCount(), retryCount, nextRetryAt, now));
+        return updated != null && updated == 1;
     }
 
     @Override
-    public void expire(UUID subscriptionId, Instant now) {
-        transaction.executeWithoutResult(tx -> transitions.expire(subscriptionId, now));
+    public boolean expire(Subscription read, Instant now) {
+        Integer updated = transaction.execute(tx -> transitions.expire(read.id(), read.status().db(), read.periodEnd(),
+                read.retryCount(), now));
+        return updated != null && updated == 1;
     }
 
     @Override
@@ -267,6 +271,12 @@ class PostgresBillingRepository implements BillingRepository {
                 """, Tuple.class)
                 .setParameter("until", at(now.plus(lease)))
                 .setParameter("now", at(now)))).map(row -> row.get("id", UUID.class)));
+    }
+
+    @Override
+    public boolean claim(UUID subscriptionId, Instant now, Duration lease) {
+        Integer claimed = transaction.execute(tx -> subscriptions.claim(subscriptionId, now, now.plus(lease)));
+        return claimed != null && claimed == 1;
     }
 
     @Override

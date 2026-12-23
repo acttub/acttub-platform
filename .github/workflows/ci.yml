@@ -629,3 +629,96 @@ jobs:
           path: |
             apps/api/build/note-continuity-eval
             apps/api/build/reports/tests/test
+
+  # 코치 프롬프트(apps/api/src/main/resources/coaching/**)가 바뀐 PR 에서 평가 장면이 읽는 프롬프트가 달라졌는지 보고,
+  # 달라진 장면만 바꾸기 전·후 프롬프트로 불러 견준 결과를 PR 댓글·잡 요약에 남깁니다(SOMA-1318).
+  # 평가 묶음·기준·비용은 apps/api/coach-eval/README.md. 규칙 위반이 있어도 잡은 초록입니다(경보) — ruleset 의 필수 검사에 넣지 않았습니다.
+  # 달라진 장면이 없으면 모델을 부르지 않고 잡 요약에만 적습니다. GEMINI_COACH_API_KEY 시크릿이 없거나 포크 PR 이면 「키 없음으로 건너뜀」만 남깁니다.
+  coach-eval:
+    name: coach-eval (프롬프트 변경 PR 의 코치 응답 평가)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    # 최대 36회를 차례로 부른다. 답 하나는 보통 4~10초이고 가끔 90초(호출 제한 시간)까지 멈춘다.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: 변경 범위 판정
+        id: scope
+        run: |
+          set -euo pipefail
+          files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+          printf '%s\n' "$files" > "$RUNNER_TEMP/changed-files.txt"
+          prompts=false; tooling=false
+          if grep -q '^apps/api/src/main/resources/coaching/' <<< "$files"; then prompts=true; fi
+          if grep -q '^apps/api/coach-eval/' <<< "$files"; then tooling=true; fi
+          echo "prompts=$prompts tooling=$tooling"
+          echo "prompts=$prompts" >> "$GITHUB_OUTPUT"
+          echo "tooling=$tooling" >> "$GITHUB_OUTPUT"
+          if [ "$prompts" = false ]; then
+            echo "코치 프롬프트가 바뀌지 않아 평가를 건너뜁니다." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # 모델 없이 도는 러너 테스트. 평가 도구 파일이 바뀐 PR 에서도 돈다.
+      - name: 평가 러너 테스트
+        if: steps.scope.outputs.prompts == 'true' || steps.scope.outputs.tooling == 'true'
+        run: python3 -m unittest discover -s apps/api/coach-eval
+
+      # 바꾸기 전 프롬프트(HEAD^1)를 임시 폴더에 풀어 지금 것과 견준다. 전에 없던 파일은 「전 없음」이 된다.
+      - name: 코치 응답 평가
+        id: eval
+        if: steps.scope.outputs.prompts == 'true'
+        env:
+          GEMINI_COACH_API_KEY: ${{ secrets.GEMINI_COACH_API_KEY }}
+          GEMINI_MODEL: ${{ vars.COACH_EVAL_MODEL }}
+          COACH_EVAL_JUDGE_MODEL: ${{ vars.COACH_EVAL_JUDGE_MODEL }}
+          COACH_EVAL_MAX_SCENARIOS: ${{ vars.COACH_EVAL_MAX_SCENARIOS }}
+          COACH_EVAL_CASES: ${{ vars.COACH_EVAL_CASES }}
+        run: |
+          set -euo pipefail
+          prompts=apps/api/src/main/resources/coaching
+          before="$RUNNER_TEMP/before"
+          mkdir -p "$before"
+          if git cat-file -e "HEAD^1:$prompts" 2> /dev/null; then
+            git archive HEAD^1 "$prompts" | tar -x -C "$before"
+          fi
+          python3 apps/api/coach-eval/run_eval.py --before "$before/$prompts/direct-video" \
+            --changed-files "$RUNNER_TEMP/changed-files.txt" \
+            --summary "$RUNNER_TEMP/coach-eval.md" --json "$RUNNER_TEMP/coach-eval.json" > /dev/null
+          cat "$RUNNER_TEMP/coach-eval.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "changed=$(jq '.changed | length > 0' "$RUNNER_TEMP/coach-eval.json")" >> "$GITHUB_OUTPUT"
+
+      # 달라진 장면이 없으면 새 댓글을 달지 않는다. 앞선 커밋의 결과가 댓글로 남아 있을 때만 그 댓글을 고친다.
+      - name: PR 댓글에 결과 남기기
+        if: steps.scope.outputs.prompts == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          CHANGED: ${{ steps.eval.outputs.changed }}
+        run: |
+          set -euo pipefail
+          { echo '<!-- coach-eval -->'; cat "$RUNNER_TEMP/coach-eval.md"; } > "$RUNNER_TEMP/comment.md"
+          ids="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- coach-eval -->"))) | .id')"
+          id="${ids%%$'\n'*}"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          elif [ "$CHANGED" = true ]; then
+            gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+          fi
+
+      - name: 평가 원자료 저장
+        if: steps.scope.outputs.prompts == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coach-eval-results
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/coach-eval.json

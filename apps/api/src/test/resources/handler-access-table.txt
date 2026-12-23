@@ -6,6 +6,9 @@
 # 버전 헤더: X-Acttub-Client 가 없으면 ClientVersionFilter 가 426 으로 막는가(require). skip 이면 보지 않는다.
 # 다르면 build/handler-access-table.txt 에 지금 코드의 표가 있다. 뜻한 변경이면 그 파일로 바꾼다.
 GET /health - skip skip
+GET /internal/warmup - verify skip
+POST /internal/warmup - verify skip
+GET /internal/warmup/gated gatedUser verify skip
 GET /v2/admin/actor-names - skip skip
 POST /v2/admin/ad-images - skip skip
 GET /v2/admin/ad-settings - skip skip

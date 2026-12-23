@@ -12,7 +12,7 @@ const log = logEvent as jest.Mock;
 
 const STEPS: SpotlightStep[] = [
   { target: TARGET.homeStart, text: 'guide.spotFirstDone' },
-  { target: TARGET.tabReading, text: 'guide.spotReadingTab', round: true },
+  { target: TARGET.tabReading, text: 'guide.spotDoneRead', round: true },
 ];
 const HOME_START = { x: 20, y: 300, width: 200, height: 60 };
 const TAB_READING = { x: 170, y: 780, width: 56, height: 56 };
@@ -44,12 +44,12 @@ test('단계마다 설명과 진행을 보이고, 다음·알겠어요로 끝까
 
   expect(screen.getByText('액티 · 1/2')).toBeOnTheScreen();
   expect(screen.getByText('첫 연습 끝!')).toBeOnTheScreen();
-  expect(screen.getByText('잘했어요. 다음 연습은 여기 연습 탭에서 해요. 코칭이랑 리딩 중에 골라서 할 수 있어요.')).toBeOnTheScreen();
+  expect(screen.getByText('잘했어요. 다음 연습은 아래 ‘연습’에서 이어갈 수 있어요.')).toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: '다음' }));
 
   expect(screen.getByText('액티 · 2/2')).toBeOnTheScreen();
-  expect(screen.getByText('대본 리딩')).toBeOnTheScreen();
+  expect(screen.getByText('첫 리딩 끝!')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: '다음' })).not.toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: '알겠어요' }));
@@ -67,7 +67,7 @@ test('비친 자리를 누르면 다음 단계로 넘어간다', async () => {
   await fireEvent.press(screen.getByRole('button', { name: '첫 연습 끝!' }));
   expect(screen.getByText('액티 · 2/2')).toBeOnTheScreen();
 
-  await fireEvent.press(screen.getByRole('button', { name: '대본 리딩' }));
+  await fireEvent.press(screen.getByRole('button', { name: '첫 리딩 끝!' }));
   expect(onDone.mock.calls).toEqual([['done']]);
 });
 
@@ -119,7 +119,7 @@ test('가이드를 내리면 사라지고, 다시 띄우면 첫 단계부터 보
   expect(screen.getByText('액티 · 2/2')).toBeOnTheScreen();
 
   await view.rerender(<App visible={false} onDone={onDone} />);
-  expect(screen.queryByText('대본 리딩')).not.toBeOnTheScreen();
+  expect(screen.queryByText('첫 리딩 끝!')).not.toBeOnTheScreen();
   expect(screen.queryByRole('button')).not.toBeOnTheScreen();
 
   await view.rerender(<App onDone={onDone} />);

@@ -152,7 +152,8 @@ public class DirectVideoConfiguration {
         return new com.acttub.actingapi.coaching.coach.app.DirectVideoCoach(model, videos, storage, failures, telemetry,
                 personas.getIfAvailable(() -> com.acttub.actingapi.coaching.coach.app.CoachPersonas.NONE),
                 alternate, modelBShare, videoCache, layerOne)
-                .withFaceMosaic(faceMosaic.getIfAvailable(() -> com.acttub.actingapi.integration.media.FaceMosaic.NONE))
+                .withFaceMosaic(new com.acttub.actingapi.integration.media.PlatformThreadFaceMosaic(
+                        faceMosaic.getIfAvailable(() -> com.acttub.actingapi.integration.media.FaceMosaic.NONE)))
                 .withReadingAudio(readingAudio.getIfAvailable(() -> com.acttub.actingapi.coaching.coach.app.CoachReadingAudio.NONE))
                 .withAlreadyShare(alreadyShare(alreadyShare, siteUrl))
                 .withEvidenceShare(alreadyShare(evidenceShare, siteUrl))

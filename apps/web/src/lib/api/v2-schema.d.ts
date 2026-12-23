@@ -504,8 +504,10 @@ export interface paths {
          * Create Sample Script
          * @description 감정·상황·원하는 방향과 배역 수(1~4, 1은 독백)·분량(1·3·10분, 추정)으로 생성 대본을 만든다. 새로 만들면 201,
          *     같은 request_id 로 다시 오면 먼저 만든 것을 200 으로 준다. 같은 request_id 가 아직 만드는 중이면 409
-         *     sample_script_in_progress, 24시간 20개 초과 429 sample_script_daily_limit, 배역 수·분량이 범위 밖이면 422
-         *     sample_script_invalid_options, 모델이 실패하거나 검사를 통과하지 못하면 502 sample_script_failed.
+         *     sample_script_in_progress. 하루(한국 시간 자정부터) 한도를 넘으면 무료 한도가 걸리는 회원은 3개 초과 429
+         *     free_sample_script_daily_limit, 그 밖(Pro 등)은 20개 초과 429 sample_script_daily_limit.
+         *     배역 수·분량이 범위 밖이면 422 sample_script_invalid_options, 모델이 실패하거나 검사를 통과하지 못하면
+         *     502 sample_script_failed.
          */
         post: operations["create_sample_script_v2_sample_scripts_post"];
         delete?: never;
@@ -654,7 +656,7 @@ export interface paths {
          * @description 올라온 파일을 받아 글자를 뽑아 둔다. 끝나면 204 이고 다시 불러도(대본에 연결된 뒤에도) 204 다. 그 뒤
          *     POST /v2/reading/imports 에 upload_id 를 싣는다. 아직 안 올라왔으면 422 script_upload_not_ready, 글자를 못
          *     뽑으면(형식 밖·한글 97·스캔한 PDF·암호·깨진 파일·빈 문서·받기와 뽑기 45초 초과) 422 script_file_unreadable,
-         *     뽑은 글이 100,000자를 넘으면 422 script_too_long, 서버의 읽기 자리(동시 둘)가 10초 안에 나지 않으면 429
+         *     뽑은 글이 100,000자를 넘으면 422 script_too_long, 서버의 읽기 자리(한 번에 하나)가 10초 안에 나지 않으면 429
          *     script_upload_busy, 없는 것과 남의 것은 404 script_upload_not_found.
          */
         post: operations["complete_script_upload_v2_reading_uploads__upload_id__complete_post"];

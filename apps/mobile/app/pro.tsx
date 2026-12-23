@@ -65,6 +65,12 @@ const CONTEXT: Record<ProFrom, Context> = {
     benefits: ['pro.benefitPron', 'pro.benefitVoice', 'pro.benefitUnlimited'],
     hero: null,
   },
+  sample_script: {
+    mascot: MASCOT.cheer,
+    title: 'pro.titleSampleScript',
+    benefits: ['pro.benefitSampleScripts', 'pro.benefitScripts', 'pro.benefitVoice'],
+    hero: { mascot: MASCOT.reading, title: 'pro.sampleScriptLimitTitle', body: 'pro.heroSampleScriptBody' },
+  },
 };
 
 /**

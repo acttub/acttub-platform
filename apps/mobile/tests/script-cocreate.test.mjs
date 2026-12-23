@@ -6,6 +6,7 @@ import {
   durationLabel,
   errorKey,
   experienceFor,
+  FREE_DAILY_LIMIT,
   generateWithWait,
   myRole,
   revisionBody,
@@ -84,6 +85,12 @@ test('프로필 경력을 서버의 세 갈래로, 오류 코드를 문구 키�
   assert.equal(errorKey('sample_script_revision_failed'), 'scriptCocreate.errorRevision');
   assert.equal(errorKey('script_limit'), 'scriptCocreate.errorScriptLimit');
   assert.equal(errorKey(undefined), 'scriptCocreate.errorGenerate');
+});
+
+test('무료 하루 한도(free_sample_script_daily_limit)는 Pro 안내 문구이고, 기다렸다 다시 묻지 않는다', () => {
+  assert.equal(FREE_DAILY_LIMIT, 'free_sample_script_daily_limit');
+  assert.equal(errorKey(FREE_DAILY_LIMIT), 'pro.sampleScriptLimitTitle');
+  assert.equal(shouldWaitForGeneration({ status: 429, code: FREE_DAILY_LIMIT }), false);
 });
 
 test('대본 생성: 받는 길이 끊긴 실패(5xx·연결 끊김·만드는 중 409)만 기다렸다 다시 묻는다', () => {
