@@ -116,7 +116,7 @@ test('대본 카드마다 배역·대사 수·상태를 보여 준다', async ()
   expect(screen.getByRole('header', { name: '연습' })).toBeOnTheScreen();
 });
 
-test('이어 읽을 회차가 있어도 카드는 없고(12/8), 그 대본 줄에 「연습하기」 하나만 있다', async () => {
+test('이어 읽을 회차가 있어도 카드는 없고(12/8), 그 대본 줄에 「연습하기」 하나 — 이어 읽기는 맨 위 액티 권유 한 줄이 맡는다(SOMA-1299)', async () => {
   (listSessions as jest.Mock).mockResolvedValue([{ id: 'r1', status: 'in_progress', progress: { done: 8, total: 15 } }]);
   await render(<ReadingList />);
 
@@ -124,7 +124,9 @@ test('이어 읽을 회차가 있어도 카드는 없고(12/8), 그 대본 줄�
   expect(screen.queryByTestId('practice-next-reading')).not.toBeOnTheScreen();
   expect(screen.queryByText(/멈췄어요/)).not.toBeOnTheScreen();
   expect(screen.getAllByText('연습하기')).toHaveLength(1);
-  expect(screen.queryByText('이어서 읽기')).not.toBeOnTheScreen();
+  // 권유의 「이어서 읽기」는 멈춘 줄이 아니라 시작 화면으로 간다(tests/screens/practice-page.test.tsx).
+  await waitFor(() => expect(screen.getByTestId('practice-suggest-message')).toHaveTextContent(/15줄 중 8줄까지 읽었어요/));
+  expect(screen.getAllByText('이어서 읽기')).toHaveLength(1);
 });
 
 test('새 대본이 지난 기록(업로드한 대본)보다 위다(SOMA-1123)', async () => {

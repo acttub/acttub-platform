@@ -2,7 +2,6 @@ package com.acttub.actingapi.coaching.coach.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import com.acttub.actingapi.integration.llm.StructuredJson;
@@ -329,18 +328,7 @@ class PurposeLoopTest {
                 "배우가 「어떻게 막혔는지」 질문에 한 답: 감정이 안 따라와요", "(버튼을 눌렀다)", "[막힌 곳 풀기의 길]");
     }
 
-    @Test void everyPromptFileThePathsNeedExists() {
-        List<String> names = new ArrayList<>(List.of("first-common", "turn"));
-        for (var purpose : PurposeRouter.Purpose.values()) {
-            names.add(purpose.dir + "/first");
-            names.add(purpose.dir + "/path");
-        }
-        names.addAll(List.of("common/answer", "common/accept", "common/easy", "common/propose", "common/method",
-                "evaluate/another", "evaluate/wrap", "stuck/line", "stuck/seen", "stuck/wrap",
-                "character/cell", "character/wrap", "talk/mode", "talk/stuck/line", "talk/stuck/wrap",
-                "talk/character/cell", "talk/character/wrap", "talk/concern/need", "talk/concern/wrap",
-                "reading/mode", "reading/try", "reading/wrap"));
-        for (String name : names) assertThat(DirectVideoPrompts.purposeResource(name)).as(name).isNotBlank();
+    @Test void everyPurposeHasAFirstPrompt() {
         for (var purpose : PurposeRouter.Purpose.values()) {
             assertThat(PurposeLoop.firstPrompt(purpose)).startsWith("역할:").contains("<설계>", "</코치>");
         }

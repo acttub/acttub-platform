@@ -18,6 +18,7 @@ import com.acttub.actingapi.platform.observability.LlmPrompt;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.platform.observability.LlmTokens;
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.OutputLanguage;
@@ -36,7 +37,7 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public class JournalService {
 
-    static final String PROMPT = StructuredJson.textResource(ActorJournal.PROMPT_RESOURCE);
+    static final String PROMPT = AppResources.text(ActorJournal.PROMPT_RESOURCE);
     /** 언어 지시를 붙이기 전의 고정 본문이다. */
     private static final LlmPrompt TEMPLATE = new LlmPrompt("report.actor_journal", PROMPT);
     static final int ATTEMPTS = 2;

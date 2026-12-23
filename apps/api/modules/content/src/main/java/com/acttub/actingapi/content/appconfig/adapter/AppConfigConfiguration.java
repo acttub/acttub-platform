@@ -1,13 +1,13 @@
 package com.acttub.actingapi.content.appconfig.adapter;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
 import com.acttub.actingapi.content.appconfig.app.AppConfig;
+import com.acttub.actingapi.platform.resource.AppResources;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -30,7 +30,7 @@ import tools.jackson.core.JacksonException;
 @Configuration
 class AppConfigConfiguration {
     private static final Logger log = LoggerFactory.getLogger(AppConfigConfiguration.class);
-    static final String DEFAULTS = "app-config/defaults.json";
+    static final String DEFAULTS = "/app-config/defaults.json";
 
     /** 서버가 이미 막는 규칙. 각 도메인 규칙(LineMatch·ChallengeRules·CocreateRules)과 같은지는 AppConfigEndpointIT 가 잠근다. */
     static final AppConfig.ServerRules RULES = new AppConfig.ServerRules(0.72, 60, List.of(7, 14),
@@ -38,16 +38,12 @@ class AppConfigConfiguration {
             List.of("Excitement", "Anger", "Sadness", "Nervousness", "Hurt", "Calm"));
 
     @Bean
-    AppConfig appConfig(@Value("${APP_CONFIG_FILE:}") String overrideFile) throws IOException {
+    AppConfig appConfig(@Value("${APP_CONFIG_FILE:}") String overrideFile) {
         ObjectMapper mapper = JsonMapper.builderWithJackson2Defaults()
                 .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .build();
-        JsonNode defaultsNode;
-        try (InputStream in = AppConfigConfiguration.class.getClassLoader().getResourceAsStream(DEFAULTS)) {
-            if (in == null) throw new IOException("missing " + DEFAULTS);
-            defaultsNode = mapper.readTree(in);
-        }
+        JsonNode defaultsNode = mapper.readTree(AppResources.open(DEFAULTS));
         AppConfig defaults = mapper.treeToValue(defaultsNode, AppConfig.class);
         AppConfig merged = defaults;
         if (overrideFile != null && !overrideFile.isBlank()) {

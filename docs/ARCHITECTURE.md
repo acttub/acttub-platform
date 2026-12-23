@@ -6,7 +6,7 @@ api 의 폴더 배치·층 규칙과 테이블 주인의 정본이고, 데이터
 
 앱의 자리는 루트 [CLAUDE.md](../CLAUDE.md) 「앱 경계」에 있고, 폴더 안의 목록은 트리가 정본이다. api 기능은
 `apps/api/modules/<모듈>/src/main/java/com/acttub/actingapi/<모듈>/<기능>/<층>`에 있다. 메인 클래스, 모든 도메인을 아는
-클래스(`openapi`·`operation`), 리소스, 시험은 실행 모듈 `apps/api/src`에 있다.
+클래스(`openapi`·`operation`), 기동 웜업(`warmup`), 리소스, 시험은 실행 모듈 `apps/api/src`에 있다.
 
 ## api 층 규칙
 

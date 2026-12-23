@@ -1,5 +1,6 @@
 package com.acttub.actingapi.integration.media;
 
+import com.acttub.actingapi.platform.resource.AppResources;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -10,6 +11,7 @@ class FaceMosaicConfiguration {
     /** PATH 에 ffmpeg 가 없으면 {@link FaceMosaic#available()} 가 false 이고, 얼굴 가리기 회차는 실패로 닫힌다. */
     @Bean
     FaceMosaic faceMosaic() {
+        AppResources.initialize(YuNetFaceDetector.class);
         return new FaceMosaicRenderer();
     }
 }
