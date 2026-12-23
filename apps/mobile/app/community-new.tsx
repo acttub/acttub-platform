@@ -288,6 +288,7 @@ export default function CommunityNewScreen() {
               // 모집 글에는 사진을 붙이지 않는다 — 사진을 이미 골랐으면 켜지 못한다.
               disabled={!recruit && images.drafts.length > 0}
               phLabel="community_new_recruit_toggle"
+              style={styles.recruitChip}
               onPress={() => setRecruit((v) => !v)}
             />
           ) : null}
@@ -389,6 +390,7 @@ const styles = StyleSheet.create({
   label: { ...type.body2Bold, color: palette.text },
   gapTop: { marginTop: space[1] },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  recruitChip: { alignSelf: 'flex-start' },
   bodyInput: { height: 140, paddingTop: space[3], paddingBottom: space[3] },
   counter: { ...type.caption, color: palette.textMeta, textAlign: 'right' },
   counterOver: { color: palette.danger },

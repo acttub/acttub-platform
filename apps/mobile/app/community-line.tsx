@@ -3,7 +3,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChallengeLineCard } from '@/components/challenge-line-card';
 import { PostRow } from '@/components/community/community-board';
@@ -31,6 +31,7 @@ import { translate as t } from '@/lib/i18n';
  */
 export default function CommunityLineScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [challenge, setChallenge] = useState<ChallengeDetail | null>(null);
   const [posts, setPosts] = useState<CommunityPost[] | null>(null);
@@ -170,7 +171,7 @@ export default function CommunityLineScreen() {
         contentContainerStyle={styles.content}
       />
       {posts !== null && posts.length > 0 ? (
-        <FloatingAdd label={t('communityLine.write')} bottom={space[3]} phLabel="community_line_write" onPress={() => write('list')} />
+        <FloatingAdd label={t('communityLine.write')} bottom={insets.bottom + space[3]} phLabel="community_line_write" onPress={() => write('list')} />
       ) : null}
     </SafeAreaView>
   );

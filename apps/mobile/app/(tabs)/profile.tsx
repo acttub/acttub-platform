@@ -22,7 +22,6 @@ import { useTabBarSpace } from '@/components/ui/tab-bar';
 import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { useFirstTimeUser } from '@/hooks/use-first-time-user';
 import { useNextTakes } from '@/hooks/use-next-takes';
 import { useFocusLoad } from '@/hooks/use-focus-load';
 import { api } from '@/lib/api';
@@ -55,7 +54,6 @@ const CARD_LIMIT = 6;
 export default function ProfileScreen() {
   const tabBarSpace = useTabBarSpace();
   const router = useRouter();
-  const firstTime = useFirstTimeUser();
   const { user, profile } = useAuth();
   const { confirm, alert, sheet, dialog } = useAppDialog();
   const [name, setName] = useState<string | null>(null);
@@ -283,7 +281,7 @@ export default function ProfileScreen() {
             failed={failed.practice}
             onRetry={retry}
             loading={practiceCards === null}
-            empty={[t('profileTab.emptyPracticeTitle'), t(firstTime ? 'profileTab.emptyPracticeBodyFirst' : 'profileTab.emptyPracticeBody')]}
+            empty={[t('profileTab.emptyPracticeTitle'), t('profileTab.emptyPracticeBody')]}
             more={groups && groups.length > CARD_LIMIT ? () => router.push('/history') : undefined}
             cards={(practiceCards ?? []).map(({ group, at }) => ({
               key: group.root_id,

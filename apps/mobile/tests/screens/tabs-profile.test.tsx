@@ -331,3 +331,9 @@ test('머리 오른쪽은 설정뿐이다 — 알림 종은 홈에 있고, 첫 �
   expect(gear).toBeTruthy();
   setFirstTimeState('unknown');
 });
+
+test('연습 기록이 비었으면 실제로 쌓이는 코칭만 말한다 — 리딩은 여기에 쌓이지 않는다', async () => {
+  await render(<ProfileScreen />);
+  expect(await screen.findByText('아직 연습 기록이 없어요')).toBeOnTheScreen();
+  expect(screen.getByText('코칭을 받으면 여기에 쌓여요')).toBeOnTheScreen();
+});

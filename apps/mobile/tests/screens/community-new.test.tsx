@@ -406,6 +406,11 @@ test('대사에 묶인 글에서는 모집 칩이 없다가, 챌린지가 내려
   expect(await screen.findByRole('checkbox', { name: '상대역 모집으로 쓰기' })).toBeOnTheScreen();
 });
 
+test('모집 칩은 글자만큼만 차지한다 — 폭 전체로 늘어나면 빈 곳을 눌러도 모집이 켜진다', async () => {
+  await render(<CommunityNewScreen />);
+  expect(await screen.findByRole('checkbox', { name: '상대역 모집으로 쓰기' })).toHaveStyle({ alignSelf: 'flex-start' });
+});
+
 test('익명으로 올리기를 켜면 미리 표시가 바뀌고 anonymous 를 보낸다', async () => {
   createPost.mockResolvedValue({ id: 'p9' });
   await render(<CommunityNewScreen />);
