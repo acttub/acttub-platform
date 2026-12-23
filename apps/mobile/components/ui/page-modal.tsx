@@ -16,7 +16,7 @@ export function PageModal({ statusBar, visible, onShow, children, ...rest }: Mod
       visible={visible}
       onShow={(event) => {
         setShown(true);
-        onShow?.(event);
+        return onShow?.(event);
       }}>
       {Platform.OS === 'ios' && shown && <StatusBar style={statusBar} animated />}
       {children}
