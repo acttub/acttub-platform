@@ -25,7 +25,7 @@ import type { SessionDetail } from '@/lib/reading/types';
 import type { VadEvent } from '@/lib/reading/vad';
 
 import { closeModalOf, openFixtureScript, scriptDetail, sessionDetail, TWO_ROLE_LINES } from './fixtures';
-import { markFirstUseGraduated } from '@/lib/practice/first-use-graduation';
+import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
@@ -41,7 +41,7 @@ const mockNavigation = {
 };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useNavigation: () => mockNavigation }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn(), useNavigation: () => ({ dispatch: jest.fn() }) }));
-jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseGraduated: jest.fn(async () => undefined), currentFirstUseOwner: () => null }));
+jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseDone: jest.fn(async () => undefined), currentFirstUseOwner: () => null }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 let mockAccountType: 'member' | 'guest' = 'member';
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ profile: { me: { account_type: mockAccountType } } }) }));
@@ -279,8 +279,8 @@ test('상대 대사를 읽고 내 대사에서 기다렸다가 말이 끝나면 
   // 음성 인식을 못 쓰는 기기(typing)는 인식된 대사 없이도 끝까지 가면 완료다(SOMA-773 예외).
   expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
   expect(screen.queryByText('연습으로 세지 않았어요')).not.toBeOnTheScreen();
-  // 마지막 줄까지 갔으니 첫 사용자 화면은 졸업이다(SOMA-827).
-  expect(markFirstUseGraduated).toHaveBeenCalled();
+  // 마지막 줄까지 갔으니 첫 사용자 화면은 졸업이다(SOMA-827). 홈 안내가 리딩 뒤 문구를 고르게 리딩으로 남긴다(SOMA-1292).
+  expect(markFirstUseDone).toHaveBeenCalledWith('read');
   expect(screen.getByText(/^민재 · 대사 3개 · \d\d:\d\d$/)).toBeOnTheScreen();
   expect(screen.getByText('이 기기에서는 말한 것을 글자로 바꾸지 못해 비교하지 않았어요.')).toBeOnTheScreen();
   await waitFor(() =>
@@ -750,7 +750,7 @@ test('내 대사를 한 줄 읽고 그만하기를 누르면 읽은 데까지로
     line_results: [{ line_id: 'l2', said: '오늘 왔구나' }],
   })));
   // 끝까지 가 본 건 아니다 — 첫 사용자 졸업 표시는 남기지 않는다(SOMA-827).
-  expect(markFirstUseGraduated).not.toHaveBeenCalled();
+  expect(markFirstUseDone).not.toHaveBeenCalled();
 });
 
 test('알아들은 대사 없이 그만하기를 누르면 완료로 남기지 않고 멈춘 위치만 저장한다', async () => {
@@ -763,7 +763,7 @@ test('알아들은 대사 없이 그만하기를 누르면 완료로 남기지 �
   expect(await screen.findByText('연습으로 세지 않았어요')).toBeOnTheScreen();
   expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ current_line_id: 'l2', complete: false }));
   // 중간에 그만둔 건 끝까지 가 본 게 아니다 — 첫 사용자 졸업 표시를 남기지 않는다(SOMA-827).
-  expect(markFirstUseGraduated).not.toHaveBeenCalled();
+  expect(markFirstUseDone).not.toHaveBeenCalled();
   expect(server.saveProgress).not.toHaveBeenCalledWith('r1', expect.objectContaining({ complete: true }));
 });
 

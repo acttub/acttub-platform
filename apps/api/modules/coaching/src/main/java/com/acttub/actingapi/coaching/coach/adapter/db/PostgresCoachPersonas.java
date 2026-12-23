@@ -11,7 +11,7 @@ import java.util.stream.Collectors;
 import com.acttub.actingapi.account.auth.app.AccountFacts;
 import com.acttub.actingapi.coaching.coach.app.CoachPersonas;
 import com.acttub.actingapi.coaching.coach.app.CoachSessionSnapshot;
-import com.acttub.actingapi.integration.llm.StructuredJson;
+import com.acttub.actingapi.platform.resource.AppResources;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 
@@ -23,6 +23,8 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 class PostgresCoachPersonas implements CoachPersonas {
+    private static final String FOLDER = "/coaching/direct-video/personas/";
+
     private final EntityManager entityManager;
     private final Map<String, String> advisors;
 
@@ -31,7 +33,9 @@ class PostgresCoachPersonas implements CoachPersonas {
     PostgresCoachPersonas(EntityManager entityManager, AccountFacts accounts) {
         this.accounts = accounts;
         this.entityManager = entityManager;
-        this.advisors = parse(StructuredJson.textResource("/coaching/direct-video/personas/advisors.txt"));
+        this.advisors = parse(AppResources.text(FOLDER + "advisors.txt"));
+        // 빠지면 그 자문위원의 코치만 조용히 기본으로 바뀐다. 켜질 때 멈춘다. 영어 파일은 없을 수 있다.
+        advisors.values().forEach(id -> AppResources.text(FOLDER + "advisors/" + id + ".txt"));
     }
 
     /** "해시 id" 줄만 읽는다. 해시가 아니거나 id 가 없는 줄은 버린다. */

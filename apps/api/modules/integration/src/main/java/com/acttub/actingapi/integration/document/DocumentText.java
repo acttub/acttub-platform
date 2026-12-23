@@ -35,25 +35,39 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
+import kr.dogfoot.hwplib.object.HWPFile;
+import kr.dogfoot.hwplib.object.RecordHeader;
+import kr.dogfoot.hwplib.object.bodytext.Section;
 import kr.dogfoot.hwplib.object.bodytext.control.Control;
 import kr.dogfoot.hwplib.object.bodytext.control.ControlTable;
 import kr.dogfoot.hwplib.object.bodytext.control.table.Cell;
 import kr.dogfoot.hwplib.object.bodytext.control.table.Row;
 import kr.dogfoot.hwplib.object.bodytext.paragraph.Paragraph;
 import kr.dogfoot.hwplib.object.bodytext.paragraph.text.HWPChar;
+import kr.dogfoot.hwplib.object.docinfo.DocInfo;
+import kr.dogfoot.hwplib.object.fileheader.FileHeader;
+import kr.dogfoot.hwplib.object.fileheader.FileVersion;
 import kr.dogfoot.hwplib.org.apache.poi.poifs.filesystem.DirectoryEntry;
 import kr.dogfoot.hwplib.org.apache.poi.poifs.filesystem.DocumentEntry;
 import kr.dogfoot.hwplib.org.apache.poi.poifs.filesystem.DocumentInputStream;
 import kr.dogfoot.hwplib.org.apache.poi.poifs.filesystem.Entry;
 import kr.dogfoot.hwplib.org.apache.poi.poifs.filesystem.NPOIFSFileSystem;
-import kr.dogfoot.hwplib.reader.HWPReader;
+import kr.dogfoot.hwplib.reader.ForFileHeader;
+import kr.dogfoot.hwplib.reader.bodytext.ForSection;
+import kr.dogfoot.hwplib.reader.docinfo.ForDocInfo;
+import kr.dogfoot.hwplib.util.compoundFile.reader.CompoundFileReader;
+import kr.dogfoot.hwplib.util.compoundFile.reader.StreamReader;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.contentstream.operator.Operator;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.rendering.PageDrawer;
+import org.apache.pdfbox.rendering.PageDrawerParameters;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 
@@ -78,7 +92,7 @@ public final class DocumentText {
     private static final long XML_MAX_BYTES = 200L * 1024 * 1024;
     private static final Pattern CONTROL = Pattern.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]");
     private static final String COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-    /** hwp 의 압축된 흐름을 모두 풀었을 때의 상한. hwplib 은 상한 없이 풀어 전부 힙에 올린다(그림·첨부 포함). */
+    /** hwp 의 압축된 흐름을 모두 풀었을 때의 상한. hwplib 은 상한 없이 풀어 힙에 올린다. */
     private static final long HWP_MAX_BYTES = 100L * 1024 * 1024;
     private static final Pattern HWPX_SECTION = Pattern.compile("Contents/section(\\d+)\\.xml");
     /** 글자 인식은 쪽마다 2초 가까이 걸린다(CPU 하나). 이보다 길면 45초 상한 안에 끝나지 않을 수 있어 읽지 않는다. */
@@ -311,7 +325,7 @@ public final class DocumentText {
         // PDFBox 는 문서의 그림과 풀어 놓은 그림을 SoftReference 로 쥐어, 그린 쪽들이 힙이 찰 때까지 남는다.
         // 쪽마다 한 번만 그리므로 쥘 까닭이 없다.
         document.setResourceCache(null);
-        PDFRenderer renderer = new PDFRenderer(document);
+        PDFRenderer renderer = new StoppableRenderer(document);
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < pages; i++) {
             stopIfInterrupted();
@@ -359,6 +373,13 @@ public final class DocumentText {
     private static final class LineOrderStripper extends PDFTextStripper {
         private static final float SAME_LINE = 0.5f;
 
+        /** 글자를 쓰지 않고 그리기만 되풀이하는 쪽(겹겹이 부르는 양식)은 쓰는 자리에 닿지 않아 여기서도 끊김을 본다. */
+        @Override
+        protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
+            stopIfInterrupted();
+            super.processOperator(operator, operands);
+        }
+
         @Override
         protected void writePage() throws IOException {
             for (List<TextPosition> article : getCharactersByArticle()) {
@@ -387,16 +408,93 @@ public final class DocumentText {
         }
     }
 
+    private static final class StoppableRenderer extends PDFRenderer {
+        StoppableRenderer(PDDocument document) {
+            super(document);
+        }
+
+        @Override
+        protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
+            return new PageDrawer(parameters) {
+                @Override
+                protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
+                    stopIfInterrupted();
+                    super.processOperator(operator, operands);
+                }
+            };
+        }
+    }
+
     // ---- hwp (5.0) ----
 
     private static String hwp(Path file, int max) throws Exception {
         checkHwpSize(file);
-        var hwp = HWPReader.fromFile(file.toFile());
         Lines lines = new Lines(max);
-        for (var section : hwp.getBodyText().getSectionList()) {
+        for (Section section : hwpSections(file)) {
             hwpParagraphs(Arrays.asList(section.getParagraphs()), lines);
         }
         return lines.text();
+    }
+
+    /**
+     * {@code HWPReader} 는 쓰지 않는다 — 마지막 문단 뒤에 메모가 아닌 레코드가 남은 파일이면 그 메모 읽기가 끝나지 않고, 끊어도
+     * 멈추지 않는다(1.1.11).
+     */
+    private static List<Section> hwpSections(Path file) throws Exception {
+        CompoundFileReader container = new CompoundFileReader(file.toFile());
+        HWPFile hwp = new HWPFile();
+        FileHeader header = hwp.getFileHeader();
+        ForFileHeader.read(header, container.getChildStreamReader("FileHeader", false, null));
+        if (header.hasPassword()) throw new Refused("encrypted");
+        boolean compressed = header.isCompressed();
+        FileVersion version = header.getVersion();
+        DocInfo info = hwp.getDocInfo();
+        new ForDocInfo().read(info, new StoppableHwpReader(container.getChildStreamReader("DocInfo", compressed, version)));
+        // 배포용 문서는 본문이 암호화된 ViewText 에 있다.
+        boolean distribution = header.isDistribution();
+        container.moveChildStorage(distribution ? "ViewText" : "BodyText");
+        for (int i = 0; i < info.getDocumentProperties().getSectionCount(); i++) {
+            String name = "Section" + i;
+            StreamReader section = new StoppableHwpReader(distribution
+                    ? container.getChildStreamReaderForDistribution(name, compressed, version)
+                    : container.getChildStreamReader(name, compressed, version));
+            section.setDocInfo(info);
+            ForSection.read(hwp.getBodyText().addNewSection(), section);
+        }
+        return hwp.getBodyText().getSectionList();
+    }
+
+    /**
+     * hwplib 의 반복문은 깨진 레코드에서 제자리를 돌 수 있는데(크기 0 인 모르는 레코드, 짝 없는 그림 개체), 돌 때마다 여기의 끝 여부나
+     * 지금 레코드를 묻는다.
+     */
+    private static final class StoppableHwpReader extends StreamReader {
+        private final StreamReader source;
+
+        StoppableHwpReader(StreamReader source) {
+            this.source = source;
+            this.size = source.getSize();
+            this.fileVersion = source.getFileVersion();
+        }
+
+        @Override
+        public void readBytes(byte[] buffer) throws IOException {
+            stopIfInterrupted();
+            source.readBytes(buffer);
+            forwardPosition(buffer.length);
+        }
+
+        @Override
+        public boolean isEndOfStream() {
+            stopIfInterrupted();
+            return super.isEndOfStream();
+        }
+
+        @Override
+        public RecordHeader getCurrentRecordHeader() {
+            stopIfInterrupted();
+            return super.getCurrentRecordHeader();
+        }
     }
 
     /**

@@ -58,7 +58,7 @@ import { readingRunCompleted, readingStopCounted, sessionHasRecognized } from '@
 import { StreakCelebrationScreen } from '@/components/streak-celebration-screen';
 import { buildRecentActivity } from '@/lib/practice-activity';
 import { celebrationDots, readLastSeenStreak, readLastSeenStreakDay, writeLastSeenStreak, type CelebrationDot } from '@/lib/streak-celebration';
-import { markFirstUseGraduated } from '@/lib/practice/first-use-graduation';
+import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { isFirstReadingSession, markReadingFinished } from '@/lib/reading/first-reading';
 import {
   advance,
@@ -577,7 +577,7 @@ export default function ReadingPlay() {
       else if (!stoppedEarlyRef.current) void markReachedEnd(session.id);
       // 마지막 줄까지 가 봤으면(인식된 대사가 없어도) 첫 사용자 화면은 졸업이다(SOMA-827). 중간에 멈춘 건 아니다.
       if (!stoppedEarlyRef.current) {
-        void markFirstUseGraduated();
+        void markFirstUseDone('read');
         void markReadingFinished();
       }
       setPhase({ kind: 'done' });
@@ -2156,7 +2156,7 @@ export default function ReadingPlay() {
       // 이미 불꽃을 본 계정(마지막으로 본 연속일이 있음)은 홈이 규칙대로 축하한다.
       const homeAfterFirst = async () => {
         if (!completed) return goHome();
-        void markFirstUseGraduated();
+        void markFirstUseDone('read');
         const [seen, seenDay] = await Promise.all([readLastSeenStreak(), readLastSeenStreakDay()]);
         if (seen >= 1 && seenDay !== null) return goHome();
         setFirstFlame(celebrationDots(buildRecentActivity([{ created_at: new Date().toISOString() }]).days));

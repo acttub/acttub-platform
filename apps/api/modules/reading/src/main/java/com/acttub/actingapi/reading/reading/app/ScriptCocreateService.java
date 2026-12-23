@@ -1,9 +1,5 @@
 package com.acttub.actingapi.reading.reading.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -18,6 +14,7 @@ import java.util.UUID;
 import java.util.function.IntUnaryOperator;
 import java.util.logging.Logger;
 
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Conditions;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Experience;
@@ -787,13 +784,6 @@ public class ScriptCocreateService {
     }
 
     private static String load(String name) {
-        try (InputStream input = ScriptCocreateService.class.getResourceAsStream(PROMPT_DIR + name)) {
-            if (input == null) {
-                throw new IllegalStateException("sample script prompt is missing: " + name);
-            }
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
+        return AppResources.text(PROMPT_DIR + name);
     }
 }

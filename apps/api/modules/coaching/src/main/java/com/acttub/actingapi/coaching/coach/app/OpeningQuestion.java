@@ -4,13 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.integration.llm.StructuredJson;
+import com.acttub.actingapi.platform.resource.AppResources;
 import tools.jackson.databind.JsonNode;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /** Shared opening policy; these checks enforce form and grounding, not semantic coaching quality. */
 final class OpeningQuestion {
-    static final String PROMPT = StructuredJson.textResource("/coach/coach-opening-policy.txt");
+    static final String PROMPT = AppResources.text("/coach/coach-opening-policy.txt");
     private static final Pattern QUOTED = Pattern.compile("“[^”]*”|‘[^’]*’|\"[^\"]*\"|'[^']*'");
     private static final Pattern VAGUE_READING = Pattern.compile(
             "말(?:의|에\\s*담긴)\\s*무게|(?:처럼|으로|로)\\s*읽(?:혀|혔|히|힌|힐|힘)");

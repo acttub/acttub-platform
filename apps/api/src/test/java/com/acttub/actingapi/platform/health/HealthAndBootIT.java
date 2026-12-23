@@ -7,19 +7,34 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 
 import com.acttub.actingapi.ActingApiApplication;
+import com.acttub.actingapi.platform.observability.FailureContext;
+import com.acttub.actingapi.platform.observability.FailureKind;
+import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import jakarta.servlet.Filter;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
@@ -44,6 +59,10 @@ class HealthAndBootIT {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    private static final List<String> HEALTH_WHILE_STARTING = new CopyOnWriteArrayList<>();
+    private static final List<String> WARMUP_ANSWERS = new CopyOnWriteArrayList<>();
+    private static final List<Throwable> REPORTED = new CopyOnWriteArrayList<>();
+
     private static ConfigurableApplicationContext context;
     private static int port;
 
@@ -52,7 +71,7 @@ class HealthAndBootIT {
         String databaseUrl = PostgresContainerSupport.deployStyleUrl(
                 PostgresContainerSupport.createDatabaseName("boot_it"));
 
-        context = new SpringApplicationBuilder(ActingApiApplication.class)
+        context = new SpringApplicationBuilder(ActingApiApplication.class, StartupProbe.class)
                 .properties(
                         "DATABASE_URL=" + databaseUrl,
                         "JWT_SECRET=test-secret",
@@ -86,6 +105,26 @@ class HealthAndBootIT {
         assertThat(body.get("keep_alive").isBoolean()).isTrue();
         assertThat(LenientJson.asBoolean(body.get("keep_alive"))).isFalse();
         assertThat(LenientJson.asText(body.get("commit"))).isEqualTo("unknown");
+    }
+
+    @Test
+    @DisplayName("준비 완료 전 /health 는 본문 없는 503 이고, 뒤에는 200 이다")
+    void healthIsUnavailableUntilTheServerIsReady() throws Exception {
+        assertThat(HEALTH_WHILE_STARTING).as("기동 러너가 도는 동안").containsExactly("503 ");
+        get("/health");
+    }
+
+    @Test
+    @DisplayName("웜업 요청이 실제 필터·게이트·JSON·오류 응답을 지나 기대한 답을 받고, 보고된 실패가 없다")
+    void warmupPassesThroughTheRealServer() {
+        List<String> round = List.of(
+                "GET /internal/warmup 200",
+                "POST /internal/warmup 200",
+                "POST /internal/warmup 422",
+                "GET /internal/warmup/gated 401",
+                "GET /internal/warmup 401");
+        assertThat(WARMUP_ANSWERS).containsExactlyElementsOf(Stream.of(round, round).flatMap(List::stream).toList());
+        assertThat(REPORTED).isEmpty();
     }
 
     @Test
@@ -166,6 +205,45 @@ class HealthAndBootIT {
                     HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).as(path).isEqualTo(404);
             assertThat(MAPPER.readTree(response.body()).has("detail")).as(path).isTrue();
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class StartupProbe {
+
+        @Bean
+        ApplicationRunner healthWhileStarting(Environment environment) {
+            return args -> {
+                HttpResponse<String> response = HttpClient.newHttpClient().send(
+                        HttpRequest.newBuilder(URI.create("http://localhost:"
+                                + environment.getRequiredProperty("local.server.port") + "/health")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                HEALTH_WHILE_STARTING.add(response.statusCode() + " " + response.body());
+            };
+        }
+
+        @Bean
+        FilterRegistrationBean<Filter> warmupAnswers() {
+            var registration = new FilterRegistrationBean<Filter>((request, response, chain) -> {
+                chain.doFilter(request, response);
+                var http = (HttpServletRequest) request;
+                WARMUP_ANSWERS.add(http.getMethod() + " " + http.getRequestURI() + " "
+                        + ((HttpServletResponse) response).getStatus());
+            });
+            registration.addUrlPatterns("/internal/warmup/*");
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+            return registration;
+        }
+
+        @Bean
+        @Primary
+        FailureReporter recordingReporter() {
+            return new FailureReporter() {
+                @Override
+                public void report(Throwable failure, FailureKind kind, FailureContext context) {
+                    REPORTED.add(failure);
+                }
+            };
         }
     }
 
