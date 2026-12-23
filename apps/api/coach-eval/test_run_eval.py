@@ -1,6 +1,7 @@
 """run_eval.py 단위 테스트. 모델은 부르지 않는다(가짜 응답).
 실행: python3 -m unittest discover -s apps/api/coach-eval
 """
+import io
 import json
 import os
 import re
@@ -166,6 +167,38 @@ class Run(unittest.TestCase):
     def test_all_pass_report(self):
         report = run_eval.run(DOC, "k", "m", "m", True, generate=fake_generate(reply), cases={"reask-misread"})
         self.assertIn("1/1 통과", run_eval.render_report(report))
+
+
+class Request(unittest.TestCase):
+    """모델에 보내는 요청. 네트워크 자리만 가짜다."""
+
+    def send(self, payload, model="gemini-3-flash-preview", json_mode=False):
+        self.opened = mock.Mock(side_effect=lambda *a, **k: io.BytesIO(json.dumps(payload).encode()))
+        with mock.patch("urllib.request.urlopen", self.opened):
+            text = run_eval.call_gemini(model, "지시", "말", "k", json_mode)
+        return text, json.loads(self.opened.call_args.args[0].data)["generationConfig"]
+
+    def answer(self, reason="STOP"):
+        return {"candidates": [{"content": {"parts": [{"text": "네"}]}, "finishReason": reason}]}
+
+    def test_coach_request_matches_production_settings(self):
+        text, config = self.send(self.answer())
+        self.assertEqual(text, "네")
+        self.assertEqual(config, {"thinkingConfig": {"thinkingLevel": "LOW"}, "maxOutputTokens": 4096})
+        _, config = self.send(self.answer(), model="gemini-2.5-flash")
+        self.assertEqual(config["thinkingConfig"], {"thinkingBudget": 0})
+
+    def test_judge_request_asks_for_json(self):
+        _, config = self.send(self.answer(), json_mode=True)
+        self.assertEqual(config["responseMimeType"], "application/json")
+        self.assertNotIn("maxOutputTokens", config)
+
+    def test_reply_cut_by_the_token_limit_and_read_timeout_are_errors(self):
+        with self.assertRaisesRegex(RuntimeError, "출력 한도"):
+            self.send(self.answer("MAX_TOKENS"))
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError()), \
+                self.assertRaisesRegex(RuntimeError, "연결 실패"):
+            run_eval.call_gemini("m", "s", "u", "k")
 
 
 class Main(unittest.TestCase):

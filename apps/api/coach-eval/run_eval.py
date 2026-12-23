@@ -19,6 +19,7 @@ scenarios.json 의 기준으로 판정한다. 규칙 검사(글자 수·질문 �
 종료 코드: 기본은 규칙 위반이 있어도 0(경보). --strict 이면 위반 시 1. 모델 호출 오류는 위반이 아니라 「오류」로 센다.
 """
 import argparse
+import http.client
 import json
 import os
 import re
@@ -31,6 +32,7 @@ HERE = Path(__file__).resolve().parent
 PROMPT_DIR = HERE.parent / "src/main/resources/coaching/direct-video"
 SKIP_MESSAGE = "키 없음으로 건너뜀"
 DEFAULT_MODEL = "gemini-3-flash-preview"
+REPLY_TOKEN_LIMIT = 4096  # GeminiDirectVideoModel.REPLY_TOKEN_LIMIT 와 같다
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 PLACEHOLDER = re.compile(r"\[(?:인물|상대|대사|바람|동사|지금 단계|이번 응답|버릇이 나온 대사|짧은 이유 한 구절)\]")
 TIME_REF = re.compile(r"\d+\s*:\s*\d{2}|\d+\s*초(?!록)")
@@ -136,12 +138,18 @@ def check_rules(scenario, reply_text, common):
 
 # ---------------------------------------------------------------- 모델 호출
 
-def call_gemini(model, system, user, key, json_mode=False, timeout=120):
+def generation_config(model, json_mode=False):
+    """코치 호출은 운영의 GeminiDirectVideoModel 과 같은 설정이다(온도는 운영도 정하지 않는다). 판정 호출만 JSON 이다."""
+    if json_mode:
+        return {"temperature": 0.3, "responseMimeType": "application/json"}
+    thinking = {"thinkingLevel": "LOW"} if model.startswith("gemini-3") else {"thinkingBudget": 0}
+    return {"thinkingConfig": thinking, "maxOutputTokens": REPLY_TOKEN_LIMIT}
+
+
+def call_gemini(model, system, user, key, json_mode=False, timeout=90):
     body = {"systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
-            "generationConfig": {"temperature": 0.3}}
-    if json_mode:
-        body["generationConfig"]["responseMimeType"] = "application/json"
+            "generationConfig": generation_config(model, json_mode)}
     request = urllib.request.Request(
         ENDPOINT.format(model=model), data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json", "x-goog-api-key": key}, method="POST")
@@ -151,9 +159,12 @@ def call_gemini(model, system, user, key, json_mode=False, timeout=120):
     except urllib.error.HTTPError as error:
         # 응답 본문에 키가 들어갈 일은 없지만 상태 코드만 남긴다.
         raise RuntimeError(f"HTTP {error.code}") from None
-    except urllib.error.URLError as error:
-        raise RuntimeError("연결 실패: " + str(error.reason)) from None
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        raise RuntimeError("연결 실패: " + str(getattr(error, "reason", None) or type(error).__name__)) from None
     candidates = payload.get("candidates") or []
+    if candidates and candidates[0].get("finishReason") == "MAX_TOKENS":
+        # 운영도 한도에 걸린 답은 쓰지 않는다.
+        raise RuntimeError("출력 한도에 걸려 답이 끊겼다")
     parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
     text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
     if not text.strip():
