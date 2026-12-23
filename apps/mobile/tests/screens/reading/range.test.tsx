@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AppState, Linking } from 'react-native';
+import { AppState, Dimensions, Keyboard, Linking, Platform, ScrollView, TextInput } from 'react-native';
 
 import ReadingRange from '@/app/reading/range';
 import { micPermissionState, requestMicPermission } from '@/hooks/use-reading-mic';
@@ -799,4 +799,56 @@ test('SOMA-1117 「인물」 탭: 대사가 있는 인물이 없으면 빈 안�
   await show({ ...detail, characters: detail.characters.map((c) => ({ ...c, dialogue_count: 0 })) });
   await fireEvent.press(screen.getByText('인물'));
   expect(screen.getByText('이 인물의 대사가 없어요')).toBeOnTheScreen();
+});
+
+describe('숫자 칸은 숫자판에 가리지 않는다(SOMA-1414)', () => {
+  const os = Platform.OS;
+  const handlers: Record<string, (event?: unknown) => void> = {};
+  const proto = ScrollView.prototype as unknown as { scrollTo: jest.Mock; getInnerViewRef: jest.Mock };
+
+  beforeEach(() => {
+    Platform.OS = 'android';
+    jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 400, height: 800, scale: 2, fontScale: 1 });
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, handler: (event?: unknown) => void) => {
+      handlers[name] = handler;
+      return { remove: () => undefined };
+    }) as never);
+  });
+  afterEach(() => {
+    Platform.OS = os;
+    jest.restoreAllMocks();
+  });
+
+  /** 화면 아래쪽(y 700)의 칸을 눌러 300짜리 숫자판이 뜬다. 보이는 칸은 800에서 500으로 준다. */
+  async function openNumberPad(field: ReturnType<typeof screen.getByLabelText>) {
+    await fireEvent(screen.getByTestId('reading-range-scroll'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 500 } } });
+    proto.getInnerViewRef.mockReturnValue({});
+    jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({
+      measureLayout: (_to: unknown, done: (x: number, y: number, w: number, h: number) => void) => done(0, 700, 72, 40),
+    } as never);
+    await fireEvent(field, 'focus');
+    expect(handlers.keyboardDidShow).toBeDefined();
+    await act(async () => handlers.keyboardDidShow({ endCoordinates: { height: 300, screenY: 500 } }));
+  }
+
+  test('「앞에서 N 대사」를 누르면 화면이 숫자판만큼 줄고 그 칸이 보이는 자리로 올라온다', async () => {
+    await show();
+    await fireEvent.press(screen.getByText('민재'));
+    await fireEvent.press(screen.getByText('인물'));
+    await openNumberPad(screen.getByLabelText('앞에서 먼저 읽을 대사 수'));
+
+    expect(screen.getByTestId('reading-range-scroll').parent).toHaveStyle({ paddingBottom: 300 });
+    await waitFor(() => expect(proto.scrollTo).toHaveBeenCalledWith({ y: 700 + 40 + 24 - 500, animated: true }));
+  });
+
+  test('「쉬는 시간」도 같다', async () => {
+    await show();
+    await fireEvent.press(screen.getByText('민재'));
+    await expandSettings();
+    await fireEvent.press(screen.getByRole('radio', { name: '정한 시간 쉬고 넘기기' }));
+    await openNumberPad(screen.getByLabelText('쉬는 시간'));
+
+    expect(screen.getByTestId('reading-range-scroll').parent).toHaveStyle({ paddingBottom: 300 });
+    await waitFor(() => expect(proto.scrollTo).toHaveBeenCalledWith({ y: 700 + 40 + 24 - 500, animated: true }));
+  });
 });

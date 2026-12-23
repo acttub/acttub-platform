@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { StyleSheet, type ViewStyle } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 
 import CommunityLineScreen from '@/app/community-line';
 import { api } from '@/lib/api';
@@ -100,6 +101,18 @@ test('글 줄과 머리 안내가 똑같이 화면 여백만큼 들어가 있다
   await screen.findByText('여기서 숨은 어디서 쉬나요?');
   expect(leftInset('여기서 숨은 어디서 쉬나요?')).toBe(space.gutter);
   expect(leftInset('이 대사를 연습한 배우들과 질문과 해석을 나눠요. 영상을 올리지 않아도 쓸 수 있어요.')).toBe(space.gutter);
+});
+
+test('「이 대사 글쓰기」는 안드로이드 막대·홈 막대 위로 12 띄운다', async () => {
+  communityPosts.mockResolvedValue({ posts: [POST], next_cursor: null });
+  await render(
+    <SafeAreaInsetsContext.Provider value={{ top: 24, bottom: 48, left: 0, right: 0 }}>
+      <CommunityLineScreen />
+    </SafeAreaInsetsContext.Provider>,
+  );
+
+  const write = await screen.findByRole('button', { name: '이 대사 글쓰기' });
+  expect(write.parent).toHaveStyle({ position: 'absolute', bottom: 48 + space[3] });
 });
 
 test('챌린지가 내려갔으면(404 challenge_not_found) 볼 수 없다는 안내만 보이고 다시 시도·쓰기가 없다', async () => {

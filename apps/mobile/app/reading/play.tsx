@@ -4,7 +4,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useNavigation, useRouter } from 'expo-router';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { usePreventRemove } from 'expo-router/react-navigation';
-import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { palette } from '@/constants/palette';
@@ -2848,6 +2848,12 @@ const FADE_STEP_H = 8;
 const FADE_H = FADE_STEPS.length * FADE_STEP_H;
 
 /**
+ * 긴 대사 창에서 이만큼 넘게 움직였다 뗀 손짓은 누르기로 치지 않는다(SOMA-1414). 미는 손짓은 보통 스크롤이 가져가며 누르기를 취소하는데,
+ * Android 는 창도 바깥 목록도 밀 것이 없으면(첫 카드) 아무도 가져가지 않아 카드 안에서 손을 떼기만 해도 누르기가 된다.
+ */
+const TAP_SLOP = 10;
+
+/**
  * 긴 대사 창(SOMA-1298, pen soma-121/1045 B안). 지금 문장 바로 앞 한 문장부터 그리고, 지금 문장만 title2(20/28 굵게), 나머지는
  * body2(14) text-meta. 카드 높이가 묶여 있어 뒤 문장은 아래에서 잘리고 흐려진다. 누르면 다음 문장으로 간다 — 받아쓰기가 없거나
  * (상대 줄·인식 못 하는 기기) 말과 어긋날 때 손으로 옮기는 길이다. 탭 기록에 대본 글이 실리지 않게 ph-label 을 붙인다.
@@ -2862,6 +2868,15 @@ function SentenceWindow({ scrollRef, items, current, follows, fade, onNext }: { 
   const [nowBottom, setNowBottom] = useState<number | null>(null);
   const overflows = nowBottom !== null && sentenceOverflows(nowBottom, windowH, FADE_H);
   const hasNext = items.slice(current + 1).some((it) => it.kind === 'line');
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
+  const onPress = (e?: GestureResponderEvent) => {
+    const from = pressedAt.current;
+    pressedAt.current = null;
+    // 화면 읽기 기능(TalkBack·VoiceOver)의 누르기에는 좌표가 없다 — 그대로 다음 문장으로 간다.
+    const { pageX, pageY } = e?.nativeEvent ?? {};
+    if (from && pageX !== undefined && pageY !== undefined && Math.hypot(pageX - from.x, pageY - from.y) > TAP_SLOP) return;
+    onNext();
+  };
   // 문장이 바뀔 때와, 민 채로 그 문장이 짧아져(가리기·고치기) 스크롤이 꺼질 때 처음으로 되돌린다. 안 그러면 밀린 채 잠긴다.
   useLayoutEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -2905,7 +2920,8 @@ function SentenceWindow({ scrollRef, items, current, follows, fade, onNext }: { 
           <Pressable
             testID="reading-long-window"
             style={styles.longWindow}
-            onPress={onNext}
+            onPressIn={(e) => (pressedAt.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })}
+            onPress={onPress}
             accessibilityRole="button"
             accessibilityHint={hasNext ? t('reading.longLineTap') : overflows ? t('reading.longLineScroll') : undefined}
             ph-label="reading_play_long_next">

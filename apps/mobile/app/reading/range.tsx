@@ -6,6 +6,8 @@ import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { Image } from 'expo-image';
+import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
+import { KeyboardLift } from '@/components/keyboard-lift';
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -400,7 +402,9 @@ export default function ReadingRange() {
 
   return (
     <View style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
+      {/* 숫자 칸(쉬는 시간·앞에서 N 대사)이 숫자판에 가리지 않게 한다. */}
+      <KeyboardLift>
+      <KeyboardAwareScroll testID="reading-range-scroll" contentContainerStyle={styles.content}>
         {/* pen R8.3~R8.6 — 마스코트 + 큰 제목, 「내 배역」 알약, 대사 보기 칩, 「구간」 탭(최근 연습·추천 / 장면으로 찾기 / 대사로 찾기). */}
         <View style={styles.mascotRow}>
           <Image source={MASCOT_IMG.reading} style={MASCOT_SIZE.sm} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
@@ -724,7 +728,7 @@ export default function ReadingRange() {
         )}
           </>
         )}
-      </ScrollView>
+      </KeyboardAwareScroll>
 
       <CtaBar>
         {mic === 'blocked' && (
@@ -742,6 +746,7 @@ export default function ReadingRange() {
         {/* 쉬는 시간이 범위 밖이면 칸만 빨갛고 이전 값으로 시작되던 것을 막는다(1.2.0 QA 12/1, QA 체크리스트 4번). */}
         <PrimaryButton label={mainLabel} onPress={() => void onStart()} disabled={gate !== 'ready' || busy || (handsFree && pauseInvalid)} />
       </CtaBar>
+      </KeyboardLift>
       {dialog}
       {consentSheet}
     </View>
