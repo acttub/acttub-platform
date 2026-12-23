@@ -1928,6 +1928,9 @@ const ko = {
     jumpToast: '「{{text}}」부터 다시 읽어요',
     listening: '듣는 중',
     showOriginal: '원문 보기',
+    // 긴 대사는 지금 읽는 문장만 크게 보인다(SOMA-1298)
+    longLineFollow: '읽는 문장을 따라 카드 안이 내려가요',
+    longLineTap: '카드를 누르면 다음 문장을 봐요',
     pausedBodyListen: '이어서를 누르면 이 줄을 처음부터 다시 해요.',
     pausedBody: '이어서를 누르면 이 줄을 처음부터 다시 해요. 마이크는 그때 켜져요.',
     // 리딩 중 다른 앱에 있다가 전화 등으로 끊긴 뒤 돌아옴(R9.18 변형, SOMA-802)
