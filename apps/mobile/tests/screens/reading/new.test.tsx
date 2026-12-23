@@ -1003,6 +1003,10 @@ test('무료 대본 팝업 버튼 아래 친구 초대 줄이 있고, 누르면 
   expect(jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'invite_share')).toEqual([
     ['invite_share', { from: 'script_limit', result: 'shared' }],
   ]);
+  expect(freeLimitLogs()).toEqual([
+    ['free_limit_shown', { kind: 'script', from: 'reading_new' }],
+    ['free_limit_action', { kind: 'script', action: 'invite' }],
+  ]);
   expect(screen.queryByText('무료는 대본 3개까지 보관해요')).not.toBeOnTheScreen();
 });
 

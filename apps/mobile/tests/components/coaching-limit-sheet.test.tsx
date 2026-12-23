@@ -92,6 +92,10 @@ test('iOS 는 친구 초대 줄을 누르면 확인창을 닫고, 완전히 닫�
   await act(async () => onDismiss());
   expect(share).toHaveBeenCalledTimes(1);
   expect(shares()).toEqual([['invite_share', { from: 'coaching_limit', result: 'shared' }]]);
+  expect(logs()).toEqual([
+    ['free_limit_shown', { kind: 'coaching', from: 'talk' }],
+    ['free_limit_action', { kind: 'coaching', action: 'invite' }],
+  ]);
   expect(screen.queryByText(INVITE_LINE)).not.toBeOnTheScreen(); // 공유 뒤 다시 뜨지 않는다
 });
 

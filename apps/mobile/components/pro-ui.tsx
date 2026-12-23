@@ -70,7 +70,7 @@ export function CoachingLimitSheet({
     acted.current = false;
     logEvent('free_limit_shown', { kind: 'coaching', from });
   }, [visible, from]);
-  const act = (action: 'pro' | 'later' | 'close' | 'reward') => {
+  const act = (action: 'pro' | 'later' | 'close' | 'reward' | 'invite') => {
     if (acted.current) return;
     acted.current = true;
     logEvent('free_limit_action', { kind: 'coaching', action });
@@ -109,7 +109,14 @@ export function CoachingLimitSheet({
           }}
         />
         {/* 버튼 아래 가운데 친구 초대 한 줄(SOMA-1270). 누르면 확인창을 닫고 공유 시트를 연다. 광고를 확인하는 동안은 막는다. */}
-        <InviteLine spot="coaching_limit" disabled={busy} onShare={invite.closeThen} />
+        <InviteLine
+          spot="coaching_limit"
+          disabled={busy}
+          onShare={(share) => {
+            act('invite');
+            invite.closeThen(share);
+          }}
+        />
       </DialogCard>
     </DialogModal>
   );

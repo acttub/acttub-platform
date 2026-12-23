@@ -329,7 +329,7 @@ export default function ReadingNew() {
     freeLimitActed.current = false;
     logEvent('free_limit_shown', { kind: 'script', from: 'reading_new' });
   }, [freeLimitOpen]);
-  const freeLimitAction = (action: 'pro' | 'replace' | 'close') => {
+  const freeLimitAction = (action: 'pro' | 'replace' | 'close' | 'invite') => {
     if (freeLimitActed.current) return;
     freeLimitActed.current = true;
     logEvent('free_limit_action', { kind: 'script', action });
@@ -593,7 +593,14 @@ export default function ReadingNew() {
               confirmDisabled={popup.busy}
             />
             {/* 버튼 아래 가운데 친구 초대 한 줄(SOMA-1270). 누르면 확인창을 닫고 공유 시트를 연다. */}
-            <InviteLine spot="script_limit" disabled={popup.busy} onShare={invite.closeThen} />
+            <InviteLine
+              spot="script_limit"
+              disabled={popup.busy}
+              onShare={(share) => {
+                freeLimitAction('invite');
+                invite.closeThen(share);
+              }}
+            />
           </DialogCard>
         )}
         {popup?.kind === 'free_pick' && (
