@@ -12,6 +12,7 @@ import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -62,7 +63,8 @@ final class GeminiSdkWarmup implements SmartInitializingSingleton {
     static String runCoachingCalls() throws IOException {
         var http = new OkHttpClient.Builder().socketFactory(new CannedSockets()).proxy(Proxy.NO_PROXY)
                 .dns(host -> List.of(InetAddress.getLoopbackAddress())).build();
-        Path clip = Files.createTempFile("gemini-warmup", ".mp4");
+        Path clip = Files.createTempFile("gemini-warmup-", ".mp4",
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         try (Client client = Client.builder().apiKey("warmup")
                 .httpOptions(HttpOptions.builder().baseUrl("http://warmup.invalid").build())
                 .clientOptions(ClientOptions.builder().customHttpClient(http).build()).build()) {
