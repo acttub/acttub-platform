@@ -1,14 +1,15 @@
 import { Image } from 'expo-image';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useFirstReading } from '@/hooks/use-first-reading';
 import { FIRST_READING_HREF } from '@/lib/reading/first-reading';
-import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton, SecondaryButton, TextButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { CtaBar } from '@/components/ui/cta-bar';
+import { InfoBanner } from '@/components/ui/info-banner';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
 import { MascotBubble } from '@/components/ui/mascot-bubble';
@@ -26,6 +27,7 @@ import { ApiError } from '@/lib/api-request';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
 import { logEvent } from '@/lib/analytics';
+import { kstDate } from '@/lib/auditions';
 import { recordScriptFromCocreated, setRecordScript } from '@/lib/practice/record-script';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 import { loadIntoCurrent, rememberMyRoles } from '@/lib/reading/store';
@@ -40,7 +42,6 @@ import {
   myRole,
   errorKey,
   FREE_DAILY_LIMIT,
-  freeLeft,
   REVISION_CHIPS,
   type RevisionChip,
   experienceFor,
@@ -61,8 +62,9 @@ type Step = 'start' | 'failed' | 'emotion' | 'situation' | 'direction' | 'genera
  * 10/19 인계본). 확정하면 「내 대본」(리딩)에 저장되고, 「지금 찍을래요」는 이 대본의 장면 정보를 새 연습 장면 칸에 채워 찍는 법 →
  * 카메라 → 새 연습 준비로 간다. 「나중에 찍을게요」는 코칭 탭으로 돌아간다.
  *
- * 수정은 성공한 것만 무료 3번이다(서버가 센다). 다 쓰면 안내만 하고 결제·Pro 화면은 없다. 분량은 추정치라 「약 1분」으로 보인다.
+ * 수정은 성공한 것만 무료 3번이다(서버가 센다). 다 쓰면 안내만 하고 결제·Pro 화면은 없으며, 다시 만들기는 하루 한도까지 된다. 분량은 추정치라 「약 1분」으로 보인다.
  * 무료 회원이 하루 만들기 한도에 닿으면(SOMA-1210) 실패 화면이 다시 만들기 대신 Pro 안내(from=sample_script)로 잇는다.
+ * 만든 대본이 있을 때 「다시 만들기」가 실패하면 실패 화면으로 가지 않고 그 대본을 둔 채 결과 화면에서 알린다(SOMA-1412).
  */
 /** 대본 생성 결과를 기다리는 최대 시간과 다시 묻는 간격. */
 const GENERATION_WAIT_MS = 180_000;
@@ -88,8 +90,6 @@ export default function ScriptCocreateScreen() {
   const me = profile.me?.profile ?? null;
   const [step, setStep] = useState<Step>(readingMode && !skipStart ? 'start' : 'emotion');
   const [startChoice, setStartChoice] = useState<'sample' | 'make' | null>(null);
-  const [regenUsed, setRegenUsed] = useState(0);
-  const regenPending = useRef(false);
   const [emotion, setEmotion] = useState<string | null>(null);
   const [situation, setSituation] = useState('');
   const [direction, setDirection] = useState('');
@@ -97,8 +97,10 @@ export default function ScriptCocreateScreen() {
   const [minutes, setMinutes] = useState<number>(1);
   const [script, setScript] = useState<SampleScript | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // 마지막 만들기가 무료 하루 한도로 막혔는가 — 실패 화면의 제목·버튼이 Pro 안내로 바뀐다.
-  const [freeLimited, setFreeLimited] = useState(false);
+  // 마지막 만들기가 무료 하루 한도로 막혔는가 — 실패 화면은 제목·버튼이, 결과 화면은 위쪽 안내가 Pro 로 잇는다.
+  // 막힌 날(한국 날짜)을 들고 있다가 날이 바뀌면 푼다.
+  const [freeLimitedOn, setFreeLimitedOn] = useState<string | null>(null);
+  const freeLimited = freeLimitedOn !== null;
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState({ text: '', characterCount: 1, minutes: 1 });
 
@@ -114,7 +116,7 @@ export default function ScriptCocreateScreen() {
 
   const generate = async () => {
     setError(null);
-    setFreeLimited(false);
+    setFreeLimitedOn(null);
     setStep('generating');
     try {
       const body = {
@@ -139,25 +141,47 @@ export default function ScriptCocreateScreen() {
         intervalMs: GENERATION_POLL_MS,
       });
       generation.current = null; // 다음 의도적인 생성은 새 요청이다. 실패한 재시도만 같은 id를 쓴다.
-      if (regenPending.current) {
-        regenPending.current = false;
-        setRegenUsed((n) => n + 1); // 성공한 다시 만들기만 센다. 실패한 시도는 빼 준다.
-      }
       setScript(made);
       setStep('result');
     } catch (e) {
+      const limited = e instanceof ApiError && e.code === FREE_DAILY_LIMIT;
       fail(e);
-      setFreeLimited(e instanceof ApiError && e.code === FREE_DAILY_LIMIT);
-      setStep('failed');
+      setFreeLimitedOn(limited ? kstDate() : null);
+      if (script && limited) setError(null); // 결과 화면은 한도를 오류 줄이 아니라 안내 상자로 알린다.
+      // 만든 대본이 있으면 잃지 않게 그 대본이 있는 결과 화면으로 돌아간다.
+      setStep(script ? 'result' : 'failed');
     }
   };
 
-  // 다시 만들기 — 같은 입력으로 새로 요청한다. 무료 횟수를 다 썼으면 막는다.
-  const regenerate = () => {
-    if (!script || freeLeft(script.revisions_left, regenUsed) <= 0) return;
-    generation.current = null;
-    regenPending.current = true;
-    void generate();
+  // 한도에 막힌 뒤 Pro 를 사고 돌아오거나 날이 바뀌면 다시 만들기를 풀어 준다. 이 화면이나 앱으로 돌아올 때 확인한다.
+  const regenLimitedOn = script ? freeLimitedOn : null;
+  useFocusEffect(
+    useCallback(() => {
+      if (!regenLimitedOn) return;
+      let alive = true;
+      const check = () => {
+        if (kstDate() !== regenLimitedOn) return setFreeLimitedOn(null);
+        api.billingMe().then(
+          (billing) => {
+            if (alive && billing.pro) setFreeLimitedOn(null);
+          },
+          () => undefined,
+        );
+      };
+      check();
+      const subscription = AppState.addEventListener('change', (next) => {
+        if (next === 'active') check();
+      });
+      return () => {
+        alive = false;
+        subscription.remove();
+      };
+    }, [regenLimitedOn]),
+  );
+
+  const openPro = () => {
+    logEvent('free_limit_action', { kind: 'sample_script', action: 'pro' });
+    router.push({ pathname: '/pro', params: { from: 'sample_script' } });
   };
 
   const openEdit = () => {
@@ -174,7 +198,7 @@ export default function ScriptCocreateScreen() {
 
   // 수정 칩 — 칩 문구를 그 지시로 보내 고친 대본을 받는다.
   const reviseWithChip = (chip: RevisionChip) => {
-    if (!script || busy || freeLeft(script.revisions_left, regenUsed) <= 0) return;
+    if (!script || busy || script.revisions_left <= 0) return;
     const instruction = t(`scriptCocreate.chip${chip === 'shorter' ? 'Shorter' : chip === 'stronger' ? 'Stronger' : 'MoreMine'}Text`);
     return runRevision({ base_version: script.version, text: instruction });
   };
@@ -310,6 +334,12 @@ export default function ScriptCocreateScreen() {
       ) : step === 'result' && script ? (
         <View style={styles.flex}>
           <ScrollView contentContainerStyle={styles.resultBody}>
+            {freeLimited ? (
+              <>
+                <InfoBanner title={t('pro.sampleScriptLimitTitle')} body={t('pro.heroSampleScriptBody')} />
+                <SecondaryButton label={t('scriptCocreate.freeLimitPro')} phLabel="script_cocreate_free_limit_pro" onPress={openPro} />
+              </>
+            ) : null}
             <MascotBubble title={t('scriptCocreate.resultAsk')} guide={t('scriptCocreate.resultGuide')} />
             <ScriptPaper script={script} />
             <View style={styles.chips}>
@@ -319,7 +349,7 @@ export default function ScriptCocreateScreen() {
                   size="sm"
                   label={t(`scriptCocreate.chip${chip === 'shorter' ? 'Shorter' : chip === 'stronger' ? 'Stronger' : 'MoreMine'}`)}
                   phLabel="script_cocreate_chip"
-                  disabled={busy || freeLeft(script.revisions_left, regenUsed) <= 0}
+                  disabled={busy || script.revisions_left <= 0}
                   onPress={() => void reviseWithChip(chip)}
                 />
               ))}
@@ -327,22 +357,24 @@ export default function ScriptCocreateScreen() {
             {script.version > 1 ? (
               <TextButton label={t('scriptCocreate.restore')} phLabel="script_cocreate_restore" onPress={restorePrevious} disabled={busy} />
             ) : null}
-            {freeLeft(script.revisions_left, regenUsed) <= 0 ? <Text style={styles.left}>{t('scriptCocreate.errorRevisionLimit')}</Text> : null}
-            {error ? <InlineErrorLine message={error} /> : null}
+            {script.revisions_left <= 0 ? <Text style={styles.left}>{t('scriptCocreate.errorRevisionLimit')}</Text> : null}
           </ScrollView>
           <CtaBar>
+            {/* 긴 대본 맨 아래에 두면 실패한 줄 모른다 — 누른 버튼 바로 위에 보인다. */}
+            {error ? <InlineErrorLine message={error} /> : null}
             {/* 「다시 만들기」는 긴 대본 맨 아래에 있어 스크롤해야 보였다(10/28 폰 확인) — 주 버튼 위 글자 버튼으로 올렸다. */}
+            {/* 몇 번 더 만들 수 있는지는 서버만 안다 — 횟수를 적지 않고, 서버가 하루 한도라고 답했을 때만 끈다. */}
             <TextButton
-              label={`${t('scriptCocreate.regenerate')} · ${t('scriptCocreate.freeLeftOf', { count: freeLeft(script.revisions_left, regenUsed) })}`}
+              label={t('scriptCocreate.regenerate')}
               phLabel="script_cocreate_regenerate"
-              onPress={regenerate}
-              disabled={busy || freeLeft(script.revisions_left, regenUsed) <= 0}
+              onPress={() => void generate()}
+              disabled={busy || freeLimited}
             />
             <SecondaryButton
               label={t('scriptCocreate.edit')}
               phLabel="script_cocreate_edit"
               onPress={openEdit}
-              disabled={busy || freeLeft(script.revisions_left, regenUsed) <= 0}
+              disabled={busy || script.revisions_left <= 0}
             />
             <PrimaryButton label={t('scriptCocreate.confirm')} phLabel="script_cocreate_confirm" onPress={confirm} loading={busy} loadingLabel={t('scriptCocreate.confirming')} />
           </CtaBar>
@@ -351,6 +383,7 @@ export default function ScriptCocreateScreen() {
         <KeyboardLift>
           <KeyboardAwareScroll contentContainerStyle={styles.body}>
             <MascotBubble title={t('scriptCocreate.editAsk')} body={t('scriptCocreate.editSub')} />
+            <Text style={styles.left}>{t('scriptCocreate.freeLeftOf', { count: script.revisions_left })}</Text>
             <TextField
               value={edit.text}
               onChangeText={(text) => setEdit((was) => ({ ...was, text }))}
@@ -393,10 +426,7 @@ export default function ScriptCocreateScreen() {
               <PrimaryButton
                 label={t('scriptCocreate.freeLimitPro')}
                 phLabel="script_cocreate_free_limit_pro"
-                onPress={() => {
-                  logEvent('free_limit_action', { kind: 'sample_script', action: 'pro' });
-                  router.push({ pathname: '/pro', params: { from: 'sample_script' } });
-                }}
+                onPress={openPro}
               />
             ) : (
               <PrimaryButton label={t('scriptCocreate.failRetry')} phLabel="script_cocreate_fail_retry" onPress={() => void generate()} />
