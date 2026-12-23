@@ -1,4 +1,4 @@
-import { beforeEach, expect, jest, test } from '@jest/globals';
+import { beforeEach, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
 import { Platform, Share } from 'react-native';
@@ -18,7 +18,7 @@ jest.mock('expo-image', () => ({ Image: () => null }));
 jest.mock('expo-haptics', () => ({ notificationAsync: jest.fn(() => Promise.resolve()), NotificationFeedbackType: { Success: 'success' } }));
 // 「동작 줄이기」와 움직임 호출을 지켜본다 — 나머지는 실제 구현 그대로다.
 jest.mock('react-native-reanimated', () => {
-  const actual = jest.requireActual('react-native-reanimated');
+  const actual = jest.requireActual<typeof import('react-native-reanimated')>('react-native-reanimated');
   return {
     __esModule: true,
     ...actual,
