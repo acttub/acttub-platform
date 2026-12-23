@@ -475,12 +475,14 @@
   같은 id로 오면 새 대본이다. 같은 대본을 일부러 두 번 넣는 것은 막지
   않는다. 이관으로 게스트와 회원의 request_id가 겹치면(UUID라 실질적으로 없음) 서버가 게스트 쪽 값을
   비우고 이관을 진행한다.
-- 예시 대본은 서버 표 `reading_examples`(V61)에 원문과 미리 나눈 결과(배역·줄)로 둔다 — 지금 「옥상, 밤」(rooftop)·「카페,
-  헤어지자는 말」(cafe)·「민지의 독백」(minji, 배역 민지 하나·문장마다 한 줄) 셋이고, 원문은 앱 내장 목록(`apps/mobile/lib/reading/sample.ts`)과
-  글자 그대로 같다. 고치기·더하기·끄기(`active=false`)는 새 마이그레이션이나 운영 SQL로 하고 앱 배포가 필요 없다(SOMA-824).
+- 예시 대본은 서버 표 `reading_examples`(V61)에 원문과 미리 나눈 결과(배역·줄)로 둔다 — 「옥상, 밤」(rooftop)·「카페,
+  헤어지자는 말」(cafe)·「민지의 독백」(minji, 배역 민지 하나·문장마다 한 줄) 셋의 원문은 앱 내장 목록(`apps/mobile/lib/reading/sample.ts`)과
+  글자 그대로 같다. 그 뒤에 입시 독백 넷(V115, SOMA-1382: 「발표 난 날」 exam-mom·「토요일에」 exam-saturday·「축사」 exam-speech·
+  「문 닫는 날」 exam-father, 요약 「<배역> · <나이> · 입시 독백」)이 있다. 1분 안팎·상대 한 명에게 하는 말로 새로 쓴 글이고, 줄은 지문 하나와
+  독백 문장 나누기 결과다. 상대역 음성은 빈 값이며 앱 내장 목록에는 없다(목록을 못 받으면 보이지 않는다). 고치기·더하기·끄기(`active=false`)는 새 마이그레이션이나 운영 SQL로 하고 앱 배포가 필요 없다(SOMA-824).
   - 목록 `GET /v2/reading/examples`(회원·게스트): 켜진 예시를 정한 순서(sort_order)로 `{examples: [{id, title, summary,
     dialogue_count, characters, preview}]}`. preview는 앞 5줄까지이고 지문·장면은 `speaker`가 null이다.
-  - 언어(SOMA-1033): 목록은 Accept-Language 가 한국어면 `language='ko'`(rooftop·cafe·minji), 아니면 `language='en'`(rooftop-en·cafe-en·mia-en,
+  - 언어(SOMA-1033): 목록은 Accept-Language 가 한국어면 `language='ko'`(rooftop·cafe·minji·입시 독백 넷), 아니면 `language='en'`(rooftop-en·cafe-en·mia-en,
     한국어판을 뜻 그대로 옮김)만 준다. 고르기·음성 찾기는 언어와 상관없다. 앱 내장 목록(목록을 못 받을 때)도 화면 언어를 따른다.
     영어 장면 둘은 미리 만든 상대역 음성이 아직 없다(audio NULL, 기기 목소리로 읽는다).
   - 고르기 `POST /v2/reading/examples/{id}/start`(`request_id`): 미리 나눈 결과를 그 사람의 대본으로 복사한다 — 제목은 예시 제목, 입력

@@ -39,6 +39,7 @@ import {
   generateWithWait,
   myRole,
   errorKey,
+  FREE_DAILY_LIMIT,
   freeLeft,
   REVISION_CHIPS,
   type RevisionChip,
@@ -61,6 +62,7 @@ type Step = 'start' | 'failed' | 'emotion' | 'situation' | 'direction' | 'genera
  * 카메라 → 새 연습 준비로 간다. 「나중에 찍을게요」는 코칭 탭으로 돌아간다.
  *
  * 수정은 성공한 것만 무료 3번이다(서버가 센다). 다 쓰면 안내만 하고 결제·Pro 화면은 없다. 분량은 추정치라 「약 1분」으로 보인다.
+ * 무료 회원이 하루 만들기 한도에 닿으면(SOMA-1210) 실패 화면이 다시 만들기 대신 Pro 안내(from=sample_script)로 잇는다.
  */
 /** 대본 생성 결과를 기다리는 최대 시간과 다시 묻는 간격. */
 const GENERATION_WAIT_MS = 180_000;
@@ -95,6 +97,8 @@ export default function ScriptCocreateScreen() {
   const [minutes, setMinutes] = useState<number>(1);
   const [script, setScript] = useState<SampleScript | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 마지막 만들기가 무료 하루 한도로 막혔는가 — 실패 화면의 제목·버튼이 Pro 안내로 바뀐다.
+  const [freeLimited, setFreeLimited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState({ text: '', characterCount: 1, minutes: 1 });
 
@@ -102,6 +106,7 @@ export default function ScriptCocreateScreen() {
     const code = e instanceof ApiError ? e.code : undefined;
     // 무료 대본 한도는 여기서 오류 줄로만 알린다(고를 버튼이 없다). 뜬 횟수만 남긴다(11/27).
     if (code === 'free_script_limit') logEvent('free_limit_shown', { kind: 'script', from: 'cocreate' });
+    if (code === FREE_DAILY_LIMIT) logEvent('free_limit_shown', { kind: 'sample_script', from: 'cocreate' });
     setError(t(errorKey(code)));
   };
 
@@ -109,6 +114,7 @@ export default function ScriptCocreateScreen() {
 
   const generate = async () => {
     setError(null);
+    setFreeLimited(false);
     setStep('generating');
     try {
       const body = {
@@ -141,6 +147,7 @@ export default function ScriptCocreateScreen() {
       setStep('result');
     } catch (e) {
       fail(e);
+      setFreeLimited(e instanceof ApiError && e.code === FREE_DAILY_LIMIT);
       setStep('failed');
     }
   };
@@ -377,12 +384,23 @@ export default function ScriptCocreateScreen() {
         <View style={styles.flex}>
           <View style={styles.fail}>
             <Image source={MASCOT.coach} style={MASCOT_SIZE.xl} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
-            <Text style={styles.failTitle}>{t('scriptCocreate.failTitle')}</Text>
-            <Text style={styles.failSub}>{error ?? t('scriptCocreate.failSub')}</Text>
+            <Text style={styles.failTitle}>{t(freeLimited ? 'pro.sampleScriptLimitTitle' : 'scriptCocreate.failTitle')}</Text>
+            <Text style={styles.failSub}>{freeLimited ? t('pro.heroSampleScriptBody') : (error ?? t('scriptCocreate.failSub'))}</Text>
           </View>
           <CtaBar>
             <TextButton label={t('scriptCocreate.failOwn')} phLabel="script_cocreate_fail_own" onPress={() => router.dismissTo('/reading/new')} />
-            <PrimaryButton label={t('scriptCocreate.failRetry')} phLabel="script_cocreate_fail_retry" onPress={() => void generate()} />
+            {freeLimited ? (
+              <PrimaryButton
+                label={t('scriptCocreate.freeLimitPro')}
+                phLabel="script_cocreate_free_limit_pro"
+                onPress={() => {
+                  logEvent('free_limit_action', { kind: 'sample_script', action: 'pro' });
+                  router.push({ pathname: '/pro', params: { from: 'sample_script' } });
+                }}
+              />
+            ) : (
+              <PrimaryButton label={t('scriptCocreate.failRetry')} phLabel="script_cocreate_fail_retry" onPress={() => void generate()} />
+            )}
           </CtaBar>
         </View>
       ) : step === 'start' ? (

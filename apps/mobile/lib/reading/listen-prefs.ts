@@ -7,6 +7,8 @@
  *   - manual: [다음]으로만 넘긴다. 녹음·받아쓰기는 그대로 한다(advance 'manual', record 켬).
  *   예전 판이 남긴 handsFree=true 는 timed 로 읽는다. 앞 판으로 되돌려도 읽히게 handsFree 도 같이 남긴다.
  * - rate: 상대 대사(앱이 읽는 모든 목소리)의 재생 속도.
+ * - directionVoice: 지문 읽어 주기(SOMA-1117) — 지문 멈춤(SOMA-937) 카드의 지문을 기기 목소리로 읽고, 다 읽으면 다음 대사로
+ *   넘긴다. 기본은 끔. 배역을 나눠 읽는 대본에서만 고른다(독백·첫 리딩은 고르지 않는다).
  * 내 배역을 하나도 고르지 않으면 「전체 듣기」다 — 이 설정과 따로, 회차의 내 배역이 비어 있는 것으로 안다.
  */
 export const LISTEN_PREFS_KEY = 'acttub.reading.listenPrefs';
@@ -21,8 +23,8 @@ export const PAUSE_MAX_SEC = 30;
 export const ADVANCE_MODES = ['voice', 'timed', 'manual'] as const;
 export type AdvanceMode = (typeof ADVANCE_MODES)[number];
 
-export type ListenPrefs = { advanceMode: AdvanceMode; rate: ReadingRate; pauseSec: number };
-export const DEFAULT_LISTEN_PREFS: ListenPrefs = { advanceMode: 'voice', rate: 1, pauseSec: 2 };
+export type ListenPrefs = { advanceMode: AdvanceMode; rate: ReadingRate; pauseSec: number; directionVoice: boolean };
+export const DEFAULT_LISTEN_PREFS: ListenPrefs = { advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: false };
 
 /** 남긴 값의 넘김 방식 — 모르는 값이면 예전 handsFree 스위치를 본다. */
 export function normalizeAdvanceMode(value: unknown, legacyHandsFree?: unknown): AdvanceMode {
@@ -71,6 +73,7 @@ export async function loadListenPrefs(storage: Storage = defaultStorage()): Prom
       advanceMode: normalizeAdvanceMode(parsed.advanceMode, parsed.handsFree),
       rate: normalizeRate(parsed.rate),
       pauseSec: normalizePause(parsed.pauseSec),
+      directionVoice: parsed.directionVoice === true,
     };
   } catch {
     return DEFAULT_LISTEN_PREFS;
@@ -82,7 +85,7 @@ export async function saveListenPrefs(prefs: ListenPrefs, storage: Storage = def
     const advanceMode = normalizeAdvanceMode(prefs.advanceMode);
     await storage.setItem(
       LISTEN_PREFS_KEY,
-      JSON.stringify({ advanceMode, handsFree: advanceMode === 'timed', rate: normalizeRate(prefs.rate), pauseSec: normalizePause(prefs.pauseSec) }),
+      JSON.stringify({ advanceMode, handsFree: advanceMode === 'timed', rate: normalizeRate(prefs.rate), pauseSec: normalizePause(prefs.pauseSec), directionVoice: prefs.directionVoice === true }),
     );
   } catch {
     // 못 남겨도 이번 회차는 고른 대로 간다.
@@ -113,6 +116,7 @@ export function clampPause(text: string): number | null {
  * - full(배역을 나눠 읽음): 넘기기 · 속도 · 가리기. 정한 시간 넘기기는 쉬는 초를 같이(「정한 시간 2초」).
  * - mono(독백): 넘기기를 고르지 않으니 속도 · 가리기.
  * - listenAll(전체 듣기): 내 차례가 없으니 속도만.
+ * 지문 읽어 주기(SOMA-1117)는 켰을 때만 끝에 붙인다(「· 지문 읽기」). 독백은 고르지 않으니 붙이지 않는다.
  */
 export type ListenScope = 'full' | 'mono' | 'listenAll';
 
@@ -121,12 +125,13 @@ export function listenSummary(
   t: (key: string, params?: Record<string, string | number>) => string,
 ): string {
   const rate = t('reading.rateValue', { rate: rateLabel(prefs.rate) });
-  if (scope === 'listenAll') return rate;
+  const direction = prefs.directionVoice ? [t('reading.directionVoiceSummary')] : [];
+  if (scope === 'listenAll') return [rate, ...direction].join(' · ');
   const mask = t(masked ? 'reading.maskSummaryOn' : 'reading.maskSummaryOff');
   if (scope === 'mono') return [rate, mask].join(' · ');
   const advance =
     prefs.advanceMode === 'timed'
       ? t('reading.advanceTimedSummary', { sec: normalizePause(prefs.pauseSec) })
       : t(prefs.advanceMode === 'manual' ? 'reading.advanceManual' : 'reading.advanceVoice');
-  return [advance, rate, mask].join(' · ');
+  return [advance, rate, mask, ...direction].join(' · ');
 }
