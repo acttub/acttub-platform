@@ -38,6 +38,8 @@ import {
 test('이름은 author_name, 없으면 배우로 보여준다', () => {
   assert.equal(displayName({ author_name: '하늘' }), '하늘');
   assert.equal(displayName({ author_name: '  ' }), '배우');
+  for (const name of ['글쓴이', '익명', '익명3']) assert.equal(displayName({ anonymous: true, author_name: name }), name);
+  assert.equal(displayName({ anonymous: true, author: { alias: '익명2' } }), '익명2');
   assert.equal(displayName({ author_name: null }), '배우');
   assert.equal(displayName({}), '배우');
   // 되살린 첫 판 서버가 author.nickname 만 줘도 이름이 빠지지 않는다.

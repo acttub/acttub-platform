@@ -91,9 +91,22 @@ export const COMMENT_MAX = 1000;
 export const REPORT_DETAIL_MAX = 500;
 export const MAX_IMAGES = 5;
 
-/** 화면에 쓸 이름 — 서버가 준 `author_name`, 없으면 「배우」. */
+/** 화면에 쓸 이름 — 익명이면 앱 언어의 익명 이름, 아니면 서버가 준 `author_name`, 없으면 「배우」. */
 export function displayName(item: Authored): string {
-  return item.author_name?.trim() || item.author?.nickname?.trim() || translate('community.actorFallback');
+  const name = item.author_name?.trim() || item.author?.nickname?.trim();
+  if (item.anonymous) return anonymousDisplayName(name || item.author?.alias?.trim());
+  return name || translate('community.actorFallback');
+}
+
+/** 서버가 익명에 붙이는 이름(「글쓴이」·「익명」·「익명N」)을 앱 언어로 옮긴다. 모르는 이름은 받은 그대로 쓴다. */
+function anonymousDisplayName(alias: string | undefined): string {
+  if (!alias) return translate('community.anonymousName');
+  if (alias === '글쓴이') return translate('community.writerAlias');
+  const numbered = /^익명(\d*)$/.exec(alias);
+  if (!numbered) return alias;
+  return numbered[1]
+    ? translate('community.anonymousNumbered', { number: numbered[1] })
+    : translate('community.anonymousName');
 }
 
 /** 내 글·댓글인가. */
@@ -125,7 +138,7 @@ export function isPostAuthor(post: CommunityPost, comment: CommunityComment): bo
 }
 
 /**
- * 올리기 직전에 보여 줄 「다른 사람에게 이렇게 보여요」 이름. 서버가 붙이는 이름과 같은 규칙이다.
+ * 올리기 직전에 보여 줄 「다른 사람에게 이렇게 보여요」 이름. 서버가 붙이는 이름과 같은 규칙이고, 올린 뒤 `displayName` 이 그리는 이름과 같다.
  * - 글: 익명이면 「익명」, 아니면 null(프로필 이름).
  * - 댓글: 내가 익명 글에 익명으로 달면 「글쓴이」, 이 글에 이미 익명으로 단 적이 있으면 그때 이름(「익명N」) 그대로,
  *   처음이면 번호는 올린 뒤에 정해지므로 null 이 아니라 「익명」 뒤에 번호가 붙는다는 뜻의 `{ numbered: true }`.
@@ -144,8 +157,7 @@ export function commentAnonymousPreview(
   if (!anonymous) return { kind: 'real' };
   if (post.anonymous && isMine(post)) return { kind: 'name', name: translate('community.writerAlias') };
   const earlier = comments.find((c) => c.anonymous && isMine(c));
-  const alias = earlier?.author_name?.trim() || earlier?.author?.alias?.trim();
-  if (alias) return { kind: 'name', name: alias };
+  if (earlier) return { kind: 'name', name: displayName(earlier) };
   return { kind: 'numbered' };
 }
 

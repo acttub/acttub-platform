@@ -2124,6 +2124,7 @@ const en: DeepStringShape<typeof ko> = {
   // Actor board (SOMA-873) — the Board in the Community tab, post detail, writing, reporting.
   community: {
     anonymousName: 'Anonymous',
+    anonymousNumbered: 'Anonymous {{number}}',
     writerAlias: 'Author',
     anonymousLabel: 'Post anonymously',
     anonymousPreviewName: 'Others will see “{{name}}”. Your name and photo stay hidden.',
