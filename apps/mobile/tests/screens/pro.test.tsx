@@ -507,7 +507,8 @@ test('Pro 안내 — 무료 회원이고 초대가 열려 있으면 결제 버�
   await fireEvent.press(screen.getByText('친구 초대하기'));
   await act(async () => {});
   expect(share).toHaveBeenCalledTimes(1);
-  expect(logged('invite_share')).toEqual([['invite_share', { from: 'pro', result: 'shared' }]]);
+  // 이 파일 기본은 안드로이드다. 안드로이드의 sharedAction 은 공유 창이 열린 것까지만 안다(SOMA-1286).
+  expect(logged('invite_share')).toEqual([['invite_share', { from: 'pro', result: 'sheet_opened' }]]);
   expect(logged('invite_card_view')).toEqual([['invite_card_view', { from: 'pro' }]]);
 });
 
