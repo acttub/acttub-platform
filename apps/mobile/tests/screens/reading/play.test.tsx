@@ -3188,6 +3188,56 @@ describe('「내 대사 AI로」(SOMA-1249)', () => {
     expect(enqueueLineRecording).not.toHaveBeenCalled();
   });
 
+  describe('지문 읽어 주기(SOMA-1117)와 함께', () => {
+    const WITH_DIRECTIONS = scriptDetail([
+      ['dialogue', '민재', '오늘 왔구나.'],
+      ['direction', '서연이 자리에 앉는다.'],
+      ['dialogue', '서연', '응, 늦어서 미안해.'],
+      ['direction', '민재가 웃는다.'],
+      ['dialogue', '민재', '괜찮아.'],
+    ]);
+    /** 소리마다 시작과 끝을 적는다 — 순서가 바뀌거나 겹치면 [시작, 끝] 짝이 어긋난다. */
+    let sounds: string[] = [];
+    const sound = async (text: string) => {
+      sounds.push(`▶ ${text}`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      sounds.push(`■ ${text}`);
+    };
+    const inOrder = (...texts: string[]) => texts.flatMap((text) => [`▶ ${text}`, `■ ${text}`]);
+
+    beforeEach(async () => {
+      sounds = [];
+      mockBeatMs.value = 60_000;
+      await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: true }));
+      jest.mocked(speakWithDevice).mockImplementation((text) => sound(text));
+      queue.take.mockImplementation(async ({ text }: { text: string }) => text);
+      jest.mocked(tts.play).mockImplementation((uri) => sound(uri));
+    });
+    afterEach(() => {
+      mockBeatMs.value = 0;
+    });
+
+    test('내 대사·지문·상대 대사를 대본 순서대로 하나씩 읽고, 마이크를 다시 열지 않는다', async () => {
+      await startPlay({ start_line_id: 'l1', end_line_id: 'l5' }, WITH_DIRECTIONS);
+      expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+
+      expect(await screen.findByText('리딩 완료', {}, { timeout: 8000 })).toBeOnTheScreen();
+      expect(sounds).toEqual(inOrder('오늘 왔구나.', '서연이 자리에 앉는다.', '응, 늦어서 미안해.', '민재가 웃는다.', '괜찮아.'));
+      expect(mockMic.start).toHaveBeenCalledTimes(1);
+    });
+
+    test('내 대사 앞 지문을 읽는 중에 켜면 지문을 끊지 않고 마저 읽은 뒤 내 대사를 읽는다', async () => {
+      await startPlay({ start_line_id: 'l3', end_line_id: 'l5' }, WITH_DIRECTIONS);
+      await waitFor(() => expect(sounds).toContain('▶ 민재가 웃는다.'), { timeout: 4000 });
+      await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+
+      expect(await screen.findByText('리딩 완료', {}, { timeout: 4000 })).toBeOnTheScreen();
+      expect(sounds).toEqual(inOrder('서연이 자리에 앉는다.', '응, 늦어서 미안해.', '민재가 웃는다.', '괜찮아.'));
+      expect(mockMic.start).not.toHaveBeenCalled();
+    });
+  });
+
   test('끄면 지금 AI가 읽는 줄은 마저 읽고, 다음 내 대사부터 다시 마이크로 듣는다', async () => {
     let finishLine: () => void = () => undefined;
     jest.mocked(tts.play).mockImplementationOnce(() => new Promise<void>((r) => (finishLine = r)));
