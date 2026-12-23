@@ -71,7 +71,7 @@ public class MonitoringFailureFixture {
                 call.<ScopeCallback>getArgument(1).run(scope);
                 reports.add(new Report(call.getArgument(0), Map.copyOf(tags)));
                 String context = tags.getOrDefault("context", "");
-                if (context.startsWith("DatabaseHealthIndicator.") || context.startsWith("ExternalOperationMetrics.")) {
+                if (context.startsWith("DatabaseHealthIndicator.")) {
                     release.await();
                     if (throwOnReport) throw new IllegalStateException("Sentry fixture unavailable");
                 }

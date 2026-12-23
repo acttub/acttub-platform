@@ -386,8 +386,7 @@ class PracticeRepositoryIT {
         assertThat(statementsOf(() -> practices.startWithoutVideo(actor, newPractice(UUID.randomUUID(), null, null),
                 new Quota(5, now.minusSeconds(3600)), now)))
                 .as("게스트 분석 한도가 있을 때")
-                .containsExactly(practices1, "select users for update", "select ai_jobs,external_operations",
-                        "insert practices", FIND);
+                .containsExactly(practices1, "select users for update", "select ai_jobs", "insert practices", FIND);
         assertThat(statementsOf(() -> practices.startFromReading(actor, newPractice(UUID.randomUUID(), null, "reading"),
                 reading, now)))
                 .containsExactly(practices1, "select users for update", practices1, "insert practices", "update practices", FIND);
