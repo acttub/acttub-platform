@@ -1430,6 +1430,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/community/posts/{post_id}/recruitment/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Partner Recruitment
+         * @description 모집을 마감한다. 글쓴이만 할 수 있고(남이면 403 not_author), 모집 글이 아니거나 지워진 글이면 404 post_not_found. 이미 마감했으면 그대로 200이다. 마감한 글은 모집 중 목록에서 빠진다.
+         */
+        post: operations["close_partner_recruitment_v2_community_posts__post_id__recruitment_close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/community/posts/{post_id}/likes": {
         parameters: {
             query?: never;
@@ -1460,6 +1480,26 @@ export interface paths {
         put?: never;
         /** Create Comment */
         post: operations["create_comment_v2_community_posts__post_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/community/partner-recruitments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Partner Recruitment Post
+         * @description 연습 파트너 모집 글을 자유 칸에 쓴다(실명만). 필요한 역할·가능한 시간대·연습 방식을 함께 받고, 글과 모집 정보가 한 번에 남는다. 제목·본문·역할·시간대에 연락처가 있으면 422 community_contact_info, 모집 칸이 비었거나 연습 방식이 셋 중 하나가 아니면 400 invalid_recruitment. 연락은 글쓴이 이름의 1:1 메시지로 한다.
+         */
+        post: operations["create_partner_recruitment_v2_community_partner_recruitments_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1500,6 +1540,26 @@ export interface paths {
          * @description 올라온 것을 확인한다(포트폴리오 사진과 같은 단계). 건너뛰어도 글에 붙일 때 서버가 확인한다. 다시 불러도 같다. 없는 사진 404 community_image_not_found, 시한 지남 409 upload_intent_expired, 아직 안 올라옴 409 upload_not_found, 크기 다름 409 upload_size_mismatch.
          */
         post: operations["complete_community_image_v2_community_images__image_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/community/feedback-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Feedback Request
+         * @description 내 연습 영상을 가리키는 피드백 요청 글(분류 question)을 올린다. 영상은 복사되지 않는다. 404 video_not_found(없거나 남의 영상), 422 video_not_ready(파일이 파기됨), 422 community_contact_info.
+         */
+        post: operations["create_feedback_request_v2_community_feedback_requests_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2699,6 +2759,30 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/community/posts/{post_id}/feedback-video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feedback Video
+         * @description 요청 글의 영상 재생 주소(10분)를 새로 낸다. 글을 볼 수 있는 회원에게만 나가고, 철회·원본 삭제·파기면 status 가 withdrawn·unavailable 이며 주소가 없다. 피드백 요청이 아닌 글은 404 post_not_found.
+         */
+        get: operations["get_feedback_video_v2_community_posts__post_id__feedback_video_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw Feedback Video
+         * @description 글쓴이가 영상 공개를 철회한다. 글과 댓글은 남고 영상만 보이지 않는다. 이미 철회했어도 204. 남의 글은 403 not_author, 피드백 요청이 아닌 글은 404 post_not_found.
+         */
+        delete: operations["withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5057,8 +5141,11 @@ export interface components {
         PostWriteRequest: {
             /** Category Slug */
             category_slug: string;
-            /** Title */
-            title: string;
+            /**
+             * Title
+             * @description 선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)
+             */
+            title?: string;
             /** Body */
             body: string;
             /**
@@ -5071,6 +5158,8 @@ export interface components {
              * @description 붙일 사진 id(POST /v2/community/images 로 받은 것). 순서 = 보여 줄 순서, 0~5장. 6장 이상은 400 too_many_images, 남의 것·없는 것·다른 글에 붙은 것·올라오지 않은 것은 400 invalid_image
              */
             image_ids?: string[];
+            /** Challenge Id */
+            challenge_id?: string | null;
         };
         /**
          * AuthorPayload
@@ -5087,6 +5176,20 @@ export interface components {
             /** Alias */
             alias: string | null;
         };
+        /** CommunityChallengeLine */
+        CommunityChallengeLine: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line */
+            line: string;
+            /** Work */
+            work: string;
+            /** Character */
+            character: string | null;
+        };
         /** CommunityPostImage */
         CommunityPostImage: {
             /**
@@ -5096,6 +5199,41 @@ export interface components {
             id: string;
             /** Url */
             url: string | null;
+        };
+        /** FeedbackRequestPayload */
+        FeedbackRequestPayload: {
+            /**
+             * Video Status
+             * @enum {string}
+             */
+            video_status: "shared" | "withdrawn";
+        };
+        /** PartnerRecruitmentPayload */
+        PartnerRecruitmentPayload: {
+            /**
+             * Roles
+             * @description 필요한 역할
+             */
+            roles: string;
+            /**
+             * Time Slots
+             * @description 가능한 시간대
+             */
+            time_slots: string;
+            /**
+             * Practice Mode
+             * @description 연습 방식(온라인·대면·상관없음)
+             * @enum {string}
+             */
+            practice_mode: "online" | "in_person" | "either";
+            /**
+             * Status
+             * @description open 은 모집 중, closed 는 마감
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** Closed At */
+            closed_at: string | null;
         };
         /** PostPayload */
         PostPayload: {
@@ -5119,7 +5257,10 @@ export interface components {
              * @enum {string}
              */
             status: "visible" | "hidden";
-            /** Title */
+            /**
+             * Title
+             * @description 제목 없는 글은 빈 문자열이다
+             */
             title: string;
             /** Body */
             body: string;
@@ -5153,6 +5294,9 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            feedback_request?: components["schemas"]["FeedbackRequestPayload"] | null;
+            challenge?: components["schemas"]["CommunityChallengeLine"] | null;
+            partner_recruitment?: components["schemas"]["PartnerRecruitmentPayload"] | null;
         };
         /** LikeResponse */
         LikeResponse: {
@@ -5170,6 +5314,8 @@ export interface components {
              * @default false
              */
             anonymous: boolean;
+            /** Parent Comment Id */
+            parent_comment_id?: string | null;
         };
         /** CommentPayload */
         CommentPayload: {
@@ -5213,6 +5359,35 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Parent Comment Id */
+            parent_comment_id?: string | null;
+            /**
+             * Placeholder
+             * @description true 면 지워졌거나 가려진 상위 댓글의 빈자리다(본문은 안내 문구, 작성자 없음). 답글 묶음을 잇는 용도이고 신고·삭제할 수 없다
+             */
+            placeholder?: boolean;
+        };
+        /** PartnerRecruitmentWriteRequest */
+        PartnerRecruitmentWriteRequest: {
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /**
+             * Roles
+             * @description 필요한 역할
+             */
+            roles: string;
+            /**
+             * Time Slots
+             * @description 가능한 시간대
+             */
+            time_slots: string;
+            /**
+             * Practice Mode
+             * @enum {string}
+             */
+            practice_mode: "online" | "in_person" | "either";
         };
         /** CommunityImageUploadRequest */
         CommunityImageUploadRequest: {
@@ -5251,6 +5426,34 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /** FeedbackRequestCreate */
+        FeedbackRequestCreate: {
+            /**
+             * Video Id
+             * Format: uuid
+             * @description 내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다
+             */
+            video_id: string;
+            /**
+             * Title
+             * @description 비우면 기본 제목
+             */
+            title?: string;
+            /**
+             * Question
+             * @description 궁금한 점
+             */
+            question: string;
+        };
+        /** FeedbackRequestCreated */
+        FeedbackRequestCreated: {
+            /**
+             * Post Id
+             * Format: uuid
+             * @description 올라간 요청 글 id. 내용은 GET /v2/community/posts/{post_id}
+             */
+            post_id: string;
         };
         /** BlockRequest */
         BlockRequest: {
@@ -6015,8 +6218,11 @@ export interface components {
         };
         /** PostUpdateRequest */
         PostUpdateRequest: {
-            /** Title */
-            title: string;
+            /**
+             * Title
+             * @description 선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)
+             */
+            title?: string;
             /** Body */
             body: string;
             /**
@@ -6585,7 +6791,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "entry_liked" | "entry_commented" | "challenge_ended" | "entry_ai_report_ready";
+            kind: "entry_liked" | "entry_commented" | "challenge_ended" | "entry_ai_report_ready" | "post_commented" | "comment_replied";
             /**
              * Actor Count
              * @description 유효한 서로 다른 행동자 수(시스템 사건은 0)
@@ -6598,11 +6804,8 @@ export interface components {
             event_count: number;
             /** Actor Name */
             actor_name: string | null;
-            /**
-             * Challenge Id
-             * Format: uuid
-             */
-            challenge_id: string;
+            /** Challenge Id */
+            challenge_id: string | null;
             /** Entry Id */
             entry_id: string | null;
             /** Comment Id */
@@ -6626,6 +6829,10 @@ export interface components {
              * @description 대상이 받는 사람 본인의 참여작이고 신고·AI 검사로 운영 확인 중이라 숨겨졌으면 true
              */
             target_hidden: boolean;
+            /** Post Id */
+            post_id?: string | null;
+            /** Community Comment Id */
+            community_comment_id?: string | null;
         };
         /** ChallengeNotifications */
         ChallengeNotifications: {
@@ -6768,6 +6975,21 @@ export interface components {
             posts: components["schemas"]["PostPayload"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** FeedbackVideoPayload */
+        FeedbackVideoPayload: {
+            /**
+             * Status
+             * @description available 만 재생 주소가 있다. withdrawn 은 글쓴이가 철회, unavailable 은 원본이 삭제·파기됐거나 스토리지가 없는 경우
+             * @enum {string}
+             */
+            status: "available" | "withdrawn" | "unavailable";
+            /** Playback Url */
+            playback_url: string | null;
+            /** Playback Expires At */
+            playback_expires_at: string | null;
+            /** Duration Ms */
+            duration_ms: number | null;
         };
         /** CommentListResponse */
         CommentListResponse: {
@@ -10104,7 +10326,11 @@ export interface operations {
             query?: {
                 category?: string | null;
                 cursor?: string | null;
+                /** @description 이 공개 챌린지(대사)에 묶인 글만 본다(SOMA-1308) */
+                challenge_id?: string | null;
                 limit?: number | null;
+                /** @description true 면 모집 중인 연습 파트너 모집 글만(마감한 글·일반 글은 빠진다) */
+                recruiting?: boolean;
             };
             header?: never;
             path?: never;
@@ -10161,6 +10387,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_partner_recruitment_v2_community_posts__post_id__recruitment_close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerRecruitmentPayload"];
                 };
             };
         };
@@ -10296,6 +10544,30 @@ export interface operations {
             };
         };
     };
+    create_partner_recruitment_v2_community_partner_recruitments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerRecruitmentWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostPayload"];
+                };
+            };
+        };
+    };
     begin_community_image_v2_community_images_post: {
         parameters: {
             query?: never;
@@ -10338,6 +10610,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommunityPostImage"];
+                };
+            };
+        };
+    };
+    create_feedback_request_v2_community_feedback_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackRequestCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -11944,6 +12249,8 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string;
+                /** @description community 면 게시판 댓글·답글 알림도 준다. 빼면 챌린지 알림만(옛 앱) */
+                include?: string;
             };
             header?: never;
             path?: never;
@@ -11964,7 +12271,10 @@ export interface operations {
     };
     unread_notifications_v2_me_notifications_unread_count_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description community 면 게시판 알림도 센다. 빼면 챌린지만 */
+                include?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12162,6 +12472,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsentDocumentsResponse"];
+                };
+            };
+        };
+    };
+    get_feedback_video_v2_community_posts__post_id__feedback_video_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackVideoPayload"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

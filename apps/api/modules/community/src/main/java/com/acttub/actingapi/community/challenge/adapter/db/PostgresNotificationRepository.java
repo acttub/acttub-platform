@@ -36,21 +36,38 @@ class PostgresNotificationRepository implements NotificationRepository {
                    WHERE l.id=CASE WHEN n.kind='entry_liked' THEN CAST(substring(n.event_key FROM 6) AS uuid) END))
              OR (n.kind='entry_commented' AND EXISTS(SELECT 1 FROM entry_comments c
                    WHERE c.id=n.comment_id AND c.deleted_at IS NULL AND c.status='visible'))
-             OR n.kind IN ('challenge_ended','entry_ai_report_ready'))
+             OR n.kind IN ('challenge_ended','entry_ai_report_ready')
+             OR (n.kind IN ('post_commented','comment_replied') AND EXISTS(SELECT 1 FROM community_comments cc
+                   JOIN community_posts cp ON cp.id=cc.post_id
+                   WHERE cc.id=n.community_comment_id AND cc.status='visible' AND cp.status='visible')))
             AND (n.actor_user_id IS NULL OR NOT EXISTS(SELECT 1 FROM user_blocks b
                    WHERE (b.blocker_id=n.user_id AND b.blocked_id=n.actor_user_id)
                       OR (b.blocker_id=n.actor_user_id AND b.blocked_id=n.user_id)))
+            """;
+    /**
+     * 게시판 알림의 대상을 지금 열 수 있는가 — 댓글·글이 보이고, 글이 글쓴이와의 차단으로 가려지지 않았다. 사람 차단은 게시판의
+     * {@code CommunityVisibilitySpecification} 과 같게 본다: 익명 글은 차단 시각 뒤에 올라온 것만 가린다.
+     */
+    private static final String COMMUNITY_TARGET = """
+            EXISTS(SELECT 1 FROM community_comments tc JOIN community_posts tp ON tp.id=tc.post_id
+                   WHERE tc.id=n.community_comment_id AND tc.status='visible' AND tp.status='visible'
+                     AND NOT EXISTS(SELECT 1 FROM user_blocks tb
+                            WHERE ((tb.blocker_id=n.user_id AND tb.blocked_id=tp.author_id)
+                                OR (tb.blocker_id=tp.author_id AND tb.blocked_id=n.user_id))
+                              AND (NOT tp.anonymous OR tp.created_at>tb.created_at)))
             """;
     /** 대상을 지금 열 수 있는가. 반응 알림은 공개 조건의 참여작, 종료는 보이는 챌린지, AI 완료는 본인의 남은 참여작. */
     private static final String AVAILABLE = """
             CASE n.kind
               WHEN 'challenge_ended' THEN EXISTS(SELECT 1 FROM challenges c
                    WHERE c.id=n.challenge_id AND c.moderation='visible' AND c.deleted_at IS NULL)
+              WHEN 'post_commented' THEN %s
+              WHEN 'comment_replied' THEN %s
               WHEN 'entry_ai_report_ready' THEN EXISTS(SELECT 1 FROM challenge_entries e
                    WHERE e.id=n.entry_id AND e.user_id=n.user_id AND e.status<>'deleted')
               ELSE EXISTS(SELECT 1 %s WHERE e.id=n.entry_id AND %s)
             END
-            """.formatted(ChallengeVisibility.ENTRY_FROM, ChallengeVisibility.PUBLIC_ENTRY);
+            """.formatted(COMMUNITY_TARGET, COMMUNITY_TARGET, ChallengeVisibility.ENTRY_FROM, ChallengeVisibility.PUBLIC_ENTRY);
     /** 받는 사람 본인의 참여작이 신고·AI 검사로 운영 확인 중이라 숨겨졌는가 — 알림을 눌렀을 때 이유를 말해 주려고 쓴다. */
     private static final String OWN_HIDDEN = """
             EXISTS(SELECT 1 FROM challenge_entries e
@@ -75,7 +92,7 @@ class PostgresNotificationRepository implements NotificationRepository {
     }
 
     @Override @Transactional(readOnly = true)
-    public Inbox inbox(UUID user, String cursor, Instant now) {
+    public Inbox inbox(UUID user, String cursor, Instant now, boolean community) {
         Instant at = null;
         String after = null;
         if (cursor != null && !cursor.isBlank()) {
@@ -96,14 +113,17 @@ class PostgresNotificationRepository implements NotificationRepository {
                          (array_agg(n.challenge_id ORDER BY n.created_at DESC,n.id DESC))[1] AS challenge_id,
                          (array_agg(n.entry_id ORDER BY n.created_at DESC,n.id DESC))[1] AS entry_id,
                          (array_agg(n.comment_id ORDER BY n.created_at DESC,n.id DESC))[1] AS comment_id,
+                         (array_agg(n.post_id ORDER BY n.created_at DESC,n.id DESC))[1] AS post_id,
+                         (array_agg(n.community_comment_id ORDER BY n.created_at DESC,n.id DESC))[1] AS community_comment_id,
                          (array_agg(n.actor_user_id ORDER BY n.created_at DESC,n.id DESC))[1] AS actor_id,
                          bool_or(%s) AS available,
                          bool_or(%s) AS hidden
                   FROM notifications n
-                  WHERE n.user_id=:user AND n.expires_at>:now AND %s
+                  WHERE n.user_id=:user AND n.expires_at>:now AND %s %s
                   GROUP BY n.group_key
                 ) g
-                """.formatted(AVAILABLE, OWN_HIDDEN, VALID) + (at == null ? "" : " WHERE (g.latest_at,g.group_key)<(:at,:after) ")
+                """.formatted(AVAILABLE, OWN_HIDDEN, VALID,
+                community ? "" : "AND n.kind NOT IN ('post_commented','comment_replied')") + (at == null ? "" : " WHERE (g.latest_at,g.group_key)<(:at,:after) ")
                 + " ORDER BY g.latest_at DESC,g.group_key DESC", Tuple.class)
                 .setParameter("user", user).setParameter("now", now.atOffset(ZoneOffset.UTC))
                 .setMaxResults(NotificationRules.PAGE + 1);
@@ -114,13 +134,16 @@ class PostgresNotificationRepository implements NotificationRepository {
         for (Tuple row : rows.subList(0, Math.min(rows.size(), NotificationRules.PAGE))) {
             UUID actor = row.get("actor_id", UUID.class);
             UUID comment = row.get("comment_id", UUID.class);
+            UUID communityComment = row.get("community_comment_id", UUID.class);
             boolean available = Boolean.TRUE.equals(row.get("available", Boolean.class));
             groups.add(new Group(row.get("group_key", String.class), row.get("kind", String.class),
                     ((Number) row.get("actor_count")).longValue(), ((Number) row.get("event_count")).longValue(),
                     actor == null ? null : name(actor), row.get("challenge_id", UUID.class), row.get("entry_id", UUID.class), comment,
-                    comment == null || !available ? null : excerpt(comment), row.get("latest_at", Instant.class),
+                    communityComment != null ? (available ? communityExcerpt(communityComment) : null)
+                            : comment == null || !available ? null : excerpt(comment), row.get("latest_at", Instant.class),
                     ((Number) row.get("unread")).longValue() == 0, available,
-                    !available && Boolean.TRUE.equals(row.get("hidden", Boolean.class))));
+                    !available && Boolean.TRUE.equals(row.get("hidden", Boolean.class)),
+                    row.get("post_id", UUID.class), communityComment));
         }
         String next = more ? Base64.getUrlEncoder().withoutPadding().encodeToString(("N|" + user + "|" + groups.getLast().latestAt()
                 + "|" + groups.getLast().groupKey()).getBytes(StandardCharsets.UTF_8)) : null;
@@ -137,8 +160,16 @@ class PostgresNotificationRepository implements NotificationRepository {
     }
 
     @Override @Transactional(readOnly = true)
-    public long unread(UUID user, Instant now) {
-        return notifications.countUnreadGroups(user, now);
+    public long unread(UUID user, Instant now, boolean community) {
+        long challenge = notifications.countUnreadGroups(user, now);
+        if (!community) return challenge;
+        // 게시판 알림은 챌린지 알림과 묶음 키가 겹치지 않아 더해도 된다. 유효 조건은 알림함과 같다(VALID).
+        Number posts = (Number) em.createNativeQuery("""
+                SELECT count(DISTINCT n.group_key) FROM notifications n
+                WHERE n.user_id=:user AND n.expires_at>:now AND n.read_at IS NULL
+                  AND n.kind IN ('post_commented','comment_replied') AND %s
+                """.formatted(VALID)).setParameter("user", user).setParameter("now", now.atOffset(ZoneOffset.UTC)).getSingleResult();
+        return challenge + posts.longValue();
     }
 
     @Override @Transactional
@@ -148,7 +179,7 @@ class PostgresNotificationRepository implements NotificationRepository {
             UUID user = group.userId();
             String key = group.groupKey();
             var rows = NativeTuples.list(em.createNativeQuery("""
-                    SELECT n.id,n.kind,n.challenge_id,n.entry_id,n.actor_user_id,(%s) AND (%s) AS deliverable FROM notifications n
+                    SELECT n.id,n.kind,n.challenge_id,n.entry_id,n.post_id,n.community_comment_id,n.actor_user_id,(%s) AND (%s) AS deliverable FROM notifications n
                     WHERE n.user_id=:user AND n.group_key=:group AND n.push_status='pending' AND n.push_after<=:now
                     FOR UPDATE OF n SKIP LOCKED
                     """.formatted(VALID, AVAILABLE), Tuple.class).setParameter("user", user).setParameter("group", key)
@@ -174,7 +205,11 @@ class PostgresNotificationRepository implements NotificationRepository {
                 data.put("type", "challenge_notification");
                 data.put("group_key", key);
                 data.put("kind", latest.get("kind", String.class));
-                data.put("challenge_id", latest.get("challenge_id", UUID.class).toString());
+                if (latest.get("challenge_id") != null) data.put("challenge_id", latest.get("challenge_id", UUID.class).toString());
+                if (latest.get("post_id") != null) data.put("post_id", latest.get("post_id", UUID.class).toString());
+                if (latest.get("community_comment_id") != null) {
+                    data.put("community_comment_id", latest.get("community_comment_id", UUID.class).toString());
+                }
                 if (latest.get("entry_id") != null) data.put("entry_id", latest.get("entry_id", UUID.class).toString());
                 String kind = latest.get("kind", String.class);
                 // 누가 했는지 — 이번에 보낼 사건 중 가장 최근 행동자와, 그 사람을 뺀 다른 행동자 수.
@@ -258,6 +293,14 @@ class PostgresNotificationRepository implements NotificationRepository {
                 """, Tuple.class).setParameter("id", actor));
         if (rows.isEmpty() || !"active".equals(rows.getFirst().get("status", String.class))) return WITHDRAWN;
         return rows.getFirst().get("name", String.class);
+    }
+
+    /** 게시판 댓글의 앞부분. 보이는 댓글만이고, 이 안에서는 작성자를 말하지 않는다. */
+    private String communityExcerpt(UUID comment) {
+        var rows = NativeTuples.list(em.createNativeQuery("""
+                SELECT left(c.body,60) AS excerpt FROM community_comments c WHERE c.id=:id AND c.status='visible'
+                """, Tuple.class).setParameter("id", comment));
+        return rows.isEmpty() ? null : rows.getFirst().get("excerpt", String.class);
     }
 
     private String excerpt(UUID comment) {

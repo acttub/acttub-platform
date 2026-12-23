@@ -18,6 +18,7 @@ jest.mock('@/lib/api', () => ({
     communityCategories: jest.fn(),
     communityPost: jest.fn(),
     createCommunityPost: jest.fn(),
+    createPartnerRecruitment: jest.fn(),
     updateCommunityPost: jest.fn(),
   },
 }));
@@ -35,6 +36,7 @@ const picker = require('@/lib/community-image-picker') as {
   discardPickedImages: jest.Mock;
 };
 const createPost = api.createCommunityPost as jest.Mock;
+const createRecruit = api.createPartnerRecruitment as jest.Mock;
 const CATEGORIES = [
   { slug: 'free', name: '자유' },
   { slug: 'question', name: '질문' },
@@ -50,7 +52,7 @@ beforeEach(() => {
 const submit = () => screen.getByRole('button', { name: '올리기' });
 const fill = async (body = '입시 독백 시간이 애매해서 질문드려요.') => {
   await fireEvent.press(await screen.findByRole('radio', { name: '질문' }));
-  await fireEvent.changeText(screen.getByLabelText('제목'), '독백 2분 넘으면 감점인가요?');
+  await fireEvent.changeText(screen.getByLabelText('제목 (선택)'), '독백 2분 넘으면 감점인가요?');
   await fireEvent.changeText(screen.getByLabelText('내용'), body);
 };
 
@@ -86,10 +88,11 @@ test('분류·제목·내용을 다 채워야 올리기가 켜지고, 올리면 
 
 test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메시지 안내를 보이며, 올리면 from·kind 를 남기고 그 글로 간다(SOMA-1054)', async () => {
   createPost.mockResolvedValue({ id: 'p7' });
+  createRecruit.mockResolvedValue({ id: 'p7' });
   mockParams = {
     category: 'free',
     title: '[상대역 구함] 갈매기 · 니나',
-    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n원하는 방법·시간: ',
+    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나',
     from: 'reading_done',
     kind: 'partner',
   };
@@ -103,17 +106,29 @@ test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메�
   expect(screen.queryByText('쓰던 글을 지울까요?')).not.toBeOnTheScreen();
   expect(mockRouter.back).toHaveBeenCalled();
 
-  await fireEvent.changeText(screen.getByLabelText('내용'), `${mockParams.body}주말 저녁 영상통화`);
+  // 상대역 구하기에서 온 글은 모집 글로 열린다(SOMA-1309) — 필요한 역할·시간대·연습 방식을 확인하고 올린다.
+  await fireEvent.changeText(screen.getByLabelText('내용'), `${mockParams.body}\n주말 저녁 영상통화`);
+  await fireEvent.changeText(await screen.findByLabelText('필요한 역할'), '니나 상대역(트레플레프)');
+  await fireEvent.changeText(screen.getByLabelText('가능한 시간대'), '주말 저녁');
+  await fireEvent.press(screen.getByRole('radio', { name: '온라인' }));
   await fireEvent.press(submit());
   await waitFor(() =>
-    expect(createPost).toHaveBeenCalledWith({
-      category_slug: 'free',
+    expect(createRecruit).toHaveBeenCalledWith({
       title: '[상대역 구함] 갈매기 · 니나',
-      body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n원하는 방법·시간: 주말 저녁 영상통화',
-      image_ids: [],
+      body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n주말 저녁 영상통화',
+      roles: '니나 상대역(트레플레프)',
+      time_slots: '주말 저녁',
+      practice_mode: 'online',
     }),
   );
-  expect(logEvent).toHaveBeenCalledWith('community_post_create', { category: 'free', images: 0, from: 'reading_done', kind: 'partner' });
+  expect(createPost).not.toHaveBeenCalled();
+  expect(logEvent).toHaveBeenCalledWith('community_post_create', {
+    category: 'free',
+    images: 0,
+    from: 'reading_done',
+    kind: 'partner',
+    recruit: true,
+  });
   expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/community-post', params: { id: 'p7' } });
 });
 
@@ -122,7 +137,7 @@ test('물어보기로 온 글은 질문 칸으로 열리고 메시지 안내는 
   await render(<CommunityNewScreen />);
 
   expect(await screen.findByRole('radio', { name: '질문', selected: true })).toBeOnTheScreen();
-  expect(screen.getByLabelText('제목')).toHaveDisplayValue('“여기서 쉬어요” 질문');
+  expect(screen.getByLabelText('제목 (선택)')).toHaveDisplayValue('“여기서 쉬어요” 질문');
   expect(screen.queryByText('글을 보고 메시지로 연락이 와요')).not.toBeOnTheScreen();
 });
 
@@ -148,6 +163,16 @@ test('그 밖의 실패는 버튼 위에 한 줄로 알린다', async () => {
   expect(await screen.findByText('글을 올리지 못했어요. 잠시 후 다시 올려 주세요.')).toBeOnTheScreen();
 });
 
+test('제목 없이 본문만으로 올린다', async () => {
+  createPost.mockResolvedValue({ id: 'new1' });
+  await render(<CommunityNewScreen />);
+  await fireEvent.changeText(screen.getByLabelText('내용'), '오늘 독백 연습 팁 있나요');
+  await fireEvent.press(submit());
+  await waitFor(() =>
+    expect(createPost).toHaveBeenCalledWith(expect.objectContaining({ title: '', body: '오늘 독백 연습 팁 있나요' })),
+  );
+});
+
 test('id 가 있으면 내 글을 불러와 고치고, 분류는 바꾸지 않는다', async () => {
   mockParams = { id: 'p1' };
   (api.communityPost as jest.Mock).mockResolvedValue({
@@ -165,7 +190,7 @@ test('id 가 있으면 내 글을 불러와 고치고, 분류는 바꾸지 않�
   expect(screen.getByRole('radio', { name: '자유' })).toBeSelected();
   expect(screen.getByRole('radio', { name: '질문' })).toBeDisabled();
 
-  await fireEvent.changeText(screen.getByLabelText('제목'), '연습실 구하는 팁 있나요');
+  await fireEvent.changeText(screen.getByLabelText('제목 (선택)'), '연습실 구하는 팁 있나요');
   await fireEvent.press(screen.getByRole('button', { name: '저장하기' }));
   await waitFor(() =>
     expect(api.updateCommunityPost).toHaveBeenCalledWith('p1', { title: '연습실 구하는 팁 있나요', body: '조용한 곳을 찾고 있어요', image_ids: [] }),
@@ -311,4 +336,95 @@ test('쓰던 글이 있으면 안드로이드 뒤로 키도 버릴지 묻고, �
   expect(consumed).toBe(true);
   expect(await screen.findByText('쓰던 글을 지울까요?')).toBeOnTheScreen();
   expect(mockRouter.back).not.toHaveBeenCalled();
+});
+
+test('대사 이야기에서 연 글은 그 챌린지 id 로 묶어 올리고, 어느 대사인지 보여 준다(SOMA-1308)', async () => {
+  createPost.mockResolvedValue({ id: 'p5' });
+  mockParams = { category: 'question', challengeId: 'ch-1', line: '가지 마.' };
+  await render(<CommunityNewScreen />);
+
+  expect(screen.getByText('이 대사에 대한 글 · “가지 마.”')).toBeOnTheScreen();
+  await fireEvent.changeText(screen.getByLabelText(/^제목/), '여기서 숨을 어디서 쉬어요?');
+  await fireEvent.changeText(screen.getByLabelText('내용'), '두 번째 줄 앞에서 쉬는지 궁금해요.');
+  await fireEvent.press(screen.getByRole('button', { name: '올리기' }));
+
+  await waitFor(() =>
+    expect(createPost).toHaveBeenCalledWith({
+      category_slug: 'question',
+      title: '여기서 숨을 어디서 쉬어요?',
+      body: '두 번째 줄 앞에서 쉬는지 궁금해요.',
+      image_ids: [],
+      challenge_id: 'ch-1',
+    }),
+  );
+  expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/community-post', params: { id: 'p5' } });
+});
+
+test('쓰는 동안 챌린지가 내려가면(404 challenge_not_found) 알리고, 다시 올리면 쓴 글·사진 그대로 일반 글로 올라간다', async () => {
+  createPost
+    .mockRejectedValueOnce(new ApiError(404, 'challenge_not_found', 'challenge_not_found', 'challenge_not_found'))
+    .mockResolvedValueOnce({ id: 'p6' });
+  picker.pickCommunityImages.mockResolvedValue({ kind: 'picked', uris: ['file:///a.jpg'] });
+  picker.uploadPickedImage.mockResolvedValue('img-a');
+  mockParams = { category: 'question', challengeId: 'ch-1', line: '가지 마.' };
+  await render(<CommunityNewScreen />);
+  await fill('두 번째 줄 앞에서 쉬는지 궁금해요.');
+  await fireEvent.press(screen.getByRole('button', { name: '사진 더하기, 0/5' }));
+  expect(await screen.findByTestId('draft-image-done')).toBeOnTheScreen();
+  await fireEvent.press(submit());
+
+  expect(await screen.findByText('이 대사는 더 이상 볼 수 없어요. 다시 올리면 일반 글로 올라가요.')).toBeOnTheScreen();
+  expect(createPost).toHaveBeenLastCalledWith(expect.objectContaining({ challenge_id: 'ch-1' }));
+  expect(screen.queryByText('이 대사에 대한 글 · “가지 마.”')).not.toBeOnTheScreen();
+  expect(screen.getByLabelText('내용')).toHaveDisplayValue('두 번째 줄 앞에서 쉬는지 궁금해요.');
+
+  await fireEvent.press(submit());
+  await waitFor(() =>
+    expect(createPost).toHaveBeenLastCalledWith({
+      category_slug: 'question',
+      title: '독백 2분 넘으면 감점인가요?',
+      body: '두 번째 줄 앞에서 쉬는지 궁금해요.',
+      image_ids: ['img-a'],
+    }),
+  );
+  expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/community-post', params: { id: 'p6' } });
+});
+
+test('대사에 묶인 글에서는 모집 칩이 없다가, 챌린지가 내려가 묶음이 풀리면 보인다', async () => {
+  createPost.mockRejectedValueOnce(new ApiError(404, 'challenge_not_found', 'challenge_not_found', 'challenge_not_found'));
+  // 모집 글에는 대사를 묶을 칸이 없다 — 켤 수 있으면 대사 묶음이 말없이 사라진다. 「상대역 구하기」로 열려도 같다.
+  mockParams = { category: 'free', kind: 'partner', from: 'challenge_done', challengeId: 'ch-1', line: '가지 마.' };
+  await render(<CommunityNewScreen />);
+  await fireEvent.changeText(await screen.findByLabelText(/^제목/), '여기서 숨을 어디서 쉬어요?');
+  await fireEvent.changeText(screen.getByLabelText('내용'), '두 번째 줄 앞에서 쉬는지 궁금해요.');
+
+  expect(screen.queryByRole('checkbox', { name: '상대역 모집으로 쓰기' })).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText('필요한 역할')).not.toBeOnTheScreen();
+  await fireEvent.press(submit());
+  expect(createPost).toHaveBeenCalledWith(expect.objectContaining({ challenge_id: 'ch-1' }));
+
+  expect(await screen.findByRole('checkbox', { name: '상대역 모집으로 쓰기' })).toBeOnTheScreen();
+});
+
+test('익명으로 올리기를 켜면 미리 표시가 바뀌고 anonymous 를 보낸다', async () => {
+  createPost.mockResolvedValue({ id: 'p9' });
+  await render(<CommunityNewScreen />);
+  await fill();
+
+  const toggle = await screen.findByRole('checkbox', { name: '익명으로 올리기' });
+  expect(screen.getByText('프로필 이름으로 보여요.')).toBeOnTheScreen();
+  await fireEvent.press(toggle);
+  expect(screen.getByText('다른 사람에게는 「익명」으로 보여요. 이름과 사진은 보이지 않아요.')).toBeOnTheScreen();
+  await fireEvent.press(submit());
+
+  await waitFor(() => expect(createPost).toHaveBeenCalledWith(expect.objectContaining({ anonymous: true })));
+});
+
+test('익명을 고르지 않으면 anonymous 를 보내지 않는다', async () => {
+  createPost.mockResolvedValue({ id: 'p9' });
+  await render(<CommunityNewScreen />);
+  await fill();
+  await fireEvent.press(submit());
+  await waitFor(() => expect(createPost).toHaveBeenCalled());
+  expect(createPost.mock.calls[0][0]).not.toHaveProperty('anonymous');
 });

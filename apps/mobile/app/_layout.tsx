@@ -44,7 +44,7 @@ import { HOME_SPLASH_HOLD_MS, afterHomeReady, isHomeReady, shouldHoldSplashForHo
 import { AppHeader } from '@/components/app-header';
 import { HeaderBack } from '@/components/header-back';
 import { pendingAnalysisStore } from '@/lib/analysis-storage';
-import { challengePushTarget, viewDigestTarget } from '@/lib/challenge/notification-center';
+import { challengePushTarget, communityPushPath, viewDigestTarget } from '@/lib/challenge/notification-center';
 import {
   recoveryStatusForConsentGate,
   resolveAnalyzingBootstrapRoute,
@@ -259,6 +259,7 @@ function RootNavigator() {
       // 하루 조회 요약(SOMA-958)은 그날 가장 많이 본 참여작으로 간다.
       const reminder = reminderTarget(data) ?? viewDigestTarget(data);
       if (reminder) openPushTarget(router as unknown as PushOpenRouter, reminder);
+      else if (communityPushPath(data)) openPushTarget(router as unknown as PushOpenRouter, communityPushPath(data) as string);
       else if (challengePushTarget(data)) router.push('/notifications');
     },
     [router],
@@ -546,6 +547,8 @@ function RootNavigator() {
         {/* 배우 게시판(SOMA-873) — 머리는 화면이 NavHeader 로 그린다. */}
         <Stack.Screen name="community-post" options={{ headerShown: false }} />
         <Stack.Screen name="community-new" options={{ headerShown: false }} />
+        <Stack.Screen name="feedback-request" options={{ headerShown: false }} />
+        <Stack.Screen name="community-line" options={{ headerShown: false }} />
         {/* 배우끼리 1:1 메시지(SOMA-1039) — 머리는 화면이 NavHeader 로 그린다. */}
         <Stack.Screen name="messages/index" options={{ headerShown: false }} />
         <Stack.Screen name="messages/[id]" options={{ headerShown: false }} />

@@ -6,6 +6,7 @@ import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View
 
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
+import { RecruitBadge } from '@/components/community/partner-recruit-card';
 import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
 import { Button } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
@@ -26,6 +27,8 @@ import {
   boardFailure,
   boardFailureMessage,
   bodyPreview,
+  hasPostTitle,
+  postHeading,
   categoryChips,
   categoryLabel,
   fallbackCategories,
@@ -67,6 +70,9 @@ export function CommunityBoard({
   const [loadingMore, setLoadingMore] = useState(false);
   /** 지금 보이는 분류. 받는 중에 분류를 바꾸면 늦게 온 옛 결과를 버린다. */
   const shown = useRef('');
+  // 「모집 중만」 — 모집 중인 연습 파트너 모집 글만 모아 본다(SOMA-1309). 받는 중에 바꾸면 늦게 온 옛 결과를 버리는 것도 같다.
+  const [recruiting, setRecruiting] = useState(false);
+  const recruitingRef = useRef(false);
   const nativeAds = useNativeListAds('community_list_native');
 
   useEffect(() => {
@@ -81,15 +87,16 @@ export function CommunityBoard({
   const load = useCallback(
     async (next: string) => {
       shown.current = next;
+      const onlyOpen = recruitingRef.current;
       setError(null);
       try {
-        const result = await api.communityPosts({ category: next || undefined });
-        if (shown.current !== next) return;
+        const result = await api.communityPosts({ category: next || undefined, recruiting: onlyOpen || undefined });
+        if (shown.current !== next || recruitingRef.current !== onlyOpen) return;
         setPosts(result.posts);
         setCursor(result.next_cursor ?? null);
-        if (!next) onSeen(result.posts[0]?.created_at ?? null);
+        if (!next && !onlyOpen) onSeen(result.posts[0]?.created_at ?? null);
       } catch (e) {
-        if (shown.current !== next) return;
+        if (shown.current !== next || recruitingRef.current !== onlyOpen) return;
         setPosts(null);
         setCursor(null);
         setError(boardFailure(e));
@@ -114,6 +121,16 @@ export function CommunityBoard({
     void load(slug);
   };
 
+  const toggleRecruiting = () => {
+    const next = !recruitingRef.current;
+    recruitingRef.current = next;
+    setRecruiting(next);
+    setPosts(null);
+    setCursor(null);
+    logEvent('community_recruiting_filter', { on: next });
+    void load(category);
+  };
+
   const refresh = async () => {
     setRefreshing(true);
     await load(category);
@@ -123,10 +140,11 @@ export function CommunityBoard({
   const loadMore = async () => {
     if (!cursor || loadingMore || error !== null) return;
     const asked = category;
+    const onlyOpen = recruitingRef.current;
     setLoadingMore(true);
     try {
-      const result = await api.communityPosts({ category: asked || undefined, cursor });
-      if (shown.current !== asked) return;
+      const result = await api.communityPosts({ category: asked || undefined, cursor, recruiting: onlyOpen || undefined });
+      if (shown.current !== asked || recruitingRef.current !== onlyOpen) return;
       setPosts((prev) => {
         const have = new Set((prev ?? []).map((p) => p.id));
         return [...(prev ?? []), ...result.posts.filter((p) => !have.has(p.id))];
@@ -175,6 +193,14 @@ export function CommunityBoard({
             onPress={() => pickCategory(c.slug)}
           />
         ))}
+        <Chip
+          label={t('community.recruitingOnly')}
+          size="sm"
+          role="checkbox"
+          selected={recruiting}
+          phLabel="community_recruiting_only"
+          onPress={toggleRecruiting}
+        />
       </ScrollView>
       {error === 'other' ? <InlineError message={boardFailureMessage(error)} onRetry={() => void load(category)} /> : null}
       {error && error !== 'other' ? <InlineEmpty title={boardFailureMessage(error)} /> : null}
@@ -245,13 +271,18 @@ export function PostRow({ post, first, onPress }: { post: CommunityPost; first?:
       accessibilityRole="button"
       ph-label="community_post_row">
       <View style={styles.rowText}>
-        <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
+        <View style={styles.badges}>
+          <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
+          {post.partner_recruitment ? <RecruitBadge status={post.partner_recruitment.status} /> : null}
+        </View>
         <Text style={styles.title} numberOfLines={1}>
-          {post.title}
+          {postHeading(post)}
         </Text>
-        <Text style={styles.preview} numberOfLines={1}>
-          {bodyPreview(post.body)}
-        </Text>
+        {hasPostTitle(post) ? (
+          <Text style={styles.preview} numberOfLines={1}>
+            {bodyPreview(post.body)}
+          </Text>
+        ) : null}
         <View style={styles.meta}>
           <DefaultAvatar size={18} radius={9} seed={avatarSeed(post)} />
           <Text style={styles.metaText} numberOfLines={1}>
@@ -354,8 +385,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     paddingHorizontal: space[1.5],
     paddingVertical: 2,
-    marginBottom: space[1],
   },
+  badges: { flexDirection: 'row', alignItems: 'center', gap: space[1], marginBottom: space[1] },
   title: { ...type.body1Bold, color: palette.text },
   preview: { ...type.body2, color: palette.textSub },
   meta: { flexDirection: 'row', alignItems: 'center', gap: space[1.5], marginTop: space[1] },

@@ -92,8 +92,10 @@ DELETE /v2/comments/{id} gatedUser verify require
 POST /v2/community/blocks gatedUser verify require
 GET /v2/community/categories gatedUser verify require
 DELETE /v2/community/comments/{comment_id} gatedUser verify require
+POST /v2/community/feedback-requests gatedUser verify require
 POST /v2/community/images gatedUser verify require
 POST /v2/community/images/{image_id}/complete gatedUser verify require
+POST /v2/community/partner-recruitments gatedUser verify require
 GET /v2/community/posts gatedUser verify require
 POST /v2/community/posts gatedUser verify require
 DELETE /v2/community/posts/{post_id} gatedUser verify require
@@ -101,8 +103,11 @@ GET /v2/community/posts/{post_id} gatedUser verify require
 PATCH /v2/community/posts/{post_id} gatedUser verify require
 GET /v2/community/posts/{post_id}/comments gatedUser verify require
 POST /v2/community/posts/{post_id}/comments gatedUser verify require
+DELETE /v2/community/posts/{post_id}/feedback-video gatedUser verify require
+GET /v2/community/posts/{post_id}/feedback-video gatedUser verify require
 DELETE /v2/community/posts/{post_id}/likes gatedUser verify require
 POST /v2/community/posts/{post_id}/likes gatedUser verify require
+POST /v2/community/posts/{post_id}/recruitment/close gatedUser verify require
 POST /v2/community/reports gatedUser verify require
 POST /v2/consents - verify require
 GET /v2/consents/documents - skip require

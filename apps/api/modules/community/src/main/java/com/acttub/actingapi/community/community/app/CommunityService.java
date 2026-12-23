@@ -48,10 +48,15 @@ public class CommunityService {
         return community.listCategories();
     }
 
+    /**
+     * @param challengeId 이 공개 챌린지(대사)에 묶인 글만. 챌린지가 공개 상태가 아니면 비어 있다(SOMA-1308)
+     * @param recruitingOnly 참이면 모집 중인 연습 파트너 모집 글만
+     */
     public Page<CommunityPost> listPosts(
-            UUID viewerId, String categorySlug, String cursor, Integer limit) {
+            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit,
+            boolean recruitingOnly) {
         try {
-            return community.listPosts(viewerId, categorySlug, cursor, limit);
+            return community.listPosts(viewerId, categorySlug, challengeId, cursor, limit, recruitingOnly);
         } catch (InvalidCursor exception) {
             throw new ApiException(400, "invalid_cursor", exception);
         }
@@ -72,14 +77,25 @@ public class CommunityService {
         return post;
     }
 
-    /** @param imageIds 붙일 사진(보여 줄 순서, 0~5장). {@code null} 은 없음이다 */
     public CommunityPost createPost(
             UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds) {
+        return createPost(authorId, categorySlug, title, body, anonymous, imageIds, null);
+    }
+
+    /**
+     * @param imageIds 붙일 사진(보여 줄 순서, 0~5장). {@code null} 은 없음이다
+     * @param challengeId 글을 묶을 공개 챌린지(대사별 이야기, SOMA-1308). 없으면 {@code null}, 없거나 공개가 아니면 404 {@code challenge_not_found}
+     */
+    public CommunityPost createPost(
+            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds,
+            UUID challengeId) {
         rejectContactInfo(title, body);
         List<UUID> attach = imageIds == null ? List.of() : imageIds;
         images.requireAttachable(authorId, attach);
         try {
-            return community.createPost(authorId, categorySlug, title, body, anonymous, attach);
+            return community.createPost(authorId, categorySlug, title, body, anonymous, attach, challengeId);
+        } catch (ChallengeNotFound exception) {
+            throw new ApiException(404, "challenge_not_found", exception);
         } catch (CommunityContentNotFound exception) {
             throw new ApiException(404, "category_not_found", exception);
         } catch (InvalidImage exception) {
@@ -148,10 +164,12 @@ public class CommunityService {
     }
 
     public CommunityComment createComment(
-            UUID postId, UUID authorId, String body, boolean anonymous) {
+            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId) {
         rejectContactInfo(null, body);
         try {
-            return community.createComment(postId, authorId, body, anonymous);
+            return community.createComment(postId, authorId, body, anonymous, parentCommentId);
+        } catch (ParentCommentNotFound exception) {
+            throw commentNotFound(exception);
         } catch (CommunityContentNotFound exception) {
             throw postNotFound(exception);
         }
@@ -203,7 +221,7 @@ public class CommunityService {
     public Optional<PostHeadline> postHeadline(UUID postId, UUID viewerId) {
         try {
             CommunityPost post = community.getPost(postId, viewerId);
-            return Optional.of(new PostHeadline(post.id(), post.title()));
+            return Optional.of(new PostHeadline(post.id(), post.title().isBlank() ? firstLine(post.body()) : post.title()));
         } catch (CommunityContentNotFound exception) {
             return Optional.empty();
         }
@@ -230,8 +248,18 @@ public class CommunityService {
         reportNotifier.filed(new CommunityReportNotifier.Notice("conversation", conversationId, reason, detail));
     }
 
+    /** 제목 없는 글(SOMA-1306)의 대화방 머리 — 본문 첫 줄. */
+    private static String firstLine(String body) {
+        return body.strip().lines().findFirst().orElse("").strip();
+    }
+
     /** 대화방 머리의 한 줄. */
     public record PostHeadline(UUID id, String title) {
+    }
+
+    /** 보는 사람에게 보이는 글 하나(조회수는 올리지 않는다). 없거나 가려졌거나 글쓴이를 차단했으면 404 post_not_found. */
+    public CommunityPost visiblePost(UUID postId, UUID viewerId) {
+        return getPost(postId, viewerId);
     }
 
     private CommunityPost getPost(UUID postId, UUID viewerId) {

@@ -32,16 +32,39 @@ public record CommunityPost(
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
         String status,
-        List<PostImage> images) {
+        List<PostImage> images,
+        ChallengeRef challenge) {
 
     public CommunityPost {
         images = images == null ? List.of() : List.copyOf(images);
     }
 
+    /** 대사 연결이 없는 글(챌린지에 묶이지 않은 일반 게시판 글). */
+    public CommunityPost(
+            UUID id, UUID authorId, boolean anonymous, String categorySlug, String categoryName, String authorNickname,
+            String title, String body, int likeCount, int commentCount, int viewCount, boolean likedByMe, boolean mine,
+            OffsetDateTime createdAt, OffsetDateTime updatedAt, String status, List<PostImage> images) {
+        this(id, authorId, anonymous, categorySlug, categoryName, authorNickname, title, body, likeCount, commentCount,
+                viewCount, likedByMe, mine, createdAt, updatedAt, status, images, null);
+    }
+
+    /**
+     * 글이 묶인 공개 챌린지의 대사(SOMA-1308). 챌린지 id 로만 묶고 문구는 보여 주기용 사본이다. 개인 대본·영상·연습자 정보는
+     * 담지 않는다. 챌린지가 가려지거나 지워졌으면 글에는 {@code null} 로 온다.
+     */
+    public record ChallengeRef(UUID id, String line, String work, String character) {
+    }
+
+    /** 글에 묶인 챌린지 대사를 채운(또는 비운) 같은 글. */
+    public CommunityPost withChallenge(ChallengeRef value) {
+        return new CommunityPost(id, authorId, anonymous, categorySlug, categoryName, authorNickname, title, body,
+                likeCount, commentCount, viewCount, likedByMe, mine, createdAt, updatedAt, status, images, value);
+    }
+
     /** 붙은 사진(보여 줄 순서)을 채운 같은 글. 사진은 글 행과 따로 한 번에 읽어 붙인다. */
     public CommunityPost withImages(List<PostImage> value) {
         return new CommunityPost(id, authorId, anonymous, categorySlug, categoryName, authorNickname, title, body,
-                likeCount, commentCount, viewCount, likedByMe, mine, createdAt, updatedAt, status, value);
+                likeCount, commentCount, viewCount, likedByMe, mine, createdAt, updatedAt, status, value, challenge);
     }
 
     /**

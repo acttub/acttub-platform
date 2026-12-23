@@ -29,6 +29,8 @@ const CASES = [
   ['분류 목록', () => api.communityCategories(), { method: 'GET', path: '/v2/community/categories', body: null }],
   ['전체 글 목록', () => api.communityPosts(), { method: 'GET', path: '/v2/community/posts', body: null }],
   ['분류·커서 글 목록', () => api.communityPosts({ category: 'audition', cursor: 'abc' }), { method: 'GET', path: '/v2/community/posts?category=audition&cursor=abc', body: null }],
+  ['대사별 글 목록(챌린지 id)', () => api.communityPosts({ challengeId: P, cursor: 'abc' }), { method: 'GET', path: `/v2/community/posts?challenge_id=${P}&cursor=abc`, body: null }],
+  ['대사에 묶어 글 올리기', () => api.createCommunityPost({ category_slug: 'question', title: '제목', body: '내용', image_ids: [], challenge_id: P }), { method: 'POST', path: '/v2/community/posts', body: { category_slug: 'question', title: '제목', body: '내용', image_ids: [], challenge_id: P } }],
   ['글 상세', () => api.communityPost(P), { method: 'GET', path: `/v2/community/posts/${P}`, body: null }],
   ['글 올리기(사진 id 순서대로)', () => api.createCommunityPost({ category_slug: 'free', title: '제목', body: '내용', image_ids: [id(7), id(8)] }), { method: 'POST', path: '/v2/community/posts', body: { category_slug: 'free', title: '제목', body: '내용', image_ids: [id(7), id(8)] } }],
   ['글 고치기(제목·내용·사진)', () => api.updateCommunityPost(P, { title: '제목', body: '내용', image_ids: [] }), { method: 'PATCH', path: `/v2/community/posts/${P}`, body: { title: '제목', body: '내용', image_ids: [] } }],

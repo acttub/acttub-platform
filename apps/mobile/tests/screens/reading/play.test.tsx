@@ -1851,7 +1851,7 @@ test('완료 화면에 상대역 구하기·물어보기 줄이 있고, 누르�
     params: expect.objectContaining({ category: 'free', from: 'reading_done', kind: 'partner', title: expect.stringMatching(/^\[상대역 구함\] /) }),
   });
   const partner = jest.mocked(mockRouter.push).mock.calls.at(-1)?.[0] as { params: { body: string } };
-  expect(partner.params.body).toMatch(/^같이 리딩할 상대역을 구해요\.\n작품: .+\n제 배역: .+\n원하는 방법·시간: $/);
+  expect(partner.params.body).toMatch(/^같이 리딩할 상대역을 구해요\.\n작품: .+\n제 배역: .+$/);
 
   await fireEvent.press(screen.getByRole('button', { name: '다른 배우한테 물어보기' }));
   expect(mockRouter.push).toHaveBeenLastCalledWith({
