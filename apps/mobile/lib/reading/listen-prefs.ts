@@ -46,10 +46,16 @@ export function normalizeRate(value: unknown): ReadingRate {
 
 /** 적은 글을 쉬는 시간(초)으로 — 소수 한 자리까지, 쉼표도 소수점으로 본다. 숫자가 아니거나 범위 밖이면 null. */
 export function parsePause(text: string): number | null {
+  const n = readPauseNumber(text);
+  return n !== null && n >= PAUSE_MIN_SEC && n <= PAUSE_MAX_SEC ? n : null;
+}
+
+/** 적은 글의 숫자(소수 한 자리로 반올림, 쉼표는 소수점) — 범위는 보지 않는다. 숫자가 아니면 null. */
+function readPauseNumber(text: string): number | null {
   const raw = (text ?? '').trim().replace(',', '.');
   if (!/^\d+(\.\d*)?$|^\.\d+$/.test(raw)) return null;
   const n = Math.round(Number(raw) * 10) / 10;
-  return Number.isFinite(n) && n >= PAUSE_MIN_SEC && n <= PAUSE_MAX_SEC ? n : null;
+  return Number.isFinite(n) ? n : null;
 }
 
 export function normalizePause(value: unknown): number {
@@ -91,4 +97,36 @@ export function rateLabel(rate: number): string {
 /** 자동 넘김에서 내 차례에 쉬는 시간(ms) — 고른 초 그대로다. 읽는 속도와 상관없다. */
 export function pauseMsFor(pauseSec: number): number {
   return normalizePause(pauseSec) * 1000;
+}
+
+/**
+ * 쉬는 시간 칸을 떠날 때(SOMA-1290) — 숫자면 0.5~30초 안으로 당겨 받는다(40 → 30, 0 → 0.5). 숫자가 아니면 null 이라
+ * 화면이 마지막 바른 값으로 돌린다. 적는 동안의 검사는 parsePause 그대로다(범위 밖이면 칸이 빨갛고 시작이 막힌다).
+ */
+export function clampPause(text: string): number | null {
+  const n = readPauseNumber(text);
+  return n === null ? null : Math.min(PAUSE_MAX_SEC, Math.max(PAUSE_MIN_SEC, n));
+}
+
+/**
+ * 리딩 시작 화면에서 설정을 접었을 때의 한 줄(SOMA-1290) — 고를 수 있는 것만 지금 값으로 늘어놓는다.
+ * - full(배역을 나눠 읽음): 넘기기 · 속도 · 가리기. 정한 시간 넘기기는 쉬는 초를 같이(「정한 시간 2초」).
+ * - mono(독백): 넘기기를 고르지 않으니 속도 · 가리기.
+ * - listenAll(전체 듣기): 내 차례가 없으니 속도만.
+ */
+export type ListenScope = 'full' | 'mono' | 'listenAll';
+
+export function listenSummary(
+  { scope, prefs, masked }: { scope: ListenScope; prefs: ListenPrefs; masked: boolean },
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string {
+  const rate = t('reading.rateValue', { rate: rateLabel(prefs.rate) });
+  if (scope === 'listenAll') return rate;
+  const mask = t(masked ? 'reading.maskSummaryOn' : 'reading.maskSummaryOff');
+  if (scope === 'mono') return [rate, mask].join(' · ');
+  const advance =
+    prefs.advanceMode === 'timed'
+      ? t('reading.advanceTimedSummary', { sec: normalizePause(prefs.pauseSec) })
+      : t(prefs.advanceMode === 'manual' ? 'reading.advanceManual' : 'reading.advanceVoice');
+  return [advance, rate, mask].join(' · ');
 }

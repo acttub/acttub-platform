@@ -43,7 +43,8 @@ import org.springframework.stereotype.Component;
  * 경고만 남긴다)도 그 일의 일부다. 배선이 아닌데 루트에 있는 첫 파일이며, 루트를 "여럿을
  * 조립하는 것"이 아니라 <b>"어느 하위에도 속하지 않는 것"</b>의 자리로 읽는다.
  *
- * <p>어떤 실패도 기동을 막지 않는다. 문서 시딩이 안 됐다고 앱이 뜨지 않으면 그 편이 더 나쁘다.
+ * <p>여기서 난 실패는 기동을 막지 않는다. 문서 시딩이 안 됐다고 앱이 뜨지 않으면 그 편이 더 나쁘다. manifest 자체를 못
+ * 읽을 때만 {@link DeployedReconsentSchedule} 이 먼저 기동을 멈춘다.
  */
 @Component
 public class ConsentDocumentPublisher implements ApplicationRunner {
@@ -103,9 +104,9 @@ public class ConsentDocumentPublisher implements ApplicationRunner {
     public int publish() throws Exception {
         Resource manifest = resource("manifest.json");
         if (!manifest.exists()) {
-            // 기동은 계속하되 조용히 넘기지 않는다. manifest 는 jar 에 실리므로 없다는 것은 포장이나
-            // `CONSENT_DOCS_DIR` 설정이 틀렸다는 뜻이고, 그러면 새 판이 발행되지 않아 API 가 옛 판을
-            // 현재 판으로 돌려준다 — 새 수집이 옛 동의로 켜질 수 있다. `run` 이 실패로 보고한다.
+            // 조용히 넘기지 않는다. manifest 는 jar 에 실리므로 없다는 것은 포장이나 `CONSENT_DOCS_DIR` 설정이
+            // 틀렸다는 뜻이고, 그러면 새 판이 발행되지 않아 API 가 옛 판을 현재 판으로 돌려준다 — 새 수집이
+            // 옛 동의로 켜질 수 있다.
             throw new java.io.FileNotFoundException("consent documents manifest is missing: " + manifest);
         }
 

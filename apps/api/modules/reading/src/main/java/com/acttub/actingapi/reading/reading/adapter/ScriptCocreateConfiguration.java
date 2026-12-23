@@ -37,11 +37,11 @@ public class ScriptCocreateConfiguration {
      */
     @Bean
     ScriptCocreateService scriptCocreateService(
-            ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts, ObjectMapper mapper, Clock clock,
-            ObjectProvider<ScriptPlan> plan,
+            ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts, ObjectMapper mapper,
+            com.acttub.actingapi.platform.observability.LlmTelemetry telemetry, Clock clock, ObjectProvider<ScriptPlan> plan,
             @Value("${SAMPLE_SCRIPT_FREE_DAILY_LIMIT:3}") int freeDailyLimit,
             @Value("${SAMPLE_SCRIPT_PRO_DAILY_LIMIT:20}") int proDailyLimit) {
-        return new ScriptCocreateService(cocreations, model, scripts, mapper, clock,
+        return new ScriptCocreateService(cocreations, model, scripts, mapper, telemetry, clock,
                 bound -> ThreadLocalRandom.current().nextInt(bound), plan.getIfAvailable(() -> ScriptPlan.UNLIMITED),
                 new ScriptCocreateService.DailyLimits(freeDailyLimit, proDailyLimit));
     }

@@ -6,9 +6,10 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter;
+import com.acttub.actingapi.coaching.coach.domain.PurposeRouter;
+import com.acttub.actingapi.platform.resource.AppResources;
 
 /** Only tasks selected by application routing are sent to the coach. */
 final class DirectVideoPrompts {
@@ -289,8 +290,7 @@ final class DirectVideoPrompts {
 
     private static java.util.Optional<String> optionalResource(String name) {
         String path = "/coaching/direct-video/" + name + ".txt";
-        return StructuredJson.class.getResource(path) == null ? java.util.Optional.empty()
-                : java.util.Optional.of(StructuredJson.textResource(path).strip());
+        return AppResources.exists(path) ? java.util.Optional.of(AppResources.text(path).strip()) : java.util.Optional.empty();
     }
 
     static String forRoutes(List<DirectVideoRoute> routes) {
@@ -298,11 +298,44 @@ final class DirectVideoPrompts {
                 .collect(Collectors.joining("\n\n"));
     }
     private static String resource(String name) {
-        return StructuredJson.textResource("/coaching/direct-video/" + name + ".txt").strip();
+        return AppResources.text("/coaching/direct-video/" + name + ".txt").strip();
     }
 
     /** 목적별 코칭 프롬프트(SOMA-719). coaching/direct-video/purpose/<이름>.txt */
     static String purposeResource(String name) {
         return resource("purpose/" + name);
+    }
+
+    // 하나라도 빠졌으면 이 클래스가 초기화되지 않는다(CoachEngine 이 켜질 때 초기화한다).
+    static {
+        requiredFiles().forEach(DirectVideoPrompts::resource);
+    }
+
+    /**
+     * 이 클래스와 {@link PurposeLoop} 가 이름으로 꺼내는 지시문 전부. 자문위원 개인 프롬프트는 자문위원 목록을 읽는
+     * {@code PostgresCoachPersonas} 가 확인한다. 나머지 파일과 이 목록이 같은지는 {@code DirectVideoPromptsFilesTest} 가 본다.
+     */
+    static List<String> requiredFiles() {
+        var names = new ArrayList<>(List.of("common", "classifier", "no-audio", "practice-loop", "practice-loop.en",
+                "practice-loop-continue", "practice-loop-continue.en", "practice-loop-polish", "practice-loop-shorten",
+                "practice-loop-classify", "practice-loop-turn", "practice-loop-turn.en", "evidence/practice-loop-turn",
+                "openings/rejected", "personas/b1"));
+        for (DirectVideoRoute route : DirectVideoRoute.values()) names.add(route.id);
+        for (String language : List.of("ko", "en")) {
+            for (String task : TASK_FILES.values()) names.add("tasks/" + language + "/" + task);
+            for (String[] root : ROOTS) names.add("roots/" + language + "/" + root[2]);
+        }
+        for (String task : EVIDENCE_TASKS) names.add("evidence/tasks/ko/" + task);
+        for (PurposeRouter.Purpose purpose : PurposeRouter.Purpose.values()) {
+            for (String part : List.of("first", "path", "wrap")) names.add("purpose/" + purpose.dir + "/" + part);
+        }
+        for (String name : List.of("first-common", "turn", "direct", "asked", "answer-after-wrap",
+                "common/answer", "common/accept", "common/easy", "common/propose", "common/method",
+                "evaluate/another", "stuck/line", "stuck/seen", "character/cell", "character/wrap-card",
+                "talk/mode", "talk/direct", "talk/stuck/line", "talk/character/cell", "talk/character/wrap-card",
+                "talk/concern/need", "reading/mode", "reading/direct", "reading/try")) {
+            names.add("purpose/" + name);
+        }
+        return names;
     }
 }

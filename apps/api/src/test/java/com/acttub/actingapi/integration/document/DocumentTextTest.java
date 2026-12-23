@@ -13,11 +13,13 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -25,10 +27,13 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -118,6 +123,51 @@ class DocumentTextTest {
         }
         assertThat(Files.size(bomb)).as("작은 파일이 크게 풀린다").isLessThan(2_000_000);
         assertThat(read(bomb)).isEqualTo(new DocumentText.Unreadable("too_large"));
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 마지막 문단 뒤에 메모가 아닌 레코드가 남은 hwp 도 본문을 읽고 끝난다(hwplib 의 메모 읽기는 여기서 끝나지 않는다)")
+    void hwpWithALeftoverRecordIsRead() throws Exception {
+        Reading reading = new Reading(HwpSamples.withLeftoverRecord(dir.resolve("leftover.hwp")));
+        assertThat(reading.join(Duration.ofSeconds(10))).isEqualTo(new DocumentText.Text("\n" + ROOFTOP));
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: hwplib 가 제자리를 도는 hwp 도 끊으면 바로 멈춘다 — 시간 상한이 읽기 자리를 되찾는다")
+    void aHwpThatNeverEndsStopsWhenInterrupted() throws Exception {
+        Reading reading = new Reading(HwpSamples.endless(dir.resolve("endless.hwp")));
+        assertThat(reading.join(Duration.ofMillis(500))).as("끊기 전에는 끝나지 않는 파일이다").isNull();
+        reading.thread.interrupt();
+        assertThat(reading.join(Duration.ofSeconds(5))).isEqualTo(new DocumentText.Unreadable("interrupted"));
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 글자 없이 그리기만 끝없이 되풀이하는 PDF 도 끊으면 바로 멈춘다 — 시간 상한이 읽기 자리를 되찾는다")
+    void aPdfThatNeverEndsStopsWhenInterrupted() throws Exception {
+        Reading reading = new Reading(endlessPdf("endless.pdf"));
+        assertThat(reading.join(Duration.ofSeconds(1))).as("끊기 전에는 끝나지 않는 파일이다").isNull();
+        reading.thread.interrupt();
+        assertThat(reading.join(Duration.ofSeconds(5))).isEqualTo(new DocumentText.Unreadable("interrupted"));
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 배포용 hwp 는 암호를 풀어 본문을 읽는다")
+    void distributionHwpIsRead() throws Exception {
+        assertThat(read(HwpSamples.distribution(dir.resolve("distributed.hwp")))).isEqualTo(read(resource("rooftop.hwp")));
+    }
+
+    private static final class Reading {
+        private final AtomicReference<DocumentText.Extracted> result = new AtomicReference<>();
+        private final Thread thread;
+
+        Reading(Path file) {
+            thread = Thread.ofPlatform().daemon(true).start(() -> result.set(read(file)));
+        }
+
+        DocumentText.Extracted join(Duration wait) throws InterruptedException {
+            thread.join(wait);
+            return result.get();
+        }
     }
 
     @Test
@@ -330,6 +380,32 @@ class DocumentTextTest {
                         content.endText();
                     }
                 }
+            }
+            document.save(file.toFile());
+        }
+        return file;
+    }
+
+    /** 양식(Form XObject)이 다음 양식을 열 번씩 부르기를 열두 겹 한 PDF. 파일은 작지만 그리기는 10^12 번이다. */
+    private Path endlessPdf(String name) throws IOException {
+        Path file = dir.resolve(name);
+        try (PDDocument document = new PDDocument()) {
+            PDFormXObject inner = null;
+            for (int depth = 0; depth < 12; depth++) {
+                PDFormXObject form = new PDFormXObject(document);
+                form.setBBox(new PDRectangle(100, 100));
+                PDResources resources = new PDResources();
+                form.setResources(resources);
+                String body = inner == null ? "0 0 m\n" : ("/" + resources.add(inner).getName() + " Do\n").repeat(10);
+                try (var out = form.getContentStream().createOutputStream()) {
+                    out.write(body.getBytes(StandardCharsets.US_ASCII));
+                }
+                inner = form;
+            }
+            PDPage page = new PDPage();
+            document.addPage(page);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                content.drawForm(inner);
             }
             document.save(file.toFile());
         }

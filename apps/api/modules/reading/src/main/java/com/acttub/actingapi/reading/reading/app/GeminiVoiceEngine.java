@@ -54,6 +54,6 @@ public final class GeminiVoiceEngine implements VoiceEngine {
     /** 긴 줄은 문장 단위로 나눠 동시에 만들고 하나의 WAV로 잇는다. */
     @Override
     public Voiced synthesize(String text, String voice, Purpose purpose, Instant deadline) {
-        return new Voiced(WavPcm.join(VoiceChunks.each(text, part -> synthesizer.synthesizePcm(part, voice))), ID);
+        return new Voiced(WavPcm.join(VoiceChunks.each(text, part -> synthesizer.synthesizePcm(part, voice))), ID, true);
     }
 }

@@ -27,6 +27,7 @@ import com.acttub.actingapi.community.challenge.domain.ShareFrames;
 import com.acttub.actingapi.community.challenge.domain.ShareFrames.Card;
 import com.acttub.actingapi.community.challenge.domain.ShareFrames.Palette;
 import com.acttub.actingapi.community.challenge.domain.ShareFrames.Rect;
+import com.acttub.actingapi.platform.resource.AppResources;
 
 /**
  * 공유 프레임의 틀 그림 (challenge.entry 공유 프레임, SOMA-1156). 영상 창 자리만 투명하게 뚫고 나머지(배경·필름 구멍·머리줄·
@@ -273,7 +274,7 @@ final class ShareFrameOverlay {
     static Color color(int argb) { return new Color(argb, true); }
 
     private static Font font(String name) {
-        try (InputStream in = resource(name)) {
+        try (InputStream in = AppResources.open("/share-frame/" + name)) {
             return Font.createFont(Font.TRUETYPE_FONT, in);
         } catch (IOException | FontFormatException failure) {
             throw new IllegalStateException("share frame font " + name, failure);
@@ -281,7 +282,7 @@ final class ShareFrameOverlay {
     }
 
     private static BufferedImage image(String name) {
-        try (InputStream in = resource(name)) {
+        try (InputStream in = AppResources.open("/share-frame/" + name)) {
             BufferedImage read = ImageIO.read(in);
             BufferedImage argb = new BufferedImage(read.getWidth(), read.getHeight(), BufferedImage.TYPE_INT_ARGB);
             Graphics2D g = argb.createGraphics();
@@ -292,12 +293,6 @@ final class ShareFrameOverlay {
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
-    }
-
-    private static InputStream resource(String name) throws IOException {
-        InputStream in = ShareFrameOverlay.class.getResourceAsStream("/share-frame/" + name);
-        if (in == null) throw new IOException("missing resource /share-frame/" + name);
-        return in;
     }
 
     /** 모양(알파)은 그대로 두고 색을 한 가지로 칠한다 — 파랑·검정 프레임의 흰 워드마크. */

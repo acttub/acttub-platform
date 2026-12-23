@@ -20,31 +20,22 @@ export type ApiFetchOptions = {
    * 요청(이관 코드 받기)이 쓴다 — 게스트가 없으면 다룰 자료도 없다.
    */
   startGuest?: boolean;
-  /**
-   * true 면 성공 응답이 text/event-stream 일 때 본문을 읽지 않고 ApiResponse.stream 으로 넘긴다.
-   * 실패 응답과 스트림이 아닌 성공 응답은 평소처럼 읽는다.
-   */
-  stream?: boolean;
 };
 
 export type ApiResponse<T> = {
   status: number;
   data: T;
-  /** options.stream 이고 응답이 이벤트 스트림일 때만 있다. 이때 data 는 비어 있다. */
-  stream?: ReadableStream<Uint8Array>;
 };
 
 function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
 }
 
-/** 공용 클라이언트가 보내는 본문 — JSON 문자열이거나 multipart(FormData, 리딩 녹음 올리기) */
-type RequestBody = string | FormData | undefined;
+/** 공용 클라이언트가 보내는 본문 — JSON 문자열 */
+type RequestBody = string | undefined;
 
 function serializeBody(body: unknown): RequestBody {
   if (body === undefined) return undefined;
-  // multipart 는 그대로 보낸다. 경계(boundary)는 브라우저가 Content-Type 에 붙인다.
-  if (typeof FormData !== "undefined" && body instanceof FormData) return body;
   // 멱등 재시도 계층은 이미 직렬화한 문자열을 넘겨 같은 바이트를 재사용한다.
   return typeof body === "string" ? body : JSON.stringify(body);
 }
@@ -91,19 +82,6 @@ async function fetchResponse(
     }
     throw error;
   }
-}
-
-function isEventStream(response: Response): boolean {
-  return (response.headers.get("Content-Type") ?? "").includes("text/event-stream");
-}
-
-function wantsStream(response: Response, options: ApiFetchOptions): boolean {
-  return options.stream === true && response.ok && response.body !== null && isEventStream(response);
-}
-
-function responsePayload(response: Response, options: ApiFetchOptions): Promise<unknown> {
-  if (wantsStream(response, options)) return Promise.resolve(undefined);
-  return parsePayload(response, "API");
 }
 
 // 한 요청이 시트를 띄우는 횟수. 결정하는 사이 새 판이 나오면 한 번 더 묻고, 그래도
@@ -166,7 +144,7 @@ async function sendWithSession(
   const failedAccess = session instanceof Promise ? await session : session;
 
   let response = await fetchResponse(path, options, body, failedAccess);
-  let payload = await responsePayload(response, options);
+  let payload = await parsePayload(response, "API");
 
   if (response.status === 401 && auth) {
     let renewedAccess = await refreshAccessToken(failedAccess ?? undefined);
@@ -177,7 +155,7 @@ async function sendWithSession(
     if (!renewedAccess) throw responseError(response, payload);
 
     response = await fetchResponse(path, options, body, renewedAccess);
-    payload = await responsePayload(response, options);
+    payload = await parsePayload(response, "API");
   }
 
   // 앱으로 옮겨진 게스트의 남은 액세스 토큰. account_deactivated 보다 먼저 가른다. 하려던 일을
@@ -193,7 +171,7 @@ async function sendWithSession(
     if (startsGuest(options)) {
       const guestAccess = await ensureGuestSession();
       response = await fetchResponse(path, options, body, guestAccess);
-      payload = await responsePayload(response, options);
+      payload = await parsePayload(response, "API");
     }
   }
   return { response, payload };
@@ -208,9 +186,6 @@ export async function apiFetch<T>(
   for (let prompts = 0; ; prompts += 1) {
     const { response, payload } = await sendWithSession(path, options, body);
     if (response.ok) {
-      if (wantsStream(response, options)) {
-        return { status: response.status, data: undefined as T, stream: response.body as ReadableStream<Uint8Array> };
-      }
       return {
         status: response.status,
         data: payload as T,

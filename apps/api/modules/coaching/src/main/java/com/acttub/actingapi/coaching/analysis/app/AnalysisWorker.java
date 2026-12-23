@@ -133,6 +133,19 @@ public class AnalysisWorker {
                         exception,
                         new FailureContext("AnalysisWorker.complete", operationId));
             } catch (Exception exception) {
+                if (cutOffByShutdown(exception)) {
+                    // 서버가 꺼지며 스케줄러가 끊었다 — 실패가 아니니 보고하지 않고 대기로 돌려 다음 서버가 다시 분석하게 한다(SOMA-1332).
+                    // 인터럽트 표시가 남아 있으면 쉬는 연결이 없을 때 DB 풀이 연결을 내주지 않아 반납이 깨진다 — 반납 동안만 지운다.
+                    boolean interrupted = Thread.interrupted();
+                    try {
+                        release(operationId, leaseToken, "shutdown", now);
+                    } finally {
+                        if (interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    return true;
+                }
                 LOGGER.log(Level.WARNING, "analysis failed: " + operationId, exception);
                 String errorCode = errorCode(exception);
                 if (!"unsupported_media".equals(errorCode)) {
@@ -188,6 +201,21 @@ public class AnalysisWorker {
 
     public int sweep(Instant now) {
         return store.sweepMaxAttempts(now);
+    }
+
+    /** 스케줄러가 끄며 인터럽트했다. 모델 클라이언트는 인터럽트를 예외로 감싸면서 표시를 되살린다. */
+    private static boolean cutOffByShutdown(Throwable failure) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            // InterruptedIOException 은 보지 않는다 — 읽기·연결·호출 시간 초과(SocketTimeoutException, 저장소 클라이언트의
+            // ConnectTimeoutException, OkHttp 의 호출 시한)도 그 타입이라 시간 초과가 종료로 읽힌다.
+            if (cause instanceof InterruptedException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static String errorCode(Throwable exception) {

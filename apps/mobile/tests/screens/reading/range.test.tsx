@@ -4,7 +4,7 @@ import { AppState, Linking } from 'react-native';
 import ReadingRange from '@/app/reading/range';
 import { micPermissionState, requestMicPermission } from '@/hooks/use-reading-mic';
 import { ApiError } from '@/lib/api-request';
-import { getCurrent, getCurrentSession, resetReadingState } from '@/lib/reading/store';
+import { getCurrent, getCurrentSession, resetReadingState, updateCurrent } from '@/lib/reading/store';
 import { isFirstReadingSession } from '@/lib/reading/first-reading';
 import * as engine from '@/lib/reading/tts/engine';
 import { logEvent } from '@/lib/analytics';
@@ -57,6 +57,8 @@ beforeEach(async () => {
   jest.mocked(requestMicPermission).mockResolvedValue('granted');
   // 핸즈프리·속도는 기기에 남는다 — 테스트끼리 섞이지 않게 비운다.
   await require('@react-native-async-storage/async-storage').default.removeItem('acttub.reading.listenPrefs');
+  // 대본마다 기억하는 가리기도 비운다 — 요약(SOMA-1290)에 「가리기 켬」이 앞 테스트에서 새지 않게.
+  await require('@react-native-async-storage/async-storage').default.removeItem('acttub.reading.devicePrefs');
 });
 
 async function show(detail = TWO_SCENES) {
@@ -66,6 +68,8 @@ async function show(detail = TWO_SCENES) {
 }
 
 const startButton = (_count: number) => screen.getByText(/^(이 구간 대사 \d+개 연습하기|마이크 켜고 시작하기)$/);
+/** 넘기기·속도·가리기는 한 줄 요약으로 접혀 있다 — [바꾸기]로 그 자리에서 편다(SOMA-1290). */
+const expandSettings = () => fireEvent.press(screen.getByRole('button', { name: /^바꾸기/ }));
 
 test('현재 대본이 없으면 내 대본으로 돌아가는 길을 보여 준다', async () => {
   resetReadingState();
@@ -88,6 +92,7 @@ test('처음 연습하는 대본은 대본 전체가 기본 구간이고, 배역
 
   await fireEvent.press(screen.getByText('민재'));
   expect(screen.queryByText('전체 듣기 · 대사 5개')).not.toBeOnTheScreen();
+  await expandSettings();
   expect(screen.getByText('내 차례 넘기기')).toBeOnTheScreen();
   expect(startButton(5)).toBeOnTheScreen();
 });
@@ -105,6 +110,7 @@ test('전체 듣기: 내 배역 없이 마이크를 묻지 않고 녹음 없는 
 test('내 차례 넘기기(SOMA-1053): 셋 중 기본은 목소리로 넘기기이고, 고른 것의 설명만 한 줄 보인다', async () => {
   const server = await show();
   await fireEvent.press(screen.getByText('민재'));
+  await expandSettings();
   expect(screen.getByRole('radio', { name: '목소리로 넘기기' })).toBeSelected();
   expect(screen.getByText('말을 마치면 다음 대사로 넘어가요')).toBeOnTheScreen();
   expect(screen.queryByText('[다음]을 눌러야 넘어가요. 녹음은 그대로 해요')).not.toBeOnTheScreen();
@@ -125,6 +131,7 @@ test('[다음]으로만 넘기기: 마이크를 묻고 녹음하는 manual 회�
   jest.mocked(micPermissionState).mockResolvedValue('ask');
   const server = await show();
   await fireEvent.press(screen.getByText('민재'));
+  await expandSettings();
   await fireEvent.press(screen.getByRole('radio', { name: '[다음]으로만 넘기기' }));
   await fireEvent.press(startButton(5));
 
@@ -141,6 +148,7 @@ test('예전 판이 남긴 자동 넘김(handsFree=true)은 「정한 시간 쉬
   await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ handsFree: true, rate: 1, pauseSec: 4 }));
   await show();
   await fireEvent.press(screen.getByText('민재'));
+  await expandSettings();
   await waitFor(() => expect(screen.getByRole('radio', { name: '정한 시간 쉬고 넘기기' })).toBeSelected());
   expect(screen.getByLabelText('쉬는 시간')).toHaveDisplayValue('4');
 });
@@ -156,6 +164,7 @@ test('정한 시간 쉬고 넘기기·쉬는 시간·읽는 속도: 고른 값�
   jest.mocked(micPermissionState).mockResolvedValue('ask');
   const server = await show();
   await fireEvent.press(screen.getByText('민재'));
+  await expandSettings();
   expect(screen.queryByLabelText('쉬는 시간')).not.toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('radio', { name: '정한 시간 쉬고 넘기기' }));
   // 켜면 쉬는 시간 입력칸이 보이고 기본은 2초다. 범위 밖은 안내만 하고 받지 않는다.
@@ -179,6 +188,7 @@ test('정한 시간 쉬고 넘기기·쉬는 시간·읽는 속도: 고른 값�
 test('정한 시간 쉬고 넘기기에서 쉬는 시간이 범위 밖이면 시작 버튼이 막힌다(1.2.0 QA 12/1)', async () => {
   const server = await show();
   await fireEvent.press(screen.getByText('민재'));
+  await expandSettings();
   await fireEvent.press(screen.getByRole('radio', { name: '정한 시간 쉬고 넘기기' }));
   await fireEvent.changeText(screen.getByLabelText('쉬는 시간'), '0');
   expect(startButton(5)).toBeDisabled();
@@ -202,6 +212,7 @@ test('배역과 대사 보기를 골라 시작하면 회차를 만들고 대사 
   const server = await show();
   await fireEvent.press(screen.getByText('민재'));
   await fireEvent.press(screen.getByText('서연'));
+  await expandSettings();
   // 가리기는 「내 대사 가리기」 스위치 하나다(UX 가이드, 10/28).
   await fireEvent(screen.getByLabelText('내 대사 가리기'), 'valueChange', true);
 
@@ -490,6 +501,128 @@ test('SOMA-727: 대사가 한 줄뿐인 대본은 같은 안내 자리에 나눠
   expect(screen.getByText('대사가 하나뿐이라 한 번에 읽어요. 나눠 읽으려면 대본 보기에서 줄을 눌러 「나누기」를 고르세요.')).toBeOnTheScreen();
   expect(screen.queryByText('1문장 · 혼자 하는 대본')).not.toBeOnTheScreen();
   expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+});
+
+// ── SOMA-1290: 넘기기·속도·가리기를 한 줄 요약으로 접는다 ─────────────────────────────────────
+const summary = (text: string) => screen.getByText(text);
+
+test('SOMA-1290: 기본은 배역·구간·시작만 보이고 넘기기·속도·가리기는 지금 값을 한 줄로 접어 둔다', async () => {
+  await show();
+  await fireEvent.press(screen.getByText('민재'));
+
+  expect(screen.getByText('내 배역')).toBeOnTheScreen();
+  expect(screen.getByText('구간')).toBeOnTheScreen();
+  expect(startButton(5)).toBeOnTheScreen();
+  expect(summary('목소리로 넘기기 · 1배 · 가리기 끔')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /^바꾸기/ })).toBeOnTheScreen();
+  expect(screen.queryByText('내 차례 넘기기')).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText('내 대사 가리기')).not.toBeOnTheScreen();
+  expect(screen.queryByText('읽는 속도')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '접기' })).not.toBeOnTheScreen();
+});
+
+test('SOMA-1290: 요약은 남긴 값을 그대로 보이고, 정한 시간 넘기기면 쉬는 초까지 보인다', async () => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ advanceMode: 'timed', rate: 1.2, pauseSec: 4 }));
+  await openFixtureScript(TWO_SCENES);
+  await updateCurrent({ maskMode: 'mine' });
+  await render(<ReadingRange />);
+  await fireEvent.press(screen.getByText('민재'));
+
+  expect(await screen.findByText('정한 시간 4초 · 1.2배 · 가리기 켬')).toBeOnTheScreen();
+});
+
+test('SOMA-1290: [바꾸기]는 그 자리에서 설정을 펴고 [접기]로 다시 접는다 — 바꾼 값이 요약에 든다', async () => {
+  await show();
+  await fireEvent.press(screen.getByText('민재'));
+  await expandSettings();
+
+  expect(screen.getByText('내 차례 넘기기')).toBeOnTheScreen();
+  expect(screen.getByLabelText('내 대사 가리기')).toBeOnTheScreen();
+  expect(screen.getByText('읽는 속도')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: /^바꾸기/ })).not.toBeOnTheScreen();
+  // 팝업·시트가 아니다 — 배역·구간·시작이 같은 화면에 그대로 있다.
+  expect(screen.getByText('구간')).toBeOnTheScreen();
+  expect(startButton(5)).toBeOnTheScreen();
+
+  await fireEvent(screen.getByLabelText('내 대사 가리기'), 'valueChange', true);
+  await fireEvent.press(screen.getByLabelText('읽는 속도 0.8배'));
+  await fireEvent.press(screen.getByRole('button', { name: '접기' }));
+
+  expect(screen.queryByText('내 차례 넘기기')).not.toBeOnTheScreen();
+  expect(summary('목소리로 넘기기 · 0.8배 · 가리기 켬')).toBeOnTheScreen();
+});
+
+test('SOMA-1290: 편 상태에서 바꾼 넘기기·속도·쉬는 시간은 다음 리딩에도 남는다', async () => {
+  await show();
+  await fireEvent.press(screen.getByText('민재'));
+  await expandSettings();
+  await fireEvent.press(screen.getByRole('radio', { name: '정한 시간 쉬고 넘기기' }));
+  await fireEvent.changeText(screen.getByLabelText('쉬는 시간'), '5');
+  await fireEvent.press(screen.getByLabelText('읽는 속도 1.5배'));
+  await fireEvent.press(screen.getByRole('button', { name: '접기' }));
+  expect(summary('정한 시간 5초 · 1.5배 · 가리기 끔')).toBeOnTheScreen();
+
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  expect(JSON.parse(await AsyncStorage.getItem('acttub.reading.listenPrefs'))).toEqual({ advanceMode: 'timed', handsFree: true, rate: 1.5, pauseSec: 5 });
+
+  await screen.unmount();
+  await render(<ReadingRange />);
+  await fireEvent.press(screen.getByText('민재'));
+  expect(await screen.findByText('정한 시간 5초 · 1.5배 · 가리기 끔')).toBeOnTheScreen();
+});
+
+test('SOMA-1290: 전체 듣기(배역 없음)는 요약도 편 설정도 속도만이다', async () => {
+  await show();
+
+  expect(summary('1배')).toBeOnTheScreen();
+  await expandSettings();
+  expect(screen.getByText('읽는 속도')).toBeOnTheScreen();
+  expect(screen.queryByText('내 차례 넘기기')).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText('내 대사 가리기')).not.toBeOnTheScreen();
+});
+
+test('SOMA-1290: 독백(배역 1명)은 요약도 편 설정도 가리기·속도만이고 넘기기는 없다', async () => {
+  await show(scriptDetail([['dialogue', '민지', '그래서 더 말하기 싫었어.'], ['dialogue', '민지', '네가 그걸 아니까.']]));
+
+  expect(summary('1배 · 가리기 끔')).toBeOnTheScreen();
+  await expandSettings();
+  expect(screen.getByLabelText('내 대사 가리기')).toBeOnTheScreen();
+  expect(screen.getByText('읽는 속도')).toBeOnTheScreen();
+  expect(screen.queryByText('내 차례 넘기기')).not.toBeOnTheScreen();
+});
+
+test('SOMA-1290: 쉬는 시간은 칸을 떠나거나 접을 때 0.5~30초 안으로 맞추고, 숫자가 아니면 마지막 바른 값으로 돌린다', async () => {
+  await show();
+  await fireEvent.press(screen.getByText('민재'));
+  await expandSettings();
+  await fireEvent.press(screen.getByRole('radio', { name: '정한 시간 쉬고 넘기기' }));
+  const field = () => screen.getByLabelText('쉬는 시간');
+
+  await fireEvent.changeText(field(), '40');
+  await fireEvent(field(), 'blur');
+  expect(field()).toHaveDisplayValue('30');
+  await fireEvent.changeText(field(), '0.2');
+  await fireEvent(field(), 'blur');
+  expect(field()).toHaveDisplayValue('0.5');
+  await fireEvent.changeText(field(), 'ab');
+  await fireEvent(field(), 'blur');
+  expect(field()).toHaveDisplayValue('0.5');
+
+  // 칸을 떠나지 않고 [접기]를 눌러도 맞춘 값으로 요약한다.
+  await fireEvent.changeText(field(), '99');
+  await fireEvent.press(screen.getByRole('button', { name: '접기' }));
+  expect(summary('정한 시간 30초 · 1배 · 가리기 끔')).toBeOnTheScreen();
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  expect(JSON.parse(await AsyncStorage.getItem('acttub.reading.listenPrefs'))).toEqual(expect.objectContaining({ pauseSec: 30 }));
+  expect(startButton(5)).toBeEnabled();
+});
+
+test('SOMA-1290: 첫 리딩은 지금처럼 배역만 묻고 설정 요약을 두지 않는다', async () => {
+  mockParams = { first: '1' };
+  await show();
+  expect(screen.queryByRole('button', { name: /^바꾸기/ })).not.toBeOnTheScreen();
+  expect(screen.queryByText(/가리기 (켬|끔)/)).not.toBeOnTheScreen();
 });
 
 // ── 첫 리딩 모드(10/29) — 배역만 묻고 대본 전체를 처음부터 ─────────────────────────────────────
