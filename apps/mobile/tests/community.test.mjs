@@ -15,6 +15,9 @@ import {
   categoryChips,
   displayName,
   threadComments,
+  EMPTY_COMPOSER,
+  hasCommentText,
+  withReplyTo,
   draftsFromPost,
   hasNewSince,
   imageIdsOf,
@@ -208,4 +211,29 @@ test('threadComments: 답글을 상위 댓글 바로 아래 작성순으로 묶�
     ['a', false], ['a1', true], ['a2', true], ['b', false], ['b1', true], ['x1', true],
   ]);
   assert.deepEqual(threadComments([]), []);
+});
+
+test('withReplyTo: 답글에 답할 때만 @이름을 넣고, 바꾸거나 뺄 때 쓰던 글은 건드리지 않는다', () => {
+  const c = (name, parent = 'a') => ({ id: name, post_id: 'p', body: 'b', created_at: '2026-12-23T00:00:00Z', author_name: name, parent_comment_id: parent });
+  const typed = (composer, draft) => ({ ...composer, draft });
+
+  assert.equal(withReplyTo(EMPTY_COMPOSER, c('달빛', null)).draft, '');
+  const seoa = withReplyTo(EMPTY_COMPOSER, c('서아'));
+  assert.equal(seoa.draft, '@서아 ');
+  assert.equal(hasCommentText(seoa), false);
+  assert.equal(hasCommentText(typed(seoa, '@서아')), false);
+  assert.equal(hasCommentText(typed(seoa, '@서아 네')), true);
+
+  // @이름 앞뒤에 쓴 글은 그대로다.
+  assert.equal(withReplyTo(typed(seoa, '앗 @서아 네'), c('민재')).draft, '앗 @민재 네');
+  assert.equal(withReplyTo(typed(seoa, '@서아'), c('민재')).draft, '@민재 ');
+  assert.equal(withReplyTo(typed(seoa, '@서아 네'), c('달빛', null)).draft, '네');
+  assert.equal(withReplyTo(typed(seoa, '@서아 네'), null).draft, '네');
+  // 사용자가 @이름을 직접 지웠으면 취소해도 글이 줄지 않는다.
+  assert.equal(withReplyTo(typed(seoa, '네'), null).draft, '네');
+  // 입력칸이 받지 않는 글자는 이름에서도 뺀다.
+  assert.equal(withReplyTo(EMPTY_COMPOSER, c('서\u200b아')).draft, '@서아 ');
+  // 이름까지 넣으면 넘칠 때는 쓰던 글을 자르지 않고 이름을 넣지 않는다.
+  const long = '가'.repeat(999);
+  assert.deepEqual(withReplyTo(typed(EMPTY_COMPOSER, long), c('서아')), { draft: long, replyTo: c('서아'), mention: '' });
 });
