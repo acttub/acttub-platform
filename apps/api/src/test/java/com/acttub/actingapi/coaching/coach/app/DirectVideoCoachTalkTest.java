@@ -201,4 +201,18 @@ class DirectVideoCoachTalkTest {
                 .as("영상 없이 말로는 첫 「모르겠어요」부터 더 묻지 않는다").isEqualTo("wrap");
         assertThat(done.reply().message()).contains("\"잠깐만.\"");
     }
+
+    /** SOMA-1291(#1766 리뷰): 정리 응답의 질문 떼기가 따옴표 안 「? 」에서 나눠 「연습용」과 대사 앞 반쪽을 지웠다. */
+    @Test void wrapKeepsAPracticeLineWithAQuestionMarkInside() {
+        String need = "그 마음이면 연습이 더 무겁겠어요. 오늘은 좋아하는 장면 대사 두 줄만 소리 내 읽어 봐도 좋아요. 연습하는 대본이 있어요?"
+                + "\n<보기>\n아직 대본이 없어요\n대본은 있어요\n뭘 골라야 할지 몰라요\n</보기>";
+        String wrap = "이런 인물로 해 봐요. 연습용으로 \"너 진짜 이럴 거야? 알았어.\" 이 두 줄을 상대를 포기하듯 내뱉어 봐도 좋아요.";
+        when(model.reply(isNull(), anyList(), anyString())).thenReturn(CONCERN_OPENING, need, wrap);
+        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID());
+        var asked = coach().turn(opened.session(), "혼자 연습하는 게 막막해요", UUID.randomUUID());
+        var done = coach().turn(asked.session(), "아직 대본이 없어요", UUID.randomUUID());
+        assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "concern", done.session().coachingState()).step()).isEqualTo("wrap");
+        assertThat(done.reply().message())
+                .isEqualTo("이런 인물로 해 봐요.\n연습용으로 \"너 진짜 이럴 거야? 알았어.\" 이 두 줄을 상대를 포기하듯 내뱉어 봐도 좋아요.");
+    }
 }
