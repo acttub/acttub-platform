@@ -2848,7 +2848,7 @@ const FADE_STEP_H = 8;
 const FADE_H = FADE_STEPS.length * FADE_STEP_H;
 
 /**
- * 긴 대사 창에서 이만큼 넘게 움직였다 뗀 손짓은 누르기로 치지 않는다(SOMA-1414). 미는 손짓은 보통 스크롤이 가져가며 누르기를 취소하는데,
+ * 긴 대사 창에서 이만큼 넘게 움직인 손짓은 어디서 떼든 누르기로 치지 않는다(SOMA-1414). 미는 손짓은 보통 스크롤이 가져가며 누르기를 취소하는데,
  * Android 는 창도 바깥 목록도 밀 것이 없으면(첫 카드) 아무도 가져가지 않아 카드 안에서 손을 떼기만 해도 누르기가 된다.
  */
 const TAP_SLOP = 10;
@@ -2868,13 +2868,13 @@ function SentenceWindow({ scrollRef, items, current, follows, fade, onNext }: { 
   const [nowBottom, setNowBottom] = useState<number | null>(null);
   const overflows = nowBottom !== null && sentenceOverflows(nowBottom, windowH, FADE_H);
   const hasNext = items.slice(current + 1).some((it) => it.kind === 'line');
-  const pressedAt = useRef<{ x: number; y: number } | null>(null);
+  const touch = useRef({ x: 0, y: 0, moved: false });
+  const onTouchMove = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
+    if (Math.hypot(pageX - touch.current.x, pageY - touch.current.y) > TAP_SLOP) touch.current.moved = true;
+  };
   const onPress = (e?: GestureResponderEvent) => {
-    const from = pressedAt.current;
-    pressedAt.current = null;
-    // 화면 읽기 기능(TalkBack·VoiceOver)의 누르기에는 좌표가 없다 — 그대로 다음 문장으로 간다.
-    const { pageX, pageY } = e?.nativeEvent ?? {};
-    if (from && pageX !== undefined && pageY !== undefined && Math.hypot(pageX - from.x, pageY - from.y) > TAP_SLOP) return;
+    // 화면 읽기 기능(TalkBack·VoiceOver)의 누르기에는 좌표가 없다 — 그 전에 민 적이 있어도 다음 문장으로 간다.
+    if (touch.current.moved && e?.nativeEvent?.pageX !== undefined) return;
     onNext();
   };
   // 문장이 바뀔 때와, 민 채로 그 문장이 짧아져(가리기·고치기) 스크롤이 꺼질 때 처음으로 되돌린다. 안 그러면 밀린 채 잠긴다.
@@ -2920,7 +2920,8 @@ function SentenceWindow({ scrollRef, items, current, follows, fade, onNext }: { 
           <Pressable
             testID="reading-long-window"
             style={styles.longWindow}
-            onPressIn={(e) => (pressedAt.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })}
+            onTouchStart={(e) => (touch.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, moved: false })}
+            onTouchMove={onTouchMove}
             onPress={onPress}
             accessibilityRole="button"
             accessibilityHint={hasNext ? t('reading.longLineTap') : overflows ? t('reading.longLineScroll') : undefined}

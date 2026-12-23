@@ -3334,15 +3334,19 @@ describe('카드보다 긴 한 문장은 밀어서 끝까지 본다(SOMA-1411)',
 });
 
 describe('긴 대사 카드는 누를 때만 다음 문장으로 간다(SOMA-1414)', () => {
-  /** 손가락이 카드 안에서 (0, 0) → (0, dy) 로 움직였다가 떨어진다. 바깥 목록이 손짓을 가져가지 않은 경우다. */
-  async function touchCard(dy: number) {
+  /** 손가락이 카드를 누르고 dys 만큼 차례로 움직였다가 마지막 자리에서 떨어진다. 바깥 목록이 손짓을 가져가지 않은 경우다. */
+  async function touchCard(...dys: number[]) {
     const card = screen.getByTestId('reading-long-window');
     // 카드는 화면 300~900 자리다 — 손가락이 카드 밖으로 나가면 어차피 누르기가 아니다.
     const target = { measure: (done: (...box: number[]) => void) => done(0, 0, 320, 600, 20, 300) };
     const at = (pageY: number) => ({ persist: () => undefined, currentTarget: target, target, nativeEvent: { pageX: 100, pageY, touches: [], changedTouches: [] } });
+    await fireEvent(card, 'touchStart', at(600));
     await fireEvent(card, 'responderGrant', at(600));
-    await fireEvent(card, 'responderMove', at(600 + dy));
-    await fireEvent(card, 'responderRelease', at(600 + dy));
+    for (const dy of dys) {
+      await fireEvent(card, 'touchMove', at(600 + dy));
+      await fireEvent(card, 'responderMove', at(600 + dy));
+    }
+    await fireEvent(card, 'responderRelease', at(600 + dys[dys.length - 1]));
   }
   async function startMonoWindow() {
     await startMonologue();
@@ -3359,6 +3363,22 @@ describe('긴 대사 카드는 누를 때만 다음 문장으로 간다(SOMA-141
     await touchCard(dy);
     expect(screen.getByText(FIRST)).toHaveStyle({ fontSize: 20 });
     expect(screen.getByText(SECOND)).toHaveStyle({ fontSize: 14 });
+  });
+
+  test.each([
+    ['밀었다가 제자리로 돌아와 떼도', [-200, 3]],
+    ['카드 밖까지 나갔다가 돌아와 떼도', [-450, -100, -98]],
+  ])('%s 그 문장에 그대로 있다', async (_way, dys) => {
+    await startMonoWindow();
+    await touchCard(...dys);
+    expect(screen.getByText(FIRST)).toHaveStyle({ fontSize: 20 });
+  });
+
+  test('밀고 난 뒤 다시 제자리에서 누르면 다음 문장으로 간다', async () => {
+    await startMonoWindow();
+    await touchCard(-200);
+    await touchCard(0);
+    await waitFor(() => expect(screen.getByText(SECOND)).toHaveStyle({ fontSize: 20 }));
   });
 
   test('손가락이 조금 흔들린 누르기는 다음 문장으로 간다', async () => {

@@ -402,9 +402,10 @@ export default function ReadingRange() {
 
   return (
     <View style={styles.root}>
-      {/* 숫자 칸(쉬는 시간·앞에서 N 대사)이 숫자판에 가리지 않게 한다. */}
+      {/* 숫자 칸(쉬는 시간·앞에서 N 대사)이 숫자판에 가리지 않게 한다. 바깥을 처음 누르면 숫자판만 닫는다 — 탭·칩이 바로 눌리면
+          칸이 먼저 사라져 onBlur 가 넣은 값을 고치지 못한다. */}
       <KeyboardLift>
-      <KeyboardAwareScroll testID="reading-range-scroll" contentContainerStyle={styles.content}>
+      <KeyboardAwareScroll testID="reading-range-scroll" keyboardShouldPersistTaps="never" contentContainerStyle={styles.content}>
         {/* pen R8.3~R8.6 — 마스코트 + 큰 제목, 「내 배역」 알약, 대사 보기 칩, 「구간」 탭(최근 연습·추천 / 장면으로 찾기 / 대사로 찾기). */}
         <View style={styles.mascotRow}>
           <Image source={MASCOT_IMG.reading} style={MASCOT_SIZE.sm} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />

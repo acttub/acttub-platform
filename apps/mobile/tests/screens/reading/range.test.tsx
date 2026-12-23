@@ -841,6 +841,11 @@ describe('숫자 칸은 숫자판에 가리지 않는다(SOMA-1414)', () => {
     await waitFor(() => expect(proto.scrollTo).toHaveBeenCalledWith({ y: 700 + 40 + 24 - 500, animated: true }));
   });
 
+  test('숫자판이 떠 있을 때 바깥을 처음 누르면 숫자판만 닫힌다 — 칸이 사라지기 전에 넣은 값이 고쳐진다', async () => {
+    await show();
+    expect(screen.getByTestId('reading-range-scroll').props.keyboardShouldPersistTaps).toBe('never');
+  });
+
   test('「쉬는 시간」도 같다', async () => {
     await show();
     await fireEvent.press(screen.getByText('민재'));
