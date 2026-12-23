@@ -1109,10 +1109,13 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   문장에서 현재 판 결정이 granted 면 `kept_until` 을 채운다(`ck_script_uploads_kept_failure`: 시한은 이유가 있어야 한다). 나누기 실패는
   `PostgresScriptImportRepository#fail` 의 트랜잭션 안이다. 현재 문서 결정의 SQL 식은 `PostgresScriptImportRepository#splitDecision` 이고
   나누기 접수 게이트(`consent`)는 같은 규칙을 consent 의 `ReadingConsents` 에 묻는다. `saveText` 는 두 칸을 비운다.
-- 읽기는 프로세스 전체 세마포어 둘(10초 기다림, 못 얻으면 429 `script_upload_busy`)을 잡고 가상 스레드에서 받기·뽑기를 하며 45초를
-  넘으면 끊고(interrupt, 뽑기는 읽을 때마다 끊김을 본다) 422 `script_file_unreadable` 이다. 자리는 일이 실제로 끝날 때 돌려준다.
+- 읽기는 프로세스 전체 세마포어 하나(10초 기다림, 못 얻으면 429 `script_upload_busy`)를 잡고 같은 수의 일반 스레드 풀에서 받기·뽑기를
+  하며(뽑기가 가상 스레드의 캐리어를 붙잡지 않게, SOMA-1405) 45초를 넘으면 끊고(interrupt, 뽑기는 읽을 때마다 끊김을 본다) 422
+  `script_file_unreadable` 이다. 자리는 일이 실제로 끝날 때 돌려준다 — 끊어도 멈추지 않는 뽑기는 서버를 다시 띄울 때까지 읽기를 막으므로,
+  새 라이브러리를 부르는 뽑기는 끊김을 보게 감싼다(hwplib 은 `StoppableHwpReader`, PDFBox 는 그리기 명령마다). 받기의 소켓 읽기는 일반
+  스레드에서 끊기지 않아 가상 스레드에 두고 풀 스레드가 기다린다.
 - 뽑기의 자원 상한: 표 칸까지 센 글자 수가 한도의 두 배를 넘으면 멈추고, zip 안 XML 은 풀린 200MB, hwp 는 hwplib 에 넘기기 전에
-  압축 흐름을 상한 스트림으로 풀어 합 100MB 를 넘으면 읽지 않는다(hwplib `HWPReader` 는 상한 없이 풀어 그림까지 힙에 올린다). 게스트는 동의가 없어 행이 없으므로 이관은 이 표를 옮기지 않는다.
+  압축 흐름을 상한 스트림으로 풀어 합 100MB 를 넘으면 읽지 않는다(hwplib 은 상한 없이 풀어 힙에 올린다). 게스트는 동의가 없어 행이 없으므로 이관은 이 표를 옮기지 않는다.
 - 검증은 `ReadingUploadIT`(HTTP·Postgres·장부, 스토리지와 모델만 가짜)와 `DocumentTextTest`(형식별 표본) 다.
 
 **고품질 목소리 (SOMA-500)** — 제품 규칙의 정본: [reading.cloud-voice](../../docs/specs/reading/cloud-voice.md)(두 경로의 입력·출력·오류, 한도, 동의)
