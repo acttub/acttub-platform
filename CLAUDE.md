@@ -92,7 +92,7 @@
 | 서버가 기본값 없이 읽는 환경 변수는 `deploy/home/.env.example`에 적는다 | `EnvExampleTest`(CI `api` 잡) |
 | 코드가 내는 오류 코드·상태 값과 스펙의 한도 숫자는 스펙과 같게 둔다 | `SpecErrorCodeTest`, `SpecValueTest`, `ValueCheckCatalogIT`(CI `api` 잡) |
 | 동의 문서의 새 버전은 번역본과 함께 낸다 | `ConsentManifestLocaleTest`(CI `api` 잡) |
-| Langfuse로 보내는 속성을 더하면 처리방침 7-1항·8항에도 적어 새 버전으로 낸다 | `LangfusePolicyParityTest`(CI `api` 잡) |
+| Langfuse로 보내는 속성을 더하면 처리방침 7-1항·8항과 `privacy`·`ai_analysis` 동의 문서에도 적어 새 버전으로 낸다 | `LangfusePolicyParityTest`(CI `api` 잡) |
 | 웹 계측 이벤트·속성을 바꾸면 `apps/web/ANALYTICS.md` §3 표도 고친다 | `apps/web/tests/analytics-posthog.test.mjs`(CI `web` 잡) |
 | 웹·ops·백업 Dockerfile이 새 경로를 `COPY`하면 `deploy/image-tag.sh`의 표에 넣는다. 이미지 이름이 그 입력의 지문이라 빠지면 바뀐 코드가 옛 이미지로 나간다 | `deploy/guard-test.sh`(CI `smoke` 잡 「Deploy guard tests」) |
 | OpenAPI(`apps/api/spec/openapi.json`)를 바꾸면 웹 타입은 `pnpm --filter web generate:v2-schema`로, 앱 타입은 `apps/mobile`에서 `npm run generate:v2-schema`로 다시 만들어 함께 커밋한다 | CI `web` 잡 「웹 API 타입」, `mobile` 잡 「앱 API 타입」 |

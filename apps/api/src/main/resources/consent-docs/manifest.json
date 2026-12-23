@@ -9,18 +9,18 @@
     "reconsentFrom": "2026-12-28T00:00:00+09:00"
   },
   {
-    "file": "privacy_v13.md",
+    "file": "privacy_v14.md",
     "type": "privacy",
-    "version": "v13",
+    "version": "v14",
     "locale": "ko",
     "title": "개인정보 수집·이용 동의",
     "required": true,
     "reconsentFrom": "2026-12-28T00:00:00+09:00"
   },
   {
-    "file": "ai_analysis_v3.md",
+    "file": "ai_analysis_v4.md",
     "type": "ai_analysis",
-    "version": "v3",
+    "version": "v4",
     "locale": "ko",
     "title": "AI 분석 동의",
     "required": true,
@@ -85,18 +85,18 @@
     "reconsentFrom": "2026-12-28T00:00:00+09:00"
   },
   {
-    "file": "ai_analysis_v3_en.md",
+    "file": "ai_analysis_v4_en.md",
     "type": "ai_analysis",
-    "version": "v3",
+    "version": "v4",
     "locale": "en",
     "title": "AI Analysis Consent",
     "required": true,
     "reconsentFrom": "2026-12-28T00:00:00+09:00"
   },
   {
-    "file": "privacy_v13_en.md",
+    "file": "privacy_v14_en.md",
     "type": "privacy",
-    "version": "v13",
+    "version": "v14",
     "locale": "en",
     "title": "Consent to Collection and Use of Personal Information",
     "required": true,

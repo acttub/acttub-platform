@@ -19,23 +19,27 @@ import java.util.UUID;
 import com.acttub.actingapi.platform.http.RestClients;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 처리방침 7-1항·8항이 적은 Langfuse 기록 항목과 서버가 실제로 보내는 속성이 같다(SOMA-1368). 이용자에게 알리지 않은 항목이
- * 바깥 수탁사로 나가지 않게, 속성을 더하면 처리방침부터 고치게 한다. 7-1항과 8항의 말이 다른 항목은 {@code |} 로 나란히 적는다.
+ * 처리방침 7-1항·8항과 발행 중인 필수 동의 문서(개인정보 수집·이용, AI 분석)가 적은 Langfuse 기록 항목이 서버가 실제로 보내는
+ * 속성과 같다(SOMA-1368). 이용자에게 알리지 않은 항목이 바깥 수탁사로 나가지 않게, 속성을 더하면 문서부터 고치게 한다. 자리마다
+ * 말이 다른 항목은 {@code |} 로 나란히 적는다.
  * 부르는 곳이 저마다 붙이는 metadata 와 점수의 이름은 여기서 보지 않는다. 처리방침은 그것을 「처리한 과정과 점검한 결과」로 묶어 적는다.
  */
 class LangfusePolicyParityTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String HOW_TO_FIX = "처리방침(privacy_policy.md) 7-1항의 「기록하는 항목」과 8항 Langfuse 표의 「이전 항목」에 "
-            + "새 항목을 적어 새 버전으로 내고(consent-docs/README.md), 그다음 POLICY_PHRASES 표에 더한다";
+            + "새 항목을 적고, 「개인정보 수집·이용 동의」와 「AI 분석 동의」에도 적어 새 버전으로 낸다(consent-docs/README.md). "
+            + "그다음 POLICY_PHRASES 표에 더한다";
 
     private static final Map<String, String> POLICY_PHRASES = Map.ofEntries(
-            entry("langfuse.user.id", "회사 내부 회원 식별 번호"),
+            entry("langfuse.user.id", "회원 식별 번호"),
             entry("langfuse.session.id", "연습 세션과 코치 대화의 식별 번호"),
             entry("langfuse.trace.name", "기능 이름"),
             entry("langfuse.observation.metadata.feature", "기능 이름"),
@@ -70,7 +74,7 @@ class LangfusePolicyParityTest {
     @Test
     @DisplayName("표의 항목은 처리방침 7-1항과 8항에 모두 적혀 있다")
     void policyNamesEveryItemInBothPlaces() throws Exception {
-        List<String> policy = policyLines();
+        List<String> policy = lines("privacy_policy.md");
         String recorded = policy.stream()
                 .dropWhile(line -> !line.startsWith("## 7-1."))
                 .dropWhile(line -> !line.startsWith("- 기록하는 항목"))
@@ -87,6 +91,23 @@ class LangfusePolicyParityTest {
                 .allSatisfy(phrase -> assertThat(recorded).containsPattern(phrase));
         assertThat(phrases).as("8항 Langfuse 표 「이전 항목」에 빠진 말이 있다. " + HOW_TO_FIX)
                 .allSatisfy(phrase -> assertThat(transferred).containsPattern(phrase));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"privacy", "ai_analysis"})
+    @DisplayName("표의 항목은 발행 중인 필수 동의 문서의 Langfuse 항목에 모두 적혀 있다")
+    void publishedConsentNamesEveryItem(String type) throws Exception {
+        String file = MAPPER.readTree(String.join("\n", lines("manifest.json"))).valueStream()
+                .filter(item -> item.path("type").asString().equals(type) && item.path("locale").asString().equals("ko"))
+                .map(item -> item.path("file").asString())
+                .findFirst().orElseThrow();
+        String recorded = lines(file).stream()
+                .takeWhile(line -> !line.startsWith("**개정 이력**"))
+                .filter(line -> line.startsWith("- ") && line.contains("Langfuse"))
+                .findFirst().orElse("");
+
+        assertThat(Set.copyOf(POLICY_PHRASES.values())).as(file + " 의 Langfuse 항목에 빠진 말이 있다. " + HOW_TO_FIX)
+                .allSatisfy(phrase -> assertThat(recorded).containsPattern(phrase));
     }
 
     private static Set<String> sentAttributeKeys() throws Exception {
@@ -112,8 +133,8 @@ class LangfusePolicyParityTest {
         return new TreeSet<>(MAPPER.readTree(body.toString()).findValuesAsString("key"));
     }
 
-    private static List<String> policyLines() throws Exception {
-        try (InputStream in = LangfusePolicyParityTest.class.getResourceAsStream("/consent-docs/privacy_policy.md")) {
+    private static List<String> lines(String file) throws Exception {
+        try (InputStream in = LangfusePolicyParityTest.class.getResourceAsStream("/consent-docs/" + file)) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
         }
     }
