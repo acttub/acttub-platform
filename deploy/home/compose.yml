@@ -99,7 +99,9 @@ services:
       MANAGEMENT_SERVER_PORT: "9091"
       MONITORING_TOKEN: ${MONITORING_TOKEN:-}
       MONITORING_ENVIRONMENT: ${MONITORING_ENVIRONMENT:-local}
-      ACTTUB_THREE_LAYERS_ENABLED: ${ACTTUB_THREE_LAYERS_ENABLED:-false}
+      # 옛 api 이미지만 읽는다. 지금 api 는 새 연습의 경험 판을 계약 헤더로 정한다(docs/deploy/DEPLOY-HOME.md §4).
+      # 기본값이 true 라 스위치 없이 deploy.sh 로 옛 이미지에 되돌려도 새 연습이 옛 경로로 만들어지지 않는다.
+      ACTTUB_THREE_LAYERS_ENABLED: ${ACTTUB_THREE_LAYERS_ENABLED:-true}
       ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED: ${ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED:-true}
       # 개인화 연습 알림(SOMA-720). 값은 배포 워크플로가 release.env 로 준다. 꺼져 있으면 연습 알림을 보내지 않는다.
       PRACTICE_REMINDER_ENABLED: ${ACTTUB_PRACTICE_REMINDER_ENABLED:-false}
@@ -262,7 +264,7 @@ services:
     deploy:
       resources:
         limits:
-          # CPU 상한은 두지 않는다 — 계획 §8 이 web 에는 메모리만 정했다(api 는 1.5cpu).
+          # CPU 상한은 두지 않는다 — 홈서버 전환 계획(2ae7ad568)이 web 에는 메모리만 정했다(api 는 1.5cpu).
           memory: ${WEB_MEM_LIMIT:-512m}
     logging: *logging
 

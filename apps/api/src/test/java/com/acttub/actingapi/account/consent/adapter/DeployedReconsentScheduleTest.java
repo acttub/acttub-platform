@@ -13,7 +13,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.DefaultResourceLoader;
 import tools.jackson.databind.json.JsonMapper;
 
-/** manifest 의 재동의 일정은 처음 쓸 때 한 번 읽어 두고, 못 읽으면 그 요청만 실패한다. */
 class DeployedReconsentScheduleTest {
     @TempDir
     Path directory;
@@ -35,42 +34,33 @@ class DeployedReconsentScheduleTest {
     }
 
     @Test
-    void readsTheScheduleOnceAndKeepsIt() throws Exception {
+    void readsTheManifestAtStartupAndNeverWhileAnswering() throws Exception {
         manifest("2026-12-28T00:00:00+09:00");
         DeployedReconsentSchedule schedule = schedule(false);
+        // 요청이 파일을 읽으면 여기서부터 실패한다.
+        Files.delete(directory.resolve("manifest.json"));
 
         assertThat(schedule.reconsentFrom("terms", "v2"))
                 .as("정본(앞 항목)의 일정")
                 .isEqualTo(Instant.parse("2026-12-27T15:00:00Z"));
         assertThat(schedule.reconsentFrom("privacy", "v1")).isNull();
         assertThat(schedule.reconsentFrom("terms", "v1")).isNull();
-
-        manifest("2030-01-01T00:00:00+09:00");
-        assertThat(schedule.reconsentFrom("terms", "v2"))
-                .as("실행 중에 바뀐 파일은 다시 띄워야 반영된다")
-                .isEqualTo(Instant.parse("2026-12-27T15:00:00Z"));
     }
 
     @Test
-    void anUnreadableManifestFailsThatRequestAndIsReadAgainNextTime() throws Exception {
-        DeployedReconsentSchedule schedule = schedule(false);
-
-        assertThatThrownBy(() -> schedule.reconsentFrom("terms", "v2"))
+    void anUnreadableManifestStopsTheStartup() throws Exception {
+        assertThatThrownBy(() -> schedule(false))
                 .isInstanceOf(UncheckedIOException.class)
                 .hasMessage("consent manifest is unreadable");
+
         Files.writeString(directory.resolve("manifest.json"), "{not json");
-        assertThatThrownBy(() -> schedule.reconsentFrom("terms", "v2"))
+        assertThatThrownBy(() -> schedule(false))
                 .isInstanceOf(UncheckedIOException.class)
                 .hasMessage("consent manifest is unreadable");
-
-        manifest("2026-12-28T00:00:00+09:00");
-        assertThat(schedule.reconsentFrom("terms", "v2")).isEqualTo(Instant.parse("2026-12-27T15:00:00Z"));
     }
 
     @Test
-    void disabledMeansNoSchedule() throws Exception {
-        manifest("2026-12-28T00:00:00+09:00");
-
+    void disabledMeansNoSchedule() {
         assertThat(schedule(true).reconsentFrom("terms", "v2")).isNull();
     }
 }

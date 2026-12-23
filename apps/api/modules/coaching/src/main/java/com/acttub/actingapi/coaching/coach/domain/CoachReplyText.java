@@ -170,10 +170,34 @@ public final class CoachReplyText {
     }
 
     // 문장 끝(마침표·물음표·느낌표 뒤 공백)과 줄바꿈에서 나눈다. 따옴표 안 대사 끝의 물음표 뒤에는 공백이 아니라 따옴표가 오므로 나뉘지 않는다.
-    private static final Pattern SENTENCE_BREAK = Pattern.compile("(?<=[.?!])[ \\t]+|\\R+");
+    private static final Pattern SENTENCE_BREAK = Pattern.compile("(?<=[.?!])[ \\t]+");
+    private static final Pattern LINE_BREAK = Pattern.compile("\\R+");
 
+    /**
+     * 문장으로 나눈다. 줄바꿈에서는 늘 나누고, 줄 안에서는 따옴표 안의 문장 끝(「"너 진짜 이럴 거야? 알았어."」의 「? 」)에서
+     * 나누지 않는다(SOMA-1291). 질문 떼기가 대사 앞 반쪽을 질문으로 보고 「연습용」째 지웠다(#1766 리뷰).
+     * 줄 끝까지 닫히지 않은 따옴표는 따옴표로 보지 않고 예전처럼 나눈다 — 뒤를 한 문장으로 묶으면 그 끝이 물음표일 때
+     * 해 볼 일까지 통째로 떨어진다.
+     */
     private static List<String> sentences(String text) {
-        return java.util.Arrays.stream(SENTENCE_BREAK.split(text.strip())).map(String::strip).filter(s -> !s.isEmpty()).toList();
+        var out = new ArrayList<String>();
+        for (String line : LINE_BREAK.split(text.strip())) {
+            String[] parts = SENTENCE_BREAK.split(line);
+            int i = 0;
+            while (i < parts.length) {
+                int end = i;
+                StringBuilder joined = new StringBuilder(parts[i]);
+                while (!quotesBalanced(joined) && end + 1 < parts.length) joined.append(' ').append(parts[++end]);
+                if (quotesBalanced(joined)) {
+                    out.add(joined.toString());
+                    i = end + 1;
+                } else {
+                    out.add(parts[i]);
+                    i++;
+                }
+            }
+        }
+        return out.stream().map(String::strip).filter(s -> !s.isEmpty()).toList();
     }
 
     /**

@@ -8,6 +8,8 @@ import com.acttub.actingapi.billing.billing.domain.BillingRules;
 import com.acttub.actingapi.billing.billing.app.SubscriptionService;
 import com.acttub.actingapi.billing.billing.app.SubscriptionService.CheckoutPage;
 import com.acttub.actingapi.billing.billing.app.SubscriptionService.Result;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import tools.jackson.core.JacksonException;
@@ -27,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 앱이 브라우저(expo-web-browser 인증 세션)로 여는 토스 카드 등록 창과 토스의 콜백(SOMA-818). 브라우저는 앱 헤더·토큰을
- * 실을 수 없어 게이트 밖이고(ClientVersionFilter·AccessTokenFilter·ConsentGateInterceptor 의 {@code /v2/billing/web/}),
+ * 실을 수 없어 게이트 밖이고(ClientVersionFilter·AccessTokenFilter 의 {@code /v2/billing/web/} 와 이 컨트롤러의 {@code @Access}),
  * 주소의 일회용 state(32바이트 난수, DB 에는 해시)가 곧 권한이다.
  *
  * <p>페이지는 토스 결제 SDK v2 로 카드 등록 창({@code requestBillingAuth})을 바로 띄운다. 카드 번호는 토스 화면에서만
@@ -37,6 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Hidden
 @RestController
 @RequestMapping("/v2/billing/web/checkout")
+@Access(AccessLevel.OUTSIDE_GATE)
 class BillingCheckoutPageController {
     static final String TOSS_SDK_URL = "https://js.tosspayments.com/v2/standard";
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();

@@ -9,6 +9,8 @@ import com.acttub.actingapi.content.support.app.SupportInquiryStore.Inquiry;
 import com.acttub.actingapi.community.challenge.app.ReactionService;
 import com.acttub.actingapi.community.challenge.app.ReportRepository.AdminReport;
 import com.acttub.actingapi.community.challenge.app.ReportRepository.AdminReportPage;
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -62,6 +64,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
+@Access(AccessLevel.OUTSIDE_GATE)
 class AdminController {
     private static final int MAX_SESSIONS = 50;
     /** 자문단 한 기수(사람당 9회 안팎)를 한 번에 다 보는 크기다. */

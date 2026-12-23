@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.SessionDtos.RecordingResponse;
 import com.acttub.actingapi.reading.reading.app.RecordingService;
 import com.acttub.actingapi.reading.reading.app.RecordingUploadMetrics;
@@ -45,6 +47,7 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @RestController
 @RequestMapping("/v2/reading")
+@Access(AccessLevel.PROTECTED)
 class RecordingController {
     private final RecordingService recordings;
     private final AccessGate auth;

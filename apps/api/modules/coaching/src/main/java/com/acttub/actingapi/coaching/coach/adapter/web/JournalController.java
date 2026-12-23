@@ -6,7 +6,9 @@ import com.acttub.actingapi.coaching.coach.adapter.web.JournalDtos.CreateRequest
 import com.acttub.actingapi.coaching.coach.adapter.web.JournalDtos.JournalResponse;
 import com.acttub.actingapi.coaching.coach.adapter.web.JournalDtos.UpdateRequest;
 import com.acttub.actingapi.coaching.coach.app.JournalService;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -29,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/practices")
+@Access(AccessLevel.PROTECTED)
 class JournalController {
     private final JournalService journals;
     private final AccessGate auth;
