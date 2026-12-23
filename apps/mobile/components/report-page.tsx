@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { Button } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
-import { ModalStatusBar } from '@/components/ui/modal-status-bar';
+import { PageModal } from '@/components/ui/page-modal';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { SelectCard } from '@/components/ui/select-card';
 import { TextField } from '@/components/ui/text-field';
@@ -62,8 +62,7 @@ export function ReportPage<Reason extends string>({
 
   const tooLong = [...note.trim()].length > noteMax;
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={close}>
-      <ModalStatusBar style="dark" />
+    <PageModal statusBar="dark" visible={visible} animationType="fade" onRequestClose={close}>
       {/* 키보드가 뜨면 아래 고정 버튼이 키보드 위로 올라오게 비운다. */}
       <KeyboardLift style={[styles.page, { paddingTop: insets.top }]}>
         <NavHeader title={copy.pageTitle} left={<NavIconButton icon="x" label={copy.close} phLabel={phLabels.close} onPress={close} />} />
@@ -106,7 +105,7 @@ export function ReportPage<Reason extends string>({
           />
         </CtaBar>
       </KeyboardLift>
-    </Modal>
+    </PageModal>
   );
 }
 

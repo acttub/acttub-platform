@@ -1,10 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ModalStatusBar } from '@/components/ui/modal-status-bar';
+import { PageModal } from '@/components/ui/page-modal';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
@@ -65,8 +65,7 @@ export function ImageViewer({ images, index, onClose }: { images: CommunityImage
   const [current, setCurrent] = useState(0);
   const open = index !== null;
   return (
-    <Modal visible={open} animationType="fade" onRequestClose={onClose} onShow={() => setCurrent(index ?? 0)}>
-      <ModalStatusBar style="light" />
+    <PageModal statusBar="light" visible={open} animationType="fade" onRequestClose={onClose} onShow={() => setCurrent(index ?? 0)}>
       <View style={styles.viewer}>
         {open ? (
           <FlatList
@@ -96,7 +95,7 @@ export function ImageViewer({ images, index, onClose }: { images: CommunityImage
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </PageModal>
   );
 }
 
