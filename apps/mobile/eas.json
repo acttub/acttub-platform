@@ -5,6 +5,7 @@
   },
   "build": {
     "development": {
+      "node": "24.12.0",
       "developmentClient": true,
       "distribution": "internal",
       "env": {
@@ -22,6 +23,7 @@
       }
     },
     "preview": {
+      "node": "24.12.0",
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://dev.acttub.com",
@@ -54,6 +56,7 @@
       "environment": "production"
     },
     "preview-prod": {
+      "node": "24.12.0",
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://acttub.com",
@@ -72,6 +75,7 @@
       "environment": "production"
     },
     "testflight-dev": {
+      "node": "24.12.0",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://dev.acttub.com",
@@ -85,6 +89,7 @@
       }
     },
     "play-dev": {
+      "node": "24.12.0",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://dev.acttub.com",
