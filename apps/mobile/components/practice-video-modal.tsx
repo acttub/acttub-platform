@@ -1,7 +1,8 @@
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PageModal } from '@/components/ui/page-modal';
 import { palette } from '@/constants/palette';
 import { translate as t } from '@/lib/i18n';
 
@@ -18,7 +19,7 @@ export function PracticeVideoModal({ uri, onClose }: { uri: string | null; onClo
   // Modal 안의 SafeAreaView 는 루트 provider 를 못 찾아 iOS 에서 여백이 0으로 남을 수 있다 — 루트 값을 쓴다.
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={Boolean(uri)} animationType="fade" onRequestClose={onClose}>
+    <PageModal statusBar="light" visible={Boolean(uri)} animationType="fade" onRequestClose={onClose}>
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.head}>
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t('common.close')} hitSlop={12}>
@@ -27,7 +28,7 @@ export function PracticeVideoModal({ uri, onClose }: { uri: string | null; onClo
         </View>
         {uri ? <Player uri={uri} /> : null}
       </View>
-    </Modal>
+    </PageModal>
   );
 }
 

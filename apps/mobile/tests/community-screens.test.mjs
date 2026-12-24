@@ -17,10 +17,9 @@ test('커뮤니티는 독립 탭(community, users 아이콘)이고 챌린지 탭
   assert.match(layout, /name="challenges"\s+options=\{\{ \.\.\.tab\('challenge'\).*tabIcon\('trophy-outline', t\('tabs\.challenge'\)/);
 });
 
-test('커뮤니티 탭은 맨 위 「오디션·입시」 입구 아래 게시판이고, 챌린지 탭에는 게시판 전환이 없다(SOMA-1121)', () => {
+test('커뮤니티 탭은 큰 분류 게시판·오디션·입시이고, 챌린지 탭에는 게시판 전환이 없다(SOMA-1268)', () => {
   const community = read('app/(tabs)/community.tsx');
-  assert.match(community, /<CommunityBoard/);
-  assert.match(community, /top=\{<DeadlinePreview \/>\}/);
+  for (const part of ['<CommunitySectionTabs', '<CommunityBoard', '<AuditionBoard', '<AdmissionsBoard']) assert.ok(community.includes(part), `${part} 가 없다`);
   const challenges = read('app/(tabs)/challenges.tsx');
   assert.doesNotMatch(challenges, /CommunityTabs|CommunityBoard/);
 });

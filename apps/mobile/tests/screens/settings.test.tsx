@@ -273,7 +273,8 @@ describe('알림 설정', () => {
     expect(notifSwitch(0).props.value).toBe(true);
     expect(notifSwitch(1).props.value).toBe(false);
     expect(notifSwitch(2).props.value).toBe(true);
-    expect(screen.getByText('좋아요·댓글·마감 소식을 알려 드려요')).toBeOnTheScreen();
+    expect(screen.getByText('챌린지·게시판')).toBeOnTheScreen();
+    expect(screen.getByText('좋아요·댓글·답글·마감 소식을 알려 드려요')).toBeOnTheScreen();
   });
 
   test('바꾸면 서버에 저장한 값으로 그린다', async () => {
@@ -361,7 +362,7 @@ describe('설정', () => {
     for (const gone of ['보관함', /Pro/, '코치가 기억하는 것']) expect(screen.queryByText(gone)).not.toBeOnTheScreen();
     for (const sub of [
       '이름·성별·생년월일·방향·경력·목표와 사진, 한 줄 소개를 고쳐요.',
-      '분석 완료·챌린지·저녁 연습 알림을 켜고 꺼요.',
+      '분석 완료·챌린지·게시판·저녁 연습 알림을 켜고 꺼요.',
     ]) expect(screen.getByText(sub)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: '회원 탈퇴' })).toBeOnTheScreen();
   });
@@ -406,7 +407,7 @@ describe('설정', () => {
 
   describe('문의·신고', () => {
     test('메일 앱을 열지 않고 앱 안 문의·신고 창구로 간다', async () => {
-      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
       await settingsLoaded();
 
       await fireEvent.press(screen.getByRole('button', { name: '문의·신고하기' }));
@@ -417,24 +418,24 @@ describe('설정', () => {
   });
 
   describe('문의 연락처', () => {
-    test('인스타·메일은 설정에 없고(홈 맨 아래에만), 오픈채팅 줄은 문의방 링크를 연다', async () => {
-      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    test('인스타·메일은 설정에 없고(홈 맨 아래에만), 카톡 채널 줄은 채널 채팅 링크를 연다', async () => {
+      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
       await settingsLoaded();
       expect(screen.queryByText('인스타그램 DM으로 문의')).not.toBeOnTheScreen();
       expect(screen.queryByText(/acttub0527@gmail\.com/)).not.toBeOnTheScreen();
 
-      await fireEvent.press(screen.getByRole('button', { name: '카카오톡 오픈채팅으로 문의' }));
-      await waitFor(() => expect(openURL).toHaveBeenCalledWith('https://open.kakao.com/o/s9tVEoVi'));
+      await fireEvent.press(screen.getByRole('button', { name: '카카오톡 채널로 문의' }));
+      await waitFor(() => expect(openURL).toHaveBeenCalledWith('https://pf.kakao.com/_WxjxjxmX/chat'));
     });
 
-    test('오픈채팅을 열지 못하면 링크를 알려 준다', async () => {
+    test('카톡 채널을 열지 못하면 링크를 알려 준다', async () => {
       jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no app'));
       await settingsLoaded();
 
-      await fireEvent.press(screen.getByRole('button', { name: '카카오톡 오픈채팅으로 문의' }));
+      await fireEvent.press(screen.getByRole('button', { name: '카카오톡 채널로 문의' }));
 
       expect(await screen.findByText('열지 못했어요')).toBeOnTheScreen();
-      expect(screen.getByText('https://open.kakao.com/o/s9tVEoVi')).toBeOnTheScreen();
+      expect(screen.getByText('https://pf.kakao.com/_WxjxjxmX/chat')).toBeOnTheScreen();
     });
   });
 

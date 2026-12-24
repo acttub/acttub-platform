@@ -1,4 +1,4 @@
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 import { teamActorsJson } from './private-data'
 
 export type ChallengeVideoVisibility = 'all' | 'public' | 'private'
@@ -20,7 +20,6 @@ export type ChallengeVideoEntry = {
 export type ChallengeVideoList = { entries: ChallengeVideoEntry[]; count: number }
 export type ChallengeVideoPlayback = { playback_url: string; expires_in: 600 }
 
-const API_ROOT = 'https://acttub.com/v2/admin/challenge-videos'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ALIAS = /^[0-9a-f]{8}$/
 const PREFIXED_ALIAS = /^배우 ([0-9a-f]{8})$/
@@ -167,7 +166,7 @@ export async function readChallengeVideos(
   token = env('ACTTUB_ADMIN_TOKEN'),
   timeoutMs = TIMEOUT_MS,
 ): Promise<ChallengeVideoList> {
-  const url = new URL(API_ROOT)
+  const url = new URL(acttubApiUrl('/v2/admin/challenge-videos'))
   url.searchParams.set('limit', String(filters.limit))
   url.searchParams.set('visibility', filters.visibility)
   const actors = challengeVideoTeamActors()
@@ -184,7 +183,7 @@ export async function readChallengeVideoPlayback(
   timeoutMs = TIMEOUT_MS,
 ): Promise<ChallengeVideoPlayback> {
   if (!isChallengeVideoId(id)) throw new ChallengeVideoRequestError('올바르지 않은 챌린지 영상 식별자입니다.')
-  const url = new URL(`${API_ROOT}/${id.toLowerCase()}/playback`)
+  const url = new URL(acttubApiUrl(`/v2/admin/challenge-videos/${id.toLowerCase()}/playback`))
   const actors = challengeVideoTeamActors()
   if (actors.length) url.searchParams.set('exclude_actors', actors.join(','))
   const result = parsePlayback(await requestAdminJson(url, '재생 주소', request, token, timeoutMs))

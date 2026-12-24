@@ -15,9 +15,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * 되지 않은) 사건만 센다. 발송은 커밋 뒤 따로 돌며, 발송 직전 계정·토글·토큰·언어·사건의 현재 노출 조건을 다시 본다.
  */
 public interface NotificationRepository {
-    Inbox inbox(UUID user, String cursor, Instant now);
+    /** 챌린지 알림만(옛 앱이 받는 모양). */
+    default Inbox inbox(UUID user, String cursor, Instant now) { return inbox(user, cursor, now, false); }
+    /** @param community 참이면 게시판 댓글·답글 알림(SOMA-1304)도 함께 준다 */
+    Inbox inbox(UUID user, String cursor, Instant now, boolean community);
     void read(UUID user, List<String> groupKeys, Instant before, UUID beforeId, Instant now);
-    long unread(UUID user, Instant now);
+    default long unread(UUID user, Instant now) { return unread(user, now, false); }
+    long unread(UUID user, Instant now, boolean community);
 
     /**
      * 때가 된 묶음을 선점해 보낼 것을 만든다. 행의 상태(attempted·skipped)는 이 호출 안에서 확정되고, 실제 전송은 부르는
@@ -40,12 +44,13 @@ public interface NotificationRepository {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     record Group(@Schema(requiredMode = REQUIRED) String groupKey,
                  @Schema(requiredMode = REQUIRED,
-                         allowableValues = {"entry_liked", "entry_commented", "challenge_ended", "entry_ai_report_ready"}) String kind,
+                         allowableValues = {"entry_liked", "entry_commented", "challenge_ended", "entry_ai_report_ready",
+                                 "post_commented", "comment_replied"}) String kind,
                  @Schema(requiredMode = REQUIRED, description = "유효한 서로 다른 행동자 수(시스템 사건은 0)") long actorCount,
                  @Schema(requiredMode = REQUIRED, description = "유효한 사건 수(댓글 묶음은 댓글 수)") long eventCount,
                  @Schema(requiredMode = REQUIRED, nullable = true, description = "대표 행동자의 현재 이름. 탈퇴했으면 \"탈퇴한 사용자\"")
                  String actorName,
-                 @Schema(requiredMode = REQUIRED) UUID challengeId,
+                 @Schema(requiredMode = REQUIRED, nullable = true, description = "게시판 알림(post_commented·comment_replied)은 null") UUID challengeId,
                  @Schema(requiredMode = REQUIRED, nullable = true) UUID entryId,
                  @Schema(requiredMode = REQUIRED, nullable = true) UUID commentId,
                  @Schema(requiredMode = REQUIRED, nullable = true, description = "최신 댓글의 앞부분(볼 수 있을 때만)") String commentExcerpt,
@@ -54,7 +59,11 @@ public interface NotificationRepository {
                  @Schema(requiredMode = REQUIRED, description = "대상이 삭제·비공개·숨김으로 볼 수 없으면 false(본인 AI 리포트는 예외)")
                  boolean targetAvailable,
                  @Schema(requiredMode = REQUIRED, description = "대상이 받는 사람 본인의 참여작이고 신고·AI 검사로 운영 확인 중이라 숨겨졌으면 true")
-                 boolean targetHidden) { }
+                 boolean targetHidden,
+                 @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                         description = "게시판 알림이 가리키는 글. 챌린지 알림은 null") UUID postId,
+                 @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                         description = "게시판 알림이 가리키는 새 댓글·답글. 챌린지 알림은 null") UUID communityCommentId) { }
 
     @Schema(name = "ChallengeNotifications", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)

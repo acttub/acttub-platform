@@ -354,13 +354,28 @@ export type ActorRow = {
   }
 }
 
+// 서버 종료 사유와 표시 이름은 docs/specs/practice/coach.md의 구분을 따른다.
+const CLOSE_REASONS = new Map<string, { label: string; level: Level }>([
+  ['exhausted', { label: '코치가 마무리', level: 'good' }],
+  ['purpose_closed', { label: '목적별 코칭 완료', level: 'good' }],
+  ['input_rejected', { label: '입력 거절', level: 'warn' }],
+  ['limit', { label: '턴 한도로 끝', level: 'info' }],
+  ['user_ended', { label: '배우가 끝냄', level: 'info' }],
+  ['system_failure', { label: '종료 응답 생성 실패', level: 'bad' }],
+  ['unknown', { label: '종료 사유 불명', level: 'warn' }],
+])
+
+export function closeReasonLabel(reason: string | null | undefined): string {
+  if (typeof reason !== 'string') return ''
+  return CLOSE_REASONS.get(reason)?.label ?? reason
+}
+
 export function coachOutcome(row: SessionRow): { label: string; level: Level } {
   if (row.status === 'failed') return { label: '분석 실패', level: 'bad' }
   if (!row.coach_session_id) return { label: '대화 안 시작', level: 'warn' }
   if (row.coach_status === 'open') return { label: '대화 중 멈춤', level: 'warn' }
-  if (row.close_reason === 'limit') return { label: '턴 한도로 끝', level: 'info' }
-  if (row.close_reason === 'exhausted') return { label: '코치가 마무리', level: 'good' }
-  if (row.close_reason === 'user_ended') return { label: '배우가 끝냄', level: 'info' }
+  const reason = CLOSE_REASONS.get(row.close_reason ?? '')
+  if (reason) return { ...reason }
   if (row.coach_status === 'closed') return { label: '마무리', level: 'good' }
   return { label: row.coach_status ?? '—', level: 'info' }
 }
@@ -580,7 +595,7 @@ export function deriveAlerts(snapshot: SnapshotLike, baseAlarms: string[] = [], 
   }
   const coreData = ok(snapshot, 'core')
   if (typeof coreData?.live_error === 'string') {
-    alerts.push({ level: 'warn', title: '운영 DB 바로 읽기 실패 · 백업 값을 보는 중', detail: `${coreData.live_error} · 숫자가 ${clock.source}다`, action: '운영 API /v2/admin/ops-core 와 Vercel ACTTUB_ADMIN_TOKEN 확인' })
+    alerts.push({ level: 'warn', title: '운영 DB 바로 읽기 실패 · 백업 값을 보는 중', detail: `${coreData.live_error} · 숫자가 ${clock.source}다`, action: '운영 API /v2/admin/ops-core 와 서버 .env 의 ADMIN_OPS_TOKEN 확인' })
   }
   if (!Number.isNaN(clock.asOfMs) && now - clock.asOfMs > 30 * 60 * 60 * 1000) {
     alerts.push({ level: 'warn', title: 'DB 백업이 오래됐다', detail: `${clock.source} · 하루 한 번 새로 떠야 한다`, action: '홈서버 백업 작업 확인' })

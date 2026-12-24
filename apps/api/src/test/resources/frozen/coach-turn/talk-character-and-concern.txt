@@ -22,7 +22,7 @@
 ### 관측 기록
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.purpose.talk.character
     |⟪direct-video/purpose/first-common.txt⟫
     |
@@ -165,7 +165,7 @@ handoff:
     |⟪direct-video/purpose/talk/character/path.txt⟫
     |
     |재료
-    |- 배우가 「어떤 사람으로 봤는지」 질문에 한 답: 화를 참는 사람이요
+    |- 배우가 「어떤 작품의 누구인지」 질문에 한 답: 화를 참는 사람이요
     |- 직전에 내준 버튼: [{"label":"화를 참는 사람","at":null},{"label":"잘 모르겠어요","at":null}]
     |- 배우가 방금 한 말: 화를 참는 사람이요
   ← «화를 참는 사람이군요. 그 전에 무슨 일이 있었어요?⏎<인물 카드>⏎누구: 화를 참는 사람 (내 말)⏎</인물 카드>»
@@ -173,7 +173,7 @@ handoff:
 ### 관측 기록
 - COACH_ROUTE · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.classify
     |⟪direct-video/practice-loop-classify.txt⟫
   metadata:
@@ -186,7 +186,7 @@ handoff:
     |⟪호출 1 답⟫
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.purpose.talk.turn
     |⟪direct-video/purpose/turn.txt⟫
     |
@@ -343,7 +343,7 @@ handoff:
     |⟪direct-video/purpose/talk/character/path.txt⟫
     |
     |재료
-    |- 배우가 「어떤 사람으로 봤는지」 질문에 한 답: 화를 참는 사람이요
+    |- 배우가 「어떤 작품의 누구인지」 질문에 한 답: 화를 참는 사람이요
     |- 배우가 「인물 카드 채우기」 질문에 한 답: 헤어지자는 말을 들었어요
     |- 지금 인물 카드: {"cells":[{"key":"who","label":"누구","value":"화를 참는 사람","source":"내 말"}]}
     |- 직전에 내준 버튼: [{"label":"잘 모르겠어요","at":null}]
@@ -355,7 +355,7 @@ handoff:
 ### 관측 기록
 - COACH_ROUTE · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.classify
     |⟪direct-video/practice-loop-classify.txt⟫
   metadata:
@@ -368,7 +368,7 @@ handoff:
     |⟪호출 1 답⟫
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.purpose.talk.turn
     |⟪direct-video/purpose/turn.txt⟫
     |
@@ -587,7 +587,7 @@ handoff:
 ### 관측 기록
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.purpose.talk.concern
     |⟪direct-video/purpose/first-common.txt⟫
     |
@@ -727,7 +727,7 @@ handoff:
 ### 관측 기록
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.purpose.talk.turn
     |⟪direct-video/purpose/turn.txt⟫
     |
@@ -885,7 +885,7 @@ handoff:
 ### 관측 기록
 - COACH_ROUTE · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop.classify
     |⟪direct-video/practice-loop-classify.txt⟫
   metadata:
@@ -898,7 +898,7 @@ handoff:
     |⟪호출 1 답⟫
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.purpose.talk.turn
     |⟪direct-video/purpose/turn.txt⟫
     |

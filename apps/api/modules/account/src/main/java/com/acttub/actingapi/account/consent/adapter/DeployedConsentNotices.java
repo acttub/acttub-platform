@@ -2,16 +2,14 @@ package com.acttub.actingapi.account.consent.adapter;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
 import com.acttub.actingapi.account.consent.app.ConsentNoticeSource;
 import com.acttub.actingapi.account.consent.domain.ConsentNotice;
+import com.acttub.actingapi.platform.resource.AppResources;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.FileSystemResource;
-import org.springframework.core.io.Resource;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
 
 /**
@@ -21,8 +19,7 @@ import org.springframework.stereotype.Component;
  * <p>⚠ <b>파일 이름이 고정이다.</b> 배포 가드({@code deploy/consent-gate.sh})가 계측 키를 넣기 전에
  * 이 파일에 수탁사 고지가 있는지 본다. 이름을 바꾸면 가드도 함께 고쳐야 한다.
  *
- * <p>요청마다 읽는다. 파일은 작고 공개 페이지는 드물게 열리며, 기동 때 읽어 두면 파일이 없는 배포가
- * 기동 실패나 조용한 빈 목록 가운데 하나가 된다 — 지금은 그 요청만 500 으로 드러난다.
+ * <p>켜질 때 한 번 읽는다. 파일이 없으면 서버가 뜨지 않는다. 요청 중에는 jar 를 읽지 않는다({@link AppResources}).
  */
 @Component
 class DeployedConsentNotices implements ConsentNoticeSource {
@@ -30,25 +27,23 @@ class DeployedConsentNotices implements ConsentNoticeSource {
     /** 개인정보 처리방침. 동의 문서 {@code privacy}(수집·이용 동의)와 다른 문서다. */
     static final String PRIVACY_POLICY_FILE = "privacy_policy.md";
 
-    private final ResourceLoader resources;
-    private final String configuredDir;
+    private final List<ConsentNotice> notices;
 
-    DeployedConsentNotices(ResourceLoader resources, @Value("${CONSENT_DOCS_DIR:}") String configuredDir) {
-        this.resources = resources;
-        this.configuredDir = configuredDir;
+    DeployedConsentNotices(@Value("${CONSENT_DOCS_DIR:}") String configuredDir) {
+        this.notices = List.of(new ConsentNotice("privacy_policy", "개인정보 처리방침", read(configuredDir, PRIVACY_POLICY_FILE)));
     }
 
     @Override
     public List<ConsentNotice> notices() {
-        return List.of(new ConsentNotice("privacy_policy", "개인정보 처리방침", read(PRIVACY_POLICY_FILE)));
+        return notices;
     }
 
-    private String read(String name) {
-        Resource resource = configuredDir != null && !configuredDir.isBlank()
-                ? new FileSystemResource(Path.of(configuredDir).resolve(name))
-                : resources.getResource("classpath:consent-docs/" + name);
-        try (var in = resource.getInputStream()) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    private static String read(String configuredDir, String name) {
+        if (configuredDir == null || configuredDir.isBlank()) {
+            return AppResources.text("/consent-docs/" + name);
+        }
+        try {
+            return Files.readString(Path.of(configuredDir).resolve(name));
         } catch (IOException missing) {
             throw new UncheckedIOException("consent notice is missing: " + name, missing);
         }

@@ -1,12 +1,10 @@
 package com.acttub.actingapi.reading.reading.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -18,6 +16,7 @@ import java.util.UUID;
 import java.util.function.IntUnaryOperator;
 import java.util.logging.Logger;
 
+import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Conditions;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Experience;
@@ -25,6 +24,10 @@ import com.acttub.actingapi.reading.reading.domain.CocreateRules.Issue;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Slot;
 import com.acttub.actingapi.reading.reading.domain.CocreatedScript;
 import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository.Row;
+import com.acttub.actingapi.platform.observability.LlmCall;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
+import com.acttub.actingapi.platform.observability.LlmTokens;
 import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.OutputLanguage;
@@ -49,6 +52,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
 public class ScriptCocreateService {
 
     private static final Logger LOGGER = Logger.getLogger(ScriptCocreateService.class.getName());
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Duration STALE = Duration.ofMinutes(5);
     private static final int RECENT = 3;
     private static final int ATTEMPTS = 2;
@@ -58,18 +62,22 @@ public class ScriptCocreateService {
     private final ScriptCocreateModel model;
     private final ScriptService scripts;
     private final ObjectMapper mapper;
+    private final LlmTelemetry telemetry;
     private final Clock clock;
     private final IntUnaryOperator random;
+    private final ScriptPlan plan;
     private final Map<String, String> prompts = new LinkedHashMap<>();
 
     public ScriptCocreateService(ScriptCocreateRepository cocreations, ScriptCocreateModel model, ScriptService scripts,
-            ObjectMapper mapper, Clock clock, IntUnaryOperator random) {
+            ObjectMapper mapper, LlmTelemetry telemetry, Clock clock, IntUnaryOperator random, ScriptPlan plan) {
         this.cocreations = cocreations;
         this.model = model;
         this.scripts = scripts;
         this.mapper = mapper;
+        this.telemetry = telemetry;
         this.clock = clock;
         this.random = random;
+        this.plan = plan;
         for (String name : List.of("generate", "generate-monologue", "revise", "fix")) {
             prompts.put(name + ".txt", load(name + ".txt"));
             prompts.put(name + ".en.txt", load(name + ".en.txt"));
@@ -102,6 +110,8 @@ public class ScriptCocreateService {
     /**
      * @param version 1부터 센 지금 버전
      * @param versionCount 지금까지 쌓인 버전 수
+     * @param dailyLeft 오늘(한국 시간 자정부터) 더 만들 수 있는 대본 수. 만들기를 막는 판정과 같은 셈이다
+     * @param freeLimited 그 수가 무료 한도인가. {@code false} 면 Pro 등의 한도다
      * @param note 이 버전을 만든 수정의 한 줄 설명. 첫 버전은 {@code null}
      * @param scriptId 확정해 저장한 「내 대본」. 아직이면 {@code null}
      */
@@ -117,6 +127,8 @@ public class ScriptCocreateService {
             String situation,
             int revisionsUsed,
             int revisionsLeft,
+            int dailyLeft,
+            boolean freeLimited,
             String note,
             UUID scriptId,
             Instant createdAt,
@@ -140,15 +152,16 @@ public class ScriptCocreateService {
         Row existing = cocreations.findByRequest(userId, requestId);
         if (existing != null) {
             if (existing.ready()) {
-                return view(existing, false);
+                return view(userId, existing, false);
             }
             if (existing.createdAt().isAfter(now.minus(STALE))) {
                 throw new ApiException(409, "sample_script_in_progress");
             }
             cocreations.deletePending(existing.id());
         }
-        if (cocreations.countSince(userId, now.minus(Duration.ofDays(1))) >= CocreateRules.DAILY_LIMIT) {
-            throw new ApiException(429, "sample_script_daily_limit");
+        Daily today = today(userId, now);
+        if (today.left() <= 0) {
+            throw today.free() ? new ApiException(429, "free_sample_script_daily_limit") : new ApiException(429, "sample_script_daily_limit");
         }
         UUID id = UUID.randomUUID();
         if (!cocreations.insertPending(id, userId, requestId, now)) {
@@ -156,7 +169,7 @@ public class ScriptCocreateService {
         }
         boolean done = false;
         try {
-            Produced produced = produce(base(request), recent(userId));
+            Produced produced = produce(userId, base(request), recent(userId));
             Version first = new Version(produced.script(), request.characterCount(), request.minutes(),
                     produced.script().myLines(), null);
             cocreations.complete(id, writeConditions(produced.conditions()), writeVersions(List.of(first)),
@@ -167,11 +180,11 @@ public class ScriptCocreateService {
                 cocreations.deletePending(id);
             }
         }
-        return view(cocreations.find(userId, id), true);
+        return view(userId, cocreations.find(userId, id), true);
     }
 
     public View find(UUID userId, UUID id) {
-        return view(ready(userId, id), false);
+        return view(userId, ready(userId, id), false);
     }
 
     /** 고치기. 실패하면 원본과 횟수는 그대로다. */
@@ -209,7 +222,7 @@ public class ScriptCocreateService {
                     .resized(current.characterCount(), current.minutes())
                     .withMyLines(current.myLines());
             Conditions target = resized ? was.resized(count, minutes) : was;
-            Revised revised = reviseOnce(current.script(), target, request(target, current, text, resized));
+            Revised revised = reviseOnce(userId, current.script(), target, request(target, current, text, resized));
             List<Version> next = new ArrayList<>(versions);
             next.add(new Version(revised.script(), count, minutes, revised.script().myLines(), revised.note()));
             cocreations.appendVersion(id, writeVersions(next), next.size(), clock.instant());
@@ -219,7 +232,7 @@ public class ScriptCocreateService {
                 cocreations.release(id);
             }
         }
-        return view(cocreations.find(userId, id), false);
+        return view(userId, cocreations.find(userId, id), false);
     }
 
     /** 지난 버전으로 되돌린다. 사용한 수정 횟수는 돌려주지 않는다. */
@@ -235,7 +248,7 @@ public class ScriptCocreateService {
         if (!cocreations.restore(userId, id, version, clock.instant())) {
             throw new ApiException(409, "sample_script_busy");
         }
-        return view(cocreations.find(userId, id), false);
+        return view(userId, cocreations.find(userId, id), false);
     }
 
     /**
@@ -268,7 +281,26 @@ public class ScriptCocreateService {
     record Revised(CocreatedScript script, String note) {
     }
 
-    private Produced produce(Conditions base, List<Conditions> recent) {
+    /**
+     * 모델을 한 번 부르고 계량 기록을 남긴다(SOMA-1331). 처리방침이 이 기능의 원문 기록을 적지 않아 입력·출력은 싣지 않는다. 실패는
+     * 종류만 싣고 다시 던진다.
+     */
+    private ScriptCocreateModel.Reply generate(UUID userId, String prompt, int maxOutputTokens) {
+        Instant started = clock.instant();
+        long start = System.nanoTime();
+        try {
+            ScriptCocreateModel.Reply reply = model.generate(prompt, maxOutputTokens);
+            telemetry.record(new LlmCall(LlmStep.SCRIPT_COCREATE, null, userId, reply.model(), "", "", reply.tokens(), started,
+                    Duration.ofNanos(System.nanoTime() - start), null, Map.of()));
+            return reply;
+        } catch (RuntimeException failure) {
+            telemetry.record(new LlmCall(LlmStep.SCRIPT_COCREATE, null, userId, "", "", "", LlmTokens.unknown(), started,
+                    Duration.ofNanos(System.nanoTime() - start), failure.getClass().getSimpleName(), Map.of()));
+            throw failure;
+        }
+    }
+
+    private Produced produce(UUID userId, Conditions base, List<Conditions> recent) {
         Set<String> avoidEndings = new HashSet<>();
         Set<String> avoidProps = new HashSet<>();
         for (Conditions past : recent) {
@@ -286,7 +318,7 @@ public class ScriptCocreateService {
             Conditions conditions = base.withSlot(ending, prop);
             ScriptCocreateModel.Reply reply;
             try {
-                reply = model.generate(generatePrompt(conditions) + feedback, maxTokens(conditions.minutes()));
+                reply = generate(userId, generatePrompt(conditions) + feedback, maxTokens(conditions.minutes()));
             } catch (RuntimeException failure) {
                 modelFailure = failure;
                 reason = "model: " + failure.getMessage();
@@ -299,7 +331,7 @@ public class ScriptCocreateService {
                 feedback = lengthFeedback(script, conditions);
                 continue;
             }
-            script = fix(script, issues, conditions);
+            script = fix(userId, script, issues, conditions);
             List<Issue> after = CocreateRules.check(script, conditions);
             if (after.stream().anyMatch(Issue::fatal)) {
                 reason = "validation: " + after;
@@ -346,14 +378,14 @@ public class ScriptCocreateService {
                         chars < min ? "조금 더 길게 쓴다" : "더 짧게 줄여 쓴다");
     }
 
-    private Revised reviseOnce(CocreatedScript script, Conditions target, String request) {
+    private Revised reviseOnce(UUID userId, CocreatedScript script, Conditions target, String request) {
         String prompt = fill(prompts.get(target.english() ? "revise.en.txt" : "revise.txt"), values(target))
                 .replace("{cast_rule}", CocreateRules.castRule(target.characterCount(), target.myLines(), target.english()))
                 .replace("{script}", writeScript(script).toString())
                 .replace("{request}", request);
         ScriptCocreateModel.Reply reply;
         try {
-            reply = model.generate(prompt, maxTokens(target.minutes()));
+            reply = generate(userId, prompt, maxTokens(target.minutes()));
         } catch (RuntimeException failure) {
             throw ApiException.external(502, "sample_script_revision_failed", failure);
         }
@@ -369,7 +401,7 @@ public class ScriptCocreateService {
         if (issues.stream().anyMatch(Issue::structural)) {
             throw rejected("structure: " + issues);
         }
-        revised = fix(revised, issues, target);
+        revised = fix(userId, revised, issues, target);
         List<Issue> after = CocreateRules.check(revised, target);
         if (after.stream().anyMatch(Issue::fatal)) {
             throw rejected("validation: " + after);
@@ -434,7 +466,7 @@ public class ScriptCocreateService {
         return out.toString();
     }
 
-    private CocreatedScript fix(CocreatedScript script, List<Issue> issues, Conditions conditions) {
+    private CocreatedScript fix(UUID userId, CocreatedScript script, List<Issue> issues, Conditions conditions) {
         Map<Integer, String> wrong = new LinkedHashMap<>();
         for (Issue issue : issues) {
             if (issue.index() != null) {
@@ -453,7 +485,7 @@ public class ScriptCocreateService {
                 .replace("{line_len}", conditions.lineLen());
         JsonNode node;
         try {
-            node = tree(model.generate(prompt, 4096).text());
+            node = tree(generate(userId, prompt, 4096).text());
         } catch (RuntimeException failure) {
             LOGGER.warning("sample script fix failed: " + failure.getMessage());
             return script;
@@ -589,14 +621,27 @@ public class ScriptCocreateService {
         return row;
     }
 
-    private View view(Row row, boolean created) {
+    /** @param left 오늘 더 만들 수 있는 수(0 이상) */
+    private record Daily(boolean free, int left) {
+    }
+
+    /** 오늘 만들기 한도 — 막는 판정과 응답의 남은 수가 함께 쓴다. 하루는 한국 시간 자정에 끊는다(무료 코칭 한도 PracticeService 와 같다). */
+    private Daily today(UUID userId, Instant now) {
+        Instant midnight = LocalDate.ofInstant(now, SEOUL).atStartOfDay(SEOUL).toInstant();
+        boolean free = plan.freeLimited(userId);
+        int limit = free ? CocreateRules.FREE_DAILY_SCRIPTS : CocreateRules.PRO_DAILY_SCRIPTS;
+        return new Daily(free, Math.max(0, limit - cocreations.countSince(userId, midnight)));
+    }
+
+    private View view(UUID userId, Row row, boolean created) {
         List<Version> versions = readVersions(row.versions());
         Version current = versions.get(row.currentVersion() - 1);
         Conditions conditions = readConditions(row.conditions());
+        Daily today = today(userId, clock.instant());
         return new View(row.id(), row.currentVersion(), versions.size(), current.script(), current.minutes(),
                 current.characterCount(), CocreateRules.estimatedSeconds(current.script()), conditions.emotion(),
                 conditions.situation(), row.revisionsUsed(), Math.max(0, CocreateRules.FREE_REVISIONS - row.revisionsUsed()),
-                current.note(), row.scriptId(), row.createdAt(), created);
+                today.left(), today.free(), current.note(), row.scriptId(), row.createdAt(), created);
     }
 
     private JsonNode tree(String text) {
@@ -762,13 +807,6 @@ public class ScriptCocreateService {
     }
 
     private static String load(String name) {
-        try (InputStream input = ScriptCocreateService.class.getResourceAsStream(PROMPT_DIR + name)) {
-            if (input == null) {
-                throw new IllegalStateException("sample script prompt is missing: " + name);
-            }
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
+        return AppResources.text(PROMPT_DIR + name);
     }
 }

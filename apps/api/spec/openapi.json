@@ -1129,7 +1129,7 @@
       "post" : {
         "tags" : [ "v2-sample-scripts" ],
         "summary" : "Create Sample Script",
-        "description" : "감정·상황·원하는 방향과 배역 수(1~4, 1은 독백)·분량(1·3·10분, 추정)으로 생성 대본을 만든다. 새로 만들면 201,\n같은 request_id 로 다시 오면 먼저 만든 것을 200 으로 준다. 같은 request_id 가 아직 만드는 중이면 409\nsample_script_in_progress, 24시간 20개 초과 429 sample_script_daily_limit, 배역 수·분량이 범위 밖이면 422\nsample_script_invalid_options, 모델이 실패하거나 검사를 통과하지 못하면 502 sample_script_failed.",
+        "description" : "감정·상황·원하는 방향과 배역 수(1~4, 1은 독백)·분량(1·3·10분, 추정)으로 생성 대본을 만든다. 새로 만들면 201,\n같은 request_id 로 다시 오면 먼저 만든 것을 200 으로 준다. 같은 request_id 가 아직 만드는 중이면 409\nsample_script_in_progress. 하루(한국 시간 자정부터) 한도를 넘으면 무료 한도가 걸리는 회원은 3개 초과 429\nfree_sample_script_daily_limit, 그 밖(Pro 등)은 20개 초과 429 sample_script_daily_limit.\n배역 수·분량이 범위 밖이면 422 sample_script_invalid_options, 모델이 실패하거나 검사를 통과하지 못하면\n502 sample_script_failed.",
         "operationId" : "create_sample_script_v2_sample_scripts_post",
         "requestBody" : {
           "content" : {
@@ -1428,7 +1428,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Complete Script Upload",
-        "description" : "올라온 파일을 받아 글자를 뽑아 둔다. 끝나면 204 이고 다시 불러도(대본에 연결된 뒤에도) 204 다. 그 뒤\nPOST /v2/reading/imports 에 upload_id 를 싣는다. 아직 안 올라왔으면 422 script_upload_not_ready, 글자를 못\n뽑으면(형식 밖·한글 97·스캔한 PDF·암호·깨진 파일·빈 문서·받기와 뽑기 45초 초과) 422 script_file_unreadable,\n뽑은 글이 100,000자를 넘으면 422 script_too_long, 서버의 읽기 자리(동시 둘)가 10초 안에 나지 않으면 429\nscript_upload_busy, 없는 것과 남의 것은 404 script_upload_not_found.",
+        "description" : "올라온 파일을 받아 글자를 뽑아 둔다. 끝나면 204 이고 다시 불러도(대본에 연결된 뒤에도) 204 다. 그 뒤\nPOST /v2/reading/imports 에 upload_id 를 싣는다. 아직 안 올라왔으면 422 script_upload_not_ready, 글자를 못\n뽑으면(형식 밖·한글 97·스캔한 PDF·암호·깨진 파일·빈 문서·받기와 뽑기 45초 초과) 422 script_file_unreadable,\n뽑은 글이 100,000자를 넘으면 422 script_too_long, 서버의 읽기 자리(한 번에 하나)가 10초 안에 나지 않으면 429\nscript_upload_busy, 없는 것과 남의 것은 404 script_upload_not_found.",
         "operationId" : "complete_script_upload_v2_reading_uploads__upload_id__complete_post",
         "parameters" : [ {
           "name" : "upload_id",
@@ -3323,6 +3323,19 @@
             "title" : "Cursor"
           }
         }, {
+          "name" : "challenge_id",
+          "in" : "query",
+          "description" : "이 공개 챌린지(대사)에 묶인 글만 본다(SOMA-1308)",
+          "required" : false,
+          "schema" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Challenge Id"
+          }
+        }, {
           "name" : "limit",
           "in" : "query",
           "required" : false,
@@ -3335,6 +3348,16 @@
               "type" : "null"
             } ],
             "title" : "Limit"
+          }
+        }, {
+          "name" : "recruiting",
+          "in" : "query",
+          "description" : "true 면 모집 중인 연습 파트너 모집 글만(마감한 글·일반 글은 빠진다)",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false,
+            "title" : "Recruiting"
           }
         } ],
         "responses" : {
@@ -3394,6 +3417,39 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/community/posts/{post_id}/recruitment/close" : {
+      "post" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Close Partner Recruitment",
+        "description" : "모집을 마감한다. 글쓴이만 할 수 있고(남이면 403 not_author), 모집 글이 아니거나 지워진 글이면 404 post_not_found. 이미 마감했으면 그대로 200이다. 마감한 글은 모집 중 목록에서 빠진다.",
+        "operationId" : "close_partner_recruitment_v2_community_posts__post_id__recruitment_close_post",
+        "parameters" : [ {
+          "name" : "post_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Post Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PartnerRecruitmentPayload"
                 }
               }
             }
@@ -3604,6 +3660,39 @@
         } ]
       }
     },
+    "/v2/community/partner-recruitments" : {
+      "post" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Create Partner Recruitment Post",
+        "description" : "연습 파트너 모집 글을 자유 칸에 쓴다(실명만). 필요한 역할·가능한 시간대·연습 방식을 함께 받고, 글과 모집 정보가 한 번에 남는다. 제목·본문·역할·시간대에 연락처가 있으면 422 community_contact_info, 모집 칸이 비었거나 연습 방식이 셋 중 하나가 아니면 400 invalid_recruitment. 연락은 글쓴이 이름의 1:1 메시지로 한다.",
+        "operationId" : "create_partner_recruitment_v2_community_partner_recruitments_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PartnerRecruitmentWriteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PostPayload"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/community/images" : {
       "post" : {
         "tags" : [ "v2-community" ],
@@ -3660,6 +3749,49 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CommunityPostImage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/community/feedback-requests" : {
+      "post" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Create Feedback Request",
+        "description" : "내 연습 영상을 가리키는 피드백 요청 글(분류 question)을 올린다. 영상은 복사되지 않는다. 404 video_not_found(없거나 남의 영상), 422 video_not_ready(파일이 파기됨), 422 community_contact_info.",
+        "operationId" : "create_feedback_request_v2_community_feedback_requests_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FeedbackRequestCreate"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FeedbackRequestCreated"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -5885,6 +6017,16 @@
             "type" : "string",
             "title" : "Cursor"
           }
+        }, {
+          "name" : "include",
+          "in" : "query",
+          "description" : "community 면 게시판 댓글·답글 알림도 준다. 빼면 챌린지 알림만(옛 앱)",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "description" : "community 면 게시판 댓글·답글 알림도 준다. 빼면 챌린지 알림만(옛 앱)",
+            "title" : "Include"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -5908,6 +6050,17 @@
         "tags" : [ "v2-challenges" ],
         "summary" : "Count Unread Challenge Notifications",
         "operationId" : "unread_notifications_v2_me_notifications_unread_count_get",
+        "parameters" : [ {
+          "name" : "include",
+          "in" : "query",
+          "description" : "community 면 게시판 알림도 센다. 빼면 챌린지만",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "description" : "community 면 게시판 알림도 센다. 빼면 챌린지만",
+            "title" : "Include"
+          }
+        } ],
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -6148,6 +6301,83 @@
             }
           }
         }
+      }
+    },
+    "/v2/community/posts/{post_id}/feedback-video" : {
+      "get" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Get Feedback Video",
+        "description" : "요청 글의 영상 재생 주소(10분)를 새로 낸다. 글을 볼 수 있는 회원에게만 나가고, 철회·원본 삭제·파기면 status 가 withdrawn·unavailable 이며 주소가 없다. 피드백 요청이 아닌 글은 404 post_not_found.",
+        "operationId" : "get_feedback_video_v2_community_posts__post_id__feedback_video_get",
+        "parameters" : [ {
+          "name" : "post_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Post Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FeedbackVideoPayload"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      },
+      "delete" : {
+        "tags" : [ "v2-community" ],
+        "summary" : "Withdraw Feedback Video",
+        "description" : "글쓴이가 영상 공개를 철회한다. 글과 댓글은 남고 영상만 보이지 않는다. 이미 철회했어도 204. 남의 글은 403 not_author, 피드백 요청이 아닌 글은 404 post_not_found.",
+        "operationId" : "withdraw_feedback_video_v2_community_posts__post_id__feedback_video_delete",
+        "parameters" : [ {
+          "name" : "post_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Post Id"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Successful Response"
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
       }
     },
     "/v2/community/categories" : {
@@ -8329,6 +8559,16 @@
           "revisions_left" : {
             "type" : "integer",
             "title" : "Revisions Left"
+          },
+          "daily_left" : {
+            "type" : "integer",
+            "description" : "오늘(한국 시간 자정부터) 더 만들 수 있는 대본 수. 0이면 만들기가 429다",
+            "title" : "Daily Left"
+          },
+          "free_limited" : {
+            "type" : "boolean",
+            "description" : "무료 한도가 걸리는 회원인가. false 면 daily_left 는 Pro 등의 한도로 센 값이다",
+            "title" : "Free Limited"
           },
           "note" : {
             "anyOf" : [ {
@@ -11043,8 +11283,8 @@
           },
           "title" : {
             "type" : "string",
+            "description" : "선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)",
             "maxLength" : 100,
-            "minLength" : 1,
             "title" : "Title"
           },
           "body" : {
@@ -11066,9 +11306,19 @@
               "format" : "uuid"
             },
             "title" : "Image Ids"
+          },
+          "challenge_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "글을 묶을 공개 챌린지 id(대사별 이야기, SOMA-1308). 없으면 일반 게시판 글. 없거나 공개가 아니면 404 challenge_not_found. 글을 만든 뒤에는 바꾸지 않는다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Challenge Id"
           }
         },
-        "required" : [ "body", "category_slug", "title" ],
+        "required" : [ "body", "category_slug" ],
         "title" : "PostWriteRequest"
       },
       "AuthorPayload" : {
@@ -11105,6 +11355,35 @@
         "required" : [ "alias", "id", "nickname" ],
         "title" : "AuthorPayload"
       },
+      "CommunityChallengeLine" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "line" : {
+            "type" : "string",
+            "title" : "Line"
+          },
+          "work" : {
+            "type" : "string",
+            "title" : "Work"
+          },
+          "character" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character"
+          }
+        },
+        "required" : [ "character", "id", "line", "work" ],
+        "title" : "CommunityChallengeLine"
+      },
       "CommunityPostImage" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -11126,6 +11405,59 @@
         },
         "required" : [ "id", "url" ],
         "title" : "CommunityPostImage"
+      },
+      "FeedbackRequestPayload" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "video_status" : {
+            "type" : "string",
+            "enum" : [ "shared", "withdrawn" ],
+            "title" : "Video Status"
+          }
+        },
+        "required" : [ "video_status" ],
+        "title" : "FeedbackRequestPayload"
+      },
+      "PartnerRecruitmentPayload" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "roles" : {
+            "type" : "string",
+            "description" : "필요한 역할",
+            "title" : "Roles"
+          },
+          "time_slots" : {
+            "type" : "string",
+            "description" : "가능한 시간대",
+            "title" : "Time Slots"
+          },
+          "practice_mode" : {
+            "type" : "string",
+            "description" : "연습 방식(온라인·대면·상관없음)",
+            "enum" : [ "online", "in_person", "either" ],
+            "title" : "Practice Mode"
+          },
+          "status" : {
+            "type" : "string",
+            "description" : "open 은 모집 중, closed 는 마감",
+            "enum" : [ "open", "closed" ],
+            "title" : "Status"
+          },
+          "closed_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time",
+              "description" : "마감한 시각. 모집 중이면 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Closed At"
+          }
+        },
+        "required" : [ "closed_at", "practice_mode", "roles", "status", "time_slots" ],
+        "title" : "PartnerRecruitmentPayload"
       },
       "PostPayload" : {
         "type" : "object",
@@ -11168,6 +11500,7 @@
           },
           "title" : {
             "type" : "string",
+            "description" : "제목 없는 글은 빈 문자열이다",
             "title" : "Title"
           },
           "body" : {
@@ -11216,6 +11549,29 @@
             "type" : "string",
             "format" : "date-time",
             "title" : "Updated At"
+          },
+          "feedback_request" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/FeedbackRequestPayload"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "challenge" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/CommunityChallengeLine",
+              "description" : "글이 묶인 공개 챌린지의 대사(SOMA-1308). 묶이지 않은 글·가려지거나 지워진 챌린지는 null"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "partner_recruitment" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/PartnerRecruitmentPayload",
+              "description" : "연습 파트너 모집 글이면 모집 정보(필요한 역할·시간대·연습 방식·모집 상태), 일반 글이면 null. 모집 글인지는 이 칸의 유무로만 안다(제목의 단어로 가르지 않는다)"
+            }, {
+              "type" : "null"
+            } ]
           }
         },
         "required" : [ "anonymous", "author", "author_name", "body", "category_name", "category_slug", "comment_count", "created_at", "id", "images", "is_mine", "like_count", "liked_by_me", "mine", "status", "title", "updated_at", "view_count" ],
@@ -11251,6 +11607,16 @@
             "type" : "boolean",
             "default" : false,
             "title" : "Anonymous"
+          },
+          "parent_comment_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "답하려는 댓글의 id. 보내면 그 댓글 아래 답글로 달리고(답글에 답하면 같은 묶음), 안 보내면 일반 댓글이다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Parent Comment Id"
           }
         },
         "required" : [ "body" ],
@@ -11314,10 +11680,64 @@
             "type" : "string",
             "format" : "date-time",
             "title" : "Updated At"
+          },
+          "parent_comment_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "답글이면 아래에 묶일 상위 댓글의 id(한 단계). 일반 댓글은 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Parent Comment Id"
+          },
+          "placeholder" : {
+            "type" : "boolean",
+            "description" : "true 면 지워졌거나 가려진 상위 댓글의 빈자리다(본문은 안내 문구, 작성자 없음). 답글 묶음을 잇는 용도이고 신고·삭제할 수 없다",
+            "title" : "Placeholder"
           }
         },
         "required" : [ "anonymous", "author", "author_name", "body", "created_at", "id", "is_mine", "mine", "post_id", "status", "updated_at" ],
         "title" : "CommentPayload"
+      },
+      "PartnerRecruitmentWriteRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "title" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 1,
+            "title" : "Title"
+          },
+          "body" : {
+            "type" : "string",
+            "maxLength" : 5000,
+            "minLength" : 1,
+            "title" : "Body"
+          },
+          "roles" : {
+            "type" : "string",
+            "description" : "필요한 역할",
+            "maxLength" : 100,
+            "minLength" : 1,
+            "title" : "Roles"
+          },
+          "time_slots" : {
+            "type" : "string",
+            "description" : "가능한 시간대",
+            "maxLength" : 100,
+            "minLength" : 1,
+            "title" : "Time Slots"
+          },
+          "practice_mode" : {
+            "type" : "string",
+            "enum" : [ "online", "in_person", "either" ],
+            "title" : "Practice Mode"
+          }
+        },
+        "required" : [ "body", "practice_mode", "roles", "time_slots", "title" ],
+        "title" : "PartnerRecruitmentWriteRequest"
       },
       "CommunityImageUploadRequest" : {
         "type" : "object",
@@ -11367,6 +11787,47 @@
         },
         "required" : [ "expires_at", "image_id", "upload_headers", "upload_url" ],
         "title" : "CommunityImageUploadResponse"
+      },
+      "FeedbackRequestCreate" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "video_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다",
+            "title" : "Video Id"
+          },
+          "title" : {
+            "type" : "string",
+            "description" : "비우면 기본 제목",
+            "maxLength" : 100,
+            "title" : "Title"
+          },
+          "question" : {
+            "type" : "string",
+            "description" : "궁금한 점",
+            "maxLength" : 5000,
+            "minLength" : 1,
+            "title" : "Question"
+          }
+        },
+        "required" : [ "question", "video_id" ],
+        "title" : "FeedbackRequestCreate"
+      },
+      "FeedbackRequestCreated" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "post_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "올라간 요청 글 id. 내용은 GET /v2/community/posts/{post_id}",
+            "title" : "Post Id"
+          }
+        },
+        "required" : [ "post_id" ],
+        "title" : "FeedbackRequestCreated"
       },
       "BlockRequest" : {
         "type" : "object",
@@ -13126,8 +13587,8 @@
         "properties" : {
           "title" : {
             "type" : "string",
+            "description" : "선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)",
             "maxLength" : 100,
-            "minLength" : 1,
             "title" : "Title"
           },
           "body" : {
@@ -13146,7 +13607,7 @@
             "title" : "Image Ids"
           }
         },
-        "required" : [ "body", "title" ],
+        "required" : [ "body" ],
         "title" : "PostUpdateRequest"
       },
       "VideoList" : {
@@ -14338,7 +14799,7 @@
           },
           "kind" : {
             "type" : "string",
-            "enum" : [ "entry_liked", "entry_commented", "challenge_ended", "entry_ai_report_ready" ],
+            "enum" : [ "entry_liked", "entry_commented", "challenge_ended", "entry_ai_report_ready", "post_commented", "comment_replied" ],
             "title" : "Kind"
           },
           "actor_count" : {
@@ -14361,8 +14822,13 @@
             "title" : "Actor Name"
           },
           "challenge_id" : {
-            "type" : "string",
-            "format" : "uuid",
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "게시판 알림(post_commented·comment_replied)은 null"
+            }, {
+              "type" : "null"
+            } ],
             "title" : "Challenge Id"
           },
           "entry_id" : {
@@ -14410,6 +14876,26 @@
             "type" : "boolean",
             "description" : "대상이 받는 사람 본인의 참여작이고 신고·AI 검사로 운영 확인 중이라 숨겨졌으면 true",
             "title" : "Target Hidden"
+          },
+          "post_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "게시판 알림이 가리키는 글. 챌린지 알림은 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Post Id"
+          },
+          "community_comment_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "게시판 알림이 가리키는 새 댓글·답글. 챌린지 알림은 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Community Comment Id"
           }
         },
         "required" : [ "actor_count", "actor_name", "challenge_id", "comment_excerpt", "comment_id", "entry_id", "event_count", "group_key", "kind", "latest_at", "read", "target_available", "target_hidden" ],
@@ -14747,6 +15233,46 @@
         },
         "required" : [ "next_cursor", "posts" ],
         "title" : "PostListResponse"
+      },
+      "FeedbackVideoPayload" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "description" : "available 만 재생 주소가 있다. withdrawn 은 글쓴이가 철회, unavailable 은 원본이 삭제·파기됐거나 스토리지가 없는 경우",
+            "enum" : [ "available", "withdrawn", "unavailable" ],
+            "title" : "Status"
+          },
+          "playback_url" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "서명한 재생 주소(10분). 조회마다 새로 낸다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Playback Url"
+          },
+          "playback_expires_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Playback Expires At"
+          },
+          "duration_ms" : {
+            "anyOf" : [ {
+              "type" : "integer"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Duration Ms"
+          }
+        },
+        "required" : [ "duration_ms", "playback_expires_at", "playback_url", "status" ],
+        "title" : "FeedbackVideoPayload"
       },
       "CommentListResponse" : {
         "type" : "object",
@@ -15987,6 +16513,15 @@
           "year" : {
             "type" : "integer",
             "title" : "Year"
+          },
+          "segment" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "결과 줄을 가르는 짧은 이름(\"연기-남\", \"정원 외 농어촌\"). 한 공고에 같은 학년도 결과가 둘 이상이면 결과마다 다른 값으로 채운다."
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Segment"
           },
           "quota" : {
             "anyOf" : [ {

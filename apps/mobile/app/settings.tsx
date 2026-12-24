@@ -11,7 +11,7 @@ import { pt } from '@/components/ui/anchored-menu';
 import { SecondaryButton, TextButton } from '@/components/ui/buttons';
 import { SettingsProCard } from '@/components/settings-pro-card';
 import { SettingsCard, SettingsSection } from '@/components/ui/settings-card';
-import { KAKAO_OPEN_CHAT_URL } from '@/lib/contact-channels';
+import { KAKAO_CHANNEL_CHAT_URL } from '@/lib/contact-channels';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { useAuth } from '@/lib/auth';
@@ -56,7 +56,7 @@ export default function SettingsScreen() {
     if (ok) void signOut();
   };
 
-  // 인스타 DM·오픈채팅 문의(11/3) — 열리지 않으면 계정·링크를 알려 준다.
+  // 인스타 DM·카톡 채널 문의(11/3, 12/8 채널로 교체) — 열리지 않으면 계정·링크를 알려 준다.
   const openContactLink = async (url: string, fallback: string) => {
     try {
       await Linking.openURL(url);
@@ -105,13 +105,13 @@ export default function SettingsScreen() {
         {/* 앱 안 의견 보내기 (SOMA-953) */}
         <SettingsCard icon="message-circle" title={t('feedback.row')} sub={t('feedback.rowSub')} onPress={() => router.push('/feedback')} />
         {/* 문의·신고 (SOMA-499, App Store 1.2 — 앱 안에서 부적절 활동을 신고할 창구) */}
-        {/* 카카오톡 오픈채팅 문의(11/3) — 메일보다 배우들이 편하게 쓰는 창구. 링크가 있을 때만 보인다. */}
-        {!!KAKAO_OPEN_CHAT_URL && (
+        {/* 카카오톡 채널 문의(11/3, 12/8 오픈채팅→채널) — 메일보다 배우들이 편하게 쓰는 창구. 링크가 있을 때만 보인다. */}
+        {!!KAKAO_CHANNEL_CHAT_URL && (
           <SettingsCard
             icon="message-square"
             title={t('settings.contactOpenChat')}
             sub={t('settings.contactOpenChatSub')}
-            onPress={() => void openContactLink(KAKAO_OPEN_CHAT_URL, KAKAO_OPEN_CHAT_URL)}
+            onPress={() => void openContactLink(KAKAO_CHANNEL_CHAT_URL, KAKAO_CHANNEL_CHAT_URL)}
           />
         )}
         {/* 문의·신고는 앱 안 창구로 받는다(11/3, 메일 대신) — 분류를 고르고 보내면 팀 문의함에 계정과 함께 쌓인다. */}

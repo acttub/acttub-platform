@@ -1,4 +1,4 @@
-# acttub web 런타임 이미지(SOMA-489). 멀티스테이지 — pnpm 설치 → prebuild(ort wasm·Pretendard 복사) →
+# acttub web 런타임 이미지(SOMA-489). 멀티스테이지 — pnpm 설치 → prebuild(Pretendard 복사) →
 # next build(standalone) → 런타임 스테이지에는 standalone·.next/static·public 만 담는다.
 #
 #   docker build -f apps/web/Dockerfile \
@@ -32,7 +32,7 @@ COPY apps/web/package.json apps/web/
 RUN --mount=type=cache,id=acttub-pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter web --store-dir /pnpm/store
 
-# ── build: prebuild(ort wasm·Pretendard) → next build(standalone) ──────────────────────────────
+# ── build: prebuild(Pretendard) → next build(standalone) ───────────────────────────────────────
 FROM deps AS build
 COPY apps/web apps/web
 # /admissions/[id] 의 정적 경로 목록은 빌드 때 모노레포의 원본을 직접 읽는다
@@ -52,8 +52,8 @@ ARG NEXT_PUBLIC_BILLING_WEB_ENABLED=
 # 웹 연 구독(SOMA-1068). "true" 면 /pricing Pro 카드에 월/연 선택이 보인다. 비우면(기본) 월 구독만 보인다.
 # 서버 BILLING_WEB_YEARLY_ENABLED 가 꺼져 있으면 연 구독 결제 창은 열리지 않는다.
 ARG NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED=
-# 브라우저가 API 에 직접 가게 하는 값은 비워 둔다 — 비어 있어야 상대 경로로 나가 이 서버의 rewrites 를
-# 탄다. API 는 compose 네트워크 안에만 있어 브라우저가 닿지 못한다.
+# 브라우저가 API 에 직접 가게 하는 값은 비워 둔다 — 비어 있어야 상대 경로로 나가 앞단 proxy 가 API 로 넘긴다.
+# API 는 compose 네트워크 안에만 있어 브라우저가 닿지 못한다.
 ENV NEXT_PUBLIC_API_BASE_URL=
 # 커밋 SHA 는 비면 안 된다 — Sentry release 가 빈 문자열이 된다(sentry-shared.ts 의 ?? "unknown" 은 빈 값을
 # 못 잡는다). 빌드 컨텍스트에는 .git 이 없으므로 SHA 를 build-arg 로 받는다. 다른 인자는 비어도 뜻이

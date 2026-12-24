@@ -1,7 +1,8 @@
 package com.acttub.actingapi;
 
-import org.springframework.boot.SpringApplication;
+import com.acttub.actingapi.platform.observability.CarrierPinLog;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 
 /**
@@ -11,7 +12,7 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
  *
  * <p><b>주의 — 이 애노테이션은 스캔 범위를 넓히는 게 아니라 좁힌다.</b> 관례 스캔은
  * {@code com.acttub.actingapi} 전체를 본다. 여기 적힌 패키지 밖에 엔티티를 두면 조용히 검증에서
- * 빠지므로, {@code schema/EntityMappingIT}가 엔티티 개수를 못박아 그 침묵을 빨간불로 바꾼다.
+ * 빠지므로, {@code ClasspathScanIT}가 클래스 파일의 {@code @Entity}와 JPA 가 관리하는 엔티티를 견주어 그 침묵을 빨간불로 바꾼다.
  *
  * <p>도메인별 재편(SOMA-397)으로 각 도메인이 자기 {@code <도메인>/schema} 를 갖는다. 어느
  * 도메인의 것도 아닌 것 — 여러 도메인이 함께 쓰는 어휘, {@code PgEnum} 배관 — 은 {@code platform/schema} 에 남는다.
@@ -51,6 +52,8 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
 public class ActingApiApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(ActingApiApplication.class, args);
+        new SpringApplicationBuilder(ActingApiApplication.class)
+                .initializers(context -> CarrierPinLog.start())
+                .run(args);
     }
 }

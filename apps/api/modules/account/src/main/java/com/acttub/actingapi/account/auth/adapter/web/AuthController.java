@@ -12,7 +12,9 @@ import com.acttub.actingapi.account.auth.app.AuthService;
 import com.acttub.actingapi.account.auth.app.LoginCredentials;
 import com.acttub.actingapi.account.auth.app.PendingConsent;
 import com.acttub.actingapi.account.auth.app.SignupDecision;
+import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.CurrentUserService;
@@ -41,6 +43,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/auth")
+@Access(AccessLevel.OUTSIDE_GATE)
 public class AuthController {
     private final AuthService auth;
     private final CurrentUserService users;

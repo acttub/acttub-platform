@@ -58,7 +58,8 @@ public final class WavPcm {
                 && new String(audio, 8, 4, StandardCharsets.US_ASCII).equals("WAVE");
     }
 
-    private static byte[] build(byte[] pcm, int rate) {
+    /** 16bit·mono PCM 에 WAV 머리를 씌운다. */
+    static byte[] build(byte[] pcm, int rate) {
         ByteBuffer wav = ByteBuffer.allocate(44 + pcm.length).order(ByteOrder.LITTLE_ENDIAN);
         wav.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(36 + pcm.length);
         wav.put("WAVEfmt ".getBytes(StandardCharsets.US_ASCII)).putInt(16).putShort((short) 1);

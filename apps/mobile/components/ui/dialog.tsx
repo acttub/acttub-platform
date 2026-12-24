@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { Button } from '@/components/ui/buttons';
@@ -23,22 +23,34 @@ export function DialogCard({ title, message, children }: { title: string; messag
 /**
  * 확인창 덮개 — 투명 Modal 위 scrim, 가운데에 DialogCard 를 놓는다. 키보드가 뜨면 남은 칸 가운데로 올라간다(KeyboardLift).
  * `onBackdropPress`가 있을 때만 바깥을 눌러 닫는다. 안드로이드 뒤로 가기는 `onRequestClose`가 받는다.
+ * `onDismissed`는 확인창이 화면에서 완전히 사라진 뒤 불린다(useAfterDialog 가 쓴다).
  */
 export function DialogModal({
   visible = true,
   onRequestClose,
   onBackdropPress,
   backdropTestID,
+  onDismissed,
   children,
 }: {
   visible?: boolean;
   onRequestClose: () => void;
+  onDismissed?: () => void;
   onBackdropPress?: () => void;
   backdropTestID?: string;
   children: ReactNode;
 }) {
+  // RN Modal 의 onDismiss 는 iOS 에만 온다. 안드로이드는 visible 이 내려가면 창을 바로 떼므로 그 뒤에 알린다.
+  const shown = useRef(visible);
+  useEffect(() => {
+    const closed = shown.current && !visible;
+    shown.current = visible;
+    if (closed && Platform.OS !== 'ios') onDismissed?.();
+    // 닫힌 순간 한 번만.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
   return (
-    <Modal transparent statusBarTranslucent visible={visible} animationType="fade" onRequestClose={onRequestClose}>
+    <Modal transparent statusBarTranslucent visible={visible} animationType="fade" onRequestClose={onRequestClose} onDismiss={onDismissed}>
       <KeyboardLift>
         {/* 덮개와 카드 칸은 화면 읽기에서 한 덩어리가 되지 않게 접근 요소로 두지 않는다 — 안의 글·버튼을 하나씩 읽는다. */}
         <Pressable style={styles.backdrop} onPress={onBackdropPress} disabled={!onBackdropPress} testID={backdropTestID} accessible={false}>
@@ -49,6 +61,28 @@ export function DialogModal({
       </KeyboardLift>
     </Modal>
   );
+}
+
+/**
+ * 확인창을 닫고, 완전히 사라진 뒤에 할 일을 한 번 한다. 공유 시트·전면 광고처럼 OS 가 띄우는 창은 확인창 위에서 열지 않는다 — iOS 에서 그 창을
+ * 닫을 때 확인창까지 화면에서 사라지는데 앱은 열린 줄 알아, 화면이 터치를 받지 않게 된다(SOMA-1270).
+ * `onDismissed`는 DialogModal 에 넘긴다.
+ */
+export function useAfterDialog(close: () => void): { closeThen: (next: () => void) => void; onDismissed: () => void } {
+  const pending = useRef<(() => void) | null>(null);
+  const closeThen = useCallback(
+    (next: () => void) => {
+      pending.current = next;
+      close();
+    },
+    [close],
+  );
+  const onDismissed = useCallback(() => {
+    const next = pending.current;
+    pending.current = null;
+    next?.();
+  }, []);
+  return { closeThen, onDismissed };
 }
 
 export function DialogButtons({

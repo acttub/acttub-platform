@@ -294,7 +294,7 @@ test('설정·편집으로 보내고, 탭을 바꾸면 그 카드와 전체 보�
   ]);
 });
 
-test('순서는 내 카드 → 이번 달 숫자 → 연습 기록 → 참여작·저장됨 → 메시지 → 친구 초대 → 설정이고, 이번 주 연습 카드는 홈에 있어 두지 않는다', async () => {
+test('순서는 내 카드 → 친구 초대 → 이번 달 숫자 → 연습 기록 → 참여작·저장됨 → 메시지 → 설정이고, 이번 주 연습 카드는 홈에 있어 두지 않는다', async () => {
   mockMe = { profile: { name: '하늘' } };
   await render(<ProfileScreen />);
   await act(async () => undefined);
@@ -304,12 +304,13 @@ test('순서는 내 카드 → 이번 달 숫자 → 연습 기록 → 참여작
   const at = (el: unknown) => hosts.indexOf(el as (typeof hosts)[number]);
   const order = [
     at(screen.getByText('하늘')),
+    // 친구 초대 칸은 「내 정보」 바로 아래, 이번 달 숫자 앞이다(SOMA-1270).
+    at(screen.getByTestId('profile-invite')),
     at(screen.getByTestId('profile-month')),
     at(screen.getByRole('tab', { name: '연습 기록' })),
     at(screen.getByRole('tab', { name: '참여작' })),
     at(screen.getByRole('tab', { name: '저장됨' })),
     at(screen.getByText(t('profileTab.messages'))),
-    at(screen.getByTestId('profile-invite')),
     at(screen.getByTestId('profile-settings-row')),
   ];
   expect(order.every((i) => i >= 0)).toBe(true);
@@ -329,4 +330,10 @@ test('머리 오른쪽은 설정뿐이다 — 알림 종은 홈에 있고, 첫 �
   const gear = screen.getAllByRole('button', { name: '설정' }).find((b) => b.props['ph-label'] === 'profile_settings');
   expect(gear).toBeTruthy();
   setFirstTimeState('unknown');
+});
+
+test('연습 기록이 비었으면 실제로 쌓이는 코칭만 말한다 — 리딩은 여기에 쌓이지 않는다', async () => {
+  await render(<ProfileScreen />);
+  expect(await screen.findByText('아직 연습 기록이 없어요')).toBeOnTheScreen();
+  expect(screen.getByText('코칭을 받으면 여기에 쌓여요')).toBeOnTheScreen();
 });

@@ -2,6 +2,8 @@ package com.acttub.actingapi.reading.reading.adapter.web;
 
 import java.util.UUID;
 
+import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptCocreateDtos.CreateRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptCocreateDtos.RestoreRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptCocreateDtos.RevisionRequest;
@@ -32,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v2/sample-scripts")
+@Access(AccessLevel.PROTECTED)
 class ScriptCocreateController {
     private final ScriptCocreateService cocreations;
     private final AccessGate auth;
@@ -46,8 +49,10 @@ class ScriptCocreateController {
             description = """
                     감정·상황·원하는 방향과 배역 수(1~4, 1은 독백)·분량(1·3·10분, 추정)으로 생성 대본을 만든다. 새로 만들면 201,
                     같은 request_id 로 다시 오면 먼저 만든 것을 200 으로 준다. 같은 request_id 가 아직 만드는 중이면 409
-                    sample_script_in_progress, 24시간 20개 초과 429 sample_script_daily_limit, 배역 수·분량이 범위 밖이면 422
-                    sample_script_invalid_options, 모델이 실패하거나 검사를 통과하지 못하면 502 sample_script_failed.""",
+                    sample_script_in_progress. 하루(한국 시간 자정부터) 한도를 넘으면 무료 한도가 걸리는 회원은 3개 초과 429
+                    free_sample_script_daily_limit, 그 밖(Pro 등)은 20개 초과 429 sample_script_daily_limit.
+                    배역 수·분량이 범위 밖이면 422 sample_script_invalid_options, 모델이 실패하거나 검사를 통과하지 못하면
+                    502 sample_script_failed.""",
             operationId = "create_sample_script_v2_sample_scripts_post",
             tags = "v2-sample-scripts",
             security = @SecurityRequirement(name = "HTTPBearer"))

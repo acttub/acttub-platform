@@ -14,8 +14,12 @@ public class NotificationEntity extends AppGeneratedUuidEntity {
     private NotificationKind kind;
     @Column(name="actor_user_id", nullable=true)
     private UUID actorUserId;
-    @Column(name="challenge_id", nullable=false)
+    @Column(name="challenge_id", nullable=true)
     private UUID challengeId;
+    @Column(name="post_id", nullable=true)
+    private UUID postId;
+    @Column(name="community_comment_id", nullable=true)
+    private UUID communityCommentId;
     @Column(name="entry_id", nullable=true)
     private UUID entryId;
     @Column(name="comment_id", nullable=true)
@@ -42,6 +46,8 @@ public class NotificationEntity extends AppGeneratedUuidEntity {
     public NotificationKind getKind() { return kind; }
     public UUID getActorUserId() { return actorUserId; }
     public UUID getChallengeId() { return challengeId; }
+    public UUID getPostId() { return postId; }
+    public UUID getCommunityCommentId() { return communityCommentId; }
     public UUID getEntryId() { return entryId; }
     public UUID getCommentId() { return commentId; }
     public String getEventKey() { return eventKey; }

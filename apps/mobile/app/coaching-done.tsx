@@ -5,6 +5,7 @@ import { Share, StyleSheet, Text, View, type ScrollViewInstance } from 'react-na
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
 import { AdSlot } from '@/components/ad-slot';
+import { CoachingDoneReward } from '@/components/pro-ui';
 import { ReportRating } from '@/components/report-rating';
 import { TextButton } from '@/components/ui/buttons';
 import { DoneScreen } from '@/components/ui/done-screen';
@@ -16,7 +17,7 @@ import { DEFAULT_NOTIFICATION_SETTINGS } from '@/lib/push-policy';
 import { translate as t } from '@/lib/i18n';
 import { readOptionalPracticeNote } from '@/lib/practice/note';
 import type { PracticeNote } from '@/lib/practice/types';
-import { currentFirstUseOwner, markFirstUseGraduated } from '@/lib/practice/first-use-graduation';
+import { currentFirstUseOwner, markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { rememberSessionPracticeDay } from '@/lib/practice-days';
 
 /**
@@ -29,9 +30,9 @@ import { rememberSessionPracticeDay } from '@/lib/practice-days';
 export default function CoachingDoneScreen() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
-  // 코칭을 노트·일지·마무리까지 가 봤으면 첫 사용자 화면은 졸업이다(SOMA-827).
+  // 코칭을 노트·일지·마무리까지 가 봤으면 첫 사용자 화면은 졸업이다(SOMA-827). 홈 첫 완료 안내는 코칭 뒤 문구다(SOMA-1292).
   useEffect(() => {
-    void markFirstUseGraduated();
+    void markFirstUseDone('coach');
   }, []);
   const params = useLocalSearchParams<{ practiceId?: string; saved?: string; next?: string; startedAt?: string }>();
   const practiceId = params.practiceId?.trim() || null;
@@ -95,6 +96,8 @@ export default function CoachingDoneScreen() {
             {/* 광고 칸(SOMA-876) — 연습 중 칸, 아래 버튼 묶음 바로 위. */}
             <AdSlot slot="coaching_done" />
             <TextButton label={t('journal.endShare')} phLabel="coaching_done_share" onPress={share} />
+            {/* 무료 3회를 다 쓴 사람에게 서버가 허용할 때만 보인다(SOMA-1297). 지급이 확인되면 일반 코칭 시작 화면으로 간다. */}
+            <CoachingDoneReward onRewarded={() => router.replace('/upload')} />
           </>
         }>
         <View style={styles.content}>

@@ -141,6 +141,27 @@ test('경쟁률이 있는 해만 전년도 결과로 보인다', async () => {
   expect(screen.queryByText(/^2023학년도/)).not.toBeOnTheScreen();
 });
 
+test('같은 해 결과가 둘이면 줄마다 구분을 붙인다', async () => {
+  byUniversity.mockResolvedValue(
+    admissions({
+      universities: [uni],
+      notices: [
+        notice({
+          id: 'n2',
+          results: [
+            { year: 2026, segment: '연기-남', competition_rate: '94.37:1', waitlist_last: 10 },
+            { year: 2026, segment: '연기-여', competition_rate: '147.39:1', waitlist_last: 4 },
+          ],
+        }),
+      ],
+    }),
+  );
+  await loaded();
+
+  expect(screen.getByText('2026학년도 · 연기-남 · 94.37:1 · 예비 10번')).toBeOnTheScreen();
+  expect(screen.getByText('2026학년도 · 연기-여 · 147.39:1 · 예비 4번')).toBeOnTheScreen();
+});
+
 test('후기는 갈래별로 묶어 확인 건수와 출처를 보인다', async () => {
   await loaded();
 
@@ -165,7 +186,7 @@ test('참고 영상은 누가 올렸는지 표시한다', async () => {
 });
 
 test('링크를 누르면 원문을 연다', async () => {
-  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   await loaded();
 
   await fireEvent.press(screen.getByText('입학처 원문 ↗'));

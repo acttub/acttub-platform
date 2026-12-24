@@ -19,8 +19,8 @@
 응답 상태: complete
 대화 상태: closed · 닫힌 사유: interrupted · 판: 1
 코치 말:
-  |이 영상에서는 연기 장면을 찾지 못했어요.
-  |연기한 장면이 담긴 영상을 다시 올려 주세요.
+  |영상이 너무 짧아서 연기를 볼 수 없었어요.
+  |대사를 소리 내 말하는 장면을 3초 넘게 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.
 저장 상태:
   |{
   |  "revision" : 1,
@@ -65,12 +65,12 @@ handoff:
   |  "conversation" : [ {
   |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
   |    "role" : "ai",
-  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요."
+  |    "text" : "영상이 너무 짧아서 연기를 볼 수 없었어요.\n대사를 소리 내 말하는 장면을 3초 넘게 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요."
   |  } ],
   |  "source_catalog" : [ {
   |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
   |    "kind" : "coach_message",
-  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요.",
+  |    "text" : "영상이 너무 짧아서 연기를 볼 수 없었어요.\n대사를 소리 내 말하는 장면을 3초 넘게 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.",
   |    "record_id" : null,
   |    "record_version" : null,
   |    "start_ms" : null,
@@ -190,7 +190,7 @@ handoff:
 대화 상태: closed · 닫힌 사유: interrupted · 판: 1
 코치 말:
   |이 영상에서는 연기 장면을 찾지 못했어요.
-  |연기한 장면이 담긴 영상을 다시 올려 주세요.
+  |얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.
 저장 상태:
   |{
   |  "revision" : 1,
@@ -235,12 +235,12 @@ handoff:
   |  "conversation" : [ {
   |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
   |    "role" : "ai",
-  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요."
+  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요."
   |  } ],
   |  "source_catalog" : [ {
   |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
   |    "kind" : "coach_message",
-  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요.",
+  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.",
   |    "record_id" : null,
   |    "record_version" : null,
   |    "start_ms" : null,
@@ -265,7 +265,7 @@ handoff:
 ### 관측 기록
 - COACH_TURN · gemini-3-flash-preview · 실패 IllegalStateException
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=null, output=null, total=null, cachedInput=null] · 비용: null
+  토큰: LlmTokens[input=null, output=null, total=null, cachedInput=null, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: (없음)
   metadata:
     candidates_tokens=-1
@@ -338,7 +338,7 @@ handoff:
 ### 관측 기록
 - COACH_TURN · gemini-3-flash-preview · 실패 없음
   회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
-  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400] · 비용: null
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
   프롬프트: coach.practice-loop
     |⟪direct-video/practice-loop.txt⟫
   metadata:
@@ -387,7 +387,7 @@ handoff:
 대화 상태: closed · 닫힌 사유: interrupted · 판: 1
 코치 말:
   |이 영상에서는 연기 장면을 찾지 못했어요.
-  |연기한 장면이 담긴 영상을 다시 올려 주세요.
+  |얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.
 저장 상태:
   |{
   |  "revision" : 1,
@@ -445,12 +445,12 @@ handoff:
   |  "conversation" : [ {
   |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
   |    "role" : "ai",
-  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요."
+  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요."
   |  } ],
   |  "source_catalog" : [ {
   |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
   |    "kind" : "coach_message",
-  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n연기한 장면이 담긴 영상을 다시 올려 주세요.",
+  |    "text" : "이 영상에서는 연기 장면을 찾지 못했어요.\n얼굴과 목소리가 함께 담기게 대사 장면을 찍어 올려 주세요. 영상 없이 말로 코칭 받기도 할 수 있어요.",
   |    "record_id" : null,
   |    "record_version" : null,
   |    "start_ms" : null,

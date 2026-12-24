@@ -5,7 +5,8 @@ import { isFirstUser } from '../home-today.ts';
  * 시작만 하고 나간 것(노트 전 코칭·넣기만 한 대본)은 세지 않는다(SOMA-827, 옛 기준은 SOMA-781 「무엇이든 시작」).
  *
  * 홈이 연습 기록(서버 ∪ 기기에 쌓인 날)을 받을 때마다 여기에 적고, 연습 탭(리딩·코칭 첫 화면)이 읽는다 — 판단은 이 한 곳이다.
- * 첫 사용자는 홈이 「뭐부터 해 볼까요?」를 그린다. 탭바는 숨기지 않는다(SOMA-1120부터).
+ * 첫 사용자는 홈이 「뭐부터 해 볼까요?」를 그리고 탭바를 숨긴다(SOMA-1292). 다만 진행 중인 연습이 있으면 탭바는 보인다
+ * (firstUserHasPracticeInProgress). 「먼저 둘러볼게요」는 졸업 표시로 벗어난다.
  *
  * - `unknown`: 홈이 아직 기록을 못 받았다(홈을 거치지 않고 다른 탭으로 바로 들어온 경우 포함).
  * - `first`: 연습 1회를 아직 끝내지 않았다.
@@ -48,7 +49,23 @@ export function shouldRememberGraduation(state: FirstTimeState, graduated: boole
   return state === 'practiced' && graduated === false;
 }
 
+/**
+ * 첫 사용자에게 진행 중인 연습이 있는가 — 나누는 중인 대본(기기 나누기 작업 기록), 끝내지 않은 대본, 숨기지 않은 코칭 묶음(노트 전).
+ * 있으면 첫 홈은 그대로 두되 하단바는 보인다 — 첫 홈에는 연습 탭(대본 목록·진행 중 코칭)으로 돌아갈 길이 없다(PR #1780 리뷰).
+ * 첫 사용자인지는 따지지 않는다(그건 firstTimeStateFrom). 끝낸 대본·노트 있는 묶음은 첫 사용자에게 없으니 따로 빼지 않는다.
+ */
+export function firstUserHasPracticeInProgress(input: {
+  groups: readonly { hidden_at?: string | null }[];
+  scripts: readonly { status?: string }[];
+  splitJobs: number;
+}): boolean {
+  if (input.splitJobs > 0) return true;
+  if (input.scripts.some((s) => s.status !== 'completed')) return true;
+  return input.groups.some((g) => !g.hidden_at);
+}
+
 let state: FirstTimeState = 'unknown';
+let inProgress = false;
 const listeners = new Set<() => void>();
 
 export function getFirstTimeState(): FirstTimeState {
@@ -58,6 +75,17 @@ export function getFirstTimeState(): FirstTimeState {
 export function setFirstTimeState(next: FirstTimeState): void {
   if (state === next) return;
   state = next;
+  listeners.forEach((listener) => listener());
+}
+
+/** 홈이 받은 기록으로 적는 「첫 사용자에게 진행 중인 연습이 있다」. 하단바가 읽는다. 같은 구독자에게 알린다. */
+export function getFirstUserInProgress(): boolean {
+  return inProgress;
+}
+
+export function setFirstUserInProgress(next: boolean): void {
+  if (inProgress === next) return;
+  inProgress = next;
   listeners.forEach((listener) => listener());
 }
 

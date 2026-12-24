@@ -1,11 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
+import { RecruitBadge } from '@/components/community/partner-recruit-card';
 import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
 import { Button } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
@@ -26,6 +27,8 @@ import {
   boardFailure,
   boardFailureMessage,
   bodyPreview,
+  hasPostTitle,
+  postHeading,
   categoryChips,
   categoryLabel,
   fallbackCategories,
@@ -46,18 +49,15 @@ import { translate as t } from '@/lib/i18n';
  * 한 줄로 알린다. 네 상태: 불러오는 중 Skeleton 행, 비었음 액티 96 + title2 + 「첫 글 쓰기」, 실패 InlineError, 채움.
  * 당겨서 새로고침, 끝에서 이어 받기.
  * `onSeen` 은 첫 쪽을 받을 때마다 가장 최근 글 시각을 알린다(「게시판」 빨간 점 끄기).
- * `top` 은 공지 위, 목록과 함께 스크롤되는 맨 위 칸이다(커뮤니티 탭의 「오디션·입시」 입구, SOMA-1121).
  */
 export function CommunityBoard({
   bottomSpace,
   onWrite,
   onSeen,
-  top,
 }: {
   bottomSpace: number;
   onWrite: () => void;
   onSeen: (latestCreatedAt: string | null) => void;
-  top?: ReactNode;
 }) {
   const router = useRouter();
   const { alert, dialog } = useAppDialog();
@@ -70,6 +70,9 @@ export function CommunityBoard({
   const [loadingMore, setLoadingMore] = useState(false);
   /** 지금 보이는 분류. 받는 중에 분류를 바꾸면 늦게 온 옛 결과를 버린다. */
   const shown = useRef('');
+  // 「모집 중만」 — 모집 중인 연습 파트너 모집 글만 모아 본다(SOMA-1309). 받는 중에 바꾸면 늦게 온 옛 결과를 버리는 것도 같다.
+  const [recruiting, setRecruiting] = useState(false);
+  const recruitingRef = useRef(false);
   const nativeAds = useNativeListAds('community_list_native');
 
   useEffect(() => {
@@ -84,15 +87,16 @@ export function CommunityBoard({
   const load = useCallback(
     async (next: string) => {
       shown.current = next;
+      const onlyOpen = recruitingRef.current;
       setError(null);
       try {
-        const result = await api.communityPosts({ category: next || undefined });
-        if (shown.current !== next) return;
+        const result = await api.communityPosts({ category: next || undefined, recruiting: onlyOpen || undefined });
+        if (shown.current !== next || recruitingRef.current !== onlyOpen) return;
         setPosts(result.posts);
         setCursor(result.next_cursor ?? null);
-        if (!next) onSeen(result.posts[0]?.created_at ?? null);
+        if (!next && !onlyOpen) onSeen(result.posts[0]?.created_at ?? null);
       } catch (e) {
-        if (shown.current !== next) return;
+        if (shown.current !== next || recruitingRef.current !== onlyOpen) return;
         setPosts(null);
         setCursor(null);
         setError(boardFailure(e));
@@ -117,6 +121,16 @@ export function CommunityBoard({
     void load(slug);
   };
 
+  const toggleRecruiting = () => {
+    const next = !recruitingRef.current;
+    recruitingRef.current = next;
+    setRecruiting(next);
+    setPosts(null);
+    setCursor(null);
+    logEvent('community_recruiting_filter', { on: next });
+    void load(category);
+  };
+
   const refresh = async () => {
     setRefreshing(true);
     await load(category);
@@ -126,10 +140,11 @@ export function CommunityBoard({
   const loadMore = async () => {
     if (!cursor || loadingMore || error !== null) return;
     const asked = category;
+    const onlyOpen = recruitingRef.current;
     setLoadingMore(true);
     try {
-      const result = await api.communityPosts({ category: asked || undefined, cursor });
-      if (shown.current !== asked) return;
+      const result = await api.communityPosts({ category: asked || undefined, cursor, recruiting: onlyOpen || undefined });
+      if (shown.current !== asked || recruitingRef.current !== onlyOpen) return;
       setPosts((prev) => {
         const have = new Set((prev ?? []).map((p) => p.id));
         return [...(prev ?? []), ...result.posts.filter((p) => !have.has(p.id))];
@@ -154,7 +169,6 @@ export function CommunityBoard({
 
   const header = (
     <View style={styles.head}>
-      {top}
       <Pressable
         style={({ pressed }) => [styles.notice, pressed && styles.pressed]}
         onPress={showRules}
@@ -179,6 +193,14 @@ export function CommunityBoard({
             onPress={() => pickCategory(c.slug)}
           />
         ))}
+        <Chip
+          label={t('community.recruitingOnly')}
+          size="sm"
+          role="checkbox"
+          selected={recruiting}
+          phLabel="community_recruiting_only"
+          onPress={toggleRecruiting}
+        />
       </ScrollView>
       {error === 'other' ? <InlineError message={boardFailureMessage(error)} onRetry={() => void load(category)} /> : null}
       {error && error !== 'other' ? <InlineEmpty title={boardFailureMessage(error)} /> : null}
@@ -249,13 +271,18 @@ export function PostRow({ post, first, onPress }: { post: CommunityPost; first?:
       accessibilityRole="button"
       ph-label="community_post_row">
       <View style={styles.rowText}>
-        <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
+        <View style={styles.badges}>
+          <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
+          {post.partner_recruitment ? <RecruitBadge status={post.partner_recruitment.status} /> : null}
+        </View>
         <Text style={styles.title} numberOfLines={1}>
-          {post.title}
+          {postHeading(post)}
         </Text>
-        <Text style={styles.preview} numberOfLines={1}>
-          {bodyPreview(post.body)}
-        </Text>
+        {hasPostTitle(post) ? (
+          <Text style={styles.preview} numberOfLines={1}>
+            {bodyPreview(post.body)}
+          </Text>
+        ) : null}
         <View style={styles.meta}>
           <DefaultAvatar size={18} radius={9} seed={avatarSeed(post)} />
           <Text style={styles.metaText} numberOfLines={1}>
@@ -358,8 +385,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     paddingHorizontal: space[1.5],
     paddingVertical: 2,
-    marginBottom: space[1],
   },
+  badges: { flexDirection: 'row', alignItems: 'center', gap: space[1], marginBottom: space[1] },
   title: { ...type.body1Bold, color: palette.text },
   preview: { ...type.body2, color: palette.textSub },
   meta: { flexDirection: 'row', alignItems: 'center', gap: space[1.5], marginTop: space[1] },

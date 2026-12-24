@@ -223,7 +223,10 @@ export type NotificationKind =
   | 'entry_liked'
   | 'entry_commented'
   | 'challenge_ended'
-  | 'entry_ai_report_ready';
+  | 'entry_ai_report_ready'
+  /** 게시판 — 내 글에 달린 댓글, 내 댓글에 달린 답글(SOMA-1304). `include=community` 로 요청한 앱만 받는다. */
+  | 'post_commented'
+  | 'comment_replied';
 
 /**
  * 알림함의 한 줄 = 묶음 하나. 같은 group_key(10분 구간)의 좋아요·댓글이 한 줄로 묶인다.
@@ -238,9 +241,13 @@ export type NotificationGroup = {
   event_count: number;
   /** 대표 행동자 이름. 탈퇴했으면 서버가 "탈퇴한 사용자"로 준다. */
   actor_name: string | null;
-  challenge_id: string;
+  /** 게시판 알림은 null. */
+  challenge_id: string | null;
   entry_id: string | null;
   comment_id: string | null;
+  /** 게시판 알림이 가리키는 글과 새 댓글·답글. 챌린지 알림은 없다. */
+  post_id?: string | null;
+  community_comment_id?: string | null;
   /** 최신 댓글의 앞부분(볼 수 있을 때만). 행에는 복사하지 않고 조회 때 조립한다. */
   comment_excerpt: string | null;
   /** 묶음의 최신 사건 시각. 목록은 이 순서의 역순이다. */

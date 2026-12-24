@@ -41,8 +41,14 @@ class DirectVideoPracticeLoopTest {
         assertThat(DirectVideoPracticeLoop.brokenRetryNote(Locale.ENGLISH)).startsWith("[Rewrite]\nYour last answer was unrelated text.");
         assertThat(DirectVideoPracticeLoop.emptyRetryNote(Locale.ENGLISH)).startsWith("[Rewrite]\nYour last answer had no words");
         assertThat(DirectVideoPracticeLoop.timestampRetryNote(Locale.ENGLISH)).startsWith("[Rewrite]\nYour last answer pointed to a passage");
-        assertThat(DirectVideoPracticeLoop.notActingMessage(Locale.ENGLISH))
-                .isEqualTo("I couldn't find an acting scene in this video.\nPlease upload a video with your acting in it.");
+        assertThat(DirectVideoPracticeLoop.notActingMessage(Locale.ENGLISH)).isEqualTo("I couldn't find an acting scene in this video.\n"
+                + "Record a scene where you say your lines with your face and voice in the shot. You can also get coaching by talking, without a video.");
+        assertThat(DirectVideoPracticeLoop.tooShortMessage(Locale.ENGLISH)).isEqualTo("The video was too short to see your acting.\n"
+                + "Record a scene of you saying your lines out loud for more than 3 seconds. You can also get coaching by talking, without a video.");
+        assertThat(DirectVideoPracticeLoop.notActingMessage(Locale.KOREAN)).startsWith("이 영상에서는 연기 장면을 찾지 못했어요.\n")
+                .contains("영상 없이 말로 코칭 받기");
+        assertThat(DirectVideoPracticeLoop.tooShortMessage(Locale.KOREAN)).startsWith("영상이 너무 짧아서 연기를 볼 수 없었어요.\n")
+                .contains("3초 넘게", "영상 없이 말로 코칭 받기");
         assertThat(DirectVideoPracticeLoop.audioUnavailableMessage(Locale.ENGLISH))
                 .isEqualTo("We can't hear the video's audio.\nPlease upload a video with audible sound.");
         assertThat(DirectVideoPracticeLoop.brokenRetryNote(Locale.KOREAN)).startsWith("[다시 쓰기]");

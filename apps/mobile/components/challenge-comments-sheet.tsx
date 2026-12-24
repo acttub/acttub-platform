@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import { DEFAULT_AVATAR_GONE, UserAvatar } from '@/components/ui/default-avatar'
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { ChatComposer } from '@/components/ui/chat-composer';
 import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
+import { PageModal } from '@/components/ui/page-modal';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { useReadableInput } from '@/hooks/use-readable-input';
@@ -139,7 +139,7 @@ export function ChallengeCommentsSheet({
   const length = [...draft].length;
 
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
+    <PageModal statusBar="dark" visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={[styles.page, { paddingTop: insets.top, paddingBottom: keyboard > 0 ? keyboard + space[1.5] : insets.bottom + space[1.5] }]}>
         <NavHeader
           title={t('comments.title', { count: comments?.length ?? 0 })}
@@ -215,7 +215,7 @@ export function ChallengeCommentsSheet({
           </View>
       </View>
       {dialog}
-    </Modal>
+    </PageModal>
   );
 }
 

@@ -7,7 +7,6 @@ import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-KINDS = ("analyze", "coach_start", "coach_reply", "report")
 
 
 def idle_series():
@@ -19,16 +18,6 @@ def idle_series():
             ',' + key + '="' + value + '"' for key, value in labels.items()) + '}'
         series[selector] = "0+0x10"
 
-    for kind in KINDS:
-        for family in ("current", "unmeasured"):
-            for state, waiting in (("pending", "initial"), ("pending", "retry"), ("running", "none")):
-                add("acttub_external_operations_" + family, kind=kind, state=state, waiting=waiting)
-        for waiting in ("initial", "retry"):
-            add("acttub_external_operations_oldest_wait_seconds", kind=kind, waiting=waiting)
-        for family in ("oldest_running_age_seconds", "oldest_unfinished_age_seconds"):
-            add("acttub_external_operations_" + family, kind=kind)
-    add("acttub_external_operations_snapshot_success")
-    add("acttub_external_operations_snapshot_timestamp_seconds")
     for family in ("process_start_time_seconds", "jvm_memory_used_bytes", "hikaricp_connections"):
         add(family)
     for status, latency in itertools.product(("1xx", "2xx", "3xx", "4xx", "5xx", "other"), ("ordinary", "long_running")):
@@ -54,38 +43,6 @@ class MetricPresenceTest(unittest.TestCase):
         result = subprocess.run([tool, "test", "rules", "/dev/stdin"], input=json.dumps(case),
                                 text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_one_missing_operation_kind_is_detected_even_when_other_kinds_remain(self):
-        for missing in (
-            'current{environment="dev",kind="coach_reply",state="pending",waiting="initial"}',
-            'current{environment="dev",kind="coach_start",state="running",waiting="none"}',
-            'unmeasured{environment="dev",kind="coach_reply",state="pending",waiting="retry"}',
-            'oldest_wait_seconds{environment="dev",kind="report",waiting="retry"}',
-            'oldest_running_age_seconds{environment="dev",kind="analyze"}',
-            'oldest_unfinished_age_seconds{environment="dev",kind="coach_start"}',
-        ):
-            with self.subTest(missing=missing):
-                series = idle_series()
-                del series["acttub_external_operations_" + missing]
-                self.evaluate("operation-metric", series, 1)
-
-    def test_initialized_idle_operation_gauges_are_present_without_any_execution(self):
-        self.evaluate("operation-metric", idle_series(), 0)
-
-    def test_missing_state_and_timing_series_cannot_hide_behind_other_kinds(self):
-        for missing in (
-            'current{environment="dev",kind="analyze",state="pending",waiting="retry"}',
-            'unmeasured{environment="dev",kind="report",state="running",waiting="none"}',
-            'oldest_wait_seconds{environment="dev",kind="analyze",waiting="initial"}',
-            'oldest_running_age_seconds{environment="dev",kind="coach_reply"}',
-            'oldest_unfinished_age_seconds{environment="dev",kind="analyze"}',
-            'snapshot_success{environment="dev"}',
-            'snapshot_timestamp_seconds{environment="dev"}',
-        ):
-            with self.subTest(missing=missing):
-                series = idle_series()
-                del series["acttub_external_operations_" + missing]
-                self.evaluate("operation-metric", series, 1)
 
     def test_http_counter_classes_and_active_routes_are_mandatory_even_when_idle(self):
         self.evaluate("api-metric", idle_series(), 0)

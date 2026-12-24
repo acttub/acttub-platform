@@ -14,7 +14,7 @@ import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api, type SupportCategory } from '@/lib/api';
-import { KAKAO_OPEN_CHAT_URL } from '@/lib/contact-channels';
+import { KAKAO_CHANNEL_CHAT_URL } from '@/lib/contact-channels';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
 
@@ -138,11 +138,11 @@ export default function FeedbackScreen() {
           </View>
           {error ? <InlineErrorLine message={error} /> : null}
           {/* 앱스토어 1.2 「연락처 공개」 — 버튼은 앱 안 창구지만 메일 주소는 글로 남긴다. */}
-          {support && !!KAKAO_OPEN_CHAT_URL && (
-            // 앱 밖 창구 — 카카오톡 오픈채팅. 인스타·메일은 홈 맨 아래에만 둔다(11/3).
+          {support && !!KAKAO_CHANNEL_CHAT_URL && (
+            // 앱 밖 창구 — 카카오톡 채널. 인스타·메일은 홈 맨 아래에만 둔다(11/3).
             <View style={styles.contacts}>
               <Text style={styles.label}>{t('support.otherWays')}</Text>
-              <Pressable onPress={() => void Linking.openURL(KAKAO_OPEN_CHAT_URL).catch(() => undefined)} accessibilityRole="link" hitSlop={6}>
+              <Pressable onPress={() => void Linking.openURL(KAKAO_CHANNEL_CHAT_URL).catch(() => undefined)} accessibilityRole="link" hitSlop={6}>
                 <Text style={styles.contactLink}>{t('support.openChat')}</Text>
               </Pressable>
             </View>

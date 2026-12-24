@@ -1,6 +1,6 @@
 # 아키텍처
 
-세 앱의 폴더 배치와 api 층 규칙의 정본이고, 데이터가 지나는 길을 한 번에 보는 지도다. 앱 안의 규칙은 각 앱의
+각 앱의 폴더 배치와 api 층 규칙의 정본이고, 데이터가 지나는 길을 한 번에 보는 지도다. 앱 안의 규칙은 각 앱의
 CLAUDE.md, 기능 행동은 [스펙](specs/README.md), API·DB 구현은 [CONTRACT](../apps/api/CONTRACT.md)가 정본이라
 여기서는 링크만 건다. 폴더 안의 실제 목록은 트리가 정본이다.
 
@@ -11,18 +11,19 @@ apps/
 ├── web/                  Next.js 화면 (pnpm 워크스페이스)
 │   └── src/
 │       ├── app/          라우트
-│       ├── features/     화면 단위 기능 (workspace·practice·reading·library …)
+│       ├── features/     화면 단위 기능 (account·auth·billing·blog …)
 │       └── lib/          공용 계층 — api/v2(백엔드 클라이언트)·react(useResource)·auth·analytics …
 ├── api/                  Spring Boot 백엔드, dev·운영 공용 (Gradle, 모듈은 아래 「api 층 규칙」)
 │   ├── modules/<모듈>/src/main/java/com/acttub/actingapi/
 │   │   ├── <모듈>/       도메인 모듈의 비즈니스 기능 — 기능마다 필요한 층만(account/auth, coaching/coach …)
-│   │   ├── platform/     배관(platform 모듈) — security·persistence·ledger·migration·observability …
-│   │   └── integration/  외부 연동(integration 모듈) — llm(OpenAI)·observation(Gemini)·storage(Cloudflare R2, S3 API)·media(ffmpeg)·oidc …
-│   └── src/              실행 모듈 — 메인 클래스, 모든 도메인을 아는 클래스(openapi·operation), 리소스, 시험
+│   │   ├── platform/     배관(platform 모듈) — security·persistence·ledger·observability …
+│   │   └── integration/  외부 연동(integration 모듈) — ai(AI 관문)·llm(OpenAI)·observation(Gemini)·storage(Cloudflare R2, S3 API)·media(ffmpeg)·oidc …
+│   └── src/              실행 모듈 — 메인 클래스, 모든 도메인을 아는 클래스(openapi·operation), 기동 웜업(warmup), 리소스, 시험
 ├── mobile/               Expo 앱 (npm/EAS, 워크스페이스 밖)
 │   ├── app/              expo-router 라우트
 │   ├── components/
 │   └── lib/              api·auth·기능별 상태 모듈
+├── ops/                  운영 대시보드 (Astro, pnpm 워크스페이스)
 └── pron/                 리딩 발음 채점 실험 서비스 (파이썬, compose `pron` 프로필로 dev·운영에 뜸)
 packages/                 두 번째 사용처가 생길 때만 채운다
 deploy/                   홈서버 배포 스크립트·모니터링 설정
@@ -119,7 +120,7 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 | `coaching/feedback` | `practice_feedback` |
 | `reading/reading` | `scripts`, `script_lines`, `script_characters`, `script_imports`, `script_uploads`, `script_cocreations`, `reading_sessions`, `reading_recordings`, `reading_session_ratings`, `reading_recording_retranscripts`, `reading_pronunciation_reports`, `reading_voice_cache`, `reading_voice_usage`, `reading_examples`, `line_memorization` |
 | `community/challenge` | `challenges`, `challenge_entries`, `entry_likes`, `entry_comments`, `entry_reports`, `entry_saves`, `entry_ai_reports`, `entry_view_events`, `entry_ranking_snapshots`, `notifications`, `notification_pushes`, `user_blocks` |
-| `community/community` | `community_posts`, `community_comments`, `community_post_likes`, `community_post_images`, `community_anonymous_aliases`, `community_reports`, `community_blocks`, `community_categories` |
+| `community/community` | `community_posts`, `community_comments`, `community_post_likes`, `community_post_images`, `community_post_videos`, `community_partner_recruitments`, `community_anonymous_aliases`, `community_reports`, `community_blocks`, `community_categories` |
 | `community/message` | `direct_conversations`, `direct_messages` |
 | `billing/billing` | `billing_subscriptions`, `billing_checkouts`, `billing_payments`, `billing_pro_grants` |
 | `billing/invite` | `invite_codes`, `invite_redemptions` |
@@ -165,12 +166,13 @@ Entity로 읽고 쓴다. 다른 기능이 그 데이터를 쓰려면 위 규칙�
 - 옛 연습 흐름의 호환 원장 `external_operations` → [CONTRACT](../apps/api/CONTRACT.md) §5-7.
 - 바깥 호출과 DB 트랜잭션의 경계 → [CONTRACT](../apps/api/CONTRACT.md) §5-4.
 - 코칭의 층(1층 영상 기록 · 2층 대화 · 3층 연습 노트) → [specs/practice/](specs/practice/README.md).
-- 웹의 API 타입은 API가 낸 `apps/api/spec/openapi.json`에서 생성한다 →
+- 웹·앱의 API 타입은 API가 낸 `apps/api/spec/openapi.json`에서 생성한다 →
   [계약 변경 절차](../apps/api/CONTRACT.md#계약-변경-절차).
 
 ## 상태 관리
 
-- **web** → [apps/web/CLAUDE.md](../apps/web/CLAUDE.md) 「데이터·API」.
+- **web** → [`useResource`](../apps/web/src/lib/react/use-resource.ts) 머리 주석(공용으로 담는 것과 화면에 남기는 것), 호출은
+  [`apiFetch`](../apps/web/src/lib/api/v2/client.ts).
 - **mobile** → [apps/mobile/CLAUDE.md](../apps/mobile/CLAUDE.md) 「백엔드 호출·상태」.
 - **server** — 사용자에게 보존을 약속하는 데이터의 정본은 PostgreSQL이다 → [ADR-008](ADR.md).
 

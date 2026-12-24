@@ -2,6 +2,7 @@ package com.acttub.actingapi.support;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 
@@ -20,9 +21,16 @@ public final class SqlRecorder implements StatementInspector {
 
     public static final ThreadLocal<List<String>> STATEMENTS = ThreadLocal.withInitial(ArrayList::new);
 
+    /** 이 스레드가 문장을 보내기 직전에 부르는 고리. 경합 테스트가 트랜잭션 하나를 두 문장 사이에서 세울 때 건다. */
+    public static final ThreadLocal<Consumer<String>> BEFORE = new ThreadLocal<>();
+
     @Override
     public String inspect(String sql) {
         STATEMENTS.get().add(sql);
+        Consumer<String> hook = BEFORE.get();
+        if (hook != null) {
+            hook.accept(sql);
+        }
         return sql;
     }
 }

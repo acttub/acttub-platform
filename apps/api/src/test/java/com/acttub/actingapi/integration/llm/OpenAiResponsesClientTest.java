@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import com.acttub.actingapi.integration.ai.AiCallKind;
+import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 class OpenAiResponsesClientTest {
@@ -43,7 +45,7 @@ class OpenAiResponsesClientTest {
         assertThat(request.body()).isEqualTo(OBJECT_MAPPER.readTree("""
                 {"model":"gpt-6-luna","instructions":"시스템","input":"입력 문자열"}
                 """));
-        assertThat(OpenAiResponsesClient.REQUEST_TIMEOUT).isEqualTo(Duration.ofSeconds(120));
+        assertThat(AiCallKind.OPENAI_DEFAULT.attemptTimeout()).isEqualTo(Duration.ofSeconds(120));
     }
 
     @Test
@@ -74,7 +76,7 @@ class OpenAiResponsesClientTest {
         List<Duration> sleeps = new ArrayList<>();
 
         GeneratedText result = new OpenAiResponsesClient(
-                OBJECT_MAPPER, transport, sleeps::add,
+                OBJECT_MAPPER, transport, new AiGateway(sleeps::add),
                 name -> "OPENAI_API_KEY".equals(name) ? "k" : null).generate("s", "p");
 
         assertThat(result.text()).isEqualTo("성공");
@@ -129,7 +131,7 @@ class OpenAiResponsesClientTest {
         OpenAiResponsesClient client = new OpenAiResponsesClient(
                 OBJECT_MAPPER,
                 transport,
-                duration -> {},
+                new AiGateway(duration -> {}),
                 name -> "OPENAI_API_KEY".equals(name) ? key.get() : "ignored-model");
         key.set("late-key");
 
@@ -142,7 +144,7 @@ class OpenAiResponsesClientTest {
     private static OpenAiResponsesClient client(
             StubTransport transport, Map<String, String> environment) {
         return new OpenAiResponsesClient(
-                OBJECT_MAPPER, transport, duration -> {}, environment::get);
+                OBJECT_MAPPER, transport, new AiGateway(duration -> {}), environment::get);
     }
 
     @Test
@@ -184,7 +186,7 @@ class OpenAiResponsesClientTest {
         OpenAiResponsesClient client = new OpenAiResponsesClient(OBJECT_MAPPER, bounded, bounded, timeout -> {
             built.add(timeout);
             return slow;
-        }, duration -> {}, name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
+        }, new AiGateway(duration -> {}), name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
         var patient = new GenerationOptions("gpt-6-luna", "low", 128_000, null, null, Duration.ofSeconds(90));
 
         assertThat(client.generate("s", "i", new GenerationOptions("gpt-5.6-luna", "low", 512, null, null)).text()).isEqualTo("짧게");
@@ -200,7 +202,7 @@ class OpenAiResponsesClientTest {
         var options = new GenerationOptions("gpt-6-luna", "low", 512, null, null, Duration.ofSeconds(90));
         StubTransport transport = new StubTransport(response(503, "{}"), response(429, "{}"), response(400, "{}"));
         OpenAiResponsesClient client = new OpenAiResponsesClient(OBJECT_MAPPER, transport, transport, timeout -> transport,
-                duration -> {}, name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
+                new AiGateway(duration -> {}), name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
 
         assertThatThrownBy(() -> client.generate("s", "i", options)).isInstanceOfSatisfying(OpenAiStatusException.class, failure -> {
             assertThat(failure.retryable()).isTrue();

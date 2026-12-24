@@ -1,4 +1,4 @@
-import { env } from './env'
+import { acttubApiUrl, env } from './env'
 import { teamActorsJson } from './private-data'
 
 export const FEEDBACK_KINDS = ['exit_survey', 'note_rating', 'reading_rating'] as const
@@ -63,7 +63,7 @@ export async function readFeedback(includeTeam: boolean, request: typeof fetch =
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const response = await request(`https://acttub.com/v2/admin/feedback?${params}`, {
+    const response = await request(acttubApiUrl(`/v2/admin/feedback?${params}`), {
       headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal,
     })
     if (!response.ok) throw new Error(response.status === 404

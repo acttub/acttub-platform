@@ -5,6 +5,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.acttub.actingapi.billing.billing.schema.BillingSubscriptionEntity;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -18,8 +20,10 @@ interface BillingSubscriptionJpaRepository extends Repository<BillingSubscriptio
 
     Optional<BillingSubscriptionEntity> findById(UUID id);
 
-    @Query("select s.userId from BillingSubscriptionEntity s where s.id = :id")
-    Optional<UUID> userIdOf(UUID id);
+    /** 같은 사람의 첫 결제를 줄 세운다({@code FOR UPDATE}, CONTRACT §5-2). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from BillingSubscriptionEntity s where s.id = :id")
+    Optional<BillingSubscriptionEntity> lockById(UUID id);
 
     @Query("select s.id from BillingSubscriptionEntity s where s.userId = :userId")
     Optional<UUID> idOf(UUID userId);
@@ -53,6 +57,14 @@ interface BillingSubscriptionJpaRepository extends Repository<BillingSubscriptio
             where s.id = :id and s.status = 'expired' and s.billingKey is not null
             """)
     int dropUnpaidKey(UUID id, Instant now);
+
+    /** 점유가 비었거나 지난 구독 하나를 점유한다. 1 이면 이 요청이 집었다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update BillingSubscriptionEntity s set s.leaseUntil = :until
+            where s.id = :id and (s.leaseUntil is null or s.leaseUntil < :now)
+            """)
+    int claim(UUID id, Instant now, Instant until);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update BillingSubscriptionEntity s set s.leaseUntil = null where s.id = :id")

@@ -77,22 +77,13 @@ class ValueCheckCatalogIT {
         BY_CONSTRAINT.put("ck_script_imports_source", ScriptSource.class);
         BY_CONSTRAINT.put("ck_script_imports_failure", ScriptImportFailure.class);
         // 연습(V14). 옛 테이블의 값 목록은 그대로 두고 새 테이블이 자기 것을 갖는다.
-        BY_CONSTRAINT.put("ck_video_transcripts_status", TranscriptStatus.class);
-        BY_CONSTRAINT.put("ck_practices_stage", PracticeStage.class);
         BY_CONSTRAINT.put("ck_practices_close_reason", PracticeCloseReason.class);
         BY_CONSTRAINT.put("ck_practices_experience_version", ExperienceVersion.class);
-        BY_CONSTRAINT.put("ck_analyses_format", AnalysisFormat.class);
         BY_CONSTRAINT.put("ck_analyses_status", AnalysisStatus.class);
-        BY_CONSTRAINT.put("ck_coach_conversations_close_reason", ConversationCloseReason.class);
         BY_CONSTRAINT.put("ck_coach_notes_format", NoteFormat.class);
-        BY_CONSTRAINT.put("ck_coach_notes_kind", NoteKind.class);
         BY_CONSTRAINT.put("ck_actor_memories_field", MemoryField.class);
-        BY_CONSTRAINT.put("ck_actor_memories_written_by", ActorMemoryAuthor.class);
         BY_CONSTRAINT.put("ck_practice_feedback_screen", FeedbackScreen.class);
         BY_CONSTRAINT.put("ck_practice_feedback_trigger", FeedbackTrigger.class);
-        BY_CONSTRAINT.put("ck_note_ratings_rating", NoteRatingValue.class);
-        // 리딩 회차 평가(V40). 값 이름은 API 값이기도 하다.
-        BY_CONSTRAINT.put("ck_reading_session_ratings_rating", ReadingSessionRatingValue.class);
         BY_CONSTRAINT.put("ck_ai_jobs_kind", AiJobKind.class);
         BY_CONSTRAINT.put("ck_ai_jobs_status", OperationStatus.class);
         BY_CONSTRAINT.put("ck_portfolio_credits_kind", PortfolioCreditKind.class);
@@ -143,6 +134,9 @@ class ValueCheckCatalogIT {
             "ck_practice_reminder_sends_slot",
             // 행동자가 있는 알림은 좋아요·댓글뿐이라는 조합 검사다(값 목록 하나가 아니다).
             "ck_notifications_actor",
+            // 게시판 알림(V121)이 참여작·챌린지 대신 글과 댓글을 가리키는지 보는 조합 검사다(값 목록 하나가 아니다).
+            "ck_notifications_entry",
+            "ck_notifications_target",
             // 코치 대화 상태·말한 쪽은 저장소 SQL 만 쓴다. 옛 JPA 매핑과 함께 enum 을 지웠다(SOMA-589).
             "ck_coach_conversations_status",
             "ck_coach_messages_role",
@@ -173,7 +167,24 @@ class ValueCheckCatalogIT {
             // 블로그 글(V80)의 값 목록은 domain 의 BlogRules 상수가 들고 저장소 native SQL 만 쓴다.
             "ck_blog_posts_category",
             "ck_blog_posts_app_cta",
-            "ck_blog_posts_status");
+            "ck_blog_posts_status",
+            // 연습 파트너 모집(V126, SOMA-1309)의 연습 방식·상태 값은 domain 의 PartnerRecruitment 상수가 들고 Schema Entity 가 문자열로
+            // 매핑한다. 상태는 아래 BY_SPEC 이 스펙 상태 표와 견준다.
+            "community_partner_recruitments_mode_check",
+            "community_partner_recruitments_status_check",
+            // 고품질 목소리 저장본을 만든 단계(V114, SOMA-1266)는 엔진·단계 어댑터의 이름을 저장소 native SQL 만 쓴다
+            // (이름은 VoiceEngineConfigurationTest, CHECK 가 받는 값은 CloudVoiceRepositoryIT 가 본다).
+            "ck_reading_voice_cache_stage",
+            // 아래 여덟은 값 enum 이 있었지만 main 코드가 그 enum 을 쓰지 않아 지웠다(SOMA-1330). 회차 단계와 받아쓰기 상태는
+            // 아래 BY_SPEC 이 스펙 상태 표와 견준다.
+            "ck_video_transcripts_status",
+            "ck_practices_stage",
+            "ck_analyses_format",
+            "ck_coach_conversations_close_reason",
+            "ck_coach_notes_kind",
+            "ck_actor_memories_written_by",
+            "ck_note_ratings_rating",
+            "ck_reading_session_ratings_rating");
 
     /**
      * 스펙의 상태 표 하나. {@code file} 은 {@code docs/specs} 아래 경로, {@code table} 은 그 파일 「## 상태」 절 안에서 몇 번째
@@ -198,6 +209,7 @@ class ValueCheckCatalogIT {
         BY_SPEC.put("ck_reading_sessions_status", SpecTable.leading("reading/session.md", 0));
         BY_SPEC.put("ck_line_memorization_status", SpecTable.leading("reading/memorization.md", 0));
         BY_SPEC.put("ck_support_inquiries_status", SpecTable.leading("app/support-inquiry.md", 0));
+        BY_SPEC.put("community_partner_recruitments_status_check", SpecTable.leading("community/partner-recruit.md", 0));
         BY_SPEC.put("ck_challenges_moderation", SpecTable.leading("challenge/create.md", 0));
         BY_SPEC.put("ck_challenges_ranking_state", SpecTable.leading("challenge/browse.md", 0));
         BY_SPEC.put("ck_challenge_entries_visibility", new SpecTable("challenge/entry.md", 0, "^visibility ([a-z_]+)"));

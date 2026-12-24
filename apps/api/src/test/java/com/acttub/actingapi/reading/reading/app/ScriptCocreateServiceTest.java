@@ -10,10 +10,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -29,7 +27,11 @@ import com.acttub.actingapi.reading.reading.app.ScriptCocreateService.View;
 import com.acttub.actingapi.reading.reading.app.ScriptViews.ScriptView;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules.Experience;
 import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
+import com.acttub.actingapi.platform.observability.LlmStep;
+import com.acttub.actingapi.platform.observability.LlmTokens;
 import com.acttub.actingapi.platform.web.ApiException;
+import com.acttub.actingapi.support.MutableClock;
+import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -37,6 +39,8 @@ import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * 찍을 대사 같이 만들기 — 2026-10-19 인계본 회귀 테스트(test_server.py)의 서버 동작을 메모리 저장소와 가짜 모델로 옮겼다.
@@ -50,17 +54,29 @@ class ScriptCocreateServiceTest {
 
     MemoryRepository repo;
     FakeModel model;
+    RecordingLlmTelemetry telemetry;
     ScriptService scripts;
-    Clock clock;
+    MutableClock clock;
     ScriptCocreateService service;
+    /** 결제 판정(ScriptPlan)이 이 사람에게 무료 한도를 거는가. 테스트 중에 바꿔 Pro 전환을 흉내 낸다. */
+    boolean free;
 
     @BeforeEach
     void setUp() {
         repo = new MemoryRepository();
         model = new FakeModel();
+        telemetry = new RecordingLlmTelemetry();
         scripts = mock(ScriptService.class);
-        clock = Clock.fixed(Instant.parse("2026-10-22T03:00:00Z"), ZoneOffset.UTC);
-        service = new ScriptCocreateService(repo, model, scripts, MAPPER, clock, n -> 0);
+        clock = new MutableClock(Instant.parse("2026-10-22T03:00:00Z"));
+        free = false;
+        service = new ScriptCocreateService(repo, model, scripts, MAPPER, telemetry, clock, n -> 0, userId -> free);
+    }
+
+    /** 오늘(한국 날짜) 이미 만든 대본 {@code count}개. */
+    void madeToday(int count) {
+        for (int i = 0; i < count; i++) {
+            repo.insertPending(UUID.randomUUID(), USER, UUID.randomUUID(), clock.instant().minusSeconds(60));
+        }
     }
 
     static Request request(int count, int minutes) {
@@ -199,12 +215,157 @@ class ScriptCocreateServiceTest {
     void rejectsBeforeCallingTheModel() {
         assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(5, 1))).hasMessage("sample_script_invalid_options");
         assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 2))).hasMessage("sample_script_invalid_options");
-        for (int i = 0; i < 20; i++) {
-            repo.insertPending(UUID.randomUUID(), USER, UUID.randomUUID(), clock.instant().minusSeconds(60));
-        }
+        madeToday(20);
         assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
                 .isInstanceOf(ApiException.class).hasMessage("sample_script_daily_limit");
         assertThat(model.prompts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("무료 한도가 걸리는 회원은 하루 3개째까지 만들고 4개째는 429 free_sample_script_daily_limit 이며 모델을 부르지 않는다")
+    void freeMemberMakesThreeADay() {
+        free = true;
+        madeToday(2);
+        model.replies.add(p -> script(1, 12));
+
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
+        int calls = model.prompts.size();
+
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).status()).isEqualTo(429))
+                .hasMessage("free_sample_script_daily_limit");
+        assertThat(model.prompts).hasSize(calls);
+    }
+
+    @Test
+    @DisplayName("Pro(무료 한도가 걸리지 않는 회원)는 하루 20개째까지 만들고 21개째는 429 sample_script_daily_limit")
+    void proMemberMakesTwentyADay() {
+        madeToday(19);
+        model.replies.add(p -> script(1, 12));
+
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
+                .isInstanceOf(ApiException.class).hasMessage("sample_script_daily_limit");
+    }
+
+    @Test
+    @DisplayName("SOMA-1412 응답의 오늘 남은 수는 방금 만든 것까지 센다 — 무료는 2·1·0, 재전송·조회·수정·되돌리기도 지금 값이고 실패한 만들기는 세지 않는다")
+    void viewsCarryWhatIsLeftToday() {
+        free = true;
+        UUID requestId = UUID.randomUUID();
+        model.replies.add(p -> script(1, 12));
+        View first = service.generate(USER, requestId, request(1, 1));
+        assertThat(first.dailyLeft()).isEqualTo(2);
+        assertThat(first.freeLimited()).isTrue();
+
+        for (int i = 0; i < 2; i++) {
+            model.replies.add(p -> {
+                throw new IllegalStateException("SAFETY");
+            });
+        }
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1))).hasMessage("sample_script_failed");
+        assertThat(service.find(USER, first.id()).dailyLeft()).isEqualTo(2);
+
+        for (int left : new int[] {1, 0}) {
+            model.replies.add(p -> script(1, 12));
+            assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).dailyLeft()).isEqualTo(left);
+        }
+
+        assertThat(service.generate(USER, requestId, request(1, 1)).dailyLeft()).isZero();
+        assertThat(service.find(USER, first.id()).dailyLeft()).isZero();
+        model.replies.add(p -> script(1, 12));
+        assertThat(service.revise(USER, first.id(), new Revision(1, "더 담담하게", null, null)).dailyLeft()).isZero();
+        assertThat(service.restore(USER, first.id(), 1).dailyLeft()).isZero();
+
+        // Pro 가 되면 오늘 만든 3개를 뺀 Pro 한도로 보인다.
+        free = false;
+        View pro = service.find(USER, first.id());
+        assertThat(pro.dailyLeft()).isEqualTo(17);
+        assertThat(pro.freeLimited()).isFalse();
+        // Pro 가 끝나 오늘 만든 수가 무료 한도보다 많아도 0 밑으로 가지 않는다.
+        madeToday(5);
+        free = true;
+        assertThat(service.find(USER, first.id()).dailyLeft()).isZero();
+    }
+
+    @Test
+    @DisplayName("SOMA-1412 오늘 남은 수는 한국 시간 자정에 처음으로 돌아간다 — 만드는 사이 자정을 넘기면 새 날의 값이다")
+    void whatIsLeftResetsAtSeoulMidnight() {
+        free = true;
+        clock.set(Instant.parse("2026-10-22T14:59:59Z")); // 23:59:59 KST
+        madeToday(2);
+        model.replies.add(p -> script(1, 12));
+        View last = service.generate(USER, UUID.randomUUID(), request(1, 1));
+        assertThat(last.dailyLeft()).isZero();
+
+        clock.set(Instant.parse("2026-10-22T15:00:00Z")); // 다음 날 00:00 KST
+        assertThat(service.find(USER, last.id()).dailyLeft()).isEqualTo(3);
+
+        clock.set(Instant.parse("2026-10-23T14:59:59Z"));
+        model.replies.add(p -> {
+            clock.set(Instant.parse("2026-10-23T15:00:01Z"));
+            return script(1, 12);
+        });
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).dailyLeft()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("무료 한도에 막힌 회원이 Pro 가 되면 다음 요청부터 Pro 한도로 만든다 — 오늘 만든 수는 그대로 센다")
+    void becomingProLiftsTheFreeLimitAtOnce() {
+        free = true;
+        madeToday(3);
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
+                .hasMessage("free_sample_script_daily_limit");
+
+        free = false;
+        model.replies.add(p -> script(1, 12));
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
+        assertThat(repo.rows).hasSize(4);
+    }
+
+    @ParameterizedTest(name = "무료 {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("한국 시간 자정 직전에 하루 한도를 다 쓰면 그날은 막히고 자정이 되면 다시 만든다")
+    void theDailyLimitResetsAtSeoulMidnight(boolean freeMember) {
+        free = freeMember;
+        String code = freeMember ? "free_sample_script_daily_limit" : "sample_script_daily_limit";
+        clock.set(Instant.parse("2026-10-22T14:59:00Z")); // 23:59 KST
+        madeToday(freeMember ? 3 : 20);
+        clock.set(Instant.parse("2026-10-22T14:59:59Z"));
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1))).hasMessage(code);
+
+        clock.set(Instant.parse("2026-10-22T15:00:00Z")); // 다음 날 00:00 KST
+        model.replies.add(p -> script(1, 12));
+        assertThat(service.generate(USER, UUID.randomUUID(), request(1, 1)).created()).isTrue();
+    }
+
+    @ParameterizedTest(name = "무료 {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("하루는 UTC 날짜로 갈리지 않는다 — 한국 아침 8시 반에 다 쓰면 UTC 날짜가 바뀐 9시 반에도 막힌다")
+    void theUtcDateDoesNotResetTheLimit(boolean freeMember) {
+        free = freeMember;
+        clock.set(Instant.parse("2026-10-21T23:30:00Z")); // 10월 22일 08:30 KST
+        madeToday(freeMember ? 3 : 20);
+
+        clock.set(Instant.parse("2026-10-22T00:30:00Z")); // 10월 22일 09:30 KST
+        assertThatThrownBy(() -> service.generate(USER, UUID.randomUUID(), request(1, 1)))
+                .hasMessage(freeMember ? "free_sample_script_daily_limit" : "sample_script_daily_limit");
+        assertThat(model.prompts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("같은 request_id 의 재전송은 하루 한도보다 먼저라 무료 한도에 닿아도 먼저 만든 것을 준다")
+    void resendBeforeTheFreeLimit() {
+        free = true;
+        madeToday(2);
+        UUID requestId = UUID.randomUUID();
+        model.replies.add(p -> script(1, 12));
+        View first = service.generate(USER, requestId, request(1, 1));
+
+        View again = service.generate(USER, requestId, request(1, 1));
+        assertThat(again.created()).isFalse();
+        assertThat(again.id()).isEqualTo(first.id());
     }
 
     @Test
@@ -220,6 +381,29 @@ class ScriptCocreateServiceTest {
         assertThat(view.created()).isTrue();
         assertThat(model.prompts).hasSize(2);
         assertThat(model.prompts.get(0)).isNotEqualTo(model.prompts.get(1));
+    }
+
+    @Test
+    @DisplayName("SOMA-1331 만들기·수정의 모델 호출은 실패까지 하나씩 계량 기록으로 남고 원문은 싣지 않는다")
+    void everyModelCallIsMeteredWithoutContent() {
+        model.replies.add(p -> {
+            throw new IllegalStateException("SAFETY");
+        });
+        model.replies.add(p -> script(1, 12));
+        View made = service.generate(USER, UUID.randomUUID(), request(1, 1));
+        model.replies.add(p -> script(1, 12));
+        service.revise(USER, made.id(), new Revision(1, "마지막 대사만 담담하게", null, null));
+
+        assertThat(telemetry.steps()).containsOnly(LlmStep.SCRIPT_COCREATE).hasSize(model.prompts.size());
+        assertThat(telemetry.calls()).allSatisfy(call -> {
+            assertThat(call.userId()).isEqualTo(USER);
+            assertThat(call.practiceSessionId()).isNull();
+            assertThat(call.input()).isEmpty();
+            assertThat(call.output()).isEmpty();
+        });
+        assertThat(telemetry.calls().getFirst().errorMessage()).isEqualTo("IllegalStateException");
+        assertThat(telemetry.calls().get(1).model()).isEqualTo("fake");
+        assertThat(telemetry.calls().get(1).tokens()).isEqualTo(LlmTokens.of(1200, 800, 2000));
     }
 
     @Test
@@ -464,7 +648,7 @@ class ScriptCocreateServiceTest {
             if (next == null) {
                 throw new IllegalStateException("no reply queued");
             }
-            return new Reply(next.apply(prompt), "fake");
+            return new Reply(next.apply(prompt), "fake", LlmTokens.of(1200, 800, 2000));
         }
     }
 

@@ -31,6 +31,7 @@ import com.acttub.actingapi.community.community.app.CommunityRepository.PostWrit
 import com.acttub.actingapi.community.community.app.DuplicateReport;
 import com.acttub.actingapi.community.community.app.InvalidImage;
 import com.acttub.actingapi.community.community.app.NotAuthor;
+import com.acttub.actingapi.community.community.app.ParentCommentNotFound;
 import com.acttub.actingapi.community.community.app.Page;
 import com.acttub.actingapi.community.community.app.ReportingOwnContent;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
@@ -294,14 +295,14 @@ class CommunityRepositoryIT {
         post(author, id(2), "hidden", now);
         post(author, id(3), "deleted", now);
 
-        CommunityComment created = community.createComment(id(1), writer, "댓글", false);
+        CommunityComment created = community.createComment(id(1), writer, "댓글", false, null);
         assertThat(created.body()).isEqualTo("댓글");
         assertThat(created.postId()).isEqualTo(id(1));
         assertThat(created.status()).isEqualTo("visible");
         assertThat(commentCount(id(1))).isEqualTo(1);
-        assertThatThrownBy(() -> community.createComment(id(2), writer, "댓글", false))
+        assertThatThrownBy(() -> community.createComment(id(2), writer, "댓글", false, null))
                 .isInstanceOf(CommunityContentNotFound.class);
-        assertThatThrownBy(() -> community.createComment(id(3), writer, "댓글", false))
+        assertThatThrownBy(() -> community.createComment(id(3), writer, "댓글", false, null))
                 .isInstanceOf(CommunityContentNotFound.class);
 
         comment(id(1), writer, id(61), "hidden");
@@ -321,6 +322,86 @@ class CommunityRepositoryIT {
         assertThat(jdbc.queryForList("SELECT status FROM community_comments WHERE author_id=? ORDER BY id", String.class, writer))
                 .containsExactlyInAnyOrder("deleted", "deleted", "deleted");
         assertThat(instant("SELECT updated_at FROM community_posts WHERE id=?", id(1))).isEqualTo(now);
+    }
+
+    @Test
+    @DisplayName("답글: 상위 댓글 아래 한 단계로 붙고 답글에 답해도 같은 상위 댓글에 붙는다. 다른 글·지운·가린·없는 댓글에는 ParentCommentNotFound. 지운 상위 댓글은 답글이 있을 때만 빈자리로 남고 내용·작성자가 없다. 댓글 수는 답글을 포함한다")
+    void repliesGroupUnderOneParent() {
+        UUID author = member();
+        UUID writer = member();
+        UUID viewer = member();
+        post(author, id(1), "visible", now);
+        post(author, id(2), "visible", now);
+        CommunityComment parent = community.createComment(id(1), writer, "상위", false, null);
+        CommunityComment reply = community.createComment(id(1), author, "답글", false, parent.id());
+        CommunityComment nested = community.createComment(id(1), writer, "답글의 답", true, reply.id());
+        assertThat(parent.parentCommentId()).isNull();
+        assertThat(reply.parentCommentId()).isEqualTo(parent.id());
+        assertThat(nested.parentCommentId()).as("한 단계까지만").isEqualTo(parent.id());
+        assertThat(nested.anonymous()).isTrue();
+        assertThat(commentCount(id(1))).isEqualTo(3);
+
+        assertThatThrownBy(() -> community.createComment(id(2), writer, "다른 글", false, parent.id()))
+                .isInstanceOf(ParentCommentNotFound.class);
+        assertThatThrownBy(() -> community.createComment(id(1), writer, "없는 댓글", false, UUID.randomUUID()))
+                .isInstanceOf(ParentCommentNotFound.class);
+        comment(id(1), writer, id(71), "hidden");
+        assertThatThrownBy(() -> community.createComment(id(1), author, "가린 댓글", false, id(71)))
+                .isInstanceOf(ParentCommentNotFound.class);
+
+        community.deleteComment(parent.id(), writer);
+        assertThatThrownBy(() -> community.createComment(id(1), author, "지운 댓글", false, parent.id()))
+                .isInstanceOf(ParentCommentNotFound.class);
+        assertThat(commentCount(id(1))).as("지운 상위 댓글만 빠진다").isEqualTo(2);
+
+        List<CommunityComment> listed = community.listComments(id(1), viewer, null, 20).items();
+        CommunityComment placeholder = listed.stream().filter(c -> c.id().equals(parent.id())).findFirst().orElseThrow();
+        assertThat(placeholder.placeholder()).isTrue();
+        assertThat(placeholder.body()).isEqualTo("삭제된 댓글입니다");
+        assertThat(placeholder.authorId()).isNull();
+        assertThat(placeholder.authorNickname()).isNull();
+        assertThat(listed.stream().filter(c -> parent.id().equals(c.parentCommentId())).count()).isEqualTo(2);
+        assertThat(listed.stream().map(CommunityComment::id)).doesNotContain(id(71));
+
+        community.deleteComment(reply.id(), author);
+        community.deleteComment(nested.id(), writer);
+        assertThat(community.listComments(id(1), viewer, null, 20).items().stream().map(CommunityComment::id))
+                .as("답글이 모두 없으면 지운 상위 댓글도 나오지 않는다").doesNotContain(parent.id());
+    }
+
+    @Test
+    @DisplayName("알림: 글에 단 댓글은 글쓴이에게, 답글은 답을 받은 댓글의 작성자에게 한 번 남고, 자기 활동·차단 관계는 남지 않으며 익명 작성자는 알림 행에 없다")
+    void commentsAndRepliesLeaveOneNotificationForTheRightPerson() {
+        UUID author = member();
+        UUID fan = member();
+        UUID third = member();
+        UUID blocked = member();
+        post(author, id(1), "visible", now);
+        jdbc.update("INSERT INTO user_blocks(id,blocker_id,blocked_id) VALUES (?,?,?)", UUID.randomUUID(), author, blocked);
+
+        CommunityComment first = community.createComment(id(1), fan, "첫 댓글", false, null);
+        community.createComment(id(1), author, "내 글에 내가", false, null);
+        // 실명 글이면 차단한 사람은 글을 열 수 없다. 차단 전에 올라온 익명 글은 가리지 않아 댓글은 달리지만 알림은 남지 않는다.
+        post(author, id(2), "visible", now);
+        jdbc.update("UPDATE community_posts SET anonymous=true WHERE id=?", id(2));
+        community.createComment(id(2), blocked, "차단한 사람", false, null);
+        assertThat(jdbc.queryForList("SELECT kind FROM notifications WHERE user_id=?", String.class, author))
+                .containsExactly("post_commented");
+        assertThat(jdbc.queryForList("SELECT actor_user_id FROM notifications WHERE user_id=?", UUID.class, author))
+                .containsExactly(fan);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE challenge_id IS NOT NULL", Integer.class)).isZero();
+
+        CommunityComment reply = community.createComment(id(1), third, "익명 답글", true, first.id());
+        community.createComment(id(1), fan, "내 댓글에 내가", false, first.id());
+        CommunityComment nested = community.createComment(id(1), author, "답글에 답", false, reply.id());
+        assertThat(jdbc.queryForList("SELECT kind FROM notifications WHERE user_id=? AND community_comment_id=?", String.class,
+                fan, reply.id())).containsExactly("comment_replied");
+        assertThat(jdbc.queryForList("SELECT actor_user_id FROM notifications WHERE user_id=? AND community_comment_id=?", UUID.class,
+                fan, reply.id())).as("익명 작성자는 비어 있다").containsExactly((UUID) null);
+        assertThat(jdbc.queryForList("SELECT user_id FROM notifications WHERE community_comment_id=?", UUID.class, nested.id()))
+                .as("답글에 답하면 그 답글의 작성자에게").containsExactly(third);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id=? AND community_comment_id=?",
+                Integer.class, fan, first.id())).isZero();
     }
 
     @Test
@@ -365,23 +446,6 @@ class CommunityRepositoryIT {
             community.createReport(reporter, "comment", id(71), "spam", null);
         }
         assertThat(status("community_comments", id(71))).isEqualTo("hidden");
-    }
-
-    @Test
-    @DisplayName("blockUser: 없는 사람은 CommunityContentNotFound 이고, 두 번 막아도 한 행이다. 탈퇴한 사람도 막을 수 있다")
-    void blockUserKeepsOneRowPerPair() {
-        UUID blocker = member();
-        UUID blocked = member();
-        UUID closed = member();
-        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", closed);
-
-        assertThatThrownBy(() -> community.blockUser(blocker, UUID.randomUUID())).isInstanceOf(CommunityContentNotFound.class);
-        community.blockUser(blocker, blocked);
-        community.blockUser(blocker, blocked);
-        community.blockUser(blocker, closed);
-
-        assertThat(jdbc.queryForList("SELECT blocked_id FROM user_blocks WHERE blocker_id=?", UUID.class, blocker))
-                .containsExactlyInAnyOrder(blocked, closed);
     }
 
     @Test
@@ -474,7 +538,7 @@ class CommunityRepositoryIT {
                 () -> community.updatePost(id(1), author, "고침", "본문", List.of()),
                 () -> community.likePost(id(1), other),
                 () -> community.unlikePost(id(1), other),
-                () -> community.createComment(id(1), other, "익명", true),
+                () -> community.createComment(id(1), other, "익명", true, null),
                 () -> {
                     community.createReport(other, "post", id(1), "spam", null);
                     return null;
@@ -510,7 +574,7 @@ class CommunityRepositoryIT {
             lock(probe, "SELECT 1 FROM community_posts WHERE id=? FOR KEY SHARE", id(1));
             pool.submit(() -> community.updatePost(id(1), author, "막히지 않음", "본문", null)).get(20, TimeUnit.SECONDS);
             pool.submit(() -> community.incrementViewCount(id(1))).get(20, TimeUnit.SECONDS);
-            CommunityComment comment = pool.submit(() -> community.createComment(id(1), other, "댓글", false))
+            CommunityComment comment = pool.submit(() -> community.createComment(id(1), other, "댓글", false, null))
                     .get(20, TimeUnit.SECONDS);
             pool.submit(() -> {
                 community.deleteComment(comment.id(), other);
@@ -847,25 +911,31 @@ class CommunityRepositoryIT {
             return null;
         })).containsExactly("update community_posts");
         assertThat(statementsOf(() -> community.likePost(post, other)))
-                .as("RETURNING 대신 같은 트랜잭션에서 다시 읽는다")
-                .containsExactly(postLock, "insert community_post_likes on conflict", "update community_posts", posts);
+                .as("잠근 뒤 차단으로 가린 글인지 보고, RETURNING 대신 같은 트랜잭션에서 다시 읽는다")
+                .containsExactly(postLock, posts, "insert community_post_likes on conflict", "update community_posts", posts);
         assertThat(statementsOf(() -> community.unlikePost(post, other)))
-                .containsExactly(postLock, "delete community_post_likes", "update community_posts", posts);
+                .containsExactly(postLock, posts, "delete community_post_likes", "update community_posts", posts);
         CommunityComment[] comment = new CommunityComment[1];
-        assertThat(statementsOf(() -> comment[0] = community.createComment(post, other, "댓글", false)))
+        assertThat(statementsOf(() -> comment[0] = community.createComment(post, other, "댓글", false, null)))
                 .containsExactly(posts, imageRead, "insert community_comments", "update community_posts",
+                        "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
+                        "select notifications", "select user_profiles", "insert notifications on conflict",
                         "select community_comments", "select community_anonymous_aliases");
-        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true)))
+        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true, null)))
                 .as("익명 번호를 처음 받을 때")
                 .containsExactly(posts, imageRead, postLock, "select community_anonymous_aliases",
                         "select community_anonymous_aliases", "insert community_anonymous_aliases on conflict",
-                        "select community_anonymous_aliases", "insert community_comments", "update community_posts", "select community_comments",
-                        "select community_anonymous_aliases");
-        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true)))
+                        "select community_anonymous_aliases", "insert community_comments", "update community_posts",
+                        "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
+                        "select notifications", "select user_profiles", "insert notifications on conflict",
+                        "select community_comments", "select community_anonymous_aliases");
+        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true, null)))
                 .as("받은 번호가 있을 때")
                 .containsExactly(posts, imageRead, postLock, "select community_anonymous_aliases",
-                        "insert community_comments", "update community_posts", "select community_comments",
-                        "select community_anonymous_aliases");
+                        "insert community_comments", "update community_posts",
+                        "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
+                        "select notifications", "select user_profiles", "insert notifications on conflict",
+                        "select community_comments", "select community_anonymous_aliases");
         assertThat(statementsOf(() -> community.listComments(post, other, null, 20)))
                 .containsExactly(posts, imageRead, "select community_comments", "select community_anonymous_aliases");
         assertThat(statementsOf(() -> {
@@ -875,16 +945,12 @@ class CommunityRepositoryIT {
         assertThat(statementsOf(() -> {
             community.createReport(other, "post", post, "spam", null);
             return null;
-        })).containsExactly(posts, "insert community_reports", postLock, "update community_posts");
+        })).containsExactly(posts, posts, "insert community_reports", postLock, "update community_posts");
         assertThat(statementsOf(() -> {
             assertThatThrownBy(() -> community.createReport(author, "comment", comment[0].id(), "spam", null))
                     .isInstanceOf(CommunityContentNotFound.class);
             return null;
         })).as("지운 댓글은 신고하지 못한다").containsExactly("select community_comments");
-        assertThat(statementsOf(() -> {
-            community.blockUser(author, other);
-            return null;
-        })).containsExactly("select users", "insert user_blocks on conflict");
         assertThat(statementsOf(() -> community.deletePost(post, author)))
                 .containsExactly(postLock, "update community_posts", imageLock, "delete community_post_images",
                         "insert account_cleanup_operations");

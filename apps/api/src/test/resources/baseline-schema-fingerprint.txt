@@ -165,6 +165,7 @@ COLUMN billing_payments.approved_at ord=11 type=text len=- null=YES default=-
 COLUMN billing_payments.attempt ord=10 type=int4 len=- null=NO default=1
 COLUMN billing_payments.check_count ord=13 type=int4 len=- null=NO default=0
 COLUMN billing_payments.created_at ord=14 type=timestamptz len=- null=NO default=now()
+COLUMN billing_payments.effect ord=16 type=text len=- null=YES default=-
 COLUMN billing_payments.failure_code ord=12 type=text len=- null=YES default=-
 COLUMN billing_payments.id ord=1 type=uuid len=- null=NO default=-
 COLUMN billing_payments.kind ord=5 type=text len=- null=NO default=-
@@ -318,9 +319,17 @@ COLUMN community_comments.author_id ord=3 type=uuid len=- null=NO default=-
 COLUMN community_comments.body ord=4 type=text len=- null=NO default=-
 COLUMN community_comments.created_at ord=6 type=timestamptz len=- null=NO default=now()
 COLUMN community_comments.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
+COLUMN community_comments.parent_comment_id ord=9 type=uuid len=- null=YES default=-
 COLUMN community_comments.post_id ord=2 type=uuid len=- null=NO default=-
 COLUMN community_comments.status ord=5 type=text len=- null=NO default='visible'::text
 COLUMN community_comments.updated_at ord=7 type=timestamptz len=- null=NO default=now()
+COLUMN community_partner_recruitments.closed_at ord=6 type=timestamptz len=- null=YES default=-
+COLUMN community_partner_recruitments.created_at ord=7 type=timestamptz len=- null=NO default=now()
+COLUMN community_partner_recruitments.post_id ord=1 type=uuid len=- null=NO default=-
+COLUMN community_partner_recruitments.practice_mode ord=4 type=text len=- null=NO default=-
+COLUMN community_partner_recruitments.roles ord=2 type=text len=- null=NO default=-
+COLUMN community_partner_recruitments.status ord=5 type=text len=- null=NO default='open'::text
+COLUMN community_partner_recruitments.time_slots ord=3 type=text len=- null=NO default=-
 COLUMN community_post_images.created_at ord=8 type=timestamptz len=- null=NO default=now()
 COLUMN community_post_images.expires_at ord=9 type=timestamptz len=- null=NO default=-
 COLUMN community_post_images.id ord=1 type=uuid len=- null=NO default=-
@@ -335,10 +344,16 @@ COLUMN community_post_likes.created_at ord=4 type=timestamptz len=- null=NO defa
 COLUMN community_post_likes.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN community_post_likes.post_id ord=2 type=uuid len=- null=NO default=-
 COLUMN community_post_likes.user_id ord=3 type=uuid len=- null=NO default=-
+COLUMN community_post_videos.created_at ord=5 type=timestamptz len=- null=NO default=now()
+COLUMN community_post_videos.duration_ms ord=3 type=int4 len=- null=NO default=-
+COLUMN community_post_videos.id ord=1 type=uuid len=- null=NO default=-
+COLUMN community_post_videos.video_id ord=2 type=uuid len=- null=YES default=-
+COLUMN community_post_videos.withdrawn_at ord=4 type=timestamptz len=- null=YES default=-
 COLUMN community_posts.anonymous ord=12 type=bool len=- null=NO default=false
 COLUMN community_posts.author_id ord=3 type=uuid len=- null=NO default=-
 COLUMN community_posts.body ord=5 type=text len=- null=NO default=-
 COLUMN community_posts.category_id ord=2 type=uuid len=- null=NO default=-
+COLUMN community_posts.challenge_id ord=13 type=uuid len=- null=YES default=-
 COLUMN community_posts.comment_count ord=8 type=int4 len=- null=NO default=0
 COLUMN community_posts.created_at ord=10 type=timestamptz len=- null=NO default=now()
 COLUMN community_posts.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
@@ -495,8 +510,9 @@ COLUMN notification_pushes.id ord=1 type=uuid len=- null=NO default=-
 COLUMN notification_pushes.stage ord=3 type=text len=- null=NO default=-
 COLUMN notification_pushes.user_id ord=4 type=uuid len=- null=NO default=-
 COLUMN notifications.actor_user_id ord=4 type=uuid len=- null=YES default=-
-COLUMN notifications.challenge_id ord=5 type=uuid len=- null=NO default=-
+COLUMN notifications.challenge_id ord=5 type=uuid len=- null=YES default=-
 COLUMN notifications.comment_id ord=7 type=uuid len=- null=YES default=-
+COLUMN notifications.community_comment_id ord=17 type=uuid len=- null=YES default=-
 COLUMN notifications.created_at ord=10 type=timestamptz len=- null=NO default=-
 COLUMN notifications.entry_id ord=6 type=uuid len=- null=YES default=-
 COLUMN notifications.event_key ord=8 type=text len=- null=NO default=-
@@ -504,6 +520,7 @@ COLUMN notifications.expires_at ord=12 type=timestamptz len=- null=NO default=-
 COLUMN notifications.group_key ord=9 type=text len=- null=NO default=-
 COLUMN notifications.id ord=1 type=uuid len=- null=NO default=-
 COLUMN notifications.kind ord=3 type=text len=- null=NO default=-
+COLUMN notifications.post_id ord=16 type=uuid len=- null=YES default=-
 COLUMN notifications.push_after ord=13 type=timestamptz len=- null=YES default=-
 COLUMN notifications.push_attempted_at ord=15 type=timestamptz len=- null=YES default=-
 COLUMN notifications.push_status ord=14 type=text len=- null=NO default=-
@@ -698,6 +715,7 @@ COLUMN reading_voice_cache.byte_size ord=4 type=int4 len=- null=NO default=-
 COLUMN reading_voice_cache.created_at ord=5 type=timestamptz len=- null=NO default=-
 COLUMN reading_voice_cache.hash ord=1 type=text len=- null=NO default=-
 COLUMN reading_voice_cache.model ord=2 type=text len=- null=NO default=-
+COLUMN reading_voice_cache.stage ord=6 type=text len=- null=YES default=-
 COLUMN reading_voice_cache.voice ord=3 type=text len=- null=NO default=-
 COLUMN reading_voice_usage.day ord=2 type=date len=- null=NO default=-
 COLUMN reading_voice_usage.lines ord=3 type=int4 len=- null=NO default=-
@@ -1300,11 +1318,23 @@ CONSTRAINT community_comments community_comments_author_id_not_null NOT NULL aut
 CONSTRAINT community_comments community_comments_body_not_null NOT NULL body
 CONSTRAINT community_comments community_comments_created_at_not_null NOT NULL created_at
 CONSTRAINT community_comments community_comments_id_not_null NOT NULL id
+CONSTRAINT community_comments community_comments_parent_comment_id_fkey FOREIGN KEY (parent_comment_id) REFERENCES community_comments(id) ON DELETE SET NULL
 CONSTRAINT community_comments community_comments_pkey PRIMARY KEY (id)
 CONSTRAINT community_comments community_comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT community_comments community_comments_post_id_not_null NOT NULL post_id
 CONSTRAINT community_comments community_comments_status_not_null NOT NULL status
 CONSTRAINT community_comments community_comments_updated_at_not_null NOT NULL updated_at
+CONSTRAINT community_partner_recruitments community_partner_recruitments_closed_check CHECK (((status = 'closed'::text) = (closed_at IS NOT NULL)))
+CONSTRAINT community_partner_recruitments community_partner_recruitments_created_at_not_null NOT NULL created_at
+CONSTRAINT community_partner_recruitments community_partner_recruitments_mode_check CHECK ((practice_mode = ANY (ARRAY['online'::text, 'in_person'::text, 'either'::text])))
+CONSTRAINT community_partner_recruitments community_partner_recruitments_pkey PRIMARY KEY (post_id)
+CONSTRAINT community_partner_recruitments community_partner_recruitments_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
+CONSTRAINT community_partner_recruitments community_partner_recruitments_post_id_not_null NOT NULL post_id
+CONSTRAINT community_partner_recruitments community_partner_recruitments_practice_mode_not_null NOT NULL practice_mode
+CONSTRAINT community_partner_recruitments community_partner_recruitments_roles_not_null NOT NULL roles
+CONSTRAINT community_partner_recruitments community_partner_recruitments_status_check CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text])))
+CONSTRAINT community_partner_recruitments community_partner_recruitments_status_not_null NOT NULL status
+CONSTRAINT community_partner_recruitments community_partner_recruitments_time_slots_not_null NOT NULL time_slots
 CONSTRAINT community_post_images ck_community_post_images_attached_has_order CHECK (((post_id IS NULL) OR ((sort_order IS NOT NULL) AND (uploaded_at IS NOT NULL))))
 CONSTRAINT community_post_images ck_community_post_images_sort_order CHECK (((sort_order IS NULL) OR ((sort_order >= 0) AND (sort_order < 5))))
 CONSTRAINT community_post_images community_post_images_created_at_not_null NOT NULL created_at
@@ -1326,6 +1356,13 @@ CONSTRAINT community_post_likes community_post_likes_post_id_not_null NOT NULL p
 CONSTRAINT community_post_likes community_post_likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT community_post_likes community_post_likes_user_id_not_null NOT NULL user_id
 CONSTRAINT community_post_likes uq_community_post_likes UNIQUE (post_id, user_id)
+CONSTRAINT community_post_videos ck_community_post_videos_duration CHECK ((duration_ms > 0))
+CONSTRAINT community_post_videos community_post_videos_created_at_not_null NOT NULL created_at
+CONSTRAINT community_post_videos community_post_videos_duration_ms_not_null NOT NULL duration_ms
+CONSTRAINT community_post_videos community_post_videos_id_not_null NOT NULL id
+CONSTRAINT community_post_videos community_post_videos_pkey PRIMARY KEY (id)
+CONSTRAINT community_post_videos community_post_videos_post_fkey FOREIGN KEY (id) REFERENCES community_posts(id) ON DELETE CASCADE
+CONSTRAINT community_post_videos community_post_videos_video_fkey FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE SET NULL
 CONSTRAINT community_posts ck_community_posts_status CHECK ((status = ANY (ARRAY['visible'::text, 'hidden'::text, 'deleted'::text])))
 CONSTRAINT community_posts community_posts_anonymous_not_null NOT NULL anonymous
 CONSTRAINT community_posts community_posts_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
@@ -1333,6 +1370,7 @@ CONSTRAINT community_posts community_posts_author_id_not_null NOT NULL author_id
 CONSTRAINT community_posts community_posts_body_not_null NOT NULL body
 CONSTRAINT community_posts community_posts_category_id_fkey FOREIGN KEY (category_id) REFERENCES community_categories(id)
 CONSTRAINT community_posts community_posts_category_id_not_null NOT NULL category_id
+CONSTRAINT community_posts community_posts_challenge_id_fkey FOREIGN KEY (challenge_id) REFERENCES challenges(id) ON DELETE SET NULL
 CONSTRAINT community_posts community_posts_comment_count_not_null NOT NULL comment_count
 CONSTRAINT community_posts community_posts_created_at_not_null NOT NULL created_at
 CONSTRAINT community_posts community_posts_id_not_null NOT NULL id
@@ -1556,17 +1594,18 @@ CONSTRAINT notification_pushes notification_pushes_stage_not_null NOT NULL stage
 CONSTRAINT notification_pushes notification_pushes_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notification_pushes notification_pushes_user_id_not_null NOT NULL user_id
 CONSTRAINT notification_pushes uq_notification_pushes_stage UNIQUE (group_key, stage)
-CONSTRAINT notifications ck_notifications_actor CHECK (((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text])) OR (actor_user_id IS NULL)))
+CONSTRAINT notifications ck_notifications_actor CHECK (((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text, 'post_commented'::text, 'comment_replied'::text])) OR (actor_user_id IS NULL)))
 CONSTRAINT notifications ck_notifications_comment CHECK (((kind = 'entry_commented'::text) = (comment_id IS NOT NULL)))
-CONSTRAINT notifications ck_notifications_entry CHECK (((kind = 'challenge_ended'::text) = (entry_id IS NULL)))
-CONSTRAINT notifications ck_notifications_kind CHECK ((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text, 'challenge_ended'::text, 'entry_ai_report_ready'::text])))
+CONSTRAINT notifications ck_notifications_entry CHECK (((kind = ANY (ARRAY['challenge_ended'::text, 'post_commented'::text, 'comment_replied'::text])) = (entry_id IS NULL)))
+CONSTRAINT notifications ck_notifications_kind CHECK ((kind = ANY (ARRAY['entry_liked'::text, 'entry_commented'::text, 'challenge_ended'::text, 'entry_ai_report_ready'::text, 'post_commented'::text, 'comment_replied'::text])))
 CONSTRAINT notifications ck_notifications_pending CHECK (((push_status <> 'pending'::text) OR (push_after IS NOT NULL)))
 CONSTRAINT notifications ck_notifications_push_status CHECK ((push_status = ANY (ARRAY['pending'::text, 'attempted'::text, 'skipped'::text])))
+CONSTRAINT notifications ck_notifications_target CHECK ((((kind = ANY (ARRAY['post_commented'::text, 'comment_replied'::text])) AND (post_id IS NOT NULL) AND (community_comment_id IS NOT NULL) AND (challenge_id IS NULL)) OR ((kind <> ALL (ARRAY['post_commented'::text, 'comment_replied'::text])) AND (post_id IS NULL) AND (community_comment_id IS NULL) AND (challenge_id IS NOT NULL))))
 CONSTRAINT notifications fk_notifications_comment FOREIGN KEY (comment_id, entry_id) REFERENCES entry_comments(id, entry_id) ON DELETE CASCADE
 CONSTRAINT notifications fk_notifications_entry FOREIGN KEY (entry_id, challenge_id) REFERENCES challenge_entries(id, challenge_id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_challenge_id_fkey FOREIGN KEY (challenge_id) REFERENCES challenges(id)
-CONSTRAINT notifications notifications_challenge_id_not_null NOT NULL challenge_id
+CONSTRAINT notifications notifications_community_comment_id_fkey FOREIGN KEY (community_comment_id) REFERENCES community_comments(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_created_at_not_null NOT NULL created_at
 CONSTRAINT notifications notifications_event_key_not_null NOT NULL event_key
 CONSTRAINT notifications notifications_expires_at_not_null NOT NULL expires_at
@@ -1574,6 +1613,7 @@ CONSTRAINT notifications notifications_group_key_not_null NOT NULL group_key
 CONSTRAINT notifications notifications_id_not_null NOT NULL id
 CONSTRAINT notifications notifications_kind_not_null NOT NULL kind
 CONSTRAINT notifications notifications_pkey PRIMARY KEY (id)
+CONSTRAINT notifications notifications_post_id_fkey FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_push_status_not_null NOT NULL push_status
 CONSTRAINT notifications notifications_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT notifications notifications_user_id_not_null NOT NULL user_id
@@ -1787,6 +1827,7 @@ CONSTRAINT reading_sessions reading_sessions_updated_at_not_null NOT NULL update
 CONSTRAINT reading_sessions reading_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT reading_sessions reading_sessions_user_id_not_null NOT NULL user_id
 CONSTRAINT reading_sessions uq_reading_sessions_user_request UNIQUE (user_id, request_id)
+CONSTRAINT reading_voice_cache ck_reading_voice_cache_stage CHECK ((stage = ANY (ARRAY['gemini'::text, 'openrouter_free'::text, 'fish_free'::text, 'openrouter_paid'::text])))
 CONSTRAINT reading_voice_cache reading_voice_cache_byte_size_check CHECK ((byte_size > 0))
 CONSTRAINT reading_voice_cache reading_voice_cache_byte_size_not_null NOT NULL byte_size
 CONSTRAINT reading_voice_cache reading_voice_cache_created_at_not_null NOT NULL created_at
@@ -2050,6 +2091,7 @@ CONSTRAINT videos videos_poster_attempts_not_null NOT NULL poster_attempts
 CONSTRAINT videos videos_updated_at_not_null NOT NULL updated_at
 CONSTRAINT videos videos_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT videos videos_user_id_not_null NOT NULL user_id
+INDEX CREATE INDEX community_partner_recruitments_open_idx ON public.community_partner_recruitments USING btree (post_id) WHERE (status = 'open'::text)
 INDEX CREATE INDEX idx_account_cleanup_operations_due ON public.account_cleanup_operations USING btree (next_attempt_at)
 INDEX CREATE INDEX idx_account_cleanup_operations_user ON public.account_cleanup_operations USING btree (user_id)
 INDEX CREATE INDEX idx_ai_jobs_due ON public.ai_jobs USING btree (status, created_at)
@@ -2061,10 +2103,12 @@ INDEX CREATE INDEX idx_blog_posts_status_published ON public.blog_posts USING bt
 INDEX CREATE INDEX idx_community_alias_post ON public.community_anonymous_aliases USING btree (post_id, ordinal)
 INDEX CREATE INDEX idx_community_blocks_blocker ON public.community_blocks USING btree (blocker_id)
 INDEX CREATE INDEX idx_community_comments_author ON public.community_comments USING btree (author_id)
+INDEX CREATE INDEX idx_community_comments_parent ON public.community_comments USING btree (parent_comment_id) WHERE (parent_comment_id IS NOT NULL)
 INDEX CREATE INDEX idx_community_comments_post_created ON public.community_comments USING btree (post_id, created_at, id)
 INDEX CREATE INDEX idx_community_post_images_unattached ON public.community_post_images USING btree (created_at) WHERE (post_id IS NULL)
 INDEX CREATE INDEX idx_community_post_images_uploader ON public.community_post_images USING btree (uploader_id)
 INDEX CREATE INDEX idx_community_post_likes_user ON public.community_post_likes USING btree (user_id)
+INDEX CREATE INDEX idx_community_post_videos_video ON public.community_post_videos USING btree (video_id) WHERE (video_id IS NOT NULL)
 INDEX CREATE INDEX idx_community_posts_author ON public.community_posts USING btree (author_id)
 INDEX CREATE INDEX idx_community_posts_category_created ON public.community_posts USING btree (category_id, created_at DESC, id DESC) WHERE (status = 'visible'::text)
 INDEX CREATE INDEX idx_community_posts_created ON public.community_posts USING btree (created_at DESC, id DESC) WHERE (status = 'visible'::text)
@@ -2125,6 +2169,7 @@ INDEX CREATE INDEX ix_ads_kind_status ON public.ads USING btree (kind, status)
 INDEX CREATE INDEX ix_billing_checkouts_user ON public.billing_checkouts USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX ix_billing_payments_subscription ON public.billing_payments USING btree (subscription_id, period_start, attempt)
 INDEX CREATE INDEX ix_billing_payments_unknown ON public.billing_payments USING btree (status, updated_at) WHERE (status = 'unknown'::text)
+INDEX CREATE INDEX ix_billing_payments_unsettled ON public.billing_payments USING btree (updated_at) WHERE ((status = 'done'::text) AND (effect = 'pending'::text))
 INDEX CREATE INDEX ix_billing_pro_grants_user ON public.billing_pro_grants USING btree (user_id, ends_at DESC)
 INDEX CREATE INDEX ix_billing_subscriptions_due ON public.billing_subscriptions USING btree (status, current_period_end)
 INDEX CREATE INDEX ix_challenge_entries_moderation_pending ON public.challenge_entries USING btree (created_at, id) WHERE (moderation_status = 'pending'::text)
@@ -2133,6 +2178,7 @@ INDEX CREATE INDEX ix_challenge_entries_owner ON public.challenge_entries USING 
 INDEX CREATE INDEX ix_challenge_entries_public ON public.challenge_entries USING btree (challenge_id, published_at DESC, id DESC) WHERE ((visibility = 'public'::text) AND (status = 'visible'::text))
 INDEX CREATE INDEX ix_challenges_host_created ON public.challenges USING btree (host_user_id, starts_at)
 INDEX CREATE INDEX ix_challenges_visible_ends ON public.challenges USING btree (ends_at, starts_at, id) WHERE ((moderation = 'visible'::text) AND (deleted_at IS NULL))
+INDEX CREATE INDEX ix_community_posts_challenge_created ON public.community_posts USING btree (challenge_id, created_at DESC, id DESC)
 INDEX CREATE INDEX ix_entry_ai_reports_user ON public.entry_ai_reports USING btree (user_id)
 INDEX CREATE INDEX ix_entry_comments_entry ON public.entry_comments USING btree (entry_id, created_at DESC, id DESC)
 INDEX CREATE INDEX ix_entry_comments_user_created ON public.entry_comments USING btree (user_id, created_at)
@@ -2144,10 +2190,12 @@ INDEX CREATE INDEX ix_entry_saves_user ON public.entry_saves USING btree (user_i
 INDEX CREATE INDEX ix_entry_view_events_created ON public.entry_view_events USING btree (created_at)
 INDEX CREATE INDEX ix_invite_redemptions_inviter ON public.invite_redemptions USING btree (inviter_id, rewarded_at)
 INDEX CREATE INDEX ix_notification_pushes_created ON public.notification_pushes USING btree (created_at)
+INDEX CREATE INDEX ix_notifications_community_comment ON public.notifications USING btree (community_comment_id) WHERE (community_comment_id IS NOT NULL)
 INDEX CREATE INDEX ix_notifications_due ON public.notifications USING btree (push_after) WHERE (push_status = 'pending'::text)
 INDEX CREATE INDEX ix_notifications_entry ON public.notifications USING btree (entry_id)
 INDEX CREATE INDEX ix_notifications_expires ON public.notifications USING btree (expires_at)
 INDEX CREATE INDEX ix_notifications_inbox ON public.notifications USING btree (user_id, group_key, created_at DESC)
+INDEX CREATE INDEX ix_notifications_post ON public.notifications USING btree (post_id) WHERE (post_id IS NOT NULL)
 INDEX CREATE INDEX ix_script_cocreations_user ON public.script_cocreations USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX ix_user_blocks_received ON public.user_blocks USING btree (blocked_id, blocker_id)
 INDEX CREATE UNIQUE INDEX account_cleanup_operations_pkey ON public.account_cleanup_operations USING btree (id)
@@ -2180,9 +2228,11 @@ INDEX CREATE UNIQUE INDEX community_blocks_pkey ON public.community_blocks USING
 INDEX CREATE UNIQUE INDEX community_categories_pkey ON public.community_categories USING btree (id)
 INDEX CREATE UNIQUE INDEX community_categories_slug_key ON public.community_categories USING btree (slug)
 INDEX CREATE UNIQUE INDEX community_comments_pkey ON public.community_comments USING btree (id)
+INDEX CREATE UNIQUE INDEX community_partner_recruitments_pkey ON public.community_partner_recruitments USING btree (post_id)
 INDEX CREATE UNIQUE INDEX community_post_images_object_key_key ON public.community_post_images USING btree (object_key)
 INDEX CREATE UNIQUE INDEX community_post_images_pkey ON public.community_post_images USING btree (id)
 INDEX CREATE UNIQUE INDEX community_post_likes_pkey ON public.community_post_likes USING btree (id)
+INDEX CREATE UNIQUE INDEX community_post_videos_pkey ON public.community_post_videos USING btree (id)
 INDEX CREATE UNIQUE INDEX community_posts_pkey ON public.community_posts USING btree (id)
 INDEX CREATE UNIQUE INDEX community_reports_pkey ON public.community_reports USING btree (id)
 INDEX CREATE UNIQUE INDEX consent_documents_pkey ON public.consent_documents USING btree (id)
@@ -2356,8 +2406,10 @@ TABLE community_anonymous_aliases
 TABLE community_blocks
 TABLE community_categories
 TABLE community_comments
+TABLE community_partner_recruitments
 TABLE community_post_images
 TABLE community_post_likes
+TABLE community_post_videos
 TABLE community_posts
 TABLE community_reports
 TABLE consent_documents

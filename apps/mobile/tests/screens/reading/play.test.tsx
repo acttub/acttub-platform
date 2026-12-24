@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AppState, Linking, Platform } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, Share } from 'react-native';
 
 import ReadingPlay from '@/app/reading/play';
 import { hasMicPermission, micPermissionGranted } from '@/hooks/use-reading-mic';
@@ -16,7 +16,8 @@ import { getLastRunReview, resetReadingState, setCurrentSession, updateCurrent }
 import { setFirstReadingSession } from '@/lib/reading/first-reading';
 import { takeContinueOrigin } from '@/lib/practice/session-state';
 import { missingModelBytes, removeDownloadedAssets } from '@/lib/reading/tts/assets';
-import { hasDeviceVoice, speakWithDevice } from '@/lib/reading/tts/device-voice';
+import { hasDeviceVoice, speakWithDevice, stopDeviceVoice } from '@/lib/reading/tts/device-voice';
+import { readingPlaybackRate } from '@/lib/reading/tts/playback-rate';
 import { NEXT_TAP_GUARD_MS, setNextTapGuardMs } from '@/lib/reading/next-tap-guard';
 import * as tts from '@/lib/reading/tts/engine';
 import { VoicePrepareError } from '@/lib/reading/tts/voice-errors';
@@ -25,7 +26,7 @@ import type { SessionDetail } from '@/lib/reading/types';
 import type { VadEvent } from '@/lib/reading/vad';
 
 import { closeModalOf, openFixtureScript, scriptDetail, sessionDetail, TWO_ROLE_LINES } from './fixtures';
-import { markFirstUseGraduated } from '@/lib/practice/first-use-graduation';
+import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
@@ -41,7 +42,7 @@ const mockNavigation = {
 };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useNavigation: () => mockNavigation }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn(), useNavigation: () => ({ dispatch: jest.fn() }) }));
-jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseGraduated: jest.fn(async () => undefined), currentFirstUseOwner: () => null }));
+jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseDone: jest.fn(async () => undefined), currentFirstUseOwner: () => null }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 let mockAccountType: 'member' | 'guest' = 'member';
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ profile: { me: { account_type: mockAccountType } } }) }));
@@ -51,7 +52,9 @@ jest.mock('@/lib/reading/direction-beat', () => ({
   ...jest.requireActual('@/lib/reading/direction-beat'),
   beatMs: () => mockBeatMs.value,
 }));
-jest.mock('@/lib/api', () => ({ api: { getCloudVoiceStatus: jest.fn(), listReadingScripts: jest.fn() } }));
+jest.mock('@/lib/api', () => ({
+  api: { getCloudVoiceStatus: jest.fn(), listReadingScripts: jest.fn(), inviteMe: jest.fn(), billingMe: jest.fn() },
+}));
 const mockAskRating = jest.fn(async () => undefined);
 jest.mock('@/hooks/use-app-rating', () => ({
   useAppRating: () => ({ after: mockAskRating, element: null }),
@@ -62,7 +65,7 @@ jest.mock('@/lib/reading-rating', () => ({
   flushReadingRatings: jest.fn(async () => undefined),
 }));
 
-type Listener = { onEvent: (event: VadEvent) => void; onInterim?: (text: string) => void };
+type Listener = { onEvent: (event: VadEvent) => void; onInterim?: (text: string) => void; onEnd?: () => void };
 const mockMic = { start: jest.fn(), stop: jest.fn() };
 const mockStt = {
   start: jest.fn(),
@@ -279,8 +282,8 @@ test('상대 대사를 읽고 내 대사에서 기다렸다가 말이 끝나면 
   // 음성 인식을 못 쓰는 기기(typing)는 인식된 대사 없이도 끝까지 가면 완료다(SOMA-773 예외).
   expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
   expect(screen.queryByText('연습으로 세지 않았어요')).not.toBeOnTheScreen();
-  // 마지막 줄까지 갔으니 첫 사용자 화면은 졸업이다(SOMA-827).
-  expect(markFirstUseGraduated).toHaveBeenCalled();
+  // 마지막 줄까지 갔으니 첫 사용자 화면은 졸업이다(SOMA-827). 홈 안내가 리딩 뒤 문구를 고르게 리딩으로 남긴다(SOMA-1292).
+  expect(markFirstUseDone).toHaveBeenCalledWith('read');
   expect(screen.getByText(/^민재 · 대사 3개 · \d\d:\d\d$/)).toBeOnTheScreen();
   expect(screen.getByText('이 기기에서는 말한 것을 글자로 바꾸지 못해 비교하지 않았어요.')).toBeOnTheScreen();
   await waitFor(() =>
@@ -750,7 +753,7 @@ test('내 대사를 한 줄 읽고 그만하기를 누르면 읽은 데까지로
     line_results: [{ line_id: 'l2', said: '오늘 왔구나' }],
   })));
   // 끝까지 가 본 건 아니다 — 첫 사용자 졸업 표시는 남기지 않는다(SOMA-827).
-  expect(markFirstUseGraduated).not.toHaveBeenCalled();
+  expect(markFirstUseDone).not.toHaveBeenCalled();
 });
 
 test('알아들은 대사 없이 그만하기를 누르면 완료로 남기지 않고 멈춘 위치만 저장한다', async () => {
@@ -763,7 +766,7 @@ test('알아들은 대사 없이 그만하기를 누르면 완료로 남기지 �
   expect(await screen.findByText('연습으로 세지 않았어요')).toBeOnTheScreen();
   expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ current_line_id: 'l2', complete: false }));
   // 중간에 그만둔 건 끝까지 가 본 게 아니다 — 첫 사용자 졸업 표시를 남기지 않는다(SOMA-827).
-  expect(markFirstUseGraduated).not.toHaveBeenCalled();
+  expect(markFirstUseDone).not.toHaveBeenCalled();
   expect(server.saveProgress).not.toHaveBeenCalledWith('r1', expect.objectContaining({ complete: true }));
 });
 
@@ -828,6 +831,34 @@ test('무료 배우의 두 번째 리딩부터 Pro 안내 한 줄을 보이고 �
   expect(await screen.findByText('Pro는 계속 고품질 목소리로 연습해요')).toBeOnTheScreen();
   expect(logEvent).toHaveBeenCalledWith('pro_hint_shown', { trigger: 'reading_voice' });
   expect(api.getCloudVoiceStatus).toHaveBeenCalledWith({ sessionId: expect.any(String) });
+});
+
+test('Pro 목소리 안내 아래 친구 초대 줄이 있고, 누르면 Pro 화면 대신 바로 공유를 연다(SOMA-1270)', async () => {
+  await AsyncStorage.setItem('acttub.cloudVoice', 'on');
+  jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: false, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0, reason: null, pro_only: true });
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  await startPlay(PARTNER_FIRST);
+
+  await fireEvent.press(await screen.findByText('친구 초대하면 Pro 1개월 무료 · 초대하기 ›'));
+  await act(async () => {});
+  expect(share).toHaveBeenCalledTimes(1);
+  expect(mockRouter.push).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: '/pro' }));
+  expect(logEvent).toHaveBeenCalledWith('invite_card_view', { from: 'reading_voice' });
+  expect(logEvent).toHaveBeenCalledWith('invite_share', { from: 'reading_voice', result: 'shared' });
+});
+
+test('초대가 닫힌 서버(404)면 Pro 목소리 안내만 있고 친구 초대 줄은 없다(SOMA-1270)', async () => {
+  await AsyncStorage.setItem('acttub.cloudVoice', 'on');
+  jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: false, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0, reason: null, pro_only: true });
+  jest.mocked(api.inviteMe).mockRejectedValue(new ApiError(404, 'closed', 'invite_unavailable'));
+  jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
+  await startPlay(PARTNER_FIRST);
+
+  expect(await screen.findByText('Pro는 계속 고품질 목소리로 연습해요')).toBeOnTheScreen();
+  await act(async () => {});
+  expect(screen.queryByText('친구 초대하면 Pro 1개월 무료 · 초대하기 ›')).not.toBeOnTheScreen();
 });
 
 test('첫 리딩이거나 Pro·무료 기간이면 Pro 안내 한 줄을 보이지 않는다(SOMA-917)', async () => {
@@ -924,6 +955,135 @@ test('첫 대사 앞의 장면 머리는 시작 전엔 기록 맨 위에 보이�
     expect(await screen.findByText('지문')).toBeOnTheScreen();
     expect(await screen.findByText(ME, {}, { timeout: 3000 })).toBeOnTheScreen();
     expect(screen.getByText('1장 카페')).toBeOnTheScreen();
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+// ── SOMA-1117: 지문 읽어 주기 ─────────────────────────────────────────────────────
+/** 목 함수가 처음 불린 순서 — 안 불렸으면 무한대. */
+const firstCall = (fn: unknown) => (fn as jest.Mock).mock.invocationCallOrder[0] ?? Infinity;
+/** 지문 읽어 주기를 켜 두고, 기기 목소리 읽기가 끝나는 때를 테스트가 정한다. */
+async function directionVoiceOn() {
+  await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ advanceMode: 'voice', rate: 1.2, pauseSec: 2, directionVoice: true }));
+  const speech: { finish: () => void } = { finish: () => undefined };
+  jest.mocked(speakWithDevice).mockImplementationOnce(() => new Promise<void>((resolve) => (speech.finish = resolve)));
+  return speech;
+}
+
+test('SOMA-1117: 지문 읽어 주기를 켜면 지문 카드의 지문을 기기 목소리로 읽고, 다 읽은 뒤에야 다음 대사로 간다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    const speech = await directionVoiceOn();
+    await startPlay(PARTNER_FIRST);
+
+    expect(await screen.findByText('지문')).toBeOnTheScreen();
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' }));
+    // 읽는 동안은 상대 읽기·마이크를 열지 않는다.
+    expect(tts.play).not.toHaveBeenCalled();
+    expect(mic).toBeNull();
+    // 정한 속도(1.2배)가 기기 목소리에 든다 — 기기 목소리는 읽을 때 이 값을 쓴다.
+    expect(readingPlaybackRate()).toBe(1.2);
+
+    await act(async () => speech.finish());
+    expect(await screen.findByText(ME, {}, { timeout: 3000 })).toBeOnTheScreen();
+    expect(screen.queryByText('지문')).not.toBeOnTheScreen();
+    // 다 읽고 넘어갔으니 상대 대사를 읽기 전에 멈추기를 부르지 않았다.
+    expect(firstCall(stopDeviceVoice)).toBeGreaterThan(firstCall(tts.play));
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 지문을 읽는 중에 다음을 누르면 읽기를 멈추고 바로 그 대사로 간다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    await directionVoiceOn();
+    await startPlay(PARTNER_FIRST);
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' }));
+
+    await fireEvent.press(screen.getByText('다음'));
+    expect(await screen.findByText(ME)).toBeOnTheScreen();
+    // 상대 대사를 읽기 전에 지문 읽기부터 멈췄다.
+    expect(firstCall(tts.play)).toBeLessThan(Infinity);
+    expect(firstCall(stopDeviceVoice)).toBeLessThan(firstCall(tts.play));
+    expect(screen.queryByText('지문')).not.toBeOnTheScreen();
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 지문을 읽는 중에 일시정지하거나 화면을 나가면 읽기를 멈춘다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    await directionVoiceOn();
+    await startPlay(PARTNER_FIRST);
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' }));
+
+    await fireEvent.press(screen.getByText('일시정지'));
+    await waitFor(() => expect(stopDeviceVoice).toHaveBeenCalled());
+    expect(screen.queryByText(ME)).not.toBeOnTheScreen();
+
+    jest.mocked(stopDeviceVoice).mockClear();
+    await screen.unmount();
+    expect(stopDeviceVoice).toHaveBeenCalled();
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 지문 읽어 주기를 켜도 기기 목소리가 없으면 지금처럼 정한 시간만 띄우고 넘긴다', async () => {
+  mockBeatMs.value = 300;
+  try {
+    // 기기 목소리 읽기를 붙잡아 두지 않는다 — 불리지 않은 한 번짜리 흉내가 다음 테스트로 새지 않게 설정만 켠다.
+    await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: true }));
+    jest.mocked(hasDeviceVoice).mockResolvedValue(false);
+    await startPlay(PARTNER_FIRST);
+
+    expect(await screen.findByText('지문')).toBeOnTheScreen();
+    expect(await screen.findByText(ME, {}, { timeout: 3000 })).toBeOnTheScreen();
+    expect(speakWithDevice).not.toHaveBeenCalled();
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 일시정지가 끊은 지문 읽기는 다 읽은 것으로 치지 않고, 이어서 하면 그 지문을 처음부터 다시 읽는다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    const speech = await directionVoiceOn();
+    // 실제 기기 목소리처럼 멈추면 읽기가 끝난 것으로 돌아온다. 최소로 보이는 시간(1.5초)이 지난 뒤라 바로 넘어갈 수 있는 때다.
+    jest.mocked(stopDeviceVoice).mockImplementation(() => speech.finish());
+    await startPlay(PARTNER_FIRST);
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledTimes(1));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 1600)));
+
+    await fireEvent.press(screen.getByText('일시정지'));
+    expect(await screen.findByText('이어서')).toBeOnTheScreen();
+    expect(screen.getByText('지문')).toBeOnTheScreen();
+
+    jest.mocked(speakWithDevice).mockImplementationOnce(() => new Promise<void>(() => undefined));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 600))); // 버튼 줄이 바뀐 직후의 누름 잠금
+    await fireEvent.press(screen.getByText('이어서'));
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledTimes(2));
+    expect(speakWithDevice).toHaveBeenLastCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' });
+    expect(tts.play).not.toHaveBeenCalled();
+  } finally {
+    jest.mocked(stopDeviceVoice).mockReset();
+    mockBeatMs.value = 0;
+  }
+});
+
+test('SOMA-1117: 모든 배역이 내 배역이라 상대 대사가 없어도 지문을 읽고, 다 읽은 뒤에 마이크를 연다', async () => {
+  mockBeatMs.value = 60_000;
+  try {
+    const speech = await directionVoiceOn();
+    await startPlay({ ...PARTNER_FIRST, my_character_ids: ['c1', 'c2'], my_character_names: ['민재', '서연'] });
+    await waitFor(() => expect(speakWithDevice).toHaveBeenCalledWith('서연이 자리에 앉는다.', '', { locale: 'ko-KR' }));
+    expect(mic).toBeNull();
+
+    await act(async () => speech.finish());
+    await waitFor(() => expect(mic).not.toBeNull(), { timeout: 3000 });
   } finally {
     mockBeatMs.value = 0;
   }
@@ -1691,7 +1851,7 @@ test('완료 화면에 상대역 구하기·물어보기 줄이 있고, 누르�
     params: expect.objectContaining({ category: 'free', from: 'reading_done', kind: 'partner', title: expect.stringMatching(/^\[상대역 구함\] /) }),
   });
   const partner = jest.mocked(mockRouter.push).mock.calls.at(-1)?.[0] as { params: { body: string } };
-  expect(partner.params.body).toMatch(/^같이 리딩할 상대역을 구해요\.\n작품: .+\n제 배역: .+\n원하는 방법·시간: $/);
+  expect(partner.params.body).toMatch(/^같이 리딩할 상대역을 구해요\.\n작품: .+\n제 배역: .+$/);
 
   await fireEvent.press(screen.getByRole('button', { name: '다른 배우한테 물어보기' }));
   expect(mockRouter.push).toHaveBeenLastCalledWith({
@@ -2892,4 +3052,451 @@ test('전체 듣기(1.1.1): 내 배역이 없는 회차는 마이크 없이 첫 
   await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '오늘 왔구나.' })));
   expect(screen.queryByText('마이크 권한이 필요해요')).not.toBeOnTheScreen();
   expect(mockMic.start).not.toHaveBeenCalled();
+});
+
+// ── 긴 대사는 지금 읽는 문장만 크게(SOMA-1298, pen soma-121/1045 B안) ───────────────────────────
+const LONG_LINE = '너 그거 알아? 나 그날 너 기다리느라 세 시간이나 거기 서 있었어. 비가 오는데 우산도 없이.';
+const LONG_SCRIPT = scriptDetail([
+  ['dialogue', '민재', LONG_LINE],
+  ['dialogue', '서연', '응.'],
+]);
+
+/** 대사 영역(스크롤 칸)·카드 머리·잰 대사 높이를 알린다. 잰 칸은 화면 읽기에서 숨겨 둔 복사본이다. */
+async function layoutOf(testID: string, height: number) {
+  await fireEvent(screen.getByTestId(testID, { includeHiddenElements: true }), 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: 320, height } },
+  });
+}
+
+async function startLongLine(stt: boolean) {
+  if (stt) jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
+  mockMic.stop.mockResolvedValue(null);
+  await startPlay({ start_line_id: 'l1', end_line_id: 'l2', current_line_id: 'l1' }, LONG_SCRIPT);
+  expect(await screen.findByText(ME)).toBeOnTheScreen();
+}
+
+test('SOMA-1298: 카드가 대사 영역의 60%를 넘으면 지금 문장만 크게, 뒤 문장은 작게 보이고 카드 높이는 영역의 60%로 묶인다', async () => {
+  await startLongLine(true);
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+
+  expect(screen.queryByText(LONG_LINE)).not.toBeOnTheScreen();
+  expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20, lineHeight: 28, fontWeight: '700' });
+  expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 14 });
+  expect(screen.getByTestId('reading-line-card')).toHaveStyle({ height: 300 });
+  expect(screen.getByText('읽는 문장을 따라 카드 안이 내려가요')).toBeOnTheScreen();
+});
+
+test('SOMA-1298: 받아쓴 말이 지금 문장을 다 읽으면 다음 문장으로 저절로 옮기고, 앞 문장은 작게 남는다', async () => {
+  await startLongLine(true);
+  await waitFor(() => expect(recognizer).not.toBeNull());
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+
+  await act(async () => recognizer!.onInterim!('너 그거 알아'));
+  await waitFor(() => expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 20, fontWeight: '700' }));
+  expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 14 });
+  expect(screen.getByTestId('reading-line-card')).toHaveStyle({ height: 300 });
+});
+
+test('SOMA-1298: 카드가 60%를 넘지 않으면 대사를 통째로 그대로 보인다', async () => {
+  await startLongLine(true);
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 200);
+
+  expect(screen.getByText(LONG_LINE)).toHaveStyle({ fontSize: 20 });
+  expect(screen.queryByText('읽는 문장을 따라 카드 안이 내려가요')).not.toBeOnTheScreen();
+});
+
+test('SOMA-1298: 받아쓰기가 없어 읽는 위치를 모르면 첫 문장에 두고, 카드를 누르면 다음 문장으로 간다', async () => {
+  await startLongLine(false);
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+
+  expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20 });
+  expect(screen.getByText('카드를 누르면 다음 문장을 봐요')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('reading-long-window'));
+  expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 20, fontWeight: '700' });
+});
+
+test('SOMA-1298: 독백도 지금 문장은 크게(20/28 굵게), 나머지는 작게(14) 보인다', async () => {
+  await startMonologue();
+
+  expect(screen.getByText('그래서 더 말하기 싫었어.')).toHaveStyle({ fontSize: 20, lineHeight: 28, fontWeight: '700' });
+  expect(screen.getByText('네가 그걸 아니까.')).toHaveStyle({ fontSize: 14 });
+});
+
+test('SOMA-1298: 독백 말풍선이 대사 영역의 60%를 넘으면 카드 높이를 묶고, 읽는 문장을 따라 카드 안이 옮겨 간다', async () => {
+  await startMonologue();
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-mono-measure', 400);
+
+  expect(screen.getByTestId('reading-mono-card')).toHaveStyle({ height: 300 });
+  expect(screen.getByText('읽는 문장을 따라 카드 안이 내려가요')).toBeOnTheScreen();
+  expect(screen.getByText('그래서 더 말하기 싫었어.')).toHaveStyle({ fontSize: 20, fontWeight: '700' });
+
+  await act(async () => (recognizer as MonoListener).onInterim!('그래서 더 말하기 싫었어 네가 그걸 아니까'));
+  await waitFor(() => expect(screen.getByText('3 / 4문장 · 01:05')).toBeOnTheScreen(), { timeout: 2000 });
+  // 창은 지금 문장 바로 앞 한 문장부터 — 첫 문장은 창 밖이다.
+  expect(screen.queryByText('그래서 더 말하기 싫었어.')).not.toBeOnTheScreen();
+  expect(screen.getByText('네가 그걸 아니까.')).toHaveStyle({ fontSize: 14 });
+  expect(screen.getByText('나도 내가 얼마나 준비했는지 알아.')).toHaveStyle({ fontSize: 20, fontWeight: '700' });
+  expect(screen.getByTestId('reading-mono-card')).toHaveStyle({ height: 300 });
+});
+
+test('SOMA-1298: 일시정지 뒤 이어서 하면 줄을 처음부터 다시 하니 긴 대사도 첫 문장부터 크게 보인다', async () => {
+  await startLongLine(true);
+  await waitFor(() => expect(recognizer).not.toBeNull());
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+  await act(async () => recognizer!.onInterim!('너 그거 알아'));
+  await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 14 }));
+
+  await fireEvent.press(screen.getByText('일시정지'));
+  await afterControlsSwap();
+  await fireEvent.press(screen.getByText('이어서'));
+  expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+
+  await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20, fontWeight: '700' }));
+  expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 14 });
+});
+
+test('SOMA-1298: 뒤 문장까지 읽은 긴 대사로 [이전]으로 돌아오면 첫 문장부터 다시 크게 보인다', async () => {
+  jest.mocked(tts.play).mockImplementation(() => new Promise<void>(() => undefined));
+  await startLongLine(true);
+  await waitFor(() => expect(recognizer).not.toBeNull());
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+  await act(async () => recognizer!.onInterim!('너 그거 알아'));
+  await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 14 }));
+
+  await fireEvent.press(screen.getByText('다음'));
+  await waitFor(() => expect(tts.play).toHaveBeenCalled());
+  await fireEvent.press(screen.getByLabelText('이전 대사'));
+  expect(await screen.findByText(ME)).toBeOnTheScreen();
+
+  await waitFor(() => expect(screen.getByText('너 그거 알아?')).toHaveStyle({ fontSize: 20, fontWeight: '700' }));
+  expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 14 });
+});
+
+// ── 카드보다 긴 한 문장은 밀어서 끝까지(SOMA-1411) ───────────────────────────────────────────
+const SWIPE_HINT = '밀어서 끝까지 볼 수 있어요';
+const FOLLOW_HINT = '읽는 문장을 따라 카드 안이 내려가요';
+const TAP_HINT = '카드를 누르면 다음 문장을 봐요';
+const NO_MARK = '그날 네가 아무 말도 안 하고 문을 닫고 나갔을 때 나는 한참 동안 그 자리에 서서 신발장 앞에 그대로 놓인 네 우산을 보면서 비가 오는데 하는 생각만 자꾸 했어';
+
+/** 긴 대사 창(보이는 칸)의 높이를 200으로, 지금 문장의 자리(위에서 y, 높이 height)를 알린다. 아래 32는 흐림이 덮는다. */
+async function layoutLongWindow(now: { y: number; height: number }) {
+  await layoutOf('reading-long-scroll', 200);
+  await layoutNow(now);
+}
+async function layoutNow({ y, height }: { y: number; height: number }) {
+  await fireEvent(screen.getByTestId('reading-long-now'), 'layout', { nativeEvent: { layout: { x: 0, y, width: 320, height } } });
+}
+/** 긴 대사 창을 처음으로 되돌린 횟수 — 바깥 대사 목록의 스크롤은 세지 않는다. */
+const longScrolls = () => {
+  const { mock } = (ScrollView.prototype as unknown as { scrollTo: jest.Mock }).scrollTo;
+  return mock.calls.filter((_, i) => (mock.contexts[i] as { props: { testID?: string } }).props.testID === 'reading-long-scroll').map(([to]) => to);
+};
+async function startLong(script: ReturnType<typeof scriptDetail>, stt = true) {
+  if (stt) jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
+  mockMic.stop.mockResolvedValue(null);
+  await startPlay({ start_line_id: 'l1', end_line_id: 'l2', current_line_id: 'l1' }, script);
+  expect(await screen.findByText(ME)).toBeOnTheScreen();
+  await layoutOf('reading-flow', 500);
+  await layoutOf('reading-card-head', 20);
+  await layoutOf('reading-line-measure', 400);
+}
+
+describe('카드보다 긴 한 문장은 밀어서 끝까지 본다(SOMA-1411)', () => {
+  const ONE = scriptDetail([['dialogue', '민재', NO_MARK], ['dialogue', '서연', '응.']]);
+
+  test('창에 넘치는 한 문장은 창 안을 밀 수 있고 안내가 바뀐다. 카드 높이와 글자 크기는 그대로다', async () => {
+    await startLong(ONE);
+    await layoutLongWindow({ y: 0, height: 360 });
+
+    const scroll = screen.getByTestId('reading-long-scroll');
+    expect(scroll.props.scrollEnabled).toBe(true);
+    // Android 는 이 값이 없으면 바깥 대사 목록이 손짓을 가져간다.
+    expect(scroll.props.nestedScrollEnabled).toBe(true);
+    expect(screen.getByText(SWIPE_HINT)).toBeOnTheScreen();
+    expect(screen.queryByText(FOLLOW_HINT)).not.toBeOnTheScreen();
+    expect(screen.getByTestId('reading-line-card')).toHaveStyle({ height: 300 });
+    expect(screen.getByText(NO_MARK)).toHaveStyle({ fontSize: 20, lineHeight: 28 });
+    // 끝까지 밀었을 때 마지막 줄이 흐림(32) 위로 올라온다.
+    expect(screen.getByTestId('reading-long-window')).toHaveStyle({ paddingBottom: 32 });
+    // 다음 문장이 없어 눌러도 달라지지 않으니 화면 읽기에도 「누르면」이라고 하지 않는다.
+    expect(screen.getByTestId('reading-long-window').props.accessibilityHint).toBe(SWIPE_HINT);
+  });
+
+  test('문장이 창에 다 보이면 창 안은 밀리지 않고(바깥 목록이 밀린다) 안내도 그대로다', async () => {
+    await startLong(LONG_SCRIPT);
+    await layoutLongWindow({ y: 0, height: 56 });
+
+    expect(screen.getByTestId('reading-long-scroll').props.scrollEnabled).toBe(false);
+    expect(screen.getByText(FOLLOW_HINT)).toBeOnTheScreen();
+    expect(screen.queryByText(SWIPE_HINT)).not.toBeOnTheScreen();
+    expect(screen.getByTestId('reading-long-window').props.accessibilityHint).toBe(TAP_HINT);
+  });
+
+  test('마지막 줄이 아래 흐림에 가리면 넘친 것으로 본다', async () => {
+    await startLong(ONE);
+    await layoutLongWindow({ y: 0, height: 168 });
+    expect(screen.queryByText(SWIPE_HINT)).not.toBeOnTheScreen();
+    await layoutNow({ y: 0, height: 169 });
+    expect(screen.getByText(SWIPE_HINT)).toBeOnTheScreen();
+  });
+
+  test('재기 전에는 안내를 보이지 않고, 문장이 바뀌어도 새로 잴 때까지 앞 안내를 지켜 깜빡이지 않는다', async () => {
+    await startLong(LONG_SCRIPT, false);
+    expect(screen.getByText(TAP_HINT)).not.toBeVisible();
+    await layoutLongWindow({ y: 0, height: 360 });
+    expect(screen.getByText(SWIPE_HINT)).toBeVisible();
+
+    await fireEvent.press(screen.getByTestId('reading-long-window'));
+    expect(screen.getByText(SWIPE_HINT)).toBeOnTheScreen();
+    await layoutNow({ y: 48, height: 56 });
+    expect(screen.getByText(TAP_HINT)).toBeOnTheScreen();
+  });
+
+  test('다음 문장으로 넘어가면 창을 처음으로 되돌린다', async () => {
+    await startLong(LONG_SCRIPT, false);
+    await layoutLongWindow({ y: 0, height: 360 });
+    const before = longScrolls().length;
+
+    await fireEvent.press(screen.getByTestId('reading-long-window'));
+
+    expect(screen.getByText('나 그날 너 기다리느라 세 시간이나 거기 서 있었어.')).toHaveStyle({ fontSize: 20 });
+    expect(longScrolls().slice(before)).toEqual([{ y: 0, animated: false }]);
+  });
+
+  test('일시정지 뒤 이어서 하면 줄을 처음부터 다시 하니 창도 처음으로 되돌린다', async () => {
+    await startLong(ONE);
+    await layoutLongWindow({ y: 0, height: 360 });
+    await fireEvent.press(screen.getByText('일시정지'));
+    await afterControlsSwap();
+    const before = longScrolls().length;
+
+    await fireEvent.press(screen.getByText('이어서'));
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+
+    expect(longScrolls().slice(before)).toEqual([{ y: 0, animated: false }]);
+  });
+
+  test('받아쓴 말이 늘어도 같은 문장이면 민 위치를 건드리지 않는다', async () => {
+    await startLong(ONE);
+    await waitFor(() => expect(recognizer).not.toBeNull());
+    await layoutLongWindow({ y: 0, height: 360 });
+    const before = longScrolls().length;
+
+    await act(async () => recognizer!.onInterim!('그날 네가 아무 말도'));
+    await act(async () => recognizer!.onInterim!('그날 네가 아무 말도 안 하고 문을 닫고'));
+
+    expect(longScrolls()).toHaveLength(before);
+  });
+
+  test('민 채로 같은 문장이 짧아져(가리기 등) 창에 다 보이면 처음으로 되돌린다 — 밀린 채 잠기지 않는다', async () => {
+    await startLong(ONE);
+    await layoutLongWindow({ y: 0, height: 360 });
+    const before = longScrolls().length;
+
+    await layoutNow({ y: 0, height: 50 });
+
+    expect(screen.getByTestId('reading-long-scroll').props.scrollEnabled).toBe(false);
+    expect(longScrolls().slice(before)).toEqual([{ y: 0, animated: false }]);
+  });
+
+  test('독백도 넘치는 문장은 밀어서 보고, 다음 문장으로 가면 처음으로 돌아간다', async () => {
+    await startMonologue();
+    await layoutOf('reading-flow', 500);
+    await layoutOf('reading-card-head', 20);
+    await layoutOf('reading-mono-measure', 400);
+    await layoutLongWindow({ y: 0, height: 360 });
+
+    expect(screen.getByTestId('reading-long-scroll').props.scrollEnabled).toBe(true);
+    expect(screen.getByText(SWIPE_HINT)).toBeOnTheScreen();
+    expect(screen.getByTestId('reading-mono-card')).toHaveStyle({ height: 300 });
+    const before = longScrolls().length;
+
+    await fireEvent.press(screen.getByTestId('reading-long-window'));
+    await waitFor(() => expect(screen.getByText('네가 그걸 아니까.')).toHaveStyle({ fontSize: 20 }));
+    expect(longScrolls().slice(before)).toEqual([{ y: 0, animated: false }]);
+    await layoutNow({ y: 28, height: 28 });
+    expect(screen.getByTestId('reading-long-scroll').props.scrollEnabled).toBe(false);
+  });
+});
+
+describe('긴 대사 카드는 누를 때만 다음 문장으로 간다(SOMA-1414)', () => {
+  /** 손가락이 카드를 누르고 dys 만큼 차례로 움직였다가 마지막 자리에서 떨어진다. 바깥 목록이 손짓을 가져가지 않은 경우다. */
+  async function touchCard(...dys: number[]) {
+    const card = screen.getByTestId('reading-long-window');
+    // 카드는 화면 300~900 자리다 — 손가락이 카드 밖으로 나가면 어차피 누르기가 아니다.
+    const target = { measure: (done: (...box: number[]) => void) => done(0, 0, 320, 600, 20, 300) };
+    const at = (pageY: number) => ({ persist: () => undefined, currentTarget: target, target, nativeEvent: { pageX: 100, pageY, touches: [], changedTouches: [] } });
+    await fireEvent(card, 'touchStart', at(600));
+    await fireEvent(card, 'responderGrant', at(600));
+    for (const dy of dys) {
+      await fireEvent(card, 'touchMove', at(600 + dy));
+      await fireEvent(card, 'responderMove', at(600 + dy));
+    }
+    await fireEvent(card, 'responderRelease', at(600 + dys[dys.length - 1]));
+  }
+  async function startMonoWindow() {
+    await startMonologue();
+    await layoutOf('reading-flow', 500);
+    await layoutOf('reading-card-head', 20);
+    await layoutOf('reading-mono-measure', 400);
+    await layoutLongWindow({ y: 0, height: 28 });
+  }
+  const FIRST = '그래서 더 말하기 싫었어.';
+  const SECOND = '네가 그걸 아니까.';
+
+  test.each([['위로', -200], ['아래로', 200]])('독백 카드를 %s 밀면 그 문장에 그대로 있다', async (_way, dy) => {
+    await startMonoWindow();
+    await touchCard(dy);
+    expect(screen.getByText(FIRST)).toHaveStyle({ fontSize: 20 });
+    expect(screen.getByText(SECOND)).toHaveStyle({ fontSize: 14 });
+  });
+
+  test.each([
+    ['밀었다가 제자리로 돌아와 떼도', [-200, 3]],
+    ['카드 밖까지 나갔다가 돌아와 떼도', [-450, -100, -98]],
+  ])('%s 그 문장에 그대로 있다', async (_way, dys) => {
+    await startMonoWindow();
+    await touchCard(...dys);
+    expect(screen.getByText(FIRST)).toHaveStyle({ fontSize: 20 });
+  });
+
+  test('밀고 난 뒤 다시 제자리에서 누르면 다음 문장으로 간다', async () => {
+    await startMonoWindow();
+    await touchCard(-200);
+    await touchCard(0);
+    await waitFor(() => expect(screen.getByText(SECOND)).toHaveStyle({ fontSize: 20 }));
+  });
+
+  test('손가락이 조금 흔들린 누르기는 다음 문장으로 간다', async () => {
+    await startMonoWindow();
+    await touchCard(6);
+    await waitFor(() => expect(screen.getByText(SECOND)).toHaveStyle({ fontSize: 20 }));
+  });
+
+  test('밀고 난 뒤에도 화면 읽기 기능으로 누르면(좌표가 없다) 다음 문장으로 간다', async () => {
+    await startMonoWindow();
+    await touchCard(-200);
+    const card = screen.getByTestId('reading-long-window');
+    await fireEvent(card, 'click', { currentTarget: card, target: card, nativeEvent: {}, stopPropagation: () => undefined });
+    await waitFor(() => expect(screen.getByText(SECOND)).toHaveStyle({ fontSize: 20 }));
+  });
+});
+
+describe('「내 대사 AI로」(SOMA-1249)', () => {
+  test('대사 카드 안은 상자로 한 번 더 감싸지 않는다 — 간격(gap)·긴 대사 창(flex)·재는 칸 여백이 카드에 바로 걸린다', async () => {
+    await startLongLine(true);
+    await layoutOf('reading-flow', 500);
+    await layoutOf('reading-card-head', 20);
+    await layoutOf('reading-line-measure', 400);
+
+    const card = screen.getByTestId('reading-line-card');
+    // 카드를 바꿀 때의 깜빡임(opacity)도 카드 자신이 갖는다.
+    expect(card).toHaveStyle({ height: 300, gap: 10, opacity: 1 });
+    for (const id of ['reading-card-head', 'reading-long-frame', 'reading-line-measure']) {
+      expect(screen.getByTestId(id, { includeHiddenElements: true }).parent).toBe(card);
+    }
+  });
+
+  test('읽는 도중 켜면 지금 내 대사부터 AI가 읽고, 켠 동안은 마이크를 다시 열지 않는다', async () => {
+    await startPlay();
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+    expect(mockMic.start).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+
+    expect(logEvent).toHaveBeenCalledWith('reading_ai_mine_toggled', { on: true, at: 'mine', reading_session_id: 'r1' });
+    // 내 차례를 닫는 정리가 인식기·마이크를 멈춘다.
+    expect(mockStt.abort).toHaveBeenCalled();
+    await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '오늘 왔구나.' })));
+    await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '괜찮아.' })));
+    expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
+    expect(mockMic.start).toHaveBeenCalledTimes(1);
+    expect(enqueueLineRecording).not.toHaveBeenCalled();
+  });
+
+  describe('지문 읽어 주기(SOMA-1117)와 함께', () => {
+    const WITH_DIRECTIONS = scriptDetail([
+      ['dialogue', '민재', '오늘 왔구나.'],
+      ['direction', '서연이 자리에 앉는다.'],
+      ['dialogue', '서연', '응, 늦어서 미안해.'],
+      ['direction', '민재가 웃는다.'],
+      ['dialogue', '민재', '괜찮아.'],
+    ]);
+    /** 소리마다 시작과 끝을 적는다 — 순서가 바뀌거나 겹치면 [시작, 끝] 짝이 어긋난다. */
+    let sounds: string[] = [];
+    const sound = async (text: string) => {
+      sounds.push(`▶ ${text}`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      sounds.push(`■ ${text}`);
+    };
+    const inOrder = (...texts: string[]) => texts.flatMap((text) => [`▶ ${text}`, `■ ${text}`]);
+
+    beforeEach(async () => {
+      sounds = [];
+      mockBeatMs.value = 60_000;
+      await AsyncStorage.setItem('acttub.reading.listenPrefs', JSON.stringify({ advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: true }));
+      jest.mocked(speakWithDevice).mockImplementation((text) => sound(text));
+      queue.take.mockImplementation(async ({ text }: { text: string }) => text);
+      jest.mocked(tts.play).mockImplementation((uri) => sound(uri));
+    });
+    afterEach(() => {
+      mockBeatMs.value = 0;
+    });
+
+    test('내 대사·지문·상대 대사를 대본 순서대로 하나씩 읽고, 마이크를 다시 열지 않는다', async () => {
+      await startPlay({ start_line_id: 'l1', end_line_id: 'l5' }, WITH_DIRECTIONS);
+      expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+
+      expect(await screen.findByText('리딩 완료', {}, { timeout: 8000 })).toBeOnTheScreen();
+      expect(sounds).toEqual(inOrder('오늘 왔구나.', '서연이 자리에 앉는다.', '응, 늦어서 미안해.', '민재가 웃는다.', '괜찮아.'));
+      expect(mockMic.start).toHaveBeenCalledTimes(1);
+    });
+
+    test('내 대사 앞 지문을 읽는 중에 켜면 지문을 끊지 않고 마저 읽은 뒤 내 대사를 읽는다', async () => {
+      await startPlay({ start_line_id: 'l3', end_line_id: 'l5' }, WITH_DIRECTIONS);
+      await waitFor(() => expect(sounds).toContain('▶ 민재가 웃는다.'), { timeout: 4000 });
+      await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+
+      expect(await screen.findByText('리딩 완료', {}, { timeout: 4000 })).toBeOnTheScreen();
+      expect(sounds).toEqual(inOrder('서연이 자리에 앉는다.', '응, 늦어서 미안해.', '민재가 웃는다.', '괜찮아.'));
+      expect(mockMic.start).not.toHaveBeenCalled();
+    });
+  });
+
+  test('끄면 지금 AI가 읽는 줄은 마저 읽고, 다음 내 대사부터 다시 마이크로 듣는다', async () => {
+    let finishLine: () => void = () => undefined;
+    jest.mocked(tts.play).mockImplementationOnce(() => new Promise<void>((r) => (finishLine = r)));
+    await startPlay();
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+    await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '오늘 왔구나.' })));
+    expect(screen.getByText('민재 · AI가 읽는 중')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('checkbox', { name: '내 대사 AI로' }));
+    expect(logEvent).toHaveBeenCalledWith('reading_ai_mine_toggled', { on: false, at: 'partner', reading_session_id: 'r1' });
+    // 지금 줄은 끊지 않는다 — 다 읽은 뒤 넘어간다.
+    expect(screen.getByText('민재 · AI가 읽는 중')).toBeOnTheScreen();
+    await act(async () => finishLine());
+
+    await waitFor(() => expect(screen.getByText('괜찮아.')).toBeOnTheScreen());
+    expect(await screen.findByText(ME)).toBeOnTheScreen();
+    await waitFor(() => expect(mockMic.start).toHaveBeenCalledTimes(2));
+    expect(queue.take).not.toHaveBeenCalledWith(expect.objectContaining({ text: '괜찮아.' }));
+  });
 });

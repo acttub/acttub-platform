@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { Linking, Platform } from 'react-native';
+import { Linking, Platform, Share } from 'react-native';
 
 import ProScreen from '@/app/pro';
 import ProDoneScreen from '@/app/pro-done';
@@ -44,6 +44,7 @@ jest.mock('@/lib/api', () => ({
   api: {
     billingMe: jest.fn(),
     syncStorePurchases: jest.fn(),
+    inviteMe: jest.fn(),
     createPractice: jest.fn(),
     listPracticeGroups: jest.fn(),
   },
@@ -208,7 +209,7 @@ test('이미 Pro(웹 결제 등)이면 요금제·구매 버튼 대신 상태 �
 test('구독 관리 — 이 기기 스토어 구독이면 PRO · 요금제 · 다음 결제와 스토어 구독 관리 줄이 스토어 화면을 연다(Android 는 이 앱의 정기 결제 목록)', async () => {
   billingMe.mockResolvedValue({ ...active, provider: 'google' });
   syncStorePurchases.mockResolvedValue({ ...active, provider: 'google' });
-  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   const { unmount } = await render(<ProManageScreen />);
   expect(await screen.findByText('월 구독 · 3,900원')).toBeOnTheScreen();
   expect(screen.getByText('PRO')).toBeOnTheScreen();
@@ -230,7 +231,7 @@ test('구독 관리 — 결제하지 못한(past_due) 스토어 구독은 결제
   Platform.OS = 'ios';
   billingMe.mockResolvedValue({ ...active, provider: 'apple', status: 'past_due', pro: false, app_enabled: true });
   syncStorePurchases.mockResolvedValue({ ...active, provider: 'apple', status: 'past_due', pro: false, app_enabled: true });
-  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   await render(<ProManageScreen />);
   expect(await screen.findByText('결제하지 못했어요')).toBeOnTheScreen();
   expect(screen.getByText('월 구독')).toBeOnTheScreen();
@@ -404,6 +405,19 @@ test('Pro 안내 — 들어온 곳을 붙여 열림·결제 누름·결제 완�
   expect(logged('pro_purchase_done')).toEqual([['pro_purchase_done', { from: 'coaching', plan: 'yearly' }]]);
 });
 
+test('Pro 안내 — 대본 만들기 무료 한도에서 오면(from=sample_script) 한도 상자·하루 20번 혜택을 보이고 열림에 그 들어온 곳을 남긴다', async () => {
+  mockParams = { from: 'sample_script' };
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  await render(<ProScreen />);
+  await screen.findByText('월 ₩3,900');
+  expect(screen.getByText('오늘 무료 대본 만들기 3번을 다 썼어요')).toBeOnTheScreen();
+  expect(screen.getByText('내일 다시 무료로 만들 수 있어요.')).toBeOnTheScreen();
+  expect(screen.getByText('대본을 하루 20번까지 만들어요')).toBeOnTheScreen();
+  expect(screen.getByText('대본 만들기 하루 20번')).toBeOnTheScreen();
+  expect(logged('pro_view')).toEqual([['pro_view', { from: 'sample_script' }]]);
+});
+
 test('Pro 안내 — 앱 결제가 닫혀 있으면 열림을 남기지 않는다', async () => {
   billingMe.mockResolvedValue({ ...none, app_enabled: false });
   await render(<ProScreen />);
@@ -486,4 +500,46 @@ test('Pro 안내 — 이용약관·개인정보 처리방침은 웹 문서를 �
   expect(WebBrowser.openBrowserAsync).toHaveBeenLastCalledWith('https://acttub.com/terms');
   await fireEvent.press(screen.getByLabelText('뒤로'));
   expect(mockRouter.back).toHaveBeenCalled();
+});
+
+// SOMA-1270 — 결제 버튼 위 「돈 안 내고 써 보려면」 친구 초대 띠.
+const inviteMe = api.inviteMe as jest.Mock;
+const invite = { code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 };
+
+test('Pro 안내 — 무료 회원이고 초대가 열려 있으면 결제 버튼 위에 친구 초대 띠가 있고, 누르면 OS 공유를 연다', async () => {
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  inviteMe.mockResolvedValue(invite);
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
+  await render(<ProScreen />);
+
+  expect(await screen.findByText('돈 안 내고 써 보려면')).toBeOnTheScreen();
+  expect(await screen.findByText(YEARLY_BTN)).toBeOnTheScreen();
+  const hosts = screen.container.queryAll((node) => typeof node.type === 'string');
+  expect(hosts.indexOf(screen.getByText('돈 안 내고 써 보려면') as never)).toBeLessThan(hosts.indexOf(screen.getByText(YEARLY_BTN) as never));
+  await fireEvent.press(screen.getByText('친구 초대하기'));
+  await act(async () => {});
+  expect(share).toHaveBeenCalledTimes(1);
+  // 이 파일 기본은 안드로이드다. 안드로이드의 sharedAction 은 공유 창이 열린 것까지만 안다(SOMA-1286).
+  expect(logged('invite_share')).toEqual([['invite_share', { from: 'pro', result: 'sheet_opened' }]]);
+  expect(logged('invite_card_view')).toEqual([['invite_card_view', { from: 'pro' }]]);
+});
+
+test('Pro 안내 — 이미 Pro 이거나 초대가 닫혀 있으면(404) 친구 초대 띠가 없다', async () => {
+  billingMe.mockResolvedValue(active);
+  inviteMe.mockResolvedValue(invite);
+  const view = await render(<ProScreen />);
+  expect(await screen.findByText('이미 Pro를 이용 중이에요')).toBeOnTheScreen();
+  await act(async () => {});
+  expect(screen.queryByText('돈 안 내고 써 보려면')).not.toBeOnTheScreen();
+  await view.unmount();
+
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  inviteMe.mockRejectedValue(Object.assign(new Error('invite_unavailable'), { status: 404, code: 'invite_unavailable' }));
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  await render(<ProScreen />);
+  expect(await screen.findByText(YEARLY_BTN)).toBeOnTheScreen();
+  await act(async () => {});
+  expect(screen.queryByText('돈 안 내고 써 보려면')).not.toBeOnTheScreen();
+  expect(logged('invite_card_view')).toEqual([]);
 });

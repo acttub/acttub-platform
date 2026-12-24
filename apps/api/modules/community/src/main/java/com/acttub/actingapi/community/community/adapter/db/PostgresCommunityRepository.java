@@ -14,7 +14,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.acttub.actingapi.community.challenge.app.UserBlocking;
+import com.acttub.actingapi.community.challenge.app.CommunityActivityNotifier;
+import com.acttub.actingapi.community.challenge.app.PublicChallengeLines;
+import com.acttub.actingapi.community.community.app.ChallengeNotFound;
 import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
 import com.acttub.actingapi.community.community.app.CommunityImageCleanup;
 import com.acttub.actingapi.community.community.app.CommunityRepository;
@@ -25,6 +27,7 @@ import com.acttub.actingapi.community.community.app.NotAuthor;
 import com.acttub.actingapi.community.community.app.Page;
 import com.acttub.actingapi.community.community.app.ReportingOwnContent;
 import com.acttub.actingapi.community.community.domain.CommunityCategory;
+import com.acttub.actingapi.community.community.app.ParentCommentNotFound;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.community.community.domain.PostImage;
@@ -53,8 +56,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p><b>native SQL 은 다른 기능의 표를 쓰는 문장만 남았다</b>(apps/api/CONTRACT.md §5-9, {@code native-sql-files.txt} 의
  * 남김 줄). 글·댓글 조회는 작성자 이름과 탈퇴 여부(auth 의 {@code users}, profile 의 {@code user_profiles})와
- * 차단(challenge 의 {@code user_blocks})을 한 문장에서 조인한다. 차단하기는 상대가 있는지 {@code users} 를 읽고 차단 넣기는
- * challenge 의 {@code UserBlocking} 이 한다.
+ * 차단(challenge 의 {@code user_blocks})을 한 문장에서 조인한다.
  */
 @Repository
 class PostgresCommunityRepository implements CommunityRepository {
@@ -81,7 +83,8 @@ class PostgresCommunityRepository implements CommunityRepository {
             p.view_count AS view_count,
             p.created_at AS created_at,
             p.updated_at AS updated_at,
-            p.status AS status
+            p.status AS status,
+            p.challenge_id AS challenge_id
             """;
     private static final String COMMENT_COLUMNS = """
             comment.id AS id,
@@ -94,7 +97,8 @@ class PostgresCommunityRepository implements CommunityRepository {
             comment.body AS body,
             comment.created_at AS created_at,
             comment.updated_at AS updated_at,
-            comment.status AS status
+            comment.status AS status,
+            comment.parent_comment_id AS parent_comment_id
             """;
 
     private final CommunityCategoryJpaRepository categories;
@@ -109,7 +113,8 @@ class PostgresCommunityRepository implements CommunityRepository {
     private final AnonymousAliasAllocator aliases;
     private final CommunityImageCleanup imageCleanup;
     private final Clock clock;
-    private final UserBlocking blocking;
+    private final PublicChallengeLines challengeLines;
+    private final CommunityActivityNotifier notifier;
 
     PostgresCommunityRepository(
             CommunityCategoryJpaRepository categories,
@@ -124,8 +129,10 @@ class PostgresCommunityRepository implements CommunityRepository {
             AnonymousAliasAllocator aliases,
             CommunityImageCleanup imageCleanup,
             Clock clock,
-            UserBlocking blocking) {
-        this.blocking = blocking;
+            PublicChallengeLines challengeLines,
+            CommunityActivityNotifier notifier) {
+        this.challengeLines = challengeLines;
+        this.notifier = notifier;
         this.categories = categories;
         this.posts = posts;
         this.comments = comments;
@@ -152,8 +159,13 @@ class PostgresCommunityRepository implements CommunityRepository {
 
     @Override
     public Page<CommunityPost> listPosts(
-            UUID viewerId, String categorySlug, String cursor, Integer limit) {
+            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit,
+            boolean recruitingOnly) {
         int size = clampLimit(limit);
+        if (challengeId != null && !publicChallengeExists(challengeId)) {
+            // 공개 상태가 아닌 챌린지의 글은 나오지 않는다.
+            return new Page<>(List.of(), null);
+        }
         CommunityVisibilitySpecification.Fragment visibility =
                 CommunityVisibilitySpecification.notBlocked("p", viewerId);
         Map<String, Object> parameters = new HashMap<>(visibility.parameters());
@@ -167,6 +179,18 @@ class PostgresCommunityRepository implements CommunityRepository {
         if (categorySlug != null) {
             where.append("\nAND category.slug = :categorySlug");
             parameters.put("categorySlug", categorySlug);
+        }
+        if (challengeId != null) {
+            // 챌린지 id 로만 묶는다. 공개 상태인지는 위에서 challenge 의 Port 로 확인했다.
+            where.append("\nAND p.challenge_id = :challengeId");
+            parameters.put("challengeId", challengeId);
+        }
+        if (recruitingOnly) {
+            where.append("""
+
+                    AND EXISTS (SELECT 1 FROM community_partner_recruitments recruitment
+                                WHERE recruitment.post_id = p.id AND recruitment.status = 'open')
+                    """);
         }
         if (cursor != null) {
             CommunityCursor.Cursor decoded = decodeCursor(cursor);
@@ -202,7 +226,7 @@ class PostgresCommunityRepository implements CommunityRepository {
                 .toList();
 
         boolean hasMore = rows.size() > size;
-        List<CommunityPost> items = withImages(hasMore ? rows.subList(0, size) : rows);
+        List<CommunityPost> items = withChallenges(withImages(hasMore ? rows.subList(0, size) : rows));
         String nextCursor = hasMore && !items.isEmpty()
                 ? CommunityCursor.encode(items.getLast().createdAt(), items.getLast().id())
                 : null;
@@ -221,11 +245,15 @@ class PostgresCommunityRepository implements CommunityRepository {
             String title,
             String body,
             boolean anonymous,
-            List<UUID> imageIds) {
+            List<UUID> imageIds,
+            UUID challengeId) {
         return required(transaction.execute(status -> {
             UUID categoryId = categories.findBySlugAndActiveTrue(categorySlug)
                     .map(category -> category.getId())
                     .orElseThrow(CommunityContentNotFound::new);
+            if (challengeId != null && !publicChallengeExists(challengeId)) {
+                throw new ChallengeNotFound();
+            }
             UUID id = UUID.randomUUID();
             posts.saveAndFlush(new CommunityPostEntity(
                     id,
@@ -234,6 +262,7 @@ class PostgresCommunityRepository implements CommunityRepository {
                     title,
                     body,
                     anonymous,
+                    challengeId,
                     ContentStatus.VISIBLE));
             attachImages(id, authorId, imageIds);
             return justInserted(id, authorId);
@@ -267,6 +296,7 @@ class PostgresCommunityRepository implements CommunityRepository {
                     : posts.lockAuthorWithStatus(postId, ContentStatus.VISIBLE))
                     .orElseThrow(CommunityContentNotFound::new);
             if (!owner.equals(authorId)) {
+                requirePostNotBlocked(postId, authorId);
                 throw new NotAuthor();
             }
             posts.updateContent(postId, title, body);
@@ -281,6 +311,7 @@ class PostgresCommunityRepository implements CommunityRepository {
             UUID owner = posts.lockAuthorWithoutStatus(postId, ContentStatus.DELETED)
                     .orElseThrow(CommunityContentNotFound::new);
             if (!owner.equals(authorId)) {
+                requirePostNotBlocked(postId, authorId);
                 throw new NotAuthor();
             }
             posts.updateStatus(postId, ContentStatus.DELETED);
@@ -363,6 +394,31 @@ class PostgresCommunityRepository implements CommunityRepository {
         }
     }
 
+    /** 글에 묶인 공개 챌린지의 대사를 challenge 의 Port 로 한 번에 읽어 채운다. 가려졌거나 지워진 챌린지면 비워 둔다. */
+    private List<CommunityPost> withChallenges(List<CommunityPost> rows) {
+        List<UUID> ids = rows.stream()
+                .map(CommunityPost::challenge)
+                .filter(ref -> ref != null)
+                .map(CommunityPost.ChallengeRef::id)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return rows;
+        }
+        Map<UUID, PublicChallengeLines.Line> lines = challengeLines.publicLines(ids);
+        return rows.stream()
+                .map(post -> {
+                    if (post.challenge() == null) {
+                        return post;
+                    }
+                    PublicChallengeLines.Line line = lines.get(post.challenge().id());
+                    return post.withChallenge(line == null
+                            ? null
+                            : new CommunityPost.ChallengeRef(line.id(), line.line(), line.work(), line.character()));
+                })
+                .toList();
+    }
+
     /** 글들에 붙은 사진을 한 번에 읽어 순서대로 채운다. */
     private List<CommunityPost> withImages(List<CommunityPost> rows) {
         if (rows.isEmpty()) {
@@ -385,7 +441,7 @@ class PostgresCommunityRepository implements CommunityRepository {
     @Override
     public int likePost(UUID postId, UUID userId) {
         return required(transaction.execute(status -> {
-            lockVisiblePost(postId);
+            lockVisiblePost(postId, userId);
             likes.insertOnce(UUID.randomUUID(), postId, userId);
             return resyncLikeCount(postId);
         }));
@@ -394,7 +450,7 @@ class PostgresCommunityRepository implements CommunityRepository {
     @Override
     public int unlikePost(UUID postId, UUID userId) {
         return required(transaction.execute(status -> {
-            lockVisiblePost(postId);
+            lockVisiblePost(postId, userId);
             likes.deleteByPostAndUser(postId, userId);
             return resyncLikeCount(postId);
         }));
@@ -411,7 +467,11 @@ class PostgresCommunityRepository implements CommunityRepository {
         int size = clampLimit(limit);
         CommunityVisibilitySpecification.Fragment visibility =
                 CommunityVisibilitySpecification.notBlocked("comment", viewerId);
+        // 빈자리는 이 사람에게 보이는 답글을 잇는 자리다. 차단으로 가려진 답글만 남았으면 빈자리도 없다.
+        CommunityVisibilitySpecification.Fragment visibleReply =
+                CommunityVisibilitySpecification.notBlocked("reply", viewerId);
         Map<String, Object> parameters = new HashMap<>(visibility.parameters());
+        parameters.putAll(visibleReply.parameters());
         parameters.put("postId", postId);
         parameters.put("viewerId", viewerId);
         parameters.put("fetchLimit", size + 1);
@@ -432,13 +492,18 @@ class PostgresCommunityRepository implements CommunityRepository {
                 JOIN users author ON author.id = comment.author_id
                 LEFT JOIN user_profiles author_profile ON author_profile.user_id = comment.author_id
                 WHERE comment.post_id = :postId
-                  AND (comment.status = 'visible'
-                       OR (comment.status = 'hidden' AND comment.author_id = CAST(:viewerId AS uuid)))
-                  AND %s
+                  AND ((comment.status = 'visible'
+                        OR (comment.status = 'hidden' AND comment.author_id = CAST(:viewerId AS uuid)))
+                       AND %s
+                       OR (comment.status IN ('deleted', 'hidden')
+                           AND EXISTS (SELECT 1 FROM community_comments reply
+                                       WHERE reply.parent_comment_id = comment.id
+                                         AND reply.status = 'visible'
+                                         AND %s)))
                   %s
                 ORDER BY comment.created_at ASC, comment.id ASC
                 LIMIT :fetchLimit
-                """.formatted(COMMENT_COLUMNS, visibility.sql(), cursorClause), parameters)).stream()
+                """.formatted(COMMENT_COLUMNS, visibility.sql(), visibleReply.sql(), cursorClause), parameters)).stream()
                 .map(row -> commentWithStatus(row, viewerId))
                 .toList();
 
@@ -456,9 +521,12 @@ class PostgresCommunityRepository implements CommunityRepository {
             UUID postId,
             UUID authorId,
             String body,
-            boolean anonymous) {
+            boolean anonymous,
+            UUID parentCommentId) {
         return required(transaction.execute(status -> {
             CommunityPost parent = loadPost(postId, authorId, false);
+            ReplyPlace place = resolveReplyPlace(postId, parentCommentId, authorId);
+            UUID rootCommentId = place == null ? null : place.root();
             if (anonymous && !parent.writtenAnonymouslyBy(authorId)) {
                 aliases.ensureAlias(postId, authorId);
             }
@@ -469,11 +537,35 @@ class PostgresCommunityRepository implements CommunityRepository {
                     authorId,
                     body,
                     anonymous,
+                    rootCommentId,
                     ContentStatus.VISIBLE));
             posts.incrementCommentCount(postId);
+            // 알림(SOMA-1304): 글에 단 댓글은 글쓴이에게, 특정 댓글에 단 답글은 그 댓글의 작성자에게. 같은 트랜잭션에서 남긴다.
+            if (place == null) {
+                notifier.commented(parent.authorId(), authorId, anonymous, false, postId, postId, id);
+            } else {
+                notifier.commented(place.targetAuthor(), authorId, anonymous, true, postId, place.target(), id);
+            }
             CommunityComment created = loadComment(id, authorId);
             return created.named(parent, aliasMap(postId).get(created.authorId()));
         }));
+    }
+
+    /** 답글이 붙을 상위 댓글. 답글에 답하면 그 답글의 상위 댓글로 올린다(한 단계). 일반 댓글이면 {@code null}. */
+    private ReplyPlace resolveReplyPlace(UUID postId, UUID targetId, UUID authorId) {
+        if (targetId == null) {
+            return null;
+        }
+        CommunityCommentJpaRepository.ReplyTarget target = comments.replyTarget(targetId)
+                .filter(row -> row.getPostId().equals(postId) && row.getStatus() == ContentStatus.VISIBLE)
+                .filter(row -> commentNotBlocked(targetId, authorId))
+                .orElseThrow(ParentCommentNotFound::new);
+        UUID root = target.getParentCommentId() != null ? target.getParentCommentId() : targetId;
+        return new ReplyPlace(root, targetId, target.getAuthorId());
+    }
+
+    /** 답글이 붙을 상위 댓글(root)과, 사용자가 실제로 답하려던 댓글(target)·그 작성자. */
+    private record ReplyPlace(UUID root, UUID target, UUID targetAuthor) {
     }
 
     @Override
@@ -483,6 +575,7 @@ class PostgresCommunityRepository implements CommunityRepository {
                     .filter(row -> row.getStatus() != ContentStatus.DELETED)
                     .orElseThrow(CommunityContentNotFound::new);
             if (!existing.getAuthorId().equals(authorId)) {
+                requireCommentNotBlocked(commentId, authorId);
                 throw new NotAuthor();
             }
             comments.updateStatus(commentId, ContentStatus.DELETED);
@@ -505,6 +598,11 @@ class PostgresCommunityRepository implements CommunityRepository {
                     .orElseThrow(CommunityContentNotFound::new);
             if (author.equals(reporterId)) {
                 throw new ReportingOwnContent();
+            }
+            if (target == ReportTargetType.POST) {
+                requirePostNotBlocked(targetId, reporterId);
+            } else {
+                requireCommentNotBlocked(targetId, reporterId);
             }
             try {
                 reports.saveAndFlush(new CommunityReportEntity(
@@ -537,16 +635,6 @@ class PostgresCommunityRepository implements CommunityRepository {
             comments.hideWhenReported(targetId, AUTO_HIDE_REPORTERS, ContentStatus.HIDDEN, ContentStatus.VISIBLE,
                     target, ReportStatus.PENDING);
         }
-    }
-
-    @Override
-    public void blockUser(UUID blockerId, UUID blockedId) {
-        transaction.executeWithoutResult(status -> {
-            if (!userExists(blockedId)) {
-                throw new CommunityContentNotFound();
-            }
-            blocking.block(blockerId, blockedId);
-        });
     }
 
     @Override
@@ -620,12 +708,57 @@ class PostgresCommunityRepository implements CommunityRepository {
         if (rows.isEmpty()) {
             throw new CommunityContentNotFound();
         }
-        return withImages(rows).getFirst();
+        return withChallenges(withImages(rows)).getFirst();
     }
 
-    private void lockVisiblePost(UUID postId) {
+    private void lockVisiblePost(UUID postId, UUID viewerId) {
         // 다시 세기 전에 쓰기를 줄 세운다. 기다린 요청은 앞의 커밋을 본다.
         if (posts.lockAuthorWithStatus(postId, ContentStatus.VISIBLE).isEmpty()) {
+            throw new CommunityContentNotFound();
+        }
+        requirePostNotBlocked(postId, viewerId);
+    }
+
+    /**
+     * 목록·상세에서 차단으로 보이지 않는 글은 id 로 바로 불러도 없는 글이다. 답이 다르면 그 차이로 차단 상대가 쓴 글임을 안다.
+     */
+    private void requirePostNotBlocked(UUID postId, UUID viewerId) {
+        CommunityVisibilitySpecification.Fragment post =
+                CommunityVisibilitySpecification.notBlocked("p", viewerId);
+        Map<String, Object> parameters = new HashMap<>(post.parameters());
+        parameters.put("postId", postId);
+        requireFound(tupleQuery("""
+                SELECT p.id AS id
+                FROM community_posts p
+                WHERE p.id = :postId AND %s
+                """.formatted(post.sql()), parameters));
+    }
+
+    /** 댓글은 댓글이나 그 글이 차단으로 보이지 않으면 없는 댓글이다. */
+    private void requireCommentNotBlocked(UUID commentId, UUID viewerId) {
+        if (!commentNotBlocked(commentId, viewerId)) {
+            throw new CommunityContentNotFound();
+        }
+    }
+
+    private boolean commentNotBlocked(UUID commentId, UUID viewerId) {
+        CommunityVisibilitySpecification.Fragment comment =
+                CommunityVisibilitySpecification.notBlocked("comment", viewerId);
+        CommunityVisibilitySpecification.Fragment post =
+                CommunityVisibilitySpecification.notBlocked("p", viewerId);
+        Map<String, Object> parameters = new HashMap<>(comment.parameters());
+        parameters.putAll(post.parameters());
+        parameters.put("commentId", commentId);
+        return !list(tupleQuery("""
+                SELECT comment.id AS id
+                FROM community_comments comment
+                JOIN community_posts p ON p.id = comment.post_id
+                WHERE comment.id = :commentId AND %s AND %s
+                """.formatted(comment.sql(), post.sql()), parameters)).isEmpty();
+    }
+
+    private static void requireFound(Query query) {
+        if (list(query).isEmpty()) {
             throw new CommunityContentNotFound();
         }
     }
@@ -659,13 +792,9 @@ class PostgresCommunityRepository implements CommunityRepository {
         return result;
     }
 
-    private boolean userExists(UUID userId) {
-        return !list(entityManager.createNativeQuery("""
-                SELECT id AS id
-                FROM users
-                WHERE id = :userId
-                """, Tuple.class)
-                .setParameter("userId", userId)).isEmpty();
+    /** 글을 묶을 수 있는 챌린지인가 — 가려지지 않고 지워지지 않은 공개 챌린지. */
+    private boolean publicChallengeExists(UUID challengeId) {
+        return challengeLines.publicLines(List.of(challengeId)).containsKey(challengeId);
     }
 
     private Query tupleQuery(String sql, Map<String, ?> parameters) {
@@ -703,7 +832,14 @@ class PostgresCommunityRepository implements CommunityRepository {
                 utc(row, "created_at"),
                 utc(row, "updated_at"),
                 row.get("status", String.class),
-                List.of());
+                List.of(),
+                challengeRef(row));
+    }
+
+    /** 글 행에는 챌린지 id 만 있다. 대사는 {@link #withChallenges} 가 challenge 의 Port 로 채운다. */
+    private static CommunityPost.ChallengeRef challengeRef(Tuple row) {
+        UUID id = row.get("challenge_id", UUID.class);
+        return id == null ? null : new CommunityPost.ChallengeRef(id, null, null, null);
     }
 
     private static CommunityComment comment(Tuple row, UUID viewerId) {
@@ -721,7 +857,10 @@ class PostgresCommunityRepository implements CommunityRepository {
     }
 
     private static CommunityComment commentWithStatus(Tuple row, UUID viewerId) {
-        return comment(row, viewerId).withStatus(row.get("status", String.class));
+        CommunityComment loaded = comment(row, viewerId)
+                .withStatus(row.get("status", String.class))
+                .withParent(row.get("parent_comment_id", UUID.class));
+        return loaded.needsPlaceholder() ? loaded.asPlaceholder() : loaded;
     }
 
     private static OffsetDateTime utc(Tuple row, String alias) {

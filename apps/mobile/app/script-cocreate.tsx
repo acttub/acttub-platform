@@ -1,14 +1,15 @@
 import { Image } from 'expo-image';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useFirstReading } from '@/hooks/use-first-reading';
 import { FIRST_READING_HREF } from '@/lib/reading/first-reading';
-import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton, SecondaryButton, TextButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { CtaBar } from '@/components/ui/cta-bar';
+import { InfoBanner } from '@/components/ui/info-banner';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
 import { MascotBubble } from '@/components/ui/mascot-bubble';
@@ -36,10 +37,12 @@ import {
   anySituation,
   CAST_OPTIONS,
   coachSceneFor,
+  dailyFromError,
   generateWithWait,
   myRole,
   errorKey,
-  freeLeft,
+  FREE_DAILY_LIMIT,
+  regenerateLabel,
   REVISION_CHIPS,
   type RevisionChip,
   experienceFor,
@@ -60,7 +63,9 @@ type Step = 'start' | 'failed' | 'emotion' | 'situation' | 'direction' | 'genera
  * 10/19 인계본). 확정하면 「내 대본」(리딩)에 저장되고, 「지금 찍을래요」는 이 대본의 장면 정보를 새 연습 장면 칸에 채워 찍는 법 →
  * 카메라 → 새 연습 준비로 간다. 「나중에 찍을게요」는 코칭 탭으로 돌아간다.
  *
- * 수정은 성공한 것만 무료 3번이다(서버가 센다). 다 쓰면 안내만 하고 결제·Pro 화면은 없다. 분량은 추정치라 「약 1분」으로 보인다.
+ * 수정은 성공한 것만 무료 3번이다(서버가 센다). 다 쓰면 안내만 하고 결제·Pro 화면은 없으며, 다시 만들기는 하루 한도까지 된다. 분량은 추정치라 「약 1분」으로 보인다.
+ * 무료 회원이 하루 만들기 한도에 닿으면(SOMA-1210) 실패 화면이 다시 만들기 대신 Pro 안내(from=sample_script)로 잇는다.
+ * 만든 대본이 있을 때 「다시 만들기」가 실패하면 실패 화면으로 가지 않고 그 대본을 둔 채 결과 화면에서 알린다(SOMA-1412).
  */
 /** 대본 생성 결과를 기다리는 최대 시간과 다시 묻는 간격. */
 const GENERATION_WAIT_MS = 180_000;
@@ -86,8 +91,6 @@ export default function ScriptCocreateScreen() {
   const me = profile.me?.profile ?? null;
   const [step, setStep] = useState<Step>(readingMode && !skipStart ? 'start' : 'emotion');
   const [startChoice, setStartChoice] = useState<'sample' | 'make' | null>(null);
-  const [regenUsed, setRegenUsed] = useState(0);
-  const regenPending = useRef(false);
   const [emotion, setEmotion] = useState<string | null>(null);
   const [situation, setSituation] = useState('');
   const [direction, setDirection] = useState('');
@@ -95,6 +98,8 @@ export default function ScriptCocreateScreen() {
   const [minutes, setMinutes] = useState<number>(1);
   const [script, setScript] = useState<SampleScript | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 첫 만들기가 무료 하루 한도로 막혔는가 — 실패 화면의 제목·버튼이 Pro 안내로 바뀐다.
+  const [freeLimited, setFreeLimited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState({ text: '', characterCount: 1, minutes: 1 });
 
@@ -102,13 +107,22 @@ export default function ScriptCocreateScreen() {
     const code = e instanceof ApiError ? e.code : undefined;
     // 무료 대본 한도는 여기서 오류 줄로만 알린다(고를 버튼이 없다). 뜬 횟수만 남긴다(11/27).
     if (code === 'free_script_limit') logEvent('free_limit_shown', { kind: 'script', from: 'cocreate' });
+    if (code === FREE_DAILY_LIMIT) logEvent('free_limit_shown', { kind: 'sample_script', from: 'cocreate' });
     setError(t(errorKey(code)));
   };
 
   const generation = useRef<{ payload: string; requestId: string } | null>(null);
 
+  // 만드는 중이거나 실패해 같은 요청으로 이어 물을 것이 있으면 앞의 남은 수를 지킨다. 서버가 주는 수는 그 요청까지 센 것이라,
+  // 0이 오면 이미 만들어진 대본을 받을 버튼이 꺼진다.
+  const dailyOf = (was: SampleScript, latest: SampleScript) => {
+    const { daily_left, free_limited } = generation.current ? was : latest;
+    return { daily_left, free_limited };
+  };
+
   const generate = async () => {
     setError(null);
+    setFreeLimited(false);
     setStep('generating');
     try {
       const body = {
@@ -133,24 +147,57 @@ export default function ScriptCocreateScreen() {
         intervalMs: GENERATION_POLL_MS,
       });
       generation.current = null; // 다음 의도적인 생성은 새 요청이다. 실패한 재시도만 같은 id를 쓴다.
-      if (regenPending.current) {
-        regenPending.current = false;
-        setRegenUsed((n) => n + 1); // 성공한 다시 만들기만 센다. 실패한 시도는 빼 준다.
-      }
       setScript(made);
       setStep('result');
     } catch (e) {
-      fail(e);
-      setStep('failed');
+      const code = e instanceof ApiError ? e.code : undefined;
+      const daily = dailyFromError(code);
+      if (!script) {
+        fail(e);
+        setFreeLimited(code === FREE_DAILY_LIMIT);
+        setStep('failed');
+        return;
+      }
+      // 만든 대본이 있으면 잃지 않게 그 대본이 있는 결과 화면으로 돌아간다. 다른 기기에서 먼저 써 한도에 닿았으면 남은 수를 0으로 맞춘다.
+      if (daily) {
+        generation.current = null; // 서버가 받지 않은 요청이라 이어 물을 것이 없다.
+        setScript({ ...script, ...daily });
+      } else {
+        fail(e);
+      }
+      setStep('result');
     }
   };
 
-  // 다시 만들기 — 같은 입력으로 새로 요청한다. 무료 횟수를 다 썼으면 막는다.
-  const regenerate = () => {
-    if (!script || freeLeft(script.revisions_left, regenUsed) <= 0) return;
-    generation.current = null;
-    regenPending.current = true;
-    void generate();
+  // 오늘 더 만들 수 있는 수는 서버가 대본과 함께 준다. 0이면 누르기 전에 알리고 다시 만들기를 끈다.
+  const dailyDone = script?.daily_left === 0;
+  const regenLimited = dailyDone && !!script?.free_limited;
+  useEffect(() => {
+    if (regenLimited) logEvent('free_limit_shown', { kind: 'sample_script', from: 'cocreate' });
+  }, [regenLimited]);
+
+  // Pro 를 사거나 날이 바뀐 뒤 이 화면이나 앱으로 돌아오면 오늘 남은 수만 새로 받는다. 화면의 대본과 고치던 글은 그대로 둔다.
+  const refreshDaily = useRef(() => {});
+  refreshDaily.current = () => {
+    if (!script) return;
+    api.getSampleScript(script.id).then(
+      (latest) => setScript((was) => (was?.id === latest.id ? { ...was, ...dailyOf(was, latest) } : was)),
+      () => undefined,
+    );
+  };
+  useFocusEffect(
+    useCallback(() => {
+      refreshDaily.current();
+      const subscription = AppState.addEventListener('change', (next) => {
+        if (next === 'active') refreshDaily.current();
+      });
+      return () => subscription.remove();
+    }, []),
+  );
+
+  const openPro = () => {
+    logEvent('free_limit_action', { kind: 'sample_script', action: 'pro' });
+    router.push({ pathname: '/pro', params: { from: 'sample_script' } });
   };
 
   const openEdit = () => {
@@ -167,7 +214,7 @@ export default function ScriptCocreateScreen() {
 
   // 수정 칩 — 칩 문구를 그 지시로 보내 고친 대본을 받는다.
   const reviseWithChip = (chip: RevisionChip) => {
-    if (!script || busy || freeLeft(script.revisions_left, regenUsed) <= 0) return;
+    if (!script || busy || script.revisions_left <= 0) return;
     const instruction = t(`scriptCocreate.chip${chip === 'shorter' ? 'Shorter' : chip === 'stronger' ? 'Stronger' : 'MoreMine'}Text`);
     return runRevision({ base_version: script.version, text: instruction });
   };
@@ -177,12 +224,13 @@ export default function ScriptCocreateScreen() {
     setBusy(true);
     setError(null);
     try {
-      setScript(await api.reviseSampleScript(script.id, revision));
+      const revised = await api.reviseSampleScript(script.id, revision);
+      setScript({ ...revised, ...dailyOf(script, revised) });
       setStep('result');
     } catch (e) {
       try {
         const latest = await api.getSampleScript(script.id);
-        setScript(latest);
+        setScript({ ...latest, ...dailyOf(script, latest) });
         if (latest.version_count > script.version_count || latest.version !== script.version || latest.script_id) {
           setStep('result');
           return; // 응답만 유실된 성공 또는 다른 기기의 최신 결과. 자동으로 다시 수정하지 않는다.
@@ -202,7 +250,8 @@ export default function ScriptCocreateScreen() {
     setBusy(true);
     setError(null);
     try {
-      setScript(await api.restoreSampleScript(script.id, script.version - 1));
+      const restored = await api.restoreSampleScript(script.id, script.version - 1);
+      setScript({ ...restored, ...dailyOf(script, restored) });
     } catch (e) {
       fail(e);
     } finally {
@@ -303,6 +352,12 @@ export default function ScriptCocreateScreen() {
       ) : step === 'result' && script ? (
         <View style={styles.flex}>
           <ScrollView contentContainerStyle={styles.resultBody}>
+            {regenLimited ? (
+              <>
+                <InfoBanner title={t('pro.sampleScriptLimitTitle')} body={t('pro.heroSampleScriptBody')} />
+                <SecondaryButton label={t('scriptCocreate.freeLimitPro')} phLabel="script_cocreate_free_limit_pro" onPress={openPro} />
+              </>
+            ) : null}
             <MascotBubble title={t('scriptCocreate.resultAsk')} guide={t('scriptCocreate.resultGuide')} />
             <ScriptPaper script={script} />
             <View style={styles.chips}>
@@ -312,7 +367,7 @@ export default function ScriptCocreateScreen() {
                   size="sm"
                   label={t(`scriptCocreate.chip${chip === 'shorter' ? 'Shorter' : chip === 'stronger' ? 'Stronger' : 'MoreMine'}`)}
                   phLabel="script_cocreate_chip"
-                  disabled={busy || freeLeft(script.revisions_left, regenUsed) <= 0}
+                  disabled={busy || script.revisions_left <= 0}
                   onPress={() => void reviseWithChip(chip)}
                 />
               ))}
@@ -320,22 +375,24 @@ export default function ScriptCocreateScreen() {
             {script.version > 1 ? (
               <TextButton label={t('scriptCocreate.restore')} phLabel="script_cocreate_restore" onPress={restorePrevious} disabled={busy} />
             ) : null}
-            {freeLeft(script.revisions_left, regenUsed) <= 0 ? <Text style={styles.left}>{t('scriptCocreate.errorRevisionLimit')}</Text> : null}
-            {error ? <InlineErrorLine message={error} /> : null}
+            {script.revisions_left <= 0 ? <Text style={styles.left}>{t('scriptCocreate.errorRevisionLimit')}</Text> : null}
           </ScrollView>
           <CtaBar>
+            {/* 긴 대본 맨 아래에 두면 실패한 줄 모른다 — 누른 버튼 바로 위에 보인다. */}
+            {error ? <InlineErrorLine message={error} /> : null}
             {/* 「다시 만들기」는 긴 대본 맨 아래에 있어 스크롤해야 보였다(10/28 폰 확인) — 주 버튼 위 글자 버튼으로 올렸다. */}
+            {dailyDone && !regenLimited ? <Text style={styles.left}>{t('scriptCocreate.errorDailyLimit')}</Text> : null}
             <TextButton
-              label={`${t('scriptCocreate.regenerate')} · ${t('scriptCocreate.freeLeftOf', { count: freeLeft(script.revisions_left, regenUsed) })}`}
+              label={regenerateLabel(script)}
               phLabel="script_cocreate_regenerate"
-              onPress={regenerate}
-              disabled={busy || freeLeft(script.revisions_left, regenUsed) <= 0}
+              onPress={() => void generate()}
+              disabled={busy || dailyDone}
             />
             <SecondaryButton
               label={t('scriptCocreate.edit')}
               phLabel="script_cocreate_edit"
               onPress={openEdit}
-              disabled={busy || freeLeft(script.revisions_left, regenUsed) <= 0}
+              disabled={busy || script.revisions_left <= 0}
             />
             <PrimaryButton label={t('scriptCocreate.confirm')} phLabel="script_cocreate_confirm" onPress={confirm} loading={busy} loadingLabel={t('scriptCocreate.confirming')} />
           </CtaBar>
@@ -344,6 +401,7 @@ export default function ScriptCocreateScreen() {
         <KeyboardLift>
           <KeyboardAwareScroll contentContainerStyle={styles.body}>
             <MascotBubble title={t('scriptCocreate.editAsk')} body={t('scriptCocreate.editSub')} />
+            <Text style={styles.left}>{t('scriptCocreate.freeLeftOf', { count: script.revisions_left })}</Text>
             <TextField
               value={edit.text}
               onChangeText={(text) => setEdit((was) => ({ ...was, text }))}
@@ -377,12 +435,20 @@ export default function ScriptCocreateScreen() {
         <View style={styles.flex}>
           <View style={styles.fail}>
             <Image source={MASCOT.coach} style={MASCOT_SIZE.xl} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
-            <Text style={styles.failTitle}>{t('scriptCocreate.failTitle')}</Text>
-            <Text style={styles.failSub}>{error ?? t('scriptCocreate.failSub')}</Text>
+            <Text style={styles.failTitle}>{t(freeLimited ? 'pro.sampleScriptLimitTitle' : 'scriptCocreate.failTitle')}</Text>
+            <Text style={styles.failSub}>{freeLimited ? t('pro.heroSampleScriptBody') : (error ?? t('scriptCocreate.failSub'))}</Text>
           </View>
           <CtaBar>
             <TextButton label={t('scriptCocreate.failOwn')} phLabel="script_cocreate_fail_own" onPress={() => router.dismissTo('/reading/new')} />
-            <PrimaryButton label={t('scriptCocreate.failRetry')} phLabel="script_cocreate_fail_retry" onPress={() => void generate()} />
+            {freeLimited ? (
+              <PrimaryButton
+                label={t('scriptCocreate.freeLimitPro')}
+                phLabel="script_cocreate_free_limit_pro"
+                onPress={openPro}
+              />
+            ) : (
+              <PrimaryButton label={t('scriptCocreate.failRetry')} phLabel="script_cocreate_fail_retry" onPress={() => void generate()} />
+            )}
           </CtaBar>
         </View>
       ) : step === 'start' ? (

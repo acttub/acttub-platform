@@ -37,6 +37,7 @@ export type AdmissionTip = {
 
 export type AdmissionResult = {
   year: number;
+  segment?: string | null;
   competition_rate?: string | null;
   transcript_avg?: string | null;
   transcript_cut70?: string | null;
