@@ -38,6 +38,7 @@
       }
     },
     "production": {
+      "node": "24.12.0",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://acttub.com",
