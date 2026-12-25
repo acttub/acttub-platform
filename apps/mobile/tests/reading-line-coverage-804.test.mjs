@@ -5,11 +5,11 @@ import test from 'node:test';
 import { DEFAULT_APP_CONFIG } from '../lib/app-config.ts';
 import { saidEnough, spokenCoverage, stableAdvanceDelay } from '../lib/reading/line-coverage.ts';
 
-test('기준을 넘긴 글만 stableAdvanceMs 뒤 넘김을 건다 — 리딩과 촬영 프롬프터가 같은 규칙을 쓴다', () => {
+test('기준을 넘긴 글만 stableAdvanceMs 뒤 넘김을 건다 — 촬영 프롬프터는 이 규칙, 리딩은 끝까지 말하면 더 빠른 fullAdvanceDelay(SOMA-1421)', () => {
   assert.equal(stableAdvanceDelay('가나다라마바사아자차', '가나다라마바사아자'), DEFAULT_APP_CONFIG.reading.stableAdvanceMs);
   assert.equal(stableAdvanceDelay('가나다라마바사아자차', '가나다라마바사아'), null);
   const play = readFileSync(new URL('../app/reading/play.tsx', import.meta.url), 'utf8');
-  assert.match(play, /const ms = stableAdvanceDelay\(turnText, saidRef\.current\);/);
+  assert.match(play, /const ms = fullAdvanceDelay\(turnText, saidRef\.current\);/);
   const voice = readFileSync(new URL('../hooks/use-prompt-voice.ts', import.meta.url), 'utf8');
   assert.match(voice, /const ms = stableAdvanceDelay\(line, now\);/);
 });

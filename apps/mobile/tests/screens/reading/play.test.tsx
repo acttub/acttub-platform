@@ -25,6 +25,7 @@ import { exampleLineUri, loadExampleAudio, prefetchExampleLines } from '@/lib/re
 import type { SessionDetail } from '@/lib/reading/types';
 import type { VadEvent } from '@/lib/reading/vad';
 
+import * as Haptics from 'expo-haptics';
 import { closeModalOf, openFixtureScript, scriptDetail, sessionDetail, TWO_ROLE_LINES } from './fixtures';
 import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 
@@ -44,6 +45,12 @@ jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useNavigation: ()
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn(), useNavigation: () => ({ dispatch: jest.fn() }) }));
 jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseDone: jest.fn(async () => undefined), currentFirstUseOwner: () => null }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
+jest.mock('expo-haptics', () => ({
+  impactAsync: jest.fn(async () => undefined),
+  notificationAsync: jest.fn(async () => undefined),
+  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
+  NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
+}));
 let mockAccountType: 'member' | 'guest' = 'member';
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ profile: { me: { account_type: mockAccountType } } }) }));
 // 지문 멈춤(SOMA-937)은 기본 0초로 두고 기존 흐름을 본다. 멈춤 자체는 아래 SOMA-937 테스트가 시간을 정해 본다.
@@ -520,6 +527,47 @@ test('말 끝으로 이미 넘겼으면 보조 넘김 타이머가 두 번 넘�
   });
   await waitFor(() => expect(screen.getByText('괜찮아.')).toBeOnTheScreen());
 });
+test('내 대사를 끝까지 말하면 말 끝을 기다리지 않고 0.6초 뒤 넘긴다(SOMA-1421)', async () => {
+  const listener = await openSttTurn();
+  await withFakeTimers(async () => {
+    await act(async () => listener.onInterim!('오늘 왔구나'));
+    await tick(599);
+    expect(mockStt.finish).not.toHaveBeenCalled();
+    await tick(1);
+    expect(mockStt.finish).toHaveBeenCalledTimes(1);
+  });
+  await waitFor(() => expect(screen.getByText('괜찮아.')).toBeOnTheScreen());
+});
+
+test('full_advance_ms 가 0 이면 끝까지 말해도 지금처럼 1.8초를 기다린다(SOMA-1421)', async () => {
+  setAppConfig(parseAppConfig({ reading: { full_advance_ms: 0 } }));
+  const listener = await openSttTurn();
+  await withFakeTimers(async () => {
+    await act(async () => listener.onInterim!('오늘 왔구나'));
+    await tick(1799);
+    expect(mockStt.finish).not.toHaveBeenCalled();
+    await tick(1);
+    expect(mockStt.finish).toHaveBeenCalledTimes(1);
+  });
+});
+
+test('내 대사가 다음 줄로 넘어가면 약한 진동을 한 번 주고, 마지막 줄에서 끝날 때는 주지 않는다(SOMA-1421)', async () => {
+  const haptic = jest.mocked(Haptics.impactAsync);
+  haptic.mockClear();
+  await startPlay();
+  expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+  expect(haptic).not.toHaveBeenCalled();
+
+  await speechEnds();
+  await waitFor(() => expect(screen.getByText('괜찮아.')).toBeOnTheScreen());
+  await waitFor(() => expect(haptic).toHaveBeenCalledTimes(1));
+  expect(haptic).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
+
+  await speechEnds();
+  expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
+  expect(haptic).toHaveBeenCalledTimes(1);
+});
+
 test('녹음을 남기지 못하는 인식기면 녹음기로 받는다', async () => {
   jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'stt' });
   mockStt.canPersist.mockReturnValue(false);

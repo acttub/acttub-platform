@@ -45,7 +45,8 @@ import { RECORDING_MAX_MS, contentTypeFor, nextAttemptNo, transcriptFields } fro
 import { enqueueLineRecording, onRecordingQueueChange, pendingRecordingUploads, retryRecordingUploads } from '@/lib/reading/recording-runner';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { buildStartBody, roleLabel, turnRoles } from '@/lib/reading/session-plan';
-import { isWordless, saidEnough, spokenCoverage, stableAdvanceDelay } from '@/lib/reading/line-coverage';
+import { fullAdvanceDelay, isWordless, saidEnough, spokenCoverage } from '@/lib/reading/line-coverage';
+import { cueLineAdvanced } from '@/lib/reading/advance-cue';
 import { tooSoonAfterLineChange } from '@/lib/reading/next-tap-guard';
 import { logAdvance } from '@/lib/reading/advance-log';
 import { diffWords } from '@/lib/reading/word-diff';
@@ -1200,6 +1201,8 @@ export default function ReadingPlay() {
         const now = runRef.current;
         if (!now || now.index !== from) return;
         if (text.trim()) commit(recordSaid(now, text));
+        // 마지막 줄이 아니면 진동으로 넘김을 알린다(SOMA-1421). 마지막 줄은 완료 화면이 자체 진동을 한다.
+        if (turnSpan(now).end < now.endIndex) cueLineAdvanced();
         goNext(from);
       } finally {
         clearTimeout(closingLabel);
@@ -1218,8 +1221,12 @@ export default function ReadingPlay() {
     const deferred = deferredRef.current;
     deferredRef.current = null;
     if (!deferred || runRef.current?.status === 'paused') return;
-    if (deferred.kind === 'advance') goNext(deferred.from);
-    else deferredTimer.current = setTimeout(() => void endMyTurnRef.current(deferred.from), currentVad().silenceMs);
+    if (deferred.kind === 'advance') {
+      // 마지막 줄이 아니면 진동(SOMA-1421) — isWordless 줄이 미뤄진 경우
+      const cur = runRef.current;
+      if (cur && turnSpan(cur).end < cur.endIndex) cueLineAdvanced();
+      goNext(deferred.from);
+    } else deferredTimer.current = setTimeout(() => void endMyTurnRef.current(deferred.from), currentVad().silenceMs);
   }, [goNext]);
 
   useEffect(() => {
@@ -1241,8 +1248,13 @@ export default function ReadingPlay() {
       turnClosing.current = false;
       recordingClosed.current = true;
       const pause = setTimeout(() => {
+        const cur = runRef.current;
         if (holdRef.current) deferredRef.current = { kind: 'advance', from };
-        else goNext(from);
+        else {
+          // 마지막 줄이 아니면 진동(SOMA-1421)
+          if (cur && turnSpan(cur).end < cur.endIndex) cueLineAdvanced();
+          goNext(from);
+        }
       }, beatMs([turnText]));
       return () => clearTimeout(pause);
     }
@@ -1281,19 +1293,20 @@ export default function ReadingPlay() {
       if (stableTimer) clearTimeout(stableTimer);
       stableTimer = null;
     };
-    /** 새 글이 올 때마다 처음부터 잰다. 기준에 못 미치거나 꺼져 있으면(0) 걸지 않는다. */
+    /** 새 글이 올 때마다 처음부터 잰다. 기준에 못 미치거나 꺼져 있으면(0) 걸지 않는다. 끝까지 말했으면 더 빨리 넘긴다(SOMA-1421). */
     const armStable = () => {
       clearStable();
       if (session.advance !== 'silence' || !sttActive.current || turnClosing.current) return;
-      const ms = stableAdvanceDelay(turnText, saidRef.current);
+      const ms = fullAdvanceDelay(turnText, saidRef.current);
       if (ms === null) return;
+      const isFull = ms < getAppConfig().reading.stableAdvanceMs;
       stableTimer = setTimeout(() => {
         stableTimer = null;
         // 말 끝·늦은 넘김이 먼저 넘겼거나(turnClosing) 시트를 연 동안 이미 미뤄 뒀으면 두 번 넘기지 않는다.
         if (cancelled || turnClosing.current || deferredRef.current) return;
         shortAtEnd = false;
         clearLate();
-        logAdvance('advance_stable', {
+        logAdvance(isFull ? 'advance_full' : 'advance_stable', {
           line: from,
           chars: saidRef.current.length,
           coverage: Math.round(spokenCoverage(turnText, saidRef.current) * 100) / 100,
@@ -1351,7 +1364,11 @@ export default function ReadingPlay() {
         if (cancelled || !cur || cur.index !== from || cur.status !== 'mine') return;
         setTurnDone(true);
         if (holdRef.current) deferredRef.current = { kind: 'advance', from };
-        else goNext(from);
+        else {
+          // 마지막 줄이 아니면 진동(SOMA-1421)
+          if (turnSpan(cur).end < cur.endIndex) cueLineAdvanced();
+          goNext(from);
+        }
       }, pauseMsFor(pauseSecRef.current));
       return () => {
         cancelled = true;
