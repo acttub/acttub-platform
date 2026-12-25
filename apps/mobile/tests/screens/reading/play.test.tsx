@@ -1003,6 +1003,33 @@ test('대사 바로 앞의 지문은 지문 카드로 띄워 멈추고 상대 �
   }
 });
 
+test('내 대사 → 지문 → 내 대사면 지문에서 멈추지 않고 다음 내 대사 카드에 지문을 같이 띄운 채 바로 듣는다(SOMA-1421)', async () => {
+  const haptic = jest.mocked(Haptics.impactAsync);
+  haptic.mockClear();
+  try {
+    const lines: Parameters<typeof scriptDetail>[0] = [
+      ['scene', '1장 카페'],
+      ['dialogue', '민재', '오늘 왔구나.'],
+      ['direction', '민재가 웃으며 의자를 뺀다.'],
+      ['dialogue', '민재', '여기 앉아.'],
+      ['dialogue', '서연', '고마워.'],
+    ];
+    await startPlay({ start_line_id: 'l2', end_line_id: 'l5' }, scriptDetail(lines));
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+    // 여기부터 지문 멈춤을 길게 — 상대 대사 앞이었다면 1분 동안 멈췄을 것이다
+    mockBeatMs.value = 60_000;
+
+    await speechEnds();
+    expect(await screen.findByText('여기 앉아.')).toBeOnTheScreen();
+    expect(screen.getByTestId('reading-inline-direction')).toHaveTextContent('민재가 웃으며 의자를 뺀다.');
+    expect(screen.queryByText('지문')).not.toBeOnTheScreen();
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+    await waitFor(() => expect(haptic).toHaveBeenCalledTimes(1));
+  } finally {
+    mockBeatMs.value = 0;
+  }
+});
+
 test('첫 대사 앞의 장면 머리는 시작 전엔 기록 맨 위에 보이고, 시작하면 지문 카드로 띄운 뒤 시간이 지나면 넘어간다(SOMA-937)', async () => {
   mockBeatMs.value = 300;
   try {
