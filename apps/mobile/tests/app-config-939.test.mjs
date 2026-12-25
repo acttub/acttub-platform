@@ -30,7 +30,7 @@ test('기본값은 오늘까지 앱에 박혀 있던 값과 같다', () => {
   assert.deepEqual(DEFAULT_APP_CONFIG.rating, { coachEvery: 2, readingEvery: 2, minGapDays: 7, maxAsks: 3 });
   assert.deepEqual(DEFAULT_APP_CONFIG.reading, {
     vadThreshold: 0.015, silenceMs: 1800, minSpeechMs: 400, maxListenMs: 60000,
-    speechEndGraceMs: 1300, advanceCoverage: 0.9, stableAdvanceMs: 1800,
+    speechEndGraceMs: 1300, advanceCoverage: 0.9, stableAdvanceMs: 1800, fullAdvanceMs: 600,
     monologuePass: 0.72, monologueMissedBelow: 0.3, monologueNextAt: 0.8, monologueTouchMin: 3,
   });
   assert.deepEqual(DEFAULT_APP_CONFIG.cocreate.emotions, ['서운함', '설렘', '분노', '슬픔', '긴장', '담담함']);

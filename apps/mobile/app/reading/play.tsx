@@ -45,7 +45,8 @@ import { RECORDING_MAX_MS, contentTypeFor, nextAttemptNo, transcriptFields } fro
 import { enqueueLineRecording, onRecordingQueueChange, pendingRecordingUploads, retryRecordingUploads } from '@/lib/reading/recording-runner';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { buildStartBody, roleLabel, turnRoles } from '@/lib/reading/session-plan';
-import { isWordless, saidEnough, spokenCoverage, stableAdvanceDelay } from '@/lib/reading/line-coverage';
+import { fullAdvanceDelay, isWordless, saidEnough, spokenCoverage } from '@/lib/reading/line-coverage';
+import { cueMyTurn } from '@/lib/reading/advance-cue';
 import { tooSoonAfterLineChange } from '@/lib/reading/next-tap-guard';
 import { logAdvance } from '@/lib/reading/advance-log';
 import { diffWords } from '@/lib/reading/word-diff';
@@ -84,6 +85,7 @@ import {
   shownText,
   stopRun,
   tickElapsed,
+  turnOf,
   turnSpan,
   type LineAid,
   type RunState,
@@ -369,6 +371,8 @@ export default function ReadingPlay() {
   const recordingClosed = useRef(false);
   /** 내 차례의 전사·녹음을 거두는 중 — 침묵 넘김·[다음]·180초가 겹쳐도 한 번만 거둔다. 새 차례가 열리면 풀린다. */
   const turnClosing = useRef(false);
+  /** goNext 로 내 대사가 온 줄 — 그 차례가 열릴 때 한 번 진동한다(SOMA-1421). */
+  const cueTurnAt = useRef<number | null>(null);
   // [다시 연습]의 회차 요청 id(시작 줄마다) — 실패 뒤 다시 눌러도 같은 회차 하나가 된다.
   const readAgainRequestIds = useRef<Record<string, string>>({});
   const [restarting, setRestarting] = useState(false);
@@ -408,6 +412,7 @@ export default function ReadingPlay() {
   const [areaH, setAreaH] = useState(0);
   const [headH, setHeadH] = useState(0);
   const [lineBodyH, setLineBodyH] = useState(0);
+  const [inlineDirH, setInlineDirH] = useState(0);
   const [monoBodyH, setMonoBodyH] = useState(0);
   const [longAt, setLongAt] = useState<{ key: string; at: number }>({ key: '', at: 0 });
   const longScrollRef = useRef<ScrollViewInstance>(null);
@@ -605,7 +610,10 @@ export default function ReadingPlay() {
       const cur = runRef.current;
       if (!cur) return;
       const next = advance(cur, from);
-      if (next !== cur) commit(next);
+      if (next === cur) return;
+      // 앞 줄이 끝나 내 대사가 왔으면 그 차례가 열릴 때 진동으로 알린다(SOMA-1421). [이전]·지나간 대사 누르기·이어서는 화면을 보고 있으니 알리지 않는다.
+      cueTurnAt.current = next.status === 'mine' ? next.index : null;
+      commit(next);
     },
     [commit],
   );
@@ -619,7 +627,9 @@ export default function ReadingPlay() {
     // turnClosing 은 다음 내 차례가 열릴 때 풀리므로 내 차례일 때만 본다.
     if (!cur || (cur.status === 'mine' && turnClosing.current)) return;
     const next = backRun(cur);
-    if (next !== cur) commit(next);
+    if (next === cur) return;
+    cueTurnAt.current = null; // 손으로 돌아간 차례는 진동하지 않는다(SOMA-1421)
+    commit(next);
   }, [commit]);
 
   /**
@@ -631,6 +641,7 @@ export default function ReadingPlay() {
     if (!cur || (cur.status === 'mine' && turnClosing.current)) return;
     const next = jumpTo(cur, index);
     if (next === cur) return;
+    cueTurnAt.current = null; // 손으로 고른 차례는 진동하지 않는다(SOMA-1421)
     commit(next);
     const text = [...cur.lines[index].text.trim()];
     flash({ kind: 'jump', text: text.length > JUMP_PREVIEW ? `${text.slice(0, JUMP_PREVIEW).join('').trimEnd()}…` : text.join('') });
@@ -848,11 +859,19 @@ export default function ReadingPlay() {
   // 열지 않는다. 렌더에서 바로 셈해야 상대 읽기가 한 번 시작됐다 끊기지 않는다. 같은 줄의 멈춤은 한 번만(멈춤·재개로 다시 뜨지 않는다).
   const [beatDoneAt, setBeatDoneAt] = useState<number | null>(null);
   const runEnded = !run || run.status === 'done';
-  const beatLines = useMemo(
-    () => (monologue || runEnded || !run || phase.kind !== 'running' || tipOpen || beatDoneAt === run.index ? [] : directionsBefore(run.lines, run.index)),
+  const nearDirections = useMemo(
+    () => (monologue || runEnded || !run || phase.kind !== 'running' ? [] : directionsBefore(run.lines, run.index)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [monologue, runEnded, run?.index, run?.lines, phase.kind, tipOpen, beatDoneAt],
+    [monologue, runEnded, run?.index, run?.lines, phase.kind],
   );
+  // 다음 줄이 내 대사면 지문에서 멈추지 않고 내 대사 카드 위에 같이 띄운 채 바로 차례를 연다(SOMA-1421, 12/25 사용자
+  // 「내 대사·지문·내 대사일 때 지문 멈추는 게 느리다」). 지문대로 움직이는 것도 나라서 따로 멈출 까닭이 적다.
+  // 구간 첫 줄 앞 지문(무대·인물 소개)과 상대 대사·AI가 대신 읽는 내 대사 앞 지문, 지문 읽어 주기를 켠 회차는 지금처럼 멈춘다.
+  // 지문 읽어 주기를 켰으면(기기 목소리가 있을 때) 지문을 듣고 싶은 것이라 지금처럼 멈춰 읽는다.
+  const directionsSpoken = directionVoiceRef.current && deviceVoiceRef.current;
+  const directionsWithMine = !!run && nearDirections.length > 0 && run.index !== run.startIndex && turnOf(run) === 'mine' && !directionsSpoken;
+  const inlineDirections = directionsWithMine ? nearDirections : [];
+  const beatLines = directionsWithMine || tipOpen || beatDoneAt === run?.index ? [] : nearDirections;
   const beatDuration = beatLines.length > 0 && run ? beatMs(beatLines.map((i) => run.lines[i].text)) : 0;
   const beatOn = beatDuration > 0;
   // 줄이 바뀌거나 지문 멈춤이 끝난 때 — 그 직후의 [다음]은 두 번 누름으로 본다(lib/reading/next-tap-guard).
@@ -1225,6 +1244,10 @@ export default function ReadingPlay() {
   useEffect(() => {
     if (monologue || phase.kind !== 'running' || turnGated || !run || run.status !== 'mine' || !session) return;
     const from = run.index;
+    if (cueTurnAt.current === from) {
+      cueTurnAt.current = null;
+      cueMyTurn();
+    }
     const span = turnSpan(run);
     const turnText = run.lines.slice(span.start, span.end + 1).map((l) => l.text).join(' ');
     setAid('none');
@@ -1281,19 +1304,20 @@ export default function ReadingPlay() {
       if (stableTimer) clearTimeout(stableTimer);
       stableTimer = null;
     };
-    /** 새 글이 올 때마다 처음부터 잰다. 기준에 못 미치거나 꺼져 있으면(0) 걸지 않는다. */
+    /** 새 글이 올 때마다 처음부터 잰다. 기준에 못 미치거나 꺼져 있으면(0) 걸지 않는다. 끝까지 말했으면 더 빨리 넘긴다(SOMA-1421). */
     const armStable = () => {
       clearStable();
       if (session.advance !== 'silence' || !sttActive.current || turnClosing.current) return;
-      const ms = stableAdvanceDelay(turnText, saidRef.current);
+      const ms = fullAdvanceDelay(turnText, saidRef.current);
       if (ms === null) return;
+      const isFull = ms < getAppConfig().reading.stableAdvanceMs;
       stableTimer = setTimeout(() => {
         stableTimer = null;
         // 말 끝·늦은 넘김이 먼저 넘겼거나(turnClosing) 시트를 연 동안 이미 미뤄 뒀으면 두 번 넘기지 않는다.
         if (cancelled || turnClosing.current || deferredRef.current) return;
         shortAtEnd = false;
         clearLate();
-        logAdvance('advance_stable', {
+        logAdvance(isFull ? 'advance_full' : 'advance_stable', {
           line: from,
           chars: saidRef.current.length,
           coverage: Math.round(spokenCoverage(turnText, saidRef.current) * 100) / 100,
@@ -2387,7 +2411,7 @@ export default function ReadingPlay() {
   if (!monologue) {
     for (const g of lineGroups(run.lines, { monologue, maxLines: run.chunkLines })) {
       const start = Math.max(g.start, run.startIndex);
-      const end = Math.min(g.end, (beatOn ? beatLines[0] : run.index) - 1, run.endIndex);
+      const end = Math.min(g.end, (beatOn ? beatLines[0] : inlineDirections.length > 0 ? inlineDirections[0] : run.index) - 1, run.endIndex);
       if (start > end) continue;
       const lines = run.lines.slice(start, end + 1).map((l, k) => ({ id: run.lineIds[start + k], line: l }));
       past.push({ key: run.lineIds[start], index: start, lines });
@@ -2401,7 +2425,7 @@ export default function ReadingPlay() {
   // 긴 대사(SOMA-1298, pen soma-121/1045 B안) — 대사를 통째로 펼친 카드가 대사 영역의 60%를 넘으면 카드 높이를 묶고 지금 읽는
   // 문장만 크게 보인다. 묶인 줄들의 문장을 이어 한 창에 두고, 「첫 단어」는 첫 문장에만, 「원문 보기」는 전부에 적용된다.
   const turnKey = isDialogue ? run.lineIds[span.start] : '';
-  const lineLong = isDialogue && !monologue && !beatOn && isLongLine(lineBodyH + headH + CARD_CHROME, areaH);
+  const lineLong = isDialogue && !monologue && !beatOn && isLongLine(lineBodyH + headH + (inlineDirections.length > 0 ? inlineDirH : 0) + CARD_CHROME, areaH);
   const longItems: WindowItem[] = lineLong
     ? run.lines.slice(span.start, span.end + 1).flatMap((l, k) => {
         const hidden = hiddenOf(l) && !revealed;
@@ -2661,6 +2685,19 @@ export default function ReadingPlay() {
                 )}
               </View>
             </View>
+            {inlineDirections.length > 0 && (
+              // 내 대사 바로 앞 지문(SOMA-1421) — 멈추지 않고 내 카드 머리 아래에 같이 보인다.
+              <View testID="reading-inline-direction" onLayout={(e) => setInlineDirH(Math.round(e.nativeEvent.layout.height))}>
+                {inlineDirections.map((i) => {
+                  const l = run.lines[i];
+                  return (
+                    <Text key={run.lineIds[i]} style={l.type === 'scene' ? styles.beatScene : styles.inlineDirection}>
+                      {l.text}
+                    </Text>
+                  );
+                })}
+              </View>
+            )}
             {lineLong ? (
               <SentenceWindow
                 scrollRef={longScrollRef}
@@ -3088,6 +3125,7 @@ const styles = StyleSheet.create({
   // 지나간 지문은 대사보다 한 단계 진하게 — 같은 연회색이라 지문인지 알아보기 어려웠다(SOMA-937).
   direction: { ...type.caption, color: palette.textMeta },
   beatText: { ...type.headline, color: palette.textSub },
+  inlineDirection: { ...type.body2, color: palette.textSub },
   beatScene: { ...type.body2Bold, color: palette.textSub },
   pastRow: { gap: 3, paddingHorizontal: 4 },
   pastRole: { ...type.micro, color: palette.textMeta },

@@ -62,3 +62,38 @@ export function stableAdvanceDelay(target: string, said: string): number | null 
   if (ms <= 0 || !saidEnough(target, said)) return null;
   return ms;
 }
+
+/** 비교 가능 글자만 남긴 문자열. */
+function comparableChars(text: string): string {
+  return outsideDirections(text).filter(comparable).join('');
+}
+
+/**
+ * 대본 끝부분이 받아쓴 글 끝과 맞는지 — 대본 마지막 2~3글자가 받아쓴 글 마지막 부분에 있으면 「다 말함」(SOMA-1421).
+ * 짧은 줄(비교 가능 글자가 2자 이하)은 1자만 맞춰도 참이다.
+ */
+export function endsMatch(target: string, said: string): boolean {
+  const targetChars = comparableChars(target);
+  const saidChars = comparableChars(said);
+  if (targetChars.length === 0) return true;
+  if (saidChars.length === 0) return false;
+  // 짧은 줄(1~2자)은 마지막 1자, 그 외는 마지막 2자
+  const tailLen = targetChars.length <= 2 ? 1 : 2;
+  const tail = targetChars.slice(-tailLen);
+  // 받아쓴 글 뒤쪽 절반에서 찾는다 — 앞에서 우연히 맞는 경우를 줄인다
+  const searchIn = saidChars.slice(Math.floor(saidChars.length / 2));
+  return searchIn.includes(tail);
+}
+
+/**
+ * 글이 기준을 넘긴 채 새 글이 없으면 넘기기까지 기다릴 시간 — 리딩용(SOMA-1421). 끝까지 말했으면(saidEnough + endsMatch)
+ * fullAdvanceMs, 90% 넘었지만 끝이 안 맞으면 {@link stableAdvanceDelay} 와 같은 stableAdvanceMs, 그 외는 null(걸지 않는다).
+ * stableAdvanceMs 가 0 이면 말 끝 없는 넘김을 통째로 끈 것이라 빠른 넘김도 걸지 않는다. fullAdvanceMs 가 0 이면 빠른 넘김만 끈다.
+ * 촬영 프롬프터는 지금처럼 stableAdvanceDelay 를 쓴다.
+ */
+export function fullAdvanceDelay(target: string, said: string): number | null {
+  const { stableAdvanceMs, fullAdvanceMs } = getAppConfig().reading;
+  if (stableAdvanceMs <= 0 || !saidEnough(target, said)) return null;
+  if (fullAdvanceMs > 0 && endsMatch(target, said)) return Math.min(fullAdvanceMs, stableAdvanceMs);
+  return stableAdvanceMs;
+}

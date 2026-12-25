@@ -24,6 +24,8 @@ export type AppConfig = {
     advanceCoverage: number;
     /** 말 끝 없이도 글이 다 찬 채로 이만큼 새 글이 없으면 넘긴다. 0 이면 끈다. */
     stableAdvanceMs: number;
+    /** 끝까지 다 말했을 때 더 빠르게 넘기는 대기 시간(SOMA-1421). 0 이면 빠른 넘김을 끈다. */
+    fullAdvanceMs: number;
     monologuePass: number;
     monologueMissedBelow: number;
     monologueNextAt: number;
@@ -46,6 +48,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
     advanceCoverage: 0.9,
     // 서버 기본값과 같다(app-config/defaults.json). 서버가 이 칸을 안 주는 예전 서버에서도 이 값으로 돈다(11/27).
     stableAdvanceMs: 1800,
+    // 끝까지 다 말했을 때 빠른 넘김 대기(SOMA-1421). 0이면 끈다.
+    fullAdvanceMs: 600,
     monologuePass: 0.72,
     monologueMissedBelow: 0.3,
     monologueNextAt: 0.8,
@@ -128,6 +132,7 @@ export function parseAppConfig(json: unknown): AppConfig {
       speechEndGraceMs: positive(reading.speech_end_grace_ms, d.reading.speechEndGraceMs, 60_000),
       advanceCoverage: ratio(reading.advance_coverage, d.reading.advanceCoverage),
       stableAdvanceMs: nonNegative(reading.stable_advance_ms, d.reading.stableAdvanceMs, 60_000),
+      fullAdvanceMs: nonNegative(reading.full_advance_ms, d.reading.fullAdvanceMs, 60_000),
       monologuePass: ratio(reading.monologue_pass, d.reading.monologuePass),
       monologueMissedBelow: ratio(reading.monologue_missed_below, d.reading.monologueMissedBelow),
       monologueNextAt: ratio(reading.monologue_next_at, d.reading.monologueNextAt),
