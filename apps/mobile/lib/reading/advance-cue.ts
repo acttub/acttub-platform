@@ -1,14 +1,10 @@
 /**
- * 리딩 줄 넘김 신호(SOMA-1421) — 내 차례가 끝나고 다음 줄로 넘어갈 때 사용자에게 알린다.
- *
- * 지금은 짧은 진동 한 번. 나중에 소리나 호출 시점(녹음 닫힌 뒤로 미루기)을 바꿀 때 한 곳에서 고친다.
+ * 리딩 내 차례 신호(SOMA-1421) — 앞 줄이 끝나 내 대사가 오면 화면을 보지 않아도 알게 한다.
+ * 지금은 약한 진동 한 번. 소리나 호출 시점을 바꿀 때 이 한 곳에서 고친다.
  */
 import * as Haptics from 'expo-haptics';
 
-/**
- * 내 대사 줄이 끝나고 다음 줄로 넘어갈 때 짧은 진동으로 알린다.
- * 실패는 조용히 삼킨다 — 진동이 안 되어도 리딩은 계속되어야 한다.
- */
-export function cueLineAdvanced(): void {
+/** 내 대사가 왔다 — 약한 진동 한 번. 실패는 조용히 삼킨다(진동이 안 돼도 리딩은 계속된다). */
+export function cueMyTurn(): void {
   void Promise.resolve(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)).catch(() => {});
 }

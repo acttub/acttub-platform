@@ -551,21 +551,32 @@ test('full_advance_ms 가 0 이면 끝까지 말해도 지금처럼 1.8초를 �
   });
 });
 
-test('내 대사가 다음 줄로 넘어가면 약한 진동을 한 번 주고, 마지막 줄에서 끝날 때는 주지 않는다(SOMA-1421)', async () => {
+test('앞 줄이 끝나 내 대사가 오면 약한 진동을 한 번 주고, 내 대사가 끝날 때는 주지 않는다(SOMA-1421)', async () => {
+  const haptic = jest.mocked(Haptics.impactAsync);
+  haptic.mockClear();
+  // 상대 대사로 시작해 내 대사가 오는 구간: l4(서연) → l5(민재, 나)
+  await startPlay({ start_line_id: 'l4', end_line_id: 'l5' });
+  expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+  expect(haptic).toHaveBeenCalledTimes(1);
+  expect(haptic).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
+
+  await speechEnds();
+  expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
+  expect(haptic).toHaveBeenCalledTimes(1);
+});
+
+test('첫 줄이 내 대사면 [시작]을 누른 것이라 진동하지 않고, 지문·상대 대사 뒤 내 대사가 다시 오면 진동한다(SOMA-1421)', async () => {
   const haptic = jest.mocked(Haptics.impactAsync);
   haptic.mockClear();
   await startPlay();
   expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
   expect(haptic).not.toHaveBeenCalled();
 
+  // 내 대사가 끝날 때는 진동하지 않고, 지문·상대 대사를 지나 내 대사가 오면 진동한다
   await speechEnds();
   await waitFor(() => expect(screen.getByText('괜찮아.')).toBeOnTheScreen());
+  await screen.findByText('듣는 중');
   await waitFor(() => expect(haptic).toHaveBeenCalledTimes(1));
-  expect(haptic).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
-
-  await speechEnds();
-  expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
-  expect(haptic).toHaveBeenCalledTimes(1);
 });
 
 test('녹음을 남기지 못하는 인식기면 녹음기로 받는다', async () => {
