@@ -625,7 +625,9 @@ export default function ReadingPlay() {
     // turnClosing 은 다음 내 차례가 열릴 때 풀리므로 내 차례일 때만 본다.
     if (!cur || (cur.status === 'mine' && turnClosing.current)) return;
     const next = backRun(cur);
-    if (next !== cur) commit(next);
+    if (next === cur) return;
+    cueTurnAt.current = null; // 손으로 돌아간 차례는 진동하지 않는다(SOMA-1421)
+    commit(next);
   }, [commit]);
 
   /**
@@ -637,6 +639,7 @@ export default function ReadingPlay() {
     if (!cur || (cur.status === 'mine' && turnClosing.current)) return;
     const next = jumpTo(cur, index);
     if (next === cur) return;
+    cueTurnAt.current = null; // 손으로 고른 차례는 진동하지 않는다(SOMA-1421)
     commit(next);
     const text = [...cur.lines[index].text.trim()];
     flash({ kind: 'jump', text: text.length > JUMP_PREVIEW ? `${text.slice(0, JUMP_PREVIEW).join('').trimEnd()}…` : text.join('') });
