@@ -1852,6 +1852,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/acti-chat/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Acti Chat Messages
+         * @description 채팅 기록, 오래된 순. before 는 지금 보이는 가장 오래된 메시지 id 이고 그보다 앞의 것을 준다(limit 1~50, 기본 30).
+         *     답을 기다리는 질문은 싣지 않는다. 없는 id·남의 id 는 422 acti_chat_invalid_cursor.
+         */
+        get: operations["list_acti_chat_messages_v2_acti_chat_messages_get"];
+        put?: never;
+        /**
+         * Send Acti Chat Message
+         * @description 질문을 보내고 액티의 답(말풍선 1~3개·보기·대본 인용)을 받는다. 새로 답하면 201, 같은 request_id 로 다시 오면 먼저 받은 답을
+         *     200 으로 준다. 같은 request_id 가 아직 답을 기다리는 중이면 409 acti_chat_in_progress. script_id 를 주면 그 대본 원문을
+         *     근거로 답한다(없는 것·남의 것 404 script_not_found). 글이 비었거나 1000자를 넘거나 reply_to_line_id 가 그 대본의 줄이
+         *     아니면 422 acti_chat_invalid_message. 하루(한국 시간 자정부터) 한도를 넘으면 무료 한도가 걸리는 회원은 10개 초과 429
+         *     free_acti_chat_daily_limit, 그 밖은 100개 초과 429 acti_chat_daily_limit. 모델이 실패하면 502 acti_chat_failed(질문을
+         *     남기지 않아 같은 request_id 로 다시 보낼 수 있다).
+         */
+        post: operations["send_acti_chat_message_v2_acti_chat_messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/videos/{video_id}": {
         parameters: {
             query?: never;
@@ -6077,6 +6107,108 @@ export interface components {
              */
             event: "impression" | "click";
         };
+        /** ActiChatSendRequest */
+        ActiChatSendRequest: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Text
+             * @description 앞뒤 공백을 뺀 1~1000자
+             */
+            text: string;
+            /** Script Id */
+            script_id?: string | null;
+            /** Reply To Line Id */
+            reply_to_line_id?: string | null;
+        };
+        /** ActiChatMessage */
+        ActiChatMessage: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "actor" | "acti";
+            /**
+             * Text
+             * @description 질문은 보낸 글, 답은 말풍선을 빈 줄로 이은 글
+             */
+            text: string;
+            /**
+             * Bubbles
+             * @description 답은 말풍선 1~3개, 질문은 보낸 글 하나
+             */
+            bubbles: string[];
+            /**
+             * Choices
+             * @description 답 아래 누를 보기 0~3개. 질문은 비어 있다
+             */
+            choices: string[];
+            /** Quotes */
+            quotes: components["schemas"]["ActiChatQuote"][];
+            /** Script Id */
+            script_id: string | null;
+            /** Script Title */
+            script_title: string | null;
+            /** Reply To Line Id */
+            reply_to_line_id: string | null;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ActiChatQuote */
+        ActiChatQuote: {
+            /**
+             * Bubble
+             * @description 인용이 든 말풍선(0부터)
+             */
+            bubble: number;
+            /**
+             * Text
+             * @description 「」 안 글
+             */
+            text: string;
+            /**
+             * Line Id
+             * Format: uuid
+             * @description 그 글이 든 대본 줄
+             */
+            line_id: string;
+            /**
+             * Line Index
+             * @description 대본 안 줄 순서(0부터)
+             */
+            line_index: number;
+        };
+        /** ActiChatSent */
+        ActiChatSent: {
+            question: components["schemas"]["ActiChatMessage"];
+            answer: components["schemas"]["ActiChatMessage"];
+            /**
+             * Daily Left
+             * @description 방금 보낸 질문까지 센 뒤 오늘(한국 시간 자정부터) 더 물을 수 있는 수
+             */
+            daily_left: number;
+            /**
+             * Free Limited
+             * @description 무료 한도가 걸리는 회원인가. false 면 daily_left 는 Pro 등의 한도로 센 값이다
+             */
+            free_limited: boolean;
+        };
         /** VideoPatch */
         VideoPatch: {
             /** Favorite */
@@ -7680,6 +7812,26 @@ export interface components {
             universities: components["schemas"]["AdmissionUniversity"][];
             /** Notices */
             notices: components["schemas"]["AdmissionNotice"][];
+        };
+        /** ActiChatHistory */
+        ActiChatHistory: {
+            /**
+             * Messages
+             * @description 오래된 순
+             */
+            messages: components["schemas"]["ActiChatMessage"][];
+            /**
+             * Has More
+             * @description 더 앞의 메시지가 있는가
+             */
+            has_more: boolean;
+            /**
+             * Daily Left
+             * @description 오늘(한국 시간 자정부터) 더 물을 수 있는 수
+             */
+            daily_left: number;
+            /** Free Limited */
+            free_limited: boolean;
         };
         /** HealthResponse */
         HealthResponse: {
@@ -11132,6 +11284,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_acti_chat_messages_v2_acti_chat_messages_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiChatHistory"];
+                };
+            };
+        };
+    };
+    send_acti_chat_message_v2_acti_chat_messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActiChatSendRequest"];
+            };
+        };
+        responses: {
+            /** @description 같은 request_id 의 재전송 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiChatSent"];
+                };
+            };
+            /** @description 답했다 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiChatSent"];
+                };
             };
             /** @description Validation Error */
             422: {

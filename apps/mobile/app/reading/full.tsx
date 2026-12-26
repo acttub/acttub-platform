@@ -1,6 +1,6 @@
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, Text, View, Pressable } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRef, useState } from 'react';
+import { StyleSheet, Text, View, Pressable, type ScrollViewInstance } from 'react-native';
 
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
@@ -32,9 +32,14 @@ const DELETE_REFUSED: Record<string, string> = {
  * 고치기(SOMA-669, 종류·배역·글만 고치고 줄 id 는 그대로), 나누기(앞 조각이 그 줄 id 에 남는다), 아래에 추가(SOMA-816, 그 줄
  * 바로 아래 빈 칸에 새 대사), 지우기(한 번 묻는다). 맨 위 「여기서부터 읽기」(SOMA-1071)는 그 줄(지문·장면이면 다음 대사)부터
  * 대본 끝까지를 구간으로 새 연습 화면을 연다 — 지난 배역이 골라져 있으면 그 화면이 바로 시작한다.
+ *
+ * `line`(줄 id)을 받으면 그 줄을 연한 파랑으로 칠하고 그 자리까지 내려 연다 — 액티 채팅의 「대본에서 보기」(SOMA-1423).
  */
 export default function ReadingFull() {
   const router = useRouter();
+  const { line: focusLineId } = useLocalSearchParams<{ line?: string }>();
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const focusScrolled = useRef(false);
   const [script, setScript] = useState<SavedScript | null>(getCurrent);
   const [editing, setEditing] = useState<{ index: number; draft: LineDraft } | null>(null);
   const [splitting, setSplitting] = useState<number | null>(null);
@@ -97,12 +102,19 @@ export default function ReadingFull() {
 
   const monologue = isMonologue(script.characters);
   const singleLine = script.lines.filter((l) => l.type === 'dialogue').length === 1;
+  const focusIndex = typeof focusLineId === 'string' ? script.lineIds.indexOf(focusLineId) : -1;
+  /** 열 때 짚은 줄이 든 묶음까지 한 번만 내린다. 묶음 안 줄의 y 는 묶음 기준이라 묶음의 자리로 내린다. */
+  const scrollToFocus = (y: number) => {
+    if (focusScrolled.current) return;
+    focusScrolled.current = true;
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - space[6]), animated: false });
+  };
   /** 줄 하나 — 묶인 대사(SOMA-806) 안에서도 줄마다 눌러 메뉴를 연다. */
   const row = (i: number, body: React.ReactNode, joined?: 'head' | 'rest') => (
-    <View key={script.lineIds[i] ?? i}>
+    <View key={script.lineIds[i] ?? i} testID={i === focusIndex ? 'reading-full-focus' : undefined}>
       <Pressable
         onPress={(e) => openMenu(i, e)}
-        style={({ pressed }) => [styles.row, joined === 'head' && styles.rowHead, joined === 'rest' && styles.rowJoined, pressed && styles.rowPressed]}
+        style={({ pressed }) => [styles.row, joined === 'head' && styles.rowHead, joined === 'rest' && styles.rowJoined, i === focusIndex && styles.rowFocus, pressed && styles.rowPressed]}
         accessibilityRole="button"
         accessibilityHint={t('reading.lineEditTitle')}>
         {body}
@@ -125,7 +137,7 @@ export default function ReadingFull() {
   return (
     <>
       {/* 줄 아래에 대사를 더할 때(LineInsertCard) 입력칸이 키보드에 가리지 않게 따라 올라간다. */}
-      <KeyboardAwareScroll style={styles.root} contentContainerStyle={styles.content}>
+      <KeyboardAwareScroll ref={scrollRef} style={styles.root} contentContainerStyle={styles.content}>
         <View style={styles.head}>
           <Text style={styles.title}>{script.title}</Text>
           {/* 독백은 서버가 문장마다 나눠 둔다(SOMA-597) — 그 안내가 줄 고치기 안내 자리에 온다(pen UQWzz). */}
@@ -137,7 +149,16 @@ export default function ReadingFull() {
         {/* 같은 배역 연속 대사는 배역 이름 하나 아래 줄마다 이어 보인다(SOMA-806). 저장된 줄은 그대로다. */}
         {lineGroups(script.lines, { monologue }).map(({ start, end }) => {
           const l = script.lines[start];
-          if (l.type !== 'dialogue') return row(start, <Text style={l.type === 'scene' ? styles.scene : styles.direction}>{l.text}</Text>);
+          const holdsFocus = focusIndex >= start && focusIndex <= end;
+          const group = (node: React.ReactElement) =>
+            holdsFocus ? (
+              <View key={script.lineIds[start] ?? start} onLayout={(e) => scrollToFocus(e.nativeEvent.layout.y)}>
+                {node}
+              </View>
+            ) : (
+              node
+            );
+          if (l.type !== 'dialogue') return group(row(start, <Text style={l.type === 'scene' ? styles.scene : styles.direction}>{l.text}</Text>));
           const rows = script.lines.slice(start, end + 1).map((g, k) =>
             k === 0
               ? row(start, (
@@ -148,7 +169,7 @@ export default function ReadingFull() {
                 ), start < end ? 'head' : undefined)
               : row(start + k, <Text style={[styles.text, styles.textJoined]}>{g.text}</Text>, 'rest'),
           );
-          return start === end ? rows : <View key={script.lineIds[start] ?? start}>{rows}</View>;
+          return start === end ? group(rows[0]) : group(<View key={script.lineIds[start] ?? start}>{rows}</View>);
         })}
       </KeyboardAwareScroll>
       <LineEditSheet
@@ -186,6 +207,7 @@ const styles = StyleSheet.create({
   rowHead: { paddingBottom: 1 },
   rowJoined: { paddingVertical: 1 },
   rowPressed: { backgroundColor: palette.bgSoft },
+  rowFocus: { backgroundColor: palette.blueSoft },
   direction: { ...type.caption, color: palette.textMeta, borderLeftColor: palette.border, borderLeftWidth: 2, paddingLeft: space[3] },
   scene: { ...type.body2Bold, color: palette.textSub, marginTop: space[1.5] },
   role: { ...type.captionBold, width: 44, color: palette.text, paddingTop: 1 },

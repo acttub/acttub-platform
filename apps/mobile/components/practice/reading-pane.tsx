@@ -400,7 +400,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const tapStep = (step: PracticeStepKey) => {
     if (step === 'read') return tapRead();
     logEvent('practice_step_tap', { step });
-    if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
+    if (step === 'ask') router.push({ pathname: '/acti-chat', params: { from: 'practice' } });
+    else if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
     // 코칭을 한 번도 안 했으면 목적을 묻지 않는 첫 코칭(SOMA-984), 아니면 새 연습 준비.
     else if (!groups || coachingEntry(groups).kind === 'first') router.push({ pathname: '/upload', params: { first: '1' } });
     else router.push('/upload');

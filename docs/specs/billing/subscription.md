@@ -111,6 +111,8 @@ Pro 진입점을 숨긴다.
   회원 한도(100)로 본다 — 한도 직전에 동시에 여러 개를 넣으면 3개를 넘을 수 있다.
 - 대본 같이 만들기(SOMA-1210): 하루 만들기 한도가 무료 3개·Pro 20개(한국 시간 자정부터 센다)이고, 무료가 넘으면 429
   `free_sample_script_daily_limit` → 앱 실패·결과 화면의 「Pro로 하루 20번」. 행동은 [reading.cocreate 「규칙·제약」](../reading/cocreate.md#규칙제약)이 정본이다.
+- 액티한테 질문하기(SOMA-1423): 하루 질문 한도가 무료·Pro 따로 있고(한국 시간 자정부터 센다), 무료가 넘으면 429
+  `free_acti_chat_daily_limit` → 앱의 무료 한도 안내. 숫자와 행동은 [reading.acti-chat 「규칙·제약」](../reading/acti-chat.md#규칙제약)이 정본이다.
 
 ### 기존 회원 유예 (SOMA-818)
 약관 v2 발행 전에 가입한 회원(`users.created_at` < `consent_documents` 의 terms·v2·ko `published_at`. 아직 발행 전이면 모두 기존 회원. 찾은 값은 기억하고 못 찾으면 1분에 한 번만 다시 묻는다. `BILLING_LEGACY_SIGNUP_BEFORE` 로 덮어쓸 수 있다)에게는 무료 한도(코칭 하루 3회·대본 만들기 하루 3개·리딩 대본 3개)를 `BILLING_LEGACY_LIMITS_FROM`(기본 `2026-11-30T15:00:00Z`, 12월 1일 00:00 KST) 전까지 걸지 않는다. 11월 1일부터 가입한 회원은 바로 걸린다. 게스트도 `users` 줄이라 같은 규칙이다. `GET /v2/billing/me` 의 `limits_enforced` 도 같은 판정을 써 회원마다 값이 다르다(앱은 이 값을 쓰지 않고 429·403 응답으로 시트를 띄운다). 한도만 미룬다 — Pro 판정·고품질 목소리·광고는 그대로다. 가입 시각은 바뀌지 않아 프로세스 안에 기억하고, 유예가 끝난 뒤에는 조회하지 않는다.

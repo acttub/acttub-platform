@@ -25,8 +25,9 @@ public class HttpMonitoringConfiguration {
     static final Map<String, String> ACTIVE_POST_ROUTES = Map.of(
             "/v2/coach/start", "coach", "/v2/coach/reply", "coach",
             "/v2/coach/start/stream", "coach", "/v2/coach/reply/stream", "coach");
-    // AI 가 음성·대본을 만드는 자리다. 몇 초~몇 분이 정상이라 일반 요청 p95 지연 경고에서 뺀다.
+    // AI 가 음성·대본·채팅 답을 만드는 자리다. 몇 초~몇 분이 정상이라 일반 요청 p95 지연 경고에서 뺀다.
     static final Set<String> LONG_POST_ROUTES = Set.of(
+            "/v2/acti-chat/messages",
             "/v2/reading/voice",
             "/v2/sample-scripts",
             "/v2/sample-scripts/{sample_script_id}/revisions");

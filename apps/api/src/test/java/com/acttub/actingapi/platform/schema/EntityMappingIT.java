@@ -47,6 +47,7 @@ import com.acttub.actingapi.account.profile.schema.UserProfileDirectionEntity;
 import com.acttub.actingapi.account.profile.schema.UserProfileEntity;
 import com.acttub.actingapi.notification.push.schema.PushTokenEntity;
 import com.acttub.actingapi.operation.schema.AccountCleanupOperationEntity;
+import com.acttub.actingapi.reading.reading.schema.ActiChatMessageEntity;
 import com.acttub.actingapi.reading.reading.schema.LineMemorizationEntity;
 import com.acttub.actingapi.reading.reading.schema.ReadingPronunciationReportEntity;
 import com.acttub.actingapi.reading.reading.schema.ReadingRecordingEntity;
@@ -377,6 +378,8 @@ class EntityMappingIT {
         save(ScriptImportEntity.class,new ScriptImportEntity(UUID.randomUUID(),userId,UUID.randomUUID(),"e".repeat(64),"대본","file","원문",
                 "f".repeat(64)));
         save(ScriptCocreationEntity.class,new ScriptCocreationEntity(UUID.randomUUID(),userId,UUID.randomUUID()));
+        save(ActiChatMessageEntity.class,new ActiChatMessageEntity(UUID.randomUUID(),userId,UUID.randomUUID(),"actor","질문",
+                java.time.Instant.now()));
         save(ReadingPronunciationReportEntity.class,new ReadingPronunciationReportEntity(UUID.randomUUID(),readingId,userId,"queued"));
         save(ReadingSessionRatingEntity.class,new ReadingSessionRatingEntity(UUID.randomUUID(),readingId,userId,"good",null,
                 UUID.randomUUID(),java.time.Instant.now(),java.time.Instant.now()));
@@ -407,7 +410,7 @@ class EntityMappingIT {
 
         List<String> statements=List.copyOf(SqlRecorder.STATEMENTS.get());
         assertThat(statements.stream().filter(sql->sql.startsWith("insert into "))
-                .map(sql->sql.substring("insert into ".length()).split(" ")[0]).distinct()).hasSize(53);
+                .map(sql->sql.substring("insert into ".length()).split(" ")[0]).distinct()).hasSize(54);
         assertThat(statements).noneMatch(sql->sql.stripLeading().toLowerCase().startsWith("select"));
         assertThat(jdbc.queryForObject("SELECT intent_impact FROM anomalies WHERE summary_id=?",String.class,summaryId)).isEqualTo("반전");
     }

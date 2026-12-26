@@ -21,11 +21,12 @@ beforeEach(() => {
   mockListScripts.mockResolvedValue({ scripts: [], total_count: 0, in_progress_count: 0 });
 });
 
-test('첫 항목(말로 코칭)을 골라 둔 채 「다음」을 누르면 말로 코칭 목적 화면으로 간다', async () => {
+test('말로 코칭 입구는 없고(SOMA-1423), 대사 같이 만들기를 골라 둔 채 「다음」을 누르면 그 화면으로 간다', async () => {
   await render(<CoachOtherScreen />);
   expect(await screen.findByText('어떻게 코칭 받을래요?')).toBeOnTheScreen();
+  expect(screen.queryByText('영상 없이 말로 코칭 받기')).not.toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '다음' }));
-  expect(mockRouter.push).toHaveBeenLastCalledWith('/talk');
+  expect(mockRouter.push).toHaveBeenLastCalledWith('/script-cocreate');
 });
 
 test('저장한 대본이 없으면 「내 대본으로 찍기」는 없고, 대사 같이 만들기를 고르면 그 화면으로 간다', async () => {

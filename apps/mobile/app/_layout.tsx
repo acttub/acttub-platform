@@ -523,6 +523,8 @@ function RootNavigator() {
         <Stack.Screen name="upload" options={{ title: t('stack.upload') }} />
         <Stack.Screen name="talk" options={{ title: t('talk.title') }} />
         <Stack.Screen name="coach-other" options={{ title: t('coachOther.title') }} />
+        {/* 액티한테 질문하기(SOMA-1423) — 탭 밖 채팅. 머리는 화면이 그린다. */}
+        <Stack.Screen name="acti-chat" options={{ headerShown: false }} />
         <Stack.Screen
           name="record-video"
           // 헤더는 여기 한 곳에서 숨긴다 — 화면이 따로 바꾸면 iOS에서 다시 그릴 때마다 뒤집혀 깜빡였다.

@@ -46,6 +46,8 @@ public enum LlmStep {
     LINE_NOTE("note.line", LlmFeature.PRACTICE_NOTE),
     /** 찍을 대사 같이 만들기(SOMA-721). 계량만 보낸다({@link LlmFeature#recordsContent()}). */
     SCRIPT_COCREATE("script.cocreate", LlmFeature.READING_COCREATE),
+    /** 액티한테 질문하기(SOMA-1423). 계량만 보낸다({@link LlmFeature#recordsContent()}). */
+    ACTI_CHAT("acti-chat", LlmFeature.READING_ACTI_CHAT),
     /** 고품질 목소리 한 줄(cloud-voice.md). 계량만 보내고, 사용량은 글자 수·UTF-8 바이트 수다. */
     VOICE("voice", LlmFeature.READING_CLOUD_VOICE),
     /** 챌린지 AI 리포트(challenge.ai-report). 계량만 보낸다. */

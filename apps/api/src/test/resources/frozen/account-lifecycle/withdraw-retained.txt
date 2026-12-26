@@ -10,6 +10,10 @@ account_cleanup_operations: 2행 → 10행
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='object_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: ["users/본인/portfolio/1.jpg","users/본인/portfolio/pending.jpg"]>, updated_at=<now>, user_id=<본인>
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='object_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: ["users/본인/profile/pending.jpg","users/본인/profile/photo.jpg"]>, updated_at=<now>, user_id=<본인>
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='revenuecat_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: <본인>>, updated_at=<now>, user_id=<본인>
+acti_chat_messages: 2행 → 1행
+  user_id=본인: 1 → 0
+  user_id=남: 1 → 1
+  - <본인/액티 채팅>
 actor_journals: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -389,6 +393,7 @@ BEGIN
   delete scripts
   delete script_imports
   delete script_cocreations
+  delete acti_chat_messages
   select videos for update
   update ai_jobs
   delete actor_journals

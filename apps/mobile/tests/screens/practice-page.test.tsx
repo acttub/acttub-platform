@@ -165,9 +165,12 @@ describe('액티 권유', () => {
     await fireEvent.press(screen.getByRole('button', { name: '촬영하기, 대본 보며 찍어요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
     // 코칭을 한 번도 안 했으면 목적을 묻지 않는 첫 코칭.
-    await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 영상이나 말로 물어봐요' }));
+    await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 찍은 영상을 보고 코칭해요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/upload', params: { first: '1' } });
-    expect(logged('practice_step_tap')).toEqual([{ step: 'read', to: 'start' }, { step: 'shoot' }, { step: 'coach' }]);
+    // 네 번째 칸은 액티 채팅(SOMA-1423).
+    await fireEvent.press(screen.getByRole('button', { name: '액티한테 질문하기, 연기 고민, 뭐든 물어봐요' }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/acti-chat', params: { from: 'practice' } });
+    expect(logged('practice_step_tap')).toEqual([{ step: 'read', to: 'start' }, { step: 'shoot' }, { step: 'coach' }, { step: 'ask' }]);
 
     // 다시 누르면 접힌다.
     await fireEvent.press(screen.getByRole('button', { name: '다른 연습' }));
@@ -179,7 +182,7 @@ describe('액티 권유', () => {
     await render(<PracticePage />);
     await screen.findByText('최근 코칭');
     await fireEvent.press(screen.getByRole('button', { name: '다른 연습' }));
-    await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 영상이나 말로 물어봐요' }));
+    await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 찍은 영상을 보고 코칭해요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/upload');
   });
 

@@ -173,13 +173,11 @@ describe('머리 설정 버튼', () => {
 });
 
 describe('영상을 고르기 전', () => {
-  test('막힌 곳 풀기를 고르고 영상 없이 말로를 누르면 막힌 곳 풀기로 바로 말로 코칭을 시작한다(SOMA-1237)', async () => {
+  test('영상 고르기에 「영상 없이 말로」 길이 없다 — 말로 묻기는 액티한테 질문하기로 옮겼다(SOMA-1423)', async () => {
     await render(<UploadScreen />);
     await toSourceStep('막힌 곳 풀기');
-    await fireEvent.press(screen.getByRole('radio', { name: /영상 없이 말로/ }));
-    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/coach'));
-    expect(api.createPractice).toHaveBeenCalledWith({ request_id: expect.any(String), session_purpose: 'stuck' });
+    expect(screen.getByRole('radio', { name: /지금 찍기/ })).toBeOnTheScreen();
+    expect(screen.queryByRole('radio', { name: /영상 없이 말로/ })).not.toBeOnTheScreen();
   });
 
   test('세션 목적부터 묻고, 목적을 고르고 다음을 누르면 영상 고르기로 간다 — 나가면 영상 없이 나갔다고 센다', async () => {
@@ -260,20 +258,6 @@ describe('영상을 고르기 전', () => {
 });
 
 describe('첫 코칭(코칭 탭 「처음」에서 옴, SOMA-984)', () => {
-  test('영상 없이 말로를 고르면 권리 체크 없이 목적을 다시 묻지 않고 바로 말로 코칭을 시작한다 — 평가 받기는 고민 상담으로(SOMA-1237)', async () => {
-    mockParams = { first: '1' };
-    const view = await render(<UploadScreen />);
-    expect(screen.getByRole('checkbox')).toBeOnTheScreen();
-
-    await fireEvent.press(screen.getByRole('radio', { name: /영상 없이 말로/ }));
-    expect(screen.queryByRole('checkbox')).not.toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/coach'));
-    expect(api.createPractice).toHaveBeenCalledWith({ request_id: expect.any(String), session_purpose: 'concern' });
-    await view.unmount();
-    expect(logged('practice_upload_exit')).toEqual([]);
-  });
-
   test('목적을 묻지 않고 영상 고르기부터 열고, 단계 표시가 없다', async () => {
     mockParams = { first: '1' };
     await render(<UploadScreen />);
@@ -319,73 +303,8 @@ describe('첫 코칭(코칭 탭 「처음」에서 옴, SOMA-984)', () => {
   });
 });
 
-describe('영상 없이 말로 시작이 막힐 때(SOMA-1237)', () => {
-  async function pressTalk(purpose: string) {
-    const view = await render(<UploadScreen />);
-    await toSourceStep(purpose);
-    await fireEvent.press(screen.getByRole('radio', { name: /영상 없이 말로/ }));
-    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
-    return view;
-  }
+describe('무료 코칭 한도(SOMA-818)', () => {
   const sentBodies = () => (api.createPractice as jest.Mock).mock.calls.map(([body]) => body);
-
-  test('무료 한도면 한도 확인창을 띄우고, 광고로 1회를 받으면 같은 요청 id로 다시 시작한다', async () => {
-    (api.createPractice as jest.Mock)
-      .mockRejectedValueOnce(serverError(429, 'free_daily_coaching_limit'))
-      .mockResolvedValueOnce({ id: 'p1', root_id: 'p1', ordinal: 1 });
-    await pressTalk('인물 이해하기');
-
-    await fireEvent.press(await screen.findByRole('button', { name: '광고 다 봄' }));
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/coach'));
-    const [first, second] = sentBodies();
-    expect(second).toEqual(first);
-    expect(first).toEqual({ request_id: expect.any(String), session_purpose: 'character' });
-    expect(screen.queryByRole('button', { name: '광고 다 봄' })).not.toBeOnTheScreen();
-  });
-
-  test('진행 중인 회차가 있으면 알리고 그 회차의 액티 화면으로 간다 — 영상 없이 나갔다고 세지 않는다', async () => {
-    (api.createPractice as jest.Mock).mockRejectedValue(serverError(409, 'practice_in_progress'));
-    (api.listPracticeGroups as jest.Mock).mockResolvedValue({ groups: [{ root_id: 'r1', in_progress_practice_id: 'open-1' }] });
-    const view = await pressTalk('막힌 곳 풀기');
-
-    expect(await screen.findByText('진행 중인 연습이 있어요')).toBeOnTheScreen();
-    expect(api.listPracticeGroups).toHaveBeenCalledWith('all');
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/coach', params: { practiceId: 'open-1' } }));
-    await view.unmount();
-    expect(logged('practice_upload_exit')).toEqual([]);
-  });
-
-  test('진행 중이라는데 그 회차를 찾지 못하면 찾지 못했다고 알리고 머문다', async () => {
-    (api.createPractice as jest.Mock).mockRejectedValue(serverError(409, 'practice_in_progress'));
-    (api.listPracticeGroups as jest.Mock).mockRejectedValue(new Error('down'));
-    await pressTalk('막힌 곳 풀기');
-
-    expect(await screen.findByText('진행 중인 코칭을 찾지 못했어요. 다시 눌러 주세요.')).toBeOnTheScreen();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
-  });
-
-  test('연결이 끊기면 알리고, 다시 누르면 같은 요청 id로 보낸다', async () => {
-    (api.createPractice as jest.Mock)
-      .mockRejectedValueOnce(serverError(503))
-      .mockResolvedValueOnce({ id: 'p1', root_id: 'p1', ordinal: 1 });
-    await pressTalk('평가 받기');
-
-    expect(await screen.findByText('연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/coach'));
-    const [first, second] = sentBodies();
-    expect(second).toEqual(first);
-    expect(first.session_purpose).toBe('concern');
-  });
-
-  test('그 밖의 실패는 다시 누르라고 알리고 머문다', async () => {
-    (api.createPractice as jest.Mock).mockRejectedValue(serverError(400, 'bad_request'));
-    await pressTalk('인물 이해하기');
-
-    expect(await screen.findByText('코칭을 시작하지 못했어요. 다시 눌러 주세요.')).toBeOnTheScreen();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: '질문 받기' })).toBeOnTheScreen();
-  });
 
   test('영상으로 시작하다 무료 한도에 걸려도 광고 뒤 같은 영상·요청 id로 다시 시작한다', async () => {
     (api.createPractice as jest.Mock)

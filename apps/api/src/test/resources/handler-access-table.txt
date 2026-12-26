@@ -9,6 +9,8 @@ GET /health - skip skip
 GET /internal/warmup - verify skip
 POST /internal/warmup - verify skip
 GET /internal/warmup/gated gatedUser verify skip
+GET /v2/acti-chat/messages gatedUser verify require
+POST /v2/acti-chat/messages gatedUser verify require
 GET /v2/admin/actor-names - skip skip
 POST /v2/admin/ad-images - skip skip
 GET /v2/admin/ad-settings - skip skip

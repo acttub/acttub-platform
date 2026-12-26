@@ -16,6 +16,10 @@ account_cleanup_operations: 2행 → 14행
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='revenuecat_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: <본인>>, updated_at=<now>
   ~ <본인/기다리는 정리>
       user_id: <본인> → NULL
+acti_chat_messages: 2행 → 1행
+  user_id=본인: 1 → 0
+  user_id=남: 1 → 1
+  - <본인/액티 채팅>
 actor_journals: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
@@ -396,6 +400,7 @@ BEGIN
   delete scripts
   delete script_imports
   delete script_cocreations
+  delete acti_chat_messages
   select videos for update
   select upload_intents, videos
   insert account_cleanup_operations

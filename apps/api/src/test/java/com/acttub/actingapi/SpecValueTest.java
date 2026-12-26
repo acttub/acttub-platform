@@ -44,6 +44,7 @@ import com.acttub.actingapi.community.community.app.CommunityImageService;
 import com.acttub.actingapi.account.portfolio.domain.CreditRules;
 import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
 import com.acttub.actingapi.reading.reading.app.ScriptPlan;
+import com.acttub.actingapi.reading.reading.domain.ActiChatRules;
 import com.acttub.actingapi.reading.reading.domain.CocreateRules;
 import com.acttub.actingapi.reading.reading.domain.LineMatch;
 import com.acttub.actingapi.reading.reading.domain.ReadingVoiceMaterial;
@@ -325,6 +326,17 @@ class SpecValueTest {
                 number(READING + "cocreate.md", "영어 기준은 대사 (\\d+)자 = 1초", CocreateRules.CHARS_PER_SECOND_EN),
                 number(READING + "cocreate.md", "안전 금지어·지문 (\\d+)자", CocreateRules.DIRECTION_MAX),
                 number(READING + "cocreate.md", "지문 (\\d+)자이며", CocreateRules.DIRECTION_MAX_EN),
+                number(READING + "acti-chat.md", "무료 한도가 걸리는 회원은 하루 질문 (\\d+)개", ActiChatRules.FREE_DAILY),
+                number(READING + "acti-chat.md", "무료 한도 꺼짐\\)은 하루 질문 (\\d+)개", ActiChatRules.DAILY),
+                number(READING + "acti-chat.md", "무료 한도가 걸리는 회원이 하루 (\\d+)개 초과", ActiChatRules.FREE_DAILY),
+                number(READING + "acti-chat.md", "그 밖의 회원이 하루 (\\d+)개 초과", ActiChatRules.DAILY),
+                number(READING + "acti-chat.md", "앞뒤 공백을 뺀 1~(\\d+)자", ActiChatRules.MAX_TEXT),
+                number(READING + "acti-chat.md", "최근 메시지 (\\d+)개를 함께 보낸다", ActiChatRules.HISTORY),
+                number(READING + "acti-chat.md", "limit 1~(\\d+)", ActiChatRules.PAGE_MAX),
+                number(READING + "acti-chat.md", "기본 (\\d+)개씩", ActiChatRules.PAGE),
+                number(READING + "acti-chat.md", "말풍선 1~(\\d+)개", ActiChatRules.MAX_BUBBLES),
+                number(READING + "acti-chat.md", "보기 0~(\\d+)개", ActiChatRules.MAX_CHOICES),
+                number(READING + "acti-chat.md", "보낸 지 (\\d+)분 안", ActiChatRules.STALE_MINUTES),
 
                 // account.portfolio·withdraw·consent
                 list(ACCOUNT + "portfolio.md", "저장 값은 ([a-z·]+)다", dbValues(PortfolioCreditKind.values())),

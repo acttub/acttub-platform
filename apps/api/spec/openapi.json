@@ -4439,6 +4439,107 @@
         } ]
       }
     },
+    "/v2/acti-chat/messages" : {
+      "get" : {
+        "tags" : [ "v2-acti-chat" ],
+        "summary" : "List Acti Chat Messages",
+        "description" : "채팅 기록, 오래된 순. before 는 지금 보이는 가장 오래된 메시지 id 이고 그보다 앞의 것을 준다(limit 1~50, 기본 30).\n답을 기다리는 질문은 싣지 않는다. 없는 id·남의 id 는 422 acti_chat_invalid_cursor.",
+        "operationId" : "list_acti_chat_messages_v2_acti_chat_messages_get",
+        "parameters" : [ {
+          "name" : "before",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Before"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "anyOf" : [ {
+              "type" : "integer",
+              "maximum" : 50,
+              "minimum" : 1
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Limit"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ActiChatHistory"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "v2-acti-chat" ],
+        "summary" : "Send Acti Chat Message",
+        "description" : "질문을 보내고 액티의 답(말풍선 1~3개·보기·대본 인용)을 받는다. 새로 답하면 201, 같은 request_id 로 다시 오면 먼저 받은 답을\n200 으로 준다. 같은 request_id 가 아직 답을 기다리는 중이면 409 acti_chat_in_progress. script_id 를 주면 그 대본 원문을\n근거로 답한다(없는 것·남의 것 404 script_not_found). 글이 비었거나 1000자를 넘거나 reply_to_line_id 가 그 대본의 줄이\n아니면 422 acti_chat_invalid_message. 하루(한국 시간 자정부터) 한도를 넘으면 무료 한도가 걸리는 회원은 10개 초과 429\nfree_acti_chat_daily_limit, 그 밖은 100개 초과 429 acti_chat_daily_limit. 모델이 실패하면 502 acti_chat_failed(질문을\n남기지 않아 같은 request_id 로 다시 보낼 수 있다).",
+        "operationId" : "send_acti_chat_message_v2_acti_chat_messages_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActiChatSendRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "답했다",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ActiChatSent"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "같은 request_id 의 재전송",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ActiChatSent"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/videos/{video_id}" : {
       "get" : {
         "tags" : [ "v2-videos" ],
@@ -13147,6 +13248,178 @@
         "required" : [ "event", "slot" ],
         "title" : "AdEventRequest"
       },
+      "ActiChatSendRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "request_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Request Id"
+          },
+          "text" : {
+            "type" : "string",
+            "description" : "앞뒤 공백을 뺀 1~1000자",
+            "title" : "Text"
+          },
+          "script_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Script Id"
+          },
+          "reply_to_line_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Reply To Line Id"
+          }
+        },
+        "required" : [ "request_id", "text" ],
+        "title" : "ActiChatSendRequest"
+      },
+      "ActiChatMessage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "role" : {
+            "type" : "string",
+            "enum" : [ "actor", "acti" ],
+            "title" : "Role"
+          },
+          "text" : {
+            "type" : "string",
+            "description" : "질문은 보낸 글, 답은 말풍선을 빈 줄로 이은 글",
+            "title" : "Text"
+          },
+          "bubbles" : {
+            "type" : "array",
+            "description" : "답은 말풍선 1~3개, 질문은 보낸 글 하나",
+            "items" : {
+              "type" : "string"
+            },
+            "title" : "Bubbles"
+          },
+          "choices" : {
+            "type" : "array",
+            "description" : "답 아래 누를 보기 0~3개. 질문은 비어 있다",
+            "items" : {
+              "type" : "string"
+            },
+            "title" : "Choices"
+          },
+          "quotes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ActiChatQuote"
+            },
+            "title" : "Quotes"
+          },
+          "script_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Script Id"
+          },
+          "script_title" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "붙인 대본의 제목. 대본이 없거나 지워졌으면 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Script Title"
+          },
+          "reply_to_line_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Reply To Line Id"
+          },
+          "request_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Request Id"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          }
+        },
+        "required" : [ "bubbles", "choices", "created_at", "id", "quotes", "reply_to_line_id", "request_id", "role", "script_id", "script_title", "text" ],
+        "title" : "ActiChatMessage"
+      },
+      "ActiChatQuote" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "bubble" : {
+            "type" : "integer",
+            "description" : "인용이 든 말풍선(0부터)",
+            "title" : "Bubble"
+          },
+          "text" : {
+            "type" : "string",
+            "description" : "「」 안 글",
+            "title" : "Text"
+          },
+          "line_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "그 글이 든 대본 줄",
+            "title" : "Line Id"
+          },
+          "line_index" : {
+            "type" : "integer",
+            "description" : "대본 안 줄 순서(0부터)",
+            "title" : "Line Index"
+          }
+        },
+        "required" : [ "bubble", "line_id", "line_index", "text" ],
+        "title" : "ActiChatQuote"
+      },
+      "ActiChatSent" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "question" : {
+            "$ref" : "#/components/schemas/ActiChatMessage"
+          },
+          "answer" : {
+            "$ref" : "#/components/schemas/ActiChatMessage"
+          },
+          "daily_left" : {
+            "type" : "integer",
+            "description" : "방금 보낸 질문까지 센 뒤 오늘(한국 시간 자정부터) 더 물을 수 있는 수",
+            "title" : "Daily Left"
+          },
+          "free_limited" : {
+            "type" : "boolean",
+            "description" : "무료 한도가 걸리는 회원인가. false 면 daily_left 는 Pro 등의 한도로 센 값이다",
+            "title" : "Free Limited"
+          }
+        },
+        "required" : [ "answer", "daily_left", "free_limited", "question" ],
+        "title" : "ActiChatSent"
+      },
       "VideoPatch" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -16944,6 +17217,36 @@
         },
         "required" : [ "disclaimer", "notices", "universities", "updated_at" ],
         "title" : "AdmissionsResponse"
+      },
+      "ActiChatHistory" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "messages" : {
+            "type" : "array",
+            "description" : "오래된 순",
+            "items" : {
+              "$ref" : "#/components/schemas/ActiChatMessage"
+            },
+            "title" : "Messages"
+          },
+          "has_more" : {
+            "type" : "boolean",
+            "description" : "더 앞의 메시지가 있는가",
+            "title" : "Has More"
+          },
+          "daily_left" : {
+            "type" : "integer",
+            "description" : "오늘(한국 시간 자정부터) 더 물을 수 있는 수",
+            "title" : "Daily Left"
+          },
+          "free_limited" : {
+            "type" : "boolean",
+            "title" : "Free Limited"
+          }
+        },
+        "required" : [ "daily_left", "free_limited", "has_more", "messages" ],
+        "title" : "ActiChatHistory"
       },
       "HealthResponse" : {
         "type" : "object",

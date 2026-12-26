@@ -1588,6 +1588,24 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   AdMob 콜백 `GET /v2/coaching-rewards/ssv` 는 ClientVersionFilter·AccessTokenFilter·ConsentGateInterceptor 밖이고
   (`CoachingRewardGateExemptionTest`), 서명 검사는 `integration/admob/AdMobRewardVerifier` 다. 탈퇴는 행을 지운다.
 
+### 6-32. 액티한테 질문하기 (SOMA-1423)
+
+- 행동 계약은 [reading.acti-chat](../../docs/specs/reading/acti-chat.md)이 정본이고 `ActiChatRulesTest`·`ActiChatServiceTest`·`ActiChatIT`가 지킨다.
+  늘 켜진 경로(`/v2/acti-chat/messages`)라 OpenAPI 스냅샷과 웹·앱 생성 타입에 든다.
+- 자리: `reading/reading` 기능이다. 근거로 읽는 `scripts`·`script_lines` 의 주인이 이 기능이고(테이블 주인), 모듈 순서상 그 표를 읽을 수
+  있는 가장 앞의 도메인이 reading 이다. 무료 판정은 대본 같이 만들기와 같은 `ScriptPlan`(구현은 결제 쪽)이다.
+- 표 `acti_chat_messages`(V127)는 `ActiChatMessageEntity` 가 매핑하고 문장은 `ActiChatMessageJpaRepository` 의 HQL 이다. 메시지 하나가 한 줄이고,
+  (user_id, request_id, role) 유일이다. 질문 줄을 먼저 넣고(`ON CONFLICT DO NOTHING`) 답이 오면 같은 request_id 로 답 줄을 넣는다.
+  `seq`(IDENTITY)가 기록의 순서와 커서다 — 같은 시각에 넣은 질문과 답도 차례가 갈린다. 사람에 ON DELETE CASCADE, 붙인 대본·답장한 줄에
+  ON DELETE SET NULL 이다. 답의 구조(말풍선·보기·인용)는 `reply` 의 JSON 글이고 질문 줄은 NULL 이다.
+- 질문 넣기는 `users` 행을 `AccountRowLock#lockActive` 로 잡고 오늘 질문 수를 센 뒤 넣는 한 트랜잭션이다 — 같은 사람의 겹친 질문도 한도를
+  넘지 않는다. 붙인 대본 행은 그 뒤 `FOR SHARE` 로 잡는다(탈퇴·대본 삭제와 같은 사람 → 대본 차례). 그사이 대본이 지워졌으면 연결 없이 넣는다.
+  답 넣기도 `users` 행을 다시 잡고 활성일 때만 넣는다.
+- 모델 호출은 트랜잭션 밖이다(§5-4). 실패하거나 쓸 수 없는 답이면 답이 없는 질문 줄만 지운다(`deleteQuestion`). 모델은 @Primary 코칭 키
+  클라이언트와 `ACTTUB_ACTI_CHAT_MODEL`(기본 gemini-3-flash-preview)이고 기록 단계는 `acti-chat`(계량만)이다. 지연 경고에서 빼는 긴 POST
+  목록(`HttpMonitoringConfiguration.LONG_POST_ROUTES`)에 든다.
+- 탈퇴의 리딩 파기(`PostgresReadingAccountErasure`)가 같이 만들기 기록 다음에 행을 지운다. 게스트는 쓰지 못해 이관(`PostgresReadingOwnership`)에 없다.
+
 ## 7. 보존 규칙 — 되돌리면 안 되는 결정
 
 1. **좋아요 카운트는 재집계다.** 증감 방식이 "두 번 눌리면 2 증가" 하던 버그 때문에 의도적으로

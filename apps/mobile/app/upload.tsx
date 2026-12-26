@@ -67,7 +67,7 @@ import {
   startFailure,
   type BlockageDraft,
 } from '@/lib/practice/start';
-import { startPractice, takeContinueOrigin } from '@/lib/practice/session-state';
+import { takeContinueOrigin } from '@/lib/practice/session-state';
 import {
   blockageCategoryFor,
   DEFAULT_PURPOSE,
@@ -75,7 +75,6 @@ import {
   previousUploadStep,
   SESSION_PURPOSES,
   stepperIndex,
-  talkPurposeFor,
   type SessionPurpose,
   type UploadStep,
 } from '@/lib/practice/session-purpose';
@@ -147,10 +146,8 @@ export default function UploadScreen() {
   // usePreventRemove 는 렌더된 값을 보므로 풀린 값이 반영된 다음 틱에 이동한다.
   const [leaving, setLeaving] = useState(false);
   // 영상 단계의 고른 길(기본 없음) — 권리 체크 뒤 「질문 받기」를 누르면 그 길로 간다.
-  const [sourceChoice, setSourceChoice] = useState<'record' | 'gallery' | 'talk' | null>(null);
-  // 영상 없이 말로(SOMA-1237) — 연습 탭 「다른 방법으로 코칭 받기」를 뺀(12/9) 뒤로 말로 코칭(/talk)은 여기서만 연다.
-  // 다음 테이크(이어하기)는 영상으로 잇는 일이라 두지 않는다.
-  const talkChoice = !plan.continueFrom;
+  // 「영상 없이 말로」(SOMA-1237)는 액티한테 질문하기(SOMA-1423)로 바뀌어 뺐다. 코칭 받기는 찍은 영상으로만 한다.
+  const [sourceChoice, setSourceChoice] = useState<'record' | 'gallery' | null>(null);
   const [reasonSheet, setReasonSheet] = useState(false);
   const [waitPanel, setWaitPanel] = useState(false);
   // P3.26 올리기 옵션 — 고르면 시작 요청에 싣는다. 고르지 않으면 null(옵션 없이 올린다).
@@ -497,56 +494,6 @@ export default function UploadScreen() {
     }
   };
 
-  // 영상 없이 말로(SOMA-1237) — 앞에서 고른 목적을 말로 코칭 목적으로 옮겨 바로 시작한다. 말로 코칭 목적 화면(/talk)을 다시 거치지 않는다.
-  // 시작 방식은 그 화면과 같다(영상 없는 회차를 만들고 회차 id 없이 코치 화면을 연다).
-  const startTalk = async () => {
-    if (startLockRef.current || starting) return;
-    startLockRef.current = true;
-    setStarting(true);
-    setError(null);
-    try {
-      const sessionPurpose = talkPurposeFor(purpose);
-      const attempt = attemptFor(attemptRef.current, `talk:${sessionPurpose}`, newRequestId);
-      attemptRef.current = attempt;
-      const practice = await api.createPractice({ request_id: attempt.requestId, session_purpose: sessionPurpose });
-      startedRef.current = true;
-      startPractice({
-        practiceId: practice.id,
-        rootId: practice.root_id,
-        ordinal: practice.ordinal,
-        conversationId: null,
-        createdAt: practice.created_at,
-        scene: { situation: '', character: '', goal: '' },
-        videoUri: '',
-        playbackUrl: null,
-      });
-      logEvent('practice_start', { ordinal: 1, continued: false, without_video: true });
-      leaveThen(() => router.replace('/coach'));
-    } catch (e) {
-      const failure = startFailure(e);
-      if (failure.kind === 'free_limit') {
-        setFreeLimit(true);
-        return;
-      }
-      if (failure.kind === 'in_progress') {
-        const open = await api
-          .listPracticeGroups('all')
-          .then(({ groups }) => inProgressPracticeId(groups))
-          .catch(() => null);
-        if (open) {
-          startedRef.current = true;
-          void alert({ title: t('start.inProgressTitle'), message: t('start.inProgressBody') });
-          leaveThen(() => router.replace({ pathname: '/coach', params: { practiceId: open } }));
-          return;
-        }
-      }
-      setError(failure.kind === 'offline' ? t('start.offline') : failure.kind === 'in_progress' ? t('talk.inProgressMissing') : t('talk.failed'));
-    } finally {
-      startLockRef.current = false;
-      setStarting(false);
-    }
-  };
-
   useEffect(() => {
     if (waitPanel && !uploading && videoId && !starting && !leaving) {
       setWaitPanel(false);
@@ -597,13 +544,10 @@ export default function UploadScreen() {
     noteBlocked();
   };
   // 영상을 고르기 전에는 길(지금 찍기·갤러리)을 고르고 권리를 체크해야 「질문 받기」가 열리고, 누르면 그 길로 간다.
-  // 영상 없이 말로는 올릴 영상이 없어 권리 체크 없이 열리고, 앞에서 고른 목적으로 바로 말로 코칭을 시작한다(SOMA-1237).
-  const talkPicked = !picked && sourceChoice === 'talk';
-  const canSubmit = picked ? ready : talkPicked || (Boolean(sourceChoice) && agreedRights);
+  const canSubmit = picked ? ready : Boolean(sourceChoice) && agreedRights;
   const submitPress = () => {
     if (picked) return ready ? void start() : uploading && agreedRights ? setWaitPanel(true) : pressBlocked();
     if (!canSubmit) return pressBlocked();
-    if (talkPicked) return void startTalk();
     if (sourceChoice === 'record') record();
     else void pickFromGallery();
   };
@@ -757,17 +701,6 @@ export default function UploadScreen() {
                   phLabel="upload_source_gallery"
                   onPress={() => setSourceChoice('gallery')}
                 />
-                {talkChoice && (
-                  <ChoiceCard
-                    title={t('upload.sourceTalk')}
-                    sub={t('upload.sourceTalkSub')}
-                    icon="message-circle"
-                    tint="amber"
-                    selected={sourceChoice === 'talk'}
-                    phLabel="upload_source_talk"
-                    onPress={() => setSourceChoice('talk')}
-                  />
-                )}
               </View>
             )}
 
@@ -784,8 +717,7 @@ export default function UploadScreen() {
 
           {/* 영상 단계 맨 아래 — 권리 체크(pen 옛 장면 단계의 체크 모양), 시작 버튼, 무엇이 모자란지(SOMA-778). */}
           <View style={styles.bottom}>
-            {/* 영상 없이 말로를 고르면 올릴 영상이 없어 권리 체크를 숨긴다(SOMA-1237). */}
-            {!talkPicked && <Pressable
+            <Pressable
               style={styles.rightsRow}
               onPress={toggleRights}
               disabled={locked}
@@ -793,7 +725,7 @@ export default function UploadScreen() {
               accessibilityState={{ checked: agreedRights, disabled: locked }}>
               <Checkbox checked={agreedRights} />
               <Text style={styles.rightsText}>{t('upload.rights')}</Text>
-            </Pressable>}
+            </Pressable>
             <Pressable
               style={[styles.submit, uploading || starting ? styles.submitBusy : !canSubmit && styles.submitDisabled]}
               onPress={submitPress}
@@ -851,7 +783,7 @@ export default function UploadScreen() {
         onRewarded={() => {
           // 광고를 보고 1회를 받았다(SOMA-1067) — 같은 요청으로 바로 다시 시작한다.
           setFreeLimit(false);
-          void (talkPicked ? startTalk() : start());
+          void start();
         }}
       />
     </SafeAreaView>
