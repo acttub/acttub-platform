@@ -26,9 +26,11 @@ class AppConfigConfigurationTest {
     void 기본값은_앱에_들어_있던_값과_같다() throws Exception {
         AppConfig c = load("");
         assertThat(c.rating()).isEqualTo(new AppConfig.Rating(2, 2, 7, 3));
-        // 넘김 받아쓰기 비율은 앱 기본값과 같은 0.9다(SOMA-804). 11/2 0.7로 낮췄지만 앱 설정이 401이라 내려가지 않다가
+        // 넘김 받아쓰기 비율은 0.9로 시작했다(SOMA-804). 11/2 0.7로 낮췄지만 앱 설정이 401이라 내려가지 않다가
         // 11/3 401을 고친 뒤 모든 앱이 0.7을 받자, 대사 중간의 사이에서 다음 줄로 넘어간다는 제보가 왔다(11/5).
-        assertThat(c.reading()).isEqualTo(new AppConfig.Reading(0.015, 1800, 400, 60000, 1300, 0.9, 0.72, 0.3, 0.8, 3, 1800));
+        // 12/26 「다음 줄로 안 넘어가요」 평가로 말 끝 1.2초·보조 넘김 1.2초·비율 0.8로 줄였다(SOMA-1422). 이 세 칸은
+        // 앱 기본값(1800·0.9·1800)과 다르다 — 앱 기본값은 서버 설정을 못 받을 때만 쓴다.
+        assertThat(c.reading()).isEqualTo(new AppConfig.Reading(0.015, 1200, 400, 60000, 1300, 0.8, 0.72, 0.3, 0.8, 3, 1200));
         assertThat(c.cocreate().emotions()).containsExactly("서운함", "설렘", "분노", "슬픔", "긴장", "담담함");
         assertThat(c.cocreate().situations()).containsExactly("오랜만의 재회", "이별", "오디션 직전", "가족 다툼", "고백", "사과");
         // 한국어가 아닌 기기용 칩(SOMA-1033) — 보이는 순서는 한국어 칩과 같은 뜻 순서다.
@@ -62,17 +64,17 @@ class AppConfigConfigurationTest {
         Files.writeString(nulled, """
                 { "reading": { "stable_advance_ms": null } }
                 """);
-        assertThat(load(nulled.toString()).reading().stableAdvanceMs()).as("null 은 끔이 아니라 기본값").isEqualTo(1800);
+        assertThat(load(nulled.toString()).reading().stableAdvanceMs()).as("null 은 끔이 아니라 기본값").isEqualTo(1200);
         Path big = dir.resolve("big.json");
         Files.writeString(big, """
                 { "reading": { "stable_advance_ms": 60001 } }
                 """);
-        assertThat(load(big.toString()).reading().stableAdvanceMs()).isEqualTo(1800);
+        assertThat(load(big.toString()).reading().stableAdvanceMs()).isEqualTo(1200);
         Path negative = dir.resolve("negative.json");
         Files.writeString(negative, """
                 { "reading": { "stable_advance_ms": -1 } }
                 """);
-        assertThat(load(negative.toString()).reading().stableAdvanceMs()).isEqualTo(1800);
+        assertThat(load(negative.toString()).reading().stableAdvanceMs()).isEqualTo(1200);
     }
     @Test
     void 덮을_파일은_칸마다_덮고_잘못된_칸은_기본값으로_돌린다() throws Exception {
@@ -80,7 +82,7 @@ class AppConfigConfigurationTest {
         Files.writeString(file, """
                 {
                   "rating": { "coach_every": 5 },
-                  "reading": { "silence_ms": -1, "advance_coverage": 0.8, "monologue_pass": 0.1 },
+                  "reading": { "silence_ms": -1, "advance_coverage": 0.85, "monologue_pass": 0.1 },
                   "cocreate": { "emotions": ["설렘", "없는 감정"], "situations": ["  ", "첫 만남"] },
                   "home_tips": { "ko": ["새 팁"] },
                   "challenge": { "entry_min_seconds": 5, "entry_max_seconds": 999, "durations_days": [30] }
@@ -88,8 +90,8 @@ class AppConfigConfigurationTest {
                 """);
         AppConfig c = load(file.toString());
         assertThat(c.rating()).isEqualTo(new AppConfig.Rating(5, 2, 7, 3));
-        assertThat(c.reading().silenceMs()).as("음수는 기본값").isEqualTo(1800);
-        assertThat(c.reading().advanceCoverage()).isEqualTo(0.8);
+        assertThat(c.reading().silenceMs()).as("음수는 기본값").isEqualTo(1200);
+        assertThat(c.reading().advanceCoverage()).isEqualTo(0.85);
         assertThat(c.reading().monologuePass()).as("서버 판정선은 파일로 못 바꾼다").isEqualTo(0.72);
         assertThat(c.cocreate().emotions()).as("서버가 받지 않는 감정은 뺀다").containsExactly("설렘");
         assertThat(c.cocreate().situations()).containsExactly("첫 만남");

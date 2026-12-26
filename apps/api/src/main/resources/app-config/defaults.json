@@ -2,15 +2,15 @@
   "rating": { "coach_every": 2, "reading_every": 2, "min_gap_days": 7, "max_asks": 3 },
   "reading": {
     "vad_threshold": 0.015,
-    "silence_ms": 1800,
+    "silence_ms": 1200,
     "min_speech_ms": 400,
     "max_listen_ms": 60000,
     "speech_end_grace_ms": 1300,
-    "advance_coverage": 0.9,
+    "advance_coverage": 0.8,
     "monologue_missed_below": 0.3,
     "monologue_next_at": 0.8,
     "monologue_touch_min": 3,
-    "stable_advance_ms": 1800
+    "stable_advance_ms": 1200
   },
   "cocreate": {
     "emotions": ["서운함", "설렘", "분노", "슬픔", "긴장", "담담함"],
