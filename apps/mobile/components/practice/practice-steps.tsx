@@ -12,12 +12,14 @@ import { logEvent } from '@/lib/analytics';
 import { translate as t } from '@/lib/i18n';
 import type { SuggestKind, Suggestion } from '@/lib/practice/practice-suggest';
 
-export type PracticeStepKey = 'read' | 'shoot' | 'coach';
+export type PracticeStepKey = 'read' | 'shoot' | 'coach' | 'ask';
 
 const STEPS: { key: PracticeStepKey; title: string; sub: string; art: ImageRequireSource }[] = [
   { key: 'read', title: 'practiceTab.stepRead', sub: 'practiceTab.stepReadSub', art: MASCOT.reading },
   { key: 'shoot', title: 'practiceTab.stepShoot', sub: 'practiceTab.stepShootSub', art: MASCOT.slate },
   { key: 'coach', title: 'practiceTab.stepCoach', sub: 'practiceTab.stepCoachSub', art: MASCOT.coach },
+  // 네 번째 칸(SOMA-1423) — 순서 단계가 아니라 언제든 여는 액티 채팅이다.
+  { key: 'ask', title: 'practiceTab.stepAsk', sub: 'practiceTab.stepAskSub', art: MASCOT.wink },
 ];
 
 /** 권하는 걸음에 맞는 액티 — 읽기는 대본 든 액티, 찍기는 슬레이트, 코칭은 물음표. */
@@ -126,7 +128,7 @@ export function PracticeSuggest({
 }
 
 /**
- * 단계 줄 셋 — 대사 익히기 · 촬영하기 · 코칭 받기. 맨 위 권유의 「다른 연습」을 누르면 펼쳐진다(SOMA-1299).
+ * 단계 줄 — 대사 익히기 · 촬영하기 · 코칭 받기, 그 아래 액티한테 질문하기(SOMA-1423). 맨 위 권유의 「다른 연습」을 누르면 펼쳐진다(SOMA-1299).
  * 12/2 사용자 피드백으로 가로 칸 셋을 세로 버튼 줄로 바꿨다 — 가로로 늘어놓으니 누르는 버튼으로 안 보였고,
  * 지금 차례 칸만 파랗게 칠한 것(SOMA-1188 2-1)도 불편하다고 해서 셋 다 같은 모양으로 둔다(`current` 는 읽기 도우미용 표시만).
  * 줄마다 액티 그림 · 이름 · 작은 설명 · 오른쪽 꺾쇠. 셋 다 연한 파랑 바탕에 파란 이름(12/8·12/9 사용자).

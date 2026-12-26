@@ -248,7 +248,7 @@ describe('첫 사용자', () => {
     expect(screen.getByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
     const steps = screen.getAllByRole('button', { name: /^(대사 익히기|촬영하기|코칭 받기)$/ });
     expect(steps.map((b) => b.props.accessibilityLabel)).toEqual(['대사 익히기', '촬영하기', '코칭 받기']);
-    for (const sub of ['대본을 소리 내 읽어요', '대본 보며 찍어요', '영상이나 말로 물어봐요']) expect(screen.getByText(sub)).toBeOnTheScreen();
+    for (const sub of ['대본을 소리 내 읽어요', '대본 보며 찍어요', '찍은 영상을 보고 코칭해요']) expect(screen.getByText(sub)).toBeOnTheScreen();
     // 펼쳐지는 설명·고르기 칸·「다음」은 없다.
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: '다음' })).not.toBeOnTheScreen();

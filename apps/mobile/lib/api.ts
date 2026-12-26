@@ -6,6 +6,7 @@ import { readGeneration, rememberReadIfCurrent } from './last-reads';
 import { scriptTitle } from './reading/script-cards';
 import { normalizeAuditions, type AuditionPostingList } from './auditions';
 import type { CreateSampleScriptBody, ReviseSampleScriptBody, SampleScript } from './script-cocreate';
+import type { ActiChatPage, ActiChatSendBody, ActiChatSendResult } from './acti-chat/chat';
 import type { JournalAnswers, JournalUpdateBody, PracticeJournal } from './practice/journal';
 
 import Constants from 'expo-constants';
@@ -756,6 +757,24 @@ export const api = {
   /** 확정 — 「내 대본」(리딩)에 저장한다. 다시 불러도 같은 대본이다. */
   saveSampleScript(id: string): Promise<{ id: string; script_id: string }> {
     return request<{ id: string; script_id: string }>(`/v2/sample-scripts/${encodeURIComponent(id)}/save`, { method: 'POST' }, { timeoutMs: 20_000 });
+  },
+
+  // 액티한테 질문하기(SOMA-1423) ---------------------------------------------------------
+  /** 내 채팅 기록 — 오래된 순. `before` 는 지금 맨 위 메시지 id 다(그보다 앞의 것을 받는다). */
+  listActiChat(before?: string, limit?: number): Promise<ActiChatPage> {
+    const query = new URLSearchParams();
+    if (before) query.set('before', before);
+    if (limit) query.set('limit', String(limit));
+    const qs = query.toString();
+    return request<ActiChatPage>(`/v2/acti-chat/messages${qs ? `?${qs}` : ''}`, {}, { timeoutMs: 15_000 });
+  },
+
+  /**
+   * 질문을 보내고 액티 답을 그 자리에서 받는다(답 5~12초). 자동 재전송은 하지 않는다 — 실패하면 화면이 같은 request_id 로 다시
+   * 보낸다. 같은 request_id 는 같은 답이고, 아직 답을 쓰는 중이면 409 acti_chat_in_progress 다.
+   */
+  sendActiChat(body: ActiChatSendBody): Promise<ActiChatSendResult> {
+    return request<ActiChatSendResult>('/v2/acti-chat/messages', jsonInit(body), { timeoutMs: 60_000 });
   },
 
   getScriptImport(importId: string): Promise<ScriptImport> {

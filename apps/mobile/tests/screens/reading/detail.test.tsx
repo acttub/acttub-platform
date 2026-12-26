@@ -175,6 +175,17 @@ test('더보기를 열지 않아도 목소리 버튼으로 목소리 정하기�
   expect(mockRouter.push).toHaveBeenCalledWith('/reading/roles');
 });
 
+test('「액티에게 묻기」는 이 대본을 붙인 채로 액티 채팅을 연다(SOMA-1423)', async () => {
+  await show();
+  await screen.findByText('1회차');
+
+  await fireEvent.press(screen.getByRole('button', { name: '액티에게 묻기' }));
+  expect(mockRouter.push).toHaveBeenCalledWith({
+    pathname: '/acti-chat',
+    params: { scriptId: 's1', scriptTitle: '봄날의 대화', from: 'script' },
+  });
+});
+
 test('더보기의 대본 삭제는 확인을 받고 대본을 지운 뒤 내 대본으로 간다', async () => {
   const server = await show();
   await screen.findByText('1회차');

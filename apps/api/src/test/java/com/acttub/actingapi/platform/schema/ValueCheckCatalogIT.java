@@ -140,6 +140,8 @@ class ValueCheckCatalogIT {
             // 코치 대화 상태·말한 쪽은 저장소 SQL 만 쓴다. 옛 JPA 매핑과 함께 enum 을 지웠다(SOMA-589).
             "ck_coach_conversations_status",
             "ck_coach_messages_role",
+            // 액티 채팅(V127, SOMA-1423)의 말한 쪽(actor·acti)은 app 의 ActiChatRepository 상수가 들고 Schema Entity 가 문자열로 매핑한다.
+            "ck_acti_chat_messages_role",
             // 예약 장부의 상태는 보관함 저장소 SQL 만 쓴다. JPA 매핑과 함께 enum 을 지웠다(SOMA-589).
             "ck_upload_intents_status",
             // 가입 유입 출처(V26·V28)는 컨트롤러의 상수와 source/platform 조합 검사로 거르고 Schema Entity 가 문자열로

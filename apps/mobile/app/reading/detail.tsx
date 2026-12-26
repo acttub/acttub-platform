@@ -139,16 +139,25 @@ export default function ReadingDetail() {
             <Text style={styles.viewScriptText}>{t('reading.viewScript')}</Text>
             <Feather name="chevron-right" size={14} color={palette.blueDeep} />
           </Pressable>
-          {/* 배역별 목소리 입구를 ⋯ 밖에도 둔다 — ⋯ 하나뿐이라 목소리 정하기가 없어진 것처럼 보였다(SOMA-860). */}
-          <Button
-            size="sm"
-            label={t('reading.voicesButton')}
-            accessibilityLabel={t('reading.changeVoices')}
-            icon={<Feather name="volume-2" size={14} color={palette.blueDeep} />}
-            phLabel="reading_detail_voices"
-            style={styles.voices}
-            onPress={() => router.push('/reading/roles')}
-          />
+          <View style={styles.smallButtons}>
+            {/* 배역별 목소리 입구를 ⋯ 밖에도 둔다 — ⋯ 하나뿐이라 목소리 정하기가 없어진 것처럼 보였다(SOMA-860). */}
+            <Button
+              size="sm"
+              label={t('reading.voicesButton')}
+              accessibilityLabel={t('reading.changeVoices')}
+              icon={<Feather name="volume-2" size={14} color={palette.blueDeep} />}
+              phLabel="reading_detail_voices"
+              onPress={() => router.push('/reading/roles')}
+            />
+            {/* 이 대본을 붙인 채로 액티 채팅을 연다(SOMA-1423). 채팅은 하나라 다른 대본으로 묻던 대화에 이어진다. */}
+            <Button
+              size="sm"
+              label={t('reading.askActi')}
+              icon={<Feather name="message-circle" size={14} color={palette.blueDeep} />}
+              phLabel="reading_detail_ask_acti"
+              onPress={() => router.push({ pathname: '/acti-chat', params: { scriptId: script.id, scriptTitle: script.title, from: 'script' } })}
+            />
+          </View>
         </View>
 
         <Text style={styles.sectionTitle}>{t('reading.sessionsTitle')}</Text>
@@ -240,7 +249,7 @@ const styles = StyleSheet.create({
   meta: { ...type.caption, color: palette.textMeta },
   viewScript: { flexDirection: 'row', alignItems: 'center', gap: space[1], alignSelf: 'flex-start', paddingTop: space[1] },
   viewScriptText: { ...type.body2Bold, color: palette.blueDeep },
-  voices: { alignSelf: 'flex-start', marginTop: space[2] },
+  smallButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginTop: space[2] },
   sectionTitle: { ...type.headline, color: palette.text, paddingBottom: space[2] },
   row: {
     minHeight: 56,

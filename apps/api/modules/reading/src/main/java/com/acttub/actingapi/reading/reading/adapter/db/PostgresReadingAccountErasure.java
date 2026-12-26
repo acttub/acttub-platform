@@ -22,7 +22,7 @@ import org.springframework.stereotype.Repository;
 /**
  * 계정을 닫을 때 리딩 자료를 파기한다 (specs/reading 「리딩 자료의 이관·삭제·탈퇴」, account.withdraw).
  *
- * <p>대본·배역·줄·회차·회차 평가·암기 상태·나누기 요청·같이 만들기 기록은 <b>행째</b> 지운다 — 연습 기록과 달리 사람과 끊어
+ * <p>대본·배역·줄·회차·회차 평가·암기 상태·나누기 요청·같이 만들기 기록·액티 채팅 기록은 <b>행째</b> 지운다 — 연습 기록과 달리 사람과 끊어
  * 남기지 않는다. 녹음은 보관 동의자 것만 남긴다: 회차·줄 연결을 비우고 {@code user_id} 를 유지해 탈퇴 3년 뒤의 파기
  * ({@link #purgeOf})가 지운다. 동의가 없으면 행(음성과 전사)을 지우고 객체 키를 같은 트랜잭션에서 장부
  * ({@code reading_recording_delete})에 올린다.
@@ -134,6 +134,11 @@ class PostgresReadingAccountErasure implements AccountErasure, RetainedRecording
                 .executeUpdate();
         // 찍을 대사 같이 만들기(V56)의 생성 기록은 감정·상황·원하는 방향 글을 들고 있다.
         entityManager.createQuery("delete from ScriptCocreationEntity c where c.userId = :userId")
+                .setParameter("userId", userId)
+                .executeUpdate();
+        // 액티한테 질문하기(V127)의 채팅 기록은 배우가 쓴 질문과 대본을 따온 답을 들고 있다. 보내기는 같은 users 행을 먼저 잡으므로
+        // 늦게 온 답이 남지 않는다.
+        entityManager.createQuery("delete from ActiChatMessageEntity m where m.userId = :userId")
                 .setParameter("userId", userId)
                 .executeUpdate();
         return cleanups;

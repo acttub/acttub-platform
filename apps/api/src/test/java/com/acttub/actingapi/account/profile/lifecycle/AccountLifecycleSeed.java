@@ -212,6 +212,9 @@ final class AccountLifecycleSeed {
         }
         jdbc.update("INSERT INTO script_cocreations(id,user_id,request_id,conditions,versions) VALUES (?,?,?,'슬픈 장면','[]')",
                 id(who + "/대사 같이 만들기"), user, id(who + "/대사 같이 만들기/요청"));
+        // 액티한테 질문하기(SOMA-1423) — 대본을 붙이지 않은 질문 하나(답을 기다리는 중).
+        jdbc.update("INSERT INTO acti_chat_messages(id,user_id,request_id,role,body,created_at) VALUES (?,?,?,'actor','오디션만 가면 떨려요',?)",
+                id(who + "/액티 채팅"), user, id(who + "/액티 채팅/요청"), at(Duration.ofHours(-2)));
 
         // 앞서 지운 연습이 남긴 것: 무료 횟수 표시와, 보관 동의로 남긴 영상(영상 행의 주인은 보관 계정이다).
         jdbc.update("""

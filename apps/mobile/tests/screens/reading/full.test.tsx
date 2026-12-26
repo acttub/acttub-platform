@@ -13,11 +13,33 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 const mockReplace = jest.fn();
 const mockDismissTo = jest.fn();
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ replace: mockReplace, dismissTo: mockDismissTo, push: mockPush }) }));
+let mockParams: { line?: string } = {};
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ replace: mockReplace, dismissTo: mockDismissTo, push: mockPush }),
+  useLocalSearchParams: () => mockParams,
+}));
 
 beforeEach(() => {
   mockReplace.mockClear();
   mockPush.mockClear();
+  mockParams = {};
+});
+
+test('SOMA-1423: 줄 id 를 받으면 그 줄만 짚어 연다(액티 채팅의 「대본에서 보기」)', async () => {
+  await openFixtureScript();
+  mockParams = { line: 'l4' };
+  await render(<ReadingFull />);
+
+  expect(screen.getByTestId('reading-full-focus')).toHaveTextContent('응, 늦어서 미안해.', { exact: false });
+  expect(screen.getAllByTestId('reading-full-focus')).toHaveLength(1);
+});
+
+test('SOMA-1423: 없는 줄 id 면 아무 줄도 짚지 않는다', async () => {
+  await openFixtureScript();
+  mockParams = { line: 'nope' };
+  await render(<ReadingFull />);
+
+  expect(screen.queryByTestId('reading-full-focus')).not.toBeOnTheScreen();
 });
 
 test('SOMA-1071: 대사 줄의 「여기서부터 읽기」는 그 줄부터 대본 끝까지를 구간으로 새 연습 화면을 바로 시작하게 연다', async () => {

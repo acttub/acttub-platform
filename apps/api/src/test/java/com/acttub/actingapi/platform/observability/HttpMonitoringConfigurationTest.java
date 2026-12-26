@@ -22,6 +22,7 @@ class HttpMonitoringConfigurationTest {
         assertThat(classify("POST", "/v2/sample-scripts")).isEqualTo("long_running");
         assertThat(classify("POST", "/v2/sample-scripts/{sample_script_id}/revisions")).isEqualTo("long_running");
         assertThat(classify("POST", "/v2/coach/start/stream")).isEqualTo("long_running");
+        assertThat(classify("POST", "/v2/acti-chat/messages")).isEqualTo("long_running");
     }
 
     @Test
@@ -30,6 +31,7 @@ class HttpMonitoringConfigurationTest {
         assertThat(classify("GET", "/v2/sample-scripts/{sample_script_id}")).isEqualTo("ordinary");
         assertThat(classify("POST", "/v2/sample-scripts/{sample_script_id}/save")).isEqualTo("ordinary");
         assertThat(classify("POST", "/v2/sample-scripts/{sample_script_id}/restore")).isEqualTo("ordinary");
+        assertThat(classify("GET", "/v2/acti-chat/messages")).isEqualTo("ordinary");
         assertThat(classify("GET", "/v2/admin/ops-core")).isEqualTo("ordinary");
         assertThat(classify("GET", "/v2/me/notifications/unread-count")).isEqualTo("ordinary");
     }

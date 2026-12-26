@@ -8,6 +8,16 @@ COLUMN account_cleanup_operations.next_attempt_at ord=6 type=timestamptz len=- n
 COLUMN account_cleanup_operations.payload_encrypted ord=4 type=text len=- null=NO default=-
 COLUMN account_cleanup_operations.updated_at ord=10 type=timestamptz len=- null=NO default=now()
 COLUMN account_cleanup_operations.user_id ord=2 type=uuid len=- null=YES default=-
+COLUMN acti_chat_messages.body ord=6 type=text len=- null=NO default=-
+COLUMN acti_chat_messages.created_at ord=10 type=timestamptz len=- null=NO default=-
+COLUMN acti_chat_messages.id ord=1 type=uuid len=- null=NO default=-
+COLUMN acti_chat_messages.reply ord=7 type=text len=- null=YES default=-
+COLUMN acti_chat_messages.reply_to_line_id ord=9 type=uuid len=- null=YES default=-
+COLUMN acti_chat_messages.request_id ord=4 type=uuid len=- null=NO default=-
+COLUMN acti_chat_messages.role ord=5 type=text len=- null=NO default=-
+COLUMN acti_chat_messages.script_id ord=8 type=uuid len=- null=YES default=-
+COLUMN acti_chat_messages.seq ord=2 type=int8 len=- null=NO default=-
+COLUMN acti_chat_messages.user_id ord=3 type=uuid len=- null=NO default=-
 COLUMN actor_journals.answers ord=5 type=text len=- null=NO default=-
 COLUMN actor_journals.conversation_id ord=4 type=uuid len=- null=YES default=-
 COLUMN actor_journals.created_at ord=10 type=timestamptz len=- null=NO default=now()
@@ -946,6 +956,19 @@ CONSTRAINT account_cleanup_operations account_cleanup_operations_pkey PRIMARY KE
 CONSTRAINT account_cleanup_operations account_cleanup_operations_updated_at_not_null NOT NULL updated_at
 CONSTRAINT account_cleanup_operations account_cleanup_operations_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 CONSTRAINT account_cleanup_operations ck_account_cleanup_operations_kind CHECK ((kind = ANY (ARRAY['object_delete'::text, 'apple_revoke'::text, 'kakao_unlink'::text, 'naver_revoke'::text, 'reading_recording_delete'::text, 'revenuecat_delete'::text])))
+CONSTRAINT acti_chat_messages acti_chat_messages_body_not_null NOT NULL body
+CONSTRAINT acti_chat_messages acti_chat_messages_created_at_not_null NOT NULL created_at
+CONSTRAINT acti_chat_messages acti_chat_messages_id_not_null NOT NULL id
+CONSTRAINT acti_chat_messages acti_chat_messages_pkey PRIMARY KEY (id)
+CONSTRAINT acti_chat_messages acti_chat_messages_reply_to_line_id_fkey FOREIGN KEY (reply_to_line_id) REFERENCES script_lines(id) ON DELETE SET NULL
+CONSTRAINT acti_chat_messages acti_chat_messages_request_id_not_null NOT NULL request_id
+CONSTRAINT acti_chat_messages acti_chat_messages_role_not_null NOT NULL role
+CONSTRAINT acti_chat_messages acti_chat_messages_script_id_fkey FOREIGN KEY (script_id) REFERENCES scripts(id) ON DELETE SET NULL
+CONSTRAINT acti_chat_messages acti_chat_messages_seq_not_null NOT NULL seq
+CONSTRAINT acti_chat_messages acti_chat_messages_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT acti_chat_messages acti_chat_messages_user_id_not_null NOT NULL user_id
+CONSTRAINT acti_chat_messages ck_acti_chat_messages_role CHECK ((role = ANY (ARRAY['actor'::text, 'acti'::text])))
+CONSTRAINT acti_chat_messages uq_acti_chat_messages_request UNIQUE (user_id, request_id, role)
 CONSTRAINT actor_journals actor_journals_answers_not_null NOT NULL answers
 CONSTRAINT actor_journals actor_journals_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES coach_conversations(id) ON DELETE SET NULL
 CONSTRAINT actor_journals actor_journals_created_at_not_null NOT NULL created_at
@@ -2162,6 +2185,9 @@ INDEX CREATE INDEX idx_user_consents_current ON public.user_consents USING btree
 INDEX CREATE INDEX idx_user_identities_uid_hash ON public.user_identities USING btree (uid_hash) WHERE (uid_hash IS NOT NULL)
 INDEX CREATE INDEX idx_user_identities_user ON public.user_identities USING btree (user_id)
 INDEX CREATE INDEX idx_videos_user_created ON public.videos USING btree (user_id, created_at DESC)
+INDEX CREATE INDEX ix_acti_chat_messages_reply_line ON public.acti_chat_messages USING btree (reply_to_line_id) WHERE (reply_to_line_id IS NOT NULL)
+INDEX CREATE INDEX ix_acti_chat_messages_script ON public.acti_chat_messages USING btree (script_id) WHERE (script_id IS NOT NULL)
+INDEX CREATE INDEX ix_acti_chat_messages_user_seq ON public.acti_chat_messages USING btree (user_id, seq DESC)
 INDEX CREATE INDEX ix_actor_journals_user ON public.actor_journals USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX ix_ad_events_ad_day ON public.ad_events USING btree (ad_id, event, day)
 INDEX CREATE INDEX ix_ad_serves_user_served ON public.ad_serves USING btree (user_id, served_at)
@@ -2199,6 +2225,7 @@ INDEX CREATE INDEX ix_notifications_post ON public.notifications USING btree (po
 INDEX CREATE INDEX ix_script_cocreations_user ON public.script_cocreations USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX ix_user_blocks_received ON public.user_blocks USING btree (blocked_id, blocker_id)
 INDEX CREATE UNIQUE INDEX account_cleanup_operations_pkey ON public.account_cleanup_operations USING btree (id)
+INDEX CREATE UNIQUE INDEX acti_chat_messages_pkey ON public.acti_chat_messages USING btree (id)
 INDEX CREATE UNIQUE INDEX actor_journals_pkey ON public.actor_journals USING btree (id)
 INDEX CREATE UNIQUE INDEX actor_memories_pkey ON public.actor_memories USING btree (id)
 INDEX CREATE UNIQUE INDEX ad_events_pkey ON public.ad_events USING btree (id)
@@ -2290,6 +2317,7 @@ INDEX CREATE UNIQUE INDEX support_inquiries_pkey ON public.support_inquiries USI
 INDEX CREATE UNIQUE INDEX transcripts_pkey ON public.transcripts USING btree (id)
 INDEX CREATE UNIQUE INDEX upload_intents_object_key_key ON public.upload_intents USING btree (object_key)
 INDEX CREATE UNIQUE INDEX upload_intents_pkey ON public.upload_intents USING btree (id)
+INDEX CREATE UNIQUE INDEX uq_acti_chat_messages_request ON public.acti_chat_messages USING btree (user_id, request_id, role)
 INDEX CREATE UNIQUE INDEX uq_actor_journals_practice ON public.actor_journals USING btree (practice_id)
 INDEX CREATE UNIQUE INDEX uq_actor_memories_user_field_scene ON public.actor_memories USING btree (user_id, field, scene_root_id) NULLS NOT DISTINCT
 INDEX CREATE UNIQUE INDEX uq_ad_events_impression ON public.ad_events USING btree (ad_id, user_id, day) WHERE (event = 'impression'::text)
@@ -2378,6 +2406,7 @@ INDEX CREATE UNIQUE INDEX video_transcripts_pkey ON public.video_transcripts USI
 INDEX CREATE UNIQUE INDEX videos_pkey ON public.videos USING btree (id)
 SEQUENCE anomalies_id_seq type=bigint
 TABLE account_cleanup_operations
+TABLE acti_chat_messages
 TABLE actor_journals
 TABLE actor_memories
 TABLE ad_events
