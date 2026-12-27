@@ -85,7 +85,6 @@ test('코칭 입구: 노트가 있는 묶음의 다음 테이크 대화가 열�
 test('하단 탭은 홈·연습·챌린지·커뮤니티·프로필이고 가운데 촬영 버튼은 없다', () => {
   const layout = src('app/(tabs)/_layout.tsx');
   const order = [...layout.matchAll(/<Tabs\.Screen\s+name="([a-z]+)"/g)].map((m) => m[1]);
-  const visible = order.filter((name) => !new RegExp(`name="${name}"\\s+options=\\{\\{\\s*href: null`).test(layout));
-  assert.deepEqual(visible, ['index', 'practice', 'challenges', 'community', 'profile']);
+  assert.deepEqual(order, ['index', 'practice', 'challenges', 'community', 'profile']);
   assert.doesNotMatch(layout, /styles\.fab\b/);
 });

@@ -14,7 +14,6 @@ import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineError } from '@/components/ui/inline-error';
 import { NavBackButton, NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { SkeletonLine, SkeletonRows } from '@/components/ui/skeleton';
-import { useTabBarSpace } from '@/components/ui/tab-bar';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
@@ -50,7 +49,6 @@ type Row = {
  * 섞지 않는다 — 리딩 기록은 대본 탭의 대본 상세에서 본다(SOMA-494).
  */
 export default function HistoryScreen() {
-  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const [groups, setGroups] = useState<PracticeGroup[]>([]);
   const [filter, setFilter] = useState<PracticeGroupFilter>('all');
@@ -183,7 +181,7 @@ export default function HistoryScreen() {
     return out;
   }, [rows]);
 
-  // 돌아갈 곳이 없으면 홈('/')으로 — 탭 안에서 replace 는 탭 묶음을 통째로 갈아 끼워 navigate 로 간다(SOMA-1120).
+  // 돌아갈 곳이 없으면 홈('/')으로 — replace 는 탭 묶음을 하나 더 쌓아 navigate 로 간다(SOMA-1120).
   const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/'));
   const roundTotal = groups.reduce((sum, g) => sum + g.ordinal_count, 0);
 
@@ -191,7 +189,7 @@ export default function HistoryScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <NavHeader title={t('history.title')} left={<NavBackButton onPress={goBack} phLabel="history_back" />} />
 
-      <ScrollView contentContainerStyle={[styles.list, { paddingBottom: tabBarSpace + space[5] }]}>
+      <ScrollView contentContainerStyle={styles.list}>
         {/* 받기 전 숫자는 0 대신 뼈대, 한 번도 못 받았으면 숫자를 두지 않는다. */}
         {(!error || groups.length > 0) && (
           <View style={styles.summary}>
@@ -295,7 +293,7 @@ function Stat({ value, label }: { value: string | null; label: string }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
-  list: { paddingHorizontal: space.gutter, paddingTop: space[2], gap: space[4] },
+  list: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[10], gap: space[4] },
   summary: {
     flexDirection: 'row',
     alignItems: 'center',

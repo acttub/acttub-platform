@@ -40,7 +40,7 @@ test('옮기면 완료 화면에서 기록을 보거나 다른 코드를 넣을 
   expect(await screen.findByText('옮겼어요')).toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: '기록 보기' }));
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(tabs)/history');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/history');
 
   await fireEvent.press(screen.getByRole('button', { name: '다른 코드 넣기' }));
   expect(codeInput()).toHaveDisplayValue('');
