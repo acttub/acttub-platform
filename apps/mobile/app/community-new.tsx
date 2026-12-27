@@ -39,7 +39,7 @@ import {
   type PracticeMode,
 } from '@/lib/community';
 import { pickCommunityImages } from '@/lib/community-image-picker';
-import { ASK_EXAMPLE_KEYS, postOrigin, withAskExample } from '@/lib/community-prompt';
+import { ASK_EXAMPLE_KEYS, applyAskExample, postOrigin } from '@/lib/community-prompt';
 import { translate as t } from '@/lib/i18n';
 
 /**
@@ -325,7 +325,8 @@ export default function CommunityNewScreen() {
                   phLabel={`community_new_ask_example_${i}`}
                   onPress={() => {
                     setAskPicked(i);
-                    setBody(withAskExample(initialBody, t(key)));
+                    // 직접 쓴 글은 지우지 않는다 — 손대지 않은 본문만 예시를 바꿔 끼우고, 쓴 글이 있으면 아래에 덧붙인다.
+                    setBody((cur) => applyAskExample(cur, initialBody, t(key), ASK_EXAMPLE_KEYS.map((k) => t(k))));
                     logEvent('community_ask_example', { index: i, from: origin.from });
                     if (failure) setFailure(null);
                   }}

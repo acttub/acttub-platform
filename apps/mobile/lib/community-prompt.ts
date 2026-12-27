@@ -92,3 +92,13 @@ export function withAskExample(base: string, question: string): string {
   return head ? `${head}\n${question}` : question;
 }
 
+/**
+ * 칩을 눌렀을 때의 본문. 아직 손대지 않은 본문(미리 채운 줄만, 또는 예시 하나만 붙은 상태)이면 예시를 바꿔 끼우고,
+ * 사용자가 직접 쓴 글이 있으면 지우지 않고 맨 아래에 질문을 덧붙인다.
+ */
+export function applyAskExample(current: string, base: string, question: string, examples: readonly string[]): string {
+  const untouched = current.trimEnd() === base.trimEnd() || examples.some((q) => current.trimEnd() === withAskExample(base, q));
+  if (untouched) return withAskExample(base, question);
+  return withAskExample(current, question);
+}
+

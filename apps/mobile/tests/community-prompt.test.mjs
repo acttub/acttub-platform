@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { TITLE_MAX } from '../lib/community.ts';
-import { ASK_EXAMPLE_KEYS, canWriteCommunity, communityPromptDraft, postOrigin, withAskExample } from '../lib/community-prompt.ts';
+import { ASK_EXAMPLE_KEYS, applyAskExample, canWriteCommunity, communityPromptDraft, postOrigin, withAskExample } from '../lib/community-prompt.ts';
 
 test('리딩 상대역 구하기는 자유 칸에 작품·내 배역을 제목과 본문 서식으로 채운다', () => {
   assert.deepEqual(communityPromptDraft('partner', { work: '갈매기', role: '니나', scene: '1막' }), {
@@ -62,4 +62,12 @@ test('물어보기 질문 예시는 미리 채운 장면·배역 줄 아래에 �
   assert.equal(withAskExample('장면: 1막 · 배역: 니나\n', '어디서 끊어 읽어요?'), '장면: 1막 · 배역: 니나\n어디서 끊어 읽어요?');
   assert.equal(withAskExample('', '어디서 끊어 읽어요?'), '어디서 끊어 읽어요?');
   assert.equal(ASK_EXAMPLE_KEYS.length, 4);
+});
+
+test('질문 예시는 손대지 않은 본문에서만 바꿔 끼우고, 직접 쓴 글은 지우지 않고 아래에 덧붙인다(SOMA-1430)', () => {
+  const base = '장면: 1막 · 배역: 니나\n';
+  const ex = ['감정?', '끊어 읽기?'];
+  assert.equal(applyAskExample(base, base, '감정?', ex), '장면: 1막 · 배역: 니나\n감정?');
+  assert.equal(applyAskExample('장면: 1막 · 배역: 니나\n감정?', base, '끊어 읽기?', ex), '장면: 1막 · 배역: 니나\n끊어 읽기?');
+  assert.equal(applyAskExample('장면: 1막 · 배역: 니나\n숨을 어디서 쉬죠', base, '감정?', ex), '장면: 1막 · 배역: 니나\n숨을 어디서 쉬죠\n감정?');
 });

@@ -162,6 +162,15 @@ test('물어보기로 온 글은 질문 예시를 띄우고 익명을 켠 채 �
   expect(logEvent).toHaveBeenCalledWith('community_post_create', expect.objectContaining({ from: 'reading_done', kind: 'question', example: true }));
 });
 
+test('물어보기에서 직접 쓴 글이 있으면 예시 칩이 그 글을 지우지 않고 아래에 덧붙인다(SOMA-1430)', async () => {
+  mockParams = { category: 'question', title: '갈매기 질문', body: '장면: 1막 · 배역: 니나\n', from: 'reading_done', kind: 'question' };
+  await render(<CommunityNewScreen />);
+  await screen.findByRole('radio', { name: '질문', selected: true });
+  await fireEvent.changeText(screen.getByLabelText('내용'), '장면: 1막 · 배역: 니나\n숨을 어디서 쉬어야 할지 모르겠어요');
+  await fireEvent.press(screen.getByRole('radio', { name: '어디서 끊어 읽는 게 자연스러워요?' }));
+  expect(screen.getByLabelText('내용')).toHaveDisplayValue('장면: 1막 · 배역: 니나\n숨을 어디서 쉬어야 할지 모르겠어요\n어디서 끊어 읽는 게 자연스러워요?');
+});
+
 test('게시판에서 직접 연 글쓰기에는 질문 예시가 없고 익명은 꺼져 있다(SOMA-1430)', async () => {
   await render(<CommunityNewScreen />);
   await screen.findByRole('radio', { name: '질문' });
