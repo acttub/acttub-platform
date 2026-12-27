@@ -131,6 +131,8 @@ class ScriptController {
     @Operation(description = """
                     줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의
                     연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.
+                    대사에 character_id 대신 character_name 을 보내면 새 배역을 붙인다. 둘 다 보내면 422 invalid_line,
+                    이름이 비거나 200자를 넘거나 겹치면 422 invalid_characters, 배역이 1,000명을 넘으면 422 script_too_long.
                     대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로
                     옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422
                     script_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.""")
@@ -142,7 +144,7 @@ class ScriptController {
             HttpServletRequest request) {
         AuthenticatedUser user = auth.gatedUser(request);
         String text = body.text() == null ? null : lineText("text", body.text());
-        LinePatch patch = new LinePatch(body.kind() == null ? null : body.kind().name(), body.characterId(), text);
+        LinePatch patch = new LinePatch(body.kind() == null ? null : body.kind().name(), body.characterId(), body.characterName(), text);
         return script(scripts.editLine(user.id(), scriptId, lineId, patch));
     }
 
@@ -182,6 +184,8 @@ class ScriptController {
                     회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이
                     대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고
                     비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.
+                    대사에 character_id 대신 character_name 을 보내면 새 배역을 붙인다. 둘 다 보내면 422 invalid_line,
+                    이름이 비거나 200자를 넘거나 겹치면 422 invalid_characters, 배역이 1,000명을 넘으면 422 script_too_long.
                     없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.
                     고친 대본 전체를 돌려준다.""")
     @PostMapping("/{script_id}/lines/{line_id}/insert-after")
@@ -192,7 +196,8 @@ class ScriptController {
             HttpServletRequest request) {
         AuthenticatedUser user = auth.gatedUser(request);
         String text = lineText("text", body.text());
-        return script(scripts.insertLineAfter(user.id(), scriptId, lineId, body.kind().name(), body.characterId(), text));
+        LinePatch line = new LinePatch(body.kind().name(), body.characterId(), body.characterName(), text);
+        return script(scripts.insertLineAfter(user.id(), scriptId, lineId, line));
     }
 
     /** 줄 글의 앞뒤 공백을 정리한다. 비거나 5,000자를 넘으면 422 배열이다. */

@@ -1749,7 +1749,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Insert Script Line After",
-        "description" : "고른 줄 바로 아래에 새 줄 하나를 넣는다(SOMA-816). 뒤 줄들의 순서가 하나씩 밀리고 기존 줄의 id 는 그대로라\n회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이\n대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고\n비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.\n없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.\n고친 대본 전체를 돌려준다.",
+        "description" : "고른 줄 바로 아래에 새 줄 하나를 넣는다(SOMA-816). 뒤 줄들의 순서가 하나씩 밀리고 기존 줄의 id 는 그대로라\n회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이\n대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고\n비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.\n대사에 character_id 대신 character_name 을 보내면 새 배역을 붙인다. 둘 다 보내면 422 invalid_line,\n이름이 비거나 200자를 넘거나 겹치면 422 invalid_characters, 배역이 1,000명을 넘으면 422 script_too_long.\n없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.\n고친 대본 전체를 돌려준다.",
         "operationId" : "insert_script_line_after_v2_reading_scripts__script_id__lines__line_id__insert_after_post",
         "parameters" : [ {
           "name" : "script_id",
@@ -4854,7 +4854,7 @@
       "patch" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Update Script Line",
-        "description" : "줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의\n연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.\n대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로\n옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422\nscript_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.",
+        "description" : "줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의\n연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.\n대사에 character_id 대신 character_name 을 보내면 새 배역을 붙인다. 둘 다 보내면 422 invalid_line,\n이름이 비거나 200자를 넘거나 겹치면 422 invalid_characters, 배역이 1,000명을 넘으면 422 script_too_long.\n대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로\n옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422\nscript_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.",
         "operationId" : "update_script_line_v2_reading_scripts__script_id__lines__line_id__patch",
         "parameters" : [ {
           "name" : "script_id",
@@ -10071,6 +10071,14 @@
             } ],
             "title" : "Character Id"
           },
+          "character_name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character Name"
+          },
           "text" : {
             "type" : "string",
             "maxLength" : 5000,
@@ -13830,6 +13838,14 @@
               "type" : "null"
             } ],
             "title" : "Character Id"
+          },
+          "character_name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character Name"
           },
           "text" : {
             "anyOf" : [ {

@@ -32,11 +32,11 @@ interface ScriptCharacterJpaRepository extends Repository<ScriptCharacterEntity,
     List<Profile> profiles(UUID scriptId);
 
     /** 배역의 이름, 배역 순서. */
-    record Named(UUID id, String name) {
+    record Named(UUID id, String name, int sortOrder) {
     }
 
     @Query("""
-            select new com.acttub.actingapi.reading.reading.ScriptCharacterJpaRepository$Named(c.id, c.name)
+            select new com.acttub.actingapi.reading.reading.ScriptCharacterJpaRepository$Named(c.id, c.name, c.sortOrder)
             from ScriptCharacterEntity c where c.scriptId = :scriptId order by c.sortOrder
             """)
     List<Named> names(UUID scriptId);
