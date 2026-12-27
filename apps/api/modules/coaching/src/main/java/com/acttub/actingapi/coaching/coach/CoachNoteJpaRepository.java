@@ -83,18 +83,37 @@ interface CoachNoteJpaRepository extends Repository<CoachNoteEntity, UUID>, Note
     record Legacy(UUID id, UUID conversationId, String reportType, String report, Long sourceRevision,
             Instant createdAt) { }
 
-    @NativeQuery("""
+    String LATEST_PREVIOUS_NOTE = """
             SELECT CAST(e->'note'->>'id' AS uuid) AS id,CAST(e->>'id' AS uuid) AS conversation_id,
                    e->'note'->>'report_type' AS report_type,CAST(e->'note'->'report' AS text) AS report,
                    CAST(e->'note'->>'source_revision' AS bigint) AS source_revision,
                    CAST(e->'note'->>'created_at' AS timestamptz) AS created_at
-            FROM practices p
-            CROSS JOIN LATERAL jsonb_array_elements(p.previous_conversations) e
-            WHERE p.id=:practiceId
-              AND p.user_id=:userId
-              AND jsonb_typeof(e->'note')='object'
+            FROM jsonb_array_elements(p.previous_conversations) e
+            WHERE jsonb_typeof(e->'note')='object'
             ORDER BY created_at DESC,id DESC
             LIMIT 1
-            """)
+            """;
+
+    @NativeQuery("SELECT old.* FROM practices p CROSS JOIN LATERAL (" + LATEST_PREVIOUS_NOTE
+            + ") old WHERE p.id=:practiceId AND p.user_id=:userId")
     Legacy legacy(UUID userId, UUID practiceId);
+
+    record Take(UUID rootId, String answers, String nextTake, String report) { }
+
+    /** 노트 단건 조회처럼 지금 대화의 노트가 없을 때만 앞선 대화의 마지막 노트를 쓴다. */
+    @NativeQuery("""
+            SELECT p.root_id, j.answers, n.next_take,
+                   CASE WHEN n.id IS NULL THEN old.report ELSE CAST(n.legacy_report AS text) END AS report
+            FROM practices p
+            LEFT JOIN coach_conversations c ON c.practice_id=p.id
+            LEFT JOIN coach_notes n ON n.conversation_id=c.id
+            LEFT JOIN actor_journals j ON j.practice_id=p.id AND j.user_id=p.user_id
+            LEFT JOIN LATERAL (
+            """ + LATEST_PREVIOUS_NOTE + """
+            ) old ON n.id IS NULL
+            WHERE p.user_id=:userId AND p.root_id=ANY(:rootIds) AND p.legacy_hidden_at IS NULL
+              AND (j.id IS NOT NULL OR n.id IS NOT NULL OR old.id IS NOT NULL)
+            ORDER BY p.root_id,p.ordinal DESC
+            """)
+    List<Take> groupTakes(UUID userId, UUID[] rootIds);
 }

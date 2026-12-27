@@ -598,6 +598,9 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
     목적이 NULL 인 회차(옛 앱)는 코치가 지금 연습 루프 그대로다. 목적이 있으면 코치는 `coaching/coach/PurposeRouter` 의 목적별
     단계표를 타고, 대화 응답 `CoachConversation.purpose` 에 답 버튼·AI가 본 장면·받아 적은 대사·결과 카드·인물 카드를 싣는다
     ([practice.coach 「목적별 코칭」](../../docs/specs/practice/coach.md#목적별-코칭-soma-719)).
+  - **묶음 목록·조회·수정의 응답**은 회차와 영상 파기 시각을 한 문장으로 읽고, 묶음이 있으면 `GroupNextTakes`로
+    일지·노트의 다음 촬영 제안을 모든 묶음에 대해 한 문장으로 읽는다. 옛 대화의 노트를 고르는 쿼리는 단건 노트 조회와
+    공유한다(`CoachNoteJpaRepository#LATEST_PREVIOUS_NOTE`). 문장 수는 `PracticeRepositoryIT`에서 확인한다.
   - **회차의 포스터**(`Practice.poster_url`, SOMA-671): 회차 SELECT 가 `videos` 를 LEFT JOIN 해 `purged_at IS NULL` 인 영상의
     `poster_key` 만 읽는다. 서명은 `practice/PracticePosters` 포트 →
     `practice/ObjectStoragePracticePosters` 이고 보관함과 같은 10분(`PracticeRules.POSTER_URL_TTL_SECONDS`)이다.

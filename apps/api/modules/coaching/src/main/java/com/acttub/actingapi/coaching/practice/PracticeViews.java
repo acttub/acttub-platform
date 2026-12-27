@@ -102,11 +102,13 @@ final class PracticeViews {
             Instant hiddenAt,
             UUID inProgressPracticeId,
             List<PracticeView> practices,
-            Integer practicedCount) {
+            Integer practicedCount,
+            String nextTake,
+            Instant videoPurgedAt) {
 
         public GroupView withPractices(List<PracticeView> replaced) {
             return new GroupView(rootId, title, ordinalCount, lastConversationAt, tags, favorite, hiddenAt,
-                    inProgressPracticeId, replaced, practicedCount);
+                    inProgressPracticeId, replaced, practicedCount, nextTake, videoPurgedAt);
         }
     }
 

@@ -612,6 +612,27 @@ class PracticeLifecycleIT {
     }
 
     @Test
+    @DisplayName("대표 영상은 마지막 회차 기준이다. 앞 영상의 파기와 구분하고 목록·상세·수정에 같은 파기 시각을 준다")
+    void practiceLibrary_groupShowsLastVideosPurgeTime() throws Exception {
+        UUID root = start(startBody(UUID.randomUUID(), video, null, null));
+        close(root);
+        UUID last = video(member);
+        json(post("/v2/practices/{id}/continue", root).content(continueBody(UUID.randomUUID(), last, null, null)), 201);
+        json(post("/v2/videos/{id}/purge-file", video), 200);
+        JsonNode before = json(get("/v2/practices"), 200).at("/groups/0");
+        assertThat(before.path("video_purged_at").isNull()).isTrue();
+        assertThat(before.path("next_take").isNull()).isTrue();
+        clock.advance(java.time.Duration.ofSeconds(1));
+        JsonNode purged = json(post("/v2/videos/{id}/purge-file", last), 200).path("purged_at");
+        assertThat(purged.isString()).isTrue();
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/video_purged_at")).isEqualTo(purged);
+        assertThat(json(get("/v2/practices/{id}/group", root), 200).path("video_purged_at")).isEqualTo(purged);
+        assertThat(json(patch("/v2/practices/{id}/group", root).content("{\"hidden\":true}"), 200)
+                .path("video_purged_at")).isEqualTo(purged);
+        assertThat(json(get("/v2/practices?filter=hidden"), 200).at("/groups/0/video_purged_at")).isEqualTo(purged);
+    }
+
+    @Test
     @DisplayName("practice.library: 회차마다 그 영상의 포스터 poster_url — 포스터가 아직 없으면 null, 있으면 10분 서명 주소이고 "
             + "목록·묶음·상세·시작 응답이 같다. 파일만 파기한 영상은 키가 남아도 null")
     void practiceLibrary_practicesCarryTheirVideoPoster() throws Exception {

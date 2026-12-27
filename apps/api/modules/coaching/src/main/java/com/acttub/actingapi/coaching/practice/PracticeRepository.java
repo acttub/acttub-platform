@@ -120,6 +120,7 @@ class PracticeRepository {
     }
 
     private final PracticeJpaRepository practices;
+    private final GroupNextTakes nextTakes;
     private final TransactionTemplate transaction;
     private final ObjectMapper mapper;
     private final AiJobLedger jobs;
@@ -127,11 +128,12 @@ class PracticeRepository {
 
     private final AccountRowLock accountRows;
 
-    PracticeRepository(PracticeJpaRepository practices, PlatformTransactionManager transactionManager,
+    PracticeRepository(PracticeJpaRepository practices, GroupNextTakes nextTakes, PlatformTransactionManager transactionManager,
             ObjectMapper mapper, AiJobLedger jobs, PracticeStageTransitions stages, AccountRowLock accountRows) {
         this.accountRows = accountRows;
         this.stages = stages;
         this.practices = practices;
+        this.nextTakes = nextTakes;
         this.transaction = new TransactionTemplate(transactionManager);
         this.mapper = mapper;
         this.jobs = jobs;
@@ -334,16 +336,22 @@ class PracticeRepository {
         } else {
             rows = practices.groups(userId, "hidden".equals(filter));
         }
+        return groupViews(userId, rows);
+    }
+
+    private List<GroupView> groupViews(UUID userId, List<Tuple> rows) {
+        if (rows.isEmpty()) return List.of();
         Map<UUID, List<Tuple>> byRoot = new LinkedHashMap<>();
         for (Tuple row : rows) {
             byRoot.computeIfAbsent(row.get("root_id", UUID.class), key -> new ArrayList<>()).add(row);
         }
-        return byRoot.values().stream().map(PracticeRepository::groupView).toList();
+        Map<UUID, String> takes = nextTakes.nextTakes(userId, byRoot.keySet());
+        return byRoot.entrySet().stream().map(group -> groupView(group.getValue(), takes.get(group.getKey()))).toList();
     }
 
     public GroupView group(UUID userId, UUID rootId) {
-        List<Tuple> rows = practices.group(userId, rootId);
-        return rows.isEmpty() ? null : groupView(rows);
+        List<GroupView> groups = groupViews(userId, practices.group(userId, rootId));
+        return groups.isEmpty() ? null : groups.getFirst();
     }
 
     public Cancelled cancel(UUID userId, UUID practiceId, Instant now) {
@@ -389,7 +397,7 @@ class PracticeRepository {
      * 묶음 하나의 회차 행들({@link PracticeJpaRepository#GROUP_ROWS})로 묶음을 짓는다. 진행 중 회차는 닫히지 않은 첫 회차다. {@code practiced_count} 는
      * 노트가 생긴 회차 수로, 필터가 회차를 걸러도 묶음 전체를 센다(SOMA-810).
      */
-    private static GroupView groupView(List<Tuple> rows) {
+    private static GroupView groupView(List<Tuple> rows, String nextTake) {
         Tuple first = rows.getFirst();
         List<PracticeView> practices = rows.stream().map(PracticeRepository::view).toList();
         return new GroupView(
@@ -402,7 +410,9 @@ class PracticeRepository {
                 first.get("group_hidden_at", Instant.class),
                 practices.stream().filter(p -> !"closed".equals(p.stage())).map(PracticeView::id).findFirst().orElse(null),
                 practices,
-                ((Number) first.get("practiced_count")).intValue());
+                count(first, "practiced_count"),
+                nextTake,
+                rows.getLast().get("video_purged_at", Instant.class));
     }
 
     /** 같은 요청 id 가 이미 만든 회차. 지문이 다르면 {@link StartOutcome#FINGERPRINT_MISMATCH}. */

@@ -18,7 +18,7 @@
 | `PATCH /v2/videos/{video_id}` | 필수 `favorite` (`VideoPatch`) | `Video` 200 | `video_not_found` 404 |
 | `DELETE /v2/videos/{video_id}` | video_id | 204 | `video_in_use` 422, `video_not_found` 404 |
 | `POST /v2/videos/{video_id}/purge-file` | video_id | `Video` 200(이미 파기됐어도 200) | `video_in_public_entry` 409, `video_not_found` 404 |
-| `GET /v2/practices` | `filter`(all·favorite·recent30·hidden) | `PracticeGroupList` 200(묶음마다 회차 요약·진행 중 회차 id, 회차마다 `poster_url`. 스위치를 켜면 진행 값, 「규칙·제약」의 코칭 탭) | 필터 값 오류 422(배열) |
+| `GET /v2/practices` | `filter`(all·favorite·recent30·hidden) | `PracticeGroupList` 200(묶음마다 회차 요약·진행 중 회차 id·`next_take`·`video_purged_at`, 회차마다 `poster_url`. 스위치를 켜면 진행 값, 「규칙·제약」의 코칭 탭) | 필터 값 오류 422(배열) |
 | `GET /v2/practices/{practice_id}` | practice_id | `Practice` 200(`poster_url` 포함) | `practice_not_found` 404 |
 | `GET /v2/practices/{root_id}/group` | 첫 회차 id | `PracticeGroup` 200(목록의 한 묶음과 같은 모양. 숨긴 묶음도 열린다) | `practice_not_found` 404 |
 | `PATCH /v2/practices/{root_id}/group` | 첫 회차 id, `favorite`·`hidden`·`title` 중 보낸 것만 (`PracticeGroupPatch`) | `PracticeGroup` 200 | `practice_not_found` 404 |
@@ -59,6 +59,12 @@ practices.hidden_at — 묶음 숨김. 첫 회차 행(root)에만 있다.
   기본 목록과 전체·즐겨찾기·최근 30일 필터에서는 숨긴 묶음을 뺀다. `filter=hidden`은 내가 숨긴 묶음만 같은 순서(첫 회차가 최신인 묶음부터)로 준다.
   옛 앱에서 숨긴 회차는 어느 필터에서도 보이지 않으며 그 회차만으로 묶음이 숨겨지지 않는다. 앱은 월별로 묶는다.
   기록은 AI 코치와 한 연습만 보인다 — 대본 리딩 회차는 섞지 않고 대본 탭의 대본 상세에서 본다(SOMA-494).
+- 목록·묶음 조회·묶음 수정의 `PracticeGroup`은 다음 두 칸을 함께 준다. 옛 서버의 응답에는 없을 수 있다.
+  - `next_take`는 묶음에서 가장 최근에 정한 「다음에 해 볼 것」이다. 옛 앱에서 숨긴 회차를 빼고 최신 차수부터 본다.
+    같은 회차에서는 [배우 일지](journal.md#규칙제약)의 직접 쓴 답을 먼저 쓰고, 비어 있으면 [연습 노트](note.md#규칙제약)의
+    다음 촬영 제안을 쓴다. 둘 다 비어 있으면 앞 회차로 넘어간다. 최근 30일 필터로 회차가 빠져도 묶음 전체에서 찾는다.
+    제안이 하나도 없으면 null이다.
+  - `video_purged_at`은 응답에 실린 마지막 회차의 영상 파일을 파기한 시각이다. 그 회차에 영상이 없거나 파일이 남아 있으면 null이다.
 - 연습 기록 상세(A1.2)는 묶음의 영상, 회차 흐름(n차 · 시각 · 대화 수 · 노트 제목 · 노트 보기), 마지막 대화와 이어 가는 버튼 하나를
   보여 준다. 열린 테이크가 있으면 그 회차 카드 안에 「대화 이어 가기」, 없으면 아래 고정 바에 「다음 테이크 찍기」다
   ([practice.resume](resume.md#규칙제약), SOMA-672). 머리에는 ⋯ 하나만 두고, 메뉴는 제목 바꾸기 · 기록에서 숨기기 · 영상 지우기(파일만
@@ -146,6 +152,8 @@ practices.hidden_at — 묶음 숨김. 첫 회차 행(root)에만 있다.
 - 서명 URL 만료 뒤 재생: 재조회해 새 URL.
 - 회차의 포스터: 포스터가 없는 영상의 회차는 목록·상세·시작 응답의 `poster_url`이 null. 포스터가 생기면 목록·묶음 수정·상세·이어하기
   응답에 서명 주소가 온다. 그 영상을 파일만 파기: 키가 남아도 null.
+- 배우 일지에서 다음 촬영 답을 고치면 목록·묶음 조회·묶음 수정에 바뀐 글이 오고, 비우면 노트 제안으로 돌아간다.
+  마지막 회차의 영상 파일을 파기하면 세 응답의 `video_purged_at`이 그 영상의 `purged_at`과 같다.
 - 연습 기록의 묶음 제목: 마지막 회차 노트 제목. 노트 없는 묶음: 상황 문장. 둘 다 없음: "제목 없는 연습".
 - 홈의 연속 연습 일수: 어제·오늘 회차가 있으면 2일. 한국 시간 자정을 넘긴 회차는 다음 날로 센다.
 - 웹 게스트가 영상 둘·묶음 하나를 만들고 앱으로 옮김: 앱 보관함·기록에 그대로 보인다.

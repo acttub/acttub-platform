@@ -13977,6 +13977,25 @@
             } ],
             "title" : "In Progress Practice Id"
           },
+          "next_take" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "최근에 정한 다음 촬영 제안. 같은 회차에서는 배우 일지의 답을 먼저 쓴다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Next Take"
+          },
+          "video_purged_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time",
+              "description" : "목록에 실린 마지막 회차의 영상 파일을 파기한 시각"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Video Purged At"
+          },
           "practices" : {
             "type" : "array",
             "items" : {

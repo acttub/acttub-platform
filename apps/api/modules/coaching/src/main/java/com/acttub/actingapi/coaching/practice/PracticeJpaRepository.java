@@ -224,7 +224,7 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID>, Practi
     /** 묶음은 회차 행마다 묶음 속성(첫 행)과 묶음 전체의 집계를 함께 싣는다. */
     String GROUP_ROWS = "SELECT " + PRACTICE_COLUMNS + """
             ,root.title AS group_title,root.tags AS group_tags,root.favorite AS group_favorite,
-                   root.hidden_at AS group_hidden_at,
+                   root.hidden_at AS group_hidden_at,v.purged_at AS video_purged_at,
                    (SELECT max(gc.updated_at)
                     FROM coach_conversations gc
                     JOIN practices gp ON gp.id=gc.practice_id

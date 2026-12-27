@@ -62,7 +62,7 @@ class PracticeCompatibilityIT {
                 {"id":"%s","summary_id":null,"status":"closed","close_reason":null,"state_revision":3,
                  "created_at":"2026-09-01T00:00:00+00:00","messages":[],
                  "note":{"id":"%s","report_type":"expression","source_revision":3,"created_at":"2026-09-01T00:10:00+00:00",
-                         "report":{"title":"옛 노트 제목","next_step":"호흡을 한 박자 늦춘다"}}}
+                         "report":{"report_type":"expression","title":"옛 노트 제목","next_step":"호흡을 한 박자 늦춘다","next_take":"한 걸음 다가가기"}}}
                 """.formatted(older, UUID.randomUUID()));
         MovedLegacyPractice.latestConversation(jdbc, practice, "2026-09-10 00:00:00+00");
 
@@ -75,6 +75,8 @@ class PracticeCompatibilityIT {
         assertThat(LenientJson.intValue(note.path("source_revision"))).isEqualTo(3);
         assertThat(note.path("report").path("next_step").stringValue(null)).isEqualTo("호흡을 한 박자 늦춘다");
         assertThat(note.path("summary_quotes")).isEmpty();
+        assertThat(json(get("/v2/practices/{id}/group", practice), 200).path("next_take").stringValue(null))
+                .isEqualTo("한 걸음 다가가기");
     }
 
     @Test
