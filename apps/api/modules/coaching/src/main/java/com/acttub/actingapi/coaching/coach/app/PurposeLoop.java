@@ -636,7 +636,7 @@ public final class PurposeLoop {
 
     /**
      * 영상 없이 말로 하는 인물 이해하기(대본 분석)에서 코치가 대사를 먼저 풀어 주는 응답인가. 분석 풀어 주기·정리가 그렇다.
-     * 상황·바라는 것·바뀌는 대사·해 볼 것을 함께 말해서 90자로 줄이면 분석이 빠진다.
+     * 핵심 한 줄과 근거 대사·해 볼 것을 함께 말해서 90자에서 바로 줄이면 대사가 빠진다.
      */
     static boolean analyzes(Purpose purpose, Turn turn) {
         if (purpose != Purpose.TALK_CHARACTER || turn == null) return false;

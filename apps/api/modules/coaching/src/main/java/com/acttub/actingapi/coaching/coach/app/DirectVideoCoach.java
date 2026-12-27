@@ -1012,7 +1012,7 @@ public final class DirectVideoCoach {
         if (purpose != null && PurposeLoop.explains(purpose, plan.purposeTurn())) limit = Math.max(limit, DirectVideoPrompts.EXPLAIN_REPLY);
         // SOMA-1291: 영상 없이 말로 하는 둘째 응답은 해 볼 일 하나 + 질문이다. 60자로 줄이면 해 볼 일이 빠진다.
         if (purpose != null && PurposeLoop.givesFirst(purpose, plan.purposeTurn())) limit = Math.max(limit, TELL_REPLY);
-        // 대본 분석(말로 하는 인물 이해하기): 상황·바라는 것·바뀌는 대사·해 볼 것을 함께 풀어 준다. 지시 200자.
+        // 대본 분석(말로 하는 인물 이해하기): 핵심 한 줄 + 근거 대사에서 해 볼 것. 지시 90자, 줄이기는 110자부터.
         if (purpose != null && PurposeLoop.analyzes(purpose, plan.purposeTurn())) limit = Math.max(limit, ANALYSIS_REPLY);
         // SOMA-1291: 대본이 없거나 모르겠다는 배우에게 정해 주는 말(talk/direct)은 제안·연습용이라는 말·대사·행동을 함께 써서
         // 길다(지시 120자). 줄이기가 「연습용」과 「이런 인물로 해 봐요」를 지웠다(12/14 실제 모델 재생).
@@ -1186,7 +1186,7 @@ public final class DirectVideoCoach {
 
     /** 다르게 정리(SOMA-855)·근거 정리(SOMA-955)처럼 행동과 이유를 함께 말하는 응답의 줄이기 기준 길이. */
     static final int TELL_REPLY = 90;
-    static final int ANALYSIS_REPLY = 200;
+    static final int ANALYSIS_REPLY = 110;
     /** 영상 없이 말로: 코치가 정해 주는 응답(연습용 대사 포함)의 길이 상한. talk/direct 지시(120자)에 여유를 둔다. 12/14 실제 응답이 131자였다. */
     static final int DIRECT_TALK_REPLY = 140;
 

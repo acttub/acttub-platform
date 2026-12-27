@@ -518,7 +518,7 @@ class PurposeLoopTest {
             };
             var turn = PurposeRouter.Turn.moving(purpose, step, "답", false, null);
             assertThat(PurposeLoop.givesFirst(purpose, turn)).as(step).isTrue();
-            assertThat(PurposeLoop.instruction(turn, null, "말")).as(step).contains("cell".equals(step) ? "봐도 좋아요" : "해 봐도 좋아요", "cell".equals(step) ? "200자 안쪽" : "90자 안쪽");
+            assertThat(PurposeLoop.instruction(turn, null, "말")).as(step).contains("cell".equals(step) ? "봐도 좋아요" : "해 봐도 좋아요", "90자 안쪽");
         }
         assertThat(PurposeLoop.givesFirst(PurposeRouter.Purpose.STUCK, PurposeRouter.Turn.moving(PurposeRouter.Purpose.STUCK, "line", "답", false, null)))
                 .as("영상 있는 막힌 곳은 그대로").isFalse();
