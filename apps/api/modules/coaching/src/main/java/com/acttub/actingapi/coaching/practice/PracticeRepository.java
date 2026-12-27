@@ -332,7 +332,7 @@ class PracticeRepository {
         } else if ("recent30".equals(filter)) {
             rows = practices.recent(userId, now.minus(java.time.Duration.ofDays(30)).atOffset(ZoneOffset.UTC));
         } else {
-            rows = practices.groups(userId);
+            rows = practices.groups(userId, "hidden".equals(filter));
         }
         Map<UUID, List<Tuple>> byRoot = new LinkedHashMap<>();
         for (Tuple row : rows) {

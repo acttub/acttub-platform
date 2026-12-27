@@ -522,10 +522,22 @@ class PracticeLifecycleIT {
         assertThat(json(get("/v2/practices"), 200).path("groups"))
                 .extracting(g -> g.path("root_id").stringValue(null)).as("숨긴 묶음은 목록에서 빠진다")
                 .containsExactly(otherRoot.toString());
+        assertThat(json(get("/v2/practices?filter=favorite"), 200).path("groups")).isEmpty();
+        assertThat(json(get("/v2/practices?filter=recent30"), 200).path("groups"))
+                .extracting(g -> g.path("root_id").stringValue(null)).containsExactly(otherRoot.toString());
+        String hidden = "/v2/practices?filter=hidden";
+        assertThat(json(get(hidden), 200).path("groups")).containsExactly(json(get("/v2/practices/{id}/group", rootId), 200));
+        assertThat(json(get(hidden), "Bearer " + jwt.issueAccessToken(member()).value(), 200).path("groups")).isEmpty();
+        json(patch("/v2/practices/{id}/group", otherRoot).content("{\"hidden\":true}"), 200);
+        assertThat(json(get(hidden), 200).path("groups")).extracting(g -> g.path("root_id").stringValue(null))
+                .containsExactly(otherRoot.toString(), rootId.toString());
+        json(patch("/v2/practices/{id}/group", otherRoot).content("{\"hidden\":false}"), 200);
         assertThat(count("practices")).as("행은 그대로다").isEqualTo(2);
         assertThat(json(patch("/v2/practices/{id}/group", rootId).content("{\"hidden\":false}"), 200)
                 .path("hidden_at").isNull()).isTrue();
 
+        assertThat(json(get(hidden), 200).path("groups")).isEmpty();
+        assertThat(json(get("/v2/practices?filter=all"), 200).path("groups")).hasSize(2);
         jdbc.update("UPDATE practices SET created_at=now() - interval '40 days' WHERE id=?", rootId);
         assertThat(json(get("/v2/practices?filter=recent30"), 200).path("groups"))
                 .extracting(g -> g.path("root_id").stringValue(null)).containsExactly(otherRoot.toString());
@@ -764,6 +776,10 @@ class PracticeLifecycleIT {
 
         jdbc.update("UPDATE practices SET legacy_hidden_at=now() WHERE id=?", second);
         assertThat(json(get("/v2/practices/{id}/group", rootId), 200).path("practices")).hasSize(1);
+        assertThat(json(get("/v2/practices?filter=hidden"), 200).path("groups").get(0).path("practices"))
+                .extracting(p -> p.path("id").stringValue(null)).containsExactly(rootId.toString());
+        json(patch("/v2/practices/{id}/group", rootId).content("{\"hidden\":false}"), 200);
+        assertThat(json(get("/v2/practices?filter=hidden"), 200).path("groups")).isEmpty();
 
         JsonNode notFound = mapper.readTree("{\"detail\":\"practice_not_found\"}");
         assertThat(json(get("/v2/practices/{id}/group", UUID.randomUUID()), 404)).isEqualTo(notFound);

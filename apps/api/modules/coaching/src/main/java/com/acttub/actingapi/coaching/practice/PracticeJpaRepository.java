@@ -269,8 +269,8 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID>, Practi
     String VISIBLE = GROUP_ROWS + " AND root.hidden_at IS NULL ";
     String GROUP_ORDER = " ORDER BY root.created_at DESC,root.id DESC,p.ordinal";
 
-    @NativeQuery(VISIBLE + GROUP_ORDER)
-    List<Tuple> groups(UUID userId);
+    @NativeQuery(GROUP_ROWS + " AND (root.hidden_at IS NOT NULL)=:hidden" + GROUP_ORDER)
+    List<Tuple> groups(UUID userId, boolean hidden);
 
     @NativeQuery(VISIBLE + " AND root.favorite=true" + GROUP_ORDER)
     List<Tuple> favorites(UUID userId);

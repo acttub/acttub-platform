@@ -2029,7 +2029,7 @@
       "get" : {
         "tags" : [ "v2-practices" ],
         "summary" : "List Practice Groups",
-        "description" : "연습 기록 — 묶음 단위다. 숨긴 묶음은 빠지고 필터는 all·favorite·recent30 이다. 묶음마다 회차 요약과\n진행 중 회차 id 가 함께 온다.",
+        "description" : "연습 기록 — 묶음 단위다. hidden은 숨긴 묶음만, all·favorite·recent30은 숨기지 않은 묶음만 준다.\n옛 앱에서 숨긴 회차는 어느 목록에도 나오지 않는다. 묶음마다 회차 요약과 진행 중 회차 id가 함께 온다.",
         "operationId" : "list_practice_groups_v2_practices_get",
         "parameters" : [ {
           "name" : "filter",

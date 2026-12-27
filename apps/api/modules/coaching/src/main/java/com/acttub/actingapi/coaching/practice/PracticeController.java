@@ -64,7 +64,7 @@ class PracticeController {
         this.coachingProgress = coachingProgress;
     }
 
-    private static final Set<String> FILTERS = Set.of("all", "favorite", "recent30");
+    private static final Set<String> FILTERS = Set.of("all", "favorite", "recent30", "hidden");
 
     @Operation(operationId = "analysis", summary = "Get Practice Analysis")
     @ApiResponse(responseCode = "200", description = "Public analysis summary")
@@ -137,15 +137,15 @@ class PracticeController {
     }
 
     @Operation(description = """
-                    연습 기록 — 묶음 단위다. 숨긴 묶음은 빠지고 필터는 all·favorite·recent30 이다. 묶음마다 회차 요약과
-                    진행 중 회차 id 가 함께 온다.""")
+                    연습 기록 — 묶음 단위다. hidden은 숨긴 묶음만, all·favorite·recent30은 숨기지 않은 묶음만 준다.
+                    옛 앱에서 숨긴 회차는 어느 목록에도 나오지 않는다. 묶음마다 회차 요약과 진행 중 회차 id가 함께 온다.""")
     @GetMapping
     PracticeGroupList listPracticeGroups(
             @RequestParam(name = "filter", required = false, defaultValue = "all") String filter,
             HttpServletRequest request) {
         if (!FILTERS.contains(filter)) {
             throw ApiValidationException.valueError(
-                    List.of("query", "filter"), "Value error, filter must be all, favorite or recent30", filter);
+                    List.of("query", "filter"), "Value error, filter must be all, favorite, recent30 or hidden", filter);
         }
         return new PracticeGroupList(practices.groups(auth.gatedUser(request).id(), filter).stream()
                 .map(group -> PracticeGroup.of(group, coachingProgress))
