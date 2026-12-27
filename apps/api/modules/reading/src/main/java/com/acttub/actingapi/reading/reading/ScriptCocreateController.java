@@ -8,6 +8,7 @@ import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.PendingSampleScript;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptCreateRequest;
+import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptLimits;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptRestoreRequest;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptRevisionRequest;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScript;
@@ -65,6 +66,13 @@ class ScriptCocreateController {
                 body.characterCount() == null ? 1 : body.characterCount(),
                 body.lengthMinutes() == null ? 1 : body.lengthMinutes()));
         return ResponseEntity.status(view.created() ? 201 : 200).body(SampleScript.of(view));
+    }
+
+    @Operation(description = "한국 시간으로 오늘 더 만들 수 있는 대본 수와 무료 한도 적용 여부를 준다. 조회로 횟수가 줄지 않는다.")
+    @GetMapping("/limits")
+    SampleScriptLimits getSampleScriptLimits(HttpServletRequest request) {
+        var today = cocreations.today(auth.gatedUser(request).id());
+        return new SampleScriptLimits(today.left(), today.free());
     }
 
     @Operation(description = """

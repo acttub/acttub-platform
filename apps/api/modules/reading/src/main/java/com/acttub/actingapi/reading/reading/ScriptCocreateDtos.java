@@ -115,6 +115,9 @@ final class ScriptCocreateDtos {
         }
     }
 
+    record SampleScriptLimits(int dailyLeft, boolean freeLimited) {
+    }
+
     enum PendingSampleScriptStatus {
         making, ready
     }

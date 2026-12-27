@@ -615,11 +615,12 @@ class ScriptCocreateService {
     }
 
     /** @param left 오늘 더 만들 수 있는 수(0 이상) */
-    private record Daily(boolean free, int left) {
+    record Daily(boolean free, int left) {
     }
 
     /** 오늘 만들기 한도 — 막는 판정과 같은 셈으로 응답의 남은 수를 낸다. 하루는 한국 시간 자정에 끊는다(무료 코칭 한도 PracticeService 와 같다). */
-    private Daily today(UUID userId, Instant now) {
+    Daily today(UUID userId) {
+        Instant now = clock.instant();
         boolean free = plan.freeLimited(userId);
         return new Daily(free, Math.max(0, dailyLimit(free) - cocreations.countSince(userId, midnight(now))));
     }
@@ -636,7 +637,7 @@ class ScriptCocreateService {
         List<Version> versions = readVersions(row.versions());
         Version current = versions.get(row.currentVersion() - 1);
         Conditions conditions = readConditions(row.conditions());
-        Daily today = today(userId, clock.instant());
+        Daily today = today(userId);
         return new View(row.id(), row.currentVersion(), versions.size(), current.script(), current.minutes(),
                 current.characterCount(), CocreateRules.estimatedSeconds(current.script()), conditions.emotion(),
                 conditions.situation(), row.revisionsUsed(), Math.max(0, CocreateRules.FREE_REVISIONS - row.revisionsUsed()),

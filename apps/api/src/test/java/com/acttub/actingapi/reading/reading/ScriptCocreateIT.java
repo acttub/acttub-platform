@@ -274,7 +274,7 @@ class ScriptCocreateIT {
     }
 
     @Test
-    @DisplayName("손님은 대본 단건 조회와 만들던 대본 조회에서 같은 회원 전용 응답을 받는다")
+    @DisplayName("손님은 대본 단건·만들던 대본·남은 횟수 조회에서 같은 회원 전용 응답을 받는다")
     void pendingRequiresMembershipLikeGet() throws Exception {
         var response = mvc.perform(post("/v2/auth/guest")).andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(201);
@@ -282,6 +282,7 @@ class ScriptCocreateIT {
         JsonNode denied = json(get("/v2/sample-scripts/pending"), guest, 403);
         assertThat(denied.path("detail").stringValue(null)).isEqualTo("member_only");
         assertThat(denied).isEqualTo(json(get("/v2/sample-scripts/{id}", UUID.randomUUID()), guest, 403));
+        assertThat(denied).isEqualTo(json(get("/v2/sample-scripts/limits"), guest, 403));
     }
 
     private String makeScript() throws Exception {

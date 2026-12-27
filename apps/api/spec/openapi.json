@@ -5507,6 +5507,29 @@
         } ]
       }
     },
+    "/v2/sample-scripts/limits" : {
+      "get" : {
+        "tags" : [ "v2-sample-scripts" ],
+        "summary" : "Get Sample Script Limits",
+        "description" : "한국 시간으로 오늘 더 만들 수 있는 대본 수와 무료 한도 적용 여부를 준다. 조회로 횟수가 줄지 않는다.",
+        "operationId" : "get_sample_script_limits_v2_sample_scripts_limits_get",
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SampleScriptLimits"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/reading/voice/status" : {
       "get" : {
         "tags" : [ "v2-reading" ],
@@ -14241,6 +14264,22 @@
         "type" : "string",
         "enum" : [ "making", "ready" ],
         "title" : "PendingSampleScriptStatus"
+      },
+      "SampleScriptLimits" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "daily_left" : {
+            "type" : "integer",
+            "title" : "Daily Left"
+          },
+          "free_limited" : {
+            "type" : "boolean",
+            "title" : "Free Limited"
+          }
+        },
+        "required" : [ "daily_left", "free_limited" ],
+        "title" : "SampleScriptLimits"
       },
       "StatusResponse" : {
         "type" : "object",

@@ -11,6 +11,8 @@
 ## 입력·출력
 - `POST /v2/sample-scripts` — request_id, 경력(beginner·exam·experienced, 앱은 프로필 경력에서 고른다), 나이·성별·목표(프로필),
   감정·상황·방향(자유 글), 배역 수 1~4(1 = 독백, 기본 1), 분량 1·3·10분(기본 1). 새로 만들면 201, 같은 request_id 는 200.
+- `GET /v2/sample-scripts/limits` — 대본을 만들기 전에도 오늘 더 만들 수 있는 수(`daily_left`)와 무료 한도 적용 여부(`free_limited`)를
+  200으로 준다. 두 값은 생성 대본을 조회할 때와 같은 기준으로 계산한다. 조회는 횟수를 쓰지 않는다.
 - `GET /v2/sample-scripts/pending` — 내가 24시간 이내에 만들기 시작한 미확정 대본 중 가장 최근 한 건을 200으로 준다.
   응답은 `status`·`created_at`(만들기 시작한 시각)·`sample_script`다. 만드는 중이면 `making`과 null, 완성했으면
   `ready`와 아래 단건 조회의 지금 버전을 준다. 확정·실패한 건, 시작한 지 5분 이상 지난 미완료 건, 시작한 지 24시간 이상
