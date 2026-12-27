@@ -2383,6 +2383,10 @@ const ko = {
     questionTitleBare: '연기 질문',
     sceneLine: '장면: {{value}}',
     questionRoleLine: '배역: {{value}}',
+    askFeeling: '이 대사 어떤 감정으로 읽어요?',
+    askPause: '어디서 끊어 읽는 게 자연스러워요?',
+    askCharacter: '이 인물을 어떻게 해석하셨어요?',
+    askSound: '제 톤이 너무 평평한데 어떻게 살려요?',
   },
   communityReport: {
     pageTitle: '신고',

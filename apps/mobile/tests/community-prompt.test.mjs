@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { TITLE_MAX } from '../lib/community.ts';
-import { canWriteCommunity, communityPromptDraft, postOrigin } from '../lib/community-prompt.ts';
+import { ASK_EXAMPLE_KEYS, canWriteCommunity, communityPromptDraft, postOrigin, withAskExample } from '../lib/community-prompt.ts';
 
 test('리딩 상대역 구하기는 자유 칸에 작품·내 배역을 제목과 본문 서식으로 채운다', () => {
   assert.deepEqual(communityPromptDraft('partner', { work: '갈매기', role: '니나', scene: '1막' }), {
@@ -56,4 +56,10 @@ test('글쓰기 이벤트의 from·kind — 모르는 값과 게시판에서 바
   assert.deepEqual(postOrigin('challenge_done', 'x'), { from: 'challenge_done', kind: 'none' });
   assert.deepEqual(postOrigin(undefined, 'partner'), { from: 'board', kind: 'none' });
   assert.deepEqual(postOrigin('home', undefined), { from: 'board', kind: 'none' });
+});
+
+test('물어보기 질문 예시는 미리 채운 장면·배역 줄 아래에 붙고, 줄이 없으면 질문만 남는다(SOMA-1430)', () => {
+  assert.equal(withAskExample('장면: 1막 · 배역: 니나\n', '어디서 끊어 읽어요?'), '장면: 1막 · 배역: 니나\n어디서 끊어 읽어요?');
+  assert.equal(withAskExample('', '어디서 끊어 읽어요?'), '어디서 끊어 읽어요?');
+  assert.equal(ASK_EXAMPLE_KEYS.length, 4);
 });

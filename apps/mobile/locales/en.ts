@@ -2382,6 +2382,10 @@ const en: DeepStringShape<typeof ko> = {
     questionTitleBare: 'Acting question',
     sceneLine: 'Scene: {{value}}',
     questionRoleLine: 'Role: {{value}}',
+    askFeeling: 'What feeling do you read this line with?',
+    askPause: 'Where would you pause in this line?',
+    askCharacter: 'How do you read this character?',
+    askSound: 'My delivery sounds flat. How do I bring it to life?',
   },
   communityReport: {
     pageTitle: 'Report',

@@ -39,7 +39,7 @@ import {
   type PracticeMode,
 } from '@/lib/community';
 import { pickCommunityImages } from '@/lib/community-image-picker';
-import { postOrigin } from '@/lib/community-prompt';
+import { ASK_EXAMPLE_KEYS, postOrigin, withAskExample } from '@/lib/community-prompt';
 import { translate as t } from '@/lib/i18n';
 
 /**
@@ -75,7 +75,10 @@ export default function CommunityNewScreen() {
   const [loadingPost, setLoadingPost] = useState(editing);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<PostWriteFailure | null>(null);
-  const [anonymous, setAnonymous] = useState(false);
+  // 「물어보기」로 온 글(SOMA-1430)은 질문 예시를 띄우고 익명을 켠 채 시작한다 — 무엇을 물을지 비어 있어 아무도 올리지 않았다.
+  const asking = !editing && origin.kind === 'question';
+  const [anonymous, setAnonymous] = useState(asking);
+  const [askPicked, setAskPicked] = useState<number | null>(null);
   // 상대역 모집으로 쓰기(SOMA-1309) — 「상대역 구하기」에서 이어 온 글은 켜진 채로 열린다. 자유 칸의 새 글에서만 켤 수 있다.
   // 대사에 묶인 글은 모집 글이 되지 않는다 — 모집 글에는 대사를 묶을 칸이 없어 묶음이 말없이 사라진다.
   const [recruit, setRecruit] = useState(!editing && origin.kind === 'partner');
@@ -190,7 +193,14 @@ export default function CommunityNewScreen() {
           ...(challengeId ? { challenge_id: challengeId } : {}),
           ...(anonymous ? { anonymous: true } : {}),
         });
-        logEvent('community_post_create', { category, images: imageIds.length, from: origin.from, kind: origin.kind, ...(challengeId ? { line: true } : {}) });
+        logEvent('community_post_create', {
+          category,
+          images: imageIds.length,
+          from: origin.from,
+          kind: origin.kind,
+          ...(challengeId ? { line: true } : {}),
+          ...(asking ? { example: askPicked !== null } : {}),
+        });
         router.replace({ pathname: '/community-post', params: { id: created.id } });
       }
     } catch (e) {
@@ -304,6 +314,25 @@ export default function CommunityNewScreen() {
           />
 
           <Text style={[styles.label, styles.gapTop]}>{t('communityNew.bodyLabel')}</Text>
+          {asking ? (
+            <View style={styles.chips}>
+              {ASK_EXAMPLE_KEYS.map((key, i) => (
+                <Chip
+                  key={key}
+                  label={t(key)}
+                  role="radio"
+                  selected={askPicked === i}
+                  phLabel={`community_new_ask_example_${i}`}
+                  onPress={() => {
+                    setAskPicked(i);
+                    setBody(withAskExample(initialBody, t(key)));
+                    logEvent('community_ask_example', { index: i, from: origin.from });
+                    if (failure) setFailure(null);
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
           <TextField
             value={body}
             onChangeText={changeBody}
