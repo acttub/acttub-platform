@@ -82,3 +82,23 @@ export function postOrigin(from: string | null | undefined, kind: string | null 
   const k: CommunityPostKind = f !== 'board' && (kind === 'partner' || kind === 'question') ? kind : 'none';
   return { from: f, kind: k };
 }
+
+/** 「물어보기」 글쓰기에 띄우는 질문 예시 문구 키(SOMA-1430). 고르기만 해도 올릴 수 있게 한다. */
+export const ASK_EXAMPLE_KEYS = ['communityPrompt.askFeeling', 'communityPrompt.askPause', 'communityPrompt.askCharacter', 'communityPrompt.askSound'] as const;
+
+/** 미리 채운 장면·배역 줄(base) 아래에 고른 질문을 붙인다. 줄이 없으면 질문만 남긴다. */
+export function withAskExample(base: string, question: string): string {
+  const head = base.trimEnd();
+  return head ? `${head}\n${question}` : question;
+}
+
+/**
+ * 칩을 눌렀을 때의 본문. 아직 손대지 않은 본문(미리 채운 줄만, 또는 예시 하나만 붙은 상태)이면 예시를 바꿔 끼우고,
+ * 사용자가 직접 쓴 글이 있으면 지우지 않고 맨 아래에 질문을 덧붙인다.
+ */
+export function applyAskExample(current: string, base: string, question: string, examples: readonly string[]): string {
+  const untouched = current.trimEnd() === base.trimEnd() || examples.some((q) => current.trimEnd() === withAskExample(base, q));
+  if (untouched) return withAskExample(base, question);
+  return withAskExample(current, question);
+}
+

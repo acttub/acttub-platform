@@ -141,6 +141,43 @@ test('물어보기로 온 글은 질문 칸으로 열리고 메시지 안내는 
   expect(screen.queryByText('글을 보고 메시지로 연락이 와요')).not.toBeOnTheScreen();
 });
 
+test('물어보기로 온 글은 질문 예시를 띄우고 익명을 켠 채 시작하며, 예시를 고르면 본문에 넣어 바로 올린다(SOMA-1430)', async () => {
+  mockParams = { category: 'question', title: '갈매기 질문', body: '장면: 1막 · 배역: 니나\n', from: 'reading_done', kind: 'question' };
+  (api.createCommunityPost as jest.Mock).mockResolvedValue({ id: 'p-ask' });
+  await render(<CommunityNewScreen />);
+
+  await screen.findByRole('radio', { name: '질문', selected: true });
+  expect(screen.getByRole('checkbox', { name: '익명으로 올리기', checked: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('radio', { name: '어디서 끊어 읽는 게 자연스러워요?' }));
+  expect(screen.getByLabelText('내용')).toHaveDisplayValue('장면: 1막 · 배역: 니나\n어디서 끊어 읽는 게 자연스러워요?');
+  await fireEvent.press(screen.getByRole('radio', { name: '이 대사 어떤 감정으로 읽어요?' }));
+  expect(screen.getByLabelText('내용')).toHaveDisplayValue('장면: 1막 · 배역: 니나\n이 대사 어떤 감정으로 읽어요?');
+
+  await fireEvent.press(submit());
+  await waitFor(() =>
+    expect(api.createCommunityPost).toHaveBeenCalledWith(
+      expect.objectContaining({ body: '장면: 1막 · 배역: 니나\n이 대사 어떤 감정으로 읽어요?', anonymous: true }),
+    ),
+  );
+  expect(logEvent).toHaveBeenCalledWith('community_post_create', expect.objectContaining({ from: 'reading_done', kind: 'question', example: true }));
+});
+
+test('물어보기에서 직접 쓴 글이 있으면 예시 칩이 그 글을 지우지 않고 아래에 덧붙인다(SOMA-1430)', async () => {
+  mockParams = { category: 'question', title: '갈매기 질문', body: '장면: 1막 · 배역: 니나\n', from: 'reading_done', kind: 'question' };
+  await render(<CommunityNewScreen />);
+  await screen.findByRole('radio', { name: '질문', selected: true });
+  await fireEvent.changeText(screen.getByLabelText('내용'), '장면: 1막 · 배역: 니나\n숨을 어디서 쉬어야 할지 모르겠어요');
+  await fireEvent.press(screen.getByRole('radio', { name: '어디서 끊어 읽는 게 자연스러워요?' }));
+  expect(screen.getByLabelText('내용')).toHaveDisplayValue('장면: 1막 · 배역: 니나\n숨을 어디서 쉬어야 할지 모르겠어요\n어디서 끊어 읽는 게 자연스러워요?');
+});
+
+test('게시판에서 직접 연 글쓰기에는 질문 예시가 없고 익명은 꺼져 있다(SOMA-1430)', async () => {
+  await render(<CommunityNewScreen />);
+  await screen.findByRole('radio', { name: '질문' });
+  expect(screen.queryByRole('radio', { name: '어디서 끊어 읽는 게 자연스러워요?' })).not.toBeOnTheScreen();
+  expect(screen.getByRole('checkbox', { name: '익명으로 올리기', checked: false })).toBeOnTheScreen();
+});
+
 test('연락처가 든 글(422 community_contact_info)은 내용 칸 아래에 한 줄로 알린다', async () => {
   // 서버 실제 응답 422 {"detail":"community_contact_info"} 을 api-request 가 바꾼 모양.
   createPost.mockRejectedValue(new ApiError(422, '입력값을 확인해 주세요.', 'community_contact_info', 'community_contact_info'));
