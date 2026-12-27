@@ -587,9 +587,9 @@ public final class PurposeLoop {
         return String.join("\n", lines);
     }
 
-    /** 단계 이름. 영상 없이 말로 하는 인물 이해하기의 첫 질문은 해석이 아니라 작품과 인물을 묻는다(SOMA-1291). */
+    /** 단계 이름. 영상 없이 말로 하는 인물 이해하기는 대본 분석이라 첫 질문이 해석이 아니라 분석할 대사를 청한다. */
     private static String stepName(Purpose purpose, String step) {
-        if (purpose == Purpose.TALK_CHARACTER && VIEW.equals(step)) return "어떤 작품의 누구인지";
+        if (purpose == Purpose.TALK_CHARACTER && VIEW.equals(step)) return "분석할 대사";
         return STEP_NAMES.getOrDefault(step, step);
     }
 
@@ -632,6 +632,15 @@ public final class PurposeLoop {
             case LINE, NEED, CELL -> true;
             default -> false;
         };
+    }
+
+    /**
+     * 영상 없이 말로 하는 인물 이해하기(대본 분석)에서 코치가 대사를 먼저 풀어 주는 응답인가. 분석 풀어 주기·정리가 그렇다.
+     * 상황·바라는 것·바뀌는 대사·해 볼 것을 함께 말해서 90자로 줄이면 분석이 빠진다.
+     */
+    static boolean analyzes(Purpose purpose, Turn turn) {
+        if (purpose != Purpose.TALK_CHARACTER || turn == null) return false;
+        return turn.wrap() || CELL.equals(turn.doing());
     }
 
     /** 코치가 묻지 않는 목적. 평가 받기는 답을 먼저 준다(10/20 사용자 결정): 결과 카드 → 방법 버튼 → 정리. */

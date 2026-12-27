@@ -518,15 +518,25 @@ class PurposeLoopTest {
             };
             var turn = PurposeRouter.Turn.moving(purpose, step, "답", false, null);
             assertThat(PurposeLoop.givesFirst(purpose, turn)).as(step).isTrue();
-            assertThat(PurposeLoop.instruction(turn, null, "말")).as(step).contains("해 봐도 좋아요", "90자 안쪽");
+            assertThat(PurposeLoop.instruction(turn, null, "말")).as(step).contains("cell".equals(step) ? "봐도 좋아요" : "해 봐도 좋아요", "cell".equals(step) ? "200자 안쪽" : "90자 안쪽");
         }
         assertThat(PurposeLoop.givesFirst(PurposeRouter.Purpose.STUCK, PurposeRouter.Turn.moving(PurposeRouter.Purpose.STUCK, "line", "답", false, null)))
                 .as("영상 있는 막힌 곳은 그대로").isFalse();
-        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.TALK_CHARACTER)).contains("어떤 작품의 누구예요?", "아직 대본이 없어요")
+        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.TALK_CHARACTER)).contains("분석할 대사를 붙여 주세요", "아직 대본이 없어요")
                 .doesNotContain("어떤 사람이라고 봤어요?\" 또는");
         var answered = state("{\"step\":1,\"answers\":{\"view\":\"햄릿의 오필리아\"}}");
         assertThat(PurposeLoop.instruction(PurposeRouter.Turn.moving(PurposeRouter.Purpose.TALK_CHARACTER, "cell", "답", false, "view"), answered, "말"))
-                .contains("배우가 「어떤 작품의 누구인지」 질문에 한 답: 햄릿의 오필리아");
+                .contains("배우가 「분석할 대사」 질문에 한 답: 햄릿의 오필리아");
+    }
+
+    @Test void talkCharacterIsScriptAnalysisThatExplainsFirstAndMayRunLonger() {
+        var cell = PurposeRouter.Turn.moving(PurposeRouter.Purpose.TALK_CHARACTER, "cell", "답", false, "view");
+        assertThat(PurposeLoop.analyzes(PurposeRouter.Purpose.TALK_CHARACTER, cell)).isTrue();
+        assertThat(PurposeLoop.analyzes(PurposeRouter.Purpose.CHARACTER, PurposeRouter.Turn.moving(PurposeRouter.Purpose.CHARACTER, "cell", "답", false, "view")))
+                .as("영상 있는 인물 이해하기는 그대로").isFalse();
+        assertThat(PurposeLoop.analyzes(PurposeRouter.Purpose.TALK_STUCK, PurposeRouter.Turn.moving(PurposeRouter.Purpose.TALK_STUCK, "line", "답", false, null)))
+                .isFalse();
+        assertThat(PurposeLoop.instruction(cell, null, "말")).contains("대본 분석의 길", "코치가 대사를 읽고 먼저 풀어 주고", "지어내지 않는다");
     }
 
     @Test void thePurposeHistoryIsReadOnceWithZeroForMissingCountsAndBlankForNonTextLines() {
