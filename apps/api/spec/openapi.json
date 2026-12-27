@@ -5481,6 +5481,32 @@
         } ]
       }
     },
+    "/v2/sample-scripts/pending" : {
+      "get" : {
+        "tags" : [ "v2-sample-scripts" ],
+        "summary" : "Get Pending Sample Script",
+        "description" : "최근 24시간 안에 만들기 시작한 내 미확정 대본 가운데 가장 최근 한 건을 준다. 실패했거나 5분 이상\n만드는 중인 건은 건너뛴다. 만드는 중이면 making과 null, 완성되면 ready와 지금 버전을 준다.",
+        "operationId" : "get_pending_sample_script_v2_sample_scripts_pending_get",
+        "responses" : {
+          "200" : {
+            "description" : "만들고 있거나 완성한 대본",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PendingSampleScript"
+                }
+              }
+            }
+          },
+          "204" : {
+            "description" : "이어갈 대본이 없다"
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/reading/voice/status" : {
       "get" : {
         "tags" : [ "v2-reading" ],
@@ -14168,6 +14194,34 @@
         },
         "required" : [ "items" ],
         "title" : "MySupportInquiryList"
+      },
+      "PendingSampleScript" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "status" : {
+            "$ref" : "#/components/schemas/PendingSampleScriptStatus"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "sample_script" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/SampleScript"
+            }, {
+              "type" : "null"
+            } ]
+          }
+        },
+        "required" : [ "created_at", "sample_script", "status" ],
+        "title" : "PendingSampleScript"
+      },
+      "PendingSampleScriptStatus" : {
+        "type" : "string",
+        "enum" : [ "making", "ready" ],
+        "title" : "PendingSampleScriptStatus"
       },
       "StatusResponse" : {
         "type" : "object",

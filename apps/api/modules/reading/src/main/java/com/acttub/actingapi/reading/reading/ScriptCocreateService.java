@@ -56,6 +56,7 @@ class ScriptCocreateService {
 
     private static final Logger LOGGER = Logger.getLogger(ScriptCocreateService.class.getName());
     static final Duration STALE = Duration.ofMinutes(5);
+    private static final Duration PENDING_WINDOW = Duration.ofHours(24);
     private static final int RECENT = 3;
     private static final int ATTEMPTS = 2;
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-z_]+)}");
@@ -188,6 +189,17 @@ class ScriptCocreateService {
 
     public View find(UUID userId, UUID id) {
         return view(userId, ready(userId, id), false);
+    }
+
+    /** 만드는 중이면 아직 보여 줄 버전이 없다. */
+    record Pending(Instant createdAt, View sampleScript) {
+    }
+
+    Pending pending(UUID userId) {
+        Instant now = clock.instant();
+        Row row = cocreations.pending(userId, now.minus(PENDING_WINDOW), now.minus(STALE));
+        if (row == null) return null;
+        return new Pending(row.createdAt(), row.ready() ? view(userId, row, false) : null);
     }
 
     /** 고치기. 실패하면 원본과 횟수는 그대로다. */

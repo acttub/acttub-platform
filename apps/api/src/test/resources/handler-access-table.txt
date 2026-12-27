@@ -239,6 +239,7 @@ GET /v2/reading/voice-model gatedUser verify require
 GET /v2/reading/voice/status gatedUser verify require
 POST /v2/reports gatedUser verify require
 POST /v2/sample-scripts gatedUser verify require
+GET /v2/sample-scripts/pending gatedUser verify require
 GET /v2/sample-scripts/{sample_script_id} gatedUser verify require
 POST /v2/sample-scripts/{sample_script_id}/restore gatedUser verify require
 POST /v2/sample-scripts/{sample_script_id}/revisions gatedUser verify require

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -227,6 +228,66 @@ class ScriptCocreateIT {
         perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/v2/reading/scripts/{id}", scriptId),
                 bearer, 204);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM script_cocreations WHERE script_id IS NULL", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("만들던 대본은 본인만 본다. 5분 된 미완료·실패·확정을 건너뛰고 24시간이면 목록에서 빠진다")
+    void pendingSelectsNewestRecoverableScriptWithoutWriting() throws Exception {
+        String path = "/v2/sample-scripts/pending";
+        var empty = perform(get(path), bearer, 204);
+        assertThat(empty.getContentAsByteArray()).isEmpty();
+        assertThat(empty.getHeader("Cache-Control")).contains("no-store");
+
+        Instant start = clock.instant();
+        String first = makeScript();
+        assertThat(perform(get(path), bearer(member()), 204).getContentAsByteArray()).isEmpty();
+        clock.advance(Duration.ofSeconds(1));
+        String second = makeScript();
+        assertThat(json(get(path), bearer, 200).path("sample_script").path("id").stringValue(null)).isEqualTo(second);
+        json(post("/v2/sample-scripts/{id}/save", second), bearer, 201);
+        clock.advance(Duration.ofSeconds(1));
+        UUID making = UUID.randomUUID();
+        assertThat(cocreations.start(making, member, UUID.randomUUID(), clock.instant(), start, 20, 20))
+                .isEqualTo(ScriptCocreations.Started.YES);
+        clock.advance(Duration.ofSeconds(299));
+        cocreations.addFailed(member, clock.instant());
+        var before = jdbc.queryForList("SELECT * FROM script_cocreations ORDER BY id");
+
+        JsonNode pending = json(get(path), bearer, 200);
+        assertThat(pending.path("status").stringValue(null)).isEqualTo("making");
+        assertThat(pending.path("sample_script").isNull()).isTrue();
+        assertThat(pending.path("created_at").stringValue(null)).isEqualTo("2026-10-22T08:00:02.000000Z");
+        assertThat(perform(get(path), bearer(member()), 204).getContentAsByteArray()).isEmpty();
+
+        clock.advance(Duration.ofSeconds(1));
+        JsonNode ready = json(get(path), bearer, 200);
+        JsonNode current = json(get("/v2/sample-scripts/{id}", first), bearer, 200);
+        assertThat(ready.path("status").stringValue(null)).isEqualTo("ready");
+        assertThat(ready.path("created_at")).isEqualTo(current.path("created_at"));
+        assertThat(ready.path("sample_script")).isEqualTo(current);
+        clock.set(start.plus(Duration.ofHours(24)).minusSeconds(1));
+        assertThat(json(get(path), bearer, 200).path("sample_script").path("id").stringValue(null)).isEqualTo(first);
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(perform(get(path), bearer, 204).getContentAsByteArray()).isEmpty();
+        assertThat(jdbc.queryForList("SELECT * FROM script_cocreations ORDER BY id")).isEqualTo(before);
+        assertThat(FakeModel.PROMPTS).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("손님은 대본 단건 조회와 만들던 대본 조회에서 같은 회원 전용 응답을 받는다")
+    void pendingRequiresMembershipLikeGet() throws Exception {
+        var response = mvc.perform(post("/v2/auth/guest")).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(201);
+        String guest = "Bearer " + mapper.readTree(response.getContentAsString()).path("access_token").stringValue(null);
+        JsonNode denied = json(get("/v2/sample-scripts/pending"), guest, 403);
+        assertThat(denied.path("detail").stringValue(null)).isEqualTo("member_only");
+        assertThat(denied).isEqualTo(json(get("/v2/sample-scripts/{id}", UUID.randomUUID()), guest, 403));
+    }
+
+    private String makeScript() throws Exception {
+        return json(post("/v2/sample-scripts").content("""
+                {"request_id":"%s","character_count":1,"length_minutes":1}
+                """.formatted(UUID.randomUUID())), bearer, 201).path("id").stringValue(null);
     }
 
     private UUID member() {

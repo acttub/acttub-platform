@@ -115,6 +115,18 @@ final class ScriptCocreateDtos {
         }
     }
 
+    enum PendingSampleScriptStatus {
+        making, ready
+    }
+
+    record PendingSampleScript(PendingSampleScriptStatus status, Instant createdAt, @Schema(nullable = true) SampleScript sampleScript) {
+        static PendingSampleScript of(ScriptCocreateService.Pending pending) {
+            return pending.sampleScript() == null
+                    ? new PendingSampleScript(PendingSampleScriptStatus.making, pending.createdAt(), null)
+                    : new PendingSampleScript(PendingSampleScriptStatus.ready, pending.createdAt(), SampleScript.of(pending.sampleScript()));
+        }
+    }
+
     record SampleScriptSaved(UUID id, UUID scriptId) {
     }
 }
