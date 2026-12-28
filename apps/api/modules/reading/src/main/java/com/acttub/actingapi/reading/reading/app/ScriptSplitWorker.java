@@ -319,7 +319,11 @@ public class ScriptSplitWorker {
     }
 
     /** @param named 원문에 배역 이름이 있는 대본으로 나누는가 — 이름 없는 대사 규칙(「화자」)이면 원문에 없는 이름이 정상이다 */
-    private Split split(Calls calls, UUID importId, Material material, List<NumberedLine> lines, UnaryOperator<String> prompt, boolean named) {
+    private Split split(Calls calls, UUID importId, Material material, List<NumberedLine> source, UnaryOperator<String> prompt, boolean named) {
+        RuleSplit.Result full = mode == ScriptSplitMode.RULES ? RuleSplit.full(source, rulesJudge(material)) : null;
+        // 배역 첫 대사의 배우 표기(「가해 학생 1 민준 배우 …」)는 대사 글에 남기지 않는다 — 나누기는 표기가 있는 원문으로 하고(한 번만 나온 배역도
+        // 표기로 찾는다), 조립은 지운 줄로 한다. 줄 번호는 같다(SOMA-1434).
+        List<NumberedLine> lines = full == null ? source : RuleSplit.dropActorCredits(source, new java.util.HashSet<>(full.roster()));
         imports.progress(importId, 0, lines.size());
         List<List<NumberedLine>> chunks = NumberedLine.chunks(lines, ScriptSplitRules.CHUNK_LINES);
         Map<Integer, SplitResponse.Row> rows = new ConcurrentHashMap<>();
@@ -331,7 +335,7 @@ public class ScriptSplitWorker {
         // 규칙 나누기(SOMA-1090): 규칙이 확신하면 모델 첫 판을 건너뛰고, 규칙이 답하지 못한 줄만 아래 「빠진 줄 다시 묻기」로 모델에 보낸다.
         boolean ruled = false;
         if (mode == ScriptSplitMode.RULES) {
-            RuleSplit.Result rule = RuleSplit.full(lines, rulesJudge(material));
+            RuleSplit.Result rule = full;
             LOG.info("script split rules job={} format={} lines={} dialogues={} roster={}", calls.jobId, rule.format(), rule.total(),
                     rule.dialogues(), rule.roster().size());
             if (rule.dialogues() == 0) {

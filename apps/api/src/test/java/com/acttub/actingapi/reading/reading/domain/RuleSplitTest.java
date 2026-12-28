@@ -1577,4 +1577,156 @@ class RuleSplitTest {
         assertThat(label(result, 23)).isEqualTo("하윤");
         assertThat(label(result, 30)).isEqualTo("IGNORE");
     }
+
+    // ── 여러 낱말 배역·배우 표기·지문 첫 낱말 (SOMA-1434) ─────────────
+
+    /** 「이름 + 띄어쓰기」 대본 — 두세 낱말 배역, 번호 배역, 배역 첫 대사의 배우 표기, 배역 + 조사로 시작하는 지문, 지문 첫 낱말. */
+    private static final String OFFICE = """
+            점심시간, 고참 사원 셋이 막내 사원의 책상을 둘러싼다.
+            고참 사원 1 지훈 배우 커피는? 아직도 안 사 왔어?
+            막내 사원 하린 배우 지금 가려고 했어요.
+            고참 사원 1 가려고 했으면 벌써 갔어야지.
+            막내 사원 죄송해요.
+            고참 사원 2 태오 배우 됐어, 내가 갈게.
+            고참 사원 1 넌 왜 맨날 쟤 편이야?
+            막내 사원이 서류를 끌어안고 창가로 물러난다.
+            고참 사원 2 편은 무슨. 그냥 배고파서 그래.
+            고참 사원 3 (민재 배우) 나도 같이 가.
+            사무실 시계가 여섯 시를 가리킨다.
+            이전 직장 팀장 수아 배우 하린 씨, 잠깐 시간 돼?
+            막내 사원 팀장님!
+            고참 사원 1이 팀장을 힐끔 쳐다본다.
+            고참 사원 1 뭐야, 아는 사이야?
+            통화가 길어진다. 하린은 창밖만 본다.
+            통화가 끝난다. 수아는 한참 휴대폰을 내려다본다.
+            사무실 불이 하나씩 꺼진다.
+            막내 사원 저 먼저 갈게요.""";
+
+    @Test
+    void repeatedMultiWordHeadsAreOneNameAndNumbersAreDifferentRoles() {
+        RuleSplit.Result result = RuleSplit.full(NumberedLine.of(OFFICE));
+
+        // 첫 낱말(「고참」「막내」)만 이름으로 받지 않고, 번호가 다르면 다른 배역이다. 배우 표기가 둘 이상인 대본은 한 번 나온 배역도 받는다
+        assertThat(result.roster()).containsExactly("고참 사원 1", "막내 사원", "고참 사원 2", "고참 사원 3", "이전 직장 팀장");
+        assertThat(row(result, 2).header()).isEqualTo("고참 사원 1 ");
+        assertThat(label(result, 10)).isEqualTo("고참 사원 3");
+        assertThat(label(result, 12)).isEqualTo("이전 직장 팀장");
+    }
+
+    @Test
+    void aMultiWordNameWithAParticleStartsADirection() {
+        RuleSplit.Result result = RuleSplit.full(NumberedLine.of(OFFICE));
+
+        assertThat(label(result, 1)).isEqualTo("DIRECTION");
+        assertThat(label(result, 8)).isEqualTo("DIRECTION");
+        assertThat(label(result, 14)).isEqualTo("DIRECTION");
+    }
+
+    @Test
+    void firstWordsOfNarrativeLinesAreNotNames() {
+        RuleSplit.Result result = RuleSplit.full(NumberedLine.of(OFFICE));
+
+        // 「통화가」는 「화가」로 끝나도 직업 이름이 아니고, 「사무실」은 뒤가 늘 서술이다
+        assertThat(result.roster()).doesNotContain("통화가", "사무실", "고참", "막내");
+        assertThat(label(result, 11)).isEqualTo("DIRECTION");
+        assertThat(label(result, 16)).isEqualTo("DIRECTION");
+        assertThat(label(result, 17)).isEqualTo("DIRECTION");
+        assertThat(label(result, 18)).isEqualTo("DIRECTION");
+    }
+
+    @Test
+    void gaEndingRolesAreWholeRolesOrLongRoleEndings() {
+        assertThat(RuleSplit.spaceName("화가", 2)).isTrue();
+        assertThat(RuleSplit.spaceName("극작가", 2)).isTrue();
+        assertThat(RuleSplit.spaceName("소설가", 2)).isTrue();
+        assertThat(RuleSplit.spaceName("동양화가", 2)).isTrue();
+        assertThat(RuleSplit.spaceName("삽화가", 2)).isTrue();
+        assertThat(RuleSplit.spaceName("통화가", 5)).isFalse();
+        assertThat(RuleSplit.spaceName("영화가", 5)).isFalse();
+    }
+
+    @Test
+    void actorCreditsRightAfterTheHeadAreDropped() {
+        java.util.List<NumberedLine> lines = RuleSplit.dropActorCredits(NumberedLine.of(OFFICE),
+                new java.util.HashSet<>(RuleSplit.full(NumberedLine.of(OFFICE)).roster()));
+
+        assertThat(lines.get(1).text()).isEqualTo("고참 사원 1 커피는? 아직도 안 사 왔어?");
+        assertThat(lines.get(2).text()).isEqualTo("막내 사원 지금 가려고 했어요.");
+        assertThat(lines.get(9).text()).isEqualTo("고참 사원 3 나도 같이 가.");
+        assertThat(lines.get(11).text()).isEqualTo("이전 직장 팀장 하린 씨, 잠깐 시간 돼?");
+        assertThat(lines.get(3).text()).isEqualTo("고참 사원 1 가려고 했으면 벌써 갔어야지.");
+        assertThat(lines.get(1).no()).isEqualTo(2);
+    }
+
+    @Test
+    void aSingleCreditLikeLineIsLeftAlone() {
+        String raw = "민수 영화 배우 있잖아, 그 사람.\n지수 누구?\n민수 이름이 기억 안 나.\n지수 그럼 됐어.";
+        java.util.List<NumberedLine> lines = NumberedLine.of(raw);
+
+        assertThat(RuleSplit.dropActorCredits(lines, java.util.Set.of("민수", "지수"))).isEqualTo(lines);
+    }
+
+    @Test
+    void singleWordSpaceHeadsStayAsTheyWere() {
+        RuleSplit.Result result = RuleSplit.full(NumberedLine.of("""
+                민수 오늘 어디 가?
+                지수 그냥 집에.
+                민수 오늘 같이 가자.
+                지수 싫어. 오늘은 혼자 있을래.
+                민수 오늘 저녁은?
+                지수 몰라."""));
+
+        // 같은 둘째 낱말(「오늘」)이 자주 와도 첫 낱말이 이름이다 — 「오늘」은 흔한 말이다
+        assertThat(result.roster()).containsExactly("민수", "지수");
+        assertThat(row(result, 1).header()).isEqualTo("민수 ");
+    }
+
+    @Test
+    void aKnownNameWithANarrativeRemainderIsADirectionButSpeechStays() {
+        RuleSplit.Result result = RuleSplit.full(NumberedLine.of("""
+                민수 어디 가?
+                지수 집에.
+                민수 같이 가자.
+                지수 싫어.
+                민수 천천히 의자에 앉아 숨을 고른다.
+                지수 엄마가 기다린단다.
+                민수 그럼 가.
+                지수 응, 내일 봐."""));
+
+        // 「~란다」「~단다」는 받침 ㄴ + 다라도 말투다
+        assertThat(label(result, 5)).isEqualTo("DIRECTION");
+        assertThat(label(result, 6)).isEqualTo("지수");
+        assertThat(label(result, 8)).isEqualTo("지수");
+    }
+
+    @Test
+    void aCreditLikeLineLaterInTheScriptIsDialogue() {
+        String raw = """
+                민수 지훈 배우 어디 가?
+                영희 서아 배우 집에.
+                민수 같이 가.
+                영희 싫어.
+                민수 친구 동생 연극 배우 했잖아.
+                영희 그래서?
+                민수 유명한 배우 알아?
+                영희 몰라.""";
+        RuleSplit.Result result = RuleSplit.full(NumberedLine.of(raw));
+        java.util.List<NumberedLine> lines = RuleSplit.dropActorCredits(NumberedLine.of(raw), new java.util.HashSet<>(result.roster()));
+
+        // 배우 표기는 배역이 처음 말하는 줄에만 있다 — 뒤 대사의 「… 배우」는 이름도 표기도 아니다
+        assertThat(result.roster()).containsExactly("민수", "영희");
+        assertThat(label(result, 5)).isEqualTo("민수");
+        assertThat(lines.get(0).text()).isEqualTo("민수 어디 가?");
+        assertThat(lines.get(4).text()).isEqualTo("민수 친구 동생 연극 배우 했잖아.");
+        assertThat(lines.get(6).text()).isEqualTo("민수 유명한 배우 알아?");
+    }
+
+    @Test
+    void creditsAfterLetterSpacedNamesAreDropped() {
+        java.util.List<NumberedLine> lines = RuleSplit.dropActorCredits(NumberedLine.of("도 른 지훈 배우 어디 가?\n니 나 서아 배우 집에.\n도 른 같이 가."),
+                java.util.Set.of("도른", "니나"));
+
+        assertThat(lines.get(0).text()).isEqualTo("도 른 어디 가?");
+        assertThat(lines.get(1).text()).isEqualTo("니 나 집에.");
+    }
 }
