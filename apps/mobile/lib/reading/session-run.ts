@@ -158,6 +158,34 @@ export function jumpTo(run: RunState, index: number): RunState {
 }
 
 /**
+ * 「내 차례로」(SOMA-1433) — 지금 차례 뒤, 구간 안에서 다음 내 대사 줄. 없으면 -1. 내 줄은 진행이 내 차례로 세는 배역
+ * (myRoles = turnRoles, 내 배역이 든 함께 말하는 줄 포함)이고 지문·장면은 건너뛴다. 같은 배역 묶음은 배역이 같은 줄만 묶으므로
+ * 처음 만난 내 줄이 그 묶음의 첫 줄이다.
+ */
+export function nextMineIndex(run: RunState): number {
+  if (run.status === 'done') return -1;
+  for (let i = turnSpan(run).end + 1; i <= run.endIndex && i < run.lines.length; i++) if (isMine(run, i)) return i;
+  return -1;
+}
+
+/** 「내 차례로」를 누를 수 있나 — 상대 줄을 읽는 차례(지문 멈춤 포함)이고 구간 뒤에 내 대사가 남았을 때만. 앱이 내 줄을 읽는 중은 뺀다. */
+export function canSkipToMine(run: RunState): boolean {
+  return run.status === 'partner' && !isMine(run, run.index) && nextMineIndex(run) >= 0;
+}
+
+/**
+ * 다음 내 대사로 건너뛴다(SOMA-1433). 사이의 상대 대사·지문은 [다음]으로 넘긴 것처럼 지나간 줄이 되고, 내 줄에는 보통 도착과
+ * 같게 닿는다 — 「내 대사 AI로」를 켰으면 앱이 그 줄을 읽는다. 이어하기의 앞 상대 대사를 지나가면 위치를 다시 저장한다.
+ */
+export function skipToMine(run: RunState): RunState {
+  if (!canSkipToMine(run)) return run;
+  const index = nextMineIndex(run);
+  const leadInUntil = run.leadInUntil !== null && index >= run.leadInUntil ? null : run.leadInUntil;
+  const moved: RunState = { ...run, index, leadInUntil, resumeTo: null };
+  return { ...moved, status: turnOf(moved) };
+}
+
+/**
  * 리딩 중 줄 고치기(SOMA-728) — 고친 대본을 진행에 반영한다. 줄 id 는 그대로라 위치는 같은 줄이다. 그 줄이 대사가 아니게
  * 되면 다음 대사로(없으면 앞 대사로, 그마저 없으면 끝). 대사가 아니게 된 줄의 말한 기록은 버린다 — 서버가 대사 줄이 아닌
  * 결과를 422 로 거절해 진행 저장이 통째로 막힌다. 멈춘 상태는 그대로 두고, 재개할 때 차례를 새로 정한다.

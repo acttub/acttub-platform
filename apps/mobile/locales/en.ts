@@ -1947,6 +1947,8 @@ const en: DeepStringShape<typeof ko> = {
     myTurn: 'Your turn',
     aiMine: 'AI reads my lines',
     aiMineReading: 'AI reading',
+    skipToMine: 'Skip to my line',
+    skipToMineA11y: 'Skip to my next line',
     together: 'Together',
     spokenDone: 'Done',
     spokenLabel: 'You said',

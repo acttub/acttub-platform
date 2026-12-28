@@ -3500,3 +3500,50 @@ describe('「내 대사 AI로」(SOMA-1249)', () => {
     expect(queue.take).not.toHaveBeenCalledWith(expect.objectContaining({ text: '괜찮아.' }));
   });
 });
+
+describe('「내 차례로」(SOMA-1433)', () => {
+  // 상대 대사 둘·지문·상대 대사 뒤에 내 대사(l5), 마지막은 상대 대사다.
+  const PARTNERS_FIRST = scriptDetail([
+    ['dialogue', '서연', '먼저 왔어?'],
+    ['dialogue', '지호', '나도 방금 왔어.'],
+    ['direction', '서연이 자리에 앉는다.'],
+    ['dialogue', '서연', '앉아.'],
+    ['dialogue', '민재', '오늘 왔구나.'],
+    ['dialogue', '서연', '응.'],
+  ]);
+  const SKIP = { name: '다음 내 대사로 건너뛰기' };
+
+  beforeEach(() => {
+    jest.mocked(tts.play).mockImplementation(() => new Promise<void>(() => undefined));
+  });
+
+  test('상대 대사를 읽는 중에 누르면 목소리를 멈추고 다음 내 대사에서 마이크를 열며, 건너뛴 대사는 지나간 줄로 남는다', async () => {
+    const server = await startPlay({ start_line_id: 'l1', end_line_id: 'l6' }, PARTNERS_FIRST);
+    await waitFor(() => expect(tts.play).toHaveBeenCalledTimes(1));
+    expect(mockMic.start).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', SKIP));
+
+    expect(await screen.findByText(ME)).toBeOnTheScreen();
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+    expect(tts.stop).toHaveBeenCalled();
+    await waitFor(() => expect(mockMic.start).toHaveBeenCalledTimes(1));
+    expect(tts.play).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', SKIP)).not.toBeOnTheScreen();
+    await waitFor(() => expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ current_line_id: 'l5' })));
+
+    // 건너뛴 대사는 [다음]으로 넘긴 것처럼 지나간 줄이라 눌러서 돌아갈 수 있다(SOMA-785).
+    await fireEvent.press(screen.getByText('나도 방금 왔어.'));
+    expect(await screen.findByText('「나도 방금 왔어.」부터 다시 읽어요')).toBeOnTheScreen();
+  });
+
+  test('내 차례와 뒤에 내 대사가 남지 않은 상대 줄에는 두지 않는다', async () => {
+    await startPlay({ start_line_id: 'l5', end_line_id: 'l6' }, PARTNERS_FIRST);
+    expect(await screen.findByText('듣는 중')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', SKIP)).not.toBeOnTheScreen();
+
+    await speechEnds();
+    await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '응.' })));
+    expect(screen.queryByRole('button', SKIP)).not.toBeOnTheScreen();
+  });
+});
