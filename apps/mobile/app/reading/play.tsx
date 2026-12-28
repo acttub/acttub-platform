@@ -66,6 +66,7 @@ import {
   applyLineEdit,
   back as backRun,
   canGoBack,
+  canSkipToMine,
   createRun,
   discardOnExit,
   formatProgress,
@@ -82,6 +83,7 @@ import {
   resumeRun as resumeAt,
   setAiMine,
   shownText,
+  skipToMine,
   stopRun,
   tickElapsed,
   turnSpan,
@@ -635,6 +637,17 @@ export default function ReadingPlay() {
     const text = [...cur.lines[index].text.trim()];
     flash({ kind: 'jump', text: text.length > JUMP_PREVIEW ? `${text.slice(0, JUMP_PREVIEW).join('').trimEnd()}…` : text.join('') });
   }, [commit, flash]);
+
+  /**
+   * 「내 차례로」(SOMA-1433) — 긴 대본에서 상대 대사·지문을 [다음]으로 수십 번 넘기지 않게 다음 내 대사로 건너뛴다. 줄이 바뀌면
+   * 상대 읽기 효과가 읽던 목소리를 멈추고, 내 줄에 [다음]으로 닿은 것과 같게 차례를 연다(그 줄 앞 지문 멈춤·마이크).
+   */
+  const skipToMyTurn = useCallback(() => {
+    const cur = runRef.current;
+    if (!cur) return;
+    const next = skipToMine(cur);
+    if (next !== cur) commit(next);
+  }, [commit]);
 
   const hasPartnerLines = useMemo(() => {
     if (!config) return false;
@@ -2363,6 +2376,8 @@ export default function ReadingPlay() {
   const aiReading = aiReadsCurrent(run);
   // 전체 듣기·독백·상대 대사가 없는 회차에는 두지 않는다(상대역 목소리를 준비하지 않는다).
   const aiMineAvailable = !listenAll && !monologue && hasPartnerLines;
+  // 「내 차례로」(SOMA-1433) — 상대 줄·지문 멈춤 동안, 뒤에 내 대사가 남았을 때만. 내 차례·독백·멈춤에는 두지 않는다.
+  const skipMineAvailable = !monologue && canSkipToMine(run);
   const hiddenOf = (l: ScriptLine) => isHidden({ maskMode, line: l, isMine: mineOf(l) });
   // 내 차례를 끝냈으면 가린 내 대사도 원문으로 펼친다(SOMA-785). 말하기 전에는 가린 그대로다.
   const revealed = myTurn && turnDone;
@@ -2717,16 +2732,27 @@ export default function ReadingPlay() {
 
       {/* 시작 전에는 아래 버튼 줄을 숨기되 자리는 남긴다 — 빼 버리면 대사 카드가 폰 아래 버튼 줄 밑으로 내려가 잘렸다(10/26). */}
       <>
-      {aiMineAvailable && hold !== 'tip' && (
+      {(aiMineAvailable || skipMineAvailable) && hold !== 'tip' && (
         <View style={styles.aiMineRow}>
-          <Chip
-            size="sm"
-            role="checkbox"
-            label={t('reading.aiMine')}
-            selected={!!run.aiMine}
-            onPress={toggleAiMine}
-            phLabel="reading_play_ai_mine"
-          />
+          {skipMineAvailable && (
+            <Chip
+              size="sm"
+              label={t('reading.skipToMine')}
+              accessibilityLabel={t('reading.skipToMineA11y')}
+              onPress={skipToMyTurn}
+              phLabel="reading_play_skip_to_mine"
+            />
+          )}
+          {aiMineAvailable && (
+            <Chip
+              size="sm"
+              role="checkbox"
+              label={t('reading.aiMine')}
+              selected={!!run.aiMine}
+              onPress={toggleAiMine}
+              phLabel="reading_play_ai_mine"
+            />
+          )}
         </View>
       )}
       {hold === 'mask_sheet' && (
@@ -3056,7 +3082,7 @@ const styles = StyleSheet.create({
   monoNow: { ...type.title2, color: palette.text, marginTop: 6 },
   monoOther: { ...type.body2, color: palette.textMeta, marginTop: 6 },
   // 완료 화면은 가운데 정렬이라, 평가 상자는 다른 카드처럼 폭을 채운다.
-  aiMineRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, paddingTop: 6 },
+  aiMineRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, paddingHorizontal: 16, paddingTop: 6 },
   maskRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, backgroundColor: palette.bg },
   maskOpt: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: radius.md, borderWidth: 1, borderColor: palette.border, paddingHorizontal: 6, paddingVertical: 8, backgroundColor: palette.bg },
   maskOptOn: { borderColor: palette.blue, borderWidth: 1.5, backgroundColor: palette.blueSoft },

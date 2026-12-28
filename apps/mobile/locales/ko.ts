@@ -1945,6 +1945,9 @@ const ko = {
     // 「내 대사 AI로」(SOMA-1249)
     aiMine: '내 대사 AI로',
     aiMineReading: 'AI가 읽는 중',
+    // 「내 차례로」(SOMA-1433)
+    skipToMine: '내 차례로',
+    skipToMineA11y: '다음 내 대사로 건너뛰기',
     together: '함께',
     spokenDone: '다 말했어요',
     spokenLabel: '말한 것',
