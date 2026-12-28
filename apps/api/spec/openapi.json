@@ -7119,7 +7119,7 @@
       "get" : {
         "tags" : [ "v2-app" ],
         "summary" : "Get App Config",
-        "description" : "앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면\n마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.",
+        "description" : "앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간, 친구 초대 조건. 초대 조건은 APP_CONFIG_FILE 로 바꿀 수 없다. 앱은 못 받으면\n마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.",
         "operationId" : "get_app_config_v2_app_config_get",
         "responses" : {
           "200" : {
@@ -16649,9 +16649,12 @@
           },
           "challenge" : {
             "$ref" : "#/components/schemas/AppConfigChallenge"
+          },
+          "invite" : {
+            "$ref" : "#/components/schemas/AppConfigInvite"
           }
         },
-        "required" : [ "challenge", "cocreate", "rating", "reading" ],
+        "required" : [ "challenge", "cocreate", "invite", "rating", "reading" ],
         "title" : "AppConfig"
       },
       "AppConfigChallenge" : {
@@ -16700,6 +16703,23 @@
         },
         "required" : [ "emotions", "situations" ],
         "title" : "AppConfigCocreate"
+      },
+      "AppConfigInvite" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "친구 초대 사용 여부와 가입 뒤 코드를 넣을 수 있는 기간(일)",
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean",
+            "title" : "Enabled"
+          },
+          "redeem_window_days" : {
+            "type" : "integer",
+            "title" : "Redeem Window Days"
+          }
+        },
+        "required" : [ "enabled", "redeem_window_days" ],
+        "title" : "AppConfigInvite"
       },
       "AppConfigRating" : {
         "type" : "object",

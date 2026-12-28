@@ -80,6 +80,15 @@ class InviteEndpointIT {
     @Autowired RecordingFailureReporter failures;
     @Autowired PlatformTransactionManager transactionManager;
 
+    @Test
+    void publicConfigIncludesInvitePolicy() throws Exception {
+        var response = mvc.perform(get("/v2/app/config")).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        var invite = mapper.readTree(response.getContentAsByteArray()).path("invite");
+        assertThat(invite.path("enabled").booleanValue(false)).isTrue();
+        assertThat(invite.path("redeem_window_days").intValue(0)).isEqualTo(7);
+    }
+
     @BeforeEach
     void setUp() {
         failures.clear();

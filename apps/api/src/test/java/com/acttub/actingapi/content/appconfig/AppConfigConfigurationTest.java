@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 
 import com.acttub.actingapi.community.challenge.ChallengeRules;
@@ -22,6 +23,18 @@ class AppConfigConfigurationTest {
 
     private AppConfig load(String file) throws Exception {
         return new AppConfigConfiguration(file).appConfig();
+    }
+
+    @Test
+    void 초대_조건은_덮을_파일과_무관하게_접수_설정을_따른다() throws Exception {
+        var file = Files.writeString(dir.resolve("override.json"), """
+                {"invite":{"enabled":true,"redeem_window_days":7}}
+                """);
+        record Policy(boolean enabled, Duration redeemWindow) implements InvitePolicy {}
+        var controller = new AppConfigController(new AppConfigConfiguration(file.toString()),
+                new Policy(false, Duration.ofDays(13)));
+        assertThat(controller.getAppConfig().getBody().invite())
+                .isEqualTo(new AppConfigController.AppConfigInvite(false, 13));
     }
 
     @Test
