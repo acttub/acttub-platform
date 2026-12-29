@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 
+import com.acttub.actingapi.billing.billing.BillingMailer.FailedMail;
 import com.acttub.actingapi.billing.billing.BillingMailer.PaidMail;
 import com.acttub.actingapi.billing.billing.BillingRules.Plan;
 import org.junit.jupiter.api.DisplayName;
@@ -55,6 +56,22 @@ class SubscriptionMailTemplateTest {
         SubscriptionMailTemplate.Rendered r = SubscriptionMailTemplate.render(mail(false, null));
         assertThat(r.subject()).isEqualTo("Pro 구독이 갱신됐어요 · 3,900원 결제 완료");
         assertThat(r.html()).contains(">Pro 구독이 갱신됐어요</h1>", "이번 기간에도").doesNotContain("null");
+    }
+
+    @Test
+    @DisplayName("결제 실패 메일은 금액·카드·다음 결제일과 카드 바꾸기, 재시도와 해지가 어떻게 되는지를 싣는다")
+    void failedMailTellsHowToFixTheCard() {
+        FailedMail mail = new FailedMail("actor@example.com", "<b>QA</b>", "pro-1", 32500, "하나", "53183800****5678",
+                Instant.parse("2027-01-10T16:00:00Z"), Plan.YEARLY);
+        SubscriptionMailTemplate.Rendered r = SubscriptionMailTemplate.render(mail);
+        assertThat(r.subject()).isEqualTo("Pro 결제가 안 됐어요 · 카드를 확인해 주세요");
+        assertThat(r.html()).contains("&lt;b&gt;QA&lt;/b&gt;님, Pro 결제가 안 됐어요", "ACTTUB Pro 연 구독", "32,500원 (부가세 포함)",
+                "하나카드 ····5678", "2027.01.11", "1월 11일에 다시 결제를 시도해요.", ">카드 바꾸기</a>", "https://acttub.com/account",
+                "하루에 한 번씩 3번까지", "그동안 쓴 날의 요금은 받지 않아요", "구독이 바로 끝나고").doesNotContain("결제 완료", "<b>QA</b>", "null");
+        assertThat(r.text()).contains("다음 결제 시도: 2027.01.11", "카드 바꾸기: https://acttub.com/account", "하루에 한 번씩 3번까지");
+        assertThat(mail.toString()).doesNotContain("actor@example.com", "5678", "QA");
+        FailedMail unnamed = new FailedMail("actor@example.com", " ", "pro-1", 3900, null, null, mail.nextRetryAt(), Plan.MONTHLY);
+        assertThat(SubscriptionMailTemplate.render(unnamed).html()).contains(">Pro 결제가 안 됐어요</h1>");
     }
 
     @Test
