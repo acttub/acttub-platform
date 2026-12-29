@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class PracticeLoopRouterTableTest {
 
     static Before at(int stage, String lastDoing) {
-        return new Before(5, lastDoing, null, new Tally(0, 0, 0), List.of(), false, false, false, false, stage);
+        return LoopBefore.of(5, lastDoing, null, new Tally(0, 0, 0), List.of(), false, false, false, false, stage);
     }
 
     static Classified answer(boolean decided, String respond, boolean want) {
@@ -87,7 +87,7 @@ class PracticeLoopRouterTableTest {
     }
 
     @Test void correctionsAddTheCurrentHabitToTheAvoidList() {
-        Before b = new Before(3, "비추기", null, new Tally(0, 0, 0), List.of("웃음"), false, false, false, false, 2);
+        Before b = LoopBefore.of(3, "비추기", null, new Tally(0, 0, 0), List.of("웃음"), false, false, false, false, 2);
         assertThat(PracticeLoopRouter.avoidAfter(b, Kind.CORRECTION, " 시선 ")).containsExactly("웃음", "시선");
         assertThat(PracticeLoopRouter.avoidAfter(b, Kind.PUSHBACK, " ")).containsExactly("웃음");
         assertThat(PracticeLoopRouter.avoidAfter(b, Kind.ANSWER, "시선")).containsExactly("웃음");

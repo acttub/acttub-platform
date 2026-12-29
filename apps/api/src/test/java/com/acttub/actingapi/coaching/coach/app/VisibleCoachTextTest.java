@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import com.acttub.actingapi.coaching.coach.domain.CoachReplyText;
+import com.acttub.actingapi.coaching.coach.domain.HiddenBlocks;
 
 class VisibleCoachTextTest {
     private static List<String> feed(boolean opening, String raw, int size) {
@@ -36,6 +37,22 @@ class VisibleCoachTextTest {
         for (int size : new int[] {1, 4, 9, 200}) {
             String shown = String.join("", feed(false, raw, size));
             assertThat(shown).as("조각 크기 %d", size).isEqualTo("붙잡히고 싶은 마음이 먼저였군요.\n그 마음은 어느 대사에서 커요?");
+        }
+    }
+
+    /** 다 쓴 답을 한 번에 거른 글과 한 글자씩 흘려보낸 글은 같다. 숨은 칸 이름을 더하면 여기서 둘 다 본다. */
+    @Test void aReplyStreamedLetterByLetterShowsTheSameWordsAsTheWholeReply() {
+        String shown = "문 앞에서 멈췄네요.\n그때 무엇이 막혔어요?";
+        var raws = new ArrayList<String>();
+        for (String name : HiddenBlocks.NAMES) {
+            raws.add("<" + name + ">\n숨길 말\n</" + name + ">\n" + shown);
+            raws.add(shown + "\n<" + name + ">숨길 말</" + name + ">");
+        }
+        for (String label : HiddenBlocks.MEMO_LABELS) raws.add("<생각>\n" + label + ": 숨길 말\n</생각>\n" + shown);
+        raws.add("<코치>\n" + shown + "\n</코치>");
+        for (String raw : raws) {
+            assertThat(CoachReplyText.parse(raw).message()).as(raw).isEqualTo(shown);
+            assertThat(String.join("", feed(false, raw, 1)).strip()).as(raw).isEqualTo(shown);
         }
     }
 

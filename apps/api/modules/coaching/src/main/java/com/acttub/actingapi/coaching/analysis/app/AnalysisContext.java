@@ -27,4 +27,10 @@ public record AnalysisContext(
         this(operationId, sessionId, objectKey, mimeType, etag, durationMs, situation, characterContext, goal,
                 blockageKind, blockageDetail, experienceVersion, userId, false);
     }
+
+    /** 기기가 적어 보낸 길이 대신 내려받은 파일로 잰 길이를 담은 사본. */
+    AnalysisContext measured(int durationMs) {
+        return new AnalysisContext(operationId, sessionId, objectKey, mimeType, etag, durationMs, situation, characterContext,
+                goal, blockageKind, blockageDetail, experienceVersion, userId, faceMosaic);
+    }
 }

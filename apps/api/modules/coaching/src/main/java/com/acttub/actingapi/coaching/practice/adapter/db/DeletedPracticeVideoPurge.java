@@ -34,7 +34,7 @@ class DeletedPracticeVideoPurge {
             EXISTS(SELECT 1
                    FROM (SELECT id
                          FROM consent_documents
-                         WHERE type='retention'
+                         WHERE type='retention' AND locale='ko'
                          ORDER BY published_at DESC,id DESC
                          LIMIT 1) current_document
                    JOIN LATERAL (SELECT action

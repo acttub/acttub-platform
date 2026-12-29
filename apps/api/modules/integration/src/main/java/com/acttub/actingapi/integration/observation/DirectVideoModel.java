@@ -38,19 +38,13 @@ public interface DirectVideoModel {
     }
     /** No provider call. Older/test implementations can leave both facts unknown. */
     default InputInspection inspect(Path path) { return new InputInspection(null, null); }
-    Video upload(Path path, String mimeType);
-    /** Reuses local inspection without changing existing upload callers. */
-    default Video upload(Path path, String mimeType, InputInspection inspection) {
-        return upload(path, mimeType);
-    }
     /**
-     * 이름표를 달아 올린다(SOMA-780). 서버가 바뀌어도 같은 대화가 이름표로 같은 영상을 찾아 다시 쓴다.
-     * 이름표를 못 다는 구현은 그냥 올린다.
+     * 파일을 올린다.
+     *
+     * @param inspection {@link #inspect} 로 이미 검사한 결과. null 이면 올리기 앞에서 직접 검사한다
+     * @param label 파일에 다는 이름표(SOMA-780). 서버가 바뀌어도 같은 대화가 이름표로 같은 영상을 찾아 다시 쓴다. null 이면 달지 않는다
      */
-    default Video upload(Path path, String mimeType, InputInspection inspection, String label) {
-        return inspection == null || inspection.hasAudioTrack() == null
-                ? upload(path, mimeType) : upload(path, mimeType, inspection);
-    }
+    Video upload(Path path, String mimeType, InputInspection inspection, String label);
     /** 이름표를 단 파일. {@code label} 은 올릴 때 준 이름표 그대로다. */
     record Labeled(Video video, String label, java.time.Instant created) { }
     /** 이 접두어로 시작하는 이름표를 단 파일들. 지원하지 않는 구현은 빈 목록이다. */
@@ -78,7 +72,7 @@ public interface DirectVideoModel {
     String classify(List<Message> history, String instruction, List<String> categories);
     void delete(Video video);
     /**
-     * 여러 영상을 라벨과 함께 한 번에 보고 JSON 하나를 낸다(챌린지 AI 리포트). 라벨은 영상 바로 앞에 글로 붙는다.
+     * 여러 영상을 라벨과 함께 한 번에 보고 JSON 하나를 낸다(챌린지 참여작 검사). 라벨은 영상 바로 앞에 글로 붙는다.
      * 지원하지 않는 구현은 던진다.
      */
     default String compare(List<Video> videos, List<String> labels, String instruction) {

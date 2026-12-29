@@ -7,59 +7,37 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class DirectVideoPreparationTest {
-    @Test void videoOnlyUploadIsPreparedWithoutCallingAnyAnalysisModel() {
-        var legacy = mock(AnalysisProcessor.class);
-        var duration = mock(DurationResolver.class);
-        var path = Path.of("original.mp4");
-        when(duration.durationMs(path, 8000)).thenReturn(8000);
-        var processor = new DirectVideoPreparation(duration, legacy, DirectVideoWarmup.NONE);
-        var result = processor.analyze(path, context("three_layers_v1"));
+    private final Path path = Path.of("original.mp4");
+
+    @Test void nothingIsAnalyzedBecauseTheCoachWatchesTheVideoItself() {
+        var result = new DirectVideoPreparation(DirectVideoWarmup.NONE).analyze(path, context());
         assertThat(result.durationMs()).isEqualTo(8000);
-        assertThat(result.wasCompressed()).isFalse();
         assertThat(result.observationPack().observations()).isEmpty();
-        verifyNoInteractions(legacy);
     }
 
-    @Test void existingLegacyPracticeKeepsItsAnalysisPath() {
-        var legacy = mock(AnalysisProcessor.class);
-        var duration = mock(DurationResolver.class);
-        var path = Path.of("original.mp4");
-        var context = context("legacy");
-        new DirectVideoPreparation(duration, legacy, DirectVideoWarmup.NONE).analyze(path, context);
-        verify(legacy).analyze(path, context);
-        verifyNoInteractions(duration);
-    }
-
-    @Test void directVideoPracticeHandsTheDownloadedFileToTheCoachWarmup() {
-        var legacy = mock(AnalysisProcessor.class);
-        var duration = mock(DurationResolver.class);
+    @Test void theDownloadedFileIsHandedToTheCoachWarmup() {
         var warmup = mock(DirectVideoWarmup.class);
-        var path = Path.of("original.mp4");
-        var context = context("three_layers_v1");
-        when(duration.durationMs(path, 8000)).thenReturn(8000);
-        new DirectVideoPreparation(duration, legacy, warmup).analyze(path, context);
+        var context = context();
+        new DirectVideoPreparation(warmup).analyze(path, context);
         verify(warmup).warm(context, path);
     }
 
     @Test void aFailingWarmupNeverChangesTheAnalysisResult() {
-        var duration = mock(DurationResolver.class);
-        var path = Path.of("original.mp4");
-        when(duration.durationMs(path, 8000)).thenReturn(8000);
         DirectVideoWarmup broken = (context, file) -> { throw new IllegalStateException("gemini down"); };
-        var result = new DirectVideoPreparation(duration, mock(AnalysisProcessor.class), broken)
-                .analyze(path, context("three_layers_v1"));
-        assertThat(result.durationMs()).isEqualTo(8000);
+        assertThat(new DirectVideoPreparation(broken).analyze(path, context()).durationMs()).isEqualTo(8000);
     }
 
-    @Test void legacyPracticeIsNotWarmed() {
+    @Test void aVideoCheckedAtUploadNeedsNoFileAndTakesTheMeasuredLength() {
         var warmup = mock(DirectVideoWarmup.class);
-        new DirectVideoPreparation(mock(DurationResolver.class), mock(AnalysisProcessor.class), warmup)
-                .analyze(Path.of("original.mp4"), context("legacy"));
-        verifyNoInteractions(warmup);
+        var context = context();
+        assertThat(new DirectVideoPreparation(DirectVideoWarmup.NONE).checked(context)).isNull();
+        when(warmup.checkedDuration(context)).thenReturn(7000);
+        assertThat(new DirectVideoPreparation(warmup).checked(context).durationMs()).isEqualTo(7000);
+        verify(warmup, never()).warm(any(), any());
     }
 
-    private AnalysisContext context(String version) {
+    private AnalysisContext context() {
         return new AnalysisContext(UUID.randomUUID(), UUID.randomUUID(), "original", "video/mp4", "etag", 8000,
-                "", "", "", "그 외", "", version, UUID.randomUUID());
+                "", "", "", "그 외", "", "three_layers_v1", UUID.randomUUID());
     }
 }

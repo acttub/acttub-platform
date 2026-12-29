@@ -191,7 +191,7 @@ final class DirectVideoPracticeLoop {
                 || !LenientJson.asText(state.path(STATE_KEY).path("input_issue"), "").isEmpty());
     }
 
-    /** 이 세션이 연습 루프로 시작됐는지. 루프 전에 열린 세션은 기존 경로로 이어간다. */
+    /** 이 대화를 이어 말할 수 있는지. 연습 루프(2026-09-24) 전에 말이 오간 대화는 읽기만 한다. */
     static boolean applies(CoachSessionSnapshot session) {
         JsonNode state = session.coachingState();
         return session.turns().isEmpty() || state != null && state.path(STATE_KEY).isObject();
@@ -267,40 +267,20 @@ final class DirectVideoPracticeLoop {
         return history;
     }
 
-    /** 이 대화가 받은 코치 성격(SOMA-622). 자문위원 대화가 아니면 빈 문자열. */
+    /** 이 대화에 붙는 개인 글의 id({@link CoachPersona#id}). 없으면 빈 문자열. */
     static String storedPersona(JsonNode state) {
         return state == null ? "" : LenientJson.asText(state.path(STATE_KEY).path("persona"), "");
     }
 
     static void rememberPersona(ObjectNode state, String persona) {
         ObjectNode loop = state.path(STATE_KEY).isObject() ? (ObjectNode) state.get(STATE_KEY) : state.putObject(STATE_KEY);
-        if (LenientJson.asText(loop.path("persona"), "").isEmpty()) loop.put("persona", persona);
+        loop.put("persona", persona);
     }
 
     /** 이 대화의 코치 흐름(SOMA-636 A/B, A로 끝남). 관리자 지표의 {@code coach_flow} 칸이 읽는다. 이미 있으면 그대로 둔다. */
     static void rememberFlow(ObjectNode state, String flow) {
         ObjectNode loop = state.path(STATE_KEY).isObject() ? (ObjectNode) state.get(STATE_KEY) : state.putObject(STATE_KEY);
         if (LenientJson.asText(loop.path("flow"), "").isEmpty()) loop.put("flow", flow);
-    }
-
-    /** 이 대화의 "이미 그렇게 했다" 처리 쪽(SOMA-855). "on"은 실험, "off"는 대조. 없으면 빈 문자열(배포 전 대화). */
-    static String storedAlready(JsonNode state) {
-        return state == null ? "" : LenientJson.asText(state.path(STATE_KEY).path("already_ab"), "");
-    }
-
-    /** 이 대화의 근거·방법 비교 쪽(SOMA-955). "on"은 실험, "off"는 지금처럼. 없으면 빈 문자열(배포 전 대화). */
-    static String storedEvidence(JsonNode state) {
-        return state == null ? "" : LenientJson.asText(state.path(STATE_KEY).path("evidence_ab"), "");
-    }
-
-    static void rememberEvidence(ObjectNode state, String arm) {
-        ObjectNode loop = state.path(STATE_KEY).isObject() ? (ObjectNode) state.get(STATE_KEY) : state.putObject(STATE_KEY);
-        if (LenientJson.asText(loop.path("evidence_ab"), "").isEmpty()) loop.put("evidence_ab", arm);
-    }
-
-    static void rememberAlready(ObjectNode state, String arm) {
-        ObjectNode loop = state.path(STATE_KEY).isObject() ? (ObjectNode) state.get(STATE_KEY) : state.putObject(STATE_KEY);
-        if (LenientJson.asText(loop.path("already_ab"), "").isEmpty()) loop.put("already_ab", arm);
     }
 
     /** 이 대화의 코치 모델 쪽(SOMA-657). "a"는 기본 모델, "b"는 비교 모델. 없으면 빈 문자열. */
@@ -341,24 +321,22 @@ final class DirectVideoPracticeLoop {
     private static final int TITLE_MAX = 40;
 
     /**
-     * 연습 루프 세션의 노트(3층). 코치가 이미 정리해 둔 것으로 채운다 — 영상 직접 코칭은 구조화된
-     * 방향·초점을 만들지 않아 기존 노트 생성기는 record_only 로 떨어진다.
+     * 연습 루프 세션의 노트. 모델을 부르지 않고 코치가 이미 정리해 둔 것으로 채운다.
      *
      * <p>제목은 이번 버릇, 요약은 배우가 쓴 자기에 대한 한 줄과 버릇이 나온 이유(배우의 말 원문),
-     * 다음 촬영은 설계의 다음 테이크 한 가지다. 연습 루프가 아니거나 설계가 없으면 {@code null}.
+     * 다음 촬영은 설계의 다음 테이크 한 가지다. 정리하기 전에 끝내 둘 다 없으면 배우의 말만 담은 {@code record_only} 다.
+     * 코칭 없이 끊은 세션(연기 영상이 아님·너무 짧음)은 정리할 것이 없어 {@code null}.
      */
     static ConversationRepository.NewNote note(CoachSessionSnapshot session, long sourceRevision) {
         JsonNode state = session.coachingState();
         JsonNode loop = state == null ? null : state.path(STATE_KEY);
-        if (loop == null || !loop.isObject() || wasCut(state)) return null;
+        if (loop == null || wasCut(state)) return null;
         String design = LenientJson.asText(loop.path("design"), "");
         String habit = habit(design);
         // 설계의 "다음 테이크: 없음"(영상 없이 말로 첫 응답 등)은 다음 테이크가 아니다 — 그대로 쓰면 노트에 "없음"이 제안으로 남았다(10/26 운영 4건).
         String next = noneAsBlank(designNextTake(design));
-        // 정리에서 정한 다음 테이크. 설계에 버릇·다음 테이크 줄이 없는 목적별 코칭(막힌 곳·고민 상담)도 이것으로 노트를 채운다 —
-        // 예전에는 여기서 null 을 돌려 생성기로 넘어가 정리한 제안이 있어도 빈 노트(record_only)가 됐다(10/25·26 운영).
+        // 정리에서 정한 다음 테이크. 설계에 버릇·다음 테이크 줄이 없는 목적별 코칭(막힌 곳·고민 상담)도 이것으로 노트를 채운다.
         String closingNext = closingNextTake(loop.path("statuses"));
-        if (habit.isBlank() && next.isBlank() && closingNext.isBlank()) return null;
         var mapper = com.acttub.actingapi.integration.llm.StructuredJson.MAPPER;
         Round round = round(loop, session.turns());
         var quotes = mapper.createArrayNode();
@@ -378,8 +356,21 @@ final class DirectVideoPracticeLoop {
         // 배우가 아니라고 한 것(정정·반박)은 노트의 corrections 에 남는다(세션.md, SOMA-602).
         var corrections = mapper.createArrayNode();
         round.corrections().forEach(corrections::add);
-        return ConversationRepository.NewNote.threeLayers(nextTake == null ? "observation" : "action", title, quotes, nextTake,
-                sourceRevision).withCorrections(corrections);
+        String kind = nextTake != null ? "action" : title != null ? "observation" : "record_only";
+        if (quotes.isEmpty()) addLastActorLine(session, quotes);
+        return new ConversationRepository.NewNote(kind, title, quotes, nextTake, corrections, sourceRevision);
+    }
+
+    /** 배우의 마지막 뜻 있는 말. 「잘 모르겠어요」 같은 말, 코치에게 청하는 말, 그만하겠다는 말은 뺀다. */
+    private static void addLastActorLine(CoachSessionSnapshot session, ArrayNode quotes) {
+        List<CoachTurnSnapshot> turns = session.turns();
+        for (int i = turns.size() - 1; i >= 0; i--) {
+            String text = turns.get(i).byCoach() || turns.get(i).text() == null ? "" : turns.get(i).text().strip();
+            if (text.isEmpty() || PracticeLoopRouter.isVague(text) || request("", text)
+                    || com.acttub.actingapi.coaching.coach.domain.ClosingIntent.isClosing(text)) continue;
+            quotes.addObject().put("quote", shorten(text, 80)).put("kind", "actor").put("source_ref", CoachTurns.turnId(session, i));
+            return;
+        }
     }
 
     /**

@@ -6,6 +6,9 @@ import java.util.function.LongSupplier;
 
 final class FileActivationPoller {
 
+    static final Duration ACTIVE_TIMEOUT = Duration.ofSeconds(300);
+    static final Duration POLL_INTERVAL = Duration.ofSeconds(2);
+
     private FileActivationPoller() {
     }
 

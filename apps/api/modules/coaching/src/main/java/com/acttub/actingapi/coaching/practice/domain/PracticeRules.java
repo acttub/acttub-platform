@@ -1,5 +1,7 @@
 package com.acttub.actingapi.coaching.practice.domain;
 
+import java.time.Duration;
+
 /**
  * 회차의 규칙 — 입력 한도와 기본값 (practice.start, practice.resume). 프레임워크를 모른다.
  *
@@ -23,6 +25,12 @@ public final class PracticeRules {
 
     /** 회차에 싣는 포스터 서명 주소의 수명(초). 보관함의 포스터·재생 주소와 같은 10분이다. */
     public static final int POSTER_URL_TTL_SECONDS = 600;
+
+    /**
+     * 「분석 끝나면 영상 바로 지우기」를 고른 회차의 영상을 늦어도 언제 지우는가. 대화가 닫히면 바로 지우고, 닫히지 않으면(대화를
+     * 두고 나갔거나 분석이 실패했으면) 시작한 지 하루 뒤에 지운다.
+     */
+    public static final Duration VIDEO_PURGE_GRACE = Duration.ofDays(1);
 
     /** 게스트(웹 체험)의 하루 분석 요청 수. 한국 시간 자정에 끊는다. 가입 없이 1번 받아 보게 한다(SOMA-834, 2026-11-01). */
     public static final int GUEST_DAILY_ANALYSES = 1;
@@ -79,10 +87,5 @@ public final class PracticeRules {
     /** 막힘 서술은 비어 있으면 아예 없는 것이다(빈 문자열을 남기지 않는다). */
     public static String note(String value) {
         return value == null || value.isBlank() ? null : value;
-    }
-
-    /** 배우가 장면·막힘을 적었어도 헤더만 본다 — 새 코치(연습 루프)가 적은 것을 받아 쓴다(SOMA-508). */
-    public static boolean threeLayers(String contractHeader) {
-        return "three_layers_v1".equals(contractHeader);
     }
 }

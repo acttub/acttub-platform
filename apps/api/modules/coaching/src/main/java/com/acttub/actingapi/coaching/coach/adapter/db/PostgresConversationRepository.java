@@ -158,7 +158,8 @@ class PostgresConversationRepository implements ConversationRepository {
     }
 
     @Override
-    public void saveOpening(UUID conversationId, String coachMessage, JsonNode state, String closeReason, Instant now) {
+    public void saveOpening(UUID conversationId, String coachMessage, JsonNode state, String closeReason, NewNote note,
+            Instant now) {
         transaction.executeWithoutResult(tx -> {
             if (!lockActiveOwner(conversationId)) return;
             conversations.lock(conversationId);
@@ -170,6 +171,7 @@ class PostgresConversationRepository implements ConversationRepository {
             if (closeReason != null) {
                 stages.conversationClosed(conversationId, now);
             }
+            saveNote(conversationId, note, now);
         });
     }
 
@@ -204,6 +206,7 @@ class PostgresConversationRepository implements ConversationRepository {
             JsonNode state,
             String status,
             String closeReason,
+            NewNote note,
             Instant now) {
         return transaction.execute(tx -> {
             if (!lockActiveOwner(conversationId)) return null;
@@ -225,6 +228,7 @@ class PostgresConversationRepository implements ConversationRepository {
             if ("closed".equals(status)) {
                 stages.conversationClosed(conversationId, now);
             }
+            saveNote(conversationId, note, now);
             return new Saved(expectedRevision + 1, status, closeReason, (int) messages.coachReplies(conversationId));
         });
     }
@@ -236,17 +240,13 @@ class PostgresConversationRepository implements ConversationRepository {
                 now);
     }
 
-    @Override
-    public NoteView saveNote(UUID conversationId, NewNote note, Instant now) {
-        return transaction.execute(tx -> {
-            if (!lockActiveOwner(conversationId)) return null;
-            notes.insert(UUID.randomUUID(), conversationId, note.format(), note.kind(), note.title(),
-                    text(note.summaryQuotes()), note.nextTake(), text(note.actorWords()), text(note.corrections()),
-                    text(note.tags()), note.fallback(), (int) note.sourceRevision(),
-                    // 원문이 없으면 SQL NULL 이 아니라 JSON null 을 넣는다(옛 문장과 같다).
-                    note.legacyReport() == null ? "null" : text(note.legacyReport()), now);
-            return view(notes.ofConversation(conversationId).orElse(null));
-        });
+    /** 닫는 저장과 한 트랜잭션에서 부른다. 배우 말·태그·원문은 예전 생성기가 채우던 칸이라 비운다. */
+    private void saveNote(UUID conversationId, NewNote note, Instant now) {
+        if (note == null) return;
+        notes.upsert(UUID.randomUUID(), conversationId, "v2", note.kind(), note.title(), text(note.summaryQuotes()),
+                note.nextTake(), "[]", text(note.corrections()), "[]", false, (int) note.sourceRevision(),
+                // 원문이 없으면 SQL NULL 이 아니라 JSON null 이다(옛 노트와 같다).
+                "null", now);
     }
 
     @Override
@@ -254,19 +254,6 @@ class PostgresConversationRepository implements ConversationRepository {
         transaction.execute(tx -> {
             notes.saveLineNotes(conversationId, text(lineNotes));
             return null;
-        });
-    }
-
-    @Override
-    public NoteView replaceNote(UUID conversationId, NewNote note, Instant now) {
-        return transaction.execute(tx -> {
-            if (!lockActiveOwner(conversationId)) return null;
-            notes.upsert(UUID.randomUUID(), conversationId, note.format(), note.kind(), note.title(),
-                    text(note.summaryQuotes()), note.nextTake(), text(note.actorWords()), text(note.corrections()),
-                    text(note.tags()), note.fallback(), (int) note.sourceRevision(),
-                    // 원문이 없으면 SQL NULL 이 아니라 JSON null 을 넣는다(옛 문장과 같다).
-                    note.legacyReport() == null ? "null" : text(note.legacyReport()), now);
-            return view(notes.ofConversation(conversationId).orElse(null));
         });
     }
 
@@ -430,7 +417,7 @@ class PostgresConversationRepository implements ConversationRepository {
     @Override
     public ConversationView conversation(UUID userId, UUID conversationId) {
         List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT c.id,c.practice_id,c.status,c.close_reason,c.state_revision,c.created_at,p.experience_version,
+                SELECT c.id,c.practice_id,c.status,c.close_reason,c.state_revision,c.created_at,
                        %s AS session_purpose,CAST(c.state AS text) AS state
                 FROM coach_conversations c
                 JOIN practices p ON p.id=c.practice_id
@@ -456,7 +443,6 @@ class PostgresConversationRepository implements ConversationRepository {
                 row.get("practice_id", UUID.class),
                 row.get("status", String.class),
                 row.get("close_reason", String.class),
-                row.get("experience_version", String.class),
                 ((Number) row.get("state_revision")).longValue(),
                 row.get("created_at", Instant.class),
                 turns,
@@ -498,7 +484,7 @@ class PostgresConversationRepository implements ConversationRepository {
         List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
                 SELECT CAST(e->>'id' AS uuid) AS id,p.id AS practice_id,e->>'close_reason' AS close_reason,
                        CAST(e->>'state_revision' AS bigint) AS state_revision,
-                       CAST(e->>'created_at' AS timestamptz) AS created_at,p.experience_version,
+                       CAST(e->>'created_at' AS timestamptz) AS created_at,
                        CAST(m->>'turn_index' AS integer) AS turn_index,m->>'role' AS role,m->>'text' AS text,
                        CAST(m->>'created_at' AS timestamptz) AS turn_created_at
                 FROM practices p
@@ -527,7 +513,6 @@ class PostgresConversationRepository implements ConversationRepository {
                 row.get("practice_id", UUID.class),
                 "closed",
                 row.get("close_reason", String.class),
-                row.get("experience_version", String.class),
                 ((Number) row.get("state_revision")).longValue(),
                 row.get("created_at", Instant.class),
                 turns);

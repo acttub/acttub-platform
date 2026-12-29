@@ -54,16 +54,4 @@ public class SummaryEntity extends AppGeneratedUuidEntity {
         this.observationsJson = observations;
         this.uncertaintiesJson = uncertainties;
     }
-
-    public JsonNode getRaw() {
-        return raw;
-    }
-
-    public JsonNode getObservationsJson() {
-        return observationsJson;
-    }
-
-    public JsonNode getUncertaintiesJson() {
-        return uncertaintiesJson;
-    }
 }

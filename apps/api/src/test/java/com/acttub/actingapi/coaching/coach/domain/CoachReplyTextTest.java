@@ -191,6 +191,8 @@ class CoachReplyTextTest {
     /** SOMA-1291: 「연습용」 바로 뒤 따옴표(두 개까지)만 근거로 인정하고, 그 밖의 지어낸 따옴표는 그대로 뗀다. */
     @org.junit.jupiter.api.Test
     void practiceLinesOnlyCoverTheQuotesRightAfterTheWord() {
+        assertThat(CoachReplyText.practiceLines("Here is a Practice line: \"Stay a minute.\"")).containsExactly("Stay a minute.");
+        assertThat(CoachReplyText.withoutPlaceholders("What did [character] want from [partner]?")).isEqualTo("What did this person want from the other person?");
         String shown = "연습용으로 이 두 줄 써 봐요. \"왜 이제 와?\" \"기다렸잖아.\"\n영화에서는 \"너 없이 못 살아\"라고 했죠.";
         assertThat(CoachReplyText.practiceLines(shown)).containsExactly("왜 이제 와?", "기다렸잖아.");
         String kept = CoachReplyText.withoutUngroundedQuotes(shown, String.join("\n", CoachReplyText.practiceLines(shown)));
@@ -228,5 +230,15 @@ class CoachReplyTextTest {
         // 따옴표는 줄을 넘어 잇지 않는다.
         assertThat(CoachReplyText.withoutQuestions("연습용으로 \"잠깐만.\n할 말 있어.\" 해 봐요.\n어때요?"))
                 .isEqualTo("연습용으로 \"잠깐만.\n할 말 있어.\" 해 봐요.");
+    }
+
+    /** 모델이 숨은 칸을 닫지 않고 빈칸만 길게 써도 답을 바로 읽는다. */
+    @Test void aLongBlankInAnUnclosedBlockDoesNotSlowTheReplyDown() {
+        String blank = " ".repeat(20_000);
+        String raw = "<설계>" + blank + "가<상태>" + blank + "나<다음 테이크>" + blank + "다";
+        var parsed = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(5), () -> CoachReplyText.parse(raw));
+        assertThat(parsed.design()).isEmpty();
+        assertThat(parsed.message()).endsWith("다");
     }
 }

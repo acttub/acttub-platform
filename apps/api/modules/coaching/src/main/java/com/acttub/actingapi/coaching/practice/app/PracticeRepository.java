@@ -1,11 +1,11 @@
 package com.acttub.actingapi.coaching.practice.app;
 
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.GroupView;
+import com.acttub.actingapi.coaching.practice.app.PracticeViews.PracticeDayView;
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.PracticeView;
 
 /**
@@ -50,7 +50,8 @@ public interface PracticeRepository {
 
     /**
      * 실패한 회차의 분석을 다시 건다 — 새 작업과 함께 {@code analyzing} 으로 돌아간다. 묶음에 다른 진행 중
-     * 회차가 있으면 {@link StartOutcome#IN_PROGRESS} 다.
+     * 회차가 있으면 {@link StartOutcome#IN_PROGRESS}, 그 회차의 영상 파일이 파기됐으면
+     * {@link StartOutcome#VIDEO_NOT_READY} 다. 영상을 지우기로 한 회차면 시한을 지금부터 다시 센다.
      */
     Started retryAnalysis(UUID userId, UUID practiceId, UUID requestId, String fingerprint, Quota quota, Instant now);
 
@@ -73,23 +74,9 @@ public interface PracticeRepository {
             String title,
             String sessionPurpose,
             // 얼굴 가리기. null 이면 끔이고, 이어하기에서는 이어받을 회차의 값이다.
-            Boolean faceMosaic) {
-
-        /** 세션 목적이 없던 때의 모양. */
-        public NewPractice(UUID requestId, String fingerprint, UUID videoId, String experienceVersion, String situation,
-                String characterContext, String goal, String blockageKind, String subBranch, String blockageNote,
-                String title) {
-            this(requestId, fingerprint, videoId, experienceVersion, situation, characterContext, goal, blockageKind,
-                    subBranch, blockageNote, title, null, null);
-        }
-
-        /** 얼굴 가리기가 없던 때의 모양. */
-        public NewPractice(UUID requestId, String fingerprint, UUID videoId, String experienceVersion, String situation,
-                String characterContext, String goal, String blockageKind, String subBranch, String blockageNote,
-                String title, String sessionPurpose) {
-            this(requestId, fingerprint, videoId, experienceVersion, situation, characterContext, goal, blockageKind,
-                    subBranch, blockageNote, title, sessionPurpose, null);
-        }
+            Boolean faceMosaic,
+            // 코칭이 끝나면 영상 파일을 지운다. 늦어도 이때 지우고, null 이면 지우지 않는다.
+            Instant videoPurgeAfter) {
     }
 
     /**
@@ -148,11 +135,19 @@ public interface PracticeRepository {
     List<GroupView> groups(UUID userId, String filter, Instant now);
 
     /**
-     * 연습한 날짜(한국 시간, 오래된 순, 겹침 없음). 「연습 1회」(SOMA-773)와 같은 기준이다 — 노트가 생긴 코칭
-     * 회차(옮기기 전 옛 회차 포함), 끝까지 읽은 리딩 회차, 올린 참여작. 숨기거나 지운 기록도 센다 — 숨겨도 그 날
-     * 연습했다는 사실은 남는다(SOMA-1003). 앱은 이걸로 연속일·주간 원·누적 연습일을 센다.
+     * 묶음 하나. 목록과 달리 <b>숨긴 묶음도</b> 돌려준다 — 담는 회차는 목록과 같다.
+     *
+     * @return 없거나 남의 것이거나 첫 회차 id 가 아니면 {@code null}
      */
-    List<LocalDate> practiceDays(UUID userId);
+    GroupView group(UUID userId, UUID rootId);
+
+    /**
+     * 연습한 날과 그날의 종류별 횟수(한국 시간, 오래된 순, 하루에 하나). 「연습 1회」(SOMA-773)와 같은 기준이다 — 노트가 생긴 코칭
+     * 회차(옮기기 전 옛 회차 포함), 끝까지 읽은 리딩 회차, 올린 참여작. 숨기거나 지운 기록도 센다 — 숨겨도 그 날
+     * 연습했다는 사실은 남는다(SOMA-1003). 앱은 이걸로 연속일·주간 원·누적 연습일과
+     * 프로필의 이번 달 연습을 센다.
+     */
+    List<PracticeDayView> practiceDays(UUID userId);
 
     /**
      * 진행 중인 분석을 배우가 그만둔다 — 작업을 {@code failed}/{@code cancelled} 로 닫고 <b>lease 를 지워</b>
@@ -178,4 +173,17 @@ public interface PracticeRepository {
      * @return 없거나 남의 묶음이면 {@code null}
      */
     GroupView updateGroup(UUID userId, UUID rootId, Boolean favorite, Boolean hidden, String title, Instant now);
+
+    /**
+     * 영상을 지울 때가 된 회차. 지우기로 하고 시작한 회차 가운데 대화가 닫혔거나 시한이 지난 것이다. 같은 영상으로 진행 중인 다른
+     * 회차가 있으면 시한까지 기다리고, 공개 챌린지 참여작이 쓰는 영상은 비공개로 바뀔 때까지 고르지 않는다.
+     */
+    List<VideoPurge> dueVideoPurges(Instant now);
+
+    /** @param ownerId 영상의 지금 주인. 이관·연습 삭제 뒤에는 회차를 시작한 사람이 아니다 */
+    record VideoPurge(UUID practiceId, UUID ownerId, UUID videoId) {
+    }
+
+    /** 그 회차의 영상을 지웠다고 적는다. 다시 고르지 않는다. */
+    void videoPurged(UUID practiceId);
 }

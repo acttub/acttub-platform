@@ -67,7 +67,7 @@ class DirectVideoCoachPurposeTest {
             Files.writeString(path, "original video bytes");
             return new StoredObjectMetadata(20, "video/mp4", "\"etag\"");
         });
-        when(model.upload(any(), eq("video/mp4"))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.model()).thenReturn("gemini-3-flash-preview");
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
@@ -96,7 +96,7 @@ class DirectVideoCoachPurposeTest {
 
     @Test void aStuckOpeningAsksOneQuestionAndKeepsButtonsAndHeardLinesForTheScreen() {
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(STUCK_OPENING);
-        var result = coach().turn(fresh("stuck"), null, UUID.randomUUID());
+        var result = coach().turn(fresh("stuck"), null, UUID.randomUUID(), null);
         assertThat(result.reply().message()).isEqualTo("어떤 게 막혔어요?");
         assertThat(lastPrompt()).contains("[이번 첫 응답: 막힌 곳 풀기]", "[답 버튼]");
         var view = PurposeLoop.view("stuck", result.session().coachingState());
@@ -112,8 +112,8 @@ class DirectVideoCoachPurposeTest {
     @Test void pressingAButtonSkipsTheClassifierAndAsksWhichLine() {
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(STUCK_OPENING,
                 "어느 대사에서 그랬어요?\n<보기>\n0:12 \"취소해\"\n0:03 \"가르쳐 줘\"\n처음부터 끝까지요\n</보기>");
-        var opened = coach().turn(fresh("stuck"), null, UUID.randomUUID());
-        var result = coach().turn(after(opened), "감정이 안 따라와요", UUID.randomUUID());
+        var opened = coach().turn(fresh("stuck"), null, UUID.randomUUID(), null);
+        var result = coach().turn(after(opened), "감정이 안 따라와요", UUID.randomUUID(), null);
         verify(model, never()).classify(anyList(), anyString(), anyList());
         assertThat(result.reply().message()).isEqualTo("어느 대사에서 그랬어요?");
         assertThat(lastPrompt()).contains("이번 응답이 하는 단계: 어느 대사인지", "할 일: 어느 대사인지 묻기",
@@ -126,13 +126,13 @@ class DirectVideoCoachPurposeTest {
 
     @Test void theWrapClosesTheConversationWithoutAQuestionAndKeepsTheNextTake() {
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(STUCK_OPENING);
-        var session = coach().turn(fresh("stuck"), null, UUID.randomUUID()).session();
+        var session = coach().turn(fresh("stuck"), null, UUID.randomUUID(), null).session();
         ObjectNode loop = (ObjectNode) session.coachingState().path(PurposeLoop.STATE_KEY);
         loop.put("step", 3);
         loop.putArray("choices").addObject().put("label", "매달리듯 붙잡기").putNull("at");
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(
                 "\"취소해\"에서 매달리듯 붙잡아 봐도 좋아요. 어때요?\n<다음 테이크>\"취소해\"에서 매달리듯 붙잡아 봐도 좋아요</다음 테이크>");
-        var result = coach().turn(session, "매달리듯 붙잡기", UUID.randomUUID());
+        var result = coach().turn(session, "매달리듯 붙잡기", UUID.randomUUID(), null);
         assertThat(result.reply().message()).isEqualTo("\"취소해\"에서 매달리듯 붙잡아 봐도 좋아요.");
         assertThat(result.session().status()).isEqualTo("closed");
         var statuses = result.session().coachingState().path(DirectVideoPracticeLoop.STATE_KEY).path("statuses");
@@ -160,7 +160,7 @@ class DirectVideoCoachPurposeTest {
                 아쉬운 곳: 0:12 "취소해"에서 화내는 쪽으로 들려요
                 다음 테이크: "취소해"에서 붙잡듯 말해 봐도 좋아요
                 </카드>""");
-        var result = coach().turn(fresh("evaluate"), null, UUID.randomUUID());
+        var result = coach().turn(fresh("evaluate"), null, UUID.randomUUID(), null);
         assertThat(result.reply().message()).isEqualTo("\"가르쳐 줘\"까지는 붙잡는 게 보였어요.\n끝에서 화내는 쪽으로 가요.");
         var view = PurposeLoop.view("evaluate", result.session().coachingState());
         assertThat(view.card().issue()).isEqualTo(new PurposeView.CardItem(12, "\"취소해\"에서 화내는 쪽으로 들려요"));
@@ -171,8 +171,8 @@ class DirectVideoCoachPurposeTest {
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(STUCK_OPENING,
                 "\"취소해\"에선 화내는 쪽으로 들려요. 어디서 그랬어요?\n<보기>\n0:12 \"취소해\"\n</보기>");
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"not_yet\",\"question\"]}");
-        var opened = coach().turn(fresh("stuck"), null, UUID.randomUUID());
-        var result = coach().turn(after(opened), "제가 어디서 이상했어요?", UUID.randomUUID());
+        var opened = coach().turn(fresh("stuck"), null, UUID.randomUUID(), null);
+        var result = coach().turn(after(opened), "제가 어디서 이상했어요?", UUID.randomUUID(), null);
         verify(model).classify(anyList(), anyString(), anyList());
         assertThat(lastPrompt()).contains("할 일: 물음에 답하기", "이번 응답이 하는 단계: 어떻게 막혔는지");
         assertThat(PurposeLoop.view("stuck", result.session().coachingState()).step()).isEqualTo("reason");

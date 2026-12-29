@@ -121,7 +121,7 @@ final class JournalDtos {
     }
 
     /**
-     * @param draftStatus pending(자동 칸을 만드는 중)·ready(대화가 없어 만들지 않은 것 포함)·failed(만들지 못해 배우 답만)
+     * @param draftStatus ready. 전에 만든 일지에는 pending(만들다 멈춤)·failed(자동 칸을 만들지 못해 배우 답만)도 있다
      * @param practice 오늘 한 연습(AI 칸) @param character 장면과 인물(AI 칸) @param feedback 받은 피드백(AI 칸)
      * @param editedAt 배우가 마지막으로 고친 때. 고친 적 없으면 null
      * @param title 장면 제목(사람·AI 가 붙인 것). 없으면 null — 화면은 목적·날짜로 대신한다

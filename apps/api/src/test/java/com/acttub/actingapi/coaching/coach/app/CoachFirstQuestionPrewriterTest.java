@@ -21,7 +21,6 @@ class CoachFirstQuestionPrewriterTest {
         var calls = new LinkedBlockingQueue<List<UUID>>();
         var prewriter = new CoachFirstQuestionPrewriter((owner, session) -> calls.add(List.of(owner, session)),
                 Executors.newSingleThreadExecutor());
-        prewriter.onAnalysisComplete(practice);
         prewriter.onAnalysisComplete(practice, null);
         prewriter.onAnalysisComplete(null, user);
         prewriter.onAnalysisComplete(practice, user);

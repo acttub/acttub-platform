@@ -23,8 +23,10 @@ import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.web.ApiException;
 import tools.jackson.databind.ObjectMapper;
-import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -48,11 +50,8 @@ import tools.jackson.core.JacksonException;
  *   <li>배우 쪽 연결이 끊겨도 답은 끝까지 만들어 저장한다. 같은 요청 id 로 {@code /reply} 를 다시 부르면 저장된 답이 온다.</li>
  * </ul>
  *
- * <p>OpenAPI 스냅샷에서는 숨긴다 — 응답이 JSON 한 덩이가 아니라 생성 타입으로 쓸 수 없고, 계약은 docs/specs/practice/coach.md 에 둔다.
- *
- * <p>요청 스레드에서 그대로 쓴다 — 외부 호출 집계(ExternalOperationExecution) 같은 스레드 범위 값이 지금 경로와 같게 유지된다.
+ * <p>OpenAPI 에는 요청 모양과 text/event-stream 이라는 것까지만 싣는다 — 이벤트의 계약은 docs/specs/practice/coach.md 에 둔다.
  */
-@Hidden
 @RestController
 @RequestMapping("/v2/coach")
 @Access(AccessLevel.PROTECTED)
@@ -80,6 +79,11 @@ class CoachStreamController {
     @Operation(summary = "Start Coach Conversation (stream)", operationId = "start_coach_conversation_stream_v2_coach_start_stream_post",
             description = "/v2/coach/start 와 같다. 첫 코치 말을 text/event-stream(delta·done·error)으로 쓰는 대로 보낸다.",
             tags = "v2-coach", security = @SecurityRequirement(name = "HTTPBearer"))
+    @ApiResponse(responseCode = "200", description = "Successful Response", content = @Content(
+            mediaType = "text/event-stream", schema = @Schema(type = "string",
+                    description = "delta {text} 여러 번 뒤에 done(CoachTurnResult) 또는 error {status, detail}")))
+    @ApiResponse(responseCode = "422", description = "Validation Error",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
     @PostMapping("/start/stream")
     void start(@Valid @RequestBody StartRequest body, HttpServletRequest request, HttpServletResponse response) {
         var userId = auth.gatedUser(request).id();
@@ -89,6 +93,11 @@ class CoachStreamController {
     @Operation(summary = "Reply To Coach (stream)", operationId = "reply_to_coach_stream_v2_coach_reply_stream_post",
             description = "/v2/coach/reply 와 같다. 코치 답을 text/event-stream(delta·done·error)으로 쓰는 대로 보낸다.",
             tags = "v2-coach", security = @SecurityRequirement(name = "HTTPBearer"))
+    @ApiResponse(responseCode = "200", description = "Successful Response", content = @Content(
+            mediaType = "text/event-stream", schema = @Schema(type = "string",
+                    description = "delta {text} 여러 번 뒤에 done(CoachTurnResult) 또는 error {status, detail}")))
+    @ApiResponse(responseCode = "422", description = "Validation Error",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
     @PostMapping("/reply/stream")
     void reply(@Valid @RequestBody ReplyRequest body, HttpServletRequest request, HttpServletResponse response) {
         var userId = auth.gatedUser(request).id();

@@ -313,12 +313,11 @@ class GeminiDirectVideoModelHttpTest {
         GeminiDirectVideoModel videoOnly = new GeminiDirectVideoModel(client, "gemini-3-flash-preview",
                 path -> false, path -> false, path -> true);
 
-        assertThatThrownBy(() -> silent.upload(missing, "video/mp4", new DirectVideoModel.InputInspection(true, null)))
+        assertThatThrownBy(() -> silent.upload(missing, "video/mp4", new DirectVideoModel.InputInspection(true, null), null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("silent audio must not be uploaded");
-        assertThatThrownBy(() -> silent.upload(missing, "video/mp4", null))
+        assertThatThrownBy(() -> silent.upload(missing, "video/mp4", null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("silent audio must not be uploaded");
-        assertThatThrownBy(() -> videoOnly.upload(missing, "video/mp4",
-                new DirectVideoModel.InputInspection(false, false)))
+        assertThatThrownBy(() -> videoOnly.upload(missing, "video/mp4", new DirectVideoModel.InputInspection(false, false), null))
                 .isInstanceOf(UncheckedIOException.class);
         assertThat(requests).isEmpty();
     }

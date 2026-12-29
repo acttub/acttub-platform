@@ -13,19 +13,12 @@ public interface JournalRepository {
     Row find(UUID userId, UUID practiceId);
 
     /**
-     * 만드는 중(pending) 줄을 먼저 넣는다. 같은 회차에 이미 있으면 넣지 않고 {@code false} — 겹친 요청이 모델을 두 번 부르지 않는다.
+     * 배우의 답으로 일지를 넣는다. 자동 칸은 비어 있다. 같은 회차에 이미 있으면 넣지 않고 {@code false}.
      */
-    boolean insertPending(UUID id, UUID userId, UUID practiceId, UUID conversationId, String answers, Instant now);
+    boolean insert(UUID id, UUID userId, UUID practiceId, UUID conversationId, String answers, Instant now);
 
     /**
-     * 자동 칸 생성의 끝. 아직 만드는 중이고 배우가 고치지 않았을 때만 쓴다 — 늦게 끝난 생성이 고친 일지를 덮지 않는다.
-     *
-     * @param status ready·failed·skipped
-     */
-    void complete(UUID id, String status, String draft, String model, Instant now);
-
-    /**
-     * 배우가 고친 일지를 저장한다. 만드는 중이던 줄은 고친 값으로 ready 가 된다.
+     * 배우가 고친 일지를 저장한다. 전에 만들다 멈춘(pending) 줄은 ready 가 된다.
      *
      * @return 없거나 남의 것이면 {@code null}
      */
@@ -43,7 +36,6 @@ public interface JournalRepository {
             String answers,
             String draft,
             String draftStatus,
-            String model,
             Instant editedAt,
             Instant createdAt,
             Instant updatedAt,

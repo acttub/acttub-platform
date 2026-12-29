@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.io.TempDir;
 class GeminiTranscriberTest {
     @TempDir Path temporary;
 
+    private static final Duration LONGEST = Duration.ofSeconds(305);
     private static final String RESPONSE = """
             {"candidates":[{"content":{"parts":[{"audioTranscription":{
               "text":"가지 마", "words":[
@@ -124,13 +126,13 @@ class GeminiTranscriberTest {
         Path video = temporary.resolve("take.mp4");
         Path audio = Files.writeString(temporary.resolve("take.wav"), "wav");
         var extractor = mock(AudioExtractor.class);
-        when(extractor.extract(video)).thenReturn(audio);
+        when(extractor.extract(video, LONGEST)).thenReturn(audio);
         var gateway = new StubGateway();
         var failure = new IllegalStateException("model unavailable");
         gateway.failure = failure;
         var transcriber = new GeminiTranscriber(extractor, gateway, new RecordingFailureReporter(), new RecordingLlmTelemetry());
 
-        assertThatThrownBy(() -> transcriber.analyze(video, null, null)).hasCause(failure);
+        assertThatThrownBy(() -> transcriber.analyze(video, LONGEST, null, null)).hasCause(failure);
 
         assertThat(audio).doesNotExist();
         assertThat(gateway.deleted).containsExactly("files/audio");
@@ -141,14 +143,14 @@ class GeminiTranscriberTest {
         Path video = temporary.resolve("take.mp4");
         Path audio = Files.writeString(temporary.resolve("take.wav"), "wav");
         var extractor = mock(AudioExtractor.class);
-        when(extractor.extract(video)).thenReturn(audio);
+        when(extractor.extract(video, LONGEST)).thenReturn(audio);
         var gateway = new StubGateway();
         var failure = new IllegalStateException("delete unavailable");
         gateway.cleanupFailure = failure;
         var reporter = new RecordingFailureReporter();
         var transcriber = new GeminiTranscriber(extractor, gateway, reporter, new RecordingLlmTelemetry());
 
-        assertThat(transcriber.analyze(video, null, null).transcript()).isEqualTo("가지 마");
+        assertThat(transcriber.analyze(video, LONGEST, null, null).transcript()).isEqualTo("가지 마");
 
         assertThat(audio).doesNotExist();
         assertThat(reporter.reports()).singleElement().satisfies(report -> {
@@ -186,16 +188,6 @@ class GeminiTranscriberTest {
                 assertThat(call.took().isNegative()).isFalse();
             });
         }
-    }
-
-    @Test
-    void missingPracticeDoesNotRecordTranscription() {
-        var telemetry = new RecordingLlmTelemetry();
-        var transcriber = new GeminiTranscriber(
-                new AudioExtractor(), new StubGateway(), new RecordingFailureReporter(), telemetry);
-
-        assertThat(transcriber.transcribe(Path.of("take.wav"), null, null).transcript()).isEqualTo("가지 마");
-        assertThat(telemetry.calls()).isEmpty();
     }
 
     private static final class StubGateway implements GeminiGateway {

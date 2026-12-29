@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.*;
 import java.util.List;
 import java.util.Locale;
 
+import com.acttub.actingapi.coaching.coach.domain.LoopBefore;
 import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter.Before;
 import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter.Classified;
 import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter.Kind;
@@ -18,7 +19,7 @@ import com.acttub.actingapi.coaching.coach.domain.LoopHistory;
 class PracticeLoopRouterTest {
 
     static Before before(int reply, String lastDoing, Kind lastKind, int habit, int point, int method) {
-        return new Before(reply, lastDoing, lastKind, new Tally(habit, point, method), List.of(), false, false, false, false);
+        return LoopBefore.of(reply, lastDoing, lastKind, new Tally(habit, point, method), List.of(), false, false, false, false);
     }
 
     /** 분류 AI 없이 코드가 고른 분류로 할 일 표를 탄다. */
@@ -35,7 +36,7 @@ class PracticeLoopRouterTest {
     }
 
     static Before at(int stage, int reply, String lastDoing, Kind lastKind) {
-        return new Before(reply, lastDoing, lastKind, new Tally(0, 0, 0), List.of(), false, false, false, false, stage);
+        return LoopBefore.of(reply, lastDoing, lastKind, new Tally(0, 0, 0), List.of(), false, false, false, false, stage);
     }
 
     @Test void aMisunderstoodQuestionIsAskedAgainDifferentlyWithoutMovingTheStep() {
@@ -66,7 +67,6 @@ class PracticeLoopRouterTest {
         assertThat(route(Kind.EVALUATION, at(2, 3, "짚어주기", Kind.EVALUATION))).isEqualTo("짚어주기");
         assertThat(DirectVideoPrompts.practiceLoopTask("짚어주기", null)).contains("피드백 틀", "110자");
         assertThat(DirectVideoPrompts.practiceLoopTask("답하기", null)).contains("100자");
-        assertThat(DirectVideoPrompts.EXPLAIN_REPLY).isGreaterThan(DirectVideoPrompts.LONG_REPLY);
     }
 
     @Test void findingStepWrapsUpOnlyWhenTheActorDecidedAnAction() {

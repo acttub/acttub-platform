@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.platform.web.OutputLanguage;
@@ -19,19 +20,29 @@ class DirectVideoPromptsLanguageTest {
         UUID practice = UUID.fromString("00000000-0000-0000-0000-000000000007");
         assertThat(DirectVideoPrompts.practiceLoop(practice, Locale.KOREAN)).isEqualTo(DirectVideoPrompts.practiceLoop(practice, null));
         assertThat(DirectVideoPrompts.practiceLoopTurn(Locale.KOREAN)).isEqualTo(DirectVideoPrompts.practiceLoopTurn());
-        assertThat(DirectVideoPrompts.practiceLoopShorten(Locale.KOREAN)).isEqualTo(DirectVideoPrompts.practiceLoopShorten(null));
+        assertThat(DirectVideoPrompts.practiceLoopShorten(50, Locale.KOREAN)).isEqualTo(DirectVideoPrompts.practiceLoopShorten(50, null));
         assertThat(DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.GAP, Locale.KOREAN))
                 .isEqualTo(DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.GAP, null));
         assertThat(DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.WANT, Locale.KOREAN))
                 .isEqualTo(DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.WANT, null));
-        assertThat(DirectVideoPrompts.persona("b1", Locale.KOREAN, null)).isEqualTo(DirectVideoPrompts.persona("b1", null, null));
     }
 
     @Test void otherLanguagesGetTheirOwnTextOrALanguageDirective() {
-        assertThat(DirectVideoPrompts.practiceLoopShorten(Locale.JAPANESE))
-                .isEqualTo(DirectVideoPrompts.practiceLoopShorten(null) + OutputLanguage.directiveFor(Locale.JAPANESE));
+        assertThat(DirectVideoPrompts.practiceLoopShorten(50, Locale.JAPANESE))
+                .isEqualTo(DirectVideoPrompts.practiceLoopShorten(50, null) + OutputLanguage.directiveFor(Locale.JAPANESE));
         assertThat(DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.GAP, Locale.ENGLISH))
                 .isNotEqualTo(DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.GAP, null));
+    }
+
+    /** 서버는 설계 칸을 한국어 이름으로 읽는다. 한쪽에만 칸을 더하면 그 말을 쓰는 배우의 다음 답부터 재료가 빈다. */
+    @Test void bothLanguagesWriteTheSameDesignFields() {
+        assertThat(designFields(DirectVideoPrompts.practiceLoopEnglish())).isEqualTo(designFields(DirectVideoPrompts.practiceLoop()))
+                .contains("근본 문제", "확인할 대사", "말 거는 대상", "왜 이 배우의 문제인가", "첫 질문 모양");
+    }
+
+    private static List<String> designFields(String prompt) {
+        String design = prompt.substring(prompt.lastIndexOf("\n<설계>\n"), prompt.lastIndexOf("\n</설계>"));
+        return Pattern.compile("(?m)^([^:\\[\\n]+): \\[").matcher(design).results().map(found -> found.group(1)).toList();
     }
 
     @Test void theRootPathIsPickedByNumberOrNameAndUnknownValuesGetNothing() {
@@ -51,13 +62,8 @@ class DirectVideoPromptsLanguageTest {
         assertThat(withoutSummary).doesNotContain("### 지난 회차 요약").endsWith("### 지난 회차 마지막 대화\n배우: 다시 해 볼게");
     }
 
-    @Test void unknownTasksAndPersonasAreHandledExplicitly() {
+    @Test void unknownTasksAreHandledExplicitly() {
         assertThatThrownBy(() -> DirectVideoPrompts.practiceLoopTask("없는 일", null)).hasMessage("practice loop task is missing: 없는 일");
-        assertThat(DirectVideoPrompts.persona(" ", null, null)).isEmpty();
-        assertThat(DirectVideoPrompts.persona(CoachPersonas.DEFAULT, null, null)).isEmpty();
-        assertThat(DirectVideoPrompts.persona("b1", Locale.ENGLISH, null)).isEmpty();
-        assertThat(DirectVideoPrompts.personaShortenNote("b1", null, null)).isEqualTo(
-                "\n- 말투는 원래 말의 말투를 그대로 둔다. 원래 말이 \"~해요.\"로 방향을 줬으면 \"~해 봐도 좋아요\"로 바꾸지 않는다. 쿠션어나 칭찬을 더하지 않는다.");
         assertThat(DirectVideoPrompts.withAudioFacts("지시", new DirectVideoModel.Video("f", "u", "video/mp4", true))).isEqualTo("지시");
         assertThat(DirectVideoPrompts.withAudioFacts("지시", null)).isEqualTo("지시");
         assertThat(DirectVideoPrompts.withAudioFacts("지시", new DirectVideoModel.Video("f", "u", "video/mp4", false)))

@@ -17,7 +17,12 @@ class MemoryExtractorFilterTest {
     private final MemoryExtractor extractor = new MemoryExtractor(reporter);
 
     private Map<String, String> extract(String generated, Map<String, String> existing) {
-        return extractor.extract(material(), existing, (system, user) -> generated, OPERATION);
+        return extractor.extract(material(), existing, (system, user) -> said(generated), OPERATION);
+    }
+
+    /** {@code {"칸":"값"}} 을 모델이 배우의 말이라고 적은 모양으로 바꾼다. */
+    static String said(String fields) {
+        return fields.replaceAll("(\"\\w+\"\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*+\"|\\d+)", "$1{\"value\":$2,\"source\":\"actor_words\"}");
     }
 
     @Test
@@ -32,14 +37,17 @@ class MemoryExtractorFilterTest {
     }
 
     @Test
-    void valuesAboutTheScreenOrTheCoachInsteadOfTheActorAreDroppedAndThePreviousValueStays() {
-        Map<String, String> result = extract("""
-                {"blockage":"복합적인 감정을 소리 지르지 않고 표현하는 가운데, 표현과 표정에서 막히는 지점을 골랐다.",
-                 "habits":"시선 처리에 대한 지적이 있었고 배우가 받아들였다",
-                 "tone":"답이 짧고 존댓말이며 직설적인 평가를 바란다"}
-                """, Map.of("blockage", "큰 감정 대목에서 말이 멈춘다고 스스로 말했다"));
+    void onlyValuesThatCameFromTheActorAreKeptInAnyLanguage() {
+        Map<String, String> result = extractor.extract(material(), Map.of("blockage", "큰 감정 대목에서 말이 멈춘다고 스스로 말했다"),
+                (system, user) -> """
+                {"blockage":{"value":"The actor chose the option on screen","source":"app_choice"},
+                 "habits":{"value":"시선 처리에 대한 지적이 있었다","source":"coach_words"},
+                 "wants":{"value":"Wants to be told the method right away","source":"actor_words"},
+                 "goal":{"value":"출처를 적지 않은 목표"},
+                 "tone":"예전 모양의 답"}
+                """, OPERATION);
 
-        assertThat(result).containsExactly(Map.entry("tone", "답이 짧고 존댓말이며 직설적인 평가를 바란다"));
+        assertThat(result).containsExactly(Map.entry("wants", "Wants to be told the method right away"));
     }
 
     @Test

@@ -20,7 +20,7 @@ class CoachTurnGapTest {
 
     @Test void talkTurnsDropQuotesTheActorNeverWroteAndPromisesButKeepTheQuestion() {
         var rig = new CoachTurnGoldenRig();
-        rig.model.says(CoachTurnGoldenTest.TALK_OPENING,
+        rig.model.says(
                 "\"사랑해\"라고 해 봐요. 그러면 훨씬 잘 느껴질 거예요. 어떤 방법이 좋을까요?\n<보기>\n- 끝을 짧게 끊기\n</보기>");
         rig.model.classifies(CoachTurnGoldenTest.signals("answered"));
         var opened = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "stuck"), null).session();

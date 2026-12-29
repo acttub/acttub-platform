@@ -15,7 +15,7 @@ import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter;
 /**
  * 일반 배우의 맞춤 코칭 설정 (SOMA-795).
  *
- * <p>자문위원 파일을 뜯어 보면 같은 몇 가지를 사람마다 다르게 정해 두었다 — 막혔을 때 어떻게 묻는지, 첫 질문과 정리의 모양,
+ * <p>자문위원 파일을 뜯어 보면 같은 몇 가지를 사람마다 다르게 정해 두었다 — 막혔을 때 어떻게 묻는지, 첫 질문의 모양,
  * 쓰지 않을 말, 이유를 먼저 대는지, 물으면 바로 답하는지, 정리 전 질문 수, 원하는 피드백 쪽, 짚지 않을 것, 답 길이. 기억 갱신이
  * 이 칸들을 근거가 있을 때만 정하고({@code coaching_profile} 에 JSON 으로 저장), 코치는 이걸로 세 군데를 바꾼다.
  * <ol>
@@ -27,11 +27,13 @@ import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter;
  *   <li>서버 진행 값 — 정리 전 질문 수 상한({@link #maxQuestions})과 답 길이({@code [길이]}).</li>
  * </ol>
  * 근거가 없는 칸은 비어 있고(기본), 그 칸에 해당하는 지시는 공통 그대로다. 연기 문제 진단과 장면 내용은 담지 않는다.
+ *
+ * <p>정리의 틀은 두지 않는다. 운영 10/26~30: 틀이 붙은 대화 64건 중 43건이 매 회차 같은 "처음엔 ~, '대사'부터는 ~" 정리로 끝났고,
+ * 배우가 "이미 나눠서 했다", "저번이랑 똑같네요"라고 했다. 그 전에 저장된 값에 남은 {@code closing} 칸은 읽지 않는다.
  */
 public record ActorCoaching(
         String stuck,
         String firstQuestion,
-        String closing,
         List<String> neverSay,
         Boolean reasonsFirst,
         Boolean answerDirectly,
@@ -66,7 +68,6 @@ public record ActorCoaching(
         maxQuestions = maxQuestions == null ? null : Math.max(MIN_QUESTIONS, Math.min(MAX_QUESTIONS, maxQuestions));
         replyLength = replyLength == null ? null : Math.max(MIN_LENGTH, Math.min(MAX_LENGTH, replyLength));
         firstQuestion = blank(firstQuestion) ? null : firstQuestion.strip();
-        closing = blank(closing) ? null : closing.strip();
         summary = blank(summary) ? null : summary.strip();
         legacyText = blank(legacyText) ? null : legacyText.strip();
     }
@@ -76,12 +77,12 @@ public record ActorCoaching(
         if (blank(stored)) return null;
         String text = stored.strip();
         if (!text.startsWith("{")) {
-            return new ActorCoaching(null, null, null, List.of(), null, null, null, null, List.of(), null, null, text);
+            return new ActorCoaching(null, null, List.of(), null, null, null, null, List.of(), null, null, text);
         }
         try {
             JsonNode node = JSON.readTree(text);
             return new ActorCoaching(
-                    textOrNull(node, "stuck"), textOrNull(node, "first_question"), textOrNull(node, "closing"),
+                    textOrNull(node, "stuck"), textOrNull(node, "first_question"),
                     strings(node.path("never_say")), bool(node, "reasons_first"), bool(node, "answer_directly"),
                     LenientJson.canConvertToInt(node.path("max_questions")) ? LenientJson.asInt(node.path("max_questions")) : null,
                     textOrNull(node, "feedback_focus"), strings(node.path("skip")),
@@ -97,7 +98,6 @@ public record ActorCoaching(
         ObjectNode node = JSON.createObjectNode();
         if (stuck != null) node.put("stuck", stuck);
         if (firstQuestion != null) node.put("first_question", firstQuestion);
-        if (closing != null) node.put("closing", closing);
         if (!neverSay.isEmpty()) {
             ArrayNode list = node.putArray("never_say");
             neverSay.forEach(list::add);
@@ -117,7 +117,7 @@ public record ActorCoaching(
 
     /** 근거가 있어 정해진 칸이 하나라도 있는지. 없으면 저장하지 않는다. */
     public boolean decidesAnything() {
-        return legacyText != null || stuck != null || firstQuestion != null || closing != null || !neverSay.isEmpty()
+        return legacyText != null || stuck != null || firstQuestion != null || !neverSay.isEmpty()
                 || reasonsFirst != null || answerDirectly != null || maxQuestions != null || feedbackFocus != null
                 || !skip.isEmpty() || replyLength != null;
     }
@@ -136,8 +136,6 @@ public record ActorCoaching(
             out.add("- 첫 응답의 <설계>에서 '첫 질문 모양' 칸에는 위 목록의 모양 대신 이 배우의 모양 \"" + firstQuestion
                     + "\"을 그대로 쓴다. <코치>는 반드시 그 모양으로 묻는다.");
         }
-        // 정리 틀(closing)은 붙이지 않는다. 운영 10/26~30: 틀이 붙은 대화 64건 중 43건이 매 회차 같은
-        // "처음엔 ~, '대사'부터는 ~" 정리로 끝났고, 배우가 "이미 나눠서 했다", "저번이랑 똑같네요"라고 했다.
         if (!neverSay.isEmpty()) {
             out.add("- 이 배우에게는 다음 말을 한 번도 쓰지 않는다: " + quoted(neverSay) + ".");
         }

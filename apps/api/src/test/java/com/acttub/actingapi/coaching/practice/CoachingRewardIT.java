@@ -10,6 +10,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
@@ -35,6 +37,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * 무료 코칭 한도 뒤 「광고 보고 1회 더」(SOMA-1067)를 실제 Postgres·Spring 으로 본다: 한도 소진 → 버튼 가능 → AdMob 콜백 지급
@@ -46,13 +49,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "BILLING_WEB_ENABLED=true",
         "BILLING_WEB_RETURN_URL=https://acttub.com/pricing/result",
         "BILLING_FREE_LIMITS_ENABLED=true",
-        "BILLING_LEGACY_SIGNUP_BEFORE=2000-01-01T00:00:00Z",
         "BILLING_PUBLIC_ORIGIN=https://billing.acttub.test",
         "BILLING_TOSS_CLIENT_KEY=test_ck_fakefakefake1234",
         "BILLING_TOSS_SECRET_KEY=test_sk_fakefakefake1234",
         "BILLING_RENEWAL_POLL_MS=3600000",
         "BILLING_RENEWAL_INITIAL_DELAY_MS=3600000",
-        "COACHING_REWARDED_AD_ENABLED=true"})
+        "COACHING_REWARDED_AD_ENABLED=true",
+        "COACHING_REWARDED_AD_UNITS=1234567890,2345678901"})
 @AutoConfigureMockMvc
 @Import(MutableClock.Fixture.class)
 class CoachingRewardIT {
@@ -97,7 +100,7 @@ class CoachingRewardIT {
                 UUID.randomUUID(), USER, "g-" + USER);
         AccountFixtures.passGate(jdbc, USER);
         bearer = "Bearer " + jwt.issueAccessToken(USER).value();
-        when(verifier.verify(any())).thenReturn(true);
+        when(verifier.verify(any())).thenAnswer(call -> Optional.of(values(call.getArgument(0))));
     }
 
     @Test
@@ -132,16 +135,22 @@ class CoachingRewardIT {
     @Test
     @DisplayName("서명이 틀리면 403 이고 지급하지 않는다. 값이 이상하거나 Pro 면 200 ignored")
     void rejectsBadSignatureAndIgnoresStrangeValues() throws Exception {
-        when(verifier.verify(any())).thenReturn(false);
+        when(verifier.verify(any())).thenReturn(Optional.empty());
         MockHttpServletResponse rejected = mvc.perform(get(ssvUrl(USER.toString(), UUID.randomUUID().toString(), "tx-9")))
                 .andReturn().getResponse();
         assertThat(rejected.getStatus()).isEqualTo(403);
         assertThat(rejected.getContentAsString()).contains("invalid_signature");
 
-        when(verifier.verify(any())).thenReturn(true);
+        when(verifier.verify(any())).thenAnswer(call -> Optional.of(values(call.getArgument(0))));
         assertThat(ssv("actor@example.com", UUID.randomUUID().toString(), "tx-10")).isEqualTo("ignored");
         assertThat(ssv(USER.toString(), "not-a-uuid", "tx-11")).isEqualTo("ignored");
         assertThat(ssv(UUID.randomUUID().toString(), UUID.randomUUID().toString(), "tx-12")).as("없는 사람").isEqualTo("ignored");
+
+        assertThat(ssv(ssvUrl(USER.toString(), UUID.randomUUID().toString(), "tx-14").replace("ad_unit=1234567890", "ad_unit=9999999999")))
+                .as("우리 광고 단위가 아니다").isEqualTo("ignored");
+        jdbc.update("UPDATE user_identities SET provider='guest' WHERE user_id=?", USER);
+        assertThat(ssv(USER.toString(), UUID.randomUUID().toString(), "tx-15")).as("게스트").isEqualTo("ignored");
+        jdbc.update("UPDATE user_identities SET provider='google' WHERE user_id=?", USER);
 
         jdbc.update("INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason) VALUES (?,?,?,?,'시험')",
                 UUID.randomUUID(), USER, OffsetDateTime.parse("2026-10-01T00:00:00Z"), OffsetDateTime.parse("2026-12-01T00:00:00Z"));
@@ -159,9 +168,17 @@ class CoachingRewardIT {
 
     /** 앱 토큰·앱 헤더 없이 부른다 — AdMob 서버처럼. */
     private String ssv(String userId, String customData, String transactionId) throws Exception {
-        MockHttpServletResponse response = mvc.perform(get(ssvUrl(userId, customData, transactionId))).andReturn().getResponse();
+        return ssv(ssvUrl(userId, customData, transactionId));
+    }
+
+    private String ssv(String url) throws Exception {
+        MockHttpServletResponse response = mvc.perform(get(url)).andReturn().getResponse();
         assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
         return LenientJson.asText(mapper.readTree(response.getContentAsString()).path("result"));
+    }
+
+    private static Map<String, String> values(String query) {
+        return UriComponentsBuilder.newInstance().query(query).build().getQueryParams().toSingleValueMap();
     }
 
     private static String ssvUrl(String userId, String customData, String transactionId) {

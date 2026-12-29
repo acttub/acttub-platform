@@ -1,7 +1,8 @@
 package com.acttub.actingapi.coaching.coach.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +39,7 @@ public interface CoachProMemory {
             - 지난 기억은 이 대화에서 많아야 두 번 쓴다. 지난 장면의 대사·상황을 이번 장면 것처럼 말하지 않는다.
             """;
 
-    DateTimeFormatter DAY = DateTimeFormatter.ofPattern("M/d").withZone(ZoneId.of("Asia/Seoul"));
+    DateTimeFormatter DAY = DateTimeFormatter.ofPattern("M/d").withZone(SEOUL);
 
     /** 코치 지시문 칸. 쓸 것이 없으면 빈 글이다. */
     static String block(List<Past> pasts) {

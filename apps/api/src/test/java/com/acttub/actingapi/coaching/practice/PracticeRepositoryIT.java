@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
@@ -21,14 +22,20 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.acttub.actingapi.account.transfer.app.GuestTransferService;
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository;
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository.CancelOutcome;
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository.NewPractice;
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository.Quota;
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository.StartOutcome;
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository.Started;
+import com.acttub.actingapi.coaching.practice.app.PracticeViews;
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.GroupView;
+import com.acttub.actingapi.coaching.practice.app.PracticeViews.PracticeView;
 import com.acttub.actingapi.account.transfer.app.PracticeOwnership;
+import com.acttub.actingapi.coaching.practice.app.PracticeGroupErasure;
+import com.acttub.actingapi.library.video.app.VideoRepository;
+import com.acttub.actingapi.support.LockWaits;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +76,15 @@ class PracticeRepositoryIT {
 
     @Autowired
     PracticeOwnership ownership;
+
+    @Autowired
+    PracticeGroupErasure erasure;
+
+    @Autowired
+    VideoRepository videos;
+
+    @Autowired
+    GuestTransferService transfers;
 
     @Autowired
     PlatformTransactionManager transactionManager;
@@ -147,7 +163,7 @@ class PracticeRepositoryIT {
     void retryAnalysisReopensOnlyAFailedOrCancelledPractice() {
         UUID actor = member();
         UUID other = member();
-        UUID failed = practice(actor, null, 1, "closed", "analysis_failed", null);
+        UUID failed = practice(actor, null, 1, "closed", "analysis_failed", video(actor));
         UUID talked = practice(actor, null, 1, "closed", "conversation_closed", null);
         UUID open = practice(actor, null, 1, "conversing", null, null);
         UUID cancelledRoot = practice(actor, null, 1, "closed", "cancelled", null);
@@ -238,7 +254,7 @@ class PracticeRepositoryIT {
         Started created = practices.start(actor, newPractice(request, video, null), null, now);
         Started replayed = practices.start(actor, newPractice(request, video, null), null, now);
         Started mismatched = practices.start(actor, new NewPractice(request, "b".repeat(64), video, "three_layers_v1",
-                "상황", "", "목표", "분석", "캐릭터 분석", null, null, null, null), null, now);
+                "상황", "", "목표", "분석", "캐릭터 분석", null, null, null, null, null), null, now);
 
         assertThat(created.outcome()).isEqualTo(StartOutcome.CREATED);
         assertThat(created.practice().rootId()).isEqualTo(created.practice().id());
@@ -358,7 +374,90 @@ class PracticeRepositoryIT {
         assertThat(count("practices")).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("한 사람의 두 일이 겹쳐도 교착 없이 둘 다 끝난다 — 시작·이어하기와 연습 삭제, 영상 파기와 연습 삭제. 모두 사용자 행부터 잡고 뒤의 것이 거기서 기다린다")
+    void overlappingWritesOfOnePersonDoNotDeadlock() throws Exception {
+        UUID actor = member();
+        UUID video = video(actor);
+        UUID deleted = practice(actor, null, 1, "closed", "conversation_closed", video);
+        Race<Started, List<UUID>> startAndDelete = overlapped("insert practices",
+                () -> practices.start(actor, newPractice(UUID.randomUUID(), video, null), null, now),
+                () -> erasure.erase(actor, deleted, now));
+        assertThat(startAndDelete.first().outcome()).isEqualTo(StartOutcome.CREATED);
+        assertThat(startAndDelete.second()).isNotNull();
+
+        UUID continued = practice(actor, null, 1, "closed", "conversation_closed", video);
+        Race<Started, List<UUID>> continueAndDelete = overlapped("insert practices",
+                () -> practices.continueGroup(actor, continued, null, newPractice(UUID.randomUUID(), null, null), null, now),
+                () -> erasure.erase(actor, continued, now));
+        assertThat(continueAndDelete.first().outcome()).isEqualTo(StartOutcome.CREATED);
+        assertThat(continueAndDelete.second()).isNotNull();
+        assertThat(jdbc.queryForList("SELECT user_id FROM practices WHERE root_id=?", UUID.class, continued))
+                .as("뒤에 온 삭제가 방금 이어 만든 회차까지 지운다").hasSize(2).doesNotContain(actor);
+
+        UUID purged = video(actor);
+        UUID used = practice(actor, null, 1, "closed", "conversation_closed", purged);
+        Race<VideoRepository.Removed, List<UUID>> purgeAndDelete = overlapped("insert account_cleanup_operations",
+                () -> videos.purgeFile(actor, purged, now),
+                () -> erasure.erase(actor, used, now));
+        assertThat(purgeAndDelete.first().outcome()).isEqualTo(VideoRepository.RemoveOutcome.PURGED);
+        assertThat(purgeAndDelete.second()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("게스트가 연습을 시작하는 사이에 이관이 겹쳐도 교착 없이 둘 다 끝나고, 방금 만든 연습과 분석 작업도 회원 것이 된다")
+    void aTransferThatOverlapsAStartTakesTheNewPracticeToo() throws Exception {
+        UUID guest = member();
+        jdbc.update("INSERT INTO user_identities(id,user_id,provider,provider_uid) VALUES (?,?,'guest',?)",
+                UUID.randomUUID(), guest, "guest-" + guest);
+        UUID member = member();
+        UUID video = video(guest);
+        String code = transfers.issueCode(guest).code();
+
+        Race<Started, GuestTransferService.Outcome> race = overlapped("select videos for update",
+                () -> practices.start(guest, newPractice(UUID.randomUUID(), video, null), null, now),
+                () -> transfers.transfer(member, code, null));
+
+        assertThat(race.first().outcome()).isEqualTo(StartOutcome.CREATED);
+        assertThat(race.second()).isEqualTo(GuestTransferService.Outcome.TRANSFERRED);
+        assertThat(jdbc.queryForList("SELECT user_id FROM practices UNION ALL SELECT user_id FROM ai_jobs", UUID.class))
+                .containsExactly(member, member);
+    }
+
     // ---- 문장 ----
+
+    @Test
+    @DisplayName("상태만 묻는 응답은 단계마다 상세의 값과 같다 — 작업이 없을 때, 열린 작업이 옛 실패와 같은 시각일 때, 분석이 끝났을 때, 닫혔을 때")
+    void statusMatchesTheDetailAtEveryStage() {
+        UUID actor = member();
+        List<UUID> rounds = new ArrayList<>();
+        rounds.add(practice(actor, null, 1, "conversing", null, null));
+        UUID retried = practice(actor, null, 1, "analyzing", null, video(actor));
+        job(actor, retried, "failed");
+        job(actor, retried, "running");
+        jdbc.update("UPDATE ai_jobs SET created_at=?,attempt_count=2 WHERE target_id=?", utc(now), retried);
+        rounds.add(retried);
+        UUID ready = practice(actor, null, 1, "conversing", null, video(actor));
+        job(actor, ready, "succeeded");
+        jdbc.update("""
+                INSERT INTO analyses(id,practice_id,format,status,model,record,completed_at)
+                VALUES (?,?,'legacy','ready','test-model',CAST('{"scene_summary":"장면","observations":[],"uncertainties":[]}' AS jsonb),now())
+                """, UUID.randomUUID(), ready);
+        rounds.add(ready);
+        UUID failed = practice(actor, null, 1, "closed", "analysis_failed", video(actor));
+        job(actor, failed, "failed");
+        jdbc.update("UPDATE ai_jobs SET failure_reason='max_attempts' WHERE target_id=?", failed);
+        rounds.add(failed);
+
+        for (UUID round : rounds) {
+            PracticeView detail = practices.find(actor, round);
+            assertThat(practices.status(actor, round)).isEqualTo(new PracticeViews.StatusView(
+                    detail.stage(), detail.closeReason(), detail.analysisStatus(), detail.job()));
+        }
+        assertThat(practices.status(actor, retried).job().status()).isEqualTo("running");
+        assertThat(practices.status(actor, ready).analysisStatus()).isEqualTo("ready");
+        assertThat(practices.status(member(), ready)).as("남의 회차").isNull();
+    }
 
     @Test
     @DisplayName("포트 메서드마다 나가는 문장의 수와 종류(읽고 쓰는 표의 모음으로 줄인다)")
@@ -368,50 +467,53 @@ class PracticeRepositoryIT {
         UUID video = video(actor);
         UUID reading = readingSession(actor);
         UUID request = UUID.randomUUID();
+        String owner = "select users for update";
         String practices1 = "select practices";
 
         Started[] created = new Started[1];
         assertThat(statementsOf(() -> created[0] = practices.start(actor, newPractice(request, video, null), null, now)))
                 .as("영상으로 시작 — 요청이 많은 경로")
-                .containsExactly(practices1, "select videos for update", "insert practices", "insert ai_jobs", FIND);
+                .containsExactly(owner, practices1, "select videos for update", "insert practices", "insert ai_jobs", FIND);
         UUID id = created[0].practice().id();
         assertThat(statementsOf(() -> practices.start(actor, newPractice(request, video, null), null, now)))
-                .as("같은 요청").containsExactly(practices1, FIND);
+                .as("같은 요청").containsExactly(owner, practices1, FIND);
         jdbc.update("UPDATE practices SET stage='closed',close_reason='analysis_failed' WHERE id=?", id);
         assertThat(statementsOf(() -> practices.start(actor, newPractice(UUID.randomUUID(), video, null),
                 new Quota(5, now.minusSeconds(3600), Quota.Kind.SESSIONS), now)))
                 .as("무료 코칭 한도가 있을 때")
-                .containsExactly(practices1, "select videos for update", "select users for update",
+                .containsExactly(owner, practices1, "select videos for update",
                         "select practice_deletion_marks,practices", "insert practices", "insert ai_jobs", FIND);
         assertThat(statementsOf(() -> practices.startWithoutVideo(actor, newPractice(UUID.randomUUID(), null, null),
                 new Quota(5, now.minusSeconds(3600)), now)))
                 .as("게스트 분석 한도가 있을 때")
-                .containsExactly(practices1, "select users for update", "select ai_jobs", "insert practices", FIND);
+                .containsExactly(owner, practices1, "select ai_jobs", practices1, "insert practices", FIND);
         assertThat(statementsOf(() -> practices.startFromReading(actor, newPractice(UUID.randomUUID(), null, "reading"),
                 reading, now)))
-                .containsExactly(practices1, "select users for update", practices1, "insert practices", "update practices", FIND);
+                .containsExactly(owner, practices1, practices1, "insert practices", "update practices", FIND);
         assertThat(statementsOf(() -> practices.startFromReading(actor, newPractice(UUID.randomUUID(), null, "reading"),
                 reading, now)))
-                .as("이미 시작했을 때").containsExactly(practices1, "select users for update", practices1, FIND);
+                .as("이미 시작했을 때").containsExactly(owner, practices1, practices1, FIND);
         assertThat(statementsOf(() -> practices.existingFromReading(actor, reading))).containsExactly(practices1);
         assertThat(statementsOf(() -> practices.find(actor, id))).as("요청이 많은 경로").containsExactly(FIND);
-        assertThat(statementsOf(() -> practices.status(actor, id))).containsExactly(FIND);
+        assertThat(statementsOf(() -> practices.status(actor, id))).as("화면이 몇 초마다 부른다")
+                .containsExactly("select ai_jobs,analyses,practices");
         assertThat(statementsOf(() -> practices.groups(actor, null, now))).as("목록 — 요청이 많은 경로").containsExactly(FIND);
         assertThat(statementsOf(() -> practices.practiceDays(actor))).containsExactly(
                 "select challenge_entries,coach_conversations,coach_notes,jsonb_array_elements,practices,reading_sessions");
         assertThat(statementsOf(() -> practices.retryAnalysis(actor, id, UUID.randomUUID(), FINGERPRINT, null, now)))
-                .containsExactly("select ai_jobs,practices", practices1, "select practices for update", practices1, practices1,
-                        practices1, "update practices", "insert ai_jobs", FIND);
+                .containsExactly(owner, "select ai_jobs,practices", practices1, "select practices for update", practices1, practices1,
+                        practices1, "select videos for update", "update practices", "update practices", "insert ai_jobs", FIND);
+        assertThat(statementsOf(() -> practices.group(actor, id))).containsExactly(FIND);
         assertThat(statementsOf(() -> practices.cancel(actor, id, now)))
-                .containsExactly("select practices for update", "update ai_jobs", "update practices", FIND);
+                .containsExactly("select practices for update", "update ai_jobs", "update practices",
+                        "select ai_jobs,analyses,practices");
         assertThat(statementsOf(() -> practices.continueGroup(actor, id, null, newPractice(UUID.randomUUID(), null, null),
                 null, now)))
-                .containsExactly(practices1, practices1, "select practices for update", practices1, "select videos for update",
+                .containsExactly(owner, practices1, practices1, "select practices for update", practices1, "select videos for update",
                         practices1, "insert practices", "insert ai_jobs", FIND);
         assertThat(statementsOf(() -> practices.updateGroup(actor, id, true, true, "제목", now)))
                 .as("묶음 속성은 노트가 생긴 회차 수(practiced_count, SOMA-810)와 함께 읽는다")
-                .containsExactly("select practices for update", "update practices", FIND,
-                        "select coach_conversations,coach_notes,practices");
+                .containsExactly("select practices for update", "update practices", FIND);
         assertThat(statementsOf(() -> inTransaction(() -> {
             ownership.reassign(actor, guest);
             return null;
@@ -471,6 +573,36 @@ class PracticeRepositoryIT {
         }
     }
 
+    /** 앞 요청을 그 문장 직전에 세우고, 뒤 요청이 잠금을 기다리기 시작하면 이어 간다. 둘 다 20초 안에 끝나야 한다. */
+    private <A, B> Race<A, B> overlapped(String stopBefore, Supplier<A> firstCall, Supplier<B> secondCall) throws Exception {
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<A> first = pool.submit(() -> {
+                SqlRecorder.BEFORE.set(sql -> {
+                    if (label(sql).equals(stopBefore)) {
+                        held.countDown();
+                        await(release);
+                    }
+                });
+                try {
+                    return firstCall.get();
+                } finally {
+                    SqlRecorder.BEFORE.remove();
+                }
+            });
+            await(held);
+            Future<B> second = pool.submit(secondCall::get);
+            LockWaits.await(jdbc);
+            release.countDown();
+            return new Race<>(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
     private record Race<A, B>(A first, B second) {
     }
 
@@ -480,7 +612,7 @@ class PracticeRepositoryIT {
 
     private NewPractice newPractice(UUID requestId, UUID videoId, String sessionPurpose) {
         return new NewPractice(requestId, FINGERPRINT, videoId, "three_layers_v1", "상황", "", "목표", "분석", "캐릭터 분석",
-                null, null, sessionPurpose, null);
+                null, null, sessionPurpose, null, null);
     }
 
     private UUID member() {

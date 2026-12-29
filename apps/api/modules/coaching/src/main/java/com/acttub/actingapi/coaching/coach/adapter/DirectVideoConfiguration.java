@@ -3,6 +3,7 @@ package com.acttub.actingapi.coaching.coach.adapter;
 import java.time.Clock;
 
 import com.acttub.actingapi.integration.observation.GeminiDirectVideoModel;
+import com.acttub.actingapi.platform.config.GeminiModel;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.google.genai.Client;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,15 +19,18 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnExpression("T(org.springframework.util.StringUtils).hasText('${S3_BUCKET:}')"
         + " && T(org.springframework.util.StringUtils).hasText('${AWS_REGION:}')")
 public class DirectVideoConfiguration {
+    // 코치 답 영상의 프레임 간격(초당 프레임). 2초에 한 장이다(SOMA-1063). 0 이면 API 기본(1fps)이다.
+    private static final String VIDEO_FPS = "${ACTTUB_COACH_VIDEO_FPS:0.5}";
+    // 배우 말 분류의 생각 단계(minimal, low 등). 분류 모델을 따로 두면 그 모델에도 같은 값을 쓴다.
+    private static final String CLASSIFY_THINKING = "${ACTTUB_COACH_CLASSIFY_THINKING:minimal}";
+
     // Client 는 한정자 없이 받는다 — @Primary 인 코칭 키 클라이언트(GEMINI_COACH_API_KEY)가 들어온다.
     @Bean
     com.acttub.actingapi.integration.observation.DirectVideoModel directVideoModel(Client client,
-            @Value("${GEMINI_MODEL:gemini-3-flash-preview}") String model,
+            @Value(GeminiModel.VALUE) String model,
             GeminiDirectVideoModel.Hedge coachHedge,
-            // 코치 답 영상의 프레임 간격(초당 프레임). 비우면 API 기본(1fps)이고 예전과 같은 요청이다.
-            @Value("${ACTTUB_COACH_VIDEO_FPS:}") String videoFps,
-            // 연습 루프 분류의 생각 단계(예: minimal). 비우면 예전처럼 LOW 다. 분류 모델을 따로 두면 그 모델에도 같은 값을 쓴다.
-            @Value("${ACTTUB_COACH_CLASSIFY_THINKING:}") String classifyThinking) {
+            @Value(VIDEO_FPS) String videoFps,
+            @Value(CLASSIFY_THINKING) String classifyThinking) {
         return new GeminiDirectVideoModel(client, model).withHedge(coachHedge).withVideoFps(fps(videoFps))
                 .withClassifyThinking(classifyThinking);
     }
@@ -71,9 +75,10 @@ public class DirectVideoConfiguration {
             com.acttub.actingapi.integration.storage.ObjectStorage storage,
             // 영상 올리기가 끝난 순간에도 준비를 시작한다(10/21). 코칭하지 않는 영상도 잠깐 올라갔다 10분 안에 지워진다.
             @Value("${ACTTUB_COACH_WARM_DIR:${java.io.tmpdir}}") String warmDir,
+            com.acttub.actingapi.coaching.analysis.app.DurationResolver duration,
             com.acttub.actingapi.coaching.coach.app.CoachLayerOne layerOne) {
         return new com.acttub.actingapi.coaching.coach.app.CoachVideoWarmup(model, videoCache,
-                storage, java.nio.file.Path.of(warmDir)).withLayerOne(layerOne);
+                storage, java.nio.file.Path.of(warmDir), duration).withLayerOne(layerOne);
     }
 
     // 코칭 1층 관찰 A/B(SOMA-815). 새 연습의 SHARE% 는 분석 작업 때 받아쓰기+관찰 모델을 뒤에서 돌리고 코치 지시문에 칸을 붙인다.
@@ -110,13 +115,6 @@ public class DirectVideoConfiguration {
             // 실제 대화 6개 재생에서 3 Flash 답장 중간값 5.6초·90% 9.5초(3.8 7.1초·11.6초), 대사 인용과 흐름은 비슷했다.
             // false 면 예전처럼 SHARE% 로 모두에게 정한다(롤백).
             @Value("${ACTTUB_COACH_MODEL_B_PRO_ONLY:true}") boolean modelBProOnly,
-            // "이미 그렇게 했다" 처리 비교(SOMA-855). 새 대화의 SHARE% 는 한 일 묻기 → 다르게 정리로 간다. 0 이면 모두 지금처럼(롤백).
-            // 값을 주지 않으면 dev 에서만 50 이고 운영은 0 이다 — 운영 반영은 사용자 승인 뒤 운영 env 로 켠다.
-            @Value("${ACTTUB_COACH_ALREADY_SHARE:-1}") int alreadyShare,
-            // 근거·방법 비교(SOMA-955). 계정의 SHARE% 가 실험 쪽이다. 0 이면 모두 지금처럼(롤백).
-            // 값을 주지 않으면 dev 에서만 50 이고 운영은 0 이다 — 운영 반영은 사용자 승인 뒤 운영 env 로 켠다.
-            @Value("${ACTTUB_COACH_EVIDENCE_SHARE:-1}") int evidenceShare,
-            @Value("${SITE_URL:}") String siteUrl,
             com.acttub.actingapi.coaching.coach.app.CoachVideoCache videoCache,
             GeminiDirectVideoModel.Hedge coachHedge,
             com.acttub.actingapi.coaching.coach.app.CoachLayerOne layerOne,
@@ -130,21 +128,19 @@ public class DirectVideoConfiguration {
             // Pro 지난 연습 기억(SOMA-900). Pro 판정 스위치는 ACTTUB_COACH_PRO(값이 없으면 dev 만 켜짐).
             org.springframework.beans.factory.ObjectProvider<com.acttub.actingapi.coaching.coach.app.CoachPro> coachPro,
             org.springframework.beans.factory.ObjectProvider<com.acttub.actingapi.coaching.coach.app.CoachProMemory> proMemory,
-            // 무료 코칭 한 번의 답 상한(SOMA-1131, COACHING_FREE_REPLY_LIMIT). 결제 쪽이 없으면 상한 없음.
-            org.springframework.beans.factory.ObjectProvider<com.acttub.actingapi.coaching.coach.app.CoachFreeReplies> freeReplies,
             // 리딩 녹음 코칭(SOMA-791)의 소리·대본. 스위치(ACTTUB_READING_VOICE_COACHING_ENABLED)가 꺼졌으면 없다.
             org.springframework.beans.factory.ObjectProvider<com.acttub.actingapi.coaching.coach.app.CoachReadingAudio> readingAudio,
-            // 비용 스위치. 기본값은 모두 지금 동작 그대로다.
-            // 연습 루프 배우 말 분류 모델. 비우면 기본 모델(GEMINI_MODEL)이다.
-            @Value("${GEMINI_COACH_CLASSIFY_MODEL:}") String classifyModel,
+            // 무료 영상 코칭 비용 줄이기(SOMA-1063). dev·운영이 쓰는 값이 기본값이다.
+            // 연습 루프 배우 말 분류 모델. 기본 모델로 되돌리려면 GEMINI_MODEL 과 같은 이름을 적는다.
+            @Value("${GEMINI_COACH_CLASSIFY_MODEL:gemini-3.1-flash-lite}") String classifyModel,
             // 분류에 보내는 대화 기록을 마지막 N개 메시지로 자른다. 0 이면 전체다.
-            @Value("${ACTTUB_COACH_CLASSIFY_HISTORY:0}") int classifyHistory,
+            @Value("${ACTTUB_COACH_CLASSIFY_HISTORY:4}") int classifyHistory,
             // 무료 배우는 같은 영상의 첫 답 뒤 후속 답에서 영상을 뺀다. Pro 는 그대로다.
-            @Value("${ACTTUB_COACH_FREE_VIDEO_FIRST_ONLY:false}") boolean freeVideoFirstOnly,
+            @Value("${ACTTUB_COACH_FREE_VIDEO_FIRST_ONLY:true}") boolean freeVideoFirstOnly,
             // 둘째 답부터의 공통 지시(회차 안에서 바이트까지 같다)를 고정 앞부분으로 옮겨 암묵 캐시에 걸리게 한다.
-            @Value("${ACTTUB_COACH_STATIC_RULES_IN_PREFIX:false}") boolean staticRulesInPrefix,
-            @Value("${ACTTUB_COACH_VIDEO_FPS:}") String videoFps,
-            @Value("${ACTTUB_COACH_CLASSIFY_THINKING:}") String classifyThinking) {
+            @Value("${ACTTUB_COACH_STATIC_RULES_IN_PREFIX:true}") boolean staticRulesInPrefix,
+            @Value(VIDEO_FPS) String videoFps,
+            @Value(CLASSIFY_THINKING) String classifyThinking) {
         var alternate = modelB == null || modelB.isBlank() || modelBShare <= 0 ? null
                 : new GeminiDirectVideoModel(client, modelB.strip()).withHedge(coachHedge).withVideoFps(fps(videoFps));
         var classifier = classifyModel == null || classifyModel.isBlank() ? null
@@ -155,8 +151,6 @@ public class DirectVideoConfiguration {
                 .withFaceMosaic(new com.acttub.actingapi.integration.media.PlatformThreadFaceMosaic(
                         faceMosaic.getIfAvailable(() -> com.acttub.actingapi.integration.media.FaceMosaic.NONE)))
                 .withReadingAudio(readingAudio.getIfAvailable(() -> com.acttub.actingapi.coaching.coach.app.CoachReadingAudio.NONE))
-                .withAlreadyShare(alreadyShare(alreadyShare, siteUrl))
-                .withEvidenceShare(alreadyShare(evidenceShare, siteUrl))
                 .withStablePrefix(stablePrefix)
                 .withVideoTokenBudget(videoTokenBudget)
                 .withAlternateProOnly(modelBProOnly)
@@ -164,14 +158,7 @@ public class DirectVideoConfiguration {
                 .withFreeVideoFirstOnly(freeVideoFirstOnly)
                 .withStaticRulesInPrefix(staticRulesInPrefix)
                 .withProMemory(coachPro.getIfAvailable(() -> com.acttub.actingapi.coaching.coach.app.CoachPro.NONE),
-                        proMemory.getIfAvailable(() -> com.acttub.actingapi.coaching.coach.app.CoachProMemory.NONE))
-                .withFreeReplies(freeReplies.getIfAvailable(() -> com.acttub.actingapi.coaching.coach.app.CoachFreeReplies.NONE));
-    }
-
-    /** "이미 그렇게 했다" 비교의 실험 쪽 비율. 설정값이 있으면 그것, 없으면(음수) dev 만 50 이다. */
-    static int alreadyShare(int configured, String siteUrl) {
-        if (configured >= 0) return configured;
-        return "https://dev.acttub.com".equals(siteUrl) ? 50 : 0;
+                        proMemory.getIfAvailable(() -> com.acttub.actingapi.coaching.coach.app.CoachProMemory.NONE));
     }
 
 }

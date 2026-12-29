@@ -1,0 +1,261 @@
+
+## 차례 1
+배우 말: (없음, 첫 응답)
+
+### 모델 호출
+[1] reply · main
+  생각 최소: false
+  영상: (없음)
+  기록:
+    [user]
+      |(영상 없이 말로 코칭을 시작했어요. 고른 목적: 막힌 곳 풀기 (영상 없이 말로))
+  지시문:
+    |## 배우가 적은 것
+    |이번 연습을 올리며 배우가 적은 것이다. 영상 근거가 아니다.
+    |- 상황: In a garden with my crush
+    |
+    |⟪direct-video/purpose/first-common.txt⟫
+    |
+    |⟪direct-video/purpose/talk/mode.txt⟫
+    |
+    |⟪direct-video/purpose/talk/stuck/first.txt⟫
+    |
+    |[Output language]
+    |The instructions above are written in Korean, but the person you are talking to does not read Korean.
+    |Write every word you send to them in English. This includes questions, feedback, headings, labels and any example wording.
+    |Do not translate the actor's own words when you quote them — quote them exactly as they said them.
+    |Keep the JSON field names exactly as specified above; only the values that the person reads change language.
+    |⟪direct-video/purpose/output-language.txt⟫
+  ← «<설계>⏎입력: 영상 없음 (말로 하는 코칭)⏎장면: 모름 | 모름 | 모름⏎</설계>⏎<코치>⏎What got you stuck?⏎</코치>⏎<보기>⏎I can't feel it⏎The line won't stick⏎</보기>»
+
+### 관측 기록
+- COACH_TURN · gemini-3-flash-preview · 실패 없음
+  회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
+  프롬프트: coach.purpose.talk.stuck
+    |⟪direct-video/purpose/first-common.txt⟫
+    |
+    |⟪direct-video/purpose/talk/mode.txt⟫
+    |
+    |⟪direct-video/purpose/talk/stuck/first.txt⟫
+  metadata:
+    broken_retry=false
+    candidates_tokens=-1
+    classify_ms=(시간)
+    coach_model_arm=a
+    empty_retry=false
+    layer1_arm=off
+    layer1_used=false
+    layer1_wait=false
+    light_retry=false
+    model_fallback=false
+    polish_calls=0
+    reply_ms=(시간)
+    route=purpose:talk:stuck
+    route_fallback=false
+    shorten_calls=0
+    shorten_ms=(시간)
+    stream=false
+    thoughts_tokens=-1
+    timestamp_retry=false
+    timestamp_stripped=false
+    transport=gemini_direct_video
+    video_budget_omitted=false
+    video_budget_tokens=0
+    video_ms=(시간)
+    video_omitted=false
+    video_reused=false
+    warm_wait_ms=(시간)
+  입력:
+    |⟪호출 1 지시문⟫
+    |⟪호출 1 기록⟫
+  출력:
+    |⟪호출 1 답⟫
+
+### 실패 보고
+(없음)
+
+### 로그
+- INFO coach turn timing practice={} first={} arm={} stream={} video_reused={} total_ms={} classify_ms={} video_ms={} warm_wait_ms={} reply_ms={} shorten_calls={} empty_retry={} video_omitted={} thinking={} thoughts_tokens={} candidates_tokens={}
+
+### 결과
+응답 상태: continue
+대화 상태: open · 닫힌 사유:  · 판: 1
+코치 말:
+  |What got you stuck?
+저장 상태:
+  |{
+  |  "revision" : 1,
+  |  "layer1" : {
+  |    "arm" : "off"
+  |  },
+  |  "practice_loop" : {
+  |    "design" : "입력: 영상 없음 (말로 하는 코칭)\n장면: 모름 | 모름 | 모름",
+  |    "statuses" : [ "" ]
+  |  },
+  |  "purpose_loop" : {
+  |    "purpose" : "stuck",
+  |    "step" : 0,
+  |    "stays" : 0,
+  |    "cells" : 0,
+  |    "questions" : 1,
+  |    "scene" : {
+  |      "situation" : "",
+  |      "character" : "",
+  |      "partner" : ""
+  |    },
+  |    "lines" : [ ],
+  |    "choices" : [ {
+  |      "label" : "I can't feel it",
+  |      "at" : null
+  |    }, {
+  |      "label" : "The line won't stick",
+  |      "at" : null
+  |    }, {
+  |      "label" : "Not sure",
+  |      "at" : null
+  |    } ]
+  |  }
+  |}
+화면의 목적 칸: PurposeView[purpose=stuck, step=reason, choices=[Choice[label=I can't feel it, at=null], Choice[label=The line won't stick, at=null], Choice[label=Not sure, at=null]], scene=Scene[situation=, character=, partner=], lines=[], card=null, characterCard=null]
+화면의 예시 답: []
+
+## 차례 2
+배우 말: Not sure
+
+### 모델 호출
+[1] reply · main
+  생각 최소: true
+  영상: (없음)
+  기록:
+    [user]
+      |(영상 없이 말로 코칭을 시작했어요. 고른 목적: 막힌 곳 풀기 (영상 없이 말로))
+    [model]
+      |<설계>
+      |입력: 영상 없음 (말로 하는 코칭)
+      |장면: 모름 | 모름 | 모름
+      |</설계>
+      |<코치>
+      |What got you stuck?
+      |</코치>
+    [user]
+      |Not sure
+  지시문:
+    |## 배우가 적은 것
+    |이번 연습을 올리며 배우가 적은 것이다. 영상 근거가 아니다.
+    |- 상황: In a garden with my crush
+    |
+    |⟪direct-video/purpose/turn.txt⟫
+    |
+    |⟪direct-video/purpose/talk/mode.txt⟫
+    |
+    |[이번 응답]
+    |목적: 막힌 곳 풀기 (영상 없이 말로)
+    |이번 응답이 하는 단계: 정리
+    |⟪direct-video/purpose/talk/stuck/wrap.txt⟫
+    |
+    |⟪direct-video/purpose/talk/stuck/path.txt⟫
+    |
+    |재료
+    |- 장면(AI가 본 것, 배우가 고쳤으면 고친 것):  |  | 
+    |- 직전에 내준 버튼: [{"label":"I can't feel it","at":null},{"label":"The line won't stick","at":null},{"label":"Not sure","at":null}]
+    |⟪direct-video/purpose/talk/direct.txt⟫
+    |- 배우가 방금 한 말: Not sure (버튼을 눌렀다)
+    |
+    |[Output language]
+    |The instructions above are written in Korean, but the person you are talking to does not read Korean.
+    |Write every word you send to them in English. This includes questions, feedback, headings, labels and any example wording.
+    |Do not translate the actor's own words when you quote them — quote them exactly as they said them.
+    |Keep the JSON field names exactly as specified above; only the values that the person reads change language.
+    |⟪direct-video/purpose/output-language.txt⟫
+  ← «<다음 테이크>you could try holding him back with the first line</다음 테이크>⏎Try this practice line I wrote: "Stay a minute." You could try holding him back with it.»
+
+### 관측 기록
+- COACH_TURN · gemini-3-flash-preview · 실패 없음
+  회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
+  토큰: LlmTokens[input=1200, output=60, total=1260, cachedInput=400, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
+  프롬프트: coach.purpose.talk.turn
+    |⟪direct-video/purpose/turn.txt⟫
+    |
+    |⟪direct-video/purpose/talk/mode.txt⟫
+  metadata:
+    broken_retry=false
+    candidates_tokens=-1
+    classify_ms=(시간)
+    coach_model_arm=a
+    empty_retry=false
+    layer1_arm=off
+    layer1_used=false
+    layer1_wait=false
+    light_retry=false
+    model_fallback=false
+    polish_calls=0
+    reply_ms=(시간)
+    route=purpose:talk:stuck:wrap
+    route_fallback=false
+    shorten_calls=0
+    shorten_ms=(시간)
+    stream=false
+    thoughts_tokens=-1
+    timestamp_retry=false
+    timestamp_stripped=false
+    transport=gemini_direct_video
+    video_budget_omitted=false
+    video_budget_tokens=0
+    video_ms=(시간)
+    video_omitted=false
+    video_reused=false
+    warm_wait_ms=(시간)
+  입력:
+    |⟪호출 1 지시문⟫
+    |⟪호출 1 기록⟫
+  출력:
+    |⟪호출 1 답⟫
+
+### 실패 보고
+(없음)
+
+### 로그
+- INFO coach turn timing practice={} first={} arm={} stream={} video_reused={} total_ms={} classify_ms={} video_ms={} warm_wait_ms={} reply_ms={} shorten_calls={} empty_retry={} video_omitted={} thinking={} thoughts_tokens={} candidates_tokens={}
+
+### 결과
+응답 상태: complete
+대화 상태: closed · 닫힌 사유: interrupted · 판: 2
+코치 말:
+  |Try this practice line I wrote: "Stay a minute." You could try holding him back with it.
+저장 상태:
+  |{
+  |  "revision" : 2,
+  |  "layer1" : {
+  |    "arm" : "off"
+  |  },
+  |  "practice_loop" : {
+  |    "design" : "입력: 영상 없음 (말로 하는 코칭)\n장면: 모름 | 모름 | 모름",
+  |    "statuses" : [ "", "목적: stuck\n배우의 말: 버튼\n단계: wrap\n할 일: 정리하기\n다음 테이크: you could try holding him back with the first line" ]
+  |  },
+  |  "purpose_loop" : {
+  |    "purpose" : "stuck",
+  |    "step" : 3,
+  |    "stays" : 0,
+  |    "cells" : 0,
+  |    "questions" : 1,
+  |    "scene" : {
+  |      "situation" : "",
+  |      "character" : "",
+  |      "partner" : ""
+  |    },
+  |    "lines" : [ ],
+  |    "choices" : [ ],
+  |    "dont_knows" : 1,
+  |    "card" : {
+  |      "next" : {
+  |        "at" : null,
+  |        "text" : "you could try holding him back with the first line"
+  |      }
+  |    }
+  |  }
+  |}
+화면의 목적 칸: PurposeView[purpose=stuck, step=wrap, choices=[], scene=Scene[situation=, character=, partner=], lines=[], card=Card[good=null, issue=null, next=CardItem[at=null, text=you could try holding him back with the first line]], characterCard=null]
+화면의 예시 답: []
+연습 루프 노트:
+  |NewNote[kind=action, title=null, summaryQuotes=[{"quote":"Not sure","kind":"actor","source_ref":"turn:00000000-0000-4000-8000-000000000001:1"}], nextTake=you could try holding him back with the first line, corrections=[], sourceRevision=2]

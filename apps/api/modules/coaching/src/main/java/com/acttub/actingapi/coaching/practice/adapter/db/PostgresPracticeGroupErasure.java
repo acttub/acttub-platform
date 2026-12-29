@@ -32,7 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 떠난다. 모든 조회가 {@code user_id} 로 주인을 고르므로 지운 묶음은 목록·상세·이어하기 어디에도 다시 나오지 않는다.
  * 그 계정은 첫 삭제 때 만든다.
  *
- * <p>잠그는 순서는 탈퇴와 같다: {@code users} → 영상 → 회차. 회차를 만드는 쪽도 영상 행을 먼저 잡는다.
+ * <p>잠그는 순서는 탈퇴와 같다: {@code users} → 영상 → 회차. 회차를 만드는 쪽도 {@code users} 행부터 잡는다.
  */
 @Repository
 class PostgresPracticeGroupErasure implements PracticeGroupErasure, DeletedPracticePurge {
@@ -112,7 +112,7 @@ class PostgresPracticeGroupErasure implements PracticeGroupErasure, DeletedPract
             List<String> keys = new ArrayList<>();
             boolean retain = retention.granted(userId);
             for (GroupVideo video : groupVideos) {
-                if (usedOutsideGroup(video.id(), rootId)) {
+                if (usedOutsideGroup(video.id(), userId, rootId)) {
                     continue;
                 }
                 if (!video.purged()) {
@@ -161,13 +161,18 @@ class PostgresPracticeGroupErasure implements PracticeGroupErasure, DeletedPract
         return transaction.execute(tx -> deletedVideos.purgeExpired(deletedBefore, now));
     }
 
-    /** 다른 묶음의 회차나 챌린지 참여작이 이 영상을 쓰면 영상은 보관함에 그대로 둔다. */
-    private boolean usedOutsideGroup(UUID videoId, UUID rootId) {
+    /**
+     * 이 회원의 다른 묶음의 회차나 챌린지 참여작이 이 영상을 쓰면 영상은 보관함에 그대로 둔다. 먼저 지운 묶음의 회차는 영상을 가리킨
+     * 채 보관 계정에 있으므로 세지 않는다.
+     */
+    private boolean usedOutsideGroup(UUID videoId, UUID userId, UUID rootId) {
         return !NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT 1 AS used WHERE EXISTS(SELECT 1 FROM practices WHERE video_id=:videoId AND root_id<>:rootId)
+                SELECT 1 AS used WHERE EXISTS(SELECT 1 FROM practices
+                                              WHERE video_id=:videoId AND user_id=:userId AND root_id<>:rootId)
                    OR EXISTS(SELECT 1 FROM challenge_entries WHERE video_id=:videoId)
                 """, Tuple.class)
                 .setParameter("videoId", videoId)
+                .setParameter("userId", userId)
                 .setParameter("rootId", rootId)).isEmpty();
     }
 }

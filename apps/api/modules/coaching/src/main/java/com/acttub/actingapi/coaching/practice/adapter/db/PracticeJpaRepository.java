@@ -27,6 +27,13 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID> {
             """)
     Optional<Requested> requested(UUID userId, UUID requestId);
 
+    /** 영상 없이 시작한 대화 수. 리딩 녹음으로 시작한 것은 무료라 뺀다. */
+    @Query("""
+            select count(p) from PracticeEntity p
+            where p.userId = :userId and p.videoId is null and p.readingSessionId is null and p.createdAt >= :since
+            """)
+    long countTalks(UUID userId, Instant since);
+
     @Query("select p.id from PracticeEntity p where p.userId = :userId and p.readingSessionId = :readingSessionId")
     List<UUID> fromReading(UUID userId, UUID readingSessionId);
 
@@ -36,9 +43,6 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID> {
             where p.id = :id and p.userId = :userId
             """)
     Optional<Source> source(UUID id, UUID userId);
-
-    @Query("select p.rootId from PracticeEntity p where p.id = :id and p.userId = :userId")
-    Optional<UUID> rootOf(UUID id, UUID userId);
 
     @Query("select coalesce(max(p.ordinal), 0) from PracticeEntity p where p.rootId = :rootId")
     int lastOrdinal(UUID rootId);
@@ -74,22 +78,32 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID> {
     @Query("""
             insert into PracticeEntity (id, userId, videoId, rootId, ordinal, stage, experienceVersion, requestId,
                                         requestFingerprint, situation, characterContext, goal, blockageKind, subBranch,
-                                        blockageDetail, title, sessionPurpose, faceMosaic, language, createdAt, updatedAt)
+                                        blockageDetail, title, sessionPurpose, faceMosaic, videoPurgeAfter, language, createdAt,
+                                        updatedAt)
             values (:id, :userId, :videoId, :rootId, :ordinal, :stage, :experienceVersion, :requestId, :fingerprint,
                     :situation, :characterContext, :goal, :blockageKind, :subBranch, :blockageNote, :title,
                     coalesce(:sessionPurpose,
                              (select case when r.sessionPurpose = 'reading' then 'evaluate' else r.sessionPurpose end
                               from PracticeEntity r where r.id = :rootId)),
-                    coalesce(:faceMosaic, false), :language, :now, :now)
+                    coalesce(:faceMosaic, false), :videoPurgeAfter, :language, :now, :now)
             """)
     int insert(UUID id, UUID userId, UUID videoId, UUID rootId, int ordinal, String stage, String experienceVersion,
             UUID requestId, String fingerprint, String situation, String characterContext, String goal,
             String blockageKind, String subBranch, String blockageNote, String title, String sessionPurpose,
-            Boolean faceMosaic, String language, Instant now);
+            Boolean faceMosaic, Instant videoPurgeAfter, String language, Instant now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update PracticeEntity p set p.readingSessionId = :readingSessionId where p.id = :id")
     int linkReading(UUID id, UUID readingSessionId);
+
+    /** 영상을 지우기로 한 회차의 시한만 옮긴다. 고르지 않은 회차는 그대로다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update PracticeEntity p set p.videoPurgeAfter = :after where p.id = :id and p.videoPurgeAfter is not null")
+    int rescheduleVideoPurge(UUID id, Instant after);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update PracticeEntity p set p.videoPurgeAfter = null where p.id = :id")
+    int videoPurged(UUID id);
 
     /** 보낸 것만 바꾼다. 숨김은 처음 숨긴 시각을 지키고 풀면 지운다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

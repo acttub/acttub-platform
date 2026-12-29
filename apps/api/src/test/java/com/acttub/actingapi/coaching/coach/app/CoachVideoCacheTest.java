@@ -10,8 +10,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import com.acttub.actingapi.integration.llm.StructuredJson;
-import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
@@ -23,10 +23,11 @@ import com.acttub.actingapi.platform.json.LenientJson;
 
 /** 한 대화 안에서 올린 영상을 다시 쓴다(SOMA-735). */
 class CoachVideoCacheTest {
+    /** 올리기 끝에서 잰 길이. */
+    static final CompletableFuture<Integer> LENGTH = CompletableFuture.completedFuture(8000);
     final DirectVideoModel model = mock(DirectVideoModel.class);
     final CoachVideoSource videos = mock(CoachVideoSource.class);
     final ObjectStorage storage = mock(ObjectStorage.class);
-    final TextGenerator oldGenerator = mock(TextGenerator.class);
     final RecordingFailureReporter failures = new RecordingFailureReporter();
     final RecordingLlmTelemetry telemetry = new RecordingLlmTelemetry();
     final MutableClock clock = new MutableClock(Instant.parse("2026-10-16T07:00:00Z"));
@@ -42,7 +43,7 @@ class CoachVideoCacheTest {
             Files.writeString(path, "original video bytes");
             return new StoredObjectMetadata(20, "video/mp4", "\"etag\"");
         });
-        when(model.upload(any(), eq("video/mp4"))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"intention\"]}");
         when(model.reply(eq(file), anyList(), anyString())).thenReturn("말끝을 가볍게 던진 선택이 보여요. 장난스럽게 겁주려는 건가요?");
@@ -54,14 +55,14 @@ class CoachVideoCacheTest {
                 PriorContext.EMPTY, "legacy", 0, null, null).withCoachingState("three_layers_v1", 0, null, "open", "");
     }
 
-    CoachEngine engine(CoachVideoCache cache) {
+    DirectVideoCoach engine(CoachVideoCache cache) {
         var direct = TestDirectVideoCoach.of(model, videos, storage, failures, telemetry).cache(cache).build();
-        return new CoachEngine(oldGenerator, failures, telemetry, java.util.Optional.of(direct));
+        return direct;
     }
 
-    CoachEngine loopEngine(CoachVideoCache cache) {
+    DirectVideoCoach loopEngine(CoachVideoCache cache) {
         var direct = TestDirectVideoCoach.of(model, videos, storage, failures, telemetry).cache(cache).build();
-        return new CoachEngine(oldGenerator, failures, telemetry, java.util.Optional.of(direct));
+        return direct;
     }
 
     CoachVideoCache scoped() {
@@ -71,12 +72,12 @@ class CoachVideoCacheTest {
     @Test void secondReplyReusesTheVideoUploadedForTheFirstReply() {
         var cache = new CoachVideoCache(model, Duration.ofMinutes(20), clock, failures);
         var engine = engine(cache);
-        var first = engine.start(session(), UUID.randomUUID());
-        var second = engine.reply(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID());
+        var first = engine.turn(session(), null, UUID.randomUUID(), null);
+        var second = engine.turn(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID(), null);
         assertThat(second.session().turns()).hasSize(3);
         // 내려받기·올리기는 첫 답에서 한 번뿐이고, 대화가 열려 있는 동안은 지우지 않는다.
         verify(storage, times(1)).downloadToPath(any(), any());
-        verify(model, times(1)).upload(any(), eq("video/mp4"));
+        verify(model, times(1)).upload(any(), eq("video/mp4"), any(), any());
         verify(model, never()).delete(any());
         verify(model, times(2)).reply(eq(file), anyList(), anyString());
         assertThat(cache.size()).isEqualTo(1);
@@ -90,31 +91,46 @@ class CoachVideoCacheTest {
 
     @Test void disabledCacheKeepsUploadingAndDeletingEveryReply() {
         var engine = engine(CoachVideoCache.NONE);
-        var first = engine.start(session(), UUID.randomUUID());
-        engine.reply(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID());
-        verify(model, times(2)).upload(any(), eq("video/mp4"));
+        var first = engine.turn(session(), null, UUID.randomUUID(), null);
+        engine.turn(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID(), null);
+        verify(model, times(2)).upload(any(), eq("video/mp4"), any(), any());
         verify(model, times(2)).delete(file);
     }
 
-    @Test void failedReplyDeletesTheRememberedVideoAndTheNextReplyUploadsAgain() {
+    @Test void aFailedReplyKeepsTheVideoSoSendingAgainDoesNotUploadIt() {
         var cache = new CoachVideoCache(model, Duration.ofMinutes(20), clock, failures);
         var engine = engine(cache);
-        var first = engine.start(session(), UUID.randomUUID());
-        when(model.reply(eq(file), anyList(), anyString())).thenThrow(new IllegalStateException("provider down"));
-        assertThatThrownBy(() -> engine.reply(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID()))
+        var opening = session();
+        when(model.reply(eq(file), anyList(), anyString())).thenThrow(new IllegalStateException("provider down"))
+                .thenReturn("말끝을 가볍게 던진 선택이 보여요. 장난스럽게 겁주려는 건가요?")
+                .thenThrow(new IllegalStateException("provider down"))
+                .thenReturn("그 마음이 어디서 가장 커요?");
+        assertThatThrownBy(() -> engine.turn(opening, null, UUID.randomUUID(), null)).isInstanceOf(CoachReplyUnavailable.class);
+        var first = engine.turn(opening, null, UUID.randomUUID(), null);
+        assertThatThrownBy(() -> engine.turn(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID(), null))
                 .isInstanceOf(CoachReplyUnavailable.class);
-        verify(model, times(1)).delete(file);
+        engine.turn(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID(), null);
+        verify(model, times(1)).upload(any(), eq("video/mp4"), any(), any());
+        verify(model, never()).delete(file);
+        assertThat(cache.size()).isEqualTo(1);
+    }
+
+    @Test void aFailedPreparationKeepsNothing() {
+        var cache = new CoachVideoCache(model, Duration.ofMinutes(20), clock, failures);
+        when(model.ready(file)).thenThrow(new IllegalStateException("video processing failed"));
+        assertThatThrownBy(() -> engine(cache).turn(session(), null, UUID.randomUUID(), null)).isInstanceOf(CoachReplyUnavailable.class);
+        verify(model).delete(file);
         assertThat(cache.size()).isZero();
     }
 
     @Test void expiredVideoFromTheGeminiSideIsUploadedAgain() {
         var cache = new CoachVideoCache(model, Duration.ofMinutes(20), clock, failures);
         var engine = engine(cache);
-        var first = engine.start(session(), UUID.randomUUID());
+        var first = engine.turn(session(), null, UUID.randomUUID(), null);
         // 기억은 남았지만 Gemini 쪽에서 사라졌다 — 첫 확인은 실패, 새로 올린 영상은 준비됨.
         when(model.ready(file)).thenThrow(new IllegalStateException("404")).thenReturn(true);
-        engine.reply(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID());
-        verify(model, times(2)).upload(any(), eq("video/mp4"));
+        engine.turn(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID(), null);
+        verify(model, times(2)).upload(any(), eq("video/mp4"), any(), any());
         assertThat(cache.size()).isEqualTo(1);
     }
 
@@ -164,14 +180,13 @@ class CoachVideoCacheTest {
         assertThat(cache.warm(key, () -> new CoachVideoCache.Prepared(inspection, file))).isTrue();
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(DirectVideoCoachTest.OPENING);
 
-        var first = loopEngine(cache).start(session, UUID.randomUUID());
+        var first = loopEngine(cache).turn(session, null, UUID.randomUUID(), null);
 
         assertThat(first.reply().message()).isEqualTo(DirectVideoCoachTest.OPENING_SHOWN);
         // 첫 질문은 내려받기·소리 검사·올리기·처리 대기를 다시 하지 않았다.
         verify(storage, never()).downloadToPath(any(), any());
         verify(model, never()).inspect(any());
-        verify(model, never()).upload(any(), anyString());
-        verify(model, never()).upload(any(), anyString(), any());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         verify(model, never()).ready(any());
         verify(model, never()).delete(any());
         // 다음 답에서 다시 쓰도록 기억해 둔다.
@@ -194,14 +209,14 @@ class CoachVideoCacheTest {
             return new CoachVideoCache.Prepared(new DirectVideoModel.InputInspection(true, null, true), file);
         });
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(DirectVideoCoachTest.OPENING);
-        var started = java.util.concurrent.CompletableFuture.supplyAsync(() -> loopEngine(cache).start(session, UUID.randomUUID()));
+        var started = java.util.concurrent.CompletableFuture.supplyAsync(() -> loopEngine(cache).turn(session, null, UUID.randomUUID(), null));
         Thread.sleep(300);
         assertThat(started).as("미리 준비가 끝나길 기다린다").isNotDone();
         release.countDown();
         assertThat(started.get(5, java.util.concurrent.TimeUnit.SECONDS).reply().message())
                 .isEqualTo(DirectVideoCoachTest.OPENING_SHOWN);
         verify(storage, never()).downloadToPath(any(), any());
-        verify(model, never()).upload(any(), anyString(), any());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         cache.close();
     }
 
@@ -211,13 +226,13 @@ class CoachVideoCacheTest {
         var key = new CoachVideoCache.Key(session.practiceSessionId(), "owned/video.mp4", "etag");
         cache.warm(key, () -> new CoachVideoCache.Prepared(new DirectVideoModel.InputInspection(true, null, false), null));
 
-        var result = loopEngine(cache).start(session, UUID.randomUUID());
+        var result = loopEngine(cache).turn(session, null, UUID.randomUUID(), null);
 
         assertThat(result.reply().message()).isEqualTo("영상의 소리를 들을 수 없어요.\n소리가 들리는 영상으로 다시 올려 주세요.");
         assertThat(LenientJson.asText(result.session().coachingState().path("practice_loop").path("input_issue"))).isEqualTo("silent_audio");
         verify(storage, never()).downloadToPath(any(), any());
         verify(model, never()).inspect(any());
-        verify(model, never()).upload(any(), anyString(), any());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         verify(model, never()).reply(any(), anyList(), anyString());
         cache.close();
     }
@@ -229,14 +244,14 @@ class CoachVideoCacheTest {
                 () -> { throw new IllegalStateException("gemini down"); });
         var inspection = new DirectVideoModel.InputInspection(true, null, true);
         when(model.inspect(any())).thenReturn(inspection);
-        when(model.upload(any(), eq("video/mp4"), eq(inspection))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), eq(inspection), any())).thenReturn(file);
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(DirectVideoCoachTest.OPENING);
 
-        var first = loopEngine(cache).start(session, UUID.randomUUID());
+        var first = loopEngine(cache).turn(session, null, UUID.randomUUID(), null);
 
         assertThat(first.reply().message()).isEqualTo(DirectVideoCoachTest.OPENING_SHOWN);
         verify(storage, times(1)).downloadToPath(any(), any());
-        verify(model, times(1)).upload(any(), eq("video/mp4"), eq(inspection));
+        verify(model, times(1)).upload(any(), eq("video/mp4"), eq(inspection), any());
         assertThat(failures.contexts()).contains("CoachVideoCache.warm");
         cache.close();
     }
@@ -287,7 +302,7 @@ class CoachVideoCacheTest {
         var before = scoped();
         var labels = org.mockito.ArgumentCaptor.forClass(String.class);
         when(model.upload(any(), eq("video/mp4"), any(), labels.capture())).thenReturn(file);
-        var first = engine(before).start(session(), UUID.randomUUID());
+        var first = engine(before).turn(session(), null, UUID.randomUUID(), null);
         before.close();
         // 서버가 꺼져도 지우지 않는다 — 새 서버가 이어 쓴다.
         verify(model, never()).delete(any());
@@ -296,15 +311,14 @@ class CoachVideoCacheTest {
         String label = labels.getValue();
         // 목록은 배포 환경 접두어로 한 번 받아 정확한 이름표만 고른다(올리기 끝 준비의 이름표도 함께 찾는다).
         when(model.labeled("acttub-coach:prod:")).thenReturn(List.of(new DirectVideoModel.Labeled(file, label, clock.instant())));
-        var second = engine(after).reply(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID());
+        var second = engine(after).turn(first.session(), "장난스럽게 겁주려는 거야", UUID.randomUUID(), null);
 
         assertThat(second.session().turns()).hasSize(3);
         verify(storage, times(1)).downloadToPath(any(), any());
         verify(model, times(1)).upload(any(), eq("video/mp4"), any(), anyString());
-        verify(model, never()).upload(any(), eq("video/mp4"));
         assertThat(after.size()).isEqualTo(1);
         // 그다음부터는 메모리에서 찾는다.
-        engine(after).reply(second.session(), "응 맞아", UUID.randomUUID());
+        engine(after).turn(second.session(), "응 맞아", UUID.randomUUID(), null);
         verify(model, times(1)).labeled("acttub-coach:prod:");
         after.close();
     }
@@ -442,12 +456,12 @@ class CoachVideoCacheTest {
         var cache = scoped();
         var session = session();
         var inspection = new DirectVideoModel.InputInspection(true, null, true);
-        assertThat(cache.warmSource("owned/video.mp4", "\"etag\"", () -> new CoachVideoCache.Prepared(inspection, file))).isTrue();
-        assertThat(cache.warmSource("owned/video.mp4", "etag", () -> new CoachVideoCache.Prepared(inspection, other)))
+        assertThat(cache.warmSource("owned/video.mp4", "\"etag\"", LENGTH, () -> new CoachVideoCache.Prepared(inspection, file))).isTrue();
+        assertThat(cache.warmSource("owned/video.mp4", "etag", LENGTH, () -> new CoachVideoCache.Prepared(inspection, other)))
                 .as("같은 원본은 한 번만 준비한다").isFalse();
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(DirectVideoCoachTest.OPENING);
 
-        var first = loopEngine(cache).start(session, UUID.randomUUID());
+        var first = loopEngine(cache).turn(session, null, UUID.randomUUID(), null);
 
         assertThat(first.reply().message()).isEqualTo(DirectVideoCoachTest.OPENING_SHOWN);
         verify(storage, never()).downloadToPath(any(), any());
@@ -459,7 +473,7 @@ class CoachVideoCacheTest {
 
     @Test void anotherOriginalsUploadPreparationIsNotTaken() {
         var cache = scoped();
-        cache.warmSource("owned/other.mp4", "etag", () -> new CoachVideoCache.Prepared(null, file));
+        cache.warmSource("owned/other.mp4", "etag", LENGTH, () -> new CoachVideoCache.Prepared(null, file));
         assertThat(cache.claimWarm(new CoachVideoCache.Key(UUID.randomUUID(), "owned/video.mp4", "etag"), Duration.ofSeconds(1), null, null)).isNull();
         assertThat(cache.sourceWarmingSize()).isEqualTo(1);
         cache.close();
@@ -468,7 +482,7 @@ class CoachVideoCacheTest {
     @Test void anUnclaimedUploadPreparationIsDeletedAfterTenMinutes() throws Exception {
         var cache = scoped();
         var done = new java.util.concurrent.CountDownLatch(1);
-        cache.warmSource("owned/video.mp4", "etag", () -> {
+        cache.warmSource("owned/video.mp4", "etag", LENGTH, () -> {
             done.countDown();
             return new CoachVideoCache.Prepared(null, file);
         });
@@ -488,7 +502,7 @@ class CoachVideoCacheTest {
     @Test void aFailedUploadPreparationLetsTheAnalysisJobPrepareAgain() throws Exception {
         var cache = scoped();
         var done = new java.util.concurrent.CountDownLatch(1);
-        cache.warmSource("owned/video.mp4", "etag", () -> {
+        cache.warmSource("owned/video.mp4", "etag", LENGTH, () -> {
             done.countDown();
             throw new IllegalStateException("upload failed");
         });
@@ -512,7 +526,7 @@ class CoachVideoCacheTest {
     @Test void orphanSweepKeepsAnUploadPreparationNobodyClaimedYet() throws Exception {
         var cache = scoped();
         var done = new java.util.concurrent.CountDownLatch(1);
-        cache.warmSource("k", "e", () -> {
+        cache.warmSource("k", "e", LENGTH, () -> {
             done.countDown();
             return new CoachVideoCache.Prepared(null, file);
         });
@@ -528,7 +542,7 @@ class CoachVideoCacheTest {
     @Test void serverShutdownWithoutLabelsDeletesUnclaimedUploadPreparations() throws Exception {
         var cache = new CoachVideoCache(model, Duration.ofMinutes(20), clock, failures);
         var done = new java.util.concurrent.CountDownLatch(1);
-        cache.warmSource("k", "e", () -> {
+        cache.warmSource("k", "e", LENGTH, () -> {
             done.countDown();
             return new CoachVideoCache.Prepared(null, file);
         });
@@ -539,10 +553,10 @@ class CoachVideoCacheTest {
     }
 
     @Test void nothingIsPreparedWhenTheCacheIsOffOrTheKeyIsBlank() {
-        assertThat(CoachVideoCache.NONE.warmSource("k", "e", () -> new CoachVideoCache.Prepared(null, file))).isFalse();
+        assertThat(CoachVideoCache.NONE.warmSource("k", "e", LENGTH, () -> new CoachVideoCache.Prepared(null, file))).isFalse();
         assertThat(CoachVideoCache.NONE.warmingSource(new CoachVideoCache.Key(UUID.randomUUID(), "k", "e"))).isFalse();
         var cache = scoped();
-        assertThat(cache.warmSource(" ", "e", () -> new CoachVideoCache.Prepared(null, file))).isFalse();
+        assertThat(cache.warmSource(" ", "e", LENGTH, () -> new CoachVideoCache.Prepared(null, file))).isFalse();
         assertThat(cache.warmingSource(new CoachVideoCache.Key(UUID.randomUUID(), null, "e"))).isFalse();
         cache.close();
     }

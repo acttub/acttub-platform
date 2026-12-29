@@ -3,9 +3,11 @@ package com.acttub.actingapi.coaching.coach.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -95,8 +97,7 @@ class FreeCoachReplyLimitTest {
     // ---- 대화 서비스(응답 상한 표시·고정 한 줄·이어하기) ----
 
     final ConversationRepository conversations = mock(ConversationRepository.class);
-    final CoachEngine coach = mock(CoachEngine.class);
-    final NoteWriter notes = mock(NoteWriter.class);
+    final Coach coach = mock(Coach.class);
     final ConversationClosedListener listener = mock(ConversationClosedListener.class);
     final MutableClock clock = new MutableClock(Instant.parse("2026-12-02T00:00:00Z"));
     final UUID user = UUID.randomUUID();
@@ -104,7 +105,7 @@ class FreeCoachReplyLimitTest {
     final UUID conversation = UUID.randomUUID();
 
     ConversationService service(CoachFreeReplies free) {
-        return new ConversationService(conversations, coach, notes, clock, listener, mock(CoachProfile.class),
+        return new ConversationService(conversations, coach, clock, listener, mock(CoachProfile.class),
                 mock(CoachMemory.class), new RecordingFailureReporter(), null).withFreeReplies(free);
     }
 
@@ -150,15 +151,14 @@ class FreeCoachReplyLimitTest {
     @Test
     @DisplayName("대화를 다시 읽을 때(GET)의 상한도 무료면 8, Pro 는 24, 옛 갈래는 8 그대로")
     void theConversationReadLimitFollowsThePlan() {
-        assertThat(service(FREE).replyLimit(user, "three_layers_v1")).isEqualTo(FREE_CAP);
-        assertThat(service(CoachFreeReplies.NONE).replyLimit(user, "three_layers_v1")).isEqualTo(24);
-        assertThat(service(userId -> 0).replyLimit(user, "three_layers_v1")).isEqualTo(24);
-        assertThat(service(FREE).replyLimit(user, "legacy")).isEqualTo(ConversationService.LEGACY_REPLY_LIMIT);
+        assertThat(service(FREE).replyLimit(user)).isEqualTo(FREE_CAP);
+        assertThat(service(CoachFreeReplies.NONE).replyLimit(user)).isEqualTo(24);
+        assertThat(service(userId -> 0).replyLimit(user)).isEqualTo(24);
     }
 
     CoachResult closingResult(CoachSessionSnapshot session, String message, String endReason) {
-        ObjectNode handoff = StructuredJson.MAPPER.createObjectNode().put("end_reason", endReason);
-        return new CoachResult(session, new CoachReply(message, "complete", handoff));
+        return new CoachResult(session.withCoachingState(session.experienceVersion(), session.stateRevision(), session.coachingState(),
+                "closed", endReason), new CoachReply(message, "complete"));
     }
 
     @Test
@@ -166,17 +166,32 @@ class FreeCoachReplyLimitTest {
     void theFreeClosingReplyGetsTheFixedLine() {
         CoachSessionSnapshot open = loop("open", "", 7);
         stored(open);
-        when(coach.reply(any(), eq("해 볼게요"), eq(conversation))).thenReturn(closingResult(open, "좋아요. 다음 테이크에서는 끝 대사만 상대를 보고 해 봐요.", "turn_budget"));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+        when(coach.turn(any(), eq("해 볼게요"), eq(conversation), isNull())).thenReturn(closingResult(open, "좋아요. 다음 테이크에서는 끝 대사만 상대를 보고 해 봐요.", "turn_budget"));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
                 .thenReturn(new Saved(3, "closed", "limit", FREE_CAP));
         var turn = service(FREE).reply(user, conversation, UUID.randomUUID(), "해 볼게요", 2L);
         String expected = "좋아요. 다음 테이크에서는 끝 대사만 상대를 보고 해 봐요.\n" + ConversationService.FREE_LIMIT_NOTE;
         verify(conversations).appendTurn(eq(conversation), eq(2L), any(), anyString(), eq("해 볼게요"), eq(expected), any(),
-                eq("closed"), eq("limit"), any());
+                eq("closed"), eq("limit"), any(), any());
         assertThat(turn.coachMessage()).isEqualTo(expected);
         assertThat(ConversationService.FREE_LIMIT_NOTE).isEqualTo("무료 코칭은 여기까지예요. Pro는 끝까지 이어서 코칭받을 수 있어요.");
         assertThat(turn.closeReason()).isEqualTo("limit");
         assertThat(turn.replyLimit()).isEqualTo(FREE_CAP);
+        // 닫을지 정하는 코치와 한 줄을 붙이는 서비스가 같은 상한을 본다.
+        verify(coach).turn(argThat(asked -> asked.freeReplyCap() == FREE_CAP), eq("해 볼게요"), eq(conversation), isNull());
+    }
+
+    @Test
+    @DisplayName("영어로 답한 대화의 고정 한 줄은 영어다")
+    void theFixedLineFollowsTheLanguageOfTheReply() {
+        CoachSessionSnapshot open = loop("open", "", 7);
+        stored(open);
+        when(coach.turn(any(), anyString(), eq(conversation), isNull())).thenReturn(closingResult(open, "Next take, you could try holding her back.", "turn_budget"));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
+                .thenReturn(new Saved(3, "closed", "limit", FREE_CAP));
+        var turn = service(FREE).reply(user, conversation, UUID.randomUUID(), "I will try to hold her back this time", 2L);
+        assertThat(turn.coachMessage()).isEqualTo("Next take, you could try holding her back.\n"
+                + "That's the end of free coaching. With Pro, you can keep going to the end.");
     }
 
     @Test
@@ -184,21 +199,21 @@ class FreeCoachReplyLimitTest {
     void otherClosingsKeepTheCoachMessage() {
         CoachSessionSnapshot proOpen = loop("open", "", 23);
         stored(proOpen);
-        when(coach.reply(any(), eq("네"), eq(conversation))).thenReturn(closingResult(proOpen, "오늘은 여기까지 해요.", "turn_budget"));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+        when(coach.turn(any(), eq("네"), eq(conversation), isNull())).thenReturn(closingResult(proOpen, "오늘은 여기까지 해요.", "turn_budget"));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
                 .thenReturn(new Saved(3, "closed", "limit", 24));
         service(CoachFreeReplies.NONE).reply(user, conversation, UUID.randomUUID(), "네", 2L);
         verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), eq("네"), eq("오늘은 여기까지 해요."), any(),
-                eq("closed"), eq("limit"), any());
+                eq("closed"), eq("limit"), any(), any());
 
         CoachSessionSnapshot freeOpen = loop("open", "", 4);
         stored(freeOpen);
-        when(coach.reply(any(), eq("그만"), eq(conversation))).thenReturn(closingResult(freeOpen, "오늘은 여기까지 해요.", "actor_finished"));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+        when(coach.turn(any(), eq("그만"), eq(conversation), isNull())).thenReturn(closingResult(freeOpen, "오늘은 여기까지 해요.", "actor_finished"));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
                 .thenReturn(new Saved(3, "closed", "user_ended", 5));
         service(FREE).reply(user, conversation, UUID.randomUUID(), "그만", 2L);
         verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), eq("그만"), eq("오늘은 여기까지 해요."), any(),
-                eq("closed"), eq("user_ended"), any());
+                eq("closed"), eq("user_ended"), any(), any());
     }
 
     @Test
@@ -238,10 +253,10 @@ class FreeCoachReplyLimitTest {
     @Test
     @DisplayName("대화를 다시 읽을 때의 상한: 무료 상한은 배우 답 + 1이고, 기본 상한(24)보다 작을 때만 줄인다")
     void theReadLimitIsLoweredOnlyBelowTheStandardLimit() {
-        assertThat(service(userId -> 1).replyLimit(user, "three_layers_v1")).isEqualTo(2);
-        assertThat(service(userId -> 22).replyLimit(user, "three_layers_v1")).isEqualTo(23);
-        assertThat(service(userId -> 23).replyLimit(user, "three_layers_v1")).isEqualTo(24);
-        assertThat(service(userId -> 24).replyLimit(user, "three_layers_v1")).isEqualTo(24);
+        assertThat(service(userId -> 1).replyLimit(user)).isEqualTo(2);
+        assertThat(service(userId -> 22).replyLimit(user)).isEqualTo(23);
+        assertThat(service(userId -> 23).replyLimit(user)).isEqualTo(24);
+        assertThat(service(userId -> 24).replyLimit(user)).isEqualTo(24);
     }
 
     @Test

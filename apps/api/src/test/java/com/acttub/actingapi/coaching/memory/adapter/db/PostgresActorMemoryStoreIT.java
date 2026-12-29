@@ -8,15 +8,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdates;
 import com.acttub.actingapi.coaching.memory.app.MemoryUpdateMaterial;
+import com.acttub.actingapi.coaching.practice.app.PracticeGroupErasure;
+import com.acttub.actingapi.support.LockWaits;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 기억 갱신 워커가 지나는 저장소 길을 실제 Postgres 로 본다 — 재료(받아쓰기·관찰 인용), 다시 말하지 않을 것 덧붙이기,
@@ -32,9 +41,14 @@ class PostgresActorMemoryStoreIT {
     @Autowired
     PostgresActorMemoryStore store;
     @Autowired
+    PracticeGroupErasure practices;
+    @Autowired
     JdbcTemplate jdbc;
 
     private UUID member;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     @BeforeEach
     void setUp() {
@@ -153,6 +167,34 @@ class PostgresActorMemoryStoreIT {
     }
 
     @Test
+    void aTransferThatFinishesWhileCompletingHandsTheMemoryToTheNewOwner() throws Exception {
+        UUID practice = practice(video(), null);
+        UUID job = job(practice, 0);
+        UUID lease = UUID.randomUUID();
+        ActorMemoryUpdates.Claimed claimed = store.claim(lease, Duration.ofMinutes(5), Instant.now());
+        UUID newOwner = UUID.randomUUID();
+        jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", newOwner);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            // 이관처럼 옛 주인의 계정 행을 먼저 잡고 연습과 작업의 주인을 바꾼다. 완료는 그 행 뒤에서 기다린다.
+            Future<List<String>> completing = new TransactionTemplate(transactionManager).execute(tx -> {
+                jdbc.queryForList("SELECT 1 FROM users WHERE id=? FOR UPDATE", member);
+                Future<List<String>> waiting = pool.submit(() -> store.complete(claimed, lease, Map.of("goal", "새 목표"), Instant.now()));
+                assertThat(LockWaits.await(jdbc)).contains("for update of u");
+                jdbc.update("UPDATE practices SET user_id=? WHERE id=?", newOwner, practice);
+                jdbc.update("UPDATE ai_jobs SET user_id=? WHERE id=?", newOwner, job);
+                jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", member);
+                return waiting;
+            });
+            assertThat(completing.get(20, TimeUnit.SECONDS)).containsExactly("goal");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT user_id FROM actor_memories", UUID.class)).isEqualTo(newOwner);
+        assertThat(jdbc.queryForObject("SELECT status FROM ai_jobs WHERE id=?", String.class, job)).isEqualTo("succeeded");
+    }
+
+    @Test
     void jobWithoutAnEpochIsWrittenInTheModelsFieldOrder() {
         UUID practice = practice(video(), null);
         job(practice, null);
@@ -169,6 +211,79 @@ class PostgresActorMemoryStoreIT {
         assertThat(written).containsExactly("habits", "goal");
         assertThat(jdbc.queryForObject("SELECT status FROM ai_jobs WHERE id=?", String.class, claimed.jobId()))
                 .isEqualTo("succeeded");
+    }
+
+    @Test
+    void aDeletedPracticeLeavesNoCorrectionsBehind() {
+        UUID practice = practice(video(), null);
+        conversation(practice, CORRECTION_STATE);
+        practices.erase(member, practice, Instant.now());
+
+        assertThat(store.appendAvoid(member, practice, Instant.now())).isFalse();
+        assertThat(memoryCount()).isZero();
+    }
+
+    @Test
+    void anUpdateIsNotScheduledForAPracticeThatIsBeingDeleted() throws Exception {
+        UUID practice = practice(video(), null);
+        conversation(practice, CORRECTION_STATE);
+        jdbc.update("UPDATE coach_messages SET role='actor'");
+
+        assertThat(behind(() -> practices.erase(member, practice, Instant.now()),
+                () -> store.schedule(member, practice, Instant.now()))).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_jobs", Integer.class)).isZero();
+    }
+
+    @Test
+    void deletingAPracticeSendsTheOtherRunningUpdatesBackToBeReadAgain() {
+        UUID deleted = practice(video(), null);
+        UUID job = job(practice(video(), null), 0);
+        UUID lease = UUID.randomUUID();
+        ActorMemoryUpdates.Claimed claimed = store.claim(lease, Duration.ofMinutes(5), Instant.now());
+        practices.erase(member, deleted, Instant.now());
+
+        assertThat(store.complete(claimed, lease, Map.of("habits", "고개를 돌린다"), Instant.now())).isEmpty();
+        assertThat(memoryCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM ai_jobs WHERE id=?", String.class, job)).isEqualTo("pending");
+
+        UUID again = UUID.randomUUID();
+        ActorMemoryUpdates.Claimed reread = store.claim(again, Duration.ofMinutes(5), Instant.now());
+        assertThat(store.complete(reread, again, Map.of("habits", "말끝을 흐린다"), Instant.now())).containsExactly("habits");
+        assertThat(jdbc.queryForObject("SELECT value FROM actor_memories", String.class)).isEqualTo("말끝을 흐린다");
+    }
+
+    @Test
+    void deletingMemoryAlsoRemovesWhatAnUpdateSavedJustBefore() throws Exception {
+        job(practice(video(), null), 0);
+        UUID lease = UUID.randomUUID();
+        ActorMemoryUpdates.Claimed claimed = store.claim(lease, Duration.ofMinutes(5), Instant.now());
+
+        behind(() -> store.complete(claimed, lease, Map.of("habits", "고개를 돌린다"), Instant.now()), () -> {
+            store.delete(member, null);
+            return null;
+        });
+
+        assertThat(memoryCount()).isZero();
+    }
+
+    /** {@code first} 의 트랜잭션이 끝나기 전에 {@code second} 를 시작해 그 뒤에서 기다리게 하고, {@code second} 의 답을 낸다. */
+    private <T> T behind(Runnable first, Callable<T> second) throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<T> waiting = new TransactionTemplate(transactionManager).execute(tx -> {
+                first.run();
+                Future<T> started = pool.submit(second);
+                LockWaits.await(jdbc);
+                return started;
+            });
+            return waiting.get(20, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private int memoryCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM actor_memories", Integer.class);
     }
 
     private UUID video() {

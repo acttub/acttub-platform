@@ -1,5 +1,6 @@
 package com.acttub.actingapi.coaching.coach;
 
+import static com.acttub.actingapi.coaching.coach.CoachStoreFixture.GATE_TRANSACTION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -28,7 +29,6 @@ import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Conversati
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Loaded;
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Replay;
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Saved;
-import com.acttub.actingapi.coaching.coach.app.ConversationService;
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.support.AccountFixtures;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +42,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
+import com.acttub.actingapi.coaching.coach.app.ScriptedCoach;
 
 /**
  * 코치 대화 저장소(시작·답·대화 읽기·이어하기)가 내는 결과·잠금·경합·문장을 실제 PostgreSQL 에서 고정한다. 저장소를 네이티브 SQL
@@ -55,7 +56,6 @@ import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
 @CoachStoreTest
 class ConversationRepositoryIT {
 
-    private static final String CONTINUE = "{\"message\":\"무엇이 달라졌나요\",\"status\":\"continue\",\"handoff\":null}";
     private static final String FINGERPRINT = "a".repeat(64);
     private static final String OWNER = "select coach_conversations,practices";
     private static final String LOAD = "select analyses,coach_conversations,practices,videos";
@@ -65,6 +65,9 @@ class ConversationRepositoryIT {
     // 코치가 답을 만들 때 읽는 다른 기능의 것(배우 기억·지난 노트·프로필). 코치 저장소의 문장이 아니다.
     private static final String MEMORY = "select actor_memories";
     private static final String PRIOR_NOTES = "select coach_conversations,coach_notes,jsonb_array_elements,practices";
+    // 무료 상한을 정하려고 결제 기능에 Pro 인지 묻는 문장. 하나마다 트랜잭션을 하나씩 연다.
+    private static final String SUBSCRIPTION = "select billing_subscriptions";
+    private static final String GRANT = "select billing_pro_grants";
     private static final String PROFILE = "select user_identities,user_profile_directions,user_profiles,users";
 
     @Autowired
@@ -86,7 +89,7 @@ class ConversationRepositoryIT {
     ConversationRepository conversations;
 
     @Autowired
-    CoachConversationIT.StubGenerator generator;
+    ScriptedCoach coach;
 
     /** 나노초까지 있는 시각 — 저장은 마이크로초로 반올림된다. */
     private final Instant now = Instant.parse("2026-11-26T03:00:00.123456789Z");
@@ -98,9 +101,9 @@ class ConversationRepositoryIT {
     @BeforeEach
     void setUp() {
         tools.reset();
-        generator.reset();
+        coach.reset();
         member = member();
-        practice = practice(member, "conversing", "legacy");
+        practice = practice(member, "conversing");
     }
 
     // ---- 포트 메서드마다 결과 ----
@@ -161,7 +164,7 @@ class ConversationRepositoryIT {
     void saveOpeningStoresTheFirstTurnOnce() throws Exception {
         UUID id = conversations.open(practice, UUID.randomUUID(), now.minusSeconds(60));
 
-        conversations.saveOpening(id, "첫 질문", mapper.readTree("{\"step\":\"열기\",\"n\":1}"), null, now);
+        conversations.saveOpening(id, "첫 질문", mapper.readTree("{\"step\":\"열기\",\"n\":1}"), null, null, now);
 
         assertThat(jdbc.queryForMap("""
                 SELECT status,close_reason,closed_at,state_revision,state::text AS state FROM coach_conversations WHERE id=?
@@ -176,18 +179,18 @@ class ConversationRepositoryIT {
         assertThat(instant("SELECT created_at FROM coach_messages")).isEqualTo(stored);
         assertThat(stage(practice)).isEqualTo("conversing");
 
-        conversations.saveOpening(id, "다시 온 첫 질문", mapper.readTree("{\"step\":\"다시\"}"), "user_ended", now.plusSeconds(5));
+        conversations.saveOpening(id, "다시 온 첫 질문", mapper.readTree("{\"step\":\"다시\"}"), "user_ended", null, now.plusSeconds(5));
 
         assertThat(count("coach_messages")).isEqualTo(1);
         assertThat(jdbc.queryForMap("SELECT status,state_revision FROM coach_conversations WHERE id=?", id))
                 .containsEntry("status", "open").containsEntry("state_revision", 1);
 
-        UUID other = conversations.open(practice(member, "conversing", "legacy"), UUID.randomUUID(), now);
-        conversations.saveOpening(other, null, null, null, now);
+        UUID other = conversations.open(practice(member, "conversing"), UUID.randomUUID(), now);
+        conversations.saveOpening(other, null, null, null, null, now);
         assertThat(jdbc.queryForObject("SELECT text FROM coach_messages WHERE conversation_id=?", String.class, other)).isEmpty();
         assertThat(jdbc.queryForObject("SELECT state::text FROM coach_conversations WHERE id=?", String.class, other))
                 .isEqualTo("{}");
-        conversations.saveOpening(UUID.randomUUID(), "없는 대화", null, null, now);
+        conversations.saveOpening(UUID.randomUUID(), "없는 대화", null, null, null, now);
         assertThat(count("coach_messages")).isEqualTo(2);
     }
 
@@ -196,7 +199,7 @@ class ConversationRepositoryIT {
     void saveOpeningCanCloseAtOnce() {
         UUID id = conversations.open(practice, UUID.randomUUID(), now.minusSeconds(60));
 
-        conversations.saveOpening(id, "연기 장면이 아니에요", null, "exhausted", now);
+        conversations.saveOpening(id, "연기 장면이 아니에요", null, "exhausted", null, now);
 
         assertThat(jdbc.queryForMap("SELECT status,close_reason,state_revision FROM coach_conversations WHERE id=?", id))
                 .containsEntry("status", "closed").containsEntry("close_reason", "exhausted").containsEntry("state_revision", 1);
@@ -206,9 +209,9 @@ class ConversationRepositoryIT {
         assertThat(instant("SELECT updated_at FROM practices WHERE id=?", practice)).isEqualTo(stored);
 
         UUID gone = member();
-        UUID theirs = conversations.open(practice(gone, "conversing", "legacy"), UUID.randomUUID(), now);
+        UUID theirs = conversations.open(practice(gone, "conversing"), UUID.randomUUID(), now);
         jdbc.update("UPDATE users SET status='deactivated',deactivated_at=now() WHERE id=?", gone);
-        assertThatThrownBy(() -> conversations.saveOpening(theirs, "늦은 첫 말", null, null, now))
+        assertThatThrownBy(() -> conversations.saveOpening(theirs, "늦은 첫 말", null, null, null, now))
                 .isInstanceOf(ConversationRepository.OwnerNotActive.class);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM coach_messages WHERE conversation_id=?", Integer.class, theirs))
                 .isZero();
@@ -221,7 +224,7 @@ class ConversationRepositoryIT {
         UUID request = UUID.randomUUID();
 
         Saved saved = conversations.appendTurn(id, 1, request, FINGERPRINT, "숨이 막혔어요", "그때 무엇을 느꼈나요",
-                mapper.readTree("{\"step\":\"묻기\"}"), "open", null, now);
+                mapper.readTree("{\"step\":\"묻기\"}"), "open", null, null, now);
 
         assertThat(saved).isEqualTo(new Saved(2, "open", null, 2));
         assertThat(jdbc.queryForList("""
@@ -244,10 +247,10 @@ class ConversationRepositoryIT {
         assertThat(instant("SELECT updated_at FROM coach_conversations WHERE id=?", id)).isEqualTo(stored);
         assertThat(stage(practice)).isEqualTo("conversing");
 
-        assertThat(conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "낡은 답", "x", null, "open", null, now))
+        assertThat(conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "낡은 답", "x", null, "open", null, null, now))
                 .as("낡은 revision").isNull();
         assertThat(conversations.appendTurn(UUID.randomUUID(), 0, UUID.randomUUID(), FINGERPRINT, "없는 대화", "x", null,
-                "open", null, now)).isNull();
+                "open", null, null, now)).isNull();
         assertThat(count("coach_messages")).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT state_revision FROM coach_conversations WHERE id=?", Integer.class, id))
                 .isEqualTo(2);
@@ -259,7 +262,7 @@ class ConversationRepositoryIT {
         UUID id = opened();
 
         Saved closed = conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "그만", "오늘은 여기까지 해요", null,
-                "closed", "user_ended", now);
+                "closed", "user_ended", null, now);
 
         assertThat(closed).isEqualTo(new Saved(2, "closed", "user_ended", 2));
         assertThat(jdbc.queryForMap("SELECT status,close_reason,state::text AS state FROM coach_conversations WHERE id=?", id))
@@ -267,40 +270,37 @@ class ConversationRepositoryIT {
         assertThat(instant("SELECT closed_at FROM coach_conversations WHERE id=?", id)).isEqualTo(stored);
         assertThat(jdbc.queryForMap("SELECT stage,close_reason FROM practices WHERE id=?", practice))
                 .containsEntry("stage", "closed").containsEntry("close_reason", "conversation_closed");
-        assertThat(conversations.appendTurn(id, 2, UUID.randomUUID(), FINGERPRINT, "닫힌 뒤", "x", null, "open", null, now))
+        assertThat(conversations.appendTurn(id, 2, UUID.randomUUID(), FINGERPRINT, "닫힌 뒤", "x", null, "open", null, null, now))
                 .as("닫힌 대화").isNull();
         assertThat(count("coach_messages")).isEqualTo(3);
 
         UUID gone = member();
-        UUID theirs = conversations.open(practice(gone, "conversing", "legacy"), UUID.randomUUID(), now);
+        UUID theirs = conversations.open(practice(gone, "conversing"), UUID.randomUUID(), now);
         jdbc.update("UPDATE users SET status='deactivated',deactivated_at=now() WHERE id=?", gone);
         assertThatThrownBy(() -> conversations.appendTurn(theirs, 0, UUID.randomUUID(), FINGERPRINT, "늦은 답", "x", null,
-                "open", null, now)).isInstanceOf(ConversationRepository.OwnerNotActive.class);
+                "open", null, null, now)).isInstanceOf(ConversationRepository.OwnerNotActive.class);
     }
 
     @Test
-    @DisplayName("무료 코칭 한도(배우 답 7번)가 견주는 코치 응답 수: 시작 응답을 넣어 ai 턴만 센다 — 배우 답 7번 뒤 8 이다. 한도가 켜져 있으면 한도가 걸리는 회원의 신형 대화는 reply_limit 8, Pro 회원과 옛 갈래 대화는 기본 상한이다")
+    @DisplayName("무료 코칭 한도(배우 답 7번)가 견주는 코치 응답 수: 시작 응답을 넣어 ai 턴만 센다 — 배우 답 7번 뒤 8 이다. 한도가 켜져 있으면 한도가 걸리는 회원의 대화는 reply_limit 8, Pro 회원의 대화는 기본 상한이다")
     void theFreeLimitCountsCoachRepliesOnly() throws Exception {
         UUID id = opened();
         Saved last = null;
         for (int answer = 1; answer <= 7; answer++) {
             last = conversations.appendTurn(id, answer, UUID.randomUUID(), FINGERPRINT, "답 " + answer, "코치 " + answer, null,
-                    "open", null, now);
+                    "open", null, null, now);
         }
         assertThat(last.coachReplyCount()).isEqualTo(8);
         assertThat(count("coach_messages")).isEqualTo(15);
 
         passGate(member);
-        UUID modern = conversations.open(practice(member, "conversing", "three_layers_v1"), UUID.randomUUID(), now);
         UUID pro = member();
         passGate(pro);
         jdbc.update("INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason) VALUES (?,?,?,?,'promo')",
                 UUID.randomUUID(), pro, utc(Instant.now().minusSeconds(60)), utc(Instant.now().plusSeconds(3600)));
-        UUID proModern = conversations.open(practice(pro, "conversing", "three_layers_v1"), UUID.randomUUID(), now);
+        UUID proModern = conversations.open(practice(pro, "conversing"), UUID.randomUUID(), now);
 
-        assertThat(json(get("/v2/coach/conversations/{id}", modern), member).path("reply_limit").asInt()).isEqualTo(8);
-        assertThat(json(get("/v2/coach/conversations/{id}", id), member).path("reply_limit").asInt())
-                .isEqualTo(ConversationService.LEGACY_REPLY_LIMIT);
+        assertThat(json(get("/v2/coach/conversations/{id}", id), member).path("reply_limit").asInt()).isEqualTo(8);
         assertThat(json(get("/v2/coach/conversations/{id}", proModern), pro).path("reply_limit").asInt())
                 .isEqualTo(ReplyBudget.THREE_LAYERS);
     }
@@ -311,11 +311,11 @@ class ConversationRepositoryIT {
         UUID id = opened();
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
-        conversations.appendTurn(id, 1, first, FINGERPRINT, "첫 답", "둘째 질문", null, "open", null, now);
+        conversations.appendTurn(id, 1, first, FINGERPRINT, "첫 답", "둘째 질문", null, "open", null, null, now);
 
         assertThat(conversations.findReplay(id, first, FINGERPRINT)).isEqualTo(new Replay(false, "둘째 질문", "open", null, 2, 3));
 
-        conversations.appendTurn(id, 2, second, FINGERPRINT, "그만", "마무리", null, "closed", "user_ended", now);
+        conversations.appendTurn(id, 2, second, FINGERPRINT, "그만", "마무리", null, "closed", "user_ended", null, now);
 
         assertThat(conversations.findReplay(id, second, FINGERPRINT))
                 .isEqualTo(new Replay(false, "마무리", "closed", "user_ended", 3, 5));
@@ -330,7 +330,7 @@ class ConversationRepositoryIT {
     @DisplayName("conversation: 머리와 턴을 turn_index 순서로 읽고 저장된 ai 를 coach 로 보인다. 턴의 시각은 저장된 시각이다. 남의 대화와 없는 대화는 null 이다")
     void conversationReadsTheTurnsForTheScreen() {
         UUID id = opened();
-        conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "첫 답", "둘째 질문", null, "open", null, now);
+        conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "첫 답", "둘째 질문", null, "open", null, null, now);
 
         ConversationView view = conversations.conversation(member, id);
 
@@ -338,7 +338,6 @@ class ConversationRepositoryIT {
         assertThat(view.practiceId()).isEqualTo(practice);
         assertThat(view.status()).isEqualTo("open");
         assertThat(view.closeReason()).isNull();
-        assertThat(view.experienceVersion()).isEqualTo("legacy");
         assertThat(view.revision()).isEqualTo(2);
         assertThat(view.createdAt()).isEqualTo(stored.minusSeconds(60));
         assertThat(view.turns()).extracting(ConversationRepository.Turn::turnIndex).containsExactly(0, 1, 2);
@@ -355,20 +354,20 @@ class ConversationRepositoryIT {
     @Test
     @DisplayName("시작 응답 저장·답 저장·이어하기는 대화 행을 FOR UPDATE 로 잡는다 — 바깥 연결의 FOR KEY SHARE 뒤에서 기다린다. 기다리는 동안 주인의 사용자 행은 이미 잡혀 있다(사용자 → 대화 차례)")
     void theConversationRowIsLockedForUpdateAfterTheOwner() throws Exception {
-        UUID fresh = conversations.open(practice(member, "conversing", "legacy"), UUID.randomUUID(), now);
+        UUID fresh = conversations.open(practice(member, "conversing"), UUID.randomUUID(), now);
         UUID open = opened();
-        UUID closedPractice = practice(member, "closed", "legacy");
+        UUID closedPractice = practice(member, "closed");
         UUID closed = conversations.open(closedPractice, UUID.randomUUID(), now);
         jdbc.update("UPDATE coach_conversations SET status='closed',close_reason='user_ended',closed_at=now() WHERE id=?", closed);
         record Case(String name, UUID row, Supplier<?> write) {
         }
         List<Case> cases = List.of(
                 new Case("saveOpening", fresh, () -> {
-                    conversations.saveOpening(fresh, "첫 질문", null, null, now);
+                    conversations.saveOpening(fresh, "첫 질문", null, null, null, now);
                     return null;
                 }),
                 new Case("appendTurn", open, () -> conversations.appendTurn(open, 1, UUID.randomUUID(), FINGERPRINT, "답",
-                        "질문", null, "open", null, now)),
+                        "질문", null, "open", null, null, now)),
                 new Case("reopen", closed, () -> conversations.reopen(closed, 0, null, now)));
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try (Connection probe = tools.probe(); Connection second = tools.probe()) {
@@ -402,8 +401,8 @@ class ConversationRepositoryIT {
         UUID id = opened();
 
         Race<Saved, Saved> race = tools.race(
-                () -> conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "앞의 답", "앞의 질문", null, "open", null, now),
-                () -> conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "뒤의 답", "뒤의 질문", null, "open", null, now),
+                () -> conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "앞의 답", "앞의 질문", null, "open", null, null, now),
+                () -> conversations.appendTurn(id, 1, UUID.randomUUID(), FINGERPRINT, "뒤의 답", "뒤의 질문", null, "open", null, null, now),
                 "from users");
 
         assertThat(race.first()).isEqualTo(new Saved(2, "open", null, 2));
@@ -435,10 +434,10 @@ class ConversationRepositoryIT {
         UUID id = conversations.open(practice, UUID.randomUUID(), now);
 
         tools.race(() -> {
-            conversations.saveOpening(id, "앞의 첫 질문", null, null, now);
+            conversations.saveOpening(id, "앞의 첫 질문", null, null, null, now);
             return null;
         }, () -> {
-            conversations.saveOpening(id, "뒤의 첫 질문", null, null, now);
+            conversations.saveOpening(id, "뒤의 첫 질문", null, null, null, now);
             return null;
         }, "from users");
 
@@ -451,13 +450,13 @@ class ConversationRepositoryIT {
     @DisplayName("바깥 호출(모델)이 도는 사이에 다른 요청이 같은 대화에 저장하면, 뒤에 도착한 답은 저장되지 않고 409 conversation_conflict 다")
     void aReplySavedDuringTheModelCallWins() throws Exception {
         passGate(member);
-        generator.enqueue(CONTINUE);
+        coach.says("무엇이 달라졌나요");
         JsonNode started = json(post("/v2/coach/start").content(startBody(practice, UUID.randomUUID())), member);
         UUID id = UUID.fromString(started.path("conversation").path("id").asString());
         long revision = started.path("conversation").path("revision").asLong();
-        generator.enqueue(CONTINUE);
-        generator.duringNextCall(() -> conversations.appendTurn(id, revision, UUID.randomUUID(), FINGERPRINT, "먼저 온 답",
-                "먼저 온 질문", null, "open", null, now));
+        coach.says("무엇이 달라졌나요");
+        coach.duringNextTurn(() -> conversations.appendTurn(id, revision, UUID.randomUUID(), FINGERPRINT, "먼저 온 답",
+                "먼저 온 질문", null, "open", null, null, now));
 
         var response = mvc.perform(post("/v2/coach/reply").contentType(MediaType.APPLICATION_JSON)
                 .content(replyBody(id, UUID.randomUUID(), "늦게 온 답", revision))
@@ -476,7 +475,7 @@ class ConversationRepositoryIT {
     @Test
     @DisplayName("포트 메서드마다 나가는 문장의 수와 종류(읽고 쓰는 표의 모음으로 줄인다)와 새로 여는 트랜잭션 수")
     void eachPortMethodSendsTheseStatements() {
-        UUID closedPractice = practice(member, "closed", "legacy");
+        UUID closedPractice = practice(member, "closed");
         UUID closed = conversations.open(closedPractice, UUID.randomUUID(), now);
         jdbc.update("UPDATE coach_conversations SET status='closed',close_reason='user_ended',closed_at=now() WHERE id=?", closed);
         UUID request = UUID.randomUUID();
@@ -489,24 +488,24 @@ class ConversationRepositoryIT {
                 .isEqualTo(new Sent(1, List.of("insert coach_conversations", "select coach_conversations")));
         assertThat(tools.sent(() -> conversations.loadByConversation(member, id[0]))).isEqualTo(new Sent(0, List.of(LOAD, MESSAGES)));
         assertThat(tools.sent(() -> {
-            conversations.saveOpening(id[0], "첫 질문", null, null, now);
+            conversations.saveOpening(id[0], "첫 질문", null, null, null, now);
             return null;
         })).isEqualTo(new Sent(1, List.of(OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK, MESSAGES, "insert coach_messages",
                 "update coach_conversations")));
         assertThat(tools.sent(() -> {
-            conversations.saveOpening(id[0], "다시", null, null, now);
+            conversations.saveOpening(id[0], "다시", null, null, null, now);
             return null;
         })).as("이미 턴이 있을 때").isEqualTo(new Sent(1, List.of(OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK, MESSAGES)));
         assertThat(tools.sent(() -> conversations.findReplay(id[0], request, FINGERPRINT)))
                 .isEqualTo(new Sent(0, List.of("select coach_conversations,coach_messages")));
-        assertThat(tools.sent(() -> conversations.appendTurn(id[0], 1, request, FINGERPRINT, "답", "질문", null, "open", null, now)))
+        assertThat(tools.sent(() -> conversations.appendTurn(id[0], 1, request, FINGERPRINT, "답", "질문", null, "open", null, null, now)))
                 .as("답 저장")
                 .isEqualTo(new Sent(1, List.of(OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK, MESSAGES, "insert coach_messages",
                         "insert coach_messages", "update coach_conversations", MESSAGES)));
-        assertThat(tools.sent(() -> conversations.appendTurn(id[0], 1, UUID.randomUUID(), FINGERPRINT, "낡은", "x", null, "open", null,
+        assertThat(tools.sent(() -> conversations.appendTurn(id[0], 1, UUID.randomUUID(), FINGERPRINT, "낡은", "x", null, "open", null, null,
                 now))).as("낡은 revision").isEqualTo(new Sent(1, List.of(OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK)));
         assertThat(tools.sent(() -> conversations.appendTurn(id[0], 2, UUID.randomUUID(), FINGERPRINT, "그만", "마무리", null, "closed",
-                "user_ended", now))).as("닫는 답")
+                "user_ended", null, now))).as("닫는 답")
                 .isEqualTo(new Sent(1, List.of(OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK, MESSAGES, "insert coach_messages",
                         "insert coach_messages", "update coach_conversations", "update coach_conversations,practices", MESSAGES)));
         assertThat(tools.sent(() -> conversations.conversation(member, id[0])))
@@ -515,9 +514,9 @@ class ConversationRepositoryIT {
                 .isEqualTo(new Sent(1, List.of(OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK,
                         "select coach_conversations,practices for update", "select coach_conversations,practices",
                         "update coach_conversations", "update coach_conversations,practices", MESSAGES)));
-        UUID other = conversations.open(practice(member, "conversing", "legacy"), UUID.randomUUID(), now);
+        UUID other = conversations.open(practice(member, "conversing"), UUID.randomUUID(), now);
         assertThat(tools.sent(() -> {
-            conversations.saveOpening(other, "닫으며 시작", null, "exhausted", now);
+            conversations.saveOpening(other, "닫으며 시작", null, "exhausted", null, now);
             return null;
         })).as("닫으며 시작").isEqualTo(new Sent(1, List.of(OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK, MESSAGES,
                 "insert coach_messages", "update coach_conversations", "update coach_conversations,practices")));
@@ -528,33 +527,33 @@ class ConversationRepositoryIT {
     void eachRequestSendsTheseStatements() throws Exception {
         passGate(member);
         String token = bearer(member);
-        generator.enqueue(CONTINUE);
+        coach.says("무엇이 달라졌나요");
         JsonNode[] started = new JsonNode[1];
 
         Sent start = tools.sent(() -> started[0] = json(post("/v2/coach/start").content(startBody(practice, UUID.randomUUID())), token));
         UUID id = UUID.fromString(started[0].path("conversation").path("id").asString());
         long revision = started[0].path("conversation").path("revision").asLong();
         UUID request = UUID.randomUUID();
-        generator.enqueue(CONTINUE);
+        coach.says("무엇이 달라졌나요");
         Sent reply = tools.sent(() -> json(post("/v2/coach/reply").content(replyBody(id, request, "숨이 막혔어요", revision)), token));
         Sent replay = tools.sent(() -> json(post("/v2/coach/reply").content(replyBody(id, request, "숨이 막혔어요", revision + 1)), token));
         Sent read = tools.sent(() -> json(get("/v2/coach/conversations/{id}", id), token));
 
         List<String> gate = start.statements().subList(0, start.statements().indexOf(LOAD));
         assertThat(gate).as("인증·동의·프로필 확인(코치의 문장이 아니다)").isNotEmpty().noneMatch(sql -> sql.contains("coach_"));
-        assertThat(start.withoutPrefix(gate)).as("코치 시작").isEqualTo(new Sent(2, List.of(
+        assertThat(start.withoutPrefix(gate)).as("코치 시작").isEqualTo(new Sent(GATE_TRANSACTION + 4, List.of(
                 LOAD, "insert coach_conversations", "select coach_conversations", LOAD, MESSAGES,
                 "select practices", MEMORY, PRIOR_NOTES, PROFILE,
                 OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK, MESSAGES, "insert coach_messages", "update coach_conversations",
-                LOAD, MESSAGES)));
-        assertThat(reply.withoutPrefix(gate)).as("코치 답").isEqualTo(new Sent(1, List.of(
-                LOAD, MESSAGES, "select coach_conversations,coach_messages",
+                LOAD, MESSAGES, SUBSCRIPTION, GRANT)));
+        assertThat(reply.withoutPrefix(gate)).as("코치 답").isEqualTo(new Sent(GATE_TRANSACTION + 3, List.of(
+                LOAD, MESSAGES, "select coach_conversations,coach_messages", SUBSCRIPTION, GRANT,
                 "select practices", MEMORY, PRIOR_NOTES, PROFILE,
                 OWNER, USER_LOCK, OWNER, CONVERSATION_LOCK, MESSAGES, "insert coach_messages", "insert coach_messages",
-                "update coach_conversations", MESSAGES, LOAD, MESSAGES)));
+                "update coach_conversations", MESSAGES)));
         assertThat(replay.withoutPrefix(gate)).as("같은 답 재전송")
-                .isEqualTo(new Sent(0, List.of(LOAD, MESSAGES, "select coach_conversations,coach_messages")));
-        assertThat(read.withoutPrefix(gate)).as("대화 읽기").isEqualTo(new Sent(0, List.of(OWNER, MESSAGES)));
+                .isEqualTo(new Sent(GATE_TRANSACTION + 2, List.of(LOAD, MESSAGES, "select coach_conversations,coach_messages", SUBSCRIPTION, GRANT)));
+        assertThat(read.withoutPrefix(gate)).as("대화 읽기").isEqualTo(new Sent(GATE_TRANSACTION + 2, List.of(OWNER, MESSAGES, SUBSCRIPTION, GRANT)));
     }
 
     // ---- 도움 ----
@@ -562,7 +561,7 @@ class ConversationRepositoryIT {
     /** 첫 질문(턴 0, revision 1)까지 저장된 열린 대화. 대화는 60초 전에, 첫 질문은 30초 전에 저장됐다. */
     private UUID opened() {
         UUID id = conversations.open(practice, UUID.randomUUID(), now.minusSeconds(60));
-        conversations.saveOpening(id, "첫 질문", null, null, now.minusSeconds(30));
+        conversations.saveOpening(id, "첫 질문", null, null, null, now.minusSeconds(30));
         return id;
     }
 
@@ -584,7 +583,7 @@ class ConversationRepositoryIT {
     }
 
     /** 분석이 끝난 회차. */
-    private UUID practice(UUID owner, String stage, String experience) {
+    private UUID practice(UUID owner, String stage) {
         UUID video = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO videos(id,user_id,object_key,content_type,byte_size,duration_ms)
@@ -594,8 +593,8 @@ class ConversationRepositoryIT {
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,close_reason,experience_version,
                                       blockage_kind,sub_branch,situation)
-                VALUES (?,?,?,?,1,?,?,?,'분석','캐릭터 분석','문 앞에서 돌아선다')
-                """, id, owner, video, id, stage, "closed".equals(stage) ? "conversation_closed" : null, experience);
+                VALUES (?,?,?,?,1,?,?,'three_layers_v1','분석','캐릭터 분석','문 앞에서 돌아선다')
+                """, id, owner, video, id, stage, "closed".equals(stage) ? "conversation_closed" : null);
         jdbc.update("""
                 INSERT INTO analyses(id,practice_id,format,status,model,record,completed_at)
                 VALUES (?,?,'legacy','ready','test-model',CAST(? AS jsonb),now())

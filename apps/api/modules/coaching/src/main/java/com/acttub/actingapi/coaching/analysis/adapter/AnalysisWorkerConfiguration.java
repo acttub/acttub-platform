@@ -6,6 +6,7 @@ import java.time.Duration;
 import com.acttub.actingapi.coaching.analysis.app.AnalysisCompletionListener;
 import com.acttub.actingapi.coaching.analysis.app.AnalysisProcessor;
 import com.acttub.actingapi.coaching.analysis.app.AnalysisWorker;
+import com.acttub.actingapi.coaching.analysis.app.DurationResolver;
 import com.acttub.actingapi.coaching.analysis.app.PracticeAnalysisStore;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.platform.observability.FailureReporter;
@@ -32,10 +33,10 @@ class AnalysisWorkerConfiguration {
     AnalysisWorker practiceAnalysisWorker(
             PracticeAnalysisStore store,
             ObjectProvider<ObjectStorage> storage,
+            DurationResolver duration,
             AnalysisProcessor analyzer,
             Clock clock,
             @Value("${ANALYSIS_LEASE_SEC:1800}") long leaseSeconds,
-            @Value("${GEMINI_MODEL:gemini-2.5-flash}") String model,
             ObjectProvider<AnalysisCompletionListener> completionListener,
             FailureReporter failureReporter,
             // 얼굴 가리기 회차는 원본 대신 얼굴을 가린 사본으로 분석한다(practice.start). 없으면 그 회차는 실패로 닫힌다.
@@ -48,7 +49,7 @@ class AnalysisWorkerConfiguration {
             return null;
         }
         return new AnalysisWorker(
-                store, objectStorage, analyzer, clock, Duration.ofSeconds(leaseSeconds), model,
+                store, objectStorage, duration, analyzer, clock, Duration.ofSeconds(leaseSeconds),
                 AnalysisCompletionListener.all(completionListener.orderedStream().toList()), failureReporter)
                 .withFaceMosaic(faceMosaic.getIfAvailable(() -> FaceMosaic.NONE));
     }

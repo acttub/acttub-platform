@@ -4,10 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
-import com.acttub.actingapi.platform.ledger.ExternalOperationExecution;
-
 public interface AnalysisStore {
-    ExternalOperationExecution execution(UUID operationId, UUID leaseToken);
 
     UUID claimNext(UUID leaseToken, Duration leaseDuration, Instant now);
 

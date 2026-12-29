@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import com.acttub.actingapi.integration.media.VideoRecordChunks;
+import com.acttub.actingapi.integration.media.VideoProbe;
 import com.acttub.actingapi.integration.media.VideoFrameEvidence;
 import com.acttub.actingapi.integration.media.AudioSignalEvidence;
 import com.google.genai.Client;
@@ -70,7 +70,7 @@ public final class GeminiDirectVideoModel implements DirectVideoModel {
     private static final ExecutorService HEDGE_CALLS = Executors.newVirtualThreadPerTaskExecutor();
 
     public GeminiDirectVideoModel(Client client, String model) {
-        this(client, model, new VideoRecordChunks()::hasAudio, new VideoFrameEvidence()::entirelyBlack,
+        this(client, model, new VideoProbe()::hasAudio, new VideoFrameEvidence()::entirelyBlack,
                 new AudioSignalEvidence()::hasSignal);
     }
 
@@ -123,16 +123,6 @@ public final class GeminiDirectVideoModel implements DirectVideoModel {
                 : new InputInspection(false, blackFrameProbe.test(path), null);
     }
 
-    @Override
-    public Video upload(Path path, String mimeType, InputInspection inspection) {
-        return upload(path, mimeType, inspection, null);
-    }
-
-    @Override
-    public Video upload(Path path, String mimeType) {
-        return upload(path, mimeType, null, null);
-    }
-
     /**
      * 이름표를 달아 올린다(SOMA-780). 이름표 끝에 소리 트랙 유무(a1·a0)를 붙여, 다른 서버가 이름표로 찾았을 때도
      * 같은 소리 사실로 프롬프트를 만들게 한다. 이름표가 없으면 예전과 같다.
@@ -140,7 +130,7 @@ public final class GeminiDirectVideoModel implements DirectVideoModel {
     @Override
     public Video upload(Path path, String mimeType, InputInspection inspection, String label) {
         if (inspection == null || inspection.hasAudioTrack() == null) {
-            // Existing/rollback callers must not bypass silence or decode-failure protection.
+            // 검사 없이 올려도 소리 없는 영상과 풀지 못하는 소리는 막는다.
             boolean audio = audioProbe.test(path);
             if (audio) requireAudioSignal(path);
             return uploadInspected(path, mimeType, audio, label);
@@ -250,8 +240,8 @@ public final class GeminiDirectVideoModel implements DirectVideoModel {
             // 조각의 토큰 수는 누적값이라 마지막 것만 더한다. 중간에 끊긴 스트림(깨진 글, 다시 보내기에서 진 쪽)도 쓴 만큼 든다.
             if (used != null && request.usage() != null) request.usage().add(model, GeminiUsage.tokens(used));
         }
-        if (limited) throw new IllegalStateException("empty video coaching reply: output limit reached");
-        if (text.toString().isBlank()) throw new IllegalStateException("empty video coaching reply");
+        if (limited) throw new EmptyReplyException("empty video coaching reply: output limit reached");
+        if (text.toString().isBlank()) throw new EmptyReplyException("empty video coaching reply");
         return text.toString().strip();
     }
 
@@ -432,10 +422,10 @@ public final class GeminiDirectVideoModel implements DirectVideoModel {
         if (request.trace() != null) request.trace().usage(response);
         // 한도에 걸려 끊긴 답은 중간에 잘린 글이다. 빈 답과 같이 다루어 연습 루프가 한 번 다시 쓰게 한다.
         if (!classification && outputLimitReached(response)) {
-            throw new IllegalStateException("empty video coaching reply: output limit reached");
+            throw new EmptyReplyException("empty video coaching reply: output limit reached");
         }
         String text = response.text();
-        if (text == null || text.isBlank()) throw new IllegalStateException("empty video coaching reply");
+        if (text == null || text.isBlank()) throw new EmptyReplyException("empty video coaching reply");
         return text.strip();
     }
 

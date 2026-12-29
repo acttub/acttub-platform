@@ -10,7 +10,7 @@ import com.acttub.actingapi.platform.observability.LlmTelemetry;
  * 코치 성격 없음, 비교 모델 없음, 영상 캐시 없음, 1층 관찰 없음. 바꿀 것만 이름으로 고른다.
  *
  * <pre>{@code
- * TestDirectVideoCoach.of(model, videos, storage, failures, telemetry).personas(s -> "b1").compared(other, 100).build()
+ * TestDirectVideoCoach.of(model, videos, storage, failures, telemetry).personas(TestPersonas.advisor()).compared(other, 100).build()
  * }</pre>
  */
 public record TestDirectVideoCoach(DirectVideoModel model, CoachVideoSource videos, ObjectStorage storage, FailureReporter failures,

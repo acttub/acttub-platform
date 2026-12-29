@@ -8,16 +8,21 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.function.BooleanSupplier;
 
 import com.acttub.actingapi.integration.observation.LayerOneObserver;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.platform.observability.FailureReporter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 코칭 1층 관찰 A/B(SOMA-815). 배정된 연습은 분석 작업이 원본을 내려받는 순간 1층을 뒤에서 시작하고, 코치는 턴마다
@@ -34,6 +39,10 @@ public final class CoachLayerOne implements AutoCloseable {
     public static final String PRO = "pro";
     public static final CoachLayerOne NONE = new CoachLayerOne(null, 0, null, Clock.systemUTC());
     static final Duration KEEP = Duration.ofHours(2);
+    /** 한꺼번에 관찰하는 수와, 사본을 두고 기다릴 수 있는 수. 더 오면 그 회차는 1층 없이 간다. */
+    static final int THREADS = 2;
+    static final int WAITING = 8;
+    private static final Logger LOG = LoggerFactory.getLogger(CoachLayerOne.class);
 
     /** 분석 작업이 넘기는 장면 정보. */
     public record Scene(String situation, String character, String goal) {
@@ -57,6 +66,10 @@ public final class CoachLayerOne implements AutoCloseable {
     private final CoachPro pro;
     private final ExecutorService pool;
     private final Map<UUID, Entry> running = new ConcurrentHashMap<>();
+    /** 돌고 있거나 기다리는 관찰의 자리. 자리마다 영상 사본이 하나씩 디스크에 있다. */
+    private final Semaphore slots = new Semaphore(THREADS + WAITING);
+    /** 아직 지우지 않은 사본. 서버가 꺼질 때 남은 것을 지운다. */
+    private final Set<Path> copies = ConcurrentHashMap.newKeySet();
 
     /**
      * Pro 배우는 A/B 배정과 상관없이 1층을 받는다(SOMA-900 「상위 AI 모델」). 관찰은 상위 모델이 뒤에서 하고 코치는 기다리지
@@ -76,7 +89,7 @@ public final class CoachLayerOne implements AutoCloseable {
         this.pro = observer == null || pro == null ? CoachPro.NONE : pro;
         this.failures = failures;
         this.clock = clock;
-        this.pool = this.share == 0 && this.pro == CoachPro.NONE ? null : Executors.newFixedThreadPool(2, runnable -> {
+        this.pool = this.share == 0 && this.pro == CoachPro.NONE ? null : Executors.newFixedThreadPool(THREADS, runnable -> {
             Thread thread = new Thread(runnable, "coach-layer1");
             thread.setDaemon(true);
             return thread;
@@ -91,10 +104,15 @@ public final class CoachLayerOne implements AutoCloseable {
     }
 
     /** 이 연습이 1층을 받는 쪽인지. A/B 로 받는 쪽이면 ON, 아니어도 Pro 배우면 PRO 다(SOMA-900). */
-    public String arm(UUID practiceId, UUID userId) {
+    String arm(UUID practiceId, BooleanSupplier isPro) {
         String byShare = arm(practiceId);
         if (ON.equals(byShare) || practiceId == null) return byShare;
-        return CoachPro.safe(pro, userId) ? PRO : OFF;
+        return pro != CoachPro.NONE && isPro.getAsBoolean() ? PRO : OFF;
+    }
+
+    /** 이 연습의 원본 파일이 필요한지. 분석 작업이 파일을 다시 받을지 정한다. */
+    boolean wants(UUID practiceId, UUID userId) {
+        return pool != null && on(arm(practiceId, () -> CoachPro.safe(pro, userId)));
     }
 
     /** 1층 칸을 붙이는 쪽인지. */
@@ -104,43 +122,61 @@ public final class CoachLayerOne implements AutoCloseable {
 
     /**
      * 분석 작업이 원본을 내려받았다. 배정된 연습이면 사본을 만들어 뒤에서 1층을 시작한다(호출이 끝나면 원본은 지워진다).
-     * 이미 시작했으면 아무것도 하지 않는다.
+     * 이미 시작했거나 자리가 없으면 아무것도 하지 않는다.
      */
     public void start(UUID practiceId, UUID userId, Path file, String mimeType, Scene scene) {
-        if (!on(arm(practiceId, userId)) || file == null || pool == null) return;
+        if (!on(arm(practiceId, () -> CoachPro.safe(pro, userId))) || file == null || pool == null) return;
         prune();
-        if (running.containsKey(practiceId)) return;
-        Path copy;
-        try {
-            copy = Files.createTempFile(file.toAbsolutePath().getParent(), "coach-layer1-", ".video");
-            Files.copy(file, copy, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException | RuntimeException failure) {
-            report(failure, "copy");
+        CompletableFuture<String> result = new CompletableFuture<>();
+        Entry entry = new Entry(result, clock.instant());
+        if (running.putIfAbsent(practiceId, entry) != null) return;
+        if (!slots.tryAcquire()) {
+            running.remove(practiceId, entry);
+            LOG.info("1층 관찰 자리가 없어 이 회차는 1층 없이 간다");
             return;
         }
-        String sceneText = scene == null ? "" : scene.text();
-        CompletableFuture<String> result = CompletableFuture.supplyAsync(() -> {
-            try {
-                return observer.observe(copy, mimeType, sceneText, practiceId, userId);
-            } finally {
+        Path copy = null;
+        try {
+            copy = Files.createTempFile(file.toAbsolutePath().getParent(), "coach-layer1-", ".video");
+            copies.add(copy);
+            Files.copy(file, copy, StandardCopyOption.REPLACE_EXISTING);
+            Path video = copy;
+            String sceneText = scene == null ? "" : scene.text();
+            pool.execute(() -> {
+                String block = "";
                 try {
-                    Files.deleteIfExists(copy);
-                } catch (IOException ignored) {
-                    // 임시 폴더라 남아도 서버가 정리한다.
+                    block = observer.observe(video, mimeType, sceneText, practiceId, userId);
+                } catch (RuntimeException failure) {
+                    report(failure, "observe");
+                } finally {
+                    delete(video);
+                    slots.release();
+                    result.complete(block);
                 }
-            }
-        }, pool).exceptionally(failure -> {
-            report(failure, "observe");
-            return "";
-        });
-        if (running.putIfAbsent(practiceId, new Entry(result, clock.instant())) != null) result.cancel(false);
+            });
+        } catch (IOException | RuntimeException failure) {
+            running.remove(practiceId, entry);
+            slots.release();
+            delete(copy);
+            report(failure, "copy");
+        }
+    }
+
+    private void delete(Path copy) {
+        if (copy == null) return;
+        copies.remove(copy);
+        try {
+            Files.deleteIfExists(copy);
+        } catch (IOException ignored) {
+            // 임시 폴더라 남아도 서버가 정리한다.
+        }
     }
 
     /** 끝난 1층 칸. 아직 안 끝났거나 실패·빈 결과면 빈 글이다. 기다리지 않는다. */
     public String ready(UUID practiceId) {
         if (practiceId == null) return "";
         Entry entry = running.get(practiceId);
-        if (entry == null || !entry.result().isDone() || entry.result().isCancelled()) return "";
+        if (entry == null || !entry.result().isDone()) return "";
         String block = entry.result().getNow("");
         return block == null ? "" : block;
     }
@@ -158,13 +194,12 @@ public final class CoachLayerOne implements AutoCloseable {
 
     private void report(Throwable failure, String where) {
         if (failures == null) return;
-        Throwable cause = failure.getCause() != null && failure instanceof java.util.concurrent.CompletionException
-                ? failure.getCause() : failure;
-        failures.report(cause, FailureKind.EXTERNAL, new FailureContext("CoachLayerOne." + where));
+        failures.report(failure, FailureKind.EXTERNAL, new FailureContext("CoachLayerOne." + where));
     }
 
     @Override
     public void close() {
         if (pool != null) pool.shutdownNow();
+        Set.copyOf(copies).forEach(this::delete);
     }
 }

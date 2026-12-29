@@ -71,6 +71,53 @@ class CoachLayerOneTest {
         }
     }
 
+    /** 자리가 다 차면 사본을 만들지 않고 건너뛰고, 끄면 기다리던 사본도 남지 않는다. */
+    @Test
+    void aFullQueueSkipsWithoutCopyingAndClosingLeavesNoCopies() throws Exception {
+        Path video = Files.writeString(dir.resolve("v.mp4"), "video");
+        CountDownLatch release = new CountDownLatch(1);
+        int slots = CoachLayerOne.THREADS + CoachLayerOne.WAITING;
+        UUID skipped = UUID.randomUUID();
+        try (var layer = new CoachLayerOne((v, m, s, p, u) -> {
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException cut) {
+                Thread.currentThread().interrupt();
+            }
+            return "x";
+        }, 100, null, CoachPro.NONE)) {
+            for (int i = 0; i < slots; i++) layer.start(UUID.randomUUID(), null, video, "video/mp4", null);
+            assertThat(copies()).isEqualTo(slots);
+            layer.start(skipped, null, video, "video/mp4", null);
+            assertThat(copies()).isEqualTo(slots);
+            assertThat(layer.pending(skipped)).isFalse();
+            assertThat(layer.ready(skipped)).isEmpty();
+        }
+        for (int i = 0; i < 100 && copies() > 0; i++) Thread.sleep(20);
+        assertThat(copies()).isZero();
+        assertThat(video).exists();
+    }
+
+    /** 사본을 만들지 못하면 반쯤 쓴 파일도, 잡은 자리도 남기지 않는다. */
+    @Test
+    void aFailedCopyLeavesNothingBehind() throws Exception {
+        Path missing = dir.resolve("gone.mp4");
+        try (var layer = new CoachLayerOne((v, m, s, p, u) -> "x", 100, null, CoachPro.NONE)) {
+            for (int i = 0; i < 20; i++) layer.start(UUID.randomUUID(), null, missing, "video/mp4", null);
+            assertThat(copies()).isZero();
+            UUID id = UUID.randomUUID();
+            layer.start(id, null, Files.writeString(dir.resolve("v.mp4"), "video"), "video/mp4", null);
+            for (int i = 0; i < 100 && layer.ready(id).isEmpty(); i++) Thread.sleep(20);
+            assertThat(layer.ready(id)).isEqualTo("x");
+        }
+    }
+
+    private long copies() throws java.io.IOException {
+        try (var files = Files.list(dir)) {
+            return files.filter(file -> file.getFileName().toString().startsWith("coach-layer1-")).count();
+        }
+    }
+
     @Test
     void failureGivesEmptyBlock() throws Exception {
         Path video = Files.writeString(dir.resolve("v.mp4"), "video");
@@ -90,8 +137,8 @@ class CoachLayerOneTest {
         CoachPro pro = proUser::equals;
         try (var layer = new CoachLayerOne((v, m, s, p, u) -> "## 1층 관찰\nseen", 0, null, pro)) {
             java.util.UUID practice = java.util.UUID.randomUUID();
-            assertThat(layer.arm(practice, proUser)).isEqualTo(CoachLayerOne.PRO);
-            assertThat(layer.arm(practice, freeUser)).isEqualTo(CoachLayerOne.OFF);
+            assertThat(layer.arm(practice, () -> true)).isEqualTo(CoachLayerOne.PRO);
+            assertThat(layer.arm(practice, () -> false)).isEqualTo(CoachLayerOne.OFF);
             assertThat(CoachLayerOne.on(CoachLayerOne.PRO)).isTrue();
             assertThat(CoachLayerOne.on(CoachLayerOne.OFF)).isFalse();
             java.nio.file.Path video = java.nio.file.Files.createTempFile("pro-layer1-", ".mp4");
@@ -111,10 +158,15 @@ class CoachLayerOneTest {
     }
 
     @Test
-    void brokenProCheckCountsAsFree() {
+    void brokenProCheckStartsNothing() throws Exception {
         CoachPro broken = userId -> { throw new IllegalStateException("db down"); };
-        try (var layer = new CoachLayerOne((v, m, s, p, u) -> "x", 0, null, broken)) {
-            assertThat(layer.arm(java.util.UUID.randomUUID(), java.util.UUID.randomUUID())).isEqualTo(CoachLayerOne.OFF);
+        java.nio.file.Path video = java.nio.file.Files.createTempFile("pro-layer1-", ".mp4");
+        try (var layer = new CoachLayerOne((v, m, s, p, u) -> { throw new AssertionError("관찰하지 않는다"); }, 0, null, broken)) {
+            java.util.UUID practice = java.util.UUID.randomUUID();
+            layer.start(practice, java.util.UUID.randomUUID(), video, "video/mp4", null);
+            assertThat(layer.pending(practice)).isFalse();
+        } finally {
+            java.nio.file.Files.deleteIfExists(video);
         }
     }
 }

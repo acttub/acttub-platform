@@ -1,10 +1,10 @@
 package com.acttub.actingapi.coaching.coach.app;
 
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.acttub.actingapi.coaching.coach.domain.CoachReplyText;
+import com.acttub.actingapi.coaching.coach.domain.HiddenBlocks;
 
 /**
  * 모델이 쓰는 원문 조각에서 배우에게 보일 부분만 골라 흘려보낸다(코칭 스트리밍).
@@ -19,16 +19,11 @@ import com.acttub.actingapi.coaching.coach.domain.CoachReplyText;
  * 끝에 붙은 날 자모는 깨진 글의 시작일 수 있어 다음 조각까지 잡아 둔다(2026-10-20 dev, 답 자리에 "ㅇㄹㄴㅁ…"가 11초 동안 흘렀다).
  */
 final class VisibleCoachText {
-    private static final String HIDDEN_NAME = "(?:설계|상태|다음 테이크|보기|카드|인물 카드|장면|생각|thought|think|thinking)";
-    private static final Pattern HIDDEN_BLOCK = Pattern.compile("(?is)<(" + HIDDEN_NAME + ")>.*?</\\1>");
-    private static final Pattern HIDDEN_OPEN = Pattern.compile("(?i)<" + HIDDEN_NAME + ">");
-    private static final Pattern THINKING_CLOSE = Pattern.compile("(?i)</(?:생각|thought|think|thinking)>");
-    private static final Pattern STRAY_TAG = Pattern.compile("(?iu)</?(?:설계|상태|코치|다음 테이크|보기|카드|인물 카드|장면|생각|thought|think|thinking)>");
+    private static final Pattern HIDDEN_BLOCK = Pattern.compile("(?is)<(" + HiddenBlocks.ANY + ")>.*?</\\1>");
+    private static final Pattern HIDDEN_OPEN = Pattern.compile("(?i)<" + HiddenBlocks.ANY + ">");
     private static final Pattern COMPLETE_UNCLOSED_THINKING_LINE = Pattern.compile(
-            "(?imu)^[ \\t]*</?(?:생각|thought|think|thinking)(?![\\p{L}\\p{N}_>-])[^>\\n]*\\R");
-    private static final List<String> MEMO_LABELS = List.of("배우가 한 말", "배우가 지금 원하는 것", "이번 목표", "내 대답", "끝 질문", "글자 수");
-    private static final Pattern MEMO_LINE = Pattern.compile(
-            "(?m)^\\s*(?:배우가 한 말|배우가 지금 원하는 것|이번 목표|내 대답|끝 질문|글자 수)\\s*:.*(?:\\R|$)");
+            "(?imu)^[ \\t]*</?" + HiddenBlocks.THINKING + "(?![\\p{L}\\p{N}_>-])[^>\\n]*\\R");
+    private static final Pattern MEMO_LINE = Pattern.compile("(?m)^\\s*" + HiddenBlocks.MEMO_HEAD + ".*(?:\\R|$)");
     private static final String COACH_OPEN = "<코치>";
     private static final String COACH_CLOSE = "</코치>";
 
@@ -101,7 +96,7 @@ final class VisibleCoachText {
         }
         text = HIDDEN_BLOCK.matcher(text).replaceAll("");
         // 여는 태그 없이 </생각>만 나오면 그 앞은 모두 메모다(parse 와 같다).
-        Matcher close = THINKING_CLOSE.matcher(text);
+        Matcher close = HiddenBlocks.THINKING_CLOSE.matcher(text);
         int strayClose = -1;
         while (close.find()) strayClose = close.end();
         if (strayClose >= 0) text = text.substring(strayClose);
@@ -113,7 +108,7 @@ final class VisibleCoachText {
         if (lt >= 0 && text.indexOf('>', lt) < 0) text = text.substring(0, lt);
         text = MEMO_LINE.matcher(text).replaceAll("");
         text = holdMemoHead(text);
-        text = STRAY_TAG.matcher(text).replaceAll("");
+        text = HiddenBlocks.STRAY_TAG.matcher(text).replaceAll("");
         // 자리표시([상대]·[인물])는 말로 바꿔 보낸다. 끝에 덜 쓴 "[상"·"[인물"은 다음 조각까지 잡아 둔다.
         text = CoachReplyText.withoutPlaceholders(text);
         int bracket = text.lastIndexOf('[');
@@ -143,7 +138,7 @@ final class VisibleCoachText {
         int lineStart = Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r')) + 1;
         String head = text.substring(lineStart).strip();
         if (head.isEmpty()) return text;
-        for (String label : MEMO_LABELS) {
+        for (String label : HiddenBlocks.MEMO_LABELS) {
             if ((label + ":").startsWith(head)) return text.substring(0, lineStart);
             if (head.startsWith(label) && head.substring(label.length()).strip().startsWith(":")) return text.substring(0, lineStart);
             if (head.startsWith(label) && head.substring(label.length()).isBlank()) return text.substring(0, lineStart);

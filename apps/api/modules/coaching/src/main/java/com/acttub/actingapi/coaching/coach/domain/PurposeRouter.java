@@ -1,6 +1,7 @@
 package com.acttub.actingapi.coaching.coach.domain;
 
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -57,7 +58,10 @@ public final class PurposeRouter {
     static final int MAX_STAYS = 2;
     /** 인물 카드에서 빈 칸을 묻는 응답의 최대 수. */
     static final int MAX_CELLS = 3;
-    /** 막힌 곳·인물에서 코치가 묻는 응답의 최대 수(시작 질문 포함). 넘으면 코치가 방향을 정해 주며 정리한다(10/20 사용자 결정). */
+    /**
+     * 막힌 곳·인물에서 배우가 직접 써서 답할 때 코치가 묻는 응답의 최대 수(시작 질문 포함). 넘으면 코치가 방향을 정해 주며 정리한다
+     * (10/20 사용자 결정). 버튼으로 답하면 세지 않고 단계를 끝까지 간다 — 버튼은 누르기만 하면 되어 여러 번 물어도 부담이 작다.
+     */
     static final int MAX_QUESTIONS = 2;
     /**
      * 영상 없이 말로 하는 회차(SOMA-745)의 목적 앞 표시. 저장소가 영상 없는 회차의 목적에 붙여 넘긴다({@code talk:stuck}).
@@ -123,10 +127,23 @@ public final class PurposeRouter {
             return null;
         }
     }
-    /** 서버가 늘 같은 뜻으로 읽는 버튼. */
+    /** 서버가 늘 같은 뜻으로 읽는 버튼. 단계는 이 값으로 정하고, 화면에 보일 글은 {@link #shown}, 되돌리기는 {@link #meaning}. */
     public static final String DONT_KNOW = "잘 모르겠어요";
     public static final String FIX_TOGETHER = "코치와 같이 고치기";
     public static final String ANOTHER = "다른 것도 봐 주세요";
+    private static final Map<String, String> ENGLISH_BUTTONS = Map.of(DONT_KNOW, "Not sure",
+            FIX_TOGETHER, "Fix it with the coach", ANOTHER, "Show me something else");
+
+    /** 고정 버튼을 화면에 보일 글. 한국어가 아닌 대화에는 영어로 보인다. */
+    public static String shown(String button, boolean korean) {
+        return korean ? button : ENGLISH_BUTTONS.get(button);
+    }
+
+    /** 화면에 보인 버튼 글이 고정 버튼의 영어 글이면 서버가 읽는 값, 그 밖에는 받은 글 그대로. */
+    public static String meaning(String label) {
+        return ENGLISH_BUTTONS.entrySet().stream().filter(entry -> entry.getValue().equalsIgnoreCase(label))
+                .map(Map.Entry::getKey).findFirst().orElse(label);
+    }
     // ---- 이번 응답 정하기 ----
 
     /**
@@ -335,8 +352,9 @@ public final class PurposeRouter {
     static boolean noScript(String actorText) {
         return actorText != null && NO_SCRIPT.matcher(actorText.replaceAll("\\s+", "")).find();
     }
-    /** 인물 카드 여섯 칸(우타 하겐의 질문 축). 순서가 화면 순서다. */
-    public static final List<String[]> CELLS = List.of(new String[] {"누구", "who"}, new String[] {"직전 상황", "before"},
-            new String[] {"관계", "relation"}, new String[] {"바라는 것", "want"}, new String[] {"막는 것", "obstacle"},
-            new String[] {"하는 일", "action"});
+    /** 인물 카드 여섯 칸(우타 하겐의 질문 축): {모델이 쓰는 이름, key, 영어 화면의 이름}. 순서가 화면 순서다. */
+    public static final List<String[]> CELLS = List.of(new String[] {"누구", "who", "Who"},
+            new String[] {"직전 상황", "before", "Just before"}, new String[] {"관계", "relation", "Relationship"},
+            new String[] {"바라는 것", "want", "Wants"}, new String[] {"막는 것", "obstacle", "In the way"},
+            new String[] {"하는 일", "action", "Does"});
 }

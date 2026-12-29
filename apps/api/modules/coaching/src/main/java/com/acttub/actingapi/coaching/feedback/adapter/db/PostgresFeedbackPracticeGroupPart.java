@@ -12,7 +12,7 @@ import org.springframework.stereotype.Repository;
 /**
  * 연습을 지울 때 그 묶음의 의견에서 연락처를 비우고 본문은 보관 계정에 넘긴다 (practice.library 「연습 삭제」, practice.feedback).
  *
- * <p>순번을 올려 시트에도 다시 보내게 한다. 트랜잭션을 열지 않는다 — 연습을 지우는 트랜잭션에 참여한다.
+ * <p>트랜잭션을 열지 않는다 — 연습을 지우는 트랜잭션에 참여한다.
  */
 @Repository
 class PostgresFeedbackPracticeGroupPart implements PracticeGroupErasurePart {
@@ -32,8 +32,7 @@ class PostgresFeedbackPracticeGroupPart implements PracticeGroupErasurePart {
     public void erase(PracticeGroupErasureStep step, ErasedPracticeGroup group) {
         entityManager.createQuery("""
                 update PracticeFeedbackEntity f
-                set f.contactEmail = null, f.contactPhone = null, f.userId = :keeper,
-                    f.sheetSeq = f.sheetSeq + 1, f.sheetSyncedAt = null, f.updatedAt = :now
+                set f.contactEmail = null, f.contactPhone = null, f.userId = :keeper, f.updatedAt = :now
                 where f.practiceId in :practiceIds
                 """)
                 .setParameter("keeper", group.keeper())

@@ -20,4 +20,10 @@ public interface CoachProfile {
      * {@code null} 이다 — 그때 코치의 입력은 프로필이 없던 때와 글자 하나 다르지 않아야 한다.
      */
     ActorProfile completeFor(UUID userId);
+
+    /** 바깥 기록에서 가릴 이름. 모델에 실리지 않는 프로필이면 {@code null} 이다. */
+    default String nameToRedact(UUID userId) {
+        ActorProfile profile = completeFor(userId);
+        return profile == null ? null : profile.name();
+    }
 }

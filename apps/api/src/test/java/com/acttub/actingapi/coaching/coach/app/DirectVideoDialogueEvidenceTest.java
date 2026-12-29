@@ -1,5 +1,6 @@
 package com.acttub.actingapi.coaching.coach.app;
 
+import com.acttub.actingapi.integration.llm.StructuredJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -66,7 +67,7 @@ class DirectVideoDialogueEvidenceTest {
     }
 
     @Test void olderInventedDialogueIsNotReplayedOrReusedForNewNotes() {
-        var state = CoachingStateReducer.empty();
+        var state = StructuredJson.MAPPER.createObjectNode();
         var loop = state.putObject("practice_loop");
         loop.put("design", "버릇: \"왜요\" 전에 고개를 들어요");
         loop.putArray("statuses").add("응답 2번째");
@@ -89,13 +90,8 @@ class DirectVideoDialogueEvidenceTest {
         assertThat(DirectVideoPrompts.practiceLoopEnglish()).contains("Do not quote dialogue, lip-read", "Silent acting");
     }
 
-    @Test void classifierRoutesUseTheSameUnconfirmedAudioConstraint() {
-        assertThat(DirectVideoPrompts.forRoutes(List.of(DirectVideoRoute.GENERAL)))
-                .contains("음성이 없거나 알아듣기 어렵거나 확신할 수 없으면", "작성한 글로만 다루며", "무언 연기는");
-    }
-
     @Test void unconfirmedSpeechIsHiddenFromTheActorAndReplayedIntoLaterHistory() {
-        var state = CoachingStateReducer.empty();
+        var state = StructuredJson.MAPPER.createObjectNode();
         var first = CoachReplyText.parse("""
                 <설계>
                 영상: 연기

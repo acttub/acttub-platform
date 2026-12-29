@@ -15,32 +15,21 @@ class AnalysisCompletionListenerTest {
 
     @Test void everyListenerHearsEvenWhenOthersFailAndTheFailuresComeBackTogether() {
         var heard = new ArrayList<String>();
-        AnalysisCompletionListener push = id -> heard.add("push " + id);
-        AnalysisCompletionListener broken = id -> { throw new IllegalStateException("push down"); };
-        AnalysisCompletionListener alsoBroken = id -> { throw new IllegalStateException("second"); };
-        AnalysisCompletionListener coach = new AnalysisCompletionListener() {
-            @Override public void onAnalysisComplete(UUID id) { heard.add("coach without owner " + id); }
-            @Override public void onAnalysisComplete(UUID id, UUID user) { heard.add("coach " + id + " " + user); }
-        };
+        AnalysisCompletionListener push = (id, user) -> heard.add("push " + id);
+        AnalysisCompletionListener broken = (id, user) -> { throw new IllegalStateException("push down"); };
+        AnalysisCompletionListener alsoBroken = (id, user) -> { throw new IllegalStateException("second"); };
+        AnalysisCompletionListener coach = (id, user) -> heard.add("coach " + id + " " + user);
         var all = AnalysisCompletionListener.all(List.of(push, broken, coach, alsoBroken));
 
         assertThatThrownBy(() -> all.onAnalysisComplete(session, owner)).hasMessage("push down")
                 .satisfies(failure -> assertThat(failure.getSuppressed()).hasSize(1));
         assertThat(heard).containsExactly("push " + session, "coach " + session + " " + owner);
-
-        heard.clear();
-        assertThatThrownBy(() -> all.onAnalysisComplete(session)).hasMessage("push down");
-        assertThat(heard).containsExactly("push " + session, "coach " + session + " null");
     }
 
     @Test void noneOrOneListenerNeedsNoWrapper() {
         assertThat(AnalysisCompletionListener.all(null)).isNull();
         assertThat(AnalysisCompletionListener.all(List.of())).isNull();
-        AnalysisCompletionListener only = id -> { };
+        AnalysisCompletionListener only = (id, user) -> { };
         assertThat(AnalysisCompletionListener.all(List.of(only))).isSameAs(only);
-        var heard = new ArrayList<UUID>();
-        AnalysisCompletionListener plain = heard::add;
-        plain.onAnalysisComplete(session, owner);
-        assertThat(heard).as("주인을 모르는 쪽은 회차만 받는다").containsExactly(session);
     }
 }

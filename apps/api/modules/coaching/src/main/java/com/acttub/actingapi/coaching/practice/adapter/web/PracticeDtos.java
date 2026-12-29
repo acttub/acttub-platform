@@ -10,6 +10,7 @@ import com.acttub.actingapi.coaching.practice.app.PracticeViews.GroupView;
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.JobView;
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.PracticeView;
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.StatusView;
+import com.acttub.actingapi.coaching.practice.app.PracticeViews.PracticeDayView;
 import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.databind.PropertyNamingStrategies;
@@ -40,7 +41,7 @@ final class PracticeDtos {
     }
 
     /**
-     * 회차 시작. 경험 판은 본문이 아니라 {@code X-Acttub-Contract} 헤더가 정한다. {@code title} 은 새 묶음의 제목이고
+     * 회차 시작. {@code title} 은 새 묶음의 제목이고
      * 선택이다(앞뒤 공백을 떼고, 비면 없는 것) — 이어하기는 받지 않는다.
      */
     @Schema(name = "PracticeCreateRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -54,8 +55,10 @@ final class PracticeDtos {
             @Schema(nullable = true) @Size(max = PracticeRules.GROUP_TITLE_MAX_CHARS) String title,
             @Schema(nullable = true, allowableValues = {"evaluate", "stuck", "character", "concern"})
             @jakarta.validation.constraints.Pattern(regexp = "evaluate|stuck|character|concern") String sessionPurpose,
-            @Schema(nullable = true, description = "얼굴 가리기. 기본 false. 켜면 분석·코치는 원본 대신 서버가 얼굴을 가린 사본을 본다. 사본을 만들지 못하면(얼굴을 못 찾음 포함) 원본을 쓰지 않고 분석이 실패로 닫힌다. 원본은 지우지 않는다. 영상 없는 회차에서는 무시한다.")
+            @Schema(nullable = true, description = "얼굴 가리기. 기본 false. 켜면 분석·코치는 원본 대신 서버가 얼굴을 가린 사본을 본다. 얼굴이 한 번도 잡히지 않으면 원본으로 분석하고, 사본을 만들지 못하면 원본을 쓰지 않고 분석이 실패로 닫힌다. 원본은 지우지 않는다. 영상 없는 회차에서는 무시한다.")
             Boolean faceMosaic,
+            @Schema(nullable = true, description = "코칭이 끝나면 영상 파일 지우기. 기본 false. 켜면 서버가 대화가 닫힌 뒤 이 회차의 영상 파일을 파기한다(파일만 파기와 같다). 대화가 닫히지 않으면 시작한 지 하루 뒤에 파기한다. 공개 챌린지 참여작이 쓰는 영상은 비공개로 바뀔 때까지 남는다. 영상 없는 회차에서는 무시한다.")
+            Boolean purgeVideoAfterCoaching,
             @Schema(nullable = true, description = "리딩 녹음으로 시작(SOMA-791). 내 리딩 회차 id. 보내면 video_id·session_purpose 는 빼고, 서버가 목적을 reading 으로 둔다. 그 회차의 소리 든 내 대사 녹음이 3줄 미만이면 422 reading_voice_not_enough_audio, 남의·없는 회차면 404 session_not_found. 같은 리딩 회차로 이미 시작했으면 그 회차를 돌려준다.")
             UUID readingSessionId) {
 
@@ -81,7 +84,9 @@ final class PracticeDtos {
             @Schema(nullable = true) @Valid SceneInput scene,
             @Schema(nullable = true) @Valid BlockageInput blockage,
             @Schema(nullable = true, description = "얼굴 가리기. 생략·null 이면 이어받을 회차의 값을 그대로 쓴다. 뜻은 회차 시작과 같다.")
-            Boolean faceMosaic) {
+            Boolean faceMosaic,
+            @Schema(nullable = true, description = "코칭이 끝나면 영상 파일 지우기. 기본 false. 켜면 서버가 대화가 닫힌 뒤 이 회차의 영상 파일을 파기한다(파일만 파기와 같다). 대화가 닫히지 않으면 시작한 지 하루 뒤에 파기한다. 공개 챌린지 참여작이 쓰는 영상은 비공개로 바뀔 때까지 남는다. 이어받지 않는다 — 생략·null 이면 지우지 않는다.")
+            Boolean purgeVideoAfterCoaching) {
     }
 
     /** 분석 재시도. */
@@ -119,7 +124,9 @@ final class PracticeDtos {
     record JobResponse(
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID id,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String status,
-            @Schema(nullable = true) String failureReason,
+            @Schema(nullable = true, allowableValues = {"gemini_timeout", "gemini_parse_error", "unsupported_media",
+                    "face_mosaic_unavailable", "practice_not_found", "max_attempts", "external", "unexpected", "expected",
+                    "shutdown", "cancelled", "account_deactivated"}) String failureReason,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int attemptCount) {
 
         static JobResponse of(JobView view) {
@@ -235,9 +242,28 @@ final class PracticeDtos {
     record GroupListResponse(@Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<GroupResponse> groups) {
     }
 
-    /** 연습한 날짜 목록(SOMA-1003). 한국 시간 날짜(YYYY-MM-DD)를 오래된 순으로, 하루 한 번만. */
+    /** 연습한 날짜 목록(SOMA-1003)과 같은 날들의 종류별 횟수. 한국 시간 날짜(YYYY-MM-DD)를 오래된 순으로, 하루 한 번만. */
     @Schema(name = "PracticeDays", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-    record PracticeDaysResponse(@Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<String> days) {
+    record PracticeDaysResponse(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<String> days,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<PracticeDayCountResponse> counts) {
+        static PracticeDaysResponse of(List<PracticeDayView> days) {
+            return new PracticeDaysResponse(
+                    days.stream().map(day -> day.day().toString()).toList(),
+                    days.stream()
+                            .map(day -> new PracticeDayCountResponse(day.day().toString(), day.coaching(), day.reading(),
+                                    day.challenge()))
+                            .toList());
+        }
+    }
+
+    /** 하루의 연습 횟수. 노트가 생긴 코칭 회차, 끝까지 읽은 리딩 회차, 올린 참여작을 하나씩 센다. */
+    @Schema(name = "PracticeDayCount", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    record PracticeDayCountResponse(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String day,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int coaching,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int reading,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int challenge) {
     }
 
     /** 폴링이 읽는 것. 앱 4초·웹 10초다. */

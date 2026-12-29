@@ -29,7 +29,6 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
-import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.integration.observation.ReplyTrace;
@@ -47,7 +46,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * {@link CoachTurnGoldenTest} 의 실행 틀. 가짜 모델로 코치를 실제로 돌리고, 한 차례마다 모델로 나간 요청·관측 기록·실패 보고·로그·
- * 배우에게 간 말·저장 상태·handoff·노트를 글로 적는다.
+ * 배우에게 간 말·저장 상태·노트를 글로 적는다.
  *
  * <p>모델 요청은 {@link DirectVideoModel} 에 넘긴 값 그대로다(영상, 대화 기록, 지시문, 분류 목록, 생각을 최소로 쓰게 했는지).
  * HTTP 본문은 이 값으로만 만들어지므로 여기서 같으면 Gemini 로 나가는 본문도 같다.
@@ -133,15 +132,6 @@ final class CoachTurnGoldenRig {
                 null, null, purpose);
     }
 
-    /** 연습 루프 상태 없이 이미 주고받은 옛 대화(2026-09-24 전). */
-    static CoachSessionSnapshot beforeLoop(String... turns) {
-        var list = new ArrayList<CoachTurnSnapshot>();
-        for (int i = 0; i < turns.length; i++) list.add(new CoachTurnSnapshot(i % 2 == 0 ? "ai" : "actor", turns[i]));
-        var state = CoachingStateReducer.empty().put("revision", 3);
-        return new CoachSessionSnapshot(SESSION, PRACTICE, USER, StructuredJson.MAPPER.createObjectNode(), "", "", "", 8000,
-                "그 외", "그 외", null, "open", "", list, PriorContext.EMPTY, "three_layers_v1", 3, state, null, null);
-    }
-
     /** 저장된 상태를 고친 사본(이어하기 표시, 1층 칸 등). 판은 그대로다. */
     static CoachSessionSnapshot editState(CoachSessionSnapshot session, UnaryOperator<tools.jackson.databind.node.ObjectNode> edit) {
         var state = edit.apply(((tools.jackson.databind.node.ObjectNode) session.coachingState()).deepCopy());
@@ -213,7 +203,6 @@ final class CoachTurnGoldenRig {
                 .append(" · 판: ").append(next.stateRevision()).append('\n');
         out.append("코치 말:\n").append(block(result.reply().message()));
         out.append("저장 상태:\n").append(block(pretty(sameAsInput(next.coachingState(), session.coachingState()))));
-        out.append("handoff:\n").append(block(result.reply().handoff() == null ? "(없음)" : pretty(result.reply().handoff())));
         out.append("화면의 목적 칸: ").append(PurposeLoop.view(next.sessionPurpose(), next.coachingState())).append('\n');
         out.append("화면의 예시 답: ").append(AnswerExamples.from(next.sessionPurpose(), next.coachingState())).append('\n');
         if ("closed".equals(next.status())) {
@@ -339,8 +328,12 @@ final class CoachTurnGoldenRig {
         Path root = Path.of("src/main/resources/coaching");
         try (Stream<Path> files = Files.walk(root)) {
             for (Path file : files.filter(path -> path.toString().endsWith(".txt")).sorted().toList()) {
-                String text = Files.readString(file, StandardCharsets.UTF_8).strip();
-                if (text.length() >= SHRINK_MIN) found.add(Map.entry(root.relativize(file).toString(), text));
+                String name = root.relativize(file).toString();
+                // 함께 쓰는 문단을 넣는 지시문은 모델이 받는 모양(문단을 넣은 글)으로 견준다.
+                String text = Files.readString(file, StandardCharsets.UTF_8).contains("{{shared/")
+                        ? DirectVideoPrompts.resource(name.replaceFirst("^direct-video/", "").replaceFirst("\\.txt$", ""))
+                        : Files.readString(file, StandardCharsets.UTF_8).strip();
+                if (text.length() >= SHRINK_MIN) found.add(Map.entry(name, text));
             }
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
@@ -412,24 +405,12 @@ final class CoachTurnGoldenRig {
             return inspection;
         }
 
-        @Override public Video upload(Path path, String mimeType) {
-            return uploaded("upload/2", path, mimeType, null, null);
-        }
-
-        @Override public Video upload(Path path, String mimeType, InputInspection inspection) {
-            return uploaded("upload/3", path, mimeType, inspection, null);
-        }
-
         @Override public Video upload(Path path, String mimeType, InputInspection inspection, String label) {
-            return uploaded("upload/4", path, mimeType, inspection, label);
-        }
-
-        private Video uploaded(String kind, Path path, String mimeType, InputInspection inspection, String label) {
             int n;
             synchronized (this) { n = ++uploads; }
             Video video = new Video("files/" + tag + "-" + n, "gemini://" + tag + "-" + n, mimeType,
                     inspection == null ? null : inspection.hasAudioTrack());
-            record(kind, "  파일: " + file(path) + "\n  형식: " + mimeType + "\n  검사: " + inspection + "\n  이름표: " + label
+            record("upload", "  파일: " + file(path) + "\n  형식: " + mimeType + "\n  검사: " + inspection + "\n  이름표: " + label
                     + "\n  ← " + video(video) + "\n");
             return video;
         }

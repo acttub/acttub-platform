@@ -42,7 +42,7 @@ class DirectVideoCoachCostSwitchesTest {
     // ---- 1. 분류 모델 분리·기록 자르기 ----
 
     @Test void byDefaultTheDefaultModelClassifiesTheWholeConversation() {
-        f.coach(CoachVideoCache.NONE).turn(later(), "문을 막았어", UUID.randomUUID());
+        f.coach(CoachVideoCache.NONE).turn(later(), "문을 막았어", UUID.randomUUID(), null);
         assertThat(classified(model)).hasSize(4);
         var route = f.telemetry.calls().stream().filter(call -> call.step() == LlmStep.COACH_ROUTE).findFirst().orElseThrow();
         assertThat(route.model()).isEqualTo(DirectVideoCoachCostTest.MODEL);
@@ -54,7 +54,7 @@ class DirectVideoCoachCostSwitchesTest {
         DirectVideoModel lite = mock(DirectVideoModel.class);
         when(lite.model()).thenReturn("gemini-3.1-flash-lite");
         when(lite.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
-        f.coach(CoachVideoCache.NONE).withClassifier(lite, 2).turn(later(), "문을 막았어", UUID.randomUUID());
+        f.coach(CoachVideoCache.NONE).withClassifier(lite, 2).turn(later(), "문을 막았어", UUID.randomUUID(), null);
 
         List<DirectVideoModel.Message> sent = classified(lite);
         assertThat(sent).extracting(DirectVideoModel.Message::text).containsExactly("그때 엄마가 뭘 했어요?", "문을 막았어");
@@ -66,14 +66,14 @@ class DirectVideoCoachCostSwitchesTest {
     }
 
     @Test void aHistoryLimitLargerThanTheConversationKeepsEverything() {
-        f.coach(CoachVideoCache.NONE).withClassifier(null, 10).turn(later(), "문을 막았어", UUID.randomUUID());
+        f.coach(CoachVideoCache.NONE).withClassifier(null, 10).turn(later(), "문을 막았어", UUID.randomUUID(), null);
         assertThat(classified(model)).hasSize(4);
     }
 
     // ---- 2. 무료 후속 답 영상 빼기 ----
 
     @Test void offTheFollowUpReplyStillSeesTheVideo() {
-        f.coach(DirectVideoCoachCostTest.counting()).withFreeVideoFirstOnly(false).turn(later(), "문을 막았어", UUID.randomUUID());
+        f.coach(DirectVideoCoachCostTest.counting()).withFreeVideoFirstOnly(false).turn(later(), "문을 막았어", UUID.randomUUID(), null);
         verify(model, atLeastOnce()).reply(eq(f.file), anyList(), anyString());
         verify(model, never()).reply(isNull(), anyList(), anyString());
     }
@@ -81,12 +81,12 @@ class DirectVideoCoachCostSwitchesTest {
     @Test @SuppressWarnings("unchecked")
     void aFreeActorsFollowUpGoesWithoutTheVideoAndKeepsTheHiddenDesign() {
         var coach = f.coach(DirectVideoCoachCostTest.counting()).withFreeVideoFirstOnly(true);
-        coach.turn(later(), "문을 막았어", UUID.randomUUID());
+        coach.turn(later(), "문을 막았어", UUID.randomUUID(), null);
 
         var history = ArgumentCaptor.forClass(List.class);
         verify(model, atLeastOnce()).reply(isNull(), history.capture(), anyString());
         verify(model, never()).reply(eq(f.file), anyList(), anyString());
-        verify(model, never()).upload(any(), anyString());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         assertThat(f.lastTurn().metadata()).containsEntry("video_omitted", "true").containsEntry("video_budget_omitted", "false");
         // 첫 답의 숨은 <설계>는 대화 기록의 첫 코치 말에 되붙어 영상 없는 답에도 들어간다.
         List<DirectVideoModel.Message> sent = history.getValue();
@@ -96,22 +96,22 @@ class DirectVideoCoachCostSwitchesTest {
 
     @Test void aNewVideoInTheSameSessionIsSeenOnceThenOmittedAgain() {
         var coach = f.coach(DirectVideoCoachCostTest.counting()).withFreeVideoFirstOnly(true);
-        coach.turn(later(), "문을 막았어", UUID.randomUUID());
+        coach.turn(later(), "문을 막았어", UUID.randomUUID(), null);
         verify(model, never()).reply(eq(f.file), anyList(), anyString());
 
         // 같은 회차에 다시 찍은 영상(원본 etag 가 다름): 그 첫 답은 영상을 본다.
         f.source("etag-2");
-        coach.turn(later(), "문을 막았어", UUID.randomUUID());
+        coach.turn(later(), "문을 막았어", UUID.randomUUID(), null);
         verify(model, times(1)).reply(eq(f.file), anyList(), anyString());
         // 그 뒤 답은 다시 영상 없이 쓴다.
-        coach.turn(later(), "문을 막았어", UUID.randomUUID());
+        coach.turn(later(), "문을 막았어", UUID.randomUUID(), null);
         verify(model, times(1)).reply(eq(f.file), anyList(), anyString());
     }
 
     @Test void aProActorKeepsTheVideo() {
         f.coach(DirectVideoCoachCostTest.counting()).withFreeVideoFirstOnly(true)
                 .withProMemory(userId -> true, CoachProMemory.NONE)
-                .turn(later(), "문을 막았어", UUID.randomUUID());
+                .turn(later(), "문을 막았어", UUID.randomUUID(), null);
         verify(model, atLeastOnce()).reply(eq(f.file), anyList(), anyString());
         verify(model, never()).reply(isNull(), anyList(), anyString());
     }
@@ -119,7 +119,7 @@ class DirectVideoCoachCostSwitchesTest {
     @Test void aFailingProCheckKeepsTheVideo() {
         f.coach(DirectVideoCoachCostTest.counting()).withFreeVideoFirstOnly(true)
                 .withProMemory(userId -> { throw new IllegalStateException("billing down"); }, CoachProMemory.NONE)
-                .turn(later(), "문을 막았어", UUID.randomUUID());
+                .turn(later(), "문을 막았어", UUID.randomUUID(), null);
         verify(model, atLeastOnce()).reply(eq(f.file), anyList(), anyString());
     }
 
@@ -130,7 +130,7 @@ class DirectVideoCoachCostSwitchesTest {
         reset(model);
         f.rewire();
         var prompts = ArgumentCaptor.forClass(String.class);
-        coach.turn(session, actorText, UUID.randomUUID());
+        coach.turn(session, actorText, UUID.randomUUID(), null);
         verify(model, atLeastOnce()).reply(isNull(), anyList(), prompts.capture());
         return prompts.getAllValues().getFirst();
     }

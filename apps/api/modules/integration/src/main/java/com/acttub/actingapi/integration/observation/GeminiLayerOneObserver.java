@@ -1,8 +1,7 @@
 package com.acttub.actingapi.integration.observation;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -11,10 +10,9 @@ import java.util.UUID;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.platform.observability.FailureReporter;
-import com.acttub.actingapi.platform.observability.LlmCall;
+import com.acttub.actingapi.platform.observability.LlmRecorder;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
-import com.acttub.actingapi.platform.observability.LlmTokens;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.google.genai.types.Content;
@@ -33,6 +31,8 @@ import com.acttub.actingapi.platform.json.LenientJson;
  * 동작을 엉뚱한 대사에 붙였다. 그래서 대사 덩어리와 시간은 받아쓰기가 정하고, Argon 은 그 구간만 본다.
  */
 public final class GeminiLayerOneObserver implements LayerOneObserver {
+    /** 들을 소리의 상한. 분석이 받는 영상의 길이(5분과 여유 5초)와 같다. */
+    static final Duration LONGEST = Duration.ofSeconds(305);
     static final String DEFAULT_MODEL = "gemini-4-argon";
     /** 이 간격보다 오래 쉬면 덩어리를 나눈다. */
     static final double CHUNK_GAP = 0.5;
@@ -79,19 +79,15 @@ public final class GeminiLayerOneObserver implements LayerOneObserver {
 
     @Override
     public String observe(Path video, String mimeType, String scene, UUID practiceSessionId, UUID userId) {
-        SpeechAnalysis heard = speech.analyze(video, practiceSessionId, userId);
+        SpeechAnalysis heard = speech.analyze(video, LONGEST, practiceSessionId, userId);
         List<Chunk> chunks = chunks(heard.words());
         if (chunks.isEmpty()) return "";
         GeminiFile uploaded = null;
-        Instant started = Instant.now();
-        String output = "";
-        LlmTokens tokens = LlmTokens.unknown();
-        String error = null;
         String prompt = prompt(scene, chunks);
         try {
             uploaded = gateway.upload(video, mimeType == null || mimeType.isBlank() ? "video/mp4" : mimeType);
             GeminiFile active = FileActivationPoller.waitUntilActive(uploaded, gateway::get,
-                    GeminiObservationAnalyzer.ACTIVE_TIMEOUT, GeminiObservationAnalyzer.POLL_INTERVAL,
+                    FileActivationPoller.ACTIVE_TIMEOUT, FileActivationPoller.POLL_INTERVAL,
                     System::nanoTime, FileActivationPoller.Sleeper.real());
             GenerateContentConfig config = GenerateContentConfig.builder()
                     .responseMimeType("application/json")
@@ -101,26 +97,13 @@ public final class GeminiLayerOneObserver implements LayerOneObserver {
                     .build();
             Content contents = Content.builder().role("user").parts(
                     Part.fromUri(active.uri(), active.mimeType()), Part.fromText(prompt)).build();
+            // 답이 정한 모양이 아니면 한 번 더 부른다. 기록은 부를 때마다 하나씩 남는다 — 다시 부른 값도 비용에 든다.
             JsonNode parsed = null;
             for (int attempt = 0; attempt < 2 && parsed == null; attempt++) {
-                GenerateContentResponse response = gateway.generateResponse(model, contents, config);
-                tokens = GeminiUsage.tokens(response);
-                output = response.text() == null ? "" : response.text();
-                parsed = parse(output);
+                parsed = parse(call(prompt, contents, config, practiceSessionId, userId).text());
             }
-            if (parsed == null) {
-                error = "unparsed_observation";
-                return "";
-            }
-            return block(chunks, parsed);
-        } catch (RuntimeException failure) {
-            error = failure.getClass().getSimpleName();
-            throw failure;
+            return parsed == null ? "" : block(chunks, parsed);
         } finally {
-            if (practiceSessionId != null) {
-                telemetry.record(new LlmCall(LlmStep.OBSERVATION, practiceSessionId, userId, model, prompt, output, tokens,
-                        started, Duration.between(started, Instant.now()), error, Map.of("layer", "coach_layer1")));
-            }
             if (uploaded != null) {
                 try {
                     gateway.delete(uploaded.name());
@@ -129,6 +112,14 @@ public final class GeminiLayerOneObserver implements LayerOneObserver {
                 }
             }
         }
+    }
+
+    private GenerateContentResponse call(String prompt, Content contents, GenerateContentConfig config, UUID practiceSessionId, UUID userId) {
+        return new LlmRecorder(telemetry).call(
+                new LlmRecorder.Request(LlmStep.OBSERVATION, practiceSessionId, userId, model, prompt, null, Map.of("layer", "coach_layer1")),
+                () -> gateway.generateResponse(model, contents, config),
+                response -> new LlmRecorder.Result(model, response.text(), GeminiUsage.tokens(response),
+                        parse(response.text()) == null ? "unparsed_observation" : null));
     }
 
     private JsonNode parse(String text) {

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AccountFacts;
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.coaching.practice.app.CoachingRewardRepository;
 import jakarta.persistence.EntityManager;
@@ -17,19 +18,21 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>지급은 <b>계정 행</b>을 잡고 한다({@link AccountRowLock}) — 회차 시작의 한도 세기({@link PostgresPracticeRepository})가 같은
  * 행을 잡으므로 지급과 시작이 겹쳐도 순서가 정해지고, 같은 사람에게 서로 다른 시청이 겹쳐 와도 하루 상한을 넘지 않는다. 탈퇴가
- * 먼저 잡았으면 활성이 아님을 보고 지급하지 않는다.
+ * 먼저 잡았으면 활성이 아님을 보고, 게스트면 회원이 아님을 보고 지급하지 않는다.
  */
 @Repository
 class PostgresCoachingRewardRepository implements CoachingRewardRepository {
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
     private final AccountRowLock accountRows;
+    private final AccountFacts accounts;
 
     PostgresCoachingRewardRepository(EntityManager entityManager, PlatformTransactionManager transactionManager,
-                                     AccountRowLock accountRows) {
+                                     AccountRowLock accountRows, AccountFacts accounts) {
         this.entityManager = entityManager;
         this.transaction = new TransactionTemplate(transactionManager);
         this.accountRows = accountRows;
+        this.accounts = accounts;
     }
 
     @Override
@@ -55,7 +58,7 @@ class PostgresCoachingRewardRepository implements CoachingRewardRepository {
     @Override
     public Grant grant(NewReward reward, Instant since, int dailyLimit, Instant now) {
         return transaction.execute(tx -> {
-            if (!accountRows.lockActive(reward.userId())) {
+            if (!accountRows.lockActive(reward.userId()) || !accounts.activeMember(reward.userId())) {
                 return Grant.NO_USER;
             }
             boolean seen = !entityManager.createQuery("""

@@ -30,11 +30,24 @@ public record CoachSessionSnapshot(
         // prior 와 같이 턴마다 새로 읽어 싣는 입력이고 저장하지 않는다.
         ActorProfile actorProfile,
         // 코칭 세션 목적(evaluate·stuck·character, SOMA-719). 목적 없이 시작한 회차는 null 이고 코치는 지금 그대로다.
-        String sessionPurpose) {
+        String sessionPurpose,
+        // 이번 답에 걸리는 무료 코치 응답 상한(시작 응답 포함, SOMA-1131). 없으면 0. 답마다 새로 읽어 싣고 저장하지 않는다.
+        int freeReplyCap) {
 
     public CoachSessionSnapshot {
         turns = List.copyOf(turns);
         prior = prior == null ? PriorContext.EMPTY : prior;
+    }
+
+    /** 저장된 대화. 무료 상한은 답을 쓸 때 싣는다. */
+    public CoachSessionSnapshot(UUID sessionId, UUID practiceSessionId, UUID userId, JsonNode observationPack,
+            String situation, String characterContext, String goal, int durationMs, String blockageKind,
+            String subBranch, String blockageDetail, String status, String closeReason, List<CoachTurnSnapshot> turns,
+            PriorContext prior, String experienceVersion, long stateRevision, JsonNode coachingState,
+            ActorProfile actorProfile, String sessionPurpose) {
+        this(sessionId, practiceSessionId, userId, observationPack, situation, characterContext, goal, durationMs,
+                blockageKind, subBranch, blockageDetail, status, closeReason, turns, prior, experienceVersion,
+                stateRevision, coachingState, actorProfile, sessionPurpose, 0);
     }
 
     /** 세션 목적이 없던 때의 모양. 목적 없는 회차와 옛 시험이 쓴다. */
@@ -56,35 +69,38 @@ public record CoachSessionSnapshot(
         return actorProfile == null ? prior : prior.withoutDemographics();
     }
 
-    public boolean threeLayers() {
-        return "three_layers_v1".equals(experienceVersion);
-    }
-
     public CoachSessionSnapshot withCoachingState(String version, long revision,
             JsonNode state, String newStatus, String reason) {
         return new CoachSessionSnapshot(sessionId, practiceSessionId, userId,
                 observationPack, situation, characterContext, goal, durationMs, blockageKind,
-                subBranch, blockageDetail, newStatus, reason, turns, prior, version, revision, state, actorProfile, sessionPurpose);
+                subBranch, blockageDetail, newStatus, reason, turns, prior, version, revision, state, actorProfile, sessionPurpose, freeReplyCap);
     }
 
     public CoachSessionSnapshot withPrior(PriorContext newPrior) {
         return new CoachSessionSnapshot(
                 sessionId, practiceSessionId, userId, observationPack, situation,
                 characterContext, goal, durationMs, blockageKind, subBranch, blockageDetail,
-                status, closeReason, turns, newPrior, experienceVersion, stateRevision, coachingState, actorProfile, sessionPurpose);
+                status, closeReason, turns, newPrior, experienceVersion, stateRevision, coachingState, actorProfile, sessionPurpose, freeReplyCap);
     }
 
     public CoachSessionSnapshot withActorProfile(ActorProfile newProfile) {
         return new CoachSessionSnapshot(
                 sessionId, practiceSessionId, userId, observationPack, situation,
                 characterContext, goal, durationMs, blockageKind, subBranch, blockageDetail,
-                status, closeReason, turns, prior, experienceVersion, stateRevision, coachingState, newProfile, sessionPurpose);
+                status, closeReason, turns, prior, experienceVersion, stateRevision, coachingState, newProfile, sessionPurpose, freeReplyCap);
     }
 
     public CoachSessionSnapshot withTurns(List<CoachTurnSnapshot> newTurns) {
         return new CoachSessionSnapshot(
                 sessionId, practiceSessionId, userId, observationPack, situation,
                 characterContext, goal, durationMs, blockageKind, subBranch, blockageDetail,
-                status, closeReason, newTurns, prior, experienceVersion, stateRevision, coachingState, actorProfile, sessionPurpose);
+                status, closeReason, newTurns, prior, experienceVersion, stateRevision, coachingState, actorProfile, sessionPurpose, freeReplyCap);
+    }
+
+    public CoachSessionSnapshot withFreeReplyCap(int cap) {
+        return new CoachSessionSnapshot(
+                sessionId, practiceSessionId, userId, observationPack, situation,
+                characterContext, goal, durationMs, blockageKind, subBranch, blockageDetail,
+                status, closeReason, turns, prior, experienceVersion, stateRevision, coachingState, actorProfile, sessionPurpose, cap);
     }
 }

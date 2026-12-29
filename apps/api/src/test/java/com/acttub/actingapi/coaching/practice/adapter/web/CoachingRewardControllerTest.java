@@ -8,6 +8,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.acttub.actingapi.coaching.practice.app.RewardedCoachingService;
@@ -41,13 +43,13 @@ class CoachingRewardControllerTest {
     @Test
     @DisplayName("서명이 틀리면 403 invalid_signature 이고 지급을 부르지 않는다")
     void badSignatureIsForbidden() {
-        when(verifier.verify(QUERY)).thenReturn(false);
+        when(verifier.verify(QUERY)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> controller.verify(callback(QUERY)))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.status()).isEqualTo(403);
                     assertThat(e.getMessage()).contains("invalid_signature");
                 });
-        verify(rewards, never()).grant(any(), any(), any());
+        verify(rewards, never()).grant(any(), any(), any(), any());
     }
 
     @Test
@@ -62,11 +64,11 @@ class CoachingRewardControllerTest {
     }
 
     @Test
-    @DisplayName("서명이 맞으면 user_id·custom_data·transaction_id 로 지급하고 결과를 200 으로 답한다")
+    @DisplayName("서명이 맞으면 검사기가 돌려준 값으로만 지급하고 결과를 200 으로 답한다")
     void validSignatureGrants() {
-        when(verifier.verify(QUERY)).thenReturn(true);
-        when(rewards.grant("33333333-3333-4333-8333-333333333333", "0f8fad5b-d9cb-469f-a165-70867728950e", "tx1"))
-                .thenReturn(Outcome.GRANTED);
+        when(verifier.verify(QUERY)).thenReturn(Optional.of(Map.of("ad_unit", "1234567890", "user_id", "signed-user",
+                "custom_data", "signed-request", "transaction_id", "signed-transaction")));
+        when(rewards.grant("1234567890", "signed-user", "signed-request", "signed-transaction")).thenReturn(Outcome.GRANTED);
         assertThat(controller.verify(callback(QUERY))).containsEntry("result", "granted");
     }
 
@@ -80,9 +82,9 @@ class CoachingRewardControllerTest {
         when(rewards.available(user, false)).thenReturn(true);
         when(rewards.granted(user, request)).thenReturn(true);
         MockHttpServletResponse response = new MockHttpServletResponse();
-        assertThat(controller.status(http, response)).containsEntry("available", true);
+        assertThat(controller.status(http, response).available()).isTrue();
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
-        assertThat(controller.confirm(request.toString(), http, new MockHttpServletResponse())).containsEntry("granted", true);
-        assertThat(controller.confirm("nope", http, new MockHttpServletResponse())).containsEntry("granted", false);
+        assertThat(controller.confirm(request.toString(), http, new MockHttpServletResponse()).granted()).isTrue();
+        assertThat(controller.confirm("nope", http, new MockHttpServletResponse()).granted()).isFalse();
     }
 }

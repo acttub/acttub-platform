@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Loaded;
+import com.acttub.actingapi.coaching.coach.app.ConversationRepository.NewNote;
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.NoteView;
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Replay;
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Saved;
@@ -14,7 +15,6 @@ import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
-import com.acttub.actingapi.platform.schema.ExperienceVersion;
 import com.acttub.actingapi.platform.web.OutputLanguage;
 import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -27,9 +27,8 @@ import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter;
 /**
  * 0.1.0 회차의 코치 대화 (practice.coach, practice.note).
  *
- * <p><b>바꾸는 것은 저장뿐이다.</b> 코치의 행동 규칙(응답 상한 8/16, 첫 응답 경로, 도움 버튼, 상태 json 의 출처
- * 분리, 프로필 조건부 입력)은 {@link CoachEngine}·{@link CoachPrompt} 가 그대로 갖고 있고, 이 서비스는 엔진이 쓰는
- * {@link CoachSessionSnapshot} 을 새 표에서 만들어 건네고 결과를 새 표에 쓴다(ADR-027, CONTRACT §7·§8).
+ * <p><b>여기는 저장만 한다.</b> 코치의 행동 규칙은 {@link Coach}(운영은 {@link DirectVideoCoach})가 갖고 있고, 이 서비스는
+ * {@link CoachSessionSnapshot} 을 만들어 건네고 결과를 쓴다(ADR-027, CONTRACT §7·§8).
  *
  * <p><b>회차에 대화는 하나다.</b> 열린 대화는 같은 id 로 재개하고 닫힌 뒤 다시 코칭하려면 새 회차다.
  *
@@ -42,17 +41,15 @@ public class ConversationService {
     /** 배우 답의 상한(자). */
     public static final int ACTOR_TEXT_MAX_CHARS = 300;
 
-    /** 코치 응답 수의 상한 — 시작 응답을 포함한다(§7-1, §8-5). 값은 그 상한으로 대화를 닫는 쪽이 갖는다. */
-    public static final int LEGACY_REPLY_LIMIT = CoachPrompt.TURN_BUDGET;
-
     /** 무료 상한(SOMA-1131)으로 닫힌 마지막 코치 말 끝에 서버가 붙이는 한 줄. 모델이 쓰지 않는다. */
     static final String FREE_LIMIT_NOTE = "무료 코칭은 여기까지예요. Pro는 끝까지 이어서 코칭받을 수 있어요.";
+    /** 영어로 답한 대화의 {@link #FREE_LIMIT_NOTE}. */
+    static final String FREE_LIMIT_NOTE_ENGLISH = "That's the end of free coaching. With Pro, you can keep going to the end.";
 
     private static final String COMPLETE = "complete";
 
     private final ConversationRepository conversations;
-    private final CoachEngine coach;
-    private final NoteWriter notes;
+    private final Coach coach;
     private final Clock clock;
     private final ConversationClosedListener closedListener;
     private final CoachProfile profiles;
@@ -61,6 +58,8 @@ public class ConversationService {
     /** Pro 「대사별로 본 것」(SOMA-900). 없으면 붙이지 않는다. */
     private final LineNoteWriter lineNotes;
     private final Set<RequestKey> generating = ConcurrentHashMap.newKeySet();
+    /** 답을 만들고 있는 대화. 같은 대화의 다른 답은 모델을 부르기 전에 거절한다. */
+    private final Set<TalkKey> replying = ConcurrentHashMap.newKeySet();
     /** 회차별로 모델을 부르고 있는 시작(SOMA-780). 앱의 시작 요청과 서버의 첫 질문 미리 쓰기가 같은 첫 질문을 두 번 쓰지 않게 한다. */
     private final java.util.Map<UUID, java.util.concurrent.CompletableFuture<Void>> starting = new ConcurrentHashMap<>();
     /** 다른 시작을 기다리는 최대 시간. 영상 처리 대기(180초)와 첫 질문 쓰기를 넉넉히 덮는다. 넘으면 기다리지 않고 직접 쓴다. */
@@ -70,10 +69,11 @@ public class ConversationService {
 
     private record RequestKey(String operation, UUID userId, UUID targetId, UUID requestId) { }
 
+    private record TalkKey(UUID userId, UUID conversationId) { }
+
     public ConversationService(
             ConversationRepository conversations,
-            CoachEngine coach,
-            NoteWriter notes,
+            Coach coach,
             Clock clock,
             ConversationClosedListener closedListener,
             CoachProfile profiles,
@@ -83,7 +83,6 @@ public class ConversationService {
         this.lineNotes = lineNotes;
         this.conversations = conversations;
         this.coach = coach;
-        this.notes = notes;
         this.clock = clock;
         this.closedListener = closedListener;
         this.profiles = profiles;
@@ -183,16 +182,19 @@ public class ConversationService {
         return this;
     }
 
-    /** 이 대화에 걸리는 무료 코치 응답 상한(시작 응답 포함). 신형 갈래만 걸고, 없으면 0. */
+    /** 이 답을 쓴 말({@link DirectVideoPracticeLoop#replyLanguage})로 된 무료 상한 안내. */
+    private static String freeLimitNote(CoachSessionSnapshot session, String actorText) {
+        return DirectVideoPracticeLoop.replyLanguage(session, actorText) == null ? FREE_LIMIT_NOTE : FREE_LIMIT_NOTE_ENGLISH;
+    }
+
+    /** 이 대화에 걸리는 무료 코치 응답 상한(시작 응답 포함). 없으면 0. */
     private int freeCap(CoachSessionSnapshot session) {
-        return session.threeLayers() ? CoachFreeReplies.coachReplyCap(freeReplies, session.userId()) : 0;
+        return CoachFreeReplies.coachReplyCap(freeReplies, session.userId());
     }
 
     /** 화면에 보낼 응답 상한 — 대화 하나를 다시 읽을 때(GET). 무료 상한이 걸리면 그 값으로 줄인다. */
-    public int replyLimit(UUID userId, String experienceVersion) {
-        int limit = replyLimit(experienceVersion);
-        if (!ExperienceVersion.THREE_LAYERS_V1.dbValue().equals(experienceVersion)) return limit;
-        return new ReplyBudget(limit, CoachFreeReplies.coachReplyCap(freeReplies, userId)).last();
+    public int replyLimit(UUID userId) {
+        return ReplyBudget.threeLayers(CoachFreeReplies.coachReplyCap(freeReplies, userId)).last();
     }
 
     /** Test-only: 다른 시작을 기다리는 시간을 줄여 본다. */
@@ -223,18 +225,17 @@ public class ConversationService {
             return turn(opened.session(), conversationId, null);
         }
         if (stream != null) stream.begin();
-        CoachResult result = generate(() -> stream == null ? coach.start(withContext(opened.session()), conversationId)
-                        : coach.start(withContext(opened.session()), conversationId, stream));
+        CoachResult result = generate(() -> coach.turn(withContext(opened.session()), null, conversationId, stream));
         boolean closing = COMPLETE.equals(result.reply().status());
         boolean rejected = DirectVideoPracticeLoop.wasCut(result.session().coachingState());
+        NewNote closingNote = closing ? closingNote(result, opened.session().stateRevision() + 1, false) : null;
         activeOnly(() -> {
             conversations.saveOpening(conversationId, result.reply().message(), result.session().coachingState(),
-                    closing ? closeReason(result) : null, clock.instant());
+                    closing ? closeReason(result) : null, closingNote, clock.instant());
             return null;
         });
         Loaded saved = require(conversations.loadByConversation(userId, conversationId));
-        NoteView note = closing && !rejected
-                ? activeOnly(() -> notes.write(opened, result, saved.session().stateRevision(), clock.instant())) : null;
+        NoteView note = closingNote == null ? null : conversations.note(userId, practiceId);
         scheduleLineNotes(result, conversationId, note);
         if (closing && !rejected && closedListener != null) closedListener.onConversationClosed(userId, practiceId);
         return turn(saved.session(), conversationId, note);
@@ -251,10 +252,23 @@ public class ConversationService {
     /** 코치 답을 쓰는 대로 {@code stream} 에 흘려보낸다(코칭 스트리밍). 저장·재전송·충돌 규칙은 그대로다. */
     public Turn reply(UUID userId, UUID conversationId, UUID requestId, String text, Long revision, CoachStream stream) {
         return withRequestInFlight(new RequestKey("reply", userId, conversationId, requestId),
-                () -> replyTurn(userId, conversationId, requestId, text, revision, stream));
+                () -> oneReplyPerTalk(userId, conversationId,
+                        first -> replyTurn(userId, conversationId, requestId, text, revision, stream, first)));
     }
 
-    private Turn replyTurn(UUID userId, UUID conversationId, UUID requestId, String text, Long revision, CoachStream stream) {
+    /** 이 대화의 답을 만드는 것이 지금 이 요청뿐이면 true 를 넘긴다. */
+    private Turn oneReplyPerTalk(UUID userId, UUID conversationId, java.util.function.Function<Boolean, Turn> work) {
+        TalkKey talk = new TalkKey(userId, conversationId);
+        boolean first = replying.add(talk);
+        try {
+            return work.apply(first);
+        } finally {
+            if (first) replying.remove(talk);
+        }
+    }
+
+    private Turn replyTurn(
+            UUID userId, UUID conversationId, UUID requestId, String text, Long revision, CoachStream stream, boolean first) {
         // 결합 기호를 쌓은 글자 같은 허용 범위 밖 글자는 저장하지도 코치에게 넘기지도 않는다.
         if (!InputCharset.readable(text)) throw new ApiException(400, "unreadable_text");
         Loaded loaded = require(conversations.loadByConversation(userId, conversationId));
@@ -274,27 +288,30 @@ public class ConversationService {
                     replayed.revision(),
                     replayed.coachMessage(),
                     (int) originalTurns.stream().filter(turn -> "coach".equals(turn.role())).count(),
-                    new ReplyBudget(replyLimit(loaded.session()), freeCap(loaded.session())).last(),
+                    ReplyBudget.threeLayers(freeCap(loaded.session())).last(),
                     originalTurns,
                     "closed".equals(replayed.status()) ? conversations.note(userId, loaded.practiceId()) : null,
                     PurposeLoop.view(loaded.session().sessionPurpose(), loaded.session().coachingState()),
                     AnswerExamples.from(loaded.session().sessionPurpose(), loaded.session().coachingState()));
         }
-        if ("closed".equals(loaded.session().status())) {
+        // 연습 루프 전에 시작한 대화는 읽기만 한다(V145 가 닫았다). 배포가 겹치는 동안 옛 서버가 연 것도 같다.
+        if ("closed".equals(loaded.session().status()) || !DirectVideoPracticeLoop.applies(loaded.session())) {
             throw new ApiException(409, "conversation_closed");
         }
-        if (revision != null && revision != loaded.session().stateRevision()) {
+        // 앞선 답을 만드는 중이면 저장 때 어차피 진다. 모델을 부르기 전에 같은 코드로 알린다.
+        if (!first || (revision != null && revision != loaded.session().stateRevision())) {
             throw new ApiException(409, "conversation_conflict");
         }
         if (stream != null) stream.begin();
         int freeCap = freeCap(loaded.session());
-        CoachResult result = generate(() -> stream == null ? coach.reply(withContext(loaded.session()), text, conversationId)
-                        : coach.reply(withContext(loaded.session()), text, conversationId, stream));
+        CoachResult result = generate(() -> coach.turn(withContext(loaded.session()).withFreeReplyCap(freeCap), text, conversationId, stream));
         boolean closing = COMPLETE.equals(result.reply().status());
         String reason = closing ? closeReason(result) : null;
         // 무료 상한으로 닫힌 마지막 말에는 고정 한 줄을 붙여 저장한다. 스트리밍도 끝(done)에 저장한 말이 화면을 덮는다.
         String coachMessage = freeCap > 0 && "limit".equals(reason)
-                ? result.reply().message().stripTrailing() + "\n" + FREE_LIMIT_NOTE : result.reply().message();
+                ? result.reply().message().stripTrailing() + "\n" + freeLimitNote(loaded.session(), text) : result.reply().message();
+        boolean resumed = isResumed(loaded.session().coachingState());
+        NewNote closingNote = closing ? closingNote(result, loaded.session().stateRevision() + 1, resumed) : null;
         Saved saved = activeOnly(() -> conversations.appendTurn(
                 conversationId,
                 loaded.session().stateRevision(),
@@ -305,24 +322,21 @@ public class ConversationService {
                 result.session().coachingState(),
                 closing ? "closed" : "open",
                 reason,
+                closingNote,
                 clock.instant()));
         if (saved == null) {
             throw new ApiException(409, "conversation_conflict");
         }
-        // 이어 가던 대화가 다시 정리되면 있던 노트를 고친다. 새로 만들지 못하면 있던 노트를 그대로 보여 준다.
-        boolean resumed = isResumed(loaded.session().coachingState());
-        NoteView note = closing
-                ? activeOnly(() -> resumed ? notes.write(loaded, result, saved.revision(), clock.instant(), true)
-                        : notes.write(loaded, result, saved.revision(), clock.instant()))
-                : null;
-        // 방금 쓴 노트에만 붙인다 — 이어 가던 대화에서 새로 못 만들어 옛 노트를 보여 주는 경우는 그대로 둔다.
-        scheduleLineNotes(result, conversationId, note);
-        if (closing && resumed && note == null) note = conversations.note(userId, loaded.practiceId());
+        NoteView note = closing ? conversations.note(userId, loaded.practiceId()) : null;
+        // 방금 쓴 노트에만 붙인다 — 이어 가던 대화에서 새로 정리한 것이 없어 있던 노트를 보여 주는 경우는 그대로 둔다.
+        if (closingNote != null) scheduleLineNotes(result, conversationId, note);
         if (closing && !resumed && closedListener != null) {
             // 노트가 남은 뒤에 알린다 — 확인 연습을 세는 쪽이 이번 회차의 노트를 보아야 한다.
             closedListener.onConversationClosed(userId, loaded.practiceId());
         }
-        Loaded after = require(conversations.loadByConversation(userId, conversationId));
+        // 방금 저장한 턴이라 다시 읽지 않는다. 마지막 코치 말만 무료 상한 안내가 붙은 저장 문장으로 바꾼다.
+        List<ConversationRepository.Turn> turns = new java.util.ArrayList<>(turns(result.session()));
+        turns.set(turns.size() - 1, new ConversationRepository.Turn(turns.size() - 1, "coach", coachMessage, null));
         return new Turn(
                 conversationId,
                 saved.status(),
@@ -331,7 +345,7 @@ public class ConversationService {
                 coachMessage,
                 saved.coachReplyCount(),
                 displayLimit(result.session(), saved.coachReplyCount(), freeCap),
-                turns(after.session()).stream().limit(result.session().turns().size()).toList(),
+                turns,
                 note,
                 PurposeLoop.view(result.session().sessionPurpose(), result.session().coachingState()),
                 AnswerExamples.from(result.session().sessionPurpose(), result.session().coachingState()));
@@ -340,7 +354,7 @@ public class ConversationService {
     /**
      * 닫힌 대화를 같은 대화로 다시 연다(SOMA-782 「더 얘기하기」). 새 회차·새 대화를 만들지 않으므로 무료 횟수와 통계에
      * 새 코칭으로 잡히지 않는다. 이미 열려 있으면 그대로 돌려준다(재전송). 코치 응답 상한에 가까우면 409
-     * {@code conversation_limit_reached}, 신형이 아니거나 연기 영상이 아니어서 끊긴 대화면 409
+     * {@code conversation_limit_reached}, 연습 루프 전에 시작했거나 연기 영상이 아니어서 끊긴 대화면 409
      * {@code conversation_not_resumable}, 같은 묶음에 닫히지 않은 다른 회차가 있으면 409 {@code practice_in_progress} 다.
      * 코치 프롬프트는 건드리지 않는다 — 다음 배우 말부터 평소 규칙으로 이어진다.
      */
@@ -353,7 +367,7 @@ public class ConversationService {
         if (revision != null && revision != session.stateRevision()) {
             throw new ApiException(409, "conversation_conflict");
         }
-        if (!session.threeLayers() || DirectVideoPracticeLoop.wasCut(session.coachingState())) {
+        if (!DirectVideoPracticeLoop.applies(session) || DirectVideoPracticeLoop.wasCut(session.coachingState())) {
             throw new ApiException(409, "conversation_not_resumable");
         }
         int replies = coachReplies(session);
@@ -362,18 +376,14 @@ public class ConversationService {
         if (ReplyBudget.threeLayers(freeCap).blocksResume(replies, "limit".equals(session.closeReason()))) {
             throw new ApiException(409, "conversation_limit_reached");
         }
-        ObjectNode state = session.coachingState() instanceof ObjectNode object
-                ? object.deepCopy() : CoachingStateReducer.empty();
+        ObjectNode state = ((ObjectNode) session.coachingState()).deepCopy();
         state.put("revision", session.stateRevision() + 1);
         // 두 갈래(연습 루프·목적별 코칭)가 각자 상태 칸을 읽으므로 있는 칸마다 표시한다.
-        boolean marked = false;
         for (String key : List.of(DirectVideoPracticeLoop.STATE_KEY, PurposeLoop.STATE_KEY)) {
             if (state.get(key) instanceof ObjectNode loop) {
                 loop.put(PracticeLoopRouter.RESUMED_AT, replies);
-                marked = true;
             }
         }
-        if (!marked) state.putObject(DirectVideoPracticeLoop.STATE_KEY).put(PracticeLoopRouter.RESUMED_AT, replies);
         Saved reopened;
         try {
             reopened = activeOnly(() -> conversations.reopen(conversationId, session.stateRevision(), state, clock.instant()));
@@ -385,6 +395,20 @@ public class ConversationService {
         }
         Loaded after = require(conversations.loadByConversation(userId, conversationId));
         return turn(after.session(), conversationId, conversations.note(userId, loaded.practiceId()));
+    }
+
+    /**
+     * 닫히는 대화의 노트(practice.note). 모델을 부르지 않는 계산이라 닫는 저장과 함께 쓴다. 계산이 실패해도 답은 저장한다.
+     * 이어 가던 대화에서 새로 정리한 것이 없으면 {@code null} 이다 — 있던 노트를 빈 노트로 덮지 않는다.
+     */
+    private NewNote closingNote(CoachResult result, long sourceRevision, boolean resumed) {
+        try {
+            NewNote note = DirectVideoPracticeLoop.note(result.session(), sourceRevision);
+            return resumed && note != null && "record_only".equals(note.kind()) ? null : note;
+        } catch (RuntimeException failure) {
+            failureReporter.report(failure, new FailureContext("ConversationService.closingNote", result.session().sessionId()));
+            return null;
+        }
     }
 
     /** 한 번이라도 다시 열었던 대화인가. */
@@ -487,7 +511,7 @@ public class ConversationService {
 
     /** @param freeCap 무료 코치 응답 상한(시작 응답 포함, SOMA-1131). 없으면 0 */
     static int displayLimit(CoachSessionSnapshot session, int coachReplies, int freeCap) {
-        ReplyBudget budget = new ReplyBudget(replyLimit(session), freeCap);
+        ReplyBudget budget = ReplyBudget.threeLayers(freeCap);
         // 목적별 코칭은 상한을 채우는 응답이 정리이고 그 응답에서 닫힌다.
         if (PurposeLoop.of(session) != null) {
             int resumed = PurposeLoop.resumedAt(PurposeLoop.loop(session.coachingState()));
@@ -502,24 +526,13 @@ public class ConversationService {
         return closesNext ? budget.closingShown(coachReplies) : budget.last();
     }
 
-    private static int replyLimit(CoachSessionSnapshot session) {
-        return replyLimit(session.experienceVersion());
-    }
-
-    public static int replyLimit(String experienceVersion) {
-        return ExperienceVersion.THREE_LAYERS_V1.dbValue().equals(experienceVersion)
-                ? ReplyBudget.THREE_LAYERS : LEGACY_REPLY_LIMIT;
-    }
-
     /**
      * 엔진의 내부 종료 사유를 저장값으로 바꾼다. interrupted는 입력 거절·목적별 정리·질문 소진을 함께 뜻한다.
-     * 사유가 없으면 예전처럼 정상 완료(exhausted)로 본다 — legacy 엔진은 handoff에 end_reason을 넣지 않는다.
+     * 사유가 없으면 예전처럼 정상 완료(exhausted)로 본다.
      * 사유가 왔는데 모르는 값일 때만 unknown이다.
      */
     private static String closeReason(CoachResult result) {
-        JsonNode handoff = result.reply().handoff();
-        String reason = handoff == null ? null : LenientJson.asText(handoff.path("end_reason"), null);
-        if (reason == null || reason.isBlank()) reason = result.session().closeReason();
+        String reason = result.session().closeReason();
         return switch (reason == null ? "" : reason) {
             case "actor_finished" -> "user_ended";
             case "turn_budget" -> "limit";

@@ -6,12 +6,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import com.acttub.actingapi.coaching.analysis.app.AnalysisContext;
 import com.acttub.actingapi.coaching.analysis.app.DirectVideoWarmup;
+import com.acttub.actingapi.coaching.analysis.app.DurationResolver;
+import com.acttub.actingapi.coaching.analysis.app.UnsupportedMediaError;
 import com.acttub.actingapi.library.video.app.VideoUploadWarmup;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
-import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
 
 /**
  * 첫 질문용 영상을 미리 준비한다(SOMA-780).
@@ -29,72 +36,125 @@ import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
  */
 public final class CoachVideoWarmup implements DirectVideoWarmup, VideoUploadWarmup {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(CoachVideoWarmup.class);
-    /** 처리 대기 한도. 첫 질문이 직접 올릴 때와 같다. */
-    static final Duration PROCESSING = Duration.ofSeconds(180);
+    /** 한꺼번에 도는 미리 준비의 수. 하나가 보통 7~12초이고 도는 동안 원본(100MiB 이하) 사본을 디스크에 둔다. */
+    static final int LIMIT = 8;
+    /** 그 가운데 한 사람의 몫. 앱은 연습 하나에 많아야 둘(올리기 끝, 분석 작업)을 시작한다. */
+    static final int LIMIT_PER_USER = 2;
+    /** 분석 작업이 올리기 끝의 내려받기를 기다리는 최대 시간. 보통 1~2초다. 넘으면 직접 받는다. */
+    private static final Duration DOWNLOAD_WAIT = Duration.ofSeconds(60);
+    private final Map<UUID, Integer> running = new HashMap<>();
     private final DirectVideoModel model;
     private final CoachVideoCache cache;
-    private final Duration processingWait;
+    private final CoachVideoUpload uploads;
     /** 올리기 끝 준비가 원본을 내려받는 곳. 없으면 올리기 끝 준비를 하지 않는다(분석 작업만). */
     private final ObjectStorage storage;
     private final Path workDir;
+    /** 올리기 끝 준비는 분석보다 먼저 돈다. 분석과 같은 것으로 먼저 재서 쓸 수 없는 영상을 풀거나 보내지 않는다. */
+    private final DurationResolver duration;
     /** 코칭 1층 관찰(SOMA-815). 분석 작업이 원본을 넘길 때 배정된 연습이면 함께 시작한다. */
     private CoachLayerOne layerOne = CoachLayerOne.NONE;
 
     /**
      * @param storage 있으면 영상 올리기가 끝날 때도 준비를 시작한다
      * @param workDir 올리기 끝 준비가 원본을 잠깐 내려받는 폴더
+     * @param duration 올리기 끝 준비가 내려받은 원본을 재는 곳
      */
-    public CoachVideoWarmup(DirectVideoModel model, CoachVideoCache cache, ObjectStorage storage, Path workDir) {
-        this(model, cache, storage, workDir, PROCESSING);
+    public CoachVideoWarmup(DirectVideoModel model, CoachVideoCache cache, ObjectStorage storage, Path workDir,
+            DurationResolver duration) {
+        this(model, cache, storage, workDir, duration, CoachVideoUpload.PROCESSING);
     }
 
     CoachVideoWarmup(DirectVideoModel model, CoachVideoCache cache, ObjectStorage storage, Path workDir,
-            Duration processingWait) {
+            DurationResolver duration, Duration processingWait) {
         this.model = model;
         this.cache = cache == null ? CoachVideoCache.NONE : cache;
-        this.processingWait = processingWait;
+        this.uploads = new CoachVideoUpload(model, storage, processingWait);
         this.storage = workDir == null ? null : storage;
         this.workDir = workDir;
+        this.duration = duration;
     }
 
-    /**
-     * 영상 올리기가 끝났다: 원본을 내려받아 소리 검사·올리기·처리 대기를 뒤에서 한다. 내려받기도 뒤에서 한다 —
-     * 올리기 완료 응답을 늦추지 않는다. 같은 원본을 이미 준비하고 있으면 아무것도 하지 않는다.
-     */
     /** 코칭 1층 관찰을 함께 시작한다(SOMA-815). null 이면 끔. */
     public CoachVideoWarmup withLayerOne(CoachLayerOne layerOne) {
         this.layerOne = layerOne == null ? CoachLayerOne.NONE : layerOne;
         return this;
     }
 
+    /**
+     * 영상 올리기가 끝났다: 원본을 내려받아 소리 검사·올리기·처리 대기를 뒤에서 한다. 내려받기도 뒤에서 한다 —
+     * 올리기 완료 응답을 늦추지 않는다. 같은 원본을 이미 준비하고 있으면 아무것도 하지 않는다.
+     */
     @Override
-    public void uploaded(String objectKey, String etag, String contentType) {
+    public void uploaded(UUID userId, String objectKey, String etag, String contentType) {
         if (model == null || storage == null || !cache.enabled() || objectKey == null || objectKey.isBlank()) return;
         String mimeType = contentType == null || contentType.isBlank() ? "video/mp4" : contentType;
         String label = cache.sourceLabel(objectKey, etag);
         long requested = System.nanoTime();
-        cache.warmSource(objectKey, etag, () -> {
-            var timing = new Timing("upload", requested);
-            Path local = download(objectKey, etag);
+        var measured = new CompletableFuture<Integer>();
+        limited(userId, work -> cache.warmSource(objectKey, etag, measured, work), () -> {
+            var timing = new CoachVideoUpload.Timing("upload", requested);
+            Path local;
+            try {
+                local = download(objectKey, etag, measured);
+            } catch (UnsupportedMediaError unusable) {
+                // 코칭을 시작하면 분석이 같은 까닭으로 닫는다.
+                return null;
+            } finally {
+                measured.complete(null);
+            }
             timing.downloaded();
-            return prepare(local, mimeType, label, timing);
+            return uploads.prepare(local, mimeType, label, timing);
         });
     }
 
-    /** 원본을 내려받는다. 올린 뒤 바뀌었으면(etag 가 다르면) 준비하지 않는다 — 첫 질문이 직접 한다. */
-    private Path download(String objectKey, String etag) {
-        Path local;
-        try {
-            local = Files.createTempFile(workDir, "coach-upload-", ".video");
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
-        try {
-            StoredObjectMetadata metadata = storage.downloadToPath(objectKey, local);
-            if (etag != null && !etag.isBlank() && metadata != null && metadata.etag() != null
-                    && !etag.replace("\"", "").equals(metadata.etag().replace("\"", ""))) {
-                throw new IllegalStateException("original video changed after upload");
+    /** 올리기 끝에서 이미 준비하고 있는 원본이면 그때 잰 길이. 1층 관찰과 얼굴 가리기는 파일이 필요해 분석 작업이 받는다. */
+    @Override
+    public Integer checkedDuration(AnalysisContext context) {
+        if (context.faceMosaic() || layerOne.wants(context.sessionId(), context.userId())) return null;
+        return cache.sourceDuration(new CoachVideoCache.Key(context.sessionId(), context.objectKey(), context.etag()), DOWNLOAD_WAIT);
+    }
+
+    /**
+     * 자리가 있을 때만 준비를 시작한다. 없으면 줄 세우지 않고 건너뛴다 — 첫 질문이 직접 준비하므로 늦어질 뿐이다.
+     *
+     * @return 준비를 시작했으면 true
+     */
+    private boolean limited(UUID userId, Predicate<Supplier<CoachVideoCache.Prepared>> begin,
+            Supplier<CoachVideoCache.Prepared> work) {
+        synchronized (running) {
+            int mine = running.getOrDefault(userId, 0);
+            if (mine >= LIMIT_PER_USER || running.values().stream().mapToInt(Integer::intValue).sum() >= LIMIT) {
+                LOG.info("coach warm skipped mine={}", mine);
+                return false;
             }
+            running.put(userId, mine + 1);
+        }
+        boolean begun = false;
+        try {
+            begun = begin.test(() -> {
+                try {
+                    return work.get();
+                } finally {
+                    release(userId);
+                }
+            });
+            return begun;
+        } finally {
+            if (!begun) release(userId);
+        }
+    }
+
+    private void release(UUID userId) {
+        synchronized (running) {
+            running.computeIfPresent(userId, (user, count) -> count == 1 ? null : count - 1);
+        }
+    }
+
+    /** 원본을 내려받아 잰다. 받지 못하거나 쓸 수 없는 영상이면 준비하지 않는다 — 첫 질문이 직접 한다. */
+    private Path download(String objectKey, String etag, CompletableFuture<Integer> measured) {
+        Path local = uploads.download(objectKey, etag, workDir, "coach-upload-");
+        try {
+            measured.complete(duration.durationMs(local));
             return local;
         } catch (RuntimeException failure) {
             deleteQuietly(local);
@@ -120,17 +180,17 @@ public final class CoachVideoWarmup implements DirectVideoWarmup, VideoUploadWar
             cache.discardSource(context.objectKey(), context.etag());
             var masked = new CoachVideoCache.Key(context.sessionId(),
                     CoachVideoCache.faceMosaicSource(context.objectKey()), context.etag());
-            warmCopy(masked, file, "video/mp4");
+            warmCopy(context.userId(), masked, file, "video/mp4");
             return;
         }
         var key = new CoachVideoCache.Key(context.sessionId(), context.objectKey(), context.etag());
         // 올리기가 끝났을 때 이미 같은 원본을 준비하고 있다 — 첫 질문이 그것을 가져간다.
         if (cache.warmingSource(key)) return;
         String mimeType = context.mimeType() == null || context.mimeType().isBlank() ? "video/mp4" : context.mimeType();
-        warmCopy(key, file, mimeType);
+        warmCopy(context.userId(), key, file, mimeType);
     }
 
-    private void warmCopy(CoachVideoCache.Key key, Path file, String mimeType) {
+    private void warmCopy(UUID userId, CoachVideoCache.Key key, Path file, String mimeType) {
         String label = cache.label(key);
         // 분석 작업은 이 호출이 끝나면 원본 임시 파일을 지운다 — 뒤에서 쓸 사본을 지금 만든다.
         Path made = null;
@@ -145,109 +205,8 @@ public final class CoachVideoWarmup implements DirectVideoWarmup, VideoUploadWar
         Path copy = made;
         long requested = System.nanoTime();
         String source = key.objectKey() != null && key.objectKey().endsWith("#face-mosaic") ? "analysis_mosaic" : "analysis";
-        if (!cache.warm(key, () -> prepare(copy, mimeType, label, new Timing(source, requested)))) deleteQuietly(copy);
-    }
-
-    private CoachVideoCache.Prepared prepare(Path copy, String mimeType, String label, Timing timing) {
-        DirectVideoModel.Video uploaded = null;
-        timing.size(copy);
-        try {
-            timing.started();
-            DirectVideoModel.InputInspection inspection = model.inspect(copy);
-            timing.inspected();
-            // 소리가 없거나 빈 영상이면 올리지 않는다. 첫 질문이 이 검사 결과로 바로 안내한다.
-            if (inspection != null && (inspection.unusableAudio() || inspection.emptyInput())) {
-                timing.outcome = "blocked";
-                return new CoachVideoCache.Prepared(inspection, null);
-            }
-            uploaded = label != null ? model.upload(copy, mimeType, inspection, label)
-                    : inspection == null || inspection.hasAudioTrack() == null
-                    ? model.upload(copy, mimeType) : model.upload(copy, mimeType, inspection);
-            timing.uploaded();
-            long deadline = System.nanoTime() + processingWait.toNanos();
-            while (!model.ready(uploaded)) {
-                timing.polls++;
-                if (System.nanoTime() >= deadline) throw new IllegalStateException("video processing timed out");
-                Thread.sleep(500);
-            }
-            timing.polls++;
-            timing.outcome = "ok";
-            return new CoachVideoCache.Prepared(inspection, uploaded);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            timing.outcome = "interrupted";
-            deleteUploaded(uploaded);
-            return null;
-        } catch (RuntimeException failure) {
-            timing.outcome = "failed:" + failure.getClass().getSimpleName();
-            deleteUploaded(uploaded);
-            throw failure;
-        } finally {
-            deleteQuietly(copy);
-            timing.log();
-        }
-    }
-
-    /**
-     * 미리 준비 단계별 시간(10/27). 첫 질문의 warm_wait_ms 가 길 때 어느 단계(뒤에서 시작하기까지·내려받기·소리 검사·
-     * Gemini 올리기·처리 대기)가 늦었는지 가른다. 값이 없는 단계는 -1. 로그만 남기고 동작은 바꾸지 않는다.
-     */
-    private static final class Timing {
-        private final String source;
-        private final long requested;
-        private long downloaded = -1;
-        private long started = -1;
-        private long inspected = -1;
-        private long uploaded = -1;
-        private long bytes = -1;
-        int polls;
-        String outcome = "unknown";
-
-        Timing(String source, long requested) {
-            this.source = source;
-            this.requested = requested;
-        }
-
-        void downloaded() { downloaded = System.nanoTime(); }
-        void started() { started = System.nanoTime(); }
-        void inspected() { inspected = System.nanoTime(); }
-        void uploaded() { uploaded = System.nanoTime(); }
-
-        void size(Path path) {
-            try {
-                bytes = Files.size(path);
-            } catch (IOException | RuntimeException ignored) {
-                bytes = -1;
-            }
-        }
-
-        void log() {
-            long end = System.nanoTime();
-            try {
-                // 올리기 끝 준비는 내려받기를 포함한다: 요청 → 내려받기 끝. 분석 작업 준비는 사본만 만들므로 -1.
-                long download = downloaded < 0 ? -1 : ms(requested, downloaded);
-                long queued = downloaded < 0 ? ms(requested, started) : -1;
-                LOG.info("coach warm timing source={} outcome={} bytes={} total_ms={} queued_ms={} download_ms={} "
-                                + "inspect_ms={} upload_ms={} processing_ms={} polls={}",
-                        source, outcome, bytes, ms(requested, end), queued, download,
-                        ms(started, inspected), ms(inspected, uploaded), ms(uploaded, uploaded < 0 ? -1 : end), polls);
-            } catch (RuntimeException ignored) {
-                // 시간 기록은 덤이다.
-            }
-        }
-
-        private static long ms(long from, long to) {
-            return from < 0 || to < 0 ? -1 : (to - from) / 1_000_000;
-        }
-    }
-
-    private void deleteUploaded(DirectVideoModel.Video uploaded) {
-        if (uploaded == null) return;
-        try {
-            model.delete(uploaded);
-        } catch (RuntimeException ignored) {
-            // 못 지운 파일은 Gemini 가 48시간 뒤 지우고, 이름표가 있으면 고아 청소가 먼저 지운다.
-        }
+        if (!limited(userId, work -> cache.warm(key, work),
+                () -> uploads.prepare(copy, mimeType, label, new CoachVideoUpload.Timing(source, requested)))) deleteQuietly(copy);
     }
 
     private static void deleteQuietly(Path path) {

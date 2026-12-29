@@ -8,6 +8,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import com.acttub.actingapi.library.video.app.VideoService;
+import com.acttub.actingapi.platform.observability.FailureReporter;
+import com.acttub.actingapi.support.RecordingFailureReporter;
 import com.acttub.actingapi.coaching.practice.app.PreviousConversations;
 import com.acttub.actingapi.coaching.practice.app.PracticePosters;
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository;
@@ -33,6 +36,8 @@ class GuestAnalysisQuotaTest {
                 .withBean(PracticeRepository.class, () -> practices)
                 .withBean(PreviousConversations.class, () -> mock(PreviousConversations.class))
                 .withBean(PracticePosters.class, () -> mock(PracticePosters.class))
+                .withBean(VideoService.class, () -> mock(VideoService.class))
+                .withBean(FailureReporter.class, RecordingFailureReporter::new)
                 .withBean(Clock.class, () -> Clock.fixed(Instant.parse("2026-09-21T04:00:00Z"), ZoneOffset.UTC));
         if (!enabled.equals("default")) {
             runner = runner.withPropertyValues("ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=" + enabled);
@@ -41,10 +46,10 @@ class GuestAnalysisQuotaTest {
             assertThat(context).hasNotFailed();
             var service = context.getBean(PracticeService.class);
             var draft = new PracticeService.Draft(UUID.randomUUID(), UUID.randomUUID(),
-                    "", "", "", "그 외", "그 외", null, null);
-            assertThatThrownBy(() -> service.start(user, guest, "three_layers_v1", draft))
+                    "", "", "", "그 외", "그 외", null, null, null, null, null);
+            assertThatThrownBy(() -> service.start(user, guest, draft))
                     .isInstanceOf(ApiException.class);
-            assertThatThrownBy(() -> service.continueGroup(user, guest, "three_layers_v1", UUID.randomUUID(), draft))
+            assertThatThrownBy(() -> service.continueGroup(user, guest, UUID.randomUUID(), draft))
                     .isInstanceOf(ApiException.class);
             assertThatThrownBy(() -> service.retryAnalysis(user, guest, UUID.randomUUID(), UUID.randomUUID()))
                     .isInstanceOf(ApiException.class);
