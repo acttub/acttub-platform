@@ -9,6 +9,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** {@code user_airbridge_device_lookups}(V43)의 재조회 쪽 HQL. 기기 ID 는 이 표에만 있고 지우면 남지 않는다. */
@@ -23,8 +24,9 @@ class PostgresAirbridgeLookupStore implements AirbridgeLookupStore {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Lookup> due(Instant now, int limit) {
-        return transaction.execute(status -> entityManager.createQuery("""
+        return entityManager.createQuery("""
                         select l.userId as userId, l.platform as platform, l.deviceUuid as deviceUuid,
                                l.createdAt as createdAt, l.attempts as attempts
                         from UserAirbridgeDeviceLookupEntity l
@@ -40,16 +42,17 @@ class PostgresAirbridgeLookupStore implements AirbridgeLookupStore {
                         row.get("deviceUuid", String.class),
                         row.get("createdAt", Instant.class),
                         row.get("attempts", Integer.class)))
-                .toList());
+                .toList();
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean hasAttribution(UUID userId) {
-        return Boolean.TRUE.equals(transaction.execute(status -> !entityManager.createQuery(
+        return !entityManager.createQuery(
                         "select 1 from UserSignupAttributionEntity a where a.userId = :userId", Integer.class)
                 .setParameter("userId", userId)
                 .getResultList()
-                .isEmpty()));
+                .isEmpty();
     }
 
     @Override

@@ -27,6 +27,7 @@ import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.PostgresContainerSupport;
+import com.acttub.actingapi.support.RateLimitWindow;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -268,6 +269,7 @@ class AccountGuestIT {
     @Test
     @DisplayName("account.guest: 한 IP 에서 한 시간에 게스트 11개 — 열한 번째는 429")
     void accountGuest_anIpMakesTenGuestsAnHour() throws Exception {
+        RateLimitWindow.awaitRoom(Duration.ofSeconds(10), Duration.ofHours(1));
         for (int created = 0; created < 10; created++) {
             assertThat(createGuest().getStatus()).isEqualTo(201);
         }
@@ -292,6 +294,7 @@ class AccountGuestIT {
     @Test
     @DisplayName("account.guest: 한 방문자가 X-Forwarded-For 를 바꿔 가며 위조해도 열한 번째는 429 다")
     void accountGuest_aForgedForwardedHeaderDoesNotEvadeTheLimit() throws Exception {
+        RateLimitWindow.awaitRoom(Duration.ofSeconds(10), Duration.ofHours(1));
         for (int attempt = 1; attempt <= 10; attempt++) {
             // 방문자가 실어 보낸 값(왼쪽)은 매번 다르고, Cloudflare 가 덧붙인 진짜 주소(오른쪽)는 같다.
             assertThat(createGuestThroughTheWebProxy("192.0.2." + attempt + ", 198.51.100.77").getStatus())

@@ -2,12 +2,14 @@ package com.acttub.actingapi.account.transfer.adapter;
 
 import java.time.Clock;
 
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.account.auth.app.GuestAccounts;
 import com.acttub.actingapi.account.auth.app.TransferredGuestActiveDays;
 import com.acttub.actingapi.account.profile.app.DiscoveryAnswerOwnership;
 import com.acttub.actingapi.account.profile.app.SignupAttributionOwnership;
 import com.acttub.actingapi.account.transfer.app.ExitSurveyOwnership;
 import com.acttub.actingapi.account.transfer.app.GuestTransferService;
+import com.acttub.actingapi.account.transfer.app.JournalOwnership;
 import com.acttub.actingapi.account.transfer.app.MemoryOwnership;
 import com.acttub.actingapi.account.transfer.app.NoteRatingOwnership;
 import com.acttub.actingapi.account.transfer.app.PracticeOwnership;
@@ -30,6 +32,7 @@ class GuestTransferConfiguration {
     @Bean
     GuestTransferService guestTransferService(
             TransferCodeRepository codes,
+            AccountRowLock accountRows,
             GuestAccounts guests,
             PracticeOwnership practices,
             OperationOwnership operations,
@@ -38,6 +41,7 @@ class GuestTransferConfiguration {
             VideoOwnership videos,
             ExitSurveyOwnership surveys,
             NoteRatingOwnership ratings,
+            JournalOwnership journals,
             SignupAttributionOwnership attributions,
             TransferredGuestActiveDays activeDays,
             PushRecords pushRecords,
@@ -45,7 +49,7 @@ class GuestTransferConfiguration {
             Clock clock,
             @Value("${JWT_SECRET:}") String secret) {
         return new GuestTransferService(
-                codes, guests, practices, operations, memories, readings, videos, surveys, ratings, attributions,
-                activeDays, pushRecords, discoveryAnswers, clock, secret);
+                codes, accountRows, guests, practices, operations, memories, readings, videos, surveys, ratings, journals,
+                attributions, activeDays, pushRecords, discoveryAnswers, clock, secret);
     }
 }

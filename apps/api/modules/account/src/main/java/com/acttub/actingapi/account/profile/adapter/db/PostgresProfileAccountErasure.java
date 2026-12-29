@@ -12,6 +12,7 @@ import com.acttub.actingapi.account.auth.app.AccountErasure;
 import com.acttub.actingapi.account.auth.app.AccountErasureStep;
 import com.acttub.actingapi.account.auth.app.ClosingAccount;
 import com.acttub.actingapi.account.profile.app.AccountCleanupLedger;
+import com.acttub.actingapi.account.profile.app.ProfileService;
 import com.acttub.actingapi.account.profile.domain.AgeBand;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -95,7 +96,8 @@ class PostgresProfileAccountErasure implements AccountErasure {
                 .toList();
         List<UUID> scheduled = photoKeys.isEmpty()
                 ? List.of()
-                : List.of(cleanups.schedule(userId, photoKeys, account.now(), account.now()));
+                : cleanups.scheduleTwice(
+                        userId, photoKeys, account.now(), account.now().plus(ProfileService.PHOTO_UPLOAD_TTL));
         entityManager.createQuery("""
                         update UserProfileEntity p
                         set p.name = null, p.photoKey = null, p.bio = null, p.birthDate = null,

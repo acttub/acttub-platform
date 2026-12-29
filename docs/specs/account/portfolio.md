@@ -22,7 +22,7 @@
 | `DELETE /v2/portfolio/credits/{credit_id}` | `credit_id` | 204 | `portfolio_credit_not_found` 404 |
 | `PUT /v2/portfolio/credits/order` | `PortfolioOrderRequest`: `ids` | `Portfolio` 200 | `order_mismatch` 422 |
 | `POST /v2/portfolio/photos` | `PortfolioPhotoUploadRequest`: `content_type`·`size_bytes` | `PortfolioPhotoUploadResponse` 201 | `upload_too_large` 413, `unsupported_media_type` 415, `portfolio_photo_limit_exceeded` 422 |
-| `POST /v2/portfolio/photos/{photo_id}/complete` | `photo_id` | `Portfolio` 200. 멱등 | `portfolio_photo_not_found` 404, `upload_intent_expired`·`upload_not_found`·`upload_size_mismatch` 409 |
+| `POST /v2/portfolio/photos/{photo_id}/complete` | `photo_id` | `Portfolio` 200. 멱등 | `portfolio_photo_not_found` 404, `upload_intent_expired`·`upload_not_found`·`upload_size_mismatch` 409, 사진이 아닌 파일 `unsupported_media_type` 415, 확인이 밀림 `photo_check_busy` 503 |
 | `DELETE /v2/portfolio/photos/{photo_id}` | `photo_id` | 204. 객체 삭제는 정리 장부로 간다 | `portfolio_photo_not_found` 404 |
 | `PUT /v2/portfolio/photos/order` | `PortfolioOrderRequest`: `ids` | `Portfolio` 200 | `order_mismatch` 422 |
 | `PUT /v2/portfolio/share` | `PortfolioShareRequest`: `enabled` | `PortfolioShare` 200 | 422 배열 |
@@ -38,7 +38,7 @@ portfolio_photos:
 | 올리는 중(`uploaded_at` 없음, 시한 전) | 사진 주소 받기 | account.portfolio |
 | 올림(`uploaded_at`, `sort_order`) | 끝 알리기 | account.portfolio |
 | 시한 지남 | 주소를 받고 30분 안에 끝 알리기 없음 | — |
-| 행 없음 | 삭제, 시한 지난 올리기는 다음 주소 받기 때, 탈퇴 | account.portfolio, account.withdraw |
+| 행 없음 | 삭제, 시한 지난 올리기는 다음 주소 받기 때나 시한 하루 뒤 매일 정리 때, 탈퇴 | account.portfolio, account.withdraw |
 
 불변 조건: 올린 사진은 순서를 가진다(`ck_portfolio_photos_uploaded_has_order`). 끝 상태는 행 없음이다.
 portfolios 행은 처음 저장할 때 생기고 탈퇴 때 행째 지운다. 공유 링크는 켬·끔 값이며 상태 전이가 없다.
@@ -64,8 +64,9 @@ portfolios 행은 처음 저장할 때 생기고 탈퇴 때 행째 지운다. �
 - 항목마다 따로 저장한다. 경력과 사진은 추가·수정·삭제·순서 바꾸기가 된다. 순서는 항목을 길게 눌러 끌어서
   바꾸고, 위·아래·좌·우 화살표 버튼은 두지 않는다. 경력·사진이 하나 이상이면 묶음 제목 아래에 "길게 눌러 순서를
   바꿀 수 있어요"를 보인다. 놓는 순간 새 순서를 보내고, 실패하면 원래 순서로 되돌린다.
+- 경력·사진·순서를 저장해도 쓰던 소개글은 남는다. 저장하지 않은 소개글이 있는 채 나가면 버릴지 묻는다.
 - 사진은 10장까지다. 올리는 중인 사진(주소를 받고 30분 안에 끝내지 않은 것)도 장수에 센다. 주소만 받아 놓고
-  열 장을 넘기지 못하게 하기 위해서다. 받는 형식, 앱이 줄여 올리는 것, 장당 크기 제한과 413·415는 프로필 사진과
+  열 장을 넘기지 못하게 하기 위해서다. 받는 형식, 앱이 줄여 올리는 것, 장당 크기 제한과 413·415, 촬영 정보를 지우는 것은 프로필 사진과
   같다([account.profile](profile.md#규칙제약)). 사진 객체는 영상과 같은 저장소에 두되 videos와 별개다. 프로필
   사진과도 별개다.
 - 공유 링크는 기본 꺼짐이다. 처음 켤 때 난수 slug가 생기고 웹의 공개 페이지가 로그인 없이 열린다.

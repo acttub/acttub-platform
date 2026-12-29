@@ -18,7 +18,7 @@ interface UserJpaRepository extends JpaRepository<UserEntity, UUID> {
     @Query("""
             SELECT user.id AS id,user.email AS email,user.status AS status
             FROM UserEntity user
-            WHERE lower(user.email)=lower(:email)
+            WHERE user.email=:email
             """)
     Optional<AuthenticatedUserProjection> findAuthenticatedByEmail(
             @Param("email") String email);
@@ -48,12 +48,12 @@ interface UserJpaRepository extends JpaRepository<UserEntity, UUID> {
             """)
     Optional<AuthenticatedUser> findAuthenticated(@Param("id") UUID id, @Param("guest") IdentityProvider guest);
 
-    /** 대소문자를 가리지 않고 아무도(자기 자신도) 쓰지 않는 이메일일 때만 바꾼다. */
+    /** 아무도(자기 자신도) 쓰지 않는 이메일일 때만 바꾼다. 겹친 탈퇴가 먼저 끝났으면 지운 이메일을 다시 채우지 않는다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update UserEntity u set u.email = :email, u.updatedAt = instant
-            where u.id = :id
-              and not exists (select 1 from UserEntity taken where lower(taken.email) = lower(:email))
+            where u.id = :id and u.deactivatedAt is null
+              and not exists (select 1 from UserEntity taken where taken.email = :email)
             """)
     int updateEmailIfFree(@Param("id") UUID id, @Param("email") String email);
 

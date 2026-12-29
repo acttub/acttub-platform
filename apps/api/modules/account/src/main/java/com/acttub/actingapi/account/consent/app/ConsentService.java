@@ -43,13 +43,19 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
     private static final Duration GATE_AFTER_ASKING = Duration.ofDays(21);
 
     private final ConsentRepository consents;
+    private final RecentConsentDocuments recentDocuments;
     private final ConsentNoticeSource notices;
     private final Clock clock;
     private final ReconsentSchedule schedule;
 
     public ConsentService(
-            ConsentRepository consents, ConsentNoticeSource notices, Clock clock, ReconsentSchedule schedule) {
+            ConsentRepository consents,
+            RecentConsentDocuments recentDocuments,
+            ConsentNoticeSource notices,
+            Clock clock,
+            ReconsentSchedule schedule) {
         this.consents = consents;
+        this.recentDocuments = recentDocuments;
         this.notices = notices;
         this.clock = clock;
         this.schedule = schedule;
@@ -79,13 +85,13 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
      * 미결정 문서 가운데 종류가 {@code types} 에 드는 것. 게이트가 요청마다 부르는 자리이고 묻는 쪽({@code /pending},
      * 로그인)도 같이 쓴다. 재동의를 언제부터 셀지는 {@code deferUntil} 이 정한다.
      *
-     * <p>통과는 본문 없이 판정한다. 미결정이 남을 때만 본문까지 읽어 같은 판정을 다시 한다 — 그때의 응답(403
+     * <p>통과는 잠깐 기억해 둔 본문 없는 목록으로 판정한다({@link RecentConsentDocuments}). 미결정이 남을 때만 본문까지 새로 읽어 같은 판정을 다시 한다 — 그때의 응답(403
      * {@code pending_consents}, 로그인, {@code /pending})에는 본문이 실린다. 두 번째 판정도 같은 결정 기록으로 하므로
      * 그 사이에 새 판이 발행되면 새 판으로 답한다.
      */
     private List<ConsentDocument> undecided(
             UUID userId, boolean guest, Predicate<String> types, Function<ConsentDocument, Instant> deferUntil) {
-        List<ConsentDocument> latest = consents.listLatestDocumentsWithoutBody();
+        List<ConsentDocument> latest = recentDocuments.withoutBody();
         List<CurrentConsent> current = consents.currentConsentsOf(userId);
         if (undecided(latest, current, guest, types, deferUntil).isEmpty()) {
             return List.of();
@@ -255,14 +261,22 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
         return latestDocuments().stream().map(ConsentService::pending).toList();
     }
 
+    @Override
+    public String currentVersionOf(String type) {
+        return recentDocuments.withoutBody().stream()
+                .filter(document -> document.type().equals(type))
+                .map(ConsentDocument::version)
+                .findFirst()
+                .orElse(null);
+    }
+
     /**
      * 가입 제출의 결정 묶음을 확인한다. 현재 판 <b>모든</b> 문서의 결정이 담겨 있어야 한다 —
      * 선택 문서도 빠지면 안 된다. 그래야 가입한 순간 미결정이 하나도 없다.
      */
     @Override
     public List<AcceptedConsent> acceptSignupDecisions(List<SignupDecision> decisions) {
-        Map<UUID, ConsentDocument> current = consents.listLatestDocuments().stream()
-                .collect(Collectors.toMap(ConsentDocument::id, Function.identity()));
+        Map<UUID, ConsentDocument> current = currentById();
         List<AcceptedConsent> accepted = new ArrayList<>();
         Set<UUID> decided = new HashSet<>();
         for (SignupDecision decision : decisions) {
@@ -295,8 +309,7 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
      */
     public Recorded record(
             UUID userId, String rawDocumentId, String action, boolean guest, boolean ageConfirmed) {
-        Map<UUID, ConsentDocument> current = consents.listLatestDocuments().stream()
-                .collect(Collectors.toMap(ConsentDocument::id, Function.identity()));
+        Map<UUID, ConsentDocument> current = currentById();
         ConsentDocument document = currentDocument(rawDocumentId, current);
         if (guest && !document.required()) {
             throw new ApiException(403, "member_only");
@@ -317,6 +330,12 @@ public class ConsentService implements PendingConsentGate, PendingConsentDocumen
             return new Recorded(last, false);
         }
         return new Recorded(consents.record(userId, document.id(), action, clock.instant()), true);
+    }
+
+    /** 결정을 적는 자리는 방금 화면에 보인 새 판도 받아야 하므로 기억해 둔 목록을 쓰지 않는다. */
+    private Map<UUID, ConsentDocument> currentById() {
+        return consents.listLatestDocumentsWithoutBody().stream()
+                .collect(Collectors.toMap(ConsentDocument::id, Function.identity()));
     }
 
     /**

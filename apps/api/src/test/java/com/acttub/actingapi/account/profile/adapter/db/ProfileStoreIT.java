@@ -71,6 +71,9 @@ class ProfileStoreIT {
     PostgresProfileRepository profiles;
 
     @Autowired
+    PostgresSignupAttributions attributions;
+
+    @Autowired
     PostgresAirbridgeLookupStore lookups;
 
     @Autowired
@@ -164,9 +167,9 @@ class ProfileStoreIT {
                 "creative", "content", "term", "publisher");
         SignupAttribution second = new SignupAttribution("web_utm", "web", "naver", "cpc", null, null, null, null, null, null);
 
-        assertThat(profiles.recordSignupAttribution(user, first, "server")).isTrue();
-        assertThat(profiles.recordSignupAttribution(user, second, "web")).isTrue();
-        assertThat(profiles.recordSignupAttribution(other, second, "web")).isTrue();
+        assertThat(attributions.recordSignupAttribution(user, first, "server")).isTrue();
+        assertThat(attributions.recordSignupAttribution(user, second, "web")).isTrue();
+        assertThat(attributions.recordSignupAttribution(other, second, "web")).isTrue();
 
         assertThat(attributionRow(user))
                 .isEqualTo("airbridge|ios|instagram|-|fall|group|creative|content|term|publisher|server");
@@ -176,8 +179,8 @@ class ProfileStoreIT {
                 .as("적은 시각은 DB 기본값(트랜잭션 시작 시각)이다").isTrue();
 
         UUID closed = user("deactivated");
-        assertThat(profiles.recordSignupAttribution(closed, first, "app")).isFalse();
-        assertThat(profiles.recordSignupAttribution(UUID.randomUUID(), first, "app")).isFalse();
+        assertThat(attributions.recordSignupAttribution(closed, first, "app")).isFalse();
+        assertThat(attributions.recordSignupAttribution(UUID.randomUUID(), first, "app")).isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM user_signup_attributions", Integer.class)).isEqualTo(2);
     }
 
@@ -186,9 +189,9 @@ class ProfileStoreIT {
     void recordAirbridgeDeviceOnlyWithoutAttribution() {
         attribution(other, "airbridge", "android", now);
 
-        assertThat(profiles.recordAirbridgeDevice(user, "ios", DEVICE)).isTrue();
-        assertThat(profiles.recordAirbridgeDevice(user, "android", OTHER_DEVICE)).isTrue();
-        assertThat(profiles.recordAirbridgeDevice(other, "ios", DEVICE)).as("유입 기록이 이미 있다").isTrue();
+        assertThat(attributions.recordAirbridgeDevice(user, "ios", DEVICE)).isTrue();
+        assertThat(attributions.recordAirbridgeDevice(user, "android", OTHER_DEVICE)).isTrue();
+        assertThat(attributions.recordAirbridgeDevice(other, "ios", DEVICE)).as("유입 기록이 이미 있다").isTrue();
 
         assertThat(jdbc.queryForList("""
                 SELECT user_id || ':' || platform || ':' || device_uuid || ':' || attempts || ':' || (created_at = next_attempt_at)
@@ -197,17 +200,17 @@ class ProfileStoreIT {
                 """, String.class)).containsExactly(user + ":ios:" + DEVICE + ":0:true:true");
 
         UUID closed = user("deactivated");
-        assertThat(profiles.recordAirbridgeDevice(closed, "ios", DEVICE)).isFalse();
-        assertThat(profiles.recordAirbridgeDevice(UUID.randomUUID(), "ios", DEVICE)).isFalse();
+        assertThat(attributions.recordAirbridgeDevice(closed, "ios", DEVICE)).isFalse();
+        assertThat(attributions.recordAirbridgeDevice(UUID.randomUUID(), "ios", DEVICE)).isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM user_airbridge_device_lookups", Integer.class)).isEqualTo(1);
     }
 
     @Test
     @DisplayName("recordDiscoveryAnswer 는 처음 답만 남기고 건너뛴 답(모두 NULL)도 한 줄이다. 탈퇴했거나 없는 계정은 거짓이고 적지 않는다")
     void recordDiscoveryAnswerKeepsTheFirst() {
-        assertThat(profiles.recordDiscoveryAnswer(user, new DiscoveryAnswer("instagram", "ad", null))).isTrue();
-        assertThat(profiles.recordDiscoveryAnswer(user, new DiscoveryAnswer("other", null, "친구 추천"))).isTrue();
-        assertThat(profiles.recordDiscoveryAnswer(other, new DiscoveryAnswer(null, null, null))).isTrue();
+        assertThat(attributions.recordDiscoveryAnswer(user, new DiscoveryAnswer("instagram", "ad", null))).isTrue();
+        assertThat(attributions.recordDiscoveryAnswer(user, new DiscoveryAnswer("other", null, "친구 추천"))).isTrue();
+        assertThat(attributions.recordDiscoveryAnswer(other, new DiscoveryAnswer(null, null, null))).isTrue();
 
         assertThat(answerRow(user)).isEqualTo("instagram|ad|-");
         assertThat(answerRow(other)).isEqualTo("-|-|-");
@@ -216,8 +219,8 @@ class ProfileStoreIT {
                 .isTrue();
 
         UUID closed = user("deactivated");
-        assertThat(profiles.recordDiscoveryAnswer(closed, new DiscoveryAnswer("friend", null, null))).isFalse();
-        assertThat(profiles.recordDiscoveryAnswer(UUID.randomUUID(), new DiscoveryAnswer("friend", null, null))).isFalse();
+        assertThat(attributions.recordDiscoveryAnswer(closed, new DiscoveryAnswer("friend", null, null))).isFalse();
+        assertThat(attributions.recordDiscoveryAnswer(UUID.randomUUID(), new DiscoveryAnswer("friend", null, null))).isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM user_discovery_answers", Integer.class)).isEqualTo(2);
     }
 
@@ -229,16 +232,16 @@ class ProfileStoreIT {
         seedEverything(user);
         seedEverything(other);
 
-        assertThatThrownBy(() -> profiles.discardTransferredGuest(user)).isInstanceOf(InvalidDataAccessApiUsageException.class);
-        assertThatThrownBy(() -> profiles.discardTransferredGuestAnswer(user))
+        assertThatThrownBy(() -> attributions.discardTransferredGuest(user)).isInstanceOf(InvalidDataAccessApiUsageException.class);
+        assertThatThrownBy(() -> attributions.discardTransferredGuestAnswer(user))
                 .isInstanceOf(InvalidDataAccessApiUsageException.class);
         assertThat(owners()).containsExactlyInAnyOrder("lookup:" + other, "lookup:" + user, "answer:" + other,
                 "answer:" + user, "attribution:" + other, "attribution:" + user);
 
-        inTransaction(() -> profiles.discardTransferredGuest(user));
+        inTransaction(() -> attributions.discardTransferredGuest(user));
         assertThat(owners()).containsExactlyInAnyOrder("lookup:" + other, "answer:" + other, "answer:" + user,
                 "attribution:" + other);
-        inTransaction(() -> profiles.discardTransferredGuestAnswer(user));
+        inTransaction(() -> attributions.discardTransferredGuestAnswer(user));
         assertThat(owners()).containsExactlyInAnyOrder("lookup:" + other, "answer:" + other, "attribution:" + other);
     }
 
@@ -252,8 +255,8 @@ class ProfileStoreIT {
         attribution(boundary, "web_utm", "web", before);
         attribution(airbridge, "airbridge", "ios", before.minusSeconds(86_400));
 
-        assertThat(profiles.deleteExpiredWebAttributions(before)).isEqualTo(1);
-        assertThat(profiles.deleteExpiredWebAttributions(before)).isZero();
+        assertThat(attributions.deleteExpiredWebAttributions(before)).isEqualTo(1);
+        assertThat(attributions.deleteExpiredWebAttributions(before)).isZero();
         assertThat(jdbc.queryForList("SELECT user_id FROM user_signup_attributions", UUID.class))
                 .containsExactlyInAnyOrder(boundary, airbridge);
     }
@@ -341,21 +344,21 @@ class ProfileStoreIT {
 
         SignupAttribution attribution = new SignupAttribution("airbridge", "ios", "instagram", null, null, null, null, null,
                 null, null);
-        assertThat(statementsOf(() -> profiles.recordSignupAttribution(user, attribution, "app")))
+        assertThat(statementsOf(() -> attributions.recordSignupAttribution(user, attribution, "app")))
                 .containsExactly("select users for update", "insert user_signup_attributions on conflict");
-        assertThat(statementsOf(() -> profiles.recordAirbridgeDevice(other, "ios", DEVICE)))
+        assertThat(statementsOf(() -> attributions.recordAirbridgeDevice(other, "ios", DEVICE)))
                 .containsExactly("select users for update",
                         "insert user_airbridge_device_lookups user_signup_attributions on conflict");
-        assertThat(statementsOf(() -> profiles.recordDiscoveryAnswer(user, new DiscoveryAnswer("friend", null, null))))
+        assertThat(statementsOf(() -> attributions.recordDiscoveryAnswer(user, new DiscoveryAnswer("friend", null, null))))
                 .containsExactly("select users for update", "insert user_discovery_answers on conflict");
-        assertThat(statementsOf(() -> profiles.recordSignupAttribution(user("deactivated"), attribution, "app")))
+        assertThat(statementsOf(() -> attributions.recordSignupAttribution(user("deactivated"), attribution, "app")))
                 .as("탈퇴한 계정은 잠가 보고 끝난다").containsExactly("select users for update");
 
-        assertThat(statementsOf(() -> inTransaction(() -> profiles.discardTransferredGuest(user))))
+        assertThat(statementsOf(() -> inTransaction(() -> attributions.discardTransferredGuest(user))))
                 .containsExactly("delete user_signup_attributions", "delete user_airbridge_device_lookups");
-        assertThat(statementsOf(() -> inTransaction(() -> profiles.discardTransferredGuestAnswer(user))))
+        assertThat(statementsOf(() -> inTransaction(() -> attributions.discardTransferredGuestAnswer(user))))
                 .containsExactly("delete user_discovery_answers");
-        assertThat(statementsOf(() -> profiles.deleteExpiredWebAttributions(now)))
+        assertThat(statementsOf(() -> attributions.deleteExpiredWebAttributions(now)))
                 .containsExactly("delete user_signup_attributions");
         assertThat(statementsOf(() -> inTransaction(() -> erasure.erase(AccountErasureStep.SIGNUP_ATTRIBUTION, closing(user)))))
                 .containsExactly("delete user_signup_attributions", "delete user_airbridge_device_lookups");

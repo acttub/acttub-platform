@@ -32,6 +32,12 @@ interface PortfolioPhotoJpaRepository extends Repository<PortfolioPhotoEntity, U
     @Query("select p.id from PortfolioPhotoEntity p where p.userId = :userId and p.uploadedAt is not null")
     List<UUID> uploadedIdsOf(UUID userId);
 
+    @Query("select p.objectKey from PortfolioPhotoEntity p where p.uploadedAt is not null order by p.uploadedAt")
+    List<String> uploadedKeys();
+
+    @Query("select distinct p.userId from PortfolioPhotoEntity p where p.uploadedAt is null and p.expiresAt <= :before")
+    List<UUID> ownersOfExpired(Instant before);
+
     /** 시한이 지난 올리기를 잡는다. 지우기는 {@link #deleteRows} 로 이 행의 id 만 지운다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PortfolioPhotoEntity p where p.userId = :userId and p.uploadedAt is null and p.expiresAt <= :now")

@@ -6,27 +6,22 @@ import java.sql.Date;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.AccountErasureSequence;
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
-import com.acttub.actingapi.account.auth.app.RetentionPurge;
-import com.acttub.actingapi.account.profile.app.AccountCleanupLedger; import com.acttub.actingapi.account.profile.app.DiscoveryAnswerOwnership;
-import com.acttub.actingapi.account.profile.app.EntryMediaPurge;
+import com.acttub.actingapi.account.auth.app.PushTokenRevocation;
+import com.acttub.actingapi.account.profile.app.AccountCleanupLedger;
 import com.acttub.actingapi.account.profile.app.ProfileRepository;
-import com.acttub.actingapi.account.profile.app.PushTokenRevocation;
-import com.acttub.actingapi.account.profile.app.RetainedRecordings;
-import com.acttub.actingapi.account.profile.app.SignupAttributionOwnership;
-import com.acttub.actingapi.account.profile.app.VideoRetention;
+import com.acttub.actingapi.account.profile.app.ProfileService;
 import com.acttub.actingapi.account.profile.domain.Account;
-import com.acttub.actingapi.account.profile.domain.DiscoveryAnswer;
 import com.acttub.actingapi.account.profile.domain.NotificationSettings;
 import com.acttub.actingapi.account.profile.domain.Profile;
-import com.acttub.actingapi.account.profile.domain.SignupAttribution;
+import com.acttub.actingapi.integration.storage.StoredPhotos;
 import com.acttub.actingapi.platform.schema.ActingDirection;
 import com.acttub.actingapi.platform.schema.ActingExperience;
 import com.acttub.actingapi.platform.schema.ActingGoal;
@@ -40,8 +35,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
-class PostgresProfileRepository
-        implements ProfileRepository, SignupAttributionOwnership, DiscoveryAnswerOwnership {
+class PostgresProfileRepository implements ProfileRepository, StoredPhotos {
 
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
@@ -50,21 +44,6 @@ class PostgresProfileRepository
     /** 알림을 모두 끌 때 푸시 토큰을 지우는 주인. */
     private final PushTokenRevocation pushTokens;
 
-    /** 탈퇴 3년 뒤, 보관 동의로 남겨 두었던 영상을 파기한 것으로 적는 주인. */
-    private final VideoRetention retainedVideos;
-
-    /** 탈퇴 3년 뒤의 파기에서 계정 행과 신원 해시를 고치는 주인. */
-    private final RetentionPurge retentionPurge;
-
-    /** 탈퇴 3년 뒤, 보관 동의로 남겨 두었던 참여작의 모자이크본·공유 프레임 객체를 지우는 주인. */
-    private final EntryMediaPurge retainedEntryMedia;
-
-    /** 탈퇴 3년 뒤, 보관 동의로 남겨 두었던 리딩 녹음을 지우는 주인. */
-    private final RetainedRecordings retainedRecordings;
-
-    /** 계정을 닫는 순서. 표는 각 주인이 고치고 이 저장소는 트랜잭션만 연다. */
-    private final AccountErasureSequence closing;
-
     private final AccountRowLock accountRows;
 
     PostgresProfileRepository(
@@ -72,26 +51,16 @@ class PostgresProfileRepository
             PlatformTransactionManager transactionManager,
             AccountCleanupLedger cleanups,
             PushTokenRevocation pushTokens,
-            VideoRetention retainedVideos,
-            RetentionPurge retentionPurge,
-            EntryMediaPurge retainedEntryMedia,
-            RetainedRecordings retainedRecordings,
-            AccountErasureSequence closing,
             AccountRowLock accountRows) {
-        this.accountRows = accountRows;
         this.entityManager = entityManager;
         this.transaction = new TransactionTemplate(transactionManager);
         this.cleanups = cleanups;
         this.pushTokens = pushTokens;
-        this.retainedVideos = retainedVideos;
-        this.retentionPurge = retentionPurge;
-        this.retainedEntryMedia = retainedEntryMedia;
-        this.retainedRecordings = retainedRecordings;
-        this.closing = closing;
+        this.accountRows = accountRows;
     }
 
     /**
-     * 회원 자료를 쓰는 트랜잭션의 첫 문장. 탈퇴({@link #withdraw})가 잡는 것과 <b>같은 {@code users} 행</b>을
+     * 회원 자료를 쓰는 트랜잭션의 첫 문장. 탈퇴({@link PostgresAccountClosure#withdraw})가 잡는 것과 <b>같은 {@code users} 행</b>을
      * 잡고 활성인지 본다.
      *
      * <p>게이트의 계정 상태 확인은 요청의 앞머리에서 끝난다. 그 뒤에 다른 기기의 탈퇴가 커밋되면, 이 확인이
@@ -105,13 +74,18 @@ class PostgresProfileRepository
     }
 
     /**
-     * 계정 뼈대와 프로필을 한 번에 읽는다. 게이트가 요청마다 부르므로 질의는 하나다.
+     * 계정 뼈대와 프로필을 한 번에 읽는다.
      *
      * <p>게스트 여부는 신원으로 판정한다 — 신원이 있고 전부 {@code guest} 면 게스트다. 프로필 행이
      * 없으면(LEFT JOIN 이 비면) 프로필은 {@code null} 이다.
      */
     @Override
     public Account find(UUID userId) {
+        return findAll(List.of(userId)).stream().findFirst().orElse(null);
+    }
+
+    @Override
+    public List<Account> findAll(Collection<UUID> userIds) {
         List<Tuple> rows = list(entityManager.createNativeQuery("""
                 SELECT users.id,users.email,users.status,
                        (EXISTS (SELECT 1 FROM user_identities
@@ -131,10 +105,44 @@ class PostgresProfileRepository
                         WHERE user_profile_directions.user_id=users.id) AS directions
                 FROM users
                 LEFT JOIN user_profiles ON user_profiles.user_id=users.id
-                WHERE users.id=:userId
+                WHERE users.id IN (:userIds)
                 """, Tuple.class)
-                .setParameter("userId", userId));
-        return rows.isEmpty() ? null : account(rows.getFirst());
+                .setParameter("userIds", userIds));
+        return rows.stream().map(row -> account(row)).toList();
+    }
+
+    /** 게이트가 요청마다 부르므로 판정에 드는 칸만 읽는다. 무엇이 필수인지는 {@link Profile#complete} 가 정한다. */
+    @Override
+    public boolean profileComplete(UUID userId) {
+        List<Tuple> rows = entityManager.createQuery("""
+                        select p.name as name, p.gender as gender, p.birthDate as birthDate, p.experience as experience,
+                               p.goal as goal, d.direction as direction
+                        from UserProfileEntity p
+                        left join UserProfileDirectionEntity d on d.userId = p.userId
+                        where p.userId = :userId
+                        """, Tuple.class)
+                .setParameter("userId", userId)
+                .getResultList();
+        if (rows.isEmpty()) {
+            return false;
+        }
+        Tuple row = rows.getFirst();
+        return new Profile(
+                row.get("name", String.class),
+                dbValue(row.get("gender", ProfileGender.class)),
+                row.get("birthDate", LocalDate.class),
+                rows.stream()
+                        .map(each -> dbValue(each.get("direction", ActingDirection.class)))
+                        .filter(Objects::nonNull)
+                        .toList(),
+                dbValue(row.get("experience", ActingExperience.class)),
+                dbValue(row.get("goal", ActingGoal.class)),
+                null,
+                null).complete();
+    }
+
+    private static String dbValue(PgEnum value) {
+        return value == null ? null : value.dbValue();
     }
 
     /**
@@ -213,72 +221,6 @@ class PostgresProfileRepository
     }
 
     @Override
-    public List<UUID> idleGuests(Instant lastActiveBefore) {
-        return list(entityManager.createNativeQuery("""
-                SELECT users.id
-                FROM users
-                WHERE users.status='active'
-                  AND EXISTS (SELECT 1 FROM user_identities
-                              WHERE user_identities.user_id=users.id)
-                  AND NOT EXISTS (SELECT 1 FROM user_identities
-                                  WHERE user_identities.user_id=users.id
-                                    AND user_identities.provider<>'guest')
-                  AND GREATEST(
-                        users.created_at,
-                        COALESCE((SELECT max(issued_at) FROM refresh_tokens
-                                  WHERE refresh_tokens.user_id=users.id),users.created_at),
-                        COALESCE((SELECT max(created_at) FROM upload_intents
-                                  WHERE upload_intents.user_id=users.id),users.created_at),
-                        COALESCE((SELECT max(created_at) FROM scripts
-                                  WHERE scripts.user_id=users.id),users.created_at),
-                        COALESCE((SELECT max(updated_at) FROM reading_sessions
-                                  WHERE reading_sessions.user_id=users.id),users.created_at),
-                        COALESCE((SELECT max(updated_at) FROM reading_recordings
-                                  WHERE reading_recordings.user_id=users.id),users.created_at),
-                        COALESCE((SELECT max(updated_at) FROM line_memorization
-                                  WHERE line_memorization.user_id=users.id),users.created_at)) < :cutoff
-                ORDER BY users.created_at,users.id
-                """, Tuple.class)
-                .setParameter("cutoff", lastActiveBefore.atOffset(ZoneOffset.UTC))).stream()
-                .map(row -> row.get("id", UUID.class))
-                .toList();
-    }
-
-    /**
-     * 탈퇴 3년 뒤의 파기. 해시 행을 지우는 것과 영상·녹음 삭제를 장부에 올리는 것이 한 트랜잭션이어야 "해시는 지워졌는데 영상은
-     * 남은" 계정이 생기지 않는다. 해시 보관 기간이 곧 영상 보관 기간이다(ADR-029). 여기서 트랜잭션을 열고, 표를 고치고 객체
-     * 삭제를 장부에 올리는 것은 주인({@link RetentionPurge}, {@link VideoRetention}, {@link EntryMediaPurge},
-     * {@link RetainedRecordings})이 한다.
-     */
-    @Override
-    public List<UUID> purgeRetained(Instant deactivatedBefore, Instant now) {
-        return transaction.execute(status -> {
-            List<UUID> expired = retentionPurge.lockExpired(deactivatedBefore);
-            List<UUID> cleanups = new ArrayList<>();
-            for (UUID userId : expired) {
-                // 보관 동의로 남겨 두었던 영상도 이제 파일이 없다 — 행과 최소 메타만 남긴다.
-                cleanups.addAll(retainedVideos.purgeFilesOf(userId, now));
-                cleanups.addAll(retainedEntryMedia.purgeOf(userId, now));
-                // 보관 동의로 남겨 두었던 리딩 녹음(음성과 전사)은 행째 지우고 객체는 장부로 간다(specs/reading).
-                cleanups.addAll(retainedRecordings.purgeOf(userId, now));
-                retentionPurge.complete(userId, now);
-            }
-            return List.copyOf(cleanups);
-        });
-    }
-
-    @Override
-    public int deleteExpiredWebAttributions(Instant before) {
-        return transaction.execute(status -> entityManager.createQuery("""
-                        delete from UserSignupAttributionEntity a
-                        where a.source = 'web_utm'
-                          and a.recordedAt < :before
-                        """)
-                .setParameter("before", before)
-                .executeUpdate());
-    }
-
-    @Override
     public NotificationSettings notificationSettings(UUID userId) {
         List<Tuple> rows = entityManager.createQuery("""
                         select p.notifyAnalysisDone as notify_analysis_done, p.notifyChallenge as notify_challenge,
@@ -289,113 +231,6 @@ class PostgresProfileRepository
                 .setParameter("userId", userId)
                 .getResultList();
         return rows.isEmpty() ? null : settings(rows.getFirst());
-    }
-
-    /**
-     * 처음 온 값만 남긴다 — {@code ON CONFLICT DO NOTHING}. 탈퇴와 겹치면 같은 {@code users} 행을 잡고
-     * 활성인지 본다({@link #lockActive}): 탈퇴가 먼저면 쓰지 않는다. 탈퇴는 이 표의 행을 지우므로, 확인 없이 쓰면
-     * 파기한 유입 기록이 다시 생긴다.
-     */
-    @Override
-    public boolean recordSignupAttribution(UUID userId, SignupAttribution attribution, String recordedVia) {
-        return Boolean.TRUE.equals(transaction.execute(status -> {
-            if (!lockActive(userId)) {
-                return false;
-            }
-            entityManager.createQuery("""
-                            insert into UserSignupAttributionEntity
-                                (userId, source, platform, channel, medium, campaign, adGroup, adCreative, content, term,
-                                 subPublisher, recordedVia)
-                            values
-                                (:userId, :source, :platform, :channel, :medium, :campaign, :adGroup, :adCreative, :content,
-                                 :term, :subPublisher, :recordedVia)
-                            on conflict (userId) do nothing
-                            """)
-                    .setParameter("userId", userId)
-                    .setParameter("source", attribution.source())
-                    .setParameter("platform", attribution.platform())
-                    .setParameter("channel", attribution.channel())
-                    .setParameter("medium", attribution.medium())
-                    .setParameter("campaign", attribution.campaign())
-                    .setParameter("adGroup", attribution.adGroup())
-                    .setParameter("adCreative", attribution.adCreative())
-                    .setParameter("content", attribution.content())
-                    .setParameter("term", attribution.term())
-                    .setParameter("subPublisher", attribution.subPublisher())
-                    .setParameter("recordedVia", recordedVia)
-                    .executeUpdate();
-            return true;
-        }));
-    }
-
-    /**
-     * 유입 기록이 아직 없을 때만, 계정마다 한 줄만 둔다(V43). 활성 계정을 먼저 잡는 이유는 유입 기록과 같다 — 탈퇴가 이 표의
-     * 줄을 지우므로 확인 없이 쓰면 파기한 기기 ID 가 되살아난다.
-     */
-    @Override
-    public boolean recordAirbridgeDevice(UUID userId, String platform, String deviceUuid) {
-        return Boolean.TRUE.equals(transaction.execute(status -> {
-            if (!lockActive(userId)) {
-                return false;
-            }
-            entityManager.createQuery("""
-                            insert into UserAirbridgeDeviceLookupEntity (userId, platform, deviceUuid)
-                            select :userId, :platform, :deviceUuid
-                            where not exists (select 1 from UserSignupAttributionEntity a where a.userId = :userId)
-                            on conflict do nothing
-                            """)
-                    .setParameter("userId", userId)
-                    .setParameter("platform", platform)
-                    .setParameter("deviceUuid", deviceUuid)
-                    .executeUpdate();
-            return true;
-        }));
-    }
-
-    /**
-     * 처음 답만 남긴다 — {@code ON CONFLICT DO NOTHING}. 유입 광고 기록과 같은 이유로 활성 계정을 먼저 잡는다
-     * ({@link #lockActive}): 탈퇴가 먼저면 쓰지 않는다. 탈퇴는 이 표의 행을 지운다.
-     */
-    @Override
-    public boolean recordDiscoveryAnswer(UUID userId, DiscoveryAnswer answer) {
-        return Boolean.TRUE.equals(transaction.execute(status -> {
-            if (!lockActive(userId)) {
-                return false;
-            }
-            entityManager.createQuery("""
-                            insert into UserDiscoveryAnswerEntity (userId, source, detail, otherText)
-                            values (:userId, :source, :detail, :otherText)
-                            on conflict (userId) do nothing
-                            """)
-                    .setParameter("userId", userId)
-                    .setParameter("source", answer.source())
-                    .setParameter("detail", answer.detail())
-                    .setParameter("otherText", answer.otherText())
-                    .executeUpdate();
-            return true;
-        }));
-    }
-
-    /**
-     * 이관으로 닫힐 게스트의 유입 기록을 지운다. 회원이 게스트 뒤에 새로 가입한 계정인지 증명할 신호가 없으므로
-     * 회원에게 옮기지 않는다. 기존 회원의 과거 가입 출처를 웹 재방문의 UTM으로 오염시키지 않는 쪽이 안전하다.
-     */
-    @Override
-    public void discardTransferredGuest(UUID guestId) {
-        entityManager.createQuery("delete from UserSignupAttributionEntity a where a.userId = :guestId")
-                .setParameter("guestId", guestId)
-                .executeUpdate();
-        entityManager.createQuery("delete from UserAirbridgeDeviceLookupEntity l where l.userId = :guestId")
-                .setParameter("guestId", guestId)
-                .executeUpdate();
-    }
-
-    /** 가입 직후 답한 유입 경로도 회원에게 옮기지 않는다. */
-    @Override
-    public void discardTransferredGuestAnswer(UUID guestId) {
-        entityManager.createQuery("delete from UserDiscoveryAnswerEntity a where a.userId = :guestId")
-                .setParameter("guestId", guestId)
-                .executeUpdate();
     }
 
     /**
@@ -491,6 +326,13 @@ class PostgresProfileRepository
     }
 
     @Override
+    public List<String> photoKeys() {
+        return entityManager.createQuery(
+                "select p.photoKey from UserProfileEntity p where p.photoKey is not null order by p.userId", String.class)
+                .getResultList();
+    }
+
+    @Override
     public PhotoUpload pendingPhotoUpload(UUID userId) {
         List<Tuple> rows = entityManager.createQuery("""
                         select p.photoUploadKey as photo_upload_key, p.photoUploadMimeType as photo_upload_mime_type,
@@ -566,50 +408,52 @@ class PostgresProfileRepository
                 : null);
     }
 
-    /** 쓰이던 사진은 올리기 주소가 이미 끝난 객체라 바로 지워도 된다. */
+    @Override
+    public void discardAbandonedPhotoUploads(Instant expiredBefore, Instant now) {
+        List<UUID> owners = entityManager.createQuery("""
+                        select p.userId from UserProfileEntity p
+                        where p.photoUploadKey is not null and p.photoUploadExpiresAt <= :before
+                        """, UUID.class)
+                .setParameter("before", expiredBefore)
+                .getResultList();
+        for (UUID owner : owners) {
+            transaction.executeWithoutResult(status -> discardAbandonedPhotoUpload(owner, expiredBefore, now));
+        }
+    }
+
+    /** 올리기 시작·끝·탈퇴가 모두 같은 {@code users} 행을 먼저 잡으므로, 잡은 뒤에 읽은 키는 비울 때까지 바뀌지 않는다. */
+    private void discardAbandonedPhotoUpload(UUID userId, Instant expiredBefore, Instant now) {
+        if (!lockActive(userId)) {
+            return;
+        }
+        List<String> abandoned = entityManager.createQuery("""
+                        select p.photoUploadKey from UserProfileEntity p
+                        where p.userId = :userId and p.photoUploadKey is not null and p.photoUploadExpiresAt <= :before
+                        """, String.class)
+                .setParameter("userId", userId)
+                .setParameter("before", expiredBefore)
+                .getResultList();
+        if (abandoned.isEmpty()) {
+            return;
+        }
+        entityManager.createQuery("""
+                        update UserProfileEntity p
+                        set p.photoUploadKey = null, p.photoUploadMimeType = null, p.photoUploadSizeBytes = null,
+                            p.photoUploadExpiresAt = null
+                        where p.userId = :userId
+                        """)
+                .setParameter("userId", userId)
+                .executeUpdate();
+        cleanups.schedule(userId, abandoned, now, now);
+    }
+
+    /** 확정할 때 주소의 시한을 비우므로, 방금 받은 주소로 보고 그 수명만큼 뒤에 한 번 더 지운다. */
     private List<UUID> scheduleReplaced(UUID userId, Instant now, jakarta.persistence.Query query) {
         List<Tuple> rows = list(query);
         String replaced = rows.isEmpty() ? null : rows.getFirst().get("replaced", String.class);
-        return replaced == null ? List.of() : List.of(cleanups.schedule(userId, List.of(replaced), now, now));
-    }
-
-    /**
-     * 탈퇴 트랜잭션 (account.withdraw, ADR-029).
-     *
-     * <p>행을 지우지 않는다 — 연습 기록과 남의 화면에 얽힌 행이 {@code user_id} 를 참조하므로 지우면
-     * 남의 흐름이 깨진다. 대신 바로 알아보게 하는 것을 파기하고, 나머지는 사람과 끊어 남긴다.
-     * <b>상태 전환과 파기가 한 트랜잭션이다</b> — 나누면 중간 실패 시 "탈퇴했는데 refresh 는 살아
-     * 있는" 계정이 남는다. 여기서 트랜잭션을 열고, 순서는 {@link AccountErasureSequence#close} 가 정한다.
-     *
-     * <ul>
-     *   <li>파기: 이메일, 프로필의 이름·사진·소개, 신원의 제공자 ID 와 토큰, 리프레시·푸시 토큰, 이관
-     *       코드, 포트폴리오(행째).</li>
-     *   <li>가명처리: 생년월일을 5세 단위 연령대로 뭉개고 원래 값은 지운다. 성별·방향·경력·목표와 배우
-     *       기억은 남는다. 알림 토글은 끈다.</li>
-     *   <li>신원은 서버 비밀키의 HMAC 만 {@code uid_hash} 에 남긴다. 해제에 쓸 값(애플 토큰, 카카오
-     *       회원번호, 네이버 refresh token)은 <b>파기 전에</b> 정리 장부로 옮긴다.</li>
-     *   <li>영상 객체는 "탈퇴 후 영상·녹음 보관·활용"에 동의한 사람 것만 남긴다. 현재 판에 답하지
-     *       않았으면 거절로 본다. 사진 객체는 언제나 지운다. 객체 삭제도 장부로 간다.</li>
-     *   <li>진행 중인 비동기 작업은 실패로 닫고 lease 를 뗀다 — 돌고 있던 워커의 완료는 lease 가
-     *       맞지 않아 통째로 롤백되므로 결과가 저장되지 않는다.</li>
-     * </ul>
-     *
-     * <p>표는 각 주인이 {@code AccountErasure} 를 구현해 고친다(ADR-040). 이 저장소는 남의 표를 모른다.
-     *
-     * <p>이미 탈퇴한 계정이면 <b>최초 탈퇴 시각을 유지</b>한다. 파기는 멱등하게 다시 돈다.
-     */
-    @Override
-    public Withdrawn withdraw(UUID userId, Instant now, LocalDate today) {
-        return transaction.execute(status -> {
-            AccountErasureSequence.Closed closed = closing.close(userId, now, today);
-            return closed == null ? null : new Withdrawn(closed.deactivatedAt(), closed.cleanupOperationIds());
-        });
-    }
-
-    /** 만 14세 미만 계정 닫기. 여기서 트랜잭션을 열고, 순서는 {@link AccountErasureSequence#closeUnderage} 가 정한다. */
-    @Override
-    public List<UUID> closeUnderage(UUID userId, Instant now, LocalDate today) {
-        return transaction.execute(status -> closing.closeUnderage(userId, now, today));
+        return replaced == null
+                ? List.of()
+                : cleanups.scheduleTwice(userId, List.of(replaced), now, now.plus(ProfileService.PHOTO_UPLOAD_TTL));
     }
 
     private static Account account(Tuple row) {

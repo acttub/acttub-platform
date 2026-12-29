@@ -6,6 +6,7 @@ import com.acttub.actingapi.account.portfolio.app.PortfolioPhotoStorage;
 import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.integration.storage.UploadedPhoto;
 import org.springframework.stereotype.Component;
 
 /**
@@ -37,6 +38,11 @@ class ObjectStoragePortfolioPhotos implements PortfolioPhotoStorage {
     public Long sizeOf(String objectKey) {
         StoredObjectMetadata metadata = storage().head(objectKey);
         return metadata == null ? null : metadata.sizeBytes();
+    }
+
+    @Override
+    public boolean removeMetadata(String objectKey, String mimeType, long sizeBytes) {
+        return UploadedPhoto.accept(storage(), objectKey, mimeType, sizeBytes);
     }
 
     @Override

@@ -1,29 +1,27 @@
 package com.acttub.actingapi.account.profile.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.math.BigInteger;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
-import com.acttub.actingapi.account.auth.app.PendingConsentDocuments;
 import com.acttub.actingapi.account.profile.domain.Account;
-import com.acttub.actingapi.account.profile.domain.AirbridgeDevice;
-import com.acttub.actingapi.account.profile.domain.DiscoveryAnswer;
 import com.acttub.actingapi.account.profile.domain.KoreanAge;
 import com.acttub.actingapi.account.profile.domain.NotificationSettings;
 import com.acttub.actingapi.account.profile.domain.Profile;
 import com.acttub.actingapi.account.profile.domain.ProfileLabels;
-import com.acttub.actingapi.account.profile.domain.SignupAttribution;
-import com.acttub.actingapi.integration.airbridge.AirbridgeAttributionClient;
 import com.acttub.actingapi.integration.storage.PhotoUploadType;
 import com.acttub.actingapi.platform.security.ProfileGate;
 import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -35,34 +33,25 @@ import org.springframework.stereotype.Service;
 @Service
 public class ProfileService implements ProfileGate {
 
-    /** 만 나이와 "미래 날짜"를 세는 날짜 기준. 폰의 시간대와 무관하다. */
-    public static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-
     /** 서명 주소와 대기 중인 올리기의 수명. 둘이 같은 값이어야 주소가 살아 있는 동안만 확정된다. */
-    static final Duration PHOTO_UPLOAD_TTL = Duration.ofMinutes(30);
+    public static final Duration PHOTO_UPLOAD_TTL = Duration.ofMinutes(30);
 
     private static final int PHOTO_VIEW_SECONDS = 60 * 60;
 
     private final ProfileRepository profiles;
+    private final AccountClosure closure;
     private final ProfilePhotoStorage photos;
     private final AccountCleanupLedger cleanup;
     private final Clock clock;
-    private final AirbridgeAttributionClient airbridge;
-    private final PendingConsentDocuments consents;
-    private final String airbridgeDeviceMinPrivacyVersion;
 
     public ProfileService(
             ProfileRepository profiles,
+            AccountClosure closure,
             ProfilePhotoStorage photos,
             AccountCleanupLedger cleanup,
-            Clock clock,
-            AirbridgeAttributionClient airbridge,
-            PendingConsentDocuments consents,
-            @Value("${AIRBRIDGE_DEVICE_MIN_PRIVACY_VERSION:v9}") String airbridgeDeviceMinPrivacyVersion) {
-        this.airbridge = airbridge;
-        this.consents = consents;
-        this.airbridgeDeviceMinPrivacyVersion = airbridgeDeviceMinPrivacyVersion;
+            Clock clock) {
         this.profiles = profiles;
+        this.closure = closure;
         this.photos = photos;
         this.cleanup = cleanup;
         this.clock = clock;
@@ -73,25 +62,23 @@ public class ProfileService implements ProfileGate {
     }
 
     /**
-     * 남의 공개 정보. 1:1 메시지가 읽는다. 공개하는 것은 이름과 사진뿐이고, 계정 상태(활성·회원)는 보낼 수 있는지 가르는 데만
-     * 쓴다. 계정이 없으면 {@code null} 이다.
+     * 남들의 공개 정보, 계정 id 로. 1:1 메시지가 읽는다. 공개하는 것은 이름과 사진뿐이고, 계정 상태(활성·회원)는 보낼 수 있는지
+     * 가르는 데만 쓴다. 없는 계정은 들어 있지 않다.
      */
-    public PublicPerson publicPersonOf(UUID userId) {
-        Account account = profiles.find(userId);
-        if (account == null) {
-            return null;
+    public Map<UUID, PublicPerson> publicPeopleOf(Collection<UUID> userIds) {
+        if (userIds.isEmpty()) {
+            return Map.of();
         }
-        return new PublicPerson(
+        return profiles.findAll(userIds).stream().collect(Collectors.toMap(Account::id, account -> new PublicPerson(
                 account.profile() == null ? null : account.profile().name(),
                 view(account).photoUrl(),
                 "active".equals(account.status()),
-                "member".equals(account.accountType()));
+                "member".equals(account.accountType()))));
     }
 
     @Override
     public boolean completeFor(UUID userId) {
-        Account account = profiles.find(userId);
-        return account != null && account.profileComplete();
+        return profiles.profileComplete(userId);
     }
 
     /**
@@ -144,15 +131,7 @@ public class ProfileService implements ProfileGate {
         InputCharset.require(submitted.name(), submitted.bio(), submitted.goal());
         Account before = require(profiles.find(userId));
         if (KoreanAge.underMinimum(submitted.birthDate(), today())) {
-            if (before.profileComplete()) {
-                throw new ApiException(422, "under_14");
-            }
-            // 탈퇴와 같은 순서로 닫아 제공자 해제(애플 토큰 폐기)와 객체 삭제를 정리 장부에 올리고, 끝에 계정 행을
-            // 지운다(SOMA-1166). 장부의 일은 탈퇴와 같이 트랜잭션 밖에서 시도한다.
-            List<UUID> cleanups = profiles.closeUnderage(userId, clock.instant(), today());
-            if (cleanups != null) {
-                cleanup.attempt(cleanups);
-            }
+            eraseUnderage(before);
             throw new ApiException(422, "under_14_account_closed");
         }
         Profile kept = before.profile();
@@ -170,6 +149,32 @@ public class ProfileService implements ProfileGate {
             throw refused(userId);
         }
         return view(saved);
+    }
+
+    /**
+     * 가입 게이트에서 만 14세 미만 생년월일을 고른 사람이 안내를 확인하면 그 계정을 파기한다. 나머지 다섯 항목을 아직 받지 않아
+     * {@link #saveProfile} 로는 올 수 없는 자리다. 넣은 생년월일은 저장하지 않는다.
+     */
+    public void closeUnderage(UUID userId, LocalDate birthDate) {
+        Account before = require(profiles.find(userId));
+        if (!KoreanAge.underMinimum(birthDate, today())) {
+            throw new ApiException(422, "not_under_14");
+        }
+        eraseUnderage(before);
+    }
+
+    /**
+     * 가입 중인 계정이면 파기한다. 탈퇴와 같은 순서로 닫아 제공자 해제(애플 토큰 폐기)와 객체 삭제를 정리 장부에 올리고, 끝에
+     * 계정 행을 지운다(SOMA-1166). 장부의 일은 탈퇴와 같이 트랜잭션 밖에서 시도한다. 프로필이 이미 완성된 회원은 거절만 한다.
+     */
+    private void eraseUnderage(Account account) {
+        if (account.profileComplete()) {
+            throw new ApiException(422, "under_14");
+        }
+        List<UUID> cleanups = closure.closeUnderage(account.id(), clock.instant(), today());
+        if (cleanups != null) {
+            cleanup.attempt(cleanups);
+        }
     }
 
     public NotificationSettings notificationSettings(UUID userId) {
@@ -195,51 +200,6 @@ public class ProfileService implements ProfileGate {
     }
 
     /**
-     * 가입 계정의 유입 광고를 적는다(SOMA-588). 처음 온 값만 남고 다시 와도 204 다 — 앱이 재시도해도 안전하다.
-     * 적을 수 없는 계정(없음·탈퇴)은 다른 회원 자료 쓰기와 같이 거절한다.
-     */
-    public void recordSignupAttribution(UUID userId, SignupAttribution attribution, String recordedVia) {
-        if (!profiles.recordSignupAttribution(userId, attribution, recordedVia)) {
-            throw refused(userId);
-        }
-    }
-
-    /**
-     * 앱이 SDK 콜백으로 귀속을 못 보낼 때를 대비해 Airbridge 기기 ID 를 잠깐 둔다(SOMA-643). 서버가 Airbridge 에서 귀속을
-     * 가져오는 기능이 꺼져 있으면(API 토큰 없음) 기기 ID 를 받아 두지 않고 204 로 끝낸다. 적을 수 없는 계정은 거절한다.
-     */
-    public void recordAirbridgeDevice(UUID userId, String platform, String deviceUuid) {
-        if (!airbridge.enabled() || !deviceConsentPublished()) {
-            return;
-        }
-        if (!profiles.recordAirbridgeDevice(userId, platform, deviceUuid)) {
-            throw refused(userId);
-        }
-    }
-
-    /**
-     * 기기 ID 를 받는다는 내용이 담긴 개인정보 수집·이용 동의 판이 현재 판인가. 현재 판은 동의 기능이 정한 것(종류별 가장 최근
-     * 공개)을 그대로 쓴다. 이 판이 공개되기 전에는 게이트를 통과한 회원도 그 내용에 동의한 적이 없다.
-     */
-    private boolean deviceConsentPublished() {
-        return consents.currentDocuments().stream()
-                .filter(document -> "privacy".equals(document.type()))
-                .anyMatch(document -> AirbridgeDevice.privacyVersionAtLeast(
-                        document.version(), airbridgeDeviceMinPrivacyVersion));
-    }
-
-    /**
-     * 가입 직후 답한 "처음 어디서 알게 됐어요?"를 적는다(SOMA-649). 처음 답만 남고 다시 와도 204 다.
-     * 적을 수 없는 계정(없음·탈퇴)은 유입 광고 기록과 같이 거절한다.
-     */
-    public void recordDiscoveryAnswer(UUID userId, DiscoveryAnswer answer) {
-        InputCharset.require(answer.otherText());
-        if (!profiles.recordDiscoveryAnswer(userId, answer)) {
-            throw refused(userId);
-        }
-    }
-
-    /**
      * 탈퇴. 파기와 상태 전환은 한 트랜잭션이고, 객체 삭제와 제공자 해제는 그 <b>뒤에</b> 시도한다 —
      * 바깥 호출이 실패해도 탈퇴는 끝났고, 실패한 것은 장부가 다시 시도한다 — 제공자 해제는 7일까지, 객체 삭제는 성공할 때까지 ({@link AccountCleanupLedger}).
      *
@@ -249,7 +209,7 @@ public class ProfileService implements ProfileGate {
      * @return 최초 탈퇴 시각
      */
     public Instant withdraw(UUID userId) {
-        ProfileRepository.Withdrawn withdrawn = profiles.withdraw(userId, clock.instant(), today());
+        AccountClosure.Withdrawn withdrawn = closure.withdraw(userId, clock.instant(), today());
         if (withdrawn == null) {
             throw userNotFound();
         }
@@ -272,8 +232,8 @@ public class ProfileService implements ProfileGate {
         photos.requireConfigured();
         long size = sizeBytes.longValueExact();
         Instant expiresAt = clock.instant().plus(PHOTO_UPLOAD_TTL);
-        String objectKey = "users/" + userId + "/profile/"
-                + UUID.randomUUID().toString().replace("-", "")
+        // 이 이름이 든 주소를 다른 사람도 받는다. 회원 번호를 넣지 않는다.
+        String objectKey = "profile/" + UUID.randomUUID().toString().replace("-", "")
                 + PhotoUploadType.objectSuffix(contentType);
         String uploadUrl = photos.presignUpload(
                 objectKey, contentType, size, Math.toIntExact(PHOTO_UPLOAD_TTL.toSeconds()));
@@ -297,6 +257,9 @@ public class ProfileService implements ProfileGate {
         }
         if (stored != pending.sizeBytes()) {
             throw new ApiException(409, "upload_size_mismatch");
+        }
+        if (!photos.removeMetadata(pending.objectKey(), pending.mimeType(), stored)) {
+            throw new ApiException(415, "unsupported_media_type");
         }
         List<UUID> replaced = profiles.completePhotoUpload(userId, pending.objectKey(), clock.instant());
         if (replaced == null) {
@@ -343,7 +306,7 @@ public class ProfileService implements ProfileGate {
      * (403 {@code account_deactivated})을 그대로 준다 — 앱은 그 사유로 기기의 자료를 지운다. 쓰지 않는다는
      * 판정은 저장 트랜잭션이 이미 내렸고, 여기서는 사유만 고른다.
      */
-    private ApiException refused(UUID userId) {
+    ApiException refused(UUID userId) {
         Account account = profiles.find(userId);
         return account != null && "deactivated".equals(account.status())
                 ? new ApiException(403, "account_deactivated")

@@ -6,6 +6,7 @@ import com.acttub.actingapi.account.profile.app.ProfilePhotoStorage;
 import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.integration.storage.UploadedPhoto;
 import org.springframework.stereotype.Component;
 
 /**
@@ -39,13 +40,13 @@ class ObjectStorageProfilePhotos implements ProfilePhotoStorage {
     }
 
     @Override
-    public String viewUrl(String objectKey, int expiresInSeconds) {
-        return configured.map(storage -> storage.presignPlayback(objectKey, expiresInSeconds)).orElse(null);
+    public boolean removeMetadata(String objectKey, String mimeType, long sizeBytes) {
+        return UploadedPhoto.accept(storage(), objectKey, mimeType, sizeBytes);
     }
 
     @Override
-    public void delete(String objectKey) {
-        storage().delete(objectKey);
+    public String viewUrl(String objectKey, int expiresInSeconds) {
+        return configured.map(storage -> storage.presignPlayback(objectKey, expiresInSeconds)).orElse(null);
     }
 
     private ObjectStorage storage() {

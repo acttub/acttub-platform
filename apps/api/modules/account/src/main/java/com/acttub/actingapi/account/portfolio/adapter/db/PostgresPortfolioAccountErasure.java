@@ -1,5 +1,6 @@
 package com.acttub.actingapi.account.portfolio.adapter.db;
 
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -9,6 +10,7 @@ import com.acttub.actingapi.account.auth.app.AccountErasure;
 import com.acttub.actingapi.account.auth.app.AccountErasureStep;
 import com.acttub.actingapi.account.auth.app.ClosingAccount;
 import com.acttub.actingapi.account.portfolio.app.PortfolioPhotoCleanup;
+import com.acttub.actingapi.account.portfolio.schema.PortfolioPhotoEntity;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 
@@ -38,13 +40,17 @@ class PostgresPortfolioAccountErasure implements AccountErasure {
 
     @Override
     public List<UUID> erase(AccountErasureStep step, ClosingAccount account) {
-        List<String> photoKeys = entityManager
-                .createQuery("select p.objectKey from PortfolioPhotoEntity p where p.userId = :userId", String.class)
+        List<PortfolioPhotoEntity> photos = entityManager
+                .createQuery("select p from PortfolioPhotoEntity p where p.userId = :userId", PortfolioPhotoEntity.class)
                 .setParameter("userId", account.userId())
                 .getResultList();
-        List<UUID> scheduled = photoKeys.isEmpty()
+        List<UUID> scheduled = photos.isEmpty()
                 ? List.of()
-                : List.of(cleanups.schedule(account.userId(), photoKeys, account.now(), account.now()));
+                : cleanups.scheduleTwice(
+                        account.userId(),
+                        photos.stream().map(PortfolioPhotoEntity::getObjectKey).toList(),
+                        account.now(),
+                        photos.stream().map(PortfolioPhotoEntity::getExpiresAt).max(Instant::compareTo).orElseThrow());
         entityManager.createQuery("delete from PortfolioEntity p where p.userId = :userId")
                 .setParameter("userId", account.userId())
                 .executeUpdate();

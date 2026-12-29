@@ -1,8 +1,9 @@
 import { ACTTUB_CLIENT, API_BASE_URL } from "../../config/env";
-import { parsePayload } from "../../auth/auth-request";
+import type { SignupUtm } from "../../analytics/signup-utm";
+import { postAuth } from "../../auth/auth-request";
 import { clearTokens, getRefreshToken, type AuthUser, type TokenPair } from "../../auth/token-store";
 import { apiFetch } from "./client";
-import { NetworkError, responseError } from "./errors";
+import { responseError } from "./errors";
 import type { ConsentDocument } from "./types";
 
 /**
@@ -29,17 +30,7 @@ export type Me = {
 };
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Acttub-Client": ACTTUB_CLIENT, "Accept-Language": "ko" },
-      body: JSON.stringify(body),
-    });
-  } catch (error) {
-    throw new NetworkError("네트워크 요청에 실패했습니다.", { cause: error });
-  }
-  const payload = await parsePayload(response, "API");
+  const { response, payload } = await postAuth(path, "로그인", body);
   if (!response.ok) throw responseError(response, payload);
   return payload as T;
 }
@@ -56,9 +47,12 @@ export function login(input: LoginInput): Promise<LoginResult> {
   return post<LoginResult>("/v2/auth/login", input);
 }
 
-/** 가입 동의 제출. 통과하는 순간 계정이 생긴다. 만 14세 확인은 화면에서 받은 뒤에만 부른다. */
-export function signup(signupToken: string, decisions: SignupDecision[]): Promise<TokenPair> {
-  return post<TokenPair>("/v2/auth/signup", { signup_token: signupToken, decisions, age_confirmed: true });
+/**
+ * 가입 동의 제출. 통과하는 순간 계정이 생긴다. 만 14세 확인은 화면에서 받은 뒤에만 부른다. 광고 표시 값은
+ * 계정과 한 번에 저장된다 — 따로 보내면 가입 직후 화면을 떠난 사람의 출처를 잃는다.
+ */
+export function signup(signupToken: string, decisions: SignupDecision[], utm: SignupUtm | null): Promise<TokenPair> {
+  return post<TokenPair>("/v2/auth/signup", { signup_token: signupToken, decisions, age_confirmed: true, ...(utm ? { utm } : {}) });
 }
 
 export async function fetchMe(): Promise<Me> {

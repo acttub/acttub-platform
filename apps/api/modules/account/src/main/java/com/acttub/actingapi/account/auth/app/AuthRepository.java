@@ -23,6 +23,7 @@ public interface AuthRepository {
 
     AuthenticatedUser find(UUID id);
 
+    /** @param email {@code EmailAddress#normalize} 를 지난 값. 저장된 이메일도 같은 꼴이라 글자 그대로 찾는다 */
     AuthenticatedUser findByEmail(String email);
 
     AuthenticatedUser findByIdentity(String provider, String providerUid);
@@ -37,23 +38,12 @@ public interface AuthRepository {
      * 계정·신원·동의 결정을 <b>한 트랜잭션에서</b> 만든다 — 가입 제출이 통과한 순간이다.
      *
      * <p>셋이 함께여야 한다. 계정만 생기고 동의가 빠지면 "동의 없이 개인정보를 갖고 있는" 계정이
-     * 남는다.
+     * 남는다. 웹 가입에 광고 표시 값이 있으면 그 출처도 같은 트랜잭션에서 남긴다.
      *
-     * @param email 제공자가 검증한 이메일. 없으면 {@code null}(빈 문자열이 아니다)
-     * @param providerTokenEncrypted 탈퇴 때 제공자 쪽 연결을 끊는 데 쓸 토큰의 암호문 — 애플 토큰이나
-     *        네이버 refresh token. 그 밖의 제공자는 {@code null}
-     * @param ageConfirmed "만 14세 이상이에요"를 확인했는가. 그러면 {@code now} 를 확인 시각으로 남긴다
      * @throws org.springframework.dao.DataIntegrityViolationException 같은 신원이나 같은 이메일의
      *         계정이 그 사이 생겼을 때. 어느 쪽인지는 부르는 쪽이 다시 조회해 가른다
      */
-    AuthenticatedUser createAccount(
-            String provider,
-            String providerUid,
-            String email,
-            String providerTokenEncrypted,
-            List<AcceptedConsent> consents,
-            boolean ageConfirmed,
-            Instant now);
+    AuthenticatedUser createAccount(NewAccount account, Instant now);
 
     /**
      * 웹 게스트 — 보통의 {@code users} 행과 {@code provider=guest} 신원 하나. 이메일도 프로필도 없다.
@@ -72,16 +62,17 @@ public interface AuthRepository {
     void markIdentityUsed(String provider, String providerUid, Instant now);
 
     /**
-     * 제공자가 준 검증된 이메일로 {@code users.email} 을 맞춘다. 다른 계정이 이미 쓰는 주소면
-     * 그대로 둔다 — 오류가 아니다.
+     * 제공자가 준 검증된 이메일로 {@code users.email} 을 맞춘다. 다른 계정이 이미 쓰는 주소거나 탈퇴한
+     * 계정이면 그대로 둔다 — 오류가 아니다.
      */
     void updateEmailIfFree(UUID userId, String email);
 
     /**
      * 이미 있는 계정에 신원을 붙인다.
      *
-     * @param providerTokenEncrypted {@link #createAccount} 와 같다
+     * @param providerTokenEncrypted {@link NewAccount} 의 것과 같다
      * @throws IdentityAlreadyLinkedError 그 신원이 다른 계정에 물려 있을 때
+     * @throws com.acttub.actingapi.platform.web.ApiException 403 {@code account_deactivated} — 그 사이 탈퇴했을 때
      */
     void linkIdentity(UUID userId, String provider, String providerUid, String providerTokenEncrypted);
 
@@ -105,6 +96,9 @@ public interface AuthRepository {
     /**
      * 옛 토큰을 새 토큰으로 회전한다. 판정과 교체가 한 트랜잭션·한 잠금 안에서 나야
      * 두 요청이 같은 토큰을 함께 회전시키지 못한다.
+     *
+     * <p>이미 바뀐 토큰이 다시 왔는데 그 다음 토큰이 한 번도 안 쓰였으면, 응답을 받지 못한 앱으로 보고 다음 토큰을 버린 뒤
+     * 새로 준다. 다음 토큰이 이미 쓰였거나 버린 토큰이 왔으면, 그 세션이 살아 있을 때만 {@link Rotation#reused} 다.
      */
     Rotation rotate(
             String oldHash,
@@ -113,13 +107,19 @@ public interface AuthRepository {
             String device,
             Instant now);
 
+    /**
+     * 토큰 하나를 폐기한다. 이미 새 토큰으로 바뀐 토큰이면 지금 살아 있는 뒤 토큰을 폐기한다 — 액세스 토큰이 만료된 채
+     * 로그아웃하면 앱이 갱신한 뒤 바뀌기 전 토큰을 실어 다시 보낸다.
+     *
+     * @return 폐기한 것이 있는가
+     */
     boolean revoke(String tokenHash, Instant now);
 
     /**
      * 회전의 결과.
      *
      * @param id 새로 발급된 토큰의 식별자. 회전하지 못했으면 {@code null}
-     * @param reused 이미 대체된 토큰이 다시 왔는가 — 그때 그 계정의 살아 있는 토큰은 전부 끊긴다
+     * @param reused 두 곳이 같은 세션을 쥐고 있는가 — 그때 그 계정의 살아 있는 토큰은 전부 끊기고 푸시 토큰도 지워진다
      */
     record Rotation(UUID id, boolean reused) {
     }

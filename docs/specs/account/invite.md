@@ -16,7 +16,7 @@
 | `GET /v2/invite/me` | 헤더 `Authorization`(게이트 통과 회원) | `{code, can_redeem, redeem_until, redeemed, rewarded, reward_count}` 200. 코드가 없으면 이때 만든다 | 스위치 꺼짐 `invite_unavailable` 404, 게스트 `invite_member_required` 403 |
 | `POST /v2/invite/redeem` | 같은 헤더, `{code}` | 위와 같은 모양 200 | 위 둘, `invite_code_not_found` 404, `own_invite_code` 409, `invite_already_redeemed` 409, `invite_window_closed` 409, 요청 사이 탈퇴 `account_deactivated` 403, 한 사람 분당 10회 초과 429 |
 
-두 경로는 실험 스위치 뒤라 OpenAPI 에 싣지 않는다(결제 경로와 같다). 응답에 상대의 이름·id 는 없다.
+응답에 상대의 이름·id 는 없다.
 
 ## 규칙·제약
 - 코드: 헷갈리는 0·O·1·I 를 뺀 대문자·숫자 6자리. 사람마다 하나이고 겹치지 않는다. 넣을 때 대소문자·띄어쓰기·하이픈은 가린다.
@@ -26,6 +26,7 @@
   코칭 대화가 닫히며 노트가 남았을 때. 코드를 넣기 전에 끝낸 연습은 세지 않는다.
 - 지급: 첫 연습에서 한 번만(지급 시각 `rewarded_at` 을 채운 쪽만 지급한다). 초대받은 사람은 늘 받는다. 초대한 사람은 활성 회원이고 한국 시간
   이번 달에 받은 초대 보상이 `INVITE_INVITER_MONTHLY_CAP`(기본 5)보다 적을 때만 받는다(`inviter_rewarded`).
+  상한은 그 사람이 이번 달에 받은 지급 줄로 센다. 초대받은 사람이 탈퇴해 초대 기록이 지워져도 이미 받은 보상은 상한에 남는다.
   지급과 기록은 한 트랜잭션이라 실패하면 아무것도 남지 않고 다음 연습에서 다시 시도한다. 연습 저장은 지급 실패와 상관없이 성공한다.
 - 기간: Pro 1개월 = `billing_pro_grants` 한 줄. 이미 받은 기간(다른 초대 보상·운영 지급)이 남아 있으면 그 끝에 이어 붙인다.
   결제 구독(`billing_subscriptions`)은 보지도 바꾸지도 않는다 — 결제 중인 사람의 지급 기간은 결제 기간과 겹쳐 흐르고, 결제를 끊으면

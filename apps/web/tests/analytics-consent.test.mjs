@@ -16,6 +16,8 @@ const { clearTokens, setTokens } = await import(
   "../src/lib/auth/token-store.ts"
 );
 
+const { createAnalyticsMeasurementSwitch } = await import("../src/features/analytics/measurement-switch.ts");
+
 const originalFetch = globalThis.fetch;
 
 function jsonResponse(payload, status = 200) {
@@ -122,6 +124,30 @@ test("계측 I-6: 게스트의 privacy 가 granted 면 게스트 토큰으로 �
   assert.equal(recorded.state, "on:guest-1");
   assert.deepEqual(server.calls, [
     { route: "GET /v2/consents/entry", authorization: "Bearer guest-1-access" },
+  ]);
+});
+
+test("계측 I-6: 서버가 granted 라고 답한 뒤에만 GA4·PostHog 를 켜고, 끌 때는 셋 다 끈다", () => {
+  const order = [];
+  const measurement = createAnalyticsMeasurementSwitch({
+    grant: () => order.push("ga-grant"),
+    startPostHog: (userId) => order.push(`posthog-start:${userId}`),
+    setAnalyticsUser: (userId) => order.push(`ga-user:${userId}`),
+    revoke: () => order.push("ga-revoke"),
+    clearAnalyticsUser: () => order.push("ga-clear-user"),
+    stopPostHog: () => order.push("posthog-stop"),
+  });
+
+  measurement.on("guest-1");
+  measurement.off();
+
+  assert.deepEqual(order, [
+    "ga-grant",
+    "posthog-start:guest-1",
+    "ga-user:guest-1",
+    "ga-revoke",
+    "ga-clear-user",
+    "posthog-stop",
   ]);
 });
 

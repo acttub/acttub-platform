@@ -7,10 +7,9 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import com.acttub.actingapi.account.auth.domain.EmailAddress;
-import com.acttub.actingapi.account.auth.domain.NaverEmail;
-import com.acttub.actingapi.account.auth.domain.RefreshToken;
 import com.acttub.actingapi.integration.oidc.AppleTokenClient;
 import com.acttub.actingapi.integration.oidc.InvalidIdentityToken;
 import com.acttub.actingapi.integration.oidc.KakaoUserClient;
@@ -22,16 +21,14 @@ import com.acttub.actingapi.integration.oidc.ProviderUnavailable;
 import com.acttub.actingapi.integration.oidc.UnsupportedProviderError;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
-import com.acttub.actingapi.platform.schema.UserStatus;
 import com.acttub.actingapi.platform.security.AccountSecrets;
-import com.acttub.actingapi.platform.security.TransferredGuests;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 /**
- * 로그인·가입 제출·갱신·로그아웃의 규칙.
+ * 로그인·가입 제출의 규칙. 토큰을 주고 바꾸고 끊는 일은 {@link SessionTokens} 가 한다.
  *
  * <p>레이트리밋은 여기 없다 — 요청의 출처(IP·주체)로 세는 일이라 요청을 받는 자리에 남는다.
  *
@@ -48,9 +45,7 @@ public class AuthService {
     private final KakaoUserClient kakaoUsers;
     private final NaverTokenClient naverTokens;
     private final AuthRepository accounts;
-    private final TransferredGuests transferred;
     private final PendingConsentDocuments consents;
-    private final JwtService jwt;
     private final SignupTokens signupTokens;
     private final AccountSecrets secrets;
     private final FailureReporter failureReporter;
@@ -62,9 +57,7 @@ public class AuthService {
             KakaoUserClient kakaoUsers,
             NaverTokenClient naverTokens,
             AuthRepository accounts,
-            TransferredGuests transferred,
             PendingConsentDocuments consents,
-            JwtService jwt,
             SignupTokens signupTokens,
             AccountSecrets secrets,
             FailureReporter failureReporter,
@@ -74,9 +67,7 @@ public class AuthService {
         this.kakaoUsers = kakaoUsers;
         this.naverTokens = naverTokens;
         this.accounts = accounts;
-        this.transferred = transferred;
         this.consents = consents;
-        this.jwt = jwt;
         this.signupTokens = signupTokens;
         this.secrets = secrets;
         this.failureReporter = failureReporter;
@@ -108,7 +99,10 @@ public class AuthService {
     public LoginOutcome login(String rawProvider, LoginCredentials credentials) {
         String provider = rawProvider.strip().toLowerCase(Locale.ROOT);
         // 꺼 둔 제공자에는 코드 교환 같은 바깥 호출을 하지 않는다. 그래서 자격 값을 보기 전에 가른다.
-        requireEnabled(provider);
+        translated(() -> {
+            providers.requireEnabled(provider);
+            return null;
+        });
         // 애플 토큰은 탈퇴 때 폐기 API 에 쓴다(App Store 필수). 코드는 5분 동안 한 번만 쓸 수 있어
         // 동의 화면을 기다리지 않고 로그인 요청에서 받는다.
         if ("apple".equals(provider) && isBlank(credentials.authorizationCode())) {
@@ -132,7 +126,7 @@ public class AuthService {
         String verifiedEmail;
         if (user != null) {
             // ① 제공자 ID 로 찾아지는 기존 회원은 이메일 검증 확인이 필요 없다. 제공자에 묻지 않는다.
-            verifiedEmail = identity.emailVerified() || naverOwnAddress(provider, email) ? email : null;
+            verifiedEmail = identity.emailVerified() ? email : null;
             keepProviderToken(provider, identity, credentials, naverGrant, adopted);
         } else {
             boolean emailVerified = emailVerified(provider, identity, email);
@@ -159,9 +153,10 @@ public class AuthService {
         user.requireUsable();
         accounts.markIdentityUsed(provider, identity.providerUid(), clock.instant());
         // 이메일은 신원이 아니라 부가 정보다. 제공자에서 주소를 바꿔도 같은 계정이고 주소만 따라간다.
-        if (verifiedEmail != null && !verifiedEmail.equalsIgnoreCase(user.email())) {
+        if (verifiedEmail != null && !verifiedEmail.equals(user.email())) {
             accounts.updateEmailIfFree(user.id(), verifiedEmail);
             user = accounts.find(user.id());
+            user.requireUsable();
         }
         return new LoginOutcome.SignedIn(user);
     }
@@ -172,9 +167,13 @@ public class AuthService {
      * <p>결정의 확인이 계정 생성보다 <b>먼저</b>다. 빠진 결정이 있으면 어떤 행도 생기지 않는다.
      *
      * <p>같은 신원의 계정이 이미 있으면 그 계정을 돌려준다 — 같은 가입 토큰의 재시도(응답을 못 받은
-     * 앱)이거나 동시에 온 두 제출 가운데 진 쪽이다. 어느 쪽이든 사용자에게는 실패가 아니다.
+     * 앱)이거나 동시에 온 두 제출 가운데 진 쪽이다. 어느 쪽이든 사용자에게는 실패가 아니다. 이때 광고 표시 값은
+     * 보지 않는다 — 출처는 계정을 만든 제출의 것이다.
+     *
+     * @param utm 웹 가입에 함께 온 광고 표시 값. 없으면 {@code null}
      */
-    public AuthenticatedUser signup(String signupToken, List<SignupDecision> decisions, boolean ageConfirmed) {
+    public AuthenticatedUser signup(
+            String signupToken, List<SignupDecision> decisions, boolean ageConfirmed, SignupUtm utm) {
         Instant now = clock.instant();
         SignupTokens.SignupIdentity identity;
         try {
@@ -190,12 +189,14 @@ public class AuthService {
         List<AcceptedConsent> accepted = consents.acceptSignupDecisions(decisions);
         try {
             return accounts.createAccount(
-                    identity.provider(),
-                    identity.providerUid(),
-                    identity.verifiedEmail(),
-                    identity.providerToken() == null ? null : secrets.encrypt(identity.providerToken()),
-                    accepted,
-                    ageConfirmed,
+                    new NewAccount(
+                            identity.provider(),
+                            identity.providerUid(),
+                            identity.verifiedEmail(),
+                            identity.providerToken() == null ? null : secrets.encrypt(identity.providerToken()),
+                            accepted,
+                            ageConfirmed,
+                            utm),
                     now);
         } catch (DataIntegrityViolationException race) {
             AuthenticatedUser winner =
@@ -214,98 +215,8 @@ public class AuthService {
         }
     }
 
-    /** 액세스·refresh 한 쌍을 발급하고 refresh 를 저장한다. */
-    public TokenPair issueTokens(UUID userId, String device) {
-        var access = jwt.issueAccessToken(userId);
-        var refresh = jwt.issueRefreshToken(userId);
-        accounts.issueRefresh(
-                userId,
-                JwtService.hashToken(refresh.value()),
-                refresh.expiresAt(),
-                device,
-                clock.instant());
-        return new TokenPair(access.value(), refresh.value(), JwtService.ACCESS_TTL_SECONDS);
-    }
-
     public List<PendingConsent> pendingConsents(UUID userId) {
         return consents.pendingFor(userId);
-    }
-
-    /**
-     * refresh 토큰을 확인하고 그것을 낸 사람을 찾는다.
-     *
-     * <p>어긋난 것은 이유를 가리지 않고 전부 401 {@code invalid_refresh_token} 이다 — 어느
-     * 단계에서 걸렸는지 알려주면 토큰을 가진 쪽이 그것을 단서로 쓴다.
-     *
-     * <p>📌 <b>잡은 시각을 함께 돌려준다.</b> 갱신 한 번은 확인부터 회전까지 <b>같은 시각</b>을
-     * 써야 한다 — 두 단계가 각자 시계를 보면 그 사이에 초 경계를 넘었을 때 검증에 쓴 시각과
-     * 발급된 토큰의 {@code iat} 가 갈린다. 그 사이에 레이트리밋이 끼어 있어(요청의 주체로 세는
-     * 일이라 web 의 몫이다) 한 메서드로 합칠 수 없으므로, 시각을 밖으로 내보낸다.
-     */
-    public RefreshAttempt beginRefresh(String refreshToken) {
-        Instant now = clock.instant();
-        JwtService.TokenClaims claims;
-        try {
-            claims = jwt.decode(refreshToken, "refresh", now);
-        } catch (JwtService.TokenValidationException invalid) {
-            throw invalidRefresh(invalid);
-        }
-        RefreshToken stored = accounts.getRefresh(JwtService.hashToken(refreshToken));
-        if (stored == null || !stored.userId().equals(claims.userId())) {
-            throw invalidRefresh();
-        }
-        AuthenticatedUser user = accounts.find(claims.userId());
-        if (user == null) {
-            throw invalidRefresh();
-        }
-        // 옮겨진 게스트의 사유가 먼저다. 웹은 이 401 의 사유를 보고 "옮겼어요" 안내를 띄운다 — 사유가
-        // 없으면 안내 없이 새 게스트로 이어 간다.
-        if (user.status() == UserStatus.DEACTIVATED && transferred.transferredGuest(user.id())) {
-            throw new ApiException(401, "guest_transferred");
-        }
-        user.requireUsable();
-        return new RefreshAttempt(user, now);
-    }
-
-    /** 위 {@link #beginRefresh} 로 주체를 확인한 뒤, 그것이 준 시각으로 부른다. */
-    public TokenPair rotateTokens(
-            UUID userId,
-            String oldRefreshToken,
-            String device,
-            Instant now) {
-        var access = jwt.issue(userId, "access", JwtService.ACCESS_TTL_SECONDS, now);
-        var replacement = jwt.issue(userId, "refresh", JwtService.REFRESH_TTL_SECONDS, now);
-        AuthRepository.Rotation rotation = accounts.rotate(
-                JwtService.hashToken(oldRefreshToken),
-                JwtService.hashToken(replacement.value()),
-                replacement.expiresAt(),
-                device,
-                now);
-        if (rotation.reused() || rotation.id() == null) {
-            throw invalidRefresh();
-        }
-        return new TokenPair(access.value(), replacement.value(), JwtService.ACCESS_TTL_SECONDS);
-    }
-
-    /**
-     * 로그아웃 — 요청에 실린 리프레시 토큰 <b>하나만</b> 폐기한다. 다른 기기의 세션은 그대로다.
-     *
-     * <p><b>멱등이다.</b> 이미 폐기됐거나 모르는 토큰, 위조된 토큰, 그리고 <b>남의 토큰</b>이어도 같은
-     * 결과(204)이고 아무것도 폐기하지 않는다. 주체와 토큰의 소유자를 둘 다 보는 것은 그대로다 — 남의
-     * 세션을 끊을 수 없고, 그 토큰이 실재하는지도 알려 주지 않는다.
-     */
-    public void revokeRefresh(UUID userId, String refreshToken) {
-        JwtService.TokenClaims claims;
-        try {
-            claims = jwt.decodeRefreshToken(refreshToken);
-        } catch (JwtService.TokenValidationException unusable) {
-            return;
-        }
-        String hash = JwtService.hashToken(refreshToken);
-        RefreshToken stored = accounts.getRefresh(hash);
-        if (claims.userId().equals(userId) && stored != null && stored.userId().equals(userId)) {
-            accounts.revoke(hash, clock.instant());
-        }
     }
 
     /**
@@ -328,67 +239,47 @@ public class AuthService {
         accounts.removeIdentity(provider, providerUid);
     }
 
-    private void requireEnabled(String provider) {
-        try {
-            providers.requireEnabled(provider);
-        } catch (UnsupportedProviderError unsupported) {
-            throw unsupported(unsupported);
-        }
-    }
-
     private ProviderIdentity verify(String provider, String idToken) {
-        try {
-            return providers.verify(provider, idToken);
-        } catch (UnsupportedProviderError unsupported) {
-            throw unsupported(unsupported);
-        } catch (ProviderConfigurationError misconfigured) {
-            throw notConfigured(misconfigured);
-        } catch (InvalidIdentityToken invalid) {
-            throw invalidProviderToken(invalid);
-        }
+        return translated(() -> providers.verify(provider, idToken));
     }
 
     private NaverTokenClient.NaverGrant exchangeNaverCode(LoginCredentials credentials) {
+        return translated(() -> naverTokens.exchange(
+                credentials.authorizationCode(),
+                credentials.codeVerifier(),
+                credentials.redirectUri(),
+                credentials.state()));
+    }
+
+    /** 제공자에 묻다가 난 실패를 응답의 오류 코드로 옮긴다. */
+    private static <T> T translated(Supplier<T> provider) {
         try {
-            return naverTokens.exchange(
-                    credentials.authorizationCode(),
-                    credentials.codeVerifier(),
-                    credentials.redirectUri(),
-                    credentials.state());
+            return provider.get();
+        } catch (UnsupportedProviderError unsupported) {
+            // 모르는 제공자이거나 운영에서 꺼 둔 제공자다.
+            throw new ApiException(400, "unsupported_provider", unsupported);
         } catch (InvalidIdentityToken invalid) {
-            throw invalidProviderToken(invalid);
+            throw new ApiException(401, "invalid_provider_token", invalid);
         } catch (ProviderConfigurationError misconfigured) {
-            throw notConfigured(misconfigured);
+            throw ApiException.unexpected(503, "provider_not_configured", misconfigured);
         } catch (ProviderUnavailable unavailable) {
-            throw unavailable(unavailable);
+            // 제공자가 답하지 않는다. 계정은 만들어지지 않는다.
+            throw ApiException.external(502, "provider_unavailable", unavailable);
         }
     }
 
     /**
      * 처음 온 신원의 이메일을 검증된 것으로 볼지. 구글·애플은 ID 토큰의 {@code email_verified} 다.
-     * 카카오는 ID 토큰에 그 표시가 없어 사용자 정보 API 에 묻고, 네이버는 주소로 판단한다.
+     * 카카오는 ID 토큰에 그 표시가 없어 사용자 정보 API 에 묻고, 네이버의 이메일은 검증된 것으로 보지 않는다.
      */
     private boolean emailVerified(String provider, ProviderIdentity identity, String email) {
         if (email == null) {
             return false;
         }
-        if ("naver".equals(provider)) {
-            return NaverEmail.verifiedByAccountStructure(email);
-        }
         if (!"kakao".equals(provider)) {
             return identity.emailVerified();
         }
-        try {
-            return kakaoUsers.emailVerified(identity.providerUid(), email);
-        } catch (ProviderConfigurationError misconfigured) {
-            throw notConfigured(misconfigured);
-        } catch (ProviderUnavailable unavailable) {
-            throw unavailable(unavailable);
-        }
-    }
-
-    private static boolean naverOwnAddress(String provider, String email) {
-        return "naver".equals(provider) && NaverEmail.verifiedByAccountStructure(email);
+        return translated(() -> kakaoUsers.emailVerified(identity.providerUid(), email));
     }
 
     /** 처음 온 신원이 탈퇴 때 제공자 쪽 연결을 끊는 데 쓸 토큰. 애플과 네이버에만 있다. */
@@ -403,15 +294,7 @@ public class AuthService {
         if (!"apple".equals(provider)) {
             return null;
         }
-        try {
-            return appleTokens.exchange(credentials.authorizationCode(), identity.audience());
-        } catch (InvalidIdentityToken invalid) {
-            throw invalidProviderToken(invalid);
-        } catch (ProviderConfigurationError misconfigured) {
-            throw notConfigured(misconfigured);
-        } catch (ProviderUnavailable unavailable) {
-            throw unavailable(unavailable);
-        }
+        return translated(() -> appleTokens.exchange(credentials.authorizationCode(), identity.audience()));
     }
 
     /**
@@ -486,32 +369,6 @@ public class AuthService {
         return value == null || value.isBlank();
     }
 
-    /** 모르는 제공자이거나 운영에서 꺼 둔 제공자다. */
-    private static ApiException unsupported(Throwable cause) {
-        return new ApiException(400, "unsupported_provider", cause);
-    }
-
-    private static ApiException invalidProviderToken(Throwable cause) {
-        return new ApiException(401, "invalid_provider_token", cause);
-    }
-
-    private static ApiException notConfigured(Throwable cause) {
-        return ApiException.unexpected(503, "provider_not_configured", cause);
-    }
-
-    /** 제공자가 답하지 않는다. 계정은 만들어지지 않는다. */
-    private static ApiException unavailable(Throwable cause) {
-        return ApiException.external(502, "provider_unavailable", cause);
-    }
-
-    private static ApiException invalidRefresh() {
-        return invalidRefresh(null);
-    }
-
-    private static ApiException invalidRefresh(Throwable cause) {
-        return new ApiException(401, "invalid_refresh_token", cause);
-    }
-
     /** 로그인의 두 갈래. 어느 쪽이든 응답은 200 이고 본문의 {@code result} 로 가른다. */
     public sealed interface LoginOutcome {
 
@@ -525,13 +382,5 @@ public class AuthService {
                 long expiresIn,
                 List<PendingConsent> documents) implements LoginOutcome {
         }
-    }
-
-    /** 발급된 한 쌍. 응답으로 옮기는 일은 web 어댑터가 한다. */
-    public record TokenPair(String accessToken, String refreshToken, long expiresIn) {
-    }
-
-    /** 갱신을 낸 사람과, 그 갱신 한 번이 쓸 시각. */
-    public record RefreshAttempt(AuthenticatedUser user, Instant now) {
     }
 }

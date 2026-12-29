@@ -6,7 +6,7 @@ import java.util.UUID;
 
 /**
  * 기기 ID 를 잠깐 두는 표({@code user_airbridge_device_lookups}, V43)의 조회·재시도·삭제.
- * 넣는 쪽은 {@link ProfileRepository#recordAirbridgeDevice} 다.
+ * 넣는 쪽은 {@link SignupAttributionRepository#recordAirbridgeDevice} 다.
  */
 public interface AirbridgeLookupStore {
 

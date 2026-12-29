@@ -26,6 +26,7 @@ import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.platform.schema.UserStatus;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.AuthenticatedUsers;
+import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.assertj.core.api.SoftAssertions;
@@ -189,21 +190,21 @@ class AuthStoreIT {
     }
 
     @Test
-    @DisplayName("updateEmailIfFree 는 대소문자를 가리지 않고 아무도(자기 자신도) 쓰지 않는 이메일일 때만 바꾸고 updated_at 을 트랜잭션 시각으로 적는다")
+    @DisplayName("updateEmailIfFree 는 아무도(자기 자신도) 쓰지 않는 이메일일 때만 바꾸고 updated_at 을 트랜잭션 시각으로 적는다")
     void updateEmailOnlyWhenNobodyUsesIt() {
-        UUID user = user("Me@Example.test", "active");
+        UUID user = user("me@example.test", "active");
         user("taken@example.test", "active");
 
-        accounts.updateEmailIfFree(user, "TAKEN@example.test");
-        accounts.updateEmailIfFree(user, "me@example.TEST");
-        assertThat(jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, user)).isEqualTo("Me@Example.test");
+        accounts.updateEmailIfFree(user, "taken@example.test");
+        accounts.updateEmailIfFree(user, "me@example.test");
+        assertThat(jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, user)).isEqualTo("me@example.test");
 
         Boolean stamped = new TransactionTemplate(transactionManager).execute(status -> {
-            accounts.updateEmailIfFree(user, "New@example.test");
+            accounts.updateEmailIfFree(user, "new@example.test");
             return jdbc.queryForObject("SELECT updated_at=now() FROM users WHERE id=?", Boolean.class, user);
         });
         assertThat(stamped).isTrue();
-        assertThat(jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, user)).isEqualTo("New@example.test");
+        assertThat(jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, user)).isEqualTo("new@example.test");
         accounts.updateEmailIfFree(UUID.randomUUID(), "ghost@example.test");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE email='ghost@example.test'", Integer.class)).isZero();
     }
@@ -222,6 +223,33 @@ class AuthStoreIT {
                 FROM user_identities WHERE user_id=? ORDER BY provider
                 """, String.class, user))
                 .containsExactly("apple k1:apple -", "kakao - -", "naver - k1:naver");
+    }
+
+    @Test
+    @DisplayName("로그인이 겹친 탈퇴 뒤에 이메일과 신원을 쓰려 하면, 지운 이메일은 비어 있고 신원 잇기는 403 이다")
+    void aLoginOverlappingAWithdrawalWritesNothingBack() throws Exception {
+        UUID leaving = user("leaving@example.test", "active");
+        Race<Void> withdrawal = holdOpen(() -> {
+            jdbc.update("UPDATE users SET status='deactivated',deactivated_at=now(),email=NULL WHERE id=?", leaving);
+            return null;
+        });
+        try {
+            Future<?> link = withdrawal.pool.submit(() -> accounts.linkIdentity(leaving, "google", "g-late", null));
+            assertThat(awaitStatementWaitingOn("users")).startsWith("select ").contains("for update");
+            withdrawal.commit();
+            withdrawal.result();
+            Throwable refused = catchThrowable(() -> link.get(20, TimeUnit.SECONDS));
+            assertThat(refused.getCause()).isInstanceOfSatisfying(ApiException.class, closed -> {
+                assertThat(closed.status()).isEqualTo(403);
+                assertThat(closed.getMessage()).isEqualTo("account_deactivated");
+            });
+        } finally {
+            withdrawal.pool.shutdownNow();
+        }
+        accounts.updateEmailIfFree(leaving, "leaving@example.test");
+
+        assertThat(jdbc.queryForObject("SELECT email FROM users WHERE id=?", String.class, leaving)).isNull();
+        assertThat(accounts.providersOf(leaving)).isEmpty();
     }
 
     @Test
@@ -307,11 +335,11 @@ class AuthStoreIT {
             return null;
         });
 
-        assertThat(sent).as("요청 하나의 문장 — 첫 select users 가 인증 확인이고, 넷째 select users 는 프로필 게이트의 users·user_profiles 조회다").containsExactly(
+        assertThat(sent).as("요청 하나의 문장 — 첫 select users 가 인증 확인이고, 넷째 select user_profiles 는 프로필 게이트다").containsExactly(
                 "select users",
                 "with select",
-                "select user_consents",
-                "select users",
+                "select consent_documents",
+                "select user_profiles",
                 "select user_profiles");
     }
 
@@ -334,11 +362,13 @@ class AuthStoreIT {
         soft.assertThat(statementsOf(() -> {
             accounts.linkIdentity(user, "naver", "n-s", "k1:n");
             return null;
-        })).as("새로 잇기 — RETURNING 대신 영향 행 수로 판정한다").containsExactly("insert user_identities on conflict");
+        })).as("새로 잇기 — RETURNING 대신 영향 행 수로 판정한다")
+                .containsExactly("select users for update of ue1_0", "insert user_identities on conflict");
         soft.assertThat(statementsOf(() -> {
             accounts.linkIdentity(user, "naver", "n-s", "k1:n");
             return null;
-        })).as("이미 이은 신원").containsExactly("insert user_identities on conflict", "select user_identities");
+        })).as("이미 이은 신원").containsExactly(
+                "select users for update of ue1_0", "insert user_identities on conflict", "select user_identities");
         soft.assertThat(statementsOf(() -> accounts.lacksProviderToken("apple", "a-s"))).containsExactly("select user_identities");
         soft.assertThat(statementsOf(() -> accounts.lacksProviderToken("kakao", "k-s"))).as("토큰 칸이 없는 제공자").isEmpty();
         soft.assertThat(statementsOf(() -> {

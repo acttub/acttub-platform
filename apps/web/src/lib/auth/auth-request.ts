@@ -1,8 +1,8 @@
 import { ACTTUB_CLIENT, API_BASE_URL } from "../config/env";
 import { NetworkError } from "../api/v2/errors";
 
-// 토큰을 받는 두 요청(갱신·게스트 만들기)은 공용 클라이언트 아래에서 돈다 — 공용
-// 클라이언트가 401·토큰 없음을 만나 이것을 부르므로 그 위를 지나면 돌고 돈다.
+// 토큰을 받는 요청(로그인·가입·갱신·게스트 만들기)은 공용 클라이언트 아래에서 돈다 — 공용 클라이언트가 401을
+// 만나 갱신을 부르므로 그 위를 지나면 돌고 돈다.
 
 export type AuthResponse = {
   response: Response;
@@ -35,15 +35,12 @@ export async function postAuth(
   what: string,
   body?: unknown,
 ): Promise<AuthResponse> {
-  const headers: Record<string, string> = { "X-Acttub-Client": ACTTUB_CLIENT };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: "POST",
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { "Content-Type": "application/json", "X-Acttub-Client": ACTTUB_CLIENT, "Accept-Language": "ko" },
+      body: JSON.stringify(body),
     });
   } catch (error) {
     if (error instanceof TypeError) {

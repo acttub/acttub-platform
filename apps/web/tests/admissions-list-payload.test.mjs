@@ -54,7 +54,7 @@ test("목록 페이로드에서 상세 전용 값은 빠지고 120KB 아래로 �
       university.resources.every(({ title, url }) => title === "" && url === ""),
     ),
   );
-  for (const key of ["practical_task", "note", "documents", "preparation", "weights_note", "dress_code", "source_url"]) {
+  for (const key of ["practical_task", "note", "documents", "preparation", "weights_note", "dress_code", "source_url", "practical_date"]) {
     assert.ok(list.notices.every((notice) => !(key in notice)), key);
   }
   const resultKeys = new Set(["year", "segment", "quota", "applicants", "competition_rate", "transcript_avg", "transcript_cut70"]);

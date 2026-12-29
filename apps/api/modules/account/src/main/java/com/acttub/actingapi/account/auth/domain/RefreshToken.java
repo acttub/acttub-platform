@@ -17,16 +17,30 @@ public record RefreshToken(
         UUID replacedById,
         Instant expiresAt,
         Instant revokedAt,
+        Instant discardedAt,
         String deviceInfo) {
 
     /**
-     * 이미 한 번 대체된 토큰이 다시 왔는가.
+     * 이미 새 토큰에 자리를 넘긴 토큰인가. {@link #discarded 버린 토큰}도 대신 준 토큰을 가리키므로 버렸는지를 먼저 본다.
      *
-     * <p><b>도난으로 본다.</b> 정상 클라이언트는 회전된 토큰을 다시 쓰지 않으므로, 이 자리에
-     * 닿았다는 것은 누군가 옛 토큰을 쥐고 있다는 뜻이다 — 그 계정의 살아 있는 토큰을 전부 끊는다.
+     * <p>다시 왔다고 바로 도난은 아니다. 서버가 새 토큰으로 바꾼 뒤 응답이 끊기면 앱은 새 토큰을 모른 채 옛 토큰을 다시
+     * 보낸다. 그래서 다음 토큰이 {@link #untouched 아직 한 번도 안 쓰였으면} 그것을 버리고 새로 준다.
      */
-    public boolean reused() {
+    public boolean replaced() {
         return replacedById != null;
+    }
+
+    /**
+     * 앱이 받지 못했다고 보고 버린 토큰인가. 버린 토큰이 나타났다는 것은 받지 못한 줄 알았던 토큰을 누군가 쥐고 있다는
+     * 뜻이다 — 두 곳이 같은 세션을 쥐고 있으므로, 그 세션이 살아 있으면 그 계정의 살아 있는 토큰을 전부 끊는다.
+     */
+    public boolean discarded() {
+        return discardedAt != null;
+    }
+
+    /** 살아 있고 한 번도 갱신에 쓰이지 않았는가. 쓰인 토큰은 새 토큰에 자리를 넘기면서 폐기된다. */
+    public boolean untouched(Instant now) {
+        return !revoked() && !expiredAt(now);
     }
 
     public boolean revoked() {

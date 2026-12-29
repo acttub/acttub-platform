@@ -12,6 +12,7 @@ import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.account.auth.app.GuestAccounts;
 import com.acttub.actingapi.account.auth.app.TransferredGuestActiveDays;
 import com.acttub.actingapi.account.profile.app.DiscoveryAnswerOwnership;
@@ -41,6 +42,7 @@ public class GuestTransferService {
     private static final int ISSUE_ATTEMPTS = 20;
 
     private final TransferCodeRepository codes;
+    private final AccountRowLock accountRows;
     private final GuestAccounts guests;
     private final PracticeOwnership practices;
     private final OperationOwnership operations;
@@ -49,6 +51,7 @@ public class GuestTransferService {
     private final VideoOwnership videos;
     private final ExitSurveyOwnership surveys;
     private final NoteRatingOwnership ratings;
+    private final JournalOwnership journals;
     private final SignupAttributionOwnership attributions;
     private final TransferredGuestActiveDays activeDays;
     private final PushRecords pushRecords;
@@ -59,6 +62,7 @@ public class GuestTransferService {
 
     public GuestTransferService(
             TransferCodeRepository codes,
+            AccountRowLock accountRows,
             GuestAccounts guests,
             PracticeOwnership practices,
             OperationOwnership operations,
@@ -67,6 +71,7 @@ public class GuestTransferService {
             VideoOwnership videos,
             ExitSurveyOwnership surveys,
             NoteRatingOwnership ratings,
+            JournalOwnership journals,
             SignupAttributionOwnership attributions,
             TransferredGuestActiveDays activeDays,
             PushRecords pushRecords,
@@ -77,6 +82,7 @@ public class GuestTransferService {
             throw new IllegalArgumentException("transfer code secret must not be empty");
         }
         this.codes = codes;
+        this.accountRows = accountRows;
         this.guests = guests;
         this.practices = practices;
         this.operations = operations;
@@ -85,6 +91,7 @@ public class GuestTransferService {
         this.videos = videos;
         this.surveys = surveys;
         this.ratings = ratings;
+        this.journals = journals;
         this.attributions = attributions;
         this.activeDays = activeDays;
         this.pushRecords = pushRecords;
@@ -122,28 +129,32 @@ public class GuestTransferService {
         Instant now = clock.instant();
         return codes.inTransaction(() -> {
             TransferCodeRepository.LiveCode live = codes.lockLive(hash(code), now);
-            // 닫힌 게스트의 코드는 없는 코드다. 회원의 코드는 발급되지 않으므로 여기 오지 않는다.
-            if (live == null || !guests.activeGuest(live.guestId()) || live.guestId().equals(memberId)) {
+            if (live == null || live.guestId().equals(memberId)) {
                 return Outcome.CODE_NOT_FOUND;
             }
             UUID guestId = live.guestId();
-            // 올린 영상(예약 장부 → 보관함) → 연습 → 작업 장부 순서는 그대로다(새 연습을 만드는 쪽이 영상 행을
-            // 먼저 잡으므로, 그 행에서 줄을 서야 겹쳐 만들어진 연습과 작업을 놓치지 않는다).
+            // 두 사람의 계정 행을 먼저 잡는다(id 순). 연습·리딩·영상을 쓰는 쪽도 그 행부터 잡으므로, 여기서 줄을 서야 겹쳐
+            // 만들어진 자료를 놓치지 않는다(apps/api/CONTRACT.md §5-2).
+            boolean guestFirst = guestId.compareTo(memberId) <= 0;
+            accountRows.lockRow(guestFirst ? guestId : memberId);
+            accountRows.lockRow(guestFirst ? memberId : guestId);
+            // 닫힌 게스트의 코드는 없는 코드다. 회원의 코드는 발급되지 않으므로 여기 오지 않는다.
+            if (!guests.activeGuest(guestId)) {
+                return Outcome.CODE_NOT_FOUND;
+            }
             videos.reassign(guestId, memberId);
             practices.reassign(guestId, memberId);
             operations.reassign(guestId, memberId);
-            // 기억은 작업 장부 뒤에 본다. 기억 갱신 워커는 작업 행을 잡은 채 그 행의 주인에게 기억을
-            // 쓰므로, 작업 행을 먼저 잡아야 저장 중이던 갱신이 끝난 뒤의 기억을 보고 그 뒤의 갱신은 회원에게
-            // 간다. 기억을 먼저 보면 그 사이에 저장된 기억이 닫힌 게스트에게 남는다. 고르지 않았을 때의 409 는
-            // 어디서 나든 트랜잭션 전체를 되돌린다.
+            // 기억 갱신 워커도 작업의 지금 주인의 계정 행을 잡고 쓴다 — 저장 중이던 갱신은 끝난 뒤의 기억을 보고, 그 뒤의
+            // 갱신은 회원에게 간다. 고르지 않았을 때의 409 는 어디서 나든 트랜잭션 전체를 되돌린다.
             moveMemory(guestId, memberId, memoryChoice);
-            // 리딩(대본·회차·녹음·암기 상태)은 게스트의 users 행을 잡은 뒤 옮긴다 — 리딩의 쓰기가 같은 행을 잡고
-            // 활성인지 보므로, 옮기는 사이에 커밋된 대본이 닫힌 게스트에게 남지 않는다(specs/reading).
             readings.reassign(guestId, memberId);
             // 설문 이력은 회원 것이 되고, 어느 쪽이든 물어봤으면 회원도 물어본 것이다(practice.feedback).
             surveys.reassign(guestId, memberId);
             // 노트 평가는 회차를 따라 회원 것이 된다 — 회원의 노트 조회에 남긴 평가가 그대로 보인다(practice.note).
             ratings.reassign(guestId, memberId);
+            // 배우 일지도 회차를 따라간다(practice.journal).
+            journals.reassign(guestId, memberId);
             // 이 회원이 게스트 뒤에 새로 가입했는지 증명할 신호가 없다. 과거 회원의 가입 출처로 추정 이관하지 않는다.
             attributions.discardTransferredGuest(guestId);
             // 접속일·푸시 기록·유입 경로 답도 게스트 쪽에서 지운다. 회원에게 옮기지 않는다.

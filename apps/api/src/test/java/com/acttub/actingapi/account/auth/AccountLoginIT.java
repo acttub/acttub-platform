@@ -104,11 +104,10 @@ class AccountLoginIT {
     @ValueSource(strings = {"google", "apple", "kakao", "naver"})
     void accountLogin_firstLoginCreatesNothingUntilTheConsentsAreSubmittedAndTheSecondLoginIsTheSameAccount(
             String provider) throws Exception {
-        // 네이버는 검증 표시를 주지 않아 @naver.com 주소만 검증된 것으로 본다. 카카오는 ID 토큰이 아니라
-        // 사용자 정보 API 가 인증 여부를 알려 준다.
-        String email = "naver".equals(provider) ? "first@naver.com" : "first@example.test";
+        // 카카오는 ID 토큰이 아니라 사용자 정보 API 가 인증 여부를 알려 준다. 네이버의 이메일은 검증된 것으로 보지 않는다.
+        String email = "first@example.test";
         kakao.verifiedEmails.add(email);
-        String idToken = provider + "-uid|" + email + "|verified";
+        String idToken = provider + "-uid|" + email + ("naver".equals(provider) ? "" : "|verified");
 
         JsonNode first = login(provider, idToken);
 
@@ -128,7 +127,7 @@ class AccountLoginIT {
         assertThat(created.path("refresh_token").stringValue(null)).isNotBlank();
         assertThat(created.path("token_type").stringValue(null)).isEqualTo("bearer");
         assertThat(created.path("pending_consents")).isEmpty();
-        assertThat(created.path("user").path("email").stringValue(null)).isEqualTo(email);
+        assertThat(created.path("user").path("email").stringValue(null)).isEqualTo("naver".equals(provider) ? null : email);
         assertThat(count("users")).isEqualTo(1);
         assertThat(jdbc.queryForMap("SELECT provider,provider_uid FROM user_identities"))
                 .containsEntry("provider", provider)
@@ -222,6 +221,57 @@ class AccountLoginIT {
                 FROM users ORDER BY email
                 """, String.class))
                 .containsExactly("confirmed@example.test 2026-10-02T03:04:05Z", "silent@example.test null");
+    }
+
+    @Test
+    void accountLogin_webSignupStoresTheUtmTogetherWithTheAccount() throws Exception {
+        String token = login("google", "g-utm|utm@example.test|verified").path("signup_token").stringValue(null);
+
+        var created = performSignup(token, decisions("granted"), true, Map.of(
+                "source", "  instagram ", "medium", "paid_social", "campaign", "actor_launch", "content", "reel_1"));
+        // 같은 가입 토큰의 재시도는 이미 만든 계정을 돌려주고 출처를 바꾸지 않는다.
+        var retried = performSignup(token, decisions("granted"), true, Map.of("source", "google"));
+
+        assertThat(created.getStatus()).as(created.getContentAsString()).isEqualTo(200);
+        assertThat(retried.getStatus()).as(retried.getContentAsString()).isEqualTo(200);
+        String user = mapper.readTree(created.getContentAsString()).path("user").path("id").stringValue(null);
+        assertThat(jdbc.queryForMap("""
+                SELECT user_id::text AS user_id,source,platform,channel,medium,campaign,content,term,recorded_via
+                FROM user_signup_attributions
+                """))
+                .containsEntry("user_id", user)
+                .containsEntry("source", "web_utm")
+                .containsEntry("platform", "web")
+                .containsEntry("channel", "instagram")
+                .containsEntry("medium", "paid_social")
+                .containsEntry("campaign", "actor_launch")
+                .containsEntry("content", "reel_1")
+                .containsEntry("term", null)
+                .containsEntry("recorded_via", "web");
+    }
+
+    @Test
+    void accountLogin_unusableUtmNeverBlocksTheSignup() throws Exception {
+        Map<String, String> partly = new LinkedHashMap<>();
+        partly.put("source", "instagram");
+        partly.put("medium", "person@example.com");
+        partly.put("campaign", "a".repeat(65));
+        partly.put("term", null);
+
+        assertThat(performSignup(login("google", "g-a|a@example.test|verified").path("signup_token").stringValue(null),
+                decisions("granted"), null, partly).getStatus()).isEqualTo(200);
+        assertThat(performSignup(login("google", "g-b|b@example.test|verified").path("signup_token").stringValue(null),
+                decisions("granted"), null, Map.of("source", "https://example.com/path")).getStatus()).isEqualTo(200);
+        assertThat(performSignup(login("google", "g-c|c@example.test|verified").path("signup_token").stringValue(null),
+                decisions("granted"), null, Map.of("medium", "paid_social")).getStatus()).isEqualTo(200);
+
+        assertThat(count("users")).isEqualTo(3);
+        assertThat(jdbc.queryForList("""
+                SELECT channel || '/' || coalesce(medium,'-') || '/' || coalesce(campaign,'-')
+                FROM user_signup_attributions
+                """, String.class))
+                .as("어긋난 칸은 비우고, source 가 없거나 어긋나면 출처를 남기지 않는다")
+                .containsExactly("instagram/-/-");
     }
 
     @Test
@@ -575,6 +625,11 @@ class AccountLoginIT {
 
     private MockHttpServletResponse performSignup(String token, Map<UUID, String> decisions, Boolean ageConfirmed)
             throws Exception {
+        return performSignup(token, decisions, ageConfirmed, null);
+    }
+
+    private MockHttpServletResponse performSignup(
+            String token, Map<UUID, String> decisions, Boolean ageConfirmed, Map<String, String> utm) throws Exception {
         List<Map<String, String>> list = decisions.entrySet().stream()
                 .map(entry -> Map.of("document_id", entry.getKey().toString(), "action", entry.getValue()))
                 .toList();
@@ -583,6 +638,9 @@ class AccountLoginIT {
         body.put("decisions", list);
         if (ageConfirmed != null) {
             body.put("age_confirmed", ageConfirmed);
+        }
+        if (utm != null) {
+            body.put("utm", utm);
         }
         return mvc.perform(post("/v2/auth/signup")
                         .with(request -> {

@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
@@ -47,6 +48,7 @@ import org.springframework.stereotype.Component;
  * 읽을 때만 {@link DeployedReconsentSchedule} 이 먼저 기동을 멈춘다.
  */
 @Component
+@Order(0) // 웜업이 게이트를 미리 지나며 문서 목록을 기억하기 전에 올린다.
 public class ConsentDocumentPublisher implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(ConsentDocumentPublisher.class);
 

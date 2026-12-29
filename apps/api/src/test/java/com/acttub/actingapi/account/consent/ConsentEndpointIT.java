@@ -2,10 +2,12 @@ package com.acttub.actingapi.account.consent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -15,6 +17,7 @@ import java.util.UUID;
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.account.consent.app.ConsentRepository;
 import com.acttub.actingapi.account.consent.app.ConsentService;
+import com.acttub.actingapi.account.consent.app.RecentConsentDocuments;
 import com.acttub.actingapi.account.consent.app.ReconsentSchedule;
 import com.acttub.actingapi.account.consent.domain.ConsentDocument;
 import com.acttub.actingapi.account.consent.domain.ConsentEntry;
@@ -40,6 +43,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * account.consent 의 "검증 방법"을 HTTP 와 실제 Postgres 로 본다.
@@ -410,7 +414,7 @@ class ConsentEndpointIT {
         insertConsent(id(303), AI_ANALYSIS, "granted", DECIDED);
         insertConsent(id(304), RETENTION, "declined", DECIDED);
         Instant from = clock.instant().plusSeconds(60);
-        ConsentService service = new ConsentService(repository, List::of, clock, termsV2Schedule(from));
+        ConsentService service = serviceOver(termsV2Schedule(from));
 
         assertThat(repository.currentConsentsOf(USER_ID))
                 .as("동의 기록과 함께 그 판의 종류·필수 여부를 읽는다")
@@ -447,7 +451,7 @@ class ConsentEndpointIT {
         insertConsent(id(303), AI_ANALYSIS, "granted", DECIDED);
         insertConsent(id(304), RETENTION, "declined", DECIDED);
         Instant askFrom = clock.instant();
-        ConsentService service = new ConsentService(repository, List::of, clock, termsV2Schedule(askFrom));
+        ConsentService service = serviceOver(termsV2Schedule(askFrom));
         AccessGate gate = gateOver(service);
 
         ConsentEntry entry = service.entryFor(USER_ID, false);
@@ -479,7 +483,7 @@ class ConsentEndpointIT {
         UUID dataSharing = id(207);
         insertDocument(dataSharing, "data_sharing", "v1", "영상 데이터 제3자 제공", false,
                 OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
-        ConsentService service = new ConsentService(repository, List::of, clock, (type, version) -> null);
+        ConsentService service = serviceOver((type, version) -> null);
         AccessGate gate = gateOver(service);
 
         assertThat(service.entryFor(USER_ID, false).undecidedDocuments())
@@ -502,6 +506,11 @@ class ConsentEndpointIT {
     }
 
     /** 이 테스트의 회원을 요청 주체로 두고 주어진 동의 판정으로 막는 게이트. 프로필은 찼다고 본다. */
+    private ConsentService serviceOver(ReconsentSchedule schedule) {
+        return new ConsentService(
+                repository, new RecentConsentDocuments(repository, clock, Duration.ZERO), List::of, clock, schedule);
+    }
+
     private static AccessGate gateOver(ConsentService service) {
         AuthenticatedUser member = new AuthenticatedUser(USER_ID, null, UserStatus.ACTIVE);
         return new AccessGate(
@@ -513,7 +522,8 @@ class ConsentEndpointIT {
                 },
                 new FixedWindowRateLimiter(() -> 1L),
                 service,
-                ignored -> true);
+                ignored -> true,
+                mock(PlatformTransactionManager.class));
     }
 
     @Test
@@ -595,6 +605,24 @@ class ConsentEndpointIT {
                 INSERT INTO user_consents(id,user_id,document_id,action,occurred_at)
                 VALUES (?,?,?,?,?)
                 """, id, USER_ID, documentId, action, occurredAt);
+    }
+
+    @Test
+    void entryWithoutBodiesKeepsTheDecisionsAndOnlyEmptiesTheBody() throws Exception {
+        JsonNode full = consentEntry();
+        var response = mvc.perform(get("/v2/consents/entry").param("include_body", "false")
+                        .header("Authorization", bearer()))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        JsonNode light = mapper.readTree(response.getContentAsString());
+
+        assertThat(full.path("documents")).isNotEmpty();
+        assertThat(full.path("documents")).allSatisfy(row -> assertThat(row.path("body").asString()).isNotEmpty());
+        for (String list : new String[] {"documents", "undecided_documents"}) {
+            assertThat(light.path(list)).allSatisfy(row -> assertThat(row.path("body").asString()).isEmpty());
+            full.path(list).forEach(row -> ((tools.jackson.databind.node.ObjectNode) row).put("body", ""));
+        }
+        assertThat(light).isEqualTo(full);
     }
 
     private JsonNode pendingDocuments() throws Exception {

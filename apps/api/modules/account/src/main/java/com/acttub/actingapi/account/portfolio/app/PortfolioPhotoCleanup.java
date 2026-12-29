@@ -27,6 +27,17 @@ public interface PortfolioPhotoCleanup {
      */
     UUID schedule(UUID userId, List<String> objectKeys, Instant now, Instant notBefore);
 
+    /**
+     * 지금 지우고, 올리기 주소가 {@code addressExpiresAt} 까지 살아 있으면 그 뒤에 한 번 더 지운다. 주소는 올리기를 마친 뒤에도
+     * 시한까지 쓸 수 있어, 한 번만 지우면 그 뒤에 다시 올라온 객체를 아는 곳이 없다.
+     */
+    default List<UUID> scheduleTwice(UUID userId, List<String> objectKeys, Instant now, Instant addressExpiresAt) {
+        UUID first = schedule(userId, objectKeys, now, now);
+        return addressExpiresAt.isAfter(now)
+                ? List.of(first, schedule(userId, objectKeys, now, addressExpiresAt))
+                : List.of(first);
+    }
+
     /** 방금 올린 것을 커밋 뒤에 바로 한 번 시도한다. 어떤 실패도 밖으로 나가지 않는다. */
     void attempt(List<UUID> operationIds);
 }
