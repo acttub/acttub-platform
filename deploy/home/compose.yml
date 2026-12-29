@@ -33,10 +33,19 @@ x-logging: &logging
     max-size: 20m
     max-file: "5"
 
+# 컨테이너가 쓰지 않는 커널 권한을 빼고, 안의 프로세스가 새 권한을 얻지 못하게 한다. 앱은 1024 아래 포트도 남의 파일도 다루지 않는다.
+x-locked: &locked
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
   api:
+    <<: *locked
     image: ${API_IMAGE:?release.env 의 API_IMAGE 가 없다 — --env-file release.env 를 넘겼는지 확인}
     restart: unless-stopped
+    # 문서를 읽는 자식을 시간이 넘어 끄면 그 자식이 띄운 글자 인식 프로그램이 PID 1 밑으로 온다. 자바는 자기가 띄우지 않은 것을 거두지
+    # 않아 끝난 프로세스가 쌓이므로 init 을 PID 1 로 둔다. 신호와 종료 코드는 init 이 그대로 넘긴다.
+    init: true
     depends_on:
       db:
         condition: service_healthy
@@ -237,6 +246,7 @@ services:
     logging: *logging
 
   web:
+    <<: *locked
     image: ${WEB_IMAGE:?release.env 의 WEB_IMAGE 가 없다 — --env-file release.env 를 넘겼는지 확인}
     restart: unless-stopped
     # 웹의 /health(rewrites)와 공유 페이지 서버 렌더는 http://api:8080 을 부른다(이미지에 굳은 API_ORIGIN). front 망에서 그
@@ -272,8 +282,12 @@ services:
   # 배포 중에도 그대로라 끊기지 않는다. 넘겨줄 지금 판의 컨테이너는 deploy.sh 가 proxy/active.conf 에 쓴다.
   # 이미지·망 설정을 바꾸면 이 컨테이너가 다시 만들어지며 그동안은 끊긴다.
   proxy:
+    <<: *locked
     image: nginx:1.30.5-alpine
     restart: unless-stopped
+    # root 인 nginx 가 임시 폴더의 주인을 바꾸고(CHOWN) worker 를 nginx 사용자로 내린다(SETUID·SETGID). KILL 은 deploy.sh 가 쓴다 —
+    # 옛 worker 가 남았는지 kill -0 으로 보는데, 없으면 도는 worker 를 나간 것으로 읽어 처리 중인 요청을 끊는다.
+    cap_add: [CHOWN, SETUID, SETGID, KILL]
     command: ["nginx", "-c", "/etc/nginx/acttub/nginx.conf", "-g", "daemon off;"]
     volumes:
       # 디렉토리째 붙인다. 파일 하나만 바인드하면 tar·mv 로 바뀐 파일을 컨테이너가 못 본다(바인드가 옛 inode 를 잡는다).
@@ -347,6 +361,7 @@ services:
   # 트리 해시로 굽고(build_pron), deploy.sh 가 release.env 의 PRON_IMAGE 로 고정한 뒤 새 api 가 응답하면 갈아 끼운다(9단계).
   # 기본값 acttub-pron:local 은 서버에서 손으로 빌드해 띄울 때만 쓴다.
   pron:
+    <<: *locked
     image: ${PRON_IMAGE:-acttub-pron:local}
     profiles: [pron]
     restart: unless-stopped
@@ -375,6 +390,7 @@ services:
   # Cloudflare 대시보드), ops 는 front 망의 http://api:8080 = proxy 를 거쳐 지금 판의 api 에서 관리자 API 를 읽는다. 팀 내부
   # 화면이라 옆에 띄워 넘기지 않는다 — 이미지가 바뀐 배포는 ops 를 다시 만들어 그동안(몇 초) 끊긴다(deploy.sh 9단계).
   ops:
+    <<: *locked
     # 비활성 프로필도 compose 치환은 거친다. 실제 ops 프로필 배포는 deploy.sh 가 이미지 값을 요구한다(backup 과 같다).
     image: ${OPS_IMAGE:-ghcr.io/acttub/acttub-platform/ops:unconfigured}
     profiles: [ops]
@@ -432,6 +448,7 @@ services:
     logging: *logging
 
   backup:
+    <<: *locked
     # 비활성 프로필도 compose 치환은 거친다. 실제 backup 프로필 배포는 deploy.sh가 이미지 값을 요구한다.
     image: ${BACKUP_IMAGE:-ghcr.io/acttub/acttub-platform/backup:unconfigured}
     profiles: [backup]

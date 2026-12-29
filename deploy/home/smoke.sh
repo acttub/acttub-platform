@@ -24,7 +24,7 @@
 #      대조까지 초록으로 끝난다(빈 볼륨. Flyway 는 api 기동의 일부). 도는 서비스는 api·db·proxy·web 뿐이고
 #      호스트 포트를 publish 하지 않는다
 #   5. api 컨테이너 안에서 curl /health → 200, "status":"ok", services 목록, commit == 커밋 앞 7자. JVM 의 캐리어 수가 Dockerfile 의 값이고
-#      묶임 기록이 돌며 임시 파일은 /dev/shm 에 있다
+#      묶임 기록이 돌며 임시 파일은 /dev/shm 에 있다. 부모를 잃은 프로세스가 끝나면 남지 않는다
 #   6. web 컨테이너 안에서 GET / → 200(사이트 URL 이 HTML 에 새겨짐), GET /health → 200 이고 본문이 api 의
 #      것과 같다(rewrites 가 http://api:8080 으로 넘기고 front 망의 그 이름은 proxy 다), /fonts/pretendard/* → 200.
 #      proxy 경유(터널이 보는 길) /health 도 같다 — 그 길은 proxy:3000 → web(rewrites) → proxy:8080 → api 다. 터널이 보는
@@ -49,7 +49,7 @@
 #  12. 새 판이 healthy 가 못 되면(대기 시간 초과) exit≠0 이고 컨테이너·release.env·응답 commit 이 그대로다. api 만 바뀐
 #      배포는 web 을 새로 띄우지 않는다
 #      (나머지 빨강은 deploy-test.sh 가 가짜 docker 로 반증한다)
-#  13. 격리된 모형 앱과 실제 nginx로 commit 불일치 되돌리기·롤백 중 30초 요청·같은 태그 재빌드·재실행 무변경을 검증한다
+#  13. 격리된 모형 앱과 실제 nginx로 commit 불일치 되돌리기·롤백 중 긴 요청·같은 태그 재빌드·재실행 무변경을 검증한다
 #   테스트용 .env 의 COMPOSE_PROFILES 는 ops 하나라 cloudflared(edge)·backup·pron 은 빠진다.
 #
 # 저장소 루트는 스크립트 위치로 찾고, 임시 파일은 mktemp 로 만들며, 프로젝트명·이미지 태그에 pid 를
@@ -326,6 +326,12 @@ step "묶임 기록이 돌고(뜰 때 일부러 묶은 줄) 임시 파일이 디
 pin_line="$(compose logs --no-color --no-log-prefix api | grep -F '"carrier pinned"' || true)"
 grep -qF 'CarrierPinLog$FirstPin' <<< "$pin_line" || fail "뜰 때 일부러 묶은 줄이 로그에 없다"
 compose exec -T api sh -c 'ls /dev/shm/*/*.jfr' || fail "/dev/shm 에 JFR 임시 파일이 없다"
+
+step "api 컨테이너에서 부모를 잃은 프로세스가 끝나면 거둔다(compose 의 init)"
+compose exec -T api sh -c 'sleep 0.2 &'
+sleep 1
+zombies="$(compose exec -T api sh -c 'grep -l "^State:.Z" /proc/[0-9]*/status 2>/dev/null; true')"
+[ -z "$zombies" ] || fail "끝난 프로세스가 남아 있다: $zombies"
 
 # ── 6. 웹 경유 (web 컨테이너 안에서) ───────────────────────────────────────────
 # 웹 이미지에는 curl 이 없어 node 의 fetch 로 부른다. 서버는 HOSTNAME=0.0.0.0(IPv4)에 묶이므로
