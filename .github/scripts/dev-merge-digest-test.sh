@@ -46,12 +46,6 @@ fail() {
   failures=$((failures + 1))
 }
 
-# 웹훅이 없으면 GitHub 도 Slack 도 부르지 않고 성공한다.
-run '[]' ''
-[ "$(cat "$WORK/status")" = 0 ] || fail "웹훅 없음: 종료 코드 $(cat "$WORK/status")"
-[ ! -e "$WORK/gh-args" ] || fail "웹훅 없음: gh 를 불렀다"
-[ ! -e "$WORK/payload" ] || fail "웹훅 없음: Slack 에 보냈다"
-
 # 그날 머지가 없으면 보내지 않는다. 찾는 범위는 dev 로 머지된 PR, 한국 시각으로 그날 하루다.
 run '[]' 'https://hooks.slack.test/x'
 [ "$(cat "$WORK/status")" = 0 ] || fail "머지 없음: 종료 코드 $(cat "$WORK/status")"
@@ -74,6 +68,11 @@ want="$(printf '%s\n%s\n%s' \
 got="$(jq -r .text "$WORK/payload" 2>/dev/null || true)"
 [ "$got" = "$want" ] || fail "머지 있음: 메시지가 다르다"$'\n'"기대: $want"$'\n'"실제: $got"
 case "$got" in *@*) fail "머지 있음: 메시지에 @ 가 있다" ;; esac
+
+# 웹훅이 없으면 보내지 않고 성공한다.
+run "$prs" ''
+[ "$(cat "$WORK/status")" = 0 ] || fail "웹훅 없음: 종료 코드 $(cat "$WORK/status")"
+[ ! -e "$WORK/payload" ] || fail "웹훅 없음: Slack 에 보냈다"
 
 # Slack 이 거절하면 실행이 실패해 알림을 조용히 잃지 않는다.
 CURL_FAIL=1 run "$prs" 'https://hooks.slack.test/x'

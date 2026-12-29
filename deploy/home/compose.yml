@@ -124,13 +124,13 @@ services:
       READING_RETRANSCRIBE_DAILY_LIMIT: ${READING_RETRANSCRIBE_DAILY_LIMIT:-2000}
       READING_RETRANSCRIBE_MIN_PEAK_DB: ${READING_RETRANSCRIBE_MIN_PEAK_DB:--30}
       READING_RETRANSCRIBE_MIN_DURATION_MS: ${READING_RETRANSCRIBE_MIN_DURATION_MS:-1500}
-      # PG 심사 전용 테스트 빌링(SOMA-620). dev에서만 명시적으로 켜며 기본은 꺼짐이다.
-      # 실제 결제 키는 API가 거부한다. 웹 컨테이너에는 이 값을 전달하지 않는다.
       # 리딩 발음 보고서(SOMA-606, 실험). 기본은 꺼짐이고 dev·운영 .env 가 켠다. 켜면 허용 사용자 목록과 Pro 배우가 받는다(SOMA-967).
       # 채점 서비스는 아래 pron(프로필 pron)이다.
       PRON_REPORT_ENABLED: ${PRON_REPORT_ENABLED:-false}
       PRON_REPORT_ALLOWED_USERS: ${PRON_REPORT_ALLOWED_USERS:-}
       PRON_SCORER_URL: ${PRON_SCORER_URL:-}
+      # PG 심사 전용 테스트 빌링(SOMA-620). dev에서만 명시적으로 켜며 기본은 꺼짐이다.
+      # 실제 결제 키는 API가 거부한다. 웹 컨테이너에는 이 값을 전달하지 않는다.
       ACTTUB_PG_REVIEW_ENABLED: ${ACTTUB_PG_REVIEW_ENABLED:-false}
       ACTTUB_PG_REVIEW_ORIGIN: ${ACTTUB_PG_REVIEW_ORIGIN:-}
       ACTTUB_PG_REVIEW_USERNAME: ${ACTTUB_PG_REVIEW_USERNAME:-}

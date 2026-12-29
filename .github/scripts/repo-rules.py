@@ -7,6 +7,8 @@
 - docs/ 바로 아래에는 정해진 네 문서와 정해진 폴더만 둔다.
 - 루트 CLAUDE.md 는 모든 세션이 늘 읽으므로 빈 줄을 포함해 200줄을 넘지 않는다.
 - 지침 문서(CLAUDE.md·AGENTS.md)에 `next dev` 가 붙이는 안내 덩어리를 두지 않는다.
+- 이미 합친 DB 마이그레이션(V*.sql)을 지우거나 고치지 않는다. 기준은 CI 면 HEAD^1(합칠 브랜치의 끝), 로컬이면 origin/dev 와
+  갈라진 커밋이다. 로컬에 origin/dev 가 없으면 이 검사만 건너뛴다.
 
 추적하는 파일과 아직 추적하지 않는 새 파일(gitignore 제외)을 함께 본다. 문제가 있으면 `파일: 이유`를 찍고 1로 끝난다.
 """
@@ -27,6 +29,7 @@ ROOT_INSTRUCTIONS = "CLAUDE.md"
 ROOT_INSTRUCTIONS_MAX_LINES = 200
 INSTRUCTION_FILES = {"CLAUDE.md", "AGENTS.md"}
 NEXT_AGENT_BLOCK = "<!-- BEGIN:nextjs-agent-"
+MIGRATIONS = "apps/api/src/main/resources/db/migration/"
 
 
 def problems_in(root, files):
@@ -63,6 +66,27 @@ def problems_in(root, files):
             )
 
 
+def git(root, *args):
+    return subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
+
+
+def migration_problems(root):
+    in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
+    base = git(root, "rev-parse", "--verify", "-q", "HEAD^1") if in_ci else git(root, "merge-base", "origin/dev", "HEAD")
+    if base.returncode != 0:
+        if in_ci:
+            yield "HEAD^1: 기준 커밋이 없어 마이그레이션을 견주지 못했다. 잡의 checkout 을 fetch-depth: 2 로 받는다."
+        return
+    changed = git(root, "diff", "--name-status", "--no-renames", "--diff-filter=a", base.stdout.strip(), "--", MIGRATIONS + "V*.sql")
+    changed.check_returncode()
+    for line in changed.stdout.splitlines():
+        status, rel = line.split("\t")
+        yield (
+            f"{rel}: 이미 합친 마이그레이션을 {'지웠다' if status == 'D' else '고쳤다'}. 적용한 DB 에서 새 api 가 뜨지 못한다. "
+            "파일을 되살리고, 스키마를 되돌리거나 고칠 것은 새 번호로 쓴다(docs/BRANCHING-STRATEGY.md 「운영 롤백」)."
+        )
+
+
 def main():
     root = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
@@ -72,7 +96,7 @@ def main():
         capture_output=True, text=True, check=True,
     ).stdout.split("\0")
     files = sorted({rel for rel in listed if rel and os.path.lexists(os.path.join(root, rel))})
-    problems = list(problems_in(root, files))
+    problems = [*problems_in(root, files), *migration_problems(root)]
     for problem in problems:
         print(problem)
     if problems:

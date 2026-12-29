@@ -1,5 +1,5 @@
 # dev·main 은 GHCR → Tailscale SSH → 홈서버 compose 로 배포한다.
-# AWS S3 는 영상과 DB 백업 저장소로만 사용한다.
+# 영상과 DB 백업은 Cloudflare R2 에 둔다.
 # 이 워크플로는 DNS 변경이나 DB 복원을 하지 않는다.
 name: Deploy
 
@@ -339,7 +339,7 @@ jobs:
       SERVER: insung-server
       REMOTE_DIR: /svc/acttub/${{ needs.guard.outputs.environment }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 서버는 로그인 없이 pull 합니다(deploy.sh). 이 잡은 GHCR 에 로그인하지 않으므로 여기서 같은 방식으로
       # 먼저 봅니다 — private 이면 서버의 pull 전에 이유와 함께 멈춥니다. 새 패키지(backup·pron·ops 포함)는
@@ -361,7 +361,7 @@ jobs:
           done
 
       - name: Tailscale 임시 노드
-        uses: tailscale/github-action@v4
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -490,6 +490,8 @@ jobs:
     # 통지가 실패해도 배포 결과를 덮지 않게 합니다 — Slack이 죽어도 배포는 초록입니다.
     continue-on-error: true
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Slack 통지
         env:
           # 운영은 #운영-배포, dev(실패만)는 #개발-점검으로 보냅니다. 웹훅은 아래 셸에서 ENVIRONMENT로 고릅니다.
@@ -507,17 +509,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-
-          if [ "$ENVIRONMENT" = "prod" ]; then
-            webhook="$WEBHOOK_PROD"; secret=SLACK_WEBHOOK_DEPLOY
-          else
-            webhook="$WEBHOOK_DEV"; secret=SLACK_WEBHOOK_DEV_CHECK
-          fi
-          # 시크릿이 없는 포크·초기 상태에서도 워크플로가 깨지지 않게 조용히 넘어갑니다.
-          if [ -z "$webhook" ]; then
-            echo "$secret 미설정 — 통지를 건너뜁니다."
-            exit 0
-          fi
 
           # guard 나 선행 잡이 실패하면 후속 잡은 skipped 이므로 실패한 잡을 모아 알립니다.
           failed=""
@@ -547,8 +538,5 @@ jobs:
           fi
 
           text="${head}"$'\n'"<${RUN_URL}|실행 로그> · \`${GITHUB_SHA:0:7}\` · ${GITHUB_ACTOR}"
-
-          # 브랜치명·커밋에 따옴표가 섞여도 깨지지 않도록 payload 는 jq 로 만듭니다.
-          jq -n --arg t "$text" --arg c "$color" \
-            '{attachments:[{color:$c, text:$t, mrkdwn_in:["text"]}]}' \
-            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$webhook"
+          if [ "$ENVIRONMENT" = "prod" ]; then webhook="$WEBHOOK_PROD"; else webhook="$WEBHOOK_DEV"; fi
+          WEBHOOK="$webhook" .github/scripts/slack-post.sh "$color" <<< "$text"

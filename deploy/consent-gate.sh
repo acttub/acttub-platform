@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# 계측 키가 고지와 동의보다 앞서지 않는지 — 웹을 배포하기 전에 deploy.yml 이 부른다
-# (prod 의 fe 잡과 dev 의 build_web 잡이 같은 검사를 받는다).
+# 계측 키가 고지와 동의보다 앞서지 않는지 — 웹을 배포하기 전에 deploy.yml 의 build_web 잡이 부른다(dev·운영 공통).
 #
 #   POSTHOG_KEY=<이 환경의 vars.POSTHOG_KEY_WEB> deploy/consent-gate.sh
 #
