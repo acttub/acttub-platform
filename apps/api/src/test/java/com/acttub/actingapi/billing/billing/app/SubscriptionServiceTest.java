@@ -8,7 +8,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Subscription;
-import com.acttub.actingapi.billing.billing.app.SubscriptionService.Result;
+import com.acttub.actingapi.billing.billing.app.CheckoutService.Result;
 import com.acttub.actingapi.billing.billing.domain.BillingRules;
 import com.acttub.actingapi.billing.billing.domain.BillingRules.Status;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -39,15 +39,15 @@ class SubscriptionServiceTest {
 
     final java.util.List<BillingMailer.PaidMail> mails = new java.util.ArrayList<>();
 
-    SubscriptionService service(boolean enabled, boolean limits) {
-        return new SubscriptionService(new BillingSettings(enabled, false, limits, "https://dev.acttub.com",
+    WebBilling service(boolean enabled, boolean limits) {
+        return new WebBilling(new BillingSettings(enabled, false, limits, "https://dev.acttub.com",
                 "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, mails::add, RefundNotifier.NONE);
     }
 
-    final SubscriptionService service = service(true, false);
-    final RenewalWorker worker = new RenewalWorker(service, repository, clock);
+    final WebBilling service = service(true, false);
+    final RenewalWorker worker = new RenewalWorker(service.payments, repository, clock);
 
-    private String stateOf(SubscriptionService.StartedCheckout started) {
+    private String stateOf(CheckoutService.StartedCheckout started) {
         return started.checkoutUrl().substring(started.checkoutUrl().lastIndexOf('/') + 1);
     }
 
@@ -61,11 +61,11 @@ class SubscriptionServiceTest {
     @Test
     @DisplayName("꺼져 있으면 404 billing_unavailable 이고 아무도 Pro 가 아니며 무료 한도도 걸리지 않는다")
     void closedWhenDisabled() {
-        SubscriptionService off = service(false, true);
+        WebBilling off = service(false, true);
         assertThatThrownBy(() -> off.view(user)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getMessage()).contains("billing_unavailable"));
         assertThat(off.pro(user)).isFalse();
-        assertThat(off.settings().limitsEnforced()).isFalse();
+        assertThat(off.status.freeLimited(user)).isFalse();
     }
 
     @Test
@@ -86,14 +86,14 @@ class SubscriptionServiceTest {
     @Test
     @DisplayName("웹 결제 플래그가 꺼져 있으면 카드 등록 창·콜백·재시도·자동결제가 모두 막혀 토스 호출이 한 번도 나가지 않는다")
     void webFlagOffBlocksEveryCharge() {
-        SubscriptionService off = new SubscriptionService(new BillingSettings(false, true, true, "https://dev.acttub.com",
+        WebBilling off = new WebBilling(new BillingSettings(false, true, true, "https://dev.acttub.com",
                 "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, BillingMailer.NONE, RefundNotifier.NONE);
-        assertThat(off.available()).isTrue();
+        assertThat(off.status.available()).isTrue();
         assertThatThrownBy(() -> off.startCheckout(user, false, "subscribe", null)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getMessage()).contains("billing_unavailable"));
         assertThat(off.page("x".repeat(43))).isEmpty();
         assertThat(off.complete("x".repeat(43), "c", "a")).isEqualTo(Result.INVALID);
-        assertThat(new RenewalWorker(off, repository, clock).runOnce()).isFalse();
+        assertThat(new RenewalWorker(off.payments, repository, clock).runOnce()).isFalse();
         assertThat(gateway.approvedOrders).isEmpty();
     }
 
@@ -124,7 +124,7 @@ class SubscriptionServiceTest {
         assertThat(service.pro(granted)).isTrue();
         assertThat(service.pro(future)).isFalse();
         assertThat(service.pro(expired)).isFalse();
-        SubscriptionService.View view = service.view(granted);
+        ProStatus.View view = service.view(granted);
         assertThat(view.status()).isEqualTo("none");
         assertThat(view.pro()).isTrue();
         assertThat(view.grantEndsAt()).isEqualTo(clock.instant().plusSeconds(86400));
@@ -216,7 +216,7 @@ class SubscriptionServiceTest {
 
         UUID other = UUID.randomUUID();
         repository.emails.put(other, "other@example.com");
-        SubscriptionService exploding = new SubscriptionService(new BillingSettings(true, false, false, "https://dev.acttub.com",
+        WebBilling exploding = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com",
                 "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, mail -> { throw new IllegalStateException("mail down"); }, RefundNotifier.NONE);
         String state = stateOf(exploding.startCheckout(other, false, "subscribe", null));
         String customerKey = exploding.page(state).orElseThrow().customerKey();
@@ -240,7 +240,7 @@ class SubscriptionServiceTest {
         assertThat(sub.periodEnd()).isEqualTo(Instant.parse("2026-11-23T01:00:00Z"));
         assertThat(gateway.approvedOrders).hasSize(1);
         assertThat(gateway.idempotencyKeys).containsExactlyElementsOf(gateway.approvedOrders);
-        SubscriptionService.View view = service.view(user);
+        ProStatus.View view = service.view(user);
         assertThat(view.status()).isEqualTo("active");
         assertThat(view.pro()).isTrue();
         assertThat(view.cardLast4()).isEqualTo("123*");
@@ -339,7 +339,7 @@ class SubscriptionServiceTest {
     @DisplayName("자동결제 해지 — 이번 기간 끝까지 Pro, 기간이 끝나면 결제 없이 expired 이고 빌링키를 지운다")
     void cancelKeepsPeriod() {
         Subscription sub = subscribe();
-        SubscriptionService.View canceled = service.cancel(user);
+        ProStatus.View canceled = service.cancel(user);
         assertThat(canceled.status()).isEqualTo("canceled");
         assertThat(canceled.pro()).isTrue();
         assertThat(canceled.nextBillingAt()).isNull();
@@ -387,7 +387,7 @@ class SubscriptionServiceTest {
         assertThat(pastDue.status()).isEqualTo(Status.PAST_DUE);
         assertThat(pastDue.retryCount()).isEqualTo(1);
         assertThat(pastDue.nextRetryAt()).isEqualTo(sub.periodEnd().plus(BillingRules.RETRY_DELAY));
-        assertThat(service.pro(user)).isFalse();
+        assertThat(service.pro(user)).as("다시 시도하는 동안은 Pro 다").isTrue();
         assertThat(worker.runOnce()).isFalse(); // 재시도 시각 전
 
         for (int retry = 2; retry <= 3; retry++) {
@@ -398,6 +398,7 @@ class SubscriptionServiceTest {
         clock.advance(BillingRules.RETRY_DELAY);
         assertThat(worker.runOnce()).isTrue();
         assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.EXPIRED);
+        assertThat(service.pro(user)).isFalse();
         // 시도마다 다른 주문 ID — 실패한 주문을 다시 쓰지 않는다.
         assertThat(repository.payments.values().stream().filter(p -> "renewal".equals(p.kind())).map(p -> p.orderId()).distinct())
                 .hasSize(4);
@@ -409,9 +410,9 @@ class SubscriptionServiceTest {
         Subscription sub = subscribe();
         clock.set(sub.periodEnd());
         String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
-        assertThat(service.charge(sub, orderId, sub.periodEnd(),
+        assertThat(service.payments.charge(sub, orderId, sub.periodEnd(),
                 BillingRules.nextPeriodEnd(sub.periodEnd()), 1)).isEqualTo(SubscriptionService.Charge.DONE);
-        assertThat(service.charge(sub, orderId, sub.periodEnd(),
+        assertThat(service.payments.charge(sub, orderId, sub.periodEnd(),
                 BillingRules.nextPeriodEnd(sub.periodEnd()), 1)).isEqualTo(SubscriptionService.Charge.DONE);
         assertThat(gateway.approvedOrders).filteredOn(orderId::equals).hasSize(1);
 
@@ -423,7 +424,7 @@ class SubscriptionServiceTest {
     }
 
     @Test
-    @DisplayName("자동결제 결과를 모르면 상태를 바꾸지 않고 같은 키로 다시 묻는다")
+    @DisplayName("자동결제 결과를 모르면 상태를 바꾸지 않고, 토스에 없는 주문이면 같은 키로 다시 승인한다")
     void renewalUnknown() {
         Subscription sub = subscribe();
         clock.set(sub.periodEnd());
@@ -433,13 +434,31 @@ class SubscriptionServiceTest {
         assertThat(repository.find(user).orElseThrow().periodEnd()).isEqualTo(sub.periodEnd());
 
         clock.advance(Duration.ofMinutes(15));
-        // 기간이 끝난 구독이지만 결과 모르는 시도가 있어 새로 결제하지 않고, 그 결제를 같은 키로 다시 묻는다.
+        // 기간이 끝난 구독이지만 결과 모르는 시도가 있어 새로 결제하지 않고, 그 주문을 조회한 뒤 같은 키로 다시 승인한다.
         assertThat(worker.runOnce()).isTrue();
         Subscription after = repository.find(user).orElseThrow();
         assertThat(after.periodStart()).isEqualTo(sub.periodEnd());
         String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
         assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(2);
         assertThat(gateway.approvedOrders).filteredOn(orderId::equals).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("토스에 없는 주문이라도 승인을 요청한 지 15일이 지났으면 다시 승인하지 않고 조회만 한다")
+    void oldUnknownRenewalIsOnlyLookedUp() {
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        gateway.nextFailures.push(FakeGateway.unknown());
+        assertThat(worker.runOnce()).isTrue();
+        String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
+        gateway.lookedUp.clear();
+
+        clock.set(sub.periodEnd().plus(BillingRules.APPROVAL_RETRY_WINDOW));
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(gateway.lookedUp).containsExactly(orderId);
+        assertThat(gateway.idempotencyKeys).filteredOn(orderId::equals).hasSize(1);
+        assertThat(repository.payments.get(orderId).status()).isEqualTo("unknown");
     }
 
     /** 자동결제 승인 응답을 잃은 뒤 빌링키가 지워진 상태를 만들고 그 주문 ID 를 돌려준다(SOMA-1282). */
@@ -451,6 +470,7 @@ class SubscriptionServiceTest {
         repository.expire(sub, clock.instant());
         assertThat(repository.find(user).orElseThrow().sealedBillingKey()).isNull();
         clock.advance(Duration.ofMinutes(15));
+        gateway.lookedUp.clear();
         return BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
     }
 
@@ -517,7 +537,7 @@ class SubscriptionServiceTest {
         Subscription sub = repository.find(user).orElseThrow();
         var payment = repository.payments.get(orderId);
 
-        assertThat(service.charge(sub, orderId, payment.periodStart(), payment.periodEnd(), 1))
+        assertThat(service.payments.charge(sub, orderId, payment.periodStart(), payment.periodEnd(), 1))
                 .isEqualTo(SubscriptionService.Charge.UNKNOWN);
 
         assertThat(repository.payments.get(orderId).status()).isEqualTo("unknown");
@@ -544,13 +564,43 @@ class SubscriptionServiceTest {
     }
 
     @Test
+    @DisplayName("카드 바꾸기 창을 연 뒤 구독이 끝났으면 성공이라고 답하지 않고 새 카드의 키도 남기지 않는다")
+    void changeCardOfAnEndedSubscriptionFails() {
+        Subscription sub = subscribe();
+        String state = stateOf(service.startCheckout(user, false, "change_card", null));
+        repository.expire(sub, clock.instant());
+
+        assertThat(service.complete(state, sub.customerKey(), "auth_2")).isEqualTo(Result.FAILED);
+
+        assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.EXPIRED);
+        assertThat(repository.find(user).orElseThrow().sealedBillingKey()).isNull();
+        assertThat(gateway.approvedOrders).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("past_due 의 카드를 바꾼 뒤 새 카드 결제의 결과를 모르면 실패가 아니라 모른다고 답한다")
+    void changeCardWithAnUnknownRetryIsUnknown() {
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        gateway.nextFailures.push(FakeGateway.rejected());
+        worker.runOnce();
+        String state = stateOf(service.startCheckout(user, false, "change_card", null));
+        gateway.nextFailures.push(FakeGateway.unknown());
+
+        assertThat(service.complete(state, sub.customerKey(), "auth_2")).isEqualTo(Result.UNKNOWN);
+
+        assertThat(repository.hasUnresolvedPayment(user)).isTrue();
+        assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.PAST_DUE);
+    }
+
+    @Test
     @DisplayName("갱신 직전 해지하면 카드 키가 남아 있어도 결제하지 않는다")
     void renewalSkipsCanceledSubscriptionEvenWithKey() {
         Subscription sub = subscribe();
         service.cancel(user);
         clock.set(sub.periodEnd());
         assertThat(repository.find(user).orElseThrow().sealedBillingKey()).isNotNull();
-        assertThat(service.renew(sub, clock.instant())).isEqualTo(SubscriptionService.Charge.FAILED);
+        assertThat(service.payments.renew(sub, clock.instant())).isEqualTo(SubscriptionService.Charge.FAILED);
         assertThat(gateway.idempotencyKeys).hasSize(1);
         assertThat(repository.payments.values()).noneMatch(p -> "renewal".equals(p.kind()));
     }
@@ -562,7 +612,7 @@ class SubscriptionServiceTest {
         clock.set(sub.periodEnd());
         repository.expire(sub, clock.instant());
 
-        assertThat(service.renew(sub, clock.instant())).isEqualTo(SubscriptionService.Charge.FAILED);
+        assertThat(service.payments.renew(sub, clock.instant())).isEqualTo(SubscriptionService.Charge.FAILED);
 
         assertThat(gateway.idempotencyKeys).hasSize(1);
         assertThat(repository.payments.values()).noneMatch(p -> "renewal".equals(p.kind()));
@@ -573,21 +623,30 @@ class SubscriptionServiceTest {
     @DisplayName("승인된 자동결제가 기간을 넘기지 못하면(그사이 구독이 끝남) 환불 대상으로 한 번 알리고, 스케줄러가 다시 집지 않는다")
     void approvedRenewalOfAnEndedSubscriptionIsRefundedOnce() {
         java.util.List<RefundNotifier.Refund> refunds = new java.util.ArrayList<>();
-        SubscriptionService alerting = new SubscriptionService(new BillingSettings(true, false, false, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, mails::add, refunds::add);
+        WebBilling alerting = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com",
+                "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, mails::add, new RefundNotifier() {
+            @Override
+            public void refundNeeded(Refund refund) {
+                refunds.add(refund);
+            }
+
+            @Override
+            public void resultUnknown(Refund payment) {
+            }
+        });
         Subscription sub = subscribe();
         clock.set(sub.periodEnd());
         String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
         repository.expire(sub, clock.instant());
 
-        assertThat(alerting.charge(sub, orderId, sub.periodEnd(), BillingRules.nextPeriodEnd(sub.periodEnd()), 1))
+        assertThat(alerting.payments.charge(sub, orderId, sub.periodEnd(), BillingRules.nextPeriodEnd(sub.periodEnd()), 1))
                 .isEqualTo(SubscriptionService.Charge.REFUND);
 
         assertThat(refunds).containsExactly(new RefundNotifier.Refund(orderId, BillingRules.AMOUNT));
         assertThat(repository.effects.get(orderId)).isEqualTo("refund");
         assertThat(mails).extracting(BillingMailer.PaidMail::orderId).doesNotContain(orderId);
         clock.advance(Duration.ofMinutes(11));
-        assertThat(new RenewalWorker(alerting, repository, clock).runOnce()).isFalse();
+        assertThat(new RenewalWorker(alerting.payments, repository, clock).runOnce()).isFalse();
         assertThat(refunds).hasSize(1);
     }
 

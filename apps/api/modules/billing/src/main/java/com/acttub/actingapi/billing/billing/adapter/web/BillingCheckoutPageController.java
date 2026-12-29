@@ -4,10 +4,10 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
-import com.acttub.actingapi.billing.billing.domain.BillingRules;
-import com.acttub.actingapi.billing.billing.app.SubscriptionService;
-import com.acttub.actingapi.billing.billing.app.SubscriptionService.CheckoutPage;
-import com.acttub.actingapi.billing.billing.app.SubscriptionService.Result;
+import com.acttub.actingapi.billing.billing.domain.BillingRules.Plan;
+import com.acttub.actingapi.billing.billing.app.CheckoutService;
+import com.acttub.actingapi.billing.billing.app.CheckoutService.CheckoutPage;
+import com.acttub.actingapi.billing.billing.app.CheckoutService.Result;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.ClientAddress;
@@ -44,11 +44,11 @@ class BillingCheckoutPageController {
     static final String TOSS_SDK_URL = "https://js.tosspayments.com/v2/standard";
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
-    private final SubscriptionService service;
+    private final CheckoutService service;
     private final FixedWindowRateLimiter limiter;
     private final ClientAddress addresses;
 
-    BillingCheckoutPageController(SubscriptionService service, FixedWindowRateLimiter limiter, ClientAddress addresses) {
+    BillingCheckoutPageController(CheckoutService service, FixedWindowRateLimiter limiter, ClientAddress addresses) {
         this.service = service;
         this.limiter = limiter;
         this.addresses = addresses;
@@ -106,7 +106,7 @@ class BillingCheckoutPageController {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         response.setHeader("Referrer-Policy", "no-referrer");
         response.setStatus(HttpServletResponse.SC_FOUND);
-        response.setHeader(HttpHeaders.LOCATION, returnUrl(service.settings().returnUrl(), result));
+        response.setHeader(HttpHeaders.LOCATION, returnUrl(service.returnUrl(), result));
     }
 
     static String returnUrl(String base, Result result) {
@@ -142,11 +142,11 @@ class BillingCheckoutPageController {
         }
         String body = """
                 <p class="title">ACTTUB Pro 정기결제</p>
-                <p class="price">월 %s원</p>
+                <p class="price">%s %,d원</p>
                 <p class="msg" id="msg">토스페이먼츠 카드 등록 창을 여는 중이에요.</p>
                 <button id="retry" hidden>카드 등록 창 다시 열기</button>
                 <a id="back" href="#" hidden>앱으로 돌아가기</a>
-                """.formatted(String.format("%,d", BillingRules.AMOUNT));
+                """.formatted(page.plan() == Plan.YEARLY ? "연" : "월", page.plan().amount());
         String script = """
                 <script src="%s"></script>
                 <script>

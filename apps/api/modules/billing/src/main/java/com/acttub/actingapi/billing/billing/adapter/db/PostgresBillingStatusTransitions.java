@@ -41,14 +41,15 @@ class PostgresBillingStatusTransitions {
                 .setParameter("id", id));
     }
 
-    /** 결제하는 동안 해지했으면 해지는 남는다. 기간은 같은 시작에서만 넘긴다. */
+    /** 결제하는 동안 해지했으면 해지는 남는다. 기간은 같은 시작에서만 넘긴다. 그 사이 스토어 구독이 넘겨받은 줄은 넘기지 않는다. */
     int advance(UUID id, Instant start, Instant end, Instant now) {
         return modify(entityManager.createQuery("""
                         update BillingSubscriptionEntity s
                         set s.status = case when s.status = 'canceled' then 'canceled' else 'active' end,
                             s.currentPeriodStart = :start, s.currentPeriodEnd = :end, s.retryCount = 0, s.nextRetryAt = null,
                             s.updatedAt = :now
-                        where s.id = :id and s.status in ('active', 'canceled', 'past_due') and s.currentPeriodEnd = :start
+                        where s.id = :id and s.provider = 'toss' and s.status in ('active', 'canceled', 'past_due')
+                            and s.currentPeriodEnd = :start
                         """)
                 .setParameter("start", start)
                 .setParameter("end", end)
@@ -97,21 +98,24 @@ class PostgresBillingStatusTransitions {
         return modify(update);
     }
 
+    /** 읽은 뒤 스토어 구독이 넘겨받은 줄은 해지하지 않는다. */
     int cancel(UUID id, Instant now) {
         return modify(entityManager.createQuery("""
                         update BillingSubscriptionEntity s set s.status = 'canceled', s.canceledAt = :now, s.updatedAt = :now
-                        where s.id = :id and s.status = 'active'
+                        where s.id = :id and s.provider = 'toss' and s.status = 'active'
                         """)
                 .setParameter("now", now)
                 .setParameter("id", id));
     }
 
-    int expireStore(UUID userId, Instant now) {
+    int expireStore(UUID userId, Instant readAt) {
         return modify(entityManager.createQuery("""
-                        update BillingSubscriptionEntity s set s.status = 'expired', s.canceledAt = null, s.updatedAt = :now
+                        update BillingSubscriptionEntity s set s.status = 'expired', s.canceledAt = null, s.updatedAt = :readAt,
+                            s.storeReadAt = :readAt
                         where s.userId = :userId and s.provider in ('apple', 'google') and s.status <> 'expired'
+                            and (s.storeReadAt is null or s.storeReadAt <= :readAt)
                         """)
-                .setParameter("now", now)
+                .setParameter("readAt", readAt)
                 .setParameter("userId", userId));
     }
 

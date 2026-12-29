@@ -1,5 +1,7 @@
 package com.acttub.actingapi.billing.billing.adapter.mail;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -40,7 +42,7 @@ public final class SubscriptionMailTemplate {
         String nextLine = next == null ? "" : DAY.format(next) + " · " + won;
         String preheader = next == null ? "언제든 해지할 수 있어요." : "다음 결제일은 " + MONTH_DAY.format(next) + "이에요. 언제든 해지할 수 있어요.";
         String card = card(mail.cardCompany(), mail.cardNumber());
-        String paidAt = mail.paidAt() == null ? "" : DAY_TIME.format(mail.paidAt().atZone(BillingRules.SEOUL));
+        String paidAt = mail.paidAt() == null ? "" : DAY_TIME.format(mail.paidAt().atZone(SEOUL));
         BillingRules.Plan plan = mail.plan() == null ? BillingRules.Plan.MONTHLY : mail.plan();
         String every = plan == BillingRules.Plan.YEARLY ? "매년" : "매달";
         String autoRenew = "해지하지 않으면 " + every + " 결제일에 같은 카드로 자동 결제돼요.";
@@ -127,7 +129,7 @@ public final class SubscriptionMailTemplate {
     }
 
     private static LocalDate day(Instant instant) {
-        return instant == null ? null : instant.atZone(BillingRules.SEOUL).toLocalDate();
+        return instant == null ? null : instant.atZone(SEOUL).toLocalDate();
     }
 
     static String esc(String value) {

@@ -2,10 +2,8 @@ package com.acttub.actingapi.billing.billing.app;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,18 +50,8 @@ class InMemoryBillingRepository implements BillingRepository {
                 .filter(g -> !g[0].isAfter(now) && g[1].isAfter(now)).map(g -> g[1]).max(Instant::compareTo);
     }
 
-    final Map<UUID, Instant> signups = new LinkedHashMap<>();
     final Map<UUID, String> emails = new LinkedHashMap<>();
     final Map<UUID, String> nicknames = new LinkedHashMap<>();
-    int signupReads;
-    Instant termsV2;
-    int termsReads;
-
-    @Override
-    public Optional<Instant> termsV2PublishedAt() {
-        termsReads++;
-        return Optional.ofNullable(termsV2);
-    }
 
     @Override
     public Optional<String> displayName(UUID userId) {
@@ -73,12 +61,6 @@ class InMemoryBillingRepository implements BillingRepository {
     @Override
     public Optional<String> email(UUID userId) {
         return Optional.ofNullable(emails.get(userId));
-    }
-
-    @Override
-    public Optional<Instant> signedUpAt(UUID userId) {
-        signupReads++;
-        return Optional.ofNullable(signups.get(userId));
     }
 
     @Override
@@ -120,8 +102,11 @@ class InMemoryBillingRepository implements BillingRepository {
             return id;
         }
         Subscription s = existing.get();
+        if (!s.toss() && s.status() != Status.EXPIRED) {
+            return null;
+        }
         put(new Subscription(s.id(), userId, s.status(), customerKey, sealedBillingKey, cardCompany, cardNumber,
-                s.amount(), s.periodStart(), s.periodEnd(), s.canceledAt(), s.retryCount(), s.nextRetryAt(), s.provider(), s.plan()));
+                s.amount(), s.periodStart(), s.periodEnd(), s.canceledAt(), s.retryCount(), s.nextRetryAt(), "toss", s.plan()));
         return s.id();
     }
 
@@ -176,7 +161,7 @@ class InMemoryBillingRepository implements BillingRepository {
     @Override
     public boolean advance(UUID id, Instant periodStart, Instant periodEnd, Instant now) {
         Subscription s = subscriptions.get(id);
-        if (s.status() == Status.EXPIRED || !periodStart.equals(s.periodEnd())) {
+        if (!s.toss() || s.status() == Status.EXPIRED || !periodStart.equals(s.periodEnd())) {
             return false;
         }
         Status next = s.status() == Status.CANCELED ? Status.CANCELED : Status.ACTIVE;
@@ -226,7 +211,7 @@ class InMemoryBillingRepository implements BillingRepository {
     @Override
     public boolean cancel(UUID id, Instant now) {
         Subscription s = subscriptions.get(id);
-        if (s.status() != Status.ACTIVE) {
+        if (!s.toss() || s.status() != Status.ACTIVE) {
             return false;
         }
         put(new Subscription(id, s.userId(), Status.CANCELED, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
@@ -297,6 +282,14 @@ class InMemoryBillingRepository implements BillingRepository {
     }
 
     @Override
+    public Optional<Payment> lastServedPayment(UUID subscriptionId) {
+        return payments.values().stream()
+                .filter(p -> p.subscriptionId().equals(subscriptionId) && "done".equals(p.status())
+                        && "served".equals(effects.getOrDefault(p.orderId(), "served")))
+                .max(Comparator.comparing(Payment::periodStart).thenComparing(Payment::attempt));
+    }
+
+    @Override
     public void finishPayment(String orderId, String status, String approvedAt, String failureCode, Instant now) {
         Payment p = payments.get(orderId);
         if (p == null || "done".equals(p.status())) {
@@ -310,11 +303,13 @@ class InMemoryBillingRepository implements BillingRepository {
         touched.put(orderId, now);
     }
 
+    final Map<String, Integer> checks = new LinkedHashMap<>();
+
+    /** 기다리는 시간은 보지 않는다 — 결과를 모르는 결제가 있으면 늘 집는다. */
     @Override
-    public Optional<Payment> claimUnknownPayment(Instant now, Duration quietFor, int maxChecks) {
-        List<Payment> unknown = new ArrayList<>(payments.values().stream()
-                .filter(InMemoryBillingRepository::unresolved).toList());
-        return unknown.isEmpty() ? Optional.empty() : Optional.of(unknown.get(0));
+    public Optional<UnknownPayment> claimUnknownPayment(Instant now, Duration quietFor, int maxChecks, Duration stuckQuietFor) {
+        return payments.values().stream().filter(InMemoryBillingRepository::unresolved).findFirst()
+                .map(p -> new UnknownPayment(p, checks.merge(p.orderId(), 1, Integer::sum)));
     }
 
     /** 결제 기록의 effect 칸(SOMA-1284) — done 으로 적힌 결제만 있다. */
@@ -340,20 +335,25 @@ class InMemoryBillingRepository implements BillingRepository {
     }
 
     // ── 스토어 구독 ────────────────────────────────────────────────
-    /** 스토어 거래 ID 기록(유일하지 않음)과 마지막으로 쓴 시각 — 멱등 확인용. */
+    /** 스토어 거래 ID 기록(유일하지 않음)과 마지막으로 쓴 상태를 읽기 시작한 시각. */
     final Map<UUID, String> storeTransactions = new LinkedHashMap<>();
-    final Map<UUID, Instant> storeUpdatedAt = new LinkedHashMap<>();
+    final Map<UUID, Instant> storeReadAt = new LinkedHashMap<>();
     /** 탈퇴처럼 활성 사용자가 아닌 사람. 이 사람에게는 스토어 줄을 쓰지 않는다. */
     final java.util.Set<UUID> inactiveUsers = new java.util.HashSet<>();
     int storeWrites;
 
     @Override
-    public StoreSave saveStore(UUID userId, StoreState state, Instant now) {
+    public StoreSave saveStore(UUID userId, StoreState state, Instant readAt) {
         if (inactiveUsers.contains(userId)) {
             return StoreSave.BLOCKED;
         }
         Optional<Subscription> existing = find(userId);
-        if (existing.isPresent() && existing.get().toss() && existing.get().status() != Status.EXPIRED) {
+        boolean live = state.status() == Status.ACTIVE || state.status() == Status.CANCELED;
+        if (existing.isPresent() && existing.get().toss() && existing.get().status() != Status.EXPIRED
+                && !(existing.get().status() == Status.PAST_DUE && live)) {
+            return StoreSave.BLOCKED;
+        }
+        if (existing.isPresent() && readLater(existing.get().id(), readAt)) {
             return StoreSave.BLOCKED;
         }
         UUID id = existing.map(Subscription::id).orElseGet(UUID::randomUUID);
@@ -361,22 +361,28 @@ class InMemoryBillingRepository implements BillingRepository {
                 state.periodStart(), state.periodEnd(), state.canceledAt(), 0, null, state.provider(),
                 BillingRules.Plan.ofStoreProduct(state.productId())));
         storeTransactions.put(id, state.storeTransactionId());
-        storeUpdatedAt.put(id, now);
+        storeReadAt.put(id, readAt);
         storeWrites++;
         return StoreSave.SAVED;
     }
 
     @Override
-    public boolean expireStore(UUID userId, Instant now) {
+    public boolean expireStore(UUID userId, Instant readAt) {
         Optional<Subscription> existing = find(userId);
-        if (existing.isEmpty() || existing.get().toss() || existing.get().status() == Status.EXPIRED) {
+        if (existing.isEmpty() || existing.get().toss() || existing.get().status() == Status.EXPIRED
+                || readLater(existing.get().id(), readAt)) {
             return false;
         }
         Subscription s = existing.get();
         put(new Subscription(s.id(), s.userId(), Status.EXPIRED, null, null, null, null, s.amount(), s.periodStart(),
                 s.periodEnd(), null, 0, null, s.provider(), s.plan()));
-        storeUpdatedAt.put(s.id(), now);
+        storeReadAt.put(s.id(), readAt);
         return true;
+    }
+
+    private boolean readLater(UUID subscriptionId, Instant readAt) {
+        Instant saved = storeReadAt.get(subscriptionId);
+        return saved != null && saved.isAfter(readAt);
     }
 
     private void put(Subscription s) {

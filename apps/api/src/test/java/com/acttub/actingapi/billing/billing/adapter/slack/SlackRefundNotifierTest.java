@@ -31,17 +31,25 @@ class SlackRefundNotifierTest {
     }
 
     @Test
+    void namesAnUnknownPaymentWithoutAskingForARefund() {
+        String text = SlackRefundNotifier.unknownMessage(new Refund(ORDER, 3900));
+        assertThat(text).startsWith("*[결제 · 결과 모름]*").contains("금액 3,900원").contains("주문 id `" + ORDER + "`");
+        assertThat(text).doesNotContain("@", "환불");
+    }
+
+    @Test
     void postsToWebhookAndSwallowsFailures() throws Exception {
         RestClient.Builder builder = RestClients.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo(HOOK)).andExpect(method(HttpMethod.POST))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(ORDER)))
                 .andRespond(withSuccess());
-        server.expect(requestTo(HOOK)).andRespond(withServerError());
+        server.expect(requestTo(HOOK)).andExpect(content().string(org.hamcrest.Matchers.containsString("결과 모름")))
+                .andRespond(withServerError());
         ExecutorService sender = Executors.newSingleThreadExecutor();
         SlackRefundNotifier notifier = new SlackRefundNotifier(new SupportSlackChannel(HOOK, builder, sender));
         notifier.refundNeeded(new Refund(ORDER, 3900));
-        notifier.refundNeeded(new Refund(ORDER, 3900));
+        notifier.resultUnknown(new Refund(ORDER, 3900));
         sender.shutdown();
         assertThat(sender.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         server.verify();

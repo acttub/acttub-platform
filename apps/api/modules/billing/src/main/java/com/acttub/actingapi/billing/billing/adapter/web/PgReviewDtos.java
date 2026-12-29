@@ -11,7 +11,7 @@ final class PgReviewDtos {
     }
 
     record LoginRequest(
-            // 공통 검증기(RequestBodyTreeValidator)는 @Schema 의 길이만 보고 @Size 는 보지 않는다. @Schema 가 없으면
+            // 공통 검증기(RequestBodyTreeValidator)는 글의 길이를 @Schema 에서만 읽는다. @Schema 가 없으면
             // 길이 초과가 검증기를 지나 Bean Validation 오류로 가서 비밀번호 원문이 input 으로 되돌아갈 수 있다.
             @NotBlank @Size(max = 64) @Schema(minLength = 1, maxLength = 64) String username,
             @CredentialField @NotBlank @Size(max = 128) @Schema(minLength = 1, maxLength = 128) String password) {

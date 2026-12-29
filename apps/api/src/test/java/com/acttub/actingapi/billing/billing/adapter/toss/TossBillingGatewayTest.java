@@ -147,6 +147,15 @@ class TossBillingGatewayTest {
                 .isInstanceOfSatisfying(GatewayException.class,
                         e -> assertThat(e.outcome()).isEqualTo(GatewayException.Outcome.UNKNOWN));
 
+        // 이미 승인한 주문이라는 답이다. 실패로 적으면 돈이 나간 결제가 장부에서 사라진다.
+        approveServer.reset();
+        approveServer.expect(requestTo("https://api.tosspayments.com/v1/billing/BK-1"))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":\"DUPLICATED_ORDER_ID\",\"message\":\"x\"}"));
+        assertThatThrownBy(() -> gateway(SECRET).approve("BK-1", "c", "o", 3900, "n", "i"))
+                .isInstanceOfSatisfying(GatewayException.class,
+                        e -> assertThat(e.outcome()).isEqualTo(GatewayException.Outcome.UNKNOWN));
+
         approveServer.reset();
         approveServer.expect(requestTo("https://api.tosspayments.com/v1/billing/BK-1"))
                 .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)

@@ -20,17 +20,11 @@ public interface BillingRepository {
 
     Optional<Subscription> findById(UUID subscriptionId);
 
-    /** 회원(게스트 포함) 가입 시각 — users.created_at. 없는 사용자면 비어 있다. 기존 회원 무료 한도 유예 판정용. */
-    Optional<Instant> signedUpAt(UUID userId);
-
     /** 결제내역 메일을 받을 주소(users.email). 없으면 비어 있다. */
     Optional<String> email(UUID userId);
 
     /** 메일 인사에 쓰는 이름(프로필 이름 user_profiles.name, 없으면 users.nickname). 없으면 비어 있다. */
     Optional<String> displayName(UUID userId);
-
-    /** 약관 v2(type=terms, version=v2, locale=ko)의 발행 시각 — consent_documents.published_at. 아직 없으면 비어 있다. */
-    Optional<Instant> termsV2PublishedAt();
 
     /**
      * 카드 없이 서버가 준 Pro 기간(billing_pro_grants) 중 지금 유효한 것의 가장 늦은 끝. 없으면 비어 있다. 부여는 SQL·관리
@@ -55,7 +49,7 @@ public interface BillingRepository {
     /**
      * 새 빌링키(암호문)와 카드를 저장한다. 구독 줄이 없으면 expired 로 만든다(첫 결제가 끝나야 active).
      *
-     * @return 구독 id. 탈퇴가 먼저 끝났으면 저장하지 않고 {@code null}
+     * @return 구독 id. 탈퇴가 먼저 끝났거나 그 줄이 끝나지 않은 스토어 구독이면 저장하지 않고 {@code null}
      */
     UUID saveCard(UUID userId, String customerKey, String sealedBillingKey, String cardCompany, String cardNumber,
             Instant now);
@@ -112,7 +106,7 @@ public interface BillingRepository {
 
     /**
      * 기간이 지났거나(active·canceled) 다시 시도할 때가 된(past_due) 구독 하나를 점유한다. 결과를 모르는 결제가 있는 구독은
-     * 집지 않는다 — 그 결제를 같은 키로 다시 물어 결론이 날 때까지 새로 결제하지 않는다.
+     * 집지 않는다 — 그 결제를 다시 물어 결론이 날 때까지 새로 결제하지 않는다.
      */
     Optional<UUID> claimDue(Instant now, Duration lease);
 
@@ -140,11 +134,21 @@ public interface BillingRepository {
     /** 이 구독의 이 기간에 대한 가장 마지막 시도. */
     Optional<Payment> lastPayment(UUID subscriptionId, Instant periodStart);
 
+    /** 구독 기간이 된 마지막 결제(기간이 되지 못한 결제는 빼고, 효과를 적지 않던 옛 서버의 결제는 넣는다). */
+    Optional<Payment> lastServedPayment(UUID subscriptionId);
+
     /** 결과 모름·실패를 적는다. done 이 된 결제는 바꾸지 않는다. 승인은 {@link #finishFirstPayment}·{@link #finishRenewal} 이 적는다. */
     void finishPayment(String orderId, String status, String approvedAt, String failureCode, Instant now);
 
-    /** 결과를 모르는 결제 하나를 같은 키로 다시 물을 차례로 집는다(updated_at 을 now 로 미뤄 겹치지 않게). */
-    Optional<Payment> claimUnknownPayment(Instant now, Duration quietFor, int maxChecks);
+    /**
+     * 결과를 모르는 결제 하나를 다시 물을 차례로 집고 물은 횟수를 센다(updated_at 을 now 로 미뤄 겹치지 않게). 마지막으로 고친 뒤
+     * {@code quietFor} 가 지난 것을, 이미 {@code maxChecks} 번 물었으면 {@code stuckQuietFor} 가 지난 것을 집는다.
+     */
+    Optional<UnknownPayment> claimUnknownPayment(Instant now, Duration quietFor, int maxChecks, Duration stuckQuietFor);
+
+    /** @param checks 이번까지 물은 횟수 */
+    record UnknownPayment(Payment payment, int checks) {
+    }
 
     /**
      * 구독 기간이 되지 못한 결제를 환불 대상으로 알렸다고 적는다(effect pending → refund). 효과가 아직 pending 인 done 결제만
@@ -162,12 +166,20 @@ public interface BillingRepository {
 
     /**
      * 이 사람의 구독 줄을 RevenueCat 이 알려 준 스토어 구독 상태로 덮어쓴다(사람당 한 줄, 같은 값을 다시 써도 결과가 같다). 토스로
-     * 이용 중인 줄(expired 가 아닌)은 덮지 않고, 활성 사용자가 아니면(탈퇴) 아무것도 쓰지 않는다 — 둘 다 {@code BLOCKED}.
+     * 이용 중인 줄은 덮지 않고, 활성 사용자가 아니면(탈퇴) 아무것도 쓰지 않으며, 더 늦게 읽기 시작한 상태가 이미 적혀 있으면 되돌리지
+     * 않는다 — 셋 다 {@code BLOCKED}. 자동결제가 실패해 있는(past_due) 토스 줄은 active·canceled 인 스토어 구독만 덮는다.
+     *
+     * @param readAt RevenueCat 을 읽기 시작한 시각
      */
-    StoreSave saveStore(UUID userId, StoreState state, Instant now);
+    StoreSave saveStore(UUID userId, StoreState state, Instant readAt);
 
-    /** 이 사람의 스토어 줄(apple·google)이 아직 expired 가 아니면 expired 로 바꾼다. 바뀌었으면 true. */
-    boolean expireStore(UUID userId, Instant now);
+    /**
+     * 이 사람의 스토어 줄(apple·google)이 아직 expired 가 아니면 expired 로 바꾼다. 더 늦게 읽기 시작한 상태가 이미 적혀 있으면 두고,
+     * 바뀌었으면 true.
+     *
+     * @param readAt RevenueCat 을 읽기 시작한 시각
+     */
+    boolean expireStore(UUID userId, Instant readAt);
 
     enum StoreSave { SAVED, BLOCKED }
 

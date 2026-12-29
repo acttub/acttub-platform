@@ -31,6 +31,13 @@ interface BillingPaymentJpaRepository extends Repository<BillingPaymentEntity, U
     Optional<BillingPaymentEntity> findFirstBySubscriptionIdAndPeriodStartOrderByAttemptDesc(UUID subscriptionId,
             Instant periodStart);
 
+    @Query("""
+            select p from BillingPaymentEntity p
+            where p.subscriptionId = :subscriptionId and p.status = 'done' and (p.effect is null or p.effect = 'served')
+            order by p.periodStart desc, p.attempt desc limit 1
+            """)
+    Optional<BillingPaymentEntity> findLastServed(UUID subscriptionId);
+
     /** done 이 된 결제는 다시 바꾸지 않는다. done 으로 적는 결제는 효과(effect)를 pending 으로 둔다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

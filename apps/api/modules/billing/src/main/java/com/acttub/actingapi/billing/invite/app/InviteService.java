@@ -1,9 +1,10 @@
 package com.acttub.actingapi.billing.invite.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.Optional;
@@ -38,7 +39,6 @@ import org.slf4j.LoggerFactory;
  */
 public class InviteService implements ReadingCompletionListener, ConversationClosedListener {
     private static final Logger LOG = LoggerFactory.getLogger(InviteService.class);
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     /** 0·O·1·I 를 뺀 글자 32개. */
     static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     static final int CODE_LENGTH = 6;

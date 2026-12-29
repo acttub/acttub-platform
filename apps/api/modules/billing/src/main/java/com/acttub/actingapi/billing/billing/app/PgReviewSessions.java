@@ -90,7 +90,7 @@ public final class PgReviewSessions {
         DUPLICATE,
         /** 발급한 시도가 없다. */
         NO_CHECKOUT,
-        /** state 가 맞지 않는다. 시도는 그대로 둔다. */
+        /** state 가 맞지 않는다. 이 세션이 연 결제창의 답이 아니므로 시도도 결과도 그대로 둔다. */
         BAD_STATE,
         /** customerKey 가 맞지 않는다. 시도를 닫는다. */
         BAD_CUSTOMER,
@@ -153,7 +153,6 @@ public final class PgReviewSessions {
                 return Begin.DUPLICATE;
             }
             if (!constantTimeEquals(checkout.state, state)) {
-                result = PgReviewResult.failed(null, "state_mismatch", "요청을 확인하지 못했습니다. 처음부터 다시 시도해 주세요.");
                 return Begin.BAD_STATE;
             }
             if (!now.isBefore(checkout.expiresAt)) {

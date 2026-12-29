@@ -1,7 +1,5 @@
 package com.acttub.actingapi.billing.billing.adapter.web;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -16,7 +14,6 @@ import com.acttub.actingapi.billing.billing.app.BillingAdminReader;
 import com.acttub.actingapi.billing.billing.domain.BillingRules;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessLevel;
-import com.acttub.actingapi.platform.web.ApiException;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,7 +23,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
-@Access(AccessLevel.OUTSIDE_GATE)
+@Access(AccessLevel.OPERATOR)
 class BillingAdminController {
     private static final Pattern ACTOR = Pattern.compile("[0-9a-f]{8}");
     private static final int MAX_ACTORS = 100;
@@ -47,18 +43,15 @@ class BillingAdminController {
     private final BillingAdminReader reader;
     private final Clock clock;
     private final List<String> teamEmails;
-    private final byte[] expectedAuthorization;
 
     BillingAdminController(BillingAdminReader reader, Clock clock,
-            @Value("${ADMIN_OPS_EXCLUDE_EMAILS:}") String teamEmails,
-            @Value("${ADMIN_OPS_TOKEN}") String adminToken) {
+            @Value("${ADMIN_OPS_EXCLUDE_EMAILS:}") String teamEmails) {
         this.reader = reader;
         this.clock = clock;
         this.teamEmails = Arrays.stream(teamEmails.split(","))
                 .map(email -> email.strip().toLowerCase(Locale.ROOT))
                 .filter(email -> !email.isEmpty())
                 .toList();
-        this.expectedAuthorization = ("Bearer " + adminToken).getBytes(StandardCharsets.UTF_8);
     }
 
     @Schema(name = "AdminSubscriber", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -95,26 +88,17 @@ class BillingAdminController {
             @Schema(description = "scheduled · active · ended") String state) {
     }
 
-    @Schema(name = "AdminLaunchWeek", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record LaunchWeek(OffsetDateTime startsAt, OffsetDateTime endsAt, boolean activeNow,
-            @Schema(description = "기간 시작 전에 가입한 활성 계정 수(팀 포함)") int users, int teamUsers) {
-    }
-
     @Schema(name = "AdminSubscribers", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record Subscribers(OffsetDateTime generatedAt, List<Subscriber> subscriptions, List<Grant> grants,
-            LaunchWeek launchWeek) {
+    record Subscribers(OffsetDateTime generatedAt, List<Subscriber> subscriptions, List<Grant> grants) {
     }
 
     @Operation(summary = "Subscribers", operationId = "subscribers_v2_admin_subscribers_get", tags = "admin",
-            description = "구독 장부 전부(만료 포함)와 카드 없이 준 Pro 기간, 출시 주간 Pro 인원. team_actors(쉼표로 이은 "
+            description = "구독 장부 전부(만료 포함)와 카드 없이 준 Pro 기간. team_actors(쉼표로 이은 "
                     + "가명 8자리)와 팀 이메일 목록에 걸리는 계정은 is_team. 이메일·user id·카드 정보는 싣지 않는다.")
     @GetMapping("/subscribers")
     ResponseEntity<Subscribers> subscribers(
-            @RequestParam(name = "team_actors", required = false) String rawTeamActors,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
+            @RequestParam(name = "team_actors", required = false) String rawTeamActors) {
         List<String> teamActors = parseActors(rawTeamActors);
         Instant now = clock.instant();
         List<Subscriber> subscriptions = reader.subscriptions(teamEmails, teamActors).stream()
@@ -131,13 +115,8 @@ class BillingAdminController {
                         at(row.startsAt()), at(row.endsAt()),
                         now.isBefore(row.startsAt()) ? "scheduled" : now.isBefore(row.endsAt()) ? "active" : "ended"))
                 .toList();
-        BillingAdminReader.Headcount launch =
-                reader.signedUpBefore(BillingRules.LAUNCH_WEEK_START, teamEmails, teamActors);
-        LaunchWeek launchWeek = new LaunchWeek(at(BillingRules.LAUNCH_WEEK_START), at(BillingRules.LAUNCH_WEEK_END),
-                !now.isBefore(BillingRules.LAUNCH_WEEK_START) && now.isBefore(BillingRules.LAUNCH_WEEK_END),
-                launch.users(), launch.team());
         return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store")
-                .body(new Subscribers(at(now), subscriptions, grants, launchWeek));
+                .body(new Subscribers(at(now), subscriptions, grants));
     }
 
     /** 토스 구독은 장부의 요금제(SOMA-1068 웹 연 구독), 스토어 구독은 상품 ID 로 정한다. */
@@ -162,12 +141,5 @@ class BillingAdminController {
 
     private static OffsetDateTime at(Instant instant) {
         return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
-    }
-
-    private void requireToken(String authorization) {
-        byte[] actual = authorization.getBytes(StandardCharsets.UTF_8);
-        if (!MessageDigest.isEqual(actual, expectedAuthorization)) {
-            throw new ApiException(401, "Unauthorized");
-        }
     }
 }

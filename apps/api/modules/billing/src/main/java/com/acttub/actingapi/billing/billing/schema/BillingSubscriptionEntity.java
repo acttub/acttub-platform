@@ -67,6 +67,9 @@ public class BillingSubscriptionEntity extends AppGeneratedUuidEntity {
     @Column(name = "store_transaction_id")
     private String storeTransactionId;
 
+    @Column(name = "store_read_at")
+    private Instant storeReadAt;
+
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
 

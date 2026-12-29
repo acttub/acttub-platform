@@ -9,7 +9,11 @@ import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
-import io.swagger.v3.oas.annotations.Hidden;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -22,15 +26,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 친구 초대(SOMA-865, account.invite). 스위치 {@code INVITE_ENABLED} 가 꺼져 있으면 모든 경로가 404 {@code invite_unavailable} 이고
- * 앱은 그것으로 초대 입구를 숨긴다. 실험 플래그 뒤의 기능이라 OpenAPI 에 싣지 않는다({@link Hidden}) — 계약은
- * specs/account/invite.md 가 정한다.
+ * 앱은 그것으로 초대 입구를 숨긴다. 계약은 specs/account/invite.md 가 정한다.
  *
  * <ul>
  *   <li>{@code GET /v2/invite/me} — 내 초대 코드와 코드 넣기 가능 여부</li>
  *   <li>{@code POST /v2/invite/redeem} {@code {code}} — 받은 코드 넣기</li>
  * </ul>
  */
-@Hidden
 @RestController
 @RequestMapping("/v2/invite")
 @Access(AccessLevel.PROTECTED)
@@ -45,6 +47,9 @@ class InviteController {
         this.limiter = limiter;
     }
 
+    @Operation(summary = "Get My Invite", operationId = "invite_me_v2_invite_me_get", tags = "v2-invite",
+            security = @SecurityRequirement(name = "HTTPBearer"),
+            description = "내 초대 코드와 코드 넣기 가능 여부. 기능이 꺼져 있으면 404 invite_unavailable.")
     @GetMapping("/me")
     MeResponse me(HttpServletRequest request, HttpServletResponse response) {
         noStore(response);
@@ -52,6 +57,12 @@ class InviteController {
         return MeResponse.of(service.view(user));
     }
 
+    @Operation(summary = "Redeem Invite Code", operationId = "redeem_invite_v2_invite_redeem_post", tags = "v2-invite",
+            security = @SecurityRequirement(name = "HTTPBearer"),
+            description = "받은 초대 코드를 넣는다. 한 사람이 1분에 10번까지다.")
+    @ApiResponse(responseCode = "200", description = "Successful Response", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "422", description = "Validation Error",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
     @PostMapping("/redeem")
     MeResponse redeem(@Valid @RequestBody RedeemRequest body, HttpServletRequest request, HttpServletResponse response) {
         noStore(response);

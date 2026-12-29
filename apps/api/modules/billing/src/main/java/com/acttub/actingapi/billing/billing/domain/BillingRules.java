@@ -1,8 +1,9 @@
 package com.acttub.actingapi.billing.billing.domain;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
 
 /**
  * 앱 ACTTUB Pro 정기결제의 고정 규칙(SOMA-818, billing.subscription). 값은 acttub.com/pricing 과 같다 —
@@ -26,20 +27,15 @@ public final class BillingRules {
     /** 스토어 갱신 알림이 늦어도 갱신 직후 Pro 가 끊기지 않게 active 에 주는 여유. */
     public static final Duration STORE_RENEWAL_SKEW = Duration.ofHours(6);
 
-    /**
-     * 출시 주간 Pro(SOMA-899, 10/26 대표 결정) — 11/1 0시(한국) 전에 가입한 사람은 11/1 0시부터 11/8 0시 전까지(11/1~11/7) 카드 없이
-     * Pro 였다. 그 주간이 끝나 Pro 판정에서는 뺐고, 지금은 ops 구독 화면(/v2/admin/subscribers 의 launch_week)이 기간과 인원을 보이는 데만 쓴다.
-     */
-    public static final Instant LAUNCH_WEEK_START = Instant.parse("2026-10-31T15:00:00Z");
-    public static final Instant LAUNCH_WEEK_END = Instant.parse("2026-11-07T15:00:00Z");
     public static final String ORDER_NAME = "ACTTUB Pro 월 구독";
     public static final String YEARLY_ORDER_NAME = "ACTTUB Pro 연 구독";
-    public static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     /** 자동결제가 실패한 뒤 다시 시도하는 간격과 횟수. 횟수를 다 쓰면 expired 다. */
     public static final Duration RETRY_DELAY = Duration.ofDays(1);
     public static final int MAX_RETRIES = 3;
-    /** 결과를 모르는 승인을 같은 키로 다시 묻는 횟수. 토스 멱등 키는 15일 유효하다. */
+    /** 결과를 모르는 결제를 짧은 간격으로 다시 묻는 횟수. 다 쓰면 사람에게 한 번 알리고 긴 간격으로 계속 묻는다. */
     public static final int MAX_UNKNOWN_CHECKS = 20;
+    /** 결과를 모르는 주문의 승인을 다시 요청할 수 있는 기간(그 결제 기간의 시작부터). 토스 멱등 키가 15일 유효하다. 지나면 조회만 한다. */
+    public static final Duration APPROVAL_RETRY_WINDOW = Duration.ofDays(15);
     /** 카드 등록 창(일회용 state)의 수명. */
     public static final Duration CHECKOUT_TTL = Duration.ofMinutes(30);
 
@@ -104,6 +100,16 @@ public final class BillingRules {
             return plan == null ? MONTHLY : plan;
         }
 
+        /** 결제 기록의 금액이 가리키는 요금제. 어느 요금제의 금액도 아니면 {@code other}. */
+        public static Plan ofAmount(long amount, Plan other) {
+            for (Plan plan : values()) {
+                if (plan.amount == amount) {
+                    return plan;
+                }
+            }
+            return other;
+        }
+
         /** 스토어 상품의 요금제. */
         public static Plan ofStoreProduct(String productId) {
             return STORE_PRODUCT_YEARLY_ID.equals(productId) ? YEARLY : MONTHLY;
@@ -161,20 +167,21 @@ public final class BillingRules {
     }
 
     /**
-     * Pro 권한. active 는 기간과 상관없이 Pro 다(스케줄러가 늦어도 끊지 않는다). canceled 는 이번 기간이 끝날 때까지만,
-     * past_due·expired 는 Pro 가 아니다.
+     * 토스 구독의 Pro 권한. active 는 기간과 상관없이 Pro 다(스케줄러가 늦어도 끊지 않는다). past_due 도 재시도({@link #MAX_RETRIES}
+     * 번)가 끝날 때까지 Pro 다 — 성공하면 그 날들까지 결제한 기간에 들어간다. canceled 는 이번 기간이 끝날 때까지만이고 expired 는
+     * Pro 가 아니다.
      */
     public static boolean pro(Status status, Instant periodEnd, Instant now) {
         return switch (status) {
-            case ACTIVE -> true;
+            case ACTIVE, PAST_DUE -> true;
             case CANCELED -> periodEnd != null && now.isBefore(periodEnd);
-            case PAST_DUE, EXPIRED -> false;
+            case EXPIRED -> false;
         };
     }
 
     /**
      * 출처를 아는 Pro 권한. 스토어 구독(apple·google)은 active 여도 기간이 끝나면(여유 {@link #STORE_RENEWAL_SKEW}) Pro 가 아니다 —
-     * 만료 알림을 못 받아도 영구 Pro 로 남지 않는다. 토스는 {@link #pro(Status, Instant, Instant)} 와 같다.
+     * 만료 알림을 못 받아도 영구 Pro 로 남지 않는다. 스토어 past_due 는 스토어의 유예까지 지난 것이라 Pro 가 아니다. 토스는 {@link #pro(Status, Instant, Instant)} 와 같다.
      */
     public static boolean pro(Status status, Instant periodEnd, Instant now, String provider) {
         if (PROVIDER_TOSS.equals(provider) || provider == null) {

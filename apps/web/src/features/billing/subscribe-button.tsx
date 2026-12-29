@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { startBillingCheckout } from "@/lib/api/v2/billing";
@@ -11,6 +12,7 @@ import { PLAN_OPTIONS, type Plan, safeCheckoutUrl, startMessage, startOutcomeOf 
  * plan 을 주지 않으면 지금처럼 요금제 없이(서버가 월 구독으로) 연다.
  */
 export function SubscribeButton({ className, children, plan }: { className: string; children: React.ReactNode; plan?: Plan }) {
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -29,7 +31,8 @@ export function SubscribeButton({ className, children, plan }: { className: stri
     } catch (error) {
       const outcome = startOutcomeOf(error);
       if (outcome.kind === "login_required") {
-        window.location.assign("/login?next=/pricing");
+        // 문서를 새로 열면 광고로 들어온 표시(signup-utm)를 잃는다.
+        router.push("/login?next=/pricing");
         return;
       }
       setMessage(startMessage(outcome));

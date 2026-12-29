@@ -1,6 +1,5 @@
 package com.acttub.actingapi.billing.billing.adapter.mail;
 
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -15,7 +14,6 @@ import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -86,12 +84,6 @@ public class ResendBillingMailer implements BillingMailer {
     }
 
     private static RestClient client(String baseUrl) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofSeconds(5))
-                .build());
-        factory.setReadTimeout(Duration.ofSeconds(10));
-        return RestClients.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        return RestClients.builder(Duration.ofSeconds(5), Duration.ofSeconds(10)).baseUrl(baseUrl).build();
     }
 }

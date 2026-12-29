@@ -12,15 +12,12 @@ public interface AppBillingGateway {
     PgReviewGateway.Approval approve(String billingKey, String customerKey, String orderId, long amount, String orderName,
             String customerEmail, String idempotencyKey);
 
+    /** 토스에 그 주문 ID 의 결제가 없다는 {@link #lookup} 의 코드. 승인 요청이 토스에 닿지 않은 주문이다. */
+    String ORDER_NOT_FOUND = "NOT_FOUND_PAYMENT";
+
     /**
-     * 주문 ID 로 토스의 결제를 조회만 한다. 승인하지 않는다. 결과를 모르는 결제를 빌링키 없이 다시 물을 때 쓴다(SOMA-1282). 돌려준
-     * {@code status} 는 토스 결제 상태(DONE·ABORTED 등)다. 조회하지 못하면(주문 없음 404 포함) 결과 모름
-     * {@link PgReviewGateway.GatewayException} 이다.
-     *
-     * <p>기본 구현은 조회하지 못한 것으로 답해 결제를 결과 모름으로 남긴다. 실물은 {@code BillingConfiguration} 이 덮는다. 기본
-     * 구현을 두는 것은 테스트의 가짜 게이트웨이(billing-model-check 의 재현 테스트 포함)가 조회 없이도 그대로 컴파일되게 하려는 것이다.
+     * 주문 ID 로 토스의 결제를 조회만 한다. 승인하지 않는다. 돌려준 {@code status} 는 토스 결제 상태(DONE·ABORTED 등)다. 조회하지 못하면
+     * 결과 모름 {@link PgReviewGateway.GatewayException} 이고, 그런 주문이 없다는 답이면 그 코드가 {@link #ORDER_NOT_FOUND} 다.
      */
-    default PgReviewGateway.Approval lookup(String orderId) {
-        throw new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.UNKNOWN, "lookup_unsupported");
-    }
+    PgReviewGateway.Approval lookup(String orderId);
 }

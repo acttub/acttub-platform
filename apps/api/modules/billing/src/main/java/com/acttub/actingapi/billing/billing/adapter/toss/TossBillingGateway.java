@@ -1,6 +1,5 @@
 package com.acttub.actingapi.billing.billing.adapter.toss;
 
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -16,7 +15,6 @@ import com.acttub.actingapi.platform.http.RestClients;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import com.acttub.actingapi.platform.json.LenientJson;
@@ -39,13 +37,17 @@ public class TossBillingGateway implements PgReviewGateway {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
     private static final Pattern CODE = Pattern.compile("[A-Z0-9_]{1,64}");
-    /** 토스가 "처리 결과를 모른다/처리 중"이라고 말하는 코드 — 실패로 단정하지 않는다. */
+    /**
+     * 토스가 "처리 결과를 모른다/처리 중"이라고 말하는 코드 — 실패로 단정하지 않는다. {@code DUPLICATED_ORDER_ID} 는 그 주문을 이미
+     * 승인했다는 답이다. 토스는 멱등 키를 승인 주소와 함께 보는데 주소에 빌링키가 들어가, 카드를 바꾼 뒤 같은 주문을 다시 보내면 이렇게 답한다.
+     */
     private static final Set<String> UNKNOWN_CODES = Set.of(
             "FAILED_INTERNAL_SYSTEM_PROCESSING",
             "FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING",
             "UNKNOWN_PAYMENT_ERROR",
             "PROVIDER_ERROR",
-            "IDEMPOTENT_REQUEST_PROCESSING");
+            "IDEMPOTENT_REQUEST_PROCESSING",
+            "DUPLICATED_ORDER_ID");
 
     private static final Pattern LIVE_SECRET = Pattern.compile("live_sk_[A-Za-z0-9_-]{8,}");
 
@@ -73,13 +75,7 @@ public class TossBillingGateway implements PgReviewGateway {
     }
 
     private static RestClient client(String baseUrl, Duration read) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(CONNECT_TIMEOUT)
-                .build());
-        factory.setReadTimeout(read);
-        return RestClients.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        return RestClients.builder(CONNECT_TIMEOUT, read).baseUrl(baseUrl).build();
     }
 
     @Override

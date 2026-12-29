@@ -9,7 +9,7 @@ import com.acttub.actingapi.billing.billing.app.BillingSettings;
 import com.acttub.actingapi.billing.billing.app.StoreBillingService;
 import com.acttub.actingapi.billing.billing.app.StoreGateways;
 import com.acttub.actingapi.billing.billing.app.StoreGateways.RevenueCatGateway;
-import com.acttub.actingapi.billing.billing.app.SubscriptionService;
+import com.acttub.actingapi.billing.billing.app.ProStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,8 +50,8 @@ class StoreBillingConfiguration {
 
     @Bean
     StoreBillingService storeBillingService(BillingSettings settings, BillingRepository repository,
-            SubscriptionService subscriptions, RevenueCatGateway revenueCat, Clock clock,
+            ProStatus proStatus, RevenueCatGateway revenueCat, Clock clock,
             @Value("${BILLING_REVENUECAT_ALLOW_SANDBOX:false}") boolean allowSandbox) {
-        return new StoreBillingService(settings, repository, subscriptions, revenueCat, clock, allowSandbox);
+        return new StoreBillingService(settings, repository, proStatus, revenueCat, clock, allowSandbox);
     }
 }

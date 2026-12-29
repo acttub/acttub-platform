@@ -1,6 +1,5 @@
 package com.acttub.actingapi.billing.billing.app;
 
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.HexFormat;
@@ -11,6 +10,7 @@ import com.acttub.actingapi.billing.billing.app.PgReviewGateway.GatewayException
 import com.acttub.actingapi.billing.billing.app.PgReviewSessions.Begin;
 import com.acttub.actingapi.billing.billing.app.PgReviewSessions.Checkout;
 import com.acttub.actingapi.billing.billing.app.PgReviewSessions.Session;
+import com.acttub.actingapi.platform.web.Hashing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,7 +37,7 @@ public class PgReviewService {
         this.sessions = sessions;
         this.gateway = gateway;
         this.clock = clock;
-        this.usernameDigest = sha256(settings.username());
+        this.usernameDigest = Hashing.sha256(settings.username());
         this.passwordDigest = settings.usable() ? HexFormat.of().parseHex(settings.passwordSha256()) : new byte[32];
     }
 
@@ -56,8 +56,8 @@ public class PgReviewService {
 
     /** 맞으면 새 세션, 틀리면 비어 있고, 자리가 없으면 {@link LoginFull}. */
     public Optional<Session> login(String username, String password) {
-        boolean userMatches = MessageDigest.isEqual(usernameDigest, sha256(username == null ? "" : username));
-        boolean passwordMatches = MessageDigest.isEqual(passwordDigest, sha256(password == null ? "" : password));
+        boolean userMatches = MessageDigest.isEqual(usernameDigest, Hashing.sha256(username == null ? "" : username));
+        boolean passwordMatches = MessageDigest.isEqual(passwordDigest, Hashing.sha256(password == null ? "" : password));
         if (!available() || !userMatches || !passwordMatches) {
             return Optional.empty();
         }
@@ -137,14 +137,6 @@ public class PgReviewService {
 
     private static String safeCode(String code) {
         return code != null && GATEWAY_CODE.matcher(code).matches() ? code : "gateway_error";
-    }
-
-    private static byte[] sha256(String value) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
     }
 
     /** 세션 자리가 없다. */

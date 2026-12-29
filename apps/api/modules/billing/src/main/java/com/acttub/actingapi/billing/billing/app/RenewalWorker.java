@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Payment;
 import com.acttub.actingapi.billing.billing.app.BillingRepository.Subscription;
+import com.acttub.actingapi.billing.billing.app.BillingRepository.UnknownPayment;
 import com.acttub.actingapi.billing.billing.app.SubscriptionService.Charge;
 import com.acttub.actingapi.billing.billing.domain.BillingRules;
 import com.acttub.actingapi.billing.billing.domain.BillingRules.Status;
@@ -20,11 +21,12 @@ import org.slf4j.LoggerFactory;
  * 점유가 풀리지 않은 채 죽어도 {@link SubscriptionService#RENEWAL_LEASE} 뒤에 다시 집힌다. 그때도 주문 ID 가 같아 두 번 결제되지 않는다.
  *
  * <ul>
- *   <li>active·기간 끝남 → 다음 기간 결제. 성공하면 기간을 넘기고, 거절되면 past_due(재시도 1회째)다.</li>
+ *   <li>active·기간 끝남 → 다음 기간 결제. 성공하면 기간을 넘기고, 거절되면 past_due(재시도 1회째)다. 앞선 결제를 토스에서
+ *   환불했으면 결제하지 않고 expired 다.</li>
  *   <li>past_due·재시도 시각 → 다시 결제. {@link BillingRules#MAX_RETRIES} 번 더 실패하면 expired.</li>
  *   <li>canceled·기간 끝남 → expired(빌링키 삭제). 결제하지 않는다.</li>
- *   <li>결과를 모르는 결제 → 그 구독을 같은 점유로 집고 같은 주문 ID 로 다시 묻는다(빌링키가 지워졌으면 승인하지 않고 주문 ID 로
- *   조회만 한다). 성공이면 그 결제의 효과(첫 결제면 active, 자동결제면 다음 기간)를 낸다.</li>
+ *   <li>결과를 모르는 결제 → 그 구독을 같은 점유로 집고 주문 ID 로 토스의 결제를 조회한다(토스에 없는 주문일 때만 지금 빌링키로
+ *   승인을 다시 요청한다). 성공이면 그 결제의 효과(첫 결제면 active, 자동결제면 다음 기간)를 낸다.</li>
  *   <li>승인됐지만 구독 기간이 되지 못했는데 환불 알림을 적지 않은 결제(알리기 전에 서버가 멈춤) → 환불 대상으로 알린다(SOMA-1284).</li>
  * </ul>
  */
@@ -32,6 +34,8 @@ public class RenewalWorker {
     private static final Logger LOG = LoggerFactory.getLogger(RenewalWorker.class);
     /** 결과를 모르는 결제는 마지막으로 물은 뒤 이만큼 지나서 다시 묻는다. */
     static final Duration UNKNOWN_QUIET = Duration.ofMinutes(10);
+    /** {@link BillingRules#MAX_UNKNOWN_CHECKS} 번 물어도 결과를 모르는 결제는 이만큼 지날 때마다 다시 묻는다. */
+    static final Duration STUCK_QUIET = Duration.ofDays(1);
     /**
      * 구독 기간이 되지 못한 승인 결제는 마지막으로 고친 뒤 이만큼 지나서 집는다(SOMA-1284). 살아 있는 서버는 done 을 적은 바로 뒤에
      * 환불 대상으로 알리므로 그때까지 남은 결제는 알리기 전에 멈춘 서버의 것이다.
@@ -57,16 +61,25 @@ public class RenewalWorker {
         Instant now = clock.instant();
         Optional<UUID> due = repository.claimDue(now, SubscriptionService.RENEWAL_LEASE);
         if (due.isPresent()) {
+            boolean deferred = false;
             try {
-                process(due.get(), now);
+                deferred = process(due.get(), now) == Charge.DEFERRED;
             } finally {
-                repository.release(due.get());
+                if (!deferred) {
+                    repository.release(due.get());
+                }
             }
+            // 미룬 구독은 점유를 남긴다. 풀면 이번 주기에 같은 구독을 되풀이해 집는다. 점유가 지난 다음 주기에 다시 집힌다.
             return true;
         }
-        Optional<Payment> unknown = repository.claimUnknownPayment(now, UNKNOWN_QUIET, BillingRules.MAX_UNKNOWN_CHECKS);
+        Optional<UnknownPayment> unknown =
+                repository.claimUnknownPayment(now, UNKNOWN_QUIET, BillingRules.MAX_UNKNOWN_CHECKS, STUCK_QUIET);
         if (unknown.isPresent()) {
-            reconcile(unknown.get(), now);
+            Payment payment = unknown.get().payment();
+            Charge charge = reconcile(payment, now);
+            if (charge == Charge.UNKNOWN && unknown.get().checks() == BillingRules.MAX_UNKNOWN_CHECKS) {
+                service.alertUnknown(payment);
+            }
             return true;
         }
         Optional<Payment> unsettled = repository.claimUnsettledPayment(now, UNSETTLED_QUIET);
@@ -77,15 +90,12 @@ public class RenewalWorker {
         return false;
     }
 
-    void process(UUID subscriptionId, Instant now) {
-        Optional<Subscription> found = repository.findById(subscriptionId);
-        if (found.isEmpty()) {
-            return;
-        }
-        Subscription sub = found.get();
-        if (!sub.toss()) {
+    /** @return 결제를 시도한 결과. 결제할 일이 없었으면 null */
+    Charge process(UUID subscriptionId, Instant now) {
+        Subscription sub = repository.findById(subscriptionId).orElse(null);
+        if (sub == null || !sub.toss()) {
             // 스토어 구독은 스토어 알림이 갱신한다 — 스케줄러가 건드리지 않는다.
-            return;
+            return null;
         }
         switch (sub.status()) {
             case CANCELED -> {
@@ -97,40 +107,39 @@ public class RenewalWorker {
                 if (sub.periodEnd() != null && !now.isBefore(sub.periodEnd())) {
                     Charge charge = service.renew(sub, now);
                     LOG.info("billing renewal subscription={} result={}", sub.id(), charge);
+                    return charge;
                 }
             }
             case PAST_DUE -> {
                 if (sub.nextRetryAt() == null || !now.isBefore(sub.nextRetryAt())) {
                     Charge charge = service.renew(sub, now);
                     LOG.info("billing retry subscription={} attempt={} result={}", sub.id(), sub.retryCount() + 1, charge);
+                    return charge;
                 }
             }
             case EXPIRED -> { }
         }
+        return null;
     }
 
     /**
-     * 결과를 모르는 결제를 같은 키로 다시 묻고 그 효과를 낸다. 자동결제와 카드 바꾸기의 즉시 재시도와 같은 점유를 잡는다 — 묻고 반영하는
+     * 결과를 모르는 결제를 다시 묻고 그 효과를 낸다. 자동결제와 카드 바꾸기의 즉시 재시도와 같은 점유를 잡는다 — 묻고 반영하는
      * 사이에 다른 시도가 같은 구독을 결제하지 않게 한다(SOMA-1283). 다른 쪽이 쥐고 있으면 이번에는 묻지 않고,
-     * 집을 때 미룬 시각({@link #UNKNOWN_QUIET}) 뒤에 다시 집는다.
+     * 집을 때 미룬 시각({@link #UNKNOWN_QUIET}) 뒤에 다시 집는다(이때도 결과는 UNKNOWN 이다).
      */
-    void reconcile(Payment payment, Instant now) {
+    Charge reconcile(Payment payment, Instant now) {
         if (!repository.claim(payment.subscriptionId(), now, SubscriptionService.RENEWAL_LEASE)) {
-            return;
+            return Charge.UNKNOWN;
         }
         try {
-            reconcileClaimed(payment, now);
+            return reconcileClaimed(payment, now);
         } finally {
             repository.release(payment.subscriptionId());
         }
     }
 
-    private void reconcileClaimed(Payment payment, Instant now) {
-        Optional<Subscription> found = repository.findById(payment.subscriptionId());
-        if (found.isEmpty()) {
-            return;
-        }
-        Subscription sub = found.get();
+    private Charge reconcileClaimed(Payment payment, Instant now) {
+        Subscription sub = repository.findById(payment.subscriptionId()).orElseThrow();
         Charge charge = service.recheck(sub, payment, now);
         LOG.info("billing unknown payment rechecked order={} result={}", payment.orderId(), charge);
         if ("first".equals(payment.kind())) {
@@ -138,11 +147,12 @@ public class RenewalWorker {
             if (charge == Charge.FAILED && sub.status() == Status.EXPIRED) {
                 repository.dropUnpaidKey(sub.id(), now);
             }
-            return;
+            return charge;
         }
         // 자동결제의 실패는 이 결제가 지금 기간의 다음 기간 것일 때만 반영한다. 승인은 ask 가 done 을 적으며 이미 반영했다.
         if (payment.periodStart().equals(sub.periodEnd())) {
             service.applyRenewal(sub, charge, now);
         }
+        return charge;
     }
 }

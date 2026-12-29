@@ -153,7 +153,7 @@ class StoreBillingEndpointIT {
     }
 
     @Test
-    @DisplayName("토스로 이용 중인 사람은 동기화가 409 이고 토스 줄은 그대로다. 탈퇴한 사람의 웹훅은 줄을 만들지 않는다")
+    @DisplayName("토스로 이용 중인 사람은 동기화가 409 이고 토스 줄은 그대로다. 자동결제가 실패해 있으면 스토어 구독으로 바뀐다. 탈퇴한 사람의 웹훅은 줄을 만들지 않는다")
     void tossAndWithdrawnUsersAreNotOverwritten() throws Exception {
         jdbc.update("""
                 INSERT INTO billing_subscriptions(id,user_id,status,provider,customer_key,amount,current_period_start,current_period_end)
@@ -163,6 +163,13 @@ class StoreBillingEndpointIT {
                 clock.instant().plus(Duration.ofDays(30)), null)));
         assertThat(LenientJson.asText(sync(409).path("detail"))).contains("already_subscribed");
         assertThat(jdbc.queryForObject("SELECT provider FROM billing_subscriptions", String.class)).isEqualTo("toss");
+
+        jdbc.update("UPDATE billing_subscriptions SET status='past_due', billing_key='k1:x', retry_count=1, next_retry_at=now()");
+        JsonNode me = sync(200);
+        assertThat(me.path("provider").stringValue(null)).as("자동결제가 실패해 있으면 스토어 구독이 넘겨받는다").isEqualTo("apple");
+        assertThat(me.path("pro").booleanValue(false)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT billing_key IS NULL AND next_retry_at IS NULL FROM billing_subscriptions",
+                Boolean.class)).isTrue();
 
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", OTHER);
         when(revenueCat.entitlement(OTHER.toString())).thenReturn(Optional.of(sub("app_store", "acttub_pro_monthly",

@@ -36,7 +36,7 @@ PG(토스페이먼츠) 심사 담당자가 월 3,900원(VAT 포함) 구독 결�
 | idle | 로그인, 새 checkout 발급 | processing(성공 콜백), failed(실패 콜백·검증 실패) |
 | processing | 성공 콜백의 state·customerKey·세션이 맞음(원자적, 1회) | approved, failed, unknown |
 | approved | 승인 응답이 `DONE`, 주문번호 일치, 금액 3,900 | 끝. 같은 세션은 새 checkout 을 받을 수 없다 |
-| failed | 토스 거절, 실패 콜백, state/customerKey 불일치, 시도 만료 | 새 checkout 발급 가능(세션당 5회). 성공 콜백의 state만 틀렸으면 시도는 열린 채라, 같은 시도의 맞는 성공 콜백이 뒤에 오면 processing으로 간다 |
+| failed | 토스 거절, 실패 콜백, customerKey 불일치, 시도 만료 | 새 checkout 발급 가능(세션당 5회) |
 | unknown | 승인 호출의 시간 초과·5xx·처리 중 코드, 응답 검증 불일치, 예상 밖 오류 | 끝. 자동 재시도·새 주문 없음 |
 
 ## 규칙·제약
@@ -51,7 +51,8 @@ PG(토스페이먼츠) 심사 담당자가 월 3,900원(VAT 포함) 구독 결�
   (origin 이 https 면 Secure). 로그인마다 새 값을 발급한다(세션 고정 방지). 비밀번호는 SHA-256 상수 시간 비교.
 - **요청 보호**: POST 는 `Origin` 이 설정 origin 과 정확히 같아야 한다. 로그인은 IP 당 틀린 시도 분당 10회·전체 분당 60회, checkout 은 IP 당
   분당 20회·세션당 5회, 콜백은 IP 당 분당 30회.
-- **콜백**: state(일회용·15분)·customerKey·세션이 모두 맞아야 처리한다. 토스 `authKey` 로 빌링키를 받고
+- **콜백**: state(일회용·15분)·customerKey·세션이 모두 맞아야 처리한다. state가 틀린 콜백은 이 세션이 연 결제창의 답이 아니므로 시도도
+  결과도 바꾸지 않는다. 같은 시도의 맞는 콜백이 뒤에 오면 그대로 처리한다. 토스 `authKey` 로 빌링키를 받고
   `POST /v1/billing/{billingKey}`(고정 Idempotency-Key, 응답 대기 65초)로 승인한다. `/v1/payments/confirm` 은 쓰지 않는다. 같은 콜백이 다시
   와도 토스를 다시 부르지 않는다.
 - **비밀 값**: authKey·billingKey·시크릿 키는 메모리 지역 변수로만 쓰고 응답·세션·로그·예외 메시지·분석 이벤트에 싣지 않는다. HTTP 오류는
