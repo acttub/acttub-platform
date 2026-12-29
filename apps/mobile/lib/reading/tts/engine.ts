@@ -234,6 +234,8 @@ async function synthesizeOne(text: string, scriptId: string, style: string, spee
 export const PLAYBACK_START_TIMEOUT_MS = 5_000;
 /** 소리 길이를 안 뒤로는 남은 길이에 이만큼 더 기다려도 끝 사건이 없으면 끝난 것으로 본다. */
 export const PLAYBACK_END_MARGIN_MS = 3_000;
+/** 시작 사건이 오기 전 재생기 값을 직접 보는 간격. */
+const PLAYBACK_START_POLL_MS = 250;
 
 /**
  * 저장본의 길이가 아직 0이어도 실제 재생 완료를 기다린다(Expo SDK 54 playbackStatusUpdate).
@@ -243,6 +245,22 @@ export const PLAYBACK_END_MARGIN_MS = 3_000;
  */
 export async function play(uri: string): Promise<void> {
   stop();
+  const epoch = playbackEpoch;
+  try {
+    await playOnce(uri);
+  } catch (error) {
+    // 시간 안에 시작하지 못한 저장본은 새 재생기로 한 번 더 튼다 — 바로 다른 목소리로 넘기면 같은 배역 목소리가 중간에
+    // 바뀐다(SOMA-1438, 1.2.x iOS에서 앱 목소리 줄의 not_started). 그사이 멈춤(줄 넘김·화면 떠남)이 있었으면 다시 틀지 않는다.
+    if (!isNotStarted(error) || epoch !== playbackEpoch) throw error;
+    await playOnce(uri);
+  }
+}
+
+function isNotStarted(error: unknown): boolean {
+  return error instanceof VoicePrepareError && error.kind === 'playback' && error.message.endsWith(': not_started');
+}
+
+async function playOnce(uri: string): Promise<void> {
   const current = createAudioPlayer({ uri });
   player = current;
   // 리딩 속도(SOMA-952). 높낮이는 그대로 두고 빠르기만 바꾼다.
@@ -259,11 +277,13 @@ export async function play(uri: string): Promise<void> {
     let subscription: { remove(): void } | null = null;
     let startTimer: ReturnType<typeof setTimeout> | null = null;
     let endTimer: ReturnType<typeof setTimeout> | null = null;
+    let startPoll: ReturnType<typeof setInterval> | null = null;
     let started = false;
     const clearTimers = () => {
       if (startTimer) clearTimeout(startTimer);
       if (endTimer) clearTimeout(endTimer);
-      startTimer = endTimer = null;
+      if (startPoll) clearInterval(startPoll);
+      startTimer = endTimer = startPoll = null;
     };
     const release = () => {
       clearTimers();
@@ -304,6 +324,24 @@ export async function play(uri: string): Promise<void> {
         endTimer = setTimeout(() => finish(true), (left * 1000) / rate + PLAYBACK_END_MARGIN_MS);
       }
     });
+    // 재생은 시작됐는데 상태 사건이 늦거나 빠지는 경우가 있어(SOMA-1438) 시작 전에는 재생 위치도 직접 본다.
+    // playing 값은 소리가 안 나도 play() 직후 참일 수 있어 보지 않는다 — 실제로 위치가 움직였을 때만 시작으로 본다.
+    startPoll = setInterval(() => {
+      if (started) return;
+      try {
+        if ((current.currentTime ?? 0) > 0) {
+          started = true;
+          if (startTimer) clearTimeout(startTimer);
+          startTimer = null;
+          if (startPoll) clearInterval(startPoll);
+          startPoll = null;
+          if (!endTimer && (current.duration ?? 0) > 0) {
+            const left = Math.max(0, current.duration - (current.currentTime ?? 0));
+            endTimer = setTimeout(() => finish(true), (left * 1000) / rate + PLAYBACK_END_MARGIN_MS);
+          }
+        }
+      } catch {}
+    }, PLAYBACK_START_POLL_MS);
     startTimer = setTimeout(() => {
       if (!started) fail('not_started');
     }, PLAYBACK_START_TIMEOUT_MS);

@@ -293,12 +293,76 @@ test('재생기가 실패를 알리면 기다리지 않고 playback 실패로 �
 test('정해진 시간 안에 재생이 시작되지 않으면 소리 없이 갇히지 않고 playback 실패로 끝낸다', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
+    const before = state.players.length;
     const playback = engine.play('file:///silent.wav');
     const player = state.players.at(-1);
     player.listener({ isLoaded: true, didJustFinish: false, playing: false, currentTime: 0, duration: 1.3 });
     mock.timers.tick(engine.PLAYBACK_START_TIMEOUT_MS);
-    await assert.rejects(playback, (e) => e.kind === 'playback');
+    await flush();
+    // 한 번은 새 재생기로 다시 튼다(SOMA-1438). 그것도 시작하지 못하면 실패로 끝낸다.
+    const retry = state.players.at(-1);
+    assert.notEqual(retry, player);
+    assert.equal(retry.source.uri, 'file:///silent.wav');
+    mock.timers.tick(engine.PLAYBACK_START_TIMEOUT_MS);
+    await assert.rejects(playback, (e) => e.kind === 'playback' && e.message.endsWith(': not_started'));
+    assert.equal(state.players.length - before, 2);
     assert.equal(player.listener, null);
+    assert.equal(retry.listener, null);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('SOMA-1438: 시간 안에 시작하지 못한 저장본은 새 재생기로 한 번 더 틀어 같은 목소리로 끝까지 듣는다', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let finished = false;
+    const playback = engine.play('file:///late.wav').then(() => { finished = true; });
+    const first = state.players.at(-1);
+    mock.timers.tick(engine.PLAYBACK_START_TIMEOUT_MS);
+    await flush();
+    const retry = state.players.at(-1);
+    assert.notEqual(retry, first);
+    retry.listener({ isLoaded: true, didJustFinish: false, playing: true, currentTime: 0.1, duration: 1 });
+    retry.listener({ isLoaded: true, didJustFinish: true, playing: false, currentTime: 1, duration: 1 });
+    await playback;
+    assert.equal(finished, true);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('SOMA-1438: 상태 사건이 오지 않아도 재생 위치가 움직이면 시작한 것으로 보고 실패로 끝내지 않는다', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  try {
+    let finished = false;
+    const playback = engine.play('file:///quiet-events.wav').then(() => { finished = true; });
+    const player = state.players.at(-1);
+    player.currentTime = 0.3;
+    player.duration = 10;
+    mock.timers.tick(300);
+    mock.timers.tick(engine.PLAYBACK_START_TIMEOUT_MS);
+    await flush();
+    assert.equal(state.players.at(-1), player);
+    assert.equal(finished, false);
+    mock.timers.tick(9700 + engine.PLAYBACK_END_MARGIN_MS);
+    await playback;
+    assert.equal(finished, true);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('SOMA-1438: 재생 시작을 기다리는 중 멈추면 다시 틀지 않는다', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const before = state.players.length;
+    const playback = engine.play('file:///stopped.wav');
+    engine.stop();
+    await playback;
+    mock.timers.tick(engine.PLAYBACK_START_TIMEOUT_MS * 2);
+    await flush();
+    assert.equal(state.players.length - before, 1);
   } finally {
     mock.timers.reset();
   }

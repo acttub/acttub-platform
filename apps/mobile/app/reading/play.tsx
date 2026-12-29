@@ -1117,7 +1117,8 @@ export default function ReadingPlay() {
           if (ready) {
             setLineEngine(engine);
             await playSaved(ready, async () => {
-              if (engine === 'cloud' && (await readWithAppVoice(text, lang, 'play_failed'))) return;
+              // 저장본을 못 틀었으면 같은 앱 목소리로 다시 만들어 읽는다 — 앱 목소리 줄도 기기 기본 목소리로 넘기지 않는다(SOMA-1438).
+              if ((engine === 'cloud' || engine === 'supertonic') && (await readWithAppVoice(text, lang, 'play_failed'))) return;
               await readWithDeviceVoice(() => speakWithDevice(text, preset, { locale: speechLocaleFor(lang) }));
             });
             if (waitForTap) return;
