@@ -73,7 +73,7 @@ class EntryShareFrameServiceTest {
     @Test void theFirstRequestStartsOneRenderAndPollsSeeRenderingUntilItIsAttached() {
         String key = ShareFrames.videoKey(ORIGINAL, ENTRY, ShareFrames.Frame.BLUE, false);
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of()));
-        when(entries.attachShareFrame(any(), freshOf(key), eq(NOW))).thenReturn(List.of());
+        when(entries.attachShareFrame(any(), freshOf(key), any(), eq(NOW))).thenReturn(List.of());
         assertThat(service.video(OWNER, ENTRY, "blue").status()).isEqualTo("rendering");
         assertThat(service.video(OWNER, ENTRY, "blue").status()).isEqualTo("rendering");
         assertThat(queued).as("같은 프레임은 한 번만 맡긴다").hasSize(1);
@@ -83,7 +83,7 @@ class EntryShareFrameServiceTest {
         var card = new ShareFrames.Card(ShareFrames.Frame.BLUE, "괜찮아", 2, "WooYoung", "2026.11.02");
         var made = ArgumentCaptor.forClass(String.class);
         verify(frames).renderVideo(eq(card), eq(ORIGINAL), made.capture());
-        verify(entries).attachShareFrame(eq(source(false, List.of())), freshOf(key), eq(NOW));
+        verify(entries).attachShareFrame(eq(source(false, List.of())), freshOf(key), any(), eq(NOW));
         verify(cleanup).attemptObjectDelete(List.of());
 
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of(made.getValue())));
@@ -98,7 +98,7 @@ class EntryShareFrameServiceTest {
         service.video(OWNER, ENTRY, "black");
         queued.removeFirst().run();
         verify(failures).report(any(IllegalStateException.class), eq(new FailureContext("EntryShareFrameService.render", ENTRY)));
-        verify(entries, never()).attachShareFrame(any(), any(), any());
+        verify(entries, never()).attachShareFrame(any(), any(), any(), any());
 
         var failed = service.video(OWNER, ENTRY, "black");
         assertThat(failed.status()).isEqualTo("failed");
@@ -140,11 +140,11 @@ class EntryShareFrameServiceTest {
     @Test void thePreviewIsMadeOnceInTheRequestAndThenServedFromItsKey() {
         String key = ShareFrames.previewKey(ORIGINAL, ENTRY, ShareFrames.Frame.WHITE, false);
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of()));
-        when(entries.attachShareFrame(any(), freshOf(key), eq(NOW))).thenReturn(List.of());
+        when(entries.attachShareFrame(any(), freshOf(key), any(), eq(NOW))).thenReturn(List.of());
         when(media.playbackUrl(freshOf(key))).thenReturn("https://get/made");
         assertThat(service.preview(OWNER, ENTRY, "white").imageUrl()).isEqualTo("https://get/made");
         verify(frames).renderPreview(any(), eq(ORIGINAL), freshOf(key));
-        verify(entries).attachShareFrame(any(), freshOf(key), eq(NOW));
+        verify(entries).attachShareFrame(any(), freshOf(key), any(), eq(NOW));
 
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of(key)));
         service.preview(OWNER, ENTRY, "white");
@@ -192,7 +192,7 @@ class EntryShareFrameServiceTest {
         }
         org.mockito.Mockito.doNothing().when(frames).renderPreview(any(), any(), any());
         service.preview(OWNER, ENTRY, "white");
-        verify(entries, times(1)).attachShareFrame(any(), any(), any());
+        verify(entries, times(1)).attachShareFrame(any(), any(), any(), any());
     }
 
     @Test void theNonePreviewHasNoFrame() {

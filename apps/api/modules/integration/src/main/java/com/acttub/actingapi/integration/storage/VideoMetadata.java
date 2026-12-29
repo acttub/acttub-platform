@@ -32,7 +32,10 @@ final class VideoMetadata implements ObjectStorage.Edit {
 
     /** 한 번에 읽는 양. 짧은 영상의 목차({@code moov})가 한 번에 들어온다. */
     static final int WINDOW = 1024 * 1024;
-    /** 상자를 찾아가며 읽는 횟수의 상한. 폰이 만든 영상은 두세 번이면 끝난다. */
+    /**
+     * 상자를 찾아가며 읽는 횟수의 상한. 폰이 만든 영상은 두세 번이면 끝난다. 그림 자료를 여러 조각으로 나눠 적은 영상은 조각마다
+     * 한 번씩 읽을 수 있어 파일 크기만큼 더 허락한다.
+     */
     static final int MAX_READS = 32;
     /** 목차의 상한. 5분짜리 영상도 2MB 가 되지 않는다. */
     static final int MAX_INDEX_BYTES = 16 * 1024 * 1024;
@@ -308,7 +311,7 @@ final class VideoMetadata implements ObjectStorage.Edit {
     private byte[] peek(long position) throws Unreadable {
         int need = (int) Math.min(16, size - position);
         if (position < windowStart || position + need > windowStart + window.length) {
-            if (++reads > MAX_READS) {
+            if (++reads > MAX_READS + size / WINDOW) {
                 throw new Unreadable("too many boxes");
             }
             window = reader.read(position, (int) Math.min(WINDOW, size - position));

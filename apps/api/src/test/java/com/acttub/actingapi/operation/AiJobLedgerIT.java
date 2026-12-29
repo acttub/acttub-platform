@@ -323,7 +323,7 @@ class AiJobLedgerIT {
     }
 
     @Test
-    @DisplayName("가장 오래 기다린 작업의 지표: 대기 중이면 대기로 들어간 때부터, 집은 워커가 죽었으면 lease 가 끝난 때부터 센다. 돌고 있거나 끝난 작업은 세지 않는다")
+    @DisplayName("가장 오래 기다린 작업의 지표: 대기 중이면 대기로 들어간 때부터, 집은 워커가 죽었으면 lease 가 끝난 때부터 센다. 돌고 있거나 끝난 작업, 워커를 지운 종류는 세지 않는다")
     void aiJobs_oldestWaitCountsPendingAndAbandonedJobsOnly() {
         var registry = new SimpleMeterRegistry();
         var scheduler = new AiJobWaitScheduler(ledger, failures, Clock.fixed(now, ZoneOffset.UTC), registry);
@@ -334,6 +334,7 @@ class AiJobLedgerIT {
                 at(now.minusSeconds(900)), at(now.plusSeconds(60)), seed("analyze", "running", 1));
         jdbc.update("UPDATE ai_jobs SET updated_at=? WHERE id=?",
                 at(now.minusSeconds(900)), seed("analyze", "pending", AiJobLedger.MAX_ATTEMPTS));
+        jdbc.update("UPDATE ai_jobs SET updated_at=? WHERE id=?", at(now.minusSeconds(900)), seed("challenge_report", "pending", 0));
         scheduler.refresh();
         assertThat(gauge.value()).as("집을 것이 없다").isZero();
 

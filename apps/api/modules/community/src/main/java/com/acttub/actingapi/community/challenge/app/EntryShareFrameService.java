@@ -123,8 +123,9 @@ public class EntryShareFrameService {
             var made = ShareFrames.made(entries.shareFrameSource(owner, source.entryId()).renderedKeys(), name);
             if (made.isPresent()) return made.get();
             String key = ShareFrames.fresh(name);
+            UUID hold = entries.holdRendered(source.userId(), key, clock.instant());
             frames.renderPreview(card(source, frame), source.sourceKey(), key);
-            cleanup.attemptObjectDelete(entries.attachShareFrame(source, key, clock.instant()));
+            cleanup.attemptObjectDelete(entries.attachShareFrame(source, key, hold, clock.instant()));
             return key;
         } finally {
             previewSlots.release();
@@ -147,8 +148,9 @@ public class EntryShareFrameService {
     private void render(ShareFrameSource source, ShareFrames.Frame frame, String name) {
         String key = ShareFrames.fresh(name);
         try {
+            UUID hold = entries.holdRendered(source.userId(), key, clock.instant());
             frames.renderVideo(card(source, frame), source.sourceKey(), key);
-            cleanup.attemptObjectDelete(entries.attachShareFrame(source, key, clock.instant()));
+            cleanup.attemptObjectDelete(entries.attachShareFrame(source, key, hold, clock.instant()));
             jobs.remove(name);
         } catch (RuntimeException failure) {
             failures.report(failure, new FailureContext("EntryShareFrameService.render", source.entryId()));

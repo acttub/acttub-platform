@@ -245,8 +245,9 @@ class PostgresEntryRepository implements EntryRepository {
     public ShareFrameSource shareFrameSource(UUID owner, UUID entryId) { return cards.shareFrameSource(owner, entryId); }
 
     @Override
-    public List<UUID> attachShareFrame(ShareFrameSource source, String key, Instant now) {
+    public List<UUID> attachShareFrame(ShareFrameSource source, String key, UUID hold, Instant now) {
         return transaction.execute(tx -> {
+            if (!cleanup.cancelObjectDelete(hold)) return List.of();
             // 모자이크본 붙이기와 같은 순서(사람 → 참여작 → 영상)로 잡는다 — 탈퇴·파기·삭제가 키를 모으기 전에 적었거나,
             // 적지 않고 장부로 보내거나 둘 중 하나다.
             boolean ownerActive = accountRows.lockActive(source.userId());
@@ -325,8 +326,14 @@ class PostgresEntryRepository implements EntryRepository {
     }
 
     @Override
-    public List<UUID> attachMosaic(MosaicJob job, String mosaicKey, Instant now) {
+    public UUID holdRendered(UUID owner, String key, Instant now) {
+        return transaction.execute(tx -> cleanup.scheduleObjectDelete(owner, List.of(key), now, now.plus(ChallengeRules.RENDER_HOLD)));
+    }
+
+    @Override
+    public List<UUID> attachMosaic(MosaicJob job, String mosaicKey, UUID hold, Instant now) {
         return transaction.execute(tx -> {
+            if (!cleanup.cancelObjectDelete(hold)) return List.of();
             // 탈퇴·파기와 같은 순서로 사람 행을 먼저 잡는다 — 탈퇴가 키를 모으기 전에 붙였거나, 붙이지 않거나 둘 중 하나다.
             boolean ownerActive = accountRows.lockActive(job.userId());
             var entry = entries.lockMosaic(job.entryId(), job.userId());

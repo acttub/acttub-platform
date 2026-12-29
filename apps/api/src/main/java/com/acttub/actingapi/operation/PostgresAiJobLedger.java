@@ -205,6 +205,7 @@ class PostgresAiJobLedger implements AiJobLedger, YearOldRecords {
     /**
      * 지금 집을 수 있는 작업(대기 중이거나 lease 가 지난 실행 중)이 기다리기 시작한 가장 이른 시각. 대기 중이면 대기로 들어간
      * 시각, 실행 중이면 lease 가 끝난 시각이다. 어느 종류든 lease 가 지난 작업을 다시 집는다. 없으면 {@code null}.
+     * 지운 챌린지 AI 리포트의 옛 작업은 집을 워커가 없어 세지 않는다. 세면 대기 경보가 풀리지 않는다.
      */
     Instant oldestClaimableSince(Instant now) {
         return entityManager.createQuery("""
@@ -212,6 +213,7 @@ class PostgresAiJobLedger implements AiJobLedger, YearOldRecords {
                         from AiJobEntity j
                         where (j.status = 'pending' or (j.status = 'running' and j.leaseExpiresAt < :now))
                           and j.attemptCount < :maxAttempts
+                          and j.kind <> 'challenge_report'
                         """, Instant.class)
                 .setParameter("now", now)
                 .setParameter("maxAttempts", MAX_ATTEMPTS)

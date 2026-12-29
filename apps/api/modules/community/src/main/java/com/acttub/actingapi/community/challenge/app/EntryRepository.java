@@ -45,10 +45,15 @@ public interface EntryRepository {
      */
     MosaicJob claimMosaic(int maxAttempts, Instant now);
     /**
-     * 만든 모자이크본을 붙인다. 그 사이 참여작이 지워졌거나 모자이크를 껐거나 영상·계정이 사라졌으면 붙이지 않고 올린
+     * 만들 모자이크본·공유 프레임의 키를 올리기 전에 정리 장부에 적는다. 붙이면 거두고, 붙이지 못한 채 남으면
+     * {@link ChallengeRules#RENDER_HOLD} 뒤에 지운다. @return 장부 id
+     */
+    UUID holdRendered(UUID owner, String key, Instant now);
+    /**
+     * 만든 모자이크본을 붙이고 {@link #holdRendered} 가 적은 {@code hold} 를 거둔다. 이미 지우는 중이면 붙이지 않는다. 그 사이 참여작이 지워졌거나 모자이크를 껐거나 영상·계정이 사라졌으면 붙이지 않고 올린
      * 객체를 정리 장부에 올린다. @return 장부 id(커밋 뒤에 한 번 시도할 것)
      */
-    List<UUID> attachMosaic(MosaicJob job, String mosaicKey, Instant now);
+    List<UUID> attachMosaic(MosaicJob job, String mosaicKey, UUID hold, Instant now);
     /** 모자이크본을 만들 수 없다 — 실패로 닫는다(다른 사람에게 보이지 않는다). 이미 바뀐 참여작은 두지 않는다. */
     void failMosaic(MosaicJob job, Instant now);
     /**
@@ -64,10 +69,10 @@ public interface EntryRepository {
      */
     ShareFrameSource shareFrameSource(UUID owner, UUID entryId);
     /**
-     * 만든 프레임 영상·미리보기 키를 참여작에 적는다. 그 사이 참여작이 지워졌거나, 영상·계정이 사라졌거나, 원본 고르기가
+     * 만든 프레임 영상·미리보기 키를 참여작에 적고 {@code hold} 를 거둔다. 이미 지우는 중이면 적지 않는다. 그 사이 참여작이 지워졌거나, 영상·계정이 사라졌거나, 원본 고르기가
      * 바뀌었으면(모자이크를 켜고 끔) 적지 않고 올린 객체를 정리 장부에 올린다. @return 장부 id(커밋 뒤에 한 번 시도할 것)
      */
-    List<UUID> attachShareFrame(ShareFrameSource source, String key, Instant now);
+    List<UUID> attachShareFrame(ShareFrameSource source, String key, UUID hold, Instant now);
 
     record OwnVideo(UUID id, String objectKey, int declaredDurationMs, boolean purged) { }
     record NewEntry(UUID videoId, String caption, String visibility, boolean faceMosaic) { }

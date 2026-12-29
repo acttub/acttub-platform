@@ -102,6 +102,17 @@ class DirectVideoCoachLetGoTest {
         verify(model, never()).upload(any(), anyString(), any(), any());
     }
 
+    @Test void aReplyAfterTheVideoWasPurgedGoesWithoutTheVideo() {
+        classifiedAs(ANSWERED);
+        when(videos.find(any(), any())).thenReturn(null);
+        when(model.reply(isNull(), anyList(), anyString())).thenReturn(REPLY);
+        var result = coach().turn(session(), "붙잡고 싶었어", UUID.randomUUID(), null);
+        assertThat(result.reply().message()).isEqualTo(REPLY);
+        verify(model, never()).upload(any(), anyString(), any(), any());
+        assertThat(failures.reports()).isEmpty();
+        assertThat(telemetry.calls().getLast().metadata()).containsEntry("video_omitted", "true");
+    }
+
     @Test void otherRepliesStillCarryTheVideo() {
         classifiedAs(ANSWERED);
         when(model.reply(eq(file), anyList(), anyString())).thenReturn("그때 누구를 봤어요?");

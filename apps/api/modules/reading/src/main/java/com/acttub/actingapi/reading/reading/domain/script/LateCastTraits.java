@@ -94,7 +94,7 @@ public final class LateCastTraits {
         return out.toString().strip();
     }
 
-    /** 모델의 답. 한 줄이 {@code 이름<TAB>성별<TAB>나이대} 이고, 탭을 글자 그대로 쓴 답도 받는다. 글머리표와 번호를 떼고, 같은 이름은 처음 줄을 쓴다. 목록 밖 값은 모름이다. */
+    /** 모델의 답. 한 줄이 {@code 이름<TAB>성별<TAB>나이대} 이고, 탭을 글자 그대로 쓴 답도 받는다. 글머리표와 「2.」 같은 번호를 떼고(배역 이름 「7번 배심원」의 숫자는 둔다), 같은 이름은 처음 줄을 쓴다. 목록 밖 값은 모름이다. */
     public static Map<String, CharacterTraits> parse(String answer) {
         Map<String, CharacterTraits> traits = new LinkedHashMap<>();
         for (String raw : answer.split("\n")) {
@@ -102,7 +102,7 @@ public final class LateCastTraits {
             if (fields[0].length() > NAME_MAX) {
                 continue;
             }
-            String name = DESCRIBED.matcher(fields[0].strip().replaceFirst("^[-*•\\d.)\\s]+", "")).replaceFirst("").strip();
+            String name = DESCRIBED.matcher(fields[0].strip().replaceFirst("^(?:[-*•]\\s*|\\d+[.)]\\s*)+", "")).replaceFirst("").strip();
             if (!name.isEmpty()) {
                 traits.putIfAbsent(name, CharacterTraits.parse(fields.length > 1 ? fields[1] : null, fields.length > 2 ? fields[2] : null));
             }

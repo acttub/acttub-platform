@@ -14,6 +14,7 @@ describe('subscribers', () => {
     expect(subscriptionState({ status: 'canceled', pro_now: true })).toBe('canceled_pro')
     expect(subscriptionState({ status: 'canceled', pro_now: false })).toBe('ended')
     expect(subscriptionState({ status: 'past_due', pro_now: false })).toBe('past_due')
+    expect(subscriptionState({ status: 'past_due', pro_now: true })).toBe('past_due')
     expect(subscriptionState({ status: 'active', pro_now: true })).toBe('subscribed')
   })
 

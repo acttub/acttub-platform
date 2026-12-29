@@ -113,6 +113,20 @@ class VideoMetadataTest {
         assertThat(text(cleaned(video))).doesNotContain("37.5665").contains("mdat");
     }
 
+    /** 그림 자료를 1MB 가 넘는 조각 여럿으로 나눠 적은 영상도 정상이다. */
+    @Test
+    void aFileWithManyLargeFragmentsIsAccepted() throws Exception {
+        var video = new ByteArrayOutputStream();
+        video.writeBytes(box("ftyp", ascii("isom")));
+        video.writeBytes(box("moov", box("mvex", new byte[8]), box("udta", ascii("37.5665"))));
+        byte[] fragment = joined(box("moof", new byte[8]), box("mdat", new byte[VideoMetadata.WINDOW]));
+        for (int i = 0; i < VideoMetadata.MAX_READS + 8; i++) {
+            video.writeBytes(fragment);
+        }
+
+        assertThat(text(cleaned(video.toByteArray()))).doesNotContain("37.5665").contains("moof");
+    }
+
     /** 상자 크기를 64비트로 적은 큰 영상. */
     @Test
     void aFileLargerThanFourGigabytesIsReadByOffsetsOnly() throws Exception {

@@ -38,11 +38,12 @@ public class EntryMosaicWorker {
         if (job == null) return false;
         String key = ChallengeRules.mosaicKey(job.objectKey(), job.entryId(), UUID.randomUUID());
         try {
+            UUID hold = entries.holdRendered(job.userId(), key, clock.instant());
             if (!mosaics.render(job.objectKey(), key)) {
                 entries.missFace(job, clock.instant());
                 return true;
             }
-            cleanup.attemptObjectDelete(entries.attachMosaic(job, key, clock.instant()));
+            cleanup.attemptObjectDelete(entries.attachMosaic(job, key, hold, clock.instant()));
         } catch (RuntimeException failure) {
             failures.report(failure, new FailureContext("EntryMosaicWorker.render", job.entryId()));
             if (job.attempts() >= ChallengeRules.MOSAIC_MAX_ATTEMPTS) entries.failMosaic(job, clock.instant());

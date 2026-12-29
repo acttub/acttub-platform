@@ -100,7 +100,7 @@ describe('advisorRows and summaries', () => {
     session('s1', '2026-10-09T00:00:00Z', H1, null, 1),
     session('s2', '2026-10-10T00:00:00Z', H2, 'a', 2),
     session('s4', '2026-10-12T00:00:00Z', HX, 'a', 0),
-    session('s5', '2026-10-13T00:00:00Z', H2, 'cho-taemin', 1),
+    session('s5', '2026-10-13T00:00:00Z', H2, 'advisor-2', 1),
   ], names)
 
   it('lists newest first and counts sessions per person across their accounts', () => {
@@ -139,6 +139,6 @@ describe('personaLabel', () => {
     expect(personaLabel('a')).toBe('A 기본')
     expect(personaLabel('b1')).toBe('B1 현장 연출가')
     expect(personaLabel(null)).toBe('성격 기록 없음')
-    expect(personaLabel('park-seunga')).toBe('개인 프롬프트 · park-seunga')
+    expect(personaLabel('advisor-1')).toBe('개인 프롬프트 · advisor-1')
   })
 })

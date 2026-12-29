@@ -30,8 +30,6 @@ export const AD_SLOTS: { key: string; label: string; size: AdSize; phase: '둘�
   { key: 'home_top', label: '홈 위', size: 'BANNER', phase: '둘러보기' },
   { key: 'profile_top', label: '프로필 위', size: 'BANNER', phase: '둘러보기' },
   { key: 'settings_top', label: '설정 위', size: 'BANNER', phase: '둘러보기' },
-  { key: 'analyzing_top', label: '분석 화면 위', size: 'BANNER', phase: '둘러보기' },
-  { key: 'report_top', label: '리포트 위', size: 'BANNER', phase: '둘러보기' },
   { key: 'notifications_top', label: '알림 위', size: 'BANNER', phase: '둘러보기' },
   { key: 'line_search_top', label: '대사 검색 위', size: 'BANNER', phase: '둘러보기' },
   { key: 'analyzing_wait', label: '분석 기다리는 중', size: 'MEDIUM_RECTANGLE', phase: '연습 중' },
@@ -41,7 +39,6 @@ export const AD_SLOTS: { key: string; label: string; size: AdSize; phase: '둘�
   { key: 'coaching_done', label: '코칭 끝난 뒤', size: 'LARGE_BANNER', phase: '연습 중' },
   { key: 'challenge_upload_done', label: '챌린지 올린 뒤', size: 'LARGE_BANNER', phase: '연습 중' },
   { key: 'community_list_top', label: '게시판 목록 위', size: 'LARGE_BANNER', phase: '게시판(예약)' },
-  { key: 'community_post_top', label: '게시판 글 위', size: 'BANNER', phase: '게시판(예약)' },
 ]
 const SLOT_KEYS = new Set(AD_SLOTS.map((slot) => slot.key))
 export const slotSize = (key: string): AdSize | null => AD_SLOTS.find((slot) => slot.key === key)?.size ?? null

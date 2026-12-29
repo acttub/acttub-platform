@@ -50,6 +50,9 @@ public final class AuditionRules {
     /** 상태 문구 속 마감 표시. 상태 칸은 짧은 원문 문구라 어디에 있든 표시로 본다. */
     private static final Pattern CLOSED_STATUS = Pattern.compile("마감|완료|종료");
 
+    /** 상태 글에 든 날짜. 날짜로 읽지 못한 마감 칸의 글("12/31 마감")은 마감일 안내라 닫힘 표시로 보지 않는다. */
+    private static final Pattern DATE_IN_STATUS = Pattern.compile("\\d\\s*[./월-]\\s*\\d|\\d\\s*일");
+
     /**
      * 제목 속 마감 표시. 제목에는 "10/20 마감" 같은 마감일 안내가 흔해서 괄호로 묶은 표시만 본다 —
      * {@code (완료)}·{@code [마감]}·{@code (모집마감)}·{@code 【접수 종료】}.
@@ -100,7 +103,8 @@ public final class AuditionRules {
     }
 
     public static boolean hasClosedMarker(AuditionPosting posting) {
-        return (posting.statusText() != null && CLOSED_STATUS.matcher(posting.statusText()).find())
+        String status = posting.statusText();
+        return (status != null && CLOSED_STATUS.matcher(status).find() && !DATE_IN_STATUS.matcher(status).find())
                 || (posting.title() != null && CLOSED_TITLE.matcher(posting.title()).find());
     }
 

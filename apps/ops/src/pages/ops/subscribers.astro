@@ -89,7 +89,6 @@ if (loggedIn) {
 const subscriptions = data ? sortSubscriptions(data.subscriptions) : []
 const grants = data?.grants ?? []
 const summary = data ? summarize(data) : null
-const launch = data?.launch_week ?? null
 
 const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -242,12 +241,6 @@ const GRANT_STATE: Record<string, string> = { scheduled: '예정', active: '진�
           </div>
         )}
 
-        {launch && (
-          <p class="note">
-            출시 주간 Pro({when(launch.starts_at)} ~ {when(launch.ends_at)}, {launch.active_now ? '진행 중' : '기간 밖'}):
-            기간 시작 전에 가입한 활성 계정 {launch.users}명(팀 {launch.team_users}명)이 카드 없이 Pro입니다. 사람별 기록이 따로 없어 목록에는 넣지 않았습니다.
-          </p>
-        )}
       </>
     )}
   </Admin>

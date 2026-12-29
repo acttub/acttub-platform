@@ -402,7 +402,12 @@ public final class DirectVideoCoach implements Coach {
         boolean talk = plan.talk();
         boolean listen = plan.listen();
         var source = talk || listen ? null : videos.find(session.userId(), session.practiceSessionId());
-        if (!talk && !listen && source == null) throw new IllegalStateException("owned video is unavailable");
+        if (!talk && !listen && source == null) {
+            if (session.turns().isEmpty()) throw new IllegalStateException("owned video is unavailable");
+            // 배우가 지우기로 한 영상은 대화가 닫히거나 하루가 지나면 없다. 다시 열었거나 열려 있던 대화는 글만으로 이어 간다.
+            media.omitted = true;
+            return null;
+        }
         // 리딩 녹음 회차: 대본과 줄별 시간은 매 답마다 읽고, 소리 파일은 올려 둔 것이 없을 때만 잇는다(아래).
         if (listen) {
             media.reading = readingAudio.prepare(session.userId(), session.practiceSessionId(), false);

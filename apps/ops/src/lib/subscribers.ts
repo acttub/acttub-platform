@@ -35,24 +35,15 @@ export interface ProGrant {
   state: string
 }
 
-export interface LaunchWeek {
-  starts_at: string
-  ends_at: string
-  active_now: boolean
-  users: number
-  team_users: number
-}
-
 export interface SubscribersPayload {
   generated_at: string
   subscriptions: Subscriber[]
   grants: ProGrant[]
-  launch_week: LaunchWeek
 }
 
 export function parseSubscribers(payload: unknown): SubscribersPayload {
   const body = payload as any
-  if (!body || !Array.isArray(body.subscriptions) || !Array.isArray(body.grants) || typeof body.launch_week !== 'object') {
+  if (!body || !Array.isArray(body.subscriptions) || !Array.isArray(body.grants)) {
     throw new Error('운영 API subscribers 응답 형식이 예상과 다르다')
   }
   return body as SubscribersPayload
@@ -72,10 +63,10 @@ export function providerLabel(provider: string): string {
 
 export type SubscriptionState = 'subscribed' | 'canceled_pro' | 'past_due' | 'ended'
 
-/** 화면 분류. 서버의 pro_now 를 기준으로 한다 — 해지했어도 기간이 남으면 아직 Pro 다. */
+/** 화면 분류. 서버의 pro_now 를 기준으로 한다 — 해지했어도 기간이 남으면 아직 Pro 다. 결제 실패는 재시도 동안 Pro 여도 따로 보인다. */
 export function subscriptionState(row: Pick<Subscriber, 'status' | 'pro_now'>): SubscriptionState {
-  if (row.pro_now) return row.status === 'canceled' ? 'canceled_pro' : 'subscribed'
   if (row.status === 'past_due') return 'past_due'
+  if (row.pro_now) return row.status === 'canceled' ? 'canceled_pro' : 'subscribed'
   return 'ended'
 }
 

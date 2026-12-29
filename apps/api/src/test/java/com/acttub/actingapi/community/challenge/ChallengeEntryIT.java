@@ -255,7 +255,8 @@ class ChallengeEntryIT {
         var job = entryRepository.claimMosaic(3, NOW);
         assertThat(job).isNotNull();
         response(delete("/v2/entries/{id}", id), 204);
-        assertThat(entryRepository.attachMosaic(job, "videos/" + video + ".mosaic-" + id + ".mp4", NOW)).hasSize(1);
+        String late = "videos/" + video + ".mosaic-" + id + ".mp4";
+        assertThat(entryRepository.attachMosaic(job, late, entryRepository.holdRendered(user, late, NOW), NOW)).hasSize(1);
         assertThat(jdbc.queryForObject("SELECT mosaic_key FROM challenge_entries WHERE id=?::uuid", String.class, id)).isNull();
     }
 

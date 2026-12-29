@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -55,16 +56,22 @@ class EntryMosaicWorkerTest {
     @Test void attachesTheRenderedMosaicBesideTheOriginal() {
         var job = job(1);
         UUID late = UUID.randomUUID();
+        UUID hold = UUID.randomUUID();
+        when(entries.holdRendered(eq(job.userId()), anyString(), eq(NOW))).thenReturn(hold);
         when(mosaics.render(eq("videos/u/r.mp4"), anyString())).thenReturn(true);
-        when(entries.attachMosaic(eq(job), anyString(), eq(NOW))).thenReturn(List.of(late));
+        when(entries.attachMosaic(eq(job), anyString(), eq(hold), eq(NOW))).thenReturn(List.of(late));
         assertThat(worker.runOnce()).isTrue();
         assertThat(worker.runOnce()).isTrue();
         var rendered = ArgumentCaptor.forClass(String.class);
         var attached = ArgumentCaptor.forClass(String.class);
         verify(mosaics, times(2)).render(eq("videos/u/r.mp4"), rendered.capture());
-        verify(entries, times(2)).attachMosaic(eq(job), attached.capture(), eq(NOW));
+        verify(entries, times(2)).attachMosaic(eq(job), attached.capture(), eq(hold), eq(NOW));
         assertThat(attached.getAllValues()).as("만들 때마다 다른 파일이다").isEqualTo(rendered.getAllValues()).doesNotHaveDuplicates()
                 .allMatch(key -> key.startsWith("videos/u/r.mosaic-" + entry + "-") && key.endsWith(".mp4"));
+        var held = ArgumentCaptor.forClass(String.class);
+        var order = inOrder(entries, mosaics);
+        order.verify(entries).holdRendered(eq(job.userId()), held.capture(), eq(NOW));
+        order.verify(mosaics).render(eq("videos/u/r.mp4"), eq(held.getValue()));
         verify(cleanup, times(2)).attemptObjectDelete(List.of(late));
         verify(entries, never()).failMosaic(any(), any());
     }
@@ -75,7 +82,7 @@ class EntryMosaicWorkerTest {
         assertThat(worker.runOnce()).isTrue();
         verify(entries).missFace(job, NOW);
         verify(entries, never()).failMosaic(any(), any());
-        verify(entries, never()).attachMosaic(any(), anyString(), any());
+        verify(entries, never()).attachMosaic(any(), anyString(), any(), any());
         verify(failures, never()).report(any(), any());
     }
 

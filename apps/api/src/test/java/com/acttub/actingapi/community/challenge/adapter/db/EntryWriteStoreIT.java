@@ -301,10 +301,10 @@ class EntryWriteStoreIT {
         entries.missFace(first, now);
         assertThat(mosaic(entry)).as("앞선 시도의 결과는 버린다").isEqualTo("true/pending/null/2");
 
-        assertThat(entries.attachMosaic(second, "mosaic/ready", now.plusSeconds(5))).isEmpty();
+        assertThat(entries.attachMosaic(second, "mosaic/ready", hold("mosaic/ready"), now.plusSeconds(5))).isEmpty();
         assertThat(mosaic(entry)).isEqualTo("true/ready/mosaic/ready/2");
         assertThat(db.instant("SELECT updated_at FROM challenge_entries WHERE id=?", entry)).isEqualTo(now.plusSeconds(5));
-        assertThat(entries.attachMosaic(second, "mosaic/late", now)).as("이미 붙은 뒤의 사본은 정리 장부로 간다").hasSize(1);
+        assertThat(entries.attachMosaic(second, "mosaic/late", hold("mosaic/late"), now)).as("이미 붙은 뒤의 사본은 정리 장부로 간다").hasSize(1);
         assertThat(mosaic(entry)).isEqualTo("true/ready/mosaic/ready/2");
 
         UUID failing = db.entry(challenge, owner, now.minus(Duration.ofHours(2)));
@@ -381,7 +381,8 @@ class EntryWriteStoreIT {
 
             MosaicJob job = entries.claimMosaic(3, now);
             ChallengeStoreFixture.lock(probe, "SELECT 1 FROM challenge_entries WHERE id=? FOR KEY SHARE", entry);
-            Future<List<UUID>> attaching = pool.submit(() -> entries.attachMosaic(job, "mosaic/1", now));
+            UUID held = hold("mosaic/1");
+            Future<List<UUID>> attaching = pool.submit(() -> entries.attachMosaic(job, "mosaic/1", held, now));
             String waitingOnAttach = db.awaitWaiting("from challenge_entries");
             assertThat(db.locked("users", owner)).isTrue();
             probe.rollback();
@@ -465,7 +466,8 @@ class EntryWriteStoreIT {
 
         MosaicJob job = db.statementsAndResult(() -> entries.claimMosaic(3, now), sent -> assertThat(sent).containsExactly(
                 "update challenge_entries", "with select challenge_entries for update skip locked returning"));
-        assertThat(db.statementsOf(() -> entries.attachMosaic(job, "mosaic/1", now))).containsExactly(user,
+        UUID held = hold("mosaic/1");
+        assertThat(db.statementsOf(() -> entries.attachMosaic(job, "mosaic/1", held, now))).containsExactly("delete account_cleanup_operations", user,
                 "select challenge_entries for update", "select videos for share", "update challenge_entries", dropFrames);
         assertThat(db.statementsOf(() -> entries.failMosaic(job, now))).containsExactly("update challenge_entries");
         assertThat(db.statementsOf(() -> entries.missFace(job, now))).containsExactly("update challenge_entries");
@@ -482,7 +484,31 @@ class EntryWriteStoreIT {
                 .containsExactly(user, "select challenge_entries");
     }
 
+    @Test
+    @DisplayName("올리기 전에 적은 키: 붙이지 못한 채 남으면 6시간 뒤 정리 장부가 지우고, 붙이면 거둔다. 이미 지우는 중이면 붙이지 않는다")
+    void aRenderedKeyIsHeldUntilItIsAttached() {
+        UUID entry = db.entry(challenge, owner, now.minus(Duration.ofHours(1)));
+        db.jdbc.update("UPDATE challenge_entries SET face_mosaic=true,mosaic_status='pending' WHERE id=?", entry);
+        MosaicJob job = entries.claimMosaic(3, now);
+
+        UUID deleting = hold("mosaic/1");
+        assertThat(db.instant("SELECT next_attempt_at FROM account_cleanup_operations WHERE id=?", deleting))
+                .isEqualTo(now.plus(Duration.ofHours(6)));
+        db.jdbc.update("UPDATE account_cleanup_operations SET attempt_count=1 WHERE id=?", deleting);
+        assertThat(entries.attachMosaic(job, "mosaic/1", deleting, now)).isEmpty();
+        assertThat(mosaic(entry)).as("지우는 중인 사본은 붙이지 않는다").isEqualTo("true/pending/null/1");
+
+        assertThat(entries.attachMosaic(job, "mosaic/2", hold("mosaic/2"), now)).isEmpty();
+        assertThat(mosaic(entry)).isEqualTo("true/ready/mosaic/2/1");
+        assertThat(db.count("account_cleanup_operations")).as("붙인 것은 거두고 지우는 중인 것만 남는다").isEqualTo(1);
+    }
+
     // ---- 도움 ----
+
+    /** 올리기 전에 정리 장부에 적어 둔 행. 붙이면 거둔다. */
+    private UUID hold(String key) {
+        return entries.holdRendered(owner, key, now);
+    }
 
     /** "<AI 검사 상태>/<시도 수>". */
     private String moderation(UUID entry) {

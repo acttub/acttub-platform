@@ -238,7 +238,7 @@ class EntryShareFrameIT {
         var source = entryRepository.shareFrameSource(user, UUID.fromString(entry));
         response(delete("/v2/entries/{id}", entry), 204);
         String key = "videos/" + video + ".frame-" + entry + "-white-original-v" + ShareFrames.VERSION + ".mp4";
-        assertThat(entryRepository.attachShareFrame(source, key, NOW)).hasSize(1);
+        assertThat(entryRepository.attachShareFrame(source, key, entryRepository.holdRendered(user, key, NOW), NOW)).hasSize(1);
         assertThat(frameKeys(entry)).isEmpty();
     }
 

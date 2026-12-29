@@ -454,9 +454,10 @@ class PostgresPracticeRepository implements PracticeRepository {
                 FROM practices p
                 JOIN videos v ON v.id=p.video_id
                 WHERE p.video_purge_after IS NOT NULL
-                  AND (p.video_purge_after<=:now
-                       OR (p.close_reason='conversation_closed'
-                           AND NOT EXISTS(SELECT 1 FROM practices o WHERE o.video_id=p.video_id AND o.stage<>'closed')))
+                  AND (p.video_purge_after<=:now OR (p.stage='closed' AND p.close_reason='conversation_closed'))
+                  AND NOT EXISTS(SELECT 1 FROM practices o
+                                 WHERE o.video_id=p.video_id AND o.id<>p.id AND o.stage<>'closed'
+                                   AND (o.video_purge_after IS NULL OR o.video_purge_after>:now))
                   AND NOT EXISTS(SELECT 1 FROM challenge_entries e
                                  WHERE e.video_id=p.video_id AND e.visibility='public')
                 ORDER BY p.video_purge_after

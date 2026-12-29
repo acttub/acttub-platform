@@ -41,6 +41,8 @@ public final class ChallengeRules {
     /** 모자이크 만들기·AI 검사가 처음 실패한 뒤, 또 실패한 뒤 다시 집기까지 기다리는 시간. 집은 때부터 센다. */
     public static final java.time.Duration RETRY_SOON = java.time.Duration.ofMinutes(1);
     public static final java.time.Duration RETRY_LATER = java.time.Duration.ofMinutes(10);
+    /** 만든 모자이크본·공유 프레임이 이 시간 안에 참여작에 붙지 않으면 지운다. 만들기에 걸리는 시간보다 넉넉히 길다. */
+    public static final Duration RENDER_HOLD = Duration.ofHours(6);
     /**
      * AI 검사를 통과한 참여작은 처리되지 않은 사람 신고가 서로 다른 이만큼의 사람에게서 모여야 숨긴다. 검사 전·실패·애매
      * 판정의 참여작은 지금처럼 신고 하나에 숨긴다.

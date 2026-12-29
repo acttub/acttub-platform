@@ -81,6 +81,7 @@ class LateCastTraitsTest {
                 Map.entry("멀티맨(남)", new CharacterTraits(CharacterGender.MALE, CharacterAgeBand.SENIOR)),
                 Map.entry("로스", new CharacterTraits(null, CharacterAgeBand.CHILD)),
                 Map.entry("이름만", CharacterTraits.UNKNOWN));
+        assertThat(LateCastTraits.parse("7번 배심원\tm\tadult\n2. 8번 배심원\tf\tadult")).containsOnlyKeys("7번 배심원", "8번 배심원");
         assertThat(LateCastTraits.parse("")).isEmpty();
     }
 

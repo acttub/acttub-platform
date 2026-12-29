@@ -36,6 +36,9 @@ class AuditionRulesTest {
         assertThat(AuditionRules.isOpen(posting("배우 모집", null, TODAY.plusDays(5), "모집 종료", TODAY), TODAY))
                 .isFalse();
         assertThat(AuditionRules.isOpen(posting("배우 모집", null, TODAY.plusDays(5), "모집중", TODAY), TODAY)).isTrue();
+        assertThat(AuditionRules.isOpen(posting("배우 모집", null, null, "12/31 마감", TODAY), TODAY)).as("읽지 못한 마감일 안내").isTrue();
+        assertThat(AuditionRules.isOpen(posting("배우 모집", null, null, "11월 3일까지 접수 후 마감", TODAY), TODAY)).isTrue();
+        assertThat(AuditionRules.isOpen(posting("배우 모집", null, null, "1차 마감", TODAY), TODAY)).isFalse();
     }
 
     @Test

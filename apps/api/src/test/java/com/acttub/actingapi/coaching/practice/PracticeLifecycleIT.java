@@ -842,10 +842,12 @@ class PracticeLifecycleIT {
         close(chosen);
         videoPurge.run();
         assertThat(purged(video)).as("다른 회차가 이 영상을 분석하고 있다").isFalse();
+        clock.advance(PracticeRules.VIDEO_PURGE_GRACE.plusMinutes(1));
+        videoPurge.run();
+        assertThat(purged(video)).as("하루가 지나도 그 회차가 닫힐 때까지 기다린다").isFalse();
 
         UUID entry = publicEntry(video);
         close(other);
-        clock.advance(PracticeRules.VIDEO_PURGE_GRACE.plusMinutes(1));
         videoPurge.run();
         assertThat(purged(video)).as("공개 참여작").isFalse();
 
@@ -860,6 +862,18 @@ class PracticeLifecycleIT {
         UUID rootId = start(purging(startBody(UUID.randomUUID(), video, null, null)));
         assertThat(perform(delete("/v2/practices/{id}/group", rootId), bearer).getStatus()).isEqualTo(204);
         assertThat(purged(video)).as("보관 동의로 남은 영상").isFalse();
+
+        clock.advance(PracticeRules.VIDEO_PURGE_GRACE);
+        videoPurge.run();
+
+        assertThat(purged(video)).isTrue();
+    }
+
+    @Test
+    @DisplayName("practice.start 영상 지우기: 같은 영상으로 둘 다 지우기를 켜고 두고 나가도 하루 뒤에는 서로 기다리지 않고 파기한다")
+    void purgeVideo_doesNotWaitForAnotherPracticeThatIsAlsoDue() throws Exception {
+        start(purging(startBody(UUID.randomUUID(), video, null, null)));
+        start(purging(startBody(UUID.randomUUID(), video, null, null)));
 
         clock.advance(PracticeRules.VIDEO_PURGE_GRACE);
         videoPurge.run();
