@@ -4,12 +4,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import com.acttub.actingapi.coaching.analysis.app.AnalysisCompletionListener;
 import com.acttub.actingapi.reading.reading.app.PronunciationReportListener;
-import com.acttub.actingapi.reading.reading.app.ScriptSplitListener;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -23,7 +27,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class PushService
-        implements AnalysisCompletionListener, ScriptSplitListener, PronunciationReportListener, InviteRewardListener,
+        implements AnalysisCompletionListener, PronunciationReportListener, InviteRewardListener,
         DirectMessageListener {
 
     /** 아는 플랫폼만 받는다. 밖의 값은 등록을 조용히 거르지 않고 요청 검증(web)이 막는다. */
@@ -33,6 +37,8 @@ public class PushService
     private final PushOpenRepository opens;
     private final PushSender sender;
     private final FailureReporter failureReporter;
+    /** 요청 안에서 생긴 알림을 보내는 실행기. 줄 길이에 상한이 있다. */
+    private final Executor background;
     /** 발음 보고서 알림을 눌러 그 보고서로 갈 수 있는 첫 앱 판(SOMA-1169). */
     private final String pronunciationMinAppVersion;
 
@@ -41,11 +47,13 @@ public class PushService
             PushOpenRepository opens,
             PushSender sender,
             FailureReporter failureReporter,
+            @Qualifier("pushBackground") Executor background,
             @Value("${PRON_PUSH_MIN_APP_VERSION:1.1.4}") String pronunciationMinAppVersion) {
         this.tokens = tokens;
         this.opens = opens;
         this.sender = sender;
         this.failureReporter = failureReporter;
+        this.background = background;
         this.pronunciationMinAppVersion = pronunciationMinAppVersion == null ? "" : pronunciationMinAppVersion.strip();
     }
 
@@ -68,143 +76,87 @@ public class PushService
         tokens.unregister(token);
     }
 
-    /**
-     * 분석이 끝난 순간 그 사람의 토큰 전부에 한 번 보낸다. <b>어떤 실패도 밖으로 내보내지 않는다</b> — 알림은
-     * 부가 기능이고 분석 완료 처리는 그대로 끝나야 한다. "등록되지 않은 기기"로 답이 온 토큰은 지운다.
-     */
+    // ---- 알림마다 받을 단말과 문구만 정한다. 보내기·토큰 정리·실패 처리는 send 하나다. 잠금 화면에 보이므로 대사·점수·본문은 싣지 않는다. ----
+
+    /** 분석이 끝난 순간. 분석 워커가 자기 스레드에서 부른다. */
     @Override
-    public void onAnalysisComplete(UUID sessionId) {
-        try {
-            notifyAnalysisDone(sessionId);
-        } catch (RuntimeException failure) {
-            failureReporter.report(failure, new FailureContext("PushService.onAnalysisComplete"));
-        }
+    public void onAnalysisComplete(UUID sessionId, UUID userId) {
+        send("onAnalysisComplete", () -> tokens.analysisDoneTargets(sessionId), target -> new PushMessage(
+                target.token(),
+                target.korean() ? "분석이 끝났어요" : "Your analysis is ready",
+                target.korean()
+                        ? "질문이 준비됐어요. 이어서 확인해 볼까요?"
+                        : "The coach has questions waiting. Shall we pick it up?",
+                // 앱이 이 두 키로 완료 푸시를 알아보고 그 회차를 연다(analysisPushTarget).
+                Map.of("kind", "analysis_complete", "practice_id", sessionId.toString())));
     }
 
-    private void notifyAnalysisDone(UUID sessionId) {
-        List<PushTarget> targets = tokens.analysisDoneTargets(sessionId);
-        if (targets.isEmpty()) {
-            return;
-        }
-        List<PushMessage> messages = targets.stream()
-                .map(target -> new PushMessage(
-                        target.token(),
-                        target.korean() ? "분석이 끝났어요" : "Your analysis is ready",
-                        target.korean()
-                                ? "질문이 준비됐어요. 이어서 확인해 볼까요?"
-                                : "The coach has questions waiting. Shall we pick it up?",
-                        // 앱이 이 두 키로 완료 푸시를 알아보고 그 회차를 연다(analysisPushTarget).
-                        Map.of("kind", "analysis_complete", "practice_id", sessionId.toString())))
-                .toList();
-        sender.send(messages).forEach(tokens::unregister);
-    }
 
-    /**
-     * 대본 나누기가 끝난 순간 그 사람의 토큰 전부에 한 번 보낸다(SOMA-960). 잠금 화면에 보이므로 제목·대사는 싣지 않는다.
-     * 분석 완료와 같이 어떤 실패도 밖으로 내보내지 않는다.
-     */
-    @Override
-    public void onScriptSplit(UUID userId, UUID scriptId) {
-        try {
-            List<PushTarget> targets = tokens.scriptSplitTargets(userId);
-            if (targets.isEmpty()) {
-                return;
-            }
-            List<PushMessage> messages = targets.stream()
-                    .map(target -> new PushMessage(
-                            target.token(),
-                            target.korean() ? "대본을 다 나눴어요" : "Your script is ready",
-                            target.korean()
-                                    ? "배역 목소리를 정하고 리딩을 시작해 볼까요?"
-                                    : "Pick the voices and start reading.",
-                            // 앱이 이 두 키로 알아보고 그 대본의 목소리 정하기를 연다(reminderTarget).
-                            Map.of("kind", "script_split_complete", "script_id", scriptId.toString())))
-                    .toList();
-            sender.send(messages).forEach(tokens::unregister);
-        } catch (RuntimeException failure) {
-            failureReporter.report(failure, new FailureContext("PushService.onScriptSplit"));
-        }
-    }
-
-    /**
-     * 오래 걸린 발음 보고서가 다 된 순간 그 사람의 새 앱 단말에 한 번 보낸다(SOMA-1169). 잠금 화면에 보이므로 대사·점수는 싣지 않는다.
-     * 다른 완료 알림과 같이 어떤 실패도 밖으로 내보내지 않는다.
-     */
+    /** 오래 걸린 발음 보고서가 다 된 순간, 새 앱 단말에만(SOMA-1169). 보고서 워커가 자기 스레드에서 부른다. */
     @Override
     public void onPronunciationReportReady(UUID userId, UUID sessionId) {
-        try {
-            List<PushTarget> targets = tokens.pronunciationReportTargets(userId, pronunciationMinAppVersion);
-            if (targets.isEmpty()) {
-                return;
-            }
-            List<PushMessage> messages = targets.stream()
-                    .map(target -> new PushMessage(
-                            target.token(),
-                            target.korean() ? "발음 보고서가 나왔어요" : "Your pronunciation report is ready",
-                            target.korean()
-                                    ? "방금 한 리딩에서 또렷하게 들린 소리와 다시 볼 어절을 확인해 보세요."
-                                    : "See which sounds came through clearly in your reading.",
-                            // 앱이 이 두 키로 알아보고 그 회차의 발음 보고서를 연다(reminderTarget).
-                            Map.of("kind", "pronunciation_report_ready", "session_id", sessionId.toString())))
-                    .toList();
-            sender.send(messages).forEach(tokens::unregister);
-        } catch (RuntimeException failure) {
-            failureReporter.report(failure, new FailureContext("PushService.onPronunciationReportReady"));
-        }
+        send("onPronunciationReportReady", () -> tokens.pronunciationReportTargets(userId, pronunciationMinAppVersion),
+                target -> new PushMessage(
+                        target.token(),
+                        target.korean() ? "발음 보고서가 나왔어요" : "Your pronunciation report is ready",
+                        target.korean()
+                                ? "방금 한 리딩에서 또렷하게 들린 소리와 다시 볼 어절을 확인해 보세요."
+                                : "See which sounds came through clearly in your reading.",
+                        // 앱이 이 두 키로 알아보고 그 회차의 발음 보고서를 연다(reminderTarget).
+                        Map.of("kind", "pronunciation_report_ready", "session_id", sessionId.toString())));
     }
 
-    /**
-     * 친구 초대 보상(Pro 1개월)이 지급된 순간 받은 사람의 토큰 전부에 한 번 보낸다(SOMA-865). 상대의 이름은 싣지 않는다.
-     * 다른 알림과 같이 어떤 실패도 밖으로 내보내지 않는다.
-     */
+    /** 친구 초대 보상(Pro 1개월)이 지급된 순간(SOMA-865). 상대의 이름은 싣지 않는다. 연습을 끝내는 요청 안에서 불리므로 뒤에서 보낸다. */
     @Override
     public void onInviteRewarded(UUID userId, boolean asInviter) {
-        try {
-            List<PushTarget> targets = tokens.inviteRewardTargets(userId);
-            if (targets.isEmpty()) {
-                return;
-            }
-            List<PushMessage> messages = targets.stream()
-                    .map(target -> new PushMessage(
-                            target.token(),
-                            target.korean()
-                                    ? (asInviter ? "친구가 첫 연습을 끝냈어요" : "Pro 1개월을 받았어요")
-                                    : (asInviter ? "Your friend finished their first practice" : "You got 1 month of Pro"),
-                            target.korean()
-                                    ? (asInviter ? "초대 보상으로 Pro 1개월을 받았어요." : "친구 초대 보상이에요. 한 달 동안 Pro로 연습해 보세요.")
-                                    : (asInviter ? "You got 1 month of Pro as an invite reward." : "It's your invite reward. Enjoy Pro for a month."),
-                            Map.of("kind", "invite_reward")))
-                    .toList();
-            sender.send(messages).forEach(tokens::unregister);
-        } catch (RuntimeException failure) {
-            failureReporter.report(failure, new FailureContext("PushService.onInviteRewarded"));
-        }
+        sendLater("onInviteRewarded", () -> tokens.inviteRewardTargets(userId), target -> new PushMessage(
+                target.token(),
+                target.korean()
+                        ? (asInviter ? "친구가 첫 연습을 끝냈어요" : "Pro 1개월을 받았어요")
+                        : (asInviter ? "Your friend finished their first practice" : "You got 1 month of Pro"),
+                target.korean()
+                        ? (asInviter ? "초대 보상으로 Pro 1개월을 받았어요." : "친구 초대 보상이에요. 한 달 동안 Pro로 연습해 보세요.")
+                        : (asInviter ? "You got 1 month of Pro as an invite reward." : "It's your invite reward. Enjoy Pro for a month."),
+                Map.of("kind", "invite_reward")));
     }
 
     /**
-     * 새 1:1 메시지를 받는 사람의 단말 전부에 보낸다(SOMA-1039). 같은 대화는 1분에 한 번만 오도록 부르는 쪽(message)이 거른다.
-     * 잠금 화면에 보이므로 본문은 싣지 않고 보낸 사람 이름만 적는다. 다른 알림과 같이 어떤 실패도 밖으로 내보내지 않는다.
+     * 새 1:1 메시지(SOMA-1039). 같은 대화는 1분에 한 번만 오도록 부르는 쪽(message)이 거른다. 보낸 사람 이름만 적는다. 메시지를
+     * 보내는 요청 안에서 불리므로 뒤에서 보낸다.
      */
     @Override
     public void onDirectMessage(UUID recipientId, UUID conversationId, String senderName) {
+        sendLater("onDirectMessage", () -> tokens.directMessageTargets(recipientId), target -> new PushMessage(
+                target.token(),
+                target.korean() ? "새 메시지" : "New message",
+                target.korean()
+                        ? senderName + "님이 메시지를 보냈어요."
+                        : senderName + " sent you a message.",
+                // 앱이 이 두 키로 알아보고 그 대화를 연다(pushOpenTarget).
+                Map.of("kind", "direct_message", "conversation_id", conversationId.toString())));
+    }
+
+    /** 부른 요청을 푸시 서버의 응답까지 붙잡지 않는다. 줄이 꽉 찼거나 서버가 꺼지는 중이면 보내지 않고 보고한다. */
+    private void sendLater(String event, Supplier<List<PushTarget>> targets, Function<PushTarget, PushMessage> compose) {
         try {
-            List<PushTarget> targets = tokens.directMessageTargets(recipientId);
-            if (targets.isEmpty()) {
-                return;
+            background.execute(() -> send(event, targets, compose));
+        } catch (RejectedExecutionException full) {
+            failureReporter.report(full, new FailureContext("PushService." + event));
+        }
+    }
+
+    /**
+     * 받을 단말 전부에 한 번 보낸다. <b>어떤 실패도 밖으로 내보내지 않는다</b> — 알림은 부가 기능이고 알릴 일은 이미 끝났다.
+     * "등록되지 않은 기기"로 답이 온 토큰은 지운다.
+     */
+    private void send(String event, Supplier<List<PushTarget>> targets, Function<PushTarget, PushMessage> compose) {
+        try {
+            List<PushMessage> messages = targets.get().stream().map(compose).toList();
+            if (!messages.isEmpty()) {
+                sender.send(messages).forEach(tokens::unregister);
             }
-            List<PushMessage> messages = targets.stream()
-                    .map(target -> new PushMessage(
-                            target.token(),
-                            target.korean() ? "새 메시지" : "New message",
-                            target.korean()
-                                    ? senderName + "님이 메시지를 보냈어요."
-                                    : senderName + " sent you a message.",
-                            // 앱이 이 두 키로 알아보고 그 대화를 연다(pushOpenTarget).
-                            Map.of("kind", "direct_message", "conversation_id", conversationId.toString())))
-                    .toList();
-            sender.send(messages).forEach(tokens::unregister);
         } catch (RuntimeException failure) {
-            failureReporter.report(failure, new FailureContext("PushService.onDirectMessage"));
+            failureReporter.report(failure, new FailureContext("PushService." + event));
         }
     }
 }

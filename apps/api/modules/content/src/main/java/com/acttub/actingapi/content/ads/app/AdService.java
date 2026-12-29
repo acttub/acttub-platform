@@ -1,10 +1,13 @@
 package com.acttub.actingapi.content.ads.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.content.ads.domain.AdPicker;
@@ -21,7 +24,6 @@ import com.acttub.actingapi.entitlement.entitlement.app.Entitlements;
  */
 public class AdService {
     static final Duration FIRST_DAY = Duration.ofHours(24);
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     public record Settings(boolean enabled, int practiceSlotPercent) {
     }
@@ -46,9 +48,7 @@ public class AdService {
     }
 
     public AdPicker.Pick pick(UUID userId, AdSlot slot) {
-        // 전면 칸은 스위치 줄을 켜 둬야 나간다(SOMA-1085) — 운영에서 앱이 먼저 나가도 줄을 넣기 전까지는 NONE
-        boolean off = slot.fullScreen() ? !switches.switchedOn(slot.key()) : switches.off(slot.key());
-        if (!settings.enabled() || off) {
+        if (!on(slot)) {
             return new AdPicker.Pick(AdPicker.Kind.NONE, slot, null);
         }
         boolean practiced = repository.practiced(userId);
@@ -66,6 +66,25 @@ public class AdService {
             frequency.recordServe(userId, now);
         }
         return pick;
+    }
+
+    /** 칸 하나와 지금 거기 나가는 것들. 꺼진 칸은 NONE 100% 하나다. */
+    public record SlotShowing(AdSlot slot, List<AdPicker.Share> showing) {
+    }
+
+    /** 운영 화면용 — 모든 칸에 지금 무엇이 몇 % 로 나가는가. 고르기({@link #pick})와 같은 스위치·후보·규칙을 쓴다. */
+    public List<SlotShowing> showing() {
+        Instant now = clock.instant();
+        return Arrays.stream(AdSlot.values())
+                .map(slot -> new SlotShowing(slot, on(slot)
+                        ? AdPicker.shares(slot, repository.activeFor(slot.key(), now), settings.practiceSlotPercent())
+                        : List.of(new AdPicker.Share(AdPicker.Kind.NONE, null, 100))))
+                .toList();
+    }
+
+    /** 전면 칸은 스위치 줄을 켜 둬야 나간다(SOMA-1085) — 운영에서 앱이 먼저 나가도 줄을 넣기 전까지는 NONE. */
+    private boolean on(AdSlot slot) {
+        return settings.enabled() && (slot.fullScreen() ? switches.switchedOn(slot.key()) : !switches.off(slot.key()));
     }
 
     private boolean overFrequency(UUID userId, Instant now) {

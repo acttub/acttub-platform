@@ -3,7 +3,6 @@ package com.acttub.actingapi.content.appversion.adapter.store;
 import com.acttub.actingapi.content.appversion.domain.AppVersion;
 import com.acttub.actingapi.platform.http.RestClients;
 import com.acttub.actingapi.platform.json.LenientJson;
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -11,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
@@ -54,12 +52,7 @@ class AppStoreLookup {
     }
 
     static RestClient.Builder builder() {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(TIMEOUT)
-                .build());
-        factory.setReadTimeout(TIMEOUT);
-        return RestClients.builder().requestFactory(factory);
+        return RestClients.builder(TIMEOUT, TIMEOUT);
     }
 
     Optional<AppVersion> live() {

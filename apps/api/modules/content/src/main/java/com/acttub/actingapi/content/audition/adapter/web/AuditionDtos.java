@@ -45,7 +45,7 @@ final class AuditionDtos {
                     allowableValues = {"shinsee", "emk", "sejong", "plfil", "otr"})
             String source,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "화면에 쓰는 출처 이름") String sourceName,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, description = "출연료 문구 원문 그대로")
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, description = "출연료 문구 원문 그대로. 글자도 숫자도 없으면 null")
             String payText,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, type = "string", format = "date")
             String applyStart,

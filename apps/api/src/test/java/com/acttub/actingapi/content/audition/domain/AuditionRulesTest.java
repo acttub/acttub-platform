@@ -66,6 +66,38 @@ class AuditionRulesTest {
     }
 
     @Test
+    @DisplayName("여러 모양으로 적은 휴대폰 번호가 걸리고, 날짜와 금액은 걸리지 않는다")
+    void phoneNumbersInOtherShapesAreDetected() {
+        for (String phone : List.of("010 - 1234 - 5678", "010)1234-5678", "(010) 1234 5678", "+82 10-1234-5678",
+                "+82 (0)10 1234 5678", "010–1234–5678")) {
+            assertThat(AuditionRules.containsPersonalContact(posting("배우 모집 " + phone, null, null, null, TODAY)))
+                    .as(phone).isTrue();
+        }
+        for (String text : List.of("2026.10.16 ~ 2026.11.20", "10/16 1000~1200만원", "회당 100,000원 11회 2000석",
+                "82년생 10명 1234회 5678석")) {
+            assertThat(AuditionRules.containsPersonalContact(posting("배우 모집", text, null, null, TODAY)))
+                    .as(text).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("한도를 넘는 칸이 있으면 긴 글로 본다")
+    void overlongTextIsDetected() {
+        assertThat(AuditionRules.hasOverlongText(posting("가".repeat(300), "나".repeat(300), null, null, TODAY))).isFalse();
+        assertThat(AuditionRules.hasOverlongText(posting("가".repeat(301), null, null, null, TODAY))).isTrue();
+        assertThat(AuditionRules.hasOverlongText(posting("배우 모집", "나".repeat(301), null, null, TODAY))).isTrue();
+    }
+
+    @Test
+    @DisplayName("게시일에서 지나치게 먼 마감일은 없는 것으로 본다")
+    void deadlinesBeyondAYearAreIgnored() {
+        assertThat(posting("배우 모집", null, TODAY.plusYears(1), null, TODAY).applyEnd()).isEqualTo(TODAY.plusYears(1));
+        AuditionPosting far = posting("배우 모집", null, TODAY.plusYears(1).plusDays(1), null, TODAY);
+        assertThat(far.applyEnd()).isNull();
+        assertThat(AuditionRules.isOpen(far, TODAY.plusDays(46))).isFalse();
+    }
+
+    @Test
     @DisplayName("기사 주소 속 긴 숫자열, '@@@@' 장식, 금액은 걸리지 않는다")
     void longDigitRunsAreNotPhoneNumbers() {
         AuditionPosting article = new AuditionPosting("otr", "1", "@@@@ 상상발전소 배우모집", "theater",

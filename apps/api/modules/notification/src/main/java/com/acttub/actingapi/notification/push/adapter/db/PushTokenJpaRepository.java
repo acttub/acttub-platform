@@ -20,6 +20,18 @@ interface PushTokenJpaRepository extends JpaRepository<PushTokenEntity, UUID> {
             """)
     int deleteByToken(@Param("token") String token);
 
+    /** 가장 최근에 맡긴 {@code keep}개만 남긴다. */
+    @Modifying
+    @Query("""
+            DELETE FROM PushTokenEntity token
+            WHERE token.userId = :userId
+              AND token.id NOT IN (SELECT recent.id FROM PushTokenEntity recent
+                                   WHERE recent.userId = :userId
+                                   ORDER BY recent.updatedAt DESC, recent.id
+                                   LIMIT :keep)
+            """)
+    int deleteAllButLatest(@Param("userId") UUID userId, @Param("keep") int keep);
+
     /** 연습 알림 후보들의 단말. 회원마다 맡긴 순서다. */
     List<PushTokenEntity> findByUserIdInOrderByUserIdAscCreatedAtAsc(Collection<UUID> userIds);
 }

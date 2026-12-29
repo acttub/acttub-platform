@@ -138,6 +138,31 @@ class AdServiceTest {
     }
 
     @Test
+    @DisplayName("운영 화면용 목록은 모든 칸을 주고, 꺼 둔 칸과 광고를 모두 끈 서버는 NONE 100% 다")
+    void showingListsEverySlot() {
+        FakeRepository repo = new FakeRepository();
+        repo.ads.add(direct());
+        AdSlotSwitches settingsOff = slotKey -> "settings_top".equals(slotKey);
+        var showing = new AdService(repo, Entitlements.NONE, new AdService.Settings(true, 100), settingsOff,
+                AdFrequency.UNLIMITED, CLOCK).showing();
+        assertThat(showing).extracting(AdService.SlotShowing::slot).containsExactly(AdSlot.values());
+        for (var row : showing) {
+            AdPicker.Kind expected = switch (row.slot()) {
+                case HOME_TOP -> AdPicker.Kind.DIRECT;
+                case SETTINGS_TOP -> AdPicker.Kind.NONE;
+                default -> AdPicker.Kind.NETWORK;
+            };
+            assertThat(row.showing()).as(row.slot().key()).singleElement()
+                    .satisfies(share -> assertThat(share.kind()).isEqualTo(expected))
+                    .satisfies(share -> assertThat(share.percent()).isEqualTo(100));
+        }
+        assertThat(new AdService(repo, Entitlements.NONE, new AdService.Settings(false, 100), AdSlotSwitches.ALWAYS_ON,
+                AdFrequency.UNLIMITED, CLOCK).showing())
+                .allSatisfy(row -> assertThat(row.showing()).singleElement()
+                        .extracting(AdPicker.Share::kind).isEqualTo(AdPicker.Kind.NONE));
+    }
+
+    @Test
     @DisplayName("Pro 판정을 결제 도메인에 묻고 Pro 면 어느 칸이든 NONE, 연습 중 칸 비율 0% 면 무료도 NONE, 100% 면 채운다")
     void proAndPercent() {
         FakeRepository repo = new FakeRepository();

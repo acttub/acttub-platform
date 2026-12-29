@@ -37,7 +37,7 @@ final class PosterDtos {
             String slug,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "바뀌면 기기의 봤음·다시 보지 않기가 무효")
             int revision,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"daily", "once"}) String frequency,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"daily", "once", "every"}) String frequency,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"all", "cloud_voice_off"})
             String audience,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean dismissible,
@@ -143,7 +143,7 @@ final class PosterDtos {
             List<String> platforms,
             @Schema(nullable = true) String locale,
             @Schema(nullable = true) String minAppVersion,
-            @Schema(allowableValues = {"daily", "once"}) String frequency,
+            @Schema(allowableValues = {"daily", "once", "every"}) String frequency,
             @Schema(allowableValues = {"all", "cloud_voice_off"}) String audience,
             Boolean dismissible,
             @Schema(nullable = true) String badge,

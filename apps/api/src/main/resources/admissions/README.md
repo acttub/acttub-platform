@@ -1,7 +1,9 @@
 # 연기 입시 공고 데이터
 
 연극영화과 실기 전형 정보를 손으로 확인해 채운 파일이다. `notices.json` 하나가 전부이고,
-`GET /v2/admissions`가 이 파일을 읽어 내보낸다.
+`GET /v2/admissions`가 이 파일을 읽어 내보낸다. 앱의 목록과 홈은 `?view=list`로 받아 거기서 쓰는 칸만 채워진 답을 읽는다.
+목록에 새 칸을 보이려면 [`AdmissionsService`](../../../../modules/content/src/main/java/com/acttub/actingapi/content/admissions/app/AdmissionsService.java)가
+그 칸도 채우게 한다.
 
 손으로 채우는 이유는 팀 위키 `decisions/admissions-manual-curation`, 수집하며 찾은 사실(2027 모집이 없는 곳, 바뀐 학과 명칭,
 대학별 입시결과 공개 여부, robots.txt로 막혔던 곳)은 팀 위키 `research/2026-08-04-admissions-collection-notes`에 있다.
@@ -15,6 +17,8 @@
 - 화면은 항상 원문 링크와 안내 문구(`disclaimer`)를 함께 보여준다.
 - 날짜는 `YYYY-MM-DD`. 기간은 `apply_start`/`apply_end`로 나눈다.
 - 미확정이면 `null` + `note`에 사정을 적는다.
+- 지난 학년도 요강을 임시로 옮겨 둔 공고는 `apply_start`/`apply_end`를 비우고 지난해 날짜를 `note`에 글로 남긴다.
+  접수일이 남으면 화면이 아직 접수 전인 대학을 「접수 마감」으로 보인다. 서버가 켜질 때 검사한다.
 - 정시 모집요강이 아직 없으면 정시 공고는 전형시행계획을 근거로 채운다. 시행계획도 없으면 공고를 만들지 않는다.
 
 ### 값의 출처는 대학 공식 요강뿐

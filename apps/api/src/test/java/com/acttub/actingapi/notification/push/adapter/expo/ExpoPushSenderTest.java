@@ -222,6 +222,66 @@ class ExpoPushSenderTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("account.notification: 토큰 하나 때문에 Expo 가 묶음을 통째로 거절하면 나눠 다시 보내 나머지 회원에게는 알림이 간다")
+    void oneBadTokenDoesNotDropTheNotificationsOfTheOthers() {
+        for (int status : new int[] {400, 413, 422}) {
+            List<String> delivered = new java.util.ArrayList<>();
+            RecordingFailureReporter reporter = new RecordingFailureReporter();
+            ExpoPushSender sender = new ExpoPushSender(new ObjectMapper(), "https://exp.host/--/api/v2/push/send", reporter,
+                    request -> {
+                        List<String> sent = tokensOf(request);
+                        if (sent.contains("ExponentPushToken[bad]")) {
+                            return answer(status, "{\"errors\":[]}");
+                        }
+                        delivered.addAll(sent);
+                        return answer(200, "{\"data\":[]}");
+                    });
+            List<PushMessage> messages = new java.util.ArrayList<>();
+            for (int index = 0; index < 100; index++) {
+                messages.add(new PushMessage("ExponentPushToken[" + (index == 37 ? "bad" : "member-" + index) + "]",
+                        "완료", "분석 완료", Map.of()));
+            }
+
+            assertThat(sender.send(messages)).as("거절된 토큰도 지우라고 돌려주지 않는다").isEmpty();
+
+            assertThat(delivered).hasSize(99).doesNotHaveDuplicates();
+            assertThat(reporter.reports()).singleElement().satisfies(report ->
+                    assertThat(report.failure().getMessage()).isEqualTo("expo push rejected with HTTP " + status));
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("자격이나 한도 때문에 거절된 묶음은 나눠 보내지 않는다")
+    void refusalsThatDoNotDependOnTheMessagesAreNotSplit() {
+        for (int status : new int[] {401, 403, 429, 500}) {
+            java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+            ExpoPushSender sender = new ExpoPushSender(new ObjectMapper(), "https://exp.host/--/api/v2/push/send",
+                    new RecordingFailureReporter(), request -> {
+                        calls.incrementAndGet();
+                        return answer(status, "");
+                    });
+
+            sender.send(List.of(MESSAGE.get(0), MESSAGE.get(0)));
+
+            assertThat(calls.get()).as("HTTP " + status).isEqualTo(1);
+        }
+    }
+
+    private static List<String> tokensOf(java.net.http.HttpRequest request) throws Exception {
+        List<String> tokens = new java.util.ArrayList<>();
+        new ObjectMapper().readTree(new BodySubscriber(request).bytes()).forEach(message -> tokens.add(message.path("to").asString()));
+        return tokens;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static HttpResponse<String> answer(int status, String body) {
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(status);
+        when(response.body()).thenReturn(body);
+        return response;
+    }
+
+    @Test
     void nonSuccessResponseIsReportedWithoutPuttingItsBodyInTheFailure() {
         @SuppressWarnings("unchecked")
         HttpResponse<String> response = mock(HttpResponse.class);

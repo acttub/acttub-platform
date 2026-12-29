@@ -60,6 +60,25 @@ class PushTokenLifecycleIT {
     }
 
     @Test
+    void onlyTheLatestTwentyTokensOfAMemberAreKept() {
+        UUID owner = insertUser("push-many@example.com");
+        UUID bystander = insertUser("push-many-bystander@example.com");
+        tokens.register(bystander, "ExponentPushToken[many-bystander]", "ios", "0.1.2");
+        for (int i = 1; i <= 20; i++) {
+            tokens.register(owner, "ExponentPushToken[many-" + i + "]", "ios", "0.1.2");
+        }
+        // 가장 먼저 맡긴 토큰도 다시 맡기면 최근 것이 된다.
+        tokens.register(owner, "ExponentPushToken[many-1]", "ios", "0.1.2");
+        tokens.register(owner, "ExponentPushToken[many-21]", "ios", "0.1.2");
+
+        assertThat(jdbc.queryForList("SELECT token FROM push_tokens WHERE user_id=?", String.class, owner))
+                .hasSize(20)
+                .contains("ExponentPushToken[many-1]", "ExponentPushToken[many-21]")
+                .doesNotContain("ExponentPushToken[many-2]");
+        assertThat(countTokens(bystander)).isEqualTo(1);
+    }
+
+    @Test
     void sessionOwnerLookupFindsEveryDeviceOfTheOwnerOnly() {
         UUID owner = insertUser("push-owner@example.com");
         UUID bystander = insertUser("push-bystander@example.com");
@@ -83,20 +102,20 @@ class PushTokenLifecycleIT {
     }
 
     @Test
-    void scriptSplitLookupFindsEveryDeviceOfTheUserAndFollowsTheAnalysisToggle() {
-        UUID owner = insertUser("push-split-owner@example.com");
-        UUID bystander = insertUser("push-split-bystander@example.com");
-        tokens.register(owner, "ExponentPushToken[split-phone]", "ios", "1.1.0");
-        tokens.register(owner, "ExponentPushToken[split-tablet]", "android", "1.1.0");
-        tokens.register(bystander, "ExponentPushToken[split-bystander]", "ios", "1.1.0");
+    void inviteRewardLookupFindsEveryDeviceOfTheUserAndFollowsTheAnalysisToggle() {
+        UUID owner = insertUser("push-invite-owner@example.com");
+        UUID bystander = insertUser("push-invite-bystander@example.com");
+        tokens.register(owner, "ExponentPushToken[invite-phone]", "ios", "1.1.0");
+        tokens.register(owner, "ExponentPushToken[invite-tablet]", "android", "1.1.0");
+        tokens.register(bystander, "ExponentPushToken[invite-bystander]", "ios", "1.1.0");
 
-        assertThat(tokens.scriptSplitTargets(owner)).extracting(PushTarget::token)
-                .containsExactly("ExponentPushToken[split-phone]", "ExponentPushToken[split-tablet]");
-        assertThat(tokens.scriptSplitTargets(UUID.randomUUID())).isEmpty();
+        assertThat(tokens.inviteRewardTargets(owner)).extracting(PushTarget::token)
+                .containsExactly("ExponentPushToken[invite-phone]", "ExponentPushToken[invite-tablet]");
+        assertThat(tokens.inviteRewardTargets(UUID.randomUUID())).isEmpty();
 
-        // 오래 기다리는 작업의 완료 알림이라 분석 완료 토글을 같이 따른다(SOMA-960).
+        // 새 토글을 만들지 않고 분석 완료 토글을 같이 따른다(SOMA-865).
         jdbc.update("INSERT INTO user_profiles(user_id,notify_analysis_done) VALUES (?,false)", owner);
-        assertThat(tokens.scriptSplitTargets(owner)).isEmpty();
+        assertThat(tokens.inviteRewardTargets(owner)).isEmpty();
     }
 
     @Test
@@ -126,8 +145,8 @@ class PushTokenLifecycleIT {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO practices
-                    (id, user_id, video_id, root_id, ordinal, stage, experience_version, blockage_kind, sub_branch)
-                VALUES (?, ?, ?, ?, 1, 'analyzing', 'three_layers_v1', '그 외', '그 외')
+                    (id, user_id, video_id, root_id, ordinal, stage, experience_version, blockage_kind, sub_branch, created_at)
+                VALUES (?, ?, ?, ?, 1, 'analyzing', 'three_layers_v1', '그 외', '그 외', now() - interval '10 seconds')
                 """, id, userId, video, id);
         return id;
     }

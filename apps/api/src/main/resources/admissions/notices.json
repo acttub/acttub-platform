@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-10-02",
+  "updated_at": "2026-12-25",
   "disclaimer": "최종 확인은 반드시 각 대학 입학처 공고로 해주세요.",
   "universities": [
     {
@@ -5906,7 +5906,7 @@
       "campus": "아산",
       "type": "univ",
       "verified_at": "2026-08-04",
-      "note": "천안캠퍼스가 아니라 아산캠퍼스예요. 입학처가 자동 조회를 막아 둬서 전형 정보를 옮겨 오지 못했어요. 입학처 원문에서 직접 확인해 주세요.",
+      "note": "천안캠퍼스가 아니라 아산캠퍼스예요.",
       "resources": [
         {
           "kind": "article",
@@ -6446,7 +6446,7 @@
       "campus": null,
       "type": "univ",
       "verified_at": "2026-08-04",
-      "note": "연기예술전공과 뮤지컬전공을 따로 뽑아요. 입학처가 자동 조회를 막아 둬서 전형 정보를 옮겨 오지 못했어요. 입학처 원문에서 직접 확인해 주세요.",
+      "note": "2027학년도부터 연기예술전공과 뮤지컬전공을 연기·뮤지컬전공 하나로 뽑아요.",
       "resources": [
         {
           "kind": "article",
@@ -6672,7 +6672,7 @@
       "campus": "홍성",
       "type": "univ",
       "verified_at": "2026-08-04",
-      "note": "공식 명칭은 연극예술학과예요. 뮤지컬학과는 연극예술학과로 합쳐져 따로 뽑지 않아요. 입학처가 자동 조회를 막아 둬서 전형 정보를 옮겨 오지 못했어요. 입학처 원문에서 직접 확인해 주세요.",
+      "note": "공식 명칭은 연극예술학과예요. 뮤지컬학과는 연극예술학과로 합쳐져 따로 뽑지 않아요.",
       "resources": [
         {
           "kind": "link",
@@ -6868,7 +6868,7 @@
       "campus": "천안",
       "type": "univ",
       "verified_at": "2026-08-04",
-      "note": "서울캠퍼스에는 연기 모집단위가 없어요. 연극전공은 연기(실기)와 이론(비실기)으로 나뉘어요. 입학처가 자동 조회를 막아 둬서 전형 정보를 옮겨 오지 못했어요. 입학처 원문에서 직접 확인해 주세요.",
+      "note": "서울캠퍼스에는 연기 모집단위가 없어요. 연극전공은 연기(실기)와 이론(비실기)으로 나뉘어요.",
       "resources": [
         {
           "kind": "video",
@@ -7033,7 +7033,7 @@
       "campus": null,
       "type": "univ",
       "verified_at": "2026-08-04",
-      "note": "학과는 하나지만 지원할 때 실기 유형을 연출제작과 연기 중에 골라요. 입학처가 자동 조회를 막아 둬서 전형 정보를 옮겨 오지 못했어요. 입학처 원문에서 직접 확인해 주세요.",
+      "note": "학과는 하나지만 지원할 때 실기 유형을 연출제작과 연기 중에 골라요.",
       "resources": [
         {
           "kind": "link",
@@ -7331,7 +7331,7 @@
       "campus": "해운대",
       "type": "univ",
       "verified_at": "2026-08-04",
-      "note": "대학 페이지와 입학처의 모집단위 이름이 달라서 공식 명칭을 확정하지 못했어요.",
+      "note": "연기는 해운대캠퍼스 K-공연방송미디어학과에서 뽑아요.",
       "resources": [
         {
           "kind": "link",
@@ -9862,19 +9862,24 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "실기우수자(가군)",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-12",
       "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "실기1: 공연예술 관련 기초지식 및 지정작품 연출 방향 서술. 실기2: 연출 및 공연예술과 관련된 질의응답.",
+      "announce_date": "2027-02-04",
+      "practical_task": "실기1(350점, 50분): 지정작품 중 고사 당일 제시받은 작품의 한 장면에 대한 분석 및 연출을 서술하고, 연출과 관련된 기초 지식을 서술. 실기2(350점): 기본적인 인성·사고력·전공적합성과 공연예술에 대한 이해도를 개인별 3분 내외 질의응답으로 평가.",
       "quota": "6명",
-      "fee": null,
+      "fee": "90,000원",
       "csat_minimum": null,
       "documents": null,
       "dress_code": null,
-      "preparation": null,
-      "designated_works": [],
+      "preparation": "신분증(주민등록증, 운전면허증, 여권 등)을 반드시 지참.",
+      "designated_works": [
+        "우리 읍내 — 쏜톤 와일더",
+        "아일랜드 — 아톨 푸가드",
+        "결혼 — 이강백",
+        "푸르른 날에 — 정경진"
+      ],
       "essay_questions": [],
       "weights": {
         "practical": 70,
@@ -9885,29 +9890,29 @@
       "practical_items": [
         {
           "category": "essay",
-          "label": "실기1 - 공연예술 관련 기초지식 및 지정작품 연출 방향 서술",
+          "label": "실기1 - 지정작품 장면 분석·연출과 연출 기초 지식 서술",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 3000,
           "count": 1,
           "weight": null,
           "stage": null,
-          "note": null
+          "note": "350점. 지정작품 4편 중 고사 당일 제시"
         },
         {
           "category": "interview",
-          "label": "실기2 - 연출 및 공연예술과 관련된 질의응답",
+          "label": "실기2 - 질의응답",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 180,
           "count": 1,
           "weight": null,
           "stage": null,
-          "note": null
+          "note": "350점. 개인별 3분 내외"
         }
       ],
       "results": [],
-      "source_url": "https://admission.gachon.ac.kr/admission/html/rolling/guide.asp",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나왔어요. 원서접수·실기 일정과 전형료는 아직 모르고, 모집인원 6명도 바뀔 수 있어요. 이 전형은 '연출' 모집이라 연기 실연이 아니라 서술형 실기와 질의응답으로 평가해요."
+      "source_url": "https://admission.gachon.ac.kr/admission/html/regular/guide.asp",
+      "verified_at": "2026-12-25",
+      "note": "'연출' 모집이라 연기 실연이 아니라 서술형 실기와 질의응답으로 평가해요. 연기는 수시에서 다 못 뽑은 인원이 있을 때만 가군에서 뽑고, 인원과 일정은 입학처 홈페이지에 따로 공지돼요. 원서접수 마감은 2027년 1월 7일 18시예요. 고사장은 1월 11일에 공지되고, 실기 날짜는 지원자 수에 따라 바뀔 수 있어요."
     },
     {
       "id": "jeonghwa-2027-susi-acting-1cha",
@@ -10142,18 +10147,18 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "예체능전형",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "연출: ① 장면구성 ② 질의응답 / 연기: ① 자유연기 ② 특기 (2027학년도 대학입학전형시행계획 [별지1] 예체능계열 실기고사 과목)",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-12",
+      "practical_date_end": "2027-01-17",
+      "announce_date": "2027-02-02",
+      "practical_task": "연출: ① 장면구성(장면 구성 당일 제공) ② 질의응답 / 연기: ① 자유연기 ② 특기 (필요에 따라 추가 보충 연기, 자유연기 및 특기에 대한 부수적 질의). 배점 800점.",
       "quota": "13명",
-      "fee": null,
+      "fee": "65,000원",
       "csat_minimum": "없음",
       "documents": null,
       "dress_code": null,
-      "preparation": null,
+      "preparation": "필요한 음악은 USB(MP3 파일로 저장)로 제출.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -10249,9 +10254,9 @@
           "note": "입학처 입학결과 '2024학년도 정시 최초·최종합격자 수능성적(70% 포함)' PDF 연극학과 행. 모집 17 / 지원 470 / 경쟁률 27.65 / 추가합격 8. 최종합격자 수능 등급 최고 4.00·평균 5.29·70% 5.50, 수능 원백분위 최고 65.83·평균 46.41·70% 42.67."
         }
       ],
-      "source_url": "https://www.cju.ac.kr/ipsi/selectBbsNttView.do?bbsNo=84&nttNo=140490&key=818",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나왔어요. 지금 내용은 전형시행계획 기준이고, 원서접수 기간·실기고사 일자·합격자 발표일·전형료는 아직 몰라요."
+      "source_url": "https://www.cju.ac.kr/ipsi/956/subview.do",
+      "verified_at": "2026-12-25",
+      "note": "가군이고, 연기와 연극연출 중에 지원 분야를 골라요. 원서접수 마감은 2027년 1월 7일 21시예요. 실기고사는 1월 12일부터 17일까지 6일 동안 봐요. 합격자 발표일은 예정일이에요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "semyung-2027-susi-acting",
@@ -10490,16 +10495,16 @@
       "screening": "실기위주 일반학생전형(다군)",
       "apply_start": "2027-01-04",
       "apply_end": "2027-01-07",
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": "2027-02-05",
-      "practical_task": "① 지정연기 ② 자유연기 또는 특기(선택) — 입시 당일 학교에서 제시하는 지정 대본을 사전 연습 후 지정작품 실연, 즉흥연기·특기 실연.",
-      "quota": "10명",
-      "fee": null,
+      "practical_date": "2027-01-26",
+      "practical_date_end": "2027-01-27",
+      "announce_date": "2027-02-04",
+      "practical_task": "① 지정연기: 당일 대사 제시(100점) ② 자유연기 또는 특기 중 1개 선택(100점). 합계 200점을 800점으로 환산.",
+      "quota": "10명 + 수시 이월인원",
+      "fee": "60,000원 (인터넷 접수 수수료 5,000원 별도)",
       "csat_minimum": "없음",
       "documents": null,
       "dress_code": null,
-      "preparation": null,
+      "preparation": "MR은 USB나 CD로 수험생 본인이 준비하여 고사 당일에 제출. 신분증이 없으면 응시할 수 없음.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -10584,9 +10589,9 @@
           "note": "같은 게시글 이미지 표 '2024학년도 입시결과_정시_수능위주_일반학생전형(정원내)_최종등록자' 다군 연극연기학과 행. 모집 13 / 경쟁률 7.31 / 등록 12명. 대학별환산점수 최저 29.20 / 80% 37.00 / 70% 39.20 / 50% 44.80 / 최고 80.30(만점 200). 수능 영역별 70% cut 백분위 국어 20·수학 4·탐구 34 평균 19.33, 영어 7등급. 정시라 학생부 교과 성적은 공개 항목이 아니에요."
         }
       ],
-      "source_url": "https://ipsi.kdu.ac.kr/ipsi/sub.do?mncd=1358&mode=view&no=526272071",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나왔어요. 다군 전형은 2027년 1월 25일부터 31일 사이에 치를 예정이지만 실기고사 확정 일자는 아직 모르고, 원서접수는 1월 4일부터 7일 중 3일 이상 진행돼요. 정시와 추가모집은 수능을 보지 않아도 지원할 수 있어요."
+      "source_url": "https://ipsi.kdu.ac.kr/ipsi/sub.do?mncd=1336",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 17시예요. 지원자가 많으면 1월 28일에도 실기고사를 볼 수 있어요. 고사장 안내는 1월 13일에 공지될 예정이고, 합격자 발표일은 예정일이에요. 최종 모집인원은 12월 31일 이후 입학 홈페이지에서 확인할 수 있어요. 수능을 보지 않아도 지원할 수 있어요."
     },
     {
       "id": "mokwon-2027-susi-acting",
@@ -10833,19 +10838,62 @@
       "practical_date": "2027-01-19",
       "practical_date_end": null,
       "announce_date": "2027-02-05",
-      "practical_task": null,
+      "practical_task": "연극전공: ① 자유연기(희곡 또는 시나리오에서 발췌한 2분 내외의 장면) ② 특기(노래나 춤 또는 기타 특기를 1분 30초 내외로 발표). 영화영상전공: ① 제시된 상황을 화면으로 구성(5~6컷, 상황은 실기고사 직전에 제공) ② 전공관련 문답. 배점은 각 1,000점.",
       "quota": "3명",
-      "fee": null,
+      "fee": "70,000원",
       "csat_minimum": null,
       "documents": null,
       "dress_code": null,
-      "preparation": null,
+      "preparation": "자유연기에 필요한 의상 및 소품은 개인이 준비하고, 자유연기에는 음악·BGM·녹음된 음성재생 사용금지. 특기에 음악이 필요하면 오디오 파일을 USB와 여분으로 준비하여 시험 당일 제출. 수험표와 학생증 또는 주민등록증 지참.",
       "designated_works": [],
       "essay_questions": [],
-      "weights": null,
-      "weights_note": "전형계획 표기는 '실기, 실기+수능'이에요. 정시 실기/실적위주(나·다군)의 수능 반영은 백분위 기준 최우수 2개 영역(최상위 60%, 차상위 40%)이에요. 실기와 수능의 반영비율은 2027학년도 정시 모집요강이 나와야 확인할 수 있어요.",
+      "weights": {
+        "practical": 100
+      },
+      "weights_note": "나군 연극영화영상학부 일괄합산: 실기 100%(명목·실질), 총점 1,000점. 수능은 반영하지 않음.",
       "stages": [],
-      "practical_items": [],
+      "practical_items": [
+        {
+          "category": "free_acting",
+          "label": "자유연기(연극전공)",
+          "required": false,
+          "time_limit_sec": 120,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": "희곡 또는 시나리오에서 발췌한 2분 내외의 장면"
+        },
+        {
+          "category": "special",
+          "label": "특기(연극전공)",
+          "required": false,
+          "time_limit_sec": 90,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": "노래나 춤 또는 기타 특기를 1분 30초 내외로 발표"
+        },
+        {
+          "category": "audition_etc",
+          "label": "화면 구성(영화영상전공)",
+          "required": false,
+          "time_limit_sec": null,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": "제시된 상황을 5~6컷으로 구성"
+        },
+        {
+          "category": "interview",
+          "label": "전공관련 문답(영화영상전공)",
+          "required": false,
+          "time_limit_sec": null,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": null
+        }
+      ],
       "results": [
         {
           "year": 2026,
@@ -10878,9 +10926,9 @@
           "note": "입학처 정시모집 > 전년도입시결과 > 2024학년도 > 실기실적위주(나군) 표, 연극영화영상학부(연기전공·영화영상전공) 행. 모집 18 / 지원 53 / 경쟁률 2.94 / 충원합격 최종순위 20. 실기 100%."
         }
       ],
-      "source_url": "https://enter.mokwon.ac.kr/enter/html/sub01/0105.html",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나왔어요. 지금은 나군 3명 모집, 원서접수 2027년 1월 4일부터 7일 21시까지, 실기고사 1월 19일 9시, 합격자 발표 2월 5일 16시까지만 확인됐어요. 실기 과제 내용과 전형료는 아직 몰라요."
+      "source_url": "https://enter.mokwon.ac.kr/enter/html/sub03/0301.html",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 21시예요. 실기고사는 1월 19일 9시부터이고, 고사 시작 30분 전까지 대기 장소에 도착해야 해요. 합격자 발표는 2월 5일 16시예요. 수능을 보지 않아도 지원할 수 있어요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "university_id": "dongseo",
@@ -11252,31 +11300,30 @@
     },
     {
       "university_id": "kyungsung",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "[나군] 실기특별전형",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date_end": null,
-      "announce_date": "2026-02-02",
-      "fee": "73,000원",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "announce_date": "2027-02-04",
+      "fee": "78,000원",
       "csat_minimum": "없음",
-      "documents": "24년 2월 이후 고교 졸업(예정)자 중 학교생활기록부 온라인 제공 미동의자 등은 고교 학교생활기록부 1부, 검정고시 합격자는 합격증명서·성적증명서. 우편 또는 방문 제출 2025.12.29~2026.1.5 16:00",
+      "documents": "학교생활기록부 온라인 제공 미동의자·비대상교 졸업자 등은 고교 학교생활기록부 1부, 검정고시 합격자 중 온라인 제공 미동의자는 대입전형용 합격증명서 1부. 우편(소인 기준) 또는 방문 제출 2027.1.4~2027.1.11 16:00",
       "weights": {
         "practical": 70,
         "csat": 30
       },
-      "weights_note": "수능 30%(300점) + 실기 70%(700점) 일괄합산, 총점 1,000점. 수능은 국어·수학·영어·탐구(2과목) 4개 영역 중 상위 2개 영역 표준점수 합산(각 50%)",
+      "weights_note": "수능 30%(300점) + 실기 70%(700점) 일괄합산, 총점 1,000점. 수능은 국어·수학·영어·탐구(2과목) 4개 영역 중 2개 영역 표준점수 합산(각 50%, 영어는 등급을 표준점수로 환산)",
       "stages": [],
       "designated_works": [],
       "essay_questions": [],
       "source_url": "https://ipsi.ks.ac.kr/ipsi/CMS/Contents/Contents.do?mCode=MN031",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나와서 2026학년도 요강 기준이에요. 2027학년도 일정과 수치는 확정 요강이 나오면 다시 확인해야 해요.",
-      "id": "kyungsung-2026-jeongsi-acting",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 고사장은 1월 19일 입시홈페이지에 공지돼요. 수시모집에서 다 못 뽑은 인원이 정시로 이월돼서 모집인원이 바뀔 수 있어요.",
+      "id": "kyungsung-2027-jeongsi-acting",
       "department": "연극영화학부(연극전공)",
       "discipline": "acting",
-      "practical_date": "2026-01-20",
+      "practical_date": "2027-01-21",
       "quota": "7명",
       "practical_task": "① 연기와 ② 연출·스텝 중 택 1(배점 각 700점). ① 연기 - 제시대사 연기: 시험 당일 학교에서 제시하는 대사를 10분간 연습한 후 연기로 표현(1분 30초 이내) / 대본연기: 사전에 준비한 희곡의 한 부분을 연기로 표현(1분 30초 이내) / 특기: 사전에 준비한 특기(노래 또는 몸동작 중 선택) 발표(1분 이내). ② 연출·스텝 - 스토리구성 능력과 창의력 평가: 제시된 제재와 조건을 바탕으로 스토리를 구성하여 글쓰기(원고지 1,000자 이내, 100분) + 본인이 작성한 글쓰기 내용 관련 구술시험. 포트폴리오 및 기타자료는 일절 받지 않음.",
       "dress_code": null,
@@ -11363,31 +11410,30 @@
     },
     {
       "university_id": "kyungsung",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "[나군] 실기특별전형",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date_end": null,
-      "announce_date": "2026-02-02",
-      "fee": "73,000원",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "announce_date": "2027-02-04",
+      "fee": "78,000원",
       "csat_minimum": "없음",
-      "documents": "24년 2월 이후 고교 졸업(예정)자 중 학교생활기록부 온라인 제공 미동의자 등은 고교 학교생활기록부 1부, 검정고시 합격자는 합격증명서·성적증명서. 우편 또는 방문 제출 2025.12.29~2026.1.5 16:00",
+      "documents": "학교생활기록부 온라인 제공 미동의자·비대상교 졸업자 등은 고교 학교생활기록부 1부, 검정고시 합격자 중 온라인 제공 미동의자는 대입전형용 합격증명서 1부. 우편(소인 기준) 또는 방문 제출 2027.1.4~2027.1.11 16:00",
       "weights": {
         "practical": 70,
         "csat": 30
       },
-      "weights_note": "수능 30%(300점) + 실기 70%(700점) 일괄합산, 총점 1,000점. 수능은 국어·수학·영어·탐구(2과목) 4개 영역 중 상위 2개 영역 표준점수 합산(각 50%)",
+      "weights_note": "수능 30%(300점) + 실기 70%(700점) 일괄합산, 총점 1,000점. 수능은 국어·수학·영어·탐구(2과목) 4개 영역 중 2개 영역 표준점수 합산(각 50%, 영어는 등급을 표준점수로 환산)",
       "stages": [],
       "designated_works": [],
       "essay_questions": [],
       "source_url": "https://ipsi.ks.ac.kr/ipsi/CMS/Contents/Contents.do?mCode=MN031",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나와서 2026학년도 요강 기준이에요. 2026학년도 뮤지컬전공 정시 모집인원은 0명으로 공고됐고, 수시 이월 인원에 따라 정시 실시 여부와 인원이 정해져요.",
-      "id": "kyungsung-2026-jeongsi-musical",
+      "verified_at": "2026-12-25",
+      "note": "요강의 정시 모집인원은 0명이고, 수시 이월 인원에 따라 정시 실시 여부와 인원이 정해져요. 지원하기 전에 입시홈페이지에서 최종 모집인원을 확인해야 해요. 원서접수 마감은 2027년 1월 7일 18시이고, 고사장은 1월 19일 입시홈페이지에 공지돼요.",
+      "id": "kyungsung-2027-jeongsi-musical",
       "department": "연극영화학부(뮤지컬전공)",
       "discipline": "musical",
-      "practical_date": "2026-01-19",
+      "practical_date": "2027-01-22",
       "quota": "0명",
       "practical_task": "실기·연기: 연기(독백 연기, 소품 사용 가능, 1분 30초 이내). 노래: 자유곡(뮤지컬곡, 한국어) 1곡을 발표(2분 30초 이내). 배점 700점. 포트폴리오 및 기타자료는 일절 받지 않음.",
       "dress_code": "짙은 화장 금지, 머리 단정, 자유 의상 착용",
@@ -11553,24 +11599,23 @@
     },
     {
       "university_id": "youngsan",
-      "id": "youngsan-2026-jeongsi-acting",
-      "department": "연기공연미디어학부(연기공연예술전공)",
+      "id": "youngsan-2027-jeongsi-acting",
+      "department": "K-공연방송미디어학과",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "[다군] 실기전형",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-22",
-      "practical_date_end": null,
-      "announce_date": "2026-01-27",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-26",
+      "announce_date": "2027-01-29",
       "practical_task": "실기과목은 원서접수 시 '연기' 또는 '연출' 중 선택(실기총점 각 700점). [연기] 지정연기 → 자유연기 또는 뮤지컬연기 → 특기 순서로 진행. 지정연기(1분 30초, 250점): 대학에서 지정해 주는 대사를 연기로 표현. 자유연기(2분) 또는 뮤지컬연기(2분)(250점): 자유연기 수험생은 번역극 및 창작극 중 본인이 사전에 준비한 부분을 연기로 표현, 뮤지컬연기 수험생은 본인이 사전에 준비한 뮤지컬 가창. 특기(200점): 수험생 본인이 준비한 특기 하나를 표현. 실기시간 10분 내외. [연출] 장면분석 자료를 당일 연출고사 전 제시, 이를 토대로 3분 이내로 감독관에게 발표 후 질의·응답, 연출 관련 기본소양에 관하여 구술평가. 구술평가(연출기본소양) 400점 + 구술평가(창의력) 300점. 실기시간 10분 내외.",
-      "quota": "6명",
+      "quota": "3명",
       "fee": "40,000원",
       "csat_minimum": "없음",
-      "documents": "학교생활기록부 온라인 제공 동의자는 제출서류 없음. 비동의자·비대상교·2022년 2월 이전 졸업자는 고교 학교생활기록부. 검정고시 출신자는 합격증명서(대입전형용)·성적증명서 등. 첨부서류 제출기한 2026.1.7(수) 17:00, 등기우편 또는 방문 제출",
-      "dress_code": "실기고사는 자유 복장으로 실시하되 단정한 옷차림으로 참석해야 함. 단, 교복 및 개인신상(성명, 출신고교, 부모직업 등)을 알아볼 수 있는 복장은 제외",
-      "preparation": "[연기] 자유연기 표현 또는 뮤지컬연기 표현에 필요한 도구는 개인 준비. [연출] 준비물 없음. 신분증 지참, 예비소집 없음. 실기고사 전체소요시간 4~5시간.",
+      "documents": "학교생활기록부 온라인 제공 동의자는 제출서류 없음. 비동의자·비대상교·2023년 2월 이전 졸업자는 고교 학교생활기록부. 검정고시 출신자는 합격증명서(대입전형용)·성적증명서 등. 첨부서류 제출기한 2027.1.12(화) 17:00, 등기우편(도착분까지) 또는 방문 제출",
+      "dress_code": "실기고사는 자유 복장으로 실시하되 단정한 옷차림으로 참석해야 함. 단, 교복 및 개인신상(성명, 출신고교, 학원명, 부모직업 등)을 알아볼 수 있는 복장은 제외",
+      "preparation": "[연기] 자유연기 표현 또는 뮤지컬연기 표현에 필요한 도구는 개인 준비. [연출] 준비물 없음. 신분증 지참, 예비소집 없음.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -11642,8 +11687,8 @@
         }
       ],
       "source_url": "https://ipsi.ysu.ac.kr/ipsi/CMS/Contents/Contents.do?mCode=MN016",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나와서 2026학년도 요강 기준이에요. 2027학년도 수시 기준으로 모집단위 이름이 'K-공연방송미디어학과'로 바뀌었으니 2027학년도 정시 요강이 나오면 다시 확인해야 해요."
+      "verified_at": "2026-12-25",
+      "note": "2027학년도부터 연기공연예술전공과 방송사진미디어전공이 K-공연방송미디어학과로 합쳐졌어요. 원서접수 마감은 2027년 1월 7일 18시, 실기고사는 1월 26일 10시 해운대캠퍼스예요. 모집인원은 시행계획 기준이라 수시 미등록 인원에 따라 바뀔 수 있고, 합격자 발표일은 예정일이에요. 입학처에 직접 방문해 접수하면 전형료가 면제돼요."
     },
     {
       "id": "hanyang-2027-susi-acting",
@@ -11741,18 +11786,18 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "수능(가군) 일반전형[예체능]",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "2027학년도 전형계획 '예체능계열 전공별 실기내용' 표기 그대로: 연극영화학과(연기) — \"연기종합실기, 질의응답 ※ 주제는 시험 당일 제시\". 일괄합산 수능 55% + 실기 45%로 선발. 실기 세부 배점·소요시간·복장 규정은 2027학년도 정시 모집요강 미공개로 확인 불가.",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-11",
+      "practical_date_end": "2027-01-17",
+      "announce_date": "2027-02-05",
+      "practical_task": "1. 연기종합실기(5분, 배점 60): 시험 당일 학교에서 제시하는 5분 정도의 대사를 2차 대기실에서 연습 후 연기. 자유독백, 움직임, 가창, 특기 등 연기예술 관련 심사위원으로부터 현장에서 요청되는 사안에 대한 종합평가. 2. 면접(2분, 배점 40). 지정 대사 준비시간은 고사 당일 2차 대기실에서 15분간 부여.",
       "quota": "13명",
-      "fee": null,
+      "fee": "90,000원",
       "csat_minimum": null,
-      "documents": "학교생활기록부(해당자), 학력증명서(해당자)",
-      "dress_code": null,
-      "preparation": null,
+      "documents": "학교생활기록부(온라인 제공 동의자 제외), 학력증명서(해당자). 2027.1.8(금) 17:00까지 PDF 업로드",
+      "dress_code": "연기 및 움직임에 편한 복장으로 자율 선택. 수험생의 신분이 드러날 수 있는 교복, 과한 노출이 있는 의상, 풀치마 착용 금지. 일반적인 화장은 가능하나 과도한 변장이나 분장은 불가.",
+      "preparation": "소품, MR, 의상, 대도구 등 지참 및 사용 불가(고사장 반입 불가).",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -11766,21 +11811,21 @@
           "category": "assigned_acting",
           "label": "연기종합실기",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 300,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "주제는 시험 당일 제시. 2027학년도 전형계획 표기는 '연기종합실기'뿐이며 세부 내용·배점 미공개"
+          "note": "배점 60. 대사는 시험 당일 제시, 준비시간 15분. 자유독백·움직임·가창·특기를 현장에서 요청할 수 있음"
         },
         {
           "category": "interview",
-          "label": "질의응답",
+          "label": "면접",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 120,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "주제는 시험 당일 제시"
+          "note": "배점 40"
         }
       ],
       "results": [
@@ -11827,9 +11872,9 @@
           "note": "https://addon.jinhakapply.com/RatioV1/RatioH/Ratio11640301.html / 추가합격인원은 입학처 입시결과 가이드북"
         }
       ],
-      "source_url": "https://go.hanyang.ac.kr/web/notice/notice_view.do?bn=19710&m_type=&nPage=1",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나와서 전형계획 기준이에요. 원서접수일·실기고사일·합격자 발표일·전형료는 아직 확정되지 않았어요. 수능은 국어·영어·탐구 1과목과 한국사를 반영하고 수학은 반영하지 않으며, 반영비율은 국어 50, 영어 30, 탐구 20이에요."
+      "source_url": "https://go.hanyang.ac.kr/web/mojib/mojib.do?m_type=JEONGSI",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 실기고사는 가군 예능계열 전체 기간이 1월 11일부터 17일까지이고, 실기 조 예약과 세부 일정은 1월 9일에 입학처 홈페이지에서 진행돼요. 합격자는 늦어도 2월 5일까지 발표돼요. 수능은 국어·영어·탐구 1과목과 한국사를 반영하고 수학은 반영하지 않으며, 반영비율은 국어 50, 영어 30, 탐구 20이에요."
     },
     {
       "id": "dongduk-2027-susi-acting-day",
@@ -12131,18 +12176,18 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "실기우수자전형(나군)",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "연기 및 특기, 질의응답 (과제별 제한시간·복장 규정 등 세부사항은 추후 발표될 2027학년도 정시모집요강 참조)",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-18",
+      "practical_date_end": "2027-01-20",
+      "announce_date": "2027-02-05",
+      "practical_task": "연기 및 특기(2분 이내): 연기는 연극, 영화, 방송 등 수험생이 선택한 작품의 대사연기, 특기는 연기자로서의 자질과 개성을 보여줄 수 있는 특기. 질의응답(1분 이내): 연기자로서의 열정과 의욕을 평가.",
       "quota": "8명",
-      "fee": null,
+      "fee": "90,000원",
       "csat_minimum": null,
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
+      "dress_code": "연습복 착용(무대의상 및 치마, 반바지 착용금지), 색상은 상·하의 모두 검은색. 신발(운동화, 힐 등)은 벗고 연기함. 컬러렌즈를 포함한 메이크업 및 모든 액세서리 금지.",
+      "preparation": "MR/AR 포함 모든 음향 사용 불가. 고사 당일 수험표와 신분증 지참.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -12156,31 +12201,31 @@
           "category": "free_acting",
           "label": "연기",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 120,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "시행계획 표기 '연기 및 특기, 질의응답'. 세부 과제·시간은 2027학년도 정시모집요강 미공개로 확인 불가."
+          "note": "연기와 특기를 합쳐 2분 이내. 수험생이 선택한 작품의 대사연기"
         },
         {
           "category": "special",
           "label": "특기",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 120,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "시행계획 표기 '연기 및 특기, 질의응답'. 세부 과제·시간은 2027학년도 정시모집요강 미공개로 확인 불가."
+          "note": "연기와 특기를 합쳐 2분 이내"
         },
         {
           "category": "interview",
           "label": "질의응답",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 60,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "시행계획 표기 '연기 및 특기, 질의응답'. 세부 내용은 2027학년도 정시모집요강 미공개로 확인 불가."
+          "note": "1분 이내"
         }
       ],
       "results": [
@@ -12209,9 +12254,9 @@
           "waitlist_last": 4
         }
       ],
-      "source_url": "https://ipsi.dongduk.ac.kr/ipsi/contents/admhelper-notice.do?schM=view&page=1&viewCount=10&id=91860&etc1=1083",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나와서 전형시행계획 기준이고, 원서접수일·실기고사일·합격자 발표일·전형료는 아직 몰라요. 수능은 국어 또는 수학 중 하나, 영어, 탐구 1과목을 각각 33.3%씩 반영하고, 한국사는 필수 응시로 등급에 따라 가산·감점이 있어요."
+      "source_url": "https://ipsi.dongduk.ac.kr/ipsi/contents/fxdtime-viewer.do?gotoMenuNo=fxdtime-viewer",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 입실 장소와 시간은 1월 14일 17시에 입학처 홈페이지에 공지될 예정이에요. 이월인원을 더한 최종 모집인원은 12월 31일에 공지돼요. 수능은 국어 또는 수학 중 하나, 영어, 탐구 1과목을 똑같은 비중으로 반영해요."
     },
     {
       "id": "dongduk-2027-jeongsi-acting-night",
@@ -12221,18 +12266,18 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "실기우수자전형(나군)",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "연기 및 특기, 질의응답 (과제별 제한시간·복장 규정 등 세부사항은 추후 발표될 2027학년도 정시모집요강 참조)",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-21",
+      "practical_date_end": "2027-01-23",
+      "announce_date": "2027-02-05",
+      "practical_task": "연기 및 특기(2분 이내): 연기는 연극, 영화, 방송 등 수험생이 선택한 작품의 대사연기, 특기는 연기자로서의 자질과 개성을 보여줄 수 있는 특기. 질의응답(1분 이내): 연기자로서의 열정과 의욕을 평가.",
       "quota": "10명",
-      "fee": null,
+      "fee": "90,000원",
       "csat_minimum": null,
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
+      "dress_code": "연습복 착용(무대의상 및 치마, 반바지 착용금지), 색상은 상·하의 모두 검은색. 신발(운동화, 힐 등)은 벗고 연기함. 컬러렌즈를 포함한 메이크업 및 모든 액세서리 금지.",
+      "preparation": "MR/AR 포함 모든 음향 사용 불가. 고사 당일 수험표와 신분증 지참.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -12246,31 +12291,31 @@
           "category": "free_acting",
           "label": "연기",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 120,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "시행계획 표기 '연기 및 특기, 질의응답'. 세부 과제·시간은 2027학년도 정시모집요강 미공개로 확인 불가."
+          "note": "연기와 특기를 합쳐 2분 이내. 수험생이 선택한 작품의 대사연기"
         },
         {
           "category": "special",
           "label": "특기",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 120,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "시행계획 표기 '연기 및 특기, 질의응답'. 세부 과제·시간은 2027학년도 정시모집요강 미공개로 확인 불가."
+          "note": "연기와 특기를 합쳐 2분 이내"
         },
         {
           "category": "interview",
           "label": "질의응답",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 60,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "시행계획 표기 '연기 및 특기, 질의응답'. 세부 내용은 2027학년도 정시모집요강 미공개로 확인 불가."
+          "note": "1분 이내"
         }
       ],
       "results": [
@@ -12299,9 +12344,9 @@
           "waitlist_last": 1
         }
       ],
-      "source_url": "https://ipsi.dongduk.ac.kr/ipsi/contents/admhelper-notice.do?schM=view&page=1&viewCount=10&id=91860&etc1=1083",
-      "verified_at": "2026-08-04",
-      "note": "야간 모집단위이고 전형요소와 실기고사 내용은 주간과 같아요. 2027학년도 정시 모집요강이 아직 안 나와서 원서접수일·실기고사일·합격자 발표일·전형료는 아직 몰라요. 수능은 국어 또는 수학 중 하나, 영어, 탐구 1과목을 각각 33.3%씩 반영하고 한국사는 필수예요."
+      "source_url": "https://ipsi.dongduk.ac.kr/ipsi/contents/fxdtime-viewer.do?gotoMenuNo=fxdtime-viewer",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 입실 장소와 시간은 1월 14일 17시에 입학처 홈페이지에 공지될 예정이에요. 이월인원을 더한 최종 모집인원은 12월 31일에 공지돼요. 수능은 국어 또는 수학 중 하나, 영어, 탐구 1과목을 똑같은 비중으로 반영해요."
     },
     {
       "id": "sungshin-2027-susi-acting",
@@ -12437,25 +12482,59 @@
       "discipline": "acting",
       "admission_year": 2027,
       "track": "정시",
-      "screening": "일반학생",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": null,
+      "screening": "실기/실적(일반학생전형) 가군",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-13",
+      "practical_date_end": "2027-01-16",
+      "announce_date": "2027-02-05",
+      "practical_task": "1. 자유연기: 수험생이 자유롭게 준비한 1개의 독백을 연기(1분 이내), 독백만 포함되면 자유롭게 구성 가능. 2. 지정연기: 고사 당일 학교에서 제시하는 대사(20~30분 정도 연습 후 연기, 1분 이내). 질의응답(1분 이내). 지정·자유연기, 질의응답을 합하여 3분 이내.",
       "quota": "7명",
-      "fee": null,
+      "fee": "100,000원",
       "csat_minimum": null,
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
+      "dress_code": "상·하의 반드시 트레이닝복 착용(상의는 흰색, 하의는 검은색 바지). 신발 착용 불가(맨발 또는 흰색 양말만 허용). 액세서리, 일체의 얼굴화장 금지.",
+      "preparation": "신분증(주민등록증, 운전면허증, 기간만료 전 여권 등)을 반드시 지참.",
       "designated_works": [],
       "essay_questions": [],
-      "weights": null,
-      "weights_note": null,
+      "weights": {
+        "practical": 70,
+        "csat": 30
+      },
+      "weights_note": "수능 30%(150점) + 실기고사 70%(350점, 질의응답 포함) = 100%(500점)",
       "stages": [],
-      "practical_items": [],
+      "practical_items": [
+        {
+          "category": "free_acting",
+          "label": "자유연기",
+          "required": true,
+          "time_limit_sec": 60,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": "독백 1개"
+        },
+        {
+          "category": "assigned_acting",
+          "label": "지정연기",
+          "required": true,
+          "time_limit_sec": 60,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": "대사는 고사 당일 제시, 20~30분 정도 연습 후 연기"
+        },
+        {
+          "category": "interview",
+          "label": "질의응답",
+          "required": true,
+          "time_limit_sec": 60,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": null
+        }
+      ],
       "results": [
         {
           "year": 2025,
@@ -12469,9 +12548,9 @@
           "note": "'2025학년도 신입학 전형통계' 첨부 PDF '정시모집 최종 결과' 표 일반학생 미디어영상연기학과 행. 모집 6, 지원 297, 경쟁률 49.50, 충원인원 1. 최종등록자 수능 반영 150점 중 평균 69.29점(백분위 평균 46.14), 실기고사 반영 350점 중 평균 298.86점(practical_avg는 350점 만점 점수), 총점 500점 만점 평균 368.15. 즉 2025학년도 정시는 실기를 봤음(수능 150 + 실기 350). 모집인원은 수시 이월 포함 최종 선발인원 기준"
         }
       ],
-      "source_url": "https://ipsi.sungshin.ac.kr/guide/dataroom.htm?bbsid=notice&ctg_cd=all&mode=view&bltn_seq=35192",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나왔어요. 지금은 모집인원 7명만 확인됐고, 모집군·수능과 실기 반영비율·실기과목·일정·전형료는 물론 실기를 보는지도 아직 몰라요."
+      "source_url": "https://ipsi.sungshin.ac.kr/guide/recruit.htm?ctg_cd=jungsi",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 실기고사는 가군 전체 기간이 1월 13일부터 16일까지이고, 개인별 일정과 고사장은 1월 11일 10시에 공지될 예정이에요. 최종 모집인원은 12월 31일에 공지될 예정이에요."
     },
     {
       "id": "soongsil-2027-susi-acting",
@@ -13387,14 +13466,14 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "PTU실기전형(다군, 실기위주)",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-26",
       "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "자유연기(1분 30초 미만, 사전에 준비한 대사 연기나 노래 연기, 대사의 장르는 제한 없음. 실기 시험 후 발표한 것에 대한 질의응답). 배경음(또는 MR)의 경우 반드시 USB 활용(CD 재생 불가).",
+      "announce_date": "2027-02-05",
+      "practical_task": "자유연기(1분 30초 미만): 미리 준비한 대사 연기나 노래 연기, 대사의 장르는 제한 없음. 필요에 따라 심사위원의 간단한 질문(질의응답)이 있을 수 있음. 배경음악(또는 MR)의 경우 반드시 USB 활용(CD 재생불가).",
       "quota": "8명",
-      "fee": null,
+      "fee": "80,000원",
       "csat_minimum": null,
       "documents": null,
       "dress_code": null,
@@ -13450,9 +13529,9 @@
           "note": "평택대학교 2025학년도 정시모집 입시결과(최종)(정원내).pdf 1쪽, 실기위주 > 다군-PTU실기 열, 연극영화과(연기) 행. 실기 100% 반영이라 성적 미공개. 충원합격 순위 3. 바로 아래 연극영화과(영화영상) 행(4·9·2.25 : 1)과 혼동 주의."
         }
       ],
-      "source_url": "https://entrance.ptu.ac.kr/bbs/entrance/255/33065/artclView.do",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나와서 전형시행계획 기준이고, 정시 전형일정과 전형료는 아직 몰라요. 정시에서는 연극영화과 중 연기전공만 다군 실기위주로 8명 뽑고, 최종 모집인원은 수시 이월 인원에 따라 바뀔 수 있어요."
+      "source_url": "https://entrance.ptu.ac.kr/bbs/entrance/255/33296/artclView.do?layout=unknown",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 실기고사는 1월 26일 9시부터이고, 지원자가 많으면 1월 28일까지 나누어 볼 수 있어요. 시간과 장소는 일주일 전에 공지돼요. 수능을 보지 않아도 지원할 수 있어요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "inha-2027-susi-acting",
@@ -13510,25 +13589,24 @@
       "note": "수시에서 연극영화학과는 '연극영화학과(연기)' 모집단위 하나로 9명만 뽑고, 연출·영화 모집단위는 수시에 없어요. 학생부 교과는 국어·영어·사회를 반영해요. 대학이 공개한 2026학년도 입시결과에는 실기/실적 전형 결과가 들어 있지 않아요."
     },
     {
-      "id": "inha-2026-jeongsi-acting",
+      "id": "inha-2027-jeongsi-acting",
       "university_id": "inha",
       "department": "연극영화학과(연기)",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "실기/실적(다군)",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-25",
-      "practical_date_end": "2026-01-27",
-      "announce_date": "2026-02-02",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-28",
+      "announce_date": "2027-02-05",
       "practical_task": "고사종목 '종합연기'(2분 이내) - 수험생 본인이 시험 전에 준비한 작품을 소재로 다양한 연기표현을 종합적으로 구성하여 발표. 수험생이 표현할 수 있는 별도의 특기가 있을 경우에 특기(노래, 춤, 움직임 등)를 포함해서 종합적으로 구성. 필요 시 시연 내용에 한하여 평가위원이 추가로 간단한 보충 발표를 요구할 수 있음(1분 이내). 실기고사 결시 시 불합격 처리.",
       "quota": "9명",
       "fee": "￦100,000",
       "csat_minimum": null,
       "documents": null,
       "dress_code": null,
-      "preparation": "보충 발표 시 음원 사용을 희망할 경우 2026.01.21.(수) 10:00 ~ 01.22.(목) 16:00 기간 내 음원 파일 업로드 필요.",
+      "preparation": "보충 발표 시 음원 사용을 희망할 경우 2027.01.21.(목) 10:00 ~ 01.22.(금) 11:00 기간 내 음원 파일 업로드 필요.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -13561,8 +13639,9 @@
       ],
       "results": [],
       "source_url": "https://admission.inha.ac.kr/cms/FR_CON/index.do?MENU_ID=120",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나와서 2026학년도 요강 기준이고, 2027학년도 수치는 요강이 나오면 다시 확인해야 해요. 정시에서는 연극영화학과(연기)와 연극영화학과(연출)를 따로 뽑는데, 이 공고는 연기 모집단위만 담고 있어요."
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 실기고사는 1월 28일에 시작하고 지원자 수에 따라 일정이 바뀔 수 있으며, 시간과 고사장은 1월 18일에 발표돼요. 수시 이월 인원을 더한 최종 모집인원은 원서접수 전에 입학처 홈페이지에 안내돼요. 정시에서는 연극영화학과(연기)와 연극영화학과(연출)를 따로 뽑는데, 이 공고는 연기 모집단위만 담고 있어요.",
+      "practical_date_end": "2027-01-31"
     },
     {
       "id": "hansei-2027-susi-acting",
@@ -13649,23 +13728,22 @@
       "note": "공연예술전공은 노래중심·연기중심으로 나뉘지 않고 '예술학부 공연예술전공' 하나로 27명을 뽑아요. 실기는 뮤지컬 삽입곡 노래가 필수이고 연기는 특기 항목에서 무용과 택 1하는 구조라 사실상 뮤지컬 중심 전공이에요. 2025학년도 미충원 이월 인원은 1명이에요."
     },
     {
-      "id": "hansei-2026-jeongsi-acting",
+      "id": "hansei-2027-jeongsi-acting",
       "university_id": "hansei",
       "department": "예술학부 공연예술전공",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "「가」군 일반(공연예술) 전형[실기/실적]",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-06",
-      "practical_date_end": "2026-01-10",
-      "announce_date": "2026-02-02",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-11",
+      "announce_date": "2027-02-05",
       "practical_task": "① 노래(1분 30초): 자유곡(뮤지컬 삽입곡 중 택일, 한국어만 가능) ② 특기(1분, 환복시간 포함): 자유안무(현대무용, 재즈댄스, 발레 등) 또는 연기 중 택1. ①·② 모두 실시. MR, 의상, 소품을 사용할 수 있으며 본인이 준비해야 함(의자, 박스는 각 1개씩 고사장에 비치). MR은 고사 당일 USB로 제출해야 하며 USB에 문제가 있을 시 사용 불가하니 필히 확인 및 점검.",
       "quota": "4명",
-      "fee": "77,000원",
+      "fee": "80,000원",
       "csat_minimum": null,
-      "documents": "학생부 온라인제공 동의자는 제출서류 없음. 온라인제공 비동의자·비대상(미설치)교 출신자는 학교생활기록부 사본 1부(출신학교장 직인 및 날인). 검정고시 출신자는 온라인제공 비동의 시 검정고시 성적증명서 1부(주민등록번호 모두 표시). 제출서류 마감 2026. 1. 7.(수) 17:00까지.",
+      "documents": "학생부 온라인제공 동의자는 제출서류 없음. 온라인제공 비동의자·비대상(미설치)교 출신자는 학교생활기록부 사본 1부(출신학교장 직인 및 날인). 검정고시 출신자는 온라인제공 비동의 시 대입전형용 합격증명서 1부와 검정고시 성적증명서 1부. 제출서류 마감 2027. 1. 12.(화) 17:00까지(우체국 발송 날짜까지 유효).",
       "dress_code": null,
       "preparation": "MR(고사 당일 USB로 제출), 의상, 소품은 본인 준비. 의자·박스는 각 1개씩 고사장 비치. 수험표 및 신분증 지참.",
       "designated_works": [],
@@ -13726,8 +13804,9 @@
         }
       ],
       "source_url": "https://ipsi.hansei.ac.kr/view.do?no=1077",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강이 아직 안 나와서 2026학년도 요강 기준이고, 2027학년도 수치는 요강이 나오면 다시 확인해야 해요. 정시에서도 공연예술전공은 연기·뮤지컬로 나뉘지 않고 하나로 뽑으며, 실기는 뮤지컬 삽입곡 노래가 필수이고 특기는 무용 또는 연기 중 하나를 골라요. 정시 모집인원은 수시모집 결과에 따라 바뀔 수 있어요."
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 정시에서도 공연예술전공은 연기·뮤지컬로 나뉘지 않고 하나로 뽑으며, 실기는 뮤지컬 삽입곡 노래가 필수이고 특기는 무용 또는 연기 중 하나를 골라요. 정해진 실기고사 일정은 바꿀 수 없어요.",
+      "practical_date_end": "2027-01-15"
     },
     {
       "id": "joongbu-2027-susi-acting",
@@ -14369,8 +14448,8 @@
       "practical_items": [],
       "results": [],
       "source_url": "https://www.dkuway.com/bbs/board.php?bo_table=notice&wr_id=699&code=1",
-      "verified_at": "2026-08-04",
-      "note": "정시 일반전형도 수능이 아니라 학생부 30% + 실기 70%로 뽑고, 2027학년도 입학전형 시행계획에도 수능 최저학력기준이 '해당 없음'으로 적혀 있어요. 모집인원 11명은 정원내 일반전형 인원이고, 이 밖에 대학자체 특별전형 2명은 실기 100%로 뽑아요. 실기 내용은 학과 공식 홈페이지(https://actingarts.tk.ac.kr/sub/ipsi02.php) 기준이고 2027학년도 모집요강 PDF는 아직 공개되지 않았어요."
+      "verified_at": "2026-12-25",
+      "note": "정시 일반전형도 수능이 아니라 학생부 30% + 실기 70%로 뽑고, 2027학년도 입학전형 시행계획에도 수능 최저학력기준이 '해당 없음'으로 적혀 있어요. 모집인원 11명은 정원내 일반전형 인원이고, 이 밖에 대학자체 특별전형 2명은 실기 100%로 뽑아요. 실기 내용은 학과 공식 홈페이지(https://actingarts.tk.ac.kr/sub/ipsi02.php) 기준이에요. 고사 시간과 장소는 따로 공지돼요."
     },
     {
       "id": "yewon-2027-susi-acting",
@@ -15583,14 +15662,14 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "다군 수능 위주(일반학생) - 비실기전형",
-      "apply_start": null,
-      "apply_end": null,
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
       "practical_date": null,
       "practical_date_end": null,
-      "announce_date": null,
+      "announce_date": "2027-02-03",
       "practical_task": "실기고사 없음. 국민대 연극전공 정시(다군)는 '비실기전형'으로 학생부 교과 30% + 수능 70% 일괄합산 선발. 수능 반영영역은 국어 33.3% / 영어 33.3% / 탐구 2과목 33.3%(수학 미반영), 표준점수 기준. 영어 등급별 배점 1등급 100 · 2등급 98 · 3등급 95 · 4등급 90 · 5등급 85 · 6등급 80 · 7등급 75 · 8등급 70 · 9등급 0점. 한국사는 4등급 이상 만점, 5등급 이하부터 수능 환산 총점에서 0.2점씩 감점. 제2외국어·한문은 탐구영역 1과목으로 대체 반영하지 않음.",
       "quota": "수시모집 미충원 발생 시 이월 인원만 정시(다군) 선발(2027학년도 대학입학전형계획상 정시 자체 모집인원 없음)",
-      "fee": null,
+      "fee": "30,000원",
       "csat_minimum": null,
       "documents": null,
       "dress_code": null,
@@ -15605,9 +15684,9 @@
       "stages": [],
       "practical_items": [],
       "results": [],
-      "source_url": "https://admission.kookmin.ac.kr/helper/notice.php?ctype=view&no=1003",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강은 아직 미공개(입학처 정시 모집요강 목록 최신본이 2026학년도). 연극전공은 정시에서 실기고사를 실시하지 않는 비실기전형이며, 같은 학부의 무용전공만 정시 실기(자유작품 발표)를 실시함. 원서접수·발표 일정 및 전형료는 정시 모집요강 공개 전이라 확인 불가."
+      "source_url": "https://admission.kookmin.ac.kr/onschedule/application.php",
+      "verified_at": "2026-12-25",
+      "note": "수시에서 다 못 뽑은 인원이 있을 때만 다군에서 뽑아요. 지원하기 전에 입학처 홈페이지에서 모집 여부와 인원을 확인해야 해요. 연극전공은 정시에서 실기고사를 보지 않아요. 원서접수 마감은 2027년 1월 7일 18시예요. 합격자 발표일은 예정일이에요."
     },
     {
       "id": "bau-2027-susi1-acting",
@@ -16368,19 +16447,24 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "정시 ㉰군(다군) 실기우수자",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "단계별 전형. 1단계 ①자유연기 / 2단계 ②지정작품연기 ③특기 (2027학년도 대학입학전형시행계획 표기). 세부 과제 내용·고사시간·지정작품 목록은 2027학년도 정시모집요강 미공개로 확인하지 못함. 참고로 2027학년도 수시모집요강의 연기전공 실기고사 내용은 1단계 자유연기(대사연기만, 2분 내외, 소품 불가), 2단계 지정작품연기(지정 4편 중 택1, 2분 내외)와 특기(1분 내외)임.",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-25",
+      "practical_date_end": "2027-01-31",
+      "announce_date": "2027-02-05",
+      "practical_task": "1단계 ①자유연기(1,000점): 대사연기만 가능(춤, 노래 등 특기 불가), 2분 내외, 소품 사용 불가. 2단계(800점) ②지정작품연기: 4편 중 택 1, 2분 내외 ③특기: 1분 내외. 실기 후 질의응답 시간이 있을 수 있음.",
       "quota": "10명 (㉰군)",
-      "fee": null,
+      "fee": "110,000원 (1단계 불합격자는 30,000원 반환)",
       "csat_minimum": "없음",
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
-      "designated_works": [],
+      "dress_code": "1단계 의상은 상하의 검정 평상복(트레이닝복 가능, 바지만 가능), 2단계 의상은 자유. 착화 금지, 색조화장 금지.",
+      "preparation": "MR은 USB에 확장자가 .mp3인 입시곡만 저장하여 고사 당일 제출(새 USB만 사용). 2단계 필요시 소품 사용 가능(칼, 금속 등 위험유발 소품은 불가). 수험표, 신분증 지참.",
+      "designated_works": [
+        "십이야 — 셰익스피어",
+        "피그말리온 — 버나드 쇼",
+        "작가를 찾는 6명의 등장인물 — 루이지 피란델로",
+        "유랑극단 — 이근삼"
+      ],
       "essay_questions": [],
       "weights": null,
       "weights_note": "단계별 전형 — 1단계: 실기고사 100% / 2단계: 대학수학능력시험 20% + 실기고사 80%. 1단계 선발비율 1000%.",
@@ -16388,18 +16472,18 @@
         {
           "order": 1,
           "name": "1단계 실기고사",
-          "date": null,
+          "date": "2027-01-25",
           "evaluates": [
             "free_acting"
           ],
           "multiple": "1000%",
           "weight": 100,
-          "note": "실기 100%"
+          "note": "실기 100%. 2027-01-25 ~ 01-29. 1단계 통과자 발표 2027-01-30 16:00"
         },
         {
           "order": 2,
           "name": "2단계 실기고사 + 수능",
-          "date": null,
+          "date": "2027-01-31",
           "evaluates": [
             "assigned_acting",
             "special"
@@ -16414,31 +16498,31 @@
           "category": "free_acting",
           "label": "자유연기",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 120,
           "count": 1,
           "weight": null,
           "stage": 1,
-          "note": "전형시행계획 표기. 세부 내용은 정시모집요강 미공개로 확인 불가"
+          "note": "2분 내외. 대사연기만 가능, 소품 사용 불가"
         },
         {
           "category": "assigned_acting",
           "label": "지정작품연기",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 120,
           "count": 1,
           "weight": null,
           "stage": 2,
-          "note": "전형시행계획 표기. 지정작품 목록은 정시모집요강 미공개로 확인 불가"
+          "note": "지정작품 4편 중 택 1, 2분 내외"
         },
         {
           "category": "special",
           "label": "특기",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 60,
           "count": 1,
           "weight": null,
           "stage": 2,
-          "note": "전형시행계획 표기"
+          "note": "1분 내외"
         }
       ],
       "results": [
@@ -16467,9 +16551,9 @@
           "note": "'2025 정시모집 지원 및 최종 성적 현황' 첨부 PDF(2025 정시 성적자료) '2025학년도 정시 신입생 최종합격자 성적 현황' 공연예술학부-연기 행. 모집 10, 지원 693, 지원비율 69.30, 최종 예비번호 0. 수능 70% Cut 총점 42(영역1 백분위 21.0 / 영역2 3.0 / 영어 5등급), 100% Cut 총점 29(영역1 11.0 / 영역2 11.0 / 영어 7등급) — 수능 지표라 transcript 칸에 넣지 않음. 학생부·실기 성적 비공개. 원문 표에 모집군 표기가 없어 2025학년도에도 다군이었는지는 이 표로 확인 못함"
         }
       ],
-      "source_url": "https://go.skuniv.ac.kr/index.php?mid=notice&document_srl=209600",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시모집요강은 아직 미공개(입학처 정시 모집요강 최신본이 2026학년도)이므로 원서접수·실기고사·합격자 발표 일정과 전형료는 확인 불가.정시 실기우수자 전형에도 과락제를 적용하여 기준성적 미달 시 선발하지 않을 수 있음. 수능최저학력기준란은 공란(없음). 실기고사 과목은 전형시행계획 기준으로 수시와 동일하게 표기되어 있으나(연기전공: 1단계 자유연기 / 2단계 지정작품연기·특기), 세부 과제·시간·지정작품 등은 2027 정시모집요강 공개 후 확인이 필요함."
+      "source_url": "https://go.skuniv.ac.kr/index.php?mid=regular_admission_guide",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 1단계 실기는 날짜를 예약할 수 있고, 지원 인원에 따라 일정이 바뀔 수 있어요. 실기 성적이 기준점수보다 낮으면 모집인원과 관계없이 불합격이에요."
     },
     {
       "id": "seokyeong-2027-jeongsi-musical",
@@ -16479,18 +16563,18 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "정시 ㉯군(나군) 실기우수자",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "단계별 전형. 1단계 ①자유곡 1곡 ②자유안무 / 2단계 ③종합연기 (2027학년도 대학입학전형시행계획 표기). 세부 과제 내용·고사시간은 2027학년도 정시모집요강 미공개로 확인하지 못함. 참고로 2027학년도 수시모집요강의 뮤지컬전공 실기고사 내용은 1단계 자유곡 1곡(암보, 1분 30초 이내)·자유안무(1분 이내), 2단계 종합연기(춤·노래 포함, 2분 30초 내외)임.",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-20",
+      "practical_date_end": "2027-01-24",
+      "announce_date": "2027-02-05",
+      "practical_task": "1단계(1,000점) ①자유곡 1곡: 암보로 1분 30초 이내 ②자유안무: 1분 이내. 2단계 ③종합연기: 춤, 노래를 포함한 자신의 장점을 표출할 종합연기(2분 30초 내외). 실기 후 질의응답 시간이 있을 수 있음.",
       "quota": "10명 (㉯군)",
-      "fee": null,
+      "fee": "110,000원 (1단계 불합격자는 30,000원 반환)",
       "csat_minimum": "없음",
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
+      "dress_code": "의상은 자유. 댄스화(재즈, 발레, 탭슈즈) 이외의 신발 착용 금지, 색조화장 금지.",
+      "preparation": "필요시 소품 사용 가능(칼, 금속 등 위험유발 소품은 불가). 수험표, 신분증 지참.",
       "designated_works": [],
       "essay_questions": [],
       "weights": null,
@@ -16499,19 +16583,19 @@
         {
           "order": 1,
           "name": "1단계 실기고사",
-          "date": null,
+          "date": "2027-01-20",
           "evaluates": [
             "song",
             "dance"
           ],
           "multiple": "500%",
           "weight": 100,
-          "note": "실기 100%"
+          "note": "실기 100%. 2027-01-20 ~ 01-22. 1단계 통과자 발표 2027-01-23 16:00"
         },
         {
           "order": 2,
           "name": "2단계 실기고사 + 수능",
-          "date": null,
+          "date": "2027-01-24",
           "evaluates": [
             "free_acting"
           ],
@@ -16525,31 +16609,31 @@
           "category": "song",
           "label": "자유곡 1곡",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 90,
           "count": 1,
           "weight": null,
           "stage": 1,
-          "note": "전형시행계획 표기"
+          "note": "암보로 1분 30초 이내"
         },
         {
           "category": "dance",
           "label": "자유안무",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 60,
           "count": 1,
           "weight": null,
           "stage": 1,
-          "note": "전형시행계획 표기"
+          "note": "1분 이내"
         },
         {
           "category": "free_acting",
           "label": "종합연기",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 150,
           "count": 1,
           "weight": null,
           "stage": 2,
-          "note": "전형시행계획 표기"
+          "note": "춤, 노래를 포함해 2분 30초 내외"
         }
       ],
       "results": [
@@ -16578,9 +16662,9 @@
           "note": "'2025 정시모집 지원 및 최종 성적 현황' 첨부 PDF '2025학년도 정시 신입생 최종합격자 성적 현황' 공연예술학부-뮤지컬 행. 모집 10, 지원 217, 지원비율 21.70, 최종 예비번호 1. 수능 70% Cut 총점 68(영역1 29.0 / 영역2 26.0 / 영어 5등급), 100% Cut 총점 42(영역1 12.0 / 영역2 11.0 / 영어 5등급). 학생부·실기 성적 비공개. 원문에 모집군 표기 없음"
         }
       ],
-      "source_url": "https://go.skuniv.ac.kr/index.php?mid=notice&document_srl=209600",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시모집요강은 아직 미공개(입학처 정시 모집요강 최신본이 2026학년도)이므로 원서접수·실기고사·합격자 발표 일정과 전형료는 확인 불가.정시 실기우수자 전형에도 과락제를 적용하여 기준성적 미달 시 선발하지 않을 수 있음. 수능최저학력기준란은 공란(없음). 실기고사 과목은 전형시행계획 기준으로 수시와 동일하게 표기되어 있으나(연기전공: 1단계 자유연기 / 2단계 지정작품연기·특기), 세부 과제·시간·지정작품 등은 2027 정시모집요강 공개 후 확인이 필요함."
+      "source_url": "https://go.skuniv.ac.kr/index.php?mid=regular_admission_guide",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 1단계 실기는 날짜를 예약할 수 있고, 지원 인원에 따라 일정이 바뀔 수 있어요. 실기 성적이 기준점수보다 낮으면 모집인원과 관계없이 불합격이에요."
     },
     {
       "id": "dankook-2027-susi-acting",
@@ -16827,19 +16911,19 @@
       "discipline": "acting",
       "admission_year": 2027,
       "track": "정시",
-      "screening": "실기/실적위주 일반학생",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "지정연기, 자유연기 (정시모집 고사방법은 수시모집과 동일함)",
+      "screening": "실기/실적위주 일반학생(가군)",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-06",
+      "practical_date": "2027-01-15",
+      "practical_date_end": "2027-01-16",
+      "announce_date": "2027-02-05",
+      "practical_task": "지정연기(50%, 1분 이내): 고사 당일 주어진 대본으로 화술과 동작을 함께 실시하는 연기. 자유연기(50%, 1분 이내): 연기 또는 연기에 필요한 특기에 한함.",
       "quota": "6명",
-      "fee": null,
+      "fee": "75,000원",
       "csat_minimum": "없음",
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
+      "dress_code": "자유선택",
+      "preparation": "반주용 음원은 2027.1.6(수) 10:00 ~ 1.8(금) 15:00에 입학안내 홈페이지에 MP3 파일로 업로드. 기간 내 업로드하지 않으면 무반주로 진행. 피아노 사용 불가.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -16853,21 +16937,21 @@
           "category": "assigned_acting",
           "label": "지정연기",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 60,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "고사방법은 수시모집과 동일"
+          "note": "실기의 50%. 대본은 고사 당일 제시"
         },
         {
           "category": "free_acting",
           "label": "자유연기",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 60,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "고사방법은 수시모집과 동일"
+          "note": "실기의 50%. 연기 또는 연기에 필요한 특기"
         }
       ],
       "results": [
@@ -16907,9 +16991,9 @@
           "note": "2024학년도 정시모집 입시결과(죽전) PDF 2쪽, 일반학생(실기/실적위주) 공연영화학부 연극전공(연기). 최종등록자 수능 백분위 최저 29.05 / 평균 34.85 / 최고 43.90(학생부 미공개). 추가합격순위 2."
         }
       ],
-      "source_url": "https://ipsi.dankook.ac.kr/jukjeon/doumi/college_plan_list.html?bbsid=juk_ipca&camp_type=&ctg_cd=&page=1&mode=view&bltn_seq=47766",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강 미공개(2026학년도 정시 요강만 게시). 전형일정은 대교협 공통일정만 공지되어 대학 자체 일정 미확정. 2027학년도 수능 응시자에 한함"
+      "source_url": "https://ipsi.dankook.ac.kr/jukjeon/doumi/mojip.html?bbsid=juk_paper&ctg_cd=03",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감이 다른 대학보다 하루 이른 2027년 1월 6일 18시예요. 개인별 입실시간과 장소는 고사 2일 전에 공지돼요. 실기고사는 1월 15일과 16일 중 하루만 봐요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "dankook-2027-jeongsi-musical",
@@ -16918,19 +17002,19 @@
       "discipline": "musical",
       "admission_year": 2027,
       "track": "정시",
-      "screening": "실기/실적위주 일반학생",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
+      "screening": "실기/실적위주 일반학생(가군)",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-06",
+      "practical_date": "2027-01-15",
       "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "가창, 무용 (정시모집 고사방법은 수시모집과 동일함)",
+      "announce_date": "2027-02-05",
+      "practical_task": "가창(50%, 1분 이내): 뮤지컬 삽입곡 중 자유곡 1곡(한국어곡만 가능), 전주는 2마디를 넘지 않아야 함. 무용(50%, 1분 이내): 한국무용, 현대무용, 발레, 재즈, 탭 중(자유형식). 반주는 MR.",
       "quota": "5명",
-      "fee": null,
+      "fee": "75,000원",
       "csat_minimum": "없음",
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
+      "dress_code": "자유선택",
+      "preparation": "반주용 음원은 2027.1.6(수) 10:00 ~ 1.8(금) 15:00에 입학안내 홈페이지에 MP3 파일로 업로드. 기간 내 업로드하지 않으면 무반주로 진행. 피아노 사용 불가.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -16944,21 +17028,21 @@
           "category": "song",
           "label": "가창",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 60,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "고사방법은 수시모집과 동일"
+          "note": "실기의 50%. 뮤지컬 삽입곡 중 자유곡 1곡(한국어곡만 가능)"
         },
         {
           "category": "dance",
           "label": "무용",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
+          "time_limit_sec": 60,
+          "count": 1,
           "weight": null,
           "stage": null,
-          "note": "고사방법은 수시모집과 동일"
+          "note": "실기의 50%. 한국무용, 현대무용, 발레, 재즈, 탭 중 자유형식"
         }
       ],
       "results": [
@@ -16977,9 +17061,9 @@
           "note": "2026학년도 정시 일반학생(실기/실적위주). 대학이 공개한 성적은 수능 백분위(최저 27.55 / 평균 39.83 / 최고 57.50)"
         }
       ],
-      "source_url": "https://ipsi.dankook.ac.kr/jukjeon/doumi/college_plan_list.html?bbsid=juk_ipca&camp_type=&ctg_cd=&page=1&mode=view&bltn_seq=47766",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강 미공개. 2027학년도 대학입학전형시행계획 기준. 수시모집 미충원 시 뮤지컬전공(연출) 인원이 뮤지컬전공(연기)로 이월됨"
+      "source_url": "https://ipsi.dankook.ac.kr/jukjeon/doumi/mojip.html?bbsid=juk_paper&ctg_cd=03",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감이 다른 대학보다 하루 이른 2027년 1월 6일 18시예요. 개인별 입실시간과 장소는 고사 2일 전에 공지돼요. 실기고사는 1월 15일 9시부터예요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "dima-2027-susi-acting",
@@ -17676,19 +17760,23 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "실기우수자전형(나군)",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-19",
       "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "지정연기 : 지정된 희곡 3편 중 수험생이 원하는 희곡의 대사를 선택하여 자유롭게 연기 / 특기발표 : 본인이 준비한 특기를 자유롭게 선보임 / 질의응답 : 지원동기, 인성 등 지원자들에 대한 질의응답 (지정희곡 3편의 구체적 목록은 2027 정시 요강 미공개로 미확인)",
+      "announce_date": "2027-02-03",
+      "practical_task": "지정연기: 지정된 희곡 3편 중 수험생이 원하는 희곡의 대사를 선택하여 자유롭게 연기. 특기발표: 자신의 특기 또는 재능을 자유롭게 활용하여 발표(의상, 소품을 사용할 수 있으며 본인이 준비). 질의응답: 지원동기, 인성 등 지원자들에 대한 질의응답. 모두 합쳐 3분 이내.",
       "quota": "5명",
-      "fee": null,
+      "fee": "75,000원",
       "csat_minimum": null,
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
-      "designated_works": [],
+      "dress_code": "자율복. 단, 출신학교를 알 수 있는 교복, 생활복은 착용 불가.",
+      "preparation": "수험표와 신분증(주민등록증 또는 학생증) 지참. MR은 MP3 파일로 업로드하고(방법은 입학홈페이지 공지), 같은 음원을 USB에 저장해 예비용으로 지참.",
+      "designated_works": [
+        "햄릿 — 윌리엄 셰익스피어",
+        "세일즈맨의 죽음 — 아서 밀러",
+        "산불 — 차범석"
+      ],
       "essay_questions": [],
       "weights": {
         "practical": 70,
@@ -17701,31 +17789,31 @@
           "category": "assigned_acting",
           "label": "지정연기",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 180,
           "count": 1,
           "weight": null,
           "stage": null,
-          "note": null
+          "note": "지정 희곡 3편 중 택 1. 특기발표·질의응답과 합쳐 3분 이내"
         },
         {
           "category": "special",
           "label": "특기발표",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 180,
           "count": 1,
           "weight": null,
           "stage": null,
-          "note": null
+          "note": "세 항목을 합쳐 3분 이내"
         },
         {
           "category": "interview",
           "label": "질의응답",
           "required": true,
-          "time_limit_sec": null,
+          "time_limit_sec": 180,
           "count": 1,
           "weight": null,
           "stage": null,
-          "note": null
+          "note": "세 항목을 합쳐 3분 이내"
         }
       ],
       "results": [
@@ -17754,9 +17842,9 @@
           "note": "입학처 '2025학년도 정시모집 최종입시결과(수능성적, 예비번호순위)' 첨부 PDF(1쪽) 나군 실기우수자 연기예술학과 행. 원문 표기: 정시최초 5 + 수시이월 0 = 모집 5, 지원 160, 경쟁률 32, 70% Cut 수능 백분위 35.65(한국사 가산점 제외), 최종합격자 예비번호 순위 4. 학생부 성적은 미공개. 원문 PDF: 입시요강-2027/sungkyul-2025정시입시결과.pdf"
         }
       ],
-      "source_url": "https://ipsi.sungkyul.ac.kr/files/ipsi/content/202604/e102673ad311777b564890179eb77dfb.pdf",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강 미공개(홈페이지 정시 모집요강은 2026학년도 자료). 전형일정·전형료는 미확정. 나군 모집. 시행계획에 수능최저학력기준 언급 없음"
+      "source_url": "https://ipsi.sungkyul.ac.kr/files/ipsi/menu/202612/96fb920f805cfde47ef4ae03663d6b1a.pdf",
+      "verified_at": "2026-12-25",
+      "note": "나군이에요. 원서접수 마감은 2027년 1월 7일 18시예요. 실기 순서는 당일 추첨으로 정하고, 일정은 지원자 수에 따라 바뀔 수 있어요."
     },
     {
       "id": "baekseok-2027-susi-acting",
@@ -17919,23 +18007,22 @@
       "note": "2027학년도부터 문화예술학부 연기예술전공과 뮤지컬전공이 '연기·뮤지컬전공'으로 전공 통합되어 한 모집단위로 선발."
     },
     {
-      "id": "baekseok-2026-jeongsi-acting",
+      "id": "baekseok-2027-jeongsi-acting",
       "university_id": "baekseok",
-      "department": "문화예술학부 연기예술전공",
+      "department": "문화예술학부 연기·뮤지컬전공",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "일반전형(가군)",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-08",
-      "practical_date_end": null,
-      "announce_date": "2026-01-30",
-      "practical_task": "[지정연기] 주어진 대본 시연 / [자유연기] 수험생이 준비한 연기 및 특기 시연 / 자기표현 능력을 판단하기 위한 인터뷰 및 질의응답. 3분 이내. 고사 전 약 10분간 지정연기 연습시간 부여.",
-      "quota": "6명",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-15",
+      "announce_date": "2027-02-05",
+      "practical_task": "연기, 노래, 무용 중 택2 (3분 이내). 필요 시 질의응답.",
+      "quota": "20명",
       "fee": "80,000원",
       "csat_minimum": null,
-      "documents": null,
+      "documents": "제출서류 해당자는 2027. 1. 14.(목) 13:00까지 인편 또는 우편 도착분만 유효",
       "dress_code": null,
       "preparation": "수험표, 신분증(주민등록증·운전면허증·여권·학생증·청소년증 중 택1). 반주 MR은 USB 단자를 지닌 이동식 디스크에 담아 지참하고, 원하는 부분에서 약 3~4초 전 지점부터 재생되도록 사전 준비(스마트폰·CD 등 불가).",
       "designated_works": [],
@@ -17948,34 +18035,34 @@
       "stages": [],
       "practical_items": [
         {
-          "category": "assigned_acting",
-          "label": "지정연기",
-          "required": true,
-          "time_limit_sec": null,
-          "count": 1,
-          "weight": null,
-          "stage": null,
-          "note": "주어진 대본 시연. 고사 전 약 10분간 연습시간 부여. 지정+자유+인터뷰 합쳐 3분 이내."
-        },
-        {
           "category": "free_acting",
-          "label": "자유연기",
-          "required": true,
-          "time_limit_sec": null,
+          "label": "연기",
+          "required": false,
+          "time_limit_sec": 180,
           "count": 1,
           "weight": null,
           "stage": null,
-          "note": "수험생이 준비한 연기 및 특기 시연. 지정+자유+인터뷰 합쳐 3분 이내."
+          "note": "연기·노래·무용 3개 중 택2. 요강 표기는 '연기'로 자유/지정 구분 없음. 3분 이내."
         },
         {
-          "category": "interview",
-          "label": "인터뷰 및 질의응답",
-          "required": true,
-          "time_limit_sec": null,
+          "category": "song",
+          "label": "노래",
+          "required": false,
+          "time_limit_sec": 180,
           "count": 1,
           "weight": null,
           "stage": null,
-          "note": "자기표현 능력 판단용"
+          "note": "연기·노래·무용 3개 중 택2. 3분 이내."
+        },
+        {
+          "category": "dance",
+          "label": "무용",
+          "required": false,
+          "time_limit_sec": 180,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": "연기·노래·무용 3개 중 택2. 3분 이내."
         }
       ],
       "results": [
@@ -17991,74 +18078,9 @@
           "waitlist_count": null,
           "source_url": "https://ipsi.bu.ac.kr/10000028",
           "verified_at": "2026-08-04",
-          "note": "2025학년도 정시 가군 일반학생 문화예술학부(연기예술). 수능백분위 최고 62 / 평균 45.6 / 등록80%CUT 34 / 최저 31.6 (학생부 교과 성적은 미공개)"
+          "note": "2025학년도 정시 가군 일반학생 문화예술학부(연기예술). 수능백분위 최고 62 / 평균 45.6 / 등록80%CUT 34 / 최저 31.6 (학생부 교과 성적은 미공개)",
+          "segment": "연기예술"
         },
-        {
-          "year": 2024,
-          "quota": 6,
-          "applicants": 87,
-          "competition_rate": "14.5:1",
-          "waitlist_last": 12,
-          "source_url": "https://ipsi.bu.ac.kr/10000028?search_year=2024",
-          "verified_at": "2026-10-02",
-          "note": "입학처 정시 '전년도 입시결과' 2024학년도 탭, 정시가군 일반학생 문화예술학부(연기예술) 행. 수능백분위 최고 52.8 / 평균 39.6 / 등록 80% CUT 0(원문 표기 그대로) / 최저 22.4, 예비자 진행번호 12. 학생부 교과 성적은 미공개."
-        }
-      ],
-      "source_url": "https://ipsi.bu.ac.kr/10000023",
-      "verified_at": "2026-08-04",
-      "note": "2027 정시 모집요강 미공개(2026-08-04 기준 입학처 정시 메뉴 최신본이 2026학년도), 2026 기준. 2027학년도부터는 연기예술·뮤지컬이 '연기·뮤지컬전공'으로 통합될 예정이라 정시 모집단위 구성이 바뀔 수 있음."
-    },
-    {
-      "id": "baekseok-2026-jeongsi-musical",
-      "university_id": "baekseok",
-      "department": "문화예술학부 뮤지컬전공",
-      "discipline": "musical",
-      "admission_year": 2026,
-      "track": "정시",
-      "screening": "일반전형(가군)",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-08",
-      "practical_date_end": null,
-      "announce_date": "2026-01-30",
-      "practical_task": "노래, 무용을 통합하여 1개 작품 시연. 3분 이내. 필요시 간단한 자기소개 및 질의응답 진행.",
-      "quota": "6명",
-      "fee": "80,000원",
-      "csat_minimum": null,
-      "documents": null,
-      "dress_code": null,
-      "preparation": "수험표, 신분증(주민등록증·운전면허증·여권·학생증·청소년증 중 택1). 반주 MR은 USB 단자를 지닌 이동식 디스크에 담아 지참하고, 원하는 부분에서 약 3~4초 전 지점부터 재생되도록 사전 준비(스마트폰·CD 등 불가).",
-      "designated_works": [],
-      "essay_questions": [],
-      "weights": {
-        "practical": 80,
-        "csat": 20
-      },
-      "weights_note": "수능 20%(200점) + 실기고사 80%(800점)",
-      "stages": [],
-      "practical_items": [
-        {
-          "category": "song",
-          "label": "노래",
-          "required": true,
-          "time_limit_sec": 180,
-          "count": 1,
-          "weight": null,
-          "stage": null,
-          "note": "노래와 무용을 통합하여 1개 작품 시연, 3분 이내"
-        },
-        {
-          "category": "dance",
-          "label": "무용",
-          "required": true,
-          "time_limit_sec": 180,
-          "count": 1,
-          "weight": null,
-          "stage": null,
-          "note": "노래와 무용을 통합하여 1개 작품 시연, 3분 이내"
-        }
-      ],
-      "results": [
         {
           "year": 2025,
           "quota": 5,
@@ -18071,7 +18093,19 @@
           "waitlist_count": null,
           "source_url": "https://ipsi.bu.ac.kr/10000028",
           "verified_at": "2026-08-04",
-          "note": "2025학년도 정시 가군 일반학생 문화예술학부(뮤지컬). 수능백분위 최고 58.6 / 평균 43 / 등록80%CUT 34 / 최저 27"
+          "note": "2025학년도 정시 가군 일반학생 문화예술학부(뮤지컬). 수능백분위 최고 58.6 / 평균 43 / 등록80%CUT 34 / 최저 27",
+          "segment": "뮤지컬"
+        },
+        {
+          "year": 2024,
+          "quota": 6,
+          "applicants": 87,
+          "competition_rate": "14.5:1",
+          "waitlist_last": 12,
+          "source_url": "https://ipsi.bu.ac.kr/10000028?search_year=2024",
+          "verified_at": "2026-10-02",
+          "note": "입학처 정시 '전년도 입시결과' 2024학년도 탭, 정시가군 일반학생 문화예술학부(연기예술) 행. 수능백분위 최고 52.8 / 평균 39.6 / 등록 80% CUT 0(원문 표기 그대로) / 최저 22.4, 예비자 진행번호 12. 학생부 교과 성적은 미공개.",
+          "segment": "연기예술"
         },
         {
           "year": 2024,
@@ -18081,12 +18115,13 @@
           "waitlist_last": 13,
           "source_url": "https://ipsi.bu.ac.kr/10000028?search_year=2024",
           "verified_at": "2026-10-02",
-          "note": "같은 탭 정시가군 일반학생 문화예술학부(뮤지컬) 행. 수능백분위 최고 71.2 / 평균 53.9 / 등록 80% CUT 0(원문 표기) / 최저 38.8, 예비자 진행번호 13. 학생부 교과 성적은 미공개."
+          "note": "같은 탭 정시가군 일반학생 문화예술학부(뮤지컬) 행. 수능백분위 최고 71.2 / 평균 53.9 / 등록 80% CUT 0(원문 표기) / 최저 38.8, 예비자 진행번호 13. 학생부 교과 성적은 미공개.",
+          "segment": "뮤지컬"
         }
       ],
       "source_url": "https://ipsi.bu.ac.kr/10000023",
-      "verified_at": "2026-08-04",
-      "note": "2027 정시 모집요강 미공개, 2026 기준. 2027학년도부터 연기예술전공과 통합 예정."
+      "verified_at": "2026-12-25",
+      "note": "2027학년도부터 연기예술전공과 뮤지컬전공이 '연기·뮤지컬전공'으로 합쳐져 한 모집단위로 뽑아요. 원서접수 마감은 2027년 1월 7일 18시이고, 고사 시간과 장소는 1월 11일 17시 이후에 발표돼요. 수시 이월 인원을 더한 최종 모집인원은 2026년 12월 31일 18시 이후 입시홈페이지에서 확인해요."
     },
     {
       "id": "sangmyung-2027-susi-acting-yeongeuk",
@@ -18253,19 +18288,18 @@
       "note": "천안캠퍼스. 영화영상전공은 연출·스태프(비실기)와 연기(실기)로 나뉘며 본 공고는 연기만."
     },
     {
-      "id": "sangmyung-2026-jeongsi-acting-yeongeuk",
+      "id": "sangmyung-2027-jeongsi-acting-yeongeuk",
       "university_id": "sangmyung",
       "department": "예술학부 연극전공(연기)",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "실기/실적(실기전형) 나군",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-14",
-      "practical_date_end": "2026-01-15",
-      "announce_date": "2026-02-02",
-      "practical_task": "[화술] 실기고사 당일 고사문제 발표 - 평가요소: 발성/발음, 이해력, 표현력. [자유연기] 수험생 본인이 직접 준비 - 평가요소: 이해력, 표현력, 구성능력, 창의성, 집중력. 진행방식: 준비실에서 고사문제 수령 후 10분간 연습, 고사시간 5분 내외, 다대일 평가. 개인별 고사일은 2026.1.9(금) 14:00 입학홈페이지 공지(원서접수 인원에 따라 고사일자 단축 가능).",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-20",
+      "announce_date": "2027-02-05",
+      "practical_task": "[화술] 실기고사 당일 고사문제 발표 - 평가요소: 발성/발음, 이해력, 표현력. [자유연기] 수험생 본인이 직접 준비 - 평가요소: 이해력, 표현력, 구성능력, 창의성, 집중력. 진행방식: 준비실에서 고사문제 수령 후 10분간 연습, 고사시간 5분 내외, 다대일 평가. 개인별 고사일은 2027.1.15(금) 14:00 입학홈페이지 공지(원서접수 인원에 따라 고사일자 단축 가능).",
       "quota": "5명",
       "fee": "80,000원",
       "csat_minimum": null,
@@ -18328,22 +18362,22 @@
         }
       ],
       "source_url": "https://admission.smu.ac.kr/_cheonan/iphak/mojip.html?bbsid=chunan_mojib&ctg_cd=jungsi",
-      "verified_at": "2026-08-04",
-      "note": "2027 정시 모집요강 미공개(2026-08-04 기준 천안캠퍼스 정시 모집요강 최신본이 2026학년도), 2026 기준. 정시 가군은 별도 실기고사 없음(실기전형은 나군만)."
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 개인별 실기고사일은 1월 15일 14시 입학홈페이지에 공지되고, 원서접수 인원에 따라 고사일이 줄어들 수 있어요. 정시 가군은 실기고사가 없고 실기전형은 나군만 있어요. 수시 미등록 인원을 더한 최종 모집인원은 원서접수 전에 입학홈페이지에서 확인해요.",
+      "practical_date_end": "2027-01-21"
     },
     {
-      "id": "sangmyung-2026-jeongsi-acting-film",
+      "id": "sangmyung-2027-jeongsi-acting-film",
       "university_id": "sangmyung",
       "department": "예술학부 영화영상전공(연기)",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "실기/실적(실기전형) 나군",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-14",
-      "practical_date_end": "2026-01-15",
-      "announce_date": "2026-02-02",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-20",
+      "announce_date": "2027-02-05",
       "practical_task": "[지정연기] 실기고사 당일 고사문제 발표 - 평가요소: 작품의 이해도, 화술, 표현력. [자유연기] 수험생 본인이 직접 준비 - 평가요소: 구성력, 창의성, 수행능력. 진행방식: 준비실에서 고사문제 수령 후 10분간 연습, 고사시간 5분 내외, 다대일 평가.",
       "quota": "5명",
       "fee": "80,000원",
@@ -18407,8 +18441,9 @@
         }
       ],
       "source_url": "https://admission.smu.ac.kr/_cheonan/iphak/mojip.html?bbsid=chunan_mojib&ctg_cd=jungsi",
-      "verified_at": "2026-08-04",
-      "note": "2027 정시 모집요강 미공개, 2026 기준."
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 개인별 실기고사일은 1월 15일 14시 입학홈페이지에 공지되고, 원서접수 인원에 따라 고사일이 줄어들 수 있어요. 정시 가군은 실기고사가 없고 실기전형은 나군만 있어요. 수시 미등록 인원을 더한 최종 모집인원은 원서접수 전에 입학홈페이지에서 확인해요.",
+      "practical_date_end": "2027-01-21"
     },
     {
       "id": "soonchunhyang-2027-susi-acting",
@@ -18491,25 +18526,24 @@
       "note": "공연영상학과는 실기유형(영화영상연출제작 / 연기) 중 하나를 선택해 지원하며 본 공고는 연기 유형만. 특정 실기유형 미충원 시 타 유형에서 합격자 선발."
     },
     {
-      "id": "soonchunhyang-2026-jeongsi-acting",
+      "id": "soonchunhyang-2027-jeongsi-acting",
       "university_id": "soonchunhyang",
       "department": "공연영상학과(연기)",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "실기/실적(실기우수자전형) 다군",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-21",
-      "practical_date_end": null,
-      "announce_date": "2026-02-02",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-25",
+      "announce_date": "2027-02-05",
       "practical_task": "연기 또는 노래 중 하나를 선택하여 자유표현 + 질의응답. 연기는 자유연기. 노래는 뮤지컬 삽입곡으로 영어·한국어 자유 선택, 반주 전주는 2마디를 넘지 않고 반드시 후렴구 포함. 고사시간 5분(자유표현 2분 + 질의응답 3분). 평가기준: 화술 중심의 연기력과 노래 중심의 가창력.",
       "quota": "5명",
       "fee": "80,000원",
       "csat_minimum": null,
       "documents": null,
       "dress_code": null,
-      "preparation": "발표 시 필요한 소품은 지원자 본인이 준비. 음원(MR, MP3 파일만 가능)은 2025. 12. 29.(월) 10:00 ~ 2026. 1. 16.(금) 17:00에 원서접수 사이트에 업로드. 업로드 시 큐시트 내용 입력 가능. 음원 Player는 대학에서 제공.",
+      "preparation": "발표 시 필요한 소품은 지원자 본인이 준비. 음원(MP3 파일만 가능)은 2027. 1. 4.(월) ~ 1. 17.(일) 17:00에 원서접수 사이트에 업로드. 업로드 시 큐시트 내용 입력 가능. 음악 Player는 대학에서 제공.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -18567,8 +18601,8 @@
         }
       ],
       "source_url": "https://ipsi.sch.ac.kr/submenu.do?menuurl=%2bSEb%2b8ZxT2JhjxbjGeo8mw%3d%3d&",
-      "verified_at": "2026-08-04",
-      "note": "2027 정시 모집요강 미공개(2026-08-04 기준 정시 모집요강 최신본이 2026학년도), 2026 기준. 공연영상학과는 영화영상연출제작·연기 중 1가지 유형만 지원 가능하며 유형별 각 5명 선발(지원미달·미충원 시 유형 구분 없이 총점순 선발)."
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 19시예요. 실기고사 세부 일정은 1월 20일 17시에 안내되고, 지원 인원에 따라 일정이 바뀔 수 있어요. 공연영상학과는 영화영상연출제작·연기 중 하나만 골라 지원하고 유형별로 5명씩 뽑아요(한 유형이 미충원이면 다른 유형에서 뽑아요)."
     },
     {
       "id": "chungwoon-2027-susi-acting",
@@ -18651,23 +18685,22 @@
       "note": "홍성캠퍼스. 뮤지컬학과는 연극예술학과로 통합되어 별도 모집단위 없음(2027 요강 모집단위 표에 뮤지컬 없음). 인천캠퍼스에는 연기 모집단위 없음. 연극예술학과는 일반전형과 농어촌학생 특별전형만 모집(청운인재·지역인재·평생학습자 전형 없음). 수능 최저학력기준은 요강에 언급이 없음(전형요소에 수능 미반영). 입시결과·경쟁률은 대학이 공개하지 않음."
     },
     {
-      "id": "chungwoon-2026-jeongsi-acting",
+      "id": "chungwoon-2027-jeongsi-acting",
       "university_id": "chungwoon",
       "department": "연극예술학과[교직] 연기",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "일반전형",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-06",
-      "practical_date_end": "2026-01-09",
-      "announce_date": "2026-01-22",
-      "practical_task": "① 우리 대학 지정대사(고사당일 제시)에 의한 연기 350점(2분 이내) ② 지원자가 준비한 연기 250점(2분 이내). 합계 600점. 실기고사일은 2026.1.6(화)~9(금) 중 본교 지정 1일, 장소·일시는 2026.1.5(월) 입학처 홈페이지 공지.",
-      "quota": "24명",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-12",
+      "announce_date": "2027-01-27",
+      "practical_task": "① 우리 대학 지정대사(고사당일 제시)에 의한 연기 350점(2분 이내) ② 지원자가 준비한 연기 250점(2분 이내). 합계 600점. 실기고사일은 2027.1.12(화)~15(금) 중 본교 지정 1일.",
+      "quota": "15명",
       "fee": "85,000원",
       "csat_minimum": null,
-      "documents": null,
+      "documents": "학생부 온라인 제공 비동의자·비대상교 출신자는 학교생활기록부 1부. 검정고시 출신자 중 온라인 제공 비동의자는 합격증명서(대입전형용)·성적증명서 각 1부. 2027. 1. 8.(금) 도착분까지",
       "dress_code": "복장은 실기고사 내용에 따라 지원자가 자유롭게 선택할 수 있음",
       "preparation": "반주(MR)를 사용할 경우 USB 등으로 준비해야 함. 신분증(주민등록증·운전면허증·여권 중 하나) 지참, 실기고사 시작 30분 전까지 지정 고사장 입실.",
       "designated_works": [],
@@ -18722,9 +18755,10 @@
           "note": "'2025학년도 신입학 수시, 정시 경쟁률' 게시글의 '2025학년도 정시 모집 지원현황' 이미지(우측 상단 '1/3 19:30' 표기), 연극예술학과 행. 추가합격번호 27은 추가합격번호 PDF 2025 정시 칸인데 그 PDF의 모집인원은 39로 지원현황표(40)와 1명 차이. 정시 성적은 미공개."
         }
       ],
-      "source_url": "https://enter.chungwoon.ac.kr/enter/selectBbsNttView.do?bbsNo=4&key=128&nttNo=729609",
-      "verified_at": "2026-08-04",
-      "note": "2027 정시 모집요강 미공개(2026-08-04 기준 입학처 공지 최신본이 2026학년도 정시모집요강(수시이월포함)), 2026 기준. 모집인원 24명은 수시 이월 포함 확정 인원. 정시임에도 연극예술학과는 수능을 반영하지 않고 학생부+실기로만 선발."
+      "source_url": "https://enter.chungwoon.ac.kr/enter/selectBbsNttView.do?key=128&bbsNo=4&nttNo=733054",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 인터넷 19시, 방문 18시예요. 실기고사는 나흘 가운데 대학이 정한 하루에 봐요. 장소·일시 공지일은 요강 안에서 1월 4일과 1월 9일로 다르게 적혀 있으니 입학처 홈페이지를 확인해 주세요. 정시임에도 연극예술학과는 수능을 반영하지 않고 학생부+실기로만 뽑아요.",
+      "practical_date_end": "2027-01-15"
     },
     {
       "id": "hoseo-2027-susi-acting",
@@ -18821,20 +18855,19 @@
       "note": "아산캠퍼스. 2027학년도부터 '공연예술학부(연극트랙)'이 '연기학과'로 명칭 변경(2027 수시요강 주요 변경사항). 요강에는 수능 최저학력기준이 '미반영'으로 표기됨."
     },
     {
-      "id": "hoseo-2026-jeongsi-acting",
+      "id": "hoseo-2027-jeongsi-acting",
       "university_id": "hoseo",
-      "department": "공연예술학부(연극트랙)",
+      "department": "연기학과",
       "discipline": "acting",
-      "admission_year": 2026,
+      "admission_year": 2027,
       "track": "정시",
       "screening": "수능(실기전형) 가군",
-      "apply_start": "2025-12-29",
-      "apply_end": "2025-12-31",
-      "practical_date": "2026-01-09",
-      "practical_date_end": null,
-      "announce_date": "2026-01-23",
-      "practical_task": "지정연기(대사낭독) - 실기고사 당일 문제 공개 / 자유연기 - 자유연기(대사)와 특기(움직임, 노래 등) 중에서 택 1. 시험시간 3분 이내. 실기고사 장소는 2026.01.06.(화) 16:00 입학 홈페이지 게시.",
-      "quota": "12명",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-15",
+      "announce_date": "2027-02-04",
+      "practical_task": "지정연기(대사낭독) - 실기고사 당일 문제 공개 / 자유연기 - 자유연기(대사)와 특기(움직임, 노래 등) 중에서 택 1. 시험시간 3분 이내. 실기고사 장소는 2027.01.12.(화) 16:00 입학 홈페이지 게시.",
+      "quota": "11명",
       "fee": "80,000원",
       "csat_minimum": null,
       "documents": null,
@@ -18846,7 +18879,7 @@
         "practical": 90,
         "csat": 10
       },
-      "weights_note": "수능 10%[실질 10%] 최고/최저 100/50 + 실기고사 90%[실질 90%] 최고/최저 900/450",
+      "weights_note": "수능 10%[실질 10%] 최고/최저 100/0 + 실기고사 90%[실질 90%] 최고/최저 900/0",
       "stages": [],
       "practical_items": [
         {
@@ -18907,8 +18940,8 @@
         }
       ],
       "source_url": "https://ipsi.hoseo.ac.kr/submenu.do?menuurl=69HsiUDd88Yz%2f6q8AbV4%2bA%3d%3d&",
-      "verified_at": "2026-08-04",
-      "note": "2027 정시 모집요강 미공개(2026-08-04 기준 정시 모집요강 최신본이 2026학년도), 2026 기준. 아산캠퍼스. 2027학년도부터 학과명이 연기학과로 변경 예정."
+      "verified_at": "2026-12-25",
+      "note": "아산캠퍼스예요. 2027학년도부터 공연예술학부(연극트랙)이 연기학과로 이름이 바뀌었어요. 원서접수 마감은 2027년 1월 7일 18시예요."
     },
     {
       "id": "kmu-2027-susi-acting",
@@ -19285,19 +19318,26 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "일반학생전형(다군)",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "① 지정연기(2분 내외) - 지정대사를 고사장에서 제시해 주면 대사와 행위 등을 활용하여 연극적 상황을 연기, 350점(0~350) ② 자유연기(2분 내외) - 미리 지정해준 희곡의 역할과 장면을 자유롭게 선택하여 연기, 350점(0~350). 두 종목 모두 전공 기본소양 질의·응답 및 특기 실연 포함. 실기 총점 700점.",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-25",
+      "practical_date_end": "2027-01-29",
+      "announce_date": "2027-02-05",
+      "practical_task": "① 지정연기(2분 내외, 350점): 지정대사를 고사장에서 제시해주면 대사와 행위 등을 활용하여 연극적 상황을 연기. ② 자유연기(2분 내외, 350점): 지정 작품 중 역할과 장면을 자유롭게 선택하여 연기. 두 종목 모두 전공 기본 소양 질의·응답 및 특기 실연 포함.",
       "quota": "8명",
-      "fee": null,
+      "fee": "59,000원",
       "csat_minimum": "없음",
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
-      "designated_works": [],
+      "dress_code": "화장금지. 무채색 계열의 단순한 트레이닝 (티)셔츠 및 바지만 착용.",
+      "preparation": "소품, 의상, 음악 등은 수험생 준비. 위험한 소품이나 다른 수험생 실기에 지장을 줄 수 있는 소품은 사용 불가. 음악은 USB에 MP3 또는 WMA 파일로 준비.",
+      "designated_works": [
+        "동승 — 함세덕",
+        "푸르른 날에 — 정경진",
+        "야끼니꾸 드래곤 — 정의신",
+        "한여름 밤의 꿈 — 윌리엄 셰익스피어",
+        "죽음 혹은 아님 — 세르지 벨벨",
+        "눈뜨는 봄 — 프랑크 베데킨트"
+      ],
       "essay_questions": [],
       "weights": {
         "practical": 70,
@@ -19363,9 +19403,9 @@
           "note": "'2024학년도 정시 입시결과_최종' PDF 1쪽 공연예술학과. 수시모집 미충원 이월 1명이 별도 열에 있고 경쟁률은 원문의 '실질 경쟁률' 표기 그대로. 학생부 미반영이라 교과 등급 없음. 최종등록자 수능 평균: 국어 백분위 54.0, 탐구 44.4, 영어 3.9등급, 백분위 평균 49.2, 환산총점 156.7/300. 70%cut: 영어 7.0등급, 백분위 평균 39.5, 환산총점 115.7."
         }
       ],
-      "source_url": "https://admission.inu.ac.kr/detail.do?menuurl=qbbQ7Q9VDvDLfHUEghb13w%3D%3D&board_seq=12350&pageNo=1&categoryid=47&userpwd=",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시모집요강이 아직 공개되지 않아(2026-08-04 기준 입학처 정시 모집요강 게시판 최신본은 2026학년도) 원서접수·실기고사·발표 일정과 전형료, 지정 희곡 목록은 확인 불가. 다군 8명, 정원 외 농어촌학생전형으로 공연예술학과 2명을 추가 선발(수능 30% + 실기 70%, 수능최저 없음). 수능은 국어 백분위×4.5 + 탐구1·2 백분위 각 2.25 + 영어 등급점수×1.0 을 0.3 배율로 환산(수학 미반영). 공연예술학과는 모집단위가 연기/무용으로 나뉘지 않고 학과 단위로 한 번에 선발한다. 2027 수시모집요강 전체에 '무용'이라는 단어가 없고 실기고사도 자유연기·지정연기만 실시하므로 사실상 연기 전형이다."
+      "source_url": "https://admission.inu.ac.kr/submenu.do?menuurl=69HsiUDd88Yz%2f6q8AbV4%2bA%3d%3d&",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 실기고사 시간과 장소는 1월 20일에 공지되고, 지원자 수에 따라 기간이 줄어들 수 있어요. 합격자는 늦어도 2월 5일까지 발표돼요. 연기와 무용을 나누지 않고 학과 하나로 뽑지만 실기는 연기만 봐요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "ckcollege-2027-susi-acting-1cha",
@@ -20438,18 +20478,18 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "실기위주(나군) 연기예술",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "지정연기 + 자유연기 + 질의응답 (총 4분 이내), 실기 배점 700점",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-18",
+      "practical_date_end": "2027-01-24",
+      "announce_date": "2027-02-05",
+      "practical_task": "지정연기(350점) + 자유연기(350점), 질의응답 포함 총 4분 이내. 실기 총점 700점.",
       "quota": "7명",
-      "fee": null,
+      "fee": "60,000원",
       "csat_minimum": null,
       "documents": null,
       "dress_code": null,
-      "preparation": null,
+      "preparation": "신분증과 수험표 지참. 필요한 도구는 개인 지참(1인용 의자는 고사실에 비치, 위험한 소품 사용 불가). 뮤지컬(노래) 및 무용 연기를 위한 반주 MR은 USB 또는 오디오CD 1번 트랙에 필요한 트랙만 담아 지참(뮤지컬 MR 전주는 10초 이내).",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -20515,9 +20555,9 @@
           "note": "2025학년도 정시모집 결과자료(수원대).pdf 3쪽 '2025학년도 정시모집 전형별 최종합격자 성적 [수능]' > 실기우수자전형 > 문화예술융합대학 연기예술. 최종합격자 수능 성적 평균 환산점수 191(300점 만점), 평균등급 6.0. 학생부 교과 성적은 정시에서 미공개라 transcript 필드는 비움."
         }
       ],
-      "source_url": "https://ipsi.suwon.ac.kr/board/notice/read/4058",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강 미공개(홈페이지 정시 모집요강은 2026학년도 자료). 전형일정·전형료는 미확정. 나군 모집. 전형계획의 수능최저학력기준 표에는 고교추천전형·교과우수전형만 기재되어 실기위주 전형의 수능최저 적용 여부는 명시되어 있지 않음. 정원 외 농어촌학생전형[연기예술]도 동일 비율로 선발"
+      "source_url": "https://ipsi.suwon.ac.kr/guide/jungsi",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 실기고사는 나군 전체 기간이 1월 18일부터 24일까지이고, 시간과 장소는 고사 일주일 전에 공지돼요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "howon-2027-susi-acting",
@@ -20721,14 +20761,14 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "일반전형('나'군)",
-      "apply_start": null,
-      "apply_end": null,
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
       "practical_date": "2027-01-18",
       "practical_date_end": "2027-01-24",
-      "announce_date": null,
+      "announce_date": "2027-02-05",
       "practical_task": "① 자유연기: 수험생이 선택한 작품과 장면을 연기(희곡, 뮤지컬, 시나리오 등) ② 특기: 보컬(뮤지컬넘버), 무용, 아크로바틱, 마임, 악기연주 등 연기와 관련된 특기. 자유연기와 특기를 합쳐 4분 이내.",
       "quota": "23명",
-      "fee": null,
+      "fee": "85,000원",
       "csat_minimum": "없음",
       "documents": null,
       "dress_code": "움직임이 편안한 복장 권장. 과도한 화장 금지(색조화장 금지), 미니스커트 자제. 신발 착화 금지(단, 특기나 무용인 경우 무용슈즈만 가능).",
@@ -20801,9 +20841,9 @@
           "note": "입학처 '전년도 입시결과' 게시판 '2024학년도 신입학 내신(수능)등급 결과 및 경쟁률' 첨부 엑셀. 모집·지원·경쟁률은 '경쟁률(일반전형)' 시트 정시 열, 등급은 '내신 및 수능 등급' 시트 정시모집 내신등급 열의 공연미디어학부 연기 행: 최고 3 / 최저 8 / 평균 5.3. 원문 각주상 최고·최저는 대학 반영등급(정수), 평균은 최종등록자 실제 산출등급 평균. 실기 성적·충원 순위는 미공개. 지역인재·농어촌 등 다른 전형은 별도 시트라 제외."
         }
       ],
-      "source_url": "https://www.howon.ac.kr/web/_admission/?sm=major",
-      "verified_at": "2026-08-04",
-      "note": "호원대학교는 산업대학교라 수시모집 지원 횟수 제한이 없다. 본교 지원 시 1개 학부(과)만 지원 가능(복수지원 금지). 실기·면접고사 시간은 2026.9.15(화) 10~14시에 지원자가 홈페이지에서 선착순 예약하고, 9.15 17시 이후 홈페이지에서 확인한다(개별통보 없음). 실기고사 기간은 지원자 수에 따라 연장·변경될 수 있다. 공연미디어학부 수업은 서울 호원취업지원센터가 아닌 본교(군산)에서 진행된다. 공연미디어학부 기획·연출전공은 실기가 아니라 면접(학생부 70 + 면접 30)으로 뽑아 이 공고에서 제외했다. 정시 실기고사 기간은 2027.1.18(월)~1.24(일) 7일이다(전형계획 기준). 2027학년도 정시모집요강이 아직 공개되지 않아(2026-08-04 기준 입학처 정시 게시판에 첨부파일 없음) 원서접수 기간·합격자 발표일·전형료·고사 장소는 확인 불가. 정시는 '나'군이고 수능을 반영하지 않는다(학생부 30 + 실기 70)."
+      "source_url": "https://www.howon.ac.kr/web/_admission/?sm=jungsi",
+      "verified_at": "2026-12-25",
+      "note": "산업대학교라 정시 지원 횟수 제한에 들어가지 않아요. 호원대 안에서는 한 학과만 지원할 수 있어요. 원서접수 마감은 2027년 1월 7일 18시예요. 실기고사는 서울 성내동 호원취업지원센터에서 볼 예정이고, 1월 18일부터 24일 사이에 지원자가 고른 날짜와 시간에 응시해요. 지원자 수에 따라 기간이 바뀔 수 있어요. 합격자 발표는 2월 5일 14시예요. 수업은 군산 본교에서 해요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "howon-2027-jeongsi-musical",
@@ -20813,14 +20853,14 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "일반전형('나'군)",
-      "apply_start": null,
-      "apply_end": null,
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
       "practical_date": "2027-01-18",
       "practical_date_end": "2027-01-24",
-      "announce_date": null,
+      "announce_date": "2027-02-05",
       "practical_task": "① 자유곡 1곡(뮤지컬곡 중 택일, 시창 불가) ② 무용 혹은 자유연기 중 택일. 자유곡과 무용/자유연기를 합쳐 3분 이내.",
       "quota": "20명",
-      "fee": null,
+      "fee": "85,000원",
       "csat_minimum": "없음",
       "documents": null,
       "dress_code": null,
@@ -20903,9 +20943,9 @@
           "note": "입학처 '전년도 입시결과' 게시판 '2024학년도 신입학 내신(수능)등급 결과 및 경쟁률' 첨부 엑셀. 모집·지원·경쟁률은 '경쟁률(일반전형)' 시트 정시 열, 등급은 '내신 및 수능 등급' 시트 정시모집 내신등급 열의 공연미디어학부 뮤지컬 행: 최고 4 / 최저 8 / 평균 6. 원문 각주상 최고·최저는 대학 반영등급(정수), 평균은 최종등록자 실제 산출등급 평균. 실기 성적·충원 순위는 미공개. 지역인재·농어촌 등 다른 전형은 별도 시트라 제외."
         }
       ],
-      "source_url": "https://www.howon.ac.kr/web/_admission/?sm=major",
-      "verified_at": "2026-08-04",
-      "note": "호원대학교는 산업대학교라 수시모집 지원 횟수 제한이 없다. 본교 지원 시 1개 학부(과)만 지원 가능(복수지원 금지). 실기·면접고사 시간은 2026.9.15(화) 10~14시에 지원자가 홈페이지에서 선착순 예약하고, 9.15 17시 이후 홈페이지에서 확인한다(개별통보 없음). 실기고사 기간은 지원자 수에 따라 연장·변경될 수 있다. 공연미디어학부 수업은 서울 호원취업지원센터가 아닌 본교(군산)에서 진행된다. 공연미디어학부 기획·연출전공은 실기가 아니라 면접(학생부 70 + 면접 30)으로 뽑아 이 공고에서 제외했다. 정시 실기고사 기간은 2027.1.18(월)~1.24(일) 7일이다(전형계획 기준). 복장 규정은 수시요강 뮤지컬 실기 안내에 따로 없음. 2027학년도 정시모집요강이 아직 공개되지 않아(2026-08-04 기준 입학처 정시 게시판에 첨부파일 없음) 원서접수 기간·합격자 발표일·전형료·고사 장소는 확인 불가. 정시는 '나'군이고 수능을 반영하지 않는다(학생부 30 + 실기 70)."
+      "source_url": "https://www.howon.ac.kr/web/_admission/?sm=jungsi",
+      "verified_at": "2026-12-25",
+      "note": "산업대학교라 정시 지원 횟수 제한에 들어가지 않아요. 호원대 안에서는 한 학과만 지원할 수 있어요. 원서접수 마감은 2027년 1월 7일 18시예요. 실기고사는 서울 성내동 호원취업지원센터에서 볼 예정이고, 1월 18일부터 24일 사이에 지원자가 고른 날짜와 시간에 응시해요. 지원자 수에 따라 기간이 바뀔 수 있어요. 합격자 발표는 2월 5일 14시예요. 수업은 군산 본교에서 해요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "anyang-2027-susi-acting",
@@ -21006,18 +21046,18 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "실기/실적위주 실기우수자(다군)",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "실기평가(지정연기) : 전공과 관련된 연기 평가, 고사 당일 본교에서 지정대사 배부 / 특기평가 : 춤, 노래, 마임, 마술, 무술, 악기연주 등 특기와 개성 표현을 통해 창의력·표현력·잠재력·발전가능성 등 평가 / 질의응답 : 전공에 대한 열의 및 전공지식에 대한 평가",
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-27",
+      "practical_date_end": "2027-01-30",
+      "announce_date": "2027-02-05",
+      "practical_task": "① 실기평가(지정연기): 실기고사 당일 본교에서 배부하는 대사 지정 연기. ② 특기평가: 수험생이 준비한 춤, 노래, 마임, 마술, 무술, 악기연주 등 특기와 개성 표현을 통해 창의력, 표현력, 잠재력, 발전가능성 등 평가. ③ 질의응답: 심사위원의 질문에 대한 응답을 통해서 전공에 대한 열의 및 전공 지식평가. 1인당 4분 내외.",
       "quota": "6명",
-      "fee": null,
+      "fee": "75,000원",
       "csat_minimum": null,
       "documents": null,
       "dress_code": null,
-      "preparation": null,
+      "preparation": "수험표와 신분증 지참. 필요한 음악 및 MR은 USB에 저장하여 지참(MP3, WMA). 칼, 총, 각목, 유리 등 위험한 소품은 소지 불가.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -21083,9 +21123,9 @@
           "note": "2025학년도 신입학 정시 입시결과 PDF 3쪽 '다군 실기/실적위주(실기우수자)' 공연예술학과(안양). 최종 등록자 성적 평균 42.67 / 최저 27.50(수능 반영 환산 성적으로 보이며 학생부 교과 성적은 미공개라 transcript 필드는 비움). 추합인원 0(최초 합격 인원이 모두 등록), 추합률 0%. 모집인원은 수시 이월인원 포함."
         }
       ],
-      "source_url": "https://enter.anyang.ac.kr/10000012?mode=view&bbs_seq=6988&",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강 미공개(홈페이지 정시 모집요강은 2026학년도 자료). 전형일정·전형료는 미확정. 다군 모집. 시행계획에 정시 수능최저학력기준 언급 없음"
+      "source_url": "https://enter.anyang.ac.kr/10000018",
+      "verified_at": "2026-12-25",
+      "note": "원서접수 마감은 2027년 1월 7일 18시예요. 고사 시간과 장소는 1월 20일에 공지될 예정이고, 응시 인원이 많으면 실기고사 날짜가 늘어날 수 있어요. 수시에서 다 못 뽑은 인원이 정시로 넘어와 모집인원이 바뀔 수 있어요."
     },
     {
       "id": "hongik-2027-susi-musical",
@@ -21228,18 +21268,18 @@
       "admission_year": 2027,
       "track": "정시",
       "screening": "실기/실적위주 공연예술우수자전형 (서울캠퍼스, 나군)",
-      "apply_start": null,
-      "apply_end": null,
-      "practical_date": null,
-      "practical_date_end": null,
-      "announce_date": null,
-      "practical_task": "실기평가 내용은 '공연 관련 소양, 창의성, 표현능력 등 뮤지컬 연기자로서의 역량을 종합적으로 평가'(2027학년도 입학전형 시행계획). 세부 실기 과제·배점·고사시간은 2027학년도 정시 모집요강이 아직 공개되지 않아 확인하지 못함(시행계획에도 '자세한 내용은 추후 본교 모집요강을 확인할 것'으로만 안내). 수능 필수 응시영역은 (국어, 수학, 탐구(사회/과학)) 중 택2, 영어, 한국사이며, 탐구영역은 반드시 두 과목을 응시해야 함. 수능 반영은 택2 각 40% + 영어 20%이고, 탐구를 선택한 경우 두 과목의 표준점수 합을 반영. 한국사는 1~3등급 10점 가산, 4등급부터 등급별로 0.1점씩 차감 후 가산. 영어등급 환산점수: 1등급 100 · 2등급 95 · 3등급 88 · 4등급 79 · 5등급 68 · 6등급 55 · 7등급 40 · 8등급 23 · 9등급 4점.",
-      "quota": "0명 (뮤지컬전공은 수시모집 미충원 인원 발생 시 이월인원을 모집함) ※ 정시 공연예술우수자전형 모집인원 2명은 전원 실용음악전공",
-      "fee": null,
+      "apply_start": "2027-01-04",
+      "apply_end": "2027-01-07",
+      "practical_date": "2027-01-21",
+      "practical_date_end": "2027-01-22",
+      "announce_date": "2027-02-05",
+      "practical_task": "가창(1분 30초 이내, 25점): 뮤지컬 삽입곡 중 자유곡 1곡(외국곡도 가능하나 한국어 가창만 허용), 전주는 2마디를 넘지 않아야 하고 반드시 하이라이트를 포함. 연기(1분 이내, 15점): 자유연기 형식, 대사 구사 능력을 판단할 만한 독백. 뮤지컬 댄스(1분 이내, 20점): 자유형식(한국무용, 현대무용, 발레, 재즈댄스 등). 실기고사 후 간단한 질의응답 및 추가과제를 요구할 수 있음.",
+      "quota": "미정 (수시모집 미충원 인원 발생 시 이월인원을 모집함)",
+      "fee": "95,000원",
       "csat_minimum": "없음",
       "documents": null,
-      "dress_code": null,
-      "preparation": null,
+      "dress_code": "연습복 차림의 단정한 복장을 권하며 액세서리, 소품 소지 등은 금지.",
+      "preparation": "가창 반주는 MR이나 무반주(반주자 동행 금지). 가창 MR과 댄스 반주용 음원은 USB 메모리에 mp3 파일로 저장하여 고사 당일 제출.",
       "designated_works": [],
       "essay_questions": [],
       "weights": {
@@ -21250,20 +21290,40 @@
       "stages": [],
       "practical_items": [
         {
-          "category": "audition_etc",
-          "label": "실기평가(뮤지컬 연기자로서의 역량 종합 평가)",
+          "category": "song",
+          "label": "가창",
           "required": true,
-          "time_limit_sec": null,
-          "count": null,
-          "weight": 60,
+          "time_limit_sec": 90,
+          "count": 1,
+          "weight": null,
           "stage": null,
-          "note": "2027학년도 입학전형 시행계획에는 평가내용만 제시되어 있고 세부 실기 종목·배점·시간은 정시 모집요강 공개 후 확인 필요"
+          "note": "25점. 뮤지컬 삽입곡 중 자유곡 1곡, 한국어 가창만 허용"
+        },
+        {
+          "category": "free_acting",
+          "label": "연기",
+          "required": true,
+          "time_limit_sec": 60,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": "15점. 독백"
+        },
+        {
+          "category": "dance",
+          "label": "뮤지컬 댄스",
+          "required": true,
+          "time_limit_sec": 60,
+          "count": 1,
+          "weight": null,
+          "stage": null,
+          "note": "20점. 자유형식"
         }
       ],
       "results": [],
-      "source_url": "https://www.hongik.ac.kr/kr/admission/notice-admission.do?mode=view&articleNo=136085",
-      "verified_at": "2026-08-04",
-      "note": "2027학년도 정시 모집요강은 아직 미공개(입학처 정시 모집요강 최신본이 2026학년도)이므로 원서접수·실기고사·합격자 발표 일정, 전형료, 세부 실기 과제는 확인 불가. 수능 최저학력기준 항목은 시행계획 정시 공연예술우수자전형에 별도로 규정되어 있지 않음(수능이 40% 전형요소로 직접 반영됨). 지원자격: 국내 고등학교 졸업(예정)자 또는 관계 법령에 의해 고등학교 졸업자와 동등 이상의 학력이 있다고 인정된 자로서 2027학년도 대학수학능력시험에 응시한 자. 학교폭력 가해자 조치사항은 제1호 1%, 제2호 2%, 제3호 3%, 제4·5호 100%(0점 부여), 제6~9호 부적합으로 최종 총점 대비 감점됨. ※ 2026학년도 정시에서도 뮤지컬전공 자체 모집인원은 없었으므로 전년도 정시 입시결과 자료가 없음."
+      "source_url": "https://www.hongik.ac.kr/kr/admission/recruitment-regular.do?mode=view&articleNo=155914",
+      "verified_at": "2026-12-25",
+      "note": "수시에서 다 못 뽑은 인원이 있을 때만 뽑아요. 지원하기 전에 입학관리본부 홈페이지에서 최종 모집인원을 확인해야 해요. 원서접수 마감은 2027년 1월 7일 18시예요. 실기고사 일시와 장소는 1월 19일에 공지되고, 기간은 지원 현황에 따라 바뀔 수 있어요. 수능은 국어·수학·탐구 중 2개를 40%씩, 영어를 20% 반영하고 한국사는 가산점이에요."
     }
   ]
 }

@@ -43,6 +43,9 @@ class ExpoPushSender implements PushSender {
     /** Expo 는 요청 하나에 메시지를 100건까지 받고, 넘으면 요청 전체를 HTTP 400 으로 거절한다. */
     private static final int MAX_MESSAGES_PER_REQUEST = 100;
 
+    /** 보낸 내용이 틀렸다는 답. 자격(401·403)과 한도(429)는 나눠 보내도 같은 답이라 넣지 않는다. */
+    private static final Set<Integer> REJECTED_REQUEST = Set.of(400, 413, 422);
+
     private static final int MAX_ATTEMPTS = 3;
     private static final long[] BACKOFF_MILLIS = {300, 1000};
 
@@ -103,6 +106,9 @@ class ExpoPushSender implements PushSender {
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(messages)))
                     .build();
             HttpResponse<String> response = sendWithRetry(request);
+            if (REJECTED_REQUEST.contains(response.statusCode()) && messages.size() > 1) {
+                return sendHalves(messages, response.statusCode());
+            }
             if (response.statusCode() / 100 != 2) {
                 LOGGER.warning("expo push rejected: HTTP " + response.statusCode());
                 failureReporter.report(
@@ -127,6 +133,21 @@ class ExpoPushSender implements PushSender {
                     new FailureContext("ExpoPushSender.send"));
         }
         return List.of();
+    }
+
+    /**
+     * Expo 는 토큰 하나가 틀리거나 다른 Expo 프로젝트의 것이어도 함께 보낸 묶음을 통째로 거절한다. 한 회원의 토큰 때문에 다른 회원의
+     * 알림이 버려지지 않게 반씩 나눠 다시 보낸다. 혼자서도 거절된 토큰을 지우지는 않는다 — 우리 요청의 꼴이 틀려도 같은 답이 와서 모두의
+     * 토큰을 지우게 된다.
+     */
+    private List<String> sendHalves(List<PushMessage> messages, int rejected) {
+        LOGGER.warning("expo push rejected a request of " + messages.size() + ": HTTP " + rejected + ", sending it in halves");
+        int half = messages.size() / 2;
+        List<String> unregistered = new ArrayList<>(sendChunk(messages.subList(0, half)));
+        if (!Thread.currentThread().isInterrupted()) {
+            unregistered.addAll(sendChunk(messages.subList(half, messages.size())));
+        }
+        return unregistered;
     }
 
     /** 연결 실패·입출력 오류만 다시 시도한다. HTTP 응답이 온 경우는 그대로 돌려준다. */

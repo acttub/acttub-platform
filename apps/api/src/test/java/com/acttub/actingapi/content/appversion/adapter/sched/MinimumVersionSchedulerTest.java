@@ -21,7 +21,7 @@ class MinimumVersionSchedulerTest {
 
     private static MinimumVersionService service(MinimumVersionStore store) {
         return new MinimumVersionService(platform -> Optional.of(new AppVersion(1, 2, 0)), store,
-                (platform, from, to, live) -> { }, Duration.ZERO, Clock.systemUTC());
+                (platform, from, to, live) -> { }, new RecordingFailureReporter(), Duration.ZERO, Clock.systemUTC());
     }
 
     @Test

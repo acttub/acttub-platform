@@ -211,7 +211,7 @@ class AuditionRepositoryIT {
                 sparse("otr", "ended-31", TODAY.minusDays(31), TODAY.minusDays(60)),
                 sparse("otr", "posted-180", null, TODAY.minusDays(180)),
                 sparse("otr", "posted-181", null, TODAY.minusDays(181)),
-                sparse("otr", "old-but-ending", TODAY, TODAY.minusDays(400))), NOW);
+                sparse("otr", "old-but-ending", TODAY, TODAY.minusDays(360))), NOW);
 
         assertThat(postings.deleteExpired(TODAY)).isEqualTo(2);
         assertThat(postings.deleteExpired(TODAY)).isZero();

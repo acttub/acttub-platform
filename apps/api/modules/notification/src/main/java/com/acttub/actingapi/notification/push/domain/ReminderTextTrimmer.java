@@ -3,6 +3,7 @@ package com.acttub.actingapi.notification.push.domain;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -30,6 +31,9 @@ public final class ReminderTextTrimmer {
             quoted("\"[^\"]*\""), quoted("\u201C[^\u201D]*\u201D"), quoted("\u2018[^\u2019]*\u2019"),
             quoted("'[^']*'"), quoted("\u300C[^\u300D]*\u300D"), quoted("\u300E[^\u300F]*\u300F"));
     private static final Pattern STRAY_QUOTE = Pattern.compile("[\"\u201C\u201D\u2018\u2019'\u300C\u300D\u300E\u300F]");
+    /** 영어 낱말 안의 아포스트로피(can't). 따옴표로 읽으면 대사의 앞뒤가 갈려 지울 말과 달라진다. 다듬는 동안만 다른 글자로 둔다. */
+    private static final Pattern WORD_APOSTROPHE = Pattern.compile("(?<=[A-Za-z])['\u2019](?=[A-Za-z])");
+    private static final String HELD_APOSTROPHE = "\u02BC";
     private static final Pattern EMPTY_BRACKETS = Pattern.compile("\\(\\s*\\)|\\[\\s*]|\\{\\s*}");
     private static final Pattern SPACES = Pattern.compile("\\s+");
     private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?\u3002\uFF01\uFF1F\u2026])\\s+");
@@ -57,8 +61,22 @@ public final class ReminderTextTrimmer {
 
     private static void addTerm(List<String> terms, String raw, int minLength) {
         if (raw == null) return;
-        String normalized = SPACES.matcher(raw).replaceAll(" ").trim();
-        if (normalized.codePointCount(0, normalized.length()) >= minLength) terms.add(normalized);
+        String held = holdApostrophes(raw);
+        // 본문에서는 따옴표 안의 말이 먼저 지워지므로, 따옴표가 든 대사는 그 자리를 뺀 꼴도 지운다.
+        for (String form : new LinkedHashSet<>(List.of(withoutQuoteMarks(held), withoutQuoteMarks(withoutQuoted(held))))) {
+            if (form.codePointCount(0, form.length()) >= minLength) terms.add(form);
+        }
+    }
+
+    private static String holdApostrophes(String text) { return WORD_APOSTROPHE.matcher(text).replaceAll(HELD_APOSTROPHE); }
+
+    private static String withoutQuoted(String text) {
+        for (Pattern quoted : QUOTED) text = quoted.matcher(text).replaceAll(" ");
+        return text;
+    }
+
+    private static String withoutQuoteMarks(String text) {
+        return SPACES.matcher(STRAY_QUOTE.matcher(text).replaceAll(" ")).replaceAll(" ").trim();
     }
 
     /** 숙제 본문: 노트의 다음 촬영 지시를 다듬은 글. 쓸 수 없으면 {@link #FALLBACK_BODY}(언어에 맞는 말). */
@@ -80,17 +98,13 @@ public final class ReminderTextTrimmer {
      */
     public static Optional<String> clean(String raw, Collection<String> sensitive, int maxChars, Pick pick, boolean korean) {
         if (raw == null || raw.isBlank()) return Optional.empty();
-        String text = raw;
-        for (Pattern quoted : QUOTED) text = quoted.matcher(text).replaceAll(" ");
-        text = STRAY_QUOTE.matcher(text).replaceAll(" ");
-        text = SPACES.matcher(text).replaceAll(" ").trim();
+        String text = withoutQuoteMarks(withoutQuoted(holdApostrophes(raw)));
         List<String> terms = new ArrayList<>(orEmpty(sensitive));
         terms.sort(Comparator.comparingInt(String::length).reversed());
         for (String term : terms) {
-            if (term == null || term.isBlank()) continue;
-            String normalized = SPACES.matcher(term).replaceAll(" ").trim();
-            text = Pattern.compile(Pattern.quote(normalized) + "(?:" + PARTICLE + ")?").matcher(text).replaceAll(" ");
+            text = Pattern.compile(Pattern.quote(term) + "(?:" + PARTICLE + ")?").matcher(text).replaceAll(" ");
         }
+        text = text.replace(HELD_APOSTROPHE, "'");
         text = EMPTY_BRACKETS.matcher(text).replaceAll(" ");
         text = SPACES.matcher(text).replaceAll(" ").trim();
         text = LEADING_JUNK.matcher(text).replaceFirst("");

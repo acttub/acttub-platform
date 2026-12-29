@@ -1,6 +1,7 @@
 package com.acttub.actingapi.notification.push;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -23,7 +24,6 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.notification.push.domain.PracticeReminderPolicy;
 import com.acttub.actingapi.notification.push.app.PracticeReminderRepository;
 import com.acttub.actingapi.notification.push.app.PracticeReminderRepository.Candidate;
 import com.acttub.actingapi.notification.push.app.PushOpenRepository;
@@ -62,7 +62,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class PushRepositoryIT {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 10, 21);
-    private static final Instant WINDOW = TODAY.minusDays(7).atStartOfDay(PracticeReminderPolicy.SEOUL).toInstant();
+    private static final Instant WINDOW = TODAY.minusDays(7).atStartOfDay(SEOUL).toInstant();
 
     @Value("${spring.datasource.url}")
     private String databaseUrl;
@@ -352,7 +352,8 @@ class PushRepositoryIT {
         assertThat(statementsOf(() -> {
             tokens.register(user, "ExponentPushToken[statements]", "ios", "0.1.2");
             return null;
-        })).containsExactly("select users for update", "insert push_tokens on conflict returning");
+        })).containsExactly(
+                "select users for update", "insert push_tokens on conflict returning", "delete push_tokens");
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", user);
         assertThat(statementsOf(() -> {
             tokens.register(user, "ExponentPushToken[inactive]", "ios", "0.1.2");
@@ -363,7 +364,7 @@ class PushRepositoryIT {
             return null;
         })).containsExactly("delete push_tokens");
         assertThat(statementsOf(() -> tokens.analysisDoneTargets(UUID.randomUUID()))).containsExactly("select push_tokens");
-        assertThat(statementsOf(() -> tokens.scriptSplitTargets(user))).containsExactly("select push_tokens");
+        assertThat(statementsOf(() -> tokens.inviteRewardTargets(user))).containsExactly("select push_tokens");
         assertThat(statementsOf(() -> tokens.pronunciationReportTargets(user, "1.1.4"))).containsExactly("select push_tokens");
         assertThat(statementsOf(() -> {
             opens.record(user, "evening_reminder", "general", "general.a", "ios", "0.1.2");
@@ -484,7 +485,7 @@ class PushRepositoryIT {
     }
 
     private static Timestamp kst(String dateTime) {
-        return Timestamp.from(LocalDateTime.parse(dateTime).atZone(PracticeReminderPolicy.SEOUL).toInstant());
+        return Timestamp.from(LocalDateTime.parse(dateTime).atZone(SEOUL).toInstant());
     }
 
     /** 리마인드 토글을 켠 활성 회원. 가입이 이틀 전이라 연습 전 회원으로 후보가 된다(토큰이 있으면). */

@@ -5,8 +5,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.acttub.actingapi.content.ads.app.AdService;
 import com.acttub.actingapi.content.ads.domain.Ad;
 import com.acttub.actingapi.content.ads.domain.AdDraft;
+import com.acttub.actingapi.content.ads.domain.AdPicker;
 import com.acttub.actingapi.content.ads.domain.AdStats;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
@@ -56,7 +58,45 @@ final class AdAdminDtos {
     }
 
     @Schema(name = "AdminAdList", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-    record AdminAdList(@Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<AdminAd> ads) {
+    record AdminAdList(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<AdminAd> ads,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<AdminAdSlot> slots) {
+    }
+
+    @Schema(name = "AdminAdSlot", additionalProperties = Schema.AdditionalPropertiesValue.FALSE,
+            description = "광고 칸 하나. 직접 광고를 이 칸에 붙이려면 size 규격 이미지가 있어야 한다. full_screen 은 AdMob 전면 광고만 "
+                    + "나가는 칸이라 광고를 붙이지 않는다. showing 은 첫 연습을 끝낸 무료 회원에게 지금 나가는 것과 그 몫이다. "
+                    + "Pro 는 어느 칸이든 광고가 없다.")
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record AdminAdSlot(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String key,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    allowableValues = {"LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE"}) String size,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int width,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int height,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"BROWSE", "PRACTICE"}) String phase,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean fullScreen,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<AdminAdShare> showing) {
+
+        static AdminAdSlot of(AdService.SlotShowing row) {
+            var slot = row.slot();
+            return new AdminAdSlot(slot.key(), slot.size().name(), slot.size().width(), slot.size().height(),
+                    slot.phase().name(), slot.fullScreen(), row.showing().stream().map(AdminAdShare::of).toList());
+        }
+    }
+
+    @Schema(name = "AdminAdShare", additionalProperties = Schema.AdditionalPropertiesValue.FALSE,
+            description = "칸에 나가는 것 하나. ad_id 는 DIRECT·HOUSE 일 때 ads 의 id 이고, NETWORK(AdMob)·NONE(안 나감)이면 null 이다.")
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record AdminAdShare(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"DIRECT", "HOUSE", "NETWORK", "NONE"})
+            String kind,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) UUID adId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "몫(%), 소수 한 자리") double percent) {
+
+        static AdminAdShare of(AdPicker.Share share) {
+            return new AdminAdShare(share.kind().name(), share.ad() == null ? null : share.ad().id(), share.percent());
+        }
     }
 
     @Schema(name = "AdminAd", additionalProperties = Schema.AdditionalPropertiesValue.FALSE,

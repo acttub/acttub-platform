@@ -1,5 +1,6 @@
 package com.acttub.actingapi.content.appversion.adapter;
 
+import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.content.appversion.app.MinimumRaiseNotifier;
 import com.acttub.actingapi.content.appversion.app.MinimumVersionService;
 import com.acttub.actingapi.content.appversion.app.MinimumVersionStore;
@@ -24,7 +25,9 @@ class AppVersionConfiguration {
             StoreVersions stores,
             MinimumVersionStore store,
             MinimumRaiseNotifier notifier,
+            FailureReporter failures,
             @Value("${MIN_VERSION_SETTLE_HOURS:6}") long settleHours) {
-        return new MinimumVersionService(stores, store, notifier, Duration.ofHours(Math.max(0, settleHours)), Clock.systemUTC());
+        return new MinimumVersionService(stores, store, notifier, failures,
+                Duration.ofHours(Math.max(0, settleHours)), Clock.systemUTC());
     }
 }

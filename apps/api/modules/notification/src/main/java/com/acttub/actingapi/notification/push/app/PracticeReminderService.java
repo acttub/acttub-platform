@@ -1,5 +1,7 @@
 package com.acttub.actingapi.notification.push.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -50,9 +52,11 @@ public class PracticeReminderService {
     public void sendDue() {
         try {
             Instant now = clock.instant();
+            // 밤에는 어떤 알림도 내지 않으므로 후보도 찾지 않는다.
+            if (PracticeReminderPolicy.inQuietHours(now)) return;
             LocalDate today = PracticeReminderPolicy.kstDate(now);
             Instant windowStart = today.minusDays(PracticeReminderPolicy.MAX_SKIPPED_DAYS)
-                    .atStartOfDay(PracticeReminderPolicy.SEOUL).toInstant();
+                    .atStartOfDay(SEOUL).toInstant();
             List<PushMessage> messages = new ArrayList<>();
             for (Candidate candidate : reminders.candidates(today, windowStart, minimumVersion)) {
                 try {

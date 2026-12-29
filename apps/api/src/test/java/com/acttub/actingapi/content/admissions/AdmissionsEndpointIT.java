@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -61,6 +62,45 @@ class AdmissionsEndpointIT {
         for (String field : List.of(
                 "designated_works", "essay_questions", "stages", "practical_items", "results")) {
             assertThat(notice.path(field).isArray()).as(field).isTrue();
+        }
+    }
+
+    @Test
+    void listViewKeepsTheShapeAndFillsOnlyWhatTheListReads() throws Exception {
+        JsonNode all = getJson("/v2/admissions", 200);
+        JsonNode list = getJson("/v2/admissions?view=list", 200);
+
+        assertThat(list.path("updated_at")).isEqualTo(all.path("updated_at"));
+        assertThat(list.path("disclaimer")).isEqualTo(all.path("disclaimer"));
+        assertFilledOnly(list.path("universities"), all.path("universities"),
+                Set.of("id", "name", "admission_url", "region", "campus", "type"));
+        assertFilledOnly(list.path("notices"), all.path("notices"),
+                Set.of("id", "university_id", "department", "discipline", "admission_year", "track", "screening",
+                        "apply_start", "apply_end", "practical_date", "csat_minimum", "practical_items"));
+        for (int i = 0; i < all.path("notices").size(); i++) {
+            assertFilledOnly(list.path("notices").get(i).path("practical_items"),
+                    all.path("notices").get(i).path("practical_items"), Set.of("category"));
+        }
+        assertThat(getJson("/v2/admissions?view=other", 200)).isEqualTo(all);
+    }
+
+    /** 같은 줄이 같은 순서로 있고, {@code filled} 는 전량과 같고, 나머지 칸은 있되 비어 있다. 딸린 줄은 부르는 쪽이 따로 본다. */
+    private static void assertFilledOnly(JsonNode listed, JsonNode full, Set<String> filled) {
+        assertThat(listed).hasSize(full.size());
+        for (int i = 0; i < full.size(); i++) {
+            JsonNode row = listed.get(i);
+            JsonNode source = full.get(i);
+            assertThat(row.propertyNames()).containsExactlyElementsOf(source.propertyNames());
+            for (String field : source.propertyNames()) {
+                if ("practical_items".equals(field)) {
+                    continue;
+                }
+                if (filled.contains(field)) {
+                    assertThat(row.path(field)).as(field).isEqualTo(source.path(field));
+                } else {
+                    assertThat(row.path(field).isNull() || row.path(field).isArray() && row.path(field).isEmpty()).as(field).isTrue();
+                }
+            }
         }
     }
 

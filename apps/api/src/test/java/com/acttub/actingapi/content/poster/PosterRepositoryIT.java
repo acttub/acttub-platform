@@ -211,7 +211,7 @@ class PosterRepositoryIT {
     }
 
     @Test
-    @DisplayName("history 는 시작 전인 것만 빼고(꺼진 것·끝난 것 포함) 플랫폼·언어가 맞는 것을 시작 시각(없으면 만든 시각) 늦은 것부터(같으면 id 작은 것부터) limit 개 낸다")
+    @DisplayName("history 는 켠 적 없는 것과 시작 전인 것만 빼고(꺼진 것·끝난 것 포함) 플랫폼·언어가 맞는 것을 시작 시각(없으면 만든 시각) 늦은 것부터(같으면 id 작은 것부터) limit 개 낸다")
     void historyKeepsEndedAndInactiveAndOrdersByStartOrCreation() {
         row(id(1), "started-early", null, true, 0, now.minusSeconds(300), null, "{ios}", now, now);
         row(id(3), "created-tie", null, false, 0, null, now.minusSeconds(1), "{ios}", now.minusSeconds(60), now);
@@ -220,6 +220,8 @@ class PosterRepositoryIT {
         row(id(5), "not-yet", null, true, 0, now.plusSeconds(1), null, "{ios}", now, now);
         row(id(6), "android-only", null, true, 0, null, null, "{android}", now, now);
         row(id(7), "english", "en", true, 0, null, null, "{ios}", now, now);
+        row(id(8), "never-on", null, false, 0, null, null, "{ios,android}", now, now);
+        jdbc.update("UPDATE app_posters SET first_active_at=NULL WHERE id=?", id(8));
 
         assertThat(posters.history("ios", "ko", now, 50)).extracting(Poster::id)
                 .containsExactly(id(4), id(2), id(3), id(1));
@@ -526,8 +528,9 @@ class PosterRepositoryIT {
     private void row(UUID id, String slug, String locale, boolean active, int priority, Instant startsAt, Instant endsAt,
             String platforms, Instant createdAt, Instant updatedAt) {
         jdbc.update("""
-                INSERT INTO app_posters(id,slug,locale,active,priority,starts_at,ends_at,platforms,title,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?::text[],'제목',?,?)
+                INSERT INTO app_posters(id,slug,locale,active,priority,starts_at,ends_at,platforms,title,created_at,updated_at,
+                                        first_active_at)
+                VALUES (?,?,?,?,?,?,?,?::text[],'제목',?,?,now())
                 """, id, slug, locale, active, priority, utc(startsAt), utc(endsAt), platforms, utc(createdAt),
                 utc(updatedAt));
     }

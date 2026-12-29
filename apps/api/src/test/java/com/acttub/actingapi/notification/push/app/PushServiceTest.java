@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.DisplayName;
@@ -18,7 +20,7 @@ class PushServiceTest {
     private final RecordingSender sender = new RecordingSender();
     private final RecordingFailureReporter failures = new RecordingFailureReporter();
     private final PushService service = new PushService(tokens, (user, kind, reminderKind, templateId, platform, version) -> { }, sender, failures,
-            "1.1.4");
+            Runnable::run, "1.1.4");
 
     @Test
     void analysisCompletionSendsToEveryDeviceOfTheSessionOwner() {
@@ -27,7 +29,7 @@ class PushServiceTest {
                 new PushTarget("ExponentPushToken[aaa]", "ko"),
                 new PushTarget("ExponentPushToken[bbb]", "ko"));
 
-        service.onAnalysisComplete(sessionId);
+        service.onAnalysisComplete(sessionId, UUID.randomUUID());
 
         assertThat(sender.sent).hasSize(2);
         assertThat(sender.sent)
@@ -51,7 +53,7 @@ class PushServiceTest {
                 new PushTarget("ko", "ko"),
                 new PushTarget("en", "en"));
 
-        service.onAnalysisComplete(UUID.randomUUID());
+        service.onAnalysisComplete(UUID.randomUUID(), UUID.randomUUID());
 
         assertThat(sender.sent).extracting(PushMessage::title).containsExactly(
                 "분석이 끝났어요", "분석이 끝났어요", "분석이 끝났어요", "분석이 끝났어요", "Your analysis is ready");
@@ -67,7 +69,7 @@ class PushServiceTest {
     void analysisCompletionWithoutTokensSendsNothing() {
         tokens.forSession = List.of();
 
-        service.onAnalysisComplete(UUID.randomUUID());
+        service.onAnalysisComplete(UUID.randomUUID(), UUID.randomUUID());
 
         // 토큰이 없으면(등록 안 함·권한 거부·분석 완료 토글 꺼짐) 발송 자체를 시도하지 않는다.
         assertThat(sender.sent).isEmpty();
@@ -80,7 +82,7 @@ class PushServiceTest {
         tokens.forSession = List.of(new PushTarget("ExponentPushToken[alive]", "ko"), new PushTarget("ExponentPushToken[gone]", "ko"));
         sender.unregistered = List.of("ExponentPushToken[gone]");
 
-        service.onAnalysisComplete(UUID.randomUUID());
+        service.onAnalysisComplete(UUID.randomUUID(), UUID.randomUUID());
 
         assertThat(tokens.removed).containsExactly("ExponentPushToken[gone]");
     }
@@ -91,34 +93,9 @@ class PushServiceTest {
         tokens.forSession = List.of(new PushTarget("ExponentPushToken[aaa]", "ko"));
         sender.failure = new IllegalStateException("expo is down");
 
-        assertThatCode(() -> service.onAnalysisComplete(UUID.randomUUID())).doesNotThrowAnyException();
+        assertThatCode(() -> service.onAnalysisComplete(UUID.randomUUID(), UUID.randomUUID())).doesNotThrowAnyException();
 
         assertThat(failures.contexts()).containsExactly("PushService.onAnalysisComplete");
-    }
-
-    @Test
-    @DisplayName("SOMA-960: 대본 나누기가 끝나면 그 회원의 단말마다 알리고, 제목 없이 대본 id 만 싣는다. 실패는 새지 않고 보고된다")
-    void scriptSplitSendsToEveryDeviceOfTheUser() {
-        UUID userId = UUID.randomUUID();
-        UUID scriptId = UUID.randomUUID();
-        tokens.forUser = List.of(new PushTarget("ExponentPushToken[ko]", "ko"), new PushTarget("ExponentPushToken[en]", "en"));
-
-        service.onScriptSplit(userId, scriptId);
-
-        assertThat(tokens.askedUser).isEqualTo(userId);
-        assertThat(sender.sent).extracting(PushMessage::title).containsExactly("대본을 다 나눴어요", "Your script is ready");
-        assertThat(sender.sent).allSatisfy(message -> assertThat(message.data())
-                .isEqualTo(Map.of("kind", "script_split_complete", "script_id", scriptId.toString())));
-
-        sender.sent.clear();
-        tokens.forUser = List.of();
-        service.onScriptSplit(userId, scriptId);
-        assertThat(sender.sent).isEmpty();
-
-        tokens.forUser = List.of(new PushTarget("ExponentPushToken[ko]", "ko"));
-        sender.failure = new IllegalStateException("expo is down");
-        assertThatCode(() -> service.onScriptSplit(userId, scriptId)).doesNotThrowAnyException();
-        assertThat(failures.contexts()).containsExactly("PushService.onScriptSplit");
     }
 
     @Test
@@ -170,6 +147,33 @@ class PushServiceTest {
         sender.failure = new IllegalStateException("expo down");
         assertThatCode(() -> service.onDirectMessage(recipient, conversation, "배우A")).doesNotThrowAnyException();
         assertThat(failures.contexts()).containsExactly("PushService.onDirectMessage");
+    }
+
+    @Test
+    @DisplayName("요청 안에서 생긴 알림(새 메시지·초대 보상)은 보내기를 맡기고 바로 돌아온다. 맡길 자리가 없으면 버리고 보고하며 밖으로 던지지 않는다")
+    void notificationsRaisedInsideARequestAreSentInTheBackground() {
+        tokens.forUser = List.of(new PushTarget("ExponentPushToken[ko]", "ko"));
+        List<Runnable> queued = new ArrayList<>();
+        PushService background = service(queued::add);
+
+        background.onDirectMessage(UUID.randomUUID(), UUID.randomUUID(), "니나");
+        background.onInviteRewarded(UUID.randomUUID(), true);
+
+        assertThat(sender.calls).as("부른 쪽은 보내기 전에 돌아온다").isZero();
+        queued.forEach(Runnable::run);
+        assertThat(sender.sent).hasSize(2);
+
+        PushService full = service(send -> {
+            throw new RejectedExecutionException("queue is full");
+        });
+        assertThatCode(() -> full.onDirectMessage(UUID.randomUUID(), UUID.randomUUID(), "니나")).doesNotThrowAnyException();
+        assertThat(sender.sent).hasSize(2);
+        assertThat(failures.reports()).hasSize(1);
+    }
+
+    private PushService service(Executor background) {
+        return new PushService(tokens, (user, kind, reminderKind, templateId, platform, version) -> { }, sender, failures,
+                background, "1.1.4");
     }
 
     @Test
@@ -230,7 +234,7 @@ class PushServiceTest {
         }
 
         @Override
-        public List<PushTarget> scriptSplitTargets(UUID userId) {
+        public List<PushTarget> inviteRewardTargets(UUID userId) {
             askedUser = userId;
             return forUser;
         }

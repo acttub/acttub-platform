@@ -4,13 +4,19 @@ import com.acttub.actingapi.content.appversion.domain.AppVersion;
 import com.acttub.actingapi.content.appversion.domain.MinimumRaise;
 import com.acttub.actingapi.content.appversion.domain.MinimumVersionState;
 import com.acttub.actingapi.content.appversion.domain.StorePlatform;
+import com.acttub.actingapi.platform.observability.ExternalFailure;
+import com.acttub.actingapi.platform.observability.FailureContext;
+import com.acttub.actingapi.platform.observability.FailureKind;
+import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.security.RaisedMinimums;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,18 +30,27 @@ public class MinimumVersionService implements RaisedMinimums {
 
     private static final Logger LOG = LoggerFactory.getLogger(MinimumVersionService.class);
 
+    /** 스토어를 이만큼 못 읽으면 알린다. */
+    static final Duration UNREAD_LIMIT = Duration.ofDays(1);
+
     private final StoreVersions stores;
     private final MinimumVersionStore store;
     private final MinimumRaiseNotifier notifier;
+    private final FailureReporter failures;
     private final Duration settle;
     private final Clock clock;
+    /** 플랫폼마다 마지막으로 스토어를 읽은 시각. 켠 뒤 처음 확인한 때부터 센다. */
+    private final Map<StorePlatform, Instant> lastRead = new EnumMap<>(StorePlatform.class);
+    private final Set<StorePlatform> reported = EnumSet.noneOf(StorePlatform.class);
     private volatile Map<StorePlatform, AppVersion> raised = Map.of();
 
     public MinimumVersionService(
-            StoreVersions stores, MinimumVersionStore store, MinimumRaiseNotifier notifier, Duration settle, Clock clock) {
+            StoreVersions stores, MinimumVersionStore store, MinimumRaiseNotifier notifier, FailureReporter failures,
+            Duration settle, Clock clock) {
         this.stores = stores;
         this.store = store;
         this.notifier = notifier;
+        this.failures = failures;
         this.settle = settle;
         this.clock = clock;
     }
@@ -58,7 +73,11 @@ public class MinimumVersionService implements RaisedMinimums {
         int count = 0;
         for (StorePlatform platform : StorePlatform.values()) {
             Optional<AppVersion> live = stores.live(platform);
-            if (live.isPresent()) {
+            if (live.isEmpty()) {
+                reportUnread(platform, now);
+            } else {
+                lastRead.put(platform, now);
+                reported.remove(platform);
                 MinimumVersionState state = states.getOrDefault(platform, MinimumVersionState.empty(platform));
                 if (raise(platform, state, live.get(), now)) {
                     count++;
@@ -67,6 +86,21 @@ public class MinimumVersionService implements RaisedMinimums {
         }
         refresh();
         return count;
+    }
+
+    /** 하루 넘게 못 읽으면 한 번 알린다. 다시 읽을 때까지 되풀이하지 않는다. */
+    private void reportUnread(StorePlatform platform, Instant now) {
+        Instant since = lastRead.computeIfAbsent(platform, first -> now);
+        if (stores.configured(platform) && now.isAfter(since.plus(UNREAD_LIMIT)) && reported.add(platform)) {
+            failures.report(new StoreUnread(platform, since), FailureKind.EXTERNAL,
+                    new FailureContext("MinimumVersionService.check." + platform.key()));
+        }
+    }
+
+    private static final class StoreUnread extends RuntimeException implements ExternalFailure {
+        StoreUnread(StorePlatform platform, Instant since) {
+            super(platform.key() + " store version has been unreadable since " + since + " — minimum version stays as is");
+        }
     }
 
     private boolean raise(StorePlatform platform, MinimumVersionState state, AppVersion live, Instant now) {

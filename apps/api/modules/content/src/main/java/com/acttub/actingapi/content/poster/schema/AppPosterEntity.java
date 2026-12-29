@@ -11,7 +11,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * {@code app_posters}(V29·V58·V73) — 앱 첫 화면 공지 포스터 한 장.
+ * {@code app_posters}(V29·V58·V73·V156) — 앱 첫 화면 공지 포스터 한 장.
  *
  * <p>값 목록 칸은 DB 값이자 API 값이라 문자열 그대로 둔다. 허용 값은 DB 의 CHECK 와 {@code PosterRules} 가 지킨다.
  * {@code (slug, COALESCE(locale,''))} 유일은 표현식 유니크 인덱스 {@code uq_app_posters_slug_locale} 가 판정한다.
@@ -87,6 +87,10 @@ public class AppPosterEntity extends AppGeneratedUuidEntity {
 
     @Column(name = "image_bg")
     private String imageBg;
+
+    /** 처음 켠 시각. 켠 적이 없는 초안은 null 이다. */
+    @Column(name = "first_active_at")
+    private Instant firstActiveAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

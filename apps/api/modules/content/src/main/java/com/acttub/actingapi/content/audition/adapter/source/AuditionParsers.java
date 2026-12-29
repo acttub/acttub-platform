@@ -1,5 +1,7 @@
 package com.acttub.actingapi.content.audition.adapter.source;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.io.StringReader;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -19,6 +21,7 @@ import java.util.regex.Pattern;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 
+import com.acttub.actingapi.content.audition.app.AuditionSources.Reading;
 import com.acttub.actingapi.content.audition.domain.AuditionPosting;
 import com.acttub.actingapi.content.audition.domain.AuditionRules;
 import tools.jackson.databind.JsonNode;
@@ -48,11 +51,12 @@ final class AuditionParsers {
     private static final Pattern SHORT_DATE = Pattern.compile("(\\d{2})\\.(\\d{2})\\.(\\d{2})");
     private static final Pattern DOTTED_DATE = Pattern.compile("(\\d{4})\\.(\\d{1,2})\\.(\\d{1,2})");
 
-    static List<AuditionPosting> shinsee(String html) {
+    static Reading shinsee(String html) {
         Document doc = Jsoup.parse(html);
         List<AuditionPosting> out = new ArrayList<>();
         int rows = 0;
         int unreadable = 0;
+        int unreadDeadlines = 0;
         for (Element tr : doc.select("tr")) {
             Element a = tr.selectFirst("a[href*=Audition.aspx?mode=v]");
             List<Element> tds = tr.select("> td");
@@ -66,30 +70,34 @@ final class AuditionParsers {
                 continue;
             }
             String title = a.text().strip();
-            Matcher period = SHORT_DATE.matcher(tds.get(1).text());
+            String period = tds.get(1).text().strip();
             List<LocalDate> dates = new ArrayList<>();
-            while (period.find()) {
-                dates.add(LocalDate.of(2000 + Integer.parseInt(period.group(1)), Integer.parseInt(period.group(2)),
-                        Integer.parseInt(period.group(3))));
+            for (Matcher found = SHORT_DATE.matcher(period); found.find();) {
+                dates.add(date("20" + found.group(1), found.group(2), found.group(3)));
             }
+            boolean periodRead = dates.size() == 2 && !dates.contains(null);
             LocalDate posted = dotted(tds.get(3).text());
             if (posted == null) {
                 unreadable++;
                 continue;
             }
+            String status = blankToNull(tds.get(2).text());
+            if (!periodRead && AuditionRules.looksLikeDeadline(period)) {
+                unreadDeadlines++;
+                status = status == null ? period : status;
+            }
             out.add(new AuditionPosting("shinsee", ref, title, AuditionRules.guessCategory(title), null,
-                    dates.size() == 2 ? dates.get(0) : null, dates.size() == 2 ? dates.get(1) : null,
-                    blankToNull(tds.get(2).text()), posted,
+                    periodRead ? dates.get(0) : null, periodRead ? dates.get(1) : null, status, posted,
                     "https://www.iseensee.com/Home/Community/Audition.aspx?mode=v&Id=" + ref));
         }
         requireRows("shinsee", rows);
         requireReadable("shinsee", rows, unreadable);
-        return unique(out);
+        return new Reading(unique(out), rows, unreadable, unreadDeadlines);
     }
 
     // ─── EMK (KBoard RSS) ───────────────────────────────────────────────
 
-    static List<AuditionPosting> emk(String xml) {
+    static Reading emk(String xml) {
         NodeList items;
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
@@ -113,8 +121,7 @@ final class AuditionParsers {
                 continue;
             }
             candidates++;
-            String link = text(item, "link").strip();
-            String ref = group(Pattern.compile("redirect=(\\d+)"), link);
+            String ref = group(Pattern.compile("redirect=(\\d+)"), text(item, "link"));
             LocalDate posted = rfc1123(text(item, "pubDate"));
             if (ref == null || posted == null) {
                 unreadable++;
@@ -125,10 +132,11 @@ final class AuditionParsers {
                 continue;
             }
             out.add(new AuditionPosting("emk", ref, title, "musical", null, null, null,
-                    title.contains("(완료)") ? "마감" : null, posted, link));
+                    title.contains("(완료)") ? "마감" : null, posted,
+                    "https://emkmusical.com/?kboard_content_redirect=" + ref));
         }
         requireReadable("emk", candidates, unreadable);
-        return unique(out);
+        return new Reading(unique(out), candidates, unreadable, 0);
     }
 
     // ─── 세종문화회관 채용공고 게시판 ─────────────────────────────────────
@@ -142,7 +150,7 @@ final class AuditionParsers {
     static final Pattern SEJONG_EXCLUDE =
             Pattern.compile("직책단원|안내원|임원|직원|사무|지휘|국악|합창|무용|관현악|오케스트라");
 
-    static List<AuditionPosting> sejong(String html) {
+    static Reading sejong(String html) {
         Document doc = Jsoup.parse(html);
         List<AuditionPosting> out = new ArrayList<>();
         int rows = 0;
@@ -172,7 +180,7 @@ final class AuditionParsers {
         }
         requireRows("sejong", rows);
         requireReadable("sejong", candidates, unreadable);
-        return unique(out);
+        return new Reading(unique(out), candidates, unreadable, 0);
     }
 
     // ─── 플필 (목록 페이지의 __NEXT_DATA__) ───────────────────────────────
@@ -183,7 +191,7 @@ final class AuditionParsers {
             Map.entry("CF", "commercial"), Map.entry("뮤직비디오", "music_video"), Map.entry("기획사", "agency_open"),
             Map.entry("연극", "theater"), Map.entry("뮤지컬", "musical"), Map.entry("기타", "other"));
 
-    record PlfilPage(List<AuditionPosting> postings, int totalPages) {
+    record PlfilPage(Reading reading, int totalPages) {
     }
 
     /**
@@ -204,6 +212,7 @@ final class AuditionParsers {
         List<AuditionPosting> out = new ArrayList<>();
         int candidates = 0;
         int unreadable = 0;
+        int unreadDeadlines = 0;
         for (JsonNode c : data.path("list")) {
             if (LenientJson.asBoolean(c.path("isPrivate"), false)) {
                 continue;
@@ -216,15 +225,18 @@ final class AuditionParsers {
                 unreadable++;
                 continue;
             }
+            LocalDate end = c.hasNonNull("castingEndDate") ? kstDate(LenientJson.asText(c.path("castingEndDate"))) : null;
+            if (end == null && c.hasNonNull("castingEndDate")) {
+                unreadDeadlines++;
+            }
             out.add(new AuditionPosting("plfil", ref, title,
-                    PLFIL_CATEGORY.getOrDefault(LenientJson.asText(c.path("artCategoryName"), ""), "other"), plfilPay(c), null,
-                    c.hasNonNull("castingEndDate") ? kstDate(LenientJson.asText(c.path("castingEndDate"))) : null,
+                    PLFIL_CATEGORY.getOrDefault(LenientJson.asText(c.path("artCategoryName"), ""), "other"), plfilPay(c), null, end,
                     LenientJson.asBoolean(c.path("isRecruiting"), false) ? "모집중" : "마감",
                     posted, "https://plfil.com/casting/" + ref));
         }
         requireReadable("plfil", candidates, unreadable);
         int pages = Math.max(1, LenientJson.asInt(data.path("totalPage"), 1));
-        return new PlfilPage(unique(out), pages);
+        return new PlfilPage(new Reading(unique(out), candidates, unreadable, unreadDeadlines), pages);
     }
 
     private static String plfilPay(JsonNode c) {
@@ -258,12 +270,13 @@ final class AuditionParsers {
      * 목록의 제목·분야·페이·마감·게시일만. 작성자 칸(3번째)은 개인 이름이 섞여 있어 읽지 않는다. 오늘 올라온 글은
      * 게시일 칸이 {@code 15:54} 같은 시각뿐이라 {@code today}(KST) 로 읽는다.
      */
-    static List<AuditionPosting> otr(String html, LocalDate today) {
+    static Reading otr(String html, LocalDate today) {
         Document doc = Jsoup.parse(html);
         List<AuditionPosting> out = new ArrayList<>();
         int rows = 0;
         int candidates = 0;
         int unreadable = 0;
+        int unreadDeadlines = 0;
         for (Element tr : doc.select("tr")) {
             Element a = tr.selectFirst("a[href*=vid=]");
             List<Element> tds = tr.select("> td");
@@ -284,14 +297,20 @@ final class AuditionParsers {
                 unreadable++;
                 continue;
             }
+            String endText = tds.get(4).text().strip();
+            LocalDate end = isoDate(endText);
+            boolean unreadEnd = end == null && AuditionRules.looksLikeDeadline(endText);
+            if (unreadEnd) {
+                unreadDeadlines++;
+            }
             out.add(new AuditionPosting("otr", ref, title,
                     category == null ? "other" : OTR_CATEGORY.getOrDefault(category, "other"),
-                    blankToNull(tds.get(3).text()), null, isoDate(tds.get(4).text()), null, posted,
+                    blankToNull(tds.get(3).text()), null, end, unreadEnd ? endText : null, posted,
                     "https://otr.co.kr/audition/?vid=" + ref));
         }
         requireRows("otr", rows);
         requireReadable("otr", candidates, unreadable);
-        return unique(out);
+        return new Reading(unique(out), candidates, unreadable, unreadDeadlines);
     }
 
     // ─── 공통 ───────────────────────────────────────────────────────────
@@ -311,6 +330,13 @@ final class AuditionParsers {
         if (candidates > 0 && unreadable == candidates) {
             throw new AuditionSourceFailure(source + " rows are unreadable — a date or id format changed");
         }
+    }
+
+    /** 여러 쪽을 읽은 결과를 하나로 합친다. */
+    static Reading together(List<Reading> pages) {
+        return new Reading(unique(pages.stream().flatMap(page -> page.postings().stream()).toList()),
+                pages.stream().mapToInt(Reading::candidates).sum(), pages.stream().mapToInt(Reading::dropped).sum(),
+                pages.stream().mapToInt(Reading::unreadDeadlines).sum());
     }
 
     /** 고정글이 여러 쪽에 되풀이되므로 원문 번호가 같으면 앞의 것만. */
@@ -346,12 +372,13 @@ final class AuditionParsers {
 
     private static LocalDate dotted(String text) {
         Matcher m = DOTTED_DATE.matcher(text);
-        if (!m.find()) {
-            return null;
-        }
+        return m.find() ? date(m.group(1), m.group(2), m.group(3)) : null;
+    }
+
+    /** 없는 날짜(11월 31일)면 null. */
+    private static LocalDate date(String year, String month, String day) {
         try {
-            return LocalDate.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)),
-                    Integer.parseInt(m.group(3)));
+            return LocalDate.of(Integer.parseInt(year), Integer.parseInt(month), Integer.parseInt(day));
         } catch (java.time.DateTimeException invalid) {
             return null;
         }
@@ -360,7 +387,7 @@ final class AuditionParsers {
     private static LocalDate rfc1123(String text) {
         try {
             return ZonedDateTime.parse(text.strip(), DateTimeFormatter.RFC_1123_DATE_TIME)
-                    .withZoneSameInstant(AuditionRules.KST).toLocalDate();
+                    .withZoneSameInstant(SEOUL).toLocalDate();
         } catch (DateTimeParseException invalid) {
             return null;
         }
@@ -369,10 +396,10 @@ final class AuditionParsers {
     /** 플필의 시각은 UTC 다. 화면의 날짜는 그것을 한국 날짜로 바꾼 것이다(10-13T23:59:59Z → 10-14). */
     private static LocalDate kstDate(String isoInstant) {
         try {
-            return OffsetDateTime.parse(isoInstant).atZoneSameInstant(AuditionRules.KST).toLocalDate();
+            return OffsetDateTime.parse(isoInstant).atZoneSameInstant(SEOUL).toLocalDate();
         } catch (DateTimeParseException invalid) {
             try {
-                return Instant.parse(isoInstant).atZone(AuditionRules.KST).toLocalDate();
+                return Instant.parse(isoInstant).atZone(SEOUL).toLocalDate();
             } catch (DateTimeParseException alsoInvalid) {
                 return null;
             }

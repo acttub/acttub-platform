@@ -6,7 +6,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,7 +16,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import com.acttub.actingapi.content.admin.app.AdminMetrics;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminAdvisorSession;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminChallenge;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminChallengeVideo;
@@ -27,7 +25,9 @@ import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminReadingRecording
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminReadingSession;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminReadingSessionDetail;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminTurn;
+import com.acttub.actingapi.content.admin.app.AdminMetrics;
 import com.acttub.actingapi.content.admin.app.AdminMetricsRepository;
+import com.acttub.actingapi.content.admin.app.TeamFilter;
 import com.acttub.actingapi.platform.resource.AppResources;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -44,6 +44,103 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Repository
 class PostgresAdminMetricsRepository implements AdminMetricsRepository {
+
+    /**
+     * 코치 대화 한 벌. 새 대화(coach_conversations)와 옛 연습의 앞선 대화(practices.previous_conversations, V109)를 함께 본다.
+     * 영상은 어느 쪽이든 파기하지 않은 것만 붙인다.
+     */
+    private static final String COACH = """
+            (
+                SELECT
+                    conversation.id,
+                    conversation.created_at,
+                    conversation.status,
+                    conversation.close_reason,
+                    practice.situation,
+                    practice.character_context,
+                    practice.goal,
+                    NULLIF(conversation.state -> 'practice_loop' ->> 'persona', '') AS persona,
+                    NULLIF(conversation.state -> 'practice_loop' ->> 'flow', '') AS coach_flow,
+                    video.object_key,
+                    practice.user_id
+                FROM coach_conversations AS conversation
+                JOIN practices AS practice
+                  ON practice.id = conversation.practice_id
+                LEFT JOIN videos AS video
+                  ON video.id = practice.video_id
+                 AND video.purged_at IS NULL
+                UNION ALL
+                SELECT
+                    CAST(earlier ->> 'id' AS uuid),
+                    CAST(earlier ->> 'created_at' AS timestamptz),
+                    earlier ->> 'status',
+                    earlier ->> 'close_reason',
+                    practice.situation,
+                    practice.character_context,
+                    practice.goal,
+                    CAST(NULL AS text) AS persona,
+                    CAST(NULL AS text) AS coach_flow,
+                    video.object_key,
+                    practice.user_id
+                FROM practices AS practice
+                CROSS JOIN LATERAL jsonb_array_elements(practice.previous_conversations) AS earlier
+                LEFT JOIN videos AS video
+                  ON video.id = practice.video_id
+                 AND video.purged_at IS NULL
+            ) AS coach
+            """;
+
+    /**
+     * 자문위원 판정은 코치 성격 배정과 같은 목록(AdvisorFiles)의 이메일 해시다. 이메일 원문은 저장소에 두지 않으므로
+     * DB 에서 같은 방식(소문자·앞뒤 공백 제거 → UTF-8 → SHA-256)으로 해싱해 대조한다. {@code app_user} 옆에 붙인다.
+     */
+    private static final String ADVISOR_HASH = """
+            CROSS JOIN LATERAL (
+                SELECT encode(sha256(convert_to(lower(btrim(app_user.email)), 'UTF8')), 'hex') AS hash
+            ) AS advisor
+            """;
+
+    /** 활성 계정의 온전한 회차만. 대본·시작 줄·끝 줄 가운데 하나라도 어긋나면 나오지 않는다. {@code session} 옆에 붙인다. */
+    private static final String READABLE = """
+            JOIN scripts AS script
+              ON script.id=session.script_id
+             AND script.user_id=session.user_id
+            JOIN users AS app_user
+              ON app_user.id=session.user_id
+             AND app_user.deactivated_at IS NULL
+             AND app_user.retention_purged_at IS NULL
+            JOIN script_lines AS start_line
+              ON start_line.id=session.start_line_id
+             AND start_line.script_id=script.id
+            JOIN script_lines AS end_line
+              ON end_line.id=session.end_line_id
+             AND end_line.script_id=script.id
+            """;
+
+    private static final String SESSION_ROW = """
+            SELECT
+                session.id,
+                left(md5(CAST(session.user_id AS text)), 8) AS actor,
+                script.title AS script_title,
+                session.started_at,
+                session.ended_at,
+                session.status,
+                session.mode,
+                session.elapsed_seconds,
+                CAST((
+                    SELECT count(*)
+                    FROM reading_recordings AS recording
+                    JOIN script_lines AS recording_line
+                      ON recording_line.id=recording.line_id
+                     AND recording_line.script_id=script.id
+                    WHERE recording.reading_session_id=session.id
+                      AND recording.user_id=session.user_id
+                      AND recording_line.character_id=ANY(session.my_character_ids)
+                ) AS integer) AS recording_count
+            FROM reading_sessions AS session
+            %s
+            """.formatted(READABLE);
+
     /**
      * ops 수집기 CORE_SQL 을 옮긴 것. 위치 바인드 {@code ?} 는 팀 이메일 목록·팀 배우 가명 목록 두 자리다.
      * Hibernate 의 이름 파라미터 해석을 거치지 않도록 JDBC 로 직접 돈다 — 600줄짜리 SQL 의
@@ -58,6 +155,10 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
      */
     private static final String OPS_CORE_NO_JIT = "SET LOCAL jit = off";
 
+    /** 팀 계정의 id 표. 문장 맨 앞에 {@code %s} 로 넣는다. */
+    private static final String TEAM_CTE =
+            "WITH team AS (SELECT member.id FROM users AS member WHERE " + isTeam("member") + ")";
+
     private final EntityManager entityManager;
 
     PostgresAdminMetricsRepository(EntityManager entityManager) {
@@ -65,87 +166,26 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
     }
 
     @Override
-    public List<SessionRow> sessions(int limit, List<String> excludeEmails, List<UUID> ids) {
-        // 0.1.0 대화(coach_conversations)와 옛 연습의 앞선 대화(practices.previous_conversations, V109)를 함께 본다.
-        // 영상은 0.1.0 이 지워지지 않은 videos, 앞선 대화는 예전처럼 파기 여부를 보지 않는다(옛 행은 확정된 업로드였고 옮길 때
-        // 같은 열쇠의 videos 행이 됐다).
-        StringBuilder sql = new StringBuilder("""
-                SELECT
-                    coach.id,
-                    coach.created_at,
-                    coach.status,
-                    coach.close_reason,
-                    coach.situation,
-                    coach.character_context,
-                    coach.goal,
-                    coach.object_key,
-                    coach.coach_flow
-                FROM (
-                    SELECT
-                        conversation.id,
-                        conversation.created_at,
-                        conversation.status,
-                        conversation.close_reason,
-                        practice.situation,
-                        practice.character_context,
-                        practice.goal,
-                        video.object_key,
-                        practice.user_id,
-                        NULLIF(conversation.state -> 'practice_loop' ->> 'flow', '') AS coach_flow
-                    FROM coach_conversations AS conversation
-                    JOIN practices AS practice
-                      ON practice.id = conversation.practice_id
-                    LEFT JOIN videos AS video
-                      ON video.id = practice.video_id
-                     AND video.purged_at IS NULL
-                    UNION ALL
-                    SELECT
-                        CAST(earlier ->> 'id' AS uuid),
-                        CAST(earlier ->> 'created_at' AS timestamptz),
-                        earlier ->> 'status',
-                        earlier ->> 'close_reason',
-                        practice.situation,
-                        practice.character_context,
-                        practice.goal,
-                        video.object_key,
-                        practice.user_id,
-                        CAST(NULL AS text) AS coach_flow
-                    FROM practices AS practice
-                    CROSS JOIN LATERAL jsonb_array_elements(practice.previous_conversations) AS earlier
-                    LEFT JOIN videos AS video
-                      ON video.id = practice.video_id
-                ) AS coach
-                """);
-        if (!excludeEmails.isEmpty()) {
-            sql.append("""
-                    LEFT JOIN users AS app_user
-                      ON app_user.id = coach.user_id
-                    WHERE (app_user.email IS NULL
-                       OR lower(app_user.email) NOT IN (
-                    """);
-            sql.append(namedParameters("email", excludeEmails.size())).append("))\n");
-        }
-        // ops 가 오래된 세션을 id 로 콕 집어 볼 때만 건다(최근 50건 밖의 세션 상세·이름 검색).
-        if (!ids.isEmpty()) {
-            sql.append(excludeEmails.isEmpty() ? "WHERE " : "  AND ")
-                    .append("coach.id IN (")
-                    .append(namedParameters("id", ids.size()))
-                    .append(")\n");
-        }
-        sql.append("ORDER BY coach.created_at DESC LIMIT :limit");
-
-        Query query = entityManager.createNativeQuery(sql.toString(), Tuple.class)
+    public List<SessionRow> sessions(int limit, TeamFilter team, List<UUID> ids) {
+        // ops 가 오래된 세션을 id 로 콕 집어 볼 때만 id 조건을 건다(최근 50건 밖의 세션 상세·이름 검색).
+        Query query = query("""
+                SELECT coach.id, coach.created_at, coach.status, coach.close_reason, coach.situation,
+                       coach.character_context, coach.goal, coach.object_key, coach.coach_flow
+                FROM %s
+                JOIN users AS app_user ON app_user.id = coach.user_id
+                WHERE NOT %s %s
+                ORDER BY coach.created_at DESC
+                LIMIT :limit
+                """.formatted(COACH, isTeam("app_user"), ids.isEmpty() ? "" : "AND coach.id IN (:ids)"), team)
                 .setParameter("limit", limit);
-        for (int index = 0; index < ids.size(); index++) {
-            query.setParameter("id" + index, ids.get(index));
+        if (!ids.isEmpty()) {
+            query.setParameter("ids", ids);
         }
-        for (int index = 0; index < excludeEmails.size(); index++) {
-            query.setParameter(
-                    "email" + index,
-                    excludeEmails.get(index).toLowerCase(Locale.ROOT));
-        }
-        List<SessionBaseRow> rows = list(query).stream()
-                .map(row -> new SessionBaseRow(
+        List<Tuple> rows = list(query);
+        Map<UUID, List<AdminTurn>> turnsBySession = turns(
+                rows.stream().map(row -> row.get("id", UUID.class)).toList());
+        return rows.stream()
+                .map(row -> new SessionRow(
                         row.get("id", UUID.class),
                         row.get("created_at", Instant.class).atOffset(ZoneOffset.UTC),
                         row.get("status", String.class),
@@ -153,42 +193,9 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                         row.get("situation", String.class),
                         row.get("character_context", String.class),
                         row.get("goal", String.class),
+                        turnsBySession.getOrDefault(row.get("id", UUID.class), List.of()),
                         row.get("object_key", String.class),
                         row.get("coach_flow", String.class)))
-                .toList();
-        Map<UUID, List<AdminTurn>> turnsBySession = turns(
-                rows.stream().map(SessionBaseRow::coachSessionId).toList());
-        return rows.stream()
-                .map(row -> new SessionRow(
-                        row.coachSessionId(),
-                        row.createdAt(),
-                        row.status(),
-                        row.closeReason(),
-                        row.situation(),
-                        row.characterContext(),
-                        row.goal(),
-                        turnsBySession.getOrDefault(row.coachSessionId(), List.of()),
-                        row.objectKey(),
-                        row.coachFlow()))
-                .toList();
-    }
-
-    @Override
-    public List<AdminMetrics.AdminActorName> actorNames() {
-        return list(entityManager.createNativeQuery("""
-                SELECT
-                    left(md5(CAST(app_user.id AS text)), 8) AS actor,
-                    btrim(profile.name) AS name
-                FROM users AS app_user
-                JOIN user_profiles AS profile
-                  ON profile.user_id = app_user.id
-                WHERE app_user.deactivated_at IS NULL
-                  AND app_user.retention_purged_at IS NULL
-                  AND NULLIF(btrim(profile.name), '') IS NOT NULL
-                ORDER BY actor
-                """, Tuple.class)).stream()
-                .map(row -> new AdminMetrics.AdminActorName(
-                        row.get("actor", String.class), row.get("name", String.class)))
                 .toList();
     }
 
@@ -197,10 +204,6 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
         if (advisorEmailHashes.isEmpty()) {
             return List.of();
         }
-        // 자문위원 판정은 코치 성격 배정(PostgresCoachPersonas)과 같은 이메일 해시다. 이메일 원문은 저장소에
-        // 두지 않으므로 DB 에서 같은 방식(소문자·앞뒤 공백 제거 → UTF-8 → SHA-256)으로 해싱해 대조한다.
-        // 영상은 세션 목록과 같은 규칙으로 고른다: 새 대화는 지워지지 않은 videos, 앞선 대화는 파기 여부를 보지 않는다.
-        List<String> hashes = advisorEmailHashes.stream().sorted().toList();
         String sql = """
                 SELECT
                     coach.id,
@@ -215,56 +218,18 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                     coach.object_key,
                     left(md5(CAST(coach.user_id AS text)), 8) AS actor,
                     advisor.hash AS advisor_hash
-                FROM (
-                    SELECT
-                        conversation.id,
-                        conversation.created_at,
-                        conversation.status,
-                        conversation.close_reason,
-                        practice.situation,
-                        practice.character_context,
-                        practice.goal,
-                        NULLIF(conversation.state -> 'practice_loop' ->> 'persona', '') AS persona,
-                        NULLIF(conversation.state -> 'practice_loop' ->> 'flow', '') AS coach_flow,
-                        video.object_key,
-                        practice.user_id
-                    FROM coach_conversations AS conversation
-                    JOIN practices AS practice
-                      ON practice.id = conversation.practice_id
-                    LEFT JOIN videos AS video
-                      ON video.id = practice.video_id
-                     AND video.purged_at IS NULL
-                    UNION ALL
-                    SELECT
-                        CAST(earlier ->> 'id' AS uuid),
-                        CAST(earlier ->> 'created_at' AS timestamptz),
-                        earlier ->> 'status',
-                        earlier ->> 'close_reason',
-                        practice.situation,
-                        practice.character_context,
-                        practice.goal,
-                        CAST(NULL AS text) AS persona,
-                        CAST(NULL AS text) AS coach_flow,
-                        video.object_key,
-                        practice.user_id
-                    FROM practices AS practice
-                    CROSS JOIN LATERAL jsonb_array_elements(practice.previous_conversations) AS earlier
-                    LEFT JOIN videos AS video
-                      ON video.id = practice.video_id
-                ) AS coach
+                FROM
+                """ + COACH + """
                 JOIN users AS app_user
                   ON app_user.id = coach.user_id
-                CROSS JOIN LATERAL (
-                    SELECT encode(sha256(convert_to(lower(btrim(app_user.email)), 'UTF8')), 'hex') AS hash
-                ) AS advisor
-                WHERE advisor.hash IN (%s)
+                """ + ADVISOR_HASH + """
+                WHERE advisor.hash IN (:hashes)
                 ORDER BY coach.created_at DESC, coach.id
                 LIMIT :limit
-                """.formatted(namedParameters("hash", hashes.size()));
-        Query query = entityManager.createNativeQuery(sql, Tuple.class).setParameter("limit", limit);
-        for (int index = 0; index < hashes.size(); index++) {
-            query.setParameter("hash" + index, hashes.get(index));
-        }
+                """;
+        Query query = entityManager.createNativeQuery(sql, Tuple.class)
+                .setParameter("hashes", advisorEmailHashes)
+                .setParameter("limit", limit);
         List<Tuple> rows = list(query);
         Map<UUID, List<AdminTurn>> turnsBySession = turns(
                 rows.stream().map(row -> row.get("id", UUID.class)).toList());
@@ -286,6 +251,43 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                             null,
                             row.get("coach_flow", String.class)), row.get("object_key", String.class));
                 })
+                .toList();
+    }
+
+    @Override
+    public List<AdminMetrics.AdminAdvisorActor> advisorActors(Set<String> advisorEmailHashes) {
+        if (advisorEmailHashes.isEmpty()) {
+            return List.of();
+        }
+        return list(entityManager.createNativeQuery("""
+                SELECT left(md5(CAST(app_user.id AS text)), 8) AS actor, advisor.hash AS advisor_hash
+                FROM users AS app_user
+                """ + ADVISOR_HASH + """
+                WHERE advisor.hash IN (:hashes)
+                ORDER BY actor
+                """, Tuple.class)
+                .setParameter("hashes", advisorEmailHashes)).stream()
+                .map(row -> new AdminMetrics.AdminAdvisorActor(
+                        row.get("actor", String.class), row.get("advisor_hash", String.class)))
+                .toList();
+    }
+
+    @Override
+    public List<AdminMetrics.AdminActorName> actorNames() {
+        return list(entityManager.createNativeQuery("""
+                SELECT
+                    left(md5(CAST(app_user.id AS text)), 8) AS actor,
+                    btrim(profile.name) AS name
+                FROM users AS app_user
+                JOIN user_profiles AS profile
+                  ON profile.user_id = app_user.id
+                WHERE app_user.deactivated_at IS NULL
+                  AND app_user.retention_purged_at IS NULL
+                  AND NULLIF(btrim(profile.name), '') IS NOT NULL
+                ORDER BY actor
+                """, Tuple.class)).stream()
+                .map(row -> new AdminMetrics.AdminActorName(
+                        row.get("actor", String.class), row.get("name", String.class)))
                 .toList();
     }
 
@@ -323,14 +325,9 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
     @Transactional(readOnly = true)
     public List<AdminFeedbackItem> feedback(
             int limit,
-            List<String> excludeEmails,
-            List<String> excludeActors,
+            TeamFilter team,
             boolean includeTeam) {
-        String emails = String.join(",", excludeEmails.stream()
-                .map(email -> email.toLowerCase(Locale.ROOT))
-                .toList());
-        String actors = String.join(",", excludeActors);
-        return list(entityManager.createNativeQuery("""
+        return list(query("""
                 WITH combined AS (
                     SELECT
                         feedback.id,
@@ -385,8 +382,7 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                     SELECT
                         combined.*,
                         left(md5(CAST(combined.user_id AS text)), 8) AS actor_key,
-                        (lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                         OR left(md5(CAST(combined.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))) AS is_team
+                        %s AS is_team
                     FROM combined
                     JOIN users AS app_user ON app_user.id=combined.user_id
                 )
@@ -397,12 +393,9 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                 WHERE :includeTeam OR NOT is_team
                 ORDER BY created_at DESC, kind ASC, id ASC
                 LIMIT :limit
-                """, Tuple.class)
-                .setParameter("excludeEmails", emails)
-                .setParameter("excludeActors", actors)
+                """.formatted(isTeam("app_user")), team)
                 .setParameter("includeTeam", includeTeam)
                 .setParameter("limit", limit)).stream()
-                .map(Tuple.class::cast)
                 .map(row -> new AdminFeedbackItem(
                         row.get("id", UUID.class),
                         row.get("kind", String.class),
@@ -425,14 +418,9 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
     @Transactional(readOnly = true)
     public List<AdminChallenge> challenges(
             int limit,
-            List<String> excludeEmails,
-            List<String> excludeActors) {
-        return list(entityManager.createNativeQuery("""
-                WITH team AS (
-                    SELECT id FROM users
-                    WHERE lower(COALESCE(email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                       OR left(md5(CAST(id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                ),
+            TeamFilter team) {
+        return list(query("""
+                %s,
                 listed AS (
                     SELECT
                         challenge.*,
@@ -490,11 +478,8 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                     listed.starts_at DESC,
                     listed.id DESC
                 LIMIT :limit
-                """, Tuple.class)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors))
+                """.formatted(TEAM_CTE), team)
                 .setParameter("limit", limit)).stream()
-                .map(Tuple.class::cast)
                 .map(row -> new AdminChallenge(
                         row.get("id", UUID.class),
                         row.get("line", String.class),
@@ -521,10 +506,9 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
     @Transactional(readOnly = true)
     public List<AdminChallengeVideo> challengeVideos(
             int limit,
-            List<String> excludeEmails,
-            List<String> excludeActors,
+            TeamFilter team,
             String visibility) {
-        return list(entityManager.createNativeQuery("""
+        return list(query("""
                 SELECT
                     entry.id,
                     left(md5(CAST(entry.user_id AS text)), 8) AS actor,
@@ -539,10 +523,7 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                        FROM entry_likes AS liked
                        JOIN users AS liker ON liker.id=liked.user_id
                       WHERE liked.entry_id=entry.id
-                        AND NOT (
-                          lower(COALESCE(liker.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                          OR left(md5(CAST(liked.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                        )) AS outside_likes
+                        AND NOT %s) AS outside_likes
                 FROM challenge_entries AS entry
                 JOIN challenges AS challenge ON challenge.id=entry.challenge_id
                 JOIN users AS app_user ON app_user.id=entry.user_id
@@ -553,18 +534,12 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                   AND entry.status<>'deleted'
                   AND challenge.deleted_at IS NULL
                   AND (:visibility='all' OR entry.visibility=:visibility)
-                  AND NOT (
-                    lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                    OR left(md5(CAST(entry.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                  )
+                  AND NOT %s
                 ORDER BY entry.created_at DESC, entry.id DESC
                 LIMIT :limit
-                """, Tuple.class)
+                """.formatted(isTeam("liker"), isTeam("app_user")), team)
                 .setParameter("visibility", visibility)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors))
                 .setParameter("limit", limit)).stream()
-                .map(Tuple.class::cast)
                 .map(row -> new AdminChallengeVideo(
                         row.get("id", UUID.class),
                         row.get("actor", String.class),
@@ -583,14 +558,9 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
     @Transactional(readOnly = true)
     public List<AdminMetrics.AdminChallengeComment> challengeComments(
             int limit,
-            List<String> excludeEmails,
-            List<String> excludeActors) {
-        return list(entityManager.createNativeQuery("""
-                WITH team AS (
-                    SELECT id FROM users
-                    WHERE lower(COALESCE(email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                       OR left(md5(CAST(id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                )
+            TeamFilter team) {
+        return list(query("""
+                %s
                 SELECT
                     comment.id,
                     comment.entry_id,
@@ -613,11 +583,8 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                   AND challenge.deleted_at IS NULL
                 ORDER BY comment.created_at DESC, comment.id DESC
                 LIMIT :limit
-                """, Tuple.class)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors))
+                """.formatted(TEAM_CTE), team)
                 .setParameter("limit", limit)).stream()
-                .map(Tuple.class::cast)
                 .map(row -> new AdminMetrics.AdminChallengeComment(
                         row.get("id", UUID.class),
                         row.get("entry_id", UUID.class),
@@ -637,9 +604,8 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
     @Transactional(readOnly = true)
     public Optional<String> challengeVideoObjectKey(
             UUID entryId,
-            List<String> excludeEmails,
-            List<String> excludeActors) {
-        return list(entityManager.createNativeQuery("""
+            TeamFilter team) {
+        return list(query("""
                 SELECT video.object_key
                 FROM challenge_entries AS entry
                 JOIN challenges AS challenge ON challenge.id=entry.challenge_id
@@ -651,17 +617,178 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                   AND entry.deleted_at IS NULL
                   AND entry.status<>'deleted'
                   AND challenge.deleted_at IS NULL
-                  AND NOT (
-                    lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                    OR left(md5(CAST(entry.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                  )
-                """, Tuple.class)
-                .setParameter("entryId", entryId)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors)))
+                  AND NOT %s
+                """.formatted(isTeam("app_user")), team)
+                .setParameter("entryId", entryId))
                 .stream()
                 .findFirst()
                 .map(row -> row.get("object_key", String.class));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AdminReadingSession> readingSessions(
+            int limit,
+            String status,
+            TeamFilter team) {
+        return list(query(SESSION_ROW + """
+                WHERE (:status='all' OR session.status=:status)
+                  AND NOT %s
+                ORDER BY session.started_at DESC, session.id DESC
+                LIMIT :limit
+                """.formatted(isTeam("app_user")), team)
+                .setParameter("status", status)
+                .setParameter("limit", limit)).stream()
+                .map(PostgresAdminMetricsRepository::readingSession)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<AdminReadingSessionDetail> readingSession(
+            UUID sessionId,
+            TeamFilter team) {
+        Optional<AdminReadingSession> session = list(query(SESSION_ROW + """
+                WHERE session.id=:sessionId
+                  AND NOT %s
+                """.formatted(isTeam("app_user")), team)
+                .setParameter("sessionId", sessionId))
+                .stream()
+                .findFirst()
+                .map(PostgresAdminMetricsRepository::readingSession);
+        if (session.isEmpty()) {
+            return Optional.empty();
+        }
+
+        List<AdminReadingLine> lines = list(query("""
+                SELECT
+                    line.id,
+                    line.ordinal,
+                    line.kind,
+                    character.name AS character_name,
+                    line.text,
+                    (line.ordinal BETWEEN start_line.ordinal AND end_line.ordinal) AS in_range,
+                    COALESCE(line.character_id=ANY(session.my_character_ids), false) AS is_mine
+                FROM reading_sessions AS session
+                %s
+                JOIN script_lines AS line ON line.script_id=script.id
+                LEFT JOIN script_characters AS character
+                  ON character.id=line.character_id
+                 AND character.script_id=script.id
+                WHERE session.id=:sessionId
+                  AND NOT %s
+                ORDER BY line.ordinal ASC
+                """.formatted(READABLE, isTeam("app_user")), team)
+                .setParameter("sessionId", sessionId)).stream()
+                .map(row -> new AdminReadingLine(
+                        row.get("id", UUID.class),
+                        row.get("ordinal", Integer.class),
+                        row.get("kind", String.class),
+                        row.get("character_name", String.class),
+                        row.get("text", String.class),
+                        row.get("in_range", Boolean.class),
+                        row.get("is_mine", Boolean.class)))
+                .toList();
+
+        List<AdminReadingRecording> recordings = list(query("""
+                SELECT
+                    recording.id,
+                    recording.line_id,
+                    recording.attempt_no,
+                    recording.duration_ms,
+                    recording.created_at,
+                    recording.transcript_source,
+                    recording.transcript,
+                    recording.matched
+                FROM reading_recordings AS recording
+                JOIN reading_sessions AS session
+                  ON session.id=recording.reading_session_id
+                 AND session.user_id=recording.user_id
+                %s
+                JOIN script_lines AS line
+                  ON line.id=recording.line_id
+                 AND line.script_id=script.id
+                WHERE session.id=:sessionId
+                  AND line.character_id=ANY(session.my_character_ids)
+                  AND NOT %s
+                ORDER BY line.ordinal ASC, recording.created_at ASC, recording.id ASC
+                """.formatted(READABLE, isTeam("app_user")), team)
+                .setParameter("sessionId", sessionId)).stream()
+                .map(row -> new AdminReadingRecording(
+                        row.get("id", UUID.class),
+                        row.get("line_id", UUID.class),
+                        row.get("attempt_no", Integer.class),
+                        row.get("duration_ms", Integer.class),
+                        row.get("created_at", Instant.class).atOffset(ZoneOffset.UTC),
+                        row.get("transcript_source", String.class),
+                        row.get("transcript", String.class),
+                        row.get("matched", Boolean.class)))
+                .toList();
+        return Optional.of(new AdminReadingSessionDetail(session.orElseThrow(), lines, recordings));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> readingRecordingObjectKey(
+            UUID recordingId,
+            TeamFilter team) {
+        return list(query("""
+                SELECT recording.object_key
+                FROM reading_recordings AS recording
+                JOIN reading_sessions AS session
+                  ON session.id=recording.reading_session_id
+                 AND session.user_id=recording.user_id
+                %s
+                JOIN script_lines AS line
+                  ON line.id=recording.line_id
+                 AND line.script_id=script.id
+                WHERE recording.id=:recordingId
+                  AND line.character_id=ANY(session.my_character_ids)
+                  AND recording.content_type='audio/mp4'
+                  AND right(recording.object_key, 4)='.m4a'
+                  AND NOT %s
+                """.formatted(READABLE, isTeam("app_user")), team)
+                .setParameter("recordingId", recordingId))
+                .stream()
+                .findFirst()
+                .map(row -> row.get("object_key", String.class));
+    }
+
+    private static AdminReadingSession readingSession(Tuple row) {
+        return new AdminReadingSession(
+                row.get("id", UUID.class),
+                row.get("actor", String.class),
+                row.get("script_title", String.class),
+                row.get("started_at", Instant.class).atOffset(ZoneOffset.UTC),
+                row.get("ended_at", Instant.class) == null
+                        ? null
+                        : row.get("ended_at", Instant.class).atOffset(ZoneOffset.UTC),
+                row.get("status", String.class),
+                row.get("mode", String.class),
+                row.get("elapsed_seconds", Integer.class),
+                row.get("recording_count", Integer.class));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String opsCore(TeamFilter team) {
+        return entityManager.unwrap(Session.class).doReturningWork(connection -> {
+            try (Statement guard = connection.createStatement()) {
+                guard.execute(OPS_CORE_TIMEOUT);
+                guard.execute(OPS_CORE_NO_JIT);
+                guard.execute("SET TRANSACTION READ ONLY");
+            }
+            try (PreparedStatement statement = connection.prepareStatement(OPS_CORE_SQL)) {
+                statement.setString(1, emails(team));
+                statement.setString(2, actors(team));
+                try (ResultSet result = statement.executeQuery()) {
+                    if (!result.next()) {
+                        throw new IllegalStateException("ops core query returned no row");
+                    }
+                    return result.getString(1);
+                }
+            }
+        });
     }
 
     /**
@@ -673,9 +800,8 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
     @Transactional(readOnly = true)
     public Optional<String> uploadOnlyVideoObjectKey(
             UUID uploadIntentId,
-            List<String> excludeEmails,
-            List<String> excludeActors) {
-        return list(entityManager.createNativeQuery("""
+            TeamFilter team) {
+        return list(query("""
                 SELECT video.object_key
                 FROM upload_intents AS upload
                 JOIN users AS app_user ON app_user.id=upload.user_id
@@ -695,345 +821,34 @@ class PostgresAdminMetricsRepository implements AdminMetricsRepository {
                         OR EXISTS (SELECT 1 FROM practices AS practice WHERE practice.video_id=candidate.id)
                         OR EXISTS (SELECT 1 FROM challenge_entries AS entry WHERE entry.video_id=candidate.id))
                   )
-                  AND NOT (
-                    lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                    OR left(md5(CAST(upload.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                  )
+                  AND NOT %s
                 ORDER BY video.created_at DESC
                 LIMIT 1
-                """, Tuple.class)
-                .setParameter("uploadIntentId", uploadIntentId)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors)))
+                """.formatted(isTeam("app_user")), team)
+                .setParameter("uploadIntentId", uploadIntentId))
                 .stream()
                 .findFirst()
                 .map(row -> row.get("object_key", String.class));
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public List<AdminReadingSession> readingSessions(
-            int limit,
-            String status,
-            List<String> excludeEmails,
-            List<String> excludeActors) {
-        return list(entityManager.createNativeQuery("""
-                SELECT
-                    session.id,
-                    left(md5(CAST(session.user_id AS text)), 8) AS actor,
-                    script.title AS script_title,
-                    session.started_at,
-                    session.ended_at,
-                    session.status,
-                    session.mode,
-                    session.elapsed_seconds,
-                    CAST((
-                        SELECT count(*)
-                        FROM reading_recordings AS recording
-                        JOIN script_lines AS recording_line
-                          ON recording_line.id=recording.line_id
-                         AND recording_line.script_id=script.id
-                        WHERE recording.reading_session_id=session.id
-                          AND recording.user_id=session.user_id
-                          AND recording_line.character_id=ANY(session.my_character_ids)
-                    ) AS integer) AS recording_count
-                FROM reading_sessions AS session
-                JOIN scripts AS script
-                  ON script.id=session.script_id
-                 AND script.user_id=session.user_id
-                JOIN users AS app_user
-                  ON app_user.id=session.user_id
-                 AND app_user.deactivated_at IS NULL
-                 AND app_user.retention_purged_at IS NULL
-                JOIN script_lines AS start_line
-                  ON start_line.id=session.start_line_id
-                 AND start_line.script_id=script.id
-                JOIN script_lines AS end_line
-                  ON end_line.id=session.end_line_id
-                 AND end_line.script_id=script.id
-                WHERE (:status='all' OR session.status=:status)
-                  AND NOT (
-                    lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                    OR left(md5(CAST(session.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                  )
-                ORDER BY session.started_at DESC, session.id DESC
-                LIMIT :limit
-                """, Tuple.class)
-                .setParameter("status", status)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors))
-                .setParameter("limit", limit)).stream()
-                .map(Tuple.class::cast)
-                .map(PostgresAdminMetricsRepository::readingSession)
-                .toList();
+    /** {@code userAlias} 로 읽는 {@code users} 행이 팀 계정인가. {@link #query} 로 만든 문장에서만 쓴다. */
+    private static String isTeam(String userAlias) {
+        return "(lower(COALESCE(" + userAlias + ".email, '')) = ANY(string_to_array(:teamEmails, ','))"
+                + " OR left(md5(CAST(" + userAlias + ".id AS text)), 8) = ANY(string_to_array(:teamActors, ',')))";
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<AdminReadingSessionDetail> readingSession(
-            UUID sessionId,
-            List<String> excludeEmails,
-            List<String> excludeActors) {
-        Optional<AdminReadingSession> session = list(entityManager.createNativeQuery("""
-                SELECT
-                    session.id,
-                    left(md5(CAST(session.user_id AS text)), 8) AS actor,
-                    script.title AS script_title,
-                    session.started_at,
-                    session.ended_at,
-                    session.status,
-                    session.mode,
-                    session.elapsed_seconds,
-                    CAST((
-                        SELECT count(*)
-                        FROM reading_recordings AS recording
-                        JOIN script_lines AS recording_line
-                          ON recording_line.id=recording.line_id
-                         AND recording_line.script_id=script.id
-                        WHERE recording.reading_session_id=session.id
-                          AND recording.user_id=session.user_id
-                          AND recording_line.character_id=ANY(session.my_character_ids)
-                    ) AS integer) AS recording_count
-                FROM reading_sessions AS session
-                JOIN scripts AS script
-                  ON script.id=session.script_id
-                 AND script.user_id=session.user_id
-                JOIN users AS app_user
-                  ON app_user.id=session.user_id
-                 AND app_user.deactivated_at IS NULL
-                 AND app_user.retention_purged_at IS NULL
-                JOIN script_lines AS start_line
-                  ON start_line.id=session.start_line_id
-                 AND start_line.script_id=script.id
-                JOIN script_lines AS end_line
-                  ON end_line.id=session.end_line_id
-                 AND end_line.script_id=script.id
-                WHERE session.id=:sessionId
-                  AND NOT (
-                    lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                    OR left(md5(CAST(session.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                  )
-                """, Tuple.class)
-                .setParameter("sessionId", sessionId)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors)))
-                .stream()
-                .findFirst()
-                .map(PostgresAdminMetricsRepository::readingSession);
-        if (session.isEmpty()) {
-            return Optional.empty();
-        }
-
-        List<AdminReadingLine> lines = list(entityManager.createNativeQuery("""
-                SELECT
-                    line.id,
-                    line.ordinal,
-                    line.kind,
-                    character.name AS character_name,
-                    line.text,
-                    (line.ordinal BETWEEN start_line.ordinal AND end_line.ordinal) AS in_range,
-                    COALESCE(line.character_id=ANY(session.my_character_ids), false) AS is_mine
-                FROM reading_sessions AS session
-                JOIN scripts AS script
-                  ON script.id=session.script_id
-                 AND script.user_id=session.user_id
-                JOIN users AS app_user
-                  ON app_user.id=session.user_id
-                 AND app_user.deactivated_at IS NULL
-                 AND app_user.retention_purged_at IS NULL
-                JOIN script_lines AS start_line
-                  ON start_line.id=session.start_line_id
-                 AND start_line.script_id=script.id
-                JOIN script_lines AS end_line
-                  ON end_line.id=session.end_line_id
-                 AND end_line.script_id=script.id
-                JOIN script_lines AS line ON line.script_id=script.id
-                LEFT JOIN script_characters AS character
-                  ON character.id=line.character_id
-                 AND character.script_id=script.id
-                WHERE session.id=:sessionId
-                  AND NOT (
-                    lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                    OR left(md5(CAST(session.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                  )
-                ORDER BY line.ordinal ASC
-                """, Tuple.class)
-                .setParameter("sessionId", sessionId)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors))).stream()
-                .map(Tuple.class::cast)
-                .map(row -> new AdminReadingLine(
-                        row.get("id", UUID.class),
-                        row.get("ordinal", Integer.class),
-                        row.get("kind", String.class),
-                        row.get("character_name", String.class),
-                        row.get("text", String.class),
-                        row.get("in_range", Boolean.class),
-                        row.get("is_mine", Boolean.class)))
-                .toList();
-
-        List<AdminReadingRecording> recordings = list(entityManager.createNativeQuery("""
-                SELECT
-                    recording.id,
-                    recording.line_id,
-                    recording.attempt_no,
-                    recording.duration_ms,
-                    recording.created_at,
-                    recording.transcript_source,
-                    recording.transcript,
-                    recording.matched
-                FROM reading_recordings AS recording
-                JOIN reading_sessions AS session
-                  ON session.id=recording.reading_session_id
-                 AND session.user_id=recording.user_id
-                JOIN scripts AS script
-                  ON script.id=session.script_id
-                 AND script.user_id=session.user_id
-                JOIN users AS app_user
-                  ON app_user.id=session.user_id
-                 AND app_user.deactivated_at IS NULL
-                 AND app_user.retention_purged_at IS NULL
-                JOIN script_lines AS start_line
-                  ON start_line.id=session.start_line_id
-                 AND start_line.script_id=script.id
-                JOIN script_lines AS end_line
-                  ON end_line.id=session.end_line_id
-                 AND end_line.script_id=script.id
-                JOIN script_lines AS line
-                  ON line.id=recording.line_id
-                 AND line.script_id=script.id
-                WHERE session.id=:sessionId
-                  AND line.character_id=ANY(session.my_character_ids)
-                  AND NOT (
-                    lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                    OR left(md5(CAST(session.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                  )
-                ORDER BY line.ordinal ASC, recording.created_at ASC, recording.id ASC
-                """, Tuple.class)
-                .setParameter("sessionId", sessionId)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors))).stream()
-                .map(Tuple.class::cast)
-                .map(row -> new AdminReadingRecording(
-                        row.get("id", UUID.class),
-                        row.get("line_id", UUID.class),
-                        row.get("attempt_no", Integer.class),
-                        row.get("duration_ms", Integer.class),
-                        row.get("created_at", Instant.class).atOffset(ZoneOffset.UTC),
-                        row.get("transcript_source", String.class),
-                        row.get("transcript", String.class),
-                        row.get("matched", Boolean.class)))
-                .toList();
-        return Optional.of(new AdminReadingSessionDetail(session.orElseThrow(), lines, recordings));
+    /** {@link #isTeam} 을 쓰는 문장. 팀을 가르는 두 값을 함께 묶는다. */
+    private Query query(String sql, TeamFilter team) {
+        return entityManager.createNativeQuery(sql, Tuple.class)
+                .setParameter("teamEmails", emails(team))
+                .setParameter("teamActors", actors(team));
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<String> readingRecordingObjectKey(
-            UUID recordingId,
-            List<String> excludeEmails,
-            List<String> excludeActors) {
-        return list(entityManager.createNativeQuery("""
-                SELECT recording.object_key
-                FROM reading_recordings AS recording
-                JOIN reading_sessions AS session
-                  ON session.id=recording.reading_session_id
-                 AND session.user_id=recording.user_id
-                JOIN scripts AS script
-                  ON script.id=session.script_id
-                 AND script.user_id=session.user_id
-                JOIN users AS app_user
-                  ON app_user.id=session.user_id
-                 AND app_user.deactivated_at IS NULL
-                 AND app_user.retention_purged_at IS NULL
-                JOIN script_lines AS start_line
-                  ON start_line.id=session.start_line_id
-                 AND start_line.script_id=script.id
-                JOIN script_lines AS end_line
-                  ON end_line.id=session.end_line_id
-                 AND end_line.script_id=script.id
-                JOIN script_lines AS line
-                  ON line.id=recording.line_id
-                 AND line.script_id=script.id
-                WHERE recording.id=:recordingId
-                  AND line.character_id=ANY(session.my_character_ids)
-                  AND recording.content_type='audio/mp4'
-                  AND right(recording.object_key, 4)='.m4a'
-                  AND NOT (
-                    lower(COALESCE(app_user.email, '')) = ANY(string_to_array(:excludeEmails, ','))
-                    OR left(md5(CAST(session.user_id AS text)), 8) = ANY(string_to_array(:excludeActors, ','))
-                  )
-                """, Tuple.class)
-                .setParameter("recordingId", recordingId)
-                .setParameter("excludeEmails", normalizedEmails(excludeEmails))
-                .setParameter("excludeActors", String.join(",", excludeActors)))
-                .stream()
-                .findFirst()
-                .map(row -> row.get("object_key", String.class));
+    private static String emails(TeamFilter team) {
+        return String.join(",", team.emails()).toLowerCase(Locale.ROOT);
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public String opsCore(List<String> excludeEmails, List<String> excludeActors) {
-        String excluded = String.join(",", excludeEmails.stream()
-                .map(email -> email.toLowerCase(Locale.ROOT))
-                .toList());
-        String actors = String.join(",", excludeActors);
-        return entityManager.unwrap(Session.class).doReturningWork(connection -> {
-            try (Statement guard = connection.createStatement()) {
-                guard.execute(OPS_CORE_TIMEOUT);
-                guard.execute(OPS_CORE_NO_JIT);
-                guard.execute("SET TRANSACTION READ ONLY");
-            }
-            try (PreparedStatement statement = connection.prepareStatement(OPS_CORE_SQL)) {
-                statement.setString(1, excluded);
-                statement.setString(2, actors);
-                try (ResultSet result = statement.executeQuery()) {
-                    if (!result.next()) {
-                        throw new IllegalStateException("ops core query returned no row");
-                    }
-                    return result.getString(1);
-                }
-            }
-        });
-    }
-
-    private static String normalizedEmails(List<String> excludeEmails) {
-        return String.join(",", excludeEmails.stream()
-                .map(email -> email.toLowerCase(Locale.ROOT))
-                .toList());
-    }
-
-    private static String namedParameters(String prefix, int count) {
-        return java.util.stream.IntStream.range(0, count)
-                .mapToObj(index -> ":" + prefix + index)
-                .collect(java.util.stream.Collectors.joining(","));
-    }
-
-    private static AdminReadingSession readingSession(Tuple row) {
-        return new AdminReadingSession(
-                row.get("id", UUID.class),
-                row.get("actor", String.class),
-                row.get("script_title", String.class),
-                row.get("started_at", Instant.class).atOffset(ZoneOffset.UTC),
-                row.get("ended_at", Instant.class) == null
-                        ? null
-                        : row.get("ended_at", Instant.class).atOffset(ZoneOffset.UTC),
-                row.get("status", String.class),
-                row.get("mode", String.class),
-                row.get("elapsed_seconds", Integer.class),
-                row.get("recording_count", Integer.class));
-    }
-
-    private record SessionBaseRow(
-            UUID coachSessionId,
-            OffsetDateTime createdAt,
-            String status,
-            String closeReason,
-            String situation,
-            String characterContext,
-            String goal,
-            String objectKey,
-            String coachFlow) {
+    private static String actors(TeamFilter team) {
+        return String.join(",", team.actors());
     }
 }

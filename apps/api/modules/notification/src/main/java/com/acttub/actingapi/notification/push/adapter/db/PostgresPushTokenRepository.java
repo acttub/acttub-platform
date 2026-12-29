@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
-import com.acttub.actingapi.account.profile.app.PushTokenRevocation;
-import com.acttub.actingapi.notification.push.app.AppVersion;
+import com.acttub.actingapi.account.auth.app.PushTokenRevocation;
+import com.acttub.actingapi.platform.text.DottedVersion;
 import com.acttub.actingapi.notification.push.app.PushTarget;
 import com.acttub.actingapi.notification.push.app.PushTokenRepository;
 import com.acttub.actingapi.platform.web.OutputLanguage;
@@ -19,6 +19,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevocation {
+    /** 한 회원의 토큰 수. 앱을 다시 깔 때마다 하나씩 늘고, 알림 한 건이 토큰 수만큼 나간다. */
+    static final int MAX_TOKENS_PER_USER = 20;
+
     private final PushTokenJpaRepository tokens;
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
@@ -86,6 +89,7 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
                     .setParameter("appVersion", appVersion)
                     // 토큰을 맡기는 것은 요청이라 여기서만 받는 사람의 말을 알 수 있다 (SOMA-544).
                     .setParameter("locale", OutputLanguage.current().getLanguage()));
+            tokens.deleteAllButLatest(userId, MAX_TOKENS_PER_USER);
         });
     }
 
@@ -105,6 +109,9 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
      * ⚠ 토글은 프로필의 것이다({@code user_profiles}). 보내기 직전에 읽어 거르는 일이라 같은 질의에서
      * 읽는다 — 다른 feature 의 Schema Entity 를 import 하지 않도록 native SQL 로 둔다. 프로필 행이 없으면
      * 기본값(켜짐)으로 본다. 받는 id 는 회차({@code practices}, practice.analyze)다 — 옛 세션을 분석하던 워커는 지웠다.
+     *
+     * <p>회차를 만든 지 1초 안에 끝난 분석(올리기 끝에서 이미 준비된 영상)은 알리지 않는다. 앱은 첫 조회에서 바로 대화로
+     * 들어가고 그때 기다림 화면이 걸어 둔 알림 숨김도 풀려서, 뒤늦게 온 알림이 보고 있는 대화 위에 뜬다.
      */
     @Override
     public List<PushTarget> analysisDoneTargets(UUID sessionId) {
@@ -112,7 +119,8 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
                 SELECT push.token, push.locale
                 FROM push_tokens push
                 LEFT JOIN user_profiles profile ON profile.user_id=push.user_id
-                WHERE push.user_id IN (SELECT user_id FROM practices WHERE id=:sessionId)
+                WHERE push.user_id IN (SELECT user_id FROM practices
+                                       WHERE id=:sessionId AND created_at <= now() - interval '1 second')
                   AND COALESCE(profile.notify_analysis_done,true)
                 ORDER BY push.created_at
                 """, Tuple.class)
@@ -133,7 +141,8 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
                 ORDER BY push.created_at
                 """, Tuple.class)
                 .setParameter("userId", userId)).stream()
-                .filter(row -> AppVersion.atLeast(row.get("app_version", String.class), minAppVersion))
+                // 버전을 모르는 단말에는 보내지 않는다.
+                .filter(row -> DottedVersion.compare(row.get("app_version", String.class), minAppVersion).orElse(-1) >= 0)
                 .map(row -> new PushTarget(
                         row.get("token", String.class),
                         row.get("locale", String.class)))
@@ -141,7 +150,7 @@ class PostgresPushTokenRepository implements PushTokenRepository, PushTokenRevoc
     }
 
     @Override
-    public List<PushTarget> scriptSplitTargets(UUID userId) {
+    public List<PushTarget> inviteRewardTargets(UUID userId) {
         return list(entityManager.createNativeQuery("""
                 SELECT push.token, push.locale
                 FROM push_tokens push

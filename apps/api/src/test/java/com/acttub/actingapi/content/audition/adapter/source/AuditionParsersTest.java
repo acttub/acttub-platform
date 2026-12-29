@@ -26,7 +26,7 @@ class AuditionParsersTest {
     @Test
     @DisplayName("신시: 표의 제목·신청기간·상태·등록일을 읽고 분야는 제목에서 짐작한다")
     void shinsee() {
-        List<AuditionPosting> postings = AuditionParsers.shinsee(fixture("shinsee.html"));
+        List<AuditionPosting> postings = AuditionParsers.shinsee(fixture("shinsee.html")).postings();
 
         assertThat(postings).hasSize(10);
         assertThat(postings.get(0)).isEqualTo(new AuditionPosting("shinsee", "66", "2027 뮤지컬 <아이다> 공개 오디션",
@@ -40,7 +40,7 @@ class AuditionParsersTest {
     @Test
     @DisplayName("EMK: RSS 에서 '오디션' 제목만, 엔티티를 풀고 게시일은 KST 날짜, 두 게시판에 겹친 같은 제목은 하나로")
     void emk() {
-        List<AuditionPosting> postings = AuditionParsers.emk(fixture("emk.xml"));
+        List<AuditionPosting> postings = AuditionParsers.emk(fixture("emk.xml")).postings();
 
         assertThat(postings).extracting(AuditionPosting::sourceRef).containsExactly("16354", "16249", "14954", "13183");
         assertThat(postings.get(0)).isEqualTo(new AuditionPosting("emk", "16354",
@@ -56,7 +56,7 @@ class AuditionParsersTest {
     @Test
     @DisplayName("세종문화회관: 「안내원 모집」·직원·임원·지휘자 채용은 버리고 「아역 오디션」만 남긴다")
     void sejongKeepsOnlyActorAuditions() {
-        List<AuditionPosting> postings = AuditionParsers.sejong(fixture("sejong.html"));
+        List<AuditionPosting> postings = AuditionParsers.sejong(fixture("sejong.html")).postings();
 
         assertThat(postings).containsExactly(new AuditionPosting("sejong", "50066",
                 "2026 서울시뮤지컬단 뮤지컬 <크리스마스 캐럴> 아역 오디션 공고", "musical", null, null, null, null,
@@ -70,7 +70,7 @@ class AuditionParsersTest {
         AuditionParsers.PlfilPage page = AuditionParsers.plfil(fixture("plfil.html"), new ObjectMapper());
 
         assertThat(page.totalPages()).isEqualTo(3);
-        List<AuditionPosting> postings = page.postings();
+        List<AuditionPosting> postings = page.reading().postings();
         assertThat(postings).extracting(AuditionPosting::sourceRef)
                 .containsExactly("4423", "4420", "4415", "4412", "9002", "9003");
         assertThat(postings.get(0)).isEqualTo(new AuditionPosting("plfil", "4423",
@@ -96,7 +96,7 @@ class AuditionParsersTest {
     @Test
     @DisplayName("OTR: 제목·분야·페이·마감·게시일만 읽고, 「극장 대관」 글과 게시판 공지사항은 버린다")
     void otr() {
-        List<AuditionPosting> postings = AuditionParsers.otr(fixture("otr.html"), TODAY);
+        List<AuditionPosting> postings = AuditionParsers.otr(fixture("otr.html"), TODAY).postings();
 
         assertThat(postings).extracting(AuditionPosting::sourceRef)
                 .doesNotContain("99901", "19279", "19260", "16436", "13221", "2975")
@@ -113,7 +113,7 @@ class AuditionParsersTest {
     @Test
     @DisplayName("OTR: 오늘 올라온 글은 게시일 칸이 시각뿐이라 오늘 날짜로, 마감 칸이 비면 null 로 읽는다")
     void otrTodayRowsShowOnlyATime() {
-        List<AuditionPosting> postings = AuditionParsers.otr(fixture("otr.html"), TODAY);
+        List<AuditionPosting> postings = AuditionParsers.otr(fixture("otr.html"), TODAY).postings();
 
         AuditionPosting today = byRef(postings, "22430");
         assertThat(today.postedOn()).isEqualTo(TODAY);
@@ -127,7 +127,7 @@ class AuditionParsersTest {
     @Test
     @DisplayName("작성자 칸은 어떤 출처에서도 공고 칸으로 들어오지 않는다")
     void authorsNeverLeakIntoFields() {
-        for (AuditionPosting posting : AuditionParsers.otr(fixture("otr.html"), TODAY)) {
+        for (AuditionPosting posting : AuditionParsers.otr(fixture("otr.html"), TODAY).postings()) {
             assertThat(List.of(posting.title(), String.valueOf(posting.payText()), String.valueOf(posting.statusText())))
                     .noneMatch(text -> text.contains("작성자"));
         }
@@ -171,8 +171,8 @@ class AuditionParsersTest {
     @Test
     @DisplayName("걸러서 0건인 것은 고장이 아니다 — 세종에 배우 공고가 없는 날, EMK 에 '오디션' 글이 없는 날")
     void filteredEmptyIsNotAFailure() {
-        assertThat(AuditionParsers.sejong(fixture("sejong.html").replaceAll("오디션|아역", "안내"))).isEmpty();
-        assertThat(AuditionParsers.emk(fixture("emk.xml").replace("오디션", "공지"))).isEmpty();
+        assertThat(AuditionParsers.sejong(fixture("sejong.html").replaceAll("오디션|아역", "안내")).postings()).isEmpty();
+        assertThat(AuditionParsers.emk(fixture("emk.xml").replace("오디션", "공지")).postings()).isEmpty();
     }
 
     private static AuditionPosting byRef(List<AuditionPosting> postings, String ref) {

@@ -9,31 +9,10 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
-/** app.poster 의 순수 규칙 — 판 비교, 자산 표기, 포스터 값 검사, 앱에 낼 것 고르기. */
+/** app.poster 의 순수 규칙 — 최소 버전, 자산 표기, 포스터 값 검사, 앱에 낼 것 고르기. */
 class PosterRulesTest {
 
     private static final Instant NOW = Instant.parse("2026-10-05T00:00:00Z");
-
-    @Test
-    void versionsCompareAsDotSeparatedIntegers() {
-        assertThat(PosterRules.compareVersions("0.1.10", "0.1.9")).isPositive();
-        assertThat(PosterRules.compareVersions("0.1.9", "0.1.10")).isNegative();
-        assertThat(PosterRules.compareVersions("0.1.3", "0.1.3")).isZero();
-        assertThat(PosterRules.compareVersions("1.0", "1.0.0")).isZero();
-        assertThat(PosterRules.compareVersions("1.0.1", "1.0")).isPositive();
-        assertThat(PosterRules.compareVersions("10.0.0", "9.99.99")).isPositive();
-    }
-
-    @Test
-    void onlyDotSeparatedNumbersAreVersions() {
-        assertThat(PosterRules.validVersion("0.1.3")).isTrue();
-        assertThat(PosterRules.validVersion("12")).isTrue();
-        assertThat(PosterRules.validVersion("0.1.")).isFalse();
-        assertThat(PosterRules.validVersion("v0.1.3")).isFalse();
-        assertThat(PosterRules.validVersion("0.1.3-beta")).isFalse();
-        assertThat(PosterRules.validVersion("")).isFalse();
-        assertThat(PosterRules.validVersion(null)).isFalse();
-    }
 
     @Test
     void minimumVersionExcludesOlderAppsAndAppsThatDoNotSayTheirVersion() {
@@ -139,13 +118,5 @@ class PosterRulesTest {
         return new PosterDraft("cloud-voice-launch", true, 10, null, null, List.of("ios", "android"), "ko", null,
                 "daily", "all", true, "배지", "제목", "본문", "asset:mascot-reading", "asset:cloud-voice-sample",
                 "켜기", "cloud_voice_enable", null, null, null);
-    }
-
-    @Test
-    void aVersionLongerThanTheLimitIsInvalidWithoutReachingTheRegex() {
-        // 수정 전에는 StackOverflowError 가 났다
-        assertThat(PosterRules.validVersion("1.".repeat(50_000) + "1")).isFalse();
-        assertThat(PosterRules.validVersion("1".repeat(64))).isTrue();
-        assertThat(PosterRules.validVersion("1".repeat(65))).isFalse();
     }
 }

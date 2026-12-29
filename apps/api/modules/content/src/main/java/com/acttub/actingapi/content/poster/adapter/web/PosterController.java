@@ -8,6 +8,7 @@ import com.acttub.actingapi.content.poster.adapter.web.PosterDtos.AppPosterItem;
 import com.acttub.actingapi.content.poster.adapter.web.PosterDtos.AppPosterList;
 import com.acttub.actingapi.content.poster.app.PosterService;
 import com.acttub.actingapi.content.poster.domain.PosterRules;
+import com.acttub.actingapi.platform.text.DottedVersion;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AccessLevel;
@@ -79,7 +80,7 @@ class PosterController {
             throw ApiValidationException.valueError(List.of("query", "locale"),
                     "Value error, locale must be a two-letter language code", locale);
         }
-        if (appVersion != null && !PosterRules.validVersion(appVersion)) {
+        if (appVersion != null && !DottedVersion.valid(appVersion)) {
             throw ApiValidationException.valueError(List.of("query", "app_version"),
                     "Value error, app_version must be dot-separated numbers", appVersion);
         }

@@ -27,4 +27,9 @@ class StoreLookups implements StoreVersions {
             case ANDROID -> play.live();
         };
     }
+
+    @Override
+    public boolean configured(StorePlatform platform) {
+        return platform != StorePlatform.ANDROID || play.keyGiven();
+    }
 }

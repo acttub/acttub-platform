@@ -1,9 +1,12 @@
 package com.acttub.actingapi.content.ads.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -273,5 +276,60 @@ class AdPickerTest {
         assertThat(AdSlot.of("analyzing_wait")).contains(AdSlot.ANALYZING_WAIT);
         assertThat(AdSlot.ANALYZING_WAIT.size()).isEqualTo(AdSize.MEDIUM_RECTANGLE);
         assertThat(AdSlot.of("nope")).isEmpty();
+    }
+
+    private static List<String> shares(AdSlot slot, int practicePercent, Ad... ads) {
+        return AdPicker.shares(slot, List.of(ads), practicePercent).stream()
+                .map(share -> share.kind() + (share.ad() == null ? "" : ":" + (share.ad().headline() == null ? "학원" : share.ad().headline()))
+                        + " " + share.percent()).toList();
+    }
+
+    @Test
+    @DisplayName("칸의 몫: 직접 광고, 남은 만큼의 우리 앱 광고, 나머지 AdMob 순이고 나갈 수 없는 광고는 세지 않는다")
+    void sharesFollowThePickingRules() {
+        assertThat(shares(AdSlot.HOME_TOP, 100)).containsExactly("NETWORK 100.0");
+        assertThat(shares(AdSlot.HOME_TOP, 100, direct("home_top", null, "b.png", 0, 20), house("home_top", "all", "초대", "/x", 30)))
+                .containsExactly("DIRECT:학원 20.0", "HOUSE:초대 30.0", "NETWORK 50.0");
+        assertThat(shares(AdSlot.HOME_TOP, 100, direct("home_top", null, "b.png", 0, 80), house("home_top", "all", "초대", "/x", 50)))
+                .as("우리 앱 광고는 직접 광고가 남긴 만큼만").containsExactly("DIRECT:학원 80.0", "HOUSE:초대 20.0");
+        assertThat(shares(AdSlot.HOME_TOP, 100, house("home_top", "all", "초대", "/x", 50), house("home_top", "free", "Pro", "/pro", 100)))
+                .containsExactlyInAnyOrder("HOUSE:초대 25.0", "HOUSE:Pro 50.0", "NETWORK 25.0");
+        assertThat(shares(AdSlot.HOME_TOP, 100, house("home_top", "pro", "Pro 전용", "/x"), house("home_top", "all", "경로 없음", null),
+                direct("home_top", "large.png", null, 0), direct("profile_top", null, "b.png", 0), house("home_top", "all", "0%", "/x", 0)))
+                .containsExactly("NETWORK 100.0");
+        assertThat(shares(AdSlot.HOME_TOP, 100, direct("home_top", null, "b.png", 1, 10), direct("home_top", null, "b.png", 9, 60)))
+                .as("우선순위가 큰 것만 나간다").containsExactly("DIRECT:학원 60.0", "NETWORK 40.0");
+    }
+
+    @Test
+    @DisplayName("칸의 몫: 연습 중 칸은 켠 사람만큼만 나가고, 전면 칸은 AdMob 뿐이다")
+    void sharesOfPracticeAndFullScreenSlots() {
+        Ad ours = house("upload_wait", "all", "초대", "/x", 50);
+        assertThat(shares(AdSlot.UPLOAD_WAIT, 40, ours)).containsExactly("HOUSE:초대 20.0", "NETWORK 20.0", "NONE 60.0");
+        assertThat(shares(AdSlot.UPLOAD_WAIT, 0, ours)).containsExactly("NONE 100.0");
+        assertThat(shares(AdSlot.READING_DONE_FULL, 0, house("reading_done_full", "all", "초대", "/x"))).containsExactly("NETWORK 100.0");
+    }
+
+    @Test
+    @DisplayName("칸의 몫은 실제로 고른 결과의 비율과 같다")
+    void sharesMatchWhatPickActuallyServes() {
+        List<Ad> ads = List.of(direct("home_top", null, "b.png", 3, 30), direct("home_top", null, "b.png", 3, 70),
+                house("home_top", "all", "초대", "/x", 50), house("home_top", "all", "Pro", "/pro", 20));
+        Map<String, Integer> served = new HashMap<>();
+        int people = 2000;
+        for (int person = 0; person < people; person++) {
+            var viewer = new AdPicker.Viewer(new UUID(7, person), true, false, false);
+            for (int roll = 0; roll < 100; roll++) {
+                int drawn = roll;
+                var pick = AdPicker.pick(AdSlot.HOME_TOP, viewer, ads, DAY, () -> drawn);
+                served.merge(pick.kind() + (pick.ad() == null ? "" : ":" + pick.ad().id()), 1, Integer::sum);
+            }
+        }
+        var shares = AdPicker.shares(AdSlot.HOME_TOP, ads, 100);
+        assertThat(shares).hasSize(5);
+        for (var share : shares) {
+            String key = share.kind() + (share.ad() == null ? "" : ":" + share.ad().id());
+            assertThat(served.get(key) / (double) people).as(key).isCloseTo(share.percent(), within(3.0));
+        }
     }
 }

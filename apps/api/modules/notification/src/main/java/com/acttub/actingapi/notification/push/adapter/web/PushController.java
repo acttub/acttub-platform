@@ -1,6 +1,7 @@
 package com.acttub.actingapi.notification.push.adapter.web;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 import com.acttub.actingapi.notification.push.adapter.web.PushDtos.RegisterPushTokenRequest;
 import com.acttub.actingapi.notification.push.adapter.web.PushDtos.UnregisterPushTokenRequest;
@@ -35,6 +36,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/v2/push-tokens")
 @Access(AccessLevel.PROTECTED)
 class PushController {
+    /** 앱의 {@code getExpoPushTokenAsync} 가 주는 꼴. 다른 글자가 섞이면 Expo 가 함께 보낸 묶음을 통째로 거절한다. */
+    private static final Pattern EXPO_TOKEN = Pattern.compile("Expo(nent)?PushToken\\[[^\\[\\]\\s]+]");
+
     private final PushService push;
     private final AccessGate auth;
     private final FixedWindowRateLimiter limiter;
@@ -67,6 +71,10 @@ class PushController {
             @Valid @RequestBody RegisterPushTokenRequest body, HttpServletRequest request) {
         var user = auth.gatedUser(request);
         String token = requireToken(body.token());
+        if (!EXPO_TOKEN.matcher(token).matches()) {
+            throw ApiValidationException.valueError(
+                    List.of("body", "token"), "Value error, token must be an Expo push token", body.token());
+        }
         if (!PushService.PLATFORMS.contains(body.platform())) {
             throw ApiValidationException.valueError(
                     List.of("body", "platform"),

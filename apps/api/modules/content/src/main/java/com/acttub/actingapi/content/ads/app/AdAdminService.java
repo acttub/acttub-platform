@@ -1,10 +1,10 @@
 package com.acttub.actingapi.content.ads.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.math.BigInteger;
 import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +21,6 @@ import com.acttub.actingapi.platform.web.ApiValidationException;
 
 /** 광고 운영(SOMA-876) — 등록·수정·이미지 올릴 자리·날짜별 통계. 지우기는 없다: 끄는 것은 status 다. */
 public final class AdAdminService {
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     public static final int IMAGE_UPLOAD_TTL_SECONDS = 600;
     public static final long MAX_IMAGE_BYTES = 2L * 1024 * 1024;
     public static final int DEFAULT_STATS_DAYS = 30;

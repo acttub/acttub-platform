@@ -1,6 +1,7 @@
 package com.acttub.actingapi.notification.push;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.acttub.actingapi.account.profile.app.YearOldRecords;
 import com.acttub.actingapi.notification.push.domain.PracticeReminderPolicy;
 import com.acttub.actingapi.notification.push.app.PracticeReminderRepository;
 import com.acttub.actingapi.notification.push.app.PracticeReminderRepository.Candidate;
@@ -25,6 +27,7 @@ import com.acttub.actingapi.notification.push.domain.ReminderKind;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -36,13 +39,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class PracticeReminderRepositoryIT {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 10, 21);
-    private static final Instant WINDOW = TODAY.minusDays(7).atStartOfDay(PracticeReminderPolicy.SEOUL).toInstant();
+    private static final Instant WINDOW = TODAY.minusDays(7).atStartOfDay(SEOUL).toInstant();
 
     @Autowired JdbcTemplate jdbc;
     @Autowired PracticeReminderRepository reminders;
+    @Autowired @Qualifier("postgresPracticeReminderRepository") YearOldRecords yearOldSends;
 
     private static Timestamp kst(String dateTime) {
-        return Timestamp.from(LocalDateTime.parse(dateTime).atZone(PracticeReminderPolicy.SEOUL).toInstant());
+        return Timestamp.from(LocalDateTime.parse(dateTime).atZone(SEOUL).toInstant());
     }
 
     private UUID user(String name, boolean enabled, String version, String signup) {
@@ -199,6 +203,36 @@ class PracticeReminderRepositoryIT {
         assertThat(c.lastWasReading()).isTrue();
         assertThat(c.lastPracticeDay()).isEqualTo(LocalDate.of(2026, 10, 20));
         assertThat(c.firstPracticeAt()).isEqualTo(kst("2026-10-20T20:30").toInstant());
+    }
+
+    @Test
+    void firstPracticeOfTheLastDayStartsAtKoreanMidnight() {
+        UUID u = user("midnight", true, "0.1.2", "2026-09-01T10:00");
+        video(u, "2026-10-19T23:50");
+        video(u, "2026-10-20T00:10");
+        video(u, "2026-10-20T22:00");
+
+        Candidate c = find(reminders.candidates(TODAY, WINDOW, "0.1.2"), u);
+
+        assertThat(c.lastPracticeDay()).isEqualTo(LocalDate.of(2026, 10, 20));
+        assertThat(c.firstPracticeAt()).isEqualTo(kst("2026-10-20T00:10").toInstant());
+    }
+
+    @Test
+    void yearOldSendsAreDeletedExceptTheOnesThatResumeAConversation() {
+        UUID u = user("year-old", true, "0.1.2", "2025-09-01T10:00");
+        UUID p = practice(u, null, 1, "연습", "2025-10-19T20:00", false);
+        UUID c = conversation(p, "open", "2025-10-19T20:01");
+        LocalDate yearAgo = TODAY.minusYears(1);
+        ReminderCopy general = new ReminderCopy(ReminderKind.GENERAL, 1, "general.1.a", "t", "b", null, null);
+        reminders.claim(u, yearAgo.minusDays(2), general);
+        reminders.claim(u, yearAgo.minusDays(1), new ReminderCopy(ReminderKind.RESUME, 1, "resume.a", "t", "b", c, p));
+        reminders.claim(u, yearAgo, general);
+
+        yearOldSends.deleteBefore(yearAgo.atStartOfDay(SEOUL).toInstant());
+
+        assertThat(jdbc.queryForList("SELECT kind FROM practice_reminder_sends WHERE user_id=? ORDER BY day", String.class, u))
+                .containsExactly("resume", "general");
     }
 
     @Test
@@ -371,7 +405,7 @@ class PracticeReminderRepositoryIT {
             @Override public void register(UUID userId, String token, String platform, String appVersion) { throw new AssertionError(); }
             @Override public void unregister(String token) { }
             @Override public List<com.acttub.actingapi.notification.push.app.PushTarget> analysisDoneTargets(UUID sessionId) { return List.of(); }
-            @Override public List<com.acttub.actingapi.notification.push.app.PushTarget> scriptSplitTargets(UUID userId) { return List.of(); }
+            @Override public List<com.acttub.actingapi.notification.push.app.PushTarget> inviteRewardTargets(UUID userId) { return List.of(); }
             @Override public List<com.acttub.actingapi.notification.push.app.PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion) {
                 return List.of();
             }
@@ -379,7 +413,7 @@ class PracticeReminderRepositoryIT {
                 return List.of();
             }
         };
-        Clock at1930 = Clock.fixed(LocalDateTime.parse("2026-10-21T19:30").atZone(PracticeReminderPolicy.SEOUL).toInstant(), ZoneOffset.UTC);
+        Clock at1930 = Clock.fixed(LocalDateTime.parse("2026-10-21T19:30").atZone(SEOUL).toInstant(), ZoneOffset.UTC);
         PracticeReminderService service = new PracticeReminderService(reminders, tokens,
                 messages -> { sent.addAll(messages); return List.of(); }, new RecordingFailureReporter(), at1930, "0.1.2", 0);
 

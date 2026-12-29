@@ -1,7 +1,5 @@
 package com.acttub.actingapi.content.admin.adapter.web;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Map;
 import java.util.UUID;
 
@@ -9,20 +7,17 @@ import com.acttub.actingapi.account.auth.app.AppleTransferService;
 import com.acttub.actingapi.content.admin.app.AdminService;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessLevel;
-import com.acttub.actingapi.platform.web.ApiException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.PropertyNamingStrategies;
@@ -39,16 +34,14 @@ import tools.jackson.databind.annotation.JsonNaming;
 @RestController
 @RequestMapping("/v2/admin/apple-transfer")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
-@Access(AccessLevel.OUTSIDE_GATE)
+@Access(AccessLevel.OPERATOR)
 class AppleTransferAdminController {
     private static final int DEFAULT_LIMIT = 50;
 
     private final AppleTransferService transfers;
-    private final byte[] expectedAuthorization;
 
-    AppleTransferAdminController(AppleTransferService transfers, @Value("${ADMIN_OPS_TOKEN}") String adminToken) {
+    AppleTransferAdminController(AppleTransferService transfers) {
         this.transfers = transfers;
-        this.expectedAuthorization = ("Bearer " + adminToken).getBytes(StandardCharsets.UTF_8);
     }
 
     @Schema(name = "AdminAppleTransferRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -74,9 +67,7 @@ class AppleTransferAdminController {
                     + "APPLE_* 를 받는 팀 값으로 바꾸기 전에 돈다. 이미 받은 신원은 건너뛴다.")
     @PostMapping("/transfer-subs")
     ResponseEntity<RunResponse> issueTransferSubs(
-            @Valid @RequestBody RunRequest body,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
+            @Valid @RequestBody RunRequest body) {
         return noStore(transfers.issueTransferSubs(body.dryRun(), body.after(), limit(body)));
     }
 
@@ -85,9 +76,7 @@ class AppleTransferAdminController {
                     + "이미 바꾼 신원은 건너뛰고, 새 sub 가 다른 신원에 있으면 덮지 않고 conflicts 로 센다.")
     @PostMapping("/new-subs")
     ResponseEntity<RunResponse> exchangeNewSubs(
-            @Valid @RequestBody RunRequest body,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
+            @Valid @RequestBody RunRequest body) {
         return noStore(transfers.exchangeNewSubs(body.dryRun(), body.after(), limit(body)));
     }
 
@@ -97,12 +86,5 @@ class AppleTransferAdminController {
 
     private static ResponseEntity<RunResponse> noStore(AppleTransferService.Run run) {
         return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(RunResponse.of(run));
-    }
-
-    private void requireToken(String authorization) {
-        byte[] actual = authorization.getBytes(StandardCharsets.UTF_8);
-        if (!MessageDigest.isEqual(actual, expectedAuthorization)) {
-            throw new ApiException(401, "Unauthorized");
-        }
     }
 }

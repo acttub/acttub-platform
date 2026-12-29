@@ -1,10 +1,11 @@
 package com.acttub.actingapi.notification.push.domain;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -26,7 +27,6 @@ import java.util.UUID;
 public final class PracticeReminderPolicy {
     private PracticeReminderPolicy() {}
 
-    public static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     public static final int MAX_SKIPPED_DAYS = 7;
     /** 연습 권유를 보내는 k(SOMA-987). 이 밖의 날(4·5·6일째)은 보낼 시각이 와도 보내지 않는다. */
     public static final Set<Integer> SEND_DAYS = Set.of(1, 2, 3, 7);
