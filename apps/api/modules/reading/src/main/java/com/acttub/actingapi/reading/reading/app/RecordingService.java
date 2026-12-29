@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.acttub.actingapi.reading.reading.app.RecordingRepository.NewRecording;
@@ -22,7 +24,7 @@ import com.acttub.actingapi.platform.web.ApiException;
  * <p>서버가 음성을 건드리는 유일한 일은 형식 변환이다: m4a(AAC)가 아니면 ffmpeg 로 바꿔 저장하고 내용은 읽지 않는다.
  * 올리기는 회차의 진행 상태와 분리된다 — completed 회차에도 소유권·줄·한도 검사를 통과하면 받는다.
  *
- * <p>순서: 한도(크기·길이) → 잠그지 않는 사전 확인(회차·줄·재전송·시도 번호) → 변환 → 객체 올림 → 회차 행을 잠근 최종
+ * <p>순서: 한도(크기·기기가 적은 길이) → 잠그지 않는 사전 확인(회차·줄·재전송·시도 번호) → m4a 의 실제 길이나 변환 → 객체 올림 → 회차 행을 잠근 최종
  * 저장(총량 포함). 최종 저장이 거절하면 방금 올린 객체는 장부가 지운다(apps/api/CONTRACT.md §5-4 — 바깥 호출은
  * 트랜잭션 밖이다). 여기서 거절하는 것은 규칙이고 본문은 사유 코드 하나다: {@code recording_too_long}·{@code recording_empty}·
  * {@code recording_quota}·{@code invalid_line}·{@code session_not_found}·{@code recording_not_found}, 변환 실패는
@@ -77,8 +79,8 @@ public class RecordingService {
         if (upload.fileSize() > RecordingRules.FILE_MAX_BYTES || upload.durationMs() > RecordingRules.DURATION_MAX_MS) {
             throw tooLong();
         }
-        boolean transcodes = RecordingUploadMetrics.transcodes(upload.contentType());
-        Precheck precheck = metrics.time(Stage.PRECHECK, transcodes, () ->
+        boolean otherFormat = RecordingUploadMetrics.transcodes(upload.contentType());
+        Precheck precheck = metrics.time(Stage.PRECHECK, otherFormat, () ->
                 recordings.precheck(userId, sessionId, upload.lineId(), upload.requestId(), upload.attemptNo()));
         switch (precheck.outcome()) {
             case NOT_FOUND -> throw sessionNotFound();
@@ -92,11 +94,11 @@ public class RecordingService {
         String objectKey = RecordingRules.objectKey(userId, sessionId, upload.lineId(), upload.requestId());
         Path stored = null;
         try {
+            // 길이를 읽지 못한 m4a 는 변환하는 녹음으로 다룬다 — 한도까지만 담기고, 열 수 없는 파일이면 같은 503 이다.
+            boolean transcodes = otherFormat || !measured(upload);
             stored = transcodes ? metrics.time(Stage.TRANSCODE, true, () -> transcode(upload.file())) : upload.file();
             long byteSize = Files.size(stored);
-            if (byteSize < RecordingRules.STORED_MIN_BYTES) {
-                throw new ApiException(422, "recording_empty");
-            }
+            requireSound(byteSize);
             Path uploading = stored;
             metrics.time(Stage.STORAGE, transcodes, () ->
                     storage.upload(objectKey, RecordingRules.STORED_CONTENT_TYPE, uploading));
@@ -111,11 +113,7 @@ public class RecordingService {
                     upload.transcript(),
                     upload.transcriptSource()), RecordingRules.quotaBytes(guest), clock.instant()));
             // 거절·대체·재전송으로 남은 객체는 장부에 있다 — 커밋 뒤에 바로 한 번 시도한다.
-            if (result.cleanupOperationIds().isEmpty()) {
-                cleanup.attempt(result.cleanupOperationIds());
-            } else {
-                metrics.time(Stage.CLEANUP, transcodes, () -> cleanup.attempt(result.cleanupOperationIds()));
-            }
+            cleanup.attempt(result.cleanupOperationIds());
             return switch (result.outcome()) {
                 case NOT_FOUND -> throw sessionNotFound();
                 case INVALID_LINE -> throw invalidLine();
@@ -127,7 +125,7 @@ public class RecordingService {
                 }
             };
         } catch (IOException failure) {
-            throw new IllegalStateException("could not read the transcoded recording", failure);
+            throw new IllegalStateException("could not read the recording", failure);
         } finally {
             if (stored != null && !stored.equals(upload.file())) {
                 try {
@@ -175,9 +173,29 @@ public class RecordingService {
      */
     private Path transcode(Path source) {
         try {
-            return transcoder.toM4a(source);
+            return transcoder.toM4a(source, Duration.ofMillis(RecordingRules.DURATION_MAX_MS));
         } catch (AudioTranscoder.TranscodeFailed failure) {
             throw ApiException.unexpected(503, "audio_conversion_failed", failure);
+        }
+    }
+
+    /**
+     * m4a 로 온 녹음의 길이를 파일에서 재 한도를 본다. 기기가 적은 길이는 파일과 다를 수 있다.
+     *
+     * @return 길이를 읽었는가
+     */
+    private static boolean measured(Upload upload) throws IOException {
+        requireSound(upload.fileSize());
+        Optional<Duration> length = M4aLength.read(upload.file());
+        if (length.isPresent() && length.get().compareTo(Duration.ofMillis(RecordingRules.MEASURED_MAX_MS)) > 0) {
+            throw tooLong();
+        }
+        return length.isPresent();
+    }
+
+    private static void requireSound(long byteSize) {
+        if (byteSize < RecordingRules.STORED_MIN_BYTES) {
+            throw new ApiException(422, "recording_empty");
         }
     }
 

@@ -1,23 +1,27 @@
 package com.acttub.actingapi.reading.reading.adapter.db;
 
 import static com.acttub.actingapi.platform.persistence.NativeTuples.list;
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
 
 import java.time.Instant;
-import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.account.consent.app.ReadingConsents;
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptUploadRepository;
-import com.acttub.actingapi.reading.reading.domain.CharacterTraits;
-import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
-import com.acttub.actingapi.reading.reading.domain.ScriptFileRules;
-import com.acttub.actingapi.reading.reading.domain.ScriptRules;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.schema.ScriptImportFailure;
+import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptUploadRepository;
+import com.acttub.actingapi.reading.reading.domain.script.CharacterTraits;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptDraft;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptFileRules;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptSplit;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import org.springframework.data.domain.Limit;
@@ -26,20 +30,17 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 나누기 요청의 Postgres 구현 (V33 {@code script_imports}). 접수는 대본 등록처럼 {@code users} 행을 {@code FOR UPDATE} 로 잡은
+ * 나누기 요청의 Postgres 구현 (V33 {@code script_imports}). 저장은 대본 등록처럼 {@code users} 행을 {@code FOR UPDATE} 로 잡은
  * 채 하므로 같은 회원의 요청이 겹쳐도 하루 한도·대본 수 한도가 정확하다(CONTRACT §6-14). 대본 저장은 {@link ScriptRepository}
  * 를 그대로 쓴다 — 저장 규칙이 두 벌이 되지 않게.
  *
  * <p>리딩의 표만 읽고 쓰는 문장은 Spring Data 저장소에 있다. 사람 행의 잠금은 auth 의 {@code AccountRowLock}, 동의는 consent 의
- * {@code ReadingConsents}, 작업을 넣고 하루 수를 세는 것은 {@code AiJobLedger} 가 한다. 리딩의 표와 다른 기능의 표를 한 문장에서
- * 읽는 문장(손님 판정이 든 재료 읽기, 나누기 작업의 상태를 함께 읽는 조회)은 native SQL 로 둔다(apps/api/CONTRACT.md §5-9).
+ * {@code ReadingConsents}, 성별을 물을 작업을 넣고 닫는 것은 {@code AiJobLedger} 가 한다. 리딩의 표와 다른 기능의 표를 한 문장에서
+ * 읽는 문장(계정 상태를 보는 배역 읽기, 작업의 상태를 함께 읽는 조회)은 native SQL 로 둔다(apps/api/CONTRACT.md §5-9).
  */
 @Repository
 class PostgresScriptImportRepository implements ScriptImportRepository {
-    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(PostgresScriptImportRepository.class);
     private static final String KIND = com.acttub.actingapi.platform.schema.AiJobKind.SCRIPT_SPLIT.dbValue();
-    /** 하루 한도의 날짜 경계는 한국 자정이다(고품질 목소리·챌린지 리포트와 같다). */
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final EntityManager em;
     private final TransactionTemplate transaction;
     private final ScriptRepository scripts;
@@ -50,18 +51,15 @@ class PostgresScriptImportRepository implements ScriptImportRepository {
     private final ScriptUploadJpaRepository uploadRows;
     private final ScriptCharacterJpaRepository characterRows;
     private final ScriptLineJpaRepository lineRows;
-    private final boolean reuseEnabled;
-    private final int reuseMaxAgeDays;
-
     private final AccountRowLock accountRows;
     private final ReadingConsents consents;
 
     PostgresScriptImportRepository(EntityManager em, PlatformTransactionManager manager, ScriptRepository scripts,
             ScriptUploadRepository uploads, AiJobLedger ledger, ScriptImportJpaRepository requests, ScriptJpaRepository scriptRows,
             ScriptUploadJpaRepository uploadRows, ScriptCharacterJpaRepository characterRows, ScriptLineJpaRepository lineRows,
-            @org.springframework.beans.factory.annotation.Value("${SCRIPT_SPLIT_REUSE_ENABLED:true}") boolean reuseEnabled,
-            @org.springframework.beans.factory.annotation.Value("${SCRIPT_SPLIT_REUSE_MAX_AGE_DAYS:30}") int reuseMaxAgeDays,
             AccountRowLock accountRows, ReadingConsents consents) {
+        this.characterRows = characterRows;
+        this.lineRows = lineRows;
         this.accountRows = accountRows;
         this.consents = consents;
         this.em = em;
@@ -72,10 +70,6 @@ class PostgresScriptImportRepository implements ScriptImportRepository {
         this.requests = requests;
         this.scriptRows = scriptRows;
         this.uploadRows = uploadRows;
-        this.characterRows = characterRows;
-        this.lineRows = lineRows;
-        this.reuseEnabled = reuseEnabled;
-        this.reuseMaxAgeDays = reuseMaxAgeDays;
     }
 
     /**
@@ -129,8 +123,7 @@ class PostgresScriptImportRepository implements ScriptImportRepository {
     }
 
     @Override
-    public Requested request(UUID userId, UUID requestId, String fingerprint, Submission submission, ScriptDraft sample,
-            int scriptLimit, int dailyLimit, Instant now) {
+    public Requested start(UUID userId, UUID requestId, String fingerprint, Submission submission, Limits limits, Instant now) {
         return transaction.execute(status -> {
             lockActive(userId);
             var replay = requests.byRequest(userId, requestId);
@@ -139,102 +132,71 @@ class PostgresScriptImportRepository implements ScriptImportRepository {
                         ? new Requested(replay.get().getId(), null, Outcome.REPLAYED)
                         : new Requested(null, null, Outcome.FINGERPRINT_MISMATCH);
             }
-            if (!submission.allowDuplicate()) {
-                List<UUID> duplicate = scriptRows.sameText(userId, submission.rawHash(), Limit.of(1));
-                if (!duplicate.isEmpty()) {
-                    return new Requested(null, duplicate.getFirst(), Outcome.DUPLICATE);
-                }
-                var inFlight = list(em.createNativeQuery("""
-                        SELECT i.id FROM script_imports i JOIN ai_jobs j ON j.id=i.job_id
-                        WHERE i.user_id=:userId AND i.raw_hash=:hash AND i.script_id IS NULL AND i.failure IS NULL
-                          AND j.status IN ('pending','running')
-                        ORDER BY i.created_at,i.id LIMIT 1
-                        """, Tuple.class).setParameter("userId", userId).setParameter("hash", submission.rawHash()));
-                if (!inFlight.isEmpty()) {
-                    return new Requested(inFlight.getFirst().get("id", UUID.class), null, Outcome.IN_FLIGHT);
-                }
+            Requested refused = refused(userId, submission, limits);
+            if (refused != null) return refused;
+            Instant midnight = now.atZone(SEOUL).toLocalDate().atStartOfDay(SEOUL).toInstant();
+            if (!submission.sample() && requests.splitsSince(userId, midnight) >= limits.daily()) {
+                return new Requested(null, null, Outcome.OVER_DAILY_LIMIT);
             }
-            long owned = scriptRows.countOf(userId);
-            if (owned >= scriptLimit) {
-                return new Requested(null, null, Outcome.OVER_SCRIPT_LIMIT);
+            // 옛 저장 API 로 같은 요청 번호를 이미 쓴 기기. 나눠도 저장할 수 없으니 요청을 만들기 전에 거른다
+            if (scriptRows.byRequest(userId, requestId).filter(script -> !fingerprint.equals(script.getRequestFingerprint())).isPresent()) {
+                return new Requested(null, null, Outcome.FINGERPRINT_MISMATCH);
             }
             UUID importId = UUID.randomUUID();
-            UUID jobId = null;
-            UUID scriptId = null;
-            int lines = 0;
-            boolean reused = false;
-            ScriptDraft ready = sample;
-            if (ready == null && !submission.allowDuplicate() && reuseEnabled && reuseMaxAgeDays > 0) {
-                ready = reusable(submission, userId, now);
-                reused = ready != null;
-            }
-            if (ready != null) {
-                ScriptRepository.Creation created = scripts.create(userId, requestId, fingerprint, ready, scriptLimit);
-                if (created.outcome() == ScriptRepository.Outcome.OVER_LIMIT) {
-                    return new Requested(null, null, Outcome.OVER_SCRIPT_LIMIT);
-                }
-                scriptId = created.scriptId();
-                lines = ready.lines().size();
-            } else {
-                long today = ledger.countEnqueuedSince(userId, KIND, now.atZone(SEOUL).toLocalDate().atStartOfDay(SEOUL).toInstant());
-                if (today >= dailyLimit) {
-                    return new Requested(null, null, Outcome.OVER_DAILY_LIMIT);
-                }
-                jobId = ledger.enqueue(userId, KIND, importId, requestId, fingerprint, now);
-            }
-            requests.insert(importId, userId, requestId, fingerprint, submission.title(), submission.source(), submission.rawText(),
-                    submission.rawHash(), jobId, scriptId, submission.skipScriptCheck(), submission.uploadId(), lines, now);
-            if (scriptId != null) linkUpload(importId, scriptId, now);
-            if (reused) {
-                LOG.info("script split reused: reused=true importId={} scriptId={} lines={}", importId, scriptId, lines);
-                return new Requested(importId, null, Outcome.REUSED);
-            }
+            requests.insert(importId, userId, requestId, fingerprint, submission.title(), submission.source(), submission.rawHash(),
+                    ScriptImportFailure.FAILED.dbValue(), submission.skipScriptCheck(), submission.uploadId(), now);
             return new Requested(importId, null, Outcome.ACCEPTED);
         });
     }
 
-    /**
-     * 같은 글(raw_hash)로 서버가 이미 나눠 둔, 아무도 고치지 않은 가장 최근 대본의 구조(배역·줄)를 요청자의 제목·원문으로 새 초안으로 만든다. 없으면 {@code null}.
-     *
-     * <p>원본 조건: ① {@code script_imports.script_id} 로 이어진 서버 나누기 결과(기기가 보낸 구조·예시 제외) ② {@code updated_at = created_at}
-     * — 제목·배역·줄을 고치는 모든 길이 {@code scripts.updated_at} 을 올리고, 만들 때는 한 트랜잭션의 {@code now()} 라 같다. 편집 흔적이 있으면
-     * 쓰지 않는다 ③ 나이 상한 이내. 줄·배역만 읽는다 — 메모·회차·녹음·목소리 설정은 만지지 않는다(배역 목소리는 새로 비움).
-     */
-    private ScriptDraft reusable(Submission submission, UUID userId, Instant now) {
-        var origin = scriptRows.reusable(submission.rawHash(), userId, now.minus(java.time.Duration.ofDays(reuseMaxAgeDays)))
-                .orElse(null);
-        if (origin == null) return null;
-        UUID source = origin.getId();
-        String fileName = submission.uploadId() == null ? null : uploadRows.fileName(submission.uploadId(), userId).orElse(null);
-        String title = com.acttub.actingapi.reading.reading.domain.SplitDraft.reusedTitle(submission.title(),
-                origin.getTitle(), origin.getRequestedTitle(), origin.getFileName(), fileName);
-        var characters = characterRows.cast(source);
-        var lines = lineRows.content(source);
-        if (lines.isEmpty()) return null;
-        java.util.Map<UUID, Integer> index = new java.util.HashMap<>();
-        for (int i = 0; i < characters.size(); i++) index.put(characters.get(i).getId(), i);
-        List<String> names = new java.util.ArrayList<>();
-        List<CharacterTraits> traits = new java.util.ArrayList<>();
-        List<List<Integer>> members = new java.util.ArrayList<>();
-        boolean unnamed = false;
-        for (var c : characters) {
-            names.add(c.getName());
-            traits.add(new CharacterTraits(c.getGender(), c.getAgeBand()));
-            members.add(c.getMemberIds() == null ? List.of() : java.util.stream.Stream.of(c.getMemberIds()).map(index::get).toList());
-            unnamed |= Boolean.TRUE.equals(c.getUnnamed());
+    @Override
+    public Requested finish(UUID userId, UUID requestId, UUID importId, String fingerprint, Submission submission,
+            ScriptSplit.Result split, Limits limits, Instant now) {
+        return transaction.execute(status -> {
+            lockActive(userId);
+            Requested refused = refused(userId, submission, limits);
+            if (refused != null) return refused;
+            if (split.failure() != null) {
+                String failure = split.failure().dbValue();
+                requests.finish(importId, null, null, failure, 0, now);
+                if (submission.uploadId() != null && ScriptFileRules.KEPT_SPLIT_FAILURES.contains(split.failure())) {
+                    uploads.recordFailure(submission.uploadId(), failure, now.plus(ScriptFileRules.FAILED_TTL), now);
+                }
+                return new Requested(importId, null, Outcome.ACCEPTED);
+            }
+            ScriptRepository.Creation created = scripts.create(userId, requestId, fingerprint, split.draft(), limits.scripts());
+            if (created.outcome() == ScriptRepository.Outcome.OVER_LIMIT) {
+                return new Requested(null, null, Outcome.OVER_SCRIPT_LIMIT);
+            }
+            if (created.outcome() == ScriptRepository.Outcome.FINGERPRINT_MISMATCH) {
+                return new Requested(null, null, Outcome.FINGERPRINT_MISMATCH);
+            }
+            UUID jobId = submission.sample() ? null : ledger.enqueue(userId, KIND, importId, requestId, fingerprint, now);
+            requests.finish(importId, jobId, created.scriptId(), null, split.draft().lines().size(), now);
+            // 원본 파일로 넣은 요청이면 그 파일을 대본에 잇고 뽑은 글을 비운다 — 글은 대본에 있고 원본은 대본과 함께 지워진다.
+            uploadRows.linkToScript(importId, created.scriptId(), now);
+            return new Requested(importId, null, Outcome.ACCEPTED);
+        });
+    }
+
+    /** 이미 있는 대본 때문에 정해지는 답. 없으면 {@code null}. */
+    private Requested refused(UUID userId, Submission submission, Limits limits) {
+        if (!submission.allowDuplicate()) {
+            List<UUID> duplicate = scriptRows.sameText(userId, submission.rawHash(), Limit.of(1));
+            if (!duplicate.isEmpty()) {
+                return new Requested(null, duplicate.getFirst(), Outcome.DUPLICATE);
+            }
         }
-        List<ScriptDraft.Line> draftLines = new java.util.ArrayList<>();
-        for (var l : lines) {
-            draftLines.add(new ScriptDraft.Line(l.ordinal(), l.kind().dbValue(),
-                    l.characterId() == null ? null : index.get(l.characterId()), l.text(), l.lang(), l.speech()));
+        if (scriptRows.countOf(userId) >= limits.scripts()) {
+            return new Requested(null, null, Outcome.OVER_SCRIPT_LIMIT);
         }
-        return new ScriptDraft(title, submission.rawText(), submission.source(), names, draftLines, traits, members, unnamed);
+        return null;
     }
 
     @Override
     public ImportView find(UUID userId, UUID importId) {
         var rows = list(em.createNativeQuery("""
-                SELECT i.id,i.done_lines,i.total_lines,i.progress_percent,i.script_id,i.failure,j.status AS job_status
+                SELECT i.id,i.done_lines,i.total_lines,i.script_id,i.failure,j.status AS job_status
                 FROM script_imports i LEFT JOIN ai_jobs j ON j.id=i.job_id
                 WHERE i.id=:id AND i.user_id=:userId
                 """, Tuple.class).setParameter("id", importId).setParameter("userId", userId));
@@ -253,87 +215,57 @@ class PostgresScriptImportRepository implements ScriptImportRepository {
         } else {
             status = "running".equals(jobStatus) ? "running" : "pending";
         }
-        int percent = scriptId != null ? 100 : ((Number) row.get("progress_percent")).intValue();
         return new ImportView(row.get("id", UUID.class), status, ((Number) row.get("done_lines")).intValue(),
-                ((Number) row.get("total_lines")).intValue(), percent, scriptId, failure == null ? null : failureOf(failure));
+                ((Number) row.get("total_lines")).intValue(), scriptId != null ? 100 : 0, scriptId, failure == null ? null : failureOf(failure));
     }
 
     @Override
-    public Material material(UUID jobId, UUID importId) {
+    public Cast cast(UUID jobId, UUID importId) {
         var rows = list(em.createNativeQuery("""
-                SELECT i.user_id,i.request_id,i.request_fingerprint,i.title,i.raw_text,i.source,i.skip_script_check,su.file_name,
-                       NOT EXISTS (SELECT 1 FROM user_identities WHERE user_id=i.user_id AND provider<>'guest') AS guest
-                FROM script_imports i JOIN users u ON u.id=i.user_id
-                LEFT JOIN script_uploads su ON su.id=i.upload_id AND su.user_id=i.user_id
-                WHERE i.id=:id AND i.job_id=:job AND i.script_id IS NULL AND i.failure IS NULL AND u.status='active'
+                SELECT s.id FROM script_imports i
+                JOIN scripts s ON s.id=i.script_id AND s.user_id=i.user_id
+                JOIN users u ON u.id=i.user_id
+                WHERE i.id=:id AND i.job_id=:job AND u.status='active'
                 """, Tuple.class).setParameter("id", importId).setParameter("job", jobId));
         if (rows.isEmpty()) return null;
-        Tuple row = rows.getFirst();
-        return new Material(row.get("user_id", UUID.class), row.get("guest", Boolean.class), row.get("request_id", UUID.class),
-                row.get("request_fingerprint", String.class).strip(), row.get("title", String.class),
-                row.get("raw_text", String.class), row.get("source", String.class), row.get("skip_script_check", Boolean.class), row.get("file_name", String.class));
+        UUID scriptId = rows.getFirst().get("id", UUID.class);
+        List<ScriptCharacterJpaRepository.Cast> characters = characterRows.cast(scriptId);
+        Map<UUID, Integer> order = new HashMap<>();
+        for (int i = 0; i < characters.size(); i++) order.put(characters.get(i).getId(), i);
+        List<ScriptDraft.Line> lines = lineRows.content(scriptId).stream()
+                .map(line -> new ScriptDraft.Line(line.ordinal(), line.kind().dbValue(), order.get(line.characterId()), line.text()))
+                .toList();
+        return new Cast(characters.stream().map(ScriptCharacterJpaRepository.Cast::getId).toList(), new ScriptDraft("", "", "",
+                characters.stream().map(ScriptCharacterJpaRepository.Cast::getName).toList(), lines,
+                characters.stream().map(row -> new CharacterTraits(row.getGender(), row.getAgeBand())).toList(),
+                characters.stream().map(row -> row.getMemberIds() == null ? List.<Integer>of()
+                        : Arrays.stream(row.getMemberIds()).map(order::get).filter(Objects::nonNull).toList()).toList()));
     }
 
     @Override
-    public void progress(UUID importId, int doneLines, int totalLines) {
-        transaction.executeWithoutResult(status -> requests.progress(importId, doneLines, totalLines));
-    }
-
-    @Override
-    public void percent(UUID importId, int percent) {
-        transaction.executeWithoutResult(status -> requests.percent(importId, Math.clamp(percent, 0, 99)));
-    }
-
-    @Override
-    public Completion complete(UUID jobId, UUID leaseToken, UUID importId, ScriptDraft draft, Instant now) {
-        return transaction.execute(status -> {
-            Material material = material(jobId, importId);
-            if (material == null) {
-                ledger.fail(jobId, leaseToken, "cancelled", now);
-                return Completion.CANCELLED;
-            }
-            ScriptRepository.Creation created;
-            try {
-                created = scripts.create(material.userId(), material.requestId(), material.fingerprint(), draft,
-                        ScriptRules.scriptLimit(material.guest()));
-            } catch (ScriptRepository.OwnerNotActive closed) {
-                ledger.fail(jobId, leaseToken, "cancelled", now);
-                return Completion.CANCELLED;
-            }
-            if (created.outcome() == ScriptRepository.Outcome.OVER_LIMIT) {
-                return Completion.SCRIPT_LIMIT;
-            }
-            if (created.outcome() == ScriptRepository.Outcome.FINGERPRINT_MISMATCH) {
-                return Completion.FINGERPRINT_MISMATCH;
-            }
-            requests.linkScript(importId, created.scriptId(), now);
-            linkUpload(importId, created.scriptId(), now);
-            if (!ledger.succeed(jobId, leaseToken, now)) throw new IllegalStateException("script split job was closed: " + jobId);
-            return Completion.SAVED;
-        });
-    }
-
-    @Override
-    public void fail(UUID jobId, UUID leaseToken, UUID importId, ScriptImportFailure failure, boolean keepFile, Instant now) {
+    public void fillTraits(UUID jobId, UUID leaseToken, UUID userId, Map<UUID, CharacterTraits> found, Instant now) {
         transaction.executeWithoutResult(status -> {
-            // 조건부 UPDATE 한 문장이 승패를 정하고, 고친 요청의 원본 파일은 같은 트랜잭션에서 다시 읽는다(§5-9).
-            UUID uploadId = requests.fail(importId, failure.dbValue(), now) == 1 ? requests.uploadOf(importId).orElse(null) : null;
-            if (uploadId != null && keepFile) {
-                uploads.recordFailure(uploadId, failure.dbValue(), now.plus(ScriptFileRules.FAILED_TTL), now);
+            if (!accountRows.lockActive(userId)) {
+                ledger.fail(jobId, leaseToken, "cancelled", now);
+                return;
             }
-            ledger.fail(jobId, leaseToken, failure.dbValue(), now);
+            found.forEach((characterId, traits) -> characterRows.fillTraits(characterId, traits.gender(), traits.ageBand()));
+            ledger.succeed(jobId, leaseToken, now);
         });
     }
 
-    /** 원본 파일로 넣은 요청이면 그 파일을 대본에 연결하고 뽑은 글을 비운다 — 글은 대본에 있고 원본은 대본과 함께 지워진다. */
-    private void linkUpload(UUID importId, UUID scriptId, Instant now) {
-        uploadRows.linkToScript(importId, scriptId, now);
+    @Override
+    public void cancel(UUID jobId, UUID leaseToken, Instant now) {
+        transaction.executeWithoutResult(status -> {
+            requests.failOfJobs(List.of(jobId), now);
+            ledger.fail(jobId, leaseToken, "cancelled", now);
+        });
     }
 
     @Override
     public int sweepExpired(Instant now) {
         return transaction.execute(status -> {
-            List<UUID> closed = ledger.failExpired(KIND, now);
+            List<UUID> closed = ledger.failExhausted(KIND, now);
             if (closed.isEmpty()) return 0;
             return requests.failOfJobs(closed, now);
         });

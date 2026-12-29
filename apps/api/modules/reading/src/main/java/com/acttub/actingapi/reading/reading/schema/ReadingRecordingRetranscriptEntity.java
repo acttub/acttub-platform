@@ -13,7 +13,7 @@ import jakarta.persistence.Table;
  *
  * <p>녹음마다 한 행이고 PK 가 녹음 id 다(녹음을 지우면 함께 지워진다). {@code status} 는 queued·running·done·stale·silent·
  * empty·failed 이고 문자열 그대로 둔다. 워커가 집으면 {@code lease_token}·{@code lease_until} 이 차고 닫으면 비운다.
- * {@code transcribed_at} 은 모델을 부른 시각으로 하루 한도를 세는 데 쓴다. 행은 저장소의 HQL upsert 로만 넣는다.
+ * {@code transcribed_at} 은 마지막으로 모델을 부른 시각이다. 하루 한도는 {@link ReadingVoiceUsageEntity} 로 센다. 행은 저장소의 HQL upsert 로만 넣는다.
  */
 @Entity
 @Table(name = "reading_recording_retranscripts")

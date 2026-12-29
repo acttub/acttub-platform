@@ -8,6 +8,7 @@ import com.acttub.actingapi.platform.schema.ReadingAdvance;
 import com.acttub.actingapi.platform.schema.ReadingMode;
 import com.acttub.actingapi.platform.schema.ReadingSessionStatus;
 import com.acttub.actingapi.platform.schema.TranscriptSource;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
@@ -15,6 +16,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 
 final class SessionDtos {
     private SessionDtos() {
@@ -50,14 +52,15 @@ final class SessionDtos {
     /**
      * 진행 저장. {@code progress_seq} 는 기기가 1씩 늘리는 순번이고 서버는 저장된 값보다 큰 요청만 반영한다. 보낸 항목만
      * 바꾼다 — 위치는 구간 안 대사 줄, 시간은 누적(줄지 않음), 줄 결과는 마지막 사건이 이긴다. {@code complete} 는 구간
-     * 끝을 지났다는 뜻이다.
+     * 끝을 지났다는 뜻이다. 줄 결과는 줄마다 하나면 되므로 대본의 줄 수 한도까지만 받는다.
      */
     @Schema(name = "ReadingSessionProgressRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record ProgressRequest(
             @NotNull @PositiveOrZero @JsonProperty("progress_seq") Long progressSeq,
             @Schema(nullable = true) @JsonProperty("current_line_id") UUID currentLineId,
             @Schema(nullable = true) @PositiveOrZero @JsonProperty("elapsed_seconds") Integer elapsedSeconds,
-            @Schema(nullable = true) @JsonProperty("line_results") List<@NotNull @Valid LineResultInput> lineResults,
+            @Schema(nullable = true) @Size(max = ScriptRules.LINES_MAX) @JsonProperty("line_results")
+            List<@NotNull @Valid LineResultInput> lineResults,
             @Schema(nullable = true) Boolean complete) {
     }
 

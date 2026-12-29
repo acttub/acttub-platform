@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +35,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
 
     private static final Duration LEASE = Duration.ofMinutes(5);
+    private static final LocalDate TODAY = LocalDate.of(2026, 10, 30);
+    private static final int USER_LIMIT = 2;
 
     @Autowired
     RetranscribeRepository queue;
@@ -58,7 +61,7 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("enqueue: queued 행을 만들고, 같은 녹음을 다시 줄 세우면 새 객체 키로 처음부터다 — 시도·임대·소리 크기·받아쓴 글·실패를 비우고 만든 시각과 모델을 부른 시각은 그대로 둔다")
+    @DisplayName("enqueue: queued 행을 만들고, 같은 녹음을 다시 줄 세우면 새 객체 키로 처음부터다 — 시도·임대·소리 크기·받아쓴 글·실패를 비우고 줄 선 시각을 새로 적어 맨 뒤에 선다. 모델을 부른 시각은 그대로 둔다")
     void enqueueCreatesOrResetsTheRow() {
         UUID recording = recording("reading/a.m4a", mine);
 
@@ -79,7 +82,7 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
         assertThat(row(recording)).containsEntry("object_key", "reading/b.m4a").containsEntry("status", "queued")
                 .containsEntry("attempt_count", 0).containsEntry("lease_token", null).containsEntry("lease_until", null)
                 .containsEntry("peak_db", null).containsEntry("transcript", null).containsEntry("failure", null);
-        assertThat(instant("SELECT created_at FROM reading_recording_retranscripts")).isEqualTo(created);
+        assertThat(instant("SELECT created_at FROM reading_recording_retranscripts")).isEqualTo(now.plusSeconds(60));
         assertThat(instant("SELECT updated_at FROM reading_recording_retranscripts")).isEqualTo(now.plusSeconds(60));
         assertThat(instant("SELECT transcribed_at FROM reading_recording_retranscripts")).isEqualTo(now.plusSeconds(30));
         assertThat(count("reading_recording_retranscripts")).isEqualTo(1);
@@ -95,7 +98,7 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
         queue.enqueue(earlier, "reading/earlier.m4a", now);
         UUID token = UUID.randomUUID();
 
-        Claimed first = queue.claimNext(token, LEASE, 3, now.plusSeconds(60).plusNanos(1_500));
+        Claimed first = queue.claimNext(token, LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(60).plusNanos(1_500));
 
         assertThat(first).as("기기 전사가 이미 있다").isEqualTo(new Claimed(earlier, "reading/earlier.m4a", 1200, 1, false));
         Instant stamp = now.plusSeconds(60).plus(2, ChronoUnit.MICROS);
@@ -105,9 +108,9 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
                 .isEqualTo(stamp.plus(LEASE));
         assertThat(instant("SELECT updated_at FROM reading_recording_retranscripts WHERE recording_id=?", earlier)).isEqualTo(stamp);
 
-        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(61)))
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(61)))
                 .isEqualTo(new Claimed(later, "reading/later.m4a", 1200, 1, true));
-        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(62))).isNull();
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(62))).isNull();
     }
 
     @Test
@@ -115,11 +118,11 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
     void claimNextSeesAReplacedRecordingOrAClosedAccount() {
         UUID replaced = enqueued("reading/old.m4a", mine, now);
         jdbc.update("UPDATE reading_recordings SET object_key='reading/new.m4a' WHERE id=?", replaced);
-        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(1)).current()).isFalse();
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(1)).current()).isFalse();
 
         UUID closedOwners = enqueued("reading/closed.m4a", theirs, now.plusSeconds(2));
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", owner);
-        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(3)))
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(3)))
                 .isEqualTo(new Claimed(closedOwners, "reading/closed.m4a", 1200, 1, false));
     }
 
@@ -127,16 +130,16 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
     @DisplayName("claimNext: 임대가 끝난 running 은 시도가 남았으면 다시 집고(시도 +1, 새 임대), 다 썼으면 failed·lease_expired 로 닫는다. 임대가 끝나는 바로 그 시각에는 아직 집지 않는다")
     void claimNextReclaimsOrClosesExpiredLeases() {
         UUID recording = enqueued("reading/a.m4a", mine, now);
-        queue.claimNext(UUID.randomUUID(), LEASE, 2, now);
+        queue.claimNext(UUID.randomUUID(), LEASE, 2, TODAY, USER_LIMIT, now);
         Instant leaseEnd = now.plus(LEASE);
 
-        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 2, leaseEnd)).as("임대가 끝나는 시각").isNull();
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 2, TODAY, USER_LIMIT, leaseEnd)).as("임대가 끝나는 시각").isNull();
         UUID second = UUID.randomUUID();
-        assertThat(queue.claimNext(second, LEASE, 2, leaseEnd.plusSeconds(1)).attempt()).isEqualTo(2);
+        assertThat(queue.claimNext(second, LEASE, 2, TODAY, USER_LIMIT, leaseEnd.plusSeconds(1)).attempt()).isEqualTo(2);
         assertThat(row(recording)).containsEntry("lease_token", second);
 
         Instant afterSecond = leaseEnd.plusSeconds(1).plus(LEASE).plusSeconds(1);
-        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 2, afterSecond)).as("시도를 다 썼다").isNull();
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 2, TODAY, USER_LIMIT, afterSecond)).as("시도를 다 썼다").isNull();
         assertThat(row(recording)).containsEntry("status", "failed").containsEntry("failure", "lease_expired")
                 .containsEntry("lease_token", null).containsEntry("lease_until", null).containsEntry("attempt_count", 2);
         assertThat(instant("SELECT updated_at FROM reading_recording_retranscripts")).isEqualTo(afterSecond);
@@ -150,12 +153,12 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
         try (Connection probe = probe()) {
             run(probe, "SELECT 1 FROM reading_recording_retranscripts WHERE recording_id=? FOR UPDATE", locked);
 
-            assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(60)).recordingId()).isEqualTo(next);
-            assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(61))).isNull();
+            assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(60)).recordingId()).isEqualTo(next);
+            assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(61))).isNull();
             assertNothingWaits();
             probe.rollback();
         }
-        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(62)).recordingId()).isEqualTo(locked);
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(62)).recordingId()).isEqualTo(locked);
     }
 
     @Test
@@ -168,14 +171,14 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
             Future<Claimed> holder = pool.submit(() -> inTransaction(() -> {
-                Claimed taken = queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(60));
+                Claimed taken = queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(60));
                 claimed.countDown();
                 await(release);
                 return taken;
             }));
             await(claimed);
-            Claimed other = queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(60));
-            Claimed none = queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(60));
+            Claimed other = queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(60));
+            Claimed none = queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(60));
             release.countDown();
 
             assertThat(holder.get(20, TimeUnit.SECONDS).recordingId()).isEqualTo(first);
@@ -188,20 +191,48 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("markTranscribing·transcribedSince: 임대를 쥔 워커만 모델을 부른 시각을 남기고, 그 시각부터(같은 시각 포함) 부른 횟수를 센다")
-    void markTranscribingCountsTowardTheDailyLimit() {
+    @DisplayName("markTranscribing·transcribedOn: 임대를 쥔 워커만 모델을 부른 것을 남기고, 부를 때마다 하나씩 센다. 같은 녹음을 다시 줄 세우거나 녹음을 지워도 줄지 않는다. 날이 바뀌면 처음부터다")
+    void everyModelCallCountsTowardTheDailyLimit() {
         UUID recording = enqueued("reading/a.m4a", mine, now);
         UUID token = UUID.randomUUID();
-        queue.claimNext(token, LEASE, 3, now);
+        queue.claimNext(token, LEASE, 3, TODAY, USER_LIMIT, now);
 
-        queue.markTranscribing(recording, UUID.randomUUID(), now.plusSeconds(5));
-        assertThat(queue.transcribedSince(now.minusSeconds(3600))).isZero();
+        queue.markTranscribing(recording, UUID.randomUUID(), TODAY, now.plusSeconds(5));
+        assertThat(queue.transcribedOn(TODAY)).isZero();
 
-        queue.markTranscribing(recording, token, now.plusSeconds(5));
+        queue.markTranscribing(recording, token, TODAY, now.plusSeconds(5));
         assertThat(instant("SELECT transcribed_at FROM reading_recording_retranscripts")).isEqualTo(now.plusSeconds(5));
         assertThat(instant("SELECT updated_at FROM reading_recording_retranscripts")).isEqualTo(now.plusSeconds(5));
-        assertThat(queue.transcribedSince(now.plusSeconds(5))).isEqualTo(1);
-        assertThat(queue.transcribedSince(now.plusSeconds(5).plusNanos(1_000))).isZero();
+        assertThat(queue.transcribedOn(TODAY)).isEqualTo(1);
+
+        queue.enqueue(recording, "reading/a.m4a", now.plusSeconds(6));
+        queue.claimNext(token, LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(7));
+        queue.markTranscribing(recording, token, TODAY, now.plusSeconds(8));
+        jdbc.update("DELETE FROM reading_recordings WHERE id=?", recording);
+        assertThat(count("reading_recording_retranscripts")).isZero();
+        assertThat(queue.transcribedOn(TODAY)).isEqualTo(2);
+        assertThat(queue.transcribedOn(TODAY.plusDays(1))).isZero();
+        assertThat(jdbc.queryForMap("SELECT user_id,lines,retranscriptions FROM reading_voice_usage"))
+                .containsEntry("user_id", owner).containsEntry("lines", 0).containsEntry("retranscriptions", 2);
+    }
+
+    @Test
+    @DisplayName("claimNext: 오늘 한도를 다 쓴 사람의 녹음은 건너뛰고 다른 사람의 것을 집는다. 다음 날에는 집는다")
+    void claimNextSkipsAPersonWhoUsedUpTheDay() {
+        UUID waiting = enqueued("reading/mine.m4a", mine, now);
+        jdbc.update("INSERT INTO reading_voice_usage(user_id,day,lines,retranscriptions) VALUES (?,?,0,?)", owner, TODAY, USER_LIMIT);
+        UUID other = member();
+        UUID otherScript = script(other);
+        UUID masha = character(otherScript, "마샤", 0);
+        UUID otherLine = line(otherScript, 1, "dialogue", masha, "안녕");
+        UUID theirsWaiting = recording(other, session(other, otherScript, otherLine, otherLine, masha), otherLine, 1, "reading/other.m4a");
+        queue.enqueue(theirsWaiting, "reading/other.m4a", now.plusSeconds(10));
+
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(60)).recordingId())
+                .isEqualTo(theirsWaiting);
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(61))).isNull();
+        assertThat(queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY.plusDays(1), USER_LIMIT, now.plusSeconds(62)).recordingId())
+                .isEqualTo(waiting);
     }
 
     @Test
@@ -239,7 +270,7 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
     void fillLeavesAStaleRecordingAloneAndNeedsTheLease() {
         UUID replaced = enqueued("reading/old.m4a", mine, now);
         UUID token = UUID.randomUUID();
-        queue.claimNext(token, LEASE, 3, now);
+        queue.claimNext(token, LEASE, 3, TODAY, USER_LIMIT, now);
         jdbc.update("UPDATE reading_recordings SET object_key='reading/new.m4a' WHERE id=?", replaced);
 
         assertThat(queue.fill(replaced, token, "reading/old.m4a", "받아쓴 글", -3.0, now.plusSeconds(9))).isFalse();
@@ -250,7 +281,7 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
                 .isEqualTo(now.plusSeconds(9));
 
         UUID lost = enqueued("reading/lost.m4a", theirs, now.plusSeconds(10));
-        queue.claimNext(UUID.randomUUID(), LEASE, 3, now.plusSeconds(11));
+        queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(11));
         assertThat(queue.fill(lost, UUID.randomUUID(), "reading/lost.m4a", "받아쓴 글", null, now.plusSeconds(12))).isFalse();
         assertThat(recordingRow("reading/lost.m4a")).as("임대 없이 온 완료는 녹음을 고치지 않는다").containsEntry("transcript", null);
         assertThat(row(lost)).containsEntry("status", "running");
@@ -261,7 +292,7 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
     void finishFailAndReleaseNeedTheLease() {
         UUID finished = enqueued("reading/finished.m4a", mine, now);
         UUID token = UUID.randomUUID();
-        queue.claimNext(token, LEASE, 3, now);
+        queue.claimNext(token, LEASE, 3, TODAY, USER_LIMIT, now);
         queue.finish(finished, UUID.randomUUID(), "silent", -60.0, now.plusSeconds(1));
         assertThat(row(finished)).containsEntry("status", "running");
         queue.finish(finished, token, "silent", -60.0, now.plusSeconds(1));
@@ -270,12 +301,12 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
 
         UUID failing = enqueued("reading/failing.m4a", theirs, now.plusSeconds(2));
         UUID retry = UUID.randomUUID();
-        queue.claimNext(retry, LEASE, 3, now.plusSeconds(3));
+        queue.claimNext(retry, LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(3));
         queue.fail(failing, retry, "model_down", true, now.plusSeconds(4));
         assertThat(row(failing)).containsEntry("status", "queued").containsEntry("failure", "model_down")
                 .containsEntry("attempt_count", 1).containsEntry("lease_token", null);
         UUID last = UUID.randomUUID();
-        queue.claimNext(last, LEASE, 3, now.plusSeconds(5));
+        queue.claimNext(last, LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(5));
         queue.release(failing, UUID.randomUUID(), now.plusSeconds(6));
         assertThat(row(failing)).as("임대 없이 온 미루기").containsEntry("status", "running").containsEntry("attempt_count", 2);
         queue.release(failing, last, now.plusSeconds(6));
@@ -290,13 +321,13 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
         assertThat(row(failing)).as("0 아래로 가지 않는다").containsEntry("attempt_count", 0);
 
         UUID closing = UUID.randomUUID();
-        queue.claimNext(closing, LEASE, 3, now.plusSeconds(8));
+        queue.claimNext(closing, LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(8));
         queue.fail(failing, closing, "bad_audio", false, now.plusSeconds(9));
         assertThat(row(failing)).containsEntry("status", "failed").containsEntry("failure", "bad_audio");
     }
 
     @Test
-    @DisplayName("포트 메서드마다 나가는 문장: 줄 세우기는 upsert 하나, 집기는 시한 지난 것 닫기·SKIP LOCKED 로 잠가 읽기·임대 적기·녹음 읽기다. 집을 것이 없으면 잠가 읽기에서 멈춘다. 채우기는 원문 읽기·녹음 고치기·큐 닫기이고 그 밖의 닫기와 세기는 한 문장이다")
+    @DisplayName("포트 메서드마다 나가는 문장: 줄 세우기는 upsert 하나, 집기는 시한 지난 것 닫기·SKIP LOCKED 로 잠가 읽기·임대 적기·녹음 읽기다. 집을 것이 없으면 잠가 읽기에서 멈춘다. 채우기는 원문 읽기·녹음 고치기·큐 닫기이고 그 밖의 닫기와 세기는 한 문장, 모델을 부른 표시는 큐와 하루 사용량 두 문장이다")
     void eachPortMethodSendsTheseStatements() {
         UUID recording = recording("reading/a.m4a", mine);
         String update = "update reading_recording_retranscripts";
@@ -305,12 +336,13 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
         assertThat(statementsOf(() -> queue.enqueue(recording, "reading/a.m4a", now)))
                 .containsExactly("insert reading_recording_retranscripts on conflict");
         String lockNext = "select reading_recording_retranscripts for update skip locked";
-        assertThat(statementsOf(() -> queue.claimNext(token, LEASE, 3, now))).as("잠가 읽은 행에 임대를 적는다")
+        assertThat(statementsOf(() -> queue.claimNext(token, LEASE, 3, TODAY, USER_LIMIT, now))).as("잠가 읽은 행에 임대를 적는다")
                 .containsExactly(update, lockNext, update, "select reading_recordings");
-        assertThat(statementsOf(() -> queue.claimNext(UUID.randomUUID(), LEASE, 3, now))).as("집을 것이 없을 때")
+        assertThat(statementsOf(() -> queue.claimNext(UUID.randomUUID(), LEASE, 3, TODAY, USER_LIMIT, now))).as("집을 것이 없을 때")
                 .containsExactly(update, lockNext);
-        assertThat(statementsOf(() -> queue.transcribedSince(now))).containsExactly("count reading_recording_retranscripts");
-        assertThat(statementsOf(() -> queue.markTranscribing(recording, token, now))).containsExactly(update);
+        assertThat(statementsOf(() -> queue.transcribedOn(TODAY))).containsExactly("select reading_voice_usage");
+        assertThat(statementsOf(() -> queue.markTranscribing(recording, token, TODAY, now)))
+                .containsExactly(update, "insert reading_voice_usage on conflict");
         assertThat(statementsOf(() -> queue.fill(recording, token, "reading/a.m4a", "안녕하세요", null, now)))
                 .containsExactly("select reading_recordings", "update reading_recordings", update);
         assertThat(statementsOf(() -> queue.finish(recording, token, "silent", null, now))).containsExactly(update);
@@ -335,7 +367,7 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
     private boolean fill(UUID line, String objectKey, String transcript, Double peakDb) {
         UUID recording = enqueued(objectKey, line, now);
         UUID token = UUID.randomUUID();
-        Claimed claimed = queue.claimNext(token, LEASE, 3, now.plusSeconds(1));
+        Claimed claimed = queue.claimNext(token, LEASE, 3, TODAY, USER_LIMIT, now.plusSeconds(1));
         assertThat(claimed.recordingId()).isEqualTo(recording);
         return queue.fill(recording, token, objectKey, transcript, peakDb, now.plusSeconds(2));
     }

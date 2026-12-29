@@ -18,6 +18,7 @@ import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.integration.media.AudioTranscoder;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
+import com.acttub.actingapi.support.M4aFile;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Timer;
@@ -108,7 +109,7 @@ class ReadingRecordingUploadServerIT {
     @DisplayName("reading.recording: 실제 컨테이너를 거친 multipart 올리기 — 파트가 그대로 닿아 201 이고 행·객체가 있다. 상한을 넘는 파일은 413 upload_too_large. 같은 서버의 JSON 오류는 여전히 보낸 값을 되돌려 준다")
     void multipartReachesTheHandlerThroughTheRealContainer() throws Exception {
         UUID requestId = UUID.randomUUID();
-        HttpResponse<String> uploaded = http.send(multipart(requestId, java.util.Arrays.copyOf("m4a-bytes".getBytes(StandardCharsets.UTF_8), 2048)),
+        HttpResponse<String> uploaded = http.send(multipart(requestId, M4aFile.of(Duration.ofSeconds(1), 2048)),
                 HttpResponse.BodyHandlers.ofString());
 
         assertThat(uploaded.statusCode()).as(uploaded.body()).isEqualTo(201);
@@ -143,14 +144,14 @@ class ReadingRecordingUploadServerIT {
         double requestBefore = seconds(requestTimers());
         UUID requestId = UUID.randomUUID();
 
-        HttpResponse<String> uploaded = http.send(multipart(requestId, java.util.Arrays.copyOf("m4a-bytes".getBytes(StandardCharsets.UTF_8), 2048)),
+        HttpResponse<String> uploaded = http.send(multipart(requestId, M4aFile.of(Duration.ofSeconds(1), 2048)),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(uploaded.statusCode()).as(uploaded.body()).isEqualTo(201);
 
-        assertThat(series).hasSize(17);
+        assertThat(series).hasSize(15);
         assertThat(series).allSatisfy(timer -> assertThat(timer.getId().getTags().stream().map(Tag::getKey).toList())
                 .containsExactlyInAnyOrder("stage", "conversion", "environment", "service"));
-        assertThat(meters.find("acttub.reading.recording.upload").timers()).hasSize(17);
+        assertThat(meters.find("acttub.reading.recording.upload").timers()).hasSize(15);
         Map<String, Long> after = counts(series);
         Map<String, Long> recorded = new java.util.TreeMap<>();
         after.forEach((key, count) -> {
@@ -168,7 +169,7 @@ class ReadingRecordingUploadServerIT {
         assertThat(stages).isPositive().isLessThanOrEqualTo(seconds(requestTimers()) - requestBefore);
         String scrape = ((PrometheusMeterRegistry) meters).scrape();
         assertThat(scrape.lines().filter(row -> row.startsWith("acttub_reading_recording_upload_seconds_count{")))
-                .hasSize(17)
+                .hasSize(15)
                 .noneMatch(row -> row.contains(member.toString()) || row.contains(session.toString())
                         || row.contains(line.toString()) || row.contains(requestId.toString()));
     }

@@ -21,6 +21,9 @@ public record SessionPlan(
         String advance,
         boolean record) {
 
+    /** 한 대본에 남길 수 있는 회차 수. 날마다 세 번 읽어도 한 해 가까이 걸린다. */
+    public static final int SESSIONS_MAX = 1_000;
+
     public SessionPlan {
         myCharacterIds = List.copyOf(myCharacterIds);
     }

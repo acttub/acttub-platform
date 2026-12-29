@@ -14,30 +14,31 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
+import com.acttub.actingapi.platform.persistence.NativeTuples;
+import com.acttub.actingapi.platform.schema.ReadingSessionStatus;
+import com.acttub.actingapi.platform.schema.ScriptLineKind;
+import com.acttub.actingapi.platform.schema.ScriptSource;
 import com.acttub.actingapi.reading.reading.app.ReadingRecordingCleanup;
-import com.acttub.actingapi.reading.reading.app.ScriptFileCleanup;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.CharacterView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.LastSessionView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.LineView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.ScriptCardView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.ScriptListView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.ScriptView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptFileCleanup;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.CharacterView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.LastSessionView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.LineView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptCardView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptListView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptView;
 import com.acttub.actingapi.reading.reading.domain.ReadingLayout;
-import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
-import com.acttub.actingapi.reading.reading.domain.ScriptRules;
-import com.acttub.actingapi.reading.reading.domain.ScriptText;
-import com.acttub.actingapi.reading.reading.domain.CharacterTraits;
 import com.acttub.actingapi.reading.reading.domain.VoiceAssignment;
+import com.acttub.actingapi.reading.reading.domain.script.CharacterTraits;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptDraft;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptText;
 import com.acttub.actingapi.reading.reading.schema.ScriptCharacterEntity;
 import com.acttub.actingapi.reading.reading.schema.ScriptEntity;
 import com.acttub.actingapi.reading.reading.schema.ScriptLineEntity;
-import com.acttub.actingapi.platform.schema.ReadingSessionStatus;
-import com.acttub.actingapi.platform.schema.ScriptLineKind;
-import com.acttub.actingapi.platform.persistence.NativeTuples;
-import com.acttub.actingapi.platform.schema.ScriptSource;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
+import org.hibernate.Session;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -97,6 +98,9 @@ class PostgresScriptRepository implements ScriptRepository {
         this.sources = sources;
     }
 
+    /** 대본의 배역과 줄을 한 번에 몇 행씩 보내나. 한 행씩 보내면 수천 줄 대본이 DB 를 수천 번 오가고, 그동안 접수 요청이 기다린다. */
+    private static final int INSERT_BATCH = 500;
+
     @Override
     public Creation create(UUID userId, UUID requestId, String fingerprint, ScriptDraft draft, int limit) {
         return transaction.execute(status -> {
@@ -112,6 +116,7 @@ class PostgresScriptRepository implements ScriptRepository {
             if (scriptRows.countOf(userId) >= limit) {
                 return new Creation(null, false, Outcome.OVER_LIMIT);
             }
+            entityManager.unwrap(Session.class).setJdbcBatchSize(INSERT_BATCH);
             UUID scriptId = UUID.randomUUID();
             entityManager.persist(new ScriptEntity(
                     scriptId, userId, draft.title(), draft.rawText(), ScriptText.hash(draft.rawText()), source(draft.source()),
@@ -246,10 +251,26 @@ class PostgresScriptRepository implements ScriptRepository {
                     return LineEditOutcome.INVALID_LINE;
                 }
             }
+            if (patch.text() != null && growsTooLong(scriptId, lineId, 0, ScriptRules.length(patch.text()), true)) {
+                return LineEditOutcome.TOO_LONG;
+            }
+            if (!dialogue && line.getKind() == ScriptLineKind.DIALOGUE && !moveSessionsOff(scriptId, lineId, line.getOrdinal())) {
+                return LineEditOutcome.EMPTY_RANGE;
+            }
             lineRows.edit(lineId, kind(kind), character, patch.text());
             scriptRows.touch(scriptId);
             return LineEditOutcome.UPDATED;
         });
+    }
+
+    /**
+     * 줄 {@code added}개와 글 {@code written}자를 더하면 대본이 한도를 넘는지. {@code replaces} 면 새 글이 {@code lineId} 줄의 글을
+     * 대신한다. 대본 행을 잡은 뒤에 세므로 겹친 고치기가 함께 한도를 넘지 못한다.
+     */
+    private boolean growsTooLong(UUID scriptId, UUID lineId, int added, int written, boolean replaces) {
+        ScriptLineJpaRepository.Size row = lineRows.size(scriptId, lineId);
+        ScriptRules.Size now = new ScriptRules.Size(row.getLines(), row.getChars());
+        return now.growsTooLong(new ScriptRules.Size(now.lines() + added, now.chars() + written - (replaces ? row.getOwn() : 0)));
     }
 
     @Override
@@ -263,47 +284,11 @@ class PostgresScriptRepository implements ScriptRepository {
             if (target == null) {
                 return new LineRemoval(LineEditOutcome.LINE_NOT_FOUND, null);
             }
-            int ordinal = target.getOrdinal();
             if (lineRows.countOthers(scriptId, lineId) == 0) {
                 return new LineRemoval(LineEditOutcome.INVALID_LINE, null);
             }
-            // 이 줄을 구간 시작·끝·진행 위치로 가리키는 회차마다, 구간 안에 남는 대사로 옮길 자리를 먼저 다 정한다 —
-            // 하나라도 비면 아무것도 바꾸지 않는다. 회차 행만 잠그고(FOR UPDATE OF rs) 조인한 줄의 순번을 함께 읽는 문장이라
-            // native SQL 로 둔다 — HQL 은 select 절에 칸이 나온 표(줄)까지 잠근다(§5-9).
-            List<Tuple> sessions = NativeTuples.list(entityManager.createNativeQuery("""
-                    SELECT rs.id,rs.start_line_id,rs.end_line_id,rs.current_line_id,s.ordinal AS start_ordinal,e.ordinal AS end_ordinal
-                    FROM reading_sessions rs
-                    JOIN script_lines s ON s.id=rs.start_line_id
-                    JOIN script_lines e ON e.id=rs.end_line_id
-                    WHERE rs.script_id=:scriptId
-                      AND :lineId IN (rs.start_line_id,rs.end_line_id,rs.current_line_id)
-                    FOR UPDATE OF rs
-                    """, Tuple.class)
-                    .setParameter("scriptId", scriptId)
-                    .setParameter("lineId", lineId));
-            List<UUID[]> moves = new ArrayList<>();
-            for (Tuple session : sessions) {
-                List<ScriptLineJpaRepository.Numbered> dialogues = lineRows.dialoguesBetween(scriptId, lineId,
-                        session.get("start_ordinal", Integer.class), session.get("end_ordinal", Integer.class));
-                if (dialogues.isEmpty()) {
-                    return new LineRemoval(LineEditOutcome.EMPTY_RANGE, null);
-                }
-                UUID first = dialogues.getFirst().getId();
-                UUID last = dialogues.getLast().getId();
-                UUID after = dialogues.stream()
-                        .filter(line -> line.getOrdinal() > ordinal)
-                        .map(ScriptLineJpaRepository.Numbered::getId)
-                        .findFirst()
-                        .orElse(last);
-                moves.add(new UUID[] {
-                    session.get("id", UUID.class),
-                    lineId.equals(session.get("start_line_id", UUID.class)) ? first : session.get("start_line_id", UUID.class),
-                    lineId.equals(session.get("end_line_id", UUID.class)) ? last : session.get("end_line_id", UUID.class),
-                    lineId.equals(session.get("current_line_id", UUID.class)) ? after : session.get("current_line_id", UUID.class),
-                });
-            }
-            for (UUID[] move : moves) {
-                sessionRows.moveRange(move[0], move[1], move[2], move[3]);
+            if (!moveSessionsOff(scriptId, lineId, target.getOrdinal())) {
+                return new LineRemoval(LineEditOutcome.EMPTY_RANGE, null);
             }
             // jsonb 안쪽을 고치는 연산(배열 원소 거르기, 키 지우기)이라 native SQL 로 둔다(§5-9).
             entityManager.createNativeQuery("""
@@ -312,6 +297,8 @@ class PostgresScriptRepository implements ScriptRepository {
                                                WHERE e->>'line_id'<>CAST(:lineId AS text)), '[]'::jsonb),
                         line_said=line_said-CAST(:lineId AS text)
                     WHERE script_id=:scriptId
+                      AND (line_said->CAST(:lineId AS text) IS NOT NULL
+                           OR line_results @> jsonb_build_array(jsonb_build_object('line_id',CAST(:lineId AS text))))
                     """)
                     .setParameter("scriptId", scriptId)
                     .setParameter("lineId", lineId)
@@ -330,6 +317,43 @@ class PostgresScriptRepository implements ScriptRepository {
         });
     }
 
+    /**
+     * 이 줄을 구간 시작·끝·진행 위치로 가리키는 회차마다 그 자리를 구간 안에 남는 대사로 옮긴다. 회차의 구간 끝과 위치는 늘 대사라서,
+     * 줄을 지울 때도 대사를 지문·장면으로 바꿀 때도 먼저 부른다. 위치가 늘 구간 안이라 옮길 자리는 이 줄의 바로 뒤 대사이고, 그것이
+     * 구간 밖이면 바로 앞 대사다. 그래서 대사는 회차 수와 상관없이 한 번만 읽는다.
+     *
+     * @return 남는 대사가 없는 회차가 하나라도 있으면 {@code false} 이고 아무것도 옮기지 않는다
+     */
+    private boolean moveSessionsOff(UUID scriptId, UUID lineId, int ordinal) {
+        // 회차 행만 잠그고(FOR UPDATE OF rs) 조인한 줄의 순번을 함께 읽는 문장이라 native SQL 로 둔다 — HQL 은 select 절에 칸이 나온
+        // 표(줄)까지 잠근다(§5-9).
+        List<Tuple> sessions = NativeTuples.list(entityManager.createNativeQuery("""
+                SELECT s.ordinal AS start_ordinal,e.ordinal AS end_ordinal
+                FROM reading_sessions rs
+                JOIN script_lines s ON s.id=rs.start_line_id
+                JOIN script_lines e ON e.id=rs.end_line_id
+                WHERE rs.script_id=:scriptId
+                  AND :lineId IN (rs.start_line_id,rs.end_line_id,rs.current_line_id)
+                FOR UPDATE OF rs
+                """, Tuple.class)
+                .setParameter("scriptId", scriptId)
+                .setParameter("lineId", lineId));
+        if (sessions.isEmpty()) {
+            return true;
+        }
+        List<ScriptLineJpaRepository.Numbered> neighbors = lineRows.dialoguesBeside(scriptId, ordinal);
+        if (!sessions.stream().allMatch(session -> neighbors.stream().anyMatch(line ->
+                line.getOrdinal() >= session.get("start_ordinal", Integer.class)
+                        && line.getOrdinal() <= session.get("end_ordinal", Integer.class)))) {
+            return false;
+        }
+        // 뒤 대사부터 옮긴다. 구간이 거기까지 닿지 않아 남은 회차가 앞 대사로 간다.
+        for (ScriptLineJpaRepository.Numbered line : neighbors) {
+            sessionRows.repoint(scriptId, lineId, line.getId(), line.getOrdinal());
+        }
+        return true;
+    }
+
     @Override
     public LineEditOutcome splitLine(UUID userId, UUID scriptId, UUID lineId, String first, String second) {
         return transaction.execute(status -> {
@@ -341,12 +365,13 @@ class PostgresScriptRepository implements ScriptRepository {
             if (line == null) {
                 return LineEditOutcome.LINE_NOT_FOUND;
             }
+            if (growsTooLong(scriptId, lineId, 1, ScriptRules.length(first) + ScriptRules.length(second), true)) {
+                return LineEditOutcome.TOO_LONG;
+            }
             int ordinal = line.getOrdinal();
             ScriptLineKind kind = line.getKind();
             UUID characterId = line.getCharacterId();
-            // 순서 유일 제약은 줄마다 바로 검사돼 +1 을 한 번에 못 한다 — 음수로 비켜 두었다가 되돌린다.
-            lineRows.shiftAway(scriptId, ordinal);
-            lineRows.shiftBack(scriptId);
+            lineRows.shift(scriptId, ordinal);
             UUID secondId = UUID.randomUUID();
             lineRows.insert(secondId, scriptId, ordinal + 1, kind, characterId, second);
             lineRows.retext(lineId, first);
@@ -375,10 +400,11 @@ class PostgresScriptRepository implements ScriptRepository {
             if (dialogue && (characterId == null || characterRows.inScript(characterId, scriptId).isEmpty())) {
                 return LineEditOutcome.INVALID_LINE;
             }
+            if (growsTooLong(scriptId, lineId, 1, ScriptRules.length(text), false)) {
+                return LineEditOutcome.TOO_LONG;
+            }
             int ordinal = target.getOrdinal();
-            // 순서 유일 제약은 줄마다 바로 검사돼 +1 을 한 번에 못 한다 — 음수로 비켜 두었다가 되돌린다.
-            lineRows.shiftAway(scriptId, ordinal);
-            lineRows.shiftBack(scriptId);
+            lineRows.shift(scriptId, ordinal);
             lineRows.insert(UUID.randomUUID(), scriptId, ordinal + 1, kind(kind), characterId, text);
             scriptRows.touch(scriptId);
             return LineEditOutcome.UPDATED;
@@ -388,7 +414,7 @@ class PostgresScriptRepository implements ScriptRepository {
     @Override
     public List<UUID> delete(UUID userId, UUID scriptId, Instant now) {
         return transaction.execute(status -> {
-            if (scriptRows.lockOwned(scriptId, userId).isEmpty()) {
+            if (!accountRows.lockActive(userId) || scriptRows.lockOwned(scriptId, userId).isEmpty()) {
                 return null;
             }
             // 녹음 행을 지우면서 객체 키를 같은 트랜잭션에서 장부에 남긴다 — 커밋 뒤 저장소가 실패해도 키를 잃지 않는다.

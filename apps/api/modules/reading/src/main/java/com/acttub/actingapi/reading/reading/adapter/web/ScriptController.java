@@ -5,7 +5,11 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AccessLevel;
+import com.acttub.actingapi.platform.security.AuthenticatedUser;
+import com.acttub.actingapi.platform.web.ApiValidationException;
+import com.acttub.actingapi.platform.web.RequestIdHeader;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.CardResponse;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.CharacterInput;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.CharacterPatchInput;
@@ -22,15 +26,12 @@ import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.ListResponse;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.PatchRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.SceneResponse;
 import com.acttub.actingapi.reading.reading.adapter.web.ScriptDtos.ScriptResponse;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.CharacterPatch;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.LinePatch;
-import com.acttub.actingapi.reading.reading.app.ScriptService;
-import com.acttub.actingapi.reading.reading.app.ScriptViews;
-import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
-import com.acttub.actingapi.platform.security.AccessGate;
-import com.acttub.actingapi.platform.security.AuthenticatedUser;
-import com.acttub.actingapi.platform.web.ApiValidationException;
-import com.acttub.actingapi.platform.web.RequestIdHeader;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.CharacterPatch;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.LinePatch;
+import com.acttub.actingapi.reading.reading.app.script.ScriptService;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptDraft;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -75,8 +76,8 @@ class ScriptController {
             description = """
                     기기가 나눈 대본(원문·배역·줄)을 한 요청으로 저장한다. 같은 request_id 에 같은 본문이 다시 오면
                     먼저 만든 대본을 200 으로 돌려주고, 다른 본문이면 422 request_fingerprint_mismatch 다. 배역 없음
-                    422 no_characters, 비거나 겹치는 배역 이름 422 invalid_characters, 원문·줄 본문 100,000자
-                    초과 422 script_too_long, 대본 수 회원 100·게스트 20 초과 422 script_limit.""",
+                    422 no_characters, 비거나 겹치거나 200자를 넘는 배역 이름 422 invalid_characters, 원문·줄 본문 100,000자나
+                    줄 10,000개나 배역 1,000개 초과 422 script_too_long, 대본 수 회원 100·게스트 20 초과 422 script_limit.""",
             operationId = "create_script_v2_reading_scripts_post",
             tags = "v2-reading",
             security = @SecurityRequirement(name = "HTTPBearer"))
@@ -145,8 +146,8 @@ class ScriptController {
     @Operation(
             summary = "Update Script",
             description = """
-                    제목과 배역의 이름·목소리만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 같은
-                    대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 "자동"이다.""",
+                    제목과 배역의 이름·목소리만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 200자를
+                    넘거나 같은 대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 "자동"이다.""",
             operationId = "update_script_v2_reading_scripts__script_id__patch",
             tags = "v2-reading",
             security = @SecurityRequirement(name = "HTTPBearer"))
@@ -183,8 +184,9 @@ class ScriptController {
             description = """
                     줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의
                     연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.
-                    대사가 아니게 바꾸면 배역은 저절로 빠진다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404
-                    script_not_found. 고친 대본 전체를 돌려준다.""",
+                    대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로
+                    옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422
+                    script_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.""",
             operationId = "update_script_line_v2_reading_scripts__script_id__lines__line_id__patch",
             tags = "v2-reading",
             security = @SecurityRequirement(name = "HTTPBearer"))
@@ -236,8 +238,8 @@ class ScriptController {
             description = """
                     줄 하나를 둘로 나눈다(나누기가 한 줄로 합친 대사). 앞 글은 그 줄(id 그대로)에 남고 뒤 글은 바로 뒤에 같은
                     종류·배역의 새 줄이 되며, 뒤 줄들의 순서가 하나씩 밀린다. 회차·녹음·외운 줄은 앞 줄을 계속 가리키고, 구간이 그
-                    줄로 끝나던 회차는 끝을 뒤 줄로 옮긴다. 두 글은 앞뒤 공백을 정리하고 비거나 5,000자를 넘으면 422 배열이다. 없는
-                    줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.""",
+                    줄로 끝나던 회차는 끝을 뒤 줄로 옮긴다. 두 글은 앞뒤 공백을 정리하고 비거나 5,000자를 넘으면 422 배열이다. 대본이
+                    100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.""",
             operationId = "split_script_line_v2_reading_scripts__script_id__lines__line_id__split_post",
             tags = "v2-reading",
             security = @SecurityRequirement(name = "HTTPBearer"))
@@ -267,7 +269,8 @@ class ScriptController {
                     고른 줄 바로 아래에 새 줄 하나를 넣는다(SOMA-816). 뒤 줄들의 순서가 하나씩 밀리고 기존 줄의 id 는 그대로라
                     회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이
                     대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고
-                    비거나 5,000자를 넘으면 422 배열이다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.
+                    비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.
+                    없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.
                     고친 대본 전체를 돌려준다.""",
             operationId = "insert_script_line_after_v2_reading_scripts__script_id__lines__line_id__insert_after_post",
             tags = "v2-reading",
@@ -298,11 +301,15 @@ class ScriptController {
             throw ApiValidationException.valueError(
                     List.of("body", field), "Value error, " + field + " must not be blank", raw);
         }
-        if (text.codePointCount(0, text.length()) > 5000) {
-            throw ApiValidationException.valueError(
-                    List.of("body", field), "Value error, " + field + " must be at most 5000 characters", raw);
-        }
+        requireLineLength(List.of("body", field), field, text, raw);
         return text;
+    }
+
+    private static void requireLineLength(List<Object> location, String field, String text, String raw) {
+        if (ScriptRules.length(text) > ScriptRules.LINE_MAX) {
+            throw ApiValidationException.valueError(
+                    location, "Value error, " + field + " must be at most " + ScriptRules.LINE_MAX + " characters", raw);
+        }
     }
 
     @Operation(
@@ -344,6 +351,7 @@ class ScriptController {
                         "Value error, ordinal must be " + (index + 1) + " (1-based array order)",
                         line.ordinal());
             }
+            requireLineLength(List.of("body", "lines", index, "text"), "text", line.text(), line.text());
             boolean dialogue = line.kind() == LineKindInput.dialogue;
             if (dialogue && (line.characterIndex() == null
                     || line.characterIndex() < 0 || line.characterIndex() >= body.characters().size())) {

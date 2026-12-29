@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,5 +39,21 @@ class DifferentLineTest {
         assertThat(DifferentLine.of(LINES.subList(0, 3), RESULTS)).as("구간 밖은 뺀다")
                 .extracting(DifferentLine::lineId).containsExactly(L4);
         assertThat(DifferentLine.of(LINES, RESULTS.subList(0, 1))).as("통과만 있으면 비어 있다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("reading.session: 아주 긴 대사가 많으면 한 번에 견주는 양의 상한까지만 어절을 칠하고, 그 뒤 줄은 말한 것만 준다")
+    void comparingStopsAtTheTotalLimit() {
+        String text = "가 ".repeat(LineMatch.INPUT_MAX / 2);
+        String said = "나 ".repeat(LineMatch.INPUT_MAX / 2);
+        List<DifferentLine.Dialogue> range = IntStream.rangeClosed(1, 21)
+                .mapToObj(no -> new DifferentLine.Dialogue(new UUID(0, no), no, text)).toList();
+
+        List<DifferentLine> lines = DifferentLine.of(range,
+                range.stream().map(line -> new LineResult(line.lineId(), LineResult.UNMATCHED, 1, said)).toList());
+
+        assertThat(lines).hasSize(21).allSatisfy(line -> assertThat(line.said()).isEqualTo(said));
+        assertThat(lines.get(19).words()).allMatch(WordDiff.Word::differs);
+        assertThat(lines.get(20).words()).hasSize(LineMatch.INPUT_MAX / 2).noneMatch(WordDiff.Word::differs);
     }
 }

@@ -12,9 +12,9 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateModel;
+import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateModel;
 import com.acttub.actingapi.support.AccountFixtures;
-import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -34,7 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.support.MutableClock;
 
 /**
  * 찍을 대사 같이 만들기(SOMA-721) — 만들기·다시 보내기·고치기·되돌리기·확정을 HTTP 와 실제 Postgres 로 본다. 확정한 대본이
@@ -75,9 +75,9 @@ class ScriptCocreateIT {
     }
 
     @Autowired
-    com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository cocreations;
+    com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository cocreations;
     @Autowired
-    com.acttub.actingapi.reading.reading.app.ScriptCocreateService cocreateService;
+    com.acttub.actingapi.reading.reading.app.script.ScriptCocreateService cocreateService;
     @Autowired
     MockMvc mvc;
     @Autowired
@@ -117,7 +117,7 @@ class ScriptCocreateIT {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> cocreateService.save(member, false, id))
                 .hasMessage("sample_script_busy");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM scripts WHERE user_id=?", Integer.class, member)).isZero();
-        cocreations.release(id);
+        cocreations.release(id, now);
 
         // create + link must both roll back, preserving a clean idempotent retry.
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> cocreations.withSaveLock(member, id, row -> {
@@ -153,7 +153,7 @@ class ScriptCocreateIT {
         assertThat(saved.created()).isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM scripts WHERE user_id=?", Integer.class, member)).isEqualTo(1);
         var before = cocreations.find(member, id);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cocreations.appendVersion(id, before.versions(), 2, now))
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cocreations.appendVersion(id, now, before.versions(), 2, now))
                 .hasMessage("sample_script_version_conflict");
         assertThat(cocreations.find(member, id).versions()).isEqualTo(before.versions());
         assertThat(cocreations.find(member, id).currentVersion()).isEqualTo(1);

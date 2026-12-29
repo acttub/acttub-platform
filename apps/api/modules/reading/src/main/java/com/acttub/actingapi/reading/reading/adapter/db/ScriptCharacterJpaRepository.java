@@ -39,7 +39,8 @@ interface ScriptCharacterJpaRepository extends Repository<ScriptCharacterEntity,
             select c.id as id, c.name as name, c.sortOrder as sortOrder, c.voicePreset as voicePreset, c.gender as gender,
                    c.ageBand as ageBand, c.memberIds as memberIds, c.unnamed as unnamed,
                    (select count(*) from ScriptLineEntity l join ScriptCharacterEntity lc on lc.id = l.characterId
-                    where lc.id = c.id or array_contains(lc.memberIds, c.id)) as dialogueCount
+                    where l.scriptId = c.scriptId and lc.scriptId = c.scriptId
+                      and (lc.id = c.id or array_contains(lc.memberIds, c.id))) as dialogueCount
             from ScriptCharacterEntity c
             where c.scriptId = :scriptId
             order by c.sortOrder
@@ -74,9 +75,35 @@ interface ScriptCharacterJpaRepository extends Repository<ScriptCharacterEntity,
             """)
     int patch(UUID id, UUID scriptId, String name, boolean voiceSet, String voicePreset);
 
+    /** 모르던 성별·나이대만 채운다. 이미 아는 칸은 그대로다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update ScriptCharacterEntity c
+            set c.gender = coalesce(c.gender, :gender), c.ageBand = coalesce(c.ageBand, :ageBand), c.updatedAt = instant
+            where c.id = :id
+            """)
+    int fillTraits(UUID id, CharacterGender gender, CharacterAgeBand ageBand);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from ScriptCharacterEntity c where c.scriptId = :scriptId")
     int deleteOfScript(UUID scriptId);
+
+    /** 배역의 목소리를 정하는 칸과, 묶음 배역이면 그 멤버. */
+    interface Voice {
+        UUID getId();
+
+        String getVoicePreset();
+
+        CharacterGender getGender();
+
+        UUID[] getMemberIds();
+    }
+
+    @Query("""
+            select c.id as id, c.voicePreset as voicePreset, c.gender as gender, c.memberIds as memberIds
+            from ScriptCharacterEntity c where c.scriptId = :scriptId order by c.sortOrder
+            """)
+    List<Voice> voices(UUID scriptId);
 
     /** 배역과, 함께 말하는 줄의 묶음 배역이면 그 멤버. */
     interface Members {
@@ -86,16 +113,12 @@ interface ScriptCharacterJpaRepository extends Repository<ScriptCharacterEntity,
     }
 
     /** 배역의 이름과 특성, 묶음 배역이면 그 멤버. */
-    interface Cast {
-        UUID getId();
-
+    interface Cast extends Members {
         String getName();
 
         CharacterGender getGender();
 
         CharacterAgeBand getAgeBand();
-
-        UUID[] getMemberIds();
 
         Boolean getUnnamed();
     }

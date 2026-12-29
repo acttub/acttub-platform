@@ -24,8 +24,8 @@ class ReadingOwnershipIT extends ReadingRepositoryFixture {
     @Autowired
     ReadingOwnership ownership;
 
-    /** 게스트의 대본·회차·녹음·암기 표시·회차 평가를 하나씩 만든다. */
-    private record Material(UUID script, UUID session, UUID recording, UUID memorization, UUID rating) {
+    /** 게스트의 대본·회차·녹음·암기 표시·회차 평가와 대본을 만든 자료(원본 파일·나누기 요청)를 하나씩 만든다. */
+    private record Material(UUID script, UUID session, UUID recording, UUID memorization, UUID rating, UUID upload, UUID request) {
     }
 
     private Material material(UUID owner, UUID scriptRequestId, UUID sessionRequestId) {
@@ -40,12 +40,21 @@ class ReadingOwnershipIT extends ReadingRepositoryFixture {
         UUID rating = UUID.randomUUID();
         jdbc.update("INSERT INTO reading_session_ratings(id,session_id,user_id,rating,request_id) VALUES (?,?,?,'good',?)",
                 rating, session, owner, UUID.randomUUID());
-        return new Material(script, session, recording, memorization, rating);
+        UUID upload = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO script_uploads(id,user_id,object_key,byte_size,script_id,expires_at) VALUES (?,?,?,1,?,now())
+                """, upload, owner, "reading-source/" + owner + "/" + upload, script);
+        UUID request = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO script_imports(id,user_id,request_id,request_fingerprint,source,raw_text,raw_hash,script_id,upload_id)
+                VALUES (?,?,?,repeat('f',64),'file','',repeat('h',64),?,?)
+                """, request, owner, scriptRequestId, script, upload);
+        return new Material(script, session, recording, memorization, rating, upload, request);
     }
 
     @Test
-    @DisplayName("reassign: 게스트의 대본·회차·녹음·암기 표시·회차 평가의 주인만 회원으로 바꾼다. 다른 사람의 행과 겹치지 않는 요청 id 는 그대로다")
-    void reassignMovesTheFiveTables() {
+    @DisplayName("reassign: 게스트의 대본·회차·녹음·암기 표시·회차 평가와 대본을 만든 자료의 주인만 회원으로 바꾼다. 다른 사람의 행과 겹치지 않는 요청 id 는 그대로다")
+    void reassignMovesEveryTable() {
         UUID guest = member();
         UUID member = member();
         UUID stranger = member();
@@ -64,6 +73,12 @@ class ReadingOwnershipIT extends ReadingRepositoryFixture {
         assertThat(ownerOf("reading_recordings", moved.recording())).isEqualTo(member);
         assertThat(ownerOf("line_memorization", moved.memorization())).isEqualTo(member);
         assertThat(ownerOf("reading_session_ratings", moved.rating())).isEqualTo(member);
+        assertThat(ownerOf("script_uploads", moved.upload())).isEqualTo(member);
+        assertThat(ownerOf("script_imports", moved.request())).isEqualTo(member);
+        assertThat(jdbc.queryForObject("SELECT object_key FROM script_uploads WHERE id=?", String.class, moved.upload()))
+                .as("객체는 옮기지 않는다").isEqualTo("reading-source/" + guest + "/" + moved.upload());
+        assertThat(jdbc.queryForObject("SELECT request_id FROM script_imports WHERE user_id=?", UUID.class, member))
+                .isEqualTo(scriptRequest);
         assertThat(jdbc.queryForObject("SELECT request_id FROM scripts WHERE id=?", UUID.class, moved.script()))
                 .isEqualTo(scriptRequest);
         assertThat(jdbc.queryForObject("SELECT request_id FROM reading_sessions WHERE id=?", UUID.class, moved.session()))
@@ -73,10 +88,12 @@ class ReadingOwnershipIT extends ReadingRepositoryFixture {
         assertThat(ownerOf("reading_recordings", untouched.recording())).isEqualTo(stranger);
         assertThat(ownerOf("line_memorization", untouched.memorization())).isEqualTo(stranger);
         assertThat(ownerOf("reading_session_ratings", untouched.rating())).isEqualTo(stranger);
+        assertThat(ownerOf("script_uploads", untouched.upload())).isEqualTo(stranger);
+        assertThat(ownerOf("script_imports", untouched.request())).isEqualTo(stranger);
     }
 
     @Test
-    @DisplayName("reassign: 게스트와 회원의 요청 id 가 겹치면 게스트 쪽 대본·회차의 요청 id 를 비우고 옮긴다. 회원 쪽과 겹치지 않는 게스트 행은 그대로다")
+    @DisplayName("reassign: 게스트와 회원의 요청 id 가 겹치면 게스트 쪽 대본·회차의 요청 id 를 비우고, 비울 수 없는 나누기 요청은 자기 id 로 바꿔 옮긴다. 회원 쪽과 겹치지 않는 게스트 행은 그대로다")
     void reassignClearsAClashingRequestId() {
         UUID guest = member();
         UUID member = member();
@@ -94,6 +111,10 @@ class ReadingOwnershipIT extends ReadingRepositoryFixture {
         assertThat(jdbc.queryForObject("SELECT request_id FROM scripts WHERE id=?", UUID.class, clashing.script())).isNull();
         assertThat(jdbc.queryForObject("SELECT request_id FROM reading_sessions WHERE id=?", UUID.class, clashing.session()))
                 .isNull();
+        assertThat(jdbc.queryForObject("SELECT request_id FROM script_imports WHERE id=?", UUID.class, clashing.request()))
+                .isEqualTo(clashing.request());
+        assertThat(jdbc.queryForObject("SELECT request_id FROM script_imports WHERE id=?", UUID.class, members.request()))
+                .isEqualTo(scriptRequest);
         assertThat(jdbc.queryForObject("SELECT request_id FROM scripts WHERE id=?", UUID.class, free.script())).isNotNull();
         assertThat(jdbc.queryForObject("SELECT request_id FROM reading_sessions WHERE id=?", UUID.class, free.session()))
                 .isNotNull();
@@ -148,7 +169,7 @@ class ReadingOwnershipIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("reassign 이 보내는 문장: users 잠금, 요청 id 비우기 둘(대본·회차), 주인 바꾸기 다섯")
+    @DisplayName("reassign 이 보내는 문장: users 잠금, 요청 id 비우기 둘(대본·회차), 주인 바꾸기 일곱")
     void reassignSendsTheseStatements() {
         UUID guest = member();
         UUID member = member();
@@ -161,6 +182,6 @@ class ReadingOwnershipIT extends ReadingRepositoryFixture {
                 "select users for update",
                 "update scripts", "update reading_sessions",
                 "update scripts", "update reading_sessions", "update reading_recordings", "update line_memorization",
-                "update reading_session_ratings");
+                "update reading_session_ratings", "update script_uploads", "update script_imports");
     }
 }

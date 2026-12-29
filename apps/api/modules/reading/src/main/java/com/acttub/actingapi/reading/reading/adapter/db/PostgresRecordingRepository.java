@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.reading.reading.app.ReadingRecordingCleanup;
 import com.acttub.actingapi.reading.reading.app.RecordingRepository;
 import com.acttub.actingapi.reading.reading.app.SessionViews.RecordingView;
@@ -31,12 +32,15 @@ class PostgresRecordingRepository implements RecordingRepository {
     private final ReadingSessionJpaRepository sessions;
     private final TransactionTemplate transaction;
     private final ReadingRecordingCleanup cleanup;
+    private final AccountRowLock accountRows;
 
     PostgresRecordingRepository(
             ReadingRecordingJpaRepository recordings,
             ReadingSessionJpaRepository sessions,
             PlatformTransactionManager transactionManager,
-            ReadingRecordingCleanup cleanup) {
+            ReadingRecordingCleanup cleanup,
+            AccountRowLock accountRows) {
+        this.accountRows = accountRows;
         this.recordings = recordings;
         this.sessions = sessions;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -65,8 +69,8 @@ class PostgresRecordingRepository implements RecordingRepository {
     @Override
     public Stored store(UUID userId, UUID sessionId, NewRecording recording, long quotaBytes, Instant now) {
         return transaction.execute(status -> {
-            // 회차 행을 잡는다 — 이관·삭제 뒤에는 남의 것이라 404 이고, 올린 객체는 장부가 지운다.
-            if (sessions.lockOwned(sessionId, userId).isEmpty()) {
+            // 계정 행 다음에 회차 행을 잡는다 — 이관·삭제 뒤에는 남의 것이라 404 이고, 올린 객체는 장부가 지운다.
+            if (!accountRows.lockActive(userId) || sessions.lockOwned(sessionId, userId).isEmpty()) {
                 return rejected(StoreOutcome.NOT_FOUND, userId, sessionId, recording.objectKey(), now);
             }
             String line = myDialogueLine(sessionId, recording.lineId());
@@ -107,7 +111,9 @@ class PostgresRecordingRepository implements RecordingRepository {
     @Override
     public List<UUID> delete(UUID userId, UUID recordingId, Instant now) {
         return transaction.execute(status -> {
-            Optional<String> objectKey = recordings.lockObjectKey(recordingId, userId);
+            Optional<String> objectKey = accountRows.lockActive(userId)
+                    ? recordings.lockObjectKey(recordingId, userId)
+                    : Optional.empty();
             if (objectKey.isEmpty()) {
                 return null;
             }
@@ -138,7 +144,12 @@ class PostgresRecordingRepository implements RecordingRepository {
     }
 
     private static RecordingView view(Optional<ReadingRecordingJpaRepository.Row> found) {
-        return found.map(row -> new RecordingView(
+        return found.map(PostgresRecordingRepository::view).orElse(null);
+    }
+
+    /** 재생 주소는 서비스가 조회할 때마다 붙인다 — 여기서는 비어 있다. */
+    static RecordingView view(ReadingRecordingJpaRepository.Row row) {
+        return new RecordingView(
                 row.getId(),
                 row.getLineId(),
                 row.getAttemptNo(),
@@ -150,6 +161,6 @@ class PostgresRecordingRepository implements RecordingRepository {
                 row.getMatched(),
                 row.getObjectKey(),
                 null,
-                null)).orElse(null);
+                null);
     }
 }

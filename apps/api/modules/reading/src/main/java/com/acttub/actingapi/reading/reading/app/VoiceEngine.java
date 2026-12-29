@@ -9,7 +9,8 @@ import java.util.Objects;
  * 없으면 {@link GeminiVoiceEngine}. 캐시·사용량·붙들기는 {@link CloudVoiceService} 가 갖고, 엔진은 줄 하나를 WAV 로 만든다.
  *
  * <p>실패는 셋으로 가른다. {@link Rejected} 는 엔진이 문장을 거절했다(400), {@link NotYet} 은 미리 만들 줄을 지금 무료로 만들 수
- * 없다(기다렸다 다시 본다). 그 밖의 {@link RuntimeException} 은 엔진을 쓸 수 없다(503).
+ * 없다(기다렸다 다시 본다). 그 밖의 {@link RuntimeException} 은 엔진을 쓸 수 없다(503). 줄을 끝내지 못했어도 유료로 만든 조각이 있으면
+ * 이 셋 가운데 하나를 {@link Spent} 로 싸서 던진다.
  */
 public interface VoiceEngine {
 
@@ -61,6 +62,20 @@ public interface VoiceEngine {
     final class Rejected extends RuntimeException {
         public Rejected(Throwable cause) {
             super("voice engine rejected the line", cause);
+        }
+    }
+
+    /** 줄은 만들지 못했지만 유료로 만든 조각이 있다. 까닭은 {@link #failure}. */
+    final class Spent extends RuntimeException {
+        private final RuntimeException failure;
+
+        public Spent(RuntimeException failure) {
+            super("voice engine made only a part of the line", failure);
+            this.failure = failure;
+        }
+
+        public RuntimeException failure() {
+            return failure;
         }
     }
 

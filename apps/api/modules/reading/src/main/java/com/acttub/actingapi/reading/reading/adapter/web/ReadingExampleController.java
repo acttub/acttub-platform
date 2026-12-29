@@ -1,14 +1,14 @@
 package com.acttub.actingapi.reading.reading.adapter.web;
 
 import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AccessLevel;
+import com.acttub.actingapi.platform.security.AuthenticatedUser;
+import com.acttub.actingapi.platform.web.OutputLanguage;
 import com.acttub.actingapi.reading.reading.adapter.web.ReadingExampleDtos.ListResponse;
 import com.acttub.actingapi.reading.reading.adapter.web.ReadingExampleDtos.StartRequest;
 import com.acttub.actingapi.reading.reading.adapter.web.ReadingExampleDtos.StartedResponse;
-import com.acttub.actingapi.reading.reading.app.ReadingExampleService;
-import com.acttub.actingapi.platform.security.AccessGate;
-import com.acttub.actingapi.platform.security.AuthenticatedUser;
-import com.acttub.actingapi.platform.web.OutputLanguage;
+import com.acttub.actingapi.reading.reading.app.script.ReadingExampleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;

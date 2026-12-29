@@ -5,11 +5,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.acttub.actingapi.reading.reading.domain.ReadingExampleAudio;
+import com.acttub.actingapi.platform.json.LenientJson;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.reading.reading.domain.script.ReadingExampleAudio;
 
 /**
  * {@code reading_examples.audio}(V62) 글을 푼다: {@code {"prefix", "voices": {이름: 프리셋}, "lines": [{"seq","key","duration_ms"}]}}.

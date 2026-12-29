@@ -3,10 +3,10 @@ package com.acttub.actingapi.reading.reading.adapter.web;
 import java.util.UUID;
 
 import com.acttub.actingapi.platform.security.Access;
+import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.reading.reading.adapter.web.ReadingExampleDtos.AudioResponse;
-import com.acttub.actingapi.reading.reading.app.ReadingExampleService;
-import com.acttub.actingapi.platform.security.AccessGate;
+import com.acttub.actingapi.reading.reading.app.script.ReadingExampleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;

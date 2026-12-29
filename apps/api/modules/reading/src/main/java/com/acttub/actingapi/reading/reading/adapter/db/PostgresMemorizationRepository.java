@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.reading.reading.app.MemorizationRepository;
 import com.acttub.actingapi.reading.reading.schema.LineMemorizationEntity;
 import com.acttub.actingapi.platform.schema.MemorizationStatus;
@@ -33,12 +34,15 @@ class PostgresMemorizationRepository implements MemorizationRepository {
     private final ScriptJpaRepository scripts;
     private final LineMemorizationJpaRepository memorization;
     private final TransactionTemplate transaction;
+    private final AccountRowLock accountRows;
 
     PostgresMemorizationRepository(
             EntityManager entityManager,
             ScriptJpaRepository scripts,
             LineMemorizationJpaRepository memorization,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            AccountRowLock accountRows) {
+        this.accountRows = accountRows;
         this.entityManager = entityManager;
         this.scripts = scripts;
         this.memorization = memorization;
@@ -50,6 +54,9 @@ class PostgresMemorizationRepository implements MemorizationRepository {
         // timestamptz 는 마이크로초까지만 남으므로 같은 정밀도로 적고 비교한다.
         Instant stamp = now.truncatedTo(ChronoUnit.MICROS);
         return transaction.execute(tx -> {
+            if (!accountRows.lockActive(userId)) {
+                return null;
+            }
             List<Tuple> lines = NativeTuples.list(entityManager.createNativeQuery("""
                     SELECT l.kind
                     FROM script_lines l

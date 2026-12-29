@@ -11,6 +11,8 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import com.acttub.actingapi.integration.process.ChildProcess;
+
 /**
  * S3 Pro 단계가 준 mp3 를 24kHz·16bit·mono PCM 으로 푼다. ffmpeg 를 표준 입출력 파이프로 부르고 임시 파일을 쓰지 않는다. 입력 쓰기와
  * 출력 읽기는 다른 스레드다 — 한쪽이 파이프 버퍼를 채운 채 서로 기다리지 않게 한다.
@@ -38,7 +40,7 @@ public final class FfmpegMp3 {
         long until = System.nanoTime() + timeout.toNanos();
         Process process;
         try {
-            process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            process = ChildProcess.start(command, ProcessBuilder.Redirect.PIPE);
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }

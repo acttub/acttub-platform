@@ -13,7 +13,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.platform.json.LenientJson;
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -37,8 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(properties = {
         "JWT_SECRET=test-secret",
         "BILLING_APP_ENABLED=true",
-        "BILLING_FREE_LIMITS_ENABLED=true",
-        "BILLING_LEGACY_SIGNUP_BEFORE=2000-01-01T00:00:00Z"})
+        "BILLING_FREE_LIMITS_ENABLED=true"})
 @AutoConfigureMockMvc
 @Import({MutableClock.Fixture.class, ScriptCocreateIT.FakeModel.class})
 class ScriptCocreateLimitIT {
@@ -103,7 +102,7 @@ class ScriptCocreateLimitIT {
 
         // 오늘 만든 것을 20개로 채운다(지금 4개).
         for (int i = 0; i < 15; i++) {
-            cocreations.insertPending(UUID.randomUUID(), member, UUID.randomUUID(), now.minusSeconds(60));
+            cocreations.start(UUID.randomUUID(), member, UUID.randomUUID(), now.minusSeconds(60), now, 100, 100);
         }
         assertThat(create().getStatus()).isEqualTo(201);
         assertThat(count()).isEqualTo(20);

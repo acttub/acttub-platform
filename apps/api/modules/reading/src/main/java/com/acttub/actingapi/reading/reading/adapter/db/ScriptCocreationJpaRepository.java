@@ -30,8 +30,17 @@ interface ScriptCocreationJpaRepository extends Repository<ScriptCocreationEntit
     @Query("select c from ScriptCocreationEntity c where c.userId = :userId and c.requestId = :requestId")
     Optional<ScriptCocreationEntity> findByRequest(UUID userId, UUID requestId);
 
-    @Query("select count(*) from ScriptCocreationEntity c where c.userId = :userId and c.createdAt >= :since")
+    @Query("""
+            select count(*) from ScriptCocreationEntity c
+            where c.userId = :userId and c.createdAt >= :since and c.currentVersion >= 0
+            """)
     long countSince(UUID userId, Instant since);
+
+    @Query("""
+            select count(*) from ScriptCocreationEntity c
+            where c.userId = :userId and c.createdAt >= :since and c.currentVersion < 0
+            """)
+    long failedSince(UUID userId, Instant since);
 
     @Query("""
             select c.conditions from ScriptCocreationEntity c
@@ -49,15 +58,24 @@ interface ScriptCocreationJpaRepository extends Repository<ScriptCocreationEntit
             """)
     int insertPending(UUID id, UUID userId, UUID requestId, Instant now);
 
+    /** 실패한 줄은 자기 id 를 요청 id 로 삼아 원래 요청 id 를 놓는다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("delete from ScriptCocreationEntity c where c.id = :id and c.versions is null")
-    int deletePending(UUID id);
+    @Query("update ScriptCocreationEntity c set c.requestId = c.id, c.currentVersion = -1 where c.id = :id and c.versions is null")
+    int fail(UUID id);
 
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            insert into ScriptCocreationEntity (id, userId, requestId, currentVersion, createdAt, updatedAt)
+            values (:id, :userId, :id, -1, :now, :now)
+            """)
+    int addFailed(UUID id, UUID userId, Instant now);
+
+    /** 만드는 중인 줄에만 쓴다. 그사이 멈춘 것으로 보고 실패로 바꾼 줄이면 0행이다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update ScriptCocreationEntity c
             set c.conditions = :conditions, c.versions = :versions, c.currentVersion = 1, c.model = :model, c.updatedAt = :now
-            where c.id = :id
+            where c.id = :id and c.versions is null and c.currentVersion = 0
             """)
     int complete(UUID id, String conditions, String versions, String model, Instant now);
 
@@ -71,18 +89,19 @@ interface ScriptCocreationJpaRepository extends Repository<ScriptCocreationEntit
             """)
     int claim(UUID userId, UUID id, int version, int revisionLimit, Instant now, Instant staleBefore);
 
+    /** {@code since} 에 켠 표시만 끈다 — 늦게 끝난 앞 수정이 새 수정의 표시를 끄지 않게 한다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update ScriptCocreationEntity c set c.busySince = null where c.id = :id")
-    int release(UUID id);
+    @Query("update ScriptCocreationEntity c set c.busySince = null where c.id = :id and c.busySince = :since")
+    int release(UUID id, Instant since);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update ScriptCocreationEntity c
             set c.versions = :versions, c.currentVersion = :currentVersion, c.revisionsUsed = c.revisionsUsed + 1,
                 c.busySince = null, c.updatedAt = :now
-            where c.id = :id and c.scriptId is null and c.busySince is not null
+            where c.id = :id and c.scriptId is null and c.busySince = :since
             """)
-    int appendVersion(UUID id, String versions, int currentVersion, Instant now);
+    int appendVersion(UUID id, Instant since, String versions, int currentVersion, Instant now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

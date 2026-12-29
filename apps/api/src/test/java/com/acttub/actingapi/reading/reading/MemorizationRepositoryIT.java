@@ -147,7 +147,7 @@ class MemorizationRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("두 기기가 같은 줄을 함께 표시하면 뒤의 것이 대본 행에서 앞의 커밋을 기다렸다가 자기 값을 쓴다. 행은 하나다")
+    @DisplayName("두 기기가 같은 줄을 함께 표시하면 뒤의 것이 계정 행에서 앞의 커밋을 기다렸다가 자기 값을 쓴다. 행은 하나다")
     void twoDevicesMarkingTheSameLine() throws Exception {
         java.util.concurrent.CountDownLatch firstWrote = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
@@ -161,7 +161,7 @@ class MemorizationRepositoryIT extends ReadingRepositoryFixture {
             }));
             await(firstWrote);
             Future<Change> second = pool.submit(() -> memorization.set(owner, dialogue, "not_yet", now.plusSeconds(5)));
-            awaitWaiting("scripts");
+            awaitWaiting("from users");
             release.countDown();
 
             assertThat(first.get(20, TimeUnit.SECONDS).view().status()).isEqualTo("memorized");
@@ -174,15 +174,15 @@ class MemorizationRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("포트 메서드마다 나가는 문장: set 은 대본 행을 잠그는 조회 하나와 upsert, 쓴 행 다시 읽기다. 줄이 없거나 대사가 아니면 조회 하나다. list 는 대본 확인과 목록, 남의 대본이면 확인 하나다")
+    @DisplayName("포트 메서드마다 나가는 문장: set 은 계정 행 잠금, 대본 행을 잠그는 조회와 upsert, 쓴 행 다시 읽기다. 줄이 없거나 대사가 아니면 잠금 조회 둘이다. list 는 대본 확인과 목록, 남의 대본이면 확인 하나다")
     void eachPortMethodSendsTheseStatements() {
         assertThat(statementsOf(() -> memorization.set(owner, dialogue, "memorized", now)))
-                .containsExactly("select scripts for update", "insert line_memorization on conflict",
+                .containsExactly("select users for update", "select scripts for update", "insert line_memorization on conflict",
                         "select line_memorization");
         assertThat(statementsOf(() -> memorization.set(owner, direction, "memorized", now)))
-                .containsExactly("select scripts for update");
+                .containsExactly("select users for update", "select scripts for update");
         assertThat(statementsOf(() -> memorization.set(owner, UUID.randomUUID(), "memorized", now)))
-                .containsExactly("select scripts for update");
+                .containsExactly("select users for update", "select scripts for update");
         assertThat(statementsOf(() -> memorization.list(owner, script)))
                 .containsExactly("select scripts", "select line_memorization");
         assertThat(statementsOf(() -> memorization.list(owner, UUID.randomUUID()))).containsExactly("select scripts");

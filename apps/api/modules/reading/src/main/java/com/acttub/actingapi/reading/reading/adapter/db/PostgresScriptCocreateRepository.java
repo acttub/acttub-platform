@@ -7,10 +7,9 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository;
-import com.acttub.actingapi.reading.reading.schema.ScriptCocreationEntity;
 import com.acttub.actingapi.platform.web.ApiException;
-import jakarta.persistence.EntityManager;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository;
+import com.acttub.actingapi.reading.reading.schema.ScriptCocreationEntity;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -26,17 +25,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Repository
 class PostgresScriptCocreateRepository implements ScriptCocreateRepository {
 
-    private final EntityManager entityManager;
     private final ScriptCocreationJpaRepository rows;
     private final TransactionTemplate transaction;
 
     private final AccountRowLock accountRows;
 
-    PostgresScriptCocreateRepository(EntityManager entityManager, ScriptCocreationJpaRepository rows,
+    PostgresScriptCocreateRepository(ScriptCocreationJpaRepository rows,
             PlatformTransactionManager transactionManager,
             AccountRowLock accountRows) {
         this.accountRows = accountRows;
-        this.entityManager = entityManager;
         this.rows = rows;
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -61,18 +58,41 @@ class PostgresScriptCocreateRepository implements ScriptCocreateRepository {
     }
 
     @Override
-    public boolean insertPending(UUID id, UUID userId, UUID requestId, Instant now) {
-        return update(() -> rows.insertPending(id, userId, requestId, now)) == 1;
+    public Started start(UUID id, UUID userId, UUID requestId, Instant now, Instant since, int limit, int failedLimit) {
+        return transaction.execute(tx -> {
+            if (!accountRows.lockActive(userId)) {
+                return Started.INACTIVE;
+            }
+            if (rows.countSince(userId, since) >= limit) {
+                return Started.OVER_LIMIT;
+            }
+            if (rows.failedSince(userId, since) >= failedLimit) {
+                return Started.OVER_FAILED_LIMIT;
+            }
+            return rows.insertPending(id, userId, requestId, now) == 1 ? Started.YES : Started.IN_PROGRESS;
+        });
     }
 
     @Override
-    public void deletePending(UUID id) {
-        update(() -> rows.deletePending(id));
+    public void fail(UUID id) {
+        update(() -> rows.fail(id));
+    }
+
+    @Override
+    public void addFailed(UUID userId, Instant now) {
+        update(() -> rows.addFailed(UUID.randomUUID(), userId, now));
+    }
+
+    @Override
+    public int failedSince(UUID userId, Instant since) {
+        return (int) rows.failedSince(userId, since);
     }
 
     @Override
     public void complete(UUID id, String conditions, String versions, String model, Instant now) {
-        update(() -> rows.complete(id, conditions, versions, model, now));
+        if (update(() -> rows.complete(id, conditions, versions, model, now)) != 1) {
+            throw new ApiException(409, "sample_script_in_progress");
+        }
     }
 
     @Override
@@ -91,13 +111,13 @@ class PostgresScriptCocreateRepository implements ScriptCocreateRepository {
     }
 
     @Override
-    public void release(UUID id) {
-        update(() -> rows.release(id));
+    public void release(UUID id, Instant since) {
+        update(() -> rows.release(id, since));
     }
 
     @Override
-    public void appendVersion(UUID id, String versions, int currentVersion, Instant now) {
-        if (update(() -> rows.appendVersion(id, versions, currentVersion, now)) != 1) {
+    public void appendVersion(UUID id, Instant since, String versions, int currentVersion, Instant now) {
+        if (update(() -> rows.appendVersion(id, since, versions, currentVersion, now)) != 1) {
             throw new ApiException(409, "sample_script_version_conflict");
         }
     }

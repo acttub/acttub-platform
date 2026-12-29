@@ -40,14 +40,19 @@ class VoiceController {
             @RequestParam(name = "cloud_voice", required = false) String cloudVoice, HttpServletRequest request) {
         var status = voices.status(member(request).id(), uuid(scriptId), uuid(sessionId));
         return new StatusResponse(status.available(), status.freeUntil(), status.consent(), status.dailyLimit(), status.dailyUsed(),
-                status.reason(), status.proOnly(), voiceSets.set(status.engine("off".equals(cloudVoice))));
+                status.reason(), status.proOnly(), status.model(), voiceSets.set(status.engine("off".equals(cloudVoice))));
     }
 
     @Operation(summary = "Synthesize a reading line", tags = "v2-reading", security = @SecurityRequirement(name = "HTTPBearer"))
     @PostMapping
     SynthesizeResponse synthesize(@RequestBody(required = false) SynthesizeRequest body, HttpServletRequest request) {
-        var result = voices.synthesize(member(request).id(), body == null ? null : body.text(), body == null ? null : body.voice(),
-                body == null ? null : uuid(body.sessionId()));
+        UUID userId = member(request).id();
+        SynthesizeRequest ask = body == null ? new SynthesizeRequest(null, null, null, null, null) : body;
+        UUID sessionId = uuid(ask.sessionId());
+        UUID lineId = uuid(ask.lineId());
+        var result = sessionId != null && lineId != null
+                ? voices.synthesizeLine(userId, sessionId, lineId, ask.part() == null ? 0 : ask.part())
+                : voices.synthesize(userId, ask.text(), ask.voice(), sessionId);
         return new SynthesizeResponse(result.audioUrl(), result.cached(), result.expiresIn());
     }
 

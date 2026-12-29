@@ -31,6 +31,7 @@ import java.util.regex.Pattern;
 
 import com.acttub.actingapi.reading.reading.app.VoiceEngine.Purpose;
 import com.acttub.actingapi.reading.reading.app.VoiceEngine.Voiced;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** S3 Pro 단계 순서와 실패 처리표(cloud-voice.md 「엔진과 단계」). 단계는 가짜, 시계는 시험이 움직인다. */
@@ -117,6 +118,60 @@ class S3ProVoiceEngineTest {
             assertThat(free.calls).as("%s", status).hasSize(1);
             clock.set(START.plus(Duration.ofMinutes(1)));
             assertThat(engine.synthesize("셋", VOICE, Purpose.NOW, deadline()).stage()).as("%s", status).isEqualTo("openrouter_free");
+        }
+    }
+
+    @Test
+    void reading_cloudVoice_theLastStageClosesOnlyAfterThreeFailuresInARow() {
+        for (int status : new int[] {500, 0}) {
+            clock.set(START);
+            FakeStage free = stage("openrouter_free", false), paid = stage("openrouter_paid", true);
+            free.answer = failingAlways(429, null);
+            paid.answer = failingAlways(status, null);
+            var engine = engine(free, paid);
+            makeFails(engine, 2);
+            paid.answer = (text, timeout) -> tone(240);
+            assertThat(engine.synthesize("성공", VOICE, Purpose.NOW, deadline()).stage()).as("%s", status).isEqualTo("openrouter_paid");
+
+            paid.answer = failingAlways(status, null);
+            makeFails(engine, 3);
+            assertThat(paid.calls).as("성공이 횟수를 지워 세 번 더 부른다").hasSize(6);
+            makeFails(engine, 1);
+            assertThat(paid.calls).as("세 번 이어지면 닫는다").hasSize(6);
+
+            clock.advance(S3ProVoiceEngine.SERVER_ERROR_CLOSE);
+            paid.answer = (text, timeout) -> tone(240);
+            assertThat(engine.synthesize("다시", VOICE, Purpose.NOW, deadline()).stage()).isEqualTo("openrouter_paid");
+        }
+    }
+
+    @Test
+    void reading_cloudVoice_aTimeoutThatWasCutShortByTheDeadlineDoesNotCountAgainstTheLastStage() {
+        FakeStage paid = stage("openrouter_paid", true);
+        paid.answer = failingAlways(0, null);
+        var engine = engine(paid);
+        for (int i = 0; i < 5; i++) {
+            // 마감이 2.5초 남아 제 시간(8초)을 받지 못한 호출이다.
+            assertThatThrownBy(() -> engine.synthesize("하나", VOICE, Purpose.NOW, clock.instant().plusMillis(2_500)))
+                    .isInstanceOf(S3ProVoiceEngine.Exhausted.class);
+        }
+        paid.answer = (text, timeout) -> tone(240);
+        assertThat(engine.synthesize("둘", VOICE, Purpose.NOW, deadline()).stage()).isEqualTo("openrouter_paid");
+        assertThat(paid.calls).hasSize(6);
+    }
+
+    @Test
+    void reading_cloudVoice_theLastStageStillClosesAtOnceWhenPaymentIsRequired() {
+        FakeStage paid = stage("openrouter_paid", true);
+        paid.answer = failingAlways(402, null);
+        var engine = engine(paid);
+        makeFails(engine, 2);
+        assertThat(paid.calls).hasSize(1);
+    }
+
+    private void makeFails(S3ProVoiceEngine engine, int times) {
+        for (int i = 0; i < times; i++) {
+            assertThatThrownBy(() -> engine.synthesize("하나", VOICE, Purpose.NOW, deadline())).isInstanceOf(S3ProVoiceEngine.Exhausted.class);
         }
     }
 
@@ -237,6 +292,18 @@ class S3ProVoiceEngineTest {
         assertThat(pcmBytes(voiced.wav())).as("세 조각을 모두 이었다").isEqualTo((200 + 200 + 100) * 10 * 2);
     }
 
+    @Test
+    void reading_cloudVoice_aLineThatFailsAfterAPaidPieceSaysSo() {
+        FakeStage free = stage("openrouter_free", false), paid = stage("openrouter_paid", true);
+        free.answer = failingAlways(503, null);
+        paid.answer = (text, timeout) -> {
+            if (text.startsWith("나")) throw new VoiceStage.Failure(400, null);
+            return tone(240);
+        };
+        assertThatThrownBy(() -> engine(free, paid).synthesize("가".repeat(199) + "." + "나".repeat(100), VOICE, Purpose.NOW, deadline()))
+                .isInstanceOfSatisfying(VoiceEngine.Spent.class, spent -> assertThat(spent.failure()).isInstanceOf(VoiceEngine.Rejected.class));
+    }
+
     // ── 시간 제한 ──
 
     @Test
@@ -295,6 +362,7 @@ class S3ProVoiceEngineTest {
     // ── 목소리 표 ──
 
     @Test
+    @Tag("docs")
     void everyPresetHasTheFishVoiceTheSpecLists() throws IOException {
         String spec = Files.readString(Path.of("../../docs/specs/reading/cloud-voice.md"), StandardCharsets.UTF_8);
         Matcher row = Pattern.compile("\\| ([FM]\\d) \\| \\S+ \\| `([0-9a-f]{32})` \\| ([FM]\\d) \\| \\S+ \\| `([0-9a-f]{32})` \\|").matcher(spec);

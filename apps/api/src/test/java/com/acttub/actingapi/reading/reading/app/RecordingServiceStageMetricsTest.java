@@ -27,6 +27,7 @@ import com.acttub.actingapi.reading.reading.app.RecordingRepository.StoreOutcome
 import com.acttub.actingapi.reading.reading.app.RecordingRepository.Stored;
 import com.acttub.actingapi.reading.reading.app.SessionViews.RecordingView;
 import com.acttub.actingapi.integration.media.AudioTranscoder;
+import com.acttub.actingapi.support.M4aFile;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
@@ -56,7 +57,7 @@ class RecordingServiceStageMetricsTest {
     void seriesAreFixedBeforeTheFirstUpload() {
         List<String> series = registry.find("acttub.reading.recording.upload").timers().stream()
                 .map(timer -> timer.getId().getTag("stage") + ":" + timer.getId().getTag("conversion")).sorted().toList();
-        assertThat(series).hasSize(17).contains("transcode:transcoded").doesNotContain("transcode:skipped");
+        assertThat(series).hasSize(15).contains("transcode:transcoded").doesNotContain("transcode:skipped");
         assertThat(registry.find("acttub.reading.recording.upload").timers())
                 .allSatisfy(timer -> assertThat(timer.getId().getTags()).hasSize(2));
     }
@@ -71,13 +72,13 @@ class RecordingServiceStageMetricsTest {
     }
 
     @Test
-    void wavReplacementRecordsTranscodeCleanupAndRetranscribe() throws Exception {
+    void wavReplacementRecordsTranscodeAndRetranscribe() throws Exception {
         List<UUID> cleanupIds = List.of(UUID.randomUUID());
         stored(StoreOutcome.REPLACED, cleanupIds, "stt");
         assertThat(service.upload(UUID.randomUUID(), false, UUID.randomUUID(), upload("audio/wav", "stt")).created()).isTrue();
         assertThat(recorded()).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "precheck:transcoded", 1L, "transcode:transcoded", 1L, "storage:transcoded", 1L,
-                "store:transcoded", 1L, "cleanup:transcoded", 1L, "retranscribe:transcoded", 1L));
+                "store:transcoded", 1L, "retranscribe:transcoded", 1L));
         verify(cleanup).attempt(cleanupIds);
     }
 
@@ -121,7 +122,7 @@ class RecordingServiceStageMetricsTest {
     }
 
     private RecordingService.Upload upload(String contentType, String source) throws Exception {
-        Path file = Files.write(temporary.resolve(UUID.randomUUID() + ".upload"), new byte[2_000]);
+        Path file = Files.write(temporary.resolve(UUID.randomUUID() + ".upload"), M4aFile.of(Duration.ofSeconds(1), 2_000));
         return new RecordingService.Upload(UUID.randomUUID(), UUID.randomUUID(), 1, contentType, file, 2_000, 1500, null,
                 source);
     }

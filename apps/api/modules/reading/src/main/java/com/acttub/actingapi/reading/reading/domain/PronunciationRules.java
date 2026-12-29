@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 리딩 발음 보고서 규칙(SOMA-606, 실험) — 줄마다 받은 채점 결과(apps/pron)와 받아쓴 글로 보고서를 만든다. 채점 서비스는 음소마다
@@ -46,6 +47,8 @@ public final class PronunciationRules {
     /** 모음과 함께 울림소리다. 그 뒤의 ㅎ은 실제 말에서 약해져(말해→마래) 짚지 않는다. */
     private static final Set<String> SONORANT_CONSONANTS = Set.of("ㄴ", "ㅁ", "ㄹ", "ㅇ");
     public static final int MAX_MARKS_PER_LINE = 2;
+    /** 채점하는 대사의 글자 수 상한. 채점 서비스의 {@code MAX_TEXT}(apps/pron)와 같다. 받아쓴 글도 이보다 길면 견주지 않는다. */
+    public static final int TEXT_MAX = LineMatch.INPUT_MAX;
     /**
      * 습관으로 셀 만큼 확실히 다른 소리. 표준 발음 낭독 77줄로 6줄 리딩을 2,000번 뽑아 보니, 짚힌 소리를 자리(첫소리·받침·모음)로만
      * 묶으면 79~91% 리딩에서 가짜 습관이 나왔고, 같은 소리 쌍 + 이 문턱이면 약 4% 였다.
@@ -84,10 +87,10 @@ public final class PronunciationRules {
      * @param transcript 앱이 받아쓴 글. 없으면 {@code null}
      * @param skip 채점하지 않은 줄({@code scored} 가 {@code null})의 까닭
      */
-    public record LineInput(int lineNo, String scriptText, String transcript, ScoredLine scored, SkipReason skip) {
+    public record LineInput(int lineNo, UUID lineId, String scriptText, String transcript, ScoredLine scored, SkipReason skip) {
         /** 채점하지 않은 줄은 받아쓴 글이 없으면 {@link SkipReason#NO_TRANSCRIPT}, 있으면 {@link SkipReason#SCORING_FAILED} 다. */
-        public LineInput(int lineNo, String scriptText, String transcript, ScoredLine scored) {
-            this(lineNo, scriptText, transcript, scored, scored != null ? null
+        public LineInput(int lineNo, UUID lineId, String scriptText, String transcript, ScoredLine scored) {
+            this(lineNo, lineId, scriptText, transcript, scored, scored != null ? null
                     : transcript == null || transcript.isBlank() ? SkipReason.NO_TRANSCRIPT : SkipReason.SCORING_FAILED);
         }
     }
@@ -96,10 +99,12 @@ public final class PronunciationRules {
     public enum SkipReason {
         /** 앱이 받아쓴 글이 없다(말하지 않았거나 받아쓰기가 비었다). */
         NO_TRANSCRIPT,
-        /** 녹음이 너무 길다 — 원래 녹음이 1분을 넘거나, 채점 서비스가 소리 없는 앞뒤를 잘라 내고도 길다고 거절했다. */
+        /** 녹음이나 대사가 너무 길다 — 원래 녹음이 1분을 넘거나, 대사가 {@link #TEXT_MAX}자를 넘거나, 채점 서비스가 소리 없는 앞뒤를 잘라 내고도 길다고 거절했다. */
         TOO_LONG,
         /** 녹음을 받지 못했거나 채점 서비스가 답하지 못했다. */
         SCORING_FAILED,
+        /** 한 보고서에서 채점하는 줄 수를 넘었다. */
+        OVER_LIMIT,
         /** 대본과 다르게 읽었다 — 받아쓴 글도, 채점 모델이 들은 소리도 대본과 덜 닮았다. */
         OFF_SCRIPT
     }
@@ -143,10 +148,11 @@ public final class PronunciationRules {
     /**
      * 대본대로 읽은 줄과 그 줄에서 칠할 어절(최대 {@link #MAX_MARKS_PER_LINE}개, lpr 낮은 순).
      *
+     * @param lineId 대본의 그 줄. 보고서 JSON 에는 {@code line_id} 로 적는다. 앱이 이 줄의 녹음을 찾는다. 2026-12-25 이전 보고서에는 없다.
      * @param sounds 이 줄에서 센 소리 수(전체 진단의 {@link Summary#sounds()}와 같은 규칙) — 줄 점수의 분모.
      * @param clearSounds 그중 또렷하게 들린 소리 수. 11/2 이전 보고서에는 둘 다 없다.
      */
-    public record MarkedLine(int lineNo, String text, List<Mark> marks, int sounds, int clearSounds) {
+    public record MarkedLine(int lineNo, UUID lineId, String text, List<Mark> marks, int sounds, int clearSounds) {
     }
 
     /**
@@ -224,7 +230,7 @@ public final class PronunciationRules {
                     .limit(MAX_MARKS_PER_LINE)
                     .sorted(Comparator.comparingInt(Mark::index))
                     .toList();
-            marked.add(new MarkedLine(line.lineNo(), line.scriptText(), shown, sounds - lineSounds, clear - lineClear));
+            marked.add(new MarkedLine(line.lineNo(), line.lineId(), line.scriptText(), shown, sounds - lineSounds, clear - lineClear));
             // 칠한 어절마다 그 소리를 들린 소리로 바꿔 읽은 말을 붙인다 — 어절 안 어느 소리가 어떻게 들렸는지 보이게.
             for (Mark mark : shown) {
                 String heardWord = heardOf.get(mark);
@@ -257,9 +263,12 @@ public final class PronunciationRules {
             return Use.NO;
         }
         String script = clean(line.scored().scoredText() != null ? line.scored().scoredText() : line.scriptText());
-        for (String reading : KoreanNumbers.readings(line.transcript())) {
-            if (similarity(script, clean(reading)) >= MIN_LINE_SIMILARITY) {
-                return Use.TRANSCRIPT;
+        // 두 글자 수의 곱만큼 걸린다. 상한을 넘으면 받아쓴 글은 보지 않고 들은 소리로만 정한다.
+        if (script.length() <= TEXT_MAX && line.transcript().length() <= TEXT_MAX) {
+            for (String reading : KoreanNumbers.readings(line.transcript())) {
+                if (similarity(script, clean(reading)) >= MIN_LINE_SIMILARITY) {
+                    return Use.TRANSCRIPT;
+                }
             }
         }
         Double match = line.scored().scriptMatch();
@@ -323,7 +332,6 @@ public final class PronunciationRules {
         return Habit.CODA;
     }
 
-    /** 대본 어절과 받아쓴 어절을 편집 거리로 맞추고, 바뀐 자리 중 덜 닮은 것을 고른다. */
     /** 받아쓰기의 숫자 읽기(원문·한자어·고유어) 가운데 대본과 가장 닮은 것. "29이야"를 "스물아홉이야"로 맞춘다. */
     static String closestReading(LineInput line) {
         String script = clean(line.scored().scoredText() != null ? line.scored().scoredText() : line.scriptText());
@@ -339,6 +347,7 @@ public final class PronunciationRules {
         return best;
     }
 
+    /** 대본 어절과 받아쓴 어절을 편집 거리로 맞추고, 바뀐 자리 중 덜 닮은 것을 고른다. {@link Use#TRANSCRIPT} 인 줄만 부른다. */
     static List<Misheard> misheard(LineInput line) {
         List<Word> words = line.scored().words().stream().filter(w -> !excluded(w)).toList();
         String[] heard = closestReading(line).trim().split("\\s+");

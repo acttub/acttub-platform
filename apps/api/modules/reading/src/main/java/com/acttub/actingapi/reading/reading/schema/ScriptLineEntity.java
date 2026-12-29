@@ -13,8 +13,8 @@ import jakarta.persistence.Table;
 /**
  * {@code script_lines} — 대본을 순서대로 나눈 한 줄 (reading.script).
  *
- * <p>대사만 {@code character_id} 를 갖고 지문·장면은 NULL 이다. 저장 뒤 줄 구조는 고정이라 녹음·암기 상태가
- * 이 id 를 가리킨다. "대사 번호"는 저장하지 않고 {@code ordinal} 순서에서 센다.
+ * <p>대사만 {@code character_id} 를 갖고 지문·장면은 NULL 이다. 녹음·암기 상태가 이 id 를 가리킨다 — 저장 뒤
+ * 줄을 고치거나 지우고 나누고 더해도 남은 줄의 id 는 그대로다. "대사 번호"는 저장하지 않고 {@code ordinal} 순서에서 센다.
  */
 @Entity
 @Table(name = "script_lines")

@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.consent.app.ReadingConsents;
-import com.acttub.actingapi.reading.reading.app.ScriptUploadRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptUploadRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

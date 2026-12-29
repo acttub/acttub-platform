@@ -53,7 +53,7 @@ public class PronunciationReportService {
         if (!settings.running() || !(settings.allows(userId) || pro.test(userId))) {
             throw new ApiException(404, "pronunciation_not_available");
         }
-        ReportState state = lookup(userId, sessionId);
+        ReportState state = existing(reports.findOrEnqueue(userId, sessionId, clock.instant()));
         Instant deadline = clock.instant().plus(hold);
         while (waiting(state) && clock.instant().isBefore(deadline)) {
             Duration left = Duration.between(clock.instant(), deadline);
@@ -64,13 +64,12 @@ public class PronunciationReportService {
                 Thread.currentThread().interrupt();
                 return state;
             }
-            state = lookup(userId, sessionId);
+            state = existing(reports.state(userId, sessionId));
         }
         return state;
     }
 
-    private ReportState lookup(UUID userId, UUID sessionId) {
-        ReportState state = reports.findOrEnqueue(userId, sessionId, clock.instant());
+    private static ReportState existing(ReportState state) {
         if (state == null) {
             throw new ApiException(404, "session_not_found");
         }

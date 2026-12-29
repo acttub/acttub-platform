@@ -20,7 +20,7 @@ import com.acttub.actingapi.platform.web.ApiException;
  * <p>값의 형태(필수 키·타입·값 목록)는 요청을 받는 자리가 보고 422 배열로 답한다. 여기서 거절하는 것은 <b>규칙</b>이고
  * 본문은 사유 코드 하나다: 내 배역 없음·남의 배역({@code invalid_characters}), 구간의 줄이 대사 줄이 아님·구간 밖 위치
  * ({@code invalid_line}), 순서 뒤집힘·내 대사 없는 구간({@code empty_range}), 같은 요청 id 에 다른 속성
- * ({@code request_fingerprint_mismatch}), 닫힌 회차에 진행 저장({@code session_closed}), 없는 것과 남의 것
+ * ({@code request_fingerprint_mismatch}), 한 대본의 회차 수 한도({@code session_limit}), 닫힌 회차에 진행 저장({@code session_closed}), 없는 것과 남의 것
  * ({@code script_not_found}·{@code session_not_found}).
  */
 public class SessionService {
@@ -60,6 +60,7 @@ public class SessionService {
             case INVALID_CHARACTERS -> throw new ApiException(422, "invalid_characters");
             case INVALID_LINE -> throw invalidLine();
             case EMPTY_RANGE -> throw new ApiException(422, "empty_range");
+            case OVER_LIMIT -> throw new ApiException(422, "session_limit");
             default -> { }
         }
         return new Started(find(userId, start.sessionId()), start.outcome() == SessionRepository.StartOutcome.CREATED);

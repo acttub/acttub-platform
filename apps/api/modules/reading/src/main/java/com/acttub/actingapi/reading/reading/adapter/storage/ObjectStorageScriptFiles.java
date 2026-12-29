@@ -3,10 +3,10 @@ package com.acttub.actingapi.reading.reading.adapter.storage;
 import java.nio.file.Path;
 import java.util.Optional;
 
-import com.acttub.actingapi.reading.reading.app.ScriptFileStorage;
-import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.platform.web.NoCredentialsError;
+import com.acttub.actingapi.reading.reading.app.script.ScriptFileStorage;
 import org.springframework.stereotype.Component;
 
 /** 대본 원본 파일 포트를 오브젝트 스토리지로 구현한다. 스토리지가 없는 기동에서는 올릴 자리가 503 이다. */

@@ -2,6 +2,7 @@ package com.acttub.actingapi.reading.reading.adapter.db;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -14,6 +15,7 @@ import jakarta.persistence.Tuple;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -27,13 +29,16 @@ class PostgresRetranscribeRepository implements RetranscribeRepository {
     private final EntityManager entityManager;
     private final ReadingRecordingRetranscriptJpaRepository queue;
     private final ReadingRecordingJpaRepository recordings;
+    private final ReadingVoiceUsageJpaRepository usage;
     private final TransactionTemplate transaction;
 
     PostgresRetranscribeRepository(EntityManager entityManager, ReadingRecordingRetranscriptJpaRepository queue,
-            ReadingRecordingJpaRepository recordings, PlatformTransactionManager transactionManager) {
+            ReadingRecordingJpaRepository recordings, ReadingVoiceUsageJpaRepository usage,
+            PlatformTransactionManager transactionManager) {
         this.entityManager = entityManager;
         this.queue = queue;
         this.recordings = recordings;
+        this.usage = usage;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
@@ -43,10 +48,11 @@ class PostgresRetranscribeRepository implements RetranscribeRepository {
     }
 
     @Override
-    public Claimed claimNext(UUID leaseToken, Duration lease, int maxAttempts, Instant now) {
+    public Claimed claimNext(UUID leaseToken, Duration lease, int maxAttempts, LocalDate today, int userDailyLimit, Instant now) {
         return transaction.execute(status -> {
             queue.closeExhausted(now, maxAttempts);
-            List<ReadingRecordingRetranscriptJpaRepository.Claimable> next = queue.lockNext(now, maxAttempts, Limit.of(1));
+            List<ReadingRecordingRetranscriptJpaRepository.Claimable> next = queue.lockNext(now, maxAttempts, today,
+                    userDailyLimit, Limit.of(1));
             if (next.isEmpty()) {
                 return null;
             }
@@ -71,13 +77,18 @@ class PostgresRetranscribeRepository implements RetranscribeRepository {
     }
 
     @Override
-    public long transcribedSince(Instant since) {
-        return transaction.execute(status -> queue.transcribedSince(since));
+    @Transactional(readOnly = true)
+    public long transcribedOn(LocalDate day) {
+        return usage.retranscriptionsOn(day);
     }
 
     @Override
-    public void markTranscribing(UUID recordingId, UUID leaseToken, Instant now) {
-        transaction.executeWithoutResult(status -> queue.markTranscribing(recordingId, leaseToken, now));
+    public void markTranscribing(UUID recordingId, UUID leaseToken, LocalDate today, Instant now) {
+        transaction.executeWithoutResult(status -> {
+            if (queue.markTranscribing(recordingId, leaseToken, now) == 1) {
+                usage.addRetranscription(recordingId, today);
+            }
+        });
     }
 
     @Override

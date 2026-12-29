@@ -66,6 +66,22 @@ interface ReadingRecordingJpaRepository extends Repository<ReadingRecordingEntit
     @Query(ROW + "join ScriptLineEntity l on l.id = r.lineId where r.readingSessionId = :sessionId order by l.ordinal")
     List<Row> ofSession(UUID sessionId);
 
+    /** 그 회차에서 녹음한 줄 수. */
+    interface Recorded {
+        UUID getSessionId();
+
+        long getLineCount();
+    }
+
+    /** 그 대본의 회차마다 녹음한 줄 수. 녹음이 없는 회차는 없다. */
+    @Query("""
+            select r.readingSessionId as sessionId, count(distinct r.lineId) as lineCount
+            from ReadingRecordingEntity r join ReadingSessionEntity rs on rs.id = r.readingSessionId
+            where rs.scriptId = :scriptId
+            group by r.readingSessionId
+            """)
+    List<Recorded> recordedLines(UUID scriptId);
+
     /** 지울 녹음의 id 와 객체 키. */
     interface Stored {
         UUID getId();
@@ -136,7 +152,11 @@ interface ReadingRecordingJpaRepository extends Repository<ReadingRecordingEntit
 
     /** 녹음한 줄과 그 줄을 말할 때의 글. */
     interface Spoken {
+        UUID getRecordingId();
+
         int getLineNo();
+
+        UUID getLineId();
 
         String getText();
 
@@ -151,7 +171,7 @@ interface ReadingRecordingJpaRepository extends Repository<ReadingRecordingEntit
 
     /** 그 회차의 녹음, 대본 순서. 글은 읽는 글(speech)이 있으면 말 표시(⟦ko⟧ 같은)를 빈칸으로 바꾼 것이고 없으면 원문이다. */
     @Query("""
-            select l.ordinal as lineNo,
+            select r.id as recordingId, l.ordinal as lineNo, l.id as lineId,
                    coalesce(regexp_replace(l.speech, '⟦[a-z][a-z]⟧', ' ', 'g'), l.text) as text,
                    r.transcript as transcript, r.objectKey as objectKey, r.contentType as contentType,
                    r.durationMs as durationMs

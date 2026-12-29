@@ -96,6 +96,16 @@ public final class ReadingLayout {
         return index == null ? null : dialogueNos[index];
     }
 
+    /** 그 줄까지의 대사 수. 대사 줄이면 그 대사 번호이고, 아니면 그 앞 대사의 번호(없으면 0)다. */
+    public int dialogueNoAt(UUID lineId) {
+        for (int i = indexOf.get(lineId); i >= 0; i--) {
+            if (dialogueNos[i] != null) {
+                return dialogueNos[i];
+            }
+        }
+        return 0;
+    }
+
     /** 대사 번호 구간(양끝 포함)의 이름. */
     public RangeName rangeName(int startNo, int endNo) {
         if (startNo == 1 && endNo == dialogueCount) {
@@ -115,19 +125,11 @@ public final class ReadingLayout {
      */
     public Progress progress(int startNo, int endNo, UUID currentLineId) {
         int total = endNo - startNo + 1;
-        Integer index = currentLineId == null ? null : indexOf.get(currentLineId);
-        if (index == null) {
+        if (currentLineId == null || !indexOf.containsKey(currentLineId)) {
             return new Progress(0, total);
         }
-        int currentNo = startNo;
         // API 는 대사 줄만 현재 줄로 받지만 FK 는 줄 종류를 보지 않는다 — 대사가 아닌 줄이면 그 앞 대사로 센다.
-        for (int i = index; i >= 0; i--) {
-            if (dialogueNos[i] != null) {
-                currentNo = dialogueNos[i];
-                break;
-            }
-        }
-        return new Progress(Math.min(total, Math.max(0, currentNo - startNo)), total);
+        return new Progress(Math.min(total, Math.max(0, dialogueNoAt(currentLineId) - startNo)), total);
     }
 
     private List<Span> spans() {

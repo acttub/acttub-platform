@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,19 +36,19 @@ class RetranscribeWorkerTest {
         }
 
         @Override
-        public Claimed claimNext(UUID leaseToken, Duration lease, int maxAttempts, Instant now) {
+        public Claimed claimNext(UUID leaseToken, Duration lease, int maxAttempts, LocalDate today, int userDailyLimit, Instant now) {
             Claimed claimed = next;
             next = null;
             return claimed;
         }
 
         @Override
-        public long transcribedSince(Instant since) {
+        public long transcribedOn(LocalDate day) {
             return transcribed;
         }
 
         @Override
-        public void markTranscribing(UUID recordingId, UUID leaseToken, Instant now) {
+        public void markTranscribing(UUID recordingId, UUID leaseToken, LocalDate today, Instant now) {
             events.add("mark");
         }
 
@@ -78,17 +79,27 @@ class RetranscribeWorkerTest {
 
     static final class FakeAudio implements RetranscribeAudio {
         double peak = -12;
+        Duration length = Duration.ofSeconds(4);
+        Duration longest;
+        Path wav;
         String text = "대사 하나";
         RuntimeException failure;
         int transcribed;
 
         @Override
-        public double peakDb(Path audio) {
-            return peak;
+        public Sound extract(Path recording, Duration longest) {
+            this.longest = longest;
+            try {
+                wav = Files.createTempFile("retranscribe-test-", ".wav");
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+            return new Sound(wav, length, peak);
         }
 
         @Override
         public String transcribe(Path audio) {
+            assertThat(audio).isEqualTo(wav).exists();
             transcribed += 1;
             if (failure != null) {
                 throw failure;
@@ -126,6 +137,7 @@ class RetranscribeWorkerTest {
         assertThat(queue.peak).isEqualTo(-12.0);
         assertThat(downloaded).hasSize(1);
         assertThat(downloaded.getFirst()).doesNotExist();
+        assertThat(audio.wav).doesNotExist();
     }
 
     @Test
@@ -169,6 +181,22 @@ class RetranscribeWorkerTest {
         assertThat(worker(ON).runOnce()).isTrue();
         assertThat(queue.events).containsExactly("too_long");
         assertThat(downloaded).isEmpty();
+    }
+
+    @Test
+    void recordingLongerThanReportedIsNotSentToTheModel() {
+        queue.next = claimed(true, 4_000, 1);
+        audio.length = Duration.ofMillis(61_000);
+        assertThat(worker(ON).runOnce()).isTrue();
+        assertThat(audio.longest).as("파일이 아무리 길어도 이만큼만 뽑는다").isEqualTo(Duration.ofMillis(61_000));
+        assertThat(queue.events).containsExactly("too_long");
+        assertThat(audio.transcribed).isZero();
+        assertThat(audio.wav).doesNotExist();
+
+        audio.length = Duration.ofMillis(60_400);
+        queue.next = claimed(true, 60_000, 1);
+        assertThat(worker(ON).runOnce()).as("기기와 파일의 작은 차이는 봐준다").isTrue();
+        assertThat(audio.transcribed).isOne();
     }
 
     @Test

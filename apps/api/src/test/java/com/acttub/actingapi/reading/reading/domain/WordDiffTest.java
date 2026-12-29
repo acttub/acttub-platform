@@ -2,58 +2,47 @@ package com.acttub.actingapi.reading.reading.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.ObjectMapper;
 
-/** 앱 {@code apps/mobile/tests/reading-word-diff.test.mjs} 의 입력·기대값을 그대로 옮겼다. */
+/** 예시는 앱 {@code apps/mobile/tests/reading-word-diff.test.mjs} 와 함께 읽는 {@code reading/word-diff-cases.json} 에 있다. */
 class WordDiffTest {
+
+    record Case(String name, String target, String said, List<String> differs) {
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    static List<Case> cases() throws IOException {
+        try (InputStream in = WordDiffTest.class.getResourceAsStream("/reading/word-diff-cases.json")) {
+            return List.of(new ObjectMapper().readValue(in, Case[].class));
+        }
+    }
 
     private static List<String> marked(String target, String said) {
         return WordDiff.diff(target, said).stream().filter(WordDiff.Word::differs).map(WordDiff.Word::text).toList();
     }
 
+    @ParameterizedTest(name = "reading.session: {0}")
+    @MethodSource("cases")
+    void marksTheSameWordsAsTheApp(Case example) {
+        assertThat(marked(example.target(), example.said())).isEqualTo(example.differs());
+    }
+
     @Test
-    @DisplayName("reading.session: 원문 어절 가운데 말한 것과 글자가 맞지 않는 어절만 표시한다")
-    void marksOnlyWordsWithMismatchedLetters() {
-        assertThat(marked("그럼 다 달라져.", "그럼 다 바뀌어")).containsExactly("달라져.");
-        assertThat(WordDiff.diff("그럼 다 달라져.", "그럼 다 바뀌어")).as("원문 어절을 순서대로 모두 돌려준다").containsExactly(
+    @DisplayName("reading.session: 원문 어절을 순서대로 모두 돌려준다")
+    void returnsEveryWordInOrder() {
+        assertThat(WordDiff.diff("그럼 다 달라져.", "그럼 다 바뀌어")).containsExactly(
                 new WordDiff.Word("그럼", false), new WordDiff.Word("다", false), new WordDiff.Word("달라져.", true));
-    }
-
-    @Test
-    @DisplayName("reading.session: 띄어쓰기·문장부호는 무시한다")
-    void ignoresSpacingAndPunctuation() {
-        assertThat(marked("여기 있을 줄 알았어.", "여기있을줄 알았어")).isEmpty();
-        assertThat(marked("여기 있을 줄 알았어.", "여기 없을 줄 알았어")).containsExactly("있을");
-    }
-
-    @Test
-    @DisplayName("reading.session: 「ㅋㅋ·ㅎㅎ」 같은 낱자모 추임새는 말하지 않아도 표시하지 않는다(SOMA-646)")
-    void ignoresJamoInterjections() {
-        assertThat(marked("ㅋㅋㅋㅋ 진짜?!", "진짜")).isEmpty();
-    }
-
-    @Test
-    @DisplayName("reading.session: 빠진 말은 표시하고 더한 말은 원문에 표시하지 않는다")
-    void marksMissingWordsButNotAddedOnes() {
-        assertThat(marked("나는 정말 몰랐어", "나는 몰랐어")).containsExactly("정말");
-        assertThat(marked("몰랐어", "진짜 나는 몰랐어")).isEmpty();
-        assertThat(marked("몰랐어", "진짜 나는 알았어")).containsExactly("몰랐어");
-    }
-
-    @Test
-    @DisplayName("reading.session: 괄호 안 지시는 비교하지 않는다")
-    void skipsBracketedDirections() {
-        assertThat(marked("(웃으며) 그런가, 정말?", "그런가 정말")).isEmpty();
-        assertThat(marked("(웃으며 돌아서서) 그런가", "")).containsExactly("그런가");
-    }
-
-    @Test
-    @DisplayName("reading.session: 아무 말도 없으면 원문 어절이 모두 표시된다")
-    void marksEverythingWhenNothingWasSaid() {
-        assertThat(marked("가자 이제", "")).containsExactly("가자", "이제");
     }
 
     @Test

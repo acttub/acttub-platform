@@ -14,6 +14,10 @@ public final class RecordingRules {
 
     /** 한 줄 녹음 길이의 상한(밀리초). 넘으면 {@code recording_too_long}. */
     public static final int DURATION_MAX_MS = 180_000;
+    /** 서버가 파일에서 잰 길이의 상한(밀리초). 기기는 자기 시계로 180초를 재므로 녹음기를 여닫는 시간만큼 파일이 더 길 수 있다. */
+    public static final int MEASURED_MAX_MS = DURATION_MAX_MS + 5_000;
+    /** 기기가 받아쓴 글의 상한. 길이 한도까지 쉬지 않고 말해도 이 글자 수에 닿지 않는다. */
+    public static final int TRANSCRIPT_MAX = 5_000;
     /**
      * 저장할 m4a 의 최소 크기. 이보다 작으면 소리가 들어 있을 수 없다 — 0.1.2 운영 녹음의 대부분이 머리만 있는
      * 258바이트 m4a 였다(인식기가 소리를 남기지 못한 기기).
@@ -54,7 +58,7 @@ public final class RecordingRules {
         return guest ? GUEST_QUOTA_BYTES : MEMBER_QUOTA_BYTES;
     }
 
-    /** 이미 m4a(AAC)인가 — 그러면 변환하지 않는다. 그 밖(webm/opus, wav, 인식기가 남긴 파일)은 변환한다. */
+    /** m4a(AAC)라고 보냈는가 — 파일에서 길이를 읽을 수 있으면 변환하지 않는다. 그 밖(webm/opus, wav, 인식기가 남긴 파일)은 변환한다. */
     public static boolean alreadyM4a(String contentType) {
         if (contentType == null) {
             return false;

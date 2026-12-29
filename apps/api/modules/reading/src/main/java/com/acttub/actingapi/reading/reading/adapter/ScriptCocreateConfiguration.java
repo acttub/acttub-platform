@@ -5,11 +5,11 @@ import java.util.concurrent.ThreadLocalRandom;
 
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.reading.reading.adapter.gen.GeminiScriptCocreateModel;
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateModel;
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateService;
-import com.acttub.actingapi.reading.reading.app.ScriptPlan;
-import com.acttub.actingapi.reading.reading.app.ScriptService;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateModel;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateService;
+import com.acttub.actingapi.reading.reading.app.script.ScriptPlan;
+import com.acttub.actingapi.reading.reading.app.script.ScriptService;
 import tools.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import org.springframework.beans.factory.ObjectProvider;

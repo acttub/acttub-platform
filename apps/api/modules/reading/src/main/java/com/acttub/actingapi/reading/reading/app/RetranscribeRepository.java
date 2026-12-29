@@ -2,22 +2,23 @@ package com.acttub.actingapi.reading.reading.app;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /** 리딩 녹음 서버 다시 받아쓰기 큐(V79). */
 public interface RetranscribeRepository {
 
-    /** 녹음을 줄 세운다. 같은 녹음이 이미 있으면 새 object_key 로 처음부터 다시 줄 세운다. */
+    /** 녹음을 줄 세운다. 같은 녹음이 이미 있으면 새 object_key 로 처음부터, 맨 뒤에 다시 줄 세운다. */
     void enqueue(UUID recordingId, String objectKey, Instant now);
 
-    /** 가장 오래된 대기 건을 임대로 집는다. 없으면 {@code null}. */
-    Claimed claimNext(UUID leaseToken, Duration lease, int maxAttempts, Instant now);
+    /** 가장 오래된 대기 건을 임대로 집는다. {@code today} 에 이미 {@code userDailyLimit} 번 부른 사람의 것은 건너뛴다. 없으면 {@code null}. */
+    Claimed claimNext(UUID leaseToken, Duration lease, int maxAttempts, LocalDate today, int userDailyLimit, Instant now);
 
-    /** {@code since} 뒤에 받아쓰기 모델을 부른 횟수. */
-    long transcribedSince(Instant since);
+    /** 그날 받아쓰기 모델을 부른 횟수. 녹음을 지우거나 다시 올려도 줄지 않는다. */
+    long transcribedOn(LocalDate day);
 
-    /** 모델을 부르기 직전에 남긴다 — 호출이 실패해도 하루 한도에 센다. */
-    void markTranscribing(UUID recordingId, UUID leaseToken, Instant now);
+    /** 모델을 부르기 직전에 남긴다 — 호출이 실패해도 하루 한도에 센다. 임대를 잃었으면 남기지 않는다. */
+    void markTranscribing(UUID recordingId, UUID leaseToken, LocalDate today, Instant now);
 
     /**
      * 받아쓴 글로 녹음의 전사·대조(원문은 녹음을 저장할 때와 같은 내 대사 줄의 소리 낼 글)를 채우고 {@code done} 으로 끝낸다. 그사이 녹음이 바뀌었거나 이미 전사가 있으면 녹음은

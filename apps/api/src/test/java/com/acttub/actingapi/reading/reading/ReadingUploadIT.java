@@ -5,12 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -19,23 +15,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.operation.AccountCleanup;
-import com.acttub.actingapi.reading.reading.app.ScriptSplitWorker;
-import com.acttub.actingapi.reading.reading.app.ScriptUploadService;
-import com.acttub.actingapi.reading.reading.domain.SampleScript;
-import com.acttub.actingapi.integration.llm.GeneratedText;
-import com.acttub.actingapi.integration.llm.GenerationOptions;
-import com.acttub.actingapi.integration.llm.TextGenerator;
-import com.acttub.actingapi.integration.llm.TokenUsage;
-import com.acttub.actingapi.integration.storage.ObjectStorage;
-import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.reading.reading.app.script.ScriptUploadService;
+import com.acttub.actingapi.reading.reading.domain.script.SampleScript;
 import com.acttub.actingapi.support.AccountFixtures;
+import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -45,10 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -56,99 +39,31 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * reading.script 「원본 파일」을 HTTP·실제 Postgres·정리 장부로 본다. 스토리지는 메모리, 모델은 콜론 형식을 나누는 가짜다.
+ * reading.script 「원본 파일」을 HTTP·실제 Postgres·정리 장부로 본다. 스토리지는 메모리다.
  * 글자 뽑기 자체의 형식별 결과는 {@code DocumentTextTest} 가 본다.
  */
-@SpringBootTest(properties = "JWT_SECRET=test-secret")
+@SpringBootTest(properties = {"JWT_SECRET=test-secret"})
 @AutoConfigureMockMvc
-@Import({MutableClock.Fixture.class, ReadingUploadIT.Fakes.class})
+@Import({MutableClock.Fixture.class, FakeObjectStorage.Fixture.class})
 class ReadingUploadIT {
     private static final Instant NOW = Instant.parse("2026-10-06T03:00:00Z");
     private static final OffsetDateTime PUBLISHED = OffsetDateTime.of(2026, 10, 1, 0, 0, 0, 0, ZoneOffset.UTC);
-    private static final Pattern COLON = Pattern.compile("^(\\S+?):\\s*(.*)$");
     private static final String SCENE = "니나: 저는 갈매기예요.\n트레플레프: 아니, 당신은 배우예요.\n";
-    private static final String ARTICLE = "오늘 서울은 맑고 낮 기온은 21도까지 오르겠습니다.";
+    private static final String PROSE = """
+            비는 새벽부터 내렸다. 골목 끝 가게의 셔터는 반쯤 내려가 있었고, 그 틈으로 노란 불빛이 새어 나왔다.
+            그는 우산을 접지 않은 채 한참을 서 있었다.
+            셔터가 조금 더 올라갔다. 안에서 누군가 그를 불렀다.
+            """;
     private static final byte[] HWP97 =
             java.util.Arrays.copyOf("HWP Document File V3.00 \u001A".getBytes(StandardCharsets.ISO_8859_1), 64);
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class Fakes {
-        @Bean @Primary FakeStorage fakeStorage() {
-            return new FakeStorage();
-        }
-
-        /** 콜론 형식을 완벽하게 나누는 답. 첫 호출에 「대본 예」를, {@link #ARTICLE} 이 든 글이면 「대본 아니오」를 붙인다. */
-        @Bean @Primary TextGenerator stubTextGenerator() {
-            return new TextGenerator() {
-                @Override public GeneratedText generate(String instructions, String input) {
-                    return generate(instructions, input, null);
-                }
-
-                @Override public GeneratedText generate(String instructions, String input, GenerationOptions options) {
-                    String judgment = input.contains(ARTICLE) ? "대본\t아니오\n" : "대본\t예\n";
-                    StringBuilder out = new StringBuilder(instructions.contains("답의 첫 줄은") ? judgment : "");
-                    for (String line : input.split("\n")) {
-                        String[] numbered = line.split("\t", 2);
-                        Matcher matcher = COLON.matcher(numbered[1]);
-                        out.append(numbered[0]).append('\t')
-                                .append(matcher.matches() ? "d\t" + matcher.group(1) + "\t" + matcher.group(1) + ": " : "x\t\t")
-                                .append('\n');
-                    }
-                    return new GeneratedText(out.toString(), new TokenUsage(10, 20, 30), "");
-                }
-            };
-        }
-    }
-
-    /** 메모리 스토리지. 기기의 PUT 은 {@link #put} 으로 흉내 낸다. */
-    static final class FakeStorage implements ObjectStorage {
-        final Map<String, byte[]> objects = new ConcurrentHashMap<>();
-        final AtomicInteger downloads = new AtomicInteger();
-
-        void put(String objectKey, byte[] bytes) {
-            objects.put(objectKey, bytes);
-        }
-
-        @Override public String presignUpload(String objectKey, String mimeType, long sizeBytes, int expiresInSeconds) {
-            return "https://storage.test/put/" + objectKey + "?type=" + mimeType + "&size=" + sizeBytes + "&ttl=" + expiresInSeconds;
-        }
-
-        @Override public String presignPlayback(String objectKey, int expiresInSeconds) {
-            return "https://storage.test/get/" + objectKey;
-        }
-
-        @Override public StoredObjectMetadata head(String objectKey) {
-            byte[] bytes = objects.get(objectKey);
-            return bytes == null ? null : new StoredObjectMetadata(bytes.length, "application/octet-stream", "etag");
-        }
-
-        @Override public StoredObjectMetadata downloadToPath(String objectKey, Path destination) {
-            downloads.incrementAndGet();
-            try {
-                Files.write(destination, objects.get(objectKey));
-            } catch (IOException failure) {
-                throw new UncheckedIOException(failure);
-            }
-            return head(objectKey);
-        }
-
-        @Override public void upload(String objectKey, String mimeType, Path source) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override public void delete(String objectKey) {
-            objects.remove(objectKey);
-        }
-    }
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper mapper;
     @Autowired JwtService jwt;
     @Autowired MutableClock clock;
-    @Autowired ScriptSplitWorker worker;
     @Autowired ScriptUploadService uploads;
-    @Autowired FakeStorage storage;
+    @Autowired FakeObjectStorage storage;
     @Autowired AccountCleanup cleanup;
 
     private UUID scriptSplitDocument;
@@ -158,8 +73,7 @@ class ReadingUploadIT {
     @BeforeEach
     void setUp() {
         clock.set(NOW);
-        storage.objects.clear();
-        storage.downloads.set(0);
+        storage.clear();
         jdbc.execute("TRUNCATE TABLE users,consent_documents,ai_jobs,account_cleanup_operations RESTART IDENTITY CASCADE");
         for (String type : List.of("terms", "privacy", "ai_analysis", "retention", "cloud_voice", "script_split")) {
             UUID id = UUID.randomUUID();
@@ -175,7 +89,7 @@ class ReadingUploadIT {
 
     @Test
     @DisplayName("reading.script 원본: 올릴 자리 201 → 올리기 전 읽기 422 script_upload_not_ready → 올린 뒤 읽기 204(다시 불러도 204, 받기 한 번) → "
-            + "upload_id 로 나누기 202 → 워커가 저장하면 원본이 그 대본에 연결되고 뽑은 글을 비운다. "
+            + "upload_id 로 나누기 202 → 원본이 그 대본에 연결되고 뽑은 글을 비운다. "
             + "연결된 원본으로 다시 나누면 200 duplicate_script_id, allow_duplicate 면 422 script_upload_used")
     void uploadsReadsAndSplitsAFile() throws Exception {
         byte[] cp949 = SCENE.getBytes(Charset.forName("x-windows-949"));
@@ -183,8 +97,8 @@ class ReadingUploadIT {
         String uploadId = ticket.path("upload_id").stringValue(null);
         assertThat(jdbc.queryForObject("SELECT file_name FROM script_uploads WHERE id=?", String.class, UUID.fromString(uploadId))).isEqualTo("갈매기.txt");
         String key = "reading-source/" + member + "/" + uploadId;
-        assertThat(ticket.path("upload_url").stringValue(null))
-                .isEqualTo("https://storage.test/put/" + key + "?type=application/octet-stream&size=" + cp949.length + "&ttl=900");
+        assertThat(ticket.path("upload_url").stringValue(null)).isEqualTo("https://storage.test/put/" + key);
+        assertThat(storage.lastTerms).isEqualTo(new FakeObjectStorage.UploadTerms("application/octet-stream", cp949.length, 900));
         assertThat(ticket.path("content_type").stringValue(null)).isEqualTo("application/octet-stream");
         assertThat(ticket.path("expires_at").stringValue(null)).isEqualTo("2026-10-06T03:15:00.000000Z");
 
@@ -198,15 +112,12 @@ class ReadingUploadIT {
         storage.put(key, cp949);
         assertThat(perform(post("/v2/reading/uploads/{id}/complete", uploadId), bearer).getStatus()).isEqualTo(204);
         assertThat(perform(post("/v2/reading/uploads/{id}/complete", uploadId), bearer).getStatus()).isEqualTo(204);
-        assertThat(storage.downloads.get()).as("이미 읽은 파일은 다시 받지 않는다").isEqualTo(1);
+        assertThat(storage.downloaded).as("이미 읽은 파일은 다시 받지 않는다").containsExactly(key);
         assertThat(jdbc.queryForObject("SELECT raw_text FROM script_uploads", String.class)).isEqualTo(SCENE);
 
         UUID firstRequest = UUID.randomUUID();
-        String importId = json(post("/v2/reading/imports").content(fileImport(firstRequest, uploadId)), 202, bearer)
-                .path("import_id").stringValue(null);
-        assertThat(jdbc.queryForObject("SELECT script_id FROM script_uploads", UUID.class)).as("저장 전에는 연결되지 않는다").isNull();
-        assertThat(worker.runOnce(clock.instant())).isTrue();
-        JsonNode done = json(get("/v2/reading/imports/{id}", importId), 200, bearer);
+        JsonNode done = json(post("/v2/reading/imports").content(fileImport(firstRequest, uploadId)), 202, bearer);
+        String importId = done.path("import_id").stringValue(null);
         assertThat(done.path("status").stringValue(null)).isEqualTo("succeeded");
         String scriptId = done.path("script_id").stringValue(null);
         JsonNode script = json(get("/v2/reading/scripts/{id}", scriptId), 200, bearer);
@@ -219,7 +130,7 @@ class ReadingUploadIT {
 
         assertThat(perform(post("/v2/reading/uploads/{id}/complete", uploadId), bearer).getStatus())
                 .as("대본에 연결된 원본은 다시 읽지 않는다").isEqualTo(204);
-        assertThat(storage.downloads.get()).isEqualTo(1);
+        assertThat(storage.downloaded).containsExactly(key);
         assertThat(jdbc.queryForObject("SELECT raw_text FROM script_uploads", String.class)).isNull();
         assertThat(json(post("/v2/reading/imports").content(fileImport(UUID.randomUUID(), uploadId)), 200, bearer)
                 .path("duplicate_script_id").stringValue(null))
@@ -253,12 +164,14 @@ class ReadingUploadIT {
     }
 
     @Test
-    @DisplayName("reading.script 원본: 한글 97 은 422 script_file_unreadable, 100,000자를 넘는 글은 422 script_too_long — 둘 다 글을 남기지 않는다")
+    @DisplayName("reading.script 원본: 한글 97 은 422 script_file_unreadable, 100,000자나 10,000줄을 넘는 글은 422 script_too_long — 모두 글을 남기지 않는다")
     void unreadableAndTooLongFiles() throws Exception {
         String old = reserveAndPut("옛날.hwp", HWP97);
         assertThat(detail(post("/v2/reading/uploads/{id}/complete", old), 422)).isEqualTo("script_file_unreadable");
         String longOne = reserveAndPut("긴 대본.txt", "가".repeat(100_001).getBytes(StandardCharsets.UTF_8));
         assertThat(detail(post("/v2/reading/uploads/{id}/complete", longOne), 422)).isEqualTo("script_too_long");
+        String manyLines = reserveAndPut("줄이 많은 대본.txt", "가\n".repeat(10_001).getBytes(StandardCharsets.UTF_8));
+        assertThat(detail(post("/v2/reading/uploads/{id}/complete", manyLines), 422)).isEqualTo("script_too_long");
         String exact = reserveAndPut("딱 맞는 대본.txt", "가".repeat(100_000).getBytes(StandardCharsets.UTF_8));
         assertThat(perform(post("/v2/reading/uploads/{id}/complete", exact), bearer).getStatus()).isEqualTo(204);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM script_uploads WHERE raw_text IS NOT NULL", Integer.class)).isEqualTo(1);
@@ -289,7 +202,7 @@ class ReadingUploadIT {
 
     @Test
     @DisplayName("reading.script 원본: 뽑은 글이 예시 대본이면 나누기 접수는 글 길과 같은 순서(원문 한도 → 예시 → 동의)라 동의를 거둔 뒤에도 "
-            + "모델 없이 바로 succeeded 이고 원본이 그 대본에 연결된다. 올릴 자리는 원본 보관이라 동의가 계속 필요하다")
+            + "succeeded 이고 원본이 그 대본에 연결된다. 올릴 자리는 원본 보관이라 동의가 계속 필요하다")
     void sampleFileSkipsTheSplitConsent() throws Exception {
         String uploadId = readFile("예시.txt", "\r\n" + SampleScript.TEXT.replace("\n", "\r\n") + "\r\n");
         jdbc.update("DELETE FROM user_consents WHERE user_id=? AND document_id=?", member, scriptSplitDocument);
@@ -297,7 +210,7 @@ class ReadingUploadIT {
         JsonNode ticket = json(post("/v2/reading/imports").content(fileImport(UUID.randomUUID(), uploadId)), 202, bearer);
         JsonNode done = json(get("/v2/reading/imports/{id}", ticket.path("import_id").stringValue(null)), 200, bearer);
         assertThat(done.path("status").stringValue(null)).isEqualTo("succeeded");
-        assertThat(count("ai_jobs")).as("모델을 부르지 않는다").isZero();
+        assertThat(count("ai_jobs")).as("성별을 묻지 않는다").isZero();
         assertThat(json(get("/v2/reading/scripts/{id}", done.path("script_id").stringValue(null)), 200, bearer).path("title").stringValue(null))
                 .isEqualTo(SampleScript.TITLE);
         assertThat(jdbc.queryForObject("SELECT script_id FROM script_uploads", String.class)).isEqualTo(done.path("script_id").stringValue(null));
@@ -352,12 +265,10 @@ class ReadingUploadIT {
     }
 
     @Test
-    @DisplayName("reading.script 원본: 정리는 하루 지난 미연결 원본만 지운다 — 23시간 된 것, 대본에 연결된 것, 진행 중 나누기가 쓰는 것은 남는다")
+    @DisplayName("reading.script 원본: 정리는 하루 지난 미연결 원본만 지운다 — 23시간 된 것과 대본에 연결된 것은 남는다")
     void sweepDeletesStaleUnlinkedSources() throws Exception {
         String linked = readFile("연결.txt", SCENE);
         split(linked);
-        String inFlight = readFile("나누는 중.txt", "니나: 기다려\n트레플레프: 응");
-        json(post("/v2/reading/imports").content(fileImport(UUID.randomUUID(), inFlight)), 202, bearer);
         String stale = readFile("버린 파일.txt", "니나: 버린 글\n트레플레프: 응");
         String neverUploaded = json(post("/v2/reading/uploads").content(upload("안 올린 파일.pdf", 10)), 201, bearer)
                 .path("upload_id").stringValue(null);
@@ -367,8 +278,8 @@ class ReadingUploadIT {
         clock.set(NOW.plus(Duration.ofHours(25)));
         assertThat(uploads.sweepUnlinked()).as("장부 한 줄(같은 사람의 키 둘)").isEqualTo(1);
 
-        assertThat(jdbc.queryForList("SELECT id FROM script_uploads", String.class)).containsExactlyInAnyOrder(linked, inFlight, fresh);
-        assertThat(storage.objects).doesNotContainKeys(key(stale), key(neverUploaded)).containsKeys(key(linked), key(inFlight), key(fresh));
+        assertThat(jdbc.queryForList("SELECT id FROM script_uploads", String.class)).containsExactlyInAnyOrder(linked, fresh);
+        assertThat(storage.objects).doesNotContainKeys(key(stale), key(neverUploaded)).containsKeys(key(linked), key(fresh));
         assertThat(count("account_cleanup_operations")).isZero();
         assertThat(uploads.sweepUnlinked()).as("다시 돌면 지울 것이 없다").isZero();
     }
@@ -384,22 +295,19 @@ class ReadingUploadIT {
                 .path("duplicate_script_id").isString()).isTrue();
         String unreadable = reserveAndPut("옛날.hwp", HWP97);
         assertThat(detail(post("/v2/reading/uploads/{id}/complete", unreadable), 422)).isEqualTo("script_file_unreadable");
-        String article = readFile("기사.txt", ARTICLE + "\n" + ARTICLE + "\n");
-        String importId = json(post("/v2/reading/imports").content(fileImport(UUID.randomUUID(), article)), 202, bearer)
-                .path("import_id").stringValue(null);
-        assertThat(worker.runOnce(clock.instant())).isTrue();
-        assertThat(json(get("/v2/reading/imports/{id}", importId), 200, bearer).path("failure").stringValue(null)).isEqualTo("not_script");
+        String prose = readFile("산문.txt", PROSE);
+        assertThat(json(post("/v2/reading/imports").content(fileImport(UUID.randomUUID(), prose)), 202, bearer).path("failure").stringValue(null)).isEqualTo("not_script");
 
         assertThat(retention(unreadable)).isEqualTo("hwp3 until 2027-10-06T03:00:00Z");
-        assertThat(retention(article)).isEqualTo("not_script until 2027-10-06T03:00:00Z");
+        assertThat(retention(prose)).isEqualTo("not_script until 2027-10-06T03:00:00Z");
         assertThat(retention(duplicate)).isEqualTo("- until -");
         assertThat(retention(linked)).isEqualTo("- until -");
 
         clock.set(NOW.plus(Duration.ofDays(2)));
         uploads.sweepUnlinked();
         assertThat(jdbc.queryForList("SELECT id::text FROM script_uploads", String.class))
-                .containsExactlyInAnyOrder(linked, unreadable, article);
-        assertThat(storage.objects).containsOnlyKeys(key(linked), key(unreadable), key(article));
+                .containsExactlyInAnyOrder(linked, unreadable, prose);
+        assertThat(storage.objects).containsOnlyKeys(key(linked), key(unreadable), key(prose));
 
         clock.set(NOW.plus(Duration.ofDays(366)));
         uploads.sweepUnlinked();
@@ -410,7 +318,7 @@ class ReadingUploadIT {
 
     @Test
     @DisplayName("reading.script 원본: script_split 을 거절로 바꾼 뒤 읽지 못한 파일은 이유만 남고 하루 뒤 지워진다. 보관 중이던 실패 원본은 "
-            + "다음 정리(1시간 뒤)에 지워지고 대본에 연결된 원본은 남는다. 실패한 파일을 다시 올려 읽히면 실패 기록이 지워진다")
+            + "다음 정리(1시간 뒤)에 지워지고 대본에 연결된 원본은 남는다. 실패한 파일을 같은 자리에 다시 올려도 다시 읽지 않는다")
     void declinedConsentEndsTheKeep() throws Exception {
         String linked = readFile("갈매기.txt", SCENE);
         split(linked);
@@ -420,9 +328,10 @@ class ReadingUploadIT {
         byte[] readable = (text + " ".repeat(HWP97.length - text.getBytes(StandardCharsets.UTF_8).length)).getBytes(StandardCharsets.UTF_8);
         String fixed = reserveAndPut("고친 파일.hwp", HWP97);
         assertThat(detail(post("/v2/reading/uploads/{id}/complete", fixed), 422)).isEqualTo("script_file_unreadable");
+        int read = storage.downloaded.size();
         storage.put(key(fixed), readable);
-        assertThat(perform(post("/v2/reading/uploads/{id}/complete", fixed), bearer).getStatus()).isEqualTo(204);
-        assertThat(retention(fixed)).as("이제 읽히는 파일은 실패 원본이 아니다").isEqualTo("- until -");
+        assertThat(detail(post("/v2/reading/uploads/{id}/complete", fixed), 422)).isEqualTo("script_file_unreadable");
+        assertThat(storage.downloaded).as("파일을 다시 받지 않는다").hasSize(read);
         String later = reserveAndPut("나중.hwp", HWP97);
 
         // 게이트 fixture 는 DB 의 실제 시각으로 동의를 적어 고정 시계(NOW)의 거절보다 늦다 — 결정 순서를 시계에 맞춘다.
@@ -436,7 +345,7 @@ class ReadingUploadIT {
         clock.set(NOW.plus(Duration.ofHours(1)));
         uploads.sweepUnlinked();
         assertThat(jdbc.queryForList("SELECT id::text FROM script_uploads", String.class))
-                .containsExactlyInAnyOrder(linked, fixed, later);
+                .containsExactlyInAnyOrder(linked, later);
 
         clock.set(NOW.plus(Duration.ofHours(25)));
         uploads.sweepUnlinked();
@@ -470,13 +379,11 @@ class ReadingUploadIT {
     }
 
     @Test
-    @DisplayName("reading.script 원본: 원본으로 넣은 나누기가 같은 request_id 의 다른 대본(옛 저장 API) 때문에 failed 로 닫히면 원본에 이유를 "
+    @DisplayName("reading.script 원본: 원본으로 넣은 나누기가 같은 request_id 의 다른 대본(옛 저장 API) 때문에 422 로 끝나면 원본에 이유를 "
             + "적지 않고 하루 뒤 지워진다 — 파일 탓이 아니다")
     void fingerprintMismatchDoesNotKeepTheFile() throws Exception {
         String uploadId = readFile("갈매기.txt", SCENE);
         UUID requestId = UUID.randomUUID();
-        String importId = json(post("/v2/reading/imports").content(fileImport(requestId, uploadId)), 202, bearer)
-                .path("import_id").stringValue(null);
         Map<String, Object> saved = new LinkedHashMap<>();
         saved.put("request_id", requestId.toString());
         saved.put("title", "옛 기기의 대본");
@@ -486,8 +393,7 @@ class ReadingUploadIT {
         saved.put("lines", List.of(Map.of("ordinal", 1, "kind", "dialogue", "character_index", 0, "text", "안녕하세요")));
         json(post("/v2/reading/scripts").content(mapper.writeValueAsString(saved)), 201, bearer);
 
-        assertThat(worker.runOnce(clock.instant())).isTrue();
-        assertThat(json(get("/v2/reading/imports/{id}", importId), 200, bearer).path("failure").stringValue(null)).isEqualTo("failed");
+        assertThat(detail(post("/v2/reading/imports").content(fileImport(requestId, uploadId)), 422)).isEqualTo("request_fingerprint_mismatch");
         assertThat(retention(uploadId)).isEqualTo("- until -");
 
         clock.set(NOW.plus(Duration.ofHours(25)));
@@ -521,12 +427,9 @@ class ReadingUploadIT {
         return uploadId;
     }
 
-    /** 원본으로 나누기를 접수하고 워커를 한 번 돌려 만든 대본 id. */
+    /** 원본으로 나눠 만든 대본 id. */
     private String split(String uploadId) throws Exception {
-        String importId = json(post("/v2/reading/imports").content(fileImport(UUID.randomUUID(), uploadId)), 202, bearer)
-                .path("import_id").stringValue(null);
-        assertThat(worker.runOnce(clock.instant())).isTrue();
-        JsonNode done = json(get("/v2/reading/imports/{id}", importId), 200, bearer);
+        JsonNode done = json(post("/v2/reading/imports").content(fileImport(UUID.randomUUID(), uploadId)), 202, bearer);
         assertThat(done.path("status").stringValue(null)).as(done.toString()).isEqualTo("succeeded");
         return done.path("script_id").stringValue(null);
     }

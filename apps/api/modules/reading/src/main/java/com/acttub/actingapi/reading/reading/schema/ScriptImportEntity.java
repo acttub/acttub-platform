@@ -13,7 +13,7 @@ import org.hibernate.type.SqlTypes;
 /**
  * {@code script_imports}(V33) — 대본 나누기 요청 하나 (reading.script 「대본 나누기」).
  *
- * <p>(user_id, request_id) 가 유일하다. 끝나면 {@code script_id} 나 {@code failure} 가운데 하나만 차고 {@code raw_text} 는
+ * <p>(user_id, request_id) 가 유일하다. {@code failed} 로 생겨, 끝나면 {@code script_id} 나 {@code failure} 가운데 하나만 차고 {@code raw_text} 는
  * 비운다. {@code job_id} 는 뒤에서 도는 나누기 작업(`ai_jobs`)이고 서버가 바로 대본을 만든 요청(예시·다시 쓰기)은 비어 있다.
  * {@code source}·{@code failure} 는 DB 값이자 API 값이라 문자열 그대로 둔다(허용 값은 DB 의 CHECK 가 지킨다).
  */

@@ -1,6 +1,7 @@
 package com.acttub.actingapi.reading.reading.adapter.db;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,14 +30,14 @@ interface ReadingRecordingRetranscriptJpaRepository extends Repository<ReadingRe
         int getAttemptCount();
     }
 
-    /** 같은 녹음이 이미 있으면 새 객체 키로 처음부터 다시 줄 세운다. 만든 시각과 모델을 부른 시각은 그대로 둔다. */
+    /** 같은 녹음이 이미 있으면 새 객체 키로 처음부터, 줄의 맨 뒤에 다시 줄 세운다. 모델을 부른 시각은 그대로 둔다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             insert into ReadingRecordingRetranscriptEntity (recordingId, objectKey, status, createdAt, updatedAt)
             values (:recordingId, :objectKey, 'queued', :now, :now)
             on conflict (recordingId) do update
             set objectKey = excluded.objectKey, status = 'queued', attemptCount = 0, leaseToken = null, leaseUntil = null,
-                peakDb = null, transcript = null, failure = null, updatedAt = excluded.updatedAt
+                peakDb = null, transcript = null, failure = null, createdAt = excluded.createdAt, updatedAt = excluded.updatedAt
             """)
     int enqueue(UUID recordingId, String objectKey, Instant now);
 
@@ -49,16 +50,21 @@ interface ReadingRecordingRetranscriptJpaRepository extends Repository<ReadingRe
             """)
     int closeExhausted(Instant now, int maxAttempts);
 
-    /** 기다리는 것(또는 임대가 끝난 running)을 먼저 줄 세운 것부터 잠가 읽는다. 다른 워커가 잡은 행은 건너뛴다(SKIP LOCKED). */
+    /**
+     * 기다리는 것(또는 임대가 끝난 running)을 먼저 줄 세운 것부터 잠가 읽는다. 다른 워커가 잡은 행은 건너뛴다(SKIP LOCKED). 오늘
+     * 이미 {@code userDailyLimit} 번 부른 사람의 녹음은 다음 날까지 건너뛴다.
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
             select q.recordingId as recordingId, q.objectKey as objectKey, q.attemptCount as attemptCount
             from ReadingRecordingRetranscriptEntity q
             where (q.status = 'queued' or (q.status = 'running' and q.leaseUntil < :now)) and q.attemptCount < :maxAttempts
+              and not exists (select 1 from ReadingRecordingEntity r join ReadingVoiceUsageEntity u on u.userId = r.userId
+                              where r.id = q.recordingId and u.day = :today and u.retranscriptions >= :userDailyLimit)
             order by q.createdAt
             """)
-    List<Claimable> lockNext(Instant now, int maxAttempts, Limit limit);
+    List<Claimable> lockNext(Instant now, int maxAttempts, LocalDate today, int userDailyLimit, Limit limit);
 
     /** {@link #lockNext} 로 잠근 행에 임대를 적고 시도 수를 하나 올린다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
@@ -69,9 +75,6 @@ interface ReadingRecordingRetranscriptJpaRepository extends Repository<ReadingRe
             where q.recordingId = :recordingId
             """)
     int lease(UUID recordingId, UUID token, Instant until, Instant now);
-
-    @Query("select count(*) from ReadingRecordingRetranscriptEntity q where q.transcribedAt >= :since")
-    long transcribedSince(Instant since);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

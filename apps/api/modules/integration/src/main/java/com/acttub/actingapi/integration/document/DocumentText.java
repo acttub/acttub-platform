@@ -1,12 +1,15 @@
 package com.acttub.actingapi.integration.document;
 
 import java.awt.image.BufferedImage;
-import java.io.File;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.Reader;
+import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.lang.reflect.Field;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CharacterCodingException;
@@ -14,11 +17,16 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -29,14 +37,17 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
+import javax.crypto.Cipher;
+import javax.crypto.CipherInputStream;
+import javax.crypto.spec.SecretKeySpec;
 import javax.imageio.ImageIO;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
+import com.acttub.actingapi.integration.process.ChildProcess;
 import kr.dogfoot.hwplib.object.HWPFile;
-import kr.dogfoot.hwplib.object.RecordHeader;
 import kr.dogfoot.hwplib.object.bodytext.Section;
 import kr.dogfoot.hwplib.object.bodytext.control.Control;
 import kr.dogfoot.hwplib.object.bodytext.control.ControlTable;
@@ -55,15 +66,33 @@ import kr.dogfoot.hwplib.org.apache.poi.poifs.filesystem.NPOIFSFileSystem;
 import kr.dogfoot.hwplib.reader.ForFileHeader;
 import kr.dogfoot.hwplib.reader.bodytext.ForSection;
 import kr.dogfoot.hwplib.reader.docinfo.ForDocInfo;
+import kr.dogfoot.hwplib.util.binary.Obfuscation;
 import kr.dogfoot.hwplib.util.compoundFile.reader.CompoundFileReader;
 import kr.dogfoot.hwplib.util.compoundFile.reader.StreamReader;
-import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.contentstream.operator.Operator;
+import org.apache.pdfbox.contentstream.operator.OperatorName;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSInteger;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
+import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.filter.DecodeOptions;
+import org.apache.pdfbox.filter.DecodeResult;
+import org.apache.pdfbox.filter.Filter;
+import org.apache.pdfbox.filter.FilterFactory;
+import org.apache.pdfbox.filter.FlateFilterDecoderStream;
 import org.apache.pdfbox.io.IOUtils;
-import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.rendering.PageDrawer;
@@ -88,17 +117,36 @@ public final class DocumentText {
     private static final byte[] ZIP = {'P', 'K', 3, 4};
     private static final byte[] HWP3 = "HWP Document File".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] PDF = "%PDF-".getBytes(StandardCharsets.US_ASCII);
-    /** zip 안 XML 을 이만큼 넘게 풀면 읽지 않는다 — 작은 파일이 끝없이 풀리는 압축 폭탄을 막는다. */
-    private static final long XML_MAX_BYTES = 200L * 1024 * 1024;
+    /**
+     * zip 안 XML 하나를 이만큼 넘게 풀면 읽지 않는다 — 작은 파일이 끝없이 풀리는 압축 폭탄을 막는다. 10,000줄 대본의 줄마다 글꼴·간격을 따로
+     * 적고 넷으로 토막 낸 워드 문서가 15MB 다.
+     */
+    private static final long XML_MAX_BYTES = 25L * 1024 * 1024;
+    /** XML 하나에 나오는 서로 다른 이름(요소·속성·이름공간)의 상한. XML 을 읽는 쪽이 이름을 모두 힙에 쥔다. 표본 워드 문서는 43개다. */
+    private static final int XML_MAX_NAMES = 2_000;
     private static final Pattern CONTROL = Pattern.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]");
     private static final String COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-    /** hwp 의 압축된 흐름을 모두 풀었을 때의 상한. hwplib 은 상한 없이 풀어 힙에 올린다. */
-    private static final long HWP_MAX_BYTES = 100L * 1024 * 1024;
+    /**
+     * hwp 에서 hwplib 이 읽는 흐름(문서 정보와 본문)을 모두 풀었을 때의 상한. hwplib 은 상한을 받지 않고 푼 크기보다 훨씬 많은 힙을 쓴다.
+     * 글자 한도를 채운 대본이 1MB 안팎이다.
+     */
+    private static final long HWP_MAX_BYTES = 10L * 1024 * 1024;
+    /**
+     * PDF 에서 그림이 아닌 스트림을 풀 때의 상한. 한 쪽의 내용(양식·무늬 포함), 한 쪽의 글꼴, 문서의 객체 묶음에 각각 쓴다. PDFBox 는
+     * 상한을 받지 않는다. 메모리는 자식의 힙 상한({@link DocumentProcess})이 막고, 이 상한은 하나뿐인 읽기 자리를 45초까지 쥐지 않고
+     * 바로 거절하려고 둔다. hwp 의 {@link #HWP_MAX_BYTES} 도 같다.
+     */
+    private static final long PDF_MAX_BYTES = 10L * 1024 * 1024;
     private static final Pattern HWPX_SECTION = Pattern.compile("Contents/section(\\d+)\\.xml");
     /** 글자 인식은 쪽마다 2초 가까이 걸린다(CPU 하나). 이보다 길면 45초 상한 안에 끝나지 않을 수 있어 읽지 않는다. */
     private static final int OCR_MAX_PAGES = 15;
     /** 쪽을 그릴 해상도(72dpi 의 3배). 운영과 같은 배포판에서 이 값으로 11쪽 그림 PDF 를 띄어쓰기까지 읽었다. */
     private static final float OCR_DPI = 216;
+    /**
+     * 그림 하나로 힙에 올릴 픽셀 수의 상한. 쪽을 그린 그림과 쪽 안에 든 그림(원래 크기) 하나하나에 같이 쓴다. A3 한 쪽을
+     * {@link #OCR_DPI} 로 그리면 약 890만, 600dpi 로 스캔한 A4 는 약 3,500만이다.
+     */
+    private static final long OCR_MAX_PIXELS = 40_000_000;
     /** 쪽 하나의 인식 상한. 끊는 건 부르는 쪽의 45초 상한이고, 이 값은 부르는 쪽이 없을 때 프로세스가 남지 않게 한다. */
     private static final Duration OCR_PAGE_TIMEOUT = Duration.ofSeconds(45);
 
@@ -120,11 +168,62 @@ public final class DocumentText {
     public record Unreadable(String cause) implements Extracted {
     }
 
-    public static Extracted read(Path file, int maxCodePoints) {
-        return read(file, maxCodePoints, findExecutable("tesseract"));
+    /** 서버가 켜질 때 부른다. 실행 jar 안의 라이브러리를 요청 중에 풀지 않고, 풀지 못하면 뜨지 않게 한다. */
+    public static void prepare() {
+        DocumentProcess.prepare();
     }
 
-    /** @param tesseract 글자 인식 프로그램의 경로. null 이면 서버에 없다. */
+    /** 글 파일은 여기서 읽고, 해석기가 필요한 형식은 메모리 상한이 있는 자식({@link DocumentProcess})이 읽는다. */
+    public static Extracted read(Path file, int maxCodePoints) {
+        try {
+            return switch (sniff(file)) {
+                case PDF, HWP, ZIP -> parse(DocumentProcess.run(DocumentText.class, file, maxCodePoints));
+                case HWP3, TEXT -> read(file, maxCodePoints, null);
+            };
+        } catch (DocumentProcess.Failed failed) {
+            return new Unreadable(failed.getMessage());
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    /**
+     * 인자가 셋(파일, 글자 한도, 결과를 적을 파일)이면 자식으로서 읽는다. 하나(파일)면 서버처럼 자식을 띄워 읽고 결과를 찍는다 — 구운 이미지에서
+     * 이 길이 도는지 {@code deploy/home/smoke.sh} 가 본다.
+     */
+    public static void main(String[] args) throws IOException {
+        if (args.length == 1) {
+            System.out.println(format(read(Path.of(args[0]), 1_000)));
+            return;
+        }
+        Extracted extracted = read(Path.of(args[0]), Integer.parseInt(args[1]), ChildProcess.find("tesseract"));
+        Files.write(Path.of(args[2]), format(extracted).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 자식이 서버에 넘기는 모양. 첫 줄이 종류이고 그다음이 글이나 까닭이다. */
+    private static String format(Extracted extracted) {
+        return switch (extracted) {
+            case Text text -> "text\n" + text.value();
+            case TooLong tooLong -> "too_long\n";
+            case Unreadable unreadable -> "unreadable\n" + unreadable.cause();
+        };
+    }
+
+    private static Extracted parse(String result) {
+        int line = result.indexOf('\n');
+        String value = result.substring(line + 1);
+        return switch (result.substring(0, line)) {
+            case "text" -> new Text(value);
+            case "too_long" -> new TooLong();
+            default -> new Unreadable(value);
+        };
+    }
+
+    /**
+     * 이 자바 안에서 읽는다. 서버는 부르지 않는다.
+     *
+     * @param tesseract 글자 인식 프로그램의 경로. null 이면 서버에 없다.
+     */
     static Extracted read(Path file, int maxCodePoints, String tesseract) {
         try {
             String text = switch (sniff(file)) {
@@ -198,7 +297,6 @@ public final class DocumentText {
             char[] buffer = new char[8192];
             int read;
             while ((read = reader.read(buffer)) > 0) {
-                stopIfInterrupted();
                 out.append(buffer, 0, read);
                 if (out.length() > 2L * max + 2) throw new Limit();
             }
@@ -252,8 +350,10 @@ public final class DocumentText {
             int runs = 0;
             int texts = 0;
             int fallbacks = 0;
+            Set<String> names = new HashSet<>();
             while (reader.hasNext()) {
                 int event = reader.next();
+                countNames(reader, event, names);
                 if ((event == XMLStreamConstants.START_ELEMENT || event == XMLStreamConstants.END_ELEMENT)
                         && COMPATIBILITY.equals(reader.getNamespaceURI()) && "Fallback".equals(reader.getLocalName())) {
                     // 글상자는 같은 글을 새 모양(Choice)과 옛 모양(Fallback)으로 두 번 담는다. Choice 만 읽는다.
@@ -282,25 +382,48 @@ public final class DocumentText {
         }
     }
 
+    private static void countNames(XMLStreamReader reader, int event, Set<String> names) {
+        if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+            names.add(reader.getPITarget());
+        } else if (event == XMLStreamConstants.START_ELEMENT) {
+            names.add(reader.getLocalName());
+            for (int i = 0; i < reader.getAttributeCount(); i++) {
+                names.add(reader.getAttributeLocalName(i));
+            }
+            for (int i = 0; i < reader.getNamespaceCount(); i++) {
+                names.add(reader.getNamespacePrefix(i));
+                names.add(reader.getNamespaceURI(i));
+            }
+        }
+        if (names.size() > XML_MAX_NAMES) throw new Refused("xml_too_large");
+    }
+
     // ---- pdf ----
 
     private static String pdf(Path file, int max, String tesseract) throws IOException {
+        PdfLimits.CURRENT.set(new PdfLimits());
+        try {
+            return pdfText(file, max, tesseract);
+        } finally {
+            PdfLimits.CURRENT.remove();
+        }
+    }
+
+    private static String pdfText(Path file, int max, String tesseract) throws IOException {
         PDDocument document;
         try {
             // 내용 캐시를 힙이 아니라 임시 파일에 둔다 — 50MB PDF 도 힙을 크게 쓰지 않는다.
-            document = Loader.loadPDF(new RandomAccessReadBufferedFile(file.toFile()), "", null, null,
-                    IOUtils.createTempFileOnlyStreamCache());
+            document = Loader.loadPDF(file.toFile(), "", null, null, IOUtils.createTempFileOnlyStreamCache());
         } catch (InvalidPasswordException locked) {
             throw new Refused("encrypted");
         }
         try (document) {
-            PDFTextStripper stripper = new LineOrderStripper();
+            PDFTextStripper stripper = new LineOrderStripper(max);
             stripper.setLineSeparator("\n");
             StringBuilder out = new StringBuilder();
             stripper.writeText(document, new Writer() {
                 @Override
                 public void write(char[] chars, int offset, int length) {
-                    stopIfInterrupted();
                     out.append(chars, offset, length);
                     if (out.length() > 2L * max + 2) throw new Limit();
                 }
@@ -321,36 +444,43 @@ public final class DocumentText {
     private static String ocr(PDDocument document, int max, String tesseract) throws IOException {
         int pages = document.getNumberOfPages();
         if (pages > OCR_MAX_PAGES) throw new Refused("scanned_too_many_pages");
+        for (PDPage page : document.getPages()) checkPageSize(page.getCropBox());
         if (tesseract == null) throw new Refused("no_ocr");
         // PDFBox 는 문서의 그림과 풀어 놓은 그림을 SoftReference 로 쥐어, 그린 쪽들이 힙이 찰 때까지 남는다.
         // 쪽마다 한 번만 그리므로 쥘 까닭이 없다.
         document.setResourceCache(null);
-        PDFRenderer renderer = new StoppableRenderer(document);
+        PDFRenderer renderer = new BoundedRenderer(document);
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < pages; i++) {
-            stopIfInterrupted();
             out.append(recognize(tesseract, renderer.renderImageWithDPI(i, OCR_DPI, ImageType.GRAY))).append('\n');
             if (out.length() > 2L * max + 2) throw new Limit();
         }
         return out.toString();
     }
 
-    /**
-     * 출력은 파이프가 아니라 임시 파일로 받는다 — 파이프를 끝까지 읽는 동안은 끊기지 않지만 {@code waitFor} 는 부르는 쪽이 45초에
-     * 끊을 수 있다.
-     */
+    /** 그릴 쪽의 크기. {@code PDFRenderer} 와 같은 식으로 센다. 쪽을 돌려도 가로와 세로가 바뀔 뿐 픽셀 수는 같다. */
+    private static void checkPageSize(PDRectangle box) {
+        checkPixels(pixels(box.getWidth()), pixels(box.getHeight()));
+    }
+
+    private static long pixels(float points) {
+        return (long) (points * (OCR_DPI / 72));
+    }
+
+    private static void checkPixels(long width, long height) {
+        // 한 변이 1픽셀이 안 되면 PDFBox 가 1로 올린다. 파일이 적은 크기라 곱이 넘칠 수 있어 나눠 견준다.
+        if (Math.max(height, 1) > OCR_MAX_PIXELS / Math.max(width, 1)) throw new Refused("page_too_large");
+    }
+
+    /** 출력은 파이프가 아니라 임시 파일로 받는다 — 파이프를 끝까지 읽는 동안은 시간 상한을 볼 수 없다. */
     private static String recognize(String tesseract, BufferedImage page) throws IOException {
         Path image = Files.createTempFile("ocr-", ".png");
         Path text = Files.createTempFile("ocr-", ".txt");
         Process process = null;
         try {
             ImageIO.write(page, "png", image.toFile());
-            ProcessBuilder builder = new ProcessBuilder(tesseract, image.toString(), "stdout", "-l", "kor+eng", "--psm", "6")
-                    .redirectOutput(text.toFile())
-                    .redirectError(ProcessBuilder.Redirect.DISCARD);
-            // 동시에 여러 업로드를 읽을 때 한 프로세스가 CPU 를 모두 잡지 않게 한다. 하나로 재도 쪽마다 2초 안이다.
-            builder.environment().put("OMP_THREAD_LIMIT", "1");
-            process = builder.start();
+            process = ChildProcess.start(List.of(tesseract, image.toString(), "stdout", "-l", "kor+eng", "--psm", "6"),
+                    ProcessBuilder.Redirect.to(text.toFile()));
             if (!process.waitFor(OCR_PAGE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)) throw new IOException("tesseract timed out");
             if (process.exitValue() != 0) throw new IOException("tesseract exit " + process.exitValue());
             return Files.readString(text);
@@ -372,12 +502,30 @@ public final class DocumentText {
      */
     private static final class LineOrderStripper extends PDFTextStripper {
         private static final float SAME_LINE = 0.5f;
+        private final long maxGlyphs;
+        private long glyphs;
 
-        /** 글자를 쓰지 않고 그리기만 되풀이하는 쪽(겹겹이 부르는 양식)은 쓰는 자리에 닿지 않아 여기서도 끊김을 본다. */
+        LineOrderStripper(int max) {
+            maxGlyphs = 2L * max + 2;
+        }
+
+        /** 한 쪽의 글자는 쪽이 끝나야 쓰이고 그때까지 모두 힙에 있다. 쓰는 자리의 한도와 같은 수에서 먼저 멈춘다. */
         @Override
-        protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
-            stopIfInterrupted();
-            super.processOperator(operator, operands);
+        protected void processTextPosition(TextPosition text) {
+            if (++glyphs > maxGlyphs) throw new Limit();
+            super.processTextPosition(text);
+        }
+
+        @Override
+        public void processPage(PDPage page) throws IOException {
+            PdfLimits.startPage(page);
+            super.processPage(page);
+        }
+
+        @Override
+        public void showForm(PDFormXObject form) throws IOException {
+            PdfLimits.countPlain(form.getCOSObject());
+            super.showForm(form);
         }
 
         @Override
@@ -408,8 +556,8 @@ public final class DocumentText {
         }
     }
 
-    private static final class StoppableRenderer extends PDFRenderer {
-        StoppableRenderer(PDDocument document) {
+    private static final class BoundedRenderer extends PDFRenderer {
+        BoundedRenderer(PDDocument document) {
             super(document);
         }
 
@@ -417,11 +565,57 @@ public final class DocumentText {
         protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
             return new PageDrawer(parameters) {
                 @Override
+                public void processPage(PDPage page) throws IOException {
+                    PdfLimits.startPage(page);
+                    super.processPage(page);
+                }
+
+                @Override
+                public void showForm(PDFormXObject form) throws IOException {
+                    PdfLimits.countPlain(form.getCOSObject());
+                    super.showForm(form);
+                }
+
+                @Override
                 protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
-                    stopIfInterrupted();
-                    super.processOperator(operator, operands);
+                    super.processOperator(operator, OperatorName.SET_TEXT_RENDERINGMODE.equals(operator.getName()) ? unclipped(operands) : operands);
+                }
+
+                /** 그림은 쪽에 작게 놓여도 원래 크기로 풀린다. 풀기 전에 그림과 그 가림막의 크기를 본다. */
+                @Override
+                public void drawImage(PDImage image) throws IOException {
+                    checkImageSize(image);
+                    PdfLimits.decodingImage(true);
+                    try {
+                        super.drawImage(image);
+                    } finally {
+                        PdfLimits.decodingImage(false);
+                    }
+                }
+
+                @Override
+                protected void processTransparencyGroup(PDTransparencyGroup group) throws IOException {
+                    PdfLimits.countPlain(group.getCOSObject());
+                    super.processTransparencyGroup(group);
                 }
             };
+        }
+    }
+
+    /**
+     * 글자 모양으로 자르는 그리기 방식(4~7)을 자르지 않는 같은 방식(0~3)으로 바꾼다. PDFBox 는 자를 글자의 윤곽을 묶음이 끝날 때까지 모두 힙에
+     * 쌓는다. 글자는 똑같이 그려지고, 그 뒤에 그리는 그림이 글자 모양으로 잘리지 않을 뿐이다.
+     */
+    private static List<COSBase> unclipped(List<COSBase> operands) {
+        return operands.size() == 1 && operands.getFirst() instanceof COSNumber mode && mode.intValue() >= 4 && mode.intValue() <= 7
+                ? List.of(COSInteger.get(mode.intValue() - 4)) : operands;
+    }
+
+    private static void checkImageSize(PDImage image) throws IOException {
+        checkPixels(image.getWidth(), image.getHeight());
+        if (!(image instanceof PDImageXObject object)) return;
+        for (PDImageXObject mask : Arrays.asList(object.getSoftMask(), object.getMask())) {
+            if (mask != null) checkPixels(mask.getWidth(), mask.getHeight());
         }
     }
 
@@ -449,15 +643,15 @@ public final class DocumentText {
         boolean compressed = header.isCompressed();
         FileVersion version = header.getVersion();
         DocInfo info = hwp.getDocInfo();
-        new ForDocInfo().read(info, new StoppableHwpReader(container.getChildStreamReader("DocInfo", compressed, version)));
+        new ForDocInfo().read(info, container.getChildStreamReader("DocInfo", compressed, version));
         // 배포용 문서는 본문이 암호화된 ViewText 에 있다.
         boolean distribution = header.isDistribution();
         container.moveChildStorage(distribution ? "ViewText" : "BodyText");
         for (int i = 0; i < info.getDocumentProperties().getSectionCount(); i++) {
             String name = "Section" + i;
-            StreamReader section = new StoppableHwpReader(distribution
+            StreamReader section = distribution
                     ? container.getChildStreamReaderForDistribution(name, compressed, version)
-                    : container.getChildStreamReader(name, compressed, version));
+                    : container.getChildStreamReader(name, compressed, version);
             section.setDocInfo(info);
             ForSection.read(hwp.getBodyText().addNewSection(), section);
         }
@@ -465,80 +659,57 @@ public final class DocumentText {
     }
 
     /**
-     * hwplib 의 반복문은 깨진 레코드에서 제자리를 돌 수 있는데(크기 0 인 모르는 레코드, 짝 없는 그림 개체), 돌 때마다 여기의 끝 여부나
-     * 지금 레코드를 묻는다.
+     * hwplib 에 넘기기 전에, hwplib 이 읽을 흐름을 상한 있는 스트림으로 끝까지 풀어 본다(힙에 담지 않고 센다). 압축 여부는
+     * FileHeader 의 속성 첫 비트이고, 풀리지 않는 흐름은 그 크기 그대로 센다.
      */
-    private static final class StoppableHwpReader extends StreamReader {
-        private final StreamReader source;
-
-        StoppableHwpReader(StreamReader source) {
-            this.source = source;
-            this.size = source.getSize();
-            this.fileVersion = source.getFileVersion();
-        }
-
-        @Override
-        public void readBytes(byte[] buffer) throws IOException {
-            stopIfInterrupted();
-            source.readBytes(buffer);
-            forwardPosition(buffer.length);
-        }
-
-        @Override
-        public boolean isEndOfStream() {
-            stopIfInterrupted();
-            return super.isEndOfStream();
-        }
-
-        @Override
-        public RecordHeader getCurrentRecordHeader() {
-            stopIfInterrupted();
-            return super.getCurrentRecordHeader();
-        }
-    }
-
-    /**
-     * hwplib 에 넘기기 전에 압축된 흐름을 상한 있는 스트림으로 끝까지 풀어 본다(힙에 담지 않고 센다). 압축 여부는 FileHeader 의
-     * 속성 첫 비트이고, 풀리지 않는 흐름(압축 안 한 그림 등)은 그 크기 그대로 센다.
-     */
-    private static void checkHwpSize(Path file) throws IOException {
+    private static void checkHwpSize(Path file) throws Exception {
         try (NPOIFSFileSystem fs = new NPOIFSFileSystem(file.toFile(), true)) {
             byte[] header;
             try (InputStream in = fs.getRoot().createDocumentInputStream("FileHeader")) {
                 header = in.readNBytes(40);
             }
             boolean compressed = header.length >= 37 && (header[36] & 1) != 0;
-            long[] total = {0};
-            walk(fs.getRoot(), compressed, total);
-        }
-    }
-
-    private static void walk(DirectoryEntry directory, boolean compressed, long[] total) throws IOException {
-        for (var it = directory.getEntries(); it.hasNext(); ) {
-            Entry entry = it.next();
-            if (entry instanceof DirectoryEntry child) {
-                walk(child, compressed, total);
-            } else if (entry instanceof DocumentEntry document) {
-                total[0] += compressed ? inflatedSize(document) : document.getSize();
-                if (total[0] > HWP_MAX_BYTES) throw new Refused("too_large");
+            long total = 0;
+            for (Entry entry : fs.getRoot()) {
+                String name = entry.getName();
+                if (entry instanceof DocumentEntry info && name.equals("DocInfo")) {
+                    total += hwpStreamSize(info, compressed, false);
+                } else if (entry instanceof DirectoryEntry sections && (name.equals("BodyText") || name.equals("ViewText"))) {
+                    for (Entry section : sections) {
+                        if (section instanceof DocumentEntry body) total += hwpStreamSize(body, compressed, name.equals("ViewText"));
+                    }
+                }
+                if (total > HWP_MAX_BYTES) throw new Refused("too_large");
             }
         }
     }
 
-    private static long inflatedSize(DocumentEntry document) throws IOException {
+    private static long hwpStreamSize(DocumentEntry document, boolean compressed, boolean encrypted) throws Exception {
+        if (!compressed) return document.getSize();
         byte[] buffer = new byte[64 * 1024];
         long size = 0;
-        try (InputStream in = new InflaterInputStream(new DocumentInputStream(document), new Inflater(true))) {
+        try (InputStream raw = new DocumentInputStream(document);
+                InputStream in = new InflaterInputStream(encrypted ? decrypt(raw) : raw, new Inflater(true))) {
             int read;
             while ((read = in.read(buffer)) > 0) {
                 size += read;
-                stopIfInterrupted();
                 if (size > HWP_MAX_BYTES) throw new Refused("too_large");
             }
-        } catch (ZipException | java.io.EOFException notDeflated) {
+        } catch (ZipException | EOFException notDeflated) {
             return document.getSize();
         }
         return size;
+    }
+
+    /** 배포용 본문(ViewText)은 레코드 머리 4바이트와 열쇠를 숨긴 256바이트 뒤가 AES 암호문이다. hwplib 의 {@code StreamReader} 와 같다. */
+    private static InputStream decrypt(InputStream in) throws IOException, GeneralSecurityException {
+        in.skipNBytes(4);
+        byte[] keyed = in.readNBytes(256);
+        if (keyed.length < 256) throw new EOFException();
+        Obfuscation.transform(keyed);
+        Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
+        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(keyed, 4 + (keyed[0] & 15), 16, "AES"));
+        return new CipherInputStream(in, cipher);
     }
 
     private static void hwpParagraphs(Iterable<Paragraph> paragraphs, Lines lines) throws Exception {
@@ -595,7 +766,10 @@ public final class DocumentText {
         private final int max;
         private final StringBuilder out = new StringBuilder();
         private final List<List<StringBuilder>> rows = new ArrayList<>();
-        /** 표 칸에 쌓인 것까지 센 글자 수. 칸은 행이 끝나야 {@code out} 으로 가므로 {@code out} 만 재면 칸이 한도 없이 자란다. */
+        /**
+         * 지금까지 힙에 쌓은 것의 수. 표 안의 글은 행이 끝나야 {@code out} 으로 가므로 {@code out} 만 재면 한도 없이 자란다. 글이 없는
+         * 행·칸·문단도 하나로 센다.
+         */
         private long appended;
 
         Lines(int max) {
@@ -604,22 +778,29 @@ public final class DocumentText {
 
         void append(String text) {
             if (text.isEmpty()) return;
-            stopIfInterrupted();
-            appended += text.length();
-            if (appended > 2L * max + 2) throw new Limit();
+            count(text.length());
             target().append(text);
         }
 
         void paragraphEnd() {
+            count(1);
             target().append('\n');
         }
 
         void rowStart() {
+            count(1);
             rows.add(new ArrayList<>());
         }
 
         void cellStart() {
+            count(1);
             if (!rows.isEmpty()) rows.getLast().add(new StringBuilder());
+        }
+
+        /** 쌓기 전에 센다. */
+        private void count(int added) {
+            appended += added;
+            if (appended > 2L * max + 2) throw new Limit();
         }
 
         void rowEnd() {
@@ -661,21 +842,6 @@ public final class DocumentText {
         return -1;
     }
 
-    private static String findExecutable(String command) {
-        String path = System.getenv("PATH");
-        if (path == null) return null;
-        for (String directory : path.split(Pattern.quote(File.pathSeparator))) {
-            Path candidate = Path.of(directory, command);
-            if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) return candidate.toString();
-        }
-        return null;
-    }
-
-    /** 시간을 넘겨 부르는 쪽이 끊었다(reading.script 읽기의 시간 상한). */
-    private static void stopIfInterrupted() {
-        if (Thread.currentThread().isInterrupted()) throw new Refused("interrupted");
-    }
-
     /** 한도를 넘었다. 넘는 순간 읽기를 멈춘다. */
     private static final class Limit extends RuntimeException {
         Limit() {
@@ -687,6 +853,163 @@ public final class DocumentText {
     private static final class Refused extends RuntimeException {
         Refused(String cause) {
             super(cause, null, false, false);
+        }
+    }
+
+    /**
+     * 지금 스레드가 읽는 PDF 가 힙에 푼 스트림의 양. PDFBox 는 스트림을 푸는 자리에 상한을 받지 않아, 필터 표의 필터를 감싸 푼 크기를
+     * 센다. 표는 JVM 에 하나지만 PDF 를 읽는 곳은 여기뿐이고, {@link #CURRENT} 가 없는 스레드에서는 그대로 푼다.
+     */
+    private static final class PdfLimits {
+        private static final ThreadLocal<PdfLimits> CURRENT = new ThreadLocal<>();
+        private static final Set<String> FONT_PROGRAMS = Set.of("Type1C", "CIDFontType0C", "OpenType");
+
+        static {
+            try {
+                Field table = FilterFactory.class.getDeclaredField("filters");
+                table.setAccessible(true);
+                @SuppressWarnings("unchecked")
+                Map<COSName, Filter> filters = (Map<COSName, Filter>) table.get(FilterFactory.INSTANCE);
+                // 이름이 둘인 필터는 한 객체다. PDFBox 가 겹친 필터를 객체로 가려내므로 감싼 것도 하나로 둔다.
+                Map<Filter, Filter> counted = new IdentityHashMap<>();
+                filters.replaceAll((name, filter) -> counted.computeIfAbsent(filter, CountingFilter::new));
+            } catch (ReflectiveOperationException moved) {
+                throw new ExceptionInInitializerError(moved);
+            }
+        }
+
+        private final Set<COSDictionary> objectStreams = Collections.newSetFromMap(new IdentityHashMap<>());
+        private long objects;
+        private long content;
+        private long fonts;
+        private boolean image;
+
+        /** 한 쪽의 양을 새로 센다. */
+        static void startPage(PDPage page) throws IOException {
+            PdfLimits limits = CURRENT.get();
+            limits.content = 0;
+            limits.fonts = 0;
+            COSBase contents = page.getCOSObject().getDictionaryObject(COSName.CONTENTS);
+            if (contents instanceof COSStream stream && COSName.FLATE_DECODE.equals(stream.getFilters())) limits.countStreamed(stream);
+            else if (contents instanceof COSStream stream) countPlain(stream);
+            else if (contents instanceof COSArray streams) {
+                for (int i = 0; i < streams.size(); i++) {
+                    if (streams.getObject(i) instanceof COSStream stream) countPlain(stream);
+                }
+            }
+        }
+
+        /** 압축하지 않은 내용은 필터를 거치지 않아 적힌 크기로 센다. */
+        static void countPlain(COSStream stream) {
+            if (stream.getFilters() == null) CURRENT.get().addContent(stream.getLength());
+        }
+
+        /** 내용이 압축한 스트림 하나인 쪽은 PDFBox 가 필터 표를 거치지 않고 흘려 읽는다. 먼저 한 번 풀어 센다. */
+        private void countStreamed(COSStream stream) throws IOException {
+            byte[] buffer = new byte[64 * 1024];
+            try (InputStream in = new FlateFilterDecoderStream(stream.createRawInputStream())) {
+                int read;
+                while ((read = in.read(buffer, 0, buffer.length)) > 0) {
+                    addContent(read);
+                }
+            }
+        }
+
+        private void addContent(long bytes) {
+            content += bytes;
+            if (content > PDF_MAX_BYTES) throw new Refused("too_large");
+        }
+
+        /** 그림은 푸는 동안 픽셀 상한만큼 더 쓴다. 그림이라는 말은 파일이 아니라 그리는 쪽에게서 듣는다. */
+        static void decodingImage(boolean decoding) {
+            CURRENT.get().image = decoding;
+        }
+
+        private Counted count(OutputStream decoded, COSDictionary stream) {
+            if (image) return new Counted(decoded, 4 * OCR_MAX_PIXELS, false);
+            if (isObjectStream(stream)) return new Counted(decoded, PDF_MAX_BYTES - (objectStreams.contains(stream) ? 0 : objects), false);
+            return isFont(stream) ? new Counted(decoded, PDF_MAX_BYTES - fonts, true) : new Counted(decoded, PDF_MAX_BYTES - content, false);
+        }
+
+        private void add(long bytes, COSDictionary stream) {
+            if (image) return;
+            if (!isObjectStream(stream)) {
+                if (isFont(stream)) fonts += bytes;
+                else content += bytes;
+            } else if (objectStreams.add(stream)) {
+                objects += bytes;
+            }
+        }
+
+        /** 객체 묶음에 꼭 있어야 하는 두 칸. */
+        private static boolean isObjectStream(COSDictionary stream) {
+            return stream.containsKey(COSName.N) && stream.containsKey(COSName.FIRST);
+        }
+
+        private static boolean isFont(COSDictionary stream) {
+            return stream.containsKey(COSName.LENGTH1) || FONT_PROGRAMS.contains(stream.getNameAsString(COSName.SUBTYPE, ""));
+        }
+    }
+
+    private static final class CountingFilter extends Filter {
+        private final Filter filter;
+
+        CountingFilter(Filter filter) {
+            this.filter = filter;
+        }
+
+        @Override
+        public DecodeResult decode(InputStream encoded, OutputStream decoded, COSDictionary parameters, int index) throws IOException {
+            return decode(encoded, decoded, parameters, index, DecodeOptions.DEFAULT);
+        }
+
+        @Override
+        public DecodeResult decode(InputStream encoded, OutputStream decoded, COSDictionary parameters, int index, DecodeOptions options)
+                throws IOException {
+            PdfLimits limits = PdfLimits.CURRENT.get();
+            if (limits == null) return filter.decode(encoded, decoded, parameters, index, options);
+            Counted counted = limits.count(decoded, parameters);
+            DecodeResult result = filter.decode(encoded, counted, parameters, index, options);
+            limits.add(counted.written, parameters);
+            return result;
+        }
+
+        @Override
+        protected void encode(InputStream input, OutputStream encoded, COSDictionary parameters) throws IOException {
+            filter.encode(input, encoded, parameters, 0);
+        }
+    }
+
+    /** 쓴 바이트가 한도를 넘으면 멈추는 스트림. 글꼴은 {@link IOException} 으로 알린다 — PDFBox 가 그 글꼴 없이 이어 읽는다. */
+    private static final class Counted extends OutputStream {
+        private final OutputStream out;
+        private final long max;
+        private final boolean font;
+        private long written;
+
+        Counted(OutputStream out, long max, boolean font) {
+            this.out = out;
+            this.max = max;
+            this.font = font;
+        }
+
+        @Override
+        public void write(int value) throws IOException {
+            count(1);
+            out.write(value);
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) throws IOException {
+            count(length);
+            out.write(bytes, offset, length);
+        }
+
+        private void count(int length) throws IOException {
+            written += length;
+            if (written <= max) return;
+            if (font) throw new IOException("font too large");
+            throw new Refused("too_large");
         }
     }
 
@@ -708,7 +1031,6 @@ public final class DocumentText {
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
-            stopIfInterrupted();
             int read = super.read(buffer, offset, length);
             if (read > 0 && (left -= read) < 0) throw new Refused("xml_too_large");
             return read;

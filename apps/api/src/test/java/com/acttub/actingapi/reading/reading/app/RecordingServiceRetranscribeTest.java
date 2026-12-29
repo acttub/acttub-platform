@@ -26,6 +26,7 @@ import com.acttub.actingapi.reading.reading.app.RecordingRepository.StoreOutcome
 import com.acttub.actingapi.reading.reading.app.RecordingRepository.Stored;
 import com.acttub.actingapi.reading.reading.app.SessionViews.RecordingView;
 import com.acttub.actingapi.integration.media.AudioTranscoder;
+import com.acttub.actingapi.support.M4aFile;
 import org.junit.jupiter.api.Test;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.io.TempDir;
@@ -59,7 +60,7 @@ class RecordingServiceRetranscribeTest {
     }
 
     private RecordingService.Upload upload(String transcript, String source) throws Exception {
-        Path file = Files.write(temporary.resolve(UUID.randomUUID() + ".m4a"), new byte[2_000]);
+        Path file = Files.write(temporary.resolve(UUID.randomUUID() + ".m4a"), M4aFile.of(Duration.ofSeconds(1), 2_000));
         return new RecordingService.Upload(UUID.randomUUID(), UUID.randomUUID(), 1, "audio/mp4", file, 2_000, 1500, transcript,
                 source);
     }

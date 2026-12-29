@@ -44,6 +44,10 @@
   같은 결제 판정이라([billing.subscription 「무료 한도」](../billing/subscription.md#무료-한도-billing_free_limits_enabled-기본-false))
   Pro 가 되면 다음 요청부터 바로 Pro 한도다. 앱은 무료 한도 응답이면 다시 만들기를 막고 Pro 안내(`from=sample_script`)로
   잇는다. 첫 만들기면 실패 화면에서, 만든 대본이 있으면 결과 화면에서 알린다. 이 응답 코드를 모르는 옛 앱은 일반 실패 화면을 보인다.
+- 실패한 만들기와 고치기는 만든 수와 수정 횟수에 들지 않는다. 다만 둘을 더해 하루(한국 시간) 20번 실패하면 자정까지 만들기와 고치기를
+  막는다. 고치다가 막히면 앱은 지금 대본으로 확정할 수 있다고 함께 말한다. 실패는 `script_cocreations` 에 표시만 남고 조회되지 않는다.
+- 한 사람의 만들기가 함께 오면 계정 행을 잡고 하나씩 세므로 한도를 넘지 않는다.
+- 사용자가 적은 글은 지시문에 그대로 한 번만 싣는다. 글 속의 `{…}` 는 채우지 않는다.
 - 오늘 남은 수(SOMA-1412): `daily_left` 는 만들기를 막는 판정과 같은 셈이고 방금 만든 대본까지 센 뒤의 값이다(무료 회원이 처음 만들면
   2, 세 번째면 0). 만들기·조회·고치기·되돌리기 응답이 모두 그때의 값을 준다. 무료 한도가 걸리는 회원(`free_limited`)에게만 앱이 「다시
   만들기」에 이 수를 적는다. 0이면 누르기 전에 결과 화면에서 알리고 다시 만들기를 끈다 — 무료 한도면 Pro 안내, 그 밖이면 내일 만들라는
@@ -61,13 +65,14 @@
 | 상황 | 응답 |
 |---|---|
 | 배역 수·분량이 범위 밖 | 422 sample_script_invalid_options |
-| 같은 request_id 가 아직 만드는 중(만든 지 5분 안) | 409 sample_script_in_progress. 5분이 지난 「만드는 중」은 버려진 것으로 보고 지운 뒤 새로 만든다(하루 한도에 다시 센다) |
+| 같은 request_id 가 아직 만드는 중(만든 지 5분 안) | 409 sample_script_in_progress. 5분이 지난 「만드는 중」은 버려진 것으로 보고 실패로 돌린 뒤 새로 만든다(하루 한도에 다시 센다). 그 뒤에야 끝난 앞 요청도 409이고 새로 만드는 것을 건드리지 않는다 |
 | 무료 한도가 걸리는 회원이 하루 3개 초과 | 429 free_sample_script_daily_limit |
 | 그 밖의 회원이 하루 20개 초과 | 429 sample_script_daily_limit |
-| 모델 실패·검사 불통과 | 502 sample_script_failed (기록 없음, 같은 request_id 로 다시 가능) |
+| 오늘 만들기와 고치기에 실패한 것이 20번 | 429 sample_script_daily_limit |
+| 모델 실패·검사 불통과 | 502 sample_script_failed (만든 대본 없음, 같은 request_id 로 다시 가능) |
 | 없는 것·남의 것 | 404 sample_script_not_found |
 | 무료 수정 소진 | 429 sample_script_revision_limit |
-| 지금 버전이 아님 | 409 sample_script_version_conflict |
+| 지금 버전이 아님, 5분이 지나 다른 수정이 새로 집은 뒤에야 끝난 수정 | 409 sample_script_version_conflict |
 | 다른 수정 중 | 409 sample_script_busy. 고치기만 시작한 지 5분이 지난 수정을 버려진 것으로 보고 새로 집는다. 되돌리기와 확정은 수정 중이면 시간과 상관없이 409다 |
 | 확정한 대본(지우지 않은 것)을 고치거나 되돌림 | 409 sample_script_saved |
 | 바꿀 것이 없음 | 422 sample_script_no_change |
@@ -75,7 +80,7 @@
 | 없는 버전으로 되돌림 | 422 sample_script_version_not_found |
 
 ## 검증 방법
-`CocreateRulesTest`·`ScriptCocreateServiceTest`(인계본 회귀 테스트의 검사·과금·실패 유지, 하루 한도), `ScriptCocreateIT`(HTTP·Postgres, 확정 뒤
+`CocreateRulesTest`·`ScriptCocreateServiceTest`(인계본 회귀 테스트의 검사·과금·실패 유지, 하루 한도, 실패 한도, 자리표시자), `ScriptCocreateIT`(HTTP·Postgres, 확정 뒤
 리딩 대본 조회), `ScriptCocreateLimitIT`(무료 3개·Pro 전환·Pro 20개·한국 시간 자정 초기화·오늘 남은 수), 모바일 `tests/screens/script-cocreate.test.tsx`·`tests/script-cocreate.test.mjs`. 실제 모델은
 `ScriptCocreateLiveTest`(ACTTUB_SAMPLE_SCRIPT_LIVE_TEST=1, GEMINI_API_KEY)로 세 편을 만든다.
 

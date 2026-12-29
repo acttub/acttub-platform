@@ -4,13 +4,26 @@ import java.nio.file.Path;
 
 import com.acttub.actingapi.reading.reading.domain.PronunciationRules.ScoredLine;
 
-/** 줄 녹음 하나를 채점 서비스(apps/pron)에 보낸다. 실패하면 던진다 — 녹음이 너무 길어 거절당하면 {@link TooLong}. */
+/**
+ * 줄 녹음 하나를 채점 서비스(apps/pron)에 보낸다. 실패하면 던진다 — 다시 보내도 같은 거절은 {@link Rejected}(너무 긴 녹음은
+ * {@link TooLong}), 그 밖의 예외는 서비스가 잠깐 답하지 못한 것일 수 있다.
+ */
 public interface PronunciationScorer {
 
     Scored score(Path audio, String contentType, String scriptText);
 
-    /** 채점 서비스가 소리 없는 앞뒤를 잘라 내고도 녹음이 너무 길다고 거절했다(422 {@code audio_too_long}). 다시 보내도 같다. */
-    final class TooLong extends IllegalStateException {
+    /** 지금 떠 있는 채점 서비스의 모델 이름. 답하지 못하면 던진다 — 서비스가 살아 있는지도 이것으로 본다. */
+    String modelVersion();
+
+    /** 채점 서비스가 이 녹음이나 글을 받지 않는다(400·413·422). 다시 보내도 같다. */
+    class Rejected extends IllegalStateException {
+        public Rejected(String message) {
+            super(message);
+        }
+    }
+
+    /** 채점 서비스가 소리 없는 앞뒤를 잘라 내고도 녹음이 너무 길다고 거절했다(422 {@code audio_too_long}). */
+    final class TooLong extends Rejected {
         public TooLong(String message) {
             super(message);
         }

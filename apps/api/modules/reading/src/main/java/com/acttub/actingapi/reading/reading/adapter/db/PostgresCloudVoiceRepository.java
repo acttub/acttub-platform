@@ -1,5 +1,7 @@
 package com.acttub.actingapi.reading.reading.adapter.db;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -59,12 +61,13 @@ class PostgresCloudVoiceRepository implements CloudVoiceRepository {
 
     @Override
     public boolean firstReadingSession(UUID userId, UUID sessionId) {
-        return sessions.isFirstOf(userId, sessionId);
+        return sessions.firstStartedAt(userId, sessionId)
+                .map(startedAt -> !usage.spokenBefore(userId, LocalDate.ofInstant(startedAt, SEOUL))).orElse(false);
     }
 
     @Override
-    public boolean firstReadingScript(UUID userId, UUID scriptId) {
-        return sessions.noneYetFor(userId, scriptId);
+    public boolean firstReadingScript(UUID userId, UUID scriptId, LocalDate today) {
+        return sessions.noneYetFor(userId, scriptId) && !usage.spokenBefore(userId, today);
     }
 
     @Override
@@ -90,6 +93,11 @@ class PostgresCloudVoiceRepository implements CloudVoiceRepository {
             recordSuccess(userId, day, entry, model, voice, stage, byteSize, now);
             return true;
         }));
+    }
+
+    @Override
+    public void recordSpent(UUID userId, LocalDate day) {
+        transaction.executeWithoutResult(status -> usage.addLine(userId, day));
     }
 
     @Override

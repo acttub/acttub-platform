@@ -32,13 +32,26 @@ class VoiceChunksTest {
                 throw new IllegalStateException(error);
             }
             return part.length() + "자";
-        });
+        }, piece -> false);
         assertThat(made).containsExactly("200자", "200자", "200자");
     }
 
     @Test
     void aFailingPieceFailsTheLineWithItsOwnError() {
         IllegalArgumentException failure = new IllegalArgumentException("piece failed");
-        assertThatThrownBy(() -> VoiceChunks.each("가".repeat(400), part -> { throw failure; })).isSameAs(failure);
+        assertThatThrownBy(() -> VoiceChunks.each("가".repeat(400), part -> { throw failure; }, piece -> true)).isSameAs(failure);
+    }
+
+    @Test
+    void reading_cloudVoice_aFailedLineTellsWhetherSomeOfItsPiecesCostMoney() {
+        IllegalArgumentException failure = new IllegalArgumentException("piece failed");
+        java.util.function.Function<String, String> firstFails = part -> {
+            if (part.startsWith("가")) throw failure;
+            return part;
+        };
+        String line = "가".repeat(199) + "." + "나".repeat(100);
+        assertThatThrownBy(() -> VoiceChunks.each(line, firstFails, piece -> true))
+                .isInstanceOfSatisfying(VoiceEngine.Spent.class, spent -> assertThat(spent.failure()).isSameAs(failure));
+        assertThatThrownBy(() -> VoiceChunks.each(line, firstFails, piece -> false)).as("무료로 만든 조각뿐").isSameAs(failure);
     }
 }

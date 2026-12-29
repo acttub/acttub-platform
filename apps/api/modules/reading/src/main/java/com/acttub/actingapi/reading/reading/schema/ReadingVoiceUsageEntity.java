@@ -18,6 +18,8 @@ public class ReadingVoiceUsageEntity {
     @Id @Column(name = "user_id") UUID userId;
     @Id @Column(name = "day") LocalDate day;
     @Column(name = "lines") int lines;
+    /** 그날 이 사람의 녹음으로 받아쓰기 모델을 부른 횟수. */
+    @Column(name = "retranscriptions") int retranscriptions;
     protected ReadingVoiceUsageEntity() {}
     public static final class Key implements Serializable {
         public UUID userId;

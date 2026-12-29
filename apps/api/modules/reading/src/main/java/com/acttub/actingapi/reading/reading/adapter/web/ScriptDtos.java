@@ -7,12 +7,14 @@ import java.util.UUID;
 import com.acttub.actingapi.platform.schema.ReadingSessionStatus;
 import com.acttub.actingapi.platform.schema.ScriptLineKind;
 import com.acttub.actingapi.platform.schema.ScriptSource;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 final class ScriptDtos {
     private ScriptDtos() {
@@ -25,7 +27,7 @@ final class ScriptDtos {
     @Schema(name = "ReadingScriptCreateRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record CreateRequest(
             @NotNull @JsonProperty("request_id") UUID requestId,
-            @NotNull @Schema(maxLength = 200) String title,
+            @NotNull @Schema(maxLength = ScriptRules.TITLE_MAX) @Size(max = ScriptRules.TITLE_MAX) String title,
             @NotNull SourceInput source,
             @NotNull @JsonProperty("raw_text") String rawText,
             @NotNull List<@NotNull @Valid CharacterInput> characters,
@@ -41,7 +43,7 @@ final class ScriptDtos {
             @NotNull Integer ordinal,
             @NotNull LineKindInput kind,
             @Schema(nullable = true) @JsonProperty("character_index") Integer characterIndex,
-            @NotNull String text) {
+            @NotNull @Schema(maxLength = ScriptRules.LINE_MAX) String text) {
     }
 
     /** 값 이름은 DB CHECK 값이자 API 값이다({@link ScriptSource}). */
@@ -69,14 +71,14 @@ final class ScriptDtos {
     record LinePatchRequest(
             @Schema(nullable = true) LineKindInput kind,
             @Schema(nullable = true) @JsonProperty("character_id") UUID characterId,
-            @Schema(nullable = true, maxLength = 5000) String text) {
+            @Schema(nullable = true, maxLength = ScriptRules.LINE_MAX) String text) {
     }
 
     /** 줄 하나를 둘로 나눈다(SOMA-785). 앞 글은 그 줄에 남고 뒤 글은 바로 뒤의 새 줄이 된다. */
     @Schema(name = "ReadingScriptLineSplit", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record LineSplitRequest(
-            @NotNull @Schema(maxLength = 5000) @JsonProperty("first_text") String firstText,
-            @NotNull @Schema(maxLength = 5000) @JsonProperty("second_text") String secondText) {
+            @NotNull @Schema(maxLength = ScriptRules.LINE_MAX) @JsonProperty("first_text") String firstText,
+            @NotNull @Schema(maxLength = ScriptRules.LINE_MAX) @JsonProperty("second_text") String secondText) {
     }
 
     /** 고른 줄 바로 아래에 새 줄을 넣는다(SOMA-816). 대사면 배역이 있고 지문·장면이면 배역이 없다. */
@@ -84,13 +86,13 @@ final class ScriptDtos {
     record LineInsertRequest(
             @NotNull LineKindInput kind,
             @Schema(nullable = true) @JsonProperty("character_id") UUID characterId,
-            @NotNull @Schema(maxLength = 5000) String text) {
+            @NotNull @Schema(maxLength = ScriptRules.LINE_MAX) String text) {
     }
 
     /** 제목과 배역의 이름·목소리만 고친다. 보낸 항목만 바꾸고 줄은 받지 않는다. */
     @Schema(name = "ReadingScriptPatch", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record PatchRequest(
-            @Schema(nullable = true, maxLength = 200) String title,
+            @Schema(nullable = true, maxLength = ScriptRules.TITLE_MAX) @Size(max = ScriptRules.TITLE_MAX) String title,
             List<@NotNull @Valid CharacterPatchInput> characters) {
     }
 
@@ -177,7 +179,7 @@ final class ScriptDtos {
                     description = "내 배역이 아닐 때 읽을 목소리 자리(M1~M5·F1~F5). voice_preset 이 자리면 그 값, 아니면 자동 값이다 — 대본의 모든 배역을 저장 순서로 돌며 고정값과 앞서 준 값을 뺀 채, 성별을 알면 그 성별의 자리 1→5 에서, 모르면 적은 쪽 성별의 자리나 F1·M1·F2·M2… 순환에서 고른다(reading.cast)")
             String voice,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, allowableValues = {"m", "f"},
-                    description = "대본에서 읽은 배역의 성별(m 남·f 여). 나누기 작업이 모델 답에서 채우고, 모르거나 다른 경로로 만든 대본이면 null")
+                    description = "대본에서 읽은 배역의 성별(m 남·f 여). 나누기 작업이 채우고, 모르거나 다른 경로로 만든 대본이면 null")
             String gender,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, allowableValues = {"child", "young", "adult", "senior"},
                     description = "대본에서 읽은 배역의 나이대(child 어린이·young 10~20대·adult 30~50대·senior 노년). 모르면 null")

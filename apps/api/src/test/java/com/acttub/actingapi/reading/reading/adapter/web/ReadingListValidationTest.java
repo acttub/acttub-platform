@@ -2,10 +2,12 @@ package com.acttub.actingapi.reading.reading.adapter.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Collections;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -46,5 +48,16 @@ class ReadingListValidationTest {
                 "{\"progress_seq\":1,\"line_results\":[{\"misses\":-1}]}", SessionDtos.ProgressRequest.class);
 
         assertThat(paths(request)).containsExactlyInAnyOrder("lineResults[0].lineId", "lineResults[0].misses");
+    }
+
+    @Test
+    void lineResultsAreAcceptedUpToTheScriptLineLimit() {
+        assertThat(paths(progressWith(ScriptRules.LINES_MAX))).isEmpty();
+        assertThat(paths(progressWith(ScriptRules.LINES_MAX + 1))).containsExactly("lineResults");
+    }
+
+    private static SessionDtos.ProgressRequest progressWith(int results) {
+        return new SessionDtos.ProgressRequest(1L, null, null, Collections.nCopies(results,
+                new SessionDtos.LineResultInput(UUID.randomUUID(), SessionDtos.OutcomeInput.passed, 0, null)), null);
     }
 }
