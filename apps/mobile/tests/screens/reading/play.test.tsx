@@ -1283,13 +1283,15 @@ test('미리 만든 음성이 없으면 앱 목소리로 그 자리에서 읽는
   expect(tts.speak).toHaveBeenCalledWith('응, 늦어서 미안해.', 'F1', { scriptId: 's1', lang: 'ko' });
 });
 
-test('저장한 소리를 못 틀면 기기 목소리로 읽고, 지운 저장본은 큐에서 잊어 다시 꺼내지 않는다', async () => {
+test('저장한 소리를 못 틀면 같은 앱 목소리로 다시 만들어 읽고(SOMA-1438), 지운 저장본은 큐에서 잊어 다시 꺼내지 않는다', async () => {
   jest.mocked(tts.play).mockRejectedValueOnce(new Error('player crashed'));
   await startPlay(PARTNER_FIRST);
 
   expect(await screen.findByText(ME)).toBeOnTheScreen();
   expect(logEvent).toHaveBeenCalledWith('reading_line_voice_failed', expect.objectContaining({ engine: 'supertonic', kind: 'unknown', reason: 'other', message: 'player crashed' }));
-  expect(speakWithDevice).toHaveBeenCalledWith('응, 늦어서 미안해.', 'F1', { locale: 'ko-KR' });
+  expect(logEvent).toHaveBeenCalledWith('reading_line_voice_fallback', { engine: 'supertonic', to: 'supertonic', reason: 'play_failed' });
+  expect(tts.speak).toHaveBeenCalledWith('응, 늦어서 미안해.', 'F1', { scriptId: 's1', lang: 'ko' });
+  expect(speakWithDevice).not.toHaveBeenCalled();
   expect(tts.discardSpeechFile).toHaveBeenCalledWith('file:///speech.wav');
   expect(queue.forget).toHaveBeenCalledWith('file:///speech.wav');
 });
@@ -1369,9 +1371,10 @@ test('앱 목소리가 실패하고 기기 목소리도 없으면 그 줄을 글
   expect(await screen.findByText(ME)).toBeOnTheScreen();
 });
 
-test('저장한 소리를 못 틀었는데 기기 목소리가 없으면 그 줄을 건너뛰지 않고 글로 보인다', async () => {
+test('저장한 소리를 못 틀고 앱 목소리로 다시 읽지도 못했는데 기기 목소리가 없으면 그 줄을 건너뛰지 않고 글로 보인다', async () => {
   jest.mocked(hasDeviceVoice).mockResolvedValue(false);
   jest.mocked(tts.play).mockRejectedValueOnce(new Error('player crashed'));
+  jest.mocked(tts.speak).mockRejectedValueOnce(new Error('player crashed')); // SOMA-1438: 먼저 같은 앱 목소리로 다시 읽어 본다
   await startPlay(PARTNER_FIRST);
 
   expect(await screen.findByText('글로 보기')).toBeOnTheScreen();
