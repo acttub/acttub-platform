@@ -210,6 +210,9 @@ socket.create_connection(('prometheus',9090),timeout=2).close()
         # The pinned Prometheus exposes separate float/histogram counters.
         wait_for(lambda: value('count(rate(prometheus_tsdb_head_samples_appended_total[5m]))', 2),
                  "typed ingestion counters were not ready for capacity estimation")
+        # Right after the restart both counters may have only zero samples: the first self-scrape reads them before anything is appended.
+        wait_for(lambda: value('count(sum(rate(prometheus_tsdb_head_samples_appended_total[5m])) > 0)', 1),
+                 "capacity estimation lost active ingestion")
         capacity, _ = json.JSONDecoder().raw_decode(run(manager + ["capacity", "v1"]))
         assert capacity["samples_per_second"] > 0, "capacity estimation lost active ingestion"
         print("PASS capacity estimation across float and histogram counters", flush=True)

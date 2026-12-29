@@ -115,7 +115,7 @@ case "${1:-}" in
     if [ "$svc" = api ]; then
       # 진짜 compose 처럼 release.env 의 값을 보여 준다. 연습 알림만 컨테이너 이름이 다르다.
       key="$2"
-      case "$key" in ACTTUB_PRACTICE_REMINDER_ENABLED) exit 1 ;; PRACTICE_REMINDER_ENABLED) key="ACTTUB_$key" ;; esac
+      case "$key" in ACTTUB_PRACTICE_REMINDER_ENABLED) echo '.env 의 값'; exit ;; PRACTICE_REMINDER_ENABLED) key="ACTTUB_$key" ;; esac
       [ -z "${TEST_SWITCH_VALUE:-}" ] || { printf '%s\n' "$TEST_SWITCH_VALUE"; exit; }
       [ "${TEST_SWITCH_MISSING:-false}" != true ] || exit 1
       sed -n "s/^$key=//p" release.env
@@ -149,12 +149,14 @@ printf '# test\n' > "$WORK/proxy/nginx.conf"
 printf 'COMPOSE_PROFILES=edge\n' > "$WORK/.env"
 ARGS=()
 DEPLOY_SH="$ROOT/deploy/home/deploy.sh"
+# GitHub 러너는 SIGPIPE 를 무시한 채 셸을 띄우고, 무시된 신호는 bash 가 trap 하지 못한다. SSH 로 뜬 셸처럼 기본값으로 되돌려 부른다.
+PIPE_DEFAULT='import os, signal, sys; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])'
 run_deploy() {
   rm -f "$WORK/state/.pull" "$WORK/state/.running-asked"
   (cd "$WORK" && env PATH="$WORK/bin:$PATH" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" \
     API_IMAGE=example/api:0123456 WEB_IMAGE=example/web:0123456 \
     BACKUP_IMAGE= PRON_IMAGE= OPS_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_SWITCHES= DEPLOY_CPU_SHARES= "$@" \
-    "$DEPLOY_SH" ${ARGS[@]+"${ARGS[@]}"}) > "$WORK/log" 2>&1
+    python3 -c "$PIPE_DEFAULT" "$DEPLOY_SH" ${ARGS[@]+"${ARGS[@]}"}) > "$WORK/log" 2>&1
 }
 success() { run_deploy "$@" || { cat "$WORK/log"; exit 1; }; }
 failure() { if run_deploy "$@"; then cat "$WORK/log"; echo "deploy.sh 가 잘못된 입력/실패를 허용했다: $*"; exit 1; fi; }
@@ -410,7 +412,9 @@ failure TEST_HASH=h5 TEST_PROFILE_FAILURE=true
 grep -q '이미 새 판이다' "$WORK/log"
 [ "$(containers api)" = "api20 " ]
 [ "$(active api)" = proj-api-20 ]
-# 기능 스위치: 준 값만 release.env 에 쓰고 api 에 들어갔는지 대조한다. 비우면 .env 를 따른다. 컨테이너 이름이 다른 연습 알림도 찾는다.
+# 기능 스위치: 준 값만 release.env 에 쓰고 api 에 들어갔는지 대조한다. 비우면 .env 를 따른다. 컨테이너 이름이 다른 연습 알림은
+# 진짜 compose.yml 에서 그 이름을 찾는다.
+cp "$ROOT/deploy/home/compose.yml" "$WORK/compose.yml"
 switches='INVITE_ENABLED=true ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=false ACTTUB_PRACTICE_REMINDER_ENABLED=true '
 success TEST_HASH=h4 DEPLOY_SWITCHES="$switches"
 for switch in $switches; do
@@ -424,6 +428,7 @@ failure TEST_HASH=h4 DEPLOY_SWITCHES=INVITE_ENABLED=true TEST_SWITCH_VALUE=false
 grep -q '스위치가 반영되지 않았다: 기대 INVITE_ENABLED=true, 실제 false' "$WORK/log"
 failure TEST_HASH=h4 DEPLOY_SWITCHES=INVITE_ENABLED=true TEST_SWITCH_MISSING=true
 grep -q '스위치 INVITE_ENABLED 가 없다' "$WORK/log"
+printf 'services: {}\n' > "$WORK/compose.yml"
 success TEST_HASH=h4
 ! grep -q '_ENABLED=' "$WORK/release.env" || exit 1
 ! grep -q '_CPU_SHARES=' "$WORK/release.env" || exit 1

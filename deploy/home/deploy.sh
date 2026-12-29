@@ -465,10 +465,12 @@ up_wait --remove-orphans db ${profile_services[@]+"${profile_services[@]}"} \
   || { show_health ${profile_services[@]+"${profile_services[@]}"}; fail "프로필 서비스(${profile_services[*]+${profile_services[*]}})가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"; }
 
 # ── 10. 기능 스위치 대조 ────────────────────────────────────────────────────────
-# compose 가 ACTTUB_ 를 떼고 넣는 스위치가 있어(ACTTUB_PRACTICE_REMINDER_ENABLED) 그 이름으로도 찾는다.
+# 컨테이너 안의 이름은 compose.yml 에서 찾는다. ACTTUB_PRACTICE_REMINDER_ENABLED 는 ACTTUB_ 없이 들어가고, 스위치 이름 그대로 읽으면
+# env_file 로 함께 들어간 .env 의 값이 나온다.
 for switch in $SWITCHES; do
   name="${switch%%=*}"
-  actual="$(compose exec -T api printenv "$name" || compose exec -T api printenv "${name#ACTTUB_}")" \
+  key="$(sed -n "s/^ *\([A-Z0-9_]*\): \${${name}[:}].*/\1/p" compose.yml)"
+  actual="$(compose exec -T api printenv "${key:-$name}")" \
     || fail "api 컨테이너에 스위치 $name 가 없다 — compose.yml 의 api environment 에 있는 이름인지 본다"
   [ "$actual" = "${switch#*=}" ] || fail "스위치가 반영되지 않았다: 기대 $switch, 실제 $actual"
   step "스위치 확인: $switch"

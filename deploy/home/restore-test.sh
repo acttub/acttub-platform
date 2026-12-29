@@ -40,7 +40,9 @@ volumes:
 YAML
 compose up -d --wait db api >/dev/null
 sql() { local db="$1"; shift; compose exec -T db psql -X -q -v ON_ERROR_STOP=1 -At -F "$(printf '\t')" -U acttub -d "$db" "$@"; }
-restore() { (cd "$WORK" && "$HOME_DIR/restore-db.sh" "$@"); }
+# GitHub 러너는 SIGPIPE 를 무시한 채 셸을 띄운다. SSH 로 뜬 셸처럼 기본값으로 되돌려 부른다(deploy-test.sh 와 같다).
+PIPE_DEFAULT='import os, signal, sys; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])'
+restore() { (cd "$WORK" && python3 -c "$PIPE_DEFAULT" "$HOME_DIR/restore-db.sh" "$@"); }
 manifest() { "$HOME_DIR/restore-db.sh" --manifest-sql | sql "$1"; }
 sql postgres -c 'create database source'
 sql source <<'SQL'
