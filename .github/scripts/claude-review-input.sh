@@ -21,8 +21,14 @@ gh api "$api/pulls/$PR" | jq --arg head "$HEAD_SHA" "$trusted"'
   {number, title, author: .user.login, base: .base.ref, head: $head, changed_files,
    body: (if team then .body else "(팀원이 쓴 본문이 아니라 담지 않았다)" end)}' > pr.json
 gh api --paginate "$api/pulls/$PR/files" | jq -rs 'add // [] | .[] | "\(.status)\t\(.filename)"' > files.txt
-gh api -H 'Accept: application/vnd.github.diff' "$api/compare/$(jq -r .base pr.json)...$HEAD_SHA" > pr.diff \
-  || echo "diff 가 커서 받지 못했다. files.txt 에 적힌 파일을 직접 읽는다." > pr.diff
+range="$api/compare/$(jq -r .base pr.json)...$HEAD_SHA"
+# GitHub 은 파일 300개나 2만 줄을 넘는 diff 를 주지 않는다(406). 그때는 GitHub 이 견주는 두 커밋을 받아 여기서 뽑는다. 두 커밋의
+# 파일만 있으면 되므로 이력은 받지 않는다. 내용이 그대로인 채 옮긴 파일은 옮긴 경로만 나온다.
+if ! gh api -H 'Accept: application/vnd.github.diff' "$range" > pr.diff; then
+  base="$(gh api "$range" --jq .merge_base_commit.sha)"
+  git fetch --quiet --no-tags --depth 1 origin "$base" "$HEAD_SHA"
+  git -C "$(git rev-parse --show-toplevel)" -c core.quotePath=false diff --no-ext-diff --no-textconv -M -l20000 "$base" "$HEAD_SHA" > pr.diff
+fi
 gh api --paginate "$api/issues/$PR/comments" | jq -s "$trusted"'
   add // [] | map(select(team or review) | {author: .user.login, author_association, created_at, body})' > comments.json
 gh api --paginate "$api/pulls/$PR/comments" | jq -s "$trusted"'
