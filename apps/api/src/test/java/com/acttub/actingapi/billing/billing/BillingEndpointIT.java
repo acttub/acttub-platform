@@ -400,7 +400,7 @@ class BillingEndpointIT {
 
     @Test
     @DisplayName("그만둔 코칭을 다시 분석한 것도 하루 코칭 3번에 든다 — 다 쓰면 429 이고 회차는 닫힌 그대로다. "
-            + "분석이 실패한 회차를 다시 분석하는 것은 세지 않고 한도를 다 썼어도 된다")
+            + "분석이 실패한 회차는 세지 않아 그만큼 다시 할 수 있고, 다른 회차로 다 쓴 뒤에는 다시 분석도 429 다")
     void freeCoachingLimitCountsReanalysisAfterGivingUp() throws Exception {
         UUID video = UUID.randomUUID();
         jdbc.update("""
@@ -425,7 +425,8 @@ class BillingEndpointIT {
         json(post("/v2/practices").content("{\"request_id\":\"%s\",\"session_purpose\":\"concern\"}".formatted(UUID.randomUUID())), 429);
 
         jdbc.update("UPDATE practices SET close_reason='analysis_failed' WHERE id=?", UUID.fromString(practice));
-        json(post("/v2/practices/{id}/analyze", practice).content(again.formatted(UUID.randomUUID())), 201);
+        json(post("/v2/practices").content("{\"request_id\":\"%s\",\"session_purpose\":\"concern\"}".formatted(UUID.randomUUID())), 201);
+        json(post("/v2/practices/{id}/analyze", practice).content(again.formatted(UUID.randomUUID())), 429);
     }
 
     @Test

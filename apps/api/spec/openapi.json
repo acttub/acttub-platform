@@ -2206,7 +2206,7 @@
       "post" : {
         "tags" : [ "v2-practices" ],
         "summary" : "Retry Practice Analysis",
-        "description" : "실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중\n회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,\n영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429\nguest_daily_analysis_limit), 무료 코칭 한도는 그만둔 회차일 때만 쓴다(429 free_daily_coaching_limit).",
+        "description" : "실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중\n회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,\n영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429\nguest_daily_analysis_limit), 무료 코칭 한도도 한 번 쓴다(429 free_daily_coaching_limit). 실패한 회차는\n세지 않으므로 오늘 다른 회차로 한도를 다 쓰지 않았으면 된다.",
         "operationId" : "retry_practice_analysis_v2_practices__practice_id__analyze_post",
         "parameters" : [ {
           "name" : "practice_id",
@@ -8543,6 +8543,15 @@
           "usage" : {
             "$ref" : "#/components/schemas/VideoUsage"
           },
+          "practice_title" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "이 영상으로 한 가장 최근 연습의 이름. 대본을 보며 찍었으면 대본 이름이다. 연습이 없거나 이름이 없으면 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Practice Title"
+          },
           "playback_url" : {
             "anyOf" : [ {
               "type" : "string"
@@ -11255,9 +11264,18 @@
           "reward_count" : {
             "type" : "integer",
             "title" : "Reward Count"
+          },
+          "pro_until" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Pro Until"
           }
         },
-        "required" : [ "can_redeem", "code", "redeem_until", "redeemed", "reward_count", "rewarded" ],
+        "required" : [ "can_redeem", "code", "pro_until", "redeem_until", "redeemed", "reward_count", "rewarded" ],
         "title" : "InviteMe"
       },
       "TransferCodeResponse" : {

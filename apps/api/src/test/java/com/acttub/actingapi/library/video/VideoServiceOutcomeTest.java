@@ -45,7 +45,7 @@ class VideoServiceOutcomeTest {
     final UUID copyCleanup = UUID.randomUUID();
 
     VideoView video(String posterKey, Instant purgedAt) {
-        return new VideoView(UUID.randomUUID(), "videos/u/r.mp4", "video/mp4", 100, 9000, false, purgedAt, clock.instant(), 0, 0,
+        return new VideoView(UUID.randomUUID(), "videos/u/r.mp4", "video/mp4", 100, 9000, false, purgedAt, clock.instant(), 0, 0, null,
                 null, null, posterKey, null);
     }
 

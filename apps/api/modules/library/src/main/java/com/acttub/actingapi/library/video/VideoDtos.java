@@ -51,6 +51,8 @@ final class VideoDtos {
             @Schema(nullable = true) Instant purgedAt,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant createdAt,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) VideoUsage usage,
+            @Schema(nullable = true, description = "이 영상으로 한 가장 최근 연습의 이름. 대본을 보며 찍었으면 대본 이름이다. 연습이 없거나 이름이 없으면 null")
+            String practiceTitle,
             @Schema(nullable = true) String playbackUrl,
             @Schema(nullable = true) Instant playbackExpiresAt,
             @Schema(nullable = true) String posterUrl) {
@@ -65,6 +67,7 @@ final class VideoDtos {
                     view.purgedAt(),
                     view.createdAt(),
                     new VideoUsage(view.practiceCount(), view.entryCount()),
+                    view.practiceTitle(),
                     view.playbackUrl(),
                     view.playbackExpiresAt(),
                     view.posterUrl());

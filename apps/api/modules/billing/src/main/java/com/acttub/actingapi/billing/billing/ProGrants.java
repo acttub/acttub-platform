@@ -23,4 +23,7 @@ public interface ProGrants {
 
     /** 이 사람이 {@code since} 부터 이 사유로 받은 기간의 수. 기간의 시작이 아니라 받은 시각으로 센다. */
     int countSince(UUID userId, String reason, Instant since);
+
+    /** 받은 기간이 모두 끝나는 때. 뒤에 이어 붙은 기간까지 센다. 남은 기간이 없으면 null. */
+    Instant grantedUntil(UUID userId, Instant now);
 }

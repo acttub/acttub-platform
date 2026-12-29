@@ -21,9 +21,10 @@ final class InviteDtos {
      * @param canRedeem 지금 코드를 넣을 수 있음(아직 안 넣었고 가입 뒤 기간 안)
      * @param redeemUntil 넣을 수 있는 마지막 시각. 넣을 수 없으면 null
      * @param rewardCount 친구 초대로 받은 Pro 기간 수(앱이 늘어난 것을 보고 지급 이벤트를 남긴다)
+     * @param proUntil 초대 보상을 받은 사람의 Pro 기간이 끝나는 때. 받은 적이 없거나 이미 끝났으면 null
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record InviteMe(String code, boolean canRedeem, @Schema(nullable = true) Instant redeemUntil, boolean redeemed,
-            boolean rewarded, int rewardCount) {
+            boolean rewarded, int rewardCount, @Schema(nullable = true) Instant proUntil) {
     }
 }

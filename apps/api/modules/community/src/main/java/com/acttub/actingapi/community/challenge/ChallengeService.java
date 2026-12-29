@@ -56,7 +56,6 @@ public class ChallengeService {
     }
     public ChallengeRepository.ChallengeList list(UUID viewer, String tab, String query, String rawCursor) {
         String normalized = ChallengeRules.normalize(query);
-        if (normalized.codePointCount(0, normalized.length()) < 2) normalized = "";
         ChallengeRepository.Position cursor;
         try { cursor = ChallengeRepository.Position.decode(rawCursor, tab, viewer, normalized); }
         catch (IllegalArgumentException | java.time.format.DateTimeParseException invalid) {

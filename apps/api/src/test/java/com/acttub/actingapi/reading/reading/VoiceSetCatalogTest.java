@@ -35,13 +35,14 @@ class VoiceSetCatalogTest {
     }
 
     @Test
-    @DisplayName("reading.cloud-voice: Gemini 서버의 고품질 목록은 「10대」~「50대」이고 메뉴가 여자 F2·F4·F1·F3·F5, 남자 M1·M4·M3·M2·M5 순서다")
+    @DisplayName("reading.cloud-voice: Gemini 서버의 고품질 목록은 느낌을 말하는 이름이고 메뉴가 여자 F2·F3·F1·F4·F5, 남자 M5·M2·M3·M1·M4 순서다")
     void theRealFileHasTheGeminiMenu() {
         VoiceSet cloud = new VoiceSetCatalog(MAPPER, GeminiVoiceEngine.ID).set(Engine.CLOUD);
         assertThat(cloud.engine()).isEqualTo("cloud");
-        assertThat(cloud.female()).extracting(VoiceSlot::preset).containsExactly("F2", "F4", "F1", "F3", "F5");
-        assertThat(cloud.male()).extracting(VoiceSlot::preset).containsExactly("M1", "M4", "M3", "M2", "M5");
-        assertThat(cloud.female()).extracting(slot -> slot.name().ko()).containsExactly("10대", "20대", "30대", "40대", "50대");
+        assertThat(cloud.female()).extracting(VoiceSlot::preset).containsExactly("F2", "F3", "F1", "F4", "F5");
+        assertThat(cloud.male()).extracting(VoiceSlot::preset).containsExactly("M5", "M2", "M3", "M1", "M4");
+        assertThat(cloud.female()).extracting(slot -> slot.name().ko()).containsExactly("부드러운", "명랑한", "단정한", "밝은", "차분한");
+        assertThat(cloud.male()).extracting(slot -> slot.name().ko()).containsExactly("따뜻한", "밝은", "묵직한", "담백한", "활기찬");
     }
 
     @Test
@@ -85,7 +86,7 @@ class VoiceSetCatalogTest {
     @DisplayName("SOMA-1265·1266: 자리가 다섯이 아니거나, 겹치거나, 모르는 스타일·목록마다 다른 스타일·빈 이름·목록 밖 주소·없는 샘플·목록이 빠진 자료, 서버 엔진의 목록이 없는 경우는 부팅을 막는다")
     void brokenFilesFailTheBoot() throws IOException {
         assertBroken(root -> ((tools.jackson.databind.node.ArrayNode) root.path("device").path("female")).remove(4), "device.female");
-        assertBroken(root -> slot(root, "gemini", "male", 1).put("preset", "M1"), "gemini.male[1].preset=M1");
+        assertBroken(root -> slot(root, "gemini", "male", 1).put("preset", "M5"), "gemini.male[1].preset=M5");
         assertBroken(root -> slot(root, "device", "female", 0).put("preset", "M1"), "device.female[0].preset=M1");
         assertBroken(root -> slot(root, "device", "male", 2).put("device_style", "M6"), "device.male[2].device_style=M6");
         assertBroken(root -> ((ObjectNode) slot(root, "device", "female", 3).path("name")).put("en", " "), "device.female[3].name");
@@ -95,7 +96,7 @@ class VoiceSetCatalogTest {
                 "device.female[0].sample_url");
         assertBroken(root -> root.remove("gemini"), "gemini");
         assertBroken(root -> root.remove("s3-pro"), "s3-pro");
-        assertBroken(root -> slot(root, "gemini", "male", 0).put("device_style", "M1"), "M1 의 device_style 이 목록마다 다르다");
+        assertBroken(root -> slot(root, "gemini", "male", 3).put("device_style", "M1"), "M1 의 device_style 이 목록마다 다르다");
         assertBroken(root -> slot(root, "s3-pro", "female", 2).put("device_style", "F3"), "F3 의 device_style 이 목록마다 다르다");
         assertThatThrownBy(() -> VoiceSetCatalog.parse(realFile(), ANY_SAMPLE, "device"))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("device");

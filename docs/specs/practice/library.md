@@ -13,7 +13,7 @@
 ## 입력·출력
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
-| `GET /v2/videos` | `filter`(all·recent7·favorite), `cursor` | `VideoList` 200(`{videos, next_cursor}`, 포스터 주소 있음, 재생 주소 없음. 파일을 파기한 영상도 `purged_at`과 함께 온다) | 필터 값 오류 422(배열) |
+| `GET /v2/videos` | `filter`(all·recent7·favorite), `cursor` | `VideoList` 200(`{videos, next_cursor}`, 포스터 주소와 그 영상으로 한 가장 최근 연습의 이름 `practice_title`(이름이 없으면 null) 있음, 재생 주소 없음. 파일을 파기한 영상도 `purged_at`과 함께 온다) | 필터 값 오류 422(배열) |
 | `GET /v2/videos/{video_id}` | video_id | `Video` 200(10분 서명 `playback_url`·`playback_expires_at`, `poster_url`, 사용처 `usage{practice_count, entry_count}`. 조회마다 새 주소) | `video_not_found` 404 |
 | `PATCH /v2/videos/{video_id}` | 필수 `favorite` (`VideoPatch`) | `Video` 200 | `video_not_found` 404 |
 | `DELETE /v2/videos/{video_id}` | video_id | 204 | `video_in_use` 422, `video_not_found` 404 |

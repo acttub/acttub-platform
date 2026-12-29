@@ -122,7 +122,8 @@ class PracticeController {
                     실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중
                     회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,
                     영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429
-                    guest_daily_analysis_limit), 무료 코칭 한도는 그만둔 회차일 때만 쓴다(429 free_daily_coaching_limit).""")
+                    guest_daily_analysis_limit), 무료 코칭 한도도 한 번 쓴다(429 free_daily_coaching_limit). 실패한 회차는
+                    세지 않으므로 오늘 다른 회차로 한도를 다 쓰지 않았으면 된다.""")
     @PostMapping("/{practice_id}/analyze")
     @ResponseStatus(HttpStatus.CREATED)
     Practice retryPracticeAnalysis(

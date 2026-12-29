@@ -95,7 +95,7 @@ class CloudVoiceIT {
     void reading_cast_voicesFollowTheEngineTheMemberWillHear() throws Exception {
         JsonNode cloud = status("/v2/reading/voice/status").path("voices");
         assertThat(cloud.path("engine").stringValue(null)).isEqualTo("cloud");
-        assertThat(cloud.path("female")).extracting(slot -> slot.path("preset").stringValue(null)).containsExactly("F2", "F4", "F1", "F3", "F5");
+        assertThat(cloud.path("female")).extracting(slot -> slot.path("preset").stringValue(null)).containsExactly("F2", "F3", "F1", "F4", "F5");
         assertThat(cloud.path("female").get(0).path("sample_url").stringValue(null))
                 .isEqualTo("/v2/public/reading/voice-samples/gemini-aoede.m4a");
 

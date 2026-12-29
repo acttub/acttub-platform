@@ -256,8 +256,8 @@ test('고품질 목소리를 쓰는 중이면(이 대본의 첫 리딩 여부까
   jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: true, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0 });
   await show();
 
-  expect(await screen.findByText('10대')).toBeOnTheScreen();
-  expect(screen.getByText('30대')).toBeOnTheScreen();
+  expect(await screen.findByText('담백한')).toBeOnTheScreen();
+  expect(screen.getByText('단정한')).toBeOnTheScreen();
   expect(api.getCloudVoiceStatus).toHaveBeenCalledWith({ scriptId: getCurrent()?.id });
   await fireEvent.press(previewButtons()[1]);
   await waitFor(() => expect(engine.play).toHaveBeenCalledWith(`${SAMPLES}/gemini-kore.m4a`));

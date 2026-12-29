@@ -284,12 +284,11 @@ class PracticeRepository {
             if (!lockUsableVideo(userId, source.videoId())) {
                 return new Started(StartOutcome.VIDEO_NOT_READY, null);
             }
-            // 무료 코칭 한도는 사용자가 그만두고 다시 하는 것만 센다. 우리 쪽 실패로 닫힌 회차는 이미 센 그 회차다.
-            boolean gaveUp = "cancelled".equals(closeReason);
-            if ((gaveUp || quota == null || quota.kind() != Quota.Kind.SESSIONS) && overQuota(userId, quota)) {
+            if (overQuota(userId, quota)) {
                 return new Started(StartOutcome.QUOTA, null);
             }
-            if (gaveUp) {
+            // 그만둔 회차는 이미 한 번 쓴 것이라 표시를 하나 더 남긴다. 분석이 실패한 회차는 세지 않았으니 되살아나면서 한 번 든다.
+            if ("cancelled".equals(closeReason)) {
                 practices.markUse(UUID.randomUUID(), userId, now, false, now);
             }
             stages.retried(practiceId, now);

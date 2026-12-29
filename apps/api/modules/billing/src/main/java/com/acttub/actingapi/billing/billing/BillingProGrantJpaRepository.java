@@ -47,6 +47,10 @@ interface BillingProGrantJpaRepository extends Repository<BillingProGrantEntity,
             """)
     int countSince(UUID userId, String reason, Instant since);
 
+    @Override
+    @Query("select max(g.endsAt) from BillingProGrantEntity g where g.userId = :userId and g.endsAt > :now")
+    Instant grantedUntil(UUID userId, Instant now);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from BillingProGrantEntity g where g.userId = :userId")
     void deleteForWithdrawal(UUID userId);

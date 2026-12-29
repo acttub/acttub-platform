@@ -61,7 +61,7 @@ class InviteLedger {
         return transaction.execute(tx -> invites.attachCode(userId, code));
     }
 
-    public State state(UUID userId) {
+    public State state(UUID userId, Instant now) {
         return transaction.execute(tx -> {
             Optional<Instant> signedUpAt = accounts.signedUpAt(userId);
             if (signedUpAt.isEmpty()) {
@@ -70,7 +70,9 @@ class InviteLedger {
             List<Instant> rewardedAt = invites.rewardTimes(userId);
             boolean redeemed = !rewardedAt.isEmpty();
             boolean rewarded = redeemed && rewardedAt.getFirst() != null;
-            return new State(signedUpAt.get(), redeemed, rewarded, grants.count(userId, GRANT_REASON));
+            int rewardCount = grants.count(userId, GRANT_REASON);
+            return new State(signedUpAt.get(), redeemed, rewarded, rewardCount,
+                    rewardCount == 0 ? null : grants.grantedUntil(userId, now));
         });
     }
 
@@ -183,8 +185,9 @@ class InviteLedger {
      * @param redeemed 코드를 넣었음
      * @param rewarded 초대받은 사람으로 보상을 받았음
      * @param rewardCount 친구 초대로 받은 Pro 기간 수(초대한 사람·받은 사람 모두)
+     * @param proUntil 초대 보상을 받은 사람의 Pro 기간이 끝나는 때. 받은 적이 없거나 이미 끝났으면 null
      */
-    record State(Instant signedUpAt, boolean redeemed, boolean rewarded, int rewardCount) {
+    record State(Instant signedUpAt, boolean redeemed, boolean rewarded, int rewardCount, Instant proUntil) {
     }
 
     /** @param inviterId 초대한 사람이 보상을 받았으면 그 사람, 아니면(월 상한·탈퇴) null */

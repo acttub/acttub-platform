@@ -214,9 +214,9 @@ class InviteServiceTest {
             return Optional.of(candidate);
         }
 
-        public State state(UUID userId) {
+        public State state(UUID userId, Instant now) {
             calls.add("state");
-            return new State(signedUpAt, redeemed, false, 0);
+            return new State(signedUpAt, redeemed, false, 0, null);
         }
 
         public RedeemOutcome redeem(UUID inviteeId, String candidate, Instant now, Duration window) {
