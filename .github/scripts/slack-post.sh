@@ -6,6 +6,7 @@ set -euo pipefail
 
 if [ -z "${WEBHOOK:-}" ]; then
   echo "Slack 웹훅 미설정 — 통지를 건너뜁니다."
+  cat > /dev/null # 읽지 않고 끝내면 글을 보내던 앞 명령이 끊긴 파이프로 실패한다
   exit 0
 fi
 

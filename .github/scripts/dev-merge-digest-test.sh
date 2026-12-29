@@ -73,6 +73,8 @@ case "$got" in *@*) fail "머지 있음: 메시지에 @ 가 있다" ;; esac
 run "$prs" ''
 [ "$(cat "$WORK/status")" = 0 ] || fail "웹훅 없음: 종료 코드 $(cat "$WORK/status")"
 [ ! -e "$WORK/payload" ] || fail "웹훅 없음: Slack 에 보냈다"
+# 글이 늦게 와도 끝까지 받아, 보내는 쪽이 끊긴 파이프로 실패하지 않는다.
+(sleep 0.3; echo 글) | WEBHOOK='' "$(dirname "$SCRIPT")/slack-post.sh" > /dev/null || fail "웹훅 없음: 늦게 온 글에서 실패했다"
 
 # Slack 이 거절하면 실행이 실패해 알림을 조용히 잃지 않는다.
 CURL_FAIL=1 run "$prs" 'https://hooks.slack.test/x'
