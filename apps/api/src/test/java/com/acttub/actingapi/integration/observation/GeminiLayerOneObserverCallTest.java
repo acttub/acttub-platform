@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.library.video.domain.VideoRules;
+import com.acttub.actingapi.library.video.VideoRules;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import tools.jackson.databind.ObjectMapper;

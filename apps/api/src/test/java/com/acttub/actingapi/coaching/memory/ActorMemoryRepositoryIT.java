@@ -22,8 +22,6 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.coaching.memory.adapter.db.PostgresActorMemoryStore;
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdates;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,7 +57,10 @@ class ActorMemoryRepositoryIT {
     JdbcTemplate jdbc;
 
     @Autowired
-    PostgresActorMemoryStore store;
+    ActorMemoryStore store;
+
+    @Autowired
+    ActorMemoryUpdates updates;
 
     @Autowired
     PlatformTransactionManager transactionManager;
@@ -95,7 +96,7 @@ class ActorMemoryRepositoryIT {
         assertThat(store.forPractice(actor, null)).containsEntry("goal", "어디서나 목표").hasSize(4);
         assertThat(store.forPractice(actor, foreign)).containsEntry("goal", "어디서나 목표").hasSize(4);
         assertThat(store.forPractice(UUID.randomUUID(), null)).isEmpty();
-        assertThat(store.current(actor, sceneA)).doesNotContainKey("coaching_profile").containsEntry("goal", "A 장면 목표");
+        assertThat(updates.current(actor, sceneA)).doesNotContainKey("coaching_profile").containsEntry("goal", "A 장면 목표");
     }
 
     @Test
@@ -219,6 +220,46 @@ class ActorMemoryRepositoryIT {
         assertThat(fields("actor_memories", target)).isEmpty();
     }
 
+    @Test
+    void profileMaterialKeepsRatedTurnsAndSceneFieldsInOrder() {
+        UUID actor = member();
+        UUID recent = talked(actor, "closed", 2, now, "action");
+        UUID old = talked(actor, "open", 1, now, null);
+        talked(actor, "open", 0, now, null);
+        talked(member(), "open", 2, now, null);
+        jdbc.update("UPDATE coach_conversations SET created_at=? WHERE practice_id=?",
+                utc(Instant.parse("2026-11-24T16:00:00Z")), recent);
+        jdbc.update("UPDATE coach_conversations SET created_at=? WHERE practice_id=?",
+                utc(now.minusSeconds(61 * 86400)), old);
+        jdbc.update("UPDATE practices SET character_context='장녀' WHERE id=?", recent);
+        jdbc.update("UPDATE coach_notes SET title='눈을 들기', next_take='한 박자 쉬기'");
+        jdbc.update("""
+                INSERT INTO note_ratings(id,user_id,practice_id,note_id,rating,comment,request_id)
+                SELECT ?,?,c.practice_id,n.id,'helpful','다시 해 봤어요',?
+                FROM coach_notes n JOIN coach_conversations c ON c.id=n.conversation_id WHERE c.practice_id=?
+                """, UUID.randomUUID(), actor, UUID.randomUUID(), recent);
+        memory(actor, "tone", "짧게", "actor", null, now);
+        memory(actor, "coaching_profile", "기존 맞춤 코칭", "agent", null, now);
+
+        var reply = new ProfileMaterial.Turn("actor", "말");
+        var conversation = new ProfileMaterial.Conversation("2026-11-25", "user_ended", 2,
+                List.of(new ProfileMaterial.Turn("ai", "말"), reply, reply), "helpful", "다시 해 봤어요", List.of());
+        assertThat(updates.profileMaterial(actor, now)).isEqualTo(new ProfileMaterial(
+                actor, List.of(conversation), Map.of("tone", "짧게"), "기존 맞춤 코칭",
+                List.of("망설임을 보여 주기", "문 앞에서 돌아선다", "장녀", "눈을 들기", "한 박자 쉬기")));
+    }
+
+    @Test
+    void aClosedAccountCannotEditOrCreateMemory() {
+        UUID actor = member();
+        memory(actor, "wants", "원래 값", "actor", null, now);
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", actor);
+
+        assertThat(store.writeAsActor(actor, "wants", "수정")).isNull();
+        assertThat(store.writeAsActor(actor, "goal", "추가")).isNull();
+        assertThat(store.list(actor)).extracting(ActorMemory::value).containsExactly("원래 값");
+    }
+
     // ---- 문장 ----
 
     @Test
@@ -237,7 +278,7 @@ class ActorMemoryRepositoryIT {
                 VALUES (?,?,'memory_update',?,?,?,'pending',0)
                 """, UUID.randomUUID(), actor, scheduled, UUID.randomUUID(), "a".repeat(64));
 
-        assertThat(store.idle(now)).extracting(ActorMemoryUpdates.Idle::practiceId).containsExactlyInAnyOrder(left, missed, suggested);
+        assertThat(updates.idle(now)).extracting(ActorMemoryUpdates.Idle::practiceId).containsExactlyInAnyOrder(left, missed, suggested);
     }
 
     @Test
@@ -246,24 +287,24 @@ class ActorMemoryRepositoryIT {
     void aConversationThatWentOnAfterItsMemoryJobIsScheduledAgain() {
         UUID actor = member();
         UUID resumed = talked(actor, "open", 2, now.minusSeconds(3 * 3600), null);
-        assertThat(store.schedule(actor, resumed, now.minusSeconds(2 * 3600))).isTrue();
+        assertThat(updates.schedule(actor, resumed, now.minusSeconds(2 * 3600))).isTrue();
         answers(resumed, 1, now.minusSeconds(3600));
         answers(resumed, 1, now.minusSeconds(3500));
-        assertThat(store.schedule(actor, resumed, now)).as("앞 작업이 아직 대기 중이다").isFalse();
+        assertThat(updates.schedule(actor, resumed, now)).as("앞 작업이 아직 대기 중이다").isFalse();
         jdbc.update("UPDATE ai_jobs SET status='succeeded' WHERE target_id=?", resumed);
-        assertThat(store.idle(now)).extracting(ActorMemoryUpdates.Idle::practiceId).containsExactly(resumed);
-        assertThat(store.schedule(actor, resumed, now)).isTrue();
+        assertThat(updates.idle(now)).extracting(ActorMemoryUpdates.Idle::practiceId).containsExactly(resumed);
+        assertThat(updates.schedule(actor, resumed, now)).isTrue();
         jdbc.update("UPDATE ai_jobs SET status='succeeded' WHERE target_id=?", resumed);
-        assertThat(store.schedule(actor, resumed, now)).as("더 답한 것이 없다").isFalse();
+        assertThat(updates.schedule(actor, resumed, now)).as("더 답한 것이 없다").isFalse();
 
         UUID reopened = talked(actor, "closed", 2, now.minusSeconds(3 * 3600), "action");
         jdbc.update("UPDATE coach_notes SET created_at=? WHERE conversation_id IN (SELECT id FROM coach_conversations WHERE practice_id=?)",
                 utc(now.minusSeconds(3 * 3600)), reopened);
-        assertThat(store.schedule(actor, reopened, now.minusSeconds(2 * 3600))).isTrue();
+        assertThat(updates.schedule(actor, reopened, now.minusSeconds(2 * 3600))).isTrue();
         jdbc.update("UPDATE ai_jobs SET status='succeeded' WHERE target_id=?", reopened);
         answers(reopened, 2, now.minusSeconds(3600));
-        assertThat(store.schedule(actor, reopened, now)).as("다시 연 대화").isFalse();
-        assertThat(store.idle(now)).isEmpty();
+        assertThat(updates.schedule(actor, reopened, now)).as("다시 연 대화").isFalse();
+        assertThat(updates.idle(now)).isEmpty();
     }
 
     @Test
@@ -278,7 +319,7 @@ class ActorMemoryRepositoryIT {
         assertThat(statementsOf(() -> store.forPractice(actor, null))).containsExactly(memoryRows);
         assertThat(statementsOf(() -> store.forPractice(actor, scene)))
                 .as("코치 시작이 지난다").containsExactly("select practices", memoryRows);
-        assertThat(statementsOf(() -> store.current(actor, scene))).containsExactly("select practices", memoryRows);
+        assertThat(statementsOf(() -> updates.current(actor, scene))).containsExactly("select practices", memoryRows);
         assertThat(statementsOf(() -> store.list(actor)))
                 .containsExactly("select actor_memories,practices");
         assertThat(statementsOf(() -> store.writeAsActor(actor, "tone", "담담하게")))
@@ -304,16 +345,16 @@ class ActorMemoryRepositoryIT {
             store.discard(target);
             return null;
         }))).containsExactly("delete actor_memories");
-        assertThat(statementsOf(() -> store.schedule(actor, scene, now))).as("끝나지 않은 회차")
+        assertThat(statementsOf(() -> updates.schedule(actor, scene, now))).as("끝나지 않은 회차")
                 .containsExactly("select users for update",
                         "select ai_jobs,coach_conversations,coach_messages,coach_notes,practices");
-        assertThat(statementsOf(() -> store.material(UUID.randomUUID()))).as("없는 회차")
+        assertThat(statementsOf(() -> updates.material(UUID.randomUUID()))).as("없는 회차")
                 .containsExactly("select analyses,practices");
-        assertThat(statementsOf(() -> store.idle(now)))
+        assertThat(statementsOf(() -> updates.idle(now)))
                 .containsExactly("select ai_jobs,coach_conversations,coach_messages,coach_notes,practices,users");
-        assertThat(statementsOf(() -> store.profileMaterial(UUID.randomUUID(), now))).as("없는 계정")
+        assertThat(statementsOf(() -> updates.profileMaterial(UUID.randomUUID(), now))).as("없는 계정")
                 .containsExactly("select users");
-        assertThat(statementsOf(() -> store.profileMaterial(actor, now))).as("대화가 없을 때")
+        assertThat(statementsOf(() -> updates.profileMaterial(actor, now))).as("대화가 없을 때")
                 .containsExactly("select users", "select coach_conversations,coach_messages,coach_notes,note_ratings,practices",
                         memoryRows);
     }

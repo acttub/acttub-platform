@@ -23,24 +23,9 @@ import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Part;
 
 /** 받아쓰기 모델에는 지시문·JSON 모드·MediaResolution을 보내면 안 된다(400). */
-public final class GeminiTranscriber implements SpeechAnalyzer, SpeechTranscriber {
+public record GeminiTranscriber(AudioExtractor extractor, GeminiGateway gateway, FailureReporter failureReporter,
+        LlmTelemetry telemetry) implements SpeechAnalyzer, SpeechTranscriber {
     static final String MODEL = "gemini-3.5-transcribe";
-    private final AudioExtractor extractor;
-    private final GeminiGateway gateway;
-    private final FailureReporter failureReporter;
-    private final LlmTelemetry telemetry;
-
-    GeminiTranscriber(
-            AudioExtractor extractor,
-            GeminiGateway gateway,
-            FailureReporter failureReporter,
-            LlmTelemetry telemetry) {
-        this.extractor = extractor;
-        this.gateway = gateway;
-        this.failureReporter = failureReporter;
-        this.telemetry = telemetry;
-    }
-
     @Override
     public SpeechAnalysis analyze(Path media, Duration longest, UUID practiceSessionId, UUID userId) {
         Path audio = extractor.extract(media, longest);

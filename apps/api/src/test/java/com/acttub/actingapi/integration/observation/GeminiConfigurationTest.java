@@ -119,10 +119,10 @@ class GeminiConfigurationTest {
 
     @Test
     void consumersAskForTheirOwnFeatureClient() throws Exception {
-        assertThat(qualifierOf(Class.forName("com.acttub.actingapi.reading.reading.adapter.ReadingConfiguration"),
+        assertThat(qualifierOf(Class.forName("com.acttub.actingapi.reading.reading.ReadingConfiguration"),
                 "voiceEngine")).isEqualTo("geminiTtsClient");
         assertThat(qualifierOfConstructor(Class.forName(
-                "com.acttub.actingapi.community.challenge.adapter.media.GeminiEntryModerationModel")))
+                "com.acttub.actingapi.community.challenge.GeminiEntryModerationModel")))
                 .isEqualTo("geminiChallengeClient");
         assertThat(qualifierOf(GeminiConfiguration.class, "geminiGateway")).isEqualTo("geminiClient");
     }

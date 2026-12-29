@@ -12,9 +12,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import com.acttub.actingapi.ActingApiApplication;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisContext;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisProcessor;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisResult;
+import com.acttub.actingapi.coaching.analysis.AnalysisContext;
+import com.acttub.actingapi.coaching.analysis.AnalysisProcessor;
+import com.acttub.actingapi.coaching.analysis.AnalysisResult;
 import com.acttub.actingapi.integration.llm.GeneratedText;
 import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
@@ -128,7 +128,7 @@ class WorkerShutdownReleaseIT {
         return new SpringApplicationBuilder(ActingApiApplication.class)
                 .initializers(context -> {
                     GenericApplicationContext registry = (GenericApplicationContext) context;
-                    registry.registerBean(com.acttub.actingapi.coaching.analysis.app.DurationResolver.class,
+                    registry.registerBean(com.acttub.actingapi.coaching.analysis.DurationResolver.class,
                             () -> path -> 1_000, bean -> bean.setPrimary(true));
                     registry.registerBean(AnalysisProcessor.class, () -> stubs::analyze, bean -> bean.setPrimary(true));
                     registry.registerBean(TextGenerator.class, () -> stubs::generate, bean -> bean.setPrimary(true));

@@ -1,0 +1,17 @@
+coaching.practice.PracticeService|429|free_daily_coaching_limit | 1 | coaching.practice.FreeCoachingLimitTest
+# 보상형 광고 확인 콜백(SOMA-1067). 서명이 틀리면 403, Google 공개키를 못 받으면 503(AdMob 이 다시 보낸다).
+coaching.practice.CoachingRewardController|403|invalid_signature | 1 | coaching.practice.CoachingRewardControllerTest
+coaching.practice.CoachingRewardController|503|admob_keys_unavailable | 1 | coaching.practice.CoachingRewardControllerTest
+# 연습 회차·묶음(practice.start, practice.resume, practice.analyze). 409 는 코드만이고 진행 중 회차 id 는
+# 묶음 조회에서 얻는다.
+coaching.practice.PracticeService|404|session_not_found | 1 | reading.reading.ReadingVoiceCoachingIT
+coaching.practice.PracticeService|422|reading_voice_not_enough_audio | 1 | reading.reading.ReadingVoiceCoachingIT
+coaching.practice.PracticeService|403|member_only | 1 | coaching.practice.PracticeLifecycleIT
+coaching.practice.PracticeService|404|practice_not_found | 1 | coaching.practice.PracticeLifecycleIT
+coaching.practice.PracticeService|409|analysis_already_finished | 1 | coaching.practice.PracticeLifecycleIT
+coaching.practice.PracticeService|409|analysis_not_failed | 1 | coaching.practice.PracticeLifecycleIT
+coaching.practice.PracticeService|404|analysis_not_found | 1 | coaching.coach.CoachReadsProfileIT
+coaching.practice.PracticeService|409|practice_in_progress | 1 | coaching.practice.PracticeLifecycleIT
+coaching.practice.PracticeService|422|request_fingerprint_mismatch | 1 | coaching.practice.PracticeLifecycleIT
+coaching.practice.PracticeService|422|video_not_ready | 1 | coaching.practice.PracticeLifecycleIT
+coaching.practice.PracticeService|429|guest_daily_analysis_limit | 1 | coaching.practice.PracticeLifecycleIT

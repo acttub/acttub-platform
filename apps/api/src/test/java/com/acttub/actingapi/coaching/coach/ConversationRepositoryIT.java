@@ -21,15 +21,13 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.coaching.coach.CoachStoreFixture.Race;
 import com.acttub.actingapi.coaching.coach.CoachStoreFixture.Sent;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository.ConversationView;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Loaded;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Replay;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Saved;
-import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
+import com.acttub.actingapi.coaching.coach.ConversationRepository.ConversationView;
+import com.acttub.actingapi.coaching.coach.ConversationRepository.Loaded;
+import com.acttub.actingapi.coaching.coach.ConversationRepository.Replay;
+import com.acttub.actingapi.coaching.coach.ConversationRepository.Saved;
 import com.acttub.actingapi.support.AccountFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,8 +39,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
-import com.acttub.actingapi.coaching.coach.app.ScriptedCoach;
 
 /**
  * 코치 대화 저장소(시작·답·대화 읽기·이어하기)가 내는 결과·잠금·경합·문장을 실제 PostgreSQL 에서 고정한다. 저장소를 네이티브 SQL

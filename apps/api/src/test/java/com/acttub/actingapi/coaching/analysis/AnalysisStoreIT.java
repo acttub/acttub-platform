@@ -24,13 +24,12 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.coaching.analysis.app.AnalysisResult;
-import com.acttub.actingapi.coaching.analysis.app.PracticeAnalysisStore;
 import com.acttub.actingapi.integration.observation.ObservationItem;
 import com.acttub.actingapi.integration.observation.ObservationPack;
 import com.acttub.actingapi.integration.observation.SpeechAnalysis;
 import com.acttub.actingapi.integration.observation.SpeechFacts;
 import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
+import com.acttub.actingapi.support.LockWaits;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.assertj.core.api.SoftAssertions;
@@ -43,7 +42,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 분석 저장소({@code PostgresPracticeAnalysisStore})가 내는 결과·잠금·경합·문장 수를 실제 PostgreSQL 에서 고정한다. 자기 표
+ * 분석 저장소({@code PracticeAnalysisStore})가 내는 결과·잠금·경합·문장 수를 실제 PostgreSQL 에서 고정한다. 자기 표
  * ({@code analyses})만 쓰는 문장(분석 기록 넣기)을 네이티브 SQL 에서 HQL 로 옮길 때 네이티브 구현에서 먼저 통과시킨 이 테스트가
  * 그대로 통과해야 한다(apps/api/CONTRACT.md §5-9). 다른 기능의 표를 읽고 쓰는 문장은 네이티브로 남겨 문장 테스트에서만 본다.
  *
@@ -164,7 +163,7 @@ class AnalysisStoreIT {
             insertRecord(probe, committed.practice, "{\"other\": true}");
             Future<UUID> blocked = pool.submit(() -> store.complete(committed.id, committed.lease,
                     new AnalysisResult(pack(List.of()), false, 9_000), "model-a", now));
-            assertThat(awaitStatementWaitingOn("practices")).startsWith("select");
+            assertThat(LockWaits.await(jdbc, "practices")).startsWith("select");
             probe.commit();
             assertThat(blocked.get(20, TimeUnit.SECONDS)).isNotNull();
         } finally {
@@ -179,7 +178,7 @@ class AnalysisStoreIT {
             insertRecord(probe, rolledBack.practice, "{\"other\": true}");
             Future<UUID> blocked = pool.submit(() -> store.complete(rolledBack.id, rolledBack.lease,
                     new AnalysisResult(pack(List.of()), false, 9_000), "model-a", now));
-            awaitStatementWaitingOn("practices");
+            LockWaits.await(jdbc, "practices");
             probe.rollback();
             UUID id = blocked.get(20, TimeUnit.SECONDS);
             assertThat(jdbc.queryForObject("SELECT id FROM analyses WHERE practice_id=?", UUID.class, rolledBack.practice))
@@ -199,7 +198,7 @@ class AnalysisStoreIT {
             execute(probe, "SELECT 1 FROM users WHERE id=? FOR UPDATE", job.owner);
             Future<UUID> blocked = pool.submit(() -> store.complete(job.id, job.lease,
                     new AnalysisResult(pack(List.of()), false, 9_000), "model-a", now));
-            assertThat(awaitStatementWaitingOn("users")).contains("for update");
+            assertThat(LockWaits.await(jdbc, "users")).contains("for update");
             execute(probe, "UPDATE videos SET user_id=? WHERE id=?", member, job.video);
             execute(probe, "UPDATE practices SET user_id=? WHERE id=?", member, job.practice);
             execute(probe, "UPDATE ai_jobs SET user_id=? WHERE id=?", member, job.id);
@@ -466,22 +465,5 @@ class AnalysisStoreIT {
             statement.setString(3, record);
             statement.execute();
         }
-    }
-
-    /** 그 표를 쓰는 문장이 잠금을 기다리면 그 문장을 소문자로 낸다. */
-    private String awaitStatementWaitingOn(String table) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(10);
-        while (Instant.now().isBefore(deadline)) {
-            List<String> waiting = jdbc.queryForList("""
-                    SELECT query FROM pg_stat_activity
-                    WHERE datname=current_database() AND wait_event_type='Lock'
-                      AND query ILIKE ?
-                    """, String.class, "%" + table + "%");
-            if (!waiting.isEmpty()) {
-                return waiting.getFirst().strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
-            }
-            Thread.sleep(10);
-        }
-        throw new AssertionError("complete 가 잠금 뒤에서 기다리지 않았다");
     }
 }

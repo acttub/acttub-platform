@@ -1,0 +1,9 @@
+상한 8
+coaching/memory/ActorMemoryJpaRepository.java ai_jobs
+coaching/memory/ActorMemoryJpaRepository.java analyses
+coaching/memory/ActorMemoryJpaRepository.java coach_conversations
+coaching/memory/ActorMemoryJpaRepository.java coach_messages
+coaching/memory/ActorMemoryJpaRepository.java coach_notes
+coaching/memory/ActorMemoryJpaRepository.java note_ratings
+coaching/memory/ActorMemoryJpaRepository.java practices
+coaching/memory/ActorMemoryJpaRepository.java users

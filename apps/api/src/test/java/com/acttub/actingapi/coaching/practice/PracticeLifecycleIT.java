@@ -20,10 +20,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.practice.app.PracticeVideoPurge;
-import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
-import com.acttub.actingapi.account.profile.app.DeletedPracticePurge;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.account.profile.DeletedPracticePurge;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;

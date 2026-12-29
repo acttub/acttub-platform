@@ -1,0 +1,13 @@
+상한 12
+coaching/practice/PostgresPracticeStageTransitions.java ai_jobs
+coaching/practice/PostgresPracticeStageTransitions.java coach_conversations
+coaching/practice/PracticeJpaRepository.java ai_jobs
+coaching/practice/PracticeJpaRepository.java analyses
+coaching/practice/PracticeJpaRepository.java challenge_entries
+coaching/practice/PracticeJpaRepository.java coach_conversations
+coaching/practice/PracticeJpaRepository.java coach_messages
+coaching/practice/PracticeJpaRepository.java coach_notes
+coaching/practice/PracticeJpaRepository.java consent_documents
+coaching/practice/PracticeJpaRepository.java reading_sessions
+coaching/practice/PracticeJpaRepository.java user_consents
+coaching/practice/PracticeJpaRepository.java videos

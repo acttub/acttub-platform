@@ -17,7 +17,7 @@ import org.springframework.context.annotation.Import;
  * 하나를 함께 쓴다 — 설정이 다른 테스트마다 컨텍스트가 하나씩 더 떠 테스트 JVM 힙을 차지한다.
  *
  * <p>무료 한도({@code BILLING_FREE_LIMITS_ENABLED})를 켠 설정이다. 한도가 걸리지 않는 쪽은 Pro 회원으로 본다. 코치는
- * {@link com.acttub.actingapi.coaching.coach.app.ScriptedCoach} 가 대신한다.
+ * {@link ScriptedCoach} 가 대신한다.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

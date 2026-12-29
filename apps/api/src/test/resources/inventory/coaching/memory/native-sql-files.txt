@@ -1,0 +1,1 @@
+coaching/memory/ActorMemoryJpaRepository.java 15 남김: 회차·대화·노트 평가·분석·작업을 함께 읽는다. 장면 선택과 옛 대화는 DISTINCT ON·JSON·LATERAL을 쓰고, 기억 갱신은 users 행만 잠근다. 배우와 갱신 작업의 조건부 쓰기는 ON CONFLICT·RETURNING을 쓴다

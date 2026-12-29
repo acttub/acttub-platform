@@ -22,20 +22,19 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.account.transfer.app.GuestTransferService;
-import com.acttub.actingapi.coaching.practice.app.PracticeRepository;
-import com.acttub.actingapi.coaching.practice.app.PracticeRepository.CancelOutcome;
-import com.acttub.actingapi.coaching.practice.app.PracticeRepository.NewPractice;
-import com.acttub.actingapi.coaching.practice.app.PracticeRepository.Quota;
-import com.acttub.actingapi.coaching.practice.app.PracticeRepository.StartOutcome;
-import com.acttub.actingapi.coaching.practice.app.PracticeRepository.Started;
-import com.acttub.actingapi.coaching.practice.app.PracticeViews;
-import com.acttub.actingapi.coaching.practice.app.PracticeViews.GroupView;
-import com.acttub.actingapi.coaching.practice.app.PracticeViews.PracticeView;
-import com.acttub.actingapi.account.transfer.app.PracticeOwnership;
-import com.acttub.actingapi.coaching.practice.app.PracticeGroupErasure;
-import com.acttub.actingapi.library.video.app.VideoRepository;
+import com.acttub.actingapi.account.transfer.GuestTransferService;
+import com.acttub.actingapi.coaching.practice.PracticeRepository.CancelOutcome;
+import com.acttub.actingapi.coaching.practice.PracticeRepository.NewPractice;
+import com.acttub.actingapi.coaching.practice.PracticeRepository.Quota;
+import com.acttub.actingapi.coaching.practice.PracticeRepository.StartOutcome;
+import com.acttub.actingapi.coaching.practice.PracticeRepository.Started;
+import com.acttub.actingapi.coaching.practice.PracticeViews.GroupView;
+import com.acttub.actingapi.coaching.practice.PracticeViews.PracticeView;
+import com.acttub.actingapi.account.transfer.PracticeOwnership;
+import com.acttub.actingapi.library.video.VideoService;
+import com.acttub.actingapi.library.video.VideoView;
 import com.acttub.actingapi.support.LockWaits;
+import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -60,6 +60,7 @@ import org.springframework.transaction.support.TransactionTemplate;
     "JWT_SECRET=test-secret",
     SqlRecorder.PROPERTY
 })
+@Import(MutableClock.Fixture.class)
 class PracticeRepositoryIT {
 
     private static final String FINGERPRINT = "a".repeat(64);
@@ -81,7 +82,7 @@ class PracticeRepositoryIT {
     PracticeGroupErasure erasure;
 
     @Autowired
-    VideoRepository videos;
+    VideoService videos;
 
     @Autowired
     GuestTransferService transfers;
@@ -311,7 +312,7 @@ class PracticeRepositoryIT {
                 }
                 lock(probe, "SELECT 1 FROM " + each.table() + " WHERE id=? FOR KEY SHARE", each.row());
                 Future<?> waiting = pool.submit(each.write()::get);
-                String statement = awaitWaiting(each.waitingOn()).toLowerCase(Locale.ROOT);
+                String statement = LockWaits.await(jdbc, each.waitingOn());
                 probe.rollback();
                 waiting.get(20, TimeUnit.SECONDS);
                 assertThat(statement).as(each.waitingOn()).startsWith("select").contains("for update").doesNotContain("no key");
@@ -376,7 +377,7 @@ class PracticeRepositoryIT {
 
     @Test
     @DisplayName("한 사람의 두 일이 겹쳐도 교착 없이 둘 다 끝난다 — 시작·이어하기와 연습 삭제, 영상 파기와 연습 삭제. 모두 사용자 행부터 잡고 뒤의 것이 거기서 기다린다")
-    void overlappingWritesOfOnePersonDoNotDeadlock() throws Exception {
+    void overlappingWritesOfOnePersonDoNotDeadlock(@Autowired MutableClock clock) throws Exception {
         UUID actor = member();
         UUID video = video(actor);
         UUID deleted = practice(actor, null, 1, "closed", "conversation_closed", video);
@@ -397,10 +398,21 @@ class PracticeRepositoryIT {
 
         UUID purged = video(actor);
         UUID used = practice(actor, null, 1, "closed", "conversation_closed", purged);
-        Race<VideoRepository.Removed, List<UUID>> purgeAndDelete = overlapped("insert account_cleanup_operations",
-                () -> videos.purgeFile(actor, purged, now),
-                () -> erasure.erase(actor, used, now));
-        assertThat(purgeAndDelete.first().outcome()).isEqualTo(VideoRepository.RemoveOutcome.PURGED);
+        // 공개 서비스가 읽는 시계에도 이전 저장소 시험과 같은 시각을 준다.
+        Instant previous = clock.instant();
+        Race<VideoView, List<UUID>> purgeAndDelete;
+        clock.set(now);
+        try {
+            purgeAndDelete = overlapped("insert account_cleanup_operations",
+                    () -> videos.purgeFile(actor, purged),
+                    () -> erasure.erase(actor, used, now));
+        } finally {
+            clock.set(previous);
+        }
+        assertThat(purgeAndDelete.first().id()).isEqualTo(purged);
+        assertThat(purgeAndDelete.first().purgedAt()).isEqualTo(now);
+        assertThat(jdbc.queryForObject("SELECT purged_at FROM videos WHERE id=?", OffsetDateTime.class, purged).toInstant())
+                .isEqualTo(purgeAndDelete.first().purgedAt());
         assertThat(purgeAndDelete.second()).isNotNull();
     }
 
@@ -564,7 +576,7 @@ class PracticeRepositoryIT {
             }));
             await(held);
             Future<B> second = pool.submit(secondCall::get);
-            awaitWaiting(waitingOn);
+            LockWaits.await(jdbc, waitingOn);
             release.countDown();
             return new Race<>(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
         } finally {
@@ -702,23 +714,5 @@ class PracticeRepositoryIT {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(exc);
         }
-    }
-
-    /** 잠금을 기다리는 문장 가운데 {@code fragment} 를 담은 것. */
-    private String awaitWaiting(String fragment) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(10);
-        while (Instant.now().isBefore(deadline)) {
-            List<String> waiting = jdbc.queryForList("""
-                    SELECT regexp_replace(query, '\\s+', ' ', 'g') FROM pg_stat_activity
-                    WHERE datname=current_database() AND wait_event_type='Lock'
-                    """, String.class).stream()
-                    .filter(query -> query.toLowerCase(Locale.ROOT).contains(fragment))
-                    .toList();
-            if (!waiting.isEmpty()) {
-                return waiting.getFirst().strip();
-            }
-            Thread.sleep(10);
-        }
-        throw new AssertionError("'" + fragment + "' 를 담은 문장이 잠금 뒤에서 기다리지 않았다");
     }
 }

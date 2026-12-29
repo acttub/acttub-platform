@@ -1,0 +1,5 @@
+상한 4
+coaching/analysis/AnalysisJpaRepository.java ai_jobs
+coaching/analysis/AnalysisJpaRepository.java practices
+coaching/analysis/AnalysisJpaRepository.java upload_intents
+coaching/analysis/AnalysisJpaRepository.java videos
