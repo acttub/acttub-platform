@@ -1,5 +1,7 @@
 package com.acttub.actingapi.library.video.app;
 
+import java.util.UUID;
+
 /**
  * 영상 올리기가 끝났다(SOMA-780). 코칭이 첫 질문용 영상 준비(소리 검사·Gemini 올리기·처리 대기)를 이때 뒤에서 시작한다.
  *
@@ -8,7 +10,7 @@ package com.acttub.actingapi.library.video.app;
  */
 public interface VideoUploadWarmup {
     /** 미리 준비하지 않는다. */
-    VideoUploadWarmup NONE = (objectKey, etag, contentType) -> { };
+    VideoUploadWarmup NONE = (userId, objectKey, etag, contentType) -> { };
 
-    void uploaded(String objectKey, String etag, String contentType);
+    void uploaded(UUID userId, String objectKey, String etag, String contentType);
 }

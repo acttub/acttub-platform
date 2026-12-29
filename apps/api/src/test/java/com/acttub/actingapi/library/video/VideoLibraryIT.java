@@ -97,6 +97,10 @@ class VideoLibraryIT {
     FakeObjectStorage storage;
 
     @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("postgresStoredVideos")
+    com.acttub.actingapi.integration.storage.StoredVideos storedVideos;
+
+    @Autowired
     AccountCleanup cleanup;
 
     @Autowired
@@ -178,26 +182,114 @@ class VideoLibraryIT {
     }
 
     @Test
-    @DisplayName("practice.record: 확정 응답을 못 받은 기기가 31분 뒤 같은 요청 id 로 자리를 다시 받아 같은 키에 다시 압축한 파일을 올리고 "
-            + "다시 마무리 — 200 같은 영상, 행 하나이고 분석·코치가 견주는 검증값은 새 파일의 것이다(SOMA-1137)")
-    void practiceRecord_aReuploadAfterFinalizationRestampsTheEtag() throws Exception {
-        UUID requestId = UUID.randomUUID();
-        JsonNode intent = json(post("/v2/videos/intents").content(intentBody(requestId, "video/mp4", 1_000_000, 12_000)), 201);
+    @DisplayName("practice.record: 확정된 영상의 파일은 바뀌지 않는다 — 올린 자리에 다른 파일을 다시 올려도, 응답을 못 받은 기기가 31분 뒤 같은 요청 "
+            + "id 로 자리를 다시 받아 올려도 마무리는 200 같은 영상이고 파일과 검증값이 그대로다. 올린 자리는 주소의 시한 뒤에 지운다")
+    void practiceRecord_aFinalizedVideoNeverChanges() throws Exception {
+        String body = intentBody(UUID.randomUUID(), "video/mp4", 1_000_000, 12_000);
+        JsonNode intent = json(post("/v2/videos/intents").content(body), 201);
         deviceUploads(intent, 1_000_000);
-        String key = jdbc.queryForObject("SELECT object_key FROM upload_intents WHERE id=?", String.class, intentId(intent));
-        JsonNode created = json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 201);
-        UUID video = UUID.fromString(created.path("id").stringValue(null));
-        assertThat(comparedEtag(video)).isEqualTo(storage.head(key).etag());
+        String slot = storage.presigned.getLast();
+        UUID video = UUID.fromString(json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 201).path("id").stringValue(null));
+        String key = objectKey(video);
+        String etag = comparedEtag(video);
+        assertThat(key).isNotEqualTo(slot).doesNotContain(member.toString());
+        assertThat(etag).isEqualTo(storage.head(key).etag());
+
+        storage.etags.put(slot, "etag-replaced");
+        assertThat(json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 200).path("id").stringValue(null))
+                .isEqualTo(video.toString());
+        assertThat(storage.head(key).etag()).isEqualTo(etag);
+        assertThat(comparedEtag(video)).isEqualTo(etag);
 
         clock.advance(VideoRules.INTENT_TTL.plusMinutes(1));
-        JsonNode again = json(post("/v2/videos/intents").content(intentBody(requestId, "video/mp4", 1_000_000, 12_000)), 201);
-        assertThat(intentId(again)).as("같은 예약이 같은 키의 주소를 다시 준다").isEqualTo(intentId(intent));
-        storage.etags.put(key, "etag-recompressed");
+        cleanup.runDue();
+        assertThat(storage.objects).containsOnlyKeys(key);
+        JsonNode again = json(post("/v2/videos/intents").content(body), 201);
+        String spare = storage.presigned.getLast();
+        assertThat(intentId(again)).isEqualTo(intentId(intent));
+        assertThat(spare).isNotIn(slot, key);
+        storage.objects.put(spare, 1_000_000L);
         JsonNode replayed = json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 200);
-
         assertThat(replayed.path("id").stringValue(null)).isEqualTo(video.toString());
-        assertThat(comparedEtag(video)).isEqualTo("etag-recompressed");
+        assertThat(comparedEtag(video)).isEqualTo(etag);
         assertThat(count("videos")).isEqualTo(1);
+
+        clock.advance(VideoRules.INTENT_TTL.plusMinutes(1));
+        cleanup.runDue();
+        assertThat(storage.objects).containsOnlyKeys(key);
+    }
+
+    @Test
+    @DisplayName("practice.record: 예전에 올린 자리를 그대로 쓰는 영상 — 같은 요청 id 로 자리를 다시 받아도 영상과 다른 자리이고, 그 자리를 지울 때 영상이 남는다")
+    void practiceRecord_aVideoFinalizedBeforeCopiesKeepsItsFile() throws Exception {
+        String body = intentBody(UUID.randomUUID(), "video/mp4", 1_000_000, 12_000);
+        JsonNode intent = json(post("/v2/videos/intents").content(body), 201);
+        String slot = storage.presigned.getLast();
+        UUID video = seedVideo(member, 1_000_000, null);
+        jdbc.update("UPDATE videos SET object_key=? WHERE id=?", slot, video);
+        jdbc.update("UPDATE upload_intents SET status='finalized',video_id=?,etag='e',finalized_at=now() WHERE id=?", video, intentId(intent));
+        storage.objects.clear();
+        storage.objects.put(slot, 1_000_000L);
+
+        json(post("/v2/videos/intents").content(body), 201);
+        String spare = storage.presigned.getLast();
+        assertThat(spare).isNotEqualTo(slot);
+        storage.objects.put(spare, 1_000_000L);
+        json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 200);
+        clock.advance(VideoRules.INTENT_TTL.plusMinutes(1));
+        cleanup.runDue();
+
+        assertThat(storage.objects).containsOnlyKeys(slot);
+        assertThat(objectKey(video)).isEqualTo(slot);
+    }
+
+    @Test
+    @DisplayName("practice.record: 복사 뒤 확정하지 못하고 끊긴 마무리 — 다시 마무리하면 영상 하나가 생기고, 남은 복사본과 올린 자리는 장부가 지운다")
+    void practiceRecord_aCompletionCutAfterTheCopyCanBeRepeated() throws Exception {
+        JsonNode intent = json(post("/v2/videos/intents")
+                .content(intentBody(UUID.randomUUID(), "video/quicktime", 1_000, 1_000)), 201);
+        deviceUploads(intent, 1_000);
+        storage.afterCopy = copied -> { throw new IllegalStateException("connection lost"); };
+        assertThat(perform(post("/v2/videos/intents/{id}/complete", intentId(intent)), bearer).getStatus()).isEqualTo(500);
+        assertThat(count("videos")).isZero();
+        assertThat(storage.objects).as("올린 자리와 주인 없는 복사본").hasSize(2);
+
+        storage.afterCopy = null;
+        UUID video = UUID.fromString(json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 201).path("id").stringValue(null));
+        assertThat(objectKey(video)).endsWith(".mov");
+        clock.advance(VideoRules.INTENT_TTL.plusMinutes(1));
+        cleanup.runDue();
+        assertThat(storage.objects).containsOnlyKeys(objectKey(video));
+        assertThat(count("account_cleanup_operations")).isZero();
+        assertThat(count("videos")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("practice.record: 같은 예약의 마무리 둘이 겹침 — 둘 다 복사한 뒤라도 영상은 하나이고 201 과 200 이 같은 영상이며, 늦은 쪽의 복사본은 바로 지운다")
+    void practiceRecord_twoCompletionsOfOneIntentMakeOneVideo() throws Exception {
+        JsonNode intent = json(post("/v2/videos/intents").content(intentBody(UUID.randomUUID(), "video/mp4", 1_000, 1_000)), 201);
+        deviceUploads(intent, 1_000);
+        String slot = storage.presigned.getLast();
+        var bothCopied = new java.util.concurrent.CyclicBarrier(2);
+        storage.afterCopy = copied -> {
+            try {
+                bothCopied.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Exception failure) {
+                throw new IllegalStateException(failure);
+            }
+        };
+        List<MockHttpServletResponse> answers;
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> perform(post("/v2/videos/intents/{id}/complete", intentId(intent)), bearer));
+            var second = pool.submit(() -> perform(post("/v2/videos/intents/{id}/complete", intentId(intent)), bearer));
+            answers = List.of(first.get(), second.get());
+        }
+        assertThat(answers).extracting(MockHttpServletResponse::getStatus).containsExactlyInAnyOrder(201, 200);
+        UUID video = jdbc.queryForObject("SELECT id FROM videos", UUID.class);
+        for (var answer : answers) {
+            assertThat(mapper.readTree(answer.getContentAsString()).path("id").stringValue(null)).isEqualTo(video.toString());
+        }
+        assertThat(storage.objects).containsOnlyKeys(slot, objectKey(video));
     }
 
     @Test
@@ -215,6 +307,55 @@ class VideoLibraryIT {
         JsonNode created = json(post("/v2/videos/intents/{id}/complete", intentId(intent)).content("{\"face_mosaic\":true}"), 201);
         assertThat(LenientJson.longValue(created.path("byte_size"))).isEqualTo(1_000L);
         assertThat(count("videos")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("practice.record: 촬영 위치가 적힌 영상을 확정 — 보관함의 파일에는 위치가 없고 검증값은 그 파일의 것이다. "
+            + "영상으로 읽히지 않는 파일 — 422 video_not_ready 이고 영상이 생기지 않는다")
+    void practiceRecord_theStoredVideoCarriesNoLocation() throws Exception {
+        UUID request = UUID.randomUUID();
+        byte[] video = storage.putVideo("probe.mov");
+        JsonNode intent = json(post("/v2/videos/intents").content(intentBody(request, "video/quicktime", video.length, 4_000)), 201);
+        storage.putVideo(uploadedKey(intent));
+
+        json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 201);
+
+        String objectKey = jdbc.queryForObject("SELECT object_key FROM videos", String.class);
+        String stored = new String(storage.read(objectKey, 0, video.length), java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertThat(stored).hasSize(video.length).doesNotContain("37.5", "ISO6709");
+        assertThat(jdbc.queryForObject("SELECT etag FROM upload_intents", String.class)).isEqualTo(storage.head(objectKey).etag());
+
+        JsonNode broken = json(post("/v2/videos/intents").content(intentBody(UUID.randomUUID(), "video/mp4", 40, 4_000)), 201);
+        storage.put(uploadedKey(broken), java.util.Arrays.copyOf("\0\0\0\u0010ftypisom".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1), 40));
+        assertThat(json(post("/v2/videos/intents/{id}/complete", intentId(broken)), 422))
+                .isEqualTo(mapper.readTree("{\"detail\":\"video_not_ready\"}"));
+        assertThat(count("videos")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("practice.record: 이미 올라간 영상을 다시 쓰는 일은 파일이 남은 영상만 보고, 검증값은 그 영상을 확정한 예약에만 적는다")
+    void practiceRecord_theExpectedChecksumOfAStoredVideoCanBeReplaced() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            JsonNode intent = json(post("/v2/videos/intents").content(intentBody(UUID.randomUUID(), "video/mp4", 1_000, 4_000)), 201);
+            deviceUploads(intent, 1_000);
+            json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 201);
+        }
+        List<String> keys = storedVideos.videoKeys();
+        assertThat(keys).containsExactlyInAnyOrderElementsOf(jdbc.queryForList("SELECT object_key FROM videos", String.class)).hasSize(2);
+
+        storedVideos.expect(keys.getFirst(), null);
+        assertThat(etagOf(keys.getFirst())).isNull();
+        assertThat(etagOf(keys.getLast())).isNotNull();
+        storedVideos.expect(keys.getFirst(), "new");
+        assertThat(etagOf(keys.getFirst())).isEqualTo("new");
+
+        jdbc.update("UPDATE videos SET purged_at=now() WHERE object_key=?", keys.getFirst());
+        assertThat(storedVideos.videoKeys()).containsExactly(keys.getLast());
+    }
+
+    private String etagOf(String objectKey) {
+        return jdbc.queryForObject(
+                "SELECT u.etag FROM upload_intents u JOIN videos v ON v.id=u.video_id WHERE v.object_key=?", String.class, objectKey);
     }
 
     @Test
@@ -573,7 +714,7 @@ class VideoLibraryIT {
         assertThat(perform(delete("/v2/videos/{id}", video), bearer).getStatus()).isEqualTo(422);
         jdbc.update("DELETE FROM practices WHERE video_id=?", video);
         assertThat(perform(delete("/v2/videos/{id}", video), bearer).getStatus()).isEqualTo(204);
-        assertThat(count("account_cleanup_operations")).as("이미 파기된 영상에는 지울 객체가 없다").isZero();
+        assertThat(count("account_cleanup_operations")).as("이미 파기된 영상에는 지울 객체가 없다. 남은 하나는 새 영상의 올린 자리다").isEqualTo(1);
     }
 
     @Test
@@ -630,6 +771,7 @@ class VideoLibraryIT {
         UUID first = upload(guest.bearer(), 3_000, 11_000);
         clock.advance(Duration.ofSeconds(1));
         UUID second = upload(guest.bearer(), 4_000, 12_000);
+        List<String> files = List.of(objectKey(first), objectKey(second));
         assertThat(json(get("/v2/videos"), 200).path("videos")).as("이관 전 회원의 보관함은 비어 있다").isEmpty();
 
         transfer(guest);
@@ -640,7 +782,9 @@ class VideoLibraryIT {
         assertThat(jdbc.queryForList("SELECT user_id FROM videos", UUID.class)).containsOnly(member);
         assertThat(jdbc.queryForList("SELECT user_id FROM upload_intents", UUID.class))
                 .as("예약 장부도 함께 옮긴다").containsOnly(member);
-        assertThat(storage.objects).as("객체는 그대로고 주인만 바뀐다").hasSize(2);
+        clock.advance(VideoRules.INTENT_TTL.plusMinutes(1));
+        cleanup.runDue();
+        assertThat(storage.objects).as("객체는 그대로고 주인만 바뀐다").containsOnlyKeys(files);
         assertThat(json(get("/v2/videos/{id}", first), 200).path("playback_url").isNull()).isFalse();
 
         MockHttpServletResponse stale = perform(get("/v2/videos"), guest.bearer());
@@ -773,9 +917,11 @@ class VideoLibraryIT {
 
     /** 기기가 서명 주소로 PUT 하는 자리 — 가짜 저장소에 직접 넣는다. */
     private void deviceUploads(JsonNode intent, long byteSize) {
-        String key = jdbc.queryForObject(
-                "SELECT object_key FROM upload_intents WHERE id=?", String.class, intentId(intent));
-        storage.objects.put(key, byteSize);
+        storage.objects.put(uploadedKey(intent), byteSize);
+    }
+
+    private String uploadedKey(JsonNode intent) {
+        return jdbc.queryForObject("SELECT object_key FROM upload_intents WHERE id=?", String.class, intentId(intent));
     }
 
     /** 올릴 자리 받기 · 올리기 · 마무리를 한 번에. */
@@ -825,6 +971,16 @@ class VideoLibraryIT {
                 VALUES (?,?,?,?,?,CASE WHEN ?='public' THEN now() END,?,?)
                 """, id, challenge, owner, videoId, visibility, visibility, UUID.randomUUID(), "0".repeat(64));
         return id;
+    }
+
+    /** 그 영상으로 피드백을 요청한 글 하나. 글 API 는 커뮤니티의 것이라 행을 직접 넣는다. */
+    private void seedFeedbackPost(UUID owner, UUID videoId) {
+        UUID post = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO community_posts(id,category_id,author_id,title,body)
+                VALUES (?,(SELECT id FROM community_categories ORDER BY sort_order LIMIT 1),?,'글 제목','글 본문')
+                """, post, owner);
+        jdbc.update("INSERT INTO community_post_videos(id,video_id,duration_ms) VALUES (?,?,12000)", post, videoId);
     }
 
     private void seedTranscript(UUID videoId) {

@@ -38,10 +38,8 @@ class UploadIntentSweepScheduler {
         long started = System.nanoTime();
         int swept = 0;
         try {
-            // 한 번에 정해진 수만큼 닫는다. 닫을 것이 없을 때까지 이어서 비운다.
-            for (int batch = videos.sweepExpiredIntents(); batch > 0; batch = videos.sweepExpiredIntents()) {
-                swept += batch;
-            }
+            // 한 묶음만 닫고 남은 것은 다음 주기에 닫는다. 객체를 하나씩 지우므로 이어서 비우면 예약 작업이 함께 쓰는 스레드를 붙잡는다.
+            swept = videos.sweepExpiredIntents();
         } catch (RuntimeException failure) {
             failures.report(failure, new FailureContext("UploadIntentSweepScheduler.run"));
         } finally {

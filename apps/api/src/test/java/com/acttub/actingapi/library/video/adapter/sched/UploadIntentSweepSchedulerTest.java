@@ -40,15 +40,15 @@ class UploadIntentSweepSchedulerTest {
     }
 
     @Test
-    @DisplayName("practice.record 예약 정리: 닫을 예약이 없을 때까지 이어서 비운다")
-    void drainsUntilNothingIsLeft() {
+    @DisplayName("practice.record 예약 정리: 한 번에 한 묶음만 닫고 남은 것은 다음 주기에 닫는다")
+    void closesOneBatchPerRun() {
         VideoService videos = mock(VideoService.class);
-        when(videos.sweepExpiredIntents()).thenReturn(200, 3, 0);
+        when(videos.sweepExpiredIntents()).thenReturn(200, 3);
         RecordingFailureReporter reporter = new RecordingFailureReporter();
 
         new UploadIntentSweepScheduler(videos, reporter).run();
 
-        verify(videos, times(3)).sweepExpiredIntents();
+        verify(videos, times(1)).sweepExpiredIntents();
         assertThat(reporter.reports()).isEmpty();
     }
 

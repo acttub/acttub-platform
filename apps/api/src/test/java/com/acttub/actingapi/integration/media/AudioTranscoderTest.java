@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
  * 본다 — ffmpeg 가 없으면 그 하나는 건너뛰고 보고서에 남긴다.
  */
 class AudioTranscoderTest {
+    private static final Duration LONGEST = Duration.ofMinutes(3);
     @TempDir Path temporary;
 
     @Test
@@ -30,14 +31,15 @@ class AudioTranscoderTest {
     void transcodesToAacWithOneThreadAndPreservesTheSource() throws Exception {
         Path source = Files.writeString(temporary.resolve("line.webm"), "webm");
         var transcoder = new AudioTranscoder((command, timeout) -> {
-            assertThat(command).containsExactly("ffmpeg", "-y", "-threads", "1", "-i", source.toString(),
-                    "-vn", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", "-threads", "1", command.getLast());
+            assertThat(command).containsExactly("ffmpeg", "-y", "-threads", "1", "-max_pixels", "9437184", "-format_whitelist",
+                    "mov,matroska,webm,ogg,wav,w64,caf,mp3,aac,flac,amr,aiff", "-protocol_whitelist", "file", "-i", source.toString(),
+                    "-t", "180000ms", "-vn", "-af", "aselect='gte(sample_rate,4000)'", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", "-threads", "1", command.getLast());
             assertThat(command.getLast()).endsWith(".m4a");
             assertThat(timeout).isEqualTo(Duration.ofSeconds(120));
             Files.writeString(Path.of(command.getLast()), "m4a");
         });
 
-        Path output = transcoder.toM4a(source);
+        Path output = transcoder.toM4a(source, LONGEST);
 
         assertThat(output).exists().hasExtension("m4a").hasParent(source.toAbsolutePath().getParent());
         assertThat(source).hasContent("webm");
@@ -55,12 +57,12 @@ class AudioTranscoderTest {
             Files.writeString(output.get(), "partial");
             throw failure;
         });
-        assertThatThrownBy(() -> transcoder.toM4a(source)).isInstanceOf(AudioTranscoder.TranscodeFailed.class).hasCause(failure);
+        assertThatThrownBy(() -> transcoder.toM4a(source, LONGEST)).isInstanceOf(AudioTranscoder.TranscodeFailed.class).hasCause(failure);
         assertThat(output.get()).doesNotExist();
         assertThat(source).exists();
 
         var empty = new AudioTranscoder((command, timeout) -> output.set(Path.of(command.getLast())));
-        assertThatThrownBy(() -> empty.toM4a(source)).isInstanceOf(AudioTranscoder.TranscodeFailed.class)
+        assertThatThrownBy(() -> empty.toM4a(source, LONGEST)).isInstanceOf(AudioTranscoder.TranscodeFailed.class)
                 .hasRootCauseMessage("ffmpeg produced empty audio");
         assertThat(output.get()).doesNotExist();
     }
@@ -77,7 +79,7 @@ class AudioTranscoderTest {
                 .start().waitFor();
         assumeTrue(made == 0 && Files.size(webm) > 0, "ffmpeg 가 libopus 로 webm 을 만들지 못해 건너뛴다");
 
-        Path m4a = new AudioTranscoder().toM4a(webm);
+        Path m4a = new AudioTranscoder().toM4a(webm, LONGEST);
 
         assertThat(Files.size(m4a)).isPositive();
         byte[] head = Arrays.copyOfRange(Files.readAllBytes(m4a), 4, 8);

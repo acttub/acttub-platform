@@ -17,8 +17,14 @@ public interface VideoStorage {
     /** 재생용 GET 주소. 스토리지가 없으면 {@code null}. */
     String presignPlayback(String objectKey, int expiresInSeconds);
 
-    /** 올라온 객체의 크기와 검증값. 없으면 {@code null}. */
-    Stored head(String objectKey);
+    /** 올라온 객체. 크기·검증값과 앞부분을 한 번에 읽는다. 없으면 {@code null}. */
+    Uploaded open(String objectKey);
+
+    /**
+     * 저장소 안에서 새 키로 복사하며 촬영 위치와 기기 정보를 뺀다. 원본이 {@code source} 를 본 때 그대로가 아니거나 영상으로 읽히지 않으면
+     * {@code null} 이다.
+     */
+    Stored copy(String sourceKey, Uploaded source, String targetKey);
 
     /** 스토리지가 있는가. 없는 기동(로컬·일부 테스트)에서 포스터 워커는 아무것도 집지 않는다. */
     boolean configured();
@@ -30,5 +36,9 @@ public interface VideoStorage {
     void upload(String objectKey, String contentType, Path source);
 
     record Stored(long byteSize, String etag) {
+    }
+
+    /** @param start 앞부분. 영상인지 보고, 복사할 때 촬영 정보를 찾는 데 다시 쓴다 */
+    record Uploaded(Stored stored, String contentType, byte[] start) {
     }
 }

@@ -19,7 +19,8 @@ public interface VideoRepository {
 
     /**
      * 올릴 자리를 예약한다({@code upload_intents}). 같은 요청 id 의 재전송은 같은 예약이고, 같은 id 에 다른
-     * 본문이면 {@link ReserveOutcome#MISMATCH} 다.
+     * 본문이면 {@link ReserveOutcome#MISMATCH} 다. 이미 끝난 예약(확정·시한 지남)이면 아무 영상도 쓰지 않는 버릴 자리를 주고 그
+     * 삭제를 장부에 올린다 — 마무리 응답을 못 받은 기기는 다시 올리고 마무리해야 끝난다.
      *
      * @param quotaBytes 계정의 보관 총량 상한. 이미 넘었으면 예약하지 않는다
      */
@@ -38,8 +39,11 @@ public interface VideoRepository {
             Instant expiresAt) {
     }
 
-    /** @param objectKey 재전송이면 <b>먼저 예약한</b> 키다 — 부르는 쪽은 이 키로 주소를 다시 만든다 */
-    record Reserved(ReserveOutcome outcome, UUID intentId, String objectKey, Instant expiresAt) {
+    /**
+     * @param objectKey 주소를 만들 키. 재전송이면 <b>먼저 예약한</b> 키이고, 끝난 예약이면 버릴 자리다
+     * @param addressExpiresAt 그 주소가 끝나야 하는 시각. 이 뒤에 그 키의 객체를 지운다
+     */
+    record Reserved(ReserveOutcome outcome, UUID intentId, String objectKey, Instant expiresAt, Instant addressExpiresAt) {
     }
 
     enum ReserveOutcome {
@@ -59,20 +63,38 @@ public interface VideoRepository {
     IntentView findIntent(UUID userId, UUID intentId);
 
     /**
-     * @param videoId 이미 확정된 예약이면 그 영상. 아직이면 {@code null}
-     * @param etag 확정 때 저장소에서 확인한 검증값. 분석·코치가 내려받은 파일과 이 값을 견준다. 아직이면 {@code null}
+     * @param pending 아직 확정되지도 닫히지도 않았는가
+     * @param videoId 확정된 예약이면 그 영상. 아직이거나 그 영상을 지웠으면 {@code null}
      */
-    record IntentView(String objectKey, Instant expiresAt, UUID videoId, String etag) {
+    record IntentView(
+            String objectKey, String contentType, long byteSize, Instant expiresAt, boolean pending, UUID videoId) {
+    }
+
+    /**
+     * 올린 파일을 복사해 둘 새 키의 삭제를 장부에 먼저 올린다. 복사한 뒤 확정하지 못하고 끊겨도 장부가 그 복사본을 지운다.
+     *
+     * @return 장부의 id. {@link #complete} 가 확정하면서 거둔다
+     */
+    UUID scheduleCopyCleanup(UUID userId, String objectKey, Instant now);
+
+    /**
+     * 확정할 영상의 파일 — 올린 자리에서 새 키로 복사한 것이다.
+     *
+     * @param stored 복사한 뒤 저장소에서 확인한 크기와 검증값
+     * @param cleanupOperationId {@link #scheduleCopyCleanup} 이 돌려준 것
+     */
+    record Copy(UUID videoId, String objectKey, VideoStorage.Stored stored, UUID cleanupOperationId) {
     }
 
     /**
      * 예약을 확정해 보관함에 영상을 만든다. <b>사용자 행을 잠근 채</b> 총량을 다시 세고, 그 사이에 다른 요청이
      * 확정했으면 그 영상을 돌려준다({@link CompleteOutcome#REPLAYED}).
      *
-     * @param stored 저장소에서 확인한 실제 객체. 크기가 예약과 다르면 {@link CompleteOutcome#SIZE_MISMATCH}
+     * <p>영상 행은 복사한 키를 쓰고, 올린 자리는 주소의 시한 뒤에 지우도록 장부에 올린다. 확정하지 않으면 복사본을 지운다.
+     *
      * @param quotaBytes 계정의 보관 총량 상한. 이 확정으로 넘기면 {@link CompleteOutcome#QUOTA}
      */
-    Completed complete(UUID userId, UUID intentId, VideoStorage.Stored stored, long quotaBytes, Instant now);
+    Completed complete(UUID userId, UUID intentId, Copy copy, long quotaBytes, Instant now);
 
     /**
      * @param video 만들었거나(CREATED) 이미 있던(REPLAYED) 영상. 그 밖에는 {@code null}
@@ -90,18 +112,8 @@ public interface VideoRepository {
         /** 시한이 지났다 — 미확정 객체는 장부가 지운다. */
         EXPIRED,
         /** 이 확정이 총량을 넘긴다. */
-        QUOTA,
-        /** 올라온 객체의 크기가 예약과 다르다. */
-        SIZE_MISMATCH
+        QUOTA
     }
-
-    /**
-     * 확정된 예약의 검증값과 영상 크기를 저장소에서 다시 확인한 값으로 고쳐 적는다 — 예약을 다시 받은 기기가 같은 키에
-     * 다른 파일을 올린 뒤의 마무리 재전송이다. 크기가 총량에 들어가므로 사용자 행을 잠근다. 파기된 영상의 크기는 고치지 않는다.
-     *
-     * @return 고친 뒤의 영상. 없거나 남의 예약이거나 아직 확정 전이면 {@code null}
-     */
-    VideoView restamp(UUID userId, UUID intentId, VideoStorage.Stored stored, Instant now);
 
     /**
      * 시한이 지난 예약 하나를 치우고 그 객체의 삭제를 장부에 올린다 — 마무리가 늦게 왔을 때다.

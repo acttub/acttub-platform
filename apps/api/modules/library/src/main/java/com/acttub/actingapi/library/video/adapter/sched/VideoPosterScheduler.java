@@ -1,16 +1,12 @@
 package com.acttub.actingapi.library.video.adapter.sched;
 
 import com.acttub.actingapi.library.video.app.VideoPosterWorker;
-import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
-import com.acttub.actingapi.platform.observability.ScheduledTaskLog;
-import org.springframework.beans.factory.annotation.Qualifier;
+import com.acttub.actingapi.platform.observability.SingleThreadDrain;
+import jakarta.annotation.PreDestroy;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.stereotype.Component;
 
 /**
  * 포스터가 빈 영상을 채운다 (practice.library). 새 영상과 이 기능 이전의 영상(백필)이 같은 길이다.
@@ -22,57 +18,33 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  *
  * <p>ffmpeg 가 {@code FfmpegLock} 을 기다리는 동안 공용 스케줄러 스레드를 붙잡지 않도록 자기 스레드 하나에서 돈다.
  */
-@Configuration(proxyBeanMethods = false)
+@Component
 @ConditionalOnProperty(
         name = {"ANALYSIS_WORKER_ENABLED", "VIDEO_POSTER_ENABLED"},
         havingValue = "true",
         matchIfMissing = true)
 class VideoPosterScheduler {
-    private final VideoPosterWorker worker;
-    private final ThreadPoolTaskExecutor executor;
-    private final FailureReporter failures;
+    private final SingleThreadDrain thread;
 
-    VideoPosterScheduler(
-            VideoPosterWorker worker,
-            @Qualifier("videoPosterExecutor") ThreadPoolTaskExecutor executor,
-            FailureReporter failures) {
-        this.worker = worker;
-        this.executor = executor;
-        this.failures = failures;
-    }
-
-    @Bean("videoPosterExecutor")
-    static ThreadPoolTaskExecutor videoPosterExecutor() {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(1);
-        executor.setMaxPoolSize(1);
-        executor.setQueueCapacity(0);
-        executor.setThreadNamePrefix("video-poster-");
-        executor.setDaemon(true);
-        executor.setWaitForTasksToCompleteOnShutdown(true);
-        return executor;
+    VideoPosterScheduler(VideoPosterWorker worker, FailureReporter failures) {
+        // 일감이 있는 동안은 기다리지 않는다 — 한 번에 한 영상이고 ffmpeg 락이 차례를 정한다.
+        this.thread = new SingleThreadDrain(VideoPosterScheduler.class, "video-poster", failures, worker::runOnce);
     }
 
     @Scheduled(
             fixedDelayString = "${VIDEO_POSTER_POLL_INTERVAL_MS:10000}",
             initialDelayString = "${VIDEO_POSTER_INITIAL_DELAY_MS:30000}")
     void poll() {
-        if (executor.getActiveCount() > 0) {
-            return;
-        }
-        try {
-            executor.execute(this::drain);
-        } catch (TaskRejectedException ignored) {
-            // 이미 돌고 있으면 다음 폴에서 다시 본다.
-        }
+        thread.poll();
     }
 
-    private void drain() {
-        try {
-            // 일감이 있는 동안은 기다리지 않는다 — 한 번에 한 영상이고 ffmpeg 락이 차례를 정한다.
-            ScheduledTaskLog.drain("VideoPosterScheduler.drain", worker::runOnce);
-        } catch (RuntimeException failure) {
-            failures.report(failure, new FailureContext("VideoPosterScheduler.drain"));
-        }
+    /** 폴을 거치지 않고 부른 스레드에서 한 번 비운다. */
+    void drain() {
+        thread.drain();
+    }
+
+    @PreDestroy
+    void shutdown() {
+        thread.shutdown();
     }
 }

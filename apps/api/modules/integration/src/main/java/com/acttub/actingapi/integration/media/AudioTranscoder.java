@@ -23,13 +23,13 @@ public final class AudioTranscoder {
         this.runner = runner;
     }
 
-    /** {@code source} 옆에 {@code .m4a} 파일을 만든다. 원본은 그대로 둔다. */
-    public Path toM4a(Path source) {
+    /** {@code source} 옆에 {@code .m4a} 파일을 만든다. 앞에서부터 {@code longest} 까지만 담는다. 원본은 그대로 둔다. */
+    public Path toM4a(Path source, Duration longest) {
         try {
-            return Ffmpeg.produce(runner, TIMEOUT, source, "acttub-recording-", ".m4a", output -> List.of(
-                    "ffmpeg", "-y", "-threads", "1", "-i", source.toString(),
-                    "-vn", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart",
-                    "-threads", "1", output.toString()), "ffmpeg produced empty audio");
+            return Ffmpeg.produce(runner, FfmpegLock.REQUEST_WAIT, TIMEOUT, source, "acttub-recording-", ".m4a", output -> Ffmpeg.command(
+                    List.of("ffmpeg", "-y"), Ffmpeg.audio(source),
+                    List.of("-t", longest.toMillis() + "ms", "-vn", "-af", Ffmpeg.USABLE_SOUND,
+                            "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", "-threads", "1", output.toString())), "ffmpeg produced empty audio");
         } catch (Exception exception) {
             throw new TranscodeFailed(exception);
         }

@@ -1,8 +1,6 @@
 package com.acttub.actingapi.library.video.adapter.sched;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -13,7 +11,6 @@ import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 class VideoPosterSchedulerTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
@@ -29,17 +26,10 @@ class VideoPosterSchedulerTest {
     @DisplayName("practice.library 포스터: 분석 워커 스위치나 포스터 스위치 가운데 하나라도 꺼지면 스케줄러가 없다")
     void eitherSwitchTurnsThePosterSchedulerOff() {
         runner.withPropertyValues("ANALYSIS_WORKER_ENABLED=false")
-                .run(context -> assertThat(context).doesNotHaveBean(VideoPosterScheduler.class)
-                        .doesNotHaveBean("videoPosterExecutor"));
+                .run(context -> assertThat(context).doesNotHaveBean(VideoPosterScheduler.class));
         runner.withPropertyValues("VIDEO_POSTER_ENABLED=false")
                 .run(context -> assertThat(context).doesNotHaveBean(VideoPosterScheduler.class));
-        runner.run(context -> {
-            assertThat(context).hasNotFailed().hasSingleBean(VideoPosterScheduler.class);
-            ThreadPoolTaskExecutor executor = context.getBean("videoPosterExecutor", ThreadPoolTaskExecutor.class);
-            assertThat(executor.getMaxPoolSize()).isEqualTo(1);
-            assertThat(executor.getThreadNamePrefix()).isEqualTo("video-poster-");
-            assertThat(executor.isDaemon()).isTrue();
-        });
+        runner.run(context -> assertThat(context).hasNotFailed().hasSingleBean(VideoPosterScheduler.class));
     }
 
     @Test
@@ -48,29 +38,20 @@ class VideoPosterSchedulerTest {
         VideoPosterWorker worker = mock(VideoPosterWorker.class);
         when(worker.runOnce()).thenReturn(true, true, false);
         RecordingFailureReporter reporter = new RecordingFailureReporter();
-        ThreadPoolTaskExecutor executor = inline();
+        VideoPosterScheduler scheduler = new VideoPosterScheduler(worker, reporter);
 
-        new VideoPosterScheduler(worker, executor, reporter).poll();
+        scheduler.drain();
 
         verify(worker, times(3)).runOnce();
         assertThat(reporter.reports()).isEmpty();
 
         RuntimeException failure = new IllegalStateException("database is gone");
         when(worker.runOnce()).thenThrow(failure);
-        new VideoPosterScheduler(worker, executor, reporter).poll();
+        scheduler.drain();
         assertThat(reporter.reports()).singleElement().satisfies(report -> {
             assertThat(report.failure()).isSameAs(failure);
             assertThat(report.context()).isEqualTo("VideoPosterScheduler.drain");
         });
-    }
-
-    private static ThreadPoolTaskExecutor inline() {
-        ThreadPoolTaskExecutor executor = mock(ThreadPoolTaskExecutor.class);
-        when(executor.getActiveCount()).thenReturn(0);
-        doAnswer(invocation -> {
-            invocation.getArgument(0, Runnable.class).run();
-            return null;
-        }).when(executor).execute(any(Runnable.class));
-        return executor;
+        scheduler.shutdown();
     }
 }

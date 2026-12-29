@@ -11,7 +11,6 @@ import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.library.video.app.VideoObjectCleanup;
 import com.acttub.actingapi.library.video.app.VideoRepository;
 import com.acttub.actingapi.library.video.app.VideoRepository.PosterJob;
-import com.acttub.actingapi.library.video.app.VideoStorage;
 import com.acttub.actingapi.library.video.app.VideoViews.VideoPage;
 import com.acttub.actingapi.library.video.app.VideoViews.VideoView;
 import com.acttub.actingapi.library.video.domain.VideoRules;
@@ -41,6 +40,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 class PostgresVideoRepository implements VideoRepository {
     private final EntityManager entityManager;
     private final VideoJpaRepository videos;
+    /** 아직 확정되지도 닫히지도 않은 예약의 상태 값. */
+    private static final String PENDING = "pending";
+
     private final VideoTranscriptJpaRepository transcripts;
     private final TransactionTemplate transaction;
     private final VideoObjectCleanup cleanup;
@@ -66,7 +68,7 @@ class PostgresVideoRepository implements VideoRepository {
     public Reserved reserve(UUID userId, NewIntent intent, long quotaBytes, Instant now) {
         return transaction.execute(tx -> {
             List<Tuple> existing = NativeTuples.list(entityManager.createNativeQuery("""
-                    SELECT id,object_key,expires_at,request_fingerprint
+                    SELECT id,object_key,expires_at,request_fingerprint,status
                     FROM upload_intents
                     WHERE user_id=:userId
                       AND request_id=:requestId
@@ -76,16 +78,21 @@ class PostgresVideoRepository implements VideoRepository {
             if (!existing.isEmpty()) {
                 Tuple row = existing.getFirst();
                 if (!intent.fingerprint().equals(trimmed(row.get("request_fingerprint", String.class)))) {
-                    return new Reserved(ReserveOutcome.MISMATCH, null, null, null);
+                    return new Reserved(ReserveOutcome.MISMATCH, null, null, null, null);
                 }
-                return new Reserved(
-                        ReserveOutcome.REPLAYED,
-                        row.get("id", UUID.class),
-                        row.get("object_key", String.class),
-                        row.get("expires_at", Instant.class));
+                Instant expiresAt = row.get("expires_at", Instant.class);
+                if (PENDING.equals(row.get("status", String.class)) && now.isBefore(expiresAt)) {
+                    return new Reserved(ReserveOutcome.REPLAYED, row.get("id", UUID.class),
+                            row.get("object_key", String.class), expiresAt, expiresAt);
+                }
+                // 끝난 예약의 자리는 이미 지웠거나 지울 참이고, 예전에 확정한 영상은 그 자리를 그대로 쓴다. 새 자리를 준다.
+                String spare = VideoRules.slotKey(userId, UUID.randomUUID(), intent.contentType());
+                Instant spareExpiresAt = now.plus(VideoRules.INTENT_TTL);
+                cleanup.scheduleObjectDelete(userId, List.of(spare), now, spareExpiresAt);
+                return new Reserved(ReserveOutcome.REPLAYED, row.get("id", UUID.class), spare, expiresAt, spareExpiresAt);
             }
             if (storedBytes(userId) + intent.byteSize() > quotaBytes) {
-                return new Reserved(ReserveOutcome.QUOTA, null, null, null);
+                return new Reserved(ReserveOutcome.QUOTA, null, null, null, null);
             }
             UUID id = UUID.randomUUID();
             entityManager.createNativeQuery("""
@@ -105,14 +112,14 @@ class PostgresVideoRepository implements VideoRepository {
                     .setParameter("requestId", intent.requestId())
                     .setParameter("fingerprint", intent.fingerprint())
                     .executeUpdate();
-            return new Reserved(ReserveOutcome.CREATED, id, intent.objectKey(), intent.expiresAt());
+            return new Reserved(ReserveOutcome.CREATED, id, intent.objectKey(), intent.expiresAt(), intent.expiresAt());
         });
     }
 
     @Override
     public IntentView findIntent(UUID userId, UUID intentId) {
         List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT object_key,expires_at,video_id,etag
+                SELECT object_key,mime_type,size_bytes,expires_at,status,video_id
                 FROM upload_intents
                 WHERE id=:intentId
                   AND user_id=:userId
@@ -125,18 +132,28 @@ class PostgresVideoRepository implements VideoRepository {
         Tuple row = rows.getFirst();
         return new IntentView(
                 row.get("object_key", String.class),
+                row.get("mime_type", String.class),
+                row.get("size_bytes", Long.class),
                 row.get("expires_at", Instant.class),
-                row.get("video_id", UUID.class),
-                row.get("etag", String.class));
+                PENDING.equals(row.get("status", String.class)),
+                row.get("video_id", UUID.class));
     }
 
     @Override
-    public Completed complete(UUID userId, UUID intentId, VideoStorage.Stored stored, long quotaBytes, Instant now) {
+    public UUID scheduleCopyCleanup(UUID userId, String objectKey, Instant now) {
+        return transaction.execute(tx -> cleanup.scheduleObjectDelete(
+                userId, List.of(objectKey), now, now.plus(VideoRules.INTENT_TTL)));
+    }
+
+    @Override
+    public Completed complete(UUID userId, UUID intentId, Copy copy, long quotaBytes, Instant now) {
         return transaction.execute(tx -> {
-            // 사용자 행을 잡는다 — 겹쳐 온 확정 둘이 여기서 줄을 서므로 총량이 정확하다.
-            accountRows.lockRow(userId);
+            // 사용자 행을 잡는다 — 겹쳐 온 확정 둘이 여기서 줄을 서므로 총량이 정확하다. 복사하는 사이에 탈퇴했으면 만들지 않는다.
+            if (!accountRows.lockActive(userId)) {
+                return new Completed(CompleteOutcome.NOT_FOUND, null, discard(userId, copy, now));
+            }
             List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
-                    SELECT status,object_key,mime_type,size_bytes,duration_ms,expires_at,video_id
+                    SELECT status,object_key,mime_type,duration_ms,expires_at,video_id
                     FROM upload_intents
                     WHERE id=:intentId
                       AND user_id=:userId
@@ -145,68 +162,42 @@ class PostgresVideoRepository implements VideoRepository {
                     .setParameter("intentId", intentId)
                     .setParameter("userId", userId));
             if (rows.isEmpty()) {
-                return new Completed(CompleteOutcome.NOT_FOUND, null, List.of());
+                return new Completed(CompleteOutcome.NOT_FOUND, null, discard(userId, copy, now));
             }
             Tuple intent = rows.getFirst();
             UUID already = intent.get("video_id", UUID.class);
             if (already != null) {
-                return new Completed(CompleteOutcome.REPLAYED, find(userId, already), List.of());
+                return new Completed(CompleteOutcome.REPLAYED, find(userId, already), discard(userId, copy, now));
             }
-            if ("expired".equals(intent.get("status", String.class))) {
-                // 끝 상태다(practice.record). 총량을 넘어 닫힌 예약의 객체는 이미 삭제 장부에 올랐으므로 다시 올리지 않는다.
-                return new Completed(CompleteOutcome.EXPIRED, null, List.of());
+            if (!PENDING.equals(intent.get("status", String.class))) {
+                // 끝 상태다(practice.record). 자리의 객체는 닫을 때 이미 삭제 장부에 올랐으므로 다시 올리지 않는다.
+                return new Completed(CompleteOutcome.EXPIRED, null, discard(userId, copy, now));
             }
-            if (!now.isBefore(intent.get("expires_at", Instant.class))) {
+            if (storedBytes(userId) + copy.stored().byteSize() > quotaBytes) {
+                // 확정하지 않은 객체는 남지 않는다 — 기기가 올린 것과 복사본을 장부가 지운다.
+                expire(userId, intentId, intent, now);
+                return new Completed(CompleteOutcome.QUOTA, null, discard(userId, copy, now));
+            }
+            if (!cleanup.cancelObjectDelete(copy.cleanupOperationId())) {
+                // 복사가 자리의 수명보다 오래 걸려 장부가 복사본을 이미 지우기 시작했다. 자리도 시한이 지났다.
                 return new Completed(CompleteOutcome.EXPIRED, null, expire(userId, intentId, intent, now));
             }
-            long declared = intent.get("size_bytes", Long.class);
-            if (stored.byteSize() != declared) {
-                return new Completed(CompleteOutcome.SIZE_MISMATCH, null, List.of());
-            }
-            if (storedBytes(userId) + declared > quotaBytes) {
-                // 확정하지 않은 객체는 남지 않는다 — 기기가 올린 것을 장부가 지운다.
-                return new Completed(CompleteOutcome.QUOTA, null, expire(userId, intentId, intent, now));
-            }
-            UUID videoId = UUID.randomUUID();
             Integer durationMs = intent.get("duration_ms", Integer.class);
-            videos.insert(videoId, userId, intent.get("object_key", String.class), intent.get("mime_type", String.class),
-                    declared, durationMs == null ? 0 : durationMs, now);
+            videos.insert(copy.videoId(), userId, copy.objectKey(), intent.get("mime_type", String.class),
+                    copy.stored().byteSize(), durationMs == null ? 0 : durationMs, now);
+            cleanup.scheduleObjectDelete(userId, List.of(intent.get("object_key", String.class)), now,
+                    intent.get("expires_at", Instant.class));
             entityManager.createNativeQuery("""
                     UPDATE upload_intents
                     SET status='finalized',etag=:etag,finalized_at=:now,video_id=:videoId
                     WHERE id=:intentId
                     """)
-                    .setParameter("etag", stored.etag())
+                    .setParameter("etag", copy.stored().etag())
                     .setParameter("now", now.atOffset(ZoneOffset.UTC))
-                    .setParameter("videoId", videoId)
+                    .setParameter("videoId", copy.videoId())
                     .setParameter("intentId", intentId)
                     .executeUpdate();
-            return new Completed(CompleteOutcome.CREATED, find(userId, videoId), List.of());
-        });
-    }
-
-    @Override
-    public VideoView restamp(UUID userId, UUID intentId, VideoStorage.Stored stored, Instant now) {
-        return transaction.execute(tx -> {
-            // 크기는 총량에 든다 — 확정과 같은 사용자 행에서 줄을 선다.
-            accountRows.lockRow(userId);
-            List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
-                    UPDATE upload_intents
-                    SET etag=:etag
-                    WHERE id=:intentId
-                      AND user_id=:userId
-                      AND video_id IS NOT NULL
-                    RETURNING video_id
-                    """, Tuple.class)
-                    .setParameter("etag", stored.etag())
-                    .setParameter("intentId", intentId)
-                    .setParameter("userId", userId));
-            if (rows.isEmpty()) {
-                return null;
-            }
-            UUID videoId = rows.getFirst().get("video_id", UUID.class);
-            videos.resize(videoId, userId, stored.byteSize(), now);
-            return find(userId, videoId);
+            return new Completed(CompleteOutcome.CREATED, find(userId, copy.videoId()), List.of());
         });
     }
 
@@ -214,7 +205,7 @@ class PostgresVideoRepository implements VideoRepository {
     public List<UUID> expireIntent(UUID userId, UUID intentId, Instant now) {
         return transaction.execute(tx -> {
             List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
-                    SELECT object_key,video_id,status
+                    SELECT object_key,expires_at,status
                     FROM upload_intents
                     WHERE id=:intentId
                       AND user_id=:userId
@@ -226,7 +217,7 @@ class PostgresVideoRepository implements VideoRepository {
                 return List.of();
             }
             Tuple row = rows.getFirst();
-            if (row.get("video_id", UUID.class) != null || !"pending".equals(row.get("status", String.class))) {
+            if (!PENDING.equals(row.get("status", String.class))) {
                 return List.of();
             }
             return expire(userId, intentId, row, now);
@@ -237,7 +228,7 @@ class PostgresVideoRepository implements VideoRepository {
     public List<UUID> sweepExpiredIntents(Instant now) {
         return transaction.execute(tx -> {
             List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
-                    SELECT id,user_id,object_key
+                    SELECT id,user_id,object_key,expires_at
                     FROM upload_intents
                     WHERE status='pending'
                       AND expires_at<=:now
@@ -323,6 +314,8 @@ class PostgresVideoRepository implements VideoRepository {
     @Override
     public Removed delete(UUID userId, UUID videoId, Instant now) {
         return transaction.execute(tx -> {
+            // 회차 시작과 같은 순서다: 사용자 행 → 영상 행(apps/api/CONTRACT.md §5-2).
+            accountRows.lockRow(userId);
             VideoJpaRepository.LockedVideo locked = lock(userId, videoId);
             if (locked == null) {
                 return new Removed(RemoveOutcome.NOT_FOUND, null, List.of());
@@ -347,6 +340,7 @@ class PostgresVideoRepository implements VideoRepository {
     @Override
     public Removed purgeFile(UUID userId, UUID videoId, Instant now) {
         return transaction.execute(tx -> {
+            accountRows.lockRow(userId);
             VideoJpaRepository.LockedVideo locked = lock(userId, videoId);
             if (locked == null) {
                 return new Removed(RemoveOutcome.NOT_FOUND, null, List.of());
@@ -474,13 +468,19 @@ class PostgresVideoRepository implements VideoRepository {
         return videos.storedBytes(userId);
     }
 
-    /** 예약을 시한 지남으로 닫고 미확정 객체의 삭제를 <b>같은 트랜잭션에서</b> 장부에 올린다. */
+    /** 확정하지 않은 복사본을 지금 지운다. 먼저 올려 둔 삭제는 거둔다. */
+    private List<UUID> discard(UUID userId, Copy copy, Instant now) {
+        cleanup.cancelObjectDelete(copy.cleanupOperationId());
+        return List.of(cleanup.scheduleObjectDelete(userId, List.of(copy.objectKey()), now, now));
+    }
+
+    /** 예약을 시한 지남으로 닫고 미확정 객체의 삭제를 <b>같은 트랜잭션에서</b> 장부에 올린다. 주소가 살아 있으면 그 시한 뒤에 지운다. */
     private List<UUID> expire(UUID userId, UUID intentId, Tuple intent, Instant now) {
         entityManager.createNativeQuery("UPDATE upload_intents SET status='expired' WHERE id=:intentId")
                 .setParameter("intentId", intentId)
                 .executeUpdate();
         return List.of(cleanup.scheduleObjectDelete(
-                userId, List.of(intent.get("object_key", String.class)), now, now));
+                userId, List.of(intent.get("object_key", String.class)), now, intent.get("expires_at", Instant.class)));
     }
 
     private static VideoView view(Tuple row) {

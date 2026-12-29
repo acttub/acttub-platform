@@ -4,8 +4,8 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /** Decodes the full original audio without downmixing or a quiet-voice threshold. Not speech recognition. */
 public final class AudioSignalEvidence {
@@ -15,8 +15,12 @@ public final class AudioSignalEvidence {
     private static final java.util.logging.Logger LOGGER =
             java.util.logging.Logger.getLogger(AudioSignalEvidence.class.getName());
     private static final int ATTEMPTS = 2;
+    private static final Duration TIMEOUT = Duration.ofSeconds(90);
 
-    /** 파일은 읽었지만 ffmpeg 가 소리를 풀지 못함(오류 종료·소리 프레임 0개). 들을 소리가 없으니 무음과 같은 길로 보낸다. */
+    /**
+     * 파일은 읽었지만 ffmpeg 가 소리를 하나도 풀지 못함(오류 종료·소리 프레임 0개). 들을 소리가 없으니 무음과 같은 길로 보낸다. 군데군데
+     * 깨진 소리는 풀린 곳으로 판단한다 — 사람에게도 들리는 영상이다.
+     */
     static final class Undecodable extends IOException {
         Undecodable(String message) { super(message); }
     }
@@ -32,7 +36,7 @@ public final class AudioSignalEvidence {
             try {
                 return inspectOnce(source);
             } catch (IllegalStateException failure) {
-                if (Thread.currentThread().isInterrupted()) throw failure;
+                if (Thread.currentThread().isInterrupted() || failure.getCause() instanceof FfmpegLock.Busy) throw failure;
                 if (attempt >= ATTEMPTS) {
                     if (!(failure.getCause() instanceof Undecodable)) throw failure;
                     LOGGER.log(java.util.logging.Level.WARNING,
@@ -50,12 +54,14 @@ public final class AudioSignalEvidence {
         try {
             metadata = Files.createTempFile("coach-audio-evidence-", ".txt");
             Path output = metadata;
-            FfmpegLock.run(() -> {
-                run(List.of("ffmpeg", "-hide_banner", "-nostdin", "-xerror", "-loglevel", "error",
-                        "-threads", "1", "-i", source.toString(), "-map", "0:a:0", "-vn",
-                        "-af", "astats=metadata=1:reset=0:measure_perchannel=Number_of_NaNs+Number_of_Infs:"
+            FfmpegLock.run(FfmpegLock.REQUEST_WAIT, () -> {
+                measure(Ffmpeg.command(
+                        // 많이 깨졌을 때 스스로 오류로 끝나는 기준이 ffmpeg 버전마다 달라 끈다. 풀린 프레임 수로만 가른다.
+                        List.of("ffmpeg", "-hide_banner", "-nostdin", "-max_error_rate", "1", "-loglevel", "error"),
+                        Ffmpeg.audio(source),
+                        List.of("-map", "0:a:0", "-vn", "-af", "astats=metadata=1:reset=0:measure_perchannel=Number_of_NaNs+Number_of_Infs:"
                                 + "measure_overall=Peak_level+Number_of_samples,ametadata=mode=print:file=-",
-                        "-f", "null", "-"), output);
+                        "-f", "null", "-")), output);
                 return null;
             });
             try (BufferedReader lines = Files.newBufferedReader(metadata)) {
@@ -119,30 +125,12 @@ public final class AudioSignalEvidence {
         return maximum != Double.NEGATIVE_INFINITY;
     }
 
-    private static String tail(Path errors) {
+    /** 깨진 묶음마다 나오는 오류 글은 받지 않는다. 파일이 크면 그 글도 끝없이 커진다. */
+    private static void measure(List<String> command, Path output) throws Exception {
         try {
-            String text = Files.readString(errors).strip();
-            return text.substring(Math.max(0, text.length() - 300));
-        } catch (IOException | RuntimeException unreadable) {
-            return "";
-        }
-    }
-
-    private static void run(List<String> command, Path output) throws IOException, InterruptedException {
-        Path errors = Files.createTempFile("coach-audio-evidence-err-", ".txt");
-        Process process = new ProcessBuilder(command).redirectOutput(output.toFile())
-                .redirectError(errors.toFile()).start();
-        try {
-            if (!process.waitFor(90, TimeUnit.SECONDS)) throw new IOException("audio signal command timed out");
-            if (process.exitValue() != 0) {
-                throw new Undecodable("audio signal command failed: exit " + process.exitValue() + " " + tail(errors));
-            }
-        } finally {
-            if (process.isAlive()) {
-                process.destroyForcibly();
-                process.waitFor();
-            }
-            try { Files.deleteIfExists(errors); } catch (IOException ignored) { errors.toFile().deleteOnExit(); }
+            Ffmpeg.process("audio signal", ProcessBuilder.Redirect.to(output.toFile())).run(command, TIMEOUT);
+        } catch (Ffmpeg.ExitFailure failure) {
+            throw new Undecodable(failure.getMessage());
         }
     }
 }
