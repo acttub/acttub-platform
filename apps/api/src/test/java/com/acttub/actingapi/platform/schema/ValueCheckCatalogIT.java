@@ -149,26 +149,25 @@ class ValueCheckCatalogIT {
             "ck_user_signup_attributions_recorded_via",
             // Airbridge 기기 ID 임시 보관(V43)의 platform 은 컨트롤러의 상수로 거르고 Schema Entity 가 문자열로 매핑한다.
             "ck_user_airbridge_device_lookups_platform",
-            // 가입 직후 유입 경로 자기 응답(V38)의 값 목록은 domain 의 DiscoveryAnswer 상수가 들고 Schema Entity 가 문자열로 매핑한다.
+            // 가입 직후 유입 경로 자기 응답(V38)의 값 목록은 DiscoveryAnswer의 상수로 정하고 엔티티는 문자열로 매핑한다.
             "ck_user_discovery_answers_source",
             "ck_user_discovery_answers_detail",
-            // 앱 공지 포스터(V29)의 값 목록은 domain 의 PosterRules 상수가 들고 저장소 native SQL 만 쓴다.
+            // 앱 공지 포스터(V29)의 값 목록은 PosterRules의 상수로 정한다.
             "ck_app_posters_frequency",
             "ck_app_posters_audience",
             "ck_app_posters_cta_action",
-            // 오디션 공고(V36)의 출처·분야는 domain 의 AuditionRules 목록이 들고 저장소 native SQL 만 쓴다
-            // (같은 선인지는 AuditionSchemaMigrationTest 가 본다).
+            // 오디션 공고(V36)의 출처·분야는 AuditionSchemaMigrationTest에서 AuditionRules의 목록과 견준다.
             "ck_audition_postings_source",
             "ck_audition_postings_category",
-            // 웹 문의(V63)의 분류·상태 값 목록은 app 의 SupportInquiryRules 상수가 들고 저장소 native SQL 만 쓴다.
+            // 웹 문의(V63)의 분류·상태는 SupportInquiryRules의 상수로 정한다.
             "ck_support_inquiries_category",
             "ck_support_inquiries_status",
-            // 블로그 글(V80)의 값 목록은 domain 의 BlogRules 상수가 들고 저장소 native SQL 만 쓴다.
+            // 블로그 글(V80)의 값 목록은 BlogRules의 상수로 정한다.
             "ck_blog_posts_category",
             "ck_blog_posts_app_cta",
             "ck_blog_posts_status",
-            // 연습 파트너 모집(V126, SOMA-1309)의 연습 방식·상태 값은 domain 의 PartnerRecruitment 상수가 들고 Schema Entity 가 문자열로
-            // 매핑한다. 상태는 아래 BY_SPEC 이 스펙 상태 표와 견준다.
+            // 연습 파트너 모집(V126, SOMA-1309)의 연습 방식·상태는 PartnerRecruitment의 상수로 정하고 엔티티는 문자열로 매핑한다.
+            // 상태는 아래 BY_SPEC이 스펙 상태 표와 견준다.
             "community_partner_recruitments_mode_check",
             "community_partner_recruitments_status_check",
             // 고품질 목소리 저장본을 만든 단계(V114, SOMA-1266)는 엔진·단계 어댑터의 이름을 저장소 native SQL 만 쓴다

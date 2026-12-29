@@ -46,9 +46,9 @@ class AppResourcesTest {
 
     @ParameterizedTest
     @CsvSource({
-            "coaching.coach.app.CoachPrompt, coach/coach-block-actor-profile.txt",
-            "coaching.coach.app.DirectVideoPrompts, coaching/direct-video/purpose/talk/mode.txt",
-            "community.challenge.adapter.media.ShareFrameOverlay, share-frame/logo-wordmark.png",
+            "coaching.coach.CoachPrompt, coach/coach-block-actor-profile.txt",
+            "coaching.coach.DirectVideoPrompts, coaching/direct-video/purpose/talk/mode.txt",
+            "community.challenge.ShareFrameOverlay, share-frame/logo-wordmark.png",
             "integration.media.YuNetFaceDetector, models/face/face_detection_yunet_2023mar.onnx"})
     void aDeploymentWithoutTheFileCannotInitializeItsHolder(String holder, String file) throws Exception {
         try (Stream<Path> walk = Files.walk(PACKAGED_RESOURCES)) {

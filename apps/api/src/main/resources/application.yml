@@ -18,7 +18,7 @@ spring:
       # 서버 오류 객체에서 읽는다.
       data-source-properties:
         logServerErrorDetail: false
-        # 묶어 보내는 INSERT(PostgresScriptRepository 의 대본 줄)를 여러 줄짜리 문장 하나로 바꾼다. 1,000줄을 넣는 시간이 3분의 2로 준다.
+        # 묶어 보내는 INSERT(Scripts 의 대본 줄)를 여러 줄짜리 문장 하나로 바꾼다. 1,000줄을 넣는 시간이 3분의 2로 준다.
         reWriteBatchedInserts: true
   flyway:
     enabled: true
@@ -52,6 +52,8 @@ spring:
   # (JacksonDefaultsContractTest 가 고정한다).
   jackson:
     use-jackson2-defaults: true
+    # 주고받는 JSON 의 칸 이름은 snake_case 다. 다른 이름으로 저장하거나 읽는 타입에만 @JsonNaming 을 붙인다.
+    property-naming-strategy: SNAKE_CASE
     mapper:
       # 위 설정은 생성자 매개변수 이름 읽기를 끄지만, 옛 Jackson 2 매퍼는 parameter-names 모듈로 읽었다.
       detect-parameter-names: true
@@ -154,5 +156,8 @@ management:
 logging:
   level:
     org.flywaydb: INFO
+    # Play 인증 요청의 주소·서명과 발급 토큰이 상세 로그에 남지 않게 한다.
+    com.google.auth.oauth2.ServiceAccountCredentials: "OFF"
+    com.google.api.client.http.HttpTransport: "OFF"
     # 대본 PDF 의 글리프마다 「No Unicode mapping」 경고를 낸다. 못 읽은 글자는 글에서 빠질 뿐이다(reading.script 원본 파일).
     org.apache.pdfbox: ERROR

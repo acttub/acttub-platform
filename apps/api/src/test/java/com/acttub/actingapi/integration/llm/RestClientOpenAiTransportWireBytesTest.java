@@ -1,22 +1,23 @@
 package com.acttub.actingapi.integration.llm;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 import com.acttub.actingapi.support.FrozenValue;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
-import com.sun.net.httpserver.HttpServer;
+import com.acttub.actingapi.support.LocalHttp;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * OpenAI 로 나가는 요청 본문을 바이트 그대로 고정한다. 이 바이트는 RestClient 의 JSON 변환기가 JsonNode 를 직렬화한
@@ -29,21 +30,13 @@ class RestClientOpenAiTransportWireBytesTest {
     /** 한글, 따옴표, 빗금, 역빗금, 줄바꿈, 탭, 제어 문자, 이모지. */
     private static final String TRICKY = "따옴표\"와 빗금/와 역빗금\\ 줄\n탭\t제어\u001f 이모지😀";
 
+    @RegisterExtension
+    static final WireMockExtension server = LocalHttp.server();
+
     @Test
     @DisplayName("요청 JsonNode 는 넣은 순서와 값 그대로 정해진 바이트로 나가고 Content-Type 은 요청 헤더 그대로다")
     void responsesBody() throws Exception {
-        List<byte[]> bodies = new ArrayList<>();
-        List<String> contentTypes = new ArrayList<>();
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/v1/responses", exchange -> {
-            contentTypes.add(exchange.getRequestHeaders().getFirst("Content-Type"));
-            bodies.add(exchange.getRequestBody().readAllBytes());
-            byte[] out = "{}".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, out.length);
-            exchange.getResponseBody().write(out);
-            exchange.close();
-        });
-        server.start();
+        server.stubFor(post("/v1/responses").willReturn(okJson("{}")));
         ObjectNode body = JSON.createObjectNode();
         body.put("model", "gpt-6-luna");
         body.put("instructions", TRICKY);
@@ -65,16 +58,13 @@ class RestClientOpenAiTransportWireBytesTest {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Authorization", "Bearer not-a-real-key");
         headers.put("Content-Type", "application/json");
-        try {
-            new RestClientOpenAiTransport(Duration.ofSeconds(5)).exchange(new OpenAiHttpRequest(
-                    URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/responses"), headers, body));
-        } finally {
-            server.stop(0);
-        }
+        new RestClientOpenAiTransport(Duration.ofSeconds(5)).exchange(new OpenAiHttpRequest(
+                URI.create(server.url("/v1/responses")), headers, body));
 
-        assertThat(contentTypes).containsExactly("application/json");
+        var requests = LocalHttp.requests(server);
+        assertThat(requests).extracting(request -> request.getHeader("Content-Type")).containsExactly("application/json");
         // 이모지는 지금 서로게이트 쌍 이스케이프로 나간다(JsonNode 를 바이트로 바로 쓰는 경로).
-        assertThat(bodies.getFirst()).asString(StandardCharsets.UTF_8)
+        assertThat(requests.getFirst().getBody()).asString(StandardCharsets.UTF_8)
                 .isEqualTo(FrozenValue.of("wire-bytes/openai-responses.json"));
     }
 }

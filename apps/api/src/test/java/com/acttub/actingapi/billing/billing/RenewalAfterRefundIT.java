@@ -2,7 +2,7 @@ package com.acttub.actingapi.billing.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.acttub.actingapi.billing.billing.app.CheckoutService.Result;
+import com.acttub.actingapi.billing.billing.CheckoutService.Result;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

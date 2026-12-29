@@ -2,9 +2,6 @@ package com.acttub.actingapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -16,11 +13,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.JavaInventory;
 import com.acttub.actingapi.support.MainSources;
-import com.acttub.actingapi.account.auth.domain.UserStatusTransition;
-import com.acttub.actingapi.billing.billing.domain.CheckoutStatusTransition;
-import com.acttub.actingapi.billing.billing.domain.SubscriptionStatusTransition;
-import com.acttub.actingapi.coaching.practice.domain.PracticeStageTransition;
+
+import com.acttub.actingapi.account.auth.UserStatusTransition;
+
+import com.acttub.actingapi.billing.billing.CheckoutStatusTransition;
+import com.acttub.actingapi.billing.billing.SubscriptionStatusTransition;
+
+import com.acttub.actingapi.coaching.practice.PracticeStageTransition;
+
 import com.acttub.actingapi.platform.ledger.AiJobStatusTransition;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,7 +77,7 @@ class StateTransitionTest {
         return Stream.of(
                 new StateColumn(
                         "practices", "PracticeEntity", "stage", List.of("close_reason", "closeReason"), Map.of(),
-                        "coaching/practice/adapter/db/PostgresPracticeStageTransitions.java", List.of(),
+                        "coaching/practice/PostgresPracticeStageTransitions.java", List.of(),
                         Arrays.stream(PracticeStageTransition.values())
                                 .map(transition -> new Allowed(
                                         transition.name(), transition.from(), transition.to(), transition.closeReason()))
@@ -88,15 +90,15 @@ class StateTransitionTest {
                                 .toList()),
                 new StateColumn(
                         "users", "UserEntity", "status", List.of(), Map.of("deactivated", List.of("deactivated")),
-                        "account/auth/adapter/db/PostgresAccountDeactivation.java", List.of(),
+                        "account/auth/PostgresAccountDeactivation.java", List.of(),
                         Arrays.stream(UserStatusTransition.values())
                                 .map(transition -> new Allowed(transition.name(), transition.from(), transition.to(), null))
                                 .toList()),
                 new StateColumn(
                         "billing_subscriptions", "BillingSubscriptionEntity", "status", List.of(), Map.of(),
-                        "billing/billing/adapter/db/PostgresBillingStatusTransitions.java",
+                        "billing/billing/PostgresBillingStatusTransitions.java",
                         // 스토어 구독의 upsert. 활성 계정인지 보려고 users 를 함께 읽는 한 문장이라 그 조회가 있는 저장소에 남는다.
-                        List.of("billing/billing/adapter/db/PostgresBillingRepository.java"),
+                        List.of("billing/billing/BillingSubscriptionJpaRepository.java"),
                         Arrays.stream(SubscriptionStatusTransition.values())
                                 .map(transition -> new Allowed(transition.name(), transition.from(), transition.to(), null))
                                 .toList()),
@@ -104,7 +106,7 @@ class StateTransitionTest {
                         "billing_checkouts", "BillingCheckoutEntity", "status", List.of(),
                         // 콜백의 결과를 적는 닫기 한 문장(finishCheckout).
                         Map.of("status", List.of("done", "failed", "unknown", "canceled")),
-                        "billing/billing/adapter/db/PostgresBillingStatusTransitions.java", List.of(),
+                        "billing/billing/PostgresBillingStatusTransitions.java", List.of(),
                         Arrays.stream(CheckoutStatusTransition.values())
                                 .map(transition -> new Allowed(transition.name(), transition.from(), transition.to(), null))
                                 .toList()));
@@ -159,44 +161,40 @@ class StateTransitionTest {
         Pattern reason = state.reasonColumns().isEmpty() ? null : Pattern.compile("(?:^|[ ,])(?:\\w+\\.)?(?:"
                 + String.join("|", state.reasonColumns()).toLowerCase(Locale.ROOT) + ") ?= ?(?:'(\\w+)'|null)");
         List<Found> found = new ArrayList<>();
-        try {
-            for (Map.Entry<String, Path> source : MainSources.appFiles().entrySet()) {
-                for (String literal : TableOwnerTest.literals(Files.readString(source.getValue()))) {
-                    String sql = literal.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
-                    Matcher synced = upsert.matcher(sql);
-                    boolean sync = synced.find();
-                    Matcher statement = sync ? synced : update.matcher(sql);
-                    if (!sync && !statement.find()) {
-                        continue;
-                    }
-                    Matcher to = target.matcher(statement.group(1));
-                    if (!to.find()) {
-                        continue;
-                    }
-                    String path = source.getKey();
-                    if (sync) {
-                        found.add(new Found(path, null, ANY, null, sql));
-                        continue;
-                    }
-                    List<String> values = to.group(2) != null ? List.of(to.group(2))
-                            : to.group(3) != null ? List.of(to.group(3))
-                            : to.group(4) != null ? state.parameters().get(to.group(4))
-                            : null;
-                    assertThat(values)
-                            .as("%s 에 무엇을 적는지 문장에서 읽히지 않는다. 값을 글자 그대로 적거나 매개변수의 값을 이 테스트에 적는다:%n%s",
-                                    state, sql)
-                            .isNotNull();
-                    Matcher why = reason == null ? null : reason.matcher(statement.group(1));
-                    Matcher from = condition.matcher(statement.group(2) == null ? "" : statement.group(2));
-                    String fromValue = from.find() ? from.group(1) : null;
-                    String reasonValue = why != null && why.find() ? why.group(1) : null;
-                    for (String value : values) {
-                        found.add(new Found(path, fromValue, value, reasonValue, sql));
-                    }
+        for (Map.Entry<String, Path> source : MainSources.appFiles().entrySet()) {
+            for (String literal : JavaInventory.of(source.getValue()).literals()) {
+                String sql = literal.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+                Matcher synced = upsert.matcher(sql);
+                boolean sync = synced.find();
+                Matcher statement = sync ? synced : update.matcher(sql);
+                if (!sync && !statement.find()) {
+                    continue;
+                }
+                Matcher to = target.matcher(statement.group(1));
+                if (!to.find()) {
+                    continue;
+                }
+                String path = source.getKey();
+                if (sync) {
+                    found.add(new Found(path, null, ANY, null, sql));
+                    continue;
+                }
+                List<String> values = to.group(2) != null ? List.of(to.group(2))
+                        : to.group(3) != null ? List.of(to.group(3))
+                        : to.group(4) != null ? state.parameters().get(to.group(4))
+                        : null;
+                assertThat(values)
+                        .as("%s 에 무엇을 적는지 문장에서 읽히지 않는다. 값을 글자 그대로 적거나 매개변수의 값을 이 테스트에 적는다:%n%s",
+                                state, sql)
+                        .isNotNull();
+                Matcher why = reason == null ? null : reason.matcher(statement.group(1));
+                Matcher from = condition.matcher(statement.group(2) == null ? "" : statement.group(2));
+                String fromValue = from.find() ? from.group(1) : null;
+                String reasonValue = why != null && why.find() ? why.group(1) : null;
+                for (String value : values) {
+                    found.add(new Found(path, fromValue, value, reasonValue, sql));
                 }
             }
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
         }
         return found;
     }

@@ -25,14 +25,14 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 import org.springframework.web.util.pattern.PathPattern;
 import org.springframework.web.util.pattern.PathPatternParser;
 
-final class HandlerRoutes {
+public final class HandlerRoutes {
 
     private static final String CLASS_FILES = "classpath*:com/acttub/actingapi/**/*.class";
 
     private HandlerRoutes() {
     }
 
-    record Route(String method, String pattern, HandlerMethod handler) {
+    public record Route(String method, String pattern, HandlerMethod handler) {
 
         String samplePath() {
             return pattern.replaceAll("\\{[^}]+}", "x");
@@ -46,7 +46,7 @@ final class HandlerRoutes {
 
     private static final List<Route> ROUTES = scan();
 
-    static List<Route> all() {
+    public static List<Route> all() {
         return ROUTES;
     }
 

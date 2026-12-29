@@ -14,15 +14,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnProperty(name = "ACCOUNT_CLEANUP_ENABLED", havingValue = "true", matchIfMissing = true)
-class AccountCleanupScheduler {
-    private final AccountCleanup cleanup;
-    private final FailureReporter failureReporter;
-
-    AccountCleanupScheduler(AccountCleanup cleanup, FailureReporter failureReporter) {
-        this.cleanup = cleanup;
-        this.failureReporter = failureReporter;
-    }
-
+record AccountCleanupScheduler(AccountCleanup cleanup, FailureReporter failureReporter) {
     @Scheduled(
             fixedDelayString = "${ACCOUNT_CLEANUP_INTERVAL_MS:300000}",
             initialDelayString = "${ACCOUNT_CLEANUP_INITIAL_DELAY_MS:60000}")

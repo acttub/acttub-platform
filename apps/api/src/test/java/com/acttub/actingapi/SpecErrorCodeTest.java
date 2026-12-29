@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.JavaInventory;
 import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -53,14 +54,6 @@ class SpecErrorCodeTest {
     private static final Pattern STATUS_THEN_CODE = Pattern.compile("(?<![\\d.])([45]\\d\\d)\\s+`?(" + CODE + ")`?");
 
     private static final Pattern WORD = Pattern.compile(CODE);
-
-    /** {@code new ApiException(409, "x")}, {@code ApiException.external(502, "x", e)}, 그리고 {@code ApiErrorAdvice} 의 {@code body(503, "x")}. */
-    private static final Pattern SITE = Pattern.compile(
-            "(?:ApiException(?:\\.\\w+)?|\\bbody)\\(\\s*([45]\\d\\d)\\s*,\\s*\"(" + CODE + ")\"");
-
-    private static final Pattern BLOCK_COMMENT = Pattern.compile("(?s)/\\*.*?\\*/");
-
-    private static final Pattern LINE_COMMENT = Pattern.compile("(?m)^\\s*//.*$");
 
     @Test
     @DisplayName("스펙이 상태와 함께 적은 오류 코드를 코드가 그 상태로 낸다")
@@ -150,18 +143,13 @@ class SpecErrorCodeTest {
     /** 「상태 코드」 → 그 오류를 내는 파일. 주석 안의 예시는 세지 않는다. */
     private static Map<String, Set<String>> sites() {
         Map<String, Set<String>> sites = new TreeMap<>();
-        try {
-            for (Path file : MainSources.javaFiles().values()) {
-                String source = Files.readString(file, StandardCharsets.UTF_8);
-                source = LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(source).replaceAll("")).replaceAll("");
-                Matcher site = SITE.matcher(source);
-                while (site.find()) {
-                    sites.computeIfAbsent(site.group(1) + " " + site.group(2), key -> new TreeSet<>())
+        for (Path file : MainSources.javaFiles().values()) {
+            for (var site : JavaInventory.of(file).errors()) {
+                if (site.status().matches("[45]\\d\\d") && WORD.matcher(site.detail()).matches()) {
+                    sites.computeIfAbsent(site.status() + " " + site.detail(), key -> new TreeSet<>())
                             .add(file.getFileName().toString());
                 }
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
         }
         return sites;
     }

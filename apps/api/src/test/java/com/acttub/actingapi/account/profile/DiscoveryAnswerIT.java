@@ -13,8 +13,7 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.account.profile.app.ProfileService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;

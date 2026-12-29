@@ -1,0 +1,13 @@
+account.portfolio.PublicPortfolioController|429|rate limit exceeded | 1 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioService|403|account_deactivated | 1 | account.profile.AccountWritesAndPhotoCleanupIT
+account.portfolio.PortfolioService|404|portfolio_credit_not_found | 1 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioService|404|portfolio_not_found | 2 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioService|404|portfolio_photo_not_found | 1 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioService|409|upload_intent_expired | 1 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioPhotoStorage|409|upload_not_found | 1 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioPhotoStorage|409|upload_size_mismatch | 1 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioPhotoStorage|413|upload_too_large | 1 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioPhotoStorage|415|unsupported_media_type | 2 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioService|422|order_mismatch | 2 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioService|422|portfolio_credit_limit_exceeded | 1 | account.portfolio.AccountPortfolioIT
+account.portfolio.PortfolioService|422|portfolio_photo_limit_exceeded | 1 | account.portfolio.AccountPortfolioIT

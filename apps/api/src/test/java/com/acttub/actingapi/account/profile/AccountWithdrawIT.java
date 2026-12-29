@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.operation.AccountCleanup;
 import com.acttub.actingapi.operation.AccountCleanupRepository;
 import com.acttub.actingapi.platform.security.AccountSecrets;

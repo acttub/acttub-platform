@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 
 import com.acttub.actingapi.ActingApiApplication;
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.coach.adapter.db.CoachStorageFixtures;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.coaching.coach.CoachStorageFixtures;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.DefaultClientHeader;
 import com.acttub.actingapi.support.PostgresContainerSupport;
@@ -39,7 +39,7 @@ import org.springframework.boot.web.server.servlet.context.ServletWebServerAppli
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
-import com.acttub.actingapi.coaching.coach.app.ScriptedCoach;
+import com.acttub.actingapi.coaching.coach.ScriptedCoach;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)

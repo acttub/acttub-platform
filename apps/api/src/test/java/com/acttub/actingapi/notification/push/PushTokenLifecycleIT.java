@@ -5,9 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.profile.app.ProfileService;
-import com.acttub.actingapi.notification.push.app.PushTarget;
-import com.acttub.actingapi.notification.push.app.PushTokenRepository;
+import com.acttub.actingapi.account.profile.ProfileService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

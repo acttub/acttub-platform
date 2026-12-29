@@ -30,24 +30,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnProperty(name = "UPLOAD_METADATA_CLEANUP_ENABLED", havingValue = "true")
-class UploadMetadataCleanup {
+record UploadMetadataCleanup(List<StoredPhotos> photos, List<StoredVideos> videos, Optional<ObjectStorage> storage,
+        FailureReporter failureReporter) {
     private static final Logger log = LoggerFactory.getLogger(UploadMetadataCleanup.class);
-
-    private final List<StoredPhotos> photos;
-    private final List<StoredVideos> videos;
-    private final Optional<ObjectStorage> storage;
-    private final FailureReporter failureReporter;
-
-    UploadMetadataCleanup(
-            List<StoredPhotos> photos,
-            List<StoredVideos> videos,
-            Optional<ObjectStorage> storage,
-            FailureReporter failureReporter) {
-        this.photos = photos;
-        this.videos = videos;
-        this.storage = storage;
-        this.failureReporter = failureReporter;
-    }
 
     @Scheduled(
             fixedDelayString = "${UPLOAD_METADATA_CLEANUP_INTERVAL_MS:86400000}",

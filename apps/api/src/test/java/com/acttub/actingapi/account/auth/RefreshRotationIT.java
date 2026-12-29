@@ -21,8 +21,6 @@ import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
-import com.acttub.actingapi.account.auth.app.AuthRepository;
-import com.acttub.actingapi.account.auth.app.JwtService;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -72,7 +70,7 @@ class RefreshRotationIT {
     JwtService jwt;
 
     @Autowired
-    AuthRepository store;
+    PostgresAuthRepository store;
 
     @Autowired
     MockMvc mvc;
@@ -140,9 +138,9 @@ class RefreshRotationIT {
         rotate(2, 3, now.plusSeconds(2));
 
         RecordingInspector.clear();
-        AuthRepository.Rotation reused = rotate(1, 4, now.plusSeconds(3));
+        PostgresAuthRepository.Rotation reused = rotate(1, 4, now.plusSeconds(3));
 
-        assertThat(reused).isEqualTo(new AuthRepository.Rotation(null, true));
+        assertThat(reused).isEqualTo(new PostgresAuthRepository.Rotation(null, true));
         assertThat(RecordingInspector.refreshStatements())
                 .as("토큰 둘 잠그기, 그 세션의 마지막 토큰 찾아 읽기, 모두 끊기, 남은 것이 있는지 보기").hasSize(6);
         assertThat(live(user)).isEmpty();
@@ -181,7 +179,7 @@ class RefreshRotationIT {
         insertPushToken(user, "phone");
 
         for (int ended : new int[] {1, 2, 3, 4}) {
-            assertThat(rotate(ended, 6, now.plusSeconds(6))).isEqualTo(new AuthRepository.Rotation(null, false));
+            assertThat(rotate(ended, 6, now.plusSeconds(6))).isEqualTo(new PostgresAuthRepository.Rotation(null, false));
         }
 
         assertThat(live(user)).containsExactly(hash(9));
@@ -216,14 +214,14 @@ class RefreshRotationIT {
                 replace.executeUpdate();
             }
 
-            Future<AuthRepository.Rotation> reused = pool.submit(() -> rotate(1, 5, now.plusSeconds(3)));
+            Future<PostgresAuthRepository.Rotation> reused = pool.submit(() -> rotate(1, 5, now.plusSeconds(3)));
             try {
                 assertThat(awaitRefreshLockWait("UPDATE")).isTrue();
             } finally {
                 overlapping.commit();
             }
 
-            assertThat(reused.get(5, TimeUnit.SECONDS)).isEqualTo(new AuthRepository.Rotation(null, true));
+            assertThat(reused.get(5, TimeUnit.SECONDS)).isEqualTo(new PostgresAuthRepository.Rotation(null, true));
         } finally {
             pool.shutdownNow();
         }
@@ -239,7 +237,7 @@ class RefreshRotationIT {
         rotate(1, 2, now.plusSeconds(1));
         rotate(1, 3, now.plusSeconds(2));
 
-        assertThat(rotate(2, 4, now.plusSeconds(3))).isEqualTo(new AuthRepository.Rotation(null, true));
+        assertThat(rotate(2, 4, now.plusSeconds(3))).isEqualTo(new PostgresAuthRepository.Rotation(null, true));
         assertThat(live(user)).isEmpty();
     }
 
@@ -253,7 +251,7 @@ class RefreshRotationIT {
         rotate(1, 2, now.plusSeconds(1));
         assertThat(store.revoke(hash(2), now.plusSeconds(2))).isTrue();
 
-        assertThat(rotate(1, 3, now.plusSeconds(3))).isEqualTo(new AuthRepository.Rotation(null, false));
+        assertThat(rotate(1, 3, now.plusSeconds(3))).isEqualTo(new PostgresAuthRepository.Rotation(null, false));
         assertThat(live(user)).containsExactly(hash(9));
     }
 
@@ -301,7 +299,7 @@ class RefreshRotationIT {
 
         RecordingInspector.clear();
         assertThat(store.rotate(step(1), hash(9), now.plusSeconds(7200), null, now.plusSeconds(2)))
-                .as("끝난 세션은 거절만 한다").isEqualTo(new AuthRepository.Rotation(null, false));
+                .as("끝난 세션은 거절만 한다").isEqualTo(new PostgresAuthRepository.Rotation(null, false));
         assertThat(RecordingInspector.refreshStatements()).hasSize(4);
     }
 
@@ -326,7 +324,7 @@ class RefreshRotationIT {
         insertSession(user, 10_100, now);
 
         assertThat(store.rotate(step(1), hash(9), now.plusSeconds(7200), null, now.plusSeconds(1)))
-                .isEqualTo(new AuthRepository.Rotation(null, true));
+                .isEqualTo(new PostgresAuthRepository.Rotation(null, true));
         assertThat(live(user)).isEmpty();
     }
 
@@ -402,7 +400,7 @@ class RefreshRotationIT {
                 lock.executeQuery().close();
             }
 
-            Future<AuthRepository.Rotation> waiting = pool.submit(() -> store.rotate(
+            Future<PostgresAuthRepository.Rotation> waiting = pool.submit(() -> store.rotate(
                     oldHash,
                     "5".repeat(64),
                     now.plusSeconds(7200),
@@ -470,7 +468,7 @@ class RefreshRotationIT {
                 """, tokens, user, Timestamp.from(now));
     }
 
-    private AuthRepository.Rotation rotate(int from, int to, Instant at) {
+    private PostgresAuthRepository.Rotation rotate(int from, int to, Instant at) {
         return store.rotate(hash(from), hash(to), at.plusSeconds(7200), null, at);
     }
 

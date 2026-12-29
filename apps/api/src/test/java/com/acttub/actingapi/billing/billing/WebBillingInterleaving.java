@@ -2,21 +2,6 @@ package com.acttub.actingapi.billing.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.acttub.actingapi.account.profile.app.ProfileService;
-import com.acttub.actingapi.billing.billing.app.AppBillingGateway;
-import com.acttub.actingapi.billing.billing.app.BillingKeyCipher;
-import com.acttub.actingapi.billing.billing.app.BillingMailer;
-import com.acttub.actingapi.billing.billing.app.BillingRepository;
-import com.acttub.actingapi.billing.billing.app.BillingSettings;
-import com.acttub.actingapi.billing.billing.app.CheckoutService;
-import com.acttub.actingapi.billing.billing.app.PgReviewGateway.GatewayException;
-import com.acttub.actingapi.billing.billing.app.PgReviewGateway;
-import com.acttub.actingapi.billing.billing.app.RefundNotifier;
-import com.acttub.actingapi.billing.billing.app.RenewalWorker;
-import com.acttub.actingapi.billing.billing.app.WebBilling;
-import com.acttub.actingapi.support.MutableClock;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,6 +10,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+
+import com.acttub.actingapi.account.profile.ProfileService;
+import com.acttub.actingapi.billing.billing.PgReviewGateway.GatewayException;
+import com.acttub.actingapi.platform.security.AccountSecrets;
+import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -57,7 +47,7 @@ abstract class WebBillingInterleaving {
     @Autowired
     BillingSettings settings;
     @Autowired
-    BillingKeyCipher cipher;
+    AccountSecrets secrets;
     @Autowired
     MutableClock clock;
     @Autowired
@@ -91,21 +81,15 @@ abstract class WebBillingInterleaving {
         preempt = null;
         user = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,status,email) VALUES (?,'active',?)", user, user + "@example.test");
-        BillingRepository repository = (BillingRepository) Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[] {BillingRepository.class}, (proxy, method, args) -> {
-                    calls++;
-                    if (!runHook(method.getName()) && preempt != null && calls == preemptAt) {
-                        Runnable hook = preempt;
-                        preempt = null;
-                        hook.run();
-                    }
-                    try {
-                        return method.invoke(realRepository, args);
-                    } catch (InvocationTargetException e) {
-                        throw e.getCause();
-                    }
-                });
-        service = new WebBilling(settings, repository, toss, cipher, clock, mails::add, new RefundNotifier() {
+        BillingRepository repository = WebBilling.intercept(realRepository, name -> {
+            calls++;
+            if (!runHook(name) && preempt != null && calls == preemptAt) {
+                Runnable hook = preempt;
+                preempt = null;
+                hook.run();
+            }
+        });
+        service = new WebBilling(settings, repository, toss, secrets, clock, mails::add, new RefundNotifier() {
             @Override
             public void refundNeeded(Refund refund) {
                 runHook("refundNeeded");

@@ -1,5 +1,7 @@
 package com.acttub.actingapi.platform.web;
 
+import static com.acttub.actingapi.platform.web.ApiException.refuseIf;
+
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
@@ -26,7 +28,8 @@ import org.springframework.web.util.WebUtils;
 
 /** 캐시된 JSON 트리를 DTO로 바인딩하기 전에 검증해 필드 오류를 누적한다. 값이 너무 많은 본문은 트리로도 만들지 않는다. */
 @Component
-final class RequestBodyValidationInterceptor implements HandlerInterceptor {
+record RequestBodyValidationInterceptor(ObjectMapper mapper,
+        RequestBodyTreeValidator validator) implements HandlerInterceptor {
 
     /**
      * 목록 하나의 항목 수 상한. 푼 JSON 과 항목마다의 검증 오류는 받은 글자의 수십 배라 본문의 바이트 상한으로는 막지 못한다. 가장 큰 정상
@@ -36,14 +39,6 @@ final class RequestBodyValidationInterceptor implements HandlerInterceptor {
 
     /** 본문 전체의 토큰(괄호·이름·값) 수 상한. 줄 10,000개에 배역 1,000개인 대본이 약 104,000개다. */
     static final int MAX_TOKENS = 150_000;
-
-    private final ObjectMapper mapper;
-    private final RequestBodyTreeValidator validator;
-
-    RequestBodyValidationInterceptor(ObjectMapper mapper, RequestBodyTreeValidator validator) {
-        this.mapper = mapper;
-        this.validator = validator;
-    }
 
     @Override
     public boolean preHandle(
@@ -63,9 +58,7 @@ final class RequestBodyValidationInterceptor implements HandlerInterceptor {
             return true;
         }
         String json = utf8(request, cached.body());
-        if (json.length() > MAX_ITEMS && hasTooManyValues(json)) {
-            throw new ApiException(413, "upload_too_large");
-        }
+        refuseIf(json.length() > MAX_ITEMS && hasTooManyValues(json), 413, "upload_too_large");
         if (!bodyParameter.getParameterType().isRecord()) {
             return true;
         }

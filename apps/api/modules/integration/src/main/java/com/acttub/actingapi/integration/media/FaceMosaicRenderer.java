@@ -18,6 +18,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import com.acttub.actingapi.integration.process.ChildProcess;
+import org.opencv.core.Core;
+import org.opencv.core.CvType;
+import org.opencv.core.Mat;
+import org.opencv.core.Point;
+import org.opencv.core.Size;
+import org.opencv.imgproc.Imgproc;
 
 /**
  * 참여작 영상의 얼굴을 타원 흐림으로 가린 사본을 만든다 (challenge.entry 얼굴 모자이크). 원본은 건드리지 않는다.
@@ -157,6 +163,9 @@ public final class FaceMosaicRenderer implements FaceMosaic {
             long deadline = started + left[0];
             try {
                 return work.run(deadline);
+            } catch (LinkageError failure) {
+                // 네이티브를 못 쓰면 검출·가리기 실패로 전파해 사본을 버리고 워커가 실패를 기록하게 한다.
+                throw new IllegalStateException("face mosaic native library unavailable", failure);
             } catch (IOException failure) {
                 // 시한이 되면 지켜보던 스레드가 프로세스를 끝내 읽기나 종료 확인이 실패한다.
                 if (System.nanoTime() - deadline >= 0) throw new TimedOut(failure);
@@ -374,32 +383,49 @@ public final class FaceMosaicRenderer implements FaceMosaic {
         if (!any) {
             return;
         }
-        int[] channel = new int[w * h];
-        int[] scratch = new int[w * h];
-        for (int c = 0; c < 3; c++) {
-            for (int y = 0; y < h; y++) {
-                int row = ((y0 + y) * width + x0) * 3 + c;
-                for (int x = 0; x < w; x++) {
-                    channel[y * w + x] = frame[row + x * 3] & 0xff;
-                }
-            }
-            // 상자 흐림 세 번 ≈ 가우스 흐림
-            for (int pass = 0; pass < 3; pass++) {
-                blurRows(channel, scratch, w, h, radius);
-                blurColumns(scratch, channel, w, h, radius);
-            }
-            for (int y = 0; y < h; y++) {
-                int row = ((y0 + y) * width + x0) * 3 + c;
-                for (int x = 0; x < w; x++) {
-                    float a = alpha[y * w + x];
-                    if (a <= 0) {
-                        continue;
-                    }
-                    int p = row + x * 3;
+        byte[] pixels = new byte[w * h * 3];
+        for (int y = 0; y < h; y++) {
+            System.arraycopy(frame, ((y0 + y) * width + x0) * 3, pixels, y * w * 3, w * 3);
+        }
+        boxBlur(pixels, w, h, radius);
+        for (int y = 0; y < h; y++) {
+            int row = ((y0 + y) * width + x0) * 3;
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                float a = alpha[i];
+                if (a <= 0) continue;
+                for (int c = 0; c < 3; c++) {
+                    int p = row + x * 3 + c;
                     int original = frame[p] & 0xff;
-                    frame[p] = (byte) Math.round(original + (channel[y * w + x] - original) * a);
+                    int blurred = pixels[i * 3 + c] & 0xff;
+                    frame[p] = (byte) Math.round(original + (blurred - original) * a);
                 }
             }
+        }
+    }
+
+    /** 가장자리 값을 반복하고 가로·세로 각 단계마다 내린다. 한 번에 평균을 내면 가림의 세기가 달라진다. */
+    private static void boxBlur(byte[] pixels, int width, int height, int radius) {
+        OpenCvRuntime.load();
+        int n = 2 * radius + 1;
+        Size[] axes = {new Size(n, 1), new Size(1, n)};
+        Point center = new Point(-1, -1);
+        Mat image = new Mat();
+        Mat sums = new Mat();
+        try {
+            image.create(height, width, CvType.CV_8UC3);
+            if (image.put(0, 0, pixels) != pixels.length) throw new IllegalStateException("incomplete mosaic input");
+            for (int pass = 0; pass < 3; pass++) {
+                for (Size axis : axes) {
+                    Imgproc.boxFilter(image, sums, CvType.CV_32S, axis, center, false, Core.BORDER_REPLICATE);
+                    // 나머지 0..2r에서 r을 빼면 절댓값이 n/2보다 작다. (합-r)/n을 반올림하면 합/n의 내림이다.
+                    sums.convertTo(image, CvType.CV_8U, 1.0 / n, -(double) radius / n);
+                }
+            }
+            if (image.get(0, 0, pixels) != pixels.length) throw new IllegalStateException("incomplete mosaic output");
+        } finally {
+            sums.release();
+            image.release();
         }
     }
 
@@ -436,47 +462,6 @@ public final class FaceMosaicRenderer implements FaceMosaic {
             }
         }
         return any;
-    }
-
-    /** 가로 상자 흐림. 가장자리 밖은 가장자리 값으로 본다. */
-    private static void blurRows(int[] src, int[] dst, int w, int h, int radius) {
-        long share = share(radius);
-        for (int row = 0; row < w * h; row += w) {
-            int sum = 0;
-            for (int i = -radius; i <= radius; i++) {
-                sum += src[row + Math.clamp(i, 0, w - 1)];
-            }
-            for (int x = 0; x < w; x++) {
-                dst[row + x] = (int) (sum * share >>> 32);
-                sum += src[row + Math.min(w - 1, x + radius + 1)] - src[row + Math.max(0, x - radius)];
-            }
-        }
-    }
-
-    /** 세로 상자 흐림. 세로로 훑으면 메모리를 건너뛰며 읽어 느리므로 칸마다 합을 들고 한 줄씩 내려간다. */
-    private static void blurColumns(int[] src, int[] dst, int w, int h, int radius) {
-        long share = share(radius);
-        int[] sums = new int[w];
-        for (int i = -radius; i <= radius; i++) {
-            int row = Math.clamp(i, 0, h - 1) * w;
-            for (int x = 0; x < w; x++) {
-                sums[x] += src[row + x];
-            }
-        }
-        for (int y = 0; y < h; y++) {
-            int row = y * w;
-            int next = Math.min(h - 1, y + radius + 1) * w;
-            int past = Math.max(0, y - radius) * w;
-            for (int x = 0; x < w; x++) {
-                dst[row + x] = (int) (sums[x] * share >>> 32);
-                sums[x] += src[next + x] - src[past + x];
-            }
-        }
-    }
-
-    /** 칸 수로 나누기를 곱하기로 바꾼 값(2^32 배). 합이 작아 내림까지 나눗셈과 같다. */
-    private static long share(int radius) {
-        return (1L << 32) / (2 * radius + 1) + 1;
     }
 
     /** 흐림 반경(픽셀). 찾은 얼굴 폭에 비례해 해상도가 달라도 흐린 정도가 같다. */

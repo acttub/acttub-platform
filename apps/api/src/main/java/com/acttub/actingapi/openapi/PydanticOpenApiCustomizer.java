@@ -7,15 +7,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import com.acttub.actingapi.coaching.report.app.PublicReport.AnalysisReport;
-import com.acttub.actingapi.coaching.report.app.PublicReport.ExpressionReport;
-import com.acttub.actingapi.coaching.report.app.PublicReport.PublicPracticeNote;
-import com.acttub.actingapi.coaching.report.app.PublicReport.BlockedReport;
-import com.acttub.actingapi.coaching.practice.adapter.web.PracticeSessionDtos.ObservationPackResponse;
-import com.acttub.actingapi.coaching.practice.adapter.web.PracticeSessionDtos.VideoRecordSummaryResponse;
+import com.acttub.actingapi.coaching.report.PublicReport.AnalysisReport;
+import com.acttub.actingapi.coaching.report.PublicReport.ExpressionReport;
+import com.acttub.actingapi.coaching.report.PublicReport.PublicPracticeNote;
+import com.acttub.actingapi.coaching.report.PublicReport.BlockedReport;
+import com.acttub.actingapi.coaching.practice.PracticeSessionDtos.ObservationPackResponse;
+import com.acttub.actingapi.coaching.practice.PracticeSessionDtos.VideoRecordSummaryResponse;
 import io.swagger.v3.core.converter.ModelConverter;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.jackson.ModelResolver;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.Schema;
@@ -26,6 +28,30 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
 class PydanticOpenApiCustomizer {
+    /** JSON 트리 안에 있어 컨트롤러의 반환 타입만으로는 찾을 수 없는 스키마. */
+    static final List<Class<?>> NESTED_MODELS = List.of(
+            AnalysisReport.class, ExpressionReport.class, PublicPracticeNote.class, BlockedReport.class,
+            ObservationPackResponse.class, VideoRecordSummaryResponse.class);
+
+    /** 문서에서 추가 속성을 허용해 온 타입. 요청을 실제로 검사하는 Jackson 설정과 독립적이다. */
+    private static final Set<String> OPEN = Set.of(
+            "ConsentRequest", "FileResponse", "HTTPValidationError", "LoginRequest", "LogoutRequest",
+            "ModelResponse", "ReadingRecordingUploadForm", "RefreshRequest", "StatusResponse", "SynthesizeRequest",
+            "SynthesizeResponse", "ValidationError");
+
+    /** 응답 전용 타입 중 필수 항목을 각 필드에 따로 표시하는 예외. */
+    private static final Set<String> PARTIAL = Set.of(
+            "AdminAppleTransferRun", "AdminChallenge", "AdminPoster", "AdminProGrant", "AdminSubscriber",
+            "AdminSubscribers", "AdminSupportInquiry", "AdmissionNotice", "AdmissionPracticalItem",
+            "AdmissionResource", "AdmissionResult", "AdmissionStage", "AdmissionTip", "AdmissionUniversity",
+            "AdmissionWeights", "ChallengeNotificationGroup", "CoachChoice", "CoachConversation", "CoachNote",
+            "CoachPurpose", "CoachResultCard", "CoachResultCardItem", "CoachTurn", "CoachTurnResult",
+            "CommentPayload", "FileResponse", "HTTPValidationError", "JournalCharacterLine", "JournalFeedbackLine",
+            "JournalPracticeLine", "ModelResponse", "MyChallengeEntry", "PostPayload", "Practice", "PracticeGroup",
+            "PracticeJob", "PracticeJournal", "PracticeStatus", "ReadingSession", "SampleScript",
+            "SampleScriptCharacter", "SampleScriptDesign", "SampleScriptLine", "SampleScriptSaved", "StatusResponse",
+            "SynthesizeResponse", "ValidationError", "Video", "VideoList");
+
     static {
         // Pydantic emits enum classes as titled components and uses pure $ref properties.
         // This applies the same rule to every enum Springdoc discovers, including later groups.
@@ -63,19 +89,39 @@ class PydanticOpenApiCustomizer {
                 return;
             }
             Map<String, Schema> schemas = openApi.getComponents().getSchemas();
-            registerReferencedSchemas(schemas, AnalysisReport.class);
-            registerReferencedSchemas(schemas, ExpressionReport.class);
-            registerReferencedSchemas(schemas, PublicPracticeNote.class);
-            registerReferencedSchemas(schemas, BlockedReport.class);
-            registerReferencedSchemas(schemas, ObservationPackResponse.class);
-            registerReferencedSchemas(schemas, VideoRecordSummaryResponse.class);
+            NESTED_MODELS.forEach(type -> registerReferencedSchemas(schemas, type));
             applyFastApiValidationErrorShape(schemas);
-            schemas.replaceAll(
-                    (modelName, schema) -> normalize(schema, modelName));
+            schemas.replaceAll((name, schema) -> {
+                Schema<?> normalized = normalize(schema, name);
+                if (normalized != null && normalized.getProperties() != null
+                        && normalized.getAdditionalProperties() == null && !OPEN.contains(name)) {
+                    normalized.setAdditionalProperties(false);
+                }
+                return normalized;
+            });
             applyAdmissionsSchemaShape(schemas);
             applyReportSchemaShape(schemas);
             applyCoachSchemaShape(schemas);
+            requireResponseFields(openApi, schemas);
         };
+    }
+
+    /** 요청과 함께 쓰는 타입은 그대로 두고 응답 전용 타입은 모든 칸을 필수로 문서화한다. */
+    private static void requireResponseFields(OpenAPI openApi, Map<String, Schema> schemas) {
+        if (openApi.getPaths() == null) {
+            return;
+        }
+        var operations = openApi.getPaths().values().stream()
+                .flatMap(path -> path.readOperations().stream()).toList();
+        var sent = SwaggerJackson3Bridge.referenced(operations.stream().map(Operation::getResponses), schemas);
+        sent.removeAll(SwaggerJackson3Bridge.referenced(operations.stream().map(Operation::getRequestBody), schemas));
+        sent.removeAll(PARTIAL);
+        for (String name : sent) {
+            Schema<?> schema = schemas.get(name);
+            if (schema != null && schema.getProperties() != null) {
+                schema.setRequired(schema.getProperties().keySet().stream().sorted().toList());
+            }
+        }
     }
 
     /**

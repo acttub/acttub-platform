@@ -2,19 +2,6 @@ package com.acttub.actingapi.billing.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.acttub.actingapi.billing.billing.app.AppBillingGateway;
-import com.acttub.actingapi.billing.billing.app.BillingKeyCipher;
-import com.acttub.actingapi.billing.billing.app.BillingRepository;
-import com.acttub.actingapi.billing.billing.app.BillingSettings;
-import com.acttub.actingapi.billing.billing.app.CheckoutService;
-import com.acttub.actingapi.billing.billing.app.PgReviewGateway.GatewayException;
-import com.acttub.actingapi.billing.billing.app.PgReviewGateway;
-import com.acttub.actingapi.billing.billing.app.RefundNotifier;
-import com.acttub.actingapi.billing.billing.app.RenewalWorker;
-import com.acttub.actingapi.billing.billing.app.WebBilling;
-import com.acttub.actingapi.support.MutableClock;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -24,6 +11,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+
+import com.acttub.actingapi.billing.billing.PgReviewGateway.GatewayException;
+import com.acttub.actingapi.platform.security.AccountSecrets;
+import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,7 +51,7 @@ class Soma1283PaidPeriodIT {
     @Autowired
     BillingSettings settings;
     @Autowired
-    BillingKeyCipher cipher;
+    AccountSecrets secrets;
     @Autowired
     MutableClock clock;
 
@@ -77,19 +68,13 @@ class Soma1283PaidPeriodIT {
         clock.set(Instant.parse("2026-11-02T01:00:00Z"));
         user = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,status,email) VALUES (?,'active',?)", user, user + "@example.test");
-        BillingRepository repository = (BillingRepository) Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[] {BillingRepository.class}, (proxy, method, args) -> {
-                    Runnable hook = before.remove(method.getName());
-                    if (hook != null) {
-                        hook.run();
-                    }
-                    try {
-                        return method.invoke(realRepository, args);
-                    } catch (InvocationTargetException e) {
-                        throw e.getCause();
-                    }
-                });
-        service = new WebBilling(settings, repository, toss, cipher, clock, mail -> { }, new RefundNotifier() {
+        BillingRepository repository = WebBilling.intercept(realRepository, name -> {
+            Runnable hook = before.remove(name);
+            if (hook != null) {
+                hook.run();
+            }
+        });
+        service = new WebBilling(settings, repository, toss, secrets, clock, mail -> { }, new RefundNotifier() {
             @Override
             public void refundNeeded(Refund refund) {
                 refunds.add(refund);

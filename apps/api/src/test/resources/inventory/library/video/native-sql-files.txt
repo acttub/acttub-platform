@@ -1,0 +1,1 @@
+library/video/VideoRepository.java 20 남김: 매핑을 내린 upload_intents의 조회·쓰기와 예약 포함 파일 키 모으기(13), practices·challenge_entries를 함께 보는 목록·상세·참조·공개·파생 파일 조회와 회차보다 먼저 영상을 잠그는 조회(6), users와 함께 보고 SKIP LOCKED로 포스터를 집는 CTE(1)

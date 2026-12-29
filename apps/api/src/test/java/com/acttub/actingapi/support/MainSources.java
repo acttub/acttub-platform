@@ -58,7 +58,7 @@ public final class MainSources {
         return files;
     }
 
-    /** {@link #javaFiles()} 가운데 {@code com/acttub/actingapi} 아래 파일. 키는 그 아래 상대 경로다({@code feature/...}). */
+    /** {@link #javaFiles()} 가운데 {@code com/acttub/actingapi} 아래 파일. 키는 그 아래 상대 경로다({@code account/auth/AuthController.java}). */
     public static Map<String, Path> appFiles() {
         Map<String, Path> files = new TreeMap<>();
         javaFiles().forEach((path, file) -> {

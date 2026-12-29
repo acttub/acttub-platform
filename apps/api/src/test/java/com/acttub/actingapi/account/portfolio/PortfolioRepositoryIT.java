@@ -26,10 +26,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import com.acttub.actingapi.account.portfolio.app.PortfolioRepository;
-import com.acttub.actingapi.account.portfolio.app.PortfolioRepository.PendingPhoto;
-import com.acttub.actingapi.account.portfolio.app.PortfolioRepository.PhotoSlot;
-import com.acttub.actingapi.account.portfolio.domain.Portfolio;
+import com.acttub.actingapi.account.portfolio.PostgresPortfolioRepository.PendingPhoto;
+import com.acttub.actingapi.account.portfolio.PostgresPortfolioRepository.PhotoSlot;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
@@ -70,7 +68,7 @@ class PortfolioRepositoryIT {
     JdbcTemplate jdbc;
 
     @Autowired
-    PortfolioRepository portfolios;
+    PostgresPortfolioRepository portfolios;
 
     @Autowired
     PlatformTransactionManager transactionManager;
@@ -168,7 +166,7 @@ class PortfolioRepositoryIT {
                     () -> portfolios.orderPhotos(owner, List.of(id(3))),
                     () -> portfolios.share(owner, true, "slug-closed"));
             for (Runnable write : writes) {
-                assertThatThrownBy(write::run).isInstanceOf(PortfolioRepository.OwnerNotActive.class);
+                assertThatThrownBy(write::run).isInstanceOf(PostgresPortfolioRepository.OwnerNotActive.class);
             }
         }
         assertThat(count("portfolios")).as("없는 계정의 행을 만들지 않는다").isEqualTo(1);

@@ -1,7 +1,6 @@
 package com.acttub.actingapi.platform.observability;
 
 import java.net.URI;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -40,6 +39,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriUtils;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
@@ -313,8 +313,8 @@ public class LangfuseTelemetry implements LlmTelemetry {
     /** 관찰의 id·기록 id 만 읽는다({@code fields=core}). 입력·출력은 받지 않는다. */
     private JsonNode observationsStartedBefore(Instant cutoff, String cursor) {
         String query = "?fields=core&limit=" + OBSERVATION_PAGE
-                + "&toStartTime=" + encodePathSegment(cutoff.toString())
-                + (cursor == null ? "" : "&cursor=" + encodePathSegment(cursor));
+                + "&toStartTime=" + UriUtils.encode(cutoff.toString(), StandardCharsets.UTF_8)
+                + (cursor == null ? "" : "&cursor=" + UriUtils.encode(cursor, StandardCharsets.UTF_8));
         String body = client.get()
                 .uri(URI.create(host + "/api/public/v2/observations" + query))
                 .header("Authorization", authorization)
@@ -376,8 +376,8 @@ public class LangfuseTelemetry implements LlmTelemetry {
     private JsonNode currentPrompt(String name, String label) throws Exception {
         try {
             String body = client.get()
-                    .uri(URI.create(host + "/api/public/v2/prompts/" + encodePathSegment(name)
-                            + "?label=" + encodePathSegment(label)))
+                    .uri(URI.create(host + "/api/public/v2/prompts/" + UriUtils.encode(name, StandardCharsets.UTF_8)
+                            + "?label=" + UriUtils.encode(label, StandardCharsets.UTF_8)))
                     .header("Authorization", authorization)
                     .retrieve()
                     .body(String.class);
@@ -385,11 +385,6 @@ public class LangfuseTelemetry implements LlmTelemetry {
         } catch (HttpClientErrorException.NotFound missing) {
             return null;
         }
-    }
-
-    /** 이름의 {@code +} 같은 문자가 경로를 깨지 않게 한다. 공백은 {@code %20} 으로. */
-    private static String encodePathSegment(String raw) {
-        return URLEncoder.encode(raw, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private static String sha256(String text) {

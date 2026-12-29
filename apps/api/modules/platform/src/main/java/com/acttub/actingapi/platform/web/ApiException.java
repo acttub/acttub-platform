@@ -34,6 +34,13 @@ public class ApiException extends RuntimeException {
         this.failureKind = failureKind;
     }
 
+    /** 조건이 참이면 지정한 상태와 사유로 요청을 거절한다. */
+    public static void refuseIf(boolean refused, int status, String detail) {
+        if (refused) {
+            throw new ApiException(status, detail);
+        }
+    }
+
     public static ApiException external(int status, String detail, Throwable cause) {
         return serverFailure(status, detail, cause, FailureKind.EXTERNAL);
     }

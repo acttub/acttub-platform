@@ -1,5 +1,7 @@
 package com.acttub.actingapi.platform.web;
 
+import static com.acttub.actingapi.platform.web.ApiException.refuseIf;
+
 import java.io.ByteArrayInputStream; import java.io.IOException; import java.io.InputStreamReader;
 import java.io.BufferedReader; import java.nio.charset.StandardCharsets;
 import jakarta.servlet.*; import jakarta.servlet.http.*;
@@ -57,9 +59,7 @@ public class RequestBodyCachingFilter extends OncePerRequestFilter {
     /** 게이트 밖 경로의 핸들러를 부르기 전에 {@link #MAX_ANONYMOUS_BODY_BYTES} 를 넘는 본문을 거절한다. */
     public static void refuseLargeAnonymousBody(HttpServletRequest request) {
         CachedBodyRequest cached = WebUtils.getNativeRequest(request, CachedBodyRequest.class);
-        if (cached != null && cached.body.length > MAX_ANONYMOUS_BODY_BYTES) {
-            throw new ApiException(413, "upload_too_large");
-        }
+        refuseIf(cached != null && cached.body.length > MAX_ANONYMOUS_BODY_BYTES, 413, "upload_too_large");
     }
 
     /** 읽어 둔 바디 사본을 몇 번이든 다시 내준다. */

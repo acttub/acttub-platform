@@ -5,9 +5,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.AccountErasure;
-import com.acttub.actingapi.account.auth.app.AccountErasureStep;
-import com.acttub.actingapi.account.auth.app.ClosingAccount;
+import com.acttub.actingapi.account.auth.AccountErasure;
+import com.acttub.actingapi.account.auth.AccountErasureStep;
+import com.acttub.actingapi.account.auth.ClosingAccount;
 import com.acttub.actingapi.platform.schema.OperationStatus;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;

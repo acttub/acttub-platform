@@ -1,0 +1,6 @@
+account.profile.ProfileService|403|account_deactivated | 1 | account.profile.AccountWritesAndPhotoCleanupIT
+account.profile.ProfileService|404|user_not_found | 1 | 제외: 인증 의존성이 이미 유저를 읽은 뒤라, 같은 요청 안에서 유저가 사라져야 도달한다. API 만으로는 만들 수 없다. 하네스도 같은 사유로 제외했다.
+account.profile.ProfileService|409|upload_intent_expired | 1 | account.profile.AccountProfileIT
+account.profile.ProfileService|422|not_under_14 | 1 | account.profile.AccountProfileIT
+account.profile.ProfileService|422|under_14 | 1 | account.profile.AccountProfileIT
+account.profile.ProfileService|422|under_14_account_closed | 1 | account.profile.AccountProfileIT

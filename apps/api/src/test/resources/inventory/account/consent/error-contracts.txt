@@ -1,0 +1,6 @@
+account.consent.ConsentService|404|consent_document_not_found | 2 | account.consent.ConsentEndpointIT
+account.consent.ConsentService|409|consent_document_outdated | 1 | account.consent.ConsentEndpointIT
+account.consent.ConsentService|422|consent_decisions_incomplete | 1 | account.auth.AccountLoginIT
+account.consent.ConsentService|403|member_only | 1 | account.auth.AccountGuestIT
+account.consent.ConsentService|422|age_confirmation_required | 1 | account.auth.AccountGuestIT
+account.consent.ConsentService|422|required_consent_cannot_be_declined | 1 | account.consent.ConsentEndpointIT

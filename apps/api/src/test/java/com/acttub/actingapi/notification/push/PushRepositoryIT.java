@@ -24,13 +24,7 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.notification.push.app.PracticeReminderRepository;
-import com.acttub.actingapi.notification.push.app.PracticeReminderRepository.Candidate;
-import com.acttub.actingapi.notification.push.app.PushOpenRepository;
-import com.acttub.actingapi.notification.push.app.PushTarget;
-import com.acttub.actingapi.notification.push.app.PushTokenRepository;
-import com.acttub.actingapi.notification.push.domain.ReminderCopy;
-import com.acttub.actingapi.notification.push.domain.ReminderKind;
+import com.acttub.actingapi.notification.push.PracticeReminderRepository.Candidate;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;

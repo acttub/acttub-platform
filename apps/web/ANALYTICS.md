@@ -137,7 +137,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 `ended_by`: `coach`(모델이 complete) \| `actor_closing`(배우의 종료 표현).
 
 `actor_closing`은 프론트의 `workspace-app.tsx:isActorClosing`이 추정한다. 응답에 종료 사유가
-없어 백엔드 [ClosingIntent](../api/modules/coaching/src/main/java/com/acttub/actingapi/coaching/coach/domain/ClosingIntent.java)의
+없어 백엔드 [ClosingIntent](../api/modules/coaching/src/main/java/com/acttub/actingapi/coaching/coach/ClosingIntent.java)의
 `isClosing`과 별도로 판정하므로, 백엔드 규칙이 바뀌면 둘을 대조한다. `ended_by`는 참고값이며,
 `turn_count`·`report_type`은 서버 응답에서 직접 온다.
 

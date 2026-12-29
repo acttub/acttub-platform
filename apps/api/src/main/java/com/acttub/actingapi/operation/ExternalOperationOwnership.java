@@ -17,13 +17,7 @@ import org.springframework.stereotype.Component;
  * 그렇게 하면 이관과 따로 커밋된다. 부르는 쪽에 트랜잭션이 없으면 {@code executeUpdate} 가 거절한다.
  */
 @Component
-class ExternalOperationOwnership implements OperationOwnership {
-    private final EntityManager entityManager;
-
-    ExternalOperationOwnership(EntityManager entityManager) {
-        this.entityManager = entityManager;
-    }
-
+record ExternalOperationOwnership(EntityManager entityManager) implements OperationOwnership {
     @Override
     public void reassign(UUID from, UUID to) {
         entityManager.createQuery("update ExternalOperationEntity o set o.userId = :to where o.userId = :from")

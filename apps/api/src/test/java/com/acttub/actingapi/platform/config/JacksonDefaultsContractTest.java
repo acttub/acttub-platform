@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.annotation.JsonNaming;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -45,6 +47,7 @@ class JacksonDefaultsContractTest {
     }
 
     /** 선언 순서가 알파벳 순서와 다르다. */
+    @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
     record Zoo(
             String zeta, int alpha, long big, double half, double whole, float single, BigDecimal decimal,
             BigInteger integer, boolean flag, Integer missing, String text, Instant instant, OffsetDateTime offset,

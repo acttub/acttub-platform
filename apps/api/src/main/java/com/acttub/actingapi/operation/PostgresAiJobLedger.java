@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.profile.app.YearOldRecords;
+import com.acttub.actingapi.account.profile.YearOldRecords;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
 import com.acttub.actingapi.platform.persistence.NativeTuples;

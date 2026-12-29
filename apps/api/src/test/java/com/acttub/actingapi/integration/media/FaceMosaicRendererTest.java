@@ -5,13 +5,72 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
-/** 얼굴 모자이크의 순수 계산 — 타원 흐림·상자 펼치기·크기 맞추기. ffmpeg·네이티브 없이 돈다. */
+/** 얼굴 모자이크의 타원 흐림·상자 펼치기·크기 맞추기. 검출 모델 없이 실제 OpenCV로 흐린다. */
 class FaceMosaicRendererTest {
+
+    /** 3d0b0bde5의 가로·세로 내림 결과. 실제 인물 없이 줄무늬·바둑판·난수로 배경까지 전 바이트를 고정한다. */
+    @Test
+    void fullFrameMatchesOriginalBlur() throws Exception {
+        var gap = new FaceMosaicRenderer.Plan(Map.of(
+                0, List.<double[]>of(new double[] {.10, .35, .14, .23}),
+                180, List.<double[]>of(new double[] {.71, .35, .14, .23})));
+        check("최소 반경", 200, 200, List.of(new double[] {.46, .46, .08, .08}),
+                "f0c0a68e119ffdab28c23ef04eb447c60b52fcde1ab59748e26e18c2ab43318a");
+        check("중앙", 1280, 720, List.of(new double[] {.375, .25, .25, .5}),
+                "83146f6d8c7df214ef84e7037c6e5eb2f285f97d54d26e6007137d881293cbd4");
+        check("양 모서리", 1280, 720, List.of(new double[] {-.08, -.07, .25, .45}, new double[] {.89, .82, .2, .33}),
+                "4a182df5241bb3e0e1da71dc716e7205e5141ee2e74bfead16ca3ff01150a074");
+        check("겹침", 1280, 720, List.of(new double[] {.26, .24, .23, .42}, new double[] {.40, .33, .16, .3}),
+                "854d3a894b5d056fd686e605bd839a645b70a4eada2f5f4906275ece7255dbef");
+        check("검출 누락", 1280, 720, gap.boxes(90),
+                "2d24df68cfae7fa567bfcfe47cdd5765cd7f1fed7f8c3a72f334c009797d288f");
+        check("빈 상자", 200, 200, List.of(new double[] {.5, .5, 0, 0}),
+                "ed0fb49eee725111964faa34e4c0b77f29e4869985b70796ddd086d2976d2c28");
+        check("세로 영상", 720, 1280, List.of(new double[] {.35, .48, .3, .22}),
+                "9fb032c3c02488ed41c89d86a52417ddf4f45c6398a611969fb7d97578dbc2dd");
+        check("떨어진 두 얼굴", 640, 360, List.of(new double[] {.04, .2, .24, .4}, new double[] {.7, .2, .2, .32}),
+                "78989f8788f999daa747faed93725455829260febc36b971ad5b9009d8891a7e");
+        check("긴 상자", 640, 360, List.of(new double[] {-.1, .4, 1.2, .05}),
+                "dcdd86feeb3bf67849d89c9e72bd70d3c3c2494c746a96fd2e46cea65b80b1fc");
+        check("화면보다 큰 상자", 1280, 720, List.of(new double[] {-.15, -.15, 1.3, 1.3}),
+                "2af6fd9189cac72a7f490fde44e50a5be9d2b63e7ce3325eefa8ee9719b78497");
+        byte[] solid = new byte[64 * 64 * 3];
+        Arrays.fill(solid, (byte) 169);
+        checkFrame("단색", solid, 64, 64, List.of(new double[] {0, 0, 1, 1}),
+                "75bd7c12a4ace9bf0fe58764c53975624f3620226876824d18a5b6590a550eaa");
+        solid[0] = 0;
+        checkFrame("모서리 한 점", solid, 64, 64, List.of(new double[] {-.2, -.2, .5, .5}),
+                "8e9009269733a2e76cb85433f6752ec4d0a4af1838df20eb813d57e156948714");
+    }
+
+    private static void check(String name, int width, int height, List<double[]> boxes, String expected) throws Exception {
+        byte[] frame = new byte[width * height * 3];
+        Random random = new Random(1701);
+        for (int i = 0; i < width * height; i++) {
+            int x = i % width;
+            int y = i / width;
+            frame[i * 3] = (byte) (x % 2 * 200);
+            frame[i * 3 + 1] = (byte) ((x / 9 + y / 9) % 2 * 255);
+            frame[i * 3 + 2] = (byte) random.nextInt(256);
+        }
+        checkFrame(name, frame, width, height, boxes, expected);
+    }
+
+    private static void checkFrame(String name, byte[] frame, int width, int height, List<double[]> boxes, String expected)
+            throws Exception {
+        FaceMosaicRenderer.blurFaces(frame, width, height, boxes);
+        String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(frame));
+        assertThat(hash).as(name).isEqualTo(expected);
+    }
 
     @Test void blurFacesSoftensTheFaceOvalAndLeavesTheNeckAndBackgroundAlone() {
         int width = 200;

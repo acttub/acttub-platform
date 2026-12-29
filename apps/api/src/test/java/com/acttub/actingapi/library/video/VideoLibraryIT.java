@@ -26,10 +26,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntSupplier;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.operation.AccountCleanup;
-import com.acttub.actingapi.library.video.app.VideoPosterWorker;
-import com.acttub.actingapi.library.video.domain.VideoRules;
 import com.acttub.actingapi.integration.media.PosterFrameExtractor;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
@@ -50,6 +48,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -97,7 +96,7 @@ class VideoLibraryIT {
     FakeObjectStorage storage;
 
     @Autowired
-    @org.springframework.beans.factory.annotation.Qualifier("postgresStoredVideos")
+    @org.springframework.beans.factory.annotation.Qualifier("videoShelf")
     com.acttub.actingapi.integration.storage.StoredVideos storedVideos;
 
     @Autowired
@@ -110,7 +109,7 @@ class VideoLibraryIT {
     FakeFrames frames;
 
     @Autowired
-    com.acttub.actingapi.library.video.app.VideoService videoService;
+    VideoService videoService;
 
     private final Map<String, UUID> documents = new LinkedHashMap<>();
     private UUID member;
@@ -272,6 +271,7 @@ class VideoLibraryIT {
         String slot = storage.presigned.getLast();
         var bothCopied = new java.util.concurrent.CyclicBarrier(2);
         storage.afterCopy = copied -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).as("파일 복사는 트랜잭션 밖이다").isFalse();
             try {
                 bothCopied.await(20, java.util.concurrent.TimeUnit.SECONDS);
             } catch (Exception failure) {
@@ -909,7 +909,7 @@ class VideoLibraryIT {
         return UUID.fromString(intent.path("intent_id").stringValue(null));
     }
 
-    /** 분석({@code PostgresPracticeAnalysisStore})·코치({@code PostgresCoachVideoSource})가 내려받은 파일과 견주는 검증값. */
+    /** 분석({@code PracticeAnalysisStore})·코치({@code CoachVideoSource})가 내려받은 파일과 견주는 검증값. */
     private String comparedEtag(UUID videoId) {
         return jdbc.queryForObject(
                 "SELECT etag FROM upload_intents WHERE video_id=? ORDER BY finalized_at DESC LIMIT 1", String.class, videoId);
@@ -1149,6 +1149,7 @@ class VideoLibraryIT {
         }
 
         void run(List<String> command, Duration timeout) throws Exception {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).as("포스터 추출은 트랜잭션 밖이다").isFalse();
             seeks.add(command.get(command.indexOf("-ss") + 1));
             if (during != null) {
                 during.run();

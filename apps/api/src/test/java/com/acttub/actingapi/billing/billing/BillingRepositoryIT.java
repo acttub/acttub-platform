@@ -21,15 +21,13 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.account.profile.app.ProfileService;
-import com.acttub.actingapi.billing.billing.app.BillingRepository;
-import com.acttub.actingapi.billing.billing.app.BillingRepository.Checkout;
-import com.acttub.actingapi.billing.billing.app.BillingRepository.FirstPaymentOpening;
-import com.acttub.actingapi.billing.billing.app.BillingRepository.PaidEffect;
-import com.acttub.actingapi.billing.billing.app.BillingRepository.Payment;
-import com.acttub.actingapi.billing.billing.domain.StoreState;
-import com.acttub.actingapi.billing.billing.app.BillingRepository.Subscription;
-import com.acttub.actingapi.billing.billing.domain.BillingRules;
+import com.acttub.actingapi.account.profile.ProfileService;
+import com.acttub.actingapi.billing.billing.BillingRepository.Checkout;
+import com.acttub.actingapi.billing.billing.BillingRepository.FirstPaymentOpening;
+import com.acttub.actingapi.billing.billing.BillingRepository.PaidEffect;
+import com.acttub.actingapi.billing.billing.BillingRepository.Payment;
+import com.acttub.actingapi.billing.billing.BillingRepository.Subscription;
+import com.acttub.actingapi.support.LockWaits;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,7 +41,7 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 결제 저장소({@code PostgresBillingRepository})가 내는 결과·멱등·경합·문장 수를 실제 PostgreSQL 에서 고정한다. 자기 표(구독·카드
+ * 결제 저장소({@code BillingRepository})가 내는 결과·멱등·경합·문장 수를 실제 PostgreSQL 에서 고정한다. 자기 표(구독·카드
  * 등록 창·결제·Pro 부여)만 쓰는 문장을 네이티브 SQL 에서 JPA 로 옮길 때 네이티브 구현에서 먼저 통과시킨 이 테스트가 그대로
  * 통과했다(apps/api/CONTRACT.md §5-9). 문장 테스트만 달라졌다 — 카드 저장과 창 집기의 {@code RETURNING} 을 같은 트랜잭션의 다시
  * 읽기로 나눠, 쓴 행이 있을 때 문장이 하나 는다. 다른 기능의 표를 쓰는 문장과 점유 조건부 갱신은 네이티브로 남겨 문장 테스트에서만
@@ -52,7 +50,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>HTTP 를 거친 카드 등록·결제·해지·갱신·스토어 웹훅·운영 화면은 {@link BillingEndpointIT}·{@link StoreBillingEndpointIT}·
  * {@link BillingAdminEndpointIT} 가 본다. 여기서는 그 테스트가 밟지 않는 행의 모든 칸과 시각의 정밀도, 상태를 바꾸는 문장마다
  * 같은 요청이 두 번 올 때(멱등)와 조건이 맞지 않을 때, 같은 행을 두 요청이 함께 바꿀 때(카드 등록 창 집기, 같은 사람의 첫 결제 열기, 해지, 해지와 갱신,
- * 같은 주문 번호의 결제 기록), 포트 메서드마다 나가는 문장을 본다.
+ * 같은 주문 번호의 결제 기록), 장부 메서드마다 나가는 문장을 본다.
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
@@ -173,7 +171,7 @@ class BillingRepositoryIT {
         Race<Optional<Checkout>> first = holdOpen(() -> billing.claimCheckout("state-race", now));
         try {
             Future<Optional<Checkout>> later = first.pool.submit(() -> billing.claimCheckout("state-race", now));
-            assertThat(awaitStatementWaitingOn("billing_checkouts")).startsWith("update billing_checkouts");
+            assertThat(LockWaits.await(jdbc, "billing_checkouts")).startsWith("update billing_checkouts");
             first.commit();
             assertThat(first.result()).contains(committed);
             assertThat(later.get(20, TimeUnit.SECONDS)).isEmpty();
@@ -186,7 +184,7 @@ class BillingRepositoryIT {
         Race<Optional<Checkout>> rolledBack = holdOpen(() -> billing.claimCheckout("state-undo", now));
         try {
             Future<Optional<Checkout>> later = rolledBack.pool.submit(() -> billing.claimCheckout("state-undo", now));
-            awaitStatementWaitingOn("billing_checkouts");
+            LockWaits.await(jdbc, "billing_checkouts");
             rolledBack.rollback();
             assertThat(later.get(20, TimeUnit.SECONDS)).contains(undone);
         } finally {
@@ -287,7 +285,7 @@ class BillingRepositoryIT {
         try {
             Future<FirstPaymentOpening> later = first.pool.submit(() ->
                     billing.openFirstPayment(first(id, user, "first-race-2"), BillingRules.Plan.YEARLY, now));
-            assertThat(awaitStatementWaitingOn("users")).startsWith("select").contains("for update");
+            assertThat(LockWaits.await(jdbc, "users")).startsWith("select").contains("for update");
             first.commit();
             assertThat(first.result()).isEqualTo(FirstPaymentOpening.OPENED);
             assertThat(later.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.PENDING);
@@ -303,7 +301,7 @@ class BillingRepositoryIT {
         try {
             Future<FirstPaymentOpening> later = rolledBack.pool.submit(() ->
                     billing.openFirstPayment(first(undoneId, other, "first-undo-2"), BillingRules.Plan.YEARLY, now));
-            awaitStatementWaitingOn("users");
+            LockWaits.await(jdbc, "users");
             rolledBack.rollback();
             assertThat(later.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.OPENED);
         } finally {
@@ -367,7 +365,7 @@ class BillingRepositoryIT {
             });
             await(paused);
             Future<T> overlapping = pool.submit(other::get);
-            awaitStatementWaitingOn("");
+            LockWaits.await(jdbc);
             resume.countDown();
             assertThat(opening.get(20, TimeUnit.SECONDS)).isEqualTo(FirstPaymentOpening.OPENED);
             return overlapping.get(20, TimeUnit.SECONDS);
@@ -474,7 +472,7 @@ class BillingRepositoryIT {
         });
         try {
             Future<PaidEffect> later = withdrawal.pool.submit(() -> billing.finishRenewal(paid, null, now));
-            assertThat(awaitStatementWaitingOn("billing_subscriptions")).startsWith("update billing_subscriptions");
+            assertThat(LockWaits.await(jdbc, "billing_subscriptions")).startsWith("update billing_subscriptions");
             withdrawal.commit();
             assertThat(later.get(20, TimeUnit.SECONDS)).isEqualTo(PaidEffect.UNSERVED);
         } finally {
@@ -505,6 +503,17 @@ class BillingRepositoryIT {
         assertThat(state(pastDue)).isEqualTo("active " + start + " " + end + " - 0 -");
         assertThat(state(expired)).startsWith("expired - " + start);
         assertThat(state(otherPeriod)).startsWith("active - " + start.plusSeconds(1));
+    }
+
+    @Test
+    @DisplayName("기간 끝이 없는 구독은 연체로 바뀌지 않고 만료는 기간 끝이 계속 없을 때만 된다")
+    void missingPeriodOnlyMatchesExpiry() {
+        UUID id = subscription(member(), "active", "toss", null);
+        Subscription read = read(id);
+        assertThat(billing.markPastDue(read, 1, now.plusSeconds(60), now)).isFalse();
+        jdbc.update("UPDATE billing_subscriptions SET current_period_end=? WHERE id=?", at(now), id);
+        assertThat(billing.expire(read, now)).isFalse();
+        assertThat(read(id).status()).isEqualTo(BillingRules.Status.ACTIVE);
     }
 
     @Test
@@ -602,7 +611,7 @@ class BillingRepositoryIT {
         Race<Boolean> first = holdOpen(() -> billing.cancel(id, now));
         try {
             Future<Boolean> later = first.pool.submit(() -> billing.cancel(id, now.plusSeconds(1)));
-            assertThat(awaitStatementWaitingOn("billing_subscriptions")).startsWith("update billing_subscriptions");
+            assertThat(LockWaits.await(jdbc, "billing_subscriptions")).startsWith("update billing_subscriptions");
             first.commit();
             assertThat(first.result()).isTrue();
             assertThat(later.get(20, TimeUnit.SECONDS)).isFalse();
@@ -614,7 +623,7 @@ class BillingRepositoryIT {
         Race<Boolean> rolledBack = holdOpen(() -> billing.cancel(undone, now));
         try {
             Future<Boolean> later = rolledBack.pool.submit(() -> billing.cancel(undone, now.plusSeconds(1)));
-            awaitStatementWaitingOn("billing_subscriptions");
+            LockWaits.await(jdbc, "billing_subscriptions");
             rolledBack.rollback();
             assertThat(later.get(20, TimeUnit.SECONDS)).isTrue();
         } finally {
@@ -630,7 +639,7 @@ class BillingRepositoryIT {
         Race<Boolean> cancel = holdOpen(() -> billing.cancel(id, now));
         try {
             Future<?> advance = cancel.pool.submit(() -> billing.advance(id, now, end, now.plusSeconds(1)));
-            awaitStatementWaitingOn("billing_subscriptions");
+            LockWaits.await(jdbc, "billing_subscriptions");
             cancel.commit();
             advance.get(20, TimeUnit.SECONDS);
         } finally {
@@ -667,7 +676,7 @@ class BillingRepositoryIT {
         try {
             Future<Boolean> later = first.pool.submit(() ->
                     billing.insertPayment(payment(subscription, user, "order-race", "unknown", now, 2)));
-            assertThat(awaitStatementWaitingOn("billing_payments")).startsWith("insert into billing_payments");
+            assertThat(LockWaits.await(jdbc, "billing_payments")).startsWith("insert into billing_payments");
             first.commit();
             assertThat(first.result()).isTrue();
             assertThat(later.get(20, TimeUnit.SECONDS)).isFalse();
@@ -679,7 +688,7 @@ class BillingRepositoryIT {
         try {
             Future<Boolean> later = rolledBack.pool.submit(() ->
                     billing.insertPayment(payment(subscription, user, "order-undo", "unknown", now, 2)));
-            awaitStatementWaitingOn("billing_payments");
+            LockWaits.await(jdbc, "billing_payments");
             rolledBack.rollback();
             assertThat(later.get(20, TimeUnit.SECONDS)).isTrue();
         } finally {
@@ -867,6 +876,24 @@ class BillingRepositoryIT {
     }
 
     @Test
+    @DisplayName("스토어 거래 ID와 날짜가 없으면 새 구독과 이미 있는 구독 모두 네 칸을 비운다")
+    void absentStoreFieldsClearPreviousValues() {
+        UUID user = member();
+        StoreState missing = new StoreState("apple", "pro_monthly", null, BillingRules.Status.EXPIRED, null, null, null);
+        StoreState full = new StoreState("apple", "pro_monthly", "txn", BillingRules.Status.CANCELED, now,
+                now.plus(Duration.ofDays(30)), now);
+        for (StoreState input : List.of(missing, full, missing)) {
+            assertThat(billing.saveStore(user, input, now)).isEqualTo(BillingRepository.StoreSave.SAVED);
+            assertThat(jdbc.queryForObject("SELECT store_transaction_id FROM billing_subscriptions WHERE user_id=?",
+                    String.class, user)).isEqualTo(input.storeTransactionId());
+            Subscription saved = billing.find(user).orElseThrow();
+            assertThat(saved.periodStart()).isEqualTo(input.periodStart());
+            assertThat(saved.periodEnd()).isEqualTo(input.periodEnd());
+            assertThat(saved.canceledAt()).isEqualTo(input.canceledAt());
+        }
+    }
+
+    @Test
     @DisplayName("saveStore 와 expireStore 는 더 늦게 읽은 상태가 적혀 있으면 쓰지 않는다")
     void olderStoreReadNeverOverwrites() {
         UUID user = member();
@@ -890,7 +917,7 @@ class BillingRepositoryIT {
     // ---- 문장 ----
 
     @Test
-    @DisplayName("포트 메서드마다 나가는 문장의 수와 종류")
+    @DisplayName("장부 메서드마다 나가는 문장의 수와 종류")
     void eachPortMethodSendsTheseStatements() {
         SoftAssertions soft = new SoftAssertions();
         UUID user = member();
@@ -1035,7 +1062,7 @@ class BillingRepositoryIT {
         return sent;
     }
 
-    /** 첫 요청: 트랜잭션 안에서 포트를 부르고, 커밋하거나 되돌릴 때까지 열어 둔다. */
+    /** 첫 요청: 트랜잭션 안에서 장부를 부르고, 커밋하거나 되돌릴 때까지 열어 둔다. */
     private final class Race<T> {
         final ExecutorService pool = Executors.newFixedThreadPool(2);
         private final CountDownLatch done = new CountDownLatch(1);
@@ -1173,22 +1200,5 @@ class BillingRepositoryIT {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(exc);
         }
-    }
-
-    /** 그 표(빈 문자열이면 아무 표)를 쓰는 문장이 잠금을 기다리면 그 문장을 소문자로 낸다. */
-    private String awaitStatementWaitingOn(String table) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(10);
-        while (Instant.now().isBefore(deadline)) {
-            List<String> waiting = jdbc.queryForList("""
-                    SELECT query FROM pg_stat_activity
-                    WHERE datname=current_database() AND wait_event_type='Lock'
-                      AND query ILIKE ?
-                    """, String.class, "%" + table + "%");
-            if (!waiting.isEmpty()) {
-                return waiting.getFirst().strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
-            }
-            Thread.sleep(10);
-        }
-        throw new AssertionError("뒤의 요청이 앞의 잠금 뒤에서 기다리지 않았다");
     }
 }

@@ -5,9 +5,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import tools.jackson.databind.PropertyNamingStrategies;
-import tools.jackson.databind.annotation.JsonNaming;
-
 /**
  * 이 회원이 현재 판 가운데 아직 결정하지 않은 동의 문서. 하나라도 있으면 보호 기능이 막힌다.
  *
@@ -32,7 +29,6 @@ public interface PendingConsentGate {
     List<Document> undecidedAmong(UUID userId, boolean guest, Set<String> documentTypes);
 
     /** 403 {@code consent_required} 의 {@code pending_consents} 에 그대로 실린다. 로그인 응답과 같은 모양이다. */
-    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     record Document(
             UUID id,
             String type,

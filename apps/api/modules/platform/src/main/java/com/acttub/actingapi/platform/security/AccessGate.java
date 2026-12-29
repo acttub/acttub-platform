@@ -1,5 +1,7 @@
 package com.acttub.actingapi.platform.security;
 
+import static com.acttub.actingapi.platform.web.ApiException.refuseIf;
+
 import java.util.List;
 
 import com.acttub.actingapi.platform.web.ApiException;
@@ -67,9 +69,7 @@ public class AccessGate {
             return user;
         }
         AuthenticatedUser user = currentUser(request);
-        if (!limiter.allow(user.id().toString(), PER_USER_PER_MINUTE)) {
-            throw new ApiException(429, "rate limit exceeded");
-        }
+        refuseIf(!limiter.allow(user.id().toString(), PER_USER_PER_MINUTE), 429, "rate limit exceeded");
         if (request != null) {
             request.setAttribute(RATE_LIMITED_ATTRIBUTE, user);
         }
@@ -85,9 +85,7 @@ public class AccessGate {
             return user;
         }
         AuthenticatedUser user = rateLimitedUser(request);
-        if (user.guest()) {
-            throw new ApiException(403, "member_only");
-        }
+        refuseIf(user.guest(), 403, "member_only");
         List<PendingConsentGate.Document> undecided = consents.undecidedFor(user.id());
         if (!undecided.isEmpty()) {
             throw new ApiException(403, "consent_required").with("pending_consents", undecided);
@@ -120,9 +118,7 @@ public class AccessGate {
                 consentedUser(request);
                 return profiles.completeFor(user.id());
             }));
-            if (!profileComplete) {
-                throw new ApiException(403, "profile_required");
-            }
+            refuseIf(!profileComplete, 403, "profile_required");
         }
         if (request != null) {
             request.setAttribute(GATED_ATTRIBUTE, user);
@@ -133,18 +129,14 @@ public class AccessGate {
     /** 게스트만 쓰는 자리(이관 코드 받기). 필요한 동의 문서는 없다. 회원이 부르면 403 {@code guest_only}. */
     public AuthenticatedUser guestUser(HttpServletRequest request) {
         AuthenticatedUser user = rateLimitedUser(request);
-        if (!user.guest()) {
-            throw new ApiException(403, "guest_only");
-        }
+        refuseIf(!user.guest(), 403, "guest_only");
         return user;
     }
 
     /** 403 의 {@code pending_consents} 에는 <b>그 기능에 빠진 문서만</b> 싣는다. 웹은 그 목록으로 시트를 띄운다. */
     private void requireGuestFeature(AuthenticatedUser guest, HttpServletRequest request) {
         GuestFeature feature = request == null ? null : GuestFeature.of(RequestPath.normalized(request.getRequestURI()));
-        if (feature == null) {
-            throw new ApiException(403, "member_only");
-        }
+        refuseIf(feature == null, 403, "member_only");
         List<PendingConsentGate.Document> missing =
                 consents.undecidedAmong(guest.id(), true, feature.requiredDocumentTypes());
         if (!missing.isEmpty()) {
