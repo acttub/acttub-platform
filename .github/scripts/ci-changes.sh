@@ -42,7 +42,7 @@ while IFS= read -r f; do
     apps/api/*|apps/mobile/lib/reading/sample.ts|docs/specs/*|docs/ARCHITECTURE.md|docs/deploy/DEPLOY-HOME.md|deploy/home/.env.example|deploy/home/compose.yml) api=true ;;
   esac
   case "$f" in
-    deploy/monitoring/*|deploy/home/compose.yml|deploy/home/deploy.sh) monitoring=true ;;
+    deploy/monitoring/*|deploy/home/compose.yml|deploy/home/deploy.sh|deploy/home/lib.sh) monitoring=true ;;
   esac
   case "$f" in
     deploy/home/*|apps/api/src/main/resources/db/migration/*|apps/api/src/test/resources/schema-fingerprint.sql) restore=true ;;

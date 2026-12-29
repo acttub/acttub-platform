@@ -322,7 +322,7 @@ jobs:
   # Tailscale ACL 이 정합니다(tag:ci → tag:homeserver, users [deploy]). 노드는 ephemeral 이라 잡이 끝나면
   # (action 의 post 단계가 logout) 태일넷에서 사라집니다.
   #
-  # 서버의 프로젝트 디렉토리(/svc/acttub/<env>)에는 사람이 채운 .env 가 있고, compose.yml·proxy/nginx.conf·deploy.sh 는
+  # 서버의 프로젝트 디렉토리(/svc/acttub/<env>)에는 사람이 채운 .env 가 있고, compose.yml·proxy/nginx.conf·스크립트는
   # 이 잡이 매번 보냅니다(레포가 정본). .env 는 건드리지 않습니다.
   #
   # 서버가 꺼져 있거나 닿지 않으면 SSH 가 실패해 이 잡이 빨강이고 notify 가 Slack 으로 보냅니다.
@@ -386,14 +386,15 @@ jobs:
           # shellcheck disable=SC2029
           ssh "$SERVER" "hostname && docker compose version && test -f '$REMOTE_DIR/.env'"
 
-      # tar 파이프로 배포·복원 도구를 보낸다. .env·release.env 와 DB 는 건드리지 않는다.
+      # tar 파이프로 배포·복원 도구를 incoming/ 에 보낸다. 제자리에 놓는 것은 deploy.sh 가 하고, 실패하면 옛 파일로 되돌린다.
+      # 파일을 더하면 deploy.sh 의 FILES 에도 더한다(deploy-test.sh 가 견준다). .env·release.env 와 DB 는 건드리지 않는다.
       - name: 배포·복원 도구 전송
         run: |
           set -euo pipefail
           # shellcheck disable=SC2029
-          tar -C deploy/home -cf - compose.yml proxy/nginx.conf deploy.sh restore-db.sh db-manifest.sql \
+          tar -C deploy/home -cf - compose.yml proxy/nginx.conf lib.sh deploy.sh restore-db.sh db-manifest.sql \
             -C "$GITHUB_WORKSPACE/apps/api/src/test/resources" schema-fingerprint.sql \
-            | ssh "$SERVER" "tar -C '$REMOTE_DIR' -xf -"
+            | ssh "$SERVER" "cd '$REMOTE_DIR' && rm -rf incoming && mkdir incoming && tar -C incoming -xf -"
 
       # release.env 쓰기 → pull → 바뀐 api·web 을 옛 것 옆에 띄워 healthy 대기(최대 180초) → proxy reload 로 넘기기 →
       # proxy 경유 /health 의 commit 대조 → 옛 판이 처리 중인 요청을 끝내면 내리기(deploy.sh 머리말). 어느 단계든 실패하면
@@ -408,26 +409,28 @@ jobs:
           # .env 의 COMPOSE_PROFILES 에 pron·ops 가 있거나 그 서비스가 떠 있는 환경만 쓴다(deploy.sh 9단계). 아니면 release.env 에만 적힌다.
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
           OPS_IMAGE: ${{ needs.build_ops.outputs.image }}
+          # SWITCH_<이름> 은 기능 스위치다. 빈 값이 아니면 아래 run 이 모아 넘기고, 이름은 deploy/home/compose.yml 이 치환하는 이름이다.
           # 지금 api 는 이 값을 읽지 않는다(새 연습의 경험 판은 계약 헤더가 정한다). 이 스위치를 읽던 옛 api 이미지로 되돌려도
-          # 새 연습이 옛 코치로 만들어지지 않게 계속 넘긴다(docs/deploy/DEPLOY-HOME.md §4). 지울 때는 compose.yml·deploy.sh 와 함께.
-          THREE_LAYERS_ENABLED: 'true'
+          # 새 연습이 옛 코치로 만들어지지 않게 계속 넘긴다(docs/deploy/DEPLOY-HOME.md §4). 지울 때는 compose.yml 과 함께.
+          SWITCH_ACTTUB_THREE_LAYERS_ENABLED: 'true'
           # 환경마다 다른 값(만료 2027-06-30): dev 는 시험하느라 게스트 하루 분석 한도를 끈다(#363 의 기존 예외).
-          GUEST_DAILY_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}
+          SWITCH_ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}
           # 개인화 연습 알림(SOMA-720). dev·운영 모두 켠다. 끄면 연습 알림을 보내지 않는다. 끄려면 'false'로 바꿔 배포한다.
-          PRACTICE_REMINDER_ENABLED: 'true'
+          SWITCH_ACTTUB_PRACTICE_REMINDER_ENABLED: 'true'
           # 환경마다 다른 값(만료 2027-01-31): 친구 초대(SOMA-865)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따르고, 1.2.0 출시 때 운영 값을 정한다.
-          INVITE_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
-          # 환경마다 다른 값(만료 2027-01-31): 무료 코칭 하루 한도(BILLING_FREE_LIMITS_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
-          FREE_LIMITS_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
-          # 환경마다 다른 값(만료 2027-01-31): 「광고 보고 1회 더」(SOMA-1067, COACHING_REWARDED_AD_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
-          REWARDED_AD_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          SWITCH_INVITE_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 무료 코칭 하루 한도는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          SWITCH_BILLING_FREE_LIMITS_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 「광고 보고 1회 더」(SOMA-1067)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          SWITCH_COACHING_REWARDED_AD_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
           # dev·운영이 한 박스를 나눠 쓴다. CPU 가 모자랄 때 dev 몫을 1/4로 낮춰 운영 코칭이 먼저 쓴다(10/27). 운영은 비워 기본 1024.
           # 환경마다 다른 값(만료 2027-06-30): 동작이 아니라 컨테이너의 CPU 몫이다.
           CPU_SHARES: ${{ needs.guard.outputs.environment == 'dev' && '256' || '' }}
         run: |
           set -euo pipefail
+          switches="$(env | sed -n 's/^SWITCH_\(.*=..*\)$/\1/p' | sort | tr '\n' ' ')"
           # shellcheck disable=SC2029
-          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_THREE_LAYERS_ENABLED='$THREE_LAYERS_ENABLED' DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED='$GUEST_DAILY_LIMIT_ENABLED' DEPLOY_PRACTICE_REMINDER_ENABLED='$PRACTICE_REMINDER_ENABLED' DEPLOY_INVITE_ENABLED='$INVITE_ENABLED' DEPLOY_FREE_LIMITS_ENABLED='$FREE_LIMITS_ENABLED' DEPLOY_REWARDED_AD_ENABLED='$REWARDED_AD_ENABLED' DEPLOY_CPU_SHARES='$CPU_SHARES' ./deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE' '$OPS_IMAGE'"
+          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_SWITCHES='$switches' DEPLOY_CPU_SHARES='$CPU_SHARES' incoming/deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE' '$OPS_IMAGE'"
 
       # 터널을 거쳐 밖에서 봅니다. cloudflared 는 같은 compose 의 edge 프로필에 있고 deploy.sh 의 --wait 가
       # 그 healthy(엣지 연결)까지 기다렸으므로 보통 첫 시도에 맞습니다. 재시도는 DNS·엣지 전파 몫입니다.

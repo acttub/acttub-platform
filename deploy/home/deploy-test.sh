@@ -34,6 +34,8 @@ case "$1" in
     exit ;;
   inspect)
     case "$3" in
+      *Health.Log*) printf '.env 에 ops 값이 없다: OPS_GITHUB_TOKEN\nconnect postgres://db-user:db-secret@db\n' ;;
+      *ExitCode*) echo 'exited, 종료 코드 1, 메모리 초과 false' ;;
       *Health*) field "$4" 3 ;;
       *.Name*) echo "/$(field "$4" 4)" ;;
       *.Image*) field "$4" 5 ;;
@@ -43,7 +45,7 @@ case "$1" in
     exit ;;
   rm) shift; [ "$1" != -f ] || shift; call "rm $*"; for id in "$@"; do rm -f "$S/$id"; done; exit ;;
   stop) call "stop $2"; exit ;;
-  logs) exit ;;
+  logs) printf 'user=someone@example.com\ncom.zaxxer.hikari.pool.HikariPool$PoolInitializationException: password for "db-user"\n'; exit ;;
   compose) shift ;;
   *) exit 2 ;;
 esac
@@ -111,23 +113,20 @@ case "${1:-}" in
     call "$*"
     svc="$3"; shift 3
     if [ "$svc" = api ]; then
-      if [ "${2:-}" = ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED ]; then
-        printf '%s\n' "${TEST_GUEST_DAILY_LIMIT:-${DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED:-true}}"
-      elif [ "${2:-}" = BILLING_FREE_LIMITS_ENABLED ]; then
-        printf '%s\n' "${TEST_FREE_LIMITS:-${DEPLOY_FREE_LIMITS_ENABLED:-false}}"
-      elif [ "${2:-}" = COACHING_REWARDED_AD_ENABLED ]; then
-        printf '%s\n' "${TEST_REWARDED_AD:-${DEPLOY_REWARDED_AD_ENABLED:-false}}"
-      elif [ "${2:-}" = INVITE_ENABLED ]; then
-        printf '%s\n' "${TEST_INVITE:-${DEPLOY_INVITE_ENABLED:-false}}"
-      elif [ "${2:-}" = PRACTICE_REMINDER_ENABLED ]; then
-        printf '%s\n' "${TEST_PRACTICE_REMINDER:-${DEPLOY_PRACTICE_REMINDER_ENABLED:-false}}"
-      else
-        printf '%s\n' "${TEST_THREE_LAYERS:-${DEPLOY_THREE_LAYERS_ENABLED:-false}}"
-      fi
+      # 진짜 compose 처럼 release.env 의 값을 보여 준다. 연습 알림만 컨테이너 이름이 다르다.
+      key="$2"
+      case "$key" in ACTTUB_PRACTICE_REMINDER_ENABLED) exit 1 ;; PRACTICE_REMINDER_ENABLED) key="ACTTUB_$key" ;; esac
+      [ -z "${TEST_SWITCH_VALUE:-}" ] || { printf '%s\n' "$TEST_SWITCH_VALUE"; exit; }
+      [ "${TEST_SWITCH_MISSING:-false}" != true ] || exit 1
+      sed -n "s/^$key=//p" release.env
     else
       case "$1" in
         pgrep) echo 11 ;;
-        nginx) [ "${TEST_NGINX_FAILURE:-false}" != true ] ;;
+        nginx)
+          # 배포 중 SSH 가 끊긴 것을 흉내 낸다 — 이 docker 를 부른 deploy.sh 에 HUP 을 보낸다.
+          if [ "${TEST_HUP:-false}" = true ] && [ "$4" = -t ]; then kill -HUP "$PPID"; fi
+          [ "$4" != -s ] || cp proxy/nginx.conf "$S/.nginx-conf"
+          [ "${TEST_NGINX_FAILURE:-false}" != true ] ;;
         wget) [ "${TEST_STATUS:-200}" = 200 ] && printf '{"status":"ok","commit":"%s"}' "${TEST_COMMIT:-0123456}" ;;
         sh)
           if [[ "${3:-}" == *"kill -0"* ]]; then
@@ -149,12 +148,13 @@ printf 'services: {}\n' > "$WORK/compose.yml"
 printf '# test\n' > "$WORK/proxy/nginx.conf"
 printf 'COMPOSE_PROFILES=edge\n' > "$WORK/.env"
 ARGS=()
+DEPLOY_SH="$ROOT/deploy/home/deploy.sh"
 run_deploy() {
   rm -f "$WORK/state/.pull" "$WORK/state/.running-asked"
   (cd "$WORK" && env PATH="$WORK/bin:$PATH" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" \
     API_IMAGE=example/api:0123456 WEB_IMAGE=example/web:0123456 \
-    BACKUP_IMAGE= PRON_IMAGE= OPS_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_THREE_LAYERS_ENABLED= DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED= DEPLOY_PRACTICE_REMINDER_ENABLED= DEPLOY_INVITE_ENABLED= DEPLOY_FREE_LIMITS_ENABLED= DEPLOY_REWARDED_AD_ENABLED= DEPLOY_CPU_SHARES= "$@" \
-    "$ROOT/deploy/home/deploy.sh" ${ARGS[@]+"${ARGS[@]}"}) > "$WORK/log" 2>&1
+    BACKUP_IMAGE= PRON_IMAGE= OPS_IMAGE= DEPLOY_PULL_POLICY=missing DEPLOY_WAIT_SECONDS=180 DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_SWITCHES= DEPLOY_CPU_SHARES= "$@" \
+    "$DEPLOY_SH" ${ARGS[@]+"${ARGS[@]}"}) > "$WORK/log" 2>&1
 }
 success() { run_deploy "$@" || { cat "$WORK/log"; exit 1; }; }
 failure() { if run_deploy "$@"; then cat "$WORK/log"; echo "deploy.sh 가 잘못된 입력/실패를 허용했다: $*"; exit 1; fi; }
@@ -168,12 +168,11 @@ failure DEPLOY_WAIT_SECONDS=0
 failure DEPLOY_WAIT_SECONDS=oops
 failure DEPLOY_PULL_POLICY=never
 failure DEPLOY_PULL_RETRY_SECONDS=oops
-failure DEPLOY_THREE_LAYERS_ENABLED=invalid
-failure DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=invalid
-failure DEPLOY_PRACTICE_REMINDER_ENABLED=invalid
-failure DEPLOY_INVITE_ENABLED=invalid
-failure DEPLOY_FREE_LIMITS_ENABLED=invalid
-failure DEPLOY_REWARDED_AD_ENABLED=invalid
+for switches in INVITE_ENABLED=invalid INVITE_ENABLED= INVITE_ENABLED 'INVITE_ENABLED=true,X_ENABLED=true' API_IMAGE=true \
+  $'INVITE_ENABLED=true\nAPI_IMAGE=oops' 'INVITE_ENABLED=true *'; do
+  failure DEPLOY_SWITCHES="$switches"
+  grep -q 'DEPLOY_SWITCHES 는' "$WORK/log"
+done
 failure DEPLOY_CPU_SHARES=oops
 failure DEPLOY_CPU_SHARES=0
 printf 'previous-release\n' > "$WORK/release.env"
@@ -277,6 +276,13 @@ cmp "$WORK/committed-release.env" "$WORK/release.env"
 ! grep -q '^stop ' "$WORK/calls" || exit 1
 # 역방향 reload도 새 요청의 전환과 진행 중 요청의 종료를 확인한 뒤 새 컨테이너를 지운다.
 [ "$(grep -c '^exec -T proxy sh -c for p in' "$WORK/calls")" = 3 ]
+# 새 컨테이너의 로그는 서버의 파일에만 남긴다. 배포 출력(공개된 Actions 기록)에는 파일 자리와 종료 상태, 오류 종류만 나온다.
+grep -q 'someone@example.com' "$WORK/failed.log"
+! grep -q -e 'someone@example.com' -e 'db-user' "$WORK/log" || { echo "배포 출력에 컨테이너 로그가 나왔다"; exit 1; }
+grep -q "로그는 서버의 .*/failed.log" "$WORK/log"
+grep -q 'exited, 종료 코드 1' "$WORK/log"
+grep -q '오류 종류: com.zaxxer.hikari.pool.HikariPool$PoolInitializationException$' "$WORK/log"
+[ -z "$(find "$WORK/failed.log" -perm +077 2>/dev/null || find "$WORK/failed.log" -perm /077)" ] || { echo "failed.log 를 다른 사용자가 읽을 수 있다"; exit 1; }
 undo_drain_at="$(grep -n '^exec -T proxy sh -c for p in' "$WORK/calls" | tail -1 | cut -d: -f1)"
 [ "$undo_drain_at" -lt "$(grep -n '^rm api6$' "$WORK/calls" | cut -d: -f1)" ]
 failure TEST_HASH=h3 TEST_STATUS=503
@@ -380,6 +386,10 @@ cmp "$WORK/before-on-demand.env" "$WORK/release.env"
 # 9단계가 실패하면 맞추지 못한 서비스 이름으로 멈춘다(새 판은 그대로다).
 failure TEST_HASH=h4 TEST_OPS_ACTIVE=true OPS_IMAGE="$OPS_TAG" TEST_PROFILE_FAILURE=true
 grep -q '✗ 프로필 서비스(ops)가 180초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다' "$WORK/log"
+# healthcheck 출력도 서버의 파일에만 남기고, ops 가 찍는 빠진 .env 이름만 보여 준다.
+grep -q 'db-secret' "$WORK/failed.log"
+! grep -q 'db-secret' "$WORK/log" || { echo "배포 출력에 healthcheck 출력이 나왔다"; exit 1; }
+grep -q '  .env 에 ops 값이 없다: OPS_GITHUB_TOKEN$' "$WORK/log"
 # compose up --wait 가 0 으로 끝나도 서비스가 healthy 가 아니면 같은 실패다 — Compose 5.1.3 은 --wait-timeout 이 끝날 때 아직
 # starting 인 서비스를 두고 가끔 0 으로 끝난다(SOMA-1397).
 failure TEST_HASH=h4 TEST_OPS_ACTIVE=true OPS_IMAGE="$OPS_TAG" TEST_STARTING=ops
@@ -400,44 +410,28 @@ failure TEST_HASH=h5 TEST_PROFILE_FAILURE=true
 grep -q '이미 새 판이다' "$WORK/log"
 [ "$(containers api)" = "api20 " ]
 [ "$(active api)" = proj-api-20 ]
-success TEST_HASH=h4 DEPLOY_THREE_LAYERS_ENABLED=true
-grep -qx 'ACTTUB_THREE_LAYERS_ENABLED=true' "$WORK/release.env"
+# 기능 스위치: 준 값만 release.env 에 쓰고 api 에 들어갔는지 대조한다. 비우면 .env 를 따른다. 컨테이너 이름이 다른 연습 알림도 찾는다.
+switches='INVITE_ENABLED=true ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=false ACTTUB_PRACTICE_REMINDER_ENABLED=true '
+success TEST_HASH=h4 DEPLOY_SWITCHES="$switches"
+for switch in $switches; do
+  grep -qx "$switch" "$WORK/release.env"
+  grep -q "스위치 확인: $switch" "$WORK/log"
+done
 cp "$WORK/release.env" "$WORK/enabled-release.env"
-success TEST_HASH=h4 DEPLOY_THREE_LAYERS_ENABLED=true
+success TEST_HASH=h4 DEPLOY_SWITCHES="$switches"
 cmp "$WORK/enabled-release.env" "$WORK/release.env"
-failure TEST_HASH=h4 DEPLOY_THREE_LAYERS_ENABLED=true TEST_THREE_LAYERS=false
-success TEST_HASH=h4 DEPLOY_THREE_LAYERS_ENABLED=false
-grep -qx 'ACTTUB_THREE_LAYERS_ENABLED=false' "$WORK/release.env"
+failure TEST_HASH=h4 DEPLOY_SWITCHES=INVITE_ENABLED=true TEST_SWITCH_VALUE=false
+grep -q '스위치가 반영되지 않았다: 기대 INVITE_ENABLED=true, 실제 false' "$WORK/log"
+failure TEST_HASH=h4 DEPLOY_SWITCHES=INVITE_ENABLED=true TEST_SWITCH_MISSING=true
+grep -q '스위치 INVITE_ENABLED 가 없다' "$WORK/log"
 success TEST_HASH=h4
-! grep -q '^ACTTUB_THREE_LAYERS_ENABLED=' "$WORK/release.env" || exit 1
+! grep -q '_ENABLED=' "$WORK/release.env" || exit 1
 ! grep -q '_CPU_SHARES=' "$WORK/release.env" || exit 1
 success TEST_HASH=h4 DEPLOY_CPU_SHARES=256
 grep -qx 'API_CPU_SHARES=256' "$WORK/release.env"
 grep -qx 'WEB_CPU_SHARES=256' "$WORK/release.env"
 grep -qx 'PRON_CPU_SHARES=256' "$WORK/release.env"
 grep -qx 'OPS_CPU_SHARES=256' "$WORK/release.env"
-success TEST_HASH=h4 DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=false
-grep -qx 'ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=false' "$WORK/release.env"
-failure TEST_HASH=h4 DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=false TEST_GUEST_DAILY_LIMIT=true
-success TEST_HASH=h4 DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=true
-grep -qx 'ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=true' "$WORK/release.env"
-success TEST_HASH=h4
-! grep -q '^ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=' "$WORK/release.env" || exit 1
-# 친구 초대 스위치(SOMA-865): 준 값만 release.env 에 쓰고 api 에 들어갔는지 대조한다. 비우면 .env 를 따른다.
-success TEST_HASH=h4 DEPLOY_INVITE_ENABLED=true
-grep -qx 'INVITE_ENABLED=true' "$WORK/release.env"
-failure TEST_HASH=h4 DEPLOY_INVITE_ENABLED=true TEST_INVITE=false
-success TEST_HASH=h4
-! grep -q '^INVITE_ENABLED=' "$WORK/release.env" || exit 1
-# 무료 한도·보상형 광고 스위치(SOMA-1067): 친구 초대와 같다.
-success TEST_HASH=h4 DEPLOY_FREE_LIMITS_ENABLED=true DEPLOY_REWARDED_AD_ENABLED=true
-grep -qx 'BILLING_FREE_LIMITS_ENABLED=true' "$WORK/release.env"
-grep -qx 'COACHING_REWARDED_AD_ENABLED=true' "$WORK/release.env"
-failure TEST_HASH=h4 DEPLOY_FREE_LIMITS_ENABLED=true TEST_FREE_LIMITS=false
-failure TEST_HASH=h4 DEPLOY_REWARDED_AD_ENABLED=true TEST_REWARDED_AD=false
-success TEST_HASH=h4
-! grep -q '^BILLING_FREE_LIMITS_ENABLED=' "$WORK/release.env" || exit 1
-! grep -q '^COACHING_REWARDED_AD_ENABLED=' "$WORK/release.env" || exit 1
 # ls 가 다른 저장소를 섞어 돌려줘도 이번 이미지의 저장소에 있는 릴리스 태그만 지우고, 쓰는 중인 이미지의 거부는 무시한다.
 : > "$WORK/calls"
 success TEST_HASH=h4 TEST_IMAGES='example/api:0123456 example/api:aaaaaaa example/api:soma489-smoke-1 example/web:0123456 example/web:dev-bbbbbbb other/api:ccccccc example/api:ddddddd' \
@@ -470,4 +464,68 @@ grep -q '새 컨테이너를 남긴다' "$WORK/log"
 # proxy 를 다시 만드는 배포도 compose 의 종료 코드만 믿지 않는다(SOMA-1397). 새 컨테이너 번호가 밀리지 않게 맨 끝에 둔다.
 failure TEST_HASH=h4 TEST_PROXY_HASH=p2 TEST_STARTING=proxy
 grep -q '✗ proxy 가 180초 안에 healthy 가 되지 않았다' "$WORK/log"
-echo '✔ deploy.sh: 입력 거부·이미지 받기 재시도·이미지의 커밋·backup·pron·ops 프로필·첫 배포·멱등·바뀐 서비스만 옆에 띄워 넘기기·넘기기 전후 실패의 되돌리기·스위치 대조·옛 이미지 정리 검증 통과'
+# 연결이 끊겨 죽어도 실패와 같은 길로 되돌린다. PIPE 는 출력을 받는 쪽을 닫고, HUP 은 넘기는 도중에 보낸다.
+success TEST_HASH=h7
+cp "$WORK/release.env" "$WORK/committed-release.env"
+kept="$(containers api)/$(containers web)/$(active api)/$(active web)"
+rolled_back() {
+  [ "$(containers api)/$(containers web)/$(active api)/$(active web)" = "$kept" ] || { cat "$WORK/disconnected.log"; echo "$1: 옛 판으로 되돌리지 않았다"; exit 1; }
+  cmp "$WORK/committed-release.env" "$WORK/release.env"
+  grep -q 'proxy 를 옛 컨테이너로 되돌렸다' "$WORK/disconnected.log"
+  rm "$WORK/disconnected.log"
+}
+rm -f "$WORK/log"; mkfifo "$WORK/log"
+sed '/^▶ proxy 넘기기/q' "$WORK/log" > /dev/null & reader=$!
+if run_deploy TEST_HASH=h8; then echo '출력이 끊긴 배포가 성공으로 끝났다'; exit 1; else status=$?; fi
+wait "$reader"; rm "$WORK/log"
+[ "$status" = 141 ]
+rolled_back PIPE
+if run_deploy TEST_HASH=h8 TEST_HUP=true; then echo '연결이 끊긴 배포가 성공으로 끝났다'; exit 1; else status=$?; fi
+[ "$status" = 129 ]
+rolled_back HUP
+# 워크플로는 새 파일을 incoming/ 에 풀고 거기 있는 deploy.sh 를 부른다. 실패하면 옛 파일로 돌아가고(역방향 reload 도 옛
+# nginx.conf 를 읽는다), 성공하면 새 파일이 제자리에 있고 incoming/·previous/ 는 남지 않는다.
+incoming() {
+  mkdir -p "$WORK/incoming/proxy"
+  cp "$ROOT"/deploy/home/{lib.sh,deploy.sh,restore-db.sh,db-manifest.sql} "$WORK/incoming/"
+  printf 'services: {} # new\n' > "$WORK/incoming/compose.yml"
+  printf '# new\n' > "$WORK/incoming/proxy/nginx.conf"
+}
+# 보내는 목록과 놓는 목록이 같아야 한다 — 놓는 쪽에 빠지면 서버에는 옛 파일이 남는다.
+sent="$(sed -n '/tar -C deploy\/home -cf -/,/| ssh/p' "$ROOT/.github/workflows/deploy.yml" | grep -oE '[a-z/-]+\.(yml|conf|sh|sql)' | sort)"
+[ "$sent" = "$(sed -n 's/^FILES=(\(.*\))$/\1/p' "$ROOT/deploy/home/deploy.sh" | tr ' ' '\n' | sort)" ]
+DEPLOY_SH="$WORK/incoming/deploy.sh"
+incoming
+failure TEST_HASH=h8 TEST_CONFIG_FAILURE=true
+grep -qx 'services: {}' "$WORK/compose.yml"
+failure TEST_HASH=h8 TEST_COMMIT=fffffff
+grep -qx 'services: {}' "$WORK/compose.yml"
+grep -qx '# test' "$WORK/proxy/nginx.conf"
+grep -qx '# test' "$WORK/state/.nginx-conf"
+[ "$(containers api)/$(containers web)/$(active api)/$(active web)" = "$kept" ]
+success TEST_HASH=h8
+grep -qx 'services: {} # new' "$WORK/compose.yml"
+grep -qx '# new' "$WORK/proxy/nginx.conf"
+grep -qx '# new' "$WORK/state/.nginx-conf"
+[ -x "$WORK/deploy.sh" ] && [ -x "$WORK/restore-db.sh" ] && [ -f "$WORK/lib.sh" ]
+[ ! -e "$WORK/incoming" ] && [ ! -e "$WORK/previous" ]
+DEPLOY_SH="$WORK/deploy.sh"
+success TEST_HASH=h8
+# 같은 환경에서 배포나 복원이 도는 동안에는 둘 다 시작하지 않는다. macOS 에는 flock 이 없어 같은 잠금을 거는 것을 대신 둔다.
+if ! command -v flock > /dev/null; then
+  printf '#!/usr/bin/env python3\nimport fcntl, sys\ntry: fcntl.flock(int(sys.argv[2]), fcntl.LOCK_EX | fcntl.LOCK_NB)\nexcept OSError: sys.exit(1)\n' > "$WORK/bin/flock"
+  chmod +x "$WORK/bin/flock"
+fi
+: > "$WORK/calls"
+echo dump > "$WORK/dump"
+(
+  exec 9> "$WORK/.deploy.lock"
+  PATH="$WORK/bin:$PATH" flock -n 9
+  failure TEST_HASH=h8
+  grep -q '다른 배포나 복원이 돌고 있다' "$WORK/log"
+  if (cd "$WORK" && PATH="$WORK/bin:$PATH" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" ./restore-db.sh dump) > "$WORK/log" 2>&1; then exit 1; fi
+  grep -q '다른 배포나 복원이 돌고 있다' "$WORK/log"
+)
+[ ! -s "$WORK/calls" ]
+success TEST_HASH=h8
+echo '✔ deploy.sh: 연결 끊김의 되돌리기·새 설정 파일과 실패 때의 옛 파일·겹침 거부·입력 거부·이미지 받기 재시도·이미지의 커밋·backup·pron·ops 프로필·첫 배포·멱등·바뀐 서비스만 옆에 띄워 넘기기·넘기기 전후 실패의 되돌리기·스위치 대조·옛 이미지 정리 검증 통과'

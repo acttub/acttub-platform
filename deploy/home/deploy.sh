@@ -11,7 +11,11 @@
 #   읽는다 — apps/api/Dockerfile 이 구운 커밋을 RENDER_GIT_COMMIT·SENTRY_RELEASE 로 담는다.
 #
 # 하는 일 — 어느 단계든 실패하면 exit≠0 이다. 새 판으로 넘어간 것을 확인하기 전의 실패는 새 컨테이너를 지우고
-# release.env 를 되돌린다 — 옛 판이 계속 응답한다. 롤백의 전환·요청 마무리를 확인하지 못하면 새 판도 남긴다.
+# release.env 와 아래 설정 파일을 되돌린다 — 옛 판이 계속 응답한다. 롤백의 전환·요청 마무리를 확인하지 못하면 새 판도 남긴다.
+# SSH 가 끊겨 죽어도 같다. 그때 되돌린 기록은 disconnected.log 에 남는다(lib.sh).
+# 이 출력은 공개 저장소의 Actions 기록에 남는다. 컨테이너가 낸 글(로그·healthcheck 출력)은 찍지 않고 failed.log 에만 남긴다.
+#   0. 워크플로는 새 compose.yml·nginx.conf·스크립트를 incoming/ 에 풀고 거기 있는 deploy.sh 를 부른다. 그때만 옛 파일을
+#      previous/ 에 두고 새 파일을 제자리로 옮긴다. 손으로 부르는 ./deploy.sh 는 이미 있는 파일을 쓴다.
 #   1. 입력과 compose 를 점검한 뒤 release.env 를 새로 쓴다: API_IMAGE·WEB_IMAGE·BACKUP_IMAGE·PRON_IMAGE·OPS_IMAGE(뒤의 셋은
 #      선택)·기능 스위치.
 #      compose 치환은 release.env 를 뒤에 읽으므로 .env 에 같은 이름이 있으면 release.env 가 이긴다. 컨테이너 환경(env_file)으로는
@@ -30,7 +34,7 @@
 #   8. 옛 nginx worker 가 처리 중이던 요청을 다 끝내면(최대 DRAIN_SECONDS) 옛 api·web 을 멈추고 지운다.
 #   9. backup·pron·ops 프로필을 맞추고 compose 에서 빠진 서비스의 컨테이너를 지운다(--remove-orphans). 채점 서비스(pron)와
 #      운영 대시보드(ops)는 새 api 가 응답한 뒤에 바꾼다 — 새 판이 새 api 를 요구할 수 있다. 바꾸는 동안(옆에 띄우지 않고 다시
-#      만든다) 채점 요청은 실패하고 ops 는 끊긴다. 실패하면 맞추지 못한 서비스의 마지막 healthcheck 출력을 보여 준다.
+#      만든다) 채점 요청은 실패하고 ops 는 끊긴다. 실패하면 healthcheck 출력을 failed.log 에 남기고 ops 의 빠진 .env 이름만 보여 준다.
 #  10. 기능 스위치가 api 컨테이너에 실제로 들어갔는지 대조한다.
 #  11. 컨테이너가 쓰지 않는 옛 릴리스 이미지를 지운다. 이 단계의 실패는 배포를 실패시키지 않는다.
 #
@@ -43,6 +47,9 @@
 # --env-file 로 읽은 값만 보고, env_file: 은 컨테이너 환경만 넣는다(compose.yml 머리 주석). 맨손
 # `docker compose up` 은 그래서 API_IMAGE 없음으로 거부된다.
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=deploy/home/lib.sh
+. "$SCRIPT_DIR/lib.sh"
 
 API_IMAGE="${1:-${API_IMAGE:-}}"
 WEB_IMAGE="${2:-${WEB_IMAGE:-}}"
@@ -52,22 +59,14 @@ OPS_IMAGE="${5:-${OPS_IMAGE:-}}"
 PULL_POLICY="${DEPLOY_PULL_POLICY:-always}"
 WAIT_SECONDS="${DEPLOY_WAIT_SECONDS:-180}"
 PULL_RETRY_SECONDS="${DEPLOY_PULL_RETRY_SECONDS:-15}"
-THREE_LAYERS_ENABLED="${DEPLOY_THREE_LAYERS_ENABLED:-}"
-GUEST_DAILY_LIMIT_ENABLED="${DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED:-}"
-PRACTICE_REMINDER_ENABLED="${DEPLOY_PRACTICE_REMINDER_ENABLED:-}"
-# 친구 초대(SOMA-865). 비우면 .env 의 INVITE_ENABLED 를 그대로 따른다.
-INVITE_ENABLED_SWITCH="${DEPLOY_INVITE_ENABLED:-}"
-# 무료 코칭 하루 한도와 보상형 광고(SOMA-1067). 비우면 .env 의 값을 그대로 따른다.
-FREE_LIMITS_SWITCH="${DEPLOY_FREE_LIMITS_ENABLED:-}"
-REWARDED_AD_SWITCH="${DEPLOY_REWARDED_AD_ENABLED:-}"
+# 기능 스위치 「이름=true|false」를 빈칸으로 잇는다(예: 'INVITE_ENABLED=true'). 이름은 compose.yml 이 치환하는 이름이다. 주지 않은
+# 스위치는 .env 를 따른다.
+SWITCHES="${DEPLOY_SWITCHES:-}"
 # CPU 가 모자랄 때의 몫(compose 의 *_CPU_SHARES). dev 는 낮춰 운영 코칭이 먼저 쓰게 한다. 비우면 compose 기본(1024).
 CPU_SHARES="${DEPLOY_CPU_SHARES:-}"
 # 옛 nginx worker 를 기다리는 상한. proxy/nginx.conf 의 worker_shutdown_timeout(120s)에 여유를 더한다.
 DRAIN_SECONDS=130
 ACTIVE=proxy/active.conf
-
-step() { printf '▶ %s\n' "$*"; }
-fail() { printf '✗ %s\n' "$*" >&2; exit 1; }
 
 [ "$#" -le 5 ] || fail "인자는 api·web·backup(선택)·pron(선택)·ops(선택) 다섯까지 받는다 (사용법: deploy.sh <api 이미지> <web 이미지>)"
 [ -n "$API_IMAGE" ] || fail "API 이미지가 없다 — 1번째 인자 또는 API_IMAGE"
@@ -79,26 +78,17 @@ for image in "$API_IMAGE" "$WEB_IMAGE" "${BACKUP_IMAGE:-unused}" "${PRON_IMAGE:-
   [[ "$image" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$ ]] || fail "이미지 이름에 허용하지 않는 문자가 있다"
 done
 case "$PULL_POLICY" in always|missing) ;; *) fail "DEPLOY_PULL_POLICY 는 always 또는 missing: '$PULL_POLICY'" ;; esac
-case "$GUEST_DAILY_LIMIT_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED 는 true 또는 false" ;; esac
-case "$THREE_LAYERS_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_THREE_LAYERS_ENABLED 는 true 또는 false" ;; esac
-case "$PRACTICE_REMINDER_ENABLED" in ''|true|false) ;; *) fail "DEPLOY_PRACTICE_REMINDER_ENABLED 는 true 또는 false" ;; esac
-case "$INVITE_ENABLED_SWITCH" in ''|true|false) ;; *) fail "DEPLOY_INVITE_ENABLED 는 true 또는 false" ;; esac
-case "$FREE_LIMITS_SWITCH" in ''|true|false) ;; *) fail "DEPLOY_FREE_LIMITS_ENABLED 는 true 또는 false" ;; esac
-case "$REWARDED_AD_SWITCH" in ''|true|false) ;; *) fail "DEPLOY_REWARDED_AD_ENABLED 는 true 또는 false" ;; esac
+# release.env 에 그대로 적으므로 모양을 먼저 본다 — 이미지 이름 같은 다른 설정이 끼어들지 못하게 _ENABLED 로 끝나는 이름만 받는다.
+switch_list='^([A-Z][A-Z0-9_]*_ENABLED=(true|false)( +|$))*$'
+[[ "$SWITCHES" =~ $switch_list ]] || fail "DEPLOY_SWITCHES 는 '이름_ENABLED=true|false' 를 빈칸으로 잇는다: '$SWITCHES'"
 [ -z "$CPU_SHARES" ] || [[ "$CPU_SHARES" =~ ^[1-9][0-9]{0,5}$ ]] || fail "DEPLOY_CPU_SHARES 는 양의 정수: '$CPU_SHARES'"
 [[ "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || fail "DEPLOY_WAIT_SECONDS 는 양의 초 단위 정수: '$WAIT_SECONDS'"
 [[ "$PULL_RETRY_SECONDS" =~ ^[0-9]+$ ]] || fail "DEPLOY_PULL_RETRY_SECONDS 는 0 이상의 초 단위 정수: '$PULL_RETRY_SECONDS'"
-[ -f compose.yml ] || fail "compose.yml 이 없다 — 프로젝트 디렉토리(/svc/acttub/<env>)에서 실행한다: $PWD"
-[ -f proxy/nginx.conf ] || fail "proxy/nginx.conf 가 없다 — 워크플로가 compose.yml 과 함께 보낸다: $PWD"
 [ -f .env ] || fail ".env 가 없다 — 사람이 채우는 파일이다(deploy/home/.env.example): $PWD"
 command -v docker >/dev/null || fail "docker 가 없다"
 docker compose version >/dev/null 2>&1 || fail "docker compose 가 없다"
 
-RELEASE_FILE=release.env
-compose() { docker compose --env-file .env --env-file "$RELEASE_FILE" "$@"; }
-
-# 컨테이너 하나의 health(healthcheck 가 없으면 상태)·이름·설정 해시.
-state_of() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
+# 컨테이너 하나의 이름·설정 해시.
 name_of() { local n; n="$(docker inspect -f '{{.Name}}' "$1")" && printf '%s\n' "${n#/}"; }
 hash_of() { docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$1"; }
 # compose 가 지금 설정으로 만들 컨테이너의 해시 — 도는 컨테이너의 라벨과 같으면 바뀐 것이 없다. proxy 에만 쓴다(아래).
@@ -111,20 +101,6 @@ fingerprint() {
   local out sum size
   out="$(compose config "$1" | awk -v svc="  $1:" '$0 == svc { on = 1; print; next } !/^    / { on = 0 } on')" && [ -n "$out" ] \
     && read -r sum size _ < <(cksum <<< "$out") && printf '%s-%s\n' "$sum" "$size"
-}
-# up_wait [--remove-orphans] <서비스...> — compose up --wait 로 띄우고, 돌아온 뒤 서비스마다 도는 컨테이너가 모두 healthy
-# (healthcheck 가 없으면 running)인지 직접 본다. Compose 5.1.3(CI 러너)은 --wait-timeout 이 끝날 때 아직 starting 인 서비스를
-# 두고도 가끔 0 으로 끝난다(SOMA-1397). 종료 코드만 믿으면 healthy 가 못 된 서비스를 둔 채 초록이다.
-up_wait() {
-  local orphans=() svc ids id
-  if [ "$1" = --remove-orphans ]; then orphans=(--remove-orphans); shift; fi
-  compose up -d --no-deps ${orphans[@]+"${orphans[@]}"} --wait --wait-timeout "$WAIT_SECONDS" "$@" || return 1
-  for svc in "$@"; do
-    ids="$(compose ps -q "$svc")" && [ -n "$ids" ] || return 1
-    for id in $ids; do
-      case "$(state_of "$id")" in healthy|running) ;; *) return 1 ;; esac
-    done
-  done
 }
 # 이미지가 구워진 커밋(apps/api/Dockerfile 의 RENDER_GIT_COMMIT). /health 의 commit 은 그 앞 7자다.
 image_commit() { docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n 's/^RENDER_GIT_COMMIT=//p'; }
@@ -171,9 +147,36 @@ write_active() {
     && chmod 644 "$tmp" && mv -f "$tmp" "$ACTIVE"
 }
 
+# 워크플로가 보내는 파일(deploy.yml 의 「배포·복원 도구 전송」과 같다). place_files <폴더> 는 그 폴더에 있는 것을 제자리에 놓는다 —
+# 옆에 쓰고 mv 로 바꿔 도는 스크립트와 nginx 가 반쯤 쓴 파일을 읽지 않는다.
+FILES=(compose.yml proxy/nginx.conf lib.sh deploy.sh restore-db.sh db-manifest.sql schema-fingerprint.sql)
+place_files() {
+  local f
+  for f in "${FILES[@]}"; do
+    [ ! -f "$1/$f" ] || { cp -p "$1/$f" "$f.new" && mv -f "$f.new" "$f"; } || return 1
+  done
+}
+
 # 실패하면 EXIT 에서 phase 에 맞게 되돌린다. rolling·switched 는 안전하게 복구된 뒤 새 컨테이너를 지우고 release.env 를 되돌린다.
 # committed 뒤의 실패(터널·옛 컨테이너 정리·backup)는 새 판이 이미 응답하므로 되돌리지 않는다.
+FAILED_LOG=failed.log
+# keep_failed <이름> — 컨테이너가 낸 글을 이 실행의 failed.log(서버에만 있고 소유자만 읽는다)에 잇는다. 앞 배포의 것은 지운다.
+keep_failed() {
+  [ "${failed_log_started:-false}" = true ] || { rm -f "$FAILED_LOG"; failed_log_started=true; }
+  (umask 077; { printf '── %s ──\n' "$1"; cat; } >> "$FAILED_LOG")
+}
+# show_failed <컨테이너 ID> — 새 컨테이너의 로그를 failed.log 에 남기고, 출력에는 끝난 상태와 로그에 나온 오류의 종류(클래스 이름)만 찍는다.
+show_failed() {
+  local name kinds
+  name="$(name_of "$1")"
+  docker logs --tail 2000 "$1" 2>&1 | keep_failed "$name 로그"
+  kinds="$(docker logs --tail 2000 "$1" 2>&1 | grep -oE '([A-Za-z_][A-Za-z0-9_]*\.)*[A-Z][A-Za-z0-9_$]*(Exception|Error)' | sort -u | head -10 | paste -sd ' ' -)" || true
+  echo "  $name — $(docker inspect -f '{{.State.Status}}, 종료 코드 {{.State.ExitCode}}, 메모리 초과 {{.State.OOMKilled}}' "$1")"
+  echo "  오류 종류: ${kinds:-없음}"
+  echo "  로그는 서버의 $PWD/$FAILED_LOG 에 있다"
+}
 phase=prepare
+files_taken=false
 release_tmp=""
 created=""
 old_api="" new_api="" old_web="" new_web=""
@@ -181,6 +184,8 @@ old_api_hash="" new_api_hash="" old_web_hash="" new_web_hash=""
 undo() {
   local id old_workers=""
   printf '▶ 되돌리기 — 새 컨테이너를 지우고 옛 판을 그대로 둔다\n' >&2
+  # proxy 를 되돌리기 전에 놓는다 — 역방향 reload 가 옛 nginx.conf 를 읽게.
+  [ "$files_taken" != true ] || place_files previous
   if [ "$phase" = switched ] && [ -n "$old_web" ] && [ -n "$old_api" ]; then
     # 역방향 전환도 새 판에 이미 들어간 요청을 끝낸 뒤에만 그 컨테이너를 지운다.
     if old_workers="$(compose exec -T proxy pgrep -f 'nginx: worker process' | tr '\n' ' ')" \
@@ -189,26 +194,43 @@ undo() {
       echo "  proxy 를 옛 컨테이너로 되돌렸다" >&2
     else
       echo "⚠ proxy 복구·요청 마무리를 확인하지 못해 새 컨테이너를 남긴다 — proxy/active.conf 와 compose ps 를 본다" >&2
+      # 남긴 판과 설정 파일·release.env 가 같은 커밋의 것이게 둔다.
+      [ "$files_taken" != true ] || place_files incoming
       compose ps >&2
       return 1
     fi
   fi
   for id in $created; do
-    echo "── $(name_of "$id") 로그 끝 ──" >&2
-    docker logs --tail 60 "$id" 2>&1 | sed 's/^/  /' >&2
+    show_failed "$id" >&2
     docker rm -f "$id" >/dev/null
   done
   [ ! -f release.env.prev ] || mv -f release.env.prev release.env
   compose ps >&2
 }
 on_exit() {
-  local status=$?
-  set +e
   [ -z "$release_tmp" ] || rm -f "$release_tmp"
-  if [ "$status" -ne 0 ] && { [ "$phase" = rolling ] || [ "$phase" = switched ]; }; then undo; fi
-  exit "$status"
+  [ "$1" -ne 0 ] || return 0
+  case "$phase" in
+    prepare) [ "$files_taken" != true ] || place_files previous ;;
+    rolling|switched) undo ;;
+  esac
 }
-trap on_exit EXIT
+lock_env
+on_exit_run on_exit
+
+# ── 0. 새 설정 파일 ────────────────────────────────────────────────────────────
+if [ "$SCRIPT_DIR" = "$(pwd -P)/incoming" ]; then
+  step "새 설정 파일 놓기 (incoming/ → 제자리, 옛 파일은 previous/)"
+  rm -rf previous
+  mkdir -p previous/proxy proxy
+  for f in "${FILES[@]}"; do
+    [ ! -f "$f" ] || cp -p "$f" "previous/$f"
+  done
+  files_taken=true
+  place_files incoming || fail "새 설정 파일을 제자리에 놓지 못했다"
+fi
+[ -f compose.yml ] || fail "compose.yml 이 없다 — 프로젝트 디렉토리(/svc/acttub/<env>)에서 실행한다: $PWD"
+[ -f proxy/nginx.conf ] || fail "proxy/nginx.conf 가 없다 — 워크플로가 compose.yml 과 함께 보낸다: $PWD"
 
 # 프로필은 .env 의 COMPOSE_PROFILES 가 정한다. 그 줄이 없으면 compose 는 말없이 web·api·db·proxy 만 띄우므로(터널 없음)
 # 여기서 한 줄 경고한다 — 스모크의 테스트용 .env 는 일부러 그 줄이 없어 이 경고가 나온다.
@@ -229,14 +251,8 @@ EOF
 [ -z "$BACKUP_IMAGE" ] || printf 'BACKUP_IMAGE=%s\n' "$BACKUP_IMAGE" >> "$RELEASE_FILE"
 [ -z "$PRON_IMAGE" ] || printf 'PRON_IMAGE=%s\n' "$PRON_IMAGE" >> "$RELEASE_FILE"
 [ -z "$OPS_IMAGE" ] || printf 'OPS_IMAGE=%s\n' "$OPS_IMAGE" >> "$RELEASE_FILE"
-# 명시한 환경만 새 연습 경로를 전환한다. .env 는 유지하고 릴리스 설정에 기록한다.
-[ -z "$THREE_LAYERS_ENABLED" ] || printf 'ACTTUB_THREE_LAYERS_ENABLED=%s\n' "$THREE_LAYERS_ENABLED" >> "$RELEASE_FILE"
-[ -z "$GUEST_DAILY_LIMIT_ENABLED" ] || printf 'ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED=%s\n' "$GUEST_DAILY_LIMIT_ENABLED" >> "$RELEASE_FILE"
-[ -z "$PRACTICE_REMINDER_ENABLED" ] || printf 'ACTTUB_PRACTICE_REMINDER_ENABLED=%s\n' "$PRACTICE_REMINDER_ENABLED" >> "$RELEASE_FILE"
-# compose 는 release.env 를 .env 뒤에 읽으므로 같은 이름의 INVITE_ENABLED 를 덮는다.
-[ -z "$INVITE_ENABLED_SWITCH" ] || printf 'INVITE_ENABLED=%s\n' "$INVITE_ENABLED_SWITCH" >> "$RELEASE_FILE"
-[ -z "$FREE_LIMITS_SWITCH" ] || printf 'BILLING_FREE_LIMITS_ENABLED=%s\n' "$FREE_LIMITS_SWITCH" >> "$RELEASE_FILE"
-[ -z "$REWARDED_AD_SWITCH" ] || printf 'COACHING_REWARDED_AD_ENABLED=%s\n' "$REWARDED_AD_SWITCH" >> "$RELEASE_FILE"
+# compose 는 release.env 를 .env 뒤에 읽으므로 같은 이름의 .env 값을 덮는다.
+for switch in $SWITCHES; do printf '%s\n' "$switch" >> "$RELEASE_FILE"; done
 [ -z "$CPU_SHARES" ] || printf '%s_CPU_SHARES=%s\n' API "$CPU_SHARES" WEB "$CPU_SHARES" PRON "$CPU_SHARES" OPS "$CPU_SHARES" >> "$RELEASE_FILE"
 # --no-env-resolution 은 첫 배포의 아직 없는 release.env 를 읽지 않고 치환과 활성 프로필만 검증한다.
 services="$(compose config --no-env-resolution --services)" || fail "compose 설정 검증에 실패했다"
@@ -274,6 +290,7 @@ for svc in backup pron ops; do
 done
 # 새 판으로 넘어가기 전에 실패하면 이 사본으로 되돌린다(undo).
 if [ -f release.env ]; then cp -p release.env release.env.prev; else rm -f release.env.prev; fi
+phase=rolling
 mv -f "$RELEASE_FILE" release.env
 release_tmp=""
 RELEASE_FILE=release.env
@@ -282,7 +299,6 @@ RELEASE_FILE=release.env
 # 이번 릴리스의 api·web 과 활성화된 backup·pron·ops 이미지만 당긴다. db(postgres:18-alpine)·cloudflared·proxy 는 여기서 당기지 않는다 —
 # always 로 당기면 상류 태그가 움직인 날 앱 배포에 그 컨테이너의 재생성이 섞인다. 없을 때는 아래 up 이 받는다(up 의 기본
 # pull 정책이 missing). 그것들을 올리는 것은 compose.yml 의 태그를 바꾸는 별개의 일이고, 그 배포는 그 컨테이너를 다시 만든다.
-phase=rolling
 # 태그가 입력 지문이라 바뀌지 않은 서비스도 always 면 GHCR 에 매니페스트를 묻는다. 그 물음 하나가 시간 초과로 실패해도
 # 배포가 멈췄다(2026-12-02 dev, web 매니페스트) — 그래서 다시 받는다.
 step "이미지 확보 (compose pull --policy $PULL_POLICY ${release_services[*]})"
@@ -398,9 +414,10 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 echo "  ${body:-응답 없음}"
 [ "$got" = "${commit:0:7}" ] \
-  || fail "proxy 경유 /health 의 commit(${got:-없음})이 api 이미지의 커밋(${commit:0:7})과 다르다 — 옛 판으로 되돌린다. 아래 새 컨테이너 로그를 본다"
+  || fail "proxy 경유 /health 의 commit(${got:-없음})이 api 이미지의 커밋(${commit:0:7})과 다르다 — 옛 판으로 되돌린다. 서버의 $FAILED_LOG 를 본다"
 phase=committed
 rm -f release.env.prev
+[ "$files_taken" != true ] || rm -rf previous incoming
 
 # ── 7. 터널 ────────────────────────────────────────────────────────────────────
 # 옛 컨테이너를 내리기 전에 맞춘다 — cloudflared 의 망이 바뀌는 배포(SOMA-700 첫 배포)에서는 옛 cloudflared 가 옛 web 으로
@@ -418,15 +435,17 @@ for id in $([ "$old_api" = "$new_api" ] || echo "$old_api") $([ "$old_web" = "$n
 done
 
 # ── 9. backup·pron·ops·남은 컨테이너 ───────────────────────────────────────────
-# ops 는 빠진 .env 키 이름을 healthcheck 출력에 찍는다(compose.yml 의 ops healthcheck).
+# ops 는 빠진 .env 키 이름을 healthcheck 출력에 찍는다(compose.yml 의 ops healthcheck). 그 줄만 보여 준다.
 show_health() {
-  local svc id
+  local svc id out
   for svc in "$@"; do
     for id in $(compose ps -a -q "$svc" 2>/dev/null); do
-      echo "── $svc healthcheck 출력 ──" >&2
-      { docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Output}}{{end}}{{end}}' "$id" 2>&1 | uniq | tail -5 | sed 's/^/  /' >&2; } || true
+      out="$(docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Output}}{{end}}{{end}}' "$id" 2>&1)" || true
+      keep_failed "$svc healthcheck 출력" <<< "$out"
+      grep -E '^\.env 에 ops 값이 없다: [A-Z_ ]+$' <<< "$out" | sort -u | sed 's/^/  /' >&2 || true
     done
   done
+  echo "  healthcheck 출력은 서버의 $PWD/$FAILED_LOG 에 있다" >&2
 }
 # 빈 배열은 macOS bash 3.2 의 set -u 에서 unbound 라 ${a[@]+"${a[@]}"} 로 편다.
 if [ -n "${on_demand[*]+x}" ]; then
@@ -446,53 +465,14 @@ up_wait --remove-orphans db ${profile_services[@]+"${profile_services[@]}"} \
   || { show_health ${profile_services[@]+"${profile_services[@]}"}; fail "프로필 서비스(${profile_services[*]+${profile_services[*]}})가 ${WAIT_SECONDS}초 안에 healthy 가 되지 않았다 — web·api 는 이미 새 판이다"; }
 
 # ── 10. 기능 스위치 대조 ────────────────────────────────────────────────────────
-if [ -n "$THREE_LAYERS_ENABLED" ]; then
-  actual_three_layers="$(compose exec -T api printenv ACTTUB_THREE_LAYERS_ENABLED)" \
-    || fail "새 연습 경로의 컨테이너 설정을 읽지 못했다"
-  [ "$actual_three_layers" = "$THREE_LAYERS_ENABLED" ] \
-    || fail "새 연습 경로 설정이 반영되지 않았다 (기대 $THREE_LAYERS_ENABLED)"
-  step "새 연습 경로 확인: $actual_three_layers"
-fi
-
-if [ -n "$GUEST_DAILY_LIMIT_ENABLED" ]; then
-  actual_guest_limit="$(compose exec -T api printenv ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED)" \
-    || fail "게스트 일일 분석 한도 설정을 읽지 못했다"
-  [ "$actual_guest_limit" = "$GUEST_DAILY_LIMIT_ENABLED" ] \
-    || fail "게스트 일일 분석 한도 설정이 반영되지 않았다"
-  step "게스트 일일 분석 한도 확인: $actual_guest_limit"
-fi
-
-if [ -n "$PRACTICE_REMINDER_ENABLED" ]; then
-  actual_practice_reminder="$(compose exec -T api printenv PRACTICE_REMINDER_ENABLED)" \
-    || fail "연습 알림 설정을 읽지 못했다"
-  [ "$actual_practice_reminder" = "$PRACTICE_REMINDER_ENABLED" ] \
-    || fail "연습 알림 설정이 반영되지 않았다 (기대 $PRACTICE_REMINDER_ENABLED)"
-  step "연습 알림 확인: $actual_practice_reminder"
-fi
-
-if [ -n "$INVITE_ENABLED_SWITCH" ]; then
-  actual_invite="$(compose exec -T api printenv INVITE_ENABLED)" \
-    || fail "친구 초대 설정을 읽지 못했다"
-  [ "$actual_invite" = "$INVITE_ENABLED_SWITCH" ] \
-    || fail "친구 초대 설정이 반영되지 않았다 (기대 $INVITE_ENABLED_SWITCH)"
-  step "친구 초대 확인: $actual_invite"
-fi
-
-if [ -n "$FREE_LIMITS_SWITCH" ]; then
-  actual_free_limits="$(compose exec -T api printenv BILLING_FREE_LIMITS_ENABLED)" \
-    || fail "무료 한도 설정을 읽지 못했다"
-  [ "$actual_free_limits" = "$FREE_LIMITS_SWITCH" ] \
-    || fail "무료 한도 설정이 반영되지 않았다 (기대 $FREE_LIMITS_SWITCH)"
-  step "무료 한도 확인: $actual_free_limits"
-fi
-
-if [ -n "$REWARDED_AD_SWITCH" ]; then
-  actual_rewarded="$(compose exec -T api printenv COACHING_REWARDED_AD_ENABLED)" \
-    || fail "보상형 광고 설정을 읽지 못했다"
-  [ "$actual_rewarded" = "$REWARDED_AD_SWITCH" ] \
-    || fail "보상형 광고 설정이 반영되지 않았다 (기대 $REWARDED_AD_SWITCH)"
-  step "보상형 광고 확인: $actual_rewarded"
-fi
+# compose 가 ACTTUB_ 를 떼고 넣는 스위치가 있어(ACTTUB_PRACTICE_REMINDER_ENABLED) 그 이름으로도 찾는다.
+for switch in $SWITCHES; do
+  name="${switch%%=*}"
+  actual="$(compose exec -T api printenv "$name" || compose exec -T api printenv "${name#ACTTUB_}")" \
+    || fail "api 컨테이너에 스위치 $name 가 없다 — compose.yml 의 api environment 에 있는 이름인지 본다"
+  [ "$actual" = "${switch#*=}" ] || fail "스위치가 반영되지 않았다: 기대 $switch, 실제 $actual"
+  step "스위치 확인: $switch"
+done
 
 # ── 11. 옛 릴리스 이미지 정리 ──────────────────────────────────────────────────
 # 입력이 바뀐 배포마다 옛 태그 이미지가 남아 디스크를 채운다. 이번 이미지와 같은 저장소에서 릴리스 태그(입력 지문 <40자>, 웹·ops 는
