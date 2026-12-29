@@ -76,6 +76,14 @@ class AccountCleanupRevenueCatTest {
     }
 
     @Test
+    @DisplayName("밀린 정리가 많아도 한 번에 정해진 수까지만 시도하고 나머지는 다음 차례로 둔다")
+    void oneRunAttemptsABoundedNumber() {
+        when(operations.claimDue(eq(NOW), anyInt(), any())).thenReturn(java.util.Collections.nCopies(20, operation(1)));
+
+        assertThat(cleanup.runDue()).isEqualTo(200);
+    }
+
+    @Test
     @DisplayName("7일 동안 못 지워 포기하면 운영자에게 따로 알린다")
     void abandonedDeletionIsReported() {
         when(operations.removeExpired(NOW)).thenReturn(

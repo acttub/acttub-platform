@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.profile.app.YearOldRecords;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
 import com.acttub.actingapi.platform.persistence.NativeTuples;
@@ -32,7 +33,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * ({@code StateTransitionTest}). 문장은 {@code AiJobEntity} 의 JPQL 이고, 다른 기능의 표를 한 문장에서 읽는 세 자리만 native 다.
  */
 @Repository
-class PostgresAiJobLedger implements AiJobLedger {
+class PostgresAiJobLedger implements AiJobLedger, YearOldRecords {
+    /** 차례를 정할 때 그 사람이 먼저 맡긴 일로 세는 범위. 이만큼 기다린 일은 앞일을 세지 않아 먼저 온 순서로 돌아간다. */
+    private static final Duration TURN_WINDOW = Duration.ofHours(1);
+
     /** 잠글 수 없는 행을 건너뛰는 잠금 시한 값(Hibernate 의 {@code SKIP_LOCKED}). */
     private static final String LOCK_TIMEOUT = "jakarta.persistence.lock.timeout";
     private static final int SKIP_LOCKED = -2;
@@ -152,17 +156,6 @@ class PostgresAiJobLedger implements AiJobLedger {
     }
 
     @Override
-    public List<UUID> exhaustedPending(String kind) {
-        return entityManager.createQuery("""
-                        select j.id from AiJobEntity j
-                        where j.kind = :kind and j.status = 'pending' and j.attemptCount >= :maxAttempts
-                        """, UUID.class)
-                .setParameter("kind", kind)
-                .setParameter("maxAttempts", MAX_ATTEMPTS)
-                .getResultList();
-    }
-
-    @Override
     public Claimed claimNext(String kind, UUID leaseToken, Duration lease, Instant now, boolean reclaimExpired) {
         return transaction.execute(tx -> {
             List<Picked> picked = entityManager.createQuery("""
@@ -172,8 +165,13 @@ class PostgresAiJobLedger implements AiJobLedger {
                     where j.kind = :kind
                       and (j.status = 'pending' or (:reclaim = true and j.status = 'running' and j.leaseExpiresAt < :now))
                       and j.attemptCount < :maxAttempts
-                    order by j.createdAt, j.id
+                    order by (select count(e) from AiJobEntity e
+                              where e.kind = j.kind and e.userId = j.userId
+                                and e.createdAt > :recent and e.createdAt < j.createdAt),
+                             case when j.attemptCount = 0 then j.createdAt else j.updatedAt end,
+                             j.id
                     """, Picked.class)
+                    .setParameter("recent", now.minus(TURN_WINDOW))
                     .setParameter("kind", kind)
                     .setParameter("reclaim", reclaimExpired)
                     .setParameter("now", now)
@@ -204,6 +202,22 @@ class PostgresAiJobLedger implements AiJobLedger {
         });
     }
 
+    /**
+     * 지금 집을 수 있는 작업(대기 중이거나 lease 가 지난 실행 중)이 기다리기 시작한 가장 이른 시각. 대기 중이면 대기로 들어간
+     * 시각, 실행 중이면 lease 가 끝난 시각이다. 어느 종류든 lease 가 지난 작업을 다시 집는다. 없으면 {@code null}.
+     */
+    Instant oldestClaimableSince(Instant now) {
+        return entityManager.createQuery("""
+                        select min(case when j.status = 'pending' then j.updatedAt else j.leaseExpiresAt end)
+                        from AiJobEntity j
+                        where (j.status = 'pending' or (j.status = 'running' and j.leaseExpiresAt < :now))
+                          and j.attemptCount < :maxAttempts
+                        """, Instant.class)
+                .setParameter("now", now)
+                .setParameter("maxAttempts", MAX_ATTEMPTS)
+                .getSingleResult();
+    }
+
     @Override
     public boolean extendLease(UUID jobId, UUID leaseToken, Duration lease, Instant now) {
         return transaction.execute(tx -> entityManager.createQuery("""
@@ -228,6 +242,7 @@ class PostgresAiJobLedger implements AiJobLedger {
                     j.leaseToken = null, j.leaseExpiresAt = null, j.updatedAt = :now
                 where j.id = :jobId
                   and j.status = 'running'
+                  and (j.leaseToken = :leaseToken or j.leaseToken is null)
                 """, null, now);
     }
 
@@ -239,6 +254,7 @@ class PostgresAiJobLedger implements AiJobLedger {
                     j.leaseToken = null, j.leaseExpiresAt = null, j.updatedAt = :now
                 where j.id = :jobId
                   and j.status = 'running'
+                  and (j.leaseToken = :leaseToken or j.leaseToken is null)
                 """, reason, now);
     }
 
@@ -260,7 +276,8 @@ class PostgresAiJobLedger implements AiJobLedger {
     }
 
     /**
-     * 지우는 연습 묶음의 끝나지 않은 작업을 닫고(사유 {@code practice_deleted}), 그 묶음의 작업 행을 보관 계정에 넘긴다.
+     * 지우는 연습 묶음의 끝나지 않은 작업을 닫고(사유 {@code practice_deleted}), 그 묶음의 작업 행을 보관 계정에 넘긴다. 그
+     * 사람의 다른 연습에서 돌던 기억 갱신은 지운 연습의 내용을 이미 읽었을 수 있어 대기로 돌린다 — 다음 워커가 다시 읽는다.
      * 작업의 대상은 회차이거나 그 회차의 코치 대화다 — 대화는 한 문장 안에서 코치의 테이블을 읽어 고르므로 두 문장은 native 로
      * 남았다(먼저 읽으면 문장이 늘어 {@code AccountLifecycleFreezeIT} 가 받지 않는다). 트랜잭션을 열지 않는다 — 연습을 지우는
      * 트랜잭션에 참여한다.
@@ -291,37 +308,29 @@ class PostgresAiJobLedger implements AiJobLedger {
                 .setParameter("userId", userId)
                 .setParameter("practiceIds", practiceIds)
                 .executeUpdate();
+        entityManager.createQuery("""
+                update AiJobEntity j
+                set j.status = 'pending', j.leaseToken = null, j.leaseExpiresAt = null, j.updatedAt = :now
+                where j.userId = :userId
+                  and j.kind = 'memory_update'
+                  and j.status = 'running'
+                """)
+                .setParameter("now", now)
+                .setParameter("userId", userId)
+                .executeUpdate();
     }
 
     @Override
     public void release(UUID jobId, UUID leaseToken, String reason, Instant now) {
-        requireOwnedLease(jobId, leaseToken);
         // ⚠ attempt_count 를 되돌리지 않는다(§5-7) — 되돌리면 같은 작업이 영원히 돈다.
-        transaction.executeWithoutResult(tx -> entityManager.createQuery("""
+        close(jobId, leaseToken, """
                 update AiJobEntity j
                 set j.status = 'pending', j.failureReason = :reason,
                     j.leaseToken = null, j.leaseExpiresAt = null, j.updatedAt = :now
                 where j.id = :jobId
                   and j.status = 'running'
-                """)
-                .setParameter("reason", reason)
-                .setParameter("now", now)
-                .setParameter("jobId", jobId)
-                .executeUpdate());
-    }
-
-    @Override
-    public int sweepMaxAttempts(Instant now) {
-        return transaction.execute(tx -> entityManager.createQuery("""
-                update AiJobEntity j
-                set j.status = 'failed', j.failureReason = coalesce(j.failureReason, 'max_attempts'),
-                    j.leaseToken = null, j.leaseExpiresAt = null, j.updatedAt = :now
-                where j.status = 'pending'
-                  and j.attemptCount >= :maxAttempts
-                """)
-                .setParameter("now", now)
-                .setParameter("maxAttempts", MAX_ATTEMPTS)
-                .executeUpdate());
+                  and (j.leaseToken = :leaseToken or j.leaseToken is null)
+                """, reason, now);
     }
 
     /**
@@ -329,13 +338,12 @@ class PostgresAiJobLedger implements AiJobLedger {
      * 트랜잭션이 잡은 행을 기다렸다가 조건을 다시 보고, 잠근 행은 커밋까지 바뀌지 않는다. 닫을 것이 없으면 읽기 한 문장이다.
      */
     @Override
-    public List<UUID> failExpired(String kind, Instant now) {
+    public List<UUID> failExhausted(String kind, Instant now) {
         return transaction.execute(tx -> {
-            List<UUID> expired = entityManager.createQuery("""
+            List<UUID> exhausted = entityManager.createQuery("""
                     select j.id from AiJobEntity j
                     where j.kind = :kind
-                      and j.status = 'running'
-                      and j.leaseExpiresAt < :now
+                      and (j.status = 'pending' or (j.status = 'running' and j.leaseExpiresAt < :now))
                       and j.attemptCount >= :maxAttempts
                     """, UUID.class)
                     .setParameter("kind", kind)
@@ -343,31 +351,53 @@ class PostgresAiJobLedger implements AiJobLedger {
                     .setParameter("maxAttempts", MAX_ATTEMPTS)
                     .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                     .getResultList();
-            if (expired.isEmpty()) {
-                return expired;
+            if (exhausted.isEmpty()) {
+                return exhausted;
             }
             entityManager.createQuery("""
                     update AiJobEntity j
-                    set j.status = 'failed', j.failureReason = 'max_attempts',
+                    set j.status = 'failed', j.failureReason = coalesce(j.failureReason, 'max_attempts'),
                         j.leaseToken = null, j.leaseExpiresAt = null, j.updatedAt = :now
                     where j.id in :ids
-                      and j.status = 'running'
+                      and j.status in ('pending', 'running')
                     """)
                     .setParameter("now", now)
-                    .setParameter("ids", expired)
+                    .setParameter("ids", exhausted)
                     .executeUpdate();
-            return expired;
+            return exhausted;
         });
     }
 
-    /** 상태 값은 문장에 글자 그대로 적는다 — 어느 길로 넘어가는지 문장에서 읽히게({@code StateTransitionTest}). */
+    /**
+     * 끝난 기억 갱신 작업만 지운다. 나머지 종류는 남긴다 — 분석은 회차 화면이 상태와 실패 사유를 읽고, 챌린지 리포트와 대본
+     * 나누기는 작업 행을 지우면 리포트와 나누기 요청이 함께 지워진다(외래 키가 {@code ON DELETE CASCADE} 다).
+     */
+    @Override
+    public int deleteBefore(Instant before) {
+        return transaction.execute(tx -> entityManager.createQuery("""
+                delete from AiJobEntity j
+                where j.kind = 'memory_update' and j.status in ('succeeded', 'failed') and j.updatedAt < :before
+                """)
+                .setParameter("before", before)
+                .executeUpdate());
+    }
+
+    /**
+     * 토큰이 아직 내 것인지를 바꾸는 문장이 함께 본다 — 따로 읽고 바꾸면 그 사이에 다른 워커가 집은 작업을 닫는다. 한 행도 바꾸지
+     * 못했을 때만 까닭을 읽는다. 상태 값은 문장에 글자 그대로 적는다 — 어느 길로 넘어가는지 문장에서 읽히게
+     * ({@code StateTransitionTest}).
+     */
     private boolean close(UUID jobId, UUID leaseToken, String statement, String reason, Instant now) {
-        requireOwnedLease(jobId, leaseToken);
-        return transaction.execute(tx -> entityManager.createQuery(statement)
+        boolean closed = transaction.execute(tx -> entityManager.createQuery(statement)
                 .setParameter("reason", reason)
                 .setParameter("now", now)
                 .setParameter("jobId", jobId)
+                .setParameter("leaseToken", leaseToken)
                 .executeUpdate()) > 0;
+        if (!closed) {
+            requireOwnedLease(jobId, leaseToken);
+        }
+        return closed;
     }
 
     /**

@@ -63,11 +63,6 @@ public record LlmCall(
                 errorMessage, metadata, value, cost);
     }
 
-    public LlmCall withCost(Double value) {
-        return new LlmCall(step, practiceSessionId, userId, model, input, output, tokens, startedAt, took,
-                errorMessage, metadata, prompt, value);
-    }
-
     public boolean failed() {
         return errorMessage != null;
     }

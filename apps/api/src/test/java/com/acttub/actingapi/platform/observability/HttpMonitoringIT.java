@@ -20,9 +20,6 @@ import javax.sql.DataSource;
 import com.acttub.actingapi.ActingApiApplication;
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.coaching.coach.adapter.db.CoachStorageFixtures;
-import com.acttub.actingapi.integration.llm.GeneratedText;
-import com.acttub.actingapi.integration.llm.TextGenerator;
-import com.acttub.actingapi.integration.llm.TokenUsage;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.DefaultClientHeader;
 import com.acttub.actingapi.support.PostgresContainerSupport;
@@ -41,8 +38,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.acttub.actingapi.coaching.coach.app.ScriptedCoach;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -59,7 +56,7 @@ class HttpMonitoringIT {
     void start() {
         String databaseUrl = PostgresContainerSupport.deployStyleUrl(
                 PostgresContainerSupport.createDatabaseName("http_monitoring"));
-        context = new SpringApplicationBuilder(ActingApiApplication.class, GeneratorFixture.class)
+        context = new SpringApplicationBuilder(ActingApiApplication.class, CoachFixture.class)
                 .properties("DATABASE_URL=" + databaseUrl, "JWT_SECRET=test-secret")
                 .run("--server.port=0", "--management.server.port=0", "--MONITORING_TOKEN=" + TOKEN,
                         "--MONITORING_ENVIRONMENT=dev");
@@ -198,10 +195,10 @@ class HttpMonitoringIT {
         UUID requestId = UUID.randomUUID();
         String path = "/v2/coach/start";
         String body = "{\"practice_id\":\"" + practice + "\",\"request_id\":\"" + requestId + "\"}";
-        String generated = "{\"message\":\"질문\",\"status\":\"continue\",\"handoff\":null}";
         if (feature.equals("reply")) {
             UUID conversation = UUID.randomUUID();
-            jdbc.update("INSERT INTO coach_conversations(id,practice_id,start_request_id,status,state_revision) VALUES (?,?,?,'open',1)",
+            jdbc.update("INSERT INTO coach_conversations(id,practice_id,start_request_id,status,state_revision,state)"
+                            + " VALUES (?,?,?,'open',1,'{\"revision\":1,\"practice_loop\":{}}')",
                     conversation, practice, UUID.randomUUID());
             jdbc.update("INSERT INTO coach_messages(id,conversation_id,turn_index,role,text) VALUES (?,?,0,'ai','앞선 질문')",
                     UUID.randomUUID(), conversation);
@@ -211,12 +208,23 @@ class HttpMonitoringIT {
         }
         String route = "route=\"" + path + "\"";
         String featureLabel = "feature=\"coach\"";
-        GateGenerator generator = context.getBean(GateGenerator.class);
-        generator.block(generated);
+        ScriptedCoach coach = context.getBean(ScriptedCoach.class);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        coach.says("질문");
+        coach.duringNextTurn(() -> {
+            entered.countDown();
+            try {
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        });
         HttpRequest request = postRequest(path, bearer, requestId, body);
         CompletableFuture<HttpResponse<String>> original = CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         try {
-            assertThat(generator.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(original).isNotDone();
             assertThat(metric(scrape(), "acttub_http_active_seconds_count", route, featureLabel)).isEqualTo(1);
 
@@ -246,9 +254,9 @@ class HttpMonitoringIT {
                 assertThat(metric(scrape(), "acttub_http_active_seconds_count", route, featureLabel)).isEqualTo(1);
             }
         } finally {
-            generator.release.countDown();
+            release.countDown();
             original.get(10, TimeUnit.SECONDS);
-            generator.reset();
+            coach.reset();
         }
         assertThat(original.get().statusCode()).isEqualTo(200);
         await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
@@ -259,7 +267,7 @@ class HttpMonitoringIT {
         });
     }
 
-    /** 옛(legacy) 회차. 가짜 생성기가 실패하면 코치 시작이 500 으로 끝난다(신형 회차는 직접 영상 코치라 저장소가 필요하다). */
+    /** 분석이 끝난 회차. 넣어 둔 답이 없으면 시험용 코치가 실패해 코치 시작이 500 으로 끝난다. */
     private UUID currentPractice(UUID owner) {
         UUID id = UUID.randomUUID();
         UUID video = UUID.randomUUID();
@@ -269,7 +277,7 @@ class HttpMonitoringIT {
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,experience_version,blockage_kind,sub_branch)
                 VALUES (?,?,?,?,1,'conversing',?,'분석','캐릭터 분석')
-                """, id, owner, video, id, "legacy");
+                """, id, owner, video, id, "three_layers_v1");
         jdbc.update("INSERT INTO analyses(id,practice_id,format,status,model,record,completed_at) VALUES (?,?,'legacy','ready','test',CAST(? AS jsonb),now())",
                 analysis, id, "{\"observations\":[],\"uncertainties\":[]}");
         return id;
@@ -318,46 +326,15 @@ class HttpMonitoringIT {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class GeneratorFixture {
+    static class CoachFixture {
         @Bean
-        @Primary
-        GateGenerator textGenerator() {
-            return new GateGenerator();
+        ScriptedCoach scriptedCoach() {
+            return new ScriptedCoach();
         }
 
         @Bean
         MockClock metricClock() {
             return new MockClock();
-        }
-    }
-
-    static class GateGenerator implements TextGenerator {
-        /** {@code null} 이면 바깥 모델 호출이 실패한 것처럼 던진다. */
-        private volatile String response;
-        private volatile CountDownLatch entered = new CountDownLatch(0);
-        private volatile CountDownLatch release = new CountDownLatch(0);
-
-        void block(String response) {
-            this.response = response;
-            entered = new CountDownLatch(1);
-            release = new CountDownLatch(1);
-        }
-
-        void reset() {
-            response = null;
-        }
-
-        @Override
-        public GeneratedText generate(String instructions, String input) {
-            entered.countDown();
-            try {
-                if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("test generator gate timed out");
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(interrupted);
-            }
-            if (response == null) throw new IllegalStateException("external model unavailable");
-            return new GeneratedText(response, new TokenUsage(1, 1, 2));
         }
     }
 }

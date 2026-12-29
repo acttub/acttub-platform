@@ -35,7 +35,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 `tag:ci`로 제한한다. Actions는 임시 노드로 접속하며 서버 SSH 개인키를 저장소에 넣지 않는다.
 
 [`deploy/home/.env.example`](../../deploy/home/.env.example)을 환경별 `.env`로 복사하고 권한을
-`600`으로 둔다. 키의 정확한 목록과 기본값은 이 파일과 Compose가 정본이다.
+`600`으로 둔다. 키의 정확한 목록은 이 파일이 정본이고, api의 기본값은 앱 코드에만 둔다. Compose는 필수 값의 확인과 배포가 `release.env`로 주는 스위치만 api에 넘긴다.
 
 | 설정 | 확인할 값 |
 |---|---|
@@ -53,6 +53,34 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 
 JWT 서명 키를 유지해야 기존 로그인 세션을 이어받는다. `.env`의 존재나 Compose 기동만으로
 시크릿 이전 완료라고 판정하지 않는다. 값을 로그에 출력하지 않고 필수 키 충족 및 실제 기능으로 확인한다.
+
+### 자문위원 글
+
+자문위원마다 쓴 코칭 글과 그 사람을 가리는 목록은 저장소에 두지 않고 `/svc/acttub/<env>/advisors/`에만 둔다. API 컨테이너가 이 폴더를
+읽기 전용으로 붙여 켜질 때 한 번 읽는다(`AdvisorFiles`).
+
+| 파일 | 내용 |
+|---|---|
+| `advisors.txt` | 한 줄에 `<이메일의 SHA-256> <id>` 하나. 이메일은 소문자로 바꾸고 앞뒤 공백을 떼어 해시한다. `#`으로 시작하는 줄은 설명이다 |
+| `<id>.txt` | 한국어 대화에 붙는 글. 첫 줄 `[길이] 90`은 그 사람의 답 길이 상한이다 |
+| `<id>.en.txt` | 그 밖의 말로 하는 대화에 붙는 글. 없어도 된다 |
+
+- id는 `advisor-1`처럼 뜻 없는 번호로 짓는다. 대화 기록과 운영 대시보드에 그대로 남으므로 이름을 쓰지 않는다. 한 번 쓴 id는 다른
+  사람에게 다시 주지 않는다.
+- 컨테이너는 uid·gid 10001로 돈다. 호스트의 다른 계정이 읽지 못하게 그룹만 열어 준다.
+
+```bash
+cd /svc/acttub/<env>
+sudo chgrp -R 10001 advisors && chmod 750 advisors && chmod 640 advisors/*
+```
+
+- **파일을 먼저 두고 새 코드를 배포한다.** 폴더가 없는 채로 배포하면 Docker가 root 소유의 빈 폴더를 만들고, 그동안 자문위원이 일반
+  코칭을 받는다. 되돌릴 자료는 없으니 파일을 두고 API를 다시 띄우면 된다.
+- 글만 고치면 배포는 컨테이너를 바꾸지 않는다. 사람이 적은 때에
+  `docker compose --env-file .env --env-file release.env restart api`로 다시 띄운다. 그동안 잠깐 끊긴다. 컨테이너를 새로 만들면
+  proxy가 옛 이름을 가리키므로 `up --force-recreate`는 쓰지 않는다.
+- 확인은 API 로그의 `advisor files accounts=<줄 수> texts=<글 수>` 한 줄이다. 목록에 있는데 글이 없거나 읽지 못한 파일은 바로 위에
+  경고로 남는다.
 
 ### PG 심사 전용 테스트 결제 (SOMA-620)
 
@@ -151,6 +179,22 @@ docker compose --env-file .env --env-file release.env rm -sf pron               
   시도마다 Sentry(dev)에 오류가 남는다. 리딩 녹음 코칭은 소리를 재지 않고 대본으로만 묻는다. 둘을 볼 때는 먼저 띄운다.
 - ops가 내려 있으면 §1 표의 dev 대시보드 주소는 터널 오류를 낸다.
 
+### 이미 올라간 사진과 영상의 촬영 정보 지우기
+
+새로 올리는 사진과 영상은 올리기를 마칠 때 서버가 촬영 위치·기기를 지운다([account.profile](../specs/account/profile.md#규칙제약),
+[practice.record](../specs/practice/record.md#규칙제약)). 그 전에 올라온 프로필·포트폴리오·게시판 사진과 보관함 영상, 참여작의 공유 영상은
+아래 스위치로 한 번 정리한다. 기본은 꺼짐이고, 켜는 것은 사람이 정한다.
+
+- **되돌릴 수 없다.** 저장소의 파일을 지운 것으로 덮어쓴다. 그림과 소리는 바뀌지 않지만 촬영 정보는 어디에도 남지 않는다. 남겨 두려면 켜기
+  전에 파일 버킷의 `profile/`·`portfolio/`·`users/`·`community/`·`videos/`를 따로 복사한다.
+- 켜기: 서버 환경의 `.env`에 `UPLOAD_METADATA_CLEANUP_ENABLED=true`를 넣고 `api`를 재생성한다. dev에서 먼저 켠다. 1분 뒤 시작해 파일 하나씩 처리하고,
+  하루에 한 번 다시 본다. 영상은 저장소 안에서 고친 조각만 오가므로 영상 전체를 내려받지 않는다.
+- 확인: 로그의 `upload metadata cleanup: kind=… cleaned=… already_clean=… unreadable=… failed=…` 줄들(사진 세 곳, 영상 두 곳). 중간에
+  꺼지면 다음에 처음부터 다시 보고, 이미 지운 파일은 다시 쓰지 않는다. 모든 줄이 `cleaned=0 failed=0`이면 끝난 것이니 그 값을 `.env`에서
+  빼고 `api`를 재생성한다.
+- `unreadable`은 받는 형식으로 읽히지 않아 그대로 둔 파일이다.
+- 영상을 다시 쓰는 순간에 시작한 분석은 파일이 바뀐 것으로 보고 한 번 다시 한다. 첫 질문용으로 코치 AI에 올려 둔 영상도 다시 올린다.
+
 ### 로그
 
 proxy(nginx)와 api는 한 줄에 JSON 하나를 stdout으로 내고, 밖으로 보내는 일은 Alloy가 맡는다. 프로그램이 직접 밖으로 보내지 않는다.
@@ -200,8 +244,7 @@ proxy가 없던 커밋(SOMA-700 이전)으로 되돌리면 옛 `deploy.sh`가 pr
 기본값도 true인 까닭은 이 스위치를 읽던 옛 API 이미지(SOMA-1371 앞)다. 위처럼 스위치 없이 `deploy.sh`로 그 이미지에 되돌려도 새
 연습이 옛 경로로 만들어지지 않는다. 되돌릴 운영 이미지가 모두 그 뒤이면 워크플로·compose에서 함께 지운다.
 
-이미지를 되돌릴 때는 신형 기록·노트를 읽는 코드(신형 reader)가 있는 이미지로만 되돌린다. 내부 handoff v2는 구버전 API가 만들 수
-없으므로 열린 v2 대화와 끝나지 않은 노트 작업을 먼저 확인한다([practice.note 「적용 범위와 호환」](../specs/practice/note.md#적용-범위와-호환)).
+이미지를 되돌릴 때는 신형 기록·노트를 읽는 코드(신형 reader)가 있는 이미지로만 되돌린다.
 마이그레이션 `V31`(리딩 회차의 멈춤 없앰)이 적용된 DB에서는 그 앞의 API 이미지로 되돌리지 않는다. 옛 API는 새 연습을
 시작할 때 `stopped`를 써서 CHECK에 걸리고, 진행 중 회차가 둘 이상인 대본의 상세에서 500을 낸다. 고쳐서 다시 배포한다.
 Git revert는 [브랜치 전략의 운영 롤백](../BRANCHING-STRATEGY.md#운영-롤백)에 따라 `dev` 역병합까지 한다.
@@ -292,7 +335,7 @@ Docker 기동·복원 검사와 실제 서버 검증은 구분해서 기록한�
 
    | 스위치 | 끄는 작업 |
    |---|---|
-   | `ANALYSIS_WORKER_ENABLED` | 분석·배우 기억 갱신·대본 나누기·챌린지 AI 리포트·참여작 검사와 모자이크·포스터 워커(모델 호출, 분석 완료 푸시), 시한 지난 올리기 예약 정리(객체 삭제) |
+   | `ANALYSIS_WORKER_ENABLED` | 분석·배우 기억 갱신·대본 배역의 성별 묻기·참여작 검사와 모자이크·포스터 워커(모델 호출, 분석 완료 푸시), 시한 지난 올리기 예약 정리와 코칭이 끝난 영상 지우기(객체 삭제) |
    | `ACCOUNT_CLEANUP_ENABLED` | 정리 장부의 객체 삭제와 제공자 연결 해제 |
    | `ACCOUNT_HOUSEKEEPING_ENABLED` | 매일 정리 — 옮기지 않은 게스트 30일 파기, 탈퇴 3년 파기, 정리 장부 실행, 광고 노출 기록 정리 |
    | `BILLING_WEB_ENABLED` | 매월 자동결제(토스 실결제) |
@@ -300,8 +343,9 @@ Docker 기동·복원 검사와 실제 서버 검증은 구분해서 기록한�
    | `CHALLENGE_VIEW_DIGEST_ENABLED` | 챌린지 하루 조회 요약 푸시 |
    | `PUSH_RECEIPT_CHECK_ENABLED` | 푸시 영수증 확인(Expo 조회, 등록되지 않은 기기의 푸시 토큰 행 삭제) |
    | `PRACTICE_REMINDER_ENABLED` | 개인화 연습 알림 푸시. `.env`로는 끌 수 없다. 배포가 `release.env`에 쓴 `ACTTUB_PRACTICE_REMINDER_ENABLED`가 `.env` 값을 덮으므로 `release.env`의 이 줄을 `false`로 바꾼다 |
-   | `EXIT_SURVEY_SYNC_ENABLED` | 이탈 설문의 시트 재전송·연락처 정리 |
-   | `COMMUNITY_IMAGE_SWEEP_ENABLED` | 글에 붙지 않은 게시판 사진의 객체 삭제 |
+   | `EXIT_SURVEY_CONTACT_PURGE_ENABLED` | 전에 받은 이탈 설문의 90일 지난 연락처 비우기 |
+   | `COMMUNITY_IMAGE_SWEEP_ENABLED` | 글에 붙지 않은 게시판 사진의 객체 삭제, 익명 글 사진의 객체 키 옮기기 |
+   | `UPLOAD_METADATA_CLEANUP_ENABLED` | 이미 올라간 사진과 영상의 촬영 정보 지우기(객체 덮어쓰기, 영상 예약의 검증값 변경). 기본 꺼짐, 켜는 법은 [위](#이미-올라간-사진과-영상의-촬영-정보-지우기) |
    | `SCRIPT_UPLOAD_SWEEP_ENABLED` | 대본에 연결되지 않은 원본 파일의 객체 삭제 |
    | `READING_RETRANSCRIBE_ENABLED` | 리딩 녹음 다시 받아쓰기(모델 호출) |
    | `PRON_REPORT_ENABLED` | 리딩 발음 보고서(채점 서비스 호출) |

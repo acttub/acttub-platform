@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 
 import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.Test;
  * <p>코드는 밑줄이 든 소문자 낱말만 센다. {@code request is still processing} 같은 문장형 오류와 밑줄 없는 낱말은 글 속 낱말과
  * 가를 수 없어 세지 않는다. 오류가 나는 자리를 하나하나 세는 것은 {@code ErrorContractInventoryTest} 다.
  */
+@Tag("docs")
 class SpecErrorCodeTest {
 
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */

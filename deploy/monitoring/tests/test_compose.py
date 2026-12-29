@@ -91,7 +91,7 @@ class ComposeContractTest(unittest.TestCase):
             self.assertEqual(set(api["networks"]), {"default", "scrape"})
             self.assertEqual(api["networks"]["scrape"]["aliases"], ["test-dev-api"])
             self.assertEqual(api["environment"]["MANAGEMENT_SERVER_PORT"], "9091")
-            self.assertEqual(api["environment"]["MONITORING_TOKEN"], "")
+            self.assertNotIn("MONITORING_TOKEN", api["environment"])
             self.assertFalse(model["networks"]["scrape"].get("external", False))
             # Only the API joins the scrape network. Web and the front proxy also use the app's front/edge networks.
             for name, service in model["services"].items():

@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,7 +21,8 @@ import org.springframework.web.method.HandlerMethod;
 class HandlerAccessLevelTest {
 
     private final List<String> called = new ArrayList<>();
-    private final ConsentGateInterceptor interceptor = new ConsentGateInterceptor(new RecordingGate(called));
+    private final ConsentGateInterceptor interceptor =
+            new ConsentGateInterceptor(new RecordingGate(called), RecordingGate.operators(called));
 
     @Test
     void everyHandlerDeclaresItsAccessLevel() {
@@ -56,6 +58,15 @@ class HandlerAccessLevelTest {
         assertThat(called).as("컨트롤러의 표시를 따르는 핸들러").containsExactly("gatedUser");
     }
 
+    /** 운영 경로는 빠짐없이 운영자 등급이고, 운영자 등급은 운영 경로에만 쓴다. */
+    @Test
+    void everyAdminHandlerAsksForTheOperatorToken() {
+        assertThat(HandlerRoutes.all()).allSatisfy(route ->
+                assertThat(ConsentGateInterceptor.declaredLevel(route.handler()).orElseThrow() == AccessLevel.OPERATOR)
+                        .as(route.toString())
+                        .isEqualTo(route.pattern().startsWith("/v2/admin/")));
+    }
+
     @Test
     void anUnmarkedHandlerUnderV2IsClosed() throws Exception {
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new Marked(), new Unmarked()).addInterceptors(interceptor).build();
@@ -76,6 +87,10 @@ class HandlerAccessLevelTest {
         mvc.perform(head("/v2/marked/own"));
         assertThat(called).as("GET 만 받는 게이트 밖 핸들러의 HEAD").containsExactly("gatedUser");
 
+        called.clear();
+        mvc.perform(head(URI.create("/%762/marked/own")));
+        assertThat(called).as("같은 경로를 퍼센트 인코딩으로 적은 HEAD").containsExactly("gatedUser");
+
         // OPTIONS 는 프레임워크의 핸들러가 답한다.
         called.clear();
         mvc.perform(options("/v2/marked/own"));
@@ -84,6 +99,14 @@ class HandlerAccessLevelTest {
         called.clear();
         mvc.perform(head("/v2/marked/any-method")).andExpect(status().isOk());
         assertThat(called).as("메서드를 가리지 않는 게이트 밖 핸들러의 HEAD").isEmpty();
+    }
+
+    @Test
+    void anOperatorHandlerAsksForTheOperatorTokenOnHeadToo() throws Exception {
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new Operators()).addInterceptors(interceptor).build();
+
+        mvc.perform(head("/v2/admin/marked"));
+        assertThat(called).as("운영자 GET 핸들러의 HEAD").containsExactly("operator");
     }
 
     static HandlerMethod handler(Object controller, String method) throws NoSuchMethodException {
@@ -108,6 +131,15 @@ class HandlerAccessLevelTest {
         @Access(AccessLevel.OUTSIDE_GATE)
         String anyMethod() {
             return "any";
+        }
+    }
+
+    @RestController
+    @Access(AccessLevel.OPERATOR)
+    static class Operators {
+        @GetMapping("/v2/admin/marked")
+        String marked() {
+            return "marked";
         }
     }
 

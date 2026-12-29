@@ -49,6 +49,48 @@ class RequestBodyCachingFilterTest {
         assertThat(seen).containsExactly(request);
     }
 
+    @Test
+    void aBodyOverTheLimitIsRefusedWhetherOrNotItDeclaresItsLength() throws Exception {
+        byte[] tooLarge = new byte[RequestBodyCachingFilter.MAX_BODY_BYTES + 1];
+        for (boolean declared : new boolean[] {true, false}) {
+            MockHttpServletRequest request = body(tooLarge, declared);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            new RequestBodyCachingFilter().doFilter(request, response, (wrapped, next) -> {
+                throw new AssertionError("상한을 넘은 본문은 다음으로 넘기지 않는다");
+            });
+
+            assertThat(response.getStatus()).isEqualTo(413);
+            assertThat(response.getContentAsString()).isEqualTo("{\"detail\":\"upload_too_large\"}");
+            assertThat(response.getContentType()).startsWith("application/json");
+        }
+    }
+
+    @Test
+    void aBodyOfExactlyTheLimitPassesWhole() throws Exception {
+        byte[] full = new byte[RequestBodyCachingFilter.MAX_BODY_BYTES];
+        full[full.length - 1] = 7;
+        List<byte[]> seen = new ArrayList<>();
+
+        new RequestBodyCachingFilter().doFilter(body(full, false), new MockHttpServletResponse(),
+                (wrapped, response) -> seen.add(StreamUtils.copyToByteArray(wrapped.getInputStream())));
+
+        assertThat(seen).containsExactly(full);
+    }
+
+    /** @param declared 거짓이면 길이를 적지 않은(chunked) 요청처럼 -1 을 낸다 */
+    private static MockHttpServletRequest body(byte[] content, boolean declared) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/v2/anything") {
+            @Override
+            public long getContentLengthLong() {
+                return declared ? super.getContentLengthLong() : -1;
+            }
+        };
+        request.setContentType("application/json");
+        request.setContent(content);
+        return request;
+    }
+
     private static String readAll(HttpServletRequest request) throws IOException {
         StringBuilder text = new StringBuilder();
         try (var reader = request.getReader()) {

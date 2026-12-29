@@ -1,20 +1,21 @@
 package com.acttub.actingapi.platform.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.fail;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.support.OpenApiSnapshot;
 
 /**
  * springdoc 산출물을 커밋된 {@code spec/openapi.json} 에 고정한다.
@@ -39,7 +40,8 @@ import com.acttub.actingapi.platform.json.LenientJson;
  * 웹 타입도 함께 재생성해 커밋한다. 갱신 모드는 일부러 실패로 끝난다 — 갱신한 채로 초록을
  * 받아 들고 가면 검사가 무력해진다.
  */
-@SpringBootTest(properties = "JWT_SECRET=test-secret")
+// 스위치로 여는 회원 경로도 문서에 싣는다. 운영에서 꺼 둔 것은 404 다.
+@SpringBootTest(properties = {"JWT_SECRET=test-secret", "ACTTUB_READING_VOICE_COACHING_ENABLED=true"})
 @AutoConfigureMockMvc
 class OpenApiSnapshotIT {
 
@@ -48,6 +50,10 @@ class OpenApiSnapshotIT {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    RequestMappingHandlerMapping handlers;
 
     @Test
     void everyLocalReferenceResolvesForClientTypeGeneration() throws Exception {
@@ -81,25 +87,28 @@ class OpenApiSnapshotIT {
         value.forEach(child -> assertReferences(document, child));
     }
 
+    /**
+     * 문서에 없는 회원 경로를 막는다. 문서에 없으면 웹·앱이 응답 타입을 손으로 쓰게 된다. 아래는 앱이 JSON 으로
+     * 부르지 않는 경로다 — 결제사·광고사 콜백, 브라우저로 여는 결제 창, 옛 앱에 404 만 답하는 지운 기능의 주소.
+     */
+    @Test
+    void everyMemberRouteIsPublished() throws Exception {
+        JsonNode paths = new ObjectMapper().readTree(mvc.perform(get("/v3/api-docs"))
+                .andReturn().getResponse().getContentAsString()).path("paths");
+        assertThat(handlers.getHandlerMethods().keySet().stream()
+                .flatMap(mapping -> mapping.getPatternValues().stream())
+                .filter(path -> path.startsWith("/v2/") && !paths.has(path)))
+                .containsExactlyInAnyOrder("/v2/billing/store-notify/revenuecat", "/v2/coaching-rewards/ssv",
+                        "/v2/billing/web/checkout/{state}", "/v2/billing/web/checkout/{state}/success",
+                        "/v2/billing/web/checkout/{state}/fail", "/v2/entries/{id}/ai-report");
+    }
+
     @Test
     void springdocOutputMatchesSnapshot() throws Exception {
         String body = mvc.perform(get("/v3/api-docs"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        ObjectMapper mapper = new ObjectMapper();
-        String actual = mapper.writerWithDefaultPrettyPrinter()
-                .writeValueAsString(mapper.readTree(body)) + "\n";
-
-        if ("1".equals(System.getenv("UPDATE_OPENAPI_SNAPSHOT"))) {
-            Files.writeString(SNAPSHOT, actual);
-            fail("스냅샷을 다시 떴다 (%s). diff 를 확인하고 커밋한 뒤 이 변수 없이 다시 돌려라.",
-                    SNAPSHOT.toAbsolutePath());
-        }
-
-        assertThat(SNAPSHOT).as("스냅샷이 없다. UPDATE_OPENAPI_SNAPSHOT=1 로 먼저 뜬다").exists();
-        assertThat(actual)
-                .as("springdoc 산출물이 %s 와 달라졌다. 의도한 계약 변경이면 스냅샷을 갱신하라", SNAPSHOT)
-                .isEqualTo(Files.readString(SNAPSHOT));
+        OpenApiSnapshot.assertMatches(SNAPSHOT, new ObjectMapper().readTree(body));
     }
 }

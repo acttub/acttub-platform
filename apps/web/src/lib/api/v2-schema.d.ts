@@ -98,8 +98,8 @@ export interface paths {
         put: operations["update_practice_journal_v2_practices__practice_id__journal_put"];
         /**
          * Create Practice Journal
-         * @description 고정 질문 4개의 답으로 그 회차의 배우 일지를 만든다. 서버가 코칭 대화로 자동 칸(오늘 한 연습·장면과 인물·받은 피드백)을
-         *     만들고 배우의 답은 고치지 않고 그대로 둔다. 자동 칸을 만들지 못하면 배우의 답만으로 저장한다(draft_status=failed).
+         * @description 고정 질문 4개의 답으로 그 회차의 배우 일지를 만든다. 배우의 답은 고치지 않고 그대로 두고 자동 칸(오늘 한 연습·장면과 인물·
+         *     받은 피드백)은 비운다(draft_status=ready).
          *     새로 만들면 201, 이미 있으면 다시 만들지 않고 그 일지를 200 으로 준다. 없는 회차·남의 회차는 404 practice_not_found.
          */
         post: operations["create_practice_journal_v2_practices__practice_id__journal_post"];
@@ -183,29 +183,6 @@ export interface paths {
          * @description 지금 있는 경력 id 를 원하는 순서로 전부 보낸다. 지금 목록과 다르면 422 order_mismatch.
          */
         put: operations["order_credits_v2_portfolio_credits_order_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v2/me/web-attribution": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Record Web Attribution
-         * @description 웹 주소에서 받은 안전한 UTM을 현재 계정의 최초 유입 출처로 적는다. 인증과 현재 개인정보
-         *     수집·이용 동의만 필요해 게스트도 프로필 없이 부를 수 있다. source=web_utm,
-         *     platform=web은 서버가 고정한다. 같은 계정에 다시 보내면 처음 값을 유지한 채 204다.
-         *     이 값은 클라이언트 자기 보고 유입이며 광고 플랫폼 귀속과 별개다.
-         */
-        put: operations["record_web_attribution_v2_me_web_attribution_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -633,7 +610,8 @@ export interface paths {
          * @description 대본 원본 파일을 올릴 자리를 내준다. 기기는 upload_url 에 Content-Type: content_type 으로 파일을 PUT 하고
          *     (주소는 15분, 크기는 byte_size 로 서명에 묶인다) complete 를 부른다. 50,000,000바이트 초과 422
          *     script_file_too_large, 확장자가 txt·docx·pdf·hwp·hwpx 밖이면 422 script_file_unreadable, 동의 없음 403
-         *     script_split_consent_required, 스토리지 없음 503 storage_not_configured.
+         *     script_split_consent_required, 24시간 동안 50개를 넘겨 받으면 429 script_split_daily_limit, 스토리지 없음
+         *     503 storage_not_configured.
          */
         post: operations["create_script_upload_v2_reading_uploads_post"];
         delete?: never;
@@ -656,7 +634,8 @@ export interface paths {
          * @description 올라온 파일을 받아 글자를 뽑아 둔다. 끝나면 204 이고 다시 불러도(대본에 연결된 뒤에도) 204 다. 그 뒤
          *     POST /v2/reading/imports 에 upload_id 를 싣는다. 아직 안 올라왔으면 422 script_upload_not_ready, 글자를 못
          *     뽑으면(형식 밖·한글 97·스캔한 PDF·암호·깨진 파일·빈 문서·받기와 뽑기 45초 초과) 422 script_file_unreadable,
-         *     뽑은 글이 100,000자를 넘으면 422 script_too_long, 서버의 읽기 자리(한 번에 하나)가 10초 안에 나지 않으면 429
+         *     뽑은 글이 100,000자나 10,000줄(빈 줄 빼고)을 넘으면 422 script_too_long 이고, 이 둘은 다시 불러도 읽지 않고 같은
+         *     답을 한다(고친 파일은 새 자리로 올린다). 읽기 자리(서버에 하나, 한 사람은 한 번에 하나)가 10초 안에 나지 않으면 429
          *     script_upload_busy, 없는 것과 남의 것은 404 script_upload_not_found.
          */
         post: operations["complete_script_upload_v2_reading_uploads__upload_id__complete_post"];
@@ -678,10 +657,10 @@ export interface paths {
         /**
          * Upload Line Recording
          * @description 내 대사 한 줄의 녹음을 multipart 한 요청으로 올린다: request_id·line_id·attempt_no·audio(파일)·
-         *     duration_ms·transcript_source(stt·none)·transcript?·matched?. 서버가 m4a(AAC)가 아니면 변환해 저장한다.
+         *     duration_ms·transcript_source(stt·none)·transcript?·matched?. 서버가 m4a(AAC)가 아니거나 길이를 읽지 못하면 변환해 저장한다.
          *     matched 는 서버가 transcript 를 그 줄 원문과 비교해 정한다(보낸 matched 는 받기만 한다).
          *     같은 request_id 는 같은 행(200), 같은 줄의 더 큰 attempt_no 는 대체(201), 더 작은 번호는 200 현재 값.
-         *     10,000,000바이트·180초 초과 422 recording_too_long, 소리가 들어 있을 수 없는 파일(저장할 m4a 1,000바이트 미만) 422 recording_empty, 총량(회원 1GB·게스트 100MB) 초과 422 recording_quota,
+         *     10,000,000바이트·180초 초과(m4a 는 파일에 적힌 길이도 본다) 422 recording_too_long, 소리가 들어 있을 수 없는 파일(저장할 m4a 1,000바이트 미만) 422 recording_empty, 총량(회원 1GB·게스트 100MB) 초과 422 recording_quota,
          *     구간 밖·상대역·지문 줄 422 invalid_line, 지워진 회차 404, 변환 실패 503 audio_conversion_failed.
          *     completed 회차에도 받는다.
          */
@@ -710,8 +689,8 @@ export interface paths {
          * Create Script
          * @description 기기가 나눈 대본(원문·배역·줄)을 한 요청으로 저장한다. 같은 request_id 에 같은 본문이 다시 오면
          *     먼저 만든 대본을 200 으로 돌려주고, 다른 본문이면 422 request_fingerprint_mismatch 다. 배역 없음
-         *     422 no_characters, 비거나 겹치는 배역 이름 422 invalid_characters, 원문·줄 본문 100,000자
-         *     초과 422 script_too_long, 대본 수 회원 100·게스트 20 초과 422 script_limit.
+         *     422 no_characters, 비거나 겹치거나 200자를 넘는 배역 이름 422 invalid_characters, 원문·줄 본문 100,000자나
+         *     줄 10,000개나 배역 1,000개 초과 422 script_too_long, 대본 수 회원 100·게스트 20 초과 422 script_limit.
          */
         post: operations["create_script_v2_reading_scripts_post"];
         delete?: never;
@@ -739,7 +718,8 @@ export interface paths {
          *     있다). 같은 request_id 가 다시 오면 먼저 만든 회차를 200 으로 돌려주고, 속성이 다르면
          *     422 request_fingerprint_mismatch. 내 배역이 없거나 그 대본의 배역이 아니면 422 invalid_characters,
          *     구간의 줄이 그 대본의 대사 줄이 아니면 422 invalid_line, 시작 줄이 끝 줄 뒤이거나 구간 안에 내 대사가
-         *     없으면 422 empty_range. current_line_id 는 구간의 첫 대사 줄이다.
+         *     없으면 422 empty_range, 이 대본의 회차가 이미 1,000개면 422 session_limit. current_line_id 는 구간의 첫
+         *     대사 줄이다.
          */
         post: operations["start_reading_session_v2_reading_scripts__script_id__sessions_post"];
         delete?: never;
@@ -761,8 +741,8 @@ export interface paths {
          * Split Script Line
          * @description 줄 하나를 둘로 나눈다(나누기가 한 줄로 합친 대사). 앞 글은 그 줄(id 그대로)에 남고 뒤 글은 바로 뒤에 같은
          *     종류·배역의 새 줄이 되며, 뒤 줄들의 순서가 하나씩 밀린다. 회차·녹음·외운 줄은 앞 줄을 계속 가리키고, 구간이 그
-         *     줄로 끝나던 회차는 끝을 뒤 줄로 옮긴다. 두 글은 앞뒤 공백을 정리하고 비거나 5,000자를 넘으면 422 배열이다. 없는
-         *     줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.
+         *     줄로 끝나던 회차는 끝을 뒤 줄로 옮긴다. 두 글은 앞뒤 공백을 정리하고 비거나 5,000자를 넘으면 422 배열이다. 대본이
+         *     100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.
          */
         post: operations["split_script_line_v2_reading_scripts__script_id__lines__line_id__split_post"];
         delete?: never;
@@ -785,7 +765,8 @@ export interface paths {
          * @description 고른 줄 바로 아래에 새 줄 하나를 넣는다(SOMA-816). 뒤 줄들의 순서가 하나씩 밀리고 기존 줄의 id 는 그대로라
          *     회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이
          *     대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고
-         *     비거나 5,000자를 넘으면 422 배열이다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.
+         *     비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.
+         *     없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.
          *     고친 대본 전체를 돌려준다.
          */
         post: operations["insert_script_line_after_v2_reading_scripts__script_id__lines__line_id__insert_after_post"];
@@ -806,18 +787,19 @@ export interface paths {
         put?: never;
         /**
          * Import Script
-         * @description 대본 글(raw_text)이나 읽어 둔 원본 파일(upload_id) 하나를 받아 서버가 배역·대사로 나누는 작업을 접수한다.
+         * @description 대본 글(raw_text)이나 읽어 둔 원본 파일(upload_id) 하나를 받아 배역·대사로 나눠 저장하고 결과를 돌려준다.
+         *     나누지 못한 글도 202 이고 status 가 failed 다. 배역의 성별은 응답 뒤에 채운다.
          *     upload_id 가 없거나 남의 것이면 404 script_upload_not_found, 아직 읽지 않았으면 422 script_upload_not_ready,
          *     이미 대본이 된 원본은 그 글로 같은 글 판정을 해 200 duplicate_script_id 이고, allow_duplicate 로 새 대본을
          *     만들려 하면 422 script_upload_used(파일을 다시 올린다).
-         *     새 요청은 202, 같은 request_id 의 재전송과 같은
-         *     글로 진행 중인 요청은 200 으로 같은 import_id 를 돌려준다. 같은 글이 이미 내 대본이면 200 duplicate_script_id.
-         *     예시 대본과 같은 글은 모델 없이 바로 저장돼 상태가 곧 succeeded 이고 동의도 묻지 않는다(게스트도 된다). 그 밖의
+         *     새 요청은 202, 같은 request_id 의 재전송은 200 으로 같은 import_id 와 결과를 돌려준다. 같은 글이 이미 내 대본이면
+         *     200 duplicate_script_id 이고 나머지 칸은 null 이다.
+         *     예시 대본과 같은 글은 모델을 쓰지 않아 동의를 묻지 않는다(게스트도 된다). 그 밖의
          *     글은 동의 없음 403 script_split_consent_required,
-         *     원문 100,000자 초과 422 script_too_long, 대본 수 한도 422 script_limit, 하루 20개 초과 429
-         *     script_split_daily_limit, 같은 request_id 에 다른 본문 422 request_fingerprint_mismatch. allow_duplicate(R2.7
-         *     「새로 넣기」)는 같은 글의 대본이 있어도 새로 나누고, skip_script_check(R2.8 「그래도 나누기」)는 대본 여부
-         *     판정을 묻지 않는다. 둘 다 요청 지문에 든다.
+         *     원문 100,000자나 10,000줄(빈 줄 빼고), 한 줄 20,000자 초과 422 script_too_long, 대본 수 한도 422 script_limit, 하루 20개 초과 429
+         *     script_split_daily_limit, 나누기 자리가 20초 안에 나지 않음 429 script_upload_busy, 같은 request_id 에 다른 본문 422 request_fingerprint_mismatch. allow_duplicate(R2.7
+         *     「새로 넣기」)는 같은 글의 대본이 있어도 새로 나누고, skip_script_check(R2.8 「그래도 나누기」)는 산문처럼
+         *     보여도 거르지 않는다. 둘 다 요청 지문에 든다.
          */
         post: operations["import_script_v2_reading_imports_post"];
         delete?: never;
@@ -918,7 +900,7 @@ export interface paths {
          * @description 보관함의 영상으로 새 묶음의 첫 회차를 만든다 — 회차 하나와 분석 작업 하나가 한 트랜잭션이다.
          *     상황·인물·목표와 막힘은 모두 선택이고 시작 뒤에는 바꾸지 않는다. 제목(선택, 200자)을 적으면 앞뒤
          *     공백을 떼어 묶음 제목이 되고 공백뿐이면 없는 것이다 — 뒤에 바꾸는 길은 묶음 속성 수정이다. 영상이 없거나 남의 것이거나
-         *     파일이 파기됐으면 422 video_not_ready, 게스트가 하루 세 번을 넘기면 429
+         *     파일이 파기됐으면 422 video_not_ready, 게스트가 하루 한도를 넘기면 429
          *     guest_daily_analysis_limit, 같은 요청 id 에 다른 본문이면 422 request_fingerprint_mismatch 다.
          */
         post: operations["start_practice_v2_practices_post"];
@@ -983,33 +965,11 @@ export interface paths {
         /**
          * Retry Practice Analysis
          * @description 실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중
-         *     회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed 다.
-         *     게스트의 하루 세 번을 한 번 쓴다.
+         *     회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,
+         *     영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429
+         *     guest_daily_analysis_limit), 무료 코칭 한도는 그만둔 회차일 때만 쓴다(429 free_daily_coaching_limit).
          */
         post: operations["retry_practice_analysis_v2_practices__practice_id__analyze_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v2/practice-feedback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Submit Practice Feedback
-         * @description 나가기 직전의 소감을 접수한다.
-         *
-         *     저장은 DB 커밋으로 끝난다. 시트 복제는 뒤의 일이라 실패해도 접수는 유지되고 매일 도는
-         *     일이 다시 보낸다. 같은 request_id 의 재전송은 행을 늘리지 않고 같은 id 를 돌려준다.
-         */
-        post: operations["submit_practice_feedback_v2_practice_feedback_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1132,7 +1092,7 @@ export interface paths {
         put?: never;
         /**
          * Mark Direct Conversation Read
-         * @description 지금까지 온 메시지를 읽은 것으로 둔다. 다시 불러도 같다. 참여자가 아니면 404 conversation_not_found.
+         * @description up_to_message_id 의 메시지까지 읽은 것으로 둔다. 목록을 받은 뒤에 온 메시지는 안 읽음으로 남는다. 본문이 없거나 비었으면 지금까지 온 메시지를 모두 읽은 것으로 둔다. 읽은 자리는 뒤로 가지 않고 다시 불러도 같다. 참여자가 아니면 404 conversation_not_found, 이 대화의 메시지가 아니면 404 message_not_found.
          */
         post: operations["mark_read_v2_messages_conversations__conversation_id__read_post"];
         delete?: never;
@@ -1165,7 +1125,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v2/me/practice-feedback/claim": {
+    "/v2/me/under-14": {
         parameters: {
             query?: never;
             header?: never;
@@ -1175,13 +1135,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Claim Practice Feedback Prompt
-         * @description 자동 노출 직전에 부른다. asked_now 가 참인 기기만 시트를 띄운다.
-         *
-         *     두 기기가 동시에 불러도 하나만 참을 받는다. 오프라인에서는 부르지 않는다 —
-         *     새 자동 노출은 하지 않고 이미 쓴 제출만 다시 보낸다.
+         * Close Underage Account
+         * @description 가입 중에 만 14세 미만 생년월일을 고른 사람이 안내를 확인하면 부른다. 계정과 이메일, 신원, 동의
+         *     기록을 바로 파기하고 204다. 생년월일은 저장하지 않는다. 만 14세 이상이면 422 not_under_14,
+         *     프로필을 이미 채운 회원이면 422 under_14이고 둘 다 계정은 그대로다. 파기가 끝난 뒤 같은
+         *     토큰으로 다시 부르면 401이다.
          */
-        post: operations["claim_practice_feedback_v2_me_practice_feedback_claim_post"];
+        post: operations["close_underage_account_v2_me_under_14_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1234,6 +1194,26 @@ export interface paths {
         put?: never;
         /** Read Challenge Notifications */
         post: operations["read_notifications_v2_me_notifications_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/invite/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redeem Invite Code
+         * @description 받은 초대 코드를 넣는다. 한 사람이 1분에 10번까지다.
+         */
+        post: operations["redeem_invite_v2_invite_redeem_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1294,7 +1274,7 @@ export interface paths {
         put?: never;
         /**
          * Record Challenge Entry View
-         * @description 3초 이상 재생된 사건 하나. 같은 event_id 는 한 번만 세고 본인 재생은 세지 않는다. 볼 수 없는 참여작은 404.
+         * @description 3초 이상 재생된 사건 하나. 같은 사람의 재생은 하루(한국 날짜)에 한 번만 세고 본인 재생은 세지 않는다. 볼 수 없는 참여작은 404.
          */
         post: operations["record_view_v2_entries__id__views_post"];
         delete?: never;
@@ -1346,32 +1326,6 @@ export interface paths {
          * @description 자기 참여작에도 쓸 수 있다. 하루 100개(429 daily_comment_limit). 같은 request_id·같은 본문은 같은 댓글(200).
          */
         post: operations["create_comment_v2_entries__id__comments_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v2/entries/{id}/ai-report": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Challenge AI Report
-         * @description 본인만 본다(남의 것·없는 것 404). 지금 표본 조건을 벗어난 참여작에 기댄 견주기 문장은 빠진다.
-         */
-        get: operations["get_ai_report_v2_entries__id__ai_report_get"];
-        put?: never;
-        /**
-         * Request Challenge AI Report
-         * @description 본인 참여작(공개·비공개)의 AI 리포트를 뒤에서 만든다. 결과가 있으면 그것(200), 만드는 중이면 그 작업(202)이고
-         *     같은 request_id 재전송도 같다. 실패한 뒤의 요청은 새 생성이며 하루 3회(429 daily_report_request_limit).
-         *     파일이 파기된 참여작은 422 video_not_ready, 남의·삭제된 참여작은 404.
-         */
-        post: operations["request_ai_report_v2_entries__id__ai_report_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1605,6 +1559,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/coach/start/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Coach Conversation (stream)
+         * @description /v2/coach/start 와 같다. 첫 코치 말을 text/event-stream(delta·done·error)으로 쓰는 대로 보낸다.
+         */
+        post: operations["start_coach_conversation_stream_v2_coach_start_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/coach/reply": {
         parameters: {
             query?: never;
@@ -1622,6 +1596,26 @@ export interface paths {
          *     conversation_closed. 답은 300자까지이고 "그만"이라고 쓰면 마친다.
          */
         post: operations["reply_to_coach_v2_coach_reply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/coach/reply/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply To Coach (stream)
+         * @description /v2/coach/reply 와 같다. 코치 답을 text/event-stream(delta·done·error)으로 쓰는 대로 보낸다.
+         */
+        post: operations["reply_to_coach_stream_v2_coach_reply_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1693,6 +1687,66 @@ export interface paths {
          *     본문의 재전송은 같은 참여작(200)이다.
          */
         post: operations["create_entry_v2_challenges__id__entries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/billing/subscription/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Subscription
+         * @description 자동결제를 해지한다. 이번 기간 끝까지는 Pro 다. 구독이 없으면 409 no_subscription.
+         */
+        post: operations["cancel_subscription_v2_billing_subscription_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/billing/store/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Store Subscription
+         * @description 앱이 구매·복원 뒤 부른다. 서버가 스토어 구독 상태를 다시 읽어 반영하고 지금 상태를 준다. 본문은 읽지 않는다.
+         */
+        post: operations["sync_store_subscription_v2_billing_store_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/billing/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Billing Checkout
+         * @description 일회용 카드 등록 창 주소를 만든다. 본문은 없어도 되고, 그때는 월 구독 시작이다.
+         */
+        post: operations["start_billing_checkout_v2_billing_checkout_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1930,8 +1984,8 @@ export interface paths {
         head?: never;
         /**
          * Update Script
-         * @description 제목과 배역의 이름·목소리만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 같은
-         *     대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 "자동"이다.
+         * @description 제목과 배역의 이름·목소리만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 200자를
+         *     넘거나 같은 대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 "자동"이다.
          */
         patch: operations["update_script_v2_reading_scripts__script_id__patch"];
         trace?: never;
@@ -1961,8 +2015,9 @@ export interface paths {
          * Update Script Line
          * @description 줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의
          *     연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.
-         *     대사가 아니게 바꾸면 배역은 저절로 빠진다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404
-         *     script_not_found. 고친 대본 전체를 돌려준다.
+         *     대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로
+         *     옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422
+         *     script_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.
          */
         patch: operations["update_script_line_v2_reading_scripts__script_id__lines__line_id__patch"];
         trace?: never;
@@ -1974,7 +2029,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Practice Group
+         * @description 묶음 하나 — 모양은 목록의 한 묶음과 같다. 목록과 달리 숨긴 묶음도 준다. 없는 것과 남의 것, 첫 회차 id 가 아닌 것은
+         *     같은 404 practice_not_found.
+         */
+        get: operations["get_practice_group_v2_practices__root_id__group_get"];
         put?: never;
         post?: never;
         /**
@@ -2070,7 +2130,8 @@ export interface paths {
          * Update Challenge Entry
          * @description 작성자만 캡션·공개 범위를 바꾼다(남의 것 404). 비공개 전환은 언제든 된다. 공개 전환은 진행 중 visible 챌린지의
          *     정상 참여작만 된다 — 종료 422 challenge_closed, 신고 숨김 422 entry_hidden, 파일 파기 422 video_not_ready.
-         *     다시 공개해도 published_at 은 처음 값이다. face_mosaic 로 얼굴 모자이크를 켜고 끈다.
+         *     다시 공개해도 published_at 은 처음 값이다. 공개한 적이 있는 참여작의 캡션을 바꿔 AI 검사를 다시 받는 것은 하루 20번까지고
+         *     넘으면 429 daily_entry_limit 다. face_mosaic 로 얼굴 모자이크를 켜고 끈다.
          */
         patch: operations["update_entry_v2_entries__id__patch"];
         trace?: never;
@@ -2215,6 +2276,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/reading/sessions/{session_id}/voice-coaching": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Reading Voice Coaching
+         * @description 리딩 녹음으로 바로 코칭을 시작할 수 있는가. 남의·없는 회차는 404 session_not_found.
+         */
+        get: operations["reading_voice_coaching_v2_reading_sessions__session_id__voice_coaching_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/reading/sessions/{session_id}/pronunciation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Reading Pronunciation
+         * @description 리딩 회차의 발음 보고서와 채점 진행. 허용 사용자가 아니면 404 pronunciation_not_available.
+         */
+        get: operations["reading_pronunciation_v2_reading_sessions__session_id__pronunciation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/reading/scripts/{script_id}/memorization": {
         parameters: {
             query?: never;
@@ -2267,7 +2368,7 @@ export interface paths {
         };
         /**
          * Get Import
-         * @description 나누기 요청의 상태. 1초 간격으로 묻는다. 없는 것과 남의 것은 같은 404 import_not_found 다.
+         * @description 나누기 요청의 결과. 접수 응답과 같은 값이라 접수 응답만 읽는 앱은 묻지 않아도 된다. 없는 것과 남의 것은 같은 404 import_not_found 다.
          */
         get: operations["get_import_v2_reading_imports__import_id__get"];
         put?: never;
@@ -2450,7 +2551,7 @@ export interface paths {
         };
         /**
          * List Practice Days
-         * @description 연습한 날짜(한국 시간 YYYY-MM-DD, 오래된 순). 노트가 생긴 코칭 회차·끝까지 읽은 리딩 회차·올린 참여작을 센다. 숨긴 기록도 센다. 홈의 연속일·주간 원·누적 연습일이 쓴다(SOMA-1003).
+         * @description 연습한 날짜(한국 시간 YYYY-MM-DD, 오래된 순). 노트가 생긴 코칭 회차·끝까지 읽은 리딩 회차·올린 참여작을 센다. 숨긴 기록도 센다. `counts` 는 같은 날들의 종류별 횟수다. 홈의 연속일·주간 원·누적 연습일과 프로필의 이번 달 연습이 쓴다(SOMA-1003).
          */
         get: operations["list_practice_days_v2_practices_days_get"];
         put?: never;
@@ -2670,6 +2771,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/invite/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Invite
+         * @description 내 초대 코드와 코드 넣기 가능 여부. 기능이 꺼져 있으면 404 invite_unavailable.
+         */
+        get: operations["invite_me_v2_invite_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/entries/{id}/share-frames/{frame}/preview": {
         parameters: {
             query?: never;
@@ -2805,6 +2926,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/coaching-rewards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Coaching Reward
+         * @description 지금 「광고 보고 1회 더」 버튼을 보일까.
+         */
+        get: operations["coaching_reward_v2_coaching_rewards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/coaching-rewards/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Coaching Reward Grant
+         * @description 광고를 띄울 때 만든 요청 id 로 1회가 지급됐는가. 모르는 id 는 false.
+         */
+        get: operations["coaching_reward_grant_v2_coaching_rewards_requests__request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/coach/conversations/{conversation_id}": {
         parameters: {
             query?: never;
@@ -2896,6 +3057,26 @@ export interface paths {
          * @description 운영자가 올린 이미지. 한시적 스토리지 주소로 302 넘긴다. 없으면 404 image_not_found.
          */
         get: operations["get_blog_image_v2_blog_images__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/billing/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Billing
+         * @description 구독 상태와 Pro 권한. 결제 기능이 닫혀 있으면 404 billing_unavailable.
+         */
+        get: operations["billing_me_v2_billing_me_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3001,8 +3182,7 @@ export interface paths {
         };
         /**
          * Get App Config
-         * @description 앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 홈 오늘의 팁,
-         *     챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면
+         * @description 앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면
          *     마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.
          */
         get: operations["get_app_config_v2_app_config_get"];
@@ -3461,19 +3641,6 @@ export interface components {
         PortfolioIntroRequest: {
             /** Intro */
             intro?: string | null;
-        };
-        /** WebAttributionRequest */
-        WebAttributionRequest: {
-            /** Channel */
-            channel: string;
-            /** Medium */
-            medium?: string | null;
-            /** Campaign */
-            campaign?: string | null;
-            /** Content */
-            content?: string | null;
-            /** Term */
-            term?: string | null;
         };
         /** SignupAttributionRequest */
         SignupAttributionRequest: {
@@ -3935,12 +4102,28 @@ export interface components {
         };
         /** SynthesizeRequest */
         SynthesizeRequest: {
-            /** Text */
+            /**
+             * Text
+             * @description 읽을 글. line_id 로 요청하면 쓰지 않는다
+             */
             text?: string;
-            /** Voice */
+            /**
+             * Voice
+             * @description 목소리 자리(M1~M5·F1~F5). line_id 로 요청하면 쓰지 않는다
+             */
             voice?: string;
             /** Session Id */
             session_id?: string;
+            /**
+             * Line Id
+             * @description 읽을 줄. session_id 와 함께 보내면 서버가 그 줄의 글과 목소리로 만든다
+             */
+            line_id?: string;
+            /**
+             * Part
+             * @description 여러 말로 나눠 읽는 줄(speech 의 ⟦en⟧ 표시)의 조각 번호, 0부터. 없으면 0
+             */
+            part?: number;
         };
         /** SynthesizeResponse */
         SynthesizeResponse: {
@@ -4492,7 +4675,17 @@ export interface components {
             import_id: string | null;
             /** Duplicate Script Id */
             duplicate_script_id: string | null;
+            /** Status */
+            status: ("pending" | "running" | "succeeded" | "failed") | null;
+            /** Script Id */
+            script_id: string | null;
+            failure: components["schemas"]["ScriptImportFailure"] | null;
         };
+        /**
+         * ScriptImportFailure
+         * @enum {string}
+         */
+        ScriptImportFailure: "not_script" | "no_characters" | "script_too_long" | "script_limit" | "failed";
         /** ReadingExampleStartRequest */
         ReadingExampleStartRequest: {
             /**
@@ -4558,6 +4751,8 @@ export interface components {
             session_purpose?: ("evaluate" | "stuck" | "character" | "concern") | null;
             /** Face Mosaic */
             face_mosaic?: boolean | null;
+            /** Purge Video After Coaching */
+            purge_video_after_coaching?: boolean | null;
             /** Reading Session Id */
             reading_session_id?: string | null;
         };
@@ -4643,7 +4838,7 @@ export interface components {
             /** Status */
             status: string;
             /** Failure Reason */
-            failure_reason?: string | null;
+            failure_reason?: ("gemini_timeout" | "gemini_parse_error" | "unsupported_media" | "face_mosaic_unavailable" | "practice_not_found" | "max_attempts" | "external" | "unexpected" | "expected" | "shutdown" | "cancelled" | "account_deactivated") | null;
             /** Attempt Count */
             attempt_count: number;
         };
@@ -4679,6 +4874,8 @@ export interface components {
             blockage?: components["schemas"]["PracticeBlockage"] | null;
             /** Face Mosaic */
             face_mosaic?: boolean | null;
+            /** Purge Video After Coaching */
+            purge_video_after_coaching?: boolean | null;
         };
         /** PracticeStatus */
         PracticeStatus: {
@@ -4697,40 +4894,6 @@ export interface components {
              * Format: uuid
              */
             request_id: string;
-        };
-        /** PracticeFeedbackRequest */
-        PracticeFeedbackRequest: {
-            /**
-             * Request Id
-             * Format: uuid
-             */
-            request_id: string;
-            /** Practice Id */
-            practice_id?: string | null;
-            /**
-             * Screen
-             * @enum {string}
-             */
-            screen: "coach" | "report";
-            /**
-             * Trigger
-             * @enum {string}
-             */
-            trigger: "x" | "leave" | "back";
-            /** Body */
-            body?: string | null;
-            /** Contact Email */
-            contact_email?: string | null;
-            /** Contact Phone */
-            contact_phone?: string | null;
-        };
-        /** PracticeFeedbackResponse */
-        PracticeFeedbackResponse: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
         };
         /** PortfolioPhotoUploadRequest */
         PortfolioPhotoUploadRequest: {
@@ -4838,6 +5001,11 @@ export interface components {
             /** Detail */
             detail?: string | null;
         };
+        /** ReadDirectConversationRequest */
+        ReadDirectConversationRequest: {
+            /** Up To Message Id */
+            up_to_message_id?: string | null;
+        };
         /** SendDirectMessageRequest */
         SendDirectMessageRequest: {
             /**
@@ -4873,12 +5041,14 @@ export interface components {
              */
             created_at: string;
         };
-        /** PracticeFeedbackStatus */
-        PracticeFeedbackStatus: {
-            /** Asked */
-            asked: boolean;
-            /** Asked Now */
-            asked_now: boolean;
+        /** UnderageClosureRequest */
+        UnderageClosureRequest: {
+            /**
+             * Birth Date
+             * Format: date
+             * @example 2014-03-14
+             */
+            birth_date: string;
         };
         /** PhotoUploadRequest */
         PhotoUploadRequest: {
@@ -4913,6 +5083,29 @@ export interface components {
             group_keys?: string[] | null;
             all_before?: components["schemas"]["NotificationReadBefore"] | null;
         };
+        /** InviteRedeemRequest */
+        InviteRedeemRequest: {
+            /**
+             * Code
+             * @description 받은 초대 코드. 대소문자·띄어쓰기·하이픈은 서버가 가린다
+             */
+            code: string;
+        };
+        /** InviteMe */
+        InviteMe: {
+            /** Code */
+            code: string;
+            /** Can Redeem */
+            can_redeem: boolean;
+            /** Redeem Until */
+            redeem_until: string | null;
+            /** Redeemed */
+            redeemed: boolean;
+            /** Rewarded */
+            rewarded: boolean;
+            /** Reward Count */
+            reward_count: number;
+        };
         /** TransferCodeResponse */
         TransferCodeResponse: {
             /** Code */
@@ -4946,6 +5139,7 @@ export interface components {
             /**
              * Event Id
              * Format: uuid
+             * @description 재생 사건 id. 받기만 하고 세는 데는 쓰지 않는다
              */
             event_id: string;
         };
@@ -5020,67 +5214,6 @@ export interface components {
              * @enum {string}
              */
             status: "visible" | "hidden";
-        };
-        /** ChallengeAiReportRequest */
-        ChallengeAiReportRequest: {
-            /**
-             * Request Id
-             * Format: uuid
-             */
-            request_id: string;
-        };
-        /** AiReportEvidence */
-        AiReportEvidence: {
-            /** Start Ms */
-            start_ms: number;
-            /** End Ms */
-            end_ms: number;
-            /** Text */
-            text: string;
-        };
-        /**
-         * ChallengeAiReport
-         * @description 관찰·견주기·한계·제안. 점수·등급·순위가 없고 표본은 이름·id 없이 "다른 참여작들"이다
-         */
-        ChallengeAiReport: {
-            /**
-             * Entry Id
-             * Format: uuid
-             */
-            entry_id: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "ready" | "failed";
-            /** Observations */
-            observations: components["schemas"]["AiReportEvidence"][];
-            /**
-             * Comparisons
-             * @description 지금도 표본 조건을 지키는 참여작에 기댄 문장만
-             */
-            comparisons: string[];
-            /** Limits */
-            limits: string[];
-            /** Suggestion */
-            suggestion: string | null;
-            /**
-             * Sample Count
-             * @description 견주기에 쓴 표본 가운데 지금도 조건을 지키는 수
-             */
-            sample_count: number;
-            /**
-             * Attempt Count
-             * @description 이번 생성의 실행 수(최대 3)
-             */
-            attempt_count: number;
-            /**
-             * Requested At
-             * Format: date-time
-             */
-            requested_at: string;
-            /** Completed At */
-            completed_at: string | null;
         };
         /**
          * ConsentDecision
@@ -5170,6 +5303,8 @@ export interface components {
             image_ids?: string[];
             /** Challenge Id */
             challenge_id?: string | null;
+            /** Request Id */
+            request_id?: string | null;
         };
         /**
          * AuthorPayload
@@ -5326,6 +5461,8 @@ export interface components {
             anonymous: boolean;
             /** Parent Comment Id */
             parent_comment_id?: string | null;
+            /** Request Id */
+            request_id?: string | null;
         };
         /** CommentPayload */
         CommentPayload: {
@@ -5398,6 +5535,8 @@ export interface components {
              * @enum {string}
              */
             practice_mode: "online" | "in_person" | "either";
+            /** Request Id */
+            request_id?: string | null;
         };
         /** CommunityImageUploadRequest */
         CommunityImageUploadRequest: {
@@ -5455,6 +5594,8 @@ export interface components {
              * @description 궁금한 점
              */
             question: string;
+            /** Request Id */
+            request_id?: string | null;
         };
         /** FeedbackRequestCreated */
         FeedbackRequestCreated: {
@@ -5861,6 +6002,8 @@ export interface components {
             face_mosaic: boolean;
             /** Mosaic Status */
             mosaic_status: ("pending" | "ready" | "failed") | null;
+            /** Mosaic Failure */
+            mosaic_failure?: "no_face" | null;
             /** Poster Url */
             poster_url: string | null;
         };
@@ -5882,6 +6025,63 @@ export interface components {
              * Format: date-time
              */
             ends_at: string;
+        };
+        /** BillingMe */
+        BillingMe: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "none" | "active" | "canceled" | "past_due" | "expired";
+            /** Pro */
+            pro: boolean;
+            /** Amount */
+            amount: number;
+            /** Period End */
+            period_end: string | null;
+            /** Next Billing At */
+            next_billing_at: string | null;
+            /** Card Company */
+            card_company: string | null;
+            /** Card Last4 */
+            card_last4: string | null;
+            /** Retry Count */
+            retry_count: number;
+            /** Limits Enforced */
+            limits_enforced: boolean;
+            /** Provider */
+            provider: ("toss" | "apple" | "google") | null;
+            /** Grant Ends At */
+            grant_ends_at: string | null;
+            /**
+             * App Enabled
+             * @description 앱의 Pro 화면과 구매 진입을 여는가
+             */
+            app_enabled: boolean;
+            /**
+             * Plan
+             * @enum {string}
+             */
+            plan: "monthly" | "yearly";
+        };
+        /** BillingCheckoutRequest */
+        BillingCheckoutRequest: {
+            /** Purpose */
+            purpose?: string | null;
+            /** Plan */
+            plan?: string | null;
+        };
+        /** BillingCheckout */
+        BillingCheckout: {
+            /** Checkout Url */
+            checkout_url: string;
+            /** Return Url */
+            return_url: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
         };
         /**
          * SignupAction
@@ -5905,6 +6105,25 @@ export interface components {
              * @description "만 14세 이상이에요" 확인. true면 확인 시각을 남긴다. 다음 단계에서 필수가 된다.
              */
             age_confirmed?: boolean;
+            utm?: components["schemas"]["SignupUtm"];
+        };
+        /**
+         * SignupUtm
+         * @description 웹 가입의 광고 표시 값(선택). 새 계정의 최초 유입 출처로 계정과 함께 저장한다. 값은 영문·숫자로
+         *     시작하고 영문·숫자·점·밑줄·하이픈만 쓴 1~64자다. 어긋난 칸은 비우고, source가 없거나
+         *     어긋나면 출처를 남기지 않는다. 어느 쪽이든 가입은 된다.
+         */
+        SignupUtm: {
+            /** Source */
+            source?: string | null;
+            /** Medium */
+            medium?: string | null;
+            /** Campaign */
+            campaign?: string | null;
+            /** Content */
+            content?: string | null;
+            /** Term */
+            term?: string | null;
         };
         /** AuthUser */
         AuthUser: {
@@ -6298,6 +6517,11 @@ export interface components {
             reason?: string;
             /** Pro Only */
             pro_only?: boolean;
+            /**
+             * Voice Model
+             * @description 서버가 지금 고품질 목소리를 만드는 모델의 이름. 앱은 받아 둔 음성을 이 이름과 함께 기억해, 이름이 바뀌면 옛 음성을 쓰지 않는다
+             */
+            voice_model?: string;
             /** @description 이 사람이 상대 대사를 들을 엔진의 목소리 목록(reading.cast 「목소리 목록」) */
             voices?: components["schemas"]["VoiceSet"];
         };
@@ -6367,6 +6591,34 @@ export interface components {
             files?: components["schemas"]["FileResponse"][];
             /** Expires In */
             expires_in?: number;
+        };
+        /** ReadingVoiceCoaching */
+        ReadingVoiceCoaching: {
+            /** Available */
+            available: boolean;
+            /** Practice Id */
+            practice_id: string | null;
+        };
+        /**
+         * PronunciationProgress
+         * @description 채점할 줄 가운데 끝낸 줄 수
+         */
+        PronunciationProgress: {
+            /** Done */
+            done: number;
+            /** Total */
+            total: number;
+        };
+        /** PronunciationState */
+        PronunciationState: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_ready" | "queued" | "running" | "done" | "skipped" | "failed";
+            /** Report */
+            report: unknown | null;
+            progress: components["schemas"]["PronunciationProgress"] | null;
         };
         /** ReadingScriptCard */
         ReadingScriptCard: {
@@ -6499,15 +6751,10 @@ export interface components {
             total_lines: number;
             /**
              * Percent
-             * @description 화면 진행률(0~100%). 줄을 다 나눈 뒤의 단계(빠진 줄·줄 검토·마무리)까지 센다. 성공한 작업만 100 이다.
+             * @description 화면 진행률(0~100%). 접수하면서 다 나누므로 성공한 요청은 100, 나머지는 0 이다.
              */
             percent: number;
         };
-        /**
-         * ScriptImportFailure
-         * @enum {string}
-         */
-        ScriptImportFailure: "not_script" | "no_characters" | "script_too_long" | "script_limit" | "failed";
         /** ReadingExample */
         ReadingExample: {
             /** Id */
@@ -6674,10 +6921,23 @@ export interface components {
             /** Limitations */
             limitations: components["schemas"]["VideoRecordLimit"][];
         };
+        /** PracticeDayCount */
+        PracticeDayCount: {
+            /** Day */
+            day: string;
+            /** Coaching */
+            coaching: number;
+            /** Reading */
+            reading: number;
+            /** Challenge */
+            challenge: number;
+        };
         /** PracticeDays */
         PracticeDays: {
             /** Days */
             days: string[];
+            /** Counts */
+            counts: components["schemas"]["PracticeDayCount"][];
         };
         /** DirectUnreadCountResponse */
         DirectUnreadCountResponse: {
@@ -6831,7 +7091,7 @@ export interface components {
             read: boolean;
             /**
              * Target Available
-             * @description 대상이 삭제·비공개·숨김으로 볼 수 없으면 false(본인 AI 리포트는 예외)
+             * @description 대상이 삭제·비공개·숨김으로 볼 수 없으면 false
              */
             target_available: boolean;
             /**
@@ -7022,6 +7282,16 @@ export interface components {
             /** Description */
             description: string | null;
         };
+        /** CoachingRewardStatus */
+        CoachingRewardStatus: {
+            /** Available */
+            available: boolean;
+        };
+        /** CoachingRewardGrant */
+        CoachingRewardGrant: {
+            /** Granted */
+            granted: boolean;
+        };
         /** ChallengeList */
         ChallengeList: {
             featured: components["schemas"]["Challenge"] | null;
@@ -7182,7 +7452,7 @@ export interface components {
              * Frequency
              * @enum {string}
              */
-            frequency: "daily" | "once";
+            frequency: "daily" | "once" | "every";
             /**
              * Audience
              * @enum {string}
@@ -7277,13 +7547,6 @@ export interface components {
             rating: components["schemas"]["AppConfigRating"];
             reading: components["schemas"]["AppConfigReading"];
             cocreate: components["schemas"]["AppConfigCocreate"];
-            /**
-             * Home Tips
-             * @description 언어(ko·en)별 홈 「오늘의 연기 팁」
-             */
-            home_tips: {
-                [key: string]: string[];
-            };
             challenge: components["schemas"]["AppConfigChallenge"];
         };
         /**
@@ -8324,37 +8587,6 @@ export interface operations {
             };
         };
     };
-    record_web_attribution_v2_me_web_attribution_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebAttributionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     record_signup_attribution_v2_me_signup_attribution_put: {
         parameters: {
             query?: never;
@@ -9306,7 +9538,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 재전송·진행 중(import_id) 또는 같은 글의 대본이 이미 있음(duplicate_script_id) */
+            /** @description 재전송(import_id 와 결과) 또는 같은 글의 대본이 이미 있음(duplicate_script_id) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9315,7 +9547,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReadingImportTicket"];
                 };
             };
-            /** @description 접수됨 — import_id 로 상태를 묻는다 */
+            /** @description 나눴다 — status 가 succeeded 면 script_id, failed 면 failure 가 있다 */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -9499,7 +9731,6 @@ export interface operations {
             query?: never;
             header?: {
                 "X-Request-Id"?: string;
-                "X-Acttub-Contract"?: string;
             };
             path?: never;
             cookie?: never;
@@ -9535,7 +9766,6 @@ export interface operations {
             query?: never;
             header?: {
                 "X-Request-Id"?: string;
-                "X-Acttub-Contract"?: string;
             };
             path: {
                 practice_id: string;
@@ -9614,39 +9844,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Practice"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_practice_feedback_v2_practice_feedback_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PracticeFeedbackRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PracticeFeedbackResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9837,7 +10034,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReadDirectConversationRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
@@ -9908,22 +10109,33 @@ export interface operations {
             };
         };
     };
-    claim_practice_feedback_v2_me_practice_feedback_claim_post: {
+    close_underage_account_v2_me_under_14_post: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnderageClosureRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PracticeFeedbackStatus"];
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -10018,6 +10230,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    redeem_invite_v2_invite_redeem_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteRedeemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteMe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -10192,63 +10437,6 @@ export interface operations {
             };
         };
     };
-    get_ai_report_v2_entries__id__ai_report_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChallengeAiReport"];
-                };
-            };
-        };
-    };
-    request_ai_report_v2_entries__id__ai_report_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChallengeAiReportRequest"];
-            };
-        };
-        responses: {
-            /** @description Existing */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChallengeAiReport"];
-                };
-            };
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChallengeAiReport"];
-                };
-            };
-        };
-    };
     record_consent_v2_consents_post: {
         parameters: {
             query?: never;
@@ -10381,6 +10569,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostPayload"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -10534,6 +10731,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentPayload"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -10567,6 +10773,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostPayload"];
+                };
+            };
             /** @description Created */
             201: {
                 headers: {
@@ -10637,6 +10852,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackRequestCreated"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -10721,6 +10945,39 @@ export interface operations {
             };
         };
     };
+    start_coach_conversation_stream_v2_coach_start_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoachStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reply_to_coach_v2_coach_reply_post: {
         parameters: {
             query?: never;
@@ -10741,6 +10998,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CoachTurnResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reply_to_coach_stream_v2_coach_reply_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoachReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */
@@ -10903,6 +11193,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyChallengeEntry"];
+                };
+            };
+        };
+    };
+    cancel_subscription_v2_billing_subscription_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingMe"];
+                };
+            };
+        };
+    };
+    sync_store_subscription_v2_billing_store_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingMe"];
+                };
+            };
+        };
+    };
+    start_billing_checkout_v2_billing_checkout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BillingCheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingCheckout"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -11392,6 +11755,28 @@ export interface operations {
             };
         };
     };
+    get_practice_group_v2_practices__root_id__group_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                root_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeGroup"];
+                };
+            };
+        };
+    };
     delete_practice_group_v2_practices__root_id__group_delete: {
         parameters: {
             query?: never;
@@ -11867,6 +12252,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    reading_voice_coaching_v2_reading_sessions__session_id__voice_coaching_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingVoiceCoaching"];
+                };
+            };
+        };
+    };
+    reading_pronunciation_v2_reading_sessions__session_id__pronunciation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PronunciationState"];
+                };
             };
         };
     };
@@ -12383,6 +12812,26 @@ export interface operations {
             };
         };
     };
+    invite_me_v2_invite_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteMe"];
+                };
+            };
+        };
+    };
     get_share_frame_preview_v2_entries__id__share_frames__frame__preview_get: {
         parameters: {
             query?: never;
@@ -12448,7 +12897,10 @@ export interface operations {
     };
     get_consent_entry_v2_consents_entry_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description false 면 문서 본문을 빈 글로 준다. 판정만 다시 볼 때 쓴다. */
+                include_body?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12562,6 +13014,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CategoryListResponse"];
+                };
+            };
+        };
+    };
+    coaching_reward_v2_coaching_rewards_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoachingRewardStatus"];
+                };
+            };
+        };
+    };
+    coaching_reward_grant_v2_coaching_rewards_requests__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoachingRewardGrant"];
                 };
             };
         };
@@ -12710,6 +13204,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    billing_me_v2_billing_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingMe"];
+                };
             };
         };
     };
@@ -12875,7 +13389,10 @@ export interface operations {
     };
     list_admissions_v2_admissions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description list 를 보내면 목록 화면이 쓰는 칸만 채우고 나머지는 비운다. 모양은 같다 */
+                view?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -23,7 +23,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 /**
  * 테스트 공통 설정({@code src/test/resources/application.properties})이 끄는 배경 작업을 모두 켜고, 실제 컨텍스트에서 저마다 한 번
  * 돌아 실패 없이 끝나는지 본다. 다른 테스트는 이 작업들을 끄고 워커를 직접 부르므로 스케줄러가 서고 도는 것은 여기서 본다.
- * 운영 기본값이 꺼짐인 Langfuse 기록 지우기도 켜서 함께 본다(테스트에는 Langfuse 설정이 없어 아무것도 지우지 않는다).
+ * 운영 기본값이 꺼짐인 Langfuse 기록 지우기와 올린 파일의 촬영 정보 정리도 켜서 함께 본다(테스트에는 지울 기록도 파일도 없다).
  *
  * <p>나머지의 운영 기본값은 켜짐이다({@code matchIfMissing = true}). 처음 지연은 0으로, 크론은 매초로 줄인다. 저장소가 있어야 분석 워커가
  * 서므로 저장소는 가짜를 둔다. 스케줄러는 실패를 잡아 보고만 하므로, 보고가 하나도 없는지까지 본다.
@@ -36,17 +36,20 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     "CHALLENGE_SETTLEMENT_ENABLED=true",
     "CHALLENGE_NOTIFICATION_PUSH_ENABLED=true",
     "CHALLENGE_VIEW_DIGEST_ENABLED=true",
-    "EXIT_SURVEY_SYNC_ENABLED=true",
+    "EXIT_SURVEY_CONTACT_PURGE_ENABLED=true",
     "SCRIPT_UPLOAD_SWEEP_ENABLED=true",
     "COMMUNITY_IMAGE_SWEEP_ENABLED=true",
+    "READING_RETRANSCRIBE_ENABLED=true",
     "PUSH_RECEIPT_CHECK_ENABLED=true",
     "LANGFUSE_RETENTION_ENABLED=true",
-    "SCRIPT_SPLIT_INITIAL_DELAY_MS=0",
-    "CHALLENGE_REPORT_INITIAL_DELAY_MS=0",
+    "UPLOAD_METADATA_CLEANUP_ENABLED=true",
+    "UPLOAD_METADATA_CLEANUP_INITIAL_DELAY_MS=0",
+    "CAST_TRAITS_INITIAL_DELAY_MS=0",
+    "COMMUNITY_IMAGE_RENAME_INITIAL_DELAY_MS=0",
     "ACCOUNT_CLEANUP_INITIAL_DELAY_MS=0",
     "CHALLENGE_SETTLEMENT_INITIAL_DELAY_MS=0",
     "CHALLENGE_NOTIFICATION_PUSH_INITIAL_DELAY_MS=0",
-    "EXIT_SURVEY_SYNC_INITIAL_DELAY_MS=0",
+    "EXIT_SURVEY_CONTACT_PURGE_INITIAL_DELAY_MS=0",
     "ACCOUNT_HOUSEKEEPING_CRON=* * * * * *",
     "AD_SERVES_CLEANUP_CRON=* * * * * *",
     "CHALLENGE_VIEW_DIGEST_CRON=* * * * * *",
@@ -62,19 +65,21 @@ class BackgroundSchedulesIT {
             "AnalysisWorkerScheduler.poll",
             "AnalysisWorkerScheduler.sweep",
             "MemoryWorkerScheduler.poll",
-            "ScriptSplitScheduler.poll",
-            "ChallengeReportScheduler.poll",
+            "CastTraitsScheduler.poll",
             "AccountCleanupScheduler.run",
             "AccountHousekeepingScheduler.run",
             "AdServesCleanupScheduler.run",
             "ChallengeSettlementScheduler.run",
             "NotificationPushScheduler.run",
             "EntryViewDigestScheduler.run",
-            "ExitSurveySyncScheduler.run",
+            "ExitSurveyContactScheduler.run",
             "ScriptUploadSweepScheduler.run",
             "CommunityImageSweepScheduler.run",
+            "CommunityImageSweepScheduler.rename",
+            "RetranscribeWorkerScheduler.poll",
             "PushReceiptScheduler.run",
-            "LangfuseRetentionScheduler.run");
+            "LangfuseRetentionScheduler.run",
+            "UploadMetadataCleanup.run");
 
     @MockitoBean
     ObjectStorage storage;

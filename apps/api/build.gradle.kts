@@ -11,7 +11,7 @@ buildscript {
 plugins {
     java
     jacoco
-    id("org.springframework.boot") version "4.2.0"
+    id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
 }
 
@@ -82,8 +82,20 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// CI 는 시험을 러너 둘에서 나눠 돌린다(-PtestHalf=1 과 2, ci.yml 의 api_test). 1 은 아래 도메인이고 2 는 나머지 전부라, 새 패키지가
+// 생겨도 빠지지 않는다. 같은 Spring 설정을 쓰는 클래스가 갈리면 기동이 늘어 도메인으로 가른다. 12-25 에 잰 시간의 51% 가 1 이다.
+val firstHalf = listOf("account", "coaching", "community").map { "com/acttub/actingapi/$it/**" }
+// 저장소 문서만 바뀐 PR 은 그 문서를 읽는 시험만 돌린다(-PtestTag=docs, DocsTagTest).
+val testTag = providers.gradleProperty("testTag").orNull
+
 tasks.withType<Test>().configureEach {
-    useJUnitPlatform()
+    useJUnitPlatform { testTag?.let { includeTags(it) } }
+    when (val half = providers.gradleProperty("testHalf").orNull) {
+        null -> {}
+        "1" -> include(firstHalf)
+        "2" -> exclude(firstHalf)
+        else -> error("testHalf 는 1 이나 2 다: $half")
+    }
     // Spring context가 많은 전체 스위트는 기본 512MB worker에서 후반부 OOM이 재현됐다.
     // CI 정본 명령(./gradlew test)이 추적되지 않는 로컬 init script 없이 완주하게 고정한다.
     // 1g 에서도 블로그 IT 가 더해진 뒤 종료 단계 OOM(memory-worker)이 났다(2026-11-01).

@@ -18,14 +18,17 @@ public final class UrlScrubber {
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
             Pattern.CASE_INSENSITIVE);
 
+    /** 공유 주소의 이름 부분은 이것만 알면 로그인 없이 포트폴리오를 연다. */
+    private static final Pattern PORTFOLIO_SLUG = Pattern.compile("(/v2/public/portfolios/)[^/]+");
+
     private UrlScrubber() {}
 
-    /** 쿼리·조각을 떼고 경로의 UUID 를 {@code <id>} 로 바꾼다. 절대 주소와 상대 경로 모두 받는다. */
+    /** 쿼리·조각을 떼고 경로의 UUID 와 포트폴리오 공유 이름을 {@code <id>} 로 바꾼다. 절대 주소와 상대 경로 모두 받는다. */
     public static String scrub(String url) {
         if (url == null || url.isEmpty()) {
             return url;
         }
         String path = url.split("#", 2)[0].split("\\?", 2)[0];
-        return UUID_PATTERN.matcher(path).replaceAll("<id>");
+        return PORTFOLIO_SLUG.matcher(UUID_PATTERN.matcher(path).replaceAll("<id>")).replaceAll("$1<id>");
     }
 }

@@ -3,6 +3,7 @@ package com.acttub.actingapi.operation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -12,6 +13,8 @@ import java.util.UUID;
 
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
+import com.acttub.actingapi.platform.observability.MonitoringFailures;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +34,12 @@ class AiJobLedgerIT {
 
     @Autowired
     AiJobLedger jobs;
+
+    @Autowired
+    PostgresAiJobLedger ledger;
+
+    @Autowired
+    MonitoringFailures failures;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -131,11 +140,11 @@ class AiJobLedgerIT {
                 .as("시도를 소진하면 더 집지 않는다").isNull();
         assertThat(jdbc.queryForObject("SELECT status FROM ai_jobs WHERE id=?", String.class, job)).isEqualTo("pending");
 
-        assertThat(jobs.sweepMaxAttempts(now)).isEqualTo(1);
+        assertThat(jobs.failExhausted("analyze", now)).containsExactly(job);
 
         assertThat(jdbc.queryForMap("SELECT status,failure_reason FROM ai_jobs WHERE id=?", job))
                 .containsEntry("status", "failed").containsEntry("failure_reason", "storage");
-        assertThat(jobs.sweepMaxAttempts(now)).as("두 번 쓸어도 같은 행을 다시 담지 않는다").isZero();
+        assertThat(jobs.failExhausted("analyze", now)).as("두 번 쓸어도 같은 행을 다시 담지 않는다").isEmpty();
     }
 
     @Test
@@ -311,6 +320,31 @@ class AiJobLedgerIT {
                 .isNull();
 
         assertThat(jobs.extendLease(UUID.randomUUID(), holder, LEASE, beat)).as("없는 작업").isFalse();
+    }
+
+    @Test
+    @DisplayName("가장 오래 기다린 작업의 지표: 대기 중이면 대기로 들어간 때부터, 집은 워커가 죽었으면 lease 가 끝난 때부터 센다. 돌고 있거나 끝난 작업은 세지 않는다")
+    void aiJobs_oldestWaitCountsPendingAndAbandonedJobsOnly() {
+        var registry = new SimpleMeterRegistry();
+        var scheduler = new AiJobWaitScheduler(ledger, failures, Clock.fixed(now, ZoneOffset.UTC), registry);
+        var gauge = registry.get("acttub.ai.jobs.oldest.wait").gauge();
+
+        jdbc.update("UPDATE ai_jobs SET updated_at=? WHERE id=?", at(now.minusSeconds(900)), seed("analyze", "succeeded", 1));
+        jdbc.update("UPDATE ai_jobs SET updated_at=?,lease_expires_at=? WHERE id=?",
+                at(now.minusSeconds(900)), at(now.plusSeconds(60)), seed("analyze", "running", 1));
+        jdbc.update("UPDATE ai_jobs SET updated_at=? WHERE id=?",
+                at(now.minusSeconds(900)), seed("analyze", "pending", AiJobLedger.MAX_ATTEMPTS));
+        scheduler.refresh();
+        assertThat(gauge.value()).as("집을 것이 없다").isZero();
+
+        jdbc.update("UPDATE ai_jobs SET created_at=?,updated_at=? WHERE id=?",
+                at(now.minusSeconds(900)), at(now.minusSeconds(120)), seed("memory_update", "pending", 1));
+        scheduler.refresh();
+        assertThat(gauge.value()).as("다시 대기로 돌아간 때부터 센다").isEqualTo(120);
+
+        jdbc.update("UPDATE ai_jobs SET lease_expires_at=? WHERE id=?", at(now.minusSeconds(700)), seed("script_split", "running", 1));
+        scheduler.refresh();
+        assertThat(gauge.value()).as("lease 가 지난 작업이 더 오래 기다렸다").isEqualTo(700);
     }
 
     private boolean enqueueForActiveAccount(UUID target, UUID request) {

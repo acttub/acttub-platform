@@ -1,0 +1,4047 @@
+{
+  "paths" : {
+    "/v2/admin/ad-settings" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Get Ad Settings",
+        "description" : "광고 빈도 상한. window_minutes 분 동안 사람마다 window_cap 개까지, 가입 24시간 이내는 first_day_cap 개까지.",
+        "operationId" : "get_ad_settings_v2_admin_ad_settings_get",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "integer",
+                    "format" : "int32"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "admin" ],
+        "summary" : "Update Ad Settings",
+        "description" : "보낸 값만 바꾼다. window_minutes 1~1440, window_cap·first_day_cap 0~100 의 정수. 아니면 422.",
+        "operationId" : "update_ad_settings_v2_admin_ad_settings_put",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "integer",
+                    "format" : "int32"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/posters" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "List Posters",
+        "description" : "꺼진 것까지 전부, 저장된 값 그대로. 켜진 것, 우선순위 큰 것, 최근에 고친 것 순.",
+        "operationId" : "list_posters_v2_admin_posters_get",
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminPosterList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Create Poster",
+        "description" : "같은 (slug, locale) 이 있으면 422 duplicate_poster. 빠진 칸은 기본값이고 꺼진 채로 만들 수 있다.",
+        "operationId" : "create_poster_v2_admin_posters_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdminPosterFields"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminPoster"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/poster-images" : {
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Create Poster Image Upload",
+        "description" : "포스터 이미지를 올릴 10분짜리 PUT 주소와 객체 키. 같은 Content-Type 과 size_bytes 바이트로 PUT 한 뒤\nkey 를 포스터의 image 에 넣는다. PNG·JPEG·WebP 만(아니면 415), 10MB 까지(넘으면 413).",
+        "operationId" : "create_poster_image_v2_admin_poster_images_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdminPosterImageRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminPosterImageUpload"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/challenges" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "List Challenges",
+        "description" : "삭제되지 않은 챌린지 전부를 진행 중 → 예정 → 종료 순으로 읽는다. 팀 계정이 연 챌린지도\n싣고 host_is_team 으로 표시한다. 챌린지는 앱에 공개되는 글이라 대사·작품·인물을 싣지만\n주최자는 가명뿐이다. live 운영 조회 전용이며 저장본(ops-core)에는 대사를 넣지 않는다.",
+        "operationId" : "list_challenges_v2_admin_challenges_get",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1,
+            "title" : "Limit"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "팀으로 볼 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminChallengePage"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Create Team Challenge",
+        "operationId" : "create_team_challenge_v2_admin_challenges_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdminChallengeCreateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Challenge"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Replay",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Challenge"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/blog/posts" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "List Blog Posts",
+        "description" : "초안까지 전부. 최근에 고친 것부터.",
+        "operationId" : "list_blog_posts_v2_admin_blog_posts_get",
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminBlogPostList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Create Blog Post",
+        "description" : "같은 slug 가 있으면 409 slug_taken. published 로 만들면 published_at 은 보낸 값이거나 지금이다.",
+        "operationId" : "create_blog_post_v2_admin_blog_posts_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BlogPostFields"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminBlogPost"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/blog-images" : {
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Upload Blog Image",
+        "description" : "multipart 의 image 한 장. PNG·JPEG·WebP 만(아니면 415), 2MB 까지(넘으면 413). 글에 넣을 url 을 돌려준다.",
+        "operationId" : "upload_blog_image_v2_admin_blog_images_post",
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object",
+                "properties" : {
+                  "image" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  }
+                },
+                "required" : [ "image" ]
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminBlogImage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/apple-transfer/transfer-subs" : {
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Issue Apple Transfer Subs",
+        "description" : "보내는 팀 키(APPLE_MIGRATION_SOURCE_*)로 애플 신원마다 이전용 ID 를 받아 둔다. APPLE_* 를 받는 팀 값으로 바꾸기 전에 돈다. 이미 받은 신원은 건너뛴다.",
+        "operationId" : "issue_apple_transfer_subs_v2_admin_apple_transfer_transfer_subs_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdminAppleTransferRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAppleTransferRun"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/apple-transfer/new-subs" : {
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Exchange Apple New Subs",
+        "description" : "받는 팀 키(바꾼 뒤의 APPLE_*)로 이전용 ID 를 받는 팀의 sub 로 바꿔 신원을 갈아 끼운다. 이미 바꾼 신원은 건너뛰고, 새 sub 가 다른 신원에 있으면 덮지 않고 conflicts 로 센다.",
+        "operationId" : "exchange_apple_new_subs_v2_admin_apple_transfer_new_subs_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdminAppleTransferRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAppleTransferRun"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/ads" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "List Ads",
+        "description" : "ads 는 꺼진 것·끝난 것까지 전부, 지금까지 노출·클릭 합계와 함께. 켜진 것, 우선순위 큰 것, 최근 것 순.\nslots 는 광고 칸 전부와 칸마다 지금 나가는 것의 몫이다.",
+        "operationId" : "list_ads_v2_admin_ads_get",
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAdList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Create Ad",
+        "description" : "광고를 만든다(기본 direct·active). direct 는 advertiser_name, http(s) link_url, 붙인 칸마다 그 칸 규격\n이미지가 있어야 하고, house 는 /로 시작하는 app_path 와 이미지 또는 headline 이 있어야 한다. 아니면 422.",
+        "operationId" : "create_ad_v2_admin_ads_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAd"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/ad-images" : {
+      "post" : {
+        "tags" : [ "admin" ],
+        "summary" : "Create Ad Image Upload",
+        "description" : "광고 이미지를 올릴 10분짜리 PUT 주소와 객체 키. size(LARGE_BANNER 320x100·BANNER 320x50·MEDIUM_RECTANGLE 300x250)\n와 읽어 둔 width·height 를 보낸다(규격 또는 2~4배, 아니면 422). 같은 Content-Type 과 size_bytes 로 PUT 한\n뒤 key 를 그 규격 image_* 에 넣는다. PNG·JPEG·WebP 만(아니면 415), 2MB 까지(넘으면 413).",
+        "operationId" : "create_ad_image_v2_admin_ad_images_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdminAdImageRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAdImageUpload"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/support/inquiries/{id}" : {
+      "patch" : {
+        "tags" : [ "admin" ],
+        "summary" : "Set Support Inquiry Status",
+        "description" : "운영자가 답한 문의를 closed 로 닫는다. 잘못 닫았으면 open 으로 되돌린다. 같은 값이면 그대로다. 없는 문의는 404 support_inquiry_not_found.",
+        "operationId" : "set_support_inquiry_status_v2_admin_support_inquiries__id__patch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdminSupportInquiryStatus"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminSupportInquiry"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/reports/{id}" : {
+      "patch" : {
+        "tags" : [ "admin" ],
+        "summary" : "Resolve Challenge Report",
+        "description" : "dismissed 는 그 대상에 처리 전 신고가 남지 않았을 때만 운영 숨김을 푼다(작성자의 비공개·삭제와\n챌린지 종료는 그대로). kept_hidden 은 숨김(챌린지는 검토)을 유지한다. 이미 처리한 신고는 422\nreport_already_reviewed.",
+        "operationId" : "resolve_report_v2_admin_reports__id__patch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdminReportResolution"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminChallengeReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/posters/{id}" : {
+      "patch" : {
+        "tags" : [ "admin" ],
+        "summary" : "Update Poster",
+        "description" : "보낸 칸만 바꾼다(null 을 보내면 비운다). bump_revision=true 면 revision 을 하나 올려 기기에 남은\n봤음·다시 보지 않기를 무효로 한다. 없으면 404 poster_not_found.",
+        "operationId" : "update_poster_v2_admin_posters__id__patch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminPoster"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/challenges/{id}/moderation" : {
+      "patch" : {
+        "tags" : [ "admin" ],
+        "summary" : "Moderate Challenge",
+        "operationId" : "moderate_challenge_v2_admin_challenges__id__moderation_patch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChallengeModerationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Challenge"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/blog/posts/{id}" : {
+      "patch" : {
+        "tags" : [ "admin" ],
+        "summary" : "Update Blog Post",
+        "description" : "보낸 칸만 바꾼다. 처음 게시할 때 published_at 이 한 번 채워지고 이후 내렸다 올려도 그대로다. 없으면 404 post_not_found.",
+        "operationId" : "update_blog_post_v2_admin_blog_posts__id__patch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminBlogPost"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/ads/{id}" : {
+      "patch" : {
+        "tags" : [ "admin" ],
+        "summary" : "Update Ad",
+        "description" : "보낸 칸만 바꾼다(null 을 보내면 비운다). status 로 켜기(active)·멈추기(paused)·종료(ended). 없으면 404 ad_not_found.",
+        "operationId" : "update_ad_v2_admin_ads__id__patch",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAd"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/upload-only-videos/{id}/playback" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Upload-only Video Playback",
+        "description" : "ops-core upload_only_rows 의 upload_intent_id 하나를 받아 600초 재생 URL을 만든다.\nfinalized 이고 연습 세션·연습·챌린지 참여작에 쓰이지 않았으며 파기되지 않은 영상만 재생한다.\n팀 이메일·exclude_actors, 없음·미완료·연결됨·파기된 업로드는 존재를 구분하지 않고 404다.",
+        "operationId" : "upload_only_video_playback_v2_admin_upload_only_videos__id__playback_get",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "제외할 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminUploadPlayback"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/support/inquiries" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "List Support Inquiries",
+        "description" : "웹 문의를 새것부터 낸다. status(open·closed)로 거르고 limit 은 1~200(기본 50)이다.",
+        "operationId" : "list_support_inquiries_v2_admin_support_inquiries_get",
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Cursor"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "maximum" : 200,
+            "minimum" : 1,
+            "title" : "Limit"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminSupportInquiryPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/subscribers" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Subscribers",
+        "description" : "구독 장부 전부(만료 포함)와 카드 없이 준 Pro 기간. team_actors(쉼표로 이은 가명 8자리)와 팀 이메일 목록에 걸리는 계정은 is_team. 이메일·user id·카드 정보는 싣지 않는다.",
+        "operationId" : "subscribers_v2_admin_subscribers_get",
+        "parameters" : [ {
+          "name" : "team_actors",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Team Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminSubscribers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/sessions" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Sessions",
+        "operationId" : "sessions_v2_admin_sessions_get",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "maximum" : 50,
+            "minimum" : 1,
+            "title" : "Limit"
+          }
+        }, {
+          "name" : "ids",
+          "in" : "query",
+          "description" : "쉼표로 나눈 coach_session_id(최대 50개). 주면 그 세션들만 최신순으로 준다.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Ids"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "제외할 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminSessions"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/reports" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "List Challenge Reports",
+        "description" : "접수순 50개씩. 신고 당시와 지금의 캡션·댓글·대사, 남은 처리 전 신고 수, 24·72시간 목표 시각을 함께 본다.",
+        "operationId" : "list_reports_v2_admin_reports_get",
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "received",
+            "title" : "Status"
+          }
+        }, {
+          "name" : "cursor",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Cursor"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminChallengeReportPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/reading-sessions" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Reading Sessions",
+        "description" : "활성 계정의 리딩 회차를 최신순으로 읽는다. 팀 이메일과 exclude_actors 배우는\n항상 제외하며, 자유 본문·원본 user id·이메일·오브젝트 키는 싣지 않는다.",
+        "operationId" : "reading_sessions_v2_admin_reading_sessions_get",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1,
+            "title" : "Limit"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "all",
+            "enum" : [ "all", "in_progress", "completed" ],
+            "title" : "Status"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "제외할 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminReadingSessionPage"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/reading-sessions/{id}" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Reading Session Detail",
+        "description" : "회차 메타데이터와 대본 전체 줄, 그 회차에 저장된 사용자 대사 녹음을 읽는다.\n대본·전사는 이 라이브 관리자 응답에서만 제공한다.",
+        "operationId" : "reading_session_v2_admin_reading_sessions__id__get",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "제외할 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminReadingSessionDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/reading-recordings/{id}/playback" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Reading Recording Playback",
+        "description" : "목록의 raw 녹음 id 하나를 받아 m4a 재생용 600초 URL을 만든다. 팀 이메일·\nexclude_actors, 비활성 계정, 연결이 끊긴 보관 녹음은 존재를 구분하지 않고 404다.",
+        "operationId" : "reading_recording_playback_v2_admin_reading_recordings__id__playback_get",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "제외할 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminReadingPlayback"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/ops-core" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Ops Core",
+        "description" : "ops.acttub.com 코어 지표 한 벌(지표·퍼널·일별 활동·세션 가명 목록)을 운영 DB 에서 바로 센다.\nops 수집기가 하루 한 번 백업에서 돌리던 SQL(resources/admin/ops-core.sql)과 같은 JSON 에\nsource=live 와 as_of(한국 시각, 분 단위)를 더한다. 팀 계정은 빼지 않고 표시만 한다.\nexclude_actors 는 팀으로 볼 배우 가명(화면의 8자리, md5(user_id) 앞 8자리)을 쉼표로 받는다 —\n이메일이 없는 게스트 테스트 계정을 거르는 자리다(최대 100개, 소문자 16진 8자리).",
+        "operationId" : "ops_core_v2_admin_ops_core_get",
+        "parameters" : [ {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "팀으로 볼 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/feedback" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Feedback",
+        "description" : "이탈 설문과 연습 노트 평가, 리딩 회차 평가를 최신순으로 합쳐 읽는다. 기본적으로 팀 이메일과\nexclude_actors 가 가리키는 배우는 제외한다. include_team=true 면 팀 테스트도 함께 보되\nis_team 으로 표시한다. 연락처·원본 user id·이메일은 응답하지 않는다. 리딩 평가는 회차 id만\n싣고 대본·대사는 /v2/admin/reading-sessions/{id} 에서만 읽는다.",
+        "operationId" : "feedback_v2_admin_feedback_get",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1,
+            "title" : "Limit"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "팀으로 볼 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        }, {
+          "name" : "include_team",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false,
+            "title" : "Include Team"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminFeedbackPage"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/challenge-videos" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Challenge Videos",
+        "description" : "공개·비공개 챌린지 참여 영상을 최신순으로 읽는다. 팀 이메일과 exclude_actors 배우는\n항상 제외하며, 삭제된 참여작·삭제된 챌린지도 제외한다. raw user id·이메일·자유 텍스트·\n원본 object key·재생 URL은 목록에 싣지 않는다.",
+        "operationId" : "challenge_videos_v2_admin_challenge_videos_get",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1,
+            "title" : "Limit"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "제외할 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        }, {
+          "name" : "visibility",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "all",
+            "enum" : [ "all", "public", "private" ],
+            "title" : "Visibility"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminChallengeVideoPage"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/challenge-videos/{id}/playback" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Challenge Video Playback",
+        "description" : "목록의 raw 참여작 id 하나를 받아 600초 재생 URL을 만든다. 팀 이메일·exclude_actors,\n삭제된 참여작·삭제된 챌린지·없거나 파기된 영상은 존재를 구분하지 않고 404다.",
+        "operationId" : "challenge_video_playback_v2_admin_challenge_videos__id__playback_get",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "제외할 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminChallengePlayback"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/challenge-comments" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "List Challenge Comments",
+        "description" : "챌린지 참여작에 달린 댓글을 최근 순으로 읽는다. 댓글은 앱에서 보이는 글이라 본문을 싣지만\n작성자·참여작 주인은 가명뿐이다. 팀 댓글·팀 참여작 댓글도 빼지 않고 actor_is_team·entry_is_team 으로\n표시한다. 지워진 댓글·삭제된 참여작·삭제된 챌린지는 뺀다. live 운영 조회 전용이다.",
+        "operationId" : "list_challenge_comments_v2_admin_challenge_comments_get",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 100,
+            "maximum" : 200,
+            "minimum" : 1,
+            "title" : "Limit"
+          }
+        }, {
+          "name" : "exclude_actors",
+          "in" : "query",
+          "description" : "팀으로 볼 배우 가명(8자리 16진)을 쉼표로",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "Exclude Actors"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminChallengeCommentPage"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/advisor-sessions" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Advisor Sessions",
+        "description" : "자문위원 계정(서버에 둔 자문위원 목록의 이메일 해시)의 코치 대화만\n최신순으로 읽는다. 가명·코치 성격·대화 원문과 1시간 영상 재생 주소를 내고, 이메일·user id 는 응답하지 않는다.",
+        "operationId" : "advisor_sessions_v2_admin_advisor_sessions_get",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 100,
+            "maximum" : 200,
+            "minimum" : 1,
+            "title" : "Limit"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAdvisorSessions"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/advisor-actors" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Advisor Actors",
+        "description" : "세션 화면에 자문위원 이름표를 붙이기 위한 가명(md5(user_id) 앞 8자리) → 자문위원 해시 표다. 가명순이고\nadvisor_hash 는 advisor-sessions 의 것과 같다. 대화·이메일·user id 는 싣지 않는다.",
+        "operationId" : "advisor_actors_v2_admin_advisor_actors_get",
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAdvisorActors"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/ads/{id}/stats" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Get Ad Stats",
+        "description" : "날짜별 노출·클릭과 기간 합계. from·to 는 한국 날짜 YYYY-MM-DD(양 끝 포함), 비우면 오늘까지 30일, 최대 366일.\n노출은 한 사람·광고·날짜에 한 번, 클릭은 누른 횟수다.",
+        "operationId" : "get_ad_stats_v2_admin_ads__id__stats_get",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "From"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "To"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAdStats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/admin/actor-names" : {
+      "get" : {
+        "tags" : [ "admin" ],
+        "summary" : "Actor Names",
+        "description" : "ops 화면에서 사람을 이름으로 찾기 위한 가명(md5(user_id) 앞 8자리) → 프로필 이름 표다.\n이름이 있는 활성 계정만 가명순으로 낸다. 이메일·user id 는 응답하지 않는다. ops 는 이 값을\n저장소·스냅샷에 남기지 않고 볼 때만 받아 쓴다.",
+        "operationId" : "actor_names_v2_admin_actor_names_get",
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminActorNames"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "AdminActorName" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "actor" : {
+            "type" : "string",
+            "title" : "Actor"
+          },
+          "name" : {
+            "type" : "string",
+            "title" : "Name"
+          }
+        },
+        "required" : [ "actor", "name" ],
+        "title" : "AdminActorName"
+      },
+      "AdminActorNames" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "actors" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminActorName"
+            },
+            "title" : "Actors"
+          }
+        },
+        "required" : [ "actors" ],
+        "title" : "AdminActorNames"
+      },
+      "AdminAd" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "저장된 광고 한 건. image_*_url 은 미리보기용 1시간 주소. impressions 는 사람·광고·한국 날짜당 한 번으로 센 노출 수, clicks 는 누른 횟수 — 둘 다 만든 뒤 지금까지 합계.",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "kind" : {
+            "type" : "string",
+            "title" : "Kind"
+          },
+          "status" : {
+            "type" : "string",
+            "title" : "Status"
+          },
+          "slots" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            },
+            "title" : "Slots"
+          },
+          "audience" : {
+            "type" : "string",
+            "title" : "Audience"
+          },
+          "priority" : {
+            "type" : "integer",
+            "title" : "Priority"
+          },
+          "share_percent" : {
+            "type" : "integer",
+            "description" : "칸에서 이 광고가 나갈 비율 0~100 %. 직접 → 우리 앱 → AdMob 순서로 쌓인다.",
+            "title" : "Share Percent"
+          },
+          "advertiser_name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Advertiser Name"
+          },
+          "headline" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Headline"
+          },
+          "body" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Body"
+          },
+          "image_large_banner" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image Large Banner"
+          },
+          "image_banner" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image Banner"
+          },
+          "image_medium_rectangle" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image Medium Rectangle"
+          },
+          "image_large_banner_url" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image Large Banner Url"
+          },
+          "image_banner_url" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image Banner Url"
+          },
+          "image_medium_rectangle_url" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image Medium Rectangle Url"
+          },
+          "link_url" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Link Url"
+          },
+          "app_path" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "App Path"
+          },
+          "starts_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Starts At"
+          },
+          "ends_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Ends At"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "updated_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Updated At"
+          },
+          "impressions" : {
+            "type" : "integer",
+            "title" : "Impressions"
+          },
+          "clicks" : {
+            "type" : "integer",
+            "title" : "Clicks"
+          },
+          "excluded_user_count" : {
+            "type" : "integer",
+            "description" : "이 광고를 보이지 않을 계정 수. 읽기 전용이고 목록은 운영자가 SQL 로 넣는다(SOMA-1069).",
+            "title" : "Excluded User Count"
+          }
+        },
+        "required" : [ "advertiser_name", "app_path", "audience", "body", "clicks", "created_at", "ends_at", "excluded_user_count", "headline", "id", "image_banner", "image_banner_url", "image_large_banner", "image_large_banner_url", "image_medium_rectangle", "image_medium_rectangle_url", "impressions", "kind", "link_url", "priority", "share_percent", "slots", "starts_at", "status", "updated_at" ],
+        "title" : "AdminAd"
+      },
+      "AdminAdImageRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "size" : {
+            "type" : "string",
+            "description" : "칸 규격: 320x100·320x50·300x250",
+            "enum" : [ "LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE" ],
+            "title" : "Size"
+          },
+          "width" : {
+            "type" : "integer",
+            "description" : "읽어 둔 이미지 가로(px) — 규격 또는 2~4배여야 한다",
+            "title" : "Width"
+          },
+          "height" : {
+            "type" : "integer",
+            "description" : "읽어 둔 이미지 세로(px)",
+            "title" : "Height"
+          },
+          "content_type" : {
+            "type" : "string",
+            "enum" : [ "image/png", "image/jpeg", "image/webp" ],
+            "title" : "Content Type"
+          },
+          "size_bytes" : {
+            "type" : "integer",
+            "description" : "올릴 파일의 바이트 수(2MB까지) — 서명에 들어가 정확해야 한다",
+            "title" : "Size Bytes"
+          }
+        },
+        "required" : [ "content_type", "height", "size", "size_bytes", "width" ],
+        "title" : "AdminAdImageRequest"
+      },
+      "AdminAdImageUpload" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "key" : {
+            "type" : "string",
+            "description" : "광고 image_* 에 넣을 객체 키",
+            "title" : "Key"
+          },
+          "upload_url" : {
+            "type" : "string",
+            "description" : "PUT 으로 올릴 주소",
+            "title" : "Upload Url"
+          },
+          "expires_in" : {
+            "type" : "integer",
+            "title" : "Expires In"
+          }
+        },
+        "required" : [ "expires_in", "key", "upload_url" ],
+        "title" : "AdminAdImageUpload"
+      },
+      "AdminAdList" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "ads" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminAd"
+            },
+            "title" : "Ads"
+          },
+          "slots" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminAdSlot"
+            },
+            "title" : "Slots"
+          }
+        },
+        "required" : [ "ads", "slots" ],
+        "title" : "AdminAdList"
+      },
+      "AdminAdShare" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "칸에 나가는 것 하나. ad_id 는 DIRECT·HOUSE 일 때 ads 의 id 이고, NETWORK(AdMob)·NONE(안 나감)이면 null 이다.",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "DIRECT", "HOUSE", "NETWORK", "NONE" ],
+            "title" : "Kind"
+          },
+          "ad_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Ad Id"
+          },
+          "percent" : {
+            "type" : "number",
+            "description" : "몫(%), 소수 한 자리",
+            "title" : "Percent"
+          }
+        },
+        "required" : [ "ad_id", "kind", "percent" ],
+        "title" : "AdminAdShare"
+      },
+      "AdminAdSlot" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "광고 칸 하나. 직접 광고를 이 칸에 붙이려면 size 규격 이미지가 있어야 한다. full_screen 은 AdMob 전면 광고만 나가는 칸이라 광고를 붙이지 않는다. showing 은 첫 연습을 끝낸 무료 회원에게 지금 나가는 것과 그 몫이다. Pro 는 어느 칸이든 광고가 없다.",
+        "properties" : {
+          "key" : {
+            "type" : "string",
+            "title" : "Key"
+          },
+          "size" : {
+            "type" : "string",
+            "enum" : [ "LARGE_BANNER", "BANNER", "MEDIUM_RECTANGLE" ],
+            "title" : "Size"
+          },
+          "width" : {
+            "type" : "integer",
+            "title" : "Width"
+          },
+          "height" : {
+            "type" : "integer",
+            "title" : "Height"
+          },
+          "phase" : {
+            "type" : "string",
+            "enum" : [ "BROWSE", "PRACTICE" ],
+            "title" : "Phase"
+          },
+          "full_screen" : {
+            "type" : "boolean",
+            "title" : "Full Screen"
+          },
+          "showing" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminAdShare"
+            },
+            "title" : "Showing"
+          }
+        },
+        "required" : [ "full_screen", "height", "key", "phase", "showing", "size", "width" ],
+        "title" : "AdminAdSlot"
+      },
+      "AdminAdStats" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "from~to(양 끝 포함, 한국 날짜 YYYY-MM-DD) 날짜별 노출·클릭과 기간 합계. 기록 없는 날은 0.",
+        "properties" : {
+          "from" : {
+            "type" : "string",
+            "description" : "시작일 YYYY-MM-DD",
+            "title" : "From"
+          },
+          "to" : {
+            "type" : "string",
+            "description" : "종료일 YYYY-MM-DD(포함)",
+            "title" : "To"
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminAdStatsDay"
+            },
+            "title" : "Days"
+          },
+          "impressions" : {
+            "type" : "integer",
+            "description" : "기간 노출 합계(사람·날짜당 한 번)",
+            "title" : "Impressions"
+          },
+          "clicks" : {
+            "type" : "integer",
+            "description" : "기간 클릭 합계(누른 횟수)",
+            "title" : "Clicks"
+          }
+        },
+        "required" : [ "clicks", "days", "from", "impressions", "to" ],
+        "title" : "AdminAdStats"
+      },
+      "AdminAdStatsDay" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "day" : {
+            "type" : "string",
+            "description" : "한국 날짜 YYYY-MM-DD",
+            "title" : "Day"
+          },
+          "impressions" : {
+            "type" : "integer",
+            "title" : "Impressions"
+          },
+          "clicks" : {
+            "type" : "integer",
+            "title" : "Clicks"
+          }
+        },
+        "required" : [ "clicks", "day", "impressions" ],
+        "title" : "AdminAdStatsDay"
+      },
+      "AdminAdvisorActor" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "actor" : {
+            "type" : "string",
+            "title" : "Actor"
+          },
+          "advisor_hash" : {
+            "type" : "string",
+            "title" : "Advisor Hash"
+          }
+        },
+        "required" : [ "actor", "advisor_hash" ],
+        "title" : "AdminAdvisorActor"
+      },
+      "AdminAdvisorActors" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "actors" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminAdvisorActor"
+            },
+            "title" : "Actors"
+          }
+        },
+        "required" : [ "actors" ],
+        "title" : "AdminAdvisorActors"
+      },
+      "AdminAdvisorSession" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "coach_session_id" : {
+            "type" : "string",
+            "title" : "Coach Session Id"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "actor" : {
+            "type" : "string",
+            "title" : "Actor"
+          },
+          "advisor_hash" : {
+            "type" : "string",
+            "title" : "Advisor Hash"
+          },
+          "persona" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Persona"
+          },
+          "status" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Status"
+          },
+          "close_reason" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Close Reason"
+          },
+          "situation" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Situation"
+          },
+          "character_context" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character Context"
+          },
+          "goal" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Goal"
+          },
+          "turns" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminTurn"
+            },
+            "title" : "Turns"
+          },
+          "video_url" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Video Url"
+          },
+          "coach_flow" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "코치 흐름 A/B(SOMA-636). 기록이 없는 예전 대화는 null",
+              "enum" : [ "a", "b" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Coach Flow"
+          }
+        },
+        "required" : [ "actor", "advisor_hash", "character_context", "close_reason", "coach_flow", "coach_session_id", "created_at", "goal", "persona", "situation", "status", "turns", "video_url" ],
+        "title" : "AdminAdvisorSession"
+      },
+      "AdminAdvisorSessions" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "sessions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminAdvisorSession"
+            },
+            "title" : "Sessions"
+          },
+          "advisor_accounts" : {
+            "type" : "integer",
+            "title" : "Advisor Accounts"
+          },
+          "playback_expires_in_sec" : {
+            "type" : "integer",
+            "title" : "Playback Expires In Sec"
+          }
+        },
+        "required" : [ "advisor_accounts", "playback_expires_in_sec", "sessions" ],
+        "title" : "AdminAdvisorSessions"
+      },
+      "AdminAppleTransferRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "dry_run" : {
+            "type" : "boolean",
+            "title" : "Dry Run"
+          },
+          "limit" : {
+            "anyOf" : [ {
+              "type" : "integer",
+              "description" : "기본 50",
+              "exclusiveMaximum" : 200.0,
+              "exclusiveMinimum" : 1.0
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Limit"
+          },
+          "after" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "앞 응답의 next_after"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "After"
+          }
+        },
+        "required" : [ "dry_run" ],
+        "title" : "AdminAppleTransferRequest"
+      },
+      "AdminAppleTransferRun" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "dry_run" : {
+            "type" : "boolean",
+            "title" : "Dry Run"
+          },
+          "targets" : {
+            "type" : "integer",
+            "title" : "Targets"
+          },
+          "processed" : {
+            "type" : "integer",
+            "title" : "Processed"
+          },
+          "succeeded" : {
+            "type" : "integer",
+            "title" : "Succeeded"
+          },
+          "skipped" : {
+            "type" : "integer",
+            "title" : "Skipped"
+          },
+          "conflicts" : {
+            "type" : "integer",
+            "title" : "Conflicts"
+          },
+          "failures" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            },
+            "title" : "Failures"
+          },
+          "next_after" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Next After"
+          }
+        },
+        "title" : "AdminAppleTransferRun"
+      },
+      "AdminBlogImage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "url" : {
+            "type" : "string",
+            "description" : "글의 cover_image_url 이나 본문에 넣는 공개 주소",
+            "title" : "Url"
+          }
+        },
+        "required" : [ "url" ],
+        "title" : "AdminBlogImage"
+      },
+      "AdminBlogPost" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "slug" : {
+            "type" : "string",
+            "title" : "Slug"
+          },
+          "title" : {
+            "type" : "string",
+            "title" : "Title"
+          },
+          "summary" : {
+            "type" : "string",
+            "title" : "Summary"
+          },
+          "category" : {
+            "type" : "string",
+            "enum" : [ "practice", "admissions", "audition", "news" ],
+            "title" : "Category"
+          },
+          "cover_image_url" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Cover Image Url"
+          },
+          "body_markdown" : {
+            "type" : "string",
+            "title" : "Body Markdown"
+          },
+          "app_cta" : {
+            "type" : "string",
+            "enum" : [ "coaching", "reading", "challenge", "none" ],
+            "title" : "App Cta"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "draft", "published" ],
+            "title" : "Status"
+          },
+          "author_name" : {
+            "type" : "string",
+            "title" : "Author Name"
+          },
+          "published_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Published At"
+          },
+          "reading_minutes" : {
+            "type" : "integer",
+            "title" : "Reading Minutes"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "updated_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Updated At"
+          }
+        },
+        "required" : [ "app_cta", "author_name", "body_markdown", "category", "cover_image_url", "created_at", "id", "published_at", "reading_minutes", "slug", "status", "summary", "title", "updated_at" ],
+        "title" : "AdminBlogPost"
+      },
+      "AdminBlogPostList" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminBlogPost"
+            },
+            "title" : "Items"
+          }
+        },
+        "required" : [ "items" ],
+        "title" : "AdminBlogPostList"
+      },
+      "AdminChallenge" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "line" : {
+            "type" : "string",
+            "title" : "Line"
+          },
+          "work" : {
+            "type" : "string",
+            "title" : "Work"
+          },
+          "character" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character"
+          },
+          "origin" : {
+            "type" : "string",
+            "enum" : [ "team", "member" ],
+            "title" : "Origin"
+          },
+          "host_actor" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "pattern" : "^[0-9a-f]{8}$"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Host Actor"
+          },
+          "host_is_team" : {
+            "type" : "boolean",
+            "title" : "Host Is Team"
+          },
+          "duration_days" : {
+            "type" : "integer",
+            "title" : "Duration Days"
+          },
+          "featured_on" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Featured On"
+          },
+          "starts_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Starts At"
+          },
+          "ends_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Ends At"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "scheduled", "active", "ended" ],
+            "title" : "State"
+          },
+          "moderation" : {
+            "type" : "string",
+            "enum" : [ "visible", "review", "hidden" ],
+            "title" : "Moderation"
+          },
+          "entries" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Entries"
+          },
+          "public_entries" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Public Entries"
+          },
+          "outside_entries" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Outside Entries"
+          },
+          "likes" : {
+            "type" : "integer",
+            "description" : "삭제되지 않은 참여작이 받은 좋아요 수(팀 계정이 누른 것 포함)",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Likes"
+          },
+          "outside_likes" : {
+            "type" : "integer",
+            "description" : "그중 팀 밖 배우가 누른 좋아요 수",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Outside Likes"
+          }
+        },
+        "required" : [ "duration_days", "ends_at", "entries", "host_is_team", "id", "likes", "line", "moderation", "origin", "outside_entries", "outside_likes", "public_entries", "starts_at", "state", "work" ],
+        "title" : "AdminChallenge"
+      },
+      "AdminChallengeComment" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "entry_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Entry Id"
+          },
+          "entry_actor" : {
+            "type" : "string",
+            "pattern" : "^[0-9a-f]{8}$",
+            "title" : "Entry Actor"
+          },
+          "entry_is_team" : {
+            "type" : "boolean",
+            "title" : "Entry Is Team"
+          },
+          "entry_visibility" : {
+            "type" : "string",
+            "enum" : [ "public", "private" ],
+            "title" : "Entry Visibility"
+          },
+          "challenge_ref" : {
+            "type" : "string",
+            "pattern" : "^[0-9a-f]{8}$",
+            "title" : "Challenge Ref"
+          },
+          "actor" : {
+            "type" : "string",
+            "pattern" : "^[0-9a-f]{8}$",
+            "title" : "Actor"
+          },
+          "actor_is_team" : {
+            "type" : "boolean",
+            "title" : "Actor Is Team"
+          },
+          "body" : {
+            "type" : "string",
+            "title" : "Body"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "visible", "hidden" ],
+            "title" : "Status"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          }
+        },
+        "required" : [ "actor", "actor_is_team", "body", "challenge_ref", "created_at", "entry_actor", "entry_id", "entry_is_team", "entry_visibility", "id", "status" ],
+        "title" : "AdminChallengeComment"
+      },
+      "AdminChallengeCommentPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "comments" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminChallengeComment"
+            },
+            "title" : "Comments"
+          },
+          "count" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Count"
+          }
+        },
+        "required" : [ "comments", "count" ],
+        "title" : "AdminChallengeCommentPage"
+      },
+      "AdminChallengeCreateRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "request_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Request Id"
+          },
+          "line" : {
+            "type" : "string",
+            "title" : "Line"
+          },
+          "work" : {
+            "type" : "string",
+            "title" : "Work"
+          },
+          "character" : {
+            "type" : "string",
+            "title" : "Character"
+          },
+          "scene_note" : {
+            "type" : "string",
+            "title" : "Scene Note"
+          },
+          "duration_days" : {
+            "type" : "integer",
+            "title" : "Duration Days"
+          },
+          "origin" : {
+            "type" : "string",
+            "title" : "Origin"
+          },
+          "featured_on" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Featured On"
+          }
+        },
+        "required" : [ "duration_days", "line", "request_id", "work" ],
+        "title" : "AdminChallengeCreateRequest"
+      },
+      "AdminChallengePage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "challenges" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminChallenge"
+            },
+            "title" : "Challenges"
+          },
+          "count" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Count"
+          }
+        },
+        "required" : [ "challenges", "count" ],
+        "title" : "AdminChallengePage"
+      },
+      "AdminChallengePlayback" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "playback_url" : {
+            "type" : "string",
+            "title" : "Playback Url"
+          },
+          "expires_in" : {
+            "type" : "integer",
+            "enum" : [ "600" ],
+            "title" : "Expires In"
+          }
+        },
+        "required" : [ "expires_in", "playback_url" ],
+        "title" : "AdminChallengePlayback"
+      },
+      "AdminChallengeReport" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "target_type" : {
+            "type" : "string",
+            "enum" : [ "entry", "comment", "challenge" ],
+            "title" : "Target Type"
+          },
+          "target_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Target Id"
+          },
+          "reason" : {
+            "type" : "string",
+            "title" : "Reason"
+          },
+          "note" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Note"
+          },
+          "status" : {
+            "type" : "string",
+            "title" : "Status"
+          },
+          "resolution" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Resolution"
+          },
+          "reviewed_by" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Reviewed By"
+          },
+          "reviewed_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Reviewed At"
+          },
+          "resolution_note" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Resolution Note"
+          },
+          "target_version" : {
+            "type" : "integer",
+            "description" : "신고 당시 대상의 content_version",
+            "title" : "Target Version"
+          },
+          "current_version" : {
+            "anyOf" : [ {
+              "type" : "integer",
+              "description" : "지금 대상의 content_version. 없어졌으면 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Current Version"
+          },
+          "reported_text" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "신고 당시 캡션·댓글·대사"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Reported Text"
+          },
+          "current_text" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "지금의 캡션·댓글·대사"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Current Text"
+          },
+          "target_state" : {
+            "type" : "string",
+            "description" : "대상의 현재 상태(visible·hidden·review·private·deleted 등)",
+            "title" : "Target State"
+          },
+          "open_reports" : {
+            "type" : "integer",
+            "description" : "이 대상에 남은 처리 전 신고 수",
+            "title" : "Open Reports"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "first_check_due" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "첫 확인 목표(접수 + 24시간)",
+            "title" : "First Check Due"
+          },
+          "resolve_due" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "처리 또는 지연 안내 목표(접수 + 72시간)",
+            "title" : "Resolve Due"
+          }
+        },
+        "required" : [ "created_at", "current_text", "current_version", "first_check_due", "id", "note", "open_reports", "reason", "reported_text", "resolution", "resolution_note", "resolve_due", "reviewed_at", "reviewed_by", "status", "target_id", "target_state", "target_type", "target_version" ],
+        "title" : "AdminChallengeReport"
+      },
+      "AdminChallengeReportPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "reports" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminChallengeReport"
+            },
+            "title" : "Reports"
+          },
+          "next_cursor" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Next Cursor"
+          }
+        },
+        "required" : [ "next_cursor", "reports" ],
+        "title" : "AdminChallengeReportPage"
+      },
+      "AdminChallengeVideo" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "actor" : {
+            "type" : "string",
+            "pattern" : "^[0-9a-f]{8}$",
+            "title" : "Actor"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "visibility" : {
+            "type" : "string",
+            "enum" : [ "public", "private" ],
+            "title" : "Visibility"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "visible", "hidden_by_report" ],
+            "title" : "Status"
+          },
+          "challenge_kind" : {
+            "type" : "string",
+            "enum" : [ "team", "member" ],
+            "title" : "Challenge Kind"
+          },
+          "challenge_ref" : {
+            "type" : "string",
+            "pattern" : "^[0-9a-f]{8}$",
+            "title" : "Challenge Ref"
+          },
+          "has_video" : {
+            "type" : "boolean",
+            "title" : "Has Video"
+          },
+          "likes" : {
+            "type" : "integer",
+            "description" : "이 참여작이 받은 좋아요 수(팀 계정이 누른 것 포함)",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Likes"
+          },
+          "outside_likes" : {
+            "type" : "integer",
+            "description" : "그중 팀 밖 배우가 누른 좋아요 수",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Outside Likes"
+          }
+        },
+        "required" : [ "actor", "challenge_kind", "challenge_ref", "created_at", "has_video", "id", "likes", "outside_likes", "status", "visibility" ],
+        "title" : "AdminChallengeVideo"
+      },
+      "AdminChallengeVideoPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminChallengeVideo"
+            },
+            "title" : "Entries"
+          },
+          "count" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Count"
+          }
+        },
+        "required" : [ "count", "entries" ],
+        "title" : "AdminChallengeVideoPage"
+      },
+      "AdminFeedbackItem" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "exit_survey", "note_rating", "reading_rating" ],
+            "title" : "Kind"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "actor" : {
+            "type" : "string",
+            "title" : "Actor"
+          },
+          "is_team" : {
+            "type" : "boolean",
+            "title" : "Is Team"
+          },
+          "body" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Body"
+          },
+          "rating" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "enum" : [ "helpful", "not_helpful", "good", "bad" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Rating"
+          },
+          "status" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "enum" : [ "answered", "dismissed" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Status"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "coach", "report", "practice_note", "reading" ],
+            "title" : "Source"
+          },
+          "trigger" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "enum" : [ "x", "leave", "back" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Trigger"
+          },
+          "practice_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Practice Id"
+          },
+          "reading_session_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Reading Session Id"
+          },
+          "reading_mode" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "enum" : [ "read", "quiz" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Reading Mode"
+          },
+          "reading_record" : {
+            "anyOf" : [ {
+              "type" : "boolean"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Reading Record"
+          }
+        },
+        "required" : [ "actor", "body", "created_at", "id", "is_team", "kind", "practice_id", "rating", "reading_mode", "reading_record", "reading_session_id", "source", "status", "trigger" ],
+        "title" : "AdminFeedbackItem"
+      },
+      "AdminFeedbackPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminFeedbackItem"
+            },
+            "title" : "Items"
+          },
+          "limit" : {
+            "type" : "integer",
+            "exclusiveMaximum" : 100.0,
+            "exclusiveMinimum" : 1.0,
+            "title" : "Limit"
+          },
+          "has_more" : {
+            "type" : "boolean",
+            "title" : "Has More"
+          }
+        },
+        "required" : [ "has_more", "items", "limit" ],
+        "title" : "AdminFeedbackPage"
+      },
+      "AdminPoster" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "slug" : {
+            "type" : "string",
+            "title" : "Slug"
+          },
+          "revision" : {
+            "type" : "integer",
+            "title" : "Revision"
+          },
+          "active" : {
+            "type" : "boolean",
+            "title" : "Active"
+          },
+          "priority" : {
+            "type" : "integer",
+            "title" : "Priority"
+          },
+          "starts_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Starts At"
+          },
+          "ends_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Ends At"
+          },
+          "platforms" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            },
+            "title" : "Platforms"
+          },
+          "locale" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Locale"
+          },
+          "min_app_version" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Min App Version"
+          },
+          "frequency" : {
+            "type" : "string",
+            "title" : "Frequency"
+          },
+          "audience" : {
+            "type" : "string",
+            "title" : "Audience"
+          },
+          "dismissible" : {
+            "type" : "boolean",
+            "title" : "Dismissible"
+          },
+          "badge" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Badge"
+          },
+          "title" : {
+            "type" : "string",
+            "title" : "Title"
+          },
+          "body" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Body"
+          },
+          "image" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image"
+          },
+          "audio" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Audio"
+          },
+          "cta_label" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Cta Label"
+          },
+          "cta_action" : {
+            "type" : "string",
+            "title" : "Cta Action"
+          },
+          "cta_target" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Cta Target"
+          },
+          "footnote" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Footnote"
+          },
+          "image_bg" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image Bg"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "updated_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Updated At"
+          }
+        },
+        "title" : "AdminPoster"
+      },
+      "AdminPosterFields" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "slug" : {
+            "type" : "string",
+            "title" : "Slug"
+          },
+          "active" : {
+            "type" : "boolean",
+            "title" : "Active"
+          },
+          "priority" : {
+            "type" : "integer",
+            "title" : "Priority"
+          },
+          "starts_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Starts At"
+          },
+          "ends_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Ends At"
+          },
+          "platforms" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            },
+            "title" : "Platforms"
+          },
+          "locale" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Locale"
+          },
+          "min_app_version" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Min App Version"
+          },
+          "frequency" : {
+            "type" : "string",
+            "enum" : [ "daily", "once", "every" ],
+            "title" : "Frequency"
+          },
+          "audience" : {
+            "type" : "string",
+            "enum" : [ "all", "cloud_voice_off" ],
+            "title" : "Audience"
+          },
+          "dismissible" : {
+            "type" : "boolean",
+            "title" : "Dismissible"
+          },
+          "badge" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Badge"
+          },
+          "title" : {
+            "type" : "string",
+            "title" : "Title"
+          },
+          "body" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Body"
+          },
+          "image" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "asset:<이름> 또는 posters/<uuid>.<png|jpg|webp>"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image"
+          },
+          "audio" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "asset:<이름>"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Audio"
+          },
+          "cta_label" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Cta Label"
+          },
+          "cta_action" : {
+            "type" : "string",
+            "enum" : [ "none", "cloud_voice_enable", "route", "url" ],
+            "title" : "Cta Action"
+          },
+          "cta_target" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Cta Target"
+          },
+          "footnote" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "작은 각주"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Footnote"
+          },
+          "image_bg" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "이미지 배경색 #RRGGBB"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Image Bg"
+          }
+        },
+        "required" : [ "slug", "title" ],
+        "title" : "AdminPosterFields"
+      },
+      "AdminPosterImageRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "content_type" : {
+            "type" : "string",
+            "enum" : [ "image/png", "image/jpeg", "image/webp" ],
+            "title" : "Content Type"
+          },
+          "size_bytes" : {
+            "type" : "integer",
+            "description" : "올릴 파일의 바이트 수 — 서명에 들어가 정확해야 한다",
+            "title" : "Size Bytes"
+          }
+        },
+        "required" : [ "content_type", "size_bytes" ],
+        "title" : "AdminPosterImageRequest"
+      },
+      "AdminPosterImageUpload" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "key" : {
+            "type" : "string",
+            "description" : "포스터 image 에 넣을 객체 키",
+            "title" : "Key"
+          },
+          "upload_url" : {
+            "type" : "string",
+            "description" : "PUT 으로 올릴 주소",
+            "title" : "Upload Url"
+          },
+          "expires_in" : {
+            "type" : "integer",
+            "title" : "Expires In"
+          }
+        },
+        "required" : [ "expires_in", "key", "upload_url" ],
+        "title" : "AdminPosterImageUpload"
+      },
+      "AdminPosterList" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "posters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminPoster"
+            },
+            "title" : "Posters"
+          }
+        },
+        "required" : [ "posters" ],
+        "title" : "AdminPosterList"
+      },
+      "AdminProGrant" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "actor" : {
+            "type" : "string",
+            "title" : "Actor"
+          },
+          "name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Name"
+          },
+          "nickname" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Nickname"
+          },
+          "is_team" : {
+            "type" : "boolean",
+            "title" : "Is Team"
+          },
+          "reason" : {
+            "type" : "string",
+            "title" : "Reason"
+          },
+          "starts_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Starts At"
+          },
+          "ends_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Ends At"
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "scheduled · active · ended",
+            "title" : "State"
+          }
+        },
+        "title" : "AdminProGrant"
+      },
+      "AdminReadingLine" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "ordinal" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 1.0,
+            "title" : "Ordinal"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "dialogue", "direction", "scene" ],
+            "title" : "Kind"
+          },
+          "character_name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character Name"
+          },
+          "text" : {
+            "type" : "string",
+            "title" : "Text"
+          },
+          "in_range" : {
+            "type" : "boolean",
+            "title" : "In Range"
+          },
+          "is_mine" : {
+            "type" : "boolean",
+            "title" : "Is Mine"
+          }
+        },
+        "required" : [ "character_name", "id", "in_range", "is_mine", "kind", "ordinal", "text" ],
+        "title" : "AdminReadingLine"
+      },
+      "AdminReadingPlayback" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "playback_url" : {
+            "type" : "string",
+            "title" : "Playback Url"
+          },
+          "expires_in" : {
+            "type" : "integer",
+            "enum" : [ "600" ],
+            "title" : "Expires In"
+          }
+        },
+        "required" : [ "expires_in", "playback_url" ],
+        "title" : "AdminReadingPlayback"
+      },
+      "AdminReadingRecording" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "line_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Line Id"
+          },
+          "attempt_no" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 1.0,
+            "title" : "Attempt No"
+          },
+          "duration_ms" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Duration Ms"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "transcript_source" : {
+            "type" : "string",
+            "enum" : [ "stt", "none" ],
+            "title" : "Transcript Source"
+          },
+          "transcript" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Transcript"
+          },
+          "matched" : {
+            "anyOf" : [ {
+              "type" : "boolean"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Matched"
+          }
+        },
+        "required" : [ "attempt_no", "created_at", "duration_ms", "id", "line_id", "matched", "transcript", "transcript_source" ],
+        "title" : "AdminReadingRecording"
+      },
+      "AdminReadingSession" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "actor" : {
+            "type" : "string",
+            "pattern" : "^[0-9a-f]{8}$",
+            "title" : "Actor"
+          },
+          "script_title" : {
+            "type" : "string",
+            "title" : "Script Title"
+          },
+          "started_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Started At"
+          },
+          "ended_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Ended At"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "in_progress", "completed" ],
+            "title" : "Status"
+          },
+          "mode" : {
+            "type" : "string",
+            "enum" : [ "read", "quiz" ],
+            "title" : "Mode"
+          },
+          "elapsed_seconds" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Elapsed Seconds"
+          },
+          "recording_count" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Recording Count"
+          }
+        },
+        "required" : [ "actor", "elapsed_seconds", "ended_at", "id", "mode", "recording_count", "script_title", "started_at", "status" ],
+        "title" : "AdminReadingSession"
+      },
+      "AdminReadingSessionDetail" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "session" : {
+            "$ref" : "#/components/schemas/AdminReadingSession"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminReadingLine"
+            },
+            "title" : "Lines"
+          },
+          "recordings" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminReadingRecording"
+            },
+            "title" : "Recordings"
+          }
+        },
+        "required" : [ "lines", "recordings", "session" ],
+        "title" : "AdminReadingSessionDetail"
+      },
+      "AdminReadingSessionPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "sessions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminReadingSession"
+            },
+            "title" : "Sessions"
+          },
+          "count" : {
+            "type" : "integer",
+            "exclusiveMinimum" : 0.0,
+            "title" : "Count"
+          }
+        },
+        "required" : [ "count", "sessions" ],
+        "title" : "AdminReadingSessionPage"
+      },
+      "AdminReportResolution" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "resolution" : {
+            "type" : "string",
+            "enum" : [ "kept_hidden", "dismissed" ],
+            "title" : "Resolution"
+          },
+          "reviewer" : {
+            "type" : "string",
+            "description" : "처리한 운영자",
+            "title" : "Reviewer"
+          },
+          "note" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Note"
+          }
+        },
+        "required" : [ "resolution", "reviewer" ],
+        "title" : "AdminReportResolution"
+      },
+      "AdminSession" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "coach_session_id" : {
+            "type" : "string",
+            "title" : "Coach Session Id"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "status" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Status"
+          },
+          "close_reason" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Close Reason"
+          },
+          "situation" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Situation"
+          },
+          "character_context" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character Context"
+          },
+          "goal" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Goal"
+          },
+          "turns" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminTurn"
+            },
+            "title" : "Turns"
+          },
+          "video_url" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Video Url"
+          },
+          "coach_flow" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "코치 흐름 A/B(SOMA-636). 기록이 없는 예전 대화는 null",
+              "enum" : [ "a", "b" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Coach Flow"
+          }
+        },
+        "required" : [ "character_context", "close_reason", "coach_flow", "coach_session_id", "created_at", "goal", "situation", "status", "turns", "video_url" ],
+        "title" : "AdminSession"
+      },
+      "AdminSessions" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "sessions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminSession"
+            },
+            "title" : "Sessions"
+          },
+          "playback_expires_in_sec" : {
+            "type" : "integer",
+            "title" : "Playback Expires In Sec"
+          }
+        },
+        "required" : [ "playback_expires_in_sec", "sessions" ],
+        "title" : "AdminSessions"
+      },
+      "AdminSubscriber" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "actor" : {
+            "type" : "string",
+            "title" : "Actor"
+          },
+          "name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Name"
+          },
+          "nickname" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Nickname"
+          },
+          "is_team" : {
+            "type" : "boolean",
+            "title" : "Is Team"
+          },
+          "signed_up_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Signed Up At"
+          },
+          "provider" : {
+            "type" : "string",
+            "description" : "toss · apple · google",
+            "title" : "Provider"
+          },
+          "plan" : {
+            "type" : "string",
+            "description" : "monthly · yearly",
+            "title" : "Plan"
+          },
+          "amount" : {
+            "type" : "integer",
+            "title" : "Amount"
+          },
+          "status" : {
+            "type" : "string",
+            "description" : "active · canceled · past_due · expired",
+            "title" : "Status"
+          },
+          "pro_now" : {
+            "type" : "boolean",
+            "description" : "지금 이 구독으로 Pro 인가 — 서버 판정(BillingRules.pro)과 같다",
+            "title" : "Pro Now"
+          },
+          "period_start" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Period Start"
+          },
+          "period_end" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Period End"
+          },
+          "canceled_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Canceled At"
+          },
+          "subscribed_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Subscribed At"
+          },
+          "paid_amount" : {
+            "type" : "integer",
+            "description" : "토스로 실제 결제된 합계. 스토어 결제는 스토어 장부에만 있어 0",
+            "title" : "Paid Amount"
+          },
+          "paid_count" : {
+            "type" : "integer",
+            "title" : "Paid Count"
+          }
+        },
+        "title" : "AdminSubscriber"
+      },
+      "AdminSubscribers" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "generated_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Generated At"
+          },
+          "subscriptions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminSubscriber"
+            },
+            "title" : "Subscriptions"
+          },
+          "grants" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminProGrant"
+            },
+            "title" : "Grants"
+          }
+        },
+        "title" : "AdminSubscribers"
+      },
+      "AdminSupportInquiry" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "category" : {
+            "type" : "string",
+            "title" : "Category"
+          },
+          "email" : {
+            "type" : "string",
+            "title" : "Email"
+          },
+          "body" : {
+            "type" : "string",
+            "title" : "Body"
+          },
+          "user_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "User Id"
+          },
+          "client" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Client"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "open", "closed" ],
+            "title" : "Status"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          }
+        },
+        "required" : [ "body", "category", "created_at", "email", "id", "status" ],
+        "title" : "AdminSupportInquiry"
+      },
+      "AdminSupportInquiryPage" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "inquiries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminSupportInquiry"
+            },
+            "title" : "Inquiries"
+          }
+        },
+        "required" : [ "inquiries" ],
+        "title" : "AdminSupportInquiryPage"
+      },
+      "AdminSupportInquiryStatus" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "enum" : [ "open", "closed" ],
+            "title" : "Status"
+          }
+        },
+        "required" : [ "status" ],
+        "title" : "AdminSupportInquiryStatus"
+      },
+      "AdminTurn" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "turn_index" : {
+            "type" : "integer",
+            "title" : "Turn Index"
+          },
+          "role" : {
+            "type" : "string",
+            "title" : "Role"
+          },
+          "text" : {
+            "type" : "string",
+            "title" : "Text"
+          }
+        },
+        "required" : [ "role", "text", "turn_index" ],
+        "title" : "AdminTurn"
+      },
+      "AdminUploadPlayback" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "playback_url" : {
+            "type" : "string",
+            "title" : "Playback Url"
+          },
+          "expires_in" : {
+            "type" : "integer",
+            "enum" : [ "600" ],
+            "title" : "Expires In"
+          }
+        },
+        "required" : [ "expires_in", "playback_url" ],
+        "title" : "AdminUploadPlayback"
+      },
+      "BlogPostFields" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "slug" : {
+            "type" : "string",
+            "description" : "^[a-z0-9]+(-[a-z0-9]+)*$, 80자 이하",
+            "title" : "Slug"
+          },
+          "title" : {
+            "type" : "string",
+            "description" : "120자 이하",
+            "title" : "Title"
+          },
+          "summary" : {
+            "type" : "string",
+            "description" : "160자 이하",
+            "title" : "Summary"
+          },
+          "category" : {
+            "type" : "string",
+            "enum" : [ "practice", "admissions", "audition", "news" ],
+            "title" : "Category"
+          },
+          "cover_image_url" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "https 주소이거나 / 로 시작하는 경로(blog-images 가 돌려준 url)"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Cover Image Url"
+          },
+          "body_markdown" : {
+            "type" : "string",
+            "title" : "Body Markdown"
+          },
+          "app_cta" : {
+            "type" : "string",
+            "enum" : [ "coaching", "reading", "challenge", "none" ],
+            "title" : "App Cta"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "draft", "published" ],
+            "title" : "Status"
+          },
+          "published_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time",
+              "description" : "ISO-8601. 비우면 처음 게시할 때의 시각"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Published At"
+          }
+        },
+        "required" : [ "app_cta", "body_markdown", "category", "slug", "status", "summary", "title" ],
+        "title" : "BlogPostFields"
+      },
+      "Challenge" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Id"
+          },
+          "line" : {
+            "type" : "string",
+            "title" : "Line"
+          },
+          "work" : {
+            "type" : "string",
+            "title" : "Work"
+          },
+          "character" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character"
+          },
+          "scene_note" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Scene Note"
+          },
+          "origin" : {
+            "type" : "string",
+            "enum" : [ "team", "member" ],
+            "title" : "Origin"
+          },
+          "host_name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Host Name"
+          },
+          "is_host" : {
+            "type" : "boolean",
+            "title" : "Is Host"
+          },
+          "starts_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Starts At"
+          },
+          "ends_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Ends At"
+          },
+          "featured_on" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Featured On"
+          },
+          "moderation" : {
+            "type" : "string",
+            "enum" : [ "visible", "review", "hidden" ],
+            "title" : "Moderation"
+          },
+          "entry_count" : {
+            "type" : "integer",
+            "title" : "Entry Count"
+          },
+          "like_sum" : {
+            "type" : "integer",
+            "title" : "Like Sum"
+          },
+          "participants" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ChallengeParticipant"
+            },
+            "title" : "Participants"
+          },
+          "more_count" : {
+            "type" : "integer",
+            "title" : "More Count"
+          },
+          "ranking_state" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "enum" : [ "pending", "final" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Ranking State"
+          }
+        },
+        "required" : [ "character", "ends_at", "entry_count", "featured_on", "host_name", "id", "is_host", "like_sum", "line", "moderation", "more_count", "origin", "participants", "ranking_state", "scene_note", "starts_at", "work" ],
+        "title" : "Challenge"
+      },
+      "ChallengeModerationRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "moderation" : {
+            "type" : "string",
+            "title" : "Moderation"
+          }
+        },
+        "required" : [ "moderation" ],
+        "title" : "ChallengeModerationRequest"
+      },
+      "ChallengeParticipant" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "user_id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "User Id"
+          },
+          "name" : {
+            "type" : "string",
+            "title" : "Name"
+          },
+          "photo_url" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "프로필 사진을 볼 짧은 주소. 사진이 없거나, 탈퇴했거나, 얼굴 가림을 켠 참여작의 작성자이면 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Photo Url"
+          }
+        },
+        "required" : [ "name", "photo_url", "user_id" ],
+        "title" : "ChallengeParticipant"
+      },
+      "HTTPValidationError" : {
+        "type" : "object",
+        "properties" : {
+          "detail" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ValidationError"
+            },
+            "title" : "Detail"
+          }
+        },
+        "title" : "HTTPValidationError"
+      },
+      "JsonNode" : null,
+      "ValidationError" : {
+        "type" : "object",
+        "properties" : {
+          "loc" : {
+            "type" : "array",
+            "items" : {
+              "anyOf" : [ {
+                "type" : "string"
+              }, {
+                "type" : "integer"
+              } ]
+            },
+            "title" : "Location"
+          },
+          "msg" : {
+            "type" : "string",
+            "title" : "Message"
+          },
+          "type" : {
+            "type" : "string",
+            "title" : "Error Type"
+          },
+          "input" : {
+            "title" : "Input"
+          },
+          "ctx" : {
+            "type" : "object",
+            "title" : "Context"
+          }
+        },
+        "required" : [ "loc", "msg", "type" ],
+        "title" : "ValidationError"
+      }
+    }
+  }
+}

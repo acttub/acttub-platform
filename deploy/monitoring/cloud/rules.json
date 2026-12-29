@@ -64,6 +64,38 @@
     "recovery": "정상 관측에서 해당 경고 조건이 해소됨"
   },
   {
+    "key": "api-restarts",
+    "title": "API 되풀이 재시작",
+    "scope": "environment",
+    "datasource": "local",
+    "expr": "max(changes(max_over_time(process_start_time_seconds{job=\"api\",environment=\"$env\"}[30m])[30m:30s]))",
+    "op": ">=",
+    "threshold": 3,
+    "for": "0s",
+    "unit": "회",
+    "target": "api",
+    "severity": "critical",
+    "condition": "API 되풀이 재시작: 30분 안에 새로 뜬 횟수 >= 3, 0s 지속",
+    "dashboard": "service",
+    "recovery": "30분 안에 새로 뜬 횟수가 3번 아래로 내려감"
+  },
+  {
+    "key": "ai-jobs-wait",
+    "title": "AI 작업 대기 지연",
+    "scope": "environment",
+    "datasource": "local",
+    "expr": "(max(acttub_ai_jobs_oldest_wait_seconds{environment=\"$env\"})) and on() (max(up{job=\"api\",environment=\"$env\"}) == 1) and on() (time() - max(timestamp(up{job=\"api\",environment=\"$env\"})) < 90)",
+    "op": ">",
+    "threshold": 600,
+    "for": "0s",
+    "unit": "초",
+    "target": "ai-jobs",
+    "severity": "warning",
+    "condition": "AI 작업 대기 지연: 관측값 > 600, 0s 지속",
+    "dashboard": "operations",
+    "recovery": "정상 관측에서 해당 경고 조건이 해소됨"
+  },
+  {
     "key": "cpu",
     "title": "공유 호스트 CPU 사용률 (%)",
     "scope": "shared",

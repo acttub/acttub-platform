@@ -28,7 +28,6 @@ dependencies {
     api("com.google.genai:google-genai:1.68.0")
     // JWT. 계정·운영 콘텐츠도 직접 서명·검증한다.
     api("com.nimbusds:nimbus-jose-jwt:10.10")
-    implementation("com.networknt:json-schema-validator:3.0.9")
 
     // 대본 원본 파일의 글자 뽑기(reading.script). 둘 다 Apache-2.0. commons-logging 은 spring-jcl 이 같은 API 를 준다.
     // api 인 것은 시험(DocumentTextTest)이 PDF·HWP 파일을 직접 만들어서다.

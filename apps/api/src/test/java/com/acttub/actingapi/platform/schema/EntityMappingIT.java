@@ -164,7 +164,9 @@ class EntityMappingIT {
                 .collect(java.util.stream.Collectors.toSet())).isEqualTo(activeTables);
         var retiredColumns = java.util.Map.of(
                 // nickname: 이름은 `user_profiles.name` 이 정본이다. 결제·일지·운영 화면이 아직 읽고 탈퇴가 비운다(§5-1).
-                "users", Set.of("nickname"));
+                // exit_survey_asked_at·sheet_*: 이탈 설문을 받지 않게 되어 쓰는 코드가 없다.
+                "users", Set.of("nickname", "exit_survey_asked_at"),
+                "practice_feedback", Set.of("sheet_seq", "sheet_synced_at"));
         for (Class<?> entity : entities) {
             String table = entity.getAnnotation(Table.class).name();
             Set<String> databaseColumns = new java.util.HashSet<>(jdbc.queryForList("""
@@ -445,9 +447,9 @@ class EntityMappingIT {
                 .isNull();
         assertThat(ReflectionTestUtils.getField(entityManager.find(ExternalOperationEntity.class, jsonNull), "responsePayload"))
                 .isEqualTo(JsonNodeFactory.instance.nullNode());
-        assertThat(entityManager.find(SummaryEntity.class, summaryId).getRaw())
+        assertThat(ReflectionTestUtils.getField(entityManager.find(SummaryEntity.class, summaryId), "raw"))
                 .isEqualTo(JsonNodeFactory.instance.objectNode().put("scene_summary", "장면"));
-        assertThat(entityManager.find(SummaryEntity.class, summaryId).getObservationsJson())
+        assertThat(ReflectionTestUtils.getField(entityManager.find(SummaryEntity.class, summaryId), "observationsJson"))
                 .isEqualTo(JsonNodeFactory.instance.arrayNode().add("관찰"));
     }
 

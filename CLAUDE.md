@@ -83,11 +83,14 @@
 | 파일·제목·§ 번호·ADR 번호를 지우거나 옮기면 그것을 가리키는 문서·코드의 링크·앵커·「절」·번호 인용도 고친다. 지운 번호는 비워 두고 다시 쓰지 않는다 | `python3 .github/scripts/doc-refs.py`(CI `web` 잡 「문서 참조」) |
 | api 코드는 jar 안 파일(지시문·JSON·글꼴·모델)을 직접 열지 않고 `AppResources`에서 꺼낸다. 요청 중에 jar를 읽으면 서버 전체가 멈출 수 있다(SOMA-1312) | `JarResourceBoundaryTest`(CI `api` 잡) |
 | 이미 합친 DB 마이그레이션(`V*.sql`)은 지우거나 고치지 않는다. 되돌리기 PR에서도 파일은 남기고, 스키마를 되돌릴 것은 새 번호로 쓴다 | `python3 .github/scripts/repo-rules.py`(CI `web` 잡 「저장소 배치」) |
+| 워크플로는 바깥 액션을 태그가 아니라 커밋으로 부르고 버전을 주석에 적는다 | `python3 .github/scripts/repo-rules.py`(CI `web` 잡 「저장소 배치」) |
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
+| `apps/api` 밖의 파일(스펙·배포 문서 등)을 읽는 api 시험에는 `@Tag("docs")`를 붙인다. 그 파일만 바뀐 PR은 이 태그의 시험만 돈다 | `DocsTagTest`(CI `api` 잡) |
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | 웹·앱 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행하거나 화면을 렌더한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`), `apps/mobile/tests/test-style-guard.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
-| dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
+| 자문위원 목록과 사람마다 쓴 코칭 글은 저장소에 두지 않고 [서버의 `advisors/` 폴더](docs/deploy/DEPLOY-HOME.md#자문위원-글)에 둔다 | CI `ops` 잡 「공개 저장소 점검」 |
+| dev와 운영의 동작을 배포 워크플로의 환경별 값이나 코드 안 dev 주소로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」), `EnvironmentAddressTest`(CI `api` 잡) |
 | 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
 | 동의 문서에는 마크다운 표를 쓰지 않고 목록으로 적는다. 앱이 표를 그리지 못한다 | `ConsentDocumentWordingTest`(CI `api` 잡) |
 | 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |

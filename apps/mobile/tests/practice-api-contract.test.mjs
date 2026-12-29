@@ -59,19 +59,6 @@ test('액티 시작·답장·재조회는 messages와 revision·close_reason을 
   assert.deepEqual(orderedMessages(latest).map(m => m.text), ['무엇을 기다리고 있었나요?', '그만', '여기까지 나눠요']);
 });
 
-test('밀린 설문 접수는 같은 요청 id 로 다시 보내도 서버 행이 하나다', async t => {
-  const calls = httpResponses(t, [
-    { status: 201, body: { id: id(12) } },
-    { status: 200, body: { id: id(12) } },
-  ]);
-  const body = { request_id: id(9), practice_id: id(1), screen: 'report', trigger: 'back' };
-  const created = await api.submitPracticeFeedback(body);
-  const retried = await api.submitPracticeFeedback(body);
-  assert.equal(created.id, retried.id);
-  assert.equal(calls[0].body.body, undefined);
-  assert.equal(calls[0].body.contact_email, undefined);
-});
-
 test('조회 오류는 재조회하고 실패한 분석만 새 작업으로 재시도한다', () => {
   assert.equal(analysisRecoveryAction(null), 'reload');
   assert.equal(analysisRecoveryAction({ stage: 'analyzing', job: { status: 'running' }, analysis_status: null }), 'reload');

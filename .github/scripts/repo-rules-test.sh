@@ -55,6 +55,12 @@ check "apps/web/CLAUDE.md: \`next dev\` 가 붙인" "앱 지침에 next dev 덩�
 check "AGENTS.md: \`next dev\` 가 붙인" "피드백 덩어리도 막는다" "AGENTS.md=<!-- BEGIN:nextjs-agent-feedback -->"
 check 통과 "지침 문서가 아닌 파일은 보지 않는다" "apps/web/README.md=<!-- BEGIN:nextjs-agent-rules -->"
 
+check ".github/workflows/a.yml:1: 바깥 액션을 커밋으로 고정하지 않았다" "태그로 부르는 바깥 액션을 막는다" ".github/workflows/a.yml=      - uses: actions/checkout@v7"
+check ".github/actions/a/action.yml:1: 바깥 액션을" "합성 액션도 본다" ".github/actions/a/action.yml=    - uses: a/b/c@main"
+check ".github/workflows/a.yml:1: 바깥 액션을" "버전 주석이 없으면 막는다" ".github/workflows/a.yml=  uses: a/b@3d3c42e5aac5ba805825da76410c181273ba90b1"
+check 통과 "커밋으로 고정한 액션은 둔다" ".github/workflows/a.yml=- uses: a/b@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
+check 통과 "저장소 안의 액션은 보지 않는다" ".github/workflows/a.yml=- uses: ./.github/actions/a"
+
 # check_migration <기대> <설명> <명령> — V1·V2 를 합친 dev 에서 갈라진 브랜치에서 명령을 돌리고 커밋한 뒤 로컬과 CI 의 기준으로 본다.
 check_migration() {
   local want="$1" name="$2" repo out code mode

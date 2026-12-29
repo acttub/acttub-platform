@@ -17,6 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,6 +44,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * 값을 지우거나 더할 때 스펙만 남겨 두면 문서가 코드와 다른 말을 한다. {@link #BY_SPEC} 의 표마다 스펙 상태 표에 적힌 값이
  * CHECK 의 값과 같은지 본다.
  */
+@Tag("docs")
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
 class ValueCheckCatalogIT {
 
@@ -77,10 +79,7 @@ class ValueCheckCatalogIT {
         BY_CONSTRAINT.put("ck_script_imports_source", ScriptSource.class);
         BY_CONSTRAINT.put("ck_script_imports_failure", ScriptImportFailure.class);
         // 연습(V14). 옛 테이블의 값 목록은 그대로 두고 새 테이블이 자기 것을 갖는다.
-        BY_CONSTRAINT.put("ck_practices_close_reason", PracticeCloseReason.class);
         BY_CONSTRAINT.put("ck_practices_experience_version", ExperienceVersion.class);
-        BY_CONSTRAINT.put("ck_analyses_status", AnalysisStatus.class);
-        BY_CONSTRAINT.put("ck_coach_notes_format", NoteFormat.class);
         BY_CONSTRAINT.put("ck_actor_memories_field", MemoryField.class);
         BY_CONSTRAINT.put("ck_practice_feedback_screen", FeedbackScreen.class);
         BY_CONSTRAINT.put("ck_practice_feedback_trigger", FeedbackTrigger.class);
@@ -125,7 +124,7 @@ class ValueCheckCatalogIT {
             "ck_entry_ranking_snapshots_basis",
             // 배우 일지(SOMA-720)의 자동 칸 생성 상태(pending·ready·failed)는 저장소 SQL 과 JournalService 만 쓴다(JPA 매핑이 없다).
             "ck_actor_journals_draft_status",
-            // 참여작 얼굴 모자이크 상태(pending·ready·failed, SOMA-809)는 저장소 SQL 만 읽고 쓴다(값 enum 이 따로 없다).
+            // 참여작 얼굴 모자이크 상태(pending·ready·failed·no_face, SOMA-809)는 저장소 SQL 만 읽고 쓴다(값 enum 이 따로 없다).
             "ck_challenge_entries_mosaic_status",
             // 공개 참여작 AI 검사 상태(pending·passed·flagged·review·failed)와 신고 출처(user·ai, SOMA-907)는 저장소 SQL 만 쓴다(값 enum 이 따로 없다).
             "ck_challenge_entries_moderation_status",
@@ -175,12 +174,15 @@ class ValueCheckCatalogIT {
             // 고품질 목소리 저장본을 만든 단계(V114, SOMA-1266)는 엔진·단계 어댑터의 이름을 저장소 native SQL 만 쓴다
             // (이름은 VoiceEngineConfigurationTest, CHECK 가 받는 값은 CloudVoiceRepositoryIT 가 본다).
             "ck_reading_voice_cache_stage",
-            // 아래 여덟은 값 enum 이 있었지만 main 코드가 그 enum 을 쓰지 않아 지웠다(SOMA-1330). 회차 단계와 받아쓰기 상태는
-            // 아래 BY_SPEC 이 스펙 상태 표와 견준다.
+            // 아래는 값 enum 이 있었지만 main 코드가 그 enum 을 쓰지 않아 지웠다(SOMA-1330). 회차의 단계와 닫힌 사유, 분석과 받아쓰기의
+            // 상태는 아래 BY_SPEC 이 스펙 상태 표와 견준다.
             "ck_video_transcripts_status",
             "ck_practices_stage",
+            "ck_practices_close_reason",
+            "ck_analyses_status",
             "ck_analyses_format",
             "ck_coach_conversations_close_reason",
+            "ck_coach_notes_format",
             "ck_coach_notes_kind",
             "ck_actor_memories_written_by",
             "ck_note_ratings_rating",
@@ -218,7 +220,6 @@ class ValueCheckCatalogIT {
         BY_SPEC.put("ck_entry_reports_status", SpecTable.leading("challenge/report.md", 0));
         BY_SPEC.put("ck_entry_reports_resolution",
                 new SpecTable("challenge/report.md", 0, "resolution ([a-z_]+(?:·[a-z_]+)*)"));
-        BY_SPEC.put("ck_entry_ai_reports_status", SpecTable.leading("challenge/ai-report.md", 0));
         BY_SPEC.put("ck_notifications_push_status", new SpecTable("challenge/notification.md", 0, "^push ([a-z_]+)"));
         BY_SPEC.put("ck_upload_intents_status", SpecTable.leading("practice/record.md", 0));
         BY_SPEC.put("ck_analyses_status", SpecTable.leading("practice/analyze.md", 0));

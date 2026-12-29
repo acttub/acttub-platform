@@ -3,9 +3,13 @@ package com.acttub.actingapi.operation;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import com.acttub.actingapi.integration.oidc.AppleTokenClient;
 import com.acttub.actingapi.integration.oidc.KakaoUserClient;
@@ -48,6 +52,10 @@ public class AccountCleanup {
     private static final Duration FIRST_RETRY = Duration.ofMinutes(5);
     private static final Duration LONGEST_RETRY = Duration.ofHours(12);
     private static final int BATCH = 20;
+    /** 한 번에 시도하는 수의 상한. 바깥 호출을 하나씩 하므로 다 비울 때까지 돌면 예약 작업이 함께 쓰는 스레드를 붙잡는다. */
+    private static final int MAX_PER_RUN = 200;
+    /** 한 정리가 함께 지우는 객체 수. 다른 저장소 호출이 쓸 연결이 남는다. */
+    static final int DELETES = 8;
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
     private final AccountCleanupRepository operations;
@@ -92,7 +100,7 @@ public class AccountCleanup {
     }
 
     /**
-     * 때가 된 정리를 다시 시도하고, 기한이 지난 것을 치운다. 정해진 간격으로 돈다.
+     * 때가 된 정리를 {@value #MAX_PER_RUN}건까지 다시 시도하고, 기한이 지난 것을 치운다. 정해진 간격으로 돌고 남은 것은 다음 차례에 한다.
      *
      * @return 이번에 시도한 정리의 수
      */
@@ -106,7 +114,7 @@ public class AccountCleanup {
             claimed = operations.claimDue(now, BATCH, LEASE);
             claimed.forEach(this::run);
             attempted += claimed.size();
-        } while (claimed.size() == BATCH);
+        } while (claimed.size() == BATCH && attempted < MAX_PER_RUN);
         return attempted;
     }
 
@@ -136,7 +144,13 @@ public class AccountCleanup {
         }
     }
 
-    /** 이미 없는 객체를 지우는 것은 실패가 아니다(S3 의 삭제는 멱등이다). 하나라도 실패하면 전부 다시 한다. */
+    /**
+     * 이미 없는 객체를 지우는 것은 실패가 아니다(S3 의 삭제는 멱등이다). 하나가 실패해도 나머지는 지우고, 실패가 하나라도 있으면 첫 실패를
+     * 던져 다음 시도가 남은 것을 지운다.
+     *
+     * <p>한 번에 여러 키를 받는 호출(DeleteObjects)은 쓰지 않는다 — 그 호출에 늘 붙는 검사값을 S3 호환 저장소가 받는지 확인되지 않았고,
+     * 거절되면 파일이 남는다.
+     */
     private void deleteObjects(String payload) {
         List<String> keys;
         try {
@@ -144,9 +158,15 @@ public class AccountCleanup {
         } catch (Exception unreadable) {
             throw new IllegalStateException("object_delete payload is not a key list");
         }
-        keys.forEach(key -> storage
-                .orElseThrow(() -> new NoCredentialsError("storage is not configured"))
-                .delete(key));
+        ObjectStorage objects = storage.orElseThrow(() -> new NoCredentialsError("storage is not configured"));
+        List<Future<?>> deletes = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(DELETES, Thread.ofVirtual().factory())) {
+            keys.forEach(key -> deletes.add(pool.submit(() -> objects.delete(key))));
+        }
+        deletes.stream().filter(delete -> delete.state() == Future.State.FAILED).findFirst().ifPresent(failed -> {
+            throw failed.exceptionNow() instanceof RuntimeException failure ? failure
+                    : new IllegalStateException(failed.exceptionNow());
+        });
     }
 
     private void abandoned(Abandoned operation) {
