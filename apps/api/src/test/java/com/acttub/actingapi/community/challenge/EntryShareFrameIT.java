@@ -10,11 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.community.challenge.app.EntryMedia;
-import com.acttub.actingapi.community.challenge.app.EntryRepository;
-import com.acttub.actingapi.community.challenge.app.EntryShareFrames;
-import com.acttub.actingapi.community.challenge.domain.ShareFrames;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;

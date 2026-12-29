@@ -24,21 +24,9 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
-import com.acttub.actingapi.community.community.app.CommunityImageRepository;
-import com.acttub.actingapi.community.community.app.CommunityImageRepository.PendingImage;
-import com.acttub.actingapi.community.community.app.CommunityRepository;
-import com.acttub.actingapi.community.community.app.CommunityRepository.NewPost;
-import com.acttub.actingapi.community.community.app.CommunityRepository.PostWrite;
-import com.acttub.actingapi.community.community.app.DuplicateReport;
-import com.acttub.actingapi.community.community.app.InvalidImage;
-import com.acttub.actingapi.community.community.app.NotAuthor;
-import com.acttub.actingapi.community.community.app.ParentCommentNotFound;
-import com.acttub.actingapi.community.community.app.Page;
-import com.acttub.actingapi.community.community.app.ReportingOwnContent;
-import com.acttub.actingapi.community.community.domain.CommunityComment;
-import com.acttub.actingapi.community.community.domain.CommunityPost;
-import com.acttub.actingapi.community.community.domain.PostImage;
+import com.acttub.actingapi.community.community.CommunityImageRepository.PendingImage;
+import com.acttub.actingapi.community.community.CommunityRepository.NewPost;
+import com.acttub.actingapi.community.community.CommunityRepository.PostWrite;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
@@ -121,8 +109,8 @@ class CommunityRepositoryIT {
         image(author, id(13), id(1), 0, now, now);
         image(author, id(14), null, null, now, now);
 
-        Page<CommunityPost> first = community.listPosts(viewer, "free", null, 2);
-        Page<CommunityPost> second = community.listPosts(viewer, null, first.nextCursor(), 2);
+        Page<CommunityPost> first = community.listPosts(viewer, "free", null, null, 2, false);
+        Page<CommunityPost> second = community.listPosts(viewer, null, null, first.nextCursor(), 2, false);
 
         assertThat(first.items()).extracting(CommunityPost::id).containsExactly(id(2), id(1));
         assertThat(first.items().getFirst().images()).containsExactly(
@@ -133,7 +121,7 @@ class CommunityRepositoryIT {
         assertThat(second.items().getFirst().images()).isEmpty();
         assertThat(second.nextCursor()).isNull();
         assertThat(community.getPost(id(2), viewer).images()).extracting(PostImage::id).containsExactly(id(12), id(11));
-        assertThat(community.listPosts(viewer, "free", first.nextCursor(), 50).items())
+        assertThat(community.listPosts(viewer, "free", null, first.nextCursor(), 50, false).items())
                 .extracting(CommunityPost::id).containsExactly(id(3));
     }
 
@@ -910,7 +898,7 @@ class CommunityRepositoryIT {
         String imageLock = "select community_post_images for update";
 
         assertThat(statementsOf(() -> community.listCategories())).containsExactly("select community_categories");
-        assertThat(statementsOf(() -> community.listPosts(other, null, null, 20))).as("글이 없으면 사진을 읽지 않는다")
+        assertThat(statementsOf(() -> community.listPosts(other, null, null, null, 20, false))).as("글이 없으면 사진을 읽지 않는다")
                 .containsExactly(posts);
         CommunityPost[] created = new CommunityPost[1];
         assertThat(statementsOf(() -> created[0] = createPost(author, "free", "제목", "본문", false,
@@ -920,7 +908,7 @@ class CommunityRepositoryIT {
         UUID post = created[0].id();
         assertThat(statementsOf(() -> createPost(author, "free", "제목", "본문", false, List.of())))
                 .containsExactly("select community_categories", "insert community_posts", posts, imageRead);
-        assertThat(statementsOf(() -> community.listPosts(other, null, null, 20))).containsExactly(posts, imageRead);
+        assertThat(statementsOf(() -> community.listPosts(other, null, null, null, 20, false))).containsExactly(posts, imageRead);
         assertThat(statementsOf(() -> community.getPost(post, other))).containsExactly(posts, imageRead);
         assertThat(statementsOf(() -> community.updatePost(post, author, "고침", "본문", null)))
                 .containsExactly(posts, "update community_posts", posts, imageRead);

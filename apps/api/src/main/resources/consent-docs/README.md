@@ -4,7 +4,7 @@
 
 이 디렉토리가 **발행 정본**이다. 같은 자리의 `manifest.json`이 "지금 발행 중인 판"을 가리키고,
 백엔드가 기동할 때 그것을 읽어 아직 없는 문서를 DB에 심는다
-(`consent/adapter/ConsentDocumentPublisher`). manifest에서 빠진 옛 판의 본문은 발행 때 심은 DB 행과 git 이력에 남는다.
+(`consent/ConsentDocumentPublisher`). manifest에서 빠진 옛 판의 본문은 발행 때 심은 DB 행과 git 이력에 남는다.
 그래서 옛 판 `.md`는 운영 DB에 그 판의 행이 있는 것을 확인한 뒤 지운다. `privacy_v4_en.md`는 운영 DB에 이 행이 없어(2026-11-24
 확인) 남긴다.
 

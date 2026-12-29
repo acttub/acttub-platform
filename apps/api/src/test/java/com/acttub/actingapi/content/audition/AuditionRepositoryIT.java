@@ -23,9 +23,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import com.acttub.actingapi.content.audition.app.AuditionRepository;
-import com.acttub.actingapi.content.audition.app.AuditionService;
-import com.acttub.actingapi.content.audition.domain.AuditionPosting;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;

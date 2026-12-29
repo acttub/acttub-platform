@@ -18,9 +18,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
-import com.acttub.actingapi.content.support.app.SupportInquiryStore;
-import com.acttub.actingapi.content.support.app.SupportInquiryStore.Inquiry;
-import com.acttub.actingapi.content.support.app.SupportInquiryStore.NewInquiry;
+import com.acttub.actingapi.content.support.SupportInquiryStore.Inquiry;
+import com.acttub.actingapi.content.support.SupportInquiryStore.NewInquiry;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * {@code UPDATE … RETURNING} 을 UPDATE 뒤 다시 읽기로 나눠 하나 늘었다. 결과·잠금·경합 테스트는 고치지 않았다.
  *
  * <p>HTTP 쪽 검증·IP 한도·응답 모양·토큰 판정은 {@link SupportInquiryIT} 가 본다. 여기서는 그 테스트가 밟지 않는 같은 시각의
- * 순서, 개수 제한, 비로그인 행, 시각의 정밀도, 없는 id, 행 잠금, 두 운영자가 함께 바꿀 때의 결과, 포트 메서드마다 나가는
+ * 순서, 개수 제한, 비로그인 행, 시각의 정밀도, 없는 id, 행 잠금, 두 운영자가 함께 바꿀 때의 결과, 저장소 메서드마다 나가는
  * 문장을 본다.
  */
 @SpringBootTest(properties = {
@@ -203,7 +202,7 @@ class SupportInquiryStoreIT {
     }
 
     @Test
-    @DisplayName("포트 메서드마다 나가는 문장: 넣기는 INSERT 하나, 두 목록은 SELECT 하나씩, 상태 바꾸기는 UPDATE 와 같은 id 의 SELECT 다. 바뀐 행이 없으면 UPDATE 만 나간다")
+    @DisplayName("저장소 메서드마다 나가는 문장: 넣기는 INSERT 하나, 두 목록은 SELECT 하나씩, 상태 바꾸기는 UPDATE 와 같은 id 의 SELECT 다. 바뀐 행이 없으면 UPDATE 만 나간다")
     void eachPortMethodSendsTheseStatements() {
         assertThat(statementsOf(() -> {
             store.insert(new NewInquiry(id(1), "bug", "a@b.co", "문장을 셀 문의입니다", UUID.randomUUID(), null), now);

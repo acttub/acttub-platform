@@ -11,13 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.community.challenge.app.EntryMedia;
-import com.acttub.actingapi.community.challenge.app.EntryModerationRepository;
-import com.acttub.actingapi.community.challenge.app.EntryModerationVerdict;
-import com.acttub.actingapi.community.challenge.app.EntryMosaicWorker;
-import com.acttub.actingapi.community.challenge.app.EntryMosaics;
-import com.acttub.actingapi.community.challenge.app.EntryRepository;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;

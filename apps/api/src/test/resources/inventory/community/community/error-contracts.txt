@@ -1,0 +1,32 @@
+community.community.CommunityImageService|400|too_many_images | 1 | community.community.CommunityImageIT
+community.community.CommunityImageService|400|invalid_image | 1 | community.community.CommunityImageIT
+community.community.CommunityImageService|404|community_image_not_found | 1 | community.community.CommunityImageIT
+community.community.CommunityImageService|409|upload_intent_expired | 1 | community.community.CommunityImageIT
+community.community.CommunityImageService|409|upload_not_found | 1 | community.community.CommunityImageIT
+community.community.CommunityImageService|409|upload_size_mismatch | 1 | community.community.CommunityImageIT
+community.community.CommunityImageService|413|upload_too_large | 1 | community.community.CommunityImageIT
+community.community.CommunityImageService|415|unsupported_media_type | 2 | community.community.CommunityImageIT
+community.community.CommunityImageService|429|too_many_pending_images | 1 | community.community.CommunityImageIT
+community.community.CommunityWrites|404|comment_not_found | 1 | community.community.CommunityReplayIT
+community.community.CommunityWrites|404|post_not_found | 1 | community.community.CommunityReplayIT
+community.community.CommunityWrites|422|request_fingerprint_mismatch | 1 | community.community.CommunityReplayIT
+community.community.CommunityService|400|cannot_block_self | 1 | community.community.CommunityErrorContractIT
+community.community.CommunityService|400|cannot_report_own | 1 | community.community.CommunityErrorContractIT
+community.community.FeedbackRequestService|403|not_author | 1 | community.community.FeedbackRequestIT
+community.community.FeedbackRequestService|404|post_not_found | 2 | community.community.FeedbackRequestIT
+community.community.PartnerRecruitmentService|400|invalid_recruitment | 1 | community.community.PartnerRecruitmentIT
+community.community.PartnerRecruitmentService|403|account_deactivated | 1 | community.community.PartnerRecruitmentIT
+community.community.PartnerRecruitmentService|403|not_author | 1 | community.community.PartnerRecruitmentIT
+community.community.PartnerRecruitmentService|404|category_not_found | 1 | 제외: 모집 글은 고정 분류 free 에 쓴다. 그 분류 행이 없을 때만 나는 운영 설정 오류라 HTTP 로 재현하지 않는다
+community.community.PartnerRecruitmentService|404|post_not_found | 1 | community.community.PartnerRecruitmentIT
+community.community.PartnerRecruitmentService|422|community_contact_info | 1 | community.community.PartnerRecruitmentIT
+community.community.CommunityService|400|invalid_cursor | 2 | community.community.CommunityErrorContractIT
+community.community.CommunityService|403|not_author | 1 | community.community.CommunityErrorContractIT
+community.community.CommunityService|404|category_not_found | 1 | community.community.CommunityErrorContractIT
+community.community.CommunityService|404|challenge_not_found | 1 | community.community.CommunityLineDiscussionIT
+community.community.CommunityService|404|comment_not_found | 1 | community.community.CommunityErrorContractIT
+community.community.CommunityService|404|post_not_found | 1 | community.community.CommunityErrorContractIT
+community.community.CommunityService|404|target_not_found | 1 | community.community.CommunityErrorContractIT
+# 게시판 글·댓글 신고와 1:1 메시지 대화 신고(SOMA-1039).
+community.community.CommunityService|409|already_reported | 2 | community.community.CommunityErrorContractIT
+community.community.CommunityService|422|community_contact_info | 1 | community.community.CommunityErrorContractIT

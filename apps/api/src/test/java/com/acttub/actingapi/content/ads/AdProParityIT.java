@@ -9,7 +9,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.support.AccountFixtures;
 import org.assertj.core.api.SoftAssertions;

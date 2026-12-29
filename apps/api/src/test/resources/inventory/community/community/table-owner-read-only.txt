@@ -1,0 +1,4 @@
+상한 3
+community/community/CommunityVisibilitySpecification.java user_blocks
+community/community/CommunityPostJpaRepository.java user_profiles
+community/community/CommunityPostJpaRepository.java users

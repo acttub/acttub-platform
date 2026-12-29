@@ -12,9 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.acttub.actingapi.content.audition.app.AuditionService;
-import com.acttub.actingapi.content.audition.app.AuditionSources;
-import com.acttub.actingapi.content.audition.domain.AuditionPosting;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
