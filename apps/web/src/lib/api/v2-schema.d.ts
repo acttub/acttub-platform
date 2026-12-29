@@ -766,6 +766,8 @@ export interface paths {
          *     회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이
          *     대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고
          *     비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.
+         *     대사에 character_id 대신 character_name 을 보내면 새 배역을 붙인다. 둘 다 보내면 422 invalid_line,
+         *     이름이 비거나 200자를 넘거나 겹치면 422 invalid_characters, 배역이 1,000명을 넘으면 422 script_too_long.
          *     없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.
          *     고친 대본 전체를 돌려준다.
          */
@@ -890,8 +892,8 @@ export interface paths {
         };
         /**
          * List Practice Groups
-         * @description 연습 기록 — 묶음 단위다. 숨긴 묶음은 빠지고 필터는 all·favorite·recent30 이다. 묶음마다 회차 요약과
-         *     진행 중 회차 id 가 함께 온다.
+         * @description 연습 기록 — 묶음 단위다. hidden은 숨긴 묶음만, all·favorite·recent30은 숨기지 않은 묶음만 준다.
+         *     옛 앱에서 숨긴 회차는 어느 목록에도 나오지 않는다. 묶음마다 회차 요약과 진행 중 회차 id가 함께 온다.
          */
         get: operations["list_practice_groups_v2_practices_get"];
         put?: never;
@@ -967,7 +969,8 @@ export interface paths {
          * @description 실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중
          *     회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,
          *     영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429
-         *     guest_daily_analysis_limit), 무료 코칭 한도는 그만둔 회차일 때만 쓴다(429 free_daily_coaching_limit).
+         *     guest_daily_analysis_limit), 무료 코칭 한도도 한 번 쓴다(429 free_daily_coaching_limit). 실패한 회차는
+         *     세지 않으므로 오늘 다른 회차로 한도를 다 쓰지 않았으면 된다.
          */
         post: operations["retry_practice_analysis_v2_practices__practice_id__analyze_post"];
         delete?: never;
@@ -2015,6 +2018,8 @@ export interface paths {
          * Update Script Line
          * @description 줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의
          *     연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.
+         *     대사에 character_id 대신 character_name 을 보내면 새 배역을 붙인다. 둘 다 보내면 422 invalid_line,
+         *     이름이 비거나 200자를 넘거나 겹치면 422 invalid_characters, 배역이 1,000명을 넘으면 422 script_too_long.
          *     대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로
          *     옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422
          *     script_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.
@@ -2209,6 +2214,47 @@ export interface paths {
          * @description 생성 대본의 지금 버전. 없는 것과 남의 것은 같은 404 sample_script_not_found 다.
          */
         get: operations["get_sample_script_v2_sample_scripts__sample_script_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/sample-scripts/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pending Sample Script
+         * @description 최근 24시간 안에 만들기 시작한 내 미확정 대본 가운데 가장 최근 한 건을 준다. 실패했거나 5분 이상
+         *     만드는 중인 건은 건너뛴다. 만드는 중이면 making과 null, 완성되면 ready와 지금 버전을 준다.
+         */
+        get: operations["get_pending_sample_script_v2_sample_scripts_pending_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/sample-scripts/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sample Script Limits
+         * @description 한국 시간으로 오늘 더 만들 수 있는 대본 수와 무료 한도 적용 여부를 준다. 조회로 횟수가 줄지 않는다.
+         */
+        get: operations["get_sample_script_limits_v2_sample_scripts_limits_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3182,7 +3228,7 @@ export interface paths {
         };
         /**
          * Get App Config
-         * @description 앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면
+         * @description 앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간, 친구 초대 조건. 초대 조건은 APP_CONFIG_FILE 로 바꿀 수 없다. 앱은 못 받으면
          *     마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.
          */
         get: operations["get_app_config_v2_app_config_get"];
@@ -3827,6 +3873,8 @@ export interface components {
              */
             created_at: string;
             usage: components["schemas"]["VideoUsage"];
+            /** Practice Title */
+            practice_title?: string | null;
             /** Playback Url */
             playback_url?: string | null;
             /** Playback Expires At */
@@ -4641,6 +4689,8 @@ export interface components {
             kind: components["schemas"]["ReadingScriptLineKindInput"];
             /** Character Id */
             character_id?: string | null;
+            /** Character Name */
+            character_name?: string | null;
             /** Text */
             text: string;
         };
@@ -5105,6 +5155,8 @@ export interface components {
             rewarded: boolean;
             /** Reward Count */
             reward_count: number;
+            /** Pro Until */
+            pro_until: string | null;
         };
         /** TransferCodeResponse */
         TransferCodeResponse: {
@@ -6368,6 +6420,8 @@ export interface components {
             kind?: components["schemas"]["ReadingScriptLineKindInput"] | null;
             /** Character Id */
             character_id?: string | null;
+            /** Character Name */
+            character_name?: string | null;
             /** Text */
             text?: string | null;
         };
@@ -6401,6 +6455,10 @@ export interface components {
             hidden_at?: string | null;
             /** In Progress Practice Id */
             in_progress_practice_id?: string | null;
+            /** Next Take */
+            next_take?: string | null;
+            /** Video Purged At */
+            video_purged_at?: string | null;
             /** Practices */
             practices: components["schemas"]["Practice"][];
             /** Practice Count */
@@ -6497,6 +6555,28 @@ export interface components {
         MySupportInquiryList: {
             /** Items */
             items: components["schemas"]["MySupportInquiry"][];
+        };
+        /** PendingSampleScript */
+        PendingSampleScript: {
+            status: components["schemas"]["PendingSampleScriptStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            sample_script: components["schemas"]["SampleScript"] | null;
+        };
+        /**
+         * PendingSampleScriptStatus
+         * @enum {string}
+         */
+        PendingSampleScriptStatus: "making" | "ready";
+        /** SampleScriptLimits */
+        SampleScriptLimits: {
+            /** Daily Left */
+            daily_left: number;
+            /** Free Limited */
+            free_limited: boolean;
         };
         /** StatusResponse */
         StatusResponse: {
@@ -7548,6 +7628,7 @@ export interface components {
             reading: components["schemas"]["AppConfigReading"];
             cocreate: components["schemas"]["AppConfigCocreate"];
             challenge: components["schemas"]["AppConfigChallenge"];
+            invite: components["schemas"]["AppConfigInvite"];
         };
         /**
          * AppConfigChallenge
@@ -7570,6 +7651,16 @@ export interface components {
             emotions: string[];
             /** Situations */
             situations: string[];
+        };
+        /**
+         * AppConfigInvite
+         * @description 친구 초대 사용 여부와 가입 뒤 코드를 넣을 수 있는 기간(일)
+         */
+        AppConfigInvite: {
+            /** Enabled */
+            enabled: boolean;
+            /** Redeem Window Days */
+            redeem_window_days: number;
         };
         /**
          * AppConfigRating
@@ -12164,6 +12255,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SampleScript"];
+                };
+            };
+        };
+    };
+    get_pending_sample_script_v2_sample_scripts_pending_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 만들고 있거나 완성한 대본 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingSampleScript"];
+                };
+            };
+            /** @description 이어갈 대본이 없다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_sample_script_limits_v2_sample_scripts_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleScriptLimits"];
                 };
             };
         };
