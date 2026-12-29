@@ -139,6 +139,35 @@ class MessageEndpointIT {
     }
 
     @Test
+    @DisplayName("시작 글은 상대가 실명으로 쓴 글이나 상대의 실명 댓글이 보이는 글일 때만 붙는다. 무관한 글과 상대가 익명으로 쓴 글은 같은 답이다")
+    void originPostNeedsAnOpenTieToThePartner() throws Exception {
+        UUID unrelated = insertPost(THIRD, "무관한 글");
+        assertThat(originAfterStarting(unrelated)).isNull();
+
+        UUID anonymous = insertPost(PARTNER, "익명 글");
+        jdbc.update("UPDATE community_posts SET anonymous=true WHERE id=?", anonymous);
+        assertThat(originAfterStarting(anonymous)).isNull();
+
+        UUID commented = insertPost(ME, "내 글");
+        UUID comment = UUID.randomUUID();
+        jdbc.update("INSERT INTO community_comments(id,post_id,author_id,body,anonymous,status) VALUES (?,?,?,'댓글',TRUE,'visible')",
+                comment, commented, PARTNER);
+        assertThat(originAfterStarting(commented)).as("익명 댓글").isNull();
+        jdbc.update("UPDATE community_comments SET anonymous=false,status='hidden' WHERE id=?", comment);
+        assertThat(originAfterStarting(commented)).as("가려진 댓글").isNull();
+        jdbc.update("UPDATE community_comments SET status='visible' WHERE id=?", comment);
+        assertThat(originAfterStarting(commented)).isEqualTo(commented.toString());
+    }
+
+    private String originAfterStarting(UUID post) throws Exception {
+        jdbc.update("DELETE FROM direct_conversations");
+        MockHttpServletResponse response = startResponse(ME, PARTNER, post);
+        assertThat(response.getStatus()).isEqualTo(201);
+        JsonNode origin = json(response).path("origin_post");
+        return origin.isNull() ? null : text(origin.path("id"));
+    }
+
+    @Test
     @DisplayName("메시지는 최근 것부터 커서로 나뉘고, 깨진 커서는 400, 남의 대화는 404 다")
     void messagesArePagedNewestFirst() throws Exception {
         String conversationId = start(ME, PARTNER);
@@ -324,6 +353,58 @@ class MessageEndpointIT {
         Instant moved = pushedAt(conversationId);
         assertThat(send(conversationId, UUID.randomUUID(), "셋째", ME).getStatus()).isEqualTo(201);
         assertThat(pushedAt(conversationId)).isAfter(moved);
+    }
+
+    @Test
+    @DisplayName("읽음에 마지막으로 본 메시지를 실으면 목록을 받은 뒤에 온 메시지는 안 읽음으로 남는다. 이 대화의 메시지가 아니면 404 다")
+    void readingUpToAMessageKeepsLaterOnesUnread() throws Exception {
+        String conversationId = start(ME, PARTNER);
+        String first = text(json(send(conversationId, UUID.randomUUID(), "하나", ME)).path("id"));
+        String second = text(json(send(conversationId, UUID.randomUUID(), "둘", ME)).path("id"));
+        // 상대가 목록을 받은 뒤, 읽음을 보내기 전에 하나가 더 왔다.
+        String third = text(json(send(conversationId, UUID.randomUUID(), "셋", ME)).path("id"));
+
+        assertThat(readUpTo(conversationId, second).getStatus()).isEqualTo(204);
+        assertThat(unread(PARTNER)).isEqualTo(1);
+        assertThat(readUpTo(conversationId, first).getStatus()).as("늦게 온 앞선 읽음").isEqualTo(204);
+        assertThat(unread(PARTNER)).as("뒤로 가지 않는다").isEqualTo(1);
+
+        String other = start(ME, THIRD);
+        String elsewhere = text(json(send(other, UUID.randomUUID(), "다른 대화", ME)).path("id"));
+        for (String unknown : List.of(elsewhere, UUID.randomUUID().toString())) {
+            MockHttpServletResponse response = readUpTo(conversationId, unknown);
+            assertThat(response.getStatus()).isEqualTo(404);
+            assertThat(detail(response)).isEqualTo("message_not_found");
+        }
+        assertThat(unread(PARTNER)).isEqualTo(1);
+
+        assertThat(readUpTo(conversationId, third).getStatus()).isEqualTo(204);
+        assertThat(unread(PARTNER)).isZero();
+        send(conversationId, UUID.randomUUID(), "넷", ME);
+        assertThat(perform(post("/v2/messages/conversations/{id}/read", conversationId)
+                .contentType(MediaType.APPLICATION_JSON).content("{}"), PARTNER).getStatus()).isEqualTo(204);
+        assertThat(unread(PARTNER)).as("빈 본문은 지금까지 온 것을 모두 읽는다").isZero();
+    }
+
+    @Test
+    @DisplayName("보내도 읽은 시각은 뒤로 가지 않는다")
+    void sendingNeverMovesTheReadMarkBack() throws Exception {
+        String conversationId = start(ME, PARTNER);
+        send(conversationId, UUID.randomUUID(), "하나", ME);
+        jdbc.update("UPDATE direct_conversations SET starter_read_at = now() + interval '1 hour', recipient_read_at = now() + interval '1 hour'");
+        List<java.util.Map<String, Object>> before = jdbc.queryForList("SELECT starter_read_at,recipient_read_at FROM direct_conversations");
+        send(conversationId, UUID.randomUUID(), "둘", ME);
+        send(conversationId, UUID.randomUUID(), "셋", PARTNER);
+        assertThat(jdbc.queryForList("SELECT starter_read_at,recipient_read_at FROM direct_conversations")).isEqualTo(before);
+    }
+
+    private MockHttpServletResponse readUpTo(String conversationId, String messageId) throws Exception {
+        return perform(post("/v2/messages/conversations/{id}/read", conversationId)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"up_to_message_id\":\"" + messageId + "\"}"), PARTNER);
+    }
+
+    private int unread(UUID user) throws Exception {
+        return LenientJson.intValue(json(perform(get("/v2/messages/unread-count"), user)).path("unread_count"));
     }
 
     private Instant pushedAt(String conversationId) {

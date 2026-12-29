@@ -3,10 +3,9 @@ package com.acttub.actingapi.community.community.adapter.db;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.community.community.app.CommunityRepository.EarlierWrite;
 import com.acttub.actingapi.community.community.schema.CommunityPostEntity;
 import com.acttub.actingapi.platform.schema.ContentStatus;
-import com.acttub.actingapi.platform.schema.ReportStatus;
-import com.acttub.actingapi.platform.schema.ReportTargetType;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -15,6 +14,12 @@ import org.springframework.data.jpa.repository.Query;
 
 /** {@code community_posts} 를 읽고 쓰는 문장. 수를 바꾸는 문장은 읽고 쓰는 두 문장으로 풀지 않고 한 문장으로 둔다. */
 interface CommunityPostJpaRepository extends JpaRepository<CommunityPostEntity, UUID> {
+    @Query("""
+            select new com.acttub.actingapi.community.community.app.CommunityRepository$EarlierWrite(post.id, post.requestFingerprint)
+            from CommunityPostEntity post where post.authorId = :authorId and post.requestId = :requestId
+            """)
+    Optional<EarlierWrite> findEarlier(UUID authorId, UUID requestId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE CommunityPostEntity post
@@ -84,18 +89,8 @@ interface CommunityPostJpaRepository extends JpaRepository<CommunityPostEntity, 
     @Query("select post.likeCount from CommunityPostEntity post where post.id = :postId")
     Optional<Integer> likeCount(UUID postId);
 
-    /** 서로 다른 {@code threshold} 명의 처리 전 신고가 모였으면 보이는 글을 가린다. updated_at 은 그대로다. */
+    /** 보이는 글을 가린다. 이미 가려졌거나 지운 것은 0행이다. updated_at 은 그대로다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("""
-            update CommunityPostEntity post
-            set post.status = :hidden
-            where post.id = :postId
-              and post.status = :visible
-              and (select count(distinct report.reporterId) from CommunityReportEntity report
-                   where report.targetType = :targetType
-                     and report.targetId = :postId
-                     and report.status = :pending) >= :threshold
-            """)
-    int hideWhenReported(UUID postId, long threshold, ContentStatus hidden, ContentStatus visible,
-            ReportTargetType targetType, ReportStatus pending);
+    @Query("update CommunityPostEntity post set post.status = :hidden where post.id = :postId and post.status = :visible")
+    int hide(UUID postId, ContentStatus hidden, ContentStatus visible);
 }

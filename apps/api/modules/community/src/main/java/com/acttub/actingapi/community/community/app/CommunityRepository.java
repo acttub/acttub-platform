@@ -1,6 +1,7 @@
 package com.acttub.actingapi.community.community.app;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.acttub.actingapi.community.community.domain.CommunityCategory;
@@ -47,24 +48,16 @@ public interface CommunityRepository {
     CommunityPost getPost(UUID postId, UUID viewerId);
 
     /**
+     * @param request 행에 남길 요청 id 와 지문. 요청 id 를 보내지 않은 쓰기면 {@code null}
      * @throws CommunityContentNotFound 분류가 없거나 비활성일 때
-     */
-    /**
-     * @param imageIds 붙일 사진(보여 줄 순서). 모두 이 사람이 올렸고 올라왔고 아직 어느 글에도 붙지 않아야 한다
-     * @throws InvalidImage 아니면
-     */
-    default CommunityPost createPost(
-            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds) {
-        return createPost(authorId, categorySlug, title, body, anonymous, imageIds, null);
-    }
-
-    /**
-     * @param challengeId 글을 묶을 공개 챌린지(없으면 {@code null})
      * @throws ChallengeNotFound 챌린지가 없거나 공개 상태가 아닐 때
+     * @throws InvalidImage 붙일 사진이 이 사람의 것이 아니거나 올라오지 않았거나 이미 글에 붙어 있을 때
+     * @throws DuplicateRequest 이 사람이 같은 요청 id 로 이미 글을 썼을 때
      */
-    CommunityPost createPost(
-            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds,
-            UUID challengeId);
+    CommunityPost createPost(UUID authorId, NewPost post, WriteRequest request);
+
+    /** 이 사람이 같은 요청 id 로 이미 쓴 글(지운 것 포함). */
+    Optional<EarlierWrite> earlierPost(UUID authorId, UUID requestId);
 
     /**
      * @throws CommunityContentNotFound 글이 없을 때
@@ -110,10 +103,22 @@ public interface CommunityRepository {
     /**
      * @param parentCommentId 답하려는 댓글. {@code null} 이면 일반 댓글이다. 답글에 답하면 그 답글의 상위 댓글 아래에 붙는다(한 단계)
      * @throws CommunityContentNotFound 글이 없을 때
+     * @param request 행에 남길 요청 id 와 지문. 요청 id 를 보내지 않은 쓰기면 {@code null}
      * @throws ParentCommentNotFound 상위 댓글이 없거나 이 글의 것이 아니거나 지워졌거나 가려졌을 때
+     * @throws DuplicateRequest 이 사람이 같은 요청 id 로 이미 댓글을 썼을 때
      */
     CommunityComment createComment(
-            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId);
+            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId, WriteRequest request);
+
+    /** 이 사람이 같은 요청 id 로 이미 쓴 댓글(지운 것 포함). */
+    Optional<EarlierWrite> earlierComment(UUID authorId, UUID requestId);
+
+    /**
+     * 댓글 하나를 목록과 같은 모양으로 읽는다.
+     *
+     * @throws CommunityContentNotFound 댓글이 없거나 지워졌거나, 그 글이 보이지 않을 때
+     */
+    CommunityComment getComment(UUID commentId, UUID viewerId);
 
     /**
      * @throws CommunityContentNotFound 댓글이 없거나 이미 지워졌을 때
@@ -129,6 +134,9 @@ public interface CommunityRepository {
     void createReport(
             UUID reporterId, String targetType, UUID targetId, String reason, String detail);
 
+    /** 그 사람이 그 글을 실명으로 썼거나, 그 글에 지금 보이는 실명 댓글을 달았는가. 익명으로 쓴 것은 없는 것으로 본다. */
+    boolean writtenOpenlyBy(UUID postId, UUID personId);
+
     /** 0.1.0 전 게시판 차단이 두 사람 사이에 어느 쪽으로든 있는가. */
     boolean legacyBlockedEitherWay(UUID first, UUID second);
 
@@ -139,6 +147,24 @@ public interface CommunityRepository {
      * @throws DuplicateReport 같은 대화를 이미 신고했을 때
      */
     void createConversationReport(UUID reporterId, UUID conversationId, String reason, String detail);
+
+    /**
+     * 새 글.
+     *
+     * @param imageIds 붙일 사진(보여 줄 순서)
+     * @param challengeId 글을 묶을 공개 챌린지(없으면 {@code null})
+     */
+    record NewPost(String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds,
+            UUID challengeId) {
+    }
+
+    /** 앱이 만든 요청 id 와 본문의 지문. */
+    record WriteRequest(UUID id, String fingerprint) {
+    }
+
+    /** 앞서 같은 요청 id 로 쓴 글·댓글의 id 와 그때의 지문. */
+    record EarlierWrite(UUID id, String fingerprint) {
+    }
 
     /** 고친 글과, 뗀 사진의 객체 삭제를 올린 장부 id. */
     record PostWrite(CommunityPost post, List<UUID> cleanupOperationIds) {

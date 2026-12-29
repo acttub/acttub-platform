@@ -1,10 +1,12 @@
 package com.acttub.actingapi.community.challenge.domain;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.ToDoubleFunction;
 
@@ -69,7 +71,6 @@ public final class ShareFrames {
     public static final double PERFORATION_HEIGHT = 13;
     public static final double PERFORATION_INSET = 6;
 
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter STAMP_DATE = DateTimeFormatter.ofPattern("yyyy.MM.dd");
 
     private ShareFrames() { }
@@ -153,18 +154,36 @@ public final class ShareFrames {
     }
 
     /**
-     * 프레임 영상의 키 — 원본 옆 {@code videos/{사용자}/{요청}.frame-{참여작}-{프레임}-{원본|모자이크}-v{판}.mp4}. 어느 영상에서
-     * 만들었는지와 판이 키에 들어가므로 모자이크 상태가 바뀌거나 모양을 고치면 다른 키가 된다.
+     * 프레임 영상의 이름 — 원본 옆 {@code videos/{영상}.frame-{참여작}-{프레임}-{원본|모자이크}-v{판}.mp4}. 어느 영상에서
+     * 만들었는지와 판이 들어가므로 모자이크 상태가 바뀌거나 모양을 고치면 다른 이름이 된다. 저장할 때는 {@link #fresh} 로
+     * 새 키를 짓고, 이미 만든 것은 {@link #made} 로 찾는다.
      */
     public static String videoKey(String objectKey, UUID entryId, Frame frame, boolean mosaic) {
         return base(objectKey, entryId, frame, mosaic) + ".mp4";
     }
 
     /**
-     * 미리보기 그림(JPEG)의 키. 프레임 영상과 같은 자리에 확장자만 다르다. {@code frame} 이 null 이면 「없음」(틀 없이 장면만)이다.
+     * 미리보기 그림(JPEG)의 이름. 프레임 영상과 같은 자리에 확장자만 다르다. {@code frame} 이 null 이면 「없음」(틀 없이 장면만)이다.
      */
     public static String previewKey(String objectKey, UUID entryId, Frame frame, boolean mosaic) {
         return base(objectKey, entryId, frame, mosaic) + ".jpg";
+    }
+
+    /**
+     * 저장할 키 — 이름 끝에 만들 때마다 새 id 를 붙인다. 모자이크를 바꾸면 앞서 만든 것은 정리 장부가 늦게 지우므로,
+     * 키가 같으면 새로 만든 것까지 지운다.
+     */
+    public static String fresh(String name) {
+        int dot = name.lastIndexOf('.');
+        return name.substring(0, dot) + "-" + UUID.randomUUID() + name.substring(dot);
+    }
+
+    /** 만들어 둔 키 가운데 이 이름의 것. id 를 붙이지 않던 때 만든 키는 이름 그대로다. */
+    public static Optional<String> made(List<String> keys, String name) {
+        int dot = name.lastIndexOf('.');
+        String stem = name.substring(0, dot) + "-";
+        String extension = name.substring(dot);
+        return keys.stream().filter(key -> key.equals(name) || key.startsWith(stem) && key.endsWith(extension)).findFirst();
     }
 
     /** 미리보기에서 틀 없이 장면만 보이는 「없음」의 값. 영상은 원본 그대로 나가므로 프레임 영상에는 쓰지 않는다. */

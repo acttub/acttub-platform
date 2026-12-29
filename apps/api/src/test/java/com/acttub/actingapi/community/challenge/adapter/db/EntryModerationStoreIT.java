@@ -14,7 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.community.challenge.app.AiReportRepository.Video;
+import com.acttub.actingapi.community.challenge.app.EntryModerationModel.Video;
 import com.acttub.actingapi.community.challenge.app.EntryModerationRepository;
 import com.acttub.actingapi.community.challenge.app.EntryModerationRepository.Job;
 import com.acttub.actingapi.community.challenge.app.EntryModerationVerdict;
@@ -59,7 +59,7 @@ class EntryModerationStoreIT {
     // ---- 집기 ----
 
     @Test
-    @DisplayName("claim: 검사 차례인 참여작을 만든 시각·id 순으로 하나 집어 시도 수를 올린다. 지운 것·닫힌 계정·파기된 영상은 집지 않고, 없으면 null 이다")
+    @DisplayName("claim: 검사 차례인 참여작을 줄에 든 시각(옛 행처럼 비었으면 맨 앞) 순, 같으면 만든 시각·id 순으로 하나 집어 시도 수와 다음 시각을 올린다. 지운 것·닫힌 계정·파기된 영상은 집지 않고, 없으면 null 이다")
     void claimTakesTheOldestPendingEntry() {
         UUID newer = pending(db.entry(challenge, author, created.plusSeconds(10)));
         UUID older = pending(db.entry(challenge, author, created));
@@ -74,13 +74,19 @@ class EntryModerationStoreIT {
         db.entry(challenge, author, created.minusSeconds(5));
 
         Job first = moderation.claim(MAX, now);
-        Job second = moderation.claim(MAX, now);
+        Job other = moderation.claim(MAX, now);
 
         UUID video = db.jdbc.queryForObject("SELECT video_id FROM challenge_entries WHERE id=?", UUID.class, older);
         assertThat(first).isEqualTo(new Job(older, 2, 4, new Video("videos/" + video, "video/mp4", 30_000), "대사 " + challenge, "설명"));
-        assertThat(second.entryId()).as("같은 것을 다시 집는다 — 판정이 붙을 때까지 차례에 남는다").isEqualTo(older);
-        assertThat(second.attempts()).isEqualTo(3);
-        assertThat(attempts(newer)).isZero();
+        assertThat(other.entryId()).as("앞의 것이 기다리는 동안 다음 것을 집는다").isEqualTo(newer);
+        assertThat(moderation.claim(MAX, now.plusSeconds(59))).isNull();
+        Job again = moderation.claim(MAX, now.plusSeconds(60));
+        assertThat(again.entryId()).as("첫 시도 뒤에는 1분").isEqualTo(newer);
+        assertThat(again.attempts()).isEqualTo(2);
+        assertThat(moderation.claim(MAX, now.plusSeconds(599))).isNull();
+        Job last = moderation.claim(MAX, now.plusSeconds(600));
+        assertThat(last.entryId()).as("두 번째 시도 뒤에는 10분").isEqualTo(older);
+        assertThat(last.attempts()).isEqualTo(3);
         assertThat(status(older)).as("집기만으로는 상태가 바뀌지 않는다").isEqualTo("pending");
     }
 
@@ -206,7 +212,52 @@ class EntryModerationStoreIT {
     }
 
     @Test
-    @DisplayName("집은 뒤 참여작이 바뀌었으면(다른 시도가 앞섰다·캡션이 바뀌었다·차례가 끝났다·지웠다) 판정과 실패 닫기는 아무것도 하지 않는다")
+    @DisplayName("judged: 검사 전에 한 사람의 신고로 숨은 참여작은 통과하면 다시 보이고 신고는 남는다. 두 사람이 신고했거나, AI 신고가 남았거나, 운영이 숨기기로 했거나, 통과가 아니면 숨긴 채다")
+    void passingReleasesAnEntryHiddenByOnePerson() {
+        EntryModerationVerdict pass = new EntryModerationVerdict(Decision.PASS, "none", null, true);
+        EntryModerationVerdict review = new EntryModerationVerdict(Decision.REVIEW, "unrelated", "대사와 무관", null);
+        UUID one = hidden(1, "user", "received");
+        moderation.judged(moderation.claim(MAX, now), pass, "model", now);
+        assertThat(visibility(one)).isEqualTo("visible");
+        assertThat(status(one)).isEqualTo("passed");
+        assertThat(db.jdbc.queryForObject("SELECT status FROM entry_reports WHERE target_id=?", String.class, one)).isEqualTo("received");
+
+        UUID unclear = hidden(1, "user", "received");
+        moderation.judged(moderation.claim(MAX, now), review, "model", now);
+        assertThat(visibility(unclear)).as("확인 필요").isEqualTo("hidden_by_report");
+        UUID two = hidden(2, "user", "received");
+        moderation.judged(moderation.claim(MAX, now), pass, "model", now);
+        assertThat(visibility(two)).as("두 사람").isEqualTo("hidden_by_report");
+        UUID flagged = hidden(1, "ai", "received");
+        moderation.judged(moderation.claim(MAX, now), pass, "model", now);
+        assertThat(visibility(flagged)).as("AI 신고").isEqualTo("hidden_by_report");
+        UUID kept = hidden(1, "user", "reviewed");
+        moderation.judged(moderation.claim(MAX, now), pass, "model", now);
+        assertThat(visibility(kept)).as("운영이 숨기기로 한 것").isEqualTo("hidden_by_report");
+    }
+
+    /** 신고 {@code count} 건으로 숨은 검사 차례의 참여작. 처리된 신고는 숨김 유지다. */
+    private UUID hidden(int count, String source, String reportStatus) {
+        UUID entry = pending(db.entry(challenge, author, created));
+        db.jdbc.update("UPDATE challenge_entries SET status='hidden_by_report' WHERE id=?", entry);
+        for (int i = 0; i < count; i++) {
+            boolean reviewed = "reviewed".equals(reportStatus);
+            db.jdbc.update("""
+                    INSERT INTO entry_reports(id,target_type,target_id,reporter_id,source,reason,target_version,request_id,
+                                              request_fingerprint,status,resolution,reviewed_by,reviewed_at)
+                    VALUES (?,'entry',?,?,?,'spam',1,?,?,?,?,?,CASE WHEN ? THEN now() END)
+                    """, UUID.randomUUID(), entry, "user".equals(source) ? db.member("신고자") : null, source, UUID.randomUUID(),
+                    "0".repeat(64), reportStatus, reviewed ? "kept_hidden" : null, reviewed ? "ops" : null, reviewed);
+        }
+        return entry;
+    }
+
+    private String visibility(UUID entry) {
+        return db.jdbc.queryForObject("SELECT status FROM challenge_entries WHERE id=?", String.class, entry);
+    }
+
+    @Test
+    @DisplayName("집은 뒤 참여작이 바뀌었으면(다른 시도가 앞섰다·캡션이 바뀌었다·차례가 끝났다·지웠다) 광고 판정과 실패 닫기는 아무것도 하지 않는다")
     void staleJobsDoNothing() {
         EntryModerationVerdict hide = new EntryModerationVerdict(Decision.HIDE, "spam", "광고", true);
         String[] changes = {
@@ -249,6 +300,24 @@ class EntryModerationStoreIT {
         assertThat(db.jdbc.queryForMap("SELECT source,reason,note,target_version FROM entry_reports WHERE target_id=?", entry))
                 .containsEntry("source", "ai").containsEntry("reason", "other")
                 .containsEntry("note", EntryModerationVerdict.failureNote()).containsEntry("target_version", 1);
+    }
+
+    @Test
+    @DisplayName("judged: 모자이크가 얼굴을 못 찾아 묻는 상태인 참여작은 검사도 얼굴이 없다고 할 때만 모자이크를 끈다")
+    void judgedOpensAFacelessEntryOnlyWhenTheModelAlsoSeesNoFace() {
+        for (Boolean face : new Boolean[] {true, null, false}) {
+            UUID entry = pending(db.entry(challenge, author, created));
+            db.jdbc.update("UPDATE challenge_entries SET face_mosaic=true,mosaic_status='no_face' WHERE id=?", entry);
+            UUID rendering = db.entry(challenge, author, created.plusSeconds(1));
+            db.jdbc.update("UPDATE challenge_entries SET face_mosaic=true,mosaic_status='pending',face_visible=false WHERE id=?", rendering);
+
+            moderation.judged(moderation.claim(MAX, now), new EntryModerationVerdict(Decision.PASS, "none", null, face), "m", now);
+
+            assertThat(db.jdbc.queryForObject("SELECT face_mosaic FROM challenge_entries WHERE id=?", Boolean.class, entry))
+                    .as("face=" + face).isEqualTo(!Boolean.FALSE.equals(face));
+            assertThat(db.jdbc.queryForObject("SELECT face_mosaic FROM challenge_entries WHERE id=?", Boolean.class, rendering))
+                    .as("만드는 중인 것은 건드리지 않는다").isTrue();
+        }
     }
 
     @Test
@@ -311,7 +380,7 @@ class EntryModerationStoreIT {
     }
 
     @Test
-    @DisplayName("캡션 고치기가 참여작 행을 먼저 잡으면 판정은 그 커밋을 기다렸다가 바뀐 내용을 보고 아무것도 하지 않는다")
+    @DisplayName("캡션 고치기가 참여작 행을 먼저 잡으면 판정은 그 커밋을 기다렸다가 바뀐 내용을 본다 — 캡션 때문일 수 있는 광고 판정은 버린다")
     void aVerdictBehindACaptionEditIsDropped() throws Exception {
         UUID entry = pending(db.entry(challenge, author, created));
         Job job = moderation.claim(MAX, now);
@@ -338,6 +407,45 @@ class EntryModerationStoreIT {
                 entry)).containsEntry("status", "visible").containsEntry("moderation_status", "pending")
                 .containsEntry("moderation_attempts", 0).containsEntry("caption", "새 설명");
         assertThat(db.count("entry_reports")).isZero();
+    }
+
+    @Test
+    @DisplayName("claim: 먼저 만든 참여작이라도 나중에 줄에 들었으면 뒤에 집는다. 집히기 전에 캡션을 또 고쳐도 처음 든 시각을 지키고, 집힌 뒤 고치면 그때 다시 줄에 든다")
+    void claimFollowsTheTimeOfQueueing() {
+        UUID older = db.entry(challenge, author, created);
+        UUID newer = db.entry(challenge, author, created.plusSeconds(10));
+        entries.update(author, newer, "먼저 고침", null, null, now);
+        entries.update(author, older, "나중에 고침", null, null, now.plusSeconds(1));
+        entries.update(author, newer, "또 고침", null, null, now.plusSeconds(2));
+
+        assertThat(moderation.claim(MAX, now.plusSeconds(2)).entryId()).isEqualTo(newer);
+        entries.update(author, newer, "집힌 뒤 고침", null, null, now.plusSeconds(3));
+        assertThat(moderation.claim(MAX, now.plusSeconds(3)).entryId()).isEqualTo(older);
+        assertThat(moderation.claim(MAX, now.plusSeconds(3)).entryId()).isEqualTo(newer);
+    }
+
+    @Test
+    @DisplayName("judged: 집은 뒤 캡션이 바뀌었어도 영상의 숨김 판정은 붙이고, 신고에는 검사한 때의 캡션과 버전을 남긴다. 통과와 확인 필요는 버린다. 비공개로 바꾸며 고쳤어도 같다")
+    void aHideVerdictOutlivesACaptionEdit() {
+        for (String visibility : new String[] {null, "private"}) {
+            for (Decision decision : Decision.values()) {
+                setUp();
+                UUID entry = pending(db.entry(challenge, author, created));
+                db.jdbc.update("UPDATE challenge_entries SET caption='검사한 설명' WHERE id=?", entry);
+                Job job = moderation.claim(MAX, now);
+                entries.update(author, entry, "바뀐 설명", visibility, null, now);
+
+                moderation.judged(job, new EntryModerationVerdict(decision, "violence", "이유"), "model", now);
+
+                boolean hide = decision == Decision.HIDE;
+                String kept = visibility == null ? "pending" : null;
+                assertThat(db.jdbc.queryForMap("SELECT status,moderation_status,caption FROM challenge_entries WHERE id=?", entry))
+                        .as("%s %s", visibility, decision).containsEntry("status", hide ? "hidden_by_report" : "visible")
+                        .containsEntry("moderation_status", hide ? "flagged" : kept).containsEntry("caption", "바뀐 설명");
+                assertThat(db.jdbc.queryForList("SELECT target_text||'/'||target_version FROM entry_reports", String.class))
+                        .isEqualTo(hide ? List.of("검사한 설명/1") : List.of());
+            }
+        }
     }
 
     // ---- 문장 ----
@@ -385,7 +493,7 @@ class EntryModerationStoreIT {
 
     /** 검사 차례로 둔다(시도 수 0). */
     private UUID pending(UUID entry) {
-        db.jdbc.update("UPDATE challenge_entries SET moderation_status='pending',moderation_attempts=0 WHERE id=?", entry);
+        db.jdbc.update("UPDATE challenge_entries SET moderation_status='pending',moderation_attempts=0,moderation_next_at=NULL WHERE id=?", entry);
         return entry;
     }
 

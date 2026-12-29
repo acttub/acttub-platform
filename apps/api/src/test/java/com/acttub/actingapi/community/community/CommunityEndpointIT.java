@@ -657,7 +657,7 @@ class CommunityEndpointIT {
             CountDownLatch start) throws Exception {
         ready.countDown();
         assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
-        return community.createComment(postId, authorId, "동시 댓글", false, null).id();
+        return community.createComment(postId, authorId, "동시 댓글", false, null, null).value().id();
     }
 
     // ── SOMA-873: 되살린 게시판 ────────────────────────────────────────────
@@ -790,68 +790,52 @@ class CommunityEndpointIT {
                 .containsExactly(othersPost.toString());
     }
 
-    /** 익명 글·댓글은 차단 시각 뒤의 것만 양쪽에서 가린다. 차단 시각까지의 것은 남겨 차단으로 글쓴이를 알아낼 수 없다. */
+    /** 익명 글·댓글은 누가 언제 차단했든, 풀든 그대로 보인다. 차단으로 보이기가 달라지면 누가 썼는지 드러난다. */
     @Test
-    void anonymousContentWrittenAfterTheBlockIsHiddenBothWaysUntilUnblocked() throws Exception {
+    void blockingNeverChangesWhichAnonymousContentIsVisible() throws Exception {
         for (UUID blocker : List.of(VIEWER, OTHER)) {
             jdbc.update("DELETE FROM user_blocks");
             jdbc.execute("TRUNCATE TABLE community_posts CASCADE");
             UUID named = insertPost(OTHER, false, at(1));
             UUID before = insertPost(OTHER, true, at(9));
-            UUID atBlock = insertPost(OTHER, true, at(10));
             UUID after = insertPost(OTHER, true, at(11));
             UUID discussion = insertPost(THIRD, false, at(1));
             UUID commentBefore = insertComment(discussion, OTHER, true, at(9));
             UUID commentAfter = insertCommentKeepingAlias(discussion, OTHER, at(11));
             insertBlock(blocker, blocker.equals(VIEWER) ? OTHER : VIEWER, at(10));
 
-            assertThat(postIds(VIEWER)).containsExactlyInAnyOrder(
-                    before.toString(), atBlock.toString(), discussion.toString());
-            assertThat(postIds(THIRD)).hasSize(5);
-            assertThat(commentIds(VIEWER, discussion)).containsExactly(commentBefore.toString());
-            assertThat(commentIds(THIRD, discussion))
+            assertThat(postIds(VIEWER)).containsExactlyInAnyOrder(before.toString(), after.toString(), discussion.toString());
+            assertThat(commentIds(VIEWER, discussion)).isEqualTo(commentIds(THIRD, discussion))
                     .containsExactly(commentBefore.toString(), commentAfter.toString());
             assertThat(detailStatus(VIEWER, before)).isEqualTo(200);
-            assertThat(detailStatus(VIEWER, after)).isEqualTo(404);
-            assertThat(detailStatus(VIEWER, named)).isEqualTo(404);
+            assertThat(detailStatus(VIEWER, after)).isEqualTo(200);
+            assertThat(detailStatus(VIEWER, named)).as("실명 글은 가린다").isEqualTo(404);
 
             assertThat(mvc.perform(delete("/v2/me/blocks/{id}", blocker.equals(VIEWER) ? OTHER : VIEWER)
                             .header("Authorization", bearer(blocker)))
                     .andReturn().getResponse().getStatus()).isEqualTo(200);
-            assertThat(postIds(VIEWER)).hasSize(5).contains(after.toString(), named.toString());
-            assertThat(commentIds(VIEWER, discussion))
-                    .containsExactly(commentBefore.toString(), commentAfter.toString());
+            assertThat(postIds(VIEWER)).as("풀면 실명 글만 돌아온다").containsExactlyInAnyOrder(
+                    named.toString(), before.toString(), after.toString(), discussion.toString());
+            assertThat(commentIds(VIEWER, discussion)).containsExactly(commentBefore.toString(), commentAfter.toString());
         }
     }
 
+    /** 0.1.0 전 차단도 실명 글만, 차단한 쪽에서만 가린다. */
     @Test
-    void mutualBlocksHideAnonymousPostsFromTheEarlierBlockTime() throws Exception {
-        UUID before = insertPost(OTHER, true, at(9));
-        UUID between = insertPost(OTHER, true, at(15));
-        UUID mine = insertPost(VIEWER, true, at(15));
-        insertBlock(OTHER, VIEWER, at(10));
-        insertBlock(VIEWER, OTHER, at(20));
-
-        assertThat(postIds(VIEWER)).containsExactlyInAnyOrder(before.toString(), mine.toString());
-        assertThat(postIds(OTHER)).containsExactlyInAnyOrder(before.toString(), between.toString());
-    }
-
-    /** 0.1.0 전 차단은 그때처럼 차단한 쪽에서만 가리고, 익명은 같은 시각 기준을 따른다. */
-    @Test
-    void legacyBlocksHideLaterAnonymousPostsOnlyFromTheBlocker() throws Exception {
-        UUID before = insertPost(OTHER, true, at(9));
-        UUID after = insertPost(OTHER, true, at(11));
-        UUID mine = insertPost(VIEWER, true, at(11));
+    void legacyBlocksHideOnlyNamedPostsAndOnlyFromTheBlocker() throws Exception {
+        UUID named = insertPost(OTHER, false, at(9));
+        UUID anonymous = insertPost(OTHER, true, at(11));
+        UUID mine = insertPost(VIEWER, false, at(11));
         jdbc.update("INSERT INTO community_blocks(id, blocker_id, blocked_id, created_at) VALUES (?, ?, ?, ?)",
                 UUID.randomUUID(), VIEWER, OTHER, at(10));
 
-        assertThat(postIds(VIEWER)).containsExactlyInAnyOrder(before.toString(), mine.toString());
-        assertThat(postIds(OTHER)).containsExactlyInAnyOrder(before.toString(), after.toString(), mine.toString());
+        assertThat(postIds(VIEWER)).containsExactlyInAnyOrder(anonymous.toString(), mine.toString());
+        assertThat(postIds(OTHER)).containsExactlyInAnyOrder(named.toString(), anonymous.toString(), mine.toString());
     }
 
-    /** 실제 API 로 차단하고 쓴 순서대로 갈린다(차단 시각은 서버 시계, 글 시각은 DB 시계다). */
+    /** 실제 API 로 차단하고 써도 같다. */
     @Test
-    void postsWrittenThroughTheApiAfterBlockingAreHidden() throws Exception {
+    void anonymousPostsWrittenThroughTheApiAfterBlockingStayVisible() throws Exception {
         UUID before = createPostAs(OTHER, true);
         assertThat(mvc.perform(post("/v2/community/blocks")
                         .header("Authorization", bearer(VIEWER))
@@ -859,29 +843,26 @@ class CommunityEndpointIT {
                         .content("{\"user_id\":\"" + OTHER + "\"}"))
                 .andReturn().getResponse().getStatus()).isEqualTo(204);
         UUID after = createPostAs(OTHER, true);
+        createPostAs(OTHER, false);
 
-        assertThat(postIds(VIEWER)).containsExactly(before.toString());
-        assertThat(postIds(THIRD)).containsExactly(after.toString(), before.toString());
+        assertThat(postIds(VIEWER)).containsExactly(after.toString(), before.toString());
     }
 
-    /** 차단으로 보이지 않는 글·댓글은 어느 길로 불러도 없는 것과 똑같이 답한다. 다르면 차단 상대의 글임을 안다. */
+    /** 차단으로 보이지 않는 글·댓글은 어느 길로 불러도 없는 것과 똑같이 답한다. 다르면 차단 상대의 글임을 안다. 익명 글은 다른 사람의 글과 똑같이 답한다. */
     @Test
     void contentHiddenByABlockAnswersLikeMissingContentEverywhere() throws Exception {
         UUID discussion = insertPost(THIRD, false, at(1));
+        UUID namedPost = insertPost(OTHER, false, at(11));
+        UUID namedComment = insertComment(discussion, OTHER, false, at(11));
+        UUID commentOnHiddenPost = insertComment(namedPost, THIRD, false, at(12));
         UUID anonymousPost = insertPost(OTHER, true, at(11));
-        UUID namedPost = insertPost(OTHER, false, at(1));
-        UUID anonymousComment = insertComment(discussion, OTHER, true, at(11));
-        UUID commentOnHiddenPost = insertComment(anonymousPost, THIRD, false, at(12));
-        UUID earlierPost = insertPost(OTHER, true, at(9));
         insertBlock(OTHER, VIEWER, at(10));
         UUID missing = UUID.randomUUID();
 
-        for (UUID hidden : List.of(anonymousPost, namedPost)) {
-            for (Function<UUID, MockHttpServletRequestBuilder> request : postRequests()) {
-                assertSameAnswer(request.apply(hidden), request.apply(missing));
-            }
+        for (Function<UUID, MockHttpServletRequestBuilder> request : postRequests()) {
+            assertSameAnswer(request.apply(namedPost), request.apply(missing));
         }
-        for (UUID hidden : List.of(anonymousComment, commentOnHiddenPost)) {
+        for (UUID hidden : List.of(namedComment, commentOnHiddenPost)) {
             assertSameAnswer(reportRequest("comment", hidden), reportRequest("comment", missing));
             assertSameAnswer(delete("/v2/community/comments/{id}", hidden),
                     delete("/v2/community/comments/{id}", missing));
@@ -889,12 +870,11 @@ class CommunityEndpointIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM community_post_likes", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM community_reports", Integer.class)).isZero();
 
-        // 차단 전 익명 글은 다른 사람의 글과 똑같이 답한다.
-        assertThat(changeLike(earlierPost, VIEWER, true)).isEqualTo(1);
-        assertThat(mvc.perform(delete("/v2/community/posts/{id}", earlierPost)
+        assertThat(changeLike(anonymousPost, VIEWER, true)).isEqualTo(1);
+        assertThat(mvc.perform(delete("/v2/community/posts/{id}", anonymousPost)
                         .header("Authorization", bearer(VIEWER)))
                 .andReturn().getResponse().getStatus()).isEqualTo(403);
-        report(VIEWER, earlierPost, "spam");
+        report(VIEWER, anonymousPost, "spam");
     }
 
     private static List<Function<UUID, MockHttpServletRequestBuilder>> postRequests() {

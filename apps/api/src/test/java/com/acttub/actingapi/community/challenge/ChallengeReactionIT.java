@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.community.challenge.app.AiReportRepository;
 import com.acttub.actingapi.community.challenge.app.EntryMedia;
 import com.acttub.actingapi.community.challenge.app.EntryFaceBackfill;
 import com.acttub.actingapi.community.challenge.app.EntryModerationModel;
@@ -61,7 +60,7 @@ class ChallengeReactionIT {
         @Bean @Primary EntryModerationModel stubModerationModel() {
             return new EntryModerationModel() {
                 @Override public boolean available() { return true; }
-                @Override public Output judge(AiReportRepository.Video video, String instruction) {
+                @Override public Output judge(EntryModerationModel.Video video, String instruction, String material) {
                     Object next = MODERATION.poll();
                     if (next == null) next = "{\"verdict\":\"pass\",\"category\":\"none\"}";
                     if (next instanceof RuntimeException failure) throw failure;
@@ -93,9 +92,6 @@ class ChallengeReactionIT {
     @Autowired EntryModerationWorker moderationWorker;
     @Autowired EntryModerationRepository moderationRepository;
     @Autowired EntryFaceBackfill faceBackfill;
-    @Autowired EntryModerationModel moderationModel;
-    @Autowired com.acttub.actingapi.platform.observability.LlmTelemetry llmTelemetry;
-    @Autowired com.acttub.actingapi.platform.observability.FailureReporter failureReporter;
     UUID me;
     String bearer;
     UUID challenge;
@@ -228,6 +224,22 @@ class ChallengeReactionIT {
         clock.advance(Duration.ofDays(1));
         response(post("/v2/entries/{id}/comments", entry).content(comment("다음 날")), 201);
         assertThat(LenientJson.asInt(response(get("/v2/entries/{id}", entry), 200).path("comment_count"))).isEqualTo(100);
+    }
+
+    /** 쓴 직후의 답도 목록도 같다. 다른 사람의 댓글에는 그대로 싣는다. */
+    @Test void challengeReact_theAuthorsCommentCarriesNoPhotoOnAnEntryWithTheFaceMasked() throws Exception {
+        UUID author = member("배우");
+        UUID entry = entry(challenge, author);
+        jdbc.update("UPDATE user_profiles SET photo_key=? WHERE user_id=?", "users/author/profile/photo.jpg", author);
+        jdbc.update("UPDATE user_profiles SET photo_key=? WHERE user_id=?", "users/me/profile/photo.jpg", me);
+        response(post("/v2/entries/{id}/comments", entry).content(comment("좋아요")), 201);
+        jdbc.update("UPDATE challenge_entries SET face_mosaic=true,mosaic_status='ready',mosaic_key='videos/masked.mp4' WHERE id=?", entry);
+
+        JsonNode byAuthor = response(post("/v2/entries/{id}/comments", entry).content(comment("고마워요")), 201, token(author));
+
+        assertThat(byAuthor.path("author").path("photo_url").isNull()).isTrue();
+        assertThat(response(get("/v2/entries/{id}/comments", entry), 200).path("comments").findValuesAsString("photo_url"))
+                .contains("https://play.test/users/me/profile/photo.jpg").doesNotContain("https://play.test/users/author/profile/photo.jpg");
     }
 
     @Test void challengeReact_onlyTheAuthorDeletesAndHiddenOwnCommentsStayVisibleToThem() throws Exception {
@@ -559,6 +571,8 @@ class ChallengeReactionIT {
         for (int i = 0; i < 3; i++) {
             Media.MODERATION.add(new IllegalStateException("model timeout"));
             assertThat(moderationWorker.runOnce()).isTrue();
+            assertThat(moderationWorker.runOnce()).as("바로 다시 집지 않는다").isFalse();
+            clock.advance(Duration.ofMinutes(10));
         }
         assertThat(moderationWorker.runOnce()).isFalse();
         assertThat(jdbc.queryForMap("SELECT status,moderation_status,moderation_attempts FROM challenge_entries WHERE id=?", broken))
@@ -604,7 +618,7 @@ class ChallengeReactionIT {
                 .containsEntry("moderation_status", "passed").containsEntry("face_visible", null);
     }
 
-    @Test void challengeModeration_faceBackfillIsOffByDefaultAndOnlyFillsTheFaceOfCheckedPublicEntries() {
+    @Test void challengeModeration_faceBackfillOnlyFillsTheFaceOfCheckedPublicEntries() {
         UUID checked = entry(challenge, member("검사 끝"));
         jdbc.update("UPDATE challenge_entries SET moderation_status='passed',moderation_model='old-model',moderated_at=?,"
                 + "moderation_attempts=1 WHERE id=?", java.sql.Timestamp.from(NOW.minus(Duration.ofDays(3))), checked);
@@ -620,14 +634,8 @@ class ChallengeReactionIT {
         var before = jdbc.queryForList("SELECT id,moderation_status,moderation_attempts,moderation_model,moderated_at,status "
                 + "FROM challenge_entries ORDER BY id");
 
-        // 기본(CHALLENGE_FACE_BACKFILL 없음)은 꺼짐이다.
-        assertThat(faceBackfill.runOnce()).isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM challenge_entries WHERE face_attempts>0 AND id<>?", Integer.class,
-                exhausted)).isZero();
-
-        var on = new EntryFaceBackfill(moderationRepository, moderationModel, failureReporter, llmTelemetry, true);
         Media.MODERATION.add("{\"face\":true}");
-        assertThat(on.runOnce()).isEqualTo(1);
+        assertThat(faceBackfill.runOnce()).isEqualTo(1);
         assertThat(jdbc.queryForMap("SELECT face_visible,face_attempts FROM challenge_entries WHERE id=?", checked))
                 .containsEntry("face_visible", true).containsEntry("face_attempts", 1);
         // 판정·숨김·순서에 쓰이는 칸은 그대로다.
@@ -639,16 +647,16 @@ class ChallengeReactionIT {
                     .containsEntry("face_visible", null).containsEntry("face_attempts", 0);
         }
         assertThat(jdbc.queryForObject("SELECT face_visible FROM challenge_entries WHERE id=?", Boolean.class, known)).isFalse();
-        assertThat(on.runOnce()).isZero();
+        assertThat(faceBackfill.runOnce()).isZero();
 
         // 얼굴 답을 못 받으면 건너뛰고, 세 번 시도한 뒤에는 더 묻지 않는다.
         UUID mute = entry(challenge, member("답 없음"));
         jdbc.update("UPDATE challenge_entries SET moderation_status='review' WHERE id=?", mute);
         for (int i = 0; i < 3; i++) {
             Media.MODERATION.add(i == 0 ? "모르겠어요" : "{\"verdict\":\"pass\"}");
-            assertThat(on.runOnce()).isEqualTo(1);
+            assertThat(faceBackfill.runOnce()).isEqualTo(1);
         }
-        assertThat(on.runOnce()).isZero();
+        assertThat(faceBackfill.runOnce()).isZero();
         assertThat(jdbc.queryForMap("SELECT face_visible,face_attempts,moderation_status FROM challenge_entries WHERE id=?", mute))
                 .containsEntry("face_visible", null).containsEntry("face_attempts", 3)
                 .containsEntry("moderation_status", "review");

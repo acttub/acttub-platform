@@ -1,6 +1,7 @@
 package com.acttub.actingapi.community.community;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.profile.app.AccountCleanupLedger;
 import com.acttub.actingapi.community.community.app.CommunityImageService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
@@ -50,6 +52,7 @@ class CommunityImageIT {
     @Autowired MutableClock clock;
     @Autowired FakeObjectStorage storage;
     @Autowired CommunityImageService images;
+    @Autowired AccountCleanupLedger cleanup;
 
     UUID me;
     UUID other;
@@ -69,7 +72,7 @@ class CommunityImageIT {
                 "{\"mime_type\":\"image/jpeg\",\"size_bytes\":1000}", 201);
         UUID imageId = UUID.fromString(upload.path("image_id").stringValue(null));
         String objectKey = objectKey(imageId);
-        assertThat(objectKey).startsWith("community/" + me + "/").endsWith(".jpg");
+        assertThat(objectKey).isEqualTo("community/" + imageId.toString().replace("-", "") + ".jpg");
         assertThat(upload.path("upload_url").stringValue(null)).isEqualTo("https://storage.test/put/" + objectKey);
         assertThat(upload.path("upload_headers").path("Content-Type").stringValue(null)).isEqualTo("image/jpeg");
         assertThat(Instant.parse(upload.path("expires_at").stringValue(null))).isEqualTo(clock.instant().plus(Duration.ofMinutes(30)));
@@ -92,6 +95,34 @@ class CommunityImageIT {
         UUID late = begin(me);
         clock.advance(Duration.ofMinutes(31));
         assertThat(detail(post("/v2/community/images/{id}/complete", late), me, null, 409)).isEqualTo("upload_intent_expired");
+    }
+
+    @Test
+    void aPhotoLosesItsLocationWhetherOrNotTheAppConfirmsIt() throws Exception {
+        for (boolean confirmed : List.of(true, false)) {
+            byte[] photo = storage.putPhoto("sample.jpg", "jpg");
+            UUID id = begin(me, photo.length);
+            storage.putPhoto(objectKey(id), "jpg");
+            if (confirmed) {
+                json(post("/v2/community/images/{id}/complete", id), me, null, 200);
+            }
+            json(post("/v2/community/posts"), me, write(List.of(id)), 201);
+
+            assertThat(stored(objectKey(id))).as("확인을 불렀나: %s", confirmed).doesNotContain("FakeMake");
+        }
+
+        String postId = json(post("/v2/community/posts"), me, write(List.of()), 201).path("id").stringValue(null);
+        UUID added = begin(me, storage.putPhoto("sample.jpg", "jpg").length);
+        storage.putPhoto(objectKey(added), "jpg");
+        json(patch("/v2/community/posts/{id}", postId), me,
+                "{\"title\":\"사진 글\",\"body\":\"본문\",\"image_ids\":[\"" + added + "\"]}", 200);
+        assertThat(stored(objectKey(added))).as("고치기로 붙인 사진").doesNotContain("FakeMake");
+
+        UUID broken = begin(me);
+        storage.objects.put(objectKey(broken), 1000L);
+        storage.heads.put(objectKey(broken), "not a photo".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(detail(post("/v2/community/images/{id}/complete", broken), me, null, 415)).isEqualTo("unsupported_media_type");
+        assertThat(detail(post("/v2/community/posts"), me, write(List.of(broken)), 400)).isEqualTo("invalid_image");
     }
 
     @Test
@@ -195,6 +226,92 @@ class CommunityImageIT {
         assertThat(storage.objects).doesNotContainKey(looseKey).containsKey(objectKey(attached));
     }
 
+    /** 응답을 글자로 펴서 본다 — 어느 칸(주소 포함)에도 글쓴이의 id 가 없다. */
+    @Test
+    void anonymousPostsNeverCarryTheAuthorIdAnywhere() throws Exception {
+        String postId = json(post("/v2/community/posts"), me, anonymous(List.of(uploaded(me))), 201).path("id").stringValue(null);
+        json(post("/v2/community/posts/{id}/comments", postId), me, "{\"body\":\"덧붙여요\",\"anonymous\":true}", 201);
+
+        for (String path : List.of("/v2/community/posts/" + postId, "/v2/community/posts", "/v2/community/posts/" + postId + "/comments")) {
+            assertThat(perform(get(path), other, null).getContentAsString()).as(path).contains(postId).doesNotContain(me.toString());
+        }
+        assertThat(json(get("/v2/community/posts/{id}", postId), other, null, 200).path("images")).hasSize(1);
+    }
+
+    @Test
+    void legacyKeysOnAnonymousPostsAreHiddenFromOthersUntilRenamed() throws Exception {
+        UUID image = legacy(me);
+        UUID named = legacy(me);
+        String legacyKey = objectKey(image);
+        String namedKey = objectKey(named);
+        String postId = json(post("/v2/community/posts"), me, anonymous(List.of(image)), 201).path("id").stringValue(null);
+        String namedPost = json(post("/v2/community/posts"), me, write(List.of(named)), 201).path("id").stringValue(null);
+
+        assertThat(json(get("/v2/community/posts/{id}", postId), other, null, 200).path("images")).isEmpty();
+        assertThat(perform(get("/v2/community/posts/{id}", postId), other, null).getContentAsString()).doesNotContain(me.toString());
+        assertThat(ids(json(get("/v2/community/posts/{id}", postId), me, null, 200).path("images"))).containsExactly(image.toString());
+        assertThat(ids(json(get("/v2/community/posts/{id}", namedPost), other, null, 200).path("images"))).containsExactly(named.toString());
+
+        // 촬영 정보를 지우기 전에 올린 사진이다.
+        storage.putPhoto(legacyKey, "jpg");
+        assertThat(stored(legacyKey)).contains("FakeMake");
+        // 저장소의 답을 받지 못하면 그대로 두고 다음 차례에 다시 한다.
+        storage.afterCopy = key -> {
+            throw new IllegalStateException("no answer from the storage");
+        };
+        assertThatThrownBy(() -> images.renameAnonymous()).isInstanceOf(IllegalStateException.class);
+        assertThat(objectKey(image)).isEqualTo(legacyKey);
+        storage.afterCopy = null;
+        clock.advance(Duration.ofMinutes(31));
+        // 앞서 복사만 하고 꺼졌어도 결과가 같다.
+        String renamedKey = "community/" + image.toString().replace("-", "") + ".jpg";
+        storage.objects.put(renamedKey, 1000L);
+        assertThat(images.renameAnonymous()).isEqualTo(1);
+        assertThat(images.renameAnonymous()).isZero();
+
+        assertThat(objectKey(image)).isEqualTo(renamedKey);
+        assertThat(stored(renamedKey)).as("옮기면서 촬영 정보를 지운다").doesNotContain("FakeMake");
+        assertThat(objectKey(named)).as("실명 글의 사진은 그대로다").isEqualTo(namedKey);
+        assertThat(storage.objects).containsKeys(renamedKey, namedKey).doesNotContainKey(legacyKey);
+        assertThat(ids(json(get("/v2/community/posts/{id}", postId), other, null, 200).path("images"))).containsExactly(image.toString());
+    }
+
+    @Test
+    void deletingAPostRemovesACopyLeftHalfwayThroughTheRename() throws Exception {
+        UUID image = legacy(me);
+        String postId = json(post("/v2/community/posts"), me, anonymous(List.of(image)), 201).path("id").stringValue(null);
+        storage.objects.put("community/" + image.toString().replace("-", "") + ".jpg", 1000L);
+
+        assertThat(perform(delete("/v2/community/posts/{id}", postId), me, null).getStatus()).isEqualTo(204);
+        assertThat(storage.objects).isEmpty();
+    }
+
+    /** 올리기 주소는 사진을 붙인 뒤에도 시한까지 쓸 수 있다. */
+    @Test
+    void aPhotoSentAgainAfterItsRowIsGoneIsDeletedWhenTheAddressExpires() throws Exception {
+        for (String how : List.of("글 지우기", "고치면서 떼기", "탈퇴")) {
+            storage.clear();
+            UUID author = member("지울 사람");
+            UUID image = uploaded(author);
+            String key = objectKey(image);
+            String postId = json(post("/v2/community/posts"), author, write(List.of(image)), 201).path("id").stringValue(null);
+            switch (how) {
+                case "글 지우기" -> perform(delete("/v2/community/posts/{id}", postId), author, null);
+                case "고치면서 떼기" -> json(patch("/v2/community/posts/{id}", postId), author,
+                        "{\"title\":\"사진 글\",\"body\":\"본문\",\"image_ids\":[]}", 200);
+                default -> json(delete("/v2/me"), author, null, 200);
+            }
+            assertThat(storage.objects).as(how).isEmpty();
+
+            storage.put(key);
+            cleanup.runDue();
+            assertThat(storage.objects).as(how + ": 주소가 살아 있는 동안은 기다린다").containsKey(key);
+            clock.advance(Duration.ofMinutes(31));
+            cleanup.runDue();
+            assertThat(storage.objects).as(how).isEmpty();
+        }
+    }
+
     @Test
     void pendingUploadsAreCappedPerPerson() throws Exception {
         for (int i = 0; i < 20; i++) {
@@ -205,11 +322,30 @@ class CommunityImageIT {
         begin(other);
     }
 
+    @Test
+    void uploadsThatNeverArrivedStopCountingOnceTheirTimeIsUp() throws Exception {
+        uploaded(me);
+        for (int i = 0; i < 19; i++) {
+            begin(me);
+        }
+        clock.advance(Duration.ofMinutes(31));
+
+        for (int i = 0; i < 19; i++) {
+            begin(me);
+        }
+        assertThat(detail(post("/v2/community/images"), me, "{\"mime_type\":\"image/jpeg\",\"size_bytes\":1000}", 429))
+                .as("올라온 한 장은 붙이거나 지워질 때까지 센다").isEqualTo("too_many_pending_images");
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     private UUID begin(UUID user) throws Exception {
+        return begin(user, 1000);
+    }
+
+    private UUID begin(UUID user, int sizeBytes) throws Exception {
         return UUID.fromString(json(post("/v2/community/images"), user,
-                "{\"mime_type\":\"image/jpeg\",\"size_bytes\":1000}", 201).path("image_id").stringValue(null));
+                "{\"mime_type\":\"image/jpeg\",\"size_bytes\":" + sizeBytes + "}", 201).path("image_id").stringValue(null));
     }
 
     private UUID uploaded(UUID user) throws Exception {
@@ -217,6 +353,23 @@ class CommunityImageIT {
         storage.objects.put(objectKey(id), 1000L);
         json(post("/v2/community/images/{id}/complete", id), user, null, 200);
         return id;
+    }
+
+    /** 키를 바꾸기 전에 올린 사진. */
+    private UUID legacy(UUID user) throws Exception {
+        UUID id = uploaded(user);
+        String key = "community/" + user + "/" + id.toString().replace("-", "") + ".jpg";
+        storage.objects.put(key, storage.objects.remove(objectKey(id)));
+        jdbc.update("UPDATE community_post_images SET object_key=? WHERE id=?", key, id);
+        return id;
+    }
+
+    private String stored(String key) {
+        return new String(storage.heads.get(key), java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
+    private String anonymous(List<UUID> imageIds) throws Exception {
+        return write(imageIds).replaceFirst("\\{", "{\"anonymous\":true,");
     }
 
     private String objectKey(UUID imageId) {

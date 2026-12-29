@@ -5,9 +5,12 @@ import static com.acttub.actingapi.community.challenge.adapter.db.Cursors.encode
 import static com.acttub.actingapi.community.challenge.adapter.db.Cursors.invalidCursor;
 import static com.acttub.actingapi.community.challenge.adapter.db.EntryCards.number;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +28,7 @@ import com.acttub.actingapi.platform.schema.AiJobKind;
 import com.acttub.actingapi.platform.schema.ChallengeEntryStatus;
 import com.acttub.actingapi.platform.schema.ChallengeEntryVisibility;
 import com.acttub.actingapi.platform.schema.ChallengeModeration;
+import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
@@ -66,6 +70,8 @@ class PostgresEntryRepository implements EntryRepository {
 
     private final PendingUploads pendingUploads;
 
+    private final FixedWindowRateLimiter limiter;
+
     PostgresEntryRepository(EntityManager em, ChallengeEntryJpaRepository entries, ChallengeJpaRepository challenges,
                             NotificationJpaRepository notifications, EntryAiReportJpaRepository aiReports, EntryLikeJpaRepository likes,
                             EntrySaveJpaRepository saves, EntryCommentJpaRepository comments, EntryReportJpaRepository reports,
@@ -74,7 +80,9 @@ class PostgresEntryRepository implements EntryRepository {
                             PlatformTransactionManager transactions, FailureReporter failures, VideoObjectCleanup cleanup,
                             UnseenEntryBoost unseen, AiJobLedger jobs,
                             AccountRowLock accountRows,
-                            PendingUploads pendingUploads) {
+                            PendingUploads pendingUploads,
+                            FixedWindowRateLimiter limiter) {
+        this.limiter = limiter;
         this.pendingUploads = pendingUploads;
         this.accountRows = accountRows;
         this.em = em; this.entries = entries; this.challenges = challenges; this.notifications = notifications;
@@ -138,7 +146,7 @@ class PostgresEntryRepository implements EntryRepository {
         entries.insert(id, challengeId, owner, entry.videoId(), entry.caption(),
                 open ? ChallengeEntryVisibility.PUBLIC : ChallengeEntryVisibility.PRIVATE, open ? now : null,
                 ChallengeEntryStatus.VISIBLE, requestId, fingerprint, now, entry.faceMosaic(), entry.faceMosaic() ? "pending" : null,
-                open ? "pending" : null);
+                entry.faceMosaic() ? now : null, open ? "pending" : null, open ? now : null);
         return new Creation(cards.mine(owner, id), true);
     }
 
@@ -172,8 +180,14 @@ class PostgresEntryRepository implements EntryRepository {
             entries.unpublish(entryId, now);
         }
         // 공개 참여작 AI 검사(SOMA-907): 처음 공개되거나 공개 중 캡션이 바뀌면 다시 검사 차례로 둔다. 영상은 바뀌지 않으므로
-        // 한 번 본 참여작을 비공개→공개로 다시 여는 것만으로는 검사하지 않는다.
-        entries.queueModeration(entryId, captionChanged);
+        // 한 번 본 참여작을 비공개→공개로 다시 여는 것만으로는 검사하지 않는다. 비공개 중에 캡션을 바꿨으면 다음 공개 때 검사한다.
+        boolean queued = entries.queueModeration(entryId, captionChanged, now) > 0;
+        // 처음 공개하는 참여작의 첫 검사는 하루 참여 한도가 묶는다. 그 밖은 다시 검사하는 것이라 따로 센다.
+        if (queued && entry.publishedAt() != null
+                && !limiter.allow("entry-recheck:" + owner, ChallengeRules.DAILY_RECHECKS, Duration.ofDays(1))) {
+            throw new ApiException(429, "daily_entry_limit");
+        }
+        if (captionChanged) entries.forgetModeration(entryId);
         return cards.mine(owner, entryId);
     }
 
@@ -198,8 +212,8 @@ class PostgresEntryRepository implements EntryRepository {
     }
 
     /**
-     * 얼굴 모자이크를 켜고 끈다(잠근 본인 참여작). 켜면 새로 만든다 — 이미 만드는 중이거나 준비됐으면 그대로이고, 실패한
-     * 것은 시도 횟수를 비워 다시 만든다. 끄면 만든 사본을 정리 장부에 올린다. 상태가 바뀌면 만들어 둔 공유 프레임도 정리한다.
+     * 얼굴 모자이크를 켜고 끈다(잠근 본인 참여작). 켜면 새로 만든다 — 이미 만드는 중이거나 준비됐으면 그대로이고, 실패했거나
+     * 얼굴을 못 찾은 것은 시도 횟수를 비워 다시 만든다. 끄면 만든 사본을 정리 장부에 올린다. 상태가 바뀌면 만들어 둔 공유 프레임도 정리한다.
      */
     private void mosaic(UUID owner, UUID entryId, boolean on, Instant now) {
         if (on) {
@@ -286,18 +300,23 @@ class PostgresEntryRepository implements EntryRepository {
                         JOIN users u ON u.id=e.user_id
                         JOIN videos v ON v.id=e.video_id
                         WHERE e.mosaic_status='pending' AND e.mosaic_attempts<:max AND e.status<>'deleted'
+                          AND (e.mosaic_next_at IS NULL OR e.mosaic_next_at<=:now)
                           AND u.status='active' AND v.purged_at IS NULL
-                        ORDER BY e.created_at,e.id
+                        ORDER BY e.mosaic_next_at NULLS FIRST,e.created_at,e.id
                         LIMIT 1
                         FOR UPDATE OF e SKIP LOCKED
                     ), claimed AS (
-                        UPDATE challenge_entries SET mosaic_attempts=mosaic_attempts+1
+                        UPDATE challenge_entries SET mosaic_attempts=mosaic_attempts+1,
+                               mosaic_next_at=CASE WHEN mosaic_attempts=0 THEN CAST(:soon AS timestamptz) ELSE CAST(:later AS timestamptz) END
                         FROM next WHERE challenge_entries.id=next.id
                         RETURNING challenge_entries.id,challenge_entries.user_id,challenge_entries.video_id,
                                   challenge_entries.mosaic_attempts
                     )
                     SELECT c.id,c.user_id,c.mosaic_attempts,v.object_key FROM claimed c JOIN videos v ON v.id=c.video_id
-                    """, Tuple.class).setParameter("max", maxAttempts));
+                    """, Tuple.class).setParameter("max", maxAttempts).setParameter("now", now.atOffset(ZoneOffset.UTC))
+                    // 집을 때 다음 시각까지 적는다 — 실패하거나 도중에 죽어도 그때까지는 다른 참여작이 집힌다.
+                    .setParameter("soon", now.plus(ChallengeRules.RETRY_SOON).atOffset(ZoneOffset.UTC))
+                    .setParameter("later", now.plus(ChallengeRules.RETRY_LATER).atOffset(ZoneOffset.UTC)));
             if (rows.isEmpty()) return null;
             Tuple row = rows.getFirst();
             return new MosaicJob(row.get("id", UUID.class), row.get("user_id", UUID.class), row.get("object_key", String.class),
@@ -337,19 +356,24 @@ class PostgresEntryRepository implements EntryRepository {
     }
 
     @Override
-    public void skipMosaic(MosaicJob job, Instant now) {
-        transaction.executeWithoutResult(tx -> entries.skipMosaic(job.entryId(), job.attempts(), now));
+    public void missFace(MosaicJob job, Instant now) {
+        transaction.executeWithoutResult(tx -> {
+            if (entries.missFace(job.entryId(), job.attempts(), now) > 0) entries.openFaceless(job.entryId(), now);
+        });
     }
 
     @Override @Transactional
-    public boolean view(UUID viewer, UUID entryId, UUID eventId, Instant now) {
+    public boolean view(UUID viewer, UUID entryId, Instant now) {
         var rows = NativeTuples.list(em.createNativeQuery(
                 "SELECT e.user_id " + ChallengeVisibility.ENTRY_FROM + " WHERE e.id=:id AND ("
                         + "e.user_id=:viewer OR (" + ChallengeVisibility.PUBLIC_ENTRY + " AND " + ChallengeVisibility.UNBLOCKED + "))",
                 Tuple.class).setParameter("id", entryId).setParameter("viewer", viewer));
         if (rows.isEmpty()) throw new ApiException(404, "entry_not_found");
         if (viewer.equals(rows.getFirst().get("user_id", UUID.class))) return false;
-        if (viewEvents.insertUnlessSeen(eventId, entryId, viewer, now) == 0) return false;
+        // 사건 id 를 참여작·보는 사람·한국 날짜로 정해 하루에 한 번만 센다.
+        UUID today = UUID.nameUUIDFromBytes(("view|" + entryId + "|" + viewer + "|" + ChallengeRules.koreanMidnight(now))
+                .getBytes(StandardCharsets.UTF_8));
+        if (viewEvents.insertUnlessSeen(today, entryId, viewer, now) == 0) return false;
         entries.countView(entryId);
         return true;
     }
@@ -415,8 +439,7 @@ class PostgresEntryRepository implements EntryRepository {
         }
         List<UUID> ids = NativeTuples.list(query).stream().map(row -> row.get("id", UUID.class)).toList();
         boolean more = ids.size() > ChallengeRules.ENTRY_PAGE;
-        List<MyEntry> entries = ids.subList(0, Math.min(ids.size(), ChallengeRules.ENTRY_PAGE)).stream()
-                .map(id -> cards.mine(owner, id)).toList();
+        List<MyEntry> entries = cards.mine(owner, ids.subList(0, Math.min(ids.size(), ChallengeRules.ENTRY_PAGE)));
         String next = more ? encode("M", owner.toString(), entries.getLast().createdAt().toString(),
                 entries.getLast().id().toString()) : null;
         return new MyEntries(new Counts(number(counts, "all_count"), number(counts, "public_count"),
@@ -520,8 +543,7 @@ class PostgresEntryRepository implements EntryRepository {
                 order = boosted.order();
                 ranks = boosted.ranks();
             }
-            snapshot = UUID.randomUUID();
-            snapshots.insert(snapshot, challengeId, viewer, basis, order.toArray(UUID[]::new), ranks.toArray(Integer[]::new), now);
+            snapshot = hold(viewer, challengeId, basis, order.toArray(UUID[]::new), ranks.toArray(Integer[]::new), now);
             offset = 0;
             if (fromEntry != null) {
                 offset = order.indexOf(fromEntry);
@@ -547,6 +569,19 @@ class PostgresEntryRepository implements EntryRepository {
         }
         var page = cards.cards(viewer, picked, rankOf, null, false);
         return new EntryPage(page, nextOffset == null ? null : encode("S", snapshot.toString(), Integer.toString(nextOffset)), state);
+    }
+
+    /**
+     * 순서를 굳히고 그 id 를 돌려준다. 바로 앞에 굳힌 것과 순서·순위가 같으면 그 행의 시각만 지금으로 바꿔 다시 쓴다 — 새로 고칠
+     * 때마다 행이 쌓이지 않는다.
+     */
+    private UUID hold(UUID viewer, UUID challengeId, String basis, UUID[] order, Integer[] ranks, Instant now) {
+        var last = snapshots.findFirstByChallengeIdAndViewerIdAndBasisOrderByCreatedAtDesc(challengeId, viewer, basis);
+        if (last.isPresent() && Arrays.equals(last.get().getEntryIds(), order) && Arrays.equals(last.get().getRanks(), ranks)
+                && snapshots.hold(last.get().getId(), now) == 1) return last.get().getId();
+        UUID id = UUID.randomUUID();
+        snapshots.insert(id, challengeId, viewer, basis, order, ranks, now);
+        return id;
     }
 
     /**

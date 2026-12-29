@@ -122,6 +122,8 @@ class NotificationStoreIT {
         event(me, "entry_commented", fan, entry, visibleComment, "comment:" + visibleComment, "commented", now.minusSeconds(40));
         event(me, "challenge_ended", null, null, null, "ended:" + challenge, "ended", now.minusSeconds(30));
         event(me, "entry_ai_report_ready", null, entry, null, "ai_report:1", "report", now.minusSeconds(20));
+        assertThat(notifications.unread(me, now)).as("지운 AI 리포트의 옛 알림은 세지 않는다").isEqualTo(3);
+        likeEvent(me, "liked-again", now.minusSeconds(20));
         likeEvent(db.member("남"), "theirs", now.minusSeconds(60));
         assertThat(notifications.unread(me, now)).isEqualTo(4);
 
@@ -193,6 +195,18 @@ class NotificationStoreIT {
         assertThat(push(third)).isEqualTo("skipped");
         assertThat(db.instant("SELECT push_attempted_at FROM notifications WHERE id=?", third)).isNull();
         assertThat(db.count("notification_pushes")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("dispatch: 문구의 이름은 저장된 차례와 상관없이 가장 나중에 일어난 사건의 사람이다")
+    void dispatchNamesTheLatestActor() {
+        UUID late = db.member("늦은 팬");
+        UUID early = db.member("이른 팬");
+        due(event(me, "entry_liked", late, entry, null, "like:" + like(entry, late), "g1", now.minusSeconds(10)), now);
+        due(event(me, "entry_liked", early, entry, null, "like:" + like(entry, early), "g1", now.minusSeconds(60)), now);
+
+        assertThat(notifications.dispatch(now, 10)).singleElement()
+                .satisfies(push -> assertThat(push.body()).startsWith("늦은 팬님"));
     }
 
     @Test
@@ -317,6 +331,10 @@ class NotificationStoreIT {
             assertThat(group.actorName()).isEqualTo("팬");
             assertThat(group.commentId()).isEqualTo(visible);
         });
+
+        db.jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", fan);
+        assertThat(notifications.inbox(me, null, now).groups()).singleElement()
+                .satisfies(group -> assertThat(group.actorName()).isEqualTo("탈퇴한 사용자"));
     }
 
     // ---- 문장 ----
@@ -351,9 +369,8 @@ class NotificationStoreIT {
 
         UUID comment = comment(entry, fan, "댓글");
         event(me, "entry_commented", fan, entry, comment, "comment:" + comment, "g3", now.minusSeconds(5));
-        List<String> inbox = db.statementsOf(() -> notifications.inbox(me, null, now));
-        assertThat(inbox).as("묶음 조회 하나, 이어서 묶음마다 이름과(댓글이면) 앞부분").hasSize(4);
-        assertThat(inbox.subList(1, 4)).containsExactly("select users", "select entry_comments", "select users");
+        assertThat(notifications.inbox(me, null, now).groups()).hasSizeGreaterThan(1);
+        assertThat(db.statementsOf(() -> notifications.inbox(me, null, now))).as("묶음이 몇이든 한 문장").hasSize(1);
     }
 
     // ---- 도움 ----

@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.regex.Pattern;
 import com.acttub.actingapi.community.challenge.app.EntryRepository.ShareFrameSource;
 import com.acttub.actingapi.community.challenge.domain.ShareFrames;
 import com.acttub.actingapi.library.video.app.VideoObjectCleanup;
@@ -27,6 +28,8 @@ import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 
 /** 프레임 영상 요청의 상태(만드는 중·준비·실패)와 캐시, 미리보기 (challenge.entry 공유 프레임, SOMA-1156). */
 class EntryShareFrameServiceTest {
@@ -50,6 +53,12 @@ class EntryShareFrameServiceTest {
     private final EntryShareFrameService service = new EntryShareFrameService(entries, frames, media, cleanup, failures, executor,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
+    /** 이 이름에 새 id 를 붙인 키. */
+    private static String freshOf(String name) {
+        int dot = name.lastIndexOf('.');
+        return ArgumentMatchers.matches("^" + Pattern.quote(name.substring(0, dot)) + "-[0-9a-f-]{36}" + Pattern.quote(name.substring(dot)) + "$");
+    }
+
     @Test void aMadeFrameIsReadyAtOnce() {
         String key = ShareFrames.videoKey(ORIGINAL, ENTRY, ShareFrames.Frame.WHITE, false);
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of(key)));
@@ -64,7 +73,7 @@ class EntryShareFrameServiceTest {
     @Test void theFirstRequestStartsOneRenderAndPollsSeeRenderingUntilItIsAttached() {
         String key = ShareFrames.videoKey(ORIGINAL, ENTRY, ShareFrames.Frame.BLUE, false);
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of()));
-        when(entries.attachShareFrame(any(), eq(key), eq(NOW))).thenReturn(List.of());
+        when(entries.attachShareFrame(any(), freshOf(key), eq(NOW))).thenReturn(List.of());
         assertThat(service.video(OWNER, ENTRY, "blue").status()).isEqualTo("rendering");
         assertThat(service.video(OWNER, ENTRY, "blue").status()).isEqualTo("rendering");
         assertThat(queued).as("같은 프레임은 한 번만 맡긴다").hasSize(1);
@@ -72,19 +81,20 @@ class EntryShareFrameServiceTest {
 
         queued.removeFirst().run();
         var card = new ShareFrames.Card(ShareFrames.Frame.BLUE, "괜찮아", 2, "WooYoung", "2026.11.02");
-        verify(frames).renderVideo(card, ORIGINAL, key);
-        verify(entries).attachShareFrame(source(false, List.of()), key, NOW);
+        var made = ArgumentCaptor.forClass(String.class);
+        verify(frames).renderVideo(eq(card), eq(ORIGINAL), made.capture());
+        verify(entries).attachShareFrame(eq(source(false, List.of())), freshOf(key), eq(NOW));
         verify(cleanup).attemptObjectDelete(List.of());
 
-        when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of(key)));
-        when(media.playbackUrl(key)).thenReturn("https://get/" + key);
-        assertThat(service.video(OWNER, ENTRY, "blue").status()).isEqualTo("ready");
+        when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of(made.getValue())));
+        when(media.playbackUrl(made.getValue())).thenReturn("https://get/made");
+        assertThat(service.video(OWNER, ENTRY, "blue").videoUrl()).isEqualTo("https://get/made");
     }
 
     @Test void aFailedRenderIsReportedToldOnceAndThenRetried() {
         String key = ShareFrames.videoKey(ORIGINAL, ENTRY, ShareFrames.Frame.BLACK, false);
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of()));
-        doThrow(new IllegalStateException("ffmpeg")).when(frames).renderVideo(any(), any(), eq(key));
+        doThrow(new IllegalStateException("ffmpeg")).when(frames).renderVideo(any(), any(), freshOf(key));
         service.video(OWNER, ENTRY, "black");
         queued.removeFirst().run();
         verify(failures).report(any(IllegalStateException.class), eq(new FailureContext("EntryShareFrameService.render", ENTRY)));
@@ -111,7 +121,7 @@ class EntryShareFrameServiceTest {
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(true, List.of()));
         service.video(OWNER, ENTRY, "white");
         queued.removeFirst().run();
-        verify(frames).renderVideo(any(), eq(MOSAIC), eq(key));
+        verify(frames).renderVideo(any(), eq(MOSAIC), freshOf(key));
     }
 
     @Test void unknownFramesAreRejectedBeforeAnythingIsRead() {
@@ -130,22 +140,66 @@ class EntryShareFrameServiceTest {
     @Test void thePreviewIsMadeOnceInTheRequestAndThenServedFromItsKey() {
         String key = ShareFrames.previewKey(ORIGINAL, ENTRY, ShareFrames.Frame.WHITE, false);
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of()));
-        when(entries.attachShareFrame(any(), eq(key), eq(NOW))).thenReturn(List.of());
-        when(media.playbackUrl(key)).thenReturn("https://get/" + key);
-        assertThat(service.preview(OWNER, ENTRY, "white").imageUrl()).isEqualTo("https://get/" + key);
-        verify(frames).renderPreview(any(), eq(ORIGINAL), eq(key));
-        verify(entries).attachShareFrame(any(), eq(key), eq(NOW));
+        when(entries.attachShareFrame(any(), freshOf(key), eq(NOW))).thenReturn(List.of());
+        when(media.playbackUrl(freshOf(key))).thenReturn("https://get/made");
+        assertThat(service.preview(OWNER, ENTRY, "white").imageUrl()).isEqualTo("https://get/made");
+        verify(frames).renderPreview(any(), eq(ORIGINAL), freshOf(key));
+        verify(entries).attachShareFrame(any(), freshOf(key), eq(NOW));
 
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of(key)));
         service.preview(OWNER, ENTRY, "white");
         verify(frames, times(1)).renderPreview(any(), any(), any());
     }
 
+    @Test void previewsAskedForTogetherAreMadeOnceAndAtMostTwoAtATime() throws Exception {
+        when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of()));
+        when(media.playbackUrl(any())).thenAnswer(call -> "https://get/" + call.getArgument(0));
+        var running = new java.util.concurrent.atomic.AtomicInteger();
+        var most = new java.util.concurrent.atomic.AtomicInteger();
+        var started = new java.util.concurrent.Semaphore(0);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            most.accumulateAndGet(running.incrementAndGet(), Math::max);
+            started.release();
+            assertThat(release.await(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            running.decrementAndGet();
+            return null;
+        }).when(frames).renderPreview(any(), any(), any());
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var asked = new ArrayList<java.util.concurrent.Future<String>>();
+            for (String frame : List.of("white", "white", "blue", "blue", "black", "black")) {
+                asked.add(pool.submit(() -> service.preview(OWNER, ENTRY, frame).imageUrl()));
+            }
+            assertThat(started.tryAcquire(2, 20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            // 여섯 요청이 모두 원본을 읽고 자리나 앞의 결과를 기다릴 때까지. 만드는 둘은 자리를 얻은 뒤 한 번 더 읽는다.
+            verify(entries, org.mockito.Mockito.timeout(20_000).times(8)).shareFrameSource(OWNER, ENTRY);
+            Thread.sleep(200);
+            release.countDown();
+            for (int i = 0; i < asked.size(); i += 2) {
+                assertThat(asked.get(i).get(20, java.util.concurrent.TimeUnit.SECONDS))
+                        .isEqualTo(asked.get(i + 1).get(20, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        }
+        verify(frames, times(3)).renderPreview(any(), any(), any());
+        assertThat(most).hasValue(EntryShareFrameService.PREVIEWS_AT_ONCE);
+    }
+
+    @Test void aFailedPreviewIsToldAndTheNextRequestTriesAgain() {
+        when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of()));
+        for (int i = 0; i < EntryShareFrameService.PREVIEWS_AT_ONCE + 1; i++) {
+            doThrow(new IllegalStateException("ffmpeg")).when(frames).renderPreview(any(), any(), any());
+            assertThatThrownBy(() -> service.preview(OWNER, ENTRY, "white")).isInstanceOf(IllegalStateException.class).hasMessage("ffmpeg");
+        }
+        org.mockito.Mockito.doNothing().when(frames).renderPreview(any(), any(), any());
+        service.preview(OWNER, ENTRY, "white");
+        verify(entries, times(1)).attachShareFrame(any(), any(), any());
+    }
+
     @Test void theNonePreviewHasNoFrame() {
         String key = ShareFrames.previewKey(ORIGINAL, ENTRY, null, false);
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(source(false, List.of()));
         service.preview(OWNER, ENTRY, "none");
-        verify(frames).renderPreview(new ShareFrames.Card(null, "괜찮아", 2, "WooYoung", "2026.11.02"), ORIGINAL, key);
+        verify(frames).renderPreview(eq(new ShareFrames.Card(null, "괜찮아", 2, "WooYoung", "2026.11.02")), eq(ORIGINAL), freshOf(key));
     }
 
     @Test void aFaceBlurThatIsNotReadyYetIsNotFramedOnTheOriginal() {
@@ -162,7 +216,7 @@ class EntryShareFrameServiceTest {
         String key = ShareFrames.previewKey(ORIGINAL, ENTRY, null, false);
         when(entries.shareFrameSource(OWNER, ENTRY)).thenReturn(pending(List.of()));
         service.preview(OWNER, ENTRY, "none");
-        verify(frames).renderPreview(any(), eq(ORIGINAL), eq(key));
+        verify(frames).renderPreview(any(), eq(ORIGINAL), freshOf(key));
     }
 
     @Test void aMemberChallengeHasNoEpisodeOnTheCard() {

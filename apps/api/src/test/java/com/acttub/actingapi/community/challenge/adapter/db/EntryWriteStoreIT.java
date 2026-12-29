@@ -142,7 +142,7 @@ class EntryWriteStoreIT {
     // ---- 고치기 ----
 
     @Test
-    @DisplayName("update: 캡션이 바뀌면 내용 버전을 올리고 공개 중이면 다시 검사 차례로 둔다. 같은 캡션은 그대로다. 빈 문자열은 캡션을 지운다")
+    @DisplayName("update: 캡션이 바뀌면 내용 버전을 올리고 공개 중이면 다시, 비공개면 다음 공개 때 검사 차례로 둔다. 같은 캡션은 그대로다. 빈 문자열은 캡션을 지운다")
     void updateCaption() {
         UUID entry = db.entry(challenge, owner, now.minus(Duration.ofHours(1)));
         db.jdbc.update("UPDATE challenge_entries SET caption='처음',moderation_status='passed',moderation_attempts=2 WHERE id=?", entry);
@@ -162,7 +162,9 @@ class EntryWriteStoreIT {
         MyEntry cleared = entries.update(owner, entry, "", null, null, now.plusSeconds(1));
         assertThat(cleared.caption()).isNull();
         assertThat(cleared.contentVersion()).isEqualTo(3);
-        assertThat(moderation(entry)).as("비공개면 검사 차례로 두지 않는다").isEqualTo("passed/0");
+        assertThat(moderation(entry)).as("비공개면 결과를 비워 두고").isNull();
+        entries.update(owner, entry, null, "public", null, now.plusSeconds(2));
+        assertThat(moderation(entry)).as("다음에 공개할 때 검사한다").isEqualTo("pending/0");
         assertRefused(() -> entries.update(db.member("남"), entry, "남의 것", null, null, now), 404, "entry_not_found");
     }
 
@@ -284,7 +286,7 @@ class EntryWriteStoreIT {
     }
 
     @Test
-    @DisplayName("모자이크 작업: 집으면 시도 수가 오르고, 붙이면 준비(ready)가 된다. 실패·건너뛰기는 집은 그 시도일 때만 적용된다. 상한에 닿은 채 남은 것은 다음 집기가 실패로 닫는다")
+    @DisplayName("모자이크 작업: 집으면 시도 수가 오르고, 붙이면 준비(ready)가 된다. 실패·얼굴 못 찾음은 집은 그 시도일 때만 적용된다. 상한에 닿은 채 남은 것은 다음 집기가 실패로 닫는다")
     void mosaicJobs() {
         UUID entry = db.entry(challenge, owner, now.minus(Duration.ofHours(1)));
         db.jdbc.update("UPDATE challenge_entries SET face_mosaic=true,mosaic_status='pending' WHERE id=?", entry);
@@ -292,9 +294,11 @@ class EntryWriteStoreIT {
 
         MosaicJob first = entries.claimMosaic(3, now);
         assertThat(first).isEqualTo(new MosaicJob(entry, owner, "videos/" + video, 1));
-        MosaicJob second = entries.claimMosaic(3, now);
+        assertThat(entries.claimMosaic(3, now.plusSeconds(59))).as("첫 시도 뒤에는 1분을 기다린다").isNull();
+        MosaicJob second = entries.claimMosaic(3, now.plusSeconds(60));
+        assertThat(entries.claimMosaic(3, now.plusSeconds(659))).as("두 번째 시도 뒤에는 10분을 기다린다").isNull();
         entries.failMosaic(first, now);
-        entries.skipMosaic(first, now);
+        entries.missFace(first, now);
         assertThat(mosaic(entry)).as("앞선 시도의 결과는 버린다").isEqualTo("true/pending/null/2");
 
         assertThat(entries.attachMosaic(second, "mosaic/ready", now.plusSeconds(5))).isEmpty();
@@ -309,14 +313,46 @@ class EntryWriteStoreIT {
         entries.failMosaic(job, now.plusSeconds(6));
         assertThat(mosaic(failing)).isEqualTo("true/failed/null/1");
         db.jdbc.update("UPDATE challenge_entries SET mosaic_status='pending' WHERE id=?", failing);
-        entries.skipMosaic(job, now.plusSeconds(7));
-        assertThat(mosaic(failing)).as("가릴 얼굴이 없으면 끈다").isEqualTo("false/null/null/1");
+        entries.missFace(job, now.plusSeconds(7));
+        assertThat(mosaic(failing)).as("AI 검사 결과를 모르면 끄지 않고 묻는 상태로 둔다").isEqualTo("true/no_face/null/1");
+        assertThat(entries.update(owner, failing, null, null, true, now.plusSeconds(7)).mosaicStatus()).as("다시 만들 수 있다").isEqualTo("pending");
+        db.jdbc.update("UPDATE challenge_entries SET mosaic_status='pending',mosaic_attempts=1,face_visible=true WHERE id=?", failing);
+        entries.missFace(job, now.plusSeconds(7));
+        assertThat(mosaic(failing)).as("AI 검사가 얼굴을 봤다").isEqualTo("true/no_face/null/1");
+        db.jdbc.update("UPDATE challenge_entries SET mosaic_status='pending',face_visible=false WHERE id=?", failing);
+        entries.missFace(job, now.plusSeconds(7));
+        assertThat(mosaic(failing)).as("AI 검사도 얼굴이 없다고 봤으면 끈다").isEqualTo("false/null/null/1");
 
         UUID stuck = db.entry(challenge, owner, now.minus(Duration.ofHours(3)));
         db.jdbc.update("UPDATE challenge_entries SET face_mosaic=true,mosaic_status='pending',mosaic_attempts=3 WHERE id=?", stuck);
         assertThat(entries.claimMosaic(3, now.plusSeconds(8))).isNull();
         assertThat(mosaic(stuck)).isEqualTo("true/failed/null/3");
         assertThat(db.instant("SELECT updated_at FROM challenge_entries WHERE id=?", stuck)).isEqualTo(now.plusSeconds(8));
+    }
+
+    @Test
+    @DisplayName("claimMosaic: 먼저 만든 참여작이라도 나중에 켰으면 뒤에 집는다. 올리면서 켠 것은 올린 때에 줄에 든다")
+    void mosaicsFollowTheTimeOfQueueing() {
+        UUID older = db.entry(challenge, owner, now.minus(Duration.ofHours(1)));
+        UUID created = entries.create(owner, challenge, UUID.randomUUID(), "a".repeat(64),
+                new NewEntry(db.video(owner), null, "public", true), now).entry().id();
+        entries.update(owner, older, null, null, true, now.plusSeconds(1));
+
+        assertThat(entries.claimMosaic(3, now.plusSeconds(1)).entryId()).isEqualTo(created);
+        assertThat(entries.claimMosaic(3, now.plusSeconds(1)).entryId()).isEqualTo(older);
+    }
+
+    @Test
+    @DisplayName("내 참여작 목록은 최근 것부터이고, 몇 줄이든 문장 셋(수·id·줄)으로 읽는다")
+    void myEntriesAreReadTogether() {
+        List<UUID> made = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            UUID other = db.challenge(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(6)));
+            made.addFirst(db.entry(other, owner, now.minus(Duration.ofHours(10 - i))));
+        }
+
+        assertThat(entries.mine(owner, null, null).entries()).extracting(MyEntry::id).startsWith(made.toArray(UUID[]::new));
+        assertThat(db.statementsOf(() -> entries.mine(owner, null, null))).hasSize(3);
     }
 
     // ---- 잠금과 경합 ----
@@ -416,7 +452,8 @@ class EntryWriteStoreIT {
         UUID entry = db.jdbc.queryForObject("SELECT id FROM challenge_entries", UUID.class);
 
         assertThat(db.statementsOf(() -> entries.update(owner, entry, "설명", null, null, now))).as("캡션")
-                .containsExactlyElementsOf(concat(List.of(user), lockOwn, List.of("update challenge_entries", "update challenge_entries", mine)));
+                .containsExactlyElementsOf(concat(List.of(user), lockOwn, List.of("update challenge_entries", "update challenge_entries",
+                        "update challenge_entries", mine)));
         assertThat(db.statementsOf(() -> entries.update(owner, entry, null, "public", null, now))).as("공개")
                 .containsExactlyElementsOf(concat(List.of(user), lockOwn, List.of("select challenges", "select videos for update",
                         "update challenge_entries", "update challenge_entries", mine)));
@@ -431,7 +468,7 @@ class EntryWriteStoreIT {
         assertThat(db.statementsOf(() -> entries.attachMosaic(job, "mosaic/1", now))).containsExactly(user,
                 "select challenge_entries for update", "select videos for share", "update challenge_entries", dropFrames);
         assertThat(db.statementsOf(() -> entries.failMosaic(job, now))).containsExactly("update challenge_entries");
-        assertThat(db.statementsOf(() -> entries.skipMosaic(job, now))).containsExactly("update challenge_entries");
+        assertThat(db.statementsOf(() -> entries.missFace(job, now))).containsExactly("update challenge_entries");
         assertThat(db.statementsOf(() -> entries.update(owner, entry, null, null, false, now))).as("모자이크 끄기(사본 있음)")
                 .containsExactlyElementsOf(concat(List.of(user), lockOwn, List.of("select challenge_entries",
                         "insert account_cleanup_operations", "update challenge_entries", "update challenge_entries", dropFrames,

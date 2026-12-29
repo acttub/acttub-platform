@@ -28,6 +28,9 @@ class EntryShareFrameStoreIT {
     @Autowired
     EntryRepository entries;
 
+    @Autowired
+    PostgresSharedVideos sharedVideos;
+
     private final Instant now = Instant.parse("2026-11-25T03:00:00Z");
     private UUID owner;
     private UUID entry;
@@ -54,6 +57,7 @@ class EntryShareFrameStoreIT {
         assertThat(entries.attachShareFrame(source(), "frames/a.jpg", now.plusSeconds(2))).isEmpty();
         assertThat(keys()).isEqualTo("frames/a.mp4,frames/a.jpg");
         assertThat(rowWithoutKeys()).as("다른 칸").isEqualTo(before);
+        assertThat(sharedVideos.videoKeys()).as("촬영 정보를 지울 것은 영상뿐이다").containsExactly("frames/a.mp4");
     }
 
     @Test

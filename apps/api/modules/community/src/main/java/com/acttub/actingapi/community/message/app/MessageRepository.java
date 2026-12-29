@@ -33,11 +33,17 @@ public interface MessageRepository {
 
     /**
      * 보낸다. 같은 {@code requestId} 의 재전송은 다른 판정보다 먼저 처음 메시지를 돌려준다(본문 지문이 다르면 422).
+     * 보낸 시각은 두 사람의 계정 행을 잡은 뒤에 정한다 — 줄을 서서 늦게 저장된 메시지가 앞선 시각을 갖지 않는다.
      */
-    Sent send(UUID me, UUID conversationId, UUID requestId, String fingerprint, String body, Instant now);
+    Sent send(UUID me, UUID conversationId, UUID requestId, String fingerprint, String body);
 
-    /** 내가 이 대화를 {@code now} 까지 읽었다. 참여자가 아니면 404. */
-    void markRead(UUID me, UUID conversationId, Instant now);
+    /**
+     * 내가 이 대화를 읽었다. 읽은 시각은 뒤로 가지 않는다. 참여자가 아니면 404.
+     *
+     * @param upTo 화면에 보인 마지막 메시지. 그 메시지까지만 읽은 것으로 둔다(이 대화의 것이 아니면 404 {@code message_not_found}).
+     *     {@code null} 이면 {@code now} 까지다(옛 앱)
+     */
+    void markRead(UUID me, UUID conversationId, UUID upTo, Instant now);
 
     /** 내 모든 대화에서 상대가 보냈고 아직 읽지 않은 메시지 수. */
     long unreadTotal(UUID me);

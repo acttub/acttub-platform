@@ -11,13 +11,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
+import com.acttub.actingapi.integration.media.VideoProbe;
 import com.acttub.actingapi.library.video.app.VideoStorage;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** challenge.entry: 실제 ffprobe 로 저장된 영상의 길이를 재고, 재생 주소·ffprobe 가 없으면 길이를 잴 수 없다. */
+/** challenge.entry: 실제 ffprobe 로 저장된 영상의 길이를 재고, 재생 주소가 없으면 길이를 잴 수 없다. */
 class StorageEntryMediaProbeTest {
     @TempDir Path directory;
     final VideoStorage storage = mock(VideoStorage.class);
@@ -40,24 +41,15 @@ class StorageEntryMediaProbeTest {
                 .hasMessage("video_not_ready");
     }
 
-    @Test void aZeroDurationIsNotReady() {
-        when(storage.presignPlayback(eq("k"), anyInt())).thenReturn("https://storage.test/k");
-        var media = new StorageEntryMedia(storage, command -> new StorageEntryMedia.Probe.Result(0, "0\n"), "ffprobe");
-        assertThatThrownBy(() -> media.durationMs("k")).hasMessage("video_not_ready");
-    }
-
-    @Test void withoutAPlaybackUrlOrProbeTheDurationIsUnavailable() {
-        var noUrl = new StorageEntryMedia(storage, command -> { throw new AssertionError("no probe"); }, "ffprobe");
-        assertThatThrownBy(() -> noUrl.durationMs("k")).isInstanceOf(IllegalStateException.class)
-                .hasMessage("video duration probe is unavailable");
-        when(storage.presignPlayback(eq("k"), anyInt())).thenReturn("https://storage.test/k");
-        var noProbe = new StorageEntryMedia(storage, command -> { throw new AssertionError("no probe"); }, null);
-        assertThatThrownBy(() -> noProbe.durationMs("k")).hasMessage("video duration probe is unavailable");
+    @Test void withoutAPlaybackUrlTheDurationIsUnavailable() {
+        var media = new StorageEntryMedia(storage, new VideoProbe((command, timeout) -> { throw new AssertionError("no probe"); }));
+        assertThatThrownBy(() -> media.durationMs("k")).isInstanceOf(IllegalStateException.class)
+                .hasMessage("video storage is unavailable");
     }
 
     @Test void playbackUsesATenMinuteUrl() {
         when(storage.presignPlayback("entries/a.mp4", 600)).thenReturn("https://storage.test/a?ttl=600");
-        assertThat(new StorageEntryMedia(storage, command -> null, "ffprobe").playbackUrl("entries/a.mp4"))
+        assertThat(new StorageEntryMedia(storage).playbackUrl("entries/a.mp4"))
                 .isEqualTo("https://storage.test/a?ttl=600");
     }
 

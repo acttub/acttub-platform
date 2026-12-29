@@ -1,9 +1,12 @@
 package com.acttub.actingapi.community.community.adapter.db;
 
 import java.time.Instant;
-import java.util.Optional;
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import com.acttub.actingapi.community.community.app.FeedbackRequests;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
@@ -36,9 +39,10 @@ class PostgresFeedbackRequests implements FeedbackRequests {
     }
 
     @Override
-    public Optional<Link> find(UUID postId) {
-        return links.findById(postId).map(link -> new Link(
-                postId, link.videoId(), link.durationMs(), link.withdrawnAt() != null));
+    public Map<UUID, Link> find(Collection<UUID> postIds) {
+        return links.findAllById(postIds).stream()
+                .map(link -> new Link(link.getId(), link.videoId(), link.durationMs(), link.withdrawnAt() != null))
+                .collect(Collectors.toMap(Link::postId, Function.identity()));
     }
 
     @Override

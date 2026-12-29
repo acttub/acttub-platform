@@ -6,12 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
-/** challenge.browse: 목록 커서는 같은 요청자·탭·검색에서만 다시 쓰고, 고친 값은 거절한다. 리포트 출력도 형식이 맞아야 쓴다. */
+/** challenge.browse: 목록 커서는 같은 요청자·탭·검색에서만 다시 쓰고, 고친 값은 거절한다. */
 class ChallengeCursorTest {
     final UUID viewer = UUID.randomUUID();
     final UUID card = UUID.randomUUID();
@@ -50,25 +49,5 @@ class ChallengeCursorTest {
                 .hasMessage("invalid cursor date");
         assertThatThrownBy(() -> ChallengeCursor.decode(raw("1", "popular", viewer, "", "+1000000-01-01T00:00:00Z", "0", "0"), "popular", viewer, ""))
                 .hasMessage("invalid cursor date");
-    }
-
-    @Test void reportOutputNeedsUsableObservationsAndIgnoresBlankParts() {
-        assertThatThrownBy(() -> ChallengeReportParser.parse("{broken", Map.of())).hasMessage("report output is not JSON");
-        assertThatThrownBy(() -> ChallengeReportParser.parse(null, Map.of())).hasMessage("report output is not an object");
-        assertThatThrownBy(() -> ChallengeReportParser.parse("[1]", Map.of())).hasMessage("report output is not an object");
-        assertThatThrownBy(() -> ChallengeReportParser.parse("""
-                {"observations":[{"start_ms":5,"end_ms":1,"text":"거꾸로"},{"start_ms":-1,"end_ms":1,"text":"음수"},{"start_ms":0,"end_ms":1,"text":"null"}]}
-                """, Map.of())).hasMessage("report has no observation");
-        var labels = Map.of("A", UUID.randomUUID(), "B", UUID.randomUUID(), "C", UUID.randomUUID());
-        var result = ChallengeReportParser.parse("""
-                {"observations":[{"start_ms":0,"end_ms":1000,"text":"첫 마디가 짧다"}],
-                 "comparisons":[{"text":"  ","samples":["A"]},{"text":"표본보다 짧다","samples":["A","A","Z"]},{"text":"표본 없음","samples":["Z"]}],
-                 "limits":[7, "  ", "소리가 작다"], "suggestion":" "}
-                """, labels);
-        assertThat(result.comparisons()).hasSize(1);
-        assertThat(result.comparisons().getFirst().text()).isEqualTo("표본보다 짧다");
-        assertThat(result.comparisons().getFirst().samples()).containsExactly(labels.get("A"));
-        assertThat(result.limits()).containsExactly("소리가 작다");
-        assertThat(result.suggestion()).isNull();
     }
 }

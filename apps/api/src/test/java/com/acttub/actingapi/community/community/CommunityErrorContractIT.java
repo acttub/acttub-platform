@@ -241,6 +241,35 @@ class CommunityErrorContractIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM community_posts", Long.class)).isEqualTo(before);
     }
 
+    /** 글, 댓글, 신고 내용은 다른 글과 같은 글자만 받는다. 줄바꿈과 이모지는 그대로 된다. */
+    @Test
+    void unreadableTextIsRejectedOnEveryWrite() throws Exception {
+        UUID postId = insertPost(AUTHOR);
+        long before = jdbc.queryForObject("SELECT count(*) FROM community_posts", Long.class);
+        String stacked = "가" + "\u0301".repeat(20);
+
+        for (String content : new String[] {
+            "{\"category_slug\":\"free\",\"title\":\"" + stacked + "\",\"body\":\"본문\"}",
+            "{\"category_slug\":\"free\",\"title\":\"제목\",\"body\":\"" + stacked + "\"}",
+            "{\"category_slug\":\"free\",\"body\":\"\\u200b본문\"}",
+        }) {
+            assertError(authed(post("/v2/community/posts"), AUTHOR).contentType(MediaType.APPLICATION_JSON).content(content),
+                    400, "unreadable_text");
+        }
+        assertError(authed(patch("/v2/community/posts/{id}", postId), AUTHOR).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"제목\",\"body\":\"" + stacked + "\"}"), 400, "unreadable_text");
+        assertError(authed(post("/v2/community/posts/{id}/comments", postId), STRANGER).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"body\":\"" + stacked + "\"}"), 400, "unreadable_text");
+        assertError(authed(post("/v2/community/reports"), STRANGER).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"target_type\":\"post\",\"target_id\":\"" + postId + "\",\"reason\":\"other\",\"detail\":\"" + stacked
+                        + "\"}"), 400, "unreadable_text");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM community_posts", Long.class)).isEqualTo(before);
+
+        assertThat(mvc.perform(authed(patch("/v2/community/posts/{id}", postId), AUTHOR).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"첫 줄 ♥\",\"body\":\"첫 줄\\n둘째 줄 👍🏻 café\"}")).andReturn().getResponse().getStatus())
+                .isEqualTo(200);
+    }
+
     private static String reportBody(String targetType, UUID targetId) {
         return "{\"target_type\":\"" + targetType + "\",\"target_id\":\"" + targetId
                 + "\",\"reason\":\"spam\",\"detail\":null}";

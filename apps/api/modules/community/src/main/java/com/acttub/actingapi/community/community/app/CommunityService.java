@@ -1,16 +1,20 @@
 package com.acttub.actingapi.community.community.app;
 
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import com.acttub.actingapi.community.challenge.app.UserBlocking;
 import com.acttub.actingapi.community.challenge.app.UserBlocking.Counterpart;
+import com.acttub.actingapi.community.community.app.CommunityRepository.NewPost;
+import com.acttub.actingapi.community.community.app.CommunityRepository.WriteRequest;
 import com.acttub.actingapi.community.community.domain.CommunityCategory;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.community.community.domain.ContactInfo;
+import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.springframework.stereotype.Service;
 
@@ -29,15 +33,17 @@ import org.springframework.stereotype.Service;
 public class CommunityService {
 
     private final CommunityRepository community;
+    private final CommunityWrites writes;
     private final CommunityImageService images;
     private final CommunityReportNotifier reportNotifier;
     private final UserBlocking blocking;
     private final Clock clock;
 
     public CommunityService(
-            CommunityRepository community, CommunityImageService images, CommunityReportNotifier reportNotifier,
-            UserBlocking blocking, Clock clock) {
+            CommunityRepository community, CommunityWrites writes, CommunityImageService images,
+            CommunityReportNotifier reportNotifier, UserBlocking blocking, Clock clock) {
         this.community = community;
+        this.writes = writes;
         this.images = images;
         this.blocking = blocking;
         this.clock = clock;
@@ -77,23 +83,26 @@ public class CommunityService {
         return post;
     }
 
-    public CommunityPost createPost(
-            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds) {
-        return createPost(authorId, categorySlug, title, body, anonymous, imageIds, null);
+    /**
+     * 일반 글을 쓴다. 같은 {@code requestId} 의 재전송은 사진·연락처 같은 다른 판정보다 먼저 처음 글을 돌려준다.
+     *
+     * @param post {@code challengeId} 의 챌린지(대사별 이야기, SOMA-1308)가 없거나 공개가 아니면 404 {@code challenge_not_found}
+     * @param requestId 앱이 만든 요청 id. 옛 앱은 보내지 않는다({@code null})
+     */
+    public Written<CommunityPost> createPost(UUID authorId, NewPost post, UUID requestId) {
+        return writes.post(authorId, requestId,
+                Arrays.asList("post", post.categorySlug(), post.title(), post.body(), post.anonymous(), post.imageIds(),
+                        post.challengeId()),
+                request -> insertPost(authorId, post, request));
     }
 
-    /**
-     * @param imageIds 붙일 사진(보여 줄 순서, 0~5장). {@code null} 은 없음이다
-     * @param challengeId 글을 묶을 공개 챌린지(대사별 이야기, SOMA-1308). 없으면 {@code null}, 없거나 공개가 아니면 404 {@code challenge_not_found}
-     */
-    public CommunityPost createPost(
-            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds,
-            UUID challengeId) {
-        rejectContactInfo(title, body);
-        List<UUID> attach = imageIds == null ? List.of() : imageIds;
-        images.requireAttachable(authorId, attach);
+    /** 재전송을 가르지 않고 새 글을 쓴다. 피드백 요청({@link FeedbackRequestService})이 영상 연결과 한 트랜잭션에서 부른다. */
+    CommunityPost insertPost(UUID authorId, NewPost post, WriteRequest request) {
+        rejectContactInfo(post.title(), post.body());
+        InputCharset.require(post.title(), post.body());
+        images.requireAttachable(authorId, post.imageIds());
         try {
-            return community.createPost(authorId, categorySlug, title, body, anonymous, attach, challengeId);
+            return community.createPost(authorId, post, request);
         } catch (ChallengeNotFound exception) {
             throw new ApiException(404, "challenge_not_found", exception);
         } catch (CommunityContentNotFound exception) {
@@ -106,6 +115,7 @@ public class CommunityService {
     /** @param imageIds {@code null} 이면 사진은 그대로, 아니면 이 목록으로 바꾼다 */
     public CommunityPost updatePost(UUID postId, UUID authorId, String title, String body, List<UUID> imageIds) {
         rejectContactInfo(title, body);
+        InputCharset.require(title, body);
         if (imageIds != null) {
             images.requireAttachable(authorId, imageIds);
         }
@@ -163,11 +173,19 @@ public class CommunityService {
         }
     }
 
-    public CommunityComment createComment(
-            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId) {
+    /** 댓글을 쓴다. 같은 {@code requestId} 의 재전송은 처음 댓글을 돌려주고 알림을 다시 보내지 않는다. */
+    public Written<CommunityComment> createComment(
+            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId, UUID requestId) {
+        return writes.comment(authorId, requestId, Arrays.asList(postId, body, anonymous, parentCommentId),
+                request -> insertComment(postId, authorId, body, anonymous, parentCommentId, request));
+    }
+
+    private CommunityComment insertComment(
+            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId, WriteRequest request) {
         rejectContactInfo(null, body);
+        InputCharset.require(body);
         try {
-            return community.createComment(postId, authorId, body, anonymous, parentCommentId);
+            return community.createComment(postId, authorId, body, anonymous, parentCommentId, request);
         } catch (ParentCommentNotFound exception) {
             throw commentNotFound(exception);
         } catch (CommunityContentNotFound exception) {
@@ -187,6 +205,7 @@ public class CommunityService {
 
     public void createReport(
             UUID reporterId, String targetType, UUID targetId, String reason, String detail) {
+        InputCharset.require(detail);
         try {
             community.createReport(reporterId, targetType, targetId, reason, detail);
         } catch (CommunityContentNotFound exception) {
@@ -225,6 +244,14 @@ public class CommunityService {
         } catch (CommunityContentNotFound exception) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * 그 글이 그 사람과 이어진 글인가 — 실명으로 썼거나 지금 보이는 실명 댓글을 달았다. 1:1 메시지가 시작 글을 붙일지 볼 때 쓴다.
+     * 익명으로 쓴 것은 무관한 글과 같게 답한다 — 답이 익명 글쓴이를 알려 주지 않게 한다.
+     */
+    public boolean writtenOpenlyBy(UUID postId, UUID personId) {
+        return community.writtenOpenlyBy(postId, personId);
     }
 
     /**

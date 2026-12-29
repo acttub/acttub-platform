@@ -134,18 +134,14 @@ class NotificationEventsIT {
     }
 
     @Test
-    @DisplayName("행동자·참여작이 없는 사건(챌린지 종료)은 그 칸이 NULL 이고 챌린지로 묶는다. AI 리포트 완료는 행동자 없이 참여작으로 묶는다")
+    @DisplayName("행동자·참여작이 없는 사건(챌린지 종료)은 그 칸이 NULL 이고 챌린지로 묶는다.")
     void eventsWithoutAnActorOrEntry() {
         record(author, "challenge_ended", null, null, null, "ended:" + challenge, now);
-        record(author, "entry_ai_report_ready", null, entry, null, "ai_report:1", now);
 
         assertThat(row(author, "ended:" + challenge))
                 .containsEntry("actor_user_id", null).containsEntry("entry_id", null).containsEntry("comment_id", null)
                 .containsEntry("challenge_id", challenge)
                 .containsEntry("group_key", NotificationRules.groupKey(author, "challenge_ended", challenge, now));
-        assertThat(row(author, "ai_report:1"))
-                .containsEntry("actor_user_id", null).containsEntry("entry_id", entry)
-                .containsEntry("group_key", NotificationRules.groupKey(author, "entry_ai_report_ready", entry, now));
     }
 
     @Test

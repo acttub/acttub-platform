@@ -54,10 +54,14 @@ public class ChallengeEntryEntity extends AppGeneratedUuidEntity {
     private String mosaicKey;
     @Column(name="mosaic_attempts", nullable=false)
     private int mosaicAttempts;
+    @Column(name="mosaic_next_at", nullable=true)
+    private Instant mosaicNextAt;
     @Column(name="moderation_status", nullable=true, columnDefinition="text")
     private String moderationStatus;
     @Column(name="moderation_attempts", nullable=false)
     private int moderationAttempts;
+    @Column(name="moderation_next_at", nullable=true)
+    private Instant moderationNextAt;
     @Column(name="moderation_model", nullable=true, columnDefinition="text")
     private String moderationModel;
     @Column(name="moderated_at", nullable=true)
@@ -93,8 +97,10 @@ public class ChallengeEntryEntity extends AppGeneratedUuidEntity {
     public String getMosaicStatus() { return mosaicStatus; }
     public String getMosaicKey() { return mosaicKey; }
     public int getMosaicAttempts() { return mosaicAttempts; }
+    public Instant getMosaicNextAt() { return mosaicNextAt; }
     public String getModerationStatus() { return moderationStatus; }
     public int getModerationAttempts() { return moderationAttempts; }
+    public Instant getModerationNextAt() { return moderationNextAt; }
     public String getModerationModel() { return moderationModel; }
     public Instant getModeratedAt() { return moderatedAt; }
     public Boolean getFaceVisible() { return faceVisible; }

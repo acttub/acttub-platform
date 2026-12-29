@@ -94,7 +94,10 @@ final class CommunityDtos {
     record FeedbackRequestCreate(
             @NotNull @Schema(description = "내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다") UUID videoId,
             @Schema(maxLength = 100, description = "비우면 기본 제목") String title,
-            @NotNull @Schema(minLength = 1, maxLength = 5000, description = "궁금한 점") String question) {
+            @NotNull @Schema(minLength = 1, maxLength = 5000, description = "궁금한 점") String question,
+            @Schema(nullable = true, description = "기기가 만든 요청 id(선택). 같은 id·같은 본문의 재전송은 새로 쓰지 않고 처음 글을 200 으로 준다. "
+                    + "본문이 다르면 422 request_fingerprint_mismatch")
+            UUID requestId) {
     }
 
     @Schema(name = "FeedbackRequestCreated", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -147,7 +150,10 @@ final class CommunityDtos {
             @NotNull @Schema(minLength = 1, maxLength = 5000) String body,
             @NotNull @Schema(minLength = 1, maxLength = 100, description = "필요한 역할") String roles,
             @NotNull @Schema(minLength = 1, maxLength = 100, description = "가능한 시간대") String timeSlots,
-            @NotNull @Schema(allowableValues = {"online", "in_person", "either"}) String practiceMode) {
+            @NotNull @Schema(allowableValues = {"online", "in_person", "either"}) String practiceMode,
+            @Schema(nullable = true, description = "기기가 만든 요청 id(선택). 같은 id·같은 본문의 재전송은 새로 쓰지 않고 처음 글을 200 으로 준다. "
+                    + "본문이 다르면 422 request_fingerprint_mismatch")
+            UUID requestId) {
     }
 
     @Schema(name = "CommunityPostImage", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -196,7 +202,10 @@ final class CommunityDtos {
             List<UUID> imageIds,
             @Schema(nullable = true, description = "글을 묶을 공개 챌린지 id(대사별 이야기, SOMA-1308). 없으면 일반 게시판 글. "
                     + "없거나 공개가 아니면 404 challenge_not_found. 글을 만든 뒤에는 바꾸지 않는다")
-            UUID challengeId) {
+            UUID challengeId,
+            @Schema(nullable = true, description = "기기가 만든 요청 id(선택). 같은 id·같은 본문의 재전송은 새로 쓰지 않고 처음 글을 200 으로 준다. "
+                    + "본문이 다르면 422 request_fingerprint_mismatch")
+            UUID requestId) {
         PostWriteRequest {
             // 트리 선검증이 명시적 null 을 거부한 뒤이므로 여기의 null 은 키 생략만 뜻한다.
             anonymous = anonymous == null ? Boolean.FALSE : anonymous;
@@ -252,7 +261,10 @@ final class CommunityDtos {
             @NotNull @Schema(minLength = 1, maxLength = 1000) String body,
             @Schema(defaultValue = "false") Boolean anonymous,
             @Schema(nullable = true, description = "답하려는 댓글의 id. 보내면 그 댓글 아래 답글로 달리고(답글에 답하면 같은 묶음), 안 보내면 일반 댓글이다")
-            @JsonProperty("parent_comment_id") UUID parentCommentId) {
+            @JsonProperty("parent_comment_id") UUID parentCommentId,
+            @Schema(nullable = true, description = "기기가 만든 요청 id(선택). 같은 id·같은 본문의 재전송은 새로 쓰지 않고 처음 댓글을 200 으로 준다. "
+                    + "본문이 다르면 422 request_fingerprint_mismatch")
+            @JsonProperty("request_id") UUID requestId) {
         CommentWriteRequest {
             anonymous = anonymous == null ? Boolean.FALSE : anonymous;
         }

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -17,6 +18,7 @@ import com.acttub.actingapi.platform.security.ClientAddress;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiErrorAdvice;
 import com.acttub.actingapi.platform.web.CanonicalJson;
+import com.acttub.actingapi.support.RateLimitWindow;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -80,6 +82,7 @@ class PublicEntryControllerTest {
 
     @Test
     void eachVisitorAddressGetsSixtyLookupsAMinute() throws Exception {
+        RateLimitWindow.awaitRoom(Duration.ofSeconds(10));
         UUID id = UUID.randomUUID();
         when(entries.publicEntry(id)).thenReturn(new PublicEntry("햄릿", "대사", null));
 

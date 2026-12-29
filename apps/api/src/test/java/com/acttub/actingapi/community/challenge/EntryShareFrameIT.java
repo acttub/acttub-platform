@@ -95,12 +95,11 @@ class EntryShareFrameIT {
         UUID challenge = challenge(NOW.minus(Duration.ofDays(1)));
         UUID video = video(user);
         String entry = enter(challenge, video);
-        String key = "videos/" + video + ".frame-" + entry + "-white-original-v" + ShareFrames.VERSION + ".mp4";
-
         JsonNode first = response(post("/v2/entries/{id}/share-frames", entry).content("{\"frame\":\"white\"}"), 202);
         assertThat(LenientJson.asText(first.path("status"))).isEqualTo("rendering");
         assertThat(first.path("video_url").isNull()).isTrue();
         JsonNode ready = awaitReady(entry, "white");
+        String key = made(entry, "videos/" + video + ".frame-" + entry + "-white-original-v" + ShareFrames.VERSION + ".mp4");
         assertThat(LenientJson.asText(ready.path("video_url"))).isEqualTo("https://play.test/" + key);
         assertThat(Media.RENDERED).containsExactly("video|videos/" + video + "|" + key + "|white|WooYoung|2026.11.25|1");
         assertThat(frameKeys(entry)).containsExactly(key);
@@ -110,7 +109,7 @@ class EntryShareFrameIT {
         assertThat(Media.RENDERED).hasSize(1);
 
         JsonNode preview = response(get("/v2/entries/{id}/share-frames/{frame}/preview", entry, "blue"), 200);
-        String previewKey = "videos/" + video + ".frame-" + entry + "-blue-original-v" + ShareFrames.VERSION + ".jpg";
+        String previewKey = made(entry, "videos/" + video + ".frame-" + entry + "-blue-original-v" + ShareFrames.VERSION + ".jpg");
         assertThat(LenientJson.asText(preview.path("image_url"))).isEqualTo("https://play.test/" + previewKey);
         response(get("/v2/entries/{id}/share-frames/{frame}/preview", entry, "blue"), 200);
         response(get("/v2/entries/{id}/share-frames/{frame}/preview", entry, "none"), 200);
@@ -172,9 +171,9 @@ class EntryShareFrameIT {
     @Test void aReadyMosaicIsWhatGetsFramedAndChangingTheMosaicDropsTheMadeFrames() throws Exception {
         UUID video = video(user);
         String entry = enter(challenge(NOW.minus(Duration.ofDays(1))), video);
-        String original = "videos/" + video + ".frame-" + entry + "-white-original-v" + ShareFrames.VERSION + ".mp4";
         response(post("/v2/entries/{id}/share-frames", entry).content("{\"frame\":\"white\"}"), 202);
         awaitReady(entry, "white");
+        String original = made(entry, "videos/" + video + ".frame-" + entry + "-white-original-v" + ShareFrames.VERSION + ".mp4");
         assertThat(frameKeys(entry)).containsExactly(original);
 
         // 모자이크를 켜면 원본에 씌운 것은 정리 장부로 간다.
@@ -195,9 +194,15 @@ class EntryShareFrameIT {
         jdbc.update("UPDATE challenge_entries SET mosaic_status='ready',mosaic_key=? WHERE id=?::uuid", mosaic, entry);
         response(post("/v2/entries/{id}/share-frames", entry).content("{\"frame\":\"white\"}"), 202);
         awaitReady(entry, "white");
-        String framedMosaic = "videos/" + video + ".frame-" + entry + "-white-mosaic-v" + ShareFrames.VERSION + ".mp4";
+        String framedMosaic = made(entry, "videos/" + video + ".frame-" + entry + "-white-mosaic-v" + ShareFrames.VERSION + ".mp4");
         assertThat(Media.RENDERED.getLast()).startsWith("video|" + mosaic + "|" + framedMosaic);
         assertThat(frameKeys(entry)).containsExactly(framedMosaic);
+
+        // 껐다가 원본에 다시 씌우면 처음 것과 다른 파일이다 — 장부가 처음 것을 늦게 지워도 새로 만든 것은 남는다.
+        response(patch("/v2/entries/{id}", entry).content("{\"face_mosaic\":false}"), 200);
+        response(post("/v2/entries/{id}/share-frames", entry).content("{\"frame\":\"white\"}"), 202);
+        awaitReady(entry, "white");
+        assertThat(frameKeys(entry)).hasSize(1).doesNotContain(original);
     }
 
     @Test void deletingTheEntryOrPurgingTheFileSendsTheMadeFramesToTheLedger() throws Exception {
@@ -245,6 +250,11 @@ class EntryShareFrameIT {
             return response.getStatus() == 200 && "ready".equals(LenientJson.asText(last[0].path("status")));
         });
         return last[0];
+    }
+
+    /** 이 이름으로 만들어 적어 둔 키. */
+    private String made(String entry, String name) {
+        return ShareFrames.made(frameKeys(entry), name).orElseThrow();
     }
 
     private List<String> frameKeys(String entry) {

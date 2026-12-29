@@ -1,6 +1,7 @@
 package com.acttub.actingapi.community.community.app;
 
-import java.util.Optional;
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -22,8 +23,8 @@ public interface FeedbackRequests {
      */
     CommunityPost createWithVideo(UUID videoId, int durationMs, Supplier<CommunityPost> createPost);
 
-    /** 글의 연결. 피드백 요청이 아닌 글이면 비어 있다. */
-    Optional<Link> find(UUID postId);
+    /** 글들의 연결, 글 id 로. 피드백 요청이 아닌 글은 들어 있지 않다. */
+    Map<UUID, Link> find(Collection<UUID> postIds);
 
     /**
      * 공개를 철회한다. 이미 철회했으면 처음 시각을 둔다.

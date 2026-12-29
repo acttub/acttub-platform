@@ -178,17 +178,20 @@ interface ChallengeEntryJpaRepository extends Repository<ChallengeEntryEntity, U
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             insert into ChallengeEntryEntity (id, challengeId, userId, videoId, caption, visibility, publishedAt, status, requestId,
-                                              requestFingerprint, createdAt, updatedAt, faceMosaic, mosaicStatus, moderationStatus)
+                                              requestFingerprint, createdAt, updatedAt, faceMosaic, mosaicStatus, mosaicNextAt,
+                                              moderationStatus, moderationNextAt)
             values (:id, :challengeId, :userId, :videoId, :caption, :visibility, :publishedAt, :status, :requestId,
-                    :requestFingerprint, :now, :now, :faceMosaic, :mosaicStatus, :moderationStatus)
+                    :requestFingerprint, :now, :now, :faceMosaic, :mosaicStatus, :mosaicNextAt, :moderationStatus,
+                    :moderationNextAt)
             """)
     int insert(UUID id, UUID challengeId, UUID userId, UUID videoId, String caption, ChallengeEntryVisibility visibility,
             Instant publishedAt, ChallengeEntryStatus status, UUID requestId, String requestFingerprint, Instant now,
-            boolean faceMosaic, String mosaicStatus, String moderationStatus);
+            boolean faceMosaic, String mosaicStatus, Instant mosaicNextAt, String moderationStatus, Instant moderationNextAt);
 
     // ---- 고치기·지우기 ----
 
-    record Own(UUID challengeId, UUID videoId, String caption, ChallengeEntryVisibility visibility, ChallengeEntryStatus status) { }
+    record Own(UUID challengeId, UUID videoId, String caption, ChallengeEntryVisibility visibility, ChallengeEntryStatus status,
+            Instant publishedAt) { }
 
     record Found(UUID challengeId, ChallengeEntryStatus status) { }
 
@@ -199,7 +202,8 @@ interface ChallengeEntryJpaRepository extends Repository<ChallengeEntryEntity, U
     /** 그 회원의 지우지 않은 참여작 행을 쓰기로 잡는다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-            select new com.acttub.actingapi.community.challenge.adapter.db.ChallengeEntryJpaRepository$Own(e.challengeId, e.videoId, e.caption, e.visibility, e.status)
+            select new com.acttub.actingapi.community.challenge.adapter.db.ChallengeEntryJpaRepository$Own(e.challengeId, e.videoId, e.caption, e.visibility, e.status,
+                e.publishedAt)
             from ChallengeEntryEntity e where e.id = :id and e.userId = :userId and e.status <> DELETED
             """)
     Optional<Own> lockOwned(UUID id, UUID userId);
@@ -230,13 +234,27 @@ interface ChallengeEntryJpaRepository extends Repository<ChallengeEntryEntity, U
     @Query("update ChallengeEntryEntity e set e.visibility = PRIVATE, e.updatedAt = :now where e.id = :id")
     int unpublish(UUID id, Instant now);
 
-    /** 공개 중인 참여작을 AI 검사 차례로 둔다 — 아직 검사한 적이 없거나 캡션이 바뀌었을 때만. */
+    /**
+     * 공개 중인 참여작을 AI 검사 차례로 둔다 — 아직 검사한 적이 없거나 캡션이 바뀌었을 때만. 줄에 든 시각은 지금이고, 아직
+     * 집히지 않은 채 줄에 있던 것은 처음 든 시각을 지킨다.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            update ChallengeEntryEntity e set e.moderationStatus = 'pending', e.moderationAttempts = 0
+            update ChallengeEntryEntity e
+            set e.moderationStatus = 'pending', e.moderationAttempts = 0,
+                e.moderationNextAt = case when e.moderationStatus = 'pending' and e.moderationAttempts = 0
+                                          then coalesce(e.moderationNextAt, :now) else :now end
             where e.id = :id and e.visibility = PUBLIC and e.status = VISIBLE and (e.moderationStatus is null or :changed = true)
             """)
-    int queueModeration(UUID id, boolean changed);
+    int queueModeration(UUID id, boolean changed, Instant now);
+
+    /** 비공개인 참여작의 검사 결과를 지운다 — 캡션이 바뀌었으니 다음에 공개할 때 다시 검사 차례로 간다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update ChallengeEntryEntity e set e.moderationStatus = null, e.moderationAttempts = 0, e.moderationNextAt = null
+            where e.id = :id and e.visibility = PRIVATE and e.status = VISIBLE
+            """)
+    int forgetModeration(UUID id);
 
     /** 지운 표시만 남기고 캡션과 영상 참조를 비운다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
@@ -250,12 +268,12 @@ interface ChallengeEntryJpaRepository extends Repository<ChallengeEntryEntity, U
 
     record MosaicState(String mosaicStatus, ChallengeEntryStatus status, UUID videoId) { }
 
-    /** 켠다. 이미 만드는 중이거나 준비됐으면 0행이고, 실패한 것은 시도 수를 비워 다시 만든다. */
+    /** 켠다. 이미 만드는 중이거나 준비됐으면 0행이고, 실패했거나 얼굴을 못 찾은 것은 시도 수를 비워 지금 줄에 세운다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update ChallengeEntryEntity e
-            set e.faceMosaic = true, e.mosaicStatus = 'pending', e.mosaicAttempts = 0, e.updatedAt = :now
-            where e.id = :id and (e.faceMosaic = false or e.mosaicStatus = 'failed')
+            set e.faceMosaic = true, e.mosaicStatus = 'pending', e.mosaicAttempts = 0, e.mosaicNextAt = :now, e.updatedAt = :now
+            where e.id = :id and (e.faceMosaic = false or e.mosaicStatus in ('failed', 'no_face'))
             """)
     int requestMosaic(UUID id, Instant now);
 
@@ -314,13 +332,24 @@ interface ChallengeEntryJpaRepository extends Repository<ChallengeEntryEntity, U
             """)
     int failMosaic(UUID id, int attempts, Instant now);
 
-    /** 집은 그 시도일 때만 모자이크를 끈다(가릴 얼굴이 없다). */
+    /** 집은 그 시도일 때만 얼굴을 못 찾은 상태로 둔다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            update ChallengeEntryEntity e set e.faceMosaic = false, e.mosaicStatus = null, e.mosaicKey = null, e.updatedAt = :now
+            update ChallengeEntryEntity e set e.mosaicStatus = 'no_face', e.updatedAt = :now
             where e.id = :id and e.mosaicStatus = 'pending' and e.mosaicAttempts = :attempts
             """)
-    int skipMosaic(UUID id, int attempts, Instant now);
+    int missFace(UUID id, int attempts, Instant now);
+
+    /**
+     * 얼굴을 못 찾은 참여작을 AI 검사도 얼굴이 없다고 봤으면 모자이크를 끈다(원본 공개). 검사가 얼굴을 봤거나 아직 모르면 0행이다.
+     * 두 판정은 순서 없이 오므로 어느 쪽이든 적은 뒤에 부른다.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update ChallengeEntryEntity e set e.faceMosaic = false, e.mosaicStatus = null, e.updatedAt = :now
+            where e.id = :id and e.mosaicStatus = 'no_face' and e.faceVisible = false
+            """)
+    int openFaceless(UUID id, Instant now);
 
     // ---- 조회수 ----
 

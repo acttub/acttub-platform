@@ -1,8 +1,9 @@
 package com.acttub.actingapi.community.message.domain;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
 
 /**
  * 1:1 메시지의 값 규칙 (docs/specs/community/messages.md). 한도와 길이, 하루를 자르는 시각, 푸시 간격이 여기 있다.
@@ -24,8 +25,6 @@ public final class MessageRules {
     public static final String WITHDRAWN_NAME = "탈퇴한 사용자";
     /** 공개 이름이 비었을 때의 이름. 게시판과 같다. */
     public static final String DEFAULT_NAME = "배우";
-
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private MessageRules() {
     }

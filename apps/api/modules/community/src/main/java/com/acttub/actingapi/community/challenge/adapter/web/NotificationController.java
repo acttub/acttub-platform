@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,7 +37,8 @@ class NotificationController {
 
     @Schema(name = "NotificationReadRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record Read(@Schema(nullable = true, description = "연 묶음들 — 그때까지 포함된 사건 전부가 읽음") List<String> groupKeys,
+    record Read(@Schema(nullable = true, description = "연 묶음들 — 그때까지 포함된 사건 전부가 읽음")
+                @Size(max = 100) List<@Size(max = 200) String> groupKeys,
                 @Schema(nullable = true, description = "모두 읽음 — 이 시각(·id)까지의 알림만 읽음") @Valid Before allBefore) { }
 
     @Schema(name = "NotificationUnreadCount", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)

@@ -154,14 +154,20 @@ class MessageController {
 
     @Operation(
             summary = "Mark Direct Conversation Read",
-            description = "지금까지 온 메시지를 읽은 것으로 둔다. 다시 불러도 같다. 참여자가 아니면 404 conversation_not_found.",
+            description = """
+                    up_to_message_id 의 메시지까지 읽은 것으로 둔다. 목록을 받은 뒤에 온 메시지는 안 읽음으로 남는다. 본문이 없거나 \
+                    비었으면 지금까지 온 메시지를 모두 읽은 것으로 둔다. 읽은 자리는 뒤로 가지 않고 다시 불러도 같다. 참여자가 아니면 404 \
+                    conversation_not_found, 이 대화의 메시지가 아니면 404 message_not_found.""",
             operationId = "mark_read_v2_messages_conversations__conversation_id__read_post",
             tags = TAG,
             security = @SecurityRequirement(name = "HTTPBearer"))
     @ApiResponse(responseCode = "204", description = "Successful Response")
     @PostMapping("/conversations/{conversation_id}/read")
-    ResponseEntity<Void> markRead(@PathVariable("conversation_id") UUID conversationId, HttpServletRequest request) {
-        messages.markRead(member(request), conversationId);
+    ResponseEntity<Void> markRead(
+            @PathVariable("conversation_id") UUID conversationId,
+            @Valid @RequestBody(required = false) ReadRequest body,
+            HttpServletRequest request) {
+        messages.markRead(member(request), conversationId, body == null ? null : body.upToMessageId());
         return ResponseEntity.noContent().build();
     }
 

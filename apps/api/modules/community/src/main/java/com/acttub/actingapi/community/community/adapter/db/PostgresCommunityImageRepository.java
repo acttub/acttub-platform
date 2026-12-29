@@ -10,9 +10,12 @@ import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.community.community.app.CommunityImageCleanup;
+import com.acttub.actingapi.community.community.app.CommunityImageKeys;
 import com.acttub.actingapi.community.community.app.CommunityImageRepository;
 import com.acttub.actingapi.community.community.schema.CommunityPostImageEntity;
+import com.acttub.actingapi.integration.storage.StoredPhotos;
 import jakarta.persistence.EntityManager;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -23,7 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 없다(apps/api/CONTRACT.md §5-9, {@code native-sql-files.txt} 의 남김 줄).
  */
 @Repository
-class PostgresCommunityImageRepository implements CommunityImageRepository {
+class PostgresCommunityImageRepository implements CommunityImageRepository, StoredPhotos {
     private final CommunityPostImageJpaRepository images;
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
@@ -49,7 +52,7 @@ class PostgresCommunityImageRepository implements CommunityImageRepository {
     public boolean begin(PendingImage image, int pendingLimit, Instant now) {
         return Boolean.TRUE.equals(transaction.execute(status -> {
             accountRows.lockRow(image.uploaderId());
-            if (images.countUnattached(image.uploaderId()) >= pendingLimit) {
+            if (images.countUnattached(image.uploaderId(), now) >= pendingLimit) {
                 return false;
             }
             images.save(new CommunityPostImageEntity(image.id(), image.uploaderId(), image.objectKey(), image.mimeType(),
@@ -64,6 +67,11 @@ class PostgresCommunityImageRepository implements CommunityImageRepository {
                 .map(row -> new PendingImage(row.getId(), row.getUploaderId(), row.getPostId(), row.getObjectKey(),
                         row.getMimeType(), row.getSizeBytes(), row.getExpiresAt(), row.getUploadedAt() != null))
                 .orElse(null);
+    }
+
+    @Override
+    public List<String> photoKeys() {
+        return images.uploadedKeys();
     }
 
     @Override
@@ -93,9 +101,29 @@ class PostgresCommunityImageRepository implements CommunityImageRepository {
                 Instant notBefore = rows.stream().map(CommunityPostImageEntity::getExpiresAt)
                         .max(Instant::compareTo).filter(now::isBefore).orElse(now);
                 operations.add(cleanup.schedule(
-                        uploader, rows.stream().map(CommunityPostImageEntity::getObjectKey).toList(), now, notBefore));
+                        uploader, rows.stream().flatMap(row -> CommunityImageKeys.stored(row.getObjectKey()).stream()).toList(),
+                        now, notBefore));
             });
             return operations;
+        }));
+    }
+
+    @Override
+    public List<LegacyImage> legacyAnonymous(int limit) {
+        return images.legacyAnonymous(Limit.of(limit));
+    }
+
+    /** 올리기 주소가 아직 살아 있으면 옛 객체는 그 시한 뒤에 지운다({@link #sweepUnattached} 와 같다). */
+    @Override
+    public List<UUID> rename(LegacyImage image, String objectKey, Instant now) {
+        return Objects.requireNonNull(transaction.execute(status -> {
+            boolean renamed = images.rename(image.id(), image.objectKey(), objectKey) == 1;
+            if (!renamed && images.findOwned(image.id(), image.uploaderId())
+                    .filter(row -> row.getObjectKey().equals(objectKey)).isPresent()) {
+                return List.of();
+            }
+            return List.of(cleanup.schedule(image.uploaderId(), List.of(renamed ? image.objectKey() : objectKey), now,
+                    renamed && now.isBefore(image.expiresAt()) ? image.expiresAt() : now));
         }));
     }
 }

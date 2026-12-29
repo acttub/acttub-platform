@@ -95,6 +95,18 @@ class ShareFramesTest {
                 .isEqualTo("videos/u/r.frame-" + entry + "-none-original-v" + ShareFrames.VERSION + ".jpg");
     }
 
+    @Test void everyRenderGetsItsOwnKeyAndIsFoundByItsName() {
+        UUID entry = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        String blue = ShareFrames.videoKey("videos/u/r.mp4", entry, Frame.BLUE, false);
+        String fresh = ShareFrames.fresh(blue);
+        assertThat(fresh).isNotEqualTo(ShareFrames.fresh(blue)).startsWith(blue.substring(0, blue.length() - 4) + "-").endsWith(".mp4");
+        assertThat(ShareFrames.made(List.of(fresh), blue)).contains(fresh);
+        assertThat(ShareFrames.made(List.of(blue), blue)).as("id 를 붙이지 않던 때 만든 키").contains(blue);
+        assertThat(ShareFrames.made(List.of(fresh), ShareFrames.previewKey("videos/u/r.mp4", entry, Frame.BLUE, false))).isEmpty();
+        assertThat(ShareFrames.made(List.of(fresh), ShareFrames.videoKey("videos/u/r.mp4", entry, Frame.BLUE, true))).isEmpty();
+        assertThat(ShareFrames.made(List.of(fresh), ShareFrames.videoKey("videos/u/r.mp4", entry, Frame.WHITE, false))).isEmpty();
+    }
+
     @Test void theStampDateIsTheKoreanDate() {
         assertThat(ShareFrames.stampDate(Instant.parse("2026-11-01T15:30:00Z"))).isEqualTo("2026.11.02");
         assertThat(ShareFrames.stampDate(Instant.parse("2026-11-01T14:59:59Z"))).isEqualTo("2026.11.01");

@@ -34,7 +34,6 @@ class NotificationRulesTest {
         assertThat(NotificationRules.pushBody("entry_liked", true)).isEqualTo("내 참여작에 새 반응이 있어요");
         assertThat(NotificationRules.pushBody("entry_liked", false)).isEqualTo("New reactions on your entry");
         assertThat(NotificationRules.pushBody("challenge_ended", false)).isEqualTo("A challenge you joined has ended");
-        assertThat(NotificationRules.pushBody("entry_ai_report_ready", false)).isEqualTo("Your AI report is ready");
     }
 
     @Test void challengeNotification_pushTitleIsAlwaysActtub() {

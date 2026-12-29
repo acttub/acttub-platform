@@ -1,5 +1,8 @@
 package com.acttub.actingapi.community.message.app;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -8,8 +11,13 @@ import java.util.UUID;
  */
 public interface MessagePeople {
 
+    /** 여러 사람을 한 번에, 계정 id 로. 없는 계정은 들어 있지 않다. */
+    Map<UUID, Person> find(Collection<UUID> userIds);
+
     /** 계정이 없으면 {@code null}. */
-    Person find(UUID userId);
+    default Person find(UUID userId) {
+        return find(List.of(userId)).get(userId);
+    }
 
     /**
      * @param name 공개 이름(없으면 {@code null}). 탈퇴했으면 파기돼 {@code null} 이다

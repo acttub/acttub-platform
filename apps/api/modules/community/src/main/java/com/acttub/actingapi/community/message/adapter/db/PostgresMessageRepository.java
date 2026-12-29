@@ -1,9 +1,9 @@
 package com.acttub.actingapi.community.message.adapter.db;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -37,23 +37,35 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Repository
 class PostgresMessageRepository implements MessageRepository {
 
+    /**
+     * 대화 {@code c} 에서 내가 아직 읽지 않은 상대의 메시지 {@code m}. 내가 읽은 시각을 값 하나로 만들어 메시지 시각과 견준다 — 두 자리를
+     * {@code or} 로 견주면 색인으로 새 메시지만 찾지 못하고 대화의 메시지를 모두 읽는다.
+     */
+    private static final String UNREAD = """
+            m.conversationId = c.id and m.senderUserId <> :me
+            and m.createdAt > coalesce(case when c.starterUserId = :me then c.starterReadAt else c.recipientReadAt end, :beginning)
+            """;
+
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
     private final AccountRowLock accounts;
     private final UserBlocking blocking;
     private final CommunityService community;
+    private final Clock clock;
 
     PostgresMessageRepository(
             EntityManager entityManager,
             PlatformTransactionManager transactionManager,
             AccountRowLock accounts,
             UserBlocking blocking,
-            CommunityService community) {
+            CommunityService community,
+            Clock clock) {
         this.entityManager = entityManager;
         this.transaction = new TransactionTemplate(transactionManager);
         this.accounts = accounts;
         this.blocking = blocking;
         this.community = community;
+        this.clock = clock;
     }
 
     @Override
@@ -162,8 +174,7 @@ class PostgresMessageRepository implements MessageRepository {
     }
 
     @Override
-    public Sent send(UUID me, UUID conversationId, UUID requestId, String fingerprint, String body, Instant rawNow) {
-        Instant now = micros(rawNow);
+    public Sent send(UUID me, UUID conversationId, UUID requestId, String fingerprint, String body) {
         return required(transaction.execute(status -> {
             // 재전송 확인이 다른 판정보다 먼저다 — 응답을 잃은 재전송이 두 번째 메시지나 429·403 이 되지 않는다. 계정 행을
             // 잠근 뒤 한 번 더 본다(같은 사람의 겹친 재전송).
@@ -175,6 +186,7 @@ class PostgresMessageRepository implements MessageRepository {
             boolean starter = conversation.getStarterUserId().equals(me);
             UUID partner = starter ? conversation.getRecipientUserId() : conversation.getStarterUserId();
             Pair pair = lockPair(me, partner);
+            Instant now = micros(clock.instant());
             replayed = replay(me, requestId, fingerprint);
             if (replayed != null) {
                 return replayed;
@@ -200,10 +212,10 @@ class PostgresMessageRepository implements MessageRepository {
                     UUID.randomUUID(), conversationId, me, body, requestId, fingerprint, now);
             entityManager.persist(created);
             entityManager.flush();
-            // 보낸 사람은 자기 메시지까지 읽은 것이다.
+            // 보낸 사람은 자기 메시지까지 읽은 것으로 둔다. 읽은 메시지를 알려 주지 않는 옛 앱을 위한 것이고, 읽은 시각은 뒤로 가지 않는다.
             entityManager.createQuery(starter
-                            ? "update DirectConversationEntity c set c.lastMessageAt = :now, c.starterReadAt = :now where c.id = :id"
-                            : "update DirectConversationEntity c set c.lastMessageAt = :now, c.recipientReadAt = :now where c.id = :id")
+                            ? "update DirectConversationEntity c set c.lastMessageAt = :now, c.starterReadAt = greatest(coalesce(c.starterReadAt, :now), :now) where c.id = :id"
+                            : "update DirectConversationEntity c set c.lastMessageAt = :now, c.recipientReadAt = greatest(coalesce(c.recipientReadAt, :now), :now) where c.id = :id")
                     .setParameter("now", now)
                     .setParameter("id", conversationId)
                     .executeUpdate();
@@ -226,36 +238,46 @@ class PostgresMessageRepository implements MessageRepository {
     }
 
     @Override
-    public void markRead(UUID me, UUID conversationId, Instant rawNow) {
-        Instant now = micros(rawNow);
+    public void markRead(UUID me, UUID conversationId, UUID upTo, Instant now) {
         transaction.executeWithoutResult(status -> {
             DirectConversationEntity conversation = load(me, conversationId);
             boolean starter = conversation.getStarterUserId().equals(me);
+            Instant readAt = upTo == null ? micros(now) : sentAt(conversationId, upTo);
             // 읽은 시각은 뒤로 가지 않는다(늦게 도착한 읽음 표시가 앞선 것을 덮지 않는다).
             entityManager.createQuery(starter
                             ? """
-                              update DirectConversationEntity c set c.starterReadAt = :now
-                              where c.id = :id and (c.starterReadAt is null or c.starterReadAt < :now)
+                              update DirectConversationEntity c set c.starterReadAt = :readAt
+                              where c.id = :id and (c.starterReadAt is null or c.starterReadAt < :readAt)
                               """
                             : """
-                              update DirectConversationEntity c set c.recipientReadAt = :now
-                              where c.id = :id and (c.recipientReadAt is null or c.recipientReadAt < :now)
+                              update DirectConversationEntity c set c.recipientReadAt = :readAt
+                              where c.id = :id and (c.recipientReadAt is null or c.recipientReadAt < :readAt)
                               """)
-                    .setParameter("now", now)
+                    .setParameter("readAt", readAt)
                     .setParameter("id", conversationId)
                     .executeUpdate();
         });
     }
 
+    /** 이 대화의 메시지가 온 시각. 다른 대화의 것이거나 없으면 404 다. */
+    private Instant sentAt(UUID conversationId, UUID messageId) {
+        return entityManager.createQuery("""
+                        select m.createdAt from DirectMessageEntity m where m.id = :id and m.conversationId = :conversation
+                        """, Instant.class)
+                .setParameter("id", messageId)
+                .setParameter("conversation", conversationId)
+                .getResultStream().findFirst()
+                .orElseThrow(() -> new ApiException(404, "message_not_found"));
+    }
+
     @Override
     public long unreadTotal(UUID me) {
         return entityManager.createQuery("""
-                        select count(m) from DirectMessageEntity m, DirectConversationEntity c
-                        where c.id = m.conversationId and m.senderUserId <> :me
-                          and ((c.starterUserId = :me and (c.starterReadAt is null or m.createdAt > c.starterReadAt))
-                            or (c.recipientUserId = :me and (c.recipientReadAt is null or m.createdAt > c.recipientReadAt)))
-                        """, Long.class)
+                        select count(m) from DirectConversationEntity c, DirectMessageEntity m
+                        where (c.starterUserId = :me or c.recipientUserId = :me) and %s
+                        """.formatted(UNREAD), Long.class)
                 .setParameter("me", me)
+                .setParameter("beginning", Instant.EPOCH)
                 .getSingleResult();
     }
 
@@ -263,13 +285,12 @@ class PostgresMessageRepository implements MessageRepository {
         Map<UUID, Long> result = new HashMap<>();
         entityManager.createQuery("""
                         select m.conversationId as conversationId, count(m) as unread
-                        from DirectMessageEntity m, DirectConversationEntity c
-                        where c.id = m.conversationId and c.id in :ids and m.senderUserId <> :me
-                          and ((c.starterUserId = :me and (c.starterReadAt is null or m.createdAt > c.starterReadAt))
-                            or (c.recipientUserId = :me and (c.recipientReadAt is null or m.createdAt > c.recipientReadAt)))
+                        from DirectConversationEntity c, DirectMessageEntity m
+                        where c.id in :ids and %s
                         group by m.conversationId
-                        """, Tuple.class)
+                        """.formatted(UNREAD), Tuple.class)
                 .setParameter("me", me)
+                .setParameter("beginning", Instant.EPOCH)
                 .setParameter("ids", ids)
                 .getResultList()
                 .forEach(row -> result.put(row.get("conversationId", UUID.class), row.get("unread", Long.class)));
@@ -278,16 +299,16 @@ class PostgresMessageRepository implements MessageRepository {
 
     /** 대화마다 마지막 메시지. 같은 시각이 둘이면 id 가 큰 쪽이다. */
     private Map<UUID, Message> lastMessages(List<UUID> ids) {
-        Map<UUID, Message> result = new LinkedHashMap<>();
+        Map<UUID, Message> result = new HashMap<>();
         entityManager.createQuery("""
-                        select m from DirectMessageEntity m
-                        where m.conversationId in :ids
-                          and m.createdAt = (select max(x.createdAt) from DirectMessageEntity x where x.conversationId = m.conversationId)
-                        order by m.id desc
+                        select m from DirectConversationEntity c, DirectMessageEntity m
+                        where c.id in :ids
+                          and m.id = (select x.id from DirectMessageEntity x where x.conversationId = c.id
+                                      order by x.createdAt desc, x.id desc limit 1)
                         """, DirectMessageEntity.class)
                 .setParameter("ids", ids)
                 .getResultList()
-                .forEach(row -> result.putIfAbsent(row.getConversationId(), message(row)));
+                .forEach(row -> result.put(row.getConversationId(), message(row)));
         return result;
     }
 

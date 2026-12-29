@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -20,8 +21,9 @@ import com.acttub.actingapi.library.video.app.VideoObjectCleanup;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
-/** 모자이크 워커의 갈래 — 얼굴 없음은 모자이크를 끄고 원본 공개,그 밖의 실패는 상한까지 다시, 성공은 붙이고 늦은 사본을 지운다. */
+/** 모자이크 워커의 갈래 — 얼굴을 못 찾으면 그 결과를 적고, 그 밖의 실패는 상한까지 다시, 성공은 붙이고 늦은 사본을 지운다. */
 class EntryMosaicWorkerTest {
     private static final Instant NOW = Instant.parse("2026-10-22T09:00:00Z");
     private final EntryRepository entries = mock(EntryRepository.class);
@@ -52,20 +54,26 @@ class EntryMosaicWorkerTest {
 
     @Test void attachesTheRenderedMosaicBesideTheOriginal() {
         var job = job(1);
-        String key = "videos/u/r.mosaic-" + entry + ".mp4";
         UUID late = UUID.randomUUID();
-        when(mosaics.render("videos/u/r.mp4", key)).thenReturn(true);
-        when(entries.attachMosaic(job, key, NOW)).thenReturn(List.of(late));
+        when(mosaics.render(eq("videos/u/r.mp4"), anyString())).thenReturn(true);
+        when(entries.attachMosaic(eq(job), anyString(), eq(NOW))).thenReturn(List.of(late));
         assertThat(worker.runOnce()).isTrue();
-        verify(cleanup).attemptObjectDelete(List.of(late));
+        assertThat(worker.runOnce()).isTrue();
+        var rendered = ArgumentCaptor.forClass(String.class);
+        var attached = ArgumentCaptor.forClass(String.class);
+        verify(mosaics, times(2)).render(eq("videos/u/r.mp4"), rendered.capture());
+        verify(entries, times(2)).attachMosaic(eq(job), attached.capture(), eq(NOW));
+        assertThat(attached.getAllValues()).as("만들 때마다 다른 파일이다").isEqualTo(rendered.getAllValues()).doesNotHaveDuplicates()
+                .allMatch(key -> key.startsWith("videos/u/r.mosaic-" + entry + "-") && key.endsWith(".mp4"));
+        verify(cleanup, times(2)).attemptObjectDelete(List.of(late));
         verify(entries, never()).failMosaic(any(), any());
     }
 
-    @Test void aVideoWithoutAFaceTurnsTheMosaicOffInsteadOfFailing() {
+    @Test void aVideoWithoutAFaceIsRecordedAsSuchInsteadOfFailing() {
         var job = job(1);
         when(mosaics.render(anyString(), anyString())).thenReturn(false);
         assertThat(worker.runOnce()).isTrue();
-        verify(entries).skipMosaic(job, NOW);
+        verify(entries).missFace(job, NOW);
         verify(entries, never()).failMosaic(any(), any());
         verify(entries, never()).attachMosaic(any(), anyString(), any());
         verify(failures, never()).report(any(), any());
@@ -77,7 +85,7 @@ class EntryMosaicWorkerTest {
         assertThat(worker.runOnce()).isTrue();
         verify(failures).report(any(IllegalStateException.class), any(FailureContext.class));
         verify(entries, never()).failMosaic(eq(first), any());
-        verify(entries, never()).skipMosaic(any(), any());
+        verify(entries, never()).missFace(any(), any());
 
         var last = job(ChallengeRules.MOSAIC_MAX_ATTEMPTS);
         assertThat(worker.runOnce()).isTrue();
@@ -85,7 +93,9 @@ class EntryMosaicWorkerTest {
     }
 
     @Test void mosaicKeysSitBesideTheOriginalPerEntry() {
-        assertThat(ChallengeRules.mosaicKey("videos/u/r.mp4", entry)).isEqualTo("videos/u/r.mosaic-" + entry + ".mp4");
-        assertThat(ChallengeRules.mosaicKey("videos/u.d/r", entry)).isEqualTo("videos/u.d/r.mosaic-" + entry + ".mp4");
+        UUID made = UUID.randomUUID();
+        String tail = ".mosaic-" + entry + "-" + made + ".mp4";
+        assertThat(ChallengeRules.mosaicKey("videos/u/r.mp4", entry, made)).isEqualTo("videos/u/r" + tail);
+        assertThat(ChallengeRules.mosaicKey("videos/u.d/r", entry, made)).isEqualTo("videos/u.d/r" + tail);
     }
 }

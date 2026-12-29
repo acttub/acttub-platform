@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.community.community.app.FeedbackRequestService;
+import com.acttub.actingapi.community.community.app.Written;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
@@ -55,6 +56,10 @@ class FeedbackRequestController {
             security = @SecurityRequirement(name = "HTTPBearer"))
     @ApiResponses({
         @ApiResponse(
+                responseCode = "200",
+                description = "Replay",
+                content = @Content(schema = @Schema(implementation = FeedbackRequestCreated.class))),
+        @ApiResponse(
                 responseCode = "201",
                 description = "Successful Response",
                 content = @Content(schema = @Schema(implementation = FeedbackRequestCreated.class))),
@@ -76,8 +81,9 @@ class FeedbackRequestController {
             throw ApiValidationException.valueError(List.of("body", "question"),
                     "Value error, question must be 1 to 5000 characters", body.question());
         }
-        CommunityPost post = feedback.create(authorId, body.videoId(), title, question);
-        return ResponseEntity.status(201).body(new FeedbackRequestCreated(post.id()));
+        Written<CommunityPost> written = feedback.create(authorId, body.videoId(), title, question, body.requestId());
+        return ResponseEntity.status(written.created() ? 201 : 200)
+                .body(new FeedbackRequestCreated(written.value().id()));
     }
 
     @Operation(

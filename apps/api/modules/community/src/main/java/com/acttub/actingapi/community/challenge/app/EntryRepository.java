@@ -29,8 +29,8 @@ public interface EntryRepository {
      */
     MyEntry update(UUID owner, UUID entryId, String caption, String visibility, Boolean faceMosaic, Instant now);
     void delete(UUID owner, UUID entryId, Instant now);
-    /** @return 사건을 새로 반영했으면 {@code true}(본인 재생·같은 사건 재전송은 {@code false}) */
-    boolean view(UUID viewer, UUID entryId, UUID eventId, Instant now);
+    /** @return 조회수를 올렸으면 {@code true}(본인 재생과 같은 사람의 같은 날(한국 날짜) 재생은 {@code false}) */
+    boolean view(UUID viewer, UUID entryId, Instant now);
     EntryPage list(UUID viewer, UUID challengeId, String sort, String cursor, UUID fromEntry, Instant now);
     EntryCard find(UUID viewer, UUID entryId);
     /**
@@ -51,8 +51,11 @@ public interface EntryRepository {
     List<UUID> attachMosaic(MosaicJob job, String mosaicKey, Instant now);
     /** 모자이크본을 만들 수 없다 — 실패로 닫는다(다른 사람에게 보이지 않는다). 이미 바뀐 참여작은 두지 않는다. */
     void failMosaic(MosaicJob job, Instant now);
-    /** 영상에 가릴 얼굴이 없다 — 모자이크를 끄고 원본으로 공개한다. 이미 바뀐 참여작은 두지 않는다. */
-    void skipMosaic(MosaicJob job, Instant now);
+    /**
+     * 영상에서 얼굴을 찾지 못했다. AI 검사도 얼굴이 없다고 봤으면 모자이크를 끄고 원본으로 공개하고, 얼굴을 봤거나 아직 모르면
+     * 공개하지 않고 본인에게 묻는 상태로 둔다. 이미 바뀐 참여작은 두지 않는다.
+     */
+    void missFace(MosaicJob job, Instant now);
     /** 매시 도는 일: 마감이 지난 챌린지의 집계·확정과 기한 지난 조회수 사건·커서 정리. */
     int settle(Instant now);
     /**
@@ -150,6 +153,10 @@ public interface EntryRepository {
                    @Schema(requiredMode = REQUIRED, nullable = true, allowableValues = {"pending", "ready", "failed"},
                            description = "모자이크본 상태. 끈 참여작은 null. ready 전에는 공개여도 다른 사람에게 보이지 않는다")
                    String mosaicStatus,
+                   @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true, allowableValues = {"no_face"},
+                           description = "mosaic_status 가 failed 인 까닭. no_face 면 얼굴을 찾지 못했고 AI 검사가 얼굴이 없다고 확인하지도 않아 "
+                                   + "공개하지 않고 본인의 답을 기다린다 — face_mosaic false 로 고치면 원본으로 공개한다. 그 밖에는 null")
+                   String mosaicFailure,
                    @Schema(requiredMode = REQUIRED, nullable = true,
                            description = "영상 첫 장면 JPEG 의 서명 주소(원본에서 뜬다). 아직 없거나 파기된 영상은 null")
                    String posterUrl) { }

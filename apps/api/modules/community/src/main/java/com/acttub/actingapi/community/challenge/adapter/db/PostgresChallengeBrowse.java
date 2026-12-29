@@ -1,7 +1,8 @@
 package com.acttub.actingapi.community.challenge.adapter.db;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -57,7 +58,7 @@ class PostgresChallengeBrowse {
                     + "AND c.ends_at>:now AND (c.featured_on IS NULL OR c.featured_on<=:today) "
                     + "ORDER BY c.featured_on DESC NULLS LAST,stats.entry_count DESC,c.starts_at DESC,c.id DESC", Tuple.class)
                     .setParameter("now", now.atOffset(ZoneOffset.UTC))
-                    .setParameter("today", now.atZone(ZoneId.of("Asia/Seoul")).toLocalDate()).setMaxResults(1));
+                    .setParameter("today", now.atZone(SEOUL).toLocalDate()).setMaxResults(1));
         }
         String period = switch (tab) {
             case "ended" -> "AND c.ends_at<=:now ";

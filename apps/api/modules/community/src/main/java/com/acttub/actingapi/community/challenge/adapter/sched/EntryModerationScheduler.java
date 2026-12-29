@@ -20,8 +20,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * {@code CHALLENGE_MODERATION_ENABLED}(검사만). 테스트는 후자를 전역으로 끄고 워커를 직접 부른다. 모델이 영상을
  * 처리하길 기다리는 동안 공용 스케줄러 스레드를 붙잡지 않도록 자기 스레드 하나에서 돈다.
  *
- * <p>얼굴 여부 채우기({@link EntryFaceBackfill}, SOMA-1066)도 같은 스레드에서 검사 뒤에 돈다. 그것은
- * {@code CHALLENGE_FACE_BACKFILL} 을 따로 켜야 한다.
+ * <p>얼굴 여부 채우기({@link EntryFaceBackfill}, SOMA-1066)도 같은 스레드에서 검사 뒤에 돈다.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = {"ANALYSIS_WORKER_ENABLED", "CHALLENGE_MODERATION_ENABLED"}, havingValue = "true", matchIfMissing = true)
@@ -63,7 +62,7 @@ class EntryModerationScheduler {
         try {
             // 일감이 있는 동안은 기다리지 않는다 — 한 번에 한 참여작이다.
             ScheduledTaskLog.drain("EntryModerationScheduler.drain", worker::runOnce);
-            // 검사를 비운 뒤 얼굴 여부 채우기를 한 묶음만 돈다(꺼져 있으면 아무것도 하지 않는다, SOMA-1066).
+            // 검사를 비운 뒤 얼굴 여부 채우기를 한 묶음만 돈다(SOMA-1066).
             faces.runOnce();
         } catch (RuntimeException failure) {
             failures.report(failure, new FailureContext("EntryModerationScheduler.drain"));
