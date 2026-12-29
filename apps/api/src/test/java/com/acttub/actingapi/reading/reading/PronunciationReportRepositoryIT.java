@@ -15,20 +15,18 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.PronunciationReportRepository;
-import com.acttub.actingapi.reading.reading.app.PronunciationReportRepository.Claimed;
-import com.acttub.actingapi.reading.reading.app.PronunciationReportRepository.LineSource;
-import com.acttub.actingapi.reading.reading.app.PronunciationReportRepository.ReportState;
-import com.acttub.actingapi.reading.reading.app.PronunciationReportRepository.SavedLine;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.Phone;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.ScoredLine;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.Word;
+import com.acttub.actingapi.reading.reading.PronunciationReports.Claimed;
+import com.acttub.actingapi.reading.reading.ReadingRecordingJpaRepository.LineSource;
+import com.acttub.actingapi.reading.reading.PronunciationReports.ReportState;
+import com.acttub.actingapi.reading.reading.PronunciationReports.SavedLine;
+import com.acttub.actingapi.reading.reading.PronunciationRules.Phone;
+import com.acttub.actingapi.reading.reading.PronunciationRules.ScoredLine;
+import com.acttub.actingapi.reading.reading.PronunciationRules.Word;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 리딩 발음 보고서 장부이자 채점 작업 큐가 내는 결과·선점·경합·문장을 고정한다. 보고서를 청하고 채점하는 흐름은
@@ -44,10 +42,10 @@ class PronunciationReportRepositoryIT extends ReadingRepositoryFixture {
     private static final Duration LEASE = Duration.ofMinutes(5);
 
     @Autowired
-    PronunciationReportRepository reports;
+    PronunciationReports reports;
 
-    @Autowired
-    ObjectMapper mapper;
+    // DB 에 저장해 그대로 내려주는 보고서는 HTTP 기본 규칙과 별개로 camelCase 를 쓴다.
+    private static final JsonMapper REPORT_JSON = JsonMapper.builderWithJackson2Defaults().build();
 
     private UUID owner;
     private UUID script;
@@ -121,7 +119,7 @@ class PronunciationReportRepositoryIT extends ReadingRepositoryFixture {
         UUID later = report(now.plusSeconds(4));
         jdbc.update("UPDATE reading_pronunciation_reports SET user_id=? WHERE id=?", other, later);
         jdbc.update("UPDATE reading_pronunciation_reports SET status='done', updated_at=? WHERE status='running'",
-                utc(start.minus(PronunciationReportRepository.SHARE_WINDOW)));
+                utc(start.minus(PronunciationReports.SHARE_WINDOW)));
         assertThat(reports.claimNext(UUID.randomUUID(), LEASE, 3, start).reportId()).as("하루가 지난 것은 세지 않는다")
                 .isEqualTo(many.getLast());
     }
@@ -212,7 +210,7 @@ class PronunciationReportRepositoryIT extends ReadingRepositoryFixture {
                 .containsEntry("status", "done").containsEntry("model_version", "pron-1").containsEntry("failure", null)
                 .containsEntry("lease_token", null).containsEntry("lease_until", null);
         assertThat(jdbc.queryForObject("SELECT result = CAST(? AS jsonb) FROM reading_pronunciation_reports WHERE id=?",
-                Boolean.class, mapper.writeValueAsString(result), report)).isTrue();
+                Boolean.class, REPORT_JSON.writeValueAsString(result), report)).isTrue();
         assertThat(instant("SELECT updated_at FROM reading_pronunciation_reports WHERE id=?", report)).isEqualTo(now.plusSeconds(5));
         assertThat(reports.findOrEnqueue(owner, sessionOf(report), now)).isEqualTo(new ReportState("done",
                 jdbc.queryForObject("SELECT CAST(result AS text) FROM reading_pronunciation_reports WHERE id=?", String.class, report)));
@@ -305,7 +303,7 @@ class PronunciationReportRepositoryIT extends ReadingRepositoryFixture {
         UUID other = report(now);
         jdbc.update("UPDATE reading_recording_retranscripts SET status='queued', recording_id=?",
                 recording(owner, sessionOf(other), line, 1, "reading/other-take.m4a"));
-        assertThat(reports.claimNext(UUID.randomUUID(), LEASE, 3, now.plus(PronunciationReportRepository.RETRANSCRIBE_WAIT)).reportId())
+        assertThat(reports.claimNext(UUID.randomUUID(), LEASE, 3, now.plus(PronunciationReports.RETRANSCRIBE_WAIT)).reportId())
                 .as("2분이 지나면 기다리지 않는다").isEqualTo(other);
     }
 
@@ -364,7 +362,7 @@ class PronunciationReportRepositoryIT extends ReadingRepositoryFixture {
     void ownerReadsTheRequesterAndRequestedAt() {
         UUID report = report(now.plusSeconds(30));
 
-        assertThat(reports.owner(report)).contains(new PronunciationReportRepository.ReportOwner(owner,
+        assertThat(reports.owner(report)).contains(new ReadingPronunciationReportJpaRepository.ReportOwner(owner,
                 instant("SELECT created_at FROM reading_pronunciation_reports WHERE id='" + report + "'")));
         assertThat(reports.owner(UUID.randomUUID())).isEmpty();
         assertThat(statementsOf(() -> reports.owner(report))).containsExactly("select reading_pronunciation_reports");

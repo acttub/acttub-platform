@@ -20,18 +20,12 @@ import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.schema.CharacterAgeBand;
 import com.acttub.actingapi.platform.schema.CharacterGender;
 import com.acttub.actingapi.platform.schema.ScriptImportFailure;
-import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository;
-import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository.Cast;
-import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository.ImportView;
-import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository.Limits;
-import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository.Outcome;
-import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository.Requested;
-import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository.Submission;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository;
-import com.acttub.actingapi.reading.reading.domain.script.CharacterTraits;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptDraft;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptSplit;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptText;
+import com.acttub.actingapi.reading.reading.ScriptImports.Cast;
+import com.acttub.actingapi.reading.reading.ScriptImports.ImportView;
+import com.acttub.actingapi.reading.reading.ScriptImports.Limits;
+import com.acttub.actingapi.reading.reading.ScriptImports.Outcome;
+import com.acttub.actingapi.reading.reading.ScriptImports.Requested;
+import com.acttub.actingapi.reading.reading.ScriptImports.Submission;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,7 +44,7 @@ class ScriptImportRepositoryIT extends ReadingRepositoryFixture {
     private static final Limits LIMITS = new Limits(10, 5);
 
     @Autowired
-    ScriptImportRepository imports;
+    ScriptImports imports;
 
     @Autowired
     AiJobLedger ledger;
@@ -326,9 +320,9 @@ class ScriptImportRepositoryIT extends ReadingRepositoryFixture {
         UUID request = UUID.randomUUID();
         UUID started = imports.start(closed, request, FINGERPRINT, text(HASH), LIMITS, now).importId();
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", closed);
-        assertThatThrownBy(() -> save(closed, UUID.randomUUID(), HASH, now)).isInstanceOf(ScriptRepository.OwnerNotActive.class);
+        assertThatThrownBy(() -> save(closed, UUID.randomUUID(), HASH, now)).isInstanceOf(Scripts.OwnerNotActive.class);
         assertThatThrownBy(() -> imports.finish(closed, request, started, FINGERPRINT, text(HASH), split(), LIMITS, now))
-                .isInstanceOf(ScriptRepository.OwnerNotActive.class);
+                .isInstanceOf(Scripts.OwnerNotActive.class);
         assertThat(count("script_imports")).isEqualTo(2);
         assertThat(count("scripts")).isEqualTo(1);
     }

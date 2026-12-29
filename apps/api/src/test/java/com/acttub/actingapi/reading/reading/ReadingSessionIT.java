@@ -24,9 +24,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntSupplier;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.SessionRepository;
-import com.acttub.actingapi.reading.reading.domain.SessionPlan;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;
@@ -90,7 +88,7 @@ class ReadingSessionIT {
     FakeObjectStorage storage;
 
     @Autowired
-    SessionRepository sessions;
+    ReadingSessions sessions;
 
     @Autowired
     PlatformTransactionManager transactionManager;
@@ -189,9 +187,9 @@ class ReadingSessionIT {
     /** 진행 저장과 같은 트랜잭션 안에서 본 synchronous_commit 값과 연결의 backend pid. */
     private String[] synchronousCommitInSave(UUID session, long seq, boolean complete) {
         return new TransactionTemplate(transactionManager).execute(status -> {
-            SessionRepository.Progress saved = sessions.saveProgress(member, session,
-                    new SessionRepository.ProgressChange(seq, script.dialogue(2), 5, List.of(), complete), clock.instant());
-            assertThat(saved.outcome()).isEqualTo(SessionRepository.ProgressOutcome.APPLIED);
+            ReadingSessions.Progress saved = sessions.saveProgress(member, session,
+                    new ProgressChange(seq, script.dialogue(2), 5, List.of(), complete), clock.instant());
+            assertThat(saved.outcome()).isEqualTo(ReadingSessions.ProgressOutcome.APPLIED);
             return synchronousCommitAndBackend();
         });
     }

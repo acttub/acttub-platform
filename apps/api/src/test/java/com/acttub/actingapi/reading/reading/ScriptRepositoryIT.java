@@ -16,27 +16,23 @@ import java.util.stream.IntStream;
 
 import com.acttub.actingapi.platform.schema.CharacterAgeBand;
 import com.acttub.actingapi.platform.schema.CharacterGender;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.CharacterPatch;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.Creation;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.LineEditOutcome;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.LinePatch;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.LineRemoval;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.Outcome;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.UpdateOutcome;
-import com.acttub.actingapi.reading.reading.app.script.ScriptViews.CharacterView;
-import com.acttub.actingapi.reading.reading.app.script.ScriptViews.LineView;
-import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptCardView;
-import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptListView;
-import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptView;
-import com.acttub.actingapi.reading.reading.domain.script.CharacterTraits;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptDraft;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptText;
+import com.acttub.actingapi.reading.reading.Scripts.CharacterPatch;
+import com.acttub.actingapi.reading.reading.Scripts.Creation;
+import com.acttub.actingapi.reading.reading.Scripts.LineEditOutcome;
+import com.acttub.actingapi.reading.reading.Scripts.LinePatch;
+import com.acttub.actingapi.reading.reading.Scripts.LineRemoval;
+import com.acttub.actingapi.reading.reading.Scripts.Outcome;
+import com.acttub.actingapi.reading.reading.Scripts.UpdateOutcome;
+import com.acttub.actingapi.reading.reading.ScriptViews.CharacterView;
+import com.acttub.actingapi.reading.reading.ScriptViews.LineView;
+import com.acttub.actingapi.reading.reading.ScriptViews.ScriptCardView;
+import com.acttub.actingapi.reading.reading.ScriptViews.ScriptListView;
+import com.acttub.actingapi.reading.reading.ScriptViews.ScriptView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 
 /**
  * 대본 저장소가 내는 결과·잠금·경합·문장을 고정한다. 등록·목록·상세·고치기·줄 편집·삭제의 HTTP 흐름과 화면에 보이는 값은
@@ -52,7 +48,10 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
     private static final String FINGERPRINT = "f".repeat(64);
 
     @Autowired
-    ScriptRepository scripts;
+    Scripts scripts;
+
+    @Autowired
+    RecentScriptTexts recent;
 
     private UUID owner;
     private UUID script;
@@ -85,7 +84,43 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
         last = line(script, 5, "dialogue", nina, "잘 가요");
     }
 
+    @Test
+    @DisplayName("알림에 쓰는 글은 내 최근 대본에서 여섯 자 이상만 읽는다. 기존대로 장면도 포함한다")
+    void recentTextsIncludeLongSceneLinesAndRespectLimits() {
+        UUID latest = script(owner);
+        jdbc.update("UPDATE scripts SET title='최근', updated_at=? WHERE id=?", utc(now.plusSeconds(1)), latest);
+        UUID actor = character(latest, "윤서", 0);
+        line(latest, 1, "scene", null, "가나다라마바");
+        line(latest, 2, "dialogue", actor, "가나다라마");
+        line(latest, 3, "dialogue", actor, "가나다라마바사");
+        script(member());
+        UUID memberWithoutScripts = member();
+
+        var texts = recent.of(owner, 1, 10);
+        assertThat(texts.titles()).containsExactly("최근");
+        assertThat(texts.characterNames()).containsExactly("윤서");
+        assertThat(texts.lines()).containsExactlyInAnyOrder("가나다라마바", "가나다라마바사");
+        assertThat(recent.of(owner, 2, 1).titles()).containsExactly("최근", "대본");
+        assertThat(recent.of(owner, 1, 1).lines()).hasSize(1);
+        assertThat(recent.of(owner, 1, 0).lines()).isEmpty();
+        assertThat(recent.of(owner, 0, 1)).isEqualTo(new RecentScriptTexts.Texts(List.of(), List.of(), List.of()));
+        assertThat(statementsOf(() -> recent.of(memberWithoutScripts, 1, 1))).hasSize(1);
+    }
+
     // ---- 등록 ----
+
+    @Test
+    @DisplayName("대본을 묶어 저장하다 배역 이름이 겹치면 무결성 오류를 내고 처음 넣은 대본도 되돌린다")
+    void failedBatchRollsBackTheWholeScript() {
+        UUID request = UUID.randomUUID();
+        var duplicate = new ScriptDraft("배역 중복", "원문", "paste", List.of("니나", "니나"),
+                List.of(new ScriptDraft.Line(1, "dialogue", 0, "안녕")));
+
+        assertThatThrownBy(() -> scripts.create(owner, request, FINGERPRINT, duplicate, 10))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM scripts WHERE user_id=? AND request_id=?",
+                Integer.class, owner, request)).isZero();
+    }
 
     @Test
     @DisplayName("create: 대본과 배역(순서·특성·묶음 멤버)과 줄(순번·종류·배역·글·말·읽을 글)을 넣는다. 원문 해시를 함께 적는다")
@@ -139,7 +174,7 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
         UUID closed = member();
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", closed);
         assertThatThrownBy(() -> scripts.create(closed, UUID.randomUUID(), FINGERPRINT, draft("닫힌 계정"), 10))
-                .isInstanceOf(ScriptRepository.OwnerNotActive.class);
+                .isInstanceOf(Scripts.OwnerNotActive.class);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM scripts WHERE user_id=?", Integer.class, closed)).isZero();
     }
 
@@ -292,7 +327,7 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
         assertThat(scripts.update(member(), script, "남의 것", List.of())).isNull();
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", owner);
         assertThatThrownBy(() -> scripts.update(owner, script, "닫힌 계정", List.of()))
-                .isInstanceOf(ScriptRepository.OwnerNotActive.class);
+                .isInstanceOf(Scripts.OwnerNotActive.class);
     }
 
     @Test

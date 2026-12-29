@@ -16,14 +16,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.PronunciationAudio;
-import com.acttub.actingapi.reading.reading.app.PronunciationReportRepository;
-import com.acttub.actingapi.reading.reading.app.PronunciationScorer;
-import com.acttub.actingapi.reading.reading.app.PronunciationWorker;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.Phone;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.ScoredLine;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.Word;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.reading.reading.PronunciationRules.Phone;
+import com.acttub.actingapi.reading.reading.PronunciationRules.ScoredLine;
+import com.acttub.actingapi.reading.reading.PronunciationRules.Word;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -128,7 +124,7 @@ class ReadingPronunciationIT {
     @Autowired
     PronunciationWorker worker;
     @Autowired
-    PronunciationReportRepository reports;
+    PronunciationReports reports;
 
     private String bearer;
     private UUID session;
@@ -273,7 +269,7 @@ class ReadingPronunciationIT {
         assertThat(again.reportId()).isEqualTo(claimed.reportId());
         assertThat(again.attempt()).isEqualTo(2);
         assertThat(reports.fail(claimed.reportId(), first, "late", true, now.plusSeconds(130))).isFalse();
-        assertThat(reports.lines(session)).extracting(PronunciationReportRepository.LineSource::lineNo).containsExactly(1, 3, 5);
+        assertThat(reports.lines(session)).extracting(ReadingRecordingJpaRepository.LineSource::lineNo).containsExactly(1, 3, 5);
 
         assertThat(reports.claimNext(UUID.randomUUID(), Duration.ofMinutes(1), 2, now.plusSeconds(600))).isNull();
         Map<String, Object> row = jdbc.queryForMap("SELECT status, failure FROM reading_pronunciation_reports");

@@ -12,21 +12,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.SessionRepository;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.Progress;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.ProgressChange;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.ProgressOutcome;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.Start;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.StartOutcome;
-import com.acttub.actingapi.reading.reading.app.SessionViews.ProgressView;
-import com.acttub.actingapi.reading.reading.app.SessionViews.SessionCardView;
-import com.acttub.actingapi.reading.reading.app.SessionViews.SessionDetailView;
-import com.acttub.actingapi.reading.reading.domain.DifferentLine;
-import com.acttub.actingapi.reading.reading.domain.LineReport;
-import com.acttub.actingapi.reading.reading.domain.LineResult;
-import com.acttub.actingapi.reading.reading.domain.ReadingLayout.RangeName;
-import com.acttub.actingapi.reading.reading.domain.SessionPlan;
-import com.acttub.actingapi.reading.reading.domain.WordDiff.Word;
+import com.acttub.actingapi.reading.reading.ReadingSessions.Progress;
+import com.acttub.actingapi.reading.reading.ReadingSessions.ProgressOutcome;
+import com.acttub.actingapi.reading.reading.ReadingSessions.Start;
+import com.acttub.actingapi.reading.reading.ReadingSessions.StartOutcome;
+import com.acttub.actingapi.reading.reading.SessionViews.ProgressView;
+import com.acttub.actingapi.reading.reading.SessionViews.SessionCardView;
+import com.acttub.actingapi.reading.reading.SessionViews.SessionDetailView;
+import com.acttub.actingapi.reading.reading.ReadingLayout.RangeName;
+import com.acttub.actingapi.reading.reading.WordDiff.Word;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,7 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 class SessionRepositoryIT extends ReadingRepositoryFixture {
 
     @Autowired
-    SessionRepository sessions;
+    ReadingSessions sessions;
 
     private UUID owner;
     private UUID script;

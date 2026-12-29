@@ -12,12 +12,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.CloudVoiceStorage;
-import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository;
-import com.acttub.actingapi.reading.reading.app.VoiceModelStorage;
-import com.acttub.actingapi.reading.reading.app.GeminiVoiceEngine;
-import com.acttub.actingapi.reading.reading.app.VoiceEngine;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -47,7 +42,7 @@ class CloudVoiceIT {
     @Autowired JdbcTemplate jdbc;
     @Autowired JwtService jwt;
     @Autowired ObjectMapper mapper;
-    @Autowired CloudVoiceRepository voices;
+    @Autowired CloudVoices voices;
     String bearer;
     UUID user;
 
@@ -391,7 +386,7 @@ class CloudVoiceIT {
                 futures.add(pool.submit(() -> {
                     start.await();
                     return voices.recordSuccessWithinMonthlyCap(user, today,
-                            new CloudVoiceRepository.CacheEntry(hash, "reading-voice/" + hash + ".wav"),
+                            new CloudVoices.CacheEntry(hash, "reading-voice/" + hash + ".wav"),
                             "test-model", "Kore", "gemini", 40, Instant.now(), 10_000);
                 }));
             }

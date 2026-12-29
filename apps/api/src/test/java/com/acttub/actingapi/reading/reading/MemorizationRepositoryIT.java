@@ -10,10 +10,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.MemorizationRepository;
-import com.acttub.actingapi.reading.reading.app.MemorizationRepository.Change;
-import com.acttub.actingapi.reading.reading.app.MemorizationRepository.MemorizationView;
-import com.acttub.actingapi.reading.reading.app.MemorizationRepository.Outcome;
+import com.acttub.actingapi.reading.reading.MemorizationService.Change;
+import com.acttub.actingapi.reading.reading.MemorizationService.MemorizationView;
+import com.acttub.actingapi.reading.reading.MemorizationService.Outcome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,7 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 class MemorizationRepositoryIT extends ReadingRepositoryFixture {
 
     @Autowired
-    MemorizationRepository memorization;
+    MemorizationService memorization;
 
     private UUID owner;
     private UUID script;
@@ -93,12 +92,12 @@ class MemorizationRepositoryIT extends ReadingRepositoryFixture {
         memorization.set(owner, dialogue, "memorized", now.plusSeconds(1));
         memorization.set(owner, otherLine, "memorized", now);
 
-        assertThat(memorization.list(owner, script)).containsExactly(
+        assertThat(memorization.listIfOwned(owner, script)).containsExactly(
                 new MemorizationView(dialogue, "memorized", now.plusSeconds(1)),
                 new MemorizationView(later, "not_yet", now));
-        assertThat(memorization.list(owner, script(owner))).isEmpty();
-        assertThat(memorization.list(stranger, script)).isNull();
-        assertThat(memorization.list(owner, UUID.randomUUID())).isNull();
+        assertThat(memorization.listIfOwned(owner, script(owner))).isEmpty();
+        assertThat(memorization.listIfOwned(stranger, script)).isNull();
+        assertThat(memorization.listIfOwned(owner, UUID.randomUUID())).isNull();
     }
 
     @Test
@@ -183,8 +182,8 @@ class MemorizationRepositoryIT extends ReadingRepositoryFixture {
                 .containsExactly("select users for update", "select scripts for update");
         assertThat(statementsOf(() -> memorization.set(owner, UUID.randomUUID(), "memorized", now)))
                 .containsExactly("select users for update", "select scripts for update");
-        assertThat(statementsOf(() -> memorization.list(owner, script)))
+        assertThat(statementsOf(() -> memorization.listIfOwned(owner, script)))
                 .containsExactly("select scripts", "select line_memorization");
-        assertThat(statementsOf(() -> memorization.list(owner, UUID.randomUUID()))).containsExactly("select scripts");
+        assertThat(statementsOf(() -> memorization.listIfOwned(owner, UUID.randomUUID()))).containsExactly("select scripts");
     }
 }

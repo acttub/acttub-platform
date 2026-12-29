@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntSupplier;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.operation.AccountCleanup;
 import com.acttub.actingapi.integration.media.AudioTranscoder;
 import com.acttub.actingapi.integration.media.Ffmpeg;
@@ -65,7 +65,6 @@ import org.springframework.test.web.servlet.request.AbstractMockHttpServletReque
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import com.acttub.actingapi.platform.json.LenientJson;
-import com.acttub.actingapi.reading.reading.domain.RecordingRules;
 
 /**
  * reading.recording 의 "검증 방법" 가운데 서버가 맡는 항목을 HTTP 와 실제 Postgres 로 본다. 오브젝트 스토리지는 메모리의

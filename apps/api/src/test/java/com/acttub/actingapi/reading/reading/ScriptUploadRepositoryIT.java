@@ -11,10 +11,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.script.ScriptUploadRepository;
-import com.acttub.actingapi.reading.reading.app.script.ScriptUploadRepository.Reserved;
-import com.acttub.actingapi.reading.reading.app.script.ScriptUploadRepository.Upload;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptFileRules;
+import com.acttub.actingapi.reading.reading.ScriptUploads.Reserved;
+import com.acttub.actingapi.reading.reading.ScriptUploadJpaRepository.Upload;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,7 +27,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 class ScriptUploadRepositoryIT extends ReadingRepositoryFixture {
 
     @Autowired
-    ScriptUploadRepository uploads;
+    ScriptUploads uploads;
 
     private UUID owner;
 
