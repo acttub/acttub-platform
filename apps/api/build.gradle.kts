@@ -100,7 +100,8 @@ tasks.withType<Test>().configureEach {
     // CI 정본 명령(./gradlew test)이 추적되지 않는 로컬 init script 없이 완주하게 고정한다.
     // 1g 에서도 블로그 IT 가 더해진 뒤 종료 단계 OOM(memory-worker)이 났다(2026-11-01).
     // 1536m 에서는 저장소 고정 테스트가 300개쯤 더해진 뒤 CI 와 로컬에서 "Java heap space" 로 실행기가 죽었다(2026-11-26).
-    maxHeapSize = "2g"
+    // 2g 에서는 띄워 둔 Spring 컨텍스트만 1.8GB 라 끝 무렵 ScriptSplitLongLineTest 에서 다시 죽었다(2026-12-29).
+    maxHeapSize = "3g"
     // 설정(@Import·properties)이 다른 클래스마다 Spring 컨텍스트가 새로 떠서 한 줄로 돌면 느리다(SOMA-552).
     // fork 마다 JVM 이 따로라 PostgresContainerSupport 의 컨테이너도 fork 마다 따로 뜬다.
     // 3·4 로 올려도 CI(4코어)에서 빨라지지 않았다. 2 에서 이미 CPU 를 85% 넘게 쓰고, 늘린 fork 마다 컨텍스트가
