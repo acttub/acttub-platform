@@ -3,7 +3,7 @@
 [공통 규칙](../common.md) · [영역 개요](README.md)
 
 - 도입: SOMA-606 (Pro 혜택은 SOMA-818, 기다려 주기·완료 알림은 SOMA-1169)
-- 화면: 리딩 끝 화면의 발음 보고서(앱 `app/reading/pronunciation.tsx`, 웹 `features/reading/screens/PronunciationReportScreen.tsx`)
+- 화면: 리딩 끝 화면의 발음 보고서(앱 `app/reading/pronunciation.tsx`)
 - 테이블: reading_pronunciation_reports
 
 ## 기능
@@ -99,6 +99,6 @@ Pro 혜택이다. 서버 스위치를 켠 서버에서만 돈다(실험).
 - 리딩 중 실시간 발음 표시.
 
 ## 열린 질문
-- failed 는 끝인데 앱 실패 화면은 「나중에 다시 열어 주세요」와 [다시 시도](다시 조회만 한다)를, 웹은 「나중에 다시 열어 주세요」를
+- failed 는 끝인데 앱 실패 화면은 「나중에 다시 열어 주세요」와 [다시 시도](다시 조회만 한다)를
   보인다. 다시 열어도 같은 failed 다. 화면 문구를 바꿀지, 조회 때 failed 를 되살릴지 정한다.
-- 앱·웹의 응답 타입에 `not_ready` 가 없어 끝나지 않은 회차에서는 「만드는 중」으로 읽고 다시 묻는다.
+- 앱의 응답 타입에 `not_ready` 가 없어 끝나지 않은 회차에서는 「만드는 중」으로 읽고 다시 묻는다.

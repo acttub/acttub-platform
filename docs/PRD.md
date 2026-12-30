@@ -111,7 +111,6 @@
 ### 계정
 
 - 로그인(구글·애플·카카오·네이버)은 앱에서 한다. 웹 `/login`은 구글·네이버로 로그인해 구독·문의·탈퇴를 다룬다(ADR-028 개정).
-  웹에서 **게스트**로 쓴 자료는 앱에서 코드를 넣어 회원 계정으로 옮긴다(ADR-028).
   → [account.login](specs/account/login.md), [account.guest](specs/account/guest.md)
 - 회원은 동의 문서와 프로필 필수 항목을 마쳐야 기능을 쓴다. 프로필은 코치가 읽는 값이다.
   → [account.consent](specs/account/consent.md), [account.profile](specs/account/profile.md)
@@ -125,7 +124,7 @@
 
 | 기능 | 웹 | 앱 |
 |---|---|---|
-| 계정 | 로그인(구글·네이버), 이관 코드 받기 | 회원 로그인, 이관 코드 넣기 |
+| 계정 | 로그인(구글·네이버), 가입 | 회원 로그인, 이관 코드 넣기 |
 | 연습 한 바퀴·이어하기·보관함·Actor Memory | 앱 설치 안내로 보낸다 | ✅ |
 | 대본 리딩 | 앱 설치 안내로 보낸다 | ✅ |
 | Admissions | ✅ | ✅ |

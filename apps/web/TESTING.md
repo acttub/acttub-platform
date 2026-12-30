@@ -4,15 +4,17 @@
 
 ## 기본 경계
 
-- TypeScript·TSX 소스를 직접 불러오는 테스트는 `tests/ts-module-loader.mjs`를 등록합니다. 이
-  로더가 TS 변환, 확장자 없는 상대 import, `@/` 별칭을 처리합니다.
+- TypeScript·TSX 소스를 직접 불러오는 테스트는 `tests/ts-module-loader.mjs`를 등록합니다. `tsx`가 웹의
+  `tsconfig.json`을 읽어 TS 변환, 확장자 없는 상대 import, `@/` 별칭을 처리합니다. 모듈 대역과
+  탭별 사본(`?doc=`)은 그 뒤에 등록합니다.
 
 ## React 훅
 
-1. 훅을 부르는 최소 컴포넌트를 `tests/fixtures/*.tsx`에 둡니다.
-2. `tests/mount-probe.mjs`에서 `mountProbe`와 필요한 `react`·`window`를 가져옵니다.
-3. `latest`, `everyRender`, `act`, `text` 중 행동을 증명하는 가장 좁은 표면을 단언합니다.
-4. 테스트가 끝나면 probe를 `unmount()`합니다.
+1. `tests/ts-module-loader.mjs`와 `tests/dom-setup.mjs`를 먼저 불러옵니다. jsdom 전역을 세운 뒤 React를 불러옵니다.
+2. `await import("@testing-library/react")`의 `renderHook`으로 훅을 부릅니다. 대상 모듈도 그 뒤에 불러옵니다.
+3. `result.current`로 최신 값을 확인합니다. 다시 그리기 전의 값은 `act` 안에서 확인하고, 중간 값이 필요하면
+   `query.test.mjs`처럼 렌더마다 기록합니다.
+4. `afterEach(cleanup)`으로 정리합니다. 화면을 떠나는 시점이 중요하면 그때 `unmount()`합니다.
 
 `dom-setup.mjs`는 필요한 전역만 심습니다. jsdom `window` 전체를 `globalThis`에 복사하면
 `performance` 재귀와 React 19 `FormData` 충돌이 생깁니다. 새 전역이 필요하면 하나씩 추가합니다.
@@ -22,7 +24,7 @@
 
 ## 컴포넌트·화면
 
-1. `ts-module-loader.mjs`와 `mount-probe.mjs`를 먼저 불러오고, `@testing-library/react`와 대상 컴포넌트는 그 뒤에
+1. `ts-module-loader.mjs`와 `dom-setup.mjs`를 먼저 불러오고, `@testing-library/react`와 대상 컴포넌트는 그 뒤에
    `await import`로 불러옵니다. jsdom 전역이 React보다 먼저 서야 합니다.
 2. 요소는 역할과 접근 가능한 이름(`getByRole`)으로 찾고, 사용자가 보는 결과(글자, 링크 주소, 호출된 API의 인자)를 단언합니다.
 3. `next/navigation`처럼 Node에서 돌지 않는 모듈은 `registerHooks`로 바꿔 끼웁니다(`analytics-cross-tab.test.mjs` 참고).

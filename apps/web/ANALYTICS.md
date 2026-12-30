@@ -13,9 +13,27 @@ GA4는 유입용 서브프로젝트 6개(voice·acti·stage·mono·pick·link)�
 다운로드 배지는 `/go/<os>/<surface>`를 거쳐 스토어로 간다. **배지 클릭 수와 랜딩 대비 비율은 Cloudflare의 이 경로
 집계로 본다.** 경로별 페이지로드만 세며, 아래 GA4·PostHog의 동의 게이트와 별개다.
 
+### 다운로드와 가입의 유입
+
+스토어 링크에 싣는 UTM과 App Store 캠페인 이름의 규칙은 [store-links.ts](src/lib/app-download/store-links.ts)가 정본이다. GA4에는 설치
+버튼을 누를 때 `app_download_click`(`surface`, `store`: `app_store`|`google_play`|`auto`)을 보낸다.
+
+### 웹 가입자의 최초 UTM
+
+웹에서 가입한 사람이 어느 광고로 왔는지는 가입 요청(`POST /v2/auth/signup`)의 `utm`에 함께 실어 서버가 계정과 한 번에
+저장한다(`lib/analytics/signup-utm.ts`, 서버 규칙은 [account.login](../../docs/specs/account/login.md)). ops의 웹 유입별 가입이
+이 값을 읽는다.
+
+- 이 문서가 처음 열린 주소의 `utm_source`·`utm_medium`·`utm_campaign`·`utm_content`·`utm_term`만 읽는다. 값 검증은 스토어 링크와
+  같다. 사이트 안에서 옮겨 다닌 주소는 처음 값을 덮지 않는다.
+- `utm_source`가 없으면 아무것도 싣지 않는다. 표시 없는 방문을 직접 방문이나 광고 아님으로 단정하지 않으며,
+  referrer·`fbclid`·`gclid`로 보충하지 않는다.
+- 가입할 때까지 메모리에만 둔다. 네이버 로그인은 사이트를 나갔다 새 문서로 돌아오므로, 나가기 직전에 이 탭의
+  sessionStorage에 두고 돌아오면 바로 지운다. 가입하지 않은 사람의 값은 서버로 가지 않는다.
+- 사이트 안의 이동은 문서를 새로 열지 않아야 값이 남는다. 가입으로 이어지는 길에 `window.location`이나 `<a>`를 쓰지 않는다.
+
 > **지운 번호.** §2와 [§1](#1-지켜야-하는-것)의 (3)·(5)는 비워 두고 다시 쓰지 않는다. 코드·테스트 주석이 번호로 인용하는
-> 절은 `.github/scripts/doc-refs.py`가 제목과 맞춘다. 버킷(§2)은 `posthog.ts`의 `to*Bucket`, 주소 씻기((3))는
-> `sentry-shared.ts`의 `scrubUrl`, 키 하나가 스위치라는 것((5))은 `posthog.ts`의 `startPostHog` 주석이 말한다.
+> 절은 `.github/scripts/doc-refs.py`가 제목과 맞춘다. 주소 씻기((3))는 `posthog.ts`의 `cleanEvent`, 키 하나가 스위치라는 것((5))은 `posthog.ts`의 `startPostHog` 주석이 말한다.
 
 ---
 
@@ -25,9 +43,9 @@ GA4는 유입용 서브프로젝트 6개(voice·acti·stage·mono·pick·link)�
 
 ### (1) GA4·PostHog는 동의 전에는 아무것도 저장하지 않는다
 
-GA4는 `consent: denied` 상태에서 쿠키 없이 히트를 보내지만, **PostHog는 동의 전에는 초기화 자체를 하지 않는다.** 조건은 GA4와 동일하고 하나뿐이다(SOMA-528 결정 I-6, `src/features/consent/analytics-consent.ts`).
+GA4는 `consent: denied` 상태에서 쿠키 없이 히트를 보내지만, **PostHog는 동의 전에는 SDK 코드를 내려받지도, 초기화하지도 않는다.** 조건은 GA4와 동일하고 하나뿐이다(SOMA-528 결정 I-6, `src/features/consent/analytics-consent.ts`).
 
-> **단일 기준은 서버다.** 이 브라우저에 게스트 토큰이 있고, `GET /v2/consents/entry`의 `privacy` 종류 행이 `current_decision === "granted"`일 때만 켠다.
+> **단일 기준은 서버다.** 이 브라우저에 로그인한 회원(또는 예전에 만든 게스트)의 토큰이 있고, `GET /v2/consents/entry`의 `privacy` 종류 행이 `current_decision === "granted"`일 때만 켠다.
 
 ### (2) autocapture와 화면 녹화가 켜져 있고, 입력값을 가리지 않는다
 
@@ -36,9 +54,9 @@ GA4는 `consent: denied` 상태에서 쿠키 없이 히트를 보내지만, **Po
 **2026-08-11 최우영 결정으로 자동 수집과 화면 녹화를 전부 켰고, 입력값 마스킹은 일부러 껐다.** 비밀번호 칸만 SDK가
 가린다. 그래서 아래가 PostHog로 나간다 — 방침이 이걸 전부 고지해야 하고, 이 목록이 곧 방침 6항의 수집 항목이다:
 
-- **전체 주소** — 페이지뷰가 `location.href`를 쿼리까지 통째로 싣는다.
-- **클릭한 요소의 텍스트** — 사용자가 직접 쓴 글이 눌린 요소에 보이면 그 글도 들어간다.
-- **화면 녹화** — 화면에 보이는 것과 **입력 중인 값**이 전부 들어간다.
+- **화면 주소** — 유입 값(`utm_*` 등) 말고는 쿼리를 떼고, 경로의 식별자와 공개 포트폴리오의 이름을 가린 것.
+- **클릭한 요소의 텍스트** — 단추와 링크에 적힌 글이 그대로 들어간다.
+- **화면 녹화** — 내 계정·결제 결과처럼 로그인한 화면과 **입력 중인 값**이 전부 들어간다.
 
 수동으로 쏘는 이벤트는 그대로 §1(7)의 화이트리스트를 지킨다. 자동 수집을 켰다고 **우리가 만드는 payload까지 느슨해지지는 않는다** — 두 경로는 별개다.
 Amplitude 때와의 비교는 팀 위키 `research/2026-08-11-web-analytics-history`에 있다.
@@ -72,7 +90,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 
 ### (6) `user_id`는 백엔드 내부 식별자만
 
-이 브라우저의 게스트 id만 쓴다. 이메일·표시 이름·소셜 sub는 넣지 않는다.
+서버가 준 계정 id만 쓴다. 이메일·표시 이름·소셜 sub는 넣지 않는다.
 
 ### (7) 이벤트 속성은 화이트리스트다
 
@@ -80,79 +98,17 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 
 연습 세션 UUID · 업로드 intent id · 파일명 · 장면 3칸 텍스트(situation/character/goal) · 막힘 상세 텍스트 · 대화 입력과 응답 본문 · 노트 본문과 제목 · 표시 이름 · 이메일 · 입시 검색어 원문 · 원본 영상 길이(ms)와 파일 크기(byte)
 
-예외는 하나다. `practice_upload_profiled`(SOMA-381)는 압축·업로드 구간을 줄이려고 재는 이벤트라 원래 값(ms·byte)을 싣는다.
-이유는 `posthog.ts`의 `trackPracticeUploadProfiled` 주석에 있다. 이 밖의 이벤트에 원래 값을 더하지 않는다.
+숫자를 실어야 하면 구간으로 뭉갠다. 원래 밀리초와 바이트는 특정 연습을 짚어내는 지문이 된다.
 
 ---
 
 ## 3. 이벤트 사전
 
-웹의 연습·리딩 주소는 2026-11-19부터 앱 설치 안내로 가므로(SOMA-1087) A·B의 연습 이벤트는 지금 웹에서 거의 나오지 않는다.
+웹의 연습·리딩 기능은 없앴다. 옛 주소는 앱 설치 안내로 가고, 연습 이벤트도 함께 지웠다. 연습 안의 계측은 앱이 맡는다.
 
 이벤트를 더 늘리기 전에 **아래 이벤트로 답이 나오는지 먼저 본다.**
 
-### A. 연습 퍼널 — "어디서 나가나"
-
-| 이벤트 | 언제 | 속성 |
-| --- | --- | --- |
-| `practice_prep_opened` | prep 모드 진입 | `entry`: `new` \| `reset` |
-| `practice_video_selected` | 파일 선택 완료 | `size_bucket`, `is_reselect` |
-| `practice_scene_skipped` | 시작할 때 장면 세 칸이 모두 비어 있음 | 없음 |
-| `practice_blockage_submitted` | 도움을 실제로 고른 채 시작 | `kind`, `sub_branch`, `has_detail` |
-| `practice_upload_failed` | 업로드·세션 생성 실패 | `stage`: `preflight`\|`intent`\|`put`\|`complete`\|`session_create`, `reason_code` |
-| `practice_session_created` | 회차 생성 성공 | `duration_bucket`, `kind`, `sub_branch`, `scene_skipped` |
-| `practice_analysis_settled` | 분석 종료 | `result`: `analyzed`\|`failed`, `error_code`, `wait_bucket` |
-| `practice_upload_profiled` | 업로드 마무리 | `compress_ms`, `upload_ms`, `original_bytes`, `uploaded_bytes`, `was_compressed`, `webcodecs_supported`, `video_duration_ms`(원래 값, §1(7) 예외) |
-
-`practice_blockage_submitted`는 도움 갈래를 실제로 고른 사람만 세며, 자동으로 채우는 `그 외` 기본값은 포함하지 않는다. 업로드는 준비 화면의 시작 버튼을 누른 뒤 바로 시작하고, 실패는 같은 진행 자리에서 안내한다.
-
-`error_code`는 회차 응답의 `job.failure_reason`을 웹이 옮긴 값(값 목록은 `posthog.ts`의 `AnalysisErrorCode`)을 그대로 싣는다. 지금 화면은 이 값을 전혀 쓰지 않는다.
-
-`reason_code`는 HTTP status 숫자 또는 `network`·`aborted` 같은 고정 문자열만. **에러 메시지 원문을 넣지 않는다** — 서버 메시지에 무엇이 실려 올지 보장할 수 없다.
-
-`stage`의 `session_create`는 업로드가 **전부 끝난 뒤** 세션 생성에서 터진 실패다. `UploadError`가 아니라서 단계를 스스로 알리지 못하므로 `begin()`이 표시를 남긴다. 이걸 `preflight`와 한 칸에 묶으면 "영상이 문제였다"와 "서버가 거절했다"가 섞인다 — 후자는 실사용자 4명이 이탈했던 자리다(`a0a09bb1`에서 지운 `sessions.ts`의 `fillBlankScene` 주석).
-
-`practice_video_selected`에 영상 길이를 싣지 않는 이유: 파일을 고른 순간에는 브라우저가 메타데이터를 아직 읽지 않아 **항상 `unknown`**이 된다. 늘 unknown인 속성은 진짜 미상과 구분되지 않아 없느니만 못하다. 길이는 `practice_session_created`에서 확정값으로 본다.
-
-### B. 질문 대화 — "대화가 실제로 굴러가나"
-
-| 이벤트 | 언제 | 속성 |
-| --- | --- | --- |
-| `practice_dialogue_started` | 첫 질문 도착 | `with_evidence`, `kind`, `sub_branch` |
-| `practice_dialogue_start_failed` | 코치 연결 실패 | `restart` |
-| `practice_dialogue_turn_sent` | 배우가 답 전송 | `turn_index`, `answer_length_bucket` |
-| `practice_dialogue_turn_failed` | 답장 실패 | `turn_index` |
-| `practice_dialogue_completed` | `status === "complete"` 수신 | `turn_count`, `report_type`, `ended_by` |
-| `practice_result_viewed` | 노트 본문 표시 | `report_type`, `turn_count`, `source` |
-
-`with_evidence`는 분석 성공 여부다 — 분석이 실패해도 "그냥 시작"으로 대화에 들어갈 수 있고, 그 두 갈래의 완주율이 같은지는 지금 알 방법이 없다.
-
-`turn_count`는 **실측이 유일한 진실**이다. 코치 응답 상한([practice.coach 「규칙·제약」](../../docs/specs/practice/coach.md#규칙제약))은 마지막 자리일 뿐이고, 배우가 먼저 끝내거나 코치가 먼저 마무리하면 더 일찍 닫히므로 실제 턴 수는 세션마다 다르다.
-
-`report_type`의 `blocked`는 대화를 시작했지만 노트를 만들 근거가 부족한 경우다. 판정은 서버가 한다.
-
-`practice_dialogue_turn_failed`는 `workspace-app.tsx:send`의 답장 실패 catch에서 발생한다.
-화면에는 연결 실패 안내 말풍선이 표시되므로, 이 이벤트로 답장 실패를 대화 내용과 구분해 센다.
-
-`ended_by`: `coach`(모델이 complete) \| `actor_closing`(배우의 종료 표현).
-
-`actor_closing`은 프론트의 `workspace-app.tsx:isActorClosing`이 추정한다. 응답에 종료 사유가
-없어 백엔드 [ClosingIntent](../api/modules/coaching/src/main/java/com/acttub/actingapi/coaching/coach/ClosingIntent.java)의
-`isClosing`과 별도로 판정하므로, 백엔드 규칙이 바뀌면 둘을 대조한다. `ended_by`는 참고값이며,
-`turn_count`·`report_type`은 서버 응답에서 직접 온다.
-
-### C. 이탈과 재방문 — "다시 오나"
-
-| 이벤트 | 언제 | 속성 |
-| --- | --- | --- |
-| `practice_abandoned` | preparing·chat 상태로 화면 이탈 | `mode`, `turn_count`, `pct_bucket` |
-| `practice_history_opened` | 좌측 레일에서 지난 연습 열기 | `status`, `has_note`, `age_days_bucket` |
-| `exit_review_opened` | 후기 창 열림 | `trigger`: `x`\|`leave`\|`back`, `mode` |
-| `exit_review_submitted` | 후기 제출 | `trigger` |
-
-`practice_history_opened`의 `age_days_bucket`이 리텐션의 실질 지표다 — PostHog의 리텐션 차트가 "재방문"을 세는 것과 별개로, **지난 연습을 실제로 다시 열어보는지**가 이 제품에서 값이 있는 행동이다.
-
-### D. 동의 — "들어오다 막히나"
+### A. 동의 — "들어오다 막히나"
 
 | 이벤트 | 언제 | 속성 |
 | --- | --- | --- |
@@ -161,7 +117,10 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 ⚠️ **`consent_submitted`의 `ok`는 계측이 켜진 직후의 첫 이벤트다.** 그 전의 이벤트와 저장에 실패한 첫 시트의
 `partial_fail`은 남지 않는다. §1(1)의 결과이지 버그가 아니다 — 소급 전송하지 않는다.
 
-### E. 화면 — "무엇을 쓰나"
+### B. 화면 — "무엇을 쓰나"
+
+게시글 공유 주소(`/post/<id>`)에서는 계측 동의 조회와 화면 이벤트를 건너뛴다. 스토어 이동 경로의 자리는
+`post_share`로 구분한다. 참여작 공유는 기존 `entry_share`를 유지한다.
 
 | 이벤트 | 언제 | 속성 |
 | --- | --- | --- |
