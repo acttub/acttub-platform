@@ -51,7 +51,9 @@ export function applyLinkChange(current: URL, renderedSearch: string, target: UR
 }
 
 export function watchPartialNav(): void {
-  restore()
+  // 크롬이 미리 그려 둔 화면이면 사람이 열 때 돌아간다. 보던 자리는 링크를 누를 때 적히므로 그 전에는 아직 없다.
+  if ((document as { prerendering?: boolean }).prerendering) document.addEventListener('prerenderingchange', restore, { once: true })
+  else restore()
   const firstSearch = location.search
   /** 화면에 실제로 그려진 조건. 뒤로 가기로 조건이 달라지면 새로 받는다(#칸 이동만은 그대로). */
   let shownSearch = firstSearch

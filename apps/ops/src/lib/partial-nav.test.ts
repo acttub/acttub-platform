@@ -126,6 +126,17 @@ describe('같은 화면의 조건 바꾸기', () => {
     for (const [href, scroll] of [['/ops/users#retention', kept], ['/ops/sessions', kept], ['/ops/users', 'not json']]) expect(reopen(href, scroll), href).toEqual([])
   })
 
+  it('크롬이 미리 그려 둔 화면은 사람이 열 때 보던 자리로 돌아간다', () => {
+    Object.defineProperty(document, 'prerendering', { value: true, configurable: true })
+    watchPartialNav()
+    // 자리는 링크를 누를 때, 곧 다음 화면을 다 그려 둔 뒤에 적힌다.
+    sessionStorage.setItem('ops-scroll', '{"path":"/ops/users","y":300}')
+    expect(scrollTo).not.toHaveBeenCalled()
+    Reflect.deleteProperty(document, 'prerendering')
+    document.dispatchEvent(new Event('prerenderingchange'))
+    expect(vi.mocked(scrollTo).mock.calls).toEqual([[{ top: 300, behavior: 'instant' }]])
+  })
+
   it('뒤로 가서 조건이 달라지면 그 주소를 새로 받는다', async () => {
     answer('<section id="retention" data-partial></section>')
     press('by')

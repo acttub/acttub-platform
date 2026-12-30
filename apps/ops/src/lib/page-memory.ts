@@ -3,7 +3,8 @@
  * 주소로 「새로 그린 것이 있나」를 묻고, 있으면 스스로 다시 연다(ops-refresh.ts).
  *
  * 로그인을 확인한 요청만 여기로 온다(gate.ts). 아래 적은 화면만 기억한다. 돈(구독), 고치는 화면(광고 관리·블로그), 영상 주소를
- * 싣는 화면(코칭 영상·자문단·챌린지 영상)은 적지 않는다. 로그인한 사람이 무엇이든 보내면(POST) 모두 잊는다.
+ * 싣는 화면(코칭 영상·자문단·챌린지 영상), 회원이 쓴 글을 싣는 화면(리뷰·리딩 대본과 전사)은 적지 않는다. 회원이 지운 글이
+ * 하루 동안 남기 때문이다. 로그인한 사람이 무엇이든 보내면(POST) 모두 잊는다.
  */
 import { hash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -11,7 +12,7 @@ import type { APIContext, MiddlewareNext } from 'astro'
 import { sum } from './rows'
 import { behind } from './shared-read'
 
-const PAGES = /^\/ops(\/(acquisition|ads|ai|challenges|coaching|features|growth|reading|reading-sessions|session-rows|signup-72h|social|system|uploads|users))?$/
+const PAGES = /^\/ops(\/(acquisition|ads|ai|challenges|coaching|growth|reading|session-rows|signup-72h|social|system|uploads|users))?$/
 const FRESH_MS = 15_000 // 저장본을 GitHub 에 다시 묻는 간격(snapshot-source.ts)과 같다
 const KEEP_MS = 24 * 60 * 60_000
 const MAX_BYTES = 32 * 1024 * 1024 // 컨테이너 512MB 가운데 화면을 그릴 때 쓰는 몫을 남긴다

@@ -10,7 +10,7 @@
   스냅샷(`src/data/ops-snapshot.json.gz`)을 GitHub API 로 읽는다. 들어와야 하는 구역은 `src/lib/ops-data.ts` 의
   `EXPECTED_SECTIONS` 이고, 빠지면 「미연결」 경보가 뜬다.
 - **기억한 화면**: 한 번 그린 화면은 하루까지 기억했다가 바로 보여 주고, 15초가 지난 것이면 뒤에서 새 숫자로 다시 그린다.
-  돈(구독), 고치는 화면, 영상 주소를 싣는 화면은 기억하지 않는다(`src/lib/page-memory.ts` 의 목록).
+  돈(구독), 고치는 화면, 영상 주소나 회원이 쓴 글을 싣는 화면은 기억하지 않는다(`src/lib/page-memory.ts` 의 목록).
 - **사람 목록**(팀 계정 가명, 자문위원 이름): 저장소에 두지 않고 서버 환경 변수 `OPS_TEAM_ACTORS`·`OPS_ADVISORS` 에서
   읽는다. 값의 모양은 `src/lib/private-data.ts` 가 정한다.
 
