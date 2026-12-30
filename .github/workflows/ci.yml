@@ -143,28 +143,8 @@ jobs:
       - uses: ./.github/actions/setup-java-gradle
         if: steps.changes.outputs.api == 'true' || (steps.changes.outputs.api_docs == 'true' && matrix.half == 2)
 
-      - name: ffmpeg·ffprobe 캐시
+      - uses: ./.github/actions/setup-ffmpeg
         if: steps.changes.outputs.api == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/ffmpeg
-          key: &ffmpeg-image mwader/static-ffmpeg:6.1.1@sha256:a44cd22b260c527f54e99517186a209b805d0a2319e0886d356e840f62a72132
-
-      - name: ffmpeg·ffprobe 준비
-        if: steps.changes.outputs.api == 'true'
-        env:
-          IMAGE: *ffmpeg-image
-        run: |
-          if [ ! -x ~/ffmpeg/ffprobe ]; then
-            id=$(docker create "$IMAGE")
-            mkdir -p ~/ffmpeg
-            docker cp "$id:/ffmpeg" ~/ffmpeg/ffmpeg
-            docker cp "$id:/ffprobe" ~/ffmpeg/ffprobe
-            docker rm "$id"
-          fi
-          echo "$HOME/ffmpeg" >> "$GITHUB_PATH"
-          ~/ffmpeg/ffmpeg -version
-          ~/ffmpeg/ffprobe -version
 
       # Test 단계 시간은 러너 CPU에 따라 515~923초로 퍼집니다(SOMA-1215). 실행끼리 견줄 수 있게 CPU를 남깁니다.
       - name: 러너 CPU
@@ -259,6 +239,10 @@ jobs:
       - name: Install pron
         if: steps.changes.outputs.pron == 'true'
         run: pip install -r apps/pron/requirements.txt pytest==9.2.0
+
+      # 녹음 형식을 바꾸는 시험이 ffmpeg 를 부른다(apps/pron/Dockerfile 도 ffmpeg 를 깐다).
+      - uses: ./.github/actions/setup-ffmpeg
+        if: steps.changes.outputs.pron == 'true'
 
       - name: pron 테스트
         if: steps.changes.outputs.pron == 'true'
