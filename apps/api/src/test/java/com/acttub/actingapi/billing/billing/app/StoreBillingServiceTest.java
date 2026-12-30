@@ -360,4 +360,151 @@ class StoreBillingServiceTest {
         }
         assertThat(StoreBillingService.users(JSON.readTree(many.append("]}").toString()))).hasSize(StoreBillingService.MAX_USERS_PER_EVENT);
     }
+
+    // ── 겹친 조회의 순서 ──────────────────────────────────────────
+
+    /**
+     * 첫 조회는 {@code first} 를 읽어 두고 {@link #release} 까지 응답을 붙잡는다(먼저 시작해 늦게 도착하는 응답). 그 뒤 조회는
+     * {@link #now} 가 정한 지금 상태를 바로 돌려준다.
+     */
+    static final class SlowFirstRevenueCat implements RevenueCatGateway {
+        final java.util.concurrent.CountDownLatch asked = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        final StoreSubscription first;
+        java.util.function.Supplier<Optional<StoreSubscription>> now = Optional::empty;
+        int calls;
+
+        SlowFirstRevenueCat(StoreSubscription first) {
+            this.first = first;
+        }
+
+        @Override
+        public boolean configured() {
+            return true;
+        }
+
+        @Override
+        public Optional<StoreSubscription> entitlement(String appUserId) {
+            if (calls++ > 0) {
+                return now.get();
+            }
+            asked.countDown();
+            try {
+                assertThat(release.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+            return Optional.ofNullable(first);
+        }
+    }
+
+    /** 첫 조회를 다른 스레드에서 시작해 RevenueCat 응답을 기다리게 하고, {@code meanwhile} 을 돌린 뒤 그 응답을 풀어 결과를 받는다. */
+    <T> T slowFirst(SlowFirstRevenueCat gateway, java.util.concurrent.Callable<T> slow, Runnable meanwhile) throws Exception {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<T> late = pool.submit(slow);
+            assertThat(gateway.asked.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            meanwhile.run();
+            gateway.release.countDown();
+            return late.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            gateway.release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("겹친 동기화: 먼저 시작한 조회의 옛 응답이 뒤에 시작해 먼저 반영된 갱신보다 늦게 와도 기간을 되돌리지 않는다(같은 시각에도)")
+    void lateOldResponseDoesNotRollBackARenewal() throws Exception {
+        Instant oldEnd = T0.plus(Duration.ofDays(30));
+        Instant renewedEnd = T0.plus(Duration.ofDays(60));
+        SlowFirstRevenueCat gateway = new SlowFirstRevenueCat(active("app_store", "acttub_pro_monthly", oldEnd));
+        gateway.now = () -> Optional.of(active("app_store", "acttub_pro_monthly", renewedEnd));
+        StoreBillingService racing = new StoreBillingService(settings, repository, subscriptions, gateway, clock, false);
+
+        SubscriptionService.View late = slowFirst(gateway, () -> racing.sync(user, false),
+                () -> assertThat(racing.sync(user, false).periodEnd()).isEqualTo(renewedEnd));
+
+        assertThat(late.periodEnd()).as("늦은 동기화도 지금 상태를 돌려준다").isEqualTo(renewedEnd);
+        assertThat(repository.find(user).orElseThrow().periodEnd()).isEqualTo(renewedEnd);
+        assertThat(repository.storeWrites).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("겹친 웹훅: 뒤에 시작한 조회가 환불·이전으로 구독 없음을 먼저 반영했으면 옛 active 응답이 줄을 만들거나 되살리지 않는다")
+    void lateOldResponseDoesNotReviveAnEndedSubscription() throws Exception {
+        SlowFirstRevenueCat gateway = new SlowFirstRevenueCat(active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
+        StoreBillingService racing = new StoreBillingService(settings, repository, subscriptions, gateway, clock, false);
+
+        NotificationResult late = slowFirst(gateway, () -> racing.handleRevenueCatEvent(event("RENEWAL", user)),
+                () -> assertThat(racing.sync(user, false).pro()).isFalse());
+
+        assertThat(late).isEqualTo(NotificationResult.IGNORED);
+        assertThat(repository.find(user)).as("아직 줄 없음도 지금 상태로 지킨다").isEmpty();
+        assertThat(subscriptions.pro(user)).isFalse();
+    }
+
+    @Test
+    @DisplayName("겹친 동기화: 이미 끝난(expired) 줄을 반영한 뒤 늦게 온 옛 active 응답은 버린다")
+    void lateOldResponseDoesNotReviveAnExpiredRow() throws Exception {
+        owns(user, active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
+        service.sync(user, false);
+        SlowFirstRevenueCat gateway = new SlowFirstRevenueCat(active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
+        gateway.now = () -> Optional.of(with(active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))), null, null, null,
+                T0.minusSeconds(60)));
+        StoreBillingService racing = new StoreBillingService(settings, repository, subscriptions, gateway, clock, false);
+
+        slowFirst(gateway, () -> racing.sync(user, false), () -> assertThat(racing.sync(user, false).pro()).isFalse());
+
+        assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.EXPIRED);
+        assertThat(subscriptions.pro(user)).isFalse();
+    }
+
+    @Test
+    @DisplayName("겹친 동기화: 뒤에 시작한 조회가 실패했으면 먼저 시작한 조회의 응답은 늦게 와도 반영한다")
+    void aFailedNewerReadDoesNotDiscardAnOlderResponse() throws Exception {
+        Instant end = T0.plus(Duration.ofDays(30));
+        SlowFirstRevenueCat gateway = new SlowFirstRevenueCat(active("app_store", "acttub_pro_monthly", end));
+        gateway.now = () -> {
+            throw new StoreException(StoreException.Kind.UPSTREAM, "x");
+        };
+        StoreBillingService racing = new StoreBillingService(settings, repository, subscriptions, gateway, clock, false);
+
+        SubscriptionService.View late = slowFirst(gateway, () -> racing.sync(user, false),
+                () -> assertThatThrownBy(() -> racing.sync(user, false)).isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.status()).isEqualTo(502)));
+
+        assertThat(late.pro()).isTrue();
+        assertThat(repository.find(user).orElseThrow().periodEnd()).isEqualTo(end);
+    }
+
+    @Test
+    @DisplayName("겹친 동기화: 토스로 이용 중일 때 늦게 온 옛 응답은 409 already_subscribed 로 보지 않는다")
+    void lateOldResponseIsNotAWebConflict() throws Exception {
+        UUID toss = repository.storeSubscription(user, "toss", Status.ACTIVE, T0.plus(Duration.ofDays(10)));
+        SlowFirstRevenueCat gateway = new SlowFirstRevenueCat(active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
+        StoreBillingService racing = new StoreBillingService(settings, repository, subscriptions, gateway, clock, false);
+
+        SubscriptionService.View late = slowFirst(gateway, () -> racing.sync(user, false),
+                () -> assertThat(racing.sync(user, false).provider()).isEqualTo("toss"));
+
+        assertThat(late.provider()).isEqualTo("toss");
+        assertThat(repository.subscriptions.get(toss).provider()).isEqualTo("toss");
+        assertThat(repository.storeWrites).isZero();
+    }
+
+    @Test
+    @DisplayName("차례대로 온 최신 응답은 기간이 짧아지거나 환불·복원이어도 그대로 반영한다")
+    void inOrderResponsesAreAppliedEvenWhenShorter() throws Exception {
+        owns(user, active("app_store", "acttub_pro_yearly", T0.plus(Duration.ofDays(365))));
+        service.sync(user, false);
+        owns(user, active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
+        assertThat(service.sync(user, false).periodEnd()).as("짧아진 기간").isEqualTo(T0.plus(Duration.ofDays(30)));
+        owns(user, with(active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))), null, null, null, T0.minusSeconds(1)));
+        assertThat(service.handleRevenueCatEvent(event("CANCELLATION", user))).isEqualTo(NotificationResult.APPLIED);
+        assertThat(subscriptions.pro(user)).as("환불").isFalse();
+        owns(user, active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
+        assertThat(service.sync(user, false).pro()).as("복원").isTrue();
+    }
 }

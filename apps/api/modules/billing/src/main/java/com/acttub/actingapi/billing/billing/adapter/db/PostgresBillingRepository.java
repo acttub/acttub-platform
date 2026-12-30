@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -45,6 +46,7 @@ class PostgresBillingRepository implements BillingRepository {
     private final BillingCheckoutJpaRepository checkouts;
     private final BillingPaymentJpaRepository payments;
     private final BillingProGrantJpaRepository grants;
+    private final BillingStoreReadJpaRepository storeReads;
     private final PostgresBillingStatusTransitions transitions;
     private final TransactionTemplate transaction;
 
@@ -54,6 +56,7 @@ class PostgresBillingRepository implements BillingRepository {
 
     PostgresBillingRepository(EntityManager entityManager, BillingSubscriptionJpaRepository subscriptions,
             BillingCheckoutJpaRepository checkouts, BillingPaymentJpaRepository payments, BillingProGrantJpaRepository grants,
+            BillingStoreReadJpaRepository storeReads,
             PostgresBillingStatusTransitions transitions,
             PlatformTransactionManager transactionManager,
             AccountRowLock accountRows,
@@ -65,6 +68,7 @@ class PostgresBillingRepository implements BillingRepository {
         this.checkouts = checkouts;
         this.payments = payments;
         this.grants = grants;
+        this.storeReads = storeReads;
         this.transitions = transitions;
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -410,16 +414,55 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
-    public StoreSave saveStore(UUID userId, StoreState state, Instant now) {
+    public OptionalLong issueStoreRead(UUID userId) {
+        // 활성 사용자일 때만 순번을 매긴다(탈퇴한 사람의 늦은 웹훅은 묻지도 쓰지도 않는다). 행 하나를 잠깐 잡는 한 문장이다.
+        List<Tuple> rows = transaction.execute(tx -> NativeTuples.list(entityManager.createNativeQuery("""
+                INSERT INTO billing_store_reads(user_id,issued,applied)
+                SELECT id,1,0 FROM users WHERE id=:userId AND status='active'
+                ON CONFLICT (user_id) DO UPDATE SET issued=billing_store_reads.issued+1
+                RETURNING issued
+                """, Tuple.class)
+                .setParameter("userId", userId)));
+        return rows.isEmpty() ? OptionalLong.empty() : OptionalLong.of(((Number) rows.get(0).get("issued")).longValue());
+    }
+
+    @Override
+    public boolean settleStoreRead(UUID userId, long ticket) {
+        return transaction.execute(tx -> lockActiveUser(userId) && storeReads.settle(userId, ticket) > 0);
+    }
+
+    /**
+     * 탈퇴와 같은 계정 행을 먼저 잠근 뒤 순번을 확인하고 같은 트랜잭션에서 결과를 쓴다. 순번 줄의 행 잠금이 한 사람의 쓰기를
+     * 커밋까지 줄 세우므로, 쓰는 문장은 앞서 커밋된 조회의 결과를 본다. 순번을 적지 못했으면(뒤에 시작한 조회의 결과가 이미 반영됨)
+     * 아무것도 쓰지 않는다.
+     */
+    @Override
+    public StoreSave saveStore(UUID userId, StoreState state, Instant now, long ticket) {
         if (!BillingRules.PROVIDER_APPLE.equals(state.provider()) && !BillingRules.PROVIDER_GOOGLE.equals(state.provider())) {
             throw new IllegalArgumentException("not a store provider");
         }
-        // 활성 사용자일 때만 넣는다(탈퇴한 사람의 늦은 웹훅이 줄을 되살리지 않게). 토스로 이용 중인 줄은 WHERE 가 막는다.
+        return transaction.execute(tx -> {
+            if (!lockActiveUser(userId)) {
+                return StoreSave.BLOCKED;
+            }
+            return storeReads.settle(userId, ticket) == 0 ? StoreSave.STALE : upsertStore(userId, state, now);
+        });
+    }
+
+    @Override
+    public boolean expireStore(UUID userId, Instant now, long ticket) {
+        return transaction.execute(tx -> lockActiveUser(userId) && storeReads.settle(userId, ticket) > 0
+                && transitions.expireStore(userId, now) > 0);
+    }
+
+    private StoreSave upsertStore(UUID userId, StoreState state, Instant now) {
+        // 활성 사용자일 때만 넣는다(탈퇴한 사람의 늦은 웹훅이 줄을 되살리지 않게). 토스로 이용 중인 줄은 WHERE 가 막는다. 끝난 구매는
+        // 이미 줄이 있을 때만 쓴다 — 끝난 옛 구매만으로 새 줄을 만들지 않는다.
         String sql = """
                 INSERT INTO billing_subscriptions(id,user_id,status,provider,plan,store_product_id,store_transaction_id,amount,
                     current_period_start,current_period_end,canceled_at,created_at,updated_at)
                 SELECT :id,:userId,:status,:provider,:plan,:product,%s,:amount,%s,%s,%s,CAST(:now AS timestamptz),CAST(:now AS timestamptz)
-                WHERE EXISTS (SELECT 1 FROM users WHERE id=:userId AND status='active')
+                WHERE EXISTS (SELECT 1 FROM users WHERE id=:userId AND status='active')%s
                 ON CONFLICT (user_id) DO UPDATE SET status=EXCLUDED.status, provider=EXCLUDED.provider, plan=EXCLUDED.plan,
                     store_product_id=EXCLUDED.store_product_id, store_transaction_id=EXCLUDED.store_transaction_id,
                     customer_key=NULL, billing_key=NULL, card_company=NULL, card_number=NULL, amount=EXCLUDED.amount,
@@ -430,7 +473,8 @@ class PostgresBillingRepository implements BillingRepository {
                 RETURNING id
                 """.formatted(state.storeTransactionId() == null ? "NULL" : ":txn",
                 timestampOrNull("start", state.periodStart()), timestampOrNull("end", state.periodEnd()),
-                timestampOrNull("canceled", state.canceledAt()));
+                timestampOrNull("canceled", state.canceledAt()),
+                state.status() == BillingRules.Status.EXPIRED ? "\n  AND EXISTS (SELECT 1 FROM billing_subscriptions WHERE user_id=:userId)" : "");
         List<Tuple> saved = transaction.execute(tx -> {
             jakarta.persistence.Query query = entityManager.createNativeQuery(sql, Tuple.class)
                     .setParameter("id", UUID.randomUUID())
@@ -450,11 +494,6 @@ class PostgresBillingRepository implements BillingRepository {
             return NativeTuples.list(query);
         });
         return saved.isEmpty() ? StoreSave.BLOCKED : StoreSave.SAVED;
-    }
-
-    @Override
-    public boolean expireStore(UUID userId, Instant now) {
-        return transaction.execute(tx -> transitions.expireStore(userId, now)) > 0;
     }
 
     private static Subscription subscription(BillingSubscriptionEntity row) {

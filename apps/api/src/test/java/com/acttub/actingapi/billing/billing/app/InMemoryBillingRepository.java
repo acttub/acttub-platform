@@ -347,13 +347,40 @@ class InMemoryBillingRepository implements BillingRepository {
     final java.util.Set<UUID> inactiveUsers = new java.util.HashSet<>();
     int storeWrites;
 
+    /** 사람별 RevenueCat 조회 순번: [매긴 순번, 반영한 순번](billing_store_reads). */
+    final Map<UUID, long[]> storeReads = new LinkedHashMap<>();
+
     @Override
-    public StoreSave saveStore(UUID userId, StoreState state, Instant now) {
+    public java.util.OptionalLong issueStoreRead(UUID userId) {
+        if (inactiveUsers.contains(userId)) {
+            return java.util.OptionalLong.empty();
+        }
+        return java.util.OptionalLong.of(++storeReads.computeIfAbsent(userId, k -> new long[2])[0]);
+    }
+
+    @Override
+    public boolean settleStoreRead(UUID userId, long ticket) {
+        long[] read = storeReads.get(userId);
+        if (inactiveUsers.contains(userId) || read == null || read[1] >= ticket || ticket > read[0]) {
+            return false;
+        }
+        read[1] = ticket;
+        return true;
+    }
+
+    @Override
+    public StoreSave saveStore(UUID userId, StoreState state, Instant now, long ticket) {
         if (inactiveUsers.contains(userId)) {
             return StoreSave.BLOCKED;
         }
+        if (!settleStoreRead(userId, ticket)) {
+            return StoreSave.STALE;
+        }
         Optional<Subscription> existing = find(userId);
         if (existing.isPresent() && existing.get().toss() && existing.get().status() != Status.EXPIRED) {
+            return StoreSave.BLOCKED;
+        }
+        if (existing.isEmpty() && state.status() == Status.EXPIRED) {
             return StoreSave.BLOCKED;
         }
         UUID id = existing.map(Subscription::id).orElseGet(UUID::randomUUID);
@@ -367,7 +394,10 @@ class InMemoryBillingRepository implements BillingRepository {
     }
 
     @Override
-    public boolean expireStore(UUID userId, Instant now) {
+    public boolean expireStore(UUID userId, Instant now, long ticket) {
+        if (!settleStoreRead(userId, ticket)) {
+            return false;
+        }
         Optional<Subscription> existing = find(userId);
         if (existing.isEmpty() || existing.get().toss() || existing.get().status() == Status.EXPIRED) {
             return false;

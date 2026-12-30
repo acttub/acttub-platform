@@ -408,7 +408,8 @@ class BillingRepositoryIT {
         Payment stale = first(switchedId, switched, "first-store");
         billing.openFirstPayment(stale, BillingRules.Plan.MONTHLY, now);
         assertThat(billing.saveStore(switched, new StoreState(BillingRules.PROVIDER_APPLE, "pro_monthly", "txn-x",
-                BillingRules.Status.EXPIRED, now.minusSeconds(60), now.minusSeconds(1), null), now))
+                BillingRules.Status.EXPIRED, now.minusSeconds(60), now.minusSeconds(1), null), now,
+                billing.issueStoreRead(switched).orElseThrow()))
                 .as("승인을 기다리는 사이 스토어 웹훅이 expired 토스 줄을 스토어 줄로 바꾼다").isEqualTo(BillingRepository.StoreSave.SAVED);
         assertThat(billing.finishFirstPayment(stale, null, now)).as("스토어 줄은 토스 첫 결제로 열지 않는다").isEqualTo(PaidEffect.UNSERVED);
         assertThat(jdbc.queryForObject("SELECT provider || ' ' || status FROM billing_subscriptions WHERE id=?", String.class,
@@ -766,12 +767,131 @@ class BillingRepositoryIT {
         UUID toss = member();
         subscription(toss, "active", "toss", now);
 
-        assertThat(billing.expireStore(apple, now.plusSeconds(1))).isTrue();
-        assertThat(billing.expireStore(apple, now.plusSeconds(2))).isFalse();
-        assertThat(billing.expireStore(toss, now)).isFalse();
-        assertThat(billing.expireStore(member(), now)).isFalse();
+        assertThat(billing.expireStore(apple, now.plusSeconds(1), ticket(apple))).isTrue();
+        assertThat(billing.expireStore(apple, now.plusSeconds(2), ticket(apple))).isFalse();
+        assertThat(billing.expireStore(toss, now, ticket(toss))).isFalse();
+        UUID none = member();
+        assertThat(billing.expireStore(none, now, ticket(none))).isFalse();
         assertThat(state(appleId)).isEqualTo("expired - " + now + " - 0 -");
         assertThat(instant("SELECT updated_at FROM billing_subscriptions WHERE id=?", appleId)).isEqualTo(now.plusSeconds(1));
+        assertThat(reads(none)).as("줄이 없어도 순번은 적는다").isEqualTo("1 1");
+    }
+
+    @Test
+    @DisplayName("스토어 조회 순번: 활성 계정에만 1부터 매기고, 탈퇴·없는 회원은 비어 있으며 표에 행을 넣지 않는다")
+    void issueStoreReadNumbersActiveAccountsOnly() {
+        UUID user = member();
+        UUID gone = member();
+        profiles.withdraw(gone);
+
+        assertThat(billing.issueStoreRead(user)).hasValue(1);
+        assertThat(billing.issueStoreRead(user)).hasValue(2);
+        assertThat(billing.issueStoreRead(gone)).isEmpty();
+        assertThat(billing.issueStoreRead(UUID.randomUUID())).isEmpty();
+        assertThat(reads(user)).isEqualTo("2 0");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_store_reads", Integer.class)).isOne();
+    }
+
+    @Test
+    @DisplayName("스토어 조회 순번: 뒤에 시작한 조회의 결과(갱신·없음·끝남)를 반영한 뒤 온 앞 조회의 결과는 쓰지 않는다(STALE·false). "
+            + "같은 시각이어도 순번으로 가른다. 결과를 적지 않은 순번(실패한 조회)은 앞 순번을 막지 않는다")
+    void staleStoreResultsAreDiscarded() {
+        UUID user = member();
+        long older = ticket(user);
+        long newer = ticket(user);
+        StoreState renewed = store(BillingRules.Status.ACTIVE, now.plus(Duration.ofDays(60)));
+        StoreState old = store(BillingRules.Status.ACTIVE, now.plus(Duration.ofDays(30)));
+
+        assertThat(billing.saveStore(user, renewed, now, newer)).isEqualTo(BillingRepository.StoreSave.SAVED);
+        assertThat(billing.saveStore(user, old, now, older)).isEqualTo(BillingRepository.StoreSave.STALE);
+        assertThat(billing.saveStore(user, old, now, newer)).as("같은 순번은 한 번만 쓴다").isEqualTo(BillingRepository.StoreSave.STALE);
+        assertThat(billing.find(user).orElseThrow().periodEnd()).isEqualTo(now.plus(Duration.ofDays(60)));
+        assertThat(reads(user)).isEqualTo("2 2");
+
+        long failed = ticket(user);
+        long latest = ticket(user);
+        assertThat(failed).isLessThan(latest);
+        assertThat(billing.saveStore(user, store(BillingRules.Status.CANCELED, now.plus(Duration.ofDays(60))), now, failed))
+                .as("뒤 순번(%d)이 아직 적히지 않았으면 앞 순번의 결과를 쓴다", latest).isEqualTo(BillingRepository.StoreSave.SAVED);
+        assertThat(billing.expireStore(user, now, latest)).as("최신 결과의 끝남은 그대로 쓴다").isTrue();
+        assertThat(billing.saveStore(user, renewed, now, failed)).isEqualTo(BillingRepository.StoreSave.STALE);
+        assertThat(billing.find(user).orElseThrow().status()).isEqualTo(BillingRules.Status.EXPIRED);
+
+        UUID fresh = member();
+        long freshOlder = ticket(fresh);
+        long freshNewer = ticket(fresh);
+        assertThat(billing.expireStore(fresh, now, freshNewer)).as("구독 없음").isFalse();
+        assertThat(billing.saveStore(fresh, old, now, freshOlder)).as("아직 줄 없음도 지킨다").isEqualTo(BillingRepository.StoreSave.STALE);
+        assertThat(billing.find(fresh)).isEmpty();
+
+        UUID ended = member();
+        assertThat(billing.saveStore(ended, store(BillingRules.Status.EXPIRED, now.minusSeconds(1)), now, ticket(ended)))
+                .as("끝난 옛 구매만으로 줄을 만들지 않는다").isEqualTo(BillingRepository.StoreSave.BLOCKED);
+        assertThat(billing.find(ended)).isEmpty();
+        assertThat(reads(ended)).isEqualTo("1 1");
+    }
+
+    @Test
+    @DisplayName("스토어 응답을 기다리던 중 탈퇴가 먼저 계정을 잠그면, 탈퇴가 끝난 뒤 구독을 다시 열지 않는다")
+    void anInFlightStoreReadCannotReopenAWithdrawnAccount() throws Exception {
+        UUID user = member();
+        subscription(user, "active", "apple", now.plus(Duration.ofDays(1)));
+        long issued = ticket(user);
+        Race<Integer> closing = holdOpen(() -> {
+            jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", user);
+            return jdbc.update("UPDATE billing_subscriptions SET status='expired' WHERE user_id=?", user);
+        });
+        try {
+            Future<BillingRepository.StoreSave> late = closing.pool.submit(() ->
+                    billing.saveStore(user, store(BillingRules.Status.ACTIVE, now.plus(Duration.ofDays(31))), now, issued));
+            assertThat(awaitStatementWaitingOn("users")).startsWith("select").contains("for update");
+            closing.commit();
+            assertThat(closing.result()).isOne();
+            assertThat(late.get(20, TimeUnit.SECONDS)).isEqualTo(BillingRepository.StoreSave.BLOCKED);
+        } finally {
+            closing.pool.shutdownNow();
+        }
+        assertThat(billing.find(user).orElseThrow().status()).isEqualTo(BillingRules.Status.EXPIRED);
+        assertThat(reads(user)).as("탈퇴한 계정에 응답을 반영하지 않는다").isEqualTo("1 0");
+    }
+
+    @Test
+    @DisplayName("스토어 조회 순번: 한 사람의 결과 쓰기는 계정 행 잠금으로 줄 선다. 앞 순번의 쓰기가 커밋하기 전 뒤 순번은 기다렸다가 "
+            + "그 결과 위에 쓰고, 앞 순번이 뒤에 오면 쓴 것 없이 끝난다")
+    void storeResultWritesQueueOnTheAccountRow() throws Exception {
+        UUID user = member();
+        long older = ticket(user);
+        long newer = ticket(user);
+        Race<BillingRepository.StoreSave> first = holdOpen(() ->
+                billing.saveStore(user, store(BillingRules.Status.ACTIVE, now.plus(Duration.ofDays(30))), now, older));
+        try {
+            Future<Boolean> later = first.pool.submit(() -> billing.expireStore(user, now, newer));
+            assertThat(awaitStatementWaitingOn("users")).startsWith("select").contains("for update");
+            first.commit();
+            assertThat(first.result()).isEqualTo(BillingRepository.StoreSave.SAVED);
+            assertThat(later.get(20, TimeUnit.SECONDS)).as("앞 순번이 만든 줄을 최신 결과(없음)가 끝낸다").isTrue();
+        } finally {
+            first.pool.shutdownNow();
+        }
+        assertThat(billing.find(user).orElseThrow().status()).isEqualTo(BillingRules.Status.EXPIRED);
+        assertThat(reads(user)).isEqualTo("2 2");
+
+        UUID other = member();
+        long otherOlder = ticket(other);
+        long otherNewer = ticket(other);
+        Race<BillingRepository.StoreSave> newerFirst = holdOpen(() ->
+                billing.saveStore(other, store(BillingRules.Status.ACTIVE, now.plus(Duration.ofDays(60))), now, otherNewer));
+        try {
+            Future<BillingRepository.StoreSave> late = newerFirst.pool.submit(() ->
+                    billing.saveStore(other, store(BillingRules.Status.ACTIVE, now.plus(Duration.ofDays(30))), now, otherOlder));
+            awaitStatementWaitingOn("users");
+            newerFirst.commit();
+            assertThat(newerFirst.result()).isEqualTo(BillingRepository.StoreSave.SAVED);
+            assertThat(late.get(20, TimeUnit.SECONDS)).isEqualTo(BillingRepository.StoreSave.STALE);
+        } finally {
+            newerFirst.pool.shutdownNow();
+        }
+        assertThat(billing.find(other).orElseThrow().periodEnd()).isEqualTo(now.plus(Duration.ofDays(60)));
     }
 
     // ---- 문장 ----
@@ -858,10 +978,20 @@ class BillingRepositoryIT {
         })).containsExactly("update billing_payments");
         soft.assertThat(statementsOf(() -> billing.claimUnsettledPayment(now, Duration.ofMinutes(5))))
                 .containsExactly("update billing_payments for update skip locked returning");
-        soft.assertThat(statementsOf(() -> billing.saveStore(member(), new StoreState(BillingRules.PROVIDER_APPLE,
-                "pro_monthly", "txn-s", BillingRules.Status.ACTIVE, now, now.plusSeconds(60), null), now)))
-                .containsExactly("insert billing_subscriptions on conflict returning");
-        soft.assertThat(statementsOf(() -> billing.expireStore(user, now))).containsExactly("update billing_subscriptions");
+        UUID storeUser = member();
+        soft.assertThat(statementsOf(() -> billing.issueStoreRead(storeUser)))
+                .containsExactly("insert billing_store_reads on conflict returning");
+        soft.assertThat(statementsOf(() -> billing.settleStoreRead(storeUser, 1)))
+                .containsExactly("select users for update of ue1_0", "update billing_store_reads");
+        long storeTicket = ticket(storeUser);
+        soft.assertThat(statementsOf(() -> billing.saveStore(storeUser, new StoreState(BillingRules.PROVIDER_APPLE,
+                "pro_monthly", "txn-s", BillingRules.Status.ACTIVE, now, now.plusSeconds(60), null), now, storeTicket)))
+                .as("탈퇴와 같은 계정 행을 잠그고 순번을 적은 뒤 쓴다")
+                .containsExactly("select users for update of ue1_0", "update billing_store_reads",
+                        "insert billing_subscriptions on conflict returning");
+        long expireTicket = ticket(user);
+        soft.assertThat(statementsOf(() -> billing.expireStore(user, now, expireTicket)))
+                .containsExactly("select users for update of ue1_0", "update billing_store_reads", "update billing_subscriptions");
         soft.assertAll();
     }
 
@@ -967,6 +1097,22 @@ class BillingRepositoryIT {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,status,email) VALUES (?,'active',?)", id, id + "@example.test");
         return id;
+    }
+
+    /** 이 회원의 RevenueCat 조회 순번 하나. */
+    private long ticket(UUID user) {
+        return billing.issueStoreRead(user).orElseThrow();
+    }
+
+    /** 순번 줄의 「매긴 순번 반영한 순번」. */
+    private String reads(UUID user) {
+        return jdbc.queryForObject("SELECT issued || ' ' || applied FROM billing_store_reads WHERE user_id=?", String.class, user);
+    }
+
+    /** App Store 월 구독 상태. */
+    private StoreState store(BillingRules.Status status, Instant periodEnd) {
+        return new StoreState(BillingRules.PROVIDER_APPLE, "acttub_pro_monthly", "txn-" + status.db(), status,
+                periodEnd.minus(Duration.ofDays(30)), periodEnd, null);
     }
 
     /** 월 요금제 구독 하나. {@code periodEnd} 가 null 이면 기간이 없다. 카드 키는 {@code k1:key} 다. */

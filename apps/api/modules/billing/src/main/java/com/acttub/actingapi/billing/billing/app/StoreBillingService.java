@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 
@@ -165,31 +166,40 @@ public class StoreBillingService {
 
     // ── 한 사람 다시 읽기(동기화·웹훅 공통) ─────────────────────────
 
-    /** RevenueCat 의 현재 상태를 이 사람의 구독 줄에 쓴다. 같은 상태를 여러 번 써도 결과가 같다. */
+    /**
+     * RevenueCat 의 현재 상태를 이 사람의 구독 줄에 쓴다. 같은 상태를 여러 번 써도 결과가 같다. 조회를 시작하기 직전에 DB 에서
+     * 순번을 받고, 결과는 그 뒤에 시작한 조회의 결과가 아직 반영되지 않았을 때만 쓴다 — 겹친 동기화·웹훅에서 늦게 도착한 옛 응답이
+     * 새 기간·상태를 되돌리지 않는다. RevenueCat 호출은 DB 트랜잭션 밖이다.
+     */
     Outcome apply(UUID userId, Instant now) {
+        OptionalLong issued = repository.issueStoreRead(userId);
+        if (issued.isEmpty()) {
+            // 활성 사용자가 아니다(탈퇴). 줄을 쓰지 않으므로 묻지도 않는다.
+            return Outcome.UNCHANGED;
+        }
+        long ticket = issued.getAsLong();
         Optional<StoreState> state = revenueCat.entitlement(userId.toString()).flatMap(sub -> StoreState.of(sub, now, allowSandbox));
         Optional<Subscription> existing = repository.find(userId);
         boolean webActive = existing.isPresent() && existing.get().toss() && existing.get().status() != Status.EXPIRED;
         if (state.isEmpty()) {
             // RevenueCat 에 이 사람의 스토어 entitlement 가 없다(산 적 없음, 다른 계정으로 옮겨짐). 스토어 줄이 남아 있으면 끝낸다.
-            if (existing.isPresent() && !existing.get().toss() && existing.get().status() != Status.EXPIRED) {
-                return repository.expireStore(userId, now) ? Outcome.APPLIED : Outcome.UNCHANGED;
-            }
-            return Outcome.UNCHANGED;
+            // 줄이 없어도 순번은 적는다 — 먼저 시작한 조회의 늦은 응답이 줄을 만들지 않게.
+            return repository.expireStore(userId, now, ticket) ? Outcome.APPLIED : Outcome.UNCHANGED;
         }
         StoreState next = state.get();
         boolean nextPro = BillingRules.pro(next.status(), next.periodEnd(), now, next.provider());
         if (webActive) {
-            // 토스로 이용 중인 줄은 덮지 않는다(사람당 한 줄).
-            return nextPro ? Outcome.BLOCKED : Outcome.UNCHANGED;
+            // 토스로 이용 중인 줄은 덮지 않는다(사람당 한 줄). 낡은 응답이면 충돌로 보지 않는다.
+            return repository.settleStoreRead(userId, ticket) && nextPro ? Outcome.BLOCKED : Outcome.UNCHANGED;
         }
-        if (existing.isEmpty() && next.status() == Status.EXPIRED) {
-            // 끝난 옛 구매만 있다 — 빈 줄을 새로 만들지 않는다.
+        // 끝난 옛 구매만 있으면 빈 줄을 새로 만들지 않는다(저장소가 BLOCKED 로 돌려준다).
+        StoreSave saved = repository.saveStore(userId, next, now, ticket);
+        if (saved == StoreSave.STALE) {
+            // 뒤에 시작한 조회의 결과가 이미 반영됐다. 이 응답은 그보다 옛 상태일 수 있어 버린다.
             return Outcome.UNCHANGED;
         }
-        StoreSave saved = repository.saveStore(userId, next, now);
         if (saved == StoreSave.BLOCKED) {
-            // 그사이 토스 결제가 들어왔거나 사람이 없다(탈퇴).
+            // 그사이 토스 결제가 들어왔거나 사람이 없거나(탈퇴) 끝난 옛 구매뿐이다.
             return nextPro && existing.isPresent() ? Outcome.BLOCKED : Outcome.UNCHANGED;
         }
         return Outcome.APPLIED;

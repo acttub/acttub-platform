@@ -3,6 +3,7 @@ package com.acttub.actingapi.billing.billing.app;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 
 import com.acttub.actingapi.billing.billing.domain.BillingRules;
@@ -159,17 +160,36 @@ public interface BillingRepository {
     Optional<Payment> claimUnsettledPayment(Instant now, Duration quietFor);
 
     // ── 스토어 구독(apple·google, 2단계, RevenueCat) ───────────────
+    //
+    // RevenueCat 조회는 사람마다 순번을 받고 시작한다(billing_store_reads, V127). 서버가 여럿이어도 DB 가 순번을 매기므로, 늦게
+    // 시작한 조회의 결과가 먼저 반영됐으면 먼저 시작한 조회의 늦은 결과는 버린다. 결과를 반영하는 쓰기는 순번을 적는 갱신과 한
+    // 트랜잭션이고 순번을 먼저 적는다(그 행 잠금이 한 사람의 쓰기를 줄 세운다). 실패한 조회는 순번을 적지 않으므로 앞서 시작한
+    // 조회의 결과를 막지 않는다.
+
+    /** 이 사람의 RevenueCat 조회에 순번을 하나 매겨 돌려준다. 활성 사용자가 아니면(탈퇴·없음) 매기지 않고 비어 있다. */
+    OptionalLong issueStoreRead(UUID userId);
 
     /**
-     * 이 사람의 구독 줄을 RevenueCat 이 알려 준 스토어 구독 상태로 덮어쓴다(사람당 한 줄, 같은 값을 다시 써도 결과가 같다). 토스로
-     * 이용 중인 줄(expired 가 아닌)은 덮지 않고, 활성 사용자가 아니면(탈퇴) 아무것도 쓰지 않는다 — 둘 다 {@code BLOCKED}.
+     * 순번 {@code ticket} 의 조회 결과가 쓸 것 없이 끝났다고 적는다(토스로 이용 중). 그 뒤에 시작한 조회의 결과가 이미 반영됐으면
+     * 아무것도 바꾸지 않고 false 다 — 이 결과는 낡았다.
      */
-    StoreSave saveStore(UUID userId, StoreState state, Instant now);
+    boolean settleStoreRead(UUID userId, long ticket);
 
-    /** 이 사람의 스토어 줄(apple·google)이 아직 expired 가 아니면 expired 로 바꾼다. 바뀌었으면 true. */
-    boolean expireStore(UUID userId, Instant now);
+    /**
+     * 순번 {@code ticket} 의 조회 결과로 이 사람의 구독 줄을 RevenueCat 이 알려 준 스토어 구독 상태로 덮어쓴다(사람당 한 줄, 같은 값을
+     * 다시 써도 결과가 같다). 토스로 이용 중인 줄(expired 가 아닌)은 덮지 않고, 활성 사용자가 아니면(탈퇴) 아무것도 쓰지 않으며, 끝난
+     * 구매(expired)는 줄이 없으면 새로 만들지 않는다 — 셋 다 {@code BLOCKED}. 그 뒤에 시작한 조회의 결과가 이미 반영됐으면 아무것도
+     * 쓰지 않고 {@code STALE} 이다.
+     */
+    StoreSave saveStore(UUID userId, StoreState state, Instant now, long ticket);
 
-    enum StoreSave { SAVED, BLOCKED }
+    /**
+     * 순번 {@code ticket} 의 조회 결과(entitlement 없음)로 이 사람의 스토어 줄(apple·google)이 아직 expired 가 아니면 expired 로 바꾼다.
+     * 바뀌었으면 true. 줄이 없어도 순번은 적는다. 그 뒤에 시작한 조회의 결과가 이미 반영됐으면 아무것도 바꾸지 않고 false 다.
+     */
+    boolean expireStore(UUID userId, Instant now, long ticket);
+
+    enum StoreSave { SAVED, BLOCKED, STALE }
 
     /** 승인된 결제를 done 으로 적은 결과({@link #finishFirstPayment}·{@link #finishRenewal}). */
     enum PaidEffect {
