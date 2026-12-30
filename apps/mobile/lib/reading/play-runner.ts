@@ -33,6 +33,9 @@ import type { VadEvent } from '@/lib/reading/vad';
 import { newRequestId } from '@/lib/request-id';
 import { onAudioInterrupted } from '@/modules/audio-interruption';
 
+/** 읽는 동안 진행을 서버에 보내는 간격. 그사이 앱이 갑자기 꺼지면 이만큼 앞의 줄에서 이어진다. */
+const PROGRESS_HOLD_MS = 15_000;
+
 /**
  * 리딩 한 회차의 실행기(R9, reading.session). play-state 가 정한 일을 마이크·받아쓰기·목소리·타이머·진행 저장으로 하고, 그 결과를
  * 사건으로 돌려준다. 화면 밖에 있어서 상태가 바뀌어도 화면은 보이는 것이 달라질 때만 그린다.
@@ -123,6 +126,8 @@ export function openPlayRunner(script: SavedScript, session: SessionDetail) {
       draining = false;
     }
     if (isReading(state) && !isReading(before)) startReadingAudio();
+    // 모으던 진행을 멈출 때 바로 보낸다.
+    if (state.run.status === 'paused' && before.run.status !== 'paused') queue?.flush();
     // 지금 줄부터 몇 줄만 미리 만든다 — 줄이 바뀔 때마다 창이 따라간다(SOMA-1000).
     const wanted = (s: PlayState) => [s.started, s.run.index, s.run.lines, s.run.aiMine];
     if (state.started && state.run.status !== 'done' && wanted(state).some((v, i) => v !== wanted(before)[i])) {
@@ -391,6 +396,8 @@ export function openPlayRunner(script: SavedScript, session: SessionDetail) {
         },
       }),
       completion: completionSaveOf(session.id),
+      // 고품질 목소리로 읽는 동안은 모으지 않는다 — 서버가 지금 줄을 보고 어느 줄부터 만들지 정한다(reading.cloud-voice).
+      holdMs: () => (voice.engine === 'cloud' ? 0 : PROGRESS_HOLD_MS),
       initialSeq: session.progress_seq ?? 0,
       onClosed: () => send({ type: 'closed' }),
     });

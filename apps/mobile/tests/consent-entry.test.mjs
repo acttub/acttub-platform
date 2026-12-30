@@ -83,10 +83,11 @@ test('판정만 다시 읽을 때는 본문을 빼고 받고, 읽는 동안 막�
     },
   });
   const first = await session.readOnce();
-  const reading = session.recheckStatus();
+  const reading = session.recheck();
   assert.equal(session.shouldRecheckOnRejection(), false);
-  finish({ entry_status: 'allowed', documents: [], undecided_documents: [] });
-  assert.equal(await reading, 'allowed');
+  const now = { entry_status: 'allowed', documents: [], undecided_documents: [] };
+  finish(now);
+  assert.equal(await reading, now);
 
   assert.deepEqual(asked, [undefined, { includeBody: false }]);
   assert.equal(session.shouldRecheckOnRejection(), true);

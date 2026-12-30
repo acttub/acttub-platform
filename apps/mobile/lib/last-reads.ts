@@ -8,6 +8,8 @@
  *
  * 메모리에만 둔다 — 앱을 끄면 사라지고, 로그아웃·탈퇴 때 resetLastReads 로 비운다(다른 계정에 남지 않게).
  */
+import { resetKeptReads } from './kept-reads.ts';
+
 export type LastReadKey =
   | 'practiceGroups'
   | 'readingScripts'
@@ -47,6 +49,7 @@ export function rememberReadIfCurrent<T>(key: LastReadKey, value: T, askedAt: nu
 }
 
 export function resetLastReads(): void {
+  resetKeptReads();
   reads.clear();
   generation += 1;
 }

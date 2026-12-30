@@ -12,10 +12,10 @@ import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import type { Page } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
-import { api } from '@/lib/api';
 import type { ChallengeDetail } from '@/lib/challenge/types';
 import type { CommunityPost } from '@/lib/community';
 import { translate as t } from '@/lib/i18n';
+import { screenApi } from '@/lib/screen-api';
 
 /**
  * 대사 이야기(SOMA-1308) — 한 공개 챌린지(대사)에 묶인 게시판 글만 모아 본다. 위에 그 대사 카드(원래 대사)를 두고 아래에 글 목록이 이어진다.
@@ -32,8 +32,8 @@ export default function CommunityLineScreen() {
   const fetchPosts = useCallback(
     async (cursor?: string): Promise<Page<CommunityPost>> => {
       const [line, { posts, next_cursor: next }] = await Promise.all([
-        cursor ? null : api.getChallenge(id!),
-        api.communityPosts({ challengeId: id, cursor }),
+        cursor ? null : screenApi.getChallenge(id!),
+        screenApi.communityPosts({ challengeId: id, cursor }),
       ]);
       return {
         items: posts,

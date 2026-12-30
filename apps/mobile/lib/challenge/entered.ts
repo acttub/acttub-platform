@@ -1,4 +1,4 @@
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 
 /**
  * 내가 참여작(나만 보기·확인 중 포함)을 올린 챌린지 id (SOMA-995).
@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
  */
 export async function enteredChallengeIds(): Promise<ReadonlySet<string>> {
   try {
-    const { entries } = await api.listMyChallengeEntries();
+    const { entries } = await screenApi.listMyChallengeEntries();
     return new Set(entries.flatMap((entry) => (entry.challenge?.id ? [entry.challenge.id] : entry.challenge_id ? [entry.challenge_id] : [])));
   } catch {
     return new Set();

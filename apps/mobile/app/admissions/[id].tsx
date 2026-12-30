@@ -17,7 +17,7 @@ import { NoticeBand } from '@/components/ui/notice-band';
 import { weightBarColors } from '@/constants/chart-colors';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import {
   countdown,
   formatSeconds,
@@ -52,7 +52,7 @@ export default function UniversityDetailScreen() {
   const load = () => {
     if (!id) return;
     setError(null);
-    api
+    screenApi
       .admissionsByUniversity(id)
       .then(setPayload)
       .catch(() => setError('입시 정보를 불러오지 못했어요'));

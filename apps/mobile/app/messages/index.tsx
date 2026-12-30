@@ -10,12 +10,13 @@ import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { useFocusRefresh } from '@/hooks/use-focus-refresh';
 import { usePagedList } from '@/hooks/use-paged-list';
-import { api } from '@/lib/api';
 import { translate as t } from '@/lib/i18n';
 import { listTime, unreadBadge } from '@/lib/messages';
+import { openAhead, pressAhead } from '@/lib/open-ahead';
+import { screenApi } from '@/lib/screen-api';
 
 const fetchConversations = async (cursor?: string) => {
-  const page = await api.listConversations(cursor);
+  const page = await screenApi.listConversations(cursor);
   return { items: page.conversations, next: page.next_cursor };
 };
 
@@ -49,6 +50,7 @@ export default function MessagesScreen() {
               <Pressable
                 style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}
                 onPress={() => router.push({ pathname: '/messages/[id]', params: { id } })}
+                {...pressAhead(() => openAhead.conversation(id))}
                 accessibilityRole="button"
                 accessibilityLabel={[partner.name, badge && t('messages.unreadA11y', { count: unread_count })].filter(Boolean).join(', ')}
                 ph-label="messages_row">

@@ -51,13 +51,14 @@ export function createConsentEntrySession(reader: ConsentEntryReader) {
   }
 
   /** 문서 본문 없이 판정만 다시 읽는다. 캐시는 그대로 두고, 읽는 동안은 판정을 모르는 것으로 본다. */
-  async function recheckStatus(): Promise<ConsentEntryResponse['entry_status']> {
+  async function recheck(): Promise<ConsentEntryResponse> {
     const entry = cachedEntry;
     let status = settledStatus;
     settledStatus = null;
     try {
-      status = (await reader.readEntry({ includeBody: false })).entry_status;
-      return status;
+      const now = await reader.readEntry({ includeBody: false });
+      status = now.entry_status;
+      return now;
     } finally {
       if (cachedEntry === entry) settledStatus = status;
     }
@@ -68,7 +69,7 @@ export function createConsentEntrySession(reader: ConsentEntryReader) {
     settledStatus = null;
   }
 
-  return { readOnce, refresh, recheckStatus, clear, shouldRecheckOnRejection };
+  return { readOnce, refresh, recheck, clear, shouldRecheckOnRejection };
 }
 
 /** 설정의 동의 목록 한 줄(account.consent). 문서마다 제목·판·시행일·내 결정·결정 시각. */

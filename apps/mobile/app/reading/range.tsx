@@ -39,6 +39,7 @@ import {
 import { getCurrent, getCurrentSession, listSessions, startSession, updateCurrent, type MaskMode } from '@/lib/reading/store';
 import { setFirstReadingSession } from '@/lib/reading/first-reading';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
+import { useLateGenders } from '@/hooks/use-late-genders';
 import * as engine from '@/lib/reading/tts/engine';
 import { voiceEngineFor } from '@/lib/reading/voice-engine';
 import type { DialogueLine, ScriptLine, SessionCard } from '@/lib/reading/types';
@@ -90,7 +91,9 @@ export default function ReadingRange() {
   const goMode = params.go === '1' && !firstMode;
   const { alert, confirm, dialog } = useAppDialog();
   const { askFirstReading, consentSheet } = useCloudVoice();
-  const script = getCurrent();
+  const [script, setScript] = useState(getCurrent);
+  // 첫 리딩은 목소리 정하기(R3)를 거치지 않는다 — 배역을 고르는 동안 성별을 기다려야 상대역이 맞는 목소리로 읽는다.
+  useLateGenders(script, firstMode, setScript);
   const lines = script?.lines ?? NO_LINES;
   const scenes = useMemo(
     () =>
@@ -738,7 +741,7 @@ export default function ReadingRange() {
       />
 
       <CtaBar>
-        {mic === 'blocked' && (
+        {needsMic && mic === 'blocked' && (
           <View style={styles.micBox}>
             <Feather name="mic-off" size={20} color={palette.amber} />
             <View style={styles.rowBody}>

@@ -1,5 +1,5 @@
 /**
- * 대본 저장·수정의 422 사유 코드 → 화면 문구(reading.script 「한도」·「예외」). 공통 규칙대로
+ * 대본 저장·수정과 연습 시작의 422 사유 코드 → 화면 문구(reading.script 「한도」·「예외」, reading.session 「한도」). 공통 규칙대로
  * 코드가 글자면 사유로 가르고, 모르는 코드나 다른 오류는 요청 계층의 문구를 그대로 쓴다.
  */
 import { ApiError, classifyUnprocessable } from '../api-request.ts';
@@ -12,6 +12,7 @@ const MESSAGE_KEY: Record<ScriptErrorCode, string> = {
   no_characters: 'reading.noCharactersBody',
   invalid_characters: 'reading.errorInvalidCharacters',
   request_fingerprint_mismatch: 'reading.errorFingerprintMismatch',
+  session_limit: 'reading.errorSessionLimit',
 };
 
 export function isScriptErrorCode(code: unknown): code is ScriptErrorCode {

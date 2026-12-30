@@ -12,6 +12,7 @@ test('reading.script: 한도·규칙 422의 사유 코드마다 화면 문구가
   assert.match(scriptErrorMessage(unprocessable('no_characters')), /말하는 사람 이름/);
   assert.match(scriptErrorMessage(unprocessable('invalid_characters')), /이름/);
   assert.match(scriptErrorMessage(unprocessable('request_fingerprint_mismatch')), /새 대본/);
+  assert.match(scriptErrorMessage(unprocessable('session_limit')), /1,000개.*지난 기록을 지우면/);
 });
 
 test('reading.script: 기기 사전 검사의 코드 문자열도 같은 문구로 바꾼다', () => {

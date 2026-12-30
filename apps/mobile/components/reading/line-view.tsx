@@ -210,9 +210,49 @@ export function FirstWord({ shown, text, style }: { shown: string; text: string;
   );
 }
 
+type PastGroupProps = {
+  lines: ScriptLine[];
+  lineIds: string[];
+  /** 묶음의 첫 줄과 끝 줄(둘 다 포함). */
+  start: number;
+  end: number;
+  characters: SavedScript['characters'];
+  /** 가렸던 내 대사면 줄마다 말한 것. 가리지 않은 묶음은 null 이다. */
+  said: (string | undefined)[] | null;
+  onJump: (index: number) => void;
+};
+
+/** 보이는 것이 그대로인가. said 는 줄이 넘어갈 때마다 새 배열이라 글로 견준다. */
+const samePastGroup = ({ said: before, ...a }: PastGroupProps, { said: after, ...b }: PastGroupProps) =>
+  (Object.keys(b) as (keyof typeof b)[]).every((key) => a[key] === b[key]) &&
+  before?.length === after?.length &&
+  (after ?? []).every((text, k) => text === before?.[k]);
+
+/** 지나간 묶음 하나. 누르면 그 줄부터 다시 한다(SOMA-785). 탭 기록에 대본 글이 실리지 않게 ph-label 을 붙인다. */
+const PastGroup = memo(function PastGroup({ lines, lineIds, start, end, characters, said, onJump }: PastGroupProps) {
+  const first = lines[start];
+  if (first.type !== 'dialogue') return <DirectionText line={first} />;
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.pastRow, pressed && styles.pastRowPressed]}
+      onPress={() => onJump(start)}
+      accessibilityRole="button"
+      ph-label="reading_play_jump">
+      <Text style={styles.pastRole}>{roleLabel(characters, first.role, t('reading.together'))}</Text>
+      {lines.slice(start, end + 1).map((line, k) =>
+        said ? (
+          <SpokenText key={lineIds[start + k]} text={line.text} said={said[k]} />
+        ) : (
+          <Text key={lineIds[start + k]} style={styles.pastText}>{line.text}</Text>
+        ),
+      )}
+    </Pressable>
+  );
+}, samePastGroup);
+
 /**
- * 지나간 대사 — 같은 배역 묶음(SOMA-806)마다 하나로 쌓는다. 대본이 길면 화면에서 가장 무거운 칸이라, 줄이 넘어갈 때만 다시 그린다.
- * 누르면 그 줄부터 다시 한다(SOMA-785). 탭 기록에 대본 글이 실리지 않게 ph-label 을 붙인다.
+ * 지나간 대사 — 같은 배역 묶음(SOMA-806)마다 하나로 쌓는다. 줄이 넘어갈 때 새로 지나간 묶음만 그린다. 지나온 줄을 모두 다시 그리면
+ * 긴 대본에서 뒤로 갈수록 느려진다.
  */
 export const PastLines = memo(function PastLines({ run, upTo, characters, masking, compares, onJump }: {
   run: RunState;
@@ -230,25 +270,19 @@ export const PastLines = memo(function PastLines({ run, upTo, characters, maskin
     const end = Math.min(g.end, upTo - 1, run.endIndex);
     if (start > end) return null;
     const first = run.lines[start];
-    if (first.type !== 'dialogue') return <DirectionText key={run.lineIds[start]} line={first} />;
+    // 지금 줄보다 앞의 대사는 가리지 않는다(SOMA-802, 10/22 결정). 가린 내 대사는 말한 것과 함께 펼친다.
+    const opened = masking && first.type === 'dialogue' && run.myRoles.includes(first.role);
     return (
-      <Pressable
+      <PastGroup
         key={run.lineIds[start]}
-        style={({ pressed }) => [styles.pastRow, pressed && styles.pastRowPressed]}
-        onPress={() => onJump(start)}
-        accessibilityRole="button"
-        ph-label="reading_play_jump">
-        <Text style={styles.pastRole}>{roleLabel(characters, first.role, t('reading.together'))}</Text>
-        {/* 지금 줄보다 앞의 대사는 가리지 않는다(SOMA-802, 10/22 결정). 가린 내 대사는 말한 것과 함께 펼친다. */}
-        {run.lines.slice(start, end + 1).map((line, k) => {
-          const id = run.lineIds[start + k];
-          return masking && line.type === 'dialogue' && run.myRoles.includes(line.role) ? (
-            <SpokenText key={id} text={line.text} said={compares ? run.said[id] : undefined} />
-          ) : (
-            <Text key={id} style={styles.pastText}>{line.text}</Text>
-          );
-        })}
-      </Pressable>
+        lines={run.lines}
+        lineIds={run.lineIds}
+        start={start}
+        end={end}
+        characters={characters}
+        said={opened ? run.lineIds.slice(start, end + 1).map((id) => (compares ? run.said[id] : undefined)) : null}
+        onJump={onJump}
+      />
     );
   });
 });

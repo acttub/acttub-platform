@@ -2,7 +2,7 @@
  * 이 기기에 남은 계정 자료를 지우는 순서(account.withdraw · account.logout).
  *
  * 탈퇴는 서버에서 이메일·이름·로그인 연결을 파기하는데, 기기에도 같은 것들이 남아 있다 —
- * 이름은 SecureStore, 동의 기록·본 적 있음 표시·중단된 분석·대본은 AsyncStorage, 그리고 파일
+ * 이름과 지난번에 통과한 내 정보는 SecureStore, 동의 기록·본 적 있음 표시·중단된 분석·대본은 AsyncStorage, 그리고 파일
  * (리딩 녹음, 대본을 읽어 준 음성 합성 결과, 올리려고 줄인 사진·영상, 고르거나 찍은 영상의 복사본, 그림 임시 저장소).
  * 서버만 지우고 여기를 두면 다음에 켰을 때 떠난 사람의 이름이 그대로 뜨고, 얼굴과 목소리가
  * 기기에 남는다.
@@ -27,7 +27,8 @@ type Storage = {
 
 export type AccountCacheDependencies = {
   storage: Storage;
-  deleteUserName: () => Promise<void>;
+  /** SecureStore 에 둔 것(이름, 지난번에 통과한 내 정보)을 지운다. 토큰은 token-store 가 지운다. */
+  deleteSecured: () => Promise<unknown>;
 };
 
 export type LocalAccountWipeDependencies = AccountCacheDependencies & {
@@ -63,7 +64,7 @@ function resetAccountMemory(): void {
 }
 
 /**
- * 로그아웃 때 지우는 계정 캐시 — 이름과 지난번 홈, 옛 빌드가 기기에 두던 동의 상태·프로필 사진·소개.
+ * 로그아웃 때 지우는 계정 캐시 — 이름과 내 정보, 지난번 홈, 옛 빌드가 기기에 두던 동의 상태·프로필 사진·소개.
  * 나머지(중단된 분석, 본 적 있음 표시, 대본, 파일)는 남긴다. 배우의 자료는 모두 서버에 있어
  * 기기에서 잃는 것이 없고, 기기 자료를 전부 지우는 것은 탈퇴(wipeLocalAccountData)다.
  */
@@ -77,10 +78,10 @@ const ACCOUNT_CACHE_KEYS = [
 
 export async function clearAccountCacheData({
   storage,
-  deleteUserName,
+  deleteSecured,
 }: AccountCacheDependencies): Promise<void> {
   resetAccountMemory();
-  await Promise.allSettled([storage.multiRemove(ACCOUNT_CACHE_KEYS), clearPrefixedKeys(storage, HOME_SNAPSHOT_PREFIX), deleteUserName()]);
+  await Promise.allSettled([storage.multiRemove(ACCOUNT_CACHE_KEYS), clearPrefixedKeys(storage, HOME_SNAPSHOT_PREFIX), deleteSecured()]);
 }
 
 export async function wipeLocalAccountData({
@@ -90,7 +91,7 @@ export async function wipeLocalAccountData({
   listCacheFiles,
   clearImageCache,
   purgeLibraryFiles,
-  deleteUserName,
+  deleteSecured,
 }: LocalAccountWipeDependencies): Promise<void> {
   // 메모리에만 있는 것부터. 실패할 수 없고, 아래가 느려도 화면이 먼저 비워진다.
   resetAccountMemory();
@@ -101,7 +102,7 @@ export async function wipeLocalAccountData({
   ];
   // 하나가 실패해도 나머지는 지운다. 절반이라도 지우는 게 전부 남기는 것보다 낫다.
   await Promise.allSettled([purgeDeviceFiles(), clearImageCache(), purgeLibraryFiles?.() ?? Promise.resolve(), ...files.map((uri) => deleteFile(uri))]);
-  await Promise.allSettled([clearPrefixedKeys(storage, KEY_PREFIX), deleteUserName()]);
+  await Promise.allSettled([clearPrefixedKeys(storage, KEY_PREFIX), deleteSecured()]);
 }
 
 async function clearPrefixedKeys(storage: Storage, prefix: string): Promise<void> {

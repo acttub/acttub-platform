@@ -25,6 +25,7 @@ import { radius, space, type } from '@/constants/tokens';
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import {
   browseFailure,
   browseFailureMessage,
@@ -50,6 +51,7 @@ import { buildReportBody, reportDoneMessage, reportFailure, reportFailureMessage
 import { openChallengeRecording } from '@/lib/challenge/perform';
 import type { ChallengeDetail, EntrySort, ReportReason } from '@/lib/challenge/types';
 import { enteredChallengeIds } from '@/lib/challenge/entered';
+import { openEntry } from '@/lib/challenge/opening';
 import { newRequestId } from '@/lib/request-id';
 import { postedAtLabel } from '@/lib/time-label';
 import { translate as t } from '@/lib/i18n';
@@ -109,10 +111,10 @@ export default function ChallengeDetailScreen() {
     async (cursor?: string): Promise<Page<Ranked>> => {
       if (!id) return { items: [], next: null };
       if (cursor) {
-        const list = await api.listChallengeEntries(id, { sort, cursor });
+        const list = await screenApi.listChallengeEntries(id, { sort, cursor });
         return { items: rankEntries(list.entries, sort), next: list.next_cursor };
       }
-      const [detail, list] = await Promise.all([api.getChallenge(id), api.listChallengeEntries(id, { sort })]);
+      const [detail, list] = await Promise.all([screenApi.getChallenge(id), screenApi.listChallengeEntries(id, { sort })]);
       return {
         items: rankEntries(list.entries, sort),
         next: list.next_cursor,
@@ -120,7 +122,7 @@ export default function ChallengeDetailScreen() {
           setChallenge(detail);
           // 내 참여작이 AI 검사·신고로 확인 중이면 목록에 안 보인다 — 올린 사람에게 그 이유를 알린다(11/2 QA).
           void Promise.resolve()
-            .then(() => api.listMyChallengeEntries('under_review'))
+            .then(() => screenApi.listMyChallengeEntries('under_review'))
             .then((mine) => setMyReview(mine.entries.some((e) => e.challenge.id === id && !e.challenge_hidden)))
             .catch(() => setMyReview(false));
         },
@@ -294,9 +296,10 @@ export default function ChallengeDetailScreen() {
                 ph-label="challenge_detail_entry"
                 key={entry.id}
                 style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
-                onPress={() =>
-                  router.push({ pathname: '/challenge-play', params: { id: challenge.id, entryId: entry.id } })
-                }
+                onPress={() => {
+                  openEntry(entry);
+                  router.push({ pathname: '/challenge-play', params: { id: challenge.id, entryId: entry.id } });
+                }}
                 accessibilityRole="button">
                 <View style={styles.rankCell}>
                   {!hideRanks && entry.displayRank !== null ? (

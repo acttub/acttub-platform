@@ -123,13 +123,13 @@ export function regenerateLabel(daily: SampleScriptDaily): string {
     : t('scriptCocreate.regenerate');
 }
 
-/** 서버 오류 코드 → 화면 문구 키. 모르는 오류는 일반 실패. */
-export function errorKey(code: string | undefined): string {
+/** 서버 오류 코드 → 화면 문구 키. 모르는 오류는 일반 실패. 고치다가(revising) 막혔으면 지금 대본을 쓸 수 있다고 말한다. */
+export function errorKey(code: string | undefined, revising = false): string {
   switch (code) {
     case 'sample_script_revision_limit':
       return 'scriptCocreate.errorRevisionLimit';
     case 'sample_script_daily_limit':
-      return 'scriptCocreate.errorDailyLimit';
+      return revising ? 'scriptCocreate.errorRevisionDailyLimit' : 'scriptCocreate.errorDailyLimit';
     case 'sample_script_in_progress':
     case 'sample_script_busy':
       return 'scriptCocreate.errorBusy';

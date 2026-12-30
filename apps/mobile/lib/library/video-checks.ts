@@ -32,6 +32,8 @@ export function isVideoErrorCode(code: unknown): code is VideoErrorCode {
 /** 오류(또는 기기 검사의 코드 문자열)에서 사유 코드를 꺼낸다. 아니면 null. */
 export function videoErrorCodeOf(error: unknown): VideoErrorCode | null {
   if (isVideoErrorCode(error)) return error;
+  // 확인이 밀렸다는 답만 503 이다.
+  if (error instanceof ApiError && error.code === 'video_check_busy') return error.code;
   const kind = classifyUnprocessable(error);
   return kind?.kind === 'reason' && isVideoErrorCode(kind.code) ? kind.code : null;
 }
@@ -44,6 +46,7 @@ const MESSAGE_KEY: Record<VideoErrorCode, string> = {
   video_in_use: 'archive.inUseTitle',
   upload_expired: 'archive.uploadExpired',
   request_fingerprint_mismatch: 'errors.requestChanged',
+  video_check_busy: 'errors.videoBusy',
 };
 
 /** 오류나, 대기열이 적어 둔 까닭(QueuedVideo.lastError)을 화면 문구로 바꾼다. */

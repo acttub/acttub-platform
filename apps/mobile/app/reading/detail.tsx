@@ -1,9 +1,11 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { useKeptChange } from '@/hooks/use-focus-load';
+import { forScreen } from '@/lib/kept-reads';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { ReadingNoScript } from '@/components/reading/no-script';
@@ -17,14 +19,17 @@ import { CHIP_TONE, relativeDay } from '@/lib/reading/script-cards';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { sessionCardMeta, sessionChip } from '@/lib/reading/session-cards';
 import { rangeTitle } from '@/lib/reading/session-plan';
-import { lastRead } from '@/lib/last-reads';
-import { deleteScript, deleteSession, getCurrent, listSessions, loadIntoCurrent, type SavedScript } from '@/lib/reading/store';
+import { ApiError } from '@/lib/api-request';
+import { lastRead, noteWrite } from '@/lib/last-reads';
+import { deleteScript, deleteSession, getCurrent, listSessions, openIntoCurrent, resetReadingState, type SavedScript } from '@/lib/reading/store';
 import type { SessionCard } from '@/lib/reading/types';
 import { translate as t } from '@/lib/i18n';
+import { openAhead, pressAhead } from '@/lib/open-ahead';
 import type { GestureResponderEvent } from 'react-native';
 
 import { pt } from '@/components/ui/anchored-menu';
 import { SkeletonRows } from '@/components/ui/skeleton';
+import { StatusScreen } from '@/components/ui/status-screen';
 
 /**
  * 대본 상세(R4.1~R4.8, reading.session). 제목·대사 수·「대본 보기」·[목소리]·연습 기록(최근순, 줄마다 회차·구간·배역·상태)·[연습하기].
@@ -33,25 +38,41 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 export default function ReadingDetail() {
   const router = useRouter();
   const { confirm, sheet, alert, dialog } = useAppDialog();
-  const [script, setScript] = useState<SavedScript | null>(getCurrent());
+  // 목록에서 누르면 대본을 받기 전에 화면부터 연다. 주소에 id 가 없으면 이미 열어 둔 대본이다.
+  const { id: asked } = useLocalSearchParams<{ id?: string }>();
+  const [script, setScript] = useState<SavedScript | null>(() => (asked && getCurrent()?.id !== asked ? null : getCurrent()));
+  /** 대본을 열지 못한 까닭. 서버에 없는 것과 연결이 끊긴 것을 다르게 말한다. */
+  const [missing, setMissing] = useState<'gone' | 'failed' | null>(null);
   // 지난번에 받은 연습 기록이 있으면 바로 그린다 — 대본 본문을 다 받은 뒤에야 기록을 물어 늦게 떴다(11/3 폰 QA).
   const [sessions, setSessions] = useState<SessionCard[] | null>(() => {
-    const id = getCurrent()?.id;
+    const id = asked ?? getCurrent()?.id;
     return (id && lastRead<{ sessions: SessionCard[] }>(`readingSessions:${id}`)?.sessions) || null;
   });
   const [editingTitle, setEditingTitle] = useState(false);
   const mounted = useRef(true);
 
   const load = useCallback(async () => {
-    const id = getCurrent()?.id;
+    const id = asked ?? getCurrent()?.id;
     if (!id) return;
     // 대본 본문과 연습 기록을 같이 묻는다(전에는 본문이 온 뒤에 기록을 물었다).
     const settling = leavingSavesSettled();
-    const sessionsRead = listSessions(id).catch(() => [] as SessionCard[]);
-    const s = await loadIntoCurrent(id);
+    const sessionsRead = forScreen(() => listSessions(id)).catch(() => [] as SessionCard[]);
+    const opened = await forScreen(() => openIntoCurrent(id)).then(
+      (found) => ({ found, why: null }),
+      (error: unknown) => ({ found: null, why: error instanceof ApiError && error.status === 404 ? ('gone' as const) : ('failed' as const) }),
+    );
     if (!mounted.current) return;
-    setScript(s ? { ...s } : null);
-    if (!s) return;
+    setMissing(opened.why);
+    if (opened.why === 'gone') {
+      resetReadingState();
+      // 목록에 남아 있던 대본이 서버에는 없다. 돌아가면 목록을 새로 받는다.
+      noteWrite();
+      setScript(null);
+    }
+    // 연결이 끊긴 것이면 보이던 대본을 그대로 둔다.
+    if (!opened.found) return;
+    const s = opened.found;
+    setScript({ ...s });
     const list = await sessionsRead;
     if (!mounted.current) return;
     setSessions(list);
@@ -61,7 +82,7 @@ export default function ReadingDetail() {
     if (!mounted.current) return;
     const fresh = await listSessions(s.id).catch(() => null);
     if (fresh && mounted.current) setSessions(fresh);
-  }, []);
+  }, [asked]);
 
   useFocusEffect(
     useCallback(() => {
@@ -72,7 +93,27 @@ export default function ReadingDetail() {
       };
     }, [load]),
   );
+  useKeptChange(load);
 
+  if (!script && missing === 'failed') {
+    const retry = () => {
+      setMissing(null);
+      void load();
+    };
+    return (
+      <>
+        <Stack.Screen options={{ title: '', headerShadowVisible: false }} />
+        <StatusScreen title={t('reading.openFailTitle')} body={t('reading.loadFailBody')} primary={{ label: t('common.retry'), onPress: retry }} />
+      </>
+    );
+  }
+  if (!script && asked && !missing)
+    return (
+      <View style={styles.root}>
+        <Stack.Screen options={{ title: '', headerShadowVisible: false }} />
+        <SkeletonRows count={5} avatar={false} />
+      </View>
+    );
   if (!script) return <ReadingNoScript />;
 
   const removeScript = async () => {
@@ -212,7 +253,7 @@ function SessionRow({ card, last, onOpen, onDelete }: { card: SessionCard; last:
         </Pressable>
       )}
     >
-      <Pressable ph-label="reading_detail_session" style={[styles.row, !last && styles.rowDivider]} onPress={onOpen}>
+      <Pressable ph-label="reading_detail_session" style={[styles.row, !last && styles.rowDivider]} onPress={onOpen} {...pressAhead(() => openAhead.session(card.id))}>
         <View style={styles.rowLeft}>
           <Text style={styles.rowOrdinal} numberOfLines={1}>{t('reading.sessionOrdinal', { n: card.ordinal })}</Text>
           <Text style={styles.rowSub} numberOfLines={1}>{relativeDay(card.started_at, Date.now())}</Text>

@@ -15,6 +15,7 @@ import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { browseFailure, rankingNotice, ranksHidden, type BrowseFailure } from '@/lib/challenge/browse';
+import { openEntry } from '@/lib/challenge/opening';
 import type { ChallengeDetail, EntryCard, MyEntryCard } from '@/lib/challenge/types';
 import { periodLabel, pickedEntries } from '@/lib/challenge/week-result';
 import { translate as t } from '@/lib/i18n';
@@ -109,7 +110,10 @@ export default function ChallengeResultScreen() {
                 ph-label="challenge_result_entry"
                 key={entry.id}
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                onPress={() => router.push({ pathname: '/challenge-play', params: { id: challenge.id, entryId: entry.id } })}
+                onPress={() => {
+                  openEntry(entry);
+                  router.push({ pathname: '/challenge-play', params: { id: challenge.id, entryId: entry.id } });
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={entry.author.name}>
                 <Text style={styles.rank}>{entry.rank}</Text>

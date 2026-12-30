@@ -45,7 +45,7 @@ test('practice.coach: 예시 답 버튼은 입력만 준비한다 — 누르는 
 test('practice.note: 지난 노트는 새 노트 계약을 읽고 확인을 강제하던 옛 카피가 없다', () => {
   const detail = read('app/report-detail.tsx');
 
-  assert.match(detail, /readOptionalPracticeNote\(api\.getPracticeNote/);
+  assert.match(detail, /readOptionalPracticeNote\(screenApi\.getPracticeNote/);
   // 본문 칸은 공용 컴포넌트가 noteSections 로 그린다.
   assert.match(detail, /<NoteSections note=\{note\} \/>/);
   assert.match(read('components/note-sections.tsx'), /noteSections\(note\)/);
@@ -56,7 +56,7 @@ test('practice.note: 지난 노트는 새 노트 계약을 읽고 확인을 강�
 test('practice.library: 기록은 묶음을 읽고 숨김은 묶음 전체이며 대본 리딩은 섞지 않는다', () => {
   const history = read('app/history.tsx');
 
-  assert.match(history, /api\.listPracticeGroups/);
+  assert.match(history, /screenApi\.listPracticeGroups/);
   assert.match(history, /groupTitle/);
   assert.match(history, /filterGroups/);
   // 기록은 AI 코치와 한 연습만이다 — 리딩 기록은 대본 탭에서 본다(SOMA-494).
@@ -74,7 +74,7 @@ test('practice.library: 홈은 한국 시간 연속일과 이번 주 요일 점�
 test('practice.library: 묶음 상세는 회차 흐름과 「대화 이어 가기」·「다음 테이크 찍기」 중 하나를 보여 준다', () => {
   const group = read('app/practice-group.tsx');
 
-  assert.match(group, /api\.getPracticeGroup/);
+  assert.match(group, /screenApi\.getPracticeGroup/);
   assert.match(group, /roundSummary/);
   assert.match(group, /continueActionFor\(group\)/);
   assert.match(group, /continueActionLabel\(/);

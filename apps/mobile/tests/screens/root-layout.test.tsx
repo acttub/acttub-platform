@@ -26,7 +26,7 @@ import { markHomeReady, resetHomeReadyForTest } from '@/lib/launch-splash';
 type AuthState = {
   status: 'loading' | 'signedIn' | 'signedOut';
   user: { id: string } | null;
-  consentEntry: { status: string };
+  consentEntry: { status: string; entry?: object | null };
   consentBlocked: boolean;
   profile: { status: string };
   signup: object | null;
@@ -34,7 +34,9 @@ type AuthState = {
   maintenance: { message: string | null; until: string | null } | null;
 };
 
-const mockRouter = { replace: jest.fn(), push: jest.fn(), dismissAll: jest.fn(), canDismiss: jest.fn() };
+// 알림은 이미 있는 탭으로 돌아간다(dismissTo). 여기서는 어디로 가는지만 보므로 replace 와 같은 기록에 남긴다.
+const mockReplace = jest.fn();
+const mockRouter = { replace: mockReplace, dismissTo: mockReplace, push: jest.fn(), dismissAll: jest.fn(), canDismiss: jest.fn() };
 const mockNav = { segments: ['(tabs)'] as string[], pathname: '/', params: {} as Record<string, string> };
 let mockFontsLoaded = true;
 jest.mock('expo-router', () => {
@@ -377,13 +379,25 @@ describe('게이트', () => {
 
     expect(mockRouter.replace).toHaveBeenCalledWith('/(tabs)');
     expect(screen.getByText('재동의 팝업')).toBeOnTheScreen();
-    expect(syncPostHog).toHaveBeenCalledWith('decision_required');
+    expect((syncPostHog as jest.Mock).mock.calls).toEqual([[false]]);
     expect(SplashScreen.hideAsync).toHaveBeenCalled();
 
     await update({ consentEntry: { status: 'checking' } }, view);
     expect(screen.getByText('재동의 팝업')).toBeOnTheScreen();
     await update({ consentEntry: { status: 'allowed' } }, view);
     expect(screen.queryByText('재동의 팝업')).not.toBeOnTheScreen();
+  });
+
+  test('화면 녹화는 서버가 동의를 확인한 동안만 켠다 — 지난번에 통과한 것으로 먼저 연 동안에는 켜지 않는다', async () => {
+    auth = signedIn({ consentEntry: { status: 'allowed', entry: null } });
+    const view = await renderLayout();
+    expect(syncPostHog).toHaveBeenLastCalledWith(false);
+
+    await update({ consentEntry: { status: 'allowed', entry: {} } }, view);
+    expect(syncPostHog).toHaveBeenLastCalledWith(true);
+
+    await update({ consentEntry: { status: 'decision_required', entry: {} } }, view);
+    expect(syncPostHog).toHaveBeenLastCalledWith(false);
   });
 
   test('재동의가 필요해도 다른 탭에서는 팝업을 미루고 요청을 붙잡지 않다가, 홈에 오면 띄우고 붙잡는다', async () => {

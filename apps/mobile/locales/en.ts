@@ -1649,6 +1649,8 @@ const en: DeepStringShape<typeof ko> = {
     rateLimited: 'Too many requests right now. Try again in a minute.',
     server: 'A server error occurred. Please try again in a moment.',
     unstable: 'The server is briefly unstable. Please try again in a moment.',
+    photoBusy: 'Photo checks are backed up. Please upload it again in a moment.',
+    videoBusy: 'Video checks are backed up. Your upload is safe, so please try again in a moment.',
     generic: 'Couldn’t process the request. (Error {{status}})',
     readCut: 'The connection dropped while reading the response. Please try again.',
     accountChanged: 'The signed-in account changed, so the request was stopped. Please try again.',
@@ -1893,6 +1895,7 @@ const en: DeepStringShape<typeof ko> = {
     // Limits · error codes
     errorScriptTooLong: 'That script is too long. Up to 100,000 characters can be saved.',
     errorScriptLimit: 'You can keep up to 100 scripts. Delete one you no longer use to save another.',
+    errorSessionLimit: 'A script can keep up to 1,000 practices. Delete a past one to start again.',
     errorInvalidCharacters: 'A role name is empty or repeated. Please fix the names.',
     errorFingerprintMismatch: 'This differs from the request sent earlier. Please add it as a new script.',
     // Edit sheet (R00.3)
@@ -2540,6 +2543,7 @@ const en: DeepStringShape<typeof ko> = {
     errorRevision: "We couldn't edit it. Your script is unchanged.",
     errorRevisionLimit: 'You used all 3 free edits. Use this script or create a new one.',
     errorDailyLimit: "You've created enough scripts today. Please try again tomorrow.",
+    errorRevisionDailyLimit: "You can't edit any more today. Use this script or edit it again tomorrow.",
     errorBusy: 'Still working on it. Please try again shortly.',
     errorConflict: 'The script changed in the meantime. Please reopen this screen.',
     errorScriptLimit: 'My scripts is full. Delete an unused script in Reading and try again.',

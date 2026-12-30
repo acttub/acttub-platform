@@ -166,6 +166,10 @@ test('reading.script(R2.15): 접수 거절 — 하루 한도는 알림, 동의 �
     title: '오늘은 대본을 더 넣을 수 없어요',
     message: '대본은 하루 20번까지 나눌 수 있어요.\n내일 다시 넣어 주세요.',
   });
+  // 나누기 자리가 없으면(429) 하루 한도가 아니라 잠시 몰린 것이다.
+  const busy = await stopFor(apiError(429, 'script_upload_busy'));
+  assert.deepEqual(busy, { kind: 'busy' });
+  assert.deepEqual(importAlert(busy), { title: '지금은 대본을 넣을 수 없어요', message: '요청이 잠시 몰렸어요. 1분 뒤에 다시 시도해 주세요.' });
   assert.deepEqual(await stopFor(apiError(422, 'script_limit')), { kind: 'script_limit' });
   // 무료 대본 한도(SOMA-818)는 알림 대신 Pro 시트를 띄우므로 알림 문구가 없다.
   const free = await stopFor(apiError(403, 'free_script_limit'));

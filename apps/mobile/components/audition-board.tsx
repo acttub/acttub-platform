@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import { useKeptChange } from '@/hooks/use-focus-load';
 import { openExternal } from '@/lib/open-external';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
@@ -23,7 +24,7 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { nativeAdOrdinalAfter } from '@/lib/ads';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { readAuditionMarks, writeAuditionMarks } from '@/lib/audition-marks';
 import {
   auditionSections,
@@ -59,7 +60,7 @@ export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
 
   const load = useCallback(async () => {
     try {
-      setPayload(await api.auditions());
+      setPayload(await screenApi.auditions());
       setError(false);
     } catch {
       setError(true);
@@ -71,6 +72,7 @@ export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
     void readAuditionMarks('starred').then(setStarred);
     void readAuditionMarks('seen').then(setSeen);
   }, [load]);
+  useKeptChange(load);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);

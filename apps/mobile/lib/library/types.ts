@@ -24,5 +24,6 @@ export const VIDEO_ERROR_CODES = [
   'video_in_use',
   'upload_expired',
   'request_fingerprint_mismatch',
+  'video_check_busy',
 ] as const;
 export type VideoErrorCode = (typeof VIDEO_ERROR_CODES)[number];

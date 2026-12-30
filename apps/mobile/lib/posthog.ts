@@ -1,8 +1,8 @@
 /**
  * PostHog(제품 분석·화면 녹화). 이벤트는 lib/analytics.ts 가 Firebase 와 함께 이리로 보낸다.
  *
- * 켜는 규칙은 decidePostHog 한 곳이다 — 운영 API 빌드이고, 키가 있고, 현재 판 동의를 마쳤을 때
- * (consentEntry 'allowed')만 켠다. 화면을 녹화하므로 Firebase 와 달리 동의 전·로그아웃 뒤에는 끈다.
+ * 켜는 규칙은 decidePostHog 한 곳이다 — 운영 API 빌드이고, 키가 있고, 서버가 지금 버전의 동의를 마쳤다고 확인했을 때만
+ * 켠다. 화면을 녹화하므로 Firebase 와 달리 동의 전·로그아웃 뒤에는 끈다.
  *
  * 클라이언트는 처음 켜질 때 만든다. 리플레이 네이티브 모듈(posthog-react-native-session-replay)은
  * JS 의 optOut 을 받지 않고 만들어지는 순간 녹화를 시작하므로, 미리 만들어 두면 동의 전에 녹화된다.
@@ -15,9 +15,6 @@ import type { PostHog, PostHogOptions } from 'posthog-react-native';
 
 import { isProductionApiUrl } from './api-env.ts';
 import { tapFromTouch, type TouchEventLike } from './touch-capture.ts';
-import type { ConsentEntryState } from './auth.tsx';
-
-type ConsentStatus = ConsentEntryState['status'];
 
 type PostHogClient = Pick<
   PostHog,
@@ -37,10 +34,10 @@ export type PostHogDecision = { on: true; key: string } | { on: false };
 export function decidePostHog(input: {
   productionApi: boolean;
   key: string | undefined;
-  consent: ConsentStatus;
+  consented: boolean;
 }): PostHogDecision {
   const key = input.key?.trim() ?? '';
-  return input.productionApi && key !== '' && input.consent === 'allowed'
+  return input.productionApi && key !== '' && input.consented
     ? { on: true, key }
     : { on: false };
 }
@@ -165,13 +162,13 @@ export function createPostHogBridge(createClient: (key: string) => PostHogClient
 
 export const postHog = createPostHogBridge(createSdkClient);
 
-/** 동의 판정이 바뀔 때마다 부른다(app/_layout.tsx). */
-export function syncPostHog(consent: ConsentStatus): void {
+/** 동의를 마쳤는지가 바뀔 때마다 부른다(app/_layout.tsx). */
+export function syncPostHog(consented: boolean): void {
   postHog.sync(
     decidePostHog({
       productionApi: isProductionApiUrl(process.env.EXPO_PUBLIC_API_URL),
       key: process.env.EXPO_PUBLIC_POSTHOG_KEY,
-      consent,
+      consented,
     }),
   );
 }

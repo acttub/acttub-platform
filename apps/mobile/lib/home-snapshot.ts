@@ -63,3 +63,24 @@ export async function writeHomeSnapshot<G, S>(snapshot: Omit<HomeSnapshot<G, S>,
     // 못 남겨도 다음엔 예전처럼 받을 때까지 기다릴 뿐이다.
   }
 }
+
+const boardKeyFor = (owner: string) => `${keyFor(owner)}.board`;
+
+/** 홈 게시판 칸이 마지막으로 받은 글. 기록과 따로 받으므로 따로 남긴다. 로그아웃하면 함께 지운다. */
+export async function readHomeBoard<P>(owner: string, store: Storage | null = storage(), now = Date.now()): Promise<P[] | null> {
+  try {
+    const text = await store?.getItem(boardKeyFor(owner));
+    const kept = text ? (JSON.parse(text) as { savedAt?: number; posts?: P[] }) : null;
+    return Array.isArray(kept?.posts) && now - (kept.savedAt ?? 0) <= HOME_SNAPSHOT_MAX_AGE_MS ? kept.posts : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeHomeBoard<P>(owner: string, posts: P[], store: Storage | null = storage(), now = Date.now()): Promise<void> {
+  try {
+    await store?.setItem(boardKeyFor(owner), JSON.stringify({ savedAt: now, posts }));
+  } catch {
+    // 못 남겨도 다음엔 받을 때까지 기다릴 뿐이다.
+  }
+}

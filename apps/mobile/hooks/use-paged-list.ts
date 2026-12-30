@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { useKeptChange } from '@/hooks/use-focus-load';
+import { dropKept } from '@/lib/kept-reads';
 import { runTask } from '@/lib/run-task';
 
 export type Page<T> = {
@@ -32,6 +34,8 @@ export function usePagedList<T>(
   const round = useRef(0);
   /** 다음 쪽을 받고 있는 번호. 처음부터 다시 받으면 번호가 달라져 새로 받을 수 있다. */
   const moreRound = useRef(-1);
+  /** 다음 쪽을 붙였나. 붙였으면 남은 답이 바뀌어도 첫 쪽으로 되돌리지 않는다. */
+  const grown = useRef(false);
 
   const shown: Shown<T> = slot.fetch === fetch ? slot : { fetch, items: null, next: null, error: null };
 
@@ -47,6 +51,7 @@ export function usePagedList<T>(
         const page = await fetch();
         if (round.current !== asked) return;
         page.onUsed?.();
+        grown.current = false;
         update(() => ({ fetch, items: page.items, next: page.next ?? null, error: null }));
       },
       (error) => {
@@ -54,6 +59,12 @@ export function usePagedList<T>(
       },
     );
   }, [fetch]);
+
+  useKeptChange(
+    useCallback(() => {
+      if (!grown.current && round.current > 0) void refresh();
+    }, [refresh]),
+  );
 
   const loadMore = async () => {
     const asked = round.current;
@@ -68,6 +79,7 @@ export function usePagedList<T>(
         const page = await fetch(cursor);
         if (round.current !== asked) return;
         page.onUsed?.();
+        grown.current = true;
         update((now) => {
           const have = new Set((now.items ?? []).map(idOf));
           return { ...now, items: [...(now.items ?? []), ...page.items.filter((item) => !have.has(idOf(item)))], next: page.next ?? null, error: null };
@@ -75,8 +87,11 @@ export function usePagedList<T>(
       },
       async (error) => {
         if (round.current !== asked) return;
-        if (isExpired?.(error)) await refresh();
-        else update((now) => ({ ...now, error }));
+        if (isExpired?.(error)) {
+          // 남은 첫 쪽에는 방금 만료된 커서가 들어 있다.
+          dropKept();
+          await refresh();
+        } else update((now) => ({ ...now, error }));
       },
     );
     if (moreRound.current === asked) {
@@ -94,6 +109,7 @@ export function usePagedList<T>(
   /** 당겨서 새로고침. */
   const pull = async () => {
     setPulling(true);
+    dropKept();
     await refresh();
     setPulling(false);
   };

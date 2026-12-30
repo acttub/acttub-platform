@@ -4,11 +4,14 @@ import type { AnalysisStatus, PracticeStatus } from './types.ts';
 /**
  * 분석 진행 화면(A10)의 상태 읽기(practice.analyze).
  *
- * 화면은 회차 상태를 4초마다 읽는다. 화면을 떠나면 조회만 멈추고 작업은 서버에서 계속 돈다 —
- * 돌아오면 기다리지 않고 서버 상태부터 읽는다. "그만두기"는 취소(작업을 failed/cancelled로
- * 끝내는 것)이고 연습을 숨기지 않는다(옛 "분석 포기 = 숨김"은 없앴다).
+ * 화면은 회차 상태를 들어오자마자 읽고, 분석 중이면 0.3초와 1초 뒤에, 그다음부터 4초마다 읽는다. 화면을 떠나면
+ * 조회만 멈추고 작업은 서버에서 계속 돈다 — 돌아오면 기다리지 않고 서버 상태부터 읽는다. "그만두기"는 취소(작업을
+ * failed/cancelled로 끝내는 것)이고 연습을 숨기지 않는다(옛 "분석 포기 = 숨김"은 없앴다).
  */
 export const PRACTICE_POLL_INTERVAL_MS = 4_000;
+
+/** 분석은 대개 회차를 만든 지 0.2초 안에 끝나 첫 조회와 엇갈린다. 「분석 중」을 받은 뒤 처음 두 번은 이만큼만 기다린다. */
+const FIRST_POLL_DELAYS_MS = [300, 1_000];
 
 /** 백그라운드에서 깨어난 직후 한두 번의 조회 실패는 정상이다. 연속 실패만 센다. */
 export const STATUS_POLL_MAX_FAILURES = 3;
@@ -54,13 +57,15 @@ export async function watchAnalysis(
   dependencies: WatchDependencies,
 ): Promise<WatchOutcome> {
   const intervalMs = dependencies.intervalMs ?? PRACTICE_POLL_INTERVAL_MS;
+  const soon = [...FIRST_POLL_DELAYS_MS];
   let failures = 0;
   let first = true;
   for (;;) {
     if (aborted(signal)) return { kind: 'stopped' };
     if (!first) {
       try {
-        await dependencies.delay(intervalMs, signal);
+        // 조회가 실패한 뒤에는 짧게 묻지 않는다. 잠깐 끊긴 연결을 1초 만에 오류로 보게 된다.
+        await dependencies.delay((failures === 0 ? soon.shift() : undefined) ?? intervalMs, signal);
       } catch {
         return { kind: 'stopped' };
       }

@@ -18,3 +18,15 @@ export function limitVideoBuffer(player: BufferedPlayer): void {
   if (Platform.OS !== 'android') return;
   player.bufferOptions = { ...ANDROID_VIDEO_BUFFER };
 }
+
+/** 넘겨 볼 다음 영상은 앞부분만 받아 둔다. 보기 시작하면 {@link fullVideoBuffer} 로 되돌린다. */
+const NEXT_VIDEO_BUFFER = { preferredForwardBufferDuration: 3, minBufferForPlayback: 1, maxBufferBytes: 2 * 1024 * 1024 } as const;
+
+export function nextVideoBuffer(player: BufferedPlayer): void {
+  player.bufferOptions = { ...NEXT_VIDEO_BUFFER };
+}
+
+/** 보는 영상의 받아 두는 양. iOS 는 0 이면 시스템이 정한다. */
+export function fullVideoBuffer(player: BufferedPlayer): void {
+  player.bufferOptions = Platform.OS === 'android' ? { ...ANDROID_VIDEO_BUFFER } : { preferredForwardBufferDuration: 0 };
+}

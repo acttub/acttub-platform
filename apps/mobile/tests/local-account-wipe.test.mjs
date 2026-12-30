@@ -34,7 +34,7 @@ function phone({ undeletable = [] } = {}) {
   ]);
   const disk = new Set([RECORDING_1, RECORDING_2, SPEECH, COMPRESSED_PHOTO, ORIGINAL_VIDEO]);
   const stuck = new Set(undeletable);
-  const state = { nameDeleted: false, libraryPurged: false, imageCacheCleared: false };
+  const state = { securedDeleted: false, libraryPurged: false, imageCacheCleared: false };
   const storage = {
     getAllKeys: async () => [...items.keys()],
     getItem: async (key) => items.get(key) ?? null,
@@ -65,8 +65,8 @@ function phone({ undeletable = [] } = {}) {
       state.libraryPurged = true;
       for (const uri of [...disk]) if (uri.includes('/archive/')) disk.delete(uri);
     },
-    deleteUserName: async () => {
-      state.nameDeleted = true;
+    deleteSecured: async () => {
+      state.securedDeleted = true;
     },
   };
   return { items, disk, state, deviceFiles, dependencies };
@@ -81,7 +81,7 @@ test('account.withdraw: 탈퇴 뒤 폰의 앱 저장소에는 계정 자료 키�
     [...items.keys()].filter((key) => key.startsWith('acttub.')),
     [],
   );
-  assert.equal(state.nameDeleted, true);
+  assert.equal(state.securedDeleted, true);
   assert.equal(state.imageCacheCleared, true, '영상 첫 장면과 프로필 사진이 담긴 그림 저장소도 비운다');
 });
 
@@ -165,7 +165,7 @@ test('account.logout: 로그아웃은 계정 캐시(이름, 동의 상태, 지�
 
   await clearAccountCacheData(dependencies);
 
-  assert.equal(state.nameDeleted, true);
+  assert.equal(state.securedDeleted, true);
   assert.equal(items.has('acttub.consentPrefs'), false);
   assert.equal(items.has('acttub.push.settings'), false);
   assert.equal(items.has('acttub.homeSnapshot.u1'), false);

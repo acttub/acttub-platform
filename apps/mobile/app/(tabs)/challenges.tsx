@@ -31,6 +31,7 @@ import { nativeAdOrdinalAfter } from '@/lib/ads';
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import {
   browseFailure,
   browseFailureMessage,
@@ -56,7 +57,9 @@ import type { ChallengeCard, ChallengeListResponse, ChallengeTab, MyEntriesRespo
 import { lastRead } from '@/lib/last-reads';
 import type { PracticeGroupDetail } from '@/lib/practice/types';
 import { enteredChallengeIds } from '@/lib/challenge/entered';
+import { openEntry } from '@/lib/challenge/opening';
 import { translate as t } from '@/lib/i18n';
+import { openAhead, pressAhead } from '@/lib/open-ahead';
 
 /**
  * A16 대사 목록(challenge.browse) — 챌린지는 대사 한 줄과 기간이다.
@@ -146,7 +149,7 @@ export default function ChallengesScreen() {
   // 커서는 요청자·탭에 묶여 있어 탭을 바꾸면 처음부터 다시 읽는다.
   const fetchChallenges = useCallback(
     async (cursor?: string): Promise<Page<ChallengeCard>> => {
-      const result = await api.listChallenges({ tab, cursor });
+      const result = await screenApi.listChallenges({ tab, cursor });
       if (cursor) return { items: result.challenges.filter((c) => c.id !== featuredRef.current?.id), next: result.next_cursor };
       const { pinned, rest } = pinFeatured(result, featuredRef.current);
       return {
@@ -405,6 +408,7 @@ export default function ChallengesScreen() {
                   }}
                   onOpenEntry={(entry) => {
                     logEvent('challenge_others_row_open', { id: featured.id, entry_id: entry.id });
+                    openEntry(entry);
                     router.push({ pathname: '/challenge-play', params: { id: featured.id, entryId: entry.id } });
                   }}
                 />
@@ -613,7 +617,7 @@ function Card({
         : t('challenges.hostWithdrawn');
   return (
     // 카드 전체(테두리 안 여백 포함)가 눌린다 — 예전엔 여백 안쪽 글자 영역만 눌렸다.
-    <Pressable ph-label="challenges_row" style={({ pressed }) => [styles.row, pressed && styles.pressed]} onPress={onOpen} accessibilityRole="button">
+    <Pressable ph-label="challenges_row" style={({ pressed }) => [styles.row, pressed && styles.pressed]} onPress={onOpen} {...pressAhead(() => openAhead.challenge(challenge.id))} accessibilityRole="button">
       <View style={styles.rowMain}>
         <View style={styles.rowBody}>
           <Text style={styles.line} numberOfLines={3}>

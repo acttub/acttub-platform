@@ -18,7 +18,11 @@ jest.mock('expo-router', () => {
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
-jest.mock('expo-router/react-navigation', () => ({ useNavigation: () => ({ setOptions: jest.fn() }), usePreventRemove: jest.fn() }));
+jest.mock('expo-router/react-navigation', () => ({
+  useNavigation: () => ({ setOptions: jest.fn() }),
+  usePreventRemove: jest.fn(),
+  NavigationContext: require('react').createContext(undefined),
+}));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({

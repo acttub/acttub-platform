@@ -136,6 +136,30 @@ for (const step of ['intent', 'put', 'putAfter', 'complete', 'completeAfter']) {
   }
 }
 
+test('서버의 영상 확인이 밀리면 까닭을 적어 두고, 다음 차례에 올린 영상 그대로 마무리한다', async () => {
+  const p = phone({ complete: [refuse(503, 'video_check_busy')] });
+  const steps = [];
+  for (const step of ['intent', 'put', 'complete']) {
+    const run = p.deps[step];
+    p.deps[step] = (...args) => {
+      steps.push(step);
+      return run(...args);
+    };
+  }
+  const q = p.queue();
+  await q.enqueue(p.entry(1));
+  await q.enqueue(p.entry(2));
+  await q.flush('u1');
+  assert.deepEqual(await states(q), [['lib-1', 'queued', 'video_check_busy'], ['lib-2', 'queued', null]]);
+  assert.equal(canRetryUpload('video_check_busy'), true);
+  assert.deepEqual(steps.splice(0), ['intent', 'put', 'complete']);
+
+  await q.flush('u1');
+  assert.deepEqual(await states(q), []);
+  assert.deepEqual(steps, ['complete', 'intent', 'put', 'complete'], '밀렸던 영상은 다시 올리지 않는다');
+  assert.deepEqual(p.confirmed, { 'lib-1': 'vid_int_1', 'lib-2': 'vid_int_2' });
+});
+
 test('다시 줄인 파일의 크기가 달라 서버가 같은 요청으로 보지 않으면 새 요청으로 올린다', async () => {
   const p = phone();
   // 자리는 받았지만 답을 못 받았다.

@@ -26,6 +26,7 @@ import { radius, space, type } from '@/constants/tokens';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { useOnMount } from '@/hooks/use-on-mount';
 import { api } from '@/lib/api';
+import { aheadApi } from '@/lib/screen-api';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
 import { translate as t } from '@/lib/i18n';
 import { observedSceneLine } from '@/lib/practice/analysis-summary';
@@ -218,7 +219,7 @@ function CoachTalk() {
     setStartFailureKind(null);
     await runTask(
       async () => {
-        const result = await loadCoachSession(api, practice.practiceId, startRequestIdRef.current, practice.conversationId, streamCallbacks);
+        const result = await loadCoachSession(aheadApi, practice.practiceId, startRequestIdRef.current, practice.conversationId, streamCallbacks);
         if (!mountedRef.current) return;
         if (applyResult(result) && result.note && !result.conversation.purpose) goToNote();
       },
@@ -385,7 +386,7 @@ function CoachTalk() {
     if (!practice) return;
     let alive = true;
     void Promise.resolve()
-      .then(() => api.getPracticeAnalysis(practice.practiceId))
+      .then(() => aheadApi.getPracticeAnalysis(practice.practiceId))
       .then((analysis) => {
         if (alive) setObservedLine(observedSceneLine(analysis));
       })

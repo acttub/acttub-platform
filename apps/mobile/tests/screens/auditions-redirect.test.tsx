@@ -7,15 +7,10 @@ import AuditionsRedirect from '@/app/auditions/index';
  * 이 주소로 저장된 우리 앱 광고·링크가 없는 화면을 열지 않게 그 분류로 넘긴다.
  */
 
-let mockHref: unknown = null;
-jest.mock('expo-router', () => ({
-  Redirect: ({ href }: { href: unknown }) => {
-    mockHref = href;
-    return null;
-  },
-}));
+const mockRouter = { dismissTo: jest.fn() };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 
-test('커뮤니티 탭 「오디션」 분류로 넘긴다', async () => {
+test('이미 있는 커뮤니티 탭의 「오디션」 분류로 돌아간다 — 탭을 한 벌 더 쌓지 않는다', async () => {
   await render(<AuditionsRedirect />);
-  expect(mockHref).toEqual({ pathname: '/community', params: { section: 'auditions' } });
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith({ pathname: '/community', params: { section: 'auditions' } });
 });

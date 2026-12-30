@@ -14,6 +14,7 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import { refreshUnreadNotifications } from '@/hooks/use-unread-notifications';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import {
   groupLabel,
   markAllRead,
@@ -32,7 +33,7 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { NoticeBand } from '@/components/ui/notice-band';
 
 const fetchGroups = async (cursor?: string) => {
-  const page = await api.listNotifications(cursor);
+  const page = await screenApi.listNotifications(cursor);
   return { items: page.groups, next: page.next_cursor };
 };
 

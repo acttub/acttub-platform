@@ -9,6 +9,7 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { api } from '@/lib/api';
 import { browseFailure } from '@/lib/challenge/browse';
+import { openEntry } from '@/lib/challenge/opening';
 import { translate as t } from '@/lib/i18n';
 
 type LinkState = 'loading' | 'gone' | 'error';
@@ -37,6 +38,7 @@ export default function EntryLinkScreen() {
       .getEntry(id)
       .then((entry) => {
         if (!alive) return;
+        openEntry(entry);
         router.replace({ pathname: '/challenge-play', params: { id: entry.challenge_id, entryId: entry.id } });
       })
       .catch((e) => {

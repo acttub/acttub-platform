@@ -1,9 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useIsFocused } from 'expo-router/react-navigation';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -34,6 +35,7 @@ import { ScrimGradient } from '@/components/ui/band-gradient';
 import { MaterialIcon } from '@/components/ui/material-icon';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useFeedPlayers } from '@/hooks/use-feed-players';
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
@@ -41,6 +43,8 @@ import { browseFailure, browseFailureMessage, isCursorExpired, isEnded, rankEntr
 import { blockFailureMessage, buildReportBody, canBlock, reportDoneMessage, reportFailure, reportFailureMessage } from '@/lib/challenge/moderation';
 import { commentCountAfter } from '@/lib/challenge/entry';
 import { playMenuItems, type PlayMenuItem } from '@/lib/challenge/menu';
+import { cachedEntryThumb } from '@/lib/challenge/entry-thumbs';
+import { takeOpeningEntry } from '@/lib/challenge/opening';
 import { openChallengeRecording } from '@/lib/challenge/perform';
 import {
   canReact,
@@ -60,7 +64,6 @@ import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
 import { iosStatusBar } from '@/lib/ios-status-bar';
 import { newRequestId } from '@/lib/request-id';
-import { limitVideoBuffer } from '@/lib/video-memory';
 
 /** 목록에 든 참여작. 재생 주소는 받은 지 10분이면 닫히므로 받은 시각을 함께 든다. */
 type FeedEntry = EntryCard & { received_at: number };
@@ -91,6 +94,8 @@ export default function ChallengePlayScreen() {
   const { alert, confirm, sheet, dialog } = useAppDialog();
   const { user } = useAuth();
   const { id, entryId } = useLocalSearchParams<{ id?: string; entryId?: string }>();
+  // 방금 누른 카드에 재생 주소가 있으면 목록을 기다리지 않고 그 영상부터 튼다. 목록이 오면 첫 줄이 같은 참여작이라 그대로 이어진다.
+  const [tapped] = useState<FeedEntry | null>(() => takeOpeningEntry(entryId));
   const [challenge, setChallenge] = useState<ChallengeDetail | null>(null);
   // 이미 참여했으면(나만 보기 포함) 빈 화면에서 「첫 번째로 참여해 보세요」를 띄우지 않고 버튼도 「한 번 더 찍기」로 둔다(SOMA-995).
   const [entered, setEntered] = useState(false);
@@ -133,7 +138,11 @@ export default function ChallengePlayScreen() {
     refresh,
     loadMore,
     setItems: setEntries,
-  } = usePagedList(id || entryId ? fetchEntries : null, { idOf: (entry) => entry.id, isExpired: isCursorExpired });
+  } = usePagedList(id || entryId ? fetchEntries : null, {
+    idOf: (entry) => entry.id,
+    isExpired: isCursorExpired,
+    initial: tapped ? { items: [tapped], next: null } : null,
+  });
   const error = listError && !entries ? browseFailureMessage(browseFailure(listError)) : null;
 
   useEffect(() => {
@@ -160,10 +169,7 @@ export default function ChallengePlayScreen() {
   shown.current = { entries, active };
 
   const focused = useIsFocused();
-  const player = useVideoPlayer(null, (p) => {
-    p.loop = true;
-    limitVideoBuffer(p);
-  });
+  const { player, playerOf, load, unload, prepare, turnTo } = useFeedPlayers();
 
   // 재생할 수 없는 영상(0.2초짜리 등)이면 무한 로딩 대신 안내한다.
   useEffect(() => {
@@ -218,7 +224,7 @@ export default function ChallengePlayScreen() {
   useEffect(() => {
     if (!focused) {
       player.pause();
-      void player.replaceAsync(null).catch(() => {});
+      unload();
       return;
     }
     if (!current) return;
@@ -239,8 +245,7 @@ export default function ChallengePlayScreen() {
       const source = sourceOf(entry, originalFor);
       setPlayFailed(!source);
       if (!source) return;
-      // replaceAsync — replace 는 iOS 에서 영상을 주 스레드로 불러와 넘길 때 화면이 멈출 수 있다(SOMA-713).
-      await player.replaceAsync(source);
+      await load(source);
       if (!alive) return;
       if (resumeAt.current > 0) {
         player.currentTime = resumeAt.current;
@@ -261,12 +266,31 @@ export default function ChallengePlayScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentId, showOriginal, focused, player, retryTick]);
 
+  // 보는 영상이 돌기 시작하면 다음 영상의 앞부분을 받아 둔다. 넘기는 동안 첫 장면이 보이고, 넘기면 바로 돈다.
+  const following = entries?.[active + 1];
+  const nextSource = following && Date.now() - following.received_at < URL_FRESH_MS ? sourceOf(following, null) : null;
+  useEffect(() => {
+    if (!focused || !nextSource) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // 넘기는 움직임이 끝난 뒤에 받는다. 되돌아가면 앞 영상이 아직 올라가 있어 바로 이어진다.
+    const later = () => {
+      timer ??= setTimeout(() => prepare(nextSource), 400);
+    };
+    if (player.status === 'readyToPlay') later();
+    const sub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'readyToPlay') later();
+    });
+    return () => {
+      sub.remove();
+      if (timer) clearTimeout(timer);
+    };
+  }, [focused, nextSource, player, prepare]);
+
   /** 내 참여작의 원본·모자이크본을 바꾼다. 보던 자리는 그대로 둔다. */
   const toggleOriginal = (entry: EntryCard) => {
     resumeAt.current = player.currentTime;
     setOriginalFor((was) => (was === entry.id ? null : entry.id));
   };
-
 
   // 3초 이상 본 재생만 조회수가 된다. 자동 반복으로 되감긴 뒤는 같은 재생으로 다시 세지 않는다.
   // 참여작 id 에 묶는다 — 좋아요로 배열이 바뀔 때마다 시작 시각이 다시 잡혀 조회가 안 세지면 안 된다.
@@ -284,21 +308,30 @@ export default function ChallengePlayScreen() {
     return () => clearInterval(timer);
   }, [currentId, currentIsMine, player, playing, viewTracker]);
 
-  const onMomentumEnd = useCallback(
+  /** 화면의 절반을 넘으면 그 영상으로 바꾼다. 손을 뗀 뒤 미끄러지는 0.3초를 기다리지 않는다. */
+  const onPage = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const next = Math.round(e.nativeEvent.contentOffset.y / height);
+      const to = entries?.[next];
+      if (next === active || !to) return;
+      viewTracker.leave(entries?.[active]?.id ?? '');
+      turnTo(sourceOf(to, originalFor));
+      setActive(next);
+    },
+    [active, entries, height, originalFor, turnTo, viewTracker],
+  );
+  const onMomentumEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onPage(e);
+      const next = Math.round(e.nativeEvent.contentOffset.y / height);
       const total = entries?.length ?? 0;
-      if (next !== active && next >= 0 && next < total) {
-        viewTracker.leave(entries?.[active]?.id ?? '');
-        setActive(next);
-      }
       // 끝에 닿으면 다음 20개를 받고, 더 없으면 종료 안내를 보인다.
       if (next >= total - 2) {
         if (hasMore) void loadMore();
         else if (next === total - 1) setAtEnd(true);
       }
     },
-    [active, entries, hasMore, height, loadMore, viewTracker],
+    [entries, hasMore, height, loadMore, onPage],
   );
 
   const togglePlay = () => {
@@ -473,11 +506,13 @@ export default function ChallengePlayScreen() {
   const renderItem = ({ item, index }: { item: EntryCard; index: number }) => {
     const isActive = index === active;
     const canTouch = canReact(item);
+    // 보는 참여작의 영상. 바로 다음 참여작은 받아 둔 첫 장면을 미리 보인다. 아직 없으면 목록에서 떠 둔 그림을 보인다.
+    const shownBy = isActive || index === active + 1 ? playerOf(sourceOf(item, originalFor)) : null;
+    const still = cachedEntryThumb(item.playback_url);
     return (
       <View style={{ width, height }}>
-        {isActive && sourceOf(item, originalFor) && (
-          <VideoView style={StyleSheet.absoluteFill} player={player} contentFit="cover" nativeControls={false} />
-        )}
+        {still && <Image style={StyleSheet.absoluteFill} source={still} contentFit="cover" />}
+        {shownBy && <VideoView style={StyleSheet.absoluteFill} player={shownBy} contentFit="cover" nativeControls={false} />}
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={(e) => onVideoPress(item, e)}
@@ -534,7 +569,7 @@ export default function ChallengePlayScreen() {
             <Text style={styles.storyLabel}>
               {index + 1} / {entries?.length ?? 0}
             </Text>
-            <Text style={styles.line}>“{challenge?.line ?? ''}”</Text>
+            <Text style={styles.line}>{challenge ? `“${challenge.line}”` : ''}</Text>
             <Text style={styles.work}>{challenge?.work ?? ''}</Text>
             {!!item.caption && <Text style={styles.work}>{item.caption}</Text>}
             {item.is_mine && !!item.original_playback_url && (
@@ -665,6 +700,8 @@ export default function ChallengePlayScreen() {
           pagingEnabled
           showsVerticalScrollIndicator={false}
           getItemLayout={(_, index) => ({ length: height, offset: height * index, index })}
+          onScroll={onPage}
+          scrollEventThrottle={16}
           onMomentumScrollEnd={onMomentumEnd}
           extraData={{ active, playing }}
         />

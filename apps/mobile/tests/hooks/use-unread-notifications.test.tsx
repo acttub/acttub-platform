@@ -3,7 +3,7 @@ import { AppState, Text } from 'react-native';
 
 import { refreshUnreadNotifications, useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import { api } from '@/lib/api';
-import { resetLastReads } from '@/lib/last-reads';
+import { FRESH_MS, noteWrite, resetLastReads } from '@/lib/last-reads';
 
 let mockPush: (data: unknown) => void = () => undefined;
 jest.mock('@/lib/notifications', () => ({
@@ -117,6 +117,29 @@ test('여러 화면이 같이 써도 한 번만 읽고, 같은 수를 보인다 
   expect(screen.getAllByText('6/6')).toHaveLength(3);
   await view.unmount();
   expect(removed).toBe(true);
+});
+
+test('새로 붙은 화면은 방금 받은 수를 또 묻지 않고, 앱이 서버를 바꿨거나 30초가 지났으면 묻는다', async () => {
+  const now = jest.spyOn(Date, 'now');
+  unread.mockClear();
+  unread.mockResolvedValue({ count: 3 });
+  const open = async () => {
+    await render(<Host />);
+    await flush();
+  };
+  await open();
+  await open();
+  expect(screen.getAllByText('3/3')).not.toHaveLength(0);
+  expect(unread).toHaveBeenCalledTimes(1);
+
+  noteWrite();
+  await open();
+  expect(unread).toHaveBeenCalledTimes(2);
+
+  now.mockReturnValue(Date.now() + FRESH_MS + 1);
+  await open();
+  expect(unread).toHaveBeenCalledTimes(3);
+  now.mockRestore();
 });
 
 test('알림을 읽은 뒤 다시 받고, 받는 중이면 끝난 뒤 한 번 더 받는다', async () => {

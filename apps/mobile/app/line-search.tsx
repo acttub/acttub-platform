@@ -14,7 +14,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { browseFailure, browseFailureMessage, dDayLabel, isCursorExpired, participantsLabel, searchable } from '@/lib/challenge/browse';
 import type { ChallengeCard } from '@/lib/challenge/types';
 import { SEARCH_MIN_LENGTH } from '@/lib/challenge/types';
@@ -36,7 +36,7 @@ export default function LineSearchScreen() {
 
   const fetchLines = useCallback(
     async (cursor?: string): Promise<Page<ChallengeCard>> => {
-      const result = await api.listChallenges({ tab: 'popular', q: asked, cursor });
+      const result = await screenApi.listChallenges({ tab: 'popular', q: asked, cursor });
       return {
         items: result.challenges,
         next: result.next_cursor,

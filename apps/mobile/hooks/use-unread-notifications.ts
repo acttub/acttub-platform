@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { api } from '@/lib/api';
-import { lastRead, readGeneration, rememberRead } from '@/lib/last-reads';
+import { createFreshGate, lastRead, readGeneration, rememberRead } from '@/lib/last-reads';
 import { afterHomeReady } from '@/lib/launch-splash';
 import { badgeText, challengePushTarget, communityPushPath } from '@/lib/challenge/notification-center';
 import { onPushReceived } from '@/lib/notifications';
@@ -19,6 +19,8 @@ import { onPushReceived } from '@/lib/notifications';
  * 수는 lib/last-reads 에 둬서 계정이 바뀌면 함께 비워지고, 앞 계정으로 물은 답은 버린다.
  */
 let inflight: { askedAt: number; done: Promise<void> } | null = null;
+/** 화면이 새로 붙을 때 방금 받은 수를 또 묻지 않는다. 돌아올 때·읽은 뒤·푸시가 올 때는 그대로 묻는다. */
+const fresh = createFreshGate();
 let users = 0;
 let subscription: { remove: () => void } | null = null;
 const listeners = new Set<(count: number) => void>();
@@ -32,9 +34,13 @@ function publish(count: number, askedAt: number) {
 function refreshShared(): Promise<void> {
   const askedAt = readGeneration();
   if (inflight?.askedAt === askedAt) return inflight.done;
+  const got = fresh.begin();
   const done = api
     .unreadNotificationCount()
-    .then((result) => publish(Math.max(0, result.count), askedAt))
+    .then((result) => {
+      publish(Math.max(0, result.count), askedAt);
+      got();
+    })
     .catch(() => publish(0, askedAt))
     .finally(() => {
       if (inflight?.done === done) inflight = null;
@@ -71,7 +77,7 @@ export function useUnreadNotifications(): { count: number; badge: string | null 
       };
     }
     // 앱을 켤 때는 홈 첫 화면에 필요한 기록을 다 받은 뒤에 묻는다(lib/launch-splash afterHomeReady).
-    void afterHomeReady().then(refreshShared);
+    void afterHomeReady().then(() => (fresh.isFresh() ? undefined : refreshShared()));
     return () => {
       listeners.delete(setCount);
       users -= 1;

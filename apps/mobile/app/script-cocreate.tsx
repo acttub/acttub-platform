@@ -103,12 +103,12 @@ export default function ScriptCocreateScreen() {
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState({ text: '', characterCount: 1, minutes: 1 });
 
-  const fail = (e: unknown) => {
+  const fail = (e: unknown, revising = false) => {
     const code = e instanceof ApiError ? e.code : undefined;
     // 무료 대본 한도는 여기서 오류 줄로만 알린다(고를 버튼이 없다). 뜬 횟수만 남긴다(11/27).
     if (code === 'free_script_limit') logEvent('free_limit_shown', { kind: 'script', from: 'cocreate' });
     if (code === FREE_DAILY_LIMIT) logEvent('free_limit_shown', { kind: 'sample_script', from: 'cocreate' });
-    setError(t(errorKey(code)));
+    setError(t(errorKey(code, revising)));
   };
 
   const generation = useRef<{ payload: string; requestId: string } | null>(null);
@@ -235,7 +235,7 @@ export default function ScriptCocreateScreen() {
           setStep('result');
           return; // 응답만 유실된 성공 또는 다른 기기의 최신 결과. 자동으로 다시 수정하지 않는다.
         }
-        fail(e);
+        fail(e, true);
       } catch {
         // 결과가 불확실할 때 '원본 그대로'라고 단정하지 않는다.
         setError(t('scriptCocreate.errorConflict'));

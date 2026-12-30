@@ -19,7 +19,7 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { NoticeBand } from '@/components/ui/notice-band';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import {
   activeFilterCount,
   availableFacets,
@@ -52,7 +52,7 @@ export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
 
   const load = () => {
     setError(null);
-    api
+    screenApi
       .admissions()
       .then(setPayload)
       .catch(() => setError('입시 정보를 불러오지 못했어요'));

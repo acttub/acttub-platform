@@ -10,9 +10,10 @@ import { AnchoredMenu, MENU_ITEM_HEIGHT, MENU_PAD, MenuItem, pt, type MenuAnchor
 import { PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { useAppDialog } from '@/components/app-dialog';
+import { useLateGenders } from '@/hooks/use-late-genders';
 import { API_BASE_URL } from '@/lib/api';
 import { voiceEngineFor } from '@/lib/reading/voice-engine';
-import { getCurrent, updateScriptMeta } from '@/lib/reading/store';
+import { getCurrent, updateScriptMeta, type SavedScript } from '@/lib/reading/store';
 import * as engine from '@/lib/reading/tts/engine';
 import { activeVariant, assetsPresent } from '@/lib/reading/tts/assets';
 import { exampleLineUri, loadExampleAudio } from '@/lib/reading/example-audio-runtime';
@@ -43,7 +44,7 @@ export default function ReadingRoles() {
   const router = useRouter();
   const { alert, dialog } = useAppDialog();
   const fromNew = useLocalSearchParams<{ from?: string }>().from === 'new';
-  const script = getCurrent();
+  const [script, setScript] = useState(getCurrent);
   const characters = script?.characters ?? NO_CHARACTERS;
   /** 이 화면에서 고친 값만(배역 id → 프리셋, null=자동). [저장] 전에는 대본에 없다. */
   const [chosen, setChosen] = useState<Record<string, string | null>>({});
@@ -52,8 +53,20 @@ export default function ReadingRoles() {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   // 대본 전체·배역 수정에서 이름·말하는 배역을 고치고 돌아오면 현재 대본을 다시 그린다(SOMA-1203).
-  const [, setFocusTick] = useState(0);
-  useFocusEffect(useCallback(() => setFocusTick((n) => n + 1), []));
+  useFocusEffect(useCallback(() => setScript(getCurrent()), []));
+  /** 성별이 들어와 자동 목소리가 바뀐다. 이미 고른 배역은 들은 목소리로 고정하고 나머지만 바꿔 보인다. */
+  const onGenders = useCallback(
+    (fresh: SavedScript) => {
+      setChosen((was) => {
+        const heard = shownVoices(characters, was);
+        return Object.fromEntries(Object.keys(was).map((id) => [id, heard[id] ?? was[id]]));
+      });
+      setScript(fresh);
+    },
+    [characters],
+  );
+  // 메뉴를 연 동안은 기다린다. 고르려는 사이에 남녀 목록이 뒤바뀌지 않게.
+  useLateGenders(script, fromNew && !menu, onGenders);
   /**
    * 미리 듣기 차례 번호. 멈춤·다른 미리 듣기·저장·화면 닫기마다 올린다 — 샘플·모델을 기다리는 동안 멈췄으면
    * 기다림이 끝나도 틀지 않는다(engine.play 는 앞선 stop 을 모른다).

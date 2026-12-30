@@ -271,22 +271,12 @@ test('화면을 떠나면 진행 중이던 응답을 버린다', async () => {
 });
 
 describe('카드 누르기', () => {
-  test('대본을 불러오면 상세로 간다', async () => {
-    (loadIntoCurrent as jest.Mock).mockResolvedValue(true);
+  test('대본을 받기 전에 상세 화면부터 연다', async () => {
     await render(<ReadingList />);
     await fireEvent.press(await screen.findByText('옥상 장면'));
 
-    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/reading/detail'));
-    expect(loadIntoCurrent).toHaveBeenCalledWith('s1');
-  });
-
-  test('대본이 사라졌으면 목록을 다시 읽는다', async () => {
-    (loadIntoCurrent as jest.Mock).mockResolvedValue(false);
-    await render(<ReadingList />);
-    await fireEvent.press(await screen.findByText('옥상 장면'));
-
-    await waitFor(() => expect(listScripts).toHaveBeenCalledTimes(2));
-    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/reading/detail', params: { id: 's1' } });
+    expect(loadIntoCurrent).not.toHaveBeenCalled();
   });
 });
 

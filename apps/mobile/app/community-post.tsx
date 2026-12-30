@@ -56,6 +56,7 @@ import { communityPostSeed } from '@/lib/community-post-seed';
 import { translate as t } from '@/lib/i18n';
 import { messageTarget } from '@/lib/messages';
 import { runTask } from '@/lib/run-task';
+import { screenApi } from '@/lib/screen-api';
 import { postedAtLabel } from '@/lib/time-label';
 
 /** 메뉴와 신고가 다루는 것 — 이 글이나 댓글 하나. */
@@ -82,14 +83,14 @@ export default function CommunityPostScreen() {
   const fetchComments = useCallback(
     async (cursor?: string): Promise<Page<CommunityComment>> => {
       if (cursor) {
-        const { comments: items, next_cursor: next } = await api.communityComments(id, cursor);
+        const { comments: items, next_cursor: next } = await screenApi.communityComments(id, cursor);
         return { items, next, onUsed: () => void (pages.current += 1) };
       }
-      const [detail, first] = await Promise.all([api.communityPost(id), api.communityComments(id)]);
+      const [detail, first] = await Promise.all([screenApi.communityPost(id), screenApi.communityComments(id)]);
       const items = [...first.comments];
       let next = first.next_cursor;
       for (let page = 1; next && page < pages.current; page += 1) {
-        const more = await api.communityComments(id, next);
+        const more = await screenApi.communityComments(id, next);
         items.push(...more.comments);
         next = more.next_cursor;
       }

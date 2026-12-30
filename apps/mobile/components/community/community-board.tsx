@@ -42,6 +42,8 @@ import {
 import { seedCommunityPost } from '@/lib/community-post-seed';
 import { translate as t } from '@/lib/i18n';
 import { signedImage } from '@/lib/signed-image';
+import { openAhead, pressAhead } from '@/lib/open-ahead';
+import { screenApi } from '@/lib/screen-api';
 
 /**
  * 커뮤니티 · 게시판(pen community.board, 11/2 재디자인) — 공지 한 줄 → 분류 칩(sm) → 글 목록, 광고는 탭바 바로 위에 좌우 끝까지
@@ -65,7 +67,7 @@ export function CommunityBoard({
   const [recruiting, setRecruiting] = useState(false);
   const fetchPosts = useCallback(
     async (cursor?: string) => {
-      const page = await api.communityPosts({ category: category || undefined, cursor, recruiting: recruiting || undefined });
+      const page = await screenApi.communityPosts({ category: category || undefined, cursor, recruiting: recruiting || undefined });
       return { items: page.posts, next: page.next_cursor };
     },
     [category, recruiting],
@@ -265,6 +267,7 @@ function PostRow({ post, first }: { post: CommunityPost; first: boolean }) {
         seedCommunityPost(post);
         router.push({ pathname: '/community-post', params: { id: post.id } });
       }}
+      {...pressAhead(() => openAhead.post(post.id))}
       accessibilityRole="button"
       ph-label="community_post_row">
       <View style={styles.rowText}>

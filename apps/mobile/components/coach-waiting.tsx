@@ -9,6 +9,7 @@ import { useAppDialog } from '@/components/app-dialog';
 import { CoachMessage } from '@/components/coach-message';
 import { CoachVideoRow } from '@/components/coach-video-row';
 import { logFoldOpen, SceneFoldBody } from '@/components/practice-chrome';
+import { CoachingLimitSheet } from '@/components/pro-ui';
 import { PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { InfoBanner } from '@/components/ui/info-banner';
@@ -39,6 +40,7 @@ import { resolveStartFailure } from '@/lib/practice/start-session';
 import type { PracticeDetail, PracticeStatus } from '@/lib/practice/types';
 import { previewVideoSource } from '@/lib/preview-video';
 import { newRequestId } from '@/lib/request-id';
+import { openAhead } from '@/lib/open-ahead';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
 
 /**
@@ -84,6 +86,8 @@ export function CoachWaiting({
   /** 다시 시도하다 영상이 이미 지워진 것을 알았다 — 같은 영상으로는 더 할 수 없다. */
   const [videoGone, setVideoGone] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  /** 그만둔 회차의 다시 분석은 무료 코칭 한 번이다. 오늘 다 썼으면 시작할 때와 같은 안내를 띄운다. */
+  const [limited, setLimited] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stage, setStage] = useState(0);
   const [sceneOpen, setSceneOpen] = useState(false);
@@ -93,6 +97,8 @@ export function CoachWaiting({
   const pendingHandleRef = useRef<PendingAnalysisHandle | null>(null);
   const finishedRef = useRef(false);
   const retryRequestId = useRef<string | null>(null);
+  /** 화면을 열 때 상태와 함께 물은 연습. 이미 끝난 분석이면 다시 묻지 않고 이것으로 대화를 연다. */
+  const openedRef = useRef<Promise<PracticeDetail | null> | null>(null);
 
   // 분석을 기다리기 시작할 때 전면 광고(SOMA-1085) — 들어올 때 한 번.
   const showFullScreenAd = useFullScreenAd();
@@ -114,15 +120,16 @@ export function CoachWaiting({
 
   /** 분석이 끝났다. 장면·재생 주소를 받아 대화를 연다. */
   const enterCoach = useCallback(
-    async (analysis: 'ready' | 'partial' | null, signal: AbortSignal) => {
+    async (analysis: 'ready' | 'partial' | null, signal: AbortSignal, firstLook: boolean) => {
       if (!practiceId || finishedRef.current) return;
-      const loaded = await api.getPractice(practiceId, { signal }).catch(() => null);
+      const opened = firstLook ? await openedRef.current : null;
+      const loaded = opened && opened.stage !== 'analyzing' ? opened : await api.getPractice(practiceId, { signal }).catch(() => null);
       if (!loaded || signal.aborted) {
         if (!signal.aborted) setError(t('analyzing.statusUnavailable'));
         return;
       }
-      const video = await watchableVideo(loaded);
-      await forgetPending();
+      if (loaded.conversation_id) openAhead.coach(practiceId, loaded.conversation_id, loaded.stage === 'closed');
+      const [video] = await Promise.all([watchableVideo(loaded), forgetPending()]);
       const notice = analysis ? analysisPartialNotice(analysis) : null;
       if (notice) await alert({ title: t('analysis.partialTitle'), message: notice });
       if (signal.aborted) {
@@ -159,6 +166,7 @@ export function CoachWaiting({
     const controller = new AbortController();
     controllerRef.current = controller;
     setError(null);
+    let looks = 0;
     const outcome = await watchAnalysis(practiceId, controller.signal, {
       getStatus: (id, signal) => api.getPracticeStatus(id, { signal }),
       delay: (ms, signal) =>
@@ -173,11 +181,14 @@ export function CoachWaiting({
             { once: true },
           );
         }),
-      onStatus: setStatus,
+      onStatus: (next) => {
+        looks += 1;
+        setStatus(next);
+      },
     });
     if (controllerRef.current !== controller) return;
     if (outcome.kind === 'ready') {
-      await enterCoach(outcome.analysis, controller.signal);
+      await enterCoach(outcome.analysis, controller.signal, looks <= 1);
       return;
     }
     if (outcome.kind === 'failed') {
@@ -208,8 +219,9 @@ export function CoachWaiting({
           })
           .catch(() => undefined)
       : Promise.resolve();
-    void api
-      .getPractice(practiceId)
+    const opened = api.getPractice(practiceId);
+    openedRef.current = opened.catch(() => null);
+    void opened
       .then(async (loaded) => {
         setDetail(loaded);
         const video = await watchableVideo(loaded);
@@ -320,6 +332,8 @@ export function CoachWaiting({
         else setError(t('start.inProgressBody'));
       } else if (code === 'guest_daily_analysis_limit') {
         setError(t('start.dailyLimit'));
+      } else if (code === 'free_daily_coaching_limit') {
+        setLimited(true);
       } else if (code === 'request_fingerprint_mismatch') {
         retryRequestId.current = null;
         setError(t('errors.requestChanged'));
@@ -350,6 +364,15 @@ export function CoachWaiting({
                 ? { label: t('uploadFlow.other'), onPress: () => void forgetPending().then(() => router.replace('/upload')), phLabel: 'analyzing_new_video' }
                 : { label: t('common.retry'), onPress: () => void retry(), loading: retrying, phLabel: 'analyzing_retry' }
           }
+        />
+        <CoachingLimitSheet
+          visible={limited}
+          onClose={() => setLimited(false)}
+          from="retry"
+          onRewarded={() => {
+            setLimited(false);
+            void retry();
+          }}
         />
         {dialog}
       </SafeAreaView>

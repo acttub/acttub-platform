@@ -25,7 +25,9 @@ import { radius, space, type } from '@/constants/tokens';
 import { useNextTakes } from '@/hooks/use-next-takes';
 import { useFocusLoad } from '@/hooks/use-focus-load';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { useAuth } from '@/lib/auth';
+import { openEntry } from '@/lib/challenge/opening';
 import type { EntryCard, MyEntriesResponse, MyEntryCard } from '@/lib/challenge/types';
 import { lastRead } from '@/lib/last-reads';
 import { displayNameFor } from '@/lib/display-name';
@@ -109,10 +111,10 @@ export default function ProfileScreen() {
       // 「메시지」 줄의 안 읽은 수. 못 받으면 배지를 달지 않는다.
       show(api.unreadMessageCount(), (r) => setUnreadMessages(r.unread_count)),
       // 이번 달 숫자. 못 받으면 틀린 숫자를 세지 않고 지난 숫자(없으면 뼈대)를 둔다.
-      show(api.practiceDays(), (r) => setCounts(monthPracticeCounts(r.counts, new Date()))),
-      show(api.listPracticeGroups('all'), (r) => setGroups(r.groups), 'practice'),
-      show(api.listMyChallengeEntries(), (r) => setEntries(r.entries), 'entries'),
-      show(api.listSavedEntries(), (r) => setSaved(r.entries), 'saved'),
+      show(screenApi.practiceDays(), (r) => setCounts(monthPracticeCounts(r.counts, new Date()))),
+      show(screenApi.listPracticeGroups('all'), (r) => setGroups(r.groups), 'practice'),
+      show(screenApi.listMyChallengeEntries(), (r) => setEntries(r.entries), 'entries'),
+      show(screenApi.listSavedEntries(), (r) => setSaved(r.entries), 'saved'),
     ]);
     return received.every(Boolean);
     // reloadKey: 「다시 시도」가 이 효과를 다시 돌린다.
@@ -120,7 +122,7 @@ export default function ProfileScreen() {
 
   /** 연습 카드 ⋯ 메뉴 — 기록에서 숨기기(되돌릴 수 있음)와 영구 삭제. 둘 다 목록에서 먼저 빼고 실패하면 다시 읽는다. */
   const reloadGroups = () =>
-    void api
+    void screenApi
       .listPracticeGroups('all')
       .then((r) => setGroups(r.groups))
       .catch(() => undefined);
@@ -280,7 +282,10 @@ export default function ProfileScreen() {
               title: entry.caption?.trim() || entry.author.name,
               likes: entry.like_count,
               meta: entry.author.name,
-              onPress: () => router.push({ pathname: '/challenge-play', params: { entryId: entry.id } }),
+              onPress: () => {
+                openEntry(entry);
+                router.push({ pathname: '/challenge-play', params: { entryId: entry.id } });
+              },
             }))}
           />
         )}

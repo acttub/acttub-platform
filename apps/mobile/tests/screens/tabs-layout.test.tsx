@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import TabLayout from '@/app/(tabs)/_layout';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { resetLastReads } from '@/lib/last-reads';
 import { setFirstTimeState, setFirstUserInProgress } from '@/lib/practice/first-time';
 
 const mockRouter = { push: jest.fn() };
@@ -86,6 +87,7 @@ const TAB_NAMES = ['홈', '연습', '챌린지', '커뮤니티', '프로필'];
 
 beforeEach(() => {
   jest.clearAllMocks();
+  resetLastReads();
   unreadCount.mockResolvedValue({ count: 0 });
 });
 

@@ -67,6 +67,45 @@ test('reading.session: completed 회차에 진행 저장은 409 session_closed �
   assert.equal(closed, 1);
 });
 
+test('reading.session: 읽는 동안은 15초에 한 번 모아 보내고, 완료와 멈춤, 나가기는 바로 보낸다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+  let hold = 15_000;
+  const open = () => {
+    const made = server();
+    return { ...made.state, q: createProgressQueue({ send: made.send, holdMs: () => hold }) };
+  };
+  const lines = ({ received }) => received.map((b) => b.current_line_id);
+
+  const read = open();
+  for (const line of ['l1', 'l2', 'l3']) { read.q.push({ current_line_id: line }); await tick(); }
+  assert.deepEqual(lines(read), ['l1'], '첫 줄은 바로');
+  t.mock.timers.tick(14_999);
+  await tick();
+  assert.deepEqual(lines(read), ['l1']);
+  t.mock.timers.tick(1);
+  await tick();
+  assert.deepEqual(lines(read), ['l1', 'l3'], '모은 것은 마지막 줄 하나로');
+  read.q.push({ current_line_id: 'l4' });
+  read.q.flush();
+  await tick();
+  assert.deepEqual(lines(read), ['l1', 'l3', 'l4'], '멈출 때');
+  read.q.push({ current_line_id: 'l5', complete: true });
+  await tick();
+  assert.deepEqual(lines(read), ['l1', 'l3', 'l4', 'l5'], '완료');
+
+  const left = open();
+  for (const line of ['l1', 'l2']) { left.q.push({ current_line_id: line }); await tick(); }
+  left.q.retire();
+  await tick();
+  assert.deepEqual(lines(left), ['l1', 'l2'], '나가기');
+
+  // 고품질 목소리로 읽는 동안에는 0 이다. 서버가 지금 줄을 보고 어느 줄부터 만들지 정한다.
+  hold = 0;
+  const cloud = open();
+  for (const line of ['l1', 'l2', 'l3']) { cloud.q.push({ current_line_id: line }); await tick(); }
+  assert.deepEqual(lines(cloud), ['l1', 'l2', 'l3']);
+});
+
 test('reading.session: 완료 저장은 complete 와 말한 것(line_results)을 함께 싣는다', async () => {
   const { state, send } = server();
   const q = createProgressQueue({ send, retryDelayMs: 0 });

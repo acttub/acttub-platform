@@ -10,7 +10,7 @@ import { SkeletonDetail } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { currentLanguage, dateLocale, translate as t } from '@/lib/i18n';
 import { cachedNotice, formatNoticeDate, noticeCta, noticeImageAsset, rememberNotices, type Notice, type NoticeImageAsset } from '@/lib/notices';
 import { openExternal } from '@/lib/open-external';
@@ -34,7 +34,7 @@ export default function NoticeDetailScreen() {
   const load = useCallback(async () => {
     setState('loading');
     try {
-      const response = await api.getNotices({ platform: Platform.OS === 'ios' ? 'ios' : 'android', locale: currentLanguage() });
+      const response = await screenApi.getNotices({ platform: Platform.OS === 'ios' ? 'ios' : 'android', locale: currentLanguage() });
       rememberNotices(response.notices);
       const found = response.notices.find((item) => item.slug === slug) ?? null;
       setNotice(found);

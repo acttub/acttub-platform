@@ -353,6 +353,16 @@ test('다시 물을 수 없게 거절돼 있으면 시작을 누를 때 설정�
   await waitFor(() => expect(server.startSession).toHaveBeenCalledTimes(1));
 });
 
+test('마이크를 쓰지 않는 전체 듣기에는 마이크 안내를 보이지 않는다', async () => {
+  jest.mocked(micPermissionState).mockResolvedValue('blocked');
+  await show();
+  const role = () => screen.getByRole('checkbox', { name: /^민재 / });
+  await fireEvent.press(role());
+  expect(await screen.findByText('마이크 권한이 필요해요')).toBeOnTheScreen();
+  await fireEvent.press(role());
+  expect(screen.queryByText('마이크 권한이 필요해요')).not.toBeOnTheScreen();
+});
+
 test('구간 안에 내 대사가 없으면 서버에 보내지 않고 알린다', async () => {
   const server = await show(scriptDetail([['dialogue', '민재', '오늘 왔구나.'], ['dialogue', '서연', '응.']], {
     scenes: [
@@ -370,10 +380,11 @@ test('구간 안에 내 대사가 없으면 서버에 보내지 않고 알린다
 test.each([
   ['empty_range', '구간 안에 내 대사가 없어요. 구간이나 배역을 바꿔 주세요.'],
   ['invalid_characters', '내 배역을 하나 이상 골라 주세요.'],
+  ['session_limit', '한 대본에 연습 기록을 1,000개까지 둘 수 있어요. 지난 기록을 지우면 다시 시작할 수 있어요.'],
   ['script_not_found', 'gone'],
 ])('서버가 %s 로 거절하면 이유를 알리고 머문다', async (code, message) => {
   const server = await show();
-  server.startSession.mockRejectedValue(new ApiError(422, 'gone', code));
+  server.startSession.mockRejectedValue(new ApiError(422, 'gone', code, code));
   await fireEvent.press(screen.getByText('민재'));
 
   await fireEvent.press(startButton(5));
@@ -686,6 +697,24 @@ test('첫 리딩이면 배역만 묻고 대사 보기·구간은 보이지 않�
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/reading/play'));
   expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ my_character_ids: ['c1'], start_line_id: 'l2', end_line_id: 'l8' }));
   expect(isFirstReadingSession(getCurrentSession()?.id)).toBe(true);
+});
+
+test('첫 리딩은 목소리 정하기를 거치지 않으므로 배역을 고르는 동안 늦게 채워진 성별의 목소리를 받아 둔다', async () => {
+  const filled = { ...TWO_SCENES, characters: TWO_SCENES.characters.map((c, i) => ({ ...c, gender: 'f' as const, voice: `F${i + 1}` })) };
+  jest.useFakeTimers();
+  try {
+    for (const [params, voices] of [[{ first: '1' }, ['F1', 'F2']], [{}, ['M1', 'F1']]] as const) {
+      mockParams = params;
+      const { server } = await openFixtureScript(TWO_SCENES);
+      server.get.mockResolvedValue(filled);
+      const { unmount } = await render(<ReadingRange />);
+      await act(() => jest.advanceTimersByTimeAsync(2_000));
+      expect(getCurrent()?.characters.map((c) => c.voice)).toEqual(voices);
+      await unmount();
+    }
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('첫 리딩이 아니면 시작한 회차를 첫 리딩으로 적지 않는다', async () => {

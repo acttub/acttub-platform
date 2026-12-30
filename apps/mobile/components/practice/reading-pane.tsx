@@ -47,6 +47,7 @@ import { deleteScript, listScripts, listSessions, loadIntoCurrent } from '@/lib/
 import type { ScriptCard, ScriptListResponse, SessionCard } from '@/lib/reading/types';
 import { isKorean, translate as t } from '@/lib/i18n';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
+import { openAhead, pressAhead } from '@/lib/open-ahead';
 import type { GestureResponderEvent } from 'react-native';
 
 import { pt } from '@/components/ui/anchored-menu';
@@ -289,14 +290,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     return () => clearTimeout(timer);
   }, [q, load]);
 
-  const open = async (s: ScriptCard) => {
-    const opened = await loadIntoCurrent(s.id);
-    if (!opened) {
-      void load(q);
-      return;
-    }
-    router.push('/reading/detail');
-  };
+  const open = (s: ScriptCard) => router.push({ pathname: '/reading/detail', params: { id: s.id } });
   const remove = async (s: ScriptCard) => {
     const ok = await confirm({
       title: t('reading.deleteTitle'),
@@ -592,7 +586,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                     ph-label="reading_script_row"
                     key={s.id}
                     style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                    onPress={() => void open(s)}
+                    onPress={() => open(s)}
+                    {...pressAhead(() => openAhead.script(s.id))}
                     onLongPress={(e) => more(s, e)}>
                     <View style={styles.rowIcon}>
                       <Feather name="file-text" size={20} color={palette.blue} />

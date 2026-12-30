@@ -2,7 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useFocusLoad } from '@/hooks/use-focus-load';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { readHomeSnapshot, writeHomeSnapshot } from '@/lib/home-snapshot';
 import type { PracticeDayCount } from '@/lib/practice-activity';
 import type { PracticeGroup } from '@/lib/practice/types';
@@ -23,6 +23,9 @@ type Records = {
   recordsFailed: boolean;
 };
 
+/** 못 받은 갈래 없이 다 받은 기록인가. */
+const whole = (records: Records) => !records.groupsFailed && !records.recordsFailed;
+
 const NOTHING: Records = { owner: null, groups: [], scripts: [], counts: [], days: [], groupsFailed: false, recordsFailed: false };
 
 /** 홈 기록을 한 번 받는다. 떠난 뒤(`alive()`가 false)면 null — 기기에 쌓지도 않는다. */
@@ -38,24 +41,25 @@ async function readRecords(owner: string | null, alive: () => boolean): Promise<
       });
 
   const [groups, scripts, counts] = await Promise.all([
-    api.listPracticeGroups('all').then(
+    screenApi.listPracticeGroups('all').then(
       (r) => r.groups,
       (): PracticeGroup[] => {
         groupsFailed = true;
         return [];
       },
     ),
-    orEmpty(async () => (await api.listReadingScripts()).scripts),
+    orEmpty(async () => (await screenApi.listReadingScripts()).scripts),
     // 못 받으면 기기 누적분으로 연속일만 그리고, 첫 사용자인지는 정하지 않는다.
-    orEmpty(async () => (await api.practiceDays()).counts),
+    orEmpty(async () => (await screenApi.practiceDays()).counts),
   ]);
   if (!alive()) return null;
 
   const days = await rememberPracticeDays(serverPracticeDayRecords(counts.map((c) => c.day)), owner);
   if (!alive()) return null;
   // 다음에 앱을 켤 때 이 홈을 먼저 그린다. 받기에 실패한 갈래가 있으면 남기지 않는다.
-  if (owner && !groupsFailed && !recordsFailed) void writeHomeSnapshot({ owner, groups, scripts, counts, activityDays: days });
-  return { owner, groups, scripts, counts, days, groupsFailed, recordsFailed };
+  const records = { owner, groups, scripts, counts, days, groupsFailed, recordsFailed };
+  if (owner && whole(records)) void writeHomeSnapshot({ owner, groups, scripts, counts, activityDays: days });
+  return records;
 }
 
 /**
@@ -75,8 +79,9 @@ export function useHomeRecords({ gateOpen, userId }: { gateOpen: boolean; userId
     lastRead.current = readRecords(userId, alive).then(
       (next) => {
         if (!next) return false;
-        setRecords(next);
-        return !next.groupsFailed && !next.recordsFailed && userId !== null;
+        // 다 받은 홈이 보이고 있으면 일부만 받은 것으로 바꾸지 않는다.
+        setRecords((now) => (now?.owner === userId && whole(now) && !whole(next) ? now : next));
+        return whole(next) && userId !== null;
       },
       () => false,
     );
@@ -119,16 +124,16 @@ export function useHomeRecords({ gateOpen, userId }: { gateOpen: boolean; userId
     let live = true;
     void readHomeSnapshot<PracticeGroup, ScriptCard>(snapshotOwner).then((snap) => {
       if (!live || !snap) return;
-      // 새 답이 먼저 왔으면 덮지 않는다.
-      setRecords((now) => (now?.owner === snapshotOwner ? now : { ...NOTHING, owner: snapshotOwner, groups: snap.groups, scripts: snap.scripts, counts: snap.counts, days: snap.activityDays }));
+      // 다 받은 새 답이 먼저 왔으면 덮지 않는다.
+      setRecords((now) => (now?.owner === snapshotOwner && whole(now) ? now : { ...NOTHING, owner: snapshotOwner, groups: snap.groups, scripts: snap.scripts, counts: snap.counts, days: snap.activityDays }));
     });
     return () => {
       live = false;
     };
   }, [snapshotOwner]);
 
-  const { groups, scripts, counts, days, groupsFailed, recordsFailed } = records ?? NOTHING;
-  const status: 'loading' | 'partial' | 'ready' = !records ? 'loading' : groupsFailed || recordsFailed ? 'partial' : 'ready';
+  const { groups, scripts, counts, days, recordsFailed } = records ?? NOTHING;
+  const status: 'loading' | 'partial' | 'ready' = !records ? 'loading' : whole(records) ? 'ready' : 'partial';
   /** 맨 위에서 당겼을 때 — 떠났으면 답을 버린다. */
   const refresh = useCallback(() => load(() => focused.current), [load]);
   return { status, groups, scripts, counts, days, recordsFailed, refresh };

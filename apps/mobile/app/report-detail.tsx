@@ -14,10 +14,10 @@ import { CtaBar } from '@/components/ui/cta-bar';
 import { MASCOT } from '@/components/ui/mascot';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { NoticeBand } from '@/components/ui/notice-band';
-import { useFocusLoad } from '@/hooks/use-focus-load';
+import { useFocusLoad, useKeptChange } from '@/hooks/use-focus-load';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { formatKoreanDate } from '@/lib/format';
 import { translate as t } from '@/lib/i18n';
 import { readOptionalJournal } from '@/lib/practice/journal';
@@ -59,10 +59,10 @@ export default function ReportDetailScreen() {
     setNote(null);
     try {
       const [loadedNote, loadedPractice, journal] = await Promise.all([
-        readOptionalPracticeNote(api.getPracticeNote, practiceId),
-        api.getPractice(practiceId).catch(() => null),
+        readOptionalPracticeNote(screenApi.getPracticeNote, practiceId),
+        screenApi.getPractice(practiceId).catch(() => null),
         // 배우 일지(SOMA-720)가 있는 회차는 같은 일지 화면에서 보고 고친다. 못 읽으면 지금처럼 노트를 보인다.
-        readOptionalJournal(api.getPracticeJournal, practiceId).catch(() => null),
+        readOptionalJournal(screenApi.getPracticeJournal, practiceId).catch(() => null),
       ]);
       if (revision !== loadRevision.current) return;
       if (journal) {
@@ -83,13 +83,14 @@ export default function ReportDetailScreen() {
     void load();
     return () => { loadRevision.current += 1; };
   }, [load]);
+  useKeptChange(load);
 
   // 대화를 마치고 돌아오면 버튼이 바뀌어야 하므로 포커스마다 다시 읽는다.
   const rootId = practice?.root_id;
   useFocusLoad(
     (alive) => {
       if (!rootId) return;
-      api
+      screenApi
         .getPracticeGroup(rootId)
         .then((loaded) => {
           if (alive()) setGroup(loaded);

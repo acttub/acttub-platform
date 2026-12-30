@@ -11,6 +11,7 @@ import {
   getCurrent,
   isMyRole,
   loadIntoCurrent,
+  refreshCurrent,
   resetReadingState,
   toSavedScript,
   updateCurrent,
@@ -213,6 +214,21 @@ test('reading.script: 목록에서 연 대본은 서버 상세로 현재 대본�
   await updateCurrent({ myRoles: ['윤서'] });
   assert.equal(isMyRole('윤서'), true);
   assert.equal(isMyRole('태오'), false);
+});
+
+test('reading.cast: 현재 대본을 다시 읽으면 기기 설정은 남기고, 읽는 사이 고쳤거나 바뀐 대본은 덮지 않는다', async () => {
+  const { transport, seed } = fakeServer();
+  configureScriptTransport(transport);
+  assert.equal(await refreshCurrent(), null);
+  await loadIntoCurrent(seed().id);
+  await updateCurrent({ maskMode: 'mine' });
+  assert.equal((await refreshCurrent()).maskMode, 'mine');
+  assert.equal(getCurrent().maskMode, 'mine');
+
+  const reading = refreshCurrent();
+  await updateCurrent({ maskMode: 'all' });
+  assert.equal(await reading, null);
+  assert.equal(getCurrent().maskMode, 'all');
 });
 
 test('reading.script: toSavedScript 는 기기 설정(가리기·내 배역)을 덮어 쓴다', () => {

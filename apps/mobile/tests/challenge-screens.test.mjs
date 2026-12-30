@@ -22,8 +22,8 @@ test('challenge.browse: 목업과 예시 데이터를 걷어내고 서버에서 
   ]) {
     assert.doesNotMatch(read(screen), /challenge-mock/, `${screen} 가 아직 목업을 읽는다`);
   }
-  assert.match(read('app/(tabs)/challenges.tsx'), /api\.listChallenges/);
-  assert.match(read('app/challenge-detail.tsx'), /api\.listChallengeEntries/);
+  assert.match(read('app/(tabs)/challenges.tsx'), /screenApi\.listChallenges/);
+  assert.match(read('app/challenge-detail.tsx'), /screenApi\.listChallengeEntries/);
 });
 
 test('challenge.browse: 칩 없이 인기 목록을 세 구역으로 나누고 지난 챌린지는 종료 탭으로 받으며, 오늘의 챌린지를 고정한다(SOMA-1122)', () => {

@@ -5,7 +5,7 @@ import { onRecordingQueueChange } from '@/lib/reading/recording-runner';
 import { resetReadingState, setLastRunReview } from '@/lib/reading/store';
 import type { SessionRecording } from '@/lib/reading/types';
 
-import { openFixtureScript, sessionDetail } from './fixtures';
+import { openFixtureScript, scriptDetail, sessionDetail } from './fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
@@ -93,6 +93,17 @@ test('구간 대본을 순서대로 보이고, 다르게 말한 내 줄에는 �
   expect(screen.getByText('괜찮다')).toBeOnTheScreen();
   expect(screen.getAllByText('내 녹음')).toHaveLength(1);
   expect(server.getSession).toHaveBeenCalledWith('r1');
+});
+
+test('수백 줄 구간은 처음에 앞쪽만 그린다', async () => {
+  const { server } = await openFixtureScript(scriptDetail(Array.from({ length: 400 }, (_, i) => ['dialogue', i % 2 ? '서연' : '민재', `대사 ${i + 1}`] as const) as never));
+  server.getSession.mockResolvedValue(sessionDetail({ recordings: [] }));
+  setLastRunReview({ sessionId: 'r1', startIndex: 0, endIndex: 399, myRoles: ['민재'], different: DIFFERENT });
+  await render(<ReadingDiff />);
+
+  expect(screen.getByText('대사 1')).toBeOnTheScreen();
+  expect(screen.getByText('괜찮다')).toBeOnTheScreen();
+  expect(screen.getAllByText(/^대사 \d+$/).length).toBeLessThan(100);
 });
 
 test('내 녹음을 누르면 틀고, 다시 누르면 멈춘다', async () => {

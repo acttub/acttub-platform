@@ -28,10 +28,10 @@ function recorder() {
   };
 }
 
-test('practice.analyze: 앱은 4초 간격으로 상태를 읽고 pending → running → succeeded 뒤 결과를 받는다', async () => {
+test('practice.analyze: 앱은 들어오자마자, 0.3초와 1초 뒤에, 그다음부터 4초마다 상태를 읽고 끝나면 결과를 받는다', async () => {
   const seen = [];
   const { waits, delay } = recorder();
-  const queue = [status('pending'), status('running'), status('succeeded', 'ready')];
+  const queue = [status('pending'), status('running'), status('running'), status('running'), status('succeeded', 'ready')];
 
   const outcome = await watchAnalysis('practice-1', new AbortController().signal, {
     getStatus: async () => queue.shift(),
@@ -40,9 +40,9 @@ test('practice.analyze: 앱은 4초 간격으로 상태를 읽고 pending → ru
   });
 
   assert.deepEqual(outcome, { kind: 'ready', analysis: 'ready' });
-  assert.deepEqual(seen, ['pending', 'running', 'succeeded']);
+  assert.deepEqual(seen, ['pending', 'running', 'running', 'running', 'succeeded']);
   // 첫 조회는 기다리지 않는다 — 들어오자마자 서버 상태부터 읽는다.
-  assert.deepEqual(waits, [PRACTICE_POLL_INTERVAL_MS, PRACTICE_POLL_INTERVAL_MS]);
+  assert.deepEqual(waits, [300, 1_000, PRACTICE_POLL_INTERVAL_MS, PRACTICE_POLL_INTERVAL_MS]);
   assert.equal(PRACTICE_POLL_INTERVAL_MS, 4_000);
 });
 

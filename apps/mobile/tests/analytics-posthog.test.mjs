@@ -48,11 +48,11 @@ const { syncPostHog } = await import('../lib/posthog.ts');
 
 test('analytics: 동의 뒤에는 이벤트·화면을 PostHog 로도 보내고, 회원 번호를 지우면 reset 한다', async () => {
   logEvent('before_consent');
-  syncPostHog('decision_required');
+  syncPostHog(false);
   logScreenView('/consent');
   assert.equal(clients.length, 0);
 
-  syncPostHog('allowed');
+  syncPostHog(true);
   await setAnalyticsUserId('member-42');
   logScreenView('/(tabs)');
   logEvent('practice_start', { kind: 'monologue' });

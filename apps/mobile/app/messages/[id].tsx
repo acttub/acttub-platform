@@ -19,6 +19,7 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useKeptChange } from '@/hooks/use-focus-load';
 import { useOnMount } from '@/hooks/use-on-mount';
 import { useReadableInput } from '@/hooks/use-readable-input';
 import { logEvent } from '@/lib/analytics';
@@ -43,6 +44,7 @@ import {
 import { hideForegroundPush } from '@/lib/notifications';
 import { newRequestId } from '@/lib/request-id';
 import { runTask } from '@/lib/run-task';
+import { screenApi } from '@/lib/screen-api';
 import { sentAtLabel } from '@/lib/time-label';
 
 /** 맨 아래에서 이만큼 안이면 끝을 보고 있는 것으로 본다. */
@@ -109,7 +111,7 @@ export default function ConversationScreen() {
     setFailed(null);
     await runTask(
       async () => {
-        const [detail, page] = await Promise.all([api.conversation(conversationId), api.listMessages(conversationId)]);
+        const [detail, page] = await Promise.all([screenApi.conversation(conversationId), screenApi.listMessages(conversationId)]);
         setConversation(detail);
         setMessages((prev) => {
           const merged = mergeMessages(prev, page.messages);
@@ -149,6 +151,8 @@ export default function ConversationScreen() {
     }, [load, conversationId]),
   );
 
+  useKeptChange(load);
+
   // 보고 있는 대화의 푸시는 배너로 띄우지 않는다. 다른 대화의 푸시는 뜬다.
   useFocusEffect(
     useCallback(
@@ -163,7 +167,7 @@ export default function ConversationScreen() {
 
   const loadOlder = async () => {
     if (!conversationId || !olderCursor) return;
-    const page = await api.listMessages(conversationId, olderCursor).catch(() => null);
+    const page = await screenApi.listMessages(conversationId, olderCursor).catch(() => null);
     if (!page) return;
     // 옛 메시지는 떠오르지 않는다.
     page.messages.forEach((m) => seen.current?.add(m.id));

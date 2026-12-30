@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
   block: { backgroundColor: palette.border },
   rows: { gap: 10, paddingHorizontal: 20, paddingVertical: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
-  card: { backgroundColor: palette.bg, borderRadius: 16, padding: 14 },
+  card: { backgroundColor: palette.bg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14 },
   rowLines: { flex: 1, gap: 8 },
   cards: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 18, paddingHorizontal: 20, paddingVertical: 16 },
   cardCell: { gap: 8 },

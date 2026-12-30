@@ -70,7 +70,7 @@ test('challenge.react: 저장한 영상에서 저장을 풀 수 있다', () => {
   const screen = read('app/saved-videos.tsx');
 
   assert.match(screen, /api\.saveEntry\(entry\.id, false\)/);
-  assert.match(screen, /api\.listSavedEntries/);
+  assert.match(screen, /screenApi\.listSavedEntries/);
 });
 
 test('challenge.react: 공유는 참여작 딥링크다', () => {

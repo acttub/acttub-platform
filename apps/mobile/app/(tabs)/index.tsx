@@ -17,6 +17,7 @@ import { MascotBubble } from '@/components/ui/mascot-bubble';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { logEvent } from '@/lib/analytics';
 import { boardFailure, type CommunityPost } from '@/lib/community';
 import { seedCommunityPost } from '@/lib/community-post-seed';
@@ -58,6 +59,8 @@ import { showsHomeAdmissions } from '@/lib/home-sections';
 import { markHomeReady } from '@/lib/launch-splash';
 import { INSTAGRAM_HANDLE, INSTAGRAM_PROFILE_URL, SUPPORT_EMAIL } from '@/lib/contact-channels';
 import { nextHomeOverlay, type HomeGuide } from '@/lib/home-overlay';
+import { readHomeBoard, writeHomeBoard } from '@/lib/home-snapshot';
+import { readGeneration } from '@/lib/last-reads';
 import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import {
@@ -112,18 +115,37 @@ export default function HomeScreen() {
   // 게시판 첫 쪽 — 「게시판」·「인기 글」 두 구역이 같이 쓴다(components/home-board). 홈이 보일 때와 당길 때 다시 받는다.
   const [board, setBoard] = useState<HomeBoardState>(null);
   const boardRequest = useRef(0);
-  const loadBoard = useCallback(async () => {
+  const owner = user?.id ?? null;
+  const loadBoard = useCallback(() => {
     const id = ++boardRequest.current;
-    try {
-      const r = await api.communityPosts({ limit: HOME_BOARD_PAGE });
-      if (id === boardRequest.current) setBoard({ posts: r.posts });
-      return true;
-    } catch (e) {
-      if (id === boardRequest.current) setBoard({ failure: boardFailure(e) });
-      return false;
-    }
-  }, []);
+    const askedAt = readGeneration();
+    return api.communityPosts({ limit: HOME_BOARD_PAGE }).then(
+      ({ posts }) => {
+        if (id === boardRequest.current) setBoard({ posts });
+        // 그사이 로그아웃했으면 지운 자리에 다시 남기지 않는다.
+        if (owner && askedAt === readGeneration()) void writeHomeBoard(owner, posts);
+        return true;
+      },
+      (e: unknown) => {
+        const failure = boardFailure(e);
+        // 보이던 글은 연결 문제로 치우지 않는다. 볼 수 없게 됐을 때만 치운다.
+        if (id === boardRequest.current) setBoard((now) => (failure === 'other' && now && 'posts' in now ? now : { failure }));
+        return false;
+      },
+    );
+  }, [owner]);
   useFocusLoad(loadBoard, [loadBoard]);
+  // 앱을 켤 때 지난번 글을 먼저 그린다. 새 답이 먼저 왔으면 덮지 않는다(연결 문제로 못 받은 것은 답이 아니다).
+  useEffect(() => {
+    if (!gateOpen || !owner) return;
+    let live = true;
+    void readHomeBoard<CommunityPost>(owner).then((posts) => {
+      if (live && posts) setBoard((now) => (now && ('posts' in now || now.failure !== 'other') ? now : { posts }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [gateOpen, owner]);
   /** 이 기기에서 리딩·코칭을 끝까지 해 본 계정인가(SOMA-827). 읽기 전엔 null — 첫 사용자 화면을 함부로 띄우지 않는다. */
   const [graduated, setGraduated] = useState<boolean | null>(null);
   const [admissions, setAdmissions] = useState<AdmissionsResponse | null>(null);
@@ -212,7 +234,7 @@ export default function HomeScreen() {
   useEffect(() => {
     if (!wantsAdmissions) return;
     let cancelled = false;
-    api
+    screenApi
       .admissions()
       .then((data) => {
         if (!cancelled) setAdmissions(data);

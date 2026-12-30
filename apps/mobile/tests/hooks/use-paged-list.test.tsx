@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react-native';
 
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
+import { keptRead } from '@/lib/kept-reads';
 
 type Row = { id: string; note?: string };
 const rows = (...ids: string[]): Row[] => ids.map((id) => ({ id }));
@@ -133,6 +134,21 @@ test('커서가 만료되면 처음부터 다시 받는다', async () => {
   await s.calls[2].reply({ items: rows('b'), next: null });
   expect(ids(now().items)).toEqual(['b']);
   expect(now()).toMatchObject({ error: null, loadingMore: false });
+});
+
+test('커서가 만료되면 남은 첫 쪽을 쓰지 않는다. 거기에는 만료된 커서가 들어 있다', async () => {
+  const s = server();
+  const fetch = (cursor?: string) =>
+    cursor ? s.fetch(cursor) : keptRead('screen', 'first', '/v2/challenges/c1/entries', () => s.fetch(), JSON.stringify);
+  const { run, now } = await open({ ...s, fetch }, { isExpired: (e) => e === 'expired' });
+  await run('refresh');
+  await s.calls[0].reply({ items: rows('a'), next: 'p2' });
+  await run('loadMore');
+  await s.calls[1].fail('expired');
+  await s.calls[2].reply({ items: rows('b'), next: 'q2' });
+  expect(ids(now().items)).toEqual(['b']);
+  await run('loadMore');
+  expect(s.calls[3].cursor).toBe('q2');
 });
 
 test('받아 둔 것으로 먼저 그리고, 화면에서 고친 것을 목록에 반영한다', async () => {

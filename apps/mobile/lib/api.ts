@@ -39,6 +39,7 @@ import * as tokens from '@/lib/token-store';
 import { normalizeAdmissions } from './admissions';
 import { normalizeAuditions } from './auditions';
 import { currentLanguage, translate } from './i18n.ts';
+import { dropTouched } from '@/lib/kept-reads';
 import { noteWrite, readGeneration, rememberReadIfCurrent, type LastReadKey } from './last-reads';
 import { scriptTitle } from './reading/script-cards';
 
@@ -56,8 +57,11 @@ export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://dev.actt
 export const APP_VERSION = Constants.expoConfig?.version ?? '0.0.0';
 
 /** 서버를 바꾸는 요청이 끝나면(실패해도 — 서버는 받았을 수 있다) 알린다. 화면이 그 앞에 받은 답을 새 것으로 치지 않게. */
-function notingWrite(init: RequestInit | undefined, sent: Promise<Response>): Promise<Response> {
-  if (init?.method && init.method !== 'GET') void sent.then(noteWrite, noteWrite);
+function notingWrite(url: string, init: RequestInit | undefined, sent: Promise<Response>): Promise<Response> {
+  if (init?.method && init.method !== 'GET') {
+    dropTouched(url.slice(API_BASE_URL.length), sent);
+    void sent.then(noteWrite, noteWrite);
+  }
   return sent;
 }
 
@@ -65,8 +69,8 @@ const client = createApiRequestClient({
   ...tokens,
   baseUrl: API_BASE_URL,
   clientHeader: `app/${APP_VERSION}`,
-  fetchImpl: (url, init) => notingWrite(init, fetch(url, init)),
-  streamFetchImpl: (url, init) => notingWrite(init, expoStreamFetch(url, init as never) as unknown as Promise<Response>),
+  fetchImpl: (url, init) => notingWrite(String(url), init, fetch(url, init)),
+  streamFetchImpl: (url, init) => notingWrite(String(url), init, expoStreamFetch(url, init as never) as unknown as Promise<Response>),
   getLanguage: currentLanguage,
   waitForConsentGate: consentGate.waitFor,
   setTokens: tokens.commitRefreshedTokens,
@@ -858,7 +862,8 @@ export const api = {
 
   // 입시 ----------------------------------------------------------------------
   // 공개 정보다. 가입 전에도 보여야 재방문 이유가 된다.
-  admissions: () => route('GET /v2/admissions', { auth: false })().then(normalizeAdmissions),
+  /** 목록과 홈이 읽는 칸만 채워 온다. 나머지는 빈 값이고, 상세는 대학 하나를 따로 받는다(admissionsByUniversity). */
+  admissions: () => route('GET /v2/admissions', { auth: false })({ view: 'list' }).then(normalizeAdmissions),
   /** 대학 하나만. 상세 화면이 쉰 곳치 공고를 통째로 받을 이유가 없다. */
   admissionsByUniversity: (universityId: string) =>
     route('GET /v2/admissions/{university_id}', { auth: false })(universityId).then(normalizeAdmissions),

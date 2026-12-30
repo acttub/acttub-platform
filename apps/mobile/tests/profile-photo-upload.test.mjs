@@ -4,7 +4,7 @@ import { beforeEach, test } from 'node:test';
 import { stubModules } from './helpers/stub-modules.mjs';
 
 // 사진 고르기·압축·파일 크기·서버만 바꾸고 줄여 올리는 순서(lib/photo-upload)는 그대로 돈다.
-const state = { calls: [], picked: null, compressor: true, sizes: new Map(), upload: 'uploaded', failing: null };
+const state = { calls: [], picked: null, compressor: true, sizes: new Map(), upload: 'uploaded', failing: null, refusals: [] };
 /** `failing` 으로 정한 단계에서 던진다. */
 state.step = name => { if (state.failing === name) throw Object.assign(new TypeError(`${name} failed`), { code: name }); };
 globalThis.__photo = state;
@@ -23,7 +23,7 @@ stubModules({
   '@/lib/api': `const s = globalThis.__photo;
     export const api = {
       createProfilePhotoIntent: async input => { s.calls.push(['profileIntent', input]); s.step('intent'); return { upload_url: 'https://s3.test/p', expires_at: 'x' }; },
-      completeProfilePhoto: async () => { s.calls.push(['profileComplete']); s.step('complete'); return { id: 'me', photo_url: 'https://cdn/p.jpg' }; },
+      completeProfilePhoto: async () => { s.calls.push(['profileComplete']); s.step('complete'); const refused = s.refusals.shift(); if (refused) throw refused; return { id: 'me', photo_url: 'https://cdn/p.jpg' }; },
       createPortfolioPhotoIntent: async input => { s.calls.push(['portfolioIntent', input]); s.step('portfolio_photo_limit_exceeded'); return { upload_url: 'https://s3.test/f', expires_at: 'x', photo_id: 'ph-1' }; },
       completePortfolioPhoto: async id => { s.calls.push(['portfolioComplete', id]); return { photos: [{ id }] }; },
       startUploadToUrl: (url, uri, type) => { s.calls.push(['put', url, uri, type]); return { result: (async () => { s.step('put'); return { kind: s.upload }; })() }; },
@@ -33,11 +33,12 @@ stubModules({
 });
 
 const photo = await import('../lib/profile-photo-upload.ts');
+const { ApiError } = await import('../lib/api-request.ts');
 const SHRINK = { compressionMethod: 'manual', maxWidth: 2048, maxHeight: 2048, output: 'jpg', quality: 0.85 };
 const asset = uri => ({ canceled: false, assets: [{ uri }] });
 
 beforeEach(() => {
-  Object.assign(state, { calls: [], picked: asset('file:///cache/picked.jpg'), compressor: true, upload: 'uploaded', failing: null });
+  Object.assign(state, { calls: [], picked: asset('file:///cache/picked.jpg'), compressor: true, upload: 'uploaded', failing: null, refusals: [] });
   state.sizes = new Map([['file:///cache/small.jpg', 210_000]]);
 });
 
@@ -81,6 +82,20 @@ test('account.withdraw: 어느 단계에서 실패해도 줄인 파일과 고른
     const after = { intent: 'profileIntent', put: 'put', complete: 'profileComplete' };
     for (const later of steps.slice(i + 1)) assert.ok(!state.calls.some(([name]) => name === after[later]), `${failing} → ${later}`);
   }
+});
+
+test('서버의 사진 확인이 밀리면 올린 사진은 그대로 두고 확인만 한 번 더 부른다. 또 밀리면 그 까닭으로 끝낸다', async () => {
+  const busy = () => new ApiError(503, '사진 확인이 밀려 있어요.', 'photo_check_busy');
+  const sent = () => state.calls.map(([name]) => name).filter(name => ['profileIntent', 'put', 'profileComplete'].includes(name));
+
+  state.refusals = [busy()];
+  assert.deepEqual(await photo.pickAndUploadProfilePhoto(), { id: 'me', photo_url: 'https://cdn/p.jpg' });
+  assert.deepEqual(sent(), ['profileIntent', 'put', 'profileComplete', 'profileComplete']);
+
+  Object.assign(state, { calls: [], refusals: [busy(), busy()] });
+  await assert.rejects(photo.pickAndUploadProfilePhoto(), { code: 'photo_check_busy' });
+  assert.deepEqual(sent(), ['profileIntent', 'put', 'profileComplete', 'profileComplete']);
+  assert.equal(state.calls.at(-1)[0], 'discard');
 });
 
 test('account.withdraw: 줄이기가 실패해도 고른 사진의 복사본은 지운다', async () => {

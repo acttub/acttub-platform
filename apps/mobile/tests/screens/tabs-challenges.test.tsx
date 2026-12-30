@@ -31,7 +31,10 @@ jest.mock('expo-router', () => {
     },
   };
 });
-jest.mock('expo-router/react-navigation', () => ({ useIsFocused: () => true }));
+jest.mock('expo-router/react-navigation', () => ({
+  useIsFocused: () => true,
+  NavigationContext: require('react').createContext(undefined),
+}));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
   default: require('@react-native-async-storage/async-storage/jest/async-storage-mock'),

@@ -4,12 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useKeptChange } from '@/hooks/use-focus-load';
 import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { currentLanguage, dateLocale, translate as t } from '@/lib/i18n';
 import { formatNoticeDate, rememberNotices, type Notice } from '@/lib/notices';
 
@@ -26,7 +27,7 @@ export default function NoticesScreen() {
     setFailed(false);
     setNotices(null);
     try {
-      const response = await api.getNotices({ platform: Platform.OS === 'ios' ? 'ios' : 'android', locale: currentLanguage() });
+      const response = await screenApi.getNotices({ platform: Platform.OS === 'ios' ? 'ios' : 'android', locale: currentLanguage() });
       rememberNotices(response.notices);
       setNotices(response.notices);
     } catch {
@@ -37,6 +38,7 @@ export default function NoticesScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+  useKeptChange(load);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>

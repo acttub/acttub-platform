@@ -1647,6 +1647,8 @@ const ko = {
     rateLimited: '요청이 잠시 몰렸어요. 1분 뒤에 다시 시도해 주세요.',
     server: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.',
     unstable: '서버가 잠시 불안정해요. 잠시 후 다시 시도해 주세요.',
+    photoBusy: '사진 확인이 밀려 있어요. 잠시 뒤 다시 올려 주세요.',
+    videoBusy: '영상 확인이 밀려 있어요. 올린 영상은 그대로니 잠시 뒤 다시 시도해 주세요.',
     generic: '요청을 처리하지 못했어요. (오류 {{status}})',
     readCut: '응답을 읽는 중 연결이 끊어졌어요. 다시 시도해 주세요.',
     accountChanged: '로그인 계정이 변경되어 요청을 중단했어요. 다시 시도해 주세요.',
@@ -1890,6 +1892,7 @@ const ko = {
     // 한도·오류 코드
     errorScriptTooLong: '대본이 너무 길어요. 원문 100,000자까지 저장할 수 있어요.',
     errorScriptLimit: '대본은 100개까지 둘 수 있어요. 안 쓰는 대본을 지우면 다시 저장할 수 있어요.',
+    errorSessionLimit: '한 대본에 연습 기록을 1,000개까지 둘 수 있어요. 지난 기록을 지우면 다시 시작할 수 있어요.',
     errorInvalidCharacters: '배역 이름이 비어 있거나 겹쳐요. 이름을 고쳐 주세요.',
     errorFingerprintMismatch: '앞서 보낸 요청과 내용이 달라요. 새 대본으로 다시 넣어 주세요.',
     // 제목·배역 수정 시트(R00.3)
@@ -2540,6 +2543,7 @@ const ko = {
     errorRevision: '고치지 못했어요. 원래 대본은 그대로예요.',
     errorRevisionLimit: '무료 수정 3번을 다 썼어요. 이 대본으로 확정하거나 새로 만들어 주세요.',
     errorDailyLimit: '오늘은 대본을 충분히 만들었어요. 내일 다시 만들어 주세요.',
+    errorRevisionDailyLimit: '오늘은 더 고칠 수 없어요. 이 대본으로 확정하거나 내일 다시 고쳐 주세요.',
     errorBusy: '아직 처리 중이에요. 잠시 뒤 다시 시도해 주세요.',
     errorConflict: '대본이 그사이 바뀌었어요. 화면을 다시 열어 주세요.',
     errorScriptLimit: '내 대본이 가득 찼어요. 리딩에서 안 쓰는 대본을 지운 뒤 다시 확정해 주세요.',

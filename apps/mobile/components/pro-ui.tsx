@@ -150,7 +150,7 @@ function RewardPlusOne() {
   );
 }
 
-type RewardFrom = 'coaching_done' | 'upload' | 'home_card';
+type RewardFrom = 'coaching_done' | 'upload' | 'home_card' | 'retry';
 
 /**
  * hidden: 버튼 없음 · ready: 버튼 · loading: 광고 불러오는 중 · watching: 광고가 화면에 있음 · confirming: 서버 지급 확인 중 ·

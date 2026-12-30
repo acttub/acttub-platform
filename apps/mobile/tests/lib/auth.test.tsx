@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { AppState, Text } from 'react-native';
 
@@ -18,6 +19,7 @@ import {
   syncNotificationsAfterGate,
   syncNotificationsOnForeground,
 } from '@/lib/notifications';
+import { readPassedGate, rememberPassedGate } from '@/lib/passed-gate';
 import { currentFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { saveUserName, setProviderNameHint } from '@/lib/profile';
 import { disconnectProviders, providerAdapter, signOutProviders } from '@/lib/provider-sdk';
@@ -27,6 +29,16 @@ import { flushCompletionSaves } from '@/lib/reading/completion-saves';
 import { flushRecordingUploads } from '@/lib/reading/recording-runner';
 import { identifySignupAttributionAccount } from '@/lib/signup-attribution-runtime';
 
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+  return { __esModule: true, ...storage, default: storage };
+});
+const mockSecured = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: async (key: string) => mockSecured.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => void mockSecured.set(key, value),
+  deleteItemAsync: async (key: string) => void mockSecured.delete(key),
+}));
 jest.mock('@/lib/api', () => ({
   api: {
     consentEntry: jest.fn(),
@@ -167,8 +179,10 @@ const show = async () => {
 const seen = (text: string) => expect(screen.getByText(text)).toBeOnTheScreen();
 
 let appStateHandler: ((next: string) => void) | null;
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
+  await AsyncStorage.clear();
+  mockSecured.clear();
   Object.assign(tokens, { access: null, refresh: null, user: null, commit: true });
   apiMock.consentEntry.mockResolvedValue(allowedEntry);
   apiMock.me.mockResolvedValue(completeMe);
@@ -916,6 +930,96 @@ describe('배경에서 돌아올 때 동의 현황', () => {
     seen('consent:checking');
     await comeBack();
     expect(apiMock.consentEntry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('지난번에 동의와 프로필 확인을 통과한 사람', () => {
+  const passed = { ...completeMe, id: USER.id };
+  const DAY = 24 * 60 * 60 * 1000;
+  /** 앱을 켠다. 동의 판정과 내 정보의 답은 시험이 돌려준다. Error 를 주면 읽지 못한 것이다. */
+  const openApp = async () => {
+    Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+    let answerEntry!: (value: unknown) => void;
+    let answerMe!: (value: unknown) => void;
+    const orThrow = (value: unknown) => { if (value instanceof Error) throw value; return value; };
+    apiMock.consentEntry.mockImplementationOnce(() => new Promise(resolve => { answerEntry = resolve; }).then(orThrow));
+    apiMock.me.mockImplementationOnce(() => new Promise(resolve => { answerMe = resolve; }).then(orThrow));
+    await show();
+    return async (entry: unknown, me: unknown) => {
+      await act(async () => { answerEntry(entry); answerMe(me); });
+      await flush();
+    };
+  };
+
+  test('확인하는 답을 기다리지 않고 홈을 열고, 답이 같으면 확인했다고만 적는다', async () => {
+    await rememberPassedGate(passed as never);
+    const answer = await openApp();
+    seen('status:signedIn');
+    seen('consent:allowed');
+    seen(`profile:complete:${USER.id}`);
+    // 문서 본문은 물을 것이 생겼을 때만 받는다.
+    expect(apiMock.consentEntry.mock.calls).toEqual([[{ includeBody: false }]]);
+    expect(auth.consentEntry.entry).toBeNull();
+    const shown = auth.profile;
+    await answer(allowedEntry, { ...passed });
+    expect(auth.consentEntry).toEqual({ status: 'allowed', entry: allowedEntry, error: null });
+    expect(auth.profile).toBe(shown);
+    expect(apiMock.consentEntry).toHaveBeenCalledTimes(1);
+    expect(syncNotificationsAfterGate).toHaveBeenCalledTimes(1);
+  });
+
+  test('확인하지 못했으면 확인되지 않은 채로 두고 지난번 날짜도 늘리지 않는다. 앱으로 돌아왔을 때 확인되면 그때 적는다', async () => {
+    await rememberPassedGate(passed as never, Date.now() - 6 * DAY);
+    const answer = await openApp();
+    await answer(new Error('offline'), new Error('offline'));
+    seen('consent:allowed');
+    expect(auth.consentEntry.entry).toBeNull();
+    expect(await readPassedGate(Date.now() + 2 * DAY)).toBeNull();
+
+    await act(async () => { appStateHandler?.('background'); appStateHandler?.('active'); });
+    await flush();
+    expect(auth.consentEntry.entry).toEqual(allowedEntry);
+    expect(await readPassedGate(Date.now() + 2 * DAY)).toEqual(passed);
+  });
+
+  test('그사이 물을 동의가 생겼으면 문서까지 받아 묻고, 다음에는 홈부터 열지 않는다', async () => {
+    await rememberPassedGate(passed as never);
+    const answer = await openApp();
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
+    await answer(decisionRequired, passed);
+    seen('consent:decision_required');
+    expect(auth.consentEntry.entry).toBe(decisionRequired);
+    expect(await readPassedGate()).toBeNull();
+  });
+
+  test('그사이 프로필을 다시 채워야 하게 됐으면 프로필 화면으로 가고, 다음에는 홈부터 열지 않는다', async () => {
+    await rememberPassedGate(passed as never);
+    const answer = await openApp();
+    await answer(allowedEntry, { ...passed, profile_complete: false });
+    seen(`profile:required:${USER.id}`);
+    expect(await readPassedGate()).toBeNull();
+  });
+
+  test('그사이 프로필이 바뀌었으면 새 프로필로 바꾸고 그것을 남긴다', async () => {
+    await rememberPassedGate(passed as never);
+    const answer = await openApp();
+    const renamed = { ...passed, profile: { name: '서준' } };
+    await answer(allowedEntry, renamed);
+    expect(auth.profile.me).toEqual(renamed);
+    expect(await readPassedGate()).toEqual(renamed);
+  });
+
+  test.each([
+    ['다른 사람이 통과한 것', completeMe, 0],
+    ['7일이 지난 것', passed, 7 * DAY],
+  ])('%s으로는 열지 않고 확인부터 한다', async (_, me, age) => {
+    await rememberPassedGate(me as never, Date.now() - age);
+    const answer = await openApp();
+    seen('consent:checking');
+    seen('profile:checking:-');
+    await answer(allowedEntry, passed);
+    seen('consent:allowed');
+    expect(await readPassedGate()).toEqual(passed);
   });
 });
 

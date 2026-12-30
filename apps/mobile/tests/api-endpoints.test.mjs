@@ -241,7 +241,8 @@ const normalizedAdmissions = {
 test('api.admissions: 로그인 없이 읽고 빠진 목록 칸을 빈 목록으로 채운다', async t => {
   const calls = httpResponses(t, [{ body: admissionsPayload }]);
   assert.deepEqual(await api.admissions(), normalizedAdmissions);
-  assert.equal(calls[0].path, '/v2/admissions');
+  const url = new URL(calls[0].url);
+  assert.equal(url.pathname + url.search, '/v2/admissions?view=list');
   assert.equal(calls[0].headers.get('Authorization'), null);
 });
 

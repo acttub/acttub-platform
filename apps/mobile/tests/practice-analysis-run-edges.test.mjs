@@ -70,15 +70,15 @@ test('practice.analyze: 회차가 닫혔는데 작업 사유가 없으면 회차
   });
 });
 
-test('practice.analyze: 간격을 주지 않으면 4초마다 읽는다', async () => {
+test('practice.analyze: 조회가 실패한 뒤에는 4초를 기다리고, 분석 중인 것을 본 뒤에만 짧게 묻는다', async () => {
   const waits = [];
-  const statuses = [analyzing, ready];
+  const statuses = [Promise.reject(new Error('끊김')), analyzing, ready];
   const outcome = await watchAnalysis('p-5', new AbortController().signal, {
     getStatus: async () => statuses.shift(),
     delay: async (ms) => { waits.push(ms); },
   });
   assert.deepEqual(outcome, { kind: 'ready', analysis: 'complete' });
-  assert.deepEqual(waits, [4_000]);
+  assert.deepEqual(waits, [4_000, 300]);
 });
 
 test('practice.analyze: 실패 사유마다 사람 말로 알린다', () => {

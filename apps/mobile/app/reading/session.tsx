@@ -1,8 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useKeptChange } from '@/hooks/use-focus-load';
+import { forScreen } from '@/lib/kept-reads';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { ReadingNoScript } from '@/components/reading/no-script';
@@ -59,7 +61,7 @@ export default function ReadingSession() {
   const load = useCallback(async () => {
     if (!id) return null;
     setFailed(false);
-    const next = await fetchSession(id);
+    const next = await forScreen(() => fetchSession(id));
     if (next) setDetail(next);
     else setFailed(true);
     return next;
@@ -70,9 +72,15 @@ export default function ReadingSession() {
       void load();
     }, [load]),
   );
+  useKeptChange(load);
 
   const { playingKey, play, toggle, stop } = useRecordingPlayer({
-    refresh: async () => (await load())?.recordings ?? [],
+    // 주소가 지나 틀지 못한 것이다. 남은 답에는 같은 주소가 있으므로 쓰지 않고 새로 받는다.
+    refresh: async () => {
+      const next = id ? await fetchSession(id) : null;
+      if (next) setDetail(next);
+      return next?.recordings ?? [];
+    },
     onFailed: () => {
       void load();
       void alert({ title: t('reading.listenAll'), message: t('reading.playbackFailed') });
@@ -172,13 +180,13 @@ export default function ReadingSession() {
   const scriptRow = (row: SessionLine, i: number) => {
     if (row.type !== 'dialogue') {
       return (
-        <Text key={row.lineId} style={row.type === 'scene' ? styles.scene : styles.direction}>
+        <Text style={row.type === 'scene' ? styles.scene : styles.direction}>
           {row.type === 'direction' ? directionLabel(row.text) : row.text}
         </Text>
       );
     }
     return (
-      <View key={row.lineId} style={[styles.line, i < rows.length - 1 && styles.lineDivider]}>
+      <View style={[styles.line, i < rows.length - 1 && styles.lineDivider]}>
         <View style={styles.lineBody}>
           <View style={styles.roleRow}>
             <Text style={[styles.role, row.mine && styles.roleMine]}>{row.role}</Text>
@@ -202,7 +210,7 @@ export default function ReadingSession() {
       .filter(Boolean)
       .join(' · ');
     return (
-      <View key={row.lineId} style={[styles.line, i < recorded.length - 1 && styles.lineDivider]}>
+      <View style={[styles.line, i < recorded.length - 1 && styles.lineDivider]}>
         {playButton(rec)}
         <View style={styles.lineBody}>
           <Text style={[styles.recLabel, playing && styles.recLabelOn]}>{label}</Text>
@@ -225,47 +233,54 @@ export default function ReadingSession() {
           ),
         }}
       />
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.head}>
-          <Text style={styles.title}>{rangeTitle(detail.range_name, t)}</Text>
-          <View style={styles.metaRow}>
-            <Text style={styles.meta}>{sessionDetailMeta(detail)}</Text>
-            <View style={[styles.chip, { backgroundColor: tone.bg }]}>
-              <Text style={[styles.chipText, { color: tone.color }]}>{chip.label}</Text>
+      {/* 구간은 수천 줄일 수 있어 보이는 줄만 그린다. */}
+      <FlatList
+        contentContainerStyle={styles.content}
+        initialNumToRender={20}
+        data={tab === 'all' ? rows : recorded}
+        keyExtractor={(row) => row.lineId}
+        renderItem={({ item, index }) => (tab === 'all' ? scriptRow(item, index) : recordingRow(item, index))}
+        ListEmptyComponent={
+          tab === 'mine' ? (
+            <View style={styles.empty}>
+              <InlineEmpty title={t('reading.noRecordings')} description={t('reading.noRecordingsHint')} />
             </View>
-          </View>
-          {playable.length > 0 && (
-            <Button
-              variant="secondary"
-              size="md"
-              label={listening ? t('reading.stopListening', { k: listening.at, n: listening.total }) : t('reading.listenAll')}
-              icon={<Feather name={listening ? 'pause' : 'play'} size={16} color={palette.textSub} />}
-              style={styles.listenAll}
-              onPress={listenAll}
+          ) : undefined
+        }
+        ListHeaderComponent={
+          <>
+            <View style={styles.head}>
+              <Text style={styles.title}>{rangeTitle(detail.range_name, t)}</Text>
+              <View style={styles.metaRow}>
+                <Text style={styles.meta}>{sessionDetailMeta(detail)}</Text>
+                <View style={[styles.chip, { backgroundColor: tone.bg }]}>
+                  <Text style={[styles.chipText, { color: tone.color }]}>{chip.label}</Text>
+                </View>
+              </View>
+              {playable.length > 0 && (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  label={listening ? t('reading.stopListening', { k: listening.at, n: listening.total }) : t('reading.listenAll')}
+                  icon={<Feather name={listening ? 'pause' : 'play'} size={16} color={palette.textSub} />}
+                  style={styles.listenAll}
+                  onPress={listenAll}
+                />
+              )}
+            </View>
+
+            <Text style={styles.sectionTitle}>{t('reading.sessionScript')}</Text>
+            <UnderlineTabs
+              tabs={[
+                { key: 'all', label: t('reading.rangeWhole') },
+                { key: 'mine', label: t('reading.myRecordingsOnly') },
+              ]}
+              value={tab}
+              onChange={setTab}
             />
-          )}
-        </View>
-
-        <Text style={styles.sectionTitle}>{t('reading.sessionScript')}</Text>
-        <UnderlineTabs
-          tabs={[
-            { key: 'all', label: t('reading.rangeWhole') },
-            { key: 'mine', label: t('reading.myRecordingsOnly') },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-
-        {tab === 'all' ? (
-          rows.map(scriptRow)
-        ) : recorded.length === 0 ? (
-          <View style={styles.empty}>
-            <InlineEmpty title={t('reading.noRecordings')} description={t('reading.noRecordingsHint')} />
-          </View>
-        ) : (
-          recorded.map(recordingRow)
-        )}
-      </ScrollView>
+          </>
+        }
+      />
 
       <CtaBar>
         {progress ? (

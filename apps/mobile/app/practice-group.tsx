@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useKeptChange } from '@/hooks/use-focus-load';
 import { useAppDialog } from '@/components/app-dialog';
 import { pt } from '@/components/ui/anchored-menu';
 import { Button, PrimaryButton, TextButton } from '@/components/ui/buttons';
@@ -17,6 +18,8 @@ import { NavIconButton } from '@/components/ui/nav-header';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
+import { lastRead } from '@/lib/last-reads';
 import { formatKoreanDate } from '@/lib/format';
 import { PracticeVideoModal } from '@/components/practice-video-modal';
 import { deleteVideo } from '@/lib/library/delete-video';
@@ -34,6 +37,7 @@ import { countedPractices } from '@/lib/practice/counted';
 import { skipsGroupGuide } from '@/lib/returning-account';
 import { TARGET } from '@/lib/spotlight-targets';
 import type { CoachConversation, PracticeGroupDetail } from '@/lib/practice/types';
+import { openAhead, pressAhead } from '@/lib/open-ahead';
 import { SkeletonRows } from '@/components/ui/skeleton';
 
 /** 처음 한 번 비추는 자리 — 「다음 테이크 찍기」 버튼. */
@@ -55,9 +59,12 @@ export default function PracticeGroupScreen() {
   const router = useRouter();
   const { rootId } = useLocalSearchParams<{ rootId?: string }>();
   const { confirm, alert, sheet, dialog } = useAppDialog();
-  const [group, setGroup] = useState<PracticeGroupDetail | null>(null);
+  // 목록에서 이미 받은 묶음이 있으면 그것으로 먼저 그린다.
+  const [group, setGroup] = useState<PracticeGroupDetail | null>(
+    () => lastRead<{ groups: PracticeGroupDetail[] }>('practiceGroups')?.groups.find((g) => g.root_id === rootId) ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(group === null);
   const [conversation, setConversation] = useState<CoachConversation | null>(null);
   const [conversationError, setConversationError] = useState<string | null>(null);
   const conversationRequest = useRef(0);
@@ -124,7 +131,7 @@ export default function PracticeGroupScreen() {
     setConversation(null);
     setConversationError(null);
     try {
-      const loaded = await api.getConversation(id);
+      const loaded = await screenApi.getConversation(id);
       if (request === conversationRequest.current) setConversation(loaded);
     } catch {
       if (request === conversationRequest.current) setConversationError(t('history.conversationLoadFail'));
@@ -139,7 +146,7 @@ export default function PracticeGroupScreen() {
     }
     setError(null);
     try {
-      setGroup(await api.getPracticeGroup(rootId));
+      setGroup(await screenApi.getPracticeGroup(rootId));
     } catch {
       setError(t('history.groupLoadFail'));
     } finally {
@@ -151,6 +158,7 @@ export default function PracticeGroupScreen() {
     void load();
     return () => { conversationRequest.current += 1; };
   }, [load]);
+  useKeptChange(load);
 
   // 묶음 영상의 재생 주소는 영상 상세에서만 준다.
   const groupVideoId = group?.video_id ?? null;
@@ -329,7 +337,7 @@ export default function PracticeGroupScreen() {
                 <Text style={styles.roundMeta}>{dayLabel(round.created_at)}</Text>
               </View>
               {round.note && (
-                <Pressable style={styles.roundLine} onPress={() => openNote(round.id)} accessibilityRole="button" accessibilityLabel={t('history.openNote')}>
+                <Pressable style={styles.roundLine} onPress={() => openNote(round.id)} {...pressAhead(() => openAhead.report(round.id))} accessibilityRole="button" accessibilityLabel={t('history.openNote')}>
                   <Text style={styles.roundLineLabel}>{t('history.openNote')}</Text>
                   <Feather name="chevron-right" size={18} color={palette.iconFaint} />
                 </Pressable>

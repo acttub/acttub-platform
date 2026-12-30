@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useKeptChange } from '@/hooks/use-focus-load';
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
 import { PrivateVideoNote } from '@/components/private-video-note';
@@ -17,6 +18,7 @@ import { SkeletonLine, SkeletonRows } from '@/components/ui/skeleton';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { formatKoreanDate } from '@/lib/format';
 import { translate as t } from '@/lib/i18n';
 import { practiceGroupActions } from '@/lib/practice/group-actions';
@@ -61,7 +63,7 @@ export default function HistoryScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const groupList = await api.listPracticeGroups('all');
+      const groupList = await screenApi.listPracticeGroups('all');
       setGroups(groupList.groups);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('history.loadFail'));
@@ -75,6 +77,7 @@ export default function HistoryScreen() {
       void load();
     }, [load]),
   );
+  useKeptChange(load);
 
   const openGroup = (rootId: string) => router.push({ pathname: '/practice-group', params: { rootId } });
 

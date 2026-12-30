@@ -7,6 +7,7 @@
  * 서버 LineMatch 와 같은 자모 편집 거리 0.72 다 — 떼어 낸 말을 진행 저장에 실으면 서버도 같은 판정을 낸다.
  */
 import { getAppConfig } from '../app-config.ts';
+import { replaceBracketed } from './bracketed.ts';
 import type { RunState } from './session-run.ts';
 import { isComparable, outsideDirections } from './spoken-chars.ts';
 
@@ -127,14 +128,13 @@ export function monologueResults(lineIds: string[], sentences: string[], said: s
 }
 
 // ── 서버 LineMatch 와 같은 가까움 ───────────────────────────────────────────────
-const BRACKETED = /[(（[【][^)）\]】]*[)）\]】]/g;
 const NOT_SPOKEN = /[^\p{L}\p{N}]+|[ㄱ-ㆎ]+/gu;
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
 const JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
 
 function jamo(text: string): string {
-  const plain = text.replace(BRACKETED, '').replace(NOT_SPOKEN, '').toLowerCase();
+  const plain = replaceBracketed(text, '').replace(NOT_SPOKEN, '').toLowerCase();
   let out = '';
   for (const c of plain) {
     const code = c.codePointAt(0)!;

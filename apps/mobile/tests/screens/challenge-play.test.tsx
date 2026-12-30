@@ -38,7 +38,10 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
 }));
-jest.mock('expo-router/react-navigation', () => ({ useIsFocused: () => mockFocused }));
+jest.mock('expo-router/react-navigation', () => ({
+  useIsFocused: () => mockFocused,
+  NavigationContext: require('react').createContext(undefined),
+}));
 jest.mock('expo-video', () => ({
   useVideoPlayer: (_source: unknown, setup?: (p: unknown) => void) => {
     setup?.(mockPlayer);
@@ -583,8 +586,8 @@ describe('재생', () => {
     await screen.rerender(<ChallengePlayScreen />);
     mockFocused = true;
     await screen.rerender(<ChallengePlayScreen />);
-    expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(1);
-    expect(mockPlayer.replaceAsync).toHaveBeenCalledWith(null);
+    // 가려질 때 두 재생기를 비운 것뿐이다.
+    expect(mockPlayer.replaceAsync.mock.calls).toEqual([[null], [null]]);
   });
 });
 

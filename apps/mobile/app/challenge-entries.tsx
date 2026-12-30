@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useKeptChange } from '@/hooks/use-focus-load';
 import { useAppDialog } from '@/components/app-dialog';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { Button, TextButton } from '@/components/ui/buttons';
@@ -19,6 +20,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { browseFailure, browseFailureMessage, isEnded } from '@/lib/challenge/browse';
 import { canGoPublic, deleteNotice, entryFailure, entryFailureMessage, mosaicNotice } from '@/lib/challenge/entry';
 import { CAPTION_MAX, type MyEntriesResponse, type MyEntryCard } from '@/lib/challenge/types';
@@ -68,11 +70,11 @@ export default function ChallengeEntriesScreen() {
     setError(null);
     try {
       // 분류 수는 서버가 전체로 센다. 목록은 20개씩이라 다음 쪽이 있으면 이어 받는다(하루 3개 참여라 길지 않다).
-      const first = await api.listMyChallengeEntries();
+      const first = await screenApi.listMyChallengeEntries();
       const all = [...first.entries];
       let cursor = first.next_cursor;
       for (let page = 1; cursor && page < MAX_PAGES; page += 1) {
-        const next = await api.listMyChallengeEntries(undefined, cursor);
+        const next = await screenApi.listMyChallengeEntries(undefined, cursor);
         all.push(...next.entries);
         cursor = next.next_cursor;
       }
@@ -90,6 +92,7 @@ export default function ChallengeEntriesScreen() {
       void load();
     }, [load]),
   );
+  useKeptChange(load);
 
   const counts = serverCounts ?? NO_COUNTS;
   const visible = (entries ?? []).filter((entry) => entry.status !== 'deleted');

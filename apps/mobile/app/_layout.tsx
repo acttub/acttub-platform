@@ -160,10 +160,11 @@ function RootNavigator() {
     };
   }
   const consentGate = consentGateRef.current.generation;
-  // 화면을 녹화하는 PostHog 는 현재 판 동의를 마친 동안만 켠다(lib/posthog.ts).
+  // 화면을 녹화하는 PostHog(lib/posthog.ts). 지난번에 통과한 것으로 먼저 연 동안에는 entry 가 비어 있어 켜지 않는다.
+  const consented = consentEntry.status === 'allowed' && !!consentEntry.entry;
   useEffect(() => {
-    syncPostHog(consentEntry.status);
-  }, [consentEntry.status]);
+    syncPostHog(consented);
+  }, [consented]);
   // 재동의 팝업은 결정이 필요하거나 판정을 못 읽었을 때 홈에서 열리고, 통과하거나 로그아웃하면 닫힌다. 다른 화면에서는
   // 홈에 올 때까지 미룬다 — 묻기 시작부터 막기 시작까지는 서버가 요청을 통과시킨다. 그 화면의 요청이 동의 때문에 막히면
   // (consentBlocked) 홈으로 옮기지 않고 그 자리에서 연다(SOMA-1194).

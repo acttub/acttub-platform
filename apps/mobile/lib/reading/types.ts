@@ -84,6 +84,7 @@ export const SCRIPT_ERROR_CODES = [
   'no_characters',
   'invalid_characters',
   'request_fingerprint_mismatch',
+  'session_limit',
 ] as const;
 export type ScriptErrorCode = (typeof SCRIPT_ERROR_CODES)[number];
 

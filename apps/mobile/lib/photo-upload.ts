@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { discardDeviceFiles, trackTemporaryDeviceFile } from '@/lib/account-files';
 import { api } from '@/lib/api';
+import { errorCode } from '@/lib/api-request';
 import { translate } from '@/lib/i18n';
 
 export const PHOTO_MIME = 'image/jpeg';
@@ -60,7 +61,11 @@ export async function uploadShrunkPhoto<Intent extends { upload_url: string; upl
     const headers = { 'Content-Type': PHOTO_MIME, ...intent.upload_headers };
     const upload = await api.startUploadToUrl(intent.upload_url, uri, PHOTO_MIME, headers).result;
     if (upload.kind !== 'uploaded') throw new Error(translate(text.failed));
-    return await options.complete(intent);
+    // 앞의 사진이 밀려 확인을 시작하지 못했으면 올린 사진은 그대로다. 확인만 한 번 더 부른다.
+    return await options.complete(intent).catch((error) => {
+      if (errorCode(error) !== 'photo_check_busy') throw error;
+      return options.complete(intent);
+    });
   } finally {
     if (temporary.length) await discardDeviceFiles(temporary).catch(() => undefined);
   }

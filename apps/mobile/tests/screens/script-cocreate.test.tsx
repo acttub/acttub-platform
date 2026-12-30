@@ -231,6 +231,18 @@ test('수정이 실패하면 수정 화면에 남아 이유를 보이고, 무료
   expect(screen.getByRole('button', { name: '수정하기' })).toBeDisabled();
 });
 
+test('오늘 더 고칠 수 없으면 지금 대본으로 확정할 수 있다고 알린다', async () => {
+  createSampleScript.mockResolvedValue(sample());
+  reviseSampleScript.mockRejectedValueOnce(new ApiError(429, 'limited', 'sample_script_daily_limit'));
+  await reachDirection();
+  await fireEvent.press(screen.getByRole('button', { name: '대본 만들기' }));
+  await fireEvent.press(await screen.findByRole('button', { name: '수정하기' }));
+  await fireEvent.changeText(screen.getByLabelText('어떻게 고칠까요?'), '더 짧게');
+  await fireEvent.press(screen.getByRole('button', { name: '수정 적용' }));
+
+  expect(await screen.findByText('오늘은 더 고칠 수 없어요. 이 대본으로 확정하거나 내일 다시 고쳐 주세요.')).toBeOnTheScreen();
+});
+
 test('확정하면 내 대본에 저장하고, 지금 찍을래요는 장면 칸을 채워 찍는 법으로, 나중에 찍을게요는 돌아간다', async () => {
   createSampleScript.mockResolvedValue(sample());
   saveSampleScript.mockResolvedValue({ id: 's1', script_id: 'script-1' });

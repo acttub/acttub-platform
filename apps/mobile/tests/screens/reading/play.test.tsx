@@ -302,7 +302,7 @@ test('상대 대사를 읽고 내 대사에서 기다렸다가 말이 끝나면 
   await waitFor(() =>
     expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ current_line_id: null, complete: true, line_results: [] })),
   );
-  expect(server.saveProgress.mock.calls.map(([, body]) => body.current_line_id)).toEqual(['l4', 'l5', null]);
+  expect(server.saveProgress.mock.calls.map(([, body]) => body.current_line_id)).toEqual(['l4', null]); // 읽는 동안의 진행은 15초씩 모아 보낸다
   expect(jest.mocked(enqueueLineRecording).mock.calls.map(([input]) => [input.lineId, input.attemptNo, input.uri, input.contentType])).toEqual([
     ['l2', 1, 'file:///turn.m4a', 'audio/mp4'],
     ['l5', 1, 'file:///turn.m4a', 'audio/mp4'],
@@ -2438,7 +2438,6 @@ test('지나간 대사를 누르면 상대 목소리를 멈추고 그 줄부터 
   expect(await screen.findByText('「오늘 왔구나.」부터 다시 읽어요')).toBeOnTheScreen();
   expect(await screen.findByText(ME)).toBeOnTheScreen();
   expect(tts.stop).toHaveBeenCalled();
-  await waitFor(() => expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ current_line_id: 'l2' })));
   await speechEnds();
   await waitFor(() => expect(enqueueLineRecording).toHaveBeenCalledTimes(2));
   expect(jest.mocked(enqueueLineRecording).mock.calls.map(([input]) => [input.lineId, input.attemptNo])).toEqual([
@@ -2909,7 +2908,7 @@ test('SOMA-806: 내 묶음은 한 카드에 줄마다 보이고 한 번에 말�
   mockStt.finish.mockResolvedValueOnce('괜찮아');
   await speechEnds(() => recognizer);
   expect(await screen.findByText('리딩 완료')).toBeOnTheScreen();
-  expect(server.saveProgress.mock.calls.map(([, body]) => body.current_line_id)).toEqual(['l4', 'l6', null]);
+  expect(server.saveProgress.mock.calls.map(([, body]) => body.current_line_id)).toEqual(['l4', null]);
   expect(server.saveProgress).toHaveBeenLastCalledWith('r1', expect.objectContaining({ complete: true }));
   expect(savedLines(server)).toEqual({ l1: '오늘 왔구나', l2: '어디 앉을래', l6: '괜찮아' });
   // 녹음은 차례 하나에 파일 하나 — 묶음의 첫 줄에 올린다.

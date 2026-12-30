@@ -15,6 +15,7 @@ import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
+import { aheadApi } from '@/lib/screen-api';
 import { translate as t } from '@/lib/i18n';
 import {
   buildUpdate,
@@ -47,7 +48,7 @@ export default function JournalScreen() {
   const load = useCallback(async () => {
     setLoadFailed(false);
     try {
-      const found = await api.getPracticeJournal(practiceId);
+      const found = await aheadApi.getPracticeJournal(practiceId);
       if (mounted.current) setJournal(found);
     } catch {
       if (mounted.current) setLoadFailed(true);

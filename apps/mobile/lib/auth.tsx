@@ -20,6 +20,7 @@ import {
 } from '@/lib/api';
 import { ApiError, type MaintenanceNotice } from '@/lib/api-request';
 import type { ProfileGateStatus } from '@/lib/app-bootstrap';
+import { forgetPassedGate, readPassedGate, rememberPassedGate } from '@/lib/passed-gate';
 import { runLegacyScriptMigrationOnce } from '@/lib/reading/legacy-migration-runner';
 import { flushNoteRatings } from '@/lib/note-rating';
 import { flushReadingRatings } from '@/lib/reading-rating';
@@ -125,11 +126,9 @@ function authErrorCode(error: unknown): string {
 export type ConsentEntryState =
   | { status: 'checking'; entry: null; error: null }
   | { status: 'error'; entry: null; error: unknown }
-  | {
-      status: 'allowed' | 'decision_required';
-      entry: ConsentEntryResponse;
-      error: null;
-    };
+  /** 지난번에 통과한 것으로 먼저 연 동안에는 entry 가 비어 있고, 서버가 확인하면 채운다(lib/passed-gate). */
+  | { status: 'allowed'; entry: ConsentEntryResponse | null; error: null }
+  | { status: 'decision_required'; entry: ConsentEntryResponse; error: null };
 
 /** 서버에서 읽은 내 계정과 프로필. status가 프로필 게이트를 정한다. */
 export type ProfileState = {
@@ -329,9 +328,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(PROFILE_CHECKING);
   }, []);
 
+  // 동의 현황을 조용히 다시 읽는다 — 지난번에 통과한 것으로 홈을 먼저 연 뒤와 배경에서 돌아왔을 때. 앱을 켜 둔 채 새 버전을 묻기
+  // 시작한 시각을 넘긴 회원에게도 묻는다(SOMA-1194). 본문(약 70KB)은 판정이 바뀌었을 때만 받는다. 'checking' 을 거치지 않고 판정이
+  // 바뀔 때만 반영한다. 거치면 게이트 세대·복구(app/_layout)와 게이트 통과 효과(알림 동기화·업로드 비우기 등)가 돌아올 때마다 다시
+  // 돈다. 실패하면 아무것도 바꾸지 않는다. 다만 그사이 요청이 막혀 게이트가 닫혔는데 allowed 로 알아 팝업도 없으면 붙잡힌 요청이 풀릴
+  // 길이 없으니, 보이는 길로 다시 읽어 팝업을 띄운다.
+  const consentStatusRef = useRef(consentEntry.status);
+  consentStatusRef.current = consentEntry.status;
+  const recheckConsentEntryQuietly = useCallback(async () => {
+    const generation = consentLoadGeneration.current;
+    try {
+      const now = await consentEntrySession.recheck();
+      if (generation !== consentLoadGeneration.current) return;
+      if (now.entry_status === 'allowed') openConsentGate();
+      if (now.entry_status === consentStatusRef.current) {
+        setConsentEntry((known) => (known.status === 'allowed' && !known.entry ? { ...known, entry: now } : known));
+        return;
+      }
+      const entry = await consentEntrySession.refresh();
+      if (generation !== consentLoadGeneration.current) return;
+      setConsentEntry({ status: entry.entry_status, entry, error: null });
+    } catch {
+      if (
+        generation === consentLoadGeneration.current &&
+        consentGate.isClosed() &&
+        consentStatusRef.current === 'allowed'
+      ) {
+        void loadConsentEntry({ refresh: true }).catch(() => undefined);
+      }
+    }
+  }, [consentEntrySession, loadConsentEntry, openConsentGate]);
+
+  /** 홈을 먼저 그린 뒤 내 정보를 확인한다. 같으면 아무것도 바꾸지 않는다. */
+  const recheckMeQuietly = useCallback(async (shown: MeResponse) => {
+    const generation = profileLoadGeneration.current;
+    const me = await api.me().catch(() => null);
+    if (me && generation === profileLoadGeneration.current && JSON.stringify(me) !== JSON.stringify(shown)) applyMe(me);
+  }, [applyMe]);
+
   useEffect(() => {
     let active = true;
-    void loadTokens().then((hasToken) => {
+    void Promise.all([loadTokens(), readPassedGate()]).then(([hasToken, passed]) => {
       if (!active) return;
       if (!hasToken) {
         // 로그아웃한 폰에는 리마인드 알람이 없어야 한다. 옛 빌드가 로그인 없이 맞춰 둔 것도 걷는다.
@@ -340,8 +377,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('signedOut');
         return;
       }
-      setUser(getStoredUser());
+      const stored = getStoredUser();
+      setUser(stored);
       setStatus('signedIn');
+      if (passed && passed.id === stored?.id) {
+        // 지난번에 통과한 사람은 홈부터 그리고, 확인은 뒤에서 한다(lib/passed-gate).
+        openConsentGate();
+        setConsentEntry({ status: 'allowed', entry: null, error: null });
+        applyMe(passed);
+        void recheckConsentEntryQuietly();
+        void recheckMeQuietly(passed);
+        return;
+      }
       // 갱신 응답에는 동의 목록이 없으므로 앱을 열 때 미결정 동의와 프로필을 직접 읽는다.
       void loadConsentEntry().catch(() => undefined);
       void reloadProfile();
@@ -397,7 +444,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubDeactivated();
       unsubStoredUser();
     };
-  }, [loadConsentEntry, reloadProfile, resetConsentEntry, resetProfile]);
+  }, [applyMe, loadConsentEntry, openConsentGate, recheckConsentEntryQuietly, recheckMeQuietly, reloadProfile, resetConsentEntry, resetProfile]);
 
   // 푸시 토큰 등록은 보호 기능이다. 동의와 프로필이 끝난 뒤에만 서버가 받으므로, 게이트를
   // 통과한 순간과 (게이트가 이미 끝난 회원은) 앱을 열 때 등록한다. 서버의 알림 토글을 읽어
@@ -408,6 +455,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 앱을 켤 때는 홈 첫 화면에 필요한 기록을 다 받은 뒤에 맞춘다(lib/launch-splash afterHomeReady).
     if (gatePassed) void syncNotificationsAfterGate(afterHomeReady()).catch(() => undefined);
   }, [gatePassed, user?.id]);
+  // 다음에 켤 때 홈부터 열 사람(lib/passed-gate). 서버가 동의를 확인한 뒤에만 적고, 물을 것이 생기면 지운다.
+  const passedMe = gatePassed && consentEntry.entry ? profile.me : null;
+  const hasToAsk = consentEntry.status === 'decision_required' || profile.status === 'required';
+  useEffect(() => {
+    if (passedMe) void rememberPassedGate(passedMe).catch(() => undefined);
+    else if (hasToAsk) void forgetPassedGate().catch(() => undefined);
+  }, [passedMe, hasToAsk]);
 
   // 0.1.0 이전 앱이 기기에 남긴 대본은 게이트를 지난 뒤 한 번 서버로 옮긴다(reading.script). 보호 기능이라
   // 그 전에는 서버가 받지 않는다. 실패한 대본은 기기에 남아 다음 실행에 다시 한다. 기다리지 않는다.
@@ -443,33 +497,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void flushLibraryUploads(videoOwner);
     void removeOldVideos();
   }, [videoOwner]);
-
-  // 배경에서 돌아오면 동의 현황을 조용히 다시 읽는다 — 앱을 켜 둔 채 새 버전을 묻기 시작한 시각을 넘긴 회원에게도 묻는다
-  // (SOMA-1194). 본문은 판정이 바뀌었을 때만 받는다. 'checking' 을 거치지 않고 판정이 바뀔 때만 반영한다. 거치면 게이트 세대·복구(app/_layout)와 게이트 통과
-  // 효과(알림 동기화·업로드 비우기 등)가 돌아올 때마다 다시 돈다. 실패하면 아무것도 바꾸지 않는다. 다만 그사이 요청이 막혀
-  // 게이트가 닫혔는데 allowed 로 알아 팝업도 없으면 붙잡힌 요청이 풀릴 길이 없으니, 보이는 길로 다시 읽어 팝업을 띄운다.
-  const consentStatusRef = useRef(consentEntry.status);
-  consentStatusRef.current = consentEntry.status;
-  const recheckConsentEntryQuietly = useCallback(async () => {
-    const generation = consentLoadGeneration.current;
-    try {
-      const status = await consentEntrySession.recheckStatus();
-      if (generation !== consentLoadGeneration.current) return;
-      if (status === 'allowed') openConsentGate();
-      if (status === consentStatusRef.current) return;
-      const entry = await consentEntrySession.refresh();
-      if (generation !== consentLoadGeneration.current) return;
-      setConsentEntry({ status: entry.entry_status, entry, error: null });
-    } catch {
-      if (
-        generation === consentLoadGeneration.current &&
-        consentGate.isClosed() &&
-        consentStatusRef.current === 'allowed'
-      ) {
-        void loadConsentEntry({ refresh: true }).catch(() => undefined);
-      }
-    }
-  }, [consentEntrySession, loadConsentEntry, openConsentGate]);
 
   // 점검 동안 동의·프로필 읽기가 실패해 있다. 풀린 뒤 그대로 두면 홈에 「불러오지 못했어요」가 뜬다.
   const recheckMaintenance = useCallback(async () => {

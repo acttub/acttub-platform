@@ -5,7 +5,8 @@ import HomeScreen from '@/app/(tabs)/index';
 import { AnnouncementPoster } from '@/components/announcement-poster';
 import { SpotlightHost } from '@/components/spotlight-guide';
 import { api } from '@/lib/api';
-import { noteWrite } from '@/lib/last-reads';
+import { readHomeBoard, writeHomeBoard } from '@/lib/home-snapshot';
+import { noteWrite, resetLastReads } from '@/lib/last-reads';
 import { kstDayKey } from '@/lib/kst';
 import { hasSeenSpotlight, hasSeenTutorial, markSpotlightSeen, markTutorialSeen } from '@/lib/guide-state';
 import { rememberPracticeDays, sessionPracticeDays } from '@/lib/practice-days';
@@ -59,6 +60,11 @@ jest.mock('@/lib/api', () => ({
   },
 }));
 jest.mock('@/lib/community-post-seed', () => ({ seedCommunityPost: jest.fn() }));
+jest.mock('@/lib/home-snapshot', () => ({
+  ...jest.requireActual('@/lib/home-snapshot'),
+  readHomeBoard: jest.fn(async () => null),
+  writeHomeBoard: jest.fn(async () => undefined),
+}));
 jest.mock('@/hooks/use-waiting-upload', () => ({ useWaitingUpload: () => mockWaitingUpload }));
 jest.mock('@/components/home-upload-card', () => {
   const { Text } = require('react-native');
@@ -554,6 +560,49 @@ describe('게시판 · 인기 글', () => {
     await fireEvent.press(screen.getByText('다시 시도'));
     expect(await screen.findByText('다시 받은 글')).toBeOnTheScreen();
     expect(communityPosts).toHaveBeenCalledTimes(2);
+  });
+
+  test('앱을 켜면 지난번 글을 먼저 보이고, 새 글을 받으면 바꾸고 다음을 위해 남긴다', async () => {
+    practiced();
+    (mockAuth.profile as { status?: string }).status = 'complete';
+    (readHomeBoard as jest.Mock).mockResolvedValueOnce([post('old', { title: '지난번 글' })]);
+    let answer: (value: unknown) => void = () => undefined;
+    communityPosts.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await render(<HomeScreen />);
+    expect(await screen.findByText('지난번 글')).toBeOnTheScreen();
+
+    const posts = [post('new', { title: '새 글' })];
+    await act(async () => answer({ posts, next_cursor: null }));
+    expect(screen.getByText('새 글')).toBeOnTheScreen();
+    expect(screen.queryByText('지난번 글')).not.toBeOnTheScreen();
+    expect(writeHomeBoard).toHaveBeenLastCalledWith('u1', posts);
+  });
+
+  test('보이던 글은 연결 문제로 못 받으면 그대로 두고, 볼 수 없게 됐으면(403) 안내로 바꾼다', async () => {
+    practiced();
+    (mockAuth.profile as { status?: string }).status = 'complete';
+    const { ApiError } = jest.requireActual('@/lib/api-request');
+    (readHomeBoard as jest.Mock).mockResolvedValue([post('old', { title: '지난번 글' })]);
+    communityPosts.mockRejectedValueOnce(new Error('network'));
+    await render(<HomeScreen />);
+    expect(await screen.findByText('지난번 글')).toBeOnTheScreen();
+    expect(screen.queryByText('게시판을 불러오지 못했어요')).not.toBeOnTheScreen();
+
+    communityPosts.mockRejectedValueOnce(new ApiError(403, 'member_only', 'member_only'));
+    await act(async () => void mockFocusEffect());
+    await waitFor(() => expect(screen.queryByText('지난번 글')).not.toBeOnTheScreen());
+    (readHomeBoard as jest.Mock).mockResolvedValue(null);
+  });
+
+  test('답을 받는 사이 로그아웃했으면 기기에 남기지 않는다', async () => {
+    practiced();
+    (writeHomeBoard as jest.Mock).mockClear();
+    let answer: (value: unknown) => void = () => undefined;
+    communityPosts.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await render(<HomeScreen />);
+    resetLastReads();
+    await act(async () => answer({ posts: [post('late')], next_cursor: null }));
+    expect(writeHomeBoard).not.toHaveBeenCalled();
   });
 
   test('받는 동안은 게시판 줄 모양 뼈대를 보인다', async () => {

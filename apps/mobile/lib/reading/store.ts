@@ -271,6 +271,16 @@ export async function loadIntoCurrent(id: string): Promise<SavedScript | null> {
   }
 }
 
+/** 현재 대본을 서버에서 다시 읽는다. 읽는 사이 대본을 고쳤거나 다른 대본을 열었으면 받은 답을 버리고 null 이다. */
+export async function refreshCurrent(): Promise<SavedScript | null> {
+  const before = current;
+  if (!before) return null;
+  const fresh = toSavedScript(await server().get(before.id), prefsOf(before));
+  if (current !== before) return null;
+  current = fresh;
+  return fresh;
+}
+
 /** 현재 대본에 부분 수정을 적용한다. 기기가 기억할 것은 저장소에도 적는다. */
 export async function updateCurrent(patch: Partial<SavedScript>): Promise<void> {
   if (!current) return;

@@ -60,6 +60,21 @@ test('새 답이 지난번 홈보다 먼저 왔으면 덮지 않는다', async (
 });
 
 test.each([
+  ['실패가 나중에 와도', true],
+  ['실패가 먼저 와도', false],
+])('연결이 끊긴 채 앱을 켜면 %s 지난번 홈을 보인다', async (_name, snapshotFirst) => {
+  let snap: (v: unknown) => void = () => undefined;
+  let fail: (e: Error) => void = () => undefined;
+  (readHomeSnapshot as jest.Mock).mockReturnValue(new Promise((r) => (snap = r)));
+  calls.practiceDays.mockReturnValue(new Promise((_, r) => (fail = r)));
+  const { result } = await renderHook(() => useHomeRecords({ gateOpen: true, userId: 'u1' }));
+  const steps = [async () => snap(snapshot), async () => fail(new Error('offline'))];
+  for (const step of snapshotFirst ? steps : steps.reverse()) await act(step);
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(days(result)).toEqual(['2026-12-01T03:00:00Z']);
+});
+
+test.each([
   ['연습 묶음', 'listPracticeGroups', false],
   ['대본 목록', 'listReadingScripts', true],
   ['연습한 날', 'practiceDays', true],

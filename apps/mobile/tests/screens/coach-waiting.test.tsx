@@ -62,6 +62,24 @@ jest.mock('expo-router/react-navigation', () => ({
   usePreventRemove: jest.fn(),
 }));
 jest.mock('@/components/mic-button', () => ({ MicButton: () => null }));
+// 「광고 보고 1회 더」를 끝까지 본 것처럼 onRewarded 를 부르는 버튼으로 바꾼다. 확인창 자체는 tests/components/coaching-limit-sheet.test.tsx 가 본다.
+jest.mock('@/components/pro-ui', () => {
+  const { Pressable, Text } = require('react-native');
+  return {
+    ...jest.requireActual('@/components/pro-ui'),
+    CoachingLimitSheet: ({ visible, from, onClose, onRewarded }: { visible: boolean; from: string; onClose: () => void; onRewarded?: () => void }) =>
+      visible ? (
+        <>
+          <Pressable accessibilityRole="button" onPress={onRewarded}>
+            <Text>{`광고 다 봄(${from})`}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={onClose}>
+            <Text>나중에</Text>
+          </Pressable>
+        </>
+      ) : null,
+  };
+});
 jest.mock('@/lib/notifications', () => ({
   hideForegroundPush: () => () => undefined,
   onPushReceived: (listener: (data: unknown) => void) => {
@@ -185,6 +203,7 @@ beforeEach(async () => {
   mockLoop.getConversation.mockResolvedValue(conv());
   mockLoop.startConversation.mockResolvedValue({ conversation: conv(), message: QUESTION, note: null });
   mockLoop.getPracticeAnalysis.mockRejectedValue(new Error('analysis_not_found'));
+  mockLoop.getPracticeNote.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -335,14 +354,20 @@ describe('기다리는 동안', () => {
     expect(screen.queryByText('분석을 그만둘까요?')).not.toBeOnTheScreen();
   });
 
-  test('시간이 지나면 단계 문구가 넘어가고 4초마다 다시 읽는다', async () => {
+  test('시간이 지나면 단계 문구가 넘어가고 0.3초, 1초, 그다음부터 4초마다 다시 읽는다', async () => {
     jest.useFakeTimers();
     await render(<CoachScreen />);
     expect(await screen.findByText(STAGES[0])).toBeOnTheScreen();
     expect(getStatus).toHaveBeenCalledTimes(1);
 
-    await act(async () => jest.advanceTimersByTime(4_000));
+    await act(async () => jest.advanceTimersByTime(300));
     expect(getStatus).toHaveBeenCalledTimes(2);
+    await act(async () => jest.advanceTimersByTime(1_000));
+    expect(getStatus).toHaveBeenCalledTimes(3);
+    await act(async () => jest.advanceTimersByTime(3_900));
+    expect(getStatus).toHaveBeenCalledTimes(3);
+    await act(async () => jest.advanceTimersByTime(100));
+    expect(getStatus).toHaveBeenCalledTimes(4);
 
     await act(async () => jest.advanceTimersByTime(17_000));
     expect(screen.getByText(STAGES[1])).toBeOnTheScreen();
@@ -658,6 +683,26 @@ describe('다시 시도', () => {
 
     await fireEvent.press(screen.getByText('다시 시도'));
     expect(await screen.findByText(message, { exact: false })).toBeOnTheScreen();
+  });
+
+  test('오늘 무료 코칭을 다 썼으면 한도 안내를 띄우고, 한 번 더 받으면 같은 요청으로 다시 분석한다', async () => {
+    const retry = api.retryPracticeAnalysis as jest.Mock;
+    retry.mockRejectedValueOnce(serverError(429, 'free_daily_coaching_limit'));
+    await renderFailed();
+
+    await fireEvent.press(screen.getByText('다시 시도'));
+    await fireEvent.press(await screen.findByText('나중에'));
+    expect(screen.queryByText('광고 다 봄(retry)')).not.toBeOnTheScreen();
+    expect(screen.getByText('다시 시도')).toBeOnTheScreen();
+    expect(screen.queryByText('다시 시도하지 못했어요', { exact: false })).not.toBeOnTheScreen();
+
+    retry.mockRejectedValueOnce(serverError(429, 'free_daily_coaching_limit')).mockResolvedValueOnce(undefined);
+    await fireEvent.press(screen.getByText('다시 시도'));
+    getStatus.mockResolvedValue(status());
+    await fireEvent.press(await screen.findByText('광고 다 봄(retry)'));
+    expect(await screen.findByText(STAGES[0])).toBeOnTheScreen();
+    const ids = retry.mock.calls.map(([, options]) => options.requestId);
+    expect(ids).toEqual([ids[0], ids[0], ids[0]]);
   });
 
   test('코드 없는 실패면 다시 누를 때 같은 요청 id 를, 요청이 바뀌었다는 거절 뒤에는 새 id 를 쓴다', async () => {

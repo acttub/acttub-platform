@@ -17,7 +17,9 @@ import { radius, space, type } from '@/constants/tokens';
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { browseFailure, browseFailureMessage } from '@/lib/challenge/browse';
+import { openEntry } from '@/lib/challenge/opening';
 import { reactFailure, reactFailureMessage } from '@/lib/challenge/react';
 import type { EntryCard } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
@@ -33,7 +35,7 @@ import { translate as t } from '@/lib/i18n';
 type SavedItem = Omit<EntryCard, 'is_new'>;
 const entryIdOf = (entry: SavedItem) => entry.id;
 const fetchMine = async (cursor?: string): Promise<Page<SavedItem>> => {
-  const page = await api.listMyChallengeEntries(undefined, cursor);
+  const page = await screenApi.listMyChallengeEntries(undefined, cursor);
   return { items: page.entries, next: page.next_cursor };
 };
 
@@ -46,7 +48,7 @@ export default function SavedVideosScreen() {
   const [unsaveError, setUnsaveError] = useState<string | null>(null);
 
   const fetchSaved = useCallback(async (cursor?: string): Promise<Page<SavedItem>> => {
-    const page = await api.listSavedEntries(cursor);
+    const page = await screenApi.listSavedEntries(cursor);
     return {
       items: page.entries,
       next: page.next_cursor,
@@ -82,6 +84,7 @@ export default function SavedVideosScreen() {
 
   const open = (entry: SavedItem) => {
     logEvent('saved_video_open', { id: entry.id, tab });
+    openEntry(entry);
     router.push({ pathname: '/challenge-play', params: { entryId: entry.id } });
   };
 

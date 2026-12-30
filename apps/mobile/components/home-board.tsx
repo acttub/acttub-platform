@@ -10,6 +10,7 @@ import { space, type } from '@/constants/tokens';
 import { bodyPreview, boardFailureMessage, categoryLabel, hasPostTitle, postHeading, type BoardFailure, type CommunityPost } from '@/lib/community';
 import { HOME_BOARD_CATEGORIES, latestByCategory, popularPosts } from '@/lib/home-board';
 import { translate as t } from '@/lib/i18n';
+import { openAhead, pressAhead } from '@/lib/open-ahead';
 import { postedAtLabel } from '@/lib/time-label';
 
 /** 홈이 받은 게시판 첫 쪽. null 은 처음 받는 중이다. 다시 받는 동안에는 보던 값을 그대로 둔다. */
@@ -99,6 +100,7 @@ export function HomeBoard({
               <Animated.View key={post.id} entering={entering}>
                 <Pressable
                   onPress={() => onOpen(post, 'latest')}
+                  {...pressAhead(() => openAhead.post(post.id))}
                   accessibilityRole="button"
                   accessibilityLabel={`${categoryLabel(post.category_slug, post.category_name)} · ${postHeading(post)}`}
                   ph-label="home_board_latest"
@@ -123,6 +125,7 @@ export function HomeBoard({
               <Animated.View key={post.id} entering={entering}>
                 <Pressable
                   onPress={() => onOpen(post, 'popular')}
+                  {...pressAhead(() => openAhead.post(post.id))}
                   accessibilityRole="button"
                   ph-label="home_board_popular"
                   style={({ pressed }) => [styles.popularRow, i > 0 && styles.divider, pressed && styles.pressed]}>

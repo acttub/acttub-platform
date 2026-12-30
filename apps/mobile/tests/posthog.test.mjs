@@ -58,17 +58,15 @@ function fakeSdk() {
 const ON = { on: true, key: 'phc_test' };
 const OFF = { on: false };
 
-test('decidePostHog: 운영 API·키·현재 판 동의가 모두 있을 때만 켠다', () => {
+test('decidePostHog: 운영 API·키·지금 버전의 동의가 모두 있을 때만 켠다', () => {
   const cases = [
-    [{ productionApi: true, key: 'phc_test', consent: 'allowed' }, { on: true, key: 'phc_test' }],
-    [{ productionApi: true, key: ' phc_test\n', consent: 'allowed' }, { on: true, key: 'phc_test' }],
-    [{ productionApi: true, key: undefined, consent: 'allowed' }, { on: false }],
-    [{ productionApi: true, key: '', consent: 'allowed' }, { on: false }],
-    [{ productionApi: true, key: '   ', consent: 'allowed' }, { on: false }],
-    [{ productionApi: false, key: 'phc_test', consent: 'allowed' }, { on: false }],
-    [{ productionApi: true, key: 'phc_test', consent: 'checking' }, { on: false }],
-    [{ productionApi: true, key: 'phc_test', consent: 'error' }, { on: false }],
-    [{ productionApi: true, key: 'phc_test', consent: 'decision_required' }, { on: false }],
+    [{ productionApi: true, key: 'phc_test', consented: true }, { on: true, key: 'phc_test' }],
+    [{ productionApi: true, key: ' phc_test\n', consented: true }, { on: true, key: 'phc_test' }],
+    [{ productionApi: true, key: undefined, consented: true }, { on: false }],
+    [{ productionApi: true, key: '', consented: true }, { on: false }],
+    [{ productionApi: true, key: '   ', consented: true }, { on: false }],
+    [{ productionApi: false, key: 'phc_test', consented: true }, { on: false }],
+    [{ productionApi: true, key: 'phc_test', consented: false }, { on: false }],
   ];
   for (const [input, expected] of cases) {
     assert.deepEqual(decidePostHog(input), expected, JSON.stringify(input));

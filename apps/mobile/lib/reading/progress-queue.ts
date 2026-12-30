@@ -20,6 +20,8 @@ export type ProgressQueueDependencies = {
   /** 서버가 이미 아는 순번. 이어하기는 회차의 progress_seq 부터 잇는다. */
   initialSeq?: number;
   retryDelayMs?: number;
+  /** 마지막으로 보낸 뒤 이만큼은 모았다가 한 번에 보낸다. 완료와 flush·나가기는 기다리지 않는다. */
+  holdMs?: () => number;
   maxRetryDelayMs?: number;
   /** 409 session_closed — 회차가 끝났다. 화면이 안내한다. */
   onClosed?: () => void;
@@ -40,6 +42,7 @@ export function createProgressQueue(deps: ProgressQueueDependencies) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   let retired = false;
+  let sentAt = Number.NEGATIVE_INFINITY;
   let gate: Promise<void> | null = deps.after ?? null;
   /** 이 큐가 저장에 성공한 줄의 말한 것. */
   const saved = new Map<string, string>();
@@ -51,6 +54,27 @@ export function createProgressQueue(deps: ProgressQueueDependencies) {
     if (pending !== null || inFlight) return;
     const list = waiters.splice(0);
     for (const w of list) w();
+  }
+
+  function cancelTimer(): void {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  }
+
+  function drainAfter(delay: number): void {
+    cancelTimer();
+    timer = setTimeout(() => {
+      timer = null;
+      void drain();
+    }, delay);
+  }
+
+  /** 모으는 시간이 남았으면 그 뒤에, 아니면 지금 보낸다. 완료와 나가기는 모으지 않는다. */
+  function drainWhenDue(): void {
+    const left = pending?.complete || retired || waiters.length > 0 ? 0 : sentAt + (deps.holdMs?.() ?? 0) - Date.now();
+    if (left > 0) return drainAfter(left);
+    cancelTimer();
+    void drain();
   }
 
   async function drain(): Promise<void> {
@@ -67,6 +91,7 @@ export function createProgressQueue(deps: ProgressQueueDependencies) {
     }
     const payload = pending;
     pending = null;
+    sentAt = Date.now();
     const body: ProgressBody = { progress_seq: ++seq, ...payload };
     if (payload.line_results) body.line_results = payload.line_results.filter((r) => saved.get(r.line_id) !== r.said);
     try {
@@ -87,15 +112,11 @@ export function createProgressQueue(deps: ProgressQueueDependencies) {
         // 다시 시도 — 그사이 새 위치가 들어왔으면 그것이 이긴다.
         pending ??= payload;
         attempt += 1;
-        const delay = Math.min(maxDelay, baseDelay * 2 ** (attempt - 1));
-        timer = setTimeout(() => {
-          timer = null;
-          void drain();
-        }, delay);
+        drainAfter(Math.min(maxDelay, baseDelay * 2 ** (attempt - 1)));
       }
     } finally {
       inFlight = false;
-      if (pending !== null && timer === null) void drain();
+      if (pending !== null && timer === null) drainWhenDue();
       settleWaiters();
     }
   }
@@ -106,15 +127,18 @@ export function createProgressQueue(deps: ProgressQueueDependencies) {
       if (disposed || retired) return;
       pending = { ...(pending ?? {}), ...payload };
       if (pending.complete) deps.completion?.keep({ progress_seq: seq + 1, ...pending });
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
+      drainWhenDue();
+    },
+    /** 모으던 것을 지금 보낸다 — 멈출 때와 앱을 내릴 때. */
+    flush(): void {
+      if (pending === null || inFlight) return;
+      cancelTimer();
       void drain();
     },
     /** 밀린 저장이 다 나갈 때까지(버린 뒤라면 보내던 요청이 끝날 때까지). 테스트와 나가기가 기다린다. */
     flushed(): Promise<void> {
       if (pending === null && !inFlight) return Promise.resolve();
+      if (attempt === 0) this.flush();
       return new Promise((resolve) => waiters.push(resolve));
     },
     /** 지금까지 쓴 순번. 같은 회차의 다음 큐가 이보다 큰 순번부터 보낸다. */
@@ -124,11 +148,11 @@ export function createProgressQueue(deps: ProgressQueueDependencies) {
     /** 새 저장은 받지 않고 남은 것만 보낸다. 끊긴 채면 모두 RETIRED_SEND_ATTEMPTS 번 보내 보고 그만둔다. */
     retire(): void {
       retired = true;
+      if (attempt === 0) this.flush();
     },
     dispose(): void {
       disposed = true;
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
+      cancelTimer();
       pending = null;
       settleWaiters();
     },

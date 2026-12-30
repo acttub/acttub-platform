@@ -6,6 +6,7 @@ import {
   RequestAbortError,
   createApiRequestClient,
 } from '../lib/api-request.ts';
+import { dropTouched } from '../lib/kept-reads.ts';
 
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -577,6 +578,17 @@ test('SOMA-829: 동시에 나간 같은 GET은 한 번만 보내고 응답 사�
 
   await client.request('/v2/practices');
   assert.equal(calls.filter((c) => c === 'GET /v2/practices').length, 2);
+});
+
+test('쓰기 앞에 나간 GET에는 쓰기 뒤의 같은 GET을 합치지 않는다', async () => {
+  const replies = [];
+  const { client } = createClient(() => new Promise((resolve) => replies.push(resolve)), createTokenState());
+  const reads = [client.request('/v2/practices')];
+  dropTouched('/v2/practices/p1/note/rating');
+  reads.push(client.request('/v2/practices'), client.request('/v2/practices'));
+  await new Promise((resolve) => setImmediate(resolve));
+  replies.forEach((reply, i) => reply(jsonResponse({ n: i })));
+  assert.deepEqual(await Promise.all(reads), [{ n: 0 }, { n: 1 }, { n: 1 }]);
 });
 
 test('SOMA-829: POST와 취소 신호가 있는 GET은 합치지 않는다', async () => {

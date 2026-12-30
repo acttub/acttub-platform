@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api-request';
 import { getCurrentSession, resetReadingState } from '@/lib/reading/store';
 import type { SessionRecording } from '@/lib/reading/types';
 
-import { openFixtureScript, sessionDetail } from './fixtures';
+import { openFixtureScript, scriptDetail, sessionDetail } from './fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
@@ -124,6 +124,15 @@ test('진행 중 회차는 구간·배역·시간과 이어 할 줄을 보이고
   await fireEvent.press(screen.getByText('이어서 연습 · 1/3개'));
   expect(mockRouter.push).toHaveBeenCalledWith('/reading/play');
   expect(getCurrentSession()).toEqual(detail);
+});
+
+test('수백 줄 회차는 처음에 앞쪽만 그린다', async () => {
+  const { server } = await openFixtureScript(scriptDetail(Array.from({ length: 400 }, (_, i) => ['dialogue', i % 2 ? '서연' : '민재', `대사 ${i + 1}`] as const) as never));
+  server.getSession.mockResolvedValue(sessionDetail({ start_line_id: 'l1', end_line_id: 'l400' }));
+  await render(<ReadingSession />);
+
+  expect(await screen.findByText('대사 1')).toBeOnTheScreen();
+  expect(screen.getAllByText(/^대사 \d+$/).length).toBeLessThan(100);
 });
 
 test('끝난 회차는 같은 배역·구간으로 새 연습을 연다', async () => {

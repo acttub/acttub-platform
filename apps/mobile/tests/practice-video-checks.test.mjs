@@ -37,6 +37,13 @@ test('practice.start: 영상 오류 문구에 서버 코드를 보이지 않는�
   assert.equal(videoErrorMessage(new ApiError(503, '연결이 불안정해요.', 'x')), '연결이 불안정해요.');
 });
 
+test('practice.record: 서버의 영상 확인이 밀리면(503 video_check_busy) 대기열이 적은 코드로도 같은 문구다', () => {
+  const error = new ApiError(503, 'x', 'video_check_busy', 'video_check_busy', { detail: 'video_check_busy' });
+  assert.equal(videoErrorCodeOf(error), 'video_check_busy');
+  assert.equal(videoErrorMessage(error), '영상 확인이 밀려 있어요. 올린 영상은 그대로니 잠시 뒤 다시 시도해 주세요.');
+  assert.equal(videoErrorMessage('video_check_busy'), videoErrorMessage(error));
+});
+
 test('앱 촬영은 720p·2Mbps라 5분을 찍어도 원본이 100MiB 안이다 — 줄이기가 실패해도 원본으로 올라간다(SOMA-737 후속)', () => {
   assert.equal(RECORD_VIDEO_QUALITY, '720p');
   const AUDIO_BPS_MARGIN = 256_000;

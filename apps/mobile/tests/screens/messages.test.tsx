@@ -6,14 +6,15 @@ import ConversationScreen from '@/app/messages/[id]';
 import MessagesScreen from '@/app/messages/index';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { dropTouched, keptRead, resetKeptReads } from '@/lib/kept-reads';
 import { resetMessageBoxes } from '@/lib/message-box';
 import { hideForegroundPush } from '@/lib/notifications';
 import type { DirectConversation, DirectMessage } from '@/lib/messages';
 
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 let mockParams: Record<string, string> = { id: 'c1' };
-/** 지금 화면이 건 포커스 효과. 부르면 화면으로 돌아온 것과 같다. */
-const mockFocus = new Set<() => void | (() => void)>();
+/** 지금 화면이 건 포커스 효과. 부르면 화면을 떠났다가 돌아온 것과 같다. */
+const mockFocus = new Set<() => void>();
 jest.mock('expo-router', () => {
   const { useEffect } = require('react');
   return {
@@ -21,10 +22,14 @@ jest.mock('expo-router', () => {
     useLocalSearchParams: () => mockParams,
     useFocusEffect: (effect: () => void | (() => void)) =>
       useEffect(() => {
-        mockFocus.add(effect);
-        const leave = effect();
+        let leave = effect();
+        const back = () => {
+          leave?.();
+          leave = effect();
+        };
+        mockFocus.add(back);
         return () => {
-          mockFocus.delete(effect);
+          mockFocus.delete(back);
           leave?.();
         };
       }, [effect]),
@@ -144,12 +149,12 @@ describe('대화방', () => {
     expect(await screen.findByText('같이 읽어요')).toBeOnTheScreen();
 
     mocked(api.conversation).mockRejectedValue(new Error('offline'));
-    await act(async () => mockFocus.forEach((effect) => effect()));
+    await act(async () => mockFocus.forEach((back) => back()));
     expect(api.conversation).toHaveBeenCalledTimes(2);
     expect(screen.getByText('같이 읽어요')).toBeOnTheScreen();
 
     mocked(api.conversation).mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
-    await act(async () => mockFocus.forEach((effect) => effect()));
+    await act(async () => mockFocus.forEach((back) => back()));
     expect(screen.queryByText('같이 읽어요')).not.toBeOnTheScreen();
   });
 
@@ -323,6 +328,40 @@ describe('대화방', () => {
     await waitFor(() => expect(api.reportConversation).toHaveBeenCalledWith('c1', { reason: 'abuse' }));
     expect(logEvent).toHaveBeenCalledWith('dm_report', { reason: 'abuse' });
     expect(await screen.findByText('신고를 접수했어요')).toBeOnTheScreen();
+  });
+
+  test('다시 연 대화는 보던 메시지를 먼저 그리고, 읽음을 보내는 사이에 받은 새 메시지를 바로 붙인다', async () => {
+    jest.useFakeTimers();
+    resetKeptReads();
+    try {
+      let sent = [message('m1', '같이 읽어요', false, 1)];
+      const answer = <T,>(value: () => T) => new Promise<T>((resolve) => setTimeout(() => resolve(value()), 80));
+      const path = '/v2/messages/conversations/c1';
+      mocked(api.listMessages).mockImplementation(() =>
+        keptRead('screen', path, `${path}/messages`, () => answer(() => ({ messages: sent, next_cursor: null })), JSON.stringify),
+      );
+      mocked(api.markConversationRead).mockImplementation(() => {
+        const read = answer(() => undefined);
+        dropTouched(`${path}/read`, read);
+        return read;
+      });
+      const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+      const { unmount } = await render(<ConversationScreen />);
+      await pass(2_000);
+      await unmount();
+
+      sent = [message('m3', '방금 온 메시지', false, 3), ...sent];
+      await render(<ConversationScreen />);
+      await pass(0);
+      expect(screen.getByText('같이 읽어요')).toBeOnTheScreen();
+      expect(screen.queryByText('방금 온 메시지')).not.toBeOnTheScreen();
+      // 5초마다 묻는 차례를 기다리지 않는다.
+      await pass(300);
+      expect(screen.getByText('방금 온 메시지')).toBeOnTheScreen();
+      expect(api.markConversationRead).toHaveBeenLastCalledWith('c1', 'm3');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('화면에 있는 동안 몇 초마다 새 메시지를 받아 붙이고 읽음을 남긴다', async () => {
