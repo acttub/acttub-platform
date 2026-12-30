@@ -5,7 +5,8 @@
 - 도입: 1.0.x (SOMA-818). 서버 플래그 `BILLING_APP_ENABLED`(기본 false) 뒤에 있다.
 - 화면: pen ⑥ Pro · 안내(P0xJ9), 오늘 무료 코칭 다 씀(a5y1Qr), 무료 대본 3개(WLdNc), 결제 창(t2V04c, 토스 화면), 외부 결제 안내
   (hD5to, iOS), 결제 완료(kqeG6), 설정 · 구독 관리(GmTw6), 결제하지 못했어요(ETD1H), 지금 대본과 바꾸기 확인(K7q5Vk)
-- 테이블: `billing_subscriptions`·`billing_checkouts`·`billing_payments`(V64), 요금제 열 `plan`(V92, SOMA-1068), 결제 효과 열 `effect`(V116, SOMA-1284)
+- 테이블: `billing_subscriptions`·`billing_checkouts`·`billing_payments`(V64), 요금제 열 `plan`(V92, SOMA-1068), 결제 효과 열 `effect`(V116, SOMA-1284),
+  스토어 조회 순번 `billing_store_reads`(V127)
 
 ## 기능
 Pro 는 월 3,900원(부가세 포함) 구독이다(연 구독은 아래 개정 절). 결제는 출처별로 받는다. 웹은 토스페이먼츠 자동결제(카드 등록 →
@@ -184,6 +185,11 @@ TRANSFER 웹훅으로 양쪽을 다시 읽는다(옛 계정은 expired).
 `POST /v2/billing/store/sync`(로그인 필요, 앱 헤더·동의 게이트 안, 본문 없음) → `GET /v2/billing/me` 와 같은 모양. 앱은 구매·복원 뒤(네트워크·5xx 는
 재시도, 결제 직후 아직 Pro 가 아니면 잠깐 뒤 다시) 부르고 응답의 `pro` 로만 화면을 바꾼다. 서버는 RevenueCat `GET /v1/subscribers/{user id}`(비밀 키)로
 entitlement 를 읽어 사람당 한 줄을 덮어쓴다 — 여러 번 불러도 결과가 같다(멱등).
+- 겹친 조회의 순서: 동기화·웹훅이 RevenueCat 을 읽기 직전에 서버가 그 사람의 조회 순번을 DB 에서 받는다(서버가 여럿이어도 같다). 뒤에
+  시작한 조회의 결과가 이미 반영됐으면 먼저 시작한 조회의 응답은 늦게 와도 쓰지 않는다 — 갱신된 기간·상태가 옛 응답으로 돌아가지 않는다.
+  구독 없음·끝난 옛 구매·토스로 이용 중이라 쓸 것이 없는 응답도 반영된 결과로 센다. 실패한 조회는 세지 않아 앞서 시작한 조회의 응답을
+  막지 않는다. 버린 응답의 동기화는 오류 없이 지금 상태를 돌려주고, 토스로 이용 중이어도 409 로 보지 않는다. 차례대로 온 최신 응답은
+  기간이 짧아지거나 환불·복원이어도 그대로 쓴다.
 - 404 `billing_unavailable`(앱 결제 꺼짐), 403 `billing_member_required`, 409 `already_subscribed`(토스로 이용 중인데 스토어 구독도 유효 — 토스 줄은 그대로),
   503 `store_unavailable`(RevenueCat 꺼짐·키 거부), 502 `store_upstream_error`(RevenueCat 조회 실패 — 앱이 다시 시도), 429.
 

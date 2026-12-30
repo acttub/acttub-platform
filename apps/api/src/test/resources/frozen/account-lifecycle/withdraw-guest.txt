@@ -55,6 +55,9 @@ billing_pro_grants: 2행 → 1행
   user_id=본인: 1 → 0
   user_id=남: 1 → 1
   - <본인/Pro 지급>
+billing_store_reads: 2행 → 2행
+  user_id=본인: 1 → 1
+  user_id=남: 1 → 1
 billing_subscriptions: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1

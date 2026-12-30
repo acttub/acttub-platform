@@ -198,6 +198,7 @@ final class AccountLifecycleSeed {
                 """, id(who + "/결제"), subscription, user, "order-" + who, at(Duration.ofDays(-5)), at(Duration.ofDays(25)));
         jdbc.update("INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason) VALUES (?,?,?,?,'promo')",
                 id(who + "/Pro 지급"), user, at(Duration.ofDays(-5)), at(Duration.ofDays(25)));
+        jdbc.update("INSERT INTO billing_store_reads(user_id,issued,applied) VALUES (?,2,1)", user);
         // 보상형 광고로 받은 코칭 1회(SOMA-1067)와 내 초대 코드(SOMA-865). 넣은 초대 기록은 상대가 있어야 해 cross 에서 심는다.
         jdbc.update("INSERT INTO coaching_rewards(transaction_id,user_id,request_id,created_at) VALUES (?,?,?,?)",
                 "reward-" + who, user, id(who + "/광고 보상/요청"), at(Duration.ofHours(-3)));

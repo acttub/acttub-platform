@@ -1573,6 +1573,12 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   RevenueCat 호출은 `StoreGateways.RevenueCatGateway` Port 뒤라 `StoreBillingServiceTest` 가 가짜 값으로 상태 매핑(만료·환불·결제 문제·유예)·
   멱등·이전(TRANSFER)·토스 보호·샌드박스 차단을 본다. 스토어 구독의 Pro 는 active 여도 기간이 지나면 끝난다(`BillingRules.pro(.., provider)`).
   새 오류 코드는 `ErrorContractInventoryTest` 표에 있다.
+- 스토어 조회 순번(V127 `billing_store_reads`, `BillingStoreReadEntity`): 겹친 동기화·웹훅에서 먼저 시작한 RevenueCat 조회의 응답이 늦게 와 새
+  상태를 되돌리지 않게, 조회 직전에 활성 계정에만 `issued` 를 하나 올려 순번을 받는다(native `insert … select … on conflict do update …
+  returning`, 짧은 한 문장). RevenueCat 호출은 트랜잭션 밖이다. 결과는 `AccountRowLock#lockActive` 로 계정 행을 잡고 `applied < 순번` 인
+  조건부 UPDATE(HQL)로 `applied` 를 올린 뒤 같은 트랜잭션에서 쓴다. 올리지 못하면(뒤에 시작한 조회가 먼저 반영됨) 쓰지 않는다. 실패한
+  조회는 `applied` 를 올리지 않아 앞 순번을 막지 않고, 구독 없음·끝난 옛 구매·토스 이용 중처럼 쓸 것이 없는 응답도 `applied` 를 올린다
+  (`BillingRepositoryIT`, 순서 뒤집기는 `StoreBillingServiceTest`). 더하기만 하는 표라 옛 서버는 순번 없이 쓴다.
 - 웹 연 구독(SOMA-1068): V92 가 `billing_subscriptions.plan`·`billing_checkouts.plan`(text, 기본 `monthly`, NOT NULL, CHECK 없음)을 더한다 —
   더하기만 하는 변경이라 옛 서버와 함께 돌아도 옛 서버가 쓴 줄은 monthly 다. 값은 `BillingRules.Plan` 이 지키고 모르는 값은 monthly 로 읽는다.
   첫 결제를 여는 `openFirstPayment` 가 `users` 행과 구독 줄을 차례로 `FOR UPDATE` 로 잡고, 활성 계정의 expired 토스 줄이고 결과 모르는

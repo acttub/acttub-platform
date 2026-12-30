@@ -182,6 +182,9 @@ COLUMN billing_pro_grants.id ord=1 type=uuid len=- null=NO default=-
 COLUMN billing_pro_grants.reason ord=5 type=text len=- null=NO default=-
 COLUMN billing_pro_grants.starts_at ord=3 type=timestamptz len=- null=NO default=-
 COLUMN billing_pro_grants.user_id ord=2 type=uuid len=- null=NO default=-
+COLUMN billing_store_reads.applied ord=3 type=int8 len=- null=NO default=0
+COLUMN billing_store_reads.issued ord=2 type=int8 len=- null=NO default=0
+COLUMN billing_store_reads.user_id ord=1 type=uuid len=- null=NO default=-
 COLUMN billing_subscriptions.amount ord=11 type=int4 len=- null=NO default=-
 COLUMN billing_subscriptions.billing_key ord=8 type=text len=- null=YES default=-
 COLUMN billing_subscriptions.canceled_at ord=14 type=timestamptz len=- null=YES default=-
@@ -1142,6 +1145,11 @@ CONSTRAINT billing_pro_grants billing_pro_grants_reason_not_null NOT NULL reason
 CONSTRAINT billing_pro_grants billing_pro_grants_starts_at_not_null NOT NULL starts_at
 CONSTRAINT billing_pro_grants billing_pro_grants_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT billing_pro_grants billing_pro_grants_user_id_not_null NOT NULL user_id
+CONSTRAINT billing_store_reads billing_store_reads_applied_not_null NOT NULL applied
+CONSTRAINT billing_store_reads billing_store_reads_issued_not_null NOT NULL issued
+CONSTRAINT billing_store_reads billing_store_reads_pkey PRIMARY KEY (user_id)
+CONSTRAINT billing_store_reads billing_store_reads_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+CONSTRAINT billing_store_reads billing_store_reads_user_id_not_null NOT NULL user_id
 CONSTRAINT billing_subscriptions billing_subscriptions_amount_not_null NOT NULL amount
 CONSTRAINT billing_subscriptions billing_subscriptions_created_at_not_null NOT NULL created_at
 CONSTRAINT billing_subscriptions billing_subscriptions_id_not_null NOT NULL id
@@ -2215,6 +2223,7 @@ INDEX CREATE UNIQUE INDEX audition_postings_pkey ON public.audition_postings USI
 INDEX CREATE UNIQUE INDEX billing_checkouts_pkey ON public.billing_checkouts USING btree (id)
 INDEX CREATE UNIQUE INDEX billing_payments_pkey ON public.billing_payments USING btree (id)
 INDEX CREATE UNIQUE INDEX billing_pro_grants_pkey ON public.billing_pro_grants USING btree (id)
+INDEX CREATE UNIQUE INDEX billing_store_reads_pkey ON public.billing_store_reads USING btree (user_id)
 INDEX CREATE UNIQUE INDEX billing_subscriptions_pkey ON public.billing_subscriptions USING btree (id)
 INDEX CREATE UNIQUE INDEX blog_posts_pkey ON public.blog_posts USING btree (id)
 INDEX CREATE UNIQUE INDEX challenge_entries_pkey ON public.challenge_entries USING btree (id)
@@ -2394,6 +2403,7 @@ TABLE audition_postings
 TABLE billing_checkouts
 TABLE billing_payments
 TABLE billing_pro_grants
+TABLE billing_store_reads
 TABLE billing_subscriptions
 TABLE blog_posts
 TABLE challenge_entries
