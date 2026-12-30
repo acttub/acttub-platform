@@ -45,6 +45,6 @@ describe('블로그 라우트', () => {
     expect(call).not.toHaveBeenCalled()
     const ok = await handler(png())
     expect(await ok.json()).toEqual({ url: 'https://acttub.com/img/a.png' })
-    expect(call).toHaveBeenCalledWith('/blog-images', { method: 'POST', form: expect.any(FormData) })
+    expect(call).toHaveBeenCalledWith('/blog-images', { method: 'POST', body: expect.any(FormData) })
   })
 })

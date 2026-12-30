@@ -5,7 +5,11 @@ import OpsPage from '../../components/OpsPage.astro'
 import TrendChart from '../../components/v2/TrendChart.astro'
 import ChartScript from '../../components/v2/ChartScript.astro'
 import { readSnapshot } from '../../lib/ops-data'
-import { deriveAcquisition, deriveFunnels, deriveDaily, addDays, md, CHART_COLORS as C } from '../../lib/v2'
+import { addDays, md } from '../../lib/days'
+import { CHART_COLORS as C } from '../../lib/chart-colors'
+import { deriveFunnels } from '../../lib/funnel'
+import { deriveDaily } from '../../lib/trend'
+import { deriveAcquisition } from '../../lib/acquisition'
 import { derivePlay } from '../../lib/play-store'
 import { describeAdAccountScope } from '../../lib/ad-account-scope'
 import {
@@ -25,6 +29,7 @@ import {
   parseGrowthPeriod,
   type GrowthPeriod,
 } from '../../lib/growth-funnel'
+import { rowWindow } from '../../lib/row-window'
 import { deriveDiscoveryAnswers } from '../../lib/discovery-answers'
 import {
   ACQUISITION_GROUP_LABELS,
@@ -32,8 +37,6 @@ import {
   formatKstWindow,
   parseAcquisitionAttribution,
 } from '../../lib/acquisition-attribution'
-
-export const prerender = false
 
 const loggedIn = await isLoggedIn(Astro.request)
 if (!loggedIn) return Astro.redirect('/ops', 302)
@@ -93,6 +96,13 @@ const adCreatives = deriveAdCreativeTable(snapshot.sections.ads?.ok ? snapshot.s
 const adsWindow7 = snapshot.sections.ads?.ok ? snapshot.sections.ads.data?.basis?.window_7d : null
 const returnedTotal = signupAttribution.status === 'ready' ? signupAttribution.rows.filter((row) => row.stage === 'returned').length : 0
 const startedTotal = signupAttribution.status === 'ready' ? signupAttribution.rows.filter((row) => row.activities > 0).length : 0
+// 계정별 표: 최근 가입부터(서버가 정렬해 준다). 가명 일부로 찾을 수 있다.
+const actorQuery = (Astro.url.searchParams.get('actor') ?? '').trim().toLowerCase()
+const accounts = rowWindow(
+  signupAttribution.status === 'ready' ? signupAttribution.rows.filter((row) => row.actor.toLowerCase().includes(actorQuery)) : [],
+  Astro.url,
+  { anchor: '#signup-accounts' },
+)
 const funnels = deriveFunnels(snapshot)
 const daily = deriveDaily(snapshot, 42)
 // 광고 지출 × 가입 일별 — 추적이 안 되는 광고 효과(스토어 직접 검색·iOS 추적 거부)를 가늠한다(2026-10-09).
@@ -156,7 +166,6 @@ const playInstallWindow = playInstallLatest
 <OpsPage
   title="유입"
   pageHint="acttub.com 과 스토어로 누가 오나 · 최근 7일"
-  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
   {snapshot}
   {snapshotStale}
 >
@@ -549,7 +558,14 @@ const playInstallWindow = playInstallLatest
             </>
           )}
 
+          <div id="signup-accounts" data-partial>
           <h3 class="acquisition-subhead">계정별 · 무엇을 했나</h3>
+          <form method="get" action="#signup-accounts" class="session-row-filters">
+            {[...Astro.url.searchParams].filter(([key]) => key !== 'actor' && key !== 'rows').map(([key, value]) => <input type="hidden" name={key} value={value} />)}
+            <label><span>가명 검색</span><input type="search" name="actor" value={actorQuery} placeholder="가명 일부" autocomplete="off" /></label>
+            <button type="submit" class="btn btn-neon">찾기</button>
+          </form>
+          <p class="acquisition-subnote">최근 가입 순 · {count(accounts.total)}명 중 {count(accounts.shown.length)}명 표시{actorQuery && ` · 「${actorQuery}」 검색`}</p>
           <div class="ops-table-wrap wide acquisition-detail">
             <table>
               <thead>
@@ -561,7 +577,7 @@ const playInstallWindow = playInstallLatest
                 </tr>
               </thead>
               <tbody>
-                {signupAttribution.rows.map((row) => (
+                {accounts.shown.map((row) => (
                   <tr>
                     <td class="mono">{row.actor}</td>
                     <td>{row.signupAt ? formatKstMinute(row.signupAt) : '—'}</td>
@@ -585,6 +601,8 @@ const playInstallWindow = playInstallLatest
                 ))}
               </tbody>
             </table>
+          </div>
+          {accounts.moreHref && <p class="acquisition-subnote"><a href={accounts.moreHref}>{accounts.nextCount}명 더 보기</a></p>}
           </div>
         </>
       )}
@@ -836,7 +854,7 @@ const playInstallWindow = playInstallLatest
         ))}
       </section>
       <section class="overview-card">
-        <div class="card-head"><div><h2>채널 현황</h2><p>각 데이터 출처의 최근 확인 상태</p></div><a class="card-src" href="/ops/archive">보관 →</a></div>
+        <div class="card-head"><div><h2>채널 현황</h2><p>각 데이터 출처의 최근 확인 상태</p></div></div>
         <div class="ops-table-wrap">
           <table>
             <thead><tr><th>채널</th><th>최근 값</th><th>참고</th></tr></thead>
@@ -846,8 +864,8 @@ const playInstallWindow = playInstallLatest
                 <td>{adSpend7 === null ? '연결 계정 7일 지출 미확인' : `연결 계정 7일 ${won(adSpend7)}`}</td>
                 <td>{adAccountScope.sourceLabel} · 누적 {won(acq.ads?.spendAll ?? null)} · 클릭 {acq.ads?.clicksAll ?? '—'} · 설치 {acq.ads?.installsAll ?? '—'}</td>
               </tr>
-              <tr><td><a href="/ops/traffic">검색</a></td><td>28일 클릭 {seo?.totals?.d28?.clicks ?? '—'} · 노출 {seo?.totals?.d28?.impressions ?? '—'}</td><td>Search Console · 2~3일 늦음</td></tr>
-              <tr><td><a href="/ops/traffic">서브프로젝트</a></td><td>7일 페이지뷰 {acq.sideProjects7}</td><td>Vercel Analytics</td></tr>
+              <tr><td>검색</td><td>28일 클릭 {seo?.totals?.d28?.clicks ?? '—'} · 노출 {seo?.totals?.d28?.impressions ?? '—'}</td><td>Search Console · 2~3일 늦음</td></tr>
+              <tr><td>서브프로젝트</td><td>7일 페이지뷰 {acq.sideProjects7}</td><td>Vercel Analytics</td></tr>
             </tbody>
           </table>
         </div>

@@ -1,4 +1,5 @@
 ---
+import ChartLegend from './ChartLegend.astro'
 /**
  * 추이 차트 — 옛 개요 차트와 같은 문법(ops.css: .chart · .grid-line · .axis-tick · .overview-legend · .guide/.tip).
  * 서버에서 SVG 를 그리고, 마우스 안내선·툴팁·범례 켜고 끄기는 ChartScript.astro 가 붙인다.
@@ -111,15 +112,7 @@ const spec = JSON.stringify({
   series: series.map((item) => ({ name: item.name, values: item.values, color: item.color, unit })),
 })
 ---
-{legend && (
-  <div class="overview-legend v2-legend">
-    {series.map((item, s) => (
-      <button type="button" data-series={s}>
-        <i class={item.type === 'line' && item.dashed ? 'dash' : ''} style={item.type === 'line' && item.dashed ? `color:${item.color}` : `background:${item.color}`}></i>{item.name}
-      </button>
-    ))}
-  </div>
-)}
+{legend && <ChartLegend {series} />}
 <div class:list={['chart', g.cls]} data-chart={spec}>
   <svg viewBox={`0 0 ${g.W} ${g.H}`} role="img" aria-label={series.map((item) => item.name).join(', ')}>
     {ticks.map((tick) => (

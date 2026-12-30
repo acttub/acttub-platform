@@ -14,8 +14,7 @@
  */
 import { Buffer } from 'node:buffer'
 import { gunzipSync } from 'node:zlib'
-import { env, requireEnv } from './env'
-import { GitHubReadError, readFile } from './github-write'
+import { contentsUrl, gitHubFetch, GitHubReadError, readFile } from './github-write'
 
 export const SNAPSHOT_FRESH_MS = 15_000
 
@@ -32,23 +31,11 @@ type Deps = {
   now?: () => number
 }
 
-function gzUrl() {
-  const owner = env('OPS_DATA_OWNER') || 'acttub'
-  const repo = env('OPS_DATA_REPO') || 'ops'
-  return `https://api.github.com/repos/${owner}/${repo}/contents/${GZ_PATH}?ref=${encodeURIComponent(REF)}`
-}
-
 async function fetchSnapshot(deps: Deps): Promise<any> {
-  const doFetch = deps.fetch ?? fetch
   const now = deps.now ?? Date.now
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${requireEnv('GITHUB_TOKEN')}`,
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-    'User-Agent': 'acttub-ops',
-  }
-  if (cache?.etag) headers['If-None-Match'] = cache.etag
-  const res = await doFetch(gzUrl(), { headers })
+  // 기본 형식은 1MB 를 넘는 파일의 내용을 비워 준다. 원본 그대로 받으면 100MB 까지 온다.
+  const headers: Record<string, string> = { Accept: 'application/vnd.github.raw+json', ...(cache?.etag && { 'If-None-Match': cache.etag }) }
+  const res = await gitHubFetch(contentsUrl(GZ_PATH, REF), { headers }, deps.fetch)
   if (res.status === 304 && cache) {
     cache = { ...cache, at: now() }
     return cache.value
@@ -59,9 +46,7 @@ async function fetchSnapshot(deps: Deps): Promise<any> {
     return JSON.parse(text)
   }
   if (!res.ok) throw new GitHubReadError(res.status, GZ_PATH)
-  const json = (await res.json()) as { content: string }
-  const bytes = Buffer.from(json.content.replace(/\n/g, ''), 'base64')
-  const value = JSON.parse(gunzipSync(bytes).toString('utf8'))
+  const value = JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf8'))
   cache = { at: now(), etag: res.headers.get('etag'), value }
   return value
 }

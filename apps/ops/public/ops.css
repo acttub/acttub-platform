@@ -243,7 +243,6 @@
 .overview-legend button.off i { background: var(--line) !important; border-color: var(--line) !important; }
 .overview-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .overview-legend i.dash { width: 12px; height: 0; border-top: 2px dashed currentColor; background: none !important; }
-.overview-legend i.shade { margin-right: 5px; background: var(--primary); opacity: .15; vertical-align: -1px; }
 
 .axis-tick { fill: var(--muted); font-size: 10.5px; }
 .axis-tick.right { text-anchor: start; }
@@ -256,22 +255,8 @@
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 16px;
 }
-
-.overview-four {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.review-links { display: flex; flex-wrap: wrap; gap: 12px; }
-.review-counts { width: 100%; border-collapse: collapse; }
-.review-counts th, .review-counts td { padding: 8px 4px; text-align: right; }
-.review-counts th:first-child { text-align: left; }
 .review-stats { display: flex; flex-wrap: wrap; gap: 24px; }
 .review-stats strong { display: block; font-size: 24px; }
-.review-recent { margin-top: 16px; overflow-wrap: anywhere; }
-.review-recent > .mono { white-space: normal; }
-.review-recent p { margin: 4px 0 0; white-space: pre-wrap; }
 
 .funnels {
   display: grid;
@@ -336,14 +321,6 @@
 .tip-date { margin-bottom: 3px; color: var(--muted); font-family: var(--mono); font-weight: 700; }
 .tip-row { display: flex; justify-content: space-between; gap: 14px; line-height: 1.5; }
 .tip-row i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
-
-.goals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.goal-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
-.goal-value { display: flex; align-items: baseline; gap: 6px; margin: 4px 0 6px; }
-.goal-value .mono { font-size: 28px; font-weight: 700; }
-.goal-track { position: relative; height: 8px; border-radius: 4px; background: var(--grid); }
-.goal-track i { position: absolute; inset: 0 auto 0 0; min-width: 2px; border-radius: 4px; background: var(--primary); }
-.goal-track em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--warn); }
 .goal p { margin-top: 5px; color: var(--muted); font-size: 11px; }
 
 .host-row {
@@ -364,16 +341,6 @@
 .overview-foot a { color: var(--muted); text-decoration: none; }
 .overview-foot a:hover { color: var(--primary); }
 .overview-stale, .empty-copy { color: var(--warn); font-size: 12px; }
-
-[data-plat='app'] .p-web-only,
-[data-plat='web'] .p-app-only { display: none; }
-.p-app-only, .p-web-only { display: none; }
-[data-plat='app'] .p-app-only,
-[data-plat='web'] .p-web-only { display: inline; }
-[data-plat='app'] .p-all-only,
-[data-plat='web'] .p-all-only { display: none; }
-[data-plat='app'] .funnel-web,
-[data-plat='web'] .funnel-app { display: none; }
 [data-plat='app'] .funnels,
 [data-plat='web'] .funnels { grid-template-columns: 1fr; }
 [data-plat='app'] .web-card,
@@ -381,18 +348,12 @@
 
 @media (max-width: 1100px) {
   .overview-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .overview-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .card-head { flex-direction: column; }
 }
 
 @media (max-width: 760px) {
-  #main table.review-counts { min-width: 0; table-layout: fixed; }
-  #main .review-counts th,
-  #main .review-counts td { padding: 8px 4px; white-space: normal; overflow-wrap: anywhere; }
   .overview-two,
-  .overview-four,
-  .funnels,
-  .goals { grid-template-columns: 1fr; }
+  .funnels { grid-template-columns: 1fr; }
   .overview-actions { justify-content: flex-start; margin-left: 0; }
   .overview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero-chart { overflow-x: auto; }
@@ -422,7 +383,6 @@
     font-size: 0.75rem;
     font-weight: 700;
   }
-  .badge-live { color: var(--neon); }
   .ops-card {
     min-width: 0;
     margin-top: var(--s-md);
@@ -459,13 +419,6 @@
   }
   /* 링크가 둘이면 통째로 묶어서 민다. 각각 밀면 좁은 폭에서 두 번째만 다음 줄
      왼쪽 끝에 혼자 떨어진다. */
-  .card-srcs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s-xs) var(--s-sm);
-    margin-left: auto;
-  }
-  .card-srcs .card-src { margin-left: 0; }
   .card-src:hover,
   .card-src:focus-visible { color: var(--neon); border-color: var(--neon); }
   .ops-card h4 {
@@ -473,26 +426,8 @@
     color: var(--ink-sub);
     font-size: 0.9375rem;
   }
-  .ops-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    gap: var(--s-md);
-  }
-  .ops-grid > .ops-card { margin-top: 0; }
-  .ops-grid.nested { margin-top: var(--s-md); }
-  .ops-grid.nested > div { min-width: 0; }
-  .live-split { margin-top: var(--s-md); }
   /* 카드 사이 간격은 .ops-card 의 margin-top 이 만든다. 그리드로 묶는 순간
      그게 0 이 되므로(위 .ops-grid > .ops-card) 그리드 자신이 간격을 갖는다. */
-  .snapshot-block > .ops-grid { margin-top: var(--s-md); }
-  .ops-stack {
-    display: grid;
-    align-content: start;
-    gap: var(--s-md);
-    min-width: 0;
-  }
-  .ops-stack > .ops-card { margin-top: 0; }
   .disconnected { background: var(--surface-2); }
   .disconnected-copy,
   .inline-error { color: var(--ink-tertiary); }
@@ -547,9 +482,6 @@
   .ops-table-wrap th:last-child { border-top-right-radius: var(--r-sm); }
   .ops-table-wrap td { color: var(--ink-sub); }
   .ops-table-wrap td:first-child { color: var(--ink); font-weight: 600; }
-  /* 앱은 웹 호스트와 다른 Firebase 속성이다. 선을 하나 더 두어 같은 표의
-     합산 가능한 호스트 행처럼 읽히지 않게 분리한다. */
-  .ops-table-wrap tr.app-source-row td { border-top: 2px solid var(--line); }
   /* 수치는 오른쪽에 자릿수를 맞춰 세운다. 왼쪽 정렬이면 58·591·420 이
      들쭉날쭉해 세로로 비교가 안 된다. */
   .ops-table-wrap .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -563,13 +495,6 @@
      `.ad-name` 만으로는 우선순위가 낮아 줄바꿈이 안 걸리고, 그러면 이름이
      옆 칸 숫자 위로 넘어 그려진다(실측). */
   .ops-table-wrap td.ad-name { white-space: normal; }
-  /* Jira 제목도 게시물 본문처럼 길다. 제목을 자르지 않고 셀 안에서 줄바꿈해
-     긴 티켓 하나가 표와 화면 전체 폭을 밀어내지 않게 한다. */
-  .ops-table-wrap .jira-summary {
-    max-width: 34ch;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
   /* 그림이 먼저, 이름이 옆. 이름 스물한 개가 서로 비슷해서 어떤 광고인지는
      사실상 그림이 알려준다. 누르면 인스타 원문으로 간다. */
   .ad-cell {
@@ -633,13 +558,6 @@
   }
   .state { color: var(--neon) !important; font-weight: 700; }
   .state-bad { color: #ff8a9b !important; }
-  .not-installed { color: var(--ink-tertiary) !important; font-style: italic; }
-  .reachability {
-    color: var(--neon);
-    font-size: 2rem;
-    font-weight: 800;
-    line-height: 1.2;
-  }
   .note {
     margin: 0 0 var(--s-sm);
     color: var(--ink-tertiary);
@@ -648,26 +566,7 @@
   /* 표 아래 꼬리말 — 시각은 지표가 아니라 "언제까지의 숫자인가"라서
      큰 상자에 넣지 않고 한 줄로 흘린다 */
   .core-last { margin: var(--s-sm) 0 0; }
-  .mini-list {
-    margin: var(--s-md) 0 0;
-  }
-  .mini-list div {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--s-md);
-    padding: var(--s-xs) 0;
-    border-top: 1px solid var(--line);
-  }
-  .mini-list dt { color: var(--ink-tertiary); }
-  .mini-list dd { margin: 0; color: var(--ink); font-weight: 600; }
   /* 스프린트 목적은 Jira 에 여러 줄로 적힌다 — 줄바꿈을 그대로 살린다 */
-  .sprint-goal {
-    margin: var(--s-sm) 0 0;
-    white-space: pre-line;
-    line-height: 1.5;
-    color: var(--ink);
-  }
-  .sprint-stats { margin-top: var(--s-md); }
   .stat-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -696,9 +595,6 @@
   }
   /* 첫 화면에서 오늘 수신 여부를 가장 먼저 읽는 카드. 여덟 값이므로 기존
      820px 상한을 풀고, 숫자 종류는 같은 모양으로 두되 카드 테두리만 구분한다. */
-  .ops-now { border-color: color-mix(in srgb, var(--neon) 45%, var(--line)); }
-  .ops-now .now-stats { max-width: none; }
-  .ops-now .now-footnote { margin-bottom: 0; }
   .fixed-warning {
     margin-top: var(--s-md);
     padding: 10px 12px;
@@ -708,70 +604,10 @@
     font-size: 0.8125rem;
     font-weight: 600;
   }
-  .token-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--s-sm);
-  }
-  .token-card {
-    min-width: 0;
-    padding: var(--s-md);
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    background: var(--surface-2);
-  }
-  .token-card > span,
-  .token-card > strong,
-  .token-card > small { display: block; }
-  .token-card > span { color: var(--ink-tertiary); font-size: 0.75rem; }
-  .token-card > strong { margin-top: var(--s-xs); color: var(--neon); font-size: 2rem; }
-  .token-card > p { margin: var(--s-xs) 0; color: var(--ink-sub); font-size: 0.8125rem; }
-  .token-card > small { color: var(--ink-tertiary); line-height: 1.5; }
-  .token-card.urgent { border-color: #7b3140; }
-  .token-card.urgent > strong { color: #ff8a9b; }
   @media (min-width: 720px) {
     .ops-card { padding: var(--s-lg); }
-    .ops-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .stat-row { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-    .token-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  /* 도메인 표(520px 하한)와 오른쪽 두 카드를 나란히 세운다. 1200px 아래에서는
-     왼쪽 칸이 520px 을 못 받아 표 안에 가로 스크롤이 생기므로 그때는 쌓는다 —
-     대신 태블릿 폭에서는 오른쪽 두 카드끼리 나란히 놓아 세로를 줄인다. */
-  @media (min-width: 720px) and (max-width: 1199.98px) {
-    .ops-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (min-width: 1200px) {
-    .ops-grid.live-split { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-  }
-
-  /* ── 상단 요약 타일 ─────────────────────────────────── */
-  .ops-summary {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: var(--s-sm);
-    margin: var(--s-lg) 0;
-  }
-  .ops-summary .tile {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    padding: var(--s-md);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .tile-key { font-size: 0.75rem; color: var(--ink-tertiary); }
-  .tile-val {
-    font-size: 1.6rem;
-    line-height: 1.15;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-  .tile-sub { font-size: 0.72rem; color: var(--ink-tertiary); }
-  .tile.tile-urgent { border-color: #e66767; }
-  .tile.tile-urgent .tile-val { color: #e66767; }
 
   /* ── 그래프 ─────────────────────────────────────────── */
   .chart { margin: var(--s-md) 0 var(--s-lg); }
@@ -785,39 +621,6 @@
   }
   .chart figcaption span { font-size: 0.72rem; color: var(--ink-tertiary); }
   /* 표와 같은 규칙 — 좁은 화면에서 본문이 가로로 밀리지 않게 여기서만 스크롤한다 */
-  .chart-scroll { width: 100%; max-width: 100%; overflow-x: auto; position: relative; }
-  .chart-svg .crosshair,
-  .chart-svg .focus-dot { opacity: 0; pointer-events: none; }
-  .chart-svg .crosshair { stroke: var(--ink-tertiary); stroke-width: 1; stroke-dasharray: 3 3; }
-  .chart-svg.is-active .crosshair,
-  .chart-svg.is-active .focus-dot { opacity: 1; }
-  .chart-svg .hit { cursor: crosshair; }
-  .chart-svg .daily-active-column:hover .daily-active-hit { fill: rgba(57, 135, 229, 0.08); }
-  .chart-tip {
-    position: absolute;
-    top: 8px;
-    z-index: 2;
-    pointer-events: none;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    padding: 8px 10px;
-    font-size: 0.72rem;
-    line-height: 1.5;
-    white-space: nowrap;
-    display: grid;
-    grid-template-columns: auto auto;
-    gap: 1px var(--s-sm);
-  }
-  .chart-tip[hidden] { display: none; }
-  .chart-tip strong { grid-column: 1 / -1; color: var(--ink); margin-bottom: 2px; }
-  .chart-tip .k { color: var(--ink-sub); display: flex; align-items: center; gap: 5px; }
-  .chart-tip .k i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
-  .chart-tip b { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
-  .chart-svg { display: block; width: 100%; min-width: 460px; height: auto; }
-  .chart-svg .grid { stroke: var(--line); stroke-width: 1; }
-  .chart-svg .axis { fill: var(--ink-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .chart-svg .series-label { fill: var(--ink-sub); font-size: 11px; }
 
   .legend {
     list-style: none;
@@ -830,9 +633,6 @@
     color: var(--ink-sub);
   }
   .legend li { display: flex; align-items: center; gap: 6px; }
-  .legend .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-  .daily-active-legend label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-  .daily-active-legend input { margin: 0; }
 
   /* ── 카드 안 접이식 ────────────────────────────────────
      h4 제목처럼 보이되 눌러서 펴는 것임을 삼각형으로 알린다. 기본 마커는
@@ -915,170 +715,6 @@
   /* `.ops-card h4` 의 위아래 여백을 이겨야 한다 — 안 그러면 details 자신의
      여백과 겹쳐 소제목마다 빈 줄이 하나씩 더 생긴다. */
   .card-fold .fold-title { margin: 0; color: var(--ink-sub); font-size: 0.9375rem; font-weight: 700; }
-  .fold-hint { color: var(--ink-tertiary); font-size: 0.8125rem; }
-
-  /* ── 설문 응답 한 사람 ──────────────────────────────────
-     점수를 표로 만들면 세로로 읽히면서 사람이 사라진다. 한 사람이 한 상자다:
-     언제·누구(배경)·네 점수·그 사람이 쓴 말이 붙어 있어야 "이 사람은 3점을
-     주면서 이런 말을 했다"가 읽힌다. */
-  .respondents { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-sm); max-width: min(100%, 820px); }
-  .respondent {
-    padding: var(--s-md);
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    background: var(--surface-2);
-  }
-  .respondent > header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-xs) var(--s-sm);
-    margin-bottom: var(--s-sm);
-  }
-  .respondent > header strong { color: var(--ink); font-size: 0.875rem; }
-  .respondent .badge { min-height: 26px; padding: 2px 8px; font-size: 0.7rem; }
-  /* 인터뷰·테스터에 동의한 사람이 곧 다음에 부를 사람이다 — 눈에 걸리게 둔다. */
-  .badge-yes { color: var(--neon); border-color: var(--neon); }
-  .score-line {
-    list-style: none;
-    margin: 0 0 var(--s-sm);
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--s-xs) var(--s-md);
-  }
-  /* 이름과 값을 양끝으로 벌리면 앞 칸의 값이 뒤 칸의 이름에 붙어 읽혀
-     "질문 대화 도움 4" 인지 "4 질문 대화 도움" 인지 헷갈린다. 위아래로 쌓는다. */
-  .score-line li { display: flex; flex-direction: column; gap: 2px; }
-  .score-line span { color: var(--ink-tertiary); font-size: 0.75rem; }
-  .score-line strong { color: var(--ink); font-size: 1.125rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
-  .said {
-    margin: 0 0 var(--s-xs);
-    padding-left: var(--s-sm);
-    border-left: 3px solid var(--line);
-    color: var(--ink);
-    font-size: 0.875rem;
-    line-height: 1.55;
-  }
-  /* "도움 안 될 부분"이 제품을 고치는 말이다 — 눈에 걸리게 둔다. */
-  .said.bad { border-left-color: #d55181; }
-  .said-kind { display: block; color: var(--ink-tertiary); font-size: 0.7rem; font-weight: 700; }
-  @media (min-width: 720px) {
-    .score-line { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  }
-
-  .barlist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-sm); max-width: 680px; }
-  .barlist li {
-    display: grid;
-    grid-template-columns: minmax(84px, 1fr) minmax(0, 3fr) auto;
-    align-items: center;
-    gap: var(--s-sm);
-    font-size: 0.8rem;
-  }
-  @media (min-width: 720px) {
-    .barlist li { grid-template-columns: minmax(120px, 170px) minmax(0, 1fr) auto; }
-  }
-  /* ── 분석 기준 전환 (24시간 / 7일 / 전체) ────────────────────
-     라디오를 숨기고 label 로 누른다. 형제 선택자(~)로만 되어 있어
-     자바스크립트도 :has() 도 필요 없다 — 라디오가 퍼널보다 앞에 있어야 한다. */
-  .basis-radio {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .basis-switch {
-    display: inline-flex;
-    gap: 2px;
-    margin-bottom: var(--s-sm);
-    padding: 3px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-pill);
-    background: var(--surface-2);
-  }
-  .basis-switch label {
-    padding: 5px 12px;
-    border-radius: var(--r-pill);
-    color: var(--ink-tertiary);
-    font-size: 0.75rem;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .funnel-chart .funnel { display: none; }
-  #basis-h24:checked ~ .funnel[data-basis='h24']:not([data-platform]),
-  #basis-d7:checked ~ .funnel[data-basis='d7']:not([data-platform]),
-  #basis-all:checked ~ .funnel[data-basis='all']:not([data-platform]) { display: grid; }
-  #basis-h24:checked ~ #platform-all:checked ~ .funnel[data-basis='h24'][data-platform='all'],
-  #basis-h24:checked ~ #platform-app:checked ~ .funnel[data-basis='h24'][data-platform='app'],
-  #basis-h24:checked ~ #platform-web:checked ~ .funnel[data-basis='h24'][data-platform='web'],
-  #basis-d7:checked ~ #platform-all:checked ~ .funnel[data-basis='d7'][data-platform='all'],
-  #basis-d7:checked ~ #platform-app:checked ~ .funnel[data-basis='d7'][data-platform='app'],
-  #basis-d7:checked ~ #platform-web:checked ~ .funnel[data-basis='d7'][data-platform='web'],
-  #basis-all:checked ~ #platform-all:checked ~ .funnel[data-basis='all'][data-platform='all'],
-  #basis-all:checked ~ #platform-app:checked ~ .funnel[data-basis='all'][data-platform='app'],
-  #basis-all:checked ~ #platform-web:checked ~ .funnel[data-basis='all'][data-platform='web'] { display: grid; }
-  #basis-h24:checked ~ .basis-switch label[for='basis-h24'],
-  #basis-d7:checked ~ .basis-switch label[for='basis-d7'],
-  #basis-all:checked ~ .basis-switch label[for='basis-all'] {
-    background: var(--neon);
-    color: var(--neon-ink);
-  }
-  .basis-switch.platform-switch { display: flex; width: max-content; max-width: 100%; }
-  .platform-switch .switch-caption {
-    align-self: center;
-    padding: 5px 10px 5px 7px;
-    color: var(--ink-tertiary);
-    font-size: 0.7rem;
-    font-weight: 700;
-  }
-  #platform-all:checked ~ .platform-switch label[for='platform-all'],
-  #platform-app:checked ~ .platform-switch label[for='platform-app'],
-  #platform-web:checked ~ .platform-switch label[for='platform-web'] {
-    background: var(--neon);
-    color: var(--neon-ink);
-  }
-  /* 키보드로 옮길 때 어디에 있는지 보여야 한다 — 라디오를 숨겼으므로
-     포커스 표시를 label 로 옮긴다. */
-  .basis-radio[id^='basis-']:focus-visible ~ .basis-switch label[for='basis-h24'],
-  .basis-radio[id^='basis-']:focus-visible ~ .basis-switch label[for='basis-d7'],
-  .basis-radio[id^='basis-']:focus-visible ~ .basis-switch label[for='basis-all'] { outline: 1px dotted var(--ink-tertiary); }
-  #basis-h24:focus-visible ~ .basis-switch label[for='basis-h24'],
-  #basis-d7:focus-visible ~ .basis-switch label[for='basis-d7'],
-  #basis-all:focus-visible ~ .basis-switch label[for='basis-all'] {
-    outline: 2px solid var(--neon);
-    outline-offset: 2px;
-  }
-  #platform-all:focus-visible ~ .platform-switch label[for='platform-all'],
-  #platform-app:focus-visible ~ .platform-switch label[for='platform-app'],
-  #platform-web:focus-visible ~ .platform-switch label[for='platform-web'] {
-    outline: 2px solid var(--neon);
-    outline-offset: 2px;
-  }
-
-  /* 퍼널은 칸마다 색을 바꾸지 않는다 — 단계는 서로 다른 종류가 아니라
-     같은 사람들이 줄어드는 과정이라 한 색으로 읽어야 낙폭이 보인다. */
-  .funnel .bar-name { color: var(--ink); font-weight: 600; }
-  .funnel .bar-value { color: var(--ink-sub); }
-  /* 서비스 이름표 — 죽은 것만 눈에 걸리면 된다 */
-  .svc {
-    display: inline-block;
-    margin: 0 4px 2px 0;
-    padding: 1px 7px;
-    border-radius: var(--r-pill);
-    background: var(--surface-2);
-    color: var(--ink-tertiary);
-    font-size: 0.7rem;
-  }
-  .svc-bad { background: #5a2733; color: #ffb3bf; font-weight: 700; }
-  .bar-name { color: var(--ink-sub); overflow-wrap: anywhere; }
-  .bar-track { background: var(--line); border-radius: var(--r-sm); height: 10px; }
-  .bar-fill { display: block; height: 100%; border-radius: var(--r-sm); }
-  .bar-value { color: var(--ink); font-variant-numeric: tabular-nums; }
 
 /* ── 모든 /ops 페이지의 한 줄 껍데기 ───────────────────────── */
 .site-head.ops-topbar {
@@ -1191,18 +827,13 @@
   color: var(--muted);
   font-size: 12px;
 }
-.ops-page-head > .btn,
-.ops-page-actions .btn {
+.ops-page-head > .btn {
   min-height: 32px;
   padding: 0 10px;
   border-radius: var(--r-pill);
   color: var(--muted);
   font-size: 11px;
 }
-.ops-page-actions { display: flex; flex: none; align-items: center; gap: 6px; }
-.ops-page-actions .reroll { margin: 0; }
-.ops-page-actions .reroll-state { color: var(--muted); font-size: 11px; }
-.ops-page-actions .reroll-state:empty { display: none; }
 
 /* ── 개요 문법을 공통 컴포넌트로 매핑 ─────────────────────── */
 .overview-card,
@@ -1236,7 +867,6 @@
 }
 .mono,
 .num,
-.tile-val,
 .stat-row strong { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .badge,
 .platform-badge {
@@ -1267,9 +897,6 @@
 }
 .card-src:hover,
 .session-link:hover { border-color: var(--primary); color: var(--ink); }
-.ops-summary { gap: 10px; margin: 0 0 12px; }
-.ops-summary .tile,
-.tile,
 .stat-row > div {
   min-width: 0;
   padding: 12px;
@@ -1277,15 +904,10 @@
   border-radius: 10px;
   background: var(--surface-2);
 }
-.tile-key,
 .stat-row span { color: var(--muted); font-size: 11px; }
-.tile-val,
 .stat-row strong { color: var(--ink); font-size: 20px; font-weight: 700; line-height: 1.2; }
-.tile-sub,
 .stat-row small { color: var(--muted); font-size: 11px; }
-.tile.tile-urgent,
 .stat-row > .urgent { border-color: var(--bad); }
-.tile.tile-urgent .tile-val,
 .stat-row > .urgent strong { color: var(--bad); }
 
 .ops-table-wrap,

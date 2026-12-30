@@ -2,8 +2,8 @@
  * 웹 블로그 글쓰기(SOMA-834) — 운영 API `/v2/admin/blog/posts` 를 서버에서만 부른다(토큰은 브라우저로 나가지 않는다).
  * 호출 방식은 앱 광고 관리(app-ads.ts)와 같다.
  */
-import { acttubApiUrl, env } from './env'
-import { IMAGE_TYPES, MAX_IMAGE_BYTES } from './app-ads'
+import { AdminApiError, adminFetch } from './admin-api'
+import { IMAGE_ERRORS, IMAGE_TYPES, MAX_IMAGE_BYTES } from './app-ads'
 
 export { IMAGE_TYPES, MAX_IMAGE_BYTES }
 
@@ -121,18 +121,21 @@ const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 const safeUrl = (url: string): string | null => (/^https?:\/\/[^\s"'<>]+$/i.test(url) ? url : null)
 
+const emphasis = (html: string): string =>
+  html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+
+/** 이미지와 링크를 한 번에 찾아 자리표(\0번호\0)로 빼 두고 끝에 되돌린다. 우리가 만든 태그를 다시 읽으면 속성이 깨진다. */
 function inline(source: string): string {
-  let out = escapeHtml(source)
-  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt: string, url: string) => {
-    const href = safeUrl(url.replace(/&amp;/g, '&'))
-    return href ? `<img src="${escapeHtml(href)}" alt="${alt}">` : alt
+  const tags: string[] = []
+  const text = escapeHtml(source.replaceAll('\0', '')).replace(/!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, alt: string | undefined, src: string, label: string, link: string) => {
+    const href = safeUrl((src ?? link).replace(/&amp;/g, '&'))
+    if (!href) return alt ?? label
+    tags.push(alt === undefined
+      ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${emphasis(label)}</a>`
+      : `<img src="${escapeHtml(href)}" alt="${alt}">`)
+    return `\0${tags.length - 1}\0`
   })
-  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) => {
-    const href = safeUrl(url.replace(/&amp;/g, '&'))
-    return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>` : label
-  })
-  out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-  return out
+  return emphasis(text).replace(/\0(\d+)\0/g, (_m, index: string) => tags[Number(index)])
 }
 
 /** 제목(##·###)·목록(-·1.)·굵게·기울임·링크·이미지·문단만 지원한다. 그 밖의 HTML 은 글자 그대로 보인다. */
@@ -162,52 +165,14 @@ export function renderMarkdown(markdown: string): string {
 
 // ─── 운영 API 호출(서버) ──────────────────────────────────────────────
 
-const TIMEOUT_MS = 15_000
-export class BlogError extends Error {
-  constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message) }
-}
-
-export function describe(status: number, body: unknown): string {
-  const detail = body && typeof body === 'object' ? (body as { detail?: unknown }).detail : null
-  if (status === 401) return '운영 API 인증에 실패했습니다.'
-  if (status === 404) return typeof detail === 'string' && detail === 'post_not_found' ? '글을 찾을 수 없습니다.' : PENDING
-  if (status === 409) return '이미 쓰고 있는 주소입니다. 다른 주소로 바꿔 주세요.'
-  if (status === 413) return '이미지가 2MB를 넘습니다.'
-  if (status === 415) return '이미지는 PNG·JPEG·WebP만 올릴 수 있습니다.'
-  if (status === 422 && Array.isArray(detail)) {
-    const first = detail[0] as { loc?: unknown[]; msg?: string } | undefined
-    const field = Array.isArray(first?.loc) ? String(first!.loc[first!.loc.length - 1]) : ''
-    return `입력을 확인해 주세요${field ? ` (${field})` : ''}: ${String(first?.msg ?? '').replace(/^Value error, /, '')}`
-  }
-  return `운영 API 오류 (${status})`
-}
-
-export async function blogCall(
-  path: string,
-  init: { method?: string; body?: unknown; form?: FormData } = {},
-  request: typeof fetch = fetch,
-  token = env('ACTTUB_ADMIN_TOKEN'),
-): Promise<unknown> {
-  if (!token) throw new BlogError('블로그 관리용 서버 인증 설정이 없습니다.', 500)
-  let response: Response
-  try {
-    response = await request(new URL(acttubApiUrl(`/v2/admin${path}`)), {
-      method: init.method ?? 'GET',
-      headers: { Authorization: `Bearer ${token}`, ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: 'no-store',
-    })
-  } catch {
-    throw new BlogError('운영 API에 연결하지 못했습니다.')
-  }
-  const payload = await response.json().catch(() => null)
-  if (!response.ok) throw new BlogError(describe(response.status, payload), response.status === 409 || response.status === 422 ? 422 : 502, response.status)
-  return payload
-}
+export const blogCall = (path: string, init: { method?: string; body?: unknown } = {}, request?: typeof fetch, token?: string): Promise<unknown> =>
+  adminFetch(path, {
+    ...init, subject: '블로그', request, token,
+    messages: { ...IMAGE_ERRORS, post_not_found: '글을 찾을 수 없습니다.', 404: PENDING, 409: '이미 쓰고 있는 주소입니다. 다른 주소로 바꿔 주세요.' },
+  })
 
 export async function readBlogPosts(call: typeof blogCall = blogCall): Promise<BlogPost[]> {
   const list = parsePostList(await call('/blog/posts'))
-  if (!list) throw new BlogError('운영 API 응답 형식이 달라졌습니다.')
+  if (!list) throw new AdminApiError('운영 API 응답 형식이 달라졌습니다.')
   return list
 }

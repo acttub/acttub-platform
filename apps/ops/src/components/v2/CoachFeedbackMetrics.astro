@@ -1,6 +1,8 @@
 ---
 import TrendChart from './TrendChart.astro'
-import { deriveFeatures, md, CHART_COLORS as C } from '../../lib/v2'
+import { md } from '../../lib/days'
+import { CHART_COLORS as C } from '../../lib/chart-colors'
+import { deriveFeatures } from '../../lib/features'
 import type { Snapshot } from '../../lib/ops-data'
 
 interface Props {

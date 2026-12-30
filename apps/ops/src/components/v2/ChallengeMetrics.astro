@@ -1,15 +1,16 @@
 ---
 import TrendChart from './TrendChart.astro'
-import { deriveFeatures, md, CHART_COLORS as C } from '../../lib/v2'
+import { md } from '../../lib/days'
+import { CHART_COLORS as C } from '../../lib/chart-colors'
+import { deriveFeatures } from '../../lib/features'
 import { dateTime } from '../../lib/ops-data'
 import type { Snapshot } from '../../lib/ops-data'
-import { challengeStateLabel, type ChallengeListRow } from '../../lib/challenge-list'
-import { groupByChallenge, shortLine } from '../../lib/challenge-groups'
+import { groupByChallenge, shortLine, STATE_LABEL, type Challenge } from '../../lib/challenges'
 
 interface Props {
   snapshot: Snapshot
   /** 「지금 있는 챌린지」 목록. 있으면 참여작을 그 순서대로 챌린지별로 묶는다. */
-  challengeList?: ChallengeListRow[] | null
+  challengeList?: Challenge[] | null
 }
 
 const { snapshot, challengeList = null } = Astro.props
@@ -106,7 +107,7 @@ const groups = recent ? groupByChallenge(recent, (row) => row.challengeId, chall
                     <th colspan="10" scope="rowgroup">
                       {group.challenge ? (
                         <>
-                          <span class={`entry-group-state is-${group.challenge.state}`}>{challengeStateLabel[group.challenge.state]}</span>
+                          <span class={`entry-group-state is-${group.challenge.state}`}>{STATE_LABEL[group.challenge.state]}</span>
                           <strong>{group.challenge.work}</strong>{group.challenge.character && <span class="muted"> · {group.challenge.character}</span>}
                           <span class="muted"> · {originLabel(group.challenge.origin)} · 「{shortLine(group.challenge.line)}」</span>
                         </>

@@ -155,3 +155,16 @@ export function createStoreReviewsReader(deps: Dependencies) {
 }
 export const readStoreReviews = createStoreReviewsReader({ fetch: globalThis.fetch,
   playApp: (opts) => gplay.app(opts), playReviews: (opts) => gplay.reviews(opts), now: Date.now })
+
+/** 화면 표시용: 리뷰 시각(KST). */
+export const reviewDate = (value: string | null) => {
+  if (!value || !Number.isFinite(Date.parse(value))) return '알 수 없음'
+  return new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(new Date(value))
+}
+
+export const stars = (rating: number) => {
+  const n = Math.max(0, Math.min(5, Math.round(rating)))
+  return '★'.repeat(n) + '☆'.repeat(5 - n)
+}

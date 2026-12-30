@@ -32,11 +32,7 @@ html[data-theme='light'] {
 
 /* 검정 전용으로 박혀 있던 색 */
 html[data-theme='light'] .btn-neon:hover { background: #3f6212; color: #ffffff; }
-html[data-theme='light'] .state-bad,
-html[data-theme='light'] .token-card.urgent > strong,
-html[data-theme='light'] .linklike.danger { color: #b4232f !important; }
-html[data-theme='light'] .svc-bad { background: #fde2e6; color: #a3122a; }
-html[data-theme='light'] .tile.tile-urgent .tile-val { color: #c0262d; }
+html[data-theme='light'] .state-bad { color: #b4232f !important; }
 html[data-theme='light'] .session video { background: #000; }
 
 /* 차트는 색을 속성으로 받는다 — 형광 선·막대·범례만 진한 연두로 */

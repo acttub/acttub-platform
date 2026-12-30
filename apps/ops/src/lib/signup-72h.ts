@@ -7,7 +7,7 @@
  * 버전(version)을 주면 가입할 때 앱 버전(signup_rows.signup_client = app/<버전>)이 같은 사람만 센다. 웹·기록 없는 가입은 빠진다.
  * 팀은 서버가 signup_rows 에서 이미 뺐다. 가입 시각은 시 단위로 저장돼 72시간 끝이 최대 1시간 이르다.
  */
-import { buildActivityCompletion } from './activity-completion'
+import { buildActivityCompletion, groupActivities } from './activity-completion'
 
 const KST = 9 * 60 * 60 * 1000
 const HOUR = 60 * 60 * 1000
@@ -40,12 +40,7 @@ export function deriveSignup72h(core: unknown, options: { from: string; to: stri
   const client = options.version ? `app/${options.version}` : null
   const isCompleted = buildActivityCompletion(record)
 
-  const activities = new Map<string, Record<string, unknown>[]>()
-  for (const raw of record.activity_rows) {
-    const item = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
-    const actor = text(item?.actor)
-    if (item && actor) activities.set(actor, [...(activities.get(actor) ?? []), item])
-  }
+  const activities = groupActivities(record.activity_rows)
 
   const days = new Map<string, Signup72hDay>()
   const seen = new Set<string>()

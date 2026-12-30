@@ -1,0 +1,30 @@
+---
+/** 표 하나. 칸마다 제목과 그리는 함수를 짝지어 적는다: <Table {rows} columns={[['이름', (row) => <td>{row.name}</td>]]} /> */
+interface Props<Row, Group> {
+  rows?: Row[]
+  /** 줄을 묶어 보일 때 rows 대신 준다. 묶음마다 tbody 를 나누고 머리 줄을 붙인다. */
+  groups?: (Group & { rows: Row[] })[]
+  groupHead?: (group: Group) => unknown
+  /** 숫자 칸은 제목 앞에 # 을 붙이면 오른쪽으로 맞춘다. */
+  columns: [title: string, cell: (row: Row) => unknown][]
+  rowClass?: (row: Row) => string | false
+  /** 세션 표처럼 칸이 많아 넓게 까는 표. */
+  wide?: boolean
+}
+const { rows = [], groups = [{ rows }], groupHead, columns, rowClass, wide = false } = Astro.props
+---
+<div class={wide ? 'session-row-table-wrap' : 'ops-table-wrap'} tabindex={wide ? undefined : '0'}>
+  <table class={wide ? 'session-row-table' : undefined}>
+    <thead><tr>{columns.map(([title]) => <th scope="col" class={title[0] === '#' ? 'num' : undefined}>{title.replace('#', '')}</th>)}</tr></thead>
+    {groups.map((group) => (
+      <tbody>
+        {groupHead && <tr class="group-head"><th colspan={columns.length} scope="rowgroup">{groupHead(group)}</th></tr>}
+        {group.rows.map((row) => <tr class={rowClass?.(row) || undefined}>{columns.map(([, cell]) => cell(row))}</tr>)}
+      </tbody>
+    ))}
+  </table>
+</div>
+
+<style>
+  .group-head th { text-align: left; font-weight: 500; background: #1b1f28; padding-top: 12px; white-space: normal; }
+</style>

@@ -8,8 +8,6 @@ import type { APIRoute } from 'astro'
 import { isLoggedIn } from '../../lib/admin-auth'
 import { readBranchSnapshotCached } from '../../lib/snapshot-source'
 
-export const prerender = false
-
 const noStore = { 'Cache-Control': 'private, no-store' }
 
 // 저장본 읽기는 화면과 같은 캐시를 쓴다(SOMA-752). 15초 안이면 GitHub 에 묻지 않고,

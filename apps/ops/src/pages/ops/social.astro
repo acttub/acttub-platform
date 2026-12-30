@@ -5,14 +5,13 @@ import OpsPage from '../../components/OpsPage.astro'
 import { readSnapshot } from '../../lib/ops-data'
 import { deriveSocial, healthDot, healthLabel, kstShort } from '../../lib/social'
 
-export const prerender = false
 Astro.response.headers.set('Cache-Control', 'private, no-store')
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
 
 const loggedIn = await isLoggedIn(Astro.request)
 if (!loggedIn) return Astro.redirect('/ops', 302)
 
-const { snapshot, snapshotStale } = await readSnapshot(true)
+const { snapshot, snapshotStale } = await readSnapshot(true, { core: false })
 const view = deriveSocial(snapshot)
 const v = (value: number | null | undefined) => (typeof value === 'number' ? value.toLocaleString('ko-KR') : '미확인')
 const usd = (value: number | null | undefined) => (typeof value === 'number' ? `$${value.toFixed(2)}` : '미확인')
@@ -24,15 +23,13 @@ const ig = view.instagram
 <OpsPage
   title="마케팅 · 오가닉"
   pageHint="스레드·X·인스타 무료 채널 운영 현황 · 광고(유료)와 따로 본다"
-  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
   {snapshot}
   {snapshotStale}
 >
   <div class="ops-overview social-page">
     <nav class="social-subtabs" aria-label="마케팅 묶음">
       <a href="/ops/social" aria-current="page">오가닉 (무료) · 스레드 · X · 인스타</a>
-      <a href="/ops/ads">광고 (유료) · Meta 광고 →</a>
-      <a href="/ops/archive">네이버 검색광고 등 옛 화면 →</a>
+      <a href="/ops/ads">광고 (유료) · Meta · 네이버 검색광고 →</a>
     </nav>
     <p class="muted v2-note">이 화면 숫자는 돈을 쓰지 않은 게시물 반응이다. 광고 지출·클릭·설치와 더하지 않고, 채널끼리도 합치지 않는다(조회·좋아요의 정의가 플랫폼마다 다름). 설치·실제 연습은 <a href="/ops/acquisition">유입</a>·<a href="/ops/users">사용자</a> 화면 기준이다.</p>
 

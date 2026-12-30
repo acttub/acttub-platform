@@ -3,12 +3,11 @@
 import { isLoggedIn } from '../../lib/admin-auth'
 import OpsPage from '../../components/OpsPage.astro'
 import { readSnapshot } from '../../lib/ops-data'
-import { coreClock } from '../../lib/v2'
+import { coreClock } from '../../lib/snapshot'
 import { parseMentoringRange } from '../../lib/growth-mentoring'
 import { GROWTH_VIEW_CSS } from '../../lib/growth-mentoring-view'
 import { deriveSignup72h } from '../../lib/signup-72h'
 
-export const prerender = false
 Astro.response.headers.set('Cache-Control', 'private, no-store')
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
 
@@ -41,7 +40,6 @@ const all = { from: '2026-09-14', to: range.today }
 <OpsPage
   title="가입일별 72시간"
   pageHint={`가입 ${md(range.from)}~${md(range.to)}${version ? ` · 앱 ${version}으로 가입` : ''} · ${clock.source} · 팀 제외`}
-  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
   {snapshot}
   {snapshotStale}
 >

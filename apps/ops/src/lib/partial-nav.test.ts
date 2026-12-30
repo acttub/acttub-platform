@@ -54,6 +54,5 @@ describe('버튼을 눌러도 화면이 맨 위로 리셋되지 않는다', () =
     expect(read('components/v2/GroupedTrend.astro')).toMatch(/id="grouped" data-partial/)
     expect(read('components/v2/CohortTable.astro')).toMatch(/id="retention" data-partial/)
     expect(read('components/v2/FeedbackDetails.astro')).toMatch(/id="feedback" data-partial/)
-    expect(read('components/v2/ChartScript.astro')).toContain("addEventListener('ops:partial', bind)")
   })
 })

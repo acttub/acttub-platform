@@ -70,11 +70,6 @@
   gap: var(--s-sm);
   margin-bottom: var(--s-sm);
 }
-.row-3 { grid-template-columns: 1fr 1fr; }
-
-@media (min-width: 600px) {
-  .row-3 { grid-template-columns: 0.7fr 1fr 1.3fr; }
-}
 
 .actions {
   display: flex;
@@ -94,11 +89,6 @@
 }
 .alert p { margin: 0 0 var(--s-xs); }
 .alert p:last-child { margin: 0; }
-
-.alert-ok {
-  background: var(--primary-soft);
-  color: var(--primary-deep);
-}
 /* danger 는 시스템 상태 전용이고 연한 배경 + 글자로만 쓴다 (DESIGN.md). */
 .alert-bad {
   background: #fdecee;
@@ -121,29 +111,6 @@
 }
 .linklike:hover { color: var(--primary-strong); }
 
-.admin-note {
-  margin-top: var(--s-xl);
-  padding-top: var(--s-lg);
-  border-top: 1px solid var(--line);
-  color: var(--ink-sub);
-  font-size: 0.9375rem;
-}
-
-.admin-section {
-  margin-top: var(--s-xl);
-  padding-top: var(--s-lg);
-  border-top: 1px solid var(--line);
-}
-.admin-section h2 { margin-bottom: var(--s-xs); }
-
-.admin-hint {
-  margin: 0 0 var(--s-md);
-  color: var(--ink-sub);
-  font-size: 0.9375rem;
-}
-
-.admin-actions { margin: var(--s-md) 0 0; }
-
 /* 체크박스 — 탭 타겟 44px 을 라벨 전체로 확보한다. */
 .check {
   display: flex;
@@ -163,58 +130,15 @@
 /* .row 안에 들어간 .field 는 아래 여백을 스스로 두지 않는다 */
 .row > .field { margin-bottom: 0; }
 
-.danger-form {
-  margin: var(--s-xl) 0 0;
-  padding-top: var(--s-lg);
-  border-top: 1px solid var(--line);
-}
-.linklike.danger { color: #a3122a; }
-.linklike.danger:hover { color: #7d0e20; text-decoration: underline; }
-
 /* ── 검정 팔레트 대응 (2026-07-28) ──
    사이트가 검정 전용이 되면서 밝은 배경 전제로 잡았던 값들을 여기서 덮는다.
    styles.css 의 --ink/--surface/--primary* 는 검정 팔레트로 이어져 있어 그대로 쓴다. */
 
-/* 삭제 링크. #a3122a 는 검정 위에서 2.5:1 이라 안 보였다. */
-.linklike.danger { color: #ff8a9b; }
-.linklike.danger:hover { color: #ffb3bf; }
-
 /* 경고 상자. 밝은 배경 대신 검정 위 테두리로 바꾼다. */
-.alert-ok {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--neon);
-}
 .alert-bad {
   background: var(--surface);
   border: 1px solid #5a2733;
   color: #ff8a9b;
-}
-
-/* 대시보드 목록 — 사이트의 .work 격자를 빌려 쓰던 것을 분리했다.
-   .work 는 데스크톱에서 4열 격자라 관리자 목록에서는 어긋난다. */
-.admin-list {
-  list-style: none;
-  margin: var(--s-md) 0 0;
-  padding: 0;
-}
-.admin-item {
-  padding: var(--s-md) 0;
-  border-top: 1px solid var(--line);
-}
-.admin-item:first-child { border-top: 0; }
-.admin-item h3 {
-  margin: 4px 0;
-  font-size: 1.0625rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-.admin-item h3 a { text-decoration: none; }
-.admin-item h3 a:hover { text-decoration: underline; }
-.admin-meta {
-  margin: 0;
-  color: var(--ink-tertiary);
-  font-size: 0.8125rem;
 }
 
 /* ── 사진 올리기 (2026-07-28) ── */
@@ -241,26 +165,3 @@
   cursor: pointer;
 }
 .field input[type='file']::file-selector-button:hover { border-color: var(--ink-tertiary); }
-
-.photo-edit {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-md);
-  align-items: start;
-  margin-top: var(--s-sm);
-  padding-top: var(--s-sm);
-}
-.photo-edit + .photo-edit { border-top: 1px solid var(--line); margin-top: var(--s-md); }
-.photo-edit-fields {
-  display: flex;
-  flex: 1 1 260px;
-  flex-direction: column;
-  gap: var(--s-sm);
-}
-.photo-preview {
-  width: 120px;
-  aspect-ratio: 1 / 1;
-  object-fit: cover;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-}

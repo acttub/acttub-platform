@@ -1,7 +1,7 @@
 ---
 /** KPI 칸 아래 작은 선 — 옛 개요 .kpi-spark 와 같은 모양. */
-interface Props { values: Array<number | null>; color?: string; labels?: string[]; name?: string }
-const { values, color = 'var(--primary)', labels = [], name = '' } = Astro.props
+interface Props { values: Array<number | null>; color?: string }
+const { values, color = 'var(--primary)' } = Astro.props
 const w = 120
 const h = 34
 const top = 4

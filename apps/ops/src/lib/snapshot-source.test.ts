@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { gzipSync } from 'node:zlib'
 import { readBranchSnapshotCached, resetSnapshotCacheForTest, SNAPSHOT_FRESH_MS } from './snapshot-source'
 
 process.env.GITHUB_TOKEN = 'test-token'
 
 function body(value: unknown) {
-  return { content: gzipSync(Buffer.from(JSON.stringify(value))).toString('base64').replace(/(.{60})/g, '$1\n') }
+  return new Uint8Array(gzipSync(JSON.stringify(value)))
 }
 
 function fakeGitHub() {
@@ -15,7 +15,7 @@ function fakeGitHub() {
   const fetchFn = (async (_url: string, init: any) => {
     calls.push(init.headers)
     if (init.headers['If-None-Match'] === etag) return new Response(null, { status: 304 })
-    return new Response(JSON.stringify(body(current)), { status: 200, headers: { etag } })
+    return new Response(init.headers.Accept === 'application/vnd.github.raw+json' ? body(current) : '{"content":""}', { status: 200, headers: { etag } })
   }) as unknown as typeof fetch
   return {
     calls,
@@ -74,6 +74,17 @@ describe('readBranchSnapshotCached', () => {
     const deps = { fetch: gh.fetchFn, now: () => 1_000 }
     await Promise.all([readBranchSnapshotCached(deps), readBranchSnapshotCached(deps), readBranchSnapshotCached(deps)])
     expect(gh.calls).toHaveLength(1)
+  })
+
+  it('GitHub 가 답하지 않으면 10초에 끊고, 다음 요청은 새로 묻는다', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort(new DOMException('시간 초과', 'TimeoutError')))
+    const hang = ((_url: string, init: RequestInit) => new Promise((_, reject) => {
+      if (init.signal?.aborted) reject(init.signal.reason)
+    })) as unknown as typeof fetch
+    await expect(readBranchSnapshotCached({ fetch: hang, now: () => 1_000 })).rejects.toMatchObject({ name: 'TimeoutError' })
+    expect(timeout).toHaveBeenCalledWith(10_000)
+    timeout.mockRestore()
+    expect((await readBranchSnapshotCached({ fetch: fakeGitHub().fetchFn, now: () => 1_000 })).generated_at).toBe('a')
   })
 
   it('GitHub 가 실패하면 오류를 던진다(낡은 값을 최신인 척 주지 않는다)', async () => {

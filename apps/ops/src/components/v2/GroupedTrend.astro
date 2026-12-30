@@ -5,16 +5,7 @@
  */
 import TrendChart from './TrendChart.astro'
 import type { ChartSeries } from './TrendChart.astro'
-import {
-  deriveGrouped,
-  parseGroupParams,
-  GROUP_BY_LABEL,
-  GROUP_METRIC_LABEL,
-  type GroupBy,
-  type GroupMetric,
-  type GroupPlatform,
-  type GroupUnit,
-} from '../../lib/v2'
+import { deriveGrouped, GROUP_BY_LABEL, GROUP_METRIC_LABEL, parseGroupParams, type GroupBy, type GroupMetric, type GroupPlatform, type GroupUnit } from '../../lib/grouped'
 
 interface Props {
   snapshot: any

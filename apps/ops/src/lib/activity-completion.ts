@@ -34,3 +34,17 @@ export function buildActivityCompletion(core: unknown): (activity: CompletionInp
     return false
   }
 }
+
+/** 활동 원장을 사람별로 묶는다. 가명이 없는 행은 뺀다. */
+export function groupActivities(rows: unknown[]): Map<string, Record<string, unknown>[]> {
+  const byActor = new Map<string, Record<string, unknown>[]>()
+  for (const raw of rows) {
+    const item = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+    const actor = text(item?.actor)
+    if (!item || !actor) continue
+    const list = byActor.get(actor)
+    if (list) list.push(item)
+    else byActor.set(actor, [item])
+  }
+  return byActor
+}

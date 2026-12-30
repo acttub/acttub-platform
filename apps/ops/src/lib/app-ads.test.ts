@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  showingFor,
-  adminCall, buildAdBody, endOfKstDay, endsAtToDate, fitsSize, imageSize, isHttpLink, kstDate, parseAdList, parseStats, periodLabel,
+  adminCall, buildAdBody, endOfKstDay, endsAtToDate, fitsSize, imageSize, isHttpLink, kstDate, parseAppAds, parseStats, periodLabel,
   startOfKstDay, startsAtToDate, clickRate,
 } from './app-ads'
 
@@ -22,15 +21,13 @@ describe('한국 날짜', () => {
 
 describe('광고 입력 검사', () => {
   const direct = { kind: 'direct', slots: ['home_top'], advertiser_name: '한빛연기학원', link_url: 'https://example.com', image_banner: KEY }
-  it('직접 광고는 광고주·http(s) 링크·칸 규격 이미지가 있어야 한다', () => {
+  it('직접 광고는 광고주와 http(s) 링크가 있어야 한다', () => {
     const ok = buildAdBody({ ...direct, start_date: '2026-11-01', end_date: '2026-11-30', priority: 3 })
     expect(ok.ok && ok.body).toMatchObject({ kind: 'direct', link_url: 'https://example.com', app_path: null, priority: 3,
       starts_at: '2026-10-31T15:00:00.000Z', ends_at: '2026-11-30T15:00:00.000Z', image_banner: KEY })
     expect(buildAdBody({ ...direct, link_url: 'ftp://x' })).toMatchObject({ ok: false })
     expect(buildAdBody({ ...direct, link_url: 'javascript:alert(1)' })).toMatchObject({ ok: false })
     expect(buildAdBody({ ...direct, advertiser_name: ' ' })).toMatchObject({ ok: false })
-    expect(buildAdBody({ ...direct, image_banner: '' })).toMatchObject({ ok: false, error: expect.stringContaining('320×50') })
-    expect(buildAdBody({ ...direct, slots: ['nope'] })).toMatchObject({ ok: false })
     expect(buildAdBody({ ...direct, image_banner: 'file:///etc/passwd' })).toMatchObject({ ok: false })
     expect(buildAdBody({ ...direct, start_date: '2026-11-30', end_date: '2026-11-01' })).toMatchObject({ ok: false })
     expect(buildAdBody({ ...direct, priority: 1001 })).toMatchObject({ ok: false })
@@ -83,9 +80,9 @@ describe('이미지 크기', () => {
 describe('운영 API 응답 읽기·호출', () => {
   const row = { id, kind: 'direct', status: 'active', slots: ['home_top'], audience: 'all', priority: 1, impressions: 3, clicks: 1 }
   it('목록과 통계를 검증해 읽는다', () => {
-    expect(parseAdList({ ads: [row] })?.[0]).toMatchObject({ id, kind: 'direct', impressions: 3, clicks: 1, link_url: null })
-    expect(parseAdList({ ads: [{ ...row, status: 'x' }] })).toBeNull()
-    expect(parseAdList({})).toBeNull()
+    expect(parseAppAds({ ads: [row], slots: [] })?.ads[0]).toMatchObject({ id, kind: 'direct', impressions: 3, clicks: 1, link_url: null })
+    expect(parseAppAds({ ads: [{ ...row, status: 'x' }], slots: [] })).toBeNull()
+    expect(parseAppAds({})).toBeNull()
     expect(parseStats({ from: '2026-10-01', to: '2026-10-02', days: [{ day: '2026-10-01', impressions: 1, clicks: 0 }, { day: '2026-10-02', impressions: 0, clicks: 0 }], impressions: 1, clicks: 0 }))
       .toMatchObject({ days: [{ day: '2026-10-01' }, { day: '2026-10-02' }], impressions: 1 })
     expect(parseStats({ from: 'bad', to: '2026-10-02', days: [] })).toBeNull()
@@ -105,42 +102,30 @@ describe('운영 API 응답 읽기·호출', () => {
     const unprocessable = async () => Response.json({ detail: [{ loc: ['body', 'link_url'], msg: 'Value error, link_url must be an http or https address' }] }, { status: 422 })
     await expect(adminCall('/ads', { method: 'POST', body: {} }, unprocessable as unknown as typeof fetch, 't')).rejects.toThrow('link_url')
     const missing = async () => Response.json({ detail: 'Not Found' }, { status: 404 })
-    await expect(adminCall('/ads', {}, missing as unknown as typeof fetch, 't')).rejects.toThrow('배포 전')
+    await expect(adminCall('/ads', {}, missing as unknown as typeof fetch, 't')).rejects.toThrow('아직 운영에 배포되지 않았습니다')
   })
 })
 
 describe('칸별 지금 뜨는 광고', () => {
-  const base = {
-    status: 'active', audience: 'all', priority: 0, advertiser_name: null, headline: null, body: null,
-    image_large_banner: null, image_banner: null, image_medium_rectangle: null,
-    image_large_banner_url: null, image_banner_url: null, image_medium_rectangle_url: null,
-    link_url: null, app_path: null, starts_at: null, ends_at: null, created_at: '', updated_at: '', impressions: 0, clicks: 0,
-  } as const
-  const academy = { ...base, id: 'a', kind: 'direct', slots: ['auditions_top'], advertiser_name: '학원', link_url: 'https://x.kr', image_large_banner: 'ads/x.png' } as any
-  const pro = { ...base, id: 'p', kind: 'house', slots: ['auditions_top', 'home_top'], audience: 'free', app_path: '/pro', image_large_banner: 'ads/p.png' } as any
+  const ad = { id, kind: 'direct', status: 'active', slots: ['home_top'], audience: 'all', priority: 1 }
+  const slot = {
+    key: 'home_top', size: 'BANNER', width: 320, height: 50, phase: 'BROWSE', full_screen: false,
+    showing: [{ kind: 'DIRECT', ad_id: id, percent: 20 }, { kind: 'NETWORK', ad_id: null, percent: 80 }],
+  }
 
-  it('직접 광고가 있으면 무료·Pro 모두 직접 광고', () => {
-    expect(showingFor('auditions_top', [academy, pro], 'free')).toMatchObject({ kind: 'direct', ads: [academy] })
-    expect(showingFor('auditions_top', [academy, pro], 'pro')).toMatchObject({ kind: 'direct' })
+  it('서버가 준 칸과 몫을 그대로 쓰고 광고를 이어 붙인다', () => {
+    const read = parseAppAds({ ads: [ad], slots: [slot] })!
+    expect(read.slots[0]).toMatchObject({ label: '홈 위', phase: '둘러보기', fullScreen: false, showing: [{ kind: 'DIRECT', ad: { id }, percent: 20 }, { kind: 'NETWORK', ad: null, percent: 80 }] })
   })
 
-  it('무료 대상 우리 앱 광고는 Pro 에게 안 뜨고 AdMob', () => {
-    expect(showingFor('auditions_top', [pro], 'free').kind).toBe('house')
-    expect(showingFor('auditions_top', [pro], 'pro').kind).toBe('admob')
+  it('이름을 모르는 새 칸은 키로 보여 준다', () => {
+    expect(parseAppAds({ ads: [], slots: [{ ...slot, key: 'new_top', showing: [] }] })?.slots[0].label).toBe('new_top')
   })
 
-  it('칸 규격 이미지가 없으면 직접 광고는 빠진다', () => {
-    const noImage = { ...academy, slots: ['home_top'] }
-    expect(showingFor('home_top', [noImage], 'free').kind).toBe('admob')
-  })
-
-  it('멈춘 광고와 기간 밖 광고는 빠진다', () => {
-    const paused = { ...academy, status: 'paused' }
-    const later = { ...academy, starts_at: '2999-01-01T00:00:00+09:00' }
-    expect(showingFor('auditions_top', [paused, later], 'free').kind).toBe('admob')
-  })
-
-  it('연습 중 칸은 Pro 에게 아무것도 안 뜬다', () => {
-    expect(showingFor('upload_wait', [], 'pro').kind).toBe('none')
+  it('모르는 규격·구분·종류나 slots 없는 응답은 읽지 않는다', () => {
+    for (const bad of [{ size: 'WIDE' }, { phase: 'LATER' }, { showing: [{ kind: 'VIDEO', ad_id: null, percent: 1 }] }]) {
+      expect(parseAppAds({ ads: [ad], slots: [{ ...slot, ...bad }] })).toBeNull()
+    }
+    expect(parseAppAds({ ads: [ad] })).toBeNull()
   })
 })

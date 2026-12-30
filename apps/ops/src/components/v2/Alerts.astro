@@ -1,6 +1,6 @@
 ---
 /** 이상 신호 목록 — 옛 개요 상태 줄처럼 점 하나와 한 줄. */
-import type { Alert } from '../../lib/v2'
+import type { Alert } from '../../lib/alerts'
 interface Props {
   alerts: Array<Pick<Alert, 'level' | 'title' | 'detail'> & { action?: string }>
   empty?: string

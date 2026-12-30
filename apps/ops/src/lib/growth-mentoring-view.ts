@@ -5,7 +5,6 @@
 import { MENTORING_STEP_LABELS, type MentoringAds, type MentoringReport, type MentoringRow, type MentoringStep } from './growth-mentoring'
 
 type Ready = Extract<MentoringReport, { status: 'ready' }>
-type AdsReady = Extract<MentoringAds, { status: 'ready' }>
 
 export const esc = (v: unknown): string =>
   String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -143,7 +142,7 @@ function profileTable(title: string, rows: MentoringRow[]) {
 }
 
 /** 종합 다른 날 재이용한 사람들이 어떤 묶음에서 왔는지 한 줄로(많은 순). */
-export function returnerMix(rows: MentoringRow[]): string {
+function returnerMix(rows: MentoringRow[]): string {
   const hit = rows.filter((r) => r.counts.returned > 0).sort((a, b) => b.counts.returned - a.counts.returned)
   return hit.length ? hit.map((r) => `${esc(r.key)} <b>${n(r.counts.returned)}</b>`).join(' · ') : '없음'
 }

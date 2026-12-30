@@ -39,6 +39,18 @@ export function renderHistorySvg(labels: string[], series: Series[], hidden = ne
   return svg
 }
 
+/** 한 구간의 그림·툴팁 자료·기간 글자. 서버의 첫 화면과 브라우저의 이동이 같은 것을 쓴다. */
+export function historyView(data: History, start: number, hidden?: Set<string>) {
+  const { offset, labels, series } = historyWindow(data, start)
+  const last = offset + data.count - 1
+  return {
+    offset,
+    svg: renderHistorySvg(labels, series, hidden),
+    spec: JSON.stringify({ kind: 'bars', w: 1100, L: 44, R: 16, dates: data.ranges.slice(offset, last + 1), series }),
+    range: (data.ranges[offset]?.split(' ~ ')[0] ?? '') + ' ~ ' + (data.ranges[last]?.split(' ~ ')[1] ?? ''),
+  }
+}
+
 export function bindHistoryCharts() {
   document.querySelectorAll<HTMLElement>('.history-trend[data-history]').forEach((root) => {
     if (root.dataset.bound) return
@@ -56,11 +68,11 @@ export function bindHistoryCharts() {
     const hidden = () => new Set(Array.from(root.querySelectorAll<HTMLElement>('.overview-legend button.off')).map((b) => b.dataset.series!))
     const hideTip = () => { chart.querySelector<HTMLElement>('.tip')!.hidden = true; chart.querySelector<HTMLElement>('.guide')!.style.display = 'none' }
     const render = (value: number) => {
-      const view = historyWindow(data, value)
+      const view = historyView(data, value, hidden())
       start = view.offset
-      svg.innerHTML = renderHistorySvg(view.labels, view.series, hidden())
-      chart.dataset.chart = JSON.stringify({ kind: 'bars', w: 1100, L: 44, R: 16, dates: data.ranges.slice(start, start + data.count), series: view.series })
-      range.textContent = (data.ranges[start]?.split(' ~ ')[0] ?? '') + ' ~ ' + (data.ranges[start + data.count - 1]?.split(' ~ ')[1] ?? '')
+      svg.innerHTML = view.svg
+      chart.dataset.chart = view.spec
+      range.textContent = view.range
       slider.value = String(start)
       slider.setAttribute('aria-valuetext', range.textContent)
       prev.disabled = start === 0
@@ -113,6 +125,5 @@ export function bindHistoryCharts() {
       const move = Math.trunc(wheelRemainder / Math.max(1, slot))
       if (move) { render(start + move); wheelRemainder -= move * slot }
     }, { passive: false })
-    render(start)
   })
 }

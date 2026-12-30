@@ -6,7 +6,7 @@
  * ④ 누가 다시 오나: 가입 때 고른 연기 경력·목표·방향별로 같은 단계를 센다(signup_rows 의 experience·goal·directions).
  * 단계는 포함 관계가 아니므로(리딩은 영상 없이 끝난다) 모두 가입 대비로 센다. 정의는 growth-funnel 과 같다.
  */
-import { buildActivityCompletion } from './activity-completion'
+import { buildActivityCompletion, groupActivities } from './activity-completion'
 import { type AttributionCoverage, addCoverage, classifyCoverage, emptyCoverage } from './attribution-coverage'
 import {
   GROWTH_PLATFORMS,
@@ -124,12 +124,7 @@ export function deriveMentoringReport(
   const asOfDay = new Date(asOfMs + KST).toISOString().slice(0, 10)
   const isCompleted = buildActivityCompletion(record)
 
-  const activities = new Map<string, Record<string, unknown>[]>()
-  for (const raw of record.activity_rows) {
-    const item = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
-    const actor = text(item?.actor)
-    if (item && actor) activities.set(actor, [...(activities.get(actor) ?? []), item])
-  }
+  const activities = groupActivities(record.activity_rows)
   const attributionByActor = new Map<string, Record<string, unknown>>()
   for (const raw of Array.isArray(record.signup_attributions) ? (record.signup_attributions as unknown[]) : []) {
     const item = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null

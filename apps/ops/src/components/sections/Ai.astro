@@ -1,35 +1,25 @@
 ---
 import type { LangfuseReport } from '../../lib/langfuse'
 import { stepLabels } from '../../lib/langfuse'
-import { usd, kstTime } from '../../lib/ops-data'
-import type { AllPageData } from '../../lib/all-page'
+import { count, usd, kstTime, type Snapshot } from '../../lib/ops-data'
+import { costCell, deriveAiUsage, USD_KRW } from '../../lib/ai-usage'
 
-interface Props { data: AllPageData; langfuse?: LangfuseReport }
+interface Props { snapshot: Snapshot; langfuse: LangfuseReport }
 
-const { data, langfuse }: Props = Astro.props
-const {
-  count,
-  costCell,
-  SOURCE,
-  USD_KRW,
-  sections,
-  core,
-  aiUsage,
-  aiRows,
-  aiUnpriced,
-  aiCost24,
-  aiCost7d,
-} = data
+const { snapshot, langfuse }: Props = Astro.props
+const usage = deriveAiUsage(snapshot)
+const coreSection = snapshot.sections.core
+const core: Record<string, any> = coreSection?.data ?? {}
 const scoreLabels: Record<string, string> = { 'coach.regenerated': '코치 재생성 비율', 'coach.fallback_used': '서버 대체 답변 비율', 'coach.report_blocked': '코칭 실패로 노트 막힘 비율', 'report.blocked': '코칭 노트 막힘 비율', 'observation.count': '관찰 개수 평균', 'observation.chars': '관찰 글자수 평균' }
 // 표는 파이프라인 순서(영상 관찰 → 받아쓰기 → 코치 → 노트 → 기억)로 놓는다. 모르는 단계는 뒤에 원문 이름순.
 const stepOrder = Object.keys(stepLabels)
-const stepNames = langfuse?.ok ? [...new Set([...langfuse.h24.steps, ...langfuse.d7.steps].map(row => row.name))]
+const stepNames = langfuse.ok ? [...new Set([...langfuse.h24.steps, ...langfuse.d7.steps].map(row => row.name))]
   .sort((a, b) => (stepOrder.indexOf(a) + 1 || 99) - (stepOrder.indexOf(b) + 1 || 99) || a.localeCompare(b)) : []
-const modelNames = langfuse?.ok ? [...new Set([...langfuse.h24.models, ...langfuse.d7.models].map(row => row.model))].sort() : []
-const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfuse.d7.scores].map(row => row.name))].sort() : []
+const modelNames = langfuse.ok ? [...new Set([...langfuse.h24.models, ...langfuse.d7.models].map(row => row.model))].sort() : []
+const scoreNames = langfuse.ok ? [...new Set([...langfuse.h24.scores, ...langfuse.d7.scores].map(row => row.name))].sort() : []
 ---
   <section class="ops-section" id="ai" aria-labelledby="ops-tab-ai">
-      {langfuse && <article class:list={['ops-card', { disconnected: !langfuse.ok }]}>
+      <article class:list={['ops-card', { disconnected: !langfuse.ok }]}>
         <h3>LLM 호출 기록 · Langfuse
           {langfuse.projectUrl && <a class="card-src" href={langfuse.projectUrl} target="_blank" rel="noreferrer">Langfuse ↗</a>}
         </h3>
@@ -99,16 +89,16 @@ const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfu
             </>}
           </>
         )}
-      </article>}
+      </article>
 
-      <article class:list={['ops-card', { disconnected: !sections.ai_usage?.ok }]}>
+      <article class:list={['ops-card', { disconnected: !usage.section?.ok }]}>
         <h3>
           AI 출력 토큰 비용
           {/* 프로젝트를 모르면 링크를 걸지 않는다 — 남의 프로젝트 콘솔로 보내면 빈 화면만 뜬다 */}
-          {aiUsage.project && (
+          {usage.project && (
             <a
               class="card-src"
-              href={`https://console.cloud.google.com/monitoring/metrics-explorer?project=${encodeURIComponent(aiUsage.project)}`}
+              href={`https://console.cloud.google.com/monitoring/metrics-explorer?project=${encodeURIComponent(usage.project)}`}
               target="_blank"
               rel="noreferrer"
             >
@@ -116,9 +106,9 @@ const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfu
             </a>
           )}
         </h3>
-        {!sections.ai_usage?.ok ? (
+        {!usage.section?.ok ? (
           <>
-            <p class="disconnected-copy">미연결 — {sections.ai_usage?.error ?? '수집 안 함'}</p>
+            <p class="disconnected-copy">미연결 — {usage.section?.error ?? '수집 안 함'}</p>
             <p class="note">
               AI Studio 는 사용량 조회 API 가 없어 그 키가 속한 GCP 프로젝트의
               Cloud Monitoring 을 읽는다. 서비스 계정(monitoring.viewer) 키 경로를
@@ -132,13 +122,13 @@ const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfu
                 Cloud Monitoring 에 안 올라온다 — 비용의 큰 쪽이 안 보인다.
                 그러니 청구액이 아니라 표준 단가로 환산한 추정이다. */}
             <p class="note">
-              프로젝트 <code>{aiUsage.project}</code> · <strong>출력 토큰만 표준 단가로 환산한
+              프로젝트 <code>{usage.project}</code> · <strong>출력 토큰만 표준 단가로 환산한
               추정이라 청구서와 다르다</strong> (입력·영상 토큰은 Monitoring 에 지표가 없어 빠져 있다) ·
               <strong>프로젝트 단위라 같은 프로젝트의 개발 키가 있으면 합쳐진다</strong>
             </p>
             <div class="stat-row">
-              <div><span>최근 24시간</span><strong>{aiCost24}</strong></div>
-              <div><span>최근 7일</span><strong>{aiCost7d}</strong></div>
+              <div><span>최근 24시간</span><strong>{usage.cost24}</strong></div>
+              <div><span>최근 7일</span><strong>{usage.cost7d}</strong></div>
             </div>
             <div class="ops-table-wrap">
               <table>
@@ -146,7 +136,7 @@ const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfu
                   <tr><th>모델</th><th class="num">최근 24시간</th><th class="num">최근 7일</th></tr>
                 </thead>
                 <tbody>
-                  {aiRows.map((row: any) => (
+                  {usage.rows.map((row: any) => (
                     <tr>
                       <td>{row.model}<small>{row.metric}</small></td>
                       <td class="num">{costCell(row.model, row.h24)}<small>{count(row.h24)} 토큰</small></td>
@@ -161,8 +151,8 @@ const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfu
             <p class="note">
               <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Gemini 유료 표준 단가</a>{' '}
               × {count(USD_KRW)}원/달러 — 단가·환율 모두 2026-08-01 확인값이라 바뀌면 이 화면은 옛 값으로 계산한다
-              {aiUnpriced.length > 0 && (
-                <> · 단가를 모르는 모델 {aiUnpriced.length}종({aiUnpriced.map((row: any) => row.model).join(', ')})은
+              {usage.unpriced.length > 0 && (
+                <> · 단가를 모르는 모델 {usage.unpriced.length}종({usage.unpriced.map((row: any) => row.model).join(', ')})은
                 합계에서 뺐다 — 합계에 붙은 <strong>+</strong> 가 그 뜻이다</>
               )}
             </p>
@@ -170,15 +160,15 @@ const scoreNames = langfuse?.ok ? [...new Set([...langfuse.h24.scores, ...langfu
         )}
       </article>
 
-      <article class:list={['ops-card', { disconnected: !sections.core?.ok }]}>
+      <article class:list={['ops-card', { disconnected: !coreSection?.ok }]}>
         <h3>
           AI 처리 · 업로드
           {/* 여기 failed 가 뜨면 왜 실패했는지는 이 화면에도, 코어 DB 에도 없다 —
               로그는 홈서버 `docker compose logs api` 에만 있고 웹 링크가 없다 — 배포 워크플로로 보낸다. */}
-          <a class="card-src" href={SOURCE.deploy} target="_blank" rel="noreferrer">배포 워크플로 ↗</a>
+          <a class="card-src" href="https://github.com/acttub/acttub-platform/actions/workflows/deploy.yml" target="_blank" rel="noreferrer">배포 워크플로 ↗</a>
         </h3>
-        {!sections.core?.ok ? (
-          <p class="disconnected-copy">미연결 — {sections.core?.error ?? '수집 안 함'}</p>
+        {!coreSection?.ok ? (
+          <p class="disconnected-copy">미연결 — {coreSection?.error ?? '수집 안 함'}</p>
         ) : (
           <>
             <p class="note">failed 가 보이면 그날 분석이 막힌 것이다 · pending·running 은 지금 도는 중이라 이상으로 세지 않는다</p>

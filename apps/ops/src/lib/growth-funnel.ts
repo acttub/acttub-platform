@@ -1,5 +1,5 @@
 /** 같은 기간 가입 코호트의 플랫폼·출처·캠페인별 도달률. 단계는 포함 관계가 아니므로 가입 대비로 센다. */
-import { buildActivityCompletion } from './activity-completion'
+import { buildActivityCompletion, groupActivities } from './activity-completion'
 import { type AttributionCoverage, type MissingDay, addCoverage, addMissingDay, classifyCoverage, emptyCoverage, sortedMissingDays } from './attribution-coverage'
 
 export type GrowthPlatform = 'iOS' | 'Android' | '웹'
@@ -63,12 +63,7 @@ export function deriveGrowthFunnel(core: unknown, options: { asOfMs?: number; pe
   const since = period === 'all' ? null : new Date(new Date(`${today}T00:00:00Z`).getTime() - (period - 1) * DAY).toISOString().slice(0, 10)
   const isCompleted = buildActivityCompletion(record)
   // 가입 이전·미래 활동은 이번 가입의 성과에 섞지 않는다. ops 원장은 시각을 시간/분 단위로 익명화한다.
-  const activities = new Map<string, Record<string, unknown>[]>()
-  for (const raw of record.activity_rows) {
-    const item = raw && typeof raw === 'object' ? raw as Record<string, unknown> : null
-    const actor = text(item?.actor)
-    if (item && actor) activities.set(actor, [...(activities.get(actor) ?? []), item])
-  }
+  const activities = groupActivities(record.activity_rows)
   const attributionAvailable = Array.isArray(record.signup_attributions)
   const attributionByActor = new Map<string, Record<string, unknown>>()
   for (const raw of attributionAvailable ? record.signup_attributions as unknown[] : []) {

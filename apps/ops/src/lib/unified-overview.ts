@@ -1,21 +1,9 @@
-import {
-  biggestDrop,
-  coreClock,
-  deriveActors,
-  deriveBurnup,
-  deriveCohorts,
-  deriveFunnels,
-  deriveSprint,
-  deriveTrend,
-  kstDate,
-  nextWeekReturn,
-  pct,
-  type ActorRow,
-  type FunnelStep,
-  type PromptChange,
-  type SessionRow,
-  type Unit,
-} from './v2'
+import { DAY, kstDate } from './days'
+import { coreClock, num, pct, realSessions, type SessionRow } from './snapshot'
+import { biggestDrop, deriveFunnels, type FunnelStep } from './funnel'
+import { coachOutcome } from './coaching'
+import { deriveTrend, type Unit } from './trend'
+import { deriveCohorts, nextWeekReturn, type PromptChange } from './cohorts'
 
 type Snapshot = Parameters<typeof deriveTrend>[0]
 
@@ -34,6 +22,24 @@ export type ActivityRow = {
   is_team: boolean
 }
 
+type ActorRow = {
+  actor: string
+  platform: string
+  device: string
+  signupDay: string | null
+  isNew: boolean
+  sessions: number
+  lifetime: number
+  lastAt: string
+  last: {
+    status: string
+    coach: string
+    turns: number | null
+    coachSessionId: string | null
+    practiceSessionId: string
+  }
+}
+
 export type UnifiedActorRow = Omit<ActorRow, 'last'> & {
   featureCounts: Record<UnifiedFeature, number>
   last: ActorRow['last'] & {
@@ -47,8 +53,6 @@ export type UnifiedOverview = {
   available: boolean
   reason: string | null
   trend: ReturnType<typeof deriveTrend> | null
-  sprint: ReturnType<typeof deriveSprint> | null
-  burnup: ReturnType<typeof deriveBurnup> | null
   cohorts: ReturnType<typeof deriveCohorts> | null
   nextWeek: ReturnType<typeof nextWeekReturn> | null
   actors: UnifiedActorRow[]
@@ -63,7 +67,6 @@ export type UnifiedOverview = {
   headline: string | null
 }
 
-const DAY = 24 * 60 * 60 * 1000
 const FEATURES: UnifiedFeature[] = ['coaching', 'reading', 'challenge']
 const FEATURE_LABEL: Record<UnifiedFeature, string> = {
   coaching: '코칭',
@@ -155,8 +158,7 @@ function normalizeActivities(snapshot: Snapshot, rawRows: unknown[], asOfMs: num
     const time = new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     return time || a.activity_id.localeCompare(b.activity_id)
   })
-  const byActor = new Map<string, ActivityRow[]>()
-  for (const row of activities) byActor.set(row.actor, [...(byActor.get(row.actor) ?? []), row])
+  const byActor = Map.groupBy(activities, (row) => row.actor)
 
   const originals = originalSessionMap(snapshot)
   const sessions: SessionRow[] = []
@@ -185,7 +187,7 @@ function normalizeActivities(snapshot: Snapshot, rawRows: unknown[], asOfMs: num
 
 function syntheticSnapshot(snapshot: Snapshot, sessions: SessionRow[]): Snapshot {
   const coreSection = snapshot.sections.core!
-  // deriveTrend/deriveSprint/deriveBurnup의 사용량 값은 sessions에서만 계산된다.
+  // deriveTrend의 사용량 값은 sessions에서만 계산된다.
   // daily_active는 가입(signups_real/signups_app_real) 분모용으로만 원본을 유지한다.
   return {
     ...snapshot,
@@ -208,8 +210,7 @@ function signupUsers(steps: FunnelStep[]): number | null {
 }
 
 function activityCounts(rows: ActivityRow[]) {
-  const byActor = new Map<string, ActivityRow[]>()
-  for (const row of rows) byActor.set(row.actor, [...(byActor.get(row.actor) ?? []), row])
+  const byActor = Map.groupBy(rows, (row) => row.actor)
   let used = 0
   let repeated = 0
   let returned = 0
@@ -333,6 +334,37 @@ function statusLevel(feature: UnifiedFeature, status: string): ActorRow['last'][
   return 'info'
 }
 
+export function deriveActors(snapshot: Snapshot, days = 7): ActorRow[] {
+  const clock = coreClock(snapshot)
+  const from = clock.asOfMs - days * DAY
+  const rows = realSessions(snapshot).filter((row) => new Date(row.created_at).getTime() >= from)
+  const byActor = Map.groupBy(rows, (row) => row.actor)
+  const out: ActorRow[] = []
+  for (const [actor, list] of byActor) {
+    list.sort((a, b) => b.created_at.localeCompare(a.created_at))
+    const last = list[0]
+    const signupDay = kstDate(last.signup_at)
+    out.push({
+      actor,
+      platform: last.platform,
+      device: last.device,
+      signupDay,
+      isNew: signupDay !== null && new Date(last.signup_at).getTime() >= from,
+      sessions: list.length,
+      lifetime: Math.max(...list.map((row) => num(row.total) ?? 0)),
+      lastAt: last.created_at,
+      last: {
+        status: coachOutcome(last).label,
+        coach: coachOutcome(last).level,
+        turns: num(last.turns_actor),
+        coachSessionId: last.coach_session_id ?? null,
+        practiceSessionId: last.practice_session_id,
+      },
+    })
+  }
+  return out.sort((a, b) => b.lastAt.localeCompare(a.lastAt))
+}
+
 function deriveUnifiedActors(snapshot: Snapshot, activities: ActivityRow[]): UnifiedActorRow[] {
   const rowsById = new Map(activities.map((row) => [row.activity_id, row]))
   const counts = featureCounts(activities, coreClock(snapshot).asOfMs - 7 * DAY)
@@ -371,8 +403,6 @@ function unavailable(reason: string): UnifiedOverview {
     available: false,
     reason,
     trend: null,
-    sprint: null,
-    burnup: null,
     cohorts: null,
     nextWeek: null,
     actors: [],
@@ -404,8 +434,6 @@ export function deriveUnifiedOverview(
   const { activities, sessions } = normalized
   const unified = syntheticSnapshot(snapshot, sessions)
   const trend = deriveTrend(unified, unit)
-  const sprint = deriveSprint(unified)
-  const burnup = deriveBurnup(unified)
   const cohorts = deriveCohorts(unified, 'first', promptChanges)
   const actors = deriveUnifiedActors(unified, activities)
   const funnelResult = deriveUnifiedFunnels(snapshot, activities, clock.asOfMs)
@@ -414,8 +442,6 @@ export function deriveUnifiedOverview(
     available: true,
     reason: funnelResult.reasons.length ? funnelResult.reasons.join(' · ') : null,
     trend,
-    sprint,
-    burnup,
     cohorts,
     nextWeek: nextWeekReturn(cohorts),
     actors,

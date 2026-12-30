@@ -3,12 +3,11 @@
 import { isLoggedIn } from '../../lib/admin-auth'
 import OpsPage from '../../components/OpsPage.astro'
 import { readSnapshot } from '../../lib/ops-data'
-import { coreClock } from '../../lib/v2'
+import { coreClock } from '../../lib/snapshot'
 import { deriveMentoringAds, deriveMentoringReport, parseMentoringRange } from '../../lib/growth-mentoring'
 import { GROWTH_VIEW_CSS, renderGrowthBody } from '../../lib/growth-mentoring-view'
 import { MENTORING_AGENDA_CSS, renderMentoringAgenda } from '../../lib/growth-mentoring-agenda'
 
-export const prerender = false
 Astro.response.headers.set('Cache-Control', 'private, no-store')
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
 
@@ -35,7 +34,6 @@ const isOn = (p: { from: string; to: string }) => range.from === p.from && range
 <OpsPage
   title="그로스 기준선"
   pageHint={`가입 ${md(range.from)}~${md(range.to)} 코호트 · ${clock.source} · 팀 제외`}
-  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
   {snapshot}
   {snapshotStale}
 >

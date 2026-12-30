@@ -1,58 +1,27 @@
 ---
-import {
-  checkPassword,
-  isLoggedIn,
-  makeSessionValue,
-  cookieOptions,
-  COOKIE_NAME,
-} from '../../lib/admin-auth'
 import OpsPage from '../../components/OpsPage.astro'
 import Funnel from '../../components/v2/Funnel.astro'
 import Alerts from '../../components/v2/Alerts.astro'
 import Delta from '../../components/v2/Delta.astro'
 import Spark from '../../components/v2/Spark.astro'
-import TrendChart from '../../components/v2/TrendChart.astro'
 import HistoryTrend from '../../components/v2/HistoryTrend.astro'
 import ChartScript from '../../components/v2/ChartScript.astro'
 import promptData from '../../data/prompt-changes.json'
 import { deriveUnifiedOverview } from '../../lib/unified-overview'
-import {
-  deriveV2,
-  deriveTrend,
-  parseUnit,
-  UNIT_LABEL,
-  kstHm,
-  md,
-  CHART_COLORS as C,
-  type PromptChange,
-  type Unit,
-} from '../../lib/v2'
+import { kstHm, md } from '../../lib/days'
+import { CHART_COLORS as C } from '../../lib/chart-colors'
+import { deriveTrend, parseUnit, UNIT_LABEL, type Unit } from '../../lib/trend'
+import { deriveV2 } from '../../lib/alerts'
+import type { PromptChange } from '../../lib/cohorts'
 import { env } from '../../lib/env'
 import * as opsData from '../../lib/ops-data'
 import { writeFile, shaOf } from '../../lib/github-write'
 
-export const prerender = false
-
 const url = new URL(Astro.request.url)
-const secureCookie = url.protocol === 'https:'
-let loginFailed = false
 
 if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData()
-  const action = String(form.get('action') ?? '')
-  if (action === 'login') {
-    if (await checkPassword(String(form.get('password') ?? ''), url)) {
-      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(url), cookieOptions(secureCookie) as any)
-      return Astro.redirect(url.pathname)
-    }
-    loginFailed = true
-  }
-  if (action === 'logout') {
-    Astro.cookies.delete(COOKIE_NAME, { path: '/' } as any)
-    return Astro.redirect('/ops')
-  }
-  if (action === 'refresh') {
-    if (!(await isLoggedIn(Astro.request))) return Astro.redirect('/ops')
+  const form = Astro.locals.form!
+  if (form.get('action') === 'refresh') {
     // 고른 단위(일/주/달)를 다시 수집한 뒤에도 그대로 둔다.
     const keepUnit = parseUnit(new URLSearchParams({ unit: String(form.get('unit') ?? '') }))
     const back = (state: string) => `/ops?${keepUnit === 'day' ? '' : `unit=${keepUnit}&`}requested=${state}`
@@ -86,53 +55,40 @@ if (Astro.request.method === 'POST') {
   }
 }
 
-const loggedIn = await isLoggedIn(Astro.request)
-const { snapshot, snapshotStale } = await opsData.readSnapshot(loggedIn)
+const { snapshot, snapshotStale } = await opsData.readSnapshot(true)
 // 개요는 빨라야 한다 — 도메인 프로브는 시스템 페이지에서만 돌린다.
-const baseAlarms = loggedIn
-  ? opsData.buildAlarms([], { status: null, error: null, documents: [] }, snapshotStale, opsData.derive(snapshot))
-  : []
-const v = deriveV2(snapshot, baseAlarms)
+const v = deriveV2(snapshot, opsData.buildAlarms(snapshot, snapshotStale))
 const requested = url.searchParams.get('requested')
 // 위쪽 KPI 와 추이 그래프는 ?unit= 으로 일(기본) / 주 / 달 단위로 묶는다.
 const unit: Unit = parseUnit(url.searchParams)
 const unified = deriveUnifiedOverview(snapshot, unit, (promptData.changes ?? []) as PromptChange[])
-const scaffold = deriveTrend(snapshot, unit)
-const unknownStats = (row: typeof scaffold.current) => ({ ...row, practiced: null, repeat: null, sessions: null, perActor: null })
-const trend = unified.trend ?? { ...scaffold, periods: scaffold.periods.map(unknownStats), history: scaffold.history.map(unknownStats), current: unknownStats(scaffold.current), previous: { ...scaffold.previous, practiced: null, repeat: null, sessions: null, perActor: null } }
-const sprint = unified.sprint
+/** 통합 기록을 못 받았을 때: 칸(날짜)과 가입 수만 남기고 이용 숫자는 모르는 값으로 둔다. */
+function trendWithoutUsage() {
+  const scaffold = deriveTrend(snapshot, unit)
+  const blank = <T extends object>(row: T) => ({ ...row, practiced: null, repeat: null, sessions: null, perActor: null })
+  return { ...scaffold, periods: scaffold.periods.map(blank), history: scaffold.history.map(blank), current: blank(scaffold.current), previous: blank(scaffold.previous) }
+}
+const trend = unified.trend ?? trendWithoutUsage()
 const periods = trend.periods
 const cur = trend.current
 const prev = trend.previous
 const words = trend.words
 const unitHref = (next: Unit) => (next === 'day' ? '/ops' : `/ops?unit=${next}`)
-const burnup = unified.burnup
 const cohorts = unified.cohorts
 const nextWeek = unified.nextWeek ?? { pct: null, base: null, count: null }
-const burnDone = burnup ? burnup.days.filter((day) => day.actual !== null) : []
-const burnNow = burnDone.at(-1) ?? null
-const burnProjected = burnup && burnNow ? Math.round(((burnNow.actual ?? 0) / Math.max(1, burnDone.length)) * burnup.days.length) : null
 const peak = periods.reduce((best, row) => ((row.practiced ?? 0) > (best.practiced ?? 0) ? row : best), periods[0])
 const peakWhen = unit === 'day' ? md(peak.from) : unit === 'week' ? `${md(peak.from)}~${md(peak.to)} 주` : peak.label
 const signupGap = periods.some((row) => row.signups === null) && trend.signupsSince ? ` · 가입은 ${md(trend.signupsSince)}부터만 있다` : ''
 const installs = unit === 'month' ? { value: v.installs28, sub: '최근 28일 첫 실행 · GA4' } : { value: v.installs7, sub: unit === 'day' ? '최근 7일 첫 실행 · GA4 · 일별 값 없음' : '최근 7일 첫 실행 · GA4' }
 const allTop = unified.funnels.all[0]
 const allUpload = unified.funnels.all.find((step) => step.step === '기능 이용')
-const achieved = (value: number | null, target: number | null) => (value === null || target === null || target <= 0 ? null : (value / target) * 100)
 const actorRows = unified.actors
 ---
 <OpsPage
   title="개요"
-  reachHint=""
-  adsHint=""
-  productHint=""
-  aiHint=""
-  infraHint=""
-  jiraHint=""
   {snapshot}
   {snapshotStale}
   alarms={v.alerts.filter((alert) => alert.level === 'bad').map((alert) => alert.title)}
-  {loginFailed}
 >
   <div class="ops-overview" data-generated-at={snapshot.generated_at} data-requested={requested === '1' ? '1' : undefined}>
     <div class="overview-status-row">
@@ -230,59 +186,14 @@ const actorRows = unified.actors
       />
     </section>
 
-    <div class="overview-two">
-      <section class="overview-card" aria-labelledby="funnels-title">
-        <div class="card-head">
-          <div><h2 id="funnels-title">종합 · 가입부터 재이용까지 · 앱과 웹 따로</h2><p>코호트 퍼널 · 연한 막대 전체 · 진한 막대 최근 7일 가입자 · 빨간 글자 = 7일 동안 가장 많이 잃는 단계</p></div>
-          <span class="mono">전체 · <span class="muted">7일</span></span>
-        </div>
-        {unified.available ? <Funnel app={{ all: unified.funnels.allApp, d7: unified.funnels.d7App }} web={{ all: unified.funnels.allWeb, d7: unified.funnels.d7Web }} /> : <p class="empty-copy">통합 이용 기록을 받지 못했습니다.</p>}
-        {allTop && allUpload && <p class="muted v2-note">전체 기간 가입 {allTop.users}명 중 {allUpload.users}명({allUpload.fromTop}%)이 코칭·리딩·챌린지를 이용했다 · <a href="/ops/users">가입·사용자 자세히</a></p>}
-      </section>
-
-      <section class="overview-card" aria-labelledby="goals-title">
-        <div class="card-head">
-          <div>
-            <h2 id="goals-title">{sprint ? `${sprint.name} 목표 · ${md(sprint.start)}~${md(sprint.end)}` : '스프린트 목표'}</h2>
-            <p>Jira 스프린트 목표 · 세 기능 통합 · 팀 제외 · 주황 선은 날짜 진도({sprint ? Math.round(sprint.progress * 100) : '—'}%){sprint?.boardUrl && <> · <a href={sprint.boardUrl} target="_blank" rel="noreferrer">Jira 보드 ↗</a></>}</p>
-          </div>
-        </div>
-        {!sprint ? <p class="empty-copy">활성 스프린트 또는 통합 이용 기록을 못 읽었다</p> : (
-          <>
-            <div class="goals">
-              {sprint.goals.map((goal) => goal.kind === 'deadline' ? (
-                <div class="goal">
-                  <div class="goal-head"><span>{goal.label}</span><span class="muted">{goal.basis}</span></div>
-                  <div class="goal-value"><span class="mono">{goal.note}</span></div>
-                  <p>티켓 {sprint.tickets.total ?? '—'}개 · 완료 {sprint.tickets.done ?? '—'}</p>
-                </div>
-              ) : (
-                <div class="goal">
-                  <div class="goal-head"><span>{goal.label}</span><span class="muted">{goal.basis}</span></div>
-                  <div class="goal-value"><span class="mono">{goal.value ?? '—'}</span><span class="muted">/ {goal.target}</span></div>
-                  <div class="goal-track"><i style={`width:${Math.min(100, achieved(goal.value, goal.target) ?? 0)}%`}></i><em style={`left:${Math.round(sprint.progress * 100)}%`}></em></div>
-                  <p>달성 {achieved(goal.value, goal.target)?.toFixed(1) ?? '—'}% · 날짜 진도 {Math.round(sprint.progress * 100)}%</p>
-                </div>
-              ))}
-            </div>
-            {burnup && (
-              <>
-                <h3 class="sub">종합 누적 이용 횟수 · 목표 페이스</h3>
-                <TrendChart
-                  size="mid"
-                  labels={burnup.days.map((day) => md(day.date))}
-                  series={[
-                    { name: '목표 페이스', type: 'line', dashed: true, color: 'var(--muted)', values: burnup.days.map((day) => day.pace) },
-                    { name: '실제 누적', type: 'line', color: C.main, values: burnup.days.map((day) => day.actual) },
-                  ]}
-                />
-                {burnNow && <p class="muted v2-note">{md(burnNow.date)}까지 {burnNow.actual}건 · 이 날 목표 페이스 {burnNow.pace}건 · 지금 속도면 끝날 때 약 {burnProjected}건</p>}
-              </>
-            )}
-          </>
-        )}
-      </section>
-    </div>
+    <section class="overview-card" aria-labelledby="funnels-title">
+      <div class="card-head">
+        <div><h2 id="funnels-title">종합 · 가입부터 재이용까지 · 앱과 웹 따로</h2><p>코호트 퍼널 · 연한 막대 전체 · 진한 막대 최근 7일 가입자 · 빨간 글자 = 7일 동안 가장 많이 잃는 단계</p></div>
+        <span class="mono">전체 · <span class="muted">7일</span></span>
+      </div>
+      {unified.available ? <Funnel app={{ all: unified.funnels.allApp, d7: unified.funnels.d7App }} web={{ all: unified.funnels.allWeb, d7: unified.funnels.d7Web }} /> : <p class="empty-copy">통합 이용 기록을 받지 못했습니다.</p>}
+      {allTop && allUpload && <p class="muted v2-note">전체 기간 가입 {allTop.users}명 중 {allUpload.users}명({allUpload.fromTop}%)이 코칭·리딩·챌린지를 이용했다 · <a href="/ops/users">가입·사용자 자세히</a></p>}
+    </section>
 
     <div class="overview-two">
       <section class="overview-card" aria-labelledby="actors-title">
@@ -326,58 +237,14 @@ const actorRows = unified.actors
     </div>
 
     <footer class="overview-foot">
-      <a href="/ops/users#cohort">코칭 코호트 →</a>
       <a href="/ops/users#grouped">묶어서 보기 →</a>
       <a href="/ops/coaching">코칭 →</a>
       <a href="/ops/reading">리딩 →</a>
       <a href="/ops/challenges">챌린지 →</a>
-      {sprint?.boardUrl && <a href={sprint.boardUrl} target="_blank" rel="noreferrer">Jira 보드 ↗</a>}
       <a href="/ops/sessions">대화 전문 보기 →</a>
     </footer>
     {snapshotStale && <p class="overview-stale">저장소에서 못 읽어 배포에 구워진 값이다 — {snapshotStale}</p>}
   </div>
 
   <ChartScript />
-  <script is:inline>
-    ;(() => {
-      // 새 스냅샷이 올라오면 스스로 새로고침한다(/ops/latest.json). 경과 시간도 갱신한다.
-      const root = document.querySelector('[data-generated-at]')
-      if (!root) return
-      const current = root.dataset.generatedAt
-      const justRequested = root.dataset.requested === '1'
-      const started = Date.now()
-      const clocks = document.querySelectorAll('[data-elapsed]')
-      const retint = () => {
-        const minutes = Math.floor((Date.now() - new Date(current).getTime()) / 60000)
-        const copy = minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : Math.floor(minutes / 60) + '시간 전'
-        clocks.forEach((clock) => { clock.textContent = copy })
-      }
-      let timer = 0
-      const schedule = () => {
-        clearTimeout(timer)
-        if (!document.hidden) timer = setTimeout(check, justRequested && Date.now() - started < 90000 ? 5000 : 30000)
-      }
-      async function check() {
-        try {
-          const response = await fetch('/ops/latest.json', { cache: 'no-store' })
-          if (response.ok) {
-            const next = await response.json()
-            if (next.generated_at && next.generated_at !== current) {
-              // 고른 단위(?unit=)는 남기고 수집 요청 표시만 지운다.
-              const keep = new URLSearchParams(location.search)
-              keep.delete('requested')
-              const query = keep.toString()
-              location.replace(location.pathname + (query ? '?' + query : ''))
-              return
-            }
-          }
-        } catch {}
-        retint()
-        schedule()
-      }
-      document.addEventListener('visibilitychange', () => (document.hidden ? clearTimeout(timer) : check()))
-      retint()
-      schedule()
-    })()
-  </script>
 </OpsPage>

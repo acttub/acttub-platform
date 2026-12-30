@@ -7,6 +7,7 @@ const securityHeaders = {
   'referrer-policy': 'strict-origin-when-cross-origin',
   'x-frame-options': 'SAMEORIGIN',
   'x-robots-tag': 'noindex, nofollow',
+  'content-security-policy': expect.stringContaining("script-src 'self';"),
 }
 const headersOf = (response: Response) =>
   Object.fromEntries(Object.keys(securityHeaders).map((name) => [name, response.headers.get(name)]))

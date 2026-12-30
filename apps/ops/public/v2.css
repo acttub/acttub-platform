@@ -37,7 +37,6 @@
 #main .v2-cohort td.cell { text-align: right; font-family: var(--mono); }
 #main .v2-cohort td.cell.partial { outline: 1px dashed var(--muted); outline-offset: -3px; }
 
-.ops-tabs a.v2-archive-link { color: var(--muted); }
 
 @media (max-width: 760px) {
   .v2-halves { grid-template-columns: 1fr; }
@@ -52,7 +51,6 @@
 .product-value small { color: var(--muted); font-size: 15px; font-weight: 500; margin-left: 8px; }
 .product-detail { font-size: 13px; margin: 0; min-height: 20px; }
 .product-trends > section { min-width: 0; }
-.product-common-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 18px; }
 @media (max-width: 960px) { .product-trends { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .product-cards { grid-template-columns: 1fr; } .product-value { font-size: 40px; } }
 

@@ -12,8 +12,7 @@
  * ⚠️ 어느 저장소를 볼지는 `OPS_DATA_OWNER`/`OPS_DATA_REPO` 로 정한다. 기본값은 이 레포
  * (acttub/ops)이고, **수집기가 아직 coo001.com 에 밀고 있는 동안에는 두 값을
  * `coo001`/`coo001.com` 으로 둬야 화면에 숫자가 뜬다.** 옮기는 순서는 README 참고.
- * 값을 상수로 굳히지 않고 호출마다 읽는 이유는 env.ts 주석과 같다 — 빌드 때 박히면
- * Vercel 에서 나중에 넣은 값이 런타임에 안 보인다.
+ * 값을 상수로 굳히지 않고 호출마다 읽는 이유는 env.ts 주석과 같다.
  */
 
 import { Buffer } from 'node:buffer'
@@ -23,6 +22,12 @@ const BRANCH = 'main'
 
 const owner = () => env('OPS_DATA_OWNER') || 'acttub'
 const repo = () => env('OPS_DATA_REPO') || 'ops'
+
+export const GITHUB_TIMEOUT_MS = 10_000
+
+/** GitHub 요청은 모두 여기를 지난다. 답이 없으면 10초에 끊어, 기다리던 화면이 함께 멈추지 않게 한다. */
+export const gitHubFetch = (url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}, doFetch: typeof fetch = fetch) =>
+  doFetch(url, { ...init, headers: { ...headers(), ...init.headers }, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) })
 
 function headers() {
   const token = requireEnv('GITHUB_TOKEN')
@@ -34,7 +39,7 @@ function headers() {
   }
 }
 
-const api = (path: string, ref: string = BRANCH) =>
+export const contentsUrl = (path: string, ref: string = BRANCH) =>
   `https://api.github.com/repos/${owner()}/${repo()}/contents/${path}?ref=${encodeURIComponent(ref)}`
 
 export async function readFile(
@@ -60,7 +65,7 @@ export async function readBinaryFile(
   path: string,
   ref: string = BRANCH
 ): Promise<{ bytes: Buffer; sha: string }> {
-  const res = await fetch(api(path, ref), { headers: headers() })
+  const res = await gitHubFetch(contentsUrl(path, ref))
   if (!res.ok) {
     throw new GitHubReadError(res.status, path)
   }
@@ -76,7 +81,7 @@ export async function shaOf(
   path: string,
   ref: string = BRANCH
 ): Promise<string | undefined> {
-  const res = await fetch(api(path, ref), { headers: headers() })
+  const res = await gitHubFetch(contentsUrl(path, ref))
   if (res.status === 404) return undefined
   if (!res.ok) throw new Error(`GitHub 조회 실패 (${res.status}): ${path}`)
   const json = (await res.json()) as { sha?: string }
@@ -100,11 +105,11 @@ export async function writeFile(
   const bytes = new TextEncoder().encode(text)
   let bin = ''
   for (const b of bytes) bin += String.fromCharCode(b)
-  const res = await fetch(
+  const res = await gitHubFetch(
     `https://api.github.com/repos/${owner()}/${repo()}/contents/${path}`,
     {
       method: 'PUT',
-      headers: { ...headers(), 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message,
         content: btoa(bin),

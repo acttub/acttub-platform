@@ -1,0 +1,42 @@
+---
+/** 스토어 리뷰 한 건. 본문은 Astro 기본 escape만 쓴다. set:html 사용 금지. */
+import { reviewDate as date, stars, type StoreReview } from '../../lib/store-reviews'
+interface Props { item: StoreReview; noReply: boolean }
+const { item, noReply } = Astro.props
+---
+<article class="store-review-item">
+  <header>
+    <span class="store-review-rating">{Number.isFinite(item.rating) ? stars(item.rating) : '평점 미제공'}</span>
+    <span class="store-review-author">{item.author ?? '닉네임 미제공'}</span>
+    <span class="store-review-version">버전 {item.version ?? '미제공'}</span>
+    <time datetime={item.createdAt ?? undefined}>{date(item.createdAt)}</time>
+  </header>
+  {item.title && <p class="store-review-title">{item.title}</p>}
+  <p class="store-review-text">{item.text.trim() ? item.text : '본문이 없는 리뷰입니다.'}</p>
+  {item.reply ? (
+    <div class="store-review-reply">
+      <span class="store-reply-label">개발자 답변. {date(item.reply.updatedAt)}</span>
+      <p>{item.reply.text}</p>
+    </div>
+  ) : noReply && (
+    <p class="store-no-reply">앱스토어 공개 피드는 개발자 답변을 제공하지 않습니다.</p>
+  )}
+  {item.url && <p class="store-review-url"><a href={item.url} target="_blank" rel="noopener noreferrer">이 리뷰 원문 보기 →</a></p>}
+</article>
+<style>
+  .store-review-item { border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  .store-review-item header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .store-review-item .store-review-rating { color: var(--warn); font-size: 12px; letter-spacing: 1px; }
+  .store-review-item .store-review-author,
+  .store-review-item .store-review-version,
+  .store-review-item time { color: var(--muted); font-size: 12px; }
+  .store-review-item time { margin-left: auto; }
+  .store-review-title { font-weight: 600; font-size: 13px; margin: 8px 0 0; color: var(--ink); }
+  .store-review-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; margin: 8px 0 0; color: var(--ink); }
+  .store-review-reply { margin: 10px 0 0; padding: 10px 12px; border-left: 2px solid var(--line); background: var(--surface-2); border-radius: 0 8px 8px 0; }
+  .store-review-reply .store-reply-label { color: var(--muted); font-size: 11px; display: block; margin-bottom: 4px; }
+  .store-review-reply p { margin: 0; font-size: 13px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+  .store-no-reply { color: var(--muted); font-size: 11px; margin: 10px 0 0; }
+  .store-review-url { margin: 8px 0 0; font-size: 11px; }
+  .store-review-url a { color: var(--primary); }
+</style>

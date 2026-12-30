@@ -6,7 +6,7 @@ const base: AppAd = {
   id: '00112233-4455-6677-8899-aabbccddeeff', kind: 'direct', status: 'active', slots: [], audience: 'all', priority: 0,
   advertiser_name: '학원', headline: null, body: null, image_large_banner: null, image_banner: null, image_medium_rectangle: null,
   image_large_banner_url: null, image_banner_url: null, image_medium_rectangle_url: null, link_url: 'https://e.com', app_path: null,
-  starts_at: null, ends_at: null, created_at: '2026-10-01T00:00:00+09:00', updated_at: '', impressions: 0, clicks: 0,
+  starts_at: null, ends_at: null, created_at: '2026-10-01T00:00:00+09:00', updated_at: '', impressions: 0, clicks: 0, share_percent: 100,
 }
 const ad = (patch: Partial<AppAd>): AppAd => ({ ...base, ...patch })
 // 2026-10-29 12:00 KST

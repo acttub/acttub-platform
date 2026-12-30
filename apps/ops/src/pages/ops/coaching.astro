@@ -4,22 +4,22 @@ import { isLoggedIn } from '../../lib/admin-auth'
 import OpsPage from '../../components/OpsPage.astro'
 import CoachFeedbackMetrics from '../../components/v2/CoachFeedbackMetrics.astro'
 import FeedbackDetails from '../../components/v2/FeedbackDetails.astro'
-import { deriveProductOverview } from '../../lib/product-overview'
 import TrendChart from '../../components/v2/TrendChart.astro'
 import GroupedTrend from '../../components/v2/GroupedTrend.astro'
 import ChartScript from '../../components/v2/ChartScript.astro'
 import promptData from '../../data/prompt-changes.json'
 import { readSnapshot } from '../../lib/ops-data'
-import { deriveCoaching, deriveWeekly, coachOutcome, coreClock, kstHm, md, CHART_COLORS as C } from '../../lib/v2'
-
-export const prerender = false
+import { kstHm, md } from '../../lib/days'
+import { CHART_COLORS as C } from '../../lib/chart-colors'
+import { coreClock } from '../../lib/snapshot'
+import { coachOutcome, deriveCoaching } from '../../lib/coaching'
+import { deriveWeekly } from '../../lib/trend'
 
 const loggedIn = await isLoggedIn(Astro.request)
 if (!loggedIn) return Astro.redirect('/ops', 302)
 
 const { snapshot, snapshotStale } = await readSnapshot(true)
 const clock = coreClock(snapshot)
-const product = deriveProductOverview(snapshot)
 const week = deriveCoaching(snapshot, 7)
 const all = deriveCoaching(snapshot, null)
 const weekly = deriveWeekly(snapshot, 10)
@@ -30,6 +30,8 @@ const promptMarkers = weekly
   .filter((row) => row.count > 0)
   .map((row) => ({ index: row.index, label: `${row.count}회` }))
 const core = snapshot.sections.core?.ok ? (snapshot.sections.core.data as any) : null
+// 세션 목록이 아예 없으면 0명이 아니라 모르는 것이다.
+const coachingUsers = Array.isArray(core?.sessions) ? weekly.at(-1)?.practiced ?? null : null
 const aiUsage = snapshot.sections.ai_usage?.ok ? (snapshot.sections.ai_usage.data as any) : null
 const operations: any[] = Array.isArray(core?.operations) ? core.operations : []
 const opKinds = [...new Set(operations.map((row) => String(row.kind)))].map((kind) => {
@@ -51,7 +53,6 @@ const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / w
 <OpsPage
   title="코칭"
   pageHint={`코칭이 제대로 끝나나 · ${clock.source} · 팀 계정 제외`}
-  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
   {snapshot}
   {snapshotStale}
 >
@@ -59,7 +60,7 @@ const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / w
     <section class="overview-card">
       <div class="card-head"><div><h2>최근 7일</h2><p>작은 글씨는 전체 기간</p></div></div>
       <div class="review-stats">
-        <div><span class="muted">코칭 사용자</span><strong class="mono">{product.coaching.users ?? '—'}명</strong><small>최근 7일 · 중복 제거 · 팀 제외</small></div>
+        <div><span class="muted">코칭 사용자</span><strong class="mono">{coachingUsers ?? '—'}명</strong><small>최근 7일 · 중복 제거 · 팀 제외</small></div>
         <div><span class="muted">코칭 세션</span><strong class="mono">{week.sessions}</strong><small>전체 {all.sessions}</small></div>
         <div><span class="muted">대화 마무리율</span><strong class="mono">{week.closeRate ?? '—'}%</strong><small>전체 {all.closeRate ?? '—'}% · 마무리 {week.closed}/{week.withCoach}</small></div>
         <div><span class="muted">대화 중 멈춤</span><strong class="mono">{week.stuck}</strong><small>전체 {all.stuck} · 끝나지 않고 남은 대화</small></div>
@@ -89,7 +90,7 @@ const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / w
         />
       </section>
       <section class="overview-card">
-        <div class="card-head"><div><h2>주간 · 마무리율 · 평균 배우 턴</h2><p>마무리율은 코치 대화가 있는 세션 기준 · <a href="/ops/users#cohort">코호트로 보기</a></p></div></div>
+        <div class="card-head"><div><h2>주간 · 마무리율 · 평균 배우 턴</h2><p>마무리율은 코치 대화가 있는 세션 기준</p></div></div>
         <TrendChart
           size="mid"
           yMax={100}

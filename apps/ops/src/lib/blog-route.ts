@@ -1,5 +1,6 @@
+import { AdminApiError, adminErrorMessage } from './admin-api'
 import { isLoggedIn } from './admin-auth'
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, BlogError, blogCall, buildPostBody, isPostId, parsePost, readBlogPosts } from './blog-admin'
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, blogCall, buildPostBody, isPostId, parsePost, readBlogPosts } from './blog-admin'
 
 const headers = {
   'Cache-Control': 'private, no-store',
@@ -22,15 +23,15 @@ function sameOrigin(request: Request, url: URL): boolean {
 }
 
 function fail(error: unknown): Response {
-  if (error instanceof BlogError) return json({ error: error.message, pending: error.upstream === 404 }, error.status === 422 ? 422 : 502)
-  return json({ error: '블로그 요청을 처리하지 못했습니다.' }, 502)
+  const status = error instanceof AdminApiError ? error.status : null
+  return json({ error: adminErrorMessage(error, '블로그 요청을 처리하지 못했습니다.'), pending: status === 404 }, status === 409 || status === 422 ? 422 : 502)
 }
 
 /** /ops/blog.json — GET 목록, POST {action: save, id?, status, post}. 로그인한 요청만 운영 API로 넘긴다. */
 export function createBlogHandler(dependencies: Dependencies = {}) {
   const authenticate = dependencies.authenticate ?? isLoggedIn
   const call = dependencies.call ?? blogCall
-  const list = dependencies.list ?? ((): Promise<never> => readBlogPosts(call))
+  const list = dependencies.list ?? (() => readBlogPosts(call))
 
   return async (request: Request, url = new URL(request.url)): Promise<Response> => {
     if (!(await authenticate(request))) return json({ error: '로그인이 필요합니다.' }, 401)
@@ -76,7 +77,7 @@ export function createBlogImageHandler(dependencies: Dependencies = {}) {
       const form = new FormData()
       const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg'
       form.append('image', new Blob([bytes], { type }), `blog.${ext}`)
-      const result = (await call('/blog-images', { method: 'POST', form })) as { url?: unknown }
+      const result = (await call('/blog-images', { method: 'POST', body: form })) as { url?: unknown }
       if (typeof result?.url !== 'string' || !/^https:\/\//.test(result.url)) return json({ error: '운영 API 응답 형식이 달라졌습니다.' }, 502)
       return json({ url: result.url })
     } catch (error) {

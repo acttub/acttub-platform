@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { BlogError, blogCall, buildPostBody, describe as describeError, isSlug, parsePost, parsePostList, renderMarkdown } from './blog-admin'
+import { AdminApiError } from './admin-api'
+import { blogCall, buildPostBody, isSlug, parsePost, parsePostList, renderMarkdown } from './blog-admin'
 
 const good = { title: '독백 연습 혼자 하는 법', slug: 'monologue-practice', summary: '요약', category: 'practice', app_cta: 'coaching', body_markdown: '## 소제목\n본문' }
 
@@ -51,22 +53,22 @@ describe('운영 API 응답 읽기', () => {
     const list = parsePostList({ items: [row, { ...row, id: '8', updated_at: '2026-10-30T00:00:00Z' }] })
     expect(list?.map((post) => post.id)).toEqual(['8', '7'])
   })
-  it('오류 문구', () => {
-    expect(describeError(404, { detail: 'not found' })).toBe('운영 API에 블로그 경로가 아직 없습니다(서버 배포 전)')
-    expect(describeError(409, { detail: 'slug_taken' })).toContain('이미 쓰고 있는 주소')
-  })
 })
 
 describe('운영 API 호출', () => {
   it('토큰을 서버에서 붙이고 404는 서버 배포 전 안내로 바꾼다', async () => {
     const request = vi.fn(async () => Response.json({ detail: 'Not Found' }, { status: 404 }))
-    const error = await blogCall('/blog/posts', {}, request as never, 'secret').catch((e) => e)
-    expect(error).toBeInstanceOf(BlogError)
+    const error = await blogCall('/blog/posts', {}, request as never, 'secret').catch((e: unknown) => e) as AdminApiError
+    expect(error).toBeInstanceOf(AdminApiError)
     expect(error.message).toBe('운영 API에 블로그 경로가 아직 없습니다(서버 배포 전)')
-    expect(error.upstream).toBe(404)
+    expect(error.status).toBe(404)
     const [url, init] = request.mock.calls[0] as unknown as [URL, RequestInit]
     expect(String(url)).toBe('https://acttub.com/v2/admin/blog/posts')
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer secret')
+  })
+  it('주소가 겹치면 바꾸라고 알린다', async () => {
+    const request = async () => Response.json({ detail: 'slug_taken' }, { status: 409 })
+    await expect(blogCall('/blog/posts', { method: 'POST', body: {} }, request as never, 'secret')).rejects.toThrow('이미 쓰고 있는 주소')
   })
   it('토큰이 없으면 부르지 않는다', async () => {
     const request = vi.fn()
@@ -89,5 +91,21 @@ describe('미리보기 markdown', () => {
     expect(html).toContain('<h3>제목</h3>')
     expect(html).toContain('<ul><li>a</li><li>b</li></ul>')
     expect(html).toContain('<img src="https://acttub.com/x.png" alt="">')
+  })
+  it('태그에는 우리가 만든 속성만 있다', () => {
+    const nested = ['![가 [나](https://a.example/)](https://b.example/x=1/)', '[![가](https://a.example/x.png)](https://b.example/x=1/)', '[가 ![나](https://a.example/)](https://b.example/x=1/)']
+    for (const markdown of nested) {
+      const box = document.createElement('div')
+      box.innerHTML = renderMarkdown(markdown)
+      const names = [...box.querySelectorAll('*')].flatMap((element) => element.getAttributeNames())
+      expect(names.filter((name) => !['src', 'alt', 'href', 'target', 'rel'].includes(name)), markdown).toEqual([])
+      expect(box.querySelectorAll('img, a'), markdown).toHaveLength(1)
+    }
+  })
+  it('주소에 든 별표는 그대로 두고, 굵은 글씨는 링크 안팎에서 된다', () => {
+    expect(renderMarkdown('[가](https://a.example/*b*)')).toContain('href="https://a.example/*b*"')
+    expect(renderMarkdown('**[가](https://a.example/)** [**나**](https://a.example/)')).toBe(
+      '<p><strong><a href="https://a.example/" target="_blank" rel="noopener noreferrer">가</a></strong> <a href="https://a.example/" target="_blank" rel="noopener noreferrer"><strong>나</strong></a></p>',
+    )
   })
 })

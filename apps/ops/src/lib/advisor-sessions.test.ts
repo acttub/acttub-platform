@@ -1,27 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
-import { advisorsJson } from './private-data'
-import {
-  UNKNOWN_ADVISOR,
-  advisorNames,
-  advisorRows,
-  advisorSummaries,
-  filterAdvisorRows,
-  parseAdvisorPayload,
-  personaLabel,
-} from './advisor-sessions'
+import { describe, expect, it } from 'vitest'
+import { advisorPayload, advisorRows, advisorSummaries, filterAdvisorRows, personaLabel } from './advisor-sessions'
+import { UNKNOWN_ADVISOR } from './people'
 
 const H1 = 'a'.repeat(64)
 const H1B = 'b'.repeat(64)
 const H2 = 'c'.repeat(64)
 const HX = 'd'.repeat(64)
 
-const names = advisorNames({
-  advisors: [
-    { name: '가나', hashes: [H1, H1B.toUpperCase()] },
-    { name: '다라', hashes: [H2, 'not-a-hash'] },
-    { name: '', hashes: [HX] },
-  ],
-})
+const names = new Map([[H1, '가나'], [H1B, '가나'], [H2, '다라']])
 
 function session(id: string, at: string, hash: string, persona: string | null, actorTurns = 1) {
   return {
@@ -34,6 +20,7 @@ function session(id: string, at: string, hash: string, persona: string | null, a
     close_reason: 'gap_stated',
     situation: '상황',
     character_context: null,
+    subtext: null,
     goal: null,
     video_url: null,
     turns: [
@@ -43,54 +30,27 @@ function session(id: string, at: string, hash: string, persona: string | null, a
   }
 }
 
-describe('advisorNames', () => {
-  it('maps every valid hash to its name and drops malformed rows', () => {
-    expect(names.get(H1)).toBe('가나')
-    expect(names.get(H1B)).toBe('가나')
-    expect(names.get(H2)).toBe('다라')
-    expect(names.has(HX)).toBe(false)
-    expect(names.size).toBe(3)
-  })
-
-  it('reads names from OPS_ADVISORS at request time', () => {
-    vi.stubEnv('OPS_ADVISORS', JSON.stringify({ advisors: [{ name: '가나', hashes: [H1] }, { name: '다라', hashes: [H2] }] }))
-    const fromEnv = advisorNames(advisorsJson())
-    vi.unstubAllEnvs()
-    expect(fromEnv.get(H1)).toBe('가나')
-    expect(fromEnv.get(H2)).toBe('다라')
-    expect(fromEnv.size).toBe(2)
-  })
-})
-
-describe('parseAdvisorPayload', () => {
+describe('advisorPayload', () => {
   it('normalizes turns order and null fields', () => {
-    const parsed = parseAdvisorPayload({
+    const parsed = advisorPayload.parse({
       advisor_accounts: 13,
       sessions: [{
         ...session('s1', '2026-10-10T01:00:00Z', H1.toUpperCase(), null),
         turns: [{ turn_index: 2, role: 'actor', text: '나중' }, { turn_index: 0, role: 'ai', text: null }],
       }],
     })
-    expect(parsed.advisorAccounts).toBe(13)
-    expect(parsed.sessions[0].advisor_hash).toBe(H1)
-    expect(parsed.sessions[0].video_url).toBeNull()
-    expect(parsed.sessions[0].turns).toEqual([
-      { turn_index: 0, role: 'ai', text: '' },
-      { turn_index: 2, role: 'actor', text: '나중' },
-    ])
+    expect(parsed.advisor_accounts).toBe(13)
+    expect(parsed.sessions[0]).toMatchObject({ advisor_hash: H1, video_url: null, subtext: null })
+    expect(parsed.sessions[0].turns).toEqual([{ turn_index: 0, role: 'ai', text: '' }, { turn_index: 2, role: 'actor', text: '나중' }])
   })
 
   it('keeps the signed video url when the core sends one', () => {
-    const parsed = parseAdvisorPayload({
-      advisor_accounts: 1,
-      sessions: [{ ...session('s9', '2026-10-13T01:00:00Z', H1, 'a'), video_url: 'https://signed.test/v.mp4' }],
-    })
-    expect(parsed.sessions[0].video_url).toBe('https://signed.test/v.mp4')
+    const row = { ...session('s9', '2026-10-13T01:00:00Z', H1, 'a'), video_url: 'https://signed.test/v.mp4' }
+    expect(advisorPayload.parse({ advisor_accounts: 1, sessions: [row] }).sessions[0].video_url).toBe('https://signed.test/v.mp4')
   })
 
   it('throws instead of showing an empty list when the shape is wrong', () => {
-    expect(() => parseAdvisorPayload({})).toThrow()
-    expect(() => parseAdvisorPayload({ sessions: [{ coach_session_id: 'x' }] })).toThrow()
+    for (const bad of [{}, { sessions: [{ coach_session_id: 'x' }] }]) expect(advisorPayload.safeParse(bad).success).toBe(false)
   })
 })
 
@@ -119,10 +79,10 @@ describe('advisorRows and summaries', () => {
   it('summarizes persona split and reply totals per person', () => {
     const summary = advisorSummaries(rows)
     expect(summary[0]).toMatchObject({
-      who: '가나', sessions: 2, personaA: 0, personaB1: 1, personaOwn: 0, personaNone: 1, actorReplies: 4,
+      who: '가나', sessions: 2, actorReplies: 4, byPersona: { b1: [{ who: '가나' }], none: [{ who: '가나' }] },
       firstAt: '2026-10-09T00:00:00Z', lastAt: '2026-10-11T00:00:00Z',
     })
-    expect(summary.find((item) => item.who === '다라')).toMatchObject({ sessions: 2, personaA: 1, personaOwn: 1 })
+    expect(summary.find((item) => item.who === '다라')).toMatchObject({ sessions: 2, byPersona: { a: [{ who: '다라' }], own: [{ who: '다라' }] } })
   })
 
   it('filters by person and persona', () => {

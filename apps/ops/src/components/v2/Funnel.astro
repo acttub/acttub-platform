@@ -3,7 +3,7 @@
  * 앱·웹 퍼널 — 옛 개요와 같은 모양(.funnels): 연한 막대 = 전체 기간, 진한 막대 = 최근 7일 가입자.
  * 최근 7일에서 사람을 가장 많이 잃는 단계 이름을 빨갛게 적는다.
  */
-import type { FunnelStep } from '../../lib/v2'
+import type { FunnelStep } from '../../lib/funnel'
 interface Props {
   app: { all: FunnelStep[]; d7: FunnelStep[] }
   web: { all: FunnelStep[]; d7: FunnelStep[] }

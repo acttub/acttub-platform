@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { clampStart, historyWindow, renderHistorySvg } from './chart-history'
+import { clampStart, historyView, historyWindow, renderHistorySvg } from './chart-history'
 
 describe('history chart', () => {
   const data = { labels: ['a', 'b', 'c', 'd'], ranges: ['a', 'b', 'c', 'd'], count: 2, series: [{ name: '가입', type: 'bar' as const, color: '#fff', values: [null, 0, 3, 4] }] }
@@ -19,5 +19,13 @@ describe('history chart', () => {
     expect(svg).toContain('style="display:none"')
     expect(svg.match(/M/g)).toHaveLength(2)
     expect(svg).not.toMatch(/NaN|undefined/)
+  })
+  it('첫 화면과 이동한 화면이 같은 자리에서 같은 그림과 기간을 낸다', () => {
+    const dated = { ...data, ranges: ['1일 ~ 1일', '2일 ~ 2일', '3일 ~ 3일', '4일 ~ 4일'] }
+    const latest = historyView(dated, 2)
+    expect(latest).toMatchObject({ offset: 2, range: '3일 ~ 4일' })
+    expect(latest.svg).toBe(renderHistorySvg(['c', 'd'], historyWindow(dated, 2).series))
+    expect(JSON.parse(latest.spec)).toMatchObject({ dates: ['3일 ~ 3일', '4일 ~ 4일'], series: [{ values: [3, 4] }] })
+    expect(historyView({ labels: [], ranges: [], series: [], count: 0 }, 0).range).toBe(' ~ ')
   })
 })

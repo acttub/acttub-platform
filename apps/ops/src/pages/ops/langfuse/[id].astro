@@ -1,33 +1,11 @@
 ---
-import { checkPassword, isLoggedIn, makeSessionValue, cookieOptions, COOKIE_NAME } from '../../../lib/admin-auth'
 import { readLangfuseObservations, stepLabels } from '../../../lib/langfuse'
 import Admin from '../../../layouts/Admin.astro'
 
-export const prerender = false
-
-Astro.response.headers.set('Cache-Control', 'private, no-store')
-Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
-
-const url = new URL(Astro.request.url)
-const secureCookie = url.protocol === 'https:'
-let loginFailed = false
-
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData()
-  if (String(form.get('action') ?? '') === 'login') {
-    if (await checkPassword(String(form.get('password') ?? ''))) {
-      Astro.cookies.set(COOKIE_NAME, await makeSessionValue(), cookieOptions(secureCookie) as any)
-      return Astro.redirect(url.pathname)
-    }
-    loginFailed = true
-  }
-}
-
-const loggedIn = await isLoggedIn(Astro.request)
 const id = String(Astro.params.id ?? '')
 const validId = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(id)
-if (loggedIn && !validId) Astro.response.status = 400
-const result = loggedIn && validId ? await readLangfuseObservations(id) : null
+if (!validId) Astro.response.status = 400
+const result = validId ? await readLangfuseObservations(id) : null
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -44,37 +22,6 @@ function when(value: string) {
 }
 const costTotal = result?.ok ? result.observations.reduce((sum, row) => sum + row.costUsd, 0) : 0
 ---
-{!loggedIn && (
-  <html lang="ko">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>LLM 원문 — acttub 운영</title>
-    <meta name="robots" content="noindex, nofollow" />
-    <meta name="color-scheme" content="dark" />
-    <link rel="stylesheet" href="/fonts.css" />
-    <link rel="stylesheet" href="/responsive-base.css" />
-    <link rel="stylesheet" href="/styles.css" />
-    <link rel="stylesheet" href="/admin.css" />
-  </head>
-  <body>
-    <main id="main" class="section"><div class="shell">
-      <p class="label">운영</p>
-      <h1 class="sec-title">로그인</h1>
-      {loginFailed && <p class="alert alert-bad">비밀번호가 틀렸습니다.</p>}
-      <form method="post" class="card-form">
-        <input type="hidden" name="action" value="login" />
-        <label class="field"><span>비밀번호</span>
-          <input type="password" name="password" autocomplete="current-password" required autofocus />
-        </label>
-        <button type="submit" class="btn btn-neon">들어가기</button>
-      </form>
-    </div></main>
-  </body>
-  </html>
-)}
-
-{loggedIn && (
   <Admin title="LLM 원문" pageHint="세션별 입력 · 출력">
     <header class="ops-page-head">
       <div>
@@ -118,4 +65,3 @@ const costTotal = result?.ok ? result.observations.reduce((sum, row) => sum + ro
       </article>
     ))}
   </Admin>
-)}

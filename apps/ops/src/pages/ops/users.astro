@@ -8,9 +8,12 @@ import GroupedTrend from '../../components/v2/GroupedTrend.astro'
 import CohortTable from '../../components/v2/CohortTable.astro'
 import ChartScript from '../../components/v2/ChartScript.astro'
 import { readSnapshot } from '../../lib/ops-data'
-import { deriveFunnels, deriveWeekly, deriveDaily, deriveAcquisition, coreClock, md, pct, CHART_COLORS as C } from '../../lib/v2'
-
-export const prerender = false
+import { md } from '../../lib/days'
+import { CHART_COLORS as C } from '../../lib/chart-colors'
+import { coreClock, pct } from '../../lib/snapshot'
+import { deriveFunnels } from '../../lib/funnel'
+import { deriveDaily, deriveWeekly } from '../../lib/trend'
+import { deriveAcquisition } from '../../lib/acquisition'
 
 const loggedIn = await isLoggedIn(Astro.request)
 if (!loggedIn) return Astro.redirect('/ops', 302)
@@ -30,7 +33,6 @@ const DOW = ['일', '월', '화', '수', '목', '금', '토']
 <OpsPage
   title="사용자"
   pageHint={`가입한 사람이 어디서 멈추고 누가 남나 · ${clock.source} · 팀 계정 제외`}
-  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
   {snapshot}
   {snapshotStale}
 >

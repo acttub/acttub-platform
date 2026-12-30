@@ -269,20 +269,17 @@ export function deriveSignupAttributions(
     new Date(todayMs - (trendDays - 1 - i) * DAY).toISOString().slice(0, 10),
   )
   const dayIndex = new Map(days.map((day, i) => [day, i]))
-  const series = campaigns.map((summary) => {
-    const signups = days.map(() => 0)
-    const active = days.map(() => 0)
-    for (const row of rows) {
-      if (campaignKey(row) !== summary.key) continue
-      const signupIndex = dayIndex.get(kstDay(row.signupAt) ?? '')
-      if (signupIndex !== undefined) signups[signupIndex] += 1
-      for (const day of activeDaysByActor.get(row.actor) ?? []) {
-        const index = dayIndex.get(day)
-        if (index !== undefined) active[index] += 1
-      }
+  const series = campaigns.map(({ key, source, medium, channel, campaign }) => ({ key, source, medium, channel, campaign, signups: days.map(() => 0), active: days.map(() => 0) }))
+  const seriesByKey = new Map(series.map((item) => [item.key, item]))
+  for (const row of rows) {
+    const { signups, active } = seriesByKey.get(campaignKey(row))!
+    const signupIndex = dayIndex.get(kstDay(row.signupAt) ?? '')
+    if (signupIndex !== undefined) signups[signupIndex] += 1
+    for (const day of activeDaysByActor.get(row.actor) ?? []) {
+      const index = dayIndex.get(day)
+      if (index !== undefined) active[index] += 1
     }
-    return { key: summary.key, source: summary.source, medium: summary.medium, channel: summary.channel, campaign: summary.campaign, signups, active }
-  })
+  }
 
   return {
     status: 'ready',

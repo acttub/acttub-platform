@@ -4,7 +4,7 @@
  * 숫자의 뜻: 노출 = 한 사람이 같은 광고를 한국 날짜 하루에 한 번 본 수(사람·일), 클릭 = 누른 횟수.
  * 둘 다 광고를 만든 뒤 합계이고, 날짜는 모두 한국(KST) 기준이다. AdMob(NETWORK) 노출·클릭은 여기 없다(AdMob 보고서).
  */
-import { acttubApiUrl, env } from './env'
+import { AdminApiError, adminFetch } from './admin-api'
 
 export type AdSize = 'LARGE_BANNER' | 'BANNER' | 'MEDIUM_RECTANGLE'
 export const AD_SIZES: Record<AdSize, { width: number; height: number; label: string; field: 'image_large_banner' | 'image_banner' | 'image_medium_rectangle' }> = {
@@ -17,38 +17,40 @@ export const IMAGE_FIELDS = AD_SIZE_ORDER.map((size) => AD_SIZES[size].field)
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 
-/** 서버 AdSlot 과 같은 키. 학원·극단 등 직접 광고를 붙일 수 있는 칸 전체. */
-export const AD_SLOTS: { key: string; label: string; size: AdSize; phase: '둘러보기' | '연습 중' | '게시판(예약)' }[] = [
-  { key: 'auditions_top', label: '오디션 목록 위', size: 'LARGE_BANNER', phase: '둘러보기' },
-  { key: 'admissions_top', label: '입시 목록 위', size: 'LARGE_BANNER', phase: '둘러보기' },
-  { key: 'admission_detail_top', label: '입시 상세 위', size: 'LARGE_BANNER', phase: '둘러보기' },
-  { key: 'reading_tab_top', label: '리딩 탭 위', size: 'LARGE_BANNER', phase: '둘러보기' },
-  { key: 'challenges_tab_top', label: '챌린지 탭 위', size: 'LARGE_BANNER', phase: '둘러보기' },
-  { key: 'challenge_detail_top', label: '챌린지 상세 위', size: 'LARGE_BANNER', phase: '둘러보기' },
-  { key: 'archive_top', label: '보관함 위', size: 'LARGE_BANNER', phase: '둘러보기' },
-  { key: 'saved_videos_top', label: '저장한 영상 위', size: 'LARGE_BANNER', phase: '둘러보기' },
-  { key: 'home_top', label: '홈 위', size: 'BANNER', phase: '둘러보기' },
-  { key: 'profile_top', label: '프로필 위', size: 'BANNER', phase: '둘러보기' },
-  { key: 'settings_top', label: '설정 위', size: 'BANNER', phase: '둘러보기' },
-  { key: 'notifications_top', label: '알림 위', size: 'BANNER', phase: '둘러보기' },
-  { key: 'line_search_top', label: '대사 검색 위', size: 'BANNER', phase: '둘러보기' },
-  { key: 'analyzing_wait', label: '분석 기다리는 중', size: 'MEDIUM_RECTANGLE', phase: '연습 중' },
-  { key: 'voice_prepare_wait', label: '목소리 준비 기다리는 중', size: 'MEDIUM_RECTANGLE', phase: '연습 중' },
-  { key: 'upload_wait', label: '업로드 기다리는 중', size: 'LARGE_BANNER', phase: '연습 중' },
-  { key: 'script_parse_wait', label: '대본 읽는 중', size: 'LARGE_BANNER', phase: '연습 중' },
-  { key: 'coaching_done', label: '코칭 끝난 뒤', size: 'LARGE_BANNER', phase: '연습 중' },
-  { key: 'challenge_upload_done', label: '챌린지 올린 뒤', size: 'LARGE_BANNER', phase: '연습 중' },
-  { key: 'community_list_top', label: '게시판 목록 위', size: 'LARGE_BANNER', phase: '게시판(예약)' },
-]
-const SLOT_KEYS = new Set(AD_SLOTS.map((slot) => slot.key))
-export const slotSize = (key: string): AdSize | null => AD_SLOTS.find((slot) => slot.key === key)?.size ?? null
-export const slotLabel = (key: string): string => AD_SLOTS.find((slot) => slot.key === key)?.label ?? key
+/** 칸의 한국어 이름. 어떤 칸이 있고 규격이 무엇인지는 서버가 알려 준다(readAppAds 의 slots). */
+const SLOT_LABELS: Record<string, string> = {
+  auditions_top: '오디션 목록 위',
+  admissions_top: '입시 목록 위',
+  admission_detail_top: '입시 상세 위',
+  reading_tab_top: '리딩 탭 위',
+  challenges_tab_top: '챌린지 탭 위',
+  challenge_detail_top: '챌린지 상세 위',
+  archive_top: '보관함 위',
+  saved_videos_top: '저장한 영상 위',
+  home_top: '홈 위',
+  profile_top: '프로필 위',
+  settings_top: '설정 위',
+  notifications_top: '알림 위',
+  line_search_top: '대사 검색 위',
+  community_list_top: '게시판 목록 위',
+  analyzing_wait: '분석 기다리는 중',
+  voice_prepare_wait: '목소리 준비 기다리는 중',
+  upload_wait: '업로드 기다리는 중',
+  script_parse_wait: '대본 읽는 중',
+  coaching_done: '코칭 끝난 뒤',
+  challenge_upload_done: '챌린지 올린 뒤',
+  analyzing_wait_full: '분석 시작 전면',
+  script_parse_full: '대본 읽기 시작 전면',
+  reading_done_full: '리딩 끝난 뒤 전면',
+  coaching_done_full: '코칭 끝난 뒤 전면',
+}
+export const slotLabel = (key: string): string => SLOT_LABELS[key] ?? key
 
 export type AdStatus = 'active' | 'paused' | 'ended'
 export type AdKind = 'direct' | 'house'
 export const STATUS_LABEL: Record<AdStatus, string> = { active: '진행 중', paused: '멈춤', ended: '종료' }
 export const KIND_LABEL: Record<AdKind, string> = { direct: '직접', house: '우리 앱' }
-export const AUDIENCE_LABEL: Record<string, string> = { all: '모두', free: '무료 사용자', pro: 'Pro' }
+export const AUDIENCE_LABEL: Record<string, string> = { all: '모두', free: '무료 사용자만', pro: 'Pro만 (나가지 않음)' }
 
 export type AppAd = {
   id: string
@@ -121,8 +123,6 @@ export const defaultShare = (kind: unknown): number => (kind === 'direct' ? 100 
 /** 응답의 노출 비율. 없거나 0~100 정수가 아니면 50(서버 기본값)으로 본다. */
 export const parseShare = (value: unknown): number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 ? value : DEFAULT_SHARE_PERCENT
-/** 「Pro 홍보 50% · AdMob 50%」. 100% 면 AdMob 이 안 섞이므로 표기하지 않는다(빈 문자열). */
-export const shareLabel = (share: number): string => (share >= 100 ? '' : `Pro 홍보 ${share}% · AdMob ${100 - share}%`)
 
 export function parseAd(value: unknown): AppAd | null {
   if (!value || typeof value !== 'object') return null
@@ -158,10 +158,42 @@ export function parseAd(value: unknown): AppAd | null {
   }
 }
 
-export function parseAdList(value: unknown): AppAd[] | null {
-  if (!value || typeof value !== 'object' || !Array.isArray((value as { ads?: unknown }).ads)) return null
-  const rows = (value as { ads: unknown[] }).ads.map(parseAd)
-  return rows.some((row) => row === null) ? null : (rows as AppAd[])
+/** 칸에 지금 나가는 것 하나와 그 몫(%). DIRECT·HOUSE 면 어느 광고인지 함께 온다. */
+export type SlotShare = { kind: 'DIRECT' | 'HOUSE' | 'NETWORK' | 'NONE'; ad: AppAd | null; percent: number }
+export type AdSlot = {
+  key: string
+  label: string
+  size: AdSize
+  phase: '둘러보기' | '연습 중'
+  /** AdMob 전면 광고만 나가는 칸. 광고를 붙이지 않는다. */
+  fullScreen: boolean
+  showing: SlotShare[]
+}
+export type AppAds = { ads: AppAd[]; slots: AdSlot[] }
+
+const SLOT_PHASE: Record<string, AdSlot['phase']> = { BROWSE: '둘러보기', PRACTICE: '연습 중' }
+const SHARE_KINDS = ['DIRECT', 'HOUSE', 'NETWORK', 'NONE'] as const
+
+function parseSlot(value: unknown, ads: AppAd[]): AdSlot | null {
+  const row = (value ?? {}) as Record<string, unknown>
+  const phase = SLOT_PHASE[String(row.phase)]
+  if (typeof row.key !== 'string' || !AD_SIZE_ORDER.includes(row.size as AdSize) || !phase || !Array.isArray(row.showing)) return null
+  const showing: SlotShare[] = []
+  for (const item of row.showing) {
+    const kind = SHARE_KINDS.find((known) => known === item?.kind)
+    if (!kind || typeof item.percent !== 'number') return null
+    showing.push({ kind, ad: ads.find((ad) => ad.id === String(item.ad_id).toLowerCase()) ?? null, percent: item.percent })
+  }
+  return { key: row.key, label: slotLabel(row.key), size: row.size as AdSize, phase, fullScreen: row.full_screen === true, showing }
+}
+
+export function parseAppAds(value: unknown): AppAds | null {
+  const raw = (value ?? {}) as { ads?: unknown; slots?: unknown }
+  if (!Array.isArray(raw.ads) || !Array.isArray(raw.slots)) return null
+  const ads = raw.ads.map(parseAd)
+  if (ads.some((ad) => ad === null)) return null
+  const slots = raw.slots.map((slot) => parseSlot(slot, ads as AppAd[]))
+  return slots.some((slot) => slot === null) ? null : { ads: ads as AppAd[], slots: slots as AdSlot[] }
 }
 
 export function parseStats(value: unknown): AdStatsPeriod | null {
@@ -209,7 +241,7 @@ const trimmed = (value: unknown): string | null => (typeof value === 'string' &&
 export const isHttpLink = (value: string | null): boolean => !!value && value.length <= 2000 && /^https?:\/\/[^\s/$.?#][^\s]*$/i.test(value)
 const IMAGE_REF = /^(?:ads\/(?:large_banner|banner|medium_rectangle)\/[0-9a-f-]{36}\.(?:png|jpg|webp)|https?:\/\/\S+)$/i
 
-/** 폼 값 → 운영 API 본문. 서버 규칙을 먼저 한 번 걸러 읽기 쉬운 문구로 알린다(최종 검사는 API). */
+/** 폼 값 → 운영 API 본문. 읽기 쉬운 문구로 먼저 거른다. 칸 이름과 칸 규격 이미지를 포함한 최종 검사는 API 가 한다. */
 export function buildAdBody(input: unknown): Checked {
   if (!input || typeof input !== 'object') return { ok: false, error: '광고 값이 없습니다.' }
   const raw = input as Record<string, unknown>
@@ -217,7 +249,6 @@ export function buildAdBody(input: unknown): Checked {
   if (kind !== 'direct' && kind !== 'house') return { ok: false, error: '종류는 직접 또는 우리 앱이어야 합니다.' }
   const audience = raw.audience === 'free' || raw.audience === 'pro' ? raw.audience : 'all'
   const slots = Array.isArray(raw.slots) ? [...new Set(raw.slots.filter((slot): slot is string => typeof slot === 'string'))] : []
-  if (slots.some((slot) => !SLOT_KEYS.has(slot))) return { ok: false, error: '알 수 없는 칸이 있습니다.' }
   const priority = Number(raw.priority ?? 0)
   if (!Number.isInteger(priority) || priority < 0 || priority > 1000) return { ok: false, error: '우선순위는 0~1000 사이 정수입니다.' }
   const share = raw.share_percent === undefined || raw.share_percent === null || raw.share_percent === '' ? defaultShare(kind) : Number(raw.share_percent)
@@ -239,10 +270,6 @@ export function buildAdBody(input: unknown): Checked {
   if (kind === 'direct') {
     if (!advertiser) return { ok: false, error: '광고주 이름을 적어 주세요.' }
     if (!isHttpLink(link)) return { ok: false, error: '링크는 http:// 또는 https:// 로 시작해야 합니다.' }
-    for (const slot of slots) {
-      const size = slotSize(slot)!
-      if (!images[AD_SIZES[size].field]) return { ok: false, error: `${slotLabel(slot)} 칸에는 ${AD_SIZES[size].label} 이미지가 필요합니다.` }
-    }
   } else {
     if (!appPath || !appPath.startsWith('/')) return { ok: false, error: '앱 안 경로는 / 로 시작해야 합니다. 예: /pro' }
     if (!headline && !IMAGE_FIELDS.some((field) => images[field])) return { ok: false, error: '이미지나 문구(제목) 중 하나는 필요합니다.' }
@@ -318,111 +345,18 @@ export function fitsSize(size: AdSize, width: number, height: number): boolean {
 
 // ─── 운영 API 호출(서버) ──────────────────────────────────────────────
 
-const TIMEOUT_MS = 15_000
-export class AppAdError extends Error {
-  constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message) }
-}
+export const IMAGE_ERRORS = { 413: '이미지가 2MB를 넘습니다.', 415: '이미지는 PNG·JPEG·WebP만 올릴 수 있습니다.' }
 
-function describe(status: number, body: unknown): string {
-  const detail = body && typeof body === 'object' ? (body as { detail?: unknown }).detail : null
-  if (status === 401) return '운영 API 인증에 실패했습니다.'
-  if (status === 404) return typeof detail === 'string' && detail === 'ad_not_found' ? '광고를 찾을 수 없습니다.' : '운영 API에 광고 경로가 아직 없습니다. 서버 배포 전일 수 있습니다.'
-  if (status === 413) return '이미지가 2MB를 넘습니다.'
-  if (status === 415) return '이미지는 PNG·JPEG·WebP만 올릴 수 있습니다.'
-  if (status === 422 && Array.isArray(detail)) {
-    const first = detail[0] as { loc?: unknown[]; msg?: string } | undefined
-    const field = Array.isArray(first?.loc) ? String(first!.loc[first!.loc.length - 1]) : ''
-    return `입력을 확인해 주세요${field ? ` (${field})` : ''}: ${String(first?.msg ?? '').replace(/^Value error, /, '')}`
-  }
-  return `운영 API 오류 (${status})`
-}
-
-export async function adminCall(
+export const adminCall = (
   path: string,
   init: { method?: string; body?: unknown; query?: Record<string, string> } = {},
-  request: typeof fetch = fetch,
-  token = env('ACTTUB_ADMIN_TOKEN'),
-): Promise<unknown> {
-  if (!token) throw new AppAdError('광고 관리용 서버 인증 설정이 없습니다.', 500)
-  const url = new URL(acttubApiUrl(`/v2/admin${path}`))
-  for (const [key, value] of Object.entries(init.query ?? {})) url.searchParams.set(key, value)
-  let response: Response
-  try {
-    response = await request(url, {
-      method: init.method ?? 'GET',
-      headers: { Authorization: `Bearer ${token}`, ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: 'no-store',
-    })
-  } catch {
-    throw new AppAdError('운영 API에 연결하지 못했습니다.')
-  }
-  const payload = await response.json().catch(() => null)
-  if (!response.ok) throw new AppAdError(describe(response.status, payload), response.status === 422 ? 422 : 502, response.status)
-  return payload
-}
+  request?: typeof fetch,
+  token?: string,
+): Promise<unknown> =>
+  adminFetch(path, { ...init, subject: '광고', messages: { ...IMAGE_ERRORS, ad_not_found: '광고를 찾을 수 없습니다.' }, request, token })
 
-export async function readAppAds(request: typeof fetch = fetch, token?: string): Promise<AppAd[]> {
-  const list = parseAdList(await adminCall('/ads', {}, request, token ?? env('ACTTUB_ADMIN_TOKEN')))
-  if (!list) throw new AppAdError('운영 API 응답 형식이 달라졌습니다.')
+export async function readAppAds(request?: typeof fetch, token?: string): Promise<AppAds> {
+  const list = parseAppAds(await adminCall('/ads', {}, request, token))
+  if (!list) throw new AdminApiError('운영 API 응답 형식이 달라졌습니다.')
   return list
-}
-
-/**
- * 칸마다 지금 앱에 뜨는 광고를 서버 AdPicker 와 같은 규칙으로 계산한다(화면 「지금 앱에 뜨는 광고」).
- * - 진행 중이고 기간 안이며 그 칸을 고른 광고만 후보
- * - 직접 광고는 칸 규격 이미지가 있어야 하고, 있으면 모두에게 우선한다
- * - 우리 앱 광고는 앱 안 경로가 있고 칸 규격 이미지나 제목이 있어야 하며, 대상(모두·무료·Pro)이 맞아야 한다
- * - 같은 단계에서는 우선순위가 가장 높은 것끼리 사람·날마다 번갈아 뜬다
- * - 아무것도 없으면 AdMob
- * 앱 쪽 조건(첫 연습 전에는 광고 없음, 연습 중 칸은 Pro 에게 안 뜸)은 서버와 같게 반영한다.
- */
-export type SlotShowing = {
-  kind: 'direct' | 'house' | 'admob' | 'none'
-  ads: AppAd[]
-  /** house 일 때만: 우리 앱 광고가 나가는 비율 %. 번갈아 뜨는 광고끼리 비율이 다르면 평균 */
-  share?: number
-  /** direct 가 100% 미만일 때: 「ACTI 20% · Pro 홍보 30% · AdMob 50%」 */
-  mix?: string
-}
-
-/** 번갈아 뜨는 우리 앱 광고들의 노출 비율(같으면 그 값, 다르면 반올림 평균). */
-export const houseShare = (ads: AppAd[]): number =>
-  ads.length ? Math.round(ads.reduce((sum, ad) => sum + parseShare(ad.share_percent), 0) / ads.length) : DEFAULT_SHARE_PERCENT
-
-const inPeriod = (ad: AppAd, now: number): boolean =>
-  (!ad.starts_at || Date.parse(ad.starts_at) <= now) && (!ad.ends_at || now < Date.parse(ad.ends_at))
-
-const topPriority = (ads: AppAd[]): AppAd[] => {
-  const top = Math.max(...ads.map((ad) => ad.priority))
-  return ads.filter((ad) => ad.priority === top)
-}
-
-export function showingFor(slotKey: string, ads: AppAd[], viewer: 'free' | 'pro', now = Date.now()): SlotShowing {
-  const slot = AD_SLOTS.find((item) => item.key === slotKey)
-  if (!slot) return { kind: 'none', ads: [] }
-  if (slot.phase === '연습 중' && viewer === 'pro') return { kind: 'none', ads: [] }
-  const field = AD_SIZES[slot.size].field
-  const live = ads.filter((ad) => ad.status === 'active' && inPeriod(ad, now) && ad.slots.includes(slotKey))
-  const direct = live.filter((ad) => ad.kind === 'direct' && ad[field])
-  const house = live.filter((ad) => ad.kind === 'house' && (ad.audience === 'all' || ad.audience === viewer)
-    && !!ad.app_path?.startsWith('/') && (!!ad[field] || !!ad.headline?.trim()))
-  if (direct.length) {
-    // 서버와 같이 직접 → 우리 앱 → AdMob 순서로 비율을 쌓는다. 직접이 100% 면 나머지는 안 나간다.
-    const top = topPriority(direct)
-    const d = houseShare(top)
-    if (d >= 100) return { kind: 'direct', ads: top }
-    const topHouse = house.length ? topPriority(house) : []
-    const h = topHouse.length ? Math.min(houseShare(topHouse), 100 - d) : 0
-    const name = top[0].advertiser_name || '직접 광고'
-    const houseName = topHouse.length ? (topHouse[0].advertiser_name || topHouse[0].headline || '우리 앱') : ''
-    const mix = [`${name} ${d}%`, ...(topHouse.length ? [`${houseName} ${h}%`] : []), `AdMob ${100 - d - h}%`].join(' · ')
-    return { kind: 'direct', ads: top, mix }
-  }
-  if (house.length) {
-    const top = topPriority(house)
-    return { kind: 'house', ads: top, share: houseShare(top) }
-  }
-  return { kind: 'admob', ads: [] }
 }

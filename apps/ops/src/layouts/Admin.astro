@@ -5,20 +5,21 @@ import { ADS_HOME, isAdsHost } from '../lib/ads-host'
 interface Props {
   title: string
   pageHint?: string
+  /** 화면 제목 아래 한 줄. 적으면 화면 머리(제목, 이 줄, slot="actions")를 그린다. */
+  lead?: string
   generatedAt?: string | null
   refreshRequested?: boolean
   snapshotStale?: string | null
   infraUrgent?: boolean
-  navHints?: Partial<Record<'traffic' | 'ads' | 'product' | 'ai' | 'infra' | 'jira', string>>
 }
 const {
   title,
   pageHint,
+  lead,
   generatedAt = null,
   refreshRequested = false,
   snapshotStale = null,
   infraUrgent = false,
-  navHints = {},
 } = Astro.props
 
 const pathname = new URL(Astro.request.url).pathname.replace(/\/$/, '') || '/'
@@ -37,12 +38,12 @@ const links = [
   { key: 'social', href: '/ops/social', title: '마케팅', hint: '오가닉(무료) 스레드·X·인스타 · 광고(유료)는 따로' },
   { key: 'growth', href: '/ops/growth', title: '그로스', hint: '기간 지정 · 유입·퍼널·종합 재이용 기준선' },
   { key: 'signup72', href: '/ops/signup-72h', title: '72시간', hint: '가입일별 72시간 안 첫 시작 · 첫 완료' },
+  { key: 'ads', href: '/ops/ads', title: '유료 광고', hint: 'Meta · 네이버 검색광고 성과' },
   { key: 'appads', href: '/ops/app-ads', title: '광고 관리', hint: '앱 안 광고 등록 · 켜기/멈추기 · 노출·클릭' },
   { key: 'blog', href: '/ops/blog', title: '블로그', hint: '웹 블로그 글 쓰기 · 임시저장 · 게시' },
   { key: 'ai', href: '/ops/ai', title: 'AI 비용', hint: '키별 요청 · 토큰 · 공급자 비용' },
-  { key: 'system', href: '/ops/system', title: '시스템', hint: '수집 · 서버 · 비용 · 데이터 품질' },
+  { key: 'system', href: '/ops/system', title: '시스템', hint: '수집 · 서비스 응답 · 데이터 품질' },
   { key: 'rows', href: '/ops/session-rows', title: '세션 표', hint: '건당 · 필터' },
-  { key: 'archive', href: '/ops/archive', title: '보관', hint: '옛 화면 (광고 · SEO · Jira 등)' },
 ] as const
 const recordLinks = [
   { href: '/ops/sessions', title: '코칭 영상·대화' },
@@ -71,7 +72,7 @@ const recordLinks = [
 <link rel="stylesheet" href="/v2.css" />
 <link rel="stylesheet" href="/theme-light.css" />
 {/* 밝은 화면을 고른 사람은 그리기 전에 바꿔 둔다(깜빡임 방지). 기본은 검정. */}
-<script is:inline>try { if (localStorage.getItem('ops-theme') === 'light') document.documentElement.dataset.theme = 'light' } catch (e) {}</script>
+<script is:inline src="/theme.js"></script>
 </head>
 <body>
 
@@ -86,7 +87,7 @@ const recordLinks = [
           id={`ops-tab-${link.key}`}
           href={link.href}
           title={link.hint}
-          class:list={{ 'infra-urgent': link.key === 'system' && infraUrgent, 'v2-archive-link': link.key === 'archive' }}
+          class:list={{ 'infra-urgent': link.key === 'system' && infraUrgent }}
           aria-current={pathname === link.href ? 'page' : undefined}
         >{link.title}</a>
       ))}
@@ -118,6 +119,7 @@ const recordLinks = [
 
 <main id="main" class="section">
   <div class="shell">
+    {lead && <header class="ops-page-head"><div><h1>{title}</h1><p>{lead}</p></div><slot name="actions" /></header>}
     <slot />
   </div>
 </main>

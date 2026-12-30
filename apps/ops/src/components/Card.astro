@@ -1,0 +1,12 @@
+---
+/** 제목이 있는 카드 한 장. 제목 오른쪽에 둘 것은 slot="side" 로 넣는다. */
+interface Props { id: string; title: string; hint?: string | false | null; class?: string }
+const { id, title, hint, class: className, ...rest } = Astro.props
+---
+<section {id} class:list={['overview-card', className]} aria-labelledby={`${id}-title`} {...rest}>
+  <div class="card-head">
+    <div><h2 id={`${id}-title`}>{title}</h2>{hint && <p>{hint}</p>}</div>
+    <slot name="side" />
+  </div>
+  <slot />
+</section>

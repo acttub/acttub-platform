@@ -1,25 +1,13 @@
 /**
  * /ops 비밀번호 로그인.
  *
- * ⚠️ 읽고 넘어갈 것 — 이 방식이 지키는 것과 못 지키는 것
- *
- * 비밀번호는 `ADMIN_PASSWORD` 환경변수다. 짧은 숫자 비밀번호(예: 생년)는
- * **공격자가 병렬로 시도하면 금방 뚫린다.** 아래 지연은 한 요청을 늦출 뿐이고,
- * 서버리스 함수는 요청마다 따로 뜨므로 전역 시도 횟수 제한을 걸 수 없다.
- * (제대로 하려면 Vercel KV 같은 공유 저장소가 필요하다.)
- *
- * ⚠️ **coo001.com 에 있던 때와 달리 뚫렸을 때 잃는 것이 크다.** 거기서 이 로그인이
- * 지키던 건 개인 사이트 소개글이었지만, 여기서는 운영 지표 전체와 `/ops/sessions`
- * 의 **배우 세션 영상·대화 원문**이다. 그래서 비밀번호는 짧은 숫자가 아니라 길게 쓴다
- * (앞으로 진짜 필요한 건 시도 횟수 제한이다 — 아직 없다).
- *
- * 남은 피해 범위 제한:
- *  · GitHub 토큰은 데이터 저장소의 `contents` 하나만 갖는다 (github-write.ts).
- *  · 이 화면에는 삭제·설정 변경 기능이 없다. 쓰기는 리롤 요청 파일 하나뿐이다.
+ * 비밀번호는 `ADMIN_PASSWORD` 환경변수 하나다. 이 로그인이 지키는 것은 운영 지표와 `/ops/sessions` 의 배우 영상·대화
+ * 원문, 블로그 글쓰기와 앱 광고 관리다. 그래서 비밀번호를 길게 쓰고, 틀린 시도는 방문자마다 센다(login-limit.ts).
  */
 
 import { requireEnv } from './env'
 import { isAdsHost } from './ads-host'
+import { clearFailures, isBlocked, recordFailure, visitorOf } from './login-limit'
 
 const COOKIE = 'acttub_ops'
 const MAX_AGE = 60 * 60 * 8 // 8시간
@@ -53,22 +41,29 @@ async function hmac(secret: string, data: string) {
     .replace(/=+$/, '')
 }
 
-function secret() {
-  return requireEnv('ADMIN_SECRET')
-}
-
 /**
  * ads.acttub.com(광고 관리 전용 주소)은 비밀번호가 따로다(ADS_ADMIN_PASSWORD). 세션도 따로 서명해서
  * 광고 관리 쿠키로는 ops.acttub.com 의 다른 화면에 들어갈 수 없게 한다(sessionScope).
  */
-const scopeOf = (url?: URL | null): string => (url && isAdsHost(url) ? 'ads:' : '')
+type Scope = 'ops' | 'ads'
+const scopeOf = (url: string | URL): Scope => (isAdsHost(new URL(url)) ? 'ads' : 'ops')
 
-export async function checkPassword(input: string, url?: URL | null): Promise<boolean> {
-  const expected = scopeOf(url) ? requireEnv('ADS_ADMIN_PASSWORD') : requireEnv('ADMIN_PASSWORD')
-  const ok = timingSafeEqual(input, expected)
-  // 틀렸을 때만 늦춘다. 한 연결 기준 초당 1회로 묶는 정도의 효과다.
-  if (!ok) await new Promise((r) => setTimeout(r, 1000))
-  return ok
+export type LoginDenied = { status: 200 | 429; message: string }
+
+/** 맞으면 null, 아니면 화면에 보일 까닭을 준다. */
+export async function checkPassword(input: string, request: Request): Promise<LoginDenied | null> {
+  const scope = scopeOf(request.url)
+  // 주소마다 비밀번호가 다르므로 따로 센다. 한쪽을 맞혀도 다른 쪽 횟수는 지워지지 않는다.
+  const key = `${scope} ${visitorOf(request.headers)}`
+  if (isBlocked(key)) return { status: 429, message: '비밀번호를 여러 번 틀렸습니다. 10분 뒤에 다시 시도해 주세요.' }
+  if (timingSafeEqual(input, requireEnv(scope === 'ads' ? 'ADS_ADMIN_PASSWORD' : 'ADMIN_PASSWORD'))) {
+    clearFailures(key)
+    return null
+  }
+  // 늦추기 전에 센다. 한꺼번에 보낸 요청도 열 번까지만 견줘 본다.
+  recordFailure(key)
+  await new Promise((done) => setTimeout(done, 500))
+  return { status: 200, message: '비밀번호가 틀렸습니다.' }
 }
 
 export const COOKIE_NAME = COOKIE
@@ -89,20 +84,17 @@ export function cookieOptions(secure: boolean) {
   }
 }
 
-export async function makeSessionValue(url?: URL | null) {
-  const payload = String(Math.floor(Date.now() / 1000) + MAX_AGE)
-  return `${payload}.${await hmac(secret(), scopeOf(url) + payload)}`
+/** 범위(ops·광고)와 만료를 따로 떼어 서명한다. 한 범위의 서명은 다른 범위에서 맞지 않는다. */
+const sign = (scope: Scope, expires: string) => hmac(requireEnv('ADMIN_SECRET'), JSON.stringify([scope, expires]))
+
+export async function makeSessionValue(request: Request) {
+  const expires = String(Math.floor(Date.now() / 1000) + MAX_AGE)
+  return `${expires}.${await sign(scopeOf(request.url), expires)}`
 }
 
 export async function isLoggedIn(request: Request): Promise<boolean> {
   const raw = request.headers.get('cookie') ?? ''
-  const m = raw.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`))
-  if (!m) return false
-  const [payload, sig] = m[1].split('.')
-  if (!payload || !sig) return false
-  let url: URL | null = null
-  try { url = new URL(request.url) } catch { url = null }
-  const expected = await hmac(secret(), scopeOf(url) + payload)
-  if (!timingSafeEqual(sig, expected)) return false
-  return Number(payload) > Math.floor(Date.now() / 1000)
+  const [, expires, sig] = raw.match(new RegExp(`(?:^|;\\s*)${COOKIE}=(\\d+)\\.([^;.]+)(?:;|$)`)) ?? []
+  if (!expires || !timingSafeEqual(sig, await sign(scopeOf(request.url), expires))) return false
+  return Number(expires) > Math.floor(Date.now() / 1000)
 }

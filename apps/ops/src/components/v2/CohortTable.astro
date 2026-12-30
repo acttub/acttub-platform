@@ -7,7 +7,8 @@
 import TrendChart from './TrendChart.astro'
 import type { ChartSeries } from './TrendChart.astro'
 import promptData from '../../data/prompt-changes.json'
-import { deriveRetention, parseRetentionUnit, parseRetentionBy, md, type PromptChange } from '../../lib/v2'
+import { md } from '../../lib/days'
+import { deriveRetention, parseRetentionBy, parseRetentionUnit, type PromptChange } from '../../lib/cohorts'
 
 interface Props { snapshot: any }
 const { snapshot } = Astro.props

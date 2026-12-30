@@ -1,4 +1,7 @@
+import { z } from 'astro/zod'
+import { AdminApiError } from './admin-api'
 import { env } from './env'
+import { alias } from './schema'
 
 export type TeamActorsJson = { actors: { actor: string; who: string }[] }
 export type AdvisorsJson = { advisors: { name: string; hashes: string[] }[] }
@@ -24,4 +27,11 @@ export function teamActorsJson(): TeamActorsJson {
 
 export function advisorsJson(): AdvisorsJson {
   return readList('OPS_ADVISORS', 'advisors') as AdvisorsJson
+}
+
+/** 팀 가명 8자리. 운영 API 에 빼 달라고 보낸다. 하나라도 틀리면 팀이 섞이지 않게 던진다. */
+export function teamAliases(source: TeamActorsJson = teamActorsJson()): string[] {
+  const actors = z.array(z.object({ actor: alias })).safeParse(source.actors)
+  if (!actors.success) throw new AdminApiError('팀 제외 목록에 올바르지 않은 배우 가명이 있습니다.')
+  return [...new Set(actors.data.map((row) => row.actor))]
 }

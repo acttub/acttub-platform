@@ -6,17 +6,18 @@
  * 운영 API(/v2/admin/ads)는 서버에서만 부른다(lib/app-ads.ts). 숫자: 노출 = 한 사람이 같은 광고를 하루에 한 번 본 수(사람·일),
  * 클릭 = 누른 횟수, 광고를 만든 뒤 합계. 날짜는 모두 한국(KST). AdMob 광고의 노출·클릭은 AdMob 보고서에서 본다.
  */
+import { AdminApiError, adminErrorMessage } from '../../lib/admin-api'
+import { scriptJson } from '../../lib/script-json'
 import { isLoggedIn } from '../../lib/admin-auth'
 import AdsShell from '../../layouts/AdsShell.astro'
 import AdSlotShow from '../../components/AdSlotShow.astro'
 import {
-  AD_SIZES, AD_SLOTS, AUDIENCE_LABEL, KIND_LABEL, STATUS_LABEL, AppAdError, adminCall, clickRate, endsAtToDate, parseStats,
-  readAppAds, shareLabel, slotLabel, startsAtToDate, showingFor, type AppAd,
+  AD_SIZES, AUDIENCE_LABEL, KIND_LABEL, STATUS_LABEL, adminCall, clickRate, endsAtToDate, parseStats,
+  readAppAds, slotLabel, startsAtToDate, type AppAds,
 } from '../../lib/app-ads'
 import { FREQUENCY_LIMITS, FREQUENCY_PENDING, frequencyLabel, parseFrequency, type FrequencySettings } from '../../lib/app-ads-frequency'
-import { APP_PATHS, endingSoon, isLive, liveSummary, sortAds, sumDay, thumbOf, yesterdayKst } from '../../lib/app-ads-view'
+import { APP_PATHS, adName, endingSoon, isLive, liveSummary, sortAds, sumDay, thumbOf, yesterdayKst } from '../../lib/app-ads-view'
 
-export const prerender = false
 Astro.response.headers.set('Cache-Control', 'private, no-store')
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
 Astro.response.headers.set('Referrer-Policy', 'no-referrer')
@@ -27,23 +28,17 @@ if (!loggedIn) return new Response(null, {
   headers: { Location: '/ops', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' },
 })
 
-let ads: AppAd[] = []
-let loadError: string | null = null
-try {
-  ads = await readAppAds()
-} catch (error) {
-  loadError = error instanceof AppAdError ? error.message : '광고 목록을 불러오지 못했습니다.'
-}
+const [adsResult, frequencyResult] = await Promise.allSettled([readAppAds(), adminCall('/ad-settings')])
+const { ads, slots }: AppAds = adsResult.status === 'fulfilled' ? adsResult.value : { ads: [], slots: [] }
+const loadError = adsResult.status === 'rejected' ? adminErrorMessage(adsResult.reason, '광고 목록을 불러오지 못했습니다.') : null
 
 // 광고 빈도 상한: 운영 API에 경로가 아직 없으면(404) 카드에 「서버 반영 전」만 보인다. 다른 실패는 카드에만 알린다.
-let frequency: FrequencySettings | null = null
-let frequencyNote: string | null = null
-try {
-  frequency = parseFrequency(await adminCall('/ad-settings'))
-  if (!frequency) frequencyNote = '운영 API 응답 형식이 달라졌습니다.'
-} catch (error) {
-  frequencyNote = error instanceof AppAdError && error.upstream === 404 ? FREQUENCY_PENDING : error instanceof AppAdError ? error.message : '광고 빈도 설정을 불러오지 못했습니다.'
-}
+const frequency: FrequencySettings | null = frequencyResult.status === 'fulfilled' ? parseFrequency(frequencyResult.value) : null
+const frequencyNote = frequencyResult.status === 'fulfilled'
+  ? (frequency ? null : '운영 API 응답 형식이 달라졌습니다.')
+  : frequencyResult.reason instanceof AdminApiError && frequencyResult.reason.status === 404
+    ? FREQUENCY_PENDING
+    : adminErrorMessage(frequencyResult.reason, '광고 빈도 설정을 불러오지 못했습니다.')
 
 const nf = new Intl.NumberFormat('ko-KR')
 const nowMs = Date.now()
@@ -51,7 +46,6 @@ const yesterday = yesterdayKst(nowMs)
 const live = liveSummary(ads, nowMs)
 const soon = endingSoon(ads, nowMs)
 const mmdd = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
-const adName = (ad: AppAd) => ad.advertiser_name || ad.headline || '(이름 없음)'
 
 // 어제 노출·클릭: 켜진 광고마다 기존 통계 API 를 어제 하루로 불러 합친다. 실패해도 페이지는 뜨고 그 칸만 「—」.
 let yesterdayTotals: { impressions: number; clicks: number } | null = null
@@ -65,9 +59,8 @@ if (!loadError) {
   yesterdayTotals = sumDay(settled.map((row) => (row.status === 'fulfilled' ? row.value : null)))
 }
 
-const phases = ['둘러보기', '연습 중', '게시판(예약)'] as const
-const slotRows = AD_SLOTS.map((slot) => ({ slot, free: showingFor(slot.key, ads, 'free', nowMs), pro: showingFor(slot.key, ads, 'pro', nowMs) }))
-const hiddenPhaseCount = (phase: string) => AD_SLOTS.filter((slot) => slot.phase === phase).length
+const phases = ['둘러보기', '연습 중'] as const
+const slotsIn = (phase: string) => slots.filter((slot) => slot.phase === phase)
 const sorted = sortAds(ads)
 const counts = { active: ads.filter((ad) => ad.status === 'active').length, paused: ads.filter((ad) => ad.status === 'paused').length, ended: ads.filter((ad) => ad.status === 'ended').length }
 const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts_at), end_date: endsAtToDate(ad.ends_at) }))
@@ -117,24 +110,22 @@ const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts
   {!loadError && (
     <section class="mg-card" aria-labelledby="mg-now-title">
       <div class="mg-head">
-        <div><h2 id="mg-now-title">지금 앱에 뜨는 광고</h2><div class="mg-sub">화면마다 지금 사람들에게 보이는 광고예요. 직접 광고 → 우리 앱 광고 → AdMob 순서로 정해져요. 첫 연습 전인 사람에게는 어느 칸에도 안 떠요.</div></div>
-        <div class="mg-seg" id="mg-viewer"><button type="button" class="on" data-viewer="free">무료 사용자</button><button type="button" data-viewer="pro">Pro 사용자</button></div>
+        <div><h2 id="mg-now-title">지금 앱에 뜨는 광고</h2><div class="mg-sub">화면마다 지금 사람들에게 보이는 광고예요. 직접 광고 → 우리 앱 광고 → AdMob 순서로 정해져요. 비율은 첫 연습을 끝낸 무료 사용자 기준이에요. 첫 연습 전인 사람과 Pro에게는 어느 칸에도 안 떠요.</div></div>
       </div>
       {phases.map((phase, index) => (
         <div data-phase={phase} hidden={index > 0} id={`mg-phase-${index}`}>
-          <div class="mg-group">{phase === '게시판(예약)' ? '게시판 (예약)' : phase}</div>
+          <div class="mg-group">{phase}</div>
           <div class="mg-slots">
-            {slotRows.filter((row) => row.slot.phase === phase).map(({ slot, free, pro }) => (
+            {slotsIn(phase).map((slot) => (
               <div class="mg-slot">
-                <span class="n">{slot.label}</span><span class="s">{AD_SIZES[slot.size].width}×{AD_SIZES[slot.size].height}</span>
-                <div data-viewer-only="free"><AdSlotShow show={free} size={slot.size} /></div>
-                <div data-viewer-only="pro"><AdSlotShow show={pro} size={slot.size} none={slot.phase === '연습 중' ? 'Pro에게는 안 떠요' : undefined} /></div>
+                <span class="n">{slot.label}</span><span class="s">{slot.fullScreen ? '전면' : `${AD_SIZES[slot.size].width}×${AD_SIZES[slot.size].height}`}</span>
+                <AdSlotShow showing={slot.showing} size={slot.size} />
               </div>
             ))}
           </div>
         </div>
       ))}
-      <button type="button" class="mg-more" id="mg-more">+ 연습 중 화면 {hiddenPhaseCount('연습 중')}곳 · 게시판 {hiddenPhaseCount('게시판(예약)')}곳 더 보기</button>
+      <button type="button" class="mg-more" id="mg-more">+ 연습 중 화면 {slotsIn('연습 중').length}곳 더 보기</button>
     </section>
   )}
 
@@ -159,7 +150,7 @@ const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts
                 <td>{thumb ? <img class="mg-thumb" src={thumb.url} alt="" loading="lazy" /> : <div class="mg-thumb-empty">{ad.headline ? '문구' : '배너 없음'}</div>}</td>
                 <td class="mg-name">
                   <b>{adName(ad)}</b>
-                  <small><span class:list={['mg-chip', ad.kind === 'direct' ? 'c-direct' : 'c-house']}>{KIND_LABEL[ad.kind]}</span> {ad.kind === 'direct' ? (ad.link_url ?? '') : `${ad.audience === 'all' ? '모두' : `${AUDIENCE_LABEL[ad.audience]}만`} · ${ad.app_path ?? ''}`}{ad.kind === 'house' && shareLabel(ad.share_percent) && <span class="mg-chip c-admob" style="margin-left:6px">{shareLabel(ad.share_percent)}</span>}</small>
+                  <small><span class:list={['mg-chip', ad.kind === 'direct' ? 'c-direct' : 'c-house']}>{KIND_LABEL[ad.kind]}</span> {ad.kind === 'direct' ? (ad.link_url ?? '') : `${AUDIENCE_LABEL[ad.audience]} · ${ad.app_path ?? ''}`}{ad.share_percent < 100 && <span class="mg-chip c-admob" style="margin-left:6px">비율 {ad.share_percent}%</span>}</small>
                 </td>
                 <td title={ad.slots.map((key) => slotLabel(key)).join(', ')}>{ad.slots.length}곳</td>
                 <td>{!ad.starts_at && !ad.ends_at ? '제한 없음' : `${startsAtToDate(ad.starts_at) ? mmdd(startsAtToDate(ad.starts_at)!) : '처음'} ~ ${endsAtToDate(ad.ends_at) ? mmdd(endsAtToDate(ad.ends_at)!) : '제한 없음'}`}</td>
@@ -192,7 +183,7 @@ const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts
         <div class="mg-chips" style="margin-top:8px">{APP_PATHS.map((path) => <button type="button" data-path={path}>{path}</button>)}</div>
       </div>
       <div class="mg-f" data-for="house" hidden><label for="f-aud">대상</label>
-        <select class="mg-in" id="f-aud" name="audience"><option value="all">모두</option><option value="free">무료 사용자만 (Pro 권유용)</option><option value="pro">Pro만</option></select>
+        <select class="mg-in" id="f-aud" name="audience"><option value="all">모두</option><option value="free">무료 사용자만 (Pro 권유용)</option><option value="pro" hidden>{AUDIENCE_LABEL.pro}</option></select>
       </div>
       <div class="mg-f"><label for="f-share">노출 비율 (%)</label>
         <div class="mg-two"><input class="mg-in" id="f-share-range" type="range" min="0" max="100" step="1" value="50" aria-label="노출 비율 슬라이더" style="flex:1" /><input class="mg-in" id="f-share" name="share_percent" type="number" min="0" max="100" step="1" value="50" style="width:90px" /></div>
@@ -220,7 +211,7 @@ const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts
         {phases.map((phase) => (
           <>
             <div class="mg-phase">{phase}</div>
-            <div class="mg-chips">{AD_SLOTS.filter((slot) => slot.phase === phase).map((slot) => <button type="button" data-slot={slot.key} data-size={slot.size}>{slot.label}</button>)}</div>
+            <div class="mg-chips">{slotsIn(phase).filter((slot) => !slot.fullScreen).map((slot) => <button type="button" data-slot={slot.key} data-size={slot.size}>{slot.label}</button>)}</div>
           </>
         ))}
         <div class="mg-note" id="mg-slot-msg" role="status"></div>
@@ -251,7 +242,7 @@ const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts
     </div>
   </form>
 
-  <script is:inline id="mg-data" type="application/json" set:html={JSON.stringify({ ads: clientAds, today: yesterday, sizes: AD_SIZES, slots: AD_SLOTS }).replace(/</g, '\\u003c')}></script>
+  <script is:inline id="mg-data" type="application/json" set:html={scriptJson({ ads: clientAds, today: yesterday, sizes: AD_SIZES, slots: slots.map(({ key, label, size }) => ({ key, label, size })) })}></script>
 </AdsShell>
 
 <script>
@@ -262,7 +253,7 @@ const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts
     image_large_banner_url: string | null; image_banner_url: string | null; image_medium_rectangle_url: string | null
     start_date: string | null; end_date: string | null
   }
-  type Slot = { key: string; label: string; size: string; phase: string }
+  type Slot = { key: string; label: string; size: string }
   const data = JSON.parse(document.getElementById('mg-data')!.textContent || '{}') as {
     ads: ClientAd[]; sizes: Record<string, { width: number; height: number; label: string; field: string }>; slots: Slot[]
   }
@@ -287,12 +278,7 @@ const clientAds = ads.map((ad) => ({ ...ad, start_date: startsAtToDate(ad.starts
     return payload
   }
 
-  // ─── 지금 뜨는 광고: 무료/Pro 전환, 접기 ───
-  document.body.dataset.viewer = 'free'
-  $$('#mg-viewer button').forEach((button) => button.addEventListener('click', () => {
-    document.body.dataset.viewer = button.dataset.viewer!
-    $$('#mg-viewer button').forEach((other) => other.classList.toggle('on', other === button))
-  }))
+  // ─── 지금 뜨는 광고: 접기 ───
   $('#mg-more')?.addEventListener('click', (event) => {
     $$('[data-phase]').forEach((el) => { el.hidden = false })
     ;(event.currentTarget as HTMLElement).hidden = true

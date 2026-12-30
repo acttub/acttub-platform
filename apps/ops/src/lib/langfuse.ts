@@ -67,13 +67,14 @@ export async function readLangfuse(opts: { now?: Date; fetchImpl?: typeof fetch 
   }
   const now = opts.now ?? new Date()
   const fetchImpl = opts.fetchImpl ?? fetch
+  const auth: string = authorization
   async function window(days: number): Promise<LangfuseWindow> {
     const fromTimestamp = new Date(now.getTime() - days * 86400000).toISOString()
     const toTimestamp = now.toISOString()
     async function metrics(view: string, dimensions: string[], measures = usageMetrics): Promise<Row[]> {
       const url = new URL(`${host}/api/public/v2/metrics`)
       url.searchParams.set('query', JSON.stringify({ view, metrics: measures, dimensions: dimensions.map(field => ({ field })), filters: [], fromTimestamp, toTimestamp }))
-      const result = await request(fetchImpl, authorization, url, 'metrics')
+      const result = await request(fetchImpl, auth, url, 'metrics')
       if (!Array.isArray(result?.data) || result.data.some((row: unknown) => !row || typeof row !== 'object')) throw new Error('응답을 읽지 못했다 (metrics)')
       return result.data
     }

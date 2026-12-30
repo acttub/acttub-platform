@@ -12,9 +12,9 @@ import StoreReviews from '../../components/v2/StoreReviews.astro'
 import CoachFeedbackMetrics from '../../components/v2/CoachFeedbackMetrics.astro'
 import { readSnapshot } from '../../lib/ops-data'
 import { readStoreReviews } from '../../lib/store-reviews'
-import { deriveFeatures, coreClock } from '../../lib/v2'
+import { coreClock } from '../../lib/snapshot'
+import { deriveFeatures } from '../../lib/features'
 
-export const prerender = false
 Astro.response.headers.set('Cache-Control', 'private, no-store')
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
 
@@ -34,7 +34,6 @@ const v = (value: unknown) => (typeof value === 'number' && Number.isFinite(valu
 <OpsPage
   title="리뷰·기타"
   pageHint="앱 한줄평 · 스토어 리뷰 · 노트 평가 · 이탈 설문 · 커뮤니티 · 계정"
-  reachHint="" adsHint="" productHint="" aiHint="" infraHint="" jiraHint=""
   {snapshot}
   {snapshotStale}
 >

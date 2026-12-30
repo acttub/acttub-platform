@@ -2,7 +2,7 @@
  * 광고 관리 화면용 계산(SOMA-876). 서버(.astro)와 테스트에서 쓰는 순수 함수만 둔다.
  * 날짜는 모두 한국(KST) 기준이다.
  */
-import { AD_SIZES, addDays, endsAtToDate, kstToday, type AdSize, type AppAd } from './app-ads'
+import { AD_SIZES, addDays, endsAtToDate, kstToday, type AdSize, type AppAd, type SlotShare } from './app-ads'
 
 /** 지금 켜져 있다 = 진행 중 상태이고 기간 안. */
 export const isLive = (ad: AppAd, now = Date.now()): boolean =>
@@ -34,6 +34,12 @@ export function sumDay(results: (DayTotals | null)[]): DayTotals | null {
   if (results.some((row) => row === null)) return null
   return results.reduce<DayTotals>((sum, row) => ({ impressions: sum.impressions + row!.impressions, clicks: sum.clicks + row!.clicks }), { impressions: 0, clicks: 0 })
 }
+
+export const adName = (ad: AppAd | null): string => ad?.advertiser_name || ad?.headline || '(이름 없음)'
+
+/** 「ACTI 20% · Pro 홍보 30% · AdMob 50%」. 몫은 서버가 계산한 값 그대로다. */
+export const shareText = (showing: SlotShare[]): string =>
+  showing.map(({ kind, ad, percent }) => `${kind === 'NETWORK' ? 'AdMob' : kind === 'NONE' ? '안 나감' : adName(ad)} ${percent}%`).join(' · ')
 
 /** 광고의 규격별 배너 주소. 없으면 null. */
 export const bannerUrl = (ad: AppAd, size: AdSize): string | null => ad[`${AD_SIZES[size].field}_url`] ?? null

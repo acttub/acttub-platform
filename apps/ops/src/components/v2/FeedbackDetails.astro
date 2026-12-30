@@ -1,11 +1,12 @@
 ---
+import { adminErrorMessage } from '../../lib/admin-api'
 import { readFeedback, feedbackFilters, filterFeedback } from '../../lib/feedback'
 import type { FeedbackResult } from '../../lib/feedback'
 const filters = feedbackFilters(Astro.url.searchParams)
 let result: FeedbackResult | null = null
 let loadError: string | null = null
 try { result = await readFeedback(filters.includeTeam) }
-catch (error) { loadError = error instanceof Error ? error.message : '리뷰를 읽지 못했습니다.' }
+catch (error) { loadError = adminErrorMessage(error, '리뷰를 읽지 못했습니다.') }
 const items = filterFeedback(result?.items ?? [], filters)
 // 기본 필터(건너뛴 설문 숨김)에서 0건이 나온 이유가 '전부 건너뜀'인지 구분한다.
 // 그래야 "응답이 하나도 없다"와 "작성 없이 건너뛴 것만 있다"를 다른 문구로 보여준다.

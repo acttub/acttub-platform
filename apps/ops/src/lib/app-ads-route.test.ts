@@ -11,7 +11,7 @@ const goodAd = { kind: 'direct', slots: ['home_top'], advertiser_name: '한빛�
 describe('광고 관리 라우트', () => {
   it('로그인하지 않으면 운영 API를 부르지 않는다', async () => {
     const call = vi.fn()
-    const handler = createAppAdsHandler({ authenticate: async () => false, call, list: call })
+    const handler = createAppAdsHandler({ authenticate: async () => false, call })
     for (const request of [new Request('https://ops.acttub.com/ops/app-ads.json'), post({ action: 'create', ad: goodAd })]) {
       const response = await handler(request)
       expect(response.status).toBe(401)
@@ -77,7 +77,7 @@ describe('광고 이미지 올리기 라우트', () => {
     new DataView(bytes.buffer).setUint32(20, height)
     return bytes
   }
-  const image = (size: string, body: Uint8Array, type = 'image/png') =>
+  const image = (size: string, body: BodyInit, type = 'image/png') =>
     new Request(`https://ops.acttub.com/ops/app-ads-image.json?size=${size}`, { method: 'POST', headers: { 'Content-Type': type }, body })
 
   it('규격에 맞는 파일만 올리기 주소를 받아 서버가 대신 올린다', async () => {

@@ -1,7 +1,8 @@
+import { AdminApiError, adminErrorMessage } from './admin-api'
 import { isLoggedIn } from './admin-auth'
 import {
-  AD_SIZES, IMAGE_TYPES, MAX_IMAGE_BYTES, AppAdError, addDays, adminCall, buildAdBody, fitsSize, imageSize, isAdId, isDate,
-  kstToday, parseAd, parseStats, readAppAds, type AdSize,
+  AD_SIZES, IMAGE_TYPES, MAX_IMAGE_BYTES, addDays, adminCall, buildAdBody, fitsSize, imageSize, isAdId, isDate,
+  kstToday, parseAd, parseStats, type AdSize,
 } from './app-ads'
 import { buildFrequencyBody, FREQUENCY_PENDING, parseFrequency } from './app-ads-frequency'
 
@@ -16,7 +17,6 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 type Dependencies = {
   authenticate?: (request: Request) => Promise<boolean>
   call?: typeof adminCall
-  list?: typeof readAppAds
   upload?: typeof fetch
 }
 
@@ -27,23 +27,21 @@ function sameOrigin(request: Request, url: URL): boolean {
 }
 
 function fail(error: unknown): Response {
-  if (error instanceof AppAdError) return json({ error: error.message }, error.status === 422 ? 422 : 502)
-  return json({ error: '광고 요청을 처리하지 못했습니다.' }, 502)
+  return json({ error: adminErrorMessage(error, '광고 요청을 처리하지 못했습니다.') }, error instanceof AdminApiError && error.status === 422 ? 422 : 502)
 }
 
-/** /ops/app-ads.json — GET ?action=list|stats, POST {action: create|update, ...}. 로그인한 요청만 운영 API로 넘긴다. */
+/** /ops/app-ads.json — GET ?action=stats, POST {action: create|update, ...}. 로그인한 요청만 운영 API로 넘긴다. */
 export function createAppAdsHandler(dependencies: Dependencies = {}) {
   const authenticate = dependencies.authenticate ?? isLoggedIn
   const call = dependencies.call ?? adminCall
-  const list = dependencies.list ?? readAppAds
 
-  /** 빈도 설정 읽기·쓰기. 운영 API에 경로가 아직 없으면(404) 오류 대신 pending 으로 알린다. */
+  /** 빈도 설정 쓰기. 운영 API에 경로가 아직 없으면(404) 오류 대신 pending 으로 알린다. */
   async function frequency(run: () => Promise<unknown>): Promise<Response> {
     try {
       const settings = parseFrequency(await run())
       return settings ? json({ settings }) : json({ error: '운영 API 응답 형식이 달라졌습니다.' }, 502)
     } catch (error) {
-      if (error instanceof AppAdError && error.upstream === 404) return json({ settings: null, pending: true, message: FREQUENCY_PENDING })
+      if (error instanceof AdminApiError && error.status === 404) return json({ settings: null, pending: true, message: FREQUENCY_PENDING })
       throw error
     }
   }
@@ -52,9 +50,7 @@ export function createAppAdsHandler(dependencies: Dependencies = {}) {
     if (!(await authenticate(request))) return json({ error: '로그인이 필요합니다.' }, 401)
     try {
       if (request.method === 'GET') {
-        const action = url.searchParams.get('action') ?? 'list'
-        if (action === 'list') return json({ ads: await list() })
-        if (action === 'settings') return await frequency(() => call('/ad-settings'))
+        const action = url.searchParams.get('action')
         if (action === 'stats') {
           const id = url.searchParams.get('id')
           if (!isAdId(id)) return json({ error: '올바르지 않은 광고입니다.' }, 400)

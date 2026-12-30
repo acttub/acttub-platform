@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildFrequencyBody, frequencyLabel, parseFrequency, windowLabel } from './app-ads-frequency'
 import { createAppAdsHandler } from './app-ads-route'
-import { AppAdError } from './app-ads'
+import { AdminApiError } from './admin-api'
 
 const ok = { window_minutes: 10, window_cap: 5, first_day_cap: 3 }
 const post = (body: unknown) =>
@@ -30,15 +30,9 @@ describe('광고 빈도 설정', () => {
     expect(windowLabel(1440)).toBe('24시간')
   })
 
-  it('라우트: 읽기는 설정을 돌려주고, 서버에 경로가 없으면(404) 오류 대신 pending 이다', async () => {
-    const call = vi.fn(async () => ok)
-    const handler = createAppAdsHandler({ authenticate: async () => true, call: call as never })
-    const read = await handler(new Request('https://ops.acttub.com/ops/app-ads.json?action=settings'))
-    expect(await read.json()).toEqual({ settings: ok })
-    expect(call).toHaveBeenCalledWith('/ad-settings')
-
-    const missing = vi.fn(async () => { throw new AppAdError('운영 API에 광고 경로가 아직 없습니다.', 502, 404) })
-    const pending = await createAppAdsHandler({ authenticate: async () => true, call: missing as never })(new Request('https://ops.acttub.com/ops/app-ads.json?action=settings'))
+  it('라우트: 서버에 경로가 없으면(404) 오류 대신 pending 이다', async () => {
+    const missing = vi.fn(async () => { throw new AdminApiError('광고 API가 아직 운영에 배포되지 않았습니다.', 404) })
+    const pending = await createAppAdsHandler({ authenticate: async () => true, call: missing as never })(post({ action: 'settings', settings: ok }))
     expect(pending.status).toBe(200)
     expect(await pending.json()).toMatchObject({ settings: null, pending: true })
   })

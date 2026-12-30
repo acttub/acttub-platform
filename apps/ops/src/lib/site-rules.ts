@@ -1,12 +1,29 @@
 import { ADS_HOME } from './ads-host'
 import { OPS_HOSTS, type OpsHosts } from './ops-hosts'
 
+/**
+ * 스크립트는 우리 파일만 돌린다. 화면에 끼어든 스크립트는 돌지 않는다. 화면에 직접 적은 스크립트도 막히므로
+ * `<script is:inline>` 에 코드를 적지 않는다(scripts/smoke.sh 가 본다). 그림·영상은 저장소의 서명 주소라 https 를 연다.
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join('; ')
+
 // @astrojs/node 는 public/ 정적 파일을 미들웨어보다 먼저 내보내므로 거기엔 이 헤더가 붙지 않는다.
 const SECURITY_HEADERS: [string, string][] = [
   ['X-Content-Type-Options', 'nosniff'],
   ['Referrer-Policy', 'strict-origin-when-cross-origin'],
   ['X-Frame-Options', 'SAMEORIGIN'],
   ['X-Robots-Tag', 'noindex, nofollow'],
+  ['Content-Security-Policy', CSP],
 ]
 
 function redirectLocation(url: URL, { ads: [adsHost, ...adsAliases] }: OpsHosts): string | null {
