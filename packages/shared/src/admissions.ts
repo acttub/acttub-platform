@@ -180,14 +180,16 @@ export function activeFilterCount(filters: AdmissionFilters): number {
 export function availableFacets({ universities, notices }: AdmissionsResponse) {
   const facet = (values: (string | null | undefined)[]) =>
     [...new Set(values)].filter((value): value is string => Boolean(value));
+  const sorted = (values: (string | null | undefined)[]) =>
+    facet(values).sort((a, b) => a.localeCompare(b, 'ko'));
   // 실기 종목은 PRACTICAL_LABEL 순서를 따른다. Set 순서는 데이터 입력 순이라
   // 대학을 하나 추가할 때마다 칩 순서가 바뀌어 버린다.
   const order = Object.keys(PRACTICAL_LABEL);
   return {
-    regions: facet(universities.map(({ region }) => broadRegion(region))).sort(),
-    types: facet(universities.map(({ type }) => type)).sort(),
-    tracks: facet(notices.map(({ track }) => track)).sort(),
-    disciplines: facet(notices.map(({ discipline }) => discipline)).sort(),
+    regions: sorted(universities.map(({ region }) => broadRegion(region))),
+    types: sorted(universities.map(({ type }) => type)),
+    tracks: sorted(notices.map(({ track }) => track)),
+    disciplines: sorted(notices.map(({ discipline }) => discipline)),
     practicals: facet(
       notices.flatMap(({ practical_items }) =>
         (practical_items ?? []).map(({ category }) => category),
