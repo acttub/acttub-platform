@@ -90,8 +90,8 @@ export const MAX_MARK_RUN = 16;
 const COMBINING = /[\p{Mn}\p{Me}]/u;
 const SPACING_MARK = /\p{Mc}/u;
 const CONTROL = /\p{Cc}/u;
-/** 뺄 수 있는 글자가 하나라도 있는가. 보통 대본에는 없어 글자마다 보지 않고 끝난다. */
-const REMOVABLE = /[\p{M}\u200d\ufe0e\ufe0f]|[^\P{Cc}\n\r\t]/u;
+/** 뺄 수 있는 글자가 하나라도 있는가. 보통 대본에는 없어 글자마다 보지 않고 끝난다. 이모지 모양 선택자(U+FE0E·FE0F)는 \p{M} 에 든다. */
+const REMOVABLE = /[\p{M}\u200d]|[^\P{Cc}\n\r\t]/u;
 
 function stackedMark(ch: string, c: number): boolean {
   return COMBINING.test(ch) || c === 0x200d || c === 0xfe0e || c === 0xfe0f;

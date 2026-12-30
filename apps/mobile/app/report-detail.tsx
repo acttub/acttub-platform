@@ -128,7 +128,7 @@ export default function ReportDetailScreen() {
           <NoteSections note={note} />
 
           {/* 지난 노트에서도 평가를 남기고 고친다 — 초기값은 이미 남긴 평가다(practice.note). */}
-          {practiceId && <ReportRating practiceId={practiceId} initial={note.my_rating} key={note.id} />}
+          {!!practiceId && <ReportRating practiceId={practiceId} initial={note.my_rating} key={note.id} />}
         </KeyboardAwareScroll>
         <CtaBar safeBottom={false}>
           <PrimaryButton label={t(continueActionLabel(action))} phLabel="report_detail_continue" onPress={continuePractice} />
