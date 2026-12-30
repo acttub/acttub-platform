@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { Linking, Platform, Share } from 'react-native';
 
@@ -18,7 +18,9 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
 }));
-jest.mock('expo-image', () => ({ Image: () => null }));
+jest.mock('expo-image', () => ({
+  Image: ({ testID }: { testID?: string }) => (testID ? require('react').createElement(require('react-native').View, { testID }) : null),
+}));
 const mockRc = {
   isConfigured: jest.fn(() => Promise.resolve(false)),
   configure: jest.fn(),
@@ -542,4 +544,56 @@ test('Pro 안내 — 이미 Pro 이거나 초대가 닫혀 있으면(404) 친구
   await act(async () => {});
   expect(screen.queryByText('돈 안 내고 써 보려면')).not.toBeOnTheScreen();
   expect(logged('invite_card_view')).toEqual([]);
+});
+
+// SOMA-1419 — 본문이 하단 고정 바 위 자리보다 길면(360×780 등) 압축 배치: 기본 마스코트를 빼고 친구 초대 띠를 요금제 바로 아래
+// 스크롤 본문으로 옮겨, 첫 화면에 연·월 구독 카드가 다 들어오게 한다.
+const layoutBody = async (view: number, content: number) => {
+  const body = screen.getByTestId('pro-body');
+  await fireEvent(body, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: view } } });
+  await fireEvent(body, 'contentSizeChange', 360, content);
+};
+
+test('Pro 안내 — 본문이 넘치면 기본 마스코트를 빼고 친구 초대 띠를 요금제 바로 아래(스크롤 본문)로 옮긴다', async () => {
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  inviteMe.mockResolvedValue(invite);
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  await render(<ProScreen />);
+  expect(await screen.findByText('돈 안 내고 써 보려면')).toBeOnTheScreen();
+  expect(await screen.findByText(YEARLY_BTN)).toBeOnTheScreen();
+  expect(screen.getByTestId('pro-mascot')).toBeOnTheScreen();
+  expect(within(screen.getByTestId('pro-body')).queryByText('돈 안 내고 써 보려면')).not.toBeOnTheScreen();
+
+  await layoutBody(480, 560);
+  expect(screen.queryByTestId('pro-mascot')).not.toBeOnTheScreen();
+  const strip = await within(screen.getByTestId('pro-body')).findByText('돈 안 내고 써 보려면');
+  expect(screen.getAllByText('돈 안 내고 써 보려면')).toHaveLength(1);
+  const hosts = screen.container.queryAll((node) => typeof node.type === 'string');
+  expect(hosts.indexOf(screen.getByText('월 구독') as never)).toBeLessThan(hosts.indexOf(strip as never));
+
+  // 줄어든 본문으로 다시 재도 예전 배치로 돌아가지 않는다.
+  await layoutBody(560, 470);
+  expect(screen.queryByTestId('pro-mascot')).not.toBeOnTheScreen();
+});
+
+test('Pro 안내 — 본문이 자리 안에 들어가면 마스코트와 하단 고정 바의 친구 초대 띠를 그대로 둔다', async () => {
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  inviteMe.mockResolvedValue(invite);
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  await render(<ProScreen />);
+  expect(await screen.findByText(YEARLY_BTN)).toBeOnTheScreen();
+  expect(await screen.findByText('돈 안 내고 써 보려면')).toBeOnTheScreen();
+  await layoutBody(600, 600);
+  expect(screen.getByTestId('pro-mascot')).toBeOnTheScreen();
+  expect(within(screen.getByTestId('pro-body')).queryByText('돈 안 내고 써 보려면')).not.toBeOnTheScreen();
+});
+
+test('Pro 안내 — 압축 배치여도 한도에 걸려 들어온 안내 상자는 남긴다', async () => {
+  mockParams = { from: 'coaching' };
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: annualPkg }));
+  await render(<ProScreen />);
+  expect(await screen.findByText(YEARLY_BTN)).toBeOnTheScreen();
+  await layoutBody(480, 560);
+  expect(screen.getByTestId('pro-hero')).toBeOnTheScreen();
 });
