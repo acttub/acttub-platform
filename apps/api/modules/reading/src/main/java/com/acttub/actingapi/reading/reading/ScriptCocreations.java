@@ -38,6 +38,10 @@ class ScriptCocreations {
         return rows.find(id, userId);
     }
 
+    Row pending(UUID userId, Instant since, Instant staleBefore) {
+        return rows.pending(userId, since, staleBefore);
+    }
+
     <T> T withSaveLock(UUID userId, UUID id, Function<Row, T> save) {
         return transaction.execute(tx -> {
             // Scripts/탈퇴와 같은 순서: 사용자 → 생성 행. create와 link도 이 트랜잭션에 참여한다.

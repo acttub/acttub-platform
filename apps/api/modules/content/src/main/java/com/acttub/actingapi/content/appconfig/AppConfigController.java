@@ -22,27 +22,29 @@ import org.springframework.web.bind.annotation.RestController;
 @Access(AccessLevel.OUTSIDE_GATE)
 class AppConfigController {
     private final AppConfig config;
+    private final AppConfigInvite invite;
 
-    AppConfigController(AppConfigConfiguration configuration) {
+    AppConfigController(AppConfigConfiguration configuration, InvitePolicy policy) {
+        this.invite = new AppConfigInvite(policy.enabled(), policy.redeemWindow().toDays());
         this.config = configuration.appConfig();
     }
 
     @Operation(description = """
-                    앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면
+                    앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간, 친구 초대 조건. 초대 조건은 APP_CONFIG_FILE 로 바꿀 수 없다. 앱은 못 받으면
                     마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.""")
     @SecurityRequirements
     @GetMapping("/config")
     ResponseEntity<AppConfigResponse> getAppConfig() {
         // 감정·상황 칩은 기기 언어(Accept-Language)를 따른다. 한국어가 아니면 영어 칩(SOMA-1033).
         return ResponseEntity.ok().cacheControl(CacheControl.noCache()).varyBy("Accept-Language")
-                .body(AppConfigResponse.of(config, OutputLanguage.isKorean()));
+                .body(AppConfigResponse.of(config, invite, OutputLanguage.isKorean()));
     }
 
     @Schema(name = "AppConfig")
     record AppConfigResponse(AppConfigRating rating, AppConfigReading reading, AppConfigCocreate cocreate,
-            AppConfigChallenge challenge) {
+            AppConfigChallenge challenge, AppConfigInvite invite) {
 
-        static AppConfigResponse of(AppConfig c, boolean korean) {
+        static AppConfigResponse of(AppConfig c, AppConfigInvite invite, boolean korean) {
             var cc = korean ? c.cocreate() : c.cocreateEn();
             var r = c.rating();
             var x = c.reading();
@@ -53,8 +55,12 @@ class AppConfigController {
                             x.speechEndGraceMs(), x.advanceCoverage(), x.monologuePass(), x.monologueMissedBelow(),
                             x.monologueNextAt(), x.monologueTouchMin(), x.stableAdvanceMs()),
                     new AppConfigCocreate(cc.emotions(), cc.situations()),
-                    new AppConfigChallenge(ch.entryMinSeconds(), ch.entryMaxSeconds(), ch.durationsDays()));
+                    new AppConfigChallenge(ch.entryMinSeconds(), ch.entryMaxSeconds(), ch.durationsDays()), invite);
         }
+    }
+
+    @Schema(description = "친구 초대 사용 여부와 가입 뒤 코드를 넣을 수 있는 기간(일)")
+    record AppConfigInvite(boolean enabled, long redeemWindowDays) {
     }
 
     @Schema(description = "앱 평가 요청 — 코칭·리딩 몇 번마다 묻는지, 최소 간격(일), 최대 횟수")

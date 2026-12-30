@@ -49,6 +49,14 @@ interface ScriptCocreationJpaRepository extends Repository<ScriptCocreationEntit
     @Query(ROW + "where c.id = :id and c.userId = :userId")
     Row find(UUID id, UUID userId);
 
+    @Query(ROW + """
+            where c.userId = :userId and c.createdAt > :since and c.scriptId is null
+              and c.currentVersion >= 0 and (c.versions is not null or c.createdAt > :staleBefore)
+            order by c.createdAt desc, c.id desc
+            limit 1
+            """)
+    Row pending(UUID userId, Instant since, Instant staleBefore);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(ROW + "where c.id = :id and c.userId = :userId")
     Row lock(UUID id, UUID userId);

@@ -155,13 +155,13 @@ class InviteService implements ReadingCompletionListener, ConversationClosedList
     }
 
     private InviteMe viewOf(UUID userId, String code) {
-        State state = repository.state(userId);
         Instant now = clock.instant();
+        State state = repository.state(userId, now);
         Instant redeemUntil = state == null || state.signedUpAt() == null ? null : state.signedUpAt().plus(settings.redeemWindow());
         boolean redeemed = state != null && state.redeemed();
         boolean canRedeem = !redeemed && redeemUntil != null && now.isBefore(redeemUntil);
         return new InviteMe(code, canRedeem, canRedeem ? redeemUntil : null, redeemed, state != null && state.rewarded(),
-                state == null ? 0 : state.rewardCount());
+                state == null ? 0 : state.rewardCount(), state == null ? null : state.proUntil());
     }
 
     private String ensureCode(UUID userId) {

@@ -4,13 +4,14 @@
 
 - 도입: SOMA-939 (리딩 말풍선 줄 수는 회차 응답 `chunk_lines`, SOMA-938)
 - 경로: `GET /v2/app/config` — 인증 없음(가입 화면에서도 쓴다). 사람마다 다르지 않은 운영 값뿐이다.
-- 저장: 표 없음. 서버 파일이다.
+- 저장: 표 없음. 서버 파일과 서버가 쓰는 규칙에서 읽는다.
 
 ## 기능
 운영 중에 바꿀 일이 있는 앱의 숫자·문구를 서버가 내려준다. 바꿀 때 앱을 다시 출시하지 않는다.
 
 | 칸 | 뜻 |
 |---|---|
+| `invite.enabled` · `invite.redeem_window_days` | 친구 초대 사용 여부와 가입 뒤 코드 입력 기간(일). [친구 초대](../account/invite.md)의 `INVITE_ENABLED`·`INVITE_REDEEM_WINDOW_DAYS`를 그대로 쓰며 파일로 바꿀 수 없다 |
 | `rating.coach_every` · `reading_every` | 코칭·리딩을 몇 번 마칠 때마다 앱 평가를 묻는가 |
 | `rating.min_gap_days` · `max_asks` | 묻는 최소 간격(일)·최대 횟수 |
 | `reading.vad_threshold` · `silence_ms` · `min_speech_ms` · `max_listen_ms` | 리딩 침묵 감지(소리 크기 기준, 침묵 길이, 최소 말 길이, 최대 듣기) |
@@ -25,7 +26,7 @@
 | `challenge.entry_min_seconds` | 챌린지 참여 영상 최소 길이(초) |
 | `challenge.entry_max_seconds` · `durations_days` | 참여 영상 최대 길이·챌린지 기간 — **서버 규칙(ChallengeRules)과 같은 값, 파일로 못 바꾼다** |
 
-정본은 둘이다. 파일로 덮을 수 있는 칸의 기본값은 서버 `apps/api/src/main/resources/app-config/defaults.json`이고, 파일로 못 바꾸는
+파일로 덮을 수 있는 칸의 기본값은 서버 `apps/api/src/main/resources/app-config/defaults.json`이고, 파일로 못 바꾸는
 `reading.monologue_pass`·`challenge.entry_max_seconds`·`challenge.durations_days`는 그 파일에 없이
 `apps/api/modules/content/src/main/java/com/acttub/actingapi/content/appconfig/AppConfigConfiguration.java`의 `RULES`가 정한다.
 

@@ -59,7 +59,7 @@ class Scripts {
         INVALID_CHARACTERS
     }
 
-    record LinePatch(String kind, UUID characterId, String text) {
+    record LinePatch(String kind, UUID characterId, String characterName, String text) {
     }
 
     enum LineEditOutcome {
@@ -68,6 +68,7 @@ class Scripts {
         LINE_NOT_FOUND,
         /** 대사인데 배역이 없음, 이 대본에 없는 배역, 지문·장면에 배역. 지우기에서는 대본의 마지막 줄. */
         INVALID_LINE,
+        INVALID_CHARACTERS,
         /** 지우면 대사가 하나도 남지 않는 회차 구간이 있다(그 줄 하나뿐인 구간). */
         EMPTY_RANGE,
         /** 고치면 대본이 한 편의 한도를 넘으면서 더 커진다({@link ScriptRules.Size#growsTooLong}). */
@@ -250,6 +251,14 @@ class Scripts {
     }
 
     LineEditOutcome editLine(UUID userId, UUID scriptId, UUID lineId, LinePatch patch) {
+        return writeLine(userId, scriptId, lineId, patch, false);
+    }
+
+    LineEditOutcome insertLineAfter(UUID userId, UUID scriptId, UUID lineId, LinePatch line) {
+        return writeLine(userId, scriptId, lineId, line, true);
+    }
+
+    private LineEditOutcome writeLine(UUID userId, UUID scriptId, UUID lineId, LinePatch patch, boolean insertAfter) {
         return transaction.execute(status -> {
             lockActive(userId);
             if (scriptRows.lockOwned(scriptId, userId).isEmpty()) {
@@ -259,27 +268,47 @@ class Scripts {
             if (line == null) {
                 return LineEditOutcome.LINE_NOT_FOUND;
             }
-            String kind = patch.kind() == null ? line.kind().dbValue() : patch.kind();
-            boolean dialogue = ScriptLineKind.DIALOGUE.dbValue().equals(kind);
-            UUID character;
-            if (!dialogue) {
-                if (patch.characterId() != null) {
-                    return LineEditOutcome.INVALID_LINE;
+            ScriptLineKind kind = patch.kind() == null ? line.kind() : kind(patch.kind());
+            boolean dialogue = kind == ScriptLineKind.DIALOGUE;
+            UUID character = patch.characterId();
+            String name = patch.characterName();
+            if ((!dialogue && (name != null || character != null)) || (name != null && character != null)) {
+                return LineEditOutcome.INVALID_LINE;
+            }
+            if (dialogue && name == null) {
+                if (character == null && !insertAfter) {
+                    character = line.characterId();
                 }
-                character = null;
-            } else {
-                character = patch.characterId() != null ? patch.characterId() : line.characterId();
                 if (character == null || characterRows.inScript(character, scriptId).isEmpty()) {
                     return LineEditOutcome.INVALID_LINE;
                 }
             }
-            if (patch.text() != null && growsTooLong(scriptId, lineId, 0, ScriptRules.length(patch.text()), true)) {
+            if (patch.text() != null && growsTooLong(
+                    scriptId, lineId, insertAfter ? 1 : 0, ScriptRules.length(patch.text()), !insertAfter)) {
                 return LineEditOutcome.TOO_LONG;
             }
-            if (!dialogue && line.kind() == ScriptLineKind.DIALOGUE && !moveSessionsOff(scriptId, lineId, line.ordinal())) {
-                return LineEditOutcome.EMPTY_RANGE;
+            // 대본을 잠근 뒤 중복과 한도를 보고, 줄과 함께 저장한다. 재전송도 앞 요청이 만든 이름을 본다.
+            if (name != null) {
+                var cast = characterRows.names(scriptId);
+                if (cast.stream().anyMatch(role -> role.name().equals(name))) {
+                    return LineEditOutcome.INVALID_CHARACTERS;
+                }
+                if (cast.size() >= ScriptRules.CHARACTERS_MAX) {
+                    return LineEditOutcome.TOO_LONG;
+                }
+                character = UUID.randomUUID();
+                int order = cast.isEmpty() ? 0 : cast.getLast().sortOrder() + 1;
+                entityManager.persist(new ScriptCharacterEntity(character, scriptId, name, order, null));
             }
-            lineRows.edit(lineId, kind(kind), character, patch.text());
+            if (insertAfter) {
+                lineRows.shift(scriptId, line.ordinal());
+                lineRows.insert(UUID.randomUUID(), scriptId, line.ordinal() + 1, kind, character, patch.text());
+            } else {
+                if (!dialogue && line.kind() == ScriptLineKind.DIALOGUE && !moveSessionsOff(scriptId, lineId, line.ordinal())) {
+                    return LineEditOutcome.EMPTY_RANGE;
+                }
+                lineRows.edit(lineId, kind, character, patch.text());
+            }
             scriptRows.touch(scriptId);
             return LineEditOutcome.UPDATED;
         });
@@ -373,34 +402,6 @@ class Scripts {
             lineRows.retext(lineId, first);
             // 구간이 그 줄로 끝나던 회차는 나눈 뒤 조각까지 품는다 — 구간에 있던 글이 빠지지 않게.
             sessionRows.extendEnd(scriptId, lineId, secondId);
-            scriptRows.touch(scriptId);
-            return LineEditOutcome.UPDATED;
-        });
-    }
-
-    LineEditOutcome insertLineAfter(UUID userId, UUID scriptId, UUID lineId, String kind, UUID characterId, String text) {
-        return transaction.execute(status -> {
-            lockActive(userId);
-            if (scriptRows.lockOwned(scriptId, userId).isEmpty()) {
-                return null;
-            }
-            ScriptLineJpaRepository.Locked target = lineRows.lock(lineId, scriptId).orElse(null);
-            if (target == null) {
-                return LineEditOutcome.LINE_NOT_FOUND;
-            }
-            boolean dialogue = ScriptLineKind.DIALOGUE.dbValue().equals(kind);
-            if (!dialogue && characterId != null) {
-                return LineEditOutcome.INVALID_LINE;
-            }
-            if (dialogue && (characterId == null || characterRows.inScript(characterId, scriptId).isEmpty())) {
-                return LineEditOutcome.INVALID_LINE;
-            }
-            if (growsTooLong(scriptId, lineId, 1, ScriptRules.length(text), false)) {
-                return LineEditOutcome.TOO_LONG;
-            }
-            int ordinal = target.ordinal();
-            lineRows.shift(scriptId, ordinal);
-            lineRows.insert(UUID.randomUUID(), scriptId, ordinal + 1, kind(kind), characterId, text);
             scriptRows.touch(scriptId);
             return LineEditOutcome.UPDATED;
         });

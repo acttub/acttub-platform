@@ -178,7 +178,7 @@ class SubscriptionServiceTest {
     }
 
     @Test
-    @DisplayName("매달 자동결제가 승인되면 갱신 메일을 보낸다. 결제가 거절되면 보내지 않는다")
+    @DisplayName("매달 자동결제가 승인되면 갱신 메일을 보낸다. 결제가 거절되면 갱신 메일은 보내지 않는다")
     void mailsRenewalsButNotFailures() {
         repository.emails.put(user, "actor@example.com");
         Subscription sub = subscribe();
@@ -191,6 +191,77 @@ class SubscriptionServiceTest {
         assertThat(mails).hasSize(2);
         assertThat(mails.get(1).first()).isFalse();
         assertThat(mails.get(1).periodStart()).isEqualTo(sub.periodEnd());
+    }
+
+    /** 결제 실패 메일을 모으거나 터뜨리는 메일러를 끼운 재시도 작업. */
+    private RenewalWorker workerMailing(java.util.function.Consumer<BillingMailer.FailedMail> onFailed) {
+        WebBilling billing = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com",
+                "https://acttub.com/pricing/result", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, new BillingMailer() {
+            @Override
+            public void paymentDone(PaidMail mail) {
+            }
+
+            @Override
+            public void paymentFailed(FailedMail mail) {
+                onFailed.accept(mail);
+            }
+        }, RefundNotifier.NONE);
+        return new RenewalWorker(billing.payments, repository.ledger, clock);
+    }
+
+    @Test
+    @DisplayName("자동결제가 처음 거절된 때만 결제 실패 메일을 보낸다 — 재시도 실패에는 안 보내고, 다음 기간에 또 거절되면 다시 보낸다")
+    void mailsOnlyTheFirstFailureOfAPeriod() {
+        java.util.List<BillingMailer.FailedMail> failed = new java.util.ArrayList<>();
+        RenewalWorker mailing = workerMailing(failed::add);
+        repository.emails.put(user, " actor@example.com ");
+        repository.nicknames.put(user, "QAtest");
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        gateway.nextFailures.push(FakeGateway.rejected());
+        gateway.nextFailures.push(FakeGateway.rejected());
+
+        mailing.runOnce();
+        assertThat(failed).containsExactly(new BillingMailer.FailedMail("actor@example.com", "QAtest",
+                BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1), 3900, sub.cardCompany(), sub.cardNumber(),
+                sub.periodEnd().plus(BillingRules.RETRY_DELAY), BillingRules.Plan.MONTHLY));
+        clock.advance(BillingRules.RETRY_DELAY);
+        mailing.runOnce();
+        assertThat(repository.find(user).orElseThrow().retryCount()).isEqualTo(2);
+        assertThat(failed).as("재시도 실패").hasSize(1);
+        clock.advance(BillingRules.RETRY_DELAY);
+        mailing.runOnce();
+        Subscription paid = repository.find(user).orElseThrow();
+        assertThat(paid.status()).isEqualTo(Status.ACTIVE);
+
+        clock.set(paid.periodEnd());
+        gateway.nextFailures.push(FakeGateway.rejected());
+        mailing.runOnce();
+        assertThat(failed).as("다음 기간의 첫 실패").hasSize(2);
+        assertThat(failed.get(1).orderId()).isNotEqualTo(failed.get(0).orderId());
+    }
+
+    @Test
+    @DisplayName("메일 주소가 없으면 결제 실패 메일을 건너뛰고, 메일 쪽이 터져도 재시도는 그대로 예약한다")
+    void failedMailProblemsNeverBreakTheRetry() {
+        java.util.List<BillingMailer.FailedMail> failed = new java.util.ArrayList<>();
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        gateway.nextFailures.push(FakeGateway.rejected());
+        workerMailing(failed::add).runOnce();
+        assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.PAST_DUE);
+        assertThat(failed).isEmpty();
+
+        clock.advance(BillingRules.RETRY_DELAY);
+        worker.runOnce();
+        Subscription paid = repository.find(user).orElseThrow();
+        repository.emails.put(user, "actor@example.com");
+        clock.set(paid.periodEnd());
+        gateway.nextFailures.push(FakeGateway.rejected());
+        workerMailing(mail -> {
+            throw new IllegalStateException("mail down");
+        }).runOnce();
+        assertThat(repository.find(user).orElseThrow().nextRetryAt()).isEqualTo(paid.periodEnd().plus(BillingRules.RETRY_DELAY));
     }
 
     @Test

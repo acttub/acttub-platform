@@ -13,7 +13,7 @@
 ## 입력·출력
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
-| `GET /v2/invite/me` | 헤더 `Authorization`(게이트 통과 회원) | `{code, can_redeem, redeem_until, redeemed, rewarded, reward_count}` 200. 코드가 없으면 이때 만든다 | 스위치 꺼짐 `invite_unavailable` 404, 게스트 `invite_member_required` 403 |
+| `GET /v2/invite/me` | 헤더 `Authorization`(게이트 통과 회원) | `{code, can_redeem, redeem_until, redeemed, rewarded, reward_count, pro_until}` 200. 코드가 없으면 이때 만든다 | 스위치 꺼짐 `invite_unavailable` 404, 게스트 `invite_member_required` 403 |
 | `POST /v2/invite/redeem` | 같은 헤더, `{code}` | 위와 같은 모양 200 | 위 둘, `invite_code_not_found` 404, `own_invite_code` 409, `invite_already_redeemed` 409, `invite_window_closed` 409, 요청 사이 탈퇴 `account_deactivated` 403, 한 사람 분당 10회 초과 429 |
 
 응답에 상대의 이름·id 는 없다.
@@ -32,6 +32,8 @@
   결제 구독(`billing_subscriptions`)은 보지도 바꾸지도 않는다 — 결제 중인 사람의 지급 기간은 결제 기간과 겹쳐 흐르고, 결제를 끊으면
   남은 지급 기간 동안 Pro 다. Pro 판정은 [billing.subscription](../billing/subscription.md)의 grant 규칙 그대로라 결제 기능이 닫힌 서버에서는
   지급 기간이 있어도 Pro 가 아니다.
+- 초대 보상을 받은 사람에게는 받은 기간이 모두 끝나는 때를 `pro_until`로 준다(이어 붙은 기간의 끝까지). 앱은 받은 화면에
+  「○월 ○일까지 쓸 수 있어요」로 보여 준다. 받은 적이 없거나 이미 끝났으면 null 이다.
 - 알림: 지급되면 초대받은 사람에게, 보상을 받았으면 초대한 사람에게도 푸시를 한 번 보낸다(data `kind=invite_reward`, 분석 완료 토글을 따른다).
   상대의 이름은 싣지 않는다.
 - 계측: 앱이 초대 줄·칸이 보임(`invite_card_view`, `from`=자리), 초대 공유(`invite_share`, `from`=자리, `result`=아래), 코드 넣기 성공(`invite_redeem_success`)·실패 사유(`invite_redeem_fail`, `reason`=오류 코드),

@@ -2,6 +2,8 @@ package com.acttub.actingapi.billing.invite;
 
 import java.time.Duration;
 
+import com.acttub.actingapi.content.appconfig.InvitePolicy;
+
 /**
  * 친구 초대 설정(SOMA-865). 값은 {@code InviteConfiguration} 이 환경 변수에서 읽는다.
  *
@@ -9,7 +11,7 @@ import java.time.Duration;
  * @param inviterMonthlyCap {@code INVITE_INVITER_MONTHLY_CAP}(기본 5). 초대한 사람이 한국 시간 한 달에 받는 보상 수의 상한
  * @param redeemWindow {@code INVITE_REDEEM_WINDOW_DAYS}(기본 7). 가입 뒤 코드를 넣을 수 있는 기간
  */
-record InviteSettings(boolean enabled, int inviterMonthlyCap, Duration redeemWindow) {
+record InviteSettings(boolean enabled, int inviterMonthlyCap, Duration redeemWindow) implements InvitePolicy {
 
     public InviteSettings {
         if (inviterMonthlyCap < 0) {

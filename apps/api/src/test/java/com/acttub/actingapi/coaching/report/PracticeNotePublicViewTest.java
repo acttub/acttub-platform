@@ -59,6 +59,13 @@ class PracticeNotePublicViewTest {
         assertThat(view.toString()).doesNotContain("붙잡고 싶었어");
     }
 
+    @Test void nextTakeUsesThePublicAnalysisDirection() {
+        JsonNode report = StructuredJson.parse("""
+                {"report_type":"analysis","next_take":{"direction":"시선 두기","tested":false}}
+                """);
+        assertThat(PracticeNote.nextTake(report, "다른 값")).isEqualTo("시선 두기");
+    }
+
     @Test void legacyReportRemainsIdentical() {
         JsonNode legacy = StructuredJson.parse("{\"report_type\":\"analysis\",\"title\":\"예전 노트\"}");
         assertThat(PracticeNote.publicView(legacy)).isSameAs(legacy);
@@ -81,6 +88,8 @@ class PracticeNotePublicViewTest {
                  "source_catalog":[{"id":"u1","kind":"video_utterance","text":"이제","start_ms":3,"end_ms":5,
                                     "state":"내부"}]}
                 """);
+        assertThat(PracticeNote.nextTake(stored, "다른 값")).isEqualTo("쉬기");
+        assertThat(PracticeNote.nextTake(note("null", "[]"), "다른 값")).isNull();
         String before = stored.toString();
         JsonNode view = PracticeNote.publicView(stored);
         assertThat(view.path("focus").path("quote").asString()).isEqualTo("이제");

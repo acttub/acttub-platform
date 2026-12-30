@@ -79,11 +79,16 @@ class ScriptCocreateLimitIT {
     @DisplayName("무료 회원은 3개째까지 201, 4개째는 429 free_sample_script_daily_limit 이고 기록이 늘지 않는다. Pro 가 되면 바로 다음 요청이 "
             + "201 이고, 20개째까지 만든 뒤 21개째는 429 sample_script_daily_limit")
     void freeThreeThenProTwenty() throws Exception {
+        assertLimits(3, true);
+        assertLimits(3, true);
+        assertThat(count()).isZero();
+        assertThat(ScriptCocreateIT.FakeModel.PROMPTS).isEmpty();
         String id = null;
         for (int left = 2; left >= 0; left--) {
             MockHttpServletResponse made = create();
             assertThat(made.getStatus()).isEqualTo(201);
             assertDaily(made, left, true);
+            assertLimits(left, true);
             id = mapper.readTree(made.getContentAsString()).path("id").stringValue(null);
         }
         assertDaily(find(id), 0, true);
@@ -97,6 +102,7 @@ class ScriptCocreateLimitIT {
                 UUID.randomUUID(), member, java.sql.Timestamp.from(now.minus(1, ChronoUnit.HOURS)),
                 java.sql.Timestamp.from(now.plus(30, ChronoUnit.DAYS)));
         assertDaily(find(id), 17, false);
+        assertLimits(17, false);
         assertThat(create().getStatus()).isEqualTo(201);
 
         // 오늘 만든 것을 20개로 채운다(지금 4개).
@@ -105,6 +111,7 @@ class ScriptCocreateLimitIT {
         }
         assertThat(create().getStatus()).isEqualTo(201);
         assertThat(count()).isEqualTo(20);
+        assertLimits(0, false);
         MockHttpServletResponse proLimited = create();
         assertThat(proLimited.getStatus()).isEqualTo(429);
         assertThat(detail(proLimited)).isEqualTo("sample_script_daily_limit");
@@ -120,9 +127,21 @@ class ScriptCocreateLimitIT {
         clock.set(Instant.parse("2026-12-17T14:59:59Z"));
         assertThat(create().getStatus()).isEqualTo(429);
 
+        assertLimits(0, true);
         clock.set(Instant.parse("2026-12-17T15:00:00Z")); // 12월 18일 00:00 KST
+        assertLimits(3, true);
         assertThat(create().getStatus()).isEqualTo(201);
         assertThat(count()).isEqualTo(4);
+    }
+
+    private void assertLimits(int left, boolean freeLimited) throws Exception {
+        var response = mvc.perform(get("/v2/sample-scripts/limits")
+                        .header("Authorization", "Bearer " + jwt.issueAccessToken(member).value()))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(mapper.readTree(response.getContentAsString()).propertyNames())
+                .containsExactlyInAnyOrder("daily_left", "free_limited");
+        assertDaily(response, left, freeLimited);
     }
 
     private void assertDaily(MockHttpServletResponse response, int left, boolean freeLimited) throws Exception {

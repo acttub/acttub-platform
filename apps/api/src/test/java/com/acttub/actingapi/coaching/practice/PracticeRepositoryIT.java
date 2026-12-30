@@ -66,6 +66,8 @@ class PracticeRepositoryIT {
     private static final String FINGERPRINT = "a".repeat(64);
     private static final String FIND = "select ai_jobs,analyses,coach_conversations,coach_messages,coach_notes,practices,videos";
 
+    private static final String NEXT_TAKES = "select actor_journals,coach_conversations,coach_notes,jsonb_array_elements,practices";
+
     @Value("${spring.datasource.url}")
     private String databaseUrl;
 
@@ -472,6 +474,19 @@ class PracticeRepositoryIT {
     }
 
     @Test
+    @DisplayName("연습 목록은 묶음이 하나든 여럿이든 회차와 다음 촬영 제안을 두 문장으로 읽는다")
+    void groupListReadsTakesInOneBatch() {
+        UUID actor = member();
+        for (int i = 1; i <= 5; i++) {
+            practice(actor, null, 1, "closed", "conversation_closed", null);
+            assertThat(statementsOf(() -> practices.groups(actor, "all", now))).containsExactly(FIND, NEXT_TAKES);
+        }
+        jdbc.update("UPDATE practices SET hidden_at=now() WHERE user_id=?", actor);
+        assertThat(statementsOf(() -> practices.groups(actor, "hidden", now))).containsExactly(FIND, NEXT_TAKES);
+        assertThat(statementsOf(() -> practices.groups(actor, "all", now))).as("빈 목록").containsExactly(FIND);
+    }
+
+    @Test
     @DisplayName("포트 메서드마다 나가는 문장의 수와 종류(읽고 쓰는 표의 모음으로 줄인다)")
     void eachPortMethodSendsTheseStatements() {
         UUID actor = member();
@@ -509,13 +524,13 @@ class PracticeRepositoryIT {
         assertThat(statementsOf(() -> practices.find(actor, id))).as("요청이 많은 경로").containsExactly(FIND);
         assertThat(statementsOf(() -> practices.status(actor, id))).as("화면이 몇 초마다 부른다")
                 .containsExactly("select ai_jobs,analyses,practices");
-        assertThat(statementsOf(() -> practices.groups(actor, null, now))).as("목록 — 요청이 많은 경로").containsExactly(FIND);
+        assertThat(statementsOf(() -> practices.groups(actor, null, now))).as("목록 — 요청이 많은 경로").containsExactly(FIND, NEXT_TAKES);
         assertThat(statementsOf(() -> practices.practiceDays(actor))).containsExactly(
                 "select challenge_entries,coach_conversations,coach_notes,jsonb_array_elements,practices,reading_sessions");
         assertThat(statementsOf(() -> practices.retryAnalysis(actor, id, UUID.randomUUID(), FINGERPRINT, null, now)))
                 .containsExactly(owner, "select ai_jobs,practices", practices1, "select practices for update", practices1, practices1,
                         practices1, "select videos for update", "update practices", "update practices", "insert ai_jobs", FIND);
-        assertThat(statementsOf(() -> practices.group(actor, id))).containsExactly(FIND);
+        assertThat(statementsOf(() -> practices.group(actor, id))).containsExactly(FIND, NEXT_TAKES);
         assertThat(statementsOf(() -> practices.cancel(actor, id, now)))
                 .containsExactly("select practices for update", "update ai_jobs", "update practices",
                         "select ai_jobs,analyses,practices");
@@ -525,7 +540,7 @@ class PracticeRepositoryIT {
                         practices1, "insert practices", "insert ai_jobs", FIND);
         assertThat(statementsOf(() -> practices.updateGroup(actor, id, true, true, "제목", now)))
                 .as("묶음 속성은 노트가 생긴 회차 수(practiced_count, SOMA-810)와 함께 읽는다")
-                .containsExactly("select practices for update", "update practices", FIND);
+                .containsExactly("select practices for update", "update practices", FIND, NEXT_TAKES);
         assertThat(statementsOf(() -> inTransaction(() -> {
             ownership.reassign(actor, guest);
             return null;

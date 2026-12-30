@@ -57,11 +57,12 @@ final class ScriptDtos {
 
     /**
      * 줄 하나의 종류·배역·글을 고친다(SOMA-669). 보낸 항목만 바꾼다. 대사가 아니게 바꾸면 배역은 저절로 빠지고,
-     * 대사로 바꾸면 {@code character_id} 가 있어야 한다(원래 대사였으면 빼도 된다).
+     * 대사로 바꾸면 기존 배역 id 나 새 배역 이름이 있어야 한다(원래 대사였으면 빼도 된다).
      */
     record ReadingScriptLinePatch(
             @Schema(nullable = true) ReadingScriptLineKindInput kind,
             @Schema(nullable = true) UUID characterId,
+            @Schema(nullable = true) String characterName,
             @Schema(nullable = true, maxLength = ScriptRules.LINE_MAX) String text) {
     }
 
@@ -75,6 +76,7 @@ final class ScriptDtos {
     record ReadingScriptLineInsert(
             @NotNull ReadingScriptLineKindInput kind,
             @Schema(nullable = true) UUID characterId,
+            @Schema(nullable = true) String characterName,
             @NotNull @Schema(maxLength = ScriptRules.LINE_MAX) String text) {
     }
 

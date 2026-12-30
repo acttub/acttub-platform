@@ -77,8 +77,11 @@ public class PracticeGroupErasure implements DeletedPracticePurge {
             }
             UUID keeper = keeperAccount.ensure(now);
 
-            // 지운 회차의 시각은 남겨 오늘 쓴 무료 코칭 횟수에서 빠지지 않게 한다.
+            // 지운 회차의 시각은 남겨 오늘 쓴 무료 코칭 횟수에서 빠지지 않게 한다. 분석이 실패한 회차는 세지 않으므로 남기지 않는다.
             for (var row : rows) {
+                if ("analysis_failed".equals(row.closeReason())) {
+                    continue;
+                }
                 practices.markUse(UUID.randomUUID(), userId, row.createdAt(), row.readingSessionId() != null, now);
             }
 

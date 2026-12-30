@@ -1749,7 +1749,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Insert Script Line After",
-        "description" : "고른 줄 바로 아래에 새 줄 하나를 넣는다(SOMA-816). 뒤 줄들의 순서가 하나씩 밀리고 기존 줄의 id 는 그대로라\n회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이\n대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고\n비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.\n없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.\n고친 대본 전체를 돌려준다.",
+        "description" : "고른 줄 바로 아래에 새 줄 하나를 넣는다(SOMA-816). 뒤 줄들의 순서가 하나씩 밀리고 기존 줄의 id 는 그대로라\n회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이\n대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고\n비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.\n대사에 character_id 대신 character_name 을 보내면 새 배역을 붙인다. 둘 다 보내면 422 invalid_line,\n이름이 비거나 200자를 넘거나 겹치면 422 invalid_characters, 배역이 1,000명을 넘으면 422 script_too_long.\n없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.\n고친 대본 전체를 돌려준다.",
         "operationId" : "insert_script_line_after_v2_reading_scripts__script_id__lines__line_id__insert_after_post",
         "parameters" : [ {
           "name" : "script_id",
@@ -2029,7 +2029,7 @@
       "get" : {
         "tags" : [ "v2-practices" ],
         "summary" : "List Practice Groups",
-        "description" : "연습 기록 — 묶음 단위다. 숨긴 묶음은 빠지고 필터는 all·favorite·recent30 이다. 묶음마다 회차 요약과\n진행 중 회차 id 가 함께 온다.",
+        "description" : "연습 기록 — 묶음 단위다. hidden은 숨긴 묶음만, all·favorite·recent30은 숨기지 않은 묶음만 준다.\n옛 앱에서 숨긴 회차는 어느 목록에도 나오지 않는다. 묶음마다 회차 요약과 진행 중 회차 id가 함께 온다.",
         "operationId" : "list_practice_groups_v2_practices_get",
         "parameters" : [ {
           "name" : "filter",
@@ -2206,7 +2206,7 @@
       "post" : {
         "tags" : [ "v2-practices" ],
         "summary" : "Retry Practice Analysis",
-        "description" : "실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중\n회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,\n영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429\nguest_daily_analysis_limit), 무료 코칭 한도는 그만둔 회차일 때만 쓴다(429 free_daily_coaching_limit).",
+        "description" : "실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중\n회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,\n영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429\nguest_daily_analysis_limit), 무료 코칭 한도도 한 번 쓴다(429 free_daily_coaching_limit). 실패한 회차는\n세지 않으므로 오늘 다른 회차로 한도를 다 쓰지 않았으면 된다.",
         "operationId" : "retry_practice_analysis_v2_practices__practice_id__analyze_post",
         "parameters" : [ {
           "name" : "practice_id",
@@ -4854,7 +4854,7 @@
       "patch" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Update Script Line",
-        "description" : "줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의\n연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.\n대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로\n옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422\nscript_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.",
+        "description" : "줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의\n연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.\n대사에 character_id 대신 character_name 을 보내면 새 배역을 붙인다. 둘 다 보내면 422 invalid_line,\n이름이 비거나 200자를 넘거나 겹치면 422 invalid_characters, 배역이 1,000명을 넘으면 422 script_too_long.\n대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로\n옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422\nscript_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.",
         "operationId" : "update_script_line_v2_reading_scripts__script_id__lines__line_id__patch",
         "parameters" : [ {
           "name" : "script_id",
@@ -5471,6 +5471,55 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/SampleScript"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/sample-scripts/pending" : {
+      "get" : {
+        "tags" : [ "v2-sample-scripts" ],
+        "summary" : "Get Pending Sample Script",
+        "description" : "최근 24시간 안에 만들기 시작한 내 미확정 대본 가운데 가장 최근 한 건을 준다. 실패했거나 5분 이상\n만드는 중인 건은 건너뛴다. 만드는 중이면 making과 null, 완성되면 ready와 지금 버전을 준다.",
+        "operationId" : "get_pending_sample_script_v2_sample_scripts_pending_get",
+        "responses" : {
+          "200" : {
+            "description" : "만들고 있거나 완성한 대본",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PendingSampleScript"
+                }
+              }
+            }
+          },
+          "204" : {
+            "description" : "이어갈 대본이 없다"
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/sample-scripts/limits" : {
+      "get" : {
+        "tags" : [ "v2-sample-scripts" ],
+        "summary" : "Get Sample Script Limits",
+        "description" : "한국 시간으로 오늘 더 만들 수 있는 대본 수와 무료 한도 적용 여부를 준다. 조회로 횟수가 줄지 않는다.",
+        "operationId" : "get_sample_script_limits_v2_sample_scripts_limits_get",
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SampleScriptLimits"
                 }
               }
             }
@@ -7070,7 +7119,7 @@
       "get" : {
         "tags" : [ "v2-app" ],
         "summary" : "Get App Config",
-        "description" : "앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면\n마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.",
+        "description" : "앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간, 친구 초대 조건. 초대 조건은 APP_CONFIG_FILE 로 바꿀 수 없다. 앱은 못 받으면\n마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.",
         "operationId" : "get_app_config_v2_app_config_get",
         "responses" : {
           "200" : {
@@ -8493,6 +8542,15 @@
           },
           "usage" : {
             "$ref" : "#/components/schemas/VideoUsage"
+          },
+          "practice_title" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "이 영상으로 한 가장 최근 연습의 이름. 대본을 보며 찍었으면 대본 이름이다. 연습이 없거나 이름이 없으면 null"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Practice Title"
           },
           "playback_url" : {
             "anyOf" : [ {
@@ -10071,6 +10129,14 @@
             } ],
             "title" : "Character Id"
           },
+          "character_name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character Name"
+          },
           "text" : {
             "type" : "string",
             "maxLength" : 5000,
@@ -11198,9 +11264,18 @@
           "reward_count" : {
             "type" : "integer",
             "title" : "Reward Count"
+          },
+          "pro_until" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Pro Until"
           }
         },
-        "required" : [ "can_redeem", "code", "redeem_until", "redeemed", "reward_count", "rewarded" ],
+        "required" : [ "can_redeem", "code", "pro_until", "redeem_until", "redeemed", "reward_count", "rewarded" ],
         "title" : "InviteMe"
       },
       "TransferCodeResponse" : {
@@ -13831,6 +13906,14 @@
             } ],
             "title" : "Character Id"
           },
+          "character_name" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Character Name"
+          },
           "text" : {
             "anyOf" : [ {
               "type" : "string",
@@ -13934,6 +14017,25 @@
               "type" : "null"
             } ],
             "title" : "In Progress Practice Id"
+          },
+          "next_take" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "최근에 정한 다음 촬영 제안. 같은 회차에서는 배우 일지의 답을 먼저 쓴다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Next Take"
+          },
+          "video_purged_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time",
+              "description" : "목록에 실린 마지막 회차의 영상 파일을 파기한 시각"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Video Purged At"
           },
           "practices" : {
             "type" : "array",
@@ -14152,6 +14254,50 @@
         },
         "required" : [ "items" ],
         "title" : "MySupportInquiryList"
+      },
+      "PendingSampleScript" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "status" : {
+            "$ref" : "#/components/schemas/PendingSampleScriptStatus"
+          },
+          "created_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Created At"
+          },
+          "sample_script" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/SampleScript"
+            }, {
+              "type" : "null"
+            } ]
+          }
+        },
+        "required" : [ "created_at", "sample_script", "status" ],
+        "title" : "PendingSampleScript"
+      },
+      "PendingSampleScriptStatus" : {
+        "type" : "string",
+        "enum" : [ "making", "ready" ],
+        "title" : "PendingSampleScriptStatus"
+      },
+      "SampleScriptLimits" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "daily_left" : {
+            "type" : "integer",
+            "title" : "Daily Left"
+          },
+          "free_limited" : {
+            "type" : "boolean",
+            "title" : "Free Limited"
+          }
+        },
+        "required" : [ "daily_left", "free_limited" ],
+        "title" : "SampleScriptLimits"
       },
       "StatusResponse" : {
         "type" : "object",
@@ -16503,9 +16649,12 @@
           },
           "challenge" : {
             "$ref" : "#/components/schemas/AppConfigChallenge"
+          },
+          "invite" : {
+            "$ref" : "#/components/schemas/AppConfigInvite"
           }
         },
-        "required" : [ "challenge", "cocreate", "rating", "reading" ],
+        "required" : [ "challenge", "cocreate", "invite", "rating", "reading" ],
         "title" : "AppConfig"
       },
       "AppConfigChallenge" : {
@@ -16554,6 +16703,23 @@
         },
         "required" : [ "emotions", "situations" ],
         "title" : "AppConfigCocreate"
+      },
+      "AppConfigInvite" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "친구 초대 사용 여부와 가입 뒤 코드를 넣을 수 있는 기간(일)",
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean",
+            "title" : "Enabled"
+          },
+          "redeem_window_days" : {
+            "type" : "integer",
+            "title" : "Redeem Window Days"
+          }
+        },
+        "required" : [ "enabled", "redeem_window_days" ],
+        "title" : "AppConfigInvite"
       },
       "AppConfigRating" : {
         "type" : "object",

@@ -1,12 +1,17 @@
 package com.acttub.actingapi.coaching.coach;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.AccountRowLock;
+import com.acttub.actingapi.coaching.practice.GroupNextTakes;
 import com.acttub.actingapi.coaching.practice.PracticeOwners;
 import com.acttub.actingapi.coaching.practice.PracticeStageTransitions;
+import com.acttub.actingapi.coaching.report.PracticeNote;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Repository;
@@ -24,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 저장했으면 이번 저장은 아무것도 쓰지 않는다(409 {@code conversation_conflict}).
  */
 @Repository
-public class ConversationRepository {
+public class ConversationRepository implements GroupNextTakes {
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
     private final PracticeOwners owners;
@@ -339,6 +344,21 @@ public class ConversationRepository {
             }
             return true;
         }
+    }
+
+    @Override
+    public Map<UUID, String> nextTakes(UUID userId, Set<UUID> rootIds) {
+        Map<UUID, String> result = new HashMap<>();
+        for (var row : notes.groupTakes(userId, rootIds.toArray(UUID[]::new))) {
+            if (result.containsKey(row.rootId())) continue;
+            var next = ActorJournal.answersOf(json(row.answers())).next();
+            String text = next == null ? null : next.text();
+            if (text == null || text.isBlank()) {
+                text = PracticeNote.nextTake(json(row.report()), row.nextTake());
+            }
+            if (text != null && !text.isBlank()) result.put(row.rootId(), text.strip());
+        }
+        return result;
     }
 
     public NoteView note(UUID userId, UUID practiceId) {

@@ -23,7 +23,10 @@ interface VideoRepository extends Repository<VideoEntity, UUID>, SharedVideos {
             SELECT v.id, v.object_key, v.content_type, v.byte_size, v.duration_ms, v.favorite,
                    v.purged_at, v.created_at, v.poster_key,
                    (SELECT count(*) FROM practices p WHERE p.video_id=v.id) AS practice_count,
-                   (SELECT count(*) FROM challenge_entries ce WHERE ce.video_id=v.id) AS entry_count
+                   (SELECT count(*) FROM challenge_entries ce WHERE ce.video_id=v.id) AS entry_count,
+                   (SELECT COALESCE(NULLIF(btrim(root.title),''), NULLIF(NULLIF(btrim(root.situation),''),'.'))
+                    FROM practices p JOIN practices root ON root.id=p.root_id
+                    WHERE p.video_id=v.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS practice_title
             FROM videos v
             """;
 

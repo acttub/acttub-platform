@@ -6,13 +6,16 @@ import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AccessLevel;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
+import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.PendingSampleScript;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptCreateRequest;
+import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptLimits;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptRestoreRequest;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptRevisionRequest;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScript;
 import com.acttub.actingapi.reading.reading.ScriptCocreateDtos.SampleScriptSaved;
 import com.acttub.actingapi.reading.reading.CocreateRules.Experience;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.acttub.actingapi.platform.web.ValidationErrors;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -63,6 +66,24 @@ class ScriptCocreateController {
                 body.characterCount() == null ? 1 : body.characterCount(),
                 body.lengthMinutes() == null ? 1 : body.lengthMinutes()));
         return ResponseEntity.status(view.created() ? 201 : 200).body(SampleScript.of(view));
+    }
+
+    @Operation(description = "한국 시간으로 오늘 더 만들 수 있는 대본 수와 무료 한도 적용 여부를 준다. 조회로 횟수가 줄지 않는다.")
+    @GetMapping("/limits")
+    SampleScriptLimits getSampleScriptLimits(HttpServletRequest request) {
+        var today = cocreations.today(auth.gatedUser(request).id());
+        return new SampleScriptLimits(today.left(), today.free());
+    }
+
+    @Operation(description = """
+                    최근 24시간 안에 만들기 시작한 내 미확정 대본 가운데 가장 최근 한 건을 준다. 실패했거나 5분 이상
+                    만드는 중인 건은 건너뛴다. 만드는 중이면 making과 null, 완성되면 ready와 지금 버전을 준다.""")
+    @ApiResponse(responseCode = "200", description = "만들고 있거나 완성한 대본")
+    @ApiResponse(responseCode = "204", description = "이어갈 대본이 없다", content = @Content)
+    @GetMapping("/pending")
+    ResponseEntity<PendingSampleScript> getPendingSampleScript(HttpServletRequest request) {
+        var pending = cocreations.pending(auth.gatedUser(request).id());
+        return pending == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(PendingSampleScript.of(pending));
     }
 
     @Operation(description = "생성 대본의 지금 버전. 없는 것과 남의 것은 같은 404 sample_script_not_found 다.")

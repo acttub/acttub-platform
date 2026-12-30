@@ -99,10 +99,7 @@ public class ScriptService {
         characters.forEach(patch -> InputCharset.requireNoStacking(patch.name()));
         List<CharacterPatch> normalized = new ArrayList<>();
         for (CharacterPatch patch : characters) {
-            String name = patch.name() == null ? null : ScriptRules.normalizedName(patch.name());
-            if (patch.name() != null && (name == null || !ScriptRules.nameFits(name))) {
-                throw invalidCharacters();
-            }
+            String name = checkedName(patch.name());
             if (patch.voicePresetSet() && !ScriptRules.voicePresetAllowed(patch.voicePreset())) {
                 throw invalidCharacters();
             }
@@ -124,8 +121,8 @@ public class ScriptService {
      * 생성 지문은 바꾸지 않는다 — 고친 뒤에 원래 생성 요청이 다시 와도 같은(고친) 대본이다.
      */
     public ScriptView editLine(UUID userId, UUID scriptId, UUID lineId, LinePatch patch) {
-        InputCharset.requireNoStacking(patch.text());
-        LineEditOutcome outcome = activeOnly(() -> scripts.editLine(userId, scriptId, lineId, patch));
+        LinePatch line = checkedLine(patch);
+        LineEditOutcome outcome = activeOnly(() -> scripts.editLine(userId, scriptId, lineId, line));
         if (outcome == null) {
             throw notFound();
         }
@@ -161,9 +158,9 @@ public class ScriptService {
     }
 
     /** 고른 줄 바로 아래에 새 줄을 넣는다(SOMA-816). 기존 줄의 id 는 그대로라 회차·녹음·외운 줄이 이어진다. */
-    public ScriptView insertLineAfter(UUID userId, UUID scriptId, UUID lineId, String kind, UUID characterId, String text) {
-        InputCharset.requireNoStacking(text);
-        LineEditOutcome outcome = activeOnly(() -> scripts.insertLineAfter(userId, scriptId, lineId, kind, characterId, text));
+    public ScriptView insertLineAfter(UUID userId, UUID scriptId, UUID lineId, LinePatch patch) {
+        LinePatch line = checkedLine(patch);
+        LineEditOutcome outcome = activeOnly(() -> scripts.insertLineAfter(userId, scriptId, lineId, line));
         if (outcome == null) {
             throw notFound();
         }
@@ -171,9 +168,24 @@ public class ScriptService {
         return find(userId, scriptId);
     }
 
+    private static LinePatch checkedLine(LinePatch line) {
+        InputCharset.requireNoStacking(line.text(), line.characterName());
+        return new LinePatch(line.kind(), line.characterId(), checkedName(line.characterName()), line.text());
+    }
+
+    private static String checkedName(String raw) {
+        if (raw == null) return null;
+        String name = ScriptRules.normalizedName(raw);
+        if (name == null || !ScriptRules.nameFits(name)) {
+            throw invalidCharacters();
+        }
+        return name;
+    }
+
     private static void lineOutcome(LineEditOutcome outcome) {
         switch (outcome) {
             case LINE_NOT_FOUND -> throw new ApiException(404, "line_not_found");
+            case INVALID_CHARACTERS -> throw invalidCharacters();
             case INVALID_LINE -> throw new ApiException(422, "invalid_line");
             case EMPTY_RANGE -> throw new ApiException(422, "empty_range");
             case TOO_LONG -> throw tooLong();

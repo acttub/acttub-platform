@@ -3,6 +3,7 @@ package com.acttub.actingapi.coaching.coach;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -143,6 +144,55 @@ class JournalIT {
         perform(post("/v2/practices/{id}/journal", practice).content("{\"answers\":{\"review\":\"%s\"}}".formatted("가".repeat(301))), 422);
         perform(post("/v2/practices/{id}/journal", practice).content("{\"answers\":{},\"extra\":1}"), 422);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM actor_journals", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("목록·묶음 조회·수정은 같은 회차의 일지를 먼저 쓰고, 배우가 비우면 노트로 돌아간다")
+    void groupNextTakeFollowsJournalEdits() throws Exception {
+        JsonNode note = json(get("/v2/practices/{id}/note", practice), 200);
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/next_take")).isEqualTo(note.path("next_take"));
+        perform(post("/v2/practices/{id}/journal", practice).content(ANSWERS), 201);
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/next_take").stringValue(null)).isEqualTo("앞 대사부터 상대를 보며 말하기");
+        JsonNode edited = json(put("/v2/practices/{id}/journal", practice).content("""
+                {"answers":{"next":{"undecided":false,"text":"  빛을 보고 멈추기  "}},"practice":[],"character":[],"feedback":[]}
+                """), 200).at("/answers/next/text");
+        assertThat(edited.stringValue(null)).isEqualTo("빛을 보고 멈추기");
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/next_take")).isEqualTo(edited);
+        assertThat(json(get("/v2/practices/{id}/group", practice), 200).path("next_take")).isEqualTo(edited);
+        assertThat(json(patch("/v2/practices/{id}/group", practice).content("{\"hidden\":true}"), 200).path("next_take"))
+                .isEqualTo(edited);
+        assertThat(json(get("/v2/practices?filter=hidden"), 200).at("/groups/0/next_take")).isEqualTo(edited);
+        perform(put("/v2/practices/{id}/journal", practice).content("""
+                {"answers":{},"practice":[],"character":[],"feedback":[]}
+                """), 200);
+        assertThat(json(get("/v2/practices/{id}/group", practice), 200).path("next_take")).isEqualTo(note.path("next_take"));
+    }
+
+    @Test
+    @DisplayName("묶음의 가장 최근 제안을 고른다. 빈 회차·옛 숨김·다른 회원의 일지는 끼어들지 않는다")
+    void groupNextTakeUsesLatestVisibleSuggestion() throws Exception {
+        UUID second = practice(member);
+        jdbc.update("UPDATE practices SET root_id=?, ordinal=2 WHERE id=?", practice, second);
+        UUID third = practice(member);
+        jdbc.update("UPDATE practices SET root_id=?, ordinal=3 WHERE id=?", practice, third);
+        perform(post("/v2/practices/{id}/journal", second).content(ANSWERS), 201);
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/next_take").stringValue(null)).isEqualTo("앞 대사부터 상대를 보며 말하기");
+        UUID quiet = practice(member);
+        JsonNode groups = json(get("/v2/practices"), 200).path("groups");
+        assertThat(groups).hasSize(2);
+        for (JsonNode group : groups) {
+            if (group.path("root_id").stringValue(null).equals(quiet.toString())) {
+                assertThat(group.path("next_take").isNull()).isTrue();
+            } else {
+                assertThat(group.path("next_take").stringValue(null)).isEqualTo("앞 대사부터 상대를 보며 말하기");
+            }
+        }
+        jdbc.update("UPDATE practices SET legacy_hidden_at=now() WHERE id=?", second);
+        assertThat(json(get("/v2/practices/{id}/group", practice), 200).path("next_take").stringValue(null))
+                .isEqualTo("대사가 끝나도 시선을 두고 찍어보세요");
+        bearer = bearer(member());
+        assertThat(json(get("/v2/practices"), 200).path("groups")).isEmpty();
+        perform(get("/v2/practices/{id}/group", practice), 404);
     }
 
     @Test

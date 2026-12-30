@@ -234,7 +234,7 @@ class CoachNoteRepositoryIT {
         assertThat(tools.sent(() -> conversations.note(member, practice))).as("노트 읽기 — 요청이 많은 경로")
                 .isEqualTo(new Sent(0, List.of("select practices", NOTE)));
         assertThat(tools.sent(() -> conversations.note(member, quiet))).as("노트가 없으면 옛 노트를 찾는다")
-                .isEqualTo(new Sent(0, List.of("select practices", NOTE, "select practices")));
+                .isEqualTo(new Sent(0, List.of("select practices", NOTE, "select jsonb_array_elements,practices")));
 
         tools.passGate(member);
         String bearer = "Bearer " + jwt.issueAccessToken(member).value();

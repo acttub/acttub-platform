@@ -328,8 +328,9 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 - **등록·수정은 `users` 행을 `FOR UPDATE` 로 잡고 활성인지 본다**(`Scripts#lockActive`, §6-8 과 같은
   형태). 활성이 아니면 저장소가 `OwnerNotActive` 를 알리고 `ScriptService#activeOnly` 가 403 으로 바꾼다. 같은 회원의
   등록이 겹쳐도 여기서 줄을 서므로 개수 한도가 정확하다.
-- **줄 고치기**(`Scripts#editLine`, ADR-035): 대본 행을 `FOR UPDATE` 로 잡은 뒤 그 줄 행도 잡고, 같은
-  트랜잭션에서 `script_lines` 의 kind·character_id·text 만 바꾸고 `scripts.updated_at` 을 늘린다. 줄 id·ordinal 은 건드리지
+- **줄 고치기·더하기**(`Scripts#writeLine`, ADR-035): 대본 행을 `FOR UPDATE` 로 잡은 뒤 대상 줄 행도 잡는다.
+  새 배역을 요청하면 그 잠금 안에서 이름 중복과 배역 수를 검사하고 배역을 줄과 같은 트랜잭션에서 저장한다.
+  고치기는 `script_lines` 의 kind·character_id·text 만 바꾸고 `scripts.updated_at` 을 늘린다. 줄 id·ordinal 은 건드리지
   않아 회차·녹음·암기의 FK 가 그대로다. 대사↔배역 규칙은 `ck_script_lines_dialogue_has_character` 와 같은 판정을 저장소가
   먼저 해 422 `invalid_line` 으로 답한다.
 - 검색은 `%`·`_`·`\` 를 풀어(`escapeLike`) `ILIKE … ESCAPE '\'` 로 찾는다(`Scripts`). 찾는 칸은 reading.script.
@@ -597,6 +598,9 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
     목적이 NULL 인 회차(옛 앱)는 코치가 지금 연습 루프 그대로다. 목적이 있으면 코치는 `coaching/coach/PurposeRouter` 의 목적별
     단계표를 타고, 대화 응답 `CoachConversation.purpose` 에 답 버튼·AI가 본 장면·받아 적은 대사·결과 카드·인물 카드를 싣는다
     ([practice.coach 「목적별 코칭」](../../docs/specs/practice/coach.md#목적별-코칭-soma-719)).
+  - **묶음 목록·조회·수정의 응답**은 회차와 영상 파기 시각을 한 문장으로 읽고, 묶음이 있으면 `GroupNextTakes`로
+    일지·노트의 다음 촬영 제안을 모든 묶음에 대해 한 문장으로 읽는다. 옛 대화의 노트를 고르는 쿼리는 단건 노트 조회와
+    공유한다(`CoachNoteJpaRepository#LATEST_PREVIOUS_NOTE`). 문장 수는 `PracticeRepositoryIT`에서 확인한다.
   - **회차의 포스터**(`Practice.poster_url`, SOMA-671): 회차 SELECT 가 `videos` 를 LEFT JOIN 해 `purged_at IS NULL` 인 영상의
     `poster_key` 만 읽는다. 서명은 `practice/PracticePosters` 포트 →
     `practice/ObjectStoragePracticePosters` 이고 보관함과 같은 10분(`PracticeRules.POSTER_URL_TTL_SECONDS`)이다.

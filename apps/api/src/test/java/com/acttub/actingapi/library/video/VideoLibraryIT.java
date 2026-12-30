@@ -152,7 +152,7 @@ class VideoLibraryIT {
         JsonNode created = json(post("/v2/videos/intents/{id}/complete", intentId(intent)), 201);
 
         assertThat(created.propertyNames().iterator()).toIterable().containsExactlyInAnyOrder(
-                "id", "duration_ms", "byte_size", "content_type", "favorite", "purged_at", "created_at", "usage",
+                "id", "duration_ms", "byte_size", "content_type", "favorite", "purged_at", "created_at", "usage", "practice_title",
                 "playback_url", "playback_expires_at", "poster_url");
         assertThat(created.path("poster_url").isNull()).as("포스터는 마무리를 기다리지 않고 워커가 뒤에 만든다").isTrue();
         assertThat(LenientJson.intValue(created.path("duration_ms"))).isEqualTo(12_000);
@@ -668,6 +668,10 @@ class VideoLibraryIT {
         JsonNode detail = json(get("/v2/videos/{id}", used), 200);
         assertThat(LenientJson.intValue(detail.path("usage").path("practice_count"))).as("화면이 보여 줄 사용처").isEqualTo(2);
         assertThat(LenientJson.intValue(detail.path("usage").path("entry_count"))).isZero();
+        assertThat(detail.path("practice_title").isNull()).as("이름 없는 연습").isTrue();
+        jdbc.update("UPDATE practices SET title='그 의자, 아직 네 자리야.' WHERE id=root_id AND video_id=?", used);
+        assertThat(json(get("/v2/videos/{id}", used), 200).path("practice_title").stringValue(null))
+                .isEqualTo("그 의자, 아직 네 자리야.");
 
         assertThat(perform(delete("/v2/videos/{id}", free), bearer).getStatus()).isEqualTo(204);
 

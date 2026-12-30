@@ -25,10 +25,10 @@
 | `GET /v2/reading/scripts` | `q`(선택, 제목·배역 이름) | `ReadingScriptList` 200 | — |
 | `GET /v2/reading/scripts/{script_id}` | `script_id` | `ReadingScript` 200 | `script_not_found` 404 |
 | `PATCH /v2/reading/scripts/{script_id}` | `script_id`, `ReadingScriptPatch`(title?(200자)·characters?) | `ReadingScript` 200 | `invalid_characters` 422, 줄 등 모르는 키·200자를 넘는 제목 422 배열, `script_not_found` 404, `account_deactivated` 403 |
-| `PATCH /v2/reading/scripts/{script_id}/lines/{line_id}` | `script_id`, `line_id`, `ReadingScriptLinePatch`(kind?·character_id?·text?(5,000자)) | `ReadingScript` 200 — 고친 대본 전체 | `invalid_line`(대사인데 배역 없음·이 대본에 없는 배역·지문·장면에 배역)·`empty_range`(대사가 아니게 바꾸는데 그 줄 하나뿐인 회차 구간이 있음)·`script_too_long`(대본이 한도를 넘게 늘어남) 422, 빈 글·모르는 키 422 배열, `line_not_found`(이 대본에 없는 줄) 404, `script_not_found` 404, `account_deactivated` 403 |
+| `PATCH /v2/reading/scripts/{script_id}/lines/{line_id}` | `script_id`, `line_id`, `ReadingScriptLinePatch`(kind?·character_id?·character_name?(200자)·text?(5,000자)) | `ReadingScript` 200 — 고친 대본 전체 | `invalid_line`(대사인데 배역 없음·이 대본에 없는 배역·지문·장면에 배역·배역 id와 새 이름을 함께 보냄)·`invalid_characters`(새 이름이 비거나 200자 초과·중복)·`empty_range`(대사가 아니게 바꾸는데 그 줄 하나뿐인 회차 구간이 있음)·`script_too_long`(대본이 한도를 넘게 늘어남) 422, 빈 글·모르는 키 422 배열, `line_not_found`(이 대본에 없는 줄) 404, `script_not_found` 404, `account_deactivated` 403 |
 | `DELETE /v2/reading/scripts/{script_id}/lines/{line_id}` | `script_id`, `line_id` | `ReadingScript` 200 — 고친 대본 전체 | `empty_range`(그 줄 하나뿐인 회차 구간이 있음)·`invalid_line`(대본의 마지막 줄) 422, `line_not_found` 404, `script_not_found` 404, `account_deactivated` 403 |
 | `POST /v2/reading/scripts/{script_id}/lines/{line_id}/split` | `script_id`, `line_id`, `ReadingScriptLineSplit`(first_text·second_text, 각 5,000자) | `ReadingScript` 200 — 고친 대본 전체 | `script_too_long`(대본이 한도를 넘게 늘어남) 422, 빈 글·모르는 키 422 배열, `line_not_found` 404, `script_not_found` 404, `account_deactivated` 403 |
-| `POST /v2/reading/scripts/{script_id}/lines/{line_id}/insert-after` | `script_id`, `line_id`, `ReadingScriptLineInsert`(kind·character_id?·text, 5,000자) | `ReadingScript` 200 — 고친 대본 전체. 새 줄은 고른 줄 바로 뒤에 들어가고 뒤 줄들의 순서가 하나씩 밀린다. 기존 줄 id와 회차의 구간·진행 위치는 바뀌지 않는다 | `invalid_line`(대사인데 배역 없음·이 대본에 없는 배역·지문·장면에 배역)·`script_too_long`(대본이 한도를 넘게 늘어남) 422, 빈 글·모르는 키 422 배열, `line_not_found` 404, `script_not_found` 404, `account_deactivated` 403 |
+| `POST /v2/reading/scripts/{script_id}/lines/{line_id}/insert-after` | `script_id`, `line_id`, `ReadingScriptLineInsert`(kind·character_id?·character_name?(200자)·text, 5,000자) | `ReadingScript` 200 — 고친 대본 전체. 새 줄은 고른 줄 바로 뒤에 들어가고 뒤 줄들의 순서가 하나씩 밀린다. 기존 줄 id와 회차의 구간·진행 위치는 바뀌지 않는다 | `invalid_line`(대사인데 배역 없음·이 대본에 없는 배역·지문·장면에 배역·배역 id와 새 이름을 함께 보냄)·`invalid_characters`(새 이름이 비거나 200자 초과·중복)·`script_too_long`(대본이 한도를 넘게 늘어남) 422, 빈 글·모르는 키 422 배열, `line_not_found` 404, `script_not_found` 404, `account_deactivated` 403 |
 | `DELETE /v2/reading/scripts/{script_id}` | `script_id` | 204 | `script_not_found` 404 |
 | 앱 0.1.0 첫 실행의 옛 대본 올리기(기기) | AsyncStorage의 옛 대본·암기 표시 | `POST /v2/reading/scripts`와 암기 갱신 | `script_limit` 422면 그 대본은 기기에 남는다 |
 
@@ -292,6 +292,10 @@
   요청을 재전송하면 고친 대본을 돌려준다. 고품질 목소리 캐시는 글로 찾으므로(reading.cloud-voice) 고친 글은 새로 만든다.
   저장이 거절되면 앱은 적던 것을 둔 채 까닭을 보인다: empty_range는 "이 대사 하나만 연습한 기록이 있어 지문이나 장면으로 바꿀 수 없어요.",
   script_too_long은 "대본이 너무 길어요. 원문 100,000자까지 저장할 수 있어요."(둘로 나누기·아래에 추가도 같다), 그 밖은 "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요."
+- **새 배역**: 대사를 고치거나 한 줄 더할 때 기존 배역의 `character_id` 대신 `character_name`을 보내면 새 배역을
+  맨 뒤에 만들고 그 대사에 연결한다. 목소리는 자동이고, 다른 줄과 지난 회차의 내 배역은 그대로다. 이름은 앞뒤 공백을 뺀 뒤
+  1~200자여야 하고 같은 대본의 배역과 겹칠 수 없다. 같은 이름으로 다시 보내면 422 invalid_characters다.
+  배역이 1,000개를 넘게 되면 422 script_too_long이다. 거절되면 배역도 줄도 바뀌지 않는다.
 - **줄 메뉴**(SOMA-785): 대본 전체(R3.4)에서 줄을 누르면 「대사 고치기 · 둘로 나누기 · 이 대사 지우기 · 취소」가 뜬다. 고치기는 위 시트다.
   같은 배역 연속 대사는 한 대사로 묶여 보이되 묶인 안에서도 줄마다 메뉴가 열린다([reading.session](session.md#규칙제약) 「같은 배역 연속 대사」).
 - **줄 지우기·나누기**(SOMA-785, ADR-035 개정). 둘 다 대본 행을 잡고 한 트랜잭션에서 하며 `updated_at`이 늘고 생성 지문은 그대로다. 대사 번호·장면·

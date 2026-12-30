@@ -80,6 +80,15 @@ class InviteEndpointIT {
     @Autowired RecordingFailureReporter failures;
     @Autowired PlatformTransactionManager transactionManager;
 
+    @Test
+    void publicConfigIncludesInvitePolicy() throws Exception {
+        var response = mvc.perform(get("/v2/app/config")).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        var invite = mapper.readTree(response.getContentAsByteArray()).path("invite");
+        assertThat(invite.path("enabled").booleanValue(false)).isTrue();
+        assertThat(invite.path("redeem_window_days").intValue(0)).isEqualTo(7);
+    }
+
     @BeforeEach
     void setUp() {
         failures.clear();
@@ -171,7 +180,16 @@ class InviteEndpointIT {
         assertThat(jdbc.queryForObject("SELECT status FROM billing_subscriptions WHERE user_id=?", String.class, INVITER))
                 .isEqualTo("active");
         assertThat(json(FRIEND, get("/v2/invite/me"), 200).path("rewarded").booleanValue(false)).isTrue();
-        assertThat(json(INVITER, get("/v2/invite/me"), 200).path("reward_count").intValue()).isEqualTo(1);
+        JsonNode rewarded = json(INVITER, get("/v2/invite/me"), 200);
+        assertThat(rewarded.path("reward_count").intValue()).isEqualTo(1);
+        assertThat(rewarded.path("pro_until").stringValue(null)).isEqualTo("2026-12-24T03:00:00.000000Z");
+        // 이어 붙은 기간이 있으면 그 끝까지다.
+        jdbc.update("""
+                INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason,created_at)
+                VALUES (?,?,?,?,'friend_invite',?)
+                """, UUID.randomUUID(), INVITER, ts("2026-12-24T03:00:00Z"), ts("2027-01-24T03:00:00Z"), ts("2026-11-24T03:00:00Z"));
+        assertThat(json(INVITER, get("/v2/invite/me"), 200).path("pro_until").stringValue(null))
+                .isEqualTo("2027-01-24T03:00:00.000000Z");
         assertThat(session).isNotNull();
     }
 

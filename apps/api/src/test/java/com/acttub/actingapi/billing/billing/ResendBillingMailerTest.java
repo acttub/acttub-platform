@@ -45,6 +45,19 @@ class ResendBillingMailerTest {
     }
 
     @Test
+    @DisplayName("결제 실패 메일은 결제 완료 메일과 다른 멱등 키로 보낸다 — 같은 주문이 나중에 결제돼도 완료 메일이 막히지 않는다")
+    void failedMailUsesItsOwnIdempotencyKey() {
+        server.expect(requestTo("https://api.resend.com/emails"))
+                .andExpect(header("Idempotency-Key", "billing-mail/failed/pro-1"))
+                .andExpect(jsonPath("$.to[0]").value("actor@example.com"))
+                .andExpect(jsonPath("$.subject").value("Pro 결제가 안 됐어요 · 카드를 확인해 주세요"))
+                .andRespond(withSuccess("{\"id\":\"e1\"}", MediaType.APPLICATION_JSON));
+        mailer.paymentFailed(new BillingMailer.FailedMail("actor@example.com", "QAtest", "pro-1", 3900, "하나", "53183800****5678",
+                Instant.parse("2026-12-02T06:52:12Z"), BillingRules.Plan.MONTHLY));
+        server.verify();
+    }
+
+    @Test
     @DisplayName("Resend 가 거절(4xx)해도, 실행기가 일을 받지 못해도 예외를 밖으로 던지지 않는다")
     void swallowsRejectionsAndQueueFailures() {
         server.expect(requestTo("https://api.resend.com/emails"))

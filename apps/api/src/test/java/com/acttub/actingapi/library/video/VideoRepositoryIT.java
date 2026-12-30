@@ -169,7 +169,7 @@ class VideoRepositoryIT {
         VideoView view = completed.video();
         assertThat(view).isEqualTo(queries.find(owner, view.id()));
         assertThat(view).isEqualTo(new VideoView(copy.videoId(), copy.objectKey(), "video/mp4", 1_000, 5_000, false,
-                null, rounded, 0, 0, null, null, null, null));
+                null, rounded, 0, 0, null, null, null, null, null));
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM videos WHERE id=?", view.id());
         assertThat(row).containsEntry("user_id", owner).containsEntry("favorite", false)
                 .containsEntry("purged_at", null).containsEntry("poster_key", null);

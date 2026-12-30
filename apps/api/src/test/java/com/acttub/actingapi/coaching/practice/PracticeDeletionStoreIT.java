@@ -75,6 +75,17 @@ class PracticeDeletionStoreIT {
     // ---- 연습 삭제(erase) ----
 
     @Test
+    @DisplayName("erase 는 분석이 실패한 회차에는 무료 횟수 표시를 남기지 않는다")
+    void eraseLeavesNoMarkForAFailedPractice() {
+        UUID root = practice(user, video(user), root(), 1, now.minusSeconds(600), null);
+        jdbc.update("UPDATE practices SET stage='closed',close_reason='analysis_failed' WHERE id=?", root);
+
+        assertThat(erase(user, root, now)).isNotNull();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM practice_deletion_marks", Integer.class)).isZero();
+    }
+
+    @Test
     @DisplayName("erase 는 회차마다 무료 횟수 표시를 남긴다 — 원래 주인, 회차를 만든 시각, 리딩에서 왔는지, 지운 시각(마이크로초 반올림)")
     void eraseLeavesAMarkPerPractice() {
         UUID video = video(user);

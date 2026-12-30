@@ -64,7 +64,7 @@ class PracticeController {
         this.coachingProgress = coachingProgress;
     }
 
-    private static final Set<String> FILTERS = Set.of("all", "favorite", "recent30");
+    private static final Set<String> FILTERS = Set.of("all", "favorite", "recent30", "hidden");
 
     @Operation(operationId = "analysis", summary = "Get Practice Analysis")
     @ApiResponse(responseCode = "200", description = "Public analysis summary")
@@ -122,7 +122,8 @@ class PracticeController {
                     실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중
                     회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,
                     영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429
-                    guest_daily_analysis_limit), 무료 코칭 한도는 그만둔 회차일 때만 쓴다(429 free_daily_coaching_limit).""")
+                    guest_daily_analysis_limit), 무료 코칭 한도도 한 번 쓴다(429 free_daily_coaching_limit). 실패한 회차는
+                    세지 않으므로 오늘 다른 회차로 한도를 다 쓰지 않았으면 된다.""")
     @PostMapping("/{practice_id}/analyze")
     @ResponseStatus(HttpStatus.CREATED)
     Practice retryPracticeAnalysis(
@@ -137,15 +138,15 @@ class PracticeController {
     }
 
     @Operation(description = """
-                    연습 기록 — 묶음 단위다. 숨긴 묶음은 빠지고 필터는 all·favorite·recent30 이다. 묶음마다 회차 요약과
-                    진행 중 회차 id 가 함께 온다.""")
+                    연습 기록 — 묶음 단위다. hidden은 숨긴 묶음만, all·favorite·recent30은 숨기지 않은 묶음만 준다.
+                    옛 앱에서 숨긴 회차는 어느 목록에도 나오지 않는다. 묶음마다 회차 요약과 진행 중 회차 id가 함께 온다.""")
     @GetMapping
     PracticeGroupList listPracticeGroups(
             @RequestParam(name = "filter", required = false, defaultValue = "all") String filter,
             HttpServletRequest request) {
         if (!FILTERS.contains(filter)) {
             throw ApiValidationException.valueError(
-                    List.of("query", "filter"), "Value error, filter must be all, favorite or recent30", filter);
+                    List.of("query", "filter"), "Value error, filter must be all, favorite, recent30 or hidden", filter);
         }
         return new PracticeGroupList(practices.groups(auth.gatedUser(request).id(), filter).stream()
                 .map(group -> PracticeGroup.of(group, coachingProgress))

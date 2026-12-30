@@ -201,7 +201,11 @@ class SubscriptionService {
                         LOG.info("billing subscription expired after retries subscription={}", sub.id());
                     }
                 } else {
-                    repository.markPastDue(sub, failures, now.plus(BillingRules.RETRY_DELAY), now);
+                    Instant retryAt = now.plus(BillingRules.RETRY_DELAY);
+                    // 첫 실패에만 알린다. 실제로 past_due 로 바꾼 쪽만 보내므로 한 기간에 한 통이다.
+                    if (repository.markPastDue(sub, failures, retryAt, now) && failures == 1) {
+                        mailFailed(sub, retryAt);
+                    }
                 }
             }
             case DONE, REFUND, UNKNOWN, DEFERRED -> { }
@@ -373,6 +377,21 @@ class SubscriptionService {
                     paid.periodStart(), paid.periodEnd(), planOf(sub, paid)));
         } catch (RuntimeException e) {
             LOG.warn("billing_mail_prepare_failed order={}", paid.orderId());
+        }
+    }
+
+    /** 자동결제가 처음 거절됐다고 알린다. 메일 주소가 없거나 무엇이 실패해도 재시도는 그대로 한다. */
+    private void mailFailed(Subscription sub, Instant retryAt) {
+        try {
+            Optional<String> email = repository.email(sub.userId());
+            if (email.isEmpty() || email.get().isBlank()) {
+                return;
+            }
+            mailer.paymentFailed(new BillingMailer.FailedMail(email.get().strip(), repository.displayName(sub.userId()).orElse(null),
+                    BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1), sub.amount(), sub.cardCompany(), sub.cardNumber(),
+                    retryAt, sub.plan()));
+        } catch (RuntimeException e) {
+            LOG.warn("billing_mail_prepare_failed subscription={}", sub.id());
         }
     }
 

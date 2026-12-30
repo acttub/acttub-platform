@@ -15,6 +15,18 @@ import tools.jackson.databind.node.ObjectNode;
 public final class PracticeNote {
     private PracticeNote() { }
 
+    /** 앱 noteNextTake와 같은 공개 칸을 읽는다. 옛 노트에 제안이 없을 때 배우의 방향을 대신 쓰지 않는다. */
+    public static String nextTake(JsonNode stored, String nextTake) {
+        JsonNode report = publicView(stored);
+        if (report == null) return nextTake;
+        return switch (report.path("report_type").stringValue("")) {
+            case "practice_note" -> report.path("practice").path("instruction").stringValue(null);
+            case "analysis" -> report.path("next_take").path("direction").stringValue(null);
+            case "expression" -> report.path("next_take").stringValue(null);
+            default -> nextTake;
+        };
+    }
+
     public static JsonNode publicView(JsonNode stored) {
         if (stored == null || !"acttub.practice_note.v1".equals(asText(stored.path("schema_version")))) return stored;
 

@@ -633,6 +633,73 @@ class ReadingScriptIT {
     }
 
     @Test
+    @DisplayName("대사 고치기·더하기에서 새 배역을 끝에 붙인다. 재전송은 중복을 만들지 않고 나누기와 지난 회차의 내 배역이 유지된다")
+    void newSpeakerOnEditAndInsert() throws Exception {
+        JsonNode saved = json(post("/v2/reading/scripts").content(sample(UUID.randomUUID(), "갈매기")), 201);
+        UUID scriptId = UUID.fromString(saved.path("id").stringValue(null));
+        String nina = ids(saved.path("characters")).getFirst();
+        session(scriptId, member, List.of(UUID.fromString(nina)), "completed", clock.instant());
+        String line = ids(saved.path("lines")).get(2);
+        String path = "/v2/reading/scripts/" + scriptId + "/lines/" + line;
+
+        String change = mapper.createObjectNode().put("character_name", "  의사  ").toString();
+        JsonNode edited = json(patch(path).content(change), 200);
+        assertThat(ids(edited.path("lines"))).isEqualTo(ids(saved.path("lines")));
+        JsonNode doctor = edited.path("characters").get(2);
+        assertThat(doctor.path("name").stringValue(null)).isEqualTo("의사");
+        assertThat(doctor.path("voice_preset").isNull()).isTrue();
+        assertThat(doctor.path("voice").stringValue(null)).isEqualTo("F2");
+        assertThat(edited.path("lines").get(2).path("character_id")).isEqualTo(doctor.path("id"));
+        assertThat(json(patch(path).content(change), 422).path("detail").stringValue(null)).isEqualTo("invalid_characters");
+
+        String name = "🎭".repeat(200);
+        String insert = mapper.createObjectNode().put("kind", "dialogue").put("character_name", " " + name + " ").put("text", "어디 아파요?").toString();
+        JsonNode added = json(post(path + "/insert-after").content(insert), 200);
+        JsonNode role = added.path("characters").get(3);
+        assertThat(role.path("name").stringValue(null)).isEqualTo(name);
+        assertThat(added.path("lines").get(3).path("character_id")).isEqualTo(role.path("id"));
+        assertThat(json(post(path + "/insert-after").content(insert), 422).path("detail").stringValue(null)).isEqualTo("invalid_characters");
+        assertThat(count("script_lines")).isEqualTo(7);
+        assertThat(count("script_characters")).isEqualTo(4);
+
+        JsonNode split = json(post(path + "/split").content("{\"first_text\":\"안녕\",\"second_text\":\"하세요\"}"), 200);
+        assertThat(split.path("lines").get(3).path("character_id")).isEqualTo(doctor.path("id"));
+        assertThat(split.path("last_session").path("my_character_ids")).extracting(id -> id.stringValue(null)).containsExactly(nina);
+        assertThat(split.path("last_session").path("status").stringValue(null)).isEqualTo("completed");
+    }
+
+    @Test
+    @DisplayName("새 배역과 줄은 함께 거절한다 — 잘못된 이름·배역 조합·배역 수 초과")
+    void newSpeakerRejectionsLeaveNoChanges() throws Exception {
+        JsonNode saved = json(post("/v2/reading/scripts").content(sample(UUID.randomUUID(), "갈매기")), 201);
+        UUID scriptId = UUID.fromString(saved.path("id").stringValue(null));
+        String path = "/v2/reading/scripts/" + scriptId + "/lines/" + ids(saved.path("lines")).get(2);
+        ObjectNode body = mapper.createObjectNode().put("kind", "dialogue").put("text", "새 줄");
+        for (String name : List.of("  ", " 니나 ", "가".repeat(201))) {
+            body.put("character_name", name);
+            assertThat(json(patch(path).content(body.toString()), 422).path("detail").stringValue(null)).isEqualTo("invalid_characters");
+        }
+        body.put("character_name", "의사").put("character_id", ids(saved.path("characters")).getFirst());
+        assertThat(json(patch(path).content(body.toString()), 422).path("detail").stringValue(null)).isEqualTo("invalid_line");
+        assertThat(json(post(path + "/insert-after").content(body.toString()), 422).path("detail").stringValue(null)).isEqualTo("invalid_line");
+        body.remove("character_id");
+        body.put("kind", "direction");
+        assertThat(json(patch(path).content(body.toString()), 422).path("detail").stringValue(null)).isEqualTo("invalid_line");
+        assertThat(json(post(path + "/insert-after").content(body.toString()), 422).path("detail").stringValue(null)).isEqualTo("invalid_line");
+        assertThat(json(get("/v2/reading/scripts/{id}", scriptId), 200)).isEqualTo(saved);
+
+        jdbc.update("""
+                INSERT INTO script_characters(id,script_id,name,sort_order)
+                SELECT gen_random_uuid(), ?, '배역' || n, n FROM generate_series(2, 999) n
+                """, scriptId);
+        body.put("kind", "dialogue");
+        assertThat(json(patch(path).content(body.toString()), 422).path("detail").stringValue(null)).isEqualTo("script_too_long");
+        assertThat(json(post(path + "/insert-after").content(body.toString()), 422).path("detail").stringValue(null)).isEqualTo("script_too_long");
+        assertThat(count("script_characters")).isEqualTo(1_000);
+        assertThat(count("script_lines")).isEqualTo(6);
+    }
+
+    @Test
     @DisplayName("reading.script: 이름을 빈 값으로 — 422 invalid_characters. 같은 대본의 다른 배역과 같은 이름으로 — 422 invalid_characters. 저장 때도 같고, 두 이름을 맞바꾸는 것은 된다")
     void readingScript_blankOrDuplicateNamesAreRejected() throws Exception {
         for (List<String> names : List.of(List.of("니나", "   "), List.of("니나", " 니나 "))) {

@@ -224,7 +224,7 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID>, Practi
     /** 묶음은 회차 행마다 묶음 속성(첫 행)과 묶음 전체의 집계를 함께 싣는다. */
     String GROUP_ROWS = "SELECT " + PRACTICE_COLUMNS + """
             ,root.title AS group_title,root.tags AS group_tags,root.favorite AS group_favorite,
-                   root.hidden_at AS group_hidden_at,
+                   root.hidden_at AS group_hidden_at,v.purged_at AS video_purged_at,
                    (SELECT max(gc.updated_at)
                     FROM coach_conversations gc
                     JOIN practices gp ON gp.id=gc.practice_id
@@ -244,12 +244,14 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID>, Practi
     /**
      * 무료 코칭 한도(SOMA-818)가 세는 오늘 회차 수. 보상형 광고 버튼(SOMA-1067)이 한도 소진을 볼 때도 같은 문장을 쓴다.
      * 리딩 녹음으로 시작한 코칭(SOMA-791)은 무료라 세지 않는다. 그 묶음을 영상으로 이은 회차는 센다.
+     * 분석이 실패해 닫힌 회차는 코칭을 받지 못했으므로 세지 않는다. 다시 분석하면 그 회차가 다시 든다.
      * 지운 연습(SOMA-985)도 그날 쓴 횟수다 — 지우고 다시 하는 길로 한도가 풀리지 않는다. 그만둔 회차를 다시 분석한 것도 같은
      * 표시로 센다.
      */
     String FREE_COACHING_SESSIONS_SINCE = """
             SELECT (SELECT count(*) FROM practices
-                    WHERE user_id=:userId AND created_at>=:since AND reading_session_id IS NULL)
+                    WHERE user_id=:userId AND created_at>=:since AND reading_session_id IS NULL
+                      AND close_reason IS DISTINCT FROM 'analysis_failed')
                  + (SELECT count(*) FROM practice_deletion_marks
                     WHERE user_id=:userId AND practice_created_at>=:since AND NOT from_reading)
             """;
@@ -269,8 +271,8 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID>, Practi
     String VISIBLE = GROUP_ROWS + " AND root.hidden_at IS NULL ";
     String GROUP_ORDER = " ORDER BY root.created_at DESC,root.id DESC,p.ordinal";
 
-    @NativeQuery(VISIBLE + GROUP_ORDER)
-    List<Tuple> groups(UUID userId);
+    @NativeQuery(GROUP_ROWS + " AND (root.hidden_at IS NOT NULL)=:hidden" + GROUP_ORDER)
+    List<Tuple> groups(UUID userId, boolean hidden);
 
     @NativeQuery(VISIBLE + " AND root.favorite=true" + GROUP_ORDER)
     List<Tuple> favorites(UUID userId);
@@ -363,11 +365,11 @@ interface PracticeJpaRepository extends Repository<PracticeEntity, UUID>, Practi
     List<PreviousConversation> previous(UUID userId, UUID practiceId);
 
     // 묶음을 지울 때 영상 다음으로 회차를 잠근다. 지운 뒤에도 무료 한도는 남는다.
-    record DeletionRow(UUID id, Instant createdAt, UUID readingSessionId) { }
+    record DeletionRow(UUID id, Instant createdAt, UUID readingSessionId, String closeReason) { }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-            select p.id, p.createdAt, p.readingSessionId
+            select p.id, p.createdAt, p.readingSessionId, p.closeReason
             from PracticeEntity p
             where p.rootId = :rootId and p.userId = :userId
             order by p.ordinal

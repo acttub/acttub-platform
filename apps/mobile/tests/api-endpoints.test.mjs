@@ -304,7 +304,7 @@ test('api.getCloudVoiceStatus: 스위치를 끈 앱은 cloud_voice=off 를 보�
   const url = new URL(calls[0].url);
   assert.equal(url.pathname + url.search, '/v2/reading/voice/status?script_id=script-1&cloud_voice=off');
   assert.equal(voiceSetFor('device').male[0].name.ko, '서버 M1');
-  assert.equal(voiceSetFor('cloud').male[0].name.ko, '10대', '다른 엔진은 앱에 넣어 둔 목록');
+  assert.equal(voiceSetFor('cloud').male[0].name.ko, '따뜻한', '다른 엔진은 앱에 넣어 둔 목록');
 
   await api.getCloudVoiceStatus();
   assert.equal(voiceSetFor('device').male[0].name.ko, '서버 M1');

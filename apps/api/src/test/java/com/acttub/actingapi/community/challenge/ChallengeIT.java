@@ -279,7 +279,9 @@ class ChallengeIT {
         assertThat(response(get("/v2/challenges").param("q", "니나"), 200).path("challenges").findValuesAsString("id"))
                 .containsExactly(challenge.toString());
         assertThat(response(get("/v2/challenges").param("q", "가려진"), 200).path("challenges")).isEmpty();
-        assertThat(response(get("/v2/challenges").param("q", "x"), 200)).isEqualTo(response(get("/v2/challenges"), 200));
+        assertThat(response(get("/v2/challenges").param("q", "니"), 200).path("challenges").findValuesAsString("id"))
+                .containsExactly(challenge.toString());
+        assertThat(response(get("/v2/challenges").param("q", " "), 200)).isEqualTo(response(get("/v2/challenges"), 200));
         jdbc.update("DELETE FROM user_blocks");
         jdbc.update("INSERT INTO user_blocks(id,blocker_id,blocked_id) VALUES (?,?,?)", UUID.randomUUID(), blocked, user);
         assertThat(response(get("/v2/challenges").param("q", "가려진"), 200).path("challenges")).isEmpty();

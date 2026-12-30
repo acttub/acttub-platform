@@ -194,6 +194,8 @@ final class PracticeDtos {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean favorite,
             @Schema(nullable = true) Instant hiddenAt,
             @Schema(nullable = true) UUID inProgressPracticeId,
+            @Schema(nullable = true, description = "최근에 정한 다음 촬영 제안. 같은 회차에서는 배우 일지의 답을 먼저 쓴다") String nextTake,
+            @Schema(nullable = true, description = "목록에 실린 마지막 회차의 영상 파일을 파기한 시각") Instant videoPurgedAt,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<Practice> practices,
             // 코칭 탭의 「n/3번 해 봤어요」(SOMA-810). 스위치가 꺼져 있으면 둘 다 키째 없다. 켜져 있으면 practice_count 는 노트가
             // 생긴 회차 수이고 옛 자료 묶음이면 JSON null, practice_goal 은 늘 PracticeRules.SCENE_PRACTICE_GOAL 이다.
@@ -204,7 +206,7 @@ final class PracticeDtos {
         static PracticeGroup of(GroupView view, boolean coachingProgress) {
             return new PracticeGroup(
                     view.rootId(), view.title(), view.ordinalCount(), view.lastConversationAt(), view.tags(),
-                    view.favorite(), view.hiddenAt(), view.inProgressPracticeId(),
+                    view.favorite(), view.hiddenAt(), view.inProgressPracticeId(), view.nextTake(), view.videoPurgedAt(),
                     view.practices().stream().map(practice -> Practice.of(practice, coachingProgress)).toList(),
                     coachingProgress ? Optional.ofNullable(view.practicedCount()) : null,
                     coachingProgress ? PracticeRules.SCENE_PRACTICE_GOAL : null);
