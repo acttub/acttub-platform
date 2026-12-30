@@ -32,6 +32,21 @@ import com.acttub.actingapi.reading.reading.domain.script.SplitRows.Row;
  * 머리글이 블록 이름으로, 한글 채움 문자 줄이 글 있는 줄로 읽혀 블록형 일치가 23%였다 — 그 두 자리를 막았다.
  */
 public final class RuleSplit {
+    // 줄마다 여러 번 부르는 자리라 String.matches·split·replaceAll 처럼 부를 때마다 컴파일하지 않는다.
+    private static final Pattern HANGUL_WORD = Pattern.compile("\\p{IsHangul}+");
+    private static final Pattern SHORT_NUMBER = Pattern.compile("\\d{1,2}");
+    private static final Pattern CAST_NAME_END = Pattern.compile("[\\s,，:：(（]");
+    private static final Pattern LEADING_DASHES = Pattern.compile("^[\\s\\-–—_]++");
+    private static final Pattern GIVEN_NAME = Pattern.compile("\\p{IsHangul}{2,3}");
+    private static final Pattern LATIN_NAME = Pattern.compile("[A-Za-z][A-Za-z.'\\-]{1,11}+");
+    private static final Pattern INLINE_NAMES = Pattern.compile("[,，、/·]");
+    private static final Pattern SPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern NAME_SUFFIX = Pattern.compile("[0-9A-Za-z]{1,3}|[갑을병정무]");
+    private static final Pattern JUROR_NUMBER = Pattern.compile("\\d{1,3}번");
+    private static final Pattern CAPS_NAME = Pattern.compile("[A-Z][A-Z'.\\-]{1,15}");
+    private static final Pattern HANGUL_UP_TO_7 = Pattern.compile("\\p{IsHangul}{1,7}");
+    private static final Pattern HANGUL_UP_TO_5 = Pattern.compile("\\p{IsHangul}{1,5}");
+
 
     /** 대본의 주된 머리 모양. 보고·평가용이다. */
     public enum Format { COLON, BRACKET, PERIOD, BLOCK, SPACE, MIXED, NONE }
@@ -538,7 +553,7 @@ public final class RuleSplit {
             if (i > 0 && text.adjacent(i - 1, i) && !matcher(TERMINAL, text.get(i - 1)).matches()) continue;
             String name = leadingName(text.get(i));
             // 띄어쓰기 첫 낱말은 대본의 머리 모양 줄에서만 센다({@link #headShape}) — 쌍점·번호 머리는 그대로
-            boolean plainWord = name != null && colonHead == null && name.matches("\\p{IsHangul}+");
+            boolean plainWord = name != null && colonHead == null && matcher(HANGUL_WORD, name).matches();
             if (name != null && (!plainWord || shape.fits(i, name))) fresh.merge(name, 1, Integer::sum);
             Matcher sep = matcher(SEP_HEAD, text.get(i));
             if (sep.lookingAt() && sepName(sep.group(1), sep.group(2))) {
@@ -564,12 +579,12 @@ public final class RuleSplit {
         }
         // 숫자만 쓴 배역(「1 응? 뭐가?」「4 야.」): 서로 다른 숫자 셋 이상이 각각 세 번 이상 줄 앞에 나와야 받는다
         Map<String, Integer> numbers = new LinkedHashMap<>();
-        fresh.forEach((name, n) -> { if (name.matches("\\d{1,2}") && n >= 3) numbers.put(name, n); });
-        fresh.keySet().removeIf(name -> name.matches("\\d{1,2}"));
+        fresh.forEach((name, n) -> { if (matcher(SHORT_NUMBER, name).matches() && n >= 3) numbers.put(name, n); });
+        fresh.keySet().removeIf(name -> matcher(SHORT_NUMBER, name).matches());
         if (numbers.size() >= 3) known.addAll(numbers.keySet());
         fresh.forEach((name, n) -> {
             // 쌍점·대괄호·번호 이름은 두 번, 줄 앞 첫 낱말은 띄어쓰기 이름 기준({@link #spaceName})
-            boolean strongHead = !name.matches("\\p{IsHangul}+") || colonSeen.contains(name);
+            boolean strongHead = !matcher(HANGUL_WORD, name).matches() || colonSeen.contains(name);
             boolean particled = name.length() >= 2 && known.contains(name.substring(0, name.length() - 1))
                     && "이가은는을를도의와과랑".indexOf(name.charAt(name.length() - 1)) >= 0;
             if (!particled && (strongHead ? n >= 2 : spaceName(name, n))) known.add(name);
@@ -867,7 +882,7 @@ public final class RuleSplit {
             seen++;
             Row r = rows.get(lines.get(i).no());
             if (r != null && r.kind() == Kind.SCENE) break;
-            if (matcher(CAST_DESC, text.get(i)).matches() && nameLike(text.get(i).split("[\\s,，:：(（]", 2)[0])) found.add(i);
+            if (matcher(CAST_DESC, text.get(i)).matches() && nameLike(CAST_NAME_END.split(text.get(i), 2)[0])) found.add(i);
         }
         if (found.size() < 3) return;
         for (int i : found) rows.put(lines.get(i).no(), row(lines.get(i).no(), Kind.CAST));
@@ -1033,7 +1048,7 @@ public final class RuleSplit {
             if (j >= text.size() || j - i > 2) continue;
             Row r = rows.get(lines.get(j).no());
             if (r == null || r.kind() != Kind.DIALOGUE && r.kind() != Kind.DIRECTION || r.kind() == Kind.DIALOGUE && !r.header().isEmpty()) continue;
-            String t = text.get(j).replaceFirst("^[\\s\\-–—_]++", "");
+            String t = matcher(LEADING_DASHES, text.get(j)).replaceFirst("");
             if (t.isEmpty() || t.codePointCount(0, t.length()) > 40) continue;
             String[] parts = SINGER_SPLIT.split(t);
             boolean names = true, cast = false;
@@ -1242,7 +1257,7 @@ public final class RuleSplit {
             for (String surname : List.of(squashed.length() > 2 ? squashed.substring(0, 2) : "", squashed.substring(0, Math.min(1, squashed.length())))) {
                 if (surname.isEmpty() || !(SURNAMES.contains(surname) || COMPOUND_SURNAMES.contains(surname))) continue;
                 String given = squashed.substring(surname.length());
-                if (given.matches("\\p{IsHangul}{2,3}") && !ROLE_WORDS.contains(given) && bySquash.containsKey(given)) {
+                if (matcher(GIVEN_NAME, given).matches() && !ROLE_WORDS.contains(given) && bySquash.containsKey(given)) {
                     fullsByGiven.computeIfAbsent(given, key -> new ArrayList<>()).add(squashed);
                     break;
                 }
@@ -1354,11 +1369,11 @@ public final class RuleSplit {
 
     /** 구분 부호 머리의 이름으로 볼 낱말 — 한글이 든 이름이나 로마자 두 글자 넘는 이름(「C/G」 같은 코드는 아니다), 쌍점·닫는 괄호 앞의 숫자 1~2자리. */
     private static boolean sepName(String name, String mark) {
-        if (name.matches("\\d{1,2}")) return ":：)）".contains(mark);
+        if (matcher(SHORT_NUMBER, name).matches()) return ":：)）".contains(mark);
         if (!nameLike(name) || matcher(CREDIT, name).matches()) return false;
         // 한글 이름은 끝 글자를 묻지 않는다(「동은」「지은」) — 같은 부호 뒤 되풀이가 거른다
         if (name.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HANGUL)) return true;
-        return name.matches("[A-Za-z][A-Za-z.'\\-]{1,11}+");
+        return matcher(LATIN_NAME, name).matches();
     }
 
     private static String markName(String t) {
@@ -1545,7 +1560,7 @@ public final class RuleSplit {
             cast.add(i);
             String inline = header.group(1);
             if (inline != null && !inline.isBlank()) {
-                for (String name : inline.split("[,，、/·]")) {
+                for (String name : INLINE_NAMES.split(inline)) {
                     String n = name.strip();
                     if (nameLike(n)) names.add(n);
                 }
@@ -1683,10 +1698,10 @@ public final class RuleSplit {
         String name = m.group(1).strip();
         // 낱말 둘까지 — 둘째는 번호·기호(「남자 1」「병사 갑」)이거나 호칭·역할(「김 형사」「늙은 여자」), 또는 「7번 배심원」. 「모두 신나게」
         // 「에이코 왜」 같은 말 조각은 이름이 아니다(2026-11-21 희곡 재생).
-        String[] parts = name.split("\\s+");
+        String[] parts = SPACE_RUN.split(name);
         if (parts.length > 2) return null;
-        if (parts.length == 2 && !(parts[1].matches("[0-9A-Za-z]{1,3}|[갑을병정무]") || TITLE_WORDS.contains(parts[1])
-                || parts[0].matches("\\d{1,3}번"))) {
+        if (parts.length == 2 && !(matcher(NAME_SUFFIX, parts[1]).matches() || TITLE_WORDS.contains(parts[1])
+                || matcher(JUROR_NUMBER, parts[0]).matches())) {
             return null;
         }
         return nameLike(name) && !scene(t) && !matcher(PLACE_PARTICLE, name).matches() ? name : null;
@@ -1723,7 +1738,7 @@ public final class RuleSplit {
         if (length >= 4 && matcher(SURE_SPEECH_END, name).matches()) return false;
         // 한자가 섞인 머리(「第22回定期公演」「김슬기作」)는 제목·지은이 표기다
         if (name.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN)) return false;
-        if (name.split("\\s+").length > 3) return false;
+        if (SPACE_RUN.split(name).length > 3) return false;
         return !NOT_NAMES.contains(name);
     }
 
@@ -1758,11 +1773,11 @@ public final class RuleSplit {
 
     static boolean spaceName(String name, int count) {
         if (name == null || NOT_NAMES.contains(name) || matcher(CREDIT, name).matches() || ADJECTIVES.contains(name)) return false;
-        if (name.matches("[A-Z][A-Z'.\\-]{1,15}")) return count >= 3;
+        if (matcher(CAPS_NAME, name).matches()) return count >= 3;
         // 두 배우가 나눠 맡는 배역(「해리/헤라」「크리스/케이트」) — 빗금 양쪽이 한글 이름이면 세 번 넘게 나올 때 받는다
         Matcher pair = matcher(PAIR_NAME, name);
         if (pair.matches()) return count >= 3 && !NOT_NAMES.contains(pair.group(1)) && !NOT_NAMES.contains(pair.group(2));
-        if (!name.matches("\\p{IsHangul}{1,7}")) return false;
+        if (!matcher(HANGUL_UP_TO_7, name).matches()) return false;
         int length = name.length();
         if (length == 1) return count >= 5;
         // 「분명히」「천천히」 — 세 글자 넘는 「~히」는 부사다(2026-11-24 운영 대본)
@@ -1792,7 +1807,7 @@ public final class RuleSplit {
         // 조사·어미로 끝나는 낱말(「민수는」「했다」)만 거른다 — 「윤서」「은지」처럼 이름에 흔한 끝 글자는 둔다
         // 「~가」는 조사(「민수가」)지만 직업 이름(「작가」「극작가」「화가」)은 받는다 — 2026-11-21 희곡 재생에서 「극작가」를 놓쳤다
         boolean particleGa = name.endsWith("가") && GA_ROLES.stream().noneMatch(name::endsWith);
-        return name.matches("\\p{IsHangul}{1,5}") && !NOT_NAMES.contains(name)
+        return matcher(HANGUL_UP_TO_5, name).matches() && !NOT_NAMES.contains(name)
                 && !name.endsWith("는") && !name.endsWith("은") && !particleGa && !name.endsWith("를")
                 && !name.endsWith("을") && !name.endsWith("에") && !name.endsWith("요") && !name.endsWith("다");
     }

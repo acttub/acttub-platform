@@ -27,6 +27,9 @@ import java.util.regex.Pattern;
  * </ol>
  */
 public final class CharacterNames {
+    // 줄마다 여러 번 부르는 자리라 String.matches·split·replaceAll 처럼 부를 때마다 컴파일하지 않는다.
+    private static final Pattern NON_DIGIT = Pattern.compile("\\D");
+
 
     /** 내레이션 표시(NA·N·N.A.·내레이션) — 본래 배역과 나눈다(2026-10-20 사용자 정책). */
     private static final Pattern NARRATION = Pattern.compile("(?iu)n\\.?(?:a\\.?)?|내레이션|나레이션");
@@ -164,7 +167,7 @@ public final class CharacterNames {
 
     /** 이름 속 숫자가 같은가 — 숫자만 다른 이름(「형사1」·「형사2」)은 다른 사람이다(SOMA-709). */
     static boolean sameNumbers(String a, String b) {
-        return a.replaceAll("\\D", "").equals(b.replaceAll("\\D", ""));
+        return matcher(NON_DIGIT, a).replaceAll("").equals(matcher(NON_DIGIT, b).replaceAll(""));
     }
 
     static boolean narration(String name) {

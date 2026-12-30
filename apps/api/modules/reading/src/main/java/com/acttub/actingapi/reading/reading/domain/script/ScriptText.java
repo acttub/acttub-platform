@@ -45,7 +45,14 @@ public final class ScriptText {
 
     /** 보이지 않는 글자(U+0000·U+200B·U+FEFF)를 뺀 글. 저장되는 대사·지문·제목에 줄 앞의 보이지 않는 글자가 남지 않게. */
     public static String visible(String text) {
-        return INVISIBLE.matcher(text).replaceAll("");
+        // 대본을 나눌 때 줄마다 여러 번 부른다. 대부분의 줄에는 없으므로 정규식을 돌리기 전에 먼저 본다.
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\u0000' || c == '\u200B' || c == '\uFEFF') {
+                return INVISIBLE.matcher(text).replaceAll("");
+            }
+        }
+        return text;
     }
 
     /** 정리한 글의 SHA-256(소문자 16진수 64자). {@code scripts.raw_hash}·{@code script_imports.raw_hash} 의 값. */

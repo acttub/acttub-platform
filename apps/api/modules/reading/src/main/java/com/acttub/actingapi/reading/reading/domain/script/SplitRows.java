@@ -17,6 +17,9 @@ import java.util.stream.Collectors;
  * {@link RuleSplit} 이 낸다.
  */
 public final class SplitRows {
+    // 줄마다 여러 번 부르는 자리라 String.matches·split·replaceAll 처럼 부를 때마다 컴파일하지 않는다.
+    private static final Pattern TRAILING_MARKS = Pattern.compile("[\\s:：.,，、\\-—]+$");
+
 
     /** 이보다 긴 글은 이름이 아니다. 뒤따르는 이름 정규식은 긴 글에서 제곱으로 느려지는데 줄 하나는 원문만큼 길 수 있다. */
     private static final int NAME_TEXT_MAX = 200;
@@ -41,7 +44,7 @@ public final class SplitRows {
         if (header.length() > NAME_TEXT_MAX) {
             return "";
         }
-        String name = ScriptText.visible(header).strip().replaceAll("[\\s:：.,，、\\-—]+$", "");
+        String name = matcher(TRAILING_MARKS, ScriptText.visible(header).strip()).replaceAll("");
         if (name.length() > 1 && (name.startsWith("[") && name.endsWith("]") || name.startsWith("(") && name.endsWith(")"))) {
             name = name.substring(1, name.length() - 1).strip();
         }

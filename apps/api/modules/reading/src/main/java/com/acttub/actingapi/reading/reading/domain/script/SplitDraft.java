@@ -38,6 +38,17 @@ import com.acttub.actingapi.reading.reading.domain.script.SplitRows.Row;
  * </ul>
  */
 public final class SplitDraft {
+    // 줄마다 여러 번 부르는 자리라 String.matches·split·replaceAll 처럼 부를 때마다 컴파일하지 않는다.
+    private static final Pattern FIRST_GAP = Pattern.compile("[ \\t\\u3000]");
+    private static final Pattern DIGIT = Pattern.compile("\\d");
+    private static final Pattern OUTER_BRACKET = Pattern.compile("(?:^[\\[(])|(?:[\\])]$)");
+    private static final Pattern ONLY_MARKS = Pattern.compile("[-–—:：;]+");
+    private static final Pattern CLOSING_ONLY = Pattern.compile("[^(\\[]*[)\\]]");
+    private static final Pattern NAME_LIST = Pattern.compile("[\\s,/·•∙・&]+");
+    private static final Pattern WIDE_GAP = Pattern.compile(".*[\\t\\u3000\\u00a0].*");
+    private static final Pattern SPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern PAGE_WORD = Pattern.compile("(?iu)(?:\\d+\\s*(?:쪽|페이지)|(?:쪽|페이지|page)\\s*\\d+)");
+
 
     /**
      * 이름 머리 뒤의 화면 밖 목소리·내레이션 표시 — 「민성(소리)」·「(NA)」, 한글·숫자로 끝나는 이름에 붙은 「김지훈NA」·「엄마E」·「여주VO」·「배우1 NA」(SOMA-663 M7, 재생 065). 머리에
@@ -291,7 +302,7 @@ public final class SplitDraft {
             return null;
         }
         String rest = shown.substring(label.end());
-        String next = rest.split("[ \\t\\u3000]", 2)[0];
+        String next = FIRST_GAP.split(rest, 2)[0];
         if (matcher(TITLE_WORD, next).matches() || matcher(PARTICLE_WORD, next).matches()) {
             return null;
         }
@@ -341,7 +352,7 @@ public final class SplitDraft {
         String key = CharacterNames.sameSpeakerKey(named);
         String speakerKey = CharacterNames.sameSpeakerKey(speaker);
         // 숫자만 다른 머리(「형사2」 머리에 모델 화자 「형사1」)는 표기 변형이 아니라 원문이 밝힌 다른 사람이다(SOMA-709)
-        if (!CharacterNames.sameNumbers(key, speakerKey) && key.replaceAll("\\d", "").equals(speakerKey.replaceAll("\\d", ""))) {
+        if (!CharacterNames.sameNumbers(key, speakerKey) && matcher(DIGIT, key).replaceAll("").equals(matcher(DIGIT, speakerKey).replaceAll(""))) {
             return named;
         }
         boolean variant = key.contains(speakerKey) || speakerKey.contains(key) || CharacterNames.editDistance(key, speakerKey) <= 1;
@@ -697,7 +708,7 @@ public final class SplitDraft {
     /** 머리와 견줄 화자 이름. 줄마다 같은 화자를 견주므로 한 번만 다듬는다({@link Heads#called}). */
     private record Called(String squashed, boolean group, String key) {
         static Called of(String speaker) {
-            return new Called(oneMark(CharacterNames.squash(speaker).replaceAll("(?:^[\\[(])|(?:[\\])]$)", "")),
+            return new Called(oneMark(matcher(OUTER_BRACKET, CharacterNames.squash(speaker)).replaceAll("")),
                     matcher(GROUP, speaker).find(), CharacterNames.sameSpeakerKey(speaker));
         }
     }
@@ -788,9 +799,9 @@ public final class SplitDraft {
         }
         String core = trimmed.substring(start, Math.max(start, endWithout(trimmed, ":：;.-—–*_&")));
         if (core.isEmpty()) {
-            return trimmed.matches("[-–—:：;]+");
+            return matcher(ONLY_MARKS, trimmed).matches();
         }
-        if (core.matches("[^(\\[]*[)\\]]")) {
+        if (matcher(CLOSING_ONLY, core).matches()) {
             core = core.substring(0, core.length() - 1);
         }
         if (trimmed.endsWith(".") && model.length() < stripped.length() && ".…".indexOf(stripped.charAt(model.length())) >= 0) {
@@ -804,17 +815,17 @@ public final class SplitDraft {
         // 화자 표기와 달라도 이 대본의 배역을 가리키는 대괄호 머리(「[졸리아] 」↔쥴리아, 「[JIM/SAND] 」↔JIMMY/SAND)는 원문 머리다 — 떼는
         // 범위는 화자 이름과 따로 정한다. 화자를 표준 이름으로 맞춘 답이 머리를 잃어 머리가 대사에 남았다(SOMA-663 M1, 재생 178·201)
         if (wrapped && core.startsWith("[") && !matcher(NOT_NAME, inner).find()
-                && Stream.of(inner.split("[\\s,/·•∙・&]+")).allMatch(part -> namesCast(part, heads.known))) {
+                && Stream.of(NAME_LIST.split(inner)).allMatch(part -> namesCast(part, heads.known))) {
             return true;
         }
         // 탭·두 칸 이상 띄운 짧은 머리는 쉼표가 있어도 이름이다 — 함께 말하기 줄임 「미,영⇥」(재생 022)
         String gap = model.substring(model.indexOf(trimmed) + trimmed.length());
-        boolean wide = gap.length() >= 2 || gap.matches(".*[\\t\\u3000\\u00a0].*");
+        boolean wide = gap.length() >= 2 || matcher(WIDE_GAP, gap).matches();
         if (wide && !wrapped && inner.codePointCount(0, inner.length()) <= 10 && !matcher(NOT_NAME, inner.replace(",", "")).find()) {
             return true;
         }
         String bare = withoutVoice(inner);
-        String[] names = bare.split("[\\s,/·•∙・&]+");
+        String[] names = NAME_LIST.split(bare);
         if (matcher(NOT_NAME, bare.replace(",", "")).find() || names.length > 6 || bare.codePoints().noneMatch(Character::isLetter)) {
             return false;
         }
@@ -827,7 +838,7 @@ public final class SplitDraft {
                 || wrapped && matcher(VOICE_MARK, "(" + CharacterNames.squash(inner) + ")").matches()) {
             return true;
         }
-        if (matcher(NOT_NAME, bare).find() || bare.split("\\s+").length > 3) {
+        if (matcher(NOT_NAME, bare).find() || SPACE_RUN.split(bare).length > 3) {
             return false;
         }
         // 화자 이름의 한 글자 오타(「이반」↔「이빈」, 「배만」↔「배달」·「감독3」↔「감독1」)도 원문 머리다(재생 025·027·065)
@@ -1073,7 +1084,7 @@ public final class SplitDraft {
     }
 
     private static boolean titlePageNumber(String text) {
-        return pageNumber(text) || text.strip().matches("(?iu)(?:\\d+\\s*(?:쪽|페이지)|(?:쪽|페이지|page)\\s*\\d+)");
+        return pageNumber(text) || matcher(PAGE_WORD, text.strip()).matches();
     }
 
     private static String fileTitle(String fileName) {

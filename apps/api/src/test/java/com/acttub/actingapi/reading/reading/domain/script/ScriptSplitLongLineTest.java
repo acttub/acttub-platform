@@ -97,15 +97,22 @@ class ScriptSplitLongLineTest {
         return new String(new char[] {(char) ('가' + number / 100 * 28), (char) ('나' + number / 10 % 10 * 28), (char) ('다' + number % 10 * 28)});
     }
 
-    /** 글마다 그 스레드가 쓴 시간이 1초 안인지 본다. 컴퓨터가 바빠 튄 값은 다시 잰다. */
+    /**
+     * 글마다 그 스레드가 쓴 시간이 1초 안인지 본다. 여러 글을 함께 나누면 코어와 메모리를 나눠 써 한 글의 시간이 몇 배로 늘어난다(맥에서 혼자
+     * 0.2초인 글이 함께 나누면 1초, 코어가 적은 CI 에서는 그보다 길었다). 그래서 함께 재서 넘은 글만 혼자 네 번까지 다시 잰다.
+     */
     private static void splitInASecond(List<String> scripts) {
         assertThat(scripts).noneMatch(ScriptRules::tooLong);
+        List<String> slow = scripts.parallelStream().filter(raw -> !inASecond(raw)).toList();
+        assertThat(slow.stream().filter(raw -> IntStream.range(0, 4).noneMatch(again -> inASecond(raw)))
+                .map(raw -> raw.length() + "자: " + raw.substring(0, 40)).toList()).as("1초를 넘은 글").isEmpty();
+    }
+
+    private static boolean inASecond(String raw) {
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
-        assertThat(scripts.parallelStream().filter(raw -> IntStream.range(0, 4).noneMatch(again -> {
-            long started = threads.getCurrentThreadCpuTime();
-            ScriptSplit.of(null, raw, "paste", null, false);
-            return threads.getCurrentThreadCpuTime() - started < Duration.ofSeconds(1).toNanos();
-        })).map(raw -> raw.length() + "자: " + raw.substring(0, 40)).toList()).as("1초를 넘은 글").isEmpty();
+        long started = threads.getCurrentThreadCpuTime();
+        ScriptSplit.of(null, raw, "paste", null, false);
+        return threads.getCurrentThreadCpuTime() - started < Duration.ofSeconds(1).toNanos();
     }
 
     private static ScriptDraft split(List<String> longLines) {

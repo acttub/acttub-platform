@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * 독백 — 배역이 하나뿐인 대본의 대사 줄을 문장·호흡 단위로 나눈다 (reading.script 「독백」, SOMA-597).
@@ -15,6 +16,10 @@ import java.util.Map;
  * 배역이 둘 이상인 대본(대화)은 한 배역의 연속 대사를 나누지 않는다(SOMA-663) — 여기 들어오지 않는다.
  */
 public final class Monologue {
+    // 줄마다 여러 번 부르는 자리라 String.matches·split·replaceAll 처럼 부를 때마다 컴파일하지 않는다.
+    private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+    private static final Pattern SPACE_RUN = Pattern.compile("\\s+");
+
     /** 이름 없는 독백에서 혼자 말하는 배역에 붙이는 임시 이름. */
     public static final String PLACEHOLDER = "화자";
 
@@ -148,8 +153,8 @@ public final class Monologue {
         private final Map<String, List<Integer>> starts = new HashMap<>();
 
         RawRows(String rawText) {
-            for (String raw : (rawText == null ? "" : rawText).split("\\R")) {
-                String row = ScriptText.visible(raw).replaceAll("\\s+", "");
+            for (String raw : LINE_BREAK.split(rawText == null ? "" : rawText)) {
+                String row = SPACE_RUN.matcher(ScriptText.visible(raw)).replaceAll("");
                 if (row.isEmpty()) {
                     continue;
                 }
