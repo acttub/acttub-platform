@@ -603,15 +603,29 @@ public class SubscriptionService {
     }
 
     /**
-     * 돈은 나갔는데 구독 기간이 되지 못한 결제를 사람이 토스 관리자에서 환불하도록 알리고, 알렸다고 적는다. 알리기 전이나 적기 전에
-     * 서버가 멈추면 {@link RenewalWorker} 가 다시 집어 여기로 온다. 그래서 같은 주문의 알림이 드물게 한 번 더 갈 수 있다 — 알림을 잃는
-     * 것보다 낫다.
+     * 돈은 나갔는데 구독 기간이 되지 못한 결제를 사람이 토스 관리자에서 환불하도록 알린다. 알림은 따로 나가고, Slack 이 받았다고
+     * 확인한 뒤에만 알렸다고 적는다(effect pending → refund, 그 자리의 트랜잭션). 알림이 꺼져 있거나 나가지 못했거나 적지 못했거나
+     * 서버가 멈추면 pending 으로 남아 {@link RenewalWorker} 가 다시 집어 여기로 온다. 그래서 같은 주문의 알림이 드물게 한 번 더 갈 수
+     * 있다 — 알림을 잃는 것보다 낫다. 알림의 실패는 결제 결과를 바꾸지 않는다.
      */
     Charge alertRefund(Payment payment) {
         LOG.error("billing payment approved but not served order={} kind={}", payment.orderId(), payment.kind());
-        refunds.refundNeeded(new RefundNotifier.Refund(payment.orderId(), payment.amount()));
-        repository.markRefundAlerted(payment.orderId(), clock.instant());
+        String orderId = payment.orderId();
+        try {
+            refunds.refundNeeded(new RefundNotifier.Refund(orderId, payment.amount()), () -> recordRefundAlerted(orderId));
+        } catch (RuntimeException e) {
+            LOG.warn("billing refund alert not sent order={} reason={}", orderId, e.getClass().getSimpleName());
+        }
         return Charge.REFUND;
+    }
+
+    /** Slack 이 환불 알림을 받은 뒤 알림을 보낸 스레드에서 부른다. 적지 못하면 pending 으로 남아 스케줄러가 다시 알린다. */
+    private void recordRefundAlerted(String orderId) {
+        try {
+            repository.markRefundAlerted(orderId, clock.instant());
+        } catch (RuntimeException e) {
+            LOG.warn("billing refund alert sent but not recorded order={} reason={}", orderId, e.getClass().getSimpleName());
+        }
     }
 
     /**

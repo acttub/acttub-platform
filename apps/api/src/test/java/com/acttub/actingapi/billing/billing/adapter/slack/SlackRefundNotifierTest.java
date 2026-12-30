@@ -4,17 +4,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.acttub.actingapi.billing.billing.app.RefundNotifier.Refund;
 import com.acttub.actingapi.integration.slack.SupportSlackChannel;
 import com.acttub.actingapi.platform.http.RestClients;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -31,26 +39,55 @@ class SlackRefundNotifierTest {
     }
 
     @Test
-    void postsToWebhookAndSwallowsFailures() throws Exception {
+    void confirmsDeliveryOnlyForA2xxOnTheSenderThread() throws Exception {
         RestClient.Builder builder = RestClients.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo(HOOK)).andExpect(method(HttpMethod.POST))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(ORDER)))
                 .andRespond(withSuccess());
         server.expect(requestTo(HOOK)).andRespond(withServerError());
-        ExecutorService sender = Executors.newSingleThreadExecutor();
+        server.expect(requestTo(HOOK)).andRespond(withStatus(HttpStatus.FOUND));
+        server.expect(requestTo(HOOK)).andRespond(withException(new IOException("connection reset")));
+        ExecutorService sender = Executors.newSingleThreadExecutor(r -> new Thread(r, "slack-test"));
+        CountDownLatch hold = new CountDownLatch(1);
+        sender.execute(() -> {
+            try {
+                hold.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        List<String> delivered = new CopyOnWriteArrayList<>();
         SlackRefundNotifier notifier = new SlackRefundNotifier(new SupportSlackChannel(HOOK, builder, sender));
-        notifier.refundNeeded(new Refund(ORDER, 3900));
-        notifier.refundNeeded(new Refund(ORDER, 3900));
-        sender.shutdown();
+
+        try {
+            for (String label : List.of("2xx", "5xx", "3xx", "network")) {
+                notifier.refundNeeded(new Refund(ORDER, 3900), () -> delivered.add(label + "@" + Thread.currentThread().getName()));
+            }
+            assertThat(delivered).as("보내기 전에는 받았다고 하지 않는다").isEmpty();
+        } finally {
+            hold.countDown();
+            sender.shutdown();
+        }
         assertThat(sender.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         server.verify();
+        assertThat(delivered).containsExactly("2xx@slack-test");
     }
 
     @Test
-    void doesNothingWithoutWebhook() {
-        SupportSlackChannel channel = new SupportSlackChannel("", RestClients.builder(), Executors.newSingleThreadExecutor());
-        new SlackRefundNotifier(channel).refundNeeded(new Refund(ORDER, 3900));
-        assertThat(channel.enabled()).isFalse();
+    void doesNotConfirmWithoutWebhookOrWhenTheSenderRejects() {
+        AtomicInteger delivered = new AtomicInteger();
+        try (ExecutorService sender = Executors.newSingleThreadExecutor()) {
+            SupportSlackChannel off = new SupportSlackChannel("", RestClients.builder(), sender);
+            new SlackRefundNotifier(off).refundNeeded(new Refund(ORDER, 3900), delivered::incrementAndGet);
+            assertThat(off.enabled()).isFalse();
+        }
+
+        ExecutorService stopped = Executors.newSingleThreadExecutor();
+        stopped.shutdown();
+        new SlackRefundNotifier(new SupportSlackChannel(HOOK, RestClients.builder(), stopped))
+                .refundNeeded(new Refund(ORDER, 3900), delivered::incrementAndGet);
+
+        assertThat(delivered).hasValue(0);
     }
 }

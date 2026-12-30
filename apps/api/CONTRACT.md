@@ -1559,7 +1559,8 @@ IP 로 거는 제한(로그인·가입 제출·갱신, 게스트 만들기, 옮�
   갱신·확인·환불 알림을 할 행을 `SKIP LOCKED` 로 집는 점유 셋과 스토어 구독 upsert 는 native SQL 이다(§5-9 목록).
 - 승인된 결제의 효과(SOMA-1284, `PaidPaymentSettleIT`): V116 이 `billing_payments.effect`(text, NULL 허용, CHECK 없음)를 더한다. 승인된 결제는
   `finishFirstPayment`·`finishRenewal` 이 한 트랜잭션에서 done 을 적고 구독을 열거나 기간을 넘긴다. 구독이 바뀌었으면 `served`, 0행이면
-  `pending` 이고 트랜잭션 밖에서 환불 대상으로 알린 뒤 `refund` 로 바꾼다(pending 인 done 만 바꾸는 조건부 UPDATE). 스케줄러는 10분 넘게
+  `pending` 이고 트랜잭션 밖에서 환불 대상으로 알린다. 알림은 따로 나가고, Slack 이 2xx 로 받은 뒤에만 보낸 스레드에서 따로 연
+  트랜잭션으로 `refund` 로 바꾼다(pending 인 done 만 바꾸는 조건부 UPDATE, `RefundNotifier#refundNeeded` 의 `delivered`). 스케줄러는 10분 넘게
   pending 인 결제를 `SKIP LOCKED` 로 집어 다시 알린다. 더하기만 하는 변경이라 옛 서버가 적은 결제는 NULL 이고 집히지 않는다.
 - 토스 호출은 트랜잭션 밖이다(§5-4). 빌링키는 `AccountSecrets` 암호문이고 로그·예외·응답에 싣지 않는다.
 - 무료 한도는 `practice.app.CoachingPlan`·`reading.app.ScriptPlan` Port 를 결제 adapter(`BillingPlanLimits`)가 구현한다. 오류

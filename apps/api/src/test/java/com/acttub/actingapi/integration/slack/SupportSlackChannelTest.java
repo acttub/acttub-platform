@@ -37,6 +37,27 @@ class SupportSlackChannelTest {
     }
 
     @Test
+    void aFailingDeliveredCallbackIsSwallowedAndTheNextPostStillGoes() throws Exception {
+        RestClient.Builder builder = RestClients.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(HOOK)).andRespond(withSuccess());
+        server.expect(requestTo(HOOK)).andRespond(withSuccess());
+        ExecutorService sender = Executors.newSingleThreadExecutor();
+        SupportSlackChannel channel = new SupportSlackChannel(HOOK, builder, sender);
+        java.util.concurrent.atomic.AtomicInteger delivered = new java.util.concurrent.atomic.AtomicInteger();
+
+        channel.post("첫 번째", "test", () -> {
+            throw new IllegalStateException("db down");
+        });
+        channel.post("두 번째", "test", delivered::incrementAndGet);
+        sender.shutdown();
+        assertThat(sender.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+
+        server.verify();
+        assertThat(delivered).hasValue(1);
+    }
+
+    @Test
     void onlySlackHooksAreEnabled() {
         assertThat(new SupportSlackChannel("", RestClients.builder(), Executors.newSingleThreadExecutor()).enabled()).isFalse();
         assertThat(new SupportSlackChannel("https://example.com/x", RestClients.builder(), Executors.newSingleThreadExecutor()).enabled())

@@ -25,7 +25,8 @@ import org.slf4j.LoggerFactory;
  *   <li>canceled·기간 끝남 → expired(빌링키 삭제). 결제하지 않는다.</li>
  *   <li>결과를 모르는 결제 → 그 구독을 같은 점유로 집고 같은 주문 ID 로 다시 묻는다(빌링키가 지워졌으면 승인하지 않고 주문 ID 로
  *   조회만 한다). 성공이면 그 결제의 효과(첫 결제면 active, 자동결제면 다음 기간)를 낸다.</li>
- *   <li>승인됐지만 구독 기간이 되지 못했는데 환불 알림을 적지 않은 결제(알리기 전에 서버가 멈춤) → 환불 대상으로 알린다(SOMA-1284).</li>
+ *   <li>승인됐지만 구독 기간이 되지 못했는데 환불 알림을 적지 않은 결제(알리기 전에 서버가 멈춤, 알림이 꺼져 있거나 Slack 이 받지
+ *   못함, 받은 뒤 적지 못함) → 환불 대상으로 다시 알린다(SOMA-1284).</li>
  * </ul>
  */
 public class RenewalWorker {
@@ -34,7 +35,7 @@ public class RenewalWorker {
     static final Duration UNKNOWN_QUIET = Duration.ofMinutes(10);
     /**
      * 구독 기간이 되지 못한 승인 결제는 마지막으로 고친 뒤 이만큼 지나서 집는다(SOMA-1284). 살아 있는 서버는 done 을 적은 바로 뒤에
-     * 환불 대상으로 알리므로 그때까지 남은 결제는 알리기 전에 멈춘 서버의 것이다.
+     * 환불 대상으로 알리고 Slack 이 받으면 몇 초 안에 적으므로, 그때까지 남은 결제는 알리지 못했거나 적지 못한 것이다.
      */
     static final Duration UNSETTLED_QUIET = Duration.ofMinutes(10);
 

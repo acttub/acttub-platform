@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.acttub.actingapi.billing.billing.app.RefundNotifier;
 import com.acttub.actingapi.billing.billing.app.SubscriptionService.Result;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -139,6 +141,75 @@ class PaidPaymentSettleIT extends WebBillingInterleaving {
         assertThatThrownBy(() -> worker.runOnce()).hasMessage("server stopped");
         String order = toss.calls.getLast();
         assertThat(refunds).hasSize(1);
+
+        clock.advance(Duration.ofMinutes(11));
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(refunds).extracting(RefundNotifier.Refund::orderId).containsExactly(order, order);
+        assertThat(effect(order)).isEqualTo("refund");
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("알림은 따로 나간다: Slack 이 받았다고 답하기 전에는 refund 로 적지 않고, 받은 뒤에야 적는다")
+    void refundIsRecordedOnlyAfterSlackAccepts() {
+        List<Runnable> inFlight = new ArrayList<>();
+        slack = inFlight::add;
+        pastDueReadyToRetry();
+        toss.during = order -> service.cancel(user);
+
+        assertThat(worker.runOnce()).isTrue();
+        String order = toss.calls.getLast();
+        assertThat(refunds).hasSize(1);
+        assertThat(effect(order)).as("Slack 이 아직 답하지 않았다").isEqualTo("pending");
+
+        inFlight.forEach(Runnable::run);
+
+        assertThat(effect(order)).isEqualTo("refund");
+        assertNothingLeft();
+        assertThat(refunds).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Slack 이 받지 못하면(꺼짐·거부·네트워크·5xx) pending 으로 남고, 10분 뒤 스케줄러가 다시 알려 받으면 refund 다")
+    void undeliveredAlertIsRetriedByTheScheduler() {
+        slack = delivered -> { };
+        subscribeActive();
+        clock.advance(Duration.ofDays(31));
+        toss.during = order -> profiles.withdraw(user);
+
+        assertThat(worker.runOnce()).isTrue();
+        String order = toss.calls.getLast();
+        assertThat(refunds).hasSize(1);
+        assertThat(effect(order)).isEqualTo("pending");
+        clock.advance(Duration.ofMinutes(5));
+        assertThat(worker.runOnce()).as("10분이 지나기 전에는 다시 알리지 않는다").isFalse();
+
+        clock.advance(Duration.ofMinutes(6));
+        assertThat(worker.runOnce()).as("Slack 이 여전히 받지 못한다").isTrue();
+        assertThat(effect(order)).isEqualTo("pending");
+
+        slack = Runnable::run;
+        clock.advance(Duration.ofMinutes(11));
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(refunds).extracting(RefundNotifier.Refund::orderId).containsExactly(order, order, order);
+        assertThat(effect(order)).isEqualTo("refund");
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("Slack 이 받은 뒤 refund 를 적지 못해도 결제 흐름은 그대로 끝나고, 스케줄러가 같은 주문을 한 번 더 알린다")
+    void recordFailureAfterDeliveryKeepsItPending() {
+        pastDueReadyToRetry();
+        toss.during = order -> service.cancel(user);
+        before.put("markRefundAlerted", () -> {
+            throw new IllegalStateException("db down");
+        });
+
+        assertThat(worker.runOnce()).isTrue();
+        String order = toss.calls.getLast();
+        assertThat(effect(order)).isEqualTo("pending");
 
         clock.advance(Duration.ofMinutes(11));
         assertThat(worker.runOnce()).isTrue();
