@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useRouter, type Href } from 'expo-router';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle, type ViewInstance } from 'react-native';
 
 import { palette } from '@/constants/palette';
@@ -121,12 +121,12 @@ export function AdSlot({ slot, style, anchored = false, reserve = true, onShownC
     if (!pick?.fallback) networkFailedAt.set(slot, Date.now());
     setFailed(true);
   };
+  const onTimeout = useEffectEvent(failNetwork);
   useEffect(() => {
     if (!waitingNetwork) return undefined;
     // 채움 시간은 AdMob 초기화가 끝나 배너를 붙인 뒤부터 잰다. 초기화가 그 두 배보다 오래 걸리면 그때 접는다.
-    const timer = setTimeout(() => failNetwork(), adMobReady ? NETWORK_FILL_TIMEOUT_MS : NETWORK_FILL_TIMEOUT_MS * 2);
+    const timer = setTimeout(() => onTimeout(), adMobReady ? NETWORK_FILL_TIMEOUT_MS : NETWORK_FILL_TIMEOUT_MS * 2);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitingNetwork, adMobReady]);
 
   useEffect(() => {
@@ -165,9 +165,9 @@ export function AdSlot({ slot, style, anchored = false, reserve = true, onShownC
   const kind = fallback ? 'HOUSE' : failed ? 'NONE' : baseKind;
   // 보이는지 정해졌으면 알린다 — 받는 중(null)에는 알리지 않는다.
   const shown: boolean | null = !request || !loaded ? null : kind !== 'NONE' && !!pick && (kind !== 'NETWORK' || !!banner);
+  const notifyShown = useEffectEvent((value: boolean) => onShownChange?.(value));
   useEffect(() => {
-    if (shown !== null) onShownChange?.(shown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (shown !== null) notifyShown(shown);
   }, [shown]);
   if (!request) return null;
   // 방금 Pro 가 됐으면 이미 받은 광고도 그리지 않는다.

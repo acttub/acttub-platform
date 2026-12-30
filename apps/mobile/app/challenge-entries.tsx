@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { runTask } from '@/lib/run-task';
 import { useKeptChange } from '@/hooks/use-focus-load';
 import { useAppDialog } from '@/components/app-dialog';
 import { KeyboardLift } from '@/components/keyboard-lift';
@@ -68,23 +69,26 @@ export default function ChallengeEntriesScreen() {
 
   const load = useCallback(async () => {
     setError(null);
-    try {
-      // 분류 수는 서버가 전체로 센다. 목록은 20개씩이라 다음 쪽이 있으면 이어 받는다(하루 3개 참여라 길지 않다).
-      const first = await screenApi.listMyChallengeEntries();
-      const all = [...first.entries];
-      let cursor = first.next_cursor;
-      for (let page = 1; cursor && page < MAX_PAGES; page += 1) {
-        const next = await screenApi.listMyChallengeEntries(undefined, cursor);
-        all.push(...next.entries);
-        cursor = next.next_cursor;
-      }
-      setEntries(all);
-      setServerCounts(first.counts);
-      setTruncated(Boolean(cursor));
-    } catch (e) {
-      setEntries([]);
-      setError(browseFailureMessage(browseFailure(e)));
-    }
+    await runTask(
+      async () => {
+        // 분류 수는 서버가 전체로 센다. 목록은 20개씩이라 다음 쪽이 있으면 이어 받는다(하루 3개 참여라 길지 않다).
+        const first = await screenApi.listMyChallengeEntries();
+        const all = [...first.entries];
+        let cursor = first.next_cursor;
+        for (let page = 1; cursor && page < MAX_PAGES; page += 1) {
+          const next = await screenApi.listMyChallengeEntries(undefined, cursor);
+          all.push(...next.entries);
+          cursor = next.next_cursor;
+        }
+        setEntries(all);
+        setServerCounts(first.counts);
+        setTruncated(Boolean(cursor));
+      },
+      (e) => {
+        setEntries([]);
+        setError(browseFailureMessage(browseFailure(e)));
+      },
+    );
   }, []);
 
   useFocusEffect(
@@ -133,8 +137,9 @@ export default function ChallengeEntriesScreen() {
         faceMosaic = choice || undefined;
       }
     }
+    const patch = { visibility: next, ...(faceMosaic ? { face_mosaic: true } : {}) } as const;
     try {
-      await api.updateEntry(entry.id, faceMosaic ? { visibility: next, face_mosaic: true } : { visibility: next });
+      await api.updateEntry(entry.id, patch);
       logEvent('challenge_entry_visibility', { to: next });
       void load();
     } catch (e) {

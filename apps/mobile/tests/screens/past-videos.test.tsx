@@ -83,6 +83,25 @@ test('끝까지 내리면 다음 쪽을 이어 붙인다', async () => {
   expect(listVideos).toHaveBeenCalledTimes(2);
 });
 
+test('다음 쪽을 다시 받는 동안 오류를 걷고 보던 영상을 그대로 둔다', async () => {
+  let finish!: () => void;
+  listVideos
+    .mockResolvedValueOnce({ videos: [video('v1')], next_cursor: 'c1' })
+    .mockRejectedValueOnce(new Error('down'))
+    .mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => resolve({ videos: [video('v2')], next_cursor: null });
+    }));
+  await render(<PastVideosScreen />);
+  await screen.findByTestId('past-video-v1');
+  await act(async () => screen.getByTestId('past-videos').props.onEndReached());
+  await fireEvent.press(await screen.findByRole('button', { name: '다시 시도' }));
+  expect(screen.queryByText('영상을 불러오지 못했어요.')).not.toBeOnTheScreen();
+  expect(tile('v1')).toBeOnTheScreen();
+  expect(listVideos.mock.calls).toEqual([['all', undefined], ['all', 'c1'], ['all', 'c1']]);
+  await act(async () => finish());
+  expect(tile('v2')).toBeOnTheScreen();
+});
+
 test('아무 데도 쓰지 않은 영상은 통째로 지우고 폰의 사본도 지운다', async () => {
   await render(<PastVideosScreen />);
   await screen.findByTestId('past-video-v1');

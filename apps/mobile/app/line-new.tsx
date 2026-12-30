@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { runTask } from '@/lib/run-task';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
@@ -58,23 +59,27 @@ export default function LineNewScreen() {
     lockRef.current = true;
     setSubmitting(true);
     setError(null);
-    try {
-      const body = buildCreateBody('pending', draft);
-      const attempt = attemptFor(attemptRef.current, fingerprintOf(body), newRequestId);
-      attemptRef.current = attempt;
-      const challenge = await api.createChallenge({ ...body, request_id: attempt.requestId });
-      logEvent('challenge_created', { duration: draft.durationDays });
-      // 등록 완료는 대화상자 대신 상세 아래 어두운 안내줄(C4.7)로 알린다.
-      router.replace({ pathname: '/challenge-detail', params: { id: challenge.id, opened: '1' } });
-    } catch (e) {
-      const failure = createFailure(e);
-      // 같은 id 에 다른 본문이면 id 를 버리고 다음 시도에서 새로 만든다.
-      if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
-      setError(createFailureMessage(failure));
-    } finally {
-      lockRef.current = false;
-      setSubmitting(false);
-    }
+    await runTask(
+      async () => {
+        const body = buildCreateBody('pending', draft);
+        const attempt = attemptFor(attemptRef.current, fingerprintOf(body), newRequestId);
+        attemptRef.current = attempt;
+        const challenge = await api.createChallenge({ ...body, request_id: attempt.requestId });
+        logEvent('challenge_created', { duration: draft.durationDays });
+        // 등록 완료는 대화상자 대신 상세 아래 어두운 안내줄(C4.7)로 알린다.
+        router.replace({ pathname: '/challenge-detail', params: { id: challenge.id, opened: '1' } });
+      },
+      (e) => {
+        const failure = createFailure(e);
+        // 같은 id 에 다른 본문이면 id 를 버리고 다음 시도에서 새로 만든다.
+        if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
+        setError(createFailureMessage(failure));
+      },
+      () => {
+        lockRef.current = false;
+        setSubmitting(false);
+      },
+    );
   };
 
   const next = () => {

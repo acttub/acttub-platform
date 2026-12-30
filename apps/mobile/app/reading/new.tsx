@@ -2,11 +2,13 @@ import Feather from '@expo/vector-icons/Feather';
 import { useNavigation, usePreventRemove } from 'expo-router/react-navigation';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { File } from 'expo-file-system';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
 import * as DocumentPicker from 'expo-document-picker';
 
+import { runTask } from '@/lib/run-task';
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { InviteLine } from '@/components/invite-card';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { palette } from '@/constants/palette';
@@ -121,9 +123,7 @@ export default function ReadingNew() {
   // 연습 탭 「대사 익히기」에서 대본 없이 오면(start=sample) 예시 대본 고르기를 펼친 채 연다(SOMA-1269).
   const { sample = '', pick, start } = useLocalSearchParams<{ sample?: string; pick?: string; start?: string }>();
   // 첫 리딩(리딩을 한 번도 끝내지 않은 계정)이면 나눈 뒤 목소리·대본 상세를 건너뛰고 배역 고르기로 간다(10/29). 확인 전이면 기존 흐름.
-  const firstReading = useFirstReading();
-  const firstReadingRef = useRef<boolean | null>(null);
-  firstReadingRef.current = firstReading;
+  const firstReadingRef = useLatestRef(useFirstReading());
   const [input, dispatch] = useReducer(scriptInputReducer, sample, initialScriptInput);
   const [popup, setPopup] = useState<Popup | null>(null);
   const [naming, setNaming] = useState<{ scriptId: string; characterId: string } | null>(null);
@@ -243,27 +243,29 @@ export default function ReadingNew() {
   };
 
   const onPickFile = async () => {
-    try {
-      const res = await DocumentPicker.getDocumentAsync({ type: PICKER_TYPES, copyToCacheDirectory: true });
-      if (res.canceled || !res.assets?.[0]) return;
-      const a = res.assets[0];
-      pickedFiles.current.push(a.uri);
-      void trackTemporaryDeviceFile(a.uri);
-      await upload({ uri: a.uri, name: a.name, size: a.size ?? new File(a.uri).size });
-    } catch (error) {
-      dispatch({ type: 'fileFailed' });
-      failWith(error);
-    }
+    await runTask(
+      async () => {
+        const res = await DocumentPicker.getDocumentAsync({ type: PICKER_TYPES, copyToCacheDirectory: true });
+        if (res.canceled || !res.assets?.[0]) return;
+        const a = res.assets[0];
+        pickedFiles.current.push(a.uri);
+        void trackTemporaryDeviceFile(a.uri);
+        await upload({ uri: a.uri, name: a.name, size: a.size ?? new File(a.uri).size });
+      },
+      (error) => {
+        dispatch({ type: 'fileFailed' });
+        failWith(error);
+      },
+    );
   };
 
   // 리딩 탭 첫 화면의 「내 대본 올리기」로 왔으면 같은 고르기를 한 번 더 보이지 않고 바로 파일 고르기 창을 연다(10/29).
   const pickedOnOpen = useRef(false);
+  const pickFileOnOpen = useEffectEvent(onPickFile);
   useEffect(() => {
     if (pick !== 'file' || pickedOnOpen.current) return;
     pickedOnOpen.current = true;
-    void onPickFile();
-    // 들어올 때 한 번만.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void pickFileOnOpen();
   }, [pick]);
 
   const retryFailed = async (resume: Resume) => {

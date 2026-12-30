@@ -1,6 +1,7 @@
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('@/hooks/use-store-recovery', () => ({ useStoreRecovery: jest.fn() }));
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { createContext, useContext } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -112,6 +113,12 @@ jest.mock('@/components/reconsent-popup', () => ({
 const loadForOwner = pendingAnalysisStore.loadForOwner as jest.Mock;
 let pushListener: ((data: unknown) => void) | null = null;
 let auth: AuthState;
+// 실제 useAuth처럼 구독한 화면에 변경을 알린다. 컴파일러가 부모의 같은 자식을 재사용해도 게이트는 새 값을 읽는다.
+const TestAuth = createContext<AuthState | null>(null);
+function useTestAuth() {
+  return useContext(TestAuth);
+}
+const layout = () => <TestAuth.Provider value={auth}><RootLayout /></TestAuth.Provider>;
 
 const signedIn = (overrides: Partial<AuthState> = {}): AuthState => ({
   status: 'signedIn',
@@ -147,7 +154,7 @@ beforeEach(() => {
   mockRouter.canDismiss.mockReturnValue(false);
   consentGate.open();
   auth = signedIn();
-  (useAuth as jest.Mock).mockImplementation(() => auth);
+  (useAuth as jest.Mock).mockImplementation(useTestAuth);
   loadForOwner.mockResolvedValue(null);
   (onPushTapped as jest.Mock).mockImplementation((fn: (data: unknown) => void) => {
     pushListener = fn;
@@ -168,14 +175,14 @@ afterEach(() => {
 });
 
 async function renderLayout() {
-  const view = await render(<RootLayout />);
+  const view = await render(layout());
   await act(async () => undefined);
   return view;
 }
 
 async function update(next: Partial<AuthState>, view: Awaited<ReturnType<typeof render>>) {
   auth = { ...auth, ...next };
-  await view.rerender(<RootLayout />);
+  await view.rerender(layout());
   await act(async () => undefined);
 }
 

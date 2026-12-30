@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { Button } from '@/components/ui/buttons';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { palette } from '@/constants/palette';
@@ -78,45 +79,51 @@ export function ReadingAfterCard({ sessionId, ready, part }: { sessionId: string
     lockRef.current = true;
     setStarting(true);
     setError(null);
-    try {
-      if (openPracticeId) {
-        router.push({ pathname: '/coach', params: { practiceId: openPracticeId } });
-        return;
-      }
-      requestIdRef.current = requestIdRef.current ?? newRequestId();
-      const practice = await startWithoutVideo({ request_id: requestIdRef.current, reading_session_id: sessionId });
-      // 연습 탭 대본 단계 ③(코칭 받기) — 묶음 id 를 알아 코치 메모를 그 묶음에서 찾는다(lib/practice/scene-takes).
-      const readingScript = getCurrent();
-      if (readingScript) void markSceneCoached(currentFirstUseOwner(), readingScript.id, practice.root_id);
-      // 분석을 기다릴 것이 없어 회차 id 없이 연다 — 코치 화면이 방금 든 회차로 바로 대화한다.
-      router.push({ pathname: '/coach', params: { purpose: 'reading' } });
-    } catch (e) {
-      const code = (e as { code?: unknown } | null)?.code;
-      setError(code === 'reading_voice_not_enough_audio' ? t('reading.voiceCoachNotEnough') : t('reading.voiceCoachFailed'));
-    } finally {
-      lockRef.current = false;
-      setStarting(false);
-    }
+    await runTask(
+      async () => {
+        if (openPracticeId) {
+          router.push({ pathname: '/coach', params: { practiceId: openPracticeId } });
+          return;
+        }
+        requestIdRef.current = requestIdRef.current ?? newRequestId();
+        const practice = await startWithoutVideo({ request_id: requestIdRef.current, reading_session_id: sessionId });
+        // 연습 탭 대본 단계 ③(코칭 받기) — 묶음 id 를 알아 코치 메모를 그 묶음에서 찾는다(lib/practice/scene-takes).
+        const readingScript = getCurrent();
+        if (readingScript) void markSceneCoached(currentFirstUseOwner(), readingScript.id, practice.root_id);
+        // 분석을 기다릴 것이 없어 회차 id 없이 연다 — 코치 화면이 방금 든 회차로 바로 대화한다.
+        router.push({ pathname: '/coach', params: { purpose: 'reading' } });
+      },
+      (e) => {
+        const code = (e as { code?: unknown } | null)?.code;
+        setError(code === 'reading_voice_not_enough_audio' ? t('reading.voiceCoachNotEnough') : t('reading.voiceCoachFailed'));
+      },
+      () => {
+        lockRef.current = false;
+        setStarting(false);
+      },
+    );
   };
 
   const openReport = async () => {
     if (reportLockRef.current) return;
     reportLockRef.current = true;
-    try {
-      let isPro = pro;
-      if (isPro === null) {
-        isPro = await Promise.resolve().then(() => api.billingMe()).then((me) => me?.pro === true, () => false);
-        setPro(isPro);
-      }
-      if (!isPro) {
-        logEvent('reading_pron_report_locked', {});
-        router.push({ pathname: '/pro', params: { from: 'pron' } });
-        return;
-      }
-      router.push({ pathname: '/reading/pronunciation', params: { sessionId } });
-    } finally {
-      reportLockRef.current = false;
-    }
+    await runTask(
+      async () => {
+        let isPro = pro;
+        if (isPro === null) {
+          isPro = await Promise.resolve().then(() => api.billingMe()).then((me) => me?.pro === true, () => false);
+          setPro(isPro);
+        }
+        if (!isPro) {
+          logEvent('reading_pron_report_locked', {});
+          router.push({ pathname: '/pro', params: { from: 'pron' } });
+          return;
+        }
+        router.push({ pathname: '/reading/pronunciation', params: { sessionId } });
+      },
+      (error) => { throw error; },
+      () => reportLockRef.current = false,
+    );
   };
 
   if (!(wantCoach && coachOn) && !(wantReport && reportOn)) return null;

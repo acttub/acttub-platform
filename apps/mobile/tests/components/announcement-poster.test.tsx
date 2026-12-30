@@ -57,6 +57,8 @@ function poster(overrides: Partial<Poster> = {}): Poster {
     image_url: null,
     image_asset: null,
     audio_asset: null,
+    image_bg: null,
+    footnote: null,
     cta_label: null,
     cta_action: 'none',
     cta_target: null,

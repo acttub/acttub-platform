@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { DialogCard, DialogModal } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/text-field';
@@ -29,14 +30,14 @@ export function MonologueNameDialog({
   const save = async () => {
     setBusy(true);
     setFailed(false);
-    try {
-      await updateScriptMeta(target.scriptId, { characters: [{ id: target.characterId, name: next }] });
-      onClose();
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
+    await runTask(
+      async () => {
+        await updateScriptMeta(target.scriptId, { characters: [{ id: target.characterId, name: next }] });
+        onClose();
+      },
+      () => setFailed(true),
+      () => setBusy(false),
+    );
   };
 
   return (

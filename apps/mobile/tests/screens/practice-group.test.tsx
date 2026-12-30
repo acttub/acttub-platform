@@ -484,6 +484,18 @@ test('못 불러오면 오류 화면을 보이고 다시 시도로 다시 읽는
   expect(getGroup).toHaveBeenCalledTimes(2);
 });
 
+test('처음 받다 실패한 뒤 다시 시도할 때는 첫 화면의 뼈대를 다시 그리지 않는다', async () => {
+  let finish!: () => void;
+  getGroup.mockRejectedValueOnce(new Error('down')).mockReturnValueOnce(new Promise((resolve) => {
+    finish = () => resolve(group());
+  }));
+  await render(<PracticeGroupScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: '다시 시도' }));
+  expect(screen.queryByTestId('skeleton')).not.toBeOnTheScreen();
+  await act(async () => finish());
+  expect(screen.getByText('2회')).toBeOnTheScreen();
+});
+
 test('묶음 id 없이 열면 읽지 않고 뼈대 대신 오류 화면을 보인다', async () => {
   mockParams = {};
   await render(<PracticeGroupScreen />);

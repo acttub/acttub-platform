@@ -103,6 +103,8 @@ export function SkeletonRows({
   );
 }
 
+const PORTRAIT_RATIO = 9 / 16;
+
 /**
  * 카드·타일 뼈대(챌린지·영상·오디션처럼 썸네일이 있는 화면).
  * columns: 한 줄 칸 수. aspectRatio: 썸네일 가로/세로 비(세로 영상이면 9/16).
@@ -110,7 +112,7 @@ export function SkeletonRows({
 export function SkeletonCards({
   count = 4,
   columns = 2,
-  aspectRatio = 9 / 16,
+  aspectRatio = PORTRAIT_RATIO,
   caption = true,
   style,
 }: {

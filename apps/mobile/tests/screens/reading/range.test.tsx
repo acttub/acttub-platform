@@ -271,6 +271,21 @@ test('연습한 적이 있으면 최근 구간을 먼저 보이고 가장 최근
   await waitFor(() => expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ my_character_ids: ['c1'], start_line_id: 'l7', end_line_id: 'l8' })));
 });
 
+test('최근 구간을 띄운 채로 날짜가 바뀌면 다시 그릴 때 오늘이 어제로 바뀐다', async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 25, 23, 59) });
+  try {
+    const { server } = await openFixtureScript({ ...TWO_SCENES, last_session: LAST_SESSION });
+    server.listSessions.mockResolvedValue({ sessions: [sessionCard({ started_at: new Date().toISOString() })] });
+    await render(<ReadingRange />);
+    expect(await screen.findByText(/회차 · 오늘/)).toBeOnTheScreen();
+    jest.setSystemTime(new Date(2026, 11, 26, 0, 1));
+    await screen.rerender(<ReadingRange />);
+    expect(screen.getByText(/회차 · 어제/)).toBeOnTheScreen();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('최근 연습 탭에 처음부터 끝까지를 고르면 그 구간으로 바꾼다', async () => {
   const startedAt = new Date().toISOString();
   const { server } = await openFixtureScript({ ...TWO_SCENES, last_session: LAST_SESSION });

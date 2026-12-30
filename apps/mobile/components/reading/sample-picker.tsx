@@ -2,6 +2,8 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
+import { runTask } from '@/lib/run-task';
 import { useAppDialog } from '@/components/app-dialog';
 import { Chip } from '@/components/ui/chip';
 import { palette } from '@/constants/palette';
@@ -31,9 +33,7 @@ type Options = {
  */
 export function useSamplePicker({ onNeedName, onLocal }: Options) {
   const router = useRouter();
-  const firstReading = useFirstReading();
-  const firstReadingRef = useRef<boolean | null>(null);
-  firstReadingRef.current = firstReading;
+  const firstReadingRef = useLatestRef(useFirstReading());
   const { alert, dialog } = useAppDialog();
   const [list, setList] = useState<ExampleList>(localExamples);
   const [pickedId, setPickedId] = useState<string>(() => localExamples().examples[0].id);
@@ -63,24 +63,29 @@ export function useSamplePicker({ onNeedName, onLocal }: Options) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    try {
-      const requestId = (requestIds.current[id] ??= newRequestId());
-      const { script_id } = await api.startReadingExample(id, { request_id: requestId });
-      const saved = await loadIntoCurrent(script_id);
-      if (!alive.current) return;
-      if (!saved) return fail(t('errors.network'));
-      // 대본 넣기 끝과 같은 길 — 이름 없는 독백은 이름부터, 아니면 대본 상세(SOMA-597).
-      const solo = saved.characters.filter((c) => !isGroupCharacter(c));
-      if (isMonologue(saved.characters) && solo[0].unnamed) return onNeedName({ scriptId: saved.id, characterId: solo[0].id });
-      // 첫 리딩이면 대본 상세·구간을 건너뛰고 배역만 고른다(10/29).
-      if (firstReadingRef.current) return router.replace(FIRST_READING_HREF);
-      router.replace('/reading/detail');
-    } catch (error) {
-      if (alive.current) fail(scriptErrorMessage(error));
-    } finally {
-      busyRef.current = false;
-      if (alive.current) setBusy(false);
-    }
+    await runTask(
+      async () => {
+        const requestId = requestIds.current[id] ?? newRequestId();
+        requestIds.current[id] = requestId;
+        const { script_id } = await api.startReadingExample(id, { request_id: requestId });
+        const saved = await loadIntoCurrent(script_id);
+        if (!alive.current) return;
+        if (!saved) return fail(t('errors.network'));
+        // 대본 넣기 끝과 같은 길 — 이름 없는 독백은 이름부터, 아니면 대본 상세(SOMA-597).
+        const solo = saved.characters.filter((c) => !isGroupCharacter(c));
+        if (isMonologue(saved.characters) && solo[0].unnamed) return onNeedName({ scriptId: saved.id, characterId: solo[0].id });
+        // 첫 리딩이면 대본 상세·구간을 건너뛰고 배역만 고른다(10/29).
+        if (firstReadingRef.current) return router.replace(FIRST_READING_HREF);
+        router.replace('/reading/detail');
+      },
+      (error) => {
+        if (alive.current) fail(scriptErrorMessage(error));
+      },
+      () => {
+        busyRef.current = false;
+        if (alive.current) setBusy(false);
+      },
+    );
   };
 
   const confirm = () => {

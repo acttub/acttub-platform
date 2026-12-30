@@ -2,6 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { LineEditSheet } from '@/components/line-edit-sheet';
 import { TextButton } from '@/components/ui/buttons';
@@ -44,16 +45,18 @@ export default function ReadingRoleEdit() {
     if (!name) return setError(t('reading.roleEditNameInvalid'));
     setSaving(true);
     setError(null);
-    try {
-      await updateScriptMeta(script.id, { characters: [{ id: character.id, name }] });
-      setScript(getCurrent());
-      setRenaming(null);
-    } catch (e) {
-      const kind = classifyUnprocessable(e);
-      setError(t(kind?.kind === 'reason' && kind.code === 'invalid_characters' ? 'reading.roleEditNameInvalid' : 'reading.lineEditFailed'));
-    } finally {
-      setSaving(false);
-    }
+    await runTask(
+      async () => {
+        await updateScriptMeta(script.id, { characters: [{ id: character.id, name }] });
+        setScript(getCurrent());
+        setRenaming(null);
+      },
+      (e) => {
+        const kind = classifyUnprocessable(e);
+        setError(t(kind?.kind === 'reason' && kind.code === 'invalid_characters' ? 'reading.roleEditNameInvalid' : 'reading.lineEditFailed'));
+      },
+      () => setSaving(false),
+    );
   };
 
   const openEditor = (index: number) => {

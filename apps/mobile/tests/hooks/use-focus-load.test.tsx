@@ -88,3 +88,20 @@ test('다 받은 화면은 돌아와도 다시 받지 않지만, 떠나 있는 �
   await enter();
   expect(load).toHaveBeenCalledTimes(3);
 });
+
+test('같은 조건이면 다시 그려도 요청을 이어가고 조건이 바뀌면 앞 요청을 버린다', async () => {
+  const requests: { id: string; alive: () => boolean }[] = [];
+  const view = await renderHook((id: string) => useFocusLoad((alive) => {
+    requests.push({ id, alive });
+  }, [id]), { initialProps: 'a' });
+
+  await view.rerender('a');
+  expect(requests).toHaveLength(1);
+  expect(requests[0].alive()).toBe(true);
+  await view.rerender('b');
+  expect(requests.map(({ id }) => id)).toEqual(['a', 'b']);
+  expect(requests[0].alive()).toBe(false);
+  expect(requests[1].alive()).toBe(true);
+  await view.unmount();
+  expect(requests[1].alive()).toBe(false);
+});

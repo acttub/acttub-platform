@@ -1,13 +1,12 @@
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
 import { TextButton } from '@/components/ui/buttons';
 import { DefaultAvatar } from '@/components/ui/default-avatar';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { usePagedList } from '@/hooks/use-paged-list';
@@ -61,9 +60,12 @@ export default function NotificationsScreen() {
 
   useFocusEffect(load);
 
-  const open = async (group: NotificationGroup) => {
+  const read = (body: Parameters<typeof api.readNotifications>[0]) =>
+    void api.readNotifications(body).then(refreshUnreadNotifications, () => undefined);
+
+  const open = (group: NotificationGroup) => {
     setItems((prev) => markGroupRead(prev, group.group_key));
-    void api.readNotifications({ group_keys: [group.group_key] }).then(refreshUnreadNotifications, () => undefined);
+    read({ group_keys: [group.group_key] });
     const target = targetOf(group);
     logEvent('notification_open', { kind: group.kind, target: target.kind });
     if (target.kind === 'unavailable') {
@@ -81,26 +83,23 @@ export default function NotificationsScreen() {
     router.push({ pathname: '/challenge-play', params: { id: target.challengeId, entryId: target.entryId } });
   };
 
-  const readAll = async () => {
+  const readAll = () => {
     const newest = groups?.[0];
     if (!newest) return;
     setItems((prev) => markAllRead(prev, { at: newest.latest_at, groupKey: newest.group_key }));
-    await api
-      .readNotifications({ all_before: { created_at: newest.latest_at, id: newest.group_key } })
-      .then(refreshUnreadNotifications, () => undefined);
+    read({ all_before: { created_at: newest.latest_at, id: newest.group_key } });
   };
 
   const pushOffNotice = toggleOffNotice(pushEnabled);
   const pushOff = pushOffNotice ? <NoticeBand compact icon="bell-off" message={pushOffNotice} /> : null;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <Screen
+      title={t('notifications.title')}
+      edges={['top']}
+      back={{ phLabel: 'notifications_back' }}
+      right={groups?.some((group) => !group.read) ? <TextButton tone="accent" label={t('notifications.markAll')} onPress={readAll} /> : undefined}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader
-        title={t('notifications.title')}
-        left={<NavBackButton onPress={() => router.back()} phLabel="notifications_back" />}
-        right={groups?.some((group) => !group.read) ? <TextButton tone="accent" label={t('notifications.markAll')} onPress={() => void readAll()} /> : undefined}
-      />
 
       {error && !groups ? (
         <StatusScreen title={t('notifications.loadFail')} body={t('common.checkConnection')} primary={{ label: t('common.retry'), onPress: load }} />
@@ -128,7 +127,7 @@ export default function NotificationsScreen() {
             <Pressable
               ph-label="notifications_row"
               style={[styles.row, index > 0 && styles.divider]}
-              onPress={() => void open(group)}
+              onPress={() => open(group)}
               accessibilityRole="button">
               {/* 알림함은 모든 알림에 민트 기본 얼굴(디자인 시스템 pen 「의도된 차이」). */}
               <DefaultAvatar size={40} radius={20} />
@@ -144,13 +143,12 @@ export default function NotificationsScreen() {
         />
       )}
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   skeletonFlush: { paddingHorizontal: 0 },
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[10] },
   head: { gap: space[2], paddingBottom: space[2] },
   row: { minHeight: 80, flexDirection: 'row', alignItems: 'center', gap: space[3] },

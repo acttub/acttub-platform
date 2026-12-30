@@ -149,17 +149,12 @@ function RootNavigator() {
   } = useGlobalSearchParams<BootstrapRecoveryParams>();
   const router = useRouter();
   const hasConsentGate = consentEntry.status !== 'allowed';
-  const consentGateRef = useRef({
-    active: hasConsentGate,
-    generation: 0,
-  });
-  if (consentGateRef.current.active !== hasConsentGate) {
-    consentGateRef.current = {
-      active: hasConsentGate,
-      generation: consentGateRef.current.generation + 1,
-    };
+  // 동의 화면이 열리거나 닫히면 이전에 시작한 복구 결과를 새 화면에서 쓰지 않는다.
+  const [gate, setGate] = useState({ active: hasConsentGate, generation: 0 });
+  if (gate.active !== hasConsentGate) {
+    setGate({ active: hasConsentGate, generation: gate.generation + 1 });
   }
-  const consentGate = consentGateRef.current.generation;
+  const consentGate = gate.generation;
   // 화면을 녹화하는 PostHog(lib/posthog.ts). 지난번에 통과한 것으로 먼저 연 동안에는 entry 가 비어 있어 켜지 않는다.
   const consented = consentEntry.status === 'allowed' && !!consentEntry.entry;
   useEffect(() => {

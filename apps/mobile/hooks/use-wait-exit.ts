@@ -24,11 +24,6 @@ export function useWaitExit(
 ): () => void {
   const router = useRouter();
   const navigation = useNavigation();
-  usePreventRemove(waiting, ({ data, repeat }) => {
-    const back = data.action.type === 'GO_BACK' || data.action.type === 'POP';
-    if (back) leaveToTab(repeat);
-    else repeat();
-  });
   // backToTabBelow 이고 바로 아래가 탭 화면이면(프로필·홈에서 하던 코칭을 바로 연 경우) 그 탭으로 그냥 돌아간다 — 코칭 탭으로
   // 보내면 들어온 곳이 아닌 데로 가 어색했다(11/2 QA). 중간 화면(올리기 등)을 거쳐 왔으면 일을 시작한 탭으로 보낸다.
   function belowIsTabs(): boolean {
@@ -48,5 +43,10 @@ export function useWaitExit(
       router.dismissTo(tab);
     })();
   }
+  usePreventRemove(waiting, ({ data, repeat }) => {
+    const back = data.action.type === 'GO_BACK' || data.action.type === 'POP';
+    if (back) leaveToTab(repeat);
+    else repeat();
+  });
   return () => leaveToTab();
 }

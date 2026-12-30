@@ -3,6 +3,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { ReadingNoScript } from '@/components/reading/no-script';
@@ -123,12 +124,22 @@ export default function ReadingRoles() {
     engine.stop();
   };
 
+  /** 예시 음성으로 미리 듣기 — 그 배역의 예시 목소리와 같은 프리셋일 때 첫 대사 음성 파일. 아니면 null. */
+  const exampleSampleUri = async (characterId: string, preset: VoicePreset): Promise<string | null> => {
+    const name = characters.find((c) => c.id === characterId)?.name;
+    const audio = await loadExampleAudio(script.id);
+    if (!audio || !name || audio.voices[name] !== preset) return null;
+    const index = script.lines.findIndex((l, i) => l.type === 'dialogue' && l.role === name && audio.lines.has(script.lineIds[i]));
+    if (index < 0) return null;
+    return exampleLineUri(audio, script.lineIds[index]).catch(() => null);
+  };
+
   const preview = async (characterId: string, preset: VoicePreset) => {
     stopPreview();
     const run = previewRun.current;
     const current = () => run === previewRun.current;
     setPreviewing(characterId);
-    try {
+    const playPreview = async () => {
       const heardOn = await voiceEngine;
       if (heardOn === 'device' && (engine.isReady() || assetsPresent(activeVariant(), 'M1'))) {
         await engine.ensureReady(() => {});
@@ -143,21 +154,16 @@ export default function ReadingRoles() {
           void alert({ title: t('reading.voicePreviewFailedTitle'), message: t('reading.voicePreviewNotReady') });
         }
       }
-    } catch {
-      if (current()) void alert({ title: t('reading.voicePreviewFailedTitle'), message: t('reading.voicePreviewNotReady') });
-    } finally {
-      if (current()) setPreviewing(null);
-    }
-  };
-
-  /** 예시 음성으로 미리 듣기 — 그 배역의 예시 목소리와 같은 프리셋일 때 첫 대사 음성 파일. 아니면 null. */
-  const exampleSampleUri = async (characterId: string, preset: VoicePreset): Promise<string | null> => {
-    const name = characters.find((c) => c.id === characterId)?.name;
-    const audio = await loadExampleAudio(script.id);
-    if (!audio || !name || audio.voices[name] !== preset) return null;
-    const index = script.lines.findIndex((l, i) => l.type === 'dialogue' && l.role === name && audio.lines.has(script.lineIds[i]));
-    if (index < 0) return null;
-    return exampleLineUri(audio, script.lineIds[index]).catch(() => null);
+    };
+    await runTask(
+      playPreview,
+      () => {
+        if (current()) void alert({ title: t('reading.voicePreviewFailedTitle'), message: t('reading.voicePreviewNotReady') });
+      },
+      () => {
+        if (current()) setPreviewing(null);
+      },
+    );
   };
 
   const togglePreview = (characterId: string) => {
@@ -190,15 +196,17 @@ export default function ReadingRoles() {
     const changes = voiceChanges(characters, chosen);
     if (changes.length > 0) {
       setSaving(true);
-      try {
-        await updateScriptMeta(script.id, { characters: changes });
-      } catch {
-        savingRef.current = false;
-        void alert({ title: t('reading.voiceSaveFailedTitle'), message: t('reading.voiceSaveFailed') });
-        return;
-      } finally {
-        setSaving(false);
-      }
+      const saved = await runTask(
+        async () => {
+          await updateScriptMeta(script.id, { characters: changes });
+        },
+        () => {
+          savingRef.current = false;
+          void alert({ title: t('reading.voiceSaveFailedTitle'), message: t('reading.voiceSaveFailed') });
+        },
+        () => setSaving(false),
+      );
+      if (!saved) return;
     }
     if (!fromNew) {
       router.back();

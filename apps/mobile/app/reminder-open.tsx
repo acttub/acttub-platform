@@ -28,13 +28,14 @@ type Route = Parameters<ReturnType<typeof useRouter>['replace']>[0];
 export default function ReminderOpenScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ kind?: string; id?: string }>();
-  const kind = typeof params.kind === 'string' ? params.kind : '';
-  const id = typeof params.id === 'string' ? params.id : '';
-
   const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  // 들어올 때와 「다시 시도」 때만 연다. 그때 받은 알림과 이동 경로를 한 번의 요청으로 묶는다.
+  const [request, setRequest] = useState({ params, router });
 
   useEffect(() => {
+    const { params, router } = request;
+    const kind = typeof params.kind === 'string' ? params.kind : '';
+    const id = typeof params.id === 'string' ? params.id : '';
     let alive = true;
     const go = (route: string, result: 'opened' | 'home') => {
       if (!alive) return;
@@ -60,13 +61,11 @@ export default function ReminderOpenScreen() {
     return () => {
       alive = false;
     };
-    // 들어올 때와 「다시 시도」 때만 연다 — 같은 알림으로 다시 들어오면 새 화면이 뜬다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
+  }, [request]);
 
   const retry = () => {
     setFailed(false);
-    setAttempt((n) => n + 1);
+    setRequest({ params, router });
   };
 
   return (
@@ -90,14 +89,10 @@ export default function ReminderOpenScreen() {
 }
 
 async function resolve(kind: ReminderOpenKind, id: string): Promise<string | null> {
-  if (kind === 'unread_script') {
+  if (kind === 'unread_script' || kind === 'script_ready') {
     await openIntoCurrent(id);
-    return '/reading/detail';
-  }
-  if (kind === 'script_ready') {
-    // 나누기 화면에서 바로 넘어갈 때와 같은 다음 단계(목소리 정하기, 저장하면 대본 상세).
-    await openIntoCurrent(id);
-    return '/reading/roles?from=new';
+    // 나누기가 끝났으면 목소리 정하기로, 안 읽은 대본은 리딩 준비 화면으로 간다.
+    return kind === 'script_ready' ? '/reading/roles?from=new' : '/reading/detail';
   }
   if (kind === 'pending_video') {
     const video = await api.getVideo(id);

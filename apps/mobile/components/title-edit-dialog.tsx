@@ -2,6 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { DialogButtons, DialogCard, DialogModal } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
@@ -36,14 +37,14 @@ export function TitleEditDialog({
   const save = async () => {
     setBusy(true);
     setFailed(false);
-    try {
-      await updateScriptMeta(script.id, { title: next });
-      onClose(true);
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
+    await runTask(
+      async () => {
+        await updateScriptMeta(script.id, { title: next });
+        onClose(true);
+      },
+      () => setFailed(true),
+      () => setBusy(false),
+    );
   };
 
   return (

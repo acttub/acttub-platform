@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { runTask } from '@/lib/run-task';
 import { DEFAULT_AVATAR_GONE, UserAvatar } from '@/components/ui/default-avatar';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { ChatComposer } from '@/components/ui/chat-composer';
@@ -98,17 +99,17 @@ export function ChallengeCommentsSheet({
     const body = buildCommentBody('pending', draft);
     const next = attemptFor(attempt, body.body, newRequestId);
     setAttempt(next);
-    try {
-      const created = await api.createComment(entryId, { ...body, request_id: next.requestId });
-      setItems((prev) => [created, ...prev]);
-      onCountChange(1);
-      setDraft('');
-      setAttempt(null);
-    } catch (e) {
-      setError(reactFailureMessage(reactFailure(e)));
-    } finally {
-      setSending(false);
-    }
+    await runTask(
+      async () => {
+        const created = await api.createComment(entryId, { ...body, request_id: next.requestId });
+        setItems((prev) => [created, ...prev]);
+        onCountChange(1);
+        setDraft('');
+        setAttempt(null);
+      },
+      (e) => setError(reactFailureMessage(reactFailure(e))),
+      () => setSending(false),
+    );
   };
 
   // 지우면 되돌릴 수 없으니 한 번 묻는다(UX 가이드 3절, 10/28 폰 확인 — 누르자마자 지워졌다).

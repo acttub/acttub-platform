@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
+import { runTask } from '@/lib/run-task';
 import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
 import { PageModal } from '@/components/ui/page-modal';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
@@ -125,8 +127,7 @@ export function EntryShareSheet({
   const insets = useSafeAreaInsets();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 페이지를 닫으면 기다리던 프레임 영상을 더 묻지 않고, 늦게 온 결과를 안내하지 않는다.
-  const open = useRef(visible);
-  open.current = visible;
+  const open = useLatestRef(visible);
   const pickable = entry != null && canPickFrame(entry);
   const entryId = entry?.id;
 
@@ -247,14 +248,16 @@ export function EntryShareSheet({
     }
     setBusy('prepare');
     let uri: string | null = null;
-    try {
-      await api.getShareFramePreview(entry.id, DEFAULT_SHARE_FRAME);
-      uri = await prepareVideoFile(await api.getEntry(entry.id), videoDeps);
-    } catch {
-      uri = null;
-    } finally {
-      setBusy(null);
-    }
+    await runTask(
+      async () => {
+        await api.getShareFramePreview(entry.id, DEFAULT_SHARE_FRAME);
+        uri = await prepareVideoFile(await api.getEntry(entry.id), videoDeps);
+      },
+      () => {
+        uri = null;
+      },
+      () => setBusy(null),
+    );
     if (uri) await openSystemShareWithVideo(uri, message);
     else await openSystemShare(message);
   };
@@ -281,17 +284,19 @@ export function EntryShareSheet({
     logEvent('challenge_share_save', { id: entry.id, frame: chosen });
     setNotice(null);
     let uri: string | null = null;
-    try {
-      uri = await prepareFile('save');
-      setBusy('save');
-      await saveVideoToLibrary(uri);
-      toast(t('entryShare.saved'));
-    } catch (e) {
-      fail(e, () => void onSave());
-    } finally {
-      if (uri) videoDeps.remove?.(uri);
-      setBusy(null);
-    }
+    await runTask(
+      async () => {
+        uri = await prepareFile('save');
+        setBusy('save');
+        await saveVideoToLibrary(uri);
+        toast(t('entryShare.saved'));
+      },
+      (e) => fail(e, () => void onSave()),
+      () => {
+        if (uri) videoDeps.remove?.(uri);
+        setBusy(null);
+      },
+    );
   };
 
   return (

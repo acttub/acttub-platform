@@ -191,43 +191,42 @@ export function showRewarded(
   });
 }
 
-export function useFullScreenAd():(slot: FullScreenSlotKey) => Promise<FullScreenResult> {
+async function showIfDue(slot: FullScreenSlotKey, firstTime: ReturnType<typeof getFirstTimeState>): Promise<FullScreenResult> {
+  if (showing || Platform.OS === 'web') return 'skipped';
+  const unit = interstitialUnitFor(Platform.OS === 'ios' ? 'ios' : 'android', API_URL);
+  if (!unit || !isAdMobReady()) return 'skipped';
+  if (!fullScreenDue({ firstTime, lastShownAt, now: Date.now() })) return 'skipped';
+  showing = true;
+  try {
+    const pick = await api.getAdSlot(slot).catch(() => null);
+    if (pick?.kind !== 'NETWORK') return 'skipped';
+    // 나이별 요청 설정(청소년이면 비맞춤)은 앱이 프로필을 받을 때마다 광고 모듈에 걸어 둔 값을 쓴다
+    // 광고 뒤 이탈을 재려고 열림·보는 중 나감·닫힘을 남긴다(SOMA-1129). 열림만 있고 닫힘이 없으면 광고를 보다 앱을 끈 것이다.
+    let watch: AdWatch | null = null;
+    const result = await showInterstitial(unit, nonPersonalizedAdsOnly(), undefined, {
+      onOpened: () => logEvent('ad_full_screen_opened', { slot }),
+      onLeftApp: (watchedMs) => logEvent('ad_full_screen_left', { slot, watched_ms: watchedMs }),
+      onDone: (done) => {
+        watch = done;
+      },
+    });
+    if (result === 'shown') {
+      lastShownAt = Date.now();
+      const seen = watch as AdWatch | null;
+      logEvent('ad_full_screen_shown', {
+        slot,
+        ...(seen?.watchedMs != null ? { watched_ms: seen.watchedMs } : {}),
+        clicked: seen?.clicked ?? false,
+        left_app: seen?.leftApp ?? false,
+      });
+    }
+    return result;
+  } finally {
+    showing = false;
+  }
+}
+
+export function useFullScreenAd(): (slot: FullScreenSlotKey) => Promise<FullScreenResult> {
   const firstTimeAtStart = useRef(getFirstTimeState());
-  return useCallback(
-    async (slot: FullScreenSlotKey) => {
-      if (showing || Platform.OS === 'web') return 'skipped';
-      const unit = interstitialUnitFor(Platform.OS === 'ios' ? 'ios' : 'android', API_URL);
-      if (!unit || !isAdMobReady()) return 'skipped';
-      if (!fullScreenDue({ firstTime: firstTimeAtStart.current, lastShownAt, now: Date.now() })) return 'skipped';
-      showing = true;
-      try {
-        const pick = await api.getAdSlot(slot).catch(() => null);
-        if (pick?.kind !== 'NETWORK') return 'skipped';
-        // 나이별 요청 설정(청소년이면 비맞춤)은 앱이 프로필을 받을 때마다 광고 모듈에 걸어 둔 값을 쓴다
-        // 광고 뒤 이탈을 재려고 열림·보는 중 나감·닫힘을 남긴다(SOMA-1129). 열림만 있고 닫힘이 없으면 광고를 보다 앱을 끈 것이다.
-        let watch: AdWatch | null = null;
-        const result = await showInterstitial(unit, nonPersonalizedAdsOnly(), undefined, {
-          onOpened: () => logEvent('ad_full_screen_opened', { slot }),
-          onLeftApp: (watchedMs) => logEvent('ad_full_screen_left', { slot, watched_ms: watchedMs }),
-          onDone: (done) => {
-            watch = done;
-          },
-        });
-        if (result === 'shown') {
-          lastShownAt = Date.now();
-          const seen = watch as AdWatch | null;
-          logEvent('ad_full_screen_shown', {
-            slot,
-            ...(seen?.watchedMs != null ? { watched_ms: seen.watchedMs } : {}),
-            clicked: seen?.clicked ?? false,
-            left_app: seen?.leftApp ?? false,
-          });
-        }
-        return result;
-      } finally {
-        showing = false;
-      }
-    },
-    [],
-  );
+  return useCallback((slot: FullScreenSlotKey) => showIfDue(slot, firstTimeAtStart.current), []);
 }

@@ -8,13 +8,17 @@
  *
  * 네이티브 모듈 없이 성립하는 부분만 여기 산다(notifications.ts 가 API 를 넣어 쓴다).
  */
-export type PushOpenRecord = {
-  kind: string;
-  reminder_kind?: string;
-  template_id?: string;
-};
+import type { Schema } from '@/lib/api/schema';
 
-export type PushOpenBody = PushOpenRecord & { platform: 'ios' | 'android' };
+type PushOpenBody = Schema<'RecordPushOpenRequest'>;
+type PushOpenRecord = Omit<PushOpenBody, 'platform'>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 연습·챌린지·게시판 모두 푸시의 대상 번호를 주소에 넣기 전에 확인한다. */
+export function pushId(value: unknown): string | null {
+  return typeof value === 'string' && UUID.test(value) ? value : null;
+}
 
 /** 서버 한도(kind 40, reminder_kind 40, template_id 60). */
 const LIMITS = { kind: 40, reminder_kind: 40, template_id: 60 } as const;
@@ -39,44 +43,35 @@ export function pushOpenRecord(data: unknown): PushOpenRecord | null {
   return record;
 }
 
-export type PushOpenRecorder = {
-  /** 탭 하나를 알린다. identifier 가 있으면 같은 것은 한 번만 센다. */
-  capture(identifier: string | null | undefined, data: unknown): void;
-  /** 로그인한 회원이 있으면 true, 없으면 false. 켜지는 순간 밀린 것을 보낸다. */
-  setSignedIn(signedIn: boolean): void;
-};
-
 export function createPushOpenRecorder(deps: {
   send: (body: PushOpenBody) => Promise<unknown>;
   platform: () => 'ios' | 'android' | null;
-}): PushOpenRecorder {
+}) {
   const seen = new Set<string>();
   const pending: PushOpenRecord[] = [];
   let signedIn = false;
 
-  const fire = (record: PushOpenRecord): void => {
-    const platform = deps.platform();
-    const body: PushOpenBody = platform ? { ...record, platform } : (record as PushOpenBody);
-    // 기다리지 않는다. 한 번 실패하면 한 번만 다시 보내고, 그래도 안 되면 버린다.
-    void (async () => {
+  const fire = async (body: PushOpenBody) => {
+    // 측정이라 기다리지 않는다. 한 번 실패하면 한 번만 더 보내고, 그래도 안 되면 버린다.
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
         await deps.send(body);
-      } catch {
-        try {
-          await deps.send(body);
-        } catch {
-          // 측정이라 삼킨다.
-        }
-      }
-    })();
+        return;
+      } catch {}
+    }
   };
 
   const flush = (): void => {
-    while (signedIn && pending.length > 0) fire(pending.shift()!);
+    while (signedIn && pending.length > 0) {
+      const record = pending.shift()!;
+      const platform = deps.platform();
+      void fire(platform ? { ...record, platform } : record);
+    }
   };
 
   return {
-    capture(identifier, data) {
+    /** 같은 알림 식별자는 한 번만 센다. */
+    capture(identifier: string | null | undefined, data: unknown) {
       if (identifier) {
         if (seen.has(identifier)) return;
         seen.add(identifier);
@@ -87,7 +82,8 @@ export function createPushOpenRecorder(deps: {
       while (pending.length > MAX_PENDING) pending.shift();
       flush();
     },
-    setSignedIn(next) {
+    /** 로그인하는 순간 밀린 것을 보낸다. */
+    setSignedIn(next: boolean) {
       signedIn = next;
       flush();
     },

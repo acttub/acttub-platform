@@ -18,6 +18,7 @@ import {
   type MeResponse,
   type TokenPair,
 } from '@/lib/api';
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { ApiError, type MaintenanceNotice } from '@/lib/api-request';
 import type { ProfileGateStatus } from '@/lib/app-bootstrap';
 import { forgetPassedGate, readPassedGate, rememberPassedGate } from '@/lib/passed-gate';
@@ -253,9 +254,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const generation = ++consentLoadGeneration.current;
       setConsentEntry({ status: 'checking', entry: null, error: null });
       try {
-        const entry = refresh
-          ? await consentEntrySession.refresh()
-          : await consentEntrySession.readOnce();
+        let entry: ConsentEntryResponse;
+        if (refresh) entry = await consentEntrySession.refresh();
+        else entry = await consentEntrySession.readOnce();
         if (generation === consentLoadGeneration.current) {
           // allowed 가 되는 순간 붙잡은 요청을 바로 보낸다(SOMA-1155). '동의 필요'라고 닫지는 않는다 — 묻기 시작부터 막기
           // 시작까지는 서버가 요청을 통과시킨다. 닫는 것은 팝업이 떠 있을 때(app/_layout)와 요청이 막혔을 때다(SOMA-1194).
@@ -315,13 +316,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 오프라인으로 앱을 켜면 동의와 프로필을 둘 다 못 읽는다. 동의 팝업에서 다시 시도해 통과하면 프로필도 함께
   // 다시 읽는다 — 전에는 「프로필을 불러오지 못했어요」에서 한 번 더 눌러야 했다(11/2 폰 QA).
-  const profileStatusRef = useRef(profile.status);
-  profileStatusRef.current = profile.status;
+  const profileStatusRef = useLatestRef(profile.status);
   const refreshConsentEntry = useCallback(async () => {
     const entry = await loadConsentEntry({ refresh: true });
     if (profileStatusRef.current === 'error') void reloadProfile();
     return entry;
-  }, [loadConsentEntry, reloadProfile]);
+  }, [loadConsentEntry, profileStatusRef, reloadProfile]);
 
   const resetProfile = useCallback(() => {
     profileLoadGeneration.current += 1;
@@ -333,8 +333,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 바뀔 때만 반영한다. 거치면 게이트 세대·복구(app/_layout)와 게이트 통과 효과(알림 동기화·업로드 비우기 등)가 돌아올 때마다 다시
   // 돈다. 실패하면 아무것도 바꾸지 않는다. 다만 그사이 요청이 막혀 게이트가 닫혔는데 allowed 로 알아 팝업도 없으면 붙잡힌 요청이 풀릴
   // 길이 없으니, 보이는 길로 다시 읽어 팝업을 띄운다.
-  const consentStatusRef = useRef(consentEntry.status);
-  consentStatusRef.current = consentEntry.status;
+  const consentStatusRef = useLatestRef(consentEntry.status);
   const recheckConsentEntryQuietly = useCallback(async () => {
     const generation = consentLoadGeneration.current;
     try {
@@ -357,7 +356,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void loadConsentEntry({ refresh: true }).catch(() => undefined);
       }
     }
-  }, [consentEntrySession, loadConsentEntry, openConsentGate]);
+  }, [consentEntrySession, consentStatusRef, loadConsentEntry, openConsentGate]);
 
   /** 홈을 먼저 그린 뒤 내 정보를 확인한다. 같으면 아무것도 바꾸지 않는다. */
   const recheckMeQuietly = useCallback(async (shown: MeResponse) => {
@@ -444,7 +443,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubDeactivated();
       unsubStoredUser();
     };
-  }, [applyMe, loadConsentEntry, openConsentGate, recheckConsentEntryQuietly, recheckMeQuietly, reloadProfile, resetConsentEntry, resetProfile]);
+  }, [applyMe, loadConsentEntry, openConsentGate, profileStatusRef, recheckConsentEntryQuietly, recheckMeQuietly, reloadProfile, resetConsentEntry, resetProfile]);
 
   // 푸시 토큰 등록은 보호 기능이다. 동의와 프로필이 끝난 뒤에만 서버가 받으므로, 게이트를
   // 통과한 순간과 (게이트가 이미 끝난 회원은) 앱을 열 때 등록한다. 서버의 알림 토글을 읽어
@@ -504,18 +503,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMaintenance(null);
     if (consentStatusRef.current === 'error') void refreshConsentEntry().catch(() => undefined);
     else if (profileStatusRef.current === 'error') void reloadProfile();
-  }, [refreshConsentEntry, reloadProfile]);
+  }, [consentStatusRef, profileStatusRef, refreshConsentEntry, reloadProfile]);
 
   // "앱을 열 때"는 새로 켤 때만이 아니다. 배경에서 돌아올 때도 밀린 토큰 삭제를 다시 보내고,
   // 게이트를 통과한 계정이면 알림 설정·토큰 등록을 다시 맞춘다. 다른 기기에서
   // 푸시 토글 둘을 껐다 켜면 이 폰의 토큰도 지워져 있다. 너무 잦지 않게 최소 간격을 둔다
   // (notification-sync). 동의 현황은 알림 센터를 내렸다 올린 것(inactive → active)으로는 다시 읽지 않는다.
-  const gatePassedRef = useRef(gatePassed);
-  gatePassedRef.current = gatePassed;
-  const signedInRef = useRef(status === 'signedIn');
-  signedInRef.current = status === 'signedIn';
-  const videoOwnerRef = useRef(videoOwner);
-  videoOwnerRef.current = videoOwner;
+  const gatePassedRef = useLatestRef(gatePassed);
+  const signedInRef = useLatestRef(status === 'signedIn');
+  const videoOwnerRef = useLatestRef(videoOwner);
   useEffect(() => {
     let previous = AppState.currentState;
     const subscription = AppState.addEventListener('change', (next) => {
@@ -532,7 +528,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
     return () => subscription.remove();
-  }, [recheckConsentEntryQuietly]);
+  }, [consentStatusRef, gatePassedRef, recheckConsentEntryQuietly, signedInRef, videoOwnerRef]);
 
   const finishLogin = useCallback(
     async (pair: TokenPair, provider: LoginProvider, providerName: string | null) => {
@@ -566,15 +562,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         const response = await api.login(loginRequestBody(credential));
+        let displayName = credential.displayName;
+        if (displayName === undefined) displayName = null;
         const outcome = resolveLoginOutcome(response, {
           provider,
-          displayName: credential.displayName ?? null,
+          displayName,
           now: Date.now(),
         });
         if (outcome.kind === 'signed_in') {
-          const committed = await finishLogin(outcome.pair, provider, credential.displayName ?? null);
+          const committed = await finishLogin(outcome.pair, provider, displayName);
           // committed=false는 사용자 취소가 아니라 동시에 일어난 로그인·로그아웃이 토큰 세대를 바꾼 경우다.
-          logEvent('login_result', { provider, result: committed ? 'success' : 'superseded', new_identity: false });
+          let result: 'success' | 'superseded' = 'superseded';
+          if (committed) result = 'success';
+          logEvent('login_result', { provider, result, new_identity: false });
           return;
         }
         // 처음 온 신원. 서버에는 아직 아무 행도 없고 앱은 가입 토큰만 들고 동의 화면으로 간다.

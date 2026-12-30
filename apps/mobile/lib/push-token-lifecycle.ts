@@ -9,13 +9,9 @@
  *
  * 네이티브 모듈 없이 성립하는 부분만 여기 산다(notifications.ts 가 저장소와 API 를 넣어 쓴다).
  */
-type Storage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
-};
+import type { DeviceStorage } from './device-storage.ts';
 
-export type PushTokenApi = {
+type PushTokenApi = {
   register: (token: string, platform: 'ios' | 'android') => Promise<void>;
   /** 로그인 없이 보낸다. 없는 토큰이어도 204다(멱등). */
   unregister: (token: string) => Promise<void>;
@@ -29,7 +25,7 @@ const TOKEN_KEY = 'acttub.push.token';
  */
 const PENDING_KEY = 'device.pendingPushTokenDeletions';
 
-export function createPushTokenLifecycle(dependencies: { storage: Storage; api: PushTokenApi }) {
+export function createPushTokenLifecycle(dependencies: { storage: DeviceStorage; api: PushTokenApi }) {
   const { storage, api } = dependencies;
   let tail: Promise<unknown> = Promise.resolve();
 
@@ -45,9 +41,8 @@ export function createPushTokenLifecycle(dependencies: { storage: Storage; api: 
       const raw = await storage.getItem(PENDING_KEY);
       if (!raw) return [];
       const value = JSON.parse(raw) as unknown;
-      return Array.isArray(value)
-        ? value.filter((token): token is string => typeof token === 'string' && token.length > 0)
-        : [];
+      if (!Array.isArray(value)) return [];
+      return value.filter((token): token is string => typeof token === 'string' && token.length > 0);
     } catch {
       return [];
     }

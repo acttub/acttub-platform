@@ -1,7 +1,7 @@
 import { AdSlot } from '@/components/ad-slot';
 import Feather from '@expo/vector-icons/Feather';
 import { useNavigation, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { radius, space, type } from '@/constants/tokens';
 import { useAppDialog } from '@/components/app-dialog';
 import { LineEditSheet } from '@/components/line-edit-sheet';
 import { logEvent } from '@/lib/analytics';
+import { useOnMount } from '@/hooks/use-on-mount';
 import { hasMicPermission, micPermissionGranted, useReadingMic } from '@/hooks/use-reading-mic';
 import { detectSttPolicy, useReadingStt } from '@/hooks/use-reading-stt';
 import { hasSeenFirstReadingGuide, hideAutoAdvanceTip, isAutoAdvanceTipHidden, markFirstReadingGuideSeen } from '@/lib/reading/guide-flag';
@@ -272,19 +273,17 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
     play.configure({ tipHidden, prefs, stt: policy?.kind === 'stt' });
     await prepare();
   };
-  useEffect(() => {
+  useOnMount(() => {
     void Promise.resolve(listenOnly || hasMicPermission()).then(begin);
-    // 화면을 열 때 한 번만.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
   // 마이크 안내에서 설정을 열고 켠 뒤 돌아오면 그대로 이어서 준비한다.
+  const resumeWithMic = useEffectEvent(() => begin(true));
   useEffect(() => {
     if (setup.kind !== 'need_mic') return;
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void micPermissionGranted().then((granted) => (granted ? begin(true) : undefined));
+      if (next === 'active') void micPermissionGranted().then((granted) => (granted ? resumeWithMic() : undefined));
     });
     return () => sub.remove();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setup.kind]);
 
   // ── 누른 것 ────────────────────────────────────────────────────────────────
@@ -362,9 +361,9 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
   const leaveReading = () => {
     if (play.leave()) setExiting(true);
   };
+  const onExit = useEffectEvent(exitToDetail);
   useEffect(() => {
-    if (exiting) exitToDetail();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (exiting) onExit();
   }, [exiting]);
   const preparing = !state.started && setup.kind === 'preparing';
   // 목소리를 내려받는(준비하는) 중에 뒤로 가면 안드로이드는 리딩 탭 첫 화면으로 간다(10-27 정함). 내려받기는 화면을 떠나도 이어진다.
@@ -419,9 +418,9 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
   };
 
   // 독백은 읽는 문장이 보이게 따라 내린다.
+  const onMonoLineChange = useEffectEvent(followMonoLine);
   useEffect(() => {
-    if (monologue) followMonoLine();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (monologue) onMonoLineChange();
   }, [monologue, run.index]);
 
   // 「내 대사 AI로」를 켜고 끌 때 대사 카드가 짧게(200ms) 바뀐다(SOMA-1249). 동작 줄이기를 켰으면 바로 바뀐다.

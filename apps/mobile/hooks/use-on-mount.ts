@@ -1,10 +1,7 @@
-import { useEffect, type EffectCallback } from 'react';
+import { useEffect, useEffectEvent, type EffectCallback } from 'react';
 
-/**
- * 화면이 열릴 때 한 번만 돈다. 의존 목록 검사를 끄는 주석을 화면에 두면 React Compiler 가 그 화면 전체를 건너뛰어,
- * 주석을 이 훅에만 둔다.
- */
+/** 처음 받은 효과만 실행한다. 화면을 떠날 때도 그 효과가 돌려준 정리 함수를 부른다. */
 export function useOnMount(effect: EffectCallback): void {
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(effect, []);
+  const onMount = useEffectEvent(effect);
+  useEffect(() => onMount(), []);
 }

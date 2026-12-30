@@ -21,7 +21,6 @@ import { onPushReceived } from '@/lib/notifications';
 let inflight: { askedAt: number; done: Promise<void> } | null = null;
 /** 화면이 새로 붙을 때 방금 받은 수를 또 묻지 않는다. 돌아올 때·읽은 뒤·푸시가 올 때는 그대로 묻는다. */
 const fresh = createFreshGate();
-let users = 0;
 let subscription: { remove: () => void } | null = null;
 const listeners = new Set<(count: number) => void>();
 
@@ -61,7 +60,6 @@ export function useUnreadNotifications(): { count: number; badge: string | null 
 
   useEffect(() => {
     listeners.add(setCount);
-    users += 1;
     if (!subscription) {
       const appState = AppState.addEventListener('change', (state) => {
         if (state === 'active') void refreshShared();
@@ -80,8 +78,7 @@ export function useUnreadNotifications(): { count: number; badge: string | null 
     void afterHomeReady().then(() => (fresh.isFresh() ? undefined : refreshShared()));
     return () => {
       listeners.delete(setCount);
-      users -= 1;
-      if (users === 0 && subscription) {
+      if (listeners.size === 0 && subscription) {
         subscription.remove();
         subscription = null;
       }

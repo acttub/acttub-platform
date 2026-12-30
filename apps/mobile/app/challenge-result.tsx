@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { runTask } from '@/lib/run-task';
 import { ChallengeLoadFail } from '@/components/challenge-load-fail';
 import { NoticeBand } from '@/components/ui/notice-band';
 import { PrimaryButton, TextButton } from '@/components/ui/buttons';
@@ -44,16 +45,20 @@ export default function ChallengeResultScreen() {
         const [detail, list] = await Promise.all([api.getChallenge(id), api.listChallengeEntries(id, { sort: 'likes' })]);
         if (!alive) return;
         setChallenge(detail);
-        setPicked(ranksHidden(detail) ? [] : pickedEntries(list.entries));
+        if (ranksHidden(detail)) setPicked([]);
+        else setPicked(pickedEntries(list.entries));
       } catch (e) {
         if (alive) setError(browseFailure(e));
       }
-      try {
-        const my = await api.listMyChallengeEntries();
-        if (alive) setMine(my.entries.find((entry) => entry.challenge.id === id) ?? null);
-      } catch {
-        if (alive) setMine(null);
-      }
+      await runTask(
+        async () => {
+          const my = await api.listMyChallengeEntries();
+          if (alive) setMine(my.entries.find((entry) => entry.challenge.id === id) ?? null);
+        },
+        () => {
+          if (alive) setMine(null);
+        },
+      );
     })();
     return () => {
       alive = false;

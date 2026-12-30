@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { PrimaryButton, TextButton } from '@/components/ui/buttons';
@@ -76,16 +77,16 @@ export function LineEditSheet({
   const save = async () => {
     setBusy(true);
     setError(null);
-    try {
-      if (renameChanged && selected) await updateScriptMeta(scriptId, { characters: [{ id: selected.id, name: renaming!.trim() }] });
-      const change = linePatch(base, draft);
-      if (change) await editScriptLine(scriptId, target, change);
-      onClose(true);
-    } catch (e) {
-      setError(lineErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    await runTask(
+      async () => {
+        if (renameChanged && selected) await updateScriptMeta(scriptId, { characters: [{ id: selected.id, name: renaming!.trim() }] });
+        const change = linePatch(base, draft);
+        if (change) await editScriptLine(scriptId, target, change);
+        onClose(true);
+      },
+      (e) => setError(lineErrorMessage(e)),
+      () => setBusy(false),
+    );
   };
 
   return (

@@ -1,11 +1,10 @@
 import Constants from 'expo-constants';
-import { Stack, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { Stack, useRouter, type Href } from 'expo-router';
+import { useState, type ComponentProps } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdSlot } from '@/components/ad-slot';
-import { NavBackButton, NavHeader } from '@/components/app-header';
+import { Screen } from '@/components/ui/screen';
 import { useAppDialog } from '@/components/app-dialog';
 import { pt } from '@/components/ui/anchored-menu';
 import { SecondaryButton, TextButton } from '@/components/ui/buttons';
@@ -30,7 +29,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { signOut } = useAuth();
   const { confirm, alert, sheet, dialog } = useAppDialog();
-  // 표시 언어(SOMA-827 후속). 고른 값은 다음에 켤 때 적용된다 — 지금 줄에는 고른 값을 보인다.
+  // 표시 언어(SOMA-827 후속). 지금 줄에는 고른 값을 보인다.
   const [language, setLanguage] = useState<LanguagePreference>(languagePreference());
   const LANGUAGE_LABEL: Record<LanguagePreference, string> = {
     system: t('settings.languageSystem'),
@@ -48,6 +47,10 @@ export default function SettingsScreen() {
   // 들어올 때·앱이 돌아올 때 새로 받고, 받는 동안은 이전 값을 확정처럼 보이지 않는다(SOMA-851).
   const { me: billing, loading: billingLoading } = useBillingMe();
 
+  const link = (icon: ComponentProps<typeof SettingsCard>['icon'], title: string, sub: string, to: Href) => (
+    <SettingsCard icon={icon} title={t(title)} sub={t(sub)} onPress={() => router.push(to)} />
+  );
+
   const confirmLogout = async () => {
     const ok = await confirm({
       title: t('settings.logoutTitle'),
@@ -56,21 +59,18 @@ export default function SettingsScreen() {
     if (ok) void signOut();
   };
 
-  // 인스타 DM·카톡 채널 문의(11/3, 12/8 채널로 교체) — 열리지 않으면 계정·링크를 알려 준다.
-  const openContactLink = async (url: string, fallback: string) => {
+  // 카카오톡 채널이 열리지 않으면 주소를 알려 준다.
+  const openContact = async () => {
     try {
-      await Linking.openURL(url);
+      await Linking.openURL(KAKAO_CHANNEL_CHAT_URL);
     } catch {
-      void alert({ title: t('settings.contactLinkFail'), message: fallback });
+      void alert({ title: t('settings.contactLinkFail'), message: KAKAO_CHANNEL_CHAT_URL });
     }
   };
 
-
-
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <Screen title={t('settings.title')}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader title={t('settings.title')} left={<NavBackButton onPress={() => router.back()} />} />
 
       <ScrollView contentContainerStyle={styles.list}>
         <AdSlot slot="settings_top" />
@@ -79,52 +79,49 @@ export default function SettingsScreen() {
         )}
 
         <SettingsSection title={t('settings.profile')}>
-        <SettingsCard icon="user" title={t('settings.profileEditTitle')} sub={t('settings.profileEditBody')} onPress={() => router.push('/profile-edit')} />
-        <SettingsCard icon="book" title={t('memory.screenTitle')} sub={t('settings.memorySub')} onPress={() => router.push('/memory')} />
-        <SettingsCard
-          icon="globe"
-          title={t('settings.languageTitle')}
-          sub={LANGUAGE_LABEL[language]}
-          onPress={(e?: GestureResponderEvent) =>
-            void sheet({
-              anchor: pt(e),
-              title: t('settings.languageTitle'),
-              actions: (['system', 'ko', 'en'] as const).map((value) => ({ label: LANGUAGE_LABEL[value], selected: value === language, onPress: () => chooseLanguage(value) })),
-            })
-          }
-        />
-        {/* 웹에서 로그인 없이 해 본 연습·대본을 여섯 자리 코드로 이 계정에 가져온다. */}
-        <SettingsCard icon="download" title={t('settings.transferTitle')} sub={t('settings.transferBody')} onPress={() => router.push('/guest-transfer')} />
-
+          {link('user', 'settings.profileEditTitle', 'settings.profileEditBody', '/profile-edit')}
+          {link('book', 'memory.screenTitle', 'settings.memorySub', '/memory')}
+          <SettingsCard
+            icon="globe"
+            title={t('settings.languageTitle')}
+            sub={LANGUAGE_LABEL[language]}
+            onPress={(e?: GestureResponderEvent) =>
+              void sheet({
+                anchor: pt(e),
+                title: t('settings.languageTitle'),
+                actions: (['system', 'ko', 'en'] as const).map((value) => ({ label: LANGUAGE_LABEL[value], selected: value === language, onPress: () => chooseLanguage(value) })),
+              })
+            }
+          />
+          {/* 웹에서 로그인 없이 해 본 연습·대본을 여섯 자리 코드로 이 계정에 가져온다. */}
+          {link('download', 'settings.transferTitle', 'settings.transferBody', '/guest-transfer')}
         </SettingsSection>
 
         <SettingsSection title={t('settings.feedbackSection')}>
-        {/* 앱 평가하기 — 스토어의 리뷰 쓰기 화면을 바로 연다. */}
-        <SettingsCard icon="star" title={t('settings.storeReviewTitle')} sub={t('settings.storeReviewSub')} onPress={() => void openStoreReviewPage()} />
-        {/* 차단은 챌린지에서만 쓰인다(challenge.block). */}
-        <SettingsCard icon="slash" title={t('block.settingsLink')} sub={t('settings.blockedSub')} onPress={() => router.push('/blocked-users')} />
-        {/* 앱 안 의견 보내기 (SOMA-953) */}
-        <SettingsCard icon="message-circle" title={t('feedback.row')} sub={t('feedback.rowSub')} onPress={() => router.push('/feedback')} />
-        {/* 문의·신고 (SOMA-499, App Store 1.2 — 앱 안에서 부적절 활동을 신고할 창구) */}
-        {/* 카카오톡 채널 문의(11/3, 12/8 오픈채팅→채널) — 메일보다 배우들이 편하게 쓰는 창구. 링크가 있을 때만 보인다. */}
-        {!!KAKAO_CHANNEL_CHAT_URL && (
-          <SettingsCard
-            icon="message-square"
-            title={t('settings.contactOpenChat')}
-            sub={t('settings.contactOpenChatSub')}
-            onPress={() => void openContactLink(KAKAO_CHANNEL_CHAT_URL, KAKAO_CHANNEL_CHAT_URL)}
-          />
-        )}
-        {/* 문의·신고는 앱 안 창구로 받는다(11/3, 메일 대신) — 분류를 고르고 보내면 팀 문의함에 계정과 함께 쌓인다. */}
-        <SettingsCard icon="alert-circle" title={t('settings.contactAction')} sub={t('settings.contactSub')} onPress={() => router.push({ pathname: '/feedback', params: { kind: 'support' } })} />
-
+          {/* 앱 평가하기 — 스토어의 리뷰 쓰기 화면을 바로 연다. */}
+          <SettingsCard icon="star" title={t('settings.storeReviewTitle')} sub={t('settings.storeReviewSub')} onPress={() => void openStoreReviewPage()} />
+          {/* 차단은 챌린지에서만 쓰인다(challenge.block). */}
+          {link('slash', 'block.settingsLink', 'settings.blockedSub', '/blocked-users')}
+          {/* 앱 안 의견 보내기 (SOMA-953) */}
+          {link('message-circle', 'feedback.row', 'feedback.rowSub', '/feedback')}
+          {/* 카카오톡 채널 문의(11/3, 12/8 오픈채팅→채널) — 메일보다 배우들이 편하게 쓰는 창구. 링크가 있을 때만 보인다. */}
+          {!!KAKAO_CHANNEL_CHAT_URL && (
+            <SettingsCard
+              icon="message-square"
+              title={t('settings.contactOpenChat')}
+              sub={t('settings.contactOpenChatSub')}
+              onPress={openContact}
+            />
+          )}
+          {/* 앱 안 신고 창구(SOMA-499, App Store 1.2). 분류를 고르고 보내면 팀 문의함에 계정과 함께 쌓인다. */}
+          {link('alert-circle', 'settings.contactAction', 'settings.contactSub', { pathname: '/feedback', params: { kind: 'support' } })}
         </SettingsSection>
 
         <SettingsSection title={t('settings.sectionEtc')}>
-        <SettingsCard icon="bell" title={t('settings.notifications')} sub={t('settings.notificationsSub')} onPress={() => router.push('/notification-settings')} />
-        <SettingsCard icon="award" title={t('settings.challengeRecordRow')} sub={t('settings.challengeRecordSub')} onPress={() => router.push('/challenge-entries')} />
-        <SettingsCard icon="clipboard" title={t('settings.notices')} sub={t('settings.noticesSub')} onPress={() => router.push('/notices')} />
-        <SettingsCard icon="file-text" title={t('settings.consentHistory')} sub={t('settings.consentHistorySub')} onPress={() => router.push('/consent-history')} />
+          {link('bell', 'settings.notifications', 'settings.notificationsSub', '/notification-settings')}
+          {link('award', 'settings.challengeRecordRow', 'settings.challengeRecordSub', '/challenge-entries')}
+          {link('clipboard', 'settings.notices', 'settings.noticesSub', '/notices')}
+          {link('file-text', 'settings.consentHistory', 'settings.consentHistorySub', '/consent-history')}
         </SettingsSection>
 
         <View style={styles.logout}>
@@ -138,12 +135,11 @@ export default function SettingsScreen() {
         <Text style={styles.version}>{t('settings.version', { version: Constants.expoConfig?.version ?? '' })}</Text>
       </ScrollView>
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   list: { flexGrow: 1, paddingHorizontal: space.gutter, paddingTop: space[2], gap: space[4] },
   logout: { paddingTop: space[2] },
   version: { ...type.caption, color: palette.textMeta, textAlign: 'center', paddingTop: space[1], paddingBottom: space[6] },

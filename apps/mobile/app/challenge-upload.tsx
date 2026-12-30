@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
+import { runTask } from '@/lib/run-task';
 import { useAppDialog } from '@/components/app-dialog';
 import { useCommunityPrompt } from '@/hooks/use-community-prompt';
 import { readLibraryVideo, useLibraryVideo } from '@/hooks/use-library-video';
@@ -219,6 +221,7 @@ export default function ChallengeUploadScreen() {
     });
   };
 
+  const userId = user?.id;
   const submit = useCallback(async () => {
     if (!challengeId || lockRef.current || submitting) return;
     if (!visibility) return;
@@ -229,9 +232,9 @@ export default function ChallengeUploadScreen() {
       queuedRef.current = true;
       setQueued(true);
       setError(null);
-      if (!pendingId || !user?.id) return releaseQueue();
-      await flushLibraryUploads(user.id);
-      const video = await readLibraryVideo(user.id, pendingId).catch(() => null);
+      if (!pendingId || !userId) return releaseQueue();
+      await flushLibraryUploads(userId);
+      const video = await readLibraryVideo(userId, pendingId).catch(() => null);
       if (!queuedRef.current || video?.state === 'ready') return; // 떠났거나 확정돼 올리기로 넘어간다
       releaseQueue();
       logEvent(CHALLENGE_FUNNEL_EVENTS.uploadFailed, uploadFailedParams('still_uploading'));
@@ -242,28 +245,33 @@ export default function ChallengeUploadScreen() {
     lockRef.current = true;
     setSubmitting(true);
     setError(null);
-    try {
-      const body = buildEntryBody({ requestId: 'pending', videoId, caption, visibility, faceMosaic });
-      const attempt = attemptFor(attemptRef.current, entryFingerprint(body), newRequestId);
-      attemptRef.current = attempt;
-      const entry = await api.createEntry(challengeId, { ...body, request_id: attempt.requestId });
-      logEvent('challenge_entry_created', { visibility });
-      const first = !(await hasFinishedFirstChallenge());
-      void markFirstChallengeFinished();
-      setCreated({ id: entry.id, visibility, faceMosaic: body.face_mosaic === true, first });
-    } catch (e) {
-      const failure = entryFailure(e);
-      logEvent(CHALLENGE_FUNNEL_EVENTS.submitFailed, submitFailedParams(failure));
-      if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
-      setError(entryFailureMessage(failure));
-    } finally {
-      lockRef.current = false;
-      setSubmitting(false);
-    }
-  }, [caption, challengeId, faceMosaic, pendingId, submitting, user?.id, videoId, visibility]);
+    await runTask(
+      async () => {
+        const body = buildEntryBody({ requestId: 'pending', videoId, caption, visibility, faceMosaic });
+        const attempt = attemptFor(attemptRef.current, entryFingerprint(body), newRequestId);
+        attemptRef.current = attempt;
+        const entry = await api.createEntry(challengeId, { ...body, request_id: attempt.requestId });
+        logEvent('challenge_entry_created', { visibility });
+        const first = !(await hasFinishedFirstChallenge());
+        void markFirstChallengeFinished();
+        setCreated({ id: entry.id, visibility, faceMosaic: body.face_mosaic === true, first });
+      },
+      (e) => {
+        const failure = entryFailure(e);
+        logEvent(CHALLENGE_FUNNEL_EVENTS.submitFailed, submitFailedParams(failure));
+        if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
+        setError(entryFailureMessage(failure));
+      },
+      () => {
+        lockRef.current = false;
+        setSubmitting(false);
+      },
+    );
+  }, [caption, challengeId, faceMosaic, pendingId, submitting, userId, videoId, visibility]);
 
   // 기다리던 영상이 확정되면 곧바로 같은 올리기 경로로 한 번 보낸다. 그사이 캡션이 길어졌거나 챌린지가 끝났으면 올리지 않고 푼다.
-  const ended = challenge ? isEnded(challenge) : false;
+  const ended = useRenderSnapshot(() => !!challenge && isEnded(challenge));
+  const deadline = useRenderSnapshot(() => challenge && dDayLabel(challenge));
   useEffect(() => {
     if (!queued || !videoId || !queuedRef.current) return;
     releaseQueue();
@@ -395,7 +403,7 @@ export default function ChallengeUploadScreen() {
                 “{challenge.line}”
               </Text>
             )}
-            {!!challenge && <Text style={[styles.videoSub, ended && styles.videoSubEnded]}>{dDayLabel(challenge)}</Text>}
+            {!!challenge && <Text style={[styles.videoSub, ended && styles.videoSubEnded]}>{deadline}</Text>}
             {fromCamera && !!challengeId && !submitting && (
               <Pressable
                 onPress={retake}

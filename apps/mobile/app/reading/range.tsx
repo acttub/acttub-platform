@@ -1,8 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { AppState, FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
+import { runTask } from '@/lib/run-task';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { Image } from 'expo-image';
@@ -189,29 +191,8 @@ export default function ReadingRange() {
     [sessions, lines],
   );
 
-  // 첫 리딩 모드의 독백은 고를 배역이 없다 — 마이크 상태를 안 뒤 한 번 바로 시작한다(권한 창·고품질 목소리 동의는 그대로 뜬다).
-  const startRef = useRef<(() => void) | null>(null);
-  const autoStarted = useRef(false);
-  useEffect(() => {
-    if (!firstMode || cast.length !== 1 || mic === null || autoStarted.current) return;
-    autoStarted.current = true;
-    startRef.current?.();
-  }, [firstMode, cast.length, mic]);
-  // 「여기서부터 읽기」(SOMA-1071)도 마이크 상태를 안 뒤 한 번만 시작한다 — 들어올 때 배역·구간이 다 골라져 있었을 때만(들어와서
-  // 배역을 고르면 [시작]을 누르게 둔다). 권한·동의·구간 확인은 onStart 그대로다.
-  const [goReady] = useState(() => goMode && picked !== null && selected.length > 0);
-  useEffect(() => {
-    if (!goReady || mic === null || autoStarted.current) return;
-    autoStarted.current = true;
-    startRef.current?.();
-  }, [goReady, mic]);
-
-  if (!script) return <ReadingNoScript />;
-
   const whole = snapRangeToDialogues(lines, 0, lines.length - 1) ?? { startIndex: 0, endIndex: Math.max(0, lines.length - 1) };
   const pickedCast = cast.filter((c) => selected.includes(c.id));
-  // 내 차례로 읽는 배역 — 고른 배역과 그 배역이 든 함께 말하는 줄의 묶음 배역(play 와 같은 turnRoles, SOMA-709·785).
-  const myTurnRoles = turnRoles(script.characters, pickedCast.map((c) => c.id));
   // 첫 연습도 전체가 기본이다 — 예전엔 처음 대사 10줄을 짧은 구간으로 골라 뒀는데, 이제 리딩 화면이 10줄씩 끊어 보인다(SOMA-934).
   const range = firstMode ? whole : (picked ?? recents[0]?.range ?? whole);
   const showRecent = hasHistory && (sessions === null || recents.length > 0);
@@ -219,8 +200,6 @@ export default function ReadingRange() {
   const activeTab = tab && tabs.includes(tab) ? tab : tabs[0];
   const isActive = (r: LineRange) => r.startIndex === range.startIndex && r.endIndex === range.endIndex;
   const dlgIn = dialogues.filter((x) => x.i >= range.startIndex && x.i <= range.endIndex).length;
-  // 고른 배역의 대사가 구간 안에 거의 없으면 처음 안내 대신 알린다 — 시작은 막지 않는다(SOMA-709).
-  const few = fewLines(lines, myTurnRoles, range.startIndex, range.endIndex);
   const loadingDefault = !firstMode && picked === null && sessions === null;
   // 내 배역을 하나도 고르지 않으면 「전체 듣기」 — 앱이 모든 대사를 읽는다(1.1.1). 첫 리딩은 지금처럼 배역을 고른다.
   const listenAll = !firstMode && selected.length === 0;
@@ -279,7 +258,7 @@ export default function ReadingRange() {
   };
 
   const onStart = async () => {
-    if (gate !== 'ready' || busy) return;
+    if (!script || gate !== 'ready' || busy) return;
     const myRoles = pickedCast.map((c) => c.name);
     if (!listenAll && rangeError(lines, myRoles, range.startIndex, range.endIndex)) {
       void alert({ title: t('reading.startFailed'), message: t('reading.errorEmptyRange') });
@@ -299,42 +278,67 @@ export default function ReadingRange() {
       setMic('granted');
     }
     setBusy(true);
-    try {
-      // 무료 배우의 대본 첫 리딩이면 시작 전에 고품질 목소리 동의를 한 번 받는다(SOMA-917). 거절해도 기기 목소리로 그대로 시작한다.
-      await askFirstReading(script.id);
-      await startSession(
-        script.id,
-        buildStartBody({
-          requestId: requestId.current,
-          myCharacterIds: selected,
-          startLineId: script.lineIds[range.startIndex],
-          endLineId: script.lineIds[range.endIndex],
-          // 전체 듣기·정한 시간 넘김은 말하지 않으니 녹음도 하지 않는다. [다음]으로만 넘기기는 녹음·받아쓰기를 하고 버튼만 기다린다.
-          advance: listenAll || advanceMode === 'manual' ? 'manual' : handsFree ? 'timed' : 'silence',
-          record: needsMic,
-        }),
-      );
-      logEvent('reading_listen_options', { listen_all: listenAll, hands_free: handsFree, rate: listen.rate, pause_sec: handsFree ? listen.pauseSec : 0 });
-      // 고른 넘김 방식(SOMA-1053) — 전체 듣기는 내 차례가 없어 남기지 않는다.
-      if (!listenAll) logEvent('reading_advance_mode', { mode: advanceMode });
-      await updateCurrent({ maskMode: mask });
-      setFirstReadingSession(firstMode ? (getCurrentSession()?.id ?? null) : null);
-      router.replace('/reading/play');
-    } catch (e) {
-      const code = (e as { code?: string })?.code;
-      const message =
-        code === 'empty_range'
-          ? t('reading.errorEmptyRange')
-          : code === 'invalid_characters'
-            ? t('reading.errorCastInvalid')
-            : scriptErrorMessage(e);
-      void alert({ title: t('reading.startFailed'), message });
-    } finally {
-      setBusy(false);
-    }
+    await runTask(
+      async () => {
+        // 무료 배우의 대본 첫 리딩이면 시작 전에 고품질 목소리 동의를 한 번 받는다(SOMA-917). 거절해도 기기 목소리로 그대로 시작한다.
+        await askFirstReading(script.id);
+        await startSession(
+          script.id,
+          buildStartBody({
+            requestId: requestId.current,
+            myCharacterIds: selected,
+            startLineId: script.lineIds[range.startIndex],
+            endLineId: script.lineIds[range.endIndex],
+            // 전체 듣기·정한 시간 넘김은 말하지 않으니 녹음도 하지 않는다. [다음]으로만 넘기기는 녹음·받아쓰기를 하고 버튼만 기다린다.
+            advance: listenAll || advanceMode === 'manual' ? 'manual' : handsFree ? 'timed' : 'silence',
+            record: needsMic,
+          }),
+        );
+        logEvent('reading_listen_options', { listen_all: listenAll, hands_free: handsFree, rate: listen.rate, pause_sec: handsFree ? listen.pauseSec : 0 });
+        // 고른 넘김 방식(SOMA-1053) — 전체 듣기는 내 차례가 없어 남기지 않는다.
+        if (!listenAll) logEvent('reading_advance_mode', { mode: advanceMode });
+        await updateCurrent({ maskMode: mask });
+        setFirstReadingSession(firstMode ? (getCurrentSession()?.id ?? null) : null);
+        router.replace('/reading/play');
+      },
+      (e) => {
+        const code = (e as { code?: string })?.code;
+        const message =
+          code === 'empty_range'
+            ? t('reading.errorEmptyRange')
+            : code === 'invalid_characters'
+              ? t('reading.errorCastInvalid')
+              : scriptErrorMessage(e);
+        void alert({ title: t('reading.startFailed'), message });
+      },
+      () => setBusy(false),
+    );
   };
 
-  startRef.current = () => void onStart();
+  const today = useRenderSnapshot(() => new Date().setHours(0, 0, 0, 0));
+  // 첫 리딩 모드의 독백은 고를 배역이 없다 — 마이크 상태를 안 뒤 한 번 바로 시작한다(권한 창·고품질 목소리 동의는 그대로 뜬다).
+  const autoStart = useEffectEvent(onStart);
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!firstMode || cast.length !== 1 || mic === null || autoStarted.current) return;
+    autoStarted.current = true;
+    void autoStart();
+  }, [firstMode, cast.length, mic]);
+  // 「여기서부터 읽기」(SOMA-1071)도 마이크 상태를 안 뒤 한 번만 시작한다 — 들어올 때 배역·구간이 다 골라져 있었을 때만(들어와서
+  // 배역을 고르면 [시작]을 누르게 둔다). 권한·동의·구간 확인은 onStart 그대로다.
+  const [goReady] = useState(() => goMode && picked !== null && selected.length > 0);
+  useEffect(() => {
+    if (!goReady || mic === null || autoStarted.current) return;
+    autoStarted.current = true;
+    void autoStart();
+  }, [goReady, mic]);
+
+  if (!script) return <ReadingNoScript />;
+
+  // 내 차례로 읽는 배역 — 고른 배역과 그 배역이 든 함께 말하는 줄의 묶음 배역(play 와 같은 turnRoles, SOMA-709·785).
+  const myTurnRoles = turnRoles(script.characters, pickedCast.map((c) => c.id));
+  // 고른 배역의 대사가 구간 안에 거의 없으면 처음 안내 대신 알린다 — 시작은 막지 않는다(SOMA-709).
+  const few = fewLines(lines, myTurnRoles, range.startIndex, range.endIndex);
   const mono = cast.length === 1;
   const firstRun = !hasHistory;
   const micAsk = needsMic && mic !== 'granted';
@@ -655,7 +659,7 @@ export default function ReadingRange() {
                     rangeTitle(card.range_name, t),
                     t('reading.recentMeta', {
                       count: dialogueCountIn(r),
-                      session: `${t('reading.sessionOrdinal', { n: card.ordinal })} · ${relativeDay(card.started_at, Date.now())}`,
+                      session: `${t('reading.sessionOrdinal', { n: card.ordinal })} · ${relativeDay(card.started_at, today)}`,
                     }),
                     r,
                   ),

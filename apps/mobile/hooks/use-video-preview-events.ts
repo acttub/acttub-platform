@@ -1,5 +1,5 @@
 import type { VideoPlayer } from 'expo-video';
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 
 import { logEvent } from '@/lib/analytics';
 import { createPreviewTracker, type PreviewParams, type PreviewScreen } from '@/lib/video-preview-events';
@@ -14,7 +14,7 @@ export function useVideoPreviewEvents(
   sourceKey: string | null,
   params: PreviewParams = {},
 ): void {
-  const tracker = useRef(createPreviewTracker(screen, (name, p) => logEvent(name, p))).current;
+  const [tracker] = useState(() => createPreviewTracker(screen, (name, p) => logEvent(name, p)));
   const paramsKey = JSON.stringify(params);
 
   useEffect(() => {

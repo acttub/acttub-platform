@@ -282,6 +282,22 @@ describe('가입 게이트 — 한 화면에 질문 하나, 하나 고르는 질
     expect(screen.getByLabelText('일')).toHaveProp('accessibilityValue', { text: '29일' });
   });
 
+  test('같은 생년월일도 한국 자정이 지나 오늘이 되면 다시 그릴 때 다음을 허용한다', async () => {
+    jest.useFakeTimers({ now: new Date(`${THIS_YEAR}-06-14T23:59:00+09:00`) });
+    try {
+      await start();
+      await fireEvent.press(next());
+      await setBirth(THIS_YEAR, 6, 15);
+      expect(next()).toBeDisabled();
+      jest.setSystemTime(new Date(`${THIS_YEAR}-06-15T00:01:00+09:00`));
+      await screen.rerender(<ProfileNameScreen />);
+      expect(next()).toBeEnabled();
+      expect(screen.queryByText('생년월일을 다시 확인해주세요.')).not.toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('아직 안 온 날짜는 이유를 보이고 「다음」을 막는다', async () => {
     await start();
     await fireEvent.press(next());

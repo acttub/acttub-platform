@@ -6,6 +6,9 @@ import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View, type Scroll
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { runTask } from '@/lib/run-task';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
+import { kstDayKey } from '@/lib/kst';
 import { BirthWheel, formatBirthParts, parseBirthDate, type BirthParts } from '@/components/birth-wheel';
 import { PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -85,6 +88,7 @@ export default function ProfileNameScreen() {
   const reduceMotion = useReducedMotion();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const today = useRenderSnapshot(() => kstDayKey());
   const [birthInvalid, setBirthInvalid] = useState(false);
   const [wheelTouch, setWheelTouch] = useState(false);
   const keyboardHeight = useKeyboardHeight();
@@ -152,33 +156,36 @@ export default function ProfileNameScreen() {
     submittingRef.current = true;
     setBusy(true);
     setError(null);
-    try {
-      const now = new Date();
-      await saveProfile(buildProfilePayload(form, now));
-      logEvent('profile_setup', {
-        mediums: form.directions.join(',') || 'none',
-        career: form.experience ?? 'none',
-        goal: form.goal ?? 'none',
-      });
-      logMetaEvent('fb_mobile_complete_registration');
-      // 이 기기에서 가입을 마친 계정에만 유입 광고를 붙인다(SOMA-588).
-      if (me?.id) recordSignupCompleted(me.id);
-      // 처음 어디서 알게 됐는지(SOMA-649). 고르지 않았으면 건너뜀으로 적는다. 저장은 끝났으므로 기다리지 않고,
-      // 실패해도 가입 흐름을 막지 않는다(서버는 처음 답만 남긴다). 묻지 않은 사람은 보내지 않는다(SOMA-733).
-      if (askDiscovery) void api.recordDiscoveryAnswer(buildDiscoveryPayload(answer)).catch(() => {});
-      // 저장이 곧 게이트 통과라 _layout 이 화면을 옮긴다.
-    } catch (cause) {
-      const failure = profileSaveFailure(cause);
-      if (failure.kind === 'account_closed') {
-        // 만 14세 미만. 서버가 계정을 닫았다 — 안내를 남기고 로그인으로 간다.
-        await closeAccountUnder14();
-      } else if (failure.kind === 'under_14') {
-        // 칸에서 이미 막으므로 여기 오는 것은 기기 날짜가 어긋난 경우 같은 안전망이다.
-        setScreen('blocked');
-      }
-      else if (failure.kind === 'client_bug') setError(t('profileName.appBug'));
-      else setError(cause instanceof Error ? cause.message : t('profileName.fail'));
-    }
+    await runTask(
+      async () => {
+        const now = new Date();
+        await saveProfile(buildProfilePayload(form, now));
+        logEvent('profile_setup', {
+          mediums: form.directions.join(',') || 'none',
+          career: form.experience ?? 'none',
+          goal: form.goal ?? 'none',
+        });
+        logMetaEvent('fb_mobile_complete_registration');
+        // 이 기기에서 가입을 마친 계정에만 유입 광고를 붙인다(SOMA-588).
+        if (me?.id) recordSignupCompleted(me.id);
+        // 처음 어디서 알게 됐는지(SOMA-649). 고르지 않았으면 건너뜀으로 적는다. 저장은 끝났으므로 기다리지 않고,
+        // 실패해도 가입 흐름을 막지 않는다(서버는 처음 답만 남긴다). 묻지 않은 사람은 보내지 않는다(SOMA-733).
+        if (askDiscovery) void api.recordDiscoveryAnswer(buildDiscoveryPayload(answer)).catch(() => {});
+        // 저장이 곧 게이트 통과라 _layout 이 화면을 옮긴다.
+      },
+      async (cause) => {
+        const failure = profileSaveFailure(cause);
+        if (failure.kind === 'account_closed') {
+          // 만 14세 미만. 서버가 계정을 닫았다 — 안내를 남기고 로그인으로 간다.
+          await closeAccountUnder14();
+        } else if (failure.kind === 'under_14') {
+          // 칸에서 이미 막으므로 여기 오는 것은 기기 날짜가 어긋난 경우 같은 안전망이다.
+          setScreen('blocked');
+        }
+        else if (failure.kind === 'client_bug') setError(t('profileName.appBug'));
+        else setError(cause instanceof Error ? cause.message : t('profileName.fail'));
+      },
+    );
     submittingRef.current = false;
     setBusy(false);
   };
@@ -294,7 +301,7 @@ export default function ProfileNameScreen() {
   // 마지막 「어디서 알게 됐나요」는 서버 필수 항목이 아니라 화면이 따로 본다 — 고르거나(「기타」면 적어야) 「완료」, 아니면 「건너뛰기」.
   const block: StepBlock | 'discovery_other' | null =
     step !== 'discovery'
-      ? stepBlockReason(step, form, new Date())
+      ? stepBlockReason(step, form, new Date(today))
       : discovery.source === null
         ? 'pick_one'
         : discovery.source === 'other' && !discovery.otherText.trim()
@@ -321,8 +328,8 @@ export default function ProfileNameScreen() {
     if (block === 'name_empty' || block === 'name_too_long') nameRef.current?.focus();
     if (block === 'discovery_other') otherRef.current?.focus();
   };
-  const nextButton = (onPress: () => void) => (
-    <PrimaryButton label={isLast ? t('profileName.done') : t('profileName.next')} onPress={() => pressNext(onPress)} disabled={nextOff} loading={busy} />
+  const nextButton = (
+    <PrimaryButton label={isLast ? t('profileName.done') : t('profileName.next')} onPress={() => pressNext(() => advance(step))} disabled={nextOff} loading={busy} />
   );
 
   switch (step) {
@@ -342,7 +349,7 @@ export default function ProfileNameScreen() {
           />
         </>
       );
-      footer = nextButton(() => advance('name'));
+      footer = nextButton;
       break;
     case 'birth':
       body = (
@@ -356,14 +363,14 @@ export default function ProfileNameScreen() {
               update({ birthDate: formatBirthParts(parts) });
             }}
           />
-          {(birthInvalid || checkBirthDate(form.birthDate, new Date()).kind === 'invalid') && (
+          {(birthInvalid || checkBirthDate(form.birthDate, new Date(today)).kind === 'invalid') && (
             <View style={styles.fieldError}>
               <InlineErrorLine message={t('profileName.birthInvalid')} />
             </View>
           )}
         </>
       );
-      footer = nextButton(() => advance('birth'));
+      footer = nextButton;
       break;
     case 'gender':
       // 「선택 안 함」이 있어 건너뛰기는 두지 않는다 — 서버 값 그대로(unspecified).
@@ -428,7 +435,7 @@ export default function ProfileNameScreen() {
           ))}
         </View>
       );
-      footer = nextButton(() => advance('directions'));
+      footer = nextButton;
       break;
     case 'discovery':
       // 마지막 질문이라 고르고 「완료」를 눌러야 저장한다(SOMA-827 후속 — 바로 저장하지 않는다). 「기타」는 직접 적는다. 건너뛰면 고르지 않은 것으로 적는다.
@@ -468,7 +475,7 @@ export default function ProfileNameScreen() {
             }}
             disabled={busy}
           />
-          {nextButton(() => advance('discovery'))}
+          {nextButton}
         </>
       );
       break;

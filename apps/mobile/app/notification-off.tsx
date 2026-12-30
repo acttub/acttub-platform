@@ -1,11 +1,8 @@
 import { Stack, useRouter } from 'expo-router';
-import { StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MASCOT } from '@/components/ui/mascot';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { StatusScreen } from '@/components/ui/status-screen';
-import { palette } from '@/constants/palette';
 import { translate as t } from '@/lib/i18n';
 import { openNotificationPermissionSettings } from '@/lib/notifications';
 
@@ -17,9 +14,8 @@ export default function NotificationOffScreen() {
   const router = useRouter();
   const back = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <Screen title={t('settings.notifications')} back={{ onPress: back }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader title={t('settings.notifications')} left={<NavBackButton onPress={back} />} />
       <StatusScreen
         mascot={MASCOT.nervous}
         title={t('settings.notifPermissionTitle')}
@@ -30,10 +26,6 @@ export default function NotificationOffScreen() {
         }}
         secondary={{ label: t('settings.notifOffSkip'), onPress: back }}
       />
-    </SafeAreaView>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
-});

@@ -283,6 +283,22 @@ test('같은 내용을 다시 보내면 같은 요청 id를 쓰고, 지문이 �
   expect(ids[2]).not.toBe(ids[1]);
 });
 
+test('올리기 화면에 머문 사이 마감되면 다시 그릴 때 단추를 막고 종료로 바꾼다', async () => {
+  jest.useFakeTimers();
+  try {
+    getChallenge.mockResolvedValue({ ...running, ends_at: new Date(Date.now() + 60_000).toISOString() });
+    await render(<ChallengeUploadScreen />);
+    await screen.findByText('공개 범위');
+    expect(submitButton()).toBeEnabled();
+    jest.setSystemTime(Date.now() + 120_000);
+    await screen.rerender(<ChallengeUploadScreen />);
+    expect(screen.getByText('종료')).toBeOnTheScreen();
+    expect(submitButton()).toBeDisabled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('끝난 챌린지에는 올릴 수 없다고 알리고 버튼을 막는다', async () => {
   getChallenge.mockResolvedValue({ ...running, ends_at: ENDED_AT });
   await render(<ChallengeUploadScreen />);

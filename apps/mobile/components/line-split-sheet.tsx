@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { PrimaryButton, TextButton } from '@/components/ui/buttons';
@@ -42,14 +43,14 @@ export function LineSplitSheet({
   const save = async () => {
     setBusy(true);
     setError(null);
-    try {
-      await splitScriptLine(scriptId, lineId, parts[0], parts[1]);
-      onClose(true);
-    } catch (e) {
-      setError(lineErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    await runTask(
+      async () => {
+        await splitScriptLine(scriptId, lineId, parts[0], parts[1]);
+        onClose(true);
+      },
+      (e) => setError(lineErrorMessage(e)),
+      () => setBusy(false),
+    );
   };
 
   const field = (index: 0 | 1, label: string) => (

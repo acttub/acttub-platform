@@ -360,6 +360,21 @@ describe('참여작이 없을 때', () => {
     await screen.findByText('첫 번째로 참여해 보세요.');
     expect(screen.queryByRole('button', { name: endsWith('나도 이 대사 연기하기') })).not.toBeOnTheScreen();
   });
+
+  test('보는 사이 마감이 지나면 빈 피드를 다시 그릴 때 연기하기가 사라진다', async () => {
+    jest.useFakeTimers();
+    try {
+      mocked.getChallenge.mockResolvedValue(challenge({ ends_at: new Date(Date.now() + 60_000).toISOString() }));
+      mocked.listChallengeEntries.mockResolvedValue(entriesPage([]));
+      await render(<ChallengePlayScreen />);
+      expect(await screen.findByText('나도 이 대사 연기하기')).toBeOnTheScreen();
+      jest.setSystemTime(Date.now() + 120_000);
+      await screen.rerender(<ChallengePlayScreen />);
+      expect(screen.queryByText('나도 이 대사 연기하기')).not.toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('내 참여작 얼굴 모자이크 (SOMA-809)', () => {
@@ -456,6 +471,27 @@ describe('재생', () => {
       expect(mocked.getEntry).not.toHaveBeenCalled();
     } finally {
       now.mockRestore();
+    }
+  });
+
+  test.each([8, 9])('다른 화면에서 %i분 뒤 돌아오면 받은 지 9분 미만인 다음 영상만 미리 받는다', async (minutes) => {
+    jest.useFakeTimers();
+    try {
+      await renderFeed([entry(), second()]);
+      await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(1));
+      mockFocused = false;
+      await screen.rerender(<ChallengePlayScreen />);
+      mockPlayer.replaceAsync.mockClear();
+      jest.setSystemTime(Date.now() + minutes * 60_000);
+      mockFocused = true;
+      await screen.rerender(<ChallengePlayScreen />);
+      await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(2));
+      await act(async () => jest.advanceTimersByTime(401));
+      expect(mockPlayer.replaceAsync).toHaveBeenCalledWith('https://play/e1');
+      if (minutes < 9) expect(mockPlayer.replaceAsync).toHaveBeenCalledWith('https://play/e2');
+      else expect(mockPlayer.replaceAsync).not.toHaveBeenCalledWith('https://play/e2');
+    } finally {
+      jest.useRealTimers();
     }
   });
 

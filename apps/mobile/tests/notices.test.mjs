@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { cachedNotice, forgetNotices, formatNoticeDate, noticeCta, noticeImageAsset, rememberNotices } from '../lib/notices.ts';
+import { cachedNotice, forgetNotices, formatNoticeDate, noticeCta, rememberNotices } from '../lib/notices.ts';
+import { imageAssetOf } from '../lib/poster.ts';
 
 function notice(overrides = {}) {
   return {
@@ -24,9 +25,9 @@ test('버튼은 지금 떠 있는 공지의 안전한 앱 경로나 https 주소
 });
 
 test('앱이 아는 이미지 이름만 그림 칸이 된다', () => {
-  assert.equal(noticeImageAsset(notice({ image_asset: 'mascot-reading' })), 'mascot-reading');
-  assert.equal(noticeImageAsset(notice({ image_asset: 'unknown' })), null);
-  assert.equal(noticeImageAsset(notice()), null);
+  assert.equal(imageAssetOf(notice({ image_asset: 'mascot-reading' })), 'mascot-reading');
+  assert.equal(imageAssetOf(notice({ image_asset: 'unknown' })), null);
+  assert.equal(imageAssetOf(notice()), null);
 });
 
 test('공지한 날은 한국 날짜로 적고 읽을 수 없으면 비운다', () => {

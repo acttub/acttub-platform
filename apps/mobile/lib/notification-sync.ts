@@ -20,7 +20,7 @@ export type IsCurrent = () => boolean;
  */
 export const FOREGROUND_SYNC_MIN_INTERVAL_MS = 5 * 60_000;
 
-export type NotificationSyncDependencies = {
+type NotificationSyncDependencies = {
   /** 서버의 토글 셋을 읽는다. 계정이 떠난 뒤에는 읽은 값을 기기에 적지 않는다. */
   loadSettings: (isCurrent: IsCurrent) => Promise<NotificationSettings>;
   cachedSettings: () => Promise<NotificationSettings>;
@@ -36,17 +36,7 @@ export type NotificationSyncDependencies = {
   now: () => number;
 };
 
-export function createNotificationSync(dependencies: NotificationSyncDependencies) {
-  const {
-    loadSettings,
-    cachedSettings,
-    registerDevice,
-    forgetToken,
-    flushPendingDeletions,
-    clearLegacyReminders,
-    cancelAllReminders,
-    now,
-  } = dependencies;
+export function createNotificationSync(deps: NotificationSyncDependencies) {
   /** 계정 세대. 계정이 이 기기를 떠날 때마다 오른다. */
   let generation = 0;
   /** 게이트를 통과한 계정이 이 기기에 있는 동안만 참이다. */
@@ -66,12 +56,12 @@ export function createNotificationSync(dependencies: NotificationSyncDependencie
 
   async function run(askPermission: boolean): Promise<void> {
     const isCurrent = guard();
-    lastSyncAt = now();
-    const settings = await loadSettings(isCurrent).catch(() => cachedSettings());
+    lastSyncAt = deps.now();
+    const settings = await deps.loadSettings(isCurrent).catch(() => deps.cachedSettings());
     if (!isCurrent()) return;
-    if (wantsServerPush(settings)) await registerDevice({ askPermission, isCurrent });
-    else await forgetToken();
-    await clearLegacyReminders();
+    if (wantsServerPush(settings)) await deps.registerDevice({ askPermission, isCurrent });
+    else await deps.forgetToken();
+    await deps.clearLegacyReminders();
   }
 
   return {
@@ -94,9 +84,9 @@ export function createNotificationSync(dependencies: NotificationSyncDependencie
      * 통과한 계정이 있으면 최소 간격을 두고 다시 맞춘다.
      */
     async onForeground({ gatePassed }: { gatePassed: boolean }): Promise<void> {
-      await flushPendingDeletions();
+      await deps.flushPendingDeletions();
       if (!gatePassed || !open) return;
-      if (lastSyncAt !== null && now() - lastSyncAt < FOREGROUND_SYNC_MIN_INTERVAL_MS) return;
+      if (lastSyncAt !== null && deps.now() - lastSyncAt < FOREGROUND_SYNC_MIN_INTERVAL_MS) return;
       await run(false);
     },
 
@@ -106,7 +96,7 @@ export function createNotificationSync(dependencies: NotificationSyncDependencie
      */
     leave(): Promise<void> {
       invalidate();
-      return cancelAllReminders();
+      return deps.cancelAllReminders();
     },
 
     /** 진행 중인 동기화만 무효로 한다. 로그아웃의 첫 단계(푸시 토큰 삭제)가 부른다. */

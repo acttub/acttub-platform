@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Image, Platform, StyleSheet, Text, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
 import { palette } from '@/constants/palette';
@@ -65,7 +65,6 @@ export type NativeListAds = {
   ad: (ordinal: number) => NativeAdLike | null;
   request: (ordinal: number) => void;
   subscribe: (listener: () => void) => () => void;
-  version: () => number;
 };
 
 /** 화면 하나의 네이티브 광고 묶음. 화면을 떠나면 불러 둔 광고를 destroy 한다. */
@@ -93,17 +92,15 @@ export function useNativeListAds(slot: NativeListSlot): NativeListAds {
   }, [usable, firstTime, billing]);
 
   const allowedNow = usable && nativeListAllowed({ firstTime, billing });
-  const state = useRef({ allowed: allowedNow, entries: new Map<number, Entry>(), listeners: new Set<() => void>(), version: 0, gone: false });
-  const notify = () => {
-    state.current.version += 1;
+  const state = useRef({ allowed: allowedNow, entries: new Map<number, Entry>(), listeners: new Set<() => void>(), gone: false });
+  const notify = useCallback(() => {
     state.current.listeners.forEach((listener) => listener());
-  };
+  }, []);
   useEffect(() => {
     if (state.current.allowed === allowedNow) return;
     state.current.allowed = allowedNow;
     notify();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowedNow]);
+  }, [allowedNow, notify]);
 
   const [ads] = useState<NativeListAds>(() => ({
     slot,
@@ -147,7 +144,6 @@ export function useNativeListAds(slot: NativeListSlot): NativeListAds {
         state.current.listeners.delete(listener);
       };
     },
-    version: () => state.current.version,
   }));
 
   useEffect(() => {
@@ -176,14 +172,15 @@ export function useNativeListAds(slot: NativeListSlot): NativeListAds {
  * 광고가 없으면(불러오는 중·실패·Pro) 아무것도 그리지 않는다.
  */
 export function NativeListAd({ ads, ordinal, style }: { ads: NativeListAds; ordinal: number; style?: StyleProp<ViewStyle> }) {
-  useSyncExternalStore(ads.subscribe, ads.version, ads.version);
+  // 광고 묶음은 같은 객체다. 컴파일러가 이전 결과를 계속 쓰지 않도록 허용 여부와 이 자리의 광고 자체를 구독한다.
+  const allowed = useSyncExternalStore(ads.subscribe, ads.allowed, ads.allowed);
+  const readAd = () => allowed ? ads.ad(ordinal) : null;
+  const ad = useSyncExternalStore(ads.subscribe, readAd, readAd);
   const ready = useSyncExternalStore(subscribeAdMobReady, isAdMobReady, isAdMobReady);
-  const allowed = ads.allowed();
   useEffect(() => {
     if (ready && allowed) ads.request(ordinal);
   }, [ads, ordinal, ready, allowed]);
 
-  const ad = allowed ? ads.ad(ordinal) : null;
   const module = ads.module;
   if (!ad || !module || !ad.headline) return null;
   const { NativeAdView, NativeAsset, NativeMediaView, NativeAssetType } = module;

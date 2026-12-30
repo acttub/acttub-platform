@@ -587,6 +587,25 @@ test('일시정지하면 위치를 저장하고, 이어서를 누르면 그 줄�
   expect(mockMic.start).toHaveBeenCalledTimes(2);
 });
 
+test('일시정지 동안 시간은 멈추고 0.5초 뒤 이어서 누르면 다시 흐른다', async () => {
+  await withFakeTimers(async () => {
+    await startPlay({ elapsed_seconds: 0 });
+    await screen.findByText('듣는 중');
+    await tick(2000);
+    expect(screen.getByText(/· 00:02$/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('일시정지'));
+    await tick(499);
+    await fireEvent.press(screen.getByText('이어서'));
+    expect(screen.getByText('이어서')).toBeOnTheScreen();
+    await tick(1501);
+    expect(screen.getByText(/· 00:02$/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('이어서'));
+    await tick(1000);
+    expect(screen.getByText(/· 00:03$/)).toBeOnTheScreen();
+    expect(mockMic.start).toHaveBeenCalledTimes(2);
+  });
+});
+
 test('다른 앱으로 넘어가면 멈춘다 — 리딩 백그라운드 재생을 뺐다(11/3 사용자 결정)', async () => {
   await startPlay();
   await screen.findByText('듣는 중');

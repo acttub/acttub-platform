@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { KeyboardLift } from '@/components/keyboard-lift';
@@ -58,12 +58,11 @@ export function DialogModal({
 /** RN Modal 의 onDismiss 는 iOS 에만 온다. 안드로이드는 visible 이 내려가면 창을 바로 떼므로 그 뒤에 알린다. */
 export function useAndroidDismissed(visible: boolean, onDismissed?: () => void) {
   const shown = useRef(visible);
+  const notifyDismissed = useEffectEvent(() => onDismissed?.());
   useEffect(() => {
     const closed = shown.current && !visible;
     shown.current = visible;
-    if (closed && Platform.OS !== 'ios') onDismissed?.();
-    // 닫힌 순간 한 번만.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (closed && Platform.OS !== 'ios') notifyDismissed();
   }, [visible]);
 }
 

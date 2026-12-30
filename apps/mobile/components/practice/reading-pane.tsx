@@ -4,6 +4,8 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
+import { runTask } from '@/lib/run-task';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
 import CoachingSection from '@/components/practice/coaching-pane';
@@ -177,13 +179,11 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const newTarget = useSpotlightTarget(TARGET.readingNew);
 
   // 첫 사용자는 고르기 화면(「대사를 같이 맞춰 읽어 볼까요?」)이 안내를 대신한다 — 예전 「대본을 넣어 보세요」를 겹쳐 띄우지 않는다.
-  const firstTimeRef = useRef(firstTime);
-  firstTimeRef.current = firstTime;
+  const firstTimeRef = useLatestRef(firstTime);
   // 대본을 이미 올린 계정(앱을 다시 깐 기존 사용자, 첫 리딩을 마친 사람)에게는 「대본을 넣어 보세요」를 띄우지 않고 본 것으로 남긴다(10/26).
   const listLoaded = list !== null;
   const hasScripts = !!list && skipsReadingTabGuide(Math.max(list.total_count, list.scripts.length));
-  const listStateRef = useRef({ loaded: listLoaded, hasScripts });
-  listStateRef.current = { loaded: listLoaded, hasScripts };
+  const listStateRef = useLatestRef({ loaded: listLoaded, hasScripts });
   // 목록을 받은 뒤에만 연다 — 받기 전에 열었다가 대본이 있어 닫으면 안내가 잠깐 떴다 사라졌다(첫 리딩 뒤 리딩 탭, 11/2 폰 QA).
   const openReadingGuideIfNew = useCallback(() => {
     const { loaded, hasScripts: scripts } = listStateRef.current;
@@ -196,7 +196,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
       }
       if (guideFocused.current && !firstTimeRef.current) setGuideOpen(true);
     });
-  }, []);
+  }, [firstTimeRef, listStateRef, setGuideOpen]);
   useEffect(() => {
     if (listLoaded) openReadingGuideIfNew();
   }, [listLoaded, hasScripts, openReadingGuideIfNew]);
@@ -210,43 +210,46 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     const mine = ++generation.current;
     const askedAt = readGeneration();
     setError(null);
-    try {
-      const next = await listScripts(keyword);
-      if (mine === generation.current) setList(next);
-      const sceneTakes = await loadSceneTakes(currentFirstUseOwner());
-      if (mine === generation.current) setTakes(sceneTakes);
-      // 검색 중이 아닐 때만 「다음 할 일」 대본을 고른다 — 마지막으로 다룬 대본(리딩·촬영·코칭 중 가장 늦게 한 것). 없으면 카드 없이 목록만 보인다.
-      const candidate = keyword.trim() ? null : lastHandledScript(next.scripts, sceneTakes);
-      if (!candidate) {
-        if (!keyword.trim() && mine === generation.current) {
-          setResume(null, askedAt);
-          setSuggestDecided(true);
+    await runTask(
+      async () => {
+        const next = await listScripts(keyword);
+        if (mine === generation.current) setList(next);
+        const sceneTakes = await loadSceneTakes(currentFirstUseOwner());
+        if (mine === generation.current) setTakes(sceneTakes);
+        // 검색 중이 아닐 때만 「다음 할 일」 대본을 고른다 — 마지막으로 다룬 대본(리딩·촬영·코칭 중 가장 늦게 한 것). 없으면 카드 없이 목록만 보인다.
+        const candidate = keyword.trim() ? null : lastHandledScript(next.scripts, sceneTakes);
+        if (!candidate) {
+          if (!keyword.trim() && mine === generation.current) {
+            setResume(null, askedAt);
+            setSuggestDecided(true);
+          }
+        } else {
+          const step = practiceStepOf(candidate, sceneTakes[candidate.id]) as PracticeStep;
+          // 리딩 중이면 이어 읽을 회차를 함께 든다 — 못 찾아도(진행 없음·받기 실패) 리딩 중인 대본이므로 줄 수 없이 이어 읽자고 권한다.
+          // 리딩 끝이면 끝낸 회차 수를 적는다.
+          const cardOf = (sessions: readonly SessionCard[]): NextCard => {
+            const session = step === 'reading' ? resumeSessionOf(sessions) : null;
+            return { script: candidate, step, session, readCount: sessions.filter((s) => s.status === 'completed').length };
+          };
+          // 그 대본의 회차를 받아 둔 게 있으면 먼저 카드를 그리고, 새로 받은 답으로 맞춘다.
+          const known = lastRead<{ sessions: SessionCard[] }>(`readingSessions:${candidate.id}`)?.sessions;
+          const knownCard = known ? cardOf(known) : null;
+          if (knownCard && mine === generation.current) setResume(knownCard, askedAt);
+          const card = cardOf(await listSessions(candidate.id).catch(() => known ?? []));
+          if (mine === generation.current) {
+            setResume(card, askedAt);
+            setSuggestDecided(true);
+          }
         }
-      } else {
-        const step = practiceStepOf(candidate, sceneTakes[candidate.id]) as PracticeStep;
-        // 리딩 중이면 이어 읽을 회차를 함께 든다 — 못 찾아도(진행 없음·받기 실패) 리딩 중인 대본이므로 줄 수 없이 이어 읽자고 권한다.
-        // 리딩 끝이면 끝낸 회차 수를 적는다.
-        const cardOf = (sessions: readonly SessionCard[]): NextCard => {
-          const session = step === 'reading' ? resumeSessionOf(sessions) : null;
-          return { script: candidate, step, session, readCount: sessions.filter((s) => s.status === 'completed').length };
-        };
-        // 그 대본의 회차를 받아 둔 게 있으면 먼저 카드를 그리고, 새로 받은 답으로 맞춘다.
-        const known = lastRead<{ sessions: SessionCard[] }>(`readingSessions:${candidate.id}`)?.sessions;
-        const knownCard = known ? cardOf(known) : null;
-        if (knownCard && mine === generation.current) setResume(knownCard, askedAt);
-        const card = cardOf(await listSessions(candidate.id).catch(() => known ?? []));
+      },
+      (e) => {
         if (mine === generation.current) {
-          setResume(card, askedAt);
+          setError(scriptErrorMessage(e));
+          // 받기에 실패하면 더 기다려도 정해지지 않는다 — 가진 것(지난번 권유, 없으면 새 대본)으로 그린다.
           setSuggestDecided(true);
         }
-      }
-    } catch (e) {
-      if (mine === generation.current) {
-        setError(scriptErrorMessage(e));
-        // 받기에 실패하면 더 기다려도 정해지지 않는다 — 가진 것(지난번 권유, 없으면 새 대본)으로 그린다.
-        setSuggestDecided(true);
-      }
-    }
+      },
+    );
   }, [setResume]);
 
   // 맨 위에서 당기면 지금 검색어로 목록을 다시 받는다 — 나누기가 끝났는지 탭을 나갔다 오지 않고 본다(SOMA-964).
@@ -260,7 +263,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   useFocusEffect(
     useCallback(() => {
       guideFocused.current = true;
-      void load(q);
+      // 포커스 때는 처음과 같이 전체 목록을 받는다. 검색은 아래에서 입력이 멈춘 뒤에만 한다.
+      void load('');
       // 설정의 동의 목록에서 고품질 목소리 동의를 바꿨을 수 있다 — 스위치를 다시 맞춘다.
       void refreshVoice().catch(() => undefined);
       // 올 때마다 묻는다 — 설정에서 되살린 뒤 앱을 다시 켜야 보이면 아무도 못 본다.
@@ -275,8 +279,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         guideFocused.current = false;
         setGuideOpen(false);
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [load]),
+    }, [load, openReadingGuideIfNew, refreshVoice, setGuideOpen]),
   );
 
   // 검색어는 잠깐 기다렸다가 서버에 묻는다(제목·배역 이름만). 처음 그릴 때는 포커스 로드가 맡는다.
@@ -348,16 +351,18 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const openStart = async (script: ScriptCard) => {
     if (resuming) return;
     setResuming(true);
-    try {
-      const opened = await loadIntoCurrent(script.id);
-      if (!opened) {
-        void load(q);
-        return;
-      }
-      router.push('/reading/range');
-    } finally {
-      setResuming(false);
-    }
+    await runTask(
+      async () => {
+        const opened = await loadIntoCurrent(script.id);
+        if (!opened) {
+          void load(q);
+          return;
+        }
+        router.push('/reading/range');
+      },
+      (error) => { throw error; },
+      () => setResuming(false),
+    );
   };
 
   /** 대본의 「다음 할 일」 — 이어서 읽기 / 이 장면 찍기 / 코칭 받기(찍은 영상으로) / 다시 읽기(대본 상세). */

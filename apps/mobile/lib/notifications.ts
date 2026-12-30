@@ -84,13 +84,13 @@ const pushTokens = createPushTokenLifecycle({
 
 /** 계정 세대와 동기화의 순서(notification-sync). 로그아웃이 진행 중인 동기화를 무효로 한다. */
 const notificationSync = createNotificationSync({
-  loadSettings: (isCurrent) => loadNotificationSettings(isCurrent),
+  loadSettings: loadNotificationSettings,
   cachedSettings,
   registerDevice: registerThisDevice,
-  forgetToken: () => pushTokens.forget(),
-  flushPendingDeletions: () => pushTokens.flushPending().catch(() => undefined),
-  clearLegacyReminders,
-  cancelAllReminders,
+  forgetToken: pushTokens.forget,
+  flushPendingDeletions: flushPendingPushTokenDeletions,
+  clearLegacyReminders: () => cancelLocalReminders('legacy'),
+  cancelAllReminders: () => cancelLocalReminders('all'),
   now: () => Date.now(),
 });
 
@@ -192,10 +192,7 @@ export function capturePushOpen(data: unknown, identifier?: string | null): void
 }
 
 /** 로그인한 회원이 생기면(또는 없어지면) 알린다. 켜지는 순간 로그인 전에 눌린 탭을 보낸다. */
-export function setPushOpenSignedIn(signedIn: boolean): void {
-  pushOpens.setSignedIn(signedIn);
-}
-
+export const setPushOpenSignedIn = pushOpens.setSignedIn;
 
 /**
  * 꺼진 앱을 푸시로 연 경우 리스너가 붙기 전에 탭이 지나갔을 수 있다. 앱을 처음 띄울 때 한 번 마지막 탭을
@@ -291,9 +288,7 @@ async function registerThisDevice({
  * 서버의 토글을 읽어 이 폰의 토큰 등록과 남은 로컬 리마인드 취소를 현재 상태에 맞춘다.
  * 서버를 못 읽으면 기기에 적어 둔 마지막 값으로 간다. `ready` 를 기다린 뒤 시작하고, 도중에 로그아웃하면 멈춘다.
  */
-export function syncNotificationsAfterGate(ready?: Promise<unknown>): Promise<void> {
-  return notificationSync.afterGate(ready);
-}
+export const syncNotificationsAfterGate = notificationSync.afterGate;
 
 /**
  * 앱이 배경에서 돌아왔을 때 부른다 — "앱을 열 때"는 새로 켤 때만이 아니다. 밀린 토큰 삭제는
@@ -311,10 +306,8 @@ export async function flushPendingPushTokenDeletions(): Promise<void> {
   await pushTokens.flushPending().catch(() => undefined);
 }
 
-export type ToggleResult =
-  | { kind: 'saved'; settings: NotificationSettings }
-  /** OS 알림 권한이 꺼져 있고 다시 물을 수도 없다. 화면이 권한 설정으로 안내한다. */
-  | { kind: 'permission_blocked'; settings: NotificationSettings };
+/** 권한을 다시 물을 수 없으면 permission_blocked 로 설정 화면을 안내한다. */
+export type ToggleResult = { kind: 'saved' | 'permission_blocked'; settings: NotificationSettings };
 
 /**
  * 설정의 토글 하나를 바꾼다. 서버에 저장한 뒤(실패하면 던진다) 이 폰이 할 일을 한다 —
@@ -395,21 +388,14 @@ export function forgetPushToken(): Promise<void> {
   return pushTokens.forget();
 }
 
-/**
- * 옛 앱이 예약한 저녁 리마인드를 하나씩 취소한다. 저녁 리마인드는 서버 푸시라 새로 예약하지 않는다. 「나중에 알려 주기」
- * (upload_later) 예약은 건드리지 않는다. 게이트 통과와 앱 열기에서 부른다(notification-sync). 모듈이 없는 빌드에서는 아무 일도 하지 않는다.
- */
-async function clearLegacyReminders(): Promise<void> {
+/** 평소에는 옛 저녁 알림만 걷는다. 계정이 떠나면 다음 사람에게 가지 않게 「나중에 알려 주기」도 지운다. */
+async function cancelLocalReminders(which: 'legacy' | 'all'): Promise<void> {
   if (!notifications) return;
   await AsyncStorage.removeItem(LEGACY_NUDGE_IDS_KEY).catch(() => undefined);
-  await cancelScheduled(notifications, (kind) => kind !== UPLOAD_LATER_KIND).catch(() => undefined);
-}
-
-/** 계정이 이 기기를 떠날 때 — 「나중에 알려 주기」까지 예약을 전부 지운다. 다음 사람에게 앞사람의 알림이 가지 않게 한다. */
-async function cancelAllReminders(): Promise<void> {
-  if (!notifications) return;
-  await AsyncStorage.removeItem(LEGACY_NUDGE_IDS_KEY).catch(() => undefined);
-  await notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined);
+  const cancel = which === 'all'
+    ? notifications.cancelAllScheduledNotificationsAsync()
+    : cancelScheduled(notifications, (kind) => kind !== UPLOAD_LATER_KIND);
+  await cancel.catch(() => undefined);
 }
 
 const UPLOAD_LATER_KIND = 'upload_later';
@@ -454,6 +440,4 @@ export async function scheduleUploadLaterReminder(
  * 예약해 둔 로컬 알림을 전부 취소한다. 로그아웃·탈퇴·세션 끊김에서 부른다. 진행 중인 동기화를
  * 무효로 한 뒤에 취소한다(notification-sync).
  */
-export function cancelReminders(): Promise<void> {
-  return notificationSync.leave();
-}
+export const cancelReminders = notificationSync.leave;

@@ -4,14 +4,15 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useIsFocused } from 'expo-router/react-navigation';
-import { VideoView } from 'expo-video';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { VideoView, type VideoPlayer } from 'expo-video';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   Animated,
   FlatList,
   Pressable,
   StyleSheet,
   Text,
+  useAnimatedValue,
   useWindowDimensions,
   View,
   type GestureResponderEvent,
@@ -36,7 +37,10 @@ import { MaterialIcon } from '@/components/ui/material-icon';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useFeedPlayers } from '@/hooks/use-feed-players';
+import { useLatestRef } from '@/hooks/use-latest-ref';
+import { useOnMount } from '@/hooks/use-on-mount';
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { browseFailure, browseFailureMessage, isCursorExpired, isEnded, rankEntries } from '@/lib/challenge/browse';
@@ -64,12 +68,22 @@ import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
 import { iosStatusBar } from '@/lib/ios-status-bar';
 import { newRequestId } from '@/lib/request-id';
+import { runTask } from '@/lib/run-task';
 
 /** 목록에 든 참여작. 재생 주소는 받은 지 10분이면 닫히므로 받은 시각을 함께 든다. */
 type FeedEntry = EntryCard & { received_at: number };
 const received = (entry: EntryCard): FeedEntry => ({ ...entry, received_at: Date.now() });
 /** 받은 지 이만큼 지난 재생 주소는 틀기 전에 새로 받는다. */
 const URL_FRESH_MS = 9 * 60_000;
+
+// 훅에서 받은 재생기의 네이티브 속성은 화면 밖에서 바꾼다. React Compiler는 훅의 반환값을 읽기 전용으로 본다.
+function setPlayerMuted(player: VideoPlayer, muted: boolean) {
+  player.muted = muted;
+}
+
+function seekTo(player: VideoPlayer, seconds: number) {
+  player.currentTime = seconds;
+}
 
 /**
  * A15 챌린지 피드 — 고른 챌린지 **안에서만** 참여작을 위아래로 넘겨 본다.
@@ -97,6 +111,7 @@ export default function ChallengePlayScreen() {
   // 방금 누른 카드에 재생 주소가 있으면 목록을 기다리지 않고 그 영상부터 튼다. 목록이 오면 첫 줄이 같은 참여작이라 그대로 이어진다.
   const [tapped] = useState<FeedEntry | null>(() => takeOpeningEntry(entryId));
   const [challenge, setChallenge] = useState<ChallengeDetail | null>(null);
+  const canRecord = useRenderSnapshot(() => !!challenge && !isEnded(challenge));
   // 이미 참여했으면(나만 보기 포함) 빈 화면에서 「첫 번째로 참여해 보세요」를 띄우지 않고 버튼도 「한 번 더 찍기」로 둔다(SOMA-995).
   const [entered, setEntered] = useState(false);
   const challengeIdRef = useRef<string | null>(null);
@@ -144,6 +159,8 @@ export default function ChallengePlayScreen() {
     initial: tapped ? { items: [tapped], next: null } : null,
   });
   const error = listError && !entries ? browseFailureMessage(browseFailure(listError)) : null;
+  const patchEntry = (entryId: string, patch: Partial<FeedEntry>) =>
+    setEntries((prev) => prev.map((e) => (e.id === entryId ? { ...e, ...patch } : e)));
 
   useEffect(() => {
     void refresh();
@@ -154,7 +171,7 @@ export default function ChallengePlayScreen() {
   // 소리는 켠 채로 튼다 — 연기 영상은 대사가 반이다. 끄고 싶으면 위의 스피커로 끈다.
   const [muted, setMuted] = useState(false);
   /** 서버 답을 기다리는 좋아요·저장 — 참여작과 동작마다 따로 막는다. */
-  const reacting = useRef(new Set<string>()).current;
+  const reacting = useRef(new Set<string>());
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [playFailed, setPlayFailed] = useState(false);
   /** 「다시 시도」를 누를 때마다 올라가 같은 참여작의 영상을 다시 받는다. */
@@ -165,8 +182,7 @@ export default function ChallengePlayScreen() {
   const [reportTarget, setReportTarget] = useState<{ type: ReportTarget; id: string } | null>(null);
   const listRef = useRef<FlatList<FeedEntry>>(null);
   // 신고·차단은 서버 답을 기다린 뒤 빼므로, 그때 보고 있는 자리를 읽는다.
-  const shown = useRef({ entries, active });
-  shown.current = { entries, active };
+  const shown = useLatestRef({ entries, active });
 
   const focused = useIsFocused();
   const { player, playerOf, load, unload, prepare, turnTo } = useFeedPlayers();
@@ -181,16 +197,16 @@ export default function ChallengePlayScreen() {
   }, [player]);
 
   useEffect(() => {
-    player.muted = muted;
+    setPlayerMuted(player, muted);
   }, [muted, player]);
 
   /** 조회수 사건 — 한 재생에 한 번, 실패는 삼킨다. */
-  const viewTracker = useRef(
+  const [viewTracker] = useState(() =>
     createViewTracker({
       send: (entry, eventId) => api.recordEntryView(entry, eventId),
       newEventId: newRequestId,
     }),
-  ).current;
+  );
 
   useEffect(() => {
     const cid = challenge?.id;
@@ -211,17 +227,15 @@ export default function ChallengePlayScreen() {
   const currentId = current?.id;
   const showOriginal = originalFor === currentId;
 
-  // 넘긴 참여작마다 한 번 센다.
+  // 넘긴 참여작마다 한 번 센다. 차단으로 자리 번호만 바뀐 것은 넘긴 것이 아니다.
+  const logSwipe = useEffectEvent(() => logEvent('challenge_swipe', { index: active }));
   useEffect(() => {
-    if (currentId) logEvent('challenge_swipe', { index: active });
-    // 차단으로 자리 번호만 바뀐 것은 넘긴 것이 아니다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (currentId) logSwipe();
   }, [currentId]);
 
   // 보는 참여작의 영상으로 갈아끼운다. 원본·모자이크본을 바꿀 때도 보던 자리에서 이어 튼다. 위에 촬영 같은 다른 화면이
   // 올라오면 영상을 내려놓아 메모리를 돌려주고, 돌아오면 다시 튼다(SOMA-699).
-  // 참여작 id 에 묶는다 — 좋아요·저장·이어 받기로 배열만 바뀌거나 주소만 새로 받아도 영상이 처음부터 다시 틀리지 않는다(SOMA-1073).
-  useEffect(() => {
+  const switchVideo = useEffectEvent(() => {
     if (!focused) {
       player.pause();
       unload();
@@ -248,7 +262,7 @@ export default function ChallengePlayScreen() {
       await load(source);
       if (!alive) return;
       if (resumeAt.current > 0) {
-        player.currentTime = resumeAt.current;
+        seekTo(player, resumeAt.current);
         resumeAt.current = 0;
       }
       player.play();
@@ -263,18 +277,21 @@ export default function ChallengePlayScreen() {
       alive = false;
       clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentId, showOriginal, focused, player, retryTick]);
+  });
+  // 참여작 id 에 묶는다 — 좋아요·저장·이어 받기로 배열만 바뀌거나 주소만 새로 받아도 영상이 처음부터 다시 틀리지 않는다(SOMA-1073).
+  useEffect(() => switchVideo(), [currentId, showOriginal, focused, player, retryTick]);
 
   // 보는 영상이 돌기 시작하면 다음 영상의 앞부분을 받아 둔다. 넘기는 동안 첫 장면이 보이고, 넘기면 바로 돈다.
   const following = entries?.[active + 1];
-  const nextSource = following && Date.now() - following.received_at < URL_FRESH_MS ? sourceOf(following, null) : null;
+  const nextSource = useRenderSnapshot(() =>
+    following && Date.now() - following.received_at < URL_FRESH_MS ? sourceOf(following, null) : null,
+  );
   useEffect(() => {
     if (!focused || !nextSource) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     // 넘기는 움직임이 끝난 뒤에 받는다. 되돌아가면 앞 영상이 아직 올라가 있어 바로 이어진다.
     const later = () => {
-      timer ??= setTimeout(() => prepare(nextSource), 400);
+      if (timer === null) timer = setTimeout(() => prepare(nextSource), 400);
     };
     if (player.status === 'readyToPlay') later();
     const sub = player.addListener('statusChange', ({ status }) => {
@@ -334,14 +351,13 @@ export default function ChallengePlayScreen() {
     [entries, hasMore, height, loadMore, onPage],
   );
 
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     if (playing) player.pause();
     else player.play();
     setPlaying((v) => !v);
-  };
+  }, [player, playing]);
   // 한 번 누르기는 잠깐 기다렸다가 처리하므로 그때의 최신 재생 상태로 바꾸게 한다.
-  const togglePlayRef = useRef(togglePlay);
-  togglePlayRef.current = togglePlay;
+  const togglePlayRef = useLatestRef(togglePlay);
 
   const lastTap = useRef<LastTap | null>(null);
   const singleTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -371,26 +387,25 @@ export default function ChallengePlayScreen() {
     entryShare.open(entry);
   };
 
-  const patchEntry = (entryId: string, patch: Partial<FeedEntry>) =>
-    setEntries((prev) => prev.map((e) => (e.id === entryId ? { ...e, ...patch } : e)));
-
   /** 좋아요 — 먼저 표시를 바꾸고 서버가 실패하면 되돌린다. 자기 것에는 하지 않는다. */
   const toggleLike = async (entry: EntryCard) => {
     const key = `like:${entry.id}`;
-    if (!canReact(entry) || reacting.has(key)) return;
+    if (!canReact(entry) || reacting.current.has(key)) return;
     const before = { liked: entry.liked, likeCount: entry.like_count };
     const next = optimisticLike(before);
     patchEntry(entry.id, { liked: next.liked, like_count: next.likeCount });
-    reacting.add(key);
-    try {
-      const result = await api.likeEntry(entry.id, next.liked);
-      patchEntry(entry.id, { liked: result.liked, like_count: result.like_count });
-    } catch (e) {
-      patchEntry(entry.id, { liked: before.liked, like_count: before.likeCount });
-      void alert({ title: t('react.likeFailTitle'), message: reactFailureMessage(reactFailure(e)) });
-    } finally {
-      reacting.delete(key);
-    }
+    reacting.current.add(key);
+    await runTask(
+      async () => {
+        const result = await api.likeEntry(entry.id, next.liked);
+        patchEntry(entry.id, { liked: result.liked, like_count: result.like_count });
+      },
+      (e) => {
+        patchEntry(entry.id, { liked: before.liked, like_count: before.likeCount });
+        void alert({ title: t('react.likeFailTitle'), message: reactFailureMessage(reactFailure(e)) });
+      },
+      () => reacting.current.delete(key),
+    );
   };
 
   /** 영상 누르기 — 한 번은 재생·멈춤, 같은 참여작을 빠르게 두 번 누르면 좋아요(인스타식). */
@@ -427,19 +442,21 @@ export default function ChallengePlayScreen() {
   /** 저장 — 다시 찾아볼 개인 북마크다. 자기 것은 저장하지 않는다. */
   const toggleSave = async (entry: EntryCard) => {
     const key = `save:${entry.id}`;
-    if (!canReact(entry) || reacting.has(key)) return;
+    if (!canReact(entry) || reacting.current.has(key)) return;
     const next = optimisticSave(entry.saved);
     patchEntry(entry.id, { saved: next });
-    reacting.add(key);
-    try {
-      const result = await api.saveEntry(entry.id, next);
-      patchEntry(entry.id, { saved: result.saved });
-    } catch (e) {
-      patchEntry(entry.id, { saved: entry.saved });
-      void alert({ title: t('react.saveFailTitle'), message: reactFailureMessage(reactFailure(e)) });
-    } finally {
-      reacting.delete(key);
-    }
+    reacting.current.add(key);
+    await runTask(
+      async () => {
+        const result = await api.saveEntry(entry.id, next);
+        patchEntry(entry.id, { saved: result.saved });
+      },
+      (e) => {
+        patchEntry(entry.id, { saved: entry.saved });
+        void alert({ title: t('react.saveFailTitle'), message: reactFailureMessage(reactFailure(e)) });
+      },
+      () => reacting.current.delete(key),
+    );
   };
 
   /** 신고·차단한 참여작을 뺀다. 보던 참여작이 그대로 보이게 앞에서 빠진 만큼 자리를 당기고, 보던 것이 빠졌으면 다음 것이 온다. */
@@ -622,7 +639,7 @@ export default function ChallengePlayScreen() {
               </Pressable>
             </View>
 
-            {challenge && !isEnded(challenge) && (
+            {canRecord && (
               <Button
                 style={styles.perform}
                 label={t(entered ? 'challenges.performAgainCta' : 'challenges.performCta')}
@@ -688,7 +705,7 @@ export default function ChallengePlayScreen() {
           onBack={() => router.back()}
           title={t(entered ? 'challenges.emptyOthersTitle' : 'challenges.emptyEntriesTitle')}
           body={t(entered ? 'challenges.emptyOthersSub' : 'challenges.emptyEntriesSub')}
-          primary={challenge && !isEnded(challenge) ? { label: t(entered ? 'challenges.performAgainCta' : 'challenges.performCta'), onPress: perform } : undefined}
+          primary={canRecord ? { label: t(entered ? 'challenges.performAgainCta' : 'challenges.performCta'), onPress: perform } : undefined}
         />
       )}
       {entries !== null && entries.length > 0 && (
@@ -710,7 +727,7 @@ export default function ChallengePlayScreen() {
         <Toast
           icon="info"
           message={t('challenges.feedEnd')}
-          bottom={insets.bottom + space[4] + ACTION_ROW + space[3] + (challenge && !isEnded(challenge) ? 48 + space[3] : 0)}
+          bottom={insets.bottom + space[4] + ACTION_ROW + space[3] + (canRecord ? 48 + space[3] : 0)}
         />
       )}
       <ChallengeCommentsSheet
@@ -742,9 +759,10 @@ const BURST_SIZE = 96;
 
 /** 두 번 누른 자리에 떠오르는 하트 — 튀어 커졌다가 잠깐 머문 뒤 살짝 커지며 사라진다. 누르기를 막지 않는다. */
 function LikeBurst({ x, y, tilt, onDone }: { x: number; y: number; tilt: number; onDone: () => void }) {
-  const scale = useRef(new Animated.Value(0)).current;
-  const opacity = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
+  const scale = useAnimatedValue(0);
+  const opacity = useAnimatedValue(1);
+  // 한 번 뜬 하트는 끝까지 같은 애니메이션을 한다(새로 누르면 key 가 바뀌어 새 하트가 된다).
+  useOnMount(() => {
     const anim = Animated.sequence([
       Animated.spring(scale, { toValue: 1, friction: 4, tension: 140, useNativeDriver: true }),
       Animated.delay(250),
@@ -755,9 +773,7 @@ function LikeBurst({ x, y, tilt, onDone }: { x: number; y: number; tilt: number;
     ]);
     anim.start(({ finished }) => finished && onDone());
     return () => anim.stop();
-    // 한 번 뜬 하트는 끝까지 같은 애니메이션을 한다(새로 누르면 key 가 바뀌어 새 하트가 된다).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
   return (
     <Animated.View
       pointerEvents="none"
