@@ -45,7 +45,7 @@ import com.acttub.actingapi.support.SqlRecorder;
     "ADMIN_OPS_TOKEN=admin-secret",
     "ADMIN_OPS_EXCLUDE_EMAILS=team@acttub.com",
     // advisor@example.com 이 든 시험 목록을 쓴다.
-    "ACTTUB_ADVISORS_DIR=src/test/resources/admin/advisor-files",
+    "acttub.advisors.folder=/admin/advisor-files",
     SqlRecorder.PROPERTY
 })
 @AutoConfigureMockMvc

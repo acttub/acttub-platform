@@ -655,7 +655,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
     판정하지 않는다.
   - 운영 피드백 조회의 연락처·원본 user id·이메일은 projection 과 DTO 에 없다. 팀 판정은 `ADMIN_OPS_EXCLUDE_EMAILS` 와
     `exclude_actors`(ops-core 와 같은 검증)다.
-  - 자문단 대화의 자문위원 판정은 코치 성격 배정과 같은 서버의 자문위원 목록(`AdvisorFiles`, 이메일 SHA-256, 소문자·앞뒤
+  - 자문단 대화의 자문위원 판정은 코치 성격 배정과 같은 자문위원 목록(`AdvisorFiles`, 이메일 SHA-256, 소문자·앞뒤
     공백 제거)을 DB 에서 같은 방식으로 해싱해 대조한다.
   - 실 DB 검증은 `AdminEndpointIT` 다.
 - **연습 자료의 이관·삭제·탈퇴** — 제품 규칙은 specs/practice 의 처리표다.

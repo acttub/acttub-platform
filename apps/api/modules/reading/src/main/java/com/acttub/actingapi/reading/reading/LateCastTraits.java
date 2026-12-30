@@ -102,7 +102,7 @@ final class LateCastTraits {
             if (fields[0].length() > NAME_MAX) {
                 continue;
             }
-            String name = DESCRIBED.matcher(fields[0].strip().replaceFirst("^(?:[-*•]\\s*|\\d+[.)]\\s*)+", "")).replaceFirst("").strip();
+            String name = DESCRIBED.matcher(fields[0].strip().replaceFirst("^(?:[-*•]\\s*+|\\d++[.)]\\s*+)++", "")).replaceFirst("").strip();
             if (!name.isEmpty()) {
                 traits.putIfAbsent(name, CharacterTraits.parse(fields.length > 1 ? fields[1] : null, fields.length > 2 ? fields[2] : null));
             }
