@@ -455,17 +455,6 @@ jobs:
         if: steps.changes.outputs.mobile == 'true'
         run: npm ci
 
-      # git diff 는 추적하지 않는 파일을 보지 않는다. 생성 파일을 지운 채 올린 PR 도 잡도록 add -N 으로 다시 생긴 파일도 차이에 넣는다.
-      - name: 앱 API 타입
-        if: steps.changes.outputs.mobile == 'true'
-        run: |
-          npm run generate:v2-schema
-          git add --intent-to-add lib/api/v2-schema.d.ts
-          git diff --exit-code -- lib/api/v2-schema.d.ts || {
-            echo "::error file=apps/mobile/lib/api/v2-schema.d.ts::apps/api/spec/openapi.json 의 생성 결과와 다르다. apps/mobile 에서 npm run generate:v2-schema 로 다시 만들어 커밋한다(손으로 고치지 않는다)."
-            exit 1
-          }
-
       # 화면·lib·테스트 전체를 tsc 로 본다. typedRoutes 타입(.expo/types)은 gitignore 라 클린 체크아웃에 없고,
       # 없으면 라우트 문자열 검사가 오류 없이 꺼진다. 그래서 expo customize 로 dev server 없이 먼저 만든다.
       - name: 타입 검사
@@ -577,10 +566,12 @@ jobs:
         working-directory: apps/mobile
         run: npm ci
 
-      # 웹 API 타입은 커밋하지 않는다. 없으면 응답 타입이 모두 any 가 되어 타입에 기대는 규칙이 약해진다.
-      - name: 웹 API 타입
+      # API 타입은 커밋하지 않는다. 없으면 응답 타입이 모두 any 가 되어 타입에 기대는 규칙이 약해진다.
+      - name: API 타입
         if: env.SONAR_TOKEN != ''
-        run: pnpm --filter web generate:v2-schema
+        run: |
+          pnpm --filter web generate:v2-schema
+          npm --prefix apps/mobile run generate:v2-schema
 
       # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
