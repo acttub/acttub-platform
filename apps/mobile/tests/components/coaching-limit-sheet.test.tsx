@@ -76,7 +76,7 @@ function LimitHost() {
 const shares = () => jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'invite_share');
 
 test('iOS 는 친구 초대 줄을 누르면 확인창을 닫고, 완전히 닫힌 뒤(onDismiss)에 공유를 한 번 연다', async () => {
-  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0, pro_until: null });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await render(<LimitHost />);
@@ -102,7 +102,7 @@ test('iOS 는 친구 초대 줄을 누르면 확인창을 닫고, 완전히 닫�
 
 test('안드로이드는 확인창이 내려간 뒤 onDismiss 없이 공유를 한 번 연다', async () => {
   const os = jest.replaceProperty(Platform, 'OS', 'android');
-  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0, pro_until: null });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
   const seen: boolean[] = [];
   jest.spyOn(Share, 'share').mockImplementation(async () => {
@@ -118,7 +118,7 @@ test('안드로이드는 확인창이 내려간 뒤 onDismiss 없이 공유를 �
 });
 
 test('그냥 닫으면(내일 할게요) 공유를 열지 않는다', async () => {
-  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0, pro_until: null });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await render(<LimitHost />);

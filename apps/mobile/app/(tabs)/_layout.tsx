@@ -76,12 +76,6 @@ export default function TabLayout() {
         };
         return <Tabs.Screen key={name} name={name} options={options} />;
       })}
-      {/* 기록·예전 촬영 자리는 탭바에서 빠졌지만 라우트는 남겨 다른 화면에서 접근 가능하게 둔다. */}
-      <Tabs.Screen name="history" options={{ href: null }} />
-      {/* 예전 리딩·코칭 탭 주소 — 연습 탭의 그쪽으로 넘긴다(서버 공지 버튼·옛 딥링크). */}
-      <Tabs.Screen name="reading" options={{ href: null }} />
-      <Tabs.Screen name="coaching" options={{ href: null }} />
-      <Tabs.Screen name="record" options={{ href: null }} />
     </Tabs>
   );
 }

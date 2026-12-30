@@ -22,6 +22,7 @@ const video = (id: string, overrides: Partial<Video> = {}): Video => ({
   byte_size: 1,
   content_type: 'video/mp4',
   favorite: false,
+  practice_title: null,
   purged_at: null,
   created_at: new Date().toISOString(),
   usage: { practice_count: 0, entry_count: 0 },

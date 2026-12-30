@@ -911,7 +911,7 @@ test('붙여넣은 대본이 있으면 뒤로 가기 전에 묻고, 나가기를
 // SOMA-1270 — 무료 대본 3개 팝업 버튼 아래 친구 초대 한 줄.
 test('무료 대본 팝업 버튼 아래 친구 초대 줄이 있고, 누르면 공유를 열어 script_limit 으로 남긴다', async () => {
   jest.mocked(api.importScript).mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'));
-  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0, pro_until: null });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await render(<ReadingNew />);

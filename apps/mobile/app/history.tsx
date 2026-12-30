@@ -48,7 +48,7 @@ export default function HistoryScreen() {
   const error = failure ? (failure instanceof Error ? failure.message : t('history.loadFail')) : null;
   const groups = data ?? [];
 
-  // 첫 조회는 useLoad가 한다. 다른 탭에 다녀온 뒤에도 매번 새로 받는다.
+  // 첫 조회는 useLoad가 한다. 다른 화면에 다녀온 뒤에도 매번 새로 받는다.
   const entered = useRef(false);
   useFocusEffect(useCallback(() => {
     if (entered.current) void reload();
@@ -101,7 +101,7 @@ export default function HistoryScreen() {
     <Screen title={t('history.title')} edges={['top']} back={{ onPress: goBack, phLabel: 'history_back' }}>
       {/* 기록은 연습할수록 쌓이므로 보이는 줄만 그린다. */}
       <SectionList
-        contentContainerStyle={[styles.list, { paddingBottom: tabBarSpace + space[5] }]}
+        contentContainerStyle={styles.list}
         sections={monthGroups}
         keyExtractor={(row) => row.id}
         stickySectionHeadersEnabled={false}
@@ -209,7 +209,7 @@ function Stat({ value, label }: { value: string | null; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: space.gutter, paddingTop: space[2] },
+  list: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[10] },
   top: { gap: space[4] },
   empty: { marginTop: space[4] },
   summary: {

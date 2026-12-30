@@ -919,7 +919,7 @@ test('무료 배우의 두 번째 리딩부터 Pro 안내 한 줄을 보이고 �
 test('Pro 목소리 안내 아래 친구 초대 줄이 있고, 누르면 Pro 화면 대신 바로 공유를 연다(SOMA-1270)', async () => {
   await AsyncStorage.setItem('acttub.cloudVoice', 'on');
   jest.mocked(api.getCloudVoiceStatus).mockResolvedValue({ available: false, free_until: null, consent: 'granted', daily_limit: 10, daily_used: 0, reason: null, pro_only: true });
-  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0, pro_until: null });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await startPlay(PARTNER_FIRST);

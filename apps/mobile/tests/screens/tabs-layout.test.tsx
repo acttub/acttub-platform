@@ -101,6 +101,14 @@ test('하단 바는 홈·연습·챌린지·커뮤니티·프로필 순서이다
   expect(screen.queryByRole('tab', { name: '코칭' })).not.toBeOnTheScreen();
 });
 
+test('탭 폴더에는 탭바에 보이는 화면만 둔다 — 숨긴 탭은 열어도 라우터가 홈으로 되돌린다', async () => {
+  await render(<TabLayout />);
+
+  const files = readdirSync(join(__dirname, '../../app/(tabs)')).filter((file) => file !== '_layout.tsx');
+  expect(screen.queryByText(/^숨긴 탭/)).not.toBeOnTheScreen();
+  expect(screen.getAllByRole('tab')).toHaveLength(files.length);
+});
+
 test('영어에서도 챌린지를 포함한 같은 다섯 탭을 같은 순서로 연다', async () => {
   const before = languagePreference();
   try {
