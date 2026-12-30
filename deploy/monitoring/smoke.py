@@ -210,6 +210,9 @@ socket.create_connection(('prometheus',9090),timeout=2).close()
         # The pinned Prometheus exposes separate float/histogram counters.
         wait_for(lambda: value('count(rate(prometheus_tsdb_head_samples_appended_total[5m]))', 2),
                  "typed ingestion counters were not ready for capacity estimation")
+        # Right after the restart both counters may have only zero samples: the first self-scrape reads them before anything is appended.
+        wait_for(lambda: value('count(sum(rate(prometheus_tsdb_head_samples_appended_total[5m])) > 0)', 1),
+                 "capacity estimation lost active ingestion")
         capacity, _ = json.JSONDecoder().raw_decode(run(manager + ["capacity", "v1"]))
         assert capacity["samples_per_second"] > 0, "capacity estimation lost active ingestion"
         print("PASS capacity estimation across float and histogram counters", flush=True)
@@ -260,10 +263,13 @@ socket.create_connection(('prometheus',9090),timeout=2).close()
         wait_for(lambda: value('acttub_db_probe_success{environment="dev"}', 1), "dev probe did not recover after rollback")
         run(manager + ["verify", "v1"])
         assert run(app("prod", "ps", "-q")).split() == prod_containers, "collector rollback changed prod app containers"
+        metrics = {}
         for service in ("db-health", "backup-exporter"):
-            metrics = run(mon("exec", "-T", service, "python3", "-c",
-                              "from urllib.request import urlopen; print(urlopen('http://localhost:9101/metrics').read().decode())"))
-            assert 'environment="prod"' not in metrics, "dev-only rollback still probes prod"
+            read = mon("exec", "-T", service, "python3", "-c",
+                       "from urllib.request import urlopen; print(urlopen('http://localhost:9101/metrics').read().decode())")
+            # db-health answers 503 while Prometheus is scraping it, so a single read can fail.
+            wait_for(lambda: metrics.update({service: run(read)}) or True, service + " metrics were not readable after rollback")
+            assert 'environment="prod"' not in metrics[service], "dev-only rollback still probes prod"
         assert value(historical, 1), "rollback lost metrics"
         print("PASS stopped-monitor app deploy, immutable reapply and dev-only rollback with retained metrics", flush=True)
         print("PASS monitoring integration; actual home-server/Cloud/Slack not tested", flush=True)

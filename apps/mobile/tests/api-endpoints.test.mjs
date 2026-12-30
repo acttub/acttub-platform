@@ -167,7 +167,7 @@ const CASES = [
   ['listVideos(커서)', () => api.listVideos('favorite', 'c-2'),
     { method: 'get', path: '/v2/videos?filter=favorite&cursor=c-2' }, { body: sample('VideoList') }],
   ['listNotifications(커서)', () => api.listNotifications('2026-10-20 1'),
-    { method: 'get', path: '/v2/me/notifications?cursor=2026-10-20%201' }, { body: sample('ChallengeNotifications') }],
+    { method: 'get', path: '/v2/me/notifications?include=community&cursor=2026-10-20%201' }, { body: sample('ChallengeNotifications') }],
   ['listSavedEntries', () => api.listSavedEntries(),
     { method: 'get', path: '/v2/me/saved-entries' }, { body: sample('SavedChallengeEntries') }],
   ['listSavedEntries(커서)', () => api.listSavedEntries('c/3'),

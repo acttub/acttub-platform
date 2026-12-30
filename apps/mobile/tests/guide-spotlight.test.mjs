@@ -114,3 +114,19 @@ test('아래에 두는 카드의 아랫변이 내비게이션 바를 넘지 않�
   const p2 = captionPlacement(tall, SCREEN, 300, inset);
   assert.ok('top' in p2 && p2.top + 300 <= SCREEN.height - inset);
 });
+
+test('첫 연습 끝 안내는 하단 연습 탭 한 곳만, 마친 기능에 맞는 문구로 비춘다(SOMA-1292)', async () => {
+  const { firstDoneStep } = await import('../lib/guide-spotlight.ts');
+  const { TARGET } = await import('../lib/spotlight-targets.ts');
+  for (const [kind, text] of [
+    ['read', 'guide.spotDoneRead'],
+    ['shoot', 'guide.spotDoneShoot'],
+    ['coach', 'guide.spotDoneCoach'],
+    [null, 'guide.spotFirstDone'],
+  ]) {
+    const step = firstDoneStep(kind);
+    assert.equal(step.target, TARGET.tabReading);
+    assert.equal(step.text, text);
+    assert.equal(step.round, true);
+  }
+});

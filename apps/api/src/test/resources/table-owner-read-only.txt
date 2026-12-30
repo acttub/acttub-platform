@@ -44,6 +44,7 @@ community/challenge/adapter/db/EntryCards.java user_profiles
 community/challenge/adapter/db/EntryCards.java videos
 community/challenge/adapter/db/NotificationEvents.java push_tokens
 community/challenge/adapter/db/NotificationEvents.java user_profiles
+community/challenge/adapter/db/NotificationEvents.java community_blocks
 community/challenge/adapter/db/PostgresAiReportRepository.java ai_jobs
 community/challenge/adapter/db/PostgresAiReportRepository.java users
 community/challenge/adapter/db/PostgresAiReportRepository.java videos
@@ -56,6 +57,8 @@ community/challenge/adapter/db/PostgresEntryRepository.java videos
 community/challenge/adapter/db/PostgresNotificationRepository.java push_tokens
 community/challenge/adapter/db/PostgresNotificationRepository.java user_profiles
 community/challenge/adapter/db/PostgresNotificationRepository.java users
+community/challenge/adapter/db/PostgresNotificationRepository.java community_comments
+community/challenge/adapter/db/PostgresNotificationRepository.java community_posts
 community/challenge/adapter/db/PostgresReactionRepository.java user_profiles
 community/challenge/adapter/db/PostgresReactionRepository.java users
 coaching/coach/adapter/db/PostgresCoachProMemory.java practices

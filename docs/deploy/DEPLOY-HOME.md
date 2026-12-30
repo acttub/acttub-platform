@@ -106,7 +106,8 @@ gh workflow run deploy.yml --ref main -f environment=prod
 ```
 
 `deploy.sh`는 바뀐 web·api만 옛 것 옆에 새로 띄워 proxy를 넘기는 무중단 배포를 하고, 실패하면 옛 컨테이너가 계속 응답하게
-되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다.
+되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다. 실패한 배포의
+컨테이너 로그는 Actions 기록이 아니라 환경 디렉터리의 `failed.log`에 있다.
 채점 서비스 이미지가 바뀐 배포는 바꾸는 동안(모델을 올리는 수십 초) 채점 요청이 실패하고, 서버가 수 GB를 당기므로 디스크를
 먼저 본다. 운영 대시보드 이미지가 바뀐 배포는 ops를 다시 만들어 그동안(몇 초) 대시보드가 끊긴다.
 성공하면 컨테이너가 쓰지 않는 옛 릴리스 이미지를 서버에서 지운다. dev와 운영이 같은 Docker를 쓰므로 한 환경의 배포가 다른
@@ -125,9 +126,10 @@ docker compose --env-file .env --env-file release.env logs --since 10m --tail 10
 curl -fsS https://acttub.com/health
 ```
 
-배포 워크플로가 `deploy.sh`에 넘기는 기능 스위치는 환경마다 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의
-`deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 넘기지 않은 스위치는 `.env`·`compose.yml`·앱의
-기본값을 따른다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다.
+배포 워크플로가 `DEPLOY_SWITCHES` 하나로 `deploy.sh`에 넘기는 기능 스위치는 환경마다
+[`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`(`SWITCH_<이름>`)가 정본이다. 값을 바꾸거나
+스위치를 더하려면 그 줄만 고쳐 배포한다. 넘기지 않은 스위치는 `.env`·`compose.yml`·앱의 기본값을 따른다. 스위치가 무엇을 켜는지는 각
+기능 스펙이 정한다.
 
 ### dev에서 필요할 때만 띄우기
 
@@ -156,7 +158,7 @@ proxy(nginx)와 api는 한 줄에 JSON 하나를 stdout으로 내고, 밖으로 
 바깥 입구 proxy:3000이 trace id(`X-Acttub-Trace-Id`)를 만들고 손님이 보낸 값을 믿지 않는다. `X-Request-Id`는 다른 뜻(본문
 `request_id`와 같은지 보는 재전송 열쇠)이라 쓰지 않는다. web 서버가 직접 API를 부르는 공유 미리보기(`/e/[id]`)는 8080이 새 ID를 만든다.
 
-줄의 필드는 [`nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`와 `TraceIdFilter`·`ClientLabel`·`ScheduledTaskLog`·`SentryFailureReporter`가 정한다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
+줄의 필드는 [`nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`와 `TraceIdFilter`·`ClientLabel`·`ScheduledTaskLog`·`SentryFailureReporter`가 정한다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다. nginx 줄의 `status`가 429이고 `upstream`이 비었으면 한 방문자의 동시 요청이 한도를 넘어 nginx가 막은 것이다.
 
 가상 스레드가 캐리어(가상 스레드를 돌리는 OS 스레드)를 묶은 채 기다린 자리는 `carrier pinned` 줄로 남는다(`CarrierPinLog`).
 캐리어가 모두 묶이면 서버 전체가 멈춘다. Grafana Explore의 Loki에서 이렇게 본다.
@@ -192,11 +194,11 @@ proxy가 없던 커밋(SOMA-700 이전)으로 되돌리면 옛 `deploy.sh`가 pr
 마이그레이션은 앱 기동의 일부라([CONTRACT §5-5](../../apps/api/CONTRACT.md#5-5-flyway-가-스키마를-소유한다))
 직전 이미지 재배포도 Git revert도 이미 적용된 DB 마이그레이션이나 사용자 쓰기를 되돌리지 않는다.
 실패한 마이그레이션은 부분 적용도 이력도 남기지 않으므로(`FlywayForwardMigrationTest`) 원인을 고쳐 다시 배포한다.
-§3의 기능 스위치로 켠 경로는 같은 이미지에 그 값을 false로 넘겨 `deploy.sh`를 다시 실행하면 끈다. 다음
+§3의 기능 스위치로 켠 경로는 같은 이미지에 그 값을 false로 넘겨(`DEPLOY_SWITCHES='INVITE_ENABLED=false'`) `deploy.sh`를 다시 실행하면 끈다. 다음
 워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)는 스위치로 끄지 않는다. API가 계약 헤더만 보고
 정한다([practice.start](../specs/practice/start.md#규칙제약)). 배포가 `ACTTUB_THREE_LAYERS_ENABLED=true`를 계속 넘기고 compose의
 기본값도 true인 까닭은 이 스위치를 읽던 옛 API 이미지(SOMA-1371 앞)다. 위처럼 스위치 없이 `deploy.sh`로 그 이미지에 되돌려도 새
-연습이 옛 경로로 만들어지지 않는다. 되돌릴 운영 이미지가 모두 그 뒤이면 워크플로·`deploy.sh`·compose에서 함께 지운다.
+연습이 옛 경로로 만들어지지 않는다. 되돌릴 운영 이미지가 모두 그 뒤이면 워크플로·compose에서 함께 지운다.
 
 이미지를 되돌릴 때는 신형 기록·노트를 읽는 코드(신형 reader)가 있는 이미지로만 되돌린다. 내부 handoff v2는 구버전 API가 만들 수
 없으므로 열린 v2 대화와 끝나지 않은 노트 작업을 먼저 확인한다([practice.note 「적용 범위와 호환」](../specs/practice/note.md#적용-범위와-호환)).
@@ -274,7 +276,7 @@ Docker 기동·복원 검사와 실제 서버 검증은 구분해서 기록한�
 ## 7. DB와 호스트 복구
 
 복원 도구는 [`restore-db.sh`](../../deploy/home/restore-db.sh)이며, 서버의 환경 디렉터리에서
-`compose.yml`·`.env`·`release.env`와 함께 실행한다. `db-manifest.sql`·`schema-fingerprint.sql`도
+`compose.yml`·`.env`·`release.env`와 함께 실행한다. `lib.sh`·`db-manifest.sql`·`schema-fingerprint.sql`도
 같은 디렉터리에 필요하다. 세부 옵션과 실패 처리는 스크립트의 `--help`가 정한다.
 
 1. 장애 시각, 마지막 정상 배포 SHA, 마지막 성공 백업 객체와 SHA-256을 기록한다. 현재 DB를
@@ -325,6 +327,20 @@ Docker 기동·복원 검사와 실제 서버 검증은 구분해서 기록한�
    스크립트는 새 DB에 복원하고 DB 이름을 교체한 뒤 API·Flyway를 확인한다. 읽기 계정 `acttub_ro`가 있으면 그 읽기 권한도
    다시 준다(`--help`). 백업보다 앱 스키마가 새로울 때는 기본적으로 거부한다. 필요한 마이그레이션의 호환성을 격리 복원으로
    검증한 경우에만 `--allow-migrate`를 추가한다. 실패하면 원래 DB로 복구를 시도하며, 원본 복구 실패 시 API를 정지해 둔다.
+
+   복원은 덤프에 살아 있던 로그인을 모두 끊는다. 백업 뒤에 로그아웃했거나 끊긴 로그인이 되살아나지 않게 하려는 것이라
+   회원은 모두 다시 로그인한다(로그인 수단이 없는 남은 웹 게스트는 돌아오지 못한다). 쓰기를 멈추고 바로 뜬 덤프로 같은
+   DB를 옮길 때만 `--keep-sessions`로 둔다.
+
+   이어서 백업 뒤에 탈퇴한 회원을 다시 닫는다. 유입을 막아 둔 동안, `<DB명>_old`를 지우기 전에 한다.
+
+   ```bash
+   ./restore-db.sh --reclose           # 옛 DB와 견줘 다시 닫을 회원과 꺼진 공유 링크를 센다
+   ./restore-db.sh --reclose --apply   # 그 회원을 앱의 탈퇴와 같게 닫고 링크를 끈다
+   ```
+
+   `--apply`는 이름·사진·신원을 파기하므로 되돌릴 수 없다. 먼저 센 수가 백업 뒤의 탈퇴 수와 맞는지 본다. 옛 DB를 읽을 수
+   없는 재해(호스트 유실 등)에는 견줄 것이 없다. 백업 시각 뒤에 탈퇴한 회원이 되살아났다는 것을 5단계의 손실 기록에 적는다.
 5. 스키마·Flyway 이력·데이터와 DB를 읽는 API를 확인한다. 운영이면 `acttub_ro`로 `users`를 읽을 수 있는지도 본다. 백업을 다시 켜서 실제 R2 업로드가
    성공했는지 확인하고, 2단계에서 끈 스위치를 되돌려 적용한 뒤
    `node deploy/maintenance/maintenance.mjs off prod`로 공개 유입을 연다. 스크립트는 `/health`(Worker가 서버로 넘긴다)가

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.acttub.actingapi.account.profile.app.ProfileService;
 import com.acttub.actingapi.billing.billing.app.AppBillingGateway;
 import com.acttub.actingapi.billing.billing.app.BillingKeyCipher;
+import com.acttub.actingapi.billing.billing.app.BillingMailer;
 import com.acttub.actingapi.billing.billing.app.BillingRepository;
 import com.acttub.actingapi.billing.billing.app.BillingSettings;
 import com.acttub.actingapi.billing.billing.app.PgReviewGateway;
@@ -34,7 +35,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * 들어가기 직전에 다른 요청을 끝까지 돌린다. 서비스 메서드에는 트랜잭션이 없고 저장소 메서드마다 따로 커밋하므로 두 스레드가 그
  * 순서로 도는 것과 같다. 순서는 .claude/skills/billing-model-check 의 TLA+ 모델(WebBilling.tla)이 찾은 경로를 따른다.
  *
- * <p>고리는 셋이다. {@link #before} 는 저장소 메서드 이름에 한 번, {@link #preemptAt} 은 저장소 호출 순번에 한 번,
+ * <p>고리는 셋이다. {@link #before} 는 저장소 메서드 이름(또는 환불 알림 {@code refundNeeded})에 한 번, {@link #preemptAt} 은 저장소 호출 순번에 한 번,
  * {@link Toss#during} 은 승인 요청 한 번에 건다. 고리마다 한 번만 돈다.
  */
 @SpringBootTest(properties = {
@@ -64,6 +65,7 @@ abstract class WebBillingInterleaving {
     final Map<String, Runnable> before = new HashMap<>();
     Toss toss;
     List<RefundNotifier.Refund> refunds;
+    List<BillingMailer.PaidMail> mails;
     SubscriptionService service;
     RenewalWorker worker;
     UUID user;
@@ -79,6 +81,7 @@ abstract class WebBillingInterleaving {
         before.clear();
         toss = new Toss();
         refunds = new ArrayList<>();
+        mails = new ArrayList<>();
         calls = 0;
         preemptAt = 0;
         preempt = null;
@@ -87,12 +90,9 @@ abstract class WebBillingInterleaving {
         BillingRepository repository = (BillingRepository) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {BillingRepository.class}, (proxy, method, args) -> {
                     calls++;
-                    Runnable hook = before.remove(method.getName());
-                    if (hook == null && preempt != null && calls == preemptAt) {
-                        hook = preempt;
+                    if (!runHook(method.getName()) && preempt != null && calls == preemptAt) {
+                        Runnable hook = preempt;
                         preempt = null;
-                    }
-                    if (hook != null) {
                         hook.run();
                     }
                     try {
@@ -101,8 +101,26 @@ abstract class WebBillingInterleaving {
                         throw e.getCause();
                     }
                 });
-        service = new SubscriptionService(settings, repository, toss, cipher, clock, mail -> { }, refunds::add);
+        service = new SubscriptionService(settings, repository, toss, cipher, clock, mails::add, refund -> {
+            runHook("refundNeeded");
+            refunds.add(refund);
+        });
         worker = new RenewalWorker(service, repository, clock);
+    }
+
+    private boolean runHook(String name) {
+        Runnable hook = before.remove(name);
+        if (hook != null) {
+            hook.run();
+        }
+        return hook != null;
+    }
+
+    /** 다음에 그 저장소 메서드(또는 환불 알림 {@code refundNeeded})에 들어가기 직전에 서버가 멈춘다. */
+    void stopServerBefore(String method) {
+        before.put(method, () -> {
+            throw new Error("server stopped");
+        });
     }
 
     /** 창을 열고 state 를 돌려준다. */
@@ -132,13 +150,18 @@ abstract class WebBillingInterleaving {
                 status);
     }
 
-    /** 토스: 주문마다 처음 받은 요청에서 결과를 정하고, 같은 주문은 같은 결과를 다시 준다. */
+    /** 토스: 주문마다 처음 받은 요청에서 결과를 정하고, 같은 주문은 같은 결과를 다시 준다. 조회는 정한 결과를 읽기만 한다. */
     static final class Toss implements AppBillingGateway {
         final Map<String, String> decided = new HashMap<>();
+        final Map<String, Long> amounts = new HashMap<>();
         final List<String> calls = new ArrayList<>();
+        final List<String> lookups = new ArrayList<>();
         Function<String, String> decide = order -> "charged";
         Consumer<String> during;
+        /** 승인 응답을 잃는다(시간 초과). */
         boolean lose;
+        /** 조회에서 토스가 주문을 모른다(404)고 답한다. */
+        boolean lookupNotFound;
         int keys;
 
         List<String> charged() {
@@ -155,6 +178,7 @@ abstract class WebBillingInterleaving {
                 String orderName, String customerEmail, String idempotencyKey) {
             calls.add(orderId);
             String result = decided.computeIfAbsent(orderId, decide);
+            amounts.putIfAbsent(orderId, amount);
             Consumer<String> hook = during;
             during = null;
             if (hook != null) {
@@ -167,6 +191,18 @@ abstract class WebBillingInterleaving {
                 throw new GatewayException(GatewayException.Outcome.REJECTED, "REJECT_CARD_PAYMENT");
             }
             return new PgReviewGateway.Approval("DONE", orderId, amount, "2026-11-02T10:00:00+09:00");
+        }
+
+        @Override
+        public PgReviewGateway.Approval lookup(String orderId) {
+            lookups.add(orderId);
+            String result = decided.get(orderId);
+            if (result == null || lookupNotFound) {
+                throw new GatewayException(GatewayException.Outcome.UNKNOWN, "NOT_FOUND_PAYMENT");
+            }
+            boolean charged = "charged".equals(result);
+            return new PgReviewGateway.Approval(charged ? "DONE" : "ABORTED", orderId, amounts.get(orderId),
+                    charged ? "2026-11-02T10:00:00+09:00" : null);
         }
     }
 }

@@ -273,7 +273,8 @@ describe('알림 설정', () => {
     expect(notifSwitch(0).props.value).toBe(true);
     expect(notifSwitch(1).props.value).toBe(false);
     expect(notifSwitch(2).props.value).toBe(true);
-    expect(screen.getByText('좋아요·댓글·마감 소식을 알려 드려요')).toBeOnTheScreen();
+    expect(screen.getByText('챌린지·게시판')).toBeOnTheScreen();
+    expect(screen.getByText('좋아요·댓글·답글·마감 소식을 알려 드려요')).toBeOnTheScreen();
   });
 
   test('바꾸면 서버에 저장한 값으로 그린다', async () => {
@@ -361,7 +362,7 @@ describe('설정', () => {
     for (const gone of ['보관함', /Pro/, '코치가 기억하는 것']) expect(screen.queryByText(gone)).not.toBeOnTheScreen();
     for (const sub of [
       '이름·성별·생년월일·방향·경력·목표와 사진, 한 줄 소개를 고쳐요.',
-      '분석 완료·챌린지·저녁 연습 알림을 켜고 꺼요.',
+      '분석 완료·챌린지·게시판·저녁 연습 알림을 켜고 꺼요.',
     ]) expect(screen.getByText(sub)).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: '회원 탈퇴' })).toBeOnTheScreen();
   });

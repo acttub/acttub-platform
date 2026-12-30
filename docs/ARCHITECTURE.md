@@ -58,7 +58,7 @@ DB 테이블마다 주인이 하나이고 아래 표가 정본이다. 다른 기
 | `coaching/feedback` | `practice_feedback` |
 | `reading/reading` | `scripts`, `script_lines`, `script_characters`, `script_imports`, `script_uploads`, `script_cocreations`, `reading_sessions`, `reading_recordings`, `reading_session_ratings`, `reading_recording_retranscripts`, `reading_pronunciation_reports`, `reading_voice_cache`, `reading_voice_usage`, `reading_examples`, `line_memorization` |
 | `community/challenge` | `challenges`, `challenge_entries`, `entry_likes`, `entry_comments`, `entry_reports`, `entry_saves`, `entry_ai_reports`, `entry_view_events`, `entry_ranking_snapshots`, `notifications`, `notification_pushes`, `user_blocks` |
-| `community/community` | `community_posts`, `community_comments`, `community_post_likes`, `community_post_images`, `community_anonymous_aliases`, `community_reports`, `community_blocks`, `community_categories` |
+| `community/community` | `community_posts`, `community_comments`, `community_post_likes`, `community_post_images`, `community_post_videos`, `community_partner_recruitments`, `community_anonymous_aliases`, `community_reports`, `community_blocks`, `community_categories` |
 | `community/message` | `direct_conversations`, `direct_messages` |
 | `billing/billing` | `billing_subscriptions`, `billing_checkouts`, `billing_payments`, `billing_pro_grants` |
 | `billing/invite` | `invite_codes`, `invite_redemptions` |

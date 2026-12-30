@@ -48,8 +48,10 @@ class NotificationController {
                     묶음 20개씩, 묶음의 최신 사건 시각 역순. 인원·수는 지금도 유효한(취소·삭제·숨김·차단되지 않은) 사건만 센다.
                     이름·본문은 조회 때 조립하고 탈퇴한 행동자는 "탈퇴한 사용자"다.""",
             tags = "v2-challenges", security = @SecurityRequirement(name = "HTTPBearer"))
-    Inbox list(@RequestParam(required = false) String cursor, HttpServletRequest request) {
-        return notifications.inbox(members.member(request), cursor);
+    Inbox list(@RequestParam(required = false) String cursor,
+               @RequestParam(required = false) @Schema(description = "community 면 게시판 댓글·답글 알림도 준다. 빼면 챌린지 알림만(옛 앱)") String include,
+               HttpServletRequest request) {
+        return notifications.inbox(members.member(request), cursor, "community".equals(include));
     }
 
     @PostMapping("/read")
@@ -78,5 +80,8 @@ class NotificationController {
     @GetMapping("/unread-count")
     @Operation(summary = "Count Unread Challenge Notifications", operationId = "unread_notifications_v2_me_notifications_unread_count_get",
             tags = "v2-challenges", security = @SecurityRequirement(name = "HTTPBearer"))
-    Count unread(HttpServletRequest request) { return new Count(notifications.unread(members.member(request))); }
+    Count unread(@RequestParam(required = false) @Schema(description = "community 면 게시판 알림도 센다. 빼면 챌린지만") String include,
+                 HttpServletRequest request) {
+        return new Count(notifications.unread(members.member(request), "community".equals(include)));
+    }
 }

@@ -23,6 +23,9 @@ public class CommunityCommentEntity extends AppGeneratedUuidEntity {
     @Column(name = "anonymous", nullable = false)
     boolean anonymous;
 
+    @Column(name = "parent_comment_id")
+    UUID parentCommentId;
+
     @Convert(converter = ContentStatus.JpaConverter.class)
     @Column(name = "status", nullable = false, columnDefinition = "text")
     ContentStatus status;
@@ -43,7 +46,13 @@ public class CommunityCommentEntity extends AppGeneratedUuidEntity {
 
     public CommunityCommentEntity(UUID id, UUID postId, UUID authorId, String body,
             boolean anonymous, ContentStatus status) {
+        this(id, postId, authorId, body, anonymous, null, status);
+    }
+
+    public CommunityCommentEntity(UUID id, UUID postId, UUID authorId, String body,
+            boolean anonymous, UUID parentCommentId, ContentStatus status) {
         super(id);
+        this.parentCommentId = parentCommentId;
         this.postId = postId;
         this.authorId = authorId;
         this.body = body;

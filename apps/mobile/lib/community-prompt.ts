@@ -53,7 +53,6 @@ export function communityPromptDraft(kind: CommunityPromptKind, input: Community
       translate('communityPrompt.partnerIntro'),
       sourceLine,
       role ? translate('communityPrompt.roleLine', { value: role }) : '',
-      translate('communityPrompt.whenLine'),
     ]
       .filter(Boolean)
       .join('\n');

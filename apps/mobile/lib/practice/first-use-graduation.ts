@@ -81,3 +81,40 @@ export async function markFirstUseGraduated(userId: string | null | undefined = 
     // 못 적어도 이번 실행에서는 탭바가 보인다. 다음 실행은 서버 기록으로 판단한다.
   }
 }
+
+/** 첫 사용 때 마친 기능(SOMA-1292) — 첫 완료 안내가 이것에 맞춰 연습 탭에서 이어 할 일을 말한다. */
+export type FirstUseDone = 'read' | 'shoot' | 'coach';
+
+const DONE_KINDS: readonly FirstUseDone[] = ['read', 'shoot', 'coach'];
+const doneKeyFor = (userId: string) => `acttub.firstUse.done.${userId}`;
+/** 이번 실행에서 마친 기능 — 저장소를 기다리지 않고 홈이 바로 안다. */
+const doneNow = new Map<string, FirstUseDone>();
+
+/**
+ * 리딩을 끝까지 갔거나, 촬영 영상을 저장했거나, 코칭을 일지까지 간 순간 부른다(SOMA-1292). 졸업 표시도 같이 남긴다.
+ * 안내를 띄우기 전에 또 마치면 마지막 것으로 바꾼다 — 안내는 「방금 한 것」에 맞춘다. 취소·실패한 연습에서는 부르지 않는다.
+ */
+export async function markFirstUseDone(kind: FirstUseDone, userId: string | null | undefined = owner): Promise<void> {
+  if (userId) {
+    doneNow.set(userId, kind);
+    try {
+      await storage().setItem(doneKeyFor(userId), kind);
+    } catch {
+      // 못 적어도 이번 실행에서는 안다. 다음 실행이면 문구만 일반 안내로 바뀐다.
+    }
+  }
+  await markFirstUseGraduated(userId);
+}
+
+/** 이 계정이 첫 사용 때 마친 기능. 모르면(다른 기기·예전 버전·둘러보기만 함) null. */
+export async function firstUseDone(userId: string | null | undefined = owner): Promise<FirstUseDone | null> {
+  if (!userId) return null;
+  const known = doneNow.get(userId);
+  if (known) return known;
+  try {
+    const value = await storage().getItem(doneKeyFor(userId));
+    return DONE_KINDS.find((kind) => kind === value) ?? null;
+  } catch {
+    return null;
+  }
+}

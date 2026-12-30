@@ -122,7 +122,9 @@ hotfix와 함께 운영에 올리지 않습니다.
 merge base 이후 `dev`가 그 파일을 건드리지 않았다면 Git은 `main` 쪽의 삭제를
 그대로 유지하기 때문입니다.
 
-1. `main`에서 revert PR을 열고 Merge commit으로 합칩니다.
+1. `main`에서 revert PR을 열고 Merge commit으로 합칩니다. DB 마이그레이션 파일(`V*.sql`)은 남기고 코드만
+   되돌립니다. 이미 적용한 DB에서 파일이 없어지거나 바뀌면 새 api가 뜨지 못합니다. 스키마를 되돌려야 하면
+   새 번호로 씁니다. `repo-rules.py`가 지우거나 고친 파일을 막습니다.
 2. 운영 배포와 장애 해소를 확인합니다.
 3. **즉시** `main` → `dev` PR을 Merge commit으로 합칩니다. 같은 revert를 `dev`에
    따로 만들지 않습니다([Merge 방식](#merge-방식)). 이 단계를 건너뛰면 위 사고가

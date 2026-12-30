@@ -10,9 +10,12 @@ import java.util.UUID;
 
 import com.acttub.actingapi.community.community.app.CommunityImageService;
 import com.acttub.actingapi.community.community.app.CommunityService;
+import com.acttub.actingapi.community.community.app.FeedbackRequestService;
 import com.acttub.actingapi.community.community.app.Page;
+import com.acttub.actingapi.community.community.app.PartnerRecruitmentService;
 import com.acttub.actingapi.community.community.domain.CommunityComment;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
+import com.acttub.actingapi.community.community.domain.PartnerRecruitment;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AccessLevel;
@@ -64,11 +67,20 @@ class CommunityController {
 
     private final CommunityService community;
     private final CommunityImageService images;
+    private final PartnerRecruitmentService recruitments;
     private final AccessGate auth;
+    private final FeedbackRequestService feedback;
 
-    CommunityController(CommunityService community, CommunityImageService images, AccessGate auth) {
+    CommunityController(
+            CommunityService community,
+            CommunityImageService images,
+            PartnerRecruitmentService recruitments,
+            FeedbackRequestService feedback,
+            AccessGate auth) {
+        this.feedback = feedback;
         this.community = community;
         this.images = images;
+        this.recruitments = recruitments;
         this.auth = auth;
     }
 
@@ -149,6 +161,8 @@ class CommunityController {
             @RequestParam(required = false) String category,
             @Parameter(schema = @Schema(nullable = true))
             @RequestParam(required = false) String cursor,
+            @Parameter(schema = @Schema(nullable = true), description = "이 공개 챌린지(대사)에 묶인 글만 본다(SOMA-1308)")
+            @RequestParam(name = "challenge_id", required = false) UUID challengeId,
             // type 을 적지 않으면 @Schema 가 파라미터 타입을 덮어써 string 으로 문서화된다.
             @Parameter(schema = @Schema(
                     type = "integer",
@@ -158,13 +172,63 @@ class CommunityController {
                     exclusiveMinimum = false,
                     exclusiveMaximum = false))
             @RequestParam(required = false) Integer limit,
+            @Parameter(description = "true 면 모집 중인 연습 파트너 모집 글만(마감한 글·일반 글은 빠진다)")
+            @RequestParam(required = false, defaultValue = "false") boolean recruiting,
             HttpServletRequest request) {
         UUID viewerId = viewerId(request);
         validateLimit(limit);
-        Page<CommunityPost> page = community.listPosts(viewerId, category, cursor, limit);
+        Page<CommunityPost> page = community.listPosts(
+                viewerId, category, challengeId, cursor, limit, recruiting);
+        Map<UUID, PartnerRecruitment> recruitment =
+                recruitments.find(page.items().stream().map(CommunityPost::id).toList());
         return new PostListResponse(
-                page.items().stream().map(this::postPayload).toList(),
+                page.items().stream().map(post -> postPayload(post, recruitment)).toList(),
                 page.nextCursor());
+    }
+
+    @Operation(
+            summary = "Create Partner Recruitment Post",
+            description = """
+                    연습 파트너 모집 글을 자유 칸에 쓴다(실명만). 필요한 역할·가능한 시간대·연습 방식을 함께 받고, 글과 모집 정보가 \
+                    한 번에 남는다. 제목·본문·역할·시간대에 연락처가 있으면 422 community_contact_info, 모집 칸이 비었거나 연습 \
+                    방식이 셋 중 하나가 아니면 400 invalid_recruitment. 연락은 글쓴이 이름의 1:1 메시지로 한다.""",
+            operationId = "create_partner_recruitment_v2_community_partner_recruitments_post",
+            tags = "v2-community",
+            security = @SecurityRequirement(name = "HTTPBearer"))
+    @ApiResponse(
+            responseCode = "201",
+            description = "Created",
+            content = @Content(schema = @Schema(implementation = PostPayload.class)))
+    @PostMapping(value = "/partner-recruitments", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PostPayload> createPartnerRecruitment(
+            @Valid @RequestBody PartnerRecruitmentWriteRequest body, HttpServletRequest request) {
+        UUID authorId = authorId(request);
+        CommunityPost post = recruitments.create(
+                authorId,
+                trimmed("title", body.title()),
+                trimmed("body", body.body()),
+                trimmed("roles", body.roles()),
+                trimmed("time_slots", body.timeSlots()),
+                body.practiceMode());
+        return ResponseEntity.status(201).body(postPayload(post));
+    }
+
+    @Operation(
+            summary = "Close Partner Recruitment",
+            description = """
+                    모집을 마감한다. 글쓴이만 할 수 있고(남이면 403 not_author), 모집 글이 아니거나 지워진 글이면 404 \
+                    post_not_found. 이미 마감했으면 그대로 200이다. 마감한 글은 모집 중 목록에서 빠진다.""",
+            operationId = "close_partner_recruitment_v2_community_posts__post_id__recruitment_close_post",
+            tags = "v2-community",
+            security = @SecurityRequirement(name = "HTTPBearer"))
+    @ApiResponse(
+            responseCode = "200",
+            description = "Successful Response",
+            content = @Content(schema = @Schema(implementation = PartnerRecruitmentPayload.class)))
+    @PostMapping("/posts/{post_id}/recruitment/close")
+    PartnerRecruitmentPayload closePartnerRecruitment(
+            @PathVariable("post_id") UUID postId, HttpServletRequest request) {
+        return recruitmentPayload(recruitments.close(postId, authorId(request)));
     }
 
     @Operation(
@@ -187,7 +251,7 @@ class CommunityController {
             @Valid @RequestBody PostWriteRequest body,
             HttpServletRequest request) {
         UUID authorId = authorId(request);
-        String title = trimmed("title", body.title());
+        String title = optionalTitle(body.title());
         String postBody = trimmed("body", body.body());
         CommunityPost post = community.createPost(
                 authorId,
@@ -195,7 +259,8 @@ class CommunityController {
                 title,
                 postBody,
                 body.anonymous(),
-                body.imageIds());
+                body.imageIds(),
+                body.challengeId());
         return ResponseEntity.status(201).body(postPayload(post));
     }
 
@@ -245,7 +310,7 @@ class CommunityController {
         return postPayload(community.updatePost(
                 postId,
                 authorId,
-                trimmed("title", body.title()),
+                optionalTitle(body.title()),
                 trimmed("body", body.body()),
                 body.imageIds()));
     }
@@ -376,7 +441,8 @@ class CommunityController {
                 postId,
                 authorId(request),
                 trimmed("body", body.body()),
-                body.anonymous());
+                body.anonymous(),
+                body.parentCommentId());
         return ResponseEntity.status(201).body(commentPayload(comment));
     }
 
@@ -461,6 +527,20 @@ class CommunityController {
     }
 
     private PostPayload postPayload(CommunityPost post) {
+        return postPayload(post, recruitments.find(List.of(post.id())));
+    }
+
+    private static PartnerRecruitmentPayload recruitmentPayload(PartnerRecruitment recruitment) {
+        return new PartnerRecruitmentPayload(
+                recruitment.roles(),
+                recruitment.timeSlots(),
+                recruitment.practiceMode(),
+                recruitment.status(),
+                recruitment.closedAt());
+    }
+
+    private PostPayload postPayload(CommunityPost post, Map<UUID, PartnerRecruitment> recruitment) {
+        PartnerRecruitment partner = recruitment.get(post.id());
         AuthorPayload author = post.anonymous()
                 ? new AuthorPayload(null, null, "익명")
                 : new AuthorPayload(post.authorId(), post.authorNickname(), null);
@@ -484,13 +564,22 @@ class CommunityController {
                         .map(image -> new PostImagePayload(image.id(), images.viewUrl(image.objectKey())))
                         .toList(),
                 post.createdAt(),
-                post.updatedAt());
+                post.updatedAt(),
+                feedback.shareStatus(post.id()).map(FeedbackRequestPayload::new).orElse(null),
+                post.challenge() == null
+                        ? null
+                        : new ChallengeLinePayload(
+                                post.challenge().id(), post.challenge().line(), post.challenge().work(),
+                                post.challenge().character()),
+                partner == null ? null : recruitmentPayload(partner));
     }
 
     private static CommentPayload commentPayload(CommunityComment comment) {
-        AuthorPayload author = comment.anonymous()
-                ? new AuthorPayload(null, null, comment.alias())
-                : new AuthorPayload(comment.authorId(), comment.authorNickname(), null);
+        AuthorPayload author = comment.placeholder()
+                ? new AuthorPayload(null, null, null)
+                : comment.anonymous()
+                        ? new AuthorPayload(null, null, comment.alias())
+                        : new AuthorPayload(comment.authorId(), comment.authorNickname(), null);
         return new CommentPayload(
                 comment.id(),
                 comment.postId(),
@@ -502,7 +591,15 @@ class CommunityController {
                 comment.mine(),
                 comment.mine(),
                 comment.createdAt(),
-                comment.updatedAt());
+                comment.updatedAt(),
+                comment.parentCommentId(),
+                comment.placeholder());
+    }
+
+    /** 제목은 선택이다(SOMA-1306). 없거나 공백뿐이면 빈 문자열로 저장해 제목 칸의 NOT NULL 과 옛 앱(title 을 문자열로 읽음)을 지킨다. */
+    private static String optionalTitle(String raw) {
+        String stripped = PythonText.strip(raw);
+        return stripped == null ? "" : stripped;
     }
 
     private static String trimmed(String field, String raw) {

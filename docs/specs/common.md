@@ -86,6 +86,12 @@
   - 끄기: `MIN_VERSION_AUTO_RAISE` 를 지우고 다시 배포하면 환경변수 값만 쓴다. 급하면 DB 에서
     `UPDATE app_min_versions SET minimum=NULL, updated_at=now() WHERE platform='ios'` — 1분 안에 반영된다.
 
+### 동시 요청 한도
+
+앞단 nginx(`deploy/home/proxy/nginx.conf`)는 한 방문자의 동시 요청이 150개를 넘으면 API와 웹에 넘기지 않고
+직접 답한다. 상태는 429, 본문의 `detail`은 `too_many_connections`다. 426·토큰 판정보다 먼저라 로그인하지 않은 요청도 받는다. 계정이 아니라 방문자 IP로 세고
+(IPv6는 /64 묶음), 위의 분당 한도와 따로 센다.
+
 ### 점검
 
 홈서버를 끄는 동안에는 Cloudflare 앞단의 점검 Worker(`deploy/maintenance/worker.mjs`)가 서버 대신 답한다. 평소에는 꺼져 있고

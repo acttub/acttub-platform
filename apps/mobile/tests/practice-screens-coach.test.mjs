@@ -54,7 +54,7 @@ test('practice.note: 지난 노트는 새 노트 계약을 읽고 확인을 강�
 });
 
 test('practice.library: 기록은 묶음을 읽고 숨김은 묶음 전체이며 대본 리딩은 섞지 않는다', () => {
-  const history = read('app/(tabs)/history.tsx');
+  const history = read('app/history.tsx');
 
   assert.match(history, /api\.listPracticeGroups/);
   assert.match(history, /groupTitle/);

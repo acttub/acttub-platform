@@ -2,9 +2,9 @@ import { AdSlot } from '@/components/ad-slot';
 import { clearReachedEnd, markReachedEnd } from '@/lib/reading/progress-display';
 import Feather from '@expo/vector-icons/Feather';
 import { useNavigation, useRouter } from 'expo-router';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { usePreventRemove } from 'expo-router/react-navigation';
-import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { palette } from '@/constants/palette';
@@ -32,10 +32,12 @@ import { setContinueOrigin } from '@/lib/practice/session-state';
 import { markSceneCoached } from '@/lib/practice/scene-takes';
 import { currentFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { Image } from 'expo-image';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Chip } from '@/components/ui/chip';
 import { useWaitExit } from '@/hooks/use-wait-exit';
 import { currentNetworkType } from '@/lib/reading/network';
 import { speakableText } from '@/lib/reading/tts/speakable';
-import { lineLanguage, speechLocaleFor, speechParts } from '@/lib/reading/line-language';
+import { guessLanguage, lineLanguage, speechLocaleFor, speechParts } from '@/lib/reading/line-language';
 import type { LineDraft } from '@/lib/reading/line-edit';
 import type { DialogueLine, ScriptLine } from '@/lib/reading/types';
 import { closeProgressQueue, openProgressQueue, trackLeavingSave, type ProgressQueue } from '@/lib/reading/progress-queue';
@@ -48,18 +50,19 @@ import { tooSoonAfterLineChange } from '@/lib/reading/next-tap-guard';
 import { logAdvance } from '@/lib/reading/advance-log';
 import { diffWords } from '@/lib/reading/word-diff';
 import { finishMonologueRun, isMonologue, livePosition, monologueChunks, monologueResults, sentenceIndexes } from '@/lib/reading/monologue';
-import { isLongLine, liveSentence, longCardHeight, nextSentence, splitSentences, turnSentences, windowStart } from '@/lib/reading/long-line';
+import { isLongLine, liveSentence, longCardHeight, nextSentence, sentenceOverflows, splitSentences, turnSentences, windowStart } from '@/lib/reading/long-line';
 import { lineGroups } from '@/lib/reading/line-groups';
-import { beatMs, directionsBefore } from '@/lib/reading/direction-beat';
+import { BEAT_MIN_MS, beatMs, beatSpeechText, beatSpeechTimeoutMs, directionsBefore } from '@/lib/reading/direction-beat';
 import { directionLabel, readDialogueCount, readMyDialogueCount, reportCompletion, type DifferentView } from '@/lib/reading/session-results';
 import { readingRunCompleted, readingStopCounted, sessionHasRecognized } from '@/lib/practice/counted';
 import { StreakCelebrationScreen } from '@/components/streak-celebration-screen';
 import { buildRecentActivity } from '@/lib/practice-activity';
 import { celebrationDots, readLastSeenStreak, readLastSeenStreakDay, writeLastSeenStreak, type CelebrationDot } from '@/lib/streak-celebration';
-import { markFirstUseGraduated } from '@/lib/practice/first-use-graduation';
+import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { isFirstReadingSession, markReadingFinished } from '@/lib/reading/first-reading';
 import {
   advance,
+  aiReadsCurrent,
   applyLineEdit,
   back as backRun,
   canGoBack,
@@ -77,6 +80,7 @@ import {
   recordSaid,
   resume as resumeRun,
   resumeRun as resumeAt,
+  setAiMine,
   shownText,
   stopRun,
   tickElapsed,
@@ -116,7 +120,7 @@ import {
   type PartnerVoiceEngine,
 } from '@/lib/reading/voice-capability';
 import { CommunityPromptRows } from '@/components/community-prompt-rows';
-import { InviteShareRow } from '@/components/invite-card';
+import { InviteLine, InviteShareRow } from '@/components/invite-card';
 import { ReadingAfterCard } from '@/components/reading-after-card';
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { ReadingNextStep } from '@/components/reading/next-step';
@@ -133,7 +137,7 @@ import { exampleVoicesMatch, type ExampleAudio } from '@/lib/reading/example-aud
 import { exampleLineUri, loadExampleAudio, prefetchExampleLines } from '@/lib/reading/example-audio-runtime';
 import { newRequestId } from '@/lib/request-id';
 import { loadListenPrefs, pauseMsFor } from '@/lib/reading/listen-prefs';
-import { setReadingPlaybackRate } from '@/lib/reading/tts/playback-rate';
+import { readingPlaybackRate, setReadingPlaybackRate } from '@/lib/reading/tts/playback-rate';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
 
 /**
@@ -237,6 +241,8 @@ export default function ReadingPlay() {
   const handsFree = session?.advance === 'timed';
   /** 자동 넘김의 쉬는 시간(초) — 배역 고르기에서 고른 값. 기본 2초. */
   const pauseSecRef = useRef(2);
+  /** 지문 읽어 주기(SOMA-1117) — 배역 고르기에서 고른 값. 기본은 끔. */
+  const directionVoiceRef = useRef(false);
   /**
    * 일시정지·이어서로 아래 버튼 줄이 바뀐 직후 잠깐 누름을 받지 않는다(11/1 폰 확인). 일시정지를 두 번 빠르게 누르면 같은 자리에
    * 새로 생긴 「그만하기」가 눌려 확인 없이 리딩이 끝났다. 끝 화면 버튼의 잠금(DONE_LOCK_MS)과 같은 방식이다.
@@ -404,6 +410,12 @@ export default function ReadingPlay() {
   const [lineBodyH, setLineBodyH] = useState(0);
   const [monoBodyH, setMonoBodyH] = useState(0);
   const [longAt, setLongAt] = useState<{ key: string; at: number }>({ key: '', at: 0 });
+  const longScrollRef = useRef<ScrollViewInstance>(null);
+  /** 차례를 (다시) 열 때 긴 대사를 첫 문장, 그 문장의 처음부터 보인다(SOMA-1411). */
+  const resetLongLine = () => {
+    setLongAt({ key: '', at: 0 });
+    longScrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
   const monoLong = monologue && isLongLine(monoBodyH + headH + CARD_CHROME, areaH);
 
   // 서버가 정한 「내 배역이 아닐 때 읽을 목소리」. 내 배역 줄은 읽지 않으니 빼지 않아도 된다.
@@ -418,7 +430,8 @@ export default function ReadingPlay() {
       synthesizeCloud: (text, scriptId, preset, lang) => synthesizeCloudSpeech(text, scriptId, preset, lang, session?.id),
     });
     const partners = config.lines.slice(from, config.endIndex + 1)
-      .filter((line): line is DialogueLine => line.type === 'dialogue' && !config.myRoles.includes(line.role));
+      // 「내 대사 AI로」를 켠 동안은 내 줄도 앱이 읽으니 함께 미리 만든다(SOMA-1249).
+      .filter((line): line is DialogueLine => line.type === 'dialogue' && (!config.myRoles.includes(line.role) || !!runRef.current?.aiMine));
     // 고품질 목소리는 지금 줄부터 몇 줄만 미리 만든다 — 줄이 바뀔 때마다 다시 불러 창이 따라간다(SOMA-1000).
     const upcoming = aheadWindow(partners, engineRef.current === 'cloud')
       .flatMap((line) => speechParts(line).map((part) => ({ text: speakableText(part.text), preset: presetFor(line.role), lang: part.lang })))
@@ -572,7 +585,7 @@ export default function ReadingPlay() {
       else if (!stoppedEarlyRef.current) void markReachedEnd(session.id);
       // 마지막 줄까지 가 봤으면(인식된 대사가 없어도) 첫 사용자 화면은 졸업이다(SOMA-827). 중간에 멈춘 건 아니다.
       if (!stoppedEarlyRef.current) {
-        void markFirstUseGraduated();
+        void markFirstUseDone('read');
         void markReadingFinished();
       }
       setPhase({ kind: 'done' });
@@ -648,6 +661,11 @@ export default function ReadingPlay() {
   const prepare = useCallback(async () => {
     // 모든 배역이 내 배역이면 상대 대사가 없어 목소리를 준비하지 않는다.
     if (!hasPartnerLines) {
+      // 지문 읽어 주기(SOMA-1117)는 상대 대사가 없어도 기기 목소리를 쓴다.
+      if (directionVoiceRef.current) {
+        deviceVoiceRef.current = await hasDeviceVoice();
+        if (!mounted.current) return;
+      }
       startRunning();
       return;
     }
@@ -781,6 +799,7 @@ export default function ReadingPlay() {
       // 읽는 속도(SOMA-952)는 배역 고르기에서 고른 값 — 이 회차의 모든 목소리에 든다.
       setReadingPlaybackRate(listenPrefs.rate);
       pauseSecRef.current = listenPrefs.pauseSec;
+      directionVoiceRef.current = listenPrefs.directionVoice;
       // 전체 듣기·핸즈프리는 마이크를 열지 않으므로 권한이 없어도 시작한다.
       if (!micOk) {
         setPhase({ kind: 'need_mic' });
@@ -844,11 +863,44 @@ export default function ReadingPlay() {
   /** 시작 전 안내나 지문 멈춤 — 상대 읽기·내 차례 마이크를 열지 않는다. */
   const turnGated = tipOpen || beatOn;
   const runPaused = run?.status === 'paused';
+  // 지문 읽어 주기(SOMA-1117)를 켰으면 지문을 기기 목소리로(서버·앱 목소리 아님, 비용 없음) 읽고, 다 읽으면 넘긴다. 기기 목소리가
+  // 없거나 독백이면 지금처럼 정한 시간만 띄운다. 읽기가 바로 끝나도(실패) 최소 시간은 보이고, 끝을 알리지 않으면 넉넉한 시간 뒤에
+  // 놓아 준다. [다음]·일시정지·화면 나가기는 이 정리에서 읽기를 멈춘다. 멈춤이 끝나기 전엔 turnGated 라 마이크를 열지 않는다.
   useEffect(() => {
     if (!beatOn || !run || runPaused) return;
     const at = run.index;
-    const timer = setTimeout(() => setBeatDoneAt(at), beatDuration);
-    return () => clearTimeout(timer);
+    let alive = true;
+    const done = () => {
+      // 일시정지가 끊은 읽기도 끝난 것으로 돌아온다 — 정리보다 먼저 와도 다 읽은 것으로 치지 않는다(상대 차례의 stale 과 같다).
+      if (alive && runRef.current?.status !== 'paused') setBeatDoneAt(at);
+    };
+    const texts = beatLines.map((i) => run.lines[i].text);
+    const text = beatSpeechText(texts);
+    const speak = directionVoiceRef.current && deviceVoiceRef.current && !!script && !isMonologue(script.characters) && text.length > 0;
+    if (!speak) {
+      const timer = setTimeout(done, beatDuration);
+      return () => {
+        alive = false;
+        clearTimeout(timer);
+      };
+    }
+    let speaking = true;
+    let minTimer: ReturnType<typeof setTimeout> | undefined;
+    const startedAt = Date.now();
+    const cap = setTimeout(done, beatSpeechTimeoutMs(texts, readingPlaybackRate()));
+    // 목소리의 말은 상대 대사처럼 글자로 정한다 — 앱 표시 언어가 영어여도 한국어 지문은 한국어 목소리로 읽는다(SOMA-751).
+    void speakWithDevice(text, '', { locale: speechLocaleFor(guessLanguage(text)) }).then(() => {
+      speaking = false;
+      const left = BEAT_MIN_MS - (Date.now() - startedAt);
+      if (left > 0) minTimer = setTimeout(done, left);
+      else done();
+    });
+    return () => {
+      alive = false;
+      clearTimeout(cap);
+      if (minTimer) clearTimeout(minTimer);
+      if (speaking) stopDeviceVoice();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beatOn, run?.index, runPaused]);
 
@@ -921,7 +973,7 @@ export default function ReadingPlay() {
     const current = runRef.current;
     if (phase.kind !== 'running' || turnGated || !current || current.status !== 'partner') return;
     // 상대 긴 대사도 다시 읽을 때는 첫 문장부터다(SOMA-1298).
-    setLongAt({ key: '', at: 0 });
+    resetLongLine();
     const line = current.lines[current.index] as DialogueLine;
     const from = current.index;
     const span = turnSpan(current);
@@ -1181,7 +1233,7 @@ export default function ReadingPlay() {
     setTurnNote(null);
     setTurnDone(false);
     // 차례를 (다시) 열면 긴 대사는 첫 문장부터다 — [이전]·지나간 대사 누르기·이어서는 같은 줄을 처음부터 다시 한다(SOMA-1298).
-    setLongAt({ key: '', at: 0 });
+    resetLongLine();
     // 「...」처럼 소리 낼 글자가 없는 내 줄은 쉬는 줄이다(SOMA-962, 리딩 평가 「...만 있으면 지문으로 인식했으면」).
     // 침묵을 재려면 먼저 소리가 나야 해서, 말없이 있으면 줄이 넘어가지 않았다. 마이크·받아쓰기를 켜지 않고 잠깐 보여 준 뒤
     // 넘긴다. [다음]으로 넘기는 회차는 지금처럼 버튼을 기다린다.
@@ -1583,6 +1635,19 @@ export default function ReadingPlay() {
     return () => clearInterval(timer);
   }, [phase.kind, tipOpen]);
 
+  // ── 「내 대사 AI로」(SOMA-1249): 켠 동안 내 줄도 상대 줄처럼 읽고 마이크를 열지 않는다 ─────────────────────
+  // 켜면 지금 내 차례도 그 줄부터 앱이 읽는다(닫는 중인 차례는 그대로 마무리). 끄면 지금 읽는 줄은 마저 읽고 다음 내 대사부터 내가 읽는다.
+  const toggleAiMine = useCallback(() => {
+    const cur = runRef.current;
+    if (!cur || cur.status === 'done') return;
+    const on = !cur.aiMine;
+    const next = setAiMine(cur, on, { keepTurn: turnClosing.current });
+    if (next === cur) return;
+    commit(next);
+    if (on) primeSpeech(next.index);
+    logEvent('reading_ai_mine_toggled', { on, at: cur.status, reading_session_id: session?.id ?? '' });
+  }, [commit, primeSpeech, session?.id]);
+
   // ── 멈춤: 위치를 저장한다. 돌아오면 배우가 이어서를 누른다 ─────────────────────────────
   const doPause = useCallback(() => {
     const cur = runRef.current;
@@ -1914,6 +1979,23 @@ export default function ReadingPlay() {
     });
     return live && JSON.stringify(live);
   }, [run, script, maskMode, myTurnNow, turnDone, aid, chip.label]);
+
+  // 「내 대사 AI로」를 켜고 끌 때 대사 카드가 짧게(200ms) 바뀐다(SOMA-1249). 동작 줄이기를 켰으면 바로 바뀐다.
+  const aiMineOn = !!run?.aiMine;
+  const reduceMotion = useReducedMotion();
+  const cardSwap = useSharedValue(1);
+  const aiMineSeen = useRef(aiMineOn);
+  useEffect(() => {
+    if (aiMineSeen.current === aiMineOn) return;
+    aiMineSeen.current = aiMineOn;
+    if (reduceMotion) {
+      cardSwap.value = 1;
+      return;
+    }
+    cardSwap.value = 0.4;
+    cardSwap.value = withTiming(1, { duration: 200 });
+  }, [aiMineOn, reduceMotion, cardSwap]);
+  const cardSwapStyle = useAnimatedStyle(() => ({ opacity: cardSwap.value }));
   const liveOn = phase.kind === 'running' && !tipOpen && !!run && run.status !== 'done';
   const liveJsonRef = useRef(liveJson);
   liveJsonRef.current = liveJson;
@@ -2121,7 +2203,7 @@ export default function ReadingPlay() {
       // 이미 불꽃을 본 계정(마지막으로 본 연속일이 있음)은 홈이 규칙대로 축하한다.
       const homeAfterFirst = async () => {
         if (!completed) return goHome();
-        void markFirstUseGraduated();
+        void markFirstUseDone('read');
         const [seen, seenDay] = await Promise.all([readLastSeenStreak(), readLastSeenStreakDay()]);
         if (seen >= 1 && seenDay !== null) return goHome();
         setFirstFlame(celebrationDots(buildRecentActivity([{ created_at: new Date().toISOString() }]).days));
@@ -2277,6 +2359,10 @@ export default function ReadingPlay() {
   const myTurn = myTurnNow;
   const paused = run.status === 'paused';
   const mineOf = (l: ScriptLine) => l.type === 'dialogue' && run.myRoles.includes(l.role);
+  /** 내 배역 줄을 「내 대사 AI로」로 앱이 읽는 중(SOMA-1249). */
+  const aiReading = aiReadsCurrent(run);
+  // 전체 듣기·독백·상대 대사가 없는 회차에는 두지 않는다(상대역 목소리를 준비하지 않는다).
+  const aiMineAvailable = !listenAll && !monologue && hasPartnerLines;
   const hiddenOf = (l: ScriptLine) => isHidden({ maskMode, line: l, isMine: mineOf(l) });
   // 내 차례를 끝냈으면 가린 내 대사도 원문으로 펼친다(SOMA-785). 말하기 전에는 가린 그대로다.
   const revealed = myTurn && turnDone;
@@ -2406,6 +2492,8 @@ export default function ReadingPlay() {
           <Text style={styles.proHintText}>{t('reading.proVoiceHint')}</Text>
         </Pressable>
       )}
+      {/* 둘째 줄 — Pro 화면 대신 바로 친구 초대 공유(SOMA-1270). */}
+      {proVoiceHint && <InviteLine spot="reading_voice" />}
 
       <ScrollView
         ref={scrollRef}
@@ -2484,6 +2572,7 @@ export default function ReadingPlay() {
                 {current && monoLong ? (
                   // 긴 말풍선(SOMA-1298) — 카드 높이를 묶고 읽는 문장 둘레만 보인다. 10줄 묶음·「다음 대사」는 그대로다.
                   <SentenceWindow
+                    scrollRef={longScrollRef}
                     items={monoWindowItems(c)}
                     current={monoWindowAt(c)}
                     follows={sttMode?.kind === 'stt'}
@@ -2551,14 +2640,14 @@ export default function ReadingPlay() {
         )}
 
         {isDialogue && !monologue && !beatOn && (
-          <View
+          <Animated.View
             testID="reading-line-card"
-            style={[styles.card, myTurn ? styles.cardMine : styles.cardOther, lineLong && { height: longCardHeight(areaH) }]}
+            style={[styles.card, myTurn ? styles.cardMine : aiReading ? styles.cardAiMine : styles.cardOther, lineLong && { height: longCardHeight(areaH) }, cardSwapStyle]}
             onLayout={(e) => (dialogueCardY.current = e.nativeEvent.layout.y)}>
             <View style={styles.cardHead} testID="reading-card-head" onLayout={onHeadLayout}>
               <Text style={[styles.cardRole, myTurn && styles.cardRoleMine]}>
                 {labelOf((line as DialogueLine).role)}
-                {myTurn ? ` · ${t('reading.myTurn')}` : ''}
+                {myTurn ? ` · ${t('reading.myTurn')}` : aiReading ? ` · ${t('reading.aiMineReading')}` : ''}
               </Text>
               <View style={styles.cardHeadRight}>
                 <View style={styles.chip}>
@@ -2574,6 +2663,7 @@ export default function ReadingPlay() {
             </View>
             {lineLong ? (
               <SentenceWindow
+                scrollRef={longScrollRef}
                 items={longItems}
                 current={longNow}
                 follows={myTurn && sttMode?.kind === 'stt'}
@@ -2601,7 +2691,7 @@ export default function ReadingPlay() {
             <MeasureBox testID="reading-line-measure" onHeight={setLineBodyH}>
               {lineBody}
             </MeasureBox>
-          </View>
+          </Animated.View>
         )}
 
         {!monologue && isDialogue && myTurn && !beatOn && !handsFree && sttMode?.kind === 'stt' && (
@@ -2627,6 +2717,18 @@ export default function ReadingPlay() {
 
       {/* 시작 전에는 아래 버튼 줄을 숨기되 자리는 남긴다 — 빼 버리면 대사 카드가 폰 아래 버튼 줄 밑으로 내려가 잘렸다(10/26). */}
       <>
+      {aiMineAvailable && hold !== 'tip' && (
+        <View style={styles.aiMineRow}>
+          <Chip
+            size="sm"
+            role="checkbox"
+            label={t('reading.aiMine')}
+            selected={!!run.aiMine}
+            onPress={toggleAiMine}
+            phLabel="reading_play_ai_mine"
+          />
+        </View>
+      )}
       {hold === 'mask_sheet' && (
         // 대사 보기 고르기 — 시트 대신 컨트롤 바로 위에 세 칸으로 펼친다. 고르면 접히고, 펼친 동안은 자동 넘김이 멈춰 있다.
         <View style={styles.maskRow} accessibilityRole="radiogroup">
@@ -2742,48 +2844,110 @@ type WindowItem = { key: string; kind: 'line' | 'direction'; text: string; shown
 
 /** 아래로 흐려지는 띠 — 그라데이션 라이브러리 없이 카드 바탕색을 진하기만 달리해 겹친다. */
 const FADE_STEPS = [0.2, 0.45, 0.7, 0.92];
+const FADE_STEP_H = 8;
+const FADE_H = FADE_STEPS.length * FADE_STEP_H;
+
+/**
+ * 긴 대사 창에서 이만큼 넘게 움직인 손짓은 어디서 떼든 누르기로 치지 않는다(SOMA-1414). 미는 손짓은 보통 스크롤이 가져가며 누르기를 취소하는데,
+ * Android 는 창도 바깥 목록도 밀 것이 없으면(첫 카드) 아무도 가져가지 않아 카드 안에서 손을 떼기만 해도 누르기가 된다.
+ */
+const TAP_SLOP = 10;
 
 /**
  * 긴 대사 창(SOMA-1298, pen soma-121/1045 B안). 지금 문장 바로 앞 한 문장부터 그리고, 지금 문장만 title2(20/28 굵게), 나머지는
  * body2(14) text-meta. 카드 높이가 묶여 있어 뒤 문장은 아래에서 잘리고 흐려진다. 누르면 다음 문장으로 간다 — 받아쓰기가 없거나
  * (상대 줄·인식 못 하는 기기) 말과 어긋날 때 손으로 옮기는 길이다. 탭 기록에 대본 글이 실리지 않게 ph-label 을 붙인다.
+ *
+ * 지금 문장이 창보다 길면 그때만 창 안을 밀 수 있다(SOMA-1411). 다 보일 때 창 스크롤을 켜 두면 카드 위에서 바깥 대사 목록을 못 민다.
  */
-function SentenceWindow({ items, current, follows, fade, onNext }: { items: WindowItem[]; current: number; follows: boolean; fade: string; onNext: () => void }) {
+function SentenceWindow({ scrollRef, items, current, follows, fade, onNext }: { scrollRef: RefObject<ScrollViewInstance | null>; items: WindowItem[]; current: number; follows: boolean; fade: string; onNext: () => void }) {
   const from = windowStart(current);
+  const currentKey = items[current]?.key;
+  const [windowH, setWindowH] = useState(0);
+  // 지금 문장의 끝. 문장이 바뀌면 새로 잴 때까지 앞 값을 둔다 — 비우면 안내가 잠깐 다른 말로 바뀌었다 돌아온다.
+  const [nowBottom, setNowBottom] = useState<number | null>(null);
+  const overflows = nowBottom !== null && sentenceOverflows(nowBottom, windowH, FADE_H);
+  const hasNext = items.slice(current + 1).some((it) => it.kind === 'line');
+  const touch = useRef({ x: 0, y: 0, moved: false });
+  const onTouchMove = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
+    if (Math.hypot(pageX - touch.current.x, pageY - touch.current.y) > TAP_SLOP) touch.current.moved = true;
+  };
+  const onPress = (e?: GestureResponderEvent) => {
+    // 화면 읽기 기능(TalkBack·VoiceOver)의 누르기에는 좌표가 없다 — 그 전에 민 적이 있어도 다음 문장으로 간다.
+    if (touch.current.moved && e?.nativeEvent?.pageX !== undefined) return;
+    onNext();
+  };
+  // 문장이 바뀔 때와, 민 채로 그 문장이 짧아져(가리기·고치기) 스크롤이 꺼질 때 처음으로 되돌린다. 안 그러면 밀린 채 잠긴다.
+  useLayoutEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [scrollRef, currentKey, overflows]);
+
+  const itemBody = (it: WindowItem, i: number) => {
+    if (it.kind === 'direction') return <Text style={styles.direction}>{it.text}</Text>;
+    const now = i === current;
+    if (it.shown === null) return <HiddenBars text={it.text} tone={now ? 'current' : 'past'} />;
+    if (it.partial) {
+      return (
+        <View style={styles.firstWordRow}>
+          <Text style={now ? styles.longNow : styles.longOther}>{it.shown}</Text>
+          <View style={styles.firstWordRest}>
+            <HiddenBars text={it.text.trim().slice(it.shown.length)} tone="current" />
+          </View>
+        </View>
+      );
+    }
+    return (
+      <Text style={now ? styles.longNow : styles.longOther} numberOfLines={i < current ? 2 : undefined} ellipsizeMode="head">
+        {it.shown}
+      </Text>
+    );
+  };
+
   return (
     <>
-      <Pressable testID="reading-long-window" style={styles.longWindow} onPress={onNext} accessibilityRole="button" accessibilityHint={t('reading.longLineTap')} ph-label="reading_play_long_next">
-        {items.slice(from).map((it, k) => {
-          const i = from + k;
-          if (it.kind === 'direction') return <Text key={it.key} style={styles.direction}>{it.text}</Text>;
-          const now = i === current;
-          if (it.shown === null) return <HiddenBars key={it.key} text={it.text} tone={now ? 'current' : 'past'} />;
-          if (it.partial) {
-            return (
-              <View key={it.key} style={styles.firstWordRow}>
-                <Text style={now ? styles.longNow : styles.longOther}>{it.shown}</Text>
-                <View style={styles.firstWordRest}>
-                  <HiddenBars text={it.text.trim().slice(it.shown.length)} tone="current" />
+      <View testID="reading-long-frame" style={styles.longFrame}>
+        <ScrollView
+          ref={scrollRef}
+          testID="reading-long-scroll"
+          style={styles.longScroll}
+          contentContainerStyle={styles.longScrollContent}
+          scrollEnabled={overflows}
+          // Android 는 이 값이 없으면 바깥 대사 목록이 손짓을 가져가 창 안이 밀리지 않는다.
+          nestedScrollEnabled
+          // iOS 는 이 값이 켜진 스크롤이 둘이면 상태 표시줄을 눌러 맨 위로 가기가 둘 다 꺼진다.
+          scrollsToTop={false}
+          onLayout={(e) => setWindowH(e.nativeEvent.layout.height)}>
+          <Pressable
+            testID="reading-long-window"
+            style={styles.longWindow}
+            onTouchStart={(e) => (touch.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, moved: false })}
+            onTouchMove={onTouchMove}
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityHint={hasNext ? t('reading.longLineTap') : overflows ? t('reading.longLineScroll') : undefined}
+            ph-label="reading_play_long_next">
+            {items.slice(from).map((it, k) => {
+              const i = from + k;
+              // 지금 문장이 되면 칸을 새로 만든다 — 자리와 크기가 그대로면(가림 막대) onLayout 이 다시 오지 않는다.
+              if (i !== current) return <View key={it.key}>{itemBody(it, i)}</View>;
+              return (
+                <View key={`${it.key}-now`} testID="reading-long-now" onLayout={(e) => setNowBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
+                  {itemBody(it, i)}
                 </View>
-              </View>
-            );
-          }
-          return (
-            <Text key={it.key} style={now ? styles.longNow : styles.longOther} numberOfLines={i < current ? 2 : undefined} ellipsizeMode="head">
-              {it.shown}
-            </Text>
-          );
-        })}
+              );
+            })}
+          </Pressable>
+        </ScrollView>
         <View pointerEvents="none" style={styles.longFade}>
           {FADE_STEPS.map((o) => (
             <View key={o} style={[styles.longFadeStep, { backgroundColor: fade, opacity: o }]} />
           ))}
         </View>
-      </Pressable>
-      <View style={styles.longHint}>
-        <Feather name={follows ? 'chevrons-down' : 'chevron-down'} size={12} color={palette.textMeta} />
+      </View>
+      <View style={[styles.longHint, nowBottom === null && styles.longHintUnmeasured]}>
+        <Feather name={follows && !overflows ? 'chevrons-down' : 'chevron-down'} size={12} color={palette.textMeta} />
         <Text style={styles.longHintText} numberOfLines={1}>
-          {t(follows ? 'reading.longLineFollow' : 'reading.longLineTap')}
+          {t(overflows ? 'reading.longLineScroll' : follows ? 'reading.longLineFollow' : 'reading.longLineTap')}
         </Text>
       </View>
     </>
@@ -2892,6 +3056,7 @@ const styles = StyleSheet.create({
   monoNow: { ...type.title2, color: palette.text, marginTop: 6 },
   monoOther: { ...type.body2, color: palette.textMeta, marginTop: 6 },
   // 완료 화면은 가운데 정렬이라, 평가 상자는 다른 카드처럼 폭을 채운다.
+  aiMineRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, paddingTop: 6 },
   maskRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, backgroundColor: palette.bg },
   maskOpt: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: radius.md, borderWidth: 1, borderColor: palette.border, paddingHorizontal: 6, paddingVertical: 8, backgroundColor: palette.bg },
   maskOptOn: { borderColor: palette.blue, borderWidth: 1.5, backgroundColor: palette.blueSoft },
@@ -2935,6 +3100,8 @@ const styles = StyleSheet.create({
   card: { borderRadius: radius.lg, paddingVertical: 16, paddingHorizontal: 18, gap: 10, borderWidth: 1.5 },
   cardOther: { backgroundColor: palette.bgSoft, borderColor: palette.bgSoft },
   cardMine: { backgroundColor: palette.blueSoft, borderColor: palette.blue },
+  /** 「내 대사 AI로」로 앱이 읽는 내 줄 — 상대 카드 바탕에 내 줄 테두리(SOMA-1249). */
+  cardAiMine: { backgroundColor: palette.bgSoft, borderColor: palette.blue },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   cardRole: { ...type.captionBold, color: palette.text, flexShrink: 1 },
   cardRoleMine: { color: palette.blueDeep },
@@ -2946,12 +3113,17 @@ const styles = StyleSheet.create({
   saidLabel: { ...type.micro, color: palette.textMeta },
   saidText: { ...type.body2, color: palette.text },
   lineText: { ...type.title2, color: palette.text },
-  longWindow: { flex: 1, minHeight: 0, overflow: 'hidden', gap: 8 },
+  longFrame: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  longScroll: { flex: 1 },
+  longScrollContent: { flexGrow: 1 },
+  // 아래 여백은 흐림 높이만큼 — 끝까지 밀었을 때 마지막 줄이 흐림 위로 올라온다(SOMA-1411).
+  longWindow: { flexGrow: 1, gap: 8, paddingBottom: FADE_H },
   longNow: { ...type.title2, color: palette.text },
   longOther: { ...type.body2, color: palette.textMeta },
   longFade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  longFadeStep: { height: 8 },
+  longFadeStep: { height: FADE_STEP_H },
   longHint: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  longHintUnmeasured: { opacity: 0 },
   longHintText: { ...type.micro, color: palette.textMeta, flexShrink: 1 },
   measure: { position: 'absolute', top: 0, left: 18, right: 18, opacity: 0, gap: 10 },
   coachAboveControls: { paddingHorizontal: space[4], paddingBottom: space[2] },

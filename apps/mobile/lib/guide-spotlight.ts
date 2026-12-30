@@ -10,6 +10,9 @@
  * <p>구멍·설명 카드의 자리 계산은 여기 둔다 — 그래야 화면 없이 시험할 수 있다.
  */
 
+import type { FirstUseDone } from './practice/first-use-graduation.ts';
+import { TARGET } from './spotlight-targets.ts';
+
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Screen = { width: number; height: number };
 
@@ -96,4 +99,24 @@ export type SpotlightTopic = 'home' | 'reading' | 'group';
 
 export function spotlightKey(topic: SpotlightTopic): string {
   return `acttub.spotlight.${topic}.seen`;
+}
+
+const FIRST_DONE_TEXT: Record<FirstUseDone, string> = {
+  read: 'guide.spotDoneRead',
+  shoot: 'guide.spotDoneShoot',
+  coach: 'guide.spotDoneCoach',
+};
+const FIRST_DONE_MASCOT: Record<FirstUseDone, NonNullable<SpotlightStep['mascot']>> = { read: 'reading', shoot: 'home', coach: 'coach' };
+
+/**
+ * 첫 연습을 마친 뒤 홈에서 한 번 띄우는 안내(SOMA-1292) — 하단 「연습」 탭 한 곳만 비추고, 방금 마친 기능에 맞춰 연습 탭에서 이어 할 일을
+ * 말한다. 무엇을 마쳤는지 모르면(다른 기기·예전 버전에서 마침) 연습 탭에서 이어 가라는 일반 문구다.
+ */
+export function firstDoneStep(kind: FirstUseDone | null): SpotlightStep {
+  return {
+    target: TARGET.tabReading,
+    text: kind ? FIRST_DONE_TEXT[kind] : 'guide.spotFirstDone',
+    round: true,
+    mascot: kind ? FIRST_DONE_MASCOT[kind] : 'home',
+  };
 }

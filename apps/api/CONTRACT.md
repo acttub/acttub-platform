@@ -923,11 +923,17 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   후 기간 유지·재시도)가 지킨다. 플래그(`BILLING_APP_ENABLED`, 기본 false) 뒤의 기능이라 OpenAPI 에 싣지 않는다(`@Hidden`).
 - 표 넷(V64)은 Schema Entity 로 매핑하고 대부분 JPQL·HQL 로 읽고 쓴다(CHECK 없음 — 값은 `BillingRules` 와 저장소 문장이
   지킨다). 상태 쓰기는 모두 조건부 UPDATE 한 문장이라 사용자의 해지와 스케줄러의 결제가 겹쳐도 서로 덮지 않는다
-  (`BillingRepositoryIT`). `billing_payments.order_id` UNIQUE 가 멱등의 바닥이다(INSERT … ON CONFLICT DO NOTHING 뒤 승인).
-  갱신·확인할 행을 `SKIP LOCKED` 로 집는 점유 둘과 스토어 구독 upsert 는 native SQL 이다(§5-9 목록).
+  (`BillingRepositoryIT`). 결제 실패의 반영(`markPastDue`·`expire`)은 읽어 둔 상태·기간 끝·재시도 횟수를 WHERE 에 그대로 건다.
+  결과 모름 재확인과 카드 바꾸기의 즉시 재시도는 `claim` 으로 스케줄러와 같은 점유를 잡는다(SOMA-1283, `Soma1283PaidPeriodIT`). `billing_payments.order_id` UNIQUE 가 멱등의 바닥이다(INSERT … ON CONFLICT DO NOTHING 뒤 승인).
+  갱신·확인·환불 알림을 할 행을 `SKIP LOCKED` 로 집는 점유 셋과 스토어 구독 upsert 는 native SQL 이다(§5-9 목록).
+- 승인된 결제의 효과(SOMA-1284, `PaidPaymentSettleIT`): V116 이 `billing_payments.effect`(text, NULL 허용, CHECK 없음)를 더한다. 승인된 결제는
+  `finishFirstPayment`·`finishRenewal` 이 한 트랜잭션에서 done 을 적고 구독을 열거나 기간을 넘긴다. 구독이 바뀌었으면 `served`, 0행이면
+  `pending` 이고 트랜잭션 밖에서 환불 대상으로 알린 뒤 `refund` 로 바꾼다(pending 인 done 만 바꾸는 조건부 UPDATE). 스케줄러는 10분 넘게
+  pending 인 결제를 `SKIP LOCKED` 로 집어 다시 알린다. 더하기만 하는 변경이라 옛 서버가 적은 결제는 NULL 이고 집히지 않는다.
 - 토스 호출은 트랜잭션 밖이다(§5-4). 빌링키는 `AccountSecrets` 암호문이고 로그·예외·응답에 싣지 않는다.
 - 무료 한도는 `practice.app.CoachingPlan`·`reading.app.ScriptPlan` Port 를 결제 adapter(`BillingPlanLimits`)가 구현한다. 오류
-  `429 free_daily_coaching_limit`·`403 free_script_limit` 은 한도 플래그가 꺼져 있으면 나가지 않는다.
+  `429 free_daily_coaching_limit`·`403 free_script_limit`·`429 free_sample_script_daily_limit`(대본 만들기, ScriptPlan 재사용) 은
+  한도 플래그가 꺼져 있으면 나가지 않는다.
 - 브라우저 경로 `/v2/billing/web/**` 는 ClientVersionFilter·AccessTokenFilter·ConsentGateInterceptor(GET) 밖이다.
 - 스토어 구독(2단계, RevenueCat): `POST /v2/billing/store/sync`(앱 토큰·게이트 안)와 웹훅 `POST /v2/billing/store-notify/revenuecat`
   (Authorization 헤더가 `REVENUECAT_WEBHOOK_AUTH` 와 같아야 하는 서버 호출이라 ClientVersionFilter·AccessTokenFilter·ConsentGateInterceptor 밖 —

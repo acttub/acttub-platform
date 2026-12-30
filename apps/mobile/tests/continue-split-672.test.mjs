@@ -26,7 +26,7 @@ test('SOMA-672: 홈 「최근 연습」과 연습 기록 줄에 「대화 중」
   // 홈은 게시판 홈이 되며 오늘 할 것 카드(「대화 이어 가기」)를 뺐다 — 이어 하기는 연습 탭 맨 위에 있다.
   assert.doesNotMatch(read('app/(tabs)/index.tsx'), /continueActionFor\(/);
 
-  const history = read('app/(tabs)/history.tsx');
+  const history = read('app/history.tsx');
   assert.match(history, /router\.push\(groupRowTarget\(group\)\)/);
   assert.match(history, /talking: Boolean\(group\.in_progress_practice_id\)/);
   assert.match(history, /row\.talking && [\s\S]{0,200}t\('history\.inConversation'\)/);

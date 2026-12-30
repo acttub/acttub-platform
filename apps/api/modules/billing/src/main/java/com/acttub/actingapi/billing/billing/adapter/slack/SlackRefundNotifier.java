@@ -24,7 +24,7 @@ public class SlackRefundNotifier implements RefundNotifier {
     }
 
     static String message(Refund r) {
-        return "*[결제 · 환불 대상]* 탈퇴가 끝난 뒤 첫 결제가 승인됐어요. 구독은 열지 않았어요. 토스 관리자에서 이 주문을 환불해 주세요\n"
+        return "*[결제 · 환불 대상]* 승인된 결제가 구독 기간이 되지 못했어요(탈퇴·해지·만료나 겹친 결제). 토스 관리자에서 이 주문을 환불해 주세요\n"
                 + "금액 " + String.format("%,d", r.amount()) + "원 · 주문 id `" + r.orderId() + "`";
     }
 }

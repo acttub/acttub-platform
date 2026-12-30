@@ -24,6 +24,10 @@ jest.mock('@/lib/api', () => ({
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/practice/session-state', () => ({ getPractice: jest.fn(), clearPractice: jest.fn() }));
 jest.mock('@/hooks/use-app-rating', () => ({ useAppRating: jest.fn() }));
+jest.mock('@/lib/practice/first-use-graduation', () => ({
+  ...jest.requireActual('@/lib/practice/first-use-graduation'),
+  markFirstUseDone: jest.fn(async () => undefined),
+}));
 
 const getJournal = api.getPracticeJournal as jest.Mock;
 const createJournal = api.createPracticeJournal as jest.Mock;
@@ -62,6 +66,13 @@ beforeEach(() => {
   mockParams = {};
   (getPractice as jest.Mock).mockReturnValue({ practiceId: 'p1' });
   (useAppRating as jest.Mock).mockReturnValue({ after, element: null });
+});
+
+test('코칭을 일지까지 왔으면 첫 코칭을 마친 것으로 남긴다(SOMA-827, SOMA-1292)', async () => {
+  getJournal.mockImplementation(missing);
+  await render(<JournalScreen />);
+  await screen.findByText('해 보니 어땠어요?');
+  expect(jest.requireMock('@/lib/practice/first-use-graduation').markFirstUseDone).toHaveBeenCalledWith('coach');
 });
 
 test('일지가 없으면 고정 질문 4개를 묻고, 건너뛰기·직접 쓰기 뒤 「일지 만들기」로 만든다', async () => {

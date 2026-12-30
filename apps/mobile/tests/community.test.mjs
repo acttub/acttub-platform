@@ -4,6 +4,7 @@ import test from 'node:test';
 import { ApiError } from '../lib/api-request.ts';
 import {
   BODY_MAX,
+  TITLE_MAX,
   COMMUNITY_REPORT_REASONS,
   authorId,
   avatarSeed,
@@ -12,8 +13,16 @@ import {
   bodyCounter,
   bodyPreview,
   canSubmitPost,
+  hasPostTitle,
+  postHeading,
+  commentAnonymousPreview,
+  postAnonymousPreview,
   categoryChips,
   displayName,
+  threadComments,
+  EMPTY_COMPOSER,
+  hasCommentText,
+  withReplyTo,
   draftsFromPost,
   hasNewSince,
   imageIdsOf,
@@ -36,6 +45,8 @@ import {
 test('이름은 author_name, 없으면 배우로 보여준다', () => {
   assert.equal(displayName({ author_name: '하늘' }), '하늘');
   assert.equal(displayName({ author_name: '  ' }), '배우');
+  for (const name of ['글쓴이', '익명', '익명3']) assert.equal(displayName({ anonymous: true, author_name: name }), name);
+  assert.equal(displayName({ anonymous: true, author: { alias: '익명2' } }), '익명2');
   assert.equal(displayName({ author_name: null }), '배우');
   assert.equal(displayName({}), '배우');
   // 되살린 첫 판 서버가 author.nickname 만 줘도 이름이 빠지지 않는다.
@@ -113,9 +124,12 @@ test('새 글 점은 최신 글이 마지막으로 본 시각보다 늦을 때�
   assert.equal(hasNewSince('bad', null), false);
 });
 
-test('올리기는 분류·제목·내용이 다 있고 길이 안일 때만 켠다', () => {
+test('올리기는 분류·내용이 있고(제목은 선택) 길이 안일 때만 켠다', () => {
   assert.equal(canSubmitPost({ category: null, title: '제목', body: '내용' }), false);
-  assert.equal(canSubmitPost({ category: 'free', title: ' ', body: '내용' }), false);
+  assert.equal(canSubmitPost({ category: 'free', title: ' ', body: '내용' }), true);
+  assert.equal(canSubmitPost({ category: 'free', title: '', body: '내용' }), true);
+  assert.equal(canSubmitPost({ category: 'free', title: '', body: '  \n ' }), false);
+  assert.equal(canSubmitPost({ category: 'free', title: '가'.repeat(TITLE_MAX + 1), body: '내용' }), false);
   assert.equal(canSubmitPost({ category: 'free', title: '제목', body: '' }), false);
   assert.equal(canSubmitPost({ category: 'free', title: '제목', body: '내용' }), true);
   assert.equal(canSubmitPost({ category: 'free', title: '제목', body: '가'.repeat(BODY_MAX + 1) }), false);
@@ -141,6 +155,13 @@ test('사진 수·사진 오류(400)와 회원 전용(403)을 가른다', () => 
   assert.equal(postWriteFailure(apiError(400, 'invalid_image')), 'invalid_image');
   assert.equal(postWriteFailure(apiError(403, 'member_only')), 'member_only');
   assert.equal(postWriteFailure(apiError(403, 'account_deactivated')), 'other');
+});
+
+test('묶으려는 챌린지가 내려갔으면(404 challenge_not_found) 다른 404·실패와 가른다', () => {
+  assert.equal(postWriteFailure(apiError(404, 'challenge_not_found')), 'line_gone');
+  assert.equal(postWriteFailure(apiError(404, 'category_not_found')), 'other');
+  assert.equal(boardFailure(apiError(404, 'challenge_not_found')), 'line_gone');
+  assert.equal(boardFailure(apiError(404, 'post_not_found')), 'other');
 });
 
 test('게시판을 못 읽은 까닭 — 게스트는 회원 전용, 탈퇴 계정은 따로, 그 밖은 다시 시도', () => {
@@ -198,4 +219,68 @@ test('아는 분류는 앱 언어 이름, 모르는 분류는 서버 이름', as
   assert.deepEqual(categoryChips([{ slug: 'free', name: 'x' }]).map((c) => c.name), ['전체', '자유']);
   // 분류 목록을 못 받았을 때도 칩이 「전체」 하나만 남지 않는다.
   assert.deepEqual(fallbackCategories().map((c) => c.slug), ['free', 'question', 'promo']);
+});
+
+test('threadComments: 답글을 상위 댓글 바로 아래 작성순으로 묶고, 상위가 없는 답글은 제자리에서 들여 쓴다', () => {
+  const c = (id, parent) => ({ id, post_id: 'p', body: id, created_at: '2026-12-22T00:00:00Z', parent_comment_id: parent ?? null });
+  const rows = threadComments([c('a'), c('b'), c('a1', 'a'), c('x1', 'missing'), c('a2', 'a'), c('b1', 'b')]);
+  assert.deepEqual(rows.map((r) => [r.comment.id, r.reply]), [
+    ['a', false], ['a1', true], ['a2', true], ['b', false], ['b1', true], ['x1', true],
+  ]);
+  assert.deepEqual(threadComments([]), []);
+});
+
+test('withReplyTo: 답글에 답할 때만 @이름을 넣고, 바꾸거나 뺄 때 쓰던 글은 건드리지 않는다', () => {
+  const c = (name, parent = 'a') => ({ id: name, post_id: 'p', body: 'b', created_at: '2026-12-23T00:00:00Z', author_name: name, parent_comment_id: parent });
+  const typed = (composer, draft) => ({ ...composer, draft });
+
+  assert.equal(withReplyTo(EMPTY_COMPOSER, c('달빛', null)).draft, '');
+  const seoa = withReplyTo(EMPTY_COMPOSER, c('서아'));
+  assert.equal(seoa.draft, '@서아 ');
+  assert.equal(hasCommentText(seoa), false);
+  assert.equal(hasCommentText(typed(seoa, '@서아')), false);
+  assert.equal(hasCommentText(typed(seoa, '@서아 네')), true);
+
+  // @이름 앞뒤에 쓴 글은 그대로다.
+  assert.equal(withReplyTo(typed(seoa, '앗 @서아 네'), c('민재')).draft, '앗 @민재 네');
+  assert.equal(withReplyTo(typed(seoa, '@서아'), c('민재')).draft, '@민재 ');
+  assert.equal(withReplyTo(typed(seoa, '@서아 네'), c('달빛', null)).draft, '네');
+  assert.equal(withReplyTo(typed(seoa, '@서아 네'), null).draft, '네');
+  // 사용자가 @이름을 직접 지웠으면 취소해도 글이 줄지 않는다.
+  assert.equal(withReplyTo(typed(seoa, '네'), null).draft, '네');
+  // 입력칸이 받지 않는 글자는 이름에서도 뺀다.
+  assert.equal(withReplyTo(EMPTY_COMPOSER, c('서\u200b아')).draft, '@서아 ');
+  // 이름까지 넣으면 넘칠 때는 쓰던 글을 자르지 않고 이름을 넣지 않는다.
+  const long = '가'.repeat(999);
+  assert.deepEqual(withReplyTo(typed(EMPTY_COMPOSER, long), c('서아')), { draft: long, replyTo: c('서아'), mention: '' });
+});
+
+test('제목 없는 글은 본문 첫 부분으로 알아본다', () => {
+  assert.equal(hasPostTitle({ title: '' }), false);
+  assert.equal(hasPostTitle({ title: '  ' }), false);
+  assert.equal(hasPostTitle({ title: null }), false);
+  assert.equal(hasPostTitle({ title: '제목' }), true);
+  assert.equal(postHeading({ title: '제목', body: '내용' }), '제목');
+  assert.equal(postHeading({ title: '', body: '첫 줄\n둘째 줄' }), '첫 줄 둘째 줄');
+  assert.equal(postHeading({ title: null, body: '한 줄' }), '한 줄');
+});
+
+test('글 익명 미리 표시: 켜면 「익명」, 끄면 프로필 이름', () => {
+  assert.deepEqual(postAnonymousPreview(true), { kind: 'name', name: '익명' });
+  assert.deepEqual(postAnonymousPreview(false), { kind: 'real' });
+});
+
+test('댓글 익명 미리 표시는 서버가 붙이는 이름과 같은 규칙이다', () => {
+  const others = { anonymous: false, is_mine: false };
+  const myAnonPost = { anonymous: true, is_mine: true };
+  assert.deepEqual(commentAnonymousPreview(false, others, []), { kind: 'real' });
+  // 내 익명 글에 익명으로 달면 「글쓴이」
+  assert.deepEqual(commentAnonymousPreview(true, myAnonPost, []), { kind: 'name', name: '글쓴이' });
+  // 이 글에 이미 익명으로 단 적이 있으면 그때 이름 그대로
+  const mineEarlier = { id: 'c', post_id: 'p', body: 'b', created_at: 't', anonymous: true, is_mine: true, author_name: '익명2' };
+  assert.deepEqual(commentAnonymousPreview(true, others, [mineEarlier]), { kind: 'name', name: '익명2' });
+  // 남의 익명 댓글이나 내 실명 댓글은 번호를 정하지 않는다
+  const otherAnon = { ...mineEarlier, is_mine: false };
+  const mineNamed = { ...mineEarlier, anonymous: false };
+  assert.deepEqual(commentAnonymousPreview(true, others, [otherAnon, mineNamed]), { kind: 'numbered' });
 });

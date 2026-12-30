@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Dimensions, StyleSheet } from 'react-native';
+import { Dimensions, Platform, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import ChallengePlayScreen from '@/app/challenge-play';
@@ -11,6 +11,7 @@ import type { ChallengeDetail, EntryCard, EntryComment } from '@/lib/challenge/t
 const mockRouter = { push: jest.fn(), back: jest.fn() };
 let mockParams: Record<string, string> = {};
 let mockFocused = true;
+let mockStatusBarStyle: string | undefined;
 let mockUser: { id: string } | null = { id: 'me' };
 let mockStatusListener: (e: { status: string }) => void = () => undefined;
 const mockPlayer = {
@@ -28,7 +29,12 @@ const mockPlayer = {
 };
 
 jest.mock('expo-router', () => ({
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: ({ options }: { options: { statusBarStyle?: string } }) => {
+      mockStatusBarStyle = options.statusBarStyle;
+      return null;
+    },
+  },
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
 }));
@@ -285,6 +291,27 @@ describe('불러오기', () => {
     await again.unmount();
     await act(async () => reject(serverError(403, 'member_only')));
     expect(screen.queryByText('챌린지는 회원만 이용할 수 있어요.')).not.toBeOnTheScreen();
+  });
+});
+
+// iOS 는 화면 스택 옵션이 상태 줄 글자색을 정한다 — 영상 위는 밝은 글자, 흰 안내 화면은 어두운 글자.
+describe('상태 줄', () => {
+  test('iOS는 영상 위에서 밝은 글자, 오류·빈 화면에서 어두운 글자다', async () => {
+    await renderFeed();
+    expect(mockStatusBarStyle).toBe('light');
+    await screen.unmount();
+
+    mocked.getChallenge.mockRejectedValue(serverError(403, 'member_only'));
+    await render(<ChallengePlayScreen />);
+    await screen.findByText('챌린지는 회원만 이용할 수 있어요.');
+    expect(mockStatusBarStyle).toBe('dark');
+  });
+
+  test('안드로이드는 화면 스택으로 정하지 않는다', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'android');
+    await renderFeed();
+    expect(mockStatusBarStyle).toBeUndefined();
+    os.restore();
   });
 });
 

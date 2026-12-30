@@ -1,16 +1,18 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { ScrollView, TextInput } from 'react-native';
 
 import CommunityPostScreen from '@/app/community-post';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import type { CommunityComment, CommunityPost } from '@/lib/community';
 
+let mockParams: { id: string; commentId?: string } = { id: 'p1' };
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 jest.mock('expo-router', () => {
   const { useEffect } = require('react');
   return {
     useRouter: () => mockRouter,
-    useLocalSearchParams: () => ({ id: 'p1' }),
+    useLocalSearchParams: () => mockParams,
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
@@ -336,4 +338,230 @@ test('남의 글 메뉴의 「메시지 보내기」는 그 작성자와의 1:1 
   await fireEvent.press(await screen.findByRole('button', { name: '글 메뉴' }));
   await fireEvent.press(screen.getByRole('button', { name: '메시지 보내기' }));
   expect(mockRouter.push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/messages/[id]', params: expect.objectContaining({ id: 'new', from: 'post' }) }));
+});
+
+test('대사에 묶인 글은 원래 대사를 보여 주고 대사 상세·대사 이야기로 이어 준다(SOMA-1308)', async () => {
+  communityPost.mockResolvedValue(post({ challenge: { id: 'ch-1', line: '가지 마.', work: '창작', character: null } }));
+  await render(<CommunityPostScreen />);
+
+  expect(await screen.findByText('이 대사에 대한 글 · “가지 마.”')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByText('원래 대사 보기'));
+  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/challenge-detail', params: { id: 'ch-1' } });
+  await fireEvent.press(screen.getByText('이 대사 이야기 모두 보기'));
+  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/community-line', params: { id: 'ch-1' } });
+});
+
+test('대사에 묶이지 않은 글에는 대사 줄이 없다(SOMA-1308)', async () => {
+  communityPost.mockResolvedValue(post());
+  await render(<CommunityPostScreen />);
+
+  expect(await screen.findByText('독백 2분 넘으면 감점인가요?')).toBeOnTheScreen();
+  expect(screen.queryByText('원래 대사 보기')).not.toBeOnTheScreen();
+});
+
+test('댓글 아래에 답글이 작성순으로 한 단계 들여 보이고, 상위 댓글이 지워진 자리는 내용 없이 안내만 한다', async () => {
+  communityPost.mockResolvedValue(post());
+  communityComments.mockResolvedValue({
+    comments: [
+      comment({ id: 'a', body: '상위 댓글' }),
+      comment({ id: 'b', body: '다른 댓글' }),
+      comment({ id: 'a1', body: '첫 답글', parent_comment_id: 'a' }),
+      comment({ id: 'gone', body: '삭제된 댓글입니다', placeholder: true, author: null, author_name: null }),
+      comment({ id: 'g1', body: '남은 답글', parent_comment_id: 'gone' }),
+    ],
+    next_cursor: null,
+  });
+  await render(<CommunityPostScreen />);
+  await screen.findByText('상위 댓글');
+
+  const texts = screen.getAllByText(/상위 댓글|다른 댓글|첫 답글|삭제된 댓글입니다|남은 답글/).map((n) => n.props.children);
+  expect(texts).toEqual(['상위 댓글', '첫 답글', '다른 댓글', '삭제된 댓글입니다', '남은 답글']);
+  expect(screen.getAllByTestId('comment-reply')).toHaveLength(2);
+  expect(screen.getByTestId('comment-placeholder')).toBeOnTheScreen();
+  // 빈자리에는 답글 버튼이 없다(답글 4개 + 일반 2개 = 5줄 중 빈자리 제외).
+  expect(screen.getAllByRole('button', { name: /답글 달기/ })).toHaveLength(4);
+});
+
+test('답글 달기를 누르면 누구에게 답하는지 보이고, 등록하면 parent_comment_id 와 함께 보낸다', async () => {
+  communityPost.mockResolvedValue(post());
+  communityComments.mockResolvedValue({ comments: [comment({ id: 'a', body: '상위 댓글' })], next_cursor: null });
+  (api.createCommunityComment as jest.Mock).mockResolvedValue(
+    comment({ id: 'r1', body: '답이에요', parent_comment_id: 'a', author_name: '나', is_mine: true }),
+  );
+  await render(<CommunityPostScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: '달빛의 댓글에 답글 달기' }));
+  expect(screen.getByText('달빛님에게 답글')).toBeOnTheScreen();
+
+  await fireEvent.changeText(screen.getByPlaceholderText('댓글을 남겨 주세요'), '답이에요');
+  await fireEvent.press(screen.getByRole('button', { name: '등록' }));
+  await waitFor(() => expect(api.createCommunityComment).toHaveBeenCalledWith('p1', { body: '답이에요', parent_comment_id: 'a' }));
+  expect(await screen.findByTestId('comment-reply')).toBeOnTheScreen();
+  expect(screen.queryByText('달빛님에게 답글')).not.toBeOnTheScreen();
+});
+
+test('답글이 남은 상위 댓글을 지우면 빈자리로 남고 답글은 그대로다', async () => {
+  communityPost.mockResolvedValue(post());
+  communityComments.mockResolvedValue({
+    comments: [comment({ id: 'mine', body: '제 댓글', is_mine: true }), comment({ id: 'r', body: '답글이에요', parent_comment_id: 'mine' })],
+    next_cursor: null,
+  });
+  (api.deleteCommunityComment as jest.Mock).mockResolvedValue(undefined);
+  await render(<CommunityPostScreen />);
+  await fireEvent.press((await screen.findAllByRole('button', { name: '댓글 메뉴' }))[0]);
+  await fireEvent.press(screen.getByRole('button', { name: '삭제' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: '삭제' }).at(-1)!);
+
+  await waitFor(() => expect(api.deleteCommunityComment).toHaveBeenCalledWith('mine'));
+  expect(screen.queryByText('제 댓글')).not.toBeOnTheScreen();
+  expect(screen.getByTestId('comment-placeholder')).toBeOnTheScreen();
+  expect(screen.getByText('답글이에요')).toBeOnTheScreen();
+});
+
+test('알림으로 들어오면 그 댓글을 강조하고, 다음 쪽에 있으면 찾을 때까지 받아 온다', async () => {
+  mockParams = { id: 'p1', commentId: 'target' };
+  communityPost.mockResolvedValue(post());
+  communityComments
+    .mockResolvedValueOnce({ comments: [comment({ id: 'a', body: '첫 쪽 댓글' })], next_cursor: 'next' })
+    .mockResolvedValueOnce({ comments: [comment({ id: 'target', body: '알림 댓글', parent_comment_id: 'a' })], next_cursor: null });
+  try {
+    await render(<CommunityPostScreen />);
+    expect(await screen.findByText('알림 댓글')).toBeOnTheScreen();
+    expect(communityComments).toHaveBeenCalledWith('p1', 'next');
+  } finally {
+    mockParams = { id: 'p1' };
+  }
+});
+
+const input = () => screen.getByPlaceholderText('댓글을 남겨 주세요');
+const replyTo = (name: string) => fireEvent.press(screen.getByRole('button', { name: `${name}의 댓글에 답글 달기` }));
+/** 원댓글(달빛) 하나와 거기 달린 답글 둘(서아·민재). */
+const threadWithReplies = async () => {
+  communityPost.mockResolvedValue(post());
+  communityComments.mockResolvedValue({
+    comments: [
+      comment({ id: 'a', body: '상위 댓글' }),
+      comment({ id: 'a1', body: '서아 답글', author_name: '서아', author: { id: 'u-a1' }, parent_comment_id: 'a' }),
+      comment({ id: 'a2', body: '민재 답글', author_name: '민재', author: { id: 'u-a2' }, parent_comment_id: 'a' }),
+    ],
+    next_cursor: null,
+  });
+  await render(<CommunityPostScreen />);
+  await screen.findByText('상위 댓글');
+};
+
+test('답글에 답하면 입력칸에 @이름이 들어가고, 그것만으로는 보내기가 켜지지 않는다', async () => {
+  await threadWithReplies();
+  (api.createCommunityComment as jest.Mock).mockResolvedValue(comment({ id: 'r', body: '@서아 저도요', parent_comment_id: 'a' }));
+  await replyTo('서아');
+  expect(input().props.value).toBe('@서아 ');
+  expect(screen.queryByRole('button', { name: '등록' })).not.toBeOnTheScreen();
+
+  await fireEvent.changeText(input(), '@서아 저도요');
+  await fireEvent.press(screen.getByRole('button', { name: '등록' }));
+  await waitFor(() => expect(api.createCommunityComment).toHaveBeenCalledWith('p1', { body: '@서아 저도요', parent_comment_id: 'a1' }));
+  await waitFor(() => expect(input().props.value).toBe(''));
+});
+
+test('원댓글에 답하면 @이름을 넣지 않는다', async () => {
+  await threadWithReplies();
+  await replyTo('달빛');
+  expect(screen.getByText('달빛님에게 답글')).toBeOnTheScreen();
+  expect(input().props.value).toBe('');
+});
+
+test('쓰던 글은 두고 답할 상대를 바꾸면 @이름만 바뀌고, 취소하면 @이름만 빠진다', async () => {
+  await threadWithReplies();
+  await fireEvent.changeText(input(), '저도 궁금해요');
+  await replyTo('서아');
+  expect(input().props.value).toBe('@서아 저도 궁금해요');
+  await replyTo('민재');
+  expect(input().props.value).toBe('@민재 저도 궁금해요');
+  await fireEvent.press(screen.getByRole('button', { name: '답글 취소' }));
+  expect(input().props.value).toBe('저도 궁금해요');
+  expect(screen.queryByText('민재님에게 답글')).not.toBeOnTheScreen();
+});
+
+test('답하려던 내 답글을 지우면 답글 표시와 @이름만 사라진다', async () => {
+  communityPost.mockResolvedValue(post());
+  communityComments.mockResolvedValue({
+    comments: [
+      comment({ id: 'a', body: '상위 댓글' }),
+      comment({ id: 'mine', body: '내 답글', author_name: '나', is_mine: true, parent_comment_id: 'a' }),
+    ],
+    next_cursor: null,
+  });
+  (api.deleteCommunityComment as jest.Mock).mockResolvedValue(undefined);
+  await render(<CommunityPostScreen />);
+  await screen.findByText('내 답글');
+  await replyTo('나');
+  await fireEvent.changeText(input(), '@나 덧붙이면');
+  await fireEvent.press(screen.getAllByRole('button', { name: '댓글 메뉴' })[1]);
+  await fireEvent.press(screen.getByRole('button', { name: '삭제' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: '삭제' }).at(-1)!);
+  await waitFor(() => expect(input().props.value).toBe('덧붙이면'));
+  expect(screen.queryByText('나님에게 답글')).not.toBeOnTheScreen();
+});
+
+test('답글 달기를 누르면 입력칸이 선택되고, 키보드로 목록이 줄어도 누른 댓글이 보이게 스크롤한다', async () => {
+  const focus = jest.spyOn(TextInput.prototype as unknown as { focus: () => void }, 'focus');
+  const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (to: object) => void }, 'scrollTo');
+  await threadWithReplies();
+  const layout = (y: number, height: number) => ({ nativeEvent: { layout: { x: 0, y, width: 390, height } } });
+  await fireEvent(screen.getAllByTestId('comment-reply')[1], 'layout', layout(520, 80));
+  const list = screen.getByTestId('community-post-scroll');
+  await fireEvent(list, 'layout', layout(0, 700));
+  expect(scrollTo).not.toHaveBeenCalled();
+
+  await replyTo('민재');
+  expect(focus).toHaveBeenCalled();
+  await fireEvent(list, 'layout', layout(0, 350));
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 250, animated: true });
+
+  // 사용자가 직접 스크롤한 뒤에는 되돌리지 않는다.
+  scrollTo.mockClear();
+  await fireEvent(list, 'scrollBeginDrag');
+  await fireEvent(list, 'layout', layout(0, 320));
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+test('댓글을 익명으로 올리면 미리 표시가 보이고 anonymous 를 보낸다', async () => {
+  communityPost.mockResolvedValue(post());
+  (api.createCommunityComment as jest.Mock).mockResolvedValue(comment({ id: 'c4', body: '익명 댓글', author_name: '익명1', is_mine: true, anonymous: true }));
+  await render(<CommunityPostScreen />);
+  await screen.findByPlaceholderText('댓글을 남겨 주세요');
+
+  expect(screen.getByText('프로필 이름으로 보여요.')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('checkbox', { name: '익명으로 올리기' }));
+  expect(screen.getByText('다른 사람에게는 「익명」 뒤에 번호가 붙어 보여요. 이 글에서는 같은 번호로 보여요.')).toBeOnTheScreen();
+  await fireEvent.changeText(screen.getByPlaceholderText('댓글을 남겨 주세요'), '익명 댓글');
+  await fireEvent.press(screen.getByRole('button', { name: '등록' }));
+
+  await waitFor(() => expect(api.createCommunityComment).toHaveBeenCalledWith('p1', { body: '익명 댓글', anonymous: true }));
+  // 올린 뒤에는 실제로 받은 이름(익명1)이 다음 미리 표시가 된다.
+  expect(await screen.findByText('다른 사람에게는 「익명1」으로 보여요. 이름과 사진은 보이지 않아요.')).toBeOnTheScreen();
+});
+
+test('익명으로 답글을 달면 답할 댓글과 anonymous 를 함께 보내고, 익명 댓글의 이름으로 답할 상대를 보인다', async () => {
+  communityPost.mockResolvedValue(post());
+  communityComments.mockResolvedValue({
+    comments: [
+      comment({ id: 'a', body: '상위 댓글' }),
+      comment({ id: 'a1', body: '익명 답글', anonymous: true, author_name: '익명2', author: { id: null, alias: '익명2' }, parent_comment_id: 'a' }),
+    ],
+    next_cursor: null,
+  });
+  (api.createCommunityComment as jest.Mock).mockResolvedValue(
+    comment({ id: 'r', body: '@익명2 저도요', anonymous: true, author_name: '익명3', is_mine: true, parent_comment_id: 'a' }),
+  );
+  await render(<CommunityPostScreen />);
+  await screen.findByText('익명 답글');
+  await replyTo('익명2');
+  expect(screen.getByText('익명2님에게 답글')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('checkbox', { name: '익명으로 올리기' }));
+  await fireEvent.changeText(input(), '@익명2 저도요');
+  await fireEvent.press(screen.getByRole('button', { name: '등록' }));
+
+  await waitFor(() =>
+    expect(api.createCommunityComment).toHaveBeenCalledWith('p1', { body: '@익명2 저도요', parent_comment_id: 'a1', anonymous: true }),
+  );
 });

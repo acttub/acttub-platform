@@ -24,6 +24,8 @@ import torchaudio
 from transformers import Wav2Vec2ForCTC, Wav2Vec2Processor
 
 MODEL = os.environ.get("PRON_MODEL", "slplab/wav2vec2-xls-r-300m_phone-mfa_korean")
+# 모델 저장소의 커밋(Dockerfile). 이미지 밖에서 돌리면 비어 있어 가장 새것을 받는다.
+REVISION = os.environ.get("PRON_MODEL_REVISION")
 # 0 이면 예전처럼 문장 전체로 비교한다(되돌리기용).
 GOP_WINDOW = int(os.environ.get("PRON_GOP_WINDOW", "2"))
 MODEL_VERSION = MODEL.rsplit("/", 1)[-1] + ("+ctc-gop-2" if GOP_WINDOW > 0 else "+ctc-gop-1")
@@ -133,8 +135,8 @@ def phonemes(text):
 # ── 모델 ─────────────────────────────────────────────────────────────────────
 @lru_cache(maxsize=1)
 def model():
-    proc = Wav2Vec2Processor.from_pretrained(MODEL)
-    m = Wav2Vec2ForCTC.from_pretrained(MODEL).eval()
+    proc = Wav2Vec2Processor.from_pretrained(MODEL, revision=REVISION)
+    m = Wav2Vec2ForCTC.from_pretrained(MODEL, revision=REVISION).eval()
     return proc, m
 
 

@@ -36,6 +36,7 @@ import {
   type PromptSize,
 } from '@/lib/practice/scene-prompt';
 import { lineLanguage, speechLocaleFor } from '@/lib/reading/line-language';
+import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { recordSceneTake } from '@/lib/practice/scene-takes';
 import { RECORD_MODES, SCENE_RECORD_MODES, recordModeAfterSwipe, type RecordMode } from '@/lib/record-modes';
 import { saveRecordingToLibrary } from '@/lib/library/library-runner';
@@ -315,6 +316,8 @@ export default function RecordVideoScreen() {
       await alert(videoRejectDialog(outcome.code));
       return null;
     }
+    // 촬영은 코칭을 받지 않아도 영상 저장에 성공하면 첫 사용을 마친 것이다(SOMA-1292). 챌린지 촬영은 여기를 지나지 않는다.
+    void markFirstUseDone('shoot', user.id);
     return { id: outcome.entry.id, uri: outcome.entry.uri };
   }, [alert, user?.id]);
 

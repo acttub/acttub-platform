@@ -26,7 +26,20 @@ public interface CommunityRepository {
     /**
      * @throws InvalidCursor 커서가 우리가 발급한 형태가 아닐 때
      */
-    Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, String cursor, Integer limit);
+    default Page<CommunityPost> listPosts(UUID viewerId, String categorySlug, String cursor, Integer limit) {
+        return listPosts(viewerId, categorySlug, null, cursor, limit, false);
+    }
+
+    /**
+     * 최신순 목록. 거르는 조건은 모두 함께 걸린다.
+     *
+     * @param challengeId 이 챌린지(대사)에 묶인 글만. 챌린지가 공개 상태가 아니면 비어 있다. {@code null} 이면 거르지 않는다
+     * @param recruitingOnly 참이면 모집 중인 연습 파트너 모집 글만(SOMA-1309). 마감한 글·일반 글은 빠진다
+     * @throws InvalidCursor 커서가 우리가 발급한 형태가 아닐 때
+     */
+    Page<CommunityPost> listPosts(
+            UUID viewerId, String categorySlug, UUID challengeId, String cursor, Integer limit,
+            boolean recruitingOnly);
 
     /**
      * @throws CommunityContentNotFound 글이 없거나, 보는 사람이 글쓴이를 차단했을 때
@@ -40,8 +53,18 @@ public interface CommunityRepository {
      * @param imageIds 붙일 사진(보여 줄 순서). 모두 이 사람이 올렸고 올라왔고 아직 어느 글에도 붙지 않아야 한다
      * @throws InvalidImage 아니면
      */
+    default CommunityPost createPost(
+            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds) {
+        return createPost(authorId, categorySlug, title, body, anonymous, imageIds, null);
+    }
+
+    /**
+     * @param challengeId 글을 묶을 공개 챌린지(없으면 {@code null})
+     * @throws ChallengeNotFound 챌린지가 없거나 공개 상태가 아닐 때
+     */
     CommunityPost createPost(
-            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds);
+            UUID authorId, String categorySlug, String title, String body, boolean anonymous, List<UUID> imageIds,
+            UUID challengeId);
 
     /**
      * @throws CommunityContentNotFound 글이 없을 때
@@ -85,9 +108,12 @@ public interface CommunityRepository {
     Page<CommunityComment> listComments(UUID postId, UUID viewerId, String cursor, Integer limit);
 
     /**
+     * @param parentCommentId 답하려는 댓글. {@code null} 이면 일반 댓글이다. 답글에 답하면 그 답글의 상위 댓글 아래에 붙는다(한 단계)
      * @throws CommunityContentNotFound 글이 없을 때
+     * @throws ParentCommentNotFound 상위 댓글이 없거나 이 글의 것이 아니거나 지워졌거나 가려졌을 때
      */
-    CommunityComment createComment(UUID postId, UUID authorId, String body, boolean anonymous);
+    CommunityComment createComment(
+            UUID postId, UUID authorId, String body, boolean anonymous, UUID parentCommentId);
 
     /**
      * @throws CommunityContentNotFound 댓글이 없거나 이미 지워졌을 때

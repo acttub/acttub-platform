@@ -75,6 +75,7 @@ public final class NotificationRules {
      * actorName 이 없거나(시스템 사건) 탈퇴한 사람이면 「누군가」로 쓴다. others 는 대표 행동자를 뺀 다른 사람 수.
      */
     public static String pushBody(String kind, boolean korean, String actorName, long others) {
+        if ("post_commented".equals(kind) || "comment_replied".equals(kind)) return communityBody(kind, korean, actorName, others);
         if (!"entry_liked".equals(kind) && !"entry_commented".equals(kind)) return pushBody(kind, korean);
         boolean named = actorName != null && !actorName.isBlank() && !WITHDRAWN_NAME.equals(actorName);
         boolean liked = "entry_liked".equals(kind);
@@ -86,6 +87,23 @@ public final class NotificationRules {
         String who = !named ? (others > 0 ? (others + 1) + " people" : "Someone")
                 : others > 0 ? actorName + " and " + others + (others == 1 ? " other" : " others") : actorName;
         return who + (liked ? " liked your entry" : " commented on your entry");
+    }
+
+    /**
+     * 게시판 댓글·답글 푸시 문구. 댓글 내용은 잠금 화면에 넣지 않는다. 익명으로 쓴 사람은 이름이 없어(actorName 이 비어) 「누군가」다.
+     */
+    static String communityBody(String kind, boolean korean, String actorName, long others) {
+        boolean named = actorName != null && !actorName.isBlank() && !WITHDRAWN_NAME.equals(actorName);
+        boolean reply = "comment_replied".equals(kind);
+        if (korean) {
+            String act = reply ? "내 댓글에 답글을 달았어요" : "내 글에 댓글을 달았어요";
+            if (!named) return others > 0 ? (others + 1) + "명이 " + act : "누군가 " + act;
+            return actorName + "님" + (others > 0 ? " 외 " + others + "명" : "") + "이 " + act;
+        }
+        String act = reply ? " replied to your comment" : " commented on your post";
+        String who = !named ? (others > 0 ? (others + 1) + " people" : "Someone")
+                : others > 0 ? actorName + " and " + others + (others == 1 ? " other" : " others") : actorName;
+        return who + act;
     }
 
     /** 이름 조회가 돌려주는 탈퇴 표시 — 푸시에는 이름처럼 쓰지 않는다. */

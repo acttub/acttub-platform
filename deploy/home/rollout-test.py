@@ -1,7 +1,8 @@
-"""실제 deploy.sh·nginx로 commit 불일치 롤백, 롤백 중 긴 요청, 같은 태그 재빌드를 검증한다.
+"""실제 deploy.sh·nginx로 commit 불일치 롤백, 롤백 중 긴 요청, 같은 태그 재빌드, 방문자별 연결 한도와
+포트폴리오 공유 주소 가리기를 검증한다.
 
 python3 deploy/home/rollout-test.py <Node가 있는 웹 이미지>
-API·웹·DB는 격리된 모형이며 운영 접속·외부 모델 호출은 없다.
+API·웹·DB는 격리된 모형이며 운영 접속·외부 모델 호출은 없다. proxy 는 실제 compose.yml 의 설정(권한·망·명령)으로 띄운다.
 """
 
 import json
@@ -17,7 +18,9 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = r"""
+const fs = require('node:fs');
 const http = require('node:http');
+let gate = false;
 http.createServer((req, res) => {
   if (process.env.ROLE === 'web') {
     if (req.url === '/') { res.end(process.env.REVIEW_MARKER); return; }
@@ -27,13 +30,53 @@ http.createServer((req, res) => {
     up.on('error', error => { res.statusCode = 502; res.end(error.code); });
     req.pipe(up); return;
   }
+  if (req.url === '/open-gate') { gate = true; res.end(); return; }
+  if (req.url === '/close-gate') { gate = false; res.end(); return; }
   if (req.url === '/slow') {
-    setTimeout(() => res.end('completed ' + (process.env.WRONG_COMMIT || 'original')), 30000);
+    const wait = setInterval(() => {
+      if (!gate && !fs.existsSync('/review/gate/open')) return;
+      clearInterval(wait); res.end('completed ' + (process.env.WRONG_COMMIT || 'original'));
+    }, 200);
     return;
   }
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify({commit: process.env.WRONG_COMMIT || process.env.RENDER_GIT_COMMIT.slice(0, 7), marker: process.env.REVIEW_MARKER}));
 }).listen(process.env.ROLE === 'web' ? 3000 : 8080, '0.0.0.0');
+"""
+# 터널 자리에서 한 방문자가 끝나지 않는 요청을 151개 맺는다. 다른 방문자와 머리말 없는 내부 요청은 세지 않는다.
+VISITORS = r"""
+const http = require('node:http');
+const get = (path, ip) => new Promise((resolve, reject) => {
+  const req = http.get({host: 'web', port: 3000, path, agent: false, headers: ip ? {'CF-Connecting-IP': ip} : {}}, res => {
+    let body = ''; res.on('data', part => body += part); res.on('end', () => resolve({status: res.statusCode, body}));
+  });
+  req.on('error', reject);
+});
+const count = all => all.reduce((sum, {status}) => ({...sum, [status]: (sum[status] ?? 0) + 1}), {});
+(async () => {
+  const hold = async ipOf => {
+    const open = Array.from({length: 151}, (_, i) => get('/slow', ipOf(i)));
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    return open;
+  };
+  const same = await hold(() => '192.0.2.1');
+  const other = (await get('/', '192.0.2.2')).status;
+  await get('/open-gate');
+  const sameDone = await Promise.all(same);
+  await get('/close-gate');
+  const statuses = async ipOf => {
+    const open = await hold(ipOf);
+    await get('/open-gate');
+    const done = await Promise.all(open);
+    await get('/close-gate');
+    return count(done);
+  };
+  const sameV6 = await statuses(i => '2001:db8:1:2:' + (i + 1).toString(16) + '::1');
+  const shortV6 = await statuses(i => '2001:db8:1::' + (i + 1).toString(16));
+  const none = await statuses(() => null);
+  console.log(JSON.stringify({same: count(sameDone), sameV6, shortV6, other, none,
+    tooMany: JSON.parse(sameDone.find(({status}) => status === 429)?.body ?? '{}').detail}));
+})().catch(error => { console.error(error); process.exit(1); });
 """
 COMPOSE = """
 name: ${COMPOSE_PROJECT_NAME}
@@ -48,7 +91,7 @@ services:
   api:
     image: ${API_IMAGE}
     entrypoint: [node, /review/app.cjs]
-    volumes: ['./app.cjs:/review/app.cjs:ro']
+    volumes: ['./app.cjs:/review/app.cjs:ro', './gate:/review/gate:ro']
     env_file: [.env]
     environment: {ROLE: api}
     networks: [default]
@@ -68,19 +111,7 @@ services:
       interval: 1s
       timeout: 2s
       retries: 3
-  proxy:
-    image: nginx:1.30.5-alpine
-    command: [nginx, -c, /etc/nginx/acttub/nginx.conf, -g, 'daemon off;']
-    volumes: ['./proxy:/etc/nginx/acttub:ro']
-    networks:
-      default: {}
-      front: {aliases: [api]}
-      edge: {aliases: [web]}
-    healthcheck:
-      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8081/ping']
-      interval: 1s
-      timeout: 1s
-      retries: 3
+  proxy: PROXY
 networks:
   default: {}
   front: {}
@@ -118,11 +149,18 @@ def main() -> None:
             return compose("exec", "-T", "proxy", "wget", "-q", "-O", "-", "http://127.0.0.1:3000" + path)
 
         (work / "proxy").mkdir()
+        (work / "gate").mkdir()
         shutil.copy(ROOT / "deploy/home/proxy/nginx.conf", work / "proxy/nginx.conf")
         (work / "app.cjs").write_text(APP)
-        (work / "compose.yml").write_text(COMPOSE)
         env = "COMPOSE_PROJECT_NAME=" + project + "\n"
         (work / ".env").write_text(env)
+        config = subprocess.run(
+            ["docker", "compose", "-f", str(ROOT / "deploy/home/compose.yml"), "--project-directory", str(work),
+             "config", "--no-interpolate", "--format", "json"],
+            stdout=subprocess.PIPE, text=True, check=True).stdout
+        proxy = json.loads(config)["services"]["proxy"]
+        proxy["healthcheck"].update(interval="1s", timeout="1s")
+        (work / "compose.yml").write_text(COMPOSE.replace("PROXY", json.dumps(proxy)))
         (work / "release.env").write_text(f"API_IMAGE={image}\nWEB_IMAGE={image}\n")
         active_deploy = None
         client = None
@@ -149,6 +187,19 @@ def main() -> None:
                      "fetch('http://web:3000/slow').then(async r=>console.log(JSON.stringify({status:r.status,body:await r.text()}))).catch(e=>{console.error(e);process.exit(1)})"],
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 )
+                # 되돌리기가 처리 중인 요청을 기다리기 시작하면 잠시 두고 본 뒤 요청을 끝낸다. 기다리지 않는 되돌리기는 여기서 먼저 끝난다.
+                deadline = time.monotonic() + 90
+                while "요청을 끝내기를 기다린다" not in (work / "deploy.log").read_text().partition("▶ 되돌리기")[2]:
+                    assert active_deploy.poll() is None, "되돌리기가 처리 중인 요청을 기다리지 않았다"
+                    assert time.monotonic() < deadline, "되돌리기가 시작되지 않았다"
+                    time.sleep(0.1)
+                try:
+                    active_deploy.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+                else:
+                    raise AssertionError("처리 중인 요청이 남았는데 되돌리기가 끝났다")
+                (work / "gate/open").touch()
                 assert active_deploy.wait(timeout=90) == 1, "commit 불일치 배포를 허용했다"
                 rollback_log = (work / "deploy.log").read_text()
                 stdout, stderr = client.communicate(timeout=40)
@@ -179,7 +230,22 @@ def main() -> None:
                 assert rebuilt_web == "v2", "같은 태그의 새 웹 이미지가 반영되지 않았다"
                 assert all(actual[service] == desired for service in before), "실행 이미지가 새 이미지와 다르다"
                 assert repeated == after_rebuild, "같은 이미지 재실행이 컨테이너를 교체했다"
-                print("✔ commit 불일치 거부와 proxy 되돌림 · 롤백 중 30초 요청 200 · 기존 컨테이너 복구 · 같은 태그 API·웹 v2 반영 · 재실행 무변경")
+                (work / "gate/open").unlink()
+                visitors = json.loads(run("docker", "exec", project + "-client", "node", "-e", VISITORS))
+                assert visitors == {"same": {"200": 150, "429": 1}, "sameV6": {"200": 150, "429": 1},
+                                    "shortV6": {"200": 150, "429": 1}, "other": 200, "none": {"200": 151},
+                                    "tooMany": "too_many_connections"}, visitors
+                headers = compose("exec", "-T", "proxy", "sh", "-c", "wget -S -q -O /dev/null http://127.0.0.1:3000/p/share-name 2>&1")
+                assert "Referrer-Policy: strict-origin" in headers, headers
+                # 넘겨줄 곳이 없으면 nginx 가 오류 로그에도 요청 주소를 적는다.
+                compose("stop", "-t", "1", "api", "web")
+                for path in ("/p/share-name", "/v2/public/portfolios/share-name"):
+                    compose("exec", "-T", "proxy", "sh", "-c", f"wget -q -O /dev/null http://127.0.0.1:3000{path} || true")
+                proxy_log = compose("logs", "--no-color", "proxy")
+                for path in ("/p/{slug}", "/v2/public/portfolios/{slug}"):
+                    assert f'"path":"{path}","status":50' in proxy_log, proxy_log[-3000:]
+                assert "share-name" not in proxy_log, "포트폴리오 공유 주소의 이름이 proxy 로그에 남았다"
+                print("✔ commit 불일치 거부와 proxy 되돌림 · 롤백 중 긴 요청 200 · 기존 컨테이너 복구 · 같은 태그 API·웹 v2 반영 · 재실행 무변경 · 방문자별 연결 한도 · 공유 주소 가리기")
             except BaseException:
                 log.flush()
                 print((work / "deploy.log").read_text(), file=sys.stderr)

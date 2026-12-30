@@ -3,18 +3,16 @@
 Sentry 무료(Developer) 플랜은 Slack 연동을 막는다("Requires Team Plan or above"). 그래서 알림 규칙 액션으로 쓸 수 있는
 internal integration `acttub-slack-relay`가 이 Cloudflare Worker로 알림을 보내고, Worker가 Slack 앱 `acttub-monitoring` 봇으로
 올린다. 홈서버가 멈춰도 다운 알림이 와야 하므로 홈서버가 아니라 Cloudflare에서 돈다. Webhooks (Legacy)는 새 Alerts 화면의 액션
-선택지에 없어 쓰지 않는다. 받는 요청·보내는 채널·KV에 남기는 것은 [worker.js](worker.js)가 정한다. [자동 수정](../sentry-autofix/README.md)이
-`GET /<RELAY_TOKEN>/alerts`로 알림 위치를 가져가 결과를 단다.
+선택지에 없어 쓰지 않는다. 받는 요청과 보내는 채널은 [worker.js](worker.js)가 정한다.
 
-- 봇 토큰 권한은 `chat:write`·`reactions:write`이고, 봇을 `#운영-장애`와 `#개발-점검`에 초대해야 한다. 채널 ID는 `wrangler.toml`의 `SLACK_CHANNEL_PROD`·`SLACK_CHANNEL_DEV`이고, Slack에서 채널 이름을 눌러 나오는 정보 창 맨 아래에 있다. `SLACK_CHANNEL_PROD`는 [자동 수정](../sentry-autofix/README.md)의 `OPS_CHANNEL`과 같게 둔다(`poll.test.mjs`가 확인한다).
+- 봇 토큰 권한은 `chat:write`이고, 봇을 `#운영-장애`와 `#개발-점검`에 초대해야 한다. 채널 ID는 `wrangler.toml`의 `SLACK_CHANNEL_PROD`·`SLACK_CHANNEL_DEV`이고, Slack에서 채널 이름을 눌러 나오는 정보 창 맨 아래에 있다.
 
 ## 배포
 
 ```sh
 cd deploy/monitoring/sentry-slack
 node --test worker.test.mjs
-npx wrangler@4.151.2 kv namespace create ALERTS   # 처음 한 번. 나온 id를 wrangler.toml에 넣는다
-npx wrangler@4.151.2 secret put SLACK_BOT_TOKEN   # xoxb-, ~/.config/acttub/sentry-slack-bot-token과 같다
+npx wrangler@4.151.2 secret put SLACK_BOT_TOKEN   # xoxb-
 npx wrangler@4.151.2 secret put RELAY_TOKEN
 npx wrangler@4.151.2 secret put SENTRY_CLIENT_SECRET
 npx wrangler@4.151.2 deploy

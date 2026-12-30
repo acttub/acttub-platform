@@ -1,10 +1,11 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
+import { PageModal } from '@/components/ui/page-modal';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { SkeletonBlock } from '@/components/ui/skeleton';
 import { Toast } from '@/components/ui/toast';
@@ -292,7 +293,7 @@ export function EntryShareSheet({
   };
 
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
+    <PageModal statusBar="dark" visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={[styles.page, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <NavHeader
           title={t(entry.is_mine ? 'entryShare.title' : 'entryShare.titleOthers')}
@@ -404,7 +405,7 @@ export function EntryShareSheet({
       {notice?.kind === 'toast' ? (
         <Toast message={notice.text} bottom={insets.bottom + space[3]} />
       ) : null}
-    </Modal>
+    </PageModal>
   );
 }
 

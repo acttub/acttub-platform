@@ -2,6 +2,7 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 
 import { tabButton, tabIcon, useTabBarStyle } from '@/components/ui/tab-bar';
+import { useHideTabBarForFirstUser } from '@/hooks/use-first-time-user';
 import { useSpotlightTarget } from '@/hooks/use-spotlight-target';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import { useWarmTabs } from '@/hooks/use-warm-tabs';
@@ -26,15 +27,19 @@ const TAB_EVENT_NAME: Record<string, string> = {
  *
  * iOS 는 글자 없는 아이콘 탭, 안드로이드는 아이콘 아래 탭 이름(디자인 시스템 「의도된 차이」). 탭마다 화면 읽기 이름(tabBarAccessibilityLabel)과
  * 누름 기록 이름(ph-label)을 단다(SOMA-770 피드백 9). 탭을 누르면 tab_select { tab } 을 남긴다.
+ *
+ * 이 폴더에는 탭바에 보이는 화면만 둔다. expo-router 58 부터 숨긴 탭(`href: null`)을 열면 첫 탭인 홈으로 되돌린다.
  */
 export default function TabLayout() {
   const tabBarStyle = useTabBarStyle();
   // 읽지 않은 알림 묶음 수 — 커뮤니티 탭 배지(challenge.notification).
   const unread = useUnreadNotifications();
-  // 홈 「첫 연습 끝」 안내가 연습·챌린지·프로필 탭을 비춘다 — 탭바는 홈 화면 밖이라 자리를 재서 남겨 둔다(SOMA-748).
+  // 홈 「첫 연습 끝」 안내가 연습 탭 한 곳만 비춘다 — 탭바는 홈 화면 밖이라 자리를 재서 남겨 둔다(SOMA-748, SOMA-1292).
   const practiceTarget = useSpotlightTarget(TARGET.tabReading);
-  const challengeTarget = useSpotlightTarget(TARGET.tabChallenge);
-  const profileTarget = useSpotlightTarget(TARGET.tabProfile);
+  // 첫 홈·첫 연습 중(첫 사용자)에는 하단바를 숨긴다. 첫 연습을 마치거나 「먼저 둘러볼게요」를 고르면 다시 보인다(SOMA-1292).
+  // 아직 모를 때(unknown)는 숨기지 않는다 — 기존 사용자의 하단바가 깜빡이지 않게.
+  // 진행 중인 연습(나누는 중·나눈 대본, 노트 전 코칭)이 있는 첫 사용자도 숨기지 않는다 — 첫 홈엔 연습 탭으로 돌아갈 길이 없다.
+  const hideTabBar = useHideTabBarForFirstUser();
   // 홈이 뜬 뒤 나머지 탭을 하나씩 뒤에서 미리 만든다 — 처음 눌러도 바로 뜨게(lib/tab-warmup).
   const warm = useWarmTabs();
 
@@ -46,11 +51,11 @@ export default function TabLayout() {
   });
 
   return (
-    // 뒤로가기는 들어온 순서대로 돌아간다. 기본값(firstRoute)은 숨긴 탭(지난 연습)에서도 홈으로 보낸다.
+    // 뒤로가기는 들어온 순서대로 돌아간다. 기본값(firstRoute)은 어느 탭에서든 홈으로 보낸다.
     <Tabs
       backBehavior="history"
       screenOptions={{
-        tabBarStyle,
+        tabBarStyle: hideTabBar ? { ...tabBarStyle, display: 'none' } : tabBarStyle,
         tabBarShowLabel: false,
         headerShown: false,
       }}
@@ -79,7 +84,7 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="challenges"
-        options={{ ...tab('challenge'), lazy: !warm.has('challenges'), tabBarIcon: tabIcon('trophy-outline', t('tabs.challenge'), { target: challengeTarget }) }}
+        options={{ ...tab('challenge'), lazy: !warm.has('challenges'), tabBarIcon: tabIcon('trophy-outline', t('tabs.challenge')) }}
       />
       {/* 배지는 읽지 않은 알림 묶음 수다(challenge.notification). 공용 Badge 를 아이콘 칸에 단다. */}
       <Tabs.Screen
@@ -90,13 +95,7 @@ export default function TabLayout() {
           tabBarIcon: tabIcon({ feather: 'users' }, t('tabs.community'), { badge: unread.badge }),
         }}
       />
-      <Tabs.Screen name="profile" options={{ ...tab('profile'), lazy: !warm.has('profile'), tabBarIcon: tabIcon('person-outline', t('tabs.profile'), { target: profileTarget }) }} />
-      {/* 기록·예전 촬영 자리는 탭바에서 빠졌지만 라우트는 남겨 다른 화면에서 접근 가능하게 둔다. */}
-      <Tabs.Screen name="history" options={{ href: null }} />
-      {/* 예전 리딩·코칭 탭 주소 — 연습 탭의 그쪽으로 넘긴다(서버 공지 버튼·옛 딥링크). */}
-      <Tabs.Screen name="reading" options={{ href: null }} />
-      <Tabs.Screen name="coaching" options={{ href: null }} />
-      <Tabs.Screen name="record" options={{ href: null }} />
+      <Tabs.Screen name="profile" options={{ ...tab('profile'), lazy: !warm.has('profile'), tabBarIcon: tabIcon('person-outline', t('tabs.profile')) }} />
     </Tabs>
   );
 }

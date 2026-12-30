@@ -336,6 +336,18 @@ export default function ChallengeUploadScreen() {
               : []),
             ...(communityPrompt.visible
               ? [
+                  // 챌린지가 있으면 물어보기는 「이 대사 이야기」에서 한다(SOMA-1308) — 둘 다 두면 여섯 줄이 돼 마지막 줄이 아래 버튼에 가린다.
+                  ...(challengeId
+                    ? [
+                        {
+                          key: 'line',
+                          icon: 'message-circle' as const,
+                          title: t('communityLine.entry'),
+                          sub: t('communityLine.entrySub'),
+                          onPress: () => router.replace({ pathname: '/community-line', params: { id: challengeId } }),
+                        },
+                      ]
+                    : []),
                   {
                     key: 'partner',
                     icon: 'users' as const,
@@ -343,13 +355,17 @@ export default function ChallengeUploadScreen() {
                     sub: t('communityPrompt.partnerSub'),
                     onPress: () => communityPrompt.open('partner'),
                   },
-                  {
-                    key: 'question',
-                    icon: 'help-circle' as const,
-                    title: t('communityPrompt.question'),
-                    sub: t('communityPrompt.questionSub'),
-                    onPress: () => communityPrompt.open('question'),
-                  },
+                  ...(challengeId
+                    ? []
+                    : [
+                        {
+                          key: 'question',
+                          icon: 'help-circle' as const,
+                          title: t('communityPrompt.question'),
+                          sub: t('communityPrompt.questionSub'),
+                          onPress: () => communityPrompt.open('question'),
+                        },
+                      ]),
                 ]
               : []),
           ]}

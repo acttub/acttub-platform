@@ -82,6 +82,11 @@ class BillingConfiguration {
                     String orderName, String customerEmail, String idempotencyKey) {
                 return toss.approve(billingKey, customerKey, orderId, amount, orderName, customerEmail, idempotencyKey);
             }
+
+            @Override
+            public PgReviewGateway.Approval lookup(String orderId) {
+                return toss.lookup(orderId);
+            }
         };
     }
 

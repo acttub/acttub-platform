@@ -1,9 +1,12 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import TabLayout from '@/app/(tabs)/_layout';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
-import { setFirstTimeState } from '@/lib/practice/first-time';
+import { setFirstTimeState, setFirstUserInProgress } from '@/lib/practice/first-time';
 
 const mockRouter = { push: jest.fn() };
 
@@ -23,8 +26,7 @@ jest.mock('expo-router', () => {
     const { Children, useState } = require('react');
     const { Text, View } = require('react-native');
     const screens = (Children.toArray(children) as { props: { name: string; options: Record<string, any> } }[])
-      .map((child) => child.props)
-      .filter((props) => props.options.href !== null);
+      .map((child) => child.props);
     const [focused, setFocused] = useState(screens[0].name);
     const barStyle = screenOptions.tabBarStyle;
     return (
@@ -32,6 +34,8 @@ jest.mock('expo-router', () => {
         <Text>{`탭바 ${barStyle?.display === 'none' ? '숨김' : '보임'}`}</Text>
         <Text>{`처음 탭 ${screens[0].name}`}</Text>
         {screens.map(({ name, options }) => {
+          // 진짜 Tabs 는 숨긴 탭을 열면 첫 탭으로 되돌린다. 탭 폴더의 화면은 모두 보여야 한다.
+          if (options.href === null) return <Text key={name}>{`숨긴 탭 ${name}`}</Text>;
           const on = focused === name;
           const Icon = options.tabBarIcon;
           const Button = options.tabBarButton;
@@ -82,12 +86,20 @@ beforeEach(() => {
   unreadCount.mockResolvedValue({ count: 0 });
 });
 
-test('하단 바는 홈·연습·챌린지·커뮤니티·프로필 순서이고, 예전 리딩·코칭 주소와 기록·촬영 자리는 탭바에서 뺀다', async () => {
+test('하단 바는 홈·연습·챌린지·커뮤니티·프로필 순서이다', async () => {
   await render(<TabLayout />);
 
   expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityLabel)).toEqual(TAB_NAMES);
   expect(screen.queryByRole('tab', { name: '리딩' })).not.toBeOnTheScreen();
   expect(screen.queryByRole('tab', { name: '코칭' })).not.toBeOnTheScreen();
+});
+
+test('탭 폴더에는 탭바에 보이는 화면만 둔다 — 숨긴 탭은 열어도 라우터가 홈으로 되돌린다', async () => {
+  await render(<TabLayout />);
+
+  const files = readdirSync(join(__dirname, '../../app/(tabs)')).filter((file) => file !== '_layout.tsx');
+  expect(screen.queryByText(/^숨긴 탭/)).not.toBeOnTheScreen();
+  expect(screen.getAllByRole('tab')).toHaveLength(files.length);
 });
 
 test('앱을 열면 홈(index)이 첫 탭으로 열린다 — 마지막 탭 되살리기는 없다', async () => {
@@ -138,10 +150,27 @@ test('iOS 는 활성·비활성 모두 윤곽 아이콘이고 탭 이름 글자�
   expect(screen.getByRole('tab', { name: '홈', selected: false })).toBeOnTheScreen();
 });
 
-test('첫 사용자여도 탭바를 숨기지 않는다', async () => {
+test('첫 홈·첫 연습 중(첫 사용자)에는 하단바를 숨기고, 첫 연습을 마치거나 둘러보기를 고르면 다시 보인다(SOMA-1292)', async () => {
   await render(<TabLayout />);
-  await act(async () => setFirstTimeState('first'));
+  // 아직 모르면 숨기지 않는다 — 기존 사용자의 하단바가 깜빡이지 않게.
   expect(screen.getByText('탭바 보임')).toBeOnTheScreen();
+  await act(async () => setFirstTimeState('first'));
+  expect(screen.getByText('탭바 숨김')).toBeOnTheScreen();
+  await act(async () => setFirstTimeState('practiced'));
+  expect(screen.getByText('탭바 보임')).toBeOnTheScreen();
+  await act(async () => setFirstTimeState('unknown'));
+});
+
+test('첫 사용자라도 진행 중인 연습(나누는 중 대본·노트 전 코칭)이 있으면 하단바를 보인다 — 연습 탭으로 돌아갈 길(PR #1780 리뷰)', async () => {
+  await render(<TabLayout />);
+  // 아무것도 진행 중이 아닌 첫 사용자 — 숨긴다.
+  await act(async () => setFirstTimeState('first'));
+  expect(screen.getByText('탭바 숨김')).toBeOnTheScreen();
+  // 대본을 나누는 중에 나왔거나, 코칭을 노트 전에 나왔다 — 보인다.
+  await act(async () => setFirstUserInProgress(true));
+  expect(screen.getByText('탭바 보임')).toBeOnTheScreen();
+  await act(async () => setFirstUserInProgress(false));
+  expect(screen.getByText('탭바 숨김')).toBeOnTheScreen();
   await act(async () => setFirstTimeState('unknown'));
 });
 

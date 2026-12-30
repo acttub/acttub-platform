@@ -8,7 +8,7 @@ test('리딩 상대역 구하기는 자유 칸에 작품·내 배역을 제목�
   assert.deepEqual(communityPromptDraft('partner', { work: '갈매기', role: '니나', scene: '1막' }), {
     category: 'free',
     title: '[상대역 구함] 갈매기 · 니나',
-    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n원하는 방법·시간: ',
+    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나',
   });
 });
 
@@ -16,7 +16,7 @@ test('배역이 없으면 제목 뒤 배역과 본문 배역 줄을 뺀다', () 
   assert.deepEqual(communityPromptDraft('partner', { work: '갈매기', role: '' }), {
     category: 'free',
     title: '[상대역 구함] 갈매기',
-    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n원하는 방법·시간: ',
+    body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기',
   });
 });
 
@@ -37,7 +37,7 @@ test('챌린지는 작품 대신 그 주 대사를 넣고, 제목의 긴 대사�
   assert.equal(partner.category, 'free');
   assert.match(partner.title, /^\[상대역 구함\] “.+…”$/);
   assert.ok([...partner.title].length <= TITLE_MAX);
-  assert.equal(partner.body, `같이 리딩할 상대역을 구해요.\n대사: “${long}”\n원하는 방법·시간: `);
+  assert.equal(partner.body, `같이 리딩할 상대역을 구해요.\n대사: “${long}”`);
 
   const question = communityPromptDraft('question', { line: '  여기서\n쉬어요  ', work: '무시' });
   assert.deepEqual(question, { category: 'question', title: '“여기서 쉬어요” 질문', body: '대사: “여기서 쉬어요”\n' });
