@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react } from "./mount-probe.mjs";
+import { react } from "./dom-setup.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 

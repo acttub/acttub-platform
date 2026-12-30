@@ -1,16 +1,12 @@
-// app.audition — 오디션 공고 모아보기 웹 화면(/auditions). 본문이 상태마다 무엇을 보이는지 못박는다.
+// app.audition — 오디션 공고 화면(/auditions)의 D-day 이름표, 수집 시각, 찜·봤음 저장. 화면은 auditions-page.test.mjs 가,
 // 날짜·분야·검색·필터 계산은 packages/shared/tests/auditions.test.mjs 가 본다.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
 
-const React = await import("react");
-const { renderToStaticMarkup } = await import("react-dom/server");
-const { EMPTY_AUDITION_FILTERS } = await import("@acttub/shared/auditions");
 const { collectedAgo, ddayLabel } = await import("../src/features/auditions/audition-list.ts");
 const { readMarks, writeMarks } = await import("../src/features/auditions/marks.ts");
-const { AuditionsBody } = await import("../src/features/auditions/auditions-body.tsx");
 
 const TODAY = "2026-10-08";
 
@@ -67,119 +63,33 @@ test("수집 시각은 지금으로부터 얼마 전인지로 읽는다", () => 
   assert.equal(collectedAgo("엉망", now), null);
 });
 
-test("찜·봤음 저장: 읽기 실패는 빈 집합, 쓰기 실패는 조용히 넘긴다", () => {
+test("찜·봤음 저장: 읽기 실패는 빈 집합, 쓰기 실패는 조용히 넘긴다", (t) => {
   const store = new Map();
-  const storage = {
+  const use = (localStorage) => (globalThis.window = { localStorage });
+  t.after(() => delete globalThis.window);
+  use({
     getItem: (key) => store.get(key) ?? null,
     setItem: (key, value) => store.set(key, value),
-  };
-  writeMarks("starred", new Set(["a", "b"]), storage);
-  assert.deepEqual([...readMarks("starred", storage)], ["a", "b"]);
-  assert.deepEqual([...readMarks("seen", storage)], []);
+  });
+  writeMarks("starred", new Set(["a", "b"]));
+  assert.deepEqual([...readMarks("starred")], ["a", "b"]);
+  assert.deepEqual([...readMarks("seen")], []);
 
   store.set("acttub.auditions.starred", "{깨짐");
-  assert.deepEqual([...readMarks("starred", storage)], []);
+  assert.deepEqual([...readMarks("starred")], []);
 
-  const broken = {
+  use({
     getItem: () => {
       throw new Error("SecurityError");
     },
     setItem: () => {
       throw new Error("QuotaExceeded");
     },
-  };
-  assert.deepEqual([...readMarks("starred", broken)], []);
-  assert.doesNotThrow(() => writeMarks("seen", new Set(["a"]), broken));
-  assert.deepEqual([...readMarks("seen", null)], []);
-});
-
-// ── 본문 ──
-const noop = () => {};
-const text = (html) => html.replace(/<[^>]+>/g, "");
-const body = (props) =>
-  renderToStaticMarkup(
-    React.createElement(AuditionsBody, {
-      status: "ready",
-      items: [],
-      collectedAt: null,
-      today: TODAY,
-      now: Date.parse("2026-10-08T10:00:00Z"),
-      errorMessage: null,
-      filters: EMPTY_AUDITION_FILTERS,
-      starred: new Set(),
-      seen: new Set(),
-      onFilters: noop,
-      onToggleStar: noop,
-      onOpen: noop,
-      onRetry: noop,
-      ...props,
-    }),
-  );
-
-test("본문: 불러오는 중·오류·빈 목록을 각각 말한다", () => {
-  assert.equal(text(body({ status: "loading", today: null })).includes("불러오고 있어요"), true);
-  const failed = text(
-    body({ status: "failed", today: null, errorMessage: "오디션 공고를 불러오지 못했어요." }),
-  );
-  assert.equal(failed.includes("오디션 공고를 불러오지 못했어요."), true);
-  assert.equal(failed.includes("다시 시도"), true);
-  assert.equal(text(body({})).includes("지금 지원할 수 있는 공고가 없어요."), true);
-});
-
-test("본문: 공고는 마감 구간으로 묶이고 원문을 새 탭으로 연다", () => {
-  const html = body({
-    items: [
-      posting({ id: "a", title: "<b>단편영화</b> 주연", category: "short_film", pay_text: "회당 30만원", posted_on: TODAY }),
-      posting({ id: "b", apply_end: null, source_url: "https://emk.co.kr/n/2" }),
-    ],
-    collectedAt: "2026-10-08T07:00:00Z",
   });
-  const t = text(html);
-  for (const expected of [
-    "이번 주 마감",
-    "마감일은 원문 확인",
-    "D-2",
-    "NEW",
-    "출연료 회당 30만원",
-    "단편영화",
-    "3시간 전 수집",
-    "원문에서 확인",
-  ]) {
-    assert.equal(t.includes(expected), true, expected);
-  }
-  // 외부 제목은 글자로만 — 태그로 풀리지 않는다.
-  assert.equal(html.includes("<b>단편영화</b>"), false);
-  assert.equal(html.includes("&lt;b&gt;단편영화&lt;/b&gt;"), true);
-  const anchors = html.match(/<a [^>]*>/g) ?? [];
-  assert.equal(anchors.length, 2);
-  for (const anchor of anchors) {
-    assert.match(anchor, /target="_blank"/);
-    assert.match(anchor, /rel="noopener noreferrer"/);
-  }
-});
-
-test("본문: 필터에 걸린 게 없으면 조건 문구, 찜 필터면 찜 안내", () => {
-  const items = [posting({ pay_text: null })];
-  assert.equal(
-    text(body({ items, filters: { ...EMPTY_AUDITION_FILTERS, paid: true } })).includes(
-      "조건에 맞는 공고가 없어요.",
-    ),
-    true,
-  );
-  assert.equal(
-    text(body({ items, filters: { ...EMPTY_AUDITION_FILTERS, starred: true } })).includes(
-      "찜한 공고가 없어요.",
-    ),
-    true,
-  );
-});
-
-test("본문: 모르는 분야는 기타로 보이고, 출연료(수집 때 남은 부호 포함)·게시일이 없으면 그 줄을 비운다", () => {
-  for (const pay_text of [null, "."]) {
-    const html = body({ items: [posting({ category: "hologram", pay_text, posted_on: null })] });
-    const card = text(html.match(/<a [^>]*>.*?<\/a>/)[0]);
-    assert.equal(card, "D-2" + "10/10 마감" + "기타" + "OTR" + "[연극] 낭독극 배우 모집");
-  }
+  assert.deepEqual([...readMarks("starred")], []);
+  assert.doesNotThrow(() => writeMarks("seen", new Set(["a"])));
+  use(null);
+  assert.deepEqual([...readMarks("seen")], []);
 });
 
 test("/auditions는 sitemap에 없다", async () => {

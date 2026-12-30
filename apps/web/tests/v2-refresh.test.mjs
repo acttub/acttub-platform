@@ -14,8 +14,8 @@ const {
   isMemberSession,
   setMemberTokens,
   setTokens,
+  subscribeAuthChange,
 } = await import("../src/lib/auth/token-store.ts");
-const { onGuestEnded } = await import("../src/lib/auth/session-events.ts");
 
 const originalFetch = globalThis.fetch;
 
@@ -96,7 +96,9 @@ test("refresh 5xx는 기존 토큰을 지우지 않는다", async () => {
 test("account.guest: 동일한 refresh가 401이면 게스트 토큰을 지우고 세션이 끝났다고 알린다", async () => {
   setTokens({ access_token: "access-old", refresh_token: "refresh-old" });
   let endedCount = 0;
-  const unsubscribe = onGuestEnded(() => {
+  // 알림을 듣는 창. 저장소가 없으니 토큰은 하던 대로 메모리에 있다.
+  globalThis.window = new EventTarget();
+  const unsubscribe = subscribeAuthChange(() => {
     endedCount += 1;
   });
   globalThis.fetch = async () =>
@@ -109,6 +111,7 @@ test("account.guest: 동일한 refresh가 401이면 게스트 토큰을 지우�
     assert.equal(endedCount, 1);
   } finally {
     unsubscribe();
+    delete globalThis.window;
   }
 });
 

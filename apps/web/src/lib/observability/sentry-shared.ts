@@ -54,49 +54,37 @@ export function scrubUrl(url: string): string {
   return path.replace(UUID_PATTERN, "<id>").replace(SHARE_SLUG_PATTERN, "$1<slug>");
 }
 
-type ScrubbableRequest = { url?: string; query_string?: unknown; headers?: Record<string, string> };
-
-/**
- * 이벤트에서 주소를 씻는다. `sendDefaultPii:false`가 쿠키·헤더·IP를 이미 막지만,
- * 주소는 그 대상이 아니라서 직접 지워야 한다.
- */
-function scrubRequest(request: ScrubbableRequest | undefined): void {
-  if (!request) return;
-  if (typeof request.url === "string") request.url = scrubUrl(request.url);
-  // 브라우저 SDK는 바로 앞 화면의 주소를 Referer 헤더로 붙인다.
-  for (const [name, value] of Object.entries(request.headers ?? {})) {
-    if (name.toLowerCase() === "referer" && request.headers) request.headers[name] = scrubUrl(value);
+/** 이름이 맞는 칸에 든 주소를 씻는다. 머리말은 이름의 대소문자가 섞여 온다. */
+function scrubFields(names: readonly string[], values: Record<string, unknown> = {}): void {
+  for (const [name, value] of Object.entries(values)) {
+    if (typeof value === "string" && names.includes(name.toLowerCase())) values[name] = scrubUrl(value);
   }
-  // 쿼리는 통째로 버린다. 남겨서 얻을 것이 없다.
-  delete request.query_string;
 }
 
 /**
  * 빵부스러기(breadcrumb)에도 주소가 실린다. fetch·xhr은 `url`, navigation은 `from`·`to`에 담고,
  * 이 앱은 화면 전환마다 `/v2/*`를 부르므로 실제로 대부분의 부스러기에 주소가 있다.
  */
-export function scrubBreadcrumb<T extends { data?: Record<string, unknown> }>(
-  breadcrumb: T,
-): T {
-  const { data } = breadcrumb;
-  if (!data) return breadcrumb;
-  for (const key of ["url", "from", "to"]) {
-    const value = data[key];
-    if (typeof value === "string") data[key] = scrubUrl(value);
-  }
+export function scrubBreadcrumb<T extends { data?: Record<string, unknown> }>(breadcrumb: T): T {
+  scrubFields(["url", "from", "to"], breadcrumb.data);
   return breadcrumb;
 }
 
 /**
- * 보내기 직전에 이벤트를 씻는다. 주소가 실릴 수 있는 자리를 전부 훑는다.
+ * 보내기 직전에 이벤트를 씻는다. 주소가 실릴 수 있는 자리를 전부 훑는다. `sendDefaultPii:false`가 쿠키·헤더·IP를
+ * 이미 막지만, 주소는 그 대상이 아니라서 직접 지워야 한다.
  */
 export function scrubEvent<
   T extends {
-    request?: ScrubbableRequest;
+    request?: { url?: string; query_string?: unknown; headers?: Record<string, string> };
     breadcrumbs?: Array<{ data?: Record<string, unknown> }>;
   },
 >(event: T): T {
-  scrubRequest(event.request);
+  scrubFields(["url"], event.request);
+  // 브라우저 SDK는 바로 앞 화면의 주소를 Referer 헤더로 붙인다.
+  scrubFields(["referer"], event.request?.headers);
+  // 쿼리는 통째로 버린다. 남겨서 얻을 것이 없다.
+  delete event.request?.query_string;
   event.breadcrumbs?.forEach(scrubBreadcrumb);
   return event;
 }

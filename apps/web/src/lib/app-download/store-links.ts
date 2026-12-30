@@ -25,6 +25,7 @@ export const STORE_LINK_SURFACES = [
   "keyword_page",
   /** 참여작 공유 페이지(/e/<id>)의 "앱에서 보기". */
   "entry_share",
+  "post_share",
   /** 입시 목록(/admissions)의 실기 연습 안내 칸 「앱에서 연습하기」. */
   "admissions_list",
   /** 학교 상세(/admissions/<id>)의 안내 칸과 모바일 고정 버튼 「앱에서 실기 연습하기」. */
@@ -54,13 +55,9 @@ export const STORE_CAMPAIGN_PARAMS = [
 ] as const;
 
 export const STORE_CAMPAIGN_VALUE_MAX_LENGTH = 64;
-const STORE_CAMPAIGN_VALUE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-export function isSafeCampaignValue(value: string): boolean {
-  return (
-    value.length <= STORE_CAMPAIGN_VALUE_MAX_LENGTH &&
-    STORE_CAMPAIGN_VALUE_PATTERN.test(value)
-  );
+function isSafeCampaignValue(value: string): boolean {
+  return value.length <= STORE_CAMPAIGN_VALUE_MAX_LENGTH && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value);
 }
 
 /** 현재 주소에서 스토어 전달이 허용된 UTM만 고정된 순서로 남긴다. */
@@ -89,7 +86,7 @@ export function storeCampaignQuery(search: string): string {
  * `_ad`는 링크에 유료 매체(`utm_medium`)가 명시된 경우만 붙인다. `utm_source=instagram`만으로
  * 광고라고 추정하지 않는다.
  */
-export const STORE_LINK_SOURCE_BASES = [
+const STORE_LINK_SOURCE_BASES = [
   "naver",
   "instagram",
   "facebook",
@@ -101,35 +98,18 @@ export const STORE_LINK_SOURCE_BASES = [
   "email",
   "other",
 ] as const;
-export type StoreLinkSourceBase = (typeof STORE_LINK_SOURCE_BASES)[number];
 
-/** `utm_source` 원문(소문자) → 출처 칸. 목록에 없으면 `other`. */
-const STORE_LINK_SOURCE_ALIASES: ReadonlyMap<string, StoreLinkSourceBase> = new Map([
-  ["naver", "naver"],
-  ["instagram", "instagram"],
+/** 위 이름과 다르게 적어 온 `utm_source`(소문자). 위에도 여기에도 없으면 `other`다. */
+const STORE_LINK_SOURCE_ALIASES: ReadonlyMap<string, string> = new Map([
   ["ig", "instagram"],
-  ["facebook", "facebook"],
   ["fb", "facebook"],
   ["meta", "facebook"],
-  ["google", "google"],
-  ["kakao", "kakao"],
   ["kakaotalk", "kakao"],
-  ["youtube", "youtube"],
-  ["threads", "threads"],
-  ["filmmakers", "filmmakers"],
-  ["email", "email"],
   ["newsletter", "email"],
 ]);
 
 /** 이 값이 `utm_medium`이면 유료 링크로 본다. */
-export const STORE_LINK_PAID_MEDIUMS = [
-  "paid_social",
-  "paid",
-  "cpc",
-  "ppc",
-  "paid_search",
-  "display",
-] as const;
+const STORE_LINK_PAID_MEDIUMS = ["paid_social", "paid", "cpc", "ppc", "paid_search", "display"];
 
 export const STORE_LINK_SOURCES = /* @__PURE__ */ STORE_LINK_SOURCE_BASES.flatMap((base) => [
   base,
@@ -141,10 +121,10 @@ export function storeLinkSource(search: string): string | null {
   const params = storeCampaignParams(search);
   const source = params.get("utm_source")?.toLowerCase();
   if (!source) return null;
-  const base = STORE_LINK_SOURCE_ALIASES.get(source) ?? "other";
+  const known = STORE_LINK_SOURCE_BASES.find((base) => base === source);
+  const base = known ?? STORE_LINK_SOURCE_ALIASES.get(source) ?? "other";
   const medium = params.get("utm_medium")?.toLowerCase() ?? "";
-  const paid = (STORE_LINK_PAID_MEDIUMS as readonly string[]).includes(medium);
-  return paid ? `${base}_ad` : base;
+  return STORE_LINK_PAID_MEDIUMS.includes(medium) ? `${base}_ad` : base;
 }
 
 /** Google Play Install Referrer에 넣을 캠페인. 유입 UTM이 비면 기존 웹 표면 귀속을 쓴다. */
@@ -191,14 +171,6 @@ export function appStoreCampaignToken(
   return token.slice(0, APP_STORE_CAMPAIGN_TOKEN_MAX_LENGTH);
 }
 
-/** App Store 캠페인 링크. App Store Connect의 "캠페인 링크 생성" 결과와 같은 순서(pt, ct, mt)다. */
-export function appStoreCampaignHref(
-  surface: StoreLinkSurface,
-  search = "",
-): string {
-  return `${APP_STORE_CAMPAIGN_BASE_URL}?pt=${APP_STORE_PROVIDER_TOKEN}&ct=${appStoreCampaignToken(surface, search)}&mt=8`;
-}
-
 /**
  * 스토어로 나가는 주소.
  *
@@ -213,8 +185,11 @@ export function storeHref(
   surface: StoreLinkSurface,
   search = "",
 ): string {
-  if (store === "app_store") return appStoreCampaignHref(surface, search);
-
+  if (store === "app_store") {
+    // App Store Connect의 "캠페인 링크 생성" 결과와 같은 순서(pt, ct, mt)다.
+    const token = appStoreCampaignToken(surface, search);
+    return `${APP_STORE_CAMPAIGN_BASE_URL}?pt=${APP_STORE_PROVIDER_TOKEN}&ct=${token}&mt=8`;
+  }
   const referrer = playInstallReferrer(surface, search);
   return `${GOOGLE_PLAY_URL}&referrer=${encodeURIComponent(referrer)}`;
 }
@@ -263,8 +238,7 @@ export function downloadHrefFor(
   surface: StoreLinkSurface,
   search = "",
 ): string {
-  if (os === "ios") return storeHref("app_store", surface, search);
-  if (os === "android") return storeHref("google_play", surface, search);
+  if (os) return storeHref(os === "ios" ? "app_store" : "google_play", surface, search);
   return `/app${storeCampaignQuery(search)}`;
 }
 

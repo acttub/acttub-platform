@@ -3,7 +3,13 @@
  * 쓰는 @acttub/shared/auditions 에 있다.
  */
 
-import { daysUntil, shortDate, type AuditionGroupKey, type AuditionRow, type DeadlineBucket } from "@acttub/shared/auditions";
+import {
+  daysUntil,
+  shortDate,
+  type AuditionGroupKey,
+  type AuditionRow,
+  type DeadlineBucket,
+} from "@acttub/shared/auditions";
 
 export const CATEGORY_LABEL: Record<string, string> = {
   film: "영화",
@@ -52,22 +58,16 @@ export function ddayLabel(
   if (days === null) return { main: "미표기", sub: "원문 확인", tone: "none" };
   const sub = `${shortDate(posting.apply_end)} 마감`;
   if (days < 0) return { main: "마감", sub, tone: "none" };
-  return {
-    main: days === 0 ? "D-DAY" : `D-${days}`,
-    sub,
-    tone: days <= 3 ? "urgent" : days <= 7 ? "soon" : "calm",
-  };
+  const main = days === 0 ? "D-DAY" : `D-${days}`;
+  return { main, sub, tone: days <= 3 ? "urgent" : days <= 7 ? "soon" : "calm" };
 }
 
 /** 마지막 수집이 지금으로부터 얼마 전인지. 수집한 적이 없거나 못 읽으면 null. */
 export function collectedAgo(collectedAt: string | null | undefined, now: number): string | null {
-  if (!collectedAt) return null;
-  const at = Date.parse(collectedAt);
-  if (Number.isNaN(at)) return null;
-  const minutes = Math.max(0, Math.floor((now - at) / 60_000));
+  const minutes = Math.floor((now - Date.parse(collectedAt ?? "")) / 60_000);
+  if (Number.isNaN(minutes)) return null;
   if (minutes < 1) return "방금";
   if (minutes < 60) return `${minutes}분 전`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}시간 전`;
-  return `${Math.floor(hours / 24)}일 전`;
+  return hours < 24 ? `${hours}시간 전` : `${Math.floor(hours / 24)}일 전`;
 }

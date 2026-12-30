@@ -55,11 +55,7 @@ function cleanValue(value: unknown, key = ""): unknown {
 
 /** SDK 가 무엇을 보내든(페이지뷰·클릭·신원) 나가기 직전에 지난다. */
 function cleanEvent(event: CaptureResult | null): CaptureResult | null {
-  if (!event) return event;
-  const cleaned = { ...event, properties: cleanValue(event.properties) as CaptureResult["properties"] };
-  if (event.$set) cleaned.$set = cleanValue(event.$set) as CaptureResult["$set"];
-  if (event.$set_once) cleaned.$set_once = cleanValue(event.$set_once) as CaptureResult["$set_once"];
-  return cleaned;
+  return event && (cleanValue({ ...event }) as CaptureResult);
 }
 
 /** 화면 녹화가 싣는 화면 주소와 요청 주소를 씻는다. 이 함수를 주면 SDK 가 요청 본문을 가리지 않으므로 본문은 아예 뺀다. */
@@ -90,19 +86,16 @@ let measuring = false;
 export function isPostHogHost(hostname: string, allowLocal?: string): boolean {
   if (allowLocal === "1") return true;
   const host = hostname.toLowerCase();
-  if (host === "" || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
-    return false;
-  }
-  if (host === "[::1]" || host === "::1") return false;
-  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if (a === 127 || a === 10 || a === 0) return false;
-    if (a === 192 && b === 168) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 169 && b === 254) return false;
-  }
-  return true;
+  if (["", "localhost", "::1", "[::1]"].includes(host) || /\.local(host)?$/.test(host)) return false;
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+  // 루프백·사설·링크 로컬 주소
+  const [a, b] = host.split(".").map(Number);
+  return !(
+    [0, 10, 127].includes(a) ||
+    (a === 192 && b === 168) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 169 && b === 254)
+  );
 }
 
 /**
@@ -126,16 +119,14 @@ export async function startPostHog(userId: string): Promise<void> {
   if (!sdk) {
     const asked = turn;
     waiting = [];
-    let posthog: PostHog;
-    try {
-      ({ default: posthog } = await import("posthog-js"));
-    } catch {
+    const loaded = await import("posthog-js").catch(() => null);
+    if (asked !== turn) return;
+    if (!loaded) {
       // 못 받으면 계측 없이 지나간다. 다음에 켤 때 다시 받는다.
-      if (asked === turn) waiting = null;
+      waiting = null;
       return;
     }
-    if (asked !== turn) return;
-    sdk = posthog;
+    sdk = loaded.default;
     sdk.init(apiKey, {
       api_host: "https://us.i.posthog.com",
       ui_host: "https://us.posthog.com",

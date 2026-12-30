@@ -11,66 +11,23 @@ export class ApiError extends Error {
 }
 
 export class NetworkError extends Error {
-  constructor(
-    message = "네트워크 요청에 실패했습니다.",
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = "NetworkError";
-  }
+  name = "NetworkError";
 }
 
 class UnauthorizedError extends ApiError {
-  constructor(code: string, detail: unknown, requestId?: string) {
-    super(401, code, detail, requestId);
-    this.name = "UnauthorizedError";
-  }
+  name = "UnauthorizedError";
 }
 
-function getFastApiDetail(payload: unknown): unknown {
-  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
-    return undefined;
-  }
-
-  return "detail" in payload ? payload.detail : undefined;
-}
-
-export function toApiError(
-  status: number,
-  payload: unknown,
-  requestId?: string,
-): ApiError {
-  const detail = getFastApiDetail(payload);
-  const code =
-    typeof detail === "string"
-      ? detail
-      : Array.isArray(detail)
-        ? "validation_error"
-        : "unknown_error";
-
-  return status === 401
-    ? new UnauthorizedError(code, detail, requestId)
-    : new ApiError(status, code, detail, requestId);
+export function toApiError(status: number, payload: unknown, requestId?: string): ApiError {
+  const detail = (payload as { detail?: unknown } | null | undefined)?.detail;
+  const listed = Array.isArray(detail) ? "validation_error" : "unknown_error";
+  const Kind = status === 401 ? UnauthorizedError : ApiError;
+  return new Kind(status, typeof detail === "string" ? detail : listed, detail, requestId);
 }
 
 /** 실패 응답을 오류로 바꾼다. 서버가 붙인 X-Request-Id 를 같이 싣는다. */
 export function responseError(response: Response, payload: unknown): ApiError {
-  return toApiError(
-    response.status,
-    payload,
-    response.headers.get("X-Request-Id") ?? undefined,
-  );
-}
-
-const GUEST_TRANSFERRED = "guest_transferred";
-
-/** 이미 앱으로 옮겨진 게스트의 요청이 막혔을 때의 문구. */
-export const GUEST_TRANSFERRED_MESSAGE =
-  "이 브라우저의 연습을 앱으로 옮겼어요. 이제 앱에서 이어서 볼 수 있어요.";
-
-/** 앱으로 옮겨진 게스트의 토큰으로 온 요청. 액세스 토큰에는 403, 갱신에는 401 로 온다. */
-export function isGuestTransferred(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.code === GUEST_TRANSFERRED;
+  return toApiError(response.status, payload, response.headers.get("X-Request-Id") ?? undefined);
 }
 
 /** 점검 Worker(deploy/maintenance)가 답했다. 이미 열린 화면의 요청이다 — 페이지를 다시 열면 점검 페이지가 보인다. */
@@ -97,8 +54,6 @@ const HANGUL = /[가-힣]/;
  */
 export function errorMessage(cause: unknown, fallback: string): string {
   if (cause instanceof ApiError) {
-    // isGuestTransferred 를 쓰지 않는다 — 이미 ApiError 로 좁힌 값에 타입 가드를 걸면 아래가 never 가 된다.
-    if (cause.code === GUEST_TRANSFERRED) return GUEST_TRANSFERRED_MESSAGE;
     // 게스트가 동의 시트를 닫았다. 같은 동작을 다시 하면 시트가 다시 뜬다.
     if (cause.status === 403 && cause.code === "consent_required") {
       return "동의해야 계속할 수 있어요. 다시 시도하면 동의 문서를 볼 수 있어요.";
@@ -106,17 +61,10 @@ export function errorMessage(cause: unknown, fallback: string): string {
     if (cause.status === 503 && cause.code === "maintenance") return MAINTENANCE_MESSAGE;
     if (cause.status === 429) return "잠시 뒤 다시 시도해 주세요.";
   }
-  // 아래 둘의 message 는 개발자가 읽는 말("…요청에 실패했습니다")이다. 화면에는 그리지 않는다.
+  // message 가 개발자가 읽는 말("…요청에 실패했습니다")이다. 화면에는 그리지 않는다.
   if (cause instanceof NetworkError) return NETWORK_ERROR_MESSAGE;
   // 기한 초과와 취소. 부르는 자리는 대개 취소를 먼저 걸러 내지만 여기까지 와도 브라우저의
-  // 영어 문장이 닿지 않게 한다.
-  if (
-    cause instanceof Error &&
-    (cause.name === "TimeoutError" || cause.name === "AbortError")
-  ) {
-    return fallback;
-  }
-  return cause instanceof Error && HANGUL.test(cause.message)
-    ? cause.message
-    : fallback;
+  // 말이 닿지 않게 한다.
+  if (!(cause instanceof Error) || ["TimeoutError", "AbortError"].includes(cause.name)) return fallback;
+  return HANGUL.test(cause.message) ? cause.message : fallback;
 }

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react } from "./mount-probe.mjs";
+import { react } from "./dom-setup.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
@@ -135,6 +135,21 @@ test("account.consent: 공개된 동의 문서가 없으면 그렇게 알리고 
     screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
     ["개인정보 처리방침"],
   );
+});
+
+test("account.consent: 200 인데 목록이 아닌 답이 오면 화면이 깨지지 않고 못 받았다고 알린다", async () => {
+  const odd = [
+    () => jsonResponse({}),
+    () => jsonResponse({ documents: null }),
+    () => new Response("<html><body>Sign in to Wi-Fi</body></html>", { status: 200, headers: { "Content-Type": "text/html" } }),
+  ];
+  for (const answer of odd) {
+    serve({ "/v2/consents/documents": [answer], "/v2/consents/notices": [() => jsonResponse({ notices: [privacyPolicy] })] });
+    render(react.createElement(ConsentDocumentsPage));
+    await settle();
+    assert.ok(screen.getByRole("heading", { level: 1, name: "동의 문서를 불러오지 못했어요" }));
+    cleanup();
+  }
 });
 
 test("account.consent: 하나라도 못 받으면 반쪽 페이지 대신 오류를 보여 주고, 다시 시도하면 다시 받는다", async () => {

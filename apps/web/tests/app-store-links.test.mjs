@@ -243,6 +243,7 @@ test("모든 다운로드 surface가 /go 경로 목록의 단일 정본에 있�
     "app_page",
     "keyword_page",
     "entry_share",
+    "post_share",
     "admissions_list",
     "admissions_detail",
   ]);
@@ -415,10 +416,9 @@ test("target=_blank와 download 링크는 iOS 배지 href를 먼저 보존하고
 });
 
 test("React 다운로드 훅은 저장소 없이 Android에서 캠페인 주소를 만든다", async () => {
-  const { mountProbe, window } = await import("./mount-probe.mjs");
-  const { AppDownloadHrefProbe } = await import(
-    "./fixtures/app-download-href-probe.tsx"
-  );
+  const { window } = await import("./dom-setup.mjs");
+  const { renderHook, cleanup } = await import("@testing-library/react");
+  const { useAppDownloadHref } = await import("../src/features/app-download/app-download-button.tsx");
 
   window.history.replaceState({}, "", `/${PAID_SEARCH}`);
   Object.defineProperty(window.navigator, "userAgent", {
@@ -444,11 +444,11 @@ test("React 다운로드 훅은 저장소 없이 Android에서 캠페인 주소�
     throw new Error("다운로드 React 훅이 브라우저 저장소를 씀");
   };
 
-  const probe = mountProbe(AppDownloadHrefProbe);
   try {
-    assert.equal(probe.latest, downloadHrefFor("android", "landing_hero", PAID_SEARCH));
+    const { result } = renderHook(() => useAppDownloadHref("landing_hero"));
+    assert.equal(result.current, downloadHrefFor("android", "landing_hero", PAID_SEARCH));
   } finally {
-    probe.unmount();
+    cleanup();
     storage.getItem = originalGetItem;
     storage.setItem = originalSetItem;
   }

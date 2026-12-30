@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import "./mount-probe.mjs";
+import "./dom-setup.mjs";
 import { sentryCalls } from "./fixtures/instrumentation-sentry.mjs";
 
 delete process.env.NEXT_PUBLIC_SENTRY_DSN;

@@ -1,5 +1,6 @@
-import { signupUtm, type SignupUtm } from "@/lib/analytics/signup-utm";
-import { browserStorage } from "@/lib/browser-storage";
+import { restoreSignupUtm, signupUtm, type SignupUtm } from "@/lib/analytics/signup-utm";
+import type { LoginInput } from "@/lib/api/v2/auth";
+import { browserStorage, storedJson } from "@/lib/browser-storage";
 
 // 웹에서 쓸 수 있는 로그인 제공자(SOMA-834). 서버가 켜 둔 제공자 중 웹 설정이 있는 것만 그린다.
 // 카카오·애플은 웹 흐름이 아직 없어 웹에는 없다. 아래 TODO 자리에 붙인다.
@@ -9,10 +10,10 @@ export const GOOGLE_WEB_CLIENT_ID =
   process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? "462651930952-625pcnhrjib79r7990fqsdqhsterdij2.apps.googleusercontent.com";
 
 /** 네이버 Client ID. 비어 있으면 네이버 버튼을 그리지 않는다. */
-export const NAVER_WEB_CLIENT_ID = process.env.NEXT_PUBLIC_NAVER_CLIENT_ID ?? "";
+const NAVER_WEB_CLIENT_ID = process.env.NEXT_PUBLIC_NAVER_CLIENT_ID ?? "";
 
 /** 웹 네이버 로그인이 돌아오는 자리. 앱용 /auth/naver/callback 과 다르다(그쪽은 앱 스킴으로 넘긴다). */
-export const NAVER_WEB_CALLBACK_PATH = "/auth/naver/web";
+const NAVER_WEB_CALLBACK_PATH = "/auth/naver/web";
 export const NAVER_AUTHORIZE_URL = "https://nid.naver.com/oauth2/authorize";
 
 export type WebProvider = "google" | "naver";
@@ -36,9 +37,7 @@ const tab = () => browserStorage("sessionStorage");
 type NaverPending = { verifier: string; state: string; redirectUri: string; utm: SignupUtm | null };
 
 function base64Url(bytes: Uint8Array): string {
-  let text = "";
-  for (const b of bytes) text += String.fromCharCode(b);
-  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 /** 네이버 인가 주소. 돌아올 때 필요한 값은 나가기 직전에 이 탭의 sessionStorage 에 두고, 돌아오면 지운다. */
@@ -61,15 +60,18 @@ export async function naverAuthorizeUrl(origin: string): Promise<string> {
   return `${NAVER_AUTHORIZE_URL}?${query.toString()}`;
 }
 
-export function takeNaverPending(): NaverPending | null {
-  const raw = tab().getItem(PENDING_KEY);
+/** 네이버에서 돌아온 주소를 로그인 요청으로 바꾼다. 나갈 때 둔 값과 맞지 않으면 화면에 보일 말을 준다. */
+export function takeNaverLogin(search: string): LoginInput | string {
+  const answer = new URLSearchParams(search);
+  const pending = storedJson<NaverPending>("sessionStorage", PENDING_KEY);
   tab().removeItem(PENDING_KEY);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
+  restoreSignupUtm(pending?.utm);
+  const code = answer.get("code");
+  if (!pending || !code || answer.get("state") !== pending.state) {
+    return answer.get("error") ? "네이버 로그인을 마치지 못했어요." : "로그인 정보가 맞지 않아요. 다시 시도해 주세요.";
   }
+  const { verifier, redirectUri, state } = pending;
+  return { provider: "naver", authorization_code: code, code_verifier: verifier, redirect_uri: redirectUri, state };
 }
 
 /** 로그인 뒤 돌아갈 곳. 같은 사이트 경로만 받는다. */

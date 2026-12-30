@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import {
   createAnalyticsConsentGate,
   watchSessionOwner,
-  type AnalyticsConsentGate,
 } from "@/features/consent/analytics-consent";
 import {
   clearAnalyticsUser,
@@ -21,7 +20,6 @@ import {
   trackScreenViewed,
 } from "@/lib/analytics/posthog";
 import { captureSignupUtm } from "@/lib/analytics/signup-utm";
-import { createAnalyticsMeasurementSwitch } from "./measurement-switch";
 
 /**
  * 계측을 켜도 되는지는 서버가 정한다 — 게스트 토큰이 있고 GET /v2/consents/entry 의 privacy
@@ -34,16 +32,19 @@ import { createAnalyticsMeasurementSwitch } from "./measurement-switch";
  * 끈다는 것은 실제 중단이다. GA4 는 consent 를 denied 로 되돌리고, PostHog 는 opt-out 으로
  * autocapture 와 화면 녹화까지 멈춘다.
  */
-export const analyticsConsentGate: AnalyticsConsentGate = createAnalyticsConsentGate(
-  createAnalyticsMeasurementSwitch({
-    grant: grantAnalyticsConsent,
-    startPostHog,
-    setAnalyticsUser,
-    revoke: revokeAnalyticsConsent,
-    clearAnalyticsUser,
-    stopPostHog,
-  }),
-);
+export const analyticsConsentGate = createAnalyticsConsentGate({
+  on(userId) {
+    grantAnalyticsConsent();
+    // GA4처럼 denied 상태로 먼저 켜지 않는다. 동의 조건을 통과한 뒤에만 init한다.
+    void startPostHog(userId);
+    setAnalyticsUser(userId);
+  },
+  off() {
+    revokeAnalyticsConsent();
+    clearAnalyticsUser();
+    stopPostHog();
+  },
+});
 
 // 앱을 시작할 때 한 번 묻는다. 화면을 옮길 때마다 묻지 않는다.
 let firstCheck: Promise<boolean> | null = null;
@@ -61,10 +62,13 @@ let firstCheck: Promise<boolean> | null = null;
  */
 export function Analytics() {
   const pathname = usePathname();
+  // 회원 전용 글을 안내하는 웹 화면은 동의 조회를 포함해 API를 부르지 않는다.
+  const postShare = pathname.startsWith("/post/");
   // 자식 화면의 redirect effect보다 먼저 실제 최초 URL을 잡는다. 가입할 때 이 값을 함께 보낸다.
-  if (typeof window !== "undefined") captureSignupUtm(window.location.search);
+  if (!postShare && typeof window !== "undefined") captureSignupUtm(window.location.search);
 
   useEffect(() => {
+    if (postShare) return;
     startAnalytics();
     firstCheck ??= analyticsConsentGate.check();
     // 첫 답을 기다린 뒤에 쏴야 동의한 게스트의 첫 화면부터 사람에 묶인다. 게스트가 없으면
@@ -73,9 +77,10 @@ export function Analytics() {
       trackPageView(pathname);
       trackScreenViewed(pathname);
     });
-  }, [pathname]);
+  }, [pathname, postShare]);
 
   useEffect(() => {
+    if (postShare) return;
     // 탭이 가려진 사이 새 판이 나왔을 수 있다. 다시 보일 때 서버에 다시 묻는다.
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") void analyticsConsentGate.check();
@@ -86,7 +91,7 @@ export function Analytics() {
       unwatchOwner();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, []);
+  }, [postShare]);
 
   return null;
 }

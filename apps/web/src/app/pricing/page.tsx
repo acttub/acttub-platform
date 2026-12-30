@@ -1,19 +1,15 @@
 import Link from "next/link";
 
 import { WEB_BILLING_ENABLED, WEB_YEARLY_ENABLED } from "@/features/billing/billing-flow";
+import { FeatureList } from "@/features/billing/feature-list";
 import { CANCEL_FAQ, MONTHLY_PRICE, REFUND_SUMMARY, WEB_PLAN_NOTE, YEARLY_NOTE, YEARLY_PRICE } from "@/features/billing/plan-copy";
 import { PlanSubscribe, SubscribeButton } from "@/features/billing/subscribe-button";
+import { FaqItem } from "@/features/help/faq-item";
 import { SiteFooter, SiteHeader } from "@/features/site/site-chrome";
+import { FOCUS } from "@/features/site/ui";
 import { buildNoindexMetadata } from "@/lib/seo/site-metadata";
 
 export const metadata = buildNoindexMetadata("ACTTUB Pro 구독 안내");
-
-/**
- * 요금(/pricing). 가격·해지·환불 조건을 「Pro 구독하기」 바로 아래에 함께 둔다(SOMA-834 웹 개편).
- * 사실은 이전 안내와 /refund 그대로다. 결제 버튼의 행선지(/pg-review)는 결제 작업 쪽이 정하므로 바꾸지 않는다.
- */
-const FOCUS =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4880ee]";
 
 /** 웹 연 구독(SOMA-1068) 빌드인가에 따라 바뀌는 안내 문구. 꺼져 있으면 지금 문구 그대로다. */
 const WEB_PLANS_ANSWER = WEB_YEARLY_ENABLED ? "웹에서도 월 구독과 연 구독 중에 고를 수 있어요." : "웹은 월 구독만 있어요.";
@@ -26,6 +22,24 @@ const FAQ = [
   [CANCEL_FAQ.q, CANCEL_FAQ.a],
   ["구독을 해지하면 회원 탈퇴가 되나요?", "구독 해지는 회원 탈퇴와 별개예요."],
 ] as const;
+
+const FREE_FEATURES = [
+  "코칭 하루 3회",
+  "리딩 대본 3개 보관 · 같은 대본 반복 연습은 제한 없음",
+  "챌린지 참여·시청·댓글",
+];
+
+const PRO_FEATURES = [
+  "코칭 횟수 제한 없음",
+  "리딩 대본 개수 제한 없음",
+  "상위 AI 모델로 코칭",
+  "습관을 기억하는 코칭 · 회차를 넘어 반복되는 버릇을 짚어 줘요",
+  "더 자세한 코칭 노트 · 장면·대사별 관찰",
+  "리딩 발음 보고서 (Pro 전용)",
+  "리딩 고품질 목소리",
+  "앱 광고 없음",
+  "참여작·댓글·프로필에 Pro 배지",
+];
 
 const COMPARE = [
   ["AI 연기 코칭", "하루 3회", "제한 없음"],
@@ -40,6 +54,12 @@ const COMPARE = [
   ["챌린지 참여·시청·댓글", "무료", "무료 · Pro 배지"],
 ] as const;
 
+const SUBSCRIBE = `mt-5 flex h-[52px] items-center justify-center rounded-[14px] bg-[#4880ee] text-base font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`;
+
+/**
+ * 요금(/pricing). 가격·해지·환불 조건을 「Pro 구독하기」 바로 아래에 함께 둔다(SOMA-834 웹 개편).
+ * 사실은 이전 안내와 /refund 그대로다. 결제 버튼의 행선지(/pg-review)는 결제 작업 쪽이 정하므로 바꾸지 않는다.
+ */
 export default function PricingPage() {
   return (
     <div className="min-h-dvh break-keep bg-white text-[#191f28]">
@@ -63,11 +83,7 @@ export default function PricingPage() {
             <h2 id="free-title" className="text-lg font-extrabold">무료</h2>
             <p className="mt-2 text-[28px] font-extrabold tracking-[-0.03em] sm:text-[34px]">0원</p>
             <p className="text-[13.5px] text-[#6b7684]">무료 이용 범위</p>
-            <ul className="mt-5 divide-y divide-[#edf0f3] border-t border-[#edf0f3] text-[15.5px] text-[#333d4b]">
-              <li className="py-2.5">코칭 하루 3회</li>
-              <li className="py-2.5">리딩 대본 3개 보관 · 같은 대본 반복 연습은 제한 없음</li>
-              <li className="py-2.5">챌린지 참여·시청·댓글</li>
-            </ul>
+            <FeatureList items={FREE_FEATURES} />
             <p className="mt-4 text-[13.5px] leading-[1.6] text-[#6b7684]">
               이 공지 전에 가입한 회원은 11월 30일까지 무료 한도 없이 쓰고 12월 1일부터 이 범위를 적용해요. 공지 뒤 가입한 회원은 11월 1일부터 바로 적용해요. 카드 등록이 없어 자동으로 결제되지 않아요.
             </p>
@@ -80,36 +96,13 @@ export default function PricingPage() {
             </p>
             <p className="text-[13.5px] text-[#6b7684]">{WEB_PLAN_NOTE}</p>
             <p className="text-[13.5px] text-[#6b7684]">{YEARLY_NOTE}</p>
-            <ul className="mt-5 divide-y divide-[#edf0f3] border-t border-[#edf0f3] text-[15.5px] text-[#333d4b]">
-              <li className="py-2.5">코칭 횟수 제한 없음</li>
-              <li className="py-2.5">리딩 대본 개수 제한 없음</li>
-              <li className="py-2.5">상위 AI 모델로 코칭</li>
-              <li className="py-2.5">습관을 기억하는 코칭 · 회차를 넘어 반복되는 버릇을 짚어 줘요</li>
-              <li className="py-2.5">더 자세한 코칭 노트 · 장면·대사별 관찰</li>
-              <li className="py-2.5">리딩 발음 보고서 (Pro 전용)</li>
-              <li className="py-2.5">리딩 고품질 목소리</li>
-              <li className="py-2.5">앱 광고 없음</li>
-              <li className="py-2.5">참여작·댓글·프로필에 Pro 배지</li>
-            </ul>
+            <FeatureList items={PRO_FEATURES} />
             {WEB_YEARLY_ENABLED ? (
-              <PlanSubscribe
-                className={`mt-5 flex h-[52px] w-full items-center justify-center rounded-[14px] bg-[#4880ee] text-base font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`}
-              >
-                Pro 구독하기
-              </PlanSubscribe>
+              <PlanSubscribe className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</PlanSubscribe>
             ) : WEB_BILLING_ENABLED ? (
-              <SubscribeButton
-                className={`mt-5 flex h-[52px] w-full items-center justify-center rounded-[14px] bg-[#4880ee] text-base font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`}
-              >
-                Pro 구독하기
-              </SubscribeButton>
+              <SubscribeButton className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</SubscribeButton>
             ) : (
-              <Link
-                href="/pg-review"
-                className={`mt-5 flex h-[52px] items-center justify-center rounded-[14px] bg-[#4880ee] text-base font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`}
-              >
-                Pro 구독하기
-              </Link>
+              <Link href="/pg-review" className={SUBSCRIBE}>Pro 구독하기</Link>
             )}
             <p className="mt-3 text-[13.5px] leading-[1.6] text-[#6b7684]">
               언제든 다음 자동결제를 해지할 수 있고, 해지해도 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요. {REFUND_SUMMARY}
@@ -151,13 +144,7 @@ export default function PricingPage() {
           </div>
           <div className="flex-1">
             {FAQ.map(([q, a]) => (
-              <details key={q} className="group border-b border-[#e5e8eb]">
-                <summary className={`flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-base font-bold ${FOCUS}`}>
-                  {q}
-                  <span aria-hidden="true" className="text-[22px] font-normal text-[#8b95a1] transition group-open:rotate-45">+</span>
-                </summary>
-                <p className="pb-5 text-[15.5px] leading-[1.65] text-[#4e5968]">{a}</p>
-              </details>
+              <FaqItem key={q} q={q} a={a} className="" />
             ))}
           </div>
         </section>

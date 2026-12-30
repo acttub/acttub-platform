@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import "./mount-probe.mjs";
+import "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 registerHooks({

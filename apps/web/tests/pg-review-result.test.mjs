@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 import { json, serveBackend } from "./fixtures/pg-review-backend.mjs";
 
 // Next의 Node ESM 하위 경로만 확장한다. Link 자체는 실제 컴포넌트다.

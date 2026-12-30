@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react } from "./mount-probe.mjs";
+import { react } from "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 // 연 구독을 켠 빌드에서만 바뀌는 문장을 본다. 끈 빌드의 문장은 pro-ui.test.mjs 가 본다.
@@ -22,7 +22,7 @@ afterEach(cleanup);
 
 test("화면에 적는 금액은 서버가 결제하는 금액과 같다", () => {
   const rules = readFileSync(
-    new URL("../../api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/domain/BillingRules.java", import.meta.url),
+    new URL("../../api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRules.java", import.meta.url),
     "utf8",
   );
   const amountOf = (name) => Number(rules.match(new RegExp(`long ${name} = (\\d+)L;`))?.[1]);

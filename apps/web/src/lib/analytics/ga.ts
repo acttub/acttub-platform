@@ -29,6 +29,7 @@
  *    가드가 없으면 개발 트래픽이 실서비스 통계에 섞인다.
  */
 
+import { STORE_CAMPAIGN_PARAMS, type AppStore } from "../app-download/store-links";
 import { scrubUrl } from "../observability/sentry-shared";
 
 const MEASUREMENT_ID = "G-DRMEWBN9Y9";
@@ -47,8 +48,7 @@ declare global {
  * 번들을 서빙하므로 `dev.acttub.com` 과 그 하위는 호스트로만 걸러낼 수 있다.
  */
 export function isMeasuredHost(hostname: string): boolean {
-  if (/(^|\.)dev\.acttub\.com$/.test(hostname)) return false;
-  return /(^|\.)acttub\.com$/.test(hostname);
+  return /(^|\.)acttub\.com$/.test(hostname) && !/(^|\.)dev\.acttub\.com$/.test(hostname);
 }
 
 /** 주소에서 쿼리·해시를 떼고, 경로에 든 식별자와 공개 포트폴리오의 이름을 가린다. 화면의 자리(`/p/<slug>`)는 남아 화면별로 셀 수 있다. */
@@ -69,18 +69,9 @@ export function toTrackedPath(pathname: string): string {
  * 식별자를 구글로 넘기게 된다 — 인스타에서 들어오면 `fbclid` 가 자동으로 붙으므로
  * 실제로 흔하다. 채널은 우리가 붙인 `utm_source` 로 센다.
  */
-export const UTM_PARAMS = [
-  // GA4 수동 태깅
-  "utm_source",
-  "utm_medium",
-  "utm_campaign",
-  "utm_id",
-  "utm_term",
-  "utm_content",
-] as const;
-
 const CAMPAIGN_PARAMS = new Set<string>([
-  ...UTM_PARAMS,
+  // GA4 수동 태깅
+  ...STORE_CAMPAIGN_PARAMS,
   "utm_source_platform",
   "utm_creative_format",
   "utm_marketing_tactic",
@@ -126,9 +117,7 @@ let started = false;
 
 /** 태그를 올린다. 여러 번 불러도 한 번만 올라간다. */
 export function startAnalytics(): void {
-  if (started) return;
-  if (typeof window === "undefined") return;
-  if (!isMeasuredHost(window.location.hostname)) return;
+  if (started || typeof window === "undefined" || !isMeasuredHost(window.location.hostname)) return;
   started = true;
 
   window.dataLayer = window.dataLayer || [];
@@ -146,14 +135,11 @@ export function startAnalytics(): void {
   // referrer 만 못박았을 때 dl 이 샜다.
   // 여기 값은 이후 이벤트의 기본값으로 눌러앉지만, page_view 는 trackPageView 가
   // 매번 덮어쓰므로 화면별 통계는 그대로 산다.
+  const { origin, pathname, search } = window.location;
   window.gtag("config", MEASUREMENT_ID, {
     send_page_view: false,
-    page_location: toTrackedLocation(
-      window.location.origin,
-      window.location.pathname,
-      window.location.search,
-    ),
-    page_referrer: toTrackedReferrer(document.referrer, window.location.origin),
+    page_location: toTrackedLocation(origin, pathname, search),
+    page_referrer: toTrackedReferrer(document.referrer, origin),
   });
 
   const script = document.createElement("script");
@@ -161,30 +147,27 @@ export function startAnalytics(): void {
   script.src = `https://www.googletagmanager.com/gtag/js?id=${MEASUREMENT_ID}`;
   document.head.appendChild(script);
 
-  // 태그가 오르기 전에 쌓인 랜딩 이벤트를 내보낸다.
-  const queued = pendingLandingEvents.splice(0);
-  for (const [name, params] of queued) window.gtag("event", name, params);
+  // 태그가 오르기 전에 난 클릭을 내보낸다.
+  for (const click of pendingClicks.splice(0)) window.gtag("event", "app_download_click", click);
 }
 
 let consentGranted = false;
 
-/** 동의가 확인된 뒤에만 부른다. 이때부터 쿠키가 저장돼 재방문이 이어진다. */
-export function grantAnalyticsConsent(): void {
-  if (consentGranted) return;
-  consentGranted = true;
-  window.gtag?.("consent", "update", { analytics_storage: "granted" });
+function updateConsent(granted: boolean): void {
+  if (consentGranted === granted) return;
+  consentGranted = granted;
+  window.gtag?.("consent", "update", { analytics_storage: granted ? "granted" : "denied" });
 }
+
+/** 동의가 확인된 뒤에만 부른다. 이때부터 쿠키가 저장돼 재방문이 이어진다. */
+export const grantAnalyticsConsent = () => updateConsent(true);
 
 /**
  * 이 페이지에서 켰던 동의를 다시 거둔다. 게스트가 끝났거나, 동의한 판이 더 이상 현재 판이
  * 아니라고 확인된 때다(결정 I-6) — 옛 판에만 동의한 사람에게 새 판의 수집을 잇지 않는다.
  * 켠 적이 없으면 아무것도 하지 않는다. 익명 방문자는 처음부터 denied 다.
  */
-export function revokeAnalyticsConsent(): void {
-  if (!consentGranted) return;
-  consentGranted = false;
-  window.gtag?.("consent", "update", { analytics_storage: "denied" });
-}
+export const revokeAnalyticsConsent = () => updateConsent(false);
 
 /**
  * 우리 사이트에서 온 referrer 는 화면 주소와 똑같이 씻는다 — 식별자가 실려 올 수 있다.
@@ -208,28 +191,21 @@ export function toTrackedReferrer(referrer: string, origin: string): string {
 let sentUserId: string | null = null;
 
 /**
- * 같은 게스트의 방문들을 잇는다. 웹에는 로그인이 없어 이 값은 이 브라우저의 게스트
- * id 다 — 기기 너머로는 이어지지 않고, 앱으로 옮긴 뒤의 연습은 앱 쪽 계측이 본다.
+ * 같은 사람의 방문들을 잇는다. 값은 이 브라우저에 로그인한 회원(남은 게스트면 그 게스트)의 id 다.
  *
  * ⚠️ 값은 백엔드 내부 식별자(`AuthUser.id`)만 쓴다. 이메일·표시 이름·소셜 sub 를 넣으면
  * GA4 약관 위반이고, 이 파일이 주소에서 식별자를 씻어내는 이유와도 정면으로 어긋난다.
  */
-export function setAnalyticsUser(userId: string): void {
-  if (!window.gtag) return;
+export function setAnalyticsUser(userId: string | null): void {
   // 화면이 바뀔 때마다 같은 값을 다시 보내지 않는다.
-  if (sentUserId === userId) return;
+  if (!window.gtag || sentUserId === userId) return;
   // `config` 재호출이 아니라 `set` 이다. config 로 하면 startAnalytics 가 못박아 둔
   // page_location·page_referrer 기본값을 매번 덮어써서 주소 세척이 풀린다.
   window.gtag("set", { user_id: userId });
   sentUserId = userId;
 }
 
-export function clearAnalyticsUser(): void {
-  if (!window.gtag) return;
-  if (sentUserId === null) return;
-  window.gtag("set", { user_id: null });
-  sentUserId = null;
-}
+export const clearAnalyticsUser = () => setAnalyticsUser(null);
 
 /**
  * 화면 전환마다 부른다. 경로와 캠페인 파라미터만 실어 보낸다.
@@ -244,38 +220,28 @@ export function clearAnalyticsUser(): void {
  * 컴포넌트를 Suspense 로 감싸야 해서(정적 프리렌더 제약) 그대로 둔다.
  */
 export function trackPageView(pathname: string): void {
-  if (!window.gtag) return;
-  const path = toTrackedPath(pathname);
-  const referrer = toTrackedReferrer(document.referrer, window.location.origin);
-  window.gtag("event", "page_view", {
-    page_path: path,
-    page_location: toTrackedLocation(window.location.origin, pathname, window.location.search),
+  const { origin, search } = window.location;
+  window.gtag?.("event", "page_view", {
+    page_path: toTrackedPath(pathname),
+    page_location: toTrackedLocation(origin, pathname, search),
     page_title: document.title,
     // 빈 문자열로라도 넘긴다. 생략하면 GA4 가 document.referrer 를 직접 읽어
     // 씻지 않은 주소가 그대로 나간다.
-    page_referrer: referrer,
+    page_referrer: toTrackedReferrer(document.referrer, origin),
   });
 }
 
 // ── 랜딩의 앱 다운로드 클릭 ────────────────────────────────────────────────────
 // 누른 자리와 스토어만 싣는다. 경로·UTM·클릭 식별자는 싣지 않는다.
-// 태그는 동의 흐름 뒤에야 오르는 수가 있어, 그 전에 난 이벤트는 잠깐 쌓았다가 올릴 때 내보낸다.
-const pendingLandingEvents: Array<[string, Record<string, string>]> = [];
-const PENDING_LANDING_MAX = 20;
+type DownloadClick = { surface: string; store: AppStore | "auto" };
 
-function sendLandingEvent(name: string, params: Record<string, string>): void {
-  if (typeof window === "undefined") return;
-  if (window.gtag) {
-    window.gtag("event", name, { ...params, transport_type: "beacon" });
-    return;
-  }
-  if (pendingLandingEvents.length < PENDING_LANDING_MAX) pendingLandingEvents.push([name, params]);
-}
+// 태그는 동의 흐름 뒤에야 오르는 수가 있어, 그 전에 난 클릭은 잠깐 쌓았다가 올릴 때 내보낸다.
+const pendingClicks: DownloadClick[] = [];
+const PENDING_CLICKS_MAX = 20;
 
 /** 앱 다운로드 버튼·스토어 배지·QR 옆 링크를 누른 시점. surface 는 store-links 의 화면 이름. */
-export function trackLandingDownloadClick(
-  surface: string,
-  store: "app_store" | "google_play" | "auto",
-): void {
-  sendLandingEvent("app_download_click", { surface, store });
+export function trackLandingDownloadClick(surface: string, store: DownloadClick["store"]): void {
+  const click = { surface, store };
+  if (window.gtag) window.gtag("event", "app_download_click", { ...click, transport_type: "beacon" });
+  else if (pendingClicks.length < PENDING_CLICKS_MAX) pendingClicks.push(click);
 }

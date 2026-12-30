@@ -10,6 +10,13 @@ export function kstDayKey(value: string | number | Date = new Date()): string {
   return new Date(at.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** 오늘(YYYY-MM-DD)에서 target까지 남은 날. 오늘이면 0, 지났으면 음수, 날짜가 없거나 못 읽으면 null. */
+export function daysUntil(target: string | null | undefined, today: string): number | null {
+  if (!target) return null;
+  const diff = Date.parse(`${target}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`);
+  return Number.isNaN(diff) ? null : Math.round(diff / DAY_MS);
+}
+
 /** 한국 시간 기준 몇 번째 날인가 — 두 시각의 날짜 차이를 셀 때 쓴다. */
 export function kstDayIndex(ms: number): number {
   return Math.floor((ms + KST_OFFSET_MS) / DAY_MS);

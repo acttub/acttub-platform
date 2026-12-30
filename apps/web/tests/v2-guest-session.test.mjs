@@ -8,13 +8,13 @@ process.env.NEXT_PUBLIC_API_BASE_URL = "";
 const { apiFetch } = await import("../src/lib/api/v2/client.ts");
 const { listConsentDocuments } = await import("../src/lib/api/v2/consents.ts");
 const { refreshAccessToken } = await import("../src/lib/auth/refresh.ts");
-const { onGuestEnded } = await import("../src/lib/auth/session-events.ts");
 const {
   clearTokens,
   getAccessToken,
   getRefreshToken,
   hasGuestSession,
   setTokens,
+  subscribeAuthChange,
 } = await import("../src/lib/auth/token-store.ts");
 
 const originalFetch = globalThis.fetch;
@@ -82,7 +82,9 @@ test("account.guest: 갱신이 401이면 조회든 쓰기든 새 게스트를 �
       : jsonResponse({ detail: "invalid or missing access token" }, 401),
   );
   const events = [];
-  const unsubscribe = onGuestEnded(() => events.push("guest-ended"));
+  // 알림을 듣는 창. 저장소가 없으니 토큰은 하던 대로 메모리에 있다.
+  globalThis.window = new EventTarget();
+  const unsubscribe = subscribeAuthChange(() => events.push("guest-ended"));
 
   try {
     await assert.rejects(
@@ -99,6 +101,7 @@ test("account.guest: 갱신이 401이면 조회든 쓰기든 새 게스트를 �
     assert.deepEqual(events, ["guest-ended"]);
   } finally {
     unsubscribe();
+    delete globalThis.window;
   }
 });
 

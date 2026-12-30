@@ -5,12 +5,11 @@ import { CANCEL_FAQ, MONTHLY_PRICE, REFUND_SUMMARY, YEARLY_NOTE } from "@/featur
  * 답은 이미 공개한 페이지(/pricing, /refund, /terms)와 지금 동작에 있는 것만 쓴다. 새 정책을 여기서 만들지 않는다.
  * 공지는 서버 없이 이 목록 하나로 관리한다. 새 공지는 맨 위에 넣는다.
  */
-export type Notice = { date: string; title: string; body: string; href?: string };
 
 /** 결제 시작 안내. /pricing 의 문구와 같게 둔다(시작일 2026-11-01 확정, SOMA-818). */
 export const PAYMENT_START_NOTICE = "2026년 11월 1일부터 결제를 시작했어요.";
 
-export const NOTICES: Notice[] = [
+export const NOTICES = [
   {
     date: "2026-11-27",
     title: "ACTTUB Pro 결제는 11월 1일부터 시작했어요",
@@ -25,10 +24,11 @@ export const NOTICES: Notice[] = [
   },
 ];
 
-export type FaqItem = { q: string; a: string; href?: string; hrefLabel?: string };
-export type FaqCategory = { id: string; title: string; items: FaqItem[] };
-
-export const FAQ: FaqCategory[] = [
+export const FAQ: {
+  id: string;
+  title: string;
+  items: { q: string; a: string; href?: string; hrefLabel?: string }[];
+}[] = [
   {
     id: "account",
     title: "계정·로그인",
@@ -118,12 +118,8 @@ export const FAQ: FaqCategory[] = [
   },
 ];
 
-export const INQUIRY_TYPES = ["계정·로그인", "결제·구독", "해지·환불", "기능 이용", "오류 신고", "부적절한 콘텐츠 신고", "기타"] as const;
-
-export type InquiryType = (typeof INQUIRY_TYPES)[number];
-
 /** 화면의 문의 유형 → 서버 category (POST /v2/support/inquiries). */
-export const INQUIRY_CATEGORY: Record<InquiryType, "account" | "billing" | "refund" | "usage" | "bug" | "report" | "other"> = {
+export const INQUIRY_CATEGORY = {
   "계정·로그인": "account",
   "결제·구독": "billing",
   "해지·환불": "refund",
@@ -131,17 +127,10 @@ export const INQUIRY_CATEGORY: Record<InquiryType, "account" | "billing" | "refu
   "오류 신고": "bug",
   "부적절한 콘텐츠 신고": "report",
   기타: "other",
-};
+} as const;
+export type InquiryType = keyof typeof INQUIRY_CATEGORY;
+export const INQUIRY_TYPES = Object.keys(INQUIRY_CATEGORY) as InquiryType[];
 
 /** 서버가 받는 내용 길이(자). */
 export const INQUIRY_BODY_MIN = 10;
 export const INQUIRY_BODY_MAX = 3000;
-
-/** 질문 문장으로 자주 묻는 질문 한 개를 찾는다. 홈처럼 일부만 보여 주는 곳에서 같은 답을 쓰기 위해. */
-export function findFaq(q: string): FaqItem | undefined {
-  for (const c of FAQ) {
-    const item = c.items.find((i) => i.q === q);
-    if (item) return item;
-  }
-  return undefined;
-}

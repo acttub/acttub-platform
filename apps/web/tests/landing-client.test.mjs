@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 import { navigation, resetNavigation } from "./fixtures/features-next-shims.mjs";
 
 const { act, cleanup, fireEvent, render, screen, within } = await import("@testing-library/react");

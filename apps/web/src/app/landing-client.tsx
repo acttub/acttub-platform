@@ -4,49 +4,74 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect } from "react";
 
-import { useAppDownloadHref } from "@/features/app-download/app-download-button";
+import { AppLink } from "@/features/app-download/app-download-button";
 import { HeroAppInstall } from "@/features/app-download/hero-app-install";
 import { StickyDownloadBar } from "@/features/app-download/sticky-download-bar";
-import { StoreBadges } from "@/features/app-download/store-badges";
+import { AppQr, StoreBadges } from "@/features/app-download/store-badges";
+import { FeatureList } from "@/features/billing/feature-list";
 import { CANCEL_FAQ, MONTHLY_PRICE, WEB_PLAN_NOTE } from "@/features/billing/plan-copy";
-import { findFaq } from "@/features/help/help-content";
+import { FaqItem } from "@/features/help/faq-item";
+import { FAQ } from "@/features/help/help-content";
 import { SiteFooter, SiteHeader } from "@/features/site/site-chrome";
+import { FOCUS } from "@/features/site/ui";
 import { trackLandingDownloadClick } from "@/lib/analytics/ga";
 import { APP_DOWNLOAD_ATTR, APP_DOWNLOAD_STORE_ATTR } from "@/lib/app-download/store-links";
 
-/**
- * 공개 홈(/). 앱을 쓰게 하는 소개와, 웹이 공식 창구라는 것을 함께 보인다(SOMA-834 웹 개편 v2).
- * 앱 화면은 휴대폰 안 시연으로만 쓰고 앱 탭 구조를 옮기지 않는다. 문구는 이미 공개한 사실만 쓴다.
- */
-const FOCUS =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4880ee]";
-
+const ALL_FAQ = FAQ.flatMap((category) => category.items);
 const HOME_FAQ = [
   "웹에서도 앱 계정으로 쓸 수 있나요?",
   "무료로 쓰다가 자동으로 유료가 되나요?",
   "어떤 영상을 올릴 수 있나요?",
   CANCEL_FAQ.q,
   "리딩에는 어떤 대본을 넣을 수 있나요?",
-] as const;
+].flatMap((q) => ALL_FAQ.find((item) => item.q === q) ?? []);
 
-function Phone({ src, alt, className = "" }: { src: string; alt: string; className?: string }) {
+const FEATURES = [
+  {
+    id: "coaching",
+    kicker: "연기 코칭",
+    title: ["단정하지 않고,", "장면을 같이 봐요"],
+    body: "찍어 둔 연기 영상을 올리면 코치가 장면을 보고 질문해요. 답하다 보면 막힌 곳이 보이고, 대화가 끝나면 연습 노트가 남아요.",
+    bullets: ["영상 없이 말로 고민을 털어놔도 돼요", "다음 테이크에서 해 볼 것 하나를 정해 줘요"],
+    appLabel: "앱에서 코칭 받기",
+    shot: { src: "/site/shot-note.jpg", alt: "앱의 연습 노트 화면" },
+  },
+  {
+    id: "reading",
+    kicker: "대본 리딩",
+    title: ["혼자여도,", "대사는 오가요"],
+    body: "대본을 넣고 내 배역을 고르면 상대역 대사를 AI가 소리 내 읽어 줘요. 내 대사는 가리고 호흡을 맞춰 봐요.",
+    bullets: [
+      "TXT·DOCX·PDF·HWP 파일이나 붙여넣기로 넣어요",
+      "예시 대본으로 바로 시작할 수도 있어요",
+    ],
+    appLabel: "앱에서 리딩하기",
+    shot: { src: "/site/shot-reading.jpg", alt: "앱의 대본 리딩 화면" },
+  },
+  {
+    id: "challenge",
+    kicker: "챌린지",
+    title: ["이번 주 대사,", "다른 배우는 어떻게 했을까"],
+    body: "매주 공식 대사가 열려요. 같은 대사를 다른 배우들이 어떻게 연기했는지 보고, 나도 찍어서 올려요.",
+    bullets: ["참여·좋아요·댓글은 앱에서 해요"],
+    appLabel: "앱에서 참여하기",
+    shot: { src: "/site/shot-challenge.jpg", alt: "앱의 챌린지 화면" },
+  },
+];
+
+function Phone({ src, alt, className }: { src: string; alt: string; className: string }) {
   return (
-    <div className={`rounded-[44px] bg-[#111] p-2.5 shadow-[0_30px_60px_rgba(25,31,40,0.22)] ${className}`}>
-      <Image src={src} alt={alt} width={390} height={844} className="block h-auto w-full rounded-[34px] bg-white" />
+    <div
+      className={`rounded-[44px] bg-[#111] p-2.5 shadow-[0_30px_60px_rgba(25,31,40,0.22)] ${className}`}
+    >
+      <Image
+        src={src}
+        alt={alt}
+        width={390}
+        height={844}
+        className="block h-auto w-full rounded-[34px] bg-white"
+      />
     </div>
-  );
-}
-
-function Qr({ size }: { size: number }) {
-  return (
-    <Image
-      src="/site/app-qr.svg"
-      alt="앱 설치 QR 코드"
-      width={size}
-      height={size}
-      unoptimized
-      className="rounded-xl border border-[#e5e8eb] bg-white p-2"
-    />
   );
 }
 
@@ -56,85 +81,39 @@ function Qr({ size }: { size: number }) {
  * (GA 는 캠페인 파라미터만 남긴다, lib/analytics/ga.ts). next.config 리디렉트로 하지 않는 까닭은 utm 을
  * 잃거나 같은 주소로 되도는 위험을 피하려는 것이다.
  */
-export function stripIntroParam(): void {
+function stripIntroParam() {
   const url = new URL(window.location.href);
   if (!url.searchParams.has("intro")) return;
   url.searchParams.delete("intro");
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
-type Feature = {
-  id: string;
-  kicker: string;
-  title: [string, string];
-  body: string;
-  bullets: string[];
-  appLabel: string;
-  shot: string;
-  shotAlt: string;
-};
+/** 어느 자리에서 어느 스토어를 눌렀는지 GA4 에 남긴다. */
+function trackDownloadClick({ target }: MouseEvent) {
+  const link = target instanceof Element && target.closest(`[${APP_DOWNLOAD_ATTR}]`);
+  if (!link) return;
+  const store = link.getAttribute(APP_DOWNLOAD_STORE_ATTR);
+  trackLandingDownloadClick(
+    link.getAttribute(APP_DOWNLOAD_ATTR) ?? "unknown",
+    store === "app_store" || store === "google_play" ? store : "auto",
+  );
+}
 
+/**
+ * 공개 홈(/). 앱을 쓰게 하는 소개와, 웹이 공식 창구라는 것을 함께 보인다(SOMA-834 웹 개편 v2).
+ * 앱 화면은 휴대폰 안 시연으로만 쓰고 앱 탭 구조를 옮기지 않는다. 문구는 이미 공개한 사실만 쓴다.
+ *
+ * 스크롤 뒤 구간 맞춤과 화면에 들어올 때 나타나기는 뺐다. 멈춘 뒤 페이지가 튀고 글이 늦게
+ * 보인다는 QA(2026-11-27) 때문이다. 스크롤은 브라우저 기본 그대로, 내용은 처음부터 보인다.
+ */
 export default function LandingClient() {
-  const appSectionHref = useAppDownloadHref("landing_app_section");
-  // 스크롤 뒤 구간 맞춤과 화면에 들어올 때 나타나기는 뺐다. 멈춘 뒤 페이지가 튀고 글이 늦게
-  // 보인다는 QA(2026-11-27) 때문이다. 스크롤은 브라우저 기본 그대로, 내용은 처음부터 보인다.
+  useEffect(stripIntroParam, []);
 
+  // 문서 캡처 단계에서 듣는다 — 다운로드 가로채기 스크립트가 곧바로 이동시키기 전에 먼저 받는다.
   useEffect(() => {
-    stripIntroParam();
+    document.addEventListener("click", trackDownloadClick, true);
+    return () => document.removeEventListener("click", trackDownloadClick, true);
   }, []);
-
-  // 어느 자리에서 어느 스토어를 눌렀는지 GA4 에 남긴다.
-  // 클릭은 문서 캡처 단계에서 듣는다 — 다운로드 가로채기 스크립트가 곧바로 이동시키기 전에 먼저 받는다.
-  useEffect(() => {
-    const onClick = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const download = target.closest(`[${APP_DOWNLOAD_ATTR}]`);
-      if (!download) return;
-      const store = download.getAttribute(APP_DOWNLOAD_STORE_ATTR);
-      trackLandingDownloadClick(
-        download.getAttribute(APP_DOWNLOAD_ATTR) ?? "unknown",
-        store === "app_store" || store === "google_play" ? store : "auto",
-      );
-    };
-    document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
-  }, []);
-
-  const features: Feature[] = [
-    {
-      id: "coaching",
-      kicker: "연기 코칭",
-      title: ["단정하지 않고,", "장면을 같이 봐요"],
-      body: "찍어 둔 연기 영상을 올리면 코치가 장면을 보고 질문해요. 답하다 보면 막힌 곳이 보이고, 대화가 끝나면 연습 노트가 남아요.",
-      bullets: ["영상 없이 말로 고민을 털어놔도 돼요", "다음 테이크에서 해 볼 것 하나를 정해 줘요"],
-      appLabel: "앱에서 코칭 받기",
-      shot: "/site/shot-note.jpg",
-      shotAlt: "앱의 연습 노트 화면",
-    },
-    {
-      id: "reading",
-      kicker: "대본 리딩",
-      title: ["혼자여도,", "대사는 오가요"],
-      body: "대본을 넣고 내 배역을 고르면 상대역 대사를 AI가 소리 내 읽어 줘요. 내 대사는 가리고 호흡을 맞춰 봐요.",
-      bullets: ["TXT·DOCX·PDF·HWP 파일이나 붙여넣기로 넣어요", "예시 대본으로 바로 시작할 수도 있어요"],
-      appLabel: "앱에서 리딩하기",
-      shot: "/site/shot-reading.jpg",
-      shotAlt: "앱의 대본 리딩 화면",
-    },
-    {
-      id: "challenge",
-      kicker: "챌린지",
-      title: ["이번 주 대사,", "다른 배우는 어떻게 했을까"],
-      body: "매주 공식 대사가 열려요. 같은 대사를 다른 배우들이 어떻게 연기했는지 보고, 나도 찍어서 올려요.",
-      bullets: ["참여·좋아요·댓글은 앱에서 해요"],
-      appLabel: "앱에서 참여하기",
-      shot: "/site/shot-challenge.jpg",
-      shotAlt: "앱의 챌린지 화면",
-    },
-  ];
-
-  const faq = HOME_FAQ.map((q) => findFaq(q)).filter((item) => item !== undefined);
 
   return (
     <div className="min-h-dvh break-keep bg-white text-[#191f28]">
@@ -142,25 +121,32 @@ export default function LandingClient() {
       <main>
         {/* 첫 화면과 아래 요약 줄을 한 구간으로 묶어 데스크톱에서 한 화면을 채운다. */}
         <div className="lg:flex lg:min-h-[calc(100dvh-72px)] lg:flex-col">
-          <section id="hero" className="bg-gradient-to-b from-white to-[#f5f9ff] lg:flex lg:flex-1 lg:items-center">
+          <section
+            id="hero"
+            className="bg-gradient-to-b from-white to-[#f5f9ff] lg:flex lg:flex-1 lg:items-center"
+          >
             <div className="mx-auto flex w-full max-w-[1200px] flex-col items-center gap-12 px-5 pb-0 pt-10 sm:px-8 lg:flex-row lg:gap-16 lg:pb-16 lg:pt-[72px]">
               <div className="w-full flex-1">
                 <p className="inline-flex rounded-full bg-[#eaf3fe] px-3.5 py-2 text-sm font-bold text-[#3268d8] sm:text-[15px]">
                   혼자 연습하는 배우를 위한 AI 코치
                 </p>
                 <h1 className="mt-5 text-[34px] font-extrabold leading-[1.25] tracking-[-0.04em] sm:text-5xl lg:text-[60px] lg:leading-[1.22]">
-                  내 연기를 같이 봐 줄<br className="hidden sm:block" /> 사람이 없을 때,{" "}
+                  내 연기를 같이 봐 줄
+                  <br className="hidden sm:block" /> 사람이 없을 때,{" "}
                   <span className="text-[#4880ee]">액터브</span>
                 </h1>
                 <p className="mt-5 text-base leading-[1.6] text-[#4e5968] sm:text-xl">
                   연기 영상을 올리면 코치가 장면을 보고 질문해요.
                   <br className="hidden sm:block" /> 대본을 넣으면 상대역 대사를 소리 내 읽어 줘요.
                 </p>
-
                 <HeroAppInstall />
               </div>
               <div className="relative h-[330px] w-[260px] shrink-0 overflow-hidden sm:h-[420px] lg:h-[560px] lg:w-[440px] lg:overflow-visible">
-                <Phone src="/site/shot-coach.jpg" alt="앱의 코칭 질문 대화 화면" className="absolute left-0 top-0 z-10 w-[260px] lg:w-[300px]" />
+                <Phone
+                  src="/site/shot-coach.jpg"
+                  alt="앱의 코칭 질문 대화 화면"
+                  className="absolute left-0 top-0 z-10 w-[260px] lg:w-[300px]"
+                />
                 <Phone
                   src="/site/shot-reading.jpg"
                   alt="앱의 대본 리딩 화면"
@@ -172,28 +158,37 @@ export default function LandingClient() {
 
           <div className="border-b border-[#edf0f3]">
             <ul className="mx-auto flex max-w-[1200px] flex-col items-center gap-2 px-5 py-6 text-[15px] font-semibold text-[#4e5968] sm:flex-row sm:justify-center sm:gap-14">
-              <li>코치가 <b className="text-[#191f28]">질문하며</b> 장면을 같이 봐요</li>
-              <li>상대역이 없어도 <b className="text-[#191f28]">대사가 오가요</b></li>
-              <li>매주 <b className="text-[#191f28]">공식 대사 챌린지</b></li>
+              <li>
+                코치가 <b className="text-[#191f28]">질문하며</b> 장면을 같이 봐요
+              </li>
+              <li>
+                상대역이 없어도 <b className="text-[#191f28]">대사가 오가요</b>
+              </li>
+              <li>
+                매주 <b className="text-[#191f28]">공식 대사 챌린지</b>
+              </li>
             </ul>
           </div>
         </div>
 
         {/* 기능 셋. 모든 구간이 같은 방식으로 내려가도록 고정·스크롤 연동 없이 글과 휴대폰을 나란히 둔다.
             데스크톱은 기능마다 좌우를 번갈아 둔다. */}
-        {features.map((f, i) => (
+        {FEATURES.map((f, i) => (
           <section
             key={f.id}
             id={f.id}
             aria-labelledby={`${f.id}-title`}
-            className={`scroll-mt-20 ${i % 2 === 1 ? "bg-[#f9fafb]" : ""}`}
+            className={`scroll-mt-20 ${i % 2 ? "bg-[#f9fafb]" : ""}`}
           >
             <div
-              className={`mx-auto flex max-w-[1200px] flex-col items-center gap-10 px-5 py-16 sm:px-8 lg:gap-[90px] lg:py-24 ${i % 2 === 1 ? "lg:flex-row-reverse" : "lg:flex-row"}`}
+              className={`mx-auto flex max-w-[1200px] flex-col items-center gap-10 px-5 py-16 sm:px-8 lg:gap-[90px] lg:py-24 ${i % 2 ? "lg:flex-row-reverse" : "lg:flex-row"}`}
             >
               <div className="w-full flex-1">
                 <p className="text-sm font-extrabold text-[#4880ee] sm:text-base">{f.kicker}</p>
-                <h2 id={`${f.id}-title`} className="mt-3 text-[26px] font-extrabold leading-[1.3] tracking-[-0.035em] sm:text-[42px]">
+                <h2
+                  id={`${f.id}-title`}
+                  className="mt-3 text-[26px] font-extrabold leading-[1.3] tracking-[-0.035em] sm:text-[42px]"
+                >
                   {f.title[0]}
                   <br />
                   {f.title[1]}
@@ -202,58 +197,69 @@ export default function LandingClient() {
                 <ul className="mt-5 space-y-2">
                   {f.bullets.map((b) => (
                     <li key={b} className="flex gap-2.5 text-[15px] text-[#333d4b] sm:text-base">
-                      <span aria-hidden="true" className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#4880ee]" />
+                      <span
+                        aria-hidden="true"
+                        className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#4880ee]"
+                      />
                       {b}
                     </li>
                   ))}
                 </ul>
                 <div className="mt-7 flex flex-wrap gap-2.5">
-                  <a
-                    href={appSectionHref}
-                    data-app-download="landing_app_section"
+                  <AppLink
+                    surface="landing_app_section"
                     className={`inline-flex h-12 items-center rounded-[14px] bg-[#4880ee] px-[18px] text-[15px] font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`}
                   >
                     {f.appLabel}
-                  </a>
+                  </AppLink>
                 </div>
               </div>
-              <Phone src={f.shot} alt={f.shotAlt} className="w-[240px] shrink-0 lg:w-[280px]" />
+              <Phone {...f.shot} className="w-[240px] shrink-0 lg:w-[280px]" />
             </div>
           </section>
         ))}
 
         <section aria-labelledby="price-title" className="bg-[#f9fafb]">
           <div className="mx-auto max-w-[1200px] px-5 py-16 sm:px-8 lg:py-24">
-            <h2 id="price-title" className="text-[26px] font-extrabold tracking-[-0.035em] sm:text-[38px]">
+            <h2
+              id="price-title"
+              className="text-[26px] font-extrabold tracking-[-0.035em] sm:text-[38px]"
+            >
               무료로 시작하고, 더 하고 싶을 때 Pro
             </h2>
-            <p className="mt-3 text-base text-[#4e5968] sm:text-[17px]">무료로도 매일 코칭을 받아요. Pro는 횟수 제한 없이, 상위 AI 모델로 더 자세히 코칭해요.</p>
+            <p className="mt-3 text-base text-[#4e5968] sm:text-[17px]">
+              무료로도 매일 코칭을 받아요. Pro는 횟수 제한 없이, 상위 AI 모델로 더 자세히 코칭해요.
+            </p>
             <div className="mt-8 grid gap-4 md:grid-cols-2 md:gap-5">
               <div className="rounded-3xl border border-[#e5e8eb] bg-white p-6 sm:p-[30px]">
                 <h3 className="text-lg font-extrabold">무료</h3>
                 <p className="mt-2 text-[34px] font-extrabold tracking-[-0.03em]">0원</p>
                 <p className="text-[13.5px] text-[#6b7684]">카드 등록 없이 무료로 써요</p>
-                <ul className="mt-5 divide-y divide-[#edf0f3] border-t border-[#edf0f3] text-[15.5px] text-[#333d4b]">
-                  <li className="py-2.5">코칭 하루 3회</li>
-                  <li className="py-2.5">리딩 대본 3개 보관</li>
-                  <li className="py-2.5">챌린지 참여·시청·댓글</li>
-                </ul>
+                <FeatureList
+                  items={["코칭 하루 3회", "리딩 대본 3개 보관", "챌린지 참여·시청·댓글"]}
+                />
               </div>
               <div className="rounded-3xl border-2 border-[#4880ee] bg-[#f5f9ff] p-6 sm:p-[30px]">
                 <h3 className="text-lg font-extrabold">Pro</h3>
                 <p className="mt-2 text-[34px] font-extrabold tracking-[-0.03em]">
-                  월 {MONTHLY_PRICE} <span className="text-base font-semibold text-[#6b7684]">부가세 포함</span>
+                  월 {MONTHLY_PRICE}{" "}
+                  <span className="text-base font-semibold text-[#6b7684]">부가세 포함</span>
                 </p>
                 <p className="text-[13.5px] text-[#6b7684]">{WEB_PLAN_NOTE}</p>
-                <ul className="mt-5 divide-y divide-[#edf0f3] border-t border-[#edf0f3] text-[15.5px] text-[#333d4b]">
-                  <li className="py-2.5">코칭 횟수 제한 없음</li>
-                  <li className="py-2.5">리딩 대본 개수 제한 없음</li>
-                  <li className="py-2.5">상위 AI 모델·습관을 기억하는 코칭·더 자세한 코칭 노트</li>
-                  <li className="py-2.5">리딩 발음 보고서</li>
-                </ul>
+                <FeatureList
+                  items={[
+                    "코칭 횟수 제한 없음",
+                    "리딩 대본 개수 제한 없음",
+                    "상위 AI 모델·습관을 기억하는 코칭·더 자세한 코칭 노트",
+                    "리딩 발음 보고서",
+                  ]}
+                />
               </div>
             </div>
-            <Link href="/pricing" className={`mt-5 inline-block rounded text-[15px] font-bold text-[#3268d8] hover:underline ${FOCUS}`}>
+            <Link
+              href="/pricing"
+              className={`mt-5 inline-block rounded text-[15px] font-bold text-[#3268d8] hover:underline ${FOCUS}`}
+            >
               요금·해지·환불 자세히 보기 →
             </Link>
           </div>
@@ -262,10 +268,17 @@ export default function LandingClient() {
         <section aria-labelledby="faq-title">
           <div className="mx-auto flex max-w-[1200px] flex-col gap-8 px-5 py-16 sm:px-8 lg:flex-row lg:gap-20 lg:py-24">
             <div className="lg:w-[340px]">
-              <h2 id="faq-title" className="text-[26px] font-extrabold tracking-[-0.035em] sm:text-[38px]">자주 묻는 질문</h2>
+              <h2
+                id="faq-title"
+                className="text-[26px] font-extrabold tracking-[-0.035em] sm:text-[38px]"
+              >
+                자주 묻는 질문
+              </h2>
               <div className="mt-6 rounded-[18px] bg-[#f9fafb] p-[22px]">
                 <p className="text-base font-extrabold">답을 못 찾았나요?</p>
-                <p className="mt-1.5 text-sm leading-6 text-[#6b7684]">로그인하지 않아도 문의를 남길 수 있어요.</p>
+                <p className="mt-1.5 text-sm leading-6 text-[#6b7684]">
+                  로그인하지 않아도 문의를 남길 수 있어요.
+                </p>
                 <Link
                   href="/help"
                   className={`mt-3.5 inline-flex h-11 items-center rounded-xl bg-[#4880ee] px-4 text-[15px] font-bold text-white ${FOCUS}`}
@@ -275,35 +288,32 @@ export default function LandingClient() {
               </div>
             </div>
             <div className="flex-1">
-              {faq.map((item) => (
-                <details key={item.q} className="group border-b border-[#e5e8eb]">
-                  <summary className={`flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-base font-bold sm:text-lg ${FOCUS}`}>
-                    {item.q}
-                    <span aria-hidden="true" className="text-[22px] font-normal text-[#8b95a1] transition group-open:rotate-45">+</span>
-                  </summary>
-                  <p className="pb-5 text-[15.5px] leading-[1.65] text-[#4e5968]">{item.a}</p>
-                </details>
+              {HOME_FAQ.map(({ q, a }) => (
+                <FaqItem key={q} q={q} a={a} />
               ))}
             </div>
           </div>
         </section>
-
       </main>
       <div>
         <section aria-labelledby="band-title" className="px-5 pb-16 sm:px-8 lg:pb-24">
           <div className="mx-auto flex max-w-[1200px] flex-col gap-6 rounded-[32px] bg-[#1e2430] px-7 py-10 text-white lg:flex-row lg:items-center lg:gap-10 lg:px-16 lg:py-[52px]">
             <div className="flex-1">
-              <h2 id="band-title" className="text-[26px] font-extrabold leading-[1.3] tracking-[-0.03em] sm:text-4xl">
+              <h2
+                id="band-title"
+                className="text-[26px] font-extrabold leading-[1.3] tracking-[-0.03em] sm:text-4xl"
+              >
                 오늘 찍은 연기,
                 <br />
                 코치와 같이 봐요
               </h2>
               <p className="mt-2.5 text-base text-[#b9c1cc] sm:text-[17px]">
-                앱은 무료예요.<span className="hidden lg:inline"> 휴대폰 카메라로 QR을 찍어 주세요.</span>
+                앱은 무료예요.
+                <span className="hidden lg:inline"> 휴대폰 카메라로 QR을 찍어 주세요.</span>
               </p>
             </div>
             <div className="hidden lg:block">
-              <Qr size={128} />
+              <AppQr size={128} />
             </div>
             <StoreBadges surface="landing_cta" className="lg:flex-col" />
           </div>

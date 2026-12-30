@@ -3,10 +3,7 @@ import {
   loadAdmissionsStatic,
   toAdmissionsListPayload,
 } from "@/features/admissions/admissions-static";
-import {
-  buildAdmissionsBreadcrumbJsonLd,
-  buildOrganizationJsonLd,
-} from "@/lib/seo/json-ld";
+import { buildAdmissionsBreadcrumbJsonLd, buildOrganizationJsonLd } from "@/lib/seo/json-ld";
 import { JsonLd } from "@/lib/seo/json-ld-scripts";
 import { buildAdmissionsIndexMetadata } from "@/lib/seo/site-metadata";
 
@@ -16,14 +13,9 @@ export const metadata = buildAdmissionsIndexMetadata();
 export default function Page() {
   // 목록에 필요한 값만 넘긴다 — 넘긴 값이 통째로 HTML에 실린다(admissions-static 참고).
   const payload = toAdmissionsListPayload(loadAdmissionsStatic());
-  const jsonLdValues = [
-    buildAdmissionsBreadcrumbJsonLd(),
-    buildOrganizationJsonLd(),
-  ];
-
   return (
     <>
-      <JsonLd values={jsonLdValues} />
+      <JsonLd values={[buildAdmissionsBreadcrumbJsonLd(), buildOrganizationJsonLd()]} />
       <AdmissionsPage payload={payload} />
     </>
   );

@@ -1,10 +1,10 @@
 // app.audition — /auditions 화면을 실제로 그려, 공용 상단 바로 들어온 방문자가 공고를 받아 보고, 검색·분야·조건으로
 // 좁히고, 찜·봤음을 이 브라우저에 남기는 흐름을 본다. 순수 계산은 auditions.test.mjs 가 본다.
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 import { resetNavigation } from "./fixtures/features-next-shims.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
@@ -95,6 +95,7 @@ afterEach(() => {
   window.document.removeEventListener("click", blockNavigation);
   globalThis.fetch = originalFetch;
   window.localStorage.clear();
+  mock.timers.reset();
 });
 
 test("app.audition: 공용 상단 바 아래에서 공고를 로그인 없이 받아 마감 구간별로 보여 준다", async () => {
@@ -131,6 +132,60 @@ test("app.audition: 공용 상단 바 아래에서 공고를 로그인 없이 �
     within(screen.getByLabelText("분야")).getAllByRole("button").map((chip) => chip.textContent),
     ["전체 3", "영화·드라마 1", "연극 1", "뮤지컬 1"],
   );
+});
+
+/** 2026-10-08 저녁 7시(한국)에 화면을 열고 공고가 그려질 때까지 기다린 뒤 본문의 HTML 을 준다. */
+async function openOn8October(items, collected_at = null) {
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-08T10:00:00Z") });
+  serve(() => jsonResponse({ items, collected_at }));
+  render(h(AuditionsPage));
+  await screen.findByText(new RegExp(`^지원 가능 ${items.length}건`));
+  return screen.getByRole("main");
+}
+
+test("app.audition: 공고는 마감 구간으로 묶이고 원문을 새 탭으로 연다", async () => {
+  const main = await openOn8October(
+    [
+      posting({ id: "a", title: "<b>단편영화</b> 주연", category: "short_film", pay_text: "회당 30만원", apply_end: "2026-10-10", posted_on: "2026-10-08" }),
+      posting({ id: "b", apply_end: null, posted_on: "2026-10-07", source_url: "https://emk.co.kr/n/2" }),
+    ],
+    "2026-10-08T07:00:00Z",
+  );
+  for (const expected of [
+    "이번 주 마감",
+    "마감일은 원문 확인",
+    "D-2",
+    "NEW",
+    "출연료 회당 30만원",
+    "단편영화",
+    "3시간 전 수집",
+    "원문에서 확인",
+  ]) {
+    assert.equal(main.textContent.includes(expected), true, expected);
+  }
+  // 외부 제목은 글자로만 — 태그로 풀리지 않는다.
+  assert.equal(main.querySelector("b"), null);
+  assert.equal(within(main).getByText("<b>단편영화</b> 주연").tagName, "P");
+  const anchors = within(main).getAllByRole("link");
+  assert.equal(anchors.length, 2);
+  for (const anchor of anchors) {
+    assert.equal(anchor.getAttribute("target"), "_blank");
+    assert.equal(anchor.getAttribute("rel"), "noopener noreferrer");
+  }
+});
+
+test("app.audition: 모르는 분야는 기타로 보이고, 출연료(수집 때 남은 부호 포함)·게시일이 없으면 그 줄을 비운다", async () => {
+  for (const pay_text of [null, "."]) {
+    const main = await openOn8October([
+      posting({ title: "[연극] 낭독극 배우 모집", category: "hologram", pay_text, apply_end: "2026-10-10", posted_on: null }),
+    ]);
+    assert.equal(
+      within(main).getByRole("link").textContent,
+      "D-2" + "10/10 마감" + "기타" + "OTR" + "[연극] 낭독극 배우 모집",
+    );
+    cleanup();
+    mock.timers.reset();
+  }
 });
 
 test("app.audition: 검색·분야·조건으로 좁히고 필터 초기화로 되돌린다", async () => {

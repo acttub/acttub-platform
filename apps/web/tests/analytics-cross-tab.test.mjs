@@ -7,7 +7,7 @@ import { registerHooks } from "node:module";
 import { afterEach, before, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { mountProbe as mount, react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 import { sdk } from "./fixtures/posthog-js.mjs";
 import { tokenPair } from "./fixtures/account-token.mjs";
 
@@ -18,7 +18,7 @@ process.env.NEXT_PUBLIC_POSTHOG_LOCAL = "1";
 
 // 앱 라우터 밖에서는 usePathname 이 돌지 않는다. 화면 하나에 머무는 것으로 둔다.
 const navigationMockUrl = `data:text/javascript,${encodeURIComponent(`
-export const usePathname = () => "/home";
+export const usePathname = () => globalThis.__analyticsPath ?? "/home";
 `)}`;
 
 // SDK 의 네트워크가 아니라 우리가 켜고 끄는지만 본다(analytics-posthog.test.mjs 와 같은 SDK 대역).
@@ -50,7 +50,7 @@ before(async () => {
 
 const originalFetch = globalThis.fetch;
 let entryCalls;
-let probe;
+const { render, cleanup } = await import("@testing-library/react");
 
 function serveGrantedEntry() {
   entryCalls = [];
@@ -100,7 +100,7 @@ function optedOut() {
 
 /** 계측이 켜진 채로 <Analytics /> 를 띄우고, 그 뒤의 조회만 세도록 기록을 비운다. */
 async function mountMeasuring() {
-  probe = mount(Analytics);
+  render(react.createElement(Analytics));
   await react.act(async () => {
     await analyticsConsentGate.check();
   });
@@ -116,12 +116,19 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  probe?.unmount();
-  probe = undefined;
+  delete globalThis.__analyticsPath;
+  cleanup();
   analyticsConsentGate.suspend();
   globalThis.fetch = originalFetch;
   clearTokens();
   window.localStorage.clear();
+});
+
+test("게시글 공유는 세션이 있어도 열 때와 탭 복귀 때 동의 API를 부르지 않는다", async () => {
+  globalThis.__analyticsPath = "/post/6f1c2d8e-3b1a-4c55-9a7e-0b2f4d6a8c10";
+  render(react.createElement(Analytics));
+  await react.act(async () => becomeVisible());
+  assert.deepEqual(entryCalls, []);
 });
 
 test("계측 I-6: 다른 탭이 무관한 키를 써도 서버에 다시 묻지 않고 계측도 끊기지 않는다", async () => {
@@ -183,8 +190,7 @@ test("계측 I-6: 다른 회원이 로그인하면 이 탭이든 다른 탭이�
 
     assert.equal(optedOut(), true);
     assert.deepEqual(entryCalls, []);
-    probe.unmount();
-    probe = undefined;
+    cleanup();
   }
 });
 
@@ -212,8 +218,7 @@ test("계측 I-6: 탭이 다시 보일 때는 서버에 다시 묻는다 — 묻
 
 test("계측 I-6: 화면을 떠나면 다른 탭의 변화를 더 듣지 않는다", async () => {
   await mountMeasuring();
-  probe.unmount();
-  probe = undefined;
+  cleanup();
 
   fromAnotherTab(REFRESH_KEY, tokenPair("guest-1").refresh_token, null);
 

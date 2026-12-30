@@ -1,17 +1,16 @@
 // 블로그 글 모델. API(/v2/blog/posts)의 응답과 내장 글(기존 가이드)이 같은 모양으로 합쳐진다.
+import { kstDayKey } from "@acttub/shared/kst";
 
-export const BLOG_CATEGORIES = ["practice", "admissions", "audition", "news"] as const;
-export type BlogCategory = (typeof BLOG_CATEGORIES)[number];
-
-export const BLOG_CATEGORY_LABEL: Record<BlogCategory, string> = {
+export const BLOG_CATEGORY_LABEL = {
   practice: "연습법",
   admissions: "입시",
   audition: "오디션",
   news: "액터브 소식",
 };
+export type BlogCategory = keyof typeof BLOG_CATEGORY_LABEL;
+export const BLOG_CATEGORIES = Object.keys(BLOG_CATEGORY_LABEL) as BlogCategory[];
 
 export const BLOG_APP_CTAS = ["coaching", "reading", "challenge", "none"] as const;
-export type BlogAppCta = (typeof BLOG_APP_CTAS)[number];
 
 export type BlogPostSummary = {
   slug: string;
@@ -24,33 +23,17 @@ export type BlogPostSummary = {
   readingMinutes: number;
 };
 
-export type BlogPostBody =
-  | { kind: "markdown"; markdown: string }
-  | { kind: "guide"; slug: string };
-
 export type BlogPost = BlogPostSummary & {
   authorName: string;
-  appCta: BlogAppCta;
-  body: BlogPostBody;
+  appCta: (typeof BLOG_APP_CTAS)[number];
+  body: { kind: "markdown"; markdown: string } | { kind: "guide"; slug: string };
 };
 
-export function isBlogCategory(value: unknown): value is BlogCategory {
-  return typeof value === "string" && (BLOG_CATEGORIES as readonly string[]).includes(value);
+export function filterByCategory(posts: readonly BlogPostSummary[], category: BlogCategory | null) {
+  return posts.filter((post) => !category || post.category === category);
 }
 
-export function filterByCategory<T extends { category: BlogCategory }>(
-  posts: readonly T[],
-  category: BlogCategory | null,
-): T[] {
-  return category ? posts.filter((post) => post.category === category) : [...posts];
-}
-
-/** "연습법 · 2026.10.31 · 4분" 에서 쓰는 날짜. 한국 날짜로 맞춘다. */
-export function formatPostDate(iso: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso.replaceAll("-", ".");
-  const kst = new Date(Date.parse(iso) + 9 * 3600_000);
-  const y = kst.getUTCFullYear();
-  const m = String(kst.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(kst.getUTCDate()).padStart(2, "0");
-  return `${y}.${m}.${d}`;
+/** "2026.10.31 · 4분". 한국 날짜로 맞춘다. */
+export function postMeta(post: BlogPostSummary): string {
+  return `${kstDayKey(post.publishedAt).replaceAll("-", ".")} · ${post.readingMinutes}분`;
 }

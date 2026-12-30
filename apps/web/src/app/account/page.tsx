@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { AccountView } from "@/features/account/account-view";
 import { SiteFooter, SiteHeader } from "@/features/site/site-chrome";
+import { TextLink } from "@/features/site/text-link";
 import { buildNoindexMetadata } from "@/lib/seo/site-metadata";
 
 export const metadata = buildNoindexMetadata("내 계정·계정 삭제 안내");
@@ -28,11 +28,11 @@ export default function AccountPage() {
             <li>회원 탈퇴를 누르고 한 번 더 확인해요.</li>
           </ol>
           <p className="mt-3 text-[15px] leading-7 text-[#4e5968]">
-            웹에서는 <Link href="/login?next=/account" className="font-semibold text-[#3182f6]">로그인</Link>한 뒤 이 화면 아래쪽의 회원 탈퇴에서 할 수 있어요.
+            웹에서는 <TextLink href="/login?next=/account">로그인</TextLink>한 뒤 이 화면 아래쪽의 회원 탈퇴에서 할 수 있어요.
           </p>
           <p className="mt-3 text-[15px] leading-7 text-[#4e5968]">
             앱을 쓸 수 없으면 가입한 로그인 방식(구글·애플·카카오·네이버)과 함께{" "}
-            <Link href="/help/contact" className="font-semibold text-[#3182f6]">문의하기</Link>로 삭제를 요청해 주세요.
+            <TextLink href="/help/contact">문의하기</TextLink>로 삭제를 요청해 주세요.
           </p>
           <h3 className="mt-8 text-base font-extrabold">삭제하면 이렇게 돼요</h3>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-[15px] leading-7 text-[#4e5968]">

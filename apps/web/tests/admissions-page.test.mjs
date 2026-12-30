@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react } from "./mount-probe.mjs";
+import { react } from "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 // 기기 시간대와 상관없이 한국 날짜로 센다.

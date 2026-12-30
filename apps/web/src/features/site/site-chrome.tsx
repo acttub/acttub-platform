@@ -6,9 +6,11 @@ import { useState } from "react";
 
 import wordmark from "@/assets/acttub-wordmark.png";
 import { AccountLink } from "@/features/auth/account-link";
-import { useAppDownloadHref } from "@/features/app-download/app-download-button";
+import { AppLink } from "@/features/app-download/app-download-button";
 import { StoreBadges } from "@/features/app-download/store-badges";
 import { BusinessInfo } from "@/features/business-info/business-info";
+
+import { FOCUS, HomeLogo } from "./ui";
 
 /**
  * 공개 페이지(홈·고객센터·요금)가 함께 쓰는 머리와 바닥(SOMA-834 웹 개편).
@@ -21,26 +23,20 @@ export const SITE_NAV = [
 
 type NavKey = "home" | "help" | "pricing" | "blog";
 
-const FOCUS =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4880ee]";
-
 export function SiteHeader({ current = "home" }: { current?: NavKey }) {
   const [open, setOpen] = useState(false);
-  const appHref = useAppDownloadHref("landing_header");
 
   // 흐림(backdrop-blur)은 스크롤할 때마다 뒤를 다시 그려 버벅임의 원인이 돼서 쓰지 않는다.
   return (
     <header className="sticky top-0 z-30 border-b border-[#edf0f3] bg-white">
       <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-10 px-5 sm:h-[72px] sm:px-8">
-        <Link href="/" aria-label="ACTTUB 홈" className={`shrink-0 rounded ${FOCUS}`}>
-          <Image src={wordmark} alt="Acttub" priority className="h-6 w-auto sm:h-7" />
-        </Link>
+        <HomeLogo className={`shrink-0 rounded ${FOCUS}`} />
         <nav aria-label="주요 메뉴" className="hidden items-center gap-7 text-[15px] font-semibold text-[#4e5968] lg:flex">
           {SITE_NAV.map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              aria-current={(current === "pricing" && item.href === "/pricing") || (current === "blog" && item.href === "/blog") ? "page" : undefined}
+              aria-current={item.href === `/${current}` ? "page" : undefined}
               className={`rounded transition hover:text-[#191f28] aria-[current=page]:text-[#191f28] ${FOCUS}`}
             >
               {item.label}
@@ -59,13 +55,12 @@ export function SiteHeader({ current = "home" }: { current?: NavKey }) {
             className={`shrink-0 rounded text-sm font-semibold text-[#4e5968] transition hover:text-[#191f28] lg:text-[15px] ${FOCUS}`}
             memberClassName={`hidden shrink-0 rounded text-[15px] font-bold text-[#191f28] lg:inline ${FOCUS}`}
           />
-          <a
-            href={appHref}
-            data-app-download="landing_header"
+          <AppLink
+            surface="landing_header"
             className={`hidden h-11 items-center rounded-[14px] bg-[#e8f3ff] px-[18px] text-[15px] font-bold text-[#1b64da] transition hover:bg-[#d9eaff] lg:inline-flex ${FOCUS}`}
           >
             앱 받기
-          </a>
+          </AppLink>
           <button
             type="button"
             aria-expanded={open}
@@ -91,56 +86,44 @@ export function SiteHeader({ current = "home" }: { current?: NavKey }) {
               </li>
             ))}
           </ul>
-          <a
-            href={appHref}
-            data-app-download="landing_header"
+          <AppLink
+            surface="landing_header"
             className={`mt-3 flex h-12 items-center justify-center rounded-[14px] bg-[#e8f3ff] text-base font-bold text-[#1b64da] ${FOCUS}`}
           >
             앱 받기
-          </a>
+          </AppLink>
         </nav>
       ) : null}
     </header>
   );
 }
 
-const FOOTER_GROUPS = [
-  {
-    title: "서비스",
-    links: [
-      { href: "/#reading", label: "대본 리딩" },
-      { href: "/#coaching", label: "연기 코칭" },
-      { href: "/#challenge", label: "챌린지" },
-      { href: "/admissions", label: "입시·오디션 정보" },
-    ],
+/** 묶음 이름 → 링크 글 → 주소 */
+const FOOTER_GROUPS = {
+  서비스: {
+    "대본 리딩": "/#reading",
+    "연기 코칭": "/#coaching",
+    챌린지: "/#challenge",
+    "입시·오디션 정보": "/admissions",
   },
-  {
-    title: "이용·결제",
-    links: [
-      { href: "/pricing", label: "요금" },
-      { href: "/refund", label: "해지·환불 정책" },
-      { href: "/account", label: "내 계정" },
-      { href: "/signup", label: "회원가입" },
-    ],
+  "이용·결제": {
+    요금: "/pricing",
+    "해지·환불 정책": "/refund",
+    "내 계정": "/account",
+    회원가입: "/signup",
   },
-  {
-    title: "고객지원",
-    links: [
-      { href: "/help#notice", label: "공지" },
-      { href: "/help#faq", label: "자주 묻는 질문" },
-      { href: "/help/contact", label: "문의하기" },
-      { href: "/account#delete", label: "계정 삭제" },
-    ],
+  고객지원: {
+    공지: "/help#notice",
+    "자주 묻는 질문": "/help#faq",
+    문의하기: "/help/contact",
+    "계정 삭제": "/account#delete",
   },
-  {
-    title: "정책",
-    links: [
-      { href: "/terms", label: "이용약관" },
-      { href: "/privacy", label: "개인정보 처리방침" },
-      { href: "/blog", label: "블로그" },
-    ],
+  정책: {
+    이용약관: "/terms",
+    "개인정보 처리방침": "/privacy",
+    블로그: "/blog",
   },
-] as const;
+};
 
 export function SiteFooter({ showBadges = true }: { showBadges?: boolean }) {
   return (
@@ -153,14 +136,14 @@ export function SiteFooter({ showBadges = true }: { showBadges?: boolean }) {
             {showBadges ? <StoreBadges surface="landing_cta" className="mt-4" /> : null}
           </div>
           <div className="grid flex-1 grid-cols-2 gap-8 sm:grid-cols-4">
-            {FOOTER_GROUPS.map((group) => (
-              <div key={group.title}>
-                <h2 className="text-sm font-extrabold text-[#333d4b]">{group.title}</h2>
+            {Object.entries(FOOTER_GROUPS).map(([title, links]) => (
+              <div key={title}>
+                <h2 className="text-sm font-extrabold text-[#333d4b]">{title}</h2>
                 <ul className="mt-3 space-y-2.5">
-                  {group.links.map((link) => (
-                    <li key={link.href}>
-                      <Link href={link.href} className={`rounded text-sm text-[#6b7684] transition hover:text-[#191f28] ${FOCUS}`}>
-                        {link.label}
+                  {Object.entries(links).map(([label, href]) => (
+                    <li key={href}>
+                      <Link href={href} className={`rounded text-sm text-[#6b7684] transition hover:text-[#191f28] ${FOCUS}`}>
+                        {label}
                       </Link>
                     </li>
                   ))}

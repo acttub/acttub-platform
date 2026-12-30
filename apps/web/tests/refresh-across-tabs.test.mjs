@@ -9,8 +9,9 @@ import { openIn } from "./fixtures/fresh-document.mjs";
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
 const { refreshAccessToken } = await import("../src/lib/auth/refresh.ts");
-const { onGuestEnded } = await import("../src/lib/auth/session-events.ts");
-const { clearTokens, getAccessToken, getRefreshToken, setTokens } = await import("../src/lib/auth/token-store.ts");
+const { clearTokens, getAccessToken, getRefreshToken, setTokens, subscribeAuthChange } = await import(
+  "../src/lib/auth/token-store.ts"
+);
 
 const originalFetch = globalThis.fetch;
 const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -24,7 +25,7 @@ let stopListening;
 beforeEach(() => {
   clearTokens();
   events = [];
-  stopListening = onGuestEnded(() => events.push("guest-ended"));
+  stopListening = subscribeAuthChange(() => events.push("guest-ended"));
 });
 
 afterEach(() => {

@@ -1,17 +1,17 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useSyncExternalStore } from "react";
-import { clearLoginExpired, isLoginExpired, subscribeLoginExpired } from "@/lib/auth/login-expired";
 
-export { clearLoginExpired };
+import { clearLoginExpired, isLoginExpired } from "@/lib/auth/login-expired";
+import { subscribeAuthChange } from "@/lib/auth/token-store";
+import { useBrowserValue } from "@/lib/react/use-browser-value";
 
 /**
  * 루트 레이아웃에 한 번 놓는다. 회원 로그인이 풀렸을 때만 화면 위에 한 줄 안내를 띄운다.
  * 다시 로그인하면 지금 화면으로 돌아온다.
  */
 export function LoginExpiredNoticeHost() {
-  const expired = useSyncExternalStore(subscribeLoginExpired, isLoginExpired, () => false);
+  const expired = useBrowserValue(isLoginExpired, subscribeAuthChange);
   const pathname = usePathname();
   if (!expired || pathname === "/login" || pathname === "/signup" || pathname?.startsWith("/auth/")) return null;
   const next = typeof window === "undefined" ? pathname : `${window.location.pathname}${window.location.search}`;

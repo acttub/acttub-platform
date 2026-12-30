@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useBrowserValue } from "@/lib/react/use-browser-value";
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener("popstate", onChange);
@@ -12,9 +12,5 @@ function subscribe(onChange: () => void): () => void {
  * 복제하지 않는다. 실제 허용목록과 검증은 store-links의 순수 함수가 맡는다.
  */
 export function useCampaignSearch(): string {
-  return useSyncExternalStore(
-    subscribe,
-    () => window.location.search,
-    () => "",
-  );
+  return useBrowserValue(() => window.location.search, subscribe) ?? "";
 }

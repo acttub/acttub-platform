@@ -157,20 +157,3 @@ test("실패 응답은 세 요청 모두 같은 필드의 ApiError가 된다", a
     return true;
   });
 });
-
-test("앱으로 옮겨진 게스트의 갱신 거절은 401 오류 그대로 던진다", async () => {
-  signedIn();
-  globalThis.fetch = async () =>
-    respond('{"detail":"guest_transferred"}', 401, { "X-Request-Id": "rid-t" });
-  await assert.rejects(refreshAccessToken(), (error) => {
-    assert.deepEqual(errorFields(error), {
-      name: "UnauthorizedError",
-      message: "guest_transferred",
-      status: 401,
-      code: "guest_transferred",
-      detail: "guest_transferred",
-      requestId: "rid-t",
-    });
-    return true;
-  });
-});

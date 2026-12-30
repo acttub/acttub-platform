@@ -4,7 +4,9 @@
  * 서버가 지금 지원할 수 있는 공고만 내려준다(열림 계산은 서버 몫). 여기는 D-day, 마감 구간, 분야 묶음, 검색,
  * 필터뿐이다. 이름과 문구, 찜 저장은 각 앱에 둔다.
  */
-import { DAY_MS } from './kst.ts';
+import { daysUntil } from './kst.ts';
+
+export { daysUntil };
 
 /** 계산이 읽는 칸만. 서버가 칸을 늘려도 계산은 그대로다. */
 export type AuditionRow = {
@@ -26,16 +28,8 @@ export function normalizeAuditions<T>(
   return { items: payload?.items ?? [], collected_at: payload?.collected_at ?? null };
 }
 
-/** target까지 남은 날. 오늘이면 0, 지났으면 음수, 날짜가 없거나 못 읽으면 null. */
-export function daysUntil(target: string | null | undefined, today: string): number | null {
-  if (!target) return null;
-  const diff = Date.parse(`${target}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`);
-  if (Number.isNaN(diff)) return null;
-  return Math.round(diff / DAY_MS);
-}
-
 /** 분야 칩. 순서가 곧 칩 순서다. 이름은 각 앱이 붙인다. */
-export const AUDITION_GROUPS = [
+const AUDITION_GROUPS = [
   { key: 'all', categories: [] },
   { key: 'screen', categories: ['film', 'short_film', 'drama', 'web_drama'] },
   { key: 'shortForm', categories: ['short_form'] },
@@ -49,29 +43,23 @@ export type AuditionGroupKey = (typeof AUDITION_GROUPS)[number]['key'];
 
 /** 공고 분야 → 칩. 모르는 분야는 기타 — 서버가 분야를 늘려도 공고가 사라지지 않는다. */
 export function groupOf(category: string): Exclude<AuditionGroupKey, 'all'> {
-  for (const group of AUDITION_GROUPS) {
-    if ((group.categories as readonly string[]).includes(category)) {
-      return group.key as Exclude<AuditionGroupKey, 'all'>;
-    }
-  }
-  return 'other';
+  const group = AUDITION_GROUPS.find(({ categories }) =>
+    (categories as readonly string[]).includes(category),
+  );
+  return (group?.key ?? 'other') as Exclude<AuditionGroupKey, 'all'>;
 }
 
 /** 칩마다 건수. 0건 칩은 빼되 「전체」는 늘 남긴다. */
 export function groupCounts(items: AuditionRow[]): { key: AuditionGroupKey; count: number }[] {
-  const counts = new Map<AuditionGroupKey, number>();
-  for (const item of items) {
-    const key = groupOf(item.category);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
+  const groups = items.map(({ category }) => groupOf(category));
   return AUDITION_GROUPS.map(({ key }) => ({
     key,
-    count: key === 'all' ? items.length : (counts.get(key) ?? 0),
+    count: key === 'all' ? items.length : groups.filter((group) => group === key).length,
   })).filter(({ key, count }) => key === 'all' || count > 0);
 }
 
 /** 이번 주(≤7일) / 2주 안(≤14일) / 여유 있음 / 마감일 원문 확인. 화면의 섹션 순서와 같다. */
-export const DEADLINE_BUCKETS = ['week', 'twoWeeks', 'later', 'unknown'] as const;
+const DEADLINE_BUCKETS = ['week', 'twoWeeks', 'later', 'unknown'] as const;
 export type DeadlineBucket = (typeof DEADLINE_BUCKETS)[number];
 
 export function deadlineBucket(posting: AuditionRow, today: string): DeadlineBucket {
@@ -84,50 +72,43 @@ export function deadlineBucket(posting: AuditionRow, today: string): DeadlineBuc
 
 /** 보여 줄 출연료 글. 글자·숫자가 하나도 없으면(「.」「-」처럼 수집 때 남은 부호) 없는 것으로 본다(1.2.0 QA 12/1). */
 export function payText(posting: Pick<AuditionRow, 'pay_text'>): string | null {
-  const text = posting.pay_text?.trim();
-  if (!text || !/[\p{L}\p{N}]/u.test(text)) return null;
-  return text;
+  const text = posting.pay_text?.trim() ?? '';
+  return /[\p{L}\p{N}]/u.test(text) ? text : null;
 }
 
 /** 출연료가 적혀 있는지. 「협의」는 금액이 아니다. */
 export function hasPay(posting: AuditionRow): boolean {
   const text = payText(posting);
-  if (!text) return false;
-  return !text.startsWith('협의');
+  return text !== null && !text.startsWith('협의');
 }
 
 /** 게시 1일 이내면 NEW. */
 export function isNewPosting(posting: AuditionRow, today: string): boolean {
   const days = daysUntil(posting.posted_on, today);
-  return days !== null && days >= -1 && days <= 0;
+  return days === 0 || days === -1;
 }
 
 /** 검색 — 제목·출연료 문구·출처 이름. 공백으로 나눈 말이 모두 들어 있어야 남긴다. */
 export function matchesAuditionQuery(posting: AuditionRow, query: string): boolean {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return true;
-  const hay = [posting.title, posting.pay_text ?? '', posting.source_name].join(' ').toLowerCase();
-  return words.every((word) => hay.includes(word));
+  const text = [posting.title, posting.pay_text, posting.source_name].join(' ').toLowerCase();
+  return query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
 }
 
-export type AuditionFilters = {
-  query: string;
-  group: AuditionGroupKey;
-  /** 7일 안에 마감 */
-  week: boolean;
-  /** 출연료 명시 */
-  paid: boolean;
-  /** 찜한 공고 */
-  starred: boolean;
-};
-
-export const EMPTY_AUDITION_FILTERS: AuditionFilters = {
+export const EMPTY_AUDITION_FILTERS = {
   query: '',
-  group: 'all',
+  group: 'all' as AuditionGroupKey,
+  /** 7일 안에 마감 */
   week: false,
+  /** 출연료 명시 */
   paid: false,
+  /** 찜한 공고 */
   starred: false,
 };
+export type AuditionFilters = typeof EMPTY_AUDITION_FILTERS;
 
 /**
  * 필터를 건다. 마감일이 이미 지난 공고는 늘 뺀다 — 서버는 열린 것만 주지만, 화면을 연 채
@@ -141,12 +122,14 @@ export function filterAuditions<T extends AuditionRow>(
 ): T[] {
   return items.filter((item) => {
     const days = daysUntil(item.apply_end, today);
-    if (days !== null && days < 0) return false;
-    if (filters.group !== 'all' && groupOf(item.category) !== filters.group) return false;
-    if (filters.week && (days === null || days > 7)) return false;
-    if (filters.paid && !hasPay(item)) return false;
-    if (filters.starred && !starredIds.has(item.id)) return false;
-    return matchesAuditionQuery(item, filters.query);
+    return (
+      (days === null || days >= 0) &&
+      (filters.group === 'all' || groupOf(item.category) === filters.group) &&
+      (!filters.week || (days !== null && days <= 7)) &&
+      (!filters.paid || hasPay(item)) &&
+      (!filters.starred || starredIds.has(item.id)) &&
+      matchesAuditionQuery(item, filters.query)
+    );
   });
 }
 
@@ -163,22 +146,15 @@ export function auditionSections<T extends AuditionRow>(
   items: T[],
   today: string,
 ): { bucket: DeadlineBucket; data: T[] }[] {
-  const buckets = new Map<DeadlineBucket, T[]>();
-  for (const item of items) {
-    const bucket = deadlineBucket(item, today);
-    const list = buckets.get(bucket);
-    if (list) list.push(item);
-    else buckets.set(bucket, [item]);
-  }
-  return DEADLINE_BUCKETS.filter((bucket) => buckets.has(bucket)).map((bucket) => ({
+  const buckets = items.map((item) => deadlineBucket(item, today));
+  return DEADLINE_BUCKETS.map((bucket) => ({
     bucket,
-    data: [...(buckets.get(bucket) ?? [])].sort(compareDeadline),
-  }));
+    data: items.filter((_, index) => buckets[index] === bucket).sort(compareDeadline),
+  })).filter(({ data }) => data.length > 0);
 }
 
 /** "2026-10-08" → "10/8". 못 읽으면 빈 문자열. */
 export function shortDate(date: string | null | undefined): string {
-  const match = date?.match(/^\d{4}-(\d{2})-(\d{2})/);
-  if (!match) return '';
-  return `${Number(match[1])}/${Number(match[2])}`;
+  const [, month, day] = date?.match(/^\d{4}-(\d{2})-(\d{2})/) ?? [];
+  return month ? `${Number(month)}/${Number(day)}` : '';
 }

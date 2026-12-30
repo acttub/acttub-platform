@@ -1,4 +1,4 @@
-// 화면 테스트가 next/* 를 끌어오는 컴포넌트를 Node 에서 그리게 한다. ts-module-loader.mjs 와 mount-probe.mjs 뒤,
+// 화면 테스트가 next/* 를 끌어오는 컴포넌트를 Node 에서 그리게 한다. ts-module-loader.mjs 와 dom-setup.mjs 뒤,
 // 대상 컴포넌트를 import 하기 전에 불러온다.
 //
 // - next/link 는 실제 컴포넌트다. Node ESM 은 확장자 없는 하위 경로를 찾지 못해 .js 로 잇기만 한다.
@@ -33,6 +33,7 @@ const router = { push: (href) => nav.pushed.push(href), replace: (href) => nav.p
 export const usePathname = () => nav.pathname;
 export const useSearchParams = () => new URLSearchParams(globalThis.location?.search ?? "");
 export const useRouter = () => router;
+export const redirect = (href) => { throw Object.assign(new Error("redirect"), { href }); };
 export const notFound = () => { throw Object.assign(new Error("not found"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" }); };
 `),
 };

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react } from "./mount-probe.mjs";
+import { react } from "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
@@ -15,9 +15,7 @@ const { act, cleanup, render, screen, fireEvent } = await import("@testing-libra
 const { PrivacyPolicyPage } = await import("../src/features/consent/privacy-policy-page.tsx");
 const { default: PrivacyRoute } = await import("../src/app/privacy/page.tsx");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { loadPrivacyPolicy, PrivacyPolicyMissingError } = await import(
-  "../src/features/consent/privacy-policy.ts"
-);
+const { loadPrivacyPolicy } = await import("../src/features/consent/privacy-policy.ts");
 const { clearTokens, hasGuestSession } = await import("../src/lib/auth/token-store.ts");
 
 const originalFetch = globalThis.fetch;
@@ -135,7 +133,7 @@ test("못 받으면 빈 화면 대신 안내와 다시 시도를 보이고, 다�
 
 test("응답에 처리방침이 없으면 빈 페이지 대신 실패로 다룬다", async () => {
   serve([() => jsonResponse({ notices: [] })]);
-  await assert.rejects(loadPrivacyPolicy(), PrivacyPolicyMissingError);
+  await assert.rejects(loadPrivacyPolicy(), { message: "개인정보 처리방침을 찾지 못했어요. 잠시 뒤 다시 시도해 주세요." });
 
   render(react.createElement(PrivacyPolicyPage, { initial: null }));
   await settle();

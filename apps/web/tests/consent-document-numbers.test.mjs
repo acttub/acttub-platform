@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react } from "./mount-probe.mjs";
+import { react } from "./dom-setup.mjs";
 
 const { cleanup, render } = await import("@testing-library/react");
 const { ConsentMarkdown } = await import("../src/features/consent/consent-markdown.tsx");

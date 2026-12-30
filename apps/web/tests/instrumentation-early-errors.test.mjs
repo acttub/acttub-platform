@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { window } from "./mount-probe.mjs";
+import { window } from "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 process.env.NEXT_PUBLIC_SENTRY_DSN = "https://public@o1.ingest.sentry.io/1";

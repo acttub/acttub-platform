@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { afterEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 import { sentryCalls } from "./fixtures/instrumentation-sentry.mjs";
 
 process.env.NEXT_PUBLIC_SENTRY_DSN = "https://public@o1.ingest.sentry.io/1";

@@ -17,11 +17,7 @@ const INAPP_ESCAPE = `
   var ua = navigator.userAgent || "";
   if (!/Instagram|FBAN|FBAV|FB_IAB|Threads/i.test(ua)) return;
   if (!/Android/i.test(ua)) return;
-  try {
-    if (new URLSearchParams(location.search).get("ib") === "1") return;
-  } catch (e) {
-    if (/[?&]ib=1(&|$)/.test(location.search)) return;
-  }
+  if (/[?&]ib=1(&|$)/.test(location.search)) return;
   if (navigator.webdriver) return;
   location.replace(
     "intent://" + location.href.split("#")[0].replace(/^https?:\\/\\//, "") +

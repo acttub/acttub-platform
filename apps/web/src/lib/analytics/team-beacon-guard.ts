@@ -8,9 +8,9 @@
  * (`/cdn-cgi/rum`)만 조용히 버린다. `?acttub_team=0`이면 표시를 지운다. 표시는 이 기기의
  * localStorage 한 칸뿐이며 서버나 다른 계측으로 보내지 않는다. 다른 요청은 그대로 지나간다.
  */
-export const TEAM_BEACON_PARAM = "acttub_team";
-export const TEAM_BEACON_STORAGE_KEY = "acttub_team";
-export const CLOUDFLARE_BEACON_PATH = "/cdn-cgi/rum";
+const TEAM_BEACON_PARAM = "acttub_team";
+const TEAM_BEACON_STORAGE_KEY = "acttub_team";
+const CLOUDFLARE_BEACON_PATH = "/cdn-cgi/rum";
 
 export function buildTeamBeaconGuardScript(): string {
   return [

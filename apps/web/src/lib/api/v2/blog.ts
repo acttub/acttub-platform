@@ -1,5 +1,5 @@
 import {
-  findBuiltinPost,
+  BUILTIN_POSTS,
   mergeSummaries,
   parseApiPost,
   parseApiSummary,
@@ -9,17 +9,13 @@ import { getServerJson, type ServerFetchOptions } from "./server-json";
 
 // 블로그는 공개 읽기 전용이다. 웹 서버가 렌더 때 API 에 직접 묻는다. 서버에서만 import 한다.
 
-/** API 글 요약. 실패(네트워크·4xx·5xx·모양 오류)는 빈 배열이다. */
-export async function fetchApiPostSummaries(options?: ServerFetchOptions): Promise<BlogPostSummary[]> {
-  const result = await getServerJson("/v2/blog/posts?limit=50", options).catch(() => null);
-  const items = (result as { items?: unknown } | null)?.items;
-  if (!Array.isArray(items)) return [];
-  return items.flatMap((item) => parseApiSummary(item) ?? []);
-}
-
-/** 목록 화면용: API + 내장 글, 최신순. */
+/** 목록: API + 내장 글, 최신순. API 가 실패하면(네트워크·4xx·5xx·모양 오류) 내장 글만 남는다. */
 export async function loadBlogSummaries(options?: ServerFetchOptions): Promise<BlogPostSummary[]> {
-  return mergeSummaries(await fetchApiPostSummaries(options));
+  const result = await getServerJson<{ items?: unknown }>("/v2/blog/posts?limit=50", options).catch(
+    () => null,
+  );
+  const items: unknown[] = Array.isArray(result?.items) ? result.items : [];
+  return mergeSummaries(items.flatMap((item) => parseApiSummary(item) ?? []));
 }
 
 /** 서버가 받는 slug 모양(BlogRules). 아니면 물을 것도 없이 없는 글이다. */
@@ -34,7 +30,7 @@ export async function loadBlogPost(
   options?: ServerFetchOptions,
 ): Promise<BlogPost | null> {
   if (!SLUG.test(slug)) return null;
-  const builtin = findBuiltinPost(slug);
+  const builtin = BUILTIN_POSTS.find((post) => post.slug === slug) ?? null;
   const result = await getServerJson(`/v2/blog/posts/${slug}`, options).catch((error: unknown) => {
     if (builtin) return null;
     throw error;

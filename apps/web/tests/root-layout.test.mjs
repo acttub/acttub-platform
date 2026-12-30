@@ -5,7 +5,7 @@ import { afterEach, test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import "./ts-module-loader.mjs";
-import { react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 // 수집 도구는 이 주소가 있을 때만 받는다. 아래 대역이라 실제로 보내지는 않는다.

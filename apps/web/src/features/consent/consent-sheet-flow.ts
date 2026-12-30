@@ -21,17 +21,15 @@ export type ConsentSheet = {
   member: boolean;
 };
 
-export type ConsentSheetResult =
+type ConsentSheetResult =
   /** 결정을 다 보냈다. 공용 클라이언트가 막혔던 요청을 다시 보낸다. */
   | { kind: "decided" }
   /** 확인 줄을 눌러야 한다. 시트는 그대로 둔다. */
   | { kind: "age_required" }
   | { kind: "failed"; message: string };
 
-export function openSheet(
-  pending: ConsentDocument[],
-  member: boolean = isMemberSession(),
-): ConsentSheet {
+export function openSheet(pending: ConsentDocument[]): ConsentSheet {
+  const member = isMemberSession();
   return {
     // 선택 문서는 회원에게만 묻는다. 게스트가 보내면 서버가 member_only 로 거절한다.
     // 회원의 게이트는 선택 문서의 미결정도 막으므로(account.consent) 회원에게는 빠진 문서를 전부
@@ -42,26 +40,13 @@ export function openSheet(
   };
 }
 
-/** 이 문서에 보낼 결정. 필수 문서는 동의뿐이고, 선택 문서는 체크하지 않으면 거절로 남긴다(account.consent). */
-function decisionOf(document: ConsentDocument, grantedOptional: ReadonlySet<string>) {
-  return document.required || grantedOptional.has(document.id) ? "granted" : "declined";
-}
-
 export function canAgree(sheet: ConsentSheet, ageChecked: boolean): boolean {
   return sheet.documents.length > 0 && (!sheet.askAge || ageChecked);
 }
 
-function isStaleDocument(cause: unknown): boolean {
-  return (
-    cause instanceof ApiError &&
-    ((cause.status === 409 && cause.code === "consent_document_outdated") ||
-      (cause.status === 404 && cause.code === "consent_document_not_found"))
-  );
-}
-
 /**
- * 시트의 문서를 하나씩 동의로 보낸다. 결정은 쌓이기만 하고 같은 결정의 재전송은 200 이라
- * 중간에 끊긴 뒤 처음부터 다시 보내도 해롭지 않다.
+ * 시트의 문서를 하나씩 보낸다. 필수 문서는 동의뿐이고, 선택 문서는 체크하지 않으면 거절로 남긴다(account.consent).
+ * 결정은 쌓이기만 하고 같은 결정의 재전송은 200 이라 중간에 끊긴 뒤 처음부터 다시 보내도 해롭지 않다.
  */
 export async function submitSheet(
   sheet: ConsentSheet,
@@ -72,21 +57,19 @@ export async function submitSheet(
   const needsAge = () => !sheet.member && needsAgeConfirmation();
   if (needsAge() && !ageChecked) return { kind: "age_required" };
 
-  for (const document of sheet.documents) {
+  for (const { id, required } of sheet.documents) {
     try {
       await recordConsent({
-        document_id: document.id,
-        action: decisionOf(document, grantedOptional),
+        document_id: id,
+        action: required || grantedOptional.has(id) ? "granted" : "declined",
         ...(needsAge() ? { age_confirmed: true as const } : {}),
       });
+      if (!sheet.member) markAgeConfirmed();
     } catch (cause) {
+      const code = cause instanceof ApiError ? cause.code : null;
       // 그 사이 새 판이 나왔다. 다시 보낸 요청이 현재 판을 빠진 문서로 받아 오므로 넘어간다.
-      if (isStaleDocument(cause)) continue;
-      if (
-        cause instanceof ApiError &&
-        cause.status === 422 &&
-        cause.code === "age_confirmation_required"
-      ) {
+      if (code === "consent_document_outdated" || code === "consent_document_not_found") continue;
+      if (code === "age_confirmation_required") {
         clearAgeConfirmed();
         return { kind: "age_required" };
       }
@@ -95,7 +78,6 @@ export async function submitSheet(
         message: errorMessage(cause, "동의를 저장하지 못했어요. 다시 시도해 주세요."),
       };
     }
-    if (!sheet.member) markAgeConfirmed();
   }
   return { kind: "decided" };
 }

@@ -3,23 +3,25 @@ import { join } from "node:path";
 
 import { normalizeAdmissions, type AdmissionsResponse } from "@acttub/shared/admissions";
 
-// 이 파일은 서버(빌드) 전용이다. 클라이언트 컴포넌트에서 import하면 안 된다.
-const NOTICES_PATH = join(
-  process.cwd(),
-  "..",
-  "api",
-  "src",
-  "main",
-  "resources",
-  "admissions",
-  "notices.json",
-);
+/**
+ * 이 파일은 서버(빌드) 전용이다. 클라이언트 컴포넌트에서 import하면 안 된다.
+ * 미리 만드는 페이지는 API를 부를 수 없어 모노레포 안의 원본 파일을 직접 읽는다.
+ */
+const NOTICES_PATH = join(process.cwd(), "../api/src/main/resources/admissions/notices.json");
 
 export function loadAdmissionsStatic(): AdmissionsResponse {
-  const payload = JSON.parse(
-    readFileSync(NOTICES_PATH, "utf-8"),
-  ) as AdmissionsResponse;
-  return normalizeAdmissions(payload);
+  return normalizeAdmissions(JSON.parse(readFileSync(NOTICES_PATH, "utf-8")));
+}
+
+/** `/admissions/[id]`를 빌드할 때 만들 대학들. */
+export function universityIds(): string[] {
+  const ids = loadAdmissionsStatic()
+    .universities.map(({ id }) => id)
+    .filter(Boolean);
+  // 읽지 못하면 상세 페이지가 통째로 안 생긴다. 조용히 빈 배열을 주면
+  // 목록의 모든 링크가 404가 되므로 빌드를 세운다.
+  if (ids.length === 0) throw new Error("대학 id를 읽지 못했습니다: admissions/notices.json");
+  return ids;
 }
 
 /**
@@ -35,9 +37,7 @@ export function loadAdmissionsStatic(): AdmissionsResponse {
  * 상세 전용 값은 대학 상세 페이지가 자기 몫만 싣는다. 원본으로 그린 목록과 결과가 같은지는
  * `tests/admissions-list-payload`가 본다.
  */
-export function toAdmissionsListPayload(
-  payload: AdmissionsResponse,
-): AdmissionsResponse {
+export function toAdmissionsListPayload(payload: AdmissionsResponse): AdmissionsResponse {
   return {
     updated_at: payload.updated_at,
     disclaimer: payload.disclaimer,
@@ -46,7 +46,7 @@ export function toAdmissionsListPayload(
       name: university.name,
       // 스키마 필수라 빈 값으로 둔다. 목록은 이 값을 읽지 않는다.
       admission_url: "",
-      ...pickPresent(university, ["region", "campus", "type"] as const),
+      ...pickPresent(university, ["region", "campus", "type"]),
       // 카드가 "영상 N"만 그린다. 개수를 지키려고 자리만 남기고 내용은 비운다.
       resources: university.resources.map(({ kind }) => ({
         kind,
@@ -69,7 +69,7 @@ export function toAdmissionsListPayload(
         "apply_start",
         "apply_end",
         "csat_minimum",
-      ] as const),
+      ]),
       // 실기 종목 필터와 요약 줄은 category만 본다.
       practical_items: notice.practical_items.map(({ category }) => ({ category })),
       designated_works: [],
@@ -84,37 +84,22 @@ export function toAdmissionsListPayload(
           "competition_rate",
           "transcript_avg",
           "transcript_cut70",
-        ] as const),
+        ]),
       })),
     })),
   };
 }
 
 /** 값이 있는 키만 옮긴다. 없는 키를 undefined로 두면 HTML에 실리는 JSON이 늘어난다. */
-function pickPresent<T extends object, K extends keyof T>(
-  source: T,
-  keys: readonly K[],
-): Partial<Pick<T, K>> {
-  const picked: Partial<Pick<T, K>> = {};
-  for (const key of keys) {
-    const value = source[key];
-    if (value !== undefined && value !== null) picked[key] = value;
-  }
-  return picked;
-}
+const pickPresent = <T extends object, K extends keyof T>(source: T, keys: K[]) =>
+  Object.fromEntries(
+    keys.filter((key) => source[key] != null).map((key) => [key, source[key]]),
+  ) as Partial<Pick<T, K>>;
 
-export function loadUniversityAdmissionsStatic(
-  id: string,
-): AdmissionsResponse | null {
+/** 대학 하나와 그 공고만. 없는 대학이면 null. */
+export function loadUniversityAdmissionsStatic(id: string): AdmissionsResponse | null {
   const payload = loadAdmissionsStatic();
-  const universities = payload.universities.filter(
-    (university) => university.id === id,
-  );
-  if (universities.length === 0) return null;
-
-  return {
-    ...payload,
-    universities,
-    notices: payload.notices.filter((notice) => notice.university_id === id),
-  };
+  const universities = payload.universities.filter((university) => university.id === id);
+  const notices = payload.notices.filter((notice) => notice.university_id === id);
+  return universities.length > 0 ? { ...payload, universities, notices } : null;
 }
