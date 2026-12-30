@@ -26,6 +26,9 @@ public class CommunityPostEntity extends AppGeneratedUuidEntity {
     @Column(name = "anonymous", nullable = false)
     boolean anonymous;
 
+    @Column(name = "challenge_id")
+    UUID challengeId;
+
     @Convert(converter = ContentStatus.JpaConverter.class)
     @Column(name = "status", nullable = false, columnDefinition = "text")
     ContentStatus status;
@@ -55,7 +58,13 @@ public class CommunityPostEntity extends AppGeneratedUuidEntity {
 
     public CommunityPostEntity(UUID id, UUID categoryId, UUID authorId, String title, String body,
             boolean anonymous, ContentStatus status) {
+        this(id, categoryId, authorId, title, body, anonymous, null, status);
+    }
+
+    public CommunityPostEntity(UUID id, UUID categoryId, UUID authorId, String title, String body,
+            boolean anonymous, UUID challengeId, ContentStatus status) {
         super(id);
+        this.challengeId = challengeId;
         this.categoryId = categoryId;
         this.authorId = authorId;
         this.title = title;

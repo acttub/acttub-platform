@@ -74,6 +74,11 @@ jest.mock('@/lib/api', () => ({ api: { listChallenges: jest.fn(), listVideos: je
 jest.mock('@/lib/account-files', () => ({ keepDeviceFile: jest.fn(async () => undefined) }));
 jest.mock('@/lib/library/library-runner', () => ({ saveRecordingToLibrary: jest.fn() }));
 jest.mock('@/lib/practice/scene-takes', () => ({ recordSceneTake: jest.fn(async () => ({})) }));
+// 촬영은 영상 저장에 성공하면 첫 사용을 마친 것이다(SOMA-1292).
+jest.mock('@/lib/practice/first-use-graduation', () => ({
+  ...jest.requireActual('@/lib/practice/first-use-graduation'),
+  markFirstUseDone: jest.fn(async () => undefined),
+}));
 jest.mock('@/lib/practice/scene-prompt', () => ({
   ...jest.requireActual('@/lib/practice/scene-prompt'),
   loadPromptSize: jest.fn(async () => 'normal'),
@@ -99,6 +104,7 @@ jest.mock('expo-speech-recognition', () => ({
 const launchPicker = ImagePicker.launchImageLibraryAsync as jest.Mock;
 const listChallenges = api.listChallenges as jest.Mock;
 const saveToLibrary = saveRecordingToLibrary as jest.Mock;
+const { markFirstUseDone } = jest.requireMock('@/lib/practice/first-use-graduation') as { markFirstUseDone: jest.Mock };
 const logged = (name: string) => (logEvent as jest.Mock).mock.calls.filter(([n]) => n === name).map(([, p]) => p);
 
 let finishRecording: (result: { uri?: string } | undefined) => void = () => undefined;
@@ -474,6 +480,8 @@ describe('기본 촬영 화면', () => {
 
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/upload'));
     expect(takePickedVideo()?.pendingId).toBe('pend1');
+    // 코칭을 받지 않아도 영상을 저장했으면 첫 촬영을 마친 것이다(SOMA-1292).
+    expect(markFirstUseDone).toHaveBeenCalledWith('shoot', 'u1');
   });
 
   test('코칭 탭 「지금 찍어서 코칭 받기」(next=upload)에서 왔으면 용도 줄 없이 찍고, 새 준비 화면을 연다', async () => {
@@ -502,6 +510,8 @@ describe('기본 촬영 화면', () => {
 
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/upload'));
     expect(takePickedVideo()).toBeNull();
+    // 저장에 실패한 촬영은 첫 사용을 마친 것으로 보지 않는다(SOMA-1292).
+    expect(markFirstUseDone).not.toHaveBeenCalled();
   });
 
   test('기본 촬영은 보관함에 넣고 이전 화면으로 돌아간다', async () => {
@@ -513,6 +523,7 @@ describe('기본 촬영 화면', () => {
     await waitFor(() => expect(mockRouter.back).toHaveBeenCalled());
     expect(mockRouter.replace).not.toHaveBeenCalled();
     expect(peekRecordedVideo()).toBeNull();
+    expect(markFirstUseDone).toHaveBeenCalledWith('shoot', 'u1');
   });
 
   test('로그인 정보가 없으면 기본 촬영은 보관함에 넣지 않고 돌아간다', async () => {
@@ -525,6 +536,7 @@ describe('기본 촬영 화면', () => {
     await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
     expect(saveToLibrary).not.toHaveBeenCalled();
     expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(markFirstUseDone).not.toHaveBeenCalled();
   });
 
   test('로그인 정보가 없으면 AI 코칭 촬영은 영상 없이 새 준비 화면을 연다', async () => {
@@ -1085,6 +1097,7 @@ describe('장면 촬영(연습 탭 「촬영하기」) — 대본 보기 프롬�
       params: expect.objectContaining({ pendingId: 'pend1', uri: 'file:///lib/pend1.mov' }),
     });
     expect(logged('scene_record_done')).toHaveLength(1);
+    expect(markFirstUseDone).toHaveBeenCalledWith('shoot', 'u1');
     // 결과 화면의 「다시 찍기」가 쓰도록 대본을 다시 얹어 둔다.
     expect(takeRecordScript()?.scriptId).toBe('s1');
   });

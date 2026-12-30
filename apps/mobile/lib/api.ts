@@ -82,10 +82,13 @@ import type {
   CommunityReportBody,
   CommunityReportReason,
   LikeResponse,
+  PartnerRecruitBody,
+  PartnerRecruitment,
   PostListResponse,
   PostUpdateBody,
   PostWriteBody,
 } from '@/lib/community';
+import type { FeedbackRequestBody, FeedbackRequestCreated, FeedbackVideo } from '@/lib/feedback-request';
 import type { DirectConversation, DirectConversationList, DirectMessage, DirectMessageList } from '@/lib/messages';
 import type { ReadingExampleListResponse, ReadingExampleStart } from '@/lib/reading/examples';
 import type { ExampleAudioResponse } from '@/lib/reading/example-audio';
@@ -1625,6 +1628,22 @@ export const api = {
     return request<{ users: BlockedUser[] }>('/v2/me/blocks', {}, { timeoutMs: 20_000 });
   },
 
+  // 연습 영상 피드백 요청(SOMA-1307) ------------------------------------------------
+  /** 내 영상으로 질문 칸에 요청 글을 올린다. 404 video_not_found·422 video_not_ready(영상 없음·파기), 422 community_contact_info. */
+  createFeedbackRequest(body: FeedbackRequestBody): Promise<FeedbackRequestCreated> {
+    return request<FeedbackRequestCreated>('/v2/community/feedback-requests', jsonInit(body), { timeoutMs: 20_000 });
+  },
+
+  /** 요청 글의 영상 상태와 짧은 재생 주소(10분). 볼 때마다 새로 받는다. */
+  communityFeedbackVideo(postId: string): Promise<FeedbackVideo> {
+    return request<FeedbackVideo>(`/v2/community/posts/${encodeURIComponent(postId)}/feedback-video`, {}, { timeoutMs: 20_000 });
+  },
+
+  /** 글쓴이가 영상 공개를 철회한다. 글·댓글은 남고 영상만 막힌다. */
+  withdrawFeedbackVideo(postId: string): Promise<void> {
+    return request<void>(`/v2/community/posts/${encodeURIComponent(postId)}/feedback-video`, { method: 'DELETE' }, { timeoutMs: 15_000 });
+  },
+
   // 배우 게시판(SOMA-873, /v2/community) ----------------------------------------------
   /** 분류 목록. 화면은 서버가 준 분류를 그대로 칩으로 그린다. */
   communityCategories(): Promise<CategoryListResponse> {
@@ -1632,9 +1651,13 @@ export const api = {
   },
 
   /** 글 목록 — 최신순 커서. `category` 가 비면 전체다. 차단한 사람의 글은 서버가 뺀다. */
-  communityPosts(params: { category?: string; cursor?: string | null; limit?: number } = {}): Promise<PostListResponse> {
+  communityPosts(params: { category?: string; challengeId?: string; cursor?: string | null; limit?: number; recruiting?: boolean } = {}): Promise<PostListResponse> {
     const query = new URLSearchParams();
     if (params.category) query.set('category', params.category);
+    // 한 대사(챌린지)에 묶인 글만 본다(SOMA-1308). 문구가 아니라 챌린지 id 로 거른다.
+    if (params.challengeId) query.set('challenge_id', params.challengeId);
+    // 모집 중인 연습 파트너 모집 글만(SOMA-1309). 마감한 글·일반 글은 서버가 뺀다.
+    if (params.recruiting) query.set('recruiting', 'true');
     if (params.cursor) query.set('cursor', params.cursor);
     // 비우면 서버 기본 쪽 크기(20). 홈은 인기 글을 고르려고 조금 더 받는다(lib/home-board).
     if (params.limit) query.set('limit', String(params.limit));
@@ -1667,6 +1690,23 @@ export const api = {
     return request<CommunityPost>('/v2/community/posts', jsonInit(body), { timeoutMs: 20_000 });
   },
 
+  /**
+   * 연습 파트너 모집 글 올리기(SOMA-1309) — 자유 칸에 실명으로 올라가고 모집 칸이 함께 남는다. 제목·내용·역할·시간대에 연락처가 있으면
+   * 422 community_contact_info, 모집 칸이 비었거나 연습 방식이 모르는 값이면 400 invalid_recruitment 다.
+   */
+  createPartnerRecruitment(body: PartnerRecruitBody): Promise<CommunityPost> {
+    return request<CommunityPost>('/v2/community/partner-recruitments', jsonInit(body), { timeoutMs: 20_000 });
+  },
+
+  /** 모집 마감 — 글쓴이만(남이면 403 not_author). 이미 마감했으면 그대로 돌려준다. */
+  closePartnerRecruitment(postId: string): Promise<PartnerRecruitment> {
+    return request<PartnerRecruitment>(
+      `/v2/community/posts/${encodeURIComponent(postId)}/recruitment/close`,
+      { method: 'POST' },
+      { timeoutMs: 15_000 },
+    );
+  },
+
   /** 내 글 고치기 — 제목·내용·사진 목록을 바꾼다(분류는 그대로). */
   updateCommunityPost(postId: string, body: PostUpdateBody): Promise<CommunityPost> {
     return request<CommunityPost>(`/v2/community/posts/${encodeURIComponent(postId)}`, jsonInit(body, 'PATCH'), {
@@ -1694,7 +1734,10 @@ export const api = {
     });
   },
 
-  createCommunityComment(postId: string, body: { body: string }): Promise<CommunityComment> {
+  createCommunityComment(
+    postId: string,
+    body: { body: string; parent_comment_id?: string | null; anonymous?: boolean },
+  ): Promise<CommunityComment> {
     return request<CommunityComment>(`/v2/community/posts/${encodeURIComponent(postId)}/comments`, jsonInit(body), {
       timeoutMs: 20_000,
     });
@@ -1771,7 +1814,8 @@ export const api = {
   // 알림함(challenge.notification) -------------------------------------------------
   /** 묶음 20개씩, 묶음의 최신 사건 순. 토글을 꺼도 여기에는 쌓인다. */
   listNotifications(cursor?: string): Promise<NotificationsResponse> {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    // include=community: 게시판 댓글·답글 알림도 받는다(SOMA-1304). 빼면 서버는 챌린지 알림만 준다.
+    const query = `?include=community${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     return request<NotificationsResponse>(`/v2/me/notifications${query}`, {}, { timeoutMs: 20_000 });
   },
 
@@ -1789,7 +1833,7 @@ export const api = {
 
   /** 탭 배지 — 읽지 않은 묶음 수다. */
   unreadNotificationCount(): Promise<{ count: number }> {
-    return request<{ count: number }>('/v2/me/notifications/unread-count', {}, { timeoutMs: 15_000 });
+    return request<{ count: number }>('/v2/me/notifications/unread-count?include=community', {}, { timeoutMs: 15_000 });
   },
 
   /** 저장한 참여작(A15.5). 비공개·운영 숨김은 목록에서 빠지고 행은 남는다. */

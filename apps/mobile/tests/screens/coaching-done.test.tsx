@@ -29,7 +29,7 @@ jest.mock('@/lib/ads', () => ({
     jest.requireActual('@/lib/ads').confirmReward(check, () => Promise.resolve(), [0, 0]),
   ),
 }));
-jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseGraduated: jest.fn(async () => undefined), currentFirstUseOwner: () => 'u1' }));
+jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseDone: jest.fn(async () => undefined), currentFirstUseOwner: () => 'u1' }));
 jest.mock('@/lib/practice-days', () => ({ rememberSessionPracticeDay: jest.fn() }));
 
 const getPracticeNote = api.getPracticeNote as jest.Mock;
@@ -50,12 +50,12 @@ beforeEach(() => {
 });
 
 test('오늘 코칭 끝 — DoneScreen 틀, 코칭 평가(노트에 남김), 「홈으로 가기」는 홈', async () => {
-  const { markFirstUseGraduated } = jest.requireMock('@/lib/practice/first-use-graduation');
+  const { markFirstUseDone } = jest.requireMock('@/lib/practice/first-use-graduation');
   getPracticeNote.mockResolvedValue(practiceNote());
   await render(<CoachingDoneScreen />);
 
   // 코칭을 마무리까지 왔으니 첫 사용자 화면은 졸업이다(SOMA-827).
-  expect(markFirstUseGraduated).toHaveBeenCalled();
+  expect(markFirstUseDone).toHaveBeenCalledWith('coach');
   expect(await screen.findByText('첫 줄 전에 한 박자 쉬기')).toBeOnTheScreen();
   expect(screen.getByText('다음에 해 볼 것')).toBeOnTheScreen();
   expect(await screen.findByText('이 코칭 어땠어요?')).toBeOnTheScreen();
@@ -161,6 +161,19 @@ describe('광고 보고 1회 더', () => {
       'coaching_reward_confirmed',
     ]);
     for (const [, props] of rewardEvents()) expect(props).toEqual({ from: 'coaching_done' });
+  });
+
+  test('지급이 확인되면 「+1」을 먼저 보여 준 뒤에 이동한다', async () => {
+    status.mockResolvedValue({ available: true });
+    granted.mockResolvedValue({ granted: true });
+    ad.mockResolvedValue('earned');
+    await render(<CoachingDoneScreen />);
+    await fireEvent.press(await screen.findByText(REWARD));
+
+    expect(await screen.findByText('+1')).toBeOnTheScreen();
+    expect(screen.getByText('코칭 1회가 더해졌어요')).toBeOnTheScreen();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/upload'));
   });
 
   test('광고를 닫거나 광고가 없거나 지급이 확인되지 않으면 안내만 보이고 이동하지 않는다', async () => {

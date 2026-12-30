@@ -7,7 +7,7 @@ import { SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
 import { motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
-import { bodyPreview, boardFailureMessage, categoryLabel, relativeTime, type BoardFailure, type CommunityPost } from '@/lib/community';
+import { bodyPreview, boardFailureMessage, categoryLabel, hasPostTitle, postHeading, relativeTime, type BoardFailure, type CommunityPost } from '@/lib/community';
 import { HOME_BOARD_CATEGORIES, latestByCategory, popularPosts } from '@/lib/home-board';
 import { translate as t } from '@/lib/i18n';
 
@@ -99,12 +99,12 @@ export function HomeBoard({
                 <Pressable
                   onPress={() => onOpen(post, 'latest')}
                   accessibilityRole="button"
-                  accessibilityLabel={`${categoryLabel(post.category_slug, post.category_name)} · ${post.title}`}
+                  accessibilityLabel={`${categoryLabel(post.category_slug, post.category_name)} · ${postHeading(post)}`}
                   ph-label="home_board_latest"
                   style={({ pressed }) => [styles.latestRow, i > 0 && styles.divider, pressed && styles.pressed]}>
                   <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
                   <Text style={styles.latestTitle} numberOfLines={1}>
-                    {post.title}
+                    {postHeading(post)}
                   </Text>
                   <Text style={styles.time}>{relativeTime(post.created_at)}</Text>
                 </Pressable>
@@ -126,11 +126,13 @@ export function HomeBoard({
                   ph-label="home_board_popular"
                   style={({ pressed }) => [styles.popularRow, i > 0 && styles.divider, pressed && styles.pressed]}>
                   <Text style={styles.popularTitle} numberOfLines={1}>
-                    {post.title}
+                    {postHeading(post)}
                   </Text>
-                  <Text style={styles.preview} numberOfLines={1}>
-                    {bodyPreview(post.body)}
-                  </Text>
+                  {hasPostTitle(post) ? (
+                    <Text style={styles.preview} numberOfLines={1}>
+                      {bodyPreview(post.body)}
+                    </Text>
+                  ) : null}
                   <Text style={styles.meta} numberOfLines={1}>
                     {t('home.popularMeta', {
                       category: categoryLabel(post.category_slug, post.category_name),

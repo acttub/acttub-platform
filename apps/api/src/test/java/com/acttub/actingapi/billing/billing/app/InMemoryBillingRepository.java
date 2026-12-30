@@ -145,47 +145,72 @@ class InMemoryBillingRepository implements BillingRepository {
     }
 
     @Override
-    public boolean finishFirstPayment(Payment payment, String approvedAt, Instant now) {
-        Payment p = payments.get(payment.orderId());
-        if ("done".equals(p.status())) {
-            return true;
+    public PaidEffect finishFirstPayment(Payment payment, String approvedAt, Instant now) {
+        if ("done".equals(payments.get(payment.orderId()).status())) {
+            return PaidEffect.ALREADY_DONE;
         }
         finishPayment(payment.orderId(), "done", approvedAt, null, now);
         Subscription s = subscriptions.get(payment.subscriptionId());
         if (inactiveUsers.contains(s.userId()) || !s.toss() || s.status() != Status.EXPIRED) {
-            return false;
+            return PaidEffect.UNSERVED;
         }
         put(new Subscription(s.id(), s.userId(), Status.ACTIVE, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
                 s.cardNumber(), s.amount(), payment.periodStart(), payment.periodEnd(), null, 0, null, s.provider(), s.plan()));
-        return true;
+        effects.put(payment.orderId(), "served");
+        return PaidEffect.SERVED;
     }
 
     @Override
-    public void advance(UUID id, Instant periodStart, Instant periodEnd, Instant now) {
+    public PaidEffect finishRenewal(Payment payment, String approvedAt, Instant now) {
+        if ("done".equals(payments.get(payment.orderId()).status())) {
+            return PaidEffect.ALREADY_DONE;
+        }
+        finishPayment(payment.orderId(), "done", approvedAt, null, now);
+        if (!advance(payment.subscriptionId(), payment.periodStart(), payment.periodEnd(), now)) {
+            return PaidEffect.UNSERVED;
+        }
+        effects.put(payment.orderId(), "served");
+        return PaidEffect.SERVED;
+    }
+
+    @Override
+    public boolean advance(UUID id, Instant periodStart, Instant periodEnd, Instant now) {
         Subscription s = subscriptions.get(id);
         if (s.status() == Status.EXPIRED || !periodStart.equals(s.periodEnd())) {
-            return;
+            return false;
         }
         Status next = s.status() == Status.CANCELED ? Status.CANCELED : Status.ACTIVE;
         put(new Subscription(id, s.userId(), next, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
                 s.cardNumber(), s.amount(), periodStart, periodEnd, s.canceledAt(), 0, null, s.provider(), s.plan()));
+        return true;
     }
 
     @Override
-    public void markPastDue(UUID id, int retryCount, Instant nextRetryAt, Instant now) {
-        Subscription s = subscriptions.get(id);
-        if (s.status() != Status.ACTIVE && s.status() != Status.PAST_DUE) {
-            return;
+    public boolean markPastDue(Subscription read, int retryCount, Instant nextRetryAt, Instant now) {
+        Subscription s = subscriptions.get(read.id());
+        if ((s.status() != Status.ACTIVE && s.status() != Status.PAST_DUE) || !sameAsRead(s, read)) {
+            return false;
         }
-        put(new Subscription(id, s.userId(), Status.PAST_DUE, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
+        put(new Subscription(s.id(), s.userId(), Status.PAST_DUE, s.customerKey(), s.sealedBillingKey(), s.cardCompany(),
                 s.cardNumber(), s.amount(), s.periodStart(), s.periodEnd(), s.canceledAt(), retryCount, nextRetryAt, s.provider(), s.plan()));
+        return true;
     }
 
     @Override
-    public void expire(UUID id, Instant now) {
-        Subscription s = subscriptions.get(id);
-        put(new Subscription(id, s.userId(), Status.EXPIRED, s.customerKey(), null, s.cardCompany(), s.cardNumber(),
+    public boolean expire(Subscription read, Instant now) {
+        Subscription s = subscriptions.get(read.id());
+        if (!sameAsRead(s, read)) {
+            return false;
+        }
+        put(new Subscription(s.id(), s.userId(), Status.EXPIRED, s.customerKey(), null, s.cardCompany(), s.cardNumber(),
                 s.amount(), s.periodStart(), s.periodEnd(), s.canceledAt(), s.retryCount(), null, s.provider(), s.plan()));
+        return true;
+    }
+
+    /** 저장소 SQL 의 읽어 둔 값 조건(상태·기간 끝·재시도 횟수)과 같다. */
+    private static boolean sameAsRead(Subscription now, Subscription read) {
+        return now.status() == read.status() && java.util.Objects.equals(now.periodEnd(), read.periodEnd())
+                && now.retryCount() == read.retryCount();
     }
 
     @Override
@@ -223,6 +248,15 @@ class InMemoryBillingRepository implements BillingRepository {
                     leases.put(s.id(), now.plus(lease));
                     return s.id();
                 });
+    }
+
+    @Override
+    public boolean claim(UUID id, Instant now, Duration lease) {
+        if (leases.get(id) != null && !leases.get(id).isBefore(now)) {
+            return false;
+        }
+        leases.put(id, now.plus(lease));
+        return true;
     }
 
     @Override
@@ -270,6 +304,10 @@ class InMemoryBillingRepository implements BillingRepository {
         }
         payments.put(orderId, new Payment(p.id(), p.subscriptionId(), p.userId(), p.orderId(), p.kind(), p.amount(),
                 status, p.periodStart(), p.periodEnd(), p.attempt()));
+        if ("done".equals(status)) {
+            effects.put(orderId, "pending");
+        }
+        touched.put(orderId, now);
     }
 
     @Override
@@ -277,6 +315,28 @@ class InMemoryBillingRepository implements BillingRepository {
         List<Payment> unknown = new ArrayList<>(payments.values().stream()
                 .filter(InMemoryBillingRepository::unresolved).toList());
         return unknown.isEmpty() ? Optional.empty() : Optional.of(unknown.get(0));
+    }
+
+    /** 결제 기록의 effect 칸(SOMA-1284) — done 으로 적힌 결제만 있다. */
+    final Map<String, String> effects = new LinkedHashMap<>();
+    /** 결제 기록의 updated_at. */
+    final Map<String, Instant> touched = new LinkedHashMap<>();
+
+    @Override
+    public void markRefundAlerted(String orderId, Instant now) {
+        if ("pending".equals(effects.get(orderId))) {
+            effects.put(orderId, "refund");
+            touched.put(orderId, now);
+        }
+    }
+
+    @Override
+    public Optional<Payment> claimUnsettledPayment(Instant now, Duration quietFor) {
+        Optional<Payment> found = payments.values().stream()
+                .filter(p -> "pending".equals(effects.get(p.orderId())) && touched.get(p.orderId()).isBefore(now.minus(quietFor)))
+                .findFirst();
+        found.ifPresent(p -> touched.put(p.orderId(), now));
+        return found;
     }
 
     // ── 스토어 구독 ────────────────────────────────────────────────

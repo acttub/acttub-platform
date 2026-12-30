@@ -382,10 +382,25 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     }
   };
 
+  /** 「대사 익히기」(SOMA-1269) — 대본이 있으면 새 대본 화면을 거치지 않고 마지막으로 다룬(없으면 맨 위) 대본의 시작 화면으로 간다.
+   *  1.2.0 에서 늘 새 대본 화면으로 보냈더니 들어온 18번 중 11번이 바로 돌아갔다(PostHog 12/10~12). 대본이 없으면 새 대본 화면을
+   *  예시 대본 고르기가 펼쳐진 채로 연다 — 같은 화면에서 올리기·만들기도 고를 수 있다. 목록을 아직 못 받았으면 예전처럼 새 대본 화면이다. */
+  const tapRead = () => {
+    const target = list && scripts.length > 0 ? (resume?.script ?? scripts[0]) : null;
+    if (target) {
+      logEvent('practice_step_tap', { step: 'read', to: 'start' });
+      void openStart(target);
+      return;
+    }
+    const noScripts = !!list && scripts.length === 0 && !searching;
+    logEvent('practice_step_tap', { step: 'read', to: noScripts ? 'new_sample' : 'new' });
+    router.push(noScripts ? { pathname: '/reading/new', params: { start: 'sample' } } : '/reading/new');
+  };
+
   const tapStep = (step: PracticeStepKey) => {
+    if (step === 'read') return tapRead();
     logEvent('practice_step_tap', { step });
-    if (step === 'read') router.push('/reading/new');
-    else if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
+    if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
     // 코칭을 한 번도 안 했으면 목적을 묻지 않는 첫 코칭(SOMA-984), 아니면 새 연습 준비.
     else if (!groups || coachingEntry(groups).kind === 'first') router.push({ pathname: '/upload', params: { first: '1' } });
     else router.push('/upload');

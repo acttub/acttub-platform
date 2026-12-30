@@ -55,6 +55,25 @@ interface CommunityCommentJpaRepository extends JpaRepository<CommunityCommentEn
     int hideWhenReported(UUID commentId, long threshold, ContentStatus hidden, ContentStatus visible,
             ReportTargetType targetType, ReportStatus pending);
 
+    /** 답글의 대상이 될 댓글의 위치와 상태. */
+    @Query("""
+            select comment.postId as postId, comment.parentCommentId as parentCommentId, comment.authorId as authorId,
+                   comment.status as status
+            from CommunityCommentEntity comment
+            where comment.id = :commentId
+            """)
+    Optional<ReplyTarget> replyTarget(UUID commentId);
+
+    interface ReplyTarget {
+        UUID getPostId();
+
+        UUID getParentCommentId();
+
+        UUID getAuthorId();
+
+        ContentStatus getStatus();
+    }
+
     interface LockedComment {
         UUID getPostId();
 

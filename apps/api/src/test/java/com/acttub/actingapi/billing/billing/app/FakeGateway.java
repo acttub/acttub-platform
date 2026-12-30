@@ -17,6 +17,19 @@ class FakeGateway implements AppBillingGateway {
     final Deque<RuntimeException> nextFailures = new ArrayDeque<>();
     RuntimeException issueFailure;
     int issued;
+    /** 주문 ID 조회의 답. 넣지 않은 주문은 토스가 모르는 주문(404, 결과 모름)이다. */
+    final java.util.Map<String, PgReviewGateway.Approval> lookups = new java.util.HashMap<>();
+    final List<String> lookedUp = new ArrayList<>();
+
+    @Override
+    public PgReviewGateway.Approval lookup(String orderId) {
+        lookedUp.add(orderId);
+        PgReviewGateway.Approval found = lookups.get(orderId);
+        if (found == null) {
+            throw new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.UNKNOWN, "NOT_FOUND_PAYMENT");
+        }
+        return found;
+    }
 
     @Override
     public PgReviewGateway.IssuedKey issue(String authKey, String customerKey) {

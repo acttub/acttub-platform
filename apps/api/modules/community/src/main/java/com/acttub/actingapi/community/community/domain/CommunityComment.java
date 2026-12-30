@@ -25,10 +25,14 @@ public record CommunityComment(
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
         String status,
-        String alias) {
+        String alias,
+        UUID parentCommentId,
+        boolean placeholder) {
 
     private static final String VISIBLE = "visible";
     private static final String DELETED = "deleted";
+    private static final String HIDDEN = "hidden";
+    public static final String PLACEHOLDER_BODY = "삭제된 댓글입니다";
 
     /** 상태를 아직 읽지 않은 조회용. 보이는 것만 고른 질의가 쓴다. */
     public static CommunityComment visible(
@@ -43,7 +47,28 @@ public record CommunityComment(
             OffsetDateTime updatedAt) {
         return new CommunityComment(
                 id, postId, authorId, anonymous, authorNickname, body, mine,
-                createdAt, updatedAt, VISIBLE, null);
+                createdAt, updatedAt, VISIBLE, null, null, false);
+    }
+
+    /** 이 댓글이 답하는 상위 댓글. 일반 댓글은 {@code null}. */
+    public CommunityComment withParent(UUID parent) {
+        return new CommunityComment(
+                id, postId, authorId, anonymous, authorNickname, body, mine,
+                createdAt, updatedAt, status, alias, parent, placeholder);
+    }
+
+    /**
+     * 지워졌거나 남에게 가려진 상위 댓글의 자리. 답글 묶음이 깨지지 않게 행은 두되 내용과 작성자는 비운다.
+     * 이전 앱도 그대로 한 줄의 일반 댓글로 그린다(상태는 visible, 본문은 안내 문구).
+     */
+    public CommunityComment asPlaceholder() {
+        return new CommunityComment(
+                id, postId, null, false, null, PLACEHOLDER_BODY, false,
+                createdAt, createdAt, VISIBLE, null, null, true);
+    }
+
+    public boolean needsPlaceholder() {
+        return DELETED.equals(status) || (HIDDEN.equals(status) && !mine);
     }
 
     /** 화면에 적을 작성자 이름. 익명 댓글은 별칭("글쓴이"·"익명N"), 아니면 공개 이름이다. */
@@ -58,7 +83,7 @@ public record CommunityComment(
     public CommunityComment withStatus(String value) {
         return new CommunityComment(
                 id, postId, authorId, anonymous, authorNickname, body, mine,
-                createdAt, updatedAt, value, alias);
+                createdAt, updatedAt, value, alias, parentCommentId, placeholder);
     }
 
     /**
@@ -71,7 +96,7 @@ public record CommunityComment(
      * @param ordinal 이 글에서 이 사람이 받은 익명 번호. 없으면 {@code null}
      */
     public CommunityComment named(CommunityPost post, Integer ordinal) {
-        if (!anonymous) {
+        if (!anonymous || placeholder) {
             return this;
         }
         if (post.writtenAnonymouslyBy(authorId)) {
@@ -83,6 +108,6 @@ public record CommunityComment(
     private CommunityComment withAlias(String value) {
         return new CommunityComment(
                 id, postId, authorId, anonymous, authorNickname, body, mine,
-                createdAt, updatedAt, status, value);
+                createdAt, updatedAt, status, value, parentCommentId, placeholder);
     }
 }

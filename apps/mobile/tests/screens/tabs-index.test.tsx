@@ -68,6 +68,8 @@ jest.mock('@/components/home-upload-card', () => {
 jest.mock('@/hooks/use-unread-notifications', () => ({ useUnreadNotifications: () => ({ count: 0, badge: null }) }));
 jest.mock('@/lib/practice/session-state', () => ({ setContinueOrigin: jest.fn() }));
 jest.mock('@/lib/reading/store', () => ({ loadIntoCurrent: jest.fn(async () => null) }));
+// 기기에 남은 나누기 작업 기록 — 기본은 없다. 첫 사용자 하단바 시험만 채운다.
+jest.mock('@/lib/reading/split-jobs', () => ({ readSplitJobs: jest.fn(async () => []) }));
 jest.mock('@/lib/reading/resume-open', () => ({ openResume: jest.fn(async () => 'missing') }));
 jest.mock('@/lib/guide-state', () => ({
   hasSeenSpotlight: jest.fn(),
@@ -92,6 +94,8 @@ jest.mock('@/lib/practice-days', () => ({
 jest.mock('@/lib/practice/first-use-graduation', () => ({
   hasGraduatedFirstUse: jest.fn(async () => false),
   markFirstUseGraduated: jest.fn(async () => undefined),
+  markFirstUseDone: jest.fn(async () => undefined),
+  firstUseDone: jest.fn(async () => null),
   currentFirstUseOwner: jest.fn(() => 'u1'),
   graduatedInMemory: jest.fn(() => false),
 }));
@@ -232,43 +236,66 @@ beforeEach(() => {
   (readLastSeenStreak as jest.Mock).mockResolvedValue(0);
   (sessionPracticeDays as jest.Mock).mockImplementation(() => mockNoSessionDays);
   (jest.requireMock('@/lib/practice/first-use-graduation').graduatedInMemory as jest.Mock).mockImplementation(() => false);
+  (jest.requireMock('@/lib/practice/first-use-graduation').firstUseDone as jest.Mock).mockImplementation(async () => null);
 });
 
 describe('첫 사용자', () => {
-  test('기록·대본·연습한 날이 없으면 액티 말풍선과 「뭐부터 해 볼까요?」 선택 카드 둘(코칭·리딩)을 보이고, 하나 골라 「다음」을 눌러야 연습 탭의 그쪽으로 간다', async () => {
+  test('첫 홈은 인사와 「뭐부터 해 볼까요?」 아래에 연습 탭과 같은 이름·순서의 세 행동과 한 줄 설명을 두고, 「다음」 없이 한 번 누르면 그 기능이 열린다(SOMA-1292)', async () => {
+    mockAuth.profile = { me: { id: 'u1', profile: { name: '민지' } } as never };
     await render(<HomeScreen />);
 
-    expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
-    expect(screen.getByText('하나를 누르면 자세히 알려 드려요')).toBeOnTheScreen();
-    expect(screen.getByText('영상을 보여 주면 코치가 질문하며 고칠 점 하나를 같이 찾아요.')).toBeOnTheScreen();
-    expect(screen.getByText('상대역 대사를 읽어 줘서 혼자서도 내 대사를 맞춰 봐요.')).toBeOnTheScreen();
+    expect(await screen.findByText('민지님, 반가워요!')).toBeOnTheScreen();
+    expect(screen.getByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+    const steps = screen.getAllByRole('button', { name: /^(대사 익히기|촬영하기|코칭 받기)$/ });
+    expect(steps.map((b) => b.props.accessibilityLabel)).toEqual(['대사 익히기', '촬영하기', '코칭 받기']);
+    for (const sub of ['대본을 소리 내 읽어요', '대본 보며 찍어요', '영상이나 말로 물어봐요']) expect(screen.getByText(sub)).toBeOnTheScreen();
+    // 펼쳐지는 설명·고르기 칸·「다음」은 없다.
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: '다음' })).not.toBeOnTheScreen();
+    expect(screen.queryByText('이렇게 진행돼요')).not.toBeOnTheScreen();
     expect(screen.queryByText('이번 주 대사를 연기해요')).not.toBeOnTheScreen();
     await waitFor(() => expect(writeLastSeenStreak).toHaveBeenCalledWith(0));
 
-    expect(screen.queryAllByRole('radio', { selected: true })).toHaveLength(0);
-    expect(screen.getByRole('button', { name: '다음' })).toBeDisabled();
-    await fireEvent.press(screen.getByRole('button', { name: '다음' }));
-    expect(mockRouter.push).not.toHaveBeenCalled();
-
-    // 누르면 바로 가지 않고 골라 둔다.
-    await fireEvent.press(screen.getByRole('radio', { name: '대본 리딩을 받아볼래요?' }));
-    expect(mockRouter.push).not.toHaveBeenCalled();
-    expect(screen.getByRole('radio', { name: '대본 리딩을 받아볼래요?', selected: true })).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: '다음' })).toBeEnabled();
-    await fireEvent.press(screen.getByRole('button', { name: '다음' }));
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/practice?mode=reading');
+    // 대사 익히기는 새 대본 들이기, 촬영은 대본 고르기(「대본 없이 찍기」 포함), 코칭은 첫 코칭(올리기·바로 찍기)으로 곧장 간다.
+    await fireEvent.press(screen.getByRole('button', { name: '대사 익히기' }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/reading/new', params: { start: 'sample' } });
+    await fireEvent.press(screen.getByRole('button', { name: '촬영하기' }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
+    await fireEvent.press(screen.getByRole('button', { name: '코칭 받기' }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/upload', params: { first: '1' } });
+    expect(jest.requireMock('@/lib/analytics').logEvent).toHaveBeenCalledWith('home_first_step_tap', { step: 'read' });
+    expect(mockRouter.push).not.toHaveBeenCalledWith(expect.stringMatching(/^\/practice/));
   });
 
-  test('선택지는 코칭·리딩 둘뿐이고(챌린지는 첫 연습 뒤), 코칭을 골라 「다음」을 누르면 연습 탭 코칭으로 간다(SOMA-827)', async () => {
+  test('첫 홈은 하단바 없이도 설정으로 갈 수 있다(SOMA-1292)', async () => {
     await render(<HomeScreen />);
     await screen.findByText('뭐부터 해 볼까요?');
 
-    expect(screen.getAllByRole('radio')).toHaveLength(2);
-    expect(screen.queryByRole('radio', { name: '챌린지에 참여해 볼래요?' })).not.toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('radio', { name: '연기 코칭을 받아볼래요?' }));
-    expect(screen.getAllByRole('radio', { selected: true })).toHaveLength(1);
-    await fireEvent.press(screen.getByRole('button', { name: '다음' }));
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/practice?mode=coaching');
+    await fireEvent.press(screen.getByRole('button', { name: '설정' }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/settings');
+  });
+
+  test('「먼저 둘러볼게요」를 누르면 완료로 세지 않고 일반 홈을 보이며, 완료 안내는 띄우지 않는다(SOMA-1292)', async () => {
+    const graduation = jest.requireMock('@/lib/practice/first-use-graduation');
+    (hasSeenSpotlight as jest.Mock).mockResolvedValue(false);
+    await render(
+      <>
+        <HomeScreen />
+        <SpotlightHost />
+      </>,
+    );
+    await screen.findByText('뭐부터 해 볼까요?');
+
+    await fireEvent.press(screen.getByRole('button', { name: '먼저 둘러볼게요' }));
+
+    expect(await screen.findByText('게시판')).toBeOnTheScreen();
+    expect(screen.queryByText('뭐부터 해 볼까요?')).not.toBeOnTheScreen();
+    // 다시 켜도 첫 홈으로 돌아가지 않게 졸업 표시만 남기고, 마친 기능(완료)은 남기지 않는다.
+    expect(graduation.markFirstUseGraduated).toHaveBeenCalledWith('u1');
+    expect(graduation.markFirstUseDone).not.toHaveBeenCalled();
+    expect(jest.requireMock('@/lib/analytics').logEvent).toHaveBeenCalledWith('home_first_browse');
+    await act(async () => new Promise((r) => setTimeout(r, 900)));
+    expect(screen.queryByText('건너뛰기')).not.toBeOnTheScreen();
   });
 
   test('이 기기에서 리딩·코칭을 끝까지 해 본 계정은 서버 기록이 비어도 기본 홈이다(SOMA-827)', async () => {
@@ -367,6 +394,37 @@ describe('첫 사용자', () => {
     await render(<HomeScreen />);
 
     expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+  });
+
+  describe('첫 사용자 하단바 — 진행 중인 연습이 있으면 보인다(PR #1780 리뷰)', () => {
+    const { getFirstUserInProgress, setFirstUserInProgress } = jest.requireActual('@/lib/practice/first-time');
+    const { readSplitJobs } = jest.requireMock('@/lib/reading/split-jobs');
+    afterEach(() => {
+      readSplitJobs.mockResolvedValue([]);
+      setFirstUserInProgress(false);
+    });
+
+    test('아무것도 진행 중이 아니면 첫 홈이고 하단바를 숨긴다(진행 중 아님)', async () => {
+      await render(<HomeScreen />);
+      expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+      expect(getFirstUserInProgress()).toBe(false);
+    });
+
+    test('대본을 나누는 중에 나온 첫 사용자 — 첫 홈은 그대로, 하단바는 보인다', async () => {
+      readSplitJobs.mockResolvedValue([{ importId: 'imp1', title: '갈매기' }]);
+      await render(<HomeScreen />);
+      expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+      await waitFor(() => expect(getFirstUserInProgress()).toBe(true));
+    });
+
+    test('노트 전에 나간 코칭 묶음이 있는 첫 사용자 — 하단바는 보인다', async () => {
+      listPracticeGroups.mockResolvedValue({
+        groups: [group({ title: '나간 장면', practices: [round('p1', '2026-08-15T03:00:00Z', false)] })],
+      });
+      await render(<HomeScreen />);
+      expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
+      await waitFor(() => expect(getFirstUserInProgress()).toBe(true));
+    });
   });
 
   test('묶음을 못 받으면 첫 사용자로 보지 않는다', async () => {
@@ -780,15 +838,15 @@ describe('첫 안내', () => {
     expect(screen.queryByText('건너뛰기')).not.toBeOnTheScreen();
   });
 
-  test('첫 연습을 끝낸 홈에서 안내를 띄우고, 안내를 본 그 방문에는 공지 포스터를 미룬다', async () => {
+  test('첫 연습을 끝낸 홈에서 하단 연습 탭 한 곳만 안내하고, 안내를 본 그 방문에는 공지 포스터를 미룬다', async () => {
     practiced();
     (hasSeenSpotlight as jest.Mock).mockResolvedValue(false);
     await render(withHost);
 
     expect(hasSeenSpotlight).toHaveBeenCalledWith('home');
-    // 첫 단계는 홈 카드가 아니라 하단 바 연습 탭을 가리키는 문구다(게시판 홈). 리딩 안내를 합쳐 모두 세 단계다.
-    expect(await screen.findByText('잘했어요. 다음 연습은 여기 연습 탭에서 해요. 코칭이랑 리딩 중에 골라서 할 수 있어요.', {}, { timeout: 2000 })).toBeOnTheScreen();
-    expect(screen.getByText('액티 · 1/3')).toBeOnTheScreen();
+    // 무엇을 마쳤는지 모르면(다른 기기·예전 버전에서 마침) 연습 탭에서 이어 가라는 문구 한 단계다. 챌린지·프로필 소개는 없다.
+    expect(await screen.findByText('잘했어요. 다음 연습은 아래 ‘연습’에서 이어갈 수 있어요.', {}, { timeout: 2000 })).toBeOnTheScreen();
+    expect(screen.getByText('액티 · 1/1')).toBeOnTheScreen();
     await fireEvent.press(await screen.findByText('건너뛰기', {}, { timeout: 2000 }));
     await waitFor(() => expect(markSpotlightSeen).toHaveBeenCalledWith('home'));
     // 안내가 끝나자마자 다른 팝업(AI 목소리 홍보 등)이 이어 뜨지 않는다.
@@ -798,6 +856,24 @@ describe('첫 안내', () => {
     (hasSeenSpotlight as jest.Mock).mockResolvedValue(true);
     await act(async () => void mockFocusEffect());
     await waitFor(() => expect(posterProps().blocked).toBe(false));
+  });
+
+  test.each([
+    ['read', '방금 읽은 대본으로 촬영해 볼까요? 아래 ‘연습’에서 이어갈 수 있어요.'],
+    ['shoot', '방금 찍은 영상으로 코칭도 받을 수 있어요. 아래 ‘연습’에서 시작해 보세요.'],
+    ['coach', '코칭에서 찾은 점을 반영해 다시 연습해 볼까요? 아래 ‘연습’에서 이어갈 수 있어요.'],
+  ])('첫 %s 를 마치고 오면 그에 맞는 문구로 연습 탭을 비추고, 「알겠어요」로 닫으면 다시 띄우지 않는다(SOMA-1292)', async (kind, body) => {
+    const graduation = jest.requireMock('@/lib/practice/first-use-graduation');
+    graduation.hasGraduatedFirstUse.mockImplementation(async (id: string) => id === 'u1');
+    graduation.firstUseDone.mockImplementation(async (id: string) => (id === 'u1' ? kind : null));
+    (hasSeenSpotlight as jest.Mock).mockResolvedValue(false);
+    await render(withHost);
+
+    // 촬영만 한 사람은 「연습 1회」 날이 없어도 안내를 본다.
+    expect(await screen.findByText(body, {}, { timeout: 2000 })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '알겠어요' }));
+    await waitFor(() => expect(markSpotlightSeen).toHaveBeenCalledWith('home'));
+    expect(screen.queryByText(body)).not.toBeOnTheScreen();
   });
 
   test('첫 사용자 홈(뭐부터 해 볼까요?)에서는 홈 안내를 띄우지 않는다', async () => {

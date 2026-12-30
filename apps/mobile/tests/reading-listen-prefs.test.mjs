@@ -11,13 +11,13 @@ beforeEach(() => {
   state.broken = false;
 });
 
-const DEFAULTS = { advanceMode: 'voice', rate: 1, pauseSec: 2 };
+const DEFAULTS = { advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: false };
 
 test('듣기 설정(SOMA-952·954·1053): 남긴 것이 없으면 목소리로 넘기기·보통 속도·쉬는 시간 2초이고, 고른 값을 다시 읽는다', async () => {
   assert.deepEqual(await prefs.loadListenPrefs(), DEFAULTS);
   for (const advanceMode of ['timed', 'manual', 'voice']) {
     await prefs.saveListenPrefs({ advanceMode, rate: 1.2, pauseSec: 3 });
-    assert.deepEqual(await prefs.loadListenPrefs(), { advanceMode, rate: 1.2, pauseSec: 3 });
+    assert.deepEqual(await prefs.loadListenPrefs(), { advanceMode, rate: 1.2, pauseSec: 3, directionVoice: false });
     // 앞 판으로 되돌려도 「정한 시간」만 예전 자동 넘김으로 읽히게 handsFree 를 같이 남긴다.
     assert.equal(JSON.parse(state.items.get(prefs.LISTEN_PREFS_KEY)).handsFree, advanceMode === 'timed');
   }
@@ -25,7 +25,7 @@ test('듣기 설정(SOMA-952·954·1053): 남긴 것이 없으면 목소리로 �
 
 test('듣기 설정(SOMA-1053): 예전 판이 남긴 handsFree=true 는 정한 시간, false 는 목소리로 읽는다', async () => {
   state.items.set(prefs.LISTEN_PREFS_KEY, JSON.stringify({ handsFree: true, rate: 1.5, pauseSec: 4 }));
-  assert.deepEqual(await prefs.loadListenPrefs(), { advanceMode: 'timed', rate: 1.5, pauseSec: 4 });
+  assert.deepEqual(await prefs.loadListenPrefs(), { advanceMode: 'timed', rate: 1.5, pauseSec: 4, directionVoice: false });
   state.items.set(prefs.LISTEN_PREFS_KEY, JSON.stringify({ handsFree: false, rate: 1, pauseSec: 2 }));
   assert.deepEqual(await prefs.loadListenPrefs(), DEFAULTS);
   // 새 값이 있으면 그쪽을 믿는다.
@@ -63,6 +63,7 @@ test('속도 칸 숫자: 정수는 소수점 없이', () => {
 // ── SOMA-1290: 리딩 시작 화면의 한 줄 요약·쉬는 시간 맞추기 ─────────────────────────────────────
 const fakeT = (key, p) =>
   ({
+    'reading.directionVoiceSummary': '지문 읽기',
     'reading.advanceVoice': '목소리로 넘기기',
     'reading.advanceManual': '[다음]으로만 넘기기',
     'reading.advanceTimedSummary': `정한 시간 ${p?.sec}초`,
@@ -106,4 +107,23 @@ test('SOMA-1290 쉬는 시간 맞추기: 숫자면 0.5~30초 안으로 당기고
   assert.equal(prefs.clampPause(''), null);
   assert.equal(prefs.clampPause('abc'), null);
   assert.equal(prefs.clampPause('-3'), null);
+});
+
+test('SOMA-1117 지문 읽어 주기: 기본은 끔이고, 켠 값은 다시 읽히며 true 가 아닌 값은 끔으로 읽는다', async () => {
+  assert.equal((await prefs.loadListenPrefs()).directionVoice, false);
+  await prefs.saveListenPrefs({ advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: true });
+  assert.deepEqual(await prefs.loadListenPrefs(), { ...DEFAULTS, directionVoice: true });
+  state.items.set(prefs.LISTEN_PREFS_KEY, JSON.stringify({ advanceMode: 'voice', rate: 1, pauseSec: 2, directionVoice: 'yes' }));
+  assert.equal((await prefs.loadListenPrefs()).directionVoice, false);
+  // 이 판 전에 남긴 값(directionVoice 없음)도 끔으로 읽는다.
+  state.items.set(prefs.LISTEN_PREFS_KEY, JSON.stringify({ advanceMode: 'manual', rate: 1.2, pauseSec: 3 }));
+  assert.deepEqual(await prefs.loadListenPrefs(), { advanceMode: 'manual', rate: 1.2, pauseSec: 3, directionVoice: false });
+});
+
+test('SOMA-1117 요약: 지문 읽어 주기는 켰을 때만 끝에 붙고, 독백 요약에는 붙지 않는다', () => {
+  const on = { ...DEFAULTS, directionVoice: true };
+  assert.equal(prefs.listenSummary({ scope: 'full', prefs: on, masked: false }, fakeT), '목소리로 넘기기 · 1배 · 가리기 끔 · 지문 읽기');
+  assert.equal(prefs.listenSummary({ scope: 'listenAll', prefs: on, masked: false }, fakeT), '1배 · 지문 읽기');
+  assert.equal(prefs.listenSummary({ scope: 'mono', prefs: on, masked: false }, fakeT), '1배 · 가리기 끔');
+  assert.equal(prefs.listenSummary({ scope: 'full', prefs: DEFAULTS, masked: false }, fakeT), '목소리로 넘기기 · 1배 · 가리기 끔');
 });

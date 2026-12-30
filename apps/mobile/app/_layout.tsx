@@ -40,11 +40,12 @@ import { installNavigationGuard } from '@/lib/navigation-guard';
 import { setVoiceModelSource } from '@/lib/reading/tts/assets';
 import { loadAppConfig } from '@/lib/app-config-load';
 import { tabBackTitle } from '@/lib/tab-back-title';
+import { iosStatusBar } from '@/lib/ios-status-bar';
 import { HOME_SPLASH_HOLD_MS, afterHomeReady, isHomeReady, shouldHoldSplashForHome, subscribeHomeReady } from '@/lib/launch-splash';
 import { AppHeader } from '@/components/app-header';
 import { HeaderBack } from '@/components/header-back';
 import { pendingAnalysisStore } from '@/lib/analysis-storage';
-import { challengePushTarget, viewDigestTarget } from '@/lib/challenge/notification-center';
+import { challengePushTarget, communityPushPath, viewDigestTarget } from '@/lib/challenge/notification-center';
 import {
   recoveryStatusForConsentGate,
   resolveAnalyzingBootstrapRoute,
@@ -259,6 +260,7 @@ function RootNavigator() {
       // 하루 조회 요약(SOMA-958)은 그날 가장 많이 본 참여작으로 간다.
       const reminder = reminderTarget(data) ?? viewDigestTarget(data);
       if (reminder) openPushTarget(router as unknown as PushOpenRouter, reminder);
+      else if (communityPushPath(data)) openPushTarget(router as unknown as PushOpenRouter, communityPushPath(data) as string);
       else if (challengePushTarget(data)) router.push('/notifications');
     },
     [router],
@@ -492,6 +494,8 @@ function RootNavigator() {
                 headerBackVisible: false,
                 headerLeft: () => <HeaderBack />,
                 header: (props: NativeStackHeaderProps) => <AppHeader {...props} />,
+                // 파란 진입 화면이 덮는 동안만 밝은 글자다.
+                ...iosStatusBar(launchDone ? 'dark' : 'light'),
               }
             : {
                 // 안드로이드는 네이티브 뒤로 버튼에 설정 화면과 같은 꺾쇠 그림만 씌운다. 헤더에 직접 만든 버튼을 넣으면,
@@ -522,7 +526,7 @@ function RootNavigator() {
         <Stack.Screen
           name="record-video"
           // 헤더는 여기 한 곳에서 숨긴다 — 화면이 따로 바꾸면 iOS에서 다시 그릴 때마다 뒤집혀 깜빡였다.
-          options={{ title: t('record.screenTitle'), presentation: 'fullScreenModal', headerShown: false }}
+          options={{ title: t('record.screenTitle'), presentation: 'fullScreenModal', headerShown: false, ...iosStatusBar('light') }}
         />
         {/* 장면 촬영 결과(연습 탭 「촬영하기」) — 화면 안에 자체 헤더가 있다. */}
         <Stack.Screen name="scene-take" options={{ headerShown: false, gestureEnabled: false }} />
@@ -546,6 +550,8 @@ function RootNavigator() {
         {/* 배우 게시판(SOMA-873) — 머리는 화면이 NavHeader 로 그린다. */}
         <Stack.Screen name="community-post" options={{ headerShown: false }} />
         <Stack.Screen name="community-new" options={{ headerShown: false }} />
+        <Stack.Screen name="feedback-request" options={{ headerShown: false }} />
+        <Stack.Screen name="community-line" options={{ headerShown: false }} />
         {/* 배우끼리 1:1 메시지(SOMA-1039) — 머리는 화면이 NavHeader 로 그린다. */}
         <Stack.Screen name="messages/index" options={{ headerShown: false }} />
         <Stack.Screen name="messages/[id]" options={{ headerShown: false }} />
@@ -658,7 +664,8 @@ export default function RootLayout() {
       <AuthProvider>
         <ThemeProvider value={theme}>
           <ScreenTracker />
-          {/* 진입 화면의 흰 상태바(components/launch-splash-screen)가 이 값을 덮도록 화면들보다 먼저 둔다. */}
+          {/* 진입 화면의 흰 상태바(components/launch-splash-screen)가 이 값을 덮도록 화면들보다 먼저 둔다.
+              iOS 의 화면 스택은 이 값을 쓰지 않는다 — 스택 옵션의 iosStatusBar 가 정한다. */}
           <StatusBar style="dark" />
           {/* 언어를 바꾸면 화면 전체를 새로 그린다 — 홈부터 다시 열리지만 껐다 켤 필요는 없다. */}
           <RootNavigator key={languageKey} />

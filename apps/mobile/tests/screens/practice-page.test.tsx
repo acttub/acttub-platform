@@ -157,14 +157,17 @@ describe('액티 권유', () => {
     await fireEvent.press(screen.getByRole('button', { name: '다른 연습' }));
     expect(logged('practice_suggest_tap')).toContainEqual({ kind: 'read', button: 'other' });
 
+    // 대본이 있으면 새 대본 화면을 거치지 않고 마지막으로 다룬 대본의 시작 화면으로 간다(SOMA-1269).
+    (loadIntoCurrent as jest.Mock).mockResolvedValue(true);
     await fireEvent.press(screen.getByRole('button', { name: '대사 익히기, 대본을 소리 내 읽어요' }));
-    expect(mockRouter.push).toHaveBeenLastCalledWith('/reading/new');
+    await waitFor(() => expect(mockRouter.push).toHaveBeenLastCalledWith('/reading/range'));
+    expect(mockRouter.push).not.toHaveBeenCalledWith('/reading/new');
     await fireEvent.press(screen.getByRole('button', { name: '촬영하기, 대본 보며 찍어요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
     // 코칭을 한 번도 안 했으면 목적을 묻지 않는 첫 코칭.
     await fireEvent.press(screen.getByRole('button', { name: '코칭 받기, 영상이나 말로 물어봐요' }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/upload', params: { first: '1' } });
-    expect(logged('practice_step_tap')).toEqual([{ step: 'read' }, { step: 'shoot' }, { step: 'coach' }]);
+    expect(logged('practice_step_tap')).toEqual([{ step: 'read', to: 'start' }, { step: 'shoot' }, { step: 'coach' }]);
 
     // 다시 누르면 접힌다.
     await fireEvent.press(screen.getByRole('button', { name: '다른 연습' }));
@@ -203,6 +206,17 @@ describe('액티 권유', () => {
     await render(<PracticePage />);
     await waitFor(() => expect(screen.getByTestId('practice-suggest-message')).toHaveTextContent('「옥상 장면」 읽던 중이에요. 이어서 읽어 볼까요?'));
     expect(logged('practice_suggest_view')).toEqual([{ kind: 'reading' }]);
+  });
+
+  test('대본이 없으면 「대사 익히기」는 예시 대본 고르기를 펼친 새 대본 화면으로 간다(SOMA-1269)', async () => {
+    (listScripts as jest.Mock).mockResolvedValue({ scripts: [], total_count: 0, in_progress_count: 0 });
+    await render(<PracticePage />);
+    expect(await screen.findByText('내 대본 올리기')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '다른 연습' }));
+    await fireEvent.press(screen.getByRole('button', { name: '대사 익히기, 대본을 소리 내 읽어요' }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/reading/new', params: { start: 'sample' } });
+    expect(logged('practice_step_tap')).toEqual([{ step: 'read', to: 'new_sample' }]);
+    expect(loadIntoCurrent).not.toHaveBeenCalled();
   });
 
   test('대본이 없는 첫 사용자는 새 대본 읽기를 권하고 아래 입구는 그대로', async () => {

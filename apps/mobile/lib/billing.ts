@@ -132,9 +132,9 @@ export function storeSubscribed(me: BillingMe | null | undefined): boolean {
 }
 
 /** Pro 안내에 들어온 곳(라우트 `from`). 들어온 곳마다 위 안내·제목·혜택 세 줄이 다르다. */
-export type ProFrom = 'default' | 'coaching' | 'script' | 'pron';
+export type ProFrom = 'default' | 'coaching' | 'script' | 'pron' | 'sample_script';
 
-const PRO_FROM: readonly ProFrom[] = ['coaching', 'script', 'pron'];
+const PRO_FROM: readonly ProFrom[] = ['coaching', 'script', 'pron', 'sample_script'];
 
 export function proFrom(raw: unknown): ProFrom {
   return PRO_FROM.find((from) => from === raw) ?? 'default';

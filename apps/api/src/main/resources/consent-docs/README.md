@@ -17,6 +17,10 @@
   (`{"notices":[{"type":"privacy_policy","title":"개인정보 처리방침","body":"…"}]}`). 수탁사(위탁) 고지는 이 파일에 있다.
   **이름이 고정이다** — `DeployedConsentNotices`와 배포 가드(`deploy/consent-gate.sh`)가 이 이름을 본다. 이름을 바꾸면
   둘 다 고친다.
+- 동의 문서에는 마크다운 표를 쓰지 않고 목록으로 적는다. 앱은 표를 그리지 못해 `|` 가 글자로 나온다
+  (`ConsentDocumentWordingTest` 가 막는다). 웹에만 나오는 고지는 표를 써도 된다.
+- `privacy` 문서의 "프로필 필수 항목" 목록(`- 항목 — 이유`)은 `ProfileConsentParityTest` 가 프로필 API 의 필수 항목과
+  대조한다(규칙은 [account.profile](../../../../../../docs/specs/account/profile.md)).
 
 ## 말(locale) (SOMA-544)
 

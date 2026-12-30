@@ -56,6 +56,7 @@ import { createViewTracker, VIEW_THRESHOLD_MS } from '@/lib/challenge/views';
 import { enteredChallengeIds } from '@/lib/challenge/entered';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
+import { iosStatusBar } from '@/lib/ios-status-bar';
 import { newRequestId } from '@/lib/request-id';
 import { limitVideoBuffer } from '@/lib/video-memory';
 
@@ -618,10 +619,11 @@ export default function ChallengePlayScreen() {
     );
   };
 
+  const statusBarStyle = error || entries?.length === 0 ? 'dark' : 'light';
   return (
     <View style={styles.root}>
-      <Stack.Screen options={{ headerShown: false }} />
-      <StatusBar style={error || entries?.length === 0 ? 'dark' : 'light'} />
+      <Stack.Screen options={{ headerShown: false, ...iosStatusBar(statusBarStyle) }} />
+      <StatusBar style={statusBarStyle} />
       {/* 불러오는 중에도 항상 닫을 수 있게 한다(SOMA-738). */}
       {entries === null && (
         <View style={[styles.loadingClose, { paddingTop: 8 + insets.top }]} pointerEvents="box-none">

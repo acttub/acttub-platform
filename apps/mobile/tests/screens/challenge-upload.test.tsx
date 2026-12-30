@@ -160,7 +160,7 @@ test('처음이 아니면 완료 화면에 SNS 공유·이 영상으로 코칭 �
   expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/challenge-play', params: { id: 'c1' } });
 });
 
-test('완료 화면의 상대역 구하기·물어보기 줄은 그 주 대사로 글쓰기를 미리 채워 연다(SOMA-1054)', async () => {
+test('완료 화면의 상대역 구하기는 그 주 대사로 글쓰기를 미리 채워 열고, 이 대사 이야기는 그 대사의 글 목록을 연다', async () => {
   await render(<ChallengeUploadScreen />);
   await screen.findByText('미리보기 영상').catch(() => undefined);
   expect(logEvent).not.toHaveBeenCalledWith('community_prompt_shown', expect.anything());
@@ -175,17 +175,17 @@ test('완료 화면의 상대역 구하기·물어보기 줄은 그 주 대사�
     params: {
       category: 'free',
       title: '[상대역 구함] “사느냐 죽느냐”',
-      body: '같이 리딩할 상대역을 구해요.\n대사: “사느냐 죽느냐”\n원하는 방법·시간: ',
+      body: '같이 리딩할 상대역을 구해요.\n대사: “사느냐 죽느냐”',
       from: 'challenge_done',
       kind: 'partner',
     },
   });
 
-  await fireEvent.press(screen.getByRole('button', { name: '다른 배우한테 물어보기' }));
-  expect(mockRouter.push).toHaveBeenLastCalledWith({
-    pathname: '/community-new',
-    params: { category: 'question', title: '“사느냐 죽느냐” 질문', body: '대사: “사느냐 죽느냐”\n', from: 'challenge_done', kind: 'question' },
-  });
+  // 묻는 글은 그 대사 이야기에서 쓴다 — 물어보기 줄은 따로 두지 않아 다섯 줄이다(SOMA-1308).
+  expect(screen.queryByRole('button', { name: '다른 배우한테 물어보기' })).not.toBeOnTheScreen();
+  // 완료 화면에서 그 대사의 이야기 목록으로 간다(SOMA-1308).
+  await fireEvent.press(screen.getByRole('button', { name: '이 대사 이야기' }));
+  expect(mockRouter.replace).toHaveBeenLastCalledWith({ pathname: '/community-line', params: { id: 'c1' } });
 });
 
 test('게스트는 챌린지 완료 화면에 게시판으로 이어 주는 줄이 없다(SOMA-1054)', async () => {

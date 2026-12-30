@@ -33,6 +33,19 @@ interface NotificationJpaRepository extends Repository<NotificationEntity, UUID>
             UUID commentId, String eventKey, String groupKey, Instant createdAt, Instant expiresAt, Instant pushAfter,
             NotificationPushStatus pushStatus);
 
+    /** 게시판 댓글·답글 알림. 챌린지 칸은 비고 글·댓글을 가리킨다. 같은 원인이 이미 있으면 0행이다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            insert into NotificationEntity (id, userId, kind, actorUserId, postId, communityCommentId, eventKey, groupKey,
+                                            createdAt, expiresAt, pushAfter, pushStatus)
+            values (:id, :userId, :kind, :actorUserId, :postId, :communityCommentId, :eventKey, :groupKey,
+                    :createdAt, :expiresAt, :pushAfter, :pushStatus)
+            on conflict (userId, eventKey) do nothing
+            """)
+    int insertCommunityUnlessRecorded(UUID id, UUID userId, NotificationKind kind, UUID actorUserId, UUID postId,
+            UUID communityCommentId, String eventKey, String groupKey, Instant createdAt, Instant expiresAt, Instant pushAfter,
+            NotificationPushStatus pushStatus);
+
     // ---- 알림함 ----
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)

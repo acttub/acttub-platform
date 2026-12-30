@@ -57,7 +57,7 @@ final class CommunityDtos {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"visible", "hidden"},
                     description = "hidden 은 신고·운영으로 가려진 내 글이다. 남에게는 아예 오지 않는다")
             String status,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String title,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "제목 없는 글은 빈 문자열이다") String title,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String body,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int likeCount,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int commentCount,
@@ -70,7 +70,84 @@ final class CommunityDtos {
                     description = "붙은 사진(보여 줄 순서, 0~5장). 목록의 각 글에도 전부 온다")
             List<PostImagePayload> images,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime createdAt,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt) {
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true)
+            FeedbackRequestPayload feedbackRequest,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                    description = "글이 묶인 공개 챌린지의 대사(SOMA-1308). 묶이지 않은 글·가려지거나 지워진 챌린지는 null")
+            ChallengeLinePayload challenge,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                    description = "연습 파트너 모집 글이면 모집 정보(필요한 역할·시간대·연습 방식·모집 상태), 일반 글이면 null. "
+                            + "모집 글인지는 이 칸의 유무로만 안다(제목의 단어로 가르지 않는다)")
+            PartnerRecruitmentPayload partnerRecruitment) {
+    }
+
+    @Schema(name = "FeedbackRequestPayload", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record FeedbackRequestPayload(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"shared", "withdrawn"})
+            String videoStatus) {
+    }
+
+    @Schema(name = "FeedbackRequestCreate", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record FeedbackRequestCreate(
+            @NotNull @Schema(description = "내 보관함 영상 id. 영상은 복사되지 않고 가리켜진다") UUID videoId,
+            @Schema(maxLength = 100, description = "비우면 기본 제목") String title,
+            @NotNull @Schema(minLength = 1, maxLength = 5000, description = "궁금한 점") String question) {
+    }
+
+    @Schema(name = "FeedbackRequestCreated", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record FeedbackRequestCreated(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "올라간 요청 글 id. 내용은 GET /v2/community/posts/{post_id}") UUID postId) {
+    }
+
+    @Schema(name = "FeedbackVideoPayload", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record FeedbackVideoPayload(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    allowableValues = {"available", "withdrawn", "unavailable"},
+                    description = "available 만 재생 주소가 있다. withdrawn 은 글쓴이가 철회, unavailable 은 원본이 삭제·파기됐거나 "
+                            + "스토리지가 없는 경우")
+            String status,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, description = "서명한 재생 주소(10분). 조회마다 새로 낸다")
+            String playbackUrl,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) Instant playbackExpiresAt,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) Integer durationMs) {
+    }
+
+    @Schema(name = "CommunityChallengeLine", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    record ChallengeLinePayload(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID id,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String line,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String work,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) String character) {
+    }
+
+    @Schema(name = "PartnerRecruitmentPayload", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record PartnerRecruitmentPayload(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "필요한 역할") String roles,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "가능한 시간대") String timeSlots,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"online", "in_person", "either"},
+                    description = "연습 방식(온라인·대면·상관없음)")
+            String practiceMode,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"open", "closed"},
+                    description = "open 은 모집 중, closed 는 마감")
+            String status,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, description = "마감한 시각. 모집 중이면 null")
+            OffsetDateTime closedAt) {
+    }
+
+    @Schema(name = "PartnerRecruitmentWriteRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record PartnerRecruitmentWriteRequest(
+            @NotNull @Schema(minLength = 1, maxLength = 100) String title,
+            @NotNull @Schema(minLength = 1, maxLength = 5000) String body,
+            @NotNull @Schema(minLength = 1, maxLength = 100, description = "필요한 역할") String roles,
+            @NotNull @Schema(minLength = 1, maxLength = 100, description = "가능한 시간대") String timeSlots,
+            @NotNull @Schema(allowableValues = {"online", "in_person", "either"}) String practiceMode) {
     }
 
     @Schema(name = "CommunityPostImage", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -111,12 +188,15 @@ final class CommunityDtos {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     record PostWriteRequest(
             @NotNull @Schema(minLength = 1) String categorySlug,
-            @NotNull @Schema(minLength = 1, maxLength = 100) String title,
+            @Schema(maxLength = 100, description = "선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)") String title,
             @NotNull @Schema(minLength = 1, maxLength = 5000) String body,
             @Schema(defaultValue = "false") Boolean anonymous,
             @Schema(description = "붙일 사진 id(POST /v2/community/images 로 받은 것). 순서 = 보여 줄 순서, 0~5장. "
                     + "6장 이상은 400 too_many_images, 남의 것·없는 것·다른 글에 붙은 것·올라오지 않은 것은 400 invalid_image")
-            List<UUID> imageIds) {
+            List<UUID> imageIds,
+            @Schema(nullable = true, description = "글을 묶을 공개 챌린지 id(대사별 이야기, SOMA-1308). 없으면 일반 게시판 글. "
+                    + "없거나 공개가 아니면 404 challenge_not_found. 글을 만든 뒤에는 바꾸지 않는다")
+            UUID challengeId) {
         PostWriteRequest {
             // 트리 선검증이 명시적 null 을 거부한 뒤이므로 여기의 null 은 키 생략만 뜻한다.
             anonymous = anonymous == null ? Boolean.FALSE : anonymous;
@@ -125,7 +205,7 @@ final class CommunityDtos {
 
     @Schema(name = "PostUpdateRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record PostUpdateRequest(
-            @NotNull @Schema(minLength = 1, maxLength = 100) String title,
+            @Schema(maxLength = 100, description = "선택. 칸을 빼거나 비우거나 공백만 보내면 제목 없는 글이다(응답 title 은 빈 문자열)") String title,
             @NotNull @Schema(minLength = 1, maxLength = 5000) String body,
             @Schema(description = "보내면 글의 사진을 이 목록(순서 = 보여 줄 순서, 0~5장)으로 바꾼다. 빠진 사진은 떼고 지운다. "
                     + "칸을 빼면 사진은 그대로다")
@@ -151,7 +231,13 @@ final class CommunityDtos {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "mine 과 같다")
             @JsonProperty("is_mine") boolean isMine,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime createdAt,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt) {
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) OffsetDateTime updatedAt,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true,
+                    description = "답글이면 아래에 묶일 상위 댓글의 id(한 단계). 일반 댓글은 null")
+            UUID parentCommentId,
+            @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                    description = "true 면 지워졌거나 가려진 상위 댓글의 빈자리다(본문은 안내 문구, 작성자 없음). 답글 묶음을 잇는 용도이고 신고·삭제할 수 없다")
+            boolean placeholder) {
     }
 
     @Schema(name = "CommentListResponse", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
@@ -164,7 +250,9 @@ final class CommunityDtos {
     @Schema(name = "CommentWriteRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record CommentWriteRequest(
             @NotNull @Schema(minLength = 1, maxLength = 1000) String body,
-            @Schema(defaultValue = "false") Boolean anonymous) {
+            @Schema(defaultValue = "false") Boolean anonymous,
+            @Schema(nullable = true, description = "답하려는 댓글의 id. 보내면 그 댓글 아래 답글로 달리고(답글에 답하면 같은 묶음), 안 보내면 일반 댓글이다")
+            @JsonProperty("parent_comment_id") UUID parentCommentId) {
         CommentWriteRequest {
             anonymous = anonymous == null ? Boolean.FALSE : anonymous;
         }

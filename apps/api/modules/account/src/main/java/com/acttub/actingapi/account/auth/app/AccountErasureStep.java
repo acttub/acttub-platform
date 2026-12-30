@@ -34,6 +34,8 @@ public enum AccountErasureStep {
     CHALLENGE,
     /** 게시판 글 사진(행과 객체). */
     COMMUNITY_IMAGES,
+    /** 모집 중인 연습 파트너 모집을 마감한다(SOMA-1309). 글은 남는다. */
+    COMMUNITY_RECRUITMENTS,
     /** 고품질 목소리 사용량. */
     READING_VOICE_USAGE,
     /** 가입 유입 기록과 재조회용 기기 ID. */

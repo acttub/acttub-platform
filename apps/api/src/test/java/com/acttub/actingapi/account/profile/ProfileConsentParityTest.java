@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
  * 알린 것이다.
  *
  * <p>대조하는 둘은 <b>지금 발행 대상인 문서</b>({@code manifest.json} 의 privacy)의 "프로필 필수 항목"
- * 표와, 커밋된 OpenAPI 스냅샷의 {@code ProfileRequest.required} 다.
+ * 목록({@code - 항목 — 이유})과, 커밋된 OpenAPI 스냅샷의 {@code ProfileRequest.required} 다.
  */
 class ProfileConsentParityTest {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -74,14 +74,12 @@ class ProfileConsentParityTest {
                 inSection = line.contains("프로필 필수 항목");
                 continue;
             }
-            if (inSection && line.startsWith("|") && !line.contains("---")) {
-                String label = line.split("\\|")[1].strip();
-                if (!"항목".equals(label)) {
-                    labels.add(label);
-                }
+            if (inSection && line.startsWith("- ")) {
+                assertThat(line).as("필수 항목은 '- 항목 — 이유' 로 적는다").contains(" — ");
+                labels.add(line.substring(2, line.indexOf(" — ")).strip());
             }
         }
-        assertThat(labels).as("'프로필 필수 항목' 표를 찾지 못했다").isNotEmpty();
+        assertThat(labels).as("'프로필 필수 항목' 목록을 찾지 못했다").isNotEmpty();
         return labels;
     }
 

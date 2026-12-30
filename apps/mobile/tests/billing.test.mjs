@@ -108,6 +108,7 @@ test('billing: Pro 안내에 들어온 곳은 아는 값만 받고 나머지는 
   assert.equal(proFrom('coaching'), 'coaching');
   assert.equal(proFrom('script'), 'script');
   assert.equal(proFrom('pron'), 'pron');
+  assert.equal(proFrom('sample_script'), 'sample_script');
   assert.equal(proFrom(undefined), 'default');
   assert.equal(proFrom(['coaching']), 'default');
   assert.equal(proFrom('PRO'), 'default');

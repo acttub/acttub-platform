@@ -20,6 +20,14 @@ export function longCardHeight(areaHeight: number): number {
   return Math.round(areaHeight * LONG_LINE_RATIO);
 }
 
+/**
+ * 지금 읽는 문장이 창에 다 보이지 않는가(SOMA-1411). bottom 은 창 맨 위에서 잰 문장 끝, fade 는 창 아래 흐림의 높이다 —
+ * 흐림에 덮인 줄은 읽을 수 없어 넘친 것으로 본다. 창을 아직 재지 못했으면(0) 아니다.
+ */
+export function sentenceOverflows(bottom: number, windowHeight: number, fade: number): boolean {
+  return windowHeight > 0 && bottom > windowHeight - fade;
+}
+
 /** 문장 끝 — 마침표·물음표·느낌표·말줄임·물결(닫는 따옴표·괄호까지) 뒤 띄어쓰기. 줄 나누기(line-edit splitGuess)와 같은 규칙. */
 const SENTENCE_END = /([.?!…。~]+["'”’」』)）]*)\s+/g;
 

@@ -405,6 +405,7 @@ final class AccountLifecycleSeed {
         UUID post = id(who + "/게시글");
         jdbc.update("INSERT INTO community_posts(id,category_id,author_id,title,body) VALUES (?,?,?,'글 제목','글 본문')",
                 post, category, user);
+        jdbc.update("INSERT INTO community_partner_recruitments(post_id,roles,time_slots,practice_mode) VALUES (?,'상대역','저녁','online')", post);
         jdbc.update("""
                 INSERT INTO community_post_images(id,post_id,uploader_id,object_key,mime_type,size_bytes,sort_order,expires_at,uploaded_at)
                 VALUES (?,?,?,?,'image/jpeg',10,0,?,?)
@@ -413,6 +414,9 @@ final class AccountLifecycleSeed {
                 INSERT INTO community_post_images(id,uploader_id,object_key,mime_type,size_bytes,expires_at)
                 VALUES (?,?,?,'image/jpeg',10,?)
                 """, id(who + "/게시글 사진/안 붙음"), user, key(who, "community/pending.jpg"), at(Duration.ofHours(1)));
+        // 피드백 요청 글이 가리키는 연습 영상(SOMA-1307)
+        jdbc.update("INSERT INTO community_post_videos(id,video_id,duration_ms) VALUES (?,?,12000)",
+                post, id(who + "/영상/1"));
     }
 
     /** {@code who} 가 {@code other} 의 자료에 남긴 것: 차단, 좋아요·댓글·저장·신고, 상대가 받은 알림. 둘 다 {@link #full} 이어야 한다. */

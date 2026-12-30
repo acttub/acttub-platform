@@ -3,7 +3,7 @@
 [공통 규칙](../common.md) · [영역 개요](README.md)
 
 - 도입: 1.0.x (SOMA-865). 서버 스위치 `INVITE_ENABLED`(기본 false) 뒤에 있다.
-- 화면: 프로필 탭의 「친구 초대」 칸, 리딩 끝 화면의 「친구 초대」 줄. 웹 화면은 없다.
+- 화면: 프로필 탭의 「친구 초대」 칸, 리딩 끝 화면의 「친구 초대」 줄, Pro 에 막히는 자리 넷의 초대 줄(SOMA-1270). 웹 화면은 없다.
 - 테이블: `invite_codes`·`invite_redemptions`(V107), 지급은 `billing_pro_grants`(reason `friend_invite`, billing 의 `ProGrants` Port)
 
 ## 기능
@@ -33,7 +33,7 @@
   지급 기간이 있어도 Pro 가 아니다.
 - 알림: 지급되면 초대받은 사람에게, 보상을 받았으면 초대한 사람에게도 푸시를 한 번 보낸다(data `kind=invite_reward`, 분석 완료 토글을 따른다).
   상대의 이름은 싣지 않는다.
-- 계측: 앱이 초대 공유(`invite_share`, `from`=`profile`·`reading_done`, `result`=아래), 코드 넣기 성공(`invite_redeem_success`)·실패 사유(`invite_redeem_fail`, `reason`=오류 코드),
+- 계측: 앱이 초대 줄·칸이 보임(`invite_card_view`, `from`=자리), 초대 공유(`invite_share`, `from`=자리, `result`=아래), 코드 넣기 성공(`invite_redeem_success`)·실패 사유(`invite_redeem_fail`, `reason`=오류 코드),
   보상 지급(`invite_reward_granted`, 늘어난 `reward_count` 로 안다)을 남긴다. 서버는 지급마다 `invite_reward_granted` 로그 한 줄을 남긴다.
   코드·이메일·이름은 싣지 않는다.
   `invite_share` 의 `result` 는 OS 공유 창이 돌려준 값으로 정한다.
@@ -52,5 +52,13 @@
   「가입하고 첫 연습을 끝내면 둘 다 Pro 1개월」을 보낸다. `can_redeem` 이면 같은 칸 안에 「초대 코드 입력」 칸이 있고, 결과는 칸 아래 짧은
   문구로 보인다(팝업·바텀시트 없음, 처리 중에는 「확인하고 있어요」).
 - 리딩 끝 화면: 센 회차로 끝났을 때 보상 조건 한 줄과 [친구 초대하기]가 있다(같은 공유).
+- Pro 에 막히는 자리(SOMA-1270): 누르면 Pro 화면을 거치지 않고 바로 같은 공유를 연다. 새 팝업·바텀시트는 없다. 게스트(403)·초대가 닫힌 서버(404)·
+  이미 Pro 인 사람에게는 그리지 않는다(결제 기능이 닫힌 서버에서는 아무도 Pro 가 아니므로 보인다). 자리 이름(`from`)은 괄호 안 값이다.
+  - Pro 안내(`pro`): 결제 버튼 위 연한 파랑 띠 — 「돈 안 내고 써 보려면」, 보상 조건, [친구 초대하기]. 앱 결제가 열려 있고 아직 Pro 가 아닐 때만.
+  - 리딩 Pro 목소리 안내(`reading_voice`): 「Pro는 계속 고품질 목소리로 연습해요」 아래 둘째 줄.
+  - 무료 코칭 한도 확인창(`coaching_limit`)·무료 대본 3개 확인창(`script_limit`): 버튼 아래 가운데 한 줄. 누르면 확인창을 닫고, 완전히 닫힌 뒤
+    공유를 연다(확인창 위에 공유를 띄우면 iOS 에서 닫을 때 화면이 멈춘다). 공유를 닫아도 확인창은 다시 뜨지 않는다. 광고 지급을 확인하거나
+    지울 대본을 읽는 동안은 누를 수 없다.
+  - 프로필 탭 칸(`profile_top`)은 「내 정보」 바로 아래에 있다. 코드·넣기 칸·상태를 보여 주는 칸이라 Pro 여도 그린다.
 - 딥링크 `actingapp://invite?code=XXXXXX` 로 열리면 코드를 기기에 맡기고 프로필 탭으로 간다. 넣기 칸이 열려 있으면 그 코드를 채워 둔다
   (자동으로 넣지는 않는다).

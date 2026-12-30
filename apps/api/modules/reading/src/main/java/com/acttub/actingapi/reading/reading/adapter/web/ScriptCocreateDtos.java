@@ -96,6 +96,8 @@ final class ScriptCocreateDtos {
     /**
      * @param estimatedSeconds 대사 5자 = 1초로 어림한 낭독 시간. 실제 배우로 보정하지 않은 추정치다
      * @param revisionsLeft 남은 무료 수정
+     * @param dailyLeft 오늘(한국 시간 자정부터) 더 만들 수 있는 대본 수. 0이면 만들기가 429다
+     * @param freeLimited 무료 한도가 걸리는 회원인가. 0일 때 만들기가 {@code free_sample_script_daily_limit} 이면 {@code true}
      * @param note 이 버전을 만든 수정의 한 줄 설명. 첫 버전은 {@code null}
      * @param scriptId 확정해 저장한 「내 대본」. 아직이면 {@code null}
      */
@@ -117,6 +119,8 @@ final class ScriptCocreateDtos {
             int estimatedSeconds,
             int revisionsUsed,
             int revisionsLeft,
+            @Schema(description = "오늘(한국 시간 자정부터) 더 만들 수 있는 대본 수. 0이면 만들기가 429다") int dailyLeft,
+            @Schema(description = "무료 한도가 걸리는 회원인가. false 면 daily_left 는 Pro 등의 한도로 센 값이다") boolean freeLimited,
             @Schema(nullable = true) String note,
             @Schema(nullable = true) UUID scriptId,
             Instant createdAt) {
@@ -131,7 +135,8 @@ final class ScriptCocreateDtos {
                     script.lines().stream().map(line -> new LineResponse(line.kind(), line.character(), line.text())).toList(),
                     new DesignResponse(d.relation(), d.incident(), d.prop(), d.myObjective(), d.otherReason(), d.turnAction()),
                     view.emotion(), view.situation(), view.characterCount(), view.minutes(), view.estimatedSeconds(),
-                    view.revisionsUsed(), view.revisionsLeft(), view.note(), view.scriptId(), view.createdAt());
+                    view.revisionsUsed(), view.revisionsLeft(), view.dailyLeft(), view.freeLimited(), view.note(), view.scriptId(),
+                    view.createdAt());
         }
     }
 

@@ -33,7 +33,7 @@ const NOTIFICATION_TOGGLES: { key: keyof NotificationSettings; titleKey: string;
 ];
 
 /**
- * 알림 설정(pen 「알림 설정」, SOMA-748) — 예전 설정 화면의 알림 묶음을 따로 뺐다. 토글 셋(분석 완료·챌린지·저녁
+ * 알림 설정(pen 「알림 설정」, SOMA-748) — 예전 설정 화면의 알림 묶음을 따로 뺐다. 토글 셋(분석 완료·챌린지와 게시판·저녁
  * 리마인드)은 서버의 프로필에 저장돼 폰을 바꿔도 유지된다. 휴대폰 알림 권한이 꺼져 있으면 「알림이 꺼져 있어요」로 보낸다.
  */
 export default function NotificationSettingsScreen() {
