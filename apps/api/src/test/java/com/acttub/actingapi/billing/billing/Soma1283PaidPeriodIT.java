@@ -88,7 +88,10 @@ class Soma1283PaidPeriodIT {
                         throw e.getCause();
                     }
                 });
-        service = new SubscriptionService(settings, repository, toss, cipher, clock, mail -> { }, refunds::add);
+        service = new SubscriptionService(settings, repository, toss, cipher, clock, mail -> { }, (refund, delivered) -> {
+            refunds.add(refund);
+            delivered.run();
+        });
         worker = new RenewalWorker(service, repository, clock);
     }
 

@@ -187,7 +187,7 @@ class BillingEndpointIT {
                     .as("탈퇴한 계정의 결제").isZero();
             soft.assertThat(renewed).as("다음 달 자동결제").isFalse();
         });
-        verify(refunds, never()).refundNeeded(any());
+        verify(refunds, never()).refundNeeded(any(), any());
     }
 
     @Test
@@ -213,7 +213,9 @@ class BillingEndpointIT {
                     .as("이미 승인된 첫 결제").isEqualTo(1);
         });
         String orderId = jdbc.queryForObject("SELECT order_id FROM billing_payments WHERE status='done'", String.class);
-        verify(refunds).refundNeeded(new RefundNotifier.Refund(orderId, 3900));
+        verify(refunds).refundNeeded(eq(new RefundNotifier.Refund(orderId, 3900)), any());
+        assertThat(jdbc.queryForObject("SELECT effect FROM billing_payments WHERE order_id=?", String.class, orderId))
+                .as("Slack 이 받았다고 답하지 않은 알림").isEqualTo("pending");
     }
 
     @Test

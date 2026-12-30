@@ -5,7 +5,8 @@ import com.acttub.actingapi.integration.slack.SupportSlackChannel;
 import org.springframework.stereotype.Component;
 
 /**
- * 환불 대상 결제를 Slack 「#사용자-문의」에 올린다. 주문 ID 와 금액만 싣는다 — 회원을 알아볼 정보는 싣지 않는다.
+ * 환불 대상 결제를 Slack 「#사용자-문의」에 올린다. 주문 ID 와 금액만 싣는다 — 회원을 알아볼 정보는 싣지 않는다. Slack 이 2xx 로
+ * 받았을 때만 {@code delivered} 를 부른다.
  */
 @Component
 public class SlackRefundNotifier implements RefundNotifier {
@@ -16,11 +17,11 @@ public class SlackRefundNotifier implements RefundNotifier {
     }
 
     @Override
-    public void refundNeeded(Refund refund) {
+    public void refundNeeded(Refund refund, Runnable delivered) {
         if (refund == null || !channel.enabled()) {
             return;
         }
-        channel.post(message(refund), "refund order=" + refund.orderId());
+        channel.post(message(refund), "refund order=" + refund.orderId(), delivered);
     }
 
     static String message(Refund r) {

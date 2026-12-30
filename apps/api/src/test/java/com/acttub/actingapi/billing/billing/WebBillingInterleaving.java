@@ -65,6 +65,11 @@ abstract class WebBillingInterleaving {
     final Map<String, Runnable> before = new HashMap<>();
     Toss toss;
     List<RefundNotifier.Refund> refunds;
+    /**
+     * 환불 알림의 Slack 쪽. 받은 확인({@code delivered})을 언제 부를지 정한다 — 기본은 받자마자 부른다. 보내지 못한 Slack 은
+     * {@code delivered -> { }}, 늦게 받는 Slack 은 목록에 모았다가 나중에 부른다.
+     */
+    Consumer<Runnable> slack;
     List<BillingMailer.PaidMail> mails;
     SubscriptionService service;
     RenewalWorker worker;
@@ -81,6 +86,7 @@ abstract class WebBillingInterleaving {
         before.clear();
         toss = new Toss();
         refunds = new ArrayList<>();
+        slack = Runnable::run;
         mails = new ArrayList<>();
         calls = 0;
         preemptAt = 0;
@@ -101,9 +107,10 @@ abstract class WebBillingInterleaving {
                         throw e.getCause();
                     }
                 });
-        service = new SubscriptionService(settings, repository, toss, cipher, clock, mails::add, refund -> {
+        service = new SubscriptionService(settings, repository, toss, cipher, clock, mails::add, (refund, delivered) -> {
             runHook("refundNeeded");
             refunds.add(refund);
+            slack.accept(delivered);
         });
         worker = new RenewalWorker(service, repository, clock);
     }

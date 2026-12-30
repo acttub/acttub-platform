@@ -464,7 +464,10 @@ class SubscriptionServiceTest {
         assertThat(worker.runOnce()).isTrue();
 
         assertThat(repository.payments.get(orderId).status()).isEqualTo("done");
-        assertThat(repository.effects.get(orderId)).as("이미 끝난 구독이라 환불 대상이다").isEqualTo("refund");
+        assertThat(repository.effects.get(orderId)).as("이미 끝난 구독이라 환불 대상이지만, 알림이 꺼져 있어 재시도할 수 있어야 한다").isEqualTo("pending");
+        clock.advance(Duration.ofMinutes(11));
+        assertThat(worker.runOnce()).as("주문 승인 없이 환불 알림만 다시 시도한다").isTrue();
+        assertThat(repository.effects.get(orderId)).isEqualTo("pending");
         assertThat(mails).as("구독 기간이 되지 못한 결제에는 메일을 보내지 않는다").extracting(BillingMailer.PaidMail::orderId)
                 .doesNotContain(orderId);
         assertThat(gateway.lookedUp).containsExactly(orderId);
@@ -574,7 +577,11 @@ class SubscriptionServiceTest {
     void approvedRenewalOfAnEndedSubscriptionIsRefundedOnce() {
         java.util.List<RefundNotifier.Refund> refunds = new java.util.ArrayList<>();
         SubscriptionService alerting = new SubscriptionService(new BillingSettings(true, false, false, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, mails::add, refunds::add);
+                "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, mails::add,
+                (refund, delivered) -> {
+                    refunds.add(refund);
+                    delivered.run();
+                });
         Subscription sub = subscribe();
         clock.set(sub.periodEnd());
         String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
@@ -589,6 +596,28 @@ class SubscriptionServiceTest {
         clock.advance(Duration.ofMinutes(11));
         assertThat(new RenewalWorker(alerting, repository, clock).runOnce()).isFalse();
         assertThat(refunds).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("환불 알림이 꺼져 있거나(NONE) 알림기가 예외를 던지면 결제 결과는 REFUND 그대로이고, refund 로 적지 않아 스케줄러가 다시 집는다")
+    void undeliveredRefundAlertStaysPending() {
+        SubscriptionService throwing = new SubscriptionService(new BillingSettings(true, false, false, "https://dev.acttub.com",
+                "https://acttub.com/pricing/result", CLIENT, SECRET), repository, gateway, cipher, clock, mails::add,
+                (refund, delivered) -> {
+                    throw new IllegalStateException("notifier down");
+                });
+        Subscription sub = subscribe();
+        clock.set(sub.periodEnd());
+        String orderId = BillingRules.renewalOrderId(sub.id(), sub.periodEnd(), 1);
+        repository.expire(sub, clock.instant());
+
+        assertThat(throwing.charge(sub, orderId, sub.periodEnd(), BillingRules.nextPeriodEnd(sub.periodEnd()), 1))
+                .isEqualTo(SubscriptionService.Charge.REFUND);
+        assertThat(repository.effects.get(orderId)).isEqualTo("pending");
+
+        clock.advance(Duration.ofMinutes(11));
+        assertThat(worker.runOnce()).as("NONE 으로 다시 알린다").isTrue();
+        assertThat(repository.effects.get(orderId)).isEqualTo("pending");
     }
 
     @Test

@@ -12,7 +12,13 @@ public interface RefundNotifier {
     record Refund(String orderId, long amount) {
     }
 
-    void refundNeeded(Refund refund);
+    /**
+     * 알림을 보낸다. 늦게 보내도 되며, 받는 쪽(Slack)이 받았다고 확인했을 때만 {@code delivered} 를 한 번 부른다 — 다른 스레드에서
+     * 부를 수 있다. 꺼져 있거나 보내지 못했으면 부르지 않으므로 결제는 알리지 못한 채(effect pending) 남아 {@link RenewalWorker} 가
+     * 다시 집는다.
+     */
+    void refundNeeded(Refund refund, Runnable delivered);
 
-    RefundNotifier NONE = refund -> { };
+    /** 아무 데도 보내지 않는다. 받았다고 확인하지 않으므로 알림은 남은 채로 있다. */
+    RefundNotifier NONE = (refund, delivered) -> { };
 }
