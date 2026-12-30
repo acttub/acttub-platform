@@ -1,6 +1,6 @@
 ---
-import { AD_SIZES, KIND_LABEL, type AdSize, type SlotShare } from '../lib/app-ads'
-import { bannerUrl, shareText } from '../lib/app-ads-view'
+import type { SlotShare } from '../lib/app-ads'
+import { AD_SIZES, bannerUrl, KIND_LABEL, shareText, type AdSize } from '../lib/app-ads-view'
 /** 한 칸에 지금 나가는 광고(썸네일 · 종류 칩 · 이름 · 몫). 이미지가 없는 우리 앱 광고는 문구 박스. */
 interface Props { showing: SlotShare[]; size: AdSize }
 const { showing, size } = Astro.props

@@ -1,6 +1,7 @@
 /**
  * 운영 API 응답의 모양. 모양을 한 번 적으면 타입과 검사가 함께 나온다. 적지 않은 칸은 버린다.
  * 모양이 다르면 빈 목록으로 보이지 않게 던진다. 화면은 `load` 로 받아 까닭을 적는다.
+ * 모양은 파일 맨 위에 한 번만 만든다. 부를 때마다 만들면 그때마다 검사 함수를 새로 짜느라 0.3ms 쯤 더 든다.
  */
 import { z } from 'astro/zod'
 import { AdminApiError, adminErrorMessage, adminFetch, type AdminOptions } from './admin-api'
@@ -12,6 +13,8 @@ export const count = z.int().nonnegative()
 /** 서버가 아직 안 주는 숫자는 null 로 둔다. */
 export const maybeCount = count.nullish().transform((value) => value ?? null)
 export const time = z.string().max(64).refine((value) => Number.isFinite(Date.parse(value)))
+/** 이름표(`{ draft: '임시저장', … }`)에 있는 값만 받는다. */
+export const keyOf = <Key extends string>(labels: Record<Key, unknown>) => z.enum(Object.keys(labels) as Key[])
 export const unique = <Row extends { id: string }>(rows: Row[]) => new Set(rows.map((row) => row.id)).size === rows.length
 
 type ReadOptions = AdminOptions & { invalid?: string }

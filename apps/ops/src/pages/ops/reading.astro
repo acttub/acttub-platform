@@ -1,31 +1,44 @@
 ---
-/** v2 · 대본 리딩 — 최근 사용자·세션과 누적 품질 지표. */
-import { isLoggedIn } from '../../lib/admin-auth'
+/** /ops/reading — 대본 리딩을 쓴 사람과 세션, 완료율과 시간. */
 import OpsPage from '../../components/OpsPage.astro'
-import ReadingMetrics from '../../components/v2/ReadingMetrics.astro'
-import ChartScript from '../../components/v2/ChartScript.astro'
+import FeatureMetrics from '../../components/v2/FeatureMetrics.astro'
+import { CHART_COLORS as C } from '../../lib/chart-colors'
+import { counted, deriveFeatures, withUnit } from '../../lib/features'
+import { count } from '../../lib/format'
 import { readSnapshot } from '../../lib/ops-data'
 import { coreClock } from '../../lib/snapshot'
 
-Astro.response.headers.set('Cache-Control', 'private, no-store')
-Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
-
-const loggedIn = await isLoggedIn(Astro.request)
-if (!loggedIn) return Astro.redirect('/ops', 302)
-
-const { snapshot, snapshotStale } = await readSnapshot(true)
+const { snapshot, snapshotStale } = await readSnapshot()
 const clock = coreClock(snapshot)
+const reading = deriveFeatures(snapshot)?.reading
+const { sessions, scripts, recordings, memorization }: Record<string, any> = reading ?? {}
 ---
-<OpsPage
-  title="대본 리딩"
-  pageHint={`최근 7일 사용자·세션과 누적 완료율·평균 시간 · ${clock.source} · 팀 제외`}
-  {snapshot}
-  {snapshotStale}
->
+<OpsPage title="대본 리딩" pageHint={`최근 7일 사용자·세션과 누적 완료율·평균 시간 · ${clock.source} · 팀 제외`} {snapshot} {snapshotStale}>
   <div class="ops-overview">
     <p><a class="btn btn-ghost" href="/ops/reading-sessions">리딩 음성·대본 →</a></p>
-    <ReadingMetrics {snapshot} />
+    {!reading ? <section class="overview-card"><p class="empty-copy">대본 리딩 지표는 운영 API(ops-core)에서 아직 수집되지 않았다.</p></section> : (
+      <FeatureMetrics
+        id="reading" title="대본 리딩 · 최근 30일" hint="운영 DB · 팀 제외 · 막대 = 리딩 세션, 선 = 리딩한 배우 · 완료 세션"
+        label="대본 리딩 핵심 지표"
+        kpis={[
+          ['최근 7일 · 리딩한 배우', count(sessions?.users_d7), counted`사용자 수 · 리딩 세션 ${sessions?.d7}건`],
+          ['최근 7일 · 리딩 세션', count(sessions?.d7), counted`누적 세션 ${sessions?.total}건`],
+          ['누적 · 완료율', withUnit(reading.completionRate, '%'), '종료된 세션 중 완료 비율'],
+          ['누적 · 평균 리딩 시간', withUnit(sessions?.avg_minutes, '분'), '전체 수집 기간의 세션 평균'],
+        ]}
+        daily={reading.daily}
+        series={[['리딩 세션', 'sessions', C.gray], ['리딩한 배우', 'users', C.main], ['완료', 'completed', C.good], ['새 대본', 'scripts', C.app]]}
+        rows={[
+          ['대본', scripts, counted`배우 ${scripts?.users}명 · 샘플 ${scripts?.sample} · 파일 ${scripts?.file} · 붙여넣기 ${scripts?.paste} · 직접 입력 ${scripts?.typed}`],
+          ['리딩 세션', sessions, [
+            counted`완료 ${sessions?.completed}`, sessions?.stopped > 0 && counted`중단 ${sessions.stopped}`, counted`진행 중 ${sessions?.in_progress}`,
+            `퀴즈 ${withUnit(reading.quizShare, '%')}`, `녹음 켬 ${withUnit(reading.recordShare, '%')}`,
+          ].filter(Boolean).join(' · ')],
+          ['녹음', recordings, `대사 일치 ${withUnit(reading.matchRate, '%')} · 총 ${withUnit(recordings?.minutes, '분')} · 배우 ${count(recordings?.users)}명`],
+          ['대사 암기', { total: memorization?.memorized }, counted`외움 ${memorization?.memorized} · 아직 ${memorization?.not_yet} · 배우 ${memorization?.users}명`],
+        ]}
+      />
+    )}
     <p class="muted v2-note">{clock.source} · 팀 제외(팀 이메일 + OPS_TEAM_ACTORS 가명)</p>
   </div>
-  <ChartScript />
 </OpsPage>

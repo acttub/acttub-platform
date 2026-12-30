@@ -3,7 +3,8 @@
  * 업로드 목적(코칭용·보관용)과 이미 끊긴 연결은 알 수 없으므로, 이 숫자는 이탈이나 실패가 아니라 「아직 안 이어진 것」이다.
  * 앱은 영상을 고르는 즉시 올리고 웹은 「질문 받기」를 눌러야 올리므로 대부분 앱 업로드가 잡힌다.
  */
-import { kstDate, pick } from './format'
+import { kstDate } from './days'
+import { pick } from './format'
 
 /** 연습 세션 행(ops-core `sessions[]`)에서도 쓰는 칸. */
 export type PracticeRow = { created_at: string; actor: string; is_team: boolean; platform: string }
@@ -36,10 +37,10 @@ export function buildUploadView({ uploads, practices, filters, teamActors, now }
   const keep = (row: PracticeRow) =>
     (filters.includeTeam || !(row.is_team || team.has(row.actor))) && (!filters.platform || row.platform === filters.platform)
   // 오늘부터 거슬러 한국 날짜로 센다.
-  const dates = Array.from({ length: Number(filters.days) }, (_, index) => kstDate(now - index * 86_400_000))
+  const dates = Array.from({ length: Number(filters.days) }, (_, index) => kstDate(now - index * 86_400_000)!)
   const practiced = practices.filter(keep)
   const byActor = Map.groupBy(practiced, (row) => row.actor)
-  const rows = uploads.filter((row) => keep(row) && dates.includes(kstDate(row.created_at))).map((row) => {
+  const rows = uploads.filter((row) => keep(row) && dates.includes(kstDate(row.created_at) ?? '')).map((row) => {
     const own = byActor.get(row.actor) ?? []
     return { ...row, practiceCount: own.length, practicedLater: own.some((it) => Date.parse(it.created_at) >= Date.parse(row.created_at)) }
   }).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.upload_intent_id.localeCompare(a.upload_intent_id))

@@ -16,6 +16,7 @@ const coachSession = z.object({
 })
 /** persona 는 코치가 그 대화에 쓴 성격이다. a·b1 교대 뒤로는 자문위원별 프롬프트 id(예: advisor-1)가 들어온다. */
 const advisorSession = coachSession.extend({ actor: z.string(), advisor_hash: z.string().toLowerCase(), persona: maybe, goal: maybe })
+const coachPayload = z.object({ sessions: z.array(coachSession) })
 export const advisorPayload = z.object({ sessions: z.array(advisorSession), advisor_accounts: z.number().catch(0) })
 export type CoachSession = z.infer<typeof coachSession>
 export type AdvisorSession = z.infer<typeof advisorSession>
@@ -23,7 +24,7 @@ export type AdvisorSession = z.infer<typeof advisorSession>
 /** 서버 /v2/admin/sessions 의 상한. 넘겨 보내면 422 다. */
 export const MAX_SESSIONS = 50
 export const readCoachSessions = async (query: { limit: number; ids?: string[] }) =>
-  (await adminRead('/sessions', z.object({ sessions: z.array(coachSession) }), { subject: '세션', query })).sessions
+  (await adminRead('/sessions', coachPayload, { subject: '세션', query })).sessions
 
 /** 자문단 한 기수를 한 번에 다 받는다. 서버 상한(MAX_ADVISOR_SESSIONS)과 같은 값이다. */
 export const MAX_ADVISOR_SESSIONS = 200

@@ -4,20 +4,14 @@
  */
 
 /** 「5분 전」. 서버가 그릴 때와 브라우저가 고쳐 쓸 때 같은 문구를 쓴다. */
-export function elapsed(value: string) {
-  const parsed = new Date(value)
-  const diff = Math.max(0, Date.now() - parsed.getTime())
-  if (Number.isNaN(diff)) return '시각 확인 필요'
-  const minutes = Math.floor(diff / 60_000)
+export function elapsed(value: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(value)) / 60_000)
+  const hours = Math.floor(minutes / 60)
+  if (Number.isNaN(minutes)) return '시각 확인 필요'
   if (minutes < 1) return '방금'
   if (minutes < 60) return `${minutes}분 전`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 48) return `${hours}시간 전`
-  return `${Math.floor(hours / 24)}일 전`
+  return hours < 48 ? `${hours}시간 전` : `${Math.floor(hours / 24)}일 전`
 }
-
-/** 「다시 수집」을 누른 뒤 이 시간까지는 5초마다 묻고, 넘으면 수집이 안 된 것으로 알린다. */
-const REQUEST_WAIT_MS = 90_000
 
 /** 다시 열 주소. 고른 조건과 #칸 은 지키고, 끝난 수집 요청 표시만 지운다. */
 export function refreshedUrl(href: string): string {
@@ -26,53 +20,55 @@ export function refreshedUrl(href: string): string {
   return url.href
 }
 
+/** 지난번에 그린 화면이 먼저 왔을 수 있다(page-memory.ts). 「5분 전」을 지금에 맞추고, 새로 그린 것이 있으면 바로 다시 연다. */
+export async function reopenIfRedrawn() {
+  const { ask } = document.body.dataset
+  if (!ask) return
+  // 크롬이 미리 그려 둔 화면이면 사람이 열 때 묻는다. 그 전에 다시 열면 크롬이 미리 그린 것을 버린다.
+  if ((document as { prerendering?: boolean }).prerendering) await new Promise((opened) => document.addEventListener('prerenderingchange', opened, { once: true }))
+  retime()
+  const response = await fetch(ask, { cache: 'no-store', signal: AbortSignal.timeout(20_000) })
+  if (response.ok && (await response.json()).changed) location.reload()
+}
+
+function retime() {
+  const at = document.querySelector<HTMLElement>('[data-generated-at]')?.dataset.generatedAt
+  if (at) document.querySelectorAll('[data-elapsed]').forEach((clock) => { clock.textContent = elapsed(at) })
+}
+
 export function watchSnapshot() {
-  const root = document.querySelector<HTMLElement>('[data-generated-at]')
-  const renderedAt = root?.dataset.generatedAt
-  if (!root || !renderedAt) return
-  const requested = root.dataset.requested === '1'
-  const started = Date.now()
-  const waiting = () => requested && Date.now() - started < REQUEST_WAIT_MS
+  const { generatedAt, requested } = document.querySelector<HTMLElement>('[data-generated-at]')?.dataset ?? {}
+  if (!generatedAt) return
+  // 「다시 수집」을 누른 뒤 90초까지는 5초마다 묻고, 넘으면 수집이 안 된 것으로 알린다.
+  const until = requested ? Date.now() + 90_000 : 0
   let timer: ReturnType<typeof setTimeout> | undefined
   // 탭을 숨겼다 되돌아올 때 확인이 겹쳐 돌지 않게 한다.
-  let inFlight = false
+  let asking = false
 
-  const retint = () => {
-    document.querySelectorAll('[data-elapsed]').forEach((clock) => { clock.textContent = elapsed(renderedAt) })
+  const wait = () => {
+    retime()
     const state = document.querySelector('[data-reroll-state]')
-    if (requested && !waiting() && state) state.textContent = '수집 서버가 응답하지 않는다'
-  }
-  const schedule = () => {
+    if (state && until && Date.now() >= until) state.textContent = '수집 서버가 응답하지 않는다'
     clearTimeout(timer)
-    if (!document.hidden) timer = setTimeout(check, waiting() ? 5_000 : 30_000)
+    if (!document.hidden) timer = setTimeout(check, Date.now() < until ? 5_000 : 30_000)
   }
   const check = async () => {
-    if (inFlight) return
-    inFlight = true
-    try {
-      // 답이 없는 요청을 그냥 기다리면 다음 확인이 예약되지 않아 조용히 멈춘다. 8초에 끊는다.
-      const response = await fetch('/ops/latest.json', { cache: 'no-store', signal: AbortSignal.timeout(8_000) })
-      const latest = response.ok ? (await response.json()).generated_at : null
-      if (latest && latest !== renderedAt) {
-        const next = refreshedUrl(location.href)
-        // 주소가 그대로이고 #칸 만 있으면 replace 는 그 칸으로 움직이기만 한다. 그때는 새로고침한다.
-        if (next === location.href) location.reload()
-        else location.replace(next)
-        return
-      }
-    } catch {
-      // 잠깐 끊긴 것일 수 있어 다음 주기에 다시 묻는다.
-    } finally {
-      inFlight = false
-    }
-    retint()
-    schedule()
+    if (asking) return
+    asking = true
+    // 답이 없는 요청을 그냥 기다리면 다음 확인이 예약되지 않아 조용히 멈춘다. 8초에 끊는다. 실패는 잠깐 끊긴 것일 수 있어 넘긴다.
+    const latest = await fetch('/ops/latest.json', { cache: 'no-store', signal: AbortSignal.timeout(8_000) })
+      .then((response) => (response.ok ? response.json() : null)).catch(() => null)
+    asking = false
+    if (!latest?.generated_at || latest.generated_at === generatedAt) return wait()
+    const next = refreshedUrl(location.href)
+    // 주소가 그대로이고 #칸 만 있으면 replace 는 그 칸으로 움직이기만 한다. 그때는 새로고침한다.
+    if (next === location.href) location.reload()
+    else location.replace(next)
   }
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clearTimeout(timer)
     else void check()
   })
-  retint()
-  schedule()
+  wait()
 }

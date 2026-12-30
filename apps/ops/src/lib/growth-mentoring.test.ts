@@ -55,8 +55,8 @@ describe('deriveMentoringReport', () => {
   it('첫 완료 후 N일 재연습은 N일이 지난 사람만 분모에 넣는다', () => {
     // i1: 9/15 첫 완료 → 9/18 재연습(7일 안, 다른 날). a1: 10/7 첫 완료 → 아직 7일이 안 지나 분모에서 빠진다.
     expect(view.retention).toEqual([
-      { days: 7, eligible: 1, repeated: 1, laterDay: 1, completers: 2 },
-      { days: 14, eligible: 1, repeated: 1, laterDay: 1, completers: 2 },
+      { days: 7, eligible: 1, repeated: 1, laterDay: 1 },
+      { days: 14, eligible: 1, repeated: 1, laterDay: 1 },
     ])
   })
 

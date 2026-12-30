@@ -9,17 +9,14 @@
  * PUBLIC_ 접두어가 붙은 것(브라우저로 나가는 값)은 여기 대상이 아니다.
  */
 export function env(name: string): string | undefined {
-  const fromProcess =
-    typeof process !== 'undefined' ? process.env?.[name] : undefined
-  if (fromProcess) return fromProcess
   // 로컬 개발(.env)에서는 import.meta.env 로도 들어온다.
-  return (import.meta.env as Record<string, string | undefined>)[name]
+  return process.env[name] || import.meta.env[name]
 }
 
 export function requireEnv(name: string): string {
-  const v = env(name)
-  if (!v) throw new Error(`${name} 환경변수가 없습니다.`)
-  return v
+  const value = env(name)
+  if (!value) throw new Error(`${name} 환경변수가 없습니다.`)
+  return value
 }
 
 /**

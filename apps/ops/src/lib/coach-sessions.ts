@@ -20,7 +20,7 @@ export async function coachSessionPage(params: URLSearchParams) {
   const filtering = !wanted && hasSessionFilters(filters)
   const limit = wanted || filtering ? MAX_SESSIONS : Math.min(MAX_SESSIONS, Math.max(1, Number(params.get('limit')) || 10))
   const [{ snapshot }, { people, ...errors }, recent] = await Promise.all([
-    readSnapshot(true),
+    readSnapshot(),
     loadPeople({ advisors: !wanted }),
     load(() => readCoachSessions(wanted ? { limit: MAX_SESSIONS, ids: [wanted] } : { limit }), '세션을 읽지 못했습니다.'),
   ])

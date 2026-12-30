@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { ATTRIBUTION_MIN_APP_VERSION, addCoverage, classifyCoverage, emptyCoverage, parseAppClient, recordedViaOf } from './attribution-coverage'
+import { ATTRIBUTION_MIN_APP_VERSION, classifyCoverage, coverageOf, parseAppClient, recordedViaOf } from './attribution-coverage'
 import { deriveGrowthFunnel } from './growth-funnel'
-import { renderGrowthBody } from './growth-mentoring-view'
+import { signups } from './signups'
 
 // 아래 fixture는 운영 데이터가 아닌 테스트 전용 synthetic 데이터다.
 const AS_OF = new Date('2026-10-15T12:00:00+09:00').getTime()
@@ -50,10 +50,8 @@ describe('classifyCoverage', () => {
   })
 
   it('가입 미완료만 분모에서 빠진다', () => {
-    const cov = emptyCoverage()
-    addCoverage(cov, classifyCoverage(row('a', noProfile), undefined, true), false)
-    addCoverage(cov, classifyCoverage(row('b', profile), { channel: 'unattributed' }, true), false)
-    expect(cov).toMatchObject({ incomplete: 1, recorded: 1, unattributed: 1, denominator: 1 })
+    const people = signups({ signup_rows: [row('a', noProfile), row('b', profile)], signup_attributions: [{ actor: 'b', channel: 'unattributed' }] }, { asOfMs: AS_OF })
+    expect(coverageOf(people)).toMatchObject({ incomplete: 1, recorded: 1, unattributed: 1, denominator: 1 })
   })
 })
 
@@ -92,18 +90,5 @@ describe('deriveGrowthFunnel 커버리지', () => {
     const view = deriveGrowthFunnel(old, { asOfMs: AS_OF, period: 30 })
     if (view.status !== 'ready') throw new Error('ready')
     expect(view.coverage).toMatchObject({ recorded: 2, incomplete: 0, oldApp: 0, pending: 0, missing: 5, webUnrecorded: 1 })
-  })
-})
-
-describe('renderGrowthBody 커버리지 문구', () => {
-  it('식별·미귀속 하위 구분과 진짜 누락 숫자를 보인다', async () => {
-    const { deriveMentoringReport } = await import('./growth-mentoring')
-    const report = deriveMentoringReport(
-      { signup_rows: [row('배우 s1', { ...profile, signup_client: 'app/0.1.4' }), row('배우 s4', { ...profile, signup_client: 'app/0.1.4' })], activity_rows: [], signup_attributions: [{ actor: '배우 s1', channel: 'unattributed', source: 'airbridge', recorded_via: 'server' }] },
-      { from: '2026-10-01', to: '2026-10-15', asOfMs: AS_OF },
-    )
-    const html = renderGrowthBody(report, { status: 'unavailable', reason: 'test' } as never)
-    expect(html).toContain('진짜 누락 1명')
-    expect(html).toContain('서버가 채움 1')
   })
 })

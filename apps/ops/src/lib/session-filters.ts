@@ -2,7 +2,8 @@
  * 세션 거르기. /ops/sessions(영상·대화)와 /ops/session-rows(세션 표)가 같은 규칙을 쓴다.
  * 사람은 가명(「배우 xxxxxxxx」)으로만 구분한다. 턴은 코치와 배우를 합친 수, 날짜는 한국 날짜다.
  */
-import { kstDate, pick } from './format'
+import { kstDate } from './days'
+import { pick } from './format'
 import type { People } from './people'
 
 export const GROUPS = { '': '전체', general: '일반 배우', advisor: '자문단', team: '팀' }
@@ -51,7 +52,7 @@ export function matchesSessionFilters(row: Person & { created_at: string; turns:
     const known = people.advisorsKnown || filters.group === 'team'
     if (!row.actor || (known ? group !== filters.group : group === 'team')) return false
   }
-  const day = kstDate(row.created_at)
+  const day = kstDate(row.created_at) ?? ''
   if ((filters.from && day < filters.from) || (filters.to && (!day || day > filters.to))) return false
   return row.turns >= (filters.minTurns ?? 0) && row.turns <= (filters.maxTurns ?? Infinity)
 }

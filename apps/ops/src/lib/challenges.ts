@@ -28,7 +28,9 @@ const challenge = z.object({
   state: z.enum(['active', 'scheduled', 'ended']), moderation: text(32), entries: count, public_entries: count, outside_entries: count,
   likes: maybeCount, outside_likes: maybeCount,
 })
-export type ChallengeEntry = z.infer<typeof entry>
+const videoList = z.object({ entries: z.array(entry).refine(unique), count }).refine((it) => it.count >= it.entries.length)
+const commentList = z.object({ comments: z.array(comment), count }).refine((it) => it.count >= it.comments.length)
+const challengeList = z.object({ challenges: z.array(challenge), count }).refine((it) => it.count >= it.challenges.length)
 export type ChallengeComment = z.infer<typeof comment>
 export type Challenge = z.infer<typeof challenge>
 
@@ -46,12 +48,9 @@ const read = <T>(path: string, subject: string, shape: z.ZodType<T>, query: Reco
     invalid: `${subject} 응답 형식이 올바르지 않습니다. 빈 목록으로 처리하지 않았습니다.`,
   })
 
-export const readChallengeVideos = (filters: ReturnType<typeof videoFilters>) =>
-  read('/challenge-videos', '챌린지 영상 목록', z.object({ entries: z.array(entry).refine(unique), count }).refine((it) => it.count >= it.entries.length), filters)
-export const readChallengeComments = () =>
-  read('/challenge-comments', '댓글', z.object({ comments: z.array(comment), count }).refine((it) => it.count >= it.comments.length), { limit: COMMENT_LIMIT })
-export const readChallengeList = () =>
-  read('/challenges', '챌린지 목록', z.object({ challenges: z.array(challenge), count }).refine((it) => it.count >= it.challenges.length), { limit: 100 })
+export const readChallengeVideos = (filters: ReturnType<typeof videoFilters>) => read('/challenge-videos', '챌린지 영상 목록', videoList, filters)
+export const readChallengeComments = () => read('/challenge-comments', '댓글', commentList, { limit: COMMENT_LIMIT })
+export const readChallengeList = () => read('/challenges', '챌린지 목록', challengeList, { limit: 100 })
 
 /** 참여작 id → 그 참여작의 댓글(오래된 것부터). 앱 댓글 시트처럼 위에서 아래로 읽게 한다. */
 export const commentsByEntry = (rows: ChallengeComment[]): Map<string, ChallengeComment[]> =>

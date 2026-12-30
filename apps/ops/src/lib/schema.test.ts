@@ -5,7 +5,6 @@ import { adminRead, alias, id, load, unique } from './schema'
 
 const read = (options = {}) => adminRead('/things', z.object({ actor: alias }), { subject: '자료', ...options })
 afterEach(() => {
-  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
@@ -40,13 +39,16 @@ describe('운영 API 읽기', () => {
   })
 
   it('15초가 지나면 끊고, 연결 예외의 내용은 숨긴다', async () => {
-    vi.useFakeTimers()
+    const late = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(late.signal)
     fakeApi((init: RequestInit) => new Promise((_, reject) => {
       init.signal!.addEventListener('abort', () => reject(new Error('Authorization: secret-token')))
     }))
     const rejection = expect(read()).rejects.toThrow('15초')
-    await vi.advanceTimersByTimeAsync(15_000)
+    late.abort()
     await rejection
+    expect(timeout).toHaveBeenCalledWith(15_000)
+    timeout.mockRestore()
     fakeApi(() => Promise.reject(new Error('Authorization: secret-token')))
     await expect(read()).rejects.toThrow('자료 서버에 연결하지 못했습니다.')
   })

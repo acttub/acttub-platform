@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SHARE_PERCENT, buildAdBody, parseAd, parseShare } from './app-ads'
+import { ad, buildAdBody as build } from './app-ads'
+import { checked } from '../test/checked'
+
+const buildAdBody = checked(build)
 
 const id = '00112233-4455-6677-8899-aabbccddeeff'
 describe('우리 앱 광고 노출 비율', () => {
   it('응답에 없거나 범위 밖이면 50으로 본다', () => {
-    expect(parseShare(undefined)).toBe(DEFAULT_SHARE_PERCENT)
-    expect(parseShare(30)).toBe(30)
-    expect(parseShare(0)).toBe(0)
-    expect(parseShare(101)).toBe(50)
-    expect(parseShare(2.5)).toBe(50)
-    const raw = { id, kind: 'house', status: 'active', slots: [], audience: 'all', priority: 0 }
-    expect(parseAd(raw)?.share_percent).toBe(50)
-    expect(parseAd({ ...raw, share_percent: 70 })?.share_percent).toBe(70)
+    const share = (share_percent?: unknown) => ad.parse({ id, kind: 'house', status: 'active', slots: [], audience: 'all', priority: 0, share_percent }).share_percent
+    expect(share()).toBe(50)
+    expect(share(30)).toBe(30)
+    expect(share(0)).toBe(0)
+    expect(share(101)).toBe(50)
+    expect(share(2.5)).toBe(50)
+    expect(share(70)).toBe(70)
   })
   it('입력 검사: 0~100 정수, 비우면 house 50 · direct 100', () => {
     const base = { kind: 'house', slots: ['home_top'], app_path: '/pro', headline: '문구' }

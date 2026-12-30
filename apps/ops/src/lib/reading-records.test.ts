@@ -40,6 +40,21 @@ it('목록의 모양이 다르면 빈 목록으로 바꾸지 않는다', async (
   }
 })
 
+it('글자는 서버처럼 이모지 하나를 하나로 세고, 읽지 못한 회차는 그 줄만 뺀다', async () => {
+  const longest = { ...session, script_title: '🎭'.repeat(200) }
+  const tooLong = { ...session, id: line.id, script_title: '🎭'.repeat(201) }
+  fakeApi({ sessions: [longest, tooLong, { ...session, id: recording.id, status: 'paused' }, null], count: 4 })
+  expect(await readReadingSessions(all)).toEqual({ sessions: [longest], count: 4 })
+})
+
+it('줄 수도 서버가 저장하는 10,000줄까지 읽는다', async () => {
+  const lines = Array.from({ length: 10_001 }, (_, i) => ({ ...line, id: `11223344-5566-7788-99aa-${String(i).padStart(12, '0')}`, ordinal: i + 1 }))
+  fakeApi({ session, lines: lines.slice(1), recordings: [] })
+  expect((await readReadingDetail(session.id)).lines).toHaveLength(10_000)
+  fakeApi({ session, lines, recordings: [] })
+  await expect(readReadingDetail(session.id)).rejects.toThrow('리딩 상세 응답 형식')
+})
+
 it('회차를 고르면 대본과 녹음을 읽는다. 대문자로 적은 주소도 같은 회차다', async () => {
   const { call } = fakeApi(detail)
   expect(await readReadingDetail(session.id.toUpperCase())).toEqual(detail)

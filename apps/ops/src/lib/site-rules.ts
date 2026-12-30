@@ -24,6 +24,8 @@ const SECURITY_HEADERS: [string, string][] = [
   ['X-Frame-Options', 'SAMEORIGIN'],
   ['X-Robots-Tag', 'noindex, nofollow'],
   ['Content-Security-Policy', CSP],
+  // 링크에 마우스를 올리면 크롬이 그 화면을 미리 그려 둔다(src/pages/links.json.ts).
+  ['Speculation-Rules', '"/links.json"'],
 ]
 
 function redirectLocation(url: URL, { ads: [adsHost, ...adsAliases] }: OpsHosts): string | null {
@@ -33,22 +35,16 @@ function redirectLocation(url: URL, { ads: [adsHost, ...adsAliases] }: OpsHosts)
   return `${url.hostname === adsHost ? ADS_HOME : '/ops'}${url.search}`
 }
 
-function withSecurityHeaders(response: Response): Response {
+export async function applySiteRules(url: URL, render: () => Promise<Response>, hosts: OpsHosts = OPS_HOSTS): Promise<Response> {
+  const location = redirectLocation(url, hosts)
+  const response = location ? new Response(null, { status: 307, headers: { Location: location } }) : await render()
   const missing = SECURITY_HEADERS.filter(([name]) => !response.headers.has(name))
-  if (!missing.length) return response
   try {
     for (const [name, value] of missing) response.headers.set(name, value)
     return response
   } catch {
-    // Response.redirect() 가 만든 응답은 헤더가 immutable 이라 set 이 TypeError 를 던진다.
-    const headers = new Headers(response.headers)
-    for (const [name, value] of missing) headers.set(name, value)
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+    // Response.redirect() 가 만든 응답은 헤더를 고칠 수 없어 새로 만든다.
+    const { body, status, statusText, headers } = response
+    return new Response(body, { status, statusText, headers: [...headers, ...missing] })
   }
-}
-
-export async function applySiteRules(url: URL, render: () => Promise<Response>, hosts: OpsHosts = OPS_HOSTS): Promise<Response> {
-  const location = redirectLocation(url, hosts)
-  if (location) return withSecurityHeaders(new Response(null, { status: 307, headers: { Location: location } }))
-  return withSecurityHeaders(await render())
 }

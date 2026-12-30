@@ -1,102 +1,63 @@
 ---
-/** v2 · 시스템 — 평소엔 볼 일 없는 곳. 개요의 "지금 확인할 것"이 여기로 온다. */
-import { isLoggedIn } from '../../lib/admin-auth'
+/** 시스템 — 평소엔 볼 일 없는 곳. 개요의 「지금 확인할 것」이 여기로 온다. */
+import Card from '../../components/Card.astro'
 import OpsPage from '../../components/OpsPage.astro'
+import Table from '../../components/Table.astro'
 import Alerts from '../../components/v2/Alerts.astro'
-import * as opsData from '../../lib/ops-data'
-import { kstHm } from '../../lib/days'
-import { coreClock } from '../../lib/snapshot'
 import { deriveAlerts } from '../../lib/alerts'
 import { deriveCollection, deriveDataQuality } from '../../lib/data-quality'
+import { kstHm } from '../../lib/days'
+import { buildAlarms, readSnapshot, runLiveProbes } from '../../lib/ops-data'
+import { coreClock, dataOf } from '../../lib/snapshot'
 
-const loggedIn = await isLoggedIn(Astro.request)
-if (!loggedIn) return Astro.redirect('/ops', 302)
-
-const { snapshot, snapshotStale } = await opsData.readSnapshot(true)
-const probes = await opsData.runLiveProbes()
-const baseAlarms = opsData.buildAlarms(snapshot, snapshotStale, probes)
-const alerts = deriveAlerts(snapshot, baseAlarms)
-const quality = deriveDataQuality(snapshot)
-const collection = deriveCollection(snapshot)
-const clock = coreClock(snapshot)
-const tokenData = snapshot.sections.tokens?.ok ? (snapshot.sections.tokens.data as any) : null
-const tokens: any[] = Array.isArray(tokenData?.items) ? tokenData.items : []
-const ageMin = (at: string | null) => (at ? Math.round((Date.now() - new Date(at).getTime()) / 60000) : null)
+const [{ snapshot, snapshotStale }, probes] = await Promise.all([readSnapshot(), runLiveProbes()])
+const alarms = buildAlarms(snapshot, snapshotStale, probes)
+const alerts = deriveAlerts(snapshot, alarms)
+const { documents } = probes.consents
+const items = dataOf(snapshot, 'tokens')?.items
+const tokens: any[] = Array.isArray(items) ? items : []
+/** 수집은 15분마다 돈다. 한 시간 반을 넘긴 구역만 얼마나 됐는지 적는다. */
+const late = (at: string) => {
+  const minutes = Math.round((Date.now() - new Date(at).getTime()) / 60000)
+  return minutes > 90 ? ` · ${Math.round(minutes / 60)}시간 전` : ''
+}
 ---
-<OpsPage
-  title="시스템"
-  pageHint="수집 · 서비스 응답 · 데이터 품질 — 개요에 경고가 뜰 때만 온다"
-  {snapshot}
-  {snapshotStale}
-  alarms={baseAlarms}
->
+<OpsPage title="시스템" pageHint="수집 · 서비스 응답 · 데이터 품질 — 개요에 경고가 뜰 때만 온다" {snapshot} {snapshotStale} {alarms}>
   <div class="ops-overview">
-    <section class="overview-card"><div class="card-head"><div><h2>AI 비용 · 키별 사용량</h2><p>공급자·환경·기능별 요청과 비용을 확인한다</p></div><a class="card-src" href="/ops/ai">AI 비용 상세 →</a></div></section>
+    <Card id="ai-cost" title="AI 비용 · 키별 사용량" hint="공급자·환경·기능별 요청과 비용을 확인한다"><a slot="side" class="card-src" href="/ops/ai">AI 비용 상세 →</a></Card>
     <div class="v2-halves">
-      <section class="overview-card">
-        <div class="card-head"><div><h2>지금 확인할 것 · {alerts.length}건</h2><p>도메인 생존 확인 포함 · 이 화면을 연 순간 조회</p></div></div>
-        <Alerts alerts={alerts} />
-      </section>
-      <section class="overview-card">
-        <div class="card-head"><div><h2>데이터 품질</h2><p>소스끼리 어긋나는 곳 — 숫자를 믿기 전에 본다</p></div></div>
-        <Alerts alerts={quality} empty="어긋나는 곳 없음" />
-      </section>
+      <Card id="alerts" title={`지금 확인할 것 · ${alerts.length}건`} hint="도메인 생존 확인 포함 · 이 화면을 연 순간 조회"><Alerts {alerts} /></Card>
+      <Card id="quality" title="데이터 품질" hint="소스끼리 어긋나는 곳 — 숫자를 믿기 전에 본다"><Alerts alerts={deriveDataQuality(snapshot)} empty="어긋나는 곳 없음" /></Card>
     </div>
 
     <div class="v2-halves">
-      <section class="overview-card">
-        <div class="card-head"><div><h2>서비스 응답</h2><p>이 화면을 연 순간 조회</p></div></div>
-        <div class="ops-table-wrap">
-          <table>
-            <thead><tr><th>대상</th><th class="num">상태</th><th class="num">응답</th></tr></thead>
-            <tbody>
-              {probes.domains.map((probe: any) => (
-                <tr>
-                  <td><i class:list={['status-dot', probe.status === 200 ? 'good' : 'bad']}></i>{probe.label}</td>
-                  <td class="num">{probe.status ?? probe.error ?? '실패'}</td>
-                  <td class="num">{probe.ms === null ? '—' : `${probe.ms}ms`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {probes.consents.documents.length > 0 && (
-          <p class="muted v2-note">동의 문서: {probes.consents.documents.map((doc: any) => `${doc.type} ${doc.version}`).join(' · ')}</p>
-        )}
-      </section>
-
-      <section class="overview-card">
-        <div class="card-head"><div><h2>수집 상태</h2><p>구역별 · 15분마다 · 코어는 {clock.source}</p></div></div>
-        <div class="ops-table-wrap">
-          <table>
-            <thead><tr><th>구역</th><th>상태</th><th class="num">기준 시각</th></tr></thead>
-            <tbody>
-              {collection.map((row) => (
-                <tr>
-                  <td class="mono">{row.name}</td>
-                  <td><i class:list={['status-dot', row.ok ? 'good' : 'bad']}></i>{row.ok ? '정상' : '실패'}{!row.ok && row.error && <small>{row.error}</small>}</td>
-                  <td class="num mono">{row.at ? `${kstHm(row.at)}${(ageMin(row.at) ?? 0) > 90 ? ` · ${Math.round((ageMin(row.at) ?? 0) / 60)}시간 전` : ''}` : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Card id="probes" title="서비스 응답" hint="이 화면을 연 순간 조회">
+        <Table rows={probes.domains} columns={[
+          ['대상', (probe) => <td><i class:list={['status-dot', probe.status === 200 ? 'good' : 'bad']}></i>{probe.label}</td>],
+          ['#상태', (probe) => probe.status ?? probe.error ?? '실패'],
+          ['#응답', (probe) => (probe.ms === null ? '—' : `${probe.ms}ms`)],
+        ]} />
+        {documents.length > 0 && <p class="muted v2-note">동의 문서: {documents.map((doc: any) => `${doc.type} ${doc.version}`).join(' · ')}</p>}
+      </Card>
+      <Card id="collection" title="수집 상태" hint={`구역별 · 15분마다 · 코어는 ${coreClock(snapshot).source}`}>
+        <Table rows={deriveCollection(snapshot)} columns={[
+          ['구역', (row) => <td class="mono">{row.name}</td>],
+          ['상태', (row) => <td><i class:list={['status-dot', row.ok ? 'good' : 'bad']}></i>{row.ok ? '정상' : '실패'}{!row.ok && row.error && <small>{row.error}</small>}</td>],
+          ['#기준 시각', (row) => <td class="num mono">{kstHm(row.at)}{row.at && late(row.at)}</td>],
+        ]} />
+      </Card>
     </div>
 
-    <section class="overview-card">
-      <div class="card-head"><div><h2>토큰 만료</h2><p>만료가 가까우면 개요에 뜬다</p></div></div>
+    <Card id="tokens" title="토큰 만료" hint="만료가 가까우면 개요에 뜬다">
       {tokens.length === 0 ? <p class="empty-copy">토큰 만료일을 받지 못했다</p> : (
         <div class="ops-table-wrap">
           <table>
             <tbody>
-              {tokens.map((token) => (
-                <tr><td><i class:list={['status-dot', token.urgent ? 'bad' : 'good']}></i>{token.name}</td><td class="num">{token.days_remaining}일 남음</td></tr>
-              ))}
+              {tokens.map((token) => <tr><td><i class:list={['status-dot', token.urgent ? 'bad' : 'good']}></i>{token.name}</td><td class="num">{token.days_remaining}일 남음</td></tr>)}
             </tbody>
           </table>
         </div>
       )}
-    </section>
+    </Card>
   </div>
 </OpsPage>

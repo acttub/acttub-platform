@@ -16,6 +16,7 @@ const [list, opened] = await Promise.all([
   load(async () => (wanted ? readReadingDetail(wanted) : null), failure),
 ])
 const detail = opened.data
+const skipped = list.data ? list.data.count - list.data.sessions.length : 0
 const recordings = new Map(detail?.recordings.map((recording) => [recording.line_id, recording]))
 const MODE = { read: '리딩', quiz: '암기 퀴즈' }
 const KIND = { dialogue: '대사', direction: '지문', scene: '장면' }
@@ -24,7 +25,7 @@ const MATCHED = { true: '대사 일치', false: '대사 불일치', null: '대�
 <Admin title="리딩 음성·대본" pageHint="회차별 배우 녹음과 대본" lead="팀 계정을 제외한 리딩 회차의 배우 녹음과 대본을 확인합니다.">
   <a slot="actions" class="btn btn-ghost" href="/ops/reading">리딩 지표</a>
   <Card id="reading-filter" title="회차 목록" hint="최근 회차부터 표시합니다. 대본과 전사는 회차를 선택할 때만 불러옵니다.">
-    {list.data && <span slot="side" class="mono">표시 {list.data.count}건</span>}
+    {list.data && <span slot="side" class="mono">표시 {list.data.sessions.length}건{skipped > 0 && ` · 읽지 못해 뺀 ${skipped}건`}</span>}
     <form method="get" class="reading-filters">
       <Select label="상태" name="status" value={filters.status} options={STATUSES} />
       <Select label="표시 개수" name="limit" value={filters.limit} options={LIMITS} />

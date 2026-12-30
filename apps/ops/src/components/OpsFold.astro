@@ -1,0 +1,9 @@
+---
+/** 접는 카드(OpsCard) 안에서 소제목을 눌러 접는 자리. */
+interface Props { title: string }
+const { title } = Astro.props
+---
+<details class="card-fold" data-fold={title} open>
+  <summary><span class="fold-mark" aria-hidden="true"></span><h4 class="fold-title">{title}</h4></summary>
+  <slot />
+</details>

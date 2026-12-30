@@ -6,13 +6,13 @@ import RecordFilters from '../../components/RecordFilters.astro'
 import Select from '../../components/Select.astro'
 import Table from '../../components/Table.astro'
 import Admin from '../../layouts/Admin.astro'
-import { num, when } from '../../lib/format'
-import { coreSourceLabel, dateTime, readSnapshot, teamActors } from '../../lib/ops-data'
+import { dateTime, num, when } from '../../lib/format'
+import { coreSourceLabel, readSnapshot, teamActors } from '../../lib/ops-data'
 import { rowWindow } from '../../lib/row-window'
 import { buildUploadView, DAYS, formatDuration, PLATFORMS, SHORT_UPLOAD_MS, uploadFilters, type UploadRow } from '../../lib/upload-only'
 
 const filters = uploadFilters(Astro.url.searchParams)
-const { snapshot, snapshotStale } = await readSnapshot(true)
+const { snapshot, snapshotStale } = await readSnapshot()
 const { core } = snapshot.sections
 const data = core.ok ? core.data : null
 const uploads: UploadRow[] | undefined = data?.upload_only_rows

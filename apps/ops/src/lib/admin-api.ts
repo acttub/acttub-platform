@@ -4,8 +4,6 @@
  */
 import { acttubApiUrl, env } from './env'
 
-const TIMEOUT_MS = 15_000
-
 /** 화면에 그대로 보여도 되는 문구만 담는다. `status` 는 운영 API 가 답한 상태(답을 못 받았으면 null)다. */
 export class AdminApiError extends Error {
   constructor(message: string, readonly status: number | null = null) { super(message) }
@@ -21,64 +19,49 @@ export type AdminOptions = {
   /** 배열은 쉼표로 잇고, 빈 배열과 undefined 는 보내지 않는다. */
   query?: Record<string, string | number | boolean | string[] | undefined>
   method?: string
+  /** 파일 폼은 그대로, 나머지는 JSON 으로 보낸다. */
   body?: unknown
   timeoutMs?: number
   /** 상태 번호나 서버의 `detail` 코드에 맞춘 문구. */
   messages?: Record<string, string>
-  request?: typeof fetch
-  token?: string
 }
 
-function failure(status: number, payload: unknown, { subject, messages = {} }: AdminOptions): AdminApiError {
-  const detail = (payload as { detail?: unknown } | null)?.detail
-  const known = (typeof detail === 'string' ? messages[detail] : undefined) ?? messages[status]
-  if (known) return new AdminApiError(known, status)
+function failureText(status: number, detail: any, { subject, messages = {} }: AdminOptions): string {
+  const known = messages[detail] ?? messages[status]
+  if (known) return known
   // 새 경로가 운영에 올라가기 전에는 404, 같은 경로에 다른 메서드만 있으면 405 다.
-  if (status === 404 || status === 405) return new AdminApiError(`${subject} API가 아직 운영에 배포되지 않았습니다.`, status)
+  if (status === 404 || status === 405) return `${subject} API가 아직 운영에 배포되지 않았습니다.`
   if (status === 422 && Array.isArray(detail)) {
-    const first = detail[0] as { loc?: unknown[]; msg?: string } | undefined
-    const field = first?.loc?.at(-1)
-    return new AdminApiError(`입력을 확인해 주세요${field ? ` (${field})` : ''}: ${String(first?.msg ?? '').replace(/^Value error, /, '')}`, status)
+    const field = detail[0]?.loc?.at(-1)
+    return `입력을 확인해 주세요${field ? ` (${field})` : ''}: ${String(detail[0]?.msg ?? '').replace(/^Value error, /, '')}`
   }
-  return new AdminApiError(`${subject} 요청에 실패했습니다. (HTTP ${status})`, status)
+  return `${subject} 요청에 실패했습니다. (HTTP ${status})`
 }
 
 export async function adminFetch(path: string, options: AdminOptions): Promise<unknown> {
-  const { subject, query = {}, method = 'GET', body, timeoutMs = TIMEOUT_MS, request = fetch, token = env('ACTTUB_ADMIN_TOKEN') } = options
+  const { subject, query = {}, method = 'GET', body, timeoutMs = 15_000 } = options
+  const token = env('ACTTUB_ADMIN_TOKEN')
   if (!token) throw new AdminApiError(`${subject} 조회용 서버 인증 설정이 없습니다.`)
   const url = new URL(acttubApiUrl(`/v2/admin${path}`))
-  for (const [key, value] of Object.entries(query)) {
-    const text = Array.isArray(value) ? value.join(',') : String(value ?? '')
-    if (text) url.searchParams.set(key, text)
-  }
-  const form = body instanceof FormData
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  for (const [key, value = ''] of Object.entries(query)) if (String(value)) url.searchParams.set(key, String(value))
+  const json = body !== undefined && !(body instanceof FormData)
+  const signal = AbortSignal.timeout(timeoutMs)
   try {
-    const response = await request(url, {
+    const response = await fetch(url, {
       method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-        ...(body === undefined || form ? {} : { 'Content-Type': 'application/json' }),
-      },
-      body: form ? body : body === undefined ? undefined : JSON.stringify(body),
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(json && { 'Content-Type': 'application/json' }) },
+      body: json ? JSON.stringify(body) : (body as FormData | undefined),
       cache: 'no-store',
       redirect: 'error',
-      signal: controller.signal,
+      signal,
     })
-    if (!response.ok) throw failure(response.status, await response.json().catch(() => null), options)
-    try {
-      return await response.json()
-    } catch (error) {
-      if (controller.signal.aborted) throw error
-      throw new AdminApiError(`${subject} 응답을 읽지 못했습니다.`)
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null)
+      throw new AdminApiError(failureText(response.status, payload?.detail, options), response.status)
     }
+    return await response.json().catch((error) => { throw signal.aborted ? error : new AdminApiError(`${subject} 응답을 읽지 못했습니다.`) })
   } catch (error) {
     if (error instanceof AdminApiError) throw error
-    if (controller.signal.aborted) throw new AdminApiError(`${subject} 조회가 ${timeoutMs / 1000}초를 넘겼습니다.`)
-    throw new AdminApiError(`${subject} 서버에 연결하지 못했습니다.`)
-  } finally {
-    clearTimeout(timer)
+    throw new AdminApiError(signal.aborted ? `${subject} 조회가 ${timeoutMs / 1000}초를 넘겼습니다.` : `${subject} 서버에 연결하지 못했습니다.`)
   }
 }

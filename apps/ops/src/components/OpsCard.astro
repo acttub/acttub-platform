@@ -1,0 +1,14 @@
+---
+/**
+ * 제목 줄을 눌러 접는 카드. 접은 것은 scripts/ops-cards.js 가 기억한다. 못 읽은 구역이면 내용 대신 까닭과 slot="missing" 의 안내를 적는다.
+ * 제목 옆 링크는 slot="side" 로 넣는다. 내용은 못 읽은 때에도 계산되므로 없는 값을 견디게 적는다.
+ */
+interface Props { title: string; section?: { ok: boolean; error?: string | null } }
+const { title, section } = Astro.props
+---
+<article class:list={['ops-card', { disconnected: !section?.ok }]}>
+  <details class="card-body" data-fold={title} open>
+    <summary><span class="fold-mark" aria-hidden="true"></span><h3>{title} <slot name="side" /></h3></summary>
+    {section?.ok ? <slot /> : <Fragment><p class="disconnected-copy">미연결 — {section?.error ?? '수집 안 함'}</p><slot name="missing" /></Fragment>}
+  </details>
+</article>

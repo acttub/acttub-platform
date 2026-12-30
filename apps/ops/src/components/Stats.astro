@@ -1,0 +1,9 @@
+---
+/** 이름·큰 숫자·설명을 옆으로 늘어놓은 줄. */
+interface Props { items: [name: string, value: string | number, note?: string][] }
+---
+<div class="review-stats">
+  {Astro.props.items.map(([name, value, note]) => (
+    <div><span class="muted">{name}</span><strong class="mono">{value}</strong>{note && <small>{note}</small>}</div>
+  ))}
+</div>

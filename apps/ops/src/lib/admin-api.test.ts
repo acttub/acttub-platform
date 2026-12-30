@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AdminApiError, adminErrorMessage, adminFetch } from './admin-api'
+import { AdminApiError, adminErrorMessage, adminFetch, type AdminOptions } from './admin-api'
 
 const answer = (body: unknown, status = 200) => vi.fn(async (_url: URL, _init: RequestInit) => Response.json(body, { status }))
-const call = (request: unknown, options: Partial<Parameters<typeof adminFetch>[1]> = {}) =>
-  adminFetch('/things', { subject: '댓글', token: 'secret-token', request: request as typeof fetch, ...options })
+const call = (request: unknown, options: Partial<AdminOptions> = {}, token = 'secret-token') => {
+  vi.stubEnv('ACTTUB_ADMIN_TOKEN', token)
+  vi.stubGlobal('fetch', request)
+  return adminFetch('/things', { subject: '댓글', ...options })
+}
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 describe('adminFetch', () => {
-  afterEach(() => vi.useRealTimers())
-
   it('토큰과 조건을 붙여 부르고, 비어 있는 조건은 보내지 않는다', async () => {
     const request = answer({ ok: true })
     expect(await call(request, { query: { limit: 50, team: false, exclude_actors: ['aaaaaaaa', 'bbbbbbbb'], ids: [], who: undefined } })).toEqual({ ok: true })
@@ -29,7 +31,7 @@ describe('adminFetch', () => {
 
   it('토큰이 없으면 부르지 않는다', async () => {
     const request = answer({})
-    await expect(call(request, { token: '' })).rejects.toThrow('댓글 조회용 서버 인증 설정이 없습니다.')
+    await expect(call(request, {}, '')).rejects.toThrow('댓글 조회용 서버 인증 설정이 없습니다.')
     expect(request).not.toHaveBeenCalled()
   })
 
@@ -44,11 +46,18 @@ describe('adminFetch', () => {
   })
 
   it('답이 없거나 끊기거나 JSON 이 아니면 까닭을 나눠 알리고 예외 원문은 감춘다', async () => {
-    vi.useFakeTimers()
-    const hang = (_url: URL, init: RequestInit) => new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('Bearer secret-token'))))
-    const slow = expect(call(hang)).rejects.toThrow('댓글 조회가 15초를 넘겼습니다.')
-    await vi.advanceTimersByTimeAsync(15_000)
-    await slow
+    const late = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(late.signal)
+    const cut = (init: RequestInit) => new Promise<never>((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('Bearer secret-token'))))
+    const noAnswer = vi.fn(async (_url: URL, init: RequestInit) => cut(init))
+    const halfAnswer = async (_url: URL, init: RequestInit) => ({ ok: true, json: () => cut(init) })
+    const slow = [noAnswer, halfAnswer].map((request) => expect(call(request)).rejects.toThrow('댓글 조회가 15초를 넘겼습니다.'))
+    await Promise.resolve() // 둘 다 답을 기다리기 시작한 뒤에 끊는다
+    late.abort()
+    await Promise.all(slow)
+    expect(timeout).toHaveBeenCalledWith(15_000)
+    expect(noAnswer.mock.calls[0][1].signal).toBe(late.signal)
+    timeout.mockRestore()
     await expect(call(async () => { throw new Error('Bearer secret-token') })).rejects.toThrow('댓글 서버에 연결하지 못했습니다.')
     await expect(call(async () => new Response('<html>'))).rejects.toThrow('댓글 응답을 읽지 못했습니다.')
   })

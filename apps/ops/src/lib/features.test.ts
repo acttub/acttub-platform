@@ -8,7 +8,7 @@ describe('기능별 사용', () => {
     expect(deriveFeatures(snapshot([]))).toBeNull()
   })
 
-  it('비율을 계산하고 일별은 최근 N일만 남긴다', () => {
+  it('비율을 계산하고 일별은 최근 30일만 남긴다', () => {
     const daily = Array.from({ length: 42 }, (_, i) => ({ date: addDays('2026-08-15', i), sessions: i === 41 ? 2 : 0 }))
     const features = {
       reading: {
@@ -18,7 +18,7 @@ describe('기능별 사용', () => {
       },
       feedback: { ratings: { helpful: 3, not_helpful: 1 }, exit_survey: { total: 4, answered: 1 } },
     }
-    const f = deriveFeatures(snapshot([], { core: { features } }), 30)!
+    const f = deriveFeatures(snapshot([], { core: { features } }))!
     expect(f.reading.completionRate).toBe(75)
     expect(f.reading.quizShare).toBe(50)
     expect(f.reading.recordShare).toBe(20)
@@ -40,7 +40,7 @@ describe('기능별 사용', () => {
     expect(privateEntryCount(null)).toBeNull()
   })
 
-  it('참여작 목록은 운영 API 가 안 주면 null, 주면 화면 행으로 바꾼다', () => {
+  it('참여작 목록은 운영 API 가 안 주면 null, 주면 빈칸을 채워 돌려준다', () => {
     expect(recentChallengeEntries(undefined)).toBeNull()
     expect(recentChallengeEntries([])).toEqual([])
     const rows = recentChallengeEntries([{
@@ -50,14 +50,14 @@ describe('기능별 사용', () => {
     }, null])!
     expect(rows).toHaveLength(1)
     expect(rows[0]).toEqual({
-      entryId: 'abcd1234', challengeId: 'ef567890', challengeOrigin: 'member', actor: '배우 0badf00d',
-      visibility: 'private', status: 'visible', hasVideo: true, createdAt: '2026-09-28T11:20:00.000000Z',
-      publishedAt: null, views: 0, likes: 1, comments: 0, aiReport: null,
+      entry_id: 'abcd1234', challenge_id: 'ef567890', challenge_origin: 'member', actor: '배우 0badf00d',
+      visibility: 'private', status: 'visible', has_video: true, created_at: '2026-09-28T11:20:00.000000Z',
+      views: 0, likes: 1, comments: 0, ai_report: null,
     })
     const f = deriveFeatures(snapshot([], { core: { features: { challenges: {
       entries: { total: 2, public: 1, private: 1 },
       recent_entries: [{ entry_id: 'a', visibility: 'private' }],
-    } } } }), 30)!
+    } } } }))!
     expect(f.challenges.privateEntries).toBe(1)
     expect(f.challenges.recentEntries).toHaveLength(1)
   })

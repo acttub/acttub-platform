@@ -40,6 +40,11 @@ describe('charts', () => {
     expect(daily.map((day) => day.date)).toEqual(['2026-09-21', '2026-09-22', '2026-09-23'])
     expect(daily.map((day) => day.practiced)).toEqual([0, 1, 1])
   })
+  it('일별 표에서 가입을 못 받은 날은 0이 아니라 null', () => {
+    const daily_active = [{ date: '2026-09-22', signups_real: null, signups_app_real: 2 }, { date: '2026-09-23', signups_real: 5, signups_app_real: 2 }]
+    const daily = deriveDaily(snapshot(rows, { core: { daily_active } }), 3)
+    expect(daily.map(({ signups, signupsWeb }) => [signups, signupsWeb])).toEqual([[null, null], [null, null], [5, 3]])
+  })
   it('일별 재방문은 그날 전에도 연습한 배우, 2번 이상은 그날 세션 2개 이상', () => {
     const more = [
       ...rows,

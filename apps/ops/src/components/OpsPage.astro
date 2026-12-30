@@ -1,134 +1,30 @@
 ---
-import { isLoggedIn } from '../lib/admin-auth'
-import {
-  CORE_TEAM_ACTOR_EXCLUSION_UI_MESSAGE,
-  isCoreTeamActorExclusionGuardError,
-  type Snapshot,
-} from '../lib/ops-data'
 import Admin from '../layouts/Admin.astro'
+import type { Snapshot } from '../lib/ops-data'
 
+/** 스냅샷으로 그리는 화면의 틀. 새 스냅샷이 오면 화면을 다시 연다. */
 interface Props {
   title: string
   pageHint?: string
   snapshot: Snapshot
   snapshotStale: string | null
   alarms?: string[]
-  loginError?: string | null
 }
-
-const {
-  title,
-  pageHint,
-  snapshot,
-  snapshotStale,
-  alarms = [],
-  loginError = null,
-} = Astro.props
-
-Astro.response.headers.set('Cache-Control', 'private, no-store')
-Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
-
-const url = new URL(Astro.request.url)
-const refreshRequest = url.searchParams.get('requested')
-const loggedIn = await isLoggedIn(Astro.request)
-const isOverview = url.pathname.replace(/\/$/, '') === '/ops'
-const showCoreTeamActorGuardPanel = isOverview && isCoreTeamActorExclusionGuardError(snapshot.sections?.core)
+const { title, pageHint, snapshot, snapshotStale, alarms = [] } = Astro.props
 ---
-{!loggedIn && (
-  <html lang="ko">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>운영 모니터링 — acttub</title>
-    <meta name="robots" content="noindex, nofollow" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0b0b0d" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/fonts.css" />
-    <link rel="stylesheet" href="/responsive-base.css" />
-    <link rel="stylesheet" href="/styles.css" />
-    <link rel="stylesheet" href="/admin.css" />
-  </head>
-  <body>
-    <header class="site-head">
-      <div class="shell"><a class="wordmark" href="/ops">ACTTUB 운영</a></div>
-    </header>
-    <main id="main" class="section">
-      <div class="shell">
-        <p class="label">OPS</p>
-        <h1 class="sec-title">운영 모니터링</h1>
-        <p class="sec-sub">비밀번호를 입력하세요.</p>
-        {loginError && <p class="alert alert-bad">{loginError}</p>}
-        <form method="post" class="card-form">
-          <input type="hidden" name="action" value="login" />
-          <label class="field">
-            <span>비밀번호</span>
-            <input type="password" name="password" autocomplete="current-password" required autofocus />
-          </label>
-          <button type="submit" class="btn btn-neon">들어가기</button>
-        </form>
-      </div>
-    </main>
-  </body>
-  </html>
-)}
+<Admin
+  {title}
+  {pageHint}
+  lead={pageHint}
+  generatedAt={snapshot.generated_at}
+  refreshRequested={Astro.url.searchParams.get('requested') === '1'}
+  {snapshotStale}
+  infraUrgent={alarms.length > 0}
+>
+  <slot />
 
-{loggedIn && (
-  <Admin
-    {title}
-    {pageHint}
-    generatedAt={snapshot.generated_at}
-    refreshRequested={refreshRequest === '1'}
-    {snapshotStale}
-    infraUrgent={alarms.length > 0}
-  >
-    {!isOverview && (
-      <header class="ops-page-head">
-        <div>
-          <h1>{title}</h1>
-          {pageHint && <p>{pageHint}</p>}
-        </div>
-      </header>
-    )}
-
-    {showCoreTeamActorGuardPanel ? (
-      <div class="ops-overview" data-core-team-actor-guard="true" data-generated-at={snapshot.generated_at} data-requested={refreshRequest === '1' ? '1' : undefined}>
-        <div class="overview-status-row">
-          <div class="overview-status" aria-label="운영 상태">
-            <span><i class="status-dot bad"></i>코어 지표 숨김</span>
-          </div>
-          <div class="overview-actions">
-            <span class="collected-at"><b data-elapsed>{snapshot.generated_at}</b> 수집</span>
-            <form method="post" class="overview-reroll">
-              <input type="hidden" name="action" value="refresh" />
-              <button type="submit">지금 다시 수집</button>
-            </form>
-          </div>
-          <span class="reroll-state" data-reroll-state>
-            {refreshRequest === '1' && '수집 요청함. 1분 안에 반영된다'}
-            {refreshRequest === 'fail' && '요청을 넣지 못했다'}
-          </span>
-        </div>
-
-        <section class="overview-card" aria-labelledby="core-team-actor-guard-title">
-          <h2 id="core-team-actor-guard-title">코어 지표를 잠시 숨겼습니다</h2>
-          <p>{CORE_TEAM_ACTOR_EXCLUSION_UI_MESSAGE}</p>
-        </section>
-
-        {snapshotStale && <p class="overview-stale">저장소에서 못 읽어 배포에 구워진 값이다. {snapshotStale}</p>}
-      </div>
-    ) : (
-      <slot />
-    )}
-
-    {!isOverview && <div class="ops-script-bundle">
-
-    {/* 접기와 광고 표 정렬. 그려지기 전에 돌아야 접어 둔 카드가 펴졌다 접히지 않아 모듈이 아니라 바로 도는 파일로 둔다. */}
-    <script is:inline src="/ops-page.js"></script>
-    </div>}
-    <script>
-      import { watchSnapshot } from '../lib/ops-refresh'
-      watchSnapshot()
-    </script>
-  </Admin>
-)}
+  <script>
+    import { watchSnapshot } from '../lib/ops-refresh'
+    watchSnapshot()
+  </script>
+</Admin>

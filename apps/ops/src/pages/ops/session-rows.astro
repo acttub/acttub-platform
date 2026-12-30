@@ -16,7 +16,7 @@ import type { SessionRow } from '../../lib/snapshot'
 import { closeReasonLabel } from '../../lib/coaching'
 
 const params = Astro.url.searchParams
-const [{ snapshot, snapshotStale }, { people, nameError, advisorError }] = await Promise.all([readSnapshot(true), loadPeople()])
+const [{ snapshot, snapshotStale }, { people, nameError, advisorError }] = await Promise.all([readSnapshot(), loadPeople()])
 const { core } = snapshot.sections
 const rows: SessionRow[] = core.data?.sessions ?? []
 const sessionsError = core.data?.sessions ? null : core.error || '스냅샷에 sessions 없음'

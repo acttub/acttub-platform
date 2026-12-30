@@ -88,6 +88,10 @@ for pair in 'X-Content-Type-Options: nosniff' 'Referrer-Policy: strict-origin-wh
   [ "$got" = "${pair#*: }" ] && pass "/ops $pair" || fail "/ops ${pair%%: *}: 기대 「${pair#*: }」, 실제 「${got}」"
 done
 
+rules="$(header Speculation-Rules | tr -d '"')"
+code="$(request "$base$rules") $(header Content-Type)"
+[ "$code" = '200 application/speculationrules+json' ] && pass "미리 그릴 링크 규칙 $rules" || fail "미리 그릴 링크 규칙 ${rules:-주소 없음}: 실제 $code"
+
 login() { request "$@" --data-urlencode action=login --data-urlencode "password=$admin_password" "$base/ops"; }
 code="$(login -H 'Host: evil.example' -H 'Origin: http://evil.example')"
 [ "$code" = 403 ] && pass "목록 밖 Host 로그인 POST → 403" || fail "목록 밖 Host 로그인 POST: 기대 403, 실제 $code"

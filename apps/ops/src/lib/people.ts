@@ -3,6 +3,7 @@ import { z } from 'astro/zod'
 import { teamActors } from './ops-data'
 import { advisorsJson } from './private-data'
 import { adminRead, alias, load } from './schema'
+import { sharedRead } from './shared-read'
 
 export type People = {
   /** 자문위원 가명(「배우 xxxxxxxx」) → 이름. */
@@ -33,17 +34,10 @@ export const actorNames = (payload: z.infer<typeof nameShape>): Map<string, stri
   .filter((row) => /^[0-9a-f]{8}$/i.test(row.actor.trim()) && row.name?.trim())
   .map((row) => [`배우 ${row.actor.trim().toLowerCase()}`, row.name!.trim()]))
 
-let cache: { at: number; names: Map<string, string> } | null = null
 /** 이름 표는 60초 동안 다시 쓴다. */
-async function readActorNames() {
-  if (!cache || Date.now() - cache.at >= 60_000) {
-    const payload = await adminRead('/actor-names', nameShape, {
-      subject: '이름 표', timeoutMs: 10_000, invalid: '운영 API actor-names 응답에 actors 가 없다',
-    })
-    cache = { at: Date.now(), names: actorNames(payload) }
-  }
-  return cache.names
-}
+const readActorNames = sharedRead(async () => actorNames(await adminRead('/actor-names', nameShape, {
+  subject: '이름 표', timeoutMs: 10_000, invalid: '운영 API actor-names 응답에 actors 가 없다',
+})), 60_000)
 
 /** 이름표 둘은 따로 실패할 수 있다. 실패한 쪽은 비워 두고 까닭을 함께 준다. */
 export async function loadPeople({ advisors = true } = {}) {

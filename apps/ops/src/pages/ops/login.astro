@@ -1,4 +1,8 @@
 ---
+import '../../styles/fonts.css'
+import '../../styles/responsive-base.css'
+import '../../styles/styles.css'
+import '../../styles/admin.css'
 /** 비밀번호 화면. 로그인하지 않은 요청을 문(lib/gate.ts)이 여기로 넘긴다. */
 const { login } = Astro.locals
 if (!login) return Astro.redirect('/ops')
@@ -14,10 +18,6 @@ const isOverview = login.title === '운영 모니터링'
   <meta name="color-scheme" content="dark" />
   {isOverview && <meta name="theme-color" content="#0b0b0d" />}
   {isOverview && <link rel="icon" href="/favicon.svg" type="image/svg+xml" />}
-  <link rel="stylesheet" href="/fonts.css" />
-  <link rel="stylesheet" href="/responsive-base.css" />
-  <link rel="stylesheet" href="/styles.css" />
-  <link rel="stylesheet" href="/admin.css" />
 </head>
 <body>
   {isOverview && <header class="site-head"><div class="shell"><a class="wordmark" href="/ops">ACTTUB 운영</a></div></header>}

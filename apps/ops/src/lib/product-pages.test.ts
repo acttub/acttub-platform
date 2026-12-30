@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { KINDS } from './feedback'
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 
@@ -26,12 +27,12 @@ describe('제품별 페이지 구조', () => {
   })
 
   it.each([
-    ['reading', 'ReadingMetrics'],
-    ['challenges', 'ChallengeMetrics'],
-  ])('%s 전용 페이지는 해당 기능만 렌더한다', (page, component) => {
+    ['reading', 'reading'],
+    ['challenges', 'challenge'],
+  ])('%s 전용 페이지는 해당 기능만 렌더한다', (page, id) => {
     const source = read(`pages/ops/${page}.astro`)
-    expect(source).toMatch(new RegExp(`<${component} \\{snapshot\\}( [^>]*)? />`))
-    expect(source).toContain('<ChartScript />')
+    expect(source).toMatch(new RegExp(`<FeatureMetrics\\s+id="${id}"`))
+    expect(source.match(/<FeatureMetrics/g)).toHaveLength(1)
     expect(source).not.toContain('<FeedbackDetails')
   })
 
@@ -47,26 +48,12 @@ describe('제품별 페이지 구조', () => {
     expect(page).toContain("mountPlayer('challenge-video', '영상')")
   })
 
-  it('개요는 기존 6 KPI·추이·퍼널·배우 표 형식에 통합 데이터를 연결한다', () => {
-    const overview = read('pages/ops/index.astro')
-    expect(overview).toContain('deriveUnifiedOverview(snapshot, unit')
-    expect(overview).not.toContain('<ProductOverview')
-    expect(overview.match(/<article class="overview-kpi/g)).toHaveLength(6)
-    for (const section of ['overview-unit', 'trend-title', 'funnels-title', 'actors-title']) expect(overview).toContain(section)
-    for (const href of ['/ops/coaching', '/ops/reading', '/ops/challenges']) expect(overview).toContain(href)
-    expect(overview).toContain('같은 배우는 기능 간에도 한 명')
-    expect(overview).toContain('통합 지표는 —로 표시하며 코칭 숫자로 대신하지 않습니다')
-    expect(overview).toContain('unified.funnels.allApp')
-    expect(overview).toContain('const actorRows = unified.actors')
-  })
-
   it('기존 리뷰·기타 정보와 전용 페이지는 보존한다', () => {
     const features = read('pages/ops/features.astro')
     expect(features).toContain('<LegacyReviews')
     expect(features).toContain('<FeedbackDetails')
     expect(features).toContain('커뮤니티')
-    expect(features).not.toContain('<ReadingMetrics')
-    expect(features).not.toContain('<ChallengeMetrics')
+    expect(features).not.toContain('<FeatureMetrics')
   })
 
   it('코칭 설문 필터는 현재 페이지 안에서 동작한다', () => {
@@ -76,9 +63,9 @@ describe('제품별 페이지 구조', () => {
 
   it('리딩 평가는 기존 리딩 회차 상세(대본·녹음)로 이어진다', () => {
     const feedback = read('components/v2/FeedbackDetails.astro')
-    expect(feedback).toContain('<option value="reading_rating"')
-    expect(feedback).toContain('`/ops/reading-sessions?${new URLSearchParams({ session: id })}#reading-detail`')
-    expect(feedback).toContain('href={readingHref(item.reading_session_id)}')
+    expect(KINDS.reading_rating).toBe('리딩 평가')
+    expect(feedback).toContain('Object.entries(KINDS)')
+    expect(feedback).toContain('href={`/ops/reading-sessions?session=${item.reading_session_id}#reading-detail`}')
     expect(feedback).not.toContain('/ops/scripts/')
     expect(read('pages/ops/reading-sessions.astro')).toContain('detail.lines.length === 1 && <span class="badge">한 줄로 뭉친 대본</span>')
   })

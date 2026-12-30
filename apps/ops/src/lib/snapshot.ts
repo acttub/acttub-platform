@@ -45,16 +45,19 @@ export type SessionRow = {
 export function coreClock(snapshot: SnapshotLike) {
   const core = dataOf(snapshot, 'core') ?? {}
   const asOf: string = typeof core.as_of === 'string' ? core.as_of : snapshot.generated_at
-  const asOfMs = new Date(asOf).getTime()
   const asOfDay = kstDate(asOf) ?? kstDate(snapshot.generated_at)!
-  // as_of 가 새벽이면 그날은 몇 시간밖에 안 담겼다 — 하루 단위 지표는 전날까지로 본다.
-  const basisDay = addDays(asOfDay, -1)
-  const source = core.source === 'backup' ? `DB 백업 ${kstHm(asOf)} 기준` : core.source === 'live' ? `운영 DB ${kstHm(asOf)} 기준` : `DB ${kstHm(asOf)} 기준`
-  return { asOf, asOfMs, asOfDay, basisDay, source }
+  const from = core.source === 'backup' ? 'DB 백업' : core.source === 'live' ? '운영 DB' : 'DB'
+  return {
+    asOfMs: Date.parse(asOf),
+    asOfDay,
+    // as_of 가 새벽이면 그날은 몇 시간밖에 안 담겼다 — 하루 단위 지표는 전날까지로 본다.
+    basisDay: addDays(asOfDay, -1),
+    source: `${from} ${kstHm(asOf)} 기준`,
+  }
 }
 
+/** 팀을 뺀 코칭 세션. 만든 시각을 못 읽는 줄은 어느 칸에도 못 넣으니 뺀다. */
 export function realSessions(snapshot: SnapshotLike): SessionRow[] {
-  const core = dataOf(snapshot, 'core')
-  const rows: SessionRow[] = Array.isArray(core?.sessions) ? core.sessions : []
-  return rows.filter((row) => row && !row.is_team && typeof row.created_at === 'string')
+  const rows = dataOf(snapshot, 'core')?.sessions
+  return (Array.isArray(rows) ? rows : []).filter((row) => row && !row.is_team && !Number.isNaN(Date.parse(row.created_at)))
 }

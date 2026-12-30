@@ -1,58 +1,174 @@
-import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { applyLinkChange, encodeScroll, formUrl, isPlainClick, isSamePageQuery, scrollToRestore } from './partial-nav'
+// @vitest-environment jsdom
+// @vitest-environment-options { "url": "https://ops.example.test/ops/users?g_metric=actors" }
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyLinkChange, watchPartialNav } from './partial-nav'
 
-const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
-const click = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false }
+const PAGE = `
+  <section id="grouped" data-partial><a id="metric" href="/ops/users?g_metric=sessions#grouped">횟수</a><a id="same" href="/ops/users?g_metric=actors#grouped">배우</a></section>
+  <section id="retention" data-partial>
+    <a id="by" href="/ops/users?g_metric=actors&c_by=coaching#retention"><b>코칭</b></a>
+    <form id="filter" action="/ops/users#retention"><input name="g_metric" value="actors"><input name="c_unit" value="day"><button name="go" value="1">조회</button></form>
+  </section>
+  <a id="list" href="?limit=50">50건</a><a id="detail" href="?limit=50#detail">상세</a><a id="here" href="?g_metric=actors#top">위로</a>
+  <a id="other" href="/ops/sessions?session=1">세션</a><a id="away" href="https://example.com/ops/users?a=1">바깥</a>
+  <a id="tab" href="?limit=50" target="_blank">새 탭</a><a id="save" href="?limit=50" download>내려받기</a>
+  <form id="search"><input name="q" value="배우"></form><form id="send" method="post"><input name="action" value="logout"></form>`
 
-describe('버튼을 눌러도 화면이 맨 위로 리셋되지 않는다', () => {
-  it('같은 화면의 조건 바꾸기만 가로챈다', () => {
-    const here = new URL('https://ops.acttub.com/ops/features?feedback_kind=all')
-    expect(isSamePageQuery(new URL('https://ops.acttub.com/ops/features?feedback_kind=reading_rating#feedback'), here)).toBe(true)
-    expect(isSamePageQuery(new URL('https://ops.acttub.com/ops/sessions?session=1'), here)).toBe(false)
-    expect(isSamePageQuery(new URL('https://example.com/ops/features'), here)).toBe(false)
+const saved = () => sessionStorage.getItem('ops-scroll')
+const get = (id: string) => document.getElementById(id)!
+/** 누르고, 우리가 가로챘는지 준다. 가로채지 않았으면 브라우저가 하던 대로 넘어간다. */
+const press = (id: string, how: MouseEventInit = {}) => {
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...how })
+  // jsdom 은 다른 주소로 넘어가지 못하므로, 다 본 뒤에 막는다.
+  let taken = false
+  addEventListener('click', (seen) => { taken = seen.defaultPrevented; seen.preventDefault() }, { once: true })
+  get(id).dispatchEvent(event)
+  return taken
+}
+
+describe('같은 화면의 조건 바꾸기', () => {
+  let stop: AbortController
+  beforeEach(() => {
+    // 문서에 붙인 듣는 이를 시험마다 떼어 낸다.
+    stop = new AbortController()
+    for (const target of [document, window]) {
+      const listen = target.addEventListener.bind(target)
+      vi.spyOn(target, 'addEventListener').mockImplementation(((type: string, listener: never, options?: object) => listen(type, listener, { ...options, signal: stop.signal })) as never)
+    }
+    history.replaceState(null, '', '/ops/users?g_metric=actors')
+    sessionStorage.clear()
+    document.body.innerHTML = PAGE
+    vi.stubGlobal('scrollTo', vi.fn())
+    vi.stubGlobal('scrollY', 812.4)
+    watchPartialNav()
+  })
+  afterEach(() => { stop.abort(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  const answer = (body: string, init?: ResponseInit) => {
+    const api = vi.fn(async (_url: URL) => new Response(body, init))
+    vi.stubGlobal('fetch', api)
+    return api
+  }
+
+  it('칸 안의 링크는 그 칸만 바꿔 끼우고 주소의 조건만 바꾼다', async () => {
+    history.replaceState(null, '', '#grouped')
+    const api = answer('<section id="retention" data-partial>새 칸</section>')
+    const drawn = vi.fn()
+    document.addEventListener('ops:partial', drawn)
+    const [grouped, old, steps] = [get('grouped'), get('retention'), history.length]
+    expect(press('by')).toBe(true)
+    expect([old.getAttribute('aria-busy'), old.className]).toEqual(['true', 'partial-loading'])
+    await vi.waitFor(() => expect(get('retention').textContent).toBe('새 칸'))
+    expect(api).toHaveBeenCalledExactlyOnceWith(new URL('https://ops.example.test/ops/users?g_metric=actors&c_by=coaching#retention'), { cache: 'no-store' })
+    expect(location.href).toBe('https://ops.example.test/ops/users?g_metric=actors&c_by=coaching#grouped')
+    expect([get('grouped'), drawn.mock.calls.length, saved(), history.length]).toEqual([grouped, 1, null, steps + 1])
   })
 
-  it('새 탭·수정키·다운로드 클릭은 브라우저에 맡긴다', () => {
-    expect(isPlainClick(click, {})).toBe(true)
-    expect(isPlainClick({ ...click, metaKey: true }, {})).toBe(false)
-    expect(isPlainClick({ ...click, button: 1 }, {})).toBe(false)
-    expect(isPlainClick(click, { target: '_blank' })).toBe(false)
-    expect(isPlainClick(click, { hasDownload: true })).toBe(false)
-    expect(isPlainClick({ ...click, defaultPrevented: true }, {})).toBe(false)
+  const shown = (search: string) => vi.waitFor(() => expect(location.search).toBe(search))
+
+  it('칸 안의 링크는 그 칸을 그린 뒤 다른 칸이 바꾼 조건을 되돌리지 않는다', async () => {
+    answer('<section id="grouped" data-partial></section><section id="retention" data-partial><a id="off" href="/ops/users?g_metric=sessions#retention">방문</a></section>')
+    press('metric')
+    await shown('?g_metric=sessions')
+    press('by') // 처음 주소(g_metric=actors)로 만든 링크다
+    await shown('?g_metric=sessions&c_by=coaching')
+    press('off') // 바꿔 끼운 칸은 그때의 주소로 만든 링크를 싣고 온다
+    await shown('?g_metric=sessions')
   })
 
-  it('GET 폼 주소는 입력값으로 조건을 새로 만들고 #칸 을 지킨다', () => {
-    const url = formUrl('/ops/features#feedback', 'https://ops.acttub.com/ops/features?old=1', [['feedback_kind', 'reading_rating'], ['feedback_team', '1']])
-    expect(url.pathname).toBe('/ops/features')
-    expect(url.search).toBe('?feedback_kind=reading_rating&feedback_team=1')
-    expect(url.hash).toBe('#feedback')
-    expect(formUrl('', 'https://ops.acttub.com/ops/uploads?a=1', [['limit', '50']]).href).toBe('https://ops.acttub.com/ops/uploads?limit=50')
+  it('칸 안의 GET 폼은 적힌 값과 누른 단추로 조건을 새로 만든다', async () => {
+    answer('<section id="grouped" data-partial></section><section id="retention" data-partial></section>')
+    press('metric')
+    await shown('?g_metric=sessions')
+    get('filter').querySelector('button')!.click()
+    await shown('?g_metric=actors&c_unit=day&go=1')
   })
 
-  it('저장한 스크롤은 같은 화면이고 #칸 이 없을 때만 되돌린다', () => {
-    const raw = encodeScroll('/ops/uploads', 812.4)
-    expect(scrollToRestore(raw, new URL('https://ops.acttub.com/ops/uploads?limit=50'))).toBe(812)
-    expect(scrollToRestore(raw, new URL('https://ops.acttub.com/ops/uploads?limit=50#detail'))).toBeNull()
-    expect(scrollToRestore(raw, new URL('https://ops.acttub.com/ops/sessions'))).toBeNull()
-    expect(scrollToRestore('not json', new URL('https://ops.acttub.com/ops/uploads'))).toBeNull()
-    expect(scrollToRestore(null, new URL('https://ops.acttub.com/ops/uploads'))).toBeNull()
+  it('칸을 못 받으면 페이지를 넘기고, 보던 자리를 적어 둔다', async () => {
+    for (const [body, status] of [['<p>로그인</p>', 200], ['<section id="retention" data-partial></section>', 500]] as const) {
+      answer(body, { status })
+      const page = new URL(location.href)
+      vi.stubGlobal('location', page)
+      sessionStorage.clear()
+      press('by')
+      await vi.waitFor(() => expect(page.search).toBe('?g_metric=actors&c_by=coaching'))
+      expect(saved()).toBe('{"path":"/ops/users","y":812}')
+      vi.stubGlobal('location', window.document.location)
+    }
   })
 
-  it('칸 링크는 다른 칸이 바꾼 조건을 지우거나 되돌리지 않는다', () => {
-    const current = new URL('https://ops.acttub.com/ops/users?g_metric=sessions')
-    const stale = new URL('https://ops.acttub.com/ops/users?c_by=coaching#retention')
-    expect(applyLinkChange(current, '', stale).search).toBe('?g_metric=sessions&c_by=coaching')
-    const old = new URL('https://ops.acttub.com/ops/users?g_metric=actors&c_by=coaching#retention')
-    expect(applyLinkChange(current, '?g_metric=actors', old).search).toBe('?g_metric=sessions&c_by=coaching')
-    const dropped = new URL('https://ops.acttub.com/ops/users?g_metric=sessions')
-    expect(applyLinkChange(new URL('https://ops.acttub.com/ops/users?g_metric=sessions&c_by=coaching'), '?g_metric=sessions&c_by=coaching', dropped).search).toBe('?g_metric=sessions')
+  it('다시 열리면 같은 화면이고 #칸 이 없을 때만 보던 자리로 돌아간다', () => {
+    vi.useFakeTimers()
+    const reopen = (href: string, scroll: string, y = 0) => {
+      vi.stubGlobal('scrollY', y)
+      history.replaceState(null, '', href)
+      sessionStorage.setItem('ops-scroll', scroll)
+      vi.mocked(scrollTo).mockClear()
+      watchPartialNav()
+      expect(saved()).toBeNull()
+      return vi.mocked(scrollTo).mock.calls
+    }
+    const kept = '{"path":"/ops/users","y":300}'
+    expect(reopen('/ops/users?c_by=coaching', kept)).toEqual([[{ top: 300, behavior: 'instant' }]])
+    // 그림이 늦게 들어와 자리가 밀렸으면 다시 맞춘다.
+    dispatchEvent(new Event('load'))
+    expect(scrollTo).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(800)
+    expect(scrollTo).toHaveBeenCalledTimes(3)
+    // 조금만 밀렸거나 사람이 직접 움직였으면 그대로 둔다.
+    for (const [y, moved] of [[330, 'none'], [0, 'wheel'], [0, 'keydown']] as const) {
+      reopen('/ops/users', kept, y)
+      dispatchEvent(new Event(moved))
+      dispatchEvent(new Event('load'))
+      vi.advanceTimersByTime(800)
+      expect(scrollTo, moved).toHaveBeenCalledOnce()
+    }
+    for (const [href, scroll] of [['/ops/users#retention', kept], ['/ops/sessions', kept], ['/ops/users', 'not json']]) expect(reopen(href, scroll), href).toEqual([])
   })
 
-  it('칸만 바꾸는 카드와 공통 스크립트가 연결돼 있다', () => {
-    expect(read('layouts/Admin.astro')).toContain("from '../lib/partial-nav'")
-    expect(read('components/v2/GroupedTrend.astro')).toMatch(/id="grouped" data-partial/)
-    expect(read('components/v2/CohortTable.astro')).toMatch(/id="retention" data-partial/)
-    expect(read('components/v2/FeedbackDetails.astro')).toMatch(/id="feedback" data-partial/)
+  it('뒤로 가서 조건이 달라지면 그 주소를 새로 받는다', async () => {
+    answer('<section id="retention" data-partial></section>')
+    press('by')
+    await shown('?g_metric=actors&c_by=coaching')
+    const page = Object.assign(new URL(location.href), { reload: vi.fn() })
+    vi.stubGlobal('location', page)
+    dispatchEvent(new Event('popstate')) // 지금 보이는 조건이다
+    expect(page.reload).not.toHaveBeenCalled()
+    page.search = '?g_metric=actors'
+    dispatchEvent(new Event('popstate'))
+    expect([page.reload.mock.calls.length, saved()]).toEqual([1, '{"path":"/ops/users","y":812}'])
   })
+
+  it('칸 밖에서는 넘어가게 두고 보던 자리를 적는다. #칸 으로 가면 적지 않는다', () => {
+    for (const [id, scroll] of [['list', '{"path":"/ops/users","y":812}'], ['detail', null], ['here', null]] as const) {
+      sessionStorage.clear()
+      expect(press(id), id).toBe(false)
+      expect(saved(), id).toBe(scroll)
+    }
+    addEventListener('submit', (event) => { expect(event.defaultPrevented).toBe(false); event.preventDefault() }, { once: true })
+    ;(get('search') as HTMLFormElement).requestSubmit()
+    expect(saved()).toBe('{"path":"/ops/users","y":812}')
+  })
+
+  it('다른 화면·새 탭·수정키·내려받기·POST 폼과 지금 고른 조건은 건드리지 않는다', () => {
+    expect(press('same')).toBe(false)
+    for (const id of ['other', 'away', 'tab', 'save']) expect([press(id), saved()], id).toEqual([false, null])
+    for (const how of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) expect([press('by', how), press('list', how), saved()]).toEqual([false, false, null])
+    get('by').addEventListener('click', (event) => event.preventDefault(), { once: true })
+    answer('')
+    press('by')
+    get('filter').addEventListener('submit', (event) => event.preventDefault(), { once: true })
+    ;(get('filter') as HTMLFormElement).requestSubmit()
+    expect(fetch).not.toHaveBeenCalled()
+    addEventListener('submit', (event) => event.preventDefault(), { once: true })
+    ;(get('send') as HTMLFormElement).requestSubmit()
+    expect(saved()).toBeNull()
+  })
+})
+
+it('칸 링크는 다른 칸이 바꾼 조건을 지우거나 되돌리지 않는다', () => {
+  const change = (current: string, rendered: string, link: string) => applyLinkChange(new URL(`https://ops.acttub.com/ops/users${current}`), rendered, new URL(`https://ops.acttub.com/ops/users${link}`)).search
+  expect(change('?g_metric=sessions', '', '?c_by=coaching#retention')).toBe('?g_metric=sessions&c_by=coaching')
+  expect(change('?g_metric=sessions', '?g_metric=actors', '?g_metric=actors&c_by=coaching#retention')).toBe('?g_metric=sessions&c_by=coaching')
+  expect(change('?g_metric=sessions&c_by=coaching', '?g_metric=sessions&c_by=coaching', '?g_metric=sessions')).toBe('?g_metric=sessions')
 })

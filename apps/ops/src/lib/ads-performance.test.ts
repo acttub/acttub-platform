@@ -5,7 +5,6 @@ import type { Snapshot } from './ops-data'
 
 const snapshot = (sections: Record<string, any>): Snapshot => ({
   generated_at: '2026-09-26T00:18:30+09:00',
-  collector_version: 'test',
   sections: Object.fromEntries(Object.entries(sections).map(([name, data]) => [name, { ok: true, error: null, data }])),
 })
 

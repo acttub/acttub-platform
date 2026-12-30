@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { deriveAiKeys, parseKeyFilters, sumKnown, keyUtc, environmentLabel, type KeyData, type KeyProvider, type KeyRow } from './ai-keys'
-const row = (patch: Partial<KeyRow> = {}): KeyRow => ({ key_id: 'key-provider-id', key_name: 'acttub-prod-coach', project_id: 'project-id', environment: 'prod', feature: 'coach', requests: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, cost_usd: 0, models: [], daily: [], ...patch })
+import { deriveAiKeys, parseKeyFilters, keyUtc, environmentLabel, type KeyData, type KeyProvider, type KeyRow } from './ai-keys'
+import { sumComplete } from './rows'
+const row = (patch: Partial<KeyRow> = {}): KeyRow => ({ key_id: 'key-provider-id', key_name: 'acttub-prod-coach', project_id: 'project-id', environment: 'prod', feature: 'coach', requests: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, cost_usd: 0, daily: [], ...patch })
 const provider = (patch: Partial<KeyProvider> = {}): KeyProvider => ({ provider: 'openai', ok: true, usage_ok: true, costs_ok: true, inventory_ok: true, notes: [], rows: [row()], ...patch })
 const data = (providers = [provider()]): KeyData => ({ schema_version: 1, as_of: '2026-10-15T08:00:00Z', start: '2026-10-09T00:00:00Z', end: '2026-10-15T08:00:00Z', timezone: 'UTC', providers })
 const derive = (providers = [provider()], params = new URLSearchParams()) => deriveAiKeys({ sections: { ai_keys: { ok: true, data: data(providers) } } }, params, Date.parse('2026-10-15T08:10:00Z'))
@@ -13,8 +14,8 @@ describe('AI 키별 공급자 집계', () => {
     }
   })
   it('null과 실제 0을 구분하며 일부 확인값을 전체 합계로 둔갑시키지 않는다', () => {
-    expect(sumKnown([0, 0])).toBe(0)
-    expect(sumKnown([5, null])).toBeNull()
+    expect(sumComplete([0, 0])).toBe(0)
+    expect(sumComplete([5, null])).toBeNull()
     const view = derive([provider({ rows: [row(), row({ requests: null, cost_usd: null })] })])
     expect(view.providers[0].totals.requests).toBeNull()
     expect(view.providers[0].totals.cost_usd).toBeNull()
