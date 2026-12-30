@@ -51,7 +51,8 @@ NOT NULL 을 `pg_constraint` 로 물질화하는 등 카탈로그가 달라, 다
 
 ### 5-1. 운영 DB 접근은 JPA 로 일원화한다
 
-Adapter 안은 Spring Data·JPQL·HQL 로 쓰고, HQL 로 같은 문장을 낼 수 없는 연산만 `EntityManager` native SQL 로 둔다(§5-2·§5-9).
+기능의 서비스가 같은 패키지의 Spring Data 저장소를 직접 쓴다. JPQL·HQL 을 먼저 쓰고, 한 문장으로 같은 동작을 보장할 수 없는 연산만
+native SQL 로 둔다(§5-2·§5-9).
 
 은퇴는 이 순서를 따른다: 코드를 걷어내고 `LegacyStorageCompatibilityIT`가 그 구조를 지운
 격리 테스트 DB에서 기동과 현재 기능을 검증한 뒤, 그 상태가 운영에 나간 다음 릴리스에 DROP 마이그레이션을 넣는다
@@ -150,9 +151,10 @@ id 로 지우거나 native 로 둔다.
 
 **native 로 남기는 기준**: HQL 로 쓸 수 없거나, HQL 로 쓰면 나가는 SQL 의 모양·잠금 세기·문장 수·경합 결과가 달라지고 고정
 테스트가 그 차이를 받아들이지 못할 때. 남길 때는 옮겨 본 결과(무엇이 달라졌는지)를 PR 에 적는다. 매핑을 내린 표(`upload_intents`)를
-쓰는 문장도 남긴다 — 옮기려고 매핑을 되살리지 않는다(`PostgresVideoRepository` 의 예약 장부).
+쓰는 문장도 남긴다 — 옮기려고 매핑을 되살리지 않는다(`VideoRepository` 의 예약 장부).
 
-**native 가 남은 자리의 목록**은 `src/test/resources/native-sql-files.txt` 이고 `NativeSqlInventoryTest` 가 코드와 대조한다.
+**native 가 남은 자리의 목록**은 `src/test/resources/inventory/<모듈>/<기능>/native-sql-files.txt` 이고 `NativeSqlInventoryTest` 가 코드와
+대조한다. 줄마다 `남김:` 과 까닭을 적고, 까닭 없는 자리는 두지 않는다.
 
 ## 6. 계약 보존 체크리스트
 
@@ -183,7 +185,8 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 
 **422 는 두 모양이다.** 본문의 모양이 틀린 것(필수 키 빠짐·타입·값 목록 밖·길이 상한)은 `detail` 이
 **배열**이고, 규칙에 걸린 것은 다른 오류와 같이 **코드 문자열 하나**다. 선례는 `request_fingerprint_mismatch` 다. 어떤 규칙
-코드가 있는지는 각 스펙의 「입력·출력」 표가 정하고, 코드 전체의 집합은 `ErrorContractInventoryTest` 가 판정한다.
+코드가 있는지는 각 스펙의 「입력·출력」 표가 정하고, 코드 전체의 집합은 기능마다의
+`src/test/resources/inventory/<모듈>/<기능>/error-contracts.txt` 를 `ErrorContractInventoryTest` 가 코드와 대조해 판정한다.
 (네이버 로그인에 `authorization_code`·`code_verifier` 가 빠진 것은 본문의 모양이 틀린 것이라
 **배열**이다 — 애플의 `authorization_code_required` 와 다르다.) 클라이언트는 `detail` 이 문자열이면 사유로 가르고 배열이면
 자기 버그로 다룬다.
@@ -238,7 +241,7 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
   **같은 트랜잭션**에서 `ON CONFLICT DO NOTHING` 으로 남긴다. 탈퇴한 계정은 고르지 않지만 `users` 행을 잠그지 않는다 —
   갱신은 토큰 행을, 탈퇴는 `users` 행을 먼저 잡으므로 여기서 `users` 를 잠그면 서로 기다린다. 대신 탈퇴가 토큰을
   폐기한 **뒤에** 접속일을 지운다(§6-8): 같은 토큰을 잡은 갱신이 먼저 커밋되면 그 줄까지 지워진다.
-- 웹이 가입 제출에 `utm` 을 실으면 유입 출처(§6-23)도 계정을 만드는 **같은 트랜잭션**에서 남긴다(`auth/app/SignupUtmRecorder`).
+- 웹이 가입 제출에 `utm` 을 실으면 유입 출처(§6-23)도 계정을 만드는 **같은 트랜잭션**에서 남긴다(`auth/SignupUtmRecorder`).
 
 ### 6-7. 제공자와 연결 끊기 알림
 
@@ -258,7 +261,7 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
   않는다(ADR-040, `AccountErasureStructureTest`). 문장 순서와 테이블마다의 결과는 `AccountLifecycleFreezeIT` 의 기준 파일이,
   구현 하나가 실패하면 전부 되돌아가는 것은 `AccountErasureRollbackIT` 가 본다.
 - **탈퇴와 겹친 쓰기**: 회원 자료를 쓰는 트랜잭션은 **탈퇴가 잡는 것과 같은 `users` 행을 `FOR UPDATE` 로 잡고 활성인지 다시
-  본다.** 잠그는 문장은 `account/auth/app` 의 `AccountRowLock` 한 곳이다. 탈퇴는 `users` 행을 남기므로 FK 는 뒤늦은 쓰기를 막지
+  본다.** 잠그는 문장은 `account/auth` 의 `AccountRowLock` 한 곳이다. 탈퇴는 `users` 행을 남기므로 FK 는 뒤늦은 쓰기를 막지
   못한다 — 이 확인이 없으면 파기한 값이 다시 차고 지운 행이 되살아난다(응답은
   [common.md 「탈퇴와 겹친 쓰기」](../../docs/specs/common.md#탈퇴와-겹친-쓰기)).
 - **바깥 호출은 트랜잭션 밖이다**(`operation/AccountCleanup`). 탈퇴 트랜잭션은 해제에 쓸 값을 **파기 전에**
@@ -278,12 +281,12 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 - **게스트의 분석 하루 한도는 세는 일과 작업을 만드는 일이 한 트랜잭션이다**(`PostgresPracticeRepository#overQuota`, §6-15).
   그 게스트의 `users` 행을 잡은 채 센다. 잠그는 순서는 §5-2 다.
 - **이관 코드 발급은 코드 행만 잠근다** — `users` 행을 잡으면 옮기기와 순서가 엇갈려 교착한다.
-- **한 트랜잭션**(`account/transfer/app/GuestTransferService`): 코드 행을 `FOR UPDATE` 로 잡고, 게스트 자료의 `user_id` 를
+- **한 트랜잭션**(`account/transfer/GuestTransferService`): 코드 행을 `FOR UPDATE` 로 잡고, 게스트 자료의 `user_id` 를
   회원으로 바꾸고, 게스트를 닫는다. 진행 중 작업은 상태와 lease 를 건드리지 않아 돌던 워커가 그대로 끝낸다.
   - **두 사람의 `users` 행을 먼저 잡고**(§5-2) 올린 영상 → 연습 → 작업 장부 → 기억 → 리딩 → 이탈 설문 → 노트 평가 → 배우 일지 순으로
     옮긴다. 새 연습·녹음·영상을 만드는 쪽도 그 행부터 잡으므로 겹쳐 만들어진 것을 놓치지 않는다. 분석과 기억 갱신의 완료는 `users`
     행을 잡은 뒤 **작업의 지금 주인**을 다시 본다 — 모델을 기다리기 전에 읽어 둔 주인을 믿지 않고, 이관이 먼저 끝났으면 회원에게 쓴다.
-  - 리딩은 기억 뒤다(`transfer/app/ReadingOwnership`, §6-14). 리딩의 쓰기도 `users` 행을 잡고 활성인지 보므로, 옮기는 사이에
+  - 리딩은 기억 뒤다(`transfer/ReadingOwnership`, §6-14). 리딩의 쓰기도 `users` 행을 잡고 활성인지 보므로, 옮기는 사이에
     커밋된 대본이 닫힌 게스트에게 남지 않는다. 게스트와 회원의 `request_id` 가 겹치면 게스트 쪽 값을 NULL 로 비우고 옮긴다.
   - 🔥 각 도메인의 주인 바꾸기 포트(`transfer/VideoOwnership`·`PracticeOwnership`·`MemoryOwnership`·`ExitSurveyOwnership`·`NoteRatingOwnership`·`JournalOwnership`·
     `platform/ledger/OperationOwnership`·`auth/GuestAccounts`·`transfer/ReadingOwnership`)는 **자기 `TransactionTemplate` 을 쓰지
@@ -410,7 +413,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   행, 녹음 저장은 회차 행을 잡는다. 진행 저장은 새 행을 넣지 않아 회차 행만 잡는다. 탈퇴는 `users` 와 그 사람의 대본·회차 행을 잡는다. 이관·탈퇴·삭제가 리딩 행을 잠근 뒤 진행하므로 둘이 겹쳐도
   순서가 정해진다.
 - **게스트의 마지막 활동**은 `PostgresAccountHousekeeping#find`(`IdleGuests`) 가 리딩의 쓰기 다섯까지 센다.
-- 보관 행은 회차·줄 연결이 없어 회차를 조인하는 모든 읽기(`PostgresSessionRepository#recordings`·대본의
+- 보관 행은 회차·줄 연결이 없어 회차를 조인하는 모든 읽기(`ReadingSessions#recordings`·대본의
   `recording_count`·녹음 삭제의 소유 확인)에서 자연히 빠진다 — 일반 API 에 보이지 않는 것은 별도 필터가 아니라
   구조가 그렇다.
 - 대본·회차·녹음 삭제, 대체된 녹음, 탈퇴 파기가 모두 같은 장부 종류 `reading_recording_delete` 를 쓴다(§6-8).
@@ -908,7 +911,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 
 - 행동 계약은 [practice.journal](../../docs/specs/practice/journal.md)이 정본이고 `JournalServiceTest`·`JournalIT`가 지킨다.
   늘 켜진 경로(`/v2/practices/{practice_id}/journal`)라 OpenAPI 스냅샷과 웹 생성 타입에 든다.
-- 표 `actor_journals`(V59)는 `ActorJournalEntity` 가 매핑하고 쓰기는 `ActorJournalJpaRepository` 의 HQL 이다(제목·목적·배역을 함께 읽는 조회만 native). 회차마다 한 행(`uq_actor_journals_practice`)이라
+- 표 `actor_journals`(V59)는 `ActorJournalEntity` 가 매핑하고 쓰기는 `JournalRepository` 의 HQL 이다(제목·목적·배역을 함께 읽는 조회만 native). 회차마다 한 행(`uq_actor_journals_practice`)이라
   겹친 만들기는 `ON CONFLICT DO NOTHING` 이 가른다.
   배우 답(`answers`)과 자동 칸(`draft`)은 따로 둔 JSON 글이다. 사람·회차에 ON DELETE CASCADE, 대화에 ON DELETE SET NULL. 탈퇴의 연습 파기가 행을 지운다.
 - 코칭 숙제 알림(`PracticeReminderRepository.latestHomework`)은 그 회차 일지의 「다음에 해 볼 것」이 있으면 노트 제안보다 먼저 쓴다.
