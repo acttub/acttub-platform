@@ -19,10 +19,11 @@ class Refused extends AdminApiError {}
 export function refuse(status: number, message: string): never {
   throw new Refused(message, status)
 }
-/** 「틀렸나, 그때 보일 글」을 차례로 보고 처음 걸린 글로 거절한다. */
-export function check(rules: [wrong: unknown, error: string][]) {
-  const broken = rules.find(([wrong]) => wrong)
-  if (broken) refuse(422, broken[1])
+// 요청 형식(400)과 달리 입력값은 화면에서 고칠 수 있게 첫 안내만 보낸다.
+// JSON 배열도 기존처럼 각 칸이 비어 있는 양식으로 본다.
+export function parseForm<T>(shape: z.ZodType<T>, value: unknown): T {
+  const parsed = shape.safeParse(Array.isArray(value) ? {} : value)
+  return parsed.success ? parsed.data : refuse(422, parsed.error.issues[0].message)
 }
 export function need<T>(shape: z.ZodType<T>, value: unknown, message: string): T {
   const parsed = shape.safeParse(value)

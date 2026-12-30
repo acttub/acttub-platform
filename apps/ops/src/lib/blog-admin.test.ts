@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '../test/fake-api'
 import { AdminApiError } from './admin-api'
-import { isSlug, renderMarkdown } from './blog'
+import { isSlug } from './blog'
 import { buildPostBody as build, readBlogPosts } from './blog-admin'
 import { checked } from '../test/checked'
 
@@ -92,38 +91,5 @@ describe('운영 API 호출', () => {
     const { api } = fakeApi({}, { token: '' })
     await expect(readBlogPosts()).rejects.toThrow('서버 인증 설정')
     expect(api).not.toHaveBeenCalled()
-  })
-})
-
-describe('미리보기 markdown', () => {
-  it('HTML 은 글자 그대로 보이고 위험한 주소는 막는다', () => {
-    const html = renderMarkdown('<script>alert(1)</script>\n[x](javascript:alert(1)) ![](javascript:x) **굵게**')
-    expect(html).not.toContain('<script')
-    expect(html).not.toContain('href="javascript')
-    expect(html).not.toContain('src="javascript')
-    expect(html).toContain('&lt;script&gt;')
-    expect(html).toContain('<strong>굵게</strong>')
-  })
-  it('소제목·목록·이미지를 만든다', () => {
-    const html = renderMarkdown('## 제목\n- a\n- b\n\n![](https://acttub.com/x.png)')
-    expect(html).toContain('<h3>제목</h3>')
-    expect(html).toContain('<ul><li>a</li><li>b</li></ul>')
-    expect(html).toContain('<img src="https://acttub.com/x.png" alt="">')
-  })
-  it('태그에는 우리가 만든 속성만 있다', () => {
-    const nested = ['![가 [나](https://a.example/)](https://b.example/x=1/)', '[![가](https://a.example/x.png)](https://b.example/x=1/)', '[가 ![나](https://a.example/)](https://b.example/x=1/)']
-    for (const markdown of nested) {
-      const box = document.createElement('div')
-      box.innerHTML = renderMarkdown(markdown)
-      const names = [...box.querySelectorAll('*')].flatMap((element) => element.getAttributeNames())
-      expect(names.filter((name) => !['src', 'alt', 'href', 'target', 'rel'].includes(name)), markdown).toEqual([])
-      expect(box.querySelectorAll('img, a'), markdown).toHaveLength(1)
-    }
-  })
-  it('주소에 든 별표는 그대로 두고, 굵은 글씨는 링크 안팎에서 된다', () => {
-    expect(renderMarkdown('[가](https://a.example/*b*)')).toContain('href="https://a.example/*b*"')
-    expect(renderMarkdown('**[가](https://a.example/)** [**나**](https://a.example/)')).toBe(
-      '<p><strong><a href="https://a.example/" target="_blank" rel="noopener noreferrer">가</a></strong> <a href="https://a.example/" target="_blank" rel="noopener noreferrer"><strong>나</strong></a></p>',
-    )
   })
 })

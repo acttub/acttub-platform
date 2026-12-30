@@ -62,11 +62,26 @@ describe('이미지 크기', () => {
     new DataView(png.buffer).setUint32(16, 320)
     new DataView(png.buffer).setUint32(20, 50)
     expect(imageSize(png, 'image/png')).toEqual({ width: 320, height: 50 })
-    expect(imageSize(new Uint8Array(10), 'image/png')).toBeNull()
+    expect(imageSize(png.subarray(0, 19), 'image/png')).toBeNull()
+    expect(imageSize(png, 'image/jpeg')).toBeNull()
+    expect(imageSize(Buffer.from('GIF89a@\x012\x00', 'latin1'), 'image/png')).toBeNull()
+    png[4] = 0
+    expect(imageSize(png, 'image/png')).toBeNull()
   })
-  it('JPEG SOF 에서 크기를 읽는다', () => {
-    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0, 0xff, 0xc0, 0x00, 0x0b, 8, 0x00, 0x64, 0x01, 0x40, 3, 0, 0, 0])
-    expect(imageSize(jpeg, 'image/jpeg')).toEqual({ width: 320, height: 100 })
+  it('기준·점진 JPEG에서 크기를 읽는다', () => {
+    for (const marker of [0xc0, 0xc2]) {
+      const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, marker, 0, 11, 8, 0, 100, 1, 64, 3, 0, 0, 0])
+      expect(imageSize(jpeg, 'image/jpeg')).toEqual({ width: 320, height: 100 })
+    }
+  })
+  it('EXIF 방향이 6이어도 저장된 가로·세로를 쓴다', () => {
+    const rotated = Buffer.from('ffd8ffe100224578696600004d4d002a00000008000101120003000000010006000000000000ffc0000b080032014003000000', 'hex')
+    expect(imageSize(rotated, 'image/jpeg')).toEqual({ width: 320, height: 50 })
+  })
+  it('WebP VP8과 VP8L의 크기를 읽는다', () => {
+    const vp8 = Buffer.from('524946461600000057454250565038200a0000001000009d012a40013200', 'hex')
+    const vp8l = Buffer.from('5249464612000000574542505650384c050000002f3f410c0000', 'hex')
+    for (const webp of [vp8, vp8l]) expect(imageSize(webp, 'image/webp')).toEqual({ width: 320, height: 50 })
   })
   it('WebP VP8X 에서 크기를 읽는다', () => {
     const webp = new Uint8Array(30)
@@ -76,11 +91,15 @@ describe('이미지 크기', () => {
     webp.set([0x2b, 0x01, 0x00], 24) // 가로 300 - 1
     webp.set([0xf9, 0x00, 0x00], 27) // 세로 250 - 1
     expect(imageSize(webp, 'image/webp')).toEqual({ width: 300, height: 250 })
+    webp[20] = 1
+    expect(imageSize(webp, 'image/webp')).toBeNull()
   })
   it('규격 또는 2~4배만 맞는다', () => {
     expect(fitsSize('BANNER', 320, 50)).toBe(true)
     expect(fitsSize('BANNER', 640, 100)).toBe(true)
     expect(fitsSize('BANNER', 960, 150)).toBe(true)
+    expect(fitsSize('BANNER', 1280, 200)).toBe(true)
+    expect(fitsSize('BANNER', 640, 150)).toBe(false)
     expect(fitsSize('BANNER', 1600, 250)).toBe(false)
     expect(fitsSize('BANNER', 300, 250)).toBe(false)
     expect(fitsSize('MEDIUM_RECTANGLE', 600, 500)).toBe(true)

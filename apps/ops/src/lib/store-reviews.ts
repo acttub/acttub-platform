@@ -1,17 +1,12 @@
 /** 두 스토어의 공개 리뷰. 계정 없이 읽기만 한다. */
+import { z } from 'astro/zod'
 import gplay from 'google-play-scraper'
 import { text as str } from './rows'
 
 export type StoreId = 'app_store' | 'google_play'
-export type StoreReview = {
-  id: string; store: StoreId; rating: number; title: string | null; text: string; author: string | null
-  createdAt: string | null; version: string | null; reply: { text: string; updatedAt: string | null } | null; url: string
-}
-type Collected = {
-  reviews: StoreReview[]; hasMore: boolean
-  /** 스토어가 스스로 밝힌 별점. 본문 없는 평가도 들어 있어 우리가 읽은 리뷰의 평균과 다르다. */
-  ratingSummary: { average: number | null; ratingCount: number | null; reviewCount: number | null } | null
-}
+export type StoreReview = z.output<typeof appleReview | typeof playReview>
+/** 스토어가 스스로 밝힌 별점. 본문 없는 평가도 들어 있어 우리가 읽은 리뷰의 평균과 다르다. */
+type RatingSummary = { average: number | null; ratingCount: number | null; reviewCount: number | null }
 
 const APP_ID = '6793056855'
 const PACKAGE = 'com.acttub.app'
@@ -31,37 +26,42 @@ const STORES = {
   },
 }
 
-const count = (value: unknown) => (Number.isInteger(value) && Number(value) >= 0 ? Number(value) : null)
-const average = (value: unknown) => (typeof value === 'number' && value >= 0 && value <= 5 ? value : null)
-function date(value: unknown): string | null {
-  const at = typeof value === 'string' || value instanceof Date ? new Date(value) : null
-  return at && !Number.isNaN(at.getTime()) ? at.toISOString() : null
-}
+const count = z.number().nonnegative().refine(Number.isInteger).nullable().catch(null).parse
+const average = z.number().min(0).max(5).nullable().catch(null).parse
+const date = z.union([z.string(), z.date()]).pipe(z.coerce.date()).transform(at => at.toISOString()).nullable().catch(null)
+/** 두 스토어가 함께 쓰는 검사. id 나 별점이 이상하면 응답 모양이 바뀐 것이라 0점으로 보이지 않게 던진다. 나머지 칸은 비운다. */
+const id = z.string().trim().min(1)
+const rating = z.int().min(1).max(5)
+const text = z.transform(str)
+const label = z.object({ label: text }).transform(row => row.label).catch(null)
 
-/** 두 스토어가 함께 쓰는 검사. id 나 별점(1~5 정수)이 이상하면 응답 모양이 바뀐 것이라 0점으로 보이지 않게 던진다. */
-function review(store: StoreId, id: string | null, score: unknown, row: Omit<StoreReview, 'id' | 'store' | 'rating' | 'text'> & { text: string | null }): StoreReview {
-  const rating = typeof score === 'number' ? score : Number(str(score) ?? NaN)
-  if (!id || !Number.isInteger(rating) || rating < 1 || rating > 5) throw new Error(`invalid ${store} review`)
-  return { id, store, rating, ...row, text: row.text ?? '' }
-}
-export const parseAppleReview = (row: any): StoreReview => review('app_store', str(row?.id?.label), str(row?.['im:rating']?.label), {
-  title: str(row?.title?.label), text: str(row?.content?.label), author: str(row?.author?.name?.label), createdAt: date(row?.updated?.label),
-  version: str(row?.['im:version']?.label), reply: null, url: STORES.app_store.sourceUrl,
-})
-export function parsePlayReview(row: any): StoreReview {
-  const reply = str(row?.replyText)
-  return review('google_play', str(row?.id), row?.score, {
-    title: str(row?.title), text: str(row?.text), author: str(row?.userName), createdAt: date(row?.date), version: str(row?.version),
-    reply: reply ? { text: reply, updatedAt: date(row.replyDate) } : null, url: `${PLAY_URL}&reviewId=${encodeURIComponent(str(row?.id) ?? '')}`,
-  })
-}
+const appleReview = z.object({
+  id: z.object({ label: id }), 'im:rating': z.object({ label: z.string().transform(Number).pipe(rating) }),
+  title: label, content: label, 'im:version': label, author: z.object({ name: label }).nullable().catch(null),
+  updated: z.object({ label: date }).nullable().catch(null),
+}).transform(row => ({
+  store: 'app_store' as const, id: row.id.label, rating: row['im:rating'].label, title: row.title, text: row.content ?? '',
+  author: row.author?.name ?? null, createdAt: row.updated?.label ?? null, version: row['im:version'], reply: null, url: STORES.app_store.sourceUrl,
+}))
+
+const playReview = z.object({
+  id, score: z.union([z.number(), z.string()]).transform(Number).pipe(rating),
+  title: text, text, userName: text, date, version: text, replyText: text, replyDate: date,
+}).transform(row => ({
+  store: 'google_play' as const, id: row.id, rating: row.score, title: row.title, text: row.text ?? '', author: row.userName, createdAt: row.date,
+  version: row.version, reply: row.replyText ? { text: row.replyText, updatedAt: row.replyDate } : null, url: `${PLAY_URL}&reviewId=${encodeURIComponent(row.id)}`,
+}))
+export const parseAppleReview = appleReview.parse
+export const parsePlayReview = playReview.parse
+const playPage = z.object({ data: z.array(playReview), nextPaginationToken: text })
+
 /** 겹친 리뷰를 빼고 최신순으로 200개까지. */
-function collected(rows: StoreReview[], more: boolean, ratingSummary: Collected['ratingSummary']): Collected {
+function collected(rows: StoreReview[], more: boolean, ratingSummary: RatingSummary) {
   const reviews = [...new Map(rows.map((row) => [row.id, row])).values()].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
   return { reviews: reviews.slice(0, LIMIT), hasMore: more || reviews.length > LIMIT, ratingSummary }
 }
 
-type Dependencies = { fetch: typeof fetch; playApp: (options: any) => Promise<any>; playReviews: (options: any) => Promise<any>; now: () => number }
+type Dependencies = { fetch: typeof fetch; playApp: (options: any) => Promise<any>; playReviews: (options: any) => Promise<unknown>; now: () => number }
 // The package's declaration types the constants object as an enum value; runtime exposes NEWEST.
 const newestSort = (gplay.sort as unknown as { NEWEST: number }).NEWEST
 const playOptions = { appId: PACKAGE, lang: 'ko', country: 'kr', requestOptions: { timeout: { request: REQUEST_TIMEOUT }, retry: { limit: 0 } } }
@@ -84,7 +84,7 @@ export function createStoreReviewsReader(deps: Dependencies) {
       const href = (rel: string) => str(feed.link.find((link: any) => link?.attributes?.rel === rel)?.attributes.href)
       if (!Array.isArray(feed?.link) || !href('self')?.includes(`/id=${APP_ID}/`)) throw new Error('unexpected Apple feed')
       // 옛 피드는 첫 줄에 리뷰가 아닌 앱 정보를 준다.
-      rows.push(...(feed.entry === undefined ? [] : [feed.entry].flat()).filter((row) => !row?.['im:name'] || row['im:rating']).map(parseAppleReview))
+      rows.push(...(feed.entry === undefined ? [] : [feed.entry].flat()).filter((row) => !row?.['im:name'] || row['im:rating']).map(row => parseAppleReview(row)))
       more = href('next') !== null
       if (!more || rows.length >= LIMIT) break
     }
@@ -96,12 +96,12 @@ export function createStoreReviewsReader(deps: Dependencies) {
     const rows: StoreReview[] = []
     let token: string | null = null
     for (let page = 0; page < 2; page++) {
-      const result: any = await deps.playReviews({ ...playOptions, sort: newestSort, num: LIMIT, paginate: true, ...(token && { nextPaginationToken: token }) })
-      if (!Array.isArray(result?.data)) throw new Error('invalid Play reviews')
-      rows.push(...result.data.map(parsePlayReview))
-      const next = str(result.nextPaginationToken)
+      const { data, nextPaginationToken: next } = playPage.parse(await deps.playReviews({
+        ...playOptions, sort: newestSort, num: LIMIT, paginate: true, ...(token && { nextPaginationToken: token }),
+      }))
+      rows.push(...data)
       const done = !next || rows.length >= LIMIT
-      if (!done && (next === token || !result.data.length)) throw new Error('Play pagination did not advance')
+      if (!done && (next === token || !data.length)) throw new Error('Play pagination did not advance')
       token = next
       if (done) break
     }

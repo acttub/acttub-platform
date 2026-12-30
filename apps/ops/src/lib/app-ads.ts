@@ -5,18 +5,22 @@
  * 둘 다 광고를 만든 뒤 합계이고, 날짜는 모두 한국 기준이다. AdMob(NETWORK) 노출·클릭은 여기 없다(AdMob 보고서).
  */
 import { z } from 'astro/zod'
-import { api, check, refuse } from './admin-route'
+import { JPG } from 'image-size/types/jpg'
+import { PNG } from 'image-size/types/png'
+import { View } from 'image-size/types/view'
+import { WEBP } from 'image-size/types/webp'
+import { api, parseForm } from './admin-route'
 import {
   AD_SIZES, AUDIENCE_LABEL, endOfKstDay, endsAtToDate, FREQUENCY, KIND_LABEL, PHASE_LABEL, SIZES, slotLabel, startOfKstDay, STATUS_LABEL,
-  type AdSize, type Frequency,
+  type AdSize,
 } from './app-ads-view'
 import { kstDate } from './days'
 import { sum, text } from './rows'
-import { count, id, keyOf } from './schema'
+import { count, fields, id, keyOf } from './schema'
 
+const AD_TEXT_FIELDS = ['advertiser_name', 'headline', 'body', 'link_url', 'app_path'] as const
 const IMAGE_FIELDS = SIZES.map((size) => AD_SIZES[size].field)
 const words = z.string().nullable().catch(null)
-const texts = <const Name extends string>(names: readonly Name[]) => Object.fromEntries(names.map((name) => [name, words])) as Record<Name, typeof words>
 const tally = { impressions: count.catch(0), clicks: count.catch(0) }
 
 export const status = keyOf(STATUS_LABEL)
@@ -29,9 +33,9 @@ export const ad = z.object({
   priority: count.catch(0),
   /** 칸에서 이 광고가 나갈 비율(%). 직접 → 우리 앱 → AdMob 순서로 쌓인다. */
   share_percent: z.int().min(0).max(100).catch(50),
-  ...texts(['advertiser_name', 'headline', 'body', 'link_url', 'app_path', 'starts_at', 'ends_at']),
-  ...texts(IMAGE_FIELDS),
-  ...texts(IMAGE_FIELDS.map((field) => `${field}_url` as const)),
+  ...fields([...AD_TEXT_FIELDS, 'starts_at', 'ends_at'] as const, words),
+  ...fields(IMAGE_FIELDS, words),
+  ...fields(IMAGE_FIELDS.map((field) => `${field}_url` as const), words),
   created_at: z.string().catch(''),
   ...tally,
 }).transform((row) => ({ ...row, start_date: kstDate(row.starts_at), end_date: endsAtToDate(row.ends_at) }))
@@ -60,10 +64,10 @@ const appAds = z.object({
 export type SlotShare = z.infer<typeof appAds>['slots'][number]['showing'][number]
 
 const date = z.iso.date()
-const isDate = (value: unknown): boolean => date.safeParse(value).success
 export const period = z.object({ from: date, to: date }).refine(({ from, to }) => from <= to)
 const stats = z.object({ from: date, to: date, days: z.array(z.object({ day: date, ...tally })), ...tally })
-const frequency = z.object({ window_minutes: z.int(), window_cap: z.int(), first_day_cap: z.int() })
+const frequency = z.object(fields(FREQUENCY.map(({ name }) => name), z.int()))
+export type Frequency = z.infer<typeof frequency>
 
 // ─── 운영 API ─────────────────────────────────────────────────────────
 
@@ -85,82 +89,70 @@ export const adFrequency = (change?: Frequency) => adApi('/ad-settings', frequen
 
 // ─── 화면이 보낸 값 ───────────────────────────────────────────────────
 
-const within = (value: unknown, min: number, max: number): boolean => Number.isInteger(value) && Number(value) >= min && Number(value) <= max
 export const isHttpLink = (value: string | null): boolean => !!value && value.length <= 2000 && /^https?:\/\/[^\s/$.?#][^\s]*$/i.test(value)
 const IMAGE_REF = /^(?:ads\/(?:large_banner|banner|medium_rectangle)\/[0-9a-f-]{36}\.(?:png|jpg|webp)|https?:\/\/\S+)$/i
 
-/** 읽기 쉬운 글로 먼저 거른다. 칸 이름과 칸 규격 그림까지 보는 최종 검사는 운영 API 가 한다. */
+const integer = (min: number, max: number, message: string) => z.int(message).min(min, message).max(max, message)
+const optionalText = z.preprocess(text, z.string().nullable())
+const day = z.preprocess(text, z.iso.date('날짜는 YYYY-MM-DD 형식입니다.').nullable())
+const percent = integer(0, 100, '노출 비율은 0~100 사이 정수입니다.')
+
+// 칸의 순서가 첫 오류 순서다. 날짜 대조 뒤에 그림, 마지막에 종류별 필수값을 본다.
+const adInput = z.object({
+  kind: keyOf(KIND_LABEL, '종류는 직접 또는 우리 앱이어야 합니다.'),
+  priority: z.preprocess((value) => Number(value ?? 0), integer(0, 1000, '우선순위는 0~1000 사이 정수입니다.')),
+  share_percent: z.preprocess((value) => value == null || value === '' ? null : Number(value), percent.nullable()),
+  start_date: day,
+  end_date: day,
+  ...fields(IMAGE_FIELDS, optionalText),
+  ...fields(AD_TEXT_FIELDS, optionalText),
+  slots: z.array(z.string().nullable().catch(null)).catch([])
+    .transform((slots) => [...new Set(slots.filter((slot) => slot !== null))]),
+  audience: keyOf(AUDIENCE_LABEL).catch('all'),
+  status: status.optional().catch(undefined),
+}, '광고 값이 없습니다.')
+  .refine(({ start_date, end_date }) => !start_date || !end_date || start_date <= end_date, '종료일이 시작일보다 앞입니다.')
+  .refine((ad) => IMAGE_FIELDS.every((key) => !ad[key] || IMAGE_REF.test(ad[key])), '이미지는 올린 파일이어야 합니다.')
+  .refine((ad) => ad.kind !== 'direct' || ad.advertiser_name, '광고주 이름을 적어 주세요.')
+  .refine((ad) => ad.kind !== 'direct' || isHttpLink(ad.link_url), '링크는 http:// 또는 https:// 로 시작해야 합니다.')
+  .refine((ad) => ad.kind !== 'house' || ad.app_path?.startsWith('/'), '앱 안 경로는 / 로 시작해야 합니다. 예: /pro')
+  .refine((ad) => ad.kind !== 'house' || ad.headline || IMAGE_FIELDS.some((key) => ad[key]), '이미지나 문구(제목) 중 하나는 필요합니다.')
+
 export function buildAdBody(input: unknown) {
-  if (!input || typeof input !== 'object') refuse(422, '광고 값이 없습니다.')
-  const raw = input as Record<string, unknown>
-  const { kind, share_percent: share } = raw
+  const { kind, slots, audience, priority, share_percent, advertiser_name, headline, body, link_url, app_path,
+    start_date, end_date, status, ...images } = parseForm(adInput, input)
   const direct = kind === 'direct'
-  const priority = Number(raw.priority ?? 0)
-  const percent = share === undefined || share === null || share === '' ? (direct ? 100 : 50) : Number(share)
-  const [start, end, advertiser, headline, link, path] =
-    ['start_date', 'end_date', 'advertiser_name', 'headline', 'link_url', 'app_path'].map((name) => text(raw[name]))
-  const images = IMAGE_FIELDS.map((field) => [field, text(raw[field])] as const)
-  check([
-    [!direct && kind !== 'house', '종류는 직접 또는 우리 앱이어야 합니다.'],
-    [!within(priority, 0, 1000), '우선순위는 0~1000 사이 정수입니다.'],
-    [!within(percent, 0, 100), '노출 비율은 0~100 사이 정수입니다.'],
-    [[start, end].some((day) => day && !isDate(day)), '날짜는 YYYY-MM-DD 형식입니다.'],
-    [start && end && end < start, '종료일이 시작일보다 앞입니다.'],
-    [images.some(([, image]) => image && !IMAGE_REF.test(image)), '이미지는 올린 파일이어야 합니다.'],
-    [direct && !advertiser, '광고주 이름을 적어 주세요.'],
-    [direct && !isHttpLink(link), '링크는 http:// 또는 https:// 로 시작해야 합니다.'],
-    [!direct && !path?.startsWith('/'), '앱 안 경로는 / 로 시작해야 합니다. 예: /pro'],
-    [!direct && !headline && !images.some(([, image]) => image), '이미지나 문구(제목) 중 하나는 필요합니다.'],
-  ])
   return {
-    kind,
-    slots: Array.isArray(raw.slots) ? [...new Set(raw.slots.filter((slot) => typeof slot === 'string'))] : [],
-    audience: keyOf(AUDIENCE_LABEL).catch('all').parse(raw.audience),
-    priority,
-    share_percent: percent,
-    advertiser_name: advertiser,
-    headline,
-    body: text(raw.body),
-    link_url: direct ? link : null,
-    app_path: direct ? null : path,
-    starts_at: start && startOfKstDay(start),
-    ends_at: end && endOfKstDay(end),
-    ...Object.fromEntries(images),
-    ...(status.safeParse(raw.status).success && { status: raw.status }),
+    kind, slots, audience, priority,
+    share_percent: share_percent ?? (direct ? 100 : 50),
+    advertiser_name, headline, body,
+    link_url: direct ? link_url : null,
+    app_path: direct ? null : app_path,
+    starts_at: start_date && startOfKstDay(start_date),
+    ends_at: end_date && endOfKstDay(end_date),
+    ...images,
+    ...(status && { status }),
   }
 }
 
-export function buildFrequencyBody(input: unknown): Frequency {
-  const { window_minutes, window_cap, first_day_cap } = (input ?? {}) as Frequency
-  const body = { window_minutes, window_cap, first_day_cap }
-  check(FREQUENCY.map(({ name, range, min, max }) => [!within(body[name], min, max), `${range} 사이 정수여야 해요.`]))
-  return body
-}
+const limits = Object.fromEntries(FREQUENCY.map(({ name, range, min, max }) =>
+  [name, integer(min, max, `${range} 사이 정수여야 해요.`)])) as Record<keyof Frequency, ReturnType<typeof integer>>
+const frequencyInput = z.object(limits, `${FREQUENCY[0].range} 사이 정수여야 해요.`)
+export const buildFrequencyBody = (input: unknown) => parseForm(frequencyInput, input)
 
 // ─── 그림 ─────────────────────────────────────────────────────────────
 
-/** PNG·JPEG·WebP 파일 머리에서 가로·세로를 읽는다. 형식이 다르거나 중간에 끊긴 파일이면 null. */
+/** 신고한 형식의 판독기만 쓴다. 회전 표시와 관계없이 저장된 가로·세로를 보낸다. */
 export function imageSize(bytes: Uint8Array, type: string): { width: number; height: number } | null {
-  const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const says = (at: number, mark: string) => file.toString('latin1', at, at + mark.length) === mark
+  const reader = type === 'image/jpeg' ? JPG : type === 'image/png' ? PNG : type === 'image/webp' ? WEBP : null
   try {
-    if (type === 'image/png' && says(0, '\x89PNG') && says(12, 'IHDR')) return { width: file.readUInt32BE(16), height: file.readUInt32BE(20) }
-    if (type === 'image/webp' && says(0, 'RIFF') && says(8, 'WEBP')) {
-      if (says(12, 'VP8 ')) return { width: file.readUInt16LE(26) & 0x3fff, height: file.readUInt16LE(28) & 0x3fff }
-      if (says(12, 'VP8L')) return { width: (file.readUInt32LE(21) & 0x3fff) + 1, height: ((file.readUInt32LE(21) >> 14) & 0x3fff) + 1 }
-      if (says(12, 'VP8X')) return { width: file.readUIntLE(24, 3) + 1, height: file.readUIntLE(27, 3) + 1 }
-    }
-    if (type === 'image/jpeg' && says(0, '\xff\xd8')) {
-      // 0xff 와 종류 한 글자로 시작하는 조각이 이어진다. 크기가 든 조각(C0~CF, 표 셋은 빼고)이 나올 때까지 길이만큼 건너뛴다.
-      for (let at = 2; file[at] === 0xff;) {
-        const marker = file[at + 1]
-        if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { width: file.readUInt16BE(at + 7), height: file.readUInt16BE(at + 5) }
-        const alone = marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)
-        at += marker === 0xff ? 1 : alone ? 2 : 2 + file.readUInt16BE(at + 2)
-      }
-    }
-  } catch {}
-  return null
+    const view = View.from(bytes)
+    if (!reader?.validate(view)) return null
+    const { width, height } = reader.calculate(view)
+    return { width, height }
+  } catch {
+    return null
+  }
 }
 
 /** 규격 그대로이거나 같은 비율의 2~4배. */

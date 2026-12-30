@@ -15,6 +15,17 @@ describe('우리 앱 광고 노출 비율', () => {
     expect(share(2.5)).toBe(50)
     expect(share(70)).toBe(70)
   })
+  it('빈 문자열과 null만 누락과 같고 공백과 숫자 문자열은 숫자로 바꾼다', () => {
+    const direct = { kind: 'direct', advertiser_name: '학원', link_url: 'https://example.test' }
+    const house = { kind: 'house', app_path: '/pro', image_banner: 'https://example.test/banner', status: 'paused' }
+    for (const share_percent of ['', null]) {
+      expect(build({ ...direct, share_percent }).share_percent).toBe(100)
+      expect(build({ ...house, share_percent })).toMatchObject({ share_percent: 50, status: 'paused', headline: null })
+    }
+    expect(build({ ...house, share_percent: ' ' }).share_percent).toBe(0)
+    expect(build({ ...house, share_percent: '3' }).share_percent).toBe(3)
+  })
+
   it('입력 검사: 0~100 정수, 비우면 house 50 · direct 100', () => {
     const base = { kind: 'house', slots: ['home_top'], app_path: '/pro', headline: '문구' }
     expect(buildAdBody({ ...base, share_percent: 100 })).toMatchObject({ ok: true, body: { share_percent: 100 } })

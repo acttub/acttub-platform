@@ -3,9 +3,9 @@ import {
   acquisitionGroupFor,
   buildTrackingUrl,
   formatKstWindow,
-  parseAcquisitionAttribution,
   validateTrackingSlug,
 } from './acquisition-attribution'
+import { parseAcquisitionAttribution } from './acquisition-report'
 
 // 아래 fixture는 운영 데이터가 아닌 테스트 전용 synthetic 데이터다.
 const syntheticReport = {
@@ -142,5 +142,53 @@ describe('표시와 추적 링크', () => {
     expect(validateTrackingSlug('가을 캠페인')).toContain('영문 소문자')
     expect(validateTrackingSlug('ok_slug-1')).toBeNull()
     expect(() => buildTrackingUrl('instagram', 'person@example.com')).toThrow()
+  })
+})
+
+describe('최근 24시간 보고서의 경계와 오류 순서', () => {
+  const row = { platform: 'IOS', source: 'IG', medium: 'cpc', campaign: 'a', first_opens: 4, extra: 'x' }
+  const end = '2026-12-26T00:00:00Z'
+  const report = { ...syntheticReport, window_start: '2026-12-25T00:00:00Z', window_end: end, fetched_at: end, rows: [row], total: 4 }
+  const read = (changes: Record<string, unknown>, age = 0) => parseAcquisitionAttribution(appSection({ ...report, ...changes }), Date.parse(end) + age)
+  const warning = '표본 추출된 보고서라 실제 전체와 다를 수 있음'
+
+  it('날짜만 있는 수집 시각과 추가 필드를 보존하고 정확히 60분까지는 최신이다', () => {
+    const ready = read({ fetched_at: '2026-12-26' }, 3_600_000)
+    expect(ready).toMatchObject({ status: 'ready', fetchedAt: '2026-12-26', total: 4, staleMinutes: null })
+    expect(ready.rows).toEqual([row])
+    expect(read({}, 3_600_001)).toMatchObject({ status: 'stale', total: 4, staleMinutes: 60 })
+    for (const window_end of ['2026-12-25T23:59:59.999Z', '2026-12-26T00:00:00.001Z']) {
+      expect(read({ window_end })).toMatchObject({ status: 'invalid', total: null, error: '조회 구간이 정확히 24시간이 아님' })
+    }
+  })
+
+  it('수집 실패, 잘못된 합계, 품질 오류를 구별한다', () => {
+    expect(read({ ok: false, error: ' 실패 ' })).toMatchObject({ status: 'failed', total: null, error: '실패', rows: [] })
+    expect(read({ total: 7 })).toMatchObject({ status: 'invalid', total: null, error: 'total 7과 rows 합계 4이 다름' })
+    expect(read({ quality: { sampled: true } })).toMatchObject({
+      status: 'invalid', error: 'quality 플래그 형식이 올바르지 않음', qualityWarnings: [warning],
+    })
+  })
+
+  it('깨진 행만 빼고 정상 행과 경고를 유지하되 모든 합계를 숨긴다', () => {
+    const rows = [row, { ...row, first_opens: '3' }]
+    expect(read({ rows })).toMatchObject({ status: 'invalid', rows: [row], partial: true, total: null, error: '행 1개 형식 오류' })
+    const mixed = read({ rows, quality: { sampled: true }, metric: 'bad', window_end: '2026-12-26T00:00:01Z', total: 7 })
+    expect(mixed).toMatchObject({
+      status: 'invalid', statusMessage: '부분 데이터 · 형식 오류', rows: [row], partial: true, total: null, qualityWarnings: [warning],
+      error: 'metric이 first_open이 아님 · quality 플래그 형식이 올바르지 않음 · 행 1개 형식 오류 · 조회 구간이 정확히 24시간이 아님',
+    })
+    expect(Object.values(mixed.groups)).toEqual(Array(7).fill(null))
+    expect(read({ rows: [null, 1] })).toMatchObject({ partial: false, error: '행 2개 형식 오류', rows: [] })
+  })
+
+  it('필드 오류는 한 번씩 정해진 순서로 나열한다', () => {
+    const invalid = parseAcquisitionAttribution(appSection({ ok: true }))
+    expect(invalid.error).toBe([
+      'metric이 first_open이 아님', 'fetched_at이 올바른 ISO 시각이 아님', 'window_start가 올바른 ISO 시각이 아님',
+      'window_end가 올바른 ISO 시각이 아님', 'timezone이 비어 있음', 'granularity가 minute이 아님', 'provisional이 true가 아님',
+      'total이 0 이상의 정수가 아님', 'rows가 배열이 아님', 'quality 플래그 형식이 올바르지 않음',
+    ].join(' · '))
+    expect(read({ rows: null })).toMatchObject({ error: 'rows가 배열이 아님 · total 4과 rows 합계 0이 다름' })
   })
 })

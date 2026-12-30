@@ -41,6 +41,7 @@ it('IPv6 는 앞 세 묶음이 같으면 한 방문자다', () => {
   expect(visitor('2600:3c01::f03c:91ff:fe00:1')).toBe('2600:3c01:0')
   expect(visitor('2001::5:1:2:3:4')).toBe('2001:0:0')
   expect(visitor('2001:db8:2:2::1')).not.toBe(visitor('2001:db8:1:2::1'))
+  expect(visitor('fe80::1%en-1')).toBe('fe80:0:0')
   expect(visitor('::ffff:192.0.2.1')).toBe('::ffff:192.0.2.1')
 })
 

@@ -35,6 +35,13 @@ describe('광고 빈도 설정', () => {
     }
   })
 
+  it('시간에 숫자 문자열을 넣으면 운영 API 호출 전에 거절한다', async () => {
+    const { api } = fakeApi(ok)
+    const response = await save({ window_minutes: '10', window_cap: 0, first_day_cap: 0 })
+    expect([response.status, await response.json()]).toEqual([422, { error: '시간은 1~1440분 사이 정수여야 해요.' }])
+    expect(api).not.toHaveBeenCalled()
+  })
+
   it('문구를 읽기 쉽게 만든다', () => {
     expect(frequencyLabel(ok)).toBe('10분에 5개까지 · 가입 첫날 3개')
     expect(windowLabel(60)).toBe('1시간')

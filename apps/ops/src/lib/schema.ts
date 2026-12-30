@@ -14,7 +14,9 @@ export const count = z.int().nonnegative()
 export const maybeCount = count.nullish().transform((value) => value ?? null)
 export const time = z.string().max(64).refine((value) => Number.isFinite(Date.parse(value)))
 /** 이름표(`{ draft: '임시저장', … }`)에 있는 값만 받는다. */
-export const keyOf = <Key extends string>(labels: Record<Key, unknown>) => z.enum(Object.keys(labels) as Key[])
+export const keyOf = <Key extends string>(labels: Record<Key, unknown>, error?: string) => z.enum(Object.keys(labels) as Key[], error)
+export const fields = <Name extends string, T extends z.ZodType>(names: readonly Name[], shape: T) =>
+  Object.fromEntries(names.map((name) => [name, shape])) as Record<Name, T>
 export const unique = <Row extends { id: string }>(rows: Row[]) => new Set(rows.map((row) => row.id)).size === rows.length
 
 type ReadOptions = AdminOptions & { invalid?: string }

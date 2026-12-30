@@ -17,11 +17,14 @@ RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/ops/package.json apps/ops/
+COPY packages/shared/package.json packages/shared/
 
 FROM manifests AS build
 RUN --mount=type=cache,id=acttub-pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter ops --store-dir /pnpm/store
+    pnpm install --frozen-lockfile --filter ops... --store-dir /pnpm/store
 COPY apps/ops apps/ops
+# 블로그 미리보기와 서버 빌드에 묶이므로 런타임에는 원본이 필요 없다.
+COPY packages/shared/src/blog-markdown.ts packages/shared/src/kst.ts packages/shared/src/
 ARG OPS_HOST=
 ARG OPS_ADS_HOSTS=
 # 비면 astro.config.mjs 가 운영 호스트를 기본값으로 쓴다(로컬·CI 용). dev 이미지가 운영 호스트로 조용히 구워지지 않게 여기서 멈춘다.

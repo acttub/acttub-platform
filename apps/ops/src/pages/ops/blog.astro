@@ -90,7 +90,8 @@ const { data: posts, error } = await load(readBlogPosts, '글 목록을 불러�
 </LightShell>
 
 <script>
-  import { isSlug, LIMITS, publicUrl, renderMarkdown, STATUS_LABEL } from '../../lib/blog'
+  import { isSlug, LIMITS, publicUrl, STATUS_LABEL } from '../../lib/blog'
+  import { renderMarkdown } from '../../lib/blog-preview'
   import type { BlogPost } from '../../lib/blog-admin'
   import { $, $$, make, on, onFile, post, postImage, tell } from '../../lib/client'
 
@@ -118,7 +119,7 @@ const { data: posts, error } = await load(readBlogPosts, '글 목록을 불러�
   function showPosts() {
     const current = posts.find((post) => post.id === fields.id.value)
     urlLine.hidden = current?.status !== 'published'
-    if (current) urlLine.textContent = `공개 주소: ${publicUrl(current.slug)}`
+    if (current) urlLine.textContent = `공개 주소: ${publicUrl(`/blog/${current.slug}`)}`
     $('#bl-items').replaceChildren(...posts.map((post) => {
       const row = make('button', `bl-row${post === current ? ' on' : ''}`,
         make('span', `bl-pill ${post.status}`, STATUS_LABEL[post.status]),
@@ -133,7 +134,10 @@ const { data: posts, error } = await load(readBlogPosts, '글 목록을 불러�
     body.hidden = shown
     $('#bl-preview-toggle').setAttribute('aria-pressed', String(shown))
     $('#bl-preview-toggle').textContent = shown ? '편집으로' : '미리보기'
-    if (shown) preview.innerHTML = renderMarkdown(body.value) || '<p class="bl-empty">본문이 비어 있어요.</p>'
+    if (shown) {
+      const nodes = renderMarkdown(body.value)
+      preview.replaceChildren(...(nodes.length ? nodes : [make('p', 'bl-empty', '본문이 비어 있어요.')]))
+    }
   }
   function open(post?: BlogPost) {
     for (const [name, field] of Object.entries(fields)) field.value = (post ?? NEW)[name as keyof BlogPost] ?? ''
@@ -233,7 +237,8 @@ body { line-height: 1.5; word-break: keep-all; }
 .bl-body { min-height: 440px; resize: vertical; font-size: 15px; }
 .bl-summary { min-height: 84px; resize: vertical; }
 .bl-preview { background: #fff; border: 1px solid #E5E8EB; border-radius: 12px; padding: 18px 20px; min-height: 440px; line-height: 1.8; font-size: 15px; }
-.bl-preview h2, .bl-preview h3, .bl-preview h4 { margin: 1.4em 0 .4em; line-height: 1.4; }
+.bl-preview h2, .bl-preview h3 { margin: 1.4em 0 .4em; line-height: 1.4; }
+.bl-preview pre { overflow-x: auto; }
 .bl-preview img { max-width: 100%; border-radius: 8px; }
 .bl-preview a { color: #1B64DA; }
 .bl-preview .bl-empty { color: #8B95A1; }

@@ -206,6 +206,7 @@ const phases = Object.values(PHASE_LABEL).map((phase) => ({ phase, slots: slots.
 </LightShell>
 
 <script>
+  import { createFocusTrap } from 'focus-trap'
   import type { AppAd } from '../../lib/app-ads'
   import { AD_SIZES, frequencyLabel, SIZES, sizeText, type AdSize } from '../../lib/app-ads-view'
   import { $, $$, ask, make, on, onFile, post, postImage, tell } from '../../lib/client'
@@ -343,7 +344,7 @@ const phases = Object.values(PHASE_LABEL).map((phase) => ({ phase, slots: slots.
     for (const button of $$<HTMLButtonElement>('#mg-kind button')) button.disabled = !!ad
     setKind(ad?.kind ?? 'direct')
     $('#mg-form-title').textContent = ad ? '광고 수정' : '광고 추가'
-    $('#mg-save').textContent = ad ? '저장' : '광고 켜기'
+    save.textContent = ad ? '저장' : '광고 켜기'
     $('#mg-end').hidden = !ad || ad.status === 'ended'
     $('#mg-reopen').hidden = !ad || ad.status === 'active'
     $('#mg-reopen').textContent = ad?.status === 'ended' ? '다시 켜기' : '켜기'
@@ -352,23 +353,30 @@ const phases = Object.values(PHASE_LABEL).map((phase) => ({ phase, slots: slots.
     for (const line of [message, imageNote, slotNote, $('#mg-stats-body')]) line.textContent = ''
     message.classList.remove('err')
     show(true)
+    trap.activate()
   }
   function show(shown: boolean) {
     form.hidden = $('#mg-dim').hidden = !shown
     document.body.style.overflow = shown ? 'hidden' : ''
   }
+  const save = $<HTMLButtonElement>('#mg-save')
+  const trap = createFocusTrap(form, {
+    delayInitialFocus: false, escapeDeactivates: () => !save.disabled,
+    allowOutsideClick: (event) => event.target === $('#mg-dim'),
+    onDeactivate: () => show(false),
+  })
   on('#mg-new', 'click', () => open(null))
   on('[data-ad-edit]', 'click', (button) => open(JSON.parse(button.dataset.adEdit!)))
-  on('#mg-cancel, #mg-dim', 'click', () => show(false))
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') show(false) })
+  on('#mg-cancel, #mg-dim', 'click', () => { if (!save.disabled) trap.deactivate() })
 
   form.addEventListener('submit', (event) => {
     event.preventDefault()
+    $('#mg-cancel').focus()
     const ad = { ...Object.fromEntries(new FormData(form)), kind, slots: selected, ...(kind === 'direct' && { audience: 'all' }) }
     void tell(message, '저장하는 중…', () =>
-      send(editing ? { action: 'update', id: editing.id, ad: { ...ad, status: editing.status } } : { action: 'create', ad }).then(reload), $('#mg-save'))
+      send(editing ? { action: 'update', id: editing.id, ad: { ...ad, status: editing.status } } : { action: 'create', ad }).then(reload), save)
   })
-  const setStatus = (status: AppAd['status']) => tell(message, '바꾸는 중…', () => send({ action: 'status', id: editing!.id, status }).then(reload))
+  const setStatus = (status: AppAd['status']) => tell(message, '바꾸는 중…', () => send({ action: 'status', id: editing!.id, status }).then(reload), save)
   on('#mg-end', 'click', () => { if (confirm('이 광고를 종료할까요? 나중에 다시 켤 수 있어요.')) void setStatus('ended') })
   on('#mg-reopen', 'click', () => void setStatus('active'))
 

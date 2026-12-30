@@ -1,5 +1,5 @@
 /** 광고 관리(SOMA-876)의 이름표와 계산. 서버와 화면 스크립트가 함께 쓰므로 순수한 것만 둔다. 날짜는 모두 한국 날짜다. */
-import type { AppAd, SlotShare } from './app-ads'
+import type { AppAd, Frequency, SlotShare } from './app-ads'
 import { addDays, kstDate } from './days'
 import { by } from './rows'
 
@@ -55,7 +55,6 @@ export const FREQUENCY = [
   { name: 'window_cap', label: '그동안 최대 (개)', range: '개수는 0~100', min: 0, max: 100 },
   { name: 'first_day_cap', label: '가입 첫날 최대 (개)', range: '가입 첫날 개수는 0~100', min: 0, max: 100 },
 ] as const
-export type Frequency = Record<(typeof FREQUENCY)[number]['name'], number>
 /** 1440분은 「24시간」, 90분은 「90분」. */
 export const windowLabel = (minutes: number): string => (minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60}시간` : `${minutes}분`)
 export const frequencyLabel = ({ window_minutes, window_cap, first_day_cap }: Frequency): string =>

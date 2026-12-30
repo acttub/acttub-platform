@@ -1,4 +1,5 @@
 import { isIPv6 } from 'node:net'
+import ipaddr from 'ipaddr.js'
 
 /**
  * 로그인 시도 제한. 방문자마다 10분에 10번 틀리면 그 뒤 10분은 맞는 비밀번호도 받지 않는다.
@@ -24,9 +25,8 @@ export function visitorOf(headers: Headers): string {
  */
 function network(address: string): string {
   if (!isIPv6(address) || address.includes('.')) return address
-  const [left = [], right = []] = address.split('::').map((half) => (half ? half.split(':') : []))
-  const groups = address.includes('::') ? [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right] : left
-  return groups.slice(0, 3).map((group) => Number.parseInt(group, 16).toString(16)).join(':')
+  // Node가 허용하는 하이픈이 든 인터페이스 이름도 주소 묶음에 포함하지 않는다.
+  return ipaddr.IPv6.parse(address.split('%', 1)[0]).parts.slice(0, 3).map(group => group.toString(16)).join(':')
 }
 
 export function isBlocked(key: string, now = Date.now()): boolean {

@@ -16,6 +16,42 @@ afterEach(() => {
 })
 
 describe('광고 관리 라우트', () => {
+  it('종류부터 순서대로 첫 오류만 돌려주고 등록하지 않는다', async () => {
+    const { api } = fakeApi(adRow)
+    const bad = { priority: -1, share_percent: '1.5', start_date: '2026-11-02', end_date: '2026-11-01', image_banner: 'x' }
+    const cases = [
+      [null, '광고 값이 없습니다.'],
+      [[], '종류는 직접 또는 우리 앱이어야 합니다.'],
+      [bad, '종류는 직접 또는 우리 앱이어야 합니다.'],
+      [{ ...bad, kind: 'direct' }, '우선순위는 0~1000 사이 정수입니다.'],
+      [{ ...bad, kind: 'direct', priority: 0 }, '노출 비율은 0~100 사이 정수입니다.'],
+      [{ ...goodAd, share_percent: '1.5' }, '노출 비율은 0~100 사이 정수입니다.'],
+      [{ ...bad, kind: 'house', priority: 0, share_percent: 0, end_date: '2026-02-30' }, '날짜는 YYYY-MM-DD 형식입니다.'],
+      [{ ...bad, kind: 'house', priority: 0, share_percent: 0 }, '종료일이 시작일보다 앞입니다.'],
+      [{ kind: 'direct', image_banner: 'x' }, '이미지는 올린 파일이어야 합니다.'],
+      [{ kind: 'direct' }, '광고주 이름을 적어 주세요.'],
+      [{ kind: 'house' }, '앱 안 경로는 / 로 시작해야 합니다. 예: /pro'],
+      [{ kind: 'house', app_path: '/pro' }, '이미지나 문구(제목) 중 하나는 필요합니다.'],
+    ] as const
+    for (const [ad, error] of cases) {
+      const response = await post({ action: 'create', ad })
+      expect([response.status, await response.json()]).toEqual([422, { error }])
+    }
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('같은 날의 시작과 끝, 중복 칸과 빈 값을 정리한 본문만 보낸다', async () => {
+    const { call } = fakeApi(adRow)
+    const ad = { ...goodAd, slots: ['home_top', 1, 'home_top', ''], priority: '3', share_percent: null, app_path: '/pro',
+      audience: 'bad', status: 'bad', start_date: ' 2026-11-01 ', end_date: '2026-11-01', extra: 'x' }
+    expect((await post({ action: 'create', ad })).status).toBe(200)
+    expect(JSON.parse(String(call().init.body))).toEqual({
+      ...goodAd, slots: ['home_top', ''], priority: 3, share_percent: 100, app_path: null, audience: 'all',
+      headline: null, body: null, starts_at: '2026-10-31T15:00:00.000Z', ends_at: '2026-11-01T15:00:00.000Z',
+      image_large_banner: null, image_medium_rectangle: null,
+    })
+  })
+
   it('등록은 검사를 통과한 값만 운영 API로 보낸다', async () => {
     const { api, call } = fakeApi(adRow)
     expect((await post({ action: 'create', ad: { ...goodAd, link_url: 'ftp://x' } })).status).toBe(422)
@@ -101,18 +137,48 @@ describe('광고 이미지 올리기 라우트', () => {
     expect(api).toHaveBeenLastCalledWith('https://storage.example/put?sig=1', expect.objectContaining({ method: 'PUT' }))
   })
 
+  it('읽지 못한 JPEG·PNG·WebP는 422로 거절하고 저장을 시작하지 않는다', async () => {
+    const { api } = fakeApi({})
+    const broken = png(320, 50)
+    broken[4] = 0
+    const lossless = Buffer.from('ffd8ffe000040000ffc3000b080032014003000000', 'hex')
+    const arithmetic = Buffer.from('ffd8ffe000040000ffc90011080032014003012200021101031101', 'hex')
+    const padded = Buffer.from('ffd8ffe000040000ffffc00011080032014003012200021101031101', 'hex')
+    const webp = Buffer.from('524946461600000057454250565038580a000000010000003f0100310000', 'hex')
+    for (const [bytes, type] of [
+      [lossless, 'image/jpeg'], [arithmetic, 'image/jpeg'], [padded, 'image/jpeg'],
+      [broken, 'image/png'], [webp, 'image/webp'],
+    ] as const) {
+      const response = await send('BANNER', bytes, type)
+      expect([response.status, await response.json()]).toEqual([422, { error: '이미지 크기를 읽지 못했습니다. 파일을 확인해 주세요.' }])
+    }
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('신고 형식·용량·규격 오류를 구분하고 정확히 2 MiB까지 받는다', async () => {
+    const { api } = fakeApi((init: RequestInit) => init.method === 'PUT' ? new Response() : Response.json({ key: KEY, upload_url: 'https://storage.example/put' }))
+    const limit = 2 * 1024 * 1024
+    const large = new Uint8Array(limit + 1)
+    large.set(png(320, 50))
+    for (const [body, type, status, error] of [
+      [large, 'image/png', 413, '이미지는 2MB까지 올릴 수 있습니다.'],
+      [large, 'image/gif', 415, '이미지는 PNG·JPEG·WebP만 올릴 수 있습니다.'],
+      [new Uint8Array(), 'image/png', 400, '파일이 비어 있습니다.'],
+      [png(320, 50), 'image/jpeg', 422, '이미지 크기를 읽지 못했습니다. 파일을 확인해 주세요.'],
+      [png(640, 150), 'image/png', 422, '배너 320×50 이미지여야 합니다. 올린 파일은 640×150 입니다. (2~4배 크기도 됩니다)'],
+    ] as const) {
+      const response = await send('BANNER', body, type)
+      expect([response.status, await response.json()]).toEqual([status, { error }])
+    }
+    expect((await send('HUGE', png(320, 50))).status).toBe(400)
+    expect(api).not.toHaveBeenCalled()
+    expect((await send('BANNER', large.subarray(0, limit))).status).toBe(200)
+    expect(api).toHaveBeenCalledTimes(2)
+  })
+
   it('저장소가 받지 않으면 까닭과 상태를 알린다', async () => {
     fakeApi((init: RequestInit) => init.method === 'PUT' ? new Response(null, { status: 403 }) : Response.json({ key: KEY, upload_url: 'https://storage.example/put?sig=1' }))
     const response = await send('BANNER', png(320, 50))
     expect([response.status, await response.json()]).toEqual([502, { error: '이미지를 저장소에 올리지 못했습니다 (403).' }])
-  })
-
-  it('형식·용량·규격 이름이 틀리면 운영 API를 부르지 않는다', async () => {
-    const { api } = fakeApi({})
-    expect((await send('BANNER', png(320, 50), 'image/gif')).status).toBe(415)
-    expect((await send('HUGE', png(320, 50))).status).toBe(400)
-    expect((await send('BANNER', new Uint8Array())).status).toBe(400)
-    expect((await send('BANNER', new Uint8Array(2 * 1024 * 1024 + 1))).status).toBe(413)
-    expect(api).not.toHaveBeenCalled()
   })
 })

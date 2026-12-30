@@ -1,11 +1,10 @@
 /** 한국 날짜 계산과 짧은 표기. 날짜는 모두 「2026-09-24」 모양의 글이다. */
 
-export const DAY = 24 * 60 * 60 * 1000
-export const KST = 9 * 60 * 60 * 1000
+import { DAY_MS as DAY, KST_OFFSET_MS as KST, kstDayKey } from '@acttub/shared/kst'
+export { DAY, KST }
 
 export function kstDate(value: string | number | Date | null | undefined): string | null {
-  const time = value === null || value === undefined ? NaN : new Date(value).getTime()
-  return Number.isNaN(time) ? null : new Date(time + KST).toISOString().slice(0, 10)
+  return value == null ? null : kstDayKey(value) || null
 }
 
 export const addDays = (day: string, days: number): string => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10)

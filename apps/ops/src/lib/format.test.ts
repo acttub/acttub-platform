@@ -13,6 +13,7 @@ it('시각은 한국 시각으로, 값이 없으면 「—」, 못 읽는 글은
 })
 
 it('한국 날짜로 자른다. UTC 15시는 다음 날이다', () => {
+  expect([null, undefined, 0].map(kstDate)).toEqual([null, null, '1970-01-01'])
   expect(['2026-10-17T15:30:00+00:00', '2026-10-17T14:59:00Z', 'not a date'].map(kstDate)).toEqual(['2026-10-18', '2026-10-17', null])
   expect([kstTime('2026-10-17T15:30:00Z'), kstTime(''), kstTime('not a date')]).toEqual(['00:30', '—', '—'])
 })

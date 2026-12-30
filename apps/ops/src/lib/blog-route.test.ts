@@ -20,6 +20,32 @@ describe('블로그 라우트', () => {
     expect(await (await GET(at(new Request('https://ops.acttub.com/ops/blog.json')))).json()).toMatchObject({ posts: [row] })
   })
 
+  it('게시 필수값보다 공통 검사 오류를 먼저 보인다', async () => {
+    const { api } = fakeApi(row)
+    const post = { ...good, summary: ' ', cover_image_url: 'http://example.test' }
+    for (const [input, error] of [
+      [post, '대표 이미지 주소가 올바르지 않습니다.'],
+      [{ ...post, category: 'bad', app_cta: 'bad' }, '분류를 골라 주세요.'],
+      [{ ...post, title: ' ', slug: '' }, '제목을 적어 주세요.'],
+      [{ ...good, summary: ' ', body_markdown: ' ' }, '게시하려면 검색 요약을 적어 주세요.'],
+      [null, '글 내용이 올바르지 않습니다.'],
+      [[], '제목을 적어 주세요.'],
+    ] as const) {
+      const response = await save({ action: 'save', status: 'published', post: input })
+      expect([response.status, await response.json()]).toEqual([422, { error }])
+    }
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('임시저장은 본문 공백을 보존하고 제목과 주소만 다듬는다', async () => {
+    const { call } = fakeApi(row)
+    const post = { title: ' a ', slug: ' a ', category: 'practice', app_cta: null, body_markdown: '  abc  ', extra: 1 }
+    expect((await save({ action: 'save', status: 'draft', post })).status).toBe(200)
+    expect(JSON.parse(String(call().init.body))).toEqual({
+      slug: 'a', title: 'a', summary: '', category: 'practice', cover_image_url: null, body_markdown: '  abc  ', app_cta: 'none', status: 'draft',
+    })
+  })
+
   it('새 글은 POST, 기존 글은 PATCH 로 보낸다', async () => {
     const sent = ({ url, init }: ReturnType<ReturnType<typeof fakeApi>['call']>) => [url.pathname, init.method, JSON.parse(String(init.body))]
     const fresh = fakeApi(row)
