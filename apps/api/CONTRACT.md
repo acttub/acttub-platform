@@ -24,6 +24,9 @@ API의 요청·응답·오류·상태 전이를 바꿀 때 아래 순서를 따�
    UPDATE_OPENAPI_SNAPSHOT=1 ./gradlew test --tests '*OpenApiSnapshotIT*'
    ```
 
+   운영 경로(`/v2/admin`)를 바꿨으면 `--tests '*AdminEndpointIT.adminPathsMatchTheInternalDocument'`로 내부 문서
+   `spec/openapi-internal.json`도 다시 만든다.
+
 3. 루트에서 `pnpm --filter web generate:v2-schema`로 웹 타입을, `apps/mobile`에서 `npm run generate:v2-schema`로
    앱 타입을 생성한 뒤 웹 소비자를 수정한다. 두 `v2-schema.d.ts`는 생성 명령으로만 갱신한다. 앱은 손으로 쓴 타입이 남아 있어
    요청·응답 타입과 모든 호출부를 직접 검색해 호환성을 확인한다.
@@ -74,6 +77,10 @@ HQL 한 문장이 같은 SQL 을 내면 HQL 로 쓰고, 내지 못하면 custom 
 - `save()` 는 upsert 가 아니고, 조회 후 쓰기는 **경합의 승자 판정을 깬다.** `ON CONFLICT DO UPDATE`·`DO NOTHING` 은 판정을
   그대로 옮긴다.
 - native 의 반환 행은 **별칭 `Tuple`** 로 읽고 `Object[]` 순서 매핑은 쓰지 않는다.
+- **잠그는 순서는 `users` 행이 먼저다.** `user_id` 외래 키가 있는 행을 넣는 트랜잭션은 첫 문장으로 그 사람의 `users` 행을
+  `AccountRowLock` 으로 잡는다 — 외래 키 확인이 그 행을 기다리므로 다른 행을 먼저 잡으면 탈퇴·연습 삭제·이관과 교착한다. 그다음은
+  영상 → 회차(묶음의 첫 행) → 작업이고, 두 사람의 행은 id 순서로 잡는다. 겹침 테스트는 `PracticeRepositoryIT`·`RecordingRepositoryIT`·
+  `AnalysisStoreIT` 다.
 
 ### 5-3. 엔티티 매핑 함정
 
@@ -218,6 +225,10 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
   핸들러 없는 `OPTIONS` 는 `/v2` 아래에서 보호 기능으로 닫는다. 운영자 핸들러는 메서드와 상관없이 운영 토큰을 본다. 표시가 없는 핸들러는 `HandlerAccessLevelTest` 가 실패시킨다. common.md 의 표와 표시는
   같이 바꾼다. 핸들러마다의 판정(동의 게이트, 토큰 검증, 버전 헤더)은 `src/test/resources/handler-access-table.txt` 에 있고
   `HandlerAccessTableTest` 가 코드와 대조한다. 회원과 웹 게스트(§6-9)는 같은 `AccessGate#gatedUser` 가 주체를 보고 가른다.
+- **운영 경로**(`/v2/admin/**`)는 등급이 `AccessLevel.OPERATOR` 다. `OperatorGate` 가 컨트롤러보다 먼저 토큰을 보므로 틀린 요청은
+  본문과 질의 값을 해석하기 전에 끝난다. 컨트롤러는 토큰을 보지 않는다.
+- **게이트의 조회**: 누가 물어도 답이 같은 문서 목록만 잠깐 기억하고(`RecentConsentDocuments`), 계정 상태와 회원의 결정은 기억하지
+  않는다. 요청 하나가 읽는 문장과 DB 연결의 수는 `MemberGateReadsIT` 가 고정한다.
 
 ### 6-6. 로그인과 가입 제출
 
@@ -227,6 +238,7 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
   **같은 트랜잭션**에서 `ON CONFLICT DO NOTHING` 으로 남긴다. 탈퇴한 계정은 고르지 않지만 `users` 행을 잠그지 않는다 —
   갱신은 토큰 행을, 탈퇴는 `users` 행을 먼저 잡으므로 여기서 `users` 를 잠그면 서로 기다린다. 대신 탈퇴가 토큰을
   폐기한 **뒤에** 접속일을 지운다(§6-8): 같은 토큰을 잡은 갱신이 먼저 커밋되면 그 줄까지 지워진다.
+- 웹이 가입 제출에 `utm` 을 실으면 유입 출처(§6-23)도 계정을 만드는 **같은 트랜잭션**에서 남긴다(`auth/app/SignupUtmRecorder`).
 
 ### 6-7. 제공자와 연결 끊기 알림
 
@@ -241,7 +253,7 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 
 > 제품 규칙의 정본: [account.withdraw](../../docs/specs/account/withdraw.md)(응답, 파기·가명처리·남기는 것, 보관 동의, 제공자 해제, 신원 해시의 쓰임), [common.md](../../docs/specs/common.md) 「탈퇴·삭제」
 
-- **한 트랜잭션**(`PostgresProfileRepository#withdraw` 가 연다)에서 파기와 상태 전환을 한다. 순서는
+- **한 트랜잭션**(`PostgresAccountClosure#withdraw` 가 연다)에서 파기와 상태 전환을 한다. 순서는
   `AccountErasureSequence` 한 곳에 있고, 테이블은 주인 기능이 `AccountErasure` 를 구현해 고치며 구현은 트랜잭션을 열지
   않는다(ADR-040, `AccountErasureStructureTest`). 문장 순서와 테이블마다의 결과는 `AccountLifecycleFreezeIT` 의 기준 파일이,
   구현 하나가 실패하면 전부 되돌아가는 것은 `AccountErasureRollbackIT` 가 본다.
@@ -250,10 +262,11 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
   못한다 — 이 확인이 없으면 파기한 값이 다시 차고 지운 행이 되살아난다(응답은
   [common.md 「탈퇴와 겹친 쓰기」](../../docs/specs/common.md#탈퇴와-겹친-쓰기)).
 - **바깥 호출은 트랜잭션 밖이다**(`operation/AccountCleanup`). 탈퇴 트랜잭션은 해제에 쓸 값을 **파기 전에**
-  `account_cleanup_operations` 로 옮겨 두고 커밋 뒤에 시도한다. 끝난 행은 값과 함께 지운다.
+  `account_cleanup_operations` 로 옮겨 두고 커밋 뒤에 `CleanupBackground` 가 요청 스레드 밖에서 시도한다. 끝난 행은 값과 함께 지운다.
 - **객체 키를 DB 에서 덮거나 그 행을 지우는 자리는 전부 같은 트랜잭션에서 장부에 남긴다**(`PostgresObjectCleanupLedger`). 키를
   먼저 잃으면 저장소가 실패했을 때 그 객체를 아는 곳이 없다. 올리기 주소가 아직 살아 있는 객체는 **그 시한 뒤에** 지운다 — 먼저
-  지우면 그 뒤에 올라온 객체가 다시 남는다.
+  지우면 그 뒤에 올라온 객체가 다시 남는다. 프로필·포트폴리오·게시판 사진은 **지금 한 번, 시한 뒤에 한 번 더** 지운다
+  (`PortfolioPhotoCleanup#scheduleTwice`) — 주소는 올리기를 마친 뒤에도 시한까지 쓸 수 있다.
 - 장부의 값은 실패 보고에 싣지 않는다.
 
 ### 6-9. 웹 게스트와 이관
@@ -263,20 +276,16 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 - 게스트 여부는 `AuthenticatedUser#guest` 가 요청마다 한 질의로 본다(신원이 전부 `guest`). `users` 에 컬럼을
   늘리지 않는다.
 - **게스트의 분석 하루 한도는 세는 일과 작업을 만드는 일이 한 트랜잭션이다**(`PostgresPracticeRepository#overQuota`, §6-15).
-  그 게스트의 `users` 행을 잡은 채 센다. 잠금 순서는 올린 영상·연습 행 → `users` 다(이관과 같은 방향).
+  그 게스트의 `users` 행을 잡은 채 센다. 잠그는 순서는 §5-2 다.
 - **이관 코드 발급은 코드 행만 잠근다** — `users` 행을 잡으면 옮기기와 순서가 엇갈려 교착한다.
 - **한 트랜잭션**(`account/transfer/app/GuestTransferService`): 코드 행을 `FOR UPDATE` 로 잡고, 게스트 자료의 `user_id` 를
   회원으로 바꾸고, 게스트를 닫는다. 진행 중 작업은 상태와 lease 를 건드리지 않아 돌던 워커가 그대로 끝낸다.
-  - **순서는 올린 영상 → 연습 → 작업 장부 → 기억 → 리딩 → 이탈 설문 → 노트 평가다.** 앞의 셋은 새 연습을 만드는 쪽과 같은 방향이라(올린
-    영상 행을 먼저 잡는다) 겹쳐 만들어진 연습과 작업을 놓치지 않는다. 기억을 작업 장부 **뒤**에 보는 것은 기억
-    갱신 워커 때문이다 — 워커는 완료 트랜잭션에서 작업 행을 잡고 **그 행의 지금 주인**에게 기억을 쓴다
-    (모델을 기다리기 전에 읽어 둔 자료의 주인을 믿지 않는다).
-    이관이 작업 행을 잡은 뒤에 기억을 보면 저장 중이던 갱신이 끝난 뒤의 기억을 보고, 그 뒤의 갱신은 회원에게
-    간다. 기억을 먼저 보면 닫힌 게스트에게 기억이 다시 생긴다.
-  - 리딩은 기억 뒤다(`transfer/app/ReadingOwnership`, §6-14). 옮기기 전에 **게스트의 `users` 행을 `FOR UPDATE` 로
-    잡는다** — 리딩의 쓰기가 같은 행을 잡고 활성인지 보므로, 옮기는 사이에 커밋된 대본이 닫힌 게스트에게 남지
-    않는다. 게스트와 회원의 `request_id` 가 겹치면 게스트 쪽 값을 NULL 로 비우고 옮긴다.
-  - 🔥 각 도메인의 주인 바꾸기 포트(`transfer/app/VideoOwnership`·`PracticeOwnership`·`MemoryOwnership`·`ExitSurveyOwnership`·`NoteRatingOwnership`·
+  - **두 사람의 `users` 행을 먼저 잡고**(§5-2) 올린 영상 → 연습 → 작업 장부 → 기억 → 리딩 → 이탈 설문 → 노트 평가 → 배우 일지 순으로
+    옮긴다. 새 연습·녹음·영상을 만드는 쪽도 그 행부터 잡으므로 겹쳐 만들어진 것을 놓치지 않는다. 분석과 기억 갱신의 완료는 `users`
+    행을 잡은 뒤 **작업의 지금 주인**을 다시 본다 — 모델을 기다리기 전에 읽어 둔 주인을 믿지 않고, 이관이 먼저 끝났으면 회원에게 쓴다.
+  - 리딩은 기억 뒤다(`transfer/app/ReadingOwnership`, §6-14). 리딩의 쓰기도 `users` 행을 잡고 활성인지 보므로, 옮기는 사이에
+    커밋된 대본이 닫힌 게스트에게 남지 않는다. 게스트와 회원의 `request_id` 가 겹치면 게스트 쪽 값을 NULL 로 비우고 옮긴다.
+  - 🔥 각 도메인의 주인 바꾸기 포트(`transfer/app/VideoOwnership`·`PracticeOwnership`·`MemoryOwnership`·`ExitSurveyOwnership`·`NoteRatingOwnership`·`JournalOwnership`·
     `platform/ledger/OperationOwnership`·`auth/app/GuestAccounts`·`transfer/app/ReadingOwnership`)는 **자기 `TransactionTemplate` 을 쓰지
     않는다.** 몇몇 저장소의 템플릿은 `REQUIRES_NEW` 라(§5-4) 거기에 얹으면 이관과 따로 커밋돼, 도중에 실패해도
     그 행만 회원에게 넘어간 채로 남는다 — 실제로 그렇게 새는 것을 `GuestTransferIT` 가 잡았다.
@@ -400,7 +409,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 - **쓰기가 잠그는 행**: 진행 저장을 뺀 모든 쓰기는 `users` 행을 먼저 잡고 활성인지 본다(§5-2). 그다음 회차 시작·암기 갱신은 대본
   행, 녹음 저장은 회차 행을 잡는다. 진행 저장은 새 행을 넣지 않아 회차 행만 잡는다. 탈퇴는 `users` 와 그 사람의 대본·회차 행을 잡는다. 이관·탈퇴·삭제가 리딩 행을 잠근 뒤 진행하므로 둘이 겹쳐도
   순서가 정해진다.
-- **게스트의 마지막 활동**은 `PostgresProfileRepository#idleGuests` 가 리딩의 쓰기 다섯까지 센다.
+- **게스트의 마지막 활동**은 `PostgresAccountHousekeeping#find`(`IdleGuests`) 가 리딩의 쓰기 다섯까지 센다.
 - 보관 행은 회차·줄 연결이 없어 회차를 조인하는 모든 읽기(`PostgresSessionRepository#recordings`·대본의
   `recording_count`·녹음 삭제의 소유 확인)에서 자연히 빠진다 — 일반 API 에 보이지 않는 것은 별도 필터가 아니라
   구조가 그렇다.
@@ -644,7 +653,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   - 실 DB 검증은 `AdminEndpointIT` 다.
 - **연습 자료의 이관·삭제·탈퇴** — 제품 규칙은 specs/practice 의 처리표다.
   - **이관**은 `user_id` 가 있는 행을 한 트랜잭션에서 옮긴다: 예약 장부 → `videos` → `practices`
-    → `external_operations`·`ai_jobs` → 배우 기억 → 리딩 → 설문 → 노트 평가 순이다(§6-9의 잠금 순서에 이어진다). 분석·대화·노트·
+    → `external_operations`·`ai_jobs` → 배우 기억 → 리딩 → 설문 → 노트 평가 → 배우 일지 순이다(§6-9의 잠금 순서에 이어진다). 분석·대화·노트·
     받아쓰기는 그 행에 매달려 따라간다.
   - **대화 중 탈퇴**: 코치 응답의 저장은 대화 행과 함께 `users.status` 를 본다(분석의 완료가 같은 자리에서 같은 확인을 한다).
 - **데이터 전환** — 옛 표의 자료를 0.1.0 표로 옮기는 일은 끝났다. 운영은 2026-11-27 에 옛 연습을 모두 같은 id·같은 주인으로

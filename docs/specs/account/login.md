@@ -18,10 +18,10 @@
 |---|---|---|---|
 | `GET /v2/auth/providers` | 없음. 공개 조회라 토큰을 보지 않는다 | `AuthProvidersResponse` 200 | — |
 | `POST /v2/auth/login` | `LoginRequest`: `provider`, 제공자별 `id_token`(네이버 말고 필수), `authorization_code`(애플·네이버), `code_verifier`(네이버), `redirect_uri`·`state`(네이버, 선택) | `LoginResponse`(`SignedInResponse` 또는 `SignupRequiredResponse`) 200 | `unsupported_provider` 400, `invalid_provider_token` 401, `account_exists_with_different_provider` 409(`AccountExistsError`), `authorization_code_required` 422, 빠진 자격 칸 422 배열, IP 한도 429, `provider_unavailable` 502, `provider_not_configured` 503 |
-| `POST /v2/auth/signup` | `SignupRequest`: `signup_token`, `decisions[]`(현재 판 모든 문서), `age_confirmed`(선택) | `SignedInResponse` 200 | `invalid_signup_token` 401, `consent_document_not_found` 404, `consent_document_outdated` 409, `account_exists_with_different_provider` 409, `consent_decisions_incomplete`·`required_consent_cannot_be_declined` 422, IP 한도 429 |
-| `POST /v2/auth/refresh` | `RefreshRequest`: `refresh_token` | `RefreshTokenResponse` 200 | `invalid_refresh_token` 401(소진된 토큰이면 그 회원의 세션 전부 폐기), `guest_transferred` 401, IP·주체 한도 429 |
-| `POST /v2/auth/providers/naver/disconnect` | 폼 `clientId`·`encryptUniqueId`·`timestamp`·`signature`. 클라이언트 판 헤더와 액세스 토큰을 보지 않는다 | 204(모르는 신원도 같다) | `invalid_provider_signature` 401, `provider_not_configured` 503 |
-| `POST /v2/auth/providers/kakao/disconnect` | `app_id`·`user_id`, 헤더 `Authorization: KakaoAK <어드민 키>`. 클라이언트 판 헤더를 보지 않는다 | 200 본문 없음(모르는 신원도 같다) | `invalid_provider_signature` 401, `provider_not_configured` 503 |
+| `POST /v2/auth/signup` | `SignupRequest`: `signup_token`, `decisions[]`(현재 판 모든 문서, 50개까지), `age_confirmed`(선택), `utm`(선택: `source`·`medium`·`campaign`·`content`·`term`) | `SignedInResponse` 200 | `invalid_signup_token` 401, `consent_document_not_found` 404, `consent_document_outdated` 409, `account_exists_with_different_provider` 409, `consent_decisions_incomplete`·`required_consent_cannot_be_declined` 422, 50개를 넘는 `decisions` 422 배열, IP 한도 429 |
+| `POST /v2/auth/refresh` | `RefreshRequest`: `refresh_token` | `RefreshTokenResponse` 200 | `invalid_refresh_token` 401(두 곳이 같은 세션을 쥔 것이 드러나면 그 회원의 세션 전부 폐기, 푸시 토큰 삭제. 「상태」), `guest_transferred` 401, IP·주체 한도 429 |
+| `POST /v2/auth/providers/naver/disconnect` | 폼 `clientId`·`encryptUniqueId`·`timestamp`·`signature`. 클라이언트 판 헤더와 액세스 토큰을 보지 않는다 | 204(모르는 신원도 같다) | `invalid_provider_signature` 401, 본문이 16KB를 넘으면 `upload_too_large` 413, `provider_not_configured` 503 |
+| `POST /v2/auth/providers/kakao/disconnect` | `app_id`·`user_id`, 헤더 `Authorization: KakaoAK <어드민 키>`. 클라이언트 판 헤더를 보지 않는다 | 200 본문 없음(모르는 신원도 같다) | `invalid_provider_signature` 401, 본문이 16KB를 넘으면 `upload_too_large` 413, `provider_not_configured` 503 |
 | `AccountHousekeeping#runDaily` 리프레시 토큰 정리 (매일) | 만료·폐기 30일 지난 `refresh_tokens` 행 | 행 삭제 | — |
 
 ## 상태

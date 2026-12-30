@@ -49,7 +49,8 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 | 터널 | 환경별 `TUNNEL_TOKEN`; Cloudflare 서비스 주소는 `http://web:3000` |
 | 운영 대시보드 | `.env.example`의 ops 절 키를 채우고, 운영은 `COMPOSE_PROFILES`에 `ops`를 더한다(dev는 더하지 않는다). 켠 채 필수 값이 비면 ops의 healthcheck가 빠진 이름을 찍고 배포가 빨강이다. 터널에는 §1 표의 대시보드 주소를 `http://ops:4321`로 잇는다 |
 | 백업 | §5의 버킷·주기·실제 업로드 확인 |
-| 워커·인증 | 운영의 워커·정리 작업은 켜 둔다(복원 중에는 [§7](#7-db와-호스트-복구) 2단계의 스위치를 끈다). 운영에서 `DEVELOPMENT_AUTH_PROVIDER` 비활성 |
+| 자문위원 글 | 환경별 디렉터리의 `advisors/` 폴더([아래](#자문위원-글)). 없어도 서버는 뜨고, 자문위원도 일반 배우와 같은 코칭을 받는다 |
+| 워커·인증 | 운영의 워커·정리 작업은 켜 둔다(복원 중에는 [§7](#7-db와-호스트-복구) 2단계의 스위치를 끈다). `DEVELOPMENT_AUTH_PROVIDER`는 확인 없이 로그인시키므로 바깥에 열린 dev와 운영 모두 넣지 않는다 |
 
 JWT 서명 키를 유지해야 기존 로그인 세션을 이어받는다. `.env`의 존재나 Compose 기동만으로
 시크릿 이전 완료라고 판정하지 않는다. 값을 로그에 출력하지 않고 필수 키 충족 및 실제 기능으로 확인한다.
@@ -239,8 +240,8 @@ proxy가 없던 커밋(SOMA-700 이전)으로 되돌리면 옛 `deploy.sh`가 pr
 직전 이미지 재배포도 Git revert도 이미 적용된 DB 마이그레이션이나 사용자 쓰기를 되돌리지 않는다.
 실패한 마이그레이션은 부분 적용도 이력도 남기지 않으므로(`FlywayForwardMigrationTest`) 원인을 고쳐 다시 배포한다.
 §3의 기능 스위치로 켠 경로는 같은 이미지에 그 값을 false로 넘겨(`DEPLOY_SWITCHES='INVITE_ENABLED=false'`) `deploy.sh`를 다시 실행하면 끈다. 다음
-워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)는 스위치로 끄지 않는다. API가 계약 헤더만 보고
-정한다([practice.start](../specs/practice/start.md#규칙제약)). 배포가 `ACTTUB_THREE_LAYERS_ENABLED=true`를 계속 넘기고 compose의
+워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)는 스위치로 끄지 않는다. API가 새 연습을 늘 이 경로로
+만든다([practice.start](../specs/practice/start.md#규칙제약)). 배포가 `ACTTUB_THREE_LAYERS_ENABLED=true`를 계속 넘기고 compose의
 기본값도 true인 까닭은 이 스위치를 읽던 옛 API 이미지(SOMA-1371 앞)다. 위처럼 스위치 없이 `deploy.sh`로 그 이미지에 되돌려도 새
 연습이 옛 경로로 만들어지지 않는다. 되돌릴 운영 이미지가 모두 그 뒤이면 워크플로·compose에서 함께 지운다.
 
