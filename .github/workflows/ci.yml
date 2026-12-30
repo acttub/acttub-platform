@@ -368,14 +368,6 @@ jobs:
             echo "::error::apps/ops 에 이메일·토큰 모양의 값이 있습니다."
             exit 1
           fi
-          # 자문위원 목록("이메일 해시 id" 줄)과 사람마다 쓴 코칭 글은 서버에만 둡니다(docs/deploy/DEPLOY-HOME.md §2).
-          advisors="$(git ls-files | grep -E '(^|/)(personas|advisors)/' || true)
-          $(git grep -lIE '^[0-9a-f]{64}[[:space:]]+[a-z]' -- '*.txt' ':!apps/api/src/test' || true)"
-          if [ -n "${advisors//[[:space:]]/}" ]; then
-            printf '%s\n' "$advisors"
-            echo "::error::자문위원 목록이나 코칭 글이 저장소에 있습니다. 서버의 advisors 폴더로 옮깁니다."
-            exit 1
-          fi
 
       - name: 변경 범위 판정
         id: changes

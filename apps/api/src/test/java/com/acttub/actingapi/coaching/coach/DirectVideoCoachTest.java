@@ -422,7 +422,7 @@ class DirectVideoCoachTest {
                 .allSatisfy(call -> assertThat(call.metadata()).containsEntry("persona", "advisor-1").containsEntry("shorten_calls", "0"));
     }
 
-    /** 서버 폴더의 id 를 바꾸거나 글을 치운 뒤에도 열려 있던 대화는 이어진다. */
+    /** 자문위원 목록의 id 를 바꾸거나 글을 치운 뒤에도 열려 있던 대화는 이어진다. */
     @Test void aStoredPersonaWhoseTextIsGoneIsAssignedAgain() {
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(OPENING, "\"가\"에서도 상대를 안 봐요. 누구한테 하는 말이에요?",
