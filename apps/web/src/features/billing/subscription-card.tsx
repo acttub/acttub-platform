@@ -1,15 +1,16 @@
 "use client";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { PAYMENT_START_NOTICE } from "@/features/help/help-content";
 import { TextLink } from "@/features/site/text-link";
-import { cancelBillingSubscription, fetchBillingMe, type BillingMe } from "@/lib/api/v2/billing";
+import { cancelBillingSubscription, type BillingMe } from "@/lib/api/v2/billing";
 import { ApiError } from "@/lib/api/v2/errors";
-import { useResource } from "@/lib/react/use-resource";
 import { useTask } from "@/lib/react/use-task";
 
 import { CONSENT_REQUIRED_MESSAGE, cancelConfirmMessage, cancelDoneMessage, isConsentRequired, subscriptionViewOf } from "./billing-flow";
+import { billingQuery } from "./billing-query";
 import { SubscribeButton } from "./subscribe-button";
 
 /**
@@ -18,27 +19,27 @@ import { SubscribeButton } from "./subscribe-button";
  * 서버가 결제를 닫아 두면(404) 결제 시작 안내만 보인다. 웹 결제를 연 빌드가 아니어도 스토어 구독은 읽는다.
  */
 export function SubscriptionCard() {
-  const billing = useResource("billing", (_key, signal) => fetchBillingMe(signal), "");
+  const billing = useQuery(billingQuery);
   return (
-    <section aria-labelledby="account-subscription" aria-busy={billing.state === "loading"}>
+    <section aria-labelledby="account-subscription" aria-busy={billing.isPending}>
       <h2 id="account-subscription" className="text-xl font-black">
         구독
       </h2>
       <div className="mt-5 rounded-[28px] bg-[#f2f4f6] p-6 sm:p-8">
-        {billing.state === "ready" ? (
-          <Subscription loaded={billing.data} />
-        ) : billing.state !== "failed" ? (
+        {billing.data ? (
+          <Subscription me={billing.data} />
+        ) : billing.isPending ? (
           <>
             <div className="h-6 w-24 animate-pulse rounded bg-[#e5e8eb]" />
             <div className="mt-4 h-4 w-56 animate-pulse rounded bg-[#e5e8eb]" />
           </>
-        ) : isConsentRequired(billing.cause) ? (
+        ) : isConsentRequired(billing.error) ? (
           // 새 판 문서를 결정하지 않아 서버가 막았고, 배우가 동의 시트를 닫았다. 다시 읽다가 또 막히면 시트가 다시 뜬다.
           <>
             <p className="text-base leading-7 text-[#4e5968]">{CONSENT_REQUIRED_MESSAGE} 동의하면 구독 정보를 볼 수 있어요.</p>
             <button
               type="button"
-              onClick={billing.retry}
+              onClick={() => void billing.refetch()}
               className="mt-3 rounded-2xl bg-[#3182f6] px-4 py-2.5 text-sm font-bold text-white"
             >
               동의 문서 보기
@@ -47,7 +48,7 @@ export function SubscriptionCard() {
         ) : (
           <>
             <p className="text-base leading-7 text-[#4e5968]">
-              {billing.cause instanceof ApiError && billing.cause.status === 404
+              {billing.error instanceof ApiError && billing.error.status === 404
                 ? PAYMENT_START_NOTICE
                 : "구독 정보를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요."}
             </p>
@@ -61,18 +62,23 @@ export function SubscriptionCard() {
   );
 }
 
-function Subscription({ loaded }: { loaded: BillingMe }) {
+function Subscription({ me }: { me: BillingMe }) {
   // 해지하면 서버가 준 새 상태로 바꿔 보인다.
-  const [me, setMe] = useState(loaded);
+  const client = useQueryClient();
+  const [canceled, setCanceled] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const cancel = useTask(
     async () => {
-      setMe(await cancelBillingSubscription());
+      const updated = await cancelBillingSubscription();
+      await client.cancelQueries(billingQuery);
+      client.setQueryData(billingQuery.queryKey, updated);
+      setCanceled(true);
       setConfirming(false);
     },
     () => "해지하지 못했어요. 잠시 뒤 다시 시도해 주세요.",
   );
-  const notice = me === loaded || cancel.busy ? cancel.error : cancelDoneMessage(me);
+  const done = canceled && !cancel.busy && (me.status === "canceled" || me.status === "expired");
+  const notice = done ? cancelDoneMessage(me) : cancel.error;
   const view = subscriptionViewOf(me);
   return (
     <>

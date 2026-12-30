@@ -1,11 +1,12 @@
 // billing.pg-review 결과 화면(/pg-review/result). 서버가 세션에 둔 결과만 읽어 보이고, processing 이면 3초마다
-// 최대 20번 다시 읽는다. 서버는 fetch 대역이고, 다시 읽기 예약은 window.setTimeout 대역으로 손으로 흘린다.
+// 최대 20번 다시 읽는다. 서버는 fetch 대역이고, 다시 읽기 예약은 globalThis.setInterval 대역으로 손으로 흘린다.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { react, window } from "./dom-setup.mjs";
+import "./fixtures/query-scheduler.mjs";
 import { json, serveBackend } from "./fixtures/pg-review-backend.mjs";
 
 // Next의 Node ESM 하위 경로만 확장한다. Link 자체는 실제 컴포넌트다.
@@ -20,19 +21,19 @@ const { cleanup, fireEvent, render, screen } = await import("@testing-library/re
 const { PgReviewResultApp } = await import("../src/features/pg-review/pg-review-result.tsx");
 
 const realFetch = globalThis.fetch;
-const realSetTimeout = window.setTimeout;
-const realClearTimeout = window.clearTimeout;
+const realSetInterval = globalThis.setInterval;
+const realClearInterval = globalThis.clearInterval;
 let timers;
 
 beforeEach(() => {
   timers = new Map();
   let nextId = 1;
-  window.setTimeout = (callback, delay) => {
+  globalThis.setInterval = (callback, delay) => {
     const id = nextId++;
     timers.set(id, { callback, delay });
     return id;
   };
-  window.clearTimeout = (id) => {
+  globalThis.clearInterval = (id) => {
     timers.delete(id);
   };
 });
@@ -40,8 +41,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   globalThis.fetch = realFetch;
-  window.setTimeout = realSetTimeout;
-  window.clearTimeout = realClearTimeout;
+  globalThis.setInterval = realSetInterval;
+  globalThis.clearInterval = realClearInterval;
 });
 
 async function settle() {
@@ -194,4 +195,14 @@ test("심사용 로그아웃은 서버에 알리고 다시 로그인하라는 �
   await settle();
   assert.deepEqual(calls, ["GET /result", "POST /logout"]);
   assert.equal(screen.getByRole("link", { name: "로그인 화면으로" }).getAttribute("href"), "/pg-review");
+});
+
+test("처리 중 다시 읽기가 503이면 앞선 결과를 유지하고 자동 확인을 멈춘다", async () => {
+  const calls = serveBackend({ "GET /result": [result({ status: "processing" }), json(503, {})] });
+  await open();
+  await elapse();
+  assert.deepEqual(title(), ["결제를 확인하고 있어요"]);
+  assert.deepEqual(delays(), []);
+  assert.equal(calls.length, 2);
+  assert.ok(screen.getByRole("button", { name: "결과 다시 확인" }));
 });

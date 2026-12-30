@@ -1,11 +1,12 @@
 "use client";
 
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { TextLink } from "@/features/site/text-link";
 import { ApiError, errorMessage } from "@/lib/api/v2/errors";
 import { createPgReviewCheckout, getPgReviewConfig, loginPgReview, logoutPgReview, PG_REVIEW_AMOUNT } from "@/lib/api/v2/pg-review";
-import { useResource } from "@/lib/react/use-resource";
+import { withPageQueries } from "@/lib/react/page-queries";
 import { useTask } from "@/lib/react/use-task";
 
 import { checkoutProblem, isUserCancel } from "./pg-review-flow";
@@ -22,12 +23,25 @@ const PRIMARY_BUTTON =
 const INPUT =
   "mt-2 min-h-12 w-full rounded-2xl border border-[#d1d6db] bg-white px-4 text-base text-[#191f28] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3182f6]";
 
-export function PgReviewApp() {
-  const config = useResource(
-    "config",
-    (_key, signal) => getPgReviewConfig(signal),
-    "화면을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.",
-  );
+const configQuery = queryOptions({
+  queryKey: ["pg-review", "config"],
+  queryFn: ({ signal }) => getPgReviewConfig(signal),
+});
+
+// 스크립트는 문서에 한 번만 붙인다. 실패하면 버튼으로만 다시 불러온다.
+const sdkQuery = queryOptions({
+  queryKey: ["pg-review", "toss-sdk"],
+  queryFn: loadTossSdk,
+  retry: false,
+  staleTime: Infinity,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+});
+
+export const PgReviewApp = withPageQueries(PgReviewAppContent);
+
+function PgReviewAppContent() {
+  const config = useQuery(configQuery);
   // 로그인과 로그아웃 뒤에는 서버에 다시 묻지 않고 화면만 바꾼다.
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const { available, authenticated } = config.data ?? {};
@@ -46,7 +60,7 @@ export function PgReviewApp() {
           <li>여기서 쓰는 심사용 로그인은 ACTTUB 앱 계정과 별개예요.</li>
         </ul>
       </section>
-      {config.state === "loading" && (
+      {config.isPending && (
         <p role="status" className="mt-8 text-base text-[#6b7684]">
           불러오는 중이에요.
         </p>
@@ -57,10 +71,10 @@ export function PgReviewApp() {
           <p className="mt-3 text-base leading-7 text-[#4e5968]">이 화면은 결제 심사 기간에만 열어요.</p>
         </section>
       )}
-      {config.state === "failed" && (
+      {config.isLoadingError && (
         <section className={`${CARD} mt-8`} role="alert">
-          <p className="text-base leading-7 text-[#4e5968]">{config.message}</p>
-          <button type="button" className={`${PRIMARY_BUTTON} mt-5`} onClick={config.retry}>
+          <p className="text-base leading-7 text-[#4e5968]">{errorMessage(config.error, "화면을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.")}</p>
+          <button type="button" className={`${PRIMARY_BUTTON} mt-5`} onClick={() => void config.refetch()}>
             다시 불러오기
           </button>
         </section>
@@ -148,10 +162,11 @@ const AGREEMENTS = [
 
 function CheckoutPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [agreed, setAgreed] = useState<string[]>([]);
-  const sdk = useResource("sdk", loadTossSdk, "");
+  const sdk = useQuery(sdkQuery);
   const { busy, error, run, reset } = useTask(
     async () => {
-      const toss = await loadTossSdk();
+      const toss = sdk.data;
+      if (!toss) return;
       // 주문과 일회용 state 는 누를 때마다 서버가 새로 발급한다.
       const checkout = await createPgReviewCheckout();
       if (checkoutProblem(checkout, window.location.origin)) {
@@ -235,10 +250,10 @@ function CheckoutPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
             </label>
           ))}
         </div>
-        {sdk.state === "failed" && (
+        {sdk.isLoadingError && (
           <p role="alert" className="mt-4 text-sm text-[#e5484d]">
             결제창 구성요소를 불러오지 못했어요. 연결을 확인한 뒤 다시 불러와 주세요.{" "}
-            <button type="button" className="font-semibold underline underline-offset-4" onClick={sdk.retry}>
+            <button type="button" className="font-semibold underline underline-offset-4" onClick={() => void sdk.refetch()}>
               다시 불러오기
             </button>
           </p>
@@ -251,11 +266,11 @@ function CheckoutPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
         <button
           type="button"
           onClick={() => void run()}
-          disabled={agreed.length < AGREEMENTS.length || busy || sdk.state !== "ready"}
+          disabled={agreed.length < AGREEMENTS.length || busy || !sdk.isSuccess}
           aria-busy={busy}
           className={`${PRIMARY_BUTTON} mt-5`}
         >
-          {busy ? "결제창으로 이동하는 중이에요" : sdk.state === "loading" ? "결제창 준비 중이에요" : "카드 등록하고 테스트 결제하기"}
+          {busy ? "결제창으로 이동하는 중이에요" : sdk.isPending ? "결제창 준비 중이에요" : "카드 등록하고 테스트 결제하기"}
         </button>
         <button
           type="button"

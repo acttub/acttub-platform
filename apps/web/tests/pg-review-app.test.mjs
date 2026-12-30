@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { react, window } from "./dom-setup.mjs";
+import "./fixtures/query-scheduler.mjs";
 import { deferred, json, serveBackend } from "./fixtures/pg-review-backend.mjs";
 
 // Next의 Node ESM 하위 경로만 확장한다. Link 자체는 실제 컴포넌트다.
@@ -99,13 +100,15 @@ test("닫힌 환경(404)이면 불러오는 중 다음에 열려 있지 않다�
 });
 
 test("설정을 못 읽으면 문구와 다시 불러오기를 보이고, 다시 물어 로그인 화면으로 간다", async () => {
+  const retry = deferred();
   const calls = serveBackend({
-    "GET /config": [json(500, { detail: "internal_server_error" }), json(200, SIGNED_OUT)],
+    "GET /config": [json(500, { detail: "internal_server_error" }), retry.promise],
   });
   await open();
   assert.deepEqual(alerts(), ["화면을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.다시 불러오기"]);
   fireEvent.click(button("다시 불러오기"));
-  assert.equal(screen.getByRole("status").textContent, "불러오는 중이에요.");
+  assert.equal((await screen.findByRole("status")).textContent, "불러오는 중이에요.");
+  retry.resolve(json(200, SIGNED_OUT));
   await settle();
   assert.deepEqual(stage(), ["심사용 로그인"]);
   assert.deepEqual(calls, ["GET /config", "GET /config"]);
@@ -281,7 +284,7 @@ test("SDK 스크립트를 못 받으면 결제 버튼을 잠근 채 다시 불�
   assert.equal(button(START).disabled, true);
 
   fireEvent.click(within(failure).getByRole("button", { name: "다시 불러오기" }));
-  assert.equal(button("결제창 준비 중이에요").disabled, true);
+  assert.equal((await screen.findByRole("button", { name: "결제창 준비 중이에요" })).disabled, true);
   const second = window.document.head.querySelector(`script[src="${SDK_URL}"]`);
   assert.notEqual(second, first);
   window.TossPayments = factory;
@@ -303,4 +306,25 @@ test("심사용 로그아웃은 서버에 알리고 로그인 화면으로 돌�
   await settle();
   assert.deepEqual(calls, ["GET /config", "POST /logout"]);
   assert.deepEqual(stage(), ["심사용 로그인"]);
+});
+
+test("설정을 다시 받아도 입력 중인 아이디와 결제 확인 항목을 지킨다", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const calls = serveBackend({ "GET /config": json(200, SIGNED_OUT), "POST /login": json(200, { authenticated: true }) });
+  async function focus() {
+    t.mock.timers.tick(300_000);
+    window.dispatchEvent(new window.Event("visibilitychange"));
+    await settle();
+  }
+  await open();
+  fireEvent.change(screen.getByLabelText("아이디"), { target: { value: "reviewer" } });
+  await focus();
+  assert.equal(screen.getByLabelText("아이디").value, "reviewer");
+  fireEvent.change(screen.getByLabelText("비밀번호"), { target: { value: "test" } });
+  fireEvent.click(button("로그인"));
+  await settle();
+  await agreeAll();
+  await focus();
+  assert.equal(calls.filter((call) => call === "GET /config").length, 3);
+  assert.equal(button(START).disabled, false);
 });

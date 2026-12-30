@@ -1,3 +1,5 @@
+import { errorMessage } from "@/lib/api/v2/errors";
+
 /** 동의 문서(/terms)와 처리방침(/privacy) 공개 페이지의 바깥틀. */
 export function DocumentPage({
   title,
@@ -21,17 +23,17 @@ export function DocumentPage({
 /** 본문을 받지 못했을 때. 빈 화면 대신 까닭과 다시 시도를 보인다. */
 export function DocumentPageFailed({
   title,
-  message,
+  error,
   retry,
 }: {
   title: string;
-  message: string;
+  error: unknown;
   retry: () => void;
 }) {
   return (
     <DocumentPage title={title}>
       <p role="alert" className="rounded-2xl bg-[#fff4f4] p-4 text-sm leading-6 text-[#d92d20]">
-        {message}
+        {errorMessage(error, "잠시 뒤 다시 시도해 주세요.")}
       </p>
       <button
         type="button"

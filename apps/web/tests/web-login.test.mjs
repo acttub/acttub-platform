@@ -76,3 +76,15 @@ test("토큰을 바꾸면 같은 탭에도 알린다", () => {
   off();
   assert.equal(n, 2);
 });
+
+test("앞 회원의 로그아웃이 뒤늦게 끝나도 다음 회원의 토큰은 지우지 않는다", async () => {
+  const { tokenPair } = await import("./fixtures/account-token.mjs");
+  store.setTokens(tokenPair("previous"));
+  const late = Promise.withResolvers();
+  globalThis.fetch = () => late.promise;
+  const pending = logout().catch(() => {});
+  store.setTokens(tokenPair("next"));
+  late.resolve(json(200, {}));
+  await pending;
+  assert.equal(store.sessionOwner(), "next");
+});

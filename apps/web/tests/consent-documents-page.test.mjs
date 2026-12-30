@@ -8,9 +8,8 @@ import "./ts-module-loader.mjs";
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
 const { listConsentNotices } = await import("../src/lib/api/v2/consents.ts");
-const { loadConsentDocumentsPage } = await import(
-  "../src/features/consent/consent-documents.ts"
-);
+const { QueryClient } = await import("@tanstack/react-query");
+const { documentsQuery, noticesQuery } = await import("../src/features/consent/queries.ts");
 const { clearTokens, hasGuestSession, setTokens } = await import(
   "../src/lib/auth/token-store.ts"
 );
@@ -95,7 +94,9 @@ test("account.consent: 공개 페이지는 동의 문서의 현재 판과 처리
     "/v2/consents/notices": () => jsonResponse({ notices: [privacyPolicy] }),
   });
 
-  const page = await loadConsentDocumentsPage();
+  const client = new QueryClient();
+  const [documents, notices] = await Promise.all([client.fetchQuery(documentsQuery), client.fetchQuery(noticesQuery)]);
+  const page = { documents, notices };
 
   assert.deepEqual(page, { documents: [termsDocument], notices: [privacyPolicy] });
   assert.deepEqual(calls.map((call) => call.route).sort(), [
@@ -111,5 +112,5 @@ test("account.consent: 처리방침 고지를 못 받으면 고지 없는 반쪽
     "/v2/consents/notices": () => jsonResponse({ detail: "internal_error" }, 500),
   });
 
-  await assert.rejects(loadConsentDocumentsPage(), (error) => error?.status === 500);
+  await assert.rejects(new QueryClient().fetchQuery(noticesQuery), (error) => error?.status === 500);
 });

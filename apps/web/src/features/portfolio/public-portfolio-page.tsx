@@ -1,9 +1,12 @@
 "use client";
 
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+
 import { ShareShell } from "@/features/site/share-shell";
 import type { PublicPortfolio } from "@/lib/api/v2/public-portfolio";
+import { errorMessage } from "@/lib/api/v2/errors";
+import { withPageQueries } from "@/lib/react/page-queries";
 import { useBrowserValue } from "@/lib/react/use-browser-value";
-import { useResource } from "@/lib/react/use-resource";
 
 import {
   PORTFOLIO_FAILED_COPY,
@@ -14,6 +17,13 @@ import {
   portfolioPhotoUrls,
 } from "./public-portfolio";
 
+export function portfolioQuery(pathname: string | null) {
+  return queryOptions({
+    queryKey: ["portfolio", pathname],
+    queryFn: pathname === null ? skipToken : ({ signal }) => loadPortfolioPage(pathname, signal),
+  });
+}
+
 /**
  * 포트폴리오 공개 페이지(account.portfolio, 결정 I-8). 배우가 공유 링크를 켠 동안만 열리고,
  * 링크를 아는 사람이 로그인 없이 본다. 연습·분석·챌린지는 여기 없다.
@@ -22,16 +32,17 @@ import {
  * 읽는다 — rewrites 로 서빙되는 정적 페이지에서 usePathname 은 프리렌더 때의 값(/p)과
  * 브라우저의 값이 달라 하이드레이션이 어긋난다.
  */
-export function PublicPortfolioPage() {
+export const PublicPortfolioPage = withPageQueries(PublicPortfolioPageContent);
+
+function PublicPortfolioPageContent() {
   const pathname = useBrowserValue(() => window.location.pathname);
-  const page = useResource(pathname, loadPortfolioPage, PORTFOLIO_FAILED_COPY.body);
-  const asking = page.state === "idle" || page.state === "loading";
+  const page = useQuery(portfolioQuery(pathname));
   return (
-    <ShareShell width="max-w-2xl" aria-busy={asking || undefined}>
-      {page.state === "failed" && (
-        <Notice title={PORTFOLIO_FAILED_COPY.title} body={page.message} />
+    <ShareShell width="max-w-2xl" aria-busy={page.isPending || undefined}>
+      {page.isLoadingError && (
+        <Notice title={PORTFOLIO_FAILED_COPY.title} body={errorMessage(page.error, PORTFOLIO_FAILED_COPY.body)} />
       )}
-      {page.state === "ready" &&
+      {page.data &&
         (page.data.kind === "found" ? (
           <Portfolio {...page.data.portfolio} />
         ) : (

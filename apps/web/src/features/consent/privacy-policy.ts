@@ -1,4 +1,3 @@
-import { listConsentNotices } from "@/lib/api/v2/consents";
 import type { ConsentNotice, ConsentNoticesResponse } from "@/lib/api/v2/types";
 
 // 개인정보 처리방침 공개 페이지(/privacy)가 그리는 것의 순수한 부분. 정본은 서버의
@@ -9,8 +8,8 @@ export function findPrivacyPolicy(response: ConsentNoticesResponse | null): Cons
 }
 
 /** 처리방침이 응답에 없으면 실패로 본다 — 빈 페이지는 처리방침이 없는 것처럼 보인다. */
-export async function loadPrivacyPolicy(signal?: AbortSignal): Promise<ConsentNotice> {
-  const policy = findPrivacyPolicy(await listConsentNotices({ signal }));
+export function requirePrivacyPolicy(notices: ConsentNotice[]): ConsentNotice {
+  const policy = findPrivacyPolicy({ notices });
   if (!policy) throw new Error("개인정보 처리방침을 찾지 못했어요. 잠시 뒤 다시 시도해 주세요.");
   return policy;
 }

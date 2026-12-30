@@ -5,11 +5,13 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { react, window } from "./dom-setup.mjs";
+import "./fixtures/query-scheduler.mjs";
 import { navigation, resetNavigation } from "./fixtures/features-next-shims.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
 const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { SessionQueries } = await import("../src/lib/react/page-queries.tsx");
 const { SubscriptionCard } = await import("../src/features/billing/subscription-card.tsx");
 const { BillingResultApp } = await import("../src/features/billing/billing-result.tsx");
 const { rememberCheckoutPurpose, lastCheckoutPurpose } = await import("../src/features/billing/checkout-purpose.ts");
@@ -41,7 +43,7 @@ async function act(run) {
   });
 }
 
-const card = () => act(() => render(react.createElement(SubscriptionCard)));
+const card = () => act(() => render(react.createElement(SessionQueries, null, react.createElement(SubscriptionCard))));
 const result = (status) => {
   window.history.replaceState(null, "", `/pricing/result?status=${status}`);
   return act(() => render(react.createElement(BillingResultApp)));
@@ -127,4 +129,43 @@ test("카드 바꾸기 창을 닫으면 내 계정으로 돌아가고, 첫 결�
   rememberCheckoutPurpose("subscribe");
   await result("canceled");
   assert.equal(heading(), "결제를 취소했어요");
+});
+
+test("해지 직전 시작한 조회의 늦은 답이 해지 완료를 되돌리지 않는다", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const late = Promise.withResolvers();
+  let reads = 0;
+  let writes = 0;
+  globalThis.fetch = async (url) => {
+    if (url.endsWith("/cancel")) {
+      writes++;
+      return Response.json({ ...ME, status: "canceled" });
+    }
+    return ++reads === 1 ? Response.json(ME) : late.promise;
+  };
+  await card();
+  fireEvent.click(screen.getByRole("button", { name: "구독 해지하기" }));
+  t.mock.timers.tick(30_000);
+  await act(() => window.dispatchEvent(new window.Event("visibilitychange")));
+  assert.equal(reads, 2);
+  await act(() => fireEvent.click(screen.getByRole("button", { name: "해지" })));
+  assert.equal(writes, 1);
+  await act(() => late.resolve(Response.json(ME)));
+  assert.match(screen.getByRole("status").textContent, /해지했어요/);
+  assert.equal(screen.queryByRole("button", { name: "카드 바꾸기" }), null);
+});
+
+test("카드 결과는 503 뒤에도 탭 복귀나 재연결로 자동 확인하지 않는다", async () => {
+  rememberCheckoutPurpose("change_card");
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return Response.json({}, { status: 503 });
+  };
+  await result("unknown");
+  assert.equal(screen.getByRole("button", { name: "다시 확인하기" }).disabled, false);
+  await act(() => {
+    for (const event of ["visibilitychange", "offline", "online"]) window.dispatchEvent(new window.Event(event));
+  });
+  assert.equal(calls, 1);
 });

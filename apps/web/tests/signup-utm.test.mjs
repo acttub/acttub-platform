@@ -5,6 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { react, window } from "./dom-setup.mjs";
+import "./fixtures/query-scheduler.mjs";
 import "./fixtures/features-next-shims.mjs";
 import { openIn } from "./fixtures/fresh-document.mjs";
 

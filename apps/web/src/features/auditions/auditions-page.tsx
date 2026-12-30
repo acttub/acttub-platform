@@ -3,6 +3,7 @@
 // app.audition — /auditions. 공고는 매일 두 번 바뀌므로 프리렌더된 HTML에는 싣지 않고, 열 때마다 /v2/auditions 를
 // 묻는다. 찜·봤음은 이 브라우저에만 둔다(marks). 공고 제목·출연료 문구는 외부 원문이라 React 텍스트로만 넣는다.
 
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
@@ -19,7 +20,8 @@ import { kstDayKey } from "@acttub/shared/kst";
 import { Badge, Chip } from "@/features/site/badge";
 import { SiteLayout } from "@/features/site/site-chrome";
 import { getAuditions, type AuditionPosting } from "@/lib/api/v2/auditions";
-import { useResource } from "@/lib/react/use-resource";
+import { errorMessage } from "@/lib/api/v2/errors";
+import { withPageQueries } from "@/lib/react/page-queries";
 
 import {
   BUCKET_LABEL,
@@ -51,19 +53,23 @@ function useMarks(mark: AuditionMark) {
   return [ids, set] as const;
 }
 
-export function AuditionsPage() {
-  const auditions = useResource(
-    "auditions",
-    (_, signal) => getAuditions({ signal }),
-    "오디션 공고를 불러오지 못했어요.",
-  );
+const auditionsQuery = queryOptions({
+  queryKey: ["auditions"],
+  queryFn: getAuditions,
+  staleTime: 300_000,
+});
+
+export const AuditionsPage = withPageQueries(AuditionsPageContent);
+
+function AuditionsPageContent() {
+  const auditions = useQuery(auditionsQuery);
   const [filters, setFilters] = useState(EMPTY_AUDITION_FILTERS);
   const [starred, star] = useMarks("starred");
   const [seen, see] = useMarks("seen");
 
   const items = auditions.data?.items ?? [];
   // D-day 와 「몇 시간 전 수집」은 응답을 받은 순간을 기준으로 센다.
-  const now = auditions.state === "ready" ? auditions.receivedAt : 0;
+  const now = auditions.dataUpdatedAt;
   const today = kstDayKey(now);
   const ago = collectedAgo(auditions.data?.collected_at, now);
   const visible = filterAuditions(items, filters, today, starred);
@@ -84,14 +90,14 @@ export function AuditionsPage() {
             ⓘ 공고 내용과 지원은 반드시 원문에서 확인하세요. 카드를 누르면 원문이 새 탭으로 열려요.
           </p>
 
-          {auditions.state === "loading" && <Status>공고를 불러오고 있어요.</Status>}
+          {auditions.isPending && <Status>공고를 불러오고 있어요.</Status>}
 
-          {auditions.state === "failed" && (
+          {auditions.isLoadingError && (
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <p className="text-sm font-semibold text-[#e5484d]">{auditions.message}</p>
+              <p className="text-sm font-semibold text-[#e5484d]">{errorMessage(auditions.error, "오디션 공고를 불러오지 못했어요.")}</p>
               <button
                 type="button"
-                onClick={auditions.retry}
+                onClick={() => void auditions.refetch()}
                 className="rounded-xl border border-[#e5e8eb] bg-white px-4 py-2 text-[13px] font-black text-[#4e5968]"
               >
                 다시 시도
@@ -99,7 +105,7 @@ export function AuditionsPage() {
             </div>
           )}
 
-          {auditions.state === "ready" && items.length === 0 && (
+          {auditions.data && items.length === 0 && (
             <Status>
               지금 지원할 수 있는 공고가 없어요.
               <br />

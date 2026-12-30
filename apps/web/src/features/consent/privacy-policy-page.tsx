@@ -1,13 +1,15 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
 import { ConsentMarkdown } from "@/features/consent/consent-markdown";
 import type { ConsentNotice } from "@/lib/api/v2/types";
-import { useResource } from "@/lib/react/use-resource";
+import { withPageQueries } from "@/lib/react/page-queries";
 
 import { DocumentPage, DocumentPageFailed } from "./document-page";
-import { loadPrivacyPolicy } from "./privacy-policy";
+import { requirePrivacyPolicy } from "./privacy-policy";
+import { noticesQuery } from "./queries";
 
 const CARD = "rounded-3xl border border-[#e5e8eb] bg-white p-6 shadow-sm sm:p-8";
 
@@ -16,20 +18,27 @@ const CARD = "rounded-3xl border border-[#e5e8eb] bg-white p-6 shadow-sm sm:p-8"
  * 고지(GET /v2/consents/notices)를 받아 전문을 그대로 그린다. 정본은 서버의
  * consent-docs/privacy_policy.md 하나라서 웹에 사본을 두지 않는다.
  *
- * 검색 엔진이 읽도록 본문은 웹 서버가 받아 HTML에 싣는다(`initial`). 서버가 받지 못했을 때만
+ * 검색 엔진이 읽도록 본문은 웹 서버가 받아 HTML에 싣는다(`initial`). 서버가 받지 못했으면
  * 브라우저가 묻는다.
  */
-export function PrivacyPolicyPage({ initial }: { initial: ConsentNotice | null }) {
-  const policy = useResource(
-    "privacy-policy",
-    (_key, signal) => loadPrivacyPolicy(signal),
-    "잠시 뒤 다시 시도해 주세요.",
-    initial,
-  );
-  if (policy.state === "failed") {
-    return <DocumentPageFailed {...policy} title="개인정보 처리방침을 불러오지 못했어요" />;
+export const PrivacyPolicyPage = withPageQueries(PrivacyPolicyPageContent);
+
+function PrivacyPolicyPageContent({ initial }: { initial: ConsentNotice | null }) {
+  const policy = useQuery({
+    ...noticesQuery,
+    initialData: initial ? [initial] : undefined,
+    select: requirePrivacyPolicy,
+  });
+  if (policy.isLoadingError) {
+    return (
+      <DocumentPageFailed
+        title="개인정보 처리방침을 불러오지 못했어요"
+        error={policy.error}
+        retry={() => void policy.refetch()}
+      />
+    );
   }
-  if (policy.state !== "ready") {
+  if (!policy.data) {
     return (
       <DocumentPage title="개인정보 처리방침">
         <PrivacyPolicySkeleton />

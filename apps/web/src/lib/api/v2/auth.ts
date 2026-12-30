@@ -1,6 +1,6 @@
 import type { SignupUtm } from "../../analytics/signup-utm";
 import { send } from "../../auth/auth-request";
-import { clearTokens, getRefreshToken, type TokenPair } from "../../auth/token-store";
+import { clearTokens, getRefreshToken, sessionOwner, type TokenPair } from "../../auth/token-store";
 import { apiData } from "./client";
 import { responseError } from "./errors";
 import type { LoginResponse, MeResponse, SignupDecision } from "./types";
@@ -22,9 +22,9 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 /** 서버에서 켜 둔 제공자. 웹은 이 중 웹에서 쓸 수 있는 것만 그린다. */
-export async function fetchProviders(): Promise<string[]> {
-  const { providers } = await apiData<{ providers: string[] }>("/v2/auth/providers", { auth: false });
-  return providers;
+export async function fetchProviders(signal?: AbortSignal): Promise<string[]> {
+  const { providers } = await apiData<{ providers: string[] }>("/v2/auth/providers", { auth: false, signal });
+  return Array.isArray(providers) ? providers : [];
 }
 
 export function login(input: LoginInput): Promise<LoginResponse> {
@@ -39,12 +39,13 @@ export function signup(signupToken: string, decisions: SignupDecision[], utm: Si
   return post("/v2/auth/signup", { signup_token: signupToken, decisions, age_confirmed: true, ...(utm ? { utm } : {}) });
 }
 
-export function fetchMe(): Promise<Me> {
-  return apiData("/v2/me", { consentPrompt: false });
+export function fetchMe(signal?: AbortSignal): Promise<Me> {
+  return apiData("/v2/me", { consentPrompt: false, signal });
 }
 
 /** 로그아웃: 서버에서 이 리프레시 토큰을 끊고 브라우저 토큰을 지운다. 서버가 실패해도 브라우저는 지운다. */
 export async function logout(): Promise<void> {
+  const owner = sessionOwner();
   const refresh = getRefreshToken();
   try {
     if (refresh) {
@@ -52,7 +53,7 @@ export async function logout(): Promise<void> {
       await apiData("/v2/auth/logout", { method: "POST", body, consentPrompt: false });
     }
   } finally {
-    clearTokens();
+    if (sessionOwner() === owner) clearTokens();
   }
 }
 

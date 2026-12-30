@@ -15,13 +15,13 @@ export function AccountLink({ className, memberClassName }: { className?: string
   const name = useBrowserValue(memberName, subscribeAuthChange);
   if (member) {
     return (
-      <Link href="/account" className={memberClassName ?? className}>
+      <Link href="/account" prefetch={false} className={memberClassName ?? className}>
         {name ? `${name} 님` : "내 계정"}
       </Link>
     );
   }
   return (
-    <Link href="/login" className={className}>
+    <Link href="/login" prefetch={false} className={className}>
       로그인
     </Link>
   );

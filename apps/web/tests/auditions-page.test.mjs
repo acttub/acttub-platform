@@ -321,3 +321,39 @@ test("app.audition: 봤음은 최근 500개만 남기고, 브라우저 저장소
   }
   assert.equal(readMarks("seen").has("a"), false);
 });
+
+test("연결 실패와 502 뒤에 두 번 더 묻고 공고를 그린다", async () => {
+  const calls = serve(
+    () => { throw new TypeError("offline"); },
+    () => jsonResponse({}, 502),
+    () => jsonResponse({ items: ITEMS }),
+  );
+  render(h(AuditionsPage));
+  await screen.findByText("지원 가능 3건", {}, { timeout: 5000 });
+  assert.equal(calls.length, 3);
+});
+
+test("탭 복귀와 재연결 때 낡은 공고만 다시 받고 검색어와 마지막 성공 시각을 지킨다", async () => {
+  const start = Date.parse("2026-10-08T10:00:00Z");
+  mock.timers.enable({ apis: ["Date"], now: start });
+  const data = { items: [posting({ apply_end: kstDay(2) })], collected_at: new Date(start - 3 * 3_600_000).toISOString() };
+  const calls = serve(() => jsonResponse(data), () => jsonResponse({}, 500), () => jsonResponse(data));
+  const dispatch = (...events) => react.act(async () => {
+    for (const event of events) window.dispatchEvent(new window.Event(event));
+  });
+  render(h(AuditionsPage));
+  await screen.findByText(/3시간 전 수집/);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "낭독극" } });
+  await dispatch("visibilitychange", "offline", "online");
+  assert.equal(calls.length, 1);
+  mock.timers.tick(DAY_MS);
+  await dispatch("visibilitychange");
+  assert.equal(calls.length, 2);
+  assert.ok(screen.getByText(/3시간 전 수집/));
+  assert.ok(screen.getByText(/D-2/));
+  assert.equal(screen.queryByText("다시 시도"), null);
+  await dispatch("offline", "online");
+  await screen.findByText(/D-1/);
+  assert.equal(calls.length, 3);
+  assert.equal(screen.getByRole("searchbox").value, "낭독극");
+});

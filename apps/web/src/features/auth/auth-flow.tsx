@@ -1,5 +1,6 @@
 "use client";
 
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -12,8 +13,8 @@ import { fetchMe, fetchProviders, login, signup, type LoginInput } from "@/lib/a
 import { errorMessage } from "@/lib/api/v2/errors";
 import type { ConsentDocument } from "@/lib/api/v2/types";
 import { clearLoginExpired } from "@/lib/auth/login-expired";
-import { setMemberTokens, type TokenPair } from "@/lib/auth/token-store";
-import { useResource } from "@/lib/react/use-resource";
+import { getRefreshToken, setMemberTokens, type TokenPair } from "@/lib/auth/token-store";
+import { withPageQueries } from "@/lib/react/page-queries";
 import { useTask } from "@/lib/react/use-task";
 
 import {
@@ -70,7 +71,7 @@ async function storeSession(pair: TokenPair, provider: WebProvider) {
   clearLoginExpired();
   setMemberTokens(pair, { id: "", email: null, status: "active" }, provider);
   const me = await fetchMe().catch(() => null);
-  if (me) {
+  if (me && getRefreshToken() === pair.refresh_token) {
     const { id, email, status, profile } = me;
     setMemberTokens(pair, { id, email, status, name: profile?.name ?? null }, provider);
   }
@@ -93,12 +94,20 @@ async function logIn(input: LoginInput, setStep: SetStep) {
   }
 }
 
+const providersQuery = queryOptions({
+  queryKey: ["auth", "providers"],
+  queryFn: ({ signal }) => fetchProviders(signal),
+  staleTime: 300_000,
+});
+
 /** `known` 은 웹 서버가 미리 받은 로그인 방법이다. 없거나 처음부터 다시 할 때는 브라우저가 묻는다. */
-export function AuthFlow({ mode, naverCallback = false, known }: { mode: Mode; naverCallback?: boolean; known?: string[] }) {
+export const AuthFlow = withPageQueries(AuthFlowContent);
+
+function AuthFlowContent({ mode, naverCallback = false, known }: { mode: Mode; naverCallback?: boolean; known?: string[] }) {
   const [step, setStep] = useState<Step>({ kind: "choose" });
   // 「다른 방법으로」를 펼쳤는지. 로그인에 실패해 처음부터 다시 해도 펼친 채로 둔다.
   const [more, setMore] = useState(false);
-  const answer = useResource(naverCallback ? null : "providers", fetchProviders, "", known ?? null);
+  const answer = useQuery({ ...providersQuery, enabled: !naverCallback, initialData: known });
   const router = useRouter();
   const copy = COPY[mode];
 
@@ -121,12 +130,12 @@ export function AuthFlow({ mode, naverCallback = false, known }: { mode: Mode; n
       return;
     }
     setStep({ kind: "choose" });
-    answer.retry();
+    void answer.refetch();
   }
 
-  const answered = answer.state === "ready" || answer.state === "failed";
+  const answered = !answer.isPending;
   // 200 인데 목록이 아닌 답(중간 장비가 끼운 글 등)은 못 받은 것으로 본다.
-  const providers = answer.state === "ready" && Array.isArray(answer.data) ? webProviders(answer.data) : [];
+  const providers = Array.isArray(answer.data) ? webProviders(answer.data) : [];
   // 첫 번째 제공자가 큰 버튼, 나머지는 「다른 방법으로」 아래. 카카오가 열리면 카카오가 맨 앞에 온다(login-providers.ts TODO).
   const [first, ...rest] = providers.map((provider, index) => {
     const ProviderButton = provider === "google" ? GoogleButton : NaverButton;

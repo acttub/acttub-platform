@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { react, window } from "./dom-setup.mjs";
+import "./fixtures/query-scheduler.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
@@ -23,6 +24,7 @@ registerHooks({
 const { cleanup, fireEvent, render, screen, within } = await import("@testing-library/react");
 const { ConsentSheetHost } = await import("../src/features/consent/consent-sheet.tsx");
 const { analyticsConsentGate } = await import("../src/features/analytics/analytics.tsx");
+const { SessionQueries } = await import("../src/lib/react/page-queries.tsx");
 const { SubscriptionCard } = await import("../src/features/billing/subscription-card.tsx");
 const { SubscribeButton } = await import("../src/features/billing/subscribe-button.tsx");
 const { clearTokens, setMemberTokens } = await import("../src/lib/auth/token-store.ts");
@@ -145,7 +147,7 @@ async function mount(element) {
 
 test("구독 칸: 선택 문서가 빠진 회원에게도 시트가 뜨고, 동의하면 다시 읽어 구독 정보를 보여 준다", async () => {
   const server = serve(["terms", "data_sharing"]);
-  await mount(react.createElement(SubscriptionCard));
+  await mount(react.createElement(SessionQueries, null, react.createElement(SubscriptionCard)));
 
   const dialog = screen.getByRole("dialog", { name: sheetName });
   assert.deepEqual(
@@ -169,7 +171,7 @@ test("구독 칸: 선택 문서가 빠진 회원에게도 시트가 뜨고, 동�
 
 test("구독 칸: 시트를 닫으면 동의 안내와 다시 여는 버튼이 남고, 누르면 시트가 다시 뜬다", async () => {
   serve(["data_sharing"]);
-  await mount(react.createElement(SubscriptionCard));
+  await mount(react.createElement(SessionQueries, null, react.createElement(SubscriptionCard)));
 
   await act(() => fireEvent.click(screen.getByRole("button", { name: "동의 창 닫기" })));
 

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { react } from "./dom-setup.mjs";
+import "./fixtures/query-scheduler.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
@@ -15,7 +16,7 @@ const { act, cleanup, render, screen, fireEvent } = await import("@testing-libra
 const { PrivacyPolicyPage } = await import("../src/features/consent/privacy-policy-page.tsx");
 const { default: PrivacyRoute } = await import("../src/app/privacy/page.tsx");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { loadPrivacyPolicy } = await import("../src/features/consent/privacy-policy.ts");
+const { requirePrivacyPolicy } = await import("../src/features/consent/privacy-policy.ts");
 const { clearTokens, hasGuestSession } = await import("../src/lib/auth/token-store.ts");
 
 const originalFetch = globalThis.fetch;
@@ -110,9 +111,10 @@ test("처리방침 전문을 받아 그리고, 받는 동안에는 스켈레톤�
 });
 
 test("못 받으면 빈 화면 대신 안내와 다시 시도를 보이고, 다시 시도하면 다시 받는다", async () => {
+  const retry = Promise.withResolvers();
   const calls = serve([
     () => jsonResponse({ detail: "internal_server_error" }, 500),
-    () => jsonResponse({ notices: [privacyPolicy] }),
+    () => retry.promise,
   ]);
 
   render(react.createElement(PrivacyPolicyPage, { initial: null }));
@@ -124,7 +126,8 @@ test("못 받으면 빈 화면 대신 안내와 다시 시도를 보이고, 다�
   assert.ok(screen.getByRole("alert").textContent.trim().length > 0);
 
   fireEvent.click(screen.getByRole("button", { name: "다시 시도하기" }));
-  assert.ok(screen.getByRole("status", { name: "개인정보 처리방침을 불러오는 중" }));
+  assert.ok(await screen.findByRole("status", { name: "개인정보 처리방침을 불러오는 중" }));
+  retry.resolve(jsonResponse({ notices: [privacyPolicy] }));
   await settle();
 
   assert.ok(screen.getByText("수탁사와 위탁 업무를 적어요."));
@@ -133,10 +136,18 @@ test("못 받으면 빈 화면 대신 안내와 다시 시도를 보이고, 다�
 
 test("응답에 처리방침이 없으면 빈 페이지 대신 실패로 다룬다", async () => {
   serve([() => jsonResponse({ notices: [] })]);
-  await assert.rejects(loadPrivacyPolicy(), { message: "개인정보 처리방침을 찾지 못했어요. 잠시 뒤 다시 시도해 주세요." });
+  assert.throws(() => requirePrivacyPolicy([]), { message: "개인정보 처리방침을 찾지 못했어요. 잠시 뒤 다시 시도해 주세요." });
 
   render(react.createElement(PrivacyPolicyPage, { initial: null }));
   await settle();
   assert.ok(screen.getByRole("alert"));
   assert.ok(screen.getByRole("button", { name: "다시 시도하기" }));
+});
+
+test("같은 주소를 두 번 서버에서 그릴 때 다른 요청의 본문을 돌려주지 않는다", () => {
+  for (const body of ["첫 전문", "다음 전문"]) {
+    const initial = { ...privacyPolicy, body };
+    const html = renderToStaticMarkup(react.createElement(PrivacyPolicyPage, { initial }));
+    assert.ok(html.includes(body));
+  }
 });

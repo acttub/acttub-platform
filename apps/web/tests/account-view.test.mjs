@@ -4,6 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { react, window } from "./dom-setup.mjs";
+import "./fixtures/query-scheduler.mjs";
 import "./fixtures/features-next-shims.mjs";
 import { tokenPair } from "./fixtures/account-token.mjs";
 
@@ -119,4 +120,29 @@ test("탈퇴가 실패하면 화면을 지우지 않고 버튼 아래에 알리�
   assert.ok(screen.getByText("배우"));
   await act(() => fireEvent.click(screen.getByRole("button", { name: "탈퇴" })));
   assert.equal(attempts, 2);
+});
+
+test("이전 회원의 늦은 비활성 답은 새 회원의 세션을 지우지 않는다", async () => {
+  const late = Promise.withResolvers();
+  serve({ "GET /v2/me": () => late.promise });
+  await open();
+  serve({ "GET /v2/me": () => json({ ...ME, id: "member-2", profile: { name: "다음 사람" } }) });
+  await signInElsewhere("member-2");
+  assert.ok(screen.getByText("다음 사람"));
+  await act(() => late.resolve(json({ detail: "account_deactivated" }, 403)));
+  assert.ok(screen.getByText("다음 사람"));
+});
+
+test("조회 중 한 번 쓰는 토큰 갱신이 503이면 조회부터 반복하지 않는다", async () => {
+  let refreshes = 0;
+  serve({
+    "GET /v2/me": () => json({}, 401),
+    "POST /v2/auth/refresh": () => { refreshes++; return json({}, 503); },
+  });
+  await open();
+  assert.ok(screen.getByRole("button", { name: "다시 시도하기" }));
+  await act(() => {
+    for (const event of ["visibilitychange", "offline", "online"]) window.dispatchEvent(new window.Event(event));
+  });
+  assert.equal(refreshes, 1);
 });

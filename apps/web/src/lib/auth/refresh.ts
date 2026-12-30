@@ -42,6 +42,10 @@ async function refreshInsideLock(failedAccess?: string): Promise<string | null> 
   throw rejection;
 }
 
+// 조회 도중 실패해도 한 번 쓴 회전 토큰으로 POST를 다시 보내지 않는다. 기존 오류와 안내 문구는 보존한다.
+const failedRefresh = new WeakSet<Error>();
+export const isRefreshFailure = (error: Error) => failedRefresh.has(error);
+
 let inFlight: Promise<string | null> | null = null;
 
 async function refreshOnce(failedAccess?: string): Promise<string | null> {
@@ -49,6 +53,9 @@ async function refreshOnce(failedAccess?: string): Promise<string | null> {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   try {
     return await (locks ? locks.request("acttub.refresh", refresh) : refresh());
+  } catch (error) {
+    if (error instanceof Error) failedRefresh.add(error);
+    throw error;
   } finally {
     inFlight = null;
   }

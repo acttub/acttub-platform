@@ -1,14 +1,15 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import { fetchBillingMe } from "@/lib/api/v2/billing";
+import { SessionQueries } from "@/lib/react/page-queries";
 import { useBrowserValue } from "@/lib/react/use-browser-value";
-import { useResource } from "@/lib/react/use-resource";
 
 import { cardResultViewOf, resultViewOf, returnStatusOf } from "./billing-flow";
+import { billingQuery } from "./billing-query";
 import { lastCheckoutPurpose } from "./checkout-purpose";
 
 /**
@@ -16,12 +17,21 @@ import { lastCheckoutPurpose } from "./checkout-purpose";
  * 주소의 status 는 참고만 하고 구독과 카드는 서버 상태로 보인다.
  */
 export function BillingResultApp() {
+  return <SessionQueries><BillingResult /></SessionQueries>;
+}
+
+function BillingResult() {
   const router = useRouter();
   const status = returnStatusOf(useBrowserValue(() => window.location.search) ?? "");
   const purpose = useBrowserValue(lastCheckoutPurpose);
   // 못 읽으면 앞서 읽은 상태로 보인다.
-  const { data: me, state, retry } = useResource("billing", (_key, signal) => fetchBillingMe(signal), "");
-  const checking = state === "loading";
+  const { data: me = null, isFetching: checking, refetch } = useQuery({
+    ...billingQuery,
+    enabled: purpose !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   // 카드 바꾸기 창을 그냥 닫았으면 바뀐 것이 없으니 눌렀던 화면으로 돌아간다.
   const backToAccount = purpose === "change_card" && status === "canceled";
@@ -52,7 +62,7 @@ export function BillingResultApp() {
         <button
           type="button"
           disabled={checking}
-          onClick={retry}
+          onClick={() => void refetch()}
           className="mt-4 text-sm font-semibold text-[#4e5968] underline underline-offset-2"
         >
           {checking ? "확인하고 있어요" : "다시 확인하기"}

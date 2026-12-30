@@ -46,7 +46,7 @@ export async function loadPortfolioPage(
     return { kind: "found", portfolio: await getPublicPortfolio(slug, signal) };
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 404) return { kind: "notFound" };
-    // 그 밖의 실패는 그대로 던진다. 화면 문구는 useResource 가 errorMessage 로 만들고,
+    // 그 밖의 실패는 그대로 던진다. 화면 문구는 errorMessage 로 만들고,
     // 끊긴 조회도 거기서 버린다 — 실패를 알리는 길을 여기에 하나 더 두지 않는다.
     throw cause;
   }

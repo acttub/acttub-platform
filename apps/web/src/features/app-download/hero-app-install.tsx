@@ -32,7 +32,7 @@ export function HeroAppInstall() {
 
       <p className="mt-4 text-center text-[15px] font-semibold text-[#4e5968] lg:mt-5 lg:text-left lg:text-base">
         계정이 있나요?{" "}
-        <Link href="/login" className={`rounded font-bold text-[#3268d8] hover:underline ${FOCUS}`}>
+        <Link href="/login" prefetch={false} className={`rounded font-bold text-[#3268d8] hover:underline ${FOCUS}`}>
           로그인
         </Link>
       </p>

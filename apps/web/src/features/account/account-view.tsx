@@ -1,12 +1,13 @@
 "use client";
 
+import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
 import { SubscriptionCard } from "@/features/billing/subscription-card";
 import { TextLink } from "@/features/site/text-link";
 import { fetchMe, logout, withdraw, type Me } from "@/lib/api/v2/auth";
-import { ApiError } from "@/lib/api/v2/errors";
+import { ApiError, errorMessage } from "@/lib/api/v2/errors";
 import { fetchMyInquiries } from "@/lib/api/v2/support";
 import {
   memberProvider,
@@ -16,8 +17,8 @@ import {
   getRefreshToken,
   subscribeAuthChange,
 } from "@/lib/auth/token-store";
+import { SessionQueries } from "@/lib/react/page-queries";
 import { useBrowserValue } from "@/lib/react/use-browser-value";
-import { useResource } from "@/lib/react/use-resource";
 import { useTask } from "@/lib/react/use-task";
 
 import { PROVIDER_NAME, maskEmail } from "./account-format";
@@ -29,29 +30,46 @@ const SECTION = "border-t border-[#edf0f3] pt-10";
 /** 내 계정(SOMA-834). 로그인하지 않았으면 로그인 안내만 보이고, 아래 삭제 안내는 누구에게나 보인다. */
 export function AccountView() {
   // 다른 탭에서 로그인한 사람이 바뀌면 앞사람의 정보를 버리고 처음부터 다시 그린다.
-  return <AccountOfSession key={useBrowserValue(sessionOwner, subscribeAuthChange)} />;
+  return <SessionQueries><AccountOfSession /></SessionQueries>;
 }
 
 /** 계정을 읽고, 상단 메뉴의 「<이름> 님」도 채운다(로그인 때 이름을 못 받았거나 앱에서 바꾼 경우). */
 async function loadMe(provider: string, signal: AbortSignal): Promise<Me> {
-  const asked = sessionOwner();
-  const me = await fetchMe();
-  // 묻는 사이에 로그인한 사람이 바뀌었으면 이 답은 버린다. 화면은 AccountView 가 다시 그린다.
-  if (signal.aborted || sessionOwner() !== asked) return new Promise(() => {});
+  const owner = sessionOwner();
+  const me = await fetchMe(signal);
+  // 화면을 떠나 취소된 조회는 상단 메뉴도 바꾸지 않는다.
+  signal.throwIfAborted();
   const access = getAccessToken();
   const refresh = getRefreshToken();
-  if (access && refresh) {
+  if (access && refresh && sessionOwner() === owner) {
     const { id, email, status } = me;
     setMemberTokens({ access_token: access, refresh_token: refresh }, { id, email, status, name: me.profile?.name ?? null }, provider);
   }
   return me;
 }
 
+function accountQuery(provider: string | null) {
+  return queryOptions({
+    queryKey: ["account", provider],
+    queryFn: provider ? ({ signal }) => loadMe(provider, signal) : skipToken,
+  });
+}
+
+const inquiriesQuery = queryOptions({
+  queryKey: ["account", "inquiries"],
+  queryFn: ({ signal }) => fetchMyInquiries(signal),
+});
+
+const marketingQuery = queryOptions({
+  queryKey: ["account", "marketing"],
+  queryFn: ({ signal }) => loadMarketing(signal),
+});
+
 function AccountOfSession() {
   // null = 아직 브라우저를 못 봤다(서버 그림), "" = 회원 아님, 그 밖 = 로그인한 제공자.
   const provider = useBrowserValue(() => memberProvider() ?? "", subscribeAuthChange);
   const withdrawn = useBrowserValue(() => new URLSearchParams(window.location.search).get("withdrawn") === "1");
-  const account = useResource(provider || null, loadMe, "계정 정보를 불러오지 못했어요.");
+  const account = useQuery(accountQuery(provider));
 
   if (provider === "" && withdrawn) {
     return (
@@ -85,18 +103,18 @@ function AccountOfSession() {
       </section>
     );
   }
-  if (account.state === "failed") {
+  if (account.isLoadingError) {
     // 잠깐의 실패에 다시 로그인하라고 하지 않는다. 로그인이 정말 풀린 401 만 로그인으로 보낸다.
-    const loginAgain = account.cause instanceof ApiError && account.cause.status === 401;
+    const loginAgain = account.error instanceof ApiError && account.error.status === 401;
     return (
       <section role="alert">
-        <p className="text-base">{account.message}</p>
+        <p className="text-base">{errorMessage(account.error, "계정 정보를 불러오지 못했어요.")}</p>
         {loginAgain ? (
           <TextLink href="/login?next=/account" className="mt-3 inline-block">
             다시 로그인하기
           </TextLink>
         ) : (
-          <button type="button" onClick={account.retry} className="mt-3 font-semibold text-[#3182f6]">
+          <button type="button" onClick={() => void account.refetch()} className="mt-3 font-semibold text-[#3182f6]">
             다시 시도하기
           </button>
         )}
@@ -117,8 +135,8 @@ function AccountOfSession() {
 
 function MemberAccount({ me, provider }: { me: Me; provider: string }) {
   // 둘 다 못 읽으면 그 칸만 숨긴다. 문의하기 링크는 남는다.
-  const inquiries = useResource("inquiries", (_key, signal) => fetchMyInquiries(signal), "").data;
-  const marketing = useResource("marketing", (_key, signal) => loadMarketing(signal), "").data;
+  const inquiries = useQuery(inquiriesQuery).data;
+  const marketing = useQuery(marketingQuery).data;
   const [confirming, setConfirming] = useState(false);
   const signOut = useTask(async () => {
     await logout().catch(() => undefined);
@@ -222,11 +240,13 @@ function MemberAccount({ me, provider }: { me: Me; provider: string }) {
 }
 
 function MarketingSwitch({ loaded }: { loaded: Marketing }) {
-  const [on, setOn] = useState(loaded.on);
+  const client = useQueryClient();
+  const { on } = loaded;
   const change = useTask(
     async () => {
       await saveMarketing(loaded.documentIds, !on);
-      setOn(!on);
+      await client.cancelQueries(marketingQuery);
+      client.setQueryData(marketingQuery.queryKey, { ...loaded, on: !on });
     },
     () => "바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.",
   );

@@ -1,12 +1,13 @@
 "use client";
 
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { TextLink } from "@/features/site/text-link";
-import { ApiError } from "@/lib/api/v2/errors";
+import { ApiError, errorMessage } from "@/lib/api/v2/errors";
 import { getPgReviewResult, logoutPgReview, type PgReviewResult } from "@/lib/api/v2/pg-review";
-import { useResource } from "@/lib/react/use-resource";
+import { withPageQueries } from "@/lib/react/page-queries";
 
 import { describeResult } from "./pg-review-flow";
 
@@ -22,34 +23,36 @@ const TONE_CLASS = {
   neutral: "bg-[#f2f4f6] text-[#4e5968]",
 } as const;
 
-export function PgReviewResultApp() {
+function reviewResultQuery(asked: number | null) {
+  return queryOptions({
+    queryKey: ["pg-review", "result", asked],
+    enabled: asked !== null,
+    queryFn: ({ signal }) => getPgReviewResult(signal),
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchIntervalInBackground: true,
+    refetchInterval: ({ state }) => {
+      // 첫 답도 한 번으로 센다. 요청이 끝나야 다음 3초를 재고, 실패하면 수동 확인만 남긴다.
+      if (state.fetchStatus !== "idle" || state.status !== "success" || !state.data) return false;
+      return state.dataUpdateCount <= MAX_POLLS && describeResult(state.data).polling ? POLL_MS : false;
+    },
+  });
+}
+
+export const PgReviewResultApp = withPageQueries(PgReviewResultAppContent);
+
+function PgReviewResultAppContent() {
   // 직접 다시 확인하면 늘려 처음부터 읽는다. 저절로 다시 읽는 동안에는 앞의 결과를 그대로 보인다.
   const [asked, setAsked] = useState(0);
   const [loggedOut, setLoggedOut] = useState(false);
-  const polls = useRef(0);
-  const read = useResource(
-    `${asked}`,
-    (_key, signal) => getPgReviewResult(signal),
-    "결과를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.",
-  );
-
-  const { retry } = read;
-  const polling = read.state === "ready" && describeResult(read.data).polling;
-  useEffect(() => {
-    if (!polling || polls.current >= MAX_POLLS) return;
-    const timer = window.setTimeout(() => {
-      polls.current += 1;
-      retry();
-    }, POLL_MS);
-    return () => window.clearTimeout(timer);
-  }, [polling, retry]);
+  const read = useQuery(reviewResultQuery(loggedOut ? null : asked));
 
   function refresh() {
-    polls.current = 0;
     setAsked(asked + 1);
   }
 
-  const signedOut = read.state === "failed" && read.cause instanceof ApiError && [401, 403].includes(read.cause.status);
+  const signedOut = read.error instanceof ApiError && [401, 403].includes(read.error.status);
   return (
     <main className="ph-no-capture mx-auto min-h-dvh w-full max-w-3xl px-6 py-12 sm:py-16" data-ph-no-capture>
       <p className="text-sm font-semibold text-[#3182f6]">ACTTUB 결제 심사용 화면</p>
@@ -62,9 +65,9 @@ export function PgReviewResultApp() {
               로그인 화면으로
             </TextLink>
           </section>
-        ) : read.state === "failed" ? (
+        ) : read.isLoadingError ? (
           <section role="alert" className="rounded-3xl border border-[#e5e8eb] bg-white p-6">
-            <p className="text-base leading-7 text-[#4e5968]">{read.message}</p>
+            <p className="text-base leading-7 text-[#4e5968]">{errorMessage(read.error, "결과를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.")}</p>
             <button type="button" onClick={refresh} className="mt-4 min-h-11 font-semibold text-[#3182f6] underline underline-offset-4">
               다시 불러오기
             </button>

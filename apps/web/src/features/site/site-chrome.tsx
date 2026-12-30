@@ -142,7 +142,12 @@ export function SiteFooter({ showBadges = true }: { showBadges?: boolean }) {
                 <ul className="mt-3 space-y-2.5">
                   {Object.entries(links).map(([label, href]) => (
                     <li key={href}>
-                      <Link href={href} className={`rounded text-sm text-[#6b7684] transition hover:text-[#191f28] ${FOCUS}`}>
+                      {/* 소개·블로그에서 계정과 약관 화면의 조회 코드까지 미리 받지 않는다. */}
+                      <Link
+                        href={href}
+                        prefetch={["/account", "/signup", "/terms", "/privacy"].includes(href.split("#")[0]) ? false : null}
+                        className={`rounded text-sm text-[#6b7684] transition hover:text-[#191f28] ${FOCUS}`}
+                      >
                         {label}
                       </Link>
                     </li>
