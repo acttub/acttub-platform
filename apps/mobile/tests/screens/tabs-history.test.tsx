@@ -1,6 +1,6 @@
 import { within, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import HistoryScreen from '@/app/(tabs)/history';
+import HistoryScreen from '@/app/history';
 import { api } from '@/lib/api';
 import type { PracticeGroup } from '@/lib/practice/types';
 

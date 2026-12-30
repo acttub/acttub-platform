@@ -57,7 +57,7 @@ test('practice.poster: 묶음 썸네일은 가장 최근 회차 중 사진이 �
 });
 
 test('practice.list: 연습 기록 목록은 썸네일이 있으면 사진을, 없으면 원래 아이콘을 보인다(홈 최근 연습 줄은 pen P1.1에서 뺐다)', () => {
-  for (const file of ['app/(tabs)/history.tsx']) {
+  for (const file of ['app/history.tsx']) {
     const src = read(file);
     assert.match(src, /groupPoster\(/, file);
     assert.match(src, /<Image\s+source=\{\{ uri: [a-zA-Z.]+\.uri, cacheKey: [a-zA-Z.]+\.cacheKey \}\}/, file);
@@ -65,7 +65,7 @@ test('practice.list: 연습 기록 목록은 썸네일이 있으면 사진을, �
 });
 
 test('practice.history: 연습 기록은 영상 목록처럼 왼쪽에 큰 16:9 사진, 두 줄 제목, 사진 위 회차 배지다', () => {
-  const src = read('app/(tabs)/history.tsx');
+  const src = read('app/history.tsx');
   assert.match(src, /aspectRatio: 16 \/ 9/);
   assert.match(src, /styles\.rowTitle\} numberOfLines=\{2\}/);
   assert.match(src, /<Text style=\{styles\.thumbBadgeText\}>\{row\.count\}<\/Text>/);

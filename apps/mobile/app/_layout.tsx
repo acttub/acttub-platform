@@ -520,6 +520,11 @@ function RootNavigator() {
           name="(tabs)"
           options={({ route }) => ({ headerShown: false, title: tabBackTitle(getFocusedRouteNameFromRoute(route)) })}
         />
+        {/* 연습 기록 — 머리는 화면이 NavHeader 로 그린다. */}
+        <Stack.Screen name="history" options={{ title: t('history.title'), headerShown: false }} />
+        {/* 예전 리딩·코칭 탭 주소 — 연습 탭으로 넘기기만 해서 머리를 그리지 않는다. */}
+        <Stack.Screen name="reading/index" options={{ headerShown: false }} />
+        <Stack.Screen name="coaching" options={{ headerShown: false }} />
         <Stack.Screen name="upload" options={{ title: t('stack.upload') }} />
         <Stack.Screen name="talk" options={{ title: t('talk.title') }} />
         <Stack.Screen name="coach-other" options={{ title: t('coachOther.title') }} />

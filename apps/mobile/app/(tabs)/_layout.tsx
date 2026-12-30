@@ -27,6 +27,8 @@ const TAB_EVENT_NAME: Record<string, string> = {
  *
  * iOS 는 글자 없는 아이콘 탭, 안드로이드는 아이콘 아래 탭 이름(디자인 시스템 「의도된 차이」). 탭마다 화면 읽기 이름(tabBarAccessibilityLabel)과
  * 누름 기록 이름(ph-label)을 단다(SOMA-770 피드백 9). 탭을 누르면 tab_select { tab } 을 남긴다.
+ *
+ * 이 폴더에는 탭바에 보이는 화면만 둔다. expo-router 58 부터 숨긴 탭(`href: null`)을 열면 첫 탭인 홈으로 되돌린다.
  */
 export default function TabLayout() {
   const tabBarStyle = useTabBarStyle();
@@ -49,7 +51,7 @@ export default function TabLayout() {
   });
 
   return (
-    // 뒤로가기는 들어온 순서대로 돌아간다. 기본값(firstRoute)은 숨긴 탭(지난 연습)에서도 홈으로 보낸다.
+    // 뒤로가기는 들어온 순서대로 돌아간다. 기본값(firstRoute)은 어느 탭에서든 홈으로 보낸다.
     <Tabs
       backBehavior="history"
       screenOptions={{
@@ -94,12 +96,6 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen name="profile" options={{ ...tab('profile'), lazy: !warm.has('profile'), tabBarIcon: tabIcon('person-outline', t('tabs.profile')) }} />
-      {/* 기록·예전 촬영 자리는 탭바에서 빠졌지만 라우트는 남겨 다른 화면에서 접근 가능하게 둔다. */}
-      <Tabs.Screen name="history" options={{ href: null }} />
-      {/* 예전 리딩·코칭 탭 주소 — 연습 탭의 그쪽으로 넘긴다(서버 공지 버튼·옛 딥링크). */}
-      <Tabs.Screen name="reading" options={{ href: null }} />
-      <Tabs.Screen name="coaching" options={{ href: null }} />
-      <Tabs.Screen name="record" options={{ href: null }} />
     </Tabs>
   );
 }

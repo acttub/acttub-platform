@@ -39,7 +39,7 @@ test('안드로이드는 네이티브 뒤로 버튼에 꺾쇠 그림만 씌우�
   assert.doesNotMatch(android.slice(0, android.indexOf('}>')), /headerLeft/);
 });
 
-test('탭끼리의 뒤로가기는 들어온 순서대로 돌아간다 — 기본값은 숨긴 탭(지난 연습)에서도 홈으로 보낸다', () => {
+test('탭끼리의 뒤로가기는 들어온 순서대로 돌아간다 — 기본값은 어느 탭에서든 홈으로 보낸다', () => {
   assert.match(read('app/(tabs)/_layout.tsx'), /<Tabs\s+backBehavior="history"/);
 });
 
