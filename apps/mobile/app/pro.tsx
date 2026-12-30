@@ -113,14 +113,28 @@ export default function ProScreen() {
     if (monthlyPrice && !yearlyPrice) setPlan('monthly');
   }, [monthlyPrice, yearlyPrice]);
   const planPrice = purchase.prices[plan];
+  // 본문이 하단 고정 바 위 자리보다 길면(작은 화면·큰 글자) 압축 배치로 바꾼다(SOMA-1419): 기본 마스코트와 빈칸 최소 높이를 빼고
+  // 친구 초대 띠를 요금제 바로 아래 스크롤 본문으로 옮겨, 첫 화면에 연·월 구독 카드와 가격이 가려지지 않게 한다. 한도에 걸려 들어온
+  // 안내 상자는 들어온 이유라 남긴다. 한 번 바뀌면 이 화면에서는 되돌리지 않는다(줄어든 본문으로 다시 재면 배치가 왔다 갔다 한다).
+  const [compact, setCompact] = useState(false);
+  const fit = useRef({ view: 0, content: 0 });
+  const measure = (part: 'view' | 'content', height: number) => {
+    fit.current[part] = height;
+    const { view, content } = fit.current;
+    if (!compact && view > 0 && content > view + 1) setCompact(true);
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
       <NavHeader left={<NavBackButton phLabel="pro_back" onPress={() => router.back()} />} />
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView
+        contentContainerStyle={styles.body}
+        testID="pro-body"
+        onLayout={(e) => measure('view', e.nativeEvent.layout.height)}
+        onContentSizeChange={(_w, h) => measure('content', h)}>
         {context.hero ? (
-          <View style={styles.hero}>
+          <View style={styles.hero} testID="pro-hero">
             <Image source={context.hero.mascot} style={MASCOT_SIZE.card} contentFit="contain" cachePolicy="memory-disk" />
             <View style={styles.heroText}>
               <Text style={styles.heroTitle}>{t(context.hero.title)}</Text>
@@ -128,8 +142,10 @@ export default function ProScreen() {
             </View>
           </View>
         ) : (
-          <Image source={state.kind === 'already_pro' ? MASCOT.jump : context.mascot} style={styles.mascot} contentFit="contain"
-            cachePolicy="memory-disk" />
+          !compact && (
+            <Image source={state.kind === 'already_pro' ? MASCOT.jump : context.mascot} style={styles.mascot} contentFit="contain"
+              cachePolicy="memory-disk" testID="pro-mascot" />
+          )
         )}
         <Text style={styles.title} accessibilityRole="header">{t(context.title)}</Text>
         <View style={styles.benefits}>
@@ -140,7 +156,7 @@ export default function ProScreen() {
             </View>
           ))}
         </View>
-        <View style={styles.flex} />
+        <View style={[styles.flex, compact && styles.flexCompact]} />
         {state.kind === 'already_pro' && (
           <View style={styles.alreadyPro}>
             <Text style={styles.alreadyProText}>{t('pro.alreadyPro')}</Text>
@@ -150,11 +166,13 @@ export default function ProScreen() {
         {selling && state.kind !== 'prices_failed' && (
           <PlanPicker plan={plan} prices={purchase.prices} deal={purchase.deal} onPick={setPlan} disabled={state.kind === 'busy'} />
         )}
+        {/* 압축 배치는 친구 초대 띠를 하단 고정 바 대신 요금제 바로 아래(스크롤 본문)에 둔다 — 고정 바가 요금 카드를 가린다(SOMA-1419). */}
+        {compact && selling && canSell && <InviteProStrip proChecked />}
       </ScrollView>
       {selling && (
         <CtaBar>
           {/* 결제를 망설이는 자리의 다른 길 — 친구 초대(SOMA-1270). 무료 회원(canSell)이고 초대가 열려 있을 때만 보인다. */}
-          {canSell && <InviteProStrip proChecked />}
+          {!compact && canSell && <InviteProStrip proChecked />}
           {state.kind === 'failed' && <InlineErrorLine message={state.message} />}
           {/* 해지 방법은 결제를 망설이는 자리, 결제 버튼 바로 위에 둔다. */}
           <Text style={styles.legalText}>{Platform.OS === 'ios' ? t('pro.cancelIos') : t('pro.cancelAndroid')}</Text>
@@ -258,6 +276,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
   body: { flexGrow: 1, paddingHorizontal: space.gutter, paddingTop: space[3], paddingBottom: space[4], gap: space[4] },
   flex: { flex: 1, minHeight: space[6] },
+  flexCompact: { minHeight: 0 },
   hero: {
     flexDirection: 'row',
     alignItems: 'center',
