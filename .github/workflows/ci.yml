@@ -66,16 +66,6 @@ jobs:
         if: steps.changes.outputs.web == 'true'
         run: pnpm install --frozen-lockfile
 
-      # 커밋한 웹 API 타입이 apps/api/spec/openapi.json 의 생성 결과와 같은지 본다. 생성물은 build·typecheck 가 읽는다.
-      - name: 웹 API 타입
-        if: steps.changes.outputs.web == 'true'
-        run: |
-          pnpm --filter web generate:v2-schema
-          git diff --exit-code -- apps/web/src/lib/api/v2-schema.d.ts || {
-            echo "::error file=apps/web/src/lib/api/v2-schema.d.ts::apps/api/spec/openapi.json 의 생성 결과와 다르다. pnpm --filter web generate:v2-schema 로 다시 만들어 커밋한다(손으로 고치지 않는다)."
-            exit 1
-          }
-
       - name: Lint
         if: steps.changes.outputs.web == 'true'
         run: pnpm lint
@@ -575,6 +565,11 @@ jobs:
         working-directory: apps/mobile
         run: npm ci
 
+      # 웹 API 타입은 커밋하지 않는다. 없으면 응답 타입이 모두 any 가 되어 타입에 기대는 규칙이 약해진다.
+      - name: 웹 API 타입
+        if: env.SONAR_TOKEN != ''
+        run: pnpm --filter web generate:v2-schema
+
       # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: env.SONAR_TOKEN != ''
@@ -590,7 +585,7 @@ jobs:
           mkdir -p coverage-reports
           for app in web mobile; do
             for f in "coverage-reports/coverage-$app"/*lcov.info; do
-              [ -f "$f" ] && sed -i "s#^SF:#SF:apps/$app/#" "$f"
+              [ -f "$f" ] && sed -i -e "s#^SF:#SF:apps/$app/#" -e 's#^SF:apps/[a-z]*/\.\./\.\./#SF:#' "$f"
             done
           done
           find coverage-reports -type f

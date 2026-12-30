@@ -7,8 +7,10 @@
  * Sentry에 직접 보내는 이유는 이 경계에서 잡힌 에러가 자동으로는 올라가지 않기
  * 때문이다. React가 이미 처리한 것으로 보아 다시 던지지 않는다.
  */
-import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
+
+import { isSentryEnabled } from "@/lib/observability/sentry-shared";
+
 import { PretendardStylesheet } from "./pretendard-stylesheet";
 
 import "./globals.css";
@@ -21,7 +23,8 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    if (!isSentryEnabled()) return;
+    import("@/lib/observability/sentry-browser").then((sentry) => sentry.captureException(error), () => {});
   }, [error]);
 
   return (

@@ -27,18 +27,22 @@ RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
 # store 를 BuildKit 캐시 마운트에 두면 반복 빌드에서 패키지를 다시 받지 않는다. 마운트가 다른
 # 파일시스템이라 pnpm 이 하드링크 대신 복사하는 것은 의도된 동작이다.
 RUN --mount=type=cache,id=acttub-pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter web --store-dir /pnpm/store
+    pnpm install --frozen-lockfile --filter web... --store-dir /pnpm/store
 
 # ── build: prebuild(Pretendard) → next build(standalone) ───────────────────────────────────────
 FROM deps AS build
 COPY apps/web apps/web
+# 앱과 함께 쓰는 규칙과 운영 미리보기도 쓰는 블로그 마크다운.
+COPY packages/shared packages/shared
 # /admissions/[id] 의 정적 경로 목록은 빌드 때 모노레포의 원본을 직접 읽는다
 # (src/features/admissions/university-ids.ts → ../api/src/main/resources/admissions/notices.json).
-# 웹 빌드가 apps/api 에서 읽는 유일한 파일이라 이것만 들인다(루트 .dockerignore 의 예외와 짝).
+# API 타입은 prebuild 가 openapi.json 에서 만든다. 웹 빌드가 apps/api 에서 읽는 것은 이 둘뿐이다(루트 .dockerignore 의 예외와 짝).
 COPY apps/api/src/main/resources/admissions/notices.json apps/api/src/main/resources/admissions/
+COPY apps/api/spec/openapi.json apps/api/spec/
 # 아래 ARG 는 이 스테이지의 RUN 에만 env 로 들어간다. 런타임 스테이지에는 남지 않는다.
 ARG API_ORIGIN=http://api:8080
 ARG NEXT_PUBLIC_SITE_URL=
@@ -46,6 +50,8 @@ ARG NEXT_PUBLIC_SENTRY_DSN=
 ARG NEXT_PUBLIC_SENTRY_ENV=
 ARG NEXT_PUBLIC_POSTHOG_KEY=
 ARG NEXT_PUBLIC_APP_COMMIT=
+# 네이버 웹 로그인의 Client ID. 비면 웹에 네이버 버튼이 나오지 않는다.
+ARG NEXT_PUBLIC_NAVER_CLIENT_ID=
 # 웹 Pro 결제(SOMA-818). "true" 면 /pricing 의 구독 버튼이 토스 정기결제로, 내 계정에 구독 상태·해지가 보인다.
 # 서버 BILLING_WEB_ENABLED 가 꺼져 있으면 버튼은 "준비 중" 안내만 낸다.
 ARG NEXT_PUBLIC_BILLING_WEB_ENABLED=
@@ -61,7 +67,7 @@ ENV NEXT_PUBLIC_API_BASE_URL=
 RUN test -n "$NEXT_PUBLIC_APP_COMMIT" \
  || { echo "build-arg NEXT_PUBLIC_APP_COMMIT 이 비어 있다 — Sentry release 이름이 된다" >&2; exit 1; }
 WORKDIR /app/apps/web
-# pnpm build = prebuild(scripts/prepare-public-assets.mjs) → next build --webpack.
+# pnpm build = prebuild(scripts/prepare-public-assets.mjs·generate:v2-schema) → next build --webpack.
 RUN --mount=type=cache,id=acttub-next-cache,target=/app/apps/web/.next/cache \
     pnpm build
 

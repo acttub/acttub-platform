@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import "./mount-probe.mjs";
+import "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 registerHooks({
@@ -30,8 +30,7 @@ const PRIVATE_PAGES = [
   ["p/page.tsx", "포트폴리오"],
   ["pg-review/page.tsx", "ACTTUB Pro 테스트 결제 (심사용)"],
   ["pg-review/result/page.tsx", "ACTTUB Pro 테스트 결제 결과 (심사용)"],
-  ["go/[os]/[surface]/page.tsx", "스토어로 이동 중"],
-  ["go/[os]/[surface]/[source]/page.tsx", "스토어로 이동 중"],
+  ["go/[os]/[surface]/[[...source]]/page.tsx", "스토어로 이동 중"],
 ];
 
 for (const [page, title] of PRIVATE_PAGES) {

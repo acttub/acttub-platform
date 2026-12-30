@@ -1,85 +1,67 @@
-import { isGuestTransferred, responseError } from "../api/v2/errors";
+import { responseError } from "../api/v2/errors";
 import type { RefreshTokenResponse } from "../api/v2/types";
-import { postAuth } from "./auth-request";
-import { endGuestSession } from "./guest-session";
+import { send } from "./auth-request";
 import { markLoginExpired } from "./login-expired";
 import { clearTokens, getAccessToken, getRefreshToken, isMemberSession, setTokens } from "./token-store";
 
-let refreshInFlight: Promise<string | null> | null = null;
-
 async function refreshInsideLock(failedAccess?: string): Promise<string | null> {
   const currentAccess = getAccessToken();
-  if (failedAccess !== undefined && currentAccess !== failedAccess) {
-    return currentAccess;
-  }
+  if (failedAccess !== undefined && currentAccess !== failedAccess) return currentAccess;
 
   // 회전 토큰은 락을 획득한 뒤 최대한 늦게 읽어야 다른 탭의 승자를 재사용할 수 있다.
   const sentRefresh = getRefreshToken();
-  if (!sentRefresh) return endGuestSession();
-
-  const { response, payload } = await postAuth("/v2/auth/refresh", "토큰 갱신", {
-    refresh_token: sentRefresh,
-  });
-  if (response.status === 401 || response.status === 422) {
-    const latestRefresh = getRefreshToken();
-    if (latestRefresh !== sentRefresh) {
-      // 다른 탭이 먼저 회전에 성공했다. 저장된 새 access를 채택하고 세션을 끝내지 않는다.
-      return getAccessToken();
-    }
-    // 앱으로 옮겨진 게스트다. 새 게스트로 이어 가지 않게 사유를 그대로 던진다 —
-    // 공용 클라이언트는 null 이면 하려던 일을 새 게스트로 잇는다.
-    const rejection = responseError(response, payload);
-    if (isGuestTransferred(rejection)) {
-      endGuestSession("transferred");
-      throw rejection;
-    }
-    // 웹 회원의 로그인이 풀렸다. 새 게스트로 몰래 이어 가지 않고 다시 로그인하라고 알린다 —
-    // null 을 돌려주면 공용 클라이언트가 하려던 일을 새 게스트로 잇는다.
-    if (isMemberSession()) {
-      clearTokens();
-      markLoginExpired();
-      throw rejection;
-    }
-    return endGuestSession();
+  if (!sentRefresh) {
+    clearTokens();
+    return null;
   }
 
-  if (!response.ok) {
-    throw responseError(response, payload);
+  const body = { refresh_token: sentRefresh };
+  const { response, payload } = await send("/v2/auth/refresh", { method: "POST", body }, "토큰 갱신");
+  const refused = response.status === 401 || response.status === 422;
+  // 그 사이 다른 탭이 먼저 회전했거나 게스트가 끝났다. 저장된 것을 채택하고, 늦은 답으로 덮거나 끝내지 않는다.
+  const superseded = getRefreshToken() !== sentRefresh;
+  if (superseded && (response.ok || refused)) return getAccessToken();
+  if (response.ok) {
+    const tokens = payload as RefreshTokenResponse;
+    setTokens(tokens);
+    return tokens.access_token;
   }
 
-  // 요청 도중 게스트가 끝났거나 다른 회전이 끝났다면 늦은 응답으로 최신 세션을 덮지 않는다.
-  if (getRefreshToken() !== sentRefresh) {
-    return getAccessToken();
+  const rejection = responseError(response, payload);
+  if (!refused) {
+    // 다른 기기에서 탈퇴한 계정이다. 저장한 이름과 이메일까지 지운다(client.ts 의 403 과 같다).
+    if (rejection.code === "account_deactivated" && !superseded) clearTokens();
+    throw rejection;
   }
-
-  const tokens = payload as RefreshTokenResponse;
-  setTokens(tokens);
-  return tokens.access_token;
+  const member = isMemberSession();
+  clearTokens();
+  // 이 게스트에는 다시 닿을 수 없다. 웹은 새 게스트를 만들지 않는다(account.guest).
+  if (!member) return null;
+  // 웹 회원의 로그인이 풀렸다. 다시 로그인하라고 알린다.
+  markLoginExpired();
+  throw rejection;
 }
 
-function refreshWithCrossTabLock(failedAccess?: string): Promise<string | null> {
-  if (typeof navigator === "undefined" || !navigator.locks) {
-    return refreshInsideLock(failedAccess);
+// 조회 도중 실패해도 한 번 쓴 회전 토큰으로 POST를 다시 보내지 않는다. 기존 오류와 안내 문구는 보존한다.
+const failedRefresh = new WeakSet<Error>();
+export const isRefreshFailure = (error: Error) => failedRefresh.has(error);
+
+let inFlight: Promise<string | null> | null = null;
+
+async function refreshOnce(failedAccess?: string): Promise<string | null> {
+  const refresh = () => refreshInsideLock(failedAccess);
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  try {
+    return await (locks ? locks.request("acttub.refresh", refresh) : refresh());
+  } catch (error) {
+    if (error instanceof Error) failedRefresh.add(error);
+    throw error;
+  } finally {
+    inFlight = null;
   }
-  const locked = navigator.locks.request<Promise<string | null>>(
-    "acttub.refresh",
-    () => refreshInsideLock(failedAccess),
-  );
-  return locked.then((result) => result);
 }
 
+/** 같은 탭의 요청들은 갱신 하나를 함께 기다리고, 탭 사이에서는 Web Locks 로 한 번에 하나만 돈다. */
 export function refreshAccessToken(failedAccess?: string): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
-
-  const pending = refreshWithCrossTabLock(failedAccess);
-  refreshInFlight = pending;
-  void pending.then(
-    () => {
-      if (refreshInFlight === pending) refreshInFlight = null;
-    },
-    () => {
-      if (refreshInFlight === pending) refreshInFlight = null;
-    },
-  );
-  return pending;
+  return (inFlight ??= refreshOnce(failedAccess));
 }

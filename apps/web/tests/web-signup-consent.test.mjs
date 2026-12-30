@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
 
-const { buildDecisions, canSubmit, consentLines, lineChecked, signupFailureAction, toggleAll, toggleLine } = await import(
+const { allChecked, buildDecisions, canSubmit, consentLines, signupFailureAction, toggle } = await import(
   "../src/features/auth/signup-consent.ts"
 );
 const { inquiryStatusLabel, maskEmail, shortDate } = await import("../src/features/account/account-format.ts");
@@ -37,13 +37,13 @@ test("동의는 네 줄이고 AI 분석은 개인정보 줄에, 광고성 정보
 
 test("처음에는 아무것도 켜져 있지 않고, 필수만 켜면 가입할 수 있다. 선택은 거절로 보낸다", () => {
   const lines = consentLines(DOCS);
-  let state = { choices: {}, ageConfirmed: false };
-  assert.equal(canSubmit(DOCS, state.choices, state.ageConfirmed), false);
-  assert.equal(lines.some((l) => lineChecked(l, state.choices, state.ageConfirmed)), false);
-  state = toggleLine(lines[0], state.choices, state.ageConfirmed);
-  state = toggleLine(lines[1], state.choices, state.ageConfirmed);
-  assert.equal(canSubmit(DOCS, state.choices, state.ageConfirmed), true);
-  const decisions = buildDecisions(DOCS, state.choices);
+  let checked = new Set();
+  assert.equal(canSubmit(DOCS, checked), false);
+  assert.equal(lines.some((l) => allChecked(checked, [l])), false);
+  checked = toggle(checked, [lines[0]]);
+  checked = toggle(checked, [lines[1]]);
+  assert.equal(canSubmit(DOCS, checked), true);
+  const decisions = buildDecisions(DOCS, checked);
   assert.deepEqual(
     Object.fromEntries(decisions.map((d) => [d.document_id, d.action])),
     { terms: "granted", privacy: "granted", ai: "granted", retention: "declined", voice: "declined", mail: "declined", push: "declined" },
@@ -52,13 +52,10 @@ test("처음에는 아무것도 켜져 있지 않고, 필수만 켜면 가입할
 
 test("만 14세 확인 없이는 제출할 수 없고, 모두 동의하기는 켜고 다시 누르면 끈다", () => {
   const lines = consentLines(DOCS);
-  const on = toggleAll(lines, {}, false);
-  assert.equal(on.ageConfirmed, true);
-  assert.equal(canSubmit(DOCS, on.choices, on.ageConfirmed), true);
-  assert.equal(canSubmit(DOCS, on.choices, false), false);
-  const off = toggleAll(lines, on.choices, on.ageConfirmed);
-  assert.deepEqual(off.choices, {});
-  assert.equal(off.ageConfirmed, false);
+  const on = toggle(new Set(), lines);
+  assert.equal(canSubmit(DOCS, on), true);
+  assert.equal(canSubmit(DOCS, new Set(DOCS.map((d) => d.id))), false, "문서에 다 동의해도 만 14세 확인이 없으면 막힌다");
+  assert.equal(toggle(on, lines).size, 0);
 });
 
 test("가입 실패 중 토큰·문서가 낡은 것만 처음부터 다시 시킨다", () => {

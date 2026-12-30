@@ -60,7 +60,11 @@ while IFS= read -r f; do
   case "$f" in
     # apps/web/src/features/admissions 가 빌드 때 notices.json 을 읽는다.
     apps/api/src/main/resources/admissions/*) web=true ;;
-    # web 잡 「웹 API 타입」이 커밋한 v2-schema.d.ts 를 이 파일의 생성 결과와 견준다.
+    # apps/web/tests/consent-document-numbers.test.mjs 가 동의 문서 원문을 읽는다.
+    apps/api/src/main/resources/consent-docs/*) web=true ;;
+    # apps/web/tests/plan-copy.test.mjs 가 화면 요금을 서버 금액과 견준다.
+    apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRules.java) web=true ;;
+    # 웹 빌드와 타입 검사가 이 파일에서 API 타입을 만든다.
     apps/api/spec/openapi.json) web=true ;;
     # apps/web/tests/app-store-links.test.mjs 가 읽는다.
     apps/mobile/app.json|apps/mobile/eas.json) web=true ;;

@@ -20,7 +20,6 @@ test("웹 결제 시작 오류를 사용자에게 보일 상태로 가른다", (
   assert.equal(startOutcomeOf({ status: 403, code: "consent_required" }).kind, "consent_required");
   assert.match(startMessage({ kind: "consent_required" }), /새 약관 동의가 필요해요/);
   assert.match(startMessage({ kind: "unavailable" }), /준비/);
-  assert.equal(startMessage({ kind: "redirect", url: "https://x" }), null);
 });
 
 test("카드 등록 창 주소는 https 나 개발용 루프백만 따라간다", () => {

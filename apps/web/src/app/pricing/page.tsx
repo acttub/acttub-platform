@@ -1,36 +1,45 @@
 import Link from "next/link";
 
 import { WEB_BILLING_ENABLED, WEB_YEARLY_ENABLED } from "@/features/billing/billing-flow";
+import { FeatureList } from "@/features/billing/feature-list";
+import { CANCEL_FAQ, MONTHLY_PRICE, REFUND_SUMMARY, WEB_PLAN_NOTE, YEARLY_NOTE, YEARLY_PRICE } from "@/features/billing/plan-copy";
 import { PlanSubscribe, SubscribeButton } from "@/features/billing/subscribe-button";
+import { FaqItem } from "@/features/help/faq-item";
 import { SiteFooter, SiteHeader } from "@/features/site/site-chrome";
+import { FOCUS } from "@/features/site/ui";
 import { buildNoindexMetadata } from "@/lib/seo/site-metadata";
 
 export const metadata = buildNoindexMetadata("ACTTUB Pro 구독 안내");
 
-/**
- * 요금(/pricing). 가격·해지·환불 조건을 「Pro 구독하기」 바로 아래에 함께 둔다(SOMA-834 웹 개편).
- * 사실은 이전 안내와 /refund 그대로다. 결제 버튼의 행선지(/pg-review)는 결제 작업 쪽이 정하므로 바꾸지 않는다.
- */
-const FOCUS =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4880ee]";
-
 /** 웹 연 구독(SOMA-1068) 빌드인가에 따라 바뀌는 안내 문구. 꺼져 있으면 지금 문구 그대로다. */
-const WEB_PLAN_NOTE = WEB_YEARLY_ENABLED
-  ? "월 구독은 결제일부터 1개월마다, 연 구독은 1년마다 자동결제"
-  : "웹은 월 구독 · 결제일부터 1개월마다 자동결제";
-const YEARLY_NOTE = WEB_YEARLY_ENABLED
-  ? "웹과 앱(App Store·Google Play) 모두 연 32,500원(부가세 포함) 연 구독이 있어요"
-  : "앱(App Store·Google Play)에서는 연 32,500원(부가세 포함) 연 구독도 있어요";
 const WEB_PLANS_ANSWER = WEB_YEARLY_ENABLED ? "웹에서도 월 구독과 연 구독 중에 고를 수 있어요." : "웹은 월 구독만 있어요.";
 
 const FAQ = [
   ["언제부터 결제되나요?", "2026년 11월 1일부터 결제를 시작했어요. 무료 한도는 이 공지 뒤 가입한 회원은 11월 1일부터, 그 전에 가입한 회원은 12월 1일부터 적용해요."],
   ["10월 31일까지 가입했는데 바로 결제해야 하나요?", "아니요. 이 공지 전에 가입했다면 11월 30일까지 무료 한도 없이 무료 회원으로 쓰고, 12월 1일부터 무료 한도가 적용돼요. 카드를 등록하지 않으니 자동으로 결제되지 않아요."],
-  ["앱에서도 결제할 수 있나요?", `iOS 앱은 App Store, Android 앱은 Google Play로 월 구독(3,900원)이나 연 구독(32,500원)을 결제할 수 있어요. ${WEB_PLANS_ANSWER} 한 계정은 한 곳에서만 구독할 수 있어요.`],
+  ["앱에서도 결제할 수 있나요?", `iOS 앱은 App Store, Android 앱은 Google Play로 월 구독(${MONTHLY_PRICE})이나 연 구독(${YEARLY_PRICE})을 결제할 수 있어요. ${WEB_PLANS_ANSWER} 한 계정은 한 곳에서만 구독할 수 있어요.`],
   ["무료 이용자가 자동으로 유료가 되나요?", "현재 무료 이용자가 동의 없이 유료로 전환되지는 않아요."],
-  ["해지하면 바로 Pro를 못 쓰나요?", "자동결제만 해지하면 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요."],
+  [CANCEL_FAQ.q, CANCEL_FAQ.a],
   ["구독을 해지하면 회원 탈퇴가 되나요?", "구독 해지는 회원 탈퇴와 별개예요."],
 ] as const;
+
+const FREE_FEATURES = [
+  "코칭 하루 3회",
+  "리딩 대본 3개 보관 · 같은 대본 반복 연습은 제한 없음",
+  "챌린지 참여·시청·댓글",
+];
+
+const PRO_FEATURES = [
+  "코칭 횟수 제한 없음",
+  "리딩 대본 개수 제한 없음",
+  "상위 AI 모델로 코칭",
+  "습관을 기억하는 코칭 · 회차를 넘어 반복되는 버릇을 짚어 줘요",
+  "더 자세한 코칭 노트 · 장면·대사별 관찰",
+  "리딩 발음 보고서 (Pro 전용)",
+  "리딩 고품질 목소리",
+  "앱 광고 없음",
+  "참여작·댓글·프로필에 Pro 배지",
+];
 
 const COMPARE = [
   ["AI 연기 코칭", "하루 3회", "제한 없음"],
@@ -45,6 +54,12 @@ const COMPARE = [
   ["챌린지 참여·시청·댓글", "무료", "무료 · Pro 배지"],
 ] as const;
 
+const SUBSCRIBE = `mt-5 flex h-[52px] items-center justify-center rounded-[14px] bg-[#4880ee] text-base font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`;
+
+/**
+ * 요금(/pricing). 가격·해지·환불 조건을 「Pro 구독하기」 바로 아래에 함께 둔다(SOMA-834 웹 개편).
+ * 사실은 이전 안내와 /refund 그대로다. 결제 버튼의 행선지(/pg-review)는 결제 작업 쪽이 정하므로 바꾸지 않는다.
+ */
 export default function PricingPage() {
   return (
     <div className="min-h-dvh break-keep bg-white text-[#191f28]">
@@ -53,7 +68,7 @@ export default function PricingPage() {
         <section aria-labelledby="pricing-title" className="pb-6 pt-9 sm:pb-9 sm:pt-16 sm:text-center">
           <p className="text-sm font-extrabold text-[#4880ee]">ACTTUB Pro 구독 안내</p>
           <h1 id="pricing-title" className="mt-2 text-[30px] font-extrabold leading-[1.25] tracking-[-0.035em] sm:text-[46px]">
-            필요한 만큼만,<br className="sm:hidden" /> 월 3,900원
+            필요한 만큼만,<br className="sm:hidden" /> 월 {MONTHLY_PRICE}
           </h1>
           <p className="mt-3 text-[15.5px] text-[#4e5968] sm:text-lg">무료로 시작하고, 더 자주 연습하고 싶을 때 Pro로 바꿔요.</p>
         </section>
@@ -68,11 +83,7 @@ export default function PricingPage() {
             <h2 id="free-title" className="text-lg font-extrabold">무료</h2>
             <p className="mt-2 text-[28px] font-extrabold tracking-[-0.03em] sm:text-[34px]">0원</p>
             <p className="text-[13.5px] text-[#6b7684]">무료 이용 범위</p>
-            <ul className="mt-5 divide-y divide-[#edf0f3] border-t border-[#edf0f3] text-[15.5px] text-[#333d4b]">
-              <li className="py-2.5">코칭 하루 3회</li>
-              <li className="py-2.5">리딩 대본 3개 보관 · 같은 대본 반복 연습은 제한 없음</li>
-              <li className="py-2.5">챌린지 참여·시청·댓글</li>
-            </ul>
+            <FeatureList items={FREE_FEATURES} />
             <p className="mt-4 text-[13.5px] leading-[1.6] text-[#6b7684]">
               이 공지 전에 가입한 회원은 11월 30일까지 무료 한도 없이 쓰고 12월 1일부터 이 범위를 적용해요. 공지 뒤 가입한 회원은 11월 1일부터 바로 적용해요. 카드 등록이 없어 자동으로 결제되지 않아요.
             </p>
@@ -81,43 +92,20 @@ export default function PricingPage() {
           <section aria-labelledby="pro-title" className="flex flex-col rounded-3xl border-2 border-[#4880ee] bg-[#f5f9ff] p-[22px] sm:p-[30px]">
             <h2 id="pro-title" className="text-lg font-extrabold">Pro</h2>
             <p className="mt-2 text-[28px] font-extrabold tracking-[-0.03em] sm:text-[34px]">
-              월 3,900원 <span className="text-base font-semibold text-[#6b7684]">부가세 포함</span>
+              월 {MONTHLY_PRICE} <span className="text-base font-semibold text-[#6b7684]">부가세 포함</span>
             </p>
             <p className="text-[13.5px] text-[#6b7684]">{WEB_PLAN_NOTE}</p>
             <p className="text-[13.5px] text-[#6b7684]">{YEARLY_NOTE}</p>
-            <ul className="mt-5 divide-y divide-[#edf0f3] border-t border-[#edf0f3] text-[15.5px] text-[#333d4b]">
-              <li className="py-2.5">코칭 횟수 제한 없음</li>
-              <li className="py-2.5">리딩 대본 개수 제한 없음</li>
-              <li className="py-2.5">상위 AI 모델로 코칭</li>
-              <li className="py-2.5">습관을 기억하는 코칭 · 회차를 넘어 반복되는 버릇을 짚어 줘요</li>
-              <li className="py-2.5">더 자세한 코칭 노트 · 장면·대사별 관찰</li>
-              <li className="py-2.5">리딩 발음 보고서 (Pro 전용)</li>
-              <li className="py-2.5">리딩 고품질 목소리</li>
-              <li className="py-2.5">앱 광고 없음</li>
-              <li className="py-2.5">참여작·댓글·프로필에 Pro 배지</li>
-            </ul>
+            <FeatureList items={PRO_FEATURES} />
             {WEB_YEARLY_ENABLED ? (
-              <PlanSubscribe
-                className={`mt-5 flex h-[52px] w-full items-center justify-center rounded-[14px] bg-[#4880ee] text-base font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`}
-              >
-                Pro 구독하기
-              </PlanSubscribe>
+              <PlanSubscribe className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</PlanSubscribe>
             ) : WEB_BILLING_ENABLED ? (
-              <SubscribeButton
-                className={`mt-5 flex h-[52px] w-full items-center justify-center rounded-[14px] bg-[#4880ee] text-base font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`}
-              >
-                Pro 구독하기
-              </SubscribeButton>
+              <SubscribeButton className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</SubscribeButton>
             ) : (
-              <Link
-                href="/pg-review"
-                className={`mt-5 flex h-[52px] items-center justify-center rounded-[14px] bg-[#4880ee] text-base font-bold text-white transition hover:bg-[#3268d8] ${FOCUS}`}
-              >
-                Pro 구독하기
-              </Link>
+              <Link href="/pg-review" className={SUBSCRIBE}>Pro 구독하기</Link>
             )}
             <p className="mt-3 text-[13.5px] leading-[1.6] text-[#6b7684]">
-              언제든 다음 자동결제를 해지할 수 있고, 해지해도 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요. 유료 기능을 쓰지 않았다면 결제 후 7일 이내에 전액 환불하고, 이용한 뒤에는 이용한 날짜만큼 빼고 환불해요.
+              언제든 다음 자동결제를 해지할 수 있고, 해지해도 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요. {REFUND_SUMMARY}
             </p>
             <p className="mt-2 text-[13.5px] leading-[1.6] text-[#6b7684]">Pro 배지는 구독 표시이며 배우의 실력이나 자격을 인증하는 표시는 아니에요.</p>
           </section>
@@ -156,13 +144,7 @@ export default function PricingPage() {
           </div>
           <div className="flex-1">
             {FAQ.map(([q, a]) => (
-              <details key={q} className="group border-b border-[#e5e8eb]">
-                <summary className={`flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-base font-bold ${FOCUS}`}>
-                  {q}
-                  <span aria-hidden="true" className="text-[22px] font-normal text-[#8b95a1] transition group-open:rotate-45">+</span>
-                </summary>
-                <p className="pb-5 text-[15.5px] leading-[1.65] text-[#4e5968]">{a}</p>
-              </details>
+              <FaqItem key={q} q={q} a={a} className="" />
             ))}
           </div>
         </section>

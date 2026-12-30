@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Analytics } from "@/features/analytics/analytics";
 import { ConsentSheetHost } from "@/features/consent/consent-sheet";
 import { LoginExpiredNoticeHost } from "@/features/auth/login-expired";
+import { APP_DOWNLOAD_BOOTSTRAP } from "@/lib/app-download/bootstrap.generated";
 import { buildTeamBeaconGuardScript } from "@/lib/analytics/team-beacon-guard";
 import { buildRootMetadata } from "@/lib/seo/site-metadata";
 import { PretendardStylesheet } from "./pretendard-stylesheet";
@@ -16,11 +17,7 @@ const INAPP_ESCAPE = `
   var ua = navigator.userAgent || "";
   if (!/Instagram|FBAN|FBAV|FB_IAB|Threads/i.test(ua)) return;
   if (!/Android/i.test(ua)) return;
-  try {
-    if (new URLSearchParams(location.search).get("ib") === "1") return;
-  } catch (e) {
-    if (/[?&]ib=1(&|$)/.test(location.search)) return;
-  }
+  if (/[?&]ib=1(&|$)/.test(location.search)) return;
   if (navigator.webdriver) return;
   location.replace(
     "intent://" + location.href.split("#")[0].replace(/^https?:\\/\\//, "") +
@@ -40,6 +37,8 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: INAPP_ESCAPE }} />
         {/* 팀 브라우저(?acttub_team=1)의 Cloudflare 비컨만 막는다 — lib/analytics/team-beacon-guard.ts */}
         <script dangerouslySetInnerHTML={{ __html: buildTeamBeaconGuardScript() }} />
+        {/* 링크보다 앞에 둔다 — 누르는 순간 이미 걸려 있어야 스토어로 간다(lib/app-download/bootstrap.ts) */}
+        <script dangerouslySetInnerHTML={{ __html: APP_DOWNLOAD_BOOTSTRAP }} />
         <PretendardStylesheet />
       </head>
       <body className="min-h-full flex flex-col">

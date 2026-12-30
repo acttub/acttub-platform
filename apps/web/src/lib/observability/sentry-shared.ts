@@ -38,8 +38,11 @@ const RELEASE = process.env.NEXT_PUBLIC_APP_COMMIT ?? "unknown";
 const UUID_PATTERN =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
+/** 공개 포트폴리오 주소(`/p/<이름>`, `/v2/public/portfolios/<이름>`)의 이름. UUID가 아니지만 아는 사람만 여는 링크다. */
+const SHARE_SLUG_PATTERN = /(\/(?:p|public\/portfolios)\/)[^/]+/g;
+
 /**
- * 주소에서 쿼리·해시를 떼고 경로의 UUID를 가린다. 절대 주소와 상대 경로 모두 받는다.
+ * 주소에서 쿼리·해시를 떼고 경로의 UUID와 공유 링크의 이름을 가린다. 절대 주소와 상대 경로 모두 받는다.
  *
  * 쿼리를 남기지 않으므로 `toTrackedQuery`처럼 허용 목록을 둘 필요가 없다 — 새 쿼리가
  * 생겨도 자동으로 걸러진다.
@@ -48,44 +51,40 @@ export function scrubUrl(url: string): string {
   if (!url) return url;
   const [beforeHash] = url.split("#");
   const [path] = beforeHash.split("?");
-  return path.replace(UUID_PATTERN, "<id>");
+  return path.replace(UUID_PATTERN, "<id>").replace(SHARE_SLUG_PATTERN, "$1<slug>");
+}
+
+/** 이름이 맞는 칸에 든 주소를 씻는다. 머리말은 이름의 대소문자가 섞여 온다. */
+function scrubFields(names: readonly string[], values: Record<string, unknown> = {}): void {
+  for (const [name, value] of Object.entries(values)) {
+    if (typeof value === "string" && names.includes(name.toLowerCase())) values[name] = scrubUrl(value);
+  }
 }
 
 /**
- * 이벤트에서 주소를 씻는다. `sendDefaultPii:false`가 쿠키·헤더·IP를 이미 막지만,
- * 주소는 그 대상이 아니라서 직접 지워야 한다.
- */
-function scrubRequest(request: { url?: string; query_string?: unknown } | undefined): void {
-  if (!request) return;
-  if (typeof request.url === "string") request.url = scrubUrl(request.url);
-  // 쿼리는 통째로 버린다. 남겨서 얻을 것이 없다.
-  delete request.query_string;
-}
-
-/**
- * 빵부스러기(breadcrumb)에도 주소가 실린다. fetch·xhr·navigation 세 종류가 그렇고,
+ * 빵부스러기(breadcrumb)에도 주소가 실린다. fetch·xhr은 `url`, navigation은 `from`·`to`에 담고,
  * 이 앱은 화면 전환마다 `/v2/*`를 부르므로 실제로 대부분의 부스러기에 주소가 있다.
  */
-export function scrubBreadcrumb<T extends { data?: Record<string, unknown> }>(
-  breadcrumb: T,
-): T {
-  const url = breadcrumb.data?.url;
-  if (typeof url === "string" && breadcrumb.data) {
-    breadcrumb.data.url = scrubUrl(url);
-  }
+export function scrubBreadcrumb<T extends { data?: Record<string, unknown> }>(breadcrumb: T): T {
+  scrubFields(["url", "from", "to"], breadcrumb.data);
   return breadcrumb;
 }
 
 /**
- * 보내기 직전에 이벤트를 씻는다. 주소가 실릴 수 있는 자리를 전부 훑는다.
+ * 보내기 직전에 이벤트를 씻는다. 주소가 실릴 수 있는 자리를 전부 훑는다. `sendDefaultPii:false`가 쿠키·헤더·IP를
+ * 이미 막지만, 주소는 그 대상이 아니라서 직접 지워야 한다.
  */
 export function scrubEvent<
   T extends {
-    request?: { url?: string; query_string?: unknown };
+    request?: { url?: string; query_string?: unknown; headers?: Record<string, string> };
     breadcrumbs?: Array<{ data?: Record<string, unknown> }>;
   },
 >(event: T): T {
-  scrubRequest(event.request);
+  scrubFields(["url"], event.request);
+  // 브라우저 SDK는 바로 앞 화면의 주소를 Referer 헤더로 붙인다.
+  scrubFields(["referer"], event.request?.headers);
+  // 쿼리는 통째로 버린다. 남겨서 얻을 것이 없다.
+  delete event.request?.query_string;
   event.breadcrumbs?.forEach(scrubBreadcrumb);
   return event;
 }

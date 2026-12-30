@@ -24,3 +24,12 @@ export function browserStorage(kind: keyof typeof memory): KeyStore {
     return memory[kind];
   }
 }
+
+/** 저장해 둔 JSON. 없거나 깨졌으면 null. */
+export function storedJson<T>(kind: keyof typeof memory, key: string): T | null {
+  try {
+    return JSON.parse(browserStorage(kind).getItem(key) ?? "null") as T | null;
+  } catch {
+    return null;
+  }
+}

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const { naverAppReturnUrl } = await import("../src/lib/auth/naver-app-return.ts");

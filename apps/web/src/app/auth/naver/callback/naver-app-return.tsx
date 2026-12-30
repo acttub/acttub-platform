@@ -1,17 +1,12 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
 import { naverAppReturnUrl } from "@/lib/auth/naver-app-return";
+import { useBrowserValue } from "@/lib/react/use-browser-value";
 
-function replaceLocation(href: string) {
-  window.location.replace(href);
-}
-
-// 이 페이지의 주소는 바뀌지 않는다. 프리렌더 때는 빈 값이다.
-const subscribe = () => () => {};
-const readSearch = () => window.location.search;
-const serverSearch = () => "";
+// 모듈에 둔다. 그릴 때마다 새로 만들면 아래 effect 가 이동을 되풀이한다.
+const replaceLocation = (href: string) => window.location.replace(href);
 
 /**
  * 네이버가 돌려보낸 값을 앱으로 바로 넘긴다. 프리렌더한 껍데기라 주소의 값은 브라우저에서 읽는다.
@@ -23,18 +18,18 @@ export default function NaverAppReturn({
 }: {
   navigate?: (href: string) => void;
 }) {
-  const href = naverAppReturnUrl(useSyncExternalStore(subscribe, readSearch, serverSearch));
+  const search = useBrowserValue(() => window.location.search);
 
-  // 하이드레이션 첫 렌더의 href 는 프리렌더 값(빈 쿼리)이다. 이동은 실제 주소로 한 번만 한다.
+  // 첫 그리기에는 주소를 아직 모른다. 이동은 실제 주소로 한 번만 한다.
   useEffect(() => {
-    navigate(naverAppReturnUrl(window.location.search));
-  }, [navigate]);
+    if (search !== null) navigate(naverAppReturnUrl(search));
+  }, [navigate, search]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-white px-6">
       <div className="text-center">
         <p className="text-base font-semibold text-[#4e5968]">앱으로 돌아가는 중이에요.</p>
-        <a href={href} className="mt-3 inline-block text-sm font-semibold text-[#3182f6]">
+        <a href={naverAppReturnUrl(search ?? "")} className="mt-3 inline-block text-sm font-semibold text-[#3182f6]">
           앱으로 돌아가기
         </a>
       </div>

@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
+import { react } from "./dom-setup.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
+const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { ContactForm } = await import("../src/features/help/contact-form.tsx");
 const { submitInquiry } = await import("../src/lib/api/v2/support.ts");
 const { INQUIRY_CATEGORY, INQUIRY_TYPES } = await import("../src/features/help/help-content.ts");
 const { clearTokens, setTokens } = await import("../src/lib/auth/token-store.ts");
@@ -26,6 +29,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   globalThis.fetch = originalFetch;
   clearTokens();
 });
@@ -53,4 +57,24 @@ test("화면의 문의 유형은 모두 서버 category 하나에 닿는다", ()
   const categories = INQUIRY_TYPES.map((type) => INQUIRY_CATEGORY[type]);
   assert.equal(categories.every(Boolean), true);
   assert.equal(new Set(categories).size, INQUIRY_TYPES.length);
+});
+
+test("보내지 못하면 적은 내용을 그대로 두고, 그 내용이 담긴 메일 주소를 함께 보여 준다", async () => {
+  // 고객센터 접수가 닿지 않는 답은 상태 코드와 상관없이 같은 안내다.
+  for (const status of [401, 500]) {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: "internal_server_error" }), { status, headers: { "Content-Type": "application/json" } });
+    render(react.createElement(ContactForm));
+    fireEvent.change(screen.getByLabelText("회신 이메일"), { target: { value: input.email } });
+    fireEvent.change(screen.getByPlaceholderText(/어떤 화면에서/), { target: { value: input.body } });
+    fireEvent.click(screen.getByRole("button", { name: "문의 보내기" }));
+
+    const alert = await screen.findByRole("alert");
+    assert.match(alert.textContent, /지금은 보내지 못했어요/);
+    const mailto = new URL(alert.querySelector("a").getAttribute("href"));
+    assert.equal(mailto.protocol, "mailto:");
+    assert.ok(mailto.searchParams.get("body").includes(input.body));
+    assert.equal(screen.getByPlaceholderText(/어떤 화면에서/).value, input.body);
+    cleanup();
+  }
 });
