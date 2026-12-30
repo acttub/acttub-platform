@@ -1,7 +1,7 @@
 import { expect as jestExpect, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { useVideoPlayer } from 'expo-video';
-import { DeviceEventEmitter, Platform, ScrollView, TextInput } from 'react-native';
+import { DeviceEventEmitter, Platform, ScrollView } from 'react-native';
 
 import CoachScreen from '@/app/coach';
 import { logEvent } from '@/lib/analytics';

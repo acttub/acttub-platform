@@ -32,10 +32,19 @@ test('글자가 청크 경계에서 어디가 잘려도 다음 청크와 이어 
   }
 });
 
-test('한 바이트씩 와도 같은 글이 된다', () => {
+test('TextDecoder 없이 한 바이트씩 온 한글·이모지와 빈 data를 이벤트별로 복원한다', () => {
   const decoder = fallbackDecoder();
-  const out = bytes('한글 🎬').map(b => decoder.decode(Uint8Array.of(b))).join('');
-  assert.equal(out, '한글 🎬');
+  const events = [];
+  const parser = createSseParser(event => events.push(event));
+  const body = 'event: delta\r\ndata: {"text":"한글 🎬"}\r\n\r\ndata\n\nevent: done\ndata: {"ok":true}\n\n';
+  for (const byte of bytes(body)) parser.push(decoder.decode(Uint8Array.of(byte)));
+  parser.push(decoder.flush());
+  parser.end();
+  assert.deepEqual(events, [
+    { event: 'delta', data: '{"text":"한글 🎬"}' },
+    { event: 'message', data: '' },
+    { event: 'done', data: '{"ok":true}' },
+  ]);
 });
 
 test('끝에 덜 온 글자가 남은 채 흘려보내면 대체 문자 하나로 끝낸다', () => {

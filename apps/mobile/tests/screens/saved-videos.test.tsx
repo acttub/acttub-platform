@@ -1,9 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import SavedVideosScreen from '@/app/saved-videos';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
+import { dropTouched, keptMode, keptRead } from '@/lib/kept-reads';
+import { resetLastReads } from '@/lib/last-reads';
+import { screenApi } from '@/lib/screen-api';
 import { entryCard } from '../helpers/challenge-card';
 
 const mockRouter = { back: jest.fn(), push: jest.fn() };
@@ -27,6 +30,7 @@ const savedB = entryCard({ id: 's2', author: { name: '민재', user_id: 'u3', ph
 const mineA = entryCard({ id: 'm1', author: { name: '나', user_id: 'me', photo_url: null }, caption: '첫 도전', is_mine: true });
 
 beforeEach(() => {
+  resetLastReads();
   jest.clearAllMocks();
   mockParams = {};
   listSaved.mockResolvedValue({ entries: [savedA, savedB], my_entry_count: 1, saved_count: 2, next_cursor: null });
@@ -133,15 +137,24 @@ test('불러오기가 그 밖의 이유로 실패하면 InlineError 로 알리�
 
 test('탭의 수는 받은 만큼이 아니라 전체 수이고, 끝까지 내리면 21번째부터 이어 받는다', async () => {
   const more = entryCard({ id: 's21', author: { name: '하린', user_id: 'u9', photo_url: null }, caption: '스물한 번째' });
+  const entries = [savedA, savedB, ...Array.from({ length: 18 }, (_, i) => entryCard({ id: 's' + (i + 3) }))];
+  const pending = Promise.withResolvers<void>();
   listSaved
-    .mockResolvedValueOnce({ entries: [savedA, savedB], my_entry_count: 34, saved_count: 21, next_cursor: 'cur-2' })
-    .mockResolvedValueOnce({ entries: [savedB, more], my_entry_count: 34, saved_count: 21, next_cursor: null });
+    .mockResolvedValueOnce({ entries, my_entry_count: 34, saved_count: 21, next_cursor: 'cur-2' })
+    .mockImplementationOnce(async () => {
+      await pending.promise;
+      return { entries: [savedB, more], my_entry_count: 34, saved_count: 21, next_cursor: null };
+    });
   await render(<SavedVideosScreen />);
   expect(await screen.findByRole('tab', { name: '저장한 영상 21' })).toBeSelected();
   expect(screen.getByRole('tab', { name: '내 영상 34' })).toBeOnTheScreen();
 
   await fireEvent(screen.getByTestId('saved-videos-list'), 'endReached');
-  expect(await screen.findByText('스물한 번째')).toBeOnTheScreen();
+  await fireEvent(screen.getByTestId('saved-videos-list'), 'endReached');
+  expect(listSaved).toHaveBeenCalledTimes(2);
+  await act(async () => pending.resolve());
+  // 2열 목록은 첫 10행까지만 그리므로 11행은 목록에 넘긴 데이터로 확인한다.
+  await waitFor(() => expect(screen.getByTestId('saved-videos-list').props.data).toEqual([...entries, more]));
   expect(listSaved).toHaveBeenLastCalledWith('cur-2');
   expect(screen.getAllByText('3 · 민재')).toHaveLength(1);
 
@@ -155,4 +168,112 @@ test('한 탭을 못 받아도 다른 탭은 보인다', async () => {
   expect(await screen.findByText('눈빛 참고')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('tab', { name: '내 영상 1' }));
   expect(screen.getByText('저장한 영상을 불러오지 못했어요')).toBeOnTheScreen();
+});
+
+/** api-request와 같이 화면용 GET만 보관한다. 모의 서버까지 간 요청만 센다. */
+function videoServer() {
+  const saved = jest.fn(async () => ({ entries: [savedA, savedB], my_entry_count: 1, saved_count: 2, next_cursor: null }));
+  const mine = jest.fn(async () => ({ entries: [mineA], next_cursor: null }));
+  const read = <T,>(path: string, ask: () => Promise<T>) => {
+    const mode = keptMode();
+    return mode ? keptRead(mode, path, path, ask, JSON.stringify) : ask();
+  };
+  listSaved.mockImplementation(() => read('/v2/me/saved-entries', saved));
+  listMine.mockImplementation(() => read('/v2/me/challenge-entries', mine));
+  return { saved, mine, calls: () => [saved.mock.calls.length, mine.mock.calls.length] };
+}
+
+test('열 때 두 목록을 받고 탭 전환과 30초 안 재진입은 재사용한다. 만료 뒤에는 지난 답부터 보인다', async () => {
+  jest.useFakeTimers();
+  try {
+    const server = videoServer();
+    const first = await render(<SavedVideosScreen />);
+    await screen.findByText('눈빛 참고');
+    expect(server.calls()).toEqual([1, 1]);
+    await fireEvent.press(screen.getByRole('tab', { name: '내 영상 1' }));
+    expect(await screen.findByText('첫 도전')).toBeOnTheScreen();
+    expect(server.calls()).toEqual([1, 1]);
+    await first.unmount();
+    jest.setSystemTime(Date.now() + 29_000);
+    const second = await render(<SavedVideosScreen />);
+    await screen.findByText('눈빛 참고');
+    expect(server.calls()).toEqual([1, 1]);
+    await second.unmount();
+
+    jest.setSystemTime(Date.now() + 2_000);
+    const pending = Promise.withResolvers<void>();
+    server.saved.mockImplementationOnce(async () => {
+      await pending.promise;
+      return { entries: [savedB], my_entry_count: 1, saved_count: 1, next_cursor: null };
+    });
+    await render(<SavedVideosScreen />);
+    await screen.findByText('눈빛 참고');
+    expect(server.calls()).toEqual([2, 2]);
+    await act(async () => {
+      pending.resolve();
+      await jest.advanceTimersByTimeAsync(50);
+    });
+    expect(screen.queryByText('눈빛 참고')).not.toBeOnTheScreen();
+    expect(screen.getByRole('tab', { name: '저장한 영상 1' })).toBeSelected();
+    expect(server.calls()).toEqual([2, 2]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each([true, false])('저장 풀기는 응답 전에 반영하고 실패 때만 저장 목록을 다시 받는다 (성공 %s)', async (ok) => {
+  const server = videoServer();
+  const sent = Promise.withResolvers<void>();
+  saveEntry.mockImplementationOnce(() => {
+    dropTouched('/v2/entries/s1/save', sent.promise);
+    return sent.promise;
+  });
+  await render(<SavedVideosScreen />);
+  await screen.findByText('눈빛 참고');
+  await fireEvent.press(screen.getAllByRole('button', { name: '저장' })[0]);
+  expect(screen.queryByText('눈빛 참고')).not.toBeOnTheScreen();
+  expect(screen.getByRole('tab', { name: '저장한 영상 1' })).toBeSelected();
+  expect(server.calls()).toEqual([1, 1]);
+  await act(async () => {
+    if (ok) sent.resolve();
+    else sent.reject(new ApiError(404, 'gone'));
+  });
+  expect(saveEntry).toHaveBeenCalledTimes(1);
+  if (ok) {
+    expect(screen.queryByText('눈빛 참고')).not.toBeOnTheScreen();
+    expect(server.calls()).toEqual([1, 1]);
+  } else {
+    expect(await screen.findByText('이 영상은 더 이상 볼 수 없어요.')).toBeOnTheScreen();
+    expect(await screen.findByText('눈빛 참고')).toBeOnTheScreen();
+    expect(server.calls()).toEqual([2, 1]);
+  }
+});
+
+test('다른 화면에서 저장을 바꾸거나 계정이 바뀌면 다시 열 때 첫 쪽을 새로 받는다', async () => {
+  const server = videoServer();
+  const first = await render(<SavedVideosScreen />);
+  await screen.findByText('눈빛 참고');
+  await first.unmount();
+  dropTouched('/v2/entries/s1/save');
+  server.saved.mockResolvedValue({ entries: [savedB], my_entry_count: 1, saved_count: 1, next_cursor: null });
+  const second = await render(<SavedVideosScreen />);
+  await screen.findByText('3 · 민재');
+  expect(screen.queryByText('눈빛 참고')).not.toBeOnTheScreen();
+  expect(server.calls()).toEqual([2, 2]);
+  await second.unmount();
+  resetLastReads();
+  server.saved.mockResolvedValue({ entries: [], my_entry_count: 0, saved_count: 0, next_cursor: null });
+  await render(<SavedVideosScreen />);
+  await screen.findByText('아직 저장한 영상이 없어요');
+  expect(screen.queryByText('3 · 민재')).not.toBeOnTheScreen();
+  expect(server.calls()).toEqual([3, 3]);
+});
+
+test('프로필이 방금 받은 두 목록을 그대로 쓴다', async () => {
+  const server = videoServer();
+  await Promise.all([screenApi.listSavedEntries(), screenApi.listMyChallengeEntries()]);
+  expect(server.calls()).toEqual([1, 1]);
+  await render(<SavedVideosScreen />);
+  await screen.findByText('눈빛 참고');
+  expect(server.calls()).toEqual([1, 1]);
 });

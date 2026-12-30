@@ -11,6 +11,10 @@ const [babel, options] = expo.transform['\\.[jt]sx?$'];
 const compiler = [require.resolve('babel-plugin-react-compiler'), { target: '19', panicThreshold: 'none' }];
 module.exports = {
   ...expo,
+  // ESM으로만 배포되는 eventsource-parser도 Expo의 Babel 변환을 거친다.
+  transformIgnorePatterns: expo.transformIgnorePatterns.map(pattern =>
+    pattern.replace('/node_modules/(?!', '/node_modules/(?!eventsource-parser/|'),
+  ),
   transform: {
     [sources]: [babel, { ...options, plugins: [compiler] }],
     ...expo.transform,

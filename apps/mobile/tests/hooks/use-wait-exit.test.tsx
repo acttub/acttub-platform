@@ -2,7 +2,6 @@ import { StackActions, useNavigation } from 'expo-router/react-navigation';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router, Stack, Tabs, useLocalSearchParams } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
-import React from 'react';
 import { Pressable, Text } from 'react-native';
 
 import { useWaitExit } from '@/hooks/use-wait-exit';

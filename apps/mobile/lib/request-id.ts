@@ -2,8 +2,8 @@
 export function newRequestId(): string {
   const cryptoApi = globalThis.crypto;
   if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
-  const part = () => Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
-  return `${part()}${part()}-${part()}-4${part().slice(1)}-${part()}-${part()}${part()}${part()}`;
+  const part = (base = 0, width = 0x10000) => (base + Math.floor(Math.random() * width)).toString(16).padStart(4, '0');
+  return `${part()}${part()}-${part()}-4${part().slice(1)}-${part(0x8000, 0x4000)}-${part()}${part()}${part()}`;
 }
 
 /** 한 번의 시도 — 보낸 요청 id 와 그때 본문의 지문. */

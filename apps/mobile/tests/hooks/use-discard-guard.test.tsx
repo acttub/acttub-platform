@@ -1,7 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { type Href, router, Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
-import React from 'react';
 import { Pressable, Text } from 'react-native';
 
 import { useDiscardGuard } from '@/hooks/use-discard-guard';
