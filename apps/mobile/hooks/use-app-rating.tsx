@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { palette } from '@/constants/palette';
@@ -36,31 +36,17 @@ async function save(state: ReturnType<typeof parseRatingState>) {
 /**
  * 앱 평가 요청 카드 (SOMA-494, SOMA-821에서 아래 시트를 화면 안 카드로 바꿨다) — AI 코칭 2번·대본 완주 2번마다(7일 간격·최대 3번) 묻는다.
  *
- * `after(event, proceed)`: 사건을 세고, 물을 때가 아니면 곧바로 `proceed` 를 부른다. 물을 때면
- * 카드를 보이고, 남기기·나중에 어느 쪽이든 카드가 접힌 뒤 `proceed` 를 부른다.
+ * `after(event)`: 사건을 세고, 물을 때면 카드를 보인다. 남기기·나중에 어느 쪽이든 카드가 접힌다.
  * `element` 는 팝업이 아니라 부르는 화면이 스크롤 안 알맞은 자리(완료·정리 내용 아래)에 끼워 넣는 인라인 카드다. 안 물을 땐 null.
  */
 export function useAppRating() {
   const [visible, setVisible] = useState(false);
-  const proceedRef = useRef<(() => void) | null>(null);
 
-  const close = useCallback(() => {
-    setVisible(false);
-    const proceed = proceedRef.current;
-    proceedRef.current = null;
-    proceed?.();
-  }, []);
-
-  const after = useCallback(async (event: RatingEvent, proceed?: () => void) => {
+  const after = useCallback(async (event: RatingEvent) => {
     const now = Date.now();
     const { state, ask } = recordEvent(await load(), event, now);
-    if (!ask) {
-      await save(state);
-      proceed?.();
-      return;
-    }
-    await save(afterAsk(state, now));
-    proceedRef.current = proceed ?? null;
+    await save(ask ? afterAsk(state, now) : state);
+    if (!ask) return;
     logEvent('app_rating_prompt', { trigger: event.kind });
     setVisible(true);
   }, []);
@@ -70,13 +56,12 @@ export function useAppRating() {
     logEvent('app_rating_accept', {});
     setVisible(false);
     await openStoreReview();
-    close();
-  }, [close]);
+  }, []);
 
   const later = useCallback(() => {
     logEvent('app_rating_later', {});
-    close();
-  }, [close]);
+    setVisible(false);
+  }, []);
 
   const element = visible ? (
     <View style={styles.card} testID="app-rating-card">

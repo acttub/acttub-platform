@@ -7,8 +7,8 @@ import { useAppDialog } from '@/components/app-dialog';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { api, type MemoryField, type MemoryItem } from '@/lib/api';
 import {
-  MEMORY_FIELDS,
   MEMORY_VALUE_MAX,
+  memoryFields,
   memoryValueTooLong,
 } from '@/lib/practice/memory';
 import { Button } from '@/components/ui/buttons';
@@ -24,7 +24,7 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 /**
  * 코치가 나에 대해 기억하는 것 — 배우가 보고 고치는 화면.
  *
- * 코치는 확인 연습 1·3·6·9회에 대화에서 알아낸 것을 여기에 쌓고, 다음 연습을 시작할 때
+ * 코치는 연습이 끝날 때마다 대화에서 알아낸 것을 여기에 쌓고, 다음 연습을 시작할 때
  * 이걸 읽는다. 그래서 **틀린 내용을 되돌릴 수 있는 유일한 자리**가 이 화면이다.
  * 없으면 잘못 적힌 기억이 이후 모든 대화의 전제로 남는다.
  *
@@ -33,16 +33,8 @@ import { SkeletonRows } from '@/components/ui/skeleton';
  * - **누가 적었는지** — 내가 고친 칸은 코치가 다시 덮지 않는다는 걸 알아야
  *   고치는 의미가 생긴다.
  *
- * 성별·나이는 0.1.0에서 프로필로 옮겼다(practice.memory) — 코치는 그것을 추론하지 않고, 이
- * 화면은 연습에서 나온 넷(목표·막히는 지점·화법 둘)만 다룬다. 값은 1,000자까지다.
+ * 성별·나이는 0.1.0에서 프로필로 옮겼다(practice.memory) — 코치는 그것을 추론하지 않는다. 값은 1,000자까지다.
  */
-
-const FIELDS: { field: MemoryField; label: string; hint: string; placeholder: string }[] = MEMORY_FIELDS.map((field) => ({
-  field,
-  label: translate(`memory.fields.${field}.label`),
-  hint: translate(`memory.fields.${field}.hint`),
-  placeholder: translate(`memory.fields.${field}.ph`),
-}));
 
 export default function MemoryScreen() {
   const router = useRouter();
@@ -176,7 +168,8 @@ export default function MemoryScreen() {
           {intro}
           {!hasAny && <InlineEmpty title={translate('memory.emptyTitle')} description={translate('memory.emptyBody')} />}
 
-          {FIELDS.map(({ field, label, hint, placeholder }) => {
+          {memoryFields(Object.keys(items)).map((field) => {
+            const label = translate(`memory.fields.${field}.label`);
             const item = items[field];
             const draft = drafts[field] ?? '';
             const dirty = draft.trim() !== (item?.value ?? '');
@@ -192,13 +185,13 @@ export default function MemoryScreen() {
                     <Text style={styles.tagEmpty}>{translate('memory.tagEmpty')}</Text>
                   )}
                 </View>
-                <Text style={styles.hint}>{hint}</Text>
+                <Text style={styles.hint}>{translate(`memory.fields.${field}.hint`)}</Text>
 
                 <TextField
                   style={styles.input}
                   value={draft}
                   onChangeText={(t) => setDrafts((d) => ({ ...d, [field]: t }))}
-                  placeholder={placeholder}
+                  placeholder={translate(`memory.fields.${field}.ph`)}
                   accessibilityLabel={label}
                   multiline
                   maxLength={MEMORY_VALUE_MAX}

@@ -190,9 +190,8 @@ export function InviteCard() {
       const reason = redeemFailReason(e);
       setFailure(reason);
       logEvent('invite_redeem_fail', { reason });
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   // 초대받은 쪽 보상을 기다리는 중이면 그 문구를 먼저 보이고, 초대한 쪽 보상(reward_count)을 받았으면 받은 문구를 같이 보인다.

@@ -4,6 +4,8 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { Linking, Platform, Share as SystemShare } from 'react-native';
 import Share, { Social } from 'react-native-share';
 
+import { trackTemporaryDeviceFile } from '@/lib/account-files';
+
 import { shareKakaoFeed } from '../../modules/kakao-share/index.ts';
 import { INSTAGRAM_STORE_URL, ShareError, type VideoDeps } from './share.ts';
 
@@ -39,6 +41,7 @@ export const videoDeps: VideoDeps = {
     removeOldShareFiles();
     const target = new File(Paths.cache, `${SHARE_FILE_PREFIX}${Date.now()}.mp4`);
     const file = await File.downloadFileAsync(url, target);
+    await trackTemporaryDeviceFile(file.uri);
     return { uri: file.uri, size: typeof file.size === 'number' ? file.size : null };
   },
   remove: (uri) => {

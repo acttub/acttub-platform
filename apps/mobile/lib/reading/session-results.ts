@@ -4,7 +4,7 @@
  * 화면은 그 어절 표시대로 원문을 노랗게 칠하고 아래에 말한 것을 보인다(components/diff-text).
  */
 import { errorCode } from '../api-request.ts';
-import { isPermanentSaveError } from './progress-queue.ts';
+import { isPermanentFailure } from '../stored-queue.ts';
 import type { DifferentLine, ProgressBody, ProgressResponse, ScriptLine, SessionDetail } from './types.ts';
 
 /**
@@ -26,13 +26,15 @@ export function reportCompletion(
     if (!body.complete) return send(body);
     try {
       const saved = await send(body);
+      // 서버가 더 큰 순번을 알아 이 저장을 무시했다 — 큐가 번호를 올려 다시 보내므로 그 답을 기다린다.
+      if (saved.progress_seq > body.progress_seq) return saved;
       deps.onView({ kind: 'ready', lines: saved.different_lines });
       return saved;
     } catch (error) {
       if (errorCode(error) === 'session_closed') {
         void deps.fetchDetail().then((detail) => deps.onView(detail ? { kind: 'ready', lines: detail.different_lines } : { kind: 'later' }));
       } else {
-        deps.onView({ kind: isPermanentSaveError(error) ? 'hidden' : 'later' });
+        deps.onView({ kind: isPermanentFailure(error) ? 'hidden' : 'later' });
       }
       throw error;
     }

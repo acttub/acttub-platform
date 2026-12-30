@@ -19,6 +19,7 @@ import { useWaitExit } from '@/hooks/use-wait-exit';
 import { logEvent } from '@/lib/analytics';
 import { pendingAnalysisStore } from '@/lib/analysis-storage';
 import { api } from '@/lib/api';
+import { errorStatus } from '@/lib/api-request';
 import { useAuth } from '@/lib/auth';
 import { translate as t, translateList } from '@/lib/i18n';
 import { localCopyFor } from '@/lib/library/library-runner';
@@ -34,11 +35,23 @@ import {
   watchAnalysis,
 } from '@/lib/practice/analysis-run';
 import { startPractice } from '@/lib/practice/session-state';
-import { inProgressPracticeId } from '@/lib/practice/start';
+import { resolveStartFailure } from '@/lib/practice/start-session';
 import type { PracticeDetail, PracticeStatus } from '@/lib/practice/types';
 import { previewVideoSource } from '@/lib/preview-video';
 import { newRequestId } from '@/lib/request-id';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
+
+/**
+ * 다시 볼 영상. 폰에 사본이 있으면 그것이고, 없을 때만 서버에 재생 주소를 묻는다. 대화가 닫힌 회차는 영상을 방금 지웠을 수
+ * 있어(「분석 끝나면 영상 바로 지우기」) 사본이 있어도 서버에 묻고, 지웠다고 하면 보이지 않는다.
+ */
+async function watchableVideo({ video_id, stage }: PracticeDetail): Promise<{ videoUri: string; playbackUrl: string | null }> {
+  const copy = video_id ? await localCopyFor(video_id).catch(() => null) : null;
+  if (!video_id || (copy && stage !== 'closed')) return { videoUri: copy ?? '', playbackUrl: null };
+  const video = await api.getVideo(video_id).catch(() => null);
+  if (video?.purged_at) return { videoUri: '', playbackUrl: null };
+  return { videoUri: copy ?? '', playbackUrl: video?.playback_url ?? null };
+}
 
 /**
  * 코치 화면의 「영상 보는 중」(practice.analyze, SOMA-778). 옛 A10 분석 화면을 대화 화면 안으로 옮겼다.
@@ -68,6 +81,8 @@ export function CoachWaiting({
   const [status, setStatus] = useState<PracticeStatus | null>(null);
   const [detail, setDetail] = useState<PracticeDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 다시 시도하다 영상이 이미 지워진 것을 알았다 — 같은 영상으로는 더 할 수 없다. */
+  const [videoGone, setVideoGone] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stage, setStage] = useState(0);
@@ -90,6 +105,13 @@ export function CoachWaiting({
   // 프로필·홈에서 바로 연 하던 코칭이면 들어온 탭으로 돌아간다(SOMA-1002).
   const leave = useWaitExit(!error && Platform.OS !== 'ios', '/practice?mode=coaching', undefined, { backToTabBelow: true });
 
+  /** 앱을 다시 켤 때 이 회차로 돌아오지 않게 한다. */
+  const forgetPending = useCallback(async () => {
+    const handle = pendingHandleRef.current;
+    pendingHandleRef.current = null;
+    if (handle) await pendingAnalysisStore.remove(handle).catch(() => undefined);
+  }, []);
+
   /** 분석이 끝났다. 장면·재생 주소를 받아 대화를 연다. */
   const enterCoach = useCallback(
     async (analysis: 'ready' | 'partial' | null, signal: AbortSignal) => {
@@ -99,11 +121,8 @@ export function CoachWaiting({
         if (!signal.aborted) setError(t('analyzing.statusUnavailable'));
         return;
       }
-      const localUri = loaded.video_id && !loaded.video_purged ? await localCopyFor(loaded.video_id).catch(() => null) : null;
-      if (pendingHandleRef.current) {
-        await pendingAnalysisStore.remove(pendingHandleRef.current).catch(() => undefined);
-        pendingHandleRef.current = null;
-      }
+      const video = await watchableVideo(loaded);
+      await forgetPending();
       const notice = analysis ? analysisPartialNotice(analysis) : null;
       if (notice) await alert({ title: t('analysis.partialTitle'), message: notice });
       if (signal.aborted) {
@@ -121,8 +140,7 @@ export function CoachWaiting({
           character: loaded.scene.character ?? '',
           goal: loaded.scene.goal ?? '',
         },
-        videoUri: localUri ?? '',
-        playbackUrl: loaded.playback_url ?? null,
+        ...video,
       });
       // 말로 하는 회차는 분석을 하지 않았으므로 분석·광고 전환으로 집계하지 않는다.
       if (analysis && loaded.video_id) {
@@ -131,7 +149,7 @@ export function CoachWaiting({
       }
       onReadyRef.current();
     },
-    [alert, practiceId],
+    [alert, forgetPending, practiceId],
   );
 
   /** 상태를 읽기 시작한다. 이미 읽고 있으면 그것을 멈추고 지금 상태부터 다시 읽는다. */
@@ -181,23 +199,26 @@ export function CoachWaiting({
       router.replace('/upload');
       return;
     }
+    // 앱을 껐다 켜도 이 회차로 돌아온다(진행 중 회차는 하나다).
+    const remembered = user?.id
+      ? pendingAnalysisStore
+          .save(user.id, practiceId)
+          .then((handle) => {
+            pendingHandleRef.current = handle;
+          })
+          .catch(() => undefined)
+      : Promise.resolve();
     void api
       .getPractice(practiceId)
       .then(async (loaded) => {
         setDetail(loaded);
-        const localUri = loaded.video_id && !loaded.video_purged ? await localCopyFor(loaded.video_id).catch(() => null) : null;
-        setVideoUri(localUri ?? loaded.playback_url ?? null);
+        const video = await watchableVideo(loaded);
+        setVideoUri(video.videoUri || video.playbackUrl);
       })
-      .catch(() => undefined);
-    // 앱을 껐다 켜도 이 회차로 돌아온다(진행 중 회차는 하나다).
-    if (user?.id) {
-      void pendingAnalysisStore
-        .save({ schemaVersion: 2, owner: user.id, practice_id: practiceId }, practiceId)
-        .then((handle) => {
-          pendingHandleRef.current = handle;
-        })
-        .catch(() => undefined);
-    }
+      .catch((error) => {
+        // 지워졌거나 내 것이 아닌 회차다(옛 링크로 들어올 수 있다). 다음에 앱을 켤 때 돌아오지 않게 한다.
+        if (errorStatus(error) === 404) void remembered.then(forgetPending);
+      });
     return () => {
       controllerRef.current?.abort();
       controllerRef.current = null;
@@ -260,10 +281,7 @@ export function CoachWaiting({
     controllerRef.current?.abort();
     try {
       await cancelAnalysis(practiceId, (id) => api.cancelPractice(id));
-      if (pendingHandleRef.current) {
-        await pendingAnalysisStore.remove(pendingHandleRef.current).catch(() => undefined);
-        pendingHandleRef.current = null;
-      }
+      await forgetPending();
       finishedRef.current = true;
       logEvent('analysis_cancelled', {});
       router.dismissTo('/(tabs)');
@@ -272,14 +290,12 @@ export function CoachWaiting({
     } finally {
       setStopping(false);
     }
-  }, [confirm, practiceId, router, stopping]);
+  }, [confirm, forgetPending, practiceId, router, stopping]);
 
   /** 실패한 회차를 다시 시도한다 — 새 작업이 생기고 stage 가 analyzing 으로 돌아간다. */
   const retry = useCallback(async () => {
     if (!practiceId || retrying) return;
-    const recovery = analysisRecoveryAction(status);
-    if (recovery === 'none') return;
-    if (recovery === 'reload') {
+    if (analysisRecoveryAction(status) === 'reload') {
       void run();
       return;
     }
@@ -295,10 +311,12 @@ export function CoachWaiting({
       if (code === 'analysis_not_failed') {
         retryRequestId.current = null;
         void run();
+      } else if (code === 'video_not_ready') {
+        setVideoGone(true);
+        setError(t('start.videoGone'));
       } else if (code === 'practice_in_progress') {
-        const groups = await api.listPracticeGroups().catch(() => null);
-        const open = groups ? inProgressPracticeId(groups.groups, detail?.root_id ?? practiceId) : null;
-        if (open) router.replace({ pathname: '/coach', params: { practiceId: open } });
+        const next = await resolveStartFailure(e, detail?.root_id ?? practiceId);
+        if (next.go === 'coach') router.replace({ pathname: '/coach', params: { practiceId: next.practiceId } });
         else setError(t('start.inProgressBody'));
       } else if (code === 'guest_daily_analysis_limit') {
         setError(t('start.dailyLimit'));
@@ -315,7 +333,7 @@ export function CoachWaiting({
 
   const jobStatus = status?.job?.status ?? 'pending';
   const stageText = jobStatus === 'pending' ? t('analyzing.queued') : translateList('analyzing.stages')[stage];
-  const recovery = analysisRecoveryAction(status);
+  const recovery = videoGone ? 'new_video' : analysisRecoveryAction(status);
 
   // 실패는 말풍선 안 빨간 글 대신 StatusScreen/Error — 할 수 있는 행동 하나, 나가기는 머리의 뒤로.
   if (error) {
@@ -324,11 +342,13 @@ export function CoachWaiting({
         <Stack.Screen options={{ title: t('coach.fallbackTitle'), headerShadowVisible: false }} />
         <StatusScreen
           title={t('analyzing.errorTitle')}
-          body={`${error} ${recovery !== 'none' ? t('analyzing.errorBody') : ''}`.trim()}
+          body={recovery === 'reload' || recovery === 'reanalyze' ? `${error} ${t('analyzing.errorBody')}` : error}
           primary={
-            recovery !== 'none'
-              ? { label: t('common.retry'), onPress: () => void retry(), loading: retrying, phLabel: 'analyzing_retry' }
-              : { label: t('analyzing.leaveLater'), onPress: () => router.dismissTo('/(tabs)'), phLabel: 'analyzing_leave_later' }
+            recovery === 'none'
+              ? { label: t('analyzing.leaveLater'), onPress: () => router.dismissTo('/(tabs)'), phLabel: 'analyzing_leave_later' }
+              : recovery === 'new_video'
+                ? { label: t('uploadFlow.other'), onPress: () => void forgetPending().then(() => router.replace('/upload')), phLabel: 'analyzing_new_video' }
+                : { label: t('common.retry'), onPress: () => void retry(), loading: retrying, phLabel: 'analyzing_retry' }
           }
         />
         {dialog}

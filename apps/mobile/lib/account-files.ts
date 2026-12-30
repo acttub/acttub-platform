@@ -2,8 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, Paths } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { createDeviceFileLedger } from './device-files';
-import { isSpeechFileName, isSpeechFileOfScript } from './reading/tts/speech-file';
+import { ACCOUNT_CACHE_DIRECTORIES, RECORDING_DIRECTORIES, createDeviceFileLedger, isRecordingFileName, isVideoFileName } from './device-files';
+import { isSpeechFileOfScript, voiceFilesToDrop } from './reading/tts/speech-file';
 
 /**
  * 이 기기에 만든 계정 자료 파일(account.withdraw). 무엇을 언제 지우는지는 device-files 가 정하고,
@@ -31,12 +31,41 @@ export const sweepDeviceFiles = ledger.sweep;
 /** 탈퇴 — 장부의 파일을 전부 지운다. */
 export const purgeDeviceFiles = ledger.purge;
 
-/** 대본을 읽어 준 음성 합성 파일들(reading/tts/engine 이 캐시 폴더에 만든다). */
-export async function listSpeechFiles(): Promise<string[]> {
+/** 캐시 폴더에서 이름이 맞는 파일과, `folders` 안의 파일 전부. 없거나 못 읽는 폴더는 빈 것으로 본다. */
+async function listCacheFiles(matches: (name: string) => boolean, folders: readonly string[]): Promise<string[]> {
+  const root = FileSystem.cacheDirectory;
+  if (!root) return [];
+  const namesIn = (directory: string) => FileSystem.readDirectoryAsync(directory).catch((): string[] => []);
+  const inFolders = await Promise.all(folders.map(async (folder) => (await namesIn(`${root}${folder}/`)).map((name) => `${root}${folder}/${name}`)));
+  return [...(await namesIn(root)).filter(matches).map((name) => root + name), ...inFolders.flat()];
+}
+
+/** 탈퇴 때 지울 캐시 파일 — 읽어 준 목소리, 내 대사 녹음, 찍거나 고른 영상·사진, 고른 대본. */
+export function listAccountCacheFiles(): Promise<string[]> {
+  return listCacheFiles((name) => name.startsWith('reading-') || isRecordingFileName(name) || isVideoFileName(name), ACCOUNT_CACHE_DIRECTORIES);
+}
+
+/** 내 대사 녹음 파일들. 아직 못 올린 것도 들어 있다. */
+export function listRecordingFiles(): Promise<string[]> {
+  return listCacheFiles(isRecordingFileName, RECORDING_DIRECTORIES);
+}
+
+/** 앱을 켤 때 부른다 — 리딩 목소리 파일이 상한을 넘으면 오래된 것부터 지운다. 실패하면 다음에 켤 때 다시 한다. */
+export async function trimVoiceFiles(): Promise<void> {
   const directory = FileSystem.cacheDirectory;
-  if (!directory) return [];
-  const names = await FileSystem.readDirectoryAsync(directory);
-  return names.filter(isSpeechFileName).map((name) => directory + name);
+  if (!directory) return;
+  try {
+    const names = (await FileSystem.readDirectoryAsync(directory)).filter((name) => name.startsWith('reading-'));
+    const files = await Promise.all(
+      names.map(async (name) => {
+        const info = await FileSystem.getInfoAsync(directory + name);
+        return { name, bytes: info.exists ? info.size : 0, madeAt: info.exists ? info.modificationTime : 0 };
+      }),
+    );
+    for (const name of voiceFilesToDrop(files)) await deleteDeviceFile(directory + name);
+  } catch {
+    // 캐시라 못 지워도 앱은 그대로 돈다.
+  }
 }
 
 /** 보관함의 기기 복사본 폴더. 촬영본을 여기에 복사해 두고 업로드 대기 큐가 올린다(practice.record). */

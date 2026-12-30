@@ -31,7 +31,7 @@ const noop = () => undefined;
 const modal = () => screen.container.queryAll((node) => typeof node.props.onRequestClose === 'function')[0];
 const entry = { id: 'e1', is_mine: true, published_at: '2026-10-20T00:00:00Z', playback_url: 'https://v/1.mp4', authorName: '지성' };
 const CASES = [
-  ['챌린지 댓글(흰 바탕)', 'dark', <ChallengeCommentsSheet key="c" visible entryId="e1" onClose={noop} onReport={noop} onCountChange={noop} />],
+  ['챌린지 댓글(흰 바탕)', 'dark', <ChallengeCommentsSheet key="c" visible entryId="e1" count={0} onClose={noop} onReport={noop} onCountChange={noop} />],
   ['신고(흰 바탕)', 'dark', <ChallengeReportSheet key="r" visible target="entry" onClose={noop} onSubmit={noop} />],
   ['참여작 공유(흰 바탕)', 'dark', <EntryShareSheet key="s" visible entry={entry} line="대사" onClose={noop} />],
   ['연습 영상(검은 바탕)', 'light', <PracticeVideoModal key="v" uri="https://v/1.mp4" onClose={noop} />],

@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
@@ -40,7 +40,8 @@ import { getCurrent, getCurrentSession, listSessions, startSession, updateCurren
 import { setFirstReadingSession } from '@/lib/reading/first-reading';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
 import * as engine from '@/lib/reading/tts/engine';
-import type { ScriptLine, SessionCard } from '@/lib/reading/types';
+import { voiceEngineFor } from '@/lib/reading/voice-engine';
+import type { DialogueLine, ScriptLine, SessionCard } from '@/lib/reading/types';
 import { newRequestId } from '@/lib/request-id';
 import { relativeDay } from '@/lib/reading/script-cards';
 import { translate as t } from '@/lib/i18n';
@@ -67,6 +68,9 @@ const tabLabel = (k: Tab): string => ({
 })[k];
 
 const NO_LINES: ScriptLine[] = [];
+/** 대사 줄과 대본에서의 자리. */
+type Dialogue = { l: DialogueLine; i: number };
+const NO_DIALOGUES: Dialogue[] = [];
 
 const ADVANCE_LABEL = { voice: 'reading.advanceVoice', timed: 'reading.advanceTimed', manual: 'reading.advanceManual' } as const;
 const ADVANCE_DESC = { voice: 'reading.advanceVoiceDesc', timed: 'reading.advanceTimedDesc', manual: 'reading.advanceManualDesc' } as const;
@@ -96,7 +100,7 @@ export default function ReadingRange() {
       }) ?? [],
     [script],
   );
-  const dialogues = useMemo(() => lines.map((l, i) => ({ l, i })).filter((x) => x.l.type === 'dialogue'), [lines]);
+  const dialogues = useMemo(() => lines.map((l, i) => ({ l, i })).filter((x): x is Dialogue => x.l.type === 'dialogue'), [lines]);
   // 함께 말하는 줄의 묶음 배역은 칩에 두지 않는다(SOMA-709).
   const cast = useMemo(() => (script?.characters ?? []).filter((c) => !isGroupCharacter(c)), [script]);
   const hasHistory = !!script?.lastSession;
@@ -164,12 +168,14 @@ export default function ReadingRange() {
     };
   }, []);
 
-  // 상대역 목소리를 미리 준비한다 — 받아 둔 모델은 메모리에 올리고(첫 미리 듣기·실행 화면이 기다리지 않게), 없으면 Wi-Fi 에서만 받는다. 화면을 막지 않고 실패도 알리지 않는다.
+  // 상대역 목소리를 미리 준비한다 — 받아 둔 모델은 메모리에 올리고(첫 미리 듣기·실행 화면이 기다리지 않게), 없으면 기기 목소리로 읽을 때 Wi-Fi 에서만 받는다. 화면을 막지 않고 실패도 알리지 않는다.
   // 예시에서 온 대본(sample)은 미리 만든 음성으로 읽을 수 있어 받지 않는다 — 서버 답을 기다리면 받기와 엇갈려 입력 경로로 정한다.
   const fromSample = script?.source === 'sample';
   useEffect(() => {
-    if (!fromSample) void engine.prepareInBackground();
-  }, [fromSample]);
+    const letGo = engine.hold();
+    if (!fromSample) void engine.prepareInBackground(voiceEngineFor(script?.id).then((e) => e === 'device'));
+    return letGo;
+  }, [fromSample, script?.id]);
 
   const recents = useMemo(
     () =>
@@ -341,12 +347,12 @@ export default function ReadingRange() {
         ? t('reading.startWithMic')
         : t('reading.startSession', { count: dlgIn });
   const dialogueCountIn = (r: LineRange) => dialogues.filter((x) => x.i >= r.startIndex && x.i <= r.endIndex).length;
-  const firstDialogueIn = (r: LineRange) => dialogues.find((x) => x.i >= r.startIndex && x.i <= r.endIndex)?.l as Extract<ScriptLine, { type: 'dialogue' }> | undefined;
+  const firstDialogueIn = (r: LineRange) => dialogues.find((x) => x.i >= r.startIndex && x.i <= r.endIndex)?.l;
   /** pen 구간 카드: 제목 한 줄 + 보조 한 줄, 고른 카드는 파란 안개 배경과 체크. */
   const renderRangeCard = (key: string, title: string, sub: string, r: LineRange) => {
     const on = isActive(r);
     return (
-      <Pressable key={key} style={[styles.card, on && styles.cardOn]} onPress={() => pickRange(r)} accessibilityRole="radio" accessibilityState={{ checked: on }}>
+      <Pressable ph-label="reading_range_card" key={key} style={[styles.card, on && styles.cardOn]} onPress={() => pickRange(r)} accessibilityRole="radio" accessibilityState={{ checked: on }}>
         <View style={styles.rowBody}>
           <Text style={[styles.cardTitle, on && styles.titleOn]}>{title}</Text>
           <Text style={styles.cardSub} numberOfLines={1}>{sub}</Text>
@@ -359,7 +365,7 @@ export default function ReadingRange() {
   const renderRecentCard = (key: string, title: string, meta: string, r: LineRange) => {
     const on = isActive(r);
     return (
-      <Pressable key={key} style={[styles.recentRow, on && styles.recentRowOn]} onPress={() => pickRange(r)} accessibilityRole="radio" accessibilityState={{ checked: on }}>
+      <Pressable ph-label="reading_range_recent" key={key} style={[styles.recentRow, on && styles.recentRowOn]} onPress={() => pickRange(r)} accessibilityRole="radio" accessibilityState={{ checked: on }}>
         <Text style={[styles.recentTitle, on && styles.titleOn]} numberOfLines={1}>{title}</Text>
         <Text style={styles.recentMeta} numberOfLines={1}>{meta}</Text>
         {on && <Checkbox checked />}
@@ -405,7 +411,36 @@ export default function ReadingRange() {
       {/* 숫자 칸(쉬는 시간·앞에서 N 대사)이 숫자판에 가리지 않게 한다. 바깥을 처음 누르면 숫자판만 닫는다 — 탭·칩이 바로 눌리면
           칸이 먼저 사라져 onBlur 가 넣은 값을 고치지 못한다. */}
       <KeyboardLift>
-      <KeyboardAwareScroll testID="reading-range-scroll" keyboardShouldPersistTaps="never" contentContainerStyle={styles.content}>
+      {/* 「대사로 찾기」의 대사는 수천 줄일 수 있어 보이는 줄만 그린다. 나머지는 모두 목록 위(ListHeader)와 아래(ListFooter)다. */}
+      <FlatList
+        testID="reading-range-scroll"
+        keyboardShouldPersistTaps="never"
+        contentContainerStyle={styles.content}
+        renderScrollComponent={(props) => <KeyboardAwareScroll {...props} />}
+        removeClippedSubviews={false}
+        data={activeTab === 'line' && !mono && !firstMode ? dialogues : NO_DIALOGUES}
+        keyExtractor={({ i }) => String(i)}
+        renderItem={({ item: { l, i } }) => {
+          const inside = i >= range.startIndex && i <= range.endIndex;
+          return (
+            <Pressable ph-label="reading_range_line" style={[styles.lineRow, inside && styles.lineRowIn]} onPress={() => pickLine(i)} accessibilityRole="button">
+              <Text style={styles.lineRole} numberOfLines={1}>{l.role}</Text>
+              <Text style={styles.lineText} numberOfLines={1}>{l.text}</Text>
+              {i === range.startIndex && (
+                <View style={styles.tag}>
+                  <Text style={styles.tagText}>{t('reading.pickTagStart')}</Text>
+                </View>
+              )}
+              {i === range.endIndex && range.endIndex !== range.startIndex && (
+                <View style={[styles.tag, styles.tagEnd]}>
+                  <Text style={styles.tagText}>{t('reading.pickTagEnd')}</Text>
+                </View>
+              )}
+            </Pressable>
+          );
+        }}
+        ListHeaderComponent={
+        <View style={styles.stack}>
         {/* pen R8.3~R8.6 — 마스코트 + 큰 제목, 「내 배역」 알약, 대사 보기 칩, 「구간」 탭(최근 연습·추천 / 장면으로 찾기 / 대사로 찾기). */}
         <View style={styles.mascotRow}>
           <Image source={MASCOT_IMG.reading} style={MASCOT_SIZE.sm} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
@@ -419,24 +454,7 @@ export default function ReadingRange() {
           <>
           {/* 첫 리딩 — 대본을 먼저 보여 주고 그 아래에서 배역을 고른다(11/2 우영: 대본을 보면서 골라야 한다). 고른 배역의 대사는 진하게 보인다. */}
           <View style={styles.preview} accessibilityLabel={t('reading.firstPreviewA11y')}>
-            <ScrollView nestedScrollEnabled style={styles.previewScroll} contentContainerStyle={styles.previewBody}>
-              {lines.map((l, i) => {
-                if (l.type !== 'dialogue') {
-                  return (
-                    <Text key={i} style={l.type === 'scene' ? styles.previewScene : styles.previewDirection}>
-                      {l.text}
-                    </Text>
-                  );
-                }
-                const mine = cast.some((c) => c.name === l.role && selected.includes(c.id));
-                return (
-                  <View key={i} style={styles.previewLine}>
-                    <Text style={[styles.previewRole, mine && styles.previewRoleOn]}>{l.role}</Text>
-                    <Text style={[styles.previewText, mine && styles.previewTextOn]}>{l.text}</Text>
-                  </View>
-                );
-              })}
-            </ScrollView>
+            <PreviewLines lines={lines} mine={pickedCast.map((c) => c.name)} />
           </View>
           <Text style={styles.section}>{t('reading.firstPickBelow')}</Text>
           <View style={styles.list}>
@@ -685,51 +703,39 @@ export default function ReadingRange() {
                     <Text style={styles.pickReset}>{t('reading.pickAll')}</Text>
                   </Pressable>
                 </View>
-                {dialogues.map(({ l, i }) => {
-                  const inside = i >= range.startIndex && i <= range.endIndex;
-                  const dl = l as Extract<ScriptLine, { type: 'dialogue' }>;
-                  return (
-                    <Pressable key={i} style={[styles.lineRow, inside && styles.lineRowIn]} onPress={() => pickLine(i)} accessibilityRole="button">
-                      <Text style={styles.lineRole} numberOfLines={1}>{dl.role}</Text>
-                      <Text style={styles.lineText} numberOfLines={1}>{dl.text}</Text>
-                      {i === range.startIndex && (
-                        <View style={styles.tag}>
-                          <Text style={styles.tagText}>{t('reading.pickTagStart')}</Text>
-                        </View>
-                      )}
-                      {i === range.endIndex && range.endIndex !== range.startIndex && (
-                        <View style={[styles.tag, styles.tagEnd]}>
-                          <Text style={styles.tagText}>{t('reading.pickTagEnd')}</Text>
-                        </View>
-                      )}
-                    </Pressable>
-                  );
-                })}
               </View>
             )}
           </>
         )}
-        {few !== null && (
-          <View style={styles.fewRow}>
-            <Feather name="info" size={16} color={palette.amber} />
-            <Text style={styles.fewText}>{t('reading.rangeFewShort', { roles: pickedCast.map((c) => c.name).join(', '), count: few })}</Text>
-          </View>
-        )}
-
-        {firstRun && micAsk && (
-          <View style={styles.howBox}>
-            <Text style={styles.howTitle}>{t('reading.howTitle')}</Text>
-            {(['reading.how1', 'reading.how2', 'reading.how3'] as const).map((k) => (
-              <View key={k} style={styles.howRow}>
-                <View style={styles.howDot} />
-                <Text style={styles.howText}>{t(k)}</Text>
-              </View>
-            ))}
-          </View>
-        )}
           </>
         )}
-      </KeyboardAwareScroll>
+        </View>
+        }
+        ListFooterComponent={
+          firstMode ? undefined : (
+            <>
+              {few !== null && (
+                <View style={styles.fewRow}>
+                  <Feather name="info" size={16} color={palette.amber} />
+                  <Text style={styles.fewText}>{t('reading.rangeFewShort', { roles: pickedCast.map((c) => c.name).join(', '), count: few })}</Text>
+                </View>
+              )}
+
+              {firstRun && micAsk && (
+                <View style={styles.howBox}>
+                  <Text style={styles.howTitle}>{t('reading.howTitle')}</Text>
+                  {(['reading.how1', 'reading.how2', 'reading.how3'] as const).map((k) => (
+                    <View key={k} style={styles.howRow}>
+                      <View style={styles.howDot} />
+                      <Text style={styles.howText}>{t(k)}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </>
+          )
+        }
+      />
 
       <CtaBar>
         {mic === 'blocked' && (
@@ -754,9 +760,45 @@ export default function ReadingRange() {
   );
 }
 
+/** 한 번에 더 그리는 미리 보기 줄 수. */
+const PREVIEW_STEP = 40;
+
+/** 첫 리딩의 대본 미리 보기. 바깥도 세로로 미는 화면이라 목록 부품을 겹치지 않고, 끝에 가까워지면 다음 줄을 더 그린다. */
+function PreviewLines({ lines, mine }: { lines: ScriptLine[]; mine: string[] }) {
+  const [shown, setShown] = useState(PREVIEW_STEP);
+  return (
+    <ScrollView
+      nestedScrollEnabled
+      style={styles.previewScroll}
+      contentContainerStyle={styles.previewBody}
+      scrollEventThrottle={100}
+      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+        if (shown < lines.length && contentOffset.y + layoutMeasurement.height * 3 > contentSize.height) setShown(shown + PREVIEW_STEP);
+      }}>
+      {lines.slice(0, shown).map((l, i) => {
+        if (l.type !== 'dialogue') {
+          return (
+            <Text key={i} style={l.type === 'scene' ? styles.previewScene : styles.previewDirection}>
+              {l.text}
+            </Text>
+          );
+        }
+        const on = mine.includes(l.role);
+        return (
+          <View key={i} style={styles.previewLine}>
+            <Text style={[styles.previewRole, on && styles.previewRoleOn]}>{l.role}</Text>
+            <Text style={[styles.previewText, on && styles.previewTextOn]}>{l.text}</Text>
+          </View>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.bg },
-  content: { paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[6], gap: space[3] },
+  content: { paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[6] },
+  stack: { gap: space[3] },
   mascotRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   bubble: { flex: 1, gap: space[1] },
   title: { ...type.title2, color: palette.text },
@@ -803,16 +845,16 @@ const styles = StyleSheet.create({
   pickBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: palette.blueSoft, borderRadius: radius.md, paddingHorizontal: space[3], paddingVertical: space[2] },
   pickText: { ...type.captionBold, color: palette.blueDeep },
   pickReset: { ...type.body2Bold, color: palette.textSub },
-  lineRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: palette.bg, borderColor: palette.border, borderWidth: 1, borderRadius: radius.md, paddingVertical: space[3], paddingHorizontal: space[4] },
+  lineRow: { marginTop: space[3], flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: palette.bg, borderColor: palette.border, borderWidth: 1, borderRadius: radius.md, paddingVertical: space[3], paddingHorizontal: space[4] },
   lineRowIn: { backgroundColor: palette.blueSoft, borderColor: palette.blue },
   lineRole: { ...type.body2Bold, color: palette.text, width: 44 },
   lineText: { flex: 1, ...type.caption, color: palette.textMeta },
   tag: { backgroundColor: palette.blue, borderRadius: radius.full, paddingHorizontal: space[2], paddingVertical: 2 },
   tagEnd: { backgroundColor: palette.textSub },
   tagText: { ...type.micro, color: palette.onAccent },
-  fewRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], backgroundColor: palette.amberSoft, borderRadius: radius.md, padding: space[4] },
+  fewRow: { marginTop: space[3], flexDirection: 'row', alignItems: 'center', gap: space[2], backgroundColor: palette.amberSoft, borderRadius: radius.md, padding: space[4] },
   fewText: { flex: 1, ...type.captionBold, color: palette.amber },
-  howBox: { gap: space[2], marginTop: space[2], backgroundColor: palette.bgSubtle, borderRadius: radius.lg, padding: space[4] },
+  howBox: { gap: space[2], marginTop: space[5], backgroundColor: palette.bgSubtle, borderRadius: radius.lg, padding: space[4] },
   howTitle: { ...type.body2Bold, color: palette.text },
   howRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   howDot: { width: 6, height: 6, borderRadius: radius.full, backgroundColor: palette.blue },

@@ -149,3 +149,63 @@ test('reading.recording: 큐는 한 번에 하나씩만 돌아 겹쳐 불러도 
   assert.equal(a.sent, 1);
   assert.equal(p.server.posts.length, 1, '같은 항목을 두 번 보내지 않는다');
 });
+
+test('reading.recording: 올리는 중에 넣은 녹음이 사라지지 않고, 이어서 함께 올라간다', async () => {
+  const p = phone();
+  const q = p.queue();
+  await q.enqueue(p.entry(1));
+  const upload = p.deps.upload;
+  p.deps.upload = async (entry) => {
+    if (entry.lineId === 'l1') await q.enqueue(p.entry(2));
+    return upload(entry);
+  };
+  assert.deepEqual(await q.flush(), { sent: 2, dropped: 0, failed: 0 });
+  assert.deepEqual(p.server.posts.map((e) => e.lineId), ['l1', 'l2']);
+  assert.deepEqual(await q.pending(), []);
+});
+
+test('reading.recording: 맨 앞 녹음 하나가 계속 실패해도 뒤의 녹음은 올라간다', async () => {
+  for (const [status, code] of [[500, 'internal'], [413, 'payload_too_large'], [503, 'audio_conversion_failed']]) {
+    const p = phone();
+    const q = p.queue();
+    await q.enqueue(p.entry(1));
+    await q.enqueue(p.entry(2));
+    const upload = p.deps.upload;
+    p.deps.upload = async (entry) => {
+      if (entry.lineId === 'l1') throw new ApiError(status, code, code, code);
+      return upload(entry);
+    };
+    assert.deepEqual(await q.flush(), { sent: 1, dropped: 0, failed: 1 }, `${status}`);
+    assert.deepEqual((await q.pending()).map((e) => e.lineId), ['l1']);
+  }
+});
+
+test('reading.recording: 끊기거나 로그인이 만료됐으면 뒤의 녹음까지 헛되이 보내지 않는다', async () => {
+  for (const error of [new NetworkError(), new ApiError(401, 'expired'), new ApiError(429, 'slow down'), new ApiError(503, 'down')]) {
+    const p = phone();
+    let calls = 0;
+    p.deps.upload = async () => { calls += 1; throw error; };
+    const q = p.queue();
+    await q.enqueue(p.entry(1));
+    await q.enqueue(p.entry(2));
+    assert.deepEqual(await q.flush(), { sent: 0, dropped: 0, failed: 2 });
+    assert.equal(calls, 1);
+  }
+});
+
+test('reading.recording: 다른 계정의 녹음은 올리지도 세지도 않고 두었다가, 그 사람이 다시 로그인하면 올린다', async () => {
+  const p = phone();
+  let user = 'a';
+  p.deps.owner = () => user;
+  const q = p.queue();
+  await q.enqueue(p.entry(1));
+  user = 'b';
+  await q.enqueue(p.entry(2));
+  assert.deepEqual((await q.pending()).map((e) => e.lineId), ['l2']);
+  assert.deepEqual(await q.flush(), { sent: 1, dropped: 0, failed: 0 });
+  assert.deepEqual([...p.disk], ['file:///cache/line-1.m4a']);
+
+  user = 'a';
+  assert.deepEqual(await q.flush(), { sent: 1, dropped: 0, failed: 0 });
+  assert.deepEqual(p.server.posts.map((e) => [e.lineId, e.owner]), [['l2', 'b'], ['l1', 'a']]);
+});

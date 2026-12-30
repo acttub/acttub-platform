@@ -5,30 +5,15 @@
  * 읽어 보여 주고, 앱 안에서 웹 결제로 보내는 버튼·링크·문구는 두지 않는다(Apple 규정). 결제가 됐는지는 언제나 서버의
  * /v2/billing/me 가 정한다.
  */
+import type { components } from './api/v2-schema';
 import { errorCode, errorStatus } from './api-request.ts';
 import { translate as t } from './i18n.ts';
 import type { StorePlan } from './store-billing.ts';
 import { KST_OFFSET_MS } from './kst.ts';
 
-export type BillingStatus = 'none' | 'active' | 'canceled' | 'past_due' | 'expired';
-
-export type BillingMe = {
-  status: BillingStatus;
-  pro: boolean;
-  amount: number;
-  period_end: string | null;
-  next_billing_at: string | null;
-  card_company: string | null;
-  card_last4: string | null;
-  retry_count: number;
-  limits_enforced: boolean;
-  /** 결제 출처 — toss(웹)·apple·google(스토어). 구독이 없으면 null. */
-  provider?: 'toss' | 'apple' | 'google' | null;
-  /** 서버가 카드 없이 준 Pro 기간의 끝. */
-  grant_ends_at?: string | null;
-  /** 앱의 Pro 화면·구매 진입을 여는 서버 스위치(BILLING_APP_ENABLED). */
-  app_enabled?: boolean;
-};
+/** 구독 상태와 Pro 권한. 웹 결제와 서버가 카드 없이 준 기간도 함께 담긴다. */
+export type BillingMe = components['schemas']['BillingMe'];
+export type BillingStatus = BillingMe['status'];
 
 export const TERMS_URL = 'https://acttub.com/terms';
 export const REFUND_URL = 'https://acttub.com/refund';
@@ -38,7 +23,6 @@ export const PRIVACY_URL = 'https://acttub.com/privacy';
 export function billingClosed(error: unknown): boolean {
   return errorStatus(error) === 404 || errorCode(error) === 'billing_unavailable';
 }
-
 
 /** 「11월 23일」 — 한국 시간 날짜. 비면 null. */
 export function monthDay(iso: string | null | undefined, now: number = Date.now()): string | null {

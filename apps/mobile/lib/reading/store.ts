@@ -255,12 +255,16 @@ export async function rememberedMyRoles(id: string): Promise<string[]> {
   return Array.isArray(roles) ? roles.filter((r): r is string => typeof r === 'string') : [];
 }
 
-/** 저장된 대본을 현재 대본으로 불러온다. 없거나 남의 것이면(404) null. */
+/** 저장된 대본을 현재 대본으로 불러온다. 못 불러오면 던진다. 없는 대본(404)과 끊긴 연결을 갈라야 할 때 쓴다. */
+export async function openIntoCurrent(id: string): Promise<SavedScript> {
+  current = await openScript(await server().get(id));
+  return current;
+}
+
+/** 저장된 대본을 현재 대본으로 불러온다. 까닭을 가리지 않고 못 불러오면 null. */
 export async function loadIntoCurrent(id: string): Promise<SavedScript | null> {
   try {
-    const detail = await server().get(id);
-    current = await openScript(detail);
-    return current;
+    return await openIntoCurrent(id);
   } catch {
     if (current?.id === id) current = null;
     return null;
@@ -345,6 +349,11 @@ export async function insertScriptLineAfter(
   return detail;
 }
 
+/** 지운 회차의 아직 못 올린 녹음을 기기에서 치운다 — 서버가 없는 회차라고 답하면 큐가 파일과 함께 버린다. */
+function dropDeletedRecordings(): void {
+  void import('./recording-runner').then((runner) => runner.flushRecordingUploads()).catch(() => undefined);
+}
+
 /** 대본을 지운다(R00.4). 배역·줄·회차·녹음·암기 상태가 서버에서 함께 지워진다. */
 export async function deleteScript(id: string): Promise<void> {
   await server().remove(id);
@@ -355,6 +364,7 @@ export async function deleteScript(id: string): Promise<void> {
     const { deleteSpeechFilesOfScript } = await import('../account-files');
     await deleteSpeechFilesOfScript(id);
   } catch {}
+  dropDeletedRecordings();
 }
 
 // ── 회차(reading.session) ─────────────────────────────────────────────────────
@@ -405,6 +415,7 @@ export async function listSessions(scriptId: string): Promise<SessionCard[]> {
 export async function deleteSession(sessionId: string): Promise<void> {
   await server().deleteSession(sessionId);
   if (currentSession?.id === sessionId) currentSession = null;
+  dropDeletedRecordings();
 }
 
 // ── 완료 화면 → 다르게 말한 대사 전체(R9.26) ─────────────────────────────────

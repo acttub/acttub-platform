@@ -66,17 +66,6 @@ test('challenge.report: 참여작·댓글·챌린지를 각각 신고할 수 있
   assert.match(read('app/challenge-detail.tsx'), /target="challenge"/);
 });
 
-test('challenge.block: 차단하면 그 사람의 참여작이 화면에서 바로 사라진다', () => {
-  const feed = read('app/challenge-play.tsx');
-
-  assert.match(feed, /api\.blockUser/);
-  assert.match(feed, /removeAuthored/);
-  assert.match(feed, /canBlock/);
-  assert.match(feed, /react\.blockBody/);
-  // 상대에게 알리지 않는다는 것을 문구가 말한다.
-  assert.match(read('locales/ko.ts'), /상대에게는 알리지 않아요/);
-});
-
 test('challenge.block: 설정에서 차단 목록을 보고 풀 수 있다', () => {
   const screen = read('app/blocked-users.tsx');
 

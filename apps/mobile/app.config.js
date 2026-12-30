@@ -9,6 +9,9 @@ const AIRBRIDGE_APP_NAME = 'acttub';
 const AIRBRIDGE_DISABLED_TOKEN = 'airbridge-disabled-without-token';
 const KAKAO_LOGIN = '@react-native-seoul/kakao-login';
 const GOOGLE_MOBILE_ADS = 'react-native-google-mobile-ads';
+const FACEBOOK = 'react-native-fbsdk-next';
+// 없는 앱 번호다. 플러그인은 번호와 토큰이 비면 설정 평가를 멈추므로 비워 두지 못한다.
+const FACEBOOK_DISABLED = { appID: '0', scheme: 'fb0', clientToken: 'facebook-disabled-outside-production' };
 
 // AdMob 앱 ID(SOMA-876). 공개값이다. 운영 API 를 보는 빌드만 실제 ID 를 쓰고, 개발·dev 빌드는 Google 공식 테스트 앱 ID 다.
 // 광고 단위 ID 는 앱 코드(lib/ads.ts)가 같은 기준(운영 API 주소)으로 고른다. ADMOB_*_APP_ID 로 덮어쓸 수 있다.
@@ -74,9 +77,16 @@ module.exports = ({ config }) => {
     throw new Error('AIRBRIDGE_APP_TOKEN is required for production mobile builds');
   }
 
+  // Facebook SDK 는 iOS 에서 앱 코드보다 먼저 켜져(FacebookAppDelegate) lib/meta-events 의 막기가 닿지 않는다. 그래서 이벤트를
+  // 보내지 않는 빌드에는 실제 번호를 넣지 않는다. 기준은 lib/meta-events 의 metaEventsEnabled 와 같다.
+  const sendsMetaEvents = isProductionAirbridge || process.env.EXPO_PUBLIC_META_EVENTS?.trim() === '1';
+
   let plugins = (config.plugins || []).map((pl) => {
     if (pluginName(pl) === GOOGLE_SIGNIN) {
       return rev ? [GOOGLE_SIGNIN, { iosUrlScheme: rev }] : pl;
+    }
+    if (pluginName(pl) === FACEBOOK && !sendsMetaEvents) {
+      return [FACEBOOK, { ...pl[1], ...FACEBOOK_DISABLED }];
     }
     return pl;
   });
@@ -95,12 +105,11 @@ module.exports = ({ config }) => {
 
   // 카카오 로그인(account.login). 네이티브 앱 키는 공개값이라 EXPO_PUBLIC_ 으로 받고, 앱 코드
   // (lib/provider-sdk.ts)와 네이티브 설정이 같은 값을 쓴다. 플러그인이 iOS Info.plist(KAKAO_APP_KEY,
-  // URL scheme kakao<키>, LSApplicationQueriesSchemes)·AppDelegate 와 안드로이드 매니페스트
+  // URL scheme kakao<키>, LSApplicationQueriesSchemes)·SceneDelegate 와 안드로이드 매니페스트
   // (AuthCodeHandlerActivity)·strings 를 채운다. 키가 없는 빌드는 플러그인을 빼고 앱도 버튼을 숨긴다.
   const kakaoAppKey = process.env.EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY?.trim();
   plugins = plugins.filter((pl) => pluginName(pl) !== KAKAO_LOGIN);
-  // SDK 58 AppDelegate 에는 카카오 플러그인이 줄을 끼울 application(_:open:options:) 이 없어 함께 만든다.
-  if (kakaoAppKey) plugins.push([KAKAO_LOGIN, { kakaoAppKey }], './plugins/with-kakao-open-url.js');
+  if (kakaoAppKey) plugins.push([KAKAO_LOGIN, { kakaoAppKey }]);
 
   // AdMob(SOMA-876). iOS ATT 는 새로 묻지 않는다 — Meta SDK 초기화(lib/meta-events)가 이미 묻는 팝업을 같이 쓰고,
   // 광고 SDK 초기화는 그 답을 받은 뒤에 한다(app/_layout). 그래서 userTrackingUsageDescription 을 여기서 넣지 않는다.

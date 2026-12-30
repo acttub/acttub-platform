@@ -50,9 +50,8 @@ export default function ConsentHistoryScreen() {
       await loadConsents();
     } catch {
       setLoadError(true);
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [loadConsents]);
 
   useEffect(() => {
@@ -86,9 +85,8 @@ export default function ConsentHistoryScreen() {
             message: err instanceof Error ? err.message : t('common.tryLater'),
           });
         }
-      } finally {
-        setUpdatingId(null);
       }
+      setUpdatingId(null);
     },
     [updatingId, loadConsents, alert],
   );

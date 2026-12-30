@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PartnerAvatar } from '@/components/messages/partner-avatar';
@@ -10,9 +10,15 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
+import { usePagedList } from '@/hooks/use-paged-list';
 import { api } from '@/lib/api';
 import { translate as t } from '@/lib/i18n';
-import { listTime, unreadBadge, type DirectConversationSummary } from '@/lib/messages';
+import { listTime, unreadBadge } from '@/lib/messages';
+
+const fetchConversations = async (cursor?: string) => {
+  const page = await api.listConversations(cursor);
+  return { items: page.conversations, next: page.next_cursor };
+};
 
 /**
  * 메시지 목록(SOMA-1039) — 프로필 탭 「메시지」 줄에서 들어온다. 마지막 메시지가 최근인 대화부터, 상대 사진·이름·미리보기·시각·
@@ -20,45 +26,21 @@ import { listTime, unreadBadge, type DirectConversationSummary } from '@/lib/mes
  */
 export default function MessagesScreen() {
   const router = useRouter();
-  const [rows, setRows] = useState<DirectConversationSummary[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  const load = useCallback(async () => {
-    setFailed(false);
-    try {
-      const page = await api.listConversations();
-      setRows(page.conversations);
-      setCursor(page.next_cursor ?? null);
-    } catch {
-      setFailed(true);
-    }
-  }, []);
+  const { items: rows, error, refresh, loadMore } = usePagedList(fetchConversations, { idOf: (row) => row.id });
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      void refresh();
+    }, [refresh]),
   );
-
-  const loadMore = async () => {
-    if (!cursor) return;
-    const page = await api.listConversations(cursor).catch(() => null);
-    if (!page) return;
-    setRows((prev) => {
-      const have = new Set((prev ?? []).map((row) => row.id));
-      return [...(prev ?? []), ...page.conversations.filter((row) => !have.has(row.id))];
-    });
-    setCursor(page.next_cursor ?? null);
-  };
 
   const header = <NavHeader title={t('messages.title')} left={<NavBackButton onPress={() => router.back()} phLabel="messages_back" />} />;
 
-  if (failed && !rows) {
+  if (error && !rows) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         {header}
-        <StatusScreen title={t('messages.loadFail')} body={t('common.checkConnection')} primary={{ label: t('common.retry'), onPress: () => void load() }} />
+        <StatusScreen title={t('messages.loadFail')} body={t('common.checkConnection')} primary={{ label: t('common.retry'), onPress: () => void refresh() }} />
       </SafeAreaView>
     );
   }
@@ -75,14 +57,19 @@ export default function MessagesScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       {header}
-      <ScrollView contentContainerStyle={styles.body} onMomentumScrollEnd={() => void loadMore()}>
-        {rows === null && <SkeletonRows count={6} card={false} style={styles.skeletonFlush} />}
-        {rows?.map((row, i) => {
+      <FlatList
+        testID="messages-list"
+        data={rows ?? []}
+        keyExtractor={(row) => row.id}
+        contentContainerStyle={styles.body}
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={0.4}
+        ListHeaderComponent={rows === null ? <SkeletonRows count={6} card={false} style={styles.skeletonFlush} /> : undefined}
+        renderItem={({ item: row, index }) => {
           const badge = unreadBadge(row.unread_count);
           return (
             <Pressable
-              key={row.id}
-              style={({ pressed }) => [styles.row, i > 0 && styles.divider, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}
               onPress={() => router.push({ pathname: '/messages/[id]', params: { id: row.id } })}
               accessibilityRole="button"
               accessibilityLabel={[row.partner.name, badge ? t('messages.unreadA11y', { count: row.unread_count }) : null].filter(Boolean).join(', ')}
@@ -104,8 +91,8 @@ export default function MessagesScreen() {
               </View>
             </Pressable>
           );
-        })}
-      </ScrollView>
+        }}
+      />
     </SafeAreaView>
   );
 }

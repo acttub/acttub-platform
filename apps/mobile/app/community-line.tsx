@@ -17,10 +17,11 @@ import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
 import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
+import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import type { ChallengeDetail } from '@/lib/challenge/types';
-import { boardFailure, boardFailureMessage, type BoardFailure, type CommunityPost } from '@/lib/community';
+import { boardFailureMessage, boardListFailure, type CommunityPost } from '@/lib/community';
 import { seedCommunityPost } from '@/lib/community-post-seed';
 import { translate as t } from '@/lib/i18n';
 
@@ -33,64 +34,41 @@ export default function CommunityLineScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const [challenge, setChallenge] = useState<ChallengeDetail | null>(null);
-  const [posts, setPosts] = useState<CommunityPost[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState<BoardFailure | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [detail, setDetail] = useState<ChallengeDetail | null>(null);
   const loaded = useRef(false);
 
-  const load = useCallback(async () => {
-    if (!id) return;
-    setError(null);
-    try {
-      const [detail, list] = await Promise.all([api.getChallenge(id), api.communityPosts({ challengeId: id })]);
-      setChallenge(detail);
-      setPosts(list.posts);
-      setCursor(list.next_cursor ?? null);
-      if (!loaded.current) {
-        loaded.current = true;
-        logEvent('community_line_open', { id, posts: list.posts.length });
+  const fetchPosts = useCallback(
+    async (cursor?: string): Promise<Page<CommunityPost>> => {
+      if (!id) return { items: [], next: null };
+      if (cursor) {
+        const list = await api.communityPosts({ challengeId: id, cursor });
+        return { items: list.posts, next: list.next_cursor };
       }
-    } catch (e) {
-      const failure = boardFailure(e);
-      setPosts(null);
-      setCursor(null);
-      // 내려간 대사는 앞서 받아 둔 카드도 치운다.
-      if (failure === 'line_gone') setChallenge(null);
-      setError(failure);
-    }
-  }, [id]);
+      const [line, list] = await Promise.all([api.getChallenge(id), api.communityPosts({ challengeId: id })]);
+      return {
+        items: list.posts,
+        next: list.next_cursor,
+        onUsed: () => {
+          setDetail(line);
+          if (loaded.current) return;
+          loaded.current = true;
+          logEvent('community_line_open', { id, posts: list.posts.length });
+        },
+      };
+    },
+    [id],
+  );
+  const { items, error: listError, loadingMore, pulling, refresh, loadMore, pull } = usePagedList(id ? fetchPosts : null, { idOf: (p) => p.id });
+  const error = boardListFailure(listError, items !== null);
+  const posts = error ? null : items;
+  // 내려간 대사는 앞서 받아 둔 카드도 치운다.
+  const challenge = error === 'line_gone' ? null : detail;
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      void refresh();
+    }, [refresh]),
   );
-
-  const refresh = async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  };
-
-  const loadMore = async () => {
-    if (!id || !cursor || loadingMore || error !== null) return;
-    setLoadingMore(true);
-    try {
-      const result = await api.communityPosts({ challengeId: id, cursor });
-      setPosts((prev) => {
-        const have = new Set((prev ?? []).map((p) => p.id));
-        return [...(prev ?? []), ...result.posts.filter((p) => !have.has(p.id))];
-      });
-      setCursor(result.next_cursor ?? null);
-    } catch {
-      // 이어 받기 실패는 조용히 둔다 — 목록은 그대로고 다시 끝까지 내리면 한 번 더 받는다.
-    } finally {
-      setLoadingMore(false);
-    }
-  };
 
   const write = (source: 'empty' | 'list') => {
     if (!id) return;
@@ -119,7 +97,7 @@ export default function CommunityLineScreen() {
         </SkeletonGroup>
       ) : null}
       {error === 'other' ? (
-        <InlineError message={t('communityLine.loadFail')} onRetry={() => void load()} />
+        <InlineError message={t('communityLine.loadFail')} onRetry={() => void refresh()} />
       ) : null}
       {error && error !== 'other' ? <InlineEmpty title={boardFailureMessage(error)} /> : null}
       {posts === null && !error ? (
@@ -167,7 +145,7 @@ export default function CommunityLineScreen() {
         }
         onEndReached={() => void loadMore()}
         onEndReachedThreshold={0.4}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.iconFaint} />}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => void pull()} tintColor={palette.iconFaint} />}
         contentContainerStyle={styles.content}
       />
       {posts !== null && posts.length > 0 ? (

@@ -94,17 +94,6 @@ export function canBlock(input: { authorId: string | null; myId: string | null }
   return Boolean(input.authorId) && input.authorId !== input.myId;
 }
 
-/**
- * 차단한 순간 그 사람의 것을 화면에서 지운다. 서버 목록도 다음 조회부터 빠지지만, 지금 보고
- * 있는 목록에서 바로 사라지게 한다.
- */
-export function removeAuthored<T extends { author?: { user_id?: string | null } }>(
-  items: readonly T[],
-  blockedUserId: string,
-): T[] {
-  return items.filter((item) => item.author?.user_id !== blockedUserId);
-}
-
 export function blockFailureMessage(error: unknown): string {
   const code = errorCode(error);
   const status = errorStatus(error);

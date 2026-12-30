@@ -16,7 +16,7 @@ import { createSilenceDetector, currentVad, meteringToRms, type SilenceDetector,
 const TICK_MS = 50;
 
 export type MicHandle = {
-  /** 마이크를 열고 침묵 감지를 시작한다. 권한이 없으면 false. */
+  /** 마이크를 열고 침묵 감지를 시작한다. 권한이 없거나 여는 동안 stop()·새 start() 가 왔으면 false. */
   start: (onEvent: (event: VadEvent) => void) => Promise<boolean>;
   /** 마이크를 닫는다. 녹음 파일 uri 와 길이(ms). 열려 있지 않았으면 null. */
   stop: () => Promise<{ uri: string | null; durationMs: number } | null>;
@@ -84,8 +84,12 @@ export function useReadingMic(): MicHandle {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const detector = useRef<SilenceDetector | null>(null);
   const active = useRef(false);
+  /** 여닫기의 번호 — 여는 데는 시간이 걸려, 다 열렸을 때 번호가 다르면 그사이 닫혔거나 새로 열린 것이다. */
+  const turn = useRef(0);
+  /** 앞의 여닫기. 녹음기가 하나라 겹쳐 준비하면 안드로이드는 오류를 낸다. */
+  const busy = useRef<Promise<unknown>>(Promise.resolve());
 
-  const stop = useCallback(async (): Promise<{ uri: string | null; durationMs: number } | null> => {
+  const close = useCallback(async (): Promise<{ uri: string | null; durationMs: number } | null> => {
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
     detector.current = null;
@@ -105,15 +109,36 @@ export function useReadingMic(): MicHandle {
     }
   }, [recorder]);
 
-  const start = useCallback(
-    async (onEvent: (event: VadEvent) => void): Promise<boolean> => {
-      if (active.current) await stop();
+  const stop = useCallback(() => {
+    turn.current += 1;
+    const closing = close();
+    busy.current = Promise.all([busy.current, closing]);
+    return closing;
+  }, [close]);
+
+  const open = useCallback(
+    async (mine: number, onEvent: (event: VadEvent) => void): Promise<boolean> => {
+      if (mine !== turn.current) return false;
+      if (active.current) await close();
+      let recording = false;
       try {
         const perm = await getRecordingPermissionsAsync();
-        if (!perm.granted) return false;
+        if (!perm.granted || mine !== turn.current) return false;
         await recorder.prepareToRecordAsync({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
-        recorder.record();
+        if (mine === turn.current) {
+          recorder.record();
+          recording = true;
+        }
       } catch {
+        // 아래에서 놓아 준다.
+      }
+      if (!recording) {
+        // 준비만 된 녹음기를 그대로 두면 안드로이드는 다음 준비가 모두 실패한다.
+        try {
+          await recorder.stop();
+        } catch {
+          // 준비되지 않은 녹음기다.
+        }
         return false;
       }
       active.current = true;
@@ -131,7 +156,18 @@ export function useReadingMic(): MicHandle {
       }, TICK_MS);
       return true;
     },
-    [recorder, stop],
+    [recorder, close],
+  );
+
+  const start = useCallback(
+    (onEvent: (event: VadEvent) => void): Promise<boolean> => {
+      turn.current += 1;
+      const mine = turn.current;
+      const opened = busy.current.then(() => open(mine, onEvent));
+      busy.current = opened;
+      return opened;
+    },
+    [open],
   );
 
   useEffect(

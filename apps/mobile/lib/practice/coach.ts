@@ -96,6 +96,11 @@ export function orderedMessages(conversation: Pick<CoachConversation, 'messages'
   return [...conversation.messages].sort((a, b) => a.turn_index - b.turn_index);
 }
 
+/** 말풍선으로 그릴 말. 「마치기」가 보낸 끝 신호는 배우가 쓴 말이 아니라 뺀다(10/26). */
+export function visibleMessages(conversation: Pick<CoachConversation, 'messages'>): CoachMessage[] {
+  return orderedMessages(conversation).filter((m) => m.role === 'coach' || m.text.trim() !== COACH_END_WORD);
+}
+
 /**
  * 질문 대화의 답 버튼(pen 「질문 대화」 예시 답 칩). 서버가 지금 질문에 맞춰 준 예시 답 1~2개 뒤에 「잘 모르겠어요」를 둔다.
  * 고정 「맞아요·아니요」는 코치가 "A예요, B예요?"로 물어도 같아서 뺐다. 목적별 코칭은 purpose.choices 를 그대로 쓰므로 여기서는 비운다.

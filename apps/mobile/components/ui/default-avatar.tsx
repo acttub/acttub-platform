@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { signedImage } from '@/lib/signed-image';
 
 /**
  * 사진이 없는 사람의 기본 얼굴(pen 「P/DefaultAvatar/*」) — 색 바탕에 흰 머리 동그라미와 어깨 반달.
@@ -99,7 +100,7 @@ export function UserAvatar({
   return (
     <View style={[{ width: size, height: size, borderRadius: corner, overflow: 'hidden' }, style]}>
       <DefaultAvatar size={size} radius={corner} seed={seed} color={color} />
-      <Image testID="user-avatar-photo" source={{ uri: photoUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
+      <Image testID="user-avatar-photo" source={signedImage(photoUrl)} style={StyleSheet.absoluteFill} contentFit="cover" />
     </View>
   );
 }

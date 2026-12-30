@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Modal, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { disposeAudioPlayer } from '@/lib/audio-dispose';
@@ -28,6 +28,7 @@ import {
   type PosterAudioAsset,
   type PosterImageAsset,
 } from '@/lib/poster';
+import { openExternal } from '@/lib/open-external';
 import { Button, TextButton } from '@/components/ui/buttons';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
@@ -141,7 +142,7 @@ export function AnnouncementPoster({ loggedIn, blocked = false, onboardingJustFi
     if (!cta) return;
     logEvent('poster_cta', ids);
     setVisible(false);
-    if (cta.kind === 'url') { void Linking.openURL(cta.target).catch(() => undefined); return; }
+    if (cta.kind === 'url') { void openExternal(cta.target); return; }
     await new Promise((resolve) => setTimeout(resolve, 350));
     if (cta.kind === 'cloud_voice_enable') await cloud.enable('promo');
     else router.push(cta.target as Href);

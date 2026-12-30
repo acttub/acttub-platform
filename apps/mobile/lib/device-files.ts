@@ -35,6 +35,22 @@ function isAppFile(uri: unknown): uri is string {
   return typeof uri === 'string' && uri.startsWith('file://');
 }
 
+/**
+ * 네이티브 모듈이 배우의 목소리·얼굴·대본이 담긴 파일을 만드는 캐시 폴더. 다 쓰기 전에 앱이 꺼지면 장부에 적지 못한 파일이
+ * 여기에 남는다. 그런 파일을 만드는 모듈을 더하면 여기에 폴더를 더한다 — 탈퇴와 앱을 켤 때의 정리가 이 목록을 따른다.
+ */
+export const RECORDING_DIRECTORIES = ['Audio', 'ExpoAudio'];
+export const ACCOUNT_CACHE_DIRECTORIES = [...RECORDING_DIRECTORIES, 'Camera', 'ImagePicker', 'DocumentPicker'];
+
+/** 캐시 폴더 바로 아래의 내 대사 녹음 — 인식기가 남긴 파일과, 안드로이드 인식기가 쓰던 조각. */
+export function isRecordingFileName(name: string): boolean {
+  return /^(reading-line-\d+\.wav|temp_[0-9a-f-]+\.pcm)$/i.test(name);
+}
+
+export function isVideoFileName(name: string): boolean {
+  return /\.(mov|mp4|m4v)$/i.test(name);
+}
+
 function uriList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter(isAppFile) : [];
 }

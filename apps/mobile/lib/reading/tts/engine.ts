@@ -8,7 +8,8 @@
  * synthesize(text): 한 문장을 만들어 파일로 남기고 그 자리를 돌려준다. 소리는 내지 않는다.
  * play(uri):        만들어 둔 파일을 틀고, 끝날 즈음 resolve 한다.
  * speak(text):      위 둘을 이어서 한다(만들어 둔 것이 없을 때 쓰는 길).
- * prepareInBackground(): 화면을 막지 않고 미리 준비한다 — 받아 둔 모델은 바로 올리고, 없으면 Wi-Fi 에서만 받는다. ensureReady 와 같은 준비를 나눠 쓴다.
+ * prepareInBackground(): 화면을 막지 않고 미리 준비한다 — 받아 둔 모델은 바로 올리고, 없으면 기기 목소리로 읽을 때 Wi-Fi 에서만 받는다. ensureReady 와 같은 준비를 나눠 쓴다.
+ * hold():           목소리를 쓰는 화면이 열려 있는 동안 모델을 붙잡는다. 모두 닫히면 잠시 뒤 메모리에서 놓는다.
  * stop():           재생만 멈춘다. 만들던 것은 건드리지 않는다.
  *
  * 만들기와 재생을 나눈 이유는 미리 만들어 두기 위해서다 (SOMA-547) — 읽는 동안 다음 줄을
@@ -21,7 +22,7 @@ import { readingPlaybackRate } from './playback-rate.ts';
 
 import { disposeAudioPlayer } from '../../audio-dispose.ts';
 import { currentLanguage, translate as t } from '../../i18n.ts';
-import { isRejectedCloudVoiceRequest, shouldStopCloudVoiceForSession } from '../cloud-voice.ts';
+import { shouldSkipCloudVoiceForLine, shouldStopCloudVoiceForSession, type CloudVoiceError } from '../cloud-voice.ts';
 import { normalizeFloatSamples } from '../loudness.ts';
 import { deviceStyleOf } from '../voice-set.ts';
 
@@ -37,13 +38,15 @@ import {
 } from './helper.native.js';
 import { speechScriptFileName } from './speech-file.ts';
 import { speechKey } from './speech-key.ts';
-import { createSpeechQueue, type SpeechQueue } from './prefetch.ts';
+import { createSpeechQueue, type SpeechLine, type SpeechQueue } from './prefetch.ts';
 import { VoicePrepareError } from './voice-errors.ts';
 import { readAppVoiceSupport } from '../voice-capability.ts';
 
 export type ProgressFn = (progress: VoiceProgress) => void;
 
 let tts: any = null;
+/** 올려 둔 모델 넷. 다 쓰면 놓는다. */
+let loaded: any[] = [];
 let style: any = null;
 /** 프리셋 id → 로드한 스타일. 기본 프리셋(cfg.preset)은 ensureReady 가 넣는다. */
 const styles = new Map<string, any>();
@@ -126,7 +129,9 @@ export function ensureReady(onProgress: ProgressFn = () => {}): Promise<void> {
         sessions.vectorEstimator,
         sessions.vocoder,
       );
+      loaded = Object.values(sessions);
     } catch (e) {
+      await releaseAll(Object.values(sessions));
       throw new VoicePrepareError('model_load', 'model load failed', { cause: e });
     }
     await setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
@@ -141,17 +146,60 @@ export function ensureReady(onProgress: ProgressFn = () => {}): Promise<void> {
   return guarded;
 }
 
+async function releaseAll(sessions: any[]): Promise<void> {
+  for (const session of sessions) {
+    try {
+      await session.release();
+    } catch {}
+  }
+}
+
+/** 목소리를 쓰는 화면이 모두 닫히고 이만큼 지나면 모델을 놓는다. 바로 다시 들어온 배우가 또 기다리지 않게 조금 둔다. */
+export const UNLOAD_AFTER_MS = 30_000;
+let holders = 0;
+let unloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 목소리를 쓰는 화면이 열려 있는 동안 모델을 붙잡는다. 돌려준 함수로 놓는다. */
+export function hold(): () => void {
+  holders += 1;
+  if (unloadTimer) clearTimeout(unloadTimer);
+  unloadTimer = null;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    holders -= 1;
+    if (holders === 0) unloadTimer = setTimeout(() => void unload(), UNLOAD_AFTER_MS);
+  };
+}
+
+/** 모델을 메모리에서 놓는다. 준비 중이거나 만드는 중이면 끝난 뒤에 놓고, 그사이 화면이 다시 열렸으면 그대로 둔다. */
+async function unload(): Promise<void> {
+  await readyPromise?.catch(() => undefined);
+  synthesisTail = synthesisTail.then(async () => {
+    if (holders > 0 || !tts) return;
+    const sessions = loaded;
+    loaded = [];
+    tts = null;
+    style = null;
+    styles.clear();
+    readyPromise = null;
+    await releaseAll(sessions);
+  });
+}
+
 /**
- * 화면을 막지 않고 기기 목소리를 미리 준비한다(배역·범위 화면, 대본 저장 뒤). 받아 둔 모델은 네트워크와 상관없이
- * 메모리에 올리고(SOMA-973 — 첫 미리 듣기가 로드까지 기다리지 않게), 없으면 Wi-Fi 에서만 받는다(SOMA-494).
+ * 화면을 막지 않고 기기 목소리를 미리 준비한다(배역·범위 화면). 받아 둔 모델은 네트워크와 상관없이
+ * 메모리에 올리고(SOMA-973 — 첫 미리 듣기가 로드까지 기다리지 않게), 없으면 이 대본을 기기 목소리로 읽을 때만(mayDownload)
+ * Wi-Fi 에서 받는다(SOMA-494). 고품질 목소리로 읽는 배우의 폰에 쓰지 않을 모델 약 400MB 를 두지 않는다.
  * 실패도 알리지 않는다 — 실패하면 쓰는 화면이 평소처럼 받거나 묻는다. 진행 중인 준비가 있으면 그것을 나눠 쓴다.
  * 앱 목소리를 못 쓰는 기기(voice-capability)는 받지도 올리지도 않는다.
  */
-export async function prepareInBackground(): Promise<void> {
+export async function prepareInBackground(mayDownload: Promise<boolean>): Promise<void> {
   try {
     if (tts || readyPromise) return;
     if ((await readAppVoiceSupport()).unsupported) return;
-    if (!assetsPresent(activeVariant(), cfg.preset) && (await currentNetworkType()) !== 'wifi') return;
+    if (!assetsPresent(activeVariant(), cfg.preset) && (!(await mayDownload) || (await currentNetworkType()) !== 'wifi')) return;
     if (tts || readyPromise) return;
     await ensureReady();
   } catch {}
@@ -234,6 +282,20 @@ async function synthesizeOne(text: string, scriptId: string, style: string, spee
 export const PLAYBACK_START_TIMEOUT_MS = 5_000;
 /** 소리 길이를 안 뒤로는 남은 길이에 이만큼 더 기다려도 끝 사건이 없으면 끝난 것으로 본다. */
 export const PLAYBACK_END_MARGIN_MS = 3_000;
+/** 남은 길이가 이보다 짧을 때의 멈춤은 끝난 것이다 — iOS 는 끝날 때 멈춤 상태가 끝 사건보다 먼저 오기도 한다. */
+const PLAYBACK_CUT_MIN_LEFT_S = 0.3;
+
+const cutListeners = new Set<() => void>();
+/**
+ * 읽던 소리가 밖에서 끊긴 것(전화·이어폰 뽑힘)을 듣는다. 끊긴 재생은 실패가 아니라 끝난 것으로 돌아오므로, 다음 줄로 넘기지 않으려면
+ * 여기서 멈춤으로 바꿔 둔다.
+ */
+export function onPlaybackCut(listener: () => void): () => void {
+  cutListeners.add(listener);
+  return () => {
+    cutListeners.delete(listener);
+  };
+}
 
 /**
  * 저장본의 길이가 아직 0이어도 실제 재생 완료를 기다린다(Expo SDK 54 playbackStatusUpdate).
@@ -299,8 +361,15 @@ export async function play(uri: string): Promise<void> {
         if (startTimer) clearTimeout(startTimer);
         startTimer = null;
       }
-      if (started && !endTimer && (status.duration ?? 0) > 0) {
-        const left = Math.max(0, status.duration - (status.currentTime ?? 0));
+      if (!started || !((status.duration ?? 0) > 0)) return;
+      const left = Math.max(0, status.duration - (status.currentTime ?? 0));
+      // 우리가 멈춘 것은 stop() 이 구독을 먼저 끊으므로 여기 오지 않는다. 버퍼를 채우는 중은 멈춤이 아니다.
+      if (status.timeControlStatus === 'paused' && !status.isBuffering && left > PLAYBACK_CUT_MIN_LEFT_S) {
+        for (const listener of [...cutListeners]) listener();
+        if (finishPlayback === finish) finish(true);
+        return;
+      }
+      if (!endTimer) {
         endTimer = setTimeout(() => finish(true), (left * 1000) / rate + PLAYBACK_END_MARGIN_MS);
       }
     });
@@ -340,29 +409,28 @@ export type SpeechQueueHandle = SpeechQueue & {
 
 /**
  * 이 대본의 미리 만들기 큐. 만드는 일은 엔진이 하고, 순서와 취소는 큐가 본다 (SOMA-547).
+ *
+ * @param cloud 서버 음성을 받는 일. 주면 서버 음성이 먼저고, 못 받은 줄만 기기에서 만든다.
  */
-export function createQueueFor(scriptId: string, options: { cloud?: boolean; synthesizeCloud?: (text: string, scriptId: string, preset: string, lang?: string) => Promise<string> } = {}): SpeechQueueHandle {
+export function createQueueFor(scriptId: string, cloud?: (line: SpeechLine) => Promise<string>): SpeechQueueHandle {
   let cloudBlocked = false;
-  // 서버가 요청 자체를 거절(400)한 줄. 큐는 줄이 넘어갈 때마다 못 만든 줄을 다시 잡으므로 여기서 막는다(SOMA-792).
-  const rejected = new Set<string>();
+  // 서버가 만들 수 없다고 답한 줄. 큐는 줄이 넘어갈 때마다 못 만든 줄을 다시 잡으므로 여기서 막는다(SOMA-792).
+  const skipped = new Set<string>();
   const queue = createSpeechQueue({
-    synthesize: async (text, key, preset, lang) => {
-      if (options.cloud && options.synthesizeCloud && !cloudBlocked && !rejected.has(key)) {
+    synthesize: async (line, key) => {
+      if (cloud && !cloudBlocked && !skipped.has(key)) {
         try {
-          return await options.synthesizeCloud(text, scriptId, preset, lang);
+          return await cloud(line);
         } catch (error) {
-          cloudBlocked = shouldStopCloudVoiceForSession(error as { status?: number });
-          if (isRejectedCloudVoiceRequest(error as { status?: number })) rejected.add(key);
+          if (shouldStopCloudVoiceForSession(error as CloudVoiceError)) cloudBlocked = true;
+          if (shouldSkipCloudVoiceForLine(error as CloudVoiceError)) skipped.add(key);
           if (!isReady()) throw error;
         }
       }
-      const uri = await synthesize(text, scriptId, preset, { lang });
+      const uri = await synthesize(line.text, scriptId, line.preset, { lang: line.lang });
       if (!uri) throw new Error('빈 문장');
       return uri;
     },
-    scriptId,
-    locale: currentLanguage(),
-    preset: cfg.preset,
     variant: activeVariant(),
     steps: cfg.steps,
     speed: cfg.speed,
@@ -386,7 +454,11 @@ export function stop() {
 /** 테스트/재진입용 초기화. */
 export function _reset() {
   stop();
+  if (unloadTimer) clearTimeout(unloadTimer);
+  unloadTimer = null;
+  holders = 0;
   tts = null;
+  loaded = [];
   style = null;
   styles.clear();
   readyPromise = null;

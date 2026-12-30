@@ -17,6 +17,7 @@ const state = {
   listeners: {},
   openedSettings: 0,
   unregisterFails: false,
+  scheduled: [],
 };
 globalThis.__notifications = state;
 const notificationsModule = {
@@ -28,7 +29,9 @@ const notificationsModule = {
   AndroidImportance: { DEFAULT: 3 },
   setNotificationChannelAsync: async (id) => { state.calls.push(['channel', id]); },
   getExpoPushTokenAsync: async () => ({ data: state.token }),
-  cancelAllScheduledNotificationsAsync: async () => { state.calls.push(['cancelAll']); },
+  cancelAllScheduledNotificationsAsync: async () => { state.calls.push(['cancelAll']); state.scheduled = []; },
+  getAllScheduledNotificationsAsync: async () => state.scheduled,
+  cancelScheduledNotificationAsync: async id => { state.scheduled = state.scheduled.filter(item => item.identifier !== id); },
   getLastNotificationResponseAsync: async () => state.lastResponse ?? null,
 };
 globalThis.require = name => {
@@ -144,6 +147,15 @@ test('조회와 리스너가 같은 탭을 알려 주면 먼저 온 쪽만 넘�
   stop();
 });
 
+test('앱을 열 때는 옛 리마인드만 지우고 「나중에 알려 주기」 예약은 건드리지 않는다. 로그아웃하면 전부 지운다', async () => {
+  const later = { identifier: 'later', content: { data: { kind: 'upload_later' } }, trigger: { type: 'date', value: 1 } };
+  state.scheduled = [{ identifier: 'old', content: { data: {} } }, later];
+  await n.syncNotificationsAfterGate();
+  assert.deepEqual(state.scheduled, [later]);
+  await n.cancelReminders();
+  assert.deepEqual(state.scheduled, []);
+});
+
 test('게이트를 지나면 서버 토글을 읽어 기기에 적고 이 폰의 토큰을 등록한 뒤 옛 리마인드를 걷는다', async () => {
   state.storage.values.set('acttub.push.nudgeIds', '["n1"]');
   await n.syncNotificationsAfterGate();
@@ -151,7 +163,6 @@ test('게이트를 지나면 서버 토글을 읽어 기기에 적고 이 폰의
   assert.deepEqual(state.calls, [
     ['GET settings'],
     ['register', 'ExponentPushToken[abc]', 'ios'],
-    ['cancelAll'],
   ]);
   assert.deepEqual(JSON.parse(stored('acttub.push.settings')), ALL_ON);
   assert.equal(stored('acttub.push.token'), 'ExponentPushToken[abc]');
@@ -222,7 +233,7 @@ test('토큰을 받다가 실패해도 조용히 끝낸다', async () => {
   } finally {
     notificationsModule.getExpoPushTokenAsync = original;
   }
-  assert.deepEqual(state.calls, [['GET settings'], ['cancelAll']]);
+  assert.deepEqual(state.calls, [['GET settings']]);
 });
 
 test('배경에서 돌아오면 밀린 토큰 삭제를 다시 보내고, 게이트 전이면 거기서 멈춘다', async () => {

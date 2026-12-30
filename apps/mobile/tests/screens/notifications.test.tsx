@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import NotificationsScreen from '@/app/notifications';
+import { refreshUnreadNotifications } from '@/hooks/use-unread-notifications';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import type { NotificationGroup } from '@/lib/challenge/types';
@@ -13,6 +14,7 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]),
 }));
 jest.mock('@/lib/api', () => ({ api: { listNotifications: jest.fn(), readNotifications: jest.fn() } }));
+jest.mock('@/hooks/use-unread-notifications', () => ({ refreshUnreadNotifications: jest.fn() }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/notifications', () => ({ loadNotificationSettings: jest.fn() }));
 
@@ -107,6 +109,18 @@ test.each([
   expect(mockRouter.push).toHaveBeenCalledWith(route);
 });
 
+test('읽음 요청이 끝난 뒤에 배지 수를 다시 받는다', async () => {
+  let finish: () => void = () => undefined;
+  readNotifications.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+  listNotifications.mockResolvedValue({ groups: [liked], next_cursor: null });
+  await render(<NotificationsScreen />);
+
+  await fireEvent.press(await screen.findByText('윤서님 외 2명이 좋아요를 눌렀어요'));
+  expect(refreshUnreadNotifications).not.toHaveBeenCalled();
+  await act(async () => finish());
+  expect(refreshUnreadNotifications).toHaveBeenCalledTimes(1);
+});
+
 test('대상을 볼 수 없으면 이동하지 않고 볼 수 없다고 알린다', async () => {
   listNotifications.mockResolvedValue({
     groups: [group({ group_key: 'k', kind: 'entry_commented', target_available: false })],
@@ -149,9 +163,8 @@ test('내 참여작이 운영 확인 중이라 숨겨졌으면 그 이유로 알
   expect(mockRouter.push).not.toHaveBeenCalled();
 });
 
-test('모두 읽음은 가장 최신 묶음까지를 읽음으로 보낸다', async () => {
+test('모두 읽음은 가장 최신 묶음까지를 읽음으로 보내고 배지 수를 다시 받는다', async () => {
   listNotifications.mockResolvedValue({ groups: [commented, liked], next_cursor: null });
-  readNotifications.mockRejectedValue(new Error('down'));
   await render(<NotificationsScreen />);
   await screen.findByText('윤서님 외 2명이 좋아요를 눌렀어요');
 
@@ -160,6 +173,7 @@ test('모두 읽음은 가장 최신 묶음까지를 읽음으로 보낸다', as
   expect(readNotifications).toHaveBeenCalledWith({
     all_before: { created_at: '2026-10-20T10:00:00Z', id: 'g-like' },
   });
+  expect(refreshUnreadNotifications).toHaveBeenCalledTimes(1);
 });
 
 test('안 읽은 알림이 없으면 모두 읽음을 보이지 않는다', async () => {
@@ -175,13 +189,13 @@ test('끝까지 내리면 다음 묶음을 이어 붙이고, 더 없으면 묻�
     .mockResolvedValueOnce({ groups: [liked], next_cursor: 'cur-2' })
     .mockResolvedValueOnce({ groups: [commented], next_cursor: null });
   await render(<NotificationsScreen />);
-  const first = await screen.findByText('윤서님 외 2명이 좋아요를 눌렀어요');
+  await screen.findByText('윤서님 외 2명이 좋아요를 눌렀어요');
 
-  await fireEvent(first, 'momentumScrollEnd');
+  await fireEvent(screen.getByTestId('notifications-list'), 'endReached');
   expect(await screen.findByText('윤서님 외 1명이 댓글을 달았어요')).toBeOnTheScreen();
   expect(listNotifications).toHaveBeenLastCalledWith('cur-2');
 
-  await fireEvent(first, 'momentumScrollEnd');
+  await fireEvent(screen.getByTestId('notifications-list'), 'endReached');
   expect(listNotifications).toHaveBeenCalledTimes(2);
 });
 
@@ -190,9 +204,9 @@ test('다음 묶음을 못 받으면 있던 목록을 그대로 둔다', async (
     .mockResolvedValueOnce({ groups: [liked], next_cursor: 'cur-2' })
     .mockRejectedValueOnce(new Error('down'));
   await render(<NotificationsScreen />);
-  const first = await screen.findByText('윤서님 외 2명이 좋아요를 눌렀어요');
+  await screen.findByText('윤서님 외 2명이 좋아요를 눌렀어요');
 
-  await fireEvent(first, 'momentumScrollEnd');
+  await fireEvent(screen.getByTestId('notifications-list'), 'endReached');
   await waitFor(() => expect(listNotifications).toHaveBeenCalledTimes(2));
   expect(screen.getByText('윤서님 외 2명이 좋아요를 눌렀어요')).toBeOnTheScreen();
   expect(screen.queryByText('알림을 불러오지 못했어요')).not.toBeOnTheScreen();

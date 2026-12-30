@@ -10,8 +10,8 @@ import { AnchoredMenu, MENU_ITEM_HEIGHT, MENU_PAD, MenuItem, pt, type MenuAnchor
 import { PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { useAppDialog } from '@/components/app-dialog';
-import { API_BASE_URL, api } from '@/lib/api';
-import { loadCloudVoiceEnabled, shouldUseCloudVoice } from '@/lib/reading/cloud-voice';
+import { API_BASE_URL } from '@/lib/api';
+import { voiceEngineFor } from '@/lib/reading/voice-engine';
 import { getCurrent, updateScriptMeta } from '@/lib/reading/store';
 import * as engine from '@/lib/reading/tts/engine';
 import { activeVariant, assetsPresent } from '@/lib/reading/tts/assets';
@@ -27,7 +27,7 @@ import {
   type VoiceGender,
   type VoicePreset,
 } from '@/lib/reading/voices';
-import { lastVoiceSet, sampleUri, slotOf, slotsOf, voiceLabel, voiceSetFor, type VoiceEngine } from '@/lib/reading/voice-set';
+import { lastVoiceSet, sampleUri, slotOf, slotsOf, voiceLabel, voiceSetFor } from '@/lib/reading/voice-set';
 import type { ScriptCharacter } from '@/lib/reading/types';
 import { translate as t } from '@/lib/i18n';
 
@@ -59,11 +59,7 @@ export default function ReadingRoles() {
    * 기다림이 끝나도 틀지 않는다(engine.play 는 앞선 stop 을 모른다).
    */
   const previewRun = useRef(0);
-  const [voiceEngine] = useState(() =>
-    Promise.all([loadCloudVoiceEnabled(), api.getCloudVoiceStatus(script ? { scriptId: script.id } : undefined).catch(() => null)])
-      .then(([enabled, status]): VoiceEngine => (shouldUseCloudVoice({ enabled, status }) ? 'cloud' : 'device'))
-      .catch((): VoiceEngine => 'device'),
-  );
+  const [voiceEngine] = useState(() => voiceEngineFor(script?.id));
   const [voiceSet, setVoiceSet] = useState(lastVoiceSet);
   useEffect(() => {
     let alive = true;
@@ -75,17 +71,19 @@ export default function ReadingRoles() {
     };
   }, [voiceEngine]);
 
-  // 상대역 목소리를 미리 준비한다 — 받아 둔 모델은 메모리에 올리고(첫 미리 듣기·실행 화면이 기다리지 않게), 없으면 Wi-Fi 에서만 받는다. 화면을 막지 않고 실패도 알리지 않는다.
+  // 상대역 목소리를 미리 준비한다 — 받아 둔 모델은 메모리에 올리고(첫 미리 듣기·실행 화면이 기다리지 않게), 없으면 기기 목소리로 읽을 때 Wi-Fi 에서만 받는다. 화면을 막지 않고 실패도 알리지 않는다.
   // 예시에서 온 대본(sample)은 미리 만든 음성으로 읽을 수 있어 받지 않는다(example-audio). 서버 답을 기다리면 받기와 엇갈려 입력 경로로 정한다.
   const fromSample = script?.source === 'sample';
   useEffect(() => {
-    if (!fromSample) void engine.prepareInBackground();
+    const letGo = engine.hold();
+    if (!fromSample) void engine.prepareInBackground(voiceEngine.then((e) => e === 'device'));
     const run = previewRun;
     return () => {
       run.current += 1;
       engine.stop();
+      letGo();
     };
-  }, [fromSample]);
+  }, [fromSample, voiceEngine]);
 
   // 앱을 내리면 미리 듣기를 멈춘다 — 리딩처럼 화면 밖에서는 소리를 내지 않는다(SOMA-670).
   useEffect(() => {

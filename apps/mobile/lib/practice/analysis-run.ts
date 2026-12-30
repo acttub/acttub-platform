@@ -13,18 +13,21 @@ export const PRACTICE_POLL_INTERVAL_MS = 4_000;
 /** 백그라운드에서 깨어난 직후 한두 번의 조회 실패는 정상이다. 연속 실패만 센다. */
 export const STATUS_POLL_MAX_FAILURES = 3;
 
-/** 통신 실패에 새 분석을 만들지 않는다. 취소·탈퇴는 다시 실행할 상태도 아니다. */
-export function analysisRecoveryAction(status: PracticeStatus | null): 'reload' | 'reanalyze' | 'none' {
+export type AnalysisRecovery = 'reload' | 'reanalyze' | 'new_video' | 'none';
+
+/** 통신 실패에 새 분석을 만들지 않는다. 취소·탈퇴는 다시 실행할 상태도 아니고, 형식 때문에 실패한 영상은 다시 해도 같다. */
+export function analysisRecoveryAction(status: PracticeStatus | null): AnalysisRecovery {
   const reason = status?.job?.failure_reason ?? status?.close_reason;
   if (reason === 'cancelled' || reason === 'account_deactivated') return 'none';
+  if (reason === 'unsupported_media') return 'new_video';
   return status?.job?.status === 'failed' || status?.close_reason === 'analysis_failed' ? 'reanalyze' : 'reload';
 }
 
 export type WatchOutcome =
   /** 분석이 끝났다. partial이어도 대화는 시작된다. */
   | { kind: 'ready'; analysis: AnalysisStatus | null }
-  /** 작업이 실패로 끝났다. 취소가 아니면 "다시 시도"로 새 작업을 만들 수 있다. */
-  | { kind: 'failed'; reason: string | null; retriable: boolean }
+  /** 작업이 실패로 끝났다. 무엇을 할 수 있는지는 analysisRecoveryAction 이 정한다. */
+  | { kind: 'failed'; reason: string | null }
   /** 화면을 떠났다. 작업은 그대로 돌고 있다. */
   | { kind: 'stopped' }
   /** 조회가 연속으로 실패했다. */
@@ -84,20 +87,19 @@ export async function watchAnalysis(
       return { kind: 'ready', analysis: null };
     }
     if (status.job?.status === 'failed' || status.stage === 'closed') {
-      const reason = status.job?.failure_reason ?? status.close_reason ?? null;
-      return { kind: 'failed', reason, retriable: reason !== 'cancelled' && reason !== 'account_deactivated' };
+      return { kind: 'failed', reason: status.job?.failure_reason ?? status.close_reason ?? null };
     }
   }
 }
 
-/** 실패 사유를 사람 말로. 모르는 사유는 일반 문구로 떨어진다. */
+/** 실패 사유(서버 이름 그대로)를 사람 말로. 모르는 사유는 일반 문구로 떨어진다. */
 export function analysisFailureMessage(reason: string | null): string {
   switch (reason) {
-    case 'timeout':
+    case 'gemini_timeout':
       return translate('analysis.timeout');
-    case 'parse':
+    case 'gemini_parse_error':
       return translate('analysis.summarizeFail');
-    case 'unsupported':
+    case 'unsupported_media':
       return translate('analysis.badFormat');
     case 'cancelled':
       return translate('analysis.cancelled');

@@ -1,6 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,6 +24,7 @@ import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import type { CommunityReportReason } from '@/lib/community';
 import { translate as t } from '@/lib/i18n';
+import { changeMessageBox, messageBox, subscribeMessageBoxes } from '@/lib/message-box';
 import {
   MESSAGE_MAX,
   POLL_MS,
@@ -38,8 +39,13 @@ import {
   type DirectMessage,
   type PendingMessage,
 } from '@/lib/messages';
+import { hideForegroundPush } from '@/lib/notifications';
 import { newRequestId } from '@/lib/request-id';
+import { runTask } from '@/lib/run-task';
 import { sentAtLabel } from '@/lib/time-label';
+
+/** 맨 아래에서 이만큼 안이면 끝을 보고 있는 것으로 본다. */
+const END_SLACK = 80;
 
 type Failure = 'gone' | 'error' | 'blocked' | 'limit' | 'member_only';
 
@@ -53,26 +59,32 @@ type Failure = 'gone' | 'error' | 'blocked' | 'limit' | 'member_only';
  */
 export default function ConversationScreen() {
   const router = useRouter();
-  const reduceMotion = useReducedMotion();
   const { confirm, alert, sheet, dialog } = useAppDialog();
   const params = useLocalSearchParams<{ id: string; userId?: string; postId?: string; from?: string }>();
   const [conversationId, setConversationId] = useState<string | null>(params.id && params.id !== 'new' ? params.id : null);
   const [conversation, setConversation] = useState<DirectConversation | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingMessage[]>([]);
   const [failed, setFailed] = useState<Failure | null>(null);
-  const [draft, setDraft] = useState('');
+  const { draft, pending } = useSyncExternalStore(subscribeMessageBoxes, () => messageBox(conversationId));
   const [notice, setNotice] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  /** 맨 아래를 보고 있는가. 옛 메시지를 읽는 중에는 새 메시지가 와도 내려가지 않는다. */
+  const atEnd = useRef(true);
+  const stayAtEnd = () => {
+    if (atEnd.current) scrollRef.current?.scrollToEnd({ animated: false });
+  };
   /** 처음 받은 말풍선은 떠오르지 않는다 — 들어온 뒤에 생긴 것만 아래에서 살짝 떠오른다. */
   const seen = useRef<Set<string> | null>(null);
-  const changeDraft = useCallback((v: string) => {
-    setDraft(v);
-    setNotice(null);
-  }, []);
+  const changeDraft = useCallback(
+    (v: string) => {
+      if (conversationId) changeMessageBox(conversationId, () => ({ draft: v }));
+      setNotice(null);
+    },
+    [conversationId],
+  );
   const readable = useReadableInput(changeDraft);
 
   // 글·댓글에서 왔으면 대화를 연다(SOMA-1039). 이미 있으면 서버가 그 대화를 준다.
@@ -98,8 +110,10 @@ export default function ConversationScreen() {
       });
   }, [conversationId, params.userId, params.postId, params.from, startAttempt]);
 
-  const markRead = useCallback((id: string) => {
-    void api.markConversationRead(id).catch(() => undefined);
+  /** 받은 쪽에서 가장 최근 메시지까지만 읽음으로 남긴다 — 그 뒤에 온 것은 아직 화면에 없다. 서버는 최근 것부터 준다. */
+  const markRead = useCallback((id: string, page: { messages: DirectMessage[] }) => {
+    const last = page.messages[0];
+    if (last) void api.markConversationRead(id, last.id).catch(() => undefined);
   }, []);
 
   const load = useCallback(async () => {
@@ -114,9 +128,12 @@ export default function ConversationScreen() {
         return merged;
       });
       setOlderCursor((prev) => prev ?? page.next_cursor ?? null);
-      markRead(conversationId);
+      markRead(conversationId, page);
     } catch (e) {
-      setFailed(startFailure(e) === 'gone' ? 'gone' : 'error');
+      // 이미 대화를 보여 줬으면 없어진 대화일 때만 화면을 바꾼다. 연결이 끊긴 것은 보던 대로 두고 다음 받기에 맡긴다.
+      const reason = startFailure(e);
+      if (reason === 'gone' || reason === 'member_only') setFailed(reason);
+      else if (!seen.current) setFailed('error');
     }
   }, [conversationId, markRead]);
 
@@ -131,7 +148,7 @@ export default function ConversationScreen() {
           .then((page) => {
             setMessages((prev) => {
               const have = new Set(prev.map((m) => m.id));
-              if (page.messages.some((m) => !m.mine && !have.has(m.id))) markRead(conversationId);
+              if (page.messages.some((m) => !m.mine && !have.has(m.id))) markRead(conversationId, page);
               return mergeMessages(prev, page.messages);
             });
           })
@@ -141,41 +158,60 @@ export default function ConversationScreen() {
     }, [load, conversationId, markRead]),
   );
 
+  // 보고 있는 대화의 푸시는 배너로 띄우지 않는다. 다른 대화의 푸시는 뜬다.
+  useFocusEffect(
+    useCallback(
+      () =>
+        hideForegroundPush((data) => {
+          const push = data as { kind?: unknown; conversation_id?: unknown } | null;
+          return push?.kind === 'direct_message' && push.conversation_id === conversationId;
+        }),
+      [conversationId],
+    ),
+  );
+
   const loadOlder = async () => {
     if (!conversationId || !olderCursor) return;
     const page = await api.listMessages(conversationId, olderCursor).catch(() => null);
     if (!page) return;
     // 옛 메시지는 떠오르지 않는다.
     page.messages.forEach((m) => seen.current?.add(m.id));
+    atEnd.current = false;
     setMessages((prev) => mergeMessages(prev, page.messages));
     setOlderCursor(page.next_cursor ?? null);
   };
 
   const deliver = async (item: PendingMessage) => {
     if (!conversationId) return;
-    setPending((prev) => prev.map((p) => (p.key === item.key ? { ...p, status: 'sending' } : p)));
-    try {
-      const sent = await api.sendMessage(conversationId, { request_id: item.requestId, body: item.body });
-      setPending((prev) => prev.filter((p) => p.key !== item.key));
-      // 방금 보낸 것은 흐린 말풍선이 이미 떠올랐으니 다시 떠오르지 않는다.
-      seen.current?.add(sent.id);
-      setMessages((prev) => mergeMessages(prev, [sent]));
-      logEvent('dm_send');
-    } catch (e) {
-      const reason = sendFailure(e);
-      setPending((prev) => prev.map((p) => (p.key === item.key ? { ...p, status: 'failed' } : p)));
-      if (reason === 'daily_limit') setNotice(t('messages.dailyLimit'));
-      // 차단·상대 탈퇴는 다시 보내도 같다 — 머리를 다시 받아 입력칸 대신 안내를 둔다.
-      if (reason === 'blocked' || reason === 'partner_left') void load();
-    }
+    // 나갔다 와도 결과가 남도록 화면 상태가 아니라 대화별 칸에 적는다.
+    const mark = (status: PendingMessage['status']) =>
+      changeMessageBox(conversationId, (box) => ({ pending: box.pending.map((p) => (p.key === item.key ? { ...p, status } : p)) }));
+    mark('sending');
+    await runTask(
+      async () => {
+        const sent = await api.sendMessage(conversationId, { request_id: item.requestId, body: item.body });
+        changeMessageBox(conversationId, (box) => ({ pending: box.pending.filter((p) => p.key !== item.key) }));
+        // 방금 보낸 것은 흐린 말풍선이 이미 떠올랐으니 다시 떠오르지 않는다.
+        seen.current?.add(sent.id);
+        setMessages((prev) => mergeMessages(prev, [sent]));
+        logEvent('dm_send');
+      },
+      (e) => {
+        const reason = sendFailure(e);
+        mark('failed');
+        if (reason === 'daily_limit') setNotice(t('messages.dailyLimit'));
+        // 차단·상대 탈퇴는 다시 보내도 같다 — 머리를 다시 받아 입력칸 대신 안내를 둔다.
+        if (reason === 'blocked' || reason === 'partner_left') void load();
+      },
+    );
   };
 
   const send = () => {
     const body = draft.trim();
-    if (!canSendBody(body)) return;
+    if (!conversationId || !canSendBody(body)) return;
     const item: PendingMessage = { key: `pending-${newRequestId()}`, requestId: newRequestId(), body, status: 'sending' };
-    setPending((prev) => [...prev, item]);
-    setDraft('');
+    atEnd.current = true;
+    changeMessageBox(conversationId, (box) => ({ draft: '', pending: [...box.pending, item] }));
     void deliver(item);
   };
 
@@ -201,18 +237,20 @@ export default function ConversationScreen() {
   const submitReport = async (reason: CommunityReportReason, detail: string) => {
     if (!conversationId || reporting) return;
     setReporting(true);
-    try {
-      await api.reportConversation(conversationId, { reason, ...(detail ? { detail } : {}) });
-      logEvent('dm_report', { reason });
-      setReportOpen(false);
-      await alert({ title: t('communityPost.reportedTitle'), message: t('communityPost.reportedBody') });
-    } catch (e) {
-      setReportOpen(false);
-      const duplicate = (e as { status?: number } | null)?.status === 409;
-      await alert({ title: t('communityPost.reportFailTitle'), message: duplicate ? t('communityPost.reportDuplicate') : t('common.tryLater') });
-    } finally {
-      setReporting(false);
-    }
+    await runTask(
+      async () => {
+        await api.reportConversation(conversationId, { reason, ...(detail ? { detail } : {}) });
+        logEvent('dm_report', { reason });
+        setReportOpen(false);
+        await alert({ title: t('communityPost.reportedTitle'), message: t('communityPost.reportedBody') });
+      },
+      async (e) => {
+        setReportOpen(false);
+        const duplicate = (e as { status?: number } | null)?.status === 409;
+        await alert({ title: t('communityPost.reportFailTitle'), message: duplicate ? t('communityPost.reportDuplicate') : t('common.tryLater') });
+      },
+    );
+    setReporting(false);
   };
 
   const openMenu = (e?: GestureResponderEvent) => {
@@ -296,9 +334,17 @@ export default function ConversationScreen() {
       <KeyboardLift aboveSafeBottom>
         <ScrollView
           ref={scrollRef}
+          testID="dm-list"
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}>
+          onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+            atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < END_SLACK;
+          }}
+          scrollEventThrottle={16}
+          // 위에 옛 메시지가 붙어도 보던 줄을 지킨다. 「이전 메시지」 버튼이 있으면 첫 자식이라 그다음 말풍선을 기준으로 삼는다.
+          maintainVisibleContentPosition={{ minIndexForVisible: olderCursor ? 1 : 0 }}
+          onLayout={stayAtEnd}
+          onContentSizeChange={stayAtEnd}>
           {olderCursor ? (
             <View style={styles.older}>
               <TextButton tone="accent" label={t('messages.older')} phLabel="dm_older" onPress={() => void loadOlder()} />
@@ -310,7 +356,7 @@ export default function ConversationScreen() {
               item={item}
               partnerPhoto={conversation.partner.photo_url}
               partnerId={conversation.partner.id}
-              animate={!reduceMotion && !(item.kind === 'sent' && seen.current?.has(item.key))}
+              seen={seen}
               onRetry={(p) => void deliver(p)}
             />
           ))}
@@ -354,15 +400,18 @@ function BubbleRow({
   item,
   partnerPhoto,
   partnerId,
-  animate,
+  seen,
   onRetry,
 }: {
   item: Bubble;
   partnerPhoto: string | null;
   partnerId: string;
-  animate: boolean;
+  /** 처음 받은 말풍선과 흐린 말풍선에서 이어진 말풍선. 떠오르지 않는다. */
+  seen: RefObject<Set<string> | null>;
   onRetry: (pending: PendingMessage) => void;
 }) {
+  const reduceMotion = useReducedMotion();
+  const [animate] = useState(() => !reduceMotion && !(item.kind === 'sent' && seen.current?.has(item.key)));
   const mine = item.kind === 'pending' || item.message.mine;
   const body = item.kind === 'pending' ? item.pending.body : item.message.body;
   const sending = item.kind === 'pending' && item.pending.status === 'sending';

@@ -69,7 +69,7 @@ function oneScene(lines, id) {
   return [{ no: 1, title: null, start_line_id: lineId(dialogues[0]), end_line_id: lineId(dialogues.at(-1)), dialogue_count: dialogues.length }];
 }
 
-function phone({ scripts = [OLD_ONE, OLD_TWO], limitAfter = Infinity, networkDown = false, memorizationFails = false } = {}) {
+function phone({ scripts = [OLD_ONE, OLD_TWO], limitAfter = Infinity, networkDown = false, memorizationFails = false, owner = 'user-a' } = {}) {
   const items = new Map([[LEGACY_SCRIPTS_KEY, JSON.stringify(scripts)]]);
   const disk = new Set(scripts.flatMap((s) => s.recordings.map((r) => r.uri)));
   const server = { scripts: new Map(), byRequest: new Map(), memorization: [], posts: [] };
@@ -117,6 +117,7 @@ function phone({ scripts = [OLD_ONE, OLD_TWO], limitAfter = Infinity, networkDow
       return { line_id: lineId, status, updated_at: 'now' };
     },
     deleteFile: async (uri) => void disk.delete(uri),
+    owner: () => owner,
     newRequestId: () => `rid-${server.posts.length + 1}-${Math.random().toString(36).slice(2, 6)}`,
   };
   return { items, disk, server, deps, remaining: () => JSON.parse(items.get(LEGACY_SCRIPTS_KEY) ?? '[]') };
@@ -212,6 +213,34 @@ test('reading.script: 같은 요청 id·같은 본문으로 두 번 보내도 �
   assert.equal(server.scripts.size, 1, '행 하나');
   assert.equal(server.posts[0].request_id, server.posts[1].request_id);
   assert.equal(server.posts.length, 2);
+});
+
+test('reading.script: 처음 옮기기를 시작한 계정의 대본이라, 다른 사람이 로그인하면 보내지도 지우지도 않는다', async () => {
+  const { server, deps, remaining } = phone({ limitAfter: 1 });
+  await migrateLegacyScripts(deps);
+  assert.deepEqual(remaining().map((s) => s.id), ['s_2']);
+
+  server.scripts.clear();
+  for (const other of ['user-b', null]) {
+    assert.deepEqual(await migrateLegacyScripts({ ...deps, owner: () => other }), { moved: 0, memorized: 0, limited: 0, failed: 0 });
+  }
+  assert.equal(server.posts.length, 2);
+  assert.deepEqual(remaining().map((s) => s.id), ['s_2']);
+
+  assert.equal((await migrateLegacyScripts(deps)).moved, 1, '처음 사람이 돌아오면 마저 옮긴다');
+});
+
+test('reading.script: 옮기는 도중에 다른 사람이 로그인하면 남은 대본을 보내지 않는다', async () => {
+  const { server, deps, remaining } = phone();
+  const createScript = async (body) => {
+    const detail = await deps.createScript(body);
+    deps.owner = () => 'user-b';
+    return detail;
+  };
+  const result = await migrateLegacyScripts({ ...deps, createScript, owner: () => deps.owner() });
+  assert.equal(server.posts.length, 1);
+  assert.deepEqual(remaining().map((s) => s.id), ['s_2']);
+  assert.equal(result.failed, 1);
 });
 
 test('reading.script: 옛 대본이 없으면 아무 요청도 보내지 않는다', async () => {

@@ -108,20 +108,50 @@ test('머리의 버튼으로 뒤로 가거나 빈 대사로 등록을 연다', a
   expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/line-new', params: { line: '' } });
 });
 
-test('다시 찾는 동안에는 빈 결과 안내를 거뒀다가 끝나면 다시 띄운다', async () => {
+test('다른 말을 찾는 동안에는 빈 결과 안내를 거뒀다가 끝나면 다시 띄운다', async () => {
   let resolve!: (v: unknown) => void;
   listChallenges
-    .mockResolvedValueOnce({ featured: null, challenges: [] })
+    .mockResolvedValueOnce({ featured: null, challenges: [], next_cursor: null })
     .mockReturnValueOnce(new Promise((r) => (resolve = r)));
   await render(<LineSearchScreen />);
 
   await fireEvent.changeText(input(), '햄릿');
   expect(await screen.findByText('검색 결과가 없어요')).toBeOnTheScreen();
 
+  await fireEvent.changeText(input(), '햄릿 독백');
   await fireEvent(input(), 'submitEditing');
   expect(screen.queryByText('검색 결과가 없어요')).not.toBeOnTheScreen();
 
-  await act(async () => resolve({ featured: null, challenges: [] }));
+  await act(async () => resolve({ featured: null, challenges: [], next_cursor: null }));
   expect(screen.getByText('검색 결과가 없어요')).toBeOnTheScreen();
   expect(listChallenges).toHaveBeenCalledTimes(2);
+});
+
+test('같은 말로 검색을 다시 누르면 다시 받는다', async () => {
+  listChallenges.mockResolvedValue({ featured: null, challenges: [challengeCard({ line: '대사 하나' })], next_cursor: null });
+  await render(<LineSearchScreen />);
+  await fireEvent.changeText(input(), '대사');
+  await fireEvent(input(), 'submitEditing');
+  await screen.findByText('“대사 하나”');
+
+  await fireEvent(input(), 'submitEditing');
+  await waitFor(() => expect(listChallenges).toHaveBeenCalledTimes(2));
+});
+
+test('결과가 한 쪽을 넘으면 「대사 더 보기」로 21번째부터 이어 받고, 겹쳐 온 대사는 한 번만 보인다', async () => {
+  listChallenges
+    .mockResolvedValueOnce({ featured: null, challenges: [challengeCard({ id: 'a', line: '첫 쪽 대사' })], next_cursor: 'cur-2' })
+    .mockResolvedValueOnce({
+      featured: null,
+      challenges: [challengeCard({ id: 'a', line: '첫 쪽 대사' }), challengeCard({ id: 'b', line: '둘째 쪽 대사' })],
+      next_cursor: null,
+    });
+  await render(<LineSearchScreen />);
+  await fireEvent.changeText(input(), '대사');
+
+  await fireEvent.press(await screen.findByRole('button', { name: '대사 더 보기' }));
+  expect(await screen.findByText('“둘째 쪽 대사”')).toBeOnTheScreen();
+  expect(screen.getAllByText('“첫 쪽 대사”')).toHaveLength(1);
+  expect(listChallenges).toHaveBeenLastCalledWith({ tab: 'popular', q: '대사', cursor: 'cur-2' });
+  expect(screen.queryByRole('button', { name: '대사 더 보기' })).not.toBeOnTheScreen();
 });

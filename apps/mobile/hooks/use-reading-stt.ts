@@ -1,6 +1,6 @@
 import { Paths } from 'expo-file-system';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
 import { deleteDeviceFile } from '@/lib/account-files';
@@ -9,7 +9,8 @@ import { speechLocale } from '@/lib/i18n';
 import { READING_STT_IOS_CATEGORY } from '@/lib/reading/ios-audio';
 import { restorePlaybackAudio } from '@/lib/reading/ios-audio-restore';
 import { sttPolicy, type SttPolicy } from '@/lib/reading/stt-policy';
-import { createRecordingTracker } from '@/lib/reading/stt-recordings';
+import { AUDIOEND_WAIT_MS, createRecordingTracker } from '@/lib/reading/stt-recordings';
+import { STT_FINISH_MAX_MS } from '@/lib/reading/turn-close';
 import { EMPTY_TRANSCRIPT, addResult, transcriptText, type SttTranscript } from '@/lib/reading/stt-transcript';
 import { getAppConfig } from '@/lib/app-config';
 import { logAdvance } from '@/lib/reading/advance-log';
@@ -68,10 +69,8 @@ export type SttHandle = {
   /** 듣기를 끝내고 최종 글을 받는다. 못 알아들었으면 빈 글. */
   finish: () => Promise<string>;
   abort: () => void;
-  /** 끝나지 않고 닫힌 듣기의 조각 파일 uri(persist 였을 때). 지울 때만 쓴다 — 아직 덜 써졌을 수 있다. */
-  takeRecordingUri: () => string | null;
   /**
-   * finish 뒤 이 줄의 녹음을 떼어 낸다(동기로 불러야 다음 줄과 섞이지 않는다). 인식기는 audioend 뒤에야 파일을
+   * finish·abort 뒤 이 줄의 녹음을 떼어 낸다(동기로 불러야 다음 줄과 섞이지 않는다). 인식기는 audioend 뒤에야 파일을
    * 다 쓰므로 그때(최대 1.5초) 파일 uri 로 끝나고, 없으면 null. 기다리는 동안 다음 줄로 넘어가도 된다(SOMA-631).
    */
   detachRecording: () => Promise<string | null>;
@@ -154,7 +153,7 @@ export function useReadingStt(): SttHandle {
     // 아이폰 인식기는 말 끝(speechend)을 주지 않고, 음량은 최댓값 기준이라 방 소음에도 「소리 있음」이 되어 침묵을 못 잰다
     // (SOMA-801). 안드로이드도 말 끝 신호가 받아쓴 글보다 먼저 오면 버려지고, 방 소음이 있으면 음량으로 침묵을 못 재서
     // 녹음은 되는데 줄이 멈췄다(SOMA-1037). 그래서 두 플랫폼 모두 받아쓴 글이 있는 결과가 끊기고 조금 지나면 말 끝으로
-    // 본다 — 말하는 동안은 중간 결과가 계속 와서 다시 잰다. 글이 기준에 모자라면 화면 쪽이 계속 듣는다(app/reading/play).
+    // 본다 — 말하는 동안은 중간 결과가 계속 와서 다시 잰다. 글이 기준에 모자라면 진행 쪽이 계속 듣는다(lib/reading/play-state).
     if (whole) armSpeechEnd('result');
     // 멈춘 뒤 첫 확정에서 끝내지 않는다 — 앞 구간 확정(Android 구간 인식·iOS 18)이 마지막 구간보다 먼저 올 수 있어서다.
     // 두 플랫폼 모두 마지막 결과 뒤에 end 를 준다(SOMA-646).
@@ -180,9 +179,11 @@ export function useReadingStt(): SttHandle {
     }
     armSpeechEnd('speechend');
   });
-  useSpeechRecognitionEvent('audioend', (event) => {
-    recordings.audioEnd(event?.uri);
-  });
+  // 독백을 읽다 나가면 화면이 내려간 뒤에 파일이 다 써진다 — 떼어 낸 녹음이 기다리는 동안은 화면이 없어도 듣는다.
+  useEffect(() => {
+    const sub = ExpoSpeechRecognitionModule.addListener('audioend', (event) => recordings.audioEnd(event?.uri));
+    return () => void setTimeout(() => sub.remove(), STT_FINISH_MAX_MS + AUDIOEND_WAIT_MS);
+  }, [recordings]);
   const ended = useCallback(() => {
     const unasked = active.current && !settle.current;
     if ((active.current || settle.current) && !text.current.trim()) {
@@ -312,13 +313,13 @@ export function useReadingStt(): SttHandle {
     restartPending.current = false;
     stopTicking();
     if (!listening) return;
+    // 끊어도 인식기는 쓰던 파일을 audioend 로 알린다 — 떼어 낼 쪽(detachRecording)이 받아 지울 수 있게 기다리는 줄에 세운다.
+    recordings.stopping();
     try {
       ExpoSpeechRecognitionModule.abort();
     } catch {}
     restorePlaybackAudio();
-  }, [cancelSpeechEnd, stopTicking]);
-
-  const takeRecordingUri = useCallback((): string | null => recordings.discard(), [recordings]);
+  }, [cancelSpeechEnd, recordings, stopTicking]);
 
   const detachRecording = useCallback((): Promise<string | null> => recordings.detach(), [recordings]);
 
@@ -326,5 +327,5 @@ export function useReadingStt(): SttHandle {
 
   const failed = useCallback(() => errored.current || endedEmpty.current, []);
 
-  return { start, finish, abort, takeRecordingUri, detachRecording, canPersist, failed };
+  return { start, finish, abort, detachRecording, canPersist, failed };
 }

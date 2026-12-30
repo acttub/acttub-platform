@@ -2,9 +2,9 @@ import { formatKoreanDate } from '../format.ts';
 import { translate } from '../i18n.ts';
 
 /**
- * 배우 일지(practice.journal, SOMA-720) — 고정 질문 4개와 요약형 완성 일지의 규칙.
+ * 배우 일지(practice.journal, SOMA-720) — 요약형 완성 일지를 보이고 고치는 규칙. 새 일지를 만드는 화면은 없다.
  *
- * pen ⑧ 「배우 일지 질문 1~4 / 4」(XdSzJ·soHlg·dpZuU·ZdSSK), 「배우 일지(노트) · 완성 (요약형)」(On3qF), 「배우 일지 · 편집」(s8Reko).
+ * pen ⑧ 「배우 일지(노트) · 완성 (요약형)」(On3qF), 「배우 일지 · 편집」(s8Reko).
  * 10/19 채택안(요약형): 위 상자에 오늘의 후기·느낌 태그·아직 모르는 것 N개, 그 아래 다음에 해 볼 것, 나머지는 한 줄 미리보기 목록.
  * 빈 칸은 목록에서 빠진다. 배우의 답은 고치지 않고 그대로 보인다(「없어요」·「아직 안 정했어요」는 숨긴다).
  */
@@ -23,7 +23,7 @@ export type JournalCharacterLine = { aspect: 'wants' | 'partner' | 'situation' |
 export type JournalFeedbackLine = { text: string; giver: string; at: number | null };
 export type JournalDraftStatus = 'pending' | 'ready' | 'failed';
 
-/** GET·POST·PUT /v2/practices/{id}/journal 의 응답(PracticeJournal). */
+/** GET·PUT /v2/practices/{id}/journal 의 응답(PracticeJournal). */
 export type PracticeJournal = {
   id: string;
   practice_id: string;
@@ -48,15 +48,6 @@ export type JournalUpdateBody = {
   feedback: JournalFeedbackLine[];
 };
 
-// ---- 질문 ----
-
-export type QuestionId = 'feeling' | 'unknown' | 'next' | 'review';
-
-/** 질문의 선택지 칩. `skip` 칩(없어요·아직 안 정했어요)은 고르면 그 칸을 일지에서 숨긴다. */
-export type QuestionChoice = { key: string; label: string; skip?: boolean };
-
-export type JournalQuestion = { id: QuestionId; title: string; choices: QuestionChoice[]; placeholder: string };
-
 const FEELING_KEYS = ['easy', 'nervous', 'awkward', 'unsure'] as const;
 
 /** 느낌 칩 키(easy)를 보이는 말(편했어요)로. 서버에는 키 그대로 저장하고 보일 때만 바꾼다. 키가 아니면 적힌 대로 둔다. */
@@ -64,44 +55,6 @@ function feelingLabel(choice: string | null | undefined): string | null {
   const value = choice?.trim();
   if (!value) return null;
   return (FEELING_KEYS as readonly string[]).includes(value) ? translate(`journal.feeling.${value}`) : value;
-}
-
-/** 질문 문구와 순서는 항상 같다(10/19 questions.json). 대화 내용으로 바꾸지 않는다. */
-export function journalQuestions(): JournalQuestion[] {
-  return [
-    {
-      id: 'feeling',
-      title: translate('journal.q1'),
-      choices: FEELING_KEYS.map((key) => ({ key, label: translate(`journal.feeling.${key}`) })),
-      placeholder: translate('journal.q1Ph'),
-    },
-    { id: 'unknown', title: translate('journal.q2'), choices: [{ key: 'none', label: translate('journal.none'), skip: true }], placeholder: translate('journal.q2Ph') },
-    { id: 'next', title: translate('journal.q3'), choices: [{ key: 'undecided', label: translate('journal.undecided'), skip: true }], placeholder: translate('journal.q3Ph') },
-    { id: 'review', title: translate('journal.q4'), choices: [], placeholder: translate('journal.q4Ph') },
-  ];
-}
-
-/** 한 질문에 고른 칩과 직접 쓴 글. 건너뛰면 둘 다 비운다. */
-export type QuestionDraft = { choice: string | null; text: string };
-export const EMPTY_DRAFT: QuestionDraft = { choice: null, text: '' };
-
-/** 「다음」(4번째는 「일지 만들기」)을 누를 수 있는가 — 칩을 골랐거나 글을 썼다. 아무것도 없으면 「건너뛰기」만 된다. */
-export function canAnswer(draft: QuestionDraft): boolean {
-  return !!draft.choice || draft.text.trim().length > 0;
-}
-
-/** 네 질문의 답을 서버 모양으로. 글은 앞뒤 공백만 걷고 고치지 않는다. 건너뛴 질문은 null. */
-export function buildAnswers(drafts: Record<QuestionId, QuestionDraft>): JournalAnswers {
-  const text = (value: string) => value.trim() || null;
-  const feeling = drafts.feeling;
-  const unknown = drafts.unknown;
-  const next = drafts.next;
-  return {
-    feeling: canAnswer(feeling) ? { choice: feeling.choice, text: text(feeling.text) } : null,
-    unknown: canAnswer(unknown) ? { none: unknown.choice === 'none', text: text(unknown.text) } : null,
-    next: canAnswer(next) ? { undecided: next.choice === 'undecided', text: text(next.text) } : null,
-    review: text(drafts.review.text),
-  };
 }
 
 // ---- 완성 일지(요약형) ----

@@ -79,7 +79,7 @@ export async function openStoreSubscriptions(productId?: string): Promise<void> 
 type Options = {
   /** 켜져 있을 때만 스토어에 연결한다(서버가 앱 결제를 열었고 아직 Pro 가 아닐 때). */
   enabled: boolean;
-  /** 서버가 Pro 를 확인했을 때. */
+  /** 서버가 Pro 를 확인했을 때. 그사이 화면을 떠났으면 부르지 않는다. */
   onConfirmed: (me: BillingMe) => void;
   /** 결제(복원 제외)를 서버가 Pro 로 확인했을 때. onConfirmed 바로 앞에 한 번 부른다. */
   onPurchased?: (plan: StorePlan) => void;
@@ -101,6 +101,13 @@ export function useStorePurchase({ enabled, onConfirmed, onPurchased }: Options)
   const purchased = useRef(onPurchased);
   purchased.current = onPurchased;
   const running = useRef(false);
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
   const buyer = useRef(userId);
   buyer.current = userId;
 
@@ -111,7 +118,7 @@ export function useStorePurchase({ enabled, onConfirmed, onPurchased }: Options)
     setError(confirmMessage(result));
     if (result.outcome === 'confirmed' && result.me) {
       if (result.me.pro) turnOffAdsFor(buyer.current);
-      confirmed.current(result.me);
+      if (onScreen.current) confirmed.current(result.me);
     }
   }, []);
 

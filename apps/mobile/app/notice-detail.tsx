@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/buttons';
@@ -13,6 +13,7 @@ import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
 import { currentLanguage, dateLocale, translate as t } from '@/lib/i18n';
 import { cachedNotice, formatNoticeDate, noticeCta, noticeImageAsset, rememberNotices, type Notice, type NoticeImageAsset } from '@/lib/notices';
+import { openExternal } from '@/lib/open-external';
 
 const IMAGES: Record<NoticeImageAsset, number> = {
   'mascot-reading': require('@/assets/images/mascot-reading.png'),
@@ -74,7 +75,7 @@ export default function NoticeDetailScreen() {
     if (!cta || opening) return;
     setOpening(true);
     if (cta.kind === 'url') {
-      void Linking.openURL(cta.target).catch(() => undefined).finally(() => setOpening(false));
+      void openExternal(cta.target).finally(() => setOpening(false));
       return;
     }
     router.push(cta.target as Href);

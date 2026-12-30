@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { billingClosed } from '@/lib/billing';
 import { translate as t } from '@/lib/i18n';
 import { getFirstTimeState, subscribeFirstTimeState } from '@/lib/practice/first-time';
+import { useSeenOnce } from '@/hooks/use-seen-once';
 
 /**
  * 목록 사이 네이티브 광고(11/29) — 게시판 글 목록·배우들이 연 챌린지·오디션 목록의 8번째·16번째… 글 뒤.
@@ -73,7 +74,8 @@ export function useNativeListAds(slot: NativeListSlot): NativeListAds {
   const [billing, setBilling] = useState<'free' | 'pro' | 'unknown'>('unknown');
   const [module] = useState(() => (Platform.OS === 'web' ? null : loadNativeModule()));
   const unit = nativeUnitFor(Platform.OS === 'ios' ? 'ios' : 'android', API_URL);
-  const usable = !!module && !!unit;
+  const seen = useSeenOnce();
+  const usable = seen && !!module && !!unit;
 
   // 첫 사용자가 아니고 광고 모듈이 있을 때만 구독 상태를 묻는다. 결제 기능이 닫혀 있으면(404) 모두 무료다.
   useEffect(() => {

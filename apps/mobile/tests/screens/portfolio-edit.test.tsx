@@ -11,6 +11,8 @@ import type { Portfolio, PortfolioCredit } from '@/lib/portfolio';
 import { pickAndUploadPortfolioPhoto } from '@/lib/profile-photo-upload';
 
 jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
+const mockNavigation = { setOptions: jest.fn() };
+jest.mock('expo-router/react-navigation', () => ({ useNavigation: () => mockNavigation, usePreventRemove: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: {
     portfolio: jest.fn(),
@@ -49,6 +51,13 @@ beforeEach(() => {
   a.portfolio.mockResolvedValue(portfolio());
 });
 
+/** 지금 화면이 나가기를 막고 있는가와, 막혔을 때 불리는 콜백(뒤로 버튼·안드로이드 뒤로 키가 같은 길로 온다). */
+const preventRemove = () => (jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock).mock.lastCall as [boolean, (event: { repeat: () => void }) => void];
+const leave = async () => {
+  const repeat = jest.fn();
+  await act(async () => preventRemove()[1]({ repeat }));
+  return repeat;
+};
 const buttons = (name: string) => screen.getAllByRole('button', { name });
 
 /** 칸마다 크기를 알려 준 뒤 `id` 칸을 길게 눌러 `by`만큼 끌고 놓는다. */
@@ -157,6 +166,42 @@ describe('소개글', () => {
   });
 });
 
+describe('쓰던 소개글', () => {
+  const write = () => fireEvent.changeText(screen.getByDisplayValue('안녕하세요'), '쓰던 소개');
+
+  test('경력을 지우고, 순서를 바꾸고, 사진을 더해도 남는다', async () => {
+    a.deletePortfolioCredit.mockResolvedValue(undefined);
+    a.reorderPortfolioPhotos.mockResolvedValue(portfolio({ credits: [drama], photos: [{ id: 'ph2', url: null }, { id: 'ph1', url: null }] }));
+    (pickAndUploadPortfolioPhoto as jest.Mock).mockResolvedValueOnce(portfolio({ photos: [{ id: 'ph1', url: null }, { id: 'ph2', url: null }, { id: 'ph3', url: null }] }));
+    await loaded();
+    await write();
+
+    await fireEvent.press(buttons('삭제')[0]);
+    await screen.findByText('이 경력을 지울까요?');
+    await fireEvent.press(screen.getAllByText('삭제').at(-1)!);
+    expect(screen.getByDisplayValue('쓰던 소개')).toBeOnTheScreen();
+
+    await drag(['ph1', 'ph2'], 'ph1', 'x', 60);
+    expect(screen.getByDisplayValue('쓰던 소개')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: '사진 추가' }));
+    expect(await screen.findByLabelText('3번째 사진')).toBeOnTheScreen();
+    expect(screen.getByDisplayValue('쓰던 소개')).toBeOnTheScreen();
+  });
+
+  test('저장하지 않고 나가면 버릴지 묻는다', async () => {
+    await loaded();
+    expect(preventRemove()[0]).toBe(false);
+    await write();
+    expect(preventRemove()[0]).toBe(true);
+    const repeat = await leave();
+    expect(await screen.findByText('쓰던 소개글을 지울까요?')).toBeOnTheScreen();
+    expect(repeat).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: '지우기' }));
+    expect(repeat).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('경력', () => {
   test('비워 두고 저장하면 칸마다 입력하라고 한다', async () => {
     await loaded();
@@ -170,8 +215,8 @@ describe('경력', () => {
     expect(a.createPortfolioCredit).not.toHaveBeenCalled();
   });
 
-  test('새 경력을 채워 저장하면 만들고 목록을 다시 받는다', async () => {
-    a.createPortfolioCredit.mockResolvedValue(undefined);
+  test('새 경력을 채워 저장하면 만들고 목록 끝에 붙인다', async () => {
+    a.createPortfolioCredit.mockResolvedValue({ id: 'c3', title: '기생충', role: '기정 친구', year: 2019, kind: 'film' });
     await loaded();
     await fireEvent.press(screen.getByRole('button', { name: '경력 추가' }));
 
@@ -182,7 +227,6 @@ describe('경력', () => {
     expect(screen.getByDisplayValue('2019')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('radio', { name: '영화' }));
     expect(screen.getByRole('radio', { name: '영화' })).toBeSelected();
-    a.portfolio.mockResolvedValue(portfolio({ credits: [hamlet, drama, { id: 'c3', title: '기생충', role: '기정 친구', year: 2019, kind: 'film' }] }));
     const dialogSave = buttons('저장');
     await fireEvent.press(dialogSave[dialogSave.length - 1]);
 
@@ -209,8 +253,8 @@ describe('경력', () => {
   });
 
   test('저장하는 동안 대화상자의 저장을 막는다', async () => {
-    let finish!: () => void;
-    a.updatePortfolioCredit.mockReturnValue(new Promise<void>((r) => (finish = r)));
+    let finish!: (credit: PortfolioCredit) => void;
+    a.updatePortfolioCredit.mockReturnValue(new Promise<PortfolioCredit>((r) => (finish = r)));
     await loaded();
     await fireEvent.press(buttons('수정')[0]);
     await fireEvent.changeText(screen.getByDisplayValue('햄릿 역'), '호레이쇼 역');
@@ -219,7 +263,7 @@ describe('경력', () => {
 
     expect(screen.getAllByText('저장')).toHaveLength(1);
     expect(buttons('수정')[0]).toBeDisabled();
-    await act(async () => finish());
+    await act(async () => finish({ ...hamlet, role: '호레이쇼 역' }));
     expect(screen.queryByText('경력 수정')).not.toBeOnTheScreen();
   });
 
@@ -237,7 +281,7 @@ describe('경력', () => {
   });
 
   test('고치면 바뀐 칸만 보내고, 바뀐 게 없으면 보내지 않는다', async () => {
-    a.updatePortfolioCredit.mockResolvedValue(undefined);
+    a.updatePortfolioCredit.mockResolvedValue({ ...hamlet, role: '호레이쇼 역', kind: 'drama' });
     await loaded();
 
     await fireEvent.press(buttons('수정')[0]);
@@ -253,7 +297,8 @@ describe('경력', () => {
     dialogSave = buttons('저장');
     await fireEvent.press(dialogSave[dialogSave.length - 1]);
     expect(a.updatePortfolioCredit).toHaveBeenCalledTimes(1);
-    expect(a.portfolio).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('호레이쇼 역 · 2023 · 드라마')).toBeOnTheScreen();
+    expect(a.portfolio).toHaveBeenCalledTimes(1);
   });
 
   test('취소나 바깥을 누르면 닫는다', async () => {
@@ -272,7 +317,7 @@ describe('경력', () => {
     expect(screen.queryByText('경력 수정')).not.toBeOnTheScreen();
   });
 
-  test('지우기는 확인 뒤 지우고 다시 받는다', async () => {
+  test('지우기는 확인 뒤 지우고 목록에서 뺀다', async () => {
     a.deletePortfolioCredit.mockResolvedValue(undefined);
     await loaded();
 
@@ -282,7 +327,7 @@ describe('경력', () => {
     await fireEvent.press(labels[labels.length - 1]);
 
     expect(a.deletePortfolioCredit).toHaveBeenCalledWith('c1');
-    expect(a.portfolio).toHaveBeenCalledTimes(2);
+    expect(creditOrder()).toEqual(['친구 역 · 2024 · 드라마']);
   });
 
   test('지우기를 취소하면 보내지 않는다', async () => {
@@ -373,6 +418,7 @@ describe('사진', () => {
     const labels = screen.getAllByText('삭제');
     await fireEvent.press(labels[labels.length - 1]);
     expect(a.deletePortfolioPhoto).toHaveBeenCalledWith('ph2');
+    expect(screen.queryByLabelText('2번째 사진')).not.toBeOnTheScreen();
   });
 
   test('사진을 길게 눌러 옆으로 끌어 놓으면 사진 순서를 보낸다', async () => {

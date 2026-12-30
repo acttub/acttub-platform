@@ -78,18 +78,20 @@ export default function FeedbackScreen() {
     if (!canSend) return;
     setSending(true);
     setError(null);
-    try {
+    const submit = async () => {
       await api.sendFeedback({ email: feedbackEmail(user?.email), body: body.trim(), category: support ? (category ?? 'other') : 'feedback' });
       logEvent(support ? 'support_sent' : 'feedback_sent', support ? { category: category ?? 'other' } : undefined);
       setDone(true);
+    };
+    try {
+      await submit();
     } catch (err) {
       const status = (err as { status?: number } | null)?.status;
       setError(
         status === 429 ? t('feedback.failBusy') : status === 422 || status === 400 ? t('feedback.failInvalid') : t('feedback.failRetry'),
       );
-    } finally {
-      setSending(false);
     }
+    setSending(false);
   };
 
   return (

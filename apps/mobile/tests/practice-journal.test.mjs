@@ -3,14 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
-  EMPTY_DRAFT,
-  buildAnswers,
   buildUpdate,
-  canAnswer,
   editOf,
   journalMeta,
   journalNext,
-  journalQuestions,
   journalSummary,
   journalTitle,
   preview,
@@ -51,38 +47,6 @@ function journal(overrides = {}) {
     ...overrides,
   };
 }
-
-test('고정 질문 4개는 순서·문구가 늘 같고 선택지는 10/19 questions.json 그대로다', () => {
-  const questions = journalQuestions();
-  assert.deepEqual(questions.map((q) => q.title), [
-    '해 보니 어땠어요?',
-    '아직 헷갈리거나 궁금한 게 있어요?',
-    '다음엔 뭘 해 볼래요?',
-    '오늘 연습을 한 줄로 남긴다면?',
-  ]);
-  assert.deepEqual(questions[0].choices.map((c) => c.label), ['편했어요', '떨렸어요', '어색했어요', '잘 모르겠어요']);
-  assert.deepEqual(questions[1].choices.map((c) => c.label), ['없어요']);
-  assert.deepEqual(questions[2].choices.map((c) => c.label), ['아직 안 정했어요']);
-  assert.deepEqual(questions[3].choices, []);
-});
-
-test('고르거나 쓴 게 있어야 「다음」, 건너뛴 질문은 null, 글은 앞뒤 공백만 걷는다', () => {
-  assert.equal(canAnswer(EMPTY_DRAFT), false);
-  assert.equal(canAnswer({ choice: null, text: '  ' }), false);
-  assert.equal(canAnswer({ choice: 'nervous', text: '' }), true);
-  const answers = buildAnswers({
-    feeling: { choice: '떨렸어요', text: '  낮게 하니까 오히려 더 떨렸어요 ' },
-    unknown: { choice: 'none', text: '' },
-    next: EMPTY_DRAFT,
-    review: { choice: null, text: fixture.answers.review },
-  });
-  assert.deepEqual(answers, {
-    feeling: { choice: '떨렸어요', text: '낮게 하니까 오히려 더 떨렸어요' },
-    unknown: { none: true, text: null },
-    next: null,
-    review: fixture.answers.review,
-  });
-});
 
 test('요약형: 위 상자(후기·느낌·모르는 것 개수), 다음에 해 볼 것, 한 줄 미리보기 목록 — 배우 답은 그대로', () => {
   const summary = journalSummary(journal());
@@ -152,25 +116,8 @@ test('일지가 없으면(404 journal_not_found) null, 다른 실패는 던진�
   await assert.rejects(readOptionalJournal(async () => { throw Object.assign(new Error('x'), { code: 'network' }); }, 'p1'));
 });
 
-test('코칭이 끝나면 배우 일지 없이 오늘 코칭 끝으로 간다(11/2)', () => {
-  const coach = read('app/coach.tsx');
-  assert.match(coach, /router\.replace\(\{ pathname: '\/coaching-done', params: \{ practiceId, startedAt \} \}\)/);
-  assert.doesNotMatch(coach, /'\/journal'/);
-  const ko = read('locales/ko.ts');
-  assert.match(ko, /seeSummary: '코칭 마치기'/);
-  // 「배우일지로 남길까요?」 확인 창은 두지 않는다.
-  assert.doesNotMatch(read('app/journal.tsx'), /배우일지로 남길까요/);
-});
-
-test('느낌 칩은 키(easy)로 저장하고, 일지에는 고른 말(편했어요)로 보인다(SOMA-822)', () => {
+test('느낌 칩은 키(easy)로 저장돼 있고, 일지에는 고른 말(편했어요)로 보인다(SOMA-822)', () => {
   // 폰 확인(10/24): 「편했어요」를 고르면 일지 위 상자와 「해 보니」 줄에 easy 가 그대로 떴다.
-  const answers = buildAnswers({
-    feeling: { choice: 'easy', text: '' },
-    unknown: EMPTY_DRAFT,
-    next: EMPTY_DRAFT,
-    review: EMPTY_DRAFT,
-  });
-  assert.deepEqual(answers.feeling, { choice: 'easy', text: null });
   const saved = journalSummary(journal({ answers: { ...fixture.answers, feeling: { choice: 'easy', text: null } } }));
   assert.equal(saved.feelingTag, '편했어요');
   assert.equal(saved.rows.find((r) => r.key === 'feeling').lines[0].text, '편했어요');

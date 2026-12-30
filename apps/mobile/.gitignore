@@ -39,6 +39,10 @@ google-service-account.json
 # typescript
 *.tsbuildinfo
 
+# API 타입 — apps/api/spec/openapi.json 에서 만든다. typecheck 가 앞에서 스스로 만든다(generate:v2-schema).
+# 타입만 가져오므로 앱 묶음(Metro)과 EAS 빌드에는 필요 없다.
+/lib/api/v2-schema.d.ts
+
 app-example
 
 # generated native folders

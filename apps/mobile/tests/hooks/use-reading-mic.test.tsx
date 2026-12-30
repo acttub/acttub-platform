@@ -226,6 +226,39 @@ describe('useReadingMic', () => {
     expect(mockRecorder.record).toHaveBeenCalledTimes(2);
   });
 
+  test('여는 동안 닫으면 다 열려도 녹음하지 않고, 준비만 된 녹음기를 놓아 준다', async () => {
+    let prepared: () => void = () => undefined;
+    mockRecorder.prepareToRecordAsync.mockReturnValueOnce(new Promise<undefined>((resolve) => (prepared = () => resolve(undefined))));
+    const hook = await renderHook(() => useReadingMic());
+    const opening = hook.result.current.start(() => undefined);
+    await act(async () => undefined);
+    expect(mockRecorder.prepareToRecordAsync).toHaveBeenCalledTimes(1);
+    await expect(hook.result.current.stop()).resolves.toBeNull();
+
+    await act(async () => prepared());
+    await expect(opening).resolves.toBe(false);
+    expect(mockRecorder.record).not.toHaveBeenCalled();
+    expect(mockRecorder.stop).toHaveBeenCalledTimes(1);
+  });
+
+  test('여는 동안 닫고 다시 열면 앞의 준비가 끝난 뒤에 한 번만 녹음한다', async () => {
+    let prepared: () => void = () => undefined;
+    mockRecorder.prepareToRecordAsync.mockReturnValueOnce(new Promise<undefined>((resolve) => (prepared = () => resolve(undefined))));
+    const hook = await renderHook(() => useReadingMic());
+    const first = hook.result.current.start(() => undefined);
+    await act(async () => undefined);
+    void hook.result.current.stop();
+    const second = hook.result.current.start(() => undefined);
+    await act(async () => undefined);
+    expect(mockRecorder.prepareToRecordAsync).toHaveBeenCalledTimes(1);
+
+    await act(async () => prepared());
+    await expect(first).resolves.toBe(false);
+    await expect(second).resolves.toBe(true);
+    expect(mockRecorder.prepareToRecordAsync).toHaveBeenCalledTimes(2);
+    expect(mockRecorder.record).toHaveBeenCalledTimes(1);
+  });
+
   test('훅이 사라지면 마이크를 닫는다', async () => {
     const { hook } = await openMic();
 

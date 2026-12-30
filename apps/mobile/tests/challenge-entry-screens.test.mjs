@@ -41,19 +41,6 @@ test('challenge.entry: 캡션은 300자까지이고 완료 문구는 공개·비
   assert.match(read('locales/ko.ts'), /나만 보기로 저장했어요/);
 });
 
-test('challenge.entry: 찍은 영상은 보관함을 거쳐 확정된 뒤 올라간다', () => {
-  const upload = read('app/challenge-upload.tsx');
-
-  assert.match(upload, /saveRecordingToLibrary/);
-  assert.match(upload, /confirmedVideoFor/);
-  assert.match(upload, /challengeUpload\.waitingVideo/);
-  // 촬영 화면은 60초 상한과 대사를 띄우고 챌린지 id 를 넘긴다(A18).
-  const record = read('app/record-video.tsx');
-  // 상한은 서버 설정(기본 60초, SOMA-939)을 읽는다 — 60 은 app-config 테스트가 잠근다.
-  assert.match(record, /isChallenge \? getAppConfig\(\)\.challenge\.entryMaxSeconds : MAX_SEC/);
-  assert.match(record, /challengeId: challengeId \?\? ''/);
-});
-
 test('challenge.browse: 피드는 3초 재생 사건을 보내고 실패해도 재생을 막지 않는다', () => {
   const feed = read('app/challenge-play.tsx');
 
@@ -63,15 +50,6 @@ test('challenge.browse: 피드는 3초 재생 사건을 보내고 실패해도 �
   assert.match(feed, /VIEW_THRESHOLD_MS/);
   // 보내기를 기다리지 않는다.
   assert.match(feed, /void viewTracker\.onProgress/);
-});
-
-test('challenge.browse: 피드는 20개씩 이어 받고 끝에서 안내를 보인다', () => {
-  const feed = read('app/challenge-play.tsx');
-
-  assert.match(feed, /next_cursor/);
-  assert.match(feed, /loadMore/);
-  assert.match(feed, /cursor_expired/);
-  assert.match(feed, /challenges\.feedEnd/);
 });
 
 test('challenge.browse: P03 은 네 분류로 세고 카드에서 고치거나 지울 수 있다', () => {

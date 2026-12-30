@@ -1,8 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
 import * as ImagePicker from 'expo-image-picker';
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useIsFocused, usePreventRemove } from 'expo-router/react-navigation';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { Stack, type Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { usePreventRemove } from 'expo-router/react-navigation';
+import { VideoView } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Platform,
@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
+import { useAfterDialog } from '@/components/ui/dialog';
 import { CoachingLimitSheet } from '@/components/pro-ui';
 import { pt, type MenuAnchor } from '@/components/ui/anchored-menu';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -22,14 +23,16 @@ import { StepHeader } from '@/components/ui/step-header';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { VideoSourceSheet } from '@/components/video-source-sheet';
 import { UploadReasonSheet } from '@/components/upload-reason-sheet';
-import { UploadOptionsPage, type UploadOptions } from '@/components/upload-options-page';
+import { UploadOptionsPage } from '@/components/upload-options-page';
 import { PrivateVideoNote } from '@/components/private-video-note';
 import { UploadPrepareFailed } from '@/components/upload-prepare-failed';
 import { scheduleUploadLaterReminder } from '@/lib/notifications';
-import { hasAgreedRights, rememberAgreedRights } from '@/lib/practice/rights-memory';
-import { setFaceMosaicForUploads, rememberPurgeAfterAnalysis } from '@/lib/practice/upload-options';
+import { hasAgreedRights } from '@/lib/practice/rights-memory';
 import { UploadWaitPanel } from '@/components/upload-wait-panel';
 import { useFirstTimeUser } from '@/hooks/use-first-time-user';
+import { useLibraryVideo } from '@/hooks/use-library-video';
+import { useUploadExitLog } from '@/hooks/use-upload-exit-log';
+import { usePreviewPlayer } from '@/hooks/use-preview-player';
 import { forgetWaitingUpload, rememberWaitingUpload } from '@/hooks/use-waiting-upload';
 import { RenameDialog } from '@/components/ui/coach-rename-dialog';
 import { CoachBubble } from '@/components/ui/mascot-bubble';
@@ -44,30 +47,22 @@ import { saveVideoToLibrary } from '@/lib/challenge/share-native';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
-import {
-  confirmedVideoFor,
-  flushLibraryUploads,
-  onLibraryChange,
-  pendingLibraryUploads,
-  removePendingUpload,
-  saveRecordingToLibrary,
-} from '@/lib/library/library-runner';
+import { flushLibraryUploads, removePendingUpload, saveRecordingToLibrary } from '@/lib/library/library-runner';
+import { canRetryUpload } from '@/lib/library/upload-queue';
 import { videoErrorMessage, videoRejectDialog } from '@/lib/library/video-checks';
 import { initialPickedVideo, takePickedVideo, type PickedVideo } from '@/lib/practice/picked-video';
-import { canStart, planFor, type StartPlan } from '@/lib/practice/resume';
+import { planFor, type StartPlan } from '@/lib/practice/resume';
 import {
   blockageNoteOverflow,
-  buildContinueBody,
-  buildStartBody,
   emptyBlockageDraft,
-  fingerprintOf,
-  inProgressPracticeId,
   PRACTICE_TITLE_MAX,
   sceneOverflow,
-  startFailure,
   type BlockageDraft,
+  type UploadOptions,
+  type VideoStart,
 } from '@/lib/practice/start';
-import { startPractice, takeContinueOrigin } from '@/lib/practice/session-state';
+import { resolveStartFailure, startWithoutVideo, startWithVideo } from '@/lib/practice/start-session';
+import { takeContinueOrigin } from '@/lib/practice/session-state';
 import {
   blockageCategoryFor,
   DEFAULT_PURPOSE,
@@ -79,19 +74,9 @@ import {
   type SessionPurpose,
   type UploadStep,
 } from '@/lib/practice/session-purpose';
-import {
-  PRACTICE_UPLOAD_EVENTS,
-  rightsToggleParams,
-  startBlockReason,
-  startBlockedParams,
-  uploadExitParams,
-  videoPickedParams,
-  videoReadyParams,
-  type PickSource,
-} from '@/lib/practice/upload-events';
+import { PRACTICE_UPLOAD_EVENTS, rightsToggleParams } from '@/lib/practice/upload-events';
 import { attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
 import { normalizeVideoDurationMs } from '@/lib/upload-input';
-import { limitVideoBuffer, sourceWhileFocused } from '@/lib/video-memory';
 import { VIDEO_PICKER_OPTIONS } from '@/lib/video-picker-options';
 
 /**
@@ -147,8 +132,8 @@ export default function UploadScreen() {
   // usePreventRemove 는 렌더된 값을 보므로 풀린 값이 반영된 다음 틱에 이동한다.
   const [leaving, setLeaving] = useState(false);
   // 영상 단계의 고른 길(기본 없음) — 권리 체크 뒤 「질문 받기」를 누르면 그 길로 간다.
-  const [sourceChoice, setSourceChoice] = useState<'record' | 'gallery' | 'talk' | null>(null);
-  // 영상 없이 말로(SOMA-1237) — 연습 탭 「다른 방법으로 코칭 받기」를 뺀(12/9) 뒤로 말로 코칭(/talk)은 여기서만 연다.
+  const [sourceChoice, setSourceChoice] = useState<'record' | 'gallery' | 'library' | 'talk' | null>(null);
+  // 영상 없이 말로(SOMA-1237).
   // 다음 테이크(이어하기)는 영상으로 잇는 일이라 두지 않는다.
   const talkChoice = !plan.continueFrom;
   const [reasonSheet, setReasonSheet] = useState(false);
@@ -164,7 +149,7 @@ export default function UploadScreen() {
   const askTitleOnce = useCallback(() => {
     if (quickStart || plan.continueFrom || titleAskedRef.current) return;
     titleAskedRef.current = true;
-    // iOS 는 닫히는 화면(촬영·사진 선택) 위에 새 모달을 띄우지 못한다 — 닫힌 뒤에 연다.
+    // iOS 는 닫히는 화면(촬영·사진 선택) 위에 새 모달을 띄우지 못한다. 사진 선택 창은 닫힌 때를 알려 주지 않아 시간을 둔다.
     setTimeout(() => setTitleOpen(true), Platform.OS === 'ios' ? 450 : 0);
   }, [quickStart, plan.continueFrom]);
   // 망설임 페이지를 닫으면 연 곳으로 돌아간다 — 뒤로 가기로 열었으면 목적 단계, 영상 단계 링크로 열었으면 영상 단계.
@@ -175,12 +160,12 @@ export default function UploadScreen() {
   const closeReason = () => { setReasonSheet(false); setStep(reasonBackRef.current); };
   const reasonRoute = (go: () => void) => {
     setReasonSheet(false);
-    setTimeout(() => leaveThen(go), Platform.OS === 'ios' ? 450 : 0);
+    leaveThen(go);
   };
   // 「지금은 못 찍어요」 — 내일 저녁 알림을 하나 예약하고 홈으로 간다.
   const remindLater = async () => {
     const result = await scheduleUploadLaterReminder(t('uploadFlow.laterTitle'), t('uploadFlow.laterBody'));
-    if (result === 'denied') void alert({ title: t('uploadFlow.hLater'), message: t('uploadFlow.laterDenied') });
+    if (result === 'denied') await alert({ title: t('uploadFlow.hLater'), message: t('uploadFlow.laterDenied') });
     reasonRoute(() => router.dismissTo('/(tabs)'));
   };
   const backBlocked = !leaving && (waitPanel || optionsOpen || reasonSheet || backStep !== null);
@@ -224,36 +209,15 @@ export default function UploadScreen() {
   const attemptRef = useRef<RequestAttempt | null>(null);
   const startLockRef = useRef(false);
 
-  // 어디서 멈추는지 세는 계측(SOMA-698, lib/practice/upload-events).
-  const sourceRef = useRef<PickSource | null>(null);
-  const pendingSinceRef = useRef<number | null>(null);
-  const blockedTapsRef = useRef(0);
-  const startedRef = useRef(false);
-  const exitRef = useRef({ openedAt: Date.now(), hasVideo: false, uploading: false, rights: false });
-  const notePicked = useCallback(
-    (source: PickSource, video: PickedVideo) => {
-      const needsUpload = Boolean(video.pendingId && !video.videoId);
-      sourceRef.current = source;
-      pendingSinceRef.current = needsUpload ? Date.now() : null;
-      logEvent(PRACTICE_UPLOAD_EVENTS.videoPicked, videoPickedParams(source, needsUpload, video.durationMs));
-    },
-    [],
-  );
-  const noteReady = useCallback(() => {
-    if (pendingSinceRef.current === null) return;
-    logEvent(
-      PRACTICE_UPLOAD_EVENTS.videoReady,
-      videoReadyParams(sourceRef.current ?? 'library', Date.now() - pendingSinceRef.current),
-    );
-    pendingSinceRef.current = null;
-  }, []);
+  // 방금 찍거나 고른 영상은 큐가 확정해 줄 때까지 기다린다. 실패하면 까닭이 온다(SOMA-737).
+  const library = useLibraryVideo(picked?.pendingId ?? null, user?.id);
+  const videoId = picked?.videoId ?? library.videoId;
+  const uploading = Boolean(picked) && !videoId;
+  // 나간 지점 계측 — 올리는 중인 영상도 '고른 영상'으로 친다.
+  const exitLog = useUploadExitLog({ hasVideo: Boolean(picked), uploading, rights: agreedRights });
 
   const previewUri = picked?.uri ?? picked?.playbackUrl ?? null;
-  const focused = useIsFocused();
-  const player = useVideoPlayer(sourceWhileFocused(previewUri, focused), (p) => {
-    p.loop = false;
-    limitVideoBuffer(p);
-  });
+  const player = usePreviewPlayer(previewUri, { autoplay: false });
   // 올린 영상을 사용자가 미리보기에서 실제로 틀어 보는지 센다.
   useVideoPreviewEvents(player, 'upload', previewUri, { sample: false, continued: Boolean(plan.continueFrom) });
 
@@ -265,10 +229,10 @@ export default function UploadScreen() {
         setPicked(next);
         setError(null);
         setStep('source');
-        notePicked(next.source ?? 'library', next);
+        exitLog.picked(next.source ?? 'library', next);
         askTitleOnce();
       }
-    }, [notePicked, askTitleOnce]),
+    }, [exitLog, askTitleOnce]),
   );
 
   // 보관함 목록은 재생 주소를 주지 않는다(상세에서만 준다) — 목록에서 고른 영상은 상세로 받아 미리보기를 채운다.
@@ -287,21 +251,12 @@ export default function UploadScreen() {
     };
   }, [picked?.videoId, picked?.uri, picked?.playbackUrl]);
 
-  // 올리는 중이던 영상이 확정되면 그 id로 바꾼다 — 그래야 시작할 수 있다.
+  const uploadError = uploading ? library.error : null;
+  // 이 영상으로는 안 되는 실패 — 다른 영상을 고르게 한다.
+  const prepareFailed = uploadError !== null && (uploadError === 'compress_failed' || !canRetryUpload(uploadError));
   useEffect(() => {
-    if (!picked?.pendingId || picked.videoId) return;
-    const check = () => {
-      const videoId = confirmedVideoFor(picked.pendingId as string);
-      if (!videoId) return;
-      noteReady();
-      setPicked((was) => (was ? { ...was, videoId } : was));
-    };
-    check();
-    return onLibraryChange(check);
-  }, [picked?.pendingId, picked?.videoId, noteReady]);
-
-  const videoId = picked?.videoId ?? null;
-  const uploading = Boolean(picked?.pendingId && !picked.videoId);
+    if (videoId) exitLog.ready();
+  }, [exitLog, videoId]);
 
   // 올리는 중에는 미리보기를 멈춘다 — 같은 파일을 재생하면 압축이 쓰는 하드웨어 코덱과 겹쳐 압축이 멎을 수 있다(SOMA-737, 추정).
   useEffect(() => {
@@ -311,39 +266,10 @@ export default function UploadScreen() {
     } catch {}
   }, [uploading, player]);
 
-  // 압축·올리기가 실패로 남았는지. 실패해도 「올리는 중」으로만 보이면 끝나지 않는 것처럼 보인다(SOMA-737).
-  const [uploadFailed, setUploadFailed] = useState(false);
-  const [compressFailed, setCompressFailed] = useState(false);
-  useEffect(() => {
-    const pendingId = picked?.pendingId;
-    if (!pendingId || picked?.videoId || !user?.id) {
-      setUploadFailed(false);
-      setCompressFailed(false);
-      return;
-    }
-    let alive = true;
-    const owner = user.id;
-    const check = () => {
-      void pendingLibraryUploads(owner)
-        .then((list) => {
-          const entry = list.find((e) => e.id === pendingId);
-          if (!alive) return;
-          setUploadFailed(entry?.status === 'failed');
-          setCompressFailed(entry?.status === 'failed' && entry.lastError === 'compress_failed');
-        })
-        .catch(() => undefined);
-    };
-    check();
-    const off = onLibraryChange(check);
-    return () => {
-      alive = false;
-      off();
-    };
-  }, [picked?.pendingId, picked?.videoId, user?.id]);
-
   // 「영상 올리는 중」 한 장(SOMA-817) — 올리는 중에 질문 받기를 누르면 다 올라갈 때까지 기다린다. 뒤로 가면(실패면 「나중에 할게요」도)
   // 기다리는 업로드로 남기고 홈으로 간다. 나가도 계속 올라가고, 홈 맨 위 카드가 이어서 코칭을 시작하게 한다.
   // 올리던 영상을 버리는 길은 두지 않는다.
+  const videoStart: VideoStart = { ...plan, blockage, title: title.trim() || undefined, options: uploadOptions };
   const leaveWaiting = () => {
     if (leaving) return;
     // 기록이 끝나기 전에 다시 누르거나 업로드가 끝나 코칭이 먼저 시작되지 않게 바로 막는다.
@@ -353,25 +279,20 @@ export default function UploadScreen() {
       ? rememberWaitingUpload({
           owner: user.id,
           pendingId,
-          videoId: null,
           requestId: newRequestId(),
-          continueFrom: plan.continueFrom,
-          scene,
-          blockage,
-          title: title.trim() || undefined,
+          ...videoStart,
           savedAt: Date.now(),
         })
       : Promise.resolve();
     void remembered.catch(() => undefined).then(() => leaveThen(() => router.dismissTo('/(tabs)')));
   };
-  // 압축 실패(P3.27) — 영상을 버리고 고르기로 돌아간다. 앱에서 찍은 영상은 기기 복사본뿐이라 지우기 전에 사진첩에 남긴다
+  // 이 영상으로는 안 될 때(P3.27) — 영상을 버리고 고르기로 돌아간다. 앱에서 찍은 영상은 기기 복사본뿐이라 지우기 전에 사진첩에 남긴다
   // (11/4 S23 리뷰 「영상 몇 개 날리고」). 갤러리에서 고른 영상은 사진첩에 이미 있다.
   const pickOther = () => {
     const pendingId = picked?.pendingId;
     const recorded = picked?.source === 'record' ? picked.uri : null;
     setPicked(null);
     setSourceChoice(null);
-    setUploadFailed(false);
     if (user?.id) void forgetWaitingUpload(user.id);
     const kept = recorded ? saveVideoToLibrary(recorded).then(() => true, () => false) : Promise.resolve(false);
     void kept.then((saved) => {
@@ -380,19 +301,21 @@ export default function UploadScreen() {
     });
   };
   const waitRetry = () => {
-    if (user?.id) void flushLibraryUploads(user.id).catch(() => undefined);
+    if (user?.id) void flushLibraryUploads(user.id);
   };
   // 영상 상자를 누르면 뜨는 시트(SOMA-656). 시트가 닫힌 뒤에 다음 화면·사진 선택 창을 연다 — iOS 는 닫히는 모달 위에
   // 새 창을 띄우지 못한다.
   const [sourceSheet, setSourceSheet] = useState(false);
   const [sourceAnchor, setSourceAnchor] = useState<MenuAnchor | undefined>();
-  const fromSheet = (action: () => void) => () => {
-    setSourceSheet(false);
-    setTimeout(action, Platform.OS === 'ios' ? 450 : 0);
-  };
-  const record = () => router.push({ pathname: '/record-video', params: { mode: 'ai' } });
+  const { closeThen: closeSourceThen, onDismissed: onSourceDismissed } = useAfterDialog(() => setSourceSheet(false));
+  const fromSheet = (action: () => void) => () => closeSourceThen(action);
+  const faceMosaic = uploadOptions?.faceMosaic ?? false;
+  const recordParams = { mode: 'ai', ...(faceMosaic ? { faceMosaic: '1' } : null) } as const;
+  // 전에 찍은 영상 — 고른 영상은 이 화면이 다시 보일 때 받는다(takePickedVideo).
+  const pickFromLibrary = () => router.push('/past-videos');
+  const record = () => router.push({ pathname: '/record-video', params: recordParams });
   // 「길게 찍기 부담돼요」 — 한 줄만 10초.
-  const recordShort = () => router.push({ pathname: '/record-video', params: { mode: 'ai', maxSec: '10' } });
+  const recordShort = () => router.push({ pathname: '/record-video', params: { ...recordParams, maxSec: '10' } });
 
   const pickFromGallery = async () => {
     if (!user?.id) return;
@@ -400,7 +323,7 @@ export default function UploadScreen() {
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
     const durationMs = normalizeVideoDurationMs(asset.duration ?? null);
-    const outcome = await saveRecordingToLibrary({ uri: asset.uri, durationMs, owner: user.id });
+    const outcome = await saveRecordingToLibrary({ uri: asset.uri, durationMs, owner: user.id, faceMosaic });
     if (outcome.kind === 'rejected') {
       void alert(videoRejectDialog(outcome.code));
       return;
@@ -408,203 +331,91 @@ export default function UploadScreen() {
     const next = { videoId: null, pendingId: outcome.entry.id, uri: outcome.entry.uri, playbackUrl: null, durationMs };
     setPicked(next);
     setStep('source');
-    notePicked('gallery', next);
+    exitLog.picked('gallery', next);
     askTitleOnce();
   };
 
-  const start = async () => {
+  // 시작하면 코치 화면으로 간다. 실패하면 무엇을 할지 start-session 이 정한다. 영상과 말로 코칭이 같은 길을 쓴다.
+  const run = async (begin: () => Promise<Href>, fallback?: string) => {
     if (startLockRef.current || starting) return;
-    if (!agreedRights || !canStart(videoId)) return;
-    const overflow = sceneOverflow(scene);
-    if (overflow) {
-      setError(t('start.sceneTooLong'));
-      return;
-    }
-    if (blockageNoteOverflow(blockage)) {
-      setError(t('start.noteTooLong'));
-      return;
-    }
     startLockRef.current = true;
     setStarting(true);
     setError(null);
     try {
-      if (uploading && picked?.pendingId) {
-        // 아직 올리는 중이면 확정될 때까지 한 번 밀어 준다(422 video_not_ready 를 미리 피한다).
-        await flushLibraryUploads(user?.id ?? '');
-        const confirmed = confirmedVideoFor(picked.pendingId);
-        if (!confirmed) {
-          setError(t('start.stillUploading'));
-          return;
-        }
-        noteReady();
-        setPicked({ ...picked, videoId: confirmed });
-      }
-      const resolvedVideoId = picked?.videoId ?? confirmedVideoFor(picked?.pendingId ?? '') ?? null;
-      if (!resolvedVideoId) {
-        setError(t('start.stillUploading'));
-        return;
-      }
-      const continueFrom = plan.continueFrom;
-      const baseBody = continueFrom
-        ? buildContinueBody({ requestId: 'pending', videoId: resolvedVideoId, scene, blockage })
-        : buildStartBody({ requestId: 'pending', videoId: resolvedVideoId, scene, blockage, title });
-      // 얼굴 가리기는 켠 때만 싣는다 — 서버가 아직 모르면 무시하는 선택 필드다.
-      const body = uploadOptions?.faceMosaic ? { ...baseBody, face_mosaic: true } : baseBody;
-      const attempt = attemptFor(attemptRef.current, fingerprintOf(body), newRequestId);
-      attemptRef.current = attempt;
-      const practice = continueFrom
-        ? await api.continuePractice(continueFrom.practiceId, { ...body, request_id: attempt.requestId })
-        : await api.createPractice({ ...body, request_id: attempt.requestId } as Parameters<typeof api.createPractice>[0]);
-      startedRef.current = true;
-      void rememberAgreedRights(user?.id);
-      if (uploadOptions?.purgeAfterAnalysis) await rememberPurgeAfterAnalysis(practice.id, resolvedVideoId);
-      setFaceMosaicForUploads(false);
-      logEvent('practice_start', { ordinal: practice.ordinal, continued: Boolean(continueFrom) });
-      leaveThen(() => router.replace({ pathname: '/coach', params: { practiceId: practice.id } }));
+      const to = await begin();
+      exitLog.started();
+      leaveThen(() => router.replace(to));
     } catch (e) {
-      const failure = startFailure(e);
-      if (failure.kind === 'in_progress') {
-        const open = await api
-          .listPracticeGroups('all')
-          .then(({ groups }) => inProgressPracticeId(groups, plan.continueFrom?.rootId ?? null))
-          .catch(() => null);
-        if (open) {
-          startedRef.current = true;
-          void alert({ title: t('start.inProgressTitle'), message: t('start.inProgressBody') });
-          leaveThen(() => router.replace({ pathname: '/coach', params: { practiceId: open } }));
-          return;
-        }
-        setError(t('start.inProgressBody'));
-        return;
-      }
-      if (failure.kind === 'free_limit') {
-        setFreeLimit(true);
-        return;
-      }
-      if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
-      setError(
-        failure.kind === 'video_not_ready'
-          ? t('start.stillUploading')
-          : failure.kind === 'daily_limit'
-            ? t('start.dailyLimit')
-            : failure.kind === 'offline'
-              ? t('start.offline')
-              : videoErrorMessage(e),
-      );
+      const next = await resolveStartFailure(e, plan.continueFrom?.rootId ?? null, fallback);
+      if (next.go === 'coach') {
+        exitLog.started();
+        void alert({ title: t('start.inProgressTitle'), message: t('start.inProgressBody') });
+        leaveThen(() => router.replace({ pathname: '/coach', params: { practiceId: next.practiceId } }));
+      } else if (next.go === 'pro') setFreeLimit(true);
+      else setError(next.text);
     } finally {
       startLockRef.current = false;
       setStarting(false);
     }
+  };
+  // 같은 내용을 다시 보내면(이중 탭·재시도) 같은 요청 id 라 회차가 하나만 생긴다.
+  const requestIdFor = (content: unknown) => {
+    attemptRef.current = attemptFor(attemptRef.current, JSON.stringify(content), newRequestId);
+    return attemptRef.current.requestId;
   };
 
-  // 영상 없이 말로(SOMA-1237) — 앞에서 고른 목적을 말로 코칭 목적으로 옮겨 바로 시작한다. 말로 코칭 목적 화면(/talk)을 다시 거치지 않는다.
-  // 시작 방식은 그 화면과 같다(영상 없는 회차를 만들고 회차 id 없이 코치 화면을 연다).
-  const startTalk = async () => {
-    if (startLockRef.current || starting) return;
-    startLockRef.current = true;
-    setStarting(true);
-    setError(null);
-    try {
-      const sessionPurpose = talkPurposeFor(purpose);
-      const attempt = attemptFor(attemptRef.current, `talk:${sessionPurpose}`, newRequestId);
-      attemptRef.current = attempt;
-      const practice = await api.createPractice({ request_id: attempt.requestId, session_purpose: sessionPurpose });
-      startedRef.current = true;
-      startPractice({
-        practiceId: practice.id,
-        rootId: practice.root_id,
-        ordinal: practice.ordinal,
-        conversationId: null,
-        createdAt: practice.created_at,
-        scene: { situation: '', character: '', goal: '' },
-        videoUri: '',
-        playbackUrl: null,
-      });
-      logEvent('practice_start', { ordinal: 1, continued: false, without_video: true });
-      leaveThen(() => router.replace('/coach'));
-    } catch (e) {
-      const failure = startFailure(e);
-      if (failure.kind === 'free_limit') {
-        setFreeLimit(true);
-        return;
-      }
-      if (failure.kind === 'in_progress') {
-        const open = await api
-          .listPracticeGroups('all')
-          .then(({ groups }) => inProgressPracticeId(groups))
-          .catch(() => null);
-        if (open) {
-          startedRef.current = true;
-          void alert({ title: t('start.inProgressTitle'), message: t('start.inProgressBody') });
-          leaveThen(() => router.replace({ pathname: '/coach', params: { practiceId: open } }));
-          return;
-        }
-      }
-      setError(failure.kind === 'offline' ? t('start.offline') : failure.kind === 'in_progress' ? t('talk.inProgressMissing') : t('talk.failed'));
-    } finally {
-      startLockRef.current = false;
-      setStarting(false);
-    }
+  const start = async () => {
+    if (!agreedRights || !videoId) return;
+    if (sceneOverflow(scene)) return setError(t('start.sceneTooLong'));
+    if (blockageNoteOverflow(blockage)) return setError(t('start.noteTooLong'));
+    await run(async () => {
+      const practice = await startWithVideo(user?.id, { requestId: requestIdFor([videoId, videoStart]), videoId }, videoStart);
+      return { pathname: '/coach', params: { practiceId: practice.id } };
+    });
   };
+
+  // 영상 없이 말로(SOMA-1237) — 앞에서 고른 목적을 말로 코칭 목적으로 옮겨 바로 시작한다.
+  const startTalk = () =>
+    run(async () => {
+      const sessionPurpose = talkPurposeFor(purpose);
+      await startWithoutVideo({ request_id: requestIdFor(sessionPurpose), session_purpose: sessionPurpose });
+      return '/coach';
+    }, t('talk.failed'));
 
   useEffect(() => {
-    if (waitPanel && !uploading && videoId && !starting && !leaving) {
+    if (waitPanel && videoId && !starting && !leaving) {
       setWaitPanel(false);
       void start();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waitPanel, uploading, videoId]);
+  }, [waitPanel, videoId]);
 
   // 질문 받기를 누른 뒤에는 보낸 내용이 바뀌지 않게 영상·권리 체크를 잠근다(SOMA-671).
   const locked = starting;
-  const ready = agreedRights && canStart(videoId) && !uploading;
+  const ready = agreedRights && Boolean(videoId);
 
-  // 화면을 떠날 때 보낼 마지막 상태. 올리는 중인 영상도 '고른 영상'으로 친다.
-  useEffect(() => {
-    exitRef.current = {
-      ...exitRef.current,
-      hasVideo: canStart(videoId) || uploading,
-      uploading,
-      rights: agreedRights,
-    };
-  });
-  useEffect(
-    () => () => {
-      if (startedRef.current) return;
-      logEvent(
-        PRACTICE_UPLOAD_EVENTS.screenExit,
-        uploadExitParams({
-          ...exitRef.current,
-          source: sourceRef.current,
-          blockedTaps: blockedTapsRef.current,
-          now: Date.now(),
-        }),
-      );
-    },
-    [],
-  );
-  // 준비가 안 된(회색) 질문 받기를 누르면 무엇에 막혔는지 센다.
-  const noteBlocked = () => {
-    const reason = startBlockReason({ hasVideo: canStart(videoId) || uploading, uploading, rights: agreedRights });
-    if (!reason) return;
-    blockedTapsRef.current += 1;
-    logEvent(PRACTICE_UPLOAD_EVENTS.startBlocked, startBlockedParams(reason));
-  };
   // 준비 전에 누른 질문 받기. 올리는 중이면 업로드를 한 번 더 밀어 준다 — 「잠시 뒤에 다시 눌러 주세요」대로 누르면
   // 멈춘 업로드가 다시 돈다(SOMA-734).
   const pressBlocked = () => {
-    if (uploading && user?.id) void flushLibraryUploads(user.id).catch(() => undefined);
-    noteBlocked();
+    if (uploading) waitRetry();
+    exitLog.blocked();
   };
   // 영상을 고르기 전에는 길(지금 찍기·갤러리)을 고르고 권리를 체크해야 「질문 받기」가 열리고, 누르면 그 길로 간다.
   // 영상 없이 말로는 올릴 영상이 없어 권리 체크 없이 열리고, 앞에서 고른 목적으로 바로 말로 코칭을 시작한다(SOMA-1237).
+  // 전에 찍은 영상은 지우러만 갈 수도 있어 권리 체크 없이 열린다. 고르고 돌아오면 시작하기 전에 체크한다.
   const talkPicked = !picked && sourceChoice === 'talk';
-  const canSubmit = picked ? ready : talkPicked || (Boolean(sourceChoice) && agreedRights);
+  const canSubmit = picked ? ready : talkPicked || sourceChoice === 'library' || (Boolean(sourceChoice) && agreedRights);
   const submitPress = () => {
-    if (picked) return ready ? void start() : uploading && agreedRights ? setWaitPanel(true) : pressBlocked();
+    if (ready) return void start();
+    if (uploading && agreedRights) {
+      if (uploadError) waitRetry();
+      return setWaitPanel(true);
+    }
+    if (picked) return pressBlocked();
     if (!canSubmit) return pressBlocked();
     if (talkPicked) return void startTalk();
     if (sourceChoice === 'record') record();
+    else if (sourceChoice === 'library') pickFromLibrary();
     else void pickFromGallery();
   };
   const toggleRights = () => {
@@ -613,27 +424,22 @@ export default function UploadScreen() {
     setAgreedRights(next);
     logEvent(PRACTICE_UPLOAD_EVENTS.rightsToggle, rightsToggleParams(next));
   };
-  // 준비가 끝났으면 버튼만 둔다 — 무엇이 모자란지만 알린다.
-  // 올리는 중이면 영상은 이미 고른 것이다 — 「영상을 채워주세요」가 아니라 올리는 중이라고 말한다(SOMA-671).
-  const hint = ready
-    ? null
-    : uploading
-      ? uploadFailed
-        ? t('start.uploadFailed')
-        : t('start.stillUploading')
-      : !canStart(videoId)
-        ? t('upload.missingVideo')
-        : t('upload.missingRights');
+  // 고른 영상 아래에 무엇이 모자란지만 알린다. 준비가 끝났으면 버튼만 둔다.
+  const hint =
+    !picked || ready ? null : uploadError ? videoErrorMessage(uploadError) : uploading ? t('start.stillUploading') : t('upload.missingRights');
 
   const submitLabel = starting
     ? t('loadingText.sending')
-    : uploading
-      ? t('upload.submitUploading')
-      : t('upload.submitNew');
+    : uploadError
+      ? t('upload.waitRetry')
+      : uploading
+        ? t('upload.submitUploading')
+        : t('upload.submitNew');
 
   const sourceOptions = [
     { key: 'record', icon: 'video' as const, title: t('upload.recordCta'), sub: t('upload.recordSub'), onPress: fromSheet(record) },
     { key: 'gallery', icon: 'image' as const, title: t('upload.pickGallery'), sub: t('upload.gallerySub'), onPress: fromSheet(() => void pickFromGallery()) },
+    ...(quickStart ? [] : [{ key: 'library', icon: 'archive' as const, title: t('upload.sourceLibrary'), sub: t('upload.sourceLibrarySub'), onPress: fromSheet(pickFromLibrary) }]),
   ];
 
   // pen 03 「새 연습」 머리 오른쪽 설정 아이콘(24). 탭바를 숨긴 첫 사용자에게만 둔다 — 그 밖에는 프로필 탭에 설정이 있다(SOMA-781·849).
@@ -685,27 +491,27 @@ export default function UploadScreen() {
                   icon={PURPOSE_ICON[item].icon}
                   tint={PURPOSE_ICON[item].tint}
                   selected={purposePicked && purpose === item}
-                  phLabel={`upload_purpose_${item}`}
+                  phLabel={`upload_sessionPurpose${item}`}
                   onPress={() => choosePurpose(item)}
                 />
               ))}
             </View>
           </ScrollView>
           <View style={styles.bottom}>
-            <PrimaryButton label={t('upload.next')} phLabel="upload_purpose_next" disabled={!purposePicked} onPress={() => setStep('source')} />
+            <PrimaryButton label={t('upload.next')} phLabel="upload_sessionPurposenext" disabled={!purposePicked} onPress={() => setStep('source')} />
           </View>
         </View>
       )}
 
       {step === 'source' && waitPanel && (
-        <UploadWaitPanel failed={uploadFailed} onLater={leaveWaiting} onRetry={waitRetry} />
+        <UploadWaitPanel error={uploadError} onLater={leaveWaiting} onRetry={waitRetry} />
       )}
 
-      {step === 'source' && !waitPanel && compressFailed && (
-        <UploadPrepareFailed onRetry={waitRetry} onOther={pickOther} />
+      {step === 'source' && !waitPanel && prepareFailed && (
+        <UploadPrepareFailed error={uploadError} onRetry={waitRetry} onOther={pickOther} />
       )}
 
-      {step === 'source' && !waitPanel && !compressFailed && (
+      {step === 'source' && !waitPanel && !prepareFailed && (
         <View style={styles.flex}>
           <ScrollView contentContainerStyle={styles.stepBody}>
             <CoachBubble
@@ -731,7 +537,7 @@ export default function UploadScreen() {
                   <View style={styles.pickedStatus}>
                     {!uploading && <Feather name="check-circle" size={14} color={palette.green} />}
                     <Text style={[styles.pickedMeta, !uploading && styles.pickedSaved]} numberOfLines={1}>
-                      {uploading ? t('archive.statusUploading') : t('archive.statusSaved')}
+                      {t(uploadError ? 'home.uploadFailedEyebrow' : uploading ? 'archive.statusUploading' : 'archive.statusSaved')}
                     </Text>
                   </View>
                 </View>
@@ -757,6 +563,18 @@ export default function UploadScreen() {
                   phLabel="upload_source_gallery"
                   onPress={() => setSourceChoice('gallery')}
                 />
+                {!quickStart && (
+                  <ChoiceCard
+                    title={t('upload.sourceLibrary')}
+                    sub={t('upload.sourceLibrarySub')}
+                    icon="archive"
+                    tint="blue"
+                    mark="chevron"
+                    selected={sourceChoice === 'library'}
+                    phLabel="upload_source_library"
+                    onPress={() => setSourceChoice('library')}
+                  />
+                )}
                 {talkChoice && (
                   <ChoiceCard
                     title={t('upload.sourceTalk')}
@@ -804,7 +622,7 @@ export default function UploadScreen() {
               {/* 보내는 중·영상이 아직 올라가는 중이면 무엇을 기다리는지 버튼이 말한다(SOMA-671). */}
               <Text style={[styles.submitText, !canSubmit && !uploading && !starting && styles.submitTextDisabled]}>{submitLabel}</Text>
             </Pressable>
-            {hint && picked && <Text style={styles.submitHint}>{hint}</Text>}
+            {hint && <Text style={styles.submitHint}>{hint}</Text>}
           </View>
         </View>
       )}
@@ -815,6 +633,7 @@ export default function UploadScreen() {
         title={t('start.pickTitle')}
         sub={t('upload.dropHint')}
         onClose={() => setSourceSheet(false)}
+        onDismissed={onSourceDismissed}
         options={sourceOptions}
       />
       {reasonSheet && (
@@ -827,7 +646,7 @@ export default function UploadScreen() {
       {optionsOpen && (
         <UploadOptionsPage
           initial={uploadOptions}
-          onDone={(options) => { setUploadOptions(options); setFaceMosaicForUploads(options.faceMosaic); setOptionsOpen(false); setStep('source'); }}
+          onDone={(options) => { setUploadOptions(options); setOptionsOpen(false); setStep('source'); }}
         />
       )}
       <RenameDialog

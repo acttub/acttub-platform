@@ -8,8 +8,7 @@ import { CoachBubble } from '@/components/ui/mascot-bubble';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
-
-export type UploadOptions = { purgeAfterAnalysis: boolean; faceMosaic: boolean };
+import type { UploadOptions } from '@/lib/practice/start';
 
 /** P3.26 올리기 옵션 「이렇게 올려 볼까요?」 — 토글 둘(영상 바로 지우기 · 얼굴 가리기)과 「이대로 올리기」. */
 export function UploadOptionsPage({ initial, onDone }: { initial?: UploadOptions | null; onDone: (options: UploadOptions) => void }) {

@@ -39,6 +39,8 @@ const CASES = [
     { method: 'get', path: '/v2/consents/documents', auth: false }, { body: sample('ConsentDocumentsResponse') }],
   ['consentEntry', () => api.consentEntry(),
     { method: 'get', path: '/v2/consents/entry' }, { body: sample('ConsentEntryResponse') }],
+  ['consentEntry without bodies', () => api.consentEntry({ includeBody: false }),
+    { method: 'get', path: '/v2/consents/entry?include_body=false' }, { body: sample('ConsentEntryResponse') }],
   ['getPosters', () => api.getPosters({ platform: 'ios', locale: 'ko', app_version: '0.1.0' }),
     { method: 'get', path: '/v2/app/posters?platform=ios&locale=ko&app_version=0.1.0' }, { body: sample('AppPosterList') }],
   ['getNotices', () => api.getNotices({ platform: 'ios', locale: 'ko' }),
@@ -49,11 +51,8 @@ const CASES = [
   ['getCloudVoiceStatus for a session', () => api.getCloudVoiceStatus({ sessionId: 's-1' }),
     { method: 'get', path: '/v2/reading/voice/status?session_id=s-1' },
     { body: { available: true, free_until: '2026-12-31T15:00:00Z', consent: 'granted', daily_limit: 30, daily_used: 2, reason: 'first_reading', pro_only: false } }],
-  ['synthesizeCloudVoice with session', () => api.synthesizeCloudVoice('나는 갈매기', 'F2', 's-1'),
-    { method: 'post', path: '/v2/reading/voice', body: { text: '나는 갈매기', voice: 'F2', session_id: 's-1' } },
-    { body: { audio_url: 'https://storage.test/voice.mp3', cached: true, expires_in: 600 } }],
-  ['synthesizeCloudVoice', () => api.synthesizeCloudVoice('  나는 갈매기  ', 'F2'),
-    { method: 'post', path: '/v2/reading/voice', body: { text: '나는 갈매기', voice: 'F2' } },
+  ['synthesizeCloudVoice', () => api.synthesizeCloudVoice({ sessionId: 's-1', lineId: 'l-4', part: 1 }),
+    { method: 'post', path: '/v2/reading/voice', body: { session_id: 's-1', line_id: 'l-4', part: 1 } },
     { body: { audio_url: 'https://storage.test/voice.mp3', cached: true, expires_in: 600 } }],
   ['me', () => api.me(),
     { method: 'get', path: '/v2/me' }, { body: sample('MeResponse') }],
@@ -82,6 +81,8 @@ const CASES = [
     { method: 'delete', path: `/v2/portfolio/photos/${id(6)}` }, { status: 204 }],
   ['getExampleAudio', () => api.getExampleAudio(id(11)),
     { method: 'get', path: `/v2/reading/scripts/${id(11)}/example-audio` }, { body: sample('ReadingExampleAudio') }],
+  ['getVoiceModel', () => api.getVoiceModel(),
+    { method: 'get', path: '/v2/reading/voice-model' }, { body: sample('ModelResponse') }],
   ['listReadingExamples', () => api.listReadingExamples(),
     { method: 'get', path: '/v2/reading/examples' }, { body: sample('ReadingExampleList') }],
   ['startReadingExample', () => api.startReadingExample('cafe', { request_id: id(9) }),
@@ -249,40 +250,18 @@ test('api.admissionsByUniversity: 대학 하나만 로그인 없이 읽고 같�
   assert.equal(calls[0].headers.get('Authorization'), null);
 });
 
-test('api.getPractice: 영상 파일이 파기됐으면 재생 주소 없이 파기 표시만 한다', async t => {
-  httpResponses(t, [
-    { body: practice() },
-    { body: video({ purged_at: '2026-10-01T00:00:00Z', playback_url: null, playback_expires_at: null }) },
-  ]);
-  const detail = await api.getPractice(id(1));
-  assert.equal(detail.playback_url, null);
-  assert.equal(detail.video_purged, true);
-});
-
-test('api.getPractice: 영상 조회가 실패해도 장면·노트는 열리고 재생만 비운다', async t => {
-  const calls = httpResponses(t, [{ body: practice() }, { status: 404, body: { detail: 'video_not_found' } }]);
+test('api.getPractice: 회차만 묻고 영상은 따로 묻지 않는다', async t => {
+  const calls = httpResponses(t, [{ body: practice() }]);
   const detail = await api.getPractice(id(1));
   assert.deepEqual(detail.scene, { situation: '이별 직후', character: '친구', goal: '붙잡기' });
-  assert.equal(detail.playback_url, null);
-  assert.equal(detail.video_purged, false);
-  assert.deepEqual(calls.map(c => c.path), [`/v2/practices/${id(1)}`, `/v2/videos/${id(2)}`]);
+  assert.equal(detail.video_id, id(2));
+  assert.deepEqual(calls.map(c => c.path), [`/v2/practices/${id(1)}`]);
 });
 
-test('api.getPractice: 영상이 없는 회차는 보관함을 묻지 않는다', async t => {
-  const calls = httpResponses(t, [{ body: practice({ video_id: null }) }]);
-  const detail = await api.getPractice(id(1));
-  assert.equal(detail.playback_url, null);
-  assert.equal(calls.length, 1);
-});
-
-test('api.getPracticeGroup: 목록에 없는 묶음은 practice_not_found 404', async t => {
-  httpResponses(t, [{ body: { groups: [] } }]);
-  await assert.rejects(api.getPracticeGroup(id(99)), {
-    name: 'ApiError',
-    status: 404,
-    code: 'practice_not_found',
-    message: '연습 기록을 불러오지 못했어요',
-  });
+test('api.getPracticeGroup: 없는 묶음은 서버의 practice_not_found 404 를 그대로 준다', async t => {
+  const calls = httpResponses(t, [{ status: 404, body: { detail: 'practice_not_found' } }]);
+  await assert.rejects(api.getPracticeGroup(id(99)), { name: 'ApiError', status: 404, code: 'practice_not_found' });
+  assert.deepEqual(calls.map(c => c.path), [`/v2/practices/${id(99)}/group`]);
 });
 
 test('api.getCloudVoiceStatus: 스위치를 끈 앱은 cloud_voice=off 를 보내고, 답의 voices 를 목소리 목록으로 기억한다(SOMA-1265)', async t => {

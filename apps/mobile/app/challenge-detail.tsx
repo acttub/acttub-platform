@@ -1,6 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,6 +22,7 @@ import { SkeletonDetail, SkeletonRows } from '@/components/ui/skeleton';
 import { Toast } from '@/components/ui/toast';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import {
@@ -40,11 +41,13 @@ import {
   ranksHidden,
   type BrowseFailure,
   type RankedEntry,
+  isCursorExpired,
 } from '@/lib/challenge/browse';
 import { detailHeader, type DetailMenuItem } from '@/lib/challenge/menu';
 import { ChallengeReportSheet } from '@/components/challenge-report-sheet';
 import { hasFinishedFirstChallenge } from '@/lib/challenge/intro-state';
 import { buildReportBody, reportDoneMessage, reportFailure, reportFailureMessage } from '@/lib/challenge/moderation';
+import { openChallengeRecording } from '@/lib/challenge/perform';
 import type { ChallengeDetail, EntrySort, ReportReason } from '@/lib/challenge/types';
 import { enteredChallengeIds } from '@/lib/challenge/entered';
 import { newRequestId } from '@/lib/request-id';
@@ -77,12 +80,6 @@ export default function ChallengeDetailScreen() {
   }, [toast]);
   const [sort, setSort] = useState<EntrySort>('likes');
   const [challenge, setChallenge] = useState<ChallengeDetail | null>(null);
-  const [entries, setEntries] = useState<Ranked[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  /** 지금 보이는 정렬. 이어 받는 중에 정렬을 바꾸면 늦게 온 옛 정렬의 결과를 버린다. */
-  const shownSort = useRef<EntrySort>('likes');
-  const [error, setError] = useState<BrowseFailure | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
 
@@ -108,57 +105,39 @@ export default function ChallengeDetailScreen() {
     }, [id]),
   );
 
-  const load = useCallback(
-    async (nextSort: EntrySort) => {
-      if (!id) return;
-      shownSort.current = nextSort;
-      setCursor(null);
-      setError(null);
-      try {
-        const [detail, list] = await Promise.all([
-          api.getChallenge(id),
-          api.listChallengeEntries(id, { sort: nextSort }),
-        ]);
-        setChallenge(detail);
-        setEntries(rankEntries(list.entries, nextSort));
-        setCursor(list.next_cursor);
-        // 내 참여작이 AI 검사·신고로 확인 중이면 목록에 안 보인다 — 올린 사람에게 그 이유를 알린다(11/2 QA).
-        void Promise.resolve()
-          .then(() => api.listMyChallengeEntries('under_review'))
-          .then((mine) => setMyReview(mine.entries.some((e) => e.challenge.id === id && !e.challenge_hidden)))
-          .catch(() => setMyReview(false));
-      } catch (e) {
-        setEntries([]);
-        setError(browseFailure(e));
+  const fetchEntries = useCallback(
+    async (cursor?: string): Promise<Page<Ranked>> => {
+      if (!id) return { items: [], next: null };
+      if (cursor) {
+        const list = await api.listChallengeEntries(id, { sort, cursor });
+        return { items: rankEntries(list.entries, sort), next: list.next_cursor };
       }
+      const [detail, list] = await Promise.all([api.getChallenge(id), api.listChallengeEntries(id, { sort })]);
+      return {
+        items: rankEntries(list.entries, sort),
+        next: list.next_cursor,
+        onUsed: () => {
+          setChallenge(detail);
+          // 내 참여작이 AI 검사·신고로 확인 중이면 목록에 안 보인다 — 올린 사람에게 그 이유를 알린다(11/2 QA).
+          void Promise.resolve()
+            .then(() => api.listMyChallengeEntries('under_review'))
+            .then((mine) => setMyReview(mine.entries.some((e) => e.challenge.id === id && !e.challenge_hidden)))
+            .catch(() => setMyReview(false));
+        },
+      };
     },
-    [id],
+    [id, sort],
   );
-
-  /**
-   * 20개씩 이어 받는다. 좋아요순은 서버가 첫 조회의 순서를 10분 굳혀 두므로 그대로 붙이고, 기준이 바뀌었거나 오래돼
-   * 410 cursor_expired 면 처음부터 다시 읽는다.
-   */
-  const loadMore = async () => {
-    if (!id || !cursor || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const asked = sort;
-      const list = await api.listChallengeEntries(id, { sort: asked, cursor });
-      if (shownSort.current !== asked) return;
-      setEntries((prev) => [...(prev ?? []), ...rankEntries(list.entries, asked)]);
-      setCursor(list.next_cursor);
-    } catch (e) {
-      if (browseFailure(e).kind === 'cursor_expired') void load(sort);
-      else setError(browseFailure(e));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
+  // 좋아요순은 서버가 첫 조회의 순서를 10분 굳혀 두므로 그대로 이어 붙이고, 기준이 바뀌었거나 오래되면(410) 처음부터 다시 읽는다.
+  const { items: entries, error: listError, hasMore, loadingMore, refresh, loadMore } = usePagedList(id ? fetchEntries : null, {
+    idOf: (entry) => entry.id,
+    isExpired: isCursorExpired,
+  });
+  const error = listError ? browseFailure(listError) : null;
 
   useEffect(() => {
-    void load(sort);
-  }, [load, sort]);
+    void refresh();
+  }, [refresh]);
 
   /** 참여작이 없는 자기 챌린지만 지운다. 지우면 목록·상세에서 사라진다(행은 남는다). */
   const remove = async () => {
@@ -205,12 +184,7 @@ export default function ChallengeDetailScreen() {
   };
 
   const perform = () => {
-    if (!challenge || !canPerform(challenge)) return;
-    logEvent('challenge_perform_tap', { id: challenge.id });
-    router.push({
-      pathname: '/record-video',
-      params: { mode: 'challenge', challengeId: challenge.id, line: challenge.line, work: challenge.work },
-    });
+    if (challenge) openChallengeRecording(router, challenge);
   };
 
   const ended = challenge ? isEnded(challenge) : false;
@@ -230,7 +204,7 @@ export default function ChallengeDetailScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
         <Stack.Screen options={{ headerShown: true, title: t(detailTitleKey(null)), headerRight: () => null }} />
-        <ChallengeLoadFail failure={error} onRetry={() => void load(sort)} onLeave={() => router.dismissTo('/challenges')} />
+        <ChallengeLoadFail failure={error} onRetry={() => void refresh()} onLeave={() => router.dismissTo('/challenges')} />
       </SafeAreaView>
     );
   }
@@ -258,7 +232,7 @@ export default function ChallengeDetailScreen() {
         {!challenge && !error && <SkeletonDetail media lines={3} style={styles.flush} />}
         {error && !canRetryBrowse(error) && <InlineErrorLine message={browseFailureMessage(error)} />}
         {error && canRetryBrowse(error) && (
-          <InlineError message={browseFailureMessage(error)} onRetry={() => void load(sort)} />
+          <InlineError message={browseFailureMessage(error)} onRetry={() => void refresh()} />
         )}
 
         {challenge && (
@@ -308,18 +282,16 @@ export default function ChallengeDetailScreen() {
                     selected={sort === key}
                     size="sm"
                     phLabel={`challenge_detail_sort_${key}`}
-                    onPress={() => {
-                      setSort(key);
-                      setEntries(null);
-                    }}
+                    onPress={() => setSort(key)}
                   />
                 ))}
               </View>
             </View>
 
-            {entries === null && <SkeletonRows count={3} avatar card={false} style={styles.flush} />}
+            {entries === null && !error && <SkeletonRows count={3} avatar card={false} style={styles.flush} />}
             {entries?.map((entry) => (
               <Pressable
+                ph-label="challenge_detail_entry"
                 key={entry.id}
                 style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
                 onPress={() =>
@@ -358,7 +330,7 @@ export default function ChallengeDetailScreen() {
               </Pressable>
             ))}
 
-            {cursor && (
+            {hasMore && (
               <Pressable style={styles.moreBtn} onPress={() => void loadMore()} disabled={loadingMore} accessibilityRole="button">
                 {loadingMore ? (
                   <LoadingText label={t('loadingText.loading')} />

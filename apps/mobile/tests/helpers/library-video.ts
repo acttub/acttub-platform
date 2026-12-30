@@ -28,7 +28,6 @@ export function queuedVideo(overrides: Partial<QueuedVideo> = {}): QueuedVideo {
     durationMs: 12_000,
     createdAt: Date.now(),
     intentId: null,
-    intentExpiresAt: null,
     status: 'queued',
     lastError: null,
     ...overrides,

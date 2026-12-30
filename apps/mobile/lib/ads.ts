@@ -32,20 +32,16 @@ export const AD_SLOTS = {
   home_top: { size: 'BANNER', phase: 'browse' },
   profile_top: { size: 'BANNER', phase: 'browse' },
   settings_top: { size: 'BANNER', phase: 'browse' },
-  analyzing_top: { size: 'BANNER', phase: 'browse' },
   notifications_top: { size: 'BANNER', phase: 'browse' },
   line_search_top: { size: 'BANNER', phase: 'browse' },
   analyzing_wait: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
   voice_prepare_wait: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
   upload_wait: { size: 'LARGE_BANNER', phase: 'practice' },
-  script_parse_wait: { size: 'LARGE_BANNER', phase: 'practice' },
   coaching_done: { size: 'LARGE_BANNER', phase: 'practice' },
   challenge_upload_done: { size: 'LARGE_BANNER', phase: 'practice' },
   community_list_top: { size: 'BANNER', phase: 'community' },
-  community_post_top: { size: 'BANNER', phase: 'community' },
   // 전면 칸(SOMA-1085) — 배너가 아니라 화면 전체를 덮는 AdMob 전면 광고. 규격은 서버 응답 모양을 맞추려고 둘 뿐 쓰지 않는다.
   analyzing_wait_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
-  script_parse_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
   reading_done_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
   coaching_done_full: { size: 'MEDIUM_RECTANGLE', phase: 'practice' },
 } as const satisfies Record<string, { size: AdSize; phase: AdPhase }>;
@@ -157,7 +153,7 @@ export function bannerUnitFor(
 }
 
 /** 전면 칸(SOMA-1085). 서버는 이 칸에 NETWORK(AdMob 전면) 아니면 NONE 만 준다. */
-export const FULL_SCREEN_SLOTS = ['analyzing_wait_full', 'script_parse_full', 'reading_done_full', 'coaching_done_full'] as const;
+export const FULL_SCREEN_SLOTS = ['analyzing_wait_full', 'reading_done_full', 'coaching_done_full'] as const;
 export type FullScreenSlotKey = (typeof FULL_SCREEN_SLOTS)[number];
 
 /** Google 공식 테스트 전면 광고 단위. 개발·dev 빌드는 늘 이것만 쓴다. */
@@ -282,16 +278,11 @@ export function nativeListAllowed(input: {
 export const FULL_SCREEN_GAP_MS = 3 * 60_000;
 
 /**
- * 전면 광고를 띄울지 — 서버가 NETWORK 를 줬고(무료·첫 연습 뒤·칸 켜짐), 첫 사용자로 확인되지 않았고, 3분 안에 띄운 적이 없을 때.
- * firstTime 은 화면에 들어왔을 때(연습을 시작할 때) 값을 넘긴다 — 첫 리딩을 막 끝낸 순간에는 이미 'practiced' 로 바뀌어 있다.
+ * 전면 광고를 서버에 물을지 — 첫 사용자로 확인되지 않았고 3분 안에 띄운 적이 없을 때. 서버는 물을 때마다 광고 횟수를 하나 쓰므로
+ * 띄우지 않을 광고는 묻지 않는다. firstTime 은 화면에 들어왔을 때(연습을 시작할 때) 값을 넘긴다 — 첫 리딩을 막 끝낸 순간에는
+ * 이미 'practiced' 로 바뀌어 있다.
  */
-export function fullScreenAllowed(input: {
-  pick: AdSlotPick | null;
-  firstTime: 'unknown' | 'first' | 'practiced';
-  lastShownAt: number | null;
-  now: number;
-}): boolean {
-  if (!input.pick || input.pick.kind !== 'NETWORK') return false;
+export function fullScreenDue(input: { firstTime: 'unknown' | 'first' | 'practiced'; lastShownAt: number | null; now: number }): boolean {
   if (input.firstTime === 'first') return false;
   return input.lastShownAt === null || input.now - input.lastShownAt >= FULL_SCREEN_GAP_MS;
 }

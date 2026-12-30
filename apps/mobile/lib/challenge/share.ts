@@ -1,4 +1,4 @@
-import { errorCode } from '../api-request.ts';
+import { errorCode, isOfflineError } from '../api-request.ts';
 import { translate } from '../i18n.ts';
 import { entryShareUrl } from './deeplink.ts';
 import type { EntryCard } from './types.ts';
@@ -197,7 +197,10 @@ export async function prepareShareFile(
     try {
       video = await deps.requestFrame(entry.id, frame);
     } catch (e) {
-      throw new ShareError(isMosaicNotReady(e) ? 'mosaic_not_ready' : 'frame_failed');
+      if (isMosaicNotReady(e)) throw new ShareError('mosaic_not_ready');
+      // 연결이 잠깐 끊겨도 서버는 계속 만든다 — 한도 안에서 다시 묻는다.
+      if (!isOfflineError(e)) throw new ShareError('frame_failed');
+      video = { status: 'rendering', video_url: null };
     }
     if (video.status === 'ready' && video.video_url) url = video.video_url;
     else if (video.status === 'failed') throw new ShareError('frame_failed');

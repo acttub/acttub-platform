@@ -7,26 +7,23 @@
  *
  * - 커뮤니티: 인기·끝난 목록(탭이 처음 그리는 두 가지)
  * - 리딩: 「이전에 하던 대본부터」 카드(목록 → 이어 읽을 대본의 회차)
- * - 프로필: 「이번 달 연습」 숫자(묶음·참여작 전체·이번 달 연습한 대본의 회차)
+ * - 프로필: 「참여작」 카드(내 참여작 첫 쪽). 「이번 달 연습」 숫자는 홈이 이미 받은 연습한 날로 센다
  * - 코칭: 홈이 이미 받은 묶음을 그대로 쓰므로 더 받을 것이 없다
  *
- * 홈이 이미 받은 묶음·대본 목록·참여작 첫 장은 다시 묻지 않는다. 계정이 바뀌면(로그아웃) 늦게 온 답은 남지 않는다.
- * 서버가 5개씩만 받는 안드로이드 줄을 고려해 호출 수는 적게 둔다: 평소 커뮤니티 2 + 회차 1~4개.
+ * 홈이 이미 받은 묶음·대본 목록·연습한 날은 다시 묻지 않는다. 계정이 바뀌면(로그아웃) 늦게 온 답은 남지 않는다.
+ * 서버가 5개씩만 받는 안드로이드 줄을 고려해 호출 수는 적게 둔다: 평소 커뮤니티 2 + 회차 1 + 참여작 1개.
  */
 import { lastRead, readGeneration, rememberReadIfCurrent } from './last-reads.ts';
-import { inMonth, monthPracticeCounts } from './profile-month-stats.ts';
 import type { ScriptCard } from './reading/types.ts';
 import { resumeCandidate, resumeSessionOf } from './reading/redesign-748.ts';
 
 type Script = Pick<ScriptCard, 'id' | 'status' | 'last_practiced_at'>;
-type EntriesPage = { entries: unknown[]; next_cursor?: string | null };
 
 export type PrefetchApi = {
   listChallenges: (params: { tab: 'popular' | 'ended' }) => Promise<unknown>;
-  listPracticeGroups: (scope: 'all') => Promise<{ groups: unknown[] }>;
   listReadingScripts: () => Promise<{ scripts: Script[] }>;
   listReadingSessions: (scriptId: string) => Promise<{ sessions: any[] }>;
-  listMyChallengeEntries: (kind?: undefined, cursor?: string) => Promise<EntriesPage>;
+  listMyChallengeEntries: () => Promise<unknown>;
 };
 
 /** 커뮤니티 첫 화면의 인기 목록과 지난주 결과 띠. 받은 답은 api 가 lib/last-reads 에 남긴다. */
@@ -55,34 +52,15 @@ export async function prefetchReadingResume(api: PrefetchApi): Promise<void> {
   rememberReadIfCurrent('readingResume', session ? { script: candidate, step: 'reading', session, readCount } : null, askedAt);
 }
 
-/** 프로필 「이번 달 연습」 숫자 — 프로필 탭이 세는 것과 같은 재료로 센다. */
-export async function prefetchProfileCounts(api: PrefetchApi, now: Date = new Date()): Promise<void> {
-  const askedAt = readGeneration();
-  const [groups, entries, readingSessions] = await Promise.all([
-    lastRead<{ groups: unknown[] }>('practiceGroups')?.groups ?? api.listPracticeGroups('all').then((r) => r.groups),
-    (async () => {
-      // 홈이 받은 참여작 첫 장에서 이어 받는다. 20개씩이라 대부분 한 장이면 끝난다.
-      const first = lastRead<EntriesPage>('myChallengeEntries') ?? (await api.listMyChallengeEntries());
-      const all = [...first.entries];
-      let cursor = first.next_cursor ?? undefined;
-      while (cursor) {
-        const page = await api.listMyChallengeEntries(undefined, cursor);
-        all.push(...page.entries);
-        cursor = page.next_cursor ?? undefined;
-      }
-      return all;
-    })(),
-    sharedScripts(api).then((scripts) =>
-      Promise.all(scripts.filter((s) => inMonth(s.last_practiced_at, now)).map((s) => api.listReadingSessions(s.id).then((x) => x.sessions))),
-    ).then((lists) => lists.flat()),
-  ]);
-  rememberReadIfCurrent('profileMonthCounts', monthPracticeCounts({ groups, readingSessions, entries } as never, now), askedAt);
+/** 프로필의 「참여작」 카드. 받은 답은 api 가 lib/last-reads 에 남긴다. */
+async function prefetchMyEntries(api: PrefetchApi): Promise<void> {
+  if (!lastRead('myChallengeEntries')) await api.listMyChallengeEntries();
 }
 
 /**
  * 커뮤니티 말고 나머지 탭 몫을 병렬로 시작한다. 하나가 실패해도 다른 것에 영향이 없고, 실패한 탭은 열 때 받는다.
  * 돌려주는 약속은 전부 끝나면(실패 포함) 풀린다.
  */
-export function prefetchOtherTabs(api: PrefetchApi, now: Date = new Date()): Promise<unknown> {
-  return Promise.allSettled([prefetchReadingResume(api), prefetchProfileCounts(api, now)]);
+export function prefetchOtherTabs(api: PrefetchApi): Promise<unknown> {
+  return Promise.allSettled([prefetchReadingResume(api), prefetchMyEntries(api)]);
 }

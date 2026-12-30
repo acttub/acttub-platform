@@ -9,6 +9,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
 import { canInsertLine, defaultInsertSpeaker, insertLineOf } from '@/lib/reading/line-edit';
+import { lineErrorMessage } from '@/lib/reading/script-errors';
 import { insertScriptLineAfter } from '@/lib/reading/store';
 import type { ScriptCharacter } from '@/lib/reading/types';
 
@@ -34,18 +35,18 @@ export function LineInsertCard({
   const [text, setText] = useState('');
   const readable = useReadableInput(setText, 'loose');
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const draft = { speaker, text };
 
   const save = async () => {
     setBusy(true);
-    setFailed(false);
+    setError(null);
     try {
       const line = insertLineOf(draft);
       await insertScriptLineAfter(scriptId, lineId, line);
       onClose(true);
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      setError(lineErrorMessage(e));
       setBusy(false);
     }
   };
@@ -74,7 +75,7 @@ export function LineInsertCard({
         accessibilityLabel={t('reading.lineInsertPlaceholder')}
       />
       {readable.hint ? <InlineErrorLine message={readable.hint} /> : null}
-      {failed && <InlineErrorLine message={t('reading.lineEditFailed')} />}
+      {error && <InlineErrorLine message={error} />}
       <View style={styles.buttons}>
         <TextButton label={t('common.cancel')} onPress={() => onClose(false)} disabled={busy} />
         <Button size="sm" label={t('reading.lineInsertSave')} onPress={() => void save()} disabled={off} loading={busy} loadingLabel={t('loadingText.saving')} />

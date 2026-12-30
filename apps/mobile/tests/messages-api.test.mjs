@@ -28,6 +28,7 @@ function capture(t, body = {}, status = 200) {
 
 const C = id(5);
 const R = id(6);
+const M = id(7);
 const CASES = [
   ['대화 열기(글에서)', () => api.startDirectConversation({ user_id: id(3), post_id: id(4) }), { method: 'POST', path: '/v2/messages/conversations', body: { user_id: id(3), post_id: id(4) } }],
   ['대화 목록', () => api.listConversations(), { method: 'GET', path: '/v2/messages/conversations', body: null }],
@@ -35,7 +36,7 @@ const CASES = [
   ['대화방 머리', () => api.conversation(C), { method: 'GET', path: `/v2/messages/conversations/${C}`, body: null }],
   ['메시지 목록', () => api.listMessages(C), { method: 'GET', path: `/v2/messages/conversations/${C}/messages`, body: null }],
   ['옛 메시지', () => api.listMessages(C, 'older'), { method: 'GET', path: `/v2/messages/conversations/${C}/messages?cursor=older`, body: null }],
-  ['읽음', () => api.markConversationRead(C), { method: 'POST', path: `/v2/messages/conversations/${C}/read`, body: null }],
+  ['읽음', () => api.markConversationRead(C, M), { method: 'POST', path: `/v2/messages/conversations/${C}/read`, body: { up_to_message_id: M } }],
   ['신고', () => api.reportConversation(C, { reason: 'abuse' }), { method: 'POST', path: `/v2/messages/conversations/${C}/reports`, body: { reason: 'abuse' } }],
   ['안 읽은 수', () => api.unreadMessageCount(), { method: 'GET', path: '/v2/messages/unread-count', body: null }],
 ];

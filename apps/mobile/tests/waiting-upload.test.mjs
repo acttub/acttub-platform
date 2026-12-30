@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createWaitingUploadStore, waitingState } from '../lib/practice/waiting-upload.ts';
+import { createWaitingUploadStore } from '../lib/practice/waiting-upload.ts';
 
 const base = {
   owner: 'u1',
   pendingId: 'lib-1',
-  videoId: null,
   requestId: 'r1',
   continueFrom: null,
   scene: { situation: '', character: '', goal: '' },
@@ -23,15 +22,6 @@ function memory() {
     removeItem: async (k) => void m.delete(k),
   };
 }
-
-test('waitingState: 큐 항목과 확정 영상으로 단계를 정한다', () => {
-  assert.equal(waitingState(base, { status: 'queued' }, null), 'uploading');
-  assert.equal(waitingState(base, { status: 'uploading' }, null), 'uploading');
-  assert.equal(waitingState(base, { status: 'failed' }, null), 'failed');
-  assert.equal(waitingState(base, null, 'v1'), 'ready');
-  assert.equal(waitingState({ videoId: 'v1' }, null, null), 'ready');
-  assert.equal(waitingState(base, null, null), 'gone');
-});
 
 test('store: 저장·불러오기·지우기, 깨진 기록은 버린다', async () => {
   const storage = memory();

@@ -9,6 +9,7 @@ import { TextField } from '@/components/ui/text-field';
 import { LinePage } from '@/components/line-page';
 import { translate as t } from '@/lib/i18n';
 import { splitGuess } from '@/lib/reading/line-edit';
+import { lineErrorMessage } from '@/lib/reading/script-errors';
 import { splitScriptLine } from '@/lib/reading/store';
 
 /**
@@ -28,11 +29,11 @@ export function LineSplitSheet({
 }) {
   const [parts, setParts] = useState<[string, string]>(['', '']);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (text !== null) setParts(splitGuess(text));
-    setFailed(false);
+    setError(null);
   }, [text]);
 
   if (!lineId || text === null) return null;
@@ -40,12 +41,12 @@ export function LineSplitSheet({
 
   const save = async () => {
     setBusy(true);
-    setFailed(false);
+    setError(null);
     try {
       await splitScriptLine(scriptId, lineId, parts[0], parts[1]);
       onClose(true);
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      setError(lineErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -79,7 +80,7 @@ export function LineSplitSheet({
         <Text style={styles.sub}>{t('reading.lineSplitSub')}</Text>
         {field(0, t('reading.lineSplitFirst'))}
         {field(1, t('reading.lineSplitSecond'))}
-        {failed && <InlineErrorLine message={t('reading.lineEditFailed')} />}
+        {error && <InlineErrorLine message={error} />}
       </ScrollView>
     </LinePage>
   );

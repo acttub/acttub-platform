@@ -146,9 +146,9 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
               const tags = groupTagLabels(g);
               const duration = groupVideoDuration(g);
               return (
-                <Pressable key={g.root_id} onPress={() => router.push(groupRowTarget(g))} accessibilityRole="button" style={({ pressed }) => [styles.recentRow, pressed && styles.pressed]}>
+                <Pressable ph-label="coaching_recent" key={g.root_id} onPress={() => router.push(groupRowTarget(g))} accessibilityRole="button" style={({ pressed }) => [styles.recentRow, pressed && styles.pressed]}>
                   <View style={styles.thumb}>
-                    {poster ? <Image source={{ uri: poster.uri, cacheKey: poster.cacheKey }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : null}
+                    {poster ? <Image source={poster} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : null}
                     <View style={styles.play}>
                       <Feather name="play" size={11} color={palette.onAccent} />
                     </View>

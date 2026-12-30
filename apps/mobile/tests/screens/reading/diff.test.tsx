@@ -12,7 +12,10 @@ jest.mock('@react-native-async-storage/async-storage', () => {
   return { __esModule: true, default: storage };
 });
 const mockRouter = { replace: jest.fn(), dismissTo: jest.fn() };
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual('react');
+  return { useRouter: () => mockRouter, useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]) };
+});
 jest.mock('@/lib/reading/recording-runner', () => ({ onRecordingQueueChange: jest.fn() }));
 type Player = { uri: string; play: jest.Mock; pause: jest.Mock; release: jest.Mock; finish: () => void };
 const mockPlayers: Player[] = [];
@@ -121,12 +124,13 @@ test('재생 주소가 만료됐으면 회차를 다시 불러 새 주소로 튼
   expect(mockPlayers.map((p) => p.uri)).toEqual(['https://cdn.test/fresh.m4a']);
 });
 
-test('다시 불러도 재생 주소가 없으면 틀지 않는다', async () => {
+test('다시 불러도 재생 주소가 없으면 재생하지 못했다고 알린다', async () => {
   const server = await show([{ ...REC, playback_expires_at: '2000-01-01T00:00:00Z' }]);
   await screen.findByText('내 녹음');
   server.getSession.mockRejectedValue(new Error('offline'));
 
   await fireEvent.press(screen.getByText('내 녹음'));
+  expect(await screen.findByText('재생하지 못했어요. 목록을 다시 불러왔어요.')).toBeOnTheScreen();
   expect(mockPlayers).toHaveLength(0);
 });
 

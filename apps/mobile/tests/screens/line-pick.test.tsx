@@ -8,6 +8,7 @@ const mockRouter = { replace: jest.fn(), push: jest.fn() };
 let mockParams: Record<string, string | undefined> = {};
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
+  useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
 }));
@@ -94,6 +95,7 @@ describe('LinePickScreen (C9.16)', () => {
     await render(<LinePickScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: '다시 시도' }));
     expect(await screen.findByText('올릴 수 있는 대사가 없어요')).toBeOnTheScreen();
-    expect(list.mock.calls).toEqual([[{ tab: 'popular' }], [{ tab: 'popular' }]]);
+    // 지난주 대사(ended)는 예시 영상을 고르려고 한 번 따로 묻는다.
+    expect(list.mock.calls.filter(([args]) => args.tab !== 'ended')).toEqual([[{ tab: 'popular' }], [{ tab: 'popular' }]]);
   });
 });

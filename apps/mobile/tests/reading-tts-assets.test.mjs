@@ -69,7 +69,7 @@ registerHooks({
 });
 const assets = await import('../lib/reading/tts/assets.ts');
 
-const HF = 'https://huggingface.co/Supertone/supertonic-3/resolve/main';
+const HF = 'https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323';
 const DIR = 'file:///doc/supertonic-fp32';
 const FP32 = {
   'duration_predictor.onnx': 3_700_147,
@@ -129,7 +129,6 @@ function installAll() {
 
 test('모델 네 개의 크기를 합쳐 처음 받을 용량으로 보인다', () => {
   assert.equal(assets.variantBytes('fp32'), 398_075_273);
-  assert.equal(assets.modelDownloadBytes('int8'), 144_508_203);
   assert.deepEqual(assets.MODEL_KINDS, ['durationPredictor', 'textEncoder', 'vectorEstimator', 'vocoder']);
 });
 

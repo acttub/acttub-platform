@@ -3,7 +3,7 @@ import { useCallback, useRef, useState, type ComponentProps, type ReactElement }
 import { StyleSheet, Text } from 'react-native';
 
 import { AnchoredMenu, MENU_ITEM_HEIGHT, MENU_PAD, MenuItem, type MenuAnchor } from '@/components/ui/anchored-menu';
-import { DialogButtons, DialogCard, DialogModal } from '@/components/ui/dialog';
+import { DialogButtons, DialogCard, DialogModal, useAfterDialog } from '@/components/ui/dialog';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
@@ -17,6 +17,8 @@ export type DialogAction = {
   selected?: boolean;
   /** 글자 앞 아이콘(「제목 수정」 연필·「대본 삭제」 휴지통, 18). 빨간 줄이면 아이콘도 빨갛다. */
   icon?: ComponentProps<typeof Feather>['name'];
+  /** 메뉴가 완전히 사라진 뒤에 부른다. 화면이 따로 띄우는 모달을 여는 동작에 켠다 — iOS 는 닫히는 모달 위에 새 창을 띄우지 못한다. */
+  afterClose?: boolean;
 };
 
 type ConfirmOptions = {
@@ -37,7 +39,7 @@ type SheetOptions = { title?: string; actions: DialogAction[]; anchor?: MenuAnch
 type DialogState =
   | { kind: 'confirm'; options: ConfirmOptions }
   | { kind: 'alert'; options: AlertOptions }
-  | { kind: 'sheet'; options: SheetOptions }
+  | { kind: 'sheet'; options: SheetOptions; closing?: boolean }
   | null;
 
 /**
@@ -55,6 +57,9 @@ type DialogState =
 export function useAppDialog() {
   const [state, setState] = useState<DialogState>(null);
   const resolveRef = useRef<((value: boolean) => void) | null>(null);
+  const { closeThen, onDismissed } = useAfterDialog(
+    useCallback(() => setState((current) => (current?.kind === 'sheet' ? { ...current, closing: true } : current)), []),
+  );
 
   const close = useCallback((result: boolean) => {
     setState(null);
@@ -88,6 +93,8 @@ export function useAppDialog() {
   const dialog: ReactElement | null =
     state?.kind === 'sheet' ? (
       <AnchoredMenu
+        visible={!state.closing}
+        onDismissed={onDismissed}
         anchor={state.options.anchor}
         estimatedHeight={state.options.actions.length * MENU_ITEM_HEIGHT + MENU_PAD * 2 + (state.options.title ? 36 : 0)}
         onClose={() => close(false)}>
@@ -104,8 +111,12 @@ export function useAppDialog() {
             destructive={action.destructive}
             selected={action.selected}
             onPress={() => {
-              close(true);
-              action.onPress?.();
+              const run = () => {
+                close(true);
+                action.onPress?.();
+              };
+              if (action.afterClose) closeThen(run);
+              else run();
             }}
           />
         ))}

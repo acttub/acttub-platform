@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image } from 'expo-image';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
@@ -19,12 +19,11 @@ import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
 import { formatKoreanDate } from '@/lib/format';
 import { PracticeVideoModal } from '@/components/practice-video-modal';
-import { purgeVideoFileIfDue } from '@/lib/practice/upload-options';
-import { forgetLocalCopy } from '@/lib/library/library-runner';
-import { videoErrorMessage } from '@/lib/library/video-checks';
+import { deleteVideo } from '@/lib/library/delete-video';
 import { translate as t } from '@/lib/i18n';
 import { groupTitle, roundSummary } from '@/lib/practice/groups';
-import { orderedMessages } from '@/lib/practice/coach';
+import { visibleMessages } from '@/lib/practice/coach';
+import { practiceGroupActions } from '@/lib/practice/group-actions';
 import { continueActionFor, continueActionLabel } from '@/lib/practice/resume';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 import { PRACTICE_TITLE_MAX } from '@/lib/practice/start';
@@ -153,16 +152,6 @@ export default function PracticeGroupScreen() {
     return () => { conversationRequest.current += 1; };
   }, [load]);
 
-  // 노트가 있는 회차는 분석이 끝난 것이다 — 「분석 끝나면 영상 바로 지우기」를 골랐다면 지우고 다시 읽는다.
-  useEffect(() => {
-    if (!group) return;
-    let alive = true;
-    void Promise.all(group.practices.filter((round) => round.note).map((round) => purgeVideoFileIfDue(round.id, forgetLocalCopy)))
-      .then((done) => { if (alive && done.some(Boolean)) void load(); })
-      .catch(() => undefined);
-    return () => { alive = false; };
-  }, [group, load]);
-
   // 묶음 영상의 재생 주소는 영상 상세에서만 준다.
   const groupVideoId = group?.video_id ?? null;
   useEffect(() => {
@@ -191,53 +180,22 @@ export default function PracticeGroupScreen() {
     router.push('/upload');
   };
 
-  /** 숨김은 묶음 전체이고 되돌릴 수 있다. 메뉴에서 숨기면 돌아갈 목록이 있을 때 그 목록으로 간다. */
-  const toggleHidden = async () => {
-    if (!group) return;
-    const hiding = !group.hidden_at;
-    if (hiding) {
-      const ok = await confirm({
-        title: t('history.hideTitle'),
-        message: t('history.hideNotice'),
-        confirmLabel: t('history.hideConfirm'),
-      });
-      if (!ok) return;
-    }
-    try {
-      const next = await api.patchPracticeGroup(group.root_id, { hidden: hiding });
-      if (hiding && router.canGoBack()) {
-        router.back();
-        return;
-      }
-      setGroup(next);
-    } catch (e) {
-      await alert({
-        title: t('history.deleteFailTitle'),
-        message: e instanceof Error ? e.message : t('history.deleteFail'),
-      });
-    }
+  const actions = practiceGroupActions({ confirm, alert });
+  /** 숨기거나 지우면 돌아갈 목록이 있을 때 그 목록으로 간다. */
+  const hideGroup = async () => {
+    const hidden = group && (await actions.hide(group));
+    if (!hidden) return;
+    if (router.canGoBack()) router.back();
+    else setGroup(hidden);
   };
-
-  /** 영구 삭제 — 확인 뒤 지우고 돌아간다. 이미 없는 묶음(404)도 지운 것으로 본다. */
+  const unhideGroup = async () => {
+    const next = group && (await actions.setHidden(group, false));
+    if (next) setGroup(next);
+  };
   const deleteGroup = async () => {
-    if (!group) return;
-    const ok = await confirm({
-      title: t('history.deleteConfirmTitle'),
-      message: t('history.deleteConfirmBody'),
-      confirmLabel: t('history.deleteConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await api.deletePracticeGroup(group.root_id);
-      if (router.canGoBack()) router.back();
-      else router.replace('/history');
-    } catch (e) {
-      await alert({
-        title: t('history.deleteGroupFailTitle'),
-        message: e instanceof Error ? e.message : t('history.deleteFail'),
-      });
-    }
+    if (!group || !(await actions.remove(group))) return;
+    if (router.canGoBack()) router.back();
+    else router.replace('/history');
   };
 
   const rename = async (title: string) => {
@@ -248,21 +206,9 @@ export default function PracticeGroupScreen() {
   /** 영상 지우기 — 회차·노트·대화는 남기고 영상 파일만 파기한다(practice.library 「파일만 파기」). */
   const purgeVideo = async () => {
     if (!group?.video_id) return;
-    const ok = await confirm({
-      title: t('history.purgeTitle'),
-      message: t('history.purgeBody'),
-      confirmLabel: t('history.purgeConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await api.purgeVideoFile(group.video_id);
-      await forgetLocalCopy(group.video_id).catch(() => undefined);
-      void alert({ title: t('history.purgeDone') });
-      void load();
-    } catch (e) {
-      void alert({ title: t('history.purgeFail'), message: videoErrorMessage(e) });
-    }
+    if (!(await deleteVideo({ confirm, alert }, group.video_id, true))) return;
+    void alert({ title: t('history.purgeDone') });
+    void load();
   };
 
   const openMenu = (e?: GestureResponderEvent) =>
@@ -270,9 +216,8 @@ export default function PracticeGroupScreen() {
       anchor: pt(e),
       title: t('history.menuTitle'),
       actions: [
-        // 이름 바꾸기 창은 따로 뜨는 모달이라 메뉴가 닫힌 뒤에 연다 — iOS 는 닫히는 모달 위에 새 창을 띄우지 못한다.
-        { label: t('history.menuRename'), icon: 'edit-2', onPress: () => setTimeout(() => setRenameOpen(true), Platform.OS === 'ios' ? 450 : 0) },
-        { label: t('history.menuHide'), icon: 'eye-off', onPress: () => void toggleHidden() },
+        { label: t('history.menuRename'), icon: 'edit-2', afterClose: true, onPress: () => setRenameOpen(true) },
+        { label: t('history.menuHide'), icon: 'eye-off', onPress: () => void hideGroup() },
         // 피드백 요청(SOMA-1307) — 이 묶음의 영상 하나만 들고 간다. 파일을 파기한 영상은 보낼 수 없다.
         ...(group?.video_id && video && !video.purged
           ? [{ label: t('feedbackRequest.menuFeedback'), icon: 'message-circle' as const, onPress: () => router.push({ pathname: '/feedback-request', params: { videoId: group.video_id } }) }]
@@ -295,7 +240,7 @@ export default function PracticeGroupScreen() {
       <View key={`open-${id}`} style={styles.chat}>
         {conversationError && <InlineError message={conversationError} onRetry={() => void fetchConversation(id)} />}
         {conversation &&
-          orderedMessages(conversation).map((message) =>
+          visibleMessages(conversation).map((message) =>
             message.role === 'coach' ? (
               <View key={message.turn_index} style={styles.coachRow}>
                 <Image source={MASCOT.coach} style={MASCOT_SIZE.chat} contentFit="contain" cachePolicy="memory-disk" accessibilityLabel={t('coach.roleCoach')} />
@@ -411,7 +356,7 @@ export default function PracticeGroupScreen() {
       )}
       {group && (action.kind === 'nextTake' || group.hidden_at) ? (
         <CtaBar safeBottom={false}>
-          {group.hidden_at ? <TextButton label={t('history.unhide')} onPress={() => void toggleHidden()} /> : null}
+          {group.hidden_at ? <TextButton label={t('history.unhide')} onPress={() => void unhideGroup()} /> : null}
           {action.kind === 'nextTake' && (
             <View ref={continueTarget.ref} onLayout={continueTarget.onLayout} collapsable={false}>
               <PrimaryButton label={t(continueActionLabel(action))} onPress={startNextTake} />

@@ -58,6 +58,17 @@ beforeEach(() => {
   deletePracticeGroup.mockResolvedValue(undefined);
 });
 
+test('쌓인 기록이 많으면 처음에 앞쪽만 그린다', async () => {
+  listPracticeGroups.mockResolvedValue({
+    groups: Array.from({ length: 200 }, (_, i) => group({ root_id: `r${i}`, title: `장면 ${i + 1}`, last_practiced_at: daysAgo(i) })),
+  });
+  await render(<HistoryScreen />);
+
+  expect(await screen.findByText('장면 1')).toBeOnTheScreen();
+  expect(screen.getByText('200개')).toBeOnTheScreen();
+  expect(screen.getAllByText(/^장면 \d+$/).length).toBeLessThan(60);
+});
+
 test('묶음을 최근 순으로 월별로 보여 주고 숨긴 묶음은 뺀다', async () => {
   await render(<HistoryScreen />);
 
@@ -169,15 +180,20 @@ describe('묶음 ⋯ 메뉴', () => {
     expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/practice-group', params: { rootId: 'r-roof' } });
   });
 
-  test('즐겨찾기를 뒤집고 목록을 다시 읽는다', async () => {
+  test('즐겨찾기를 뒤집으면 목록 전체를 다시 받지 않고 그 줄만 바꾼다', async () => {
+    patchPracticeGroup.mockResolvedValueOnce({ ...roof, favorite: false }).mockResolvedValueOnce({ ...cafe, favorite: true });
     await openMenu('옥상 고백');
     await fireEvent.press(screen.getByText('즐겨찾기에서 빼기'));
-    await waitFor(() => expect(listPracticeGroups).toHaveBeenCalledTimes(2));
-    expect(patchPracticeGroup).toHaveBeenCalledWith('r-roof', { favorite: false });
+    await waitFor(() => expect(patchPracticeGroup).toHaveBeenCalledWith('r-roof', { favorite: false }));
 
     await fireEvent(screen.getByText('카페 이별 장면'), 'longPress');
     await fireEvent.press(screen.getByText('즐겨찾기에 넣기'));
     await waitFor(() => expect(patchPracticeGroup).toHaveBeenLastCalledWith('r-cafe', { favorite: true }));
+
+    await fireEvent.press(screen.getByRole('radio', { name: '즐겨찾기' }));
+    expect(await screen.findByText('카페 이별 장면')).toBeOnTheScreen();
+    expect(screen.queryByText('옥상 고백')).not.toBeOnTheScreen();
+    expect(listPracticeGroups).toHaveBeenCalledTimes(1);
   });
 
   test('즐겨찾기 변경이 실패해도 목록을 다시 읽어 서버 상태로 맞춘다', async () => {
@@ -193,11 +209,12 @@ describe('묶음 ⋯ 메뉴', () => {
 
     expect(screen.getByText('이 연습을 기록에서 숨길까요?')).toBeOnTheScreen();
     expect(screen.getByText('목록에서 빠져요. 나중에 다시 보이게 할 수 있어요.')).toBeOnTheScreen();
-    listPracticeGroups.mockResolvedValue({ groups: [roof, old] });
+    patchPracticeGroup.mockResolvedValueOnce({ ...cafe, hidden_at: `${year}-08-20T00:00:00Z` });
     await fireEvent.press(screen.getByText('숨기기'));
 
     await waitFor(() => expect(screen.queryByText('카페 이별 장면')).not.toBeOnTheScreen());
     expect(patchPracticeGroup).toHaveBeenCalledWith('r-cafe', { hidden: true });
+    expect(listPracticeGroups).toHaveBeenCalledTimes(1);
   });
 
   test('삭제는 확인을 받은 뒤 묶음을 바로 목록에서 빼고 서버에 지운다', async () => {

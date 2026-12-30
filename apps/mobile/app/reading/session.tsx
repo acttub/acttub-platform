@@ -1,10 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { disposeAudioPlayer } from '@/lib/audio-dispose';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { ReadingNoScript } from '@/components/reading/no-script';
@@ -16,10 +14,10 @@ import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { useAppDialog } from '@/components/app-dialog';
 import { DiffText } from '@/components/diff-text';
+import { useRecordingPlayer } from '@/hooks/use-recording-player';
 import { CHIP_TONE } from '@/lib/reading/script-cards';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import {
-  isPlaybackExpired,
   practiceAgainParams,
   sessionChip,
   sessionDetailMeta,
@@ -52,32 +50,16 @@ export default function ReadingSession() {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<Tab>('all');
-  const [playingId, setPlayingId] = useState<string | null>(null);
+  /** 전체 듣기의 자리. 틀고 있을 때만 뜻이 있다. */
   const [listen, setListen] = useState<{ at: number; total: number } | null>(null);
-  const playerRef = useRef<AudioPlayer | null>(null);
-  const mounted = useRef(true);
-  /**
-   * 재생 차례 번호. 새 재생·멈춤·화면 떠남마다 올린다 — 만료된 재생 주소를 다시 받는 동안 멈췄거나 떠났으면
-   * 받은 뒤에 틀지도 실패를 알리지도 않는다.
-   */
-  const playRun = useRef(0);
 
   const rows = useMemo(() => (script && detail ? sessionLines(script, detail) : []), [script, detail]);
   const recorded = useMemo(() => rows.filter((r) => r.recording), [rows]);
-
-  const stopPlayback = useCallback(() => {
-    playRun.current += 1;
-    disposeAudioPlayer(playerRef.current);
-    playerRef.current = null;
-    setPlayingId(null);
-    setListen(null);
-  }, []);
 
   const load = useCallback(async () => {
     if (!id) return null;
     setFailed(false);
     const next = await fetchSession(id);
-    if (!mounted.current) return null;
     if (next) setDetail(next);
     else setFailed(true);
     return next;
@@ -85,14 +67,17 @@ export default function ReadingSession() {
 
   useFocusEffect(
     useCallback(() => {
-      mounted.current = true;
       void load();
-      return () => {
-        mounted.current = false;
-        stopPlayback();
-      };
-    }, [load, stopPlayback]),
+    }, [load]),
   );
+
+  const { playingKey, play, toggle, stop } = useRecordingPlayer({
+    refresh: async () => (await load())?.recordings ?? [],
+    onFailed: () => {
+      void load();
+      void alert({ title: t('reading.listenAll'), message: t('reading.playbackFailed') });
+    },
+  });
 
   if (!script) return <ReadingNoScript />;
 
@@ -118,58 +103,22 @@ export default function ReadingSession() {
   const tone = CHIP_TONE[chip.tone];
   const playable = recorded.filter((r) => r.recording?.playback_url);
 
-  const freshRecording = async (rec: SessionRecording): Promise<SessionRecording | null> => {
-    if (!isPlaybackExpired(rec)) return rec;
-    const next = await load();
-    return next?.recordings.find((r) => r.id === rec.id) ?? null;
-  };
-
-  const playOne = async (rec: SessionRecording, onDone: () => void): Promise<'playing' | 'failed' | 'stale'> => {
-    const run = ++playRun.current;
-    const fresh = await freshRecording(rec);
-    if (run !== playRun.current) return 'stale';
-    if (!fresh?.playback_url) return 'failed';
-    disposeAudioPlayer(playerRef.current);
-    const player = createAudioPlayer({ uri: fresh.playback_url });
-    playerRef.current = player;
-    player.addListener('playbackStatusUpdate', (status) => {
-      if (status.didJustFinish && playerRef.current === player) onDone();
-    });
-    player.play();
-    setPlayingId(fresh.id);
-    return 'playing';
-  };
-
-  const playbackFailed = () => {
-    stopPlayback();
-    void load();
-    void alert({ title: t('reading.listenAll'), message: t('reading.playbackFailed') });
-  };
-
-  const togglePlay = async (rec: SessionRecording) => {
-    if (playingId === rec.id) {
-      stopPlayback();
-      return;
-    }
-    stopPlayback();
-    if ((await playOne(rec, stopPlayback)) === 'failed') playbackFailed();
-  };
-
-  const listenAll = async () => {
-    if (listen) {
-      stopPlayback();
+  const listening = playingKey ? listen : null;
+  const listenAll = () => {
+    if (listening) {
+      stop();
       return;
     }
     const queue = playable.map((r) => r.recording as SessionRecording);
-    const playAt = async (at: number) => {
-      if (at >= queue.length || !mounted.current) {
-        stopPlayback();
+    const playAt = (at: number) => {
+      if (at >= queue.length) {
+        stop();
         return;
       }
       setListen({ at: at + 1, total: queue.length });
-      if ((await playOne(queue[at], () => void playAt(at + 1))) === 'failed') playbackFailed();
+      void play(queue[at].id, queue[at], { onDone: () => playAt(at + 1) });
     };
-    await playAt(0);
+    playAt(0);
   };
 
   const more = (e?: GestureResponderEvent) =>
@@ -188,7 +137,7 @@ export default function ReadingSession() {
     });
     if (!ok) return;
     try {
-      stopPlayback();
+      stop();
       await deleteSession(detail.id);
       router.back();
     } catch (e) {
@@ -202,7 +151,7 @@ export default function ReadingSession() {
   };
 
   const playButton = (rec: SessionRecording) => {
-    const playing = playingId === rec.id;
+    const playing = playingKey === rec.id;
     return (
       <Pressable
         style={[styles.playBtn, playing && styles.playBtnOn]}
@@ -210,7 +159,10 @@ export default function ReadingSession() {
         accessibilityRole="button"
         accessibilityLabel={playing ? t('reading.nowPlaying') : t('reading.listenAll')}
         ph-label="reading_session_play"
-        onPress={() => void togglePlay(rec)}
+        onPress={() => {
+          setListen(null);
+          toggle(rec.id, rec);
+        }}
       >
         <Feather name={playing ? 'pause' : 'play'} size={16} color={playing ? palette.onAccent : palette.blueDeep} />
       </Pressable>
@@ -245,7 +197,7 @@ export default function ReadingSession() {
 
   const recordingRow = (row: SessionLine, i: number) => {
     const rec = row.recording as SessionRecording;
-    const playing = playingId === rec.id;
+    const playing = playingKey === rec.id;
     const label = [row.dialogueNo !== null ? t('reading.lineNo', { n: row.dialogueNo }) : null, shortTime(rec.duration_ms / 1000), playing ? t('reading.nowPlaying') : null]
       .filter(Boolean)
       .join(' · ');
@@ -286,10 +238,10 @@ export default function ReadingSession() {
             <Button
               variant="secondary"
               size="md"
-              label={listen ? t('reading.stopListening', { k: listen.at, n: listen.total }) : t('reading.listenAll')}
-              icon={<Feather name={listen ? 'pause' : 'play'} size={16} color={palette.textSub} />}
+              label={listening ? t('reading.stopListening', { k: listening.at, n: listening.total }) : t('reading.listenAll')}
+              icon={<Feather name={listening ? 'pause' : 'play'} size={16} color={palette.textSub} />}
               style={styles.listenAll}
-              onPress={() => void listenAll()}
+              onPress={listenAll}
             />
           )}
         </View>

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { canPerform, detailTitleKey } from '../lib/challenge/browse.ts';
+import { stubModules } from './helpers/stub-modules.mjs';
+
+globalThis.__perform = [];
+stubModules({ '@/lib/analytics': 'export const logEvent = (...event) => globalThis.__perform.push(event);' });
+const { canPerform, detailTitleKey } = await import('../lib/challenge/browse.ts');
+const { openChallengeRecording } = await import('../lib/challenge/perform.ts');
 
 const NOW = Date.parse('2026-10-15T12:00:00+09:00');
 const ongoing = { ends_at: '2026-10-20T00:00:00+09:00', featured_on: null };
@@ -20,18 +24,19 @@ test('challenge: 상세 제목 — 오늘의 챌린지로 뽑힌 진행 중 챌�
   assert.equal(detailTitleKey(null, NOW), 'challenges.title');
 });
 
-test('challenge: 목록 카드·오늘의 챌린지 카드는 종료면 참여 버튼을 그리지 않고, 참여 동작도 종료면 촬영으로 가지 않는다', () => {
-  const src = readFileSync(new URL('../app/(tabs)/challenges.tsx', import.meta.url), 'utf8');
-  // 줄 카드 안에는 참여 버튼이 없다(UX 가이드 「카드 안 버튼 금지」, 10/28) — 카드를 누르면 상세에서 찍는다.
-  assert.equal((src.match(/<Pressable[^>]*style=\{styles\.performBtn\}/g) ?? []).length, 0, '줄 카드 참여 버튼은 없다');
-  assert.match(src, /onPerform=\{canPerform\(featured\) \?/, '이번 주 대사의 파란 버튼도 canPerform 으로 감싼다');
-  const perform = src.slice(src.indexOf('const perform = (challenge: ChallengeCard)'), src.indexOf("pathname: '/record-video'"));
-  assert.match(perform, /if \(!canPerform\(challenge\)\) return;/);
-  for (const file of ['app/challenge-detail.tsx', 'app/challenge-play.tsx']) {
-    const s = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-    const p = s.slice(s.indexOf('const perform = () => {'), s.indexOf("pathname: '/record-video'"));
-    assert.match(p, /canPerform\(challenge\)/, file);
-  }
-  const detail = readFileSync(new URL('../app/challenge-detail.tsx', import.meta.url), 'utf8');
-  assert.match(detail, /title: t\(detailTitleKey\(challenge\)\)/);
+test('challenge: 연기하기는 그 챌린지의 대사로 카메라를 열고, 끝난 챌린지면 열지 않는다', () => {
+  const pushed = [];
+  const router = { push: (href) => pushed.push(href) };
+  const later = new Date(Date.now() + 86_400_000).toISOString();
+  const before = new Date(Date.now() - 86_400_000).toISOString();
+
+  openChallengeRecording(router, { id: 'c1', line: '죽느냐 사느냐', work: '햄릿', ends_at: before });
+  assert.deepEqual(pushed, []);
+  assert.deepEqual(globalThis.__perform, []);
+
+  openChallengeRecording(router, { id: 'c1', line: '죽느냐 사느냐', work: '햄릿', ends_at: later });
+  assert.deepEqual(pushed, [
+    { pathname: '/record-video', params: { mode: 'challenge', challengeId: 'c1', line: '죽느냐 사느냐', work: '햄릿' } },
+  ]);
+  assert.deepEqual(globalThis.__perform, [['challenge_perform_tap', { id: 'c1' }]]);
 });

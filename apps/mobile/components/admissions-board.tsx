@@ -26,15 +26,15 @@ import {
   cardBadge,
   filterGroups,
   groupByUniversity,
-  localDate,
   DISCIPLINE_LABEL,
   EMPTY_FILTERS,
   PRACTICAL_LABEL,
   TYPE_LABEL,
   type AdmissionFilters,
   type AdmissionsResponse,
-  type UniversityGroup,
+  type AdmissionGroup,
 } from '@/lib/admissions';
+import { kstDayKey } from '@/lib/kst';
 
 type FilterAxis = 'regions' | 'tracks' | 'disciplines' | 'practicals' | 'types';
 
@@ -59,7 +59,7 @@ export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
   };
   useEffect(load, []);
 
-  const today = localDate();
+  const today = kstDayKey();
   const groups = useMemo(
     () => (payload ? groupByUniversity(payload, today) : []),
     [payload, today],
@@ -214,7 +214,7 @@ function UniversityCard({
   today,
   onPress,
 }: {
-  group: UniversityGroup;
+  group: AdmissionGroup;
   today: string;
   onPress: () => void;
 }) {
@@ -227,7 +227,7 @@ function UniversityCard({
     .filter((name, index, all) => all.indexOf(name) === index);
 
   return (
-    <Pressable style={styles.card} onPress={onPress} accessibilityRole="button">
+    <Pressable ph-label="admissions_row" style={styles.card} onPress={onPress} accessibilityRole="button">
       <View style={styles.cardHead}>
         <View style={styles.flex}>
           <View style={styles.row}>

@@ -63,16 +63,16 @@ test('practice.analyze: 3회 소진으로 실패하면 다시 시도할 수 있�
   const { delay } = recorder();
 
   const failed = await watchAnalysis('practice-3', new AbortController().signal, {
-    getStatus: async () => status('failed', null, 'timeout'),
+    getStatus: async () => status('failed', null, 'gemini_timeout'),
     delay,
   });
-  assert.deepEqual(failed, { kind: 'failed', reason: 'timeout', retriable: true });
+  assert.deepEqual(failed, { kind: 'failed', reason: 'gemini_timeout' });
 
   const cancelled = await watchAnalysis('practice-3', new AbortController().signal, {
     getStatus: async () => status('failed', null, 'cancelled'),
     delay,
   });
-  assert.deepEqual(cancelled, { kind: 'failed', reason: 'cancelled', retriable: false });
+  assert.deepEqual(cancelled, { kind: 'failed', reason: 'cancelled' });
 });
 
 test('practice.analyze: 화면을 떠나면 조회만 멈추고 돌아오면 서버 상태부터 읽는다', async () => {

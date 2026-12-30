@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 
-import { deleteDeviceFile } from '@/lib/account-files';
+import { deleteDeviceFile, discardDeviceFiles, keepDeviceFile, listRecordingFiles } from '@/lib/account-files';
 import { api } from '@/lib/api';
 import { normalizeWavBytes } from '@/lib/reading/loudness';
 import { checkRecordingFile, fileNameFor } from '@/lib/reading/recording-plan';
 import { createRecordingQueue, type QueuedRecording, type RecordingQueue } from '@/lib/reading/recording-queue';
+import type { SessionDetail } from '@/lib/reading/types';
+import { getStoredUser } from '@/lib/token-store';
 
 /**
  * 녹음 올리기 큐의 실행 배선(reading.recording). 무엇을 언제 올리고 버리는지는 recording-queue 가 정하고,
@@ -28,9 +30,10 @@ function instance(): RecordingQueue {
         transcript_source: entry.transcriptSource,
         audio: { name: fileNameFor(entry.contentType), type: entry.contentType, bytes: () => new File(entry.uri).bytes() },
       }),
-    deleteFile: deleteDeviceFile,
-    onUploaded: () => notify(),
-    onDropped: () => notify(),
+    // 파일은 넣을 때 장부에 적혀 있다(enqueueLineRecording) — 지우면서 장부에서도 뺀다.
+    deleteFile: (uri) => discardDeviceFiles([uri]),
+    owner: () => getStoredUser()?.id ?? null,
+    onChange: () => void notify(),
   });
   return queue;
 }
@@ -45,7 +48,27 @@ export function onRecordingQueueChange(fn: (pending: number) => void): () => voi
   return () => listeners.delete(fn);
 }
 
-export type LineRecordingInput = Omit<QueuedRecording, 'createdAt'>;
+/**
+ * 회차마다 줄별로 지금까지 쓴 가장 큰 시도 번호. 서버는 저장된 번호보다 커야 새 녹음으로 받으므로, 이어 한 회차는 1부터 다시
+ * 세지 않는다. 서버에 있는 녹음, 아직 못 올린 녹음, 이 앱이 켜진 동안 붙인 번호를 함께 본다 — 회차를 받아 온 뒤에 올라간
+ * 녹음은 앞의 둘에 없다. 돌려준 객체에 번호를 적으면 다음에 같은 회차를 열 때 이어진다.
+ */
+const attemptsBySession = new Map<string, Record<string, number>>();
+
+export function recordingAttempts(session: Pick<SessionDetail, 'id' | 'recordings'>): Record<string, number> {
+  const used = attemptsBySession.get(session.id) ?? {};
+  attemptsBySession.set(session.id, used);
+  const see = (lineId: string, attemptNo: number) => {
+    used[lineId] = Math.max(used[lineId] ?? 0, attemptNo);
+  };
+  for (const r of session.recordings ?? []) see(r.line_id, r.attempt_no);
+  void instance()
+    .pending()
+    .then((list) => list.forEach((e) => e.sessionId === session.id && see(e.lineId, e.attemptNo)));
+  return used;
+}
+
+export type LineRecordingInput = Omit<QueuedRecording, 'createdAt' | 'owner'>;
 
 export type EnqueueOutcome = { kind: 'queued' } | { kind: 'rejected'; reason: 'too_large' | 'too_long' | 'empty' | 'missing' };
 
@@ -71,9 +94,10 @@ export async function enqueueLineRecording(input: LineRecordingInput): Promise<E
     return { kind: 'rejected', reason: check.reason };
   }
   await normalizeRecordingFile(input.uri, input.contentType);
+  // 올리기 전에 탈퇴해도 지울 수 있게 장부에 먼저 적는다(account.withdraw).
+  await keepDeviceFile(input.uri);
   await instance().enqueue({ ...input, createdAt: Date.now() });
-  await notify();
-  void flushRecordingUploads();
+  void flushRecordingUploads().catch(() => undefined);
   return { kind: 'queued' };
 }
 
@@ -95,11 +119,20 @@ async function normalizeRecordingFile(uri: string, contentType: string): Promise
 
 /** 밀린 녹음을 올린다. 실패한 것은 남아 다음에 다시 시도한다. */
 export async function flushRecordingUploads(): Promise<void> {
-  try {
-    await instance().flush();
-  } finally {
-    await notify().catch(() => undefined);
-  }
+  await instance().flush();
+}
+
+const fileName = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
+
+/**
+ * 앱을 켤 때 부른다 — 읽는 도중에 앱이 꺼져 큐에 넣지 못한 녹음 조각을 지운다. 아직 못 올린 녹음은 누구의 것이든 둔다.
+ * 큐를 못 읽으면 던져서 아무것도 지우지 않는다.
+ */
+export async function sweepRecordingFiles(): Promise<void> {
+  const files = await listRecordingFiles();
+  if (files.length === 0) return;
+  const waiting = new Set((await instance().all()).map((entry) => fileName(entry.uri)));
+  await Promise.allSettled(files.filter((uri) => !waiting.has(fileName(uri))).map(deleteDeviceFile));
 }
 
 /** 완료 화면이 떠 있는 동안 못 올린 녹음을 다시 보내는 간격. */

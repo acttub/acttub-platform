@@ -98,9 +98,8 @@ export default function LoginScreen() {
         recordHandledError(err);
         // 꺼 둔 제공자(400)였을 수 있다. 목록을 다시 받아 버튼을 새로 그린다.
         if ((err as { code?: string })?.code === 'unsupported_provider') void loadProviders();
-      } finally {
-        setBusy(null);
       }
+      setBusy(null);
     },
     [clearLoginNotice, loadProviders, signInWith],
   );
@@ -308,26 +307,22 @@ const styles = StyleSheet.create({
 /** 제공자별 버튼 모양. 각 브랜드 가이드의 규격 색을 지킨다. */
 const BUTTON_LOOK: Record<
   LoginProvider,
-  { button: object; text: object; spinner: string }
+  { button: object; text: object }
 > = {
   google: {
     button: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: GOOGLE_BORDER },
     text: { color: GOOGLE_TEXT },
-    spinner: GOOGLE_TEXT,
   },
   apple: {
     button: { backgroundColor: '#000000' },
     text: { color: '#FFFFFF' },
-    spinner: '#FFFFFF',
   },
   kakao: {
     button: { backgroundColor: KAKAO_YELLOW },
     text: { color: KAKAO_TEXT },
-    spinner: KAKAO_TEXT,
   },
   naver: {
     button: { backgroundColor: NAVER_GREEN },
     text: { color: '#FFFFFF' },
-    spinner: '#FFFFFF',
   },
 };

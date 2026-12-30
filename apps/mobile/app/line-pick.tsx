@@ -1,11 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useIsFocused } from 'expo-router/react-navigation';
-import { useVideoPlayer, VideoView } from 'expo-video';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-
+import { ExampleVideo } from '@/components/example-video';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { InlineEmpty } from '@/components/ui/inline-empty';
@@ -16,10 +14,9 @@ import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { browseFailure, browseFailureMessage, canPerform, dDayLabel } from '@/lib/challenge/browse';
-import { useExampleUrl } from '@/lib/challenge/use-example-url';
+import { useExampleUrl, useLastWeek } from '@/lib/challenge/use-example-url';
 import type { ChallengeCard, ChallengeTab } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
-import { limitVideoBuffer, sourceWhileFocused } from '@/lib/video-memory';
 import { SkeletonRows } from '@/components/ui/skeleton';
 
 /**
@@ -64,9 +61,7 @@ export default function LinePickScreen() {
     };
   }, [tab, attempt]);
 
-  const featuredId = featured?.id ?? null;
-  const featuredCount = featured?.entry_count ?? 0;
-  const exampleUrl = useExampleUrl(featuredId, featuredCount);
+  const exampleUrl = useExampleUrl(featured?.id ?? null, useLastWeek(), featured?.entry_count);
 
   const choose = useCallback(
     (challenge: ChallengeCard) => {
@@ -116,6 +111,7 @@ export default function LinePickScreen() {
           const open = canPerform(challenge);
           return (
             <Pressable
+              ph-label="line_pick_row"
               key={challenge.id}
               style={({ pressed }) => [styles.row, !open && styles.rowOff, pressed && open && styles.pressed]}
               onPress={() => choose(challenge)}
@@ -138,27 +134,9 @@ export default function LinePickScreen() {
 }
 
 function Hero({ challenge, videoUrl }: { challenge: ChallengeCard; videoUrl: string | null }) {
-  const focused = useIsFocused();
-  const player = useVideoPlayer(sourceWhileFocused(videoUrl, focused), (p) => {
-    p.loop = true;
-    p.muted = true;
-    limitVideoBuffer(p);
-    p.play();
-  });
-  /** 첫 장면이 그려지기 전의 VideoView 는 검은 상자다 — 그려질 때까지 숨긴다. */
-  const [frameReady, setFrameReady] = useState(false);
-  useEffect(() => setFrameReady(false), [videoUrl]);
   return (
     <View style={styles.hero}>
-      {!!videoUrl && (
-        <VideoView
-          style={[StyleSheet.absoluteFill, { opacity: frameReady ? 1 : 0 }]}
-          player={player}
-          contentFit="cover"
-          nativeControls={false}
-          onFirstFrameRender={() => setFrameReady(true)}
-        />
-      )}
+      {!!videoUrl && <ExampleVideo uri={videoUrl} />}
       <View style={styles.scrim} pointerEvents="none" />
       {!!videoUrl && (
         <View style={styles.chip}>

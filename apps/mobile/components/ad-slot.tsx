@@ -1,8 +1,7 @@
-import { useIsFocused } from 'expo-router/react-navigation';
 import { Image } from 'expo-image';
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle, type ViewInstance } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle, type ViewInstance } from 'react-native';
 
 import { palette } from '@/constants/palette';
 import {
@@ -12,7 +11,6 @@ import {
   AD_SLOTS,
   adRequestConfigFor,
   bannerUnitFor,
-  isHttpLink,
   renderableKind,
   shouldRequestSlot,
   type AdSlotKey,
@@ -21,11 +19,13 @@ import {
 import { isAdMobReady, loadBannerModule, subscribeAdMobReady } from '@/lib/ads-native';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
-import { kstDate } from '@/lib/auditions';
+import { kstDayKey } from '@/lib/kst';
 import { adsOffFor, subscribeAdsOff } from '@/lib/ads-off';
 import { useAuth } from '@/lib/auth';
 import { isKorean, translate as t } from '@/lib/i18n';
+import { openExternal } from '@/lib/open-external';
 import { getFirstTimeState, subscribeFirstTimeState } from '@/lib/practice/first-time';
+import { useSeenOnce } from '@/hooks/use-seen-once';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -66,8 +66,6 @@ type Props = {
   onShownChange?: (shown: boolean) => void;
   /** 바깥 여백 등. 칸이 비면(NONE) 이 스타일도 함께 사라진다. */
   style?: StyleProp<ViewStyle>;
-  /** AdMob 배너를 기다리는 시간(ms). 테스트에서만 줄인다. */
-  fillTimeoutMs?: number;
   /**
    * 화면 아래 탭바 위에 붙이는 고정 배너(게시판). 좌우 끝까지 채운다 — AdMob 은 규격 크기 배너를 화면 폭 띠 가운데에 두고,
    * 학원·우리 앱 이미지는 모서리 없이 규격 비율로 꽉 채운다. 받기 전 자리는 높이 50.
@@ -90,7 +88,7 @@ type Props = {
 /** AdMob 배너가 이 시간 안에 안 채워지면 칸을 접는다. */
 export const NETWORK_FILL_TIMEOUT_MS = 6000;
 
-export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, anchored = false, reserve = true, onShownChange, plainBand = false }: Props) {
+export function AdSlot({ slot, style, anchored = false, reserve = true, onShownChange, plainBand = false }: Props) {
   const router = useRouter();
   const { profile, user } = useAuth();
   const adsOffUser = useSyncExternalStore(subscribeAdsOff, adsOffFor, adsOffFor);
@@ -105,11 +103,7 @@ export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, a
   const impressed = useRef<string | null>(null);
   // 화면이 한 번이라도 보였는지(SOMA-1075). 숨은 화면(코칭 끝 뒤의 홈 등)에서는 어떤 광고인지(getAdSlot)만 미리 받고,
   // 우리 광고 노출 기록·AdMob 배너 붙이기·채움 시간 재기는 보인 뒤에 한다 — 보지 않은 광고를 노출로 세지 않게.
-  const focused = useIsFocused();
-  const [seen, setSeen] = useState(focused);
-  useEffect(() => {
-    if (focused) setSeen(true);
-  }, [focused]);
+  const seen = useSeenOnce();
   // 이미지(또는 글) 광고가 그려진 광고 id — 보인 뒤에 노출 1회로 센다.
   const [drawn, setDrawn] = useState<string | null>(null);
   useEffect(() => {
@@ -130,10 +124,10 @@ export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, a
   useEffect(() => {
     if (!waitingNetwork) return undefined;
     // 채움 시간은 AdMob 초기화가 끝나 배너를 붙인 뒤부터 잰다. 초기화가 그 두 배보다 오래 걸리면 그때 접는다.
-    const timer = setTimeout(() => failNetwork(), adMobReady ? fillTimeoutMs : fillTimeoutMs * 2);
+    const timer = setTimeout(() => failNetwork(), adMobReady ? NETWORK_FILL_TIMEOUT_MS : NETWORK_FILL_TIMEOUT_MS * 2);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waitingNetwork, adMobReady, fillTimeoutMs]);
+  }, [waitingNetwork, adMobReady]);
 
   useEffect(() => {
     if (!request) return;
@@ -215,7 +209,7 @@ export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, a
               unitId={bannerUnitFor(slot, Platform.OS === 'ios' ? 'ios' : 'android', API_URL)}
               size={bannerSize}
               requestOptions={{
-                requestNonPersonalizedAdsOnly: adRequestConfigFor(profile.me?.profile?.birth_date, kstDate())
+                requestNonPersonalizedAdsOnly: adRequestConfigFor(profile.me?.profile?.birth_date, kstDayKey())
                   .requestNonPersonalizedAdsOnly,
               }}
               onAdLoaded={() => {
@@ -237,7 +231,7 @@ export function AdSlot({ slot, style, fillTimeoutMs = NETWORK_FILL_TIMEOUT_MS, a
     api.recordAdEvent(ad.id, slot, 'click').catch(() => undefined);
     if (kind === 'DIRECT') {
       // 상세는 광고주 쪽 페이지다 — 앱 밖 브라우저로 바로 연다
-      if (isHttpLink(ad.link_url)) Linking.openURL(ad.link_url).catch(() => undefined);
+      void openExternal(ad.link_url);
     } else if (ad.app_path) {
       router.push(ad.app_path as Href);
     }

@@ -81,17 +81,12 @@ export type NotificationTarget =
   | { kind: 'entry'; challengeId: string; entryId: string }
   | { kind: 'challenge'; challengeId: string }
   | { kind: 'post'; postId: string; commentId: string | null }
-  | { kind: 'home' }
   | { kind: 'unavailable'; hidden?: true; post?: true };
 
 /**
- * 묶음을 눌렀을 때 갈 곳. 대상이 보이지 않으면 안내만 한다. 없앤 AI 리포트 알림(옛 알림이 남아 있을 수 있다)은
- * 그 챌린지 화면으로, 챌린지를 모르면 홈으로 보낸다(SOMA-820).
+ * 묶음을 눌렀을 때 갈 곳. 대상이 보이지 않으면 안내만 한다.
  */
 export function targetOf(group: NotificationGroup): NotificationTarget {
-  if (group.kind === 'entry_ai_report_ready') {
-    return group.challenge_id ? { kind: 'challenge', challengeId: group.challenge_id } : { kind: 'home' };
-  }
   if (group.kind === 'post_commented' || group.kind === 'comment_replied') {
     // 삭제·숨김·차단으로 볼 수 없으면 서버가 target_available=false 를 준다 — 내용 없이 안내만 한다.
     return group.target_available && group.post_id
@@ -150,8 +145,8 @@ export type ChallengePushTarget = { groupKey: string } | { notificationId: strin
 export function challengePushTarget(data: unknown): ChallengePushTarget | null {
   if (data === null || typeof data !== 'object') return null;
   const payload = data as { kind?: unknown; type?: unknown; group_key?: unknown; notification_id?: unknown };
-  const kind = typeof payload.kind === 'string' ? payload.kind : payload.type;
-  if (kind !== 'challenge_notification') return null;
+  // 서버는 type 에 challenge_notification 을, kind 에 사건 종류(entry_liked 등)를 싣는다.
+  if (payload.type !== 'challenge_notification' && payload.kind !== 'challenge_notification') return null;
   if (typeof payload.group_key === 'string' && payload.group_key) return { groupKey: payload.group_key };
   if (typeof payload.notification_id === 'string' && payload.notification_id) {
     return { notificationId: payload.notification_id };

@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Image } from 'expo-image';
 
-import { deleteDeviceFile, listSpeechFiles, purgeDeviceFiles, purgeLibraryFiles } from '@/lib/account-files';
+import { deleteDeviceFile, listAccountCacheFiles, purgeDeviceFiles, purgeLibraryFiles } from '@/lib/account-files';
 import { clearAccountCacheData, wipeLocalAccountData } from '@/lib/local-account-wipe';
 import { deleteUserName } from '@/lib/profile';
 
@@ -20,7 +21,8 @@ export function clearLocalAccountData(): Promise<void> {
     storage: AsyncStorage,
     deleteFile: deleteDeviceFile,
     purgeDeviceFiles,
-    listSpeechFiles,
+    listCacheFiles: listAccountCacheFiles,
+    clearImageCache: async () => Promise.allSettled([Image.clearMemoryCache(), Image.clearDiskCache()]),
     purgeLibraryFiles,
     deleteUserName,
   });

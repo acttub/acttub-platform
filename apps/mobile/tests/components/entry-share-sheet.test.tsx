@@ -48,11 +48,12 @@ async function openWithoutFrame() {
   await fireEvent.press(screen.getByLabelText('없음'));
 }
 
-const frames = api as unknown as { requestShareFrame: jest.Mock; getShareFramePreview: jest.Mock };
+const frames = api as unknown as { getEntry: jest.Mock; requestShareFrame: jest.Mock; getShareFramePreview: jest.Mock };
 
 beforeEach(() => {
   jest.clearAllMocks();
   frames.getShareFramePreview.mockImplementation((_id: string, frame: string) => Promise.resolve({ image_url: `https://p/${frame}.jpg` }));
+  frames.getEntry.mockResolvedValue(mine);
   frames.requestShareFrame.mockResolvedValue({ status: 'ready', video_url: 'https://f/framed.mp4' });
   m.videoDeps.download.mockResolvedValue({ uri: 'file:///c/a.mp4', size: 1000 });
   m.isInstagramInstalled.mockResolvedValue(true);
@@ -173,6 +174,25 @@ describe('EntryShareSheet', () => {
     await waitFor(() => expect(m.openUrl).toHaveBeenCalledWith(expect.stringContaining('https://www.threads.net/intent/post?text=')));
   });
 
+  it('얼굴을 가린 영상이 아직 없으면 더 보기에 링크 문장만 보내고 영상을 받지 않는다', async () => {
+    frames.getShareFramePreview.mockImplementation((_id: string, frame: string) =>
+      frame === 'none' ? Promise.resolve({ image_url: 'https://p/none.jpg' }) : Promise.reject(Object.assign(new Error('422'), { code: 'mosaic_not_ready' })),
+    );
+    await open();
+    await fireEvent.press(screen.getByLabelText('더 보기'));
+    await waitFor(() => expect(m.openSystemShare).toHaveBeenCalledWith(expect.stringContaining('https://acttub.com/e/e1')));
+    expect(m.videoDeps.download).not.toHaveBeenCalled();
+    expect(m.openSystemShareWithVideo).not.toHaveBeenCalled();
+  });
+
+  it('창을 연 뒤에 얼굴을 가린 영상이 준비됐으면 더 보기는 그 영상을 보낸다', async () => {
+    frames.getEntry.mockResolvedValue({ ...mine, playback_url: 'https://v/1.mosaic.mp4' });
+    await open();
+    await fireEvent.press(screen.getByLabelText('더 보기'));
+    await waitFor(() => expect(m.openSystemShareWithVideo).toHaveBeenCalled());
+    expect(m.videoDeps.download.mock.calls).toEqual([['https://v/1.mosaic.mp4']]);
+  });
+
   it('영상을 못 받으면 더 보기에 링크 문장만 보낸다', async () => {
     m.videoDeps.download.mockRejectedValue(new Error('network'));
     await open();
@@ -266,7 +286,7 @@ describe('EntryShareSheet', () => {
     );
     frames.requestShareFrame.mockRejectedValue(notReady);
     await open();
-    const message = '얼굴 가림을 준비하고 있어요. 잠시 후 다시 해 주세요.';
+    const message = '얼굴을 가린 영상이 아직 없어요. 챌린지 기록에서 확인해 주세요.';
     expect(await screen.findByText(message)).toBeTruthy();
     await fireEvent.press(screen.getByText('영상으로 저장'));
     await waitFor(() => expect(frames.requestShareFrame).toHaveBeenCalledWith('e1', 'white'));

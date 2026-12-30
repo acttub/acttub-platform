@@ -14,16 +14,14 @@ import { speechKey } from './speech-key.ts';
  * <p>만드는 일과 파일 쓰기는 주입받는다 — 이 파일은 onnxruntime 없이도 시험할 수 있다.
  */
 
-/** lang 은 그 줄의 말(SOMA-751). 없으면 큐의 locale 로 읽는다. */
-export type SpeechLine = string | { text: string; preset: string; lang?: string };
+/**
+ * 소리 낼 조각 하나. 글·목소리·말(SOMA-751)이 같으면 같은 음성이다. 서버 음성은 글 대신 줄 id 와 그 줄의 조각 번호로 요청한다.
+ */
+export type SpeechLine = { text: string; preset: string; lang: string; lineId: string; part: number };
 
 export type SpeechQueueOptions = {
   /** 한 줄을 만들어 파일로 남기고 그 자리를 돌려준다. */
-  synthesize: (text: string, key: string, preset: string, lang: string) => Promise<string>;
-  /** 어느 대본의 음성인가 — 파일 이름과 캐시를 가른다. */
-  scriptId: string;
-  locale: string;
-  preset: string;
+  synthesize: (line: SpeechLine, key: string) => Promise<string>;
   variant: string;
   steps: number;
   speed: number;
@@ -31,17 +29,17 @@ export type SpeechQueueOptions = {
 
 export type SpeechQueue = {
   /** 앞으로 읽을 상대 대사를 순서대로 준다. 부를 때마다 남은 순서를 다시 잡는다. */
-  prime: (texts: readonly SpeechLine[]) => void;
+  prime: (lines: readonly SpeechLine[]) => void;
   /**
    * 그 줄의 음성 자리. 이미 있으면 바로, 만드는 중이면 끝날 때까지 기다린다.
    * 아직 손도 안 댔거나 실패했으면 null — 부르는 쪽이 그때 직접 만든다.
    */
-  take: (text: SpeechLine) => Promise<string | null>;
+  take: (line: SpeechLine) => Promise<string | null>;
   /**
    * 그 줄을 지금 만든다 — 아직 손대지 않았거나 실패한 줄. 만드는 중이면 그것을 기다린다. 실패하면 null (SOMA-912:
    * 서버 음성 회차에서 큐가 못 따라온 줄을 곧바로 기기 목소리로 읽어 한 배역의 목소리가 중간에 바뀌던 것을 막는다).
    */
-  make: (text: SpeechLine) => Promise<string | null>;
+  make: (line: SpeechLine) => Promise<string | null>;
   /**
    * 틀지 못해 지운 저장본을 잊는다. 잊지 않으면 같은 대사·목소리가 다시 나올 때 지운 파일을 또 꺼내 틀다 실패해
    * 그 줄이 씹혔다(11/5 문의). 다음에 그 줄이 오면 다시 만든다.
@@ -60,14 +58,11 @@ export function createSpeechQueue(options: SpeechQueueOptions): SpeechQueue {
   let running: Promise<void> | null = null;
   let cancelled = false;
 
-  const textOf = (line: SpeechLine) => (typeof line === 'string' ? line : line.text).trim();
-  const presetOf = (line: SpeechLine) => typeof line === 'string' ? options.preset : line.preset;
-  const langOf = (line: SpeechLine) => (typeof line === 'string' ? undefined : line.lang) || options.locale;
   const keyOf = (line: SpeechLine) =>
     speechKey({
-      text: textOf(line),
-      locale: langOf(line),
-      preset: presetOf(line),
+      text: line.text,
+      locale: line.lang,
+      preset: line.preset,
       variant: options.variant,
       steps: options.steps,
       speed: options.speed,
@@ -75,7 +70,7 @@ export function createSpeechQueue(options: SpeechQueueOptions): SpeechQueue {
 
   /** 만들 필요가 있는 줄만 남긴다 — 빈 줄과 이미 만든 줄은 뺀다. */
   const worth = (line: SpeechLine) => {
-    return textOf(line).length > 0 && !done.has(keyOf(line));
+    return line.text.trim().length > 0 && !done.has(keyOf(line));
   };
 
   function pump(): void {
@@ -98,7 +93,7 @@ export function createSpeechQueue(options: SpeechQueueOptions): SpeechQueue {
     const already = inFlight.get(key);
     if (already) return already;
     const work = options
-      .synthesize(textOf(line), key, presetOf(line), langOf(line))
+      .synthesize(line, key)
       .then((uri) => {
         done.set(key, uri);
         return uri;
@@ -112,14 +107,12 @@ export function createSpeechQueue(options: SpeechQueueOptions): SpeechQueue {
   }
 
   return {
-    prime(texts) {
+    prime(lines) {
       if (cancelled) return;
-      pending = texts.filter(worth);
+      pending = lines.filter(worth);
       pump();
     },
     async take(line) {
-      const clean = textOf(line);
-      if (!clean) return null;
       const key = keyOf(line);
       const ready = done.get(key);
       if (ready) return ready;
@@ -127,7 +120,7 @@ export function createSpeechQueue(options: SpeechQueueOptions): SpeechQueue {
       return making ? await making : null;
     },
     async make(line) {
-      if (!textOf(line)) return null;
+      if (!line.text.trim()) return null;
       return done.get(keyOf(line)) ?? (await makeOne(line));
     },
     forget(uri) {

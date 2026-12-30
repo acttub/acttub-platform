@@ -1,3 +1,4 @@
+import type { components } from './api/v2-schema';
 import { errorCode, errorStatus } from './api-request.ts';
 import { deviceStorage } from './device-storage.ts';
 import { storeUrlFor } from './update-required.ts';
@@ -8,14 +9,7 @@ import { storeUrlFor } from './update-required.ts';
  */
 
 /** `GET /v2/invite/me`·`POST /v2/invite/redeem` 응답. */
-export type InviteMe = {
-  code: string;
-  can_redeem: boolean;
-  redeem_until: string | null;
-  redeemed: boolean;
-  rewarded: boolean;
-  reward_count: number;
-};
+export type InviteMe = components['schemas']['InviteMe'];
 
 /** 서버와 같은 글자 — 헷갈리는 0·O·1·I 를 뺀 대문자·숫자. */
 export const INVITE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

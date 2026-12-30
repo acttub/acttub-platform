@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { guessLanguage, lineLanguage, speechLocaleFor, speechParts, speechTextOf, voiceLanguage } from '../lib/reading/line-language.ts';
 import { createSpeechQueue } from '../lib/reading/tts/prefetch.ts';
 import { toSavedScript } from '../lib/reading/store.ts';
 
-const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('reading.line-language: 서버가 준 말과 소리 낼 글을 쓴다 — 로마자 아랍어 줄은 아랍 문자를 아랍어로(SOMA-751)', () => {
   const line = { text: '3anni ana? 안니 아나?', lang: 'ar', speech: 'عني أنا؟' };
@@ -31,10 +29,10 @@ test('reading.line-language: 말이 없는 줄은 글자로 짐작하고, 로마
 test('reading.line-language: 미리 만들기 큐는 줄의 말로 만들고 말이 다르면 다른 저장본이다', async () => {
   const made = [];
   const queue = createSpeechQueue({
-    synthesize: async (text, key, preset, lang) => { made.push({ text, preset, lang }); return `file://${key}`; },
-    scriptId: 's', locale: 'ko', preset: 'F1', variant: 'int8', steps: 8, speed: 1,
+    synthesize: async ({ text, preset, lang }, key) => { made.push({ text, preset, lang }); return `file://${key}`; },
+    variant: 'fp32', steps: 8, speed: 1,
   });
-  queue.prime([{ text: 'عني أنا؟', preset: 'M1', lang: 'ar' }, { text: '안녕', preset: 'F1' }]);
+  queue.prime([{ text: 'عني أنا؟', preset: 'M1', lang: 'ar' }, { text: '안녕', preset: 'F1', lang: 'ko' }]);
   await queue.settled();
   await queue.settled();
   assert.deepEqual(made, [{ text: 'عني أنا؟', preset: 'M1', lang: 'ar' }, { text: '안녕', preset: 'F1', lang: 'ko' }]);
@@ -62,18 +60,4 @@ test('reading.line-language: 한 줄에 다른 말이 이어지면 조각마다 
   assert.equal(lineLanguage(line), 'ar', '받아쓰기는 한국어가 아닌 첫 조각의 말');
   assert.deepEqual(speechParts({ text: '3anni ana? 안니 아나?', lang: 'ar', speech: 'عني أنا؟' }), [{ lang: 'ar', text: 'عني أنا؟' }]);
   assert.deepEqual(speechParts({ text: '안녕' }), [{ lang: 'ko', text: '안녕' }]);
-});
-
-test('reading.play: 상대 대사·받아쓰기가 줄의 말을 따른다(SOMA-751, 무료 발음 피드백은 10/29 뺌)', () => {
-  const play = read('../app/reading/play.tsx');
-  assert.match(play, /\.flatMap\(\(l\) => speechParts\(l\)\)/);
-  // 실패한 조각부터 기기 목소리로 이어 읽으려고 순번으로 돈다(11/5 문의).
-  // 기호만 있는 조각을 뺀 소리 낼 조각만 돈다(SOMA-951).
-  assert.match(play, /const \{ text, lang \} = voiced\[at\]/);
-  assert.match(play, /take\(\{ text, preset, lang \}\)/);
-  assert.match(play, /speakWithDevice\(text, preset, \{ locale: speechLocaleFor\(lang\) \}\)/);
-  assert.match(play, /\.flatMap\(\(line\) => speechParts\(line\)\.map/);
-  assert.match(play, /locale: speechLocaleFor\(lineLanguage\(mine\)\)/);
-  const hook = read('../hooks/use-reading-stt.ts');
-  assert.match(hook, /const lang = options\?\.locale \?\? speechLocale\(\);/);
 });

@@ -68,6 +68,23 @@ test('썸네일을 누르면 그 참여작을, 「전체 보기」를 누르면 
   expect(mockRelease).toHaveBeenCalledTimes(mockThumbs.mock.calls.length);
 });
 
+test('같은 영상은 주소의 서명이 바뀌어도 다시 뜨지 않고, 참여작의 영상이 바뀌면 새 영상에서 다시 뜬다', async () => {
+  const list = (url: string) =>
+    (api.listChallengeEntries as jest.Mock).mockResolvedValue({ entries: [entry({ id: 'a', playback_url: url })], next_cursor: null });
+  const visit = async (url: string) => {
+    list(url);
+    const view = await render(<ChallengeOthersRow challenge={challenge} onOpenAll={jest.fn()} onOpenEntry={jest.fn()} />);
+    await screen.findByRole('button', { name: '지우 영상 보기' });
+    await act(async () => undefined);
+    await view.unmount();
+  };
+  await visit('https://cdn.example/a.mp4?sig=1');
+  await visit('https://cdn.example/a.mp4?sig=2');
+  expect(mockThumbs).toHaveBeenCalledTimes(1);
+  await visit('https://cdn.example/a.mosaic.mp4?sig=3');
+  expect(mockThumbs).toHaveBeenCalledTimes(2);
+});
+
 test('고를 참여작이 없으면 줄을 그리지 않는다', async () => {
   (api.listChallengeEntries as jest.Mock).mockResolvedValue({ entries: [entry({ is_mine: true })], next_cursor: null });
   await render(<ChallengeOthersRow challenge={challenge} onOpenAll={jest.fn()} onOpenEntry={jest.fn()} />);

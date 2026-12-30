@@ -31,10 +31,12 @@ jest.mock('expo-router', () => {
     },
   };
 });
+jest.mock('expo-router/react-navigation', () => ({ useIsFocused: () => true }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
   default: require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 }));
+jest.mock('@/lib/notifications', () => ({ onPushReceived: () => () => undefined }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: {
@@ -527,6 +529,28 @@ describe('첫 챌린지 전(C1.16·C1.18)', () => {
 });
 
 describe('이번 주 대사 카드의 예시 영상', () => {
+  const endedCalls = () => listChallenges.mock.calls.filter(([args]) => args.tab === 'ended');
+
+  test('첫 고르기 화면이 아니면 참여작은 다른 배우 영상 줄이 한 번만 받고, 예시 영상을 찾느라 또 받지 않는다', async () => {
+    await render(<ChallengesScreen />);
+    await screen.findByText('“나는 아직 여기 있어”');
+    await act(async () => {});
+    expect((api.listChallengeEntries as jest.Mock).mock.calls).toEqual([['today', { sort: 'likes' }]]);
+    expect(endedCalls()).toHaveLength(1);
+  });
+
+  test('첫 고르기 화면은 지난주 선정작을 틀고, 끝난 챌린지 목록은 한 번만 받는다', async () => {
+    await AsyncStorage.removeItem('acttub.challenge.firstEntryDone');
+    listChallenges.mockImplementation(async ({ tab }: { tab: string }) =>
+      tab === 'ended' ? page([card({ id: 'last', origin: 'team', ends_at: yesterday() })]) : page([card()], { featured: today() }),
+    );
+    (api.listChallengeEntries as jest.Mock).mockResolvedValue({ entries: [{ id: 'e1', rank: 1, playback_url: 'https://cdn.example/e1.mp4' }], next_cursor: null });
+    await render(<ChallengesScreen />);
+    expect(await screen.findByTestId('example-video')).toBeOnTheScreen();
+    expect((api.listChallengeEntries as jest.Mock).mock.calls).toEqual([['last', { sort: 'likes' }]]);
+    expect(endedCalls()).toHaveLength(1);
+  });
+
   test('첫 장면이 그려지기 전에는 영상을 숨겨 검은 상자가 보이지 않고, 그려지면 보인다', async () => {
     await AsyncStorage.removeItem('acttub.challenge.firstEntryDone');
     (api.listChallengeEntries as jest.Mock).mockResolvedValue({

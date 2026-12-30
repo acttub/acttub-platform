@@ -10,7 +10,7 @@ const s = globalThis.__runnerTest;
 const fakes = {
   '@react-native-async-storage/async-storage': `const s = globalThis.__runnerTest;
     export default {
-      getItem: async (k) => s.storage.get(k) ?? null,
+      getItem: async (k) => { if (s.storageFails) throw new Error('storage'); return s.storage.get(k) ?? null; },
       setItem: async (k, v) => { s.storage.set(k, v); },
       removeItem: async (k) => { s.storage.delete(k); },
     };`,
@@ -23,7 +23,11 @@ const fakes = {
       writeSync(bytes) { s.files.set(this.uri, bytes); s.rewritten.push([this.uri, bytes]); }
     }`,
   '@/lib/account-files': `const s = globalThis.__runnerTest;
-    export async function deleteDeviceFile(uri) { s.deleted.push(uri); s.files.delete(uri); }`,
+    export async function deleteDeviceFile(uri) { s.deleted.push(uri); s.files.delete(uri); }
+    export async function listRecordingFiles() { return [...s.files.keys()]; }
+    export async function keepDeviceFile(uri) { s.ledger.add(uri); }
+    export async function discardDeviceFiles(uris) { for (const uri of uris) { await deleteDeviceFile(uri); s.ledger.delete(uri); } }`,
+  '@/lib/token-store': 'export const getStoredUser = () => globalThis.__runnerTest.user;',
   '@/lib/api': `const s = globalThis.__runnerTest;
     export const api = {
       async uploadReadingRecording(sessionId, body) {
@@ -105,6 +109,8 @@ beforeEach(() => {
     uploads: [],
     sentBytes: [],
     uploadError: null,
+    ledger: new Set(),
+    user: { id: 'a' },
   });
   heard = [];
 });
@@ -235,6 +241,33 @@ test('완료 화면에서 마지막 올리기가 잠깐 실패하면 정해진 �
   }
 });
 
+test('올리기를 기다리는 파일은 장부에 적어 탈퇴 때 지울 수 있게 하고, 올리면 장부에서 뺀다', async () => {
+  s.files.set('file:///rec/l2.m4a', new Uint8Array(5000));
+  s.uploadError = new Error('offline');
+  await runner.enqueueLineRecording(input());
+  await runner.flushRecordingUploads();
+  assert.deepEqual([...s.ledger], ['file:///rec/l2.m4a']);
+
+  s.uploadError = null;
+  await runner.flushRecordingUploads();
+  assert.deepEqual([...s.ledger], []);
+});
+
+test('시도 번호는 서버에 있는 녹음, 아직 못 올린 녹음, 이번에 붙인 번호 가운데 가장 큰 것부터 이어 간다', async () => {
+  s.files.set('file:///rec/l2.m4a', new Uint8Array(5000));
+  s.uploadError = new Error('offline');
+  await runner.enqueueLineRecording(input({ sessionId: 'r9', lineId: 'l5', attemptNo: 4 }));
+  const session = { id: 'r9', recordings: [{ line_id: 'l2', attempt_no: 2 }, { line_id: 'l5', attempt_no: 3 }] };
+
+  const attempts = runner.recordingAttempts(session);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(attempts, { l2: 2, l5: 4 });
+
+  attempts.l2 = 3;
+  assert.deepEqual(runner.recordingAttempts(session), { l2: 3, l5: 4 }, '회차를 받아 온 뒤에 올라간 녹음도 안다');
+  assert.deepEqual(runner.recordingAttempts({ id: 'r10', recordings: [] }), {});
+});
+
 test('회차가 지워져 다시 보내도 같은 녹음은 버리고 바뀐 수를 알린다', async () => {
   s.files.set('file:///rec/l2.m4a', new Uint8Array(5000));
   s.uploadError = new ApiError(404, 'gone', 'session_not_found');
@@ -253,4 +286,21 @@ test('구독을 끊으면 더는 알리지 않는다', async () => {
   await runner.enqueueLineRecording(input());
   await runner.flushRecordingUploads();
   assert.deepEqual(heard, []);
+});
+
+test('앱을 켤 때 큐에 없는 녹음 조각만 지우고, 아직 못 올린 녹음은 다른 계정의 것도 둔다', async () => {
+  // 앱을 업데이트하면 폴더 주소가 바뀌므로 이름으로 견준다.
+  s.storage.set(QUEUE_KEY, JSON.stringify([
+    { requestId: 'q-mine', uri: 'file:///old/reading-line-1.wav', owner: 'someone', createdAt: Date.now() },
+  ]));
+  s.files.set('file:///new/reading-line-1.wav', new Uint8Array(1));
+  s.files.set('file:///new/Audio/recording-9.m4a', new Uint8Array(1));
+
+  s.storageFails = true;
+  await assert.rejects(runner.sweepRecordingFiles());
+  assert.deepEqual(s.deleted, [], '큐를 못 읽으면 지우지 않는다');
+
+  s.storageFails = false;
+  await runner.sweepRecordingFiles();
+  assert.deepEqual(s.deleted, ['file:///new/Audio/recording-9.m4a']);
 });

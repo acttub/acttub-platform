@@ -1,7 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
+import { Image } from 'expo-image';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Image, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -20,6 +21,7 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useDiscardGuard } from '@/hooks/use-discard-guard';
 import { api } from '@/lib/api';
 import { translate as t, translateList } from '@/lib/i18n';
 import {
@@ -45,6 +47,7 @@ import {
   type PortfolioPhoto,
 } from '@/lib/portfolio';
 import { pickAndUploadPortfolioPhoto } from '@/lib/profile-photo-upload';
+import { signedImage } from '@/lib/signed-image';
 
 /** 편집 중인 경력. id 가 null 이면 새 경력이다. */
 /** `failure` 는 저장 실패 사유 — 대화상자 위에 알림을 겹쳐 띄우면 iOS 에서 안 보여 대화상자 안에 적는다. */
@@ -62,26 +65,22 @@ type Editing = { id: string | null; draft: CreditDraft; errors: CreditDraftError
 export default function PortfolioEditScreen() {
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [intro, setIntro] = useState('');
+  // 고치기 전에는 null 이고 서버 값을 보인다. 경력·사진·순서 응답은 목록만 바꾸므로 쓰던 소개글이 남는다.
+  const [introDraft, setIntroDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [dragging, setDragging] = useState(false);
   const { confirm, alert, dialog } = useAppDialog();
   const kindLabels = translateList('portfolio.kindOptions');
 
-  const apply = useCallback((next: Portfolio) => {
-    setPortfolio(next);
-    setIntro(next.intro ?? '');
-  }, []);
-
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      apply(await api.portfolio());
+      setPortfolio(await api.portfolio());
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : t('portfolio.loadFail'));
     }
-  }, [apply]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -104,11 +103,16 @@ export default function PortfolioEditScreen() {
         const message = failure.kind === 'retry' && error instanceof Error ? error.message : t(`portfolio.fail.${failure.kind}`);
         if (report) report(message);
         else void alert({ title: t('portfolio.failTitle'), message });
-      } finally {
-        setBusy(null);
       }
+      setBusy(null);
     },
     [alert, busy, load],
+  );
+
+  const intro = introDraft ?? portfolio?.intro ?? '';
+  const introChanged = normalizeIntro(intro) !== normalizeIntro(portfolio?.intro);
+  useDiscardGuard(introChanged, () =>
+    confirm({ title: t('portfolio.introDiscardTitle'), confirmLabel: t('portfolio.introDiscardConfirm'), destructive: true }),
   );
 
   if (!portfolio) {
@@ -124,12 +128,18 @@ export default function PortfolioEditScreen() {
     );
   }
 
-  const introChanged = normalizeIntro(intro) !== normalizeIntro(portfolio.intro);
   const introTooLong = !isIntroValid(intro);
+
+  const changeCredits = (change: (credits: PortfolioCredit[]) => PortfolioCredit[]) =>
+    setPortfolio((current) => (current ? { ...current, credits: change(current.credits) } : current));
+  const changePhotos = (change: (photos: PortfolioPhoto[]) => PortfolioPhoto[]) =>
+    setPortfolio((current) => (current ? { ...current, photos: change(current.photos) } : current));
 
   const saveIntro = () =>
     run('intro', async () => {
-      apply(await api.savePortfolioIntro(normalizeIntro(intro)));
+      setPortfolio(await api.savePortfolioIntro(normalizeIntro(intro)));
+      // 저장하는 사이 더 쓴 글이 있으면 그대로 둔다.
+      setIntroDraft((current) => (current === introDraft ? null : current));
     });
 
   const saveCredit = () => {
@@ -147,12 +157,16 @@ export default function PortfolioEditScreen() {
         if (original) {
           // 보낸 항목만 바뀐다. 바뀐 것이 없으면 요청을 보내지 않는다.
           const patch = creditPatch(original, result.payload);
-          if (patch) await api.updatePortfolioCredit(original.id, patch);
+          if (patch) {
+            const saved = await api.updatePortfolioCredit(original.id, patch);
+            changeCredits((credits) => credits.map((credit) => (credit.id === saved.id ? saved : credit)));
+          }
         } else {
-          await api.createPortfolioCredit(result.payload);
+          // 새 경력은 서버도 맨 끝에 붙인다.
+          const saved = await api.createPortfolioCredit(result.payload);
+          changeCredits((credits) => [...credits, saved]);
         }
         setEditing(null);
-        apply(await api.portfolio());
       },
       undefined,
       (failure) => setEditing((current) => (current ? { ...current, failure } : current)),
@@ -169,28 +183,28 @@ export default function PortfolioEditScreen() {
     if (!ok) return;
     void run(`credit:${credit.id}`, async () => {
       await api.deletePortfolioCredit(credit.id);
-      apply(await api.portfolio());
+      changeCredits((credits) => credits.filter((other) => other.id !== credit.id));
     });
   };
 
   /** 끌어서 바꾼 순서를 바로 보여 주고 보낸다. 실패하면 원래 순서로 되돌린다. */
   const reorderCredits = (next: PortfolioCredit[]) => {
     const before = portfolio.credits;
-    setPortfolio((current) => (current ? { ...current, credits: next } : current));
+    changeCredits(() => next);
     void run(
       'credits',
-      async () => apply(await api.reorderPortfolioCredits(orderPayload(next))),
-      () => setPortfolio((current) => (current ? { ...current, credits: before } : current)),
+      async () => setPortfolio(await api.reorderPortfolioCredits(orderPayload(next))),
+      () => changeCredits(() => before),
     );
   };
 
   const reorderPhotos = (next: PortfolioPhoto[]) => {
     const before = portfolio.photos;
-    setPortfolio((current) => (current ? { ...current, photos: next } : current));
+    changePhotos(() => next);
     void run(
       'photos',
-      async () => apply(await api.reorderPortfolioPhotos(orderPayload(next))),
-      () => setPortfolio((current) => (current ? { ...current, photos: before } : current)),
+      async () => setPortfolio(await api.reorderPortfolioPhotos(orderPayload(next))),
+      () => changePhotos(() => before),
     );
   };
 
@@ -198,7 +212,7 @@ export default function PortfolioEditScreen() {
   const addPhoto = () =>
     run('photo-pick', async () => {
       const next = await pickAndUploadPortfolioPhoto(() => setBusy('photo'));
-      if (next) apply(next);
+      if (next) setPortfolio(next);
     });
 
   const removePhoto = async (photoId: string) => {
@@ -210,7 +224,7 @@ export default function PortfolioEditScreen() {
     if (!ok) return;
     void run(`photo:${photoId}`, async () => {
       await api.deletePortfolioPhoto(photoId);
-      apply(await api.portfolio());
+      changePhotos((photos) => photos.filter((photo) => photo.id !== photoId));
     });
   };
 
@@ -239,7 +253,7 @@ export default function PortfolioEditScreen() {
             </Text>
             <Text style={styles.lead}>{t('portfolio.lead')}</Text>
           </View>
-          <Image source={MASCOT.cheer} style={styles.heroMascot} resizeMode="contain" accessibilityIgnoresInvertColors />
+          <Image source={MASCOT.cheer} style={styles.heroMascot} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
         </View>
 
         <Section title={t('portfolio.introTitle')} right={t('portfolio.count', { count: [...intro.trim()].length, max: INTRO_MAX })}>
@@ -247,7 +261,7 @@ export default function PortfolioEditScreen() {
             style={styles.textarea}
             placeholder={t('portfolio.introPlaceholder')}
             value={intro}
-            onChangeText={setIntro}
+            onChangeText={setIntroDraft}
             multiline
             textAlignVertical="top"
             error={introTooLong ? t('portfolio.introTooLong') : null}
@@ -317,7 +331,7 @@ export default function PortfolioEditScreen() {
               renderItem={(photo, index) => (
                 <View style={styles.photoTile}>
                   {photo.url ? (
-                    <Image source={{ uri: photo.url }} style={styles.photoImg} accessibilityLabel={t('portfolio.photoOrder', { order: index + 1 })} />
+                    <Image source={signedImage(photo.url)} style={styles.photoImg} accessibilityLabel={t('portfolio.photoOrder', { order: index + 1 })} />
                   ) : (
                     <View style={styles.photoImg} accessibilityLabel={t('portfolio.photoOrder', { order: index + 1 })} />
                   )}

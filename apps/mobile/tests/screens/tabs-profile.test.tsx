@@ -5,7 +5,8 @@ import ProfileScreen from '@/app/(tabs)/profile';
 import { setFirstTimeState } from '@/lib/practice/first-time';
 import { api } from '@/lib/api';
 import { translate as t } from '@/lib/i18n';
-import { resetLastReads } from '@/lib/last-reads';
+import { kstDayKey } from '@/lib/kst';
+import { noteWrite, resetLastReads } from '@/lib/last-reads';
 
 type Me = {
   profile: {
@@ -49,8 +50,7 @@ jest.mock('@/lib/api', () => ({
   api: {
     listPracticeGroups: jest.fn(),
     listMyChallengeEntries: jest.fn(),
-    listReadingScripts: jest.fn(),
-    listReadingSessions: jest.fn(),
+    practiceDays: jest.fn(),
     listSavedEntries: jest.fn(),
     getPracticeNote: jest.fn(),
     unreadMessageCount: jest.fn(),
@@ -60,15 +60,15 @@ jest.mock('@/lib/api', () => ({
 const getItem = SecureStore.getItemAsync as jest.Mock;
 const listGroups = api.listPracticeGroups as jest.Mock;
 const listEntries = api.listMyChallengeEntries as jest.Mock;
-const listScripts = api.listReadingScripts as jest.Mock;
-const listSessions = api.listReadingSessions as jest.Mock;
+const practiceDays = api.practiceDays as jest.Mock;
 const listSaved = api.listSavedEntries as jest.Mock;
 const getNote = api.getPracticeNote as jest.Mock;
 
-// 이번 달·지난달 시각 — 「이번 달 연습」은 기기 시각 기준 달력 달로 센다.
-const now = new Date();
-const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1, 12).toISOString();
-const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 15, 12).toISOString();
+// 「이번 달 연습」은 한국 시간 달력 달로 센다.
+const monthKey = kstDayKey().slice(0, 7);
+const thisMonth = `${monthKey}-01T12:00:00+09:00`;
+/** 서버가 센 하루. */
+const counted = (day: string, coaching: number, reading: number, challenge: number) => ({ day, coaching, reading, challenge });
 
 const entry = (id: string, challengeId: string, created_at = thisMonth, extra: Record<string, unknown> = {}) => ({
   id,
@@ -78,17 +78,14 @@ const entry = (id: string, challengeId: string, created_at = thisMonth, extra: R
   challenge: { id: challengeId, line: `대사 ${challengeId}` },
   ...extra,
 });
-// 연습 1회 = 노트가 생긴 코칭 회차(SOMA-773). 회차는 기본으로 노트가 있고, 대화만 하다 나간 회차는 noNote(시각)로 만든다.
-type Round = string | { at: string; note: null };
-const noNote = (at: string): Round => ({ at, note: null });
-const group = (root_id: string, practiceTimes: Round[], extra: Record<string, unknown> = {}) => ({
+const group = (root_id: string, practiceTimes: string[], extra: Record<string, unknown> = {}) => ({
   root_id,
   hidden_at: null,
   title: `연습 ${root_id}`,
-  practices: practiceTimes.map((round, i) => ({
+  practices: practiceTimes.map((at, i) => ({
     id: `${root_id}-${i}`,
-    created_at: typeof round === 'string' ? round : round.at,
-    note: typeof round === 'string' ? { id: `note-${root_id}-${i}` } : null,
+    created_at: at,
+    note: { id: `note-${root_id}-${i}` },
     scene: { situation: '' },
   })),
   ...extra,
@@ -109,8 +106,8 @@ beforeEach(() => {
   getItem.mockResolvedValue(null);
   listGroups.mockResolvedValue({ groups: [] });
   listEntries.mockResolvedValue({ entries: [], next_cursor: null });
-  listScripts.mockResolvedValue({ scripts: [] });
-  listSessions.mockResolvedValue({ sessions: [] });
+  resetLastReads();
+  practiceDays.mockResolvedValue({ days: [], counts: [] });
   listSaved.mockResolvedValue({ entries: [] });
   getNote.mockRejectedValue(new Error('no note'));
   (api.unreadMessageCount as jest.Mock).mockResolvedValue({ unread_count: 0 });
@@ -124,43 +121,27 @@ test('「메시지」 줄에 안 읽은 수 배지를 달고, 누르면 메시�
   expect(mockRouter.push).toHaveBeenCalledWith('/messages');
 });
 
-test('서버 프로필의 이름·사진·목표와 경력·소개를 보이고, 이번 달 노트 생긴 코칭 회차·완료한 리딩 회차·올린 참여작 수를 센다', async () => {
+test('서버 프로필의 이름·사진·목표와 경력·소개를 보이고, 서버가 센 이번 달 코칭·리딩·챌린지 수를 더한다', async () => {
   mockMe = {
     profile: { name: '김배우', photo_url: 'https://cdn/photo.jpg', bio: '  무대가 좋은 배우  ', goal: 'audition', experience: 'y1_to_3' },
   };
   getItem.mockResolvedValue('기기 이름');
-  // 코칭: 이번 달 노트 회차 4개(노트 없는 회차·지난달 회차는 빼고).
-  listGroups.mockResolvedValue({
-    groups: [group('g1', [thisMonth, thisMonth, lastMonth, noNote(thisMonth)]), group('g2', [thisMonth, thisMonth])],
+  practiceDays.mockResolvedValue({
+    days: [],
+    counts: [counted('2025-01-15', 9, 9, 9), counted(`${monthKey}-01`, 3, 0, 1), counted(`${monthKey}-02`, 1, 1, 2)],
   });
-  listEntries
-    .mockResolvedValueOnce({ entries: [entry('e1', 'c1'), entry('e2', 'c2')], next_cursor: 'n1' })
-    .mockResolvedValueOnce({ entries: [entry('e3', 'c2'), entry('e4', 'c3', lastMonth)], next_cursor: null });
-  listScripts.mockResolvedValue({ scripts: [{ id: 's1', last_practiced_at: thisMonth }, { id: 's2', last_practiced_at: lastMonth }] });
-  // 리딩: 이번 달 completed 회차 1개(끝까지 안 간 회차·지난달 회차는 빼고).
-  listSessions.mockResolvedValue({
-    sessions: [
-      { status: 'completed', started_at: thisMonth },
-      { status: 'in_progress', started_at: thisMonth },
-      { status: 'completed', started_at: lastMonth },
-    ],
-  });
+  listEntries.mockResolvedValue({ entries: [entry('e1', 'c1')], next_cursor: 'n1' });
 
   await render(<ProfileScreen />);
 
-  // 챌린지: 이번 달 참여작 3개 — 같은 챌린지(c2)에 두 번 올린 것도 2회로 센다.
   expect(await screen.findByText('이달 마친 연습')).toBeOnTheScreen();
   expect(screen.getByText('8')).toBeOnTheScreen();
   expect(screen.getByText('4')).toBeOnTheScreen();
   expect(screen.getByText('1')).toBeOnTheScreen();
   expect(screen.getByText('3')).toBeOnTheScreen();
   expect(listGroups).toHaveBeenCalledWith('all');
-  expect(listEntries.mock.calls).toEqual([
-    [undefined, undefined],
-    [undefined, 'n1'],
-  ]);
-  // 리딩 회차는 이번 달에 연습한 대본만 읽는다.
-  expect(listSessions.mock.calls).toEqual([['s1']]);
+  // 카드에 쓸 첫 쪽만 받는다.
+  expect(listEntries).toHaveBeenCalledTimes(1);
   expect(screen.getByText('김배우')).toBeOnTheScreen();
   expect(screen.queryByText('기기 이름')).not.toBeOnTheScreen();
   expect(screen.queryByText('김')).not.toBeOnTheScreen();
@@ -206,9 +187,8 @@ test('이름도 이메일도 없으면 화면 제목으로 부른다', async () 
 test('목록을 못 읽으면 숫자는 뼈대로 두고 다시 시도 상자를 보이며, 다시 시도하면 다시 받는다', async () => {
   listGroups.mockRejectedValue(new Error('down'));
   listEntries.mockRejectedValue(new Error('down'));
-  listScripts.mockRejectedValue(new Error('down'));
+  practiceDays.mockRejectedValue(new Error('down'));
   listSaved.mockRejectedValue(new Error('down'));
-  resetLastReads();
 
   await render(<ProfileScreen />);
 
@@ -224,34 +204,39 @@ test('목록을 못 읽으면 숫자는 뼈대로 두고 다시 시도 상자를
   expect(listGroups).toHaveBeenCalledTimes(2);
 });
 
-test('다른 화면에서 돌아오면 다시 세고, 떠나기 전 늦게 온 응답은 새 값을 덮지 않는다', async () => {
-  let resolveOldGroups: (value: unknown) => void = () => undefined;
-  let resolveOldEntries: (value: unknown) => void = () => undefined;
+test('다 받기 전에 떠났다 돌아오면 다시 받고, 떠나기 전 늦게 온 응답은 새 값을 덮지 않는다', async () => {
+  let resolveOldDays: (value: unknown) => void = () => undefined;
   let resolveOldName: (value: unknown) => void = () => undefined;
-  listGroups.mockImplementationOnce(() => new Promise((resolve) => (resolveOldGroups = resolve)));
-  listEntries.mockImplementationOnce(() => new Promise((resolve) => (resolveOldEntries = resolve)));
+  practiceDays.mockImplementationOnce(() => new Promise((resolve) => (resolveOldDays = resolve)));
   getItem.mockImplementationOnce(() => new Promise((resolve) => (resolveOldName = resolve)));
 
   await render(<ProfileScreen />);
 
-  listGroups.mockResolvedValue({ groups: [group('g1', [thisMonth, thisMonth, thisMonth, thisMonth])] });
-  listEntries.mockResolvedValue({ entries: [entry('e1', 'c1')], next_cursor: null });
+  practiceDays.mockResolvedValue({ days: [], counts: [counted(`${monthKey}-01`, 5, 0, 0)] });
   getItem.mockResolvedValue('새 이름');
   await refocus();
-  expect(await screen.findByText('5')).toBeOnTheScreen();
+  expect((await screen.findAllByText('5')).length).toBe(2);
   expect(screen.getByText('새 이름')).toBeOnTheScreen();
 
   await act(async () => {
-    resolveOldGroups({ groups: [group('g9', Array(9).fill(thisMonth))] });
-    resolveOldEntries({ entries: [entry('e1', 'c1'), entry('e2', 'c2')], next_cursor: 'more' });
+    resolveOldDays({ days: [], counts: [counted(`${monthKey}-01`, 9, 0, 0)] });
     resolveOldName('옛 이름');
   });
 
-  expect(screen.getAllByText('5').length).toBeGreaterThan(0);
-  expect(screen.getByText('새 이름')).toBeOnTheScreen();
+  expect(screen.getAllByText('5')).toHaveLength(2);
   expect(screen.queryByText('옛 이름')).not.toBeOnTheScreen();
-  // 떠난 뒤에는 다음 쪽을 더 읽지 않는다.
-  expect(listEntries).toHaveBeenCalledTimes(2);
+});
+
+test('다 받은 뒤 바로 돌아오면 다시 받지 않고, 앱이 서버를 바꾼 뒤 돌아오면 다시 받는다', async () => {
+  await render(<ProfileScreen />);
+  await screen.findByText('아직 연습 기록이 없어요');
+  await refocus();
+  expect(listGroups).toHaveBeenCalledTimes(1);
+
+  noteWrite();
+  await refocus();
+  expect(listGroups).toHaveBeenCalledTimes(2);
+  expect(practiceDays).toHaveBeenCalledTimes(2);
 });
 
 test('설정·편집으로 보내고, 탭을 바꾸면 그 카드와 전체 보기로 간다', async () => {

@@ -21,3 +21,11 @@ export function attemptFor(
   if (previous && previous.fingerprint === fingerprint) return previous;
   return { requestId: makeId(), fingerprint };
 }
+
+/**
+ * 실패한 뒤 다음에 쓸 시도. 처음 것이 만들어졌다가 지워졌으면(404) 같은 id 로는 끝내 만들 수 없으니 버린다.
+ * 그 밖에는 서버에 닿았는지 모르므로 그대로 들고 다시 보낸다.
+ */
+export function attemptAfterFailure(attempt: RequestAttempt | null, status: number | null): RequestAttempt | null {
+  return status === 404 ? null : attempt;
+}

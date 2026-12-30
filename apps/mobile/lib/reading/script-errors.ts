@@ -32,3 +32,10 @@ export function scriptErrorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : t('errors.generic', { status: '?' });
 }
 
+
+/** 줄 고치기·나누기·아래에 추가가 거절된 까닭. 서버가 사유를 주지 않은 실패는 공용 저장 실패 문구다. */
+export function lineErrorMessage(error: unknown): string {
+  const kind = classifyUnprocessable(error);
+  if (kind?.kind === 'reason' && kind.code === 'empty_range') return t('reading.lineEditEmptyRange');
+  return scriptErrorCodeOf(error) === 'script_too_long' ? t(MESSAGE_KEY.script_too_long) : t('reading.lineEditFailed');
+}

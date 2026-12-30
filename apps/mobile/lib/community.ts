@@ -86,6 +86,8 @@ export type PostWriteBody = {
   /** 글을 묶을 공개 챌린지(대사별 이야기). 없으면 일반 글이다. */
   challenge_id?: string;
   anonymous?: boolean;
+  /** 기기가 만든 요청 id. 답을 못 받아 다시 눌러도 글이 둘이 되지 않는다. */
+  request_id?: string;
 };
 /** 글 고치기 — 제목·내용·사진(남길 것 + 새로 올린 것, 순서대로)을 통째로 보낸다. 분류는 그대로다. */
 export type PostUpdateBody = { title?: string; body: string; image_ids: string[] };
@@ -148,6 +150,15 @@ export function avatarSeed(item: Authored): string {
 }
 
 /** 화면에 그릴 댓글 한 줄 — `reply` 면 한 단계 들여 쓴다. */
+/** 글 상세의 실패. 이미 보여 준 글은 지워졌거나 볼 수 없게 됐을 때만 치운다. */
+export function postFailure(error: unknown, shown: boolean): 'gone' | 'error' | 'member_only' | 'deactivated' | null {
+  if (!error) return null;
+  const status = errorStatus(error);
+  if (status === 404) return 'gone';
+  if (status === 403) return boardFailure(error) === 'deactivated' ? 'deactivated' : 'member_only';
+  return shown ? null : 'error';
+}
+
 export type CommentRow = { comment: CommunityComment; reply: boolean };
 
 /**
@@ -169,6 +180,25 @@ export function threadComments(comments: CommunityComment[]): CommentRow[] {
     for (const r of replies.get(c.id) ?? []) rows.push({ comment: r, reply: true });
   }
   return rows;
+}
+
+/**
+ * 화면에 그릴 댓글. 이어 받은 것과 내가 쓴 것이 어떤 순서로 와도 작성순(시각, 같으면 id)으로 놓는다.
+ * 아직 안 받은 댓글이 있으면(`hasMore`) 내가 방금 쓴 댓글(`written`)과 그 답글은 `late` 로 갈라 「댓글 더 보기」 아래에 둔다 —
+ * 받은 것 바로 뒤에 붙이면 사이의 댓글을 건너뛴 자리에 끼어 보인다. 목록을 다시 받아 거기서 빠졌어도 다 받을 때까지는 보인다.
+ */
+export function commentSections(
+  comments: CommunityComment[],
+  written: CommunityComment[],
+  hasMore: boolean,
+): { rows: CommentRow[]; late: CommentRow[] } {
+  const mine = new Set(written.map((c) => c.id));
+  const have = new Set(comments.map((c) => c.id));
+  const all = hasMore ? [...comments, ...written.filter((c) => !have.has(c.id))] : comments;
+  const sorted = [...all].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || (a.id < b.id ? -1 : 1));
+  // 이미 보이는 댓글에 단 답글은 그 댓글 아래 그대로 둔다.
+  const isLate = (c: CommunityComment) => hasMore && mine.has(c.parent_comment_id ?? c.id);
+  return { rows: threadComments(sorted.filter((c) => !isLate(c))), late: threadComments(sorted.filter(isLate)) };
 }
 
 /**
@@ -300,16 +330,6 @@ export function categoryChips(categories: CommunityCategory[]): { slug: string; 
   return [{ slug: '', name: translate('community.all') }, ...categories.map((c) => ({ slug: c.slug, name: categoryLabel(c.slug, c.name) }))];
 }
 
-/** 게시판에 마지막으로 본 뒤 새 글이 있는가 — 가장 최근 글 시각과 기기에 적어 둔 본 시각을 비교한다. */
-export function hasNewSince(latestCreatedAt: string | null | undefined, seenAt: string | null | undefined): boolean {
-  if (!latestCreatedAt) return false;
-  const latest = Date.parse(latestCreatedAt);
-  if (Number.isNaN(latest)) return false;
-  if (!seenAt) return true;
-  const seen = Date.parse(seenAt);
-  return Number.isNaN(seen) || latest > seen;
-}
-
 /** 글자 수 — 이모지·한글 조합도 사람이 보는 글자 하나로 센다. */
 export function charCount(text: string): number {
   return [...text].length;
@@ -372,6 +392,15 @@ export function boardFailure(error: unknown): BoardFailure {
   if (isLineGone(error)) return 'line_gone';
   if (errorStatus(error) !== 403) return 'other';
   return errorCode(error) === 'account_deactivated' ? 'deactivated' : 'member_only';
+}
+
+/**
+ * 글 목록에 보일 실패. 이미 보여 준 목록이 있으면 연결 끊김 같은 실패로 치우지 않는다 — 회원 전용·탈퇴·내려간 대사만 화면을 바꾼다.
+ */
+export function boardListFailure(error: unknown, shown: boolean): BoardFailure | null {
+  if (!error) return null;
+  const failure = boardFailure(error);
+  return shown && failure === 'other' ? null : failure;
 }
 
 /** 실패 까닭의 문장. */

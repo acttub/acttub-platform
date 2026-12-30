@@ -14,9 +14,10 @@ export type CloudVoiceStatus = {
   pro_only?: boolean;
   /** 들을 엔진의 목소리 목록(SOMA-1265). 옛 서버 응답에는 없다. */
   voices?: unknown;
+  /** 서버가 지금 목소리를 만드는 모델. 받아 둔 음성의 열쇠에 넣어, 모델이 바뀌면 옛 음성을 틀지 않는다. 옛 서버 응답에는 없다. */
+  voice_model?: string;
 };
 
-export type CloudVoicePreset = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'F1' | 'F2' | 'F3' | 'F4' | 'F5';
 export const CLOUD_VOICE_KEY = 'acttub.cloudVoice';
 
 /**
@@ -35,13 +36,19 @@ export function shouldUseCloudVoice(input: { enabled: boolean; status: CloudVoic
   );
 }
 
-export function shouldStopCloudVoiceForSession(error: { status?: number } | null | undefined): boolean {
-  return error?.status === 429 || error?.status === 503;
+export type CloudVoiceError = { status?: number; code?: string } | null | undefined;
+
+/** 이 회차에서는 더 받을 수 없다 — 한도를 다 썼거나 쓸 수 없는 회차다. 남은 줄을 서버에 묻지 않는다. */
+export function shouldStopCloudVoiceForSession(error: CloudVoiceError): boolean {
+  return error?.status === 429 || error?.code === 'cloud_voice_unavailable';
 }
 
-/** 요청 자체가 잘못됐다는 거절 — 같은 줄을 다시 보내도 같은 답이다. */
-export function isRejectedCloudVoiceRequest(error: { status?: number } | null | undefined): boolean {
-  return error?.status === 400;
+/**
+ * 이 줄은 다시 묻지 않는다 — 서버가 거절했거나(400) 엔진이 이 줄을 못 만들었다. 못 만든 줄을 읽을 때 또 물으면 그만큼 조용히 기다리게
+ * 된다. 다음 줄은 다시 묻는다.
+ */
+export function shouldSkipCloudVoiceForLine(error: CloudVoiceError): boolean {
+  return error?.status === 400 || error?.code === 'cloud_voice_temporarily_unavailable';
 }
 
 export async function loadCloudVoiceEnabled(): Promise<boolean> {

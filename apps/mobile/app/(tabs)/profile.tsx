@@ -27,16 +27,19 @@ import { useFocusLoad } from '@/hooks/use-focus-load';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import type { EntryCard, MyEntriesResponse, MyEntryCard } from '@/lib/challenge/types';
-import { lastRead, rememberRead } from '@/lib/last-reads';
+import { lastRead } from '@/lib/last-reads';
 import { displayNameFor } from '@/lib/display-name';
 import { formatKoreanDate } from '@/lib/format';
 import { translate as t, translateList } from '@/lib/i18n';
+import { practiceGroupActions } from '@/lib/practice/group-actions';
 import { groupPoster, groupRowTarget, groupTitle, lastNotePracticeId, sceneTitle } from '@/lib/practice/groups';
 import type { PracticeGroupDetail } from '@/lib/practice/types';
 import { unreadBadge } from '@/lib/messages';
 import { getUserName } from '@/lib/profile';
 import { EXPERIENCE_VALUES, GOAL_VALUES } from '@/lib/profile-form';
-import { inMonth, monthPracticeCounts, profileTabCards, type MonthPracticeCounts } from '@/lib/profile-month-stats';
+import { monthPracticeCounts, profileTabCards, type MonthPracticeCounts } from '@/lib/profile-month-stats';
+import type { PracticeDays } from '@/lib/practice-activity';
+import { signedImage, type SignedImage } from '@/lib/signed-image';
 
 type Tab = 'practice' | 'entries' | 'saved';
 /** 탭마다 보여 줄 카드 수. 나머지는 「전체 보기」로 원래 화면에서 본다. */
@@ -46,11 +49,29 @@ const CARD_LIMIT = 6;
  * S14 프로필 탭(pen Y0tPDI·luafK·ktdNI, SOMA-748) — 사진·이름·한 줄 정보·편집, 이번 달 연습(코칭·리딩·챌린지),
  * 코치가 기억하는 것, 그리고 탭(연습 기록 · 참여작 · 저장됨) + 영상 카드.
  *
- * 집계 API 가 없어 이번 달 연습은 이미 받는 목록(연습 묶음·리딩 회차·내 참여작)으로 기기에서 센다(lib/profile-month-stats).
- * 챌린지 수는 참여작 수가 아니라 참여한 서로 다른 챌린지 수다(SOMA-738).
+ * 이번 달 연습은 서버가 센 날마다의 횟수를 더한다(lib/profile-month-stats).
  * pen 의 PRO 배지·공유·「내 목표」(이루고 싶은 것)·「내 일정」은 서버 기능이 없어 그리지 않는다.
  * 보관함·포트폴리오는 설정과 프로필 편집으로 옮겼다.
  */
+/** 받는 대로 바로 그린다. 못 받은 탭은 받아 둔 것을 두고 다시 시도 상자를 준비한다. */
+async function receive<T>(
+  read: Promise<T>,
+  alive: () => boolean,
+  apply: (value: T) => void,
+  markFailed: (failed: boolean) => void,
+): Promise<boolean> {
+  try {
+    const value = await read;
+    if (!alive()) return false;
+    apply(value);
+    markFailed(false);
+    return true;
+  } catch {
+    if (alive()) markFailed(true);
+    return false;
+  }
+}
+
 export default function ProfileScreen() {
   const tabBarSpace = useTabBarSpace();
   const router = useRouter();
@@ -60,92 +81,40 @@ export default function ProfileScreen() {
   const [tab, setTab] = useState<Tab>('practice');
   const [unreadMessages, setUnreadMessages] = useState(0);
   // 홈이 앱을 켤 때 받은 묶음·참여작이 있으면 그것으로 카드를 바로 그린다. 들어올 때마다 새로 받아 칸만 바꾼다(lib/last-reads).
-  // 참여작은 여기서 끝까지 이어 받으므로, 남은 답이 한 장으로 끝날 때만 쓴다.
   const [groups, setGroups] = useState<PracticeGroupDetail[] | null>(
     () => lastRead<{ groups: PracticeGroupDetail[] }>('practiceGroups')?.groups ?? null,
   );
-  const [entries, setEntries] = useState<MyEntryCard[] | null>(() => {
-    const read = lastRead<MyEntriesResponse>('myChallengeEntries');
-    return read && !read.next_cursor ? read.entries : null;
-  });
+  const [entries, setEntries] = useState<MyEntryCard[] | null>(() => lastRead<MyEntriesResponse>('myChallengeEntries')?.entries ?? null);
   const [saved, setSaved] = useState<EntryCard[] | null>(null);
   // 탭마다 목록을 못 받았는지. 못 받은 목록을 빈 상태로 보이지 않고 InlineError 를 띄운다.
   const [failed, setFailed] = useState<Record<Tab, boolean>>({ practice: false, entries: false, saved: false });
   const [reloadKey, setReloadKey] = useState(0);
   const retry = () => setReloadKey((n) => n + 1);
-  // 이번 달 숫자는 셋을 다 받아야 센다. 처음엔 0 대신 뼈대를, 다시 들어오면 지난 숫자를 먼저 보인다(11/3 폰 QA: 0 → 18로 바뀜).
-  const [counts, setCounts] = useState<MonthPracticeCounts | null>(() => lastRead<MonthPracticeCounts>('profileMonthCounts') ?? null);
+  // 처음엔 0 대신 뼈대를, 홈이 받아 둔 것이 있으면 그 숫자를 먼저 보인다(11/3 폰 QA: 0 → 18로 바뀜).
+  const [counts, setCounts] = useState<MonthPracticeCounts | null>(() => {
+    const days = lastRead<PracticeDays>('practiceDays');
+    return days ? monthPracticeCounts(days.counts, new Date()) : null;
+  });
   const serverProfile = profile.me?.profile ?? null;
   const photoUri = serverProfile?.photo_url ?? null;
   const bio = serverProfile?.bio?.trim() ?? '';
 
-  useFocusLoad((alive) => {
+  useFocusLoad(async (alive) => {
     void getUserName().then((n) => alive() && setName(n?.trim() || null));
-    // 「메시지」 줄의 안 읽은 수. 못 받으면 배지를 달지 않는다.
-    void api
-      .unreadMessageCount()
-      .then((r) => alive() && setUnreadMessages(r.unread_count))
-      .catch(() => undefined);
-    void (async () => {
-      const now = new Date();
-      // 받는 대로 바로 그린다 — 전에는 셋(리딩은 대본별 회차까지)을 다 받은 뒤에 한꺼번에 그려 프로필이 늦게 떴다(11/2 폰 QA).
-      // 이번 달 연습 수만 셋이 다 온 뒤에 센다.
-      const [groupList, entryList, readingSessions] = await Promise.all([
-        api
-          .listPracticeGroups('all')
-          .then((r) => {
-            if (alive()) {
-              setGroups(r.groups);
-              setFailed((f) => ({ ...f, practice: false }));
-            }
-            return r.groups;
-          })
-          .catch(() => {
-            if (alive()) setFailed((f) => ({ ...f, practice: true }));
-            return null;
-          }),
-        // 내 참여작은 20개씩이다. 끝까지 읽어 이번 달 챌린지 수와 카드를 같이 만든다(비공개 참여 포함, challenge.browse).
-        (async () => {
-          const all: MyEntryCard[] = [];
-          let cursor: string | undefined;
-          while (alive()) {
-            const r = await api.listMyChallengeEntries(undefined, cursor);
-            all.push(...r.entries);
-            if (alive()) setEntries([...all]);
-            if (!r.next_cursor) break;
-            cursor = r.next_cursor;
-          }
-          if (alive()) setFailed((f) => ({ ...f, entries: false }));
-          return all;
-        })().catch(() => {
-          if (alive()) setFailed((f) => ({ ...f, entries: true }));
-          return null;
-        }),
-        // 리딩 회차는 대본별로만 받는다. 이번 달에 연습한 대본만 회차를 읽는다.
-        api
-          .listReadingScripts()
-          .then((r) =>
-            Promise.all(
-              r.scripts
-                .filter((s) => inMonth(s.last_practiced_at, now))
-                .map((s) => api.listReadingSessions(s.id).then((x) => x.sessions).catch(() => [])),
-            ),
-          )
-          .then((lists) => lists.flat())
-          .catch(() => null),
-      ]);
-      // 하나라도 못 받으면 틀린 숫자를 세지 않고 지난 숫자(없으면 뼈대)를 둔다.
-      if (!alive() || !groupList || !entryList || !readingSessions) return;
-      setCounts(rememberRead('profileMonthCounts', monthPracticeCounts({ groups: groupList, readingSessions, entries: entryList }, now)));
-    })();
-    void api
-      .listSavedEntries()
-      .then((r) => {
-        if (!alive()) return;
-        setSaved(r.entries);
-        setFailed((f) => ({ ...f, saved: false }));
-      })
-      .catch(() => alive() && setFailed((f) => ({ ...f, saved: true })));
+    const show = <T,>(read: Promise<T>, apply: (value: T) => void, of?: Tab) =>
+      receive(read, alive, apply, (value) => {
+        if (of) setFailed((f) => ({ ...f, [of]: value }));
+      });
+    const received = await Promise.all([
+      // 「메시지」 줄의 안 읽은 수. 못 받으면 배지를 달지 않는다.
+      show(api.unreadMessageCount(), (r) => setUnreadMessages(r.unread_count)),
+      // 이번 달 숫자. 못 받으면 틀린 숫자를 세지 않고 지난 숫자(없으면 뼈대)를 둔다.
+      show(api.practiceDays(), (r) => setCounts(monthPracticeCounts(r.counts, new Date()))),
+      show(api.listPracticeGroups('all'), (r) => setGroups(r.groups), 'practice'),
+      show(api.listMyChallengeEntries(), (r) => setEntries(r.entries), 'entries'),
+      show(api.listSavedEntries(), (r) => setSaved(r.entries), 'saved'),
+    ]);
+    return received.every(Boolean);
     // reloadKey: 「다시 시도」가 이 효과를 다시 돌린다.
   }, [reloadKey]);
 
@@ -155,36 +124,16 @@ export default function ProfileScreen() {
       .listPracticeGroups('all')
       .then((r) => setGroups(r.groups))
       .catch(() => undefined);
+  const actions = practiceGroupActions({ confirm, alert });
   const hideGroup = async (group: PracticeGroupDetail) => {
-    const ok = await confirm({
-      title: t('history.hideTitle'),
-      message: t('history.hideNotice'),
-      confirmLabel: t('history.hideConfirm'),
-    });
-    if (!ok) return;
-    try {
-      await api.patchPracticeGroup(group.root_id, { hidden: true });
-      reloadGroups();
-    } catch (e) {
-      await alert({ title: t('history.deleteFailTitle'), message: e instanceof Error ? e.message : t('history.deleteFail') });
-    }
+    const hidden = await actions.hide(group);
+    if (hidden) setGroups((prev) => prev && prev.map((g) => (g.root_id === hidden.root_id ? hidden : g)));
   };
-  const deleteGroup = async (group: PracticeGroupDetail) => {
-    const ok = await confirm({
-      title: t('history.deleteConfirmTitle'),
-      message: t('history.deleteConfirmBody'),
-      confirmLabel: t('history.deleteConfirm'),
-      destructive: true,
+  const deleteGroup = (group: PracticeGroupDetail) =>
+    actions.remove(group, {
+      onConfirmed: () => setGroups((prev) => prev && prev.filter((g) => g.root_id !== group.root_id)),
+      onFailed: reloadGroups,
     });
-    if (!ok) return;
-    setGroups((prev) => prev && prev.filter((g) => g.root_id !== group.root_id));
-    try {
-      await api.deletePracticeGroup(group.root_id);
-    } catch (e) {
-      reloadGroups();
-      await alert({ title: t('history.deleteGroupFailTitle'), message: e instanceof Error ? e.message : t('history.deleteFail') });
-    }
-  };
   const onGroupMenu = (group: PracticeGroupDetail, e?: GestureResponderEvent) => {
     void sheet({
       anchor: pt(e),
@@ -198,7 +147,8 @@ export default function ProfileScreen() {
   };
 
   // 정본은 서버의 프로필 이름이다. 아직 못 읽었으면 기기에 적어 둔 이름으로 부른다.
-  const display = displayNameFor(serverProfile?.name ?? name, user?.email ?? null) || t('profileTab.title');
+  const knownName = displayNameFor(serverProfile?.name ?? name, user?.email ?? null);
+  const display = knownName || t('profileTab.title');
   // 「배우 활동 · 연기 1년 미만」 — 가입 때 받은 최종 목표와 연기 경력.
   const goalIndex = serverProfile?.goal ? GOAL_VALUES.indexOf(serverProfile.goal) : -1;
   const careerIndex = serverProfile?.experience ? EXPERIENCE_VALUES.indexOf(serverProfile.experience) : -1;
@@ -227,7 +177,7 @@ export default function ProfileScreen() {
           <View style={styles.photo}>
             {/* 사진이 없으면 pen 기본 얼굴(P/DefaultAvatar). */}
             {photoUri ? (
-              <Image source={{ uri: photoUri }} style={styles.photoImg} contentFit="cover" />
+              <Image source={signedImage(photoUri)} style={styles.photoImg} contentFit="cover" />
             ) : (
               <DefaultAvatar size={84} seed={user?.id} />
             )}
@@ -304,7 +254,7 @@ export default function ProfileScreen() {
             below
             cards={(entryCards ?? []).map((entry) => ({
               key: entry.id,
-              poster: entry.poster_url ? { uri: entry.poster_url, cacheKey: entry.poster_url.split('?')[0] } : null,
+              poster: entry.poster_url ? signedImage(entry.poster_url) : null,
               // pen S14.4 — 「“대사”」 아래 작품, 하트 수 · 나만 보기.
               title: [`“${entry.challenge.line}”`, (entry.challenge.work ?? '').trim()].filter(Boolean).join('\n'),
               likes: entry.like_count,
@@ -377,7 +327,7 @@ function MonthCell({ label, count }: { label: string; count: number | null }) {
 
 type Card = {
   key: string;
-  poster: { uri: string; cacheKey: string } | null;
+  poster: SignedImage | null;
   title: string;
   /** 연습 기록은 날짜, 참여작은 「나만 보기」, 저장됨은 작성자. 빈 글이면 하트 수만 둔다. */
   meta: string;
@@ -424,7 +374,7 @@ function CardGrid({
   }
   const thumb = (card: Card) =>
     card.poster ? (
-      <Image source={{ uri: card.poster.uri, cacheKey: card.poster.cacheKey }} style={StyleSheet.absoluteFill} contentFit="cover" />
+      <Image source={card.poster} style={StyleSheet.absoluteFill} contentFit="cover" />
     ) : (
       <View style={styles.thumbEmpty}>
         <Feather name="play" size={22} color={palette.textDisabled} />
@@ -439,7 +389,7 @@ function CardGrid({
               !card ? (
                 <View key={`empty-${c}`} style={[styles.cellEmpty, below ? styles.cellEmptyBelow : styles.card]} />
               ) : below ? (
-                <Pressable key={card.key} style={styles.cardBelow} onPress={card.onPress} accessibilityRole="button" accessibilityLabel={card.title}>
+                <Pressable ph-label="profile_card" key={card.key} style={styles.cardBelow} onPress={card.onPress} accessibilityRole="button" accessibilityLabel={card.title}>
                   <View style={styles.thumbBelow}>
                     {thumb(card)}
                     {card.locked && (
@@ -464,7 +414,7 @@ function CardGrid({
                   </View>
                 </Pressable>
               ) : (
-                <Pressable key={card.key} style={styles.card} onPress={card.onPress} accessibilityRole="button" accessibilityLabel={card.title}>
+                <Pressable ph-label="profile_card" key={card.key} style={styles.card} onPress={card.onPress} accessibilityRole="button" accessibilityLabel={card.title}>
                   {thumb(card)}
                   {/* pen은 아래로 짙어지는 그라데이션 — 그라데이션 모듈이 없어 아래쪽에 옅은 막을 깐다. */}
                   <View style={styles.scrim} pointerEvents="none" />

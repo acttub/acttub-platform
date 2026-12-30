@@ -23,6 +23,17 @@ export type AuthCredentialStorage = {
   deleteItem: (key: string) => Promise<void>;
 };
 
+/**
+ * 「지우는 중」 표시. 토큰과 다른 저장소에 둔다 — 토큰 저장소가 지우기를 거절해도 다음에 켤 때 지울 것이 있음을 안다.
+ */
+export type PendingClearMark = {
+  isSet: () => Promise<boolean>;
+  set: () => Promise<void>;
+  remove: () => Promise<void>;
+};
+
+const NO_MARK: PendingClearMark = { isSet: async () => false, set: async () => undefined, remove: async () => undefined };
+
 const ALL_KEYS = [
   AUTH_CREDENTIAL_KEY,
   LEGACY_ACCESS_KEY,
@@ -114,13 +125,22 @@ function parseRecord(raw: string): AuthCredentialRecord | null {
   }
 }
 
-export function createAuthCredentialStore(storage: AuthCredentialStorage) {
-  async function removeKeys(keys: readonly string[]): Promise<void> {
-    await Promise.allSettled(keys.map((key) => storage.deleteItem(key)));
+export function createAuthCredentialStore(storage: AuthCredentialStorage, pendingClear: PendingClearMark = NO_MARK) {
+  /** 지우고, 지우지 못한 것만 돌려준다. */
+  async function removeKeys(keys: readonly string[]): Promise<string[]> {
+    const results = await Promise.allSettled(keys.map((key) => storage.deleteItem(key)));
+    return keys.filter((_, i) => results[i].status === 'rejected');
   }
 
+  /**
+   * 기기의 토큰을 지운다. 실패하면 한 번 더 지우고, 그래도 남으면 표시를 둔 채 끝내 다음에 켤 때(load) 다시 지운다.
+   * 표시를 먼저 적어 지우는 도중에 앱이 꺼져도 로그인이 되살아나지 않는다. 던지지 않는다.
+   */
   async function clear(): Promise<void> {
-    await removeKeys(ALL_KEYS);
+    await pendingClear.set().catch(() => undefined);
+    const left = await removeKeys(ALL_KEYS);
+    if (left.length > 0 && (await removeKeys(left)).length > 0) return;
+    await pendingClear.remove().catch(() => undefined);
   }
 
   async function save(
@@ -138,6 +158,8 @@ export function createAuthCredentialStore(storage: AuthCredentialStorage) {
       throw new Error('유효한 인증 credential을 저장할 수 없습니다.');
     }
     await storage.setItem(AUTH_CREDENTIAL_KEY, JSON.stringify(record));
+    // 새 로그인이 옛 토큰을 덮었다. 표시가 남으면 다음에 켤 때 이 로그인을 지운다.
+    await pendingClear.remove().catch(() => undefined);
     await removeKeys(LEGACY_KEYS);
     return record;
   }
@@ -163,6 +185,10 @@ export function createAuthCredentialStore(storage: AuthCredentialStorage) {
   }
 
   async function load(): Promise<AuthCredentialRecord | null> {
+    if (await pendingClear.isSet().catch(() => false)) {
+      await clear();
+      return null;
+    }
     const stored = await storage.getItem(AUTH_CREDENTIAL_KEY);
     if (stored !== null) {
       const record = parseRecord(stored);

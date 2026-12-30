@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import ReadingList from '@/components/practice/reading-pane';
 import { setFirstTimeState } from '@/lib/practice/first-time';
@@ -8,6 +9,7 @@ import { ApiError } from '@/lib/api-request';
 import { hasSeenReadingTutorial, hasSeenSpotlight, markReadingTutorialSeen, markSpotlightSeen } from '@/lib/guide-state';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent, updateScriptMeta } from '@/lib/reading/store';
 import type { ScriptCard } from '@/lib/reading/types';
+import { rememberSkeletonHints } from '@/lib/skeleton-hint';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn() };
 let mockFocusEffect: () => void | (() => void) = () => undefined;
@@ -23,7 +25,7 @@ jest.mock('expo-router', () => {
   };
 });
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
-jest.mock('@/lib/api', () => ({ api: { getScriptImport: jest.fn(), listPracticeGroups: jest.fn(() => new Promise(() => undefined)) } }));
+jest.mock('@/lib/api', () => ({ api: { listPracticeGroups: jest.fn(() => new Promise(() => undefined)) } }));
 // 연습 탭 한 페이지의 코칭 구역·단계 동작은 tests/screens/practice-page.test.tsx 가 본다.
 jest.mock('@/components/practice/coaching-pane', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/hooks/scene-coaching', () => ({ startSceneCoaching: jest.fn() }));
@@ -506,4 +508,31 @@ test('빈 목록에서도 대본 같이 만들기는 리딩 모드로 열린다'
   await render(<ReadingList />);
   await fireEvent.press(await screen.findByText('대본 만들기'));
   expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/script-cocreate', params: { mode: 'reading' } });
+});
+
+/** 구분선에는 testID 가 없어 그려진 트리에서 모양(높이 1, 아이콘 24 + 간격 12 만큼 들여쓰기)으로 찾는다. */
+type Tree = { props: { style?: unknown }; children: readonly (Tree | string)[] };
+function dividerCount(node: Tree = screen.root as never): number {
+  const style = StyleSheet.flatten(node.props.style as never) as { height?: number; marginLeft?: number } | undefined;
+  const self = style?.height === 1 && style.marginLeft === 36 ? 1 : 0;
+  return node.children.reduce((sum, child) => sum + (typeof child === 'string' ? 0 : dividerCount(child)), self);
+}
+
+test.each([
+  ['하나뿐이면 구분선이 없다', 1, 0],
+  ['셋이면 행 사이에만 구분선이 있다', 3, 2],
+])('대본이 %s', async (_name, count, dividers) => {
+  const scripts = Array.from({ length: count }, (_, i) => card({ id: `s${i}`, title: `장면 ${i}` }));
+  (listScripts as jest.Mock).mockResolvedValue({ scripts, total_count: count, in_progress_count: 0 });
+  await render(<ReadingList />);
+  await screen.findByText(`장면 ${count - 1}`);
+  expect(dividerCount()).toBe(dividers);
+});
+
+test('받기 전 뼈대도 줄 사이에 같은 구분선이 있다', async () => {
+  rememberSkeletonHints({ reading: 'list', readingRows: 3 });
+  (listScripts as jest.Mock).mockReturnValue(new Promise(() => undefined));
+  await render(<ReadingList />);
+  expect(screen.getByText('업로드한 대본')).toBeOnTheScreen();
+  expect(dividerCount()).toBe(2);
 });

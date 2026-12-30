@@ -1,5 +1,5 @@
-import type { ChallengeCard, EntriesResponse } from './types.ts';
-import { lastWeekResult, pickedEntries } from './week-result.ts';
+import type { EntriesResponse } from './types.ts';
+import { pickedEntries } from './week-result.ts';
 
 /**
  * 이번 주 대사 카드에 틀어 줄 「참여작 예시」 영상 주소(SOMA-920).
@@ -12,21 +12,19 @@ import { lastWeekResult, pickedEntries } from './week-result.ts';
 export type ListEntries = (challengeId: string) => Promise<EntriesResponse>;
 
 export async function loadExampleUrl(args: {
-  ended: readonly ChallengeCard[];
-  featuredId: string | null;
+  /** 지난주(직전 회차) 공식 챌린지. 없으면 null. */
+  lastWeekId: string | null;
+  featuredId: string;
   listEntries: ListEntries;
-  now?: number;
 }): Promise<string | null> {
-  const last = lastWeekResult(args.ended, args.now);
-  if (last && last.id !== args.featuredId) {
+  if (args.lastWeekId && args.lastWeekId !== args.featuredId) {
     try {
-      const picked = pickedEntries((await args.listEntries(last.id)).entries).find((e) => e.playback_url);
+      const picked = pickedEntries((await args.listEntries(args.lastWeekId)).entries).find((e) => e.playback_url);
       if (picked?.playback_url) return picked.playback_url;
     } catch {
       // 지난주 조회가 실패하면 이번 주 참여작으로 넘어간다.
     }
   }
-  if (!args.featuredId) return null;
   const current = await args.listEntries(args.featuredId);
   return current.entries.find((e) => e.playback_url)?.playback_url ?? null;
 }

@@ -132,7 +132,6 @@ test('챌린지: 영상 길이·기간 선택지를 쓰는 순간 읽는다', ()
 test('쓰는 곳은 모듈 상수 대신 getAppConfig/currentVad 를 읽는다', () => {
   assert.match(read('hooks/use-reading-mic.ts'), /createSilenceDetector\(currentVad\(\), Date\.now\(\)\)/);
   assert.match(read('hooks/use-reading-stt.ts'), /createSilenceDetector\(currentVad\(\), Date\.now\(\)\)/);
-  assert.match(read('app/reading/play.tsx'), /currentVad\(\)\.silenceMs/);
   const cocreate = read('app/script-cocreate.tsx');
   // 칩은 화면 언어에 맞춘 cocreateChips() 로 읽는다 — 기본 인자가 getAppConfig() 다(SOMA-1033).
   assert.match(cocreate, /cocreateChips\(\)\.emotions/);

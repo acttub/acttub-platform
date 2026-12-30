@@ -24,6 +24,7 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
+import { useOnMount } from '@/hooks/use-on-mount';
 import { api } from '@/lib/api';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
 import { translate as t } from '@/lib/i18n';
@@ -40,7 +41,7 @@ import {
   isClosed,
   loadCoachSession,
   nextReplyWraps,
-  orderedMessages,
+  visibleMessages,
 } from '@/lib/practice/coach';
 import { splitTimestamps } from '@/lib/practice/coach-timestamps';
 import { clearPractice, getPractice, setContinueOrigin } from '@/lib/practice/session-state';
@@ -49,6 +50,7 @@ import { readingNextLine } from '@/lib/reading/voice-coaching';
 import { COACH_ANSWER_MAX } from '@/lib/practice/types';
 import { hasUnreadableText } from '@/lib/practice/readable-text';
 import { newRequestId } from '@/lib/request-id';
+import { runTask } from '@/lib/run-task';
 import { useReadableInput } from '@/hooks/use-readable-input';
 
 // 네이티브 모듈이 없는 빌드(STT 도입 전 dev client)에서도 화면이 뜨도록 가드해서 로드한다.
@@ -82,6 +84,12 @@ function doneText(reason: CoachConversation['close_reason'] | undefined, hasNote
   return t('coach.doneShort');
 }
 
+/** 화면 밖에서 들고 있는 연습에 이번 답의 대화와 노트를 적는다. 다른 화면이 이어서 읽는다. */
+function keepTurn(practice: NonNullable<ReturnType<typeof getPractice>>, result: CoachTurnResult): void {
+  practice.conversationId = result.conversation.id;
+  practice.note = result.note;
+}
+
 export default function CoachScreen() {
   const params = useLocalSearchParams<{ practiceId?: string | string[]; preview?: string }>();
   const preview = __DEV__ && params.preview === '1';
@@ -113,6 +121,8 @@ function CoachTalk() {
   const keyboardHeight = useKeyboardHeight();
   const keyboardVisible = keyboardHeight > 0;
   const [practice] = useState(() => getPractice());
+  // 그릴 때는 화면 밖 객체의 칸 대신 이 상태를 읽는다. 객체의 칸이 바뀌는 것은 React 가 모른다.
+  const [kept, setKept] = useState(() => ({ started: Boolean(practice?.conversationId), noted: Boolean(practice?.note) }));
   const scrollRef = useRef<ScrollViewInstance>(null);
   /** 지금 질문 칸의 위쪽 y(스크롤 안 기준) — 키보드가 뜨면 이 자리부터 보이게 올린다. */
   const questionY = useRef<number | null>(null);
@@ -125,7 +135,7 @@ function CoachTalk() {
   const startRequestIdRef = useRef<string>(newRequestId());
 
   const [conversation, setConversation] = useState<CoachConversation | null>(null);
-  const messages = useMemo(() => (conversation ? orderedMessages(conversation) : []), [conversation]);
+  const messages = useMemo(() => (conversation ? visibleMessages(conversation) : []), [conversation]);
   const [input, setInput] = useState('');
   // 허용 범위 밖 글자(결합 기호를 쌓은 글 등)는 입력칸에 들어오지 않는다(SOMA-905). 뺀 게 있으면 한 줄 알린다.
   const { onChangeText: changeInput, hint: strippedHint } = useReadableInput(setInput);
@@ -192,8 +202,8 @@ function CoachTalk() {
     (result: CoachTurnResult) => {
       setConversation(result.conversation);
       if (practice) {
-        practice.conversationId = result.conversation.id;
-        practice.note = result.note;
+        keepTurn(practice, result);
+        setKept({ started: true, noted: Boolean(result.note) });
       }
       return isClosed(result.conversation);
     },
@@ -206,23 +216,27 @@ function CoachTalk() {
     setConnecting(true);
     setError(null);
     setStartFailureKind(null);
-    try {
-      const result = await loadCoachSession(api, practice.practiceId, startRequestIdRef.current, practice.conversationId, streamCallbacks);
-      if (!mountedRef.current) return;
-      if (applyResult(result) && result.note && !result.conversation.purpose) goToNote();
-    } catch (e) {
-      if (mountedRef.current) {
-        const failure = coachFailure(e);
-        setStartFailureKind(failure.kind);
-        setError(coachFailureMessage(failure));
-      }
-    } finally {
-      if (mountedRef.current) {
-        setStreamText('');
-        setConnecting(false);
-      }
-      startInFlightRef.current = false;
-    }
+    await runTask(
+      async () => {
+        const result = await loadCoachSession(api, practice.practiceId, startRequestIdRef.current, practice.conversationId, streamCallbacks);
+        if (!mountedRef.current) return;
+        if (applyResult(result) && result.note && !result.conversation.purpose) goToNote();
+      },
+      (e) => {
+        if (mountedRef.current) {
+          const failure = coachFailure(e);
+          setStartFailureKind(failure.kind);
+          setError(coachFailureMessage(failure));
+        }
+      },
+      () => {
+        if (mountedRef.current) {
+          setStreamText('');
+          setConnecting(false);
+        }
+        startInFlightRef.current = false;
+      },
+    );
   }, [applyResult, goToNote, practice, streamCallbacks]);
 
   /** 충돌 뒤 최신 대화를 다시 읽는다. 쓰던 글은 건드리지 않는다. */
@@ -259,32 +273,36 @@ function CoachTalk() {
         setPendingText(trimmed);
         setInput('');
       }
-      try {
-        const result = await api.replyToCoach(
-          buildReplyBody({ conversation, requestId: attempt.requestId, text: trimmed }),
-          streamCallbacks,
-        );
-        if (!mountedRef.current) return;
-        attemptRef.current = null;
-        setInput('');
-        // 대화가 방금 닫혀도 바로 넘기지 않는다 — 마지막 코치 말을 읽고 「코칭 마치기」로 직접 넘어간다.
-        applyResult(result);
-      } catch (e) {
-        if (!mountedRef.current) return;
-        if (shownAsBubble) setInput((was) => (was.trim() ? was : trimmed));
-        const failure = coachFailure(e);
-        setError(coachFailureMessage(failure));
-        // 충돌했거나 이미 닫혔으면 입력을 보존한 채 최신 대화를 다시 읽는다.
-        if (failure.kind === 'conflict' || failure.kind === 'closed') await reloadConversation();
-        if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
-      } finally {
-        sendingRef.current = false;
-        if (mountedRef.current) {
-          setStreamText('');
-          setPendingText(null);
-          setWaiting(false);
-        }
-      }
+      await runTask(
+        async () => {
+          const result = await api.replyToCoach(
+            buildReplyBody({ conversation, requestId: attempt.requestId, text: trimmed }),
+            streamCallbacks,
+          );
+          if (!mountedRef.current) return;
+          attemptRef.current = null;
+          setInput('');
+          // 대화가 방금 닫혀도 바로 넘기지 않는다 — 마지막 코치 말을 읽고 「코칭 마치기」로 직접 넘어간다.
+          applyResult(result);
+        },
+        async (e) => {
+          if (!mountedRef.current) return;
+          if (shownAsBubble) setInput((was) => (was.trim() ? was : trimmed));
+          const failure = coachFailure(e);
+          setError(coachFailureMessage(failure));
+          // 충돌했거나 이미 닫혔으면 입력을 보존한 채 최신 대화를 다시 읽는다.
+          if (failure.kind === 'conflict' || failure.kind === 'closed') await reloadConversation();
+          if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
+        },
+        () => {
+          sendingRef.current = false;
+          if (mountedRef.current) {
+            setStreamText('');
+            setPendingText(null);
+            setWaiting(false);
+          }
+        },
+      );
     },
     [applyResult, closed, conversation, goToNote, practice, reloadConversation, streamCallbacks, waiting],
   );
@@ -297,18 +315,22 @@ function CoachTalk() {
     if (!conversation || waiting || !canContinueConversation(conversation)) return;
     setWaiting(true);
     setError(null);
-    try {
-      const result = await api.continueConversation(conversation.id, conversation.revision);
-      if (!mountedRef.current) return;
-      applyResult(result);
-    } catch (e) {
-      if (!mountedRef.current) return;
-      const failure = coachFailure(e);
-      setError(coachFailureMessage(failure));
-      if (failure.kind === 'conflict') await reloadConversation();
-    } finally {
-      if (mountedRef.current) setWaiting(false);
-    }
+    await runTask(
+      async () => {
+        const result = await api.continueConversation(conversation.id, conversation.revision);
+        if (!mountedRef.current) return;
+        applyResult(result);
+      },
+      async (e) => {
+        if (!mountedRef.current) return;
+        const failure = coachFailure(e);
+        setError(coachFailureMessage(failure));
+        if (failure.kind === 'conflict') await reloadConversation();
+      },
+      () => {
+        if (mountedRef.current) setWaiting(false);
+      },
+    );
   }, [applyResult, conversation, reloadConversation, waiting]);
 
   /** 닫힌 대화에서 다시 코칭하려면 새 회차다 — 「다음 테이크 찍기」로 영상을 새로 고른다(SOMA-672). */
@@ -323,17 +345,21 @@ function CoachTalk() {
     if (!closed) {
       setClosingForVideo(true);
       setError(null);
-      try {
-        const result = await api.replyToCoach(buildReplyBody({ conversation, requestId: newRequestId(), text: COACH_END_WORD }), streamCallbacks);
-        if (!mountedRef.current) return;
-        applyResult(result);
-        if (!isClosed(result.conversation)) throw new Error('not closed');
-      } catch {
-        if (mountedRef.current) setError(t('coach.readingCloseFailed'));
-        return;
-      } finally {
-        if (mountedRef.current) setClosingForVideo(false);
-      }
+      const sent = await runTask(
+        async () => {
+          const result = await api.replyToCoach(buildReplyBody({ conversation, requestId: newRequestId(), text: COACH_END_WORD }), streamCallbacks);
+          if (!mountedRef.current) return;
+          applyResult(result);
+          if (!isClosed(result.conversation)) throw new Error('not closed');
+        },
+        () => {
+          if (mountedRef.current) setError(t('coach.readingCloseFailed'));
+        },
+        () => {
+          if (mountedRef.current) setClosingForVideo(false);
+        },
+      );
+      if (!sent || !mountedRef.current) return;
     }
     setContinueOrigin({ kind: 'group', rootId: practice.rootId, practiceId: practice.practiceId });
     clearPractice();
@@ -347,16 +373,15 @@ function CoachTalk() {
     leaveThen(() => router.replace('/upload'));
   };
 
-  useEffect(() => {
+  useOnMount(() => {
     mountedRef.current = true;
     void startConversation();
     return () => {
       mountedRef.current = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
 
-  useEffect(() => {
+  useOnMount(() => {
     if (!practice) return;
     let alive = true;
     void Promise.resolve()
@@ -368,8 +393,7 @@ function CoachTalk() {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
 
   useEffect(() => {
     const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
@@ -439,7 +463,7 @@ function CoachTalk() {
   const sceneWritten = [practice.scene.situation, practice.scene.character, practice.scene.goal].some((v) => v?.trim());
   // 대화를 열지 못하고 연결만 끊겼으면(pen 「추가 · 끊긴 코칭 이어 하기」) 한 장 안내로 바꾼다. 답한 것은 서버에 남아 있다.
   // 대화 id가 없으면 첫 질문부터 실패한 것이라 「답한 건 저장돼 있어요」가 틀린다.
-  const firstFailed = !practice.conversationId;
+  const firstFailed = !kept.started;
   const interrupted = !!error && !conversation && !waiting && !connecting && (startFailureKind === 'offline' || startFailureKind === 'other');
 
   /** 코치 말 속 「0:12」를 누르면 위 영상을 펼쳐 그 초부터 튼다. */
@@ -573,7 +597,7 @@ function CoachTalk() {
                       <Text style={styles.question}>{withTimestamps(message.text.trim())}</Text>
                     </CoachMessage>
                   </View>
-                ) : message.text.trim() === COACH_END_WORD ? null /* 「마치기」가 보낸 끝 신호 — 내가 쓴 말이 아니라 말풍선으로 두지 않는다(10/26) */ : (
+                ) : (
                   <View
                     key={message.turn_index}
                     testID="coach-bubble-mine"
@@ -611,7 +635,7 @@ function CoachTalk() {
 
           {closed && (
             <>
-              <Text style={styles.doneText}>{doneText(conversation?.close_reason, Boolean(practice.note))}</Text>
+              <Text style={styles.doneText}>{doneText(conversation?.close_reason, kept.noted)}</Text>
               {/* 「대화 이어 가기」는 아래 버튼 줄이 아니라 대화 끝의 옅은 파랑 카드다. */}
               {canContinueConversation(conversation) && (
                 <Pressable
@@ -646,13 +670,13 @@ function CoachTalk() {
                 label={t('coach.readingVideoLater')}
                 phLabel="reading_voice_coach_later"
                 disabled={waiting || closingForVideo}
-                onPress={practice.note ? goToNote : finishWithoutNote}
+                onPress={kept.noted ? goToNote : finishWithoutNote}
               />
             ) : (
               <PrimaryButton
-                label={practice.note ? t('coach.seeSummary') : t('coach.finishBtn')}
+                label={kept.noted ? t('coach.seeSummary') : t('coach.finishBtn')}
                 phLabel="coach_finish"
-                onPress={practice.note ? goToNote : finishWithoutNote}
+                onPress={kept.noted ? goToNote : finishWithoutNote}
               />
             )}
           </CtaBar>

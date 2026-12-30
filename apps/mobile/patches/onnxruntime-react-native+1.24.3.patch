@@ -1,7 +1,34 @@
 diff --git a/node_modules/onnxruntime-react-native/android/build.gradle b/node_modules/onnxruntime-react-native/android/build.gradle
+index 41b4359..14285f0 100644
 --- a/node_modules/onnxruntime-react-native/android/build.gradle
 +++ b/node_modules/onnxruntime-react-native/android/build.gradle
-@@ -247,10 +247,7 @@ dependencies {
+@@ -83,19 +83,23 @@ android {
+       cmake {
+         cppFlags "-O2 -frtti -fexceptions -Wall -Wno-unused-variable -fstack-protector-all"
+         if (REACT_NATIVE_MINOR_VERSION >= 71) {
++          // acttub: ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES 는 libonnxruntimejsi.so 를 16KB 페이지로 맞춘다. 빠지면 16KB 기기(안드로이드 15+)에서
++          // 앱이 켜지자마자 죽는다.
+           // fabricjni required c++_shared
+           arguments "-DANDROID_STL=c++_shared",
+             "-DNODE_MODULES_DIR=${nodeModules}",
+             "-DORT_EXTENSIONS_ENABLED=${ortExtensionsEnabled}",
+             "-DREACT_NATIVE_VERSION=${REACT_NATIVE_VERSION}",
+             "-DUSE_QNN=${useQnn}",
+-            "-DUSE_NNAPI=${!useQnn}"
++            "-DUSE_NNAPI=${!useQnn}",
++            "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+         } else {
+           arguments "-DNODE_MODULES_DIR=${nodeModules}",
+             "-DORT_EXTENSIONS_ENABLED=${ortExtensionsEnabled}",
+             "-DREACT_NATIVE_VERSION=${REACT_NATIVE_VERSION}",
+             "-DUSE_QNN=${useQnn}",
+-            "-DUSE_NNAPI=${!useQnn}"
++            "-DUSE_NNAPI=${!useQnn}",
++            "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+         }
+         abiFilters (*reactNativeArchitectures())
+       }
+@@ -247,10 +251,7 @@ dependencies {
      extractLibs "com.microsoft.onnxruntime:onnxruntime-android:latest.integration@aar"
    }
  
@@ -13,6 +40,57 @@ diff --git a/node_modules/onnxruntime-react-native/android/build.gradle b/node_m
  
    // By default it will just include onnxruntime full aar package
    if (ortExtensionsEnabled) {
+diff --git a/node_modules/onnxruntime-react-native/android/src/main/java/ai/onnxruntime/reactnative/OnnxruntimeModule.java b/node_modules/onnxruntime-react-native/android/src/main/java/ai/onnxruntime/reactnative/OnnxruntimeModule.java
+index c362e6a..9c24869 100644
+--- a/node_modules/onnxruntime-react-native/android/src/main/java/ai/onnxruntime/reactnative/OnnxruntimeModule.java
++++ b/node_modules/onnxruntime-react-native/android/src/main/java/ai/onnxruntime/reactnative/OnnxruntimeModule.java
+@@ -47,11 +47,13 @@ public class OnnxruntimeModule extends ReactContextBaseJavaModule {
+     try {
+       System.loadLibrary("onnxruntimejsi");
+       JavaScriptContextHolder jsContext = getReactApplicationContext().getJavaScriptContextHolder();
++      // acttub: New Architecture 에는 CatalystInstance 가 없다. ReactContext 가 같은 값을 바로 준다.
+       CallInvokerHolderImpl jsCallInvokerHolder =
+-        (CallInvokerHolderImpl) getReactApplicationContext().getCatalystInstance().getJSCallInvokerHolder();
++        (CallInvokerHolderImpl) getReactApplicationContext().getJSCallInvokerHolder();
+       nativeInstall(jsContext.get(), jsCallInvokerHolder);
+       return true;
+     } catch (Exception e) {
++      android.util.Log.e("Onnxruntime", "install() failed", e);
+       return false;
+     }
+   }
+diff --git a/node_modules/onnxruntime-react-native/dist/commonjs/binding.js b/node_modules/onnxruntime-react-native/dist/commonjs/binding.js
+index b5ca0ca..cfbc0a2 100644
+--- a/node_modules/onnxruntime-react-native/dist/commonjs/binding.js
++++ b/node_modules/onnxruntime-react-native/dist/commonjs/binding.js
+@@ -8,8 +8,8 @@ var _reactNative = require("react-native");
+ // Copyright (c) Microsoft Corporation. All rights reserved.
+ // Licensed under the MIT License.
+ 
+-const Module = exports.Module = _reactNative.NativeModules.Onnxruntime;
+-if (typeof globalThis.OrtApi === 'undefined') {
++const Module = exports.Module = _reactNative.NativeModules.Onnxruntime ?? _reactNative.TurboModuleRegistry.get('Onnxruntime');
++if (Module && typeof globalThis.OrtApi === 'undefined') {
+   Module.install();
+ }
+ const OrtApi = exports.OrtApi = globalThis.OrtApi ?? new Proxy({}, {
+diff --git a/node_modules/onnxruntime-react-native/dist/module/binding.js b/node_modules/onnxruntime-react-native/dist/module/binding.js
+index e1bca3a..96cbbee 100644
+--- a/node_modules/onnxruntime-react-native/dist/module/binding.js
++++ b/node_modules/onnxruntime-react-native/dist/module/binding.js
+@@ -3,9 +3,9 @@
+ // Copyright (c) Microsoft Corporation. All rights reserved.
+ // Licensed under the MIT License.
+ 
+-import { NativeModules } from 'react-native';
+-export const Module = NativeModules.Onnxruntime;
+-if (typeof globalThis.OrtApi === 'undefined') {
++import { NativeModules, TurboModuleRegistry } from 'react-native';
++export const Module = NativeModules.Onnxruntime ?? TurboModuleRegistry.get('Onnxruntime');
++if (Module && typeof globalThis.OrtApi === 'undefined') {
+   Module.install();
+ }
+ export const OrtApi = globalThis.OrtApi ?? new Proxy({}, {
 diff --git a/node_modules/onnxruntime-react-native/ios/OnnxruntimeModule.mm b/node_modules/onnxruntime-react-native/ios/OnnxruntimeModule.mm
 index 8155f92..8007c07 100644
 --- a/node_modules/onnxruntime-react-native/ios/OnnxruntimeModule.mm
@@ -47,3 +125,47 @@ index 8155f92..8007c07 100644
      if (jsiRuntime == nil) {
        return @false;
      }
+diff --git a/node_modules/onnxruntime-react-native/lib/binding.ts b/node_modules/onnxruntime-react-native/lib/binding.ts
+index f5963a0..8c9d297 100644
+--- a/node_modules/onnxruntime-react-native/lib/binding.ts
++++ b/node_modules/onnxruntime-react-native/lib/binding.ts
+@@ -1,16 +1,17 @@
+ // Copyright (c) Microsoft Corporation. All rights reserved.
+ // Licensed under the MIT License.
+ 
+-import { NativeModules } from 'react-native';
++import { NativeModules, TurboModuleRegistry } from 'react-native';
+ import type { OrtApi as OrtApiType } from './api';
+ 
+-export const Module = NativeModules.Onnxruntime;
++// acttub: New Architecture 의 안드로이드에서는 NativeModules 로 찾으면 비어 있어 TurboModuleRegistry 로 찾는다.
++export const Module = NativeModules.Onnxruntime ?? TurboModuleRegistry.get('Onnxruntime');
+ 
+ declare global {
+   var OrtApi: OrtApiType; // eslint-disable-line no-var
+ }
+ 
+-if (typeof globalThis.OrtApi === 'undefined') {
++if (Module && typeof globalThis.OrtApi === 'undefined') {
+   Module.install();
+ }
+ 
+diff --git a/node_modules/onnxruntime-react-native/react-native.config.js b/node_modules/onnxruntime-react-native/react-native.config.js
+new file mode 100644
+index 0000000..5bfda65
+--- /dev/null
++++ b/node_modules/onnxruntime-react-native/react-native.config.js
+@@ -0,0 +1,13 @@
++// acttub: 이 파일이 없으면 Expo 자동 연결이 안드로이드의 OnnxruntimePackage 를 등록하지 않아 앱이 켜지자마자 죽는다. 공식 저장소의
++// 파일과 같은 내용이다(js/react_native/react-native.config.js).
++module.exports = {
++  dependency: {
++    platforms: {
++      android: {
++        packageImportPath: 'import ai.onnxruntime.reactnative.OnnxruntimePackage;',
++        packageInstance: 'new OnnxruntimePackage()',
++      },
++      ios: {},
++    },
++  },
++};

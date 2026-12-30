@@ -5,6 +5,7 @@ import {
   CAPTION_MAX,
   type CreateEntryBody,
   type EntryVisibility,
+  type MyEntryCard,
 } from './types.ts';
 
 /**
@@ -12,8 +13,7 @@ import {
  * 비공개로 저장한다.
  *
  * 공개 범위는 올리기 화면에서 **명시적으로** 고른다(미리 선택 없음) — 고르기 전에는 버튼이
- * 켜지지 않는다. 공개로 올릴 때는 다른 참여자의 AI 리포트 비교에 쓰일 수 있다는 것을 한 줄
- * 알린다. 같은 시도의 재전송은 같은 요청 id 라 참여작이 하나다.
+ * 켜지지 않는다. 같은 시도의 재전송은 같은 요청 id 라 참여작이 하나다.
  */
 function codePoints(value: string): number {
   return [...value].length;
@@ -132,14 +132,15 @@ export function entryFailureMessage(failure: EntryFailure): string {
 
 /**
  * 얼굴 모자이크 상태를 본인에게 알리는 한 줄(SOMA-809). 모자이크를 끈 참여작이나 준비된 것은 알릴 것이 없다.
- * 만드는 중·실패는 다른 사람에게 아직 보이지 않는다는 뜻이다.
+ * 만드는 중·실패는 다른 사람에게 아직 보이지 않는다는 뜻이다. 얼굴을 못 찾아 멈춘 것(no_face)은 원본으로 공개할지 묻는다 —
+ * 공개로 올린 것만 묻고, 나만 보기는 공개로 바꾼 뒤에 묻는다.
  */
-export function mosaicNotice(entry: {
-  face_mosaic?: boolean;
-  mosaic_status?: string | null;
-}): 'pending' | 'failed' | null {
+export function mosaicNotice(
+  entry: Partial<Pick<MyEntryCard, 'face_mosaic' | 'mosaic_status' | 'mosaic_failure' | 'category'>>,
+): 'pending' | 'failed' | 'no_face' | null {
   if (!entry.face_mosaic) return null;
   if (entry.mosaic_status === 'pending') return 'pending';
+  if (entry.mosaic_failure === 'no_face') return entry.category === 'public' ? 'no_face' : null;
   if (entry.mosaic_status === 'failed') return 'failed';
   return null;
 }

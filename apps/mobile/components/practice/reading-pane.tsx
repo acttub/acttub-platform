@@ -1,5 +1,4 @@
 import Feather from '@expo/vector-icons/Feather';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
@@ -22,7 +21,6 @@ import { lastNotePracticeId, sceneTitle } from '@/lib/practice/groups';
 import { coachGroupFor, knownSceneTakes, lastHandledScript, loadSceneTakes, practiceStepOf, type PracticeStep, type SceneTakes } from '@/lib/practice/scene-takes';
 import type { PracticeGroup } from '@/lib/practice/types';
 import { SpotlightGuide, type SpotlightStep } from '@/components/spotlight-guide';
-import { SplitJobRow } from '@/components/reading/split-job-row';
 import { BandGradient } from '@/components/ui/band-gradient';
 import { Button } from '@/components/ui/buttons';
 import { InlineEmpty } from '@/components/ui/inline-empty';
@@ -33,7 +31,6 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
 import { useSpotlightTarget } from '@/hooks/use-spotlight-target';
-import { useSplitJobs } from '@/hooks/use-split-jobs';
 import { hasSeenReadingTutorial, hasSeenSpotlight, markReadingTutorialSeen, markSpotlightSeen } from '@/lib/guide-state';
 import { skipsReadingTabGuide } from '@/lib/returning-account';
 import { TARGET } from '@/lib/spotlight-targets';
@@ -45,7 +42,7 @@ import { useTabBarSpace } from '@/components/ui/tab-bar';
 import { myCharactersLabel } from '@/lib/reading/script-cards';
 import { resumeSessionOf } from '@/lib/reading/redesign-748';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
-import { lastRead, rememberRead } from '@/lib/last-reads';
+import { lastRead, readGeneration, rememberReadIfCurrent } from '@/lib/last-reads';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent } from '@/lib/reading/store';
 import type { ScriptCard, ScriptListResponse, SessionCard } from '@/lib/reading/types';
 import { isKorean, translate as t } from '@/lib/i18n';
@@ -53,6 +50,7 @@ import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
 import type { GestureResponderEvent } from 'react-native';
 
 import { pt } from '@/components/ui/anchored-menu';
+import { MaterialIcon } from '@/components/ui/material-icon';
 
 /**
  * 내 대본 목록(R00, reading.script). 서버 목록이 정본이다 — 최근 고친 순, 머리 "전체 N개 · 연습 중 M개",
@@ -127,8 +125,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   /** 「다음 할 일」 카드(예전 「이전에 하던 데부터」 카드와 같은 모양) — 마지막으로 다룬 대본의 다음 단계. */
   // 지난번 카드를 먼저 보인다 — 목록을 받고 회차까지 받은 뒤에 카드가 끼어들어 목록이 밀렸다(11/3 폰 QA).
   const [resume, setResumeState] = useState<NextCard | null>(() => asNextCard(lastRead<unknown>('readingResume')));
-  const setResume = useCallback((next: NextCard | null) => {
-    rememberRead('readingResume', next);
+  const setResume = useCallback((next: NextCard | null, askedAt: number) => {
+    rememberReadIfCurrent('readingResume', next, askedAt);
     setResumeState(next);
   }, []);
   /** 이번에 들어와 load()가 권할 대본을 정했는지. 그 전에는 목록이 있어도 권유 말풍선을 회색으로 둔다 — resume 이 비어 있는 것은
@@ -209,6 +207,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
 
   const load = useCallback(async (keyword: string) => {
     const mine = ++generation.current;
+    const askedAt = readGeneration();
     setError(null);
     try {
       const next = await listScripts(keyword);
@@ -219,7 +218,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
       const candidate = keyword.trim() ? null : lastHandledScript(next.scripts, sceneTakes);
       if (!candidate) {
         if (!keyword.trim() && mine === generation.current) {
-          setResume(null);
+          setResume(null, askedAt);
           setSuggestDecided(true);
         }
       } else {
@@ -233,10 +232,10 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         // 그 대본의 회차를 받아 둔 게 있으면 먼저 카드를 그리고, 새로 받은 답으로 맞춘다.
         const known = lastRead<{ sessions: SessionCard[] }>(`readingSessions:${candidate.id}`)?.sessions;
         const knownCard = known ? cardOf(known) : null;
-        if (knownCard && mine === generation.current) setResume(knownCard);
+        if (knownCard && mine === generation.current) setResume(knownCard, askedAt);
         const card = cardOf(await listSessions(candidate.id).catch(() => known ?? []));
         if (mine === generation.current) {
-          setResume(card);
+          setResume(card, askedAt);
           setSuggestDecided(true);
         }
       }
@@ -256,8 +255,6 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
     await load(q);
     setRefreshing(false);
   };
-
-  const splitJobs = useSplitJobs(() => load(q));
 
   useFocusEffect(
     useCallback(() => {
@@ -435,7 +432,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const voiceBar = (
     cloudVoice.status?.available ? (
       <View style={styles.voiceBar}>
-        <MaterialCommunityIcons name="waveform" size={18} color={palette.blue} />
+        <MaterialIcon name="waveform" size={18} color={palette.blue} />
         <Text style={styles.voiceText} numberOfLines={2}>
           {t('cloudVoice.bannerLabel')}
         </Text>
@@ -512,9 +509,6 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
           </View>
           {voiceBar}
           <View style={styles.entryCards}>
-            {splitJobs.rows.map((job) => (
-              <SplitJobRow key={job.importId} job={job} card onDismiss={splitJobs.dismiss} />
-            ))}
             {ENTRY_CHOICES.map((c) => (
               <Pressable
                 key={c.key}
@@ -530,7 +524,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                     <Image source={ENTRY_ART[c.key]} style={styles.entryArtImg} resizeMode="contain" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                   ) : (
                     <View style={styles.entryTile}>
-                      <MaterialCommunityIcons name="auto-fix" size={26} color={palette.onAccent} />
+                      <MaterialIcon name="auto-fix" size={26} color={palette.onAccent} />
                     </View>
                   )}
                 </View>
@@ -584,7 +578,6 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
           </View>
           <View style={styles.list}>
             {[
-              ...(searching ? [] : splitJobs.rows.map((job) => <SplitJobRow key={`job-${job.importId}`} job={job} onDismiss={splitJobs.dismiss} />)),
               ...scripts.map((s) => {
                 // 줄 아래 상태 한 줄과 오른쪽 「다음 할 일」 글자 버튼 — 배역을 고른 적도 찍은 적도 없는 새 대본은 둘 다 없다.
                 const step = practiceStepOf(s, takes[s.id]);
@@ -596,6 +589,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                 const busy = sceneStart.opening === s.id;
                 return (
                   <Pressable
+                    ph-label="reading_script_row"
                     key={s.id}
                     style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                     onPress={() => void open(s)}

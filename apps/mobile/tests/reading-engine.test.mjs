@@ -39,7 +39,7 @@ const modules = {
   '../voice-capability.ts': `const s=globalThis.__readingEngineTest;
     export async function readAppVoiceSupport(){return s.unsupported ? {unsupported:true,noticed:false} : {unsupported:false};}`,
   './helper.native.js': `const s=globalThis.__readingEngineTest;
-    export const loadOnnx=async()=>{ s.loads=(s.loads??0)+1; if(s.loadFails) throw new Error('bad model'); return {}; };
+    export const loadOnnx=async()=>{ s.loads=(s.loads??0)+1; if(s.loadFails) throw new Error('bad model'); return { release: async()=>{ s.released=(s.released??0)+1; } }; };
     export const loadVoiceStyleFromObjects=styles=>styles[0];
     export const writeWavFile=samples=>new Uint8Array(samples);
     export class UnicodeProcessor{}
@@ -63,6 +63,8 @@ const voiceSet = await import('../lib/reading/voice-set.ts');
 const { speechScriptFileName } = await import('../lib/reading/tts/speech-file.ts');
 const playbackRate = await import('../lib/reading/tts/playback-rate.ts');
 const flush = () => new Promise(resolve => setImmediate(resolve));
+/** 이 대본은 기기 목소리로 읽는다. */
+const onDevice = Promise.resolve(true);
 
 beforeEach(async () => {
   engine._reset();
@@ -203,21 +205,21 @@ test('준비 진행: 먼저 시작한 준비를 나중에 온 화면도 함께 �
 test('미리 받기: Wi-Fi 에서만 받고, 진행 중인 준비와 한 번의 받기를 나눠 쓴다', async () => {
   engine._reset(); state.downloads=0;
   state.network='cellular';
-  await engine.prepareInBackground();
+  await engine.prepareInBackground(onDevice);
   assert.equal(state.downloads,0);
   assert.equal(engine.isReady(),false);
 
   state.network='unknown';
-  await engine.prepareInBackground();
+  await engine.prepareInBackground(onDevice);
   assert.equal(state.downloads,0);
 
   state.network='wifi';
   let release;
   state.downloadGate=new Promise(resolve=>{release=resolve;});
-  const prefetch=engine.prepareInBackground();
+  const prefetch=engine.prepareInBackground(onDevice);
   await flush(); await flush();
   const screen=engine.ensureReady();
-  const again=engine.prepareInBackground();
+  const again=engine.prepareInBackground(onDevice);
   release();
   await Promise.all([prefetch,screen,again]);
   assert.equal(state.downloads,1);
@@ -228,7 +230,7 @@ test('미리 준비: 이미 받아 둔 모델은 Wi-Fi 가 아니어도 메모�
   engine._reset(); state.downloads=0; state.loads=0;
   state.present=true;
   state.network='cellular';
-  await engine.prepareInBackground();
+  await engine.prepareInBackground(onDevice);
   assert.equal(engine.isReady(),true); // 첫 탭 전에 이미 올라가 있다
   assert.equal(state.loads,1); // 가짜 assets 의 MODEL_KINDS 는 1개다
 
@@ -236,7 +238,7 @@ test('미리 준비: 이미 받아 둔 모델은 Wi-Fi 가 아니어도 메모�
   engine._reset(); state.loads=0;
   let release;
   state.downloadGate=new Promise(resolve=>{release=resolve;});
-  const prefetch=engine.prepareInBackground();
+  const prefetch=engine.prepareInBackground(onDevice);
   await flush(); await flush();
   const firstTap=engine.ensureReady();
   release();
@@ -245,20 +247,71 @@ test('미리 준비: 이미 받아 둔 모델은 Wi-Fi 가 아니어도 메모�
   assert.equal(state.loads,1);
 });
 
+test('미리 받기: 고품질 목소리로 읽을 대본이면 새로 받지 않지만, 받아 둔 모델은 올린다', async () => {
+  engine._reset(); state.downloads=0;
+  await engine.prepareInBackground(Promise.resolve(false));
+  assert.equal(state.downloads,0);
+  assert.equal(engine.isReady(),false);
+
+  state.present=true;
+  await engine.prepareInBackground(new Promise(() => {})); // 받아 둔 기기는 서버 답을 기다리지 않는다
+  assert.equal(engine.isReady(),true);
+});
+
+test('목소리를 쓰는 화면이 모두 닫히면 잠시 뒤 모델을 메모리에서 놓고, 그 전에 다시 열면 그대로 쓴다', async () => {
+  state.released=0; state.loads=0;
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const leaveRange=engine.hold();
+    const leavePlay=engine.hold();
+    leavePlay(); leavePlay(); // 두 번 놓아도 한 번으로 센다
+    mock.timers.tick(engine.UNLOAD_AFTER_MS);
+    await flush();
+    assert.equal(engine.isReady(),true); // 아래 화면이 아직 붙잡고 있다
+
+    leaveRange();
+    mock.timers.tick(engine.UNLOAD_AFTER_MS-1);
+    const back=engine.hold();
+    mock.timers.tick(engine.UNLOAD_AFTER_MS);
+    await flush();
+    assert.equal(engine.isReady(),true);
+
+    // 만드는 중이면 다 만든 뒤에 놓는다.
+    let made;
+    state.gate=new Promise(resolve=>{made=resolve;});
+    const line=engine.synthesize('가지 마','script','F2');
+    await flush();
+    back();
+    mock.timers.tick(engine.UNLOAD_AFTER_MS);
+    await flush();
+    assert.equal(state.released,0);
+    made();
+    assert.match(await line,/^file:/);
+    await flush();
+    assert.equal(engine.isReady(),false);
+    assert.equal(state.released,1);
+  } finally {
+    mock.timers.reset();
+  }
+  await engine.ensureReady();
+  assert.equal(engine.isReady(),true);
+  assert.equal(state.loads,1);
+});
+
 test('미리 받기: 받을 때 실패는 삼킨다', async () => {
   engine._reset(); state.downloads=0;
   state.downloadError=new Error('offline');
-  await engine.prepareInBackground(); // 던지지 않는다
+  await engine.prepareInBackground(onDevice); // 던지지 않는다
   assert.equal(engine.isReady(),false);
 });
 
 test('미리 받기: 앱 목소리를 못 쓰는 기기로 표시됐으면 Wi-Fi 여도 받지 않고, 받아 둔 모델도 올리지 않는다', async () => {
   engine._reset(); state.downloads=0;
   state.unsupported=true;
-  await engine.prepareInBackground();
+  await engine.prepareInBackground(onDevice);
   assert.equal(state.downloads,0);
   state.present=true;
-  await engine.prepareInBackground();
+  await engine.prepareInBackground(onDevice);
   assert.equal(engine.isReady(),false);
 });
 
@@ -288,6 +341,43 @@ test('재생기가 실패를 알리면 기다리지 않고 playback 실패로 �
   player.listener({ isLoaded: false, didJustFinish: false, playbackState: 'failed', duration: 0 });
   await assert.rejects(playback, (e) => e.kind === 'playback');
   assert.equal(player.listener, null);
+});
+
+test('재생이 밖에서 끊기면(전화·이어폰 뽑힘) 알리고, 실패가 아니라 끝난 것으로 돌아온다', async () => {
+  const playing = { isLoaded: true, didJustFinish: false, playing: true, isBuffering: false, timeControlStatus: 'playing', currentTime: 1, duration: 4 };
+  const cut = { ...playing, playing: false, timeControlStatus: 'paused' };
+  let cuts = 0;
+  const off = engine.onPlaybackCut(() => { cuts += 1; });
+  try {
+    const playback = engine.play('file:///line.wav');
+    state.players.at(-1).listener(playing);
+    state.players.at(-1).listener({ ...cut, timeControlStatus: 'waitingToPlayAtSpecifiedRate', isBuffering: true });
+    assert.equal(cuts, 0, '버퍼를 채우는 중은 끊긴 것이 아니다');
+    state.players.at(-1).listener(cut);
+    await playback;
+    assert.equal(cuts, 1);
+
+    // 끝 무렵의 멈춤 상태는 끝난 것이다(iOS).
+    let finished = false;
+    const last = engine.play('file:///line.wav').then(() => { finished = true; });
+    state.players.at(-1).listener(playing);
+    state.players.at(-1).listener({ ...cut, currentTime: 3.9 });
+    await flush();
+    assert.equal(cuts, 1);
+    assert.equal(finished, false);
+    state.players.at(-1).listener({ ...cut, currentTime: 4, didJustFinish: true });
+    await last;
+
+    // 화면이 멈춤으로 바꾸며 stop() 을 부르면 두 번 끝내지 않는다.
+    const offStop = engine.onPlaybackCut(() => engine.stop());
+    const stopped = engine.play('file:///line.wav');
+    state.players.at(-1).listener(playing);
+    state.players.at(-1).listener(cut);
+    await stopped;
+    offStop();
+  } finally {
+    off();
+  }
 });
 
 test('정해진 시간 안에 재생이 시작되지 않으면 소리 없이 갇히지 않고 playback 실패로 끝낸다', async () => {

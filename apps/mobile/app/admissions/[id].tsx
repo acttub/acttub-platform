@@ -1,7 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,7 +23,6 @@ import {
   formatSeconds,
   groupTips,
   isOpen,
-  localDate,
   periodText,
   weightBars,
   DISCIPLINE_LABEL,
@@ -36,6 +34,8 @@ import {
   type AdmissionsResponse,
   type AdmissionUniversity,
 } from '@/lib/admissions';
+import { kstDayKey } from '@/lib/kst';
+import { openExternal } from '@/lib/open-external';
 
 /**
  * 대학 한 곳의 입시 정보 전부. 목록에서 카드를 눌러 들어온다.
@@ -60,7 +60,7 @@ export default function UniversityDetailScreen() {
   useEffect(load, [id]);
 
   const university = payload?.universities[0] ?? null;
-  const today = localDate();
+  const today = kstDayKey();
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -120,7 +120,7 @@ function UniversityHeader({ university }: { university: AdmissionUniversity }) {
       </View>
       <View style={styles.row}>
         {university.region && <Text style={styles.region}>{university.region}</Text>}
-        <Pressable onPress={() => void Linking.openURL(university.admission_url)}>
+        <Pressable onPress={() => void openExternal(university.admission_url)}>
           <Text style={styles.link}>입학처 원문 ↗</Text>
         </Pressable>
       </View>
@@ -222,7 +222,7 @@ function NoticeCard({ notice, today }: { notice: AdmissionNotice; today: string 
       {notice.note && <Text style={styles.dimSmall}>{notice.note}</Text>}
 
       {notice.source_url && (
-        <Pressable onPress={() => void Linking.openURL(notice.source_url as string)}>
+        <Pressable onPress={() => void openExternal(notice.source_url)}>
           <Text style={styles.link}>원문 공고 보기 ↗</Text>
         </Pressable>
       )}
@@ -366,7 +366,7 @@ function TipList({ tips }: { tips: AdmissionTip[] }) {
                 </Text>
                 {tip.host && <Text style={styles.tipHost}>{tip.host}</Text>}
                 {tip.source_url && (
-                  <Pressable onPress={() => void Linking.openURL(tip.source_url as string)}>
+                  <Pressable onPress={() => void openExternal(tip.source_url)}>
                     <Text style={styles.tipLink}>출처 ↗</Text>
                   </Pressable>
                 )}
@@ -390,9 +390,10 @@ function ResourceList({ resources }: { resources: AdmissionResource[] }) {
       </Text>
       {resources.map((resource) => (
         <Pressable
+          ph-label="admission_resource"
           key={resource.url}
           style={styles.resource}
-          onPress={() => void Linking.openURL(resource.url)}>
+          onPress={() => void openExternal(resource.url)}>
           <View style={styles.row}>
             <View
               style={[

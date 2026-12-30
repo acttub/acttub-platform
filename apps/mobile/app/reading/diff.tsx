@@ -1,21 +1,20 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
-import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { disposeAudioPlayer } from '@/lib/audio-dispose';
 import { palette } from '@/constants/palette';
 import { DiffText } from '@/components/diff-text';
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { Button } from '@/components/ui/buttons';
 import { MASCOT } from '@/components/ui/mascot';
+import { useAppDialog } from '@/components/app-dialog';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { radius, space, type } from '@/constants/tokens';
+import { useRecordingPlayer } from '@/hooks/use-recording-player';
 import { latestRecordings } from '@/lib/reading/recording-plan';
 import { onRecordingQueueChange } from '@/lib/reading/recording-runner';
-import { isPlaybackExpired } from '@/lib/reading/session-cards';
 import { directionLabel, flowRows } from '@/lib/reading/session-results';
 import { fetchSession, getCurrent, getLastRunReview } from '@/lib/reading/store';
 import type { SessionRecording } from '@/lib/reading/types';
@@ -32,9 +31,7 @@ export default function ReadingDiff() {
   const script = getCurrent();
   const review = getLastRunReview();
   const [recordings, setRecordings] = useState<SessionRecording[]>([]);
-  const [playingLine, setPlayingLine] = useState<string | null>(null);
-  const playerRef = useRef<AudioPlayer | null>(null);
-  const mounted = useRef(true);
+  const { alert, dialog } = useAppDialog();
 
   const latest = useMemo(() => latestRecordings(recordings), [recordings]);
 
@@ -47,49 +44,19 @@ export default function ReadingDiff() {
     if (!review) return [];
     const detail = await fetchSession(review.sessionId);
     if (!detail) return [];
-    if (mounted.current) setRecordings(detail.recordings);
+    setRecordings(detail.recordings);
     return detail.recordings;
   }, [review]);
 
   useEffect(() => {
-    mounted.current = true;
     void load();
-    const off = onRecordingQueueChange(() => void load());
-    return () => {
-      mounted.current = false;
-      off();
-      disposeAudioPlayer(playerRef.current);
-      playerRef.current = null;
-    };
+    return onRecordingQueueChange(() => void load());
   }, [load]);
 
-  const stop = () => {
-    disposeAudioPlayer(playerRef.current);
-    playerRef.current = null;
-    setPlayingLine(null);
-  };
-
-  const recordingOf = (lineId: string) => latest.get(lineId) ?? null;
-
-  const play = async (lineId: string) => {
-    if (playingLine === lineId) {
-      stop();
-      return;
-    }
-    let rec = recordingOf(lineId);
-    if (!rec) return;
-    // 재생 주소는 10분 서명이라 만료됐으면 회차를 다시 조회해 그 응답의 주소로 튼다.
-    if (isPlaybackExpired(rec)) rec = latestRecordings(await load()).get(lineId) ?? null;
-    if (!rec?.playback_url || !mounted.current) return;
-    stop();
-    const player = createAudioPlayer({ uri: rec.playback_url });
-    playerRef.current = player;
-    player.addListener('playbackStatusUpdate', (status) => {
-      if (status.didJustFinish && playerRef.current === player && mounted.current) setPlayingLine(null);
-    });
-    player.play();
-    setPlayingLine(lineId);
-  };
+  const { playingKey, toggle } = useRecordingPlayer({
+    refresh: load,
+    onFailed: () => void alert({ title: t('reading.myRecording'), message: t('reading.playbackFailed') }),
+  });
 
   if (!script || !review) {
     return <ReadingNoScript />;
@@ -101,41 +68,44 @@ export default function ReadingDiff() {
   }
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
-      {/* pen R9.26(10/24 지성 스타일) — 위에 몇 줄을 다르게 말했는지, 다르게 말한 줄만 파란 테두리 카드. */}
-      <Text style={styles.count}>{t('reading.diffCount', { count: rows.filter((row) => row.different).length })}</Text>
-      {rows.map((row) => {
-        if (row.line.type !== 'dialogue') {
-          return <Text key={row.lineId} style={styles.direction}>{row.line.type === 'direction' ? directionLabel(row.line.text) : row.line.text}</Text>;
-        }
-        if (!row.different) {
+    <>
+      <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
+        {/* pen R9.26(10/24 지성 스타일) — 위에 몇 줄을 다르게 말했는지, 다르게 말한 줄만 파란 테두리 카드. */}
+        <Text style={styles.count}>{t('reading.diffCount', { count: rows.filter((row) => row.different).length })}</Text>
+        {rows.map((row) => {
+          if (row.line.type !== 'dialogue') {
+            return <Text key={row.lineId} style={styles.direction}>{row.line.type === 'direction' ? directionLabel(row.line.text) : row.line.text}</Text>;
+          }
+          if (!row.different) {
+            return (
+              <View key={row.lineId} style={styles.row}>
+                <Text style={[styles.role, row.mine && styles.roleMine]}>{row.line.role}</Text>
+                <Text style={styles.text}>{row.line.text}</Text>
+              </View>
+            );
+          }
+          const rec = latest.get(row.lineId);
+          const playing = playingKey === row.lineId;
           return (
-            <View key={row.lineId} style={styles.row}>
-              <Text style={[styles.role, row.mine && styles.roleMine]}>{row.line.role}</Text>
-              <Text style={styles.text}>{row.line.text}</Text>
+            <View key={row.lineId} style={[styles.row, styles.rowDifferent]}>
+              <View style={styles.rowHead}>
+                <Text style={styles.roleCard}>{row.line.role}</Text>
+                {!!rec?.playback_url && (
+                  <Button
+                    size="sm"
+                    label={t('reading.myRecording')}
+                    icon={<Feather name={playing ? 'square' : 'play'} size={14} color={palette.blueDeep} />}
+                    onPress={() => toggle(row.lineId, rec)}
+                  />
+                )}
+              </View>
+              <DiffText text={row.line.text} different={row.different} textStyle={styles.textCard} saidLabel={t('reading.diffSaidLabel')} />
             </View>
           );
-        }
-        const rec = recordingOf(row.lineId);
-        const playing = playingLine === row.lineId;
-        return (
-          <View key={row.lineId} style={[styles.row, styles.rowDifferent]}>
-            <View style={styles.rowHead}>
-              <Text style={styles.roleCard}>{row.line.role}</Text>
-              {!!rec?.playback_url && (
-                <Button
-                  size="sm"
-                  label={t('reading.myRecording')}
-                  icon={<Feather name={playing ? 'square' : 'play'} size={14} color={palette.blueDeep} />}
-                  onPress={() => void play(row.lineId)}
-                />
-              )}
-            </View>
-            <DiffText text={row.line.text} different={row.different} textStyle={styles.textCard} saidLabel={t('reading.diffSaidLabel')} />
-          </View>
-        );
-      })}
-    </ScrollView>
+        })}
+      </ScrollView>
+      {dialog}
+    </>
   );
 }
 

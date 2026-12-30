@@ -8,7 +8,9 @@ import { getTrackingPermissionsAsync, requestTrackingPermissionsAsync } from 'ex
 import { TRACKING_INTRO_KEY } from '@/lib/tracking-intro';
 
 import { flushPendingPushTokenDeletions, configureNotificationHandling, onPushTapped, takeColdStartPushTap } from '@/lib/notifications';
-import { sweepDeviceFiles } from '@/lib/account-files';
+import { sweepDeviceFiles, trimVoiceFiles } from '@/lib/account-files';
+import { api } from '@/lib/api';
+import { setVoiceModelSource } from '@/lib/reading/tts/assets';
 import { installNavigationGuard } from '@/lib/navigation-guard';
 import { initCrashlytics, markScreen } from '@/lib/crashlytics';
 import { initMetaSdk } from '@/lib/meta-events';
@@ -84,7 +86,7 @@ jest.mock('@/lib/crashlytics', () => ({ initCrashlytics: jest.fn(), markScreen: 
 jest.mock('@/lib/navigation-guard', () => ({ installNavigationGuard: jest.fn() }));
 jest.mock('@/lib/api', () => ({ api: { getVoiceModel: jest.fn() } }));
 jest.mock('@/lib/reading/tts/assets', () => ({ setVoiceModelSource: jest.fn() }));
-jest.mock('@/lib/account-files', () => ({ sweepDeviceFiles: jest.fn() }));
+jest.mock('@/lib/account-files', () => ({ sweepDeviceFiles: jest.fn(), trimVoiceFiles: jest.fn() }));
 jest.mock('@/lib/analysis-storage', () => ({ pendingAnalysisStore: { loadForOwner: jest.fn() } }));
 jest.mock('@/lib/notifications', () => ({
   configureNotificationHandling: jest.fn(),
@@ -126,7 +128,9 @@ const startupCalls = {
   configure: (configureNotificationHandling as jest.Mock).mock.calls.length,
   flush: (flushPendingPushTokenDeletions as jest.Mock).mock.calls.length,
   sweep: (sweepDeviceFiles as jest.Mock).mock.calls.length,
+  trim: (trimVoiceFiles as jest.Mock).mock.calls.length,
   guard: [...(installNavigationGuard as jest.Mock).mock.calls],
+  voiceModel: (setVoiceModelSource as jest.Mock).mock.calls[0]?.[0] as (() => unknown) | undefined,
 };
 
 beforeEach(() => {
@@ -174,7 +178,11 @@ async function update(next: Partial<AuthState>, view: Awaited<ReturnType<typeof 
 }
 
 test('앱을 열면 스플래시를 붙잡고 알림·남은 파일·이중 이동 방지를 준비한다', () => {
-  expect(startupCalls).toEqual({ prevent: 1, configure: 1, flush: 1, sweep: 1, guard: [[{ tag: 'global-router' }]] });
+  const { voiceModel, ...calls } = startupCalls;
+  expect(calls).toEqual({ prevent: 1, configure: 1, flush: 1, sweep: 1, trim: 1, guard: [[{ tag: 'global-router' }]] });
+  // 꽂지 않으면 기기 목소리 모델을 두 배 큰 원본으로 받는다(SOMA-747).
+  voiceModel?.();
+  expect(api.getVoiceModel).toHaveBeenCalledTimes(1);
 });
 
 test('크래시 수집·가입 귀속·메타 SDK를 켜고 지금 화면을 기록한다', async () => {

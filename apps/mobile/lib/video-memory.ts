@@ -18,11 +18,3 @@ export function limitVideoBuffer(player: BufferedPlayer): void {
   if (Platform.OS !== 'android') return;
   player.bufferOptions = { ...ANDROID_VIDEO_BUFFER };
 }
-
-/**
- * 화면이 가려져 있는 동안은 영상 주소를 넘기지 않는다 — useVideoPlayer 는 주소가 바뀌면 옛 플레이어를 놓으므로, 위에
- * 다른 화면이 쌓여도 아래 화면의 플레이어가 메모리를 잡고 있지 않는다. 돌아오면 다시 불러온다.
- */
-export function sourceWhileFocused<T>(source: T, focused: boolean): T | null {
-  return focused ? source : null;
-}

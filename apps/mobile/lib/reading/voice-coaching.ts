@@ -1,10 +1,11 @@
+import type { components } from '../api/v2-schema';
 import type { CoachPurpose } from '../practice/types.ts';
 
 /**
  * 리딩 녹음으로 바로 코칭(SOMA-791). 서버 `GET /v2/reading/sessions/{id}/voice-coaching` 응답과 카드 보임 규칙.
  * 시작은 새 경로 없이 `createPractice({ request_id, reading_session_id })` 다.
  */
-export type ReadingVoiceCoaching = { available: boolean; practice_id: string | null };
+export type ReadingVoiceCoaching = components['schemas']['ReadingVoiceCoaching'];
 
 export type VoiceCoachCard = { show: boolean; practiceId: string | null };
 

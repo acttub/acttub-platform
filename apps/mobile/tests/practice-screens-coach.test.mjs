@@ -59,8 +59,6 @@ test('practice.library: 기록은 묶음을 읽고 숨김은 묶음 전체이며
   assert.match(history, /api\.listPracticeGroups/);
   assert.match(history, /groupTitle/);
   assert.match(history, /filterGroups/);
-  assert.match(history, /patchPracticeGroup\(group\.root_id, \{ hidden: true \}\)/);
-  assert.match(history, /t\('history\.hideNotice'\)/);
   // 기록은 AI 코치와 한 연습만이다 — 리딩 기록은 대본 탭에서 본다(SOMA-494).
   assert.doesNotMatch(history, /readingHistoryRows|listSessions/);
 });
@@ -85,14 +83,8 @@ test('practice.library: 묶음 상세는 회차 흐름과 「대화 이어 가�
 });
 
 // 한줄평·이탈 설문은 SOMA-494에서 걷고 앱 평가 요청으로 바꿨다 — 코치 화면은 나갈 때 붙잡지 않는다.
-test('액티는 나갈 때 설문을 띄우지 않고, 일지를 마치면 앱 평가를 묻는다', () => {
+test('액티는 나갈 때 설문을 띄우지 않는다', () => {
   assert.doesNotMatch(read('app/coach.tsx'), /useExitReview|exitReview/);
-  assert.match(read('app/journal.tsx'), /rating\.after\(\{ kind: 'coach', practiceId \}/);
-  assert.match(read('app/reading/play.tsx'), /askRating\(\{ kind: 'reading' \}\)/);
   assert.doesNotMatch(read('app/(tabs)/index.tsx'), /feedbackNudge|useFeedbackSheet/);
   assert.match(read('app/settings.tsx'), /openStoreReviewPage/);
-});
-
-test('practice.feedback: 밀린 접수는 게이트를 지난 뒤 다시 보낸다', () => {
-  assert.match(read('lib/auth.tsx'), /flushPracticeFeedback/);
 });

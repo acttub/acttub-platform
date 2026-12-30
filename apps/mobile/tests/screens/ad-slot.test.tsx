@@ -17,6 +17,7 @@ function setAdMobReady(next: boolean) {
 
 // 화면이 보이는지(useIsFocused). 기본은 보이는 상태, 숨은 화면을 보는 테스트만 false 로 바꾼다.
 let mockFocused = true;
+jest.mock('@/hooks/use-seen-once', () => jest.requireActual('@/hooks/use-seen-once'));
 jest.mock('expo-router/react-navigation', () => ({ useIsFocused: () => mockFocused }));
 
 const mockPush = jest.fn();
@@ -57,7 +58,13 @@ const creative = (over: Record<string, unknown>) => ({
 
 let openURL: jest.SpyInstance;
 
+afterEach(() => jest.useRealTimers());
+
+/** 배너를 기다리는 시간을 넉넉히 넘긴다. 가짜 시계라 맥이 바빠도 결과가 같다. */
+const passTime = () => act(async () => jest.advanceTimersByTimeAsync(60_000));
+
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
   openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   setFirstTimeState('practiced');
@@ -153,9 +160,10 @@ test('서버 오류(게스트 403 등)면 칸을 비운다', async () => {
 // 11/2 폰 QA — 채워지지 않은 AdMob 배너가 빈 상자로 남아 화면 위에 빈 공간이 생겼다.
 test('NETWORK 배너가 정해진 시간 안에 안 채워지면 칸을 접는다', async () => {
   getAdSlot.mockResolvedValue({ kind: 'NETWORK', slot: 'community_list_top', size: 'LARGE_BANNER', width: 320, height: 100, ad: null });
-  const view = await render(<AdSlot slot="community_list_top" fillTimeoutMs={30} />);
+  const view = await render(<AdSlot slot="community_list_top" />);
   await screen.findByTestId('admob-banner');
-  await waitFor(() => expect(view.toJSON()).toBeNull());
+  await passTime();
+  expect(view.toJSON()).toBeNull();
 });
 
 // 11/3 사용자 「admob 이 안 올 때 pro 홍보 배너로 채우자」(SOMA-1030)
@@ -176,19 +184,20 @@ test('AdMob 이 실패하면 칸을 접지 않고 fallback 우리 앱 광고(Pro
 
 test('AdMob 이 시간 안에 안 채워져도 fallback 으로 채우고, fallback 이미지가 깨지면 그때 접는다', async () => {
   getAdSlot.mockResolvedValue({ kind: 'NETWORK', slot: 'community_list_top', size: 'LARGE_BANNER', width: 320, height: 100, ad: null, fallback: proFallback });
-  const view = await render(<AdSlot slot="community_list_top" fillTimeoutMs={30} />);
+  const view = await render(<AdSlot slot="community_list_top" />);
   await screen.findByTestId('admob-banner');
-  const image = await screen.findByTestId('ad-image');
+  await passTime();
+  const image = screen.getByTestId('ad-image');
   await act(async () => image.props.onError());
   await waitFor(() => expect(view.toJSON()).toBeNull());
 });
 
 test('NETWORK 배너가 채워지면 시간이 지나도 그대로 둔다', async () => {
   getAdSlot.mockResolvedValue({ kind: 'NETWORK', slot: 'community_list_top', size: 'LARGE_BANNER', width: 320, height: 100, ad: null });
-  await render(<AdSlot slot="community_list_top" fillTimeoutMs={30} />);
+  await render(<AdSlot slot="community_list_top" />);
   const banner = await screen.findByTestId('admob-banner');
   await act(async () => banner.props.onAdLoaded());
-  await act(async () => new Promise((r) => setTimeout(r, 80)));
+  await passTime();
   expect(screen.getByTestId('admob-banner')).toBeOnTheScreen();
 });
 
@@ -295,14 +304,14 @@ test('숨은 화면에서는 광고를 미리 받기만 하고, 이미지가 떠
 test('숨은 화면에서는 AdMob 배너를 붙이지 않고 채움 시간도 재지 않다가, 보이면 붙인다', async () => {
   mockFocused = false;
   getAdSlot.mockResolvedValue({ kind: 'NETWORK', slot: 'home_top', size: 'BANNER', width: 320, height: 50, ad: null });
-  const view = await render(<AdSlot slot="home_top" fillTimeoutMs={30} />);
+  const view = await render(<AdSlot slot="home_top" />);
   await waitFor(() => expect(getAdSlot).toHaveBeenCalled());
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+  await passTime();
   expect(screen.queryByTestId('admob-banner')).toBeNull();
   expect(view.toJSON()).not.toBeNull();
 
   mockFocused = true;
-  await view.rerender(<AdSlot slot="home_top" fillTimeoutMs={30} />);
+  await view.rerender(<AdSlot slot="home_top" />);
   expect(await screen.findByTestId('admob-banner')).toBeOnTheScreen();
 });
 

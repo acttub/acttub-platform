@@ -24,12 +24,15 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** 같은 실행 안에서 잠시 뒤 다시 보낸다(15초·1분·3분, 세 번까지). 그 뒤는 앱이 앞으로 올 때·다음 실행 때. */
 function scheduleRetry(): void {
+  // 유입 광고와 기기 ID 가 함께 실패해도 한 번으로 센다.
+  if (retryTimer) return;
   const delay = signupAttributionRetryDelayMs(failedAttempts);
+  if (delay === null) return;
   failedAttempts += 1;
-  if (delay === null || retryTimer) return;
   retryTimer = setTimeout(() => {
     retryTimer = null;
     void tracker.retry();
+    void deviceTracker.retry();
   }, delay);
 }
 
@@ -81,6 +84,7 @@ function withAirbridge(use: (module: AirbridgeModule) => void): void {
 const deviceTracker = createAirbridgeDeviceTracker({
   storage: AsyncStorage,
   platform: Platform.OS,
+  onSendFailed: scheduleRetry,
   fetchDevice: () =>
     new Promise<string | null>((resolve) => {
       // SDK 콜백이 안 오면 직렬 큐가 멈추므로 10초 뒤 못 읽은 것으로 끝낸다.

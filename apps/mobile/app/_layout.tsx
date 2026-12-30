@@ -27,7 +27,7 @@ import { useStoreRecovery } from '@/hooks/use-store-recovery';
 import { logEvent, logScreenView } from '@/lib/analytics';
 import { adRequestConfigFor } from '@/lib/ads';
 import { initAdMob, setAdRequestConfig } from '@/lib/ads-native';
-import { kstDate } from '@/lib/auditions';
+import { kstDayKey } from '@/lib/kst';
 import { initMetaSdk } from '@/lib/meta-events';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { beforeTrackingRequest, TRACKING_INTRO_KEY } from '@/lib/tracking-intro';
@@ -53,7 +53,9 @@ import {
   resolveBootstrapStep,
   type BootstrapRecoveryParams,
 } from '@/lib/app-bootstrap';
-import { sweepDeviceFiles } from '@/lib/account-files';
+import { sweepDeviceFiles, trimVoiceFiles } from '@/lib/account-files';
+import { sweepLibraryFiles } from '@/lib/library/library-runner';
+import { sweepRecordingFiles } from '@/lib/reading/recording-runner';
 import { LaunchSplashScreen } from '@/components/launch-splash-screen';
 import { MarketingNoticeHost } from '@/components/marketing-notice-dialog';
 import { ReconsentPopup } from '@/components/reconsent-popup';
@@ -86,6 +88,12 @@ void flushPendingPushTokenDeletions();
 // 앞선 실행이 올리던 도중에 죽어 남긴 임시 파일(줄인 사진·영상)을 지운다. 아직 아무것도 올리지
 // 않는 때라 쓰는 중인 파일을 건드리지 않는다.
 void sweepDeviceFiles();
+// 리딩 목소리 파일이 200MB를 넘으면 오래된 것부터 지운다. 아직 읽는 중이 아니라 트는 파일을 건드리지 않는다.
+void trimVoiceFiles();
+// 보관함의 오래된 기기 사본과 옛 촬영 원본도 지운다(practice.record). 목록을 못 읽으면 지우지 않고 다음에 다시 한다.
+void sweepLibraryFiles().catch(() => undefined);
+// 읽는 도중에 앱이 꺼져 남은 녹음 조각을 지운다. 아직 못 올린 녹음은 둔다.
+void sweepRecordingFiles().catch(() => undefined);
 // 버튼을 연달아 눌러도 같은 화면이 한 번만 열리고, 뒤로 가기는 한 화면만 닫힌다(lib/navigation-guard.ts).
 installNavigationGuard(router);
 // 리딩 기기 목소리 모델은 서버가 주는 fp16 묶음 주소로 받는다(SOMA-747). 못 받으면 원본 fp32.
@@ -130,7 +138,7 @@ function RootNavigator() {
   // SOMA-876 — 나이에 따라 AdMob 요청 설정을 다시 건다. 로그아웃·프로필 미수신은 청소년 기준이다.
   const adBirthDate = user ? (profile.me?.profile?.birth_date ?? null) : null;
   useEffect(() => {
-    void setAdRequestConfig(adRequestConfigFor(adBirthDate, kstDate()));
+    void setAdRequestConfig(adRequestConfigFor(adBirthDate, kstDayKey()));
   }, [adBirthDate]);
   const signupPending = signup !== null;
   const segments = useSegments();
@@ -526,8 +534,6 @@ function RootNavigator() {
         <Stack.Screen name="reading/index" options={{ headerShown: false }} />
         <Stack.Screen name="coaching" options={{ headerShown: false }} />
         <Stack.Screen name="upload" options={{ title: t('stack.upload') }} />
-        <Stack.Screen name="talk" options={{ title: t('talk.title') }} />
-        <Stack.Screen name="coach-other" options={{ title: t('coachOther.title') }} />
         <Stack.Screen
           name="record-video"
           // 헤더는 여기 한 곳에서 숨긴다 — 화면이 따로 바꾸면 iOS에서 다시 그릴 때마다 뒤집혀 깜빡였다.
@@ -548,8 +554,8 @@ function RootNavigator() {
         <Stack.Screen name="challenge-play" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         <Stack.Screen name="challenge-upload" options={{ title: t('challengeUpload.title') }} />
         <Stack.Screen name="saved-videos" options={{ headerShown: false }} />
+        <Stack.Screen name="past-videos" options={{ headerShown: false }} />
         <Stack.Screen name="line-pick" options={{ title: t('linePick.title') }} />
-        <Stack.Screen name="challenge-others" options={{ title: t('challenges.sameLineTitle') }} />
         <Stack.Screen name="line-search" options={{ headerShown: false }} />
         <Stack.Screen name="line-new" options={{ headerShown: false, presentation: 'modal' }} />
         {/* 배우 게시판(SOMA-873) — 머리는 화면이 NavHeader 로 그린다. */}

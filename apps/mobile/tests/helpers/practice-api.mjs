@@ -8,6 +8,7 @@ const nativeModules = {
   // 스트림 fetch 는 시험에서 "스트림 없음"(404)으로 답해 일반 호출로 돌아가게 한다.
   'expo/fetch': 'export const fetch = async () => new Response("", { status: 404 });',
   'expo-file-system/legacy': 'export const FileSystemUploadType = { BINARY_CONTENT: 0 }; export const createUploadTask = () => { throw new Error("native upload is not part of this test"); };',
+  '@react-native-async-storage/async-storage': 'export default { getAllKeys: async () => ["device.installed"], setItem: async () => {} };',
   'expo-secure-store': 'const values = new Map(); export const getItemAsync = async k => values.get(k) ?? null; export const setItemAsync = async (k,v) => { values.set(k,v); }; export const deleteItemAsync = async k => { values.delete(k); };',
 };
 registerHooks({

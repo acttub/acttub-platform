@@ -8,6 +8,7 @@ import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
+import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { LoadingText } from '@/components/ui/loading-text';
 import { SelectCard } from '@/components/ui/select-card';
@@ -42,12 +43,23 @@ const TITLE_KEYS: Record<ProfileEditField, string> = {
   directions: 'profileName.rowDirections',
 };
 
+/** 화면이 고치는 폼 칸. 소개는 폼 밖에 있다. */
+const FORM_KEYS: Record<ProfileEditField, keyof ProfileFormState | null> = {
+  name: 'name',
+  bio: null,
+  birth: 'birthDate',
+  gender: 'gender',
+  goal: 'goal',
+  career: 'experience',
+  directions: 'directions',
+};
+
 /**
  * 프로필 편집 · 항목(pen S5Lz2M, SOMA-748) — 프로필 편집에서 누른 항목 하나만 고치는 화면. 닉네임·소개·생년월일은
  * 글 입력, 나머지는 고르기. 오른쪽 위 「완료」로 저장하고 돌아간다.
  *
- * 서버(PUT /v2/me/profile)는 여섯 항목을 한 번에 받는다(부분 저장 없음). 그래서 지금 프로필 값에 고친 항목만 바꿔 통째로
- * 보낸다. 한 줄 소개도 같이 실어 지워지지 않게 한다.
+ * 서버(PUT /v2/me/profile)는 여섯 항목과 소개를 한 번에 받는다(부분 저장 없음). 그래서 저장 직전에 서버 값을 다시 읽고 고친
+ * 항목만 바꿔 통째로 보낸다. 폰이 기억하던 값으로 보내면 다른 기기에서 고친 항목이 옛 값으로 돌아간다.
  */
 export default function ProfileEditItemScreen() {
   const router = useRouter();
@@ -79,22 +91,30 @@ export default function ProfileEditItemScreen() {
     if (!valid || busy) return;
     setBusy(true);
     setError(null);
-    try {
-      await saveProfile(buildProfilePayload(form, new Date(), { bio }));
+    const submit = async () => {
+      const latest = (await api.me()).profile ?? null;
+      const key = FORM_KEYS[field];
+      await saveProfile(
+        buildProfilePayload({ ...initialProfileForm(latest, null), ...(key ? { [key]: form[key] } : {}) }, new Date(), {
+          bio: field === 'bio' ? bio : (latest?.bio ?? ''),
+        }),
+      );
       logEvent('profile_edit', {
         mediums: form.directions.join(',') || 'none',
         career: form.experience ?? 'none',
         goal: form.goal ?? 'none',
       });
       router.back();
+    };
+    try {
+      await submit();
     } catch (cause) {
       const failure = profileSaveFailure(cause);
       if (failure.kind === 'under_14') setError(t('profileName.under14'));
       else if (failure.kind === 'client_bug') setError(t('profileName.appBug'));
       else setError(cause instanceof Error ? cause.message : t('profileName.fail'));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   const headerRight = () =>

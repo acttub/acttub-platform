@@ -30,6 +30,7 @@ jest.mock('@/lib/api', () => ({ API_BASE_URL: 'https://api.test', api: { getClou
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/reading/tts/engine', () => ({
   prepareInBackground: jest.fn(async () => undefined),
+  hold: jest.fn(() => () => undefined),
   stop: jest.fn(),
   play: jest.fn(),
   isReady: jest.fn(),
@@ -259,6 +260,8 @@ test('고품질 목소리를 쓰는 중이면(이 대본의 첫 리딩 여부까
   expect(await screen.findByText('담백한')).toBeOnTheScreen();
   expect(screen.getByText('단정한')).toBeOnTheScreen();
   expect(api.getCloudVoiceStatus).toHaveBeenCalledWith({ scriptId: getCurrent()?.id });
+  // 기기 목소리 모델을 새로 받지 않는다.
+  await expect(jest.mocked(engine.prepareInBackground).mock.calls[0][0]).resolves.toBe(false);
   await fireEvent.press(previewButtons()[1]);
   await waitFor(() => expect(engine.play).toHaveBeenCalledWith(`${SAMPLES}/gemini-kore.m4a`));
   expect(engine.preview).not.toHaveBeenCalled();

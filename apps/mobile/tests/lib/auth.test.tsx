@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react-native';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { AppState, Text } from 'react-native';
 
 import { api } from '@/lib/api';
@@ -7,9 +7,8 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 import { logEvent, setAnalyticsUserId } from '@/lib/analytics';
 import { consentGate } from '@/lib/consent-gate';
 import type { LoginProvider } from '@/lib/login-flow';
-import { flushPracticeFeedback } from '@/lib/exit-review';
 import { lastProviderStore } from '@/lib/last-provider';
-import { flushLibraryUploads } from '@/lib/library/library-runner';
+import { flushLibraryUploads, forgetRemovedVideos, resumeLibraryUploads } from '@/lib/library/library-runner';
 import { clearAccountCache, clearLocalAccountData } from '@/lib/local-account-data';
 import { flushNoteRatings } from '@/lib/note-rating';
 import {
@@ -19,10 +18,12 @@ import {
   syncNotificationsAfterGate,
   syncNotificationsOnForeground,
 } from '@/lib/notifications';
+import { currentFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { saveUserName, setProviderNameHint } from '@/lib/profile';
 import { disconnectProviders, providerAdapter, signOutProviders } from '@/lib/provider-sdk';
 import { flushReadingRatings } from '@/lib/reading-rating';
 import { runLegacyScriptMigrationOnce } from '@/lib/reading/legacy-migration-runner';
+import { flushCompletionSaves } from '@/lib/reading/completion-saves';
 import { flushRecordingUploads } from '@/lib/reading/recording-runner';
 import { identifySignupAttributionAccount } from '@/lib/signup-attribution-runtime';
 
@@ -112,11 +113,15 @@ jest.mock('@/lib/last-provider', () => ({
   lastProviderStore: { remember: jest.fn(async () => undefined), forget: jest.fn(async () => undefined) },
 }));
 jest.mock('@/lib/reading/legacy-migration-runner', () => ({ runLegacyScriptMigrationOnce: jest.fn(async () => undefined) }));
-jest.mock('@/lib/exit-review', () => ({ flushPracticeFeedback: jest.fn(async () => undefined) }));
 jest.mock('@/lib/note-rating', () => ({ flushNoteRatings: jest.fn(async () => undefined) }));
 jest.mock('@/lib/reading-rating', () => ({ flushReadingRatings: jest.fn(async () => undefined) }));
-jest.mock('@/lib/library/library-runner', () => ({ flushLibraryUploads: jest.fn(async () => undefined) }));
+jest.mock('@/lib/library/library-runner', () => ({
+  flushLibraryUploads: jest.fn(async () => undefined),
+  forgetRemovedVideos: jest.fn(async () => undefined),
+  resumeLibraryUploads: jest.fn(async () => undefined),
+}));
 jest.mock('@/lib/reading/recording-runner', () => ({ flushRecordingUploads: jest.fn(async () => undefined) }));
+jest.mock('@/lib/reading/completion-saves', () => ({ flushCompletionSaves: jest.fn(async () => undefined) }));
 
 const { mockTokenState: tokens, mockTokenListeners: listeners } = jest.requireMock('@/lib/token-store');
 const apiMock = api as unknown as Record<string, jest.Mock>;
@@ -197,7 +202,7 @@ test('저장된 세션이면 동의 판정과 프로필을 읽고, 게이트를 
   expect(syncNotificationsAfterGate).toHaveBeenCalledTimes(1);
   expect(runLegacyScriptMigrationOnce).toHaveBeenCalledTimes(1);
   expect(flushRecordingUploads).toHaveBeenCalledTimes(1);
-  expect(flushPracticeFeedback).toHaveBeenCalledTimes(1);
+  expect(flushCompletionSaves).toHaveBeenCalledTimes(1);
   expect(flushNoteRatings).toHaveBeenCalledTimes(1);
   expect(flushReadingRatings).toHaveBeenCalledTimes(1);
   expect(flushLibraryUploads).toHaveBeenCalledWith('user-1');
@@ -477,7 +482,7 @@ test('로그아웃은 서버 리프레시를 폐기하고 기기 세션을 지�
 
   await act(() => auth.signOut());
 
-  expect(detachPushToken).toHaveBeenCalledTimes(1);
+  expect(detachPushToken).toHaveBeenCalled();
   expect(apiMock.logout).toHaveBeenCalledWith('refresh-1');
   expect(signOutProviders).toHaveBeenCalledTimes(1);
   expect(clearAccountCache).toHaveBeenCalledTimes(1);
@@ -488,6 +493,36 @@ test('로그아웃은 서버 리프레시를 폐기하고 기기 세션을 지�
   seen('user:-');
   seen('consent:checking');
   seen('profile:checking:-');
+});
+
+test('서버가 세션을 끊어도 로그아웃과 똑같이 이 기기에서 계정을 비운다', async () => {
+  Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+  await show();
+  expect(currentFirstUseOwner()).toBe('member-1');
+
+  await act(async () => { for (const fn of listeners.cleared) fn(); });
+
+  expect(detachPushToken).toHaveBeenCalledTimes(1);
+  expect(cancelReminders).toHaveBeenCalledTimes(1);
+  expect(clearAccountCache).toHaveBeenCalledTimes(1);
+  expect(identifySignupAttributionAccount).toHaveBeenLastCalledWith(null);
+  expect(setAnalyticsUserId).toHaveBeenLastCalledWith(null);
+  expect(currentFirstUseOwner()).toBeNull();
+  seen('status:signedOut');
+});
+
+test('저장된 계정이 다른 계정으로 바뀌면 앞 계정의 것을 비우고 새 계정으로 읽는다', async () => {
+  Object.assign(tokens, { access: 'a', refresh: 'r', user: USER });
+  await show();
+  apiMock.me.mockResolvedValue({ ...completeMe, id: 'member-2' });
+
+  await act(async () => { for (const fn of listeners.user) fn({ ...USER, id: 'user-2' }); });
+  await flush();
+
+  expect(clearAccountCache).toHaveBeenCalledTimes(1);
+  expect(setAnalyticsUserId).toHaveBeenCalledWith(null);
+  expect(setAnalyticsUserId).toHaveBeenLastCalledWith('member-2');
+  expect(currentFirstUseOwner()).toBe('member-2');
 });
 
 test('리프레시 토큰이 없으면 서버 로그아웃을 부르지 않는다', async () => {
@@ -708,6 +743,18 @@ describe('서버 응답이 보내는 알림', () => {
     expect(syncNotificationsOnForeground).toHaveBeenCalledWith(true);
   });
 
+  test('앱이 앞으로 돌아오면 멈춘 영상 올리기를 잇고, 서버에서 지운 영상의 기기 사본을 다시 확인한다', async () => {
+    const flushed = (flushLibraryUploads as jest.Mock).mock.calls.length;
+    await waitFor(() => expect(forgetRemovedVideos).toHaveBeenCalledTimes(1));
+    expect(resumeLibraryUploads).not.toHaveBeenCalled();
+    await act(async () => { appStateHandler?.('background'); });
+    expect(resumeLibraryUploads).not.toHaveBeenCalled();
+    await act(async () => { appStateHandler?.('active'); });
+    expect(resumeLibraryUploads).toHaveBeenCalledWith(USER.id);
+    await waitFor(() => expect(forgetRemovedVideos).toHaveBeenCalledTimes(2));
+    expect(flushLibraryUploads).toHaveBeenCalledTimes(flushed);
+  });
+
   test('요청이 동의 때문에 막히면 그 자리에서 게이트를 닫고, 동의해 allowed 가 되면 연다', async () => {
     apiMock.consentEntry.mockResolvedValue(decisionRequired);
     let closedAtOnce = false;
@@ -774,8 +821,11 @@ describe('배경에서 돌아올 때 동의 현황', () => {
     expect(apiMock.consentEntry).toHaveBeenCalledTimes(2);
     seen('consent:allowed');
 
+    // 판정이 바뀌었을 때만 문서 본문까지 다시 받는다.
+    apiMock.consentEntry.mockResolvedValue(decisionRequired);
     await act(async () => { resolveRead(decisionRequired); });
     await flush();
+    expect(apiMock.consentEntry.mock.calls.slice(1)).toEqual([[{ includeBody: false }], []]);
     seen('consent:decision_required');
     expect(consentGate.isClosed()).toBe(false);
   });

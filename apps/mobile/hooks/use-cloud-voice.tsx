@@ -13,6 +13,7 @@ import { api, type ConsentEntryDocument } from '@/lib/api';
 import { afterHomeReady } from '@/lib/launch-splash';
 import { consentBodyWithoutTitle, loadCloudVoiceEnabled, saveCloudVoiceEnabled, type CloudVoiceStatus } from '@/lib/reading/cloud-voice';
 import { translate as t } from '@/lib/i18n';
+import { useSeenOnce } from '@/hooks/use-seen-once';
 
 /** deferUntilHomeReady — 홈에 뜨는 쪽(공지 포스터)은 홈 첫 데이터를 받은 뒤에 상태를 묻는다(lib/launch-splash afterHomeReady). */
 export function useCloudVoice({ deferUntilHomeReady = false }: { deferUntilHomeReady?: boolean } = {}) {
@@ -38,13 +39,15 @@ export function useCloudVoice({ deferUntilHomeReady = false }: { deferUntilHomeR
     return next;
   }, []);
 
+  const seen = useSeenOnce();
   useEffect(() => {
+    if (!seen) return;
     let cancelled = false;
     void (deferUntilHomeReady ? afterHomeReady() : Promise.resolve())
       .then(() => (cancelled ? undefined : refresh()))
       .catch(() => setStatusFailed(true));
     return () => { cancelled = true; };
-  }, [refresh, deferUntilHomeReady]);
+  }, [seen, refresh, deferUntilHomeReady]);
 
   const finishEnable = useCallback(async (source: 'promo' | 'settings' | 'first_reading') => {
     await saveCloudVoiceEnabled(true);

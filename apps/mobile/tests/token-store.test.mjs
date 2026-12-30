@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 
-// 키체인(SecureStore)만 메모리 Map 으로 바꾼다. 저장 형식·큐·구독은 실제 lib 코드가 돈다.
+// 키체인(SecureStore)과 기기 저장소만 메모리 Map 으로 바꾼다. 저장 형식·큐·구독은 실제 lib 코드가 돈다.
 const secureStore = new Map();
 globalThis.__apiSecureStore = secureStore;
+const deviceKeys = new Map();
+globalThis.__apiDeviceKeys = deviceKeys;
 const stubs = {
+  '@react-native-async-storage/async-storage': 'const v = globalThis.__apiDeviceKeys; export default { getAllKeys: async () => [...v.keys()], getItem: async (k) => v.get(k) ?? null, setItem: async (k, x) => { v.set(k, x); }, removeItem: async (k) => { v.delete(k); } };',
   'expo-secure-store': 'const v = globalThis.__apiSecureStore; export const getItemAsync = async k => v.get(k) ?? null; export const setItemAsync = async (k, x) => { v.set(k, x); }; export const deleteItemAsync = async k => { v.delete(k); };',
 };
 registerHooks({
@@ -28,12 +31,14 @@ const accessA = jwtWithSubject(userA.id);
 const stored = () => JSON.parse(secureStore.get('acttub.authCredentials') ?? 'null');
 
 // 모듈 하나의 세션을 앱이 쓰는 순서대로 이어 간다: 시작 → 로그인 → 갱신 → 계정 교정 → 로그아웃.
-test('앱 시작: 저장된 자격증명이 없으면 로그인 전 상태다', async () => {
+test('앱 시작: 새로 깐 앱이면 키체인에 남은 로그인을 지우고 로그인 전 상태다', async () => {
+  secureStore.set('acttub.authCredentials', JSON.stringify({ schemaVersion: 1, accessToken: accessA, refreshToken: 'refresh-0', user: userA }));
   assert.equal(await store.loadTokens(), false);
   await store.waitForCredentialReady();
   assert.equal(store.getAccessToken(), null);
   assert.equal(store.getRefreshToken(), null);
   assert.equal(store.getStoredUser(), null);
+  assert.equal(stored(), null);
 });
 
 test('로그인: 토큰과 사용자를 키체인에 한 기록으로 남기고 세션 경계를 하나 올린다', async () => {

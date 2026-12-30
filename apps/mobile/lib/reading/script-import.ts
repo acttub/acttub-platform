@@ -1,6 +1,6 @@
 /**
- * 대본 넣기(R2)의 서버 나누기(reading.script). 기기는 글이나 파일을 보내고 작업을 1초마다 물어 기다린다 —
- * 배역·대사는 서버가 나눠 바로 저장한다. 기기 파서는 없다: 서버가 실패하면 R2.12 를 띄우고 넣은 것은 R2에 남는다.
+ * 대본 넣기(R2)의 서버 나누기(reading.script). 기기는 글이나 파일을 보내고 서버가 그 요청 안에서 배역·대사를 나눠 저장한다.
+ * 기기 파서는 없다: 서버가 실패하면 R2.12 를 띄우고 넣은 것은 R2에 남는다.
  *
  * 화면이 고를 팝업은 결과(ImportResult) 하나로 정해진다. 네트워크·저장소는 deps 로 받아 node 테스트가 가짜를 넣는다.
  */
@@ -10,9 +10,9 @@ import { isScriptFileTooLarge } from './file-input.ts';
 import { scriptErrorMessage } from './script-errors.ts';
 import type { ImportScriptBody, ImportTicket, ScriptImport, ScriptImportFailure, ScriptSource, ScriptUpload } from './types.ts';
 
-/** 작업 하나를 묻는 간격. 서버 한도(회원당 분당 60회)에 맞춰 작업 하나만 이 간격으로 묻는다. */
+/** 접수 답에 끝난 상태가 없을 때 작업을 묻는 간격. 서버 한도(회원당 분당 60회)에 맞춘다. */
 export const POLL_MS = 1_000;
-/** 앱이 기다리는 끝. 워커가 죽으면 서버는 30분까지 running 이라 그 전에 R2.12 로 끝낸다(68편 실측 최대 36초). */
+/** 앱이 기다리는 끝. 그때까지 끝나지 않으면 R2.12 로 끝낸다. */
 export const IMPORT_TIMEOUT_MS = 120_000;
 
 export type PickedScriptFile = { uri: string; name: string; size: number };
@@ -107,30 +107,19 @@ export type ImportDeps = {
   sleep: (ms: number) => Promise<void>;
 };
 
-export type ImportProgress = { done: number; total: number; percent: number | null };
-
-/**
- * 나누는 중 화면(R2.11)에 보일 진행률과 문구 단계. 서버가 percent 를 주면 그것을 쓴다 — 줄 수만 세면 줄을 다 나눈 뒤
- * 줄 검토 동안 100% 에 멈춰 있었다(SOMA-960). 줄을 다 나눴는데 아직 끝나지 않았으면 줄 수 대신 「확인 중」을 보인다.
- */
-export function splitProgressView(progress: ImportProgress): { pct: number; checking: boolean } {
-  const byLines = progress.total > 0 ? (progress.done / progress.total) * 100 : 0;
-  const pct = Math.min(100, Math.max(0, Math.round(progress.percent ?? byLines)));
-  return { pct, checking: progress.percent != null && progress.total > 0 && progress.done >= progress.total && pct < 100 };
+/** 끝난 작업이면 그 결과, 아니면 null. */
+function outcomeOf(job: Pick<ImportTicket, 'status' | 'script_id' | 'failure'>): ImportResult | null {
+  if (job.status === 'succeeded' && job.script_id) return { kind: 'saved', scriptId: job.script_id };
+  if (job.status === 'failed') return STOP_BY_FAILURE[job.failure ?? 'failed']();
+  return null;
 }
 
 /**
- * 접수하고 끝날 때까지 기다린다. 첫 물음은 접수 바로 뒤다 — 예시 대본은 여기서 끝나 대기 화면 없이 넘어간다.
- * onProgress 는 나누기가 진행 중이라고 확인됐을 때만 부른다(화면은 이때 대기 화면으로 바꾼다, SOMA-996). 끝난 작업이나 접수
- * 거절에는 부르지 않는다. 묻다가 연결이 끊기면 마지막 진행률(첫 물음이면 null)로 부르고 시간 초과까지 계속 묻는다(작업은 서버에서 돈다).
+ * 접수하고 결과를 받는다. 접수 답에 끝난 상태가 있으면 그대로 끝낸다. 없거나 나누는 중이면(접수만 하는 옛 서버, 앞서 보낸 같은
+ * 요청을 아직 나누는 중) 끝날 때까지 묻는다. 묻다가 연결이 끊겨도 시간 초과까지 계속 묻는다.
  */
-export async function runImport(
-  body: ImportScriptBody,
-  deps: ImportDeps,
-  onProgress: (progress: ImportProgress | null) => void,
-  signal?: AbortSignal,
-): Promise<ImportResult> {
-  // 떠난 뒤에도 접수는 한다 — 파일 읽기를 기다리는 사이 뒤로 가도 나누기는 서버에서 계속돼야 한다(10-27). 묻기만 멈춘다.
+export async function runImport(body: ImportScriptBody, deps: ImportDeps, signal?: AbortSignal): Promise<ImportResult> {
+  // 떠난 뒤에도 접수는 한다 — 파일 읽기를 기다리는 사이 뒤로 가도 대본은 저장돼야 한다(10-27). 묻기만 멈춘다.
   const deadline = deps.now() + IMPORT_TIMEOUT_MS;
   let ticket: ImportTicket;
   try {
@@ -139,24 +128,20 @@ export async function runImport(
     return stopOf(error);
   }
   if (ticket.duplicate_script_id) return { kind: 'duplicate', scriptId: ticket.duplicate_script_id };
-  const importId = ticket.import_id;
-  if (!importId) return STOP_BY_FAILURE.failed();
-  let last: ImportProgress | null = null;
-  while (true) {
+  if (!ticket.import_id) return STOP_BY_FAILURE.failed();
+  let done = outcomeOf(ticket);
+  // 첫 물음은 바로 하고, 그다음부터 간격을 둔다.
+  for (let wait = 0; !done; wait = POLL_MS) {
+    if (deps.now() + wait > deadline) return STOP_BY_FAILURE.failed();
+    if (wait) await deps.sleep(wait);
+    if (signal?.aborted) return { kind: 'cancelled' };
     try {
-      const job = await deps.get(importId);
-      if (job.status === 'succeeded' && job.script_id) return { kind: 'saved', scriptId: job.script_id };
-      if (job.status === 'failed') return STOP_BY_FAILURE[job.failure ?? 'failed']();
-      last = { done: job.progress.done_lines, total: job.progress.total_lines, percent: job.progress.percent ?? null };
-      onProgress(last);
+      done = outcomeOf(await deps.get(ticket.import_id));
     } catch (error) {
       if (!isTransient(error)) return stopOf(error);
-      onProgress(last);
     }
-    if (deps.now() + POLL_MS > deadline) return STOP_BY_FAILURE.failed();
-    await deps.sleep(POLL_MS);
-    if (signal?.aborted) return { kind: 'cancelled' };
   }
+  return done;
 }
 
 /** 다시 물으면 풀릴 수 있는 오류 — 끊김·시간 초과·5xx·분당 한도. */
@@ -211,24 +196,23 @@ export async function runScriptImport(
   input: ImportInput,
   flags: ImportFlags,
   deps: ScriptImportDeps,
-  onProgress: (progress: ImportProgress | null) => void,
   onUploaded: (uploadId: string) => void,
   signal?: AbortSignal,
 ): Promise<ImportResult> {
   if (signal?.aborted) return { kind: 'cancelled' };
-  if (input.kind === 'text') return runImport(importBody(input, flags, deps.newRequestId()), deps.import, onProgress, signal);
+  if (input.kind === 'text') return runImport(importBody(input, flags, deps.newRequestId()), deps.import, signal);
   try {
     await deps.upload.complete(input.uploadId);
   } catch (error) {
     return stopOf(error);
   }
-  const result = await runImport(importBody(input, flags, deps.newRequestId()), deps.import, onProgress, signal);
+  const result = await runImport(importBody(input, flags, deps.newRequestId()), deps.import, signal);
   if (result.kind !== 'upload_used') return result;
   const again = await uploadScriptFile(input.file, deps.upload);
   if (again.kind === 'unread') return { kind: 'busy' };
   if (again.kind !== 'uploaded') return again;
   onUploaded(again.uploadId);
-  return runImport(importBody({ ...input, uploadId: again.uploadId }, flags, deps.newRequestId()), deps.import, onProgress, signal);
+  return runImport(importBody({ ...input, uploadId: again.uploadId }, flags, deps.newRequestId()), deps.import, signal);
 }
 
 /** [확인] 하나짜리 알림의 글(R2.4·R2.12·R2.13·R2.15). 중복·대본 아님·무료 한도는 버튼이 다른 팝업이라 null. */

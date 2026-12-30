@@ -59,9 +59,8 @@ export type PracticeDetail = Practice & {
   video_id: string | null;
   scene: PracticeScene;
   blockage: PracticeBlockage;
-  playback_url?: string | null;
-  video_purged: boolean;
   conversation_id: string | null;
+  conversation_status: ConversationStatus | null;
   previous_conversations: PreviousConversation[];
 };
 
@@ -159,8 +158,10 @@ export type CreatePracticeBody = {
   title?: string;
   scene: PracticeScene;
   blockage: PracticeBlockage;
-  /** 얼굴 가리기(P3.26). 선택 — 켠 때만 싣고, 서버가 모르면 무시한다. */
+  /** 얼굴 가리기(P3.26). 켠 때만 싣는다. */
   face_mosaic?: boolean;
+  /** 대화가 닫히면(안 닫히면 하루 뒤) 서버가 영상 파일을 지운다. 켠 때만 싣는다. */
+  purge_video_after_coaching?: boolean;
 };
 
 /**
@@ -187,6 +188,7 @@ export type ContinuePracticeBody = {
   scene: PracticeScene;
   blockage: PracticeBlockage;
   face_mosaic?: boolean;
+  purge_video_after_coaching?: boolean;
 };
 
 // ─── 대화(practice.coach) ────────────────────────────────────────────────────
@@ -326,6 +328,7 @@ export type NoteRatingBody = {
 export type PracticeRound = {
   id: string;
   ordinal: number;
+  video_id: string | null;
   created_at: string;
   stage: PracticeStage;
   /** 그 회차의 대화 메시지 수(배우+코치). */
@@ -347,24 +350,6 @@ export type GroupPatch = {
   favorite?: boolean;
   hidden?: boolean;
   title?: string;
-};
-
-// ─── 이탈 설문(practice.feedback) ────────────────────────────────────────────
-
-export type FeedbackScreen = 'coach' | 'report';
-
-/** 계기는 셋뿐이다. 홈 의견·스토어 평점·노트 미니 평가는 이 기능이 아니다. */
-export type FeedbackTrigger = 'x' | 'leave' | 'back';
-
-export type FeedbackBody = {
-  request_id: string;
-  practice_id: string | null;
-  screen: FeedbackScreen;
-  trigger: FeedbackTrigger;
-  /** 건너뛰기(dismissed)면 없다. */
-  body?: string;
-  contact_email?: string;
-  contact_phone?: string;
 };
 
 /** 코치 답을 스트림으로 받을 때 화면이 쥐는 끈. 모두 선택이다 — 없으면 일반 호출과 같다. */

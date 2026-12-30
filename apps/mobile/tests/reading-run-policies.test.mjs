@@ -9,7 +9,6 @@ import {
   MODEL_LOAD_STARTED_KEY,
   choosePartnerVoice,
   markAppVoiceNoticed,
-  markAppVoiceUnsupported,
   markModelLoadEnded,
   markModelLoadStarted,
   readAppVoiceSupport,
@@ -50,25 +49,46 @@ test('reading.session: 자동 넘김 안내 팝업(R9.8)은 「다시 보지 않
   assert.ok(AUTO_ADVANCE_TIP_KEY.startsWith('acttub.'));
 });
 
-test('reading.cast: 앱 목소리를 못 쓰는 기기 — 불러오기 실패를 기억하고 안내는 한 번만', async () => {
+test('reading.cast: 모델을 두 번 이어서 못 올려야 못 쓰는 기기로 굳히고, 안내는 한 번만', async () => {
   const storage = memoryStorage();
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: false });
-  await markAppVoiceUnsupported(storage);
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: true, noticed: false });
-  await markAppVoiceNoticed(storage);
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: true, noticed: true });
-  assert.equal(storage.items.get(APP_VOICE_UNSUPPORTED_KEY), 'noticed');
+  assert.equal(await markModelLoadEnded('broken', storage, '1.2.2'), false);
+  assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: false });
+  assert.equal(await markModelLoadEnded('broken', storage, '1.2.2'), true);
+  assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: true, noticed: false });
+  await markAppVoiceNoticed(storage, '1.2.2');
+  assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: true, noticed: true });
 });
 
-test('reading.cast: 불러오기 시작 표시만 남은 채 앱이 다시 켜지면 꺼진 것으로 보고 못 쓰는 기기로 굳힌다', async () => {
+test('reading.cast: 불러오는 중에 앱이 꺼진 것도 어긋난 것으로 세고, 그사이 한 번이라도 다 올리면 처음부터 센다', async () => {
   const storage = memoryStorage();
+  storage.items.set(MODEL_LOAD_STARTED_KEY, '1');
+  assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: false });
+  assert.equal(storage.items.has(MODEL_LOAD_STARTED_KEY), false, '센 표시는 지운다');
   await markModelLoadStarted(storage);
-  await markModelLoadEnded(storage);
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: false }, '끝 표시까지 났으면 멀쩡하다');
-  await markModelLoadStarted(storage);
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: true, noticed: false });
-  assert.equal(storage.items.has(MODEL_LOAD_STARTED_KEY), false, '시작 표시는 굳히며 지운다');
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: true, noticed: false }, '그 뒤로는 표시만 읽는다');
+  await markModelLoadEnded('ready', storage, '1.2.2');
+  storage.items.set(MODEL_LOAD_STARTED_KEY, '1');
+  assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: false });
+  storage.items.set(MODEL_LOAD_STARTED_KEY, '1');
+  assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: true, noticed: false });
+});
+
+test('reading.cast: 네트워크·저장 공간으로 그만둔 불러오기는 세지 않는다', async () => {
+  const storage = memoryStorage();
+  for (let i = 0; i < 3; i++) {
+    await markModelLoadStarted(storage);
+    assert.equal(await markModelLoadEnded('stopped', storage, '1.2.2'), false);
+    assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: false });
+  }
+});
+
+test('reading.cast: 앱 버전이 바뀌면(버전 없이 남은 옛 표시도) 한 번 다시 해 보고, 또 어긋나면 바로 굳힌다', async () => {
+  const storage = memoryStorage();
+  for (const old of ['1', 'noticed', '1@1.2.1', 'noticed@1.2.1']) {
+    storage.items.set(APP_VOICE_UNSUPPORTED_KEY, old);
+    assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: false }, old);
+    assert.equal(await markModelLoadEnded('broken', storage, '1.2.2'), true, old);
+    assert.deepEqual(await readAppVoiceSupport(storage, '1.2.2'), { unsupported: true, noticed: false }, old);
+  }
 });
 
 test('reading.cast: 상대 목소리는 고품질 → 앱 목소리 → 기기 기본 목소리 → 글로 보기 순이다', () => {

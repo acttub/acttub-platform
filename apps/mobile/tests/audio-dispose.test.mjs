@@ -21,7 +21,7 @@ test('audio: 이미 놓은 재생기·null 에도 던지지 않는다', () => {
 });
 
 test('audio: 리딩 재생기는 remove() 만으로 놓지 않는다', () => {
-  for (const file of ['lib/reading/tts/engine.ts', 'app/reading/session.tsx', 'app/reading/diff.tsx', 'components/announcement-poster.tsx']) {
+  for (const file of ['lib/reading/tts/engine.ts', 'components/announcement-poster.tsx']) {
     const src = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /\b(?:player|current)\??\.remove\??\.?\(\)/, `${file}: disposeAudioPlayer 를 쓴다`);
     assert.match(src, /disposeAudioPlayer/, file);

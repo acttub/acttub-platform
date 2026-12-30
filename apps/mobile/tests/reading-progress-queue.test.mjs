@@ -98,7 +98,7 @@ test('reading.session: 끊긴 채 끝내고 나간 회차를 다시 열면 남�
   const first = openProgressQueue('S', { send, initialSeq: 3, retryDelayMs: 1, maxRetryDelayMs: 1 });
   first.push({ current_line_id: null, complete: true, line_results: [{ line_id: 'l2', said: '하나' }] });
   await new Promise((r) => setTimeout(r, 10));
-  closeProgressQueue('S', first, { keepSending: true });
+  closeProgressQueue('S', first);
 
   let closed = 0;
   const second = openProgressQueue('S', { send, initialSeq: 3, retryDelayMs: 1, maxRetryDelayMs: 1, onClosed: () => (closed += 1) });
@@ -112,7 +112,7 @@ test('reading.session: 끊긴 채 끝내고 나간 회차를 다시 열면 남�
   assert.equal(closed, 0);
   assert.equal(net.status, 'in_progress');
   assert.deepEqual(net.received.map((b) => [b.current_line_id, b.complete ?? false]), [['l4', false], ['l6', false]]);
-  closeProgressQueue('S', second, { keepSending: false });
+  closeProgressQueue('S', second);
 });
 
 test('reading.session: 화면을 떠난 뒤에도 보내는 완료 저장은 끊긴 채면 정해진 횟수만 다시 보내고 그만둔다', async () => {
@@ -120,12 +120,59 @@ test('reading.session: 화면을 떠난 뒤에도 보내는 완료 저장은 끊
   const q = openProgressQueue('T', { send, retryDelayMs: 0, maxRetryDelayMs: 0 });
   q.push({ current_line_id: null, complete: true });
   await tick();
-  closeProgressQueue('T', q, { keepSending: true });
+  closeProgressQueue('T', q);
   await q.flushed();
   const calls = net.calls;
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(net.calls, calls, '그만둔 뒤에는 보내지 않는다');
   assert.equal(calls, RETIRED_SEND_ATTEMPTS);
+});
+
+test('reading.session: 다른 기기에서 더 나아가 서버가 저장을 무시하면 그 순번보다 큰 번호로 다시 보낸다', async () => {
+  const { state, send } = server();
+  state.seq = 9;
+  const q = createProgressQueue({ send, initialSeq: 3, retryDelayMs: 0 });
+  q.push({ current_line_id: null, complete: true, line_results: [{ line_id: 'l1', said: '하나' }] });
+  await q.flushed();
+  assert.deepEqual(state.received.map((b) => [b.progress_seq, b.complete, b.line_results.length]), [[4, true, 1], [10, true, 1]]);
+  assert.equal(state.seq, 10);
+});
+
+test('reading.session: 이미 저장된 줄의 말한 것은 다시 보내지 않고, 다시 말한 줄과 저장에 실패한 줄은 보낸다', async () => {
+  const { state, send } = server();
+  const q = createProgressQueue({ send, retryDelayMs: 0 });
+  const said = (...rows) => rows.map(([line_id, text]) => ({ line_id, said: text }));
+  q.push({ current_line_id: 'l2', line_results: said(['l1', '하나']) });
+  await q.flushed();
+  state.failures = 1;
+  q.push({ current_line_id: 'l3', line_results: said(['l1', '하나'], ['l2', '둘']) });
+  await q.flushed();
+  q.push({ current_line_id: null, complete: true, line_results: said(['l1', '다시 하나'], ['l2', '둘']) });
+  await q.flushed();
+  assert.deepEqual(state.received.map((b) => b.line_results), [said(['l1', '하나']), said(['l2', '둘']), said(['l1', '다시 하나'])]);
+});
+
+test('reading.session: 완료 저장은 보내기 전에 기기에 적고, 닿거나 다시 보내도 소용없으면 지운다. 중간 위치는 적지 않는다', async () => {
+  const run = async (send) => {
+    const log = [];
+    const q = createProgressQueue({ send, initialSeq: 3, retryDelayMs: 60_000, completion: { keep: (body) => log.push(body), clear: () => log.push('clear') } });
+    q.push({ current_line_id: 'l2' });
+    q.push({ current_line_id: null, complete: true, line_results: [] });
+    for (let i = 0; i < 5; i++) await tick();
+    q.dispose();
+    return log;
+  };
+  const kept = (progress_seq) => ({ progress_seq, current_line_id: null, complete: true, line_results: [] });
+  assert.deepEqual(await run(server().send), [kept(5), 'clear']);
+  assert.deepEqual(await run(server({ closed: true }).send), [kept(5), 'clear']);
+  assert.deepEqual(await run(server({ failFirst: 9 }).send), [kept(5)]);
+});
+
+test('reading.session: 회차를 다시 열면 기기에 적어 둔 완료 저장을 지운다', () => {
+  let cleared = 0;
+  const q = openProgressQueue('U', { send: server().send, completion: { keep: () => undefined, clear: () => (cleared += 1) } });
+  assert.equal(cleared, 1);
+  closeProgressQueue('U', q);
 });
 
 test('reading.progress: 나가기 뒤 저장 — 기다릴 게 없으면 null, 있으면 끝난 뒤(실패해도) 풀린다', async () => {

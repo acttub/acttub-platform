@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AdSlot } from '@/components/ad-slot';
@@ -19,12 +19,13 @@ import { MASCOT } from '@/components/ui/mascot';
 import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { nativeAdOrdinalAfter } from '@/lib/ads';
 import { api } from '@/lib/api';
 import {
   avatarSeed,
-  boardFailure,
+  boardListFailure,
   boardFailureMessage,
   bodyPreview,
   hasPostTitle,
@@ -34,12 +35,12 @@ import {
   fallbackCategories,
   listThumb,
   metaLine,
-  type BoardFailure,
   type CommunityCategory,
   type CommunityPost,
 } from '@/lib/community';
 import { seedCommunityPost } from '@/lib/community-post-seed';
 import { translate as t } from '@/lib/i18n';
+import { signedImage } from '@/lib/signed-image';
 
 /**
  * 커뮤니티 · 게시판(pen community.board, 11/2 재디자인) — 공지 한 줄 → 분류 칩(sm) → 글 목록, 광고는 탭바 바로 위에 좌우 끝까지
@@ -48,35 +49,40 @@ import { translate as t } from '@/lib/i18n';
  * 첫 장 64 썸네일, 2장 이상이면 썸네일 오른쪽 아래에 장수 배지. 게스트(403 member_only)·탈퇴 계정은 챌린지 목록처럼 다시 시도 없이
  * 한 줄로 알린다. 네 상태: 불러오는 중 Skeleton 행, 비었음 액티 96 + title2 + 「첫 글 쓰기」, 실패 InlineError, 채움.
  * 당겨서 새로고침, 끝에서 이어 받기.
- * `onSeen` 은 첫 쪽을 받을 때마다 가장 최근 글 시각을 알린다(「게시판」 빨간 점 끄기).
  */
 export function CommunityBoard({
   bottomSpace,
   onWrite,
-  onSeen,
 }: {
   bottomSpace: number;
   onWrite: () => void;
-  onSeen: (latestCreatedAt: string | null) => void;
 }) {
   const router = useRouter();
   const { alert, dialog } = useAppDialog();
   const [categories, setCategories] = useState<CommunityCategory[]>([]);
   const [category, setCategory] = useState('');
-  const [posts, setPosts] = useState<CommunityPost[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState<BoardFailure | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  /** 지금 보이는 분류. 받는 중에 분류를 바꾸면 늦게 온 옛 결과를 버린다. */
-  const shown = useRef('');
-  // 「모집 중만」 — 모집 중인 연습 파트너 모집 글만 모아 본다(SOMA-1309). 받는 중에 바꾸면 늦게 온 옛 결과를 버리는 것도 같다.
+  // 「모집 중만」 — 모집 중인 연습 파트너 모집 글만 모아 본다(SOMA-1309).
   const [recruiting, setRecruiting] = useState(false);
-  const recruitingRef = useRef(false);
+  const fetchPosts = useCallback(
+    async (cursor?: string) => {
+      const page = await api.communityPosts({ category: category || undefined, cursor, recruiting: recruiting || undefined });
+      return { items: page.posts, next: page.next_cursor };
+    },
+    [category, recruiting],
+  );
+  const { items, error: listError, loadingMore, pulling, refresh, loadMore, pull } = usePagedList(fetchPosts, { idOf: (p) => p.id });
+  const error = boardListFailure(listError, items !== null);
+  const posts = error ? null : items;
   const nativeAds = useNativeListAds('community_list_native');
 
+  // 탭 화면은 홈이 뜬 뒤 보이지 않게 미리 만들어진다. 만들 때가 아니라 볼 때마다 한 번 남긴다.
+  useFocusEffect(
+    useCallback(() => {
+      logEvent('community_board_open');
+    }, []),
+  );
+
   useEffect(() => {
-    logEvent('community_board_open');
     void api
       .communityCategories()
       .then((r) => setCategories(r.categories))
@@ -84,77 +90,22 @@ export function CommunityBoard({
       .catch(() => setCategories(fallbackCategories()));
   }, []);
 
-  const load = useCallback(
-    async (next: string) => {
-      shown.current = next;
-      const onlyOpen = recruitingRef.current;
-      setError(null);
-      try {
-        const result = await api.communityPosts({ category: next || undefined, recruiting: onlyOpen || undefined });
-        if (shown.current !== next || recruitingRef.current !== onlyOpen) return;
-        setPosts(result.posts);
-        setCursor(result.next_cursor ?? null);
-        if (!next && !onlyOpen) onSeen(result.posts[0]?.created_at ?? null);
-      } catch (e) {
-        if (shown.current !== next || recruitingRef.current !== onlyOpen) return;
-        setPosts(null);
-        setCursor(null);
-        setError(boardFailure(e));
-      }
-    },
-    [onSeen],
-  );
-
-  // 글을 쓰거나 지우고 돌아오면 첫 쪽을 다시 받는다. 받는 동안에는 보던 목록을 그대로 둔다.
+  // 글을 쓰거나 지우고 돌아오면 첫 쪽을 다시 받는다. 받는 동안에는 보던 목록을 그대로 둔다. 분류를 바꿔도 여기서 받는다.
   useFocusEffect(
     useCallback(() => {
-      void load(shown.current);
-    }, [load]),
+      void refresh();
+    }, [refresh]),
   );
 
   const pickCategory = (slug: string) => {
     if (slug === category) return;
     setCategory(slug);
-    setPosts(null);
-    setCursor(null);
     logEvent('community_category', { category: slug || 'all' });
-    void load(slug);
   };
 
   const toggleRecruiting = () => {
-    const next = !recruitingRef.current;
-    recruitingRef.current = next;
-    setRecruiting(next);
-    setPosts(null);
-    setCursor(null);
-    logEvent('community_recruiting_filter', { on: next });
-    void load(category);
-  };
-
-  const refresh = async () => {
-    setRefreshing(true);
-    await load(category);
-    setRefreshing(false);
-  };
-
-  const loadMore = async () => {
-    if (!cursor || loadingMore || error !== null) return;
-    const asked = category;
-    const onlyOpen = recruitingRef.current;
-    setLoadingMore(true);
-    try {
-      const result = await api.communityPosts({ category: asked || undefined, cursor, recruiting: onlyOpen || undefined });
-      if (shown.current !== asked || recruitingRef.current !== onlyOpen) return;
-      setPosts((prev) => {
-        const have = new Set((prev ?? []).map((p) => p.id));
-        return [...(prev ?? []), ...result.posts.filter((p) => !have.has(p.id))];
-      });
-      setCursor(result.next_cursor ?? null);
-    } catch {
-      // 이어 받기 실패는 끝에서 다시 당기면 다시 시도한다.
-    } finally {
-      setLoadingMore(false);
-    }
+    setRecruiting(!recruiting);
+    logEvent('community_recruiting_filter', { on: !recruiting });
   };
 
   const openPost = (post: CommunityPost) => {
@@ -202,7 +153,7 @@ export function CommunityBoard({
           onPress={toggleRecruiting}
         />
       </ScrollView>
-      {error === 'other' ? <InlineError message={boardFailureMessage(error)} onRetry={() => void load(category)} /> : null}
+      {error === 'other' ? <InlineError message={boardFailureMessage(error)} onRetry={() => void refresh()} /> : null}
       {error && error !== 'other' ? <InlineEmpty title={boardFailureMessage(error)} /> : null}
       {posts === null && !error ? <BoardSkeleton /> : null}
       {posts !== null && posts.length === 0 ? (
@@ -248,7 +199,7 @@ export function CommunityBoard({
         }
         onEndReached={() => void loadMore()}
         onEndReachedThreshold={0.4}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.iconFaint} />}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => void pull()} tintColor={palette.iconFaint} />}
         contentContainerStyle={styles.list}
       />
       <FloatingAdd label={t('community.write')} bottom={space[3]} phLabel="community_write" onPress={onWrite} />
@@ -298,7 +249,7 @@ export function PostRow({ post, first, onPress }: { post: CommunityPost; first?:
       </View>
       {thumb ? (
         <View style={styles.thumb}>
-          <Image source={{ uri: thumb.url }} style={styles.thumbImage} contentFit="cover" testID="post-row-thumb" />
+          <Image source={signedImage(thumb.url)} style={styles.thumbImage} contentFit="cover" testID="post-row-thumb" />
           {thumb.count > 1 ? (
             <Text style={styles.thumbCount} accessibilityLabel={t('community.imageCountA11y', { count: thumb.count })}>
               {thumb.count}

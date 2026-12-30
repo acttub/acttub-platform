@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
 
 import { AUDIOEND_WAIT_MS, createRecordingTracker } from '../lib/reading/stt-recordings.ts';
 
-const appRoot = path.resolve(import.meta.dirname, '..');
-const read = (rel) => readFileSync(path.join(appRoot, rel), 'utf8');
 
 /** 가짜 시계 — setTimeout 을 손으로 흘린다. */
 function fakeTimers() {
@@ -83,22 +79,6 @@ test('reading.recording: 이미 audioend 가 왔으면 바로 준다, persist �
   rec.begin(false);
   rec.stopping();
   assert.equal(await rec.detach(), null);
-});
-
-test('reading.session: 내 차례가 끝나면 녹음 마무리를 기다리지 않고 다음 줄로 넘긴다', () => {
-  const play = read('app/reading/play.tsx');
-  assert.doesNotMatch(play, /await stt\.takeRecordingAsync\(\)/);
-  assert.match(play, /stt\.detachRecording\(\)/);
-  const end = play.slice(play.indexOf('const endMyTurn'), play.indexOf('const endMyTurnRef'));
-  assert.ok(end.indexOf('goNext(from)') > 0);
-});
-
-test('reading.session: 내 차례에 인식된 글자를 「방금 말한 것」으로 보인다', () => {
-  const play = read('app/reading/play.tsx');
-  assert.match(play, /onInterim: \(text\) => \{\s*saidRef\.current = text;\s*setSaid\(text\);/);
-  assert.match(play, /t\('reading\.saidLabel'\)/);
-  assert.match(read('locales/ko.ts'), /saidLabel: '방금 말한 것'/);
-  assert.match(read('locales/en.ts'), /saidLabel: 'What you just said'/);
 });
 
 test('reading.recording: 기다리다 놓은 줄의 audioend 가 늦게 와도 다음 줄 녹음에 붙지 않는다', async () => {

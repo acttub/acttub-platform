@@ -156,7 +156,7 @@ export default function ConsentScreen() {
     logEvent('consent_submit', {
       optional_consent_granted: documents.some((d) => !d.required && choiceMap.get(d.id) === 'granted'),
     });
-    try {
+    const submit = async () => {
       const created = await submitSignup(choiceMap);
       // 광고성 정보 수신에 동의했으면 처리 결과를 알린다(정보통신망법 제50조 제7항). 가입이 끝나면 이 화면이
       // 내려가므로 앱 전체 자리로 보내 다음 화면 위에 S5.13 안내로 띄운다.
@@ -165,17 +165,19 @@ export default function ConsentScreen() {
         ? marketingDecisionNotice(decisions, new Date())
         : null;
       if (notice) showMarketingNotice(notice);
+    };
+    try {
+      await submit();
     } catch (cause) {
       if (signupFailureAction(cause) === 'reload_documents') {
-        // 보는 사이 새 판이 나왔다. 문서를 다시 받아 화면을 새로 그린다.
+        // 보는 사이 새 버전이 나왔다. 문서를 다시 받아 화면을 새로 그린다.
         setError({ kind: 'outdated' });
         await reloadSignupDocuments().catch(() => undefined);
       } else {
         setError({ kind: 'fail', message: errorMessage(cause, t('consent.agreeFail')) });
       }
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   if (!signup) return null;

@@ -2,11 +2,13 @@ import type {
   AdmissionsResponse,
 } from './admissions';
 import { normalizeAdmissions } from './admissions';
-import { readGeneration, rememberReadIfCurrent } from './last-reads';
+import { noteWrite, readGeneration, rememberReadIfCurrent } from './last-reads';
+import type { components } from '@/lib/api/v2-schema';
+import type { PracticeDays } from './practice-activity';
 import { scriptTitle } from './reading/script-cards';
 import { normalizeAuditions, type AuditionPostingList } from './auditions';
 import type { CreateSampleScriptBody, ReviseSampleScriptBody, SampleScript } from './script-cocreate';
-import type { JournalAnswers, JournalUpdateBody, PracticeJournal } from './practice/journal';
+import type { JournalUpdateBody, PracticeJournal } from './practice/journal';
 
 import Constants from 'expo-constants';
 // RN 기본 fetch 는 본문을 흘려 읽지 못한다. 코치 답 스트리밍에만 쓴다(네이티브 모듈 추가 없음, SDK 52+).
@@ -72,6 +74,7 @@ import type {
   ReportBody,
   MyEntriesResponse,
   MyEntryCard,
+  SavedEntriesResponse,
 } from '@/lib/challenge/types';
 import type {
   CategoryListResponse,
@@ -101,7 +104,6 @@ import type {
   CreatePracticeBody,
   CreateReadingPracticeBody,
   CreateTalkPracticeBody,
-  FeedbackBody,
   GroupPatch,
   NoteRating,
   NoteRatingBody,
@@ -138,7 +140,7 @@ import type {
   SessionRecording,
   StartSessionBody,
 } from '@/lib/reading/types';
-import { loadCloudVoiceEnabled, type CloudVoicePreset, type CloudVoiceStatus } from '@/lib/reading/cloud-voice';
+import { loadCloudVoiceEnabled, type CloudVoiceStatus } from '@/lib/reading/cloud-voice';
 import { rememberVoiceSet } from '@/lib/reading/voice-set';
 import type { PronunciationState } from '@/lib/reading/pronunciation-report';
 import type { ReadingVoiceCoaching } from '@/lib/reading/voice-coaching';
@@ -167,11 +169,17 @@ export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://dev.actt
 // 이 헤더가 없으면 서버는 0.1.0 이전 빌드로 보고 426으로 답한다.
 export const APP_VERSION = Constants.expoConfig?.version ?? '0.0.0';
 const CLIENT_HEADER = `app/${APP_VERSION}`;
+/** 서버를 바꾸는 요청이 끝나면(실패해도 — 서버는 받았을 수 있다) 알린다. 화면이 그 앞에 받은 답을 새 것으로 치지 않게. */
+function notingWrite(init: RequestInit | undefined, sent: Promise<Response>): Promise<Response> {
+  if (init?.method && init.method !== 'GET') void sent.then(noteWrite, noteWrite);
+  return sent;
+}
+
 const requestClient = createApiRequestClient({
   baseUrl: API_BASE_URL,
   clientHeader: CLIENT_HEADER,
-  fetchImpl: (...args) => fetch(...args),
-  streamFetchImpl: (url, init) => expoStreamFetch(url, init as never) as unknown as Promise<Response>,
+  fetchImpl: (url, init) => notingWrite(init, fetch(url, init)),
+  streamFetchImpl: (url, init) => notingWrite(init, expoStreamFetch(url, init as never) as unknown as Promise<Response>),
   getLanguage: currentLanguage,
   waitForCredentialReady,
   waitForConsentGate: consentGate.waitFor,
@@ -209,9 +217,9 @@ export type MemoryItem = {
 
 /**
  * 화면에 여는 칸. 성별·나이는 0.1.0에서 프로필로 옮겼다(practice.memory) — 코치는 영상이나
- * 말투에서 그것을 추론하지 않고, 기억 화면은 연습에서 나온 넷만 다룬다.
+ * 말투에서 그것을 추론하지 않는다. 뒤의 speech_ 두 칸은 이제 코치가 채우지 않는 옛 칸이다.
  */
-export type MemoryField = 'goal' | 'blockage' | 'speech_self' | 'speech_actual';
+export type MemoryField = 'goal' | 'blockage' | 'wants' | 'habits' | 'avoid' | 'speech_self' | 'speech_actual';
 
 export type AnalysisReport = {
   report_type: 'analysis';
@@ -438,8 +446,9 @@ export const api = {
     return request('/v2/consents/documents', {}, { auth: false });
   },
 
-  consentEntry(): Promise<ConsentEntryResponse> {
-    return request('/v2/consents/entry', {}, { auth: true });
+  /** `includeBody: false` 면 문서 본문을 빈 글로 받는다. 판정만 다시 볼 때 쓴다. */
+  consentEntry({ includeBody = true }: { includeBody?: boolean } = {}): Promise<ConsentEntryResponse> {
+    return request(`/v2/consents/entry${includeBody ? '' : '?include_body=false'}`, {}, { auth: true });
   },
 
   recordConsent(documentId: string, action: ConsentDecision): Promise<void> {
@@ -471,12 +480,12 @@ export const api = {
   },
 
   /** 무료 코칭 한도 뒤 「광고 보고 1회 더」를 지금 보일까(SOMA-1067). 서버 스위치가 꺼져 있거나 대상이 아니면 false. */
-  coachingRewardStatus(): Promise<{ available: boolean }> {
+  coachingRewardStatus(): Promise<components['schemas']['CoachingRewardStatus']> {
     return request('/v2/coaching-rewards', {}, { auth: true, timeoutMs: 8_000 });
   },
 
   /** 광고를 띄울 때 만든 요청 id 로 서버가 1회를 더했는가(SOMA-1067). */
-  coachingRewardGranted(requestId: string): Promise<{ granted: boolean }> {
+  coachingRewardGranted(requestId: string): Promise<components['schemas']['CoachingRewardGrant']> {
     return request(`/v2/coaching-rewards/requests/${encodeURIComponent(requestId)}`, {}, { auth: true, timeoutMs: 5_000 });
   },
 
@@ -534,8 +543,9 @@ export const api = {
     return status;
   },
 
-  synthesizeCloudVoice(text: string, voice: CloudVoicePreset, sessionId?: string): Promise<CloudVoiceResponse> {
-    return request('/v2/reading/voice', jsonInit({ text: text.trim(), voice, ...(sessionId ? { session_id: sessionId } : {}) }), { auth: true, timeoutMs: 30_000 });
+  /** 회차의 대사 줄을 서버 음성으로. 글과 목소리는 서버가 제 대본에서 읽는다. part 는 여러 말로 나눠 읽는 줄의 조각 번호(0부터). */
+  synthesizeCloudVoice(line: { sessionId: string; lineId: string; part: number }): Promise<CloudVoiceResponse> {
+    return request('/v2/reading/voice', jsonInit({ session_id: line.sessionId, line_id: line.lineId, part: line.part }), { auth: true, timeoutMs: 30_000 });
   },
 
   // 내 계정 ---------------------------------------------------------------------
@@ -551,6 +561,12 @@ export const api = {
       jsonInit(payload, 'PUT'),
       { timeoutMs: 15_000 },
     );
+  },
+
+  /** 가입 중 만 14세 미만 안내에서 「확인」 — 서버가 계정과 이메일, 신원, 동의 기록을 바로 파기한다. */
+  closeUnderageAccount(birthDate: string): Promise<void> {
+    const body: components['schemas']['UnderageClosureRequest'] = { birth_date: birthDate };
+    return request<void>('/v2/me/under-14', jsonInit(body), { timeoutMs: 30_000 });
   },
 
   /** 프로필 사진을 올릴 주소. 앱이 줄인 JPEG 의 크기를 알린다(영상 업로드와 같은 방식). */
@@ -1027,7 +1043,7 @@ export const api = {
 
   // 코치의 기억 -----------------------------------------------------------------
   /**
-   * 코치가 나에 대해 기억하는 것 전부. 빈 칸은 행이 없으므로 4개보다 적게 온다.
+   * 코치가 나에 대해 기억하는 것 전부. 빈 칸은 행이 없어 오지 않는다.
    */
   actorMemory(): Promise<{ items: MemoryItem[] }> {
     return request('/v2/me/memory', {}, { timeoutMs: 15_000 });
@@ -1092,6 +1108,11 @@ export const api = {
   /** 상세 — 서명 재생 주소(10분, 만료 시 재조회)와 사용처. 없는 것·남의 것은 404. */
   getVideo(videoId: string, options: ApiCallOptions = {}): Promise<Video> {
     return request<Video>(`/v2/videos/${encodeURIComponent(videoId)}`, {}, { timeoutMs: 20_000, signal: options.signal });
+  },
+
+  /** 아무 데도 쓰지 않은 영상을 통째로 지운다. 회차나 참여작이 쓰면 422 video_in_use. */
+  deleteVideo(videoId: string): Promise<void> {
+    return request<void>(`/v2/videos/${encodeURIComponent(videoId)}`, { method: 'DELETE' }, { timeoutMs: 20_000 });
   },
 
   /** 참조가 있는 영상의 파일만 파기 — 회차·참여작 기록은 남고 재생만 막히며 총량에서 빠진다. */
@@ -1179,15 +1200,18 @@ export const api = {
     );
   },
 
-  /** 묶음 목록. 진행 중 회차 id 가 있으면 그 회차로 복귀시킨다. */
   /**
-   * 연습한 날짜(한국 시간 YYYY-MM-DD, 오래된 순, SOMA-1003). 「연습 1회」 기준으로 서버가 센다 — 리딩은 앱이 최근 대본만
-   * 받으므로, 재설치·새 로그인 뒤에도 지난 날이 빠지지 않게 이걸 함께 쓴다.
+   * 연습한 날과 그날의 종류별 횟수(한국 시간, 오래된 순, SOMA-1003). 「연습 1회」 기준으로 서버가 센다 — 홈의 연속일·주간 원과
+   * 프로필의 이번 달 연습이 이것 하나로 센다.
    */
-  practiceDays(options: ApiCallOptions = {}): Promise<{ days: string[] }> {
-    return request<{ days: string[] }>('/v2/practices/days', {}, { signal: options.signal });
+  practiceDays(options: ApiCallOptions = {}): Promise<PracticeDays> {
+    const askedAt = readGeneration();
+    return request<PracticeDays>('/v2/practices/days', {}, { signal: options.signal }).then((r) =>
+      rememberReadIfCurrent('practiceDays', r, askedAt),
+    );
   },
 
+  /** 묶음 목록. 진행 중 회차 id 가 있으면 그 회차로 복귀시킨다. */
   async listPracticeGroups(
     filter: PracticeGroupFilter = 'all',
     options: ApiCallOptions = {},
@@ -1209,24 +1233,21 @@ export const api = {
       {},
       { timeoutMs: 20_000, signal: options.signal },
     );
-    // 재생은 독립 자산에서 읽는다. 파일 조회가 실패해도 장면·노트·대화는 열 수 있다.
-    const video = practice.video_id ? await api.getVideo(practice.video_id, options).catch(() => null) : null;
     return {
       ...practice,
       scene: { situation: practice.situation, character: practice.character, goal: practice.goal },
       blockage: { category: practice.blockage_category, detail: practice.blockage_detail, note: practice.blockage_note },
-      playback_url: video?.purged_at ? null : video?.playback_url ?? null,
-      video_purged: Boolean(video?.purged_at),
     };
   },
 
-  /** 묶음 상세(A1.2) — 회차 흐름·마지막 대화·영상. */
+  /** 묶음 하나(A1.2). 목록의 한 묶음과 같은 모양이고 숨긴 묶음도 준다. 없거나 남의 것이면 404 practice_not_found. */
   async getPracticeGroup(rootId: string, options: ApiCallOptions = {}): Promise<PracticeGroupDetail> {
-    // 서버는 묶음 전체를 목록에 싣는다. /{root_id}/group은 PATCH 전용이다.
-    const { groups } = await api.listPracticeGroups('all', options);
-    const group = groups.find(item => item.root_id === rootId);
-    if (!group) throw new ApiError(404, translate('history.groupLoadFail'), 'practice_not_found');
-    return group;
+    const group = await request<PracticeGroupResponse>(
+      `/v2/practices/${encodeURIComponent(rootId)}/group`,
+      {},
+      { timeoutMs: 20_000, signal: options.signal },
+    );
+    return practiceGroupFromResponse(group);
   },
 
   /** 묶음 속성(즐겨찾기·숨김·제목). 숨김은 묶음 전체이고 노트·대화·기억은 지우지 않는다. */
@@ -1379,18 +1400,6 @@ export const api = {
     return request<PracticeJournal>(`/v2/practices/${encodeURIComponent(practiceId)}/journal`, {}, { timeoutMs: 20_000 });
   },
 
-  /**
-   * 고정 질문 4개의 답으로 일지를 만든다. 서버가 코칭 대화로 자동 칸을 만들므로 오래 걸릴 수 있다(모델 두 번까지).
-   * 회차에 일지가 이미 있으면 다시 만들지 않고 그 일지를 준다(200) — 같은 답의 재전송이 안전하다.
-   */
-  createPracticeJournal(practiceId: string, answers: JournalAnswers): Promise<PracticeJournal> {
-    return request<PracticeJournal>(
-      `/v2/practices/${encodeURIComponent(practiceId)}/journal`,
-      jsonInit({ answers }, 'POST'),
-      { timeoutMs: 90_000 },
-    );
-  },
-
   /** 고친 일지 저장 — 배우 답 전체와 자동 칸 전체를 보낸다. */
   updatePracticeJournal(practiceId: string, body: JournalUpdateBody): Promise<PracticeJournal> {
     return request<PracticeJournal>(
@@ -1406,15 +1415,6 @@ export const api = {
       jsonInit(body, 'PUT'),
       { timeoutMs: 15_000 },
     );
-  },
-
-  // 이탈 설문(practice.feedback) --------------------------------------------------
-  /** 소감 접수. 건너뛰기도 본문 없는 행으로 남는다. 실패해도 나가기를 막지 않는다. */
-  submitPracticeFeedback(body: FeedbackBody): Promise<{ id: string }> {
-    return postIdempotent<{ id: string }>('/v2/practice-feedback', body, {
-      requestId: body.request_id,
-      timeoutMs: 20_000,
-    });
   },
 
   // 챌린지(specs/challenge) ---------------------------------------------------------
@@ -1736,7 +1736,7 @@ export const api = {
 
   createCommunityComment(
     postId: string,
-    body: { body: string; parent_comment_id?: string | null; anonymous?: boolean },
+    body: { body: string; parent_comment_id?: string | null; anonymous?: boolean; request_id?: string },
   ): Promise<CommunityComment> {
     return request<CommunityComment>(`/v2/community/posts/${encodeURIComponent(postId)}/comments`, jsonInit(body), {
       timeoutMs: 20_000,
@@ -1793,8 +1793,8 @@ export const api = {
   },
 
   /** 지금까지 온 메시지를 읽은 것으로 둔다. */
-  markConversationRead(conversationId: string): Promise<void> {
-    return request<void>(`/v2/messages/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'POST' }, {
+  markConversationRead(conversationId: string, upToMessageId: string): Promise<void> {
+    return request<void>(`/v2/messages/conversations/${encodeURIComponent(conversationId)}/read`, jsonInit({ up_to_message_id: upToMessageId }), {
       timeoutMs: 15_000,
     });
   },
@@ -1837,7 +1837,7 @@ export const api = {
   },
 
   /** 저장한 참여작(A15.5). 비공개·운영 숨김은 목록에서 빠지고 행은 남는다. */
-  listSavedEntries(cursor?: string): Promise<{ entries: EntryCard[]; my_entry_count: number; saved_count: number }> {
+  listSavedEntries(cursor?: string): Promise<SavedEntriesResponse> {
     const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
     return request(`/v2/me/saved-entries${query}`, {}, { timeoutMs: 20_000 });
   },

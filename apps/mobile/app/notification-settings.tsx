@@ -51,9 +51,8 @@ export default function NotificationSettingsScreen() {
       setNotif(await loadNotificationSettings());
     } catch {
       setLoadError(true);
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -77,9 +76,8 @@ export default function NotificationSettingsScreen() {
           title: t('settings.changeFailTitle'),
           message: err instanceof Error ? err.message : t('common.tryLater'),
         });
-      } finally {
-        setUpdatingToggle(null);
       }
+      setUpdatingToggle(null);
     },
     [notif, updatingToggle, alert, router],
   );

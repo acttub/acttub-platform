@@ -31,7 +31,6 @@ test('challenge.browse: 칩 없이 인기 목록을 세 구역으로 나누고 �
 
   assert.doesNotMatch(list, /challenge_tab_|challenges\.tabLatest|challenges\.tabMineShort/);
   assert.match(list, /useState<ChallengeTab>\('popular'\)/);
-  assert.match(list, /switchList\('ended'\)/);
   assert.match(list, /c\.origin === 'team'/);
   assert.match(list, /officialPick \?\? previous/);
   assert.match(list, /pinFeatured\(result, featuredRef\.current\)/);

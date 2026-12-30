@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdSlot } from '@/components/ad-slot';
@@ -19,8 +19,10 @@ import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
 import { formatKoreanDate } from '@/lib/format';
 import { translate as t } from '@/lib/i18n';
+import { practiceGroupActions } from '@/lib/practice/group-actions';
 import { filterGroups, groupPoster, groupRowTarget, groupTitle } from '@/lib/practice/groups';
 import type { PracticeGroup, PracticeGroupFilter } from '@/lib/practice/types';
+import type { SignedImage } from '@/lib/signed-image';
 import type { GestureResponderEvent } from 'react-native';
 
 type Row = {
@@ -29,7 +31,7 @@ type Row = {
   at: string;
   title: string;
   /** 첫 장면 사진(SOMA-671). 없으면 원래 아이콘이다. */
-  poster: { uri: string; cacheKey: string } | null;
+  poster: SignedImage | null;
   meta: string;
   /** 썸네일 오른쪽 아래 배지 — 묶음의 회차 수. */
   count: string;
@@ -76,50 +78,23 @@ export default function HistoryScreen() {
 
   const openGroup = (rootId: string) => router.push({ pathname: '/practice-group', params: { rootId } });
 
-  /** 숨김은 묶음 전체이고 되돌릴 수 있다 — 노트·대화·기억은 그대로고 영상은 보관함에 남는다. */
+  const actions = practiceGroupActions({ confirm, alert });
+  /** 서버가 돌려준 묶음으로 그 줄만 바꾼다. 숨긴 묶음은 filterGroups 가 뺀다. */
+  const replaceGroup = (next: PracticeGroup) => setGroups((prev) => prev.map((g) => (g.root_id === next.root_id ? next : g)));
   const hideGroup = async (group: PracticeGroup) => {
-    const ok = await confirm({
-      title: t('history.hideTitle'),
-      message: t('history.hideNotice'),
-      confirmLabel: t('history.hideConfirm'),
-    });
-    if (!ok) return;
-    try {
-      await api.patchPracticeGroup(group.root_id, { hidden: true });
-      void load();
-    } catch (e) {
-      await alert({
-        title: t('history.deleteFailTitle'),
-        message: e instanceof Error ? e.message : t('history.deleteFail'),
-      });
-    }
+    const hidden = await actions.hide(group);
+    if (hidden) replaceGroup(hidden);
   };
-
-  /** 영구 삭제 — 확인 뒤 목록에서 먼저 빼고, 실패하면(404 제외) 되돌린다. 영상·노트·대화가 모두 지워진다. */
-  const deleteGroup = async (group: PracticeGroup) => {
-    const ok = await confirm({
-      title: t('history.deleteConfirmTitle'),
-      message: t('history.deleteConfirmBody'),
-      confirmLabel: t('history.deleteConfirm'),
-      destructive: true,
+  /** 목록에서 먼저 빼고, 지우지 못하면 다시 읽는다. */
+  const deleteGroup = (group: PracticeGroup) =>
+    actions.remove(group, {
+      onConfirmed: () => setGroups((prev) => prev.filter((g) => g.root_id !== group.root_id)),
+      onFailed: () => void load(),
     });
-    if (!ok) return;
-    setGroups((prev) => prev.filter((g) => g.root_id !== group.root_id));
-    try {
-      await api.deletePracticeGroup(group.root_id);
-    } catch (e) {
-      void load();
-      await alert({
-        title: t('history.deleteGroupFailTitle'),
-        message: e instanceof Error ? e.message : t('history.deleteFail'),
-      });
-    }
-  };
 
   const toggleFavorite = async (group: PracticeGroup) => {
     try {
-      await api.patchPracticeGroup(group.root_id, { favorite: !group.favorite });
-      void load();
+      replaceGroup(await api.patchPracticeGroup(group.root_id, { favorite: !group.favorite }));
     } catch {
       void load();
     }
@@ -164,8 +139,8 @@ export default function HistoryScreen() {
   // 월별 그룹 — 라벨은 "8월"처럼 짧게. 해가 바뀌면 연도를 붙인다.
   const monthGroups = useMemo(() => {
     const thisYear = new Date().getFullYear();
-    const out: { label: string; items: Row[] }[] = [];
-    let cur: { label: string; items: Row[] } | null = null;
+    const out: { label: string; data: Row[] }[] = [];
+    let cur: { label: string; data: Row[] } | null = null;
     for (const row of rows) {
       const d = new Date(row.at);
       const label = formatKoreanDate(
@@ -173,10 +148,10 @@ export default function HistoryScreen() {
         d.getFullYear() === thisYear ? { month: 'long' } : { year: 'numeric', month: 'long' },
       );
       if (!cur || cur.label !== label) {
-        cur = { label, items: [] };
+        cur = { label, data: [] };
         out.push(cur);
       }
-      cur.items.push(row);
+      cur.data.push(row);
     }
     return out;
   }, [rows]);
@@ -189,94 +164,101 @@ export default function HistoryScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <NavHeader title={t('history.title')} left={<NavBackButton onPress={goBack} phLabel="history_back" />} />
 
-      <ScrollView contentContainerStyle={styles.list}>
-        {/* 받기 전 숫자는 0 대신 뼈대, 한 번도 못 받았으면 숫자를 두지 않는다. */}
-        {(!error || groups.length > 0) && (
-          <View style={styles.summary}>
-            <Stat value={loading ? null : t('history.countTimes', { count: roundTotal })} label={t('history.statTotal')} />
-            <View style={styles.statDivider} />
-            <Stat value={loading ? null : t('history.countItems', { count: groups.length })} label={t('history.statLines')} />
+      {/* 기록은 연습할수록 쌓이므로 보이는 줄만 그린다. */}
+      <SectionList
+        contentContainerStyle={[styles.list, { paddingBottom: tabBarSpace + space[5] }]}
+        sections={monthGroups}
+        keyExtractor={(row) => row.id}
+        stickySectionHeadersEnabled={false}
+        ListHeaderComponent={
+          <View style={styles.top}>
+            {/* 받기 전 숫자는 0 대신 뼈대, 한 번도 못 받았으면 숫자를 두지 않는다. */}
+            {(!error || groups.length > 0) && (
+              <View style={styles.summary}>
+                <Stat value={loading ? null : t('history.countTimes', { count: roundTotal })} label={t('history.statTotal')} />
+                <View style={styles.statDivider} />
+                <Stat value={loading ? null : t('history.countItems', { count: groups.length })} label={t('history.statLines')} />
+              </View>
+            )}
+
+            <View style={styles.filters}>
+              {(
+                [
+                  ['all', 'history.filterAll'],
+                  ['favorite', 'history.filterFav'],
+                  ['recent30', 'history.filterRecent'],
+                ] as const
+              ).map(([key, label]) => (
+                <Chip key={key} label={t(label)} selected={filter === key} role="radio" onPress={() => setFilter(key)} />
+              ))}
+            </View>
+
+            <PrivateVideoNote />
+
+            <AdSlot slot="archive_top" />
+
+            {loading && <SkeletonRows count={5} avatar card={false} />}
+            {error && <InlineError message={error} onRetry={() => void load()} />}
           </View>
-        )}
-
-        <View style={styles.filters}>
-          {(
-            [
-              ['all', 'history.filterAll'],
-              ['favorite', 'history.filterFav'],
-              ['recent30', 'history.filterRecent'],
-            ] as const
-          ).map(([key, label]) => (
-            <Chip key={key} label={t(label)} selected={filter === key} role="radio" onPress={() => setFilter(key)} />
-          ))}
-        </View>
-
-        <PrivateVideoNote />
-
-        <AdSlot slot="archive_top" />
-
-        {loading && <SkeletonRows count={5} avatar card={false} />}
-        {error && <InlineError message={error} onRetry={() => void load()} />}
-
-        {monthGroups.map((group) => (
-          <View key={group.label} style={styles.month}>
-            <Text style={styles.monthHeader}>{group.label}</Text>
-            {group.items.map((row) => (
-              <Pressable
-                key={row.id}
-                style={styles.row}
-                onPress={row.onPress}
-                onLongPress={row.onMenu}
-                accessibilityRole="button"
-                accessibilityLabel={row.title}>
-                {/* 영상 목록처럼 왼쪽에 큰 첫 장면 사진, 오른쪽 아래에 회차 수(SOMA-671). 사진이 없으면 아이콘. */}
-                <View style={styles.thumb}>
-                  {row.poster ? (
-                    <Image source={{ uri: row.poster.uri, cacheKey: row.poster.cacheKey }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
-                  ) : (
-                    <Feather name="video" size={22} color={palette.blue} />
-                  )}
-                  <View style={styles.thumbBadge}>
-                    <Text style={styles.thumbBadgeText}>{row.count}</Text>
-                  </View>
+        }
+        ListEmptyComponent={
+          loading || error ? undefined : (
+            <View style={styles.empty}>
+              <InlineEmpty
+                title={filter === 'favorite' ? t('history.favEmpty') : t('history.empty')}
+                description={filter === 'favorite' ? t('history.favEmptyBody') : t('history.emptyBody')}
+              />
+            </View>
+          )
+        }
+        renderSectionHeader={({ section }) => <Text style={styles.monthHeader}>{section.label}</Text>}
+        renderItem={({ item: row }) => (
+          <Pressable
+            ph-label="history_row"
+            style={styles.row}
+            onPress={row.onPress}
+            onLongPress={row.onMenu}
+            accessibilityRole="button"
+            accessibilityLabel={row.title}>
+            {/* 영상 목록처럼 왼쪽에 큰 첫 장면 사진, 오른쪽 아래에 회차 수(SOMA-671). 사진이 없으면 아이콘. */}
+            <View style={styles.thumb}>
+              {row.poster ? (
+                <Image source={row.poster} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+              ) : (
+                <Feather name="video" size={22} color={palette.blue} />
+              )}
+              <View style={styles.thumbBadge}>
+                <Text style={styles.thumbBadgeText}>{row.count}</Text>
+              </View>
+            </View>
+            <View style={styles.rowBody}>
+              <Text style={styles.rowTitle} numberOfLines={2}>
+                {row.title}
+              </Text>
+              <Text style={styles.rowMeta} numberOfLines={1}>
+                {row.meta}
+              </Text>
+              {row.talking && (
+                <View style={[styles.chip, styles.talkingChip]}>
+                  <Text style={[styles.chipText, styles.talkingChipText]}>{t('history.inConversation')}</Text>
                 </View>
-                <View style={styles.rowBody}>
-                  <Text style={styles.rowTitle} numberOfLines={2}>
-                    {row.title}
-                  </Text>
-                  <Text style={styles.rowMeta} numberOfLines={1}>
-                    {row.meta}
-                  </Text>
-                  {row.talking && (
-                    <View style={[styles.chip, styles.talkingChip]}>
-                      <Text style={[styles.chipText, styles.talkingChipText]}>{t('history.inConversation')}</Text>
+              )}
+              {row.chips.length > 0 && (
+                <View style={styles.chips}>
+                  {row.chips.map((c) => (
+                    <View key={c} style={styles.chip}>
+                      <Text style={styles.chipText}>{c}</Text>
                     </View>
-                  )}
-                  {row.chips.length > 0 && (
-                    <View style={styles.chips}>
-                      {row.chips.map((c) => (
-                        <View key={c} style={styles.chip}>
-                          <Text style={styles.chipText}>{c}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  )}
+                  ))}
                 </View>
-                <View style={styles.more}>
-                  <NavIconButton icon="more-horizontal" size={20} color={palette.iconFaint} label={t('history.groupMenu')} phLabel="history_group_menu" onPress={row.onMenu} />
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        ))}
-
-        {!loading && !error && rows.length === 0 && (
-          <InlineEmpty
-            title={filter === 'favorite' ? t('history.favEmpty') : t('history.empty')}
-            description={filter === 'favorite' ? t('history.favEmptyBody') : t('history.emptyBody')}
-          />
+              )}
+            </View>
+            <View style={styles.more}>
+              <NavIconButton icon="more-horizontal" size={20} color={palette.iconFaint} label={t('history.groupMenu')} phLabel="history_group_menu" onPress={row.onMenu} />
+            </View>
+          </Pressable>
         )}
-      </ScrollView>
+      />
       {dialog}
     </SafeAreaView>
   );
@@ -293,7 +275,9 @@ function Stat({ value, label }: { value: string | null; label: string }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
-  list: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[10], gap: space[4] },
+  list: { paddingHorizontal: space.gutter, paddingTop: space[2] },
+  top: { gap: space[4] },
+  empty: { marginTop: space[4] },
   summary: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -307,9 +291,8 @@ const styles = StyleSheet.create({
   statLabel: { ...type.caption, color: palette.textMeta },
   statDivider: { width: 1, height: 28, backgroundColor: palette.border },
   filters: { flexDirection: 'row', gap: space[2] },
-  month: { gap: space[2] },
-  monthHeader: { ...type.body2Bold, color: palette.textSub },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3], paddingVertical: space[2] },
+  monthHeader: { ...type.body2Bold, color: palette.textSub, marginTop: space[4] },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3], marginTop: space[2], paddingVertical: space[2] },
   thumb: {
     width: '40%',
     aspectRatio: 16 / 9,

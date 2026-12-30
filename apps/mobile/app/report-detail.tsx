@@ -6,8 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { useAppDialog } from '@/components/app-dialog';
-import { forgetLocalCopy } from '@/lib/library/library-runner';
-import { purgeVideoFileIfDue } from '@/lib/practice/upload-options';
 import { NoteSections } from '@/components/note-sections';
 import { SkeletonDetail } from '@/components/ui/skeleton';
 import { ReportRating } from '@/components/report-rating';
@@ -68,12 +66,10 @@ export default function ReportDetailScreen() {
       ]);
       if (revision !== loadRevision.current) return;
       if (journal) {
-        router.replace({ pathname: '/journal', params: { practiceId, from: 'history' } });
+        router.replace({ pathname: '/journal', params: { practiceId } });
         return;
       }
       setNote(loadedNote);
-      // 노트가 열렸으면 분석이 끝난 것이다 — 「분석 끝나면 영상 바로 지우기」를 골랐다면 지금 지운다.
-      if (loadedNote) void purgeVideoFileIfDue(practiceId, forgetLocalCopy).catch(() => undefined);
       setPractice(loadedPractice);
       if (!loadedNote) setProblem('none');
     } catch {

@@ -212,7 +212,7 @@ function SessionRow({ card, last, onOpen, onDelete }: { card: SessionCard; last:
         </Pressable>
       )}
     >
-      <Pressable style={[styles.row, !last && styles.rowDivider]} onPress={onOpen}>
+      <Pressable ph-label="reading_detail_session" style={[styles.row, !last && styles.rowDivider]} onPress={onOpen}>
         <View style={styles.rowLeft}>
           <Text style={styles.rowOrdinal} numberOfLines={1}>{t('reading.sessionOrdinal', { n: card.ordinal })}</Text>
           <Text style={styles.rowSub} numberOfLines={1}>{relativeDay(card.started_at, Date.now())}</Text>

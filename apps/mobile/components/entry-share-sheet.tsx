@@ -237,7 +237,8 @@ export function EntryShareSheet({
   };
 
   // 카톡·더보기: 내 참여작은 영상 파일을 받아 글과 같이 넘긴다. 남의 참여작은 영상 저장처럼 파일을 넘기지 않고 링크만 보낸다.
-  // 영상을 못 받으면(영상 없음·너무 큼·받기 실패) 글과 링크만 보낸다.
+  // 영상을 못 받으면(영상 없음·너무 큼·받기 실패) 글과 링크만 보낸다. 얼굴 가리기를 켰는데 가린 영상이 아직 없을 때도
+  // 같다 — 그때 재생 주소는 원본이다. 서버가 프레임 미리보기를 내주면 준비된 것이고, 그 뒤에 받은 주소가 가린 영상이다.
   const shareWithVideo = async () => {
     const message = shareMessage(entry, entry.authorName, line);
     if (!entry.is_mine) {
@@ -247,7 +248,8 @@ export function EntryShareSheet({
     setBusy('prepare');
     let uri: string | null = null;
     try {
-      uri = await prepareVideoFile(entry, videoDeps);
+      await api.getShareFramePreview(entry.id, DEFAULT_SHARE_FRAME);
+      uri = await prepareVideoFile(await api.getEntry(entry.id), videoDeps);
     } catch {
       uri = null;
     } finally {

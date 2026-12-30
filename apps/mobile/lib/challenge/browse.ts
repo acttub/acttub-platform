@@ -45,7 +45,6 @@ export function detailTitleKey(
 
 /**
  * 진행 중이면 "D-N", 끝났으면 종료다. N 은 한국 날짜로 센 마감일까지의 날 수이고, 마감 당일은 D-DAY 다.
- * 홈(lib/home-today challengeDaysLeft)과 같은 기준이라 같은 챌린지가 화면마다 다른 D-day 로 보이지 않는다.
  */
 export function dDayLabel(challenge: Pick<ChallengeCard, 'ends_at'>, now: number = Date.now()): string {
   if (isEnded(challenge, now)) return translate('challenges.ended');
@@ -137,6 +136,9 @@ export function browseFailure(error: unknown): BrowseFailure {
   if (isOfflineError(error)) return { kind: 'offline' };
   return { kind: 'other' };
 }
+
+/** 순위가 바뀌어 다음 쪽을 이어 받을 수 없다(410). 처음부터 다시 받아야 한다. */
+export const isCursorExpired = (error: unknown): boolean => browseFailure(error).kind === 'cursor_expired';
 
 /** 다시 시도로 풀리는 실패인가 — 없는 챌린지·회원 전용은 다시 불러와도 같아 한 줄로만 알린다. */
 export function canRetryBrowse(failure: BrowseFailure): boolean {

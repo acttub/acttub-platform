@@ -8,7 +8,6 @@ import {
   retryFlags,
   runImport,
   runScriptImport,
-  splitProgressView,
   uploadScriptFile,
 } from '../lib/reading/script-import.ts';
 
@@ -19,7 +18,7 @@ const apiError = (status, code) => new ApiError(status, `raw ${code}`, code, cod
 
 /** 나누기 서버 흉내. 시계는 sleep 만큼 간다. jobs 는 물을 때마다 하나씩 꺼내고 마지막 것은 계속 돌려준다. */
 function fakeServer({ ticket = { import_id: 'imp-1', duplicate_script_id: null }, startError = null, jobs = [] } = {}) {
-  const state = { now: 0, bodies: [], polls: 0, sleeps: [], progress: [] };
+  const state = { now: 0, bodies: [], polls: 0, sleeps: [] };
   const deps = {
     start: async (body) => {
       state.bodies.push(body);
@@ -39,86 +38,65 @@ function fakeServer({ ticket = { import_id: 'imp-1', duplicate_script_id: null }
       state.now += ms;
     },
   };
-  return { state, deps, onProgress: (p) => state.progress.push(p ? `${p.done}/${p.total}` : null) };
+  return { state, deps };
 }
 
-const running = (done, total) => ({ status: 'running', progress: { done_lines: done, total_lines: total } });
+const RUNNING = { status: 'running' };
 
-test('SOMA-960 R2.11: 서버 진행률(percent)을 그대로 넘기고, 옛 서버(percent 없음)는 null 이다', async () => {
-  const seen = [];
-  const { deps } = fakeServer({
-    jobs: [
-      { status: 'running', progress: { done_lines: 61, total_lines: 61, percent: 52 } },
-      { status: 'running', progress: { done_lines: 24, total_lines: 61 } },
-      { status: 'succeeded', progress: { done_lines: 61, total_lines: 61, percent: 100 }, script_id: 'sc-p' },
-    ],
+test('reading.script: 서버가 접수 요청 안에서 나눴으면 묻지 않고 그 결과로 끝낸다', async () => {
+  const answer = async (over) => {
+    const { state, deps } = fakeServer({ ticket: { import_id: 'imp-1', duplicate_script_id: null, script_id: null, failure: null, ...over } });
+    const result = await runImport(importBody(TEXT, {}, 'r'), deps);
+    assert.equal(state.polls, 0);
+    return result;
+  };
+  assert.deepEqual(await answer({ status: 'succeeded', script_id: 'sc-1' }), { kind: 'saved', scriptId: 'sc-1' });
+  assert.deepEqual(await answer({ status: 'failed', failure: 'not_script' }), { kind: 'not_script' });
+  assert.deepEqual(await answer({ status: 'failed', failure: null }), { kind: 'error', message: NETWORK });
+});
+
+test('reading.script: 같은 요청을 아직 나누는 중이라는 답이면 끝날 때까지 묻는다', async () => {
+  const { state, deps } = fakeServer({
+    ticket: { import_id: 'imp-1', duplicate_script_id: null, status: 'running', script_id: null, failure: null },
+    jobs: [RUNNING, { status: 'succeeded', script_id: 'sc-1' }],
   });
-  await runImport(importBody(TEXT, {}, 'rid-p'), deps, (p) => seen.push(p));
-  assert.deepEqual(seen, [
-    { done: 61, total: 61, percent: 52 },
-    { done: 24, total: 61, percent: null },
-  ]);
+  assert.deepEqual(await runImport(importBody(TEXT, {}, 'r'), deps), { kind: 'saved', scriptId: 'sc-1' });
+  assert.equal(state.polls, 2);
 });
 
-test('SOMA-960 R2.11: 진행률은 percent 를 쓰고, 줄을 다 나눴는데 안 끝났으면 「확인 중」, 옛 서버는 줄 수로 센다', () => {
-  assert.deepEqual(splitProgressView({ done: 300, total: 1786, percent: 11 }), { pct: 11, checking: false });
-  assert.deepEqual(splitProgressView({ done: 1786, total: 1786, percent: 61 }), { pct: 61, checking: true });
-  assert.deepEqual(splitProgressView({ done: 1786, total: 1786, percent: 100 }), { pct: 100, checking: false });
-  assert.deepEqual(splitProgressView({ done: 24, total: 61, percent: null }), { pct: 39, checking: false });
-  assert.deepEqual(splitProgressView({ done: 61, total: 61, percent: null }), { pct: 100, checking: false });
-  assert.deepEqual(splitProgressView({ done: 0, total: 0, percent: 5 }), { pct: 5, checking: false });
-});
-
-test('reading.script(R2.11): 글을 보내고 1초마다 물어 진행 줄 수를 보이다가 저장된 대본 id로 끝난다', async () => {
-  const { state, deps, onProgress } = fakeServer({
+test('reading.script: 접수 답에 끝난 상태가 없으면(옛 서버) 바로 한 번, 그다음부터 1초마다 물어 저장된 대본 id로 끝난다', async () => {
+  const { state, deps } = fakeServer({
     jobs: [
-      { status: 'pending', progress: { done_lines: 0, total_lines: 0 } },
-      running(24, 61),
-      { status: 'succeeded', progress: { done_lines: 61, total_lines: 61 }, script_id: 'sc-9' },
+      { status: 'pending' },
+      RUNNING,
+      { status: 'succeeded', script_id: 'sc-9' },
     ],
   });
 
-  const result = await runImport(importBody(TEXT, {}, 'rid-1'), deps, onProgress);
+  const result = await runImport(importBody(TEXT, {}, 'rid-1'), deps);
 
   assert.deepEqual(result, { kind: 'saved', scriptId: 'sc-9' });
   assert.deepEqual(state.bodies, [
     { request_id: 'rid-1', allow_duplicate: false, skip_script_check: false, source: 'paste', raw_text: TEXT.text },
   ]);
-  assert.deepEqual(state.progress, ['0/0', '24/61'], '끝난 물음에는 부르지 않는다');
   assert.deepEqual(state.sleeps, [1000, 1000]);
 });
 
-test('reading.script(R2.11): 예시 대본처럼 접수 바로 끝난 작업은 기다리지 않는다', async () => {
-  const { state, deps, onProgress } = fakeServer({
-    jobs: [{ status: 'succeeded', progress: { done_lines: 17, total_lines: 17 }, script_id: 'sc-sample' }],
+test('reading.script: 첫 물음에 끝난 작업은 기다리지 않는다', async () => {
+  const { state, deps } = fakeServer({
+    jobs: [{ status: 'succeeded', script_id: 'sc-sample' }],
   });
   const sample = { kind: 'text', text: '옥상, 밤', source: 'sample' };
 
-  assert.deepEqual(await runImport(importBody(sample, {}, 'rid-s'), deps, onProgress), { kind: 'saved', scriptId: 'sc-sample' });
+  assert.deepEqual(await runImport(importBody(sample, {}, 'rid-s'), deps), { kind: 'saved', scriptId: 'sc-sample' });
   assert.equal(state.bodies[0].source, 'sample');
   assert.deepEqual(state.sleeps, []);
 });
 
-test('SOMA-996: 진행 중이라고 확인된 때만 onProgress 를 부른다 — 첫 물음의 끝·실패는 부르지 않고, 끊기면 마지막 진행률(첫 물음이면 null)로 부른다', async () => {
-  const done = { status: 'succeeded', progress: { done_lines: 2, total_lines: 2 }, script_id: 'sc-1' };
-  const quick = fakeServer({ jobs: [done] });
-  await runImport(importBody(TEXT, {}, 'r'), quick.deps, quick.onProgress);
-  assert.deepEqual(quick.state.progress, []);
-
-  const failed = fakeServer({ jobs: [{ status: 'failed', progress: { done_lines: 0, total_lines: 0 }, failure: 'no_characters' }] });
-  await runImport(importBody(TEXT, {}, 'r'), failed.deps, failed.onProgress);
-  assert.deepEqual(failed.state.progress, []);
-
-  const down = new ApiError(503, 'down');
-  const flaky = fakeServer({ jobs: [down, running(1, 4), down, done] });
-  await runImport(importBody(TEXT, {}, 'r'), flaky.deps, flaky.onProgress);
-  assert.deepEqual(flaky.state.progress, [null, '1/4', '1/4']);
-});
-
 test('reading.script(R2.12): 120초가 지나도 끝나지 않으면 공용 오류로 멈춘다(물음 121번)', async () => {
-  const { state, deps, onProgress } = fakeServer({ jobs: [running(3, 4000)] });
+  const { state, deps } = fakeServer({ jobs: [RUNNING] });
 
-  const result = await runImport(importBody(TEXT, {}, 'rid-1'), deps, onProgress);
+  const result = await runImport(importBody(TEXT, {}, 'rid-1'), deps);
 
   assert.deepEqual(result, { kind: 'error', message: NETWORK });
   assert.equal(state.now, 120_000);
@@ -127,20 +105,20 @@ test('reading.script(R2.12): 120초가 지나도 끝나지 않으면 공용 오�
 });
 
 test('reading.script: 묻다가 연결이 끊겨도 계속 묻고, 없는 작업(404)이면 멈춘다', async () => {
-  const done = { status: 'succeeded', progress: { done_lines: 2, total_lines: 2 }, script_id: 'sc-1' };
+  const done = { status: 'succeeded', script_id: 'sc-1' };
   const flaky = fakeServer({ jobs: [new NetworkError(), apiError(503, 'unknown_error'), done] });
-  assert.deepEqual(await runImport(importBody(TEXT, {}, 'r'), flaky.deps, flaky.onProgress), { kind: 'saved', scriptId: 'sc-1' });
+  assert.deepEqual(await runImport(importBody(TEXT, {}, 'r'), flaky.deps), { kind: 'saved', scriptId: 'sc-1' });
   assert.equal(flaky.state.polls, 3);
 
   const gone = fakeServer({ jobs: [apiError(404, 'import_not_found')] });
-  assert.deepEqual(await runImport(importBody(TEXT, {}, 'r'), gone.deps, gone.onProgress), { kind: 'error', message: NETWORK });
+  assert.deepEqual(await runImport(importBody(TEXT, {}, 'r'), gone.deps), { kind: 'error', message: NETWORK });
   assert.equal(gone.state.polls, 1);
 });
 
 test('reading.script: 작업 실패 종류마다 팝업이 갈린다 — 대본 아님 R2.8, 배역 0명 R2.13, 너무 김·100개 R2.12, 그 밖 공용 오류', async () => {
   const outcome = async (failure) => {
-    const { deps, onProgress } = fakeServer({ jobs: [{ status: 'failed', progress: { done_lines: 0, total_lines: 9 }, failure }] });
-    const stop = await runImport(importBody(TEXT, {}, 'r'), deps, onProgress);
+    const { deps } = fakeServer({ jobs: [{ status: 'failed', failure }] });
+    const stop = await runImport(importBody(TEXT, {}, 'r'), deps);
     return [stop.kind, importAlert(stop)];
   };
   assert.deepEqual(await outcome('not_script'), ['not_script', null]);
@@ -161,7 +139,7 @@ test('reading.script: 작업 실패 종류마다 팝업이 갈린다 — 대본 
 
 test('reading.script(R2.7·R2.8): 같은 글이면 그 대본 id로 멈추고, 다시 보낼 때는 새 요청 id에 플래그를 단다', async () => {
   const dup = fakeServer({ ticket: { import_id: null, duplicate_script_id: 'sc-old' } });
-  const stop = await runImport(importBody(TEXT, {}, 'rid-1'), dup.deps, dup.onProgress);
+  const stop = await runImport(importBody(TEXT, {}, 'rid-1'), dup.deps);
   assert.deepEqual(stop, { kind: 'duplicate', scriptId: 'sc-old' });
   assert.equal(dup.state.polls, 0);
 
@@ -177,8 +155,8 @@ test('reading.script(R2.7·R2.8): 같은 글이면 그 대본 id로 멈추고, �
 
 test('reading.script(R2.15): 접수 거절 — 하루 한도는 알림, 동의 없음(403)은 따로 묻지 않고 공용 오류, 연결 끊김도 공용 오류', async () => {
   const stopFor = async (error) => {
-    const { deps, onProgress } = fakeServer({ startError: error });
-    return runImport(importBody(TEXT, {}, 'r'), deps, onProgress);
+    const { deps } = fakeServer({ startError: error });
+    return runImport(importBody(TEXT, {}, 'r'), deps);
   };
   const refused = await stopFor(apiError(403, 'script_split_consent_required'));
   assert.deepEqual(refused, { kind: 'not_allowed' });
@@ -257,7 +235,7 @@ test('reading.script(R2.4): 50MB 넘는 파일은 올리지 않고, 서버가 �
 function fileServer({ used = [], completeErrors = [] } = {}) {
   const calls = [];
   let uploads = 1;
-  const done = { status: 'succeeded', progress: { done_lines: 5, total_lines: 5 }, script_id: 'sc-f', failure: null };
+  const done = { status: 'succeeded', script_id: 'sc-f', failure: null };
   const deps = {
     newRequestId: (() => {
       let n = 0;
@@ -296,14 +274,14 @@ const PICKED = { uri: 'file:///갈매기.pdf', name: '갈매기 3막.pdf', size:
 test('reading.script(R2): 파일 [다음]은 원본 읽기를 다시 불러(읽은 원본이면 바로 204) 읽기 자리가 없던 파일도 나눈다', async () => {
   const { calls, deps } = fileServer();
   const uploaded = [];
-  const result = await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, deps, () => {}, (id) => uploaded.push(id));
+  const result = await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, deps, (id) => uploaded.push(id));
 
   assert.deepEqual(result, { kind: 'saved', scriptId: 'sc-f' });
   assert.deepEqual(calls, [['complete', 'up-1'], ['import', 'up-1', 'rid-1']]);
   assert.deepEqual(uploaded, []);
 
   const busy = fileServer({ completeErrors: [apiError(429, 'script_upload_busy')] });
-  assert.deepEqual(await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, busy.deps, () => {}, () => {}), { kind: 'busy' });
+  assert.deepEqual(await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, busy.deps, () => {}), { kind: 'busy' });
   assert.deepEqual(busy.calls, [['complete', 'up-1']], '읽기 자리가 없으면 접수하지 않는다');
 });
 
@@ -311,7 +289,7 @@ test('reading.script(R2): 이미 대본이 된 원본(script_upload_used)이면 
   const { calls, deps } = fileServer({ used: ['up-1'] });
   const uploaded = [];
 
-  const result = await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, { allowDuplicate: true }, deps, () => {}, (id) => uploaded.push(id));
+  const result = await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, { allowDuplicate: true }, deps, (id) => uploaded.push(id));
 
   assert.deepEqual(result, { kind: 'saved', scriptId: 'sc-f' });
   assert.deepEqual(calls, [
@@ -341,7 +319,7 @@ test('reading.script(R2.12): 저장소 PUT 이 실패하면 영상 업로드 문
 
 test('reading.script(R2.4): 올린 원본이 없어졌으면(404 script_upload_not_found) 코드 글자 대신 파일 읽기 실패 알림이다', async () => {
   const gone = fileServer({ completeErrors: [apiError(404, 'script_upload_not_found')] });
-  const stop = await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, gone.deps, () => {}, () => {});
+  const stop = await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, gone.deps, () => {});
   assert.deepEqual(stop, { kind: 'file_unreadable' });
   assert.deepEqual(importAlert(stop), {
     title: '파일을 읽지 못했어요',
@@ -350,7 +328,7 @@ test('reading.script(R2.4): 올린 원본이 없어졌으면(404 script_upload_n
 });
 
 test('reading.script(R2.11): 화면을 떠나면(signal 끊김) 묻기를 멈추고 cancelled 로 끝난다 — 떠난 뒤 화면을 바꾸지 않게', async () => {
-  const { state, deps, onProgress } = fakeServer({ jobs: [running(3, 61)] });
+  const { state, deps } = fakeServer({ jobs: [RUNNING] });
   const leave = new AbortController();
   const sleep = deps.sleep;
   deps.sleep = async (ms) => {
@@ -358,7 +336,7 @@ test('reading.script(R2.11): 화면을 떠나면(signal 끊김) 묻기를 멈추
     if (state.polls === 2) leave.abort();
   };
 
-  const result = await runImport(importBody(TEXT, {}, 'r'), deps, onProgress, leave.signal);
+  const result = await runImport(importBody(TEXT, {}, 'r'), deps, leave.signal);
 
   assert.deepEqual(result, { kind: 'cancelled' });
   assert.equal(state.polls, 2);
@@ -366,7 +344,7 @@ test('reading.script(R2.11): 화면을 떠나면(signal 끊김) 묻기를 멈추
   const files = fileServer();
   const gone = new AbortController();
   gone.abort();
-  assert.deepEqual(await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, files.deps, () => {}, () => {}, gone.signal), { kind: 'cancelled' });
+  assert.deepEqual(await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, files.deps, () => {}, gone.signal), { kind: 'cancelled' });
   assert.deepEqual(files.calls, [], '떠난 뒤에는 아무것도 보내지 않는다');
 });
 
@@ -379,7 +357,7 @@ test('reading.script(R2.11): 원본 읽기를 기다리는 사이 뒤로 가도 
     leave.abort();
   };
 
-  await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, files.deps, () => {}, () => {}, leave.signal);
+  await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, files.deps, () => {}, leave.signal);
 
   assert.deepEqual(files.calls, [['complete', 'up-1'], ['import', 'up-1', 'rid-1']]);
 });
@@ -388,7 +366,7 @@ test('reading.script(R2.7): 대본이 된 원본을 플래그 없이 다시 보�
   const { calls, deps } = fileServer({ used: ['up-1'] });
   const uploaded = [];
 
-  const stop = await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, deps, () => {}, (id) => uploaded.push(id));
+  const stop = await runScriptImport({ kind: 'file', file: PICKED, uploadId: 'up-1' }, {}, deps, (id) => uploaded.push(id));
 
   assert.deepEqual(stop, { kind: 'duplicate', scriptId: 'sc-linked' });
   assert.deepEqual(calls, [['complete', 'up-1'], ['import', 'up-1', 'rid-1']]);

@@ -10,6 +10,7 @@ import { TextField } from '@/components/ui/text-field';
 import { LinePage } from '@/components/line-page';
 import { translate as t } from '@/lib/i18n';
 import { canSaveLineDraft, lineDraftValid, linePatch, type LineDraft } from '@/lib/reading/line-edit';
+import { lineErrorMessage } from '@/lib/reading/script-errors';
 import { editScriptLine, updateScriptMeta } from '@/lib/reading/store';
 import type { LineKind, ScriptCharacter } from '@/lib/reading/types';
 
@@ -45,14 +46,14 @@ export function LineEditSheet({
   const [draft, setDraft] = useState<LineDraft | null>(original);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setTarget(lineId);
     setBase(original);
     setDraft(original);
     setRenaming(null);
-    setFailed(false);
+    setError(null);
   }, [original, lineId]);
 
   const pickLine = (id: string) => {
@@ -63,7 +64,7 @@ export function LineEditSheet({
     setBase(next);
     setDraft(next);
     setRenaming(null);
-    setFailed(false);
+    setError(null);
   };
 
   if (!lineId || !original || !draft || !base || !target) return null;
@@ -74,14 +75,14 @@ export function LineEditSheet({
 
   const save = async () => {
     setBusy(true);
-    setFailed(false);
+    setError(null);
     try {
       if (renameChanged && selected) await updateScriptMeta(scriptId, { characters: [{ id: selected.id, name: renaming!.trim() }] });
       const change = linePatch(base, draft);
       if (change) await editScriptLine(scriptId, target, change);
       onClose(true);
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      setError(lineErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -178,7 +179,7 @@ export function LineEditSheet({
           maxLength={5000}
           textAlignVertical="top"
         />
-        {failed && <InlineErrorLine message={t('reading.lineEditFailed')} />}
+        {error && <InlineErrorLine message={error} />}
       </ScrollView>
     </LinePage>
   );

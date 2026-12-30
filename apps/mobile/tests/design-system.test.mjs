@@ -10,7 +10,7 @@ const HEX_ALLOWED = {
   'app/(tabs)/index.tsx': 3,
   'components/practice/reading-pane.tsx': 1,
   'app/challenge-play.tsx': 2,
-  'app/login.tsx': 11,
+  'app/login.tsx': 9,
   'components/ad-slot.tsx': 1,
   'components/entry-share-sheet.tsx': 6,
   'components/home-plan-badge.tsx': 2,

@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Linking, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
@@ -18,6 +18,7 @@ import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useCommunityImages } from '@/hooks/use-community-images';
+import { useDiscardGuard } from '@/hooks/use-discard-guard';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import {
@@ -41,6 +42,9 @@ import {
 import { pickCommunityImages } from '@/lib/community-image-picker';
 import { postOrigin } from '@/lib/community-prompt';
 import { translate as t } from '@/lib/i18n';
+import { attemptAfterFailure, attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
+import { errorStatus } from '@/lib/api-request';
+import { runTask } from '@/lib/run-task';
 
 /**
  * 게시판 글쓰기·글 수정(pen community-new.writing · contact-blocked). `id` 가 있으면 내 글을 고친다(분류는 그대로).
@@ -72,6 +76,8 @@ export default function CommunityNewScreen() {
   const [category, setCategory] = useState<string | null>(initialCategory || (id ? null : 'free'));
   const [title, setTitle] = useState(initialTitle);
   const [body, setBody] = useState(initialBody);
+  // 나갈 때 견줄 처음 내용. 고치는 글은 불러온 글로 바뀐다.
+  const [saved, setSaved] = useState({ title: initialTitle, body: initialBody, images: '' });
   const [loadingPost, setLoadingPost] = useState(editing);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<PostWriteFailure | null>(null);
@@ -106,17 +112,21 @@ export default function CommunityNewScreen() {
     if (!id) return;
     setPostFailed(false);
     setLoadingPost(true);
-    try {
-      const post = await api.communityPost(id);
-      setCategory(post.category_slug);
-      setTitle(post.title ?? '');
-      setBody(post.body);
-      resetImages(draftsFromPost(post));
-    } catch {
-      setPostFailed(true);
-    } finally {
-      setLoadingPost(false);
-    }
+    await runTask(
+      async () => {
+        const post = await api.communityPost(id);
+        setCategory(post.category_slug);
+        setTitle(post.title ?? '');
+        setBody(post.body);
+        const drafts = draftsFromPost(post);
+        resetImages(drafts);
+        setSaved({ title: post.title ?? '', body: post.body, images: drafts.map((d) => d.key).join() });
+      },
+      () => {
+        setPostFailed(true);
+      },
+    );
+    setLoadingPost(false);
   }, [id, resetImages]);
 
   useEffect(() => {
@@ -161,85 +171,80 @@ export default function CommunityNewScreen() {
     }
   };
 
+  const release = useDiscardGuard(
+    title.trim() !== saved.title.trim() ||
+      body.trim() !== saved.body.trim() ||
+      images.drafts.map((d) => d.key).join() !== saved.images ||
+      roles.trim() !== '' ||
+      timeSlots.trim() !== '',
+    () => confirm({ title: t('communityNew.discardTitle'), confirmLabel: t('communityNew.discardConfirm'), destructive: true }),
+  );
+
+  /** 답을 못 받은 올리기. 같은 내용을 다시 올리면 같은 요청 id 로 보내 글이 둘이 되지 않는다. */
+  const attempt = useRef<RequestAttempt | null>(null);
+  const withRequestId = <T extends object>(body: T): T & { request_id: string } => {
+    attempt.current = attemptFor(attempt.current, JSON.stringify(body), newRequestId);
+    return { ...body, request_id: attempt.current.requestId };
+  };
+
   const submit = async () => {
     if (!ready || submitting || !category) return;
     setSubmitting(true);
     setFailure(null);
-    try {
+    const save = async () => {
       if (editing && id) {
         await api.updateCommunityPost(id, { title: title.trim(), body: body.trim(), image_ids: imageIdsOf(images.drafts) });
         logEvent('community_post_update', { id });
+        release();
         router.back();
       } else if (recruiting && mode) {
-        const created = await api.createPartnerRecruitment({
-          title: title.trim(),
-          body: body.trim(),
-          roles: roles.trim(),
-          time_slots: timeSlots.trim(),
-          practice_mode: mode,
-        });
+        const created = await api.createPartnerRecruitment(
+          withRequestId({
+            title: title.trim(),
+            body: body.trim(),
+            roles: roles.trim(),
+            time_slots: timeSlots.trim(),
+            practice_mode: mode,
+          }),
+        );
         logEvent('community_post_create', { category, images: 0, from: origin.from, kind: 'partner', recruit: true });
+        release();
         router.replace({ pathname: '/community-post', params: { id: created.id } });
       } else {
         const imageIds = imageIdsOf(images.drafts);
-        const created = await api.createCommunityPost({
-          category_slug: category,
-          title: title.trim(),
-          body: body.trim(),
-          image_ids: imageIds,
-          ...(challengeId ? { challenge_id: challengeId } : {}),
-          ...(anonymous ? { anonymous: true } : {}),
-        });
+        const created = await api.createCommunityPost(
+          withRequestId({
+            category_slug: category,
+            title: title.trim(),
+            body: body.trim(),
+            image_ids: imageIds,
+            ...(challengeId ? { challenge_id: challengeId } : {}),
+            ...(anonymous ? { anonymous: true } : {}),
+          }),
+        );
         logEvent('community_post_create', { category, images: imageIds.length, from: origin.from, kind: origin.kind, ...(challengeId ? { line: true } : {}) });
+        release();
         router.replace({ pathname: '/community-post', params: { id: created.id } });
       }
+    };
+    try {
+      await save();
     } catch (e) {
+      attempt.current = attemptAfterFailure(attempt.current, errorStatus(e));
       const reason = postWriteFailure(e);
       setFailure(reason);
       if (reason === 'line_gone') setLineGone(true);
       // 키보드가 올라와 있으면 내용 칸 아래 이유 한 줄이 버튼 뒤로 가려 빨간 칸만 보였다 — 그 줄이 보이게 내린다(11/2 폰 QA).
       if (reason === 'contact') setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
-    } finally {
-      setSubmitting(false);
     }
+    setSubmitting(false);
   };
-
-  const dirty =
-    !editing &&
-    (title.trim() !== initialTitle.trim() ||
-      body.trim() !== initialBody.trim() ||
-      images.drafts.length > 0 ||
-      roles.trim() !== '' ||
-      timeSlots.trim() !== '');
-  const back = async () => {
-    if (dirty) {
-      const ok = await confirm({
-        title: t('communityNew.discardTitle'),
-        confirmLabel: t('communityNew.discardConfirm'),
-        destructive: true,
-      });
-      if (!ok) return;
-    }
-    router.back();
-  };
-
-  // 안드로이드 뒤로 키도 위 뒤로 버튼과 같이 쓰던 글을 버릴지 묻는다 — 전에는 묻지 않고 입력이 사라졌다(11/2 폰 QA).
-  const backRef = useRef(back);
-  backRef.current = back;
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      void backRef.current();
-      return true;
-    });
-    return () => sub.remove();
-  }, [dirty]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <NavHeader
         title={editing ? t('communityNew.editTitle') : t('communityNew.title')}
-        left={<NavBackButton onPress={() => void back()} />}
+        left={<NavBackButton onPress={() => router.back()} />}
       />
       <KeyboardLift aboveSafeBottom>
         <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">

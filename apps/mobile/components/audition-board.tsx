@@ -2,7 +2,6 @@ import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import { openExternal } from '@/lib/open-external';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
 import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
@@ -33,7 +33,6 @@ import {
   filterAuditions,
   groupCounts,
   isNewPosting,
-  kstDate,
   payText,
   shortDate,
   type AuditionFilters,
@@ -41,6 +40,7 @@ import {
   type AuditionPostingList,
 } from '@/lib/auditions';
 import { translate as t } from '@/lib/i18n';
+import { kstDayKey } from '@/lib/kst';
 
 type Toggle = 'week' | 'paid' | 'starred';
 
@@ -78,7 +78,7 @@ export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
     setRefreshing(false);
   }, [load]);
 
-  const today = kstDate();
+  const today = kstDayKey();
   const items = useMemo(() => payload?.items ?? [], [payload]);
   // 칩 건수는 분야만 뺀 나머지 조건(검색·토글)을 반영한다 — 누르면 그 숫자만큼 나온다.
   const chips = useMemo(
@@ -123,7 +123,7 @@ export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
       void writeAuditionMarks('seen', next);
       return next;
     });
-    void Linking.openURL(posting.source_url).catch(() => undefined);
+    void openExternal(posting.source_url);
   };
 
   const filtered = !filters.starred && items.length > 0;
@@ -298,6 +298,7 @@ function AuditionCard({
 
   return (
     <Pressable
+      ph-label="auditions_row"
       onPress={onOpen}
       accessibilityRole="link"
       accessibilityLabel={t('auditions.openA11y', { title: posting.title })}

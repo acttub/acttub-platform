@@ -121,6 +121,7 @@ test('다운로드 문구: 받은 양은 내림이라 끝나기 전엔 전체와
 });
 
 test('reading.cast: 목소리 불러오기는 모델 4개 + 첫 대사 만들기 5단계를 퍼센트로 보인다(SOMA-631)', () => {
+  assert.equal(loadPercent({ phase: 'unpack' }), 0);
   assert.equal(loadPercent({ phase: 'load', done: 0, total: 4 }), 0);
   assert.equal(loadPercent({ phase: 'load', done: 1, total: 4 }), 20);
   assert.equal(loadPercent({ phase: 'load', done: 4, total: 4 }), 80);
@@ -131,10 +132,7 @@ test('reading.cast: 목소리 불러오기는 모델 4개 + 첫 대사 만들기
   assert.equal(loadPercent(null), null);
 });
 
-test('reading.cast: 엔진이 모델을 하나 올릴 때마다 진행을 알리고, 준비 화면이 퍼센트를 그린다', () => {
+test('reading.cast: 엔진이 모델을 하나 올릴 때마다 진행을 알린다', () => {
   const engine = read('lib/reading/tts/engine.ts');
   assert.match(engine, /report\(\{ phase: 'load', done: [^,]+, total: MODEL_KINDS\.length \}\)/);
-  const play = read('app/reading/play.tsx');
-  assert.match(play, /loadPercent\(progress\)/);
-  assert.match(play, /accessibilityRole="progressbar"[^>]*now: percent/s);
 });

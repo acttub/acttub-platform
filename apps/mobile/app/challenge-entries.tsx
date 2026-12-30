@@ -28,6 +28,7 @@ import { translate as t } from '@/lib/i18n';
 import type { GestureResponderEvent } from 'react-native';
 
 import { pt } from '@/components/ui/anchored-menu';
+import { signedImage } from '@/lib/signed-image';
 
 /**
  * P03 프로필 챌린지 기록(challenge.browse · challenge.entry).
@@ -138,15 +139,24 @@ export default function ChallengeEntriesScreen() {
     }
   };
 
-  /** 얼굴 모자이크를 켜거나(실패했으면 다시 만들기) 끈다. 끄면 공개 참여작은 원본이 보이므로 한 번 묻는다. */
+  /** 얼굴 모자이크를 켜거나(만들다 실패했으면 다시 만들기) 끈다. 끄면 공개 참여작은 원본이 보이므로 한 번 묻는다. */
   const toggleMosaic = async (entry: MyEntryCard) => {
-    const on = !entry.face_mosaic || entry.mosaic_status === 'failed';
+    const notice = mosaicNotice(entry);
+    const on = !entry.face_mosaic || notice === 'failed';
     if (!on) {
-      const ok = await confirm({
-        title: t('challengeEntries.mosaicOffTitle'),
-        message: t('challengeEntries.mosaicOffBody'),
-        confirmLabel: t('challengeEntries.mosaicOff'),
-      });
+      const ok = await confirm(
+        notice === 'no_face'
+          ? {
+              title: t('challengeEntries.mosaicNoFace'),
+              message: t('challengeEntries.mosaicNoFaceBody'),
+              confirmLabel: t('challengeEntries.mosaicNoFaceConfirm'),
+            }
+          : {
+              title: t('challengeEntries.mosaicOffTitle'),
+              message: t('challengeEntries.mosaicOffBody'),
+              confirmLabel: t('challengeEntries.mosaicOff'),
+            },
+      );
       if (!ok) return;
     }
     try {
@@ -214,9 +224,11 @@ export default function ChallengeEntriesScreen() {
           label: t(
             !entry.face_mosaic
               ? 'challengeEntries.mosaicOn'
-              : entry.mosaic_status === 'failed'
+              : mosaicNotice(entry) === 'failed'
                 ? 'challengeEntries.mosaicRetry'
-                : 'challengeEntries.mosaicOff',
+                : mosaicNotice(entry) === 'no_face'
+                  ? 'challengeEntries.mosaicNoFaceConfirm'
+                  : 'challengeEntries.mosaicOff',
           ),
           onPress: () => void toggleMosaic(entry),
         },
@@ -264,6 +276,7 @@ export default function ChallengeEntriesScreen() {
 
         {shown.map((entry, index) => (
           <Pressable
+            ph-label="challenge_entries_row"
             key={entry.id}
             style={[styles.row, index > 0 && styles.rowDivider]}
             onPress={() => router.push({ pathname: '/challenge-play', params: { id: entry.challenge.id, entryId: entry.id } })}
@@ -274,7 +287,7 @@ export default function ChallengeEntriesScreen() {
               {entry.poster_url ? (
                 <Image
                   testID={`entry-poster-${entry.id}`}
-                  source={{ uri: entry.poster_url, cacheKey: entry.poster_url.split('?')[0] }}
+                  source={signedImage(entry.poster_url)}
                   style={StyleSheet.absoluteFill}
                   contentFit="cover"
                   transition={150}
@@ -292,10 +305,12 @@ export default function ChallengeEntriesScreen() {
                 {formatKoreanDate(entry.created_at, { month: 'long', day: 'numeric' })}
               </Text>
               <Text style={styles.rowStatus}>{entryStatusLabel(entry)}</Text>
-              {mosaicNotice(entry) && (
-                <Text style={styles.rowStatus}>
-                  {t(mosaicNotice(entry) === 'pending' ? 'challengeEntries.mosaicPending' : 'challengeEntries.mosaicFailed')}
-                </Text>
+              {mosaicNotice(entry) === 'pending' && <Text style={styles.rowStatus}>{t('challengeEntries.mosaicPending')}</Text>}
+              {mosaicNotice(entry) === 'failed' && <Text style={styles.rowStatus}>{t('challengeEntries.mosaicFailed')}</Text>}
+              {mosaicNotice(entry) === 'no_face' && (
+                <Pressable onPress={() => void toggleMosaic(entry)} hitSlop={10} accessibilityRole="button" ph-label="challenge_entries_no_face">
+                  <Text style={[styles.rowStatus, styles.rowAsk]}>{t('challengeEntries.mosaicNoFace')}</Text>
+                </Pressable>
               )}
             </View>
             <Pressable onPress={(e) => openMenu(entry, e)} hitSlop={10} accessibilityRole="button" ph-label="challenge_entries_more">
@@ -358,6 +373,7 @@ const styles = StyleSheet.create({
   rowLine: { ...type.body1Bold, color: palette.text },
   rowMeta: { ...type.caption, color: palette.textMeta },
   rowStatus: { ...type.captionBold, color: palette.textMeta },
+  rowAsk: { color: palette.blue },
   editor: {
     backgroundColor: palette.bg,
     borderTopWidth: 1,

@@ -79,40 +79,35 @@ beforeEach(() => {
 });
 
 const ready = () => engine.ensureReady();
+const line = (text, preset) => ({ text, preset, lang: 'ko', lineId: 'l1', part: 0 });
 
 test('고품질 목소리 큐는 서버 음성을 받아 쓰고, 기기 엔진을 깨우지 않는다', async () => {
   const asked = [];
-  const queue = engine.createQueueFor('s1', {
-    cloud: true,
-    synthesizeCloud: async (text, scriptId, preset) => {
-      asked.push([text, scriptId, preset]);
-      return `file:///cloud/${preset}.mp3`;
-    },
+  const queue = engine.createQueueFor('s1', async ({ text, preset }) => {
+    asked.push([text, preset]);
+    return `file:///cloud/${preset}.mp3`;
   });
 
-  queue.prime([{ text: '먼저 왔어?', preset: 'F2' }]);
+  queue.prime([line('먼저 왔어?', 'F2')]);
   await queue.first();
-  assert.equal(await queue.take({ text: '먼저 왔어?', preset: 'F2' }), 'file:///cloud/F2.mp3');
-  assert.deepEqual(asked, [['먼저 왔어?', 's1', 'F2']]);
+  assert.equal(await queue.take(line('먼저 왔어?', 'F2')), 'file:///cloud/F2.mp3');
+  assert.deepEqual(asked, [['먼저 왔어?', 'F2']]);
   assert.equal(s.calls.length, 0);
 });
 
 test('서버 음성이 한도(429)로 막히면 그 회차는 기기 목소리로만 만든다', async () => {
   await ready();
   let asked = 0;
-  const queue = engine.createQueueFor('s1', {
-    cloud: true,
-    synthesizeCloud: async () => {
-      asked += 1;
-      throw Object.assign(new Error('limit'), { status: 429 });
-    },
+  const queue = engine.createQueueFor('s1', async () => {
+    asked += 1;
+    throw Object.assign(new Error('limit'), { status: 429 });
   });
 
-  queue.prime([{ text: '하나', preset: 'M1' }, { text: '둘', preset: 'M1' }]);
+  queue.prime([line('하나', 'M1'), line('둘', 'M1')]);
   await queue.first();
   await queue.first();
-  assert.match(await queue.take({ text: '하나', preset: 'M1' }), /^file:\/\/\/cache\/.+\.wav$/);
-  assert.match(await queue.take({ text: '둘', preset: 'M1' }), /^file:\/\/\/cache\/.+\.wav$/);
+  assert.match(await queue.take(line('하나', 'M1')), /^file:\/\/\/cache\/.+\.wav$/);
+  assert.match(await queue.take(line('둘', 'M1')), /^file:\/\/\/cache\/.+\.wav$/);
   assert.equal(asked, 1);
   assert.deepEqual(s.calls.map((c) => c.text), ['하나', '둘']);
 });
@@ -120,45 +115,73 @@ test('서버 음성이 한도(429)로 막히면 그 회차는 기기 목소리�
 test('일시적인 서버 오류는 그 줄만 기기 목소리로 만들고 다음 줄은 다시 서버에 묻는다', async () => {
   await ready();
   let asked = 0;
-  const queue = engine.createQueueFor('s1', {
-    cloud: true,
-    synthesizeCloud: async () => {
-      asked += 1;
-      throw Object.assign(new Error('server'), { status: 500 });
-    },
+  const queue = engine.createQueueFor('s1', async () => {
+    asked += 1;
+    throw Object.assign(new Error('server'), { status: 500 });
   });
 
-  queue.prime([{ text: '하나', preset: 'M1' }, { text: '둘', preset: 'M1' }]);
+  queue.prime([line('하나', 'M1'), line('둘', 'M1')]);
   await queue.first();
   await queue.first();
   assert.equal(asked, 2);
   assert.equal(s.calls.length, 2);
 });
 
-test('서버 음성이 실패했는데 기기 엔진도 준비 전이면 그 줄은 만들지 못한다', async () => {
-  const queue = engine.createQueueFor('s1', {
-    cloud: true,
-    synthesizeCloud: async () => {
-      throw new Error('offline');
-    },
+test('서버 엔진이 한 줄을 못 만들면(503 일시) 그 줄만 다시 묻지 않고, 다음 줄은 서버에서 받는다', async () => {
+  await ready();
+  const asked = [];
+  const queue = engine.createQueueFor('s1', async ({ text }) => {
+    asked.push(text);
+    if (text === '하나') throw Object.assign(new Error('engine'), { status: 503, code: 'cloud_voice_temporarily_unavailable' });
+    return 'file:///cloud/two.wav';
   });
 
-  queue.prime([{ text: '하나', preset: 'M1' }]);
+  queue.prime([line('하나', 'M1'), line('둘', 'M1')]);
   await queue.first();
-  assert.equal(await queue.take({ text: '하나', preset: 'M1' }), null);
+  await queue.first();
+  queue.prime([line('하나', 'M1'), line('둘', 'M1')]);
+  await queue.first();
+  assert.deepEqual(asked, ['하나', '둘']);
+  assert.match(await queue.take(line('하나', 'M1')), /^file:\/\/\/cache\/.+\.wav$/);
+  assert.equal(await queue.take(line('둘', 'M1')), 'file:///cloud/two.wav');
+});
+
+test('이 회차에서 못 쓴다는 답(503) 뒤에 먼저 보낸 줄이 다른 오류로 끝나도 서버에 다시 묻지 않는다', async () => {
+  await ready();
+  const asked = [];
+  let failFirst;
+  const queue = engine.createQueueFor('s1', ({ text }) => {
+    asked.push(text);
+    if (text === '하나') return new Promise((_, reject) => (failFirst = () => reject(Object.assign(new Error('server'), { status: 500 }))));
+    return Promise.reject(Object.assign(new Error('closed'), { status: 503, code: 'cloud_voice_unavailable' }));
+  });
+
+  queue.prime([line('하나', 'M1')]);
+  await queue.make(line('둘', 'M1'));
+  failFirst();
+  await queue.first();
+  await queue.make(line('셋', 'M1'));
+  assert.deepEqual(asked, ['하나', '둘']);
+});
+
+test('서버 음성이 실패했는데 기기 엔진도 준비 전이면 그 줄은 만들지 못한다', async () => {
+  const queue = engine.createQueueFor('s1', async () => {
+    throw new Error('offline');
+  });
+
+  queue.prime([line('하나', 'M1')]);
+  await queue.first();
+  assert.equal(await queue.take(line('하나', 'M1')), null);
 });
 
 test('서버가 요청을 거절(400)한 줄은 줄이 넘어가 큐를 다시 잡아도 서버에 다시 보내지 않는다', async () => {
   // 화면은 줄이 바뀔 때마다 prime 을 다시 부르고, 못 만든 줄은 다시 만들 대상으로 남는다(10/19 같은 줄 99번 요청).
   const asked = [];
-  const queue = engine.createQueueFor('s1', {
-    cloud: true,
-    synthesizeCloud: async (text) => {
-      asked.push(text);
-      throw Object.assign(new Error('invalid'), { status: 400 });
-    },
+  const queue = engine.createQueueFor('s1', async ({ text }) => {
+    asked.push(text);
+    throw Object.assign(new Error('invalid'), { status: 400 });
   });
-  const lines = [{ text: '긴 대사', preset: 'M1' }];
+  const lines = [line('긴 대사', 'M1')];
 
   for (let i = 0; i < 3; i += 1) {
     queue.prime(lines);

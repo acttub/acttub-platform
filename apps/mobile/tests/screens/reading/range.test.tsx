@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api-request';
 import { getCurrent, getCurrentSession, resetReadingState, updateCurrent } from '@/lib/reading/store';
 import { isFirstReadingSession } from '@/lib/reading/first-reading';
 import * as engine from '@/lib/reading/tts/engine';
+import { voiceEngineFor } from '@/lib/reading/voice-engine';
 import { logEvent } from '@/lib/analytics';
 
 import { openFixtureScript, scriptDetail, sessionCard, TWO_ROLE_LINES } from './fixtures';
@@ -21,7 +22,9 @@ jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useLocalSearchPar
 jest.mock('@/hooks/use-reading-mic', () => ({ micPermissionState: jest.fn(), requestMicPermission: jest.fn() }));
 const mockAskFirstReading = jest.fn(async (_scriptId: string) => undefined);
 jest.mock('@/hooks/use-cloud-voice', () => ({ useCloudVoice: () => ({ askFirstReading: mockAskFirstReading, consentSheet: null }) }));
-jest.mock('@/lib/reading/tts/engine', () => ({ prepareInBackground: jest.fn(async () => undefined) }));
+const mockLetGo = jest.fn();
+jest.mock('@/lib/reading/tts/engine', () => ({ prepareInBackground: jest.fn(async () => undefined), hold: jest.fn(() => mockLetGo) }));
+jest.mock('@/lib/reading/voice-engine', () => ({ voiceEngineFor: jest.fn(async () => 'device') }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 
 const TWO_SCENES = scriptDetail(
@@ -475,6 +478,33 @@ test('pen R8.4·R8.5: 대사로 찾기 탭에서 시작 대사 다음 끝 대사
   await waitFor(() => expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ start_line_id: 'l7', end_line_id: 'l8' })));
 });
 
+const LONG = scriptDetail(Array.from({ length: 400 }, (_, i) => ['dialogue', i % 2 ? '서연' : '민재', `대사 ${i + 1}`] as const) as never);
+const drawnLines = () => screen.getAllByText(/^대사 \d+$/).length;
+
+test('수백 줄 대본의 「대사로 찾기」는 앞쪽만 그리고, 시작·끝 대사를 그대로 고른다', async () => {
+  await show(LONG);
+  await fireEvent.press(screen.getByText('대사로 찾기'));
+  expect(drawnLines()).toBeLessThan(100);
+
+  await fireEvent.press(screen.getByText('대사 2'));
+  await fireEvent.press(screen.getByText('대사 5'));
+  expect(screen.getByText('전체 듣기 · 대사 4개')).toBeOnTheScreen();
+});
+
+test('첫 리딩의 대본 미리 보기는 앞쪽만 그리고, 끝에 가까워지면 다음 줄을 더 그린다', async () => {
+  mockParams = { first: '1' };
+  await show(LONG);
+  const before = drawnLines();
+  expect(before).toBeLessThan(100);
+
+  const preview = screen.getByLabelText('대본 미리 보기').children[0] as Parameters<typeof fireEvent.scroll>[0];
+  const at = (y: number) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 2000 }, layoutMeasurement: { height: 320 } } });
+  await fireEvent.scroll(preview, at(100));
+  expect(drawnLines()).toBe(before);
+  await fireEvent.scroll(preview, at(1500));
+  expect(drawnLines()).toBeGreaterThan(before);
+});
+
 test('pen R8.5: 끝 대사를 시작보다 앞에서 누르면 두 대사를 뒤바꾸고, 전체 선택은 대본 전체로 돌린다', async () => {
   await show();
   await fireEvent.press(screen.getByText('민재'));
@@ -486,6 +516,18 @@ test('pen R8.5: 끝 대사를 시작보다 앞에서 누르면 두 대사를 뒤
 
   await fireEvent.press(screen.getByText('전체 선택'));
   expect(startButton(5)).toBeOnTheScreen();
+});
+
+test('고품질 목소리로 읽을 대본이면 기기 목소리 모델을 새로 받지 않게 알리고, 화면을 떠나면 모델을 놓는다', async () => {
+  await show();
+  await expect(jest.mocked(engine.prepareInBackground).mock.calls[0][0]).resolves.toBe(true);
+  expect(mockLetGo).not.toHaveBeenCalled();
+  await screen.unmount();
+  expect(mockLetGo).toHaveBeenCalledTimes(1);
+
+  jest.mocked(voiceEngineFor).mockResolvedValueOnce('cloud');
+  await show();
+  await expect(jest.mocked(engine.prepareInBackground).mock.calls[1][0]).resolves.toBe(false);
 });
 
 test('예시에서 온 대본(sample)은 목소리 모델을 미리 받지 않는다 — 미리 만든 음성으로 읽는다', async () => {

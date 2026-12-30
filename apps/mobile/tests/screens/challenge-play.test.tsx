@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Dimensions, Platform, StyleSheet } from 'react-native';
+import { Dimensions, FlatList, Platform, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import ChallengePlayScreen from '@/app/challenge-play';
@@ -83,6 +83,7 @@ jest.mock('@/lib/api', () => ({
 const mocked = api as unknown as Record<keyof typeof api, jest.Mock>;
 const DAY = 24 * 60 * 60 * 1000;
 const HEIGHT = Dimensions.get('window').height;
+const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => undefined);
 
 function challenge(over: Partial<ChallengeDetail> = {}): ChallengeDetail {
   return {
@@ -410,6 +411,58 @@ describe('재생', () => {
     expect(mockPlayer.play).not.toHaveBeenCalled();
   });
 
+  test('「다시 시도」는 그 참여작의 재생 주소를 새로 받아 튼다', async () => {
+    mockPlayer.replaceAsync.mockRejectedValueOnce(new Error('expired'));
+    mocked.getEntry.mockResolvedValue(entry({ playback_url: 'https://play/e1-new', challenge_id: 'c1' }));
+    await renderFeed();
+    await screen.findByText('영상을 불러오지 못했어요');
+    expect(mocked.getEntry).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText('다시 시도'));
+    await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e1-new'));
+    expect(mocked.getEntry).toHaveBeenCalledWith('e1');
+    await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('영상을 불러오지 못했어요')).not.toBeOnTheScreen();
+    expect(logged('challenge_swipe')).toHaveLength(1);
+  });
+
+  test('받은 지 9분이 지난 재생 주소는 틀기 전에 새로 받고, 보던 영상을 처음으로 돌리지 않는다', async () => {
+    const now = jest.spyOn(Date, 'now');
+    const start = 1_800_000_000_000;
+    now.mockReturnValue(start);
+    try {
+      mocked.getEntry.mockResolvedValue(second({ playback_url: 'https://play/e2-new', challenge_id: 'c1' }));
+      await renderFeed([entry(), second(), entry({ id: 'e3', playback_url: 'https://play/e3', caption: '셋째' })]);
+      await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(1));
+
+      now.mockReturnValue(start + 9 * 60_000 + 1);
+      await swipeTo(1, '민지');
+      await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e2-new'));
+      expect(mocked.getEntry.mock.calls).toEqual([['e2']]);
+      // 주소를 바꿔 넣은 것만으로 다시 틀지 않는다.
+      await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(2));
+      expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(2);
+
+      // 방금 받은 주소는 그대로 쓴다.
+      await swipeTo(0, '민지');
+      mocked.getEntry.mockClear();
+      await swipeTo(1, '민지');
+      await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e2-new'));
+      expect(mocked.getEntry).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('새 주소를 받지 못하면 받아 둔 주소로 틀어 본다', async () => {
+    mockPlayer.replaceAsync.mockRejectedValueOnce(new Error('net'));
+    mocked.getEntry.mockRejectedValue(new Error('offline'));
+    await renderFeed();
+    await fireEvent.press(await screen.findByText('다시 시도'));
+    await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(1));
+    expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e1');
+  });
+
   test('15초가 지나도 준비되지 않으면 재생할 수 없다고 알린다', async () => {
     jest.useFakeTimers();
     try {
@@ -674,9 +727,7 @@ describe('좋아요·저장', () => {
     expect(mocked.likeEntry).toHaveBeenCalledWith('e1', true);
 
     await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
-    await fireEvent.press(screen.getByRole('button', { name: '저장' }));
     expect(mocked.likeEntry).toHaveBeenCalledTimes(1);
-    expect(mocked.saveEntry).not.toHaveBeenCalled();
 
     await act(async () => resolve({ liked: true, like_count: 7 }));
     expect(screen.getByText('7')).toBeOnTheScreen();
@@ -685,6 +736,20 @@ describe('좋아요·저장', () => {
     await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
     expect(mocked.likeEntry).toHaveBeenLastCalledWith('e1', false);
     expect(await screen.findByText('6')).toBeOnTheScreen();
+  });
+
+  test('앞 영상의 좋아요가 아직 가는 중이어도 다음 영상의 좋아요와 저장이 버려지지 않는다', async () => {
+    mocked.likeEntry.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValueOnce({ liked: true, like_count: 9 });
+    mocked.saveEntry.mockResolvedValueOnce({ saved: true });
+    await renderFeed([entry(), second()]);
+    await fireEvent.press(screen.getAllByRole('button', { name: '좋아요' })[0]);
+    await swipeTo(1, '민지');
+    await fireEvent.press(screen.getAllByRole('button', { name: '좋아요' })[1]);
+    await fireEvent.press(screen.getAllByRole('button', { name: '저장' })[1]);
+
+    expect(mocked.likeEntry.mock.calls).toEqual([['e1', true], ['e2', true]]);
+    expect(mocked.saveEntry.mock.calls).toEqual([['e2', true]]);
+    expect(await screen.findByText('9')).toBeOnTheScreen();
   });
 
   test('좋아요·취소·저장을 눌러도 영상을 다시 불러오지 않아 보던 자리에서 이어진다 (SOMA-1073)', async () => {
@@ -820,18 +885,19 @@ describe('댓글', () => {
     await renderFeed([entry({ comment_count: 5 })]);
 
     await fireEvent.press(screen.getByRole('button', { name: '댓글' }));
-    expect(await screen.findByText('댓글 1')).toBeOnTheScreen();
-    expect(mocked.listComments).toHaveBeenCalledWith('e1');
+    expect(await screen.findByText('멋져요')).toBeOnTheScreen();
+    expect(screen.getByText('댓글 5')).toBeOnTheScreen();
+    expect(mocked.listComments).toHaveBeenCalledWith('e1', undefined);
 
     await fireEvent.changeText(screen.getByPlaceholderText('응원 댓글을 남겨보세요'), '잘 봤어요');
     await fireEvent.press(screen.getByRole('button', { name: '보내기' }));
-    expect(await screen.findByText('댓글 2')).toBeOnTheScreen();
+    expect(await screen.findByText('댓글 6')).toBeOnTheScreen();
     expect(screen.getByText('6')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getAllByRole('button', { name: '삭제' })[0]);
     // 지우기 전에 한 번 묻는다(10/28).
     await fireEvent.press(await screen.findByRole('button', { name: '지우기' }));
-    expect(await screen.findByText('댓글 1')).toBeOnTheScreen();
+    expect(await screen.findByText('댓글 5')).toBeOnTheScreen();
     expect(screen.getByText('5')).toBeOnTheScreen();
   });
 
@@ -842,7 +908,7 @@ describe('댓글', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: '댓글' }));
     await fireEvent.press(await screen.findByRole('button', { name: '신고' }));
-    expect(screen.queryByText('댓글 1')).not.toBeOnTheScreen();
+    expect(screen.queryByText('댓글 2')).not.toBeOnTheScreen();
     expect(screen.getByText('이 댓글을 신고할까요?')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('radio', { name: startsWith('스팸') }));
@@ -1023,6 +1089,39 @@ describe('반응 메뉴', () => {
     expect(screen.queryByText('민지 두 번째')).not.toBeOnTheScreen();
     expect(screen.getByText('태오')).toBeOnTheScreen();
     expect(screen.getByText('1 / 1')).toBeOnTheScreen();
+  });
+
+  test('둘째 영상에서 차단하면 그 자리에서 다음 영상을 튼다', async () => {
+    mocked.blockUser.mockResolvedValue(undefined);
+    await renderFeed([entry(), second(), entry({ id: 'e3', playback_url: 'https://play/e3', author: { name: '수아', user_id: 'u-sua' } })]);
+    await swipeTo(1, '민지');
+    await fireEvent.press(iconButtonsAt(1).menu);
+    await fireEvent.press(screen.getByText('이 사용자 차단'));
+    await fireEvent.press(screen.getByText('차단하기'));
+
+    expect(await screen.findByText('차단했어요')).toBeOnTheScreen();
+    expect(screen.queryByText('태오')).not.toBeOnTheScreen();
+    await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e3'));
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: HEIGHT, animated: false });
+  });
+
+  test('앞쪽에도 있던 사람을 차단하면 빠진 만큼 당겨, 보이는 자리와 트는 영상이 같다', async () => {
+    mocked.blockUser.mockResolvedValue(undefined);
+    await renderFeed([
+      entry(),
+      second(),
+      entry({ id: 'e3', playback_url: 'https://play/e3' }),
+      entry({ id: 'e4', playback_url: 'https://play/e4', author: { name: '수아', user_id: 'u-sua' } }),
+    ]);
+    await swipeTo(2, '민지');
+    await fireEvent.press(iconButtonsAt(2).menu);
+    await fireEvent.press(screen.getByText('이 사용자 차단'));
+    await fireEvent.press(screen.getByText('차단하기'));
+
+    expect(await screen.findByText('차단했어요')).toBeOnTheScreen();
+    await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e4'));
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: HEIGHT, animated: false });
+    expect(screen.getByText('2 / 2')).toBeOnTheScreen();
   });
 
   test('로그인 정보를 아직 못 읽었어도 남의 참여작은 차단할 수 있다', async () => {

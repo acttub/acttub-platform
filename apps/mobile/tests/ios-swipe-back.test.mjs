@@ -81,6 +81,18 @@ test('뒤로 막는 화면은 iOS 밀어서 나가기를 같은 조건으로 끄
   );
 });
 
+/** 안드로이드 뒤로 키만 듣고 버릴지 묻는 화면 — 머리 뒤로 버튼과 iOS 밀기는 묻지 않고 지나간다. */
+const asksOnlyOnBackKey = (src) => {
+  const code = stripComments(src);
+  return code.includes('hardwareBackPress') && /\bconfirm\(/.test(code);
+};
+
+test('쓰던 내용을 버릴지 묻는 화면은 뒤로 키만 듣지 않고 useDiscardGuard 를 쓴다', () => {
+  const problems = sources.filter(([, src]) => asksOnlyOnBackKey(src)).map(([file]) => file);
+  assert.deepEqual(problems, [], `iOS 밀기로 나가면 쓰던 내용이 사라진다. hooks/use-discard-guard.ts 로 바꾸세요: ${problems.join(', ')}`);
+  assert.equal(asksOnlyOnBackKey("BackHandler.addEventListener('hardwareBackPress', () => { void confirm({}); return true; });"), true);
+});
+
 test('막기 호출을 찾고, 지난 실수를 잡는다', () => {
   assert.ok(sources.filter(([, src]) => /\b(usePreventRemove|useWaitExit)\(/.test(src)).length >= 5, '막기 호출을 거의 못 찾았다. 경로나 정규식을 확인하세요.');
   // #1307 전 app/upload.tsx: 막기만 하고 밀기는 켜 둠.

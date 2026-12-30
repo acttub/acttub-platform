@@ -89,7 +89,8 @@ const notificationSync = createNotificationSync({
   registerDevice: registerThisDevice,
   forgetToken: () => pushTokens.forget(),
   flushPendingDeletions: () => pushTokens.flushPending().catch(() => undefined),
-  clearLocalReminders: clearLegacyReminders,
+  clearLegacyReminders,
+  cancelAllReminders,
   now: () => Date.now(),
 });
 
@@ -288,10 +289,10 @@ async function registerThisDevice({
 /**
  * 게이트(동의 → 프로필)를 통과한 순간과, 게이트가 이미 끝난 회원이 앱을 켰을 때 부른다.
  * 서버의 토글을 읽어 이 폰의 토큰 등록과 남은 로컬 리마인드 취소를 현재 상태에 맞춘다.
- * 서버를 못 읽으면 기기에 적어 둔 마지막 값으로 간다. 도중에 로그아웃하면 멈춘다.
+ * 서버를 못 읽으면 기기에 적어 둔 마지막 값으로 간다. `ready` 를 기다린 뒤 시작하고, 도중에 로그아웃하면 멈춘다.
  */
-export function syncNotificationsAfterGate(): Promise<void> {
-  return notificationSync.afterGate();
+export function syncNotificationsAfterGate(ready?: Promise<unknown>): Promise<void> {
+  return notificationSync.afterGate(ready);
 }
 
 /**
@@ -395,26 +396,31 @@ export function forgetPushToken(): Promise<void> {
 }
 
 /**
- * 옛 판이 예약한 저녁 리마인드를 전부 취소한다. 저녁 리마인드는 서버 푸시라 새로 예약하지 않고,
- * 이 앱이 예약하는 로컬 알림은 리마인드뿐이라 전부 취소해도 된다. 게이트 통과·앱 열기·계정이
- * 떠날 때 부른다(notification-sync). 모듈이 없는 빌드에서는 아무 일도 하지 않는다.
+ * 옛 앱이 예약한 저녁 리마인드를 하나씩 취소한다. 저녁 리마인드는 서버 푸시라 새로 예약하지 않는다. 「나중에 알려 주기」
+ * (upload_later) 예약은 건드리지 않는다. 게이트 통과와 앱 열기에서 부른다(notification-sync). 모듈이 없는 빌드에서는 아무 일도 하지 않는다.
  */
 async function clearLegacyReminders(): Promise<void> {
   if (!notifications) return;
   await AsyncStorage.removeItem(LEGACY_NUDGE_IDS_KEY).catch(() => undefined);
-  // 「나중에 알려 주기」(upload_later) 예약은 옛 리마인드가 아니므로 지운 뒤 다시 걸어 둔다.
-  const kept = ((await notifications.getAllScheduledNotificationsAsync?.().catch(() => [])) ?? []).filter(
-    (item) => (item.content?.data as { kind?: string } | undefined)?.kind === UPLOAD_LATER_KIND,
-  );
+  await cancelScheduled(notifications, (kind) => kind !== UPLOAD_LATER_KIND).catch(() => undefined);
+}
+
+/** 계정이 이 기기를 떠날 때 — 「나중에 알려 주기」까지 예약을 전부 지운다. 다음 사람에게 앞사람의 알림이 가지 않게 한다. */
+async function cancelAllReminders(): Promise<void> {
+  if (!notifications) return;
+  await AsyncStorage.removeItem(LEGACY_NUDGE_IDS_KEY).catch(() => undefined);
   await notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined);
-  for (const item of kept) {
-    await notifications
-      .scheduleNotificationAsync({ content: item.content as never, trigger: item.trigger as never })
-      .catch(() => undefined);
-  }
 }
 
 const UPLOAD_LATER_KIND = 'upload_later';
+
+/** 예약해 둔 로컬 알림 가운데 종류가 맞는 것만 지운다. */
+async function cancelScheduled(module: NotificationsModule, match: (kind: string | undefined) => boolean): Promise<void> {
+  for (const item of await module.getAllScheduledNotificationsAsync()) {
+    if (!match((item.content?.data as { kind?: string } | undefined)?.kind)) continue;
+    await module.cancelScheduledNotificationAsync(item.identifier).catch(() => undefined);
+  }
+}
 
 /**
  * 「지금은 못 찍어요」(P3.25) — 내일 저녁 8시에 로컬 알림 하나를 예약한다. 이미 예약한 것은 지우고 다시 건다.
@@ -430,12 +436,7 @@ export async function scheduleUploadLaterReminder(
     let status = (await notifications.getPermissionsAsync()).status;
     if (status !== 'granted') status = (await requestOsPermission(notifications)).status;
     if (status !== 'granted') return 'denied';
-    const existing = (await notifications.getAllScheduledNotificationsAsync?.()) ?? [];
-    for (const item of existing) {
-      if ((item.content?.data as { kind?: string } | undefined)?.kind === UPLOAD_LATER_KIND) {
-        await notifications.cancelScheduledNotificationAsync(item.identifier).catch(() => undefined);
-      }
-    }
+    await cancelScheduled(notifications, (kind) => kind === UPLOAD_LATER_KIND);
     const date = new Date(now);
     date.setDate(date.getDate() + 1);
     date.setHours(20, 0, 0, 0);
@@ -450,7 +451,7 @@ export async function scheduleUploadLaterReminder(
 }
 
 /**
- * 옛 로컬 리마인드를 전부 취소한다. 로그아웃·탈퇴·세션 끊김에서 부른다. 진행 중인 동기화를
+ * 예약해 둔 로컬 알림을 전부 취소한다. 로그아웃·탈퇴·세션 끊김에서 부른다. 진행 중인 동기화를
  * 무효로 한 뒤에 취소한다(notification-sync).
  */
 export function cancelReminders(): Promise<void> {

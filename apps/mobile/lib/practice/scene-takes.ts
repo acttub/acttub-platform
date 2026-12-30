@@ -2,7 +2,7 @@
  * 연습 탭의 대본별 단계(① 대사 익히기 → ② 촬영하기 → ③ 코칭 받기) — 앱에서만 판정한다(서버 변경 없음, 첫 판).
  *
  * - ① 리딩은 서버 대본 카드의 status·last_practiced_at 으로 안다(진행 중 회차 = 익히는 중, 마지막 회차 completed = 끝).
- * - ②③은 서버에 대본별 값이 없어 이 기기에 계정별로 남긴다: 대본 id → 마지막으로 찍은 장면 영상(보관함 대기 id·확정 id)과
+ * - ②③은 서버에 대본별 값이 없어 이 기기에 계정별로 남긴다: 대본 id → 마지막으로 찍은 장면 영상(보관함 대기 id)과
  *   찍은 시각, 그 대본(또는 그 영상)으로 코칭을 시작한 시각.
  *   ⚠️ 한계: 기기를 바꾸거나 앱을 지웠다 깔면 ②③ 표시는 비고 ①만 남는다. 다른 기기에서 찍은 장면도 모른다.
  *
@@ -17,10 +17,8 @@ type Storage = Pick<DeviceStorage, 'getItem' | 'setItem'>;
 export const sceneTakesKey = (owner: string) => `acttub.sceneTakes.${owner}`;
 
 export type SceneTake = {
-  /** 마지막으로 찍은 장면 영상 — 보관함 대기 항목 id(확정 전), 확정된 영상 id(알면), 기기 복사본, 길이. */
+  /** 마지막으로 찍은 장면 영상 — 보관함 대기 항목 id(확정된 영상 id 와 파일도 이것으로 찾는다)와 길이. */
   pendingId?: string | null;
-  videoId?: string | null;
-  uri?: string | null;
   durationMs?: number | null;
   /** 찍은 시각(ms). 리딩 끝에서 바로 코칭을 시작했으면 찍은 기록 없이 coachedAt 만 있다. */
   takenAt?: number;
@@ -80,7 +78,7 @@ async function update(owner: string | null | undefined, scriptId: string, change
 export function recordSceneTake(
   owner: string | null | undefined,
   scriptId: string,
-  take: { pendingId: string | null; videoId?: string | null; uri: string | null; durationMs: number | null },
+  take: { pendingId: string | null; durationMs: number | null },
   now = Date.now(),
   store: Storage | null = storage(),
 ): Promise<SceneTakes> {

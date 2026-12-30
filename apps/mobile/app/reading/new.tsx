@@ -3,13 +3,10 @@ import { useNavigation, usePreventRemove } from 'expo-router/react-navigation';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { File } from 'expo-file-system';
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 
 import * as DocumentPicker from 'expo-document-picker';
 
-import { AdSlot } from '@/components/ad-slot';
-import { useFullScreenAd } from '@/lib/full-screen-ad';
 import { InviteLine } from '@/components/invite-card';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { palette } from '@/constants/palette';
@@ -18,15 +15,13 @@ import { Button, PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { DialogButtons, DialogCard, DialogModal, useAfterDialog } from '@/components/ui/dialog';
 import { InlineErrorLine } from '@/components/ui/inline-error';
-import { InfoBanner } from '@/components/ui/info-banner';
-import { MASCOT_SIZE } from '@/components/ui/mascot';
 import { ReadingStatus } from '@/components/ui/reading-status';
 import { SelectCard } from '@/components/ui/select-card';
 import { TextField } from '@/components/ui/text-field';
 import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import { isSplitFailure } from '@/lib/reading/redesign-748';
-import { useWaitExit } from '@/hooks/use-wait-exit';
 import { radius, space, type } from '@/constants/tokens';
+import { discardDeviceFiles, trackTemporaryDeviceFile } from '@/lib/account-files';
 import { api } from '@/lib/api';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import {
@@ -34,11 +29,9 @@ import {
   retryFlags,
   runScriptImport,
   TITLE_MAX,
-  splitProgressView,
   uploadScriptFile,
   type ImportFlags,
   type ImportInput,
-  type ImportProgress,
   type ImportStop,
   type PickedScriptFile,
   type ScriptImportDeps,
@@ -50,10 +43,8 @@ import {
   scriptInputReducer,
   type ScriptTab,
 } from '@/lib/reading/script-input';
-import { addSplitJob, removeSplitJob, splitJobTitle } from '@/lib/reading/split-jobs';
 import { deleteScript, listScripts, loadIntoCurrent } from '@/lib/reading/store';
 import { isMonologue } from '@/lib/reading/monologue';
-import { hideForegroundPush } from '@/lib/notifications';
 import { isGroupCharacter } from '@/lib/reading/session-plan';
 import { MonologueNameDialog } from '@/components/monologue-name-dialog';
 import { SamplePickerBody, useSamplePicker } from '@/components/reading/sample-picker';
@@ -65,10 +56,8 @@ import { logEvent } from '@/lib/analytics';
 
 /**
  * 대본 넣기(R2, reading.script). 「파일로 넣기 | 글로 붙여넣기」 탭 하나를 골라 [다음]을 누르면 입력 화면 버튼에
- * 「확인하는 중…」을 보이고, 나누기가 진행 중이라고 확인된 때만 R2.11 대기 화면으로 간다(SOMA-996). 서버가 나눠 바로
- * 저장한다. 파일은 고르는 순간 서버에 올려 글자를 뽑게 한다(R2.2).
+ * 「확인하는 중…」을 보이고, 서버가 그 요청 안에서 나눠 저장하면 다음 화면으로 간다. 파일은 고르는 순간 서버에 올려 글자를 뽑게 한다(R2.2).
  */
-const MASCOT = require('@/assets/images/mascot-reading.png');
 /** pen R2 「대본 읽는 액티」·「예시 대본 카드」 그림. */
 const HERO_ACTY = require('@/assets/images/reading/acty-reading-hero.png');
 
@@ -109,11 +98,10 @@ type Resume = { kind: 'import'; input: ImportInput; flags: ImportFlags } | { kin
 /** R2 위 팝업 하나. iOS 는 닫히는 모달 위에 새 모달을 띄우지 못해 모든 장을 한 모달에 그린다. */
 type Popup =
   /**
-   * 접수·첫 물음을 기다리는 동안. 입력 화면에 남아 버튼이 「확인하는 중…」이다. 팝업에서 다시 보냈으면 keepModal 로 모달을 연 채
+   * 나누기를 기다리는 동안. 입력 화면에 남아 버튼이 「확인하는 중…」이다. 팝업에서 다시 보냈으면 keepModal 로 모달을 연 채
    * 둔다 — iOS 는 닫히는 모달을 곧바로 다시 띄우지 못하는데, 이 확인은 0.1초쯤이라 다음 팝업이 닫힘 애니메이션과 겹친다.
    */
   | { kind: 'checking'; keepModal: boolean }
-  | { kind: 'splitting'; progress: ImportProgress | null } // R2.11
   | { kind: 'alert'; title: string; message: string } // R2.4·R2.12·R2.13·R2.15
   /** pen 「대본을 못 나눴어요」 — 화면 전체로 보이고 [다시 시도]·[직접 붙여 넣기]를 준다. */
   | { kind: 'failed'; message: string; resume: Resume }
@@ -151,6 +139,13 @@ export default function ReadingNew() {
     const controller = new AbortController();
     life.current = controller;
     return () => controller.abort();
+  }, []);
+
+  // 고른 파일의 복사본은 다시 올릴 수 있어(script_upload_used) 이 화면에 있는 동안 두고, 떠날 때 지운다. 앱이 꺼지면 다음에 켤 때 지운다.
+  const pickedFiles = useRef<string[]>([]);
+  useEffect(() => {
+    const picked = pickedFiles.current;
+    return () => void discardDeviceFiles(picked);
   }, []);
 
   const failWith = (error: unknown) =>
@@ -202,27 +197,10 @@ export default function ReadingNew() {
     // 「대본을 못 나눴어요」는 모달 없이 전체 화면이라 거기서 다시 시도하면 열어 둘 모달이 없다.
     setPopup((prev) => ({ kind: 'checking', keepModal: !!prev && prev.kind !== 'failed' }));
     let input = next;
-    // 접수되면 바로 기기에 적는다(SOMA-976). 떠나는 순간에는 아직 접수 전일 수 있고(파일 읽기), 앱이 꺼져도 리딩 탭에 남아야 한다.
-    const accepted: { importId?: string } = {};
-    const deps: ScriptImportDeps = {
-      ...DEPS,
-      import: {
-        ...DEPS.import,
-        start: async (body) => {
-          const ticket = await DEPS.import.start(body);
-          if (ticket.import_id && !ticket.duplicate_script_id) {
-            accepted.importId = ticket.import_id;
-            void addSplitJob({ importId: ticket.import_id, title: splitJobTitle(next, flags.title) });
-          }
-          return ticket;
-        },
-      },
-    };
     const result = await runScriptImport(
       next,
       flags,
-      deps,
-      (progress) => setPopup({ kind: 'splitting', progress }),
+      DEPS,
       (uploadId) => {
         if (next.kind === 'file') input = { ...next, uploadId };
         dispatch({ type: 'fileUploaded', uploadId });
@@ -230,8 +208,6 @@ export default function ReadingNew() {
       signal,
     );
     if (result.kind === 'cancelled' || signal?.aborted) return;
-    // 이 화면에서 끝을 봤다 — 리딩 탭에 보일 일이 없다. 떠났으면 위에서 돌아가 기록이 남고 리딩 탭이 잇는다.
-    if (accepted.importId) void removeSplitJob(accepted.importId);
     if (result.kind === 'file_unreadable' || result.kind === 'file_too_large') dispatch({ type: 'fileFailed' });
     if (result.kind !== 'saved') return showStop(result, { kind: 'import', input, flags });
     const saved = await loadIntoCurrent(result.scriptId);
@@ -271,6 +247,8 @@ export default function ReadingNew() {
       const res = await DocumentPicker.getDocumentAsync({ type: PICKER_TYPES, copyToCacheDirectory: true });
       if (res.canceled || !res.assets?.[0]) return;
       const a = res.assets[0];
+      pickedFiles.current.push(a.uri);
+      void trackTemporaryDeviceFile(a.uri);
       await upload({ uri: a.uri, name: a.name, size: a.size ?? new File(a.uri).size });
     } catch (error) {
       dispatch({ type: 'fileFailed' });
@@ -335,17 +313,9 @@ export default function ReadingNew() {
     logEvent('free_limit_action', { kind: 'script', action });
   };
   const invite = useAfterDialog(() => setPopup(null));
-  // 안드로이드는 나누는 중에 뒤로 가면 리딩 탭 첫 화면으로 간다(10-27 정함). 나누기는 서버에서 계속되고 리딩 탭에 진행 행이 보인다(SOMA-976).
-  // iOS 는 막지 않고 아래 화면으로 그대로 내려간다 — 막으면 밀어서 나가기가 움직이다 취소된 뒤 다시 이동해 부자연스럽다(SOMA-966).
-  const splitting = popup?.kind === 'splitting';
-  useWaitExit(splitting && Platform.OS !== 'ios', '/practice?mode=reading');
-  // 나누는 중 화면을 보고 있으면 완료 푸시를 배너로 띄우지 않는다 — 이 화면이 끝나면 바로 다음으로 넘어간다(SOMA-960).
-  // 확인 중에도 같다. 예시 대본은 대기 화면 없이 여기서 끝난다.
-  const hidePush = splitting || checking;
-  useEffect(() => (hidePush ? hideForegroundPush(isScriptSplitPush) : undefined), [hidePush]);
   // 파일을 올리는 중에는 떠나지 못하게 한다 — 나가면 올리던 파일이 버려진다(SOMA-664).
   // 머리 뒤로 버튼·안드로이드 뒤로 키는 막고, iOS 밀어서 나가기는 끈다.
-  const working = input.file.kind === 'reading' && !splitting;
+  const working = input.file.kind === 'reading';
   // 붙여넣던 대본이 있으면 나가기 전에 묻는다 — 뒤로 한 번에 다 사라졌다(11/2 QA). 나누기를 시작한 뒤에는 묻지 않는다.
   const pasteDirty = !leaveOk && !makeOpen && naming === null && input.paste.text.trim().length > 0 && popup === null;
   // 실패 화면은 팝업이라 화면 머리 뒤로·안드로이드 뒤로·iOS 밀기 모두 나가지 않고 입력 화면으로 돌아간다.
@@ -383,11 +353,6 @@ export default function ReadingNew() {
       />
       </>
     );
-  }
-
-  // pen F4 「배역과 대사 찾는 중」 — 팝업이 아니라 전체 화면이다. 머리 뒤로 가기는 리딩 탭으로 나간다(useWaitExit).
-  if (popup?.kind === 'splitting') {
-    return <SplittingScreen progress={popup.progress} />;
   }
 
   const file = input.file;
@@ -609,6 +574,7 @@ export default function ReadingNew() {
             <ScrollView style={styles.pickList}>
               {popup.scripts.map((script) => (
                 <Pressable
+                  ph-label="reading_new_script"
                   key={script.id}
                   style={({ pressed }) => [styles.pickRow, pressed && styles.pressed]}
                   accessibilityRole="button"
@@ -644,44 +610,6 @@ export default function ReadingNew() {
         )}
       </DialogModal>
     </KeyboardLift>
-  );
-}
-
-/** pen F4. 진행은 서버가 알려 주는 만큼만 — 줄 수를 세기 전에는 퍼센트 없이 제목만 보인다. */
-/** 대본 나누기 완료 푸시(서버 PushService.onScriptSplit). */
-function isScriptSplitPush(data: unknown): boolean {
-  return !!data && typeof data === 'object' && (data as { kind?: unknown }).kind === 'script_split_complete';
-}
-
-function SplittingScreen({ progress }: { progress: ImportProgress | null }) {
-  // 대본 나누기를 시작할 때 전면 광고(SOMA-1085). 광고를 보는 동안에도 나누기는 이어지고, 끝나면 광고를 닫자마자 다음 화면이다.
-  const showFullScreenAd = useFullScreenAd();
-  useEffect(() => {
-    void showFullScreenAd('script_parse_full');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const total = progress?.total ?? 0;
-  const done = progress?.done ?? 0;
-  const { pct, checking } = progress ? splitProgressView(progress) : { pct: 0, checking: false };
-  // 아래 안내가 안드로이드 내비게이션 바에 가리지 않게 아래 안전 영역만큼 띄운다.
-  const bottomInset = useSafeAreaInsets().bottom;
-  return (
-    <View style={[styles.root, styles.splitScreen, { paddingBottom: bottomInset }]}>
-      <Image source={MASCOT} style={MASCOT_SIZE.empty} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
-      <Text style={styles.splitHeading}>{t('reading.splitTitle')}</Text>
-      <Text style={styles.splitSub}>{t('reading.splitSub')}</Text>
-      {total > 0 && (
-        <View style={styles.splitProgress}>
-          <View style={styles.track} accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct }}>
-            <View style={[styles.fill, { width: `${pct}%` }]} />
-          </View>
-          <Text style={styles.splitCount}>{t(checking ? 'reading.splitChecking' : 'reading.splitProgress', { pct, done, total })}</Text>
-        </View>
-      )}
-      {/* 광고 칸(SOMA-876) — 연습 중 칸, 위쪽 묶음 바로 아래 24. */}
-      <AdSlot slot="script_parse_wait" style={styles.ad} />
-      <InfoBanner title={t('reading.splitLeaveTitle')} body={t('reading.splitLeaveBody')} style={styles.splitBanner} />
-    </View>
   );
 }
 
@@ -730,13 +658,4 @@ const styles = StyleSheet.create({
   pickList: { alignSelf: 'stretch', maxHeight: 264, marginTop: space[2] },
   pickRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space[1] },
   pickText: { ...type.body1Bold, color: palette.text },
-  splitScreen: { alignItems: 'center', paddingTop: 96, paddingHorizontal: space.gutter, gap: space[3] },
-  splitHeading: { ...type.title2, color: palette.text, textAlign: 'center' },
-  splitSub: { ...type.body2, color: palette.textSub, textAlign: 'center' },
-  splitProgress: { alignSelf: 'stretch', gap: space[2], marginTop: space[3] },
-  track: { height: 8, borderRadius: radius.full, backgroundColor: palette.bgSoft, overflow: 'hidden' },
-  fill: { height: 8, backgroundColor: palette.blue },
-  splitCount: { ...type.body2Bold, color: palette.blueDeep, textAlign: 'center' },
-  ad: { alignSelf: 'stretch', marginTop: space[6] },
-  splitBanner: { alignSelf: 'stretch', marginTop: 'auto', marginBottom: space[6] },
 });

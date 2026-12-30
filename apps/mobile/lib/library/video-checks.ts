@@ -46,21 +46,30 @@ const MESSAGE_KEY: Record<VideoErrorCode, string> = {
   request_fingerprint_mismatch: 'errors.requestChanged',
 };
 
+/** 오류나, 대기열이 적어 둔 까닭(QueuedVideo.lastError)을 화면 문구로 바꾼다. */
 export function videoErrorMessage(error: unknown): string {
-  if (error === 'video_empty') return t('errors.uploadFail');
+  if (error === 'expired') return t('archive.expired');
+  if (error === 'compress_failed') return t('uploadFlow.failBody');
   const code = videoErrorCodeOf(error);
   if (code) return t(MESSAGE_KEY[code]);
   if (error instanceof ApiError) {
     if (error.code === 'video_not_found') return t('archive.notFound');
+    if (error.code === 'video_in_public_entry') return t('archive.inPublicEntry');
     // 모르는 4xx 는 friendlyError 가 서버 코드(detail)를 그대로 메시지로 둔다 — 코드를 화면에 보이지 않는다.
     return error.message === error.code ? t('errors.uploadFail') : error.message;
   }
   return error instanceof Error && error.message ? error.message : t('errors.uploadFail');
 }
 
+const REJECT_TEXT = {
+  video_too_long: ['archive.tooLongTitle', 'archive.tooLongBody'],
+  video_empty: ['archive.emptyTitle', 'archive.emptyBody'],
+  save_failed: ['archive.saveFailedTitle', 'archive.saveFailedBody'],
+} as const;
+export type VideoRejectCode = keyof typeof REJECT_TEXT;
+
 /** 보관함이 받지 않은 영상의 알림. 제목은 결과 문장, 본문은 할 수 있는 것이다. */
-export function videoRejectDialog(code: 'video_too_long' | 'video_empty'): { title: string; message: string } {
-  return code === 'video_too_long'
-    ? { title: t('archive.tooLongTitle'), message: t('archive.tooLongBody') }
-    : { title: t('archive.emptyTitle'), message: t('archive.emptyBody') };
+export function videoRejectDialog(code: VideoRejectCode): { title: string; message: string } {
+  const [title, body] = REJECT_TEXT[code];
+  return { title: t(title), message: t(body) };
 }

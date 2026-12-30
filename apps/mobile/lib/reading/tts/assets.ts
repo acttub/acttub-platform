@@ -14,25 +14,18 @@ import { checkDownloaded, hasEnoughSpace, missingBytes, planModelDownload } from
 import { FP16_UNPACK_CHUNK, halfToFloatBytes } from './half-float.ts';
 import { VoicePrepareError, voiceErrorKind } from './voice-errors.ts';
 
-const SUPERTONE = 'https://huggingface.co/Supertone/supertonic-3/resolve/main';
-const INT8 = 'https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main';
+/** 남의 저장소라 움직이는 main 이 아니라 확인한 커밋에서 받는다. 커밋을 올릴 때는 아래 이름·크기와 맞춰 본다. */
+const SUPERTONE = 'https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323';
 
-export type Variant = 'fp32' | 'int8' | 'fp16';
+export type Variant = 'fp32' | 'fp16';
 export type ModelKind = 'durationPredictor' | 'textEncoder' | 'vectorEstimator' | 'vocoder';
 
-const MODEL_FILES: Record<Exclude<Variant, 'fp16'>, Record<ModelKind, { url: string; name: string; bytes: number }>> = {
-  fp32: {
-    durationPredictor: { url: `${SUPERTONE}/onnx/duration_predictor.onnx`, name: 'duration_predictor.onnx', bytes: 3_700_147 },
-    textEncoder: { url: `${SUPERTONE}/onnx/text_encoder.onnx`, name: 'text_encoder.onnx', bytes: 36_416_150 },
-    vectorEstimator: { url: `${SUPERTONE}/onnx/vector_estimator.onnx`, name: 'vector_estimator.onnx', bytes: 256_534_781 },
-    vocoder: { url: `${SUPERTONE}/onnx/vocoder.onnx`, name: 'vocoder.onnx', bytes: 101_424_195 },
-  },
-  int8: {
-    durationPredictor: { url: `${INT8}/duration_predictor.int8.onnx`, name: 'duration_predictor.int8.onnx', bytes: 3_700_147 },
-    textEncoder: { url: `${INT8}/text_encoder.int8.onnx`, name: 'text_encoder.int8.onnx', bytes: 36_416_150 },
-    vectorEstimator: { url: `${INT8}/vector_estimator.int8.onnx`, name: 'vector_estimator.int8.onnx', bytes: 78_400_833 },
-    vocoder: { url: `${INT8}/vocoder.int8.onnx`, name: 'vocoder.int8.onnx', bytes: 25_991_073 },
-  },
+/** 원본(fp32) 파일. */
+const MODEL_FILES: Record<ModelKind, { url: string; name: string; bytes: number }> = {
+  durationPredictor: { url: `${SUPERTONE}/onnx/duration_predictor.onnx`, name: 'duration_predictor.onnx', bytes: 3_700_147 },
+  textEncoder: { url: `${SUPERTONE}/onnx/text_encoder.onnx`, name: 'text_encoder.onnx', bytes: 36_416_150 },
+  vectorEstimator: { url: `${SUPERTONE}/onnx/vector_estimator.onnx`, name: 'vector_estimator.onnx', bytes: 256_534_781 },
+  vocoder: { url: `${SUPERTONE}/onnx/vocoder.onnx`, name: 'vocoder.onnx', bytes: 101_424_195 },
 };
 
 /**
@@ -51,10 +44,25 @@ const FP16_FILES: Record<ModelKind, { base: string; graph: number; f16: number }
 export type VoiceModelFiles = { version: string; files: { name: string; bytes: number; url: string }[]; expires_in: number };
 
 let voiceModelSource: (() => Promise<VoiceModelFiles>) | null = null;
+/** 서버가 묶음이 없다고 답했다. 앱을 다시 켤 때까지 원본(fp32)을 받는다. */
+let bundleMissing = false;
 
 /** 앱이 시작할 때 서버 요청 함수를 꽂는다. 꽂지 않으면 fp16 묶음을 쓰지 않는다(시험·옛 화면). */
 export function setVoiceModelSource(source: (() => Promise<VoiceModelFiles>) | null): void {
   voiceModelSource = source;
+  bundleMissing = false;
+}
+
+/** 서버에 묶음이 없는 것인가 — 위치를 정하지 않았거나(503) 그 주소를 모르는 옛 서버(404). 잠깐의 실패와 가른다. */
+function saysNoBundle(e: unknown): boolean {
+  const { status, code } = (e ?? {}) as { status?: unknown; code?: unknown };
+  return code === 'voice_model_unavailable' || status === 404;
+}
+
+/** 이제부터 원본을 쓴다. 크기가 두 배라 여기서 바로 받지 않고, 부르는 쪽이 activeVariant 로 다시 묻게 던진다. */
+function switchToOriginal(cause?: unknown): VoicePrepareError {
+  bundleMissing = true;
+  return new VoicePrepareError('unknown', 'fp16 bundle unavailable', { cause });
 }
 
 const fp16Names = (kind: ModelKind) => {
@@ -62,9 +70,9 @@ const fp16Names = (kind: ModelKind) => {
   return { graph: `${f.base}.graph.onnx`, f16: `${f.base}.weights.f16`, f32: `${f.base}.weights.f32` };
 };
 
-/** fp16 묶음을 받을 수 있는 앱인지 — 서버 요청 함수가 꽂혀 있어야 한다. 실제로 받을 수 있는지는 받을 때 서버가 정한다. */
+/** fp16 묶음을 받을 수 있는지 — 서버 요청 함수가 꽂혀 있고, 서버가 묶음이 없다고 한 적이 없어야 한다. */
 export function fp16Available(): boolean {
-  return voiceModelSource !== null;
+  return voiceModelSource !== null && !bundleMissing;
 }
 
 const CONFIG_URL = `${SUPERTONE}/onnx/tts.json`;
@@ -75,7 +83,7 @@ export const MODEL_KINDS: ModelKind[] = ['durationPredictor', 'textEncoder', 've
 
 export function variantBytes(v: Variant): number {
   if (v === 'fp16') return MODEL_KINDS.reduce((a, k) => a + FP16_FILES[k].graph + FP16_FILES[k].f16, 0);
-  return MODEL_KINDS.reduce((a, k) => a + MODEL_FILES[v][k].bytes, 0);
+  return MODEL_KINDS.reduce((a, k) => a + MODEL_FILES[k].bytes, 0);
 }
 
 function dirFor(variant: Variant): Directory {
@@ -295,7 +303,7 @@ export async function downloadAssets(variant: Variant, preset: string, onProgres
   const dir = dirFor(variant);
   if (!dir.exists) dir.create({ intermediates: true });
 
-  const models = MODEL_KINDS.map((kind) => ({ kind, ...MODEL_FILES[variant][kind] }));
+  const models = MODEL_KINDS.map((kind) => ({ kind, ...MODEL_FILES[kind] }));
   const needed = missingIn(dir, variant);
   if (!hasEnoughSpace({ freeBytes: freeDiskBytes(), neededBytes: needed })) {
     throw new VoicePrepareError('storage', 'not enough space', { neededBytes: needed });
@@ -370,7 +378,7 @@ function missingIn(dir: Directory, variant: Variant): number {
   }
   return missingBytes(
     MODEL_KINDS.map((kind) => {
-      const m = MODEL_FILES[variant][kind];
+      const m = MODEL_FILES[kind];
       const done = new File(dir, m.name);
       const present = done.exists && (done.size ?? 0) >= m.bytes ? m.bytes : (sizeOf(new File(dir, `${m.name}.part`)) ?? 0);
       return { expectedBytes: m.bytes, presentBytes: present };
@@ -397,7 +405,7 @@ export function assetsPresent(variant: Variant, preset: string): boolean {
   if (!dir.exists) return false;
   if (variant === 'fp16') return MODEL_KINDS.every((k) => fp16Ready(dir, k));
   for (const kind of MODEL_KINDS) {
-    const m = MODEL_FILES[variant][kind];
+    const m = MODEL_FILES[kind];
     const f = new File(dir, m.name);
     if (!f.exists || (f.size ?? 0) < m.bytes) return false;
   }
@@ -456,9 +464,9 @@ async function downloadFp16(preset: string, onProgress: ProgressFn): Promise<Dow
     try {
       const model = await voiceModelSource!();
       urls = Object.fromEntries(model.files.map((f) => [f.name, f.url]));
-    } catch {
-      // 서버가 묶음을 못 주면(옛 서버·위치 미설정·네트워크) 예전처럼 원본 fp32 를 받는다.
-      return downloadAssets('fp32', preset, onProgress);
+    } catch (e) {
+      if (saysNoBundle(e)) throw switchToOriginal(e);
+      throw new VoicePrepareError('network', 'voice model list failed', { cause: e });
     }
   }
   const fp16Url = (name: string): string | null => urls[name] ?? null;
@@ -471,7 +479,7 @@ async function downloadFp16(preset: string, onProgress: ProgressFn): Promise<Dow
     if (fp16Ready(dir, kind)) continue;
     const graphUrl = fp16Url(n.graph);
     const f16Url = fp16Url(n.f16);
-    if (!graphUrl || !f16Url) return downloadAssets('fp32', preset, onProgress);
+    if (!graphUrl || !f16Url) throw switchToOriginal();
     files.push({ kind, url: graphUrl, name: n.graph, bytes: FP16_FILES[kind].graph });
     const f32 = new File(dir, n.f32);
     if (!(f32.exists && (f32.size ?? 0) >= FP16_FILES[kind].f16 * 2)) {
@@ -516,14 +524,13 @@ async function downloadFp16(preset: string, onProgress: ProgressFn): Promise<Dow
     stopWatching();
   }
 
-  // 풀기 — 화면에는 「불러오는 중」으로 보인다.
   const modelPaths = {} as Record<ModelKind, string>;
   for (const kind of MODEL_KINDS) {
     const n = fp16Names(kind);
     const f32 = new File(dir, n.f32);
     const f16 = new File(dir, n.f16);
     if (!(f32.exists && (f32.size ?? 0) >= FP16_FILES[kind].f16 * 2)) {
-      onProgress({ phase: 'load', done: 0, total: MODEL_KINDS.length });
+      onProgress({ phase: 'unpack' });
       try {
         await unpackWeights(f16, f32);
       } catch (e) {

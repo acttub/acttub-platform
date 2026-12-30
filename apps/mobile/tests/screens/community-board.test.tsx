@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { CommunityBoard } from '@/components/community/community-board';
 import { logEvent } from '@/lib/analytics';
@@ -7,11 +7,21 @@ import { api } from '@/lib/api';
 import type { CommunityPost } from '@/lib/community';
 
 const mockRouter = { push: jest.fn() };
+/** 탭이 보이지 않게 미리 만들어진 상태와, 다시 보일 때를 흉내 낸다. */
+const mockVisible = { current: true };
+const mockFocus = new Set<() => void>();
 jest.mock('expo-router', () => {
   const { useEffect } = require('react');
   return {
     useRouter: () => mockRouter,
-    useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
+    useFocusEffect: (effect: () => void) =>
+      useEffect(() => {
+        mockFocus.add(effect);
+        if (mockVisible.current) effect();
+        return () => {
+          mockFocus.delete(effect);
+        };
+      }, [effect]),
   };
 });
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
@@ -43,11 +53,11 @@ const post = (over: Partial<CommunityPost> = {}): CommunityPost => ({
 });
 
 const onWrite = jest.fn();
-const onSeen = jest.fn();
-const renderBoard = () => render(<CommunityBoard bottomSpace={0} onWrite={onWrite} onSeen={onSeen} />);
+const renderBoard = () => render(<CommunityBoard bottomSpace={0} onWrite={onWrite} />);
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockVisible.current = true;
   await AsyncStorage.clear();
   (api.communityCategories as jest.Mock).mockResolvedValue({ categories: CATEGORIES });
 });
@@ -67,7 +77,6 @@ test('분류 칩(전체 + 서버 분류)·공지 카드·글 행을 그리고, �
   expect(screen.getByText(/^배우 · /)).toBeOnTheScreen();
   expect(screen.getByText('7')).toBeOnTheScreen();
   expect(screen.queryByText('9')).not.toBeOnTheScreen();
-  expect(onSeen).toHaveBeenCalledWith(TWELVE_MIN_AGO);
   expect(logEvent).toHaveBeenCalledWith('community_board_open');
 
   await fireEvent.press(screen.getByText('독백 2분 넘으면 감점인가요?'));
@@ -126,4 +135,47 @@ test('게스트(403 member_only)는 다시 시도 없이 회원 전용 한 줄�
   await renderBoard();
   expect(await screen.findByText('게시판은 회원만 이용할 수 있어요.')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
+});
+
+test('받는 중에 분류를 바꾸면 늦게 온 옛 분류의 글을 버린다', async () => {
+  let resolveOld!: (v: unknown) => void;
+  communityPosts
+    .mockReturnValueOnce(new Promise((r) => (resolveOld = r)))
+    .mockResolvedValueOnce({ posts: [post({ id: 'a1', title: '오디션 글' })], next_cursor: null });
+  await renderBoard();
+  await fireEvent.press(await screen.findByRole('radio', { name: '오디션 정보' }));
+  expect(await screen.findByText('오디션 글')).toBeOnTheScreen();
+
+  await act(async () => resolveOld({ posts: [post({ title: '늦게 온 전체 글' })], next_cursor: null }));
+  expect(screen.queryByText('늦게 온 전체 글')).not.toBeOnTheScreen();
+  expect(screen.getByText('오디션 글')).toBeOnTheScreen();
+});
+
+test('그사이 새 글이 올라와 다음 쪽에 같은 글이 또 와도 한 번만 보이고, 다음 쪽을 못 받아도 보던 글은 남는다', async () => {
+  communityPosts
+    .mockResolvedValueOnce({ posts: [post()], next_cursor: 'n1' })
+    .mockResolvedValueOnce({ posts: [post(), post({ id: 'p2', title: '둘째 쪽 글' })], next_cursor: 'n2' })
+    .mockRejectedValueOnce(new Error('offline'));
+  await renderBoard();
+  await screen.findByText('독백 2분 넘으면 감점인가요?');
+  const list = () => screen.container.queryAll((node) => typeof node.props.onScroll === 'function').at(-1)!;
+
+  await fireEvent(list(), 'endReached');
+  expect(await screen.findByText('둘째 쪽 글')).toBeOnTheScreen();
+  expect(screen.getAllByText('독백 2분 넘으면 감점인가요?')).toHaveLength(1);
+
+  await fireEvent(list(), 'endReached');
+  await waitFor(() => expect(communityPosts).toHaveBeenCalledTimes(3));
+  expect(screen.getByText('둘째 쪽 글')).toBeOnTheScreen();
+});
+
+test('게시판 열기는 미리 만들어질 때가 아니라 보일 때마다 남긴다', async () => {
+  mockVisible.current = false;
+  communityPosts.mockResolvedValue({ posts: [post()], next_cursor: null });
+  await renderBoard();
+  const opens = () => (logEvent as jest.Mock).mock.calls.filter(([name]) => name === 'community_board_open').length;
+  expect(opens()).toBe(0);
+  await act(async () => mockFocus.forEach((effect) => effect()));
+  await act(async () => mockFocus.forEach((effect) => effect()));
+  expect(opens()).toBe(2);
 });

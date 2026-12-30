@@ -5,6 +5,7 @@
  * - 옛 암기 표시(memorized 줄 번호)는 새 줄 id에 대응해 memorized로 올린다(reading.memorization).
  * - 대본마다 서버 저장(과 암기 저장)이 확인된 뒤에만 그 로컬 자료를 지운다. 재시도는 같은 요청 id를 쓴다.
  * - 한도(script_limit)에 걸린 대본과 연결이 끊겨 못 옮긴 대본은 남겨 두고 다음 실행에 다시 한다.
+ * - 처음 옮기기를 시작한 계정의 대본이다. 다른 사람이 로그인하면 보내지 않고 기기에 남겨 둔다.
  * - 옛 녹음(회차 전체 한 파일)은 줄 단위와 맞지 않아 올리지 않고 지운다. 따로 알리지 않는다.
  *
  * 네이티브 모듈 없이 성립하도록 저장소·API·파일 삭제를 넣어 받는다(local-account-wipe 와 같은 방식).
@@ -39,6 +40,8 @@ export type LegacyMigrationResult = {
 };
 
 type MigrationState = {
+  /** 처음 옮기기를 시작한 계정. */
+  owner?: string;
   /** 옛 대본 id → 요청 id. 재시도가 같은 id를 쓰게 한다. */
   requestIds: Record<string, string>;
   /** 다시 보내도 같은 답인 422(한도 제외)로 거절된 대본. 남겨 두되 다시 보내지 않는다. */
@@ -57,6 +60,8 @@ export type LegacyMigrationDependencies = {
   setMemorization: (lineId: string, status: MemorizationStatus) => Promise<unknown>;
   /** 없는 파일이어도 던지지 않는다. */
   deleteFile: (uri: string) => Promise<void>;
+  /** 지금 로그인한 계정의 id. */
+  owner: () => string | null;
   newRequestId: () => string;
 };
 
@@ -100,6 +105,7 @@ async function readState(storage: Storage): Promise<MigrationState> {
     const raw = await storage.getItem(LEGACY_MIGRATION_KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<MigrationState>) : {};
     return {
+      owner: parsed.owner,
       requestIds: parsed.requestIds ?? {},
       rejected: parsed.rejected ?? {},
     };
@@ -155,6 +161,9 @@ export async function migrateLegacyScripts(deps: LegacyMigrationDependencies): P
     return result;
   }
   const state = await readState(deps.storage);
+  const owner = deps.owner();
+  if (!owner || (state.owner ?? owner) !== owner) return result;
+  if (!state.owner) await writeState(deps.storage, Object.assign(state, { owner }));
 
   // 옛 녹음 파일은 올리지 않고 지운다. 지운 뒤 목록에서도 빼 두어 다음 실행이 같은 파일을 다시 찾지 않게 한다.
   let remaining = scripts;
@@ -169,7 +178,7 @@ export async function migrateLegacyScripts(deps: LegacyMigrationDependencies): P
 
   let stopped = false;
   for (const script of scripts) {
-    if (stopped) {
+    if (stopped || deps.owner() !== owner) {
       result.failed += 1;
       continue;
     }

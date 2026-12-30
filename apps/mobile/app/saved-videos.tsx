@@ -2,17 +2,19 @@ import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdSlot } from '@/components/ad-slot';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
+import { LoadingText } from '@/components/ui/loading-text';
 import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
 import { SkeletonCards } from '@/components/ui/skeleton';
 import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { browseFailure, browseFailureMessage } from '@/lib/challenge/browse';
@@ -29,45 +31,52 @@ import { translate as t } from '@/lib/i18n';
  */
 /** 저장한 참여작과 내 참여작이 함께 쓰는 칸 — NEW 는 최신순 목록에서만 뜻이 있다. */
 type SavedItem = Omit<EntryCard, 'is_new'>;
+const entryIdOf = (entry: SavedItem) => entry.id;
+const fetchMine = async (cursor?: string): Promise<Page<SavedItem>> => {
+  const page = await api.listMyChallengeEntries(undefined, cursor);
+  return { items: page.entries, next: page.next_cursor };
+};
 
 export default function SavedVideosScreen() {
   const router = useRouter();
   const { tab: initialTab } = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<'mine' | 'saved'>(initialTab === 'mine' ? 'mine' : 'saved');
-  const [saved, setSaved] = useState<SavedItem[] | null>(null);
-  const [mine, setMine] = useState<SavedItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** 탭에 적는 수는 서버가 전체로 센 것이다. 목록은 20개씩이다. */
+  const [counts, setCounts] = useState({ mine: 0, saved: 0 });
   const [unsaveError, setUnsaveError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const [savedList, myList] = await Promise.all([api.listSavedEntries(), api.listMyChallengeEntries()]);
-      setSaved(savedList.entries);
-      setMine(myList.entries);
-    } catch (e) {
-      setSaved([]);
-      setMine([]);
-      const failure = browseFailure(e);
-      setError(failure.kind === 'other' ? t('savedVideos.loadFail') : browseFailureMessage(failure));
-    }
+  const fetchSaved = useCallback(async (cursor?: string): Promise<Page<SavedItem>> => {
+    const page = await api.listSavedEntries(cursor);
+    return {
+      items: page.entries,
+      next: page.next_cursor,
+      onUsed: () => setCounts({ mine: page.my_entry_count, saved: page.saved_count }),
+    };
   }, []);
+  const saved = usePagedList(fetchSaved, { idOf: entryIdOf });
+  const mine = usePagedList<SavedItem>(fetchMine, { idOf: entryIdOf });
+  const { refresh: refreshSaved } = saved;
+  const { refresh: refreshMine } = mine;
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void refreshSaved();
+    void refreshMine();
+  }, [refreshSaved, refreshMine]);
 
-  const items = tab === 'mine' ? mine : saved;
+  const { items, error: failure, refresh, loadMore, loadingMore } = tab === 'mine' ? mine : saved;
+  const failed = failure && !items ? browseFailure(failure) : null;
+  const error = failed && (failed.kind === 'other' ? t('savedVideos.loadFail') : browseFailureMessage(failed));
 
   /** 저장 풀기 — 멱등이라 두 번 눌러도 문제가 없다. */
   const unsave = async (entry: SavedItem) => {
-    setSaved((prev) => (prev ?? []).filter((e) => e.id !== entry.id));
+    saved.setItems((prev) => prev.filter((e) => e.id !== entry.id));
+    setCounts((c) => ({ ...c, saved: Math.max(0, c.saved - 1) }));
     setUnsaveError(null);
     try {
       await api.saveEntry(entry.id, false);
     } catch (e) {
       setUnsaveError(reactFailureMessage(reactFailure(e)));
-      void load();
+      void refreshSaved();
     }
   };
 
@@ -84,57 +93,75 @@ export default function SavedVideosScreen() {
       <View style={styles.tabs}>
         <UnderlineTabs
           tabs={[
-            { key: 'mine', label: t('savedVideos.tabMine', { count: mine?.length ?? 0 }) },
-            { key: 'saved', label: t('savedVideos.tabSaved', { count: saved?.length ?? 0 }) },
+            { key: 'mine', label: t('savedVideos.tabMine', { count: counts.mine }) },
+            { key: 'saved', label: t('savedVideos.tabSaved', { count: counts.saved }) },
           ]}
           value={tab}
           onChange={setTab}
         />
       </View>
 
-      <ScrollView contentContainerStyle={styles.body}>
-        <AdSlot slot="saved_videos_top" />
-        <Text style={styles.hint}>{t(tab === 'mine' ? 'savedVideos.hintMine' : 'savedVideos.hintSaved')}</Text>
-        {!!error && <InlineError message={error} onRetry={() => void load()} />}
-        {!!unsaveError && <InlineErrorLine message={unsaveError} />}
-        {items === null && !error && <SkeletonCards count={4} columns={2} aspectRatio={0.78} style={styles.skeleton} />}
-        {items !== null && items.length === 0 && !error ? (
-          <InlineEmpty
-            title={t(tab === 'mine' ? 'savedVideos.emptyMineTitle' : 'savedVideos.emptyTitle')}
-            description={t(tab === 'mine' ? 'savedVideos.emptyMineBody' : 'savedVideos.emptyBody')}
-          />
-        ) : (
-          <View style={styles.grid}>
-            {items?.map((entry) => (
-              <Pressable key={entry.id} style={styles.cell} onPress={() => open(entry)} accessibilityRole="button">
-                <View style={styles.thumb}>
-                  {tab === 'saved' && (
-                    <Pressable
-                      style={styles.bookmark}
-                      hitSlop={6}
-                      onPress={() => void unsave(entry)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('react.menuSave')}>
-                      <Feather name="bookmark" size={14} color={palette.onAccent} />
-                    </Pressable>
-                  )}
-                </View>
-                {!!entry.caption && (
-                  <Text style={styles.caption} numberOfLines={1}>
-                    {entry.caption}
-                  </Text>
-                )}
-                <View style={styles.metaRow}>
-                  <Ionicons name="heart-outline" size={12} color={palette.iconFaint} />
-                  <Text style={styles.meta} numberOfLines={1}>
-                    {entry.like_count} · {entry.author.name}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
+      <FlatList
+        testID="saved-videos-list"
+        // 탭마다 다른 목록이다. 앞 탭에서 내린 자리를 이어 쓰지 않는다.
+        key={tab}
+        data={items ?? []}
+        keyExtractor={entryIdOf}
+        numColumns={2}
+        columnWrapperStyle={styles.columns}
+        contentContainerStyle={styles.body}
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={0.4}
+        ListHeaderComponent={
+          <View style={styles.head}>
+            <AdSlot slot="saved_videos_top" />
+            <Text style={styles.hint}>{t(tab === 'mine' ? 'savedVideos.hintMine' : 'savedVideos.hintSaved')}</Text>
+            {!!error && <InlineError message={error} onRetry={() => void refresh()} />}
+            {!!unsaveError && <InlineErrorLine message={unsaveError} />}
+            {items === null && !error && <SkeletonCards count={4} columns={2} aspectRatio={0.78} style={styles.skeleton} />}
+            {items?.length === 0 && (
+              <InlineEmpty
+                title={t(tab === 'mine' ? 'savedVideos.emptyMineTitle' : 'savedVideos.emptyTitle')}
+                description={t(tab === 'mine' ? 'savedVideos.emptyMineBody' : 'savedVideos.emptyBody')}
+              />
+            )}
           </View>
+        }
+        ListFooterComponent={
+          loadingMore ? (
+            <View style={styles.more}>
+              <LoadingText label={t('loadingText.loading')} />
+            </View>
+          ) : undefined
+        }
+        renderItem={({ item: entry }) => (
+          <Pressable ph-label="saved_videos_entry" style={styles.cell} onPress={() => open(entry)} accessibilityRole="button">
+            <View style={styles.thumb}>
+              {tab === 'saved' && (
+                <Pressable
+                  style={styles.bookmark}
+                  hitSlop={6}
+                  onPress={() => void unsave(entry)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('react.menuSave')}>
+                  <Feather name="bookmark" size={14} color={palette.onAccent} />
+                </Pressable>
+              )}
+            </View>
+            {!!entry.caption && (
+              <Text style={styles.caption} numberOfLines={1}>
+                {entry.caption}
+              </Text>
+            )}
+            <View style={styles.metaRow}>
+              <Ionicons name="heart-outline" size={12} color={palette.iconFaint} />
+              <Text style={styles.meta} numberOfLines={1}>
+                {entry.like_count} · {entry.author.name}
+              </Text>
+            </View>
+          </Pressable>
         )}
-      </ScrollView>
+      />
     </SafeAreaView>
   );
 }
@@ -143,10 +170,12 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
   tabs: { marginHorizontal: space.gutter },
   body: { paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[10], gap: space[3] },
+  head: { gap: space[3] },
   hint: { ...type.caption, color: palette.textMeta },
   skeleton: { paddingHorizontal: 0 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
-  cell: { width: '47%', flexGrow: 1, gap: space[1] },
+  columns: { gap: space[3] },
+  cell: { flex: 1, gap: space[1] },
+  more: { paddingVertical: space[4], alignItems: 'center' },
   thumb: { aspectRatio: 0.8, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.bgSoft },
   bookmark: {
     position: 'absolute',

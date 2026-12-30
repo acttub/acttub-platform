@@ -106,6 +106,7 @@ export default function ChallengeResultScreen() {
             )}
             {picked?.map((entry) => (
               <Pressable
+                ph-label="challenge_result_entry"
                 key={entry.id}
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                 onPress={() => router.push({ pathname: '/challenge-play', params: { id: challenge.id, entryId: entry.id } })}
@@ -130,6 +131,7 @@ export default function ChallengeResultScreen() {
                 <View />
               ) : mine ? (
                 <Pressable
+                  ph-label="challenge_result_mine"
                   style={styles.mineRow}
                   onPress={() => router.push('/challenge-entries')}
                   accessibilityRole="button">

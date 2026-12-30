@@ -216,7 +216,9 @@ test('주소를 다시 받는 사이 다른 줄을 틀면 앞 줄은 틀지 않�
   server.getSession.mockImplementation(() => new Promise((resolve) => (reload = () => resolve(sessionDetail({ recordings: [recording({})] })))));
 
   await fireEvent.press(screen.getAllByLabelText('전체 듣기')[0]);
-  await fireEvent.press(screen.getAllByLabelText('전체 듣기')[1]);
+  // 누른 줄은 주소를 받는 동안에도 재생 중으로 보인다.
+  expect(screen.getByLabelText('재생 중')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByLabelText('전체 듣기'));
   await act(async () => reload());
 
   expect(mockPlayers.map((p) => p.uri)).toEqual(['https://cdn.test/rec5.m4a']);

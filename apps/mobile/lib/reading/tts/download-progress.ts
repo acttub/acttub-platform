@@ -22,6 +22,8 @@ export type DownloadSnapshot = {
 /** 엔진이 화면에 알리는 준비 단계. */
 export type VoiceProgress =
   | ({ phase: 'download' } & DownloadSnapshot)
+  /** 받은 모델 파일을 푸는 중. 화면에는 불러오는 중으로 보인다. */
+  | { phase: 'unpack' }
   /** 모델 파일을 메모리에 올리는 중. done 은 다 올린 개수. */
   | { phase: 'load'; done: number; total: number }
   | { phase: 'ready' };
@@ -31,6 +33,7 @@ export type VoiceProgress =
  * 채우지 않는다. ready 는 모델을 다 올리고 첫 대사를 만드는 중이다. 다운로드 중이거나 보고가 없으면 null.
  */
 export function loadPercent(progress: VoiceProgress | null, models = 4): number | null {
+  if (progress?.phase === 'unpack') return 0;
   if (progress?.phase === 'load') return Math.floor((progress.done / (progress.total + 1)) * 100);
   if (progress?.phase === 'ready') return Math.floor((models / (models + 1)) * 100);
   return null;

@@ -76,6 +76,9 @@ jest.mock('@expo/vector-icons/Feather', () => ({ name }: { name: string }) => {
   return <Text>{`아이콘 ${name}`}</Text>;
 });
 jest.mock('@/lib/api', () => ({ api: { unreadNotificationCount: jest.fn() } }));
+// 몇 초 뒤 다른 탭을 미리 데우는 실제 타이머다. 맥이 바빠 테스트가 길어지면 도중에 돈다. 데우는 순서는 tests/tab-warmup.test.mjs 가 본다.
+jest.mock('@/hooks/use-warm-tabs', () => ({ useWarmTabs: () => new Set() }));
+jest.mock('@/lib/notifications', () => ({ onPushReceived: () => () => undefined }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 
 const unreadCount = api.unreadNotificationCount as jest.Mock;

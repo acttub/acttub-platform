@@ -48,6 +48,10 @@ registerHooks({
       }`;
       return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
     }
+    if (specifier === './recording-runner' && context.parentURL?.endsWith('/reading/store.ts')) {
+      const source = 'export async function flushRecordingUploads() { globalThis.__storeTest.flushed = (globalThis.__storeTest.flushed ?? 0) + 1; }';
+      return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
+    }
     return next(specifier, context);
   },
 });
@@ -273,6 +277,18 @@ test('회차를 못 읽으면 null 이고, 지운 회차가 현재 회차면 비
   assert.equal(store.getCurrentSession().id, 'r1');
   await store.deleteSession('r1');
   assert.equal(store.getCurrentSession(), null);
+});
+
+test('대본이나 회차를 지우면 아직 못 올린 녹음을 바로 치운다', async () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await settle();
+  t.flushed = 0;
+  await store.deleteSession('r1');
+  await settle();
+  assert.equal(t.flushed, 1);
+  await store.deleteScript('s1');
+  await settle();
+  assert.equal(t.flushed, 2);
 });
 
 test('완료 화면의 비교 결과를 다르게 말한 대사 화면에 넘기고, 초기화하면 지운다', () => {

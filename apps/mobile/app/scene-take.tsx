@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { startSceneCoaching } from '@/hooks/scene-coaching';
+import { usePreviewPlayer } from '@/hooks/use-preview-player';
 import { formatClipDuration } from '@/lib/archive-format';
 import { logEvent } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth';
@@ -20,7 +21,7 @@ import { setRecordScript, takeRecordScript } from '@/lib/practice/record-script'
  * 장면 촬영을 마친 뒤(연습 탭 「촬영하기」, app/record-video mode=scene) 작은 결과 화면. 하단 시트 대신 화면 하나다.
  * 영상은 촬영 화면이 이미 보관함에 넣었다 — 어느 버튼을 골라도 남는다.
  *
- * - 「코치에게 보여 주기」(주 버튼): 그 영상으로 새 연습 준비(app/upload)를 열고 그 대본에 ③ 코칭 표시를 남긴다.
+ * - 「코치에게 보여 주기」(주 버튼): 그 영상으로 새 연습 준비(app/upload)를 연다.
  * - 「다시 찍기」: 같은 대본으로 카메라를 다시 연다.
  * - 「보관함에 두기」: 그대로 연습 탭으로 돌아간다.
  */
@@ -33,9 +34,7 @@ export default function SceneTakeScreen() {
   const [busy, setBusy] = useState(false);
   const uri = params.uri || null;
   const durationMs = Number(params.durationMs) || 0;
-  const player = useVideoPlayer(uri, (p) => {
-    p.muted = true;
-  });
+  const player = usePreviewPlayer(uri, { autoplay: false });
 
   const title = script?.title ?? '';
   const role = script?.role ?? '';
@@ -55,7 +54,7 @@ export default function SceneTakeScreen() {
         router,
         user?.id,
         { id: script.scriptId, title, roles: role ? role.split(', ') : [] },
-        { pendingId: params.pendingId ?? null, uri, durationMs: durationMs || null },
+        { pendingId: params.pendingId ?? null, durationMs: durationMs || null },
         true,
       );
     } finally {

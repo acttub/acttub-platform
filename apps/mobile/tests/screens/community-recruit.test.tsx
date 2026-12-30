@@ -18,6 +18,7 @@ jest.mock('expo-router', () => {
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
+jest.mock('expo-router/react-navigation', () => ({ useNavigation: () => ({ setOptions: jest.fn() }), usePreventRemove: jest.fn() }));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({
@@ -138,6 +139,7 @@ describe('글쓰기', () => {
     await fireEvent.press(screen.getByRole('button', { name: '올리기' }));
     await waitFor(() =>
       expect(api.createPartnerRecruitment).toHaveBeenCalledWith({
+        request_id: expect.any(String),
         title: '[상대역 구함] 햄릿',
         body: '같이 리딩할 상대역을 구해요.',
         roles: '여자 주인공 상대역',
@@ -194,7 +196,7 @@ describe('게시판 목록', () => {
             next_cursor: null,
           },
     );
-    await render(<CommunityBoard bottomSpace={0} onWrite={jest.fn()} onSeen={jest.fn()} />);
+    await render(<CommunityBoard bottomSpace={0} onWrite={jest.fn()} />);
 
     expect(await screen.findByText('마감한 글')).toBeOnTheScreen();
     expect(screen.getAllByText('모집 중')).toHaveLength(1);

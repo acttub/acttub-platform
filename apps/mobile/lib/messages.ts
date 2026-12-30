@@ -69,7 +69,7 @@ export function mergeMessages(have: DirectMessage[], incoming: DirectMessage[]):
 }
 
 /** 대화방에 그릴 순서 — 보낸 메시지(오래된 것부터) 아래에 기기의 말풍선(보낸 순서). */
-export function bubbles(messages: DirectMessage[], pending: PendingMessage[]): Bubble[] {
+export function bubbles(messages: DirectMessage[], pending: readonly PendingMessage[]): Bubble[] {
   return [
     ...messages.map((message) => ({ kind: 'sent' as const, key: message.id, message })),
     ...pending.map((item) => ({ kind: 'pending' as const, key: item.key, pending: item })),

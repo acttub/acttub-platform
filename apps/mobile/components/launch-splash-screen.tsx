@@ -34,7 +34,7 @@ export function LaunchSplashScreen({ onShown }: { onShown: () => void }) {
   return (
     <Animated.View exiting={FadeOut.duration(motion.standard)} testID="launch-splash" style={StyleSheet.absoluteFill} onLayout={onShown}>
       <StatusBar style="light" />
-      <BandGradient stops={STOPS} bands={64} />
+      <BandGradient stops={STOPS} />
       <Image source={require('@/assets/images/splash-cloud-1.png')} style={cloud(-110, 118, 290, 240)} />
       <Image source={require('@/assets/images/splash-cloud-2.png')} style={cloud(110, 131, 250, 200)} />
       <View style={[styles.body, { paddingTop: insets.top, paddingBottom: insets.bottom + 40 }]}>

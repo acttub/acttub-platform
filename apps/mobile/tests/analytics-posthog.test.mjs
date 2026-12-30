@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 // 운영 빌드처럼 env 를 두고, 앱이 함수 안에서 부르는 require 를 가짜 SDK 로 받는다.
-// Firebase 모듈은 없는 것으로 둔다 — Firebase 쪽은 analytics-user-id 테스트가 본다.
+// Firebase 모듈은 없는 것으로 둔다 — Firebase 쪽은 analytics-firebase 테스트가 본다.
 process.env.EXPO_PUBLIC_API_URL = 'https://acttub.com';
 process.env.EXPO_PUBLIC_POSTHOG_KEY = 'phc_test';
 

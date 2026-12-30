@@ -245,6 +245,44 @@ describe('공개 범위 바꾸기', () => {
     expect(updateEntry).toHaveBeenCalledWith('e2', { face_mosaic: true });
   });
 
+  describe('얼굴을 찾지 못해 멈춘 공개 참여작', () => {
+    const ASK = '얼굴을 찾지 못했어요. 원본으로 공개할까요?';
+    beforeEach(() => {
+      listMine.mockResolvedValue(page([{ ...pub, face_mosaic: true, mosaic_status: 'failed', mosaic_failure: 'no_face' }]));
+    });
+
+    test('줄에서 묻고, 그러겠다고 하면 가림을 꺼 원본으로 공개한다', async () => {
+      await render(<ChallengeEntriesScreen />);
+      await fireEvent.press(await screen.findByRole('button', { name: ASK }));
+      expect(updateEntry).not.toHaveBeenCalled();
+      expect(screen.getByText('얼굴을 가리지 않은 영상이 다른 사람에게 보여요.')).toBeOnTheScreen();
+      expect(mockRouter.push).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole('button', { name: '원본으로 공개하기' }));
+      expect(updateEntry).toHaveBeenCalledWith('e1', { face_mosaic: false });
+    });
+
+    test('답하지 않고 닫으면 그대로 두고, 메뉴에서도 같은 것을 고를 수 있다', async () => {
+      await render(<ChallengeEntriesScreen />);
+      await fireEvent.press(await screen.findByRole('button', { name: ASK }));
+      await fireEvent.press(screen.getByRole('button', { name: '취소' }));
+      expect(updateEntry).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: ASK })).toBeOnTheScreen();
+
+      await openMenuFor('“사느냐 죽느냐”');
+      expect(screen.queryByText('얼굴 모자이크 다시 만들기')).not.toBeOnTheScreen();
+      expect(screen.getByText('원본으로 공개하기')).toBeOnTheScreen();
+    });
+  });
+
+  test('모자이크를 만들다 실패한 참여작은 만들지 못했다고 말하고 다시 만들게 한다', async () => {
+    listMine.mockResolvedValue(page([{ ...pub, face_mosaic: true, mosaic_status: 'failed', mosaic_failure: null }]));
+    await render(<ChallengeEntriesScreen />);
+    expect(await screen.findByText('얼굴 모자이크를 만들지 못해 공개되지 않았어요')).toBeOnTheScreen();
+    await openMenuFor('“사느냐 죽느냐”');
+    await fireEvent.press(screen.getByText('얼굴 모자이크 다시 만들기'));
+    expect(updateEntry).toHaveBeenCalledWith('e1', { face_mosaic: true });
+  });
+
   test('바꾸기가 실패하면 이유를 알린다', async () => {
     updateEntry.mockRejectedValue(httpError(400, 'challenge_closed'));
     await render(<ChallengeEntriesScreen />);

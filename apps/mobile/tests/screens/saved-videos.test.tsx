@@ -29,8 +29,8 @@ const mineA = entryCard({ id: 'm1', author: { name: '나', user_id: 'me' }, capt
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = {};
-  listSaved.mockResolvedValue({ entries: [savedA, savedB] });
-  listMine.mockResolvedValue({ entries: [mineA] });
+  listSaved.mockResolvedValue({ entries: [savedA, savedB], my_entry_count: 1, saved_count: 2, next_cursor: null });
+  listMine.mockResolvedValue({ entries: [mineA], next_cursor: null });
 });
 
 test('기본은 저장한 영상 탭이고 두 탭의 개수를 보여 준다', async () => {
@@ -98,7 +98,7 @@ test('저장 풀기가 실패하면 실패 이유를 보여 준다', async () =>
 });
 
 test('저장한 영상이 없으면 빈 안내를 보여 준다', async () => {
-  listSaved.mockResolvedValue({ entries: [] });
+  listSaved.mockResolvedValue({ entries: [], my_entry_count: 1, saved_count: 0, next_cursor: null });
   await render(<SavedVideosScreen />);
 
   expect(await screen.findByText('아직 저장한 영상이 없어요')).toBeOnTheScreen();
@@ -107,7 +107,7 @@ test('저장한 영상이 없으면 빈 안내를 보여 준다', async () => {
 });
 
 test('목록을 못 불러오면 실패 이유만 보여 주고 빈 안내는 띄우지 않는다', async () => {
-  listMine.mockRejectedValue(Object.assign(new Error('nf'), { status: 404 }));
+  listSaved.mockRejectedValue(Object.assign(new Error('nf'), { status: 404 }));
   await render(<SavedVideosScreen />);
 
   expect(await screen.findByText('없는 챌린지예요.')).toBeOnTheScreen();
@@ -129,4 +129,30 @@ test('불러오기가 그 밖의 이유로 실패하면 InlineError 로 알리�
   await fireEvent.press(screen.getByRole('button', { name: '다시 시도' }));
   expect(await screen.findByText('눈빛 참고')).toBeOnTheScreen();
   expect(screen.queryByText('저장한 영상을 불러오지 못했어요')).not.toBeOnTheScreen();
+});
+
+test('탭의 수는 받은 만큼이 아니라 전체 수이고, 끝까지 내리면 21번째부터 이어 받는다', async () => {
+  const more = entryCard({ id: 's21', author: { name: '하린', user_id: 'u9' }, caption: '스물한 번째' });
+  listSaved
+    .mockResolvedValueOnce({ entries: [savedA, savedB], my_entry_count: 34, saved_count: 21, next_cursor: 'cur-2' })
+    .mockResolvedValueOnce({ entries: [savedB, more], my_entry_count: 34, saved_count: 21, next_cursor: null });
+  await render(<SavedVideosScreen />);
+  expect(await screen.findByRole('tab', { name: '저장한 영상 21' })).toBeSelected();
+  expect(screen.getByRole('tab', { name: '내 영상 34' })).toBeOnTheScreen();
+
+  await fireEvent(screen.getByTestId('saved-videos-list'), 'endReached');
+  expect(await screen.findByText('스물한 번째')).toBeOnTheScreen();
+  expect(listSaved).toHaveBeenLastCalledWith('cur-2');
+  expect(screen.getAllByText('3 · 민재')).toHaveLength(1);
+
+  await fireEvent(screen.getByTestId('saved-videos-list'), 'endReached');
+  expect(listSaved).toHaveBeenCalledTimes(2);
+});
+
+test('한 탭을 못 받아도 다른 탭은 보인다', async () => {
+  listMine.mockRejectedValue(new ApiError(400, 'bad'));
+  await render(<SavedVideosScreen />);
+  expect(await screen.findByText('눈빛 참고')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: '내 영상 1' }));
+  expect(screen.getByText('저장한 영상을 불러오지 못했어요')).toBeOnTheScreen();
 });

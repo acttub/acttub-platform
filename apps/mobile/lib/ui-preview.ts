@@ -43,7 +43,7 @@ export function seedPractice() {
 /**
  * 분석 화면이 미리보기로 곧장 열렸을 때 쓸 값.
  *
- * 딥링크(`actingapp://coach?preview=1`)로 들어오면 회차 id 가 없어서 화면이 준비
+ * 개발 메뉴(`/coach?preview=1`)에서 들어오면 회차 id 가 없어서 화면이 준비
  * 화면으로 되돌아간다. 그 경우에만 이 회차를 그려 준다.
  */
 export function seedPreviewAnalyzing(): { detail: PracticeDetail } {
@@ -56,13 +56,12 @@ export function seedPreviewAnalyzing(): { detail: PracticeDetail } {
       analysis_status: null,
       job: { id: 'preview-job', status: 'running' },
       video_id: 'preview-video',
-      video_purged: false,
       conversation_id: null,
+      conversation_status: null,
       previous_conversations: [],
       scene: SCENE,
       blockage: BLOCKAGE,
       created_at: new Date().toISOString(),
-      playback_url: null,
     },
   };
 }

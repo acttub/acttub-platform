@@ -72,6 +72,27 @@ test('결정 저장 뒤 최종 확인은 캐시를 건너뛰고 최신 판정을
   assert.equal(entryReads, 2);
 });
 
+test('판정만 다시 읽을 때는 본문을 빼고 받고, 읽는 동안 막힌 요청이 또 읽기를 부르지 않게 한다', async () => {
+  const asked = [];
+  let finish;
+  const session = createConsentEntrySession({
+    readEntry: (options) => {
+      asked.push(options);
+      if (asked.length === 1) return Promise.resolve({ entry_status: 'allowed', documents: [], undecided_documents: [] });
+      return new Promise((resolve) => { finish = resolve; });
+    },
+  });
+  const first = await session.readOnce();
+  const reading = session.recheckStatus();
+  assert.equal(session.shouldRecheckOnRejection(), false);
+  finish({ entry_status: 'allowed', documents: [], undecided_documents: [] });
+  assert.equal(await reading, 'allowed');
+
+  assert.deepEqual(asked, [undefined, { includeBody: false }]);
+  assert.equal(session.shouldRecheckOnRejection(), true);
+  assert.equal(await session.readOnce(), first, '본문이 든 현황을 그대로 쓴다');
+});
+
 test('로그아웃이나 계정 전환은 이전 인증 세션의 진입 판정을 재사용하지 않는다', async () => {
   let entryReads = 0;
   const session = createConsentEntrySession({

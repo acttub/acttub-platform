@@ -1,4 +1,3 @@
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -10,6 +9,7 @@ import { InviteLine } from '@/components/invite-card';
 import { BandGradient } from '@/components/ui/band-gradient';
 import { Button } from '@/components/ui/buttons';
 import { DialogButtons, DialogCard, DialogModal, useAfterDialog } from '@/components/ui/dialog';
+import { MaterialIcon } from '@/components/ui/material-icon';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
@@ -30,8 +30,8 @@ const REWARD_SHOW_MS = motion.fast + motion.standard + motion.slow;
 export function ProBadge() {
   return (
     <View style={styles.badge}>
-      <BandGradient stops={PRO_STOPS} horizontal bands={16} />
-      <MaterialCommunityIcons name="crown-outline" size={14} color={palette.onAccent} />
+      <BandGradient stops={PRO_STOPS} horizontal />
+      <MaterialIcon name="crown-outline" size={14} color={palette.onAccent} />
       <Text style={styles.badgeText}>{t('pro.badge')}</Text>
     </View>
   );
@@ -55,7 +55,7 @@ export function CoachingLimitSheet({
 }: {
   visible: boolean;
   onClose: () => void;
-  from: 'upload' | 'talk';
+  from: Exclude<RewardFrom, 'coaching_done'>;
   onRewarded?: () => void;
 }) {
   const router = useRouter();
@@ -150,7 +150,7 @@ function RewardPlusOne() {
   );
 }
 
-type RewardFrom = 'coaching_done' | 'talk' | 'upload';
+type RewardFrom = 'coaching_done' | 'upload' | 'home_card';
 
 /**
  * hidden: 버튼 없음 · ready: 버튼 · loading: 광고 불러오는 중 · watching: 광고가 화면에 있음 · confirming: 서버 지급 확인 중 ·

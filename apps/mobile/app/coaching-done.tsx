@@ -12,6 +12,7 @@ import { DoneScreen } from '@/components/ui/done-screen';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useAppRating } from '@/hooks/use-app-rating';
 import { api } from '@/lib/api';
 import { DEFAULT_NOTIFICATION_SETTINGS } from '@/lib/push-policy';
 import { translate as t } from '@/lib/i18n';
@@ -34,10 +35,11 @@ export default function CoachingDoneScreen() {
   useEffect(() => {
     void markFirstUseDone('coach');
   }, []);
-  const params = useLocalSearchParams<{ practiceId?: string; saved?: string; next?: string; startedAt?: string }>();
+  const params = useLocalSearchParams<{ practiceId?: string; startedAt?: string }>();
   const practiceId = params.practiceId?.trim() || null;
   const startedAt = params.startedAt?.trim() || null;
   const [note, setNote] = useState<PracticeNote | null>(null);
+  const { after: askRating, element: ratingCard } = useAppRating();
   const [reminderOn, setReminderOn] = useState(DEFAULT_NOTIFICATION_SETTINGS.evening_reminder);
 
   useEffect(() => {
@@ -48,14 +50,17 @@ export default function CoachingDoneScreen() {
         // 노트가 있으면 서버도 이 회차를 연습 1회로 센다 — 시작한 날을 메모리에 적어 홈이 서버를 기다리지 않고 불꽃을 띄우게(SOMA-1075).
         // 그만·영상 아님·생성 실패로 노트가 없거나 시작 시각을 모르면 적지 않는다. 읽기 전에 떠났으면 홈이 서버 기록으로 센다.
         if (!alive) return;
-        if (found) rememberSessionPracticeDay(startedAt, currentFirstUseOwner());
+        if (found) {
+          rememberSessionPracticeDay(startedAt, currentFirstUseOwner());
+          void askRating({ kind: 'coach', practiceId });
+        }
         setNote(found);
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [practiceId, startedAt]);
+  }, [askRating, practiceId, startedAt]);
 
   // 저녁 알림 안내는 알림이 켜져 있을 때만 보인다(pen P16.2). 설정을 못 읽으면 기본값(켜짐)을 쓴다.
   useEffect(() => {
@@ -81,7 +86,7 @@ export default function CoachingDoneScreen() {
     void Share.share({ message: t('journal.shareText') }).catch(() => {});
   };
 
-  const nextTake = params.next?.trim() || note?.next_take?.trim() || null;
+  const nextTake = note?.next_take?.trim() || null;
 
   return (
     <>
@@ -115,6 +120,7 @@ export default function CoachingDoneScreen() {
             </View>
           )}
           {practiceId && note && <ReportRating practiceId={practiceId} initial={note.my_rating} key={note.id} onInputFocus={liftRatingInput} />}
+          {ratingCard}
         </View>
       </DoneScreen>
     </>

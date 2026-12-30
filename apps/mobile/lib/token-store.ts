@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
 import { createAuthCredentialStore } from '@/lib/auth-credentials';
@@ -8,6 +9,7 @@ import {
   type CredentialExpectation,
   type RefreshCommitResult,
 } from '@/lib/credential-mutation-queue';
+import { clearLoginOnFreshInstall } from '@/lib/fresh-install';
 
 /**
  * v2 인증 토큰(JWT) 저장소.
@@ -15,13 +17,29 @@ import {
  * 토큰이 비워질 때(로그아웃·refresh 실패) 구독자에게 알려 로그인 화면으로 게이트한다.
  */
 
-const credentialMutationQueue = createCredentialMutationQueue(
-  createAuthCredentialStore({
+/** 탈퇴 때 지우는 `acttub.` 밖에 둔다 — 지우지 못한 토큰이 있으면 탈퇴한 뒤에도 남아야 한다. */
+const PENDING_CLEAR_KEY = 'device.pendingTokenClear';
+
+const credentialStore = createAuthCredentialStore(
+  {
     getItem: (key) => SecureStore.getItemAsync(key),
     setItem: (key, value) => SecureStore.setItemAsync(key, value),
     deleteItem: (key) => SecureStore.deleteItemAsync(key),
-  }),
+  },
+  {
+    isSet: async () => (await AsyncStorage.getItem(PENDING_CLEAR_KEY)) !== null,
+    set: async () => AsyncStorage.setItem(PENDING_CLEAR_KEY, '1'),
+    remove: async () => AsyncStorage.removeItem(PENDING_CLEAR_KEY),
+  },
 );
+
+const credentialMutationQueue = createCredentialMutationQueue({
+  ...credentialStore,
+  load: async () => {
+    await clearLoginOnFreshInstall(AsyncStorage, credentialStore.clear);
+    return credentialStore.load();
+  },
+});
 
 type Listener = () => void;
 type UserListener = (user: AuthUser) => void;

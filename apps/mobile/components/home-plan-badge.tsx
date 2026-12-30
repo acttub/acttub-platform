@@ -1,7 +1,7 @@
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
 import { BandGradient } from '@/components/ui/band-gradient';
+import { MaterialIcon } from '@/components/ui/material-icon';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
@@ -27,8 +27,8 @@ export function HomePlanBadge({ plan, onPress, style }: { plan: 'pro' | 'free'; 
       accessibilityLabel={pro ? t('home.planProA11y') : t('home.planFreeA11y')}
       ph-label={pro ? 'home_plan_pro' : 'home_plan_free'}
       style={({ pressed }) => [styles.badge, pro ? styles.pro : styles.free, pressed && styles.pressed, style]}>
-      {pro && <BandGradient stops={PRO_STOPS} horizontal bands={16} />}
-      {pro && <MaterialCommunityIcons name="crown-outline" size={14} color={palette.onAccent} />}
+      {pro && <BandGradient stops={PRO_STOPS} horizontal />}
+      {pro && <MaterialIcon name="crown-outline" size={14} color={palette.onAccent} />}
       <Text style={[styles.label, pro ? styles.proLabel : styles.freeLabel]}>{pro ? t('home.planPro') : t('home.planFree')}</Text>
     </Pressable>
   );

@@ -9,15 +9,8 @@ import {
   buildStartBody,
   emptyBlockageDraft,
   emptySceneDraft,
-  inProgressPracticeId,
-  fingerprintOf,
   sceneOverflow,
-  startFailure,
 } from '../lib/practice/start.ts';
-import { attemptFor } from '../lib/request-id.ts';
-
-const apiError = (status, code) => Object.assign(new Error(code ?? String(status)), { status, code });
-const networkError = () => Object.assign(new Error('offline'), { name: 'NetworkError' });
 
 test('practice.start: 영상만 고르고 시작하면 장면은 빈 문자열, 막힘은 그 외/그 외다', () => {
   const body = buildStartBody({
@@ -62,62 +55,16 @@ test('practice.start: 막힘 서술 500자는 보내고 501자는 화면이 먼�
   assert.equal(blockageNoteOverflow({ ...emptyBlockageDraft, note: '가'.repeat(BLOCKAGE_NOTE_MAX + 1) }), true);
 });
 
-test('practice.start: 같은 시도를 두 번 보내면 요청 id와 본문이 같다 — 회차는 하나다', () => {
-  const input = {
-    requestId: 'req-3',
-    videoId: 'video-3',
-    scene: { situation: '옥상', character: '', goal: '' },
-    blockage: emptyBlockageDraft,
-  };
-
-  assert.deepEqual(buildStartBody(input), buildStartBody(input));
-});
-
-test('practice.start: 이중 탭은 같은 요청 id 로 가고 본문을 고치면 새 id 로 간다', () => {
-  let n = 0;
-  const makeId = () => `req-${(n += 1)}`;
-  const body = buildStartBody({
-    requestId: 'ignored',
-    videoId: 'video-1',
-    scene: emptySceneDraft,
-    blockage: emptyBlockageDraft,
-  });
-
-  const first = attemptFor(null, fingerprintOf(body), makeId);
-  const again = attemptFor(first, fingerprintOf(body), makeId);
-  assert.deepEqual(again, first);
-  assert.equal(n, 1);
-
-  const edited = buildStartBody({
-    requestId: 'ignored',
-    videoId: 'video-1',
-    scene: { ...emptySceneDraft, situation: '옥상' },
-    blockage: emptyBlockageDraft,
-  });
-  const third = attemptFor(again, fingerprintOf(edited), makeId);
-  assert.notEqual(third.requestId, first.requestId);
-});
-
-test('practice.start: 확정 안 된 영상·게스트 한도·지문 불일치·연결 끊김을 갈라 본다', () => {
-  assert.deepEqual(startFailure(apiError(422, 'video_not_ready')), { kind: 'video_not_ready' });
-  assert.deepEqual(startFailure(apiError(429, 'guest_daily_analysis_limit')), { kind: 'daily_limit' });
-  assert.deepEqual(startFailure(apiError(422, 'request_fingerprint_mismatch')), { kind: 'fingerprint_mismatch' });
-  assert.deepEqual(startFailure(networkError()), { kind: 'offline' });
-  assert.deepEqual(startFailure(apiError(503, 'upstream')), { kind: 'offline' });
-  assert.deepEqual(startFailure(apiError(404, 'not_found')), { kind: 'other', status: 404, code: 'not_found' });
-});
-
-test('practice.resume: 진행 중 회차가 있으면 409이고 회차 id는 묶음 조회에서 얻는다', () => {
-  assert.deepEqual(startFailure(apiError(409, 'practice_in_progress')), { kind: 'in_progress' });
-
-  const groups = [
-    { root_id: 'root-1', title: null, ordinal_count: 2, in_progress_practice_id: null, favorite: false, hidden_at: null },
-    { root_id: 'root-2', title: null, ordinal_count: 1, in_progress_practice_id: 'practice-9', favorite: false, hidden_at: null },
-  ];
-
-  assert.equal(inProgressPracticeId(groups), 'practice-9');
-  assert.equal(inProgressPracticeId(groups, 'root-2'), 'practice-9');
-  assert.equal(inProgressPracticeId(groups, 'root-1'), null);
+test('practice.start: 올리기 옵션은 켠 것만 싣는다 — 새 연습과 다음 테이크가 같다', () => {
+  const base = { requestId: 'r', videoId: 'v', scene: emptySceneDraft, blockage: emptyBlockageDraft };
+  const optionsOf = ({ face_mosaic, purge_video_after_coaching }) => ({ face_mosaic, purge_video_after_coaching });
+  for (const build of [buildStartBody, buildContinueBody]) {
+    assert.deepEqual(optionsOf(build({ ...base, options: { faceMosaic: true, purgeAfterAnalysis: true } })), { face_mosaic: true, purge_video_after_coaching: true });
+    for (const options of [undefined, null, { faceMosaic: false, purgeAfterAnalysis: false }]) {
+      const body = build({ ...base, options });
+      assert.equal('face_mosaic' in body || 'purge_video_after_coaching' in body, false);
+    }
+  }
 });
 
 test('practice.resume: 다음 테이크 본문은 늘 새로 고른 video_id를 싣는다(SOMA-672)', () => {

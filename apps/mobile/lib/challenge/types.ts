@@ -5,6 +5,8 @@
  * 실제 api.ts 호출을 서버 스키마로 대조한다.
  * 챌린지에는 다른 사람의 **현재 프로필 이름만** 보인다 — 사진·소개는 없고 아바타는 이름 첫 글자다.
  */
+import type { components } from '../api/v2-schema';
+
 /** 대사 목록의 탭. 오늘의 챌린지는 인기·최신에만 고정한다. */
 export type ChallengeTab = 'popular' | 'latest' | 'ended' | 'mine';
 
@@ -140,9 +142,14 @@ export type MyEntryCard = Omit<EntryCard, 'is_new'> & {
   /** 얼굴 모자이크를 켰는가(SOMA-809). 옛 서버 응답에는 없다. */
   face_mosaic?: boolean;
   mosaic_status?: MosaicStatus | null;
+  /** failed 인 까닭. no_face 면 얼굴을 못 찾아 공개하지 않고 본인의 답을 기다린다. */
+  mosaic_failure?: 'no_face' | null;
   /** 영상 첫 장면 JPEG 의 서명 주소(SOMA-845). 아직 없거나 파기됐으면 null, 옛 서버 응답에는 없다. */
   poster_url?: string | null;
 };
+
+/** 저장한 영상 한 쪽. 두 수는 목록 길이가 아니라 서버가 전체로 센 것이다. */
+export type SavedEntriesResponse = components['schemas']['SavedChallengeEntries'];
 
 export type MyEntriesResponse = {
   counts: { all: number; public: number; private: number; under_review: number };

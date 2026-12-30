@@ -19,6 +19,7 @@ import { DIRECTION_VALUES, EXPERIENCE_VALUES, GOAL_VALUES } from '@/lib/profile-
 import { DIRECTION_LABEL_KEYS, GENDER_LABEL_KEYS, type ProfileEditField } from '@/lib/profile-labels';
 import { pickAndUploadProfilePhoto, removeProfilePhoto } from '@/lib/profile-photo-upload';
 import { SkeletonRows } from '@/components/ui/skeleton';
+import { signedImage } from '@/lib/signed-image';
 
 /**
  * S6 프로필 편집(pen mGCmI, SOMA-748) — 인스타그램식. 사진 수정 + 항목 줄(이름 · 값), 줄을 누르면 그 항목만 고치는 화면
@@ -48,9 +49,8 @@ export default function ProfileEditScreen() {
       if (next) setMe(next);
     } catch (cause) {
       setPhotoError(cause instanceof Error ? cause.message : t('profileName.photoFail'));
-    } finally {
-      setPhotoBusy(null);
     }
+    setPhotoBusy(null);
   };
 
   const removePhoto = async () => {
@@ -60,9 +60,8 @@ export default function ProfileEditScreen() {
       setMe(await removeProfilePhoto());
     } catch (cause) {
       setPhotoError(cause instanceof Error ? cause.message : t('profileName.photoFail'));
-    } finally {
-      setPhotoBusy(null);
     }
+    setPhotoBusy(null);
   };
 
   if (!me) {
@@ -131,7 +130,7 @@ export default function ProfileEditScreen() {
                 {photoBusy === 'upload' ? (
                   <LoadingText label={t('loadingText.uploading')} style={styles.photoBusy} />
                 ) : photoUri ? (
-                  <Image source={{ uri: photoUri }} style={styles.photoImg} contentFit="cover" />
+                  <Image source={signedImage(photoUri)} style={styles.photoImg} contentFit="cover" />
                 ) : (
                   <DefaultAvatar size={72} seed={user?.id} />
                 )}
@@ -162,6 +161,7 @@ export default function ProfileEditScreen() {
 
         {rows.map((row, i) => (
           <Pressable
+            ph-label={`profile_edit_${row.field}`}
             key={row.field}
             style={({ pressed }) => [styles.row, i > 0 && styles.divider, pressed && styles.pressed]}
             onPress={() => router.push({ pathname: '/profile-edit-item', params: { field: row.field } })}

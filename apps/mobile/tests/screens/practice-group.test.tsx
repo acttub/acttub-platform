@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen, within, waitFor } from '@testing-librar
 
 import PracticeGroupScreen from '@/app/practice-group';
 import { api } from '@/lib/api';
+import { ApiError } from '@/lib/api-request';
 import { hasSeenSpotlight, markSpotlightSeen } from '@/lib/guide-state';
+import { forgetLocalCopy } from '@/lib/library/library-runner';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 import type { CoachConversation, PracticeGroupDetail, PracticeRound } from '@/lib/practice/types';
 
@@ -33,6 +35,7 @@ jest.mock('expo-video', () => ({
   useVideoPlayer: () => ({ play: jest.fn(), pause: jest.fn() }),
   VideoView: 'VideoView',
 }));
+jest.mock('@/lib/library/library-runner', () => ({ forgetLocalCopy: jest.fn(async () => undefined) }));
 jest.mock('@/lib/practice/session-state', () => ({ setContinueOrigin: jest.fn() }));
 jest.mock('@/lib/guide-state', () => ({ hasSeenSpotlight: jest.fn(), markSpotlightSeen: jest.fn() }));
 jest.mock('@/hooks/use-spotlight-target', () => ({ useSpotlightTarget: () => ({ ref: undefined, onLayout: undefined }) }));
@@ -48,6 +51,8 @@ jest.mock('@/components/spotlight-guide', () => {
   };
 });
 
+/** 열린 메뉴가 화면에서 완전히 사라졌다는 iOS 의 신호. 닫히면 메뉴가 없어지므로 누르기 전에 잡아 둔다. */
+const menuDismissed = () => screen.container.queryAll((node) => typeof node.props.onDismiss === 'function')[0].props.onDismiss as () => void;
 const getGroup = api.getPracticeGroup as jest.Mock;
 const getConversation = api.getConversation as jest.Mock;
 const patchGroup = api.patchPracticeGroup as jest.Mock;
@@ -56,6 +61,7 @@ function round(overrides: Partial<PracticeRound>): PracticeRound {
   return {
     id: 'p1',
     ordinal: 1,
+    video_id: null,
     created_at: '2026-03-05T03:00:00Z',
     stage: 'closed' as PracticeRound['stage'],
     message_count: 4,
@@ -152,6 +158,15 @@ test('대화를 누르면 순서대로 펼치고, 못 읽으면 InlineError 의 
   expect(getConversation).toHaveBeenLastCalledWith('conv-old');
   expect(await screen.findByText('다시 받은 말')).toBeOnTheScreen();
   expect(screen.queryByText('대화를 불러오지 못했어요')).not.toBeOnTheScreen();
+});
+
+test('「마치기」가 보낸 끝 신호는 내가 쓴 말이 아니라 기록에서도 보이지 않는다', async () => {
+  getConversation.mockResolvedValue(conversation([[1, 'coach', '오늘은 여기까지 할까요?'], [2, 'actor', '그만'], [3, 'coach', '그만']]));
+  await render(<PracticeGroupScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: '마지막 대화' }));
+
+  expect(await screen.findByText('오늘은 여기까지 할까요?')).toBeOnTheScreen();
+  expect(screen.getAllByText('그만')).toHaveLength(1);
 });
 
 test('마지막 대화가 회차 대화와 같아도 누른 줄 아래에 한 번만 펼친다', async () => {
@@ -280,7 +295,11 @@ describe('머리 ⋯ 메뉴', () => {
     patchGroup.mockResolvedValue(group({ title: '새 제목' }));
     await render(<PracticeGroupScreen />);
     await openMenu();
+    const dismissed = menuDismissed();
     await fireEvent.press(screen.getByText('제목 바꾸기'));
+    // iOS 는 닫히는 메뉴 위에 새 창을 띄우지 못한다.
+    expect(screen.queryByDisplayValue('이별 통보 장면')).not.toBeOnTheScreen();
+    await act(async () => dismissed());
 
     const input = await screen.findByDisplayValue('이별 통보 장면');
     await fireEvent.changeText(input, ' 새 제목 ');
@@ -294,7 +313,9 @@ describe('머리 ⋯ 메뉴', () => {
     patchGroup.mockRejectedValue(new Error('down'));
     await render(<PracticeGroupScreen />);
     await openMenu();
+    const dismissed = menuDismissed();
     await fireEvent.press(screen.getByText('제목 바꾸기'));
+    await act(async () => dismissed());
     await fireEvent.press(await screen.findByRole('button', { name: '저장' }));
 
     expect(await screen.findByText('제목을 바꾸지 못했어요. 다시 눌러 주세요.')).toBeOnTheScreen();
@@ -319,6 +340,19 @@ describe('머리 ⋯ 메뉴', () => {
   });
 });
 
+test('챌린지에 공개한 영상은 지우지 못하는 까닭을 알린다', async () => {
+  getVideo.mockResolvedValue({ id: 'v1', playback_url: 'https://cdn/v1.mp4', purged_at: null });
+  purgeVideoFile.mockRejectedValue(new ApiError(409, 'video_in_public_entry', 'video_in_public_entry', 'video_in_public_entry'));
+  await render(<PracticeGroupScreen />);
+  await screen.findByRole('button', { name: /연습 영상 보기/ });
+  await openMenu();
+  await fireEvent.press(screen.getByText('영상 지우기'));
+  await fireEvent.press(await screen.findByRole('button', { name: '지우기' }));
+
+  expect(await screen.findByText('영상을 지우지 못했어요')).toBeOnTheScreen();
+  expect(screen.getByText('챌린지에 공개한 영상이에요. 챌린지 기록에서 비공개로 바꾸거나 지운 뒤에 지울 수 있어요.')).toBeOnTheScreen();
+});
+
 describe('삭제', () => {
   const deleteGroup = api.deletePracticeGroup as jest.Mock;
 
@@ -334,6 +368,25 @@ describe('삭제', () => {
 
     await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
     expect(deleteGroup).toHaveBeenCalledWith('root1');
+  });
+
+  test('지우면 그 연습의 영상 사본을 폰에서도 지우고, 못 지웠으면 그대로 둔다', async () => {
+    getGroup.mockResolvedValue(group({ practices: [round({ id: 'p1', video_id: 'v1' }), round({ id: 'p2', ordinal: 2 }), round({ id: 'p3', ordinal: 3, video_id: 'v3' })] }));
+    const remove = async () => {
+      await render(<PracticeGroupScreen />);
+      await openMenu();
+      await fireEvent.press(screen.getByText('삭제'));
+      await fireEvent.press(await screen.findByRole('button', { name: '삭제' }));
+    };
+    deleteGroup.mockRejectedValue(new Error('서버 오류'));
+    await remove();
+    expect(await screen.findByText('삭제하지 못했어요')).toBeOnTheScreen();
+    expect(forgetLocalCopy).not.toHaveBeenCalled();
+    await screen.unmount();
+
+    deleteGroup.mockResolvedValue(undefined);
+    await remove();
+    await waitFor(() => expect((forgetLocalCopy as jest.Mock).mock.calls).toEqual([['v1'], ['v3']]));
   });
 
   test('취소하면 지우지 않는다', async () => {

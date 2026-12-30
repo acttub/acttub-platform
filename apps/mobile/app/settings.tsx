@@ -80,6 +80,7 @@ export default function SettingsScreen() {
 
         <SettingsSection title={t('settings.profile')}>
         <SettingsCard icon="user" title={t('settings.profileEditTitle')} sub={t('settings.profileEditBody')} onPress={() => router.push('/profile-edit')} />
+        <SettingsCard icon="book" title={t('memory.screenTitle')} sub={t('settings.memorySub')} onPress={() => router.push('/memory')} />
         <SettingsCard
           icon="globe"
           title={t('settings.languageTitle')}

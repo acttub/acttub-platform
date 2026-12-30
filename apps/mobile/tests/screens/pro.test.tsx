@@ -6,7 +6,6 @@ import ProScreen from '@/app/pro';
 import ProDoneScreen from '@/app/pro-done';
 import ProManageScreen from '@/app/pro-manage';
 import SettingsScreen from '@/app/settings';
-import TalkScreen from '@/app/talk';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 
@@ -39,14 +38,11 @@ jest.mock('expo-application', () => ({ applicationId: 'com.acttub.app' }));
 jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn(), openBrowserAsync: jest.fn() }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ signOut: jest.fn(), user: { id: '11111111-1111-4111-8111-111111111111' } }) }));
-jest.mock('@/lib/practice/session-state', () => ({ startPractice: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: {
     billingMe: jest.fn(),
     syncStorePurchases: jest.fn(),
     inviteMe: jest.fn(),
-    createPractice: jest.fn(),
-    listPracticeGroups: jest.fn(),
   },
 }));
 
@@ -128,6 +124,22 @@ test('스토어 구독(Android) — 요금제·현지화 가격·자동 갱신·
   await act(async () => finishPurchase());
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/pro-done'));
   expect(syncStorePurchases).toHaveBeenCalledTimes(1);
+});
+
+test('결제를 확인하는 사이 화면을 떠났으면 열어 둔 화면을 완료 화면으로 바꾸지 않는다. 구매 기록은 남긴다', async () => {
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: null, availablePackages: [monthlyPkg] }));
+  mockRc.purchasePackage.mockResolvedValue({ customerInfo: {} });
+  let confirm: (me: unknown) => void = () => undefined;
+  syncStorePurchases.mockImplementation(() => new Promise((resolve) => (confirm = resolve)));
+  const view = await render(<ProScreen />);
+  await fireEvent.press(await screen.findByText(MONTHLY_BTN));
+  await waitFor(() => expect(syncStorePurchases).toHaveBeenCalled());
+  await view.unmount();
+  await act(async () => confirm({ ...active, provider: 'google' }));
+
+  expect(logged('pro_purchase_done')).toHaveLength(1);
+  expect(mockRouter.replace).not.toHaveBeenCalled();
 });
 
 test('스토어 구독(iOS) — 결제가 끝나도 서버가 Pro 라고 할 때만 완료 화면에 가고, 서버가 거절하면 안내만 한다', async () => {
@@ -355,19 +367,6 @@ test('설정 — 결제 기능이 닫혀 있으면(404) 줄이 없다', async ()
   await render(<SettingsScreen />);
   await waitFor(() => expect(billingMe).toHaveBeenCalled());
   expect(screen.queryByText('ACTTUB Pro')).not.toBeOnTheScreen();
-});
-
-test('코칭 시작이 무료 한도(free_daily_coaching_limit)에 걸리면 「오늘 무료 코칭 3회를 다 썼어요」 확인창이 뜨고 [Pro 알아보기]는 코칭 한도 안내로 간다', async () => {
-  (api.createPractice as jest.Mock).mockRejectedValue(
-    Object.assign(new Error('limit'), { status: 429, code: 'free_daily_coaching_limit' }),
-  );
-  await render(<TalkScreen />);
-  await fireEvent.press(screen.getByText('고민 상담'));
-  await fireEvent.press(screen.getByText('다음'));
-  expect(await screen.findByText('오늘 무료 코칭 3회를 다 썼어요')).toBeOnTheScreen();
-  expect(screen.getByText('내일 다시 무료로 받을 수 있어요. Pro는 제한 없이 코칭해요.')).toBeOnTheScreen();
-  await fireEvent.press(screen.getByText('Pro 알아보기'));
-  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/pro', params: { from: 'coaching' } });
 });
 
 test('Pro 안내 — 요금제는 연 구독이 먼저이고 기본으로 골라져 있어 바로 연 패키지로 결제한다', async () => {

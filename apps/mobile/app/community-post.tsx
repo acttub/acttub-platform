@@ -1,5 +1,4 @@
 import Feather from '@expo/vector-icons/Feather';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type ScrollViewInstance, type StyleProp, type TextInputInstance, type TextStyle } from 'react-native';
@@ -17,10 +16,12 @@ import { ChatComposer } from '@/components/ui/chat-composer';
 import { DefaultAvatar } from '@/components/ui/default-avatar';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineErrorLine } from '@/components/ui/inline-error';
+import { MaterialIcon } from '@/components/ui/material-icon';
 import { NavBackButton, NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { SkeletonDetail } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
+import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { useReadableInput } from '@/hooks/use-readable-input';
 import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
@@ -32,7 +33,6 @@ import {
   EMPTY_COMPOSER,
   authorId,
   avatarSeed,
-  boardFailure,
   boardFailureMessage,
   categoryLabel,
   commentAnonymousPreview,
@@ -43,16 +43,20 @@ import {
   isPostAuthor,
   postWriteFailure,
   hasCommentText,
-  threadComments,
+  commentSections,
+  postFailure,
   withReplyTo,
   relativeTime,
+  type CommentRow,
   type CommunityComment,
   type CommunityPost,
   type CommunityReportReason,
 } from '@/lib/community';
 import { communityPostSeed } from '@/lib/community-post-seed';
 import { translate as t } from '@/lib/i18n';
+import { attemptAfterFailure, attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
 import { messageTarget } from '@/lib/messages';
+import { runTask } from '@/lib/run-task';
 
 type Target = { type: 'post' | 'comment'; id: string; authorId: string | null };
 
@@ -69,10 +73,49 @@ export default function CommunityPostScreen() {
   const { id, commentId } = useLocalSearchParams<{ id: string; commentId?: string }>();
   // 목록에서 들고 온 글을 먼저 그린다 — 서버 답(글·댓글)을 기다리지 않는다(lib/community-post-seed).
   const [post, setPost] = useState<CommunityPost | null>(() => communityPostSeed(id));
-  const [comments, setComments] = useState<CommunityComment[]>([]);
-  const [commentsLoaded, setCommentsLoaded] = useState(false);
-  const [commentCursor, setCommentCursor] = useState<string | null>(null);
-  const [failed, setFailed] = useState<'gone' | 'error' | 'member_only' | 'deactivated' | null>(null);
+  /** 다시 받을 때 보던 만큼 받는다 — 다른 화면에 갔다 와도 펼쳐 둔 댓글이 접히지 않는다. */
+  const pages = useRef(1);
+  const fetchComments = useCallback(
+    async (cursor?: string): Promise<Page<CommunityComment>> => {
+      if (cursor) {
+        const list = await api.communityComments(id, cursor);
+        return {
+          items: list.comments,
+          next: list.next_cursor,
+          onUsed: () => {
+            pages.current += 1;
+          },
+        };
+      }
+      const [detail, first] = await Promise.all([api.communityPost(id), api.communityComments(id)]);
+      const items = [...first.comments];
+      let next = first.next_cursor;
+      for (let page = 1; next && page < pages.current; page += 1) {
+        const more = await api.communityComments(id, next);
+        items.push(...more.comments);
+        next = more.next_cursor;
+      }
+      return {
+        items,
+        next,
+        onUsed: () => {
+          if (!opened.current) {
+            opened.current = true;
+            logEvent('community_post_open', { id: detail.id, category: detail.category_slug });
+          }
+          setPost(detail);
+        },
+      };
+    },
+    [id],
+  );
+  const list = usePagedList(id ? fetchComments : null, { idOf: (c) => c.id });
+  const { refresh, loadMore: loadMoreComments, hasMore, setItems: setComments } = list;
+  const commentsLoaded = list.items !== null;
+  const comments = list.items ?? [];
+  /** 내가 방금 쓴 댓글. 아직 안 받은 댓글이 있으면 「댓글 더 보기」 아래에 따로 둔다. */
+  const [written, setWritten] = useState<CommunityComment[]>([]);
+  const failed = postFailure(list.error, commentsLoaded);
   const [composer, setComposer] = useState(EMPTY_COMPOSER);
   /** `replyTo` 가 있으면 입력칸 위에 「○○님에게 답글」을 보인다. */
   const { draft, replyTo } = composer;
@@ -114,49 +157,16 @@ export default function CommunityPostScreen() {
     if (bottom > scrollY.current + visible) scrollRef.current?.scrollTo({ y: bottom - visible, animated: true });
   };
 
-  const load = useCallback(async () => {
-    if (!id) return;
-    setFailed(null);
-    try {
-      const [detail, list] = await Promise.all([api.communityPost(id), api.communityComments(id)]);
-      if (!opened.current) {
-        opened.current = true;
-        logEvent('community_post_open', { id: detail.id, category: detail.category_slug });
-      }
-      setPost(detail);
-      setComments(list.comments);
-      setCommentsLoaded(true);
-      setCommentCursor(list.next_cursor ?? null);
-    } catch (e) {
-      const status = errorStatus(e);
-      setFailed(status === 404 ? 'gone' : status === 403 ? (boardFailure(e) === 'deactivated' ? 'deactivated' : 'member_only') : 'error');
-    }
-  }, [id]);
-
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      void refresh();
+    }, [refresh]),
   );
 
   const requireLogin = () => {
     if (user) return true;
     router.push('/login');
     return false;
-  };
-
-  const loadMoreComments = async () => {
-    if (!id || !commentCursor) return;
-    try {
-      const list = await api.communityComments(id, commentCursor);
-      setComments((prev) => {
-        const have = new Set(prev.map((c) => c.id));
-        return [...prev, ...list.comments.filter((c) => !have.has(c.id))];
-      });
-      setCommentCursor(list.next_cursor ?? null);
-    } catch {
-      // 다시 누르면 다시 받는다.
-    }
   };
 
   // 좋아요는 마지막으로 누른 상태만 서버에 맞춘다. 연타하면 요청(누름·취소·누름)이 순서 바뀌어 도착해 화면은 1, 서버는 0이 됐다
@@ -174,29 +184,31 @@ export default function CommunityPostScreen() {
     const id = post.id;
     let sent: boolean | null = null;
     let last: { like_count: number; liked_by_me: boolean } | null = null;
-    try {
-      while (likeWant.current !== null && likeWant.current !== sent) {
-        sent = likeWant.current;
-        last = await api.likeCommunityPost(id, sent);
-      }
-      if (last) {
-        const res = last;
-        setPost((p) => (p ? { ...p, like_count: res.like_count, liked_by_me: res.liked_by_me } : p));
-      }
-    } catch {
-      // 실패하면 서버 상태를 다시 받아 맞춘다 — 눌러 둔 화면 상태를 믿지 않는다.
-      void api.communityPost(id).then((detail) => setPost(detail), () => undefined);
-    } finally {
-      likeBusy.current = false;
-      likeWant.current = null;
-    }
+    await runTask(
+      async () => {
+        while (likeWant.current !== null && likeWant.current !== sent) {
+          sent = likeWant.current;
+          last = await api.likeCommunityPost(id, sent);
+        }
+        if (last) {
+          const res = last;
+          setPost((p) => (p ? { ...p, like_count: res.like_count, liked_by_me: res.liked_by_me } : p));
+        }
+      },
+      () => {
+        // 실패하면 서버 상태를 다시 받아 맞춘다 — 눌러 둔 화면 상태를 믿지 않는다.
+        void api.communityPost(id).then((detail) => setPost(detail), () => undefined);
+      },
+    );
+    likeBusy.current = false;
+    likeWant.current = null;
   };
 
   // 알림에서 온 댓글이 아직 안 받은 쪽에 있으면 그 댓글이 나올 때까지 다음 쪽을 받고(최대 10쪽), 나오면 그 자리로 스크롤한다.
   const loadedPages = useRef(0);
   useEffect(() => {
     if (!commentId || focusDone.current || !commentsLoaded) return;
-    if (comments.some((c) => c.id === commentId)) {
+    if (list.items?.some((c) => c.id === commentId)) {
       focusDone.current = true;
       setFocusId(commentId);
       const timer = setTimeout(() => {
@@ -205,36 +217,44 @@ export default function CommunityPostScreen() {
       }, 50);
       return () => clearTimeout(timer);
     }
-    if (commentCursor && loadedPages.current < 10) {
+    if (hasMore && loadedPages.current < 10) {
       loadedPages.current += 1;
       void loadMoreComments();
     }
     // 못 찾으면(지워졌거나 가려졌다) 글만 보여 준다 — 내용을 따로 알리지 않는다.
-  }, [commentId, commentsLoaded, comments, commentCursor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [commentId, commentsLoaded, list.items, hasMore]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canSend = hasCommentText(composer) && !sending;
+
+  /** 답을 못 받은 댓글. 같은 글을 다시 보내면 같은 요청 id 로 보내 댓글과 알림이 둘이 되지 않는다. */
+  const attempt = useRef<RequestAttempt | null>(null);
 
   const submitComment = async () => {
     const body = draft.trim();
     if (!post || !canSend || !requireLogin()) return;
     setSending(true);
     setSendError(null);
-    try {
-      const created = await api.createCommunityComment(post.id, {
-        body,
-        ...(replyTo ? { parent_comment_id: replyTo.id } : {}),
-        ...(anonymous ? { anonymous: true } : {}),
-      });
-      setComments((prev) => [...prev, created]);
+    const submit = async () => {
+      const input = { body, ...(replyTo ? { parent_comment_id: replyTo.id } : {}), ...(anonymous ? { anonymous: true } : {}) };
+      attempt.current = attemptFor(attempt.current, JSON.stringify(input), newRequestId);
+      const created = await api.createCommunityComment(post.id, { ...input, request_id: attempt.current.requestId });
+      attempt.current = null;
+      // 답만 못 받았던 댓글이면 그사이 목록을 다시 받아 이미 보이고 있을 수 있다.
+      const shown = comments.some((c) => c.id === created.id);
+      if (!shown) setComments((prev) => [...prev, created]);
+      setWritten((prev) => [...prev, created]);
       setComposer(EMPTY_COMPOSER);
       revealId.current = null;
-      setPost((p) => (p ? { ...p, comment_count: p.comment_count + 1 } : p));
+      if (!shown) setPost((p) => (p ? { ...p, comment_count: p.comment_count + 1 } : p));
       logEvent('community_comment_create', { post_id: post.id });
+    };
+    try {
+      await submit();
     } catch (e) {
+      attempt.current = attemptAfterFailure(attempt.current, errorStatus(e));
       setSendError(postWriteFailure(e) === 'contact' ? t('communityNew.contactError') : t('communityPost.commentFail'));
-    } finally {
-      setSending(false);
     }
+    setSending(false);
   };
 
   const doBlock = async (target: Target) => {
@@ -251,7 +271,7 @@ export default function CommunityPostScreen() {
       logEvent('community_block', { target: target.type });
       // 글쓴이를 차단했으면 이 글을 더 볼 이유가 없다 — 목록으로 돌아간다.
       if (target.type === 'post') router.back();
-      else await load();
+      else await refresh();
     } catch {
       await alert({ title: t('communityPost.blockFail'), message: t('common.tryLater') });
     }
@@ -260,25 +280,27 @@ export default function CommunityPostScreen() {
   const submitReport = async (reason: CommunityReportReason, detail: string) => {
     if (!reportTarget || reporting) return;
     setReporting(true);
-    try {
-      await api.reportCommunityContent({
-        target_type: reportTarget.type,
-        target_id: reportTarget.id,
-        reason,
-        ...(detail ? { detail } : {}),
-      });
-      logEvent('community_report', { target: reportTarget.type, reason });
-      setReportTarget(null);
-      await alert({ title: t('communityPost.reportedTitle'), message: t('communityPost.reportedBody') });
-    } catch (e) {
-      setReportTarget(null);
-      await alert({
-        title: t('communityPost.reportFailTitle'),
-        message: errorStatus(e) === 409 ? t('communityPost.reportDuplicate') : t('common.tryLater'),
-      });
-    } finally {
-      setReporting(false);
-    }
+    await runTask(
+      async () => {
+        await api.reportCommunityContent({
+          target_type: reportTarget.type,
+          target_id: reportTarget.id,
+          reason,
+          ...(detail ? { detail } : {}),
+        });
+        logEvent('community_report', { target: reportTarget.type, reason });
+        setReportTarget(null);
+        await alert({ title: t('communityPost.reportedTitle'), message: t('communityPost.reportedBody') });
+      },
+      async (e) => {
+        setReportTarget(null);
+        await alert({
+          title: t('communityPost.reportFailTitle'),
+          message: errorStatus(e) === 409 ? t('communityPost.reportDuplicate') : t('common.tryLater'),
+        });
+      },
+    );
+    setReporting(false);
   };
 
   const confirmDelete = async (target: Target) => {
@@ -302,6 +324,7 @@ export default function CommunityPostScreen() {
             ? prev.map((c) => (c.id === target.id ? { ...c, placeholder: true, body: '', author: null, author_name: null, is_mine: false, mine: false } : c))
             : prev.filter((c) => c.id !== target.id),
         );
+        setWritten((prev) => prev.filter((c) => c.id !== target.id));
         setComposer((c) => (c.replyTo?.id === target.id ? withReplyTo(c, null) : c));
         setPost((p) => (p ? { ...p, comment_count: Math.max(0, p.comment_count - 1) } : p));
       }
@@ -377,9 +400,8 @@ export default function CommunityPostScreen() {
       setPost((prev) => (prev ? { ...prev, partner_recruitment: closed } : prev));
     } catch {
       setRecruitError(true);
-    } finally {
-      setClosingRecruit(false);
     }
+    setClosingRecruit(false);
   };
 
   const back = () => router.back();
@@ -405,7 +427,7 @@ export default function CommunityPostScreen() {
         header={t('communityPost.headerTitle')}
         onBack={back}
         title={failed === 'gone' ? t('communityPost.goneTitle') : t('communityPost.loadFail')}
-        primary={failed === 'gone' ? { label: t('communityPost.backToList'), onPress: back } : { label: t('common.retry'), onPress: () => void load() }}
+        primary={failed === 'gone' ? { label: t('communityPost.backToList'), onPress: back } : { label: t('common.retry'), onPress: () => void refresh() }}
       />
     );
   }
@@ -418,6 +440,63 @@ export default function CommunityPostScreen() {
       </SafeAreaView>
     );
   }
+
+  const { rows, late } = commentSections(comments, written, hasMore);
+  const renderComment = ({ comment, reply }: CommentRow) => {
+    if (comment.placeholder) {
+      return (
+        <View key={comment.id} style={styles.comment} testID="comment-placeholder">
+          <Text style={styles.placeholderText}>{t('communityPost.deletedComment')}</Text>
+        </View>
+      );
+    }
+    const mine = isMine(comment);
+    return (
+      <View
+        key={comment.id}
+        style={[styles.comment, reply && styles.reply, focusId === comment.id && styles.focused]}
+        testID={reply ? 'comment-reply' : undefined}
+        onLayout={(e) => commentBoxes.current.set(comment.id, e.nativeEvent.layout)}>
+        <DefaultAvatar size={28} radius={14} seed={avatarSeed(comment)} />
+        <View style={styles.commentMain}>
+          <View style={styles.commentHead}>
+            <AuthorName
+              name={displayName(comment)}
+              style={styles.commentName}
+              onPress={messageTarget(comment) ? () => openMessage(comment, 'comment') : undefined}
+            />
+            {isPostAuthor(post, comment) ? <Text style={styles.authorBadge}>{t('communityPost.authorBadge')}</Text> : null}
+            <Text style={styles.time}>{relativeTime(comment.created_at)}</Text>
+            <View style={styles.flex} />
+            <Pressable
+              hitSlop={10}
+              onPress={(e) => openMenu({ type: 'comment', id: comment.id, authorId: authorId(comment) }, mine, e)}
+              accessibilityRole="button"
+              accessibilityLabel={t('communityPost.commentMenuA11y')}
+              ph-label="community_comment_menu">
+              <Feather name="more-horizontal" size={16} color={palette.iconFaint} />
+            </Pressable>
+          </View>
+          <Text style={styles.commentBody} selectable>
+            {comment.body}
+          </Text>
+          <Pressable
+            style={({ pressed }) => [styles.replyButton, pressed && styles.pressed]}
+            hitSlop={8}
+            onPress={() => {
+              if (!requireLogin()) return;
+              changeReplyTo(comment);
+              composerRef.current?.focus();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('communityPost.replyA11y', { name: displayName(comment) })}
+            ph-label="community_comment_reply">
+            <Text style={styles.replyButtonText}>{t('communityPost.reply')}</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  };
 
   const postTarget: Target = { type: 'post', id: post.id, authorId: authorId(post) };
 
@@ -512,7 +591,7 @@ export default function CommunityPostScreen() {
               accessibilityLabel={t('communityPost.likeA11y', { count: post.like_count })}
               ph-label="community_post_like">
               {post.liked_by_me ? (
-                <MaterialCommunityIcons name="heart" size={20} color={palette.danger} testID="liked-heart" />
+                <MaterialIcon name="heart" size={20} color={palette.danger} testID="liked-heart" />
               ) : (
                 <Feather name="heart" size={20} color={palette.textSub} />
               )}
@@ -526,66 +605,13 @@ export default function CommunityPostScreen() {
           <View style={styles.divider} />
 
           {commentsLoaded && comments.length === 0 ? <InlineEmpty title={t('communityPost.firstComment')} /> : null}
-          {threadComments(comments).map(({ comment, reply }) => {
-            if (comment.placeholder) {
-              return (
-                <View key={comment.id} style={styles.comment} testID="comment-placeholder">
-                  <Text style={styles.placeholderText}>{t('communityPost.deletedComment')}</Text>
-                </View>
-              );
-            }
-            const mine = isMine(comment);
-            return (
-              <View
-                key={comment.id}
-                style={[styles.comment, reply && styles.reply, focusId === comment.id && styles.focused]}
-                testID={reply ? 'comment-reply' : undefined}
-                onLayout={(e) => commentBoxes.current.set(comment.id, e.nativeEvent.layout)}>
-                <DefaultAvatar size={28} radius={14} seed={avatarSeed(comment)} />
-                <View style={styles.commentMain}>
-                  <View style={styles.commentHead}>
-                    <AuthorName
-                      name={displayName(comment)}
-                      style={styles.commentName}
-                      onPress={messageTarget(comment) ? () => openMessage(comment, 'comment') : undefined}
-                    />
-                    {isPostAuthor(post, comment) ? <Text style={styles.authorBadge}>{t('communityPost.authorBadge')}</Text> : null}
-                    <Text style={styles.time}>{relativeTime(comment.created_at)}</Text>
-                    <View style={styles.flex} />
-                    <Pressable
-                      hitSlop={10}
-                      onPress={(e) => openMenu({ type: 'comment', id: comment.id, authorId: authorId(comment) }, mine, e)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('communityPost.commentMenuA11y')}
-                      ph-label="community_comment_menu">
-                      <Feather name="more-horizontal" size={16} color={palette.iconFaint} />
-                    </Pressable>
-                  </View>
-                  <Text style={styles.commentBody} selectable>
-                    {comment.body}
-                  </Text>
-                  <Pressable
-                    style={({ pressed }) => [styles.replyButton, pressed && styles.pressed]}
-                    hitSlop={8}
-                    onPress={() => {
-                      if (!requireLogin()) return;
-                      changeReplyTo(comment);
-                      composerRef.current?.focus();
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('communityPost.replyA11y', { name: displayName(comment) })}
-                    ph-label="community_comment_reply">
-                    <Text style={styles.replyButtonText}>{t('communityPost.reply')}</Text>
-                  </Pressable>
-                </View>
-              </View>
-            );
-          })}
-          {commentCursor ? (
+          {rows.map(renderComment)}
+          {hasMore ? (
             <Pressable style={styles.more} onPress={() => void loadMoreComments()} accessibilityRole="button" ph-label="community_comment_more">
               <Text style={styles.moreText}>{t('communityPost.moreComments')}</Text>
             </Pressable>
           ) : null}
+          {late.map(renderComment)}
         </ScrollView>
 
         <View style={styles.bar}>

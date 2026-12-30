@@ -115,6 +115,7 @@ export default function ReadingRoleEdit() {
           <View style={styles.list}>
             {indexes.map((i) => (
               <Pressable
+                ph-label="reading_role_line"
                 key={script.lineIds[i] ?? i}
                 style={({ pressed }) => [styles.line, pressed && styles.linePressed]}
                 onPress={() => openEditor(i)}

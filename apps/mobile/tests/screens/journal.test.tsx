@@ -1,38 +1,21 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform } from 'react-native';
 
 import JournalScreen from '@/app/journal';
-import { useAppRating } from '@/hooks/use-app-rating';
 import { api } from '@/lib/api';
 import type { PracticeJournal } from '@/lib/practice/journal';
-import { clearPractice, getPractice } from '@/lib/practice/session-state';
 
-const mockRouter = { push: jest.fn(), dismissAll: jest.fn(), back: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() };
-let mockParams: { practiceId?: string; from?: string } = {};
+const mockRouter = { back: jest.fn() };
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useRouter: () => mockRouter,
-  useLocalSearchParams: () => mockParams,
+  useLocalSearchParams: () => ({ practiceId: 'p1' }),
 }));
-jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn(), useNavigation: () => ({ dispatch: jest.fn() }) }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
 jest.mock('@/lib/api', () => ({
-  api: { getPracticeJournal: jest.fn(), createPracticeJournal: jest.fn(), updatePracticeJournal: jest.fn() },
-}));
-jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
-jest.mock('@/lib/practice/session-state', () => ({ getPractice: jest.fn(), clearPractice: jest.fn() }));
-jest.mock('@/hooks/use-app-rating', () => ({ useAppRating: jest.fn() }));
-jest.mock('@/lib/practice/first-use-graduation', () => ({
-  ...jest.requireActual('@/lib/practice/first-use-graduation'),
-  markFirstUseDone: jest.fn(async () => undefined),
+  api: { getPracticeJournal: jest.fn(), updatePracticeJournal: jest.fn() },
 }));
 
 const getJournal = api.getPracticeJournal as jest.Mock;
-const createJournal = api.createPracticeJournal as jest.Mock;
 const updateJournal = api.updatePracticeJournal as jest.Mock;
-const after = jest.fn((_target: unknown, leave: () => void) => leave());
 
 function journal(overrides: Partial<PracticeJournal> = {}): PracticeJournal {
   return {
@@ -59,60 +42,12 @@ function journal(overrides: Partial<PracticeJournal> = {}): PracticeJournal {
   };
 }
 
-const missing = () => Promise.reject(Object.assign(new Error('nf'), { code: 'journal_not_found' }));
-
 beforeEach(() => {
   jest.clearAllMocks();
-  mockParams = {};
-  (getPractice as jest.Mock).mockReturnValue({ practiceId: 'p1' });
-  (useAppRating as jest.Mock).mockReturnValue({ after, element: null });
-});
-
-test('코칭을 일지까지 왔으면 첫 코칭을 마친 것으로 남긴다(SOMA-827, SOMA-1292)', async () => {
-  getJournal.mockImplementation(missing);
-  await render(<JournalScreen />);
-  await screen.findByText('해 보니 어땠어요?');
-  expect(jest.requireMock('@/lib/practice/first-use-graduation').markFirstUseDone).toHaveBeenCalledWith('coach');
-});
-
-test('일지가 없으면 고정 질문 4개를 묻고, 건너뛰기·직접 쓰기 뒤 「일지 만들기」로 만든다', async () => {
-  getJournal.mockImplementation(missing);
-  createJournal.mockResolvedValue(journal());
-  await render(<JournalScreen />);
-
-  expect(await screen.findByText('해 보니 어땠어요?')).toBeOnTheScreen();
-  expect(screen.getByText('1 / 4')).toBeOnTheScreen();
-  expect(screen.getByText('고르거나 적고 「다음」 버튼을 누르세요. 없으면 「건너뛰기」를 누르세요.')).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: '다음' })).toBeDisabled();
-  // 아래 고정 바는 보조 글자 버튼이 위, 주 버튼이 맨 아래다.
-  const names = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel);
-  expect(names.slice(-2)).toEqual(['건너뛰기', '다음']);
-  await fireEvent.press(screen.getByText('떨렸어요'));
-  await fireEvent.changeText(screen.getByLabelText('해 보니 어땠어요?'), '  낮게 하니까 오히려 더 떨렸어요 ');
-  await fireEvent.press(screen.getByRole('button', { name: '다음' }));
-
-  expect(screen.getByText('아직 헷갈리거나 궁금한 게 있어요?')).toBeOnTheScreen();
-  await fireEvent.press(screen.getByText('건너뛰기'));
-  expect(screen.getByText('다음엔 뭘 해 볼래요?')).toBeOnTheScreen();
-  await fireEvent.press(screen.getByText('아직 안 정했어요'));
-  await fireEvent.press(screen.getByRole('button', { name: '다음' }));
-
-  expect(screen.getByText('오늘 연습을 한 줄로 남긴다면?')).toBeOnTheScreen();
-  expect(screen.getByText('고르거나 적고 「일지 만들기」 버튼을 누르세요. 없으면 「건너뛰기」를 누르세요.')).toBeOnTheScreen();
-  await fireEvent.changeText(screen.getByLabelText('오늘 연습을 한 줄로 남긴다면?'), '준호를 보니까 진짜 작별 같았다');
-  await fireEvent.press(screen.getByRole('button', { name: '일지 만들기' }));
-
-  expect(createJournal).toHaveBeenCalledWith('p1', {
-    feeling: { choice: 'nervous', text: '낮게 하니까 오히려 더 떨렸어요' },
-    unknown: null,
-    next: { undecided: true, text: null },
-    review: '준호를 보니까 진짜 작별 같았다',
-  });
-  expect(await screen.findByText('“준호를 보니까 「잘 지내」가 진짜 작별처럼 느껴졌다”')).toBeOnTheScreen();
+  getJournal.mockResolvedValue(journal());
 });
 
 test('요약형 완성 일지 — 위 상자·다음에 해 볼 것·한 줄 미리보기, 누르면 펼친다', async () => {
-  getJournal.mockResolvedValue(journal());
   await render(<JournalScreen />);
 
   expect(await screen.findByText('10월 23일 · 서연 역 · 평가 받기')).toBeOnTheScreen();
@@ -142,8 +77,16 @@ test('빈 칸은 숨기고, 자동 칸을 못 만들었으면 배우 답만 보�
   }
 });
 
-test('「편집」으로 후기·다음에 해 볼 것·줄을 고쳐 「저장하기」 하면 저장 뒤 오늘 코칭 끝으로 간다', async () => {
-  getJournal.mockResolvedValue(journal());
+test('인물 이해하기는 장면과 인물이 목록 맨 위다', async () => {
+  getJournal.mockResolvedValue(journal({ purpose: 'character' }));
+  await render(<JournalScreen />);
+
+  expect(await screen.findByText('10월 23일 · 서연 역 · 인물 이해하기')).toBeOnTheScreen();
+  const labels = screen.getAllByText(/^(액티가 본 장면|오늘 한 연습|해 보니|장면과 인물|아직 모르는 것)$/).map((node) => node.props.children);
+  expect(labels[0]).toBe('장면과 인물');
+});
+
+test('「편집」으로 후기·다음에 해 볼 것·줄을 고쳐 「저장하기」 하면 저장하고 그 화면에 머문다', async () => {
   updateJournal.mockImplementation(async (_id, body) => journal({ answers: body.answers }));
   await render(<JournalScreen />);
 
@@ -154,76 +97,58 @@ test('「편집」으로 후기·다음에 해 볼 것·줄을 고쳐 「저장�
   await fireEvent.changeText(screen.getAllByLabelText('오늘 한 연습')[0], '고친 연습');
   await fireEvent.press(screen.getByRole('button', { name: '저장하기' }));
 
-  const body = updateJournal.mock.calls[0][1];
+  const [id, body] = updateJournal.mock.calls[0];
+  expect(id).toBe('p1');
   expect(body.answers.review).toBe('고친 후기');
   expect(body.answers.next).toEqual({ undecided: false, text: '준호 눈 보고 말하기' });
   expect(body.practice).toEqual([{ text: '고친 연습', basis: 'actor_report' }]);
-  expect(after).toHaveBeenCalledWith({ kind: 'coach', practiceId: 'p1' }, expect.any(Function));
-  expect(clearPractice).toHaveBeenCalled();
-  expect(mockRouter.push).toHaveBeenCalledWith({
-    pathname: '/coaching-done',
-    params: { practiceId: 'p1', saved: '1' },
-  });
+  expect(await screen.findByText('“고친 후기”')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: '편집' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: '저장하기' })).not.toBeOnTheScreen();
+  expect(mockRouter.back).not.toHaveBeenCalled();
 });
 
-test('연습 기록에서 다시 열면 같은 화면 — 「저장하기」는 고칠 때만 있고 「완료」로 저장하고 머문다', async () => {
-  mockParams = { practiceId: 'p9', from: 'history' };
-  getJournal.mockResolvedValue(journal({ practice_id: 'p9' }));
-  updateJournal.mockResolvedValue(journal({ practice_id: 'p9' }));
+test('머리의 「완료」로도 저장하고, 고치는 중에 뒤로 가면 저장하지 않고 편집만 닫는다', async () => {
+  updateJournal.mockResolvedValue(journal());
   await render(<JournalScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: '편집' }));
+  await fireEvent.press(screen.getByRole('button', { name: '뒤로' }));
+  expect(updateJournal).not.toHaveBeenCalled();
+  expect(mockRouter.back).not.toHaveBeenCalled();
 
-  expect(await screen.findByText('「잘 지내」 장면')).toBeOnTheScreen();
-  expect(getJournal).toHaveBeenCalledWith('p9');
-  expect(screen.queryByRole('button', { name: '저장하기' })).not.toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: '편집' }));
   await fireEvent.press(screen.getByRole('button', { name: '완료' }));
   await act(async () => undefined);
-
-  expect(updateJournal).toHaveBeenCalledWith('p9', expect.objectContaining({ answers: expect.any(Object) }));
-  expect(screen.getByRole('button', { name: '편집' })).toBeOnTheScreen();
-  expect(mockRouter.push).not.toHaveBeenCalled();
-});
-
-test('인물 이해하기는 장면과 인물이 목록 맨 위다', async () => {
-  getJournal.mockResolvedValue(journal({ purpose: 'character' }));
-  await render(<JournalScreen />);
-
-  expect(await screen.findByText('10월 23일 · 서연 역 · 인물 이해하기')).toBeOnTheScreen();
-  const labels = screen.getAllByText(/^(액티가 본 장면|오늘 한 연습|해 보니|장면과 인물|아직 모르는 것)$/).map((node) => node.props.children);
-  expect(labels[0]).toBe('장면과 인물');
-});
-
-test('일지를 못 만들면 질문에 남아 다시 시도할 수 있다', async () => {
-  getJournal.mockImplementation(missing);
-  createJournal.mockRejectedValue(new Error('down'));
-  await render(<JournalScreen />);
-
-  await fireEvent.press(await screen.findByText('건너뛰기'));
-  await fireEvent.press(screen.getByText('건너뛰기'));
-  await fireEvent.press(screen.getByText('건너뛰기'));
-  await fireEvent.press(screen.getByText('건너뛰기'));
-
-  expect(await screen.findByText('일지를 만들지 못했어요. 다시 시도해 주세요.')).toBeOnTheScreen();
-  expect(createJournal).toHaveBeenCalledWith('p1', { feeling: null, unknown: null, next: null, review: null });
-  expect(screen.getByText('오늘 연습을 한 줄로 남긴다면?')).toBeOnTheScreen();
-});
-
-test('일지를 만드는 중에 뒤로 가면 코칭 탭 첫 화면으로 간다 — 안드로이드 뒤로 키도 같다', async () => {
-  const os = jest.replaceProperty(Platform, 'OS', 'android');
-  getJournal.mockImplementation(missing);
-  createJournal.mockReturnValue(new Promise(() => undefined));
-  await render(<JournalScreen />);
-
-  await fireEvent.press(await screen.findByText('건너뛰기'));
-  await fireEvent.press(screen.getByText('건너뛰기'));
-  await fireEvent.press(screen.getByText('건너뛰기'));
-  void fireEvent.press(screen.getByText('건너뛰기'));
-  expect(await screen.findByText('일지를 만들고 있어요…')).toBeOnTheScreen();
-
-  const preventRemove = jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock;
-  expect(preventRemove).toHaveBeenLastCalledWith(true, expect.any(Function));
+  expect(updateJournal).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByRole('button', { name: '뒤로' }));
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=coaching');
-  expect(mockRouter.back).not.toHaveBeenCalled();
-  os.restore();
+  expect(mockRouter.back).toHaveBeenCalledTimes(1);
+});
+
+test('배우가 쓴 답은 300자, 자동으로 만든 줄은 200자까지 고친다 — 서버가 받는 길이와 같다', async () => {
+  await render(<JournalScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: '편집' }));
+  for (const label of ['오늘 연습을 한 줄로 남긴다면?', '다음에 해 볼 것', '해 보니', '아직 모르는 것']) {
+    expect(screen.getByLabelText(label).props.maxLength).toBe(300);
+  }
+  for (const label of ['오늘 한 연습', '장면과 인물', '액티가 본 장면']) {
+    expect(screen.getByLabelText(label).props.maxLength).toBe(200);
+  }
+});
+
+test('고친 것을 저장하지 못하면 쓰던 글을 남기고 알린다', async () => {
+  updateJournal.mockRejectedValue(new Error('down'));
+  await render(<JournalScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: '편집' }));
+  await fireEvent.changeText(screen.getByLabelText('오늘 연습을 한 줄로 남긴다면?'), '고친 후기');
+  await fireEvent.press(screen.getByRole('button', { name: '저장하기' }));
+  expect(await screen.findByText('저장하지 못했어요. 다시 시도해 주세요.')).toBeOnTheScreen();
+  expect(screen.getByDisplayValue('고친 후기')).toBeOnTheScreen();
+});
+
+test('일지를 못 읽으면 다시 시도할 수 있다', async () => {
+  getJournal.mockRejectedValueOnce(new Error('down'));
+  await render(<JournalScreen />);
+  expect(await screen.findByText('배우 일지를 불러오지 못했어요')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: '다시 시도' }));
+  expect(await screen.findByText('「잘 지내」 장면')).toBeOnTheScreen();
 });

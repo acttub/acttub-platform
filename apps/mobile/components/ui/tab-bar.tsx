@@ -1,8 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { BottomTabBarButtonProps } from 'expo-router/js-tabs';
-import { useEffect, useRef, type Ref } from 'react';
-import { Animated, Image, Platform, StyleSheet, View, type ImageSourcePropType, type LayoutChangeEvent, type ViewStyle, type ViewInstance } from 'react-native';
+import type { Ref } from 'react';
+import { Image, Platform, StyleSheet, Text, View, type ImageSourcePropType, type LayoutChangeEvent, type ViewStyle, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HapticTab } from '@/components/haptic-tab';
@@ -98,24 +98,20 @@ export function tabIcon(
       ) : (
         <Image source={icon} style={{ width: size, height: size, tintColor: color }} />
       );
-    // 안드로이드 — 평소엔 아이콘만 칸 가운데에 있고, 고르면 아이콘이 위로 올라가며 아래에 탭 이름이 나타난다(SOMA-923).
-    const shown = useRef(new Animated.Value(focused ? 1 : 0)).current;
-    useEffect(() => {
-      Animated.timing(shown, { toValue: focused ? 1 : 0, duration: 180, useNativeDriver: true }).start();
-    }, [focused, shown]);
+    // 안드로이드 — 평소엔 아이콘만 칸 가운데에 있고, 고르면 아이콘이 위로 가고 아래에 탭 이름이 보인다(SOMA-923).
+    // expo-router 는 고른 모양과 안 고른 모양을 따로 그려 두고 서로 바꾼다. 그래서 focused 는 바뀌지 않고, 움직임은 넣을 수 없다.
     return (
       <View ref={target?.ref} onLayout={target?.onLayout} style={[styles.item, IOS && focused && styles.itemOn]}>
         {IOS ? (
           glyph
         ) : (
-          // 아이콘+이름 묶음을 이름 높이의 절반만큼 내려 두면 아이콘이 가운데다. 고르면 제자리로 올라오고 이름이 보인다.
-          <Animated.View
-            style={[styles.stack, { transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [LABEL_SHIFT, 0] }) }] }]}>
+          // 아이콘+이름 묶음을 이름 높이의 절반만큼 내려 두면 아이콘이 가운데다.
+          <View style={[styles.stack, !focused && styles.stackOff]}>
             {glyph}
-            <Animated.Text style={[styles.label, focused && styles.labelOn, { opacity: shown }]} importantForAccessibility="no">
+            <Text style={[styles.label, focused ? styles.labelOn : styles.labelOff]} importantForAccessibility="no">
               {label}
-            </Animated.Text>
-          </Animated.View>
+            </Text>
+          </View>
         )}
         {badge ? <Badge label={badge} style={styles.badge} /> : null}
       </View>
@@ -143,6 +139,8 @@ const styles = StyleSheet.create({
   itemOn: { backgroundColor: IOS_PILL },
   label: { ...type.micro, color: palette.textMeta },
   labelOn: { color: palette.blueDeep },
+  labelOff: { opacity: 0 },
   stack: { alignItems: 'center', gap: 2 },
+  stackOff: { transform: [{ translateY: LABEL_SHIFT }] },
   badge: { position: 'absolute', top: space[1.5], left: '50%', marginLeft: space[2] },
 });

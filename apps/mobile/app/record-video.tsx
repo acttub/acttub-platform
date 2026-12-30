@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -16,7 +16,7 @@ import { preparePromptVoice, usePromptVoice } from '@/hooks/use-prompt-voice';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { keepDeviceFile } from '@/lib/account-files';
+import { trackTemporaryDeviceFile } from '@/lib/account-files';
 import { formatClipDuration } from '@/lib/archive-format';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
@@ -37,6 +37,7 @@ import {
 } from '@/lib/practice/scene-prompt';
 import { lineLanguage, speechLocaleFor } from '@/lib/reading/line-language';
 import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
+import { afterRecording } from '@/lib/practice/record-next';
 import { recordSceneTake } from '@/lib/practice/scene-takes';
 import { RECORD_MODES, SCENE_RECORD_MODES, recordModeAfterSwipe, type RecordMode } from '@/lib/record-modes';
 import { saveRecordingToLibrary } from '@/lib/library/library-runner';
@@ -101,8 +102,11 @@ export default function RecordVideoScreen() {
     maxSec?: string;
     /** mode=scene 으로 들어온 길(scene_record_start 계측) — step·card·row·retake. */
     from?: string;
+    /** 새 연습 화면에서 얼굴 가리기를 켜고 왔다 — 올릴 때 알린다. */
+    faceMosaic?: string;
   }>();
   const picker = params.picker === '1';
+  const faceMosaic = params.faceMosaic === '1';
   // next=upload: 코칭 탭 「지금 찍어서 코칭 받기」 → 찍는 법 → 여기. 준비 화면이 뒤에 없으니 찍은 뒤 새로 연다.
   const toUpload = params.next === 'upload';
   const [mode, setMode] = useState<string | undefined>(params.mode);
@@ -311,7 +315,7 @@ export default function RecordVideoScreen() {
   const saveToLibrary = useCallback(async (): Promise<{ id: string; uri: string } | null> => {
     const video = peekRecordedVideo();
     if (!video || !user?.id) return null;
-    const outcome = await saveRecordingToLibrary({ uri: video.uri, durationMs: video.durationMs, owner: user.id });
+    const outcome = await saveRecordingToLibrary({ uri: video.uri, durationMs: video.durationMs, owner: user.id, faceMosaic });
     if (outcome.kind === 'rejected') {
       await alert(videoRejectDialog(outcome.code));
       return null;
@@ -319,7 +323,7 @@ export default function RecordVideoScreen() {
     // 촬영은 코칭을 받지 않아도 영상 저장에 성공하면 첫 사용을 마친 것이다(SOMA-1292). 챌린지 촬영은 여기를 지나지 않는다.
     void markFirstUseDone('shoot', user.id);
     return { id: outcome.entry.id, uri: outcome.entry.uri };
-  }, [alert, user?.id]);
+  }, [alert, faceMosaic, user?.id]);
 
   /**
    * 용도를 바꾼다. 오늘의 대사는 그날 선정된 챌린지를 불러와 대사 카드를 띄운다 — 없으면 안내만 하고
@@ -382,74 +386,37 @@ export default function RecordVideoScreen() {
     onFail: voiceFailed,
   });
   const goNext = useCallback(() => {
-    if (isChallenge) {
+    const next = afterRecording(mode, { challengeId, line, work, opensUpload: picker || toUpload, scriptId: sceneScript?.scriptId });
+    const go = (to: Href | null) => (to ? router.replace(to) : router.back());
+    if (next.kind === 'leave') {
       leavingRef.current = true;
-      // 대사가 정해지지 않았으면 올릴 대사를 먼저 고른다(C9.16).
-      if (!challengeId) {
-        router.replace('/line-pick');
+      go(next.to);
+      return;
+    }
+    // 기기에 저장하고 업로드 대기 큐에 넣은 뒤 떠난다 — 여기서 올리지 않는다.
+    void saveToLibrary().then((pending) => {
+      const durationMs = takeRecordedVideo()?.durationMs ?? null;
+      if (next.kind === 'coach') {
+        if (pending) setPickedVideo({ videoId: null, pendingId: pending.id, uri: pending.uri, playbackUrl: null, durationMs, source: 'record' });
+        go(next.to);
         return;
       }
-      router.replace({
-        pathname: '/challenge-upload',
-        params: { challengeId: challengeId ?? '', line: line ?? '', work: work ?? '' },
-      });
-      return;
-    }
-    if (mode === 'ai') {
-      // 보관함에 저장하고(업로드 대기) 그 항목을 새 연습 준비 화면으로 넘긴다 — 여기서 올리지 않는다.
-      void saveToLibrary().then((pending) => {
-        const video = takeRecordedVideo();
-        if (pending) {
-          setPickedVideo({
-            videoId: null,
-            pendingId: pending.id,
-            uri: pending.uri,
-            playbackUrl: null,
-            durationMs: video?.durationMs ?? null,
-            source: 'record',
-          });
-        }
-        // 하단 탭에서 곧장 왔으면 새 준비 화면을 연다. 준비 화면의 촬영 버튼에서 왔으면 그 화면으로 돌아간다 —
-        // 새 준비 화면을 또 열면 다음 테이크(이어하기)가 새 연습으로 바뀐다(SOMA-672).
-        if (picker) router.replace('/upload');
-        else if (toUpload) router.replace('/upload');
-        else router.back();
-      });
-      return;
-    }
-    if (mode === 'scene' && sceneScript?.scriptId) {
-      // 장면 촬영 — 보관함에 넣고(어느 버튼을 고르든 남는다) 그 대본에 「찍었어요」를 남긴 뒤 작은 결과 화면으로.
+      if (next.kind === 'plain') {
+        go(null);
+        return;
+      }
+      leavingRef.current = true;
+      if (!pending) {
+        go(null);
+        return;
+      }
+      logEvent('scene_record_done', { seconds: Math.round((durationMs ?? 0) / 1000) });
+      void recordSceneTake(user?.id, next.scriptId, { pendingId: pending.id, durationMs });
       // 결과 화면의 「다시 찍기」가 같은 대본으로 카메라를 다시 열 수 있게 대본을 한 번 더 얹는다.
-      const scriptId = sceneScript.scriptId;
-      void saveToLibrary().then((pending) => {
-        const video = takeRecordedVideo();
-        leavingRef.current = true;
-        if (!pending) {
-          router.back();
-          return;
-        }
-        const durationMs = video?.durationMs ?? null;
-        logEvent('scene_record_done', { seconds: Math.round((durationMs ?? 0) / 1000) });
-        void recordSceneTake(user?.id, scriptId, { pendingId: pending.id, uri: pending.uri, durationMs });
-        setRecordScript(sceneScript);
-        router.replace({
-          pathname: '/scene-take',
-          params: { pendingId: pending.id, uri: pending.uri, durationMs: String(durationMs ?? '') },
-        });
-      });
-      return;
-    }
-    if (mode === 'plain') {
-      // 기본 촬영 — 기기에 저장하고 업로드 대기 큐에 넣은 뒤 이전 화면으로(영상 상세 화면은 SOMA-820에서 없앴다).
-      void saveToLibrary().then(() => {
-        takeRecordedVideo();
-        router.back();
-      });
-      return;
-    }
-    leavingRef.current = true;
-    router.back();
-  }, [challengeId, isChallenge, line, mode, picker, router, saveToLibrary, sceneScript, toUpload, user?.id, work]);
+      if (sceneScript) setRecordScript(sceneScript);
+      go({ pathname: '/scene-take', params: { pendingId: pending.id, uri: pending.uri, durationMs: String(durationMs ?? '') } });
+    });
+  }, [challengeId, line, mode, picker, router, saveToLibrary, sceneScript, toUpload, user?.id, work]);
 
   // 닫기는 녹화 중·멈춘 뒤에도 받는다 — 예전엔 녹화 중 막혀 있어, iOS 에서 멈춤 뒤 녹화가 늦게 끝나면 위쪽 닫기가 안 눌렸다(10/25 QA).
   // 찍던 것은 버린다. 먼저 끝남·떠남 표시를 해서 녹화가 끝나도 저장·이동하지 않게 한다.
@@ -465,8 +432,8 @@ export default function RecordVideoScreen() {
       if (finishedRef.current) return;
       finishedRef.current = true;
       if (uri) {
-        // 찍은 영상은 캐시에 남는다. 올리지 않고 나가도 탈퇴 때 지울 수 있게 장부에 적는다.
-        void keepDeviceFile(uri);
+        // 보관함으로 옮기기 전에 앱이 꺼지면 캐시에 남는다 — 다음에 켤 때 지우게 장부에 적는다.
+        void trackTemporaryDeviceFile(uri);
         setRecordedVideo({
           uri,
           // 카메라가 켜지는 지연만큼 길게 재므로 네이티브가 멈추는 상한을 넘기지 않는다.
@@ -538,7 +505,7 @@ export default function RecordVideoScreen() {
     const asset = result.assets[0];
     if (finishedRef.current) return;
     finishedRef.current = true;
-    void keepDeviceFile(asset.uri);
+    void trackTemporaryDeviceFile(asset.uri);
     setRecordedVideo({
       uri: asset.uri,
       // 픽커의 duration 은 플랫폼마다 초/밀리초가 섞여 온다 — 업로드 화면과 같은 정규화를 쓴다.

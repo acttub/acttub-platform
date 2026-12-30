@@ -254,7 +254,10 @@ describe('useFullScreenAd', () => {
       'ad_full_screen_shown',
       expect.objectContaining({ slot: 'reading_done_full', clicked: false, left_app: false, watched_ms: expect.any(Number) }),
     );
+    // 띄우지 않을 광고는 서버에 묻지도 않는다 — 물을 때마다 광고 횟수를 하나 쓴다.
+    jest.mocked(api.getAdSlot).mockClear();
     await act(async () => expect(await show('analyzing_wait_full')).toBe('skipped'));
+    expect(api.getAdSlot).not.toHaveBeenCalled();
     expect(mockAds).toHaveLength(1);
   });
 

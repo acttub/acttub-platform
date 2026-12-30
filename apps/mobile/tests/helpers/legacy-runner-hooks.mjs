@@ -20,6 +20,7 @@ export function installLegacyRunnerFakes() {
         setItem: async (k, v) => { if (s.setFails) throw new Error('disk full'); s.storage.set(k, v); },
         removeItem: async (k) => { s.storage.delete(k); },
       };`,
+    '@/lib/token-store': `export const getStoredUser = () => ({ id: 'user-a' });`,
     '@/lib/account-files': `export async function deleteDeviceFile(uri) { globalThis.__legacyRunnerTest.deleted.push(uri); }`,
     '@/lib/api': `const s = globalThis.__legacyRunnerTest;
       export const api = {

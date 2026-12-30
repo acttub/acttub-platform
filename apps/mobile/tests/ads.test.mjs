@@ -146,12 +146,12 @@ import {
   FULL_SCREEN_GAP_MS,
   PRODUCTION_INTERSTITIAL_UNITS,
   TEST_INTERSTITIAL_UNIT,
-  fullScreenAllowed,
+  fullScreenDue,
   interstitialUnitFor,
 } from '../lib/ads.ts';
 
 test('전면 칸은 네 곳이고 AD_SLOTS 에도 있다(코칭 끝 coaching_done_full 포함)', () => {
-  for (const slot of ['analyzing_wait_full', 'script_parse_full', 'reading_done_full', 'coaching_done_full']) {
+  for (const slot of ['analyzing_wait_full', 'reading_done_full', 'coaching_done_full']) {
     assert.ok(slot in AD_SLOTS, slot);
   }
 });
@@ -163,17 +163,14 @@ test('전면 광고 단위 — dev·개발 빌드는 Google 테스트 전면 단
   assert.equal(interstitialUnitFor('android', 'https://acttub.com'), expected);
 });
 
-test('전면 광고는 서버가 NETWORK 를 줄 때만, 첫 사용자가 아니고 3분 안에 띄운 적이 없을 때만 띄운다', () => {
+test('전면 광고는 첫 사용자가 아니고 3분 안에 띄운 적이 없을 때만 서버에 묻는다', () => {
   const now = 1_000_000_000;
-  const network = { kind: 'NETWORK', slot: 'reading_done_full', size: 'MEDIUM_RECTANGLE', width: 300, height: 250, ad: null };
   assert.equal(FULL_SCREEN_GAP_MS, 3 * 60_000);
-  assert.equal(fullScreenAllowed({ pick: network, firstTime: 'practiced', lastShownAt: null, now }), true);
-  assert.equal(fullScreenAllowed({ pick: network, firstTime: 'unknown', lastShownAt: null, now }), true);
-  assert.equal(fullScreenAllowed({ pick: network, firstTime: 'first', lastShownAt: null, now }), false);
-  assert.equal(fullScreenAllowed({ pick: { ...network, kind: 'NONE' }, firstTime: 'practiced', lastShownAt: null, now }), false);
-  assert.equal(fullScreenAllowed({ pick: null, firstTime: 'practiced', lastShownAt: null, now }), false);
-  assert.equal(fullScreenAllowed({ pick: network, firstTime: 'practiced', lastShownAt: now - FULL_SCREEN_GAP_MS + 1, now }), false);
-  assert.equal(fullScreenAllowed({ pick: network, firstTime: 'practiced', lastShownAt: now - FULL_SCREEN_GAP_MS, now }), true);
+  assert.equal(fullScreenDue({ firstTime: 'practiced', lastShownAt: null, now }), true);
+  assert.equal(fullScreenDue({ firstTime: 'unknown', lastShownAt: null, now }), true);
+  assert.equal(fullScreenDue({ firstTime: 'first', lastShownAt: null, now }), false);
+  assert.equal(fullScreenDue({ firstTime: 'practiced', lastShownAt: now - FULL_SCREEN_GAP_MS + 1, now }), false);
+  assert.equal(fullScreenDue({ firstTime: 'practiced', lastShownAt: now - FULL_SCREEN_GAP_MS, now }), true);
 });
 
 import { nonPersonalizedAdsOnly, setAdRequestConfig } from '../lib/ads-native.ts';

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { fingerprintOf } from '../lib/practice/start.ts';
 import { attemptFor } from '../lib/request-id.ts';
 import {
   answerChoices,
@@ -16,6 +15,7 @@ import {
   nextReplyWraps,
   orderedMessages,
   remainingCoachReplies,
+  visibleMessages,
 } from '../lib/practice/coach.ts';
 import { COACH_ANSWER_MAX } from '../lib/practice/types.ts';
 
@@ -66,7 +66,6 @@ test('practice.coach: 같은 답을 다시 보내면 같은 요청 id 다 — �
   // 본문을 고쳐 보내면 새 요청 id 다(같은 id·다른 본문은 422 request_fingerprint_mismatch).
   const edited = attemptFor(again, '다른 답', makeId);
   assert.notEqual(edited.requestId, first.requestId);
-  assert.equal(typeof fingerprintOf, 'function');
 });
 
 test('practice.coach: 기존 갈래는 액티 응답 8개, 신형은 10개가 상한이고 마무리를 미리 안다', () => {
@@ -160,7 +159,7 @@ test('허용 범위 밖 글자(결합 기호를 쌓은 글·보이지 않는 글
   for (const ok of ['옆 사람이 웃는지 궁금해서 봤어요', 'ㅋㅋㅋ 모르겠어요ㅠㅠ...', 'I see!', '「그만」… “진짜”요? ※ →', '좋아요 👍🏻😂 ❤️‍🔥 👨‍👩‍👧 🇰🇷 1️⃣', 'cafe\u0301 ₩3,900']) {
     assert.equal(readableText(ok), true, ok);
   }
-  for (const bad of ['Z\u0325\u031c\u0318\u0316a\u031clgo...', '안녕\u0301', '\u200B', '네\u200B', '\u202Eabc', '\u200D', 'a\uFE0F\uFE0F', '漢字', 'こんにちは', '   ']) {
+  for (const bad of ['Z\u0325\u031c\u0318\u0316a\u031clgo...', '안녕\u0301', '\u200B', '네\u200B', '\u202Eabc', '\u200D', 'a\uFE0F\uFE0F', '漢字', 'こんにちは', '   ', '\u3164', '\u115F\u1160', '안녕\u302A']) {
     assert.equal(readableText(bad), false, JSON.stringify(bad));
   }
   assert.equal(hasUnreadableText(''), false);
@@ -191,7 +190,19 @@ test('SOMA-922 공용 입력 규칙: strict 는 코칭 규칙 그대로, loose �
   assert.equal(sanitizeInput(script, 'loose'), script);
   assert.equal(stripStacked('e\u0301 a\u0301\u0302'), 'e\u0301 a\u0301\u0302');
   assert.equal(stripStacked(`x${stacked}`), 'xZ\u0325\u031c\u0318\u0316a');
+  assert.equal(stripStacked(`가${'\u302e\u302f'.repeat(9)}나`), `가${'\u302e\u302f'.repeat(8)}나`);
+  const scripts = 'हिन्दी ภาษาไทยที่นี่ မြန်မာနိုင်ငံ བོད་སྐད། ខ្មែរ tiếng Việt';
+  assert.equal(stripStacked(scripts), scripts);
   assert.equal(stripStacked('a\u0007b'), 'ab');
   const same = '그대로';
   assert.equal(stripStacked(same), same);
+});
+
+test('practice.coach: 「마치기」가 보낸 끝 신호는 배우의 말로 그리지 않는다 — 코치가 같은 말을 하면 그린다', () => {
+  const messages = [
+    { id: 'c', role: 'coach', text: COACH_END_WORD, turn_index: 3 },
+    { id: 'b', role: 'actor', text: ` ${COACH_END_WORD} `, turn_index: 2 },
+    { id: 'a', role: 'actor', text: '여기서 그만 울어 버려요', turn_index: 1 },
+  ];
+  assert.deepEqual(visibleMessages({ messages }).map((m) => m.id), ['a', 'c']);
 });

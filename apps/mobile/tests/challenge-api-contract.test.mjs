@@ -87,7 +87,8 @@ test('좋아요·저장·댓글·신고·차단은 서버 경로와 응답 모�
   assert.equal((await api.likeEntry(id(2), true)).like_count, 6);
   await api.likeEntry(id(2), false);
   await api.saveEntry(id(2), true);
-  assert.equal((await api.listSavedEntries()).saved_count, 1);
+  const saved = await api.listSavedEntries();
+  assert.deepEqual([saved.my_entry_count, saved.saved_count, saved.next_cursor], [1, 1, null]);
   assert.equal((await api.listComments(id(2))).comments[1].status, 'hidden');
   await api.createComment(id(2), { request_id: id(23), body: '좋아요' });
   await api.deleteComment(id(4));

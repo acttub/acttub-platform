@@ -1,7 +1,7 @@
 import { useNavigation, usePreventRemove } from 'expo-router/react-navigation';
 import { useRouter } from 'expo-router';
 
-/** 기다리는 일을 시작한 탭. 대본 일은 연습 탭 리딩, 코칭 일은 연습 탭 코칭이다(lib/practice-mode practiceHref). */
+/** 기다리는 일을 시작한 탭. 대본 일은 연습 탭 리딩, 코칭 일은 연습 탭 코칭이다(`/practice?mode=…`). */
 export type WaitTab = '/practice?mode=reading' | '/practice?mode=coaching';
 
 /**

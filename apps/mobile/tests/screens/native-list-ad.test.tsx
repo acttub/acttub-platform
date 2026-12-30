@@ -31,6 +31,8 @@ let mockNativeBehavior: 'load' | 'fail' = 'load';
 let mockNativeAds: MockNativeAd[] = [];
 const mockCreate = jest.fn();
 
+let mockSeen = true;
+jest.mock('@/hooks/use-seen-once', () => ({ useSeenOnce: () => mockSeen }));
 jest.mock('react-native-google-mobile-ads', () => {
   const { View } = require('react-native');
   return {
@@ -79,6 +81,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
   default: require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 }));
+jest.mock('@/lib/notifications', () => ({ onPushReceived: () => () => undefined }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: {
@@ -128,7 +131,7 @@ const post = (i: number): CommunityPost => ({
   created_at: new Date().toISOString(),
 });
 const posts = (n: number) => Array.from({ length: n }, (_, i) => post(i + 1));
-const renderBoard = () => render(<CommunityBoard bottomSpace={0} onWrite={jest.fn()} onSeen={jest.fn()} />);
+const renderBoard = () => render(<CommunityBoard bottomSpace={0} onWrite={jest.fn()} />);
 
 beforeAll(async () => {
   const native = jest.requireActual('@/lib/ads-native') as typeof import('@/lib/ads-native');
@@ -139,6 +142,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockNativeAds = [];
   mockNativeBehavior = 'load';
+  mockSeen = true;
   setFirstTimeState('practiced');
   billingMe.mockResolvedValue({ pro: false });
   (api.communityCategories as jest.Mock).mockResolvedValue({ categories: [] });
@@ -165,6 +169,20 @@ describe('게시판 글 목록', () => {
 
     await view.unmount();
     expect(mockNativeAds[0].destroy).toHaveBeenCalledTimes(1);
+  });
+
+  test('보이지 않게 미리 만든 탭에서는 구독 상태도 광고도 묻지 않다가, 보이면 부른다', async () => {
+    mockSeen = false;
+    (api.communityPosts as jest.Mock).mockResolvedValue({ posts: posts(9), next_cursor: null });
+    const view = await renderBoard();
+    await screen.findByText('글 9');
+    await act(async () => undefined);
+    expect(billingMe).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+
+    mockSeen = true;
+    await view.rerender(<CommunityBoard bottomSpace={0} onWrite={() => undefined} />);
+    expect(await screen.findByTestId('native-list-ad')).toBeOnTheScreen();
   });
 
   test('글이 8개보다 적으면 광고를 부르지 않는다', async () => {

@@ -7,6 +7,7 @@ const nativeModules = {
   'expo-constants': 'export default { expoConfig: { version: "0.1.0" } };',
   'expo/fetch': 'export const fetch = async () => new Response("", { status: 404 });',
   'expo-file-system/legacy': 'export const FileSystemUploadType = { BINARY_CONTENT: 0 }; export const createUploadTask = (...args) => globalThis.__createUploadTask(...args);',
+  '@react-native-async-storage/async-storage': 'export default { getAllKeys: async () => ["device.installed"], setItem: async () => {} };',
   'expo-secure-store': 'const values = new Map(); export const getItemAsync = async k => values.get(k) ?? null; export const setItemAsync = async (k,v) => { values.set(k,v); }; export const deleteItemAsync = async k => { values.delete(k); };',
 };
 registerHooks({

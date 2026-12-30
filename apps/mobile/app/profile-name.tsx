@@ -22,6 +22,7 @@ import { radius, space, type } from '@/constants/tokens';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { errorStatus } from '@/lib/api-request';
 import { useAuth } from '@/lib/auth';
 import {
   DISCOVERY_OTHER_MAX_LENGTH,
@@ -78,7 +79,7 @@ const GENDER_ORDER: readonly Gender[] = ['male', 'female', 'unspecified'];
  * pen 의 「요즘 연습 방식」「이루고 싶은 것」·출생연도만 받기·연기 목표/경력 값 바꾸기는 서버 변경이 필요해 넣지 않았다.
  */
 export default function ProfileNameScreen() {
-  const { profile, reloadProfile, saveProfile, closeAccountUnder14, signOut } = useAuth();
+  const { profile, reloadProfile, saveProfile, closeAccountUnder14 } = useAuth();
   const [form, setForm] = useState<ProfileFormState>(() => initialProfileForm(null, null));
   const [screen, setScreen] = useState<Screen>('intro');
   const reduceMotion = useReducedMotion();
@@ -171,16 +172,33 @@ export default function ProfileNameScreen() {
       if (failure.kind === 'account_closed') {
         // 만 14세 미만. 서버가 계정을 닫았다 — 안내를 남기고 로그인으로 간다.
         await closeAccountUnder14();
-        return;
+      } else if (failure.kind === 'under_14') {
+        // 칸에서 이미 막으므로 여기 오는 것은 기기 날짜가 어긋난 경우 같은 안전망이다.
+        setScreen('blocked');
       }
-      // 칸에서 이미 막으므로 여기 오는 것은 기기 날짜가 어긋난 경우 같은 안전망이다.
-      if (failure.kind === 'under_14') setScreen('blocked');
       else if (failure.kind === 'client_bug') setError(t('profileName.appBug'));
       else setError(cause instanceof Error ? cause.message : t('profileName.fail'));
-    } finally {
-      submittingRef.current = false;
-      setBusy(false);
     }
+    submittingRef.current = false;
+    setBusy(false);
+  };
+
+  /** 만 14세 미만 안내의 「확인」. 로그아웃만 하면 이메일과 신원이 서버에 남으므로 계정을 파기한다. */
+  const closeUnderage = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.closeUnderageAccount(form.birthDate);
+      await closeAccountUnder14();
+    } catch (cause) {
+      // 앞서 보낸 파기의 답을 못 받고 다시 눌렀으면 토큰이 이미 죽어 401 이다. 계정은 없어진 것이다.
+      if (errorStatus(cause) === 401) await closeAccountUnder14();
+      else setError(t('profileName.closeFail'));
+    }
+    submittingRef.current = false;
+    setBusy(false);
   };
 
   /** 이 질문을 마치고 다음 질문으로. 마지막이면 저장한다. */
@@ -252,7 +270,7 @@ export default function ProfileNameScreen() {
     );
   }
 
-  // 가입할 수 없어요(pen uU9cWO) — 동의의 「[필수] 만 14세 이상」과 같은 기준. 확인을 누르면 로그아웃해 로그인으로 간다.
+  // 가입할 수 없어요(pen uU9cWO) — 동의의 「[필수] 만 14세 이상」과 같은 기준. 확인을 누르면 계정을 지우고 로그인으로 간다.
   if (screen === 'blocked') {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -263,8 +281,9 @@ export default function ProfileNameScreen() {
           mascot={MASCOT.coach}
           title={t('profileName.blockedTitle')}
           body={t('profileName.blockedBody')}
-          primary={{ label: t('common.confirm'), onPress: () => void signOut() }}
-        />
+          primary={{ label: t('common.confirm'), onPress: () => void closeUnderage(), loading: busy }}>
+          {error ? <InlineErrorLine message={error} /> : null}
+        </StatusScreen>
       </SafeAreaView>
     );
   }

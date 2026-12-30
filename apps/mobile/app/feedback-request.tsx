@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
@@ -17,6 +17,7 @@ import { SkeletonBlock } from '@/components/ui/skeleton';
 import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useDiscardGuard } from '@/hooks/use-discard-guard';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import {
@@ -27,6 +28,8 @@ import {
   type FeedbackRequestFailure,
 } from '@/lib/feedback-request';
 import { translate as t } from '@/lib/i18n';
+import { attemptAfterFailure, attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
+import { errorStatus } from '@/lib/api-request';
 
 type VideoState = { kind: 'loading' } | { kind: 'ready'; durationMs: number | null; playable: boolean } | { kind: 'gone' } | { kind: 'error' };
 
@@ -53,15 +56,14 @@ export default function FeedbackRequestScreen() {
       setVideo({ kind: 'gone' });
       return null;
     }
-    try {
-      const v = await api.getVideo(videoId);
-      const url = v.purged_at ? null : (v.playback_url ?? null);
-      setVideo(v.purged_at ? { kind: 'gone' } : { kind: 'ready', durationMs: v.duration_ms ?? null, playable: url !== null });
-      return url;
-    } catch {
+    const v = await api.getVideo(videoId).catch(() => null);
+    if (!v) {
       setVideo({ kind: 'error' });
       return null;
     }
+    const url = v.purged_at ? null : (v.playback_url ?? null);
+    setVideo(v.purged_at ? { kind: 'gone' } : { kind: 'ready', durationMs: v.duration_ms ?? null, playable: url !== null });
+    return url;
   }, [videoId]);
 
   const loadVideo = useCallback(async () => {
@@ -82,49 +84,38 @@ export default function FeedbackRequestScreen() {
 
   const ready = video.kind === 'ready' && canSubmitFeedbackRequest({ question, acknowledged });
 
+  const release = useDiscardGuard(question.trim().length > 0, () =>
+    confirm({ title: t('feedbackRequest.discardTitle'), confirmLabel: t('feedbackRequest.discardConfirm'), destructive: true }),
+  );
+
+  /** 답을 못 받은 올리기. 같은 질문을 다시 올리면 같은 요청 id 로 보낸다. */
+  const attempt = useRef<RequestAttempt | null>(null);
+
   const submit = async () => {
     if (!ready || submitting || !videoId) return;
     setSubmitting(true);
     setFailure(null);
     try {
-      const created = await api.createFeedbackRequest({ video_id: videoId, question: question.trim() });
+      const body = { video_id: videoId, question: question.trim() };
+      attempt.current = attemptFor(attempt.current, JSON.stringify(body), newRequestId);
+      const created = await api.createFeedbackRequest({ ...body, request_id: attempt.current.requestId });
       logEvent('feedback_request_post', {});
+      release();
       router.replace({ pathname: '/community-post', params: { id: created.post_id } });
     } catch (e) {
+      attempt.current = attemptAfterFailure(attempt.current, errorStatus(e));
       const reason = feedbackRequestFailure(e);
       if (reason === 'video_gone') setVideo({ kind: 'gone' });
       setFailure(reason);
-    } finally {
-      setSubmitting(false);
     }
+    setSubmitting(false);
   };
-
-  const dirty = question.trim().length > 0;
-  const leave = async () => {
-    if (dirty) {
-      const ok = await confirm({ title: t('feedbackRequest.discardTitle'), confirmLabel: t('feedbackRequest.discardConfirm'), destructive: true });
-      if (!ok) return;
-    }
-    router.back();
-  };
-
-  // 안드로이드 뒤로 키도 위 뒤로 버튼과 같이 쓰던 내용을 버릴지 묻는다.
-  const leaveRef = useRef(leave);
-  leaveRef.current = leave;
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      void leaveRef.current();
-      return true;
-    });
-    return () => sub.remove();
-  }, [dirty]);
 
   const duration = video.kind === 'ready' ? feedbackDurationLabel(video.durationMs) : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <NavHeader title={t('feedbackRequest.title')} left={<NavBackButton onPress={() => void leave()} />} />
+      <NavHeader title={t('feedbackRequest.title')} left={<NavBackButton onPress={() => router.back()} />} />
       <KeyboardLift aboveSafeBottom>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Text style={styles.label}>{t('feedbackRequest.videoSection')}</Text>
@@ -209,7 +200,7 @@ export default function FeedbackRequestScreen() {
             phLabel="feedback_request_submit"
             onPress={() => void submit()}
           />
-          <TextButton label={t('feedbackRequest.cancel')} phLabel="feedback_request_cancel" onPress={() => void leave()} />
+          <TextButton label={t('feedbackRequest.cancel')} phLabel="feedback_request_cancel" onPress={() => router.back()} />
         </CtaBar>
       </KeyboardLift>
       <PracticeVideoModal uri={playing} onClose={() => setPlaying(null)} />

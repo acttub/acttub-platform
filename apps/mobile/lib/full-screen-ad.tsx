@@ -8,7 +8,7 @@
 import { useCallback, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import { fullScreenAllowed, interstitialUnitFor, type FullScreenSlotKey } from '@/lib/ads';
+import { fullScreenDue, interstitialUnitFor, type FullScreenSlotKey } from '@/lib/ads';
 import { isAdMobReady, nonPersonalizedAdsOnly } from '@/lib/ads-native';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
@@ -198,10 +198,11 @@ export function useFullScreenAd():(slot: FullScreenSlotKey) => Promise<FullScree
       if (showing || Platform.OS === 'web') return 'skipped';
       const unit = interstitialUnitFor(Platform.OS === 'ios' ? 'ios' : 'android', API_URL);
       if (!unit || !isAdMobReady()) return 'skipped';
+      if (!fullScreenDue({ firstTime: firstTimeAtStart.current, lastShownAt, now: Date.now() })) return 'skipped';
       showing = true;
       try {
         const pick = await api.getAdSlot(slot).catch(() => null);
-        if (!fullScreenAllowed({ pick, firstTime: firstTimeAtStart.current, lastShownAt, now: Date.now() })) return 'skipped';
+        if (pick?.kind !== 'NETWORK') return 'skipped';
         // 나이별 요청 설정(청소년이면 비맞춤)은 앱이 프로필을 받을 때마다 광고 모듈에 걸어 둔 값을 쓴다
         // 광고 뒤 이탈을 재려고 열림·보는 중 나감·닫힘을 남긴다(SOMA-1129). 열림만 있고 닫힘이 없으면 광고를 보다 앱을 끈 것이다.
         let watch: AdWatch | null = null;

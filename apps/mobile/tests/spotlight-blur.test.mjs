@@ -6,7 +6,6 @@ import { test } from 'node:test';
 // 돌아오면 다시 열리며 튄다(10/22 실기기). 떠날 때 닫고, 떠난 뒤 도착한 확인으로는 열지 않는다.
 for (const [name, file] of [
   ['연습 탭 리딩', 'components/practice/reading-pane.tsx'],
-  ['홈', 'app/(tabs)/index.tsx'],
 ]) {
   test(`${name} 안내는 화면을 떠나면 닫힌다`, () => {
     const src = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');

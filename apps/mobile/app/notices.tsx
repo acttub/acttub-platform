@@ -52,6 +52,7 @@ export default function NoticesScreen() {
         <ScrollView contentContainerStyle={styles.list}>
           {notices?.map((notice, i) => (
             <Pressable
+              ph-label="notices_row"
               key={notice.slug}
               onPress={() => router.push({ pathname: '/notice-detail', params: { slug: notice.slug } })}
               style={({ pressed }) => [styles.row, i > 0 && styles.divider, pressed && styles.pressed]}

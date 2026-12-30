@@ -27,9 +27,9 @@ beforeEach(() => {
 
 test('뜰 때 free_limit_shown 을 한 번 남기고, 다시 그려져도 더 남기지 않는다(11/27)', async () => {
   const onClose = jest.fn();
-  const view = await render(<CoachingLimitSheet visible onClose={onClose} from="talk" />);
-  await view.rerender(<CoachingLimitSheet visible onClose={jest.fn()} from="talk" />);
-  expect(logs()).toEqual([['free_limit_shown', { kind: 'coaching', from: 'talk' }]]);
+  const view = await render(<CoachingLimitSheet visible onClose={onClose} from="upload" />);
+  await view.rerender(<CoachingLimitSheet visible onClose={jest.fn()} from="upload" />);
+  expect(logs()).toEqual([['free_limit_shown', { kind: 'coaching', from: 'upload' }]]);
 });
 
 test('보이지 않으면 아무것도 남기지 않는다', async () => {
@@ -52,15 +52,15 @@ test('[Pro 알아보기]는 한 번만 기록하고 코칭 한도 Pro 안내로 
 
 test('[내일 할게요]는 later, 다시 뜬 뒤 바깥을 누르면 close 로 남긴다', async () => {
   const onClose = jest.fn();
-  const view = await render(<CoachingLimitSheet visible onClose={onClose} from="talk" />);
+  const view = await render(<CoachingLimitSheet visible onClose={onClose} from="upload" />);
   await fireEvent.press(screen.getByText('내일 할게요'));
-  await view.rerender(<CoachingLimitSheet visible={false} onClose={onClose} from="talk" />);
-  await view.rerender(<CoachingLimitSheet visible onClose={onClose} from="talk" />);
+  await view.rerender(<CoachingLimitSheet visible={false} onClose={onClose} from="upload" />);
+  await view.rerender(<CoachingLimitSheet visible onClose={onClose} from="upload" />);
   await fireEvent(modal(), 'requestClose');
   expect(logs()).toEqual([
-    ['free_limit_shown', { kind: 'coaching', from: 'talk' }],
+    ['free_limit_shown', { kind: 'coaching', from: 'upload' }],
     ['free_limit_action', { kind: 'coaching', action: 'later' }],
-    ['free_limit_shown', { kind: 'coaching', from: 'talk' }],
+    ['free_limit_shown', { kind: 'coaching', from: 'upload' }],
     ['free_limit_action', { kind: 'coaching', action: 'close' }],
   ]);
   expect(onClose).toHaveBeenCalledTimes(2);
@@ -71,7 +71,7 @@ const INVITE_LINE = '친구 초대하면 둘 다 Pro 1개월 · 초대하기 ›
 
 function LimitHost() {
   const [visible, setVisible] = useState(true);
-  return <CoachingLimitSheet visible={visible} onClose={() => setVisible(false)} from="talk" />;
+  return <CoachingLimitSheet visible={visible} onClose={() => setVisible(false)} from="upload" />;
 }
 const shares = () => jest.mocked(logEvent).mock.calls.filter(([name]) => name === 'invite_share');
 
@@ -94,7 +94,7 @@ test('iOS 는 친구 초대 줄을 누르면 확인창을 닫고, 완전히 닫�
   expect(share).toHaveBeenCalledTimes(1);
   expect(shares()).toEqual([['invite_share', { from: 'coaching_limit', result: 'shared' }]]);
   expect(logs()).toEqual([
-    ['free_limit_shown', { kind: 'coaching', from: 'talk' }],
+    ['free_limit_shown', { kind: 'coaching', from: 'upload' }],
     ['free_limit_action', { kind: 'coaching', action: 'invite' }],
   ]);
   expect(screen.queryByText(INVITE_LINE)).not.toBeOnTheScreen(); // 공유 뒤 다시 뜨지 않는다
@@ -132,14 +132,14 @@ test('그냥 닫으면(내일 할게요) 공유를 열지 않는다', async () =
 test('초대가 닫혀 있으면(404) 친구 초대 줄이 없다', async () => {
   jest.mocked(api.inviteMe).mockRejectedValue(Object.assign(new Error('closed'), { status: 404, code: 'invite_unavailable' }));
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
-  await render(<CoachingLimitSheet visible onClose={jest.fn()} from="talk" />);
+  await render(<CoachingLimitSheet visible onClose={jest.fn()} from="upload" />);
   await act(async () => {});
   expect(screen.getByText('Pro 알아보기')).toBeOnTheScreen();
   expect(screen.queryByText(INVITE_LINE)).not.toBeOnTheScreen();
 });
 
 // SOMA-1413 — 광고도 확인창이 완전히 닫힌 뒤에 띄운다. iOS 는 닫히는 중인 창 위에 광고를 올리면 거절한다.
-describe.each(['talk', 'upload'] as const)('광고 보고 1회 더 (%s)', (from) => {
+describe.each(['home_card', 'upload'] as const)('광고 보고 1회 더 (%s)', (from) => {
   const REWARD = '광고 보고 1회 더';
   let beforeShow: () => Promise<void>;
 

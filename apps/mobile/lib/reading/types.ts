@@ -63,8 +63,13 @@ export type ImportScriptBody = {
   title?: string;
 } & ({ raw_text: string } | { upload_id: string });
 
-/** 접수 답. 새 작업·진행 중 작업이면 import_id, 같은 글의 대본이 이미 있으면 duplicate_script_id. */
-export type ImportTicket = { import_id: string | null; duplicate_script_id: string | null };
+/**
+ * 접수 답. 새 작업·진행 중 작업이면 import_id, 같은 글의 대본이 이미 있으면 duplicate_script_id.
+ * 서버가 요청 안에서 바로 나누면 끝난 상태(status·script_id·failure)가 함께 온다. 접수만 하는 옛 서버의 답에는 없다.
+ */
+export type ImportTicket = { import_id: string | null; duplicate_script_id: string | null } & Partial<{
+  [K in 'status' | 'script_id' | 'failure']: ScriptImport[K] | null;
+}>;
 
 export type ScriptImportFailure = 'not_script' | 'no_characters' | 'script_too_long' | 'script_limit' | 'failed';
 
@@ -72,8 +77,6 @@ export type ScriptImportFailure = 'not_script' | 'no_characters' | 'script_too_l
 export type ScriptImport = {
   id: string;
   status: 'pending' | 'running' | 'succeeded' | 'failed';
-  /** percent 는 줄을 다 나눈 뒤 단계(빠진 줄·줄 검토·마무리)까지 센 화면 진행률이다(SOMA-960). 옛 서버는 보내지 않는다. */
-  progress: { done_lines: number; total_lines: number; percent?: number };
   script_id: string | null;
   failure: ScriptImportFailure | null;
 };

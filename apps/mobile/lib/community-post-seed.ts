@@ -16,6 +16,11 @@ export function seedCommunityPost(post: CommunityPost): void {
   }
 }
 
+/** 로그아웃·탈퇴 때 비운다(local-account-wipe). */
+export function resetCommunityPostSeeds(): void {
+  seeds.clear();
+}
+
 export function communityPostSeed(id: string | null | undefined): CommunityPost | null {
   return id ? (seeds.get(id) ?? null) : null;
 }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { communityPostSeed, seedCommunityPost } from '../lib/community-post-seed.ts';
+import { changeMessageBox, messageBox } from '../lib/message-box.ts';
 import { DEVICE_FILES_KEY, createDeviceFileLedger } from '../lib/device-files.ts';
 import { clearAccountCacheData, wipeLocalAccountData } from '../lib/local-account-wipe.ts';
 import { peekPickedVideo, setPickedVideo } from '../lib/practice/picked-video.ts';
@@ -26,12 +28,13 @@ function phone({ undeletable = [] } = {}) {
     ['acttub.push.settings', '{"evening_reminder":true}'],
     ['acttub.push.lastPracticeDay', '2026-09-20'],
     ['acttub.pendingAnalysis', '{"session_id":"ps_1"}'],
+    ['acttub.homeSnapshot.u1', '{}'],
     ['device.lastLoginProvider', 'kakao'],
     ['device.pendingPushTokenDeletions', '["T0"]'],
   ]);
   const disk = new Set([RECORDING_1, RECORDING_2, SPEECH, COMPRESSED_PHOTO, ORIGINAL_VIDEO]);
   const stuck = new Set(undeletable);
-  const state = { nameDeleted: false, libraryPurged: false };
+  const state = { nameDeleted: false, libraryPurged: false, imageCacheCleared: false };
   const storage = {
     getAllKeys: async () => [...items.keys()],
     getItem: async (key) => items.get(key) ?? null,
@@ -54,7 +57,10 @@ function phone({ undeletable = [] } = {}) {
     storage,
     deleteFile,
     purgeDeviceFiles: () => deviceFiles.purge(),
-    listSpeechFiles: async () => [...disk].filter((uri) => uri.endsWith('.wav')),
+    listCacheFiles: async () => [...disk].filter((uri) => uri.endsWith('.wav')),
+    clearImageCache: async () => {
+      state.imageCacheCleared = true;
+    },
     purgeLibraryFiles: async () => {
       state.libraryPurged = true;
       for (const uri of [...disk]) if (uri.includes('/archive/')) disk.delete(uri);
@@ -76,6 +82,7 @@ test('account.withdraw: 탈퇴 뒤 폰의 앱 저장소에는 계정 자료 키�
     [],
   );
   assert.equal(state.nameDeleted, true);
+  assert.equal(state.imageCacheCleared, true, '영상 첫 장면과 프로필 사진이 담긴 그림 저장소도 비운다');
 });
 
 test('practice.record: 탈퇴하면 보관함의 기기 복사본 폴더와 업로드 대기 파일을 지운다(local-account-wipe 와 같은 길)', async () => {
@@ -153,7 +160,7 @@ test('account.withdraw: 리딩 저장소 값이 깨져 있어도 던지지 않�
   assert.equal(items.has('acttub.reading.scripts'), false);
 });
 
-test('account.logout: 로그아웃은 계정 캐시(이름, 동의 상태)만 지우고 대본·중단된 분석·마지막 로그인 제공자 기억·기기 파일은 남긴다', async () => {
+test('account.logout: 로그아웃은 계정 캐시(이름, 동의 상태, 지난번 홈)만 지우고 대본·중단된 분석·마지막 로그인 제공자 기억·기기 파일은 남긴다', async () => {
   const { items, disk, state, dependencies } = phone();
 
   await clearAccountCacheData(dependencies);
@@ -161,12 +168,31 @@ test('account.logout: 로그아웃은 계정 캐시(이름, 동의 상태)만 �
   assert.equal(state.nameDeleted, true);
   assert.equal(items.has('acttub.consentPrefs'), false);
   assert.equal(items.has('acttub.push.settings'), false);
+  assert.equal(items.has('acttub.homeSnapshot.u1'), false);
   // 대본을 비롯한 배우의 자료는 서버에 있어 잃는 것이 없다. 기기 자료를 전부 지우는 것은 탈퇴다.
   assert.equal(items.has('acttub.reading.scripts'), true);
   assert.equal(items.has('acttub.pendingAnalysis'), true);
   assert.equal(items.get('device.lastLoginProvider'), 'kakao');
   assert.equal(items.has('device.pendingPushTokenDeletions'), true);
   assert.equal(disk.size, 5);
+});
+
+test('account.logout: 로그아웃하면 메모리에 든 대본·쓰던 메시지·찍은 영상·보던 글도 비워 다음 사람에게 보이지 않는다', async () => {
+  const { dependencies } = phone();
+  await openScript({
+    id: 'sc_1', title: '옥상, 밤', source: 'paste', characters: [], lines: [],
+    recording_count: 0, open_session_id: null, last_session: null, created_at: 'a', updated_at: 'b',
+  });
+  changeMessageBox('c1', () => ({ draft: '쓰던 글' }));
+  setRecordedVideo({ uri: ORIGINAL_VIDEO, durationMs: 1000, name: 'a.mov' });
+  seedCommunityPost({ id: 'post-1' });
+
+  await clearAccountCacheData(dependencies);
+
+  assert.equal(getCurrent(), null);
+  assert.equal(messageBox('c1').draft, '');
+  assert.equal(peekRecordedVideo(), null);
+  assert.equal(communityPostSeed('post-1'), null);
 });
 
 test('account.withdraw: 음성 합성 파일은 엔진이 만든 이름 그대로 다시 찾고, 다른 캐시 파일은 건드리지 않는다', async () => {

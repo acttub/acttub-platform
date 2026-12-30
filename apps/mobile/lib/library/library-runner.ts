@@ -1,29 +1,31 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { File } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 
-import { deleteDeviceFile, keepDeviceFile, libraryDirectory, trackTemporaryDeviceFile } from '@/lib/account-files';
+import { LIBRARY_DIRECTORY_NAME, deleteDeviceFile, libraryDirectory, trackTemporaryDeviceFile } from '@/lib/account-files';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
 import { compressVideo } from '@/lib/compress';
 import { CompressFailedError } from '@/lib/compress-timeout';
+import { isVideoFileName } from '@/lib/device-files';
+import { DAY_MS } from '@/lib/kst';
 import { createUploadQueue, type QueuedVideo, type UploadQueue } from '@/lib/library/upload-queue';
-import { VIDEO_MAX_MS, checkVideoForUpload } from '@/lib/library/video-checks';
-import { faceMosaicForNextUpload } from '@/lib/practice/upload-options';
+import { VIDEO_MAX_MS, checkVideoForUpload, type VideoRejectCode } from '@/lib/library/video-checks';
 import { newRequestId } from '@/lib/request-id';
+import { getStoredUser } from '@/lib/token-store';
 
 /**
  * 보관함 업로드 큐의 실행 배선(practice.record). 무엇을 언제 올리고 버리는지는 upload-queue 가 정하고, 여기는
- * 저장소·압축·API·파일을 넣어 준다. 촬영이 끝나면 기기(문서 폴더 archive)에 먼저 복사해 두고 큐에 넣는다.
+ * 저장소·압축·API·파일을 넣어 준다. 촬영이 끝나면 기기(문서 폴더 archive)로 먼저 옮기고 큐에 넣는다.
  * 올릴 때는 720px 로 줄인 업로드본을 만들어 크기를 검사하고(100MiB), 원본은 서버에 두지 않는다.
- * 확정된 영상의 기기 복사본은 남겨 두어(local copies) 재생·다음 단계에 쓰고, 탈퇴 때 폴더째 지운다.
+ * 확정된 영상의 기기 사본은 재생에 쓰려고 14일 둔다(sweepLibraryFiles). 서버에서 지운 영상의 사본은 그 전에 지운다
+ * (forgetRemovedVideos). 탈퇴 때는 폴더째 지운다.
  */
 const LOCAL_COPIES_KEY = 'acttub.library.localCopies';
+const COPY_TTL_MS = 14 * DAY_MS;
 
 let queue: UploadQueue | null = null;
 const listeners = new Set<() => void>();
-/** 이번 실행에서 확정된 대기 항목 → 영상 id. 새 연습이 "올리는 중"을 기다렸다 시작할 때 쓴다. */
-const confirmedVideos = new Map<string, string>();
 
 function rejection(code: string): ApiError {
   return new ApiError(422, code, code, code, { detail: code });
@@ -36,6 +38,13 @@ function fileSize(uri: string): number {
   } catch {
     return 0;
   }
+}
+
+const fileName = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
+
+/** 적어 둔 주소를 지금 주소로 바꾼다. iOS 는 앱을 업데이트하면 앱 폴더의 주소가 바뀌므로 보관함 파일은 이름만 믿는다. */
+function currentUri(uri: string): string {
+  return uri.includes(`/${LIBRARY_DIRECTORY_NAME}/`) ? new File(libraryDirectory(), fileName(uri)).uri : uri;
 }
 
 async function measureDuration(uri: string): Promise<number | null> {
@@ -76,11 +85,14 @@ function instance(): UploadQueue {
   if (queue) return queue;
   queue = createUploadQueue({
     storage: AsyncStorage,
+    newRequestId,
+    isSignedIn: (owner) => getStoredUser()?.id === owner,
     prepare: async (entry) => {
-      const durationMs = entry.durationMs ?? (await measureDuration(entry.uri));
+      const source = currentUri(entry.uri);
+      const durationMs = entry.durationMs ?? (await measureDuration(source));
       if (durationMs !== null && durationMs > VIDEO_MAX_MS) throw rejection('video_too_long');
-      const compressed = await compressVideo(entry.uri);
-      if (compressed.uri !== entry.uri) await trackTemporaryDeviceFile(compressed.uri).catch(() => undefined);
+      const compressed = await compressVideo(source);
+      if (compressed.uri !== source) await trackTemporaryDeviceFile(compressed.uri).catch(() => undefined);
       const byteSize = compressed.compressedBytes ?? fileSize(compressed.uri);
       const check = checkVideoForUpload({ byteSize, durationMs });
       if (compressed.fallback) {
@@ -106,25 +118,39 @@ function instance(): UploadQueue {
         duration_ms: entry.durationMs ?? prepared.durationMs ?? 1_000,
       }),
     put: (url, uri, contentType) => api.startUploadToUrl(url, uri, contentType).result.then((r) => r.kind),
-    complete: (intentId, requestId) => api.completeVideoIntent(intentId, requestId, { faceMosaic: faceMosaicForNextUpload() }),
+    // 옛 앱이 넣은 항목은 얼굴 가리기를 골랐는지 모른다 — 고른 것으로 보내 원본이 미리 분석에 가지 않게 한다.
+    complete: (entry, intentId) => api.completeVideoIntent(intentId, entry.requestId, { faceMosaic: entry.faceMosaic ?? true }),
     cleanup: async (prepared, entry) => {
-      if (prepared.uri !== entry.uri) await deleteDeviceFile(prepared.uri).catch(() => undefined);
+      if (prepared.uri !== currentUri(entry.uri)) await deleteDeviceFile(prepared.uri).catch(() => undefined);
     },
-    deleteFile: deleteDeviceFile,
+    deleteFile: (uri) => deleteDeviceFile(currentUri(uri)),
     onChange: notify,
-    onUploaded: (entry, video) => {
-      confirmedVideos.set(entry.id, video.id);
-      void rememberLocalCopy(video.id, entry.uri).finally(notify);
+    onUploaded: async (entry, video) => {
+      await changeCopies((copies) => ({ ...copies, [video.id]: entry.uri }));
     },
-    onDiscarded: () => notify(),
-    onFailed: () => notify(),
   });
   return queue;
 }
 
-async function readCopies(): Promise<Record<string, string>> {
+let copiesTail: Promise<unknown> = Promise.resolve();
+
+/**
+ * 확정된 영상의 기기 복사본 목록(`{영상 id: 주소}`)을 읽고, 바꾸고, 쓴다. 한 줄로 세워 겹친 두 바꾸기가 서로를 덮지 않는다.
+ * 받은 목록을 그대로 돌려주면 쓰지 않는다. 저장소가 실패하면 던진다.
+ */
+function changeCopies(fn: (copies: Record<string, string>) => Record<string, string>): Promise<Record<string, string>> {
+  const run = copiesTail.then(async () => {
+    const copies = parseCopies(await AsyncStorage.getItem(LOCAL_COPIES_KEY));
+    const next = fn(copies);
+    if (next !== copies) await AsyncStorage.setItem(LOCAL_COPIES_KEY, JSON.stringify(next));
+    return next;
+  });
+  copiesTail = run.catch(() => undefined);
+  return run;
+}
+
+function parseCopies(raw: string | null): Record<string, string> {
   try {
-    const raw = await AsyncStorage.getItem(LOCAL_COPIES_KEY);
     const parsed = raw ? (JSON.parse(raw) as unknown) : {};
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
   } catch {
@@ -132,29 +158,79 @@ async function readCopies(): Promise<Record<string, string>> {
   }
 }
 
-async function rememberLocalCopy(videoId: string, uri: string): Promise<void> {
-  try {
-    const all = await readCopies();
-    all[videoId] = uri;
-    await AsyncStorage.setItem(LOCAL_COPIES_KEY, JSON.stringify(all));
-  } catch {}
+const readCopies = () => changeCopies((copies) => copies).catch((): Record<string, string> => ({}));
+
+/** 확정된 영상의 기기 사본. 없거나 파일이 사라졌으면 null. */
+export async function localCopyFor(videoId: string): Promise<string | null> {
+  const uri = currentUri((await readCopies())[videoId] ?? '');
+  return uri && fileSize(uri) > 0 ? uri : null;
 }
 
-/** 확정된 영상의 기기 복사본. 없거나 파일이 사라졌으면 null. */
-export async function localCopyFor(videoId: string): Promise<string | null> {
-  const uri = (await readCopies())[videoId];
-  if (!uri) return null;
+/** 보관함에 넣은 영상의 기기 파일. 대기 중이든 확정됐든 같은 파일이다. 지워졌으면 null. */
+export function savedFileFor(pendingId: string): string | null {
+  const { uri } = new File(libraryDirectory(), `${pendingId}.mp4`);
   return fileSize(uri) > 0 ? uri : null;
 }
 
 export async function forgetLocalCopy(videoId: string): Promise<void> {
+  const uri = (await readCopies())[videoId];
+  if (!uri) return;
+  await changeCopies(({ [videoId]: _, ...rest }) => rest).catch(() => undefined);
+  await deleteDeviceFile(currentUri(uri)).catch(() => undefined);
+}
+
+/** 대기 항목이 확정돼 받은 영상 id. 아직이면 null. 사본의 파일 이름이 대기 항목의 id 라 앱을 다시 켜도, 사본을 지운 뒤에도 안다. */
+export async function confirmedVideoFor(pendingId: string): Promise<string | null> {
+  const found = Object.entries(await readCopies()).find(([, uri]) => fileName(uri).startsWith(`${pendingId}.`));
+  return found ? found[0] : null;
+}
+
+/**
+ * 앱을 켤 때 부른다. 14일이 지난 기기 사본과, 보관함으로 옮기지 못하고 캐시에 남은 촬영·선택 원본을 지운다.
+ * 대기 항목은 7일이면 끝나 14일이 지난 파일을 쓰는 곳은 없다. 캐시의 원본은 대기 줄이나 사본 목록이 가리키면 두고,
+ * 목록을 못 읽으면 던져서 지우지 않는다.
+ */
+export async function sweepLibraryFiles(): Promise<void> {
+  for (const file of filesIn(libraryDirectory())) {
+    const savedAt = Number(/^lib-(\d+)-/.exec(file.name)?.[1]);
+    if (savedAt < Date.now() - COPY_TTL_MS) await deleteDeviceFile(file.uri).catch(() => undefined);
+  }
+  const copies = Object.values(await changeCopies((all) => all));
+  const queued = (await instance().pending()).map((entry) => entry.uri);
+  const inUse = new Set([...copies, ...queued].map(fileName));
+  for (const file of [Paths.cache, new Directory(Paths.cache, 'Camera'), new Directory(Paths.cache, 'ImagePicker')].flatMap(filesIn)) {
+    if (isVideoFileName(file.name) && !inUse.has(file.name)) await deleteDeviceFile(file.uri).catch(() => undefined);
+  }
+}
+
+function filesIn(directory: Directory): File[] {
   try {
-    const all = await readCopies();
-    const uri = all[videoId];
-    delete all[videoId];
-    await AsyncStorage.setItem(LOCAL_COPIES_KEY, JSON.stringify(all));
-    if (uri) await deleteDeviceFile(uri).catch(() => undefined);
-  } catch {}
+    return directory.exists ? directory.list().filter((item) => item instanceof File) : [];
+  } catch {
+    return [];
+  }
+}
+
+const HOUR_MS = 60 * 60_000;
+let removedAskedAt = 0;
+
+/**
+ * 앱을 켜거나 돌아올 때 부른다(한 시간에 한 번만 묻는다).
+ * 서버에서 지운 영상의 기기 사본을 지운다 — 지운 연습의 영상과 「분석 끝나면 영상 바로 지우기」를 고른 영상이 폰에 남지 않게.
+ * 서버가 없다거나 파기했다고 답한 것만 지운다. 답을 못 받았거나 다른 오류면 두고 다음에 다시 묻는다.
+ */
+export async function forgetRemovedVideos(): Promise<void> {
+  if (Date.now() - removedAskedAt < HOUR_MS) return;
+  removedAskedAt = Date.now();
+  for (const videoId of Object.keys(await readCopies())) {
+    const copy = await localCopyFor(videoId);
+    if (!copy) continue;
+    const removed = await api.getVideo(videoId).then(
+      (video) => Boolean(video.purged_at),
+      (error) => error instanceof ApiError && error.status === 404 && error.code === 'video_not_found',
+    );
+    if (removed) await deleteDeviceFile(copy).catch(() => undefined);
+  }
 }
 
 export function onLibraryChange(fn: () => void): () => void {
@@ -162,58 +238,67 @@ export function onLibraryChange(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-export type SaveOutcome = { kind: 'queued'; entry: QueuedVideo } | { kind: 'rejected'; code: 'video_too_long' | 'video_empty' };
+export type SaveOutcome =
+  | { kind: 'queued'; entry: QueuedVideo }
+  | { kind: 'rejected'; code: VideoRejectCode };
+
+/** 보관함 폴더로 옮긴다. 옮길 수 없으면(다른 저장 공간) 복사한다. */
+function moveFile(from: string, to: File): void {
+  try {
+    new File(from).moveSync(to);
+  } catch {
+    new File(from).copySync(to);
+  }
+}
 
 /**
- * 촬영·선택한 영상을 기기에 먼저 저장하고(문서 폴더로 복사) 업로드 대기 큐에 넣는다(A2.1 "기기에 저장 · 업로드 대기").
+ * 촬영·선택한 영상을 기기 보관함으로 옮기고 업로드 대기 큐에 넣는다(A2.1 "기기에 저장 · 업로드 대기").
  * 5분을 넘는 길이는 여기서 거른다. 크기는 압축한 뒤 큐가 검사한다.
  */
-export async function saveRecordingToLibrary(input: { uri: string; durationMs: number | null; owner: string }): Promise<SaveOutcome> {
+export async function saveRecordingToLibrary(input: {
+  uri: string;
+  durationMs: number | null;
+  owner: string;
+  faceMosaic?: boolean;
+}): Promise<SaveOutcome> {
   if (input.durationMs !== null && input.durationMs > VIDEO_MAX_MS) return { kind: 'rejected', code: 'video_too_long' };
+  if (fileSize(input.uri) <= 0) return { kind: 'rejected', code: 'video_empty' };
   const id = `lib-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  let uri = input.uri;
   try {
-    const dest = new File(libraryDirectory(), `${id}.mp4`);
-    new File(input.uri).copySync(dest);
-    uri = dest.uri;
+    const saved = new File(libraryDirectory(), `${id}.mp4`);
+    moveFile(input.uri, saved);
+    const entry = await instance().enqueue({
+      id,
+      owner: input.owner,
+      requestId: newRequestId(),
+      uri: saved.uri,
+      contentType: 'video/mp4',
+      durationMs: input.durationMs,
+      createdAt: Date.now(),
+      faceMosaic: input.faceMosaic ?? false,
+    });
+    void flushLibraryUploads(input.owner);
+    return { kind: 'queued', entry };
   } catch {
-    // 복사 실패 — 원본을 그대로 가리킨다(캐시가 지워지면 큐가 파일 없음으로 버린다)
+    return { kind: 'rejected', code: 'save_failed' };
   }
-  if (fileSize(uri) <= 0) return { kind: 'rejected', code: 'video_empty' };
-  void keepDeviceFile(uri);
-  const entry = await instance().enqueue({
-    id,
-    owner: input.owner,
-    requestId: newRequestId(),
-    uri,
-    contentType: 'video/mp4',
-    durationMs: input.durationMs,
-    createdAt: Date.now(),
-  });
-  notify();
-  void flushLibraryUploads(input.owner);
-  return { kind: 'queued', entry };
 }
 
-/** 밀린 업로드를 올린다. 실패한 것은 남아 다음에 다시 시도한다. */
+/** 밀린 업로드를 올린다. 실패한 것은 까닭과 함께 남아 다음에 다시 시도한다 — 던지지 않는다. */
 export async function flushLibraryUploads(owner: string): Promise<void> {
-  try {
-    await instance().flush(owner);
-  } finally {
-    notify();
-  }
+  await instance().flush(owner).catch(() => undefined);
 }
 
-export function pendingLibraryUploads(owner: string): Promise<QueuedVideo[]> {
-  return instance().pending(owner);
+/** 앱으로 돌아왔을 때 부른다. 연결이 끊겨 멈춘 영상이 있으면 이어 올린다. 다른 까닭의 실패는 배우가 다시 시도하거나 앱을 켤 때 올린다. */
+export async function resumeLibraryUploads(owner: string): Promise<void> {
+  const waiting = await pendingLibraryUploads(owner).catch(() => []);
+  if (waiting.some((entry) => entry.status === 'queued')) await flushLibraryUploads(owner);
 }
 
-export async function removePendingUpload(id: string): Promise<void> {
-  await instance().remove(id);
-  notify();
+export async function pendingLibraryUploads(owner: string): Promise<QueuedVideo[]> {
+  return (await instance().pending(owner)).map((entry) => ({ ...entry, uri: currentUri(entry.uri) }));
 }
 
-/** 올리는 중이던 항목이 확정돼 받은 영상 id. 아직이면 null. */
-export function confirmedVideoFor(pendingId: string): string | null {
-  return confirmedVideos.get(pendingId) ?? null;
+export function removePendingUpload(id: string): Promise<void> {
+  return instance().remove(id);
 }

@@ -80,9 +80,25 @@ test('프레임: 서버가 failed 를 주면 frame_failed 이고 원본으로 �
   assert.equal(shareFailureMessage('frame_failed'), '프레임을 넣지 못했어요. 다시 해 주세요.');
 });
 
-test('프레임: 요청이 실패해도 frame_failed 다', async () => {
-  const { deps, calls } = fakeDeps([new Error('404')]);
+test('프레임: 기다리는 동안 연결이 끊기거나 서버가 잠깐 막혀도 한도 안에서 다시 묻는다', async () => {
+  const { deps, calls } = fakeDeps([
+    { status: 'rendering', video_url: null },
+    Object.assign(new Error('offline'), { name: 'NetworkError' }),
+    Object.assign(new Error('bad gateway'), { status: 502 }),
+    { status: 'ready', video_url: 'https://f/framed.mp4' },
+  ]);
+  assert.equal(await prepareShareFile(mine, 'white', deps), 'file://framed.mp4');
+  assert.deepEqual(calls.waited, [FRAME_POLL_MS, FRAME_POLL_MS, FRAME_POLL_MS]);
+
+  const down = fakeDeps(Array.from({ length: FRAME_WAIT_MS / FRAME_POLL_MS + 5 }, () => Object.assign(new Error('offline'), { name: 'NetworkError' })));
+  await assert.rejects(prepareShareFile(mine, 'white', down.deps), (e) => e instanceof ShareError && e.kind === 'frame_failed');
+  assert.equal(down.calls.waited.length, FRAME_WAIT_MS / FRAME_POLL_MS);
+});
+
+test('프레임: 서버가 거절하면 다시 묻지 않고 frame_failed 다', async () => {
+  const { deps, calls } = fakeDeps([Object.assign(new Error('gone'), { status: 404 })]);
   await assert.rejects(prepareShareFile(mine, 'black', deps), (e) => e instanceof ShareError && e.kind === 'frame_failed');
+  assert.deepEqual(calls.waited, []);
   assert.deepEqual(calls.downloaded, []);
 });
 
@@ -93,7 +109,7 @@ test('프레임: 얼굴 가림이 준비되지 않았으면(422 mosaic_not_ready
   assert.deepEqual(calls.downloaded, []);
   assert.equal(isMosaicNotReady(notReady), true);
   assert.equal(isMosaicNotReady(new Error('404')), false);
-  assert.equal(shareFailureMessage('mosaic_not_ready'), '얼굴 가림을 준비하고 있어요. 잠시 후 다시 해 주세요.');
+  assert.equal(shareFailureMessage('mosaic_not_ready'), '얼굴을 가린 영상이 아직 없어요. 챌린지 기록에서 확인해 주세요.');
 });
 
 test('프레임: 기다리는 한도를 넘기면 frame_failed 다', async () => {

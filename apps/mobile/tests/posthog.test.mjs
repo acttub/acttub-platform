@@ -168,7 +168,7 @@ test('PostHog: 꺼진 동안의 로그아웃도 reset 하고, 다시 켤 때 다
 test('posthog: 버튼 탭은 켜진 동안만, 지금 화면 이름과 함께 자동 수집으로 보낸다', () => {
   let fake;
   const bridge = createPostHogBridge((key) => (fake = new FakePostHog(key)));
-  const label = { memoizedProps: { children: '연습 시작' }, return: null, child: null, sibling: null };
+  const label = { memoizedProps: { children: '확인' }, return: null, child: null, sibling: null };
   const button = { memoizedProps: { onPress() {} }, return: null, child: label, sibling: null };
   label.return = button;
   const tap = { _targetInst: label, nativeEvent: { pageX: 1, pageY: 2 } };
@@ -188,8 +188,8 @@ test('posthog: 버튼 탭은 켜진 동안만, 지금 화면 이름과 함께 �
     distinctId: 'anon-1',
     properties: {
       $event_type: 'touch',
-      elements: [{ tag_name: 'Pressable', $el_text: '연습 시작' }],
-      tap_label: '연습 시작',
+      elements: [{ tag_name: 'Pressable', $el_text: '확인' }],
+      tap_label: '확인',
       tap_label_source: 'text',
       $screen_name: '/upload',
       $touch_x: 1,

@@ -5,7 +5,7 @@ import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { hasFinishedFirstChallenge } from '@/lib/challenge/intro-state';
 import type { ChallengeDetail } from '@/lib/challenge/types';
-import { confirmedVideoFor, flushLibraryUploads, localCopyFor, onLibraryChange, saveRecordingToLibrary } from '@/lib/library/library-runner';
+import { confirmedVideoFor, flushLibraryUploads, localCopyFor, onLibraryChange, pendingLibraryUploads, saveRecordingToLibrary } from '@/lib/library/library-runner';
 import { takeRecordedVideo } from '@/lib/recorded-video';
 import { challengeCard, ENDED_AT, RUNNING_ENDS_AT } from '../helpers/challenge-card';
 
@@ -62,6 +62,7 @@ jest.mock('@/lib/library/library-runner', () => ({
   flushLibraryUploads: jest.fn(),
   localCopyFor: jest.fn(),
   onLibraryChange: jest.fn(),
+  pendingLibraryUploads: jest.fn(),
   saveRecordingToLibrary: jest.fn(),
 }));
 
@@ -87,6 +88,7 @@ beforeEach(() => {
   (localCopyFor as jest.Mock).mockResolvedValue(null);
   (confirmedVideoFor as jest.Mock).mockReturnValue(null);
   (flushLibraryUploads as jest.Mock).mockResolvedValue(undefined);
+  (pendingLibraryUploads as jest.Mock).mockResolvedValue([]);
   (onLibraryChange as jest.Mock).mockImplementation((fn: () => void) => {
     libraryListener = fn;
     return () => {
@@ -300,6 +302,19 @@ test('챌린지를 못 읽으면 없다고 알리고 넘겨받은 대사를 보�
   expect(submitButton()).toBeDisabled();
 });
 
+test('챌린지를 읽다 연결이 끊기면 없는 챌린지라고 하지 않고, 다시 시도해 이어서 올린다', async () => {
+  getChallenge.mockRejectedValueOnce(Object.assign(new Error('offline'), { name: 'NetworkError' }));
+  await render(<ChallengeUploadScreen />);
+
+  const retry = await screen.findByRole('button', { name: '다시 시도' });
+  expect(screen.queryByText('없는 챌린지예요.')).not.toBeOnTheScreen();
+  expect(submitButton()).toBeDisabled();
+
+  await fireEvent.press(retry);
+  await waitFor(() => expect(submitButton()).toBeEnabled());
+  expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
+});
+
 test('길이 한도를 넘는 캡션이 들어오면 다시 확인하라고 하고 버튼을 막는다', async () => {
   await render(<ChallengeUploadScreen />);
   await screen.findByText('공개 범위');
@@ -325,7 +340,7 @@ describe('방금 찍은 영상', () => {
 
   test('보관함 큐가 확정할 때까지 기다렸다가 그 영상으로 올린다', async () => {
     (takeRecordedVideo as jest.Mock).mockReturnValue({ uri: 'file:///rec.mp4', durationMs: 10_000 });
-    (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1' } });
+    (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1', uri: 'file:///lib/q1.mp4' } });
     await render(<ChallengeUploadScreen />);
 
     expect(await screen.findByText(UPLOADING_HINT)).toBeOnTheScreen();
@@ -348,7 +363,7 @@ describe('방금 찍은 영상', () => {
     let flush: { resolve: () => void };
     beforeEach(() => {
       (takeRecordedVideo as jest.Mock).mockReturnValue({ uri: 'file:///rec.mp4', durationMs: 10_000 });
-      (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1' } });
+      (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1', uri: 'file:///lib/q1.mp4' } });
       // 밀기는 테스트가 끝을 정한다 — 끝나기 전에 확정이 올 수도, 확정 없이 끝날 수도 있다.
       (flushLibraryUploads as jest.Mock).mockImplementation(
         () =>
@@ -411,6 +426,29 @@ describe('방금 찍은 영상', () => {
         flush.resolve();
       });
       expect(createEntry).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('올리기가 실패하면', () => {
+    const failWith = async (lastError: string) => {
+      (takeRecordedVideo as jest.Mock).mockReturnValue({ uri: 'file:///rec.mp4', durationMs: 10_000 });
+      (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1', uri: 'file:///lib/q1.mp4' } });
+      (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'q1', status: 'failed', lastError }]);
+      await render(<ChallengeUploadScreen />);
+    };
+
+    test('까닭을 보이고 다시 시도하면 업로드를 다시 민다', async () => {
+      await failWith('video_quota');
+      await fireEvent.press(await screen.findByRole('button', { name: '다시 시도' }));
+      expect(flushLibraryUploads).toHaveBeenCalledWith('u1');
+      expect(screen.queryByText(UPLOADING_HINT)).not.toBeOnTheScreen();
+    });
+
+    test('다시 올려도 같은 영상이면 다시 시도도 올리기도 없다', async () => {
+      await failWith('video_too_large');
+      expect(await screen.findByText(/100MB/)).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
+      expect(submitButton()).toBeDisabled();
     });
   });
 

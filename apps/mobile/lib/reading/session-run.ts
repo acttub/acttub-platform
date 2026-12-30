@@ -92,12 +92,12 @@ export function createRun(cfg: RunConfig): RunState {
   return { ...run, status: turnOf(run) };
 }
 
-/** 현재 줄의 서버 id. completed 면 null. */
 /** 진행 기준 줄 — 이어하기 앞 상대 대사(leadIn)를 읽는 동안은 멈췄던 줄이다. 그래야 열고 나갈 때 한 줄씩 뒤로 가지 않는다. */
 function progressIndexOf(run: RunState): number {
   return run.leadInUntil != null ? Math.max(run.index, run.leadInUntil) : run.index;
 }
 
+/** 현재 줄의 서버 id. completed 면 null. */
 export function currentLineIdOf(run: RunState): string | null {
   return run.status === 'done' ? null : (run.lineIds[progressIndexOf(run)] ?? null);
 }
@@ -201,11 +201,6 @@ export function resume(run: RunState): RunState {
   return { ...run, status: run.resumeTo ?? turnOf(run), resumeTo: null };
 }
 
-export function tickElapsed(run: RunState, ms: number): RunState {
-  if (run.status === 'paused' || run.status === 'done') return run;
-  return { ...run, elapsedMs: run.elapsedMs + ms };
-}
-
 export function progressOf(run: RunState): { done: number; total: number } {
   let done = 0;
   let total = 0;
@@ -221,12 +216,6 @@ export function progressOf(run: RunState): { done: number; total: number } {
 export function mmss(ms: number): string {
   const sec = Math.floor(ms / 1000);
   return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-}
-
-/** "K / N · mm:ss" */
-export function formatProgress(run: RunState): string {
-  const { done, total } = progressOf(run);
-  return `${done} / ${total} · ${mmss(run.elapsedMs)}`;
 }
 
 /**
@@ -307,7 +296,6 @@ export function discardOnExit(input: { started: boolean; progressSeq: number; re
   return !input.started && !input.closed && input.progressSeq === 0 && input.recordingCount === 0;
 }
 
-/** 진행 저장 본문(순번은 큐가 붙인다). line_results 는 이번 실행에서 말한 내 줄을 줄 순서로. */
 /**
  * 「그만하기」·「그만 읽기」로 끝낸 회차의 저장 위치(10/29). 끝 화면은 멈춘 판(stopped)의 마지막 읽은 줄까지를 「N줄」로 세므로,
  * 서버에도 그다음 대사 줄을 현재 줄로 보내 이어 읽기 카드의 「K/N줄」과 같은 수가 되게 한다. 다음 대사가 없으면 멈추기 전 위치 그대로.
@@ -319,6 +307,7 @@ export function stoppedProgressPayload(before: RunState, stopped: RunState): Ret
   return { ...base, current_line_id: next < 0 ? base.current_line_id : before.lineIds[next], complete: false };
 }
 
+/** 진행 저장 본문(순번은 큐가 붙인다). line_results 는 이번 실행에서 말한 내 줄을 줄 순서로. */
 export function progressPayload(run: RunState): {
   current_line_id: string | null;
   elapsed_seconds: number;
