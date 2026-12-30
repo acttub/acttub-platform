@@ -16,7 +16,7 @@ import com.acttub.actingapi.platform.text.InputCharset;
 import org.junit.jupiter.api.Test;
 
 /**
- * 나누기는 받을 수 있는 어떤 글도 1초 안에 끝나고 긴 줄의 글은 사라지지 않는다(SOMA-1005). 접수는 한 줄을 {@link ScriptSplitRules#LINE_MAX} 까지
+ * 나누기는 받을 수 있는 어떤 글도 길이에 맞는 시간 안에 끝나고 긴 줄의 글은 사라지지 않는다(SOMA-1005). 접수는 한 줄을 {@link ScriptSplitRules#LINE_MAX} 까지
  * 받지만, 나누기가 끊긴 줄을 이어 더 길어질 수 있어 원문 한도까지 본다.
  */
 class ScriptSplitLongLineTest {
@@ -56,7 +56,7 @@ class ScriptSplitLongLineTest {
 
     /** 머리와 채우는 글자와 꼬리를 모두 짝지어, 새로 더한 정규식도 함께 지킨다. */
     @Test
-    void theLongestLineOfAnyShapeSplitsInASecond() {
+    void theLongestLineOfAnyShapeSplitsInTime() {
         // 「지수」는 이 대본의 배역이다. 채우는 글자의 마지막 둘은 앞 글자에 붙는 표시를 접수가 받는 데까지 붙인 글자다
         List<String> fills = List.of(" ", "\t", "\u00a0", "\u3000", "-", ":", "가", "(", ".", "가 ", "가" + "\u0301\u0327".repeat(2),
                 "가" + "\u302E\uD834\uDD65".repeat(8));
@@ -69,17 +69,17 @@ class ScriptSplitLongLineTest {
         }))).toList();
 
         assertThat(scripts).noneMatch(InputCharset::stacked);
-        splitInASecond(scripts);
+        splitInTime(scripts);
     }
 
     /** 줄 수가 한도까지 찬 글도 같다. 이름이 하나뿐인 글부터 줄마다 다른 글까지, 이름을 적는 모양마다 본다. */
     @Test
-    void theMostLinesOfAnyShapeSplitInASecond() {
+    void theMostLinesOfAnyShapeSplitInTime() {
         List<UnaryOperator<String>> shapes = List.of(name -> name + ": 안녕", name -> name + " 안녕해", name -> name + "  안녕",
                 name -> name + "\t안녕", name -> "[" + name + "] 안녕", name -> name + "/민수: 네", name -> name + "(소리): 네",
                 name -> name + " 가 갔다. ", name -> name + "\n안녕하세요.", name -> name + ": 응\n모두 " + name + "요");
 
-        splitInASecond(IntStream.of(1, 900, ScriptRules.LINES_MAX).boxed().flatMap(names -> shapes.stream().map(shape -> {
+        splitInTime(IntStream.of(1, 900, ScriptRules.LINES_MAX).boxed().flatMap(names -> shapes.stream().map(shape -> {
             StringBuilder script = new StringBuilder();
             for (int i = 0; i < ScriptRules.LINES_MAX; i++) {
                 String line = shape.apply(name(i % names)) + "\n";
@@ -98,21 +98,26 @@ class ScriptSplitLongLineTest {
     }
 
     /**
-     * 글마다 그 스레드가 쓴 시간이 1초 안인지 본다. 여러 글을 함께 나누면 코어와 메모리를 나눠 써 한 글의 시간이 몇 배로 늘어난다(맥에서 혼자
-     * 0.2초인 글이 함께 나누면 1초, 코어가 적은 CI 에서는 그보다 길었다). 그래서 함께 재서 넘은 글만 혼자 네 번까지 다시 잰다.
+     * 글마다 그 스레드가 쓴 시간이, 한도의 10분의 1 인 보통 대본을 나눈 시간의 50배(길이에 견줘 5배) 안인지 본다. 초로 정하면 느린 CI 기계에서는
+     * 멀쩡한 나누기도 넘는다. 짧은 글에 견주므로 글이 길수록 시간이 제곱으로 느는 정규식은 어떤 기계에서도 넘는다. 여러 글을 함께 나누면
+     * 코어와 메모리를 나눠 써 시간이 몇 배로 늘어나, 넘은 글만 혼자 네 번까지 다시 잰다.
      */
-    private static void splitInASecond(List<String> scripts) {
+    private static void splitInTime(List<String> scripts) {
         assertThat(scripts).noneMatch(ScriptRules::tooLong);
-        List<String> slow = scripts.parallelStream().filter(raw -> !inASecond(raw)).toList();
-        assertThat(slow.stream().filter(raw -> IntStream.range(0, 4).noneMatch(again -> inASecond(raw)))
-                .map(raw -> raw.length() + "자: " + raw.substring(0, 40)).toList()).as("1초를 넘은 글").isEmpty();
+        String usual = "지수: 왔어?\n민호: 응.\n".repeat(ScriptRules.LINES_MAX / 20);
+        long limit = 50 * IntStream.range(0, 30).mapToLong(again -> nanos(usual)).min().orElseThrow();
+        List<String> slow = scripts.parallelStream().filter(raw -> nanos(raw) > limit).toList();
+        assertThat(slow.stream().filter(raw -> IntStream.range(0, 4).noneMatch(again -> nanos(raw) <= limit))
+                .map(raw -> raw.length() + "자: " + raw.substring(0, 40)).findFirst())
+                .as("%dms 를 넘은 글", Duration.ofNanos(limit).toMillis()).isEmpty();
     }
 
-    private static boolean inASecond(String raw) {
+    /** 이 글을 나누는 데 이 스레드가 쓴 시간. */
+    private static long nanos(String raw) {
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
         long started = threads.getCurrentThreadCpuTime();
         ScriptSplit.of(null, raw, "paste", null, false);
-        return threads.getCurrentThreadCpuTime() - started < Duration.ofSeconds(1).toNanos();
+        return threads.getCurrentThreadCpuTime() - started;
     }
 
     private static ScriptDraft split(List<String> longLines) {
