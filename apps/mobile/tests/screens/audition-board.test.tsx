@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 
 import { AuditionBoard } from '@/components/audition-board';
 import { api } from '@/lib/api';
+import { keptDrops } from '@/lib/kept-reads';
 import { readAuditionMarks, writeAuditionMarks } from '@/lib/audition-marks';
 import type { AuditionPosting } from '@/lib/auditions';
 
@@ -191,11 +192,14 @@ test('못 불러오면 다시 시도를 둔다', async () => {
 test('당겨서 새로고침하면 다시 받는다', async () => {
   await loaded();
   getAuditions.mockResolvedValue({ items: [later], collected_at: null });
+  const drops = keptDrops();
 
   // 당기기 제스처는 목록의 refreshControl 이 받는다. 테스트 렌더러에는 제스처가 없어 그 콜백을 직접 부른다.
   const [list] = screen.container.queryAll((node) => node.props.refreshControl !== undefined);
   await act(async () => list.props.refreshControl.props.onRefresh());
 
+  // 30초 안에 당겨도 서버에 묻게 남은 답을 버린다.
+  expect(keptDrops()).toBeGreaterThan(drops);
   expect(getAuditions).toHaveBeenCalledTimes(2);
   expect(titles()).toEqual(['연극 앙상블']);
 });

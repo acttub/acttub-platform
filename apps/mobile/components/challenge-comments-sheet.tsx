@@ -104,7 +104,9 @@ export function ChallengeCommentsSheet({
     await runTask(
       async () => {
         const created = await api.createComment(entryId, { ...body, request_id: next.requestId });
-        setItems((prev) => [created, ...prev]);
+        // 목록을 못 받은 채 끼워 넣으면 내 댓글 하나가 전부처럼 보인다. 처음부터 다시 받는다.
+        if (loadError) void refresh();
+        else setItems((prev) => [created, ...prev]);
         onCountChange(1);
         setDraft('');
         setAttempt(null);

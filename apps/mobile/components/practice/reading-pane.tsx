@@ -5,6 +5,7 @@ import { Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Tex
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useLatestRef } from '@/hooks/use-latest-ref';
+import { dropKept } from '@/lib/kept-reads';
 import { runTask } from '@/lib/run-task';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
@@ -237,6 +238,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   // load 는 실패를 안에서 잡아 오류 줄로 보이므로, 성공·실패 모두 끝나면 표시를 끈다.
   const refresh = async () => {
     setRefreshing(true);
+    dropKept();
     await load(q);
     setRefreshing(false);
   };

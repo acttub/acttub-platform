@@ -4,6 +4,7 @@ import { BackHandler, Linking, Platform, ToastAndroid } from 'react-native';
 import HomeScreen from '@/app/(tabs)/index';
 import { AnnouncementPoster } from '@/components/announcement-poster';
 import { SpotlightHost } from '@/components/spotlight-guide';
+import { keptDrops } from '@/lib/kept-reads';
 import { api } from '@/lib/api';
 import { readHomeBoard, writeHomeBoard } from '@/lib/home-snapshot';
 import { noteWrite, resetLastReads } from '@/lib/last-reads';
@@ -1101,7 +1102,10 @@ test('기본 홈 맨 위에서 당기면 기록과 게시판을 다시 읽고 �
     posts: [{ id: 'n1', category_slug: 'free', category_name: '자유', title: '당겨서 받은 글', body: '', like_count: 0, comment_count: 0, liked_by_me: false, created_at: isoDaysAgo(0) }],
     next_cursor: null,
   });
+  const drops = keptDrops();
   await act(async () => homeRefresh().props.onRefresh());
+  // 방금 받은 답이 남아 있어도 서버에 다시 묻는다.
+  expect(keptDrops()).toBeGreaterThan(drops);
   expect(homeRefresh().props.refreshing).toBe(true);
   expect(listPracticeGroups).toHaveBeenCalledTimes(2);
   expect(communityPosts).toHaveBeenCalledTimes(2);

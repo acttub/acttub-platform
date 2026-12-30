@@ -8,6 +8,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { PRACTICE_STEPS, type PracticeStepKey } from '@/components/practice/practice-steps';
 import { ddayTone } from '@/components/announcement-styles';
 import { AdSlot } from '@/components/ad-slot';
+import { dropKept } from '@/lib/kept-reads';
 import { AD_SIZES, AD_SLOTS } from '@/lib/ads';
 import { BandGradient } from '@/components/ui/band-gradient';
 import { TextButton } from '@/components/ui/buttons';
@@ -210,6 +211,7 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
     setRefreshing(true);
+    dropKept();
     setGraduationCheck((n) => n + 1);
     await Promise.all([records.refresh(), loadBoard()]).finally(() => setRefreshing(false));
   };

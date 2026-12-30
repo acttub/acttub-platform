@@ -7,6 +7,8 @@ import { fullVideoBuffer, limitVideoBuffer, nextVideoBuffer } from '@/lib/video-
 /** 같은 영상인지 견줄 이름. 목록을 새로 받으면 같은 파일의 임시 주소도 서명이 바뀌므로 물음표 뒤를 뗀다. */
 const fileOf = (uri: string | null) => uri && videoKey(uri);
 
+type Asked = { file: string | null };
+
 const setup = (p: VideoPlayer) => {
   p.loop = true;
   limitVideoBuffer(p);
@@ -24,33 +26,34 @@ export function useFeedPlayers() {
   const spare = turned ? one : two;
   /** 재생기에 올라간 영상({@link fileOf}). 앞은 one, 뒤는 two 다. 받는 중이면 비어 있어, 그동안 앞 영상을 새 자리에 보이지 않는다. */
   const [held, setHeld] = useState<readonly [string | null, string | null]>([null, null]);
-  /** 재생기마다 마지막으로 맡긴 영상. 늦게 끝난 것이 새것을 덮지 않게 한다. */
-  const asked = useRef<[string | null, string | null]>([null, null]).current;
+  /** 재생기마다 마지막으로 맡긴 영상. 늦게 끝난 것이 새것을 덮지 않게, 같은 파일을 다시 맡겨도 새 물건으로 둔다. */
+  const asked = useRef<[Asked | null, Asked | null]>([null, null]).current;
 
   const put = useCallback(
     async (into: VideoPlayer, uri: string | null) => {
       const at = into === one ? 0 : 1;
       const mark = (now: string | null) => setHeld((was) => (was[at] === now ? was : at === 0 ? [now, was[1]] : [was[0], now]));
       const file = fileOf(uri);
-      asked[at] = file;
+      const mine = { file };
+      asked[at] = mine;
       mark(null);
       try {
         // replaceAsync — replace 는 iOS 에서 영상을 주 스레드로 불러와 넘길 때 화면이 멈출 수 있다(SOMA-713).
         await into.replaceAsync(uri);
       } catch (e) {
-        if (asked[at] === file) asked[at] = null;
+        if (asked[at] === mine) asked[at] = null;
         throw e;
       }
-      if (asked[at] === file) mark(file);
+      if (asked[at] === mine) mark(file);
     },
     [asked, one],
   );
 
-  /** 보는 재생기에 영상을 올린다. 받아 둔 것이면 다시 받지 않는다. */
+  /** 보는 재생기에 영상을 올린다. 받아 둔 것이면 다시 받지 않는다. `again` 이면 멈춘 채 받는 중인 것도 버리고 다시 받는다. */
   const load = useCallback(
-    async (uri: string) => {
+    async (uri: string, again = false) => {
       fullVideoBuffer(player);
-      if (asked[player === one ? 0 : 1] === fileOf(uri) && player.status !== 'error') return;
+      if (!again && asked[player === one ? 0 : 1]?.file === fileOf(uri) && player.status !== 'error') return;
       await put(player, uri);
     },
     [asked, one, player, put],
@@ -59,7 +62,7 @@ export function useFeedPlayers() {
   /** 다음 영상의 앞부분을 받아 둔다. */
   const prepare = useCallback(
     (uri: string) => {
-      if (asked[spare === one ? 0 : 1] === fileOf(uri)) return;
+      if (asked[spare === one ? 0 : 1]?.file === fileOf(uri)) return;
       nextVideoBuffer(spare);
       void put(spare, uri).catch(() => undefined);
     },
@@ -70,7 +73,7 @@ export function useFeedPlayers() {
   const turnTo = useCallback(
     (uri: string | null) => {
       player.pause();
-      if (uri && asked[spare === one ? 0 : 1] === fileOf(uri)) setTurned((now) => !now);
+      if (uri && asked[spare === one ? 0 : 1]?.file === fileOf(uri)) setTurned((now) => !now);
     },
     [asked, one, player, spare],
   );

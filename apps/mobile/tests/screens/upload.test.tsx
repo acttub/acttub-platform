@@ -499,6 +499,24 @@ describe('갤러리에서 고르기', () => {
     expect(removePendingUpload).not.toHaveBeenCalled();
   });
 
+  test('기다리던 영상이 너무 크면 「다시 올리기」 대신 다른 영상을 고르게 한다', async () => {
+    (ImagePicker.launchImageLibraryAsync as jest.Mock).mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///g.mov' }] });
+    (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'pend-1', uri: 'file:///doc/g.mov' } });
+    (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'pend-1', status: 'queued', lastError: 'NetworkError' }]);
+    await render(<UploadScreen />);
+    await pickFromGallery();
+    await fireEvent.press(await screen.findByRole('button', { name: '다시 올리기' }));
+    expect(await screen.findByText('영상을 다 올리지 못했어요')).toBeOnTheScreen();
+    (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'pend-1', status: 'failed', lastError: 'video_too_large' }]);
+    await act(async () => emitLibraryChange());
+
+    expect(await screen.findByText('다른 영상 고르기')).toBeOnTheScreen();
+    expect(screen.queryByText('다시 올리기')).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('다른 영상 고르기'));
+    await waitFor(() => expect(removePendingUpload).toHaveBeenCalledWith('pend-1'));
+    expect(screen.queryByText('영상을 올리고 있어요')).not.toBeOnTheScreen();
+  });
+
   test('올리기가 멈췄으면 까닭과 함께 버튼이 「다시 올리기」가 된다', async () => {
     (ImagePicker.launchImageLibraryAsync as jest.Mock).mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///g.mov' }] });
     (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'pend-1', uri: 'file:///doc/g.mov' } });

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { useKeptChange } from '@/hooks/use-focus-load';
+import { dropKept } from '@/lib/kept-reads';
 import { openExternal } from '@/lib/open-external';
 import { BoardSearch } from '@/components/announcement-search';
 import { BADGE_TONE, boardStyles, ddayTone } from '@/components/announcement-styles';
@@ -78,6 +79,7 @@ export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
 
   const refresh = async () => {
     setRefreshing(true);
+    dropKept();
     await reload();
     setRefreshing(false);
   };

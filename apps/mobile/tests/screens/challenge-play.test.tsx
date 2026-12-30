@@ -5,6 +5,7 @@ import ChallengePlayScreen from '@/app/challenge-play';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
+import { openEntry } from '@/lib/challenge/opening';
 import type { ChallengeDetail, EntryCard, EntryComment } from '@/lib/challenge/types';
 
 const mockRouter = { push: jest.fn(), back: jest.fn() };
@@ -300,6 +301,40 @@ describe('불러오기', () => {
 });
 
 // iOS 는 화면 스택 옵션이 상태 줄 글자색을 정한다 — 영상 위는 밝은 글자, 흰 안내 화면은 어두운 글자.
+describe('방금 누른 카드로 열 때', () => {
+  const signed = () => `https://play/e1?X-Amz-Date=${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`;
+  const tap = () => {
+    mockParams = { id: 'c1', entryId: 'e1' };
+    openEntry(entry({ playback_url: signed() }), 'c1');
+  };
+
+  test('목록을 받기 전에 넘겨도 마지막 참여작이라고 하지 않는다', async () => {
+    tap();
+    let answer!: (page: ReturnType<typeof entriesPage>) => void;
+    mocked.listChallengeEntries.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await render(<ChallengePlayScreen />);
+    await swipeTo(0, '민지');
+    expect(screen.queryByText('마지막 참여작이에요.')).not.toBeOnTheScreen();
+
+    await act(async () => answer(entriesPage([entry({ playback_url: signed() }), second()])));
+    expect(await screen.findByText('태오')).toBeOnTheScreen();
+    expect(screen.queryByText('마지막 참여작이에요.')).not.toBeOnTheScreen();
+    await swipeTo(1, '민지');
+    expect(screen.getByText('마지막 참여작이에요.')).toBeOnTheScreen();
+  });
+
+  test('챌린지를 못 받으면 까닭을 말하고 다시 시도하면 이어서 보여 준다', async () => {
+    tap();
+    mocked.getChallenge.mockRejectedValueOnce(serverError(503, 'unavailable'));
+    await render(<ChallengePlayScreen />);
+    expect(await screen.findByText('연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('다시 시도'));
+    expect((await screen.findAllByText('“나는 아직 여기 있어”')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.')).not.toBeOnTheScreen();
+  });
+});
+
 describe('상태 줄', () => {
   test('iOS는 영상 위에서 밝은 글자, 오류·빈 화면에서 어두운 글자다', async () => {
     await renderFeed();
@@ -513,6 +548,11 @@ describe('재생', () => {
       expect(screen.queryByText('영상을 불러오지 못했어요')).not.toBeOnTheScreen();
       await act(async () => jest.advanceTimersByTime(1_000));
       expect(screen.getByText('영상을 불러오지 못했어요')).toBeOnTheScreen();
+
+      // 같은 파일을 아직 받는 중이어도 다시 시도하면 새로 맡긴다.
+      expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(1);
+      await fireEvent.press(screen.getByText('다시 시도'));
+      await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(2));
     } finally {
       jest.useRealTimers();
     }

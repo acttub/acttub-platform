@@ -194,6 +194,8 @@ export default function UploadScreen() {
   const uploadError = uploading ? library.error : null;
   // 이 영상으로는 안 되는 실패 — 다른 영상을 고르게 한다.
   const prepareFailed = uploadError !== null && (uploadError === 'compress_failed' || !canRetryUpload(uploadError));
+  // 기다리던 영상이 다시 올려도 안 되는 것이면 기다리기를 그만두고 다른 영상을 고르게 한다.
+  const waiting = waitPanel && (uploadError === null || canRetryUpload(uploadError));
   useEffect(() => {
     if (videoId) exitLog.ready();
   }, [exitLog, videoId]);
@@ -237,15 +239,16 @@ export default function UploadScreen() {
     if (result === 'denied') await alert({ title: t('uploadFlow.hLater'), message: t('uploadFlow.laterDenied') });
     reasonRoute(() => router.dismissTo('/(tabs)'));
   };
-  const backBlocked = !leaving && (waitPanel || !!page || backStep !== null);
+  const backBlocked = !leaving && (waiting || !!page || backStep !== null);
   usePreventRemove(backBlocked, () => {
-    if (waitPanel) leaveWaiting();
+    if (waiting) leaveWaiting();
     else if (page) setPage(page === 'options' ? 'reason' : null);
     else if (backStep) setStep(backStep);
   });
   // 이 영상으로는 안 될 때(P3.27) — 영상을 버리고 고르기로 돌아간다. 앱에서 찍은 영상은 기기 복사본뿐이라 지우기 전에 사진첩에 남긴다
   // (11/4 S23 리뷰 「영상 몇 개 날리고」). 갤러리에서 고른 영상은 사진첩에 이미 있다.
   const pickOther = () => {
+    setWaitPanel(false);
     const pendingId = picked?.pendingId;
     const recorded = picked?.source === 'record' ? picked.uri : null;
     setPicked(null);
@@ -426,7 +429,7 @@ export default function UploadScreen() {
                 items={SESSION_PURPOSES.map((key) => ({
                   key, ...PURPOSE_ICON[key],
                   title: t(`upload.purpose.${key}`), sub: t(`upload.purposeSub.${key}`),
-                  phLabel: `upload_sessionPurpose${key}`,
+                  phLabel: `upload_purpose_${key}`,
                 }))}
                 value={purpose}
                 onPick={setPurpose}
@@ -434,20 +437,20 @@ export default function UploadScreen() {
             </View>
           </ScrollView>
           <View style={styles.bottom}>
-            <PrimaryButton label={t('upload.next')} phLabel="upload_sessionPurposenext" onPress={() => setStep('source')} />
+            <PrimaryButton label={t('upload.next')} phLabel="upload_purpose_next" onPress={() => setStep('source')} />
           </View>
         </View>
       )}
 
-      {step === 'source' && waitPanel && (
+      {step === 'source' && waiting && (
         <UploadWaitPanel error={uploadError} onLater={leaveWaiting} onRetry={waitRetry} />
       )}
 
-      {step === 'source' && !waitPanel && prepareFailed && (
+      {step === 'source' && !waiting && prepareFailed && (
         <UploadPrepareFailed error={uploadError} onRetry={waitRetry} onOther={pickOther} />
       )}
 
-      {step === 'source' && !waitPanel && !prepareFailed && (
+      {step === 'source' && !waiting && !prepareFailed && (
         <View style={styles.flex}>
           <ScrollView contentContainerStyle={styles.stepBody}>
             <CoachBubble

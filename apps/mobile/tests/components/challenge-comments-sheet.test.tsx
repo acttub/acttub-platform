@@ -305,6 +305,21 @@ describe('쓰기', () => {
     expect(screen.getByText('댓글 1')).toBeOnTheScreen();
   });
 
+  test('목록을 못 받은 채 댓글을 보내면 처음부터 다시 받아 다른 댓글도 보인다', async () => {
+    const created = comment('mine', { body: '힘내요', is_mine: true });
+    listComments.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ comments: [created, comment('a')], next_cursor: null });
+    createComment.mockResolvedValue(created);
+    await open({ count: 1 });
+    await screen.findByRole('button', { name: '다시 시도' });
+
+    await fireEvent.changeText(input(), '힘내요');
+    await fireEvent.press(sendButton());
+
+    expect(await screen.findByText('댓글 a')).toBeOnTheScreen();
+    expect(screen.getByText('힘내요')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
+  });
+
   test('목록을 받기 전에 보낸 댓글도 바로 보인다', async () => {
     listComments.mockReturnValue(new Promise(() => {}));
     createComment.mockResolvedValue(comment('new', { body: '먼저 씀', is_mine: true }));

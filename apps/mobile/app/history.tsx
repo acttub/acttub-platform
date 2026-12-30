@@ -95,7 +95,9 @@ export default function HistoryScreen() {
 
   // 돌아갈 곳이 없으면 홈('/')으로 — replace 는 탭 묶음을 하나 더 쌓아 navigate 로 간다(SOMA-1120).
   const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/'));
-  const roundTotal = groups.reduce((sum, g) => sum + g.ordinal_count, 0);
+  // 방금 숨긴 묶음은 줄처럼 숫자에서도 바로 뺀다.
+  const counted = filterGroups(groups, 'all');
+  const roundTotal = counted.reduce((sum, g) => sum + g.ordinal_count, 0);
 
   return (
     <Screen title={t('history.title')} edges={['top']} back={{ onPress: goBack, phLabel: 'history_back' }}>
@@ -112,7 +114,7 @@ export default function HistoryScreen() {
               <View style={styles.summary}>
                 <Stat value={firstLoad ? null : t('history.countTimes', { count: roundTotal })} label={t('history.statTotal')} />
                 <View style={styles.statDivider} />
-                <Stat value={firstLoad ? null : t('history.countItems', { count: groups.length })} label={t('history.statLines')} />
+                <Stat value={firstLoad ? null : t('history.countItems', { count: counted.length })} label={t('history.statLines')} />
               </View>
             )}
 

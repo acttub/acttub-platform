@@ -153,7 +153,10 @@ export default function ChallengePlayScreen() {
     isExpired: isCursorExpired,
     initial: tapped ? { items: [tapped], next: null } : null,
   });
-  const error = listError && !entries ? browseFailureMessage(browseFailure(listError)) : null;
+  const listFailure = listError ? browseFailureMessage(browseFailure(listError)) : null;
+  const error = entries ? null : listFailure;
+  // 누른 카드의 영상만 틀고 챌린지를 못 받았다. 대사도 다음 참여작도 없으니 까닭을 말하고 다시 받게 한다.
+  const openFailure = entries && !challenge ? listFailure : null;
   const patchEntry = (entryId: string, patch: Partial<FeedEntry>) =>
     setEntries((prev) => prev.map((e) => (e.id === entryId ? { ...e, ...patch } : e)));
 
@@ -161,7 +164,8 @@ export default function ChallengePlayScreen() {
     void refresh();
   }, [refresh]);
   const [active, setActive] = useState(0);
-  const [atEnd, setAtEnd] = useState(false);
+  /** 넘기다 끝에 닿은 자리. 목록이 늘면 끝이 아니다. */
+  const [endAt, setEndAt] = useState<number | null>(null);
   const [playing, setPlaying] = useState(true);
   // 소리는 켠 채로 튼다 — 연기 영상은 대사가 반이다. 끄고 싶으면 위의 스피커로 끈다.
   const [muted, setMuted] = useState(false);
@@ -171,6 +175,8 @@ export default function ChallengePlayScreen() {
   const [playFailed, setPlayFailed] = useState(false);
   /** 「다시 시도」를 누를 때마다 올라가 같은 참여작의 영상을 다시 받는다. */
   const [retryTick, setRetryTick] = useState(0);
+  /** 영상을 올릴 때 마지막으로 본 {@link retryTick}. 늘었으면 사용자가 다시 시도한 것이다. */
+  const retried = useRef(0);
   // 모자이크를 잠시 빼고 원본으로 보는 내 참여작(SOMA-809). 다른 참여작으로 넘기면 그 참여작은 모자이크본이다.
   const [originalFor, setOriginalFor] = useState<string | null>(null);
   const resumeAt = useRef(0);
@@ -242,7 +248,9 @@ export default function ChallengePlayScreen() {
       const source = sourceOf(entry, originalFor);
       setPlayFailed(!source);
       if (!source) return;
-      await load(source);
+      const again = retried.current !== retryTick;
+      retried.current = retryTick;
+      await load(source, again);
       if (!alive) return;
       if (resumeAt.current > 0) {
         seekTo(player, resumeAt.current);
@@ -328,7 +336,7 @@ export default function ChallengePlayScreen() {
       // 끝에 닿으면 다음 20개를 받고, 더 없으면 종료 안내를 보인다.
       if (next >= total - 2) {
         if (hasMore) void loadMore();
-        else if (next === total - 1) setAtEnd(true);
+        else if (next === total - 1) setEndAt(next);
       }
     },
     [entries, hasMore, loadMore, onPage],
@@ -589,6 +597,18 @@ export default function ChallengePlayScreen() {
             )}
           </View>
         </View>
+        {isActive && !playFailed && !!openFailure && (
+          <View style={styles.playFail}>
+            <DialogCard title={t('challenges.loadFailTitle')} message={openFailure}>
+              <DialogButtons
+                cancelLabel={t('challenges.playFailClose')}
+                onCancel={() => router.back()}
+                confirmLabel={t('common.retry')}
+                onConfirm={() => void refresh()}
+              />
+            </DialogCard>
+          </View>
+        )}
         {isActive && playFailed && (
           <View style={styles.playFail}>
             <DialogCard title={t('challenges.playFailTitle')} message={t('challenges.playFailSub')}>
@@ -663,7 +683,7 @@ export default function ChallengePlayScreen() {
           extraData={{ active, playing }}
         />
       )}
-      {atEnd && (
+      {!!challenge && !hasMore && endAt === (entries?.length ?? 0) - 1 && (
         <Toast
           icon="info"
           message={t('challenges.feedEnd')}

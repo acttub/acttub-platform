@@ -75,8 +75,9 @@ test('묶음을 최근 순으로 월별로 보여 주고 숨긴 묶음은 뺀다
   expect(await screen.findByText('카페 이별 장면')).toBeOnTheScreen();
   expect(listPracticeGroups).toHaveBeenCalledWith('all');
   expect(screen.getByText('연습 기록')).toBeOnTheScreen();
-  expect(screen.getByText('7회')).toBeOnTheScreen();
-  expect(screen.getByText('4개')).toBeOnTheScreen();
+  // 숨긴 묶음은 숫자에서도 뺀다.
+  expect(screen.getByText('6회')).toBeOnTheScreen();
+  expect(screen.getByText('3개')).toBeOnTheScreen();
   expect(screen.queryByText('숨긴 연습')).not.toBeOnTheScreen();
 
   const titles = screen.getAllByText(/카페 이별 장면|옥상 고백|장면 메모 없이 연습/).map((n) => n.props.children);
@@ -205,6 +206,7 @@ describe('묶음 ⋯ 메뉴', () => {
 
   test('기록에서 숨기기는 확인을 받은 뒤 묶음을 숨긴다', async () => {
     await openMenu('카페 이별 장면');
+    const before = Number(/^\d+/.exec(screen.getByText(/^\d+개$/).props.children)?.[0]);
     await fireEvent.press(screen.getByText('기록에서 숨기기'));
 
     expect(screen.getByText('이 연습을 기록에서 숨길까요?')).toBeOnTheScreen();
@@ -213,6 +215,7 @@ describe('묶음 ⋯ 메뉴', () => {
     await fireEvent.press(screen.getByText('숨기기'));
 
     await waitFor(() => expect(screen.queryByText('카페 이별 장면')).not.toBeOnTheScreen());
+    expect(screen.getByText(`${before - 1}개`)).toBeOnTheScreen();
     expect(patchPracticeGroup).toHaveBeenCalledWith('r-cafe', { hidden: true });
     expect(listPracticeGroups).toHaveBeenCalledTimes(1);
   });
