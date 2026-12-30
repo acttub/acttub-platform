@@ -23,8 +23,8 @@ case "$image" in
   api) paths=(apps/api) skip='^apps/api/(src/test/|scripts/|spec/|[^/]*\.md |gradlew\.bat |\.gitignore )' ;;
   # 루트 컨텍스트(.dockerignore)에서 apps/web/Dockerfile 이 COPY 하는 것. 웹 테스트·문서는 빌드에 쓰이지 않는다.
   web)
-    paths=(.dockerignore package.json pnpm-lock.yaml pnpm-workspace.yaml apps/web apps/api/src/main/resources/admissions/notices.json)
-    skip='^apps/web/(tests/|[^/]*\.md |\.gitignore )' ;;
+    paths=(.dockerignore package.json pnpm-lock.yaml pnpm-workspace.yaml apps/web packages/shared apps/api/src/main/resources/admissions/notices.json apps/api/spec/openapi.json)
+    skip='^(apps/web/(tests/|[^/]*\.md |\.gitignore )|packages/shared/tests/)' ;;
   # 루트 컨텍스트에서 apps/ops/Dockerfile 이 COPY 하는 것. 테스트(src/lib 의 *.test.ts)·vitest 설정·연기 시험(scripts/)·문서는
   # astro build 가 읽지 않는다. 테스트를 src/pages 에 두면 화면이 되므로 src/lib 의 것만 뺀다.
   ops)

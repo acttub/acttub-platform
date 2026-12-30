@@ -76,13 +76,13 @@ expect() {  # expect "<바뀌어야 할 이미지들>" <경로...> — 경로마
 }
 # 문서·테스트·모바일·CI·배포 설정은 이미지에 들어가지 않는다.
 expect "" CLAUDE.md docs .github/workflows/deploy.yml .github/actions apps/mobile deploy/home/compose.yml deploy/guard.sh \
-  apps/api/src/test apps/api/scripts apps/api/spec apps/api/CLAUDE.md apps/api/CONTRACT.md \
-  apps/web/tests apps/web/CLAUDE.md apps/web/ANALYTICS.md deploy/home/backup/tests \
+  apps/api/src/test apps/api/scripts apps/api/CLAUDE.md apps/api/CONTRACT.md \
+  apps/web/tests apps/web/CLAUDE.md apps/web/ANALYTICS.md packages/shared/tests packages/README.md deploy/home/backup/tests \
   apps/ops/scripts apps/ops/README.md apps/ops/CLAUDE.md apps/ops/vitest.config.ts apps/ops/src/lib/ads-host.test.ts
 expect api apps/api/src/main/java apps/api/src/main/resources/application.yml apps/api/build.gradle.kts \
   apps/api/modules/account/src/main/java apps/api/modules/account/build.gradle.kts apps/api/settings.gradle.kts apps/api/gradle/wrapper/gradle-wrapper.properties apps/api/gradlew apps/api/Dockerfile
 expect "api web" apps/api/src/main/resources/admissions/notices.json
-expect web apps/web/src apps/web/public apps/web/package.json apps/web/next.config.ts
+expect web apps/api/spec/openapi.json apps/web/src apps/web/public apps/web/package.json apps/web/next.config.ts packages/shared/src packages/shared/package.json
 expect "web ops" package.json pnpm-lock.yaml pnpm-workspace.yaml .dockerignore
 expect ops apps/ops/src apps/ops/src/lib/ads-host.ts apps/ops/public apps/ops/package.json apps/ops/astro.config.mjs apps/ops/Dockerfile
 expect backup deploy/home/backup/backup.py deploy/home/backup/Dockerfile deploy/home/backup/.dockerignore

@@ -104,7 +104,7 @@ check "api api_docs restore smoke" pull_request dev apps/api/src/test/resources/
 
 check "mobile ops smoke web" pull_request dev pnpm-lock.yaml
 check "mobile ops smoke web" pull_request dev package.json
-check "mobile ops smoke web" pull_request dev packages/x/package.json
+check "mobile ops smoke web" pull_request dev packages/shared/src/kst.ts
 check "mobile ops smoke web" pull_request dev infra/x
 check "mobile ops smoke web" pull_request dev .github/workflows/deploy.yml
 
@@ -118,6 +118,8 @@ check "api_docs" pull_request dev docs/deploy/DEPLOY-HOME.md
 # web·mobile 테스트·빌드가 읽는 다른 앱의 파일.
 check "api api_docs mobile smoke web" pull_request dev apps/api/spec/openapi.json
 check "api api_docs smoke web" pull_request dev apps/api/src/main/resources/admissions/notices.json
+check "api api_docs smoke web" pull_request dev apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRules.java
+check "api api_docs smoke web" pull_request dev apps/api/src/main/resources/consent-docs/privacy_policy.md
 check "mobile web" pull_request dev apps/mobile/app.json
 check "mobile web" pull_request dev apps/mobile/eas.json
 check "mobile" pull_request dev apps/mobile/app/other.tsx

@@ -165,6 +165,8 @@ jobs:
           # 키가 비면 계측이 꺼진 번들이 나갑니다. dev와 운영에 서로 다른 프로젝트 키를 넣어
           # 통계를 나눕니다. 개인정보처리방침에 PostHog 위탁이 발행되기 전에는 비워 둡니다(위 게이트).
           NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_KEY_WEB }}
+          # 네이버 웹 로그인의 Client ID(공개값). 비면 웹에 네이버 버튼이 나오지 않는다. 서버 NAVER_OAUTH_CLIENT_ID 와 같은 값이다.
+          NEXT_PUBLIC_NAVER_CLIENT_ID: ${{ vars.NAVER_CLIENT_ID_WEB }}
           # 웹 Pro 결제 화면(SOMA-818). dev·운영 모두 켠다. 실제 결제는 서버 BILLING_WEB_ENABLED 가 따로 연다 —
           # 서버가 닫혀 있으면 구독 버튼은 "준비 중" 안내만 내고 결제 창을 열지 않는다.
           NEXT_PUBLIC_BILLING_WEB_ENABLED: 'true'
@@ -180,6 +182,7 @@ jobs:
             NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN"
             NEXT_PUBLIC_SENTRY_ENV="$NEXT_PUBLIC_SENTRY_ENV"
             NEXT_PUBLIC_POSTHOG_KEY="$NEXT_PUBLIC_POSTHOG_KEY"
+            NEXT_PUBLIC_NAVER_CLIENT_ID="$NEXT_PUBLIC_NAVER_CLIENT_ID"
             NEXT_PUBLIC_BILLING_WEB_ENABLED="$NEXT_PUBLIC_BILLING_WEB_ENABLED"
             NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED="$NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED"
           )
