@@ -510,7 +510,7 @@ final class CoachReplyText {
         return java.util.List.copyOf(lines);
     }
 
-    private static final Pattern PRACTICE_LINE = Pattern.compile("(?i)연습용|practice lines?");
+    private static final Pattern PRACTICE_LINE = Pattern.compile("연습용|(?i:practice lines?)");
     private static final Pattern READING_LINE = Pattern.compile("(?m)^- 녹음 \\d+: \\S+ \"(.+)\"$");
     private static final Pattern TAKE_ACTION = Pattern.compile("[\"”」]\\s*에서\\s*(.+)$", Pattern.DOTALL);
 

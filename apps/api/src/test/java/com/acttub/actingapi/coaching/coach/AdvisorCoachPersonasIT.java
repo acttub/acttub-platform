@@ -10,8 +10,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** 자문위원 배정을 실제 사용자 행과 서버 폴더 모양의 시험 폴더로 본다. */
-@SpringBootTest(properties = {"JWT_SECRET=test-secret", "ACTTUB_ADVISORS_DIR=src/test/resources/admin/advisor-files"})
+/** 자문위원 배정을 실제 사용자 행과 시험용 목록으로 본다. */
+@SpringBootTest(properties = {"JWT_SECRET=test-secret", "acttub.advisors.folder=/admin/advisor-files"})
 class AdvisorCoachPersonasIT {
 
     @Autowired JdbcTemplate jdbc;
