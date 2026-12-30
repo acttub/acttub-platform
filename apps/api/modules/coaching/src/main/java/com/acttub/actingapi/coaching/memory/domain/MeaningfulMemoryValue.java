@@ -22,7 +22,7 @@ public final class MeaningfulMemoryValue {
 
     /** 없다는 말을 값으로 적은 것. 칸을 빼야 할 자리다. */
     private static final Pattern ABSENCE = Pattern.compile(
-            "^\\s*(없음|없다|없습니다|미정|해당\\s*없|알\\s*수\\s*없)|(특정|확인|언급)되지\\s*않(음|았음|았다|는다)[.\\s]*$");
+            "(?:^\\s*(없음|없다|없습니다|미정|해당\\s*없|알\\s*수\\s*없))|(?:(특정|확인|언급)되지\\s*않(음|았음|았다|는다)[.\\s]*$)");
 
     private MeaningfulMemoryValue() {
     }

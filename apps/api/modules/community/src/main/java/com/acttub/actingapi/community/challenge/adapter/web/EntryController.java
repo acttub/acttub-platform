@@ -129,7 +129,7 @@ class EntryController {
      * 되면 이 메서드도 지운다.
      */
     @Hidden
-    @RequestMapping(path = "/entries/{id}/ai-report", method = {RequestMethod.GET, RequestMethod.POST})
+    @RequestMapping(path = "/entries/*/ai-report", method = {RequestMethod.GET, RequestMethod.POST})
     void removedAiReport(HttpServletRequest request) {
         members.member(request);
         throw new ApiException(404, "ai_report_not_found");
