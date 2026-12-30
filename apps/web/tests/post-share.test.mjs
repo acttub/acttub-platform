@@ -40,7 +40,7 @@ test("잘못된 글 번호는 앱 받기로 보낸다", async () => {
 
 test("글 번호만 앱에 넘기고 스토어 이동 경로는 참여작과 구분한다", () => {
   const target = (os) => openInAppTarget(os, id, "https://acttub.com", "?comment=1", "post_share");
-  assert.deepEqual(target("ios"), { href: `actingapp://community-post/${id}`, fallback: "/go/ios/post_share" });
-  assert.equal(target("android").href, `intent://community-post/${id}#Intent;scheme=actingapp;package=com.acttub.app;S.browser_fallback_url=https%3A%2F%2Facttub.com%2Fgo%2Fandroid%2Fpost_share;end`);
+  assert.deepEqual(target("ios"), { href: `actingapp://community-post?id=${id}`, fallback: "/go/ios/post_share" });
+  assert.equal(target("android").href, `intent://community-post?id=${id}#Intent;scheme=actingapp;package=com.acttub.app;S.browser_fallback_url=https%3A%2F%2Facttub.com%2Fgo%2Fandroid%2Fpost_share;end`);
   assert.deepEqual(target(null), { href: "/app", fallback: null });
 });

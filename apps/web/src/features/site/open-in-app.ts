@@ -1,7 +1,7 @@
 import { downloadHrefFor, goHref, type MobileOs } from "@/lib/app-download/store-links";
 
-// 공유 종류에 맞는 앱 경로와 스토어 유입 자리를 함께 정한다.
-const ROUTES = { entry_share: "entry", post_share: "community-post" } as const;
+// 공유 종류에 맞는 앱 경로와 스토어 유입 자리를 함께 정한다. 앱의 글 상세는 번호를 ?id= 로 받는다(apps/mobile/app/community-post.tsx).
+const ROUTES = { entry_share: "entry/", post_share: "community-post?id=" } as const;
 export type ShareSurface = keyof typeof ROUTES;
 
 const APP_SCHEME = "actingapp";
@@ -9,7 +9,7 @@ const APP_SCHEME = "actingapp";
 const ANDROID_PACKAGE = "com.acttub.app";
 
 export function appShareUrl(id: string, surface: ShareSurface, scheme = APP_SCHEME): string {
-  return `${scheme}://${ROUTES[surface]}/${encodeURIComponent(id)}`;
+  return `${scheme}://${ROUTES[surface]}${encodeURIComponent(id)}`;
 }
 
 /**

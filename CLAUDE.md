@@ -18,7 +18,7 @@
 | `apps/mobile` | Expo 앱. npm/EAS로 자립하며 pnpm 워크스페이스 밖에 있습니다. |
 | `apps/ops` | 운영 대시보드(Astro, Node 서버). 읽기만 합니다([지침](apps/ops/CLAUDE.md)). |
 | `apps/pron` | 리딩 발음 채점 실험 서비스(파이썬). api만 내부망으로 부르고, compose의 `pron` 프로필로 dev·운영에 띄웁니다. 이 앱이 바뀐 PR에서 CI `smoke` 잡의 「pron 테스트」 단계가 테스트를 돌립니다([README](apps/pron/README.md)). |
-| `packages/*` | 실제 두 번째 사용처가 생긴 뒤에만 공유 패키지로 분리합니다. 웹과 앱이 함께 쓰는 규칙은 `packages/shared`에 한 벌만 둡니다([안내](packages/README.md)). |
+| `packages/*` | 실제 두 번째 사용처가 생긴 뒤에만 공유 패키지로 분리합니다. 웹과 앱이 함께 쓰는 규칙은 `packages/shared`로 모으고 있습니다([안내](packages/README.md)). |
 
 ## 조건부 정본
 

@@ -149,6 +149,7 @@ test("account.consent: 200 인데 목록이 아닌 답이 오면 화면이 깨�
     render(react.createElement(ConsentDocumentsPage));
     await settle();
     assert.ok(screen.getByRole("heading", { level: 1, name: "동의 문서를 불러오지 못했어요" }));
+    assert.match(screen.getByRole("alert").textContent, /잠시 뒤 다시 시도해 주세요/);
     cleanup();
   }
 });
