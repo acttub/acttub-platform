@@ -50,37 +50,6 @@ test("account.guest: 새 브라우저로 화면을 열기만 하면 게스트가
   }
 });
 
-test("account.guest: 처음 보호 기능을 쓰는 순간 게스트가 생기고 화면이 그것을 안다", async () => {
-  globalThis.fetch = async (url) =>
-    String(url) === "/v2/auth/guest"
-      ? jsonResponse(
-          {
-            access_token: "guest-access",
-            refresh_token: "guest-refresh",
-            token_type: "bearer",
-            expires_in: 1800,
-            user: { id: "guest-1", email: null, status: "active" },
-            account_type: "guest",
-          },
-          201,
-        )
-      : jsonResponse({ intent_id: "intent-1" }, 201);
-  const probe = mount(Probe);
-  try {
-    await react.act(async () => {
-      await apiFetch("/v2/videos/intents", { method: "POST", body: {} });
-    });
-
-    assert.equal(probe.latest.hasSession, true);
-    assert.equal(
-      window.localStorage.getItem("acttub.guest.refresh_token"),
-      "guest-refresh",
-    );
-  } finally {
-    probe.unmount();
-  }
-});
-
 test("account.guest: 서버가 갱신을 거절하면 게스트가 끝나고 화면은 다시 빈 상태다", async () => {
   setTokens(
     { access_token: "guest-access", refresh_token: "guest-refresh" },

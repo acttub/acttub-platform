@@ -5,7 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { SubscriptionCard } from "@/features/billing/subscription-card";
 import { fetchMe, logout, withdraw, type Me } from "@/lib/api/v2/auth";
-import { errorMessage } from "@/lib/api/v2/errors";
+import { ApiError, errorMessage } from "@/lib/api/v2/errors";
 import { fetchMyInquiries, type MyInquiry } from "@/lib/api/v2/support";
 import { memberProvider, setMemberTokens, getAccessToken, getRefreshToken, subscribeAuthChange } from "@/lib/auth/token-store";
 
@@ -13,7 +13,7 @@ import { PROVIDER_NAME, maskEmail } from "./account-format";
 import { InquiryList } from "./inquiry-list";
 import { loadMarketing, saveMarketing, type MarketingState } from "./marketing-consent";
 
-type Loaded = { kind: "member"; me: Me } | { kind: "error"; message: string };
+type Loaded = { kind: "member"; me: Me } | { kind: "error"; message: string; loginAgain: boolean };
 type Inquiries = { kind: "loading" } | { kind: "unavailable" } | { kind: "ready"; items: MyInquiry[] };
 
 const SECTION = "border-t border-[#edf0f3] pt-10";
@@ -23,6 +23,7 @@ export function AccountView() {
   // null = 아직 브라우저를 못 봤다(서버 그림), "" = 회원 아님, 그 밖 = 로그인한 제공자.
   const provider = useSyncExternalStore(subscribeAuthChange, () => memberProvider() ?? "", () => null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [withdrawn, setWithdrawn] = useState(false);
 
   useEffect(() => {
@@ -42,21 +43,19 @@ export function AccountView() {
         const refresh = getRefreshToken();
         if (access && refresh) setMemberTokens({ access_token: access, refresh_token: refresh }, { id: me.id, email: me.email, status: me.status, name: me.profile?.name ?? null }, provider);
       })
-      .catch((error) => !cancelled && setLoaded({ kind: "error", message: errorMessage(error, "계정 정보를 불러오지 못했어요.") }));
+      .catch((error) => {
+        if (cancelled) return;
+        // 잠깐의 실패에 다시 로그인하라고 하지 않는다. 로그인이 정말 풀린 401 만 로그인으로 보낸다.
+        setLoaded({
+          kind: "error",
+          message: errorMessage(error, "계정 정보를 불러오지 못했어요."),
+          loginAgain: error instanceof ApiError && error.status === 401,
+        });
+      });
     return () => {
       cancelled = true;
     };
-  }, [provider]);
-
-  if (provider === null || (provider !== "" && !loaded)) {
-    return (
-      <div aria-hidden="true" className="space-y-4">
-        <div className="h-7 w-24 animate-pulse rounded bg-[#e5e8eb]" />
-        <div className="h-32 animate-pulse rounded-[28px] bg-[#f2f4f6]" />
-        <div className="h-4 w-56 animate-pulse rounded bg-[#e5e8eb]" />
-      </div>
-    );
-  }
+  }, [provider, attempt]);
 
   if (provider === "" && withdrawn) {
     return (
@@ -80,25 +79,50 @@ export function AccountView() {
     );
   }
 
-  if (!loaded || loaded.kind === "error") {
+  // 아직 브라우저를 못 봤거나 계정을 불러오는 중이다.
+  if (provider === null || !loaded) {
+    return (
+      <div aria-hidden="true" className="space-y-4">
+        <div className="h-7 w-24 animate-pulse rounded bg-[#e5e8eb]" />
+        <div className="h-32 animate-pulse rounded-[28px] bg-[#f2f4f6]" />
+        <div className="h-4 w-56 animate-pulse rounded bg-[#e5e8eb]" />
+      </div>
+    );
+  }
+
+  if (loaded.kind === "error") {
     return (
       <section role="alert">
-        <p className="text-base">{loaded?.kind === "error" ? loaded.message : "계정 정보를 불러오지 못했어요."}</p>
-        <Link href="/login?next=/account" className="mt-3 inline-block font-semibold text-[#3182f6]">다시 로그인하기</Link>
+        <p className="text-base">{loaded.message}</p>
+        {loaded.loginAgain ? (
+          <Link href="/login?next=/account" className="mt-3 inline-block font-semibold text-[#3182f6]">다시 로그인하기</Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setLoaded(null);
+              setAttempt((n) => n + 1);
+            }}
+            className="mt-3 font-semibold text-[#3182f6]"
+          >
+            다시 시도하기
+          </button>
+        )}
       </section>
     );
   }
 
-  return <MemberAccount me={loaded.me} provider={provider} onError={(message) => setLoaded({ kind: "error", message })} />;
+  return <MemberAccount me={loaded.me} provider={provider} />;
 }
 
-function MemberAccount({ me, provider, onError }: { me: Me; provider: string; onError: (message: string) => void }) {
+function MemberAccount({ me, provider }: { me: Me; provider: string }) {
   const [inquiries, setInquiries] = useState<Inquiries>({ kind: "loading" });
   const [marketing, setMarketing] = useState<MarketingState>(null);
   const [marketingBusy, setMarketingBusy] = useState(false);
   const [marketingError, setMarketingError] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -138,13 +162,13 @@ function MemberAccount({ me, provider, onError }: { me: Me; provider: string; on
 
   async function doWithdraw() {
     setPending("탈퇴하는 중이에요");
+    setWithdrawError(null);
     try {
       await withdraw();
       window.location.assign("/account?withdrawn=1");
     } catch (error) {
       setPending(null);
-      setConfirming(false);
-      onError(errorMessage(error, "탈퇴하지 못했어요. 잠시 뒤 다시 시도해 주세요."));
+      setWithdrawError(errorMessage(error, "탈퇴하지 못했어요. 잠시 뒤 다시 시도해 주세요."));
     }
   }
 
@@ -210,6 +234,7 @@ function MemberAccount({ me, provider, onError }: { me: Me; provider: string; on
             </div>
           </div>
         )}
+        {withdrawError ? <p role="alert" className="mt-4 text-sm leading-6 text-[#f04452]">{withdrawError}</p> : null}
         {pending ? <p role="status" className="mt-4 text-sm font-semibold text-[#4e5968]">{pending}</p> : null}
       </section>
     </div>

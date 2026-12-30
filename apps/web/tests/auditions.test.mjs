@@ -8,7 +8,6 @@ import "./ts-module-loader.mjs";
 const React = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const {
-  kstDate,
   daysUntil,
   groupOf,
   groupCounts,
@@ -23,6 +22,7 @@ const {
   shortDate,
   EMPTY_AUDITION_FILTERS,
 } = await import("../src/features/auditions/audition-list.ts");
+const { kstDate } = await import("../src/lib/kst.ts");
 const { normalizeAuditions } = await import("../src/lib/api/v2/auditions.ts");
 const { readMarks, writeMarks } = await import("../src/features/auditions/marks.ts");
 const { AuditionsBody } = await import("../src/features/auditions/auditions-body.tsx");

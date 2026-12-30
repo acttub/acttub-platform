@@ -5,9 +5,9 @@ import { KeywordShell } from "@/features/keyword-pages/keyword-shell";
 
 import { GuideBody } from "./guide-body";
 import { MarkdownView } from "./markdown-view";
-import { formatPostDate } from "./posts";
 import {
   BLOG_CATEGORY_LABEL,
+  formatPostDate,
   type BlogAppCta,
   type BlogPost,
   type BlogPostSummary,

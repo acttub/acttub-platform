@@ -4,6 +4,7 @@ import { test } from "node:test";
 import "./ts-module-loader.mjs";
 
 const posts = await import("../src/features/blog/posts.ts");
+const { filterByCategory } = await import("../src/features/blog/types.ts");
 const { parseMarkdown, parseInline, safeUrl } = await import("../src/features/blog/markdown.ts");
 const { fetchApiPostSummaries, loadBlogPost, loadBlogSummaries } = await import("../src/lib/api/v2/blog.ts");
 const { renderToStaticMarkup } = await import("react-dom/server");
@@ -46,7 +47,7 @@ test("병합: slug 충돌이면 API 가 이기고 최신순이다", () => {
 
 test("분류 필터와 관련 글", () => {
   const all = posts.mergeSummaries([]);
-  const admissions = posts.filterByCategory(all, "admissions");
+  const admissions = filterByCategory(all, "admissions");
   assert.ok(admissions.length > 0 && admissions.every((p) => p.category === "admissions"));
   const rel = posts.relatedPosts(all[0], all);
   assert.ok(rel.length <= 3 && rel.every((p) => p.slug !== all[0].slug && p.category === all[0].category));

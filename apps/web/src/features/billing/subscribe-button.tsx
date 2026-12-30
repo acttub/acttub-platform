@@ -3,15 +3,21 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { startBillingCheckout } from "@/lib/api/v2/billing";
-import { PLAN_OPTIONS, type Plan, safeCheckoutUrl, startMessage, startOutcomeOf } from "./billing-flow";
+import { startBillingCheckout, type CheckoutPurpose } from "@/lib/api/v2/billing";
+import { PLAN_OPTIONS, type Plan, safeCheckoutUrl, startMessage, startOutcomeOf, won } from "./billing-flow";
+import { rememberCheckoutPurpose } from "./checkout-purpose";
 
 /**
  * 「Pro 구독하기」 (SOMA-818). 서버에서 일회용 카드 등록 창 주소를 받아 그 주소로 이동한다 — 카드는 토스 화면에서만 입력하고
  * 우리 페이지는 카드 정보를 받지 않는다. NEXT_PUBLIC_BILLING_WEB_ENABLED 빌드에서만 /pricing 이 이 버튼을 쓴다.
- * plan 을 주지 않으면 지금처럼 요금제 없이(서버가 월 구독으로) 연다.
+ * plan 을 주지 않으면 지금처럼 요금제 없이(서버가 월 구독으로) 연다. 내 계정의 「카드 바꾸기」도 purpose 만 바꿔 이 버튼을 쓴다.
  */
-export function SubscribeButton({ className, children, plan }: { className: string; children: React.ReactNode; plan?: Plan }) {
+export function SubscribeButton({ className, children, plan, purpose = "subscribe" }: {
+  className: string;
+  children: React.ReactNode;
+  plan?: Plan;
+  purpose?: CheckoutPurpose;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -21,18 +27,19 @@ export function SubscribeButton({ className, children, plan }: { className: stri
     setBusy(true);
     setMessage(null);
     try {
-      const checkout = await startBillingCheckout(plan ? { plan } : {});
+      const checkout = await startBillingCheckout({ purpose, plan });
       const url = safeCheckoutUrl(checkout.checkout_url);
       if (!url) {
         setMessage(startMessage({ kind: "error" }));
         return;
       }
+      rememberCheckoutPurpose(purpose);
       window.location.assign(url);
     } catch (error) {
       const outcome = startOutcomeOf(error);
       if (outcome.kind === "login_required") {
         // 문서를 새로 열면 광고로 들어온 표시(signup-utm)를 잃는다.
-        router.push("/login?next=/pricing");
+        router.push(purpose === "change_card" ? "/login?next=/account" : "/login?next=/pricing");
         return;
       }
       setMessage(startMessage(outcome));
@@ -87,7 +94,7 @@ export function PlanSubscribe({ className, children }: { className: string; chil
                   {option.label} 구독
                 </span>
                 <span className="mt-0.5 text-[17px] font-extrabold tracking-[-0.02em] text-[#191f28]">
-                  {option.label} {option.amount.toLocaleString("ko-KR")}원
+                  {option.label} {won(option.amount)}
                 </span>
               </label>
             );

@@ -9,8 +9,9 @@ import { test } from "node:test";
 const testsRoot = import.meta.dirname;
 
 const READS_FILE = /\breadFile(?:Sync)?\s*\(/;
-// 앱 소스를 가리키는 글자: "src", "src/…", "…/src/…", "….ts", "….tsx", next.config. import 하는 경로는 세지 않는다.
-const SOURCE_PATH = /["'`](?:src|src\/[^"'`\n]*|[^"'`\n]*\/src(?:\/[^"'`\n]*)?|[^"'`\n]*\.tsx?|[^"'`\n]*next\.config[^"'`\n]*)["'`]/;
+// 앱 소스를 가리키는 글자: "src", "src/…", "…/src/…", "….ts", "….tsx", next.config. import 하는 경로와
+// 서버 폴더(src/main)는 세지 않는다. 서버 자료와 자바 상수는 웹에서 import 할 수 없다.
+const SOURCE_PATH = /["'`](?:src|src\/[^"'`\n]*|[^"'`\n]*\/src(?!\/main\/)(?:\/[^"'`\n]*)?|[^"'`\n]*\.tsx?|[^"'`\n]*next\.config[^"'`\n]*)["'`]/;
 const IMPORTS = [/^\s*import\s[^;]*?from\s*["'`][^"'`]+["'`];?/gms, /^\s*import\s*["'`][^"'`]+["'`];?/gm, /\bimport\s*\(\s*["'`][^"'`]+["'`]\s*\)/g];
 
 // 소스 글을 읽는 것이 목적인 테스트. 줄 모양은 [파일, 만료일, 까닭]이다.
@@ -18,7 +19,6 @@ const ALLOWED = [
   ["product-language-guard.test.mjs", "2027-06-30", "금지어가 src 전체(주석·변수 이름 포함)에 없는지 훑는다. 동작이 아니라 글자 규칙이다."],
   ["seo-noindex-guard.test.mjs", "2027-06-30", "모든 page.tsx 가 noindex 메타데이터를 내보내는지 본다. 페이지를 하나씩 렌더하지 않고 파일 목록으로 본다."],
   ["v2-module-surface.test.mjs", "2027-06-30", "모듈이 내보내지 않는 내부 심볼이 소스에 있는지 본다. 내보내지 않은 것은 import 로 볼 수 없다."],
-  ["app-store-links.test.mjs", "2027-01-31", "규칙 뒤에 더한 페이지 소스 맞춤(a9907b0d9·5eea82312)이 남아 있다. 페이지를 렌더해 단언하는 테스트로 바꾼다."],
 ];
 
 export function readsSourceText(text) {
@@ -54,6 +54,8 @@ test("소스 글 읽기를 알아본다", () => {
   assert.ok(readsSourceText('const s = readFileSync(new URL("../next.config.ts", import.meta.url), "utf8");'));
   assert.ok(readsSourceText('readFileSync(path.join(appRoot, "src", "app", "page.tsx"), "utf8")'));
   assert.ok(readsSourceText('const s = readFileSync(join(root, "src/features/x.ts"), "utf8");'));
+  assert.ok(!readsSourceText('readFileSync(new URL("../../api/src/main/resources/a.md", import.meta.url), "utf8")'));
+  assert.ok(!readsSourceText('readFileSync(new URL("../../api/modules/billing/src/main/java/A.java", import.meta.url), "utf8")'));
   assert.ok(!readsSourceText('readFileSync(new URL("../ANALYTICS.md", import.meta.url), "utf8")'));
   assert.ok(!readsSourceText('readFileSync(path.join(repoRoot, "apps", "mobile", "app.json"), "utf8")'));
   assert.ok(!readsSourceText('await import("../src/lib/x.ts"); readFileSync(new URL("../ANALYTICS.md", import.meta.url));'));

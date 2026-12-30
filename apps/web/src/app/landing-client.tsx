@@ -8,16 +8,11 @@ import { useAppDownloadHref } from "@/features/app-download/app-download-button"
 import { HeroAppInstall } from "@/features/app-download/hero-app-install";
 import { StickyDownloadBar } from "@/features/app-download/sticky-download-bar";
 import { StoreBadges } from "@/features/app-download/store-badges";
+import { CANCEL_FAQ, MONTHLY_PRICE, WEB_PLAN_NOTE } from "@/features/billing/plan-copy";
 import { findFaq } from "@/features/help/help-content";
-import { LandingHeroB } from "@/features/site/landing-hero-b";
-import { DEFAULT_HERO_MEDIA, type HeroMedia } from "@/features/site/landing-hero-media";
 import { SiteFooter, SiteHeader } from "@/features/site/site-chrome";
-import {
-  trackLandingDownloadClick,
-  trackLandingVariantView,
-} from "@/lib/analytics/ga";
+import { trackLandingDownloadClick } from "@/lib/analytics/ga";
 import { APP_DOWNLOAD_ATTR, APP_DOWNLOAD_STORE_ATTR } from "@/lib/app-download/store-links";
-import type { LandingVariant } from "@/lib/landing-variant";
 
 /**
  * 공개 홈(/). 앱을 쓰게 하는 소개와, 웹이 공식 창구라는 것을 함께 보인다(SOMA-834 웹 개편 v2).
@@ -30,7 +25,7 @@ const HOME_FAQ = [
   "웹에서도 앱 계정으로 쓸 수 있나요?",
   "무료로 쓰다가 자동으로 유료가 되나요?",
   "어떤 영상을 올릴 수 있나요?",
-  "해지하면 바로 Pro를 못 쓰나요?",
+  CANCEL_FAQ.q,
   "리딩에는 어떤 대본을 넣을 수 있나요?",
 ] as const;
 
@@ -79,15 +74,7 @@ type Feature = {
   shotAlt: string;
 };
 
-export default function LandingClient({
-  variant = "a",
-  heroMedia = DEFAULT_HERO_MEDIA,
-}: {
-  variant?: LandingVariant;
-  /** B 첫 화면 휴대폰 안 영상. 서버(landing-page-view)가 public 에 있는 파일만 골라 넘긴다. */
-  heroMedia?: HeroMedia;
-}) {
-  const isB = variant === "b";
+export default function LandingClient() {
   const appSectionHref = useAppDownloadHref("landing_app_section");
   // 스크롤 뒤 구간 맞춤과 화면에 들어올 때 나타나기는 뺐다. 멈춘 뒤 페이지가 튀고 글이 늦게
   // 보인다는 QA(2026-11-27) 때문이다. 스크롤은 브라우저 기본 그대로, 내용은 처음부터 보인다.
@@ -96,27 +83,23 @@ export default function LandingClient({
     stripIntroParam();
   }, []);
 
-  // 어느 안이 보였는지, 어느 안에서 다운로드·웹 체험을 눌렀는지 GA4 에 남긴다(SOMA-918).
+  // 어느 자리에서 어느 스토어를 눌렀는지 GA4 에 남긴다.
   // 클릭은 문서 캡처 단계에서 듣는다 — 다운로드 가로채기 스크립트가 곧바로 이동시키기 전에 먼저 받는다.
   useEffect(() => {
-    trackLandingVariantView(variant);
     const onClick = (event: MouseEvent) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       const download = target.closest(`[${APP_DOWNLOAD_ATTR}]`);
-      if (download) {
-        const store = download.getAttribute(APP_DOWNLOAD_STORE_ATTR);
-        trackLandingDownloadClick(
-          variant,
-          download.getAttribute(APP_DOWNLOAD_ATTR) ?? "unknown",
-          store === "app_store" || store === "google_play" ? store : "auto",
-        );
-        return;
-      }
+      if (!download) return;
+      const store = download.getAttribute(APP_DOWNLOAD_STORE_ATTR);
+      trackLandingDownloadClick(
+        download.getAttribute(APP_DOWNLOAD_ATTR) ?? "unknown",
+        store === "app_store" || store === "google_play" ? store : "auto",
+      );
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, [variant]);
+  }, []);
 
   const features: Feature[] = [
     {
@@ -159,9 +142,6 @@ export default function LandingClient({
       <main>
         {/* 첫 화면과 아래 요약 줄을 한 구간으로 묶어 데스크톱에서 한 화면을 채운다. */}
         <div className="lg:flex lg:min-h-[calc(100dvh-72px)] lg:flex-col">
-          {isB ? (
-            <LandingHeroB media={heroMedia} />
-          ) : (
           <section id="hero" className="bg-gradient-to-b from-white to-[#f5f9ff] lg:flex lg:flex-1 lg:items-center">
             <div className="mx-auto flex w-full max-w-[1200px] flex-col items-center gap-12 px-5 pb-0 pt-10 sm:px-8 lg:flex-row lg:gap-16 lg:pb-16 lg:pt-[72px]">
               <div className="w-full flex-1">
@@ -189,7 +169,6 @@ export default function LandingClient({
               </div>
             </div>
           </section>
-          )}
 
           <div className="border-b border-[#edf0f3]">
             <ul className="mx-auto flex max-w-[1200px] flex-col items-center gap-2 px-5 py-6 text-[15px] font-semibold text-[#4e5968] sm:flex-row sm:justify-center sm:gap-14">
@@ -263,9 +242,9 @@ export default function LandingClient({
               <div className="rounded-3xl border-2 border-[#4880ee] bg-[#f5f9ff] p-6 sm:p-[30px]">
                 <h3 className="text-lg font-extrabold">Pro</h3>
                 <p className="mt-2 text-[34px] font-extrabold tracking-[-0.03em]">
-                  월 3,900원 <span className="text-base font-semibold text-[#6b7684]">부가세 포함</span>
+                  월 {MONTHLY_PRICE} <span className="text-base font-semibold text-[#6b7684]">부가세 포함</span>
                 </p>
-                <p className="text-[13.5px] text-[#6b7684]">웹은 월 구독 · 결제일부터 1개월마다 자동결제</p>
+                <p className="text-[13.5px] text-[#6b7684]">{WEB_PLAN_NOTE}</p>
                 <ul className="mt-5 divide-y divide-[#edf0f3] border-t border-[#edf0f3] text-[15.5px] text-[#333d4b]">
                   <li className="py-2.5">코칭 횟수 제한 없음</li>
                   <li className="py-2.5">리딩 대본 개수 제한 없음</li>

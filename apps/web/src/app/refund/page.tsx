@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { WEB_YEARLY_ENABLED } from "@/features/billing/billing-flow";
+import { CANCEL_KEEPS_PRO, MONTHLY_PRICE, REFUND_SUMMARY, YEARLY_PRICE } from "@/features/billing/plan-copy";
 import { BusinessInfo } from "@/features/business-info/business-info";
 import { ProTopBar } from "@/features/pricing/pro-ui";
 import { buildNoindexMetadata } from "@/lib/seo/site-metadata";
@@ -14,6 +15,7 @@ const RULES = [
   ["회사 잘못으로 이용하지 못해 해지할 때", "이용한 날짜만큼 빼고, 남은 금액의 10%를 더해서 환불 (최대 결제금액까지)", "bg-[#e8f3ff] text-[#191f28]"],
 ] as const;
 
+/** 약관의 계산 예시다. 요금이 바뀌면 아래 네 금액을 다시 계산한다. */
 const EXAMPLES = [
   ["쓰지 않고 7일 이내에 해지", "3,900원"],
   ["3일 이용 후 해지", "3,510원"],
@@ -29,17 +31,17 @@ const PAGE_SCOPE = WEB_YEARLY_ENABLED
   ? "ACTTUB 웹에서 직접 결제한 Pro 구독(월·연)에 적용하는 정책이에요. 앱에서 결제한 구독(월·연)은 4를 봐 주세요."
   : "ACTTUB 웹에서 직접 결제한 Pro 월 구독에 적용하는 정책이에요. 앱에서 결제한 구독(월·연)은 4를 봐 주세요.";
 const PRICE_SUMMARY = WEB_YEARLY_ENABLED
-  ? "구독료는 월 3,900원, 연 32,500원이며 부가세가 포함되어 있어요."
-  : "구독료는 월 3,900원이며 부가세가 포함되어 있어요.";
+  ? `구독료는 월 ${MONTHLY_PRICE}, 연 ${YEARLY_PRICE}이며 부가세가 포함되어 있어요.`
+  : `구독료는 월 ${MONTHLY_PRICE}이며 부가세가 포함되어 있어요.`;
 const PRICE_DETAIL = WEB_YEARLY_ENABLED
-  ? "구독료는 월 3,900원, 연 32,500원이며 부가세가 포함되어 있어요. 결제주기는 월 구독이 결제일부터 1개월(다음 달 같은 날까지), 연 구독이 결제일부터 1년(다음 해 같은 날까지)이에요."
-  : "구독료는 월 3,900원이며 부가세가 포함되어 있어요. 결제주기는 결제일부터 1개월(다음 달 같은 날까지)이에요.";
+  ? `구독료는 월 ${MONTHLY_PRICE}, 연 ${YEARLY_PRICE}이며 부가세가 포함되어 있어요. 결제주기는 월 구독이 결제일부터 1개월(다음 달 같은 날까지), 연 구독이 결제일부터 1년(다음 해 같은 날까지)이에요.`
+  : `구독료는 월 ${MONTHLY_PRICE}이며 부가세가 포함되어 있어요. 결제주기는 결제일부터 1개월(다음 달 같은 날까지)이에요.`;
 const DAILY_FEE = WEB_YEARLY_ENABLED
   ? "하루 이용료는 실제 결제금액을 그 결제주기의 전체 일수로 나눈 금액이에요. 전체 일수는 월 구독이 28~31일, 연 구독이 365일(2월 29일이 들어 있는 결제주기는 366일)이에요."
   : "하루 이용료는 실제 결제금액을 그 결제주기의 전체 일수로 나눈 금액이에요.";
 const APP_PLANS = WEB_YEARLY_ENABLED
-  ? "앱에서도 월 구독(3,900원)과 연 구독(32,500원)을 팔아요. 앱에서 결제한 구독(월·연)의 해지와 환불은 각 스토어 절차를 따라요."
-  : "앱에서는 월 구독(3,900원)과 연 구독(32,500원)을 팔아요. 연 구독은 앱에서만 팔고, 해지와 환불은 각 스토어 절차를 따라요.";
+  ? `앱에서도 월 구독(${MONTHLY_PRICE})과 연 구독(${YEARLY_PRICE})을 팔아요. 앱에서 결제한 구독(월·연)의 해지와 환불은 각 스토어 절차를 따라요.`
+  : `앱에서는 월 구독(${MONTHLY_PRICE})과 연 구독(${YEARLY_PRICE})을 팔아요. 연 구독은 앱에서만 팔고, 해지와 환불은 각 스토어 절차를 따라요.`;
 
 function Section({ id, no, title, children }: { id: string; no: number; title: string; children: ReactNode }) {
   return (
@@ -72,8 +74,8 @@ export default function RefundPage() {
           <p className="relative text-sm font-black text-[#8fbfff]">핵심 요약</p>
           <ul className="relative mt-4 grid gap-x-8 gap-y-4 text-base font-bold leading-7 sm:grid-cols-2">
             <li>{PRICE_SUMMARY}</li>
-            <li>언제든 다음 자동결제를 해지할 수 있어요. 자동결제만 해지하면 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요.</li>
-            <li>유료 기능을 쓰지 않았다면 결제 후 7일 이내에 전액 환불해요. 이용한 뒤에는 이용한 날짜만큼 빼고 환불해요.</li>
+            <li>언제든 다음 자동결제를 해지할 수 있어요. {CANCEL_KEEPS_PRO}</li>
+            <li>{REFUND_SUMMARY}</li>
             <li>요청 접수일부터 3영업일 이내에 환급을 처리해요.</li>
           </ul>
         </section>
@@ -82,7 +84,7 @@ export default function RefundPage() {
           <Section id="cancel-title" no={1} title="자동결제 해지와 즉시 종료는 달라요">
             <ul className="space-y-3 text-base font-bold leading-7 text-[#4e5968]">
               <li className="border-l-4 border-[#3182f6] pl-4">{PRICE_DETAIL}</li>
-              <li className="border-l-4 border-[#3182f6] pl-4">언제든 다음 자동결제를 해지할 수 있어요. 자동결제만 해지하면 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요.</li>
+              <li className="border-l-4 border-[#3182f6] pl-4">언제든 다음 자동결제를 해지할 수 있어요. {CANCEL_KEEPS_PRO}</li>
               <li className="border-l-4 border-[#3182f6] pl-4">즉시 이용 종료와 환불을 함께 요청하면 아래 기준에 따라 환불하고 해당 결제주기의 Pro 이용을 종료해요.</li>
               <li className="border-l-4 border-[#3182f6] pl-4">자동결제는 웹사이트 계정 화면이나 고객센터 메일로 해지할 수 있어요.</li>
               <li className="border-l-4 border-[#3182f6] pl-4">구독 해지는 회원 탈퇴와 별개예요. 웹에서 결제한 구독은 탈퇴하면 자동결제가 함께 해지되고 Pro 이용도 끝나요. 남은 기간의 환불은 아래 2의 기준으로 요청할 수 있어요.</li>

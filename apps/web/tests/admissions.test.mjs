@@ -16,6 +16,8 @@ const {
   normalizeAdmissions,
   hasNoCsatMinimum,
   cardBadge,
+  upcomingNotices,
+  summaryLine,
   groupTips,
   EMPTY_FILTERS,
 } = await import("../src/lib/api/v2/admissions.ts");
@@ -394,6 +396,35 @@ test("목록 배지는 다가오는 일정 → 마감 → 미정 → 준비 중 
   assert.deepEqual(cardBadge([], "2026-08-04"), { label: "정보 준비 중", tone: "muted" });
 });
 
+// 수시가 끝났어도 날짜를 모르는 공고(아직 요강이 안 나온 정시)가 남아 있으면 끝난 대학이 아니다.
+test("끝나지 않은 공고가 하나라도 있으면 배지는 마감이 아니라 일정 미정이다", () => {
+  const waiting = [
+    { id: "early", university_id: "u", apply_start: "2026-09-08", apply_end: "2026-09-11" },
+    { id: "regular", university_id: "u", apply_start: null, apply_end: null },
+  ];
+  assert.deepEqual(cardBadge(waiting, "2026-12-25"), { label: "일정 미정", tone: "muted" });
+});
+
+// 목록은 접수 시작일 순이라 앞에서 자르면 마감이 급한 대학을 놓친다.
+test("임박 칸은 남은 날 순서이고 대학마다 하나만 고른다", () => {
+  const universities = ["long", "two", "urgent"].map((id) => ({ id, name: id, admission_url: "x" }));
+  const notices = [
+    { id: "long-a", university_id: "long", apply_start: "2026-12-20", apply_end: "2027-01-20" },
+    { id: "long-b", university_id: "long", apply_start: "2026-12-20", apply_end: "2027-01-21" },
+    { id: "two-a", university_id: "two", apply_start: "2026-12-31", apply_end: "2027-01-10" },
+    { id: "urgent-a", university_id: "urgent", apply_start: "2027-01-04", apply_end: "2027-01-07" },
+    { id: "urgent-past", university_id: "urgent", apply_start: "2026-09-01", apply_end: "2026-09-05" },
+  ];
+  const today = "2027-01-05";
+  const groups = groupByUniversity({ updated_at: "x", disclaimer: "d", universities, notices }, today);
+
+  assert.deepEqual(
+    upcomingNotices(groups, today, 3).map(({ notice, remaining }) => [notice.id, remaining.days]),
+    [["urgent-a", 2], ["two-a", 5], ["long-a", 15]],
+  );
+  assert.deepEqual(upcomingNotices(groups, today, 1).map(({ notice }) => notice.id), ["urgent-a"]);
+});
+
 // 여러 공고가 섞이면 가장 임박한 것이 이긴다. 마감된 정시 때문에 수시 D-day가
 // 가려지면 안 된다.
 test("공고가 여럿이면 가장 임박한 일정을 쓴다", () => {
@@ -451,4 +482,35 @@ test("값을 모르는 대학·공고는 그 축의 필터에서 빠지고 선�
   assert.deepEqual(idsOf(filterGroups(groups, withFilters({ practicals: ["dance"] }))), ["gyeonggi-col"]);
   assert.deepEqual(availableFacets(blank), availableFacets(filterPayload));
   assert.equal(activeFilterCount(withFilters({ noCsatOnly: true, tracks: ["수시"] })), 2);
+});
+
+test("자료에 대학·공고 배열 자체가 없어도 빈 목록이 된다", () => {
+  const filled = normalizeAdmissions({ updated_at: "2026-08-04", disclaimer: "d" });
+  assert.deepEqual(filled, { updated_at: "2026-08-04", disclaimer: "d", universities: [], notices: [] });
+});
+
+test("꿀팁이 아예 없으면 묶음도 없고, 겹친 횟수를 모르는 팁은 한 번으로 센다", () => {
+  assert.deepEqual(groupTips(undefined), []);
+  const groups = groupTips([
+    { text: "모름", category: "place", source_type: "personal" },
+    { text: "둘", category: "place", source_type: "personal", corroborations: 2 },
+    { text: "또 모름", category: "place", source_type: "personal" },
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.label, g.items.map((t) => t.text)]),
+    [["고사장·이동", ["둘", "모름", "또 모름"]]],
+  );
+});
+
+test("오늘이 접수 마감일이면 배지는 D-DAY 다", () => {
+  const notices = [{ id: "a", university_id: "u", apply_start: "2026-09-08", apply_end: "2026-09-11" }];
+  assert.deepEqual(cardBadge(notices, "2026-09-11"), { label: "D-DAY", tone: "live" });
+});
+
+test("요약 줄은 실기 항목이 없는 공고를 건너뛰고 모르는 종목은 받은 이름 그대로 쓴다", () => {
+  const line = summaryLine([
+    { id: "a", university_id: "u", track: " 정시 ", apply_end: "2026-12-30" },
+    { id: "b", university_id: "u", track: null, practical_items: [{ category: "mime" }, { category: "song" }] },
+  ]);
+  assert.equal(line, "정시 · mime·노래 · 접수 12월");
 });

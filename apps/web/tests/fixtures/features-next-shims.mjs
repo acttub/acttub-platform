@@ -33,6 +33,7 @@ const router = { push: (href) => nav.pushed.push(href), replace: (href) => nav.p
 export const usePathname = () => nav.pathname;
 export const useSearchParams = () => new URLSearchParams(globalThis.location?.search ?? "");
 export const useRouter = () => router;
+export const notFound = () => { throw Object.assign(new Error("not found"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" }); };
 `),
 };
 

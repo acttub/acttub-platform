@@ -8,7 +8,7 @@ export { clearLoginExpired };
 
 /**
  * 루트 레이아웃에 한 번 놓는다. 회원 로그인이 풀렸을 때만 화면 위에 한 줄 안내를 띄운다.
- * 새 게스트로 몰래 이어 가지 않고, 다시 로그인하면 지금 화면으로 돌아온다.
+ * 다시 로그인하면 지금 화면으로 돌아온다.
  */
 export function LoginExpiredNoticeHost() {
   const expired = useSyncExternalStore(subscribeLoginExpired, isLoginExpired, () => false);

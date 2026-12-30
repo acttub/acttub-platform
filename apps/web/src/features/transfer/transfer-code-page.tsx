@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { useGuestSession } from "@/features/consent/use-guest-session";
-import { errorMessage, isGuestTransferred } from "@/lib/api/v2/errors";
+import { errorMessage } from "@/lib/api/v2/errors";
 import { requestTransferCode } from "@/lib/api/v2/guest-transfer";
 
 import {
@@ -49,10 +49,7 @@ export function TransferCodePage() {
       setNowMs(receivedAt);
       setIssued(issueTransferCode(response, receivedAt));
     } catch (cause) {
-      // 이미 옮겨진 게스트라면 루트의 "옮겼어요" 안내가 뜬다. 같은 말을 두 번 하지 않는다.
-      if (!isGuestTransferred(cause)) {
-        setError(errorMessage(cause, "코드를 받지 못했어요. 다시 시도해 주세요."));
-      }
+      setError(errorMessage(cause, "코드를 받지 못했어요. 다시 시도해 주세요."));
     } finally {
       setIssuing(false);
     }
@@ -75,10 +72,17 @@ export function TransferCodePage() {
 
       {!hasSession ? (
         <section className="mt-6 rounded-2xl bg-[#f9fafb] px-5 py-5">
-          <p className="text-[15px] font-bold text-[#333d4b]">아직 옮길 연습이 없어요</p>
-          <p className="mt-1.5 text-[14px] leading-[1.6] text-[#6b7684]">
-            이 브라우저에서 한 연습이 있으면 여기서 앱으로 옮길 수 있어요.
-          </p>
+          {error ? (
+            // 이미 앱으로 옮겼거나 끝난 게스트다. 토큰이 지워져 옮길 것이 없어졌으므로 까닭을 말한다.
+            <p role="alert" className="text-[15px] font-bold leading-[1.6] text-[#333d4b]">{error}</p>
+          ) : (
+            <>
+              <p className="text-[15px] font-bold text-[#333d4b]">아직 옮길 연습이 없어요</p>
+              <p className="mt-1.5 text-[14px] leading-[1.6] text-[#6b7684]">
+                이 브라우저에서 한 연습이 있으면 여기서 앱으로 옮길 수 있어요.
+              </p>
+            </>
+          )}
           <Link
             href="/app"
             className="mt-4 inline-flex h-11 items-center rounded-xl bg-[#3182f6] px-4 text-sm font-black text-white transition hover:bg-[#1b64da]"
@@ -155,7 +159,7 @@ export function TransferCodePage() {
         </ol>
         <ul className="mt-4 space-y-1.5 text-[13px] leading-[1.6] text-[#8b95a1]">
           <li>코드는 10분 동안 한 번만 쓸 수 있어요.</li>
-          <li>옮긴 뒤에는 이 브라우저의 연습이 앱으로 넘어가고, 웹에서는 새로 시작해요.</li>
+          <li>옮긴 뒤에는 이 브라우저의 연습이 앱으로 넘어가고, 웹에는 남지 않아요.</li>
         </ul>
         <Link
           href="/app"

@@ -1,5 +1,5 @@
 import { listConsentNotices } from "@/lib/api/v2/consents";
-import type { ConsentNotice } from "@/lib/api/v2/types";
+import type { ConsentNotice, ConsentNoticesResponse } from "@/lib/api/v2/types";
 
 // 개인정보 처리방침 공개 페이지(/privacy)가 그리는 것의 순수한 부분. 정본은 서버의
 // consent-docs/privacy_policy.md 이고 /terms 와 같은 GET /v2/consents/notices 로 받는다.
@@ -12,9 +12,12 @@ export class PrivacyPolicyMissingError extends Error {
   }
 }
 
+export function findPrivacyPolicy(response: ConsentNoticesResponse | null): ConsentNotice | null {
+  return response?.notices?.find((notice) => notice.type === "privacy_policy") ?? null;
+}
+
 export async function loadPrivacyPolicy(signal?: AbortSignal): Promise<ConsentNotice> {
-  const { notices } = await listConsentNotices({ signal });
-  const policy = notices.find((notice) => notice.type === "privacy_policy");
+  const policy = findPrivacyPolicy(await listConsentNotices({ signal }));
   if (!policy) throw new PrivacyPolicyMissingError();
   return policy;
 }

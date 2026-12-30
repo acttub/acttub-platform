@@ -11,7 +11,6 @@ const {
   buildKeywordArticleJsonLd,
   buildMobileApplicationJsonLd,
   buildOrganizationJsonLd,
-  buildSoftwareApplicationJsonLd,
   buildWebSiteJsonLd,
 } = await import("../src/lib/seo/json-ld.ts");
 
@@ -58,9 +57,8 @@ test("Organization은 고정 식별자와 공식 연락처를 제공한다", () 
   });
 });
 
-test("WebSite과 SoftwareApplication은 Organization 식별자를 publisher로 공유한다", () => {
+test("WebSite은 Organization 식별자를 publisher로 쓴다", () => {
   const website = buildWebSiteJsonLd(siteUrl);
-  const application = buildSoftwareApplicationJsonLd(siteUrl);
 
   assert.deepEqual(website, {
     "@context": "https://schema.org",
@@ -70,23 +68,6 @@ test("WebSite과 SoftwareApplication은 Organization 식별자를 publisher로 �
     alternateName: ["액터브", "엑터브"],
     url: `${siteUrl}/`,
     inLanguage: "ko",
-    publisher: { "@id": `${siteUrl}/#org` },
-  });
-  assert.deepEqual(application, {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "@id": `${siteUrl}/#app`,
-    name: "Acttub",
-    alternateName: ["액터브", "엑터브"],
-    url: `${siteUrl}/`,
-    description,
-    applicationCategory: "EducationalApplication",
-    operatingSystem: "Web",
-    offers: {
-      "@type": "Offer",
-      price: "0",
-      priceCurrency: "KRW",
-    },
     publisher: { "@id": `${siteUrl}/#org` },
   });
 });
@@ -192,7 +173,6 @@ test("JSON-LD 결과는 undefined 없이 직렬화된다", () => {
   const values = [
     buildOrganizationJsonLd(siteUrl),
     buildWebSiteJsonLd(siteUrl),
-    buildSoftwareApplicationJsonLd(siteUrl),
     ...buildMobileApplicationJsonLd(siteUrl),
     buildFaqPageJsonLd(AI_ACTING_COACHING, siteUrl),
     buildKeywordArticleJsonLd(AI_ACTING_COACHING, siteUrl),
@@ -255,7 +235,7 @@ test("입시 상세 WebPage는 수정일과 WebSite 식별자를 담는다", () 
   );
 });
 
-test("JsonLd는 값마다 JSON 그대로의 ld+json 스크립트를 순서대로 싣는다", async () => {
+test("JsonLd는 값마다 ld+json 스크립트 하나를 순서대로 싣는다", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { JsonLd } = await import("../src/lib/seo/json-ld-scripts.tsx");
@@ -266,7 +246,24 @@ test("JsonLd는 값마다 JSON 그대로의 ld+json 스크립트를 순서대로
 
   assert.equal(
     renderToStaticMarkup(React.createElement(JsonLd, { values })),
-    '<script type="application/ld+json">{"@id":"https://example.com/#a","name":"A & <B>"}</script>' +
+    '<script type="application/ld+json">{"@id":"https://example.com/#a","name":"A & \\u003cB>"}</script>' +
       '<script type="application/ld+json">{"@id":"https://example.com/#b","list":[1,"둘"]}</script>',
   );
+});
+
+test("구조화 데이터에 든 글자는 HTML 로 읽히지 않고, 읽은 값은 원래 글자 그대로다", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { JsonLd } = await import("../src/lib/seo/json-ld-scripts.tsx");
+  const { buildBlogItemListJsonLd } = await import("../src/lib/seo/json-ld.ts");
+  const title = "연기 연습</script><script>1</script><!--";
+  const values = [buildBlogItemListJsonLd([{ slug: "post", title }], siteUrl)];
+
+  const { document } = new JSDOM(renderToStaticMarkup(createElement(JsonLd, { values }))).window;
+
+  const scripts = [...document.querySelectorAll("script")];
+  assert.deepEqual(scripts.map((script) => script.type), ["application/ld+json"]);
+  assert.deepEqual(JSON.parse(scripts[0].textContent), JSON.parse(JSON.stringify(values[0])));
+  assert.ok(scripts[0].textContent.includes("연기 연습"));
 });

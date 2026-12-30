@@ -8,7 +8,7 @@ import { buildBlogArticleJsonLd, buildOrganizationJsonLd } from "@/lib/seo/json-
 import { JsonLd } from "@/lib/seo/json-ld-scripts";
 import { buildBlogPostMetadata } from "@/lib/seo/site-metadata";
 
-// Next 가 정적으로 읽어야 해서 숫자 그대로 둔다(lib/api/v2/blog.ts 의 BLOG_REVALIDATE_SECONDS 와 같은 값).
+// Next 가 정적으로 읽어야 해서 숫자 그대로 둔다(lib/api/v2/server-json.ts 의 SERVER_REVALIDATE_SECONDS 와 같은 값).
 export const revalidate = 300;
 
 type BlogPostPageProps = { params: Promise<{ slug: string }> };

@@ -1,6 +1,7 @@
 // 개인정보 처리방침 공개 페이지(/privacy). 스토어·푸터·앱이 가리키는 주소다. /terms 와 같은 고지
 // (GET /v2/consents/notices)를 받아 서버 정본(consent-docs/privacy_policy.md) 전문을 그대로 그린다.
-// 받는 동안은 스켈레톤, 못 받으면 빈 화면 대신 짧은 안내와 다시 시도.
+// 본문은 웹 서버가 받아 HTML에 싣는다. 못 실었으면 브라우저가 받고, 받는 동안은 스켈레톤, 그것도 실패하면
+// 빈 화면 대신 짧은 안내와 다시 시도.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
@@ -12,6 +13,8 @@ process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
 const { act, cleanup, render, screen, fireEvent } = await import("@testing-library/react");
 const { PrivacyPolicyPage } = await import("../src/features/consent/privacy-policy-page.tsx");
+const { default: PrivacyRoute } = await import("../src/app/privacy/page.tsx");
+const { renderToStaticMarkup } = await import("react-dom/server");
 const { loadPrivacyPolicy, PrivacyPolicyMissingError } = await import(
   "../src/features/consent/privacy-policy.ts"
 );
@@ -56,10 +59,41 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+test("웹 서버가 받은 본문을 HTML에 싣고, 브라우저는 다시 묻지 않는다", async () => {
+  const calls = serve([() => jsonResponse({ notices: [privacyPolicy] })]);
+
+  const page = await PrivacyRoute();
+  const html = renderToStaticMarkup(page);
+  assert.match(html, /<h1[^>]*>개인정보 처리방침<\/h1>/);
+  assert.ok(html.includes("수탁사와 위탁 업무를 적어요."));
+
+  render(page);
+  await settle();
+  assert.ok(screen.getByText("수탁사와 위탁 업무를 적어요."));
+  assert.deepEqual(calls, ["GET /v2/consents/notices"]);
+});
+
+test("웹 서버가 못 받으면: 이미지를 구울 때는 브라우저에 맡기고, 띄운 뒤에는 앞 페이지를 지키려 던진다", async () => {
+  serve([() => jsonResponse({ detail: "internal_server_error" }, 500)]);
+  const env = { NODE_ENV: process.env.NODE_ENV, NEXT_PHASE: process.env.NEXT_PHASE };
+  try {
+    process.env.NODE_ENV = "production";
+    process.env.NEXT_PHASE = "phase-production-build";
+    assert.equal((await PrivacyRoute()).props.initial, null);
+    delete process.env.NEXT_PHASE;
+    await assert.rejects(PrivacyRoute());
+  } finally {
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("처리방침 전문을 받아 그리고, 받는 동안에는 스켈레톤을 보인다", async () => {
   const calls = serve([() => jsonResponse({ notices: [privacyPolicy] })]);
 
-  render(react.createElement(PrivacyPolicyPage));
+  render(react.createElement(PrivacyPolicyPage, { initial: null }));
   const skeleton = screen.getByRole("status", { name: "개인정보 처리방침을 불러오는 중" });
   assert.equal(skeleton.getAttribute("aria-busy"), "true");
   assert.equal(screen.queryByText("수탁사와 위탁 업무를 적어요."), null);
@@ -83,7 +117,7 @@ test("못 받으면 빈 화면 대신 안내와 다시 시도를 보이고, 다�
     () => jsonResponse({ notices: [privacyPolicy] }),
   ]);
 
-  render(react.createElement(PrivacyPolicyPage));
+  render(react.createElement(PrivacyPolicyPage, { initial: null }));
   await settle();
 
   assert.ok(
@@ -103,7 +137,7 @@ test("응답에 처리방침이 없으면 빈 페이지 대신 실패로 다룬�
   serve([() => jsonResponse({ notices: [] })]);
   await assert.rejects(loadPrivacyPolicy(), PrivacyPolicyMissingError);
 
-  render(react.createElement(PrivacyPolicyPage));
+  render(react.createElement(PrivacyPolicyPage, { initial: null }));
   await settle();
   assert.ok(screen.getByRole("alert"));
   assert.ok(screen.getByRole("button", { name: "다시 시도하기" }));

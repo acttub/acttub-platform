@@ -11,7 +11,7 @@ test("정적 입시 데이터는 대학과 공고 전량을 읽는다", () => {
   const payload = loadAdmissionsStatic();
 
   assert.equal(payload.universities.length, 66);
-  assert.equal(payload.notices.length, 147);
+  assert.equal(payload.notices.length, 148);
   assert.ok(payload.updated_at);
 });
 

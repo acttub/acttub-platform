@@ -5,7 +5,6 @@ import Image from "next/image";
 import {
   APP_DOWNLOAD_ATTR,
   APP_DOWNLOAD_STORE_ATTR,
-  buildAppDownloadBootstrapScript,
   goHref,
   STORE_ORDER,
   type AppStore,
@@ -56,37 +55,30 @@ export function StoreBadges({
   const search = useCampaignSearch();
 
   return (
-    <>
-      {/* 키워드 페이지처럼 상위 페이지에 bootstrap이 없어도 배지보다 먼저 capture를 건다.
-          이미 상위에서 실행됐다면 스크립트 안의 전역 가드가 중복 리스너를 막는다. */}
-      <script
-        dangerouslySetInnerHTML={{ __html: buildAppDownloadBootstrapScript() }}
-      />
-      <div className={`flex flex-wrap items-center gap-3 ${className}`}>
-        {STORE_ORDER.map((store) => {
+    <div className={`flex flex-wrap items-center gap-3 ${className}`}>
+      {STORE_ORDER.map((store) => {
         const art = BADGE_ART[store];
 
-          return (
-            <a
-              key={store}
-              href={goHref(store, surface, search)}
-              {...{
-                [APP_DOWNLOAD_ATTR]: surface,
-                [APP_DOWNLOAD_STORE_ATTR]: store,
-              }}
-              className="inline-flex rounded-[10px] transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#3182f6]"
-            >
-              <Image
-                src={art.src}
-                alt={art.alt}
-                width={Math.round(height * art.aspect)}
-                height={height}
-                priority={size === "lg"}
-              />
-            </a>
-          );
-        })}
-      </div>
-    </>
+        return (
+          <a
+            key={store}
+            href={goHref(store, surface, search)}
+            {...{
+              [APP_DOWNLOAD_ATTR]: surface,
+              [APP_DOWNLOAD_STORE_ATTR]: store,
+            }}
+            className="inline-flex rounded-[10px] transition hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#3182f6]"
+          >
+            <Image
+              src={art.src}
+              alt={art.alt}
+              width={Math.round(height * art.aspect)}
+              height={height}
+              priority={size === "lg"}
+            />
+          </a>
+        );
+      })}
+    </div>
   );
 }

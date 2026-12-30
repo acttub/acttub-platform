@@ -36,9 +36,6 @@ const nextConfig: NextConfig = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
-  // rewrites 프록시가 API 응답을 기다리는 시간(배포의 `/v2`는 Next를 거치지 않아 로컬 개발에만 걸린다). Next 기본값
-  // 30초는 30초를 넘는 코치 답을 500으로 끊는다. 60초는 사용자 결정이다.
-  experimental: { proxyTimeout: 60_000 },
   async rewrites() {
     return [
       { source: "/v2/:path*", destination: `${apiOrigin}/v2/:path*` },
@@ -59,10 +56,21 @@ const nextConfig: NextConfig = {
       ...["/reading", "/reading/:path*", "/practice", "/practice/:path*", "/home", "/library", "/library/:path*", "/memory"].map(
         (source) => ({ source, destination: "/app", permanent: true as const }),
       ),
+      // 없앤 웹 체험 화면의 설치 링크. 그 자리 이름은 더 세지 않는다.
+      { source: "/go/:os/:surface(trial_bar|trial_done)/:source*", destination: "/app", permanent: true },
     ];
   },
   async headers() {
     return [
+      {
+        // 다른 사이트가 우리 화면을 자기 화면 속에 넣지 못하게 한다. 토스 카드 등록 창은 우리 화면 위에 뜨지만, 끝나면
+        // 우리 창 전체를 옮기므로 걸리지 않는다. nosniff 는 응답을 적힌 종류로만 읽게 한다.
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
       {
         source: "/fonts/pretendard/:path*",
         headers: [

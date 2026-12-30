@@ -88,7 +88,7 @@ test("Pro 구독하기 바로 아래에 해지·환불 기준을 짧게 알리�
 
   const pro = screen.getByRole("heading", { name: "Pro" }).closest("section");
   assert.equal(within(pro).getByRole("link", { name: "Pro 구독하기" }).getAttribute("href"), "/pg-review");
-  assert.match(pro.textContent, /이용한 뒤에는 이용한 날짜만큼 빼고 환불해요\./);
+  assert.match(pro.textContent, /7일이 지나면 이용한 날짜만큼 빼고, 남은 금액의 10%를 더 빼고 환불해요\./);
   assert.equal(screen.getByRole("link", { name: "해지·환불 정책 전문 →" }).getAttribute("href"), "/refund");
 });
 

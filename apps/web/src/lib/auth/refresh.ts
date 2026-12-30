@@ -26,15 +26,13 @@ async function refreshInsideLock(failedAccess?: string): Promise<string | null> 
       // 다른 탭이 먼저 회전에 성공했다. 저장된 새 access를 채택하고 세션을 끝내지 않는다.
       return getAccessToken();
     }
-    // 앱으로 옮겨진 게스트다. 새 게스트로 이어 가지 않게 사유를 그대로 던진다 —
-    // 공용 클라이언트는 null 이면 하려던 일을 새 게스트로 잇는다.
+    // 앱으로 옮겨진 게스트다. 화면이 "옮겼어요"라고 말하게 사유를 그대로 던진다.
     const rejection = responseError(response, payload);
     if (isGuestTransferred(rejection)) {
-      endGuestSession("transferred");
+      endGuestSession();
       throw rejection;
     }
-    // 웹 회원의 로그인이 풀렸다. 새 게스트로 몰래 이어 가지 않고 다시 로그인하라고 알린다 —
-    // null 을 돌려주면 공용 클라이언트가 하려던 일을 새 게스트로 잇는다.
+    // 웹 회원의 로그인이 풀렸다. 다시 로그인하라고 알린다.
     if (isMemberSession()) {
       clearTokens();
       markLoginExpired();

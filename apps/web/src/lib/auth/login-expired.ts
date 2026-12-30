@@ -1,9 +1,11 @@
-// 회원 로그인이 풀린 것을 이 탭에 남긴다(SOMA-834). 회원의 갱신이 거절되면 새 게스트를 만들지 않고
+import { browserStorage } from "../browser-storage";
+
+// 회원 로그인이 풀린 것을 이 탭에 남긴다(SOMA-834). 회원의 갱신이 거절되면
 // 이 표시를 세운다 — 화면은 "로그인이 풀렸어요" 안내를 띄운다. 다시 로그인하거나 닫으면 지운다.
 const KEY = "acttub.web.login_expired";
 export const LOGIN_EXPIRED_EVENT = "acttub:login-expired";
 
-const store = (): Storage | null => (typeof window === "undefined" ? null : window.sessionStorage);
+const store = () => browserStorage("sessionStorage");
 
 function announce(): void {
   if (typeof window === "undefined") return;
@@ -18,17 +20,17 @@ function announce(): void {
 }
 
 export function markLoginExpired(): void {
-  store()?.setItem(KEY, "1");
+  store().setItem(KEY, "1");
   announce();
 }
 
 export function clearLoginExpired(): void {
-  store()?.removeItem(KEY);
+  store().removeItem(KEY);
   announce();
 }
 
 export function isLoginExpired(): boolean {
-  return store()?.getItem(KEY) === "1";
+  return store().getItem(KEY) === "1";
 }
 
 export function subscribeLoginExpired(onChange: () => void): () => void {

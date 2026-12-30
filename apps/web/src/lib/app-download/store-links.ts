@@ -25,16 +25,16 @@ export const STORE_LINK_SURFACES = [
   "keyword_page",
   /** 참여작 공유 페이지(/e/<id>)의 "앱에서 보기". */
   "entry_share",
-  /** 웹 체험(SOMA-834 3차) 중 위쪽 띠의 「앱 받기」. */
-  "trial_bar",
-  /** 웹 체험이 끝난 화면의 「앱에서 이어서 하기」·QR. */
-  "trial_done",
   /** 입시 목록(/admissions)의 실기 연습 안내 칸 「앱에서 연습하기」. */
   "admissions_list",
   /** 학교 상세(/admissions/<id>)의 안내 칸과 모바일 고정 버튼 「앱에서 실기 연습하기」. */
   "admissions_detail",
 ] as const;
 export type StoreLinkSurface = (typeof STORE_LINK_SURFACES)[number];
+
+export function isStoreLinkSurface(value: string): value is StoreLinkSurface {
+  return (STORE_LINK_SURFACES as readonly string[]).includes(value);
+}
 
 /**
  * 다운로드 경로에서 전달하는 캠페인 값.
@@ -104,22 +104,22 @@ export const STORE_LINK_SOURCE_BASES = [
 export type StoreLinkSourceBase = (typeof STORE_LINK_SOURCE_BASES)[number];
 
 /** `utm_source` 원문(소문자) → 출처 칸. 목록에 없으면 `other`. */
-export const STORE_LINK_SOURCE_ALIASES: Readonly<Record<string, StoreLinkSourceBase>> = {
-  naver: "naver",
-  instagram: "instagram",
-  ig: "instagram",
-  facebook: "facebook",
-  fb: "facebook",
-  meta: "facebook",
-  google: "google",
-  kakao: "kakao",
-  kakaotalk: "kakao",
-  youtube: "youtube",
-  threads: "threads",
-  filmmakers: "filmmakers",
-  email: "email",
-  newsletter: "email",
-};
+const STORE_LINK_SOURCE_ALIASES: ReadonlyMap<string, StoreLinkSourceBase> = new Map([
+  ["naver", "naver"],
+  ["instagram", "instagram"],
+  ["ig", "instagram"],
+  ["facebook", "facebook"],
+  ["fb", "facebook"],
+  ["meta", "facebook"],
+  ["google", "google"],
+  ["kakao", "kakao"],
+  ["kakaotalk", "kakao"],
+  ["youtube", "youtube"],
+  ["threads", "threads"],
+  ["filmmakers", "filmmakers"],
+  ["email", "email"],
+  ["newsletter", "email"],
+]);
 
 /** 이 값이 `utm_medium`이면 유료 링크로 본다. */
 export const STORE_LINK_PAID_MEDIUMS = [
@@ -131,7 +131,7 @@ export const STORE_LINK_PAID_MEDIUMS = [
   "display",
 ] as const;
 
-export const STORE_LINK_SOURCES = STORE_LINK_SOURCE_BASES.flatMap((base) => [
+export const STORE_LINK_SOURCES = /* @__PURE__ */ STORE_LINK_SOURCE_BASES.flatMap((base) => [
   base,
   `${base}_ad`,
 ]) as readonly string[];
@@ -141,7 +141,7 @@ export function storeLinkSource(search: string): string | null {
   const params = storeCampaignParams(search);
   const source = params.get("utm_source")?.toLowerCase();
   if (!source) return null;
-  const base = STORE_LINK_SOURCE_ALIASES[source] ?? "other";
+  const base = STORE_LINK_SOURCE_ALIASES.get(source) ?? "other";
   const medium = params.get("utm_medium")?.toLowerCase() ?? "";
   const paid = (STORE_LINK_PAID_MEDIUMS as readonly string[]).includes(medium);
   return paid ? `${base}_ad` : base;
@@ -274,65 +274,3 @@ export const APP_DOWNLOAD_ATTR = "data-app-download";
 export const APP_DOWNLOAD_STORE_ATTR = "data-app-download-store";
 /** `/go`에서 최종 스토어 주소를 만드는 링크임을 알리는 표식. */
 export const APP_DOWNLOAD_FINAL_STORE_ATTR = "data-app-download-final-store";
-
-/**
- * 하이드레이션을 기다리지 않고 앱 다운로드 링크를 올바른 경로로 보내는 인라인 스크립트.
- *
- * 자동 다운로드 버튼, 스토어 배지, `/go`의 최종 링크를 같은 규칙으로 처리한다. 현재 URL의
- * UTM은 메모리에서 읽어 링크에만 싣고 localStorage, sessionStorage, cookie에는 저장하지
- * 않는다. React가 붙은 뒤에도 같은 순수 함수 규칙을 쓰며 테스트가 두 결과를 묶어 둔다.
- */
-export function buildAppDownloadBootstrapScript(): string {
-  return [
-    "(function(){",
-    'if(window.__acttubAppDownloadBootstrap)return;window.__acttubAppDownloadBootstrap=true;',
-    `var IOSC=${JSON.stringify(APP_STORE_CAMPAIGN_BASE_URL)},PT=${JSON.stringify(APP_STORE_PROVIDER_TOKEN)},CTMAX=${APP_STORE_CAMPAIGN_TOKEN_MAX_LENGTH},AND=${JSON.stringify(GOOGLE_PLAY_URL)};`,
-    `var ATTR=${JSON.stringify(APP_DOWNLOAD_ATTR)},STORE=${JSON.stringify(APP_DOWNLOAD_STORE_ATTR)},FINAL=${JSON.stringify(APP_DOWNLOAD_FINAL_STORE_ATTR)};`,
-    `var KEYS=${JSON.stringify(STORE_CAMPAIGN_PARAMS)},MAX=${STORE_CAMPAIGN_VALUE_MAX_LENGTH};`,
-    `var SRC=${JSON.stringify(STORE_LINK_SOURCE_ALIASES)},PAID=${JSON.stringify(STORE_LINK_PAID_MEDIUMS)};`,
-    "function os(u,t){",
-    'if(/Android/i.test(u))return"android";',
-    'if(/iPhone|iPad|iPod/i.test(u))return"ios";',
-    'if(/Macintosh/i.test(u)&&t>1)return"ios";',
-    "return null}",
-    "function safe(v){return v.length>0&&v.length<=MAX&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v)}",
-    "function campaign(search){",
-    'var input=new URLSearchParams(search||""),out=new URLSearchParams();',
-    "for(var i=0;i<KEYS.length;i++){var values=input.getAll(KEYS[i]);",
-    "for(var j=0;j<values.length;j++){if(safe(values[j])){out.set(KEYS[i],values[j]);break}}}",
-    "return out}",
-    'function query(search){var q=campaign(search).toString();return q?"?"+q:""}',
-    "function referrer(s,search){var p=campaign(search);",
-    'if(!p.has("utm_source"))p.set("utm_source","acttub_web");',
-    'if(!p.has("utm_medium"))p.set("utm_medium",s);return p.toString()}',
-    "function ct(s,search){var p=campaign(search);",
-    'var t=p.has("utm_campaign")?p.get("utm_campaign"):(p.has("utm_source")?p.get("utm_source"):"acttub_web")+"_"+(p.has("utm_medium")?p.get("utm_medium"):s);',
-    "return t.slice(0,CTMAX)}",
-    'function store(k,s,search){return k==="app_store"?IOSC+"?pt="+PT+"&ct="+ct(s,search)+"&mt=8":AND+"&referrer="+encodeURIComponent(referrer(s,search))}',
-    "function source(search){var p=campaign(search),v=(p.get(\"utm_source\")||\"\").toLowerCase();if(!v)return\"\";",
-    "var b=Object.prototype.hasOwnProperty.call(SRC,v)?SRC[v]:\"other\",m=(p.get(\"utm_medium\")||\"\").toLowerCase();",
-    "return \"/\"+b+(PAID.indexOf(m)>=0?\"_ad\":\"\")}",
-    'function go(k,s,search){return "/go/"+(k==="app_store"?"ios":"android")+"/"+s+source(search)+query(search)}',
-    'function href(a){var s=a.getAttribute(ATTR)||"",search=location.search||"";',
-    "var finalStore=a.getAttribute(FINAL);if(finalStore)return store(finalStore,s,search);",
-    "var fixedStore=a.getAttribute(STORE);if(fixedStore)return go(fixedStore,s,search);",
-    "var k=os(navigator.userAgent,navigator.maxTouchPoints||0);",
-    'if(!k)return "/app"+query(search);return store(k==="android"?"google_play":"app_store",s,search)}',
-    "function apply(){",
-    'var a=document.querySelectorAll("a["+ATTR+"]");',
-    "for(var i=0;i<a.length;i++)a[i].setAttribute(\"href\",href(a[i]))}",
-    'document.addEventListener("click",function(e){',
-    "var n=e.target,a=null;",
-    "while(n&&n.nodeType===1){if(n.hasAttribute&&n.hasAttribute(ATTR)){a=n;break}n=n.parentNode}",
-    "if(!a)return;var h=href(a);if(!h)return;a.setAttribute(\"href\",h);",
-    "if(e.defaultPrevented)return;",
-    "if(e.button!==undefined&&e.button!==0)return;",
-    "if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;",
-    'if(a.getAttribute("target")==="_blank"||a.hasAttribute("download"))return;',
-    "e.preventDefault();location.href=h",
-    "},true);",
-    "apply();",
-    'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",apply)',
-    "})()",
-  ].join("");
-}

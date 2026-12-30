@@ -56,7 +56,7 @@ export function signup(signupToken: string, decisions: SignupDecision[], utm: Si
 }
 
 export async function fetchMe(): Promise<Me> {
-  const { data } = await apiFetch<Me>("/v2/me", { startGuest: false, consentPrompt: false });
+  const { data } = await apiFetch<Me>("/v2/me", { consentPrompt: false });
   return data;
 }
 
@@ -68,7 +68,6 @@ export async function logout(): Promise<void> {
       await apiFetch<void>("/v2/auth/logout", {
         method: "POST",
         body: { refresh_token: refresh },
-        startGuest: false,
         consentPrompt: false,
       });
     }
@@ -79,6 +78,6 @@ export async function logout(): Promise<void> {
 
 /** 회원 탈퇴(DELETE /v2/me). 다시 불러도 같은 응답이다. 끝나면 브라우저 토큰을 지운다. */
 export async function withdraw(): Promise<void> {
-  await apiFetch<unknown>("/v2/me", { method: "DELETE", startGuest: false, consentPrompt: false });
+  await apiFetch<unknown>("/v2/me", { method: "DELETE", consentPrompt: false });
   clearTokens();
 }

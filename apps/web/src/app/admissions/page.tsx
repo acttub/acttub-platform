@@ -15,7 +15,7 @@ export const metadata = buildAdmissionsIndexMetadata();
 
 export default function Page() {
   // 목록에 필요한 값만 넘긴다 — 넘긴 값이 통째로 HTML에 실린다(admissions-static 참고).
-  const initial = toAdmissionsListPayload(loadAdmissionsStatic());
+  const payload = toAdmissionsListPayload(loadAdmissionsStatic());
   const jsonLdValues = [
     buildAdmissionsBreadcrumbJsonLd(),
     buildOrganizationJsonLd(),
@@ -24,7 +24,7 @@ export default function Page() {
   return (
     <>
       <JsonLd values={jsonLdValues} />
-      <AdmissionsPage initial={initial} />
+      <AdmissionsPage payload={payload} />
     </>
   );
 }

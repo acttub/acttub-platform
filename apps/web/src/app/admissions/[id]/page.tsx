@@ -38,18 +38,18 @@ export default async function Page({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const initial = loadUniversityAdmissionsStatic(id);
-  if (!initial) notFound();
+  const payload = loadUniversityAdmissionsStatic(id);
+  if (!payload) notFound();
 
-  const university = initial.universities[0];
-  const pageMetadata = buildUniversityAdmissionsMetadata(initial);
+  const university = payload.universities[0];
+  const pageMetadata = buildUniversityAdmissionsMetadata(payload);
   const description = String(pageMetadata.description);
   const jsonLdValues = [
     buildAdmissionsWebPageJsonLd({
       id,
       name: `${university.name} 연기 입시 정보`,
       description,
-      updatedAt: initial.updated_at,
+      updatedAt: payload.updated_at,
     }),
     buildAdmissionsBreadcrumbJsonLd(university),
     buildOrganizationJsonLd(),
@@ -59,8 +59,7 @@ export default async function Page({
     <>
       <JsonLd values={jsonLdValues} />
       <UniversityDetailPage
-        universityId={id}
-        initial={initial}
+        payload={payload}
         latestYear={latestAdmissionYear(loadAdmissionsStatic().notices)}
       />
     </>

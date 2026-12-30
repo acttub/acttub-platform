@@ -14,13 +14,7 @@ type Posting = Pick<
   "id" | "title" | "category" | "source_name" | "pay_text" | "apply_end" | "posted_on"
 >;
 
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
-
-/** 한국 시간의 오늘. 공고 날짜가 전부 KST라 기기 시간대가 아니라 KST로 자른다. */
-export function kstDate(now: Date = new Date()): string {
-  return new Date(now.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
-}
 
 /** target까지 남은 날. 오늘이면 0, 지났으면 음수, 날짜가 없거나 못 읽으면 null. */
 export function daysUntil(target: string | null | undefined, today: string): number | null {

@@ -1,4 +1,4 @@
-import { SiteLink } from "@/features/site/site-link";
+import Link from "next/link";
 
 import { StoreBadges } from "@/features/app-download/store-badges";
 import { ClosingCta, KeywordShell } from "@/features/keyword-pages/keyword-shell";
@@ -6,7 +6,6 @@ import type {
   KeywordBlock,
   KeywordPageContent,
 } from "@/features/keyword-pages/types";
-
 
 function Block({ block }: { block: KeywordBlock }) {
   if (block.kind === "p") return <p>{block.text}</p>;
@@ -43,13 +42,13 @@ function StartLinks({ className = "" }: { className?: string }) {
       {/* 웹에서는 코칭·리딩을 하지 않는다(SOMA-1087). 앱 설치가 주 버튼이다. */}
       <p className="mb-3 font-black text-[#191f28]">앱에서 무료로 시작해요</p>
       <StoreBadges surface="keyword_page" />
-      <SiteLink
+      <Link
         href="/signup"
         prefetch={false}
         className="mt-4 font-black text-[#3182f6] underline decoration-2 underline-offset-4"
       >
         무료로 가입하기 →
-      </SiteLink>
+      </Link>
     </div>
   );
 }
@@ -73,9 +72,9 @@ export function KeywordPageView({ content }: { content: KeywordPageContent }) {
           <p className="font-black">목차</p>
           <ol className="mt-4 space-y-3 text-[#4e5968]">
             <li>
-              <SiteLink href="/blog" className="font-bold hover:text-[#3182f6]">
+              <Link href="/blog" className="font-bold hover:text-[#3182f6]">
                 연기 연습 가이드
-              </SiteLink>
+              </Link>
             </li>
             {content.sections.map((section) => (
               <li key={section.id}>
@@ -124,9 +123,9 @@ export function KeywordPageView({ content }: { content: KeywordPageContent }) {
           <ul className="mt-4 space-y-3">
             {content.related.map((link) => (
               <li key={link.href}>
-                <SiteLink href={link.href} className="font-bold text-[#3182f6] hover:underline">
+                <Link href={link.href} className="font-bold text-[#3182f6] hover:underline">
                   {link.label} →
-                </SiteLink>
+                </Link>
               </li>
             ))}
           </ul>

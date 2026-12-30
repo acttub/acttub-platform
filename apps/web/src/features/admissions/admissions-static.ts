@@ -28,15 +28,15 @@ export function loadAdmissionsStatic(): AdmissionsResponse {
 /**
  * 목록 화면(`/admissions`)에 넘길 만큼만 남긴다.
  *
- * 목록은 클라이언트 컴포넌트라 `initial`로 넘긴 값이 통째로 HTML 안에 JSON으로 실린다.
+ * 목록은 클라이언트 컴포넌트라 `payload`로 넘긴 값이 통째로 HTML 안에 JSON으로 실린다.
  * 원본 전량(약 790KB)을 넘겼더니 HTML이 870KB인데 보이는 글은 3천 자뿐이라, 구글이
  * 읽어 가고도 색인을 거절했다(2026-09-24 "크롤링됨 - 현재 색인 안 됨").
  *
  * 남기는 것은 목록·필터·정렬·카드가 실제로 읽는 값뿐이다 — 대학 이름·지역·캠퍼스·설립형태,
  * 공고의 학과·전형·계열·접수 기간·수능 최저, 실기 종목(category), 학년도별 결과 탭이 쓰는
  * 결과 숫자 여섯 개와 같은 해 결과를 가르는 구분(segment). 팁·결과 근거·일정·과제 설명 같은
- * 상세 전용 값은 대학 상세 페이지가 자기 몫만 싣는다. 클라이언트가 API 응답을 받으면
- * 이 값은 전량으로 바뀌므로 목록 동작은 달라지지 않는다(`tests/admissions-list-payload`).
+ * 상세 전용 값은 대학 상세 페이지가 자기 몫만 싣는다. 원본으로 그린 목록과 결과가 같은지는
+ * `tests/admissions-list-payload`가 본다.
  */
 export function toAdmissionsListPayload(
   payload: AdmissionsResponse,
@@ -71,6 +71,7 @@ export function toAdmissionsListPayload(
         "screening",
         "apply_start",
         "apply_end",
+        "practical_date",
         "csat_minimum",
       ] as const),
       // 실기 종목 필터와 요약 줄은 category만 본다.

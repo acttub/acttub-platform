@@ -28,6 +28,7 @@ registerHooks({
 
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { APP_DOWNLOAD_BOOTSTRAP } = await import("../src/lib/app-download/bootstrap.generated.ts");
 const { default: RootLayout, metadata: rootMetadata } = await import("../src/app/layout.tsx");
 const { default: GlobalError } = await import("../src/app/global-error.tsx");
 const { default: NotFound, metadata: notFoundMetadata } = await import("../src/app/not-found.tsx");
@@ -96,6 +97,16 @@ test("루트 레이아웃은 한국어 문서에 자식 화면을 싣는다", ()
   assert.match(markup, /^<html lang="ko"/);
   assert.match(markup, /<p>본문<\/p><\/body><\/html>$/);
   assert.equal(rootMetadata.metadataBase.href, "https://acttub.com/");
+});
+
+test("앱 다운로드 링크 스크립트는 모든 화면의 <head> 에 한 번 실린다", () => {
+  const markup = renderToStaticMarkup(
+    react.createElement(RootLayout, null, react.createElement("p", null, "본문")),
+  );
+  const [head, body] = markup.split("</head>");
+
+  assert.equal(head.split(`<script>${APP_DOWNLOAD_BOOTSTRAP}</script>`).length, 2);
+  assert.ok(!body.includes(APP_DOWNLOAD_BOOTSTRAP));
 });
 
 test("마지막 오류 화면은 에러를 Sentry 에 보내고, 다시 열기를 누르면 reset 을 부른다", () => {

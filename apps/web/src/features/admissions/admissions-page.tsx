@@ -7,23 +7,20 @@ import {
   activeFilterCount,
   availableFacets,
   cardBadge,
-  countdown,
   filterGroups,
-  getAdmissions,
   groupByUniversity,
   DISCIPLINE_LABEL,
   EMPTY_FILTERS,
   PRACTICAL_LABEL,
   summaryLine,
+  upcomingNotices,
   type AdmissionFilters,
   type AdmissionNotice,
   type AdmissionUniversity,
   type AdmissionsResponse,
 } from "@/lib/api/v2/admissions";
-import { useResource } from "@/lib/react/use-resource";
 import { SiteLayout } from "@/features/site/site-chrome";
 
-import { answeredAdmissions } from "./answered";
 import {
   latestAdmissionYear,
   resultYears,
@@ -31,25 +28,19 @@ import {
   type YearResultRow,
 } from "./by-year";
 import { PracticeCallout } from "./practice-callout";
-import { StatusLine } from "./status-line";
+import { useToday } from "./use-today";
 
 const TYPE_LABEL: Record<string, string> = {
   univ: "4년제",
   college: "전문대",
 };
 
-export function AdmissionsPage({ initial }: { initial: AdmissionsResponse }) {
-  const admissions = useResource(
-    "admissions",
-    (_, signal) => getAdmissions({ signal }),
-    "입시 정보를 불러오지 못했어요.",
-  );
+export function AdmissionsPage({ payload }: { payload: AdmissionsResponse }) {
+  const today = useToday();
   const [filters, setFilters] = useState<AdmissionFilters>(EMPTY_FILTERS);
   const [filterOpen, setFilterOpen] = useState(false);
   /** "notices" = 올해 모집 목록, 숫자 = 그 학년도 입시결과 */
   const [view, setView] = useState<"notices" | number>("notices");
-
-  const { payload, today } = answeredAdmissions(admissions, initial);
 
   const groups = useMemo(
     () => groupByUniversity(payload, today),
@@ -89,13 +80,7 @@ export function AdmissionsPage({ initial }: { initial: AdmissionsResponse }) {
         : [...was[axis], value],
     }));
 
-  // 마감이 가까운 순으로 이미 정렬돼 있다. 맨 앞 셋만 크게 띄운다.
-  const upcoming = groups
-    .flatMap(({ university, notices }) =>
-      notices.map((notice) => ({ university, notice })),
-    )
-    .filter(({ notice }) => today && countdown(notice, today))
-    .slice(0, 3);
+  const upcoming = today ? upcomingNotices(groups, today, 3) : [];
 
   return (
     <SiteLayout>
@@ -159,37 +144,26 @@ export function AdmissionsPage({ initial }: { initial: AdmissionsResponse }) {
           ⓘ {payload.disclaimer}
         </p>
 
-        {admissions.state === "failed" && (
-          <StatusLine tone="error">{admissions.message}</StatusLine>
-        )}
-
         <>
           {upcoming.length > 0 && (
             <section className="mt-6">
               <h2 className="text-[13px] font-black text-[#8b95a1]">다가오는 마감</h2>
               <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-                {upcoming.map(({ university, notice }) => {
-                  const remaining = countdown(notice, today as string);
-                  return (
-                    <div
-                      key={notice.id}
-                      className="min-w-[168px] flex-1 rounded-2xl bg-[#191f28] px-4 py-3 text-white"
-                    >
-                      <p className="text-[11px] font-bold text-[#b0b8c1]">
-                        {remaining?.label}
-                      </p>
-                      <p className="mt-0.5 text-[22px] font-black leading-none">
-                        D-{remaining?.days === 0 ? "DAY" : remaining?.days}
-                      </p>
-                      <p className="mt-2 truncate text-[12px] font-black">
-                        {university.name}
-                      </p>
-                      <p className="truncate text-[11px] font-semibold text-[#b0b8c1]">
-                        {notice.department ?? ""}
-                      </p>
-                    </div>
-                  );
-                })}
+                {upcoming.map(({ university, notice, remaining }) => (
+                  <div
+                    key={notice.id}
+                    className="min-w-[168px] flex-1 rounded-2xl bg-[#191f28] px-4 py-3 text-white"
+                  >
+                    <p className="text-[11px] font-bold text-[#b0b8c1]">{remaining.label}</p>
+                    <p className="mt-0.5 text-[22px] font-black leading-none">
+                      D-{remaining.days === 0 ? "DAY" : remaining.days}
+                    </p>
+                    <p className="mt-2 truncate text-[12px] font-black">{university.name}</p>
+                    <p className="truncate text-[11px] font-semibold text-[#b0b8c1]">
+                      {notice.department ?? ""}
+                    </p>
+                  </div>
+                ))}
               </div>
             </section>
           )}

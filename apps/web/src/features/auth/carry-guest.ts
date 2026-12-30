@@ -1,6 +1,7 @@
 import { apiFetch } from "@/lib/api/v2/client";
 import { ApiError } from "@/lib/api/v2/errors";
 import { postAuth } from "@/lib/auth/auth-request";
+import { browserStorage } from "@/lib/browser-storage";
 import { ACTTUB_CLIENT, API_BASE_URL } from "@/lib/config/env";
 import {
   getAccessToken,
@@ -18,10 +19,10 @@ const BACKUP_KEY = "acttub.web.guest_backup";
 
 export type CarryOutcome = "none" | "moved" | "failed";
 
-const store = (): Storage | null => (typeof window === "undefined" ? null : window.localStorage);
+const store = () => browserStorage("localStorage");
 
 function readBackup(): TokenPair | null {
-  const raw = store()?.getItem(BACKUP_KEY);
+  const raw = store().getItem(BACKUP_KEY);
   if (!raw) return null;
   try {
     const pair = JSON.parse(raw) as TokenPair;
@@ -37,7 +38,7 @@ export function backupGuestBeforeLogin(): void {
   const access = getAccessToken();
   const refresh = getRefreshToken();
   if (!access || !refresh) return;
-  store()?.setItem(BACKUP_KEY, JSON.stringify({ access_token: access, refresh_token: refresh }));
+  store().setItem(BACKUP_KEY, JSON.stringify({ access_token: access, refresh_token: refresh }));
 }
 
 async function guestTransferCode(backup: TokenPair): Promise<string | null> {
@@ -51,16 +52,16 @@ async function guestTransferCode(backup: TokenPair): Promise<string | null> {
     const renewed = await postAuth("/v2/auth/refresh", "토큰 갱신", { refresh_token: backup.refresh_token });
     if (!renewed.response.ok) {
       // 게스트가 이미 끝났다(옮겨졌거나 닫혔다). 다시 닿을 수 없으니 보관본도 지운다.
-      if (renewed.response.status === 401 || renewed.response.status === 422) store()?.removeItem(BACKUP_KEY);
+      if (renewed.response.status === 401 || renewed.response.status === 422) store().removeItem(BACKUP_KEY);
       return null;
     }
     const pair = renewed.payload as TokenPair;
-    store()?.setItem(BACKUP_KEY, JSON.stringify({ access_token: pair.access_token, refresh_token: pair.refresh_token }));
+    store().setItem(BACKUP_KEY, JSON.stringify({ access_token: pair.access_token, refresh_token: pair.refresh_token }));
     response = await ask(pair.access_token);
   }
   if (response.status === 403) {
     // guest_transferred 등 — 이 게스트에서는 더 옮길 것이 없다.
-    store()?.removeItem(BACKUP_KEY);
+    store().removeItem(BACKUP_KEY);
     return null;
   }
   if (!response.ok) throw new ApiError(response.status, "transfer_code_failed", null);
@@ -83,14 +84,14 @@ export async function redeemGuestCarry(): Promise<CarryOutcome> {
       result = readBackup() ? "failed" : "none";
     } else {
       const send = (body: { code: string; memory_choice?: "member" }) =>
-        apiFetch<unknown>("/v2/guest-transfers", { method: "POST", body, startGuest: false, consentPrompt: false });
+        apiFetch<unknown>("/v2/guest-transfers", { method: "POST", body, consentPrompt: false });
       try {
         await send({ code });
       } catch (error) {
         if (!(error instanceof ApiError && error.code === "memory_choice_required")) throw error;
         await send({ code, memory_choice: "member" });
       }
-      store()?.removeItem(BACKUP_KEY);
+      store().removeItem(BACKUP_KEY);
       result = "moved";
     }
   } catch {

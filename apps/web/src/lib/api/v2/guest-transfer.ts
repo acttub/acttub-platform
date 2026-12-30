@@ -16,7 +16,7 @@ export async function requestTransferCode(
 ): Promise<TransferCodeResponse> {
   const { data } = await apiFetch<TransferCodeResponse>(
     "/v2/guest/transfer-code",
-    { method: "POST", signal: options.signal, startGuest: false },
+    { method: "POST", signal: options.signal },
   );
   return data;
 }

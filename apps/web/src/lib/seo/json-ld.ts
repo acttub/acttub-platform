@@ -135,8 +135,8 @@ const FREE_OFFER = {
 } as const;
 
 /**
- * 스토어에 올라간 앱 두 개. 웹앱(SoftwareApplication)과 따로 선언한다 — 셋은 받는 곳도
- * 도는 곳도 다르고, `installUrl`이 있어야 검색 결과에서 스토어로 바로 이어진다.
+ * 스토어에 올라간 앱 두 개. 코칭과 리딩은 앱에서만 하므로 웹앱은 선언하지 않는다.
+ * `installUrl`이 있어야 검색 결과에서 스토어로 바로 이어진다.
  */
 export function buildMobileApplicationJsonLd(siteUrl?: string) {
   const baseUrl = resolveSiteUrl(siteUrl);
@@ -163,25 +163,6 @@ export function buildMobileApplicationJsonLd(siteUrl?: string) {
     offers: FREE_OFFER,
     publisher: { "@id": organizationId },
   }));
-}
-
-export function buildSoftwareApplicationJsonLd(siteUrl?: string) {
-  const { homepageUrl, organizationId } = resolveSchemaUrls(siteUrl);
-
-  return {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "@id": `${resolveSiteUrl(siteUrl)}/#app`,
-    name: "Acttub",
-    // 한글로 브랜드를 검색하는 사람이 많다 — 구글에 같은 이름임을 알린다.
-    alternateName: [...BRAND_ALTERNATE_NAMES],
-    url: homepageUrl,
-    description: SITE_DESCRIPTION,
-    applicationCategory: "EducationalApplication",
-    operatingSystem: "Web",
-    offers: FREE_OFFER,
-    publisher: { "@id": organizationId },
-  };
 }
 
 export function buildAdmissionsBreadcrumbJsonLd(

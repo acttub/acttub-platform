@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { ConsentMarkdown } from "@/features/consent/consent-markdown";
+import type { ConsentNotice } from "@/lib/api/v2/types";
 import { useResource } from "@/lib/react/use-resource";
 
 import { loadPrivacyPolicy } from "./privacy-policy";
@@ -12,11 +13,14 @@ import { loadPrivacyPolicy } from "./privacy-policy";
  * 개인정보 처리방침 공개 페이지(/privacy). 스토어·푸터·앱이 가리키는 주소다. /terms 와 같은
  * 고지(GET /v2/consents/notices)를 받아 전문을 그대로 그린다. 정본은 서버의
  * consent-docs/privacy_policy.md 하나라서 웹에 사본을 두지 않는다.
+ *
+ * 검색 엔진이 읽도록 본문은 웹 서버가 받아 HTML에 싣는다(`initial`). 서버가 받지 못했을 때만
+ * 브라우저가 묻는다.
  */
-export function PrivacyPolicyPage() {
+export function PrivacyPolicyPage({ initial }: { initial: ConsentNotice | null }) {
   const [attempt, setAttempt] = useState(0);
   const policy = useResource(
-    `privacy-policy:${attempt}`,
+    initial ? null : `privacy-policy:${attempt}`,
     (_key, signal) => loadPrivacyPolicy(signal),
     "잠시 뒤 다시 시도해 주세요.",
   );
@@ -41,7 +45,8 @@ export function PrivacyPolicyPage() {
     );
   }
 
-  if (policy.state !== "ready") {
+  const notice = policy.state === "ready" ? policy.data : initial;
+  if (!notice) {
     return (
       <PrivacyShell title="개인정보 처리방침">
         <PrivacyPolicySkeleton />
@@ -50,9 +55,9 @@ export function PrivacyPolicyPage() {
   }
 
   return (
-    <PrivacyShell title={policy.data.title}>
+    <PrivacyShell title={notice.title}>
       <article className="rounded-3xl border border-[#e5e8eb] bg-white p-6 shadow-sm sm:p-8">
-        <ConsentMarkdown source={policy.data.body} />
+        <ConsentMarkdown source={notice.body} />
       </article>
       <p className="mt-6 text-sm text-[#6b7684]">
         이용약관과 동의 문서는{" "}

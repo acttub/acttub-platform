@@ -4,6 +4,7 @@ import Image from "next/image";
 
 import { useAppDownloadHref } from "@/features/app-download/app-download-button";
 import { StoreBadges } from "@/features/app-download/store-badges";
+import { MONTHLY_PRICE } from "@/features/billing/plan-copy";
 import { SiteFooter, SiteHeader } from "@/features/site/site-chrome";
 
 // 인스타그램 프로필 링크와 네이버 검색광고가 이 주소를 가리킨다.
@@ -110,7 +111,7 @@ export default function AppDownloadView() {
         <section className="mx-auto max-w-[1200px] px-5 pb-16 pt-2 sm:px-8 md:pb-24">
           <p className="border-t border-[#edf0f3] pt-6 text-sm leading-[1.7] text-[#4e5968]">
             <strong className="font-bold text-[#191f28]">무료로 쓸 수 있나요?</strong>{" "}
-            네, 무료로 연습할 수 있어요. 더 쓰려면 Pro(월 3,900원)가 있어요.
+            네, 무료로 연습할 수 있어요. 더 쓰려면 Pro(월 {MONTHLY_PRICE})가 있어요.
           </p>
         </section>
       </main>

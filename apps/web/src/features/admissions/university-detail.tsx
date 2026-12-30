@@ -4,7 +4,6 @@ import Link from "next/link";
 
 import {
   countdown,
-  getUniversityAdmissions,
   groupTips,
   weightBars,
   DISCIPLINE_LABEL,
@@ -16,11 +15,9 @@ import {
   type AdmissionUniversity,
   type AdmissionsResponse,
 } from "@/lib/api/v2/admissions";
-import { useResource } from "@/lib/react/use-resource";
 import { SiteLayout } from "@/features/site/site-chrome";
 
 import { ADMISSIONS_GUIDE_LINKS } from "@/features/keyword-pages/guide-links";
-import { answeredAdmissions } from "./answered";
 import {
   noticeStage,
   practiceCalloutTitle,
@@ -32,36 +29,25 @@ import {
   type YearSection,
 } from "./by-year";
 import { PracticeCallout, StickyPracticeButton } from "./practice-callout";
-import { StatusLine } from "./status-line";
+import { useToday } from "./use-today";
 
 const PRACTICE_CALLOUT_ID = "practice-callout";
 const PRACTICE_ACTION = "앱에서 실기 연습하기";
 
 export function UniversityDetailPage({
-  universityId,
-  initial,
+  payload,
   latestYear,
 }: {
-  universityId: string;
-  initial: AdmissionsResponse;
+  /** 이 대학 하나와 그 공고만 든 자료. */
+  payload: AdmissionsResponse;
   /** 전체 데이터 기준 최신 학년도. 이 대학만 보면 올해 요강이 없는지 알 수 없다. */
   latestYear: number | null;
 }) {
-  // 키가 대학 id 라 다른 대학으로 가면 옛 답을 버리고 로딩으로 되돌아간다. 옛 코드는
-  // 그러지 않았지만 갈린 것이 보이지는 않는다 — `[id]` 가 라우트 세그먼트이고
-  // generateStaticParams 로 대학마다 페이지가 따로 서므로 이 컴포넌트가 다시 마운트된다.
-  const admissions = useResource(
-    universityId,
-    (id, signal) => getUniversityAdmissions(id, { signal }),
-    "입시 정보를 불러오지 못했어요.",
-  );
-
-  const { payload, today } = answeredAdmissions(admissions, initial);
-
-  const university = payload.universities[0] ?? null;
+  const today = useToday();
+  const university = payload.universities[0];
 
   return (
-    <SiteLayout stickyBottomSpace={university !== null}>
+    <SiteLayout stickyBottomSpace>
       <main className="h-full">
         <div className="mx-auto w-full max-w-[760px] px-5 py-10">
           <Link
@@ -71,82 +57,63 @@ export function UniversityDetailPage({
             ← 입시 정보
           </Link>
 
-          {/*
-            서버가 준 말(`admissions.message`)을 일부러 쓰지 않는다 — 옛 코드가 오류를
-            세워 두고도 렌더에서 버리고 이 문구만 그렸다. 목록 화면(admissions-page)은
-            서버 말을 그리므로 둘이 갈려 있고, 어느 쪽으로 맞출지는 이 커밋의 일이 아니다.
-          */}
-          {admissions.state === "failed" && (
-            <StatusLine tone="error">
-              입시 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.
-            </StatusLine>
+          <Header university={university} />
+
+          <p className="mt-4 rounded-2xl bg-[#fff4e6] px-4 py-3 text-[13px] font-bold leading-5 text-[#b45309]">
+            ⓘ {payload.disclaimer}
+          </p>
+
+          <Digest
+            lines={universityDigest(payload.notices, university.tips, latestYear)}
+          />
+
+          <PracticeCallout
+            id={PRACTICE_CALLOUT_ID}
+            eyebrow={`${university.name} 실기 대비`}
+            title={practiceCalloutTitle(payload.notices, latestYear)}
+            body="연습할 대본을 넣고 상대역 목소리와 맞춰 보세요. 연기 영상은 AI 코치가 장면별로 봐 줘요."
+            action={PRACTICE_ACTION}
+            surface="admissions_detail"
+          />
+          <StickyPracticeButton
+            anchorId={PRACTICE_CALLOUT_ID}
+            action={PRACTICE_ACTION}
+            surface="admissions_detail"
+          />
+
+          {payload.notices.length === 0 ? (
+            <p className="mt-8 rounded-2xl bg-[#f8fbff] px-5 py-6 text-[14px] font-semibold leading-6 text-[#4e5968]">
+              {university.note ??
+                "아직 전형 정보를 확인하지 못했어요. 입학처 원문에서 확인해 주세요."}
+            </p>
+          ) : (
+            splitByYear(payload.notices, latestYear).map((section) => (
+              <YearNotices
+                key={section.year ?? "unknown"}
+                section={section}
+                latestYear={latestYear}
+                today={today}
+              />
+            ))
           )}
 
-          {!university && (
-            <StatusLine tone="muted">해당 대학을 찾을 수 없어요.</StatusLine>
+          <ResultHistory notices={payload.notices} />
+
+          {university.tips.length > 0 && <TipList tips={university.tips} />}
+
+          {university.resources.length > 0 && (
+            <ResourceList resources={university.resources} />
           )}
 
-          {university && (
-            <>
-              <Header university={university} />
+          <GuideLinks />
 
-              <p className="mt-4 rounded-2xl bg-[#fff4e6] px-4 py-3 text-[13px] font-bold leading-5 text-[#b45309]">
-                ⓘ {payload.disclaimer}
-              </p>
-
-              <Digest
-                lines={universityDigest(payload.notices, university.tips, latestYear)}
-              />
-
-              <PracticeCallout
-                id={PRACTICE_CALLOUT_ID}
-                eyebrow={`${university.name} 실기 대비`}
-                title={practiceCalloutTitle(payload.notices, latestYear)}
-                body="연습할 대본을 넣고 상대역 목소리와 맞춰 보세요. 연기 영상은 AI 코치가 장면별로 봐 줘요."
-                action={PRACTICE_ACTION}
-                surface="admissions_detail"
-              />
-              <StickyPracticeButton
-                anchorId={PRACTICE_CALLOUT_ID}
-                action={PRACTICE_ACTION}
-                surface="admissions_detail"
-              />
-
-              {payload.notices.length === 0 ? (
-                <p className="mt-8 rounded-2xl bg-[#f8fbff] px-5 py-6 text-[14px] font-semibold leading-6 text-[#4e5968]">
-                  {university.note ??
-                    "아직 전형 정보를 확인하지 못했어요. 입학처 원문에서 확인해 주세요."}
-                </p>
-              ) : (
-                splitByYear(payload.notices, latestYear).map((section) => (
-                  <YearNotices
-                    key={section.year ?? "unknown"}
-                    section={section}
-                    latestYear={latestYear}
-                    today={today}
-                  />
-                ))
-              )}
-
-              <ResultHistory notices={payload.notices} />
-
-              {university.tips.length > 0 && <TipList tips={university.tips} />}
-
-              {university.resources.length > 0 && (
-                <ResourceList resources={university.resources} />
-              )}
-
-              <GuideLinks />
-
-              <p className="mt-8 text-[12px] font-semibold leading-5 text-[#8b95a1]">
-                {payload.updated_at} 기준 · 각 대학 모집요강 원문을 사람이 직접 읽고
-                채우고 있어요
-                <br />
-                입시결과에 적힌 학생부 숫자는 최종등록자의 교과 성적이에요. 실기 성적은
-                대부분의 대학이 공개하지 않지만, 공개한 곳은 함께 적어 뒀어요.
-              </p>
-            </>
-          )}
+          <p className="mt-8 text-[12px] font-semibold leading-5 text-[#8b95a1]">
+            {payload.updated_at} 기준 · 각 대학 모집요강 원문을 사람이 직접 읽고
+            채우고 있어요
+            <br />
+            입시결과에 적힌 학생부 숫자는 최종등록자의 교과 성적이에요. 실기 성적은
+            대부분의 대학이 공개하지 않지만, 공개한 곳은 함께 적어 뒀어요.
+          </p>
         </div>
       </main>
     </SiteLayout>

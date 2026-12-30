@@ -6,16 +6,11 @@ import type { KeywordPageContent } from "@/features/keyword-pages/types";
 
 import {
   BLOG_APP_CTAS,
-  BLOG_CATEGORIES,
   type BlogAppCta,
-  type BlogCategory,
   type BlogPost,
+  isBlogCategory,
   type BlogPostSummary,
 } from "./types";
-
-export function isBlogCategory(value: unknown): value is BlogCategory {
-  return typeof value === "string" && (BLOG_CATEGORIES as readonly string[]).includes(value);
-}
 
 export function readingMinutesOf(text: string): number {
   return Math.max(1, Math.ceil(text.length / 500));
@@ -108,13 +103,6 @@ export function mergeSummaries(
   return sortNewestFirst([...apiPosts, ...builtin.filter((post) => !taken.has(post.slug))]);
 }
 
-export function filterByCategory<T extends { category: BlogCategory }>(
-  posts: readonly T[],
-  category: BlogCategory | null,
-): T[] {
-  return category ? posts.filter((post) => post.category === category) : [...posts];
-}
-
 export function relatedPosts(
   current: Pick<BlogPostSummary, "slug" | "category">,
   all: readonly BlogPostSummary[],
@@ -125,14 +113,4 @@ export function relatedPosts(
 
 export function findBuiltinPost(slug: string): BlogPost | null {
   return BUILTIN_POSTS.find((post) => post.slug === slug) ?? null;
-}
-
-/** "연습법 · 2026.10.31 · 4분" 에서 쓰는 날짜. 한국 날짜로 맞춘다. */
-export function formatPostDate(iso: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso.replaceAll("-", ".");
-  const kst = new Date(Date.parse(iso) + 9 * 3600_000);
-  const y = kst.getUTCFullYear();
-  const m = String(kst.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(kst.getUTCDate()).padStart(2, "0");
-  return `${y}.${m}.${d}`;
 }

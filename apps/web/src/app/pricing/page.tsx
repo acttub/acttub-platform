@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { WEB_BILLING_ENABLED, WEB_YEARLY_ENABLED } from "@/features/billing/billing-flow";
+import { CANCEL_FAQ, MONTHLY_PRICE, REFUND_SUMMARY, WEB_PLAN_NOTE, YEARLY_NOTE, YEARLY_PRICE } from "@/features/billing/plan-copy";
 import { PlanSubscribe, SubscribeButton } from "@/features/billing/subscribe-button";
 import { SiteFooter, SiteHeader } from "@/features/site/site-chrome";
 import { buildNoindexMetadata } from "@/lib/seo/site-metadata";
@@ -15,20 +16,14 @@ const FOCUS =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4880ee]";
 
 /** 웹 연 구독(SOMA-1068) 빌드인가에 따라 바뀌는 안내 문구. 꺼져 있으면 지금 문구 그대로다. */
-const WEB_PLAN_NOTE = WEB_YEARLY_ENABLED
-  ? "월 구독은 결제일부터 1개월마다, 연 구독은 1년마다 자동결제"
-  : "웹은 월 구독 · 결제일부터 1개월마다 자동결제";
-const YEARLY_NOTE = WEB_YEARLY_ENABLED
-  ? "웹과 앱(App Store·Google Play) 모두 연 32,500원(부가세 포함) 연 구독이 있어요"
-  : "앱(App Store·Google Play)에서는 연 32,500원(부가세 포함) 연 구독도 있어요";
 const WEB_PLANS_ANSWER = WEB_YEARLY_ENABLED ? "웹에서도 월 구독과 연 구독 중에 고를 수 있어요." : "웹은 월 구독만 있어요.";
 
 const FAQ = [
   ["언제부터 결제되나요?", "2026년 11월 1일부터 결제를 시작했어요. 무료 한도는 이 공지 뒤 가입한 회원은 11월 1일부터, 그 전에 가입한 회원은 12월 1일부터 적용해요."],
   ["10월 31일까지 가입했는데 바로 결제해야 하나요?", "아니요. 이 공지 전에 가입했다면 11월 30일까지 무료 한도 없이 무료 회원으로 쓰고, 12월 1일부터 무료 한도가 적용돼요. 카드를 등록하지 않으니 자동으로 결제되지 않아요."],
-  ["앱에서도 결제할 수 있나요?", `iOS 앱은 App Store, Android 앱은 Google Play로 월 구독(3,900원)이나 연 구독(32,500원)을 결제할 수 있어요. ${WEB_PLANS_ANSWER} 한 계정은 한 곳에서만 구독할 수 있어요.`],
+  ["앱에서도 결제할 수 있나요?", `iOS 앱은 App Store, Android 앱은 Google Play로 월 구독(${MONTHLY_PRICE})이나 연 구독(${YEARLY_PRICE})을 결제할 수 있어요. ${WEB_PLANS_ANSWER} 한 계정은 한 곳에서만 구독할 수 있어요.`],
   ["무료 이용자가 자동으로 유료가 되나요?", "현재 무료 이용자가 동의 없이 유료로 전환되지는 않아요."],
-  ["해지하면 바로 Pro를 못 쓰나요?", "자동결제만 해지하면 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요."],
+  [CANCEL_FAQ.q, CANCEL_FAQ.a],
   ["구독을 해지하면 회원 탈퇴가 되나요?", "구독 해지는 회원 탈퇴와 별개예요."],
 ] as const;
 
@@ -53,7 +48,7 @@ export default function PricingPage() {
         <section aria-labelledby="pricing-title" className="pb-6 pt-9 sm:pb-9 sm:pt-16 sm:text-center">
           <p className="text-sm font-extrabold text-[#4880ee]">ACTTUB Pro 구독 안내</p>
           <h1 id="pricing-title" className="mt-2 text-[30px] font-extrabold leading-[1.25] tracking-[-0.035em] sm:text-[46px]">
-            필요한 만큼만,<br className="sm:hidden" /> 월 3,900원
+            필요한 만큼만,<br className="sm:hidden" /> 월 {MONTHLY_PRICE}
           </h1>
           <p className="mt-3 text-[15.5px] text-[#4e5968] sm:text-lg">무료로 시작하고, 더 자주 연습하고 싶을 때 Pro로 바꿔요.</p>
         </section>
@@ -81,7 +76,7 @@ export default function PricingPage() {
           <section aria-labelledby="pro-title" className="flex flex-col rounded-3xl border-2 border-[#4880ee] bg-[#f5f9ff] p-[22px] sm:p-[30px]">
             <h2 id="pro-title" className="text-lg font-extrabold">Pro</h2>
             <p className="mt-2 text-[28px] font-extrabold tracking-[-0.03em] sm:text-[34px]">
-              월 3,900원 <span className="text-base font-semibold text-[#6b7684]">부가세 포함</span>
+              월 {MONTHLY_PRICE} <span className="text-base font-semibold text-[#6b7684]">부가세 포함</span>
             </p>
             <p className="text-[13.5px] text-[#6b7684]">{WEB_PLAN_NOTE}</p>
             <p className="text-[13.5px] text-[#6b7684]">{YEARLY_NOTE}</p>
@@ -117,7 +112,7 @@ export default function PricingPage() {
               </Link>
             )}
             <p className="mt-3 text-[13.5px] leading-[1.6] text-[#6b7684]">
-              언제든 다음 자동결제를 해지할 수 있고, 해지해도 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요. 유료 기능을 쓰지 않았다면 결제 후 7일 이내에 전액 환불하고, 이용한 뒤에는 이용한 날짜만큼 빼고 환불해요.
+              언제든 다음 자동결제를 해지할 수 있고, 해지해도 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요. {REFUND_SUMMARY}
             </p>
             <p className="mt-2 text-[13.5px] leading-[1.6] text-[#6b7684]">Pro 배지는 구독 표시이며 배우의 실력이나 자격을 인증하는 표시는 아니에요.</p>
           </section>

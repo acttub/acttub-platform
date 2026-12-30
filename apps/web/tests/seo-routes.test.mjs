@@ -60,7 +60,7 @@ test("sitemap은 공개 페이지(고객센터·개인정보 처리방침 포함
   );
   assert.deepEqual(entries.slice(-(GUIDES.length + 1)), [
     { url: "https://acttub.com/blog", lastModified: latestGuideDate },
-    ...GUIDES.map((guide) => ({
+    ...GUIDES.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((guide) => ({
       url: `https://acttub.com${guide.path}`,
       lastModified: guide.updatedAt,
     })),

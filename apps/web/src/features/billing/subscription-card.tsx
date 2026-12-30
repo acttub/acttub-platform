@@ -7,11 +7,13 @@ import { PAYMENT_START_NOTICE } from "@/features/help/help-content";
 import { cancelBillingSubscription, fetchBillingMe, type BillingMe } from "@/lib/api/v2/billing";
 import {
   CONSENT_REQUIRED_MESSAGE,
+  canChangeCard,
   cancelConfirmMessage,
   cancelDoneMessage,
   isConsentRequired,
   subscriptionViewOf,
 } from "./billing-flow";
+import { SubscribeButton } from "./subscribe-button";
 
 type State =
   | { kind: "loading" }
@@ -23,7 +25,7 @@ type State =
 
 /**
  * 내 계정의 「구독」 칸 (SOMA-818, SOMA-834). 이 화면에서 상자로 묶는 곳은 여기 하나뿐이다.
- * 웹(토스) 구독은 상태를 보고 여기서 해지한다. 앱 스토어 구독은 그 스토어에서 바꾸고 해지하는 길만 안내한다.
+ * 웹(토스) 구독은 상태를 보고 여기서 카드를 바꾸거나 해지한다. 앱 스토어 구독은 그 스토어에서 바꾸고 해지하는 길만 안내한다.
  * 서버가 결제를 닫아 두면(404) 결제 시작 안내만 보인다. 웹 결제를 연 빌드가 아니어도 스토어 구독은 읽는다.
  */
 export function SubscriptionCard() {
@@ -124,6 +126,14 @@ export function SubscriptionCard() {
       {notice ? <p role="status" className="mt-4 rounded-2xl bg-[#e8f3ff] p-4 text-sm leading-6 text-[#1b64da]">{notice}</p> : null}
       {view.showPricing ? (
         <Link href="/pricing" className="mt-4 inline-block text-sm font-semibold text-[#3182f6]">요금 안내·Pro 구독하기</Link>
+      ) : null}
+      {canChangeCard(state.me) ? (
+        <SubscribeButton
+          purpose="change_card"
+          className="mt-4 block rounded-2xl bg-white px-4 py-2.5 text-sm font-bold text-[#191f28] ring-1 ring-[#e5e8eb]"
+        >
+          카드 바꾸기
+        </SubscribeButton>
       ) : null}
       {view.cancelable ? (
         !confirming ? (

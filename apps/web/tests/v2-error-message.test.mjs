@@ -1,6 +1,6 @@
 // 화면 오류 문구는 errorMessage 하나로 만든다(src/lib/api/v2/errors.ts). 그 문구는 배우가 읽는
 // 말이다 — 한국어 "~해요"체이고(PRD 「디자인」의 카피), 개발자가 읽는 "~습니다" 문장이나 서버의 코드
-// 원문이 그대로 닿지 않는다. 오류를 실제 이음매(공용 클라이언트·토큰 요청·멱등 계층)에서
+// 원문이 그대로 닿지 않는다. 오류를 실제 이음매(공용 클라이언트·토큰 요청)에서
 // 만들어 errorMessage 에 넣어 본다.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
@@ -67,33 +67,6 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   clearTokens();
-});
-
-test("account.guest: 게스트 시작이 연결에서 끊기면 연습 화면은 '~해요' 문구를 본다 — '~습니다'가 닿지 않는다", async () => {
-  globalThis.fetch = async () => {
-    throw new TypeError("fetch failed");
-  };
-
-  const failure = await caught(
-    apiFetch("/v2/videos/intents", { method: "POST", body: {} }),
-  );
-
-  assert.equal(failure.name, "NetworkError");
-  // 화면은 이 실패를 errorMessage 로 그린다.
-  const shown = errorMessage(failure, FALLBACK);
-  assert.equal(shown, CONNECTION_COPY);
-  assertScreenCopy(shown);
-});
-
-test("account.guest: 게스트 시작의 응답을 읽다가 끊겨도 같은 '~해요' 문구다", async () => {
-  globalThis.fetch = async () => brokenBodyResponse(201);
-
-  const failure = await caught(
-    apiFetch("/v2/videos/intents", { method: "POST", body: {} }),
-  );
-
-  assert.equal(failure.name, "NetworkError");
-  assert.equal(errorMessage(failure, FALLBACK), CONNECTION_COPY);
 });
 
 test("account.guest: 토큰 갱신이 연결에서 끊겨도 같은 '~해요' 문구다", async () => {
@@ -187,7 +160,6 @@ test("404 는 코드 원문으로 무엇이 없는지 드러내지 않고 부르
 
 test("문구를 정해 둔 코드는 그 문구 그대로다", () => {
   for (const [status, detail, copy] of [
-    [409, "client_contract_required", "새로고침하면 이 연습 노트를 열 수 있어요."],
     [403, "guest_transferred", GUEST_TRANSFERRED_MESSAGE],
     [401, "guest_transferred", GUEST_TRANSFERRED_MESSAGE],
     [
@@ -196,11 +168,6 @@ test("문구를 정해 둔 코드는 그 문구 그대로다", () => {
       "동의해야 계속할 수 있어요. 다시 시도하면 동의 문서를 볼 수 있어요.",
     ],
     [429, "rate limit exceeded", "잠시 뒤 다시 시도해 주세요."],
-    [
-      429,
-      "guest_daily_analysis_limit",
-      "오늘은 세 번까지 분석할 수 있어요. 앱으로 옮기면 계속할 수 있어요.",
-    ],
   ]) {
     assert.equal(errorMessage(toApiError(status, { detail }), FALLBACK), copy);
   }

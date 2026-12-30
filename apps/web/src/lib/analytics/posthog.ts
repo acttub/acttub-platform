@@ -1,53 +1,35 @@
 /**
  * PostHog 제품 계측. 이 파일 밖에서 `posthog.capture` 를 직접 부르지 않는다.
  *
- * GA4가 유입 채널을 잇는다면, 이쪽은 연습 안에서 어디서 멈추고 다시 오는지를 본다.
+ * GA4가 유입 채널을 잇는다면, 이쪽은 들어온 사람이 어디서 멈추는지를 본다.
  * 같은 화면 전환을 두 도구에 보내더라도 답하려는 질문이 달라서 둘 다 남긴다.
  *
  * 지켜야 하는 것 셋 — 하나라도 풀면 개인정보처리방침과 어긋난다:
  *
  * 1) **동의 전에는 SDK를 초기화하지 않는다.** 호출부가 게스트의 개인정보 동의를
- *    확인한 뒤 startPostHog를 부른다. 그 전에 생긴 이벤트는 쌓지 않고 버린다.
+ *    확인한 뒤 startPostHog를 부르고, SDK 코드도 그때 내려받는다. 그 전에 생긴 이벤트는
+ *    쌓지 않고 버린다.
  *
  * 2) **autocapture 와 화면 녹화는 켜져 있고 입력값을 가리지 않는다.** 그래서 전체 주소·
  *    클릭한 요소의 텍스트·입력값·화면 기록이 수탁사로 나간다. 무엇이 나가는지는 처리방침
  *    6항과 `ANALYTICS.md` §1(2)에 그대로 적혀 있다.
  *
- * 3) **속성은 아래 래퍼가 만든 화이트리스트만 보낸다.** 세션 id·파일명·대화 본문을
- *    호출부에서 실수로 넘길 자리가 없도록 원본 숫자와 텍스트는 여기서 버킷과 boolean으로
- *    바꾼다. 오류도 메시지 원문 대신 HTTP 상태나 정해 둔 코드만 남긴다.
+ * 3) **속성은 아래 래퍼가 만든 화이트리스트만 보낸다.** 주소의 식별자나 사용자가 쓴 글을
+ *    호출부에서 실수로 넘길 자리가 없도록 여기서 씻거나 정해 둔 값으로 바꾼다.
  */
 
-import posthog from "posthog-js";
-import { toDurationBucket } from "./ga";
-import type { UploadStage } from "../api/v2/uploads";
+import type { PostHog } from "posthog-js";
 import { scrubUrl } from "../observability/sentry-shared";
 
-export { toDurationBucket } from "./ga";
+type EventProperties = Record<string, string | number | boolean>;
+type TrackedEvent = { name: string; properties: EventProperties };
 
-type BlockageKind = "분석" | "표현" | "그 외";
-type BlockageSubBranch =
-  | "캐릭터 분석"
-  | "대사 분석"
-  | "감정"
-  | "움직임"
-  | "화술"
-  | "표정"
-  | "그 외";
-type AnalysisErrorCode =
-  | "gemini_timeout"
-  | "gemini_parse_error"
-  | "unsupported_media"
-  | "max_attempts_exceeded";
-type ReportType = "analysis" | "expression" | "blocked" | "practice_note";
-type PracticeStatus = "analyzing" | "analyzed" | "failed";
-// 연습을 시작하다 어디서 엎어졌는지. 가운데 셋(UploadStage)은 UploadError 가 스스로
-// 말하지만 양 끝 둘은 아니다. `session_create` 는 UploadError 가 아니다 — 업로드가 다
-// 끝난 뒤 세션 생성에서 터지는 실패인데, 이걸 preflight 로 묶으면 "영상이 문제였다"와
-// "서버가 거절했다"가 한 칸에 섞인다.
-export type PracticeStartFailurePoint = "preflight" | UploadStage | "session_create";
-
-let started = false;
+/** init 까지 마친 SDK. 켜 달라는 요청이 오기 전에는 내려받지도 않는다. */
+let sdk: PostHog | null = null;
+// 켜기와 끄기마다 하나씩 올린다. SDK 를 받는 사이에 꺼졌거나 다시 켜졌으면 앞 요청은 손을 뗀다.
+let turn = 0;
+// 켜 달라고 한 뒤 SDK 를 받는 동안 생긴 이벤트. 켜지면 보내고, 그 전에 꺼지면 버린다. null 이면 받지 않는다.
+let waiting: TrackedEvent[] | null = null;
 // SDK는 한 번만 init하되, 게스트의 끝·재동의 요구 뒤에는 남아 있는 인스턴스로 이벤트를
 // 보내지 않는다. 다시 동의 조건을 만족해 startPostHog가 불리면 같은 인스턴스를 켠다.
 // `measuring` 은 우리가 직접 쏘는 이벤트만 막는다 — autocapture 와 화면 녹화는 SDK 가
@@ -88,7 +70,7 @@ export function isPostHogHost(hostname: string, allowLocal?: string): boolean {
  * `NEXT_PUBLIC_*`는 빌드 시점에 번들에 새겨지므로, 배포에서 키를 빼면 조용히 아무 일도
  * 일어나지 않는다. 그래서 없을 때 경고를 남긴다.
  */
-export function startPostHog(userId: string): void {
+export async function startPostHog(userId: string): Promise<void> {
   if (typeof window === "undefined") return;
   if (!isPostHogHost(window.location.hostname, process.env.NEXT_PUBLIC_POSTHOG_LOCAL)) return;
   const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY ?? "";
@@ -97,9 +79,21 @@ export function startPostHog(userId: string): void {
     return;
   }
 
-  if (!started) {
-    started = true;
-    posthog.init(apiKey, {
+  turn += 1;
+  if (!sdk) {
+    const asked = turn;
+    waiting = [];
+    let posthog: PostHog;
+    try {
+      ({ default: posthog } = await import("posthog-js"));
+    } catch {
+      // 못 받으면 계측 없이 지나간다. 다음에 켤 때 다시 받는다.
+      if (asked === turn) waiting = null;
+      return;
+    }
+    if (asked !== turn) return;
+    sdk = posthog;
+    sdk.init(apiKey, {
       api_host: "https://us.i.posthog.com",
       ui_host: "https://us.posthog.com",
       autocapture: true,
@@ -120,14 +114,16 @@ export function startPostHog(userId: string): void {
   }
   // 신원을 먼저 맞추고 켠다. opt_in_capturing 은 그 자리에서 $pageview 를 보내므로, 거꾸로 하면
   // 새 게스트의 첫 페이지뷰가 앞 게스트에게 붙는다.
-  identify(userId);
+  identify(sdk, userId);
   // opt-out 은 localStorage 에 남아 새로고침 뒤의 init 도 꺼진 채로 시작한다. 기본 `$opt_in` 이벤트는 보내지 않는다.
-  if (posthog.has_opted_out_capturing()) posthog.opt_in_capturing({ captureEventName: false });
-  posthog.startSessionRecording();
+  if (sdk.has_opted_out_capturing()) sdk.opt_in_capturing({ captureEventName: false });
+  sdk.startSessionRecording();
   measuring = true;
+  for (const event of waiting ?? []) sdk.capture(event.name, event.properties);
+  waiting = null;
 }
 
-function identify(userId: string): void {
+function identify(posthog: PostHog, userId: string): void {
   // 앞 게스트는 SDK 저장소에서 읽는다. 모듈 변수는 새로고침하면 비어 앞 게스트를 놓친다.
   const identified = posthog.get_property("$user_id");
   if (identified === userId) return;
@@ -145,283 +141,19 @@ function identify(userId: string): void {
  * 기기로 세면 같은 게스트가 여럿으로 갈린다. 다른 게스트로 켜질 때 startPostHog 가 끊는다.
  */
 export function stopPostHog(): void {
-  if (started && measuring) {
-    posthog.opt_out_capturing();
-    posthog.stopSessionRecording();
+  turn += 1;
+  waiting = null;
+  if (sdk && measuring) {
+    sdk.opt_out_capturing();
+    sdk.stopSessionRecording();
   }
   measuring = false;
 }
 
-/** 파일 크기는 원본 byte 대신 보고서에 필요한 네 구간만 남긴다. */
-export function toSizeBucket(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "unknown";
-  const mb = 1024 * 1024;
-  if (bytes < 10 * mb) return "<10MB";
-  if (bytes < 30 * mb) return "10-30MB";
-  if (bytes < 60 * mb) return "30-60MB";
-  return "60MB+";
-}
-
-/** 분석 대기 시간은 원본 ms 대신 퍼널 병목을 구분할 네 구간만 남긴다. */
-export function toWaitBucket(waitMs: number): string {
-  if (!Number.isFinite(waitMs) || waitMs < 0) return "unknown";
-  if (waitMs < 30_000) return "<30s";
-  if (waitMs < 60_000) return "30-60s";
-  if (waitMs < 120_000) return "60-120s";
-  return "120s+";
-}
-
-/** 답변 길이는 본문을 보내지 않고 글자 수 구간만 남긴다. */
-export function toLengthBucket(chars: number): string {
-  const safeChars = Number.isFinite(chars) ? Math.max(0, chars) : 0;
-  if (safeChars < 20) return "<20";
-  if (safeChars < 60) return "20-60";
-  if (safeChars < 150) return "60-150";
-  return "150+";
-}
-
-/** 지난 연습을 며칠 만에 다시 열었는지. 소수 일수는 아직 지난 온전한 날 수로 센다. */
-export function toAgeDaysBucket(days: number): string {
-  const safeDays = Number.isFinite(days) ? Math.max(0, Math.floor(days)) : 0;
-  if (safeDays < 1) return "0";
-  if (safeDays < 4) return "1-3";
-  if (safeDays < 8) return "4-7";
-  if (safeDays < 30) return "8-30";
-  return "30+";
-}
-
-/** 진행률은 원본 숫자를 보내지 않는다. 100도 마지막 표시 구간으로 눌러 담는다. */
-export function toPctBucket(pct: number): string {
-  const safePct = Number.isFinite(pct) ? Math.max(0, pct) : 0;
-  if (safePct < 25) return "0-25";
-  if (safePct < 50) return "25-50";
-  if (safePct < 75) return "50-75";
-  return "75-99";
-}
-
-type SafeReasonCode = number | "network" | "aborted" | "unknown";
-
-/**
- * 에러 객체를 그대로 보내지 않고 안전한 이유 코드만 꺼낸다. UploadError가 원인을 감싸므로
- * cause를 따라가되 깊이를 제한한다. 서버 detail·message는 어떤 본문일지 몰라 읽지 않는다.
- */
-function toSafeReasonCode(reason: unknown, depth = 0): SafeReasonCode {
-  if (depth > 3 || reason === null || typeof reason !== "object") return "unknown";
-  const error = reason as {
-    name?: unknown;
-    status?: unknown;
-    message?: unknown;
-    cause?: unknown;
-  };
-  if (error.name === "AbortError") return "aborted";
-  if (error.name === "NetworkError") return "network";
-  if (typeof error.status === "number" && Number.isInteger(error.status)) return error.status;
-  // XHR PUT 실패는 UploadError가 HTTP 상태를 필드로 보존하지 않아, 우리가 만든 고정 문구의
-  // 숫자만 좁게 읽는다. 그 밖의 서버·브라우저 오류 메시지는 절대 reason_code로 쓰지 않는다.
-  if (error.name === "UploadError" && typeof error.message === "string") {
-    if (error.message === "업로드 URL이 만료되었을 수 있어요. 업로드를 처음부터 다시 시도해 주세요.") {
-      return 403;
-    }
-    const statusMatch = error.message.match(/\(HTTP ([1-5]\d{2})\)$/);
-    if (statusMatch) return Number(statusMatch[1]);
-  }
-  if (error.cause !== undefined) return toSafeReasonCode(error.cause, depth + 1);
-  return "unknown";
-}
-
 /** 동의·호스트 가드를 통과한 인스턴스에만 이벤트를 보낸다. */
-function track(eventName: string, properties: Record<string, string | number | boolean> = {}): void {
-  if (!started || !measuring) return;
-  posthog.capture(eventName, properties);
-}
-
-export function trackPracticePrepOpened(entry: "new" | "reset"): void {
-  track("practice_prep_opened", { entry });
-}
-
-/**
- * 길이는 싣지 않는다. 파일을 고른 순간에는 아직 메타데이터가 오지 않아 항상 unknown 이 되고,
- * 늘 unknown 인 속성은 보고서에서 있는 것보다 나쁘다 — 진짜 미상과 구분되지 않는다.
- * 영상 길이는 세션이 만들어진 뒤 `practice_session_created` 에서 확정값으로 본다.
- */
-export function trackPracticeVideoSelected(sizeBytes: number, isReselect: boolean): void {
-  track("practice_video_selected", {
-    size_bucket: toSizeBucket(sizeBytes),
-    is_reselect: isReselect,
-  });
-}
-
-/**
- * 시작할 때 장면 세 칸이 모두 비어 있었다. 별도 건너뛰기 버튼이 없어졌으므로
- * 세션 생성 성공 여부와 관계없이 시작 시점의 선택 입력 상태를 센다.
- */
-export function trackPracticeSceneSkipped(): void {
-  track("practice_scene_skipped");
-}
-
-export function trackPracticeBlockageSubmitted(
-  kind: BlockageKind,
-  subBranch: BlockageSubBranch,
-  detail: string | null,
-): void {
-  track("practice_blockage_submitted", {
-    kind,
-    sub_branch: subBranch,
-    has_detail: Boolean(detail?.trim()),
-  });
-}
-
-export function trackPracticeUploadFailed(
-  stage: PracticeStartFailurePoint,
-  reason: unknown,
-): void {
-  track("practice_upload_failed", {
-    stage,
-    reason_code: toSafeReasonCode(reason),
-  });
-}
-
-export type PracticeUploadProfile = {
-  compressMs: number;
-  uploadMs: number;
-  originalBytes: number;
-  uploadedBytes: number;
-  wasCompressed: boolean;
-  webcodecsSupported: boolean;
-  videoDurationMs: number;
-};
-
-/**
- * 브라우저 구간(압축·업로드) 실측 — SOMA-381. practice_video_selected(원본 크기)와
- * practice_analysis_settled(서버 대기) 사이에 비어 있던 조각을 메운다.
- *
- * 값은 버킷이 아니라 원값이다: 이 구간을 깎는 게 목적이라 경계 몇 개로 뭉개면
- * 개선 전후 비교가 안 된다. 압축과 업로드를 따로 싣는 이유도 같다 — 합치면
- * 어느 쪽을 깎을지 못 정한다.
- */
-export function trackPracticeUploadProfiled(profile: PracticeUploadProfile): void {
-  track("practice_upload_profiled", {
-    compress_ms: Math.round(profile.compressMs),
-    upload_ms: Math.round(profile.uploadMs),
-    original_bytes: profile.originalBytes,
-    uploaded_bytes: profile.uploadedBytes,
-    was_compressed: profile.wasCompressed,
-    webcodecs_supported: profile.webcodecsSupported,
-    video_duration_ms: profile.videoDurationMs,
-  });
-}
-
-export function trackPracticeSessionCreated(
-  durationMs: number,
-  kind: BlockageKind,
-  subBranch: BlockageSubBranch,
-  /** Scene Context 세 칸을 모두 비운 채 만든 연습인가. 완주율을 갈라 보는 데 쓴다. */
-  sceneSkipped: boolean,
-): void {
-  track("practice_session_created", {
-    duration_bucket: toDurationBucket(durationMs),
-    kind,
-    sub_branch: subBranch,
-    scene_skipped: sceneSkipped,
-  });
-}
-
-export function trackPracticeAnalysisSettled(
-  result: "analyzed" | "failed",
-  errorCode: AnalysisErrorCode | null | undefined,
-  waitMs: number,
-): void {
-  track("practice_analysis_settled", {
-    result,
-    ...(errorCode ? { error_code: errorCode } : {}),
-    wait_bucket: toWaitBucket(waitMs),
-  });
-}
-
-export function trackPracticeDialogueStarted(
-  withEvidence: boolean,
-  kind: BlockageKind,
-  subBranch: BlockageSubBranch,
-): void {
-  track("practice_dialogue_started", {
-    with_evidence: withEvidence,
-    kind,
-    sub_branch: subBranch,
-  });
-}
-
-export function trackPracticeDialogueStartFailed(restart: boolean): void {
-  track("practice_dialogue_start_failed", { restart });
-}
-
-export function trackPracticeDialogueTurnSent(turnIndex: number, answer: string): void {
-  track("practice_dialogue_turn_sent", {
-    turn_index: turnIndex,
-    answer_length_bucket: toLengthBucket(answer.length),
-  });
-}
-
-export function trackPracticeDialogueTurnFailed(turnIndex: number): void {
-  track("practice_dialogue_turn_failed", { turn_index: turnIndex });
-}
-
-export function trackPracticeDialogueCompleted(
-  turnCount: number,
-  reportType: ReportType,
-  endedBy: "coach" | "actor_closing",
-): void {
-  track("practice_dialogue_completed", {
-    turn_count: turnCount,
-    report_type: reportType,
-    ended_by: endedBy,
-  });
-}
-
-export function trackPracticeResultViewed(
-  reportType: ReportType,
-  turnCount: number,
-  source: "current" | "history",
-): void {
-  track("practice_result_viewed", {
-    report_type: reportType,
-    turn_count: turnCount,
-    source,
-  });
-}
-
-export function trackPracticeAbandoned(
-  mode: "preparing" | "chat",
-  turnCount: number,
-  pct: number,
-): void {
-  track("practice_abandoned", {
-    mode,
-    turn_count: turnCount,
-    pct_bucket: toPctBucket(pct),
-  });
-}
-
-export function trackPracticeHistoryOpened(
-  status: PracticeStatus,
-  hasNote: boolean,
-  ageDays: number,
-): void {
-  track("practice_history_opened", {
-    status,
-    has_note: hasNote,
-    age_days_bucket: toAgeDaysBucket(ageDays),
-  });
-}
-
-export function trackExitReviewOpened(
-  trigger: "x" | "leave" | "back",
-  mode: "chat" | "note",
-): void {
-  track("exit_review_opened", { trigger, mode });
-}
-
-export function trackExitReviewSubmitted(trigger: "x" | "leave" | "back"): void {
-  track("exit_review_submitted", { trigger });
+function track(name: string, properties: EventProperties): void {
+  if (sdk && measuring) sdk.capture(name, properties);
+  else waiting?.push({ name, properties });
 }
 
 /**

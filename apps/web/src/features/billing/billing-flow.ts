@@ -28,6 +28,7 @@ export type StartOutcome =
   | { kind: "unavailable" }
   | { kind: "already_subscribed" }
   | { kind: "payment_pending" }
+  | { kind: "no_subscription" }
   | { kind: "plan_unavailable" }
   | { kind: "consent_required" }
   | { kind: "error" };
@@ -51,6 +52,7 @@ export function startOutcomeOf(error: unknown): StartOutcome {
   if (e.status === 404 || code === "billing_unavailable") return { kind: "unavailable" };
   if (code === "already_subscribed") return { kind: "already_subscribed" };
   if (code === "payment_pending") return { kind: "payment_pending" };
+  if (code === "no_subscription") return { kind: "no_subscription" };
   if (code === "plan_unavailable") return { kind: "plan_unavailable" };
   if (isConsentRequired(error)) return { kind: "consent_required" };
   return { kind: "error" };
@@ -129,6 +131,8 @@ export function startMessage(outcome: StartOutcome): string | null {
       return "이미 Pro를 이용하고 있어요.";
     case "payment_pending":
       return "앞선 결제의 결과를 확인하고 있어요. 잠시 뒤 다시 시도해 주세요.";
+    case "no_subscription":
+      return "이용 중인 구독이 없어요. 요금 안내에서 다시 구독해 주세요.";
     case "plan_unavailable":
       return "연 구독은 아직 웹에서 결제할 수 없어요. 월 구독으로 시작해 주세요.";
     case "consent_required":
@@ -176,7 +180,7 @@ export function koreanDate(iso: string | null | undefined): string | null {
   return parts;
 }
 
-function won(amount: number): string {
+export function won(amount: number): string {
   return `${amount.toLocaleString("ko-KR")}원`;
 }
 
@@ -198,7 +202,7 @@ export function subscriptionViewOf(me: MeLike, yearly: boolean = WEB_YEARLY_ENAB
     };
   }
   if (me.provider === "toss") {
-    const card = me.card_last4 ? `${me.card_company ?? "카드"} 끝자리 ${me.card_last4}` : null;
+    const card = cardName(me);
     switch (me.status) {
       case "active":
         return {
@@ -223,8 +227,8 @@ export function subscriptionViewOf(me: MeLike, yearly: boolean = WEB_YEARLY_ENAB
           title: "결제가 안 됐어요",
           badge: "웹에서 결제",
           summary: null,
-          // 서버는 재시도가 끝날 때까지 past_due 를 Pro 로 본다(billing.subscription 「상태」). period_end 는 이미 지난 날짜다.
-          lines: ["카드 한도나 유효기간을 확인해 주세요. 하루에 한 번씩 세 번까지 다시 결제를 시도해요.", "그동안은 Pro를 그대로 쓸 수 있고, 모두 실패하면 구독이 끝나요."],
+          // 서버는 past_due 를 Pro 로 보지 않는다(billing.subscription 「상태」). period_end 는 이미 지난 날짜다.
+          lines: ["카드 한도나 유효기간을 확인해 주세요. 정해진 날짜에 다시 결제를 시도해요.", "결제가 될 때까지 Pro를 쓸 수 없어요."],
           cancelable: true,
           showPricing: false,
         };
@@ -254,4 +258,77 @@ export function cancelDoneMessage(me: MeLike): string {
   if (me.status === "expired") return "해지했어요. 구독이 끝났어요.";
   const until = koreanDate(me.period_end);
   return until ? `해지했어요. ${until}까지 Pro를 쓸 수 있어요.` : "해지했어요. 다음 자동결제는 되지 않아요.";
+}
+
+/** 카드 바꾸기를 보일 구독인가. 웹에서 결제했고 앞으로 결제할 것이 남은 구독이다. */
+export function canChangeCard(me: MeLike): boolean {
+  return me.provider === "toss" && (me.status === "active" || me.status === "past_due");
+}
+
+function cardName(me: MeLike): string | null {
+  return me.card_last4 ? `${me.card_company ?? "카드"} 끝자리 ${me.card_last4}` : null;
+}
+
+const TO_ACCOUNT = { href: "/account", label: "내 계정으로 돌아가기" };
+
+/**
+ * 카드 바꾸기 결과 화면. status 의 뜻은 docs/specs/billing/subscription.md 「상태」의 표가 정본이다.
+ * me 는 돌아온 뒤 다시 읽은 서버 상태이고, checking 은 아직 읽는 중인지다. 창을 닫고 돌아온 canceled 는 여기까지 오지 않는다.
+ */
+export function cardResultViewOf(
+  status: ReturnStatus | null,
+  me: MeLike | null,
+  checking: boolean,
+): ResultView & { next: { href: string; label: string } } {
+  if (status === "done" || (status === "unknown" && me?.status === "active")) {
+    const card = me && cardName(me);
+    return {
+      title: "카드를 바꿨어요",
+      body: card ? `이제 ${card}로 결제해요.` : "새 카드는 내 계정에서 볼 수 있어요.",
+      tone: "ok",
+      next: TO_ACCOUNT,
+    };
+  }
+  if (status === "unknown") {
+    return {
+      title: "결제 결과를 확인하고 있어요",
+      body: "카드는 바뀌었고, 밀린 결제의 결과를 받는 중이에요. 잠시 뒤 다시 확인해 주세요.",
+      tone: "wait",
+      next: TO_ACCOUNT,
+    };
+  }
+  if (status === "failed") {
+    if (checking) {
+      return { title: "결과를 확인하고 있어요", body: "구독 상태를 다시 읽고 있어요.", tone: "wait", next: TO_ACCOUNT };
+    }
+    if (me?.status === "past_due") {
+      const retry = koreanDate(me.next_billing_at);
+      return {
+        title: "결제하지 못했어요",
+        body: `카드 한도나 유효기간을 확인해 주세요. ${retry ? `${retry}에 다시 결제를 시도해요.` : "정해진 날짜에 다시 결제를 시도해요."}`,
+        tone: "fail",
+        next: TO_ACCOUNT,
+      };
+    }
+    if (me?.status === "expired" || me?.status === "none") {
+      return {
+        title: "구독이 끝났어요",
+        body: "카드는 등록되지 않았어요. 다시 구독하면 바로 Pro를 쓸 수 있어요.",
+        tone: "fail",
+        next: { href: "/pricing", label: "다시 구독하기" },
+      };
+    }
+    return {
+      title: "카드를 바꾸지 못했어요",
+      body: me ? "지금 카드는 그대로예요. 카드 정보를 확인한 뒤 다시 시도해 주세요." : "내 계정에서 구독 상태를 확인해 주세요.",
+      tone: "fail",
+      next: TO_ACCOUNT,
+    };
+  }
+  return {
+    title: "카드 등록 창이 닫혔어요",
+    body: "바뀐 것은 없어요. 내 계정에서 카드 바꾸기를 다시 눌러 주세요.",
+    tone: "fail",
+    next: TO_ACCOUNT,
+  };
 }

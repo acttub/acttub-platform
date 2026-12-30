@@ -7,9 +7,10 @@ import "./ts-module-loader.mjs";
 import { react, window } from "./mount-probe.mjs";
 import { navigation, resetNavigation } from "./fixtures/features-next-shims.mjs";
 
-const { act, cleanup, render, screen, within } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, screen, within } = await import("@testing-library/react");
 const { default: LandingClient } = await import("../src/app/landing-client.tsx");
 const { default: LandingPage, metadata } = await import("../src/app/page.tsx");
+const { SITE_NAV } = await import("../src/features/site/site-chrome.tsx");
 const { clearTokens, setTokens } = await import("../src/lib/auth/token-store.ts");
 
 class FakeIntersectionObserver {
@@ -122,6 +123,16 @@ test("예전 ?intro=1 주소로 들어오면 주소창에서 intro 만 지우고
   window.history.replaceState(null, "", "/");
 });
 
+test("머리 메뉴는 요금·블로그만 둔다", () => {
+  assert.deepEqual(
+    SITE_NAV.map((item) => [item.label, item.href]),
+    [
+      ["요금", "/pricing"],
+      ["블로그", "/blog"],
+    ],
+  );
+});
+
 test("로고와 바닥의 기능 링크는 intro 없이 홈과 그 구간을 가리킨다", () => {
   render(react.createElement(LandingClient));
   assert.ok(screen.getAllByRole("link", { name: "ACTTUB 홈" }).every((a) => a.getAttribute("href") === "/"));
@@ -160,12 +171,40 @@ test("첫 화면이 헤더 밑으로 들어가면 아래 고정 다운로드 바
   assert.equal(bar().getAttribute("aria-hidden"), "true");
 });
 
-test("랜딩 페이지는 검색엔진용 구조화 데이터 셋을 싣고 주소를 / 로 알린다", () => {
+test("앱 다운로드 버튼과 스토어 배지를 누르면 자리와 스토어 이름만 GA4 로 간다", () => {
+  const events = [];
+  window.gtag = (...args) => events.push(args);
+  try {
+    const { container } = render(react.createElement(LandingClient));
+    // 화면을 연 것만으로는 아무것도 보내지 않는다.
+    assert.deepEqual(events, []);
+
+    fireEvent.click(container.querySelector('a[data-app-download="landing_hero"][data-app-download-store="app_store"]'));
+    fireEvent.click(container.querySelector('a[data-app-download="landing_cta"][data-app-download-store="google_play"]'));
+    fireEvent.click(screen.getByRole("link", { name: "앱에서 코칭 받기" }));
+
+    assert.deepEqual(events, [
+      ["event", "app_download_click", { surface: "landing_hero", store: "app_store", transport_type: "beacon" }],
+      ["event", "app_download_click", { surface: "landing_cta", store: "google_play", transport_type: "beacon" }],
+      ["event", "app_download_click", { surface: "landing_app_section", store: "auto", transport_type: "beacon" }],
+    ]);
+  } finally {
+    delete window.gtag;
+  }
+});
+
+test("태그가 아직 없으면 다운로드 클릭을 바로 보내지 않고 오류도 내지 않는다", () => {
+  const { container } = render(react.createElement(LandingClient));
+  assert.doesNotThrow(() => fireEvent.click(container.querySelector("a[data-app-download]")));
+  assert.equal(window.gtag, undefined);
+});
+
+test("랜딩 페이지는 검색엔진용 구조화 데이터를 싣고 주소를 / 로 알린다", () => {
   const { container } = render(react.createElement(LandingPage));
 
   const types = [...container.querySelectorAll('script[type="application/ld+json"]')].map(
     (script) => JSON.parse(script.textContent)["@type"],
   );
-  assert.deepEqual(types, ["WebSite", "SoftwareApplication", "Organization"]);
+  assert.deepEqual(types, ["WebSite", "MobileApplication", "MobileApplication", "Organization"]);
   assert.equal(metadata.alternates.canonical, "/");
 });

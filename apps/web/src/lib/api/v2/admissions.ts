@@ -1,4 +1,3 @@
-import { apiFetch } from "./client";
 import type { components } from "../v2-schema";
 
 export type AdmissionsResponse = components["schemas"]["AdmissionsResponse"];
@@ -256,7 +255,7 @@ export function weightBars(
 /**
  * 리스트 필드를 빈 배열로 채운다.
  *
- * 화면 곳곳이 `notice.stages.length`처럼 바로 읽는다. 응답에서 그 키가 빠지면
+ * 화면 곳곳이 `notice.stages.length`처럼 바로 읽는다. 자료에서 그 키가 빠지면
  * 페이지 전체가 흰 화면이 된다 — 공고 하나가 덜 보이는 것과는 무게가 다르다.
  * 소비자마다 `?? []`를 흩뿌리는 대신 들어오는 자리에서 한 번 메운다.
  */
@@ -277,27 +276,6 @@ export function normalizeAdmissions(payload: AdmissionsResponse): AdmissionsResp
       results: notice.results ?? [],
     })),
   };
-}
-
-// 공개 정보다. 가입 전에도 보여야 재방문 이유가 되므로 토큰을 붙이지 않는다.
-export async function getAdmissions(options: { signal?: AbortSignal } = {}) {
-  const { data } = await apiFetch<AdmissionsResponse>("/v2/admissions", {
-    auth: false,
-    signal: options.signal,
-  });
-  return normalizeAdmissions(data);
-}
-
-/** 대학 하나만. 상세 화면이 쉰 곳치 공고를 통째로 받을 이유가 없다. */
-export async function getUniversityAdmissions(
-  universityId: string,
-  options: { signal?: AbortSignal } = {},
-) {
-  const { data } = await apiFetch<AdmissionsResponse>(
-    `/v2/admissions/${encodeURIComponent(universityId)}`,
-    { auth: false, signal: options.signal },
-  );
-  return normalizeAdmissions(data);
 }
 
 /**
@@ -409,6 +387,8 @@ function groupKey(
   );
 }
 
+export type Countdown = { label: string; days: number };
+
 /**
  * 접수 시작까지 남은 날. 이미 시작했으면 마감까지 남은 날을 음수 아닌 값으로 준다.
  * 날짜가 없거나 이미 끝났으면 null — 화면에서 배지를 숨긴다.
@@ -416,7 +396,7 @@ function groupKey(
 export function countdown(
   notice: AdmissionNotice,
   today: string,
-): { label: string; days: number } | null {
+): Countdown | null {
   const days = (target: string) =>
     Math.round(
       (Date.parse(`${target}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
@@ -432,6 +412,29 @@ export function countdown(
   return null;
 }
 
+/**
+ * 가장 임박한 대학 몇 곳. 남은 날 순서이고, 한 대학이 자리를 다 차지하지 않게 대학마다
+ * 가장 급한 공고 하나만 고른다. 목록은 접수 시작일 순이라 앞에서 자르면 마감이 급한 곳을 놓친다.
+ */
+export function upcomingNotices(
+  groups: AdmissionGroup[],
+  today: string,
+  limit: number,
+): { university: AdmissionUniversity; notice: AdmissionNotice; remaining: Countdown }[] {
+  return groups
+    .flatMap(({ university, notices }) =>
+      notices
+        .flatMap((notice) => {
+          const remaining = countdown(notice, today);
+          return remaining ? [{ university, notice, remaining }] : [];
+        })
+        .sort((a, b) => a.remaining.days - b.remaining.days)
+        .slice(0, 1),
+    )
+    .sort((a, b) => a.remaining.days - b.remaining.days)
+    .slice(0, limit);
+}
+
 export type CardBadge = { label: string; tone: "live" | "muted" };
 
 /**
@@ -439,7 +442,7 @@ export type CardBadge = { label: string; tone: "live" | "muted" };
  *
  * 날짜가 없는데 D-day를 붙이면 거짓말이 되고, 아무것도 안 붙이면 카드가 비어
  * "왜 이 대학만 정보가 없지"로 읽힌다. 그래서 **모르면 모른다고 적는다.**
- * 앞선 것부터 우선한다: 다가오는 일정 → 마감 → 일정 미정 → 정보 준비 중.
+ * 앞선 것부터 우선한다: 다가오는 일정 → 일정 미정 → 마감 → 정보 준비 중.
  */
 export function cardBadge(
   notices: AdmissionNotice[],
@@ -450,7 +453,7 @@ export function cardBadge(
 
   const soonest = notices
     .map((notice) => countdown(notice, today))
-    .filter((value): value is { label: string; days: number } => value !== null)
+    .filter((value): value is Countdown => value !== null)
     .sort((a, b) => a.days - b.days)[0];
   if (soonest) {
     return {
@@ -459,13 +462,10 @@ export function cardBadge(
     };
   }
 
-  // 날짜를 하나라도 아는데 전부 지났으면 '마감', 하나도 모르면 '미정'이다.
-  const knowsAnyDate = notices.some(
-    (notice) => notice.apply_start ?? notice.apply_end,
-  );
-  return knowsAnyDate
-    ? { label: "접수 마감", tone: "muted" }
-    : { label: "일정 미정", tone: "muted" };
+  // 수시가 끝났어도 날짜를 모르는 정시가 남아 있으면 끝난 대학이 아니다. 전부 끝났을 때만 '마감'이다.
+  return notices.some((notice) => isOpen(notice, today))
+    ? { label: "일정 미정", tone: "muted" }
+    : { label: "접수 마감", tone: "muted" };
 }
 
 const SUMMARY_PRACTICAL_LIMIT = 4;

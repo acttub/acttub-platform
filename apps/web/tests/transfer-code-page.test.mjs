@@ -121,14 +121,19 @@ test("account.guest: 너무 자주 받으면 429 를 기다리라는 말로, 그
   assert.equal(screen.getByRole("button", { name: "코드 받기" }).disabled, false);
 });
 
-test("account.guest: 이미 앱으로 옮겨진 게스트면 이 화면은 오류를 겹쳐 말하지 않고 옮길 연습이 없는 상태로 돌아간다", async () => {
+test("account.guest: 이미 앱으로 옮겨진 게스트면 옮겼다고 말하고 코드 버튼 대신 앱 설치하기를 보인다", async () => {
   startGuest();
   serve(() => jsonResponse({ detail: "guest_transferred" }, 403));
   render(h(TransferCodePage));
 
   fireEvent.click(screen.getByRole("button", { name: "코드 받기" }));
 
-  assert.equal((await screen.findByText("아직 옮길 연습이 없어요")).tagName, "P");
-  assert.equal(screen.queryByRole("alert"), null);
+  assert.equal(
+    (await screen.findByRole("alert")).textContent,
+    "이 브라우저의 연습을 앱으로 옮겼어요. 이제 앱에서 이어서 볼 수 있어요.",
+  );
+  assert.equal(screen.queryByText("아직 옮길 연습이 없어요"), null);
+  assert.equal(screen.queryByRole("button"), null);
+  assert.equal(screen.getByRole("link", { name: "앱 설치하기" }).getAttribute("href"), "/app");
   assert.equal(hasGuestSession(), false);
 });

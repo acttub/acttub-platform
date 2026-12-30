@@ -1,16 +1,18 @@
 // /admissions/<대학 id> 상세. 올해 요강은 진행 상태·D-day 와 함께, 올해 요강이 없는 전형은 지난 학년도
 // 요강을 옮겼다고 밝히며 날짜로 상태를 말하지 않는다. 지난 입시결과·후기·참고 영상·가이드 링크를 덧붙인다.
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { react } from "./mount-probe.mjs";
 import "./fixtures/features-next-shims.mjs";
 
-process.env.TZ = "Asia/Seoul";
+// 기기 시간대와 상관없이 한국 날짜로 센다.
+process.env.TZ = "America/Los_Angeles";
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
-const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
+const { cleanup, render, screen, within } = await import("@testing-library/react");
+const { renderToStaticMarkup } = await import("react-dom/server");
 const { UniversityDetailPage } = await import("../src/features/admissions/university-detail.tsx");
 const { normalizeAdmissions } = await import("../src/lib/api/v2/admissions.ts");
 
@@ -150,42 +152,38 @@ const payload = normalizeAdmissions({
 });
 
 const originalFetch = globalThis.fetch;
-const originalNow = Date.now;
 let requests;
 
-function serve(respond) {
+beforeEach(() => {
+  // 한국은 2026-09-01 새벽 1시, 로스앤젤레스는 아직 8월 31일이다.
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-08-31T16:00:00Z") });
   requests = [];
   globalThis.fetch = async (url) => {
-    requests.push(new URL(String(url), "http://web.test").pathname);
-    return respond();
+    requests.push(String(url));
+    return new Response("{}", { status: 503 });
   };
-}
-const json = (body, status = 200) => () =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-
-beforeEach(() => {
-  Date.now = () => Date.parse("2026-09-01T03:00:00Z");
 });
 
 afterEach(() => {
   cleanup();
+  document.body.innerHTML = "";
   globalThis.fetch = originalFetch;
-  Date.now = originalNow;
+  mock.timers.reset();
+  // 자료는 HTML에 실린 것만 쓴다.
+  assert.deepEqual(requests, []);
 });
 
-function renderDetail(initial = payload, latestYear = 2027) {
-  render(
-    react.createElement(UniversityDetailPage, { universityId: "seoul-arts", initial, latestYear }),
-  );
+function renderDetail(data = payload, latestYear = 2027) {
+  render(react.createElement(UniversityDetailPage, { payload: data, latestYear }));
 }
 
 const section = (heading) => screen.getByRole("heading", { name: heading }).closest("section");
 
-test("대학 머리와 한눈에 보기는 응답 전에도 프리렌더 본문으로 그린다", () => {
-  serve(() => new Promise(() => {}));
-  renderDetail();
+test("대학 머리와 한눈에 보기는 미리 만든 HTML에 있고, 오늘을 몰라 D-day 를 말하지 않는다", () => {
+  document.body.innerHTML = renderToStaticMarkup(
+    react.createElement(UniversityDetailPage, { payload, latestYear: 2027 }),
+  );
 
-  assert.deepEqual(requests, ["/v2/admissions/seoul-arts"]);
   assert.equal(screen.getByRole("link", { name: "← 입시 정보" }).getAttribute("href"), "/admissions");
   assert.equal(screen.getByRole("heading", { level: 1 }).textContent, "서울예술대");
   assert.equal(screen.getByText("안산").textContent, "안산");
@@ -226,11 +224,10 @@ test("대학 머리와 한눈에 보기는 응답 전에도 프리렌더 본문�
   assert.equal(actions[1].closest("[aria-hidden]").getAttribute("aria-hidden"), "true");
 });
 
-test("답이 오면 올해 전형에 D-day 를, 날짜만 아는 전형에 진행 상태를 붙이고 옮긴 요강엔 붙이지 않는다", async () => {
-  serve(json(payload));
+test("브라우저에서는 올해 전형에 D-day 를, 날짜만 아는 전형에 진행 상태를 붙이고 옮긴 요강엔 붙이지 않는다", () => {
   renderDetail();
 
-  await waitFor(() => assert.equal(screen.getByText("접수 시작 D-4").textContent, "접수 시작 D-4"));
+  assert.equal(screen.getByText("접수 시작 D-4").textContent, "접수 시작 D-4");
   assert.deepEqual(
     // 0은 한눈에 보기, 1은 실기 연습 안내 칸이다.
     screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent).slice(2, 5),
@@ -250,7 +247,6 @@ test("답이 오면 올해 전형에 D-day 를, 날짜만 아는 전형에 진�
 });
 
 test("올해 전형 카드는 일정·반영비율·단계·실기 종목·원문 블록을 모두 편다", () => {
-  serve(() => new Promise(() => {}));
   renderDetail();
   const card = screen.getByRole("heading", { name: "연기전공" }).closest("section");
   const text = (value) => within(card).getByText(value).textContent;
@@ -291,7 +287,6 @@ test("올해 전형 카드는 일정·반영비율·단계·실기 종목·원�
 });
 
 test("지난 입시결과는 전형별로 학년도를 쌓고, 공개하지 않은 해도 그렇다고 적는다", () => {
-  serve(() => new Promise(() => {}));
   renderDetail();
   const history = section("지난 입시결과");
   const cards = [...history.querySelectorAll(".rounded-2xl")];
@@ -323,7 +318,6 @@ test("지난 입시결과는 전형별로 학년도를 쌓고, 공개하지 않�
 });
 
 test("한 전형의 같은 해 결과 둘은 학년도 옆에 구분을 달아 가른다", () => {
-  serve(() => new Promise(() => {}));
   renderDetail(
     normalizeAdmissions({
       ...payload,
@@ -352,7 +346,6 @@ test("한 전형의 같은 해 결과 둘은 학년도 옆에 구분을 달아 �
 });
 
 test("후기는 응시 학년도별로, 참고 영상은 출처를 밝혀 싣고 가이드 글로 잇는다", () => {
-  serve(() => new Promise(() => {}));
   renderDetail();
   const tips = section("먼저 다녀온 사람들 이야기");
 
@@ -380,8 +373,7 @@ test("후기는 응시 학년도별로, 참고 영상은 출처를 밝혀 싣고
   );
 });
 
-test("공고가 없는 대학은 대학 메모나 기본 안내를, 없는 대학은 찾을 수 없다고 한다", () => {
-  serve(() => new Promise(() => {}));
+test("공고가 없는 대학은 대학 메모나 기본 안내를 보인다", () => {
   renderDetail(
     normalizeAdmissions({ ...payload, universities: [{ ...university, note: "올해 모집 안 함", tips: [], resources: [] }], notices: [] }),
   );
@@ -395,21 +387,4 @@ test("공고가 없는 대학은 대학 메모나 기본 안내를, 없는 대�
     screen.getByText("아직 전형 정보를 확인하지 못했어요. 입학처 원문에서 확인해 주세요.").textContent,
     "아직 전형 정보를 확인하지 못했어요. 입학처 원문에서 확인해 주세요.",
   );
-  cleanup();
-
-  renderDetail(normalizeAdmissions({ ...payload, universities: [], notices: [] }), null);
-  assert.equal(screen.getByText("해당 대학을 찾을 수 없어요.").textContent, "해당 대학을 찾을 수 없어요.");
-});
-
-test("조회가 실패하면 프리렌더 본문 위에 다시 시도하라는 한 줄을 띄운다", async () => {
-  serve(json({}, 500));
-  renderDetail();
-
-  await waitFor(() =>
-    assert.equal(
-      screen.getByText("입시 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.").textContent,
-      "입시 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
-    ),
-  );
-  assert.equal(screen.getByRole("heading", { level: 1 }).textContent, "서울예술대");
 });

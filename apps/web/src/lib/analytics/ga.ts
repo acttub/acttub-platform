@@ -231,44 +231,6 @@ export function clearAnalyticsUser(): void {
 }
 
 /**
- * 영상 길이는 구간으로 뭉개서 보낸다. 원본 밀리초를 그대로 실으면 특정 연습을
- * 짚어낼 수 있는 값이 되고, 보고서 항목만 의미 없이 늘어난다.
- */
-export function toDurationBucket(durationMs: number): string {
-  if (!Number.isFinite(durationMs) || durationMs < 0) return "unknown";
-  if (durationMs < 30_000) return "<30s";
-  if (durationMs < 60_000) return "30-60s";
-  if (durationMs < 180_000) return "60-180s";
-  return "180s+";
-}
-
-/**
- * 영상이 올라가고 연습 세션까지 만들어진 시점에 부른다.
- * 업로드만 끝난 시점이 아니다 — 세션 생성이 실패하면 연습이 시작된 게 아니다.
- *
- * ⚠️ 아래 세 함수 모두 연습 세션 id·업로드 intent id·파일명을 파라미터로 싣지 않는다.
- * 한 번 실어 보내면 되돌릴 수 없고, 방침 v2 6항이 막기로 한 바로 그 값이다.
- */
-export function trackVideoUploaded(durationMs: number): void {
-  if (!window.gtag) return;
-  window.gtag("event", "practice_video_uploaded", {
-    duration_bucket: toDurationBucket(durationMs),
-  });
-}
-
-/** 첫 질문이 화면에 올라온 시점. 노트를 못 만들어 대화로 되돌아온 경우는 해당하지 않는다. */
-export function trackDialogueStarted(): void {
-  if (!window.gtag) return;
-  window.gtag("event", "practice_dialogue_started");
-}
-
-/** 연습 노트 본문이 실제로 화면에 올라온 시점. 만들기 시작한 시점이 아니다. */
-export function trackResultViewed(): void {
-  if (!window.gtag) return;
-  window.gtag("event", "practice_result_viewed");
-}
-
-/**
  * 화면 전환마다 부른다. 경로와 캠페인 파라미터만 실어 보낸다.
  *
  * `page_path` 에는 캠페인을 넣지 않는다 — 화면별 통계는 경로로 세야 같은 화면이
@@ -294,13 +256,11 @@ export function trackPageView(pathname: string): void {
   });
 }
 
-// ── 랜딩 첫 화면 A/B(SOMA-918) ─────────────────────────────────────────────────
-// 모든 이벤트에 `landing_variant`(a|b) 를 싣는다. 경로·UTM·클릭 식별자는 싣지 않는다.
+// ── 랜딩의 앱 다운로드 클릭 ────────────────────────────────────────────────────
+// 누른 자리와 스토어만 싣는다. 경로·UTM·클릭 식별자는 싣지 않는다.
 // 태그는 동의 흐름 뒤에야 오르는 수가 있어, 그 전에 난 이벤트는 잠깐 쌓았다가 올릴 때 내보낸다.
 const pendingLandingEvents: Array<[string, Record<string, string>]> = [];
 const PENDING_LANDING_MAX = 20;
-
-export type LandingVariantParam = "a" | "b";
 
 function sendLandingEvent(name: string, params: Record<string, string>): void {
   if (typeof window === "undefined") return;
@@ -311,45 +271,10 @@ function sendLandingEvent(name: string, params: Record<string, string>): void {
   if (pendingLandingEvents.length < PENDING_LANDING_MAX) pendingLandingEvents.push([name, params]);
 }
 
-/** 랜딩이 화면에 올라온 시점. 어느 안이 보였는지. */
-export function trackLandingVariantView(variant: LandingVariantParam): void {
-  sendLandingEvent("landing_variant_view", { landing_variant: variant });
-}
-
 /** 앱 다운로드 버튼·스토어 배지·QR 옆 링크를 누른 시점. surface 는 store-links 의 화면 이름. */
 export function trackLandingDownloadClick(
-  variant: LandingVariantParam,
   surface: string,
   store: "app_store" | "google_play" | "auto",
 ): void {
-  sendLandingEvent("app_download_click", { landing_variant: variant, surface, store });
-}
-
-// ── 웹 체험 퍼널(SOMA-834 3차) ────────────────────────────────────────────────
-// 가입 없이 쓰는 방문자가 어디까지 가는지만 센다. 대본·대사·영상·회차 id 는 싣지 않는다.
-// 랜딩 이벤트와 같은 보관 큐를 써서 동의 흐름 뒤에 태그가 오르기 전 이벤트도 잃지 않는다.
-export type TrialFeature = "reading" | "coaching";
-/** 체험에 들어온 길. 광고·검색 링크는 quick_start, 홈 카드는 home_card, 헤더 메뉴는 nav, 키워드 소개 페이지는 keyword_page, 코칭 화면의 안내 링크는 coaching_link, /app 페이지는 app_page. */
-export type TrialEntry = "quick_start" | "home_card" | "nav" | "keyword_page" | "coaching_link" | "app_page" | "direct";
-/** 앱 받기 버튼이 놓인 자리. */
-export type TrialSurface = "done" | "bar" | "home";
-
-/** 체험을 시작한 시점. 리딩은 빠른 시작 화면에 들어온 때, 코칭은 영상을 올려 분석을 시작한 때. */
-export function trackTrialStart(feature: TrialFeature, entry: TrialEntry): void {
-  sendLandingEvent("trial_start", { feature, entry });
-}
-
-/** 리딩에서 상대역(AI) 대사가 처음 재생된 시점. 한 번의 체험에 한 번만 부른다. */
-export function trackTrialFirstPartnerLine(): void {
-  sendLandingEvent("trial_first_partner_line", { feature: "reading" });
-}
-
-/** 체험이 끝까지 간 시점. 리딩은 완료 화면, 코칭은 연습 노트가 올라온 때. */
-export function trackTrialComplete(feature: TrialFeature): void {
-  sendLandingEvent("trial_complete", { feature });
-}
-
-/** 체험 중 「앱 받기」·「앱에서 이어서 하기」를 누른 시점. */
-export function trackTrialAppClick(feature: TrialFeature, surface: TrialSurface): void {
-  sendLandingEvent("trial_app_click", { feature, surface });
+  sendLandingEvent("app_download_click", { surface, store });
 }

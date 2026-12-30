@@ -21,7 +21,6 @@ const {
   STORE_LINK_SOURCES,
   STORE_ORDER,
   appStoreCampaignToken,
-  buildAppDownloadBootstrapScript,
   detectMobileOs,
   downloadHrefFor,
   goHref,
@@ -30,6 +29,7 @@ const {
   storeHref,
   storeLinkSource,
 } = await import("../src/lib/app-download/store-links.ts");
+const { APP_DOWNLOAD_BOOTSTRAP } = await import("../src/lib/app-download/bootstrap.generated.ts");
 
 const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -225,6 +225,7 @@ test("/go 출처 칸은 utm_source를 정해진 이름으로 줄이고 유료 �
   // 목록 밖 값과 안전하지 않은 값은 경로에 원문으로 싣지 않는다
   assert.equal(storeLinkSource("?utm_source=some.partner"), "other");
   assert.equal(storeLinkSource("?utm_source=%3Cscript%3E"), null);
+  assert.equal(storeLinkSource("?utm_source=constructor"), "other");
   assert.equal(goHref("app_store", "landing_cta"), "/go/ios/landing_cta");
   for (const source of ["naver", "naver_ad", "instagram_ad", "other", "other_ad"]) {
     assert.ok(STORE_LINK_SOURCES.includes(source), source);
@@ -232,17 +233,7 @@ test("/go 출처 칸은 utm_source를 정해진 이름으로 줄이고 유료 �
   assert.equal(new Set(STORE_LINK_SOURCES).size, STORE_LINK_SOURCES.length);
 });
 
-test("출처 칸 /go 경로는 기존 /go와 같은 이동 컴포넌트와 bootstrap을 쓴다", () => {
-  const sourcePage = readFileSync(
-    path.resolve(import.meta.dirname, "../src/app/go/[os]/[surface]/[source]/page.tsx"),
-    "utf8",
-  );
-  assert.match(sourcePage, /buildAppDownloadBootstrapScript\(\)/);
-  assert.match(sourcePage, /STORE_LINK_SOURCES/);
-  assert.match(sourcePage, /dynamicParams = false/);
-});
-
-test("모든 다운로드 surface가 /go 정적 경로 목록의 단일 정본에 있다", () => {
+test("모든 다운로드 surface가 /go 경로 목록의 단일 정본에 있다", () => {
   assert.deepEqual([...STORE_LINK_SURFACES], [
     "landing_header",
     "landing_hero",
@@ -252,42 +243,9 @@ test("모든 다운로드 surface가 /go 정적 경로 목록의 단일 정본�
     "app_page",
     "keyword_page",
     "entry_share",
-    "trial_bar",
-    "trial_done",
     "admissions_list",
     "admissions_detail",
   ]);
-});
-
-test("스토어 배지와 /app, /go 페이지는 bootstrap과 캠페인 훅을 연결한다", () => {
-  const badges = readFileSync(
-    path.resolve(import.meta.dirname, "../src/features/app-download/store-badges.tsx"),
-    "utf8",
-  );
-  const appPage = readFileSync(
-    path.resolve(import.meta.dirname, "../src/app/app/page.tsx"),
-    "utf8",
-  );
-  const goPage = readFileSync(
-    path.resolve(import.meta.dirname, "../src/app/go/[os]/[surface]/page.tsx"),
-    "utf8",
-  );
-  const redirect = readFileSync(
-    path.resolve(
-      import.meta.dirname,
-      "../src/app/go/[os]/[surface]/store-redirect.tsx",
-    ),
-    "utf8",
-  );
-
-  assert.match(badges, /goHref\(store, surface, search\)/);
-  assert.match(badges, /APP_DOWNLOAD_STORE_ATTR/);
-  assert.match(badges, /buildAppDownloadBootstrapScript\(\)/);
-  assert.match(appPage, /buildAppDownloadBootstrapScript\(\)/);
-  assert.match(goPage, /buildAppDownloadBootstrapScript\(\)/);
-  assert.match(goPage, /STORE_LINK_SURFACES/);
-  assert.match(redirect, /storeHref\(store, surface, search\)/);
-  assert.match(redirect, /APP_DOWNLOAD_FINAL_STORE_ATTR/);
 });
 
 function runBootstrap({
@@ -307,8 +265,6 @@ function runBootstrap({
   if (download) attributes.download = "";
 
   const element = {
-    nodeType: 1,
-    parentNode: null,
     attributes,
     hasAttribute(name) {
       return name in this.attributes;
@@ -318,6 +274,9 @@ function runBootstrap({
     },
     setAttribute(name, value) {
       this.attributes[name] = value;
+    },
+    closest(selector) {
+      return selector === `a[${APP_DOWNLOAD_ATTR}]` ? this : null;
     },
   };
   const listeners = [];
@@ -334,7 +293,6 @@ function runBootstrap({
     },
   );
   const document = {
-    readyState: "complete",
     querySelectorAll: (selector) =>
       selector === `a[${APP_DOWNLOAD_ATTR}]` ? [element] : [],
     addEventListener(type, handler, capture) {
@@ -350,17 +308,17 @@ function runBootstrap({
     },
   });
 
-  runInNewContext(buildAppDownloadBootstrapScript(), {
-    window: {},
+  runInNewContext(APP_DOWNLOAD_BOOTSTRAP, {
     navigator: { userAgent, maxTouchPoints },
     location,
     document,
-    encodeURIComponent,
     URLSearchParams,
     localStorage: failOnStorage,
     sessionStorage: failOnStorage,
   });
 
+  // <head> 에서 돌 때는 링크가 아직 없다. 문서가 다 읽힌 뒤 주소를 고친다.
+  listeners.find((listener) => listener.type === "DOMContentLoaded").handler();
   const click = listeners.find((listener) => listener.type === "click");
   const clickOnButton = (event = {}) => {
     let prevented = false;
@@ -379,68 +337,22 @@ function runBootstrap({
   return { patchedHref: element.attributes.href, click, clickOnButton };
 }
 
-test("bootstrap 자동 버튼은 React 순수 함수와 같은 안전한 주소를 만든다", () => {
-  for (const [userAgent, touch] of [
-    [IPHONE_IOS26_UA, 5],
-    [ANDROID_REDUCED_UA, 5],
-    [IPHONE_UA, 5],
-    [ANDROID_UA, 5],
-    [MAC_UA, 0],
-    [MAC_UA, 5],
-  ]) {
-    const expected = downloadHrefFor(
-      detectMobileOs(userAgent, touch),
-      "landing_hero",
-      PAID_SEARCH,
-    );
-    assert.equal(
-      runBootstrap({ userAgent, maxTouchPoints: touch, search: PAID_SEARCH })
-        .patchedHref,
-      expected,
-      userAgent,
-    );
-  }
-});
+// 주소를 만드는 규칙은 위에서 본다. 여기서는 배포되는 묶음이 링크의 표식을 읽어 그 규칙을 부르는지만 본다.
+test("bootstrap은 표식에 따라 자동 버튼·배지·/go 최종 링크의 주소를 고친다", () => {
+  const phone = { userAgent: IPHONE_IOS26_UA, maxTouchPoints: 5, surface: "app_page", search: PAID_SEARCH };
 
-test("bootstrap은 배지의 /go와 /go 최종 링크에서도 같은 UTM 규칙을 쓴다", () => {
+  assert.equal(runBootstrap(phone).patchedHref, storeHref("app_store", "app_page", PAID_SEARCH));
   assert.equal(
-    runBootstrap({
-      userAgent: ANDROID_UA,
-      maxTouchPoints: 5,
-      surface: "app_page",
-      search: PAID_SEARCH,
-      store: "google_play",
-    }).patchedHref,
+    runBootstrap({ ...phone, userAgent: MAC_UA, maxTouchPoints: 0 }).patchedHref,
+    `/app${PAID_QUERY}`,
+  );
+  assert.equal(
+    runBootstrap({ ...phone, store: "google_play" }).patchedHref,
     goHref("google_play", "app_page", PAID_SEARCH),
   );
   assert.equal(
-    runBootstrap({
-      userAgent: ANDROID_UA,
-      maxTouchPoints: 5,
-      surface: "app_page",
-      search: PAID_SEARCH,
-      finalStore: "google_play",
-    }).patchedHref,
+    runBootstrap({ ...phone, finalStore: "google_play" }).patchedHref,
     storeHref("google_play", "app_page", PAID_SEARCH),
-  );
-  assert.equal(
-    runBootstrap({
-      userAgent: IPHONE_UA,
-      maxTouchPoints: 5,
-      surface: "app_page",
-      search: PAID_SEARCH,
-      finalStore: "app_store",
-    }).patchedHref,
-    storeHref("app_store", "app_page", PAID_SEARCH),
-  );
-  assert.equal(
-    runBootstrap({
-      userAgent: IPHONE_UA,
-      maxTouchPoints: 5,
-      surface: "landing_cta",
-      finalStore: "app_store",
-    }).patchedHref,
-    storeHref("app_store", "landing_cta"),
   );
 });
 
@@ -502,7 +414,7 @@ test("target=_blank와 download 링크는 iOS 배지 href를 먼저 보존하고
   }
 });
 
-test("React 다운로드 훅과 bootstrap은 Android에서 같은 캠페인 주소를 만든다", async () => {
+test("React 다운로드 훅은 저장소 없이 Android에서 캠페인 주소를 만든다", async () => {
   const { mountProbe, window } = await import("./mount-probe.mjs");
   const { AppDownloadHrefProbe } = await import(
     "./fixtures/app-download-href-probe.tsx"
@@ -534,16 +446,7 @@ test("React 다운로드 훅과 bootstrap은 Android에서 같은 캠페인 주�
 
   const probe = mountProbe(AppDownloadHrefProbe);
   try {
-    const expected = downloadHrefFor("android", "landing_hero", PAID_SEARCH);
-    assert.equal(probe.latest, expected);
-    assert.equal(
-      runBootstrap({
-        userAgent: ANDROID_REDUCED_UA,
-        maxTouchPoints: 5,
-        search: PAID_SEARCH,
-      }).patchedHref,
-      expected,
-    );
+    assert.equal(probe.latest, downloadHrefFor("android", "landing_hero", PAID_SEARCH));
   } finally {
     probe.unmount();
     storage.getItem = originalGetItem;

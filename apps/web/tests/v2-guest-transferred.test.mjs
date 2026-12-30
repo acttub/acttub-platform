@@ -14,7 +14,7 @@ const { errorMessage } = await import("../src/lib/api/v2/errors.ts");
 const { createAnalyticsConsentGate, watchGuestSession } = await import(
   "../src/features/consent/analytics-consent.ts"
 );
-const { onSessionEvent } = await import("../src/lib/auth/session-events.ts");
+const { onGuestEnded } = await import("../src/lib/auth/session-events.ts");
 const { clearTokens, getRefreshToken, hasGuestSession, setTokens } =
   await import("../src/lib/auth/token-store.ts");
 
@@ -51,7 +51,7 @@ function startGuest(id = "guest-1") {
 
 function recordEvents() {
   const events = [];
-  const unsubscribe = onSessionEvent((event) => events.push(event));
+  const unsubscribe = onGuestEnded(() => events.push("guest-ended"));
   return { events, unsubscribe };
 }
 
@@ -84,7 +84,7 @@ test("account.guest: 옮겨진 게스트의 액세스 토큰(403 guest_transferr
     assert.equal(errorMessage(caught, "기본 문구"), TRANSFERRED_MESSAGE);
     assert.deepEqual(calls.map((call) => call.route), ["GET /v2/practices"]);
     assert.equal(hasGuestSession(), false);
-    assert.deepEqual(events, ["guest-ended", "guest-transferred"]);
+    assert.deepEqual(events, ["guest-ended"]);
   } finally {
     unsubscribe();
   }
@@ -113,7 +113,7 @@ test("account.guest: 갱신 401 guest_transferred 도 같다 — 다른 기기�
       "POST /v2/auth/refresh",
     ]);
     assert.equal(getRefreshToken(), null);
-    assert.deepEqual(events, ["guest-ended", "guest-transferred"]);
+    assert.deepEqual(events, ["guest-ended"]);
   } finally {
     unsubscribe();
   }
@@ -144,35 +144,6 @@ test("account.guest: 옮겨진 게스트가 하려던 일은 새 게스트로 �
     );
     assert.equal(hasGuestSession(), false, transferredAt);
   }
-});
-
-test("account.guest: 새로 시작한 뒤 처음 보호 기능을 쓰면 새 게스트가 생긴다", async () => {
-  recordFetch(() => jsonResponse({ detail: "guest_transferred" }, 403));
-  await assert.rejects(apiFetch("/v2/practices"));
-
-  const calls = recordFetch((call) =>
-    call.route === "POST /v2/auth/guest"
-      ? jsonResponse(
-          {
-            access_token: "guest-2-access",
-            refresh_token: "guest-2-refresh",
-            token_type: "bearer",
-            expires_in: 1800,
-            user: { id: "guest-2", email: null, status: "active" },
-            account_type: "guest",
-          },
-          201,
-        )
-      : jsonResponse({ intent_id: "intent-1" }, 201),
-  );
-
-  await apiFetch("/v2/videos/intents", { method: "POST", body: {} });
-
-  assert.deepEqual(calls.map((call) => call.route), [
-    "POST /v2/auth/guest",
-    "POST /v2/videos/intents",
-  ]);
-  assert.equal(getRefreshToken(), "guest-2-refresh");
 });
 
 test("계측 I-6: 켜져 있다가 어떤 요청이든 guest_transferred 를 받으면 그 자리에서 끈다", async () => {

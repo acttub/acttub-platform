@@ -1,3 +1,5 @@
+import { CANCEL_FAQ, MONTHLY_PRICE, REFUND_SUMMARY, YEARLY_NOTE } from "@/features/billing/plan-copy";
+
 /**
  * 고객센터의 공지와 자주 묻는 질문(SOMA-834 1차).
  * 답은 이미 공개한 페이지(/pricing, /refund, /terms)와 지금 동작에 있는 것만 쓴다. 새 정책을 여기서 만들지 않는다.
@@ -12,7 +14,7 @@ export const NOTICES: Notice[] = [
   {
     date: "2026-11-27",
     title: "ACTTUB Pro 결제는 11월 1일부터 시작했어요",
-    body: "월 3,900원(부가세 포함)이고, 앱(App Store·Google Play)에서는 연 32,500원 연 구독도 있어요. 무료 이용 범위와 해지·환불 기준은 요금 안내에서 볼 수 있어요.",
+    body: `월 ${MONTHLY_PRICE}(부가세 포함)이고, ${YEARLY_NOTE}. 무료 이용 범위와 해지·환불 기준은 요금 안내에서 볼 수 있어요.`,
     href: "/pricing",
   },
   {
@@ -49,7 +51,7 @@ export const FAQ: FaqCategory[] = [
     items: [
       {
         q: "ACTTUB Pro는 얼마인가요?",
-        a: "월 3,900원(부가세 포함)이고, 결제일부터 1개월마다 정기결제돼요. 앱(App Store·Google Play)에서는 연 32,500원 연 구독도 있어요. 결제는 2026년 11월 1일부터 시작했어요.",
+        a: `월 ${MONTHLY_PRICE}(부가세 포함)이고, 결제일부터 1개월마다 정기결제돼요. ${YEARLY_NOTE}. ${PAYMENT_START_NOTICE}`,
         href: "/pricing",
         hrefLabel: "요금 안내",
       },
@@ -63,13 +65,10 @@ export const FAQ: FaqCategory[] = [
     id: "refund",
     title: "해지·환불",
     items: [
-      {
-        q: "해지하면 바로 Pro를 못 쓰나요?",
-        a: "자동결제만 해지하면 지금 결제한 기간이 끝날 때까지 Pro를 쓸 수 있어요.",
-      },
+      CANCEL_FAQ,
       {
         q: "환불은 어떻게 계산하나요?",
-        a: "결제 후 7일 안에 쓰지 않았으면 전액 환불해요. 썼거나 7일이 지났으면 이용한 날만큼 빼고 돌려드려요.",
+        a: REFUND_SUMMARY,
         href: "/refund",
         hrefLabel: "해지·환불정책",
       },

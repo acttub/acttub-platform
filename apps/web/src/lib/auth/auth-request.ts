@@ -1,7 +1,7 @@
 import { ACTTUB_CLIENT, API_BASE_URL } from "../config/env";
 import { NetworkError } from "../api/v2/errors";
 
-// 토큰을 받는 요청(로그인·가입·갱신·게스트 만들기)은 공용 클라이언트 아래에서 돈다 — 공용 클라이언트가 401을
+// 토큰을 받는 요청(로그인·가입·갱신)은 공용 클라이언트 아래에서 돈다 — 공용 클라이언트가 401을
 // 만나 갱신을 부르므로 그 위를 지나면 돌고 돈다.
 
 export type AuthResponse = {
@@ -33,7 +33,7 @@ export async function parsePayload(response: Response, what: string): Promise<un
 export async function postAuth(
   path: string,
   what: string,
-  body?: unknown,
+  body: unknown,
 ): Promise<AuthResponse> {
   let response: Response;
   try {
