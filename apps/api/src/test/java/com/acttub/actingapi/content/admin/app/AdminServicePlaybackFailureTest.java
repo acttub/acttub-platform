@@ -24,7 +24,7 @@ class AdminServicePlaybackFailureTest {
     private final AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
     private final AdminPlayback playback = mock(AdminPlayback.class);
     private final AdminService service = new AdminService(metrics, playback, "",
-            new AdvisorFiles(java.nio.file.Path.of("없는 폴더")));
+            new AdvisorFiles("/admin/no-advisors"));
 
     private static Consumer<Throwable> unavailableBecauseTheUrlIsBlank() {
         return failure -> {

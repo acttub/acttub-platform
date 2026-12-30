@@ -17,7 +17,7 @@ import com.acttub.actingapi.platform.web.ApiException;
 import org.junit.jupiter.api.Test;
 
 class AdminServiceTest {
-    private static final AdvisorFiles NO_ADVISORS = new AdvisorFiles(java.nio.file.Path.of("없는 폴더"));
+    private static final AdvisorFiles NO_ADVISORS = new AdvisorFiles("/admin/no-advisors");
 
     @Test
     void challengePlaybackUsesMockSignerWithFixedTtlAndAllExclusions() {
