@@ -1,5 +1,6 @@
 import { markEntryPath } from '@/lib/crashlytics';
 import { isNaverReturnUrl } from '@/lib/naver-login';
+import { pushId } from '@/lib/push-open';
 
 /**
  * 앱으로 들어온 주소를 라우터가 열기 전에 거른다(expo-router).
@@ -33,6 +34,11 @@ const ID = '[\\w-]+';
 const OUTSIDE_LINKS: ((screen: string, query: string) => string | null)[] = [
   // 참여작 공유. 웹 `/e/<id>` 의 「앱에서 보기」가 연다(apps/web features/entry-share).
   (screen) => (new RegExp(`^entry/${ID}$`).test(screen) ? `/${screen}` : null),
+  // 게시글 공유. 웹 `/post/<id>` 의 「앱에서 보기」가 연다(apps/web features/site/open-in-app). 푸시와 같은 글 번호만 받는다.
+  (screen, query) => {
+    const id = screen === 'community-post' && pushId(param(query, 'id'));
+    return id ? `/community-post?id=${id}` : null;
+  },
   // 초대 코드(account.invite).
   (screen, query) => (screen === 'invite' ? withParam('/invite', query, 'code') : null),
   // 옛 분석 화면. 지금은 코치 화면으로 넘어간다(app/analyzing).
@@ -41,7 +47,11 @@ const OUTSIDE_LINKS: ((screen: string, query: string) => string | null)[] = [
   (screen, query) => (__DEV__ && screen === 'ui-preview' ? withParam('/ui-preview', query, 'go') : null),
 ];
 
+function param(query: string, name: string): string | undefined {
+  return new RegExp(`(?:^|&)${name}=(${ID})(?:&|$)`).exec(query)?.[1];
+}
+
 function withParam(screen: string, query: string, name: string): string {
-  const value = new RegExp(`(?:^|&)${name}=(${ID})(?:&|$)`).exec(query)?.[1];
+  const value = param(query, name);
   return value ? `${screen}?${name}=${value}` : screen;
 }
