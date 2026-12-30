@@ -28,7 +28,7 @@ case "$image" in
   # 루트 컨텍스트에서 apps/ops/Dockerfile 이 COPY 하는 것. 테스트(src/lib 의 *.test.ts)·vitest 설정·연기 시험(scripts/)·문서는
   # astro build 가 읽지 않는다. 테스트를 src/pages 에 두면 화면이 되므로 src/lib 의 것만 뺀다.
   ops)
-    paths=(.dockerignore package.json pnpm-lock.yaml pnpm-workspace.yaml apps/ops)
+    paths=(.dockerignore package.json pnpm-lock.yaml pnpm-workspace.yaml apps/ops packages/shared/package.json packages/shared/src/blog-markdown.ts packages/shared/src/kst.ts)
     skip='^apps/ops/(scripts/|src/lib/[^ ]*\.test\.ts |vitest\.config\.ts |[^/]*\.md |\.gitignore )' ;;
   # 컨텍스트에 Dockerfile·backup.py 만 들어온다(deploy/home/backup/.dockerignore).
   backup) paths=(deploy/home/backup/.dockerignore deploy/home/backup/Dockerfile deploy/home/backup/backup.py) skip='' ;;

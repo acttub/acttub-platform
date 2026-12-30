@@ -1,19 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import {
-  actorKey,
-  buildUploadOnlyView,
-  formatDuration,
-  kstDate,
-  recentKstDates,
-  uploadOnlyFilters,
-  type PracticeRow,
-  type UploadOnlyRow,
-} from './upload-only'
+import { buildUploadView, formatDuration, uploadFilters, type PracticeRow, type UploadRow } from './upload-only'
 
 // 2026-10-12 15:00 KST
 const NOW = Date.parse('2026-10-12T06:00:00Z')
 
-const upload = (over: Partial<UploadOnlyRow>): UploadOnlyRow => ({
+const upload = (over: Partial<UploadRow>): UploadRow => ({
   upload_intent_id: over.upload_intent_id ?? 'u-' + Math.random().toString(16).slice(2),
   created_at: '2026-10-12T01:00:00.000000Z',
   actor: '배우 aaaaaaaa',
@@ -33,19 +24,9 @@ const practice = (over: Partial<PracticeRow>): PracticeRow => ({
 
 describe('업로드만 한 영상', () => {
   it('조건을 허용값으로만 읽는다', () => {
-    expect(uploadOnlyFilters(new URLSearchParams(''))).toEqual({ days: 14, platform: '', includeTeam: false })
-    expect(uploadOnlyFilters(new URLSearchParams('days=30&platform=웹&team=on'))).toEqual({ days: 30, platform: '웹', includeTeam: true })
-    expect(uploadOnlyFilters(new URLSearchParams('days=999&platform=x'))).toEqual({ days: 14, platform: '', includeTeam: false })
-  })
-
-  it('가명과 한국 날짜를 맞춘다', () => {
-    expect(actorKey('배우 1234ABCD')).toBe('1234abcd')
-    expect(actorKey('1234abcd')).toBe('1234abcd')
-    expect(actorKey('없음')).toBe('')
-    // UTC 15:30 은 한국 다음 날 00:30
-    expect(kstDate('2026-10-11T15:30:00Z')).toBe('2026-10-12')
-    expect(kstDate('2026-10-11T14:59:00Z')).toBe('2026-10-11')
-    expect(recentKstDates(NOW, 3)).toEqual(['2026-10-12', '2026-10-11', '2026-10-10'])
+    expect(uploadFilters(new URLSearchParams(''))).toEqual({ days: '14', platform: '', includeTeam: false })
+    expect(uploadFilters(new URLSearchParams('days=30&platform=웹&team=on'))).toEqual({ days: '30', platform: '웹', includeTeam: true })
+    expect(uploadFilters(new URLSearchParams('days=999&platform=x'))).toEqual({ days: '14', platform: '', includeTeam: false })
   })
 
   it('길이를 읽기 좋게 쓴다', () => {
@@ -55,18 +36,18 @@ describe('업로드만 한 영상', () => {
   })
 
   it('팀은 is_team 과 팀 가명 목록 둘 다로 뺀다', () => {
-    const view = buildUploadOnlyView({
+    const view = buildUploadView({
       uploads: [upload({ actor: '배우 aaaaaaaa' }), upload({ actor: '배우 bbbbbbbb', is_team: true }), upload({ actor: '배우 cccccccc' })],
       practices: [],
-      filters: { days: 14, platform: '', includeTeam: false },
+      filters: { days: '14', platform: '', includeTeam: false },
       teamActors: ['cccccccc'],
       now: NOW,
     })
-    expect(view.rows.map((row) => actorKey(row.actor))).toEqual(['aaaaaaaa'])
-    const withTeam = buildUploadOnlyView({
+    expect(view.rows.map((row) => row.actor)).toEqual(['배우 aaaaaaaa'])
+    const withTeam = buildUploadView({
       uploads: [upload({ actor: '배우 aaaaaaaa' }), upload({ actor: '배우 bbbbbbbb', is_team: true })],
       practices: [],
-      filters: { days: 14, platform: '', includeTeam: true },
+      filters: { days: '14', platform: '', includeTeam: true },
       teamActors: [],
       now: NOW,
     })
@@ -74,7 +55,7 @@ describe('업로드만 한 영상', () => {
   })
 
   it('날짜별로 업로드만 한 수와 연습 수를 나란히 센다', () => {
-    const view = buildUploadOnlyView({
+    const view = buildUploadView({
       uploads: [
         upload({ created_at: '2026-10-12T01:00:00Z', duration_ms: 900 }),
         upload({ created_at: '2026-10-11T16:00:00Z', actor: '배우 dddddddd' }), // 한국 10/12 01:00
@@ -82,7 +63,7 @@ describe('업로드만 한 영상', () => {
         upload({ created_at: '2026-09-01T03:00:00Z' }), // 기간 밖
       ],
       practices: [practice({ created_at: '2026-10-11T05:00:00Z' }), practice({ created_at: '2026-10-11T06:00:00Z', actor: '배우 eeeeeeee' })],
-      filters: { days: 7, platform: '', includeTeam: false },
+      filters: { days: '7', platform: '', includeTeam: false },
       teamActors: [],
       now: NOW,
     })
@@ -93,10 +74,10 @@ describe('업로드만 한 영상', () => {
   })
 
   it('같은 배우가 그 뒤에 연습을 시작했는지 표시한다', () => {
-    const view = buildUploadOnlyView({
+    const view = buildUploadView({
       uploads: [upload({ created_at: '2026-10-11T03:00:00Z' }), upload({ created_at: '2026-10-12T03:00:00Z' })],
       practices: [practice({ created_at: '2026-10-11T04:00:00Z' })],
-      filters: { days: 14, platform: '', includeTeam: false },
+      filters: { days: '14', platform: '', includeTeam: false },
       teamActors: [],
       now: NOW,
     })
@@ -107,10 +88,10 @@ describe('업로드만 한 영상', () => {
   })
 
   it('플랫폼 조건은 업로드와 연습에 같이 건다', () => {
-    const view = buildUploadOnlyView({
+    const view = buildUploadView({
       uploads: [upload({ platform: '앱' }), upload({ platform: '웹', actor: '배우 ffffffff' })],
       practices: [practice({ platform: '웹', created_at: '2026-10-12T02:00:00Z' })],
-      filters: { days: 14, platform: '앱', includeTeam: false },
+      filters: { days: '14', platform: '앱', includeTeam: false },
       teamActors: [],
       now: NOW,
     })

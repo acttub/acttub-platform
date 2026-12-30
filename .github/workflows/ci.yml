@@ -391,6 +391,10 @@ jobs:
         if: steps.changes.outputs.ops == 'true'
         run: pnpm install --frozen-lockfile
 
+      - name: Type check
+        if: steps.changes.outputs.ops == 'true'
+        run: pnpm --filter ops check
+
       - name: Test
         if: steps.changes.outputs.ops == 'true'
         run: pnpm --filter ops test

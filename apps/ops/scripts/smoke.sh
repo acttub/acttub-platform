@@ -88,6 +88,10 @@ for pair in 'X-Content-Type-Options: nosniff' 'Referrer-Policy: strict-origin-wh
   [ "$got" = "${pair#*: }" ] && pass "/ops $pair" || fail "/ops ${pair%%: *}: 기대 「${pair#*: }」, 실제 「${got}」"
 done
 
+rules="$(header Speculation-Rules | tr -d '"')"
+code="$(request "$base$rules") $(header Content-Type)"
+[ "$code" = '200 application/speculationrules+json' ] && pass "미리 그릴 링크 규칙 $rules" || fail "미리 그릴 링크 규칙 ${rules:-주소 없음}: 실제 $code"
+
 login() { request "$@" --data-urlencode action=login --data-urlencode "password=$admin_password" "$base/ops"; }
 code="$(login -H 'Host: evil.example' -H 'Origin: http://evil.example')"
 [ "$code" = 403 ] && pass "목록 밖 Host 로그인 POST → 403" || fail "목록 밖 Host 로그인 POST: 기대 403, 실제 $code"
@@ -98,11 +102,31 @@ cookie="$(header set-cookie)"
 if [ "$code" = 302 ] && [[ "$cookie" == acttub_ops=* && "$cookie" == *Secure* ]]; then pass "로그인 POST → 302, Secure 세션 쿠키"
 else fail "로그인 POST: 기대 302 와 Secure acttub_ops 쿠키, 실제 $code ${cookie:-Set-Cookie 없음}"; fi
 
-for page in /ops /ops/users /ops/features /ops/system /ops/app-ads; do
+for page in /ops /ops/users /ops/features /ops/system /ops/app-ads /ops/blog; do
   code="$(request "${ops_site[@]}" -H "Cookie: ${cookie%%;*}" "$base$page")"
   if [ "$code" != 200 ]; then fail "$page 로그인 뒤: 기대 200, 실제 $code"
   elif grep -q 'name="password"' "$tmp/body"; then fail "$page 로그인 뒤: 200 이지만 로그인 폼이다"
-  else pass "$page 로그인 뒤 200"; fi
+  elif grep -oE '<script[^>]*>' "$tmp/body" | grep -vE ' src=|application/json' >"$tmp/inline"; then
+    fail "$page: 화면에 적힌 스크립트는 보안 헤더(CSP)가 막는다. 파일로 옮긴다: $(sort -u "$tmp/inline" | xargs)"
+  else pass "$page 로그인 뒤 200, 스크립트는 모두 파일"; fi
+done
+
+# 한 방문자가 여러 번 틀리면 맞는 비밀번호도 받지 않고, 다른 방문자는 그대로 들어온다.
+visitor() { login "${ops_site[@]}" -H "Origin: https://$site_host" -H "CF-Connecting-IP: $1"; }
+wrong=()
+for _ in $(seq 10); do
+  curl -s -o /dev/null --max-time 30 "${ops_site[@]}" -H "Origin: https://$site_host" -H 'CF-Connecting-IP: 192.0.2.1' \
+    -d action=login -d password=wrong "$base/ops" & wrong+=($!)
+done
+wait "${wrong[@]}"
+code="$(visitor 192.0.2.1) $(visitor 192.0.2.2)"
+[ "$code" = '429 302' ] && pass "열 번 틀린 방문자만 429" || fail "로그인 시도 제한: 기대 「429 302」, 실제 「$code」"
+
+# 로그인 전에 읽는 양식은 몇 KB 까지만 받는다. 길이를 밝히지 않은 본문도 읽으면서 끊는다.
+head -c 200000 /dev/zero | tr '\0' a >"$tmp/large"
+for length in 'Content-Length: 200000' 'Transfer-Encoding: chunked'; do
+  code="$(request "${ops_site[@]}" -H "Origin: https://$site_host" -H "$length" -H 'Expect:' --data-binary "@$tmp/large" "$base/ops")"
+  [ "$code" = 413 ] && pass "너무 큰 양식 → 413 ($length)" || fail "너무 큰 양식 ($length): 기대 413, 실제 $code"
 done
 
 kill "$pid" 2>/dev/null || true

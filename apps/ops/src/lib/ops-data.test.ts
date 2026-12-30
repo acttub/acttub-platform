@@ -1,62 +1,8 @@
+import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CORE_TEAM_ACTOR_EXCLUSION_ERROR, CORE_TEAM_ACTOR_EXCLUSION_ERROR_CODE, CORE_TEAM_ACTOR_EXCLUSION_UI_MESSAGE, coreSourceLabel, derive, guardCoreTeamActorExclusion, isCoreTeamActorExclusionGuardError, parseSprintGoal, readSnapshot, serverAlarms, teamActors, withLiveCore, type Snapshot } from './ops-data'
+import { buildAlarms, coreSourceLabel, EXPECTED_SECTIONS, isCoreHidden, runLiveProbes, teamActors, type Snapshot } from './ops-data'
 
-describe('parseSprintGoal', () => {
-  it('코어 목표 숫자를 변환하되 null은 유지한다', () => {
-    const sprintGoal = parseSprintGoal({
-      ok: true,
-      error: null,
-      data: {
-        sprint_goal: {
-          sprint: 'S13',
-          start: '2026-09-07',
-          end: '2026-09-20',
-          targets: { dau: '10', wau: '100', coach_sessions: '150' },
-          basis_date: '2026-09-08',
-          dau: null,
-          wau: '12',
-          coach_sessions: '40',
-          daily: [
-            { date: '2026-09-07', dau: '1', wau: '5', coach_sessions_cum: '12' },
-          ],
-        },
-      },
-    })
-
-    expect(sprintGoal).toMatchObject({
-      targets: { dau: 10, wau: 100, coach_sessions: 150 },
-      dau: null,
-      wau: 12,
-      coach_sessions: 40,
-      daily: [{ dau: 1, wau: 5, coach_sessions_cum: 12 }],
-    })
-  })
-
-  it('목표가 없거나 코어 수집이 실패하면 null이다', () => {
-    expect(parseSprintGoal({ ok: true, error: null, data: {} })).toBeNull()
-    expect(parseSprintGoal({ ok: false, error: '실패', data: { sprint_goal: {} } })).toBeNull()
-  })
-})
-
-describe('serverAlarms', () => {
-  it('연결 오류를 그대로 반환한다', () => {
-    expect(serverAlarms({ error: '연결 시간 초과', ok: false, http_status: null })).toEqual([
-      '연결 시간 초과',
-    ])
-  })
-
-  it('정상 응답에는 알람이 없다', () => {
-    expect(serverAlarms({ error: null, ok: true, http_status: 200 })).toEqual([])
-  })
-
-  it('비정상 HTTP 상태를 코드와 함께 반환한다', () => {
-    expect(serverAlarms({ error: null, ok: false, http_status: 503 })).toEqual(['HTTP 503'])
-  })
-
-  it('상태 코드 없는 비정상 응답을 설명한다', () => {
-    expect(serverAlarms({ error: null, ok: false, http_status: null })).toEqual(['응답 이상'])
-  })
-})
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 describe('coreSourceLabel', () => {
   it('운영 API 출처를 표시한다', () => {
@@ -74,346 +20,189 @@ describe('coreSourceLabel', () => {
   })
 })
 
-describe('derive overview', () => {
-  const day = (n: number) => `2026-08-${String(n).padStart(2, '0')}`
-  const snapshot = {
-    generated_at: '2026-08-15T03:00:00Z',
-    collector_version: 'test',
-    sections: {
-      core: {
-        ok: true,
-        error: null,
-        data: {
-          daily_active: Array.from({ length: 14 }, (_, index) => {
-            const value = index + 1
-            return {
-              date: day(value),
-              signups_real: value,
-              signups_app_real: 1,
-              active_real: value * 2,
-              active_app_real: value,
-              coach_real: 1,
-              returning_real: value - 1,
-            }
-          }),
-          funnels: {},
-          funnels_by_platform: {
-            all: {
-              앱: [{ step: '가입', users_real: 20 }],
-              웹: [{ step: '가입', users_real: 40 }],
-            },
-            d7: {
-              앱: [{ step: '코치 대화', users_real: 3 }],
-              웹: [{ step: '코치 대화', users_real: 5 }],
-            },
-            h24: {
-              앱: [{ step: '가입', users_real: 3 }, { step: '코치 대화', users_real: 1 }],
-              웹: [{ step: '가입', users_real: 4 }, { step: '코치 대화', users_real: 2 }],
-            },
-          },
-          metrics: [
-            { label: '가입자', h24_real: 7, total_real: 300 },
-            { label: '코치 대화', h24_real: 5, d7_real: 11, total_real: 90 },
-          ],
-          gap_stated: { h24: 1, d7: 2, all: 7 },
-          // 덤프 시각 2026-08-14T19:00Z. 24시간 창은 (08-13 19:00Z, 08-14 19:00Z].
-          as_of: '2026-08-15T04:00+09:00',
-          sessions: [
-            { actor: 'A', platform: '앱', is_team: false, created_at: '2026-08-14T10:00:00+00:00' },
-            { actor: 'A', platform: '앱', is_team: false, created_at: '2026-08-14T12:00:00+00:00' },
-            { actor: 'B', platform: '웹', is_team: false, created_at: '2026-08-14T18:00:00+00:00' },
-            { actor: 'D', platform: '웹', is_team: false, created_at: '2026-08-13T20:00:00+00:00' },
-            { actor: 'T', platform: '웹', is_team: true, created_at: '2026-08-14T15:00:00+00:00' },
-            { actor: 'C', platform: '앱', is_team: false, created_at: '2026-08-13T10:00:00+00:00' },
-          ],
-        },
-      },
-      app: {
-        ok: true,
-        error: null,
-        data: {
-          installs: { first_open_7d: 40, app_remove_7d: 9 },
-          events: [
-            { event: 'first_open', today: 6, d7: 40 },
-            { event: 'app_remove', today: 1, d7: 9 },
-          ],
-        },
-      },
-      edge: {
-        ok: true,
-        error: null,
-        data: {
-          days: Array.from({ length: 14 }, (_, index) => ({
-            date: day(index + 1),
-            devices: index < 7 ? 10 : 20,
-            visits: index + 3,
-            page_views: index + 5,
-          })),
-          h24: { devices: 42, prev_devices: 21 },
-        },
-      },
-    },
-  } as any
-
-  it('핵심 지표를 최근 24시간으로 계산한다 — 코어는 덤프 시각 기준, 활성은 세션 목록에서 사람 수', () => {
-    const { overview } = derive(snapshot)
-    const kpi = (label: string) => overview.kpis.find((item) => item.label === label)!
-
-    expect(kpi('가입').all).toMatchObject({ value: 7, prev: null })
-    expect(kpi('가입').app.value).toBe(3)
-    expect(kpi('가입').web.value).toBe(4)
-    expect(kpi('가입').all.sub).toContain('24시간(8/15 04:00 기준)')
-    // A(앱 2회)·B(웹)·D(웹, 창 시작 1시간 뒤) = 3명. 팀 T 는 빼고, C 는 직전 24시간.
-    expect(kpi('활성 사용자').all).toMatchObject({ value: 3, prev: 1 })
-    expect(kpi('활성 사용자').app).toMatchObject({ value: 1, prev: 1 })
-    expect(kpi('활성 사용자').web).toMatchObject({ value: 2, prev: 0 })
-    expect(kpi('코칭 대화').all.value).toBe(5)
-    expect(kpi('코칭 대화').app.value).toBe(1)
-    expect(kpi('코칭 대화').web.value).toBe(2)
-    expect(kpi('자기 문장').all.value).toBe(1)
-    expect(kpi('웹 방문 기기').all).toMatchObject({ value: 42, prev: 21 })
-    expect(kpi('웹 방문 기기').all.sub).toMatch(/^24시간 · 어제 20 · Cloudflare$/)
-    expect(kpi('앱 설치').all).toMatchObject({ value: 6, prev: null })
-    expect(kpi('앱 설치').all.sub).toContain('오늘 0시부터 첫 실행 · 7일 40 · 삭제 1')
-  })
-
-  it('수집기가 24시간 창을 아직 안 주면 웹 방문 기기는 오늘(UTC)로 떨어진다', () => {
-    const edge = snapshot.sections.edge
-    const { overview } = derive({
-      ...snapshot,
-      sections: { ...snapshot.sections, edge: { ...edge, data: { ...edge.data, h24: undefined, today: { date: '2026-08-15', devices: 9 } } } },
-    })
-    const devices = overview.kpis.find((item) => item.label === '웹 방문 기기')!
-    expect(devices.all).toMatchObject({ value: 9, prev: null })
-    expect(devices.all.sub).toBe('오늘 0시(UTC)부터 · 어제 20 · Cloudflare')
-  })
-
-  it('웹 세션 이용은 팀 제외 전체에서 앱을 뺀 값이고, 앱 값이 없는 옛 행은 null이다', () => {
-    const { dailyActive } = derive(snapshot)
-    // 시험 행은 active_real = 2n, active_app_real = n 이라 웹은 n 이다.
-    expect(dailyActive[0]).toMatchObject({ active_real: 2, active_app_real: 1, active_web_real: 1 })
-    expect(dailyActive[13]).toMatchObject({ active_real: 28, active_app_real: 14, active_web_real: 14 })
-    const legacy = derive({
-      ...snapshot,
-      sections: {
-        ...snapshot.sections,
-        core: { ok: true, error: null, data: { daily_active: [{ date: day(1), active_real: 3 }] } },
-      },
-    })
-    expect(legacy.dailyActive[0].active_app_real).toBeNull()
-    expect(legacy.dailyActive[0].active_web_real).toBeNull()
-    expect(dailyActive[0].coach_real).toBe(1)
-    expect(legacy.dailyActive[0].coach_real).toBeNull()
-  })
-
-  it('hero의 모든 계열을 같은 날짜 길이로 맞춘다', () => {
-    const { hero } = derive(snapshot).overview
-    expect(hero.dates).toHaveLength(14)
-    expect(hero.series).toHaveLength(9)
-    expect(hero.series.map((series) => series.key)).toEqual(
-      expect.arrayContaining(['use_app', 'use_web', 'act_app', 'act_web']),
-    )
-    expect(hero.series.every((series) => series.values.length === hero.dates.length)).toBe(true)
-  })
-
-  it('sections가 비어 있어도 overview를 안전하게 만든다', () => {
-    const empty = derive({ generated_at: '', collector_version: '', sections: {} })
-    expect(empty.overview.kpis).toHaveLength(6)
-    expect(empty.overview.hero.dates).toEqual([])
-    expect(empty.overview.edgeDaily).toEqual([])
-    expect(empty.overview.funnels.app.all).toEqual([])
-    expect(empty.overview.goals).toBeNull()
-  })
-})
-
-describe('withLiveCore', () => {
-  const base = (): Snapshot => ({
+describe('buildAlarms', () => {
+  const healthy = (extra: Snapshot['sections'] = {}): Snapshot => ({
     generated_at: '2026-09-26T00:18:30+09:00',
-    collector_version: 'test',
-    sections: {
-      core: { ok: true, error: null, data: { source: 'backup', as_of: '2026-09-25T04:00+09:00', metrics: [{ label: '가입자' }] } },
-      app: { ok: true, error: null, data: { x: 1 } },
-    },
+    sections: { ...Object.fromEntries(EXPECTED_SECTIONS.map((name) => [name, { ok: true, error: null, data: {} }])), ...extra },
   })
 
-  it('운영 DB 에서 바로 센 코어로 core 만 바꾼다', async () => {
-    const live = { source: 'live', as_of: '2026-09-26T01:50+09:00', metrics: [{ label: '가입자' }] }
-    const next = await withLiveCore(base(), async () => live)
-    expect(next.sections.core).toEqual({ ok: true, error: null, data: live })
-    expect(next.sections.app).toEqual(base().sections.app)
+  it('들어와야 할 구역이 다 있으면 경보가 없다 — 수집을 그만둔 구역(Jira·Amplitude·AWS 비용 등)은 기다리지 않는다', () => {
+    expect(buildAlarms(healthy(), null)).toEqual([])
   })
 
-  it('토큰이 없어 null 이면 백업 값을 그대로 둔다', async () => {
-    expect(await withLiveCore(base(), async () => null)).toEqual(base())
+  it('빠진 구역, 곧 끝나는 토큰, 최근 24시간 실패, 옛 스냅샷을 알린다', () => {
+    const alarms = buildAlarms(healthy({
+      seo: { ok: false, error: '실패', data: null },
+      tokens: { ok: true, error: null, data: { items: [{ name: '느긋', days_remaining: 90, urgent: false }, { name: 'GitHub', days_remaining: 3, urgent: true }] } },
+      core: { ok: true, error: null, data: { operations: [{ kind: 'analysis', status: 'failed', h24: 2 }, { kind: 'coach', status: 'failed', h24: 0 }, { kind: 'coach', status: 'running', h24: 5 }] } },
+    }), 'GitHub 503')
+    expect(alarms).toEqual(['GitHub 3일 남음', 'AI analysis 실패 2건 (최근 24시간)', '스냅샷을 저장소에서 못 읽음', 'seo 미연결'])
   })
 
-  it('실패하면 백업 값에 사유만 붙인다', async () => {
-    const next = await withLiveCore(base(), async () => { throw new Error('운영 API ops-core HTTP 404') })
-    expect(next.sections.core.data?.source).toBe('backup')
-    expect(next.sections.core.data?.live_error).toBe('운영 API ops-core HTTP 404')
-  })
-
-  it('guard 로 막힌 core 도 direct live/admin-api 성공 응답이면 정상 core 로 회복한다', async () => {
-    const blocked: Snapshot = {
-      generated_at: '2026-09-26T00:18:30+09:00',
-      collector_version: 'test',
-      sections: {
-        core: { ok: false, error: CORE_TEAM_ACTOR_EXCLUSION_ERROR, error_code: CORE_TEAM_ACTOR_EXCLUSION_ERROR_CODE, data: null },
-      },
-    }
-    const live = { source: 'live', metrics: [{ label: '가입자' }] }
-    const adminApi = { source: 'admin-api', metrics: [{ label: '가입자' }] }
-
-    expect((await withLiveCore(blocked, async () => live)).sections.core).toEqual({ ok: true, error: null, data: live })
-    expect((await withLiveCore(blocked, async () => adminApi)).sections.core).toEqual({ ok: true, error: null, data: adminApi })
+  it('바깥 확인을 돌린 화면은 응답 이상과 동의 문서 실패도 알린다', () => {
+    const domain = (status: number | null) => ({ label: 'x', url: 'https://x.test/', status, ms: 1, error: null })
+    expect(buildAlarms(healthy(), null, { domains: [domain(200), domain(503), domain(null)], consents: { error: true } }))
+      .toEqual(['응답 이상 2곳', '동의 문서 조회 실패'])
   })
 })
 
-describe('guardCoreTeamActorExclusion', () => {
-  afterEach(() => vi.unstubAllEnvs())
-  const guardError = CORE_TEAM_ACTOR_EXCLUSION_ERROR
-  const snap = (data: Record<string, any>): Snapshot => ({
-    generated_at: '2026-09-26T16:00:00+09:00',
-    collector_version: 'test',
-    sections: {
-      core: { ok: true, error: null, data: { source: 'backup', ...data } },
-    },
-  })
+it('팀 배우 목록은 OPS_TEAM_ACTORS 에서 16진 8자리만 소문자로 읽는다', () => {
+  vi.stubEnv('OPS_TEAM_ACTORS', JSON.stringify({ actors: [
+    { actor: 'BBBBBBBB', who: '테스트' }, { actor: 'aaaaaaaa', who: '테스트' }, { actor: '배우 가명아님', who: '테스트' },
+  ] }))
+  expect(teamActors()).toEqual(['aaaaaaaa', 'bbbbbbbb'])
+  vi.stubEnv('OPS_TEAM_ACTORS', '{"actors":[]}')
+  expect(teamActors()).toEqual([])
+  vi.stubEnv('OPS_TEAM_ACTORS', '')
+  expect(() => teamActors()).toThrow('OPS_TEAM_ACTORS')
+})
 
-  const expectBlocked = (snapshot: Snapshot) => {
-    expect(snapshot.sections.core).toEqual({ ok: false, error: guardError, error_code: CORE_TEAM_ACTOR_EXCLUSION_ERROR_CODE, data: null })
+describe('readSnapshot', () => {
+  const metrics = [{ label: '가입자', total_real: 2 }]
+  const backup = { source: 'backup', as_of: '2026-09-25T04:00+09:00', metrics }
+  const live = { source: 'live', as_of: '2026-09-26T01:50+09:00', metrics: [{ label: '가입자', total_real: 1 }] }
+  const HIDDEN = { ok: false, error: '팀 제외 목록이 백업 집계에 반영되지 않아 코어 지표를 표시하지 않습니다', error_code: 'core_team_actor_exclusion_mismatch', data: null }
+  const app = { ok: true, error: null, data: { x: 1 } }
+  const stored = (core: object = backup) => new Response(gzipSync(JSON.stringify({
+    generated_at: '2026-09-26T16:00:00+09:00', sections: { core: { ok: true, error: null, data: core }, app },
+  })))
+
+  beforeEach(() => vi.resetModules()) // 직전에 읽은 값이 모듈에 남아 있다
+
+  /** 저장본(GitHub)과 운영 API 가 이렇게 답할 때 화면이 받는 것. `api` 를 비우면 토큰이 없는 서버다. */
+  async function open({ gitHub = () => stored(), api, team = [], core }: {
+    gitHub?: () => Response | Promise<Response>; api?: () => Response | Promise<Response>; team?: string[]; core?: boolean
+  }) {
+    vi.stubEnv('GITHUB_TOKEN', 'token')
+    vi.stubEnv('ACTTUB_ADMIN_TOKEN', api ? 'token' : '')
+    vi.stubEnv('OPS_TEAM_ACTORS', JSON.stringify({ actors: team.map((actor) => ({ actor, who: '테스트' })) }))
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      asked.push(String(url))
+      return String(url).startsWith('https://api.github.com/') ? gitHub() : api!()
+    })
+    const reading = (await import('./ops-data')).readSnapshot({ core })
+    const askedAtOnce = [...asked]
+    return { ...(await reading), asked, askedAtOnce }
   }
+  const coreOf = async (options: Parameters<typeof open>[0]) => (await open(options)).snapshot.sections.core
 
-  it('팀 배우 목록은 OPS_TEAM_ACTORS 에서 16진 8자리만 소문자로 읽는다', () => {
-    vi.stubEnv('OPS_TEAM_ACTORS', JSON.stringify({ actors: [
-      { actor: 'BBBBBBBB', who: '테스트' }, { actor: 'aaaaaaaa', who: '테스트' }, { actor: '배우 가명아님', who: '테스트' },
-    ] }))
-    expect(teamActors()).toEqual(['aaaaaaaa', 'bbbbbbbb'])
-    vi.stubEnv('OPS_TEAM_ACTORS', '{"actors":[]}')
-    expect(teamActors()).toEqual([])
-    vi.stubEnv('OPS_TEAM_ACTORS', '')
-    expect(() => teamActors()).toThrow('OPS_TEAM_ACTORS')
+  it.each([
+    ['그때 뺀 팀이 지금 목록과 같다', { excluded_actors: ['aaaaaaaa'] }, ['aaaaaaaa']],
+    ['대소문자와 중복은 같은 것으로 본다', { excluded_actors: ['AAAAAAAA', 'aaaaaaaa'] }, ['aaaaaaaa', 'AAAAAAAA']],
+    ['저장된 live 도 목록이 맞으면 쓴다', { source: 'live', excluded_actors: ['aaaaaaaa'] }, ['aaaaaaaa']],
+    ['목록을 적지 않은 옛 백업은 지금 팀이 비어 있으면 쓴다', {}, []],
+  ])('저장본의 코어를 쓴다: %s', async (_why, data, team) => {
+    expect(await coreOf({ gitHub: () => stored({ ...backup, ...data }), team })).toEqual({ ok: true, error: null, data: { ...backup, ...data } })
   })
 
-  it('2배우 중 1명이 팀인 옛 백업은 가입/퍼널을 부분 보정하지 않고 core 전체를 막는다', () => {
-    const old = snap({
-      metrics: [{ label: '가입자', total_real: 2 }],
-      funnels: { all: [{ step: '가입', users_real: 2 }] },
-      sessions: [
-        { actor: '배우 aaaaaaaa', is_team: true },
-        { actor: '배우 bbbbbbbb', is_team: false },
-      ],
-    })
-
-    expectBlocked(guardCoreTeamActorExclusion(old, ['aaaaaaaa']))
+  it.each([
+    ['목록을 적지 않은 옛 백업인데 지금 팀이 있다', {}, ['aaaaaaaa']],
+    ['지금 목록에 배우가 늘었다', { excluded_actors: ['aaaaaaaa'] }, ['aaaaaaaa', 'bbbbbbbb']],
+    ['지금 목록에서 배우가 빠졌다', { excluded_actors: ['aaaaaaaa', 'bbbbbbbb'] }, ['aaaaaaaa']],
+    ['가명이 아닌 것이 적혀 있다', { excluded_actors: ['not-an-actor'] }, []],
+    ['목록이 아니라 글이 적혀 있다', { excluded_actors: 'aaaaaaaa' }, []],
+    ['빈 값이 적혀 있다', { excluded_actors: null }, []],
+    ['저장된 live 에 목록이 없다', { source: 'live' }, ['aaaaaaaa']],
+    ['저장된 live 의 목록이 다르다', { source: 'live', excluded_actors: ['bbbbbbbb'] }, ['aaaaaaaa']],
+    ['저장된 admin-api 에 목록이 없다', { source: 'admin-api' }, ['aaaaaaaa']],
+    ['저장된 rds 에 목록이 없다', { source: 'rds' }, ['aaaaaaaa']],
+  ])('일부만 빼지 않고 코어 전체를 숨긴다: %s', async (_why, data, team) => {
+    const { snapshot } = await open({ gitHub: () => stored({ ...backup, ...data }), team })
+    expect(snapshot.sections.core).toEqual(HIDDEN)
+    expect(isCoreHidden(snapshot)).toBe(true)
   })
 
-  it('metadata 의 excluded_actors 가 현재 목록과 같으면 이미 일관된 집계를 그대로 쓴다', () => {
-    const coherent = snap({
-      excluded_actors: ['aaaaaaaa'],
-      metrics: [{ label: '가입자', total_real: 1 }],
-      funnels: { all: [{ step: '가입', users_real: 1 }] },
-    })
-
-    expect(guardCoreTeamActorExclusion(coherent, ['aaaaaaaa']).sections.core).toEqual(coherent.sections.core)
+  it('코어 수집이 실패한 것은 숨긴 것이 아니다', async () => {
+    const { snapshot } = await open({})
+    expect(isCoreHidden({ ...snapshot, sections: { core: { ok: false, error: HIDDEN.error, data: null } } })).toBe(false)
   })
 
-  it('현재 목록에 배우가 추가되었는데 백업 metadata 에 없으면 막는다', () => {
-    expectBlocked(guardCoreTeamActorExclusion(snap({ excluded_actors: ['aaaaaaaa'] }), ['aaaaaaaa', 'bbbbbbbb']))
+  it('운영 DB 에서 바로 센 코어로 core 만 바꾼다. 숨긴 코어도 덮는다', async () => {
+    for (const source of ['live', 'admin-api']) {
+      vi.resetModules()
+      const { snapshot, snapshotStale, asked } = await open({ api: () => Response.json({ ...live, source }), team: ['aaaaaaaa'] })
+      expect(snapshotStale).toBeNull()
+      expect(snapshot.sections.core).toEqual({ ok: true, error: null, data: { ...live, source } })
+      expect(snapshot.sections.app).toEqual(app)
+      expect(asked).toContain('https://acttub.com/v2/admin/ops-core?exclude_actors=aaaaaaaa')
+    }
   })
 
-  it('현재 목록에서 배우가 삭제되었는데 백업 metadata 에 남아 있으면 막는다', () => {
-    expectBlocked(guardCoreTeamActorExclusion(snap({ excluded_actors: ['aaaaaaaa', 'bbbbbbbb'] }), ['aaaaaaaa']))
+  it('ACTTUB_API_BASE 가 있으면 그 주소의 API 를 부르고, 토큰이 없으면 부르지 않는다', async () => {
+    vi.stubEnv('ACTTUB_API_BASE', 'http://api:8080/')
+    expect((await open({ api: () => Response.json(live) })).asked).toContain('http://api:8080/v2/admin/ops-core')
+    const { asked, snapshot } = await open({})
+    expect(asked).toHaveLength(0) // 저장본은 방금 읽은 것을 쓴다
+    expect(snapshot.sections.core.data).toEqual(backup)
   })
 
-  it('대소문자와 중복은 canonical set 으로 비교한다', () => {
-    const coherent = snap({ excluded_actors: ['AAAAAAAA', 'aaaaaaaa'] })
-
-    expect(guardCoreTeamActorExclusion(coherent, ['aaaaaaaa', 'AAAAAAAA']).sections.core).toEqual(coherent.sections.core)
+  it('바로 세지 못하면 백업 값에 까닭만 붙이고, 숨긴 코어는 숨긴 채로 둔다', async () => {
+    const api = () => new Response('x', { status: 503 })
+    expect(await coreOf({ api })).toEqual({ ok: true, error: null, data: { ...backup, live_error: '운영 숫자 요청에 실패했습니다. (HTTP 503)' } })
+    expect(await coreOf({ api: () => Response.json({}) })).toMatchObject({ data: { source: 'backup', live_error: '운영 숫자 응답에 지표가 없습니다.' } })
+    const long = await coreOf({ api: () => Response.json({ detail: [{ msg: '가'.repeat(500) }] }, { status: 422 }) })
+    expect(long.data!.live_error).toHaveLength(160)
+    for (const failed of [api, undefined]) {
+      vi.resetModules()
+      expect(await coreOf({ api: failed, team: ['aaaaaaaa'] })).toEqual(HIDDEN)
+    }
   })
 
-  it('명시된 metadata 가 malformed 이면 현재 목록이 비어도 막는다', () => {
-    expectBlocked(guardCoreTeamActorExclusion(snap({ excluded_actors: ['not-an-actor'] }), []))
-    expectBlocked(guardCoreTeamActorExclusion(snap({ excluded_actors: 'aaaaaaaa' }), []))
+  it('운영 API 에 아직 그 경로가 없으면(404) 백업 값을 그대로 쓴다', async () => {
+    expect(await coreOf({ api: () => new Response(null, { status: 404 }) })).toEqual({ ok: true, error: null, data: backup })
   })
 
-  it('현재 팀 배우 목록이 비어 있으면 metadata 없는 legacy 백업을 허용한다', () => {
-    const legacy = snap({ metrics: [{ label: '가입자', total_real: 2 }] })
-
-    expect(guardCoreTeamActorExclusion(legacy, []).sections.core).toEqual(legacy.sections.core)
+  it('스냅샷을 기다리지 않고 코어도 함께 읽기 시작한다', async () => {
+    const { askedAtOnce, snapshot } = await open({ api: () => Response.json(live) })
+    expect(askedAtOnce.map((url) => new URL(url).host).sort()).toEqual(['acttub.com', 'api.github.com'])
+    expect(snapshot.sections.core.data).toEqual(live)
   })
 
-  it('persisted live 도 metadata 가 없거나 맞지 않으면 막고, 맞으면 통과시킨다', () => {
-    expectBlocked(guardCoreTeamActorExclusion(snap({ source: 'live' }), ['aaaaaaaa']))
-    expectBlocked(guardCoreTeamActorExclusion(snap({ source: 'live', excluded_actors: ['bbbbbbbb'] }), ['aaaaaaaa']))
-
-    const coherent = snap({ source: 'live', excluded_actors: ['aaaaaaaa'], metrics: [{ label: '가입자' }] })
-    expect(guardCoreTeamActorExclusion(coherent, ['aaaaaaaa']).sections.core).toEqual(coherent.sections.core)
-  })
-
-  it('persisted admin-api/rds 도 metadata 가 없으면 막는다', () => {
-    expectBlocked(guardCoreTeamActorExclusion(snap({ source: 'admin-api' }), ['aaaaaaaa']))
-    expectBlocked(guardCoreTeamActorExclusion(snap({ source: 'rds' }), ['aaaaaaaa']))
-  })
-
-  it('OpsPage UI gate 는 문자열 비교 대신 전용 error_code 만 본다', () => {
-    const blocked = guardCoreTeamActorExclusion(snap({}), ['aaaaaaaa']).sections.core
-
-    expect(isCoreTeamActorExclusionGuardError(blocked)).toBe(true)
-    expect(isCoreTeamActorExclusionGuardError({ ok: false, error: CORE_TEAM_ACTOR_EXCLUSION_ERROR, data: null })).toBe(false)
-    expect(CORE_TEAM_ACTOR_EXCLUSION_UI_MESSAGE).toBe('팀 제외 목록이 백업 집계에 반영되지 않아 지표를 잠시 숨겼습니다. 운영 데이터가 복구되거나 새 백업이 수집되면 다시 표시됩니다.')
-  })
-})
-
-describe('readSnapshot core team actor guard', () => {
-  const guardError = CORE_TEAM_ACTOR_EXCLUSION_ERROR
-  beforeEach(() => vi.stubEnv('OPS_TEAM_ACTORS', JSON.stringify({ actors: [{ actor: 'aaaaaaaa', who: '테스트' }] })))
-  afterEach(() => vi.unstubAllEnvs())
-  const staleBackup = (): Snapshot => ({
-    generated_at: '2026-09-26T16:00:00+09:00',
-    collector_version: 'test',
-    sections: {
-      core: { ok: true, error: null, data: { source: 'backup', metrics: [{ label: '가입자', total_real: 2 }] } },
-    },
-  })
-
-  it('live core 를 읽으면 guard 로 막힌 백업 core 를 정상 core 로 덮는다', async () => {
-    const live = { source: 'live', metrics: [{ label: '가입자', total_real: 1 }] }
-    const { snapshot, snapshotStale } = await readSnapshot(true, {
-      readBranchSnapshot: async () => staleBackup(),
-      readLiveCore: async () => live,
-    })
-
+  it('코어가 스냅샷보다 먼저 실패해도 화면은 스냅샷으로 뜬다', async () => {
+    const gitHub = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); return stored() }
+    const { snapshot, snapshotStale } = await open({ gitHub, api: () => { throw new Error('끊김') } })
     expect(snapshotStale).toBeNull()
-    expect(snapshot.sections.core).toEqual({ ok: true, error: null, data: live })
+    expect(snapshot.generated_at).toBe('2026-09-26T16:00:00+09:00')
   })
 
-  it('admin-api core 를 직접 읽어도 guard 로 막힌 persisted core 를 정상 core 로 덮는다', async () => {
-    const adminApi = { source: 'admin-api', metrics: [{ label: '가입자', total_real: 1 }] }
-    const { snapshot } = await readSnapshot(true, {
-      readBranchSnapshot: async () => staleBackup(),
-      readLiveCore: async () => adminApi,
-    })
-
-    expect(snapshot.sections.core).toEqual({ ok: true, error: null, data: adminApi })
+  it('저장본을 못 읽으면 빈 자리표시자에 까닭을 붙이고, 빠진 구역은 미연결로 채운다', async () => {
+    const failing = [
+      [() => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError') }, 'GitHub가 10초 안에 답하지 않음'],
+      [() => new Response('x', { status: 503 }), 'GitHub 읽기 실패 (503): src/data/ops-snapshot.json.gz'],
+      [() => new Response(gzipSync('{}')), '저장소 파일 형식이 예상과 다름'],
+    ] as const
+    for (const [gitHub, why] of failing) {
+      vi.resetModules()
+      const { snapshot, snapshotStale } = await open({ gitHub, core: false })
+      expect(snapshotStale).toBe(why)
+      expect(Object.keys(snapshot.sections)).toEqual(expect.arrayContaining(EXPECTED_SECTIONS))
+      expect(snapshot.sections.seo.ok).toBe(false)
+    }
   })
 
-  it('live core 가 throw 하면 guard 오류가 없어지지 않는다', async () => {
-    const { snapshot } = await readSnapshot(true, {
-      readBranchSnapshot: async () => staleBackup(),
-      readLiveCore: async () => { throw new Error('운영 API 실패') },
-    })
-
-    expect(snapshot.sections.core).toEqual({ ok: false, error: guardError, error_code: CORE_TEAM_ACTOR_EXCLUSION_ERROR_CODE, data: null })
-  })
-
-  it('live core 가 null 이면 guard 오류가 유지된다', async () => {
-    const { snapshot } = await readSnapshot(true, {
-      readBranchSnapshot: async () => staleBackup(),
-      readLiveCore: async () => null,
-    })
-
-    expect(snapshot.sections.core).toEqual({ ok: false, error: guardError, error_code: CORE_TEAM_ACTOR_EXCLUSION_ERROR_CODE, data: null })
+  it('코어를 안 쓰는 화면이면 코어를 부르지 않는다', async () => {
+    const { asked } = await open({ core: false, api: () => Response.json(live) })
+    expect(asked.map((url) => new URL(url).host)).toEqual(['api.github.com'])
   })
 })
 
+it('공개 주소마다 응답을 보고, 동의 문서는 앱처럼 불러 버전을 읽는다', async () => {
+  const api = vi.fn(async (url: string, _init: RequestInit) => {
+    if (url.includes('/v2/')) return Response.json({ documents: [{ type: 'privacy', version: '1.2' }] })
+    if (url.includes('voice')) throw new TypeError('fetch failed')
+    return new Response(null, { status: url.includes('mono') ? 503 : 200 })
+  })
+  vi.stubGlobal('fetch', api)
+  const { domains, consents } = await runLiveProbes()
+  expect(domains.filter(({ status }) => status !== 200)).toMatchObject([
+    { label: '보이스 컬러', status: null, error: 'fetch failed' }, { label: '나만의 독백', status: 503, error: null },
+  ])
+  expect(consents).toEqual({ error: false, documents: [{ type: 'privacy', version: '1.2' }] })
+  expect(api.mock.calls.find(([url]) => url.includes('/v2/'))![1].headers).toMatchObject({ 'X-Acttub-Client': 'ops/1' })
+  for (const [, { signal }] of api.mock.calls) expect(signal).toBeInstanceOf(AbortSignal)
+  for (const answer of [() => Response.json({}, { status: 426 }), () => new Response('점검 중')]) {
+    api.mockImplementation(async () => answer())
+    expect((await runLiveProbes()).consents).toEqual({ error: true, documents: [] })
+  }
+})

@@ -1,25 +1,27 @@
 ---
-import { dateTime, elapsed } from '../lib/ops-data'
+import '../styles/fonts.css'
+import '../styles/responsive-base.css'
+import '../styles/styles.css'
+import '../styles/admin.css'
+import '../styles/ops.css'
+import '../styles/v2.css'
+import '../styles/theme-light.css'
+import themeScript from '../scripts/theme.js?url'
 import { ADS_HOME, isAdsHost } from '../lib/ads-host'
+import { dateTime } from '../lib/format'
+import { elapsed } from '../lib/ops-refresh'
 /** /ops 화면들의 공통 껍데기. 로그인한 상태를 전제로 한다. */
 interface Props {
   title: string
   pageHint?: string
-  generatedAt?: string | null
+  /** 화면 제목 아래 한 줄. 적으면 화면 머리(제목, 이 줄, slot="actions")를 그린다. */
+  lead?: string
+  generatedAt?: string
   refreshRequested?: boolean
   snapshotStale?: string | null
   infraUrgent?: boolean
-  navHints?: Partial<Record<'traffic' | 'ads' | 'product' | 'ai' | 'infra' | 'jira', string>>
 }
-const {
-  title,
-  pageHint,
-  generatedAt = null,
-  refreshRequested = false,
-  snapshotStale = null,
-  infraUrgent = false,
-  navHints = {},
-} = Astro.props
+const { title, pageHint, lead, generatedAt, refreshRequested, snapshotStale, infraUrgent } = Astro.props
 
 const pathname = new URL(Astro.request.url).pathname.replace(/\/$/, '') || '/'
 // ads.acttub.com 에서는 광고 관리만 보이게 운영 메뉴와 원본 기록 메뉴를 숨긴다.
@@ -37,12 +39,12 @@ const links = [
   { key: 'social', href: '/ops/social', title: '마케팅', hint: '오가닉(무료) 스레드·X·인스타 · 광고(유료)는 따로' },
   { key: 'growth', href: '/ops/growth', title: '그로스', hint: '기간 지정 · 유입·퍼널·종합 재이용 기준선' },
   { key: 'signup72', href: '/ops/signup-72h', title: '72시간', hint: '가입일별 72시간 안 첫 시작 · 첫 완료' },
+  { key: 'ads', href: '/ops/ads', title: '유료 광고', hint: 'Meta · 네이버 검색광고 성과' },
   { key: 'appads', href: '/ops/app-ads', title: '광고 관리', hint: '앱 안 광고 등록 · 켜기/멈추기 · 노출·클릭' },
   { key: 'blog', href: '/ops/blog', title: '블로그', hint: '웹 블로그 글 쓰기 · 임시저장 · 게시' },
   { key: 'ai', href: '/ops/ai', title: 'AI 비용', hint: '키별 요청 · 토큰 · 공급자 비용' },
-  { key: 'system', href: '/ops/system', title: '시스템', hint: '수집 · 서버 · 비용 · 데이터 품질' },
+  { key: 'system', href: '/ops/system', title: '시스템', hint: '수집 · 서비스 응답 · 데이터 품질' },
   { key: 'rows', href: '/ops/session-rows', title: '세션 표', hint: '건당 · 필터' },
-  { key: 'archive', href: '/ops/archive', title: '보관', hint: '옛 화면 (광고 · SEO · Jira 등)' },
 ] as const
 const recordLinks = [
   { href: '/ops/sessions', title: '코칭 영상·대화' },
@@ -63,15 +65,8 @@ const recordLinks = [
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#0b0b0d" />
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="/fonts.css" />
-<link rel="stylesheet" href="/responsive-base.css" />
-<link rel="stylesheet" href="/styles.css" />
-<link rel="stylesheet" href="/admin.css" />
-<link rel="stylesheet" href="/ops.css" />
-<link rel="stylesheet" href="/v2.css" />
-<link rel="stylesheet" href="/theme-light.css" />
 {/* 밝은 화면을 고른 사람은 그리기 전에 바꿔 둔다(깜빡임 방지). 기본은 검정. */}
-<script is:inline>try { if (localStorage.getItem('ops-theme') === 'light') document.documentElement.dataset.theme = 'light' } catch (e) {}</script>
+<script is:inline src={themeScript}></script>
 </head>
 <body>
 
@@ -86,7 +81,7 @@ const recordLinks = [
           id={`ops-tab-${link.key}`}
           href={link.href}
           title={link.hint}
-          class:list={{ 'infra-urgent': link.key === 'system' && infraUrgent, 'v2-archive-link': link.key === 'archive' }}
+          class:list={{ 'infra-urgent': link.key === 'system' && infraUrgent }}
           aria-current={pathname === link.href ? 'page' : undefined}
         >{link.title}</a>
       ))}
@@ -103,7 +98,7 @@ const recordLinks = [
         </span>
       )}
       <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">밝게</button>
-      {/* 로그아웃은 /ops 가 받는다 (index.astro 의 action === 'logout'). */}
+      {/* 로그아웃은 로그인 문(lib/gate.ts)이 받는다. */}
       <form method="post" action="/ops" class="inline-form">
         <input type="hidden" name="action" value="logout" />
         <button type="submit" class="linklike">로그아웃</button>
@@ -118,6 +113,7 @@ const recordLinks = [
 
 <main id="main" class="section">
   <div class="shell">
+    {lead && <header class="ops-page-head"><div><h1>{title}</h1><p>{lead}</p></div><slot name="actions" /></header>}
     <slot />
   </div>
 </main>
@@ -133,125 +129,31 @@ const recordLinks = [
 </style>
 
 <script>
-  const themeButton = document.querySelector<HTMLButtonElement>('[data-theme-toggle]')
-  if (themeButton) {
-    const paint = () => {
-      const light = document.documentElement.dataset.theme === 'light'
-      themeButton.textContent = light ? '어둡게' : '밝게'
-      themeButton.setAttribute('aria-pressed', light ? 'true' : 'false')
-      themeButton.title = light ? '검정 화면으로' : '밝은 화면으로'
-    }
+  import { reopenIfRedrawn } from '../lib/ops-refresh'
+  import { watchPartialNav } from '../lib/partial-nav'
+
+  const button = document.querySelector<HTMLButtonElement>('[data-theme-toggle]')!
+  const { dataset, style } = document.documentElement
+  const paint = () => {
+    const light = dataset.theme === 'light'
+    button.textContent = light ? '어둡게' : '밝게'
+    button.title = light ? '검정 화면으로' : '밝은 화면으로'
+    button.setAttribute('aria-pressed', String(light))
+  }
+  paint()
+  button.addEventListener('click', () => {
+    if (dataset.theme === 'light') delete dataset.theme
+    else dataset.theme = 'light'
+    try { localStorage.setItem('ops-theme', dataset.theme ?? 'dark') } catch {}
     paint()
-    themeButton.addEventListener('click', () => {
-      const light = document.documentElement.dataset.theme !== 'light'
-      if (light) document.documentElement.dataset.theme = 'light'
-      else delete document.documentElement.dataset.theme
-      try { localStorage.setItem('ops-theme', light ? 'light' : 'dark') } catch {}
-      paint()
-    })
-  }
-  const topbar = document.querySelector<HTMLElement>('.ops-topbar')
-  if (topbar) {
-    const updateTopbarHeight = () => document.documentElement.style.setProperty('--ops-topbar-height', `${topbar.getBoundingClientRect().height}px`)
-    updateTopbarHeight()
-    new ResizeObserver(updateTopbarHeight).observe(topbar)
-  }
-</script>
-
-{/* 버튼을 눌러도 화면 전체가 맨 위로 리셋되지 않게 한다 — 규칙은 src/lib/partial-nav.ts 머리말. */}
-<script>
-  import { SCROLL_KEY, applyLinkChange, encodeScroll, formUrl, isPlainClick, isSamePageQuery, scrollToRestore } from '../lib/partial-nav'
-
-  const restore = () => {
-    let raw: string | null = null
-    try { raw = sessionStorage.getItem(SCROLL_KEY); sessionStorage.removeItem(SCROLL_KEY) } catch {}
-    const y = scrollToRestore(raw, new URL(location.href))
-    if (y === null) return
-    // 화면 기본값이 부드러운 스크롤이라 바로 옮기고, 영상·그림이 늦게 들어와 높이가 바뀌면 한 번 더 맞춘다.
-    // 그사이 사람이 직접 스크롤했으면 건드리지 않는다.
-    const jump = () => window.scrollTo({ top: y, left: 0, behavior: 'instant' as ScrollBehavior })
-    let touched = false
-    const mark = () => { touched = true }
-    for (const type of ['wheel', 'touchstart', 'keydown', 'mousedown']) window.addEventListener(type, mark, { once: true, passive: true })
-    jump()
-    const again = () => { if (!touched && Math.abs(window.scrollY - y) > 40) jump() }
-    if (document.readyState === 'complete') requestAnimationFrame(again)
-    else window.addEventListener('load', again, { once: true })
-    setTimeout(again, 800)
-  }
-  restore()
-
-  const remember = () => {
-    try { sessionStorage.setItem(SCROLL_KEY, encodeScroll(location.pathname, window.scrollY)) } catch {}
-  }
-
-  // 화면에 실제로 그려진 조건. 뒤로 가기로 조건이 달라지면 새로 받는다(#칸 이동만은 그대로).
-  let shownSearch = location.search
-  const initialSearch = location.search
-
-  const swap = async (url: URL, box: HTMLElement) => {
-    if (!box.id) { remember(); location.href = url.href; return }
-    box.setAttribute('aria-busy', 'true')
-    box.classList.add('partial-loading')
-    try {
-      const response = await fetch(url.href, { credentials: 'same-origin', headers: { Accept: 'text/html' } })
-      // 로그인이 풀려 다른 화면으로 넘어갔거나 실패하면 예전처럼 페이지를 넘긴다.
-      if (!response.ok || new URL(response.url).pathname !== url.pathname) throw new Error('fallback')
-      const doc = new DOMParser().parseFromString(await response.text(), 'text/html')
-      const next = doc.getElementById(box.id)
-      if (!next) throw new Error('fallback')
-      const fresh = document.importNode(next, true)
-      // innerHTML 로 들어온 script 는 실행되지 않으므로 새로 만들어 붙인다.
-      fresh.querySelectorAll('script').forEach((old) => {
-        const script = document.createElement('script')
-        for (const attr of Array.from(old.attributes)) script.setAttribute(attr.name, attr.value)
-        script.textContent = old.textContent
-        old.replaceWith(script)
-      })
-      fresh.dataset.renderedSearch = url.search
-      box.replaceWith(fresh)
-      history.pushState({ opsPartial: box.id }, '', url.pathname + url.search + location.hash)
-      shownSearch = url.search
-      document.dispatchEvent(new CustomEvent('ops:partial', { detail: { id: box.id } }))
-    } catch {
-      remember()
-      location.href = url.href
-    }
-  }
-
-  document.addEventListener('click', (event) => {
-    const link = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
-    if (!link || !isPlainClick(event, { target: link.target, hasDownload: link.hasAttribute('download') })) return
-    const url = new URL(link.href, location.href)
-    const current = new URL(location.href)
-    if (!isSamePageQuery(url, current) || url.search === current.search) return
-    const box = link.closest<HTMLElement>('[data-partial]')
-    if (box) {
-      event.preventDefault()
-      void swap(applyLinkChange(current, box.dataset.renderedSearch ?? initialSearch, url), box)
-      return
-    }
-    if (!url.hash) remember()
   })
 
-  document.addEventListener('submit', (event) => {
-    const form = event.target as HTMLFormElement | null
-    if (!form || event.defaultPrevented || (form.getAttribute('method') ?? 'get').toLowerCase() !== 'get') return
-    const entries: [string, string][] = []
-    new FormData(form, (event as SubmitEvent).submitter ?? undefined).forEach((value, key) => {
-      if (typeof value === 'string') entries.push([key, value])
-    })
-    const url = formUrl(form.getAttribute('action') ?? '', location.href, entries)
-    if (!isSamePageQuery(url, new URL(location.href))) return
-    const box = form.closest<HTMLElement>('[data-partial]')
-    if (box) { event.preventDefault(); void swap(url, box); return }
-    if (!url.hash) remember()
-  })
+  const topbar = document.querySelector('.ops-topbar')!
+  const updateTopbarHeight = () => style.setProperty('--ops-topbar-height', `${topbar.getBoundingClientRect().height}px`)
+  updateTopbarHeight()
+  new ResizeObserver(updateTopbarHeight).observe(topbar)
 
-  // 뒤로 가기는 그 주소를 새로 받는다(칸만 바꿨던 기록도 같은 화면이 나온다).
-  window.addEventListener('popstate', () => {
-    if (location.search === shownSearch) return
-    remember()
-    location.reload()
-  })
+  watchPartialNav()
+  // 못 물었으면 연 화면을 그대로 둔다. 기준 시각이 화면에 적혀 있다.
+  reopenIfRedrawn().catch(() => {})
 </script>

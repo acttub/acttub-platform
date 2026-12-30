@@ -82,8 +82,8 @@ expect "" CLAUDE.md docs .github/workflows/deploy.yml .github/actions apps/mobil
 expect api apps/api/src/main/java apps/api/src/main/resources/application.yml apps/api/build.gradle.kts \
   apps/api/modules/account/src/main/java apps/api/modules/account/build.gradle.kts apps/api/settings.gradle.kts apps/api/gradle/wrapper/gradle-wrapper.properties apps/api/gradlew apps/api/Dockerfile
 expect "api web" apps/api/src/main/resources/admissions/notices.json
-expect web apps/api/spec/openapi.json apps/web/src apps/web/public apps/web/package.json apps/web/next.config.ts packages/shared/src packages/shared/package.json
-expect "web ops" package.json pnpm-lock.yaml pnpm-workspace.yaml .dockerignore
+expect web apps/api/spec/openapi.json apps/web/src apps/web/public apps/web/package.json apps/web/next.config.ts packages/shared/src
+expect "web ops" package.json pnpm-lock.yaml pnpm-workspace.yaml .dockerignore packages/shared/package.json packages/shared/src/blog-markdown.ts
 expect ops apps/ops/src apps/ops/src/lib/ads-host.ts apps/ops/public apps/ops/package.json apps/ops/astro.config.mjs apps/ops/Dockerfile
 expect backup deploy/home/backup/backup.py deploy/home/backup/Dockerfile deploy/home/backup/.dockerignore
 expect pron apps/pron/app.py

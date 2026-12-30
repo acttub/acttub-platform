@@ -1,0 +1,5 @@
+---
+/** 카드 안의 숫자 한 줄. 급히 볼 칸에는 셋째에 true 를 준다. */
+interface Props { items: [name: string, value: string | number, urgent?: boolean][] }
+---
+<div class="stat-row">{Astro.props.items.map(([name, value, urgent]) => <div class={urgent ? 'urgent' : undefined}><span>{name}</span><strong>{value}</strong></div>)}</div>

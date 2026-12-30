@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { deriveSocial, instagramCadence, kstShort, adShortcodes } from './social'
 import type { Snapshot } from './ops-data'
 
-const empty: Snapshot = { generated_at: '2026-10-18T17:00:00+09:00', collector_version: '1', sections: {} }
+const empty: Snapshot = { generated_at: '2026-10-18T17:00:00+09:00', sections: {} }
 const NOW = Date.parse('2026-10-18T17:30:00+09:00')
 
 describe('마케팅 · 오가닉 채널', () => {
@@ -25,7 +25,7 @@ describe('마케팅 · 오가닉 채널', () => {
     }
     const view = deriveSocial(snap, NOW)
     expect(view.sources).toEqual({ social: 'live', instagram: 'none' })
-    expect(view.threads.posts[0]).toMatchObject({ head: '글 가', views: 12, likes: 3, replies: 1, hasMetrics: true })
+    expect(view.threads.posts[0]).toMatchObject({ head: '글 가', views: 12, likes: 3, replies: 1 })
     expect(view.x.liveEnabled).toBe(true)
     expect(view.x.posts[0]).toMatchObject({ head: '글 나', views: 40, likes: 2, replies: null })
   })
@@ -41,7 +41,6 @@ describe('마케팅 · 오가닉 채널', () => {
   it('없는 지표는 0이 아니라 null(미확인)로 둔다', () => {
     const snap = { ...empty, sections: { social: { ok: true, error: null, data: { threads: { posts: [{ id: '1', posted_at: '2026-10-17T09:00:00+09:00', head: 'a' }] } } } } }
     const view = deriveSocial(snap, NOW)
-    expect(view.threads.posts[0].hasMetrics).toBe(false)
     expect(view.threads.posts[0].views).toBeNull()
     expect(view.x.budget).toBeNull()
   })

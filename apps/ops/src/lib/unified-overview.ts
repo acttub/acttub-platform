@@ -1,425 +1,179 @@
-import {
-  biggestDrop,
-  coreClock,
-  deriveActors,
-  deriveBurnup,
-  deriveCohorts,
-  deriveFunnels,
-  deriveSprint,
-  deriveTrend,
-  kstDate,
-  nextWeekReturn,
-  pct,
-  type ActorRow,
-  type FunnelStep,
-  type PromptChange,
-  type SessionRow,
-  type Unit,
-} from './v2'
+/** 개요: 코칭·리딩·챌린지 이용을 한 사람으로 합친 추이, 이번 주 배우, 가입부터 재이용까지의 퍼널. */
+import { z } from 'astro/zod'
+import { coachOutcome } from './coaching'
+import { deriveRetention } from './cohorts'
+import { DAY, kstDate } from './days'
+import { biggestDrop, deriveFunnels, toSteps, type FunnelStep } from './funnel'
+import { at, list } from './rows'
+import { time } from './schema'
+import { coreClock, dataOf, num, type Level, type SessionRow, type SnapshotLike } from './snapshot'
+import { deriveTrend, type Unit } from './trend'
 
-type Snapshot = Parameters<typeof deriveTrend>[0]
-
-export type UnifiedFeature = 'coaching' | 'reading' | 'challenge'
-
-export type ActivityRow = {
-  activity_id: string
-  feature: UnifiedFeature
-  created_at: string
-  actor: string
-  signup_at: string
-  signup_d7?: boolean
-  platform: '앱' | '웹'
-  device: string
-  status: string
-  is_team: boolean
+const HOUR = 60 * 60 * 1000
+const FEATURE = {
+  coaching: { label: '코칭', href: '' },
+  reading: { label: '리딩', href: '/ops/reading' },
+  challenge: { label: '챌린지', href: '/ops/challenges' },
 }
+/** 리딩과 챌린지의 상태를 부르는 말과 표시 색. */
+const STATUS: Record<string, { label: string; level: Level }> = {
+  completed: { label: '완료', level: 'good' },
+  stopped: { label: '중단', level: 'warn' },
+  in_progress: { label: '진행 중', level: 'warn' },
+  failed: { label: '실패', level: 'bad' },
+  visible: { label: '공개', level: 'good' },
+  hidden: { label: '숨김', level: 'warn' },
+  hidden_by_report: { label: '신고로 숨김', level: 'warn' },
+  deleted: { label: '삭제됨', level: 'info' },
+}
+const FUNNEL_STEPS = ['가입', '기능 이용', '2번 이상 이용', '다른 날 재이용']
+const SCOPES = [
+  { key: 'allApp', label: '앱 전체', platform: '앱', recent: false },
+  { key: 'd7App', label: '앱 최근 7일', platform: '앱', recent: true },
+  { key: 'allWeb', label: '웹 전체', platform: '웹', recent: false },
+  { key: 'd7Web', label: '웹 최근 7일', platform: '웹', recent: true },
+  { key: 'all', label: '전체 기간', platform: null, recent: false },
+  { key: 'd7', label: '최근 7일', platform: null, recent: true },
+] as const
+type Scope = (typeof SCOPES)[number]
+const byScope = (steps: (scope: Scope) => FunnelStep[]) =>
+  Object.fromEntries(SCOPES.map((scope) => [scope.key, steps(scope)])) as Record<Scope['key'], FunnelStep[]>
 
-export type UnifiedActorRow = Omit<ActorRow, 'last'> & {
-  featureCounts: Record<UnifiedFeature, number>
-  last: ActorRow['last'] & {
-    feature: UnifiedFeature
-    featureLabel: string
-    href: string
-  }
-}
+const activity = z.object({
+  activity_id: z.string(),
+  feature: z.enum(['coaching', 'reading', 'challenge']),
+  created_at: time,
+  actor: z.string().regex(/\S/),
+  signup_at: time,
+  signup_d7: z.boolean().optional(),
+  platform: z.enum(['앱', '웹']),
+  device: z.string(),
+  status: z.string(),
+  is_team: z.literal(false),
+}).refine((row) => row.activity_id.startsWith(`${row.feature}:`) && row.activity_id.length > row.feature.length + 1)
+export type ActivityRow = z.infer<typeof activity>
 
-export type UnifiedOverview = {
-  available: boolean
-  reason: string | null
-  trend: ReturnType<typeof deriveTrend> | null
-  sprint: ReturnType<typeof deriveSprint> | null
-  burnup: ReturnType<typeof deriveBurnup> | null
-  cohorts: ReturnType<typeof deriveCohorts> | null
-  nextWeek: ReturnType<typeof nextWeekReturn> | null
-  actors: UnifiedActorRow[]
-  funnels: {
-    allApp: FunnelStep[]
-    d7App: FunnelStep[]
-    allWeb: FunnelStep[]
-    d7Web: FunnelStep[]
-    all: FunnelStep[]
-    d7: FunnelStep[]
-  }
-  headline: string | null
-}
-
-const DAY = 24 * 60 * 60 * 1000
-const FEATURES: UnifiedFeature[] = ['coaching', 'reading', 'challenge']
-const FEATURE_LABEL: Record<UnifiedFeature, string> = {
-  coaching: '코칭',
-  reading: '리딩',
-  challenge: '챌린지',
-}
-const FEATURE_HREF: Record<Exclude<UnifiedFeature, 'coaching'>, string> = {
-  reading: '/ops/reading',
-  challenge: '/ops/challenges',
-}
-const READING_STATUS: Record<string, string> = {
-  completed: '완료',
-  stopped: '중단',
-  in_progress: '진행 중',
-  failed: '실패',
-}
-const CHALLENGE_STATUS: Record<string, string> = {
-  visible: '공개',
-  hidden: '숨김',
-  hidden_by_report: '신고로 숨김',
-  deleted: '삭제됨',
-}
-const EMPTY_FUNNELS: UnifiedOverview['funnels'] = {
-  allApp: [],
-  d7App: [],
-  allWeb: [],
-  d7Web: [],
-  all: [],
-  d7: [],
-}
-
-const record = (value: unknown): value is Record<string, any> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-
-const validTime = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && !Number.isNaN(new Date(value).getTime())
-
-function parseActivity(value: unknown): ActivityRow | null {
-  if (!record(value)) return null
-  if (!FEATURES.includes(value.feature)) return null
-  if (typeof value.activity_id !== 'string' || !value.activity_id.startsWith(`${value.feature}:`) || value.activity_id.length <= value.feature.length + 1) return null
-  if (!validTime(value.created_at) || !validTime(value.signup_at)) return null
-  if (value.signup_d7 !== undefined && typeof value.signup_d7 !== 'boolean') return null
-  if (typeof value.actor !== 'string' || value.actor.trim() === '') return null
-  if (value.platform !== '앱' && value.platform !== '웹') return null
-  if (typeof value.device !== 'string' || typeof value.status !== 'string' || typeof value.is_team !== 'boolean') return null
-  return {
-    activity_id: value.activity_id,
-    feature: value.feature,
-    created_at: value.created_at,
-    actor: value.actor,
-    signup_at: value.signup_at,
-    ...(typeof value.signup_d7 === 'boolean' ? { signup_d7: value.signup_d7 } : {}),
-    platform: value.platform,
-    device: value.device,
-    status: value.status,
-    is_team: value.is_team,
-  }
-}
-
-function originalSessionMap(snapshot: Snapshot) {
-  const core = snapshot.sections.core?.ok ? snapshot.sections.core.data : null
-  const rows: SessionRow[] = Array.isArray(core?.sessions) ? core.sessions : []
-  const map = new Map<string, SessionRow>()
-  for (const row of rows) {
-    if (!row || typeof row.practice_session_id !== 'string') continue
-    map.set(row.practice_session_id, row)
-    map.set(`coaching:${row.practice_session_id}`, row)
-  }
-  return map
-}
-
-function normalizeActivities(snapshot: Snapshot, rawRows: unknown[], asOfMs: number):
-  | { activities: ActivityRow[]; sessions: SessionRow[]; error: null }
-  | { activities: []; sessions: []; error: string } {
-  const byId = new Map<string, ActivityRow>()
-  for (let index = 0; index < rawRows.length; index++) {
-    const raw = rawRows[index]
+/** 이용 기록을 최근 것부터. 모양이 틀린 줄이 하나라도 있으면 틀린 숫자를 보이지 않게 던진다. */
+function readActivities(raw: any[], asOfMs: number): ActivityRow[] {
+  const rows = new Map<string, ActivityRow>()
+  raw.forEach((row, index) => {
     // 팀 행, 이미 본 ID, as_of 뒤의 행은 지표에서 제외하는 정상적인 경우다.
-    if (record(raw) && raw.is_team === true) continue
-    if (record(raw) && typeof raw.activity_id === 'string' && byId.has(raw.activity_id)) continue
-    if (record(raw) && validTime(raw.created_at) && new Date(raw.created_at).getTime() > asOfMs) continue
-
-    const row = parseActivity(raw)
-    if (!row) return { activities: [], sessions: [], error: `activity_rows[${index}] 형식이 잘못됐다` }
-    byId.set(row.activity_id, row)
-  }
-  const activities = [...byId.values()].sort((a, b) => {
-    const time = new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    return time || a.activity_id.localeCompare(b.activity_id)
+    if (row?.is_team === true || rows.has(row?.activity_id) || at(row?.created_at) > asOfMs) return
+    const parsed = activity.safeParse(row)
+    if (!parsed.success) throw new Error(`activity_rows[${index}] 형식이 잘못됐다`)
+    rows.set(parsed.data.activity_id, parsed.data)
   })
-  const byActor = new Map<string, ActivityRow[]>()
-  for (const row of activities) byActor.set(row.actor, [...(byActor.get(row.actor) ?? []), row])
-
-  const originals = originalSessionMap(snapshot)
-  const sessions: SessionRow[] = []
-  for (const list of byActor.values()) {
-    const total = list.length
-    list.forEach((row, index) => {
-      const original = row.feature === 'coaching' ? originals.get(row.activity_id) : undefined
-      sessions.push({
-        ...(original ?? {}),
-        practice_session_id: row.activity_id,
-        created_at: row.created_at,
-        actor: row.actor,
-        nth: index + 1,
-        total,
-        is_team: false,
-        platform: row.platform,
-        device: row.device,
-        signup_at: row.signup_at,
-        status: row.status,
-      })
-    })
-  }
-  sessions.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.practice_session_id.localeCompare(b.practice_session_id))
-  return { activities, sessions, error: null }
+  return [...rows.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
 }
 
-function syntheticSnapshot(snapshot: Snapshot, sessions: SessionRow[]): Snapshot {
-  const coreSection = snapshot.sections.core!
-  // deriveTrend/deriveSprint/deriveBurnup의 사용량 값은 sessions에서만 계산된다.
-  // daily_active는 가입(signups_real/signups_app_real) 분모용으로만 원본을 유지한다.
-  return {
-    ...snapshot,
-    sections: {
-      ...snapshot.sections,
-      core: {
-        ...coreSection,
-        data: {
-          ...(record(coreSection.data) ? coreSection.data : {}),
-          sessions,
-        },
-      },
-    },
-  }
-}
-
-function signupUsers(steps: FunnelStep[]): number | null {
-  const signup = steps.find((step) => step.step === '가입')
-  return signup ? signup.users : null
-}
-
-function activityCounts(rows: ActivityRow[]) {
-  const byActor = new Map<string, ActivityRow[]>()
-  for (const row of rows) byActor.set(row.actor, [...(byActor.get(row.actor) ?? []), row])
-  let used = 0
-  let repeated = 0
-  let returned = 0
-  for (const list of byActor.values()) {
-    used += 1
-    if (list.length >= 2) repeated += 1
-    if (new Set(list.map((row) => kstDate(row.created_at)).filter(Boolean)).size >= 2) returned += 1
-  }
-  return { used, repeated, returned }
-}
-
-function unifiedFunnel(signups: number | null, rows: ActivityRow[], label: string): { steps: FunnelStep[]; reason: string | null } {
-  if (signups === null) return { steps: [], reason: null }
-  const counts = activityCounts(rows)
-  if (counts.used > signups) {
-    return { steps: [], reason: `${label} 가입 ${signups}명보다 기능 이용 배우 ${counts.used}명이 많아 퍼널을 계산하지 않았다` }
-  }
-  const users = [signups, counts.used, counts.repeated, counts.returned]
-  const definitions = [
-    { step: '가입', label: '가입' },
-    { step: '기능 이용', label: '기능 이용' },
-    { step: '2번 이상 이용', label: '2번 이상 이용' },
-    { step: '다른 날 재이용', label: '다른 날 재이용' },
-  ]
-  return {
-    steps: definitions.map((definition, index) => ({
-      ...definition,
-      users: users[index],
-      rate: index === 0 ? null : pct(users[index], users[index - 1]),
-      fromTop: pct(users[index], users[0]),
-    })),
-    reason: null,
-  }
-}
-
-function deriveUnifiedFunnels(
-  snapshot: Snapshot,
-  activities: ActivityRow[],
-  asOfMs: number
-): { funnels: UnifiedOverview['funnels']; reasons: string[] } {
-  const original = deriveFunnels(snapshot)
-  const latest = new Map<string, ActivityRow>()
-  for (const row of activities) {
-    const hit = latest.get(row.actor)
-    if (!hit || new Date(row.created_at).getTime() > new Date(hit.created_at).getTime() || (row.created_at === hit.created_at && row.activity_id > hit.activity_id)) {
-      latest.set(row.actor, row)
-    }
-  }
-  const d7Start = asOfMs - 7 * DAY
-  const boundaryHour = Math.floor(d7Start / (60 * 60 * 1000)) * 60 * 60 * 1000
-  const hasPartialBoundaryHour = boundaryHour !== d7Start
-  const scoped = (platform: '앱' | '웹' | null, d7: boolean) => {
-    const candidates = [...latest.entries()].filter(([, row]) => platform === null || row.platform === platform)
-    const uncertain = d7 && hasPartialBoundaryHour && candidates.some(([, row]) => row.signup_d7 === undefined && new Date(row.signup_at).getTime() === boundaryHour)
-    if (uncertain) return { rows: [] as ActivityRow[], uncertain: true }
-    const actors = new Set(
-      candidates
-        .filter(([, row]) => !d7 || (typeof row.signup_d7 === 'boolean' ? row.signup_d7 : new Date(row.signup_at).getTime() > d7Start && new Date(row.signup_at).getTime() <= asOfMs))
-        .map(([actor]) => actor)
-    )
-    return { rows: activities.filter((row) => actors.has(row.actor)), uncertain: false }
-  }
-  const allApp = signupUsers(original.allApp)
-  const d7App = signupUsers(original.d7App)
-  const allWeb = signupUsers(original.allWeb)
-  const d7Web = signupUsers(original.d7Web)
-  const all = signupUsers(original.all) ?? (allApp !== null && allWeb !== null ? allApp + allWeb : null)
-  const d7 = signupUsers(original.d7) ?? (d7App !== null && d7Web !== null ? d7App + d7Web : null)
-
-  const build = (label: string, signups: number | null, scope: ReturnType<typeof scoped>) => {
-    if (scope.uncertain && signups !== null) {
-      return { steps: [] as FunnelStep[], reason: `${label} signup_at이 시간 단위라 최근 7일 경계의 가입자를 확정할 수 없어 퍼널을 계산하지 않았다` }
-    }
-    return unifiedFunnel(signups, scope.rows, label)
-  }
-  const built = {
-    allApp: build('앱 전체', allApp, scoped('앱', false)),
-    d7App: build('앱 최근 7일', d7App, scoped('앱', true)),
-    allWeb: build('웹 전체', allWeb, scoped('웹', false)),
-    d7Web: build('웹 최근 7일', d7Web, scoped('웹', true)),
-    all: build('전체 기간', all, scoped(null, false)),
-    d7: build('최근 7일', d7, scoped(null, true)),
-  }
-  return {
-    funnels: {
-      allApp: built.allApp.steps,
-      d7App: built.d7App.steps,
-      allWeb: built.allWeb.steps,
-      d7Web: built.d7Web.steps,
-      all: built.all.steps,
-      d7: built.d7.steps,
-    },
-    reasons: [...new Set(Object.values(built).map((item) => item.reason).filter((reason): reason is string => reason !== null))],
-  }
-}
-
-function featureCounts(activities: ActivityRow[], fromMs: number) {
-  const counts = new Map<string, Record<UnifiedFeature, number>>()
-  for (const row of activities) {
-    if (new Date(row.created_at).getTime() < fromMs) continue
-    const current = counts.get(row.actor) ?? { coaching: 0, reading: 0, challenge: 0 }
-    current[row.feature] += 1
-    counts.set(row.actor, current)
-  }
-  return counts
-}
-
-function displayStatus(feature: UnifiedFeature, status: string) {
-  const key = status.toLowerCase()
-  if (feature === 'reading') return READING_STATUS[key] ?? status
-  if (feature === 'challenge') return CHALLENGE_STATUS[key] ?? status
-  return status
-}
-
-function statusLevel(feature: UnifiedFeature, status: string): ActorRow['last']['coach'] {
-  const key = status.toLowerCase()
-  if (feature === 'challenge' && key === 'visible') return 'good'
-  if (/fail|error|실패/i.test(status)) return 'bad'
-  if (/complete|completed|done|ready|published|submitted|closed|완료/i.test(status)) return 'good'
-  if (/stop|stopped|open|pending|in_progress|hidden|진행|중단|숨김/i.test(status)) return 'warn'
-  return 'info'
-}
-
-function deriveUnifiedActors(snapshot: Snapshot, activities: ActivityRow[]): UnifiedActorRow[] {
-  const rowsById = new Map(activities.map((row) => [row.activity_id, row]))
-  const counts = featureCounts(activities, coreClock(snapshot).asOfMs - 7 * DAY)
-  return deriveActors(snapshot).flatMap((actor) => {
-    const activity = rowsById.get(actor.last.practiceSessionId)
-    if (!activity) return []
-    const coachingHref = actor.last.coachSessionId
-      ? `/ops/sessions?session=${encodeURIComponent(actor.last.coachSessionId)}`
-      : `/ops/langfuse/${encodeURIComponent(activity.activity_id.replace(/^coaching:/, ''))}`
-    return [{
-      ...actor,
-      featureCounts: counts.get(actor.actor) ?? { coaching: 0, reading: 0, challenge: 0 },
+/** 최근 7일 이용한 배우. 마지막 이용이 최근인 사람부터다. */
+function recentActors(rows: ActivityRow[], sessions: Map<string, SessionRow>, from: number) {
+  const lifetime = Map.groupBy(rows, (row) => row.actor)
+  const recent = Map.groupBy(rows.filter((row) => Date.parse(row.created_at) >= from), (row) => row.actor)
+  return [...recent].map(([actor, own]) => {
+    const [last] = own
+    const { feature } = last
+    // 코칭의 결과와 턴은 원본 세션에 있다. 다른 기능에는 원본 세션이 없다.
+    const session = { ...sessions.get(last.activity_id), status: last.status } as SessionRow
+    const coachSessionId = session.coach_session_id ?? null
+    const outcome = feature === 'coaching' ? coachOutcome(session) : STATUS[last.status] ?? { label: last.status, level: 'info' }
+    const count = (name: keyof typeof FEATURE) => own.filter((row) => row.feature === name).length
+    return {
+      actor,
+      platform: last.platform,
+      device: last.device,
+      signupDay: kstDate(last.signup_at),
+      isNew: Date.parse(last.signup_at) >= from,
+      sessions: own.length,
+      lifetime: lifetime.get(actor)!.length,
+      lastAt: last.created_at,
+      featureCounts: { coaching: count('coaching'), reading: count('reading'), challenge: count('challenge') },
       last: {
-        ...actor.last,
-        status: activity.feature === 'coaching' ? actor.last.status : displayStatus(activity.feature, activity.status),
-        coach: activity.feature === 'coaching' ? actor.last.coach : statusLevel(activity.feature, activity.status),
-        feature: activity.feature,
-        featureLabel: FEATURE_LABEL[activity.feature],
-        href: activity.feature === 'coaching' ? coachingHref : FEATURE_HREF[activity.feature],
+        status: outcome.label,
+        coach: outcome.level,
+        turns: num(session.turns_actor),
+        feature,
+        featureLabel: FEATURE[feature].label,
+        links: feature === 'coaching'
+          ? [
+              ...(coachSessionId ? [{ text: '대화', href: `/ops/sessions?session=${encodeURIComponent(coachSessionId)}` }] : []),
+              { text: '원문', href: `/ops/langfuse/${encodeURIComponent(last.activity_id.replace(/^coaching:/, ''))}` },
+            ]
+          : [{ text: '자세히', href: FEATURE[feature].href }],
       },
-    }]
+    }
   })
 }
 
-function headlineFor(funnels: UnifiedOverview['funnels'], actors: UnifiedActorRow[]) {
-  const drop = biggestDrop(funnels.d7)
-  if (drop && drop.from.users > 0) {
-    return `최근 7일 ${drop.from.label} ${drop.from.users}명 중 ${drop.to.users}명(${pct(drop.to.users, drop.from.users)}%)만 ${drop.to.label}까지 갔다`
-  }
-  if (actors.length === 0) return '최근 7일 코칭·리딩·챌린지를 이용한 배우가 없다'
-  return null
-}
-
-function unavailable(reason: string): UnifiedOverview {
-  return {
-    available: false,
-    reason,
-    trend: null,
-    sprint: null,
-    burnup: null,
-    cohorts: null,
-    nextWeek: null,
-    actors: [],
-    funnels: { ...EMPTY_FUNNELS },
-    headline: null,
-  }
+/** 가입 수는 원본 퍼널의 것을 쓰고, 그다음 단계는 이용 기록에서 센다. 셀 수 없는 범위는 비우고 까닭을 남긴다. */
+function unifiedFunnels(snapshot: SnapshotLike, rows: ActivityRow[], asOfMs: number) {
+  const recentFrom = asOfMs - 7 * DAY
+  const boundaryHour = Math.floor(recentFrom / HOUR) * HOUR
+  const people = Map.groupBy(rows, (row) => row.actor).values().map((own) => {
+    const signup = Date.parse(own[0].signup_at)
+    // 가입 시각은 시간 단위로 잘려 온다. 서버가 따로 알려 주지 않으면 경계가 낀 시간에 가입한 사람은 최근 7일인지 모른다.
+    const unsure = signup === boundaryHour && boundaryHour !== recentFrom
+    return {
+      platform: own[0].platform,
+      recent: own[0].signup_d7 ?? (unsure ? null : signup > recentFrom),
+      repeated: own.length > 1,
+      returned: new Set(own.map((row) => kstDate(row.created_at))).size > 1,
+    }
+  }).toArray()
+  const original = deriveFunnels(snapshot)
+  const signupsIn = (key: Scope['key']): number | null => original[key].find((step) => step.step === '가입')?.users ?? null
+  const both = (app: number | null, web: number | null) => (app === null || web === null ? null : app + web)
+  const reasons: string[] = []
+  const funnels = byScope(({ key, label, platform, recent }) => {
+    const signups = signupsIn(key) ?? (platform ? null : both(signupsIn(recent ? 'd7App' : 'allApp'), signupsIn(recent ? 'd7Web' : 'allWeb')))
+    if (signups === null) return []
+    const own = people.filter((person) => (!platform || person.platform === platform) && !(recent && person.recent === false))
+    if (recent && own.some((person) => person.recent === null)) {
+      reasons.push(`${label} signup_at이 시간 단위라 최근 7일 경계의 가입자를 확정할 수 없어 퍼널을 계산하지 않았다`)
+      return []
+    }
+    if (own.length > signups) {
+      reasons.push(`${label} 가입 ${signups}명보다 기능 이용 배우 ${own.length}명이 많아 퍼널을 계산하지 않았다`)
+      return []
+    }
+    const users = [signups, own.length, own.filter((person) => person.repeated).length, own.filter((person) => person.returned).length]
+    return toSteps(FUNNEL_STEPS.map((step, index) => ({ step, label: step, users: users[index] })))
+  })
+  return { funnels, reason: reasons.join(' · ') || null }
 }
 
 /**
- * 개요의 기존 모양을 유지하면서 코칭·리딩·챌린지 활동을 한 사람/세션으로 합친다.
+ * 코칭·리딩·챌린지 활동을 한 사람/세션으로 합친다.
  * activity_rows가 없으면 코칭 전용 sessions로 대체하지 않고 모든 통합 지표를 unknown(null)로 둔다.
  */
-export function deriveUnifiedOverview(
-  snapshot: Snapshot,
-  unit: Unit,
-  promptChanges: PromptChange[] = []
-): UnifiedOverview {
-  const coreSection = snapshot.sections.core
-  const core = coreSection?.ok === true && record(coreSection.data) ? coreSection.data : null
-  if (!core || !Array.isArray(core.activity_rows)) {
-    return unavailable(coreSection?.ok === true ? '운영 API가 activity_rows를 주지 않았다' : '운영 DB 데이터를 읽지 못했다')
-  }
-
-  const clock = coreClock(snapshot)
-  if (!Number.isFinite(clock.asOfMs)) return unavailable('운영 DB 기준 시각을 읽지 못했다')
-
-  const normalized = normalizeActivities(snapshot, core.activity_rows, clock.asOfMs)
-  if (normalized.error) return unavailable(normalized.error)
-  const { activities, sessions } = normalized
-  const unified = syntheticSnapshot(snapshot, sessions)
-  const trend = deriveTrend(unified, unit)
-  const sprint = deriveSprint(unified)
-  const burnup = deriveBurnup(unified)
-  const cohorts = deriveCohorts(unified, 'first', promptChanges)
-  const actors = deriveUnifiedActors(unified, activities)
-  const funnelResult = deriveUnifiedFunnels(snapshot, activities, clock.asOfMs)
-
-  return {
-    available: true,
-    reason: funnelResult.reasons.length ? funnelResult.reasons.join(' · ') : null,
-    trend,
-    sprint,
-    burnup,
-    cohorts,
-    nextWeek: nextWeekReturn(cohorts),
-    actors,
-    funnels: funnelResult.funnels,
-    headline: headlineFor(funnelResult.funnels, actors),
+export function deriveUnifiedOverview(snapshot: SnapshotLike, unit: Unit) {
+  const core = dataOf(snapshot, 'core')
+  const { asOfMs } = coreClock(snapshot)
+  try {
+    if (!core) throw new Error('운영 DB 데이터를 읽지 못했다')
+    if (!Array.isArray(core.activity_rows)) throw new Error('운영 API가 activity_rows를 주지 않았다')
+    if (Number.isNaN(asOfMs)) throw new Error('운영 DB 기준 시각을 읽지 못했다')
+    const rows = readActivities(core.activity_rows, asOfMs)
+    const sessions = new Map(list(core.sessions).map((row) => [`coaching:${row.practice_session_id}`, row as SessionRow]))
+    const cohorts = deriveRetention(snapshot, 'week', 28, [], 'total')
+    const actors = recentActors(rows, sessions, asOfMs - 7 * DAY)
+    const { funnels, reason } = unifiedFunnels(snapshot, rows, asOfMs)
+    const drop = biggestDrop(funnels.d7)
+    return {
+      available: true,
+      reason,
+      trend: deriveTrend(snapshot, unit, rows),
+      cohorts,
+      nextWeek: cohorts.status === 'ready' ? cohorts.next : { count: 0, base: 0, pct: null },
+      actors,
+      funnels,
+      headline: drop ? `최근 7일 ${drop.from.label} ${drop.from.users}명 중 ${drop.to.users}명(${drop.to.rate}%)만 ${drop.to.label}까지 갔다`
+        : actors.length ? null : '최근 7일 코칭·리딩·챌린지를 이용한 배우가 없다',
+    }
+  } catch (error) {
+    return {
+      available: false, reason: (error as Error).message, trend: null, cohorts: null, nextWeek: null,
+      actors: [] as ReturnType<typeof recentActors>, funnels: byScope(() => []), headline: null,
+    }
   }
 }

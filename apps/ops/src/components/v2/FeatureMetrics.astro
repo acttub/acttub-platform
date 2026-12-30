@@ -1,0 +1,44 @@
+---
+/** 기능 하나의 숫자. 숫자 칸 넷, 30일 추이, 항목별 누적과 7일. 표 아래에 덧붙일 것은 그대로 넣는다. */
+import Card from '../Card.astro'
+import Kpi from '../Kpi.astro'
+import Table from '../Table.astro'
+import TrendChart from './TrendChart.astro'
+import { md } from '../../lib/days'
+import { count } from '../../lib/format'
+
+interface Props {
+  id: string
+  title: string
+  hint: string
+  /** 숫자 칸 묶음의 이름. */
+  label: string
+  kpis: [name: string, value: string, sub: string][]
+  daily: any[]
+  /** daily 에서 그릴 값. 첫 줄은 막대, 나머지는 선이고 마지막 선은 점선이다. */
+  series: [name: string, key: string, color: string][]
+  rows: [name: string, value: { total?: unknown; d7?: unknown } | null | undefined, detail: string][]
+}
+const { id, title, hint, label, kpis, daily, series, rows } = Astro.props
+---
+<section class="overview-kpis feature-kpis" aria-label={label}>
+  {kpis.map(([label, value, sub]) => <Kpi {label} {value} {sub} />)}
+</section>
+
+<Card {id} {title} {hint}>
+  <slot name="side" slot="side" />
+  <TrendChart
+    size="mid"
+    labels={daily.map((row) => md(row.date))}
+    series={series.map(([name, key, color], i) => ({
+      name, color, type: i ? 'line' : 'bar', dashed: i === series.length - 1, values: daily.map((row) => row[key]),
+    }))}
+  />
+  <Table {rows} columns={[
+    ['항목', ([name]) => name],
+    ['#누적', ([, value]) => count(value?.total)],
+    ['#7일', ([, value]) => count(value?.d7)],
+    ['내역', ([, , detail]) => detail],
+  ]} />
+  <slot />
+</Card>
