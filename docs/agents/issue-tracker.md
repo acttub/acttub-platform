@@ -1,7 +1,7 @@
 # 이슈 트래커: Jira `SOMA`
 
 Jira `SOMA`가 이슈의 정본입니다. **에이전트가 이슈를 만들고 세 절 본문을 쓰며**, 자기 실행 계획은
-따로 둡니다. 이 방식의 이유와 되돌릴 조건은 [ADR-022](../ADR.md)입니다. Sentry 오류 자동 수정은 자기 절차([sentry-autofix](../../deploy/monitoring/sentry-autofix/README.md))를 따릅니다.
+따로 둡니다. 이 방식의 이유와 되돌릴 조건은 [ADR-022](../ADR.md)입니다.
 
 | 이름 | 위치 | 독자 | 내용 |
 |---|---|---|---|

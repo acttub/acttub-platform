@@ -129,10 +129,12 @@ dev와 운영이 함께 쓰므로 한 환경에서 다시 구우면 다른 환�
 gh workflow run deploy.yml --ref main -f environment=prod
 ```
 
-Actions가 GHCR에 같은 이름이 없는 이미지만 빌드·게시한 뒤 서버의 배포·복원 파일을 전송하고 `deploy.sh`를 실행한다. 처음 만든 GHCR 백업·채점 서비스·운영 대시보드 패키지도 서버가 읽을 수 있는지(공개) 확인한다. 복원 도구는 `restore-db.sh`와
-`db-manifest.sql`·`schema-fingerprint.sql`을 함께 전송한다.
+Actions가 GHCR에 같은 이름이 없는 이미지만 빌드·게시한 뒤 서버의 배포·복원 파일을 환경 디렉터리의 `incoming/`에 전송하고 거기 있는 `deploy.sh`를 실행한다. `deploy.sh`가 새 파일을 제자리에 놓고, 넘기기 전에 실패하면 옛 파일로 되돌린다. 처음 만든 GHCR 백업·채점 서비스·운영 대시보드 패키지도 서버가 읽을 수 있는지(공개) 확인한다. 복원 도구는 `restore-db.sh`와
+`lib.sh`·`db-manifest.sql`·`schema-fingerprint.sql`을 함께 전송한다.
 `deploy.sh`는 바뀐 web·api만 옛 것 옆에 새로 띄워 proxy를 넘기는 무중단 배포를 하고, 실패하면 옛 컨테이너가 계속 응답하게
-되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다.
+되돌린다. 단계·실패 처리·상한은 [`deploy.sh`](../../deploy/home/deploy.sh) 머리말이 정한다. 도중에 SSH가 끊겨도 같은 길로 되돌리고,
+그 기록을 환경 디렉터리의 `disconnected.log`에 남긴다. 실패한 배포의 컨테이너 로그와 healthcheck 출력은 공개된 Actions 기록에 찍지 않고
+환경 디렉터리의 `failed.log`(마지막 실패 하나)에 남긴다. 한 환경에서 배포와 DB 복원은 함께 돌지 않는다(나중 것이 바로 멈춘다).
 `deploy.sh`는 받은 `PRON_IMAGE`를 `release.env`에 쓰고, `.env`의 `COMPOSE_PROFILES`에 `pron`이 있거나 채점 서비스가 떠 있으면
 새 api가 응답한 뒤 채점 서비스를 바꾼다. 이미지가 같으면 그대로 둔다. 바꾸는 동안(모델을 올리는 수십 초) 채점 요청은 실패한다 — 그 줄은
 「채점 실패」로 빠지고, 보낸 줄이 모두 실패하면 그 시도가 다시 줄 선다. 이미지가 바뀐 배포는 서버가 수 GB를 당기므로 디스크를 먼저 본다.
@@ -157,11 +159,11 @@ docker compose --env-file .env --env-file release.env logs --since 10m --tail 10
 curl -fsS https://acttub.com/health
 ```
 
-배포 워크플로는 `deploy.sh`에 기능 스위치를 `DEPLOY_` 접두사로 넘기고(예: `DEPLOY_PRACTICE_REMINDER_ENABLED`), 스크립트는
-받은 값을 `release.env`에 `ACTTUB_` 이름(친구 초대·무료 코칭 한도·보상형 광고는 설정 이름 그대로)으로 기록한 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 넘기지 않은 스위치는
+배포 워크플로는 `deploy.sh`에 기능 스위치를 `DEPLOY_SWITCHES` 하나로 넘기고(예: `INVITE_ENABLED=true ACTTUB_PRACTICE_REMINDER_ENABLED=true`),
+스크립트는 받은 줄을 `release.env`에 그대로 적은 뒤 API 컨테이너에 실제 반영된 값을 대조한다. 이름은 `compose.yml`이 치환하는 이름이다. 넘기지 않은 스위치는
 `.env`·`compose.yml`·앱의 기본값을 따른다.
 
-환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`가 정본이다. 값을 바꾸려면 워크플로 값을 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 `.env`를 따른다.
+환경마다 넘기는 값은 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)의 `deploy.sh` 단계 `env`(`SWITCH_<이름>`)가 정본이다. 값을 바꾸거나 스위치를 더하려면 그 줄만 고쳐 배포한다. 스위치가 무엇을 켜는지는 각 기능 스펙이 정한다. `ACTTUB_PRACTICE_REMINDER_ENABLED`는 컨테이너에서 `PRACTICE_REMINDER_ENABLED`가 되고, 꺼져 있으면 연습 알림을 보내지 않는다([account.notification](../specs/account/notification.md#규칙제약)). 친구 초대 `INVITE_ENABLED`는 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 값을 넘기지 않아 `.env`를 따른다([account.invite](../specs/account/invite.md)). 무료 코칭 한도 `BILLING_FREE_LIMITS_ENABLED`와 보상형 광고 `COACHING_REWARDED_AD_ENABLED`도 같은 방식으로 dev 배포만 `release.env`에 `true`로 쓰고, 운영은 `.env`를 따른다.
 
 ### dev에서 필요할 때만 띄우기
 
@@ -194,7 +196,7 @@ Boot 내장 logstash 형식)가 정한다. 로컬 `bootRun`과 테스트는 이 
 web의 rewrites가 그 헤더를 8080에 그대로 넘기고(터널 → proxy:3000 → web → proxy:8080 → api), 8080은 받은 값을 이어 쓴다.
 `X-Request-Id`는 다른 뜻(본문 `request_id`와 같은지 보는 재전송 열쇠)이라 쓰지 않는다. web 서버가 직접 API를 부르는 공유 미리보기(`/e/[id]`)는 헤더를 넘기지 않아 8080이 새 ID를 만든다.
 
-줄의 필드는 코드가 정한다. nginx는 [`deploy/home/proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`다. `port`가 `3000`이면 터널에서 들어온 줄이다. `upstream`이 api 컨테이너(`:8080`)면 `/v2` 요청(api까지 걸린 시간), web 컨테이너(`:3000`)면 화면·`/health`(web까지 걸린 시간)다. `8080`이면 web이 api를 부른 줄(`/health`와 공유 페이지 `/e/[id]`, api까지 걸린 시간)이다. api는 logstash 형식의 공통 필드에 요청 안에서 `trace_id`·`user_id`(`TraceIdFilter`)를 더하고, 줄의 종류를 `message`로 가른다. `request` 줄의 `client`는 클라이언트 버전 헤더(`X-Acttub-Client`)를 줄인 값이다. `app/1.1.2`·`web/0.1.0`처럼 정해진 꼴만 그대로이고, 그 밖은 `other`, 없으면 `none`이다(`ClientLabel`). 426으로 막힌 요청도 `route`와 함께 남는다. `request`는 `TraceIdFilter`, `failure reported`는 `SentryFailureReporter`, `scheduled run`·`scheduled drain`은 `ScheduledTaskLog`가 남긴다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
+줄의 필드는 코드가 정한다. nginx는 [`deploy/home/proxy/nginx.conf`](../../deploy/home/proxy/nginx.conf)의 `log_format proxy`다. `port`가 `3000`이면 터널에서 들어온 줄이다. `upstream`이 api 컨테이너(`:8080`)면 `/v2` 요청(api까지 걸린 시간), web 컨테이너(`:3000`)면 화면·`/health`(web까지 걸린 시간)다. `8080`이면 web이 api를 부른 줄(`/health`와 공유 페이지 `/e/[id]`, api까지 걸린 시간)이다. `status`가 429이고 `upstream`이 빈 줄은 한 방문자의 동시 요청이 한도를 넘어 nginx가 막은 것이다. api는 logstash 형식의 공통 필드에 요청 안에서 `trace_id`·`user_id`(`TraceIdFilter`)를 더하고, 줄의 종류를 `message`로 가른다. `request` 줄의 `client`는 클라이언트 버전 헤더(`X-Acttub-Client`)를 줄인 값이다. `app/1.1.2`·`web/0.1.0`처럼 정해진 꼴만 그대로이고, 그 밖은 `other`, 없으면 `none`이다(`ClientLabel`). 426으로 막힌 요청도 `route`와 함께 남는다. `request`는 `TraceIdFilter`, `failure reported`는 `SentryFailureReporter`, `scheduled run`·`scheduled drain`은 `ScheduledTaskLog`가 남긴다. 줄에는 내부 사용자 ID만 싣고 이메일·닉네임·토큰과 예외 메시지는 싣지 않는다.
 
 Sentry 이벤트에도 `trace_id` 태그를 붙여 로그와 잇는다. 주기 작업과 요청 스레드 밖(백그라운드 실행기)에서 남긴 줄에는
 `trace_id`·`user_id`가 없다.
@@ -235,11 +237,11 @@ proxy가 없던 커밋(SOMA-700 이전)으로 되돌리면 옛 `deploy.sh`가 pr
 대조해 교체한다. 마이그레이션은 앱 기동의 일부라([CONTRACT §5-5](../../apps/api/CONTRACT.md#5-5-flyway-가-스키마를-소유한다))
 직전 이미지 재배포도 Git revert도 이미 적용된 DB 마이그레이션이나 사용자 쓰기를 되돌리지 않는다.
 실패한 마이그레이션은 부분 적용도 이력도 남기지 않으므로(`FlywayForwardMigrationTest`) 원인을 고쳐 다시 배포한다.
-§3의 기능 스위치로 켠 경로는 같은 이미지에 그 값을 false로 넘겨 `deploy.sh`를 다시 실행하면 끈다. 다음
+§3의 기능 스위치로 켠 경로는 같은 이미지에 그 값을 false로 넘겨(`DEPLOY_SWITCHES='INVITE_ENABLED=false'`) `deploy.sh`를 다시 실행하면 끈다. 다음
 워크플로 배포는 워크플로의 값을 다시 넘긴다. 새 연습 경로(`three_layers_v1`)는 스위치로 끄지 않는다. API가 계약 헤더만 보고
 정하고([practice.start](../specs/practice/start.md#규칙제약)), 신형 회차의 코치는 늘 직접 영상 코칭이다(직접 영상 스위치는 지웠다,
 SOMA-1126). 배포가 `ACTTUB_THREE_LAYERS_ENABLED=true`를 계속 넘기고 compose의 기본값도 true인 까닭은 이 스위치를 읽던 옛
-API 이미지(SOMA-1371 앞)다. 위처럼 스위치 없이 `deploy.sh`로 그 이미지에 되돌려도 새 연습이 옛 경로로 만들어지지 않는다. 되돌릴 운영 이미지가 모두 그 뒤이면 워크플로·`deploy.sh`·compose에서 함께 지운다.
+API 이미지(SOMA-1371 앞)다. 위처럼 스위치 없이 `deploy.sh`로 그 이미지에 되돌려도 새 연습이 옛 경로로 만들어지지 않는다. 되돌릴 운영 이미지가 모두 그 뒤이면 워크플로·compose에서 함께 지운다.
 
 이미지를 되돌릴 때는 신형 기록·노트를 읽는 코드(신형 reader)가 있는 이미지로만 되돌린다. 내부 handoff v2는 구버전 API가 만들 수
 없으므로 열린 v2 대화와 끝나지 않은 노트 작업을 먼저 확인한다([practice.note 「적용 범위와 호환」](../specs/practice/note.md#적용-범위와-호환)).
@@ -328,7 +330,7 @@ sha256sum restore.dump   # 위 값과 같아야 한다
 ## 7. DB와 호스트 복구
 
 복원 도구는 [`restore-db.sh`](../../deploy/home/restore-db.sh)이며, 서버의 환경 디렉터리에서
-`compose.yml`·`.env`·`release.env`와 함께 실행한다. `db-manifest.sql`·`schema-fingerprint.sql`도
+`compose.yml`·`.env`·`release.env`와 함께 실행한다. `lib.sh`·`db-manifest.sql`·`schema-fingerprint.sql`도
 같은 디렉터리에 필요하다. 세부 옵션과 실패 처리는 스크립트의 `--help`가 정한다.
 
 1. 장애 시각, 마지막 정상 배포 SHA, 마지막 성공 백업 객체와 SHA-256을 기록한다. 현재 DB를
@@ -381,6 +383,20 @@ sha256sum restore.dump   # 위 값과 같아야 한다
    `acttub_ro`는 사람이 만든 계정이라 저장소가 만들지 않으며, 없으면 건너뛴다고 출력한다. 백업보다 앱 스키마가
    새로울 때는 기본적으로 거부한다. 필요한 마이그레이션의 호환성을 격리 복원으로 검증한 경우에만
    `--allow-migrate`를 추가한다. 실패하면 원래 DB로 복구를 시도하며, 원본 복구 실패 시 API를 정지해 둔다.
+
+   복원은 덤프에 살아 있던 로그인을 모두 끊는다. 백업 뒤에 로그아웃했거나 끊긴 로그인이 되살아나지 않게 하려는 것이라
+   회원은 모두 다시 로그인한다(로그인 수단이 없는 남은 웹 게스트는 돌아오지 못한다). 쓰기를 멈추고 바로 뜬 덤프로 같은
+   DB를 옮길 때만 `--keep-sessions`로 둔다.
+
+   이어서 백업 뒤에 탈퇴한 회원을 다시 닫는다. 유입을 막아 둔 동안, `<DB명>_old`를 지우기 전에 한다.
+
+   ```bash
+   ./restore-db.sh --reclose           # 옛 DB와 견줘 다시 닫을 회원과 꺼진 공유 링크를 센다
+   ./restore-db.sh --reclose --apply   # 그 회원을 앱의 탈퇴와 같게 닫고 링크를 끈다
+   ```
+
+   `--apply`는 이름·사진·신원을 파기하므로 되돌릴 수 없다. 먼저 센 수가 백업 뒤의 탈퇴 수와 맞는지 본다. 옛 DB를 읽을 수
+   없는 재해(호스트 유실 등)에는 견줄 것이 없다. 백업 시각 뒤에 탈퇴한 회원이 되살아났다는 것을 5단계의 손실 기록에 적는다.
 5. 스키마·Flyway 이력·데이터와 DB를 읽는 API를 확인한다. 운영이면 `acttub_ro`로 `users`를 읽을 수 있는지도 본다. 백업을 다시 켜서 실제 R2 업로드가
    성공했는지 확인하고, 2단계에서 끈 스위치를 되돌려 적용한 뒤
    `node deploy/maintenance/maintenance.mjs off prod`로 공개 유입을 연다. 스크립트는 `/health`(Worker가 서버로 넘긴다)가

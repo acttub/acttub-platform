@@ -96,6 +96,7 @@ check "monitoring" pull_request dev deploy/monitoring/alloy/config.alloy
 check "api monitoring restore smoke" pull_request dev deploy/home/compose.yml
 check "api restore smoke" pull_request dev deploy/home/.env.example
 check "monitoring restore smoke" pull_request dev deploy/home/deploy.sh
+check "monitoring restore smoke" pull_request dev deploy/home/lib.sh
 check "restore smoke" pull_request dev deploy/home/backup/run.sh
 check "smoke" pull_request dev deploy/guard.sh
 check "api restore smoke" pull_request dev apps/api/src/main/resources/db/migration/V99__x.sql

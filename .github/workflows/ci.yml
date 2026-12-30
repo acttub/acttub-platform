@@ -14,11 +14,6 @@ on:
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
-    inputs:
-      live_coach_eval:
-        description: 합성 장면으로 dev 모델을 평가합니다 (유료 실호출)
-        type: boolean
-        default: false
 
 # 같은 PR에 새 커밋이 올라오면 진행 중이던 오래된 실행은 취소.
 concurrency:
@@ -498,7 +493,7 @@ jobs:
         run: echo "SONAR_TOKEN 이 없어 스캔을 건너뜁니다."
 
       # 새 코드 판정과 blame 에 전체 이력이 필요합니다.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.SONAR_TOKEN != ''
         with:
           fetch-depth: 0
@@ -514,12 +509,12 @@ jobs:
 
       # JS·TS 분석도 web·mobile 의존성이 깔려 있어야 tsconfig 의 extends 와 라이브러리 타입을 풀고,
       # 타입에 기대는 규칙(처리 안 한 Promise 등)을 돌립니다. web·mobile 잡과 같은 lockfile 로 설치합니다.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: env.SONAR_TOKEN != ''
         with:
           version: 11.1.2
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.SONAR_TOKEN != ''
         with:
           node-version: 24
@@ -539,7 +534,7 @@ jobs:
           path: apps/mobile/node_modules
           key: mobile-node-modules-${{ runner.os }}-${{ hashFiles('apps/mobile/package-lock.json', 'apps/mobile/patches/**') }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.SONAR_TOKEN != '' && steps.mobile-modules.outputs.cache-hit != 'true'
         with:
           node-version: 24
@@ -552,7 +547,7 @@ jobs:
         run: npm ci
 
       # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: env.SONAR_TOKEN != ''
         with:
           pattern: coverage-*
@@ -573,7 +568,7 @@ jobs:
 
       # jdkHome 이 없으면 Sonar 는 스캐너가 싣고 온 JRE 로 JDK 타입을 풉니다. 거기에는 api 시험이 쓰는
       # com.sun.source(jdk.compiler 모듈)가 없어서, 위에서 컴파일에 쓴 JDK 25 를 넘깁니다.
-      - uses: SonarSource/sonarqube-scan-action@v8
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         if: env.SONAR_TOKEN != ''
         with:
           args: >-
@@ -588,6 +583,8 @@ jobs:
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Slack 통지
         env:
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
@@ -595,40 +592,8 @@ jobs:
           RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }} ops=${{ needs.ops.result }} sonar=${{ needs.sonar.result }}
         run: |
           set -euo pipefail
-          if [ -z "$WEBHOOK" ]; then
-            echo "SLACK_WEBHOOK_DEV_CHECK 미설정 — 통지를 건너뜁니다."
-            exit 0
-          fi
           text=":rotating_light: *dev 매일 전체 검증 실패* — ${RESULTS}"$'\n'"<${RUN_URL}|실행 로그> · \`${GITHUB_SHA:0:7}\`"
-          jq -n --arg t "$text" '{attachments:[{color:"danger", text:$t, mrkdwn_in:["text"]}]}' \
-            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
-
-  coach_eval:
-    name: 합성 대화·노트 · 실제 dev 모델
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.live_coach_eval }}
-    environment: dev
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-java-gradle
-      - uses: tailscale/github-action@v4
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:ci
-          ping: insung-server
-      - name: Evaluate synthetic conversations
-        run: python3 .github/scripts/run-coach-eval.py
-      - name: Save synthetic evaluation results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: coach-synthetic-eval
-          retention-days: 7
-          path: |
-            apps/api/build/note-continuity-eval
-            apps/api/build/reports/tests/test
+          .github/scripts/slack-post.sh danger <<< "$text"
 
   # 코치 프롬프트(apps/api/src/main/resources/coaching/**)가 바뀐 PR 에서 평가 장면이 읽는 프롬프트가 달라졌는지 보고,
   # 달라진 장면만 바꾸기 전·후 프롬프트로 불러 견준 결과를 PR 댓글·잡 요약에 남깁니다(SOMA-1318).
@@ -644,7 +609,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -716,7 +681,7 @@ jobs:
 
       - name: 평가 원자료 저장
         if: steps.scope.outputs.prompts == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coach-eval-results
           retention-days: 7

@@ -24,7 +24,7 @@
 #      대조까지 초록으로 끝난다(빈 볼륨. Flyway 는 api 기동의 일부). 도는 서비스는 api·db·proxy·web 뿐이고
 #      호스트 포트를 publish 하지 않는다
 #   5. api 컨테이너 안에서 curl /health → 200, "status":"ok", services 목록, commit == 커밋 앞 7자. JVM 의 캐리어 수가 Dockerfile 의 값이고
-#      묶임 기록이 돌며 임시 파일은 /dev/shm 에 있다
+#      묶임 기록이 돌며 임시 파일은 /dev/shm 에 있다. 부모를 잃은 프로세스가 끝나면 남지 않는다
 #   6. web 컨테이너 안에서 GET / → 200(사이트 URL 이 HTML 에 새겨짐), GET /health → 200 이고 본문이 api 의
 #      것과 같다(rewrites 가 http://api:8080 으로 넘기고 front 망의 그 이름은 proxy 다), /fonts/pretendard/* → 200.
 #      proxy 경유(터널이 보는 길) /health 도 같다 — 그 길은 proxy:3000 → web(rewrites) → proxy:8080 → api 다. 터널이 보는
@@ -43,13 +43,13 @@
 #      release.env 의 이미지로 healthy 다(DEPLOY-HOME §3 의 필요할 때만 띄우기)
 #  10. restore-db.sh 왕복 — 지금 DB 를 pg_dump -Fc 로 뜬 뒤 바꾸고 복원하면 덤프 시점으로 돌아온다(행 수·manifest 일치,
 #      Flyway "up to date", 컨테이너 재생성 없음). 깨진 덤프·행 수 불일치는 exit≠0 이고 원래 DB 가 그대로다
-#      (백업 복구와 DB 옮기기가 같은 스크립트를 쓴다)
+#      (백업 복구와 DB 옮기기가 같은 스크립트를 쓴다). 백업 뒤에 탈퇴한 회원은 --reclose 로 다시 닫힌다
 #  11. 무중단 재배포(SOMA-700) — 터널 자리에서 부하를 건 채 다른 커밋의 이미지로 배포하면 실패한 요청이 0 이고, 옛 판과 새 판이
 #      둘 다 응답했으며, 끝나면 api·web 이 새 컨테이너 하나씩이고 proxy 는 그대로다. 새 api 의 Flyway 는 up to date
 #  12. 새 판이 healthy 가 못 되면(대기 시간 초과) exit≠0 이고 컨테이너·release.env·응답 commit 이 그대로다. api 만 바뀐
 #      배포는 web 을 새로 띄우지 않는다
 #      (나머지 빨강은 deploy-test.sh 가 가짜 docker 로 반증한다)
-#  13. 격리된 모형 앱과 실제 nginx로 commit 불일치 되돌리기·롤백 중 30초 요청·같은 태그 재빌드·재실행 무변경을 검증한다
+#  13. 격리된 모형 앱과 실제 nginx로 commit 불일치 되돌리기·롤백 중 긴 요청·같은 태그 재빌드·재실행 무변경을 검증한다
 #   테스트용 .env 의 COMPOSE_PROFILES 는 ops 하나라 cloudflared(edge)·backup·pron 은 빠진다.
 #
 # 저장소 루트는 스크립트 위치로 찾고, 임시 파일은 mktemp 로 만들며, 프로젝트명·이미지 태그에 pid 를
@@ -327,6 +327,12 @@ pin_line="$(compose logs --no-color --no-log-prefix api | grep -F '"carrier pinn
 grep -qF 'CarrierPinLog$FirstPin' <<< "$pin_line" || fail "뜰 때 일부러 묶은 줄이 로그에 없다"
 compose exec -T api sh -c 'ls /dev/shm/*/*.jfr' || fail "/dev/shm 에 JFR 임시 파일이 없다"
 
+step "api 컨테이너에서 부모를 잃은 프로세스가 끝나면 거둔다(compose 의 init)"
+compose exec -T api sh -c 'sleep 0.2 &'
+sleep 1
+zombies="$(compose exec -T api sh -c 'grep -l "^State:.Z" /proc/[0-9]*/status 2>/dev/null; true')"
+[ -z "$zombies" ] || fail "끝난 프로세스가 남아 있다: $zombies"
+
 # ── 6. 웹 경유 (web 컨테이너 안에서) ───────────────────────────────────────────
 # 웹 이미지에는 curl 이 없어 node 의 fetch 로 부른다. 서버는 HOSTNAME=0.0.0.0(IPv4)에 묶이므로
 # localhost 가 ::1 로 풀리는 경우를 피해 127.0.0.1 로 간다.
@@ -597,6 +603,13 @@ if [ "${SMOKE_RESTORE:-true}" = true ]; then
   RESTORE_SH="$HOME_DIR/restore-db.sh"
   # db_psql <psql 인자...> — db 컨테이너 안의 psql. 사용자·DB 이름은 테스트용 .env 가 비워 둔 compose 기본값(acttub).
   db_psql() { compose exec -T db psql -X -v ON_ERROR_STOP=1 -U acttub -d acttub "$@"; }
+  # 백업 뒤에 탈퇴한 회원과 남은 회원 노릇. 로그인과 켜진 공유 링크가 덤프에 들어간다.
+  LEAVER=00000000-0000-4000-8000-000000000001
+  db_psql -q -c "insert into users (id) values ('$LEAVER'), ('00000000-0000-4000-8000-000000000002')" \
+    -c "insert into user_identities (user_id, provider, provider_uid) values ('$LEAVER', 'google', 'smoke-leaver')" \
+    -c "insert into user_profiles (user_id, name) values ('$LEAVER', '떠난 사람')" \
+    -c "insert into refresh_tokens (user_id, token_hash, expires_at) values ('$LEAVER', repeat('a', 64), now() + interval '1 day')" \
+    -c "insert into portfolios (user_id, share_enabled, share_slug) values ('$LEAVER', true, 'smoke-leaver')" || fail "탈퇴할 회원을 만들지 못했다"
   step "restore-db.sh: 지금 DB 를 pg_dump -Fc 로 뜨고 --counts 로 행 수를 적어 둔다"
   [ -x "$RESTORE_SH" ] || fail "복원 스크립트가 없다: deploy/home/restore-db.sh"
   compose exec -T db pg_dump -Fc -U acttub -d acttub > "$WORK/smoke.dump" || fail "db 컨테이너에서 pg_dump 가 실패했다"
@@ -624,7 +637,7 @@ if [ "${SMOKE_RESTORE:-true}" = true ]; then
 
   step "제대로 된 덤프 + --expect 행 수·--expect-manifest → 초록, smoke_marker 가 사라지고 Flyway 는 up to date, 컨테이너 ID 그대로"
   ids_before="$(compose ps -q | sort | tr '\n' ' ')"
-  out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --expect "$WORK/counts-before.tsv" --expect-manifest "$WORK/manifest-before.tsv" 2>&1)" || { printf '%s\n' "$out"; fail "restore-db.sh 가 실패했다"; }
+  out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --expect "$WORK/counts-before.tsv" --expect-manifest "$WORK/manifest-before.tsv" --keep-sessions 2>&1)" || { printf '%s\n' "$out"; fail "restore-db.sh 가 실패했다"; }
   grep -q 'up to date' <<< "$out" || { printf '%s\n' "$out"; fail "restore-db.sh 출력에 Flyway up to date 판정이 없다"; }
   ids_after="$(compose ps -q | sort | tr '\n' ' ')"
   [ "$ids_before" = "$ids_after" ] || fail "복원이 컨테이너를 재생성했다: $ids_before → $ids_after"
@@ -646,6 +659,20 @@ if [ "${SMOKE_RESTORE:-true}" = true ]; then
   api_health="$(compose ps --format '{{.Service}} {{.Health}}' api)"
   [ "$api_health" = "api healthy" ] || fail "실패 뒤 api 가 healthy 가 아니다: $api_health"
   printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
+
+  step "백업 뒤에 탈퇴한 회원 → 복원이 로그인을 끊고 --reclose --apply 가 앱의 탈퇴와 같게 다시 닫는다"
+  db_psql -q -c "update users set status = 'deactivated', deactivated_at = now() where id = '$LEAVER'" -c "delete from portfolios" || fail "탈퇴를 흉내 내지 못했다"
+  out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --keep-old 2>&1)" || { printf '%s\n' "$out"; fail "--keep-old 복원이 실패했다"; }
+  leaver_state() { db_psql -Atc "select u.status, (select count(*) from refresh_tokens t where t.user_id = u.id and t.revoked_at is null), (select count(*) from portfolios p where p.user_id = u.id), (select count(*) from user_profiles p where p.user_id = u.id and p.name is not null), (select count(*) from user_identities i where i.user_id = u.id and i.provider_uid is not null) from users u where u.id = '$LEAVER'"; }
+  state="$(leaver_state)"
+  [ "$state" = "active|0|1|1|1" ] || fail "복원 뒤 상태가 예상과 다르다(상태|로그인|포트폴리오|이름|신원): $state"
+  (cd "$WORK" && "$RESTORE_SH" --reclose) | grep -q "탈퇴 $LEAVER" || fail "--reclose 가 백업 뒤에 탈퇴한 회원을 찾지 못했다"
+  [ "$(leaver_state)" = "$state" ] || fail "--apply 없는 --reclose 가 계정을 바꿨다"
+  (cd "$WORK" && "$RESTORE_SH" --reclose --apply) || fail "--reclose --apply 가 실패했다"
+  state="$(leaver_state)"
+  [ "$state" = "deactivated|0|0|0|0" ] || fail "다시 닫은 계정에 남은 것이 있다(상태|로그인|포트폴리오|이름|신원): $state"
+  (cd "$WORK" && "$RESTORE_SH" --reclose) | grep -q '회원 0명' || fail "다시 닫은 회원이 또 나온다"
+  compose exec -T db psql -X -q -U acttub -d postgres -c 'drop database acttub_old with (force)' || fail "acttub_old 를 지우지 못했다"
 else
   step "restore-db.sh 왕복 건너뜀 (SMOKE_RESTORE=${SMOKE_RESTORE})"
 fi
